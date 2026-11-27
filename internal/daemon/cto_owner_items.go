@@ -1,9 +1,9 @@
 package daemon
 
 // The CTO's one read of everything that waits for the owner: charter drafts
-// and its own open proposals. Each row names the exact call that resolves it,
-// so the CTO can act without the owner's screen. cto_proposals_find carries it
-// as a kind, so the CTO tool list does not grow.
+// and held requests. Each row names the exact call that resolves it,
+// so the CTO can act without the owner's screen.
+// cto_owner_items_find carries it, with a kind filter.
 
 import (
 	"context"
@@ -21,19 +21,18 @@ import (
 func ctoOwnerKindFilter(kind string) (string, error) {
 	kind = strings.TrimSpace(kind)
 	if kind == "" {
-		return "proposal", nil
+		return "all", nil
 	}
 	switch kind {
-	case "all", "draft", "proposal":
+	case "all", "draft", "held":
 		return kind, nil
 	}
-	return "", errors.New(`kind must be all, draft or proposal. Example: {"kind":"draft"}`)
+	return "", errors.New(`kind must be all, draft or held. Example: {"kind":"draft"}`)
 }
 
-// ctoOwnerItemRows reads pending charter drafts and the daemon's own open
-// proposals as the flat rows of cto_proposals_find.
+// ctoOwnerItemRows reads pending charter drafts and held requests as the
+// flat rows of cto_owner_items_find.
 func (d *Daemon) ctoOwnerItemRows(ctx context.Context, kind string) ([]map[string]any, error) {
-	rows := make([]map[string]any, 0)
 	var drafts []map[string]any
 	if kind == "all" || kind == "draft" {
 		list, err := d.ctoCharterDrafts(ctx)
@@ -44,24 +43,31 @@ func (d *Daemon) ctoOwnerItemRows(ctx context.Context, kind string) ([]map[strin
 			drafts = append(drafts, ctoCharterDraftRow(draft))
 		}
 	}
-	if kind == "all" || kind == "proposal" {
-		items, err := d.proposalRunner().listOpen()
+	var heldRows []map[string]any
+	if kind == "all" || kind == "held" {
+		val, err := d.call(ctx, "held.list", struct{}{})
 		if err != nil {
 			return nil, err
 		}
-		for _, item := range items {
-			rows = append(rows, ctoOwnerProposalRow(item))
+		var res struct {
+			Messages []protocol.Message `json:"messages"`
+		}
+		if err := ctoDecode(val, &res); err != nil {
+			return nil, err
+		}
+		for _, m := range res.Messages {
+			heldRows = append(heldRows, ctoOwnerHeldRow(m))
 		}
 	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, _ := rows[i]["created"].(string)
-		b, _ := rows[j]["created"].(string)
+	sort.SliceStable(heldRows, func(i, j int) bool {
+		a, _ := heldRows[i]["created"].(string)
+		b, _ := heldRows[j]["created"].(string)
 		if a != b {
 			return a > b
 		}
-		return rows[i]["id"].(string) < rows[j]["id"].(string)
+		return heldRows[i]["id"].(string) < heldRows[j]["id"].(string)
 	})
-	return append(drafts, rows...), nil
+	return append(drafts, heldRows...), nil
 }
 
 func ctoOwnerSummary(text string) string {
@@ -79,20 +85,17 @@ func ctoOwnerCall(tool string, arguments map[string]any) string {
 	return tool + " " + string(raw)
 }
 
-func ctoOwnerProposalRow(item proposal) map[string]any {
-	text := "CTO proposes " + strings.ReplaceAll(item.Call.Tool, "_", " ")
-	if item.Call.Action != "" {
-		text += " " + item.Call.Action
-	}
-	if reason := ctoOwnerSummary(item.Reason); reason != "" {
-		text += ": " + reason
+func ctoOwnerHeldRow(m protocol.Message) map[string]any {
+	summary := ctoOwnerSummary(m.Body)
+	from := m.From
+	if from == "" {
+		from = "gateway"
 	}
 	return map[string]any{
-		"id": item.ID, "tool": item.Call.Tool, "action": item.Call.Action, "status": "open",
-		"reason": ctoCut(item.Reason, 80), "created": ctoCatalogTime(item.CreatedAt),
-		"kind": "proposal", "from": "CTO", "summary": text,
-		"options": []string{"approve", "decline"},
-		"answer":  ctoOwnerCall("proposal_ask", map[string]any{"id": item.ID}),
+		"id": m.ID, "tool": "answer", "action": "a", "status": "open", "reason": summary,
+		"created": ctoCatalogTime(time.Unix(0, m.CreatedAt)), "kind": "held", "from": from,
+		"summary": summary, "options": []string{"approve", "refuse"},
+		"answer": ctoOwnerCall("answer", map[string]any{"kind": "held", "message_id": m.ID, "action": "a"}),
 	}
 }
 
@@ -146,7 +149,7 @@ func (d *Daemon) ctoCharterDraft(ctx context.Context, id int64) (map[string]any,
 	return ctoCharterDraftRow(draft), nil
 }
 
-// ctoCharterDraftRow is one draft as a cto_proposals_find row. A pending draft
+// ctoCharterDraftRow is one draft as a cto_owner_items_find row. A pending draft
 // names the call that applies it; the reject call is the same with action
 // reject.
 func ctoCharterDraftRow(draft protocol.CharterDraft) map[string]any {

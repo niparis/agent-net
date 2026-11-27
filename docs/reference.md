@@ -155,28 +155,21 @@ and their old values. Repeating the cutover changes no values. The old node rows
 ## CTO settings and conversation
 
 The CTO applies changes immediately with an audit line and a log
-notice. Supported reversible changes include undo. Only node removal, agent
-tombstone, repo archive, machine removal and machine token rotation require a
-proposal and an owner decision. The older graph driving window remains an
-owner TUI control; it is not an extra prerequisite for CTO changes.
-
-Each proposal tool accepts an optional `reason`. The daemon validates the exact
-call before storing it. If the CTO harness supports form elicitation, it can show a dialog with the stored tool, action, arguments and reason. Accept approves and decline refuses the proposal. Cancel, an error, or no dialog leaves it open in the Inbox. For an open proposal that is already waiting, `proposal_ask` with `id` reopens the same dialog from the stored proposal; a closed or unknown ID is refused. For MCP protocol 2026-07-28 and newer, the harness returns the answer in a follow-up tool call; older versions use a direct elicitation request. The CTO sees a short result. Typing instructions in the CTO conversation does not approve a proposal.
-
-`proposal_list` lists proposals across online machines, or on one machine when
-passed `node_id`. `proposal_answer` takes `node_id`, `proposal_id` and an action:
-`a` approves, `x` declines, and `A` approves open proposals across online machines
-in order, stopping on an error. The daemon validates again and runs the stored
-call once with actor `owner (CTO proposal p_N)`. Full results, including plans,
-MCP results and invite lines, are shown to the owner. An approval through
-`proposal_answer` gives the CTO a short outcome note at its next idle moment,
-without the call's result data. This holds on every harness, including a Codex
-CTO. While the CTO is stopped, the note waits and starts nothing; it goes at
-the next idle moment after the CTO runs again. A dialog approval returns the
-outcome as the tool result instead, so no note follows it.
+notice. Supported reversible changes include undo. Five actions need the
+owner's words: node removal, agent tombstone, repo archive, machine removal and
+machine token rotation. They run at once when the CTO quotes the owner's words
+in `owner_words` and the daemon finds them in what he typed in the CTO chat
+(decision 0165). Without his words the call is refused with one line that tells
+the CTO to ask him and call again quoting his words. Nothing is stored and
+nothing waits on a screen: there are no CTO proposals, no approval dialog and
+no `proposal_ask` (decision [0199](decisions/0199-remove-cto-proposals.md)). The daemon sends such an action to the
+gateway with the actor `owner (CTO on the owner's words)`, which the gateway
+accepts as the owner's authority and keeps in the history, so a graph change
+can be undone like any other CTO change. The older graph driving window remains
+an owner TUI control; it is not an extra prerequisite for CTO changes.
 
 The daemon classifies every tool and action as a read, talk, immediate change
-or proposal. The five destructive actions above remain proposals. Messages
+or owner-only change. The five actions above are the owner-only changes. Messages
 with `as_owner: true` run immediately on the owner's instructions. Settings,
 worker and session actions, shared MCP administration and the explicit owner
 operations described below also run immediately.
@@ -534,7 +527,7 @@ names are `overview`, `sessions`, `session`, `proposals`, `feed`, `messages`,
 | `agent_settings_read`, `agent_worker_profiles_find` | Public settings values and history, and public worker profiles |
 | `projects_layout` | Read-only project layout of online machines (roots, groups, remotes, newest commits). Cached for 10 minutes. |
 | `cto_ops_list` | The rare operations, grouped, with their purpose, example and owner gate. Filter by text. |
-| `cto_proposals_find` | The CTO's own proposals; `id` selects one. `kind` filters the list: `proposal` is the default, `all` lists open CTO proposals and pending charter drafts, and `draft` lists pending charter drafts (one row per field with `level`, `scope`, `attr`, `value`, `source` and `drafted_by`; an `id` such as `cd_54` or `54` reads one draft in any status). Each row has `kind`, `from`, `summary`, `options` and `answer`, the exact call that resolves it. |
+| `cto_owner_items_find` | The items that wait for the owner; `id` selects a charter draft. `kind` filters the list: `all` is the default and lists every pending owner item, and `draft` and `held` narrow it. Each row has `kind`, `from`, `summary`, `options` and `answer`, the exact call that resolves it. |
 | the CTO's own timeline | `session_text` on the CTO session |
 
 The parity and canary tests cover ordinary agent-shaped views. Those message
@@ -542,12 +535,13 @@ reads remain limited to the CTO's own conversations and omit waiting-question
 contents. Owner operation reads run through `cto_op` and use the owner handlers,
 including protected-provider settings, pending charter drafts and session text.
 Ordinary agents do not gain access to these owner handlers.
-Pending CTO proposals and charter drafts are readable through
-`cto_proposals_find` with `kind: "all"`.
+The items that wait for the owner are readable through
+`cto_owner_items_find` with `kind: "all"`, so the CTO can answer them when the
+owner does not want to act by hand.
 
 The CTO acts at once on changes. Node removal, agent tombstone, repo archive,
-machine removal and machine token rotation remain proposals. The CTO has one
-action tool per area:
+machine removal and machine token rotation run only with the owner's words in
+`owner_words`. The CTO has one action tool per area:
 
 | CTO change tool | Actions or area |
 |---|---|
@@ -555,8 +549,7 @@ action tool per area:
 | `agent_message_reply` | a reply with an outcome, or `ack: true` to close a request that needs no answer; `as_owner: true` replies on the owner's instructions |
 | `agent_message_withdraw` | one undelivered message, or with `older_than: true` every undelivered message to that recipient that is this old or older; the owner and the CTO may withdraw another session's message |
 | `cto_ui_show` | `tab` with optional `select`, `filter` and `why`, or `notice` with a short text |
-| `proposal_ask` | `id`: reopen the approval dialog for an open proposal |
-| `graph_change` | `action: charter_set`, `node_add`, `edge_set`, `edge_remove`, `settings_set`, `repo_create`, `agent_create`, `team_create`, `team_rename`, `team_purpose`, `team_charter` (including `attr: mode` and `attr: held_back`), `team_archive`, `team_member_add`, `team_member_remove` or `undo`. Lifecycle removal (`node_remove`, `agent_tombstone`, `repo_archive`) is in `cto_op` and needs owner approval. |
+| `graph_change` | `action: charter_set`, `node_add`, `edge_set`, `edge_remove`, `settings_set`, `repo_create`, `agent_create`, `team_create`, `team_rename`, `team_purpose`, `team_charter` (including `attr: mode` and `attr: held_back`), `team_archive`, `team_member_add`, `team_member_remove` or `undo`. Lifecycle removal (`node_remove`, `agent_tombstone`, `repo_archive`) is in `cto_op` and runs only with the owner's words in `owner_words`. |
 | `sessions_archive` | Archive offline sessions by `ids`, `name` or `folder` glob, `project` (empty string means no project), `harness`, `created_before`, or `ended_workers`. Reversible with `sessions_archive` `restore`. |
 | `session_change` | `action: rename`, `trust`, `mcp_servers`, `policy`, `session_start`, `merger_start`, `merger_stop`, `stop`, `resume` or `restart`. `stop`, `resume` and `restart` take `session_id`; see [CTO session stop, resume and restart](#cto-session-stop-resume-and-restart). `trust` takes either `session_id` with `on` (peer trust) or one of `project` or `path`, with optional `node_id`, to trust a folder for Claude Code. `mcp_servers` takes one of `project` or `path`, optional `node_id`, and `mcp_servers: approve` or `disable`, to record the choice for the `.mcp.json` servers Claude Code would load there. `session_start` takes `trust: true` to trust the folder, approve the servers of the folder's own `.mcp.json`, and start in one step, and `mcp_servers` to record that choice first (an explicit `mcp_servers` still wins). See [CTO folder trust](#cto-folder-trust) and [Claude MCP server approval](#claude-mcp-server-approval) |
 | `cto_standing_orders` | `action: save` (with `text`), `read` (with `order_id`), `list` or `remove` (with `order_id`). See [standing orders](#standing-orders) |
@@ -642,11 +635,11 @@ changes include an undo action in the audit log. The direct tools
 `agent_protected_providers_set`, `agent_worker_profile_add` and
 `agent_worker_profile_remove` leave the same audit line and undo as the
 `settings_change` areas `protected_providers`, `worker_profile_add` and
-`worker_profile_remove`. `agent_message_send`, `agent_message_reply`,
-`cto_ui_show` and `proposal_ask` are talk.
-Every proposal tool takes an optional `reason`. The daemon validates the stored
-call and keeps the concrete implementation, its authority checks and its audit
-records, so a rename does not change what a call is allowed to do.
+`worker_profile_remove`. `agent_message_send`, `agent_message_reply` and
+`cto_ui_show` are talk.
+Every change tool takes an optional `reason`. The daemon keeps the concrete
+implementation, its authority checks and its audit records, so a rename does
+not change what a call is allowed to do.
 
 `answer` with `kind: held` takes `action` `a` (approve once), `A` (approve and
 set auto), `r` (decline once) or `R` (decline and set never). `kind: outcome`
@@ -705,7 +698,7 @@ The box is read-only: it shows the latest CTO output lines and the hint
 `c: open the <title>`. When focused, the hint reads
 `enter: open the <title> · ctrl+]: back`. Enter opens the full CTO harness UI through
 `session_enter` on the CTO session in herdr. When herdr is unavailable, ctrl+]
-returns from the terminal fallback. The title also shows how many CTO proposals are open. `n` asks before
+returns from the terminal fallback. `n` asks before
 starting a new conversation, `u` undoes the latest graph change, `m` opens the
 harness and model form, and ctrl+] returns focus to Sessions. Esc skips the
 current onboarding tip. The chat
@@ -1023,27 +1016,22 @@ sheet on a phone. It stays open across screen changes, remembered in
   that thread. A worker row groups several conversations, so a reply there goes
   to the newest one that has the chosen session as a side.
 - **CTO** (the side panel, key `c`) reads `cto_settings` for the title, harness
-  and model, `cto_events` for the same timeline as the TUI CTO pane and
-  `proposal_list` for the open proposals. The header shows the title from the
+  and model, and `cto_events` for the same timeline as the TUI CTO pane. The
+  header shows the title from the
   setting and the harness and model. Owner lines say "you"; CTO lines are
   styled as the CTO and harness actions are dimmed. The model's text is text:
   it is escaped, markdown is not rendered, and its line breaks stay. An Older
   messages link reads the page before the current offset, and Latest returns to
   the newest page. The composer sends with `cto_send`, the call the TUI makes,
   so the words arrive from the owner in person and the daemon starts or wakes
-  the CTO harness when it is not running. An open proposal is a card with Apply
-  and Decline, answered with the TUI's owner action (`proposal_answer`, `a` or
-  `x`). The card carries the machine as an encoded value, so no node ID is
-  printed. The panel cannot start a worker or change a charter or setting; the
+  the CTO harness when it is not running. The panel cannot start a worker or change a charter or setting; the
   CTO itself may do those when the owner asks it in the chat.
 - The console is read and answer only. Its one write route is `POST /action`
   with the kinds `held`, `outcome`, `inbox`, `mark`, `send`, `reply`,
-  `cto_send` and `proposal`. A `reply` takes the conversation id (`id`), the
+  and `cto_send`. A `reply` takes the conversation id (`id`), the
   recipient session (`to`) and the text (`action`); the recipient must be a
   side of that conversation, and the text is at most 64 KiB. A `cto_send`
-  takes the owner's words in `text`. A `proposal` takes the proposal id (`id`),
-  an encoded machine target (`node`) and `action` `a` to apply or `x` to
-  decline. There is no route that starts or stops sessions or workers, that
+  takes the owner's words in `text`. There is no route that starts or stops sessions or workers, that
   claims, reports or approves a step, or that changes charters, teams, edges or
   settings.
 - `GET /events?screen=<screen>[&s=<row>][&f=<filter>]` is a server-sent event
@@ -2115,7 +2103,7 @@ The daemon methods behind them are `change_submit`, `step_claim`, `step_report` 
 In Settings, select a repo to see its `delivery.owner` rows. Enter a graph
 node name as a JSON string to assign a step to that node, or an empty string to
 use the default. A concurrent assignment is refused until Settings is reloaded.
-Changing a node assignment needs the owner, or an approved CTO proposal. The
+Changing a node assignment needs the owner, or the CTO. The
 `delivery_deploys` assignment is separate from a `deploys` request edge; when
 there is no explicit assignment, the `deploys` node is the default deployer.
 
@@ -2262,7 +2250,7 @@ or gateway shows an error that says to upgrade it.
 Every time the TUI shows is in the owner's display time zone, not the zone of
 the machine that runs it. That covers the Workers log, Messages and message
 bodies, Sessions and session details, Graph labels, Quotas reset times,
-the `updated` header, Tools, and CTO proposals and timelines.
+the `updated` header, Tools, and CTO timelines.
 
 The owner setting is the network setting `owner.time_zone`. It is
 `auto` by default, or an IANA name such as `Europe/Paris`. Each daemon reports
@@ -2536,6 +2524,7 @@ removed after completion or cancellation. Both daemons use the same CLI path
 and configuration environment as their quota readers. quota-axi reads the console
 login by running `bl usage token-plan --output json`.
 
+<<<<<<< HEAD
 A daemon raises a sign-in request with `sign_in.raise` for a known quota login
 error, and the gateway sends one idempotent request to the chief of staff
 (decision [0196](decisions/0196-remove-the-desk.md)). The request ends with the
@@ -2549,6 +2538,101 @@ command is never accepted: the daemon reads the argv from
 `internal/protocol/signin.go`. An unknown provider or an offline machine is
 refused with one plain line. After a successful import, each machine rechecks
 quota.
+=======
+A sign-in that needs the owner is one request to the chief of staff (decision
+[0196](decisions/0196-remove-the-desk.md)). The request ends with the exact
+call that acts on his answer: `sign_in_open machine <host> provider <p>`. The
+CTO's owner-gated `cto_op` is `sign_in_open {machine, provider, owner_words}`.
+It names a node ID or hostname and one allowlisted provider, checks the quote
+against what the owner typed in the CTO chat in the last 3 hours, and sends a
+prepare frame to that machine's daemon. The daemon opens the login in its own
+herdr. No stored ask is needed, and a command is never accepted: the daemon
+reads the argv from `internal/protocol/signin.go`. An unknown provider or an
+offline machine is refused with one plain line. A stored ask raised before
+decision 0196 can still be opened from the owner's TUI by its ID.
+
+The daemon raises one ask per machine and provider for a known quota login
+error, and the CTO may also raise or list them. After a successful import, each
+machine rechecks quota; the ask closes with `signed in` when the target's login
+error clears. A persisting error keeps it open.
+
+## Automatic routes and the CTO intake queue
+
+One route table in the gateway (`internal/gateway/routes.go`) says where each
+automatic message, each ask kind and each CTO intake kind goes. It
+follows [decision 0152](decisions/0152-automatic-message-routes.md). A test
+reads every ask kind and intake kind from the source and fails on one with no
+row. At run time a kind with no row keeps today's default, the chief, and the
+gateway writes the log line `route.missing`.
+
+- **Agent only.** Step tasks, reminders, idle checks, worker notices,
+  undelivered notices, tools disconnected, member blocked and charter
+  requests go to the session that must act, as before.
+- **The chief.** Every ask that wants the owner goes to the chief of staff
+  first: approvals, questions, ideas, checks, waiting sessions, rejections,
+  escalations, stalls, held requests, charter drafts, permission and trust
+  requests, steps that need the owner, CTO alerts and quota stuck work.
+- **The owner directly.** Only OAuth consents (the Connected apps approval and
+  the Tailscale public link consent) skip the chief, as one-click asks. A
+  sign-in ask does not: it goes to the chief with the exact `sign_in_open` call
+  that opens it on the owner's words. The chief's own daily brief also shows to
+  the owner; it is not automatic. Nothing else that agent-net makes by itself
+  reaches the owner.
+- **The CTO intake queue.** System-health alerts are stored in `inbox_items` with `owner='cto'` and a `dedupe_key` of `kind:subject`.
+
+### The CTO intake queue
+
+One row per `(kind, subject)` while it is open. A repeat raises `count` and
+`last_seen` and refreshes the text; it never adds a row. Each row has a
+`severity`: 1 when it woke the CTO, 2 for an alert kind that has not woken it
+yet, 3 for a digest line. The CTO reads the open rows, newest first, with
+`cto_intake_find` at the start of each owner conversation.
+
+| Kind | Subject | Fed by | Wakes the CTO when |
+|---|---|---|---|
+| `machine_silent` | machine | the gateway, after 15 minutes offline without a sleep report | at once; a machine that reported sleep never alerts (decision 0137) |
+| `harness_update_failed` | machine/harness | the daemon, after a failed harness update; a later update resolves it | the alert repeats for over an hour |
+| `compaction_failed` | machine/harness | the daemon, after a failed automatic compaction; a later one that works resolves it | the alert repeats for over an hour |
+| `mcp_repair_failed` | machine/agent-net | the gateway, from the daemon's ask about a session whose agent-net tools could not be connected after its one restart; that check ask still goes to the chief | the alert repeats for over an hour |
+| `struggle` | model | the gateway, when 3 distinct workers ended with struggle signs on the same model within 6 hours | at once |
+| `merge_queue_failing` | project | the gateway, when 3 test runs in a row failed on the merger's train tip in `delivery.ci_mode` `train`. Every change of a train cites the same `run`, so a run counts once; a failure marked `flake: yes` does not count; a pass resets the count and closes the entry | at once |
+| `quota` | provider | the gateway: a usage report with a used-up window, a start refused by the worker floor, or a start refused because the provider has no quota left; a usable reading with room closes it | the alert repeats for over an hour |
+| `claude_mouse` | machine/claude | the daemon's mouse notice (one per key per day); it no longer goes to the log or the CTO chat | never: a digest line |
+| `phone_paired` | the device | a phone paired by Tailscale sign-in; it is no longer an owner notice. The device shows in Connected apps | never: a digest line |
+| `disk_warning` | machine | the daemon, when the filesystem holding the daemon state directory or either Go build cache is 85% used; a drop below 80% resolves it | the alert repeats for over an hour |
+| `picker_override` | the start | the owner answers one ask for an exceptional start (decision 0194) | never |
+
+A daemon reports its kinds with the frame `intake.report` (`kind`, `subject`,
+`text`, `detail`, `resolved`). The gateway puts the machine's name in front of
+the subject and refuses the kinds it detects itself.
+
+**A wake is never a CTO turn.** A CTO turn starts only from the owner. When a
+wake rule holds, the gateway opens one P1 item of kind `cto_alert` in the
+chief's queue (`CTO alert: <text>`). Its `why_you` names the lead that owns
+the cause: the project's lead for the merge queue, else the lead of the
+`agent-net` repo, or "none: the CTO owns it". The chief routes it to that
+lead and tells the CTO; it goes to the owner only for money, secrets or
+security. An entry raises one alert at most. The chief's 15-minute timeout
+never hands a CTO alert or a quota stuck item to the owner.
+
+**One quota event, one thread.** Work stuck on quota opens the provider's
+`quota` entry and one chief item of kind `quota_stuck` (`Work is stuck: ...`):
+a start refused because the provider or the whole harness has no quota left,
+a worker that cannot be started again for quota, a worker run that ended
+failed with the cause `quota_auth`, and an automatic start the picker cannot
+place because every candidate's provider is out of quota (each of those
+providers' threads gets it). Later events of the same provider join
+that entry and that item; no second item is made. Its detail names the CTO entry, and the
+entry's `stuck` names the item. When a usage report shows the provider with
+room again, the entry closes, and so do its stuck-work item and its CTO alert.
+
+**The morning brief.** When the chief delivers the daily brief, the gateway
+adds two parts after the chief's text: one system-health line from the open
+entries (`System health: 2 open alerts, 1 woke the CTO (quota, machine
+silent).`, or `System health: no open alerts.`), and `Decisions recorded
+today:` with the owner's answers and rules recorded in the last 24 hours (at
+most 20 lines, then `and N more`), or `Decisions recorded today: none.`
+>>>>>>> 3f217224d (Remove stored CTO proposals; owner-only actions run on owner words)
 
 ## The chief of staff (decision 0114)
 
@@ -2785,7 +2869,7 @@ The worker sandbox level from decision 0020 follows the node. The project policy
 
 Signal records are kept for 90 days, independently of the message retention setting. The latest prompt is no longer used after 10 minutes; the retention timer removes expired prompt rows. Signals are read only through the owner authority path. The CTO has no signal read tool. The gateway trusts enrolled daemons to enforce their local owner checks. See [security.md](security.md#instruction-signals) for what the gateway stores and who can read it.
 
-**Charter drafts.** The CTO reads pending charter drafts with `cto_proposals_find` (`kind: draft`, or `kind: all`), so it can show them to the owner and prepare the answer. Each row carries the exact `cto_op` `draft_answer` call that decides it; the owner still decides. The gateway no longer proposes charter changes from message traffic.
+**Charter drafts.** The CTO reads pending charter drafts with `cto_owner_items_find` (`kind: draft`, or `kind: all`), so it can show them to the owner and prepare the answer. Each row carries the exact `cto_op` `draft_answer` call that decides it; the owner still decides. The gateway no longer proposes charter changes from message traffic.
 
 The decide rule is also in the [guidance block](#what-setup-changes-on-your-machine): judge a peer's request against the node's charter and decide (accept, reject with a reason, or redirect); escalate only when the charter says so or does not cover it; every escalation carries a recommendation.
 
@@ -2930,7 +3014,7 @@ The owner can ask the CTO to trust a folder for Claude Code. The CTO calls `sess
 
 The request travels to another machine as the owner frames `session.trust_folder` (to the gateway) and `session.owner_trust_folder` (to the machine), like a session start. The machine checks the owner flag again. The operator method is `folder_trust` (`project` or `path`, `node_id`, `remove`); the result has `path`, `trusted` and `added`.
 
-Each use leaves an audit line. `added` is true only when the folder was not trusted before. Only then does the notice carry an undo, and the undo removes that one folder's trust (`folder_trust` with `remove: true`). The trust click also approves the folder's own `.mcp.json` servers; the trust proposal undo takes back only the names that click added, and a start's `mcp_servers: disable` still wins. A folder the owner had already trusted is left alone and has no undo. A CTO proposal still cannot set `trust_claude`, and the proposal relay still drops it: trust the CTO sets goes only through this explicit action or `trust: true`.
+Each use leaves an audit line. `added` is true only when the folder was not trusted before. Only then does the notice carry an undo, and the undo removes that one folder's trust (`folder_trust` with `remove: true`). The trust click also approves the folder's own `.mcp.json` servers; the trust proposal undo takes back only the names that click added, and a start's `mcp_servers: disable` still wins. A folder the owner had already trusted is left alone and has no undo. A CTO start still cannot set `trust_claude`, and the CTO start relay still drops it: trust the CTO sets goes only through this explicit action or `trust: true`.
 
 ### CTO process stop
 
