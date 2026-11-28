@@ -1,0 +1,63 @@
+name: warm-cache
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  warm-go-cache:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: Go toolchain location
+        id: go
+        run: |
+          version="$(awk '$1 == "go" { print $2; exit }' go.mod)"
+          case "$RUNNER_ARCH" in
+            X64) arch=x64 ;;
+            ARM64) arch=arm64 ;;
+            *) echo "unsupported runner arch: $RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "dir=$RUNNER_TOOL_CACHE/go/$version/$arch" >> "$GITHUB_OUTPUT"
+      # Restore the Go toolchain before setup-go runs. setup-go uses a toolchain
+      # found in the tool cache and downloads one only when it is missing. On a
+      # miss, setup-go downloads it as before and this cache saves it after a
+      # successful job.
+      - uses: actions/cache@v5.1.0
+        with:
+          path: |
+            ${{ steps.go.outputs.dir }}
+            ${{ steps.go.outputs.dir }}.complete
+          key: go-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}
+      - uses: actions/setup-go@v5.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Save the authoritative -race build and module cache on main so every
+      # merge-** branch and PR can restore it read-only via actions/cache/restore.
+      - uses: actions/cache@v5.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
+            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
+      # -exec=true compiles every package and test binary with -race without
+      # executing any tests or TestMain, populating ~/.cache/go-build and
+      # ~/go/pkg/mod on main for all merge-** CI runs.
+      - name: warm Go module and build cache
+        run: |
+          go build ./...
+          go test -race -exec=true ./...

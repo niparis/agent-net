@@ -3,8 +3,10 @@ name: ci
 on:
   push:
     branches:
+      # Worker branches (agent-net/**) do not auto-run full CI so runner slots
+      # and minutes stay free for merge trains; use workflow_dispatch or a PR
+      # for pre-merge branch CI.
       - "merge-**"
-      - "agent-net/**"
   pull_request:
   workflow_dispatch:
 
@@ -44,6 +46,20 @@ jobs:
       - uses: actions/setup-go@v5.5.0
         with:
           go-version-file: go.mod
+          cache: false
+      # Restore the shared -race build and module cache populated on main by
+      # warm-cache.yml. Ephemeral merge-** branches cannot reuse setup-go's
+      # per-branch cache, so restoring read-only avoids cold compiles and
+      # redundant cache uploads.
+      - uses: actions/cache/restore@v5.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
+            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
       - name: gofmt
         run: |
           out="$(gofmt -l .)"
@@ -91,26 +107,42 @@ jobs:
           go test -count=1 -v -run '^TestMigrationsLockExtendsBase$' ./internal/gateway
 
   test-sharded:
-    name: ${{ matrix.package }} shard ${{ matrix.shard }} of ${{ matrix.shards || 4 }}
+    name: ${{ matrix.package }} shard ${{ matrix.shard }} of ${{ matrix.shards }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        package: [daemon, gateway, setup, tui, agent-net]
-        shard: [0, 1, 2, 3]
-        # The daemon tests need five shards to stay under ten minutes. The first
-        # entry adds the count to its four jobs, the second adds the fifth job.
+        # The daemon tests need five shards to stay under ten minutes.
         # The gateway tests replay migrations and need six shards to stay inside
-        # the 30 minute timeout on a slow runner (decision 0164). The first entry
-        # adds the count to its four jobs, the next two add the fifth and sixth.
-        # The other packages run four shards.
+        # the 30 minute timeout on a slow runner (decision 0164).
+        # setup, tui and agent-net run in a single shard each.
         include:
           - package: daemon
+            shard: 0
+            shards: 5
+          - package: daemon
+            shard: 1
+            shards: 5
+          - package: daemon
+            shard: 2
+            shards: 5
+          - package: daemon
+            shard: 3
             shards: 5
           - package: daemon
             shard: 4
             shards: 5
           - package: gateway
+            shard: 0
+            shards: 6
+          - package: gateway
+            shard: 1
+            shards: 6
+          - package: gateway
+            shard: 2
+            shards: 6
+          - package: gateway
+            shard: 3
             shards: 6
           - package: gateway
             shard: 4
@@ -118,6 +150,15 @@ jobs:
           - package: gateway
             shard: 5
             shards: 6
+          - package: setup
+            shard: 0
+            shards: 1
+          - package: tui
+            shard: 0
+            shards: 1
+          - package: agent-net
+            shard: 0
+            shards: 1
     steps:
       - uses: actions/checkout@v4.2.2
       - name: Go toolchain location
@@ -144,10 +185,24 @@ jobs:
       - uses: actions/setup-go@v5.5.0
         with:
           go-version-file: go.mod
+          cache: false
+      # Restore the shared -race build and module cache populated on main by
+      # warm-cache.yml. Ephemeral merge-** branches cannot reuse setup-go's
+      # per-branch cache, so restoring read-only avoids cold compiles and
+      # redundant cache uploads.
+      - uses: actions/cache/restore@v5.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
+            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
       # The JSON output of each shard is kept as an artifact. scripts/test-timings.py
       # turns the artifacts of one green run into scripts/test-timings.tsv, so the
       # shard plan balances the times CI itself measures.
-      - run: scripts/test.sh --package ${{ matrix.package }} --shard-index ${{ matrix.shard }} --shard-count ${{ matrix.shards || 4 }} --json-output "$RUNNER_TEMP/test-${{ matrix.package }}-${{ matrix.shard }}.json" -- -timeout 30m
+      - run: scripts/test.sh --package ${{ matrix.package }} --shard-index ${{ matrix.shard }} --shard-count ${{ matrix.shards }} --json-output "$RUNNER_TEMP/test-${{ matrix.package }}-${{ matrix.shard }}.json" -- -timeout 30m
       - uses: actions/upload-artifact@v4.6.2
         if: always()
         with:
@@ -183,6 +238,20 @@ jobs:
       - uses: actions/setup-go@v5.5.0
         with:
           go-version-file: go.mod
+          cache: false
+      # Restore the shared -race build and module cache populated on main by
+      # warm-cache.yml. Ephemeral merge-** branches cannot reuse setup-go's
+      # per-branch cache, so restoring read-only avoids cold compiles and
+      # redundant cache uploads.
+      - uses: actions/cache/restore@v5.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
+            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
       # The runner has no git identity. Keep it that way so a test that forgets
       # to set one fails here as it does on a fresh machine, not only in CI's
       # other jobs (scripts/test.sh sets the same environment).

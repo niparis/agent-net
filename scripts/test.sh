@@ -208,7 +208,7 @@ plan_package() {
     AGENT_NET_SOCKET="$dir/listing/agent-net.sock" \
     AGENT_NET_GATEWAY_DATA="$dir/listing/gateway" \
     AGENT_NET_CLAUDE_SESSIONS_DIR="$dir/listing/claude-sessions" \
-    go test -list '.*' "$pkg" >"$dir/list-output"; then
+    go test -race -list '.*' "$pkg" >"$dir/list-output"; then
     cat "$dir/list-output" >&2
     fail "could not list tests in $pkg"
   fi
@@ -290,8 +290,12 @@ else
 fi
 run_counts=()
 for name in "${run_names[@]}"; do
-  plan_package "$name" "$shards"
-  run_counts+=("$planned_count")
+  if [[ $shard_mode == indexed && $shards -eq 1 && $check_only -eq 0 ]]; then
+    run_counts+=(1)
+  else
+    plan_package "$name" "$shards"
+    run_counts+=("$planned_count")
+  fi
 done
 
 if ((check_only)); then
@@ -352,13 +356,18 @@ for idx in "${!run_names[@]}"; do
     last=$shard_index
   fi
   for ((i=first; i<=last; i++)); do
-    regex=$(paste -sd '|' "$work/$name/shard-$i")
     # -json only changes the output format: the tests and the other flags stay
     # the same.
     json_flag=()
     [[ -z $json_output ]] || json_flag=(-json)
-    launch_job "$name shard $((i + 1))/$count" "$work/output-$job_count" \
-      go test -race -count=1 "${json_flag[@]}" -run "^($regex)$" "${go_test_args[@]}" "$(package_path "$name")"
+    if [[ $shard_mode == indexed && $count -eq 1 ]]; then
+      launch_job "$name shard $((i + 1))/$count" "$work/output-$job_count" \
+        go test -race -count=1 "${json_flag[@]}" "${go_test_args[@]}" "$(package_path "$name")"
+    else
+      regex=$(paste -sd '|' "$work/$name/shard-$i")
+      launch_job "$name shard $((i + 1))/$count" "$work/output-$job_count" \
+        go test -race -count=1 "${json_flag[@]}" -run "^($regex)$" "${go_test_args[@]}" "$(package_path "$name")"
+    fi
   done
 done
 
