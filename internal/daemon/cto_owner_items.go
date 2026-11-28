@@ -70,33 +70,33 @@ func (d *Daemon) ctoOwnerItemRows(ctx context.Context, kind string) ([]map[strin
 	return append(drafts, heldRows...), nil
 }
 
-func ctoOwnerSummary(text string) string {
-	first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	first = strings.TrimSpace(protocol.CleanWaitingText(first))
-	if r := []rune(first); len(r) > 200 {
-		first = string(r[:200])
-	}
-	return first
-}
-
 // ctoOwnerCall is the exact tool call that resolves one row.
 func ctoOwnerCall(tool string, arguments map[string]any) string {
 	raw, _ := json.Marshal(arguments)
 	return tool + " " + string(raw)
 }
 
+// ctoOwnerHeldRow summarizes a held request using metadata only so private
+// message bodies between sessions are never exposed through CTO reads.
 func ctoOwnerHeldRow(m protocol.Message) map[string]any {
-	summary := ctoOwnerSummary(m.Body)
 	from := m.From
 	if from == "" {
 		from = "gateway"
 	}
-	return map[string]any{
+	summary := "Held request from " + from
+	if m.To != "" {
+		summary += " to " + m.To
+	}
+	row := map[string]any{
 		"id": m.ID, "tool": "answer", "action": "a", "status": "open", "reason": summary,
 		"created": ctoCatalogTime(m.CreatedAt), "kind": "held", "from": from,
 		"summary": summary, "options": []string{"approve", "refuse"},
 		"answer": ctoOwnerCall("answer", map[string]any{"kind": "held", "message_id": m.ID, "action": "a"}),
 	}
+	if m.To != "" {
+		row["to"] = m.To
+	}
+	return row
 }
 
 // ctoCharterDraftPrefix starts the id of a charter draft row. A draft is
