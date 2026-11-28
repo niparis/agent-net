@@ -193,7 +193,43 @@ func TestRefreshQuotaKeepsBLsSignInErrorSoTheAskOpens(t *testing.T) {
 	}
 }
 
-func TestRefreshQuotaSaysWhenBLIsMissing(t *testing.T) {
+// alibabaBrokenQuotaAXIJSON is quota-axi's Alibaba row when it cannot read the
+// login. Its error must not hide the reason bl is missing.
+const alibabaBrokenQuotaAXIJSON = `{
+  "generatedAt": "2026-11-28T12:00:00.000Z",
+  "schemaVersion": 5,
+  "providers": [
+    {
+      "provider": "alibaba",
+      "plan": "token-plan",
+      "windows": [],
+      "state": {"status": "error", "stale": false},
+      "error": "bl_usage_malformed_json"
+    }
+  ]
+}`
+
+func TestRefreshQuotaSaysWhenBLIsMissingAndQuotaAXIRowIsBroken(t *testing.T) {
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	dir := t.TempDir()
+	fakeNode(t, dir)
+	path := fakeQuotaAXI(t, dir, alibabaBrokenQuotaAXIJSON+"\n", filepath.Join(dir, "args"))
+	useMissingBL(t)
+
+	d := testQuotaDaemon()
+	q := d.refreshQuota(context.Background(), path)
+	if q == nil {
+		t.Fatalf("no reading: %s", d.quota.errorText())
+	}
+	alibaba, _ := q.Provider("alibaba")
+	if alibaba.Error != errBLNotFound.Error() || len(alibaba.Windows) != 0 {
+		t.Fatalf("alibaba row: %+v", alibaba)
+	}
+}
+
+// A good quota-axi row stays when bl is missing. Replacing it with an error
+// would stop the sign-in ask from closing after a good reading.
+func TestRefreshQuotaKeepsGoodAlibabaRowWhenBLIsMissing(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	dir := t.TempDir()
 	fakeNode(t, dir)
@@ -206,8 +242,8 @@ func TestRefreshQuotaSaysWhenBLIsMissing(t *testing.T) {
 		t.Fatalf("no reading: %s", d.quota.errorText())
 	}
 	alibaba, _ := q.Provider("alibaba")
-	if alibaba.Error != errBLNotFound.Error() || len(alibaba.Windows) != 0 {
-		t.Fatalf("alibaba row: %+v", alibaba)
+	if alibaba.Error != "" || len(alibaba.Windows) != 1 {
+		t.Fatalf("alibaba row was replaced: %+v", alibaba)
 	}
 }
 

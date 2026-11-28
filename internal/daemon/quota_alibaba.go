@@ -128,14 +128,20 @@ func readAlibabaBL(ctx context.Context, quotaPath string) (protocol.QuotaProvide
 }
 
 // applyAlibabaReading puts bl's Alibaba row in place of quota-axi's. When bl
-// fails, the row carries the reason as its error. When bl is missing and
-// quota-axi reported no Alibaba row, nothing is added, so an owner who never
-// used Alibaba sees no new row.
+// fails, the row carries the reason as its error. When bl is missing, a good
+// quota-axi row stays, so a good reading still closes a sign-in ask. A broken
+// quota-axi row is replaced, so it shows that bl is missing. When quota-axi
+// reported no Alibaba row, nothing is added, so an owner who never used
+// Alibaba sees no new row.
 func applyAlibabaReading(ctx context.Context, quotaPath string, q *protocol.Quotas) {
 	row, err := readAlibabaBL(ctx, quotaPath)
 	if err != nil {
 		if errors.Is(err, errBLNotFound) {
-			if _, ok := q.Provider(alibabaProvider); !ok {
+			existing, ok := q.Provider(alibabaProvider)
+			if !ok {
+				return
+			}
+			if existing.Error == "" && len(existing.Windows) > 0 {
 				return
 			}
 		}
