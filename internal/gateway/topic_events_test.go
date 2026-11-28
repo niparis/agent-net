@@ -13,6 +13,7 @@ import (
 )
 
 func TestTopicVersionsFollowCommittedTables(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	before := s.topicVersions()
 	if len(before) != len(protocol.Topics) {
@@ -48,6 +49,7 @@ func TestTopicVersionsFollowCommittedTables(t *testing.T) {
 }
 
 func TestUsageTopicAndQuotaVersion(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	before := g.topicVersions()

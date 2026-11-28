@@ -12,6 +12,7 @@ import (
 )
 
 func TestCoalesceSingleIsolatedTask(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -57,6 +58,7 @@ func TestCoalesceSingleIsolatedTask(t *testing.T) {
 }
 
 func TestCoalesceMixedBurstTwoRecipients(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -113,6 +115,7 @@ func TestCoalesceMixedBurstTwoRecipients(t *testing.T) {
 }
 
 func TestCoalesceBatchedTaskClaimAndReport(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -273,6 +276,7 @@ func TestCoalesce25ChangesReleaseThenVerifyGiveAtMostTwoMessages(t *testing.T) {
 }
 
 func TestCoalesce25CallerVerifyTasksWithCallerDeliveryEdgeGiveOneBatch(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	// No timer fires in this test: both bursts are flushed by hand. A timer
 	// that fires inside a burst sends the tasks it has and puts the rest in a
@@ -361,6 +365,7 @@ func TestCoalesce25CallerVerifyTasksWithCallerDeliveryEdgeGiveOneBatch(t *testin
 // task that just joined has not had its quiet window, and sending would cut
 // one burst into two notices.
 func TestCoalesceStaleQuietTimerDoesNotCutTheBurst(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	r.g.stepTaskQuietWindow = time.Hour // no real timer fires in this test
 	r.g.stepTaskBatchCap = 25

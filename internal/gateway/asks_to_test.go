@@ -25,6 +25,7 @@ func forgeRig(t *testing.T) (s *Store, asker, lead string) {
 }
 
 func TestTeamAsksToDefaultsToOwnerAndTheOwnerAndCTOSetIt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := forgeRig(t)
 	teams, err := s.Teams()
 	if err != nil || len(teams) != 1 || teams[0].AsksTo != protocol.AsksToOwner {
@@ -61,6 +62,7 @@ func TestTeamAsksToDefaultsToOwnerAndTheOwnerAndCTOSetIt(t *testing.T) {
 
 // Team rules reach every member, also one with its own repo rules.
 func TestRulesUnionAcrossLevels(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "forge", Name: "forge"})
 	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "forge", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})

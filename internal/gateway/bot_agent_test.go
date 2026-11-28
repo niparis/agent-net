@@ -51,6 +51,7 @@ func botNode(t *testing.T, s *Store, id string) (protocol.Node, bool) {
 }
 
 func TestBotAppGetsAnAgentNodeWhenApproved(t *testing.T) {
+	t.Parallel()
 	s, app := botAgentFixture(t)
 	n, ok := botNode(t, s, app.ID)
 	if !ok || n.Name != "cursor" || n.Role != "bot" {
@@ -69,6 +70,7 @@ func TestBotAppGetsAnAgentNodeWhenApproved(t *testing.T) {
 }
 
 func TestBotNodeFollowsRenameAndIsArchivedOnRevoke(t *testing.T) {
+	t.Parallel()
 	s, app := botAgentFixture(t)
 	forge := protocol.GraphRef{Kind: "agent", ID: app.ID}
 	if err := s.WriteTeam(protocol.TeamWrite{Action: "create", ID: "forge", Name: "forge"}, "owner"); err != nil {
@@ -122,6 +124,7 @@ func TestBotNodeFollowsRenameAndIsArchivedOnRevoke(t *testing.T) {
 }
 
 func TestBotNodeIsBackfilledForExistingApps(t *testing.T) {
+	t.Parallel()
 	s, _ := botAgentFixture(t)
 	// An app approved before this release has no node and an unlinked session.
 	for _, q := range []string{
@@ -157,6 +160,7 @@ func TestBotNodeIsBackfilledForExistingApps(t *testing.T) {
 }
 
 func TestBotSessionLinksToItsNode(t *testing.T) {
+	t.Parallel()
 	s, app := botAgentFixture(t)
 	id, err := s.touchBot(app)
 	if err != nil {
@@ -173,6 +177,7 @@ func TestBotSessionLinksToItsNode(t *testing.T) {
 }
 
 func TestBotNodeJoinsATeamButCannotLeadOne(t *testing.T) {
+	t.Parallel()
 	s, app := botAgentFixture(t)
 	bot := protocol.GraphRef{Kind: "agent", ID: app.ID}
 	if err := s.WriteTeam(protocol.TeamWrite{Action: "create", ID: "forge", Name: "forge"}, "owner"); err != nil {
@@ -217,6 +222,7 @@ func TestBotNodeJoinsATeamButCannotLeadOne(t *testing.T) {
 }
 
 func TestBotCallsEdgeIsDerivedFromGrants(t *testing.T) {
+	t.Parallel()
 	s, app := botAgentFixture(t)
 	calls := func() []protocol.Edge {
 		g, err := s.GraphForRef(nil)
@@ -262,6 +268,7 @@ func TestBotCallsEdgeIsDerivedFromGrants(t *testing.T) {
 }
 
 func TestBotCallsEdgeFindsTheRepoNamedLikeTheServer(t *testing.T) {
+	t.Parallel()
 	s, app := botAgentFixture(t)
 	_, node := graphSessions(t, s, "library")
 	if err := s.AddMCPServer(mcpSpec("library", node)); err != nil {
@@ -296,6 +303,7 @@ func TestBotCallsEdgeFindsTheRepoNamedLikeTheServer(t *testing.T) {
 }
 
 func TestGraphEditsRefuseTheCallsEdge(t *testing.T) {
+	t.Parallel()
 	s, app := botAgentFixture(t)
 	e := protocol.Edge{From: app.ID, To: "ingest-forge", Kind: "calls", Rule: "normal",
 		FromRef: &protocol.GraphRef{Kind: "agent", ID: app.ID}, ToRef: &protocol.GraphRef{Kind: "repo", ID: "ingest-forge"}}
@@ -311,6 +319,7 @@ func TestGraphEditsRefuseTheCallsEdge(t *testing.T) {
 }
 
 func TestBotNodeCannotBeChosenAsASessionAgent(t *testing.T) {
+	t.Parallel()
 	s, app := botAgentFixture(t)
 	_, node := graphSessions(t, s, "demo")
 	owner, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "owner", NativeID: "owner"})
@@ -336,6 +345,7 @@ func TestBotNodeCannotBeChosenAsASessionAgent(t *testing.T) {
 // A bot session routes like an agent session: outside the crew its request
 // goes to the Team lead, and once the bot node joins the Team it is in the crew.
 func TestBotSessionRoutesLikeAnAgentInATeam(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var target, lead string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&target); err != nil {

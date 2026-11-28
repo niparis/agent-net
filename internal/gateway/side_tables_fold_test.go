@@ -150,6 +150,7 @@ func TestSideTablesFoldRefusesAStatWithoutRevision(t *testing.T) {
 // diff stat, signals and a hand-back check stores each on the revision it
 // made, and a later revision keeps its own.
 func TestSubmitWritesRevisionValuesOnTheRevisionRow(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := r.workerSubmit("feat/columns", commitA)
 	q.DiffStat = " a.go | 1 +"

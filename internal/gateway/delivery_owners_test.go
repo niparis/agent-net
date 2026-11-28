@@ -12,6 +12,7 @@ import (
 )
 
 func TestDeliveryOwnerGraphEdges(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -42,6 +43,7 @@ func TestDeliveryOwnerGraphEdges(t *testing.T) {
 }
 
 func TestDeliveryOwnerAssignmentReplacesEdgeAtomically(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, node := range []string{"first", "second"} {
 		if err := r.s.AddArchitect(node, "owner"); err != nil {
@@ -87,6 +89,7 @@ func TestDeliveryOwnerAssignmentReplacesEdgeAtomically(t *testing.T) {
 }
 
 func TestDeliveryAssignmentQueuesAlreadyReadyStep(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -102,6 +105,7 @@ func TestDeliveryAssignmentQueuesAlreadyReadyStep(t *testing.T) {
 }
 
 func TestDeliveryDeployAssignmentPreservesRequestEdges(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("deployer", "owner"); err != nil {
 		t.Fatal(err)
@@ -155,6 +159,7 @@ func TestDeliveryDeployAssignmentPreservesRequestEdges(t *testing.T) {
 }
 
 func TestDeliverySpecialOwners(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, tc := range []struct{ step, node, kind string }{
 		{"accept", "@owner", protocol.OwnerPerson},
@@ -180,6 +185,7 @@ func TestDeliverySpecialOwners(t *testing.T) {
 }
 
 func TestDeliverySpecialApproverReadsBackThroughShorthand(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "approve", Node: "@delegate"}
 	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
@@ -200,6 +206,7 @@ func TestDeliverySpecialApproverReadsBackThroughShorthand(t *testing.T) {
 }
 
 func TestDeliveryOwnersDistinguishTestPhases(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "test", AfterMerge: true, Node: "@github"}
 	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
@@ -217,6 +224,7 @@ func TestDeliveryOwnersDistinguishTestPhases(t *testing.T) {
 }
 
 func TestDeliveryDeployApprovalCanTightenDelegateToOwner(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	change := SettingsChange{Key: "delivery.deploy_rule", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}
 	if _, err := r.s.WriteSettings([]SettingsChange{change}, "owner", "test"); err != nil {
@@ -241,6 +249,7 @@ func TestDeliveryDeployApprovalCanTightenDelegateToOwner(t *testing.T) {
 }
 
 func TestDeliveryExplicitDeployApprovalCreatesDeployStep(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "approve", For: "deploy", Node: "@owner"}
 	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
@@ -260,6 +269,7 @@ func TestDeliveryExplicitDeployApprovalCreatesDeployStep(t *testing.T) {
 }
 
 func TestDeliverySpecialOwnerGraphUndo(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "test", Node: "@github"}
 	if err := r.s.SetDeliveryOwner(q, "owner"); err != nil {
@@ -283,6 +293,7 @@ func TestDeliverySpecialOwnerGraphUndo(t *testing.T) {
 }
 
 func TestDeliveryNodeAssignmentCannotReplaceWrittenApproval(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -304,6 +315,7 @@ func TestDeliveryNodeAssignmentCannotReplaceWrittenApproval(t *testing.T) {
 }
 
 func TestDeliveryTightenedApprovalRejectsQueuedNodeReport(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -326,6 +338,7 @@ func TestDeliveryTightenedApprovalRejectsQueuedNodeReport(t *testing.T) {
 }
 
 func TestDeliveryUndoTightenedApprovalRestoresNodeTask(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -349,6 +362,7 @@ func TestDeliveryUndoTightenedApprovalRestoresNodeTask(t *testing.T) {
 }
 
 func TestDeliveryUndoWrittenApprovalRestoresDelegateTask(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	initial := SettingsChange{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: json.RawMessage(`"delegated"`)}
 	if _, err := r.s.WriteSettings([]SettingsChange{initial}, "owner", "delegate"); err != nil {
@@ -400,6 +414,7 @@ func agentSessionOn(t *testing.T, r *deliveryRig, node, agent string) string {
 }
 
 func TestDeliverySettingsChangeDispatchesDelegateTasks(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	leadDemoWith(t, r, "reviewer")
 	sid := agentSessionOn(t, r, r.b, "reviewer")
@@ -419,6 +434,7 @@ func TestDeliverySettingsChangeDispatchesDelegateTasks(t *testing.T) {
 }
 
 func TestDeliveryReadyTasksBackfilledAfterUpgrade(t *testing.T) {
+	t.Parallel()
 	path := seededStorePath(t, "gateway.db")
 	s, err := OpenStore(path)
 	if err != nil {
@@ -454,6 +470,7 @@ func TestDeliveryReadyTasksBackfilledAfterUpgrade(t *testing.T) {
 }
 
 func TestDeliveryNodeTaskWaitsAndFirstReportClaims(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -498,6 +515,7 @@ func TestDeliveryNodeTaskWaitsAndFirstReportClaims(t *testing.T) {
 }
 
 func TestDeliveryCallerTaskInSharedPipeline(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -531,6 +549,7 @@ func TestDeliveryCallerTaskInSharedPipeline(t *testing.T) {
 }
 
 func TestDeliveryPushPlanFindsRemoteOwner(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	remote, err := r.s.UpsertSession(r.b, protocol.SessionInfo{Harness: "pi", NativeID: "remote-caller", Repo: protocol.RepoInfo{Project: "demo"}})
 	if err != nil {
@@ -565,6 +584,7 @@ func TestDeliveryPushPlanFindsRemoteOwner(t *testing.T) {
 }
 
 func TestDeliveryExpiredTaskNoticeCanBeSentAgain(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -590,6 +610,7 @@ func TestDeliveryExpiredTaskNoticeCanBeSentAgain(t *testing.T) {
 }
 
 func TestDeliveryOwnerEdgesRequireOwnerAndAreUnique(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, node := range []string{"merger", "other"} {
 		if err := r.s.AddArchitect(node, "owner"); err != nil {
@@ -626,6 +647,7 @@ func TestDeliveryOwnerEdgesRequireOwnerAndAreUnique(t *testing.T) {
 }
 
 func TestDeliveryOwnerEdgeDoesNotChangeRequestPermission(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.db.Exec(`UPDATE sessions SET repo_project='merger' WHERE id=?`, r.deepseek); err != nil {
 		t.Fatal(err)
@@ -660,6 +682,7 @@ func TestDeliveryOwnerEdgeDoesNotChangeRequestPermission(t *testing.T) {
 }
 
 func TestDeliveryDeployOwnerCannotChangeInCTOWindow(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("deployer", "owner"); err != nil {
 		t.Fatal(err)
@@ -677,6 +700,7 @@ func TestDeliveryDeployOwnerCannotChangeInCTOWindow(t *testing.T) {
 }
 
 func TestDeliveryTaskNeutralizesEvidenceMarkers(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -703,6 +727,7 @@ func TestDeliveryTaskNeutralizesEvidenceMarkers(t *testing.T) {
 }
 
 func TestDeliveryOfflineStateIgnoresWorkers(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -733,6 +758,7 @@ func TestDeliveryOfflineStateIgnoresWorkers(t *testing.T) {
 }
 
 func TestDeliveryNodeTaskExplicitClaim(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -797,6 +823,7 @@ func TestDeliveryNodeTaskExplicitClaim(t *testing.T) {
 }
 
 func TestDeliveryClaimKeepsOwnerAfterAssignmentChanges(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, name := range []string{"merger", "other"} {
 		if err := r.s.AddArchitect(name, "owner"); err != nil {
@@ -835,6 +862,7 @@ func TestDeliveryClaimKeepsOwnerAfterAssignmentChanges(t *testing.T) {
 }
 
 func TestDeliveryNodeTaskConcurrentClaims(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -873,6 +901,7 @@ func TestDeliveryNodeTaskConcurrentClaims(t *testing.T) {
 }
 
 func TestDeliveryTaskIncludesRevisionDiffStat(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -901,6 +930,7 @@ func TestDeliveryTaskIncludesRevisionDiffStat(t *testing.T) {
 }
 
 func TestDeliveryDoesNotSendATaskForAnOldRevision(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -922,6 +952,7 @@ func TestDeliveryDoesNotSendATaskForAnOldRevision(t *testing.T) {
 }
 
 func TestDeliveryPendingDropsOldRevisionNotifications(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -941,6 +972,7 @@ func TestDeliveryPendingDropsOldRevisionNotifications(t *testing.T) {
 }
 
 func TestDeliveryNodeFailureNotifiesCaller(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -970,6 +1002,7 @@ func TestDeliveryNodeFailureNotifiesCaller(t *testing.T) {
 }
 
 func TestDeliveryDelegatedApprovalRoutesAndCanBeClaimed(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"delegated"`)}}, "owner", "test"); err != nil {
 		t.Fatal(err)
@@ -995,6 +1028,7 @@ func TestDeliveryDelegatedApprovalRoutesAndCanBeClaimed(t *testing.T) {
 }
 
 func TestDeliveryDelegateOwnerCanApproveFirst(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"delegated"`)}}, "owner", "test"); err != nil {
 		t.Fatal(err)
@@ -1019,6 +1053,7 @@ func TestDeliveryDelegateOwnerCanApproveFirst(t *testing.T) {
 }
 
 func TestDeliveryDelegateDirectOwnerApproval(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"delegated"`)}}, "owner", "test"); err != nil {
 		t.Fatal(err)
@@ -1035,6 +1070,7 @@ func TestDeliveryDelegateDirectOwnerApproval(t *testing.T) {
 // no one placed above the repo may not, and the repo's own lead is above the
 // caller, so it may.
 func TestDeliveryDelegateIsALeadAboveTheRepo(t *testing.T) {
+	t.Parallel()
 	for _, lead := range []bool{false, true} {
 		t.Run(fmt.Sprintf("lead_%t", lead), func(t *testing.T) {
 			r := newDeliveryRig(t)
@@ -1059,6 +1095,7 @@ func TestDeliveryDelegateIsALeadAboveTheRepo(t *testing.T) {
 
 // The lead of the repo's team is above the repo too.
 func TestDeliveryDelegateIsTheTeamLead(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"delegated"`)}}, "owner", "test"); err != nil {
 		t.Fatal(err)

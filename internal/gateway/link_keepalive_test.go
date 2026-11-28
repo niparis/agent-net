@@ -243,6 +243,7 @@ func TestLinkOfflineGraceQuickRedial(t *testing.T) {
 }
 
 func TestLinkOfflineGraceDefaults(t *testing.T) {
+	t.Parallel()
 	g, err := New(Options{DataDir: seededDataDir(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -257,6 +258,7 @@ func TestLinkOfflineGraceDefaults(t *testing.T) {
 }
 
 func TestLinkOfflineGraceStaleTimer(t *testing.T) {
+	t.Parallel()
 	g, _, id, _ := newLinkGateway(t, 70*time.Millisecond)
 	_, err := g.store.UpsertSession(id, protocol.SessionInfo{Harness: "fake", NativeID: "session", Name: "test-session"})
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 )
 
 func TestMergerAfterMergeTestRouting(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := r.submit(r.a, r.workerSubmit("feature/after", commitA)).Change.Change
 	if _, err := r.s.db.Exec(`UPDATE delivery_changes SET state='merged',merged_commit=? WHERE id=?`, commitMerged, c.ID); err != nil {
@@ -66,6 +67,7 @@ func TestMergerAfterMergeTestRouting(t *testing.T) {
 }
 
 func TestDeliveryStepTaskBatch(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -124,6 +126,7 @@ func TestDeliveryStepTaskBatch(t *testing.T) {
 }
 
 func TestMergerMergeReportQueuesAfterMergeTest(t *testing.T) {
+	t.Parallel()
 	for _, explicit := range []bool{false, true} {
 		t.Run(fmt.Sprintf("explicit-caller=%t", explicit), func(t *testing.T) {
 			r := newDeliveryRig(t)
@@ -216,6 +219,7 @@ func TestMergerReleaseRouting(t *testing.T) {
 }
 
 func TestDeliveryTestWaitsForAcceptAndKeepsExistingTask(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.SetMerger(protocol.MergerSetRequest{Project: "demo", NodeID: r.a, SessionID: r.sonnet, Configure: true}, "owner"); err != nil {
 		t.Fatal(err)

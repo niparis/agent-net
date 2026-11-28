@@ -13,6 +13,7 @@ import (
 // A worker's title travels with its record, in the JSON the agent list reads
 // and in the column that keeps it beside the record.
 func TestWorkerTitleIsStoredAndReturned(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "opencode", NativeID: "w1", Name: "shop worker 1",
@@ -45,6 +46,7 @@ func owner(host string) protocol.SessionInfo {
 // not in the plain agent list, it makes no session.new event, it has the one
 // native ID, and it is no project.
 func TestOwnerSessionIsAPersonNotAnAgent(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	id, err := s.UpsertSession(node, owner("mac"))
@@ -92,6 +94,7 @@ func TestOwnerSessionIsAPersonNotAnAgent(t *testing.T) {
 // A worker is stored with its owner, comes back in the agent view, and its
 // messages say they are from a worker.
 func TestWorkerSessionAndMessages(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	oid, _ := s.UpsertSession(node, owner("mac"))
@@ -129,6 +132,7 @@ func TestWorkerSessionAndMessages(t *testing.T) {
 }
 
 func TestNodeLaunchIsThreeValued(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	id, _, _ := s.CreateNode("box", "linux")
 	s.SetNodeHello(id, "box", "v0.4.0")
@@ -154,6 +158,7 @@ func TestNodeLaunchIsThreeValued(t *testing.T) {
 }
 
 func TestFeedIncludesWorkerEvents(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	s.Event("worker.started", node, "s_w", "", "project=shop harness=opencode owner=s_o")
@@ -174,6 +179,7 @@ func TestFeedIncludesWorkerEvents(t *testing.T) {
 }
 
 func TestResumeWorkerRebindsOnlyItsOfflineSession(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("one", "linux")
 	other, _, _ := s.CreateNode("two", "linux")
@@ -212,6 +218,7 @@ func TestResumeWorkerRebindsOnlyItsOfflineSession(t *testing.T) {
 // The gateway keeps the rework counters and the difficulties on the worker
 // record, including after the end report updates it.
 func TestWorkerSessionKeepsReworkCounters(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	oid, _ := s.UpsertSession(node, owner("mac"))
@@ -238,6 +245,7 @@ func TestWorkerSessionKeepsReworkCounters(t *testing.T) {
 }
 
 func TestWorkerStoppedClearsBusySessionStatus(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{protocol.StopHandback, protocol.StopRequested, protocol.StopRunFailed, protocol.StopMaxAge, protocol.StopLost, protocol.StopStartFails} {
 		t.Run(reason, func(t *testing.T) {
 			g, node := mcpGateway(t)

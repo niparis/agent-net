@@ -10,6 +10,7 @@ import (
 )
 
 func TestOwnerUseAndPinSnapshot(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	id := shopSession(t, s, node, "owner-use")
@@ -45,6 +46,7 @@ func TestOwnerUseAndPinSnapshot(t *testing.T) {
 }
 
 func TestOwnerUseMessages(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	owner, _ := s.UpsertSession(node, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: "owner"})
@@ -69,6 +71,7 @@ func TestOwnerUseMessages(t *testing.T) {
 }
 
 func TestAutoArchiveOwnerUse(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	ids := map[string]string{}
@@ -175,6 +178,7 @@ func TestOwnerUsePinGatewayAuthority(t *testing.T) {
 }
 
 func TestOwnerUseNonWorkerCleanupKeepsPinsAndRecentUse(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	for _, kind := range []string{"pinned", "recent"} {
@@ -209,6 +213,7 @@ func TestOwnerUseNonWorkerCleanupKeepsPinsAndRecentUse(t *testing.T) {
 }
 
 func TestOwnerUseDoesNotArchiveBeforeReconnect(t *testing.T) {
+	t.Parallel()
 	g, err := New(Options{DataDir: seededDataDir(t), Retention: DefaultRetention()})
 	if err != nil {
 		t.Fatal(err)

@@ -27,6 +27,7 @@ func mustAsk(t *testing.T, s *Store, sid, hash string) string {
 }
 
 func TestCharterDraftAskedOncePerAgentsMD(t *testing.T) {
+	t.Parallel()
 	s := draftFolderStore(t)
 	sid := draftSession(t, s, "demo")
 	text := mustAsk(t, s, sid, "h1")
@@ -56,6 +57,7 @@ func TestCharterDraftAskedOncePerAgentsMD(t *testing.T) {
 }
 
 func TestCharterDraftAskNamesOnlyMissingFields(t *testing.T) {
+	t.Parallel()
 	s := draftFolderStore(t)
 	for _, q := range []protocol.CharterSetRequest{
 		{Level: "repo", Node: "demo", Attr: "purpose", Value: "Demo repo"},
@@ -85,6 +87,7 @@ func TestCharterDraftAskNamesOnlyMissingFields(t *testing.T) {
 }
 
 func TestCharterDraftStaysSuggestionUntilAccepted(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	sid := draftSession(t, s, "demo")
 	res, err := s.SubmitCharterDraft(sid, protocol.CharterDraftRequest{Level: "repo", Attr: "purpose", Value: "Shared demo repo"}, "h1")
@@ -101,6 +104,7 @@ func TestCharterDraftStaysSuggestionUntilAccepted(t *testing.T) {
 }
 
 func TestCharterDraftSubmitValidation(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	sid := draftSession(t, s, "demo")
 	for name, q := range map[string]protocol.CharterDraftRequest{
@@ -125,6 +129,7 @@ func TestCharterDraftSubmitValidation(t *testing.T) {
 }
 
 func TestCharterDraftAcceptWritesAtItsLevelWithSource(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	sid := draftSession(t, s, "demo")
 	submit := func(level, attr, value string) int64 {
@@ -167,6 +172,7 @@ func TestCharterDraftAcceptWritesAtItsLevelWithSource(t *testing.T) {
 }
 
 func TestCharterDraftRejectKeepsFieldEmptyAndIsNotResubmitted(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	sid := draftSession(t, s, "demo")
 	q := protocol.CharterDraftRequest{Level: "agent", Attr: "refuses", Value: "Never deploy"}
@@ -190,6 +196,7 @@ func TestCharterDraftRejectKeepsFieldEmptyAndIsNotResubmitted(t *testing.T) {
 }
 
 func TestCharterDraftSupersededWhenFieldGetsAValue(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	sid := draftSession(t, s, "demo")
 	if _, err := s.SubmitCharterDraft(sid, protocol.CharterDraftRequest{Level: "repo", Attr: "purpose", Value: "Draft"}, "h1"); err != nil {
@@ -207,6 +214,7 @@ func TestCharterDraftSupersededWhenFieldGetsAValue(t *testing.T) {
 }
 
 func TestTeamLeadDraftsTeamCharterFromMembers(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	owner := protocol.GraphRef{Kind: "agent", ID: "demo"}
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &owner})
@@ -267,6 +275,7 @@ func TestTeamLeadDraftsTeamCharterFromMembers(t *testing.T) {
 // A team's charter request says "You lead team". The merger of the lead's
 // project shares the lead's agent, so it must not get that request.
 func TestTeamRequestNeverGoesToTheMerger(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	owner := protocol.GraphRef{Kind: "agent", ID: "demo"}
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &owner})
@@ -303,6 +312,7 @@ func draftFolderStore(t *testing.T) *Store {
 }
 
 func TestCharterDraftIsAskedOnlyInTheRepoFolder(t *testing.T) {
+	t.Parallel()
 	s := draftFolderStore(t)
 	var node, repo string
 	if err := s.db.QueryRow(`SELECT node_id,id FROM sessions WHERE cwd='/w/demo'`).Scan(&node, &repo); err != nil {
@@ -333,6 +343,7 @@ func TestCharterDraftIsAskedOnlyInTheRepoFolder(t *testing.T) {
 }
 
 func TestCharterDraftWaitsForASessionInTheRepoFolder(t *testing.T) {
+	t.Parallel()
 	s := draftFolderStore(t)
 	if _, err := s.db.Exec(`UPDATE sessions SET cwd='/w' WHERE cwd='/w/demo'`); err != nil {
 		t.Fatal(err)
@@ -354,6 +365,7 @@ func TestCharterDraftWaitsForASessionInTheRepoFolder(t *testing.T) {
 }
 
 func TestCharterDraftNeedsARecordedRepoFolder(t *testing.T) {
+	t.Parallel()
 	s := draftFolderStore(t)
 	if _, err := s.db.Exec(`DELETE FROM projects WHERE name='demo'`); err != nil {
 		t.Fatal(err)

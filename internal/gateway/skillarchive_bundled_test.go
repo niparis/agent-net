@@ -10,6 +10,7 @@ import (
 // The daemon may send only the skill this binary bundles. Any other name is
 // refused before its bytes are read.
 func TestSkillArchiveBundledRefusesOtherNames(t *testing.T) {
+	t.Parallel()
 	g := archiveGateway(t)
 	_, err := g.skillArchiveBundled(protocol.SkillArchiveBundled{Name: "some-other-skill", Bundle: []byte("not a bundle")}, "cto")
 	if err == nil || !strings.Contains(err.Error(), "agent-net bundles only agent-net-setup") {

@@ -9,6 +9,7 @@ import (
 // The usage figures travel with the worker record, so a TUI on another machine
 // reads them from the gateway like the task title.
 func TestWorkerUsageTravelsThroughTheStore(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("h1", "linux")
 	if err != nil {

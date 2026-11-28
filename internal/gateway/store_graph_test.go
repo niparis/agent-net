@@ -8,6 +8,7 @@ import (
 )
 
 func TestCharterStore(t *testing.T) {
+	t.Parallel()
 	s, err := OpenStore(seededStorePath(t, "graph.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -48,6 +49,7 @@ func TestCharterStore(t *testing.T) {
 }
 
 func TestDeployEdgeIsStoredWithoutAMode(t *testing.T) {
+	t.Parallel()
 	s, err := OpenStore(seededStorePath(t, "graph.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -72,6 +74,7 @@ func TestDeployEdgeIsStoredWithoutAMode(t *testing.T) {
 }
 
 func TestGraphEdges(t *testing.T) {
+	t.Parallel()
 	s, err := OpenStore(seededStorePath(t, "graph.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +105,7 @@ func TestGraphEdges(t *testing.T) {
 }
 
 func TestCTOGraphHistoryAllKinds(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("architect", "cto"); err != nil {
 		t.Fatal(err)

@@ -37,6 +37,7 @@ func pendingHas(t *testing.T, s *Store, session, id string) bool {
 // A reply to the recipient's own request always goes through, even when the
 // recipient's inbox is at the limit.
 func TestInboxLimitAcceptsReplyWithFullInbox(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	third, err := s.UpsertSession(mustNode(t, s, b), protocol.SessionInfo{Harness: "pi", NativeID: "nt", Name: "third"})
@@ -66,6 +67,7 @@ func TestInboxLimitAcceptsReplyWithFullInbox(t *testing.T) {
 // Calls to a worker and its notices to the caller are not peer messages: a
 // full caller inbox does not refuse a worker's done notice.
 func TestInboxLimitAcceptsWorkerNoticesWithFullInbox(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	caller, peer := twoSessions(t, s)
 	node := mustNode(t, s, caller)
@@ -94,6 +96,7 @@ func TestInboxLimitAcceptsWorkerNoticesWithFullInbox(t *testing.T) {
 // agent-net's own notices never count toward the limit, so a burst of step
 // tasks cannot fill a recipient's inbox for its peers.
 func TestAgentNetNoticesDoNotCountTowardLimit(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	for i := 0; i < DefaultInboxLimit+3; i++ {
@@ -151,6 +154,7 @@ func TestBusyHoldRaceReleasesWhenStatusFlipsBeforeHold(t *testing.T) {
 // A peer cannot skip the limit by setting a worker flag: only real worker
 // traffic (checked against the stored worker owner) is exempt.
 func TestInboxLimitDoesNotTrustWorkerNoticeFlag(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	fillInbox(t, s, a, b, DefaultInboxLimit, "full")

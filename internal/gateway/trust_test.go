@@ -9,6 +9,7 @@ import (
 )
 
 func TestMigration9AddsTrustAndExpertise(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gw.db")
 	db, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
@@ -42,6 +43,7 @@ func TestMigration9AddsTrustAndExpertise(t *testing.T) {
 }
 
 func TestPeerTrustIsStoredPerSessionAndSurvivesReupsert(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if ok, err := s.SetPeerTrust(a, true); err != nil || !ok {
@@ -68,6 +70,7 @@ func TestPeerTrustIsStoredPerSessionAndSurvivesReupsert(t *testing.T) {
 }
 
 func TestOwnerSessionCannotBeTrusted(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID, Name: "you"})
@@ -80,6 +83,7 @@ func TestOwnerSessionCannotBeTrusted(t *testing.T) {
 }
 
 func TestAnnounceStoresExpertiseAndKeepsItWhenOmitted(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, _ := twoSessions(t, s)
 	node, _ := s.SessionNode(a)

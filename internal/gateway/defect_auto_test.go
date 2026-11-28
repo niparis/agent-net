@@ -80,6 +80,7 @@ func (r *deliveryRig) shipToVerify(id string) {
 var verifyAfterMerge = protocol.StepRef{Step: protocol.StepVerify, AfterMerge: true}
 
 func TestVerifyFailAfterMergeRecordsSeverityThree(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	r.finishRun(r.worker, r.a)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
@@ -99,6 +100,7 @@ func TestVerifyFailAfterMergeRecordsSeverityThree(t *testing.T) {
 }
 
 func TestVerifyFailTakesTheSeverityOfTheReport(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	r.shipToVerify(id)
@@ -125,6 +127,7 @@ func TestVerifyFailOfAChangeWithoutAWorkerRecordsNothing(t *testing.T) {
 }
 
 func TestTestFailBeforeMergeRecordsSeverityOnePerRevisionAgainstItsWorker(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	second, err := r.s.UpsertSession(r.a, protocol.SessionInfo{Harness: "claude", NativeID: "worker2", Model: "claude-opus-5-5",
 		Worker: &protocol.WorkerInfo{ID: "w_3", Owner: r.caller}})
@@ -165,6 +168,7 @@ func TestTestFailBeforeMergeRecordsSeverityOnePerRevisionAgainstItsWorker(t *tes
 }
 
 func TestTestFailMarkedAsFlakeRecordsNothing(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	r.report1(stepAccept, id, commitA, protocol.StepResultPass, nil, "")
@@ -176,6 +180,7 @@ func TestTestFailMarkedAsFlakeRecordsNothing(t *testing.T) {
 }
 
 func TestFixesRecordsADefectOnceAgainstTheFixedWorker(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	r.finishRun(r.worker, r.a)
 	shipped := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
@@ -203,6 +208,7 @@ func TestFixesRecordsADefectOnceAgainstTheFixedWorker(t *testing.T) {
 }
 
 func TestFixesSeverityComesFromTheBrief(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	shipped := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	if got, err := r.s.RecordFixDefect(shipped, 4); err != nil || got {
@@ -227,6 +233,7 @@ func TestFixesSeverityComesFromTheBrief(t *testing.T) {
 
 // A fix of a change whose failed verify was already recorded is the same defect.
 func TestFixesAfterARecordedVerifyFailAddsNothing(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	r.shipToVerify(id)
@@ -241,6 +248,7 @@ func TestFixesAfterARecordedVerifyFailAddsNothing(t *testing.T) {
 
 // A defect the caller filed by hand in the last hour is not doubled.
 func TestAutoDefectDoesNotDoubleAManualOne(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	r.finishRun(r.worker, r.a)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
@@ -260,6 +268,7 @@ func TestAutoDefectDoesNotDoubleAManualOne(t *testing.T) {
 
 // A manual defect older than an hour does not hide a new failure.
 func TestAutoDefectRecordsWhenTheManualOneIsOld(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	r.finishRun(r.worker, r.a)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
@@ -276,6 +285,7 @@ func TestAutoDefectRecordsWhenTheManualOneIsOld(t *testing.T) {
 
 // A manual report after an automatic one still counts: manual calls keep working.
 func TestManualDefectStillWorksAfterAnAutomaticOne(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	r.finishRun(r.worker, r.a)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
@@ -292,6 +302,7 @@ func TestManualDefectStillWorksAfterAnAutomaticOne(t *testing.T) {
 // A worker start that names something that is not a change is refused before
 // anything starts.
 func TestWorkerStartRefusesABadFixes(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, q := range []protocol.WorkerStartFrame{
 		{WorkerStartRequest: protocol.WorkerStartRequest{Project: "demo", Task: "fix it", Fixes: "not-a-change"}, Owner: r.caller},

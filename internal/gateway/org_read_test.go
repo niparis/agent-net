@@ -73,6 +73,7 @@ func agentNodes(g protocol.Graph) map[string]protocol.Node {
 // its parent, its lead session, its sessions with who started them, and the
 // scopes it holds.
 func TestGraphReadCarriesTheOrgTree(t *testing.T) {
+	t.Parallel()
 	s, ids := orgReadRig(t)
 	g, err := s.GraphForRef(nil)
 	if err != nil {
@@ -125,6 +126,7 @@ func TestGraphReadCarriesTheOrgTree(t *testing.T) {
 // Every session the TUI lists carries the tree parent of its Agent, so the
 // TUI reads the same hierarchy as the graph and routing.
 func TestAgentListCarriesTheTreeParent(t *testing.T) {
+	t.Parallel()
 	s, ids := orgReadRig(t)
 	agents, err := s.Agents(protocol.QueryAgents{})
 	if err != nil {
@@ -186,6 +188,7 @@ func TestGraphReadRootIsOneSubtree(t *testing.T) {
 // agent_session_get says whom a session reports to and who else it answers
 // to: its parent in the Sessions tree (decision 0193) and the scopes.
 func TestSessionGetShowsWhoTheSessionReportsTo(t *testing.T) {
+	t.Parallel()
 	s, ids := orgReadRig(t)
 	for _, c := range []struct{ session, reportsTo, also string }{
 		{ids["member-2"], "member (lead session member-main)", "chief (asks), cto (admin, permissions), lead (merge)"},

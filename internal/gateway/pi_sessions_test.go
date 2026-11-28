@@ -7,6 +7,7 @@ import (
 )
 
 func TestPiHelpersDoNotTakeForegroundNameOrRows(t *testing.T) {
+	t.Parallel()
 	for _, offline := range []bool{false, true} {
 		t.Run(map[bool]string{false: "online", true: "offline"}[offline], func(t *testing.T) {
 			s, _ := newTestStore(t)
@@ -55,6 +56,7 @@ func TestPiHelpersDoNotTakeForegroundNameOrRows(t *testing.T) {
 }
 
 func TestPiStandaloneWorkersAndOtherProcessesRemainVisible(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	otherNode, _, _ := s.CreateNode("other", "linux")
@@ -82,6 +84,7 @@ func TestPiStandaloneWorkersAndOtherProcessesRemainVisible(t *testing.T) {
 }
 
 func TestPiLegacyHelperLifetime(t *testing.T) {
+	t.Parallel()
 	for _, overlap := range []bool{false, true} {
 		t.Run(map[bool]string{false: "reused-pid", true: "ended-foreground"}[overlap], func(t *testing.T) {
 			s, clock := newTestStore(t)

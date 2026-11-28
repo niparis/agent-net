@@ -138,6 +138,7 @@ func addFile(t *testing.T, dir, name, body string) {
 }
 
 func TestSkillArchiveAddGitTakesEachSkillFolderOnce(t *testing.T) {
+	t.Parallel()
 	g := archiveGateway(t)
 	url := archiveRepo(t)
 	in := protocol.SkillArchiveAddGit{URL: url, By: "owner"}
@@ -156,6 +157,7 @@ func TestSkillArchiveAddGitTakesEachSkillFolderOnce(t *testing.T) {
 }
 
 func TestSkillArchiveNewVersionIncrements(t *testing.T) {
+	t.Parallel()
 	g := archiveGateway(t)
 	url := archiveRepo(t)
 	archiveCall[protocol.SkillArchiveMultiResult](t, g, protocol.FrameSkillArchiveAddGit, protocol.SkillArchiveAddGit{URL: url, By: "owner"})
@@ -208,6 +210,7 @@ func TestSkillArchiveRemoveAndUndo(t *testing.T) {
 }
 
 func TestSkillArchiveReadOneVersionFiles(t *testing.T) {
+	t.Parallel()
 	g := archiveGateway(t)
 	url := archiveRepo(t)
 	archiveCall[protocol.SkillArchiveMultiResult](t, g, protocol.FrameSkillArchiveAddGit, protocol.SkillArchiveAddGit{URL: url, By: "owner"})

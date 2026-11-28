@@ -17,6 +17,7 @@ import (
 )
 
 func TestOAuthNoApprovalReuseSecurity(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	page := oauthAuthorize(h, client, nil)
@@ -39,6 +40,7 @@ func TestOAuthNoApprovalReuseSecurity(t *testing.T) {
 	}
 }
 func TestTokenRefreshReplayRevokesFamily(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	app, err := s.CreateApp("bot", "bot", "", "", nil)
 	if err != nil {
@@ -62,6 +64,7 @@ func TestTokenRefreshReplayRevokesFamily(t *testing.T) {
 	}
 }
 func TestOAuthRegistrationAndPendingFairness(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	for i := 0; i < 200; i++ {
 		_, err := s.registerOAuthClient(oauthClient{ClientName: "flood"}, c.t, fmt.Sprintf("old-%d", i))
@@ -91,6 +94,7 @@ type poisonBody struct{ read bool }
 func (p *poisonBody) Read([]byte) (int, error) { p.read = true; return 0, io.EOF }
 func (*poisonBody) Close() error               { return nil }
 func TestAppsAuthenticateBeforeBody(t *testing.T) {
+	t.Parallel()
 	g, _, _, _ := botFixture(t)
 	p := &poisonBody{}
 	r := httptest.NewRequest("POST", "/mcp", nil)
@@ -103,6 +107,7 @@ func TestAppsAuthenticateBeforeBody(t *testing.T) {
 	}
 }
 func TestAppsSessionLimit(t *testing.T) {
+	t.Parallel()
 	g, _, token, _ := botFixture(t)
 	h := g.AppsHandler()
 	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
@@ -122,6 +127,7 @@ func TestAppsSessionLimit(t *testing.T) {
 	}
 }
 func TestAppsPublicHostValidation(t *testing.T) {
+	t.Parallel()
 	g, _, token, _ := botFixture(t)
 	g.opts.PublicURL = "https://host.example:8443"
 	server := httptest.NewServer(g.AppsHandler())
@@ -155,6 +161,7 @@ func TestAppsPublicHostValidation(t *testing.T) {
 }
 
 func TestOAuthLogUntrustedClientIDBounded(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	var logs bytes.Buffer
 	g := &Gateway{store: s, limiter: ratelimit.New(ratelimit.Config{}, c.now), logger: log.New(&logs, "", 0)}
@@ -168,6 +175,7 @@ func TestOAuthLogUntrustedClientIDBounded(t *testing.T) {
 	}
 }
 func TestTokenAccessCap(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	app, err := s.CreateApp("bot", "bot", "", "", nil)
 	if err != nil {
@@ -209,6 +217,7 @@ func TestAppsApprovalNotice(t *testing.T) {
 }
 
 func TestOAuthSourceAndPendingPools(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	body := `{"redirect_uris":["https://client.example/callback?existing=yes"]}`
 	register := func(source string) *httptest.ResponseRecorder {
@@ -258,6 +267,7 @@ func TestOAuthSourceAndPendingPools(t *testing.T) {
 	}
 }
 func TestTokenCleanupUsedRetention(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	app, err := s.CreateApp("cleanup", "bot", "", "", nil)
 	if err != nil {
@@ -286,6 +296,7 @@ func TestTokenCleanupUsedRetention(t *testing.T) {
 	}
 }
 func TestAppsSessionRevocationAndOrigin(t *testing.T) {
+	t.Parallel()
 	g, app, token, _ := botFixture(t)
 	h := g.AppsHandler()
 	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
@@ -329,6 +340,7 @@ func TestAppsSessionRevocationAndOrigin(t *testing.T) {
 	}
 }
 func TestOAuthRefreshFailureBans(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	g := &Gateway{store: s, limiter: ratelimit.New(ratelimit.Config{FailureLimit: 1}, c.now), logger: log.New(io.Discard, "", 0)}
 	r := httptest.NewRequest("POST", "/oauth/token", strings.NewReader(url.Values{"grant_type": {"refresh_token"}, "client_id": {"unknown"}, "refresh_token": {"bad"}}.Encode()))

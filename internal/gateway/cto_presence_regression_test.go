@@ -9,6 +9,7 @@ import (
 )
 
 func TestCTOPresenceReturnsOnHostSync(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	agent, peer := twoSessions(t, s)
 	host := mustNode(t, s, agent)

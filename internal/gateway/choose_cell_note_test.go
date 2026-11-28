@@ -14,6 +14,7 @@ import (
 // old code cleared that note when the gate moved to the next candidate, so the
 // start read like the old level rule (decision 0161, decision 0162).
 func TestAutomaticStartKeepsTheCellNoteWhenTheGateSkipsTheFirstPick(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, c := setupFloorGateway(t)
 	s := g.store
 

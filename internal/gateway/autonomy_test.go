@@ -84,6 +84,7 @@ func ruleValue(rules []protocol.PublicRule, name string) string {
 }
 
 func TestWakeAutonomySendsOneContinueMessage(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	logs := captureLog(s)
@@ -117,6 +118,7 @@ func TestWakeAutonomySendsOneContinueMessage(t *testing.T) {
 }
 
 func TestAutonomyOffLeavesTheNeedsYouRow(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	logs := captureLog(s)
@@ -142,6 +144,7 @@ func TestAutonomyOffLeavesTheNeedsYouRow(t *testing.T) {
 }
 
 func TestAutonomyWakeDoesNothingOffline(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	logs := captureLog(s)
@@ -169,6 +172,7 @@ func TestAutonomyWakeDoesNothingOffline(t *testing.T) {
 }
 
 func TestAutonomyWakeStillLeavesABlockedRow(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	logs := captureLog(s)
@@ -194,6 +198,7 @@ func TestAutonomyWakeStillLeavesABlockedRow(t *testing.T) {
 }
 
 func TestWakeDailyCapIsSeparateFromTheCheckCap(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	disableInboxLimit(t, s)
 	a, b := twoSessions(t, s)
@@ -239,6 +244,7 @@ func TestWakeDailyCapIsSeparateFromTheCheckCap(t *testing.T) {
 }
 
 func TestTwoWakeUpsWithoutProgressStopWakingWithOneRow(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	logs := captureLog(s)
@@ -307,6 +313,7 @@ func TestTwoWakeUpsWithoutProgressStopWakingWithOneRow(t *testing.T) {
 }
 
 func TestAutonomyShowsInAgentAndGraph(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, b := twoSessions(t, s)
 	setAutonomy(t, s, b, protocol.AutonomyWake)

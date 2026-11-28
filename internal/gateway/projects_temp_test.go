@@ -12,6 +12,7 @@ import (
 // project: test suites that start sessions in /tmp must not fill the project
 // list.
 func TestProjectsSkipSessionsInTempFolders(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	s.tempFolders = nil // the system temporary folders
 	n, _, _ := s.CreateNode("box", "linux")
@@ -64,6 +65,7 @@ func TestProjectsSkipSessionsUnderTMPDIR(t *testing.T) {
 // A daemon that knows a folder is temporary marks the session, even when the
 // gateway does not know that folder.
 func TestProjectsSkipSessionsMarkedNoProject(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	s.tempFolders = nil // the system temporary folders
 	n, _, _ := s.CreateNode("box", "linux")
@@ -82,6 +84,7 @@ func TestProjectsSkipSessionsMarkedNoProject(t *testing.T) {
 
 // A normal folder still becomes a project, as before.
 func TestProjectsKeepSessionsInNormalFolders(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	s.tempFolders = nil // the system temporary folders
 	n, _, _ := s.CreateNode("box", "linux")

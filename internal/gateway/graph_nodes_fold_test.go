@@ -335,6 +335,7 @@ func TestGraphNodesFoldKeepsNodeRemoveThroughTypedRefs(t *testing.T) {
 // A repo with a charter value or an edge still shows, and a repo with neither
 // and no folder does not.
 func TestGraphNodesAreTheReposWithACharterOrAnEdge(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	mustExec(t, s, `INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES('a','a','',1,1,0),('b','b','',1,1,0),('c','c','',1,1,0)`)
 	mustExec(t, s, `INSERT INTO repos(id,display_name,created_at,updated_at,lead_agent_id) VALUES('a','a',11,1,'a'),('b','b',12,1,'b'),('c','c',13,1,'c')`)
@@ -358,6 +359,7 @@ func TestGraphNodesAreTheReposWithACharterOrAnEdge(t *testing.T) {
 // charter value for it. A written value would be hidden data in the owner's
 // charter (decision 0163), and the owner's own first value would collide.
 func TestRegisteringASessionInANewRepoWritesNoCharterValue(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	graphSessions(t, s, "fresh")
 	var n int
@@ -383,6 +385,7 @@ func TestRegisteringASessionInANewRepoWritesNoCharterValue(t *testing.T) {
 // An agent made with the role architect after the cutover is a legacy
 // architect: it is a node, and its name guards a project of the same name.
 func TestAnAgentWithTheRoleArchitectIsAnArchitectNode(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	if err := s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "planner", Role: "architect"}, "owner", false); err != nil {
 		t.Fatal(err)

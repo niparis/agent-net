@@ -7,6 +7,7 @@ import (
 )
 
 func TestExposureWarningAppearsWithPublicAddressAndNotWithout(t *testing.T) {
+	t.Parallel()
 	// Case 1: listener has a public address -> warning appears
 	gwPublic, err := New(Options{DataDir: seededDataDir(t)})
 	if err != nil {

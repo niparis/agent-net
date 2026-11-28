@@ -59,6 +59,7 @@ func wantCTODefaults(t *testing.T, got map[string]string, skip string) {
 // the CTO on 2026-11-13: "your charter is good and needs to ship with
 // agent-net".
 func TestCTODefaultCharterOnNewInstall(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	got := ctoCharter(t, s)
 	if len(got) != len(ctoDefaultCharter) {

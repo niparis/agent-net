@@ -47,6 +47,7 @@ func grantLeadLevel(t *testing.T, s *Store, agent, actor string) {
 }
 
 func TestCTOLeadLevelRequestAllowed(t *testing.T) {
+	t.Parallel()
 	s, _, cto, alice, _ := ctoLeadFixture(t)
 	setAgentFor(t, s, alice, "lead-agent")
 	grantLeadLevel(t, s, "lead-agent", "owner")
@@ -61,6 +62,7 @@ func TestCTOLeadLevelRequestAllowed(t *testing.T) {
 }
 
 func TestCTOLeadLevelNotificationRefused(t *testing.T) {
+	t.Parallel()
 	s, _, cto, alice, _ := ctoLeadFixture(t)
 	setAgentFor(t, s, alice, "lead-agent")
 	grantLeadLevel(t, s, "lead-agent", "owner")
@@ -72,6 +74,7 @@ func TestCTOLeadLevelNotificationRefused(t *testing.T) {
 }
 
 func TestCTOLeadLevelNonLeadRefused(t *testing.T) {
+	t.Parallel()
 	s, _, cto, alice, _ := ctoLeadFixture(t)
 	setAgentFor(t, s, alice, "plain-agent")
 
@@ -82,6 +85,7 @@ func TestCTOLeadLevelNonLeadRefused(t *testing.T) {
 }
 
 func TestCTOLeadLevelTeamLeadAndChief(t *testing.T) {
+	t.Parallel()
 	t.Run("team lead", func(t *testing.T) {
 		s, _, cto, alice, _ := ctoLeadFixture(t)
 		setAgentFor(t, s, alice, "team-lead")
@@ -105,6 +109,7 @@ func TestCTOLeadLevelTeamLeadAndChief(t *testing.T) {
 }
 
 func TestCTOLeadRequestRateHoldReleases(t *testing.T) {
+	t.Parallel()
 	s, c, cto, alice, _ := ctoLeadFixture(t)
 	disableInboxLimit(t, s)
 	setAgentFor(t, s, alice, "lead-agent")
@@ -146,6 +151,7 @@ func TestCTOLeadRequestRateHoldReleases(t *testing.T) {
 }
 
 func TestCTOAgentLeadLevelGrantUndo(t *testing.T) {
+	t.Parallel()
 	s, _, cto, alice, _ := ctoLeadFixture(t)
 	setAgentFor(t, s, alice, "lead-agent")
 	grantLeadLevel(t, s, "lead-agent", "cto")
@@ -166,6 +172,7 @@ func TestCTOAgentLeadLevelGrantUndo(t *testing.T) {
 // The Graph and the CTO gate both read the lead level through leadBasis, so
 // one test table pins the order: the grant, then the chief, then a team lead.
 func TestLeadBasisOrder(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		grant, chief, teamLead bool
 		want                   string
@@ -187,6 +194,7 @@ func TestLeadBasisOrder(t *testing.T) {
 // The graph read shows the grant on the Agent node, and the node loses it when
 // the grant is cleared. The CTO gate reads the same grant.
 func TestGraphShowsGrantedLeadLevel(t *testing.T) {
+	t.Parallel()
 	s, _, _, alice, _ := ctoLeadFixture(t)
 	setAgentFor(t, s, alice, "lead-agent")
 	ref := protocol.GraphRef{Kind: "agent", ID: "lead-agent"}
@@ -215,6 +223,7 @@ func TestGraphShowsGrantedLeadLevel(t *testing.T) {
 // A team lead shows "team lead" with no grant, and a chief of staff shows
 // "chief of staff". A grant on top of either shows "grant".
 func TestGraphShowsTeamLeadAndChiefLeadLevel(t *testing.T) {
+	t.Parallel()
 	s, _, _, alice, bob := ctoLeadFixture(t)
 	setAgentFor(t, s, alice, "team-lead")
 	if _, err := s.db.Exec(`INSERT INTO teams(id,name,owner_agent_id,active,created_at,updated_at) VALUES('t1','Crew','team-lead',1,0,0)`); err != nil {

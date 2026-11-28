@@ -8,6 +8,7 @@ import (
 )
 
 func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("shop", "owner"); err != nil {
 		t.Fatal(err)
@@ -63,6 +64,7 @@ func TestNodeSettingsOverridesAreStoredOnTheNode(t *testing.T) {
 }
 
 func TestNodeSettingsUndoAndNodeRemoval(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("shop", "owner"); err != nil {
 		t.Fatal(err)
@@ -101,6 +103,7 @@ func TestNodeSettingsUndoAndNodeRemoval(t *testing.T) {
 }
 
 func TestWorkerPermissionsUseTheNodesMaturityUntilAProjectOverride(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("shop", "owner"); err != nil {
 		t.Fatal(err)
@@ -142,6 +145,7 @@ func TestWorkerPermissionsUseTheNodesMaturityUntilAProjectOverride(t *testing.T)
 }
 
 func TestNodeSettingsValuesAreClean(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ setting, value string }{
 		{protocol.SettingMergeAuthority, protocol.MergeAsk},
 		{protocol.SettingWorkerSandbox, protocol.WorkersSandboxed},
@@ -159,6 +163,7 @@ func TestNodeSettingsValuesAreClean(t *testing.T) {
 }
 
 func TestAgentNodeLoopSettings(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if _, err := s.db.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES('homelab-lead','homelab-lead','',0,0,0)`); err != nil {
 		t.Fatal(err)
@@ -207,6 +212,7 @@ func TestAgentNodeLoopSettings(t *testing.T) {
 }
 
 func TestAgentNodeCharterAndEdgeRejected(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if _, err := s.db.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES('homelab-lead','homelab-lead','',0,0,0)`); err != nil {
 		t.Fatal(err)

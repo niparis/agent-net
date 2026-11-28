@@ -10,6 +10,7 @@ import (
 // against the node's maturity. The list view stays compact and does not carry
 // them.
 func TestAgentGetShowsItsNodeRules(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, id := sessionWithDescription(t, s, "a shop")
 	if err := s.SetCharter("p", "maturity", "mature", "owner"); err != nil {
@@ -53,6 +54,7 @@ func TestAgentGetShowsItsNodeRules(t *testing.T) {
 // A secret stored under a setting name that is not a rule stays hidden from
 // both the agent read and the public graph.
 func TestAgentGetNeverReturnsUnknownSettings(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, id := sessionWithDescription(t, s, "a shop")
 	if err := s.SetCharter("p", "maturity", "mature", "owner"); err != nil {

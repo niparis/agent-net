@@ -12,6 +12,7 @@ import (
 // A worker record with no start time (written by an older daemon) counts as
 // old, but not while the machine still runs that worker.
 func TestCleanWorkersKeepsWorkersTheMachineRuns(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("h1", "linux")
 	if err != nil {
@@ -51,6 +52,7 @@ func TestCleanWorkersKeepsWorkersTheMachineRuns(t *testing.T) {
 // A daemon can ask for the session ID it knew for a new record, so a worker
 // whose record was lost comes back under the same ID.
 func TestUpsertSessionKeepsTheRequestedIDForANewRecord(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n1, _, _ := s.CreateNode("h1", "linux")
 	n2, _, _ := s.CreateNode("h2", "linux")
@@ -87,6 +89,7 @@ func (q *cleanupOnInsert) Exec(query string, args ...any) (sql.Result, error) {
 }
 
 func TestUpsertKeepsKnownIDWhenCleanupRacesInsert(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("test", "linux")
 	if err != nil {
@@ -107,6 +110,7 @@ func TestUpsertKeepsKnownIDWhenCleanupRacesInsert(t *testing.T) {
 }
 
 func TestCleanWorkersRecentOwnerUseAndPinned(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, err := s.CreateNode("box", "linux")
 	if err != nil {
@@ -150,6 +154,7 @@ func TestCleanWorkersRecentOwnerUseAndPinned(t *testing.T) {
 }
 
 func TestPruneOnlyRetainsReportedWorkers(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("h1", "linux")
 	if err != nil {

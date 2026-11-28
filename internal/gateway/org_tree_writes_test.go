@@ -59,6 +59,7 @@ func agentLeadSession(t *testing.T, s *Store, agent string) string {
 // A repo lead change moves every Agent that works in the repo, and moves the
 // lead session copy with it.
 func TestRepoLeadChangeMovesRepoAgents(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	demoSession := sessionID(t, s, "n-demo")
 	leadSessionID := agentSession(t, s, "demo", "lead2")
@@ -81,6 +82,7 @@ func TestRepoLeadChangeMovesRepoAgents(t *testing.T) {
 
 // A team lead change moves the team's Agent members to the new lead.
 func TestTeamLeadChangeMovesMembers(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	demoSession := sessionID(t, s, "n-demo")
 	otherSession := sessionID(t, s, "n-other")
@@ -111,6 +113,7 @@ func TestTeamLeadChangeMovesMembers(t *testing.T) {
 
 // A Team member add and remove moves that member's parent.
 func TestTeamMemberChangeMovesTheMember(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	if err := s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "helper"}, "owner", false); err != nil {
 		t.Fatal(err)
@@ -129,6 +132,7 @@ func TestTeamMemberChangeMovesTheMember(t *testing.T) {
 // A repo lead change, here the architect delete trigger clearing the lead,
 // moves the Agents that work in the repo.
 func TestRepoLeadClearedByArchitectDeleteMovesRepoAgents(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("shop-node", "linux")
 	if err != nil {
@@ -166,6 +170,7 @@ func TestRepoLeadClearedByArchitectDeleteMovesRepoAgents(t *testing.T) {
 }
 
 func TestLeadSetOwnerChangeMovesMerger(t *testing.T) {
+	t.Parallel()
 	s, _ := mergerRig(t)
 	lead2Session := agentSession(t, s, "demo", "lead2")
 	if got := reportsTo(t, s, "demo-merger"); got != "demo" {
@@ -186,6 +191,7 @@ func TestLeadSetOwnerChangeMovesMerger(t *testing.T) {
 
 // A restored merger gets its role and edge back, as a started merger has them.
 func TestMergerRestoreRebindsItsAgent(t *testing.T) {
+	t.Parallel()
 	s, merger := mergerRig(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, merger).Scan(&node); err != nil {
@@ -256,6 +262,7 @@ func liveLeadFixture(t *testing.T) (*Store, string) {
 // lead2. Setting the Repo lead to lead2 must move demo, the Repo's own Agent,
 // not only the lead that was set.
 func TestRepoLeadChangeMovesTheRepoOwnerAgent(t *testing.T) {
+	t.Parallel()
 	s, lead := liveLeadFixture(t)
 	// The org fold migration deletes stored edges; the tree is computed.
 	if _, err := s.db.Exec(`DELETE FROM graph_edges WHERE kind='reports_to'`); err != nil {
@@ -316,6 +323,7 @@ func BenchmarkRepairOrgTree(b *testing.B) {
 // the Team is created, and re-placed when it is archived. The lead here owns no
 // Repo, so the Team is the only thing that places it.
 func TestTeamLeadPlacementFollowsCreateAndArchive(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	if err := s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "helper"}, "owner", false); err != nil {
 		t.Fatal(err)
@@ -333,6 +341,7 @@ func TestTeamLeadPlacementFollowsCreateAndArchive(t *testing.T) {
 // A lead undo is a lead write: the tree follows it back. The lead owns no Repo,
 // so the undone Team lead leaves no other parent behind.
 func TestLeadUndoMovesTheTree(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	if err := s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "helper"}, "owner", false); err != nil {
 		t.Fatal(err)

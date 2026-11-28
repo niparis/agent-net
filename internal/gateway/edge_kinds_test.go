@@ -10,6 +10,7 @@ import (
 )
 
 func TestEdgeKindsMetadata(t *testing.T) {
+	t.Parallel()
 	s, err := OpenStore(seededStorePath(t, "edge-kinds.db"))
 	if err != nil {
 		t.Fatal(err)

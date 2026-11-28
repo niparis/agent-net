@@ -62,6 +62,7 @@ func sessionName(t *testing.T, g *Gateway, sid string) string {
 // Reproduction: two names on one app are two senders, and a call without a name
 // keeps the shared one.
 func TestBotNamesSendFromOwnSession(t *testing.T) {
+	t.Parallel()
 	g, app, token, _ := botFixture(t)
 	local, _ := twoSessions(t, g.store)
 	server := httptest.NewServer(testAppsHandler(g))
@@ -106,6 +107,7 @@ func TestBotNamesSendFromOwnSession(t *testing.T) {
 
 // A reply goes to the name that asked, and each name reads only its own mail.
 func TestBotNamesReplyAndInboxPerName(t *testing.T) {
+	t.Parallel()
 	g, _, token, _ := botFixture(t)
 	local, _ := twoSessions(t, g.store)
 	server := httptest.NewServer(testAppsHandler(g))
@@ -158,6 +160,7 @@ func TestBotNamesReplyAndInboxPerName(t *testing.T) {
 
 // The name may also come from a header or from clientInfo. A per-call as wins.
 func TestBotNameFromHeaderAndClientInfo(t *testing.T) {
+	t.Parallel()
 	g, _, token, _ := botFixture(t)
 	local, _ := twoSessions(t, g.store)
 	server := httptest.NewServer(testAppsHandler(g))
@@ -185,6 +188,7 @@ func TestBotNameFromHeaderAndClientInfo(t *testing.T) {
 }
 
 func TestBotNameFormat(t *testing.T) {
+	t.Parallel()
 	g, _, token, _ := botFixture(t)
 	local, _ := twoSessions(t, g.store)
 	server := httptest.NewServer(testAppsHandler(g))
@@ -204,6 +208,7 @@ func TestBotNameFormat(t *testing.T) {
 // Revoking the app archives every named node with it; renaming the app renames
 // the suffix of every named session and node. Nothing is deleted.
 func TestBotNamesRevokeAndRename(t *testing.T) {
+	t.Parallel()
 	g, app, token, _ := botFixture(t)
 	local, _ := twoSessions(t, g.store)
 	server := httptest.NewServer(testAppsHandler(g))
@@ -237,6 +242,7 @@ func TestBotNamesRevokeAndRename(t *testing.T) {
 }
 
 func TestListAppsNamesTheBotNames(t *testing.T) {
+	t.Parallel()
 	g, app, token, _ := botFixture(t)
 	local, _ := twoSessions(t, g.store)
 	server := httptest.NewServer(testAppsHandler(g))
@@ -260,6 +266,7 @@ func TestListAppsNamesTheBotNames(t *testing.T) {
 }
 
 func TestBotToolSchemaOffersAs(t *testing.T) {
+	t.Parallel()
 	g, _, token, _ := botFixture(t)
 	server := httptest.NewServer(testAppsHandler(g))
 	defer server.Close()
@@ -279,6 +286,7 @@ func TestBotToolSchemaOffersAs(t *testing.T) {
 // A name is a child node in the Graph. It carries the app's details and draws
 // no calls edge of its own.
 func TestBotNameNodeInGraph(t *testing.T) {
+	t.Parallel()
 	s, app := botAgentFixture(t)
 	if err := s.SetAppGrant(app.ID, protocol.MCPServerGrant("ingest-forge"), true); err != nil {
 		t.Fatal(err)

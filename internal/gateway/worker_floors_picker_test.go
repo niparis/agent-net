@@ -63,6 +63,7 @@ func setupFloorGateway(t *testing.T) (*Gateway, string, string, string, *clock) 
 }
 
 func TestWorkerFloorPickerUnderFloorExcluded(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, c := setupFloorGateway(t)
 	nc := g.conns[node]
 
@@ -113,6 +114,7 @@ func TestWorkerFloorPickerUnderFloorExcluded(t *testing.T) {
 }
 
 func TestWorkerFloorPickerAboveFloorKept(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, c := setupFloorGateway(t)
 	nc := g.conns[node]
 
@@ -143,6 +145,7 @@ func TestWorkerFloorPickerAboveFloorKept(t *testing.T) {
 }
 
 func TestWorkerFloorPickerNoReadingKeptWithNote(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, c := setupFloorGateway(t)
 	nc := g.conns[node]
 
@@ -168,6 +171,7 @@ func TestWorkerFloorPickerNoReadingKeptWithNote(t *testing.T) {
 }
 
 func TestWorkerFloorExplicitModelRefused(t *testing.T) {
+	t.Parallel()
 	g, node, owner, agent, c := setupFloorGateway(t)
 	nc := g.conns[node]
 
@@ -214,6 +218,7 @@ func TestWorkerFloorExplicitModelRefused(t *testing.T) {
 }
 
 func TestWorkerFloorOwnerOverride(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, c := setupFloorGateway(t)
 	nc := g.conns[node]
 
@@ -257,6 +262,7 @@ func quotaAXIWindow(id, label, kind string, remaining float64) protocol.QuotaWin
 // 1% left while the machine that ran the workers could not read that login, so
 // the picker saw no reading and started three workers into the limit.
 func TestWorkerFloorPickerReadsMonthlyWindowFromAnotherMachine(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, c := setupFloorGateway(t)
 	nc := g.conns[node]
 
@@ -299,6 +305,7 @@ func TestWorkerFloorPickerReadsMonthlyWindowFromAnotherMachine(t *testing.T) {
 }
 
 func TestWorkerFloorPickerMonthlyWindowUnderFloorExcluded(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, c := setupFloorGateway(t)
 	nc := g.conns[node]
 
@@ -342,6 +349,7 @@ func TestWorkerFloorPickerMonthlyWindowUnderFloorExcluded(t *testing.T) {
 }
 
 func TestWorkerFloorPickerMonthlyWindowAboveFloorKept(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, c := setupFloorGateway(t)
 	nc := g.conns[node]
 
@@ -385,6 +393,7 @@ func TestWorkerFloorPickerMonthlyWindowAboveFloorKept(t *testing.T) {
 // monthly window was at 100% used on the Mac, the machine that ran the workers
 // could not read that login, and the picker started three workers into it.
 func TestWorkerPickerMonthlyExhaustedOnAnotherMachineRefused(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, c := setupFloorGateway(t)
 	nc := g.conns[node]
 
@@ -429,6 +438,7 @@ func TestWorkerPickerMonthlyExhaustedOnAnotherMachineRefused(t *testing.T) {
 // the owner's subscriptions live wherever they are read, so the start falls back
 // to the other machines' fresh reports before it applies the floor.
 func TestWorkerPickerNoOwnReportUsesAnotherMachineFloor(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, c := setupFloorGateway(t)
 	nc := g.conns[node]
 

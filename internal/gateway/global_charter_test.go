@@ -19,6 +19,7 @@ func setLevel(t *testing.T, s *Store, q protocol.CharterSetRequest) {
 // across global, team and repo, so a repo with its own rules text no longer
 // hides it, and the text a session reads every turn carries all three.
 func TestContextTextCarriesGlobalAndTeamRulesThatTheRepoReplaced(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	setLevel(t, r.s, protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "report late defects with agent_worker_rate"})
 	setLevel(t, r.s, protocol.CharterSetRequest{Level: "team", Node: "alpha", Attr: "rules", Value: "team taste: small commits"})
@@ -46,6 +47,7 @@ func TestContextTextCarriesGlobalAndTeamRulesThatTheRepoReplaced(t *testing.T) {
 // global level, so it gets the global level alone. This is the one case that
 // needs the separate text.
 func TestContextTextForASessionWithoutANodeStillHasTheGlobalLevel(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions LIMIT 1`).Scan(&node); err != nil {
@@ -74,6 +76,7 @@ func TestContextTextForASessionWithoutANodeStillHasTheGlobalLevel(t *testing.T) 
 // charter.global is the global level alone, for a connection that has no
 // session (a Codex MCP process before any thread calls it).
 func TestGlobalCharterHasOnlyTheGlobalLevel(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	if got, err := s.GlobalCharter(); err != nil || !got.Empty() {
 		t.Fatalf("empty store: %+v %v", got, err)
@@ -90,6 +93,7 @@ func TestGlobalCharterHasOnlyTheGlobalLevel(t *testing.T) {
 // A charter or team write tells the daemons to drop what they cached, once the
 // write is committed. A dry run and a failed write say nothing.
 func TestCharterWritesNotifyTheDaemons(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	var n atomic.Int64
 	r.s.charterHook = func() { n.Add(1) }

@@ -13,6 +13,7 @@ import (
 // gate: the automatic start moves to the next ranked model and the skip
 // reason names the provider and the reset.
 func TestChooseSkipsAProviderALiveSessionReportedLimited(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	nodeID, _, err := s.CreateNode("box", "linux")

@@ -73,6 +73,7 @@ func gatewayDataDocLines(t *testing.T) []string {
 // Every "### " heading on the page names one table, and every table of the
 // schema has one. The page has no other third-level headings.
 func TestGatewayDataDocHasOneHeadingPerTable(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	live := liveSchemaTables(t, s)
 	if len(live) == 0 {
@@ -99,6 +100,7 @@ func TestGatewayDataDocHasOneHeadingPerTable(t *testing.T) {
 // The journeys name the tables they touch. A journey step that names a table
 // the schema no longer has fails here.
 func TestGatewayDataDocJourneysNameLiveTables(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	live := liveSchemaTables(t, s)
 	steps := 0

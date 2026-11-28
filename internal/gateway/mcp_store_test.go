@@ -16,6 +16,7 @@ func mcpSpec(name, node string) protocol.MCPServer {
 }
 
 func TestMCPStore(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n1, _, _ := s.CreateNode("nas", "linux")
 	n2, _, _ := s.CreateNode("laptop", "linux")
@@ -89,6 +90,7 @@ func TestMCPStore(t *testing.T) {
 }
 
 func TestNodeByHostOrID(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n1, _, _ := s.CreateNode("nas", "linux")
 	s.CreateNode("twin", "linux")

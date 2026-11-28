@@ -147,6 +147,7 @@ func (r *deliveryRig) list(q protocol.ChangeListRequest) protocol.ChangeListResu
 var stepAccept = protocol.StepRef{Step: protocol.StepAccept}
 
 func TestChangeSubmitCreatesChange(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := r.workerSubmit("agent-net/w_1", commitA)
 	q.Uncommitted = true
@@ -194,6 +195,7 @@ func TestChangeSubmitCreatesChange(t *testing.T) {
 // Until step owners are stored, a change's pipeline is the one its project's
 // delivery settings describe, with the owner's steps after merge.
 func TestChangePipelineFollowsDeliverySettings(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.db.Exec(`INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by) VALUES('repo','demo','purpose','a node kept by its charter',0,'owner')`); err != nil {
 		t.Fatal(err)
@@ -236,6 +238,7 @@ func TestChangePipelineFollowsDeliverySettings(t *testing.T) {
 }
 
 func TestChangeSubmitChecksTheMachine(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	// The caller lives on machine a: machine b cannot submit for it.
 	q := protocol.ChangeSubmitRequest{SessionID: r.caller, Project: "demo", Branch: "fix", HeadCommit: commitA, Origin: protocol.ChangeOrigin{Kind: protocol.OriginSession, SessionID: r.caller}}
@@ -271,6 +274,7 @@ func TestChangeSubmitChecksTheMachine(t *testing.T) {
 }
 
 func TestChangeSubmitSameBranchReusesChange(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	first := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change
 	again := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitB)).Change.Change
@@ -317,6 +321,7 @@ func TestChangeSubmitSameBranchReusesChange(t *testing.T) {
 }
 
 func TestChangeSubmitNewHeadBumpsRevision(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	first := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change
 	q := r.workerSubmit("agent-net/w_1", commitB)
@@ -344,6 +349,7 @@ func TestChangeSubmitNewHeadBumpsRevision(t *testing.T) {
 // hand-back of the same head keeps it too. The caller's accept is then judged
 // against the worker, so it is independent by session, never none.
 func TestChangeSubmitKeepsWorkerOrigin(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	first := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change
 	if first.Origin.Kind != protocol.OriginWorker || first.Origin.SessionID != r.worker || first.Origin.Model != "claude-opus-5-5" {
@@ -377,6 +383,7 @@ func TestChangeSubmitKeepsWorkerOrigin(t *testing.T) {
 // A worker hand-back for a commit that is already the change's head makes the
 // worker the origin, rather than leaving the session's origin in place.
 func TestWorkerHandbackSameHeadClaimsOrigin(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	own := r.submit(r.a, protocol.ChangeSubmitRequest{SessionID: r.caller, Project: "demo", Branch: "agent-net/w_1", HeadCommit: commitA,
 		Origin: protocol.ChangeOrigin{Kind: protocol.OriginSession, SessionID: r.caller}}).Change.Change
@@ -390,6 +397,7 @@ func TestWorkerHandbackSameHeadClaimsOrigin(t *testing.T) {
 }
 
 func TestChangeSubmitSameHeadKeepsRevision(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	first := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change
 	res := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA))
@@ -415,6 +423,7 @@ func TestChangeSubmitSameHeadKeepsRevision(t *testing.T) {
 }
 
 func TestStepReportOnOldRevisionRefused(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA})
@@ -438,6 +447,7 @@ func TestStepReportOnOldRevisionRefused(t *testing.T) {
 }
 
 func TestStepReportOnAnotherCommitRefused(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	for name, q := range map[string]protocol.StepReportRequest{
@@ -463,6 +473,7 @@ func TestStepReportOnAnotherCommitRefused(t *testing.T) {
 }
 
 func TestStepReportIndependenceByMaker(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	report := func(node, session, doneBy string) protocol.Evidence {
@@ -524,6 +535,7 @@ func TestStepReportIndependenceByMaker(t *testing.T) {
 // The default review independence is none, so a review by the change's own
 // caller and author counts. A repo set to family keeps the old rule.
 func TestReviewIndependenceDefaultAcceptsTheCaller(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	submit := func(branch string) string {
 		r.t.Helper()
@@ -566,6 +578,7 @@ func TestReviewIndependenceDefaultAcceptsTheCaller(t *testing.T) {
 }
 
 func TestStepReportMovesChangeThroughMerge(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	yes := true
@@ -606,6 +619,7 @@ func TestStepReportMovesChangeThroughMerge(t *testing.T) {
 // The owner's try of a released change is a report of the after-merge verify
 // step on the merged commit, by the owner, without being the caller.
 func TestOwnerReportsTheTryOfAMergedVerify(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	owner, err := r.s.UpsertSession(r.a, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID, Repo: protocol.RepoInfo{Project: "demo"}})
 	if err != nil {
@@ -649,6 +663,7 @@ func TestOwnerReportsTheTryOfAMergedVerify(t *testing.T) {
 }
 
 func TestStepReportCloseStopsChange(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	res := r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultClose, Commit: commitA, Note: "not wanted"})
@@ -664,6 +679,7 @@ func TestStepReportCloseStopsChange(t *testing.T) {
 }
 
 func TestChangeListFiltersAndPages(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	sub := func(project, branch string) string {
 		q := r.workerSubmit(branch, commitA)
@@ -746,6 +762,7 @@ func TestChangeListFiltersAndPages(t *testing.T) {
 }
 
 func TestDeliveryChangesSurviveRestart(t *testing.T) {
+	t.Parallel()
 	path := seededStorePath(t, "gw.db")
 	s, err := OpenStore(path)
 	if err != nil {
@@ -795,6 +812,7 @@ func TestDeliveryChangesMigrationReplays(t *testing.T) {
 }
 
 func TestDeliveryEvidenceIsAppendOnly(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
 	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultFail, Commit: commitA})
@@ -814,6 +832,7 @@ func TestDeliveryEvidenceIsAppendOnly(t *testing.T) {
 }
 
 func TestChangeReviewRiskPersistsAndCannotBeDropped(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := r.workerSubmit("feat/risk", commitA)
 	q.Risk, q.SensitivePath = 4, "migrations"
@@ -865,6 +884,7 @@ func TestChangeReviewRiskMigrationUpgrade(t *testing.T) {
 }
 
 func TestChangeReviewReasonSurvivesOfflineOwner(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := r.workerSubmit("feat/reason", commitA)
 	q.Risk = 4
@@ -887,6 +907,7 @@ func TestChangeReviewReasonSurvivesOfflineOwner(t *testing.T) {
 }
 
 func TestChangeListBranchIncludesRevisions(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := r.workerSubmit("old-branch", commitA)
 	id := r.submit(r.a, q).Change.Change.ID
@@ -900,6 +921,7 @@ func TestChangeListBranchIncludesRevisions(t *testing.T) {
 }
 
 func TestChangeSubmitCrossProjectCaller(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	first := r.submit(r.a, r.workerSubmit("feature", commitA)).Change.Change
 	q := protocol.ChangeSubmitRequest{SessionID: r.caller, ChangeID: first.ID, Project: "demo", Branch: "feature", HeadCommit: commitB, Origin: protocol.ChangeOrigin{Kind: protocol.OriginSession, SessionID: r.caller}}

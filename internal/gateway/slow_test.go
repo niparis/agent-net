@@ -7,6 +7,7 @@ import (
 )
 
 func TestSlowStepDispatchCount(t *testing.T) {
+	t.Parallel()
 	g, logs := autoCutoverGateway(t, time.Now())
 	g.stepDispatchRuns.Store(60)
 	g.logStepDispatchCount()
@@ -25,6 +26,7 @@ func TestSlowStepDispatchCount(t *testing.T) {
 }
 
 func TestSlowRequestAndLoopLog(t *testing.T) {
+	t.Parallel()
 	g, logs := autoCutoverGateway(t, time.Now())
 	logs.Reset()
 	g.slowRequest("graph.view", "test-node", time.Now().Add(-250*time.Millisecond))

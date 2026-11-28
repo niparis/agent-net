@@ -14,6 +14,7 @@ import (
 // tree folder. A harness title is not the name any more; it is kept apart for
 // the TASK column (decision 0024).
 func TestSessionNameIsTheProjectName(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("box", "linux")
 	if err != nil {
@@ -40,6 +41,7 @@ func TestSessionNameIsTheProjectName(t *testing.T) {
 // then the name, which for a linked worktree on an old daemon is the only
 // thing it knows.
 func TestSessionNameFallsBackToTheFolder(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	id, err := s.UpsertSession(node, protocol.SessionInfo{
@@ -65,6 +67,7 @@ func TestSessionNameFallsBackToTheFolder(t *testing.T) {
 // A main working tree with no remote still gives its folder name, because the
 // daemon reports the main tree as the project (decision 0003).
 func TestSessionNameIgnoresTheRemote(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	id, err := s.UpsertSession(node, protocol.SessionInfo{
@@ -82,6 +85,7 @@ func TestSessionNameIgnoresTheRemote(t *testing.T) {
 // Two live sessions with the same name: the first keeps it, the next gets the
 // lowest free number, and a later report does not move it.
 func TestDuplicateNamesGetTheLowestFreeNumber(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	add := func(native string) string {
@@ -126,6 +130,7 @@ func TestDuplicateNamesGetTheLowestFreeNumber(t *testing.T) {
 // A worker is "<project> worker <n>", with n the lowest free number of the
 // live workers of that project.
 func TestWorkerNamesAreNumberedPerProject(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	add := func(native string, worker *protocol.WorkerInfo) string {
@@ -163,6 +168,7 @@ func TestWorkerNamesAreNumberedPerProject(t *testing.T) {
 
 // A harness title is kept for the TASK column, not shown as the name.
 func TestHarnessTitleIsNotTheName(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	id, err := s.UpsertSession(node, protocol.SessionInfo{
@@ -185,6 +191,7 @@ func TestHarnessTitleIsNotTheName(t *testing.T) {
 // it: only the owner renames a session (decision 0033). The harness title
 // stays apart.
 func TestAnnounceIgnoresAnOlderClientsName(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	in := protocol.SessionInfo{
@@ -231,6 +238,7 @@ func TestAnnounceIgnoresAnOlderClientsName(t *testing.T) {
 // those names, so every session shows its automatic project name again at its
 // next report (decision 0033).
 func TestMigrationClearsAnnounceNames(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gw.db")
 	db, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
@@ -281,6 +289,7 @@ func TestMigrationClearsAnnounceNames(t *testing.T) {
 
 // The owner pseudo-session keeps the name its daemon gives it.
 func TestOwnerNameIsKept(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID,
@@ -300,6 +309,7 @@ func TestOwnerNameIsKept(t *testing.T) {
 // "shop", and the second session's next report would renumber it: the two
 // would swap names (the homelab-agent incident of 2026-11-20).
 func TestResumeDoesNotTakeANameAliveSessionHolds(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("box", "linux")
 	if err != nil {
@@ -357,6 +367,7 @@ func TestResumeDoesNotTakeANameAliveSessionHolds(t *testing.T) {
 // second session, which is live. The record must take the next free number.
 // If it kept the name, the holder's next sync would renumber the holder.
 func TestReplacedRecordThatReportsAgainDoesNotTakeAHeldName(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("box", "linux")
 	if err != nil {
@@ -414,6 +425,7 @@ func TestReplacedRecordThatReportsAgainDoesNotTakeAHeldName(t *testing.T) {
 // A replaced record that comes back while no live session holds its old name
 // keeps that name.
 func TestReplacedRecordKeepsItsNameWhenNobodyHoldsIt(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("box", "linux")
 	if err != nil {

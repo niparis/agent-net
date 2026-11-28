@@ -30,6 +30,7 @@ func teamWrite(t *testing.T, s *Store, q protocol.TeamWrite) {
 	}
 }
 func TestTeamRecordsHistoryAndArchive(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	owner := protocol.GraphRef{Kind: "agent", ID: "demo"}
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Purpose: "Shared work", Owner: &owner})
@@ -55,6 +56,7 @@ func TestTeamRecordsHistoryAndArchive(t *testing.T) {
 	}
 }
 func TestTeamPurposeRecordsHistoryAndUndo(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Purpose: "Old purpose"})
 	if err := s.WriteTeam(protocol.TeamWrite{Action: "purpose", ID: "alpha", Purpose: "New purpose"}, "cto"); err != nil {
@@ -82,6 +84,7 @@ func TestTeamPurposeRecordsHistoryAndUndo(t *testing.T) {
 }
 
 func TestTeamMembershipKindsAndExpectedValue(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	for _, id := range []string{"alpha", "beta"} {
 		teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: id, Name: id})
@@ -118,6 +121,7 @@ func TestTeamMembershipKindsAndExpectedValue(t *testing.T) {
 	}
 }
 func TestTeamGateAndOwnerValidation(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	q := protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha"}
 	if err := s.WriteTeam(q, "owner"); err == nil || !strings.Contains(err.Error(), "cutover") {
@@ -239,6 +243,7 @@ func TestTeamGatewayOwnerAndRead(t *testing.T) {
 	}
 }
 func TestTeamOwnerCannotDisappear(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	owner := protocol.GraphRef{Kind: "agent", ID: "demo"}
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &owner})
@@ -250,6 +255,7 @@ func TestTeamOwnerCannotDisappear(t *testing.T) {
 }
 
 func TestTeamNoInheritanceParity(t *testing.T) {
+	t.Parallel()
 	for _, populated := range []bool{false, true} {
 		t.Run(map[bool]string{false: "defaults", true: "explicit"}[populated], func(t *testing.T) {
 			s := teamStore(t)
@@ -309,6 +315,7 @@ func TestTeamNoInheritanceParity(t *testing.T) {
 }
 
 func TestTeamStandaloneAgentAndTombstoneValidation(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	if err := s.AddArchitect("advisor", "owner"); err != nil {
 		t.Fatal(err)

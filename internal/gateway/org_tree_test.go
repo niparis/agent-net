@@ -41,6 +41,7 @@ func lastHistoryID(t *testing.T, s *Store) (id int64, rows int) {
 
 // An explicit edge_set moves the parent in one write: one history row, one undo.
 func TestReportsToSetMovesTheParent(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	if err := s.SetEdge(reportsEdge("demo", "other"), "owner"); err != nil {
 		t.Fatal(err)
@@ -74,6 +75,7 @@ func TestReportsToSetMovesTheParent(t *testing.T) {
 
 // A move keeps the other tree rules: no cycle, and no parent that is a merger.
 func TestReportsToMoveKeepsTheTreeRules(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	for _, e := range []protocol.Edge{reportsEdge("demo", "other"), reportsEdge("other", "cto")} {
 		if err := s.SetEdge(e, "owner"); err != nil {
@@ -91,6 +93,7 @@ func TestReportsToMoveKeepsTheTreeRules(t *testing.T) {
 // The one-parent rule still holds for a writer that is not an explicit
 // edge_set: undoing a removal must not add a second parent.
 func TestReportsToUndoKeepsOneParent(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	if err := s.SetEdge(reportsEdge("demo", "other"), "owner"); err != nil {
 		t.Fatal(err)
@@ -111,6 +114,7 @@ func TestReportsToUndoKeepsOneParent(t *testing.T) {
 }
 
 func TestReportsToRefusesACycle(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	for _, e := range []protocol.Edge{reportsEdge("demo", "other"), reportsEdge("other", "cto")} {
 		if err := s.SetEdge(e, "owner"); err != nil {
@@ -125,6 +129,7 @@ func TestReportsToRefusesACycle(t *testing.T) {
 // The typed read carries the tree on each Agent node (reports_to), so a
 // reports_to edge never shows as a graph edge or adds an implicit node.
 func TestReportsToStaysOutOfTheGraphReads(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	if err := s.SetEdge(reportsEdge("cto", protocol.OrgRoot), "owner"); err != nil {
 		t.Fatal(err)
@@ -257,6 +262,7 @@ func mergerRig(t *testing.T) (*Store, string) {
 }
 
 func TestMergerStartGivesTheMergerItsOwnAgent(t *testing.T) {
+	t.Parallel()
 	s, merger := mergerRig(t)
 	var agent, name, role, startedBy string
 	if err := s.db.QueryRow(`SELECT s.agent_id,a.display_name,a.role,s.started_by FROM sessions s JOIN agents a ON a.id=s.agent_id WHERE s.id=?`, merger).Scan(&agent, &name, &role, &startedBy); err != nil {
@@ -271,6 +277,7 @@ func TestMergerStartGivesTheMergerItsOwnAgent(t *testing.T) {
 }
 
 func TestMergerIsNeverALead(t *testing.T) {
+	t.Parallel()
 	s, merger := mergerRig(t)
 	a, ok, err := s.Agent(merger)
 	if err != nil || !ok || a.RepoLead {
@@ -290,6 +297,7 @@ func TestMergerIsNeverALead(t *testing.T) {
 // of its workers and its merger place. A merger Agent leads nothing, so a
 // stray pin on it is cleared (decision 0193 I1).
 func TestReplaceSessionMovesTheTreePlaces(t *testing.T) {
+	t.Parallel()
 	s, merger := mergerRig(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, merger).Scan(&node); err != nil {
@@ -324,6 +332,7 @@ func TestReplaceSessionMovesTheTreePlaces(t *testing.T) {
 }
 
 func TestSessionsRecordWhoStartedThem(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("h1", "linux")
 	if err != nil {
@@ -603,6 +612,7 @@ func TestOrgTreeMigrationRunsOnce(t *testing.T) {
 // Repo still reaches it, as when it ran as the Repo's Agent; it is not
 // redirected to the Repo lead.
 func TestLeadRouteKeepsAMessageToTheMerger(t *testing.T) {
+	t.Parallel()
 	s, merger := mergerRig(t)
 	var outsider string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE native_id='n-other'`).Scan(&outsider); err != nil {

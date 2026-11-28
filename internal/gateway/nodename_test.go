@@ -26,6 +26,7 @@ func nodeNamed(t *testing.T, s *Store, id string) protocol.NodeView {
 }
 
 func TestDisplayNameIsKeptAcrossHellosAndShownEverywhere(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	id, _, _ := s.CreateNode("Johns-MacBook-Pro-950", "darwin")
 	s.SetNodeHello(id, "Johns-MacBook-Pro-950", "v1")
@@ -78,6 +79,7 @@ func TestDisplayNameIsKeptAcrossHellosAndShownEverywhere(t *testing.T) {
 }
 
 func TestDisplayNameIsUniqueAndChecked(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, _, _ := s.CreateNode("box", "linux")
 	b, _, _ := s.CreateNode("desk", "linux")
@@ -118,6 +120,7 @@ func TestDisplayNameIsUniqueAndChecked(t *testing.T) {
 }
 
 func TestMigrationBackfillsReportedHostname(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gw.db")
 	db, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {

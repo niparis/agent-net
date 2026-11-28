@@ -15,6 +15,7 @@ import (
 // behind every write the gateway was doing. A slow write then held up all of
 // them at once. A token that needs no change must be checked on the read pool.
 func TestNodeByTokenDoesNotWaitForTheWriterConnection(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if s.db.r.Load() == nil {
 		t.Skip("the read pool is off")
@@ -50,6 +51,7 @@ func TestNodeByTokenDoesNotWaitForTheWriterConnection(t *testing.T) {
 // A staged token still becomes the token when the daemon shows it, and a
 // removed machine or an unknown token is still refused.
 func TestNodeByTokenStillPromotesAStagedToken(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	id, _, err := s.CreateNode("box", "linux")
 	if err != nil {
@@ -79,6 +81,7 @@ func TestNodeByTokenStillPromotesAStagedToken(t *testing.T) {
 // row. Even an UPDATE that changes nothing takes the writer connection, so
 // every nodes read waited behind each write.
 func TestNodesInfoDoesNotWaitForTheWriterConnection(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if s.db.r.Load() == nil {
 		t.Skip("the read pool is off")
@@ -117,6 +120,7 @@ func TestNodesInfoDoesNotWaitForTheWriterConnection(t *testing.T) {
 // A stale automatic note is still hidden once it is old enough, and a pinned
 // or fresh note stays.
 func TestPlaybookNotesStillHideStaleAutoNotes(t *testing.T) {
+	t.Parallel()
 	s, clk := newTestStore(t)
 	insert := func(subject string, source string, pinned int, updated time.Time) {
 		t.Helper()

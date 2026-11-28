@@ -49,6 +49,7 @@ func TestMachineHealthHelloAndOldDaemon(t *testing.T) {
 
 // A machine that is not connected gives an offline note, and the call works.
 func TestMachineGetUsageOfflineNote(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	id, _, err := s.CreateNode("box", "linux")
 	if err != nil {

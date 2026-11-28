@@ -93,6 +93,7 @@ func send(s *Store, from, to, key, parent string) (protocol.Message, bool, error
 }
 
 func TestMigrationsFromEmpty(t *testing.T) {
+	t.Parallel()
 	path := seededStorePath(t, "gw.db")
 	s, err := OpenStore(path)
 	if err != nil {
@@ -115,6 +116,7 @@ func TestMigrationsFromEmpty(t *testing.T) {
 }
 
 func TestIdempotency(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m1, created, err := send(s, a, b, "k1", "")
@@ -135,6 +137,7 @@ func TestIdempotency(t *testing.T) {
 }
 
 func TestWorkerIdleNoticeRejectsSupersededTask(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	owner, peer := twoSessions(t, s)
 	node, err := s.SessionNode(peer)
@@ -184,6 +187,7 @@ func TestWorkerIdleNoticeRejectsSupersededTask(t *testing.T) {
 }
 
 func TestWorkerIdleNoticeSurvivesOwnerReplyFollowup(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	owner, peer := twoSessions(t, s)
 	node, err := s.SessionNode(peer)
@@ -238,6 +242,7 @@ func mustNode(t *testing.T, s *Store, session string) string {
 }
 
 func TestHopLimit(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, _, err := send(s, a, b, "k0", "")
@@ -266,6 +271,7 @@ func TestHopLimit(t *testing.T) {
 }
 
 func TestConversationBudget(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, _, _ := send(s, a, b, "first", "")
@@ -289,6 +295,7 @@ func TestConversationBudget(t *testing.T) {
 }
 
 func TestRateLimit(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	disableInboxLimit(t, s)
 	a, b := twoSessions(t, s)
@@ -307,6 +314,7 @@ func TestRateLimit(t *testing.T) {
 }
 
 func TestBodyAndRecipientRules(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	big := protocol.MsgSend{Sender: a, Recipient: b, Body: strings.Repeat("x", protocol.MaxBodyBytes+1)}
@@ -326,6 +334,7 @@ func TestBodyAndRecipientRules(t *testing.T) {
 }
 
 func TestExpiry(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, _, _ := send(s, a, b, "k", "")
@@ -350,6 +359,7 @@ func TestExpiry(t *testing.T) {
 }
 
 func TestRepliedOnParent(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, _, _ := send(s, a, b, "k", "")
@@ -380,6 +390,7 @@ func TestRepliedOnParent(t *testing.T) {
 }
 
 func TestEnrollCodeRules(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	code, err := s.CreateEnrollCode(10 * time.Minute)
 	if err != nil {
@@ -405,6 +416,7 @@ func TestEnrollCodeRules(t *testing.T) {
 }
 
 func TestMessagesPageTotalAndOffset(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	for _, key := range []string{"page1", "page2", "page3"} {
@@ -425,6 +437,7 @@ func TestMessagesPageTotalAndOffset(t *testing.T) {
 }
 
 func TestAgyWaitingDeliveryState(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	from, to := twoSessions(t, s)
 	m, _, err := send(s, from, to, "wait-key", "")

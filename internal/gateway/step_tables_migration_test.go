@@ -104,6 +104,7 @@ func TestStepTablesMigrationMovesEachFact(t *testing.T) {
 // its notices stayed in a table for ever. A notice that another open task of
 // the same message still points at stays until that task ends too.
 func TestDoneStepLeavesNoTaskOrNoticeBehind(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	callerNeedsSharedPipeline(t, r)
 	id := r.submit(r.a, r.workerSubmit("feature/done", commitA)).Change.Change.ID

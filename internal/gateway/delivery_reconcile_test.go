@@ -9,6 +9,7 @@ import (
 )
 
 func TestDeliveryReconcile(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, kind                       string
 		old, report, wrongMachine, stale bool
@@ -59,6 +60,7 @@ func TestDeliveryReconcile(t *testing.T) {
 }
 
 func TestDeliveryReconcileListKeepsTerminalEvidence(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := r.submit(r.a, r.workerSubmit("feat/test", commitA)).Change.Change
 	_, err := deliveryCall[protocol.ChangeView](r, r.a, protocol.FrameChangeReconcile, protocol.ChangeReconcileRequest{ChangeID: c.ID, Revision: c.Revision, HeadCommit: c.HeadCommit, Kind: "external", MergedCommit: commitMerged})
@@ -82,6 +84,7 @@ func TestDeliveryReconcileListKeepsTerminalEvidence(t *testing.T) {
 }
 
 func TestDeliveryReconcileHeadEqualsBaseStaysOpen(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := r.workerSubmit("feat/empty", commitA)
 	q.BaseCommit = commitA
@@ -180,6 +183,7 @@ func recordOldExternalMerge(t *testing.T, r *deliveryRig, c protocol.Change, at 
 // seconds before the merger's own report. The daemon must not record the merge
 // yet, and the merger's report must then be accepted.
 func TestDeliveryReconcileWaitsForMergerReport(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	c := r.submit(r.a, r.workerSubmit("feature/race", commitA)).Change.Change
 	passedToMerge(t, r, c)
@@ -202,6 +206,7 @@ func TestDeliveryReconcileWaitsForMergerReport(t *testing.T) {
 // the same merged commit is accepted, it becomes the latest merge report in
 // place of the git observation, and the merger is not told the change was closed.
 func TestDeliveryMergerConfirmsExternalMerge(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	c := r.submit(r.a, r.workerSubmit("feature/confirm", commitA)).Change.Change
 	passedToMerge(t, r, c)
@@ -232,6 +237,7 @@ func TestDeliveryMergerConfirmsExternalMerge(t *testing.T) {
 // that merge, the change moves to merged with its after-merge steps open, and it
 // is done only once verify has passed.
 func TestDeliveryMergerConfirmDoneOnlyAfterVerify(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	c := r.submit(r.a, r.workerSubmit("feature/after", commitA)).Change.Change
 	passedToMerge(t, r, c)
@@ -275,6 +281,7 @@ func TestDeliveryMergerConfirmDoneOnlyAfterVerify(t *testing.T) {
 // external merge, with no test or merge report near it, stays done and queues
 // no steps. Evidence is kept in both cases.
 func TestDeliveryRepairExternalDone(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	raced := r.submit(r.a, r.workerSubmit("feature/raced", commitA)).Change.Change
 	passedToMerge(t, r, raced)
@@ -339,6 +346,7 @@ func stepStatus(t *testing.T, v protocol.ChangeView, ref protocol.StepRef) proto
 }
 
 func TestDeliveryReconcileExternalPRRecordsAcceptAndTest(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := r.submit(r.a, r.workerSubmit("feature/pr", commitA)).Change.Change
 	if _, err := deliveryCall[protocol.ChangeView](r, r.a, protocol.FrameChangeReconcile, externalPRReconcile(c, true)); err != nil {
@@ -378,6 +386,7 @@ func TestDeliveryReconcileExternalPRRecordsAcceptAndTest(t *testing.T) {
 }
 
 func TestDeliveryReconcileExternalPRWithoutChecksLeavesTestOpen(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := r.submit(r.a, r.workerSubmit("feature/nochecks", commitA)).Change.Change
 	if _, err := deliveryCall[protocol.ChangeView](r, r.a, protocol.FrameChangeReconcile, externalPRReconcile(c, false)); err != nil {
@@ -432,6 +441,7 @@ func noWorkNotices(t *testing.T, r *deliveryRig, session string) []string {
 // caller hears once per revision that no work was recorded, however often the
 // daemon repeats the observation.
 func TestDeliveryReconcileNoWorkTellsCallerOnce(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := r.workerSubmit("feat/empty", commitA)
 	q.BaseCommit = commitA
@@ -453,6 +463,7 @@ func TestDeliveryReconcileNoWorkTellsCallerOnce(t *testing.T) {
 
 // The notice is only for a change that records no commits beyond its base.
 func TestDeliveryReconcileNoWorkNeedsHeadEqualBase(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := r.submit(r.a, r.workerSubmit("feat/real", commitA)).Change.Change
 	if _, err := deliveryCall[protocol.ChangeView](r, r.a, protocol.FrameChangeReconcile, noWorkReconcile(c)); err == nil {
@@ -466,6 +477,7 @@ func TestDeliveryReconcileNoWorkNeedsHeadEqualBase(t *testing.T) {
 // The merge record names the proof and the steps agent-net did not run, so
 // agent_changes_find shows that no accept or review was faked.
 func TestDeliveryReconcileExternalProofIsRecorded(t *testing.T) {
+	t.Parallel()
 	for _, proof := range []string{protocol.MergeProofAncestor, protocol.MergeProofCherry, protocol.MergeProofSquash} {
 		t.Run(proof, func(t *testing.T) {
 			r := newDeliveryRig(t)
@@ -490,6 +502,7 @@ func TestDeliveryReconcileExternalProofIsRecorded(t *testing.T) {
 }
 
 func TestDeliveryReconcileUnknownProofRejected(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := r.submit(r.a, r.workerSubmit("feat/odd", commitA)).Change.Change
 	q := externalReconcile(c)
@@ -500,6 +513,7 @@ func TestDeliveryReconcileUnknownProofRejected(t *testing.T) {
 }
 
 func TestDeliveryReconcileExternalPRMergeNoteNamesPR(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := r.submit(r.a, r.workerSubmit("feature/prnote", commitA)).Change.Change
 	if _, err := deliveryCall[protocol.ChangeView](r, r.a, protocol.FrameChangeReconcile, externalPRReconcile(c, true)); err != nil {
@@ -514,6 +528,7 @@ func TestDeliveryReconcileExternalPRMergeNoteNamesPR(t *testing.T) {
 // The caller owns the change's steps, so it hears once that the change was
 // recorded as merged outside agent-net.
 func TestDeliveryReconcileExternalMergeTellsCaller(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := r.submit(r.a, r.workerSubmit("feature/told", commitA)).Change.Change
 	if _, err := deliveryCall[protocol.ChangeView](r, r.a, protocol.FrameChangeReconcile, externalPRReconcile(c, true)); err != nil {

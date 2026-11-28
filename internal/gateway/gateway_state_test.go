@@ -214,6 +214,7 @@ func TestGatewayStateMigrationReplaysAfterARewind(t *testing.T) {
 }
 
 func TestFreshStoreKeepsItsMarkersInGatewayState(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	state := stateRows(t, s)
 	for _, key := range []string{"front_door_flush_v1", "org_tree_built", "node_scopes_seeded", "cto_default_charter_v1", "cto_legacy_route_start", "owed_replies_live_since", "rework_backfill_done", "task_rework_backfill_done", "graph_ref_gate", "graph_cutover_version"} {
@@ -229,6 +230,7 @@ func TestFreshStoreKeepsItsMarkersInGatewayState(t *testing.T) {
 // An owner setting is in the topic lists of the screens that show it, so a
 // write to it refreshes those screens. A marker is not a setting and no screen shows it.
 func TestMarkerWriteDoesNotRefreshTheOwnerScreens(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	topics := []string{protocol.TopicNodes, protocol.TopicWorkers}
 	before := s.topicVersions()

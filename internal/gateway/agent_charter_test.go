@@ -8,6 +8,7 @@ import (
 )
 
 func TestAgentCharterAndFallback(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, id := sessionWithDescription(t, s, "fallback description")
 	a, ok, err := s.Agent(id)

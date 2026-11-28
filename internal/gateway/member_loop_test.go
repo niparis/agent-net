@@ -56,6 +56,7 @@ func loopLeadRig(t *testing.T) (s *Store, c *clock, member, lead string) {
 }
 
 func TestLoopTickShowsABlockedMemberAndAnEndedUnreviewedWorker(t *testing.T) {
+	t.Parallel()
 	s, c, member, lead := loopLeadRig(t)
 	c.advance(10 * time.Minute)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
@@ -90,6 +91,7 @@ func TestLoopTickShowsABlockedMemberAndAnEndedUnreviewedWorker(t *testing.T) {
 // An old worker whose change was accepted is no news. One whose change was not
 // accepted stays in every tick until someone reviews it.
 func TestLoopTickKeepsAnUnreviewedWorkerUntilItIsAccepted(t *testing.T) {
+	t.Parallel()
 	s, c, member, lead := loopLeadRig(t)
 	w := memberWorker(t, s, member, "ch_w1", c.t.Add(time.Minute))
 	// A message between ticks is progress, so the loop does not pause.
@@ -116,6 +118,7 @@ func TestLoopTickKeepsAnUnreviewedWorkerUntilItIsAccepted(t *testing.T) {
 }
 
 func TestLoopTickHasNoMembersPartWhenThereIsNothingToSay(t *testing.T) {
+	t.Parallel()
 	s, c, member, lead := loopLeadRig(t)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "writing the tests"})
 	idleSince(t, s, c, lead, time.Minute)
@@ -128,6 +131,7 @@ func TestLoopTickHasNoMembersPartWhenThereIsNothingToSay(t *testing.T) {
 
 // A team that sends questions to the owner is not this lead's to watch.
 func TestLoopTickIgnoresMembersOfATeamThatAsksTheOwner(t *testing.T) {
+	t.Parallel()
 	s, c, member, lead := loopLeadRig(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "asks_to", ID: "forge", AsksTo: protocol.AsksToOwner})
 	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
@@ -140,6 +144,7 @@ func TestLoopTickIgnoresMembersOfATeamThatAsksTheOwner(t *testing.T) {
 }
 
 func TestLoopOnChangeCountsABlockedMemberAsAChange(t *testing.T) {
+	t.Parallel()
 	s, c, member, lead := loopLeadRig(t)
 	if err := s.SetNodeSetting("proj", protocol.SettingLoopMode, "on_change", "owner"); err != nil {
 		t.Fatal(err)
@@ -161,6 +166,7 @@ func TestLoopOnChangeCountsABlockedMemberAsAChange(t *testing.T) {
 }
 
 func TestLoopTickShowsAMemberWhoseExplicitWaitIsSet(t *testing.T) {
+	t.Parallel()
 	s, c, member, lead := loopLeadRig(t)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "T2b worker running"})
 	if _, err := s.db.Exec(`UPDATE sessions SET waiting=? WHERE id=?`,

@@ -66,6 +66,7 @@ func limitProvider(t *testing.T, g *Gateway, node, harness, model string) {
 // A role start asks the one gate, and a provider a live session reported
 // limited is skipped with its reason (decision 0162).
 func TestRoleStartSkipsAProviderALiveSessionReportedLimited(t *testing.T) {
+	t.Parallel()
 	g, node := roleGateway(t)
 	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleChief),
 		protocol.RoleModel{Harness: "claude", Provider: "anthropic", Model: "claude-opus-5-5"},
@@ -86,6 +87,7 @@ func TestRoleStartSkipsAProviderALiveSessionReportedLimited(t *testing.T) {
 
 // A role resumes on the model it already runs and does not move to its list.
 func TestRoleResumeKeepsTheCurrentModel(t *testing.T) {
+	t.Parallel()
 	g, node := roleGateway(t)
 	current := protocol.RoleModel{Harness: "claude", Provider: "anthropic", Model: "claude-opus-5-5"}
 	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleCTO),
@@ -105,6 +107,7 @@ func TestRoleResumeKeepsTheCurrentModel(t *testing.T) {
 // it falls to the next entry of its list with a new conversation; the role
 // does not fail to start because of quota.
 func TestRoleResumeFallsToTheListOnALockedCheck(t *testing.T) {
+	t.Parallel()
 	g, node := roleGateway(t)
 	current := protocol.RoleModel{Harness: "claude", Provider: "anthropic", Model: "claude-opus-5-5"}
 	next := protocol.RoleModel{Harness: "codex", Provider: "openai", Model: "gpt-6.1-sol"}
@@ -123,6 +126,7 @@ func TestRoleResumeFallsToTheListOnALockedCheck(t *testing.T) {
 // When no entry can run, the role start is refused with one line: the TUI
 // shows a reason, never a silent failure.
 func TestRoleRefusalIsOneLine(t *testing.T) {
+	t.Parallel()
 	g, node := roleGateway(t)
 	current := protocol.RoleModel{Harness: "claude", Provider: "anthropic", Model: "claude-opus-5-5"}
 	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleChief), current)
@@ -140,6 +144,7 @@ func TestRoleRefusalIsOneLine(t *testing.T) {
 // The merger's list is a setting, and its default is a one-entry list instead
 // of a model hard-coded in Go.
 func TestMergerRoleListComesFromItsSetting(t *testing.T) {
+	t.Parallel()
 	g, node := roleGateway(t)
 	defaults, err := g.roleModels(protocol.RolePickRequest{Role: protocol.RoleMerger})
 	if err != nil || len(defaults) != 1 {
@@ -162,6 +167,7 @@ func TestMergerRoleListComesFromItsSetting(t *testing.T) {
 // Pi cannot be woken by a message yet, so no role runs on it (decision 0171).
 // An entry for Pi is skipped with that reason, and the next entry runs.
 func TestRoleStartSkipsPiWithItsReason(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{protocol.RoleChief, protocol.RoleMerger} {
 		t.Run(role, func(t *testing.T) {
 			g, node := roleGateway(t)
@@ -181,6 +187,7 @@ func TestRoleStartSkipsPiWithItsReason(t *testing.T) {
 
 // A role list with only Pi in it is refused with the Pi reason, in one line.
 func TestRoleStartWithOnlyPiIsRefused(t *testing.T) {
+	t.Parallel()
 	g, node := roleGateway(t)
 	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleChief),
 		protocol.RoleModel{Harness: "pi", Provider: "pi", Model: "pi-model"})

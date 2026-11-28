@@ -10,6 +10,7 @@ import (
 // runs when they differ, for a start the daemon reported and for a worker. A
 // later report from a daemon that no longer holds the start keeps the ask.
 func TestFindSessionsShowsModelDrift(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("research", "linux")
 	if err != nil {

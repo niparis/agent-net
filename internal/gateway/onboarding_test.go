@@ -7,6 +7,7 @@ import (
 )
 
 func TestOnboardingPersistsAndValidatesUpdates(t *testing.T) {
+	t.Parallel()
 	path := seededStorePath(t, "gateway.db")
 	s, err := OpenStore(path)
 	if err != nil {

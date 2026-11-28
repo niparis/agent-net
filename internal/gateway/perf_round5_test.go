@@ -182,6 +182,7 @@ func runsFix(t *testing.T) *runsFixture {
 }
 
 func TestTrackRecordsSameAsBefore(t *testing.T) {
+	t.Parallel()
 	f := runsFix(t)
 	for _, node := range []string{"", f.node1, f.node2, "no-such-node"} {
 		for _, window := range []time.Duration{0, time.Hour, 6 * time.Hour, 24 * time.Hour, protocol.TrackRecordDays * 24 * time.Hour, 60 * 24 * time.Hour} {
@@ -196,6 +197,7 @@ func TestTrackRecordsSameAsBefore(t *testing.T) {
 
 // Time passing moves the window without any write: the copy holds no cut.
 func TestRunsCopyFollowsTheClock(t *testing.T) {
+	t.Parallel()
 	f := runsFix(t)
 	trackBefore, _ := f.s.TrackRecords("", 0)
 	f.c.advance(30*24*time.Hour - 12*time.Hour)
@@ -208,6 +210,7 @@ func TestRunsCopyFollowsTheClock(t *testing.T) {
 
 // Each kind of write to worker_runs reaches the next call.
 func TestRunsCopyFollowsEveryWrite(t *testing.T) {
+	t.Parallel()
 	f := runsFix(t)
 	s := f.s
 	tracks := func() []protocol.TrackRecord {
@@ -253,6 +256,7 @@ func TestRunsCopyFollowsEveryWrite(t *testing.T) {
 
 // The copy is read once for as many calls as there are with no write between.
 func TestRunsCopyIsReloadedOnlyAfterAWrite(t *testing.T) {
+	t.Parallel()
 	f := runsFix(t)
 	s := f.s
 	first, err := s.runsSnapshot()
@@ -286,6 +290,7 @@ func TestRunsCopyIsReloadedOnlyAfterAWrite(t *testing.T) {
 // This test runs on a copy of a real gateway database when AGENT_NET_BENCH_DB
 // is set, and is skipped otherwise.
 func TestReadsSameOnDatabaseCopy(t *testing.T) {
+	t.Parallel()
 	path := os.Getenv("AGENT_NET_BENCH_DB")
 	if path == "" {
 		t.Skip("AGENT_NET_BENCH_DB is not set")
@@ -380,6 +385,7 @@ func listFixture(t *testing.T) (*Store, map[string]string) {
 }
 
 func TestAgentsBaseSameAsBefore(t *testing.T) {
+	t.Parallel()
 	s, ids := listFixture(t)
 	counts, stalled, maxed := 0, 0, 0
 	for _, f := range []protocol.QueryAgents{
@@ -446,6 +452,7 @@ func TestAgentsBaseSameAsBefore(t *testing.T) {
 // One session's row (the subqueries) says what its row in the list says
 // (the joins).
 func TestAgentRowSameAsItsRowInTheList(t *testing.T) {
+	t.Parallel()
 	s, ids := listFixture(t)
 	all, err := s.agentsBase(protocol.QueryAgents{IncludeOwners: true})
 	if err != nil {
@@ -467,6 +474,7 @@ func TestAgentRowSameAsItsRowInTheList(t *testing.T) {
 
 // A change to what the three values read reaches the next call.
 func TestAgentsBaseFollowsItsInputs(t *testing.T) {
+	t.Parallel()
 	s, ids := listFixture(t)
 	view := func(name string) protocol.AgentView {
 		t.Helper()

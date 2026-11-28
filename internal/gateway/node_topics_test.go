@@ -14,6 +14,7 @@ import (
 // report refreshes it. An inventory write must not move the nodes table, or every
 // topic that lists nodes would refresh on each scan.
 func TestNodeHealthAndInventoryMoveOnlyTheTopicsThatShowThem(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("topic-host", "linux")
 	if err != nil {
@@ -42,6 +43,7 @@ func TestNodeHealthAndInventoryMoveOnlyTheTopicsThatShowThem(t *testing.T) {
 // and Nodes topics also read other tables (messages, model_successes) whose keys
 // were not part of the node fold.
 func TestNodeTopicsNameTheNodeColumnsTheyRead(t *testing.T) {
+	t.Parallel()
 	s := richReadStore(t)
 	g := &Gateway{store: s}
 	reads := map[string]func(){

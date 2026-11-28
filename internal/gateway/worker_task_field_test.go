@@ -8,6 +8,7 @@ import (
 )
 
 func TestWorkerTaskFieldAndLateRuns(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, version, state, body string
 		marked, wantErr, wantMark  bool
@@ -106,6 +107,7 @@ func TestWorkerTaskMarkerStrippedFromOtherNode(t *testing.T) {
 }
 
 func TestWorkerTaskRelayAuthorization(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	host, _, _ := s.CreateNode("host", "linux")
 	remote, _, _ := s.CreateNode("owner", "linux")

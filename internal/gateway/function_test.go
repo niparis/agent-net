@@ -37,6 +37,7 @@ func agentOf(t *testing.T, s *Store, id string) protocol.AgentView {
 // FUNCTION is the description from the project's AGENTS.md that the daemon
 // sent. An announce, however it is worded, does not change it.
 func TestFunctionIsTheDescriptionAndAnnounceCannotOverrideIt(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, id := sessionWithDescription(t, s, "A gateway for agents")
 	if got := agentOf(t, s, id).Profile.Function; got != "A gateway for agents" {
@@ -68,6 +69,7 @@ func TestFunctionIsTheDescriptionAndAnnounceCannotOverrideIt(t *testing.T) {
 }
 
 func TestNoDescriptionMeansNoFunction(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, id := sessionWithDescription(t, s, "")
 	if _, err := s.Announce(node, protocol.ProfileAnnounce{SessionID: id, Function: "model text", Task: "t"}); err != nil {
@@ -87,6 +89,7 @@ func TestNoDescriptionMeansNoFunction(t *testing.T) {
 
 // An announce keeps what is there. It never changes the session's name.
 func TestAnnounceKeepsWhatIsThere(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, id := sessionWithDescription(t, s, "d")
 	if _, err := s.Announce(node, protocol.ProfileAnnounce{SessionID: id, Task: "first task"}); err != nil {
@@ -123,6 +126,7 @@ func TestAnnounceKeepsWhatIsThere(t *testing.T) {
 }
 
 func TestDescriptionIsCleanedAndCut(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	long := strings.Repeat("é", 300)
 	_, id := sessionWithDescription(t, s, "  a\x00b\nc "+long)
@@ -136,6 +140,7 @@ func TestDescriptionIsCleanedAndCut(t *testing.T) {
 // function. A new daemon's field is omitted when empty, so an older gateway
 // sees the frame it always saw.
 func TestDescriptionWireCompatibility(t *testing.T) {
+	t.Parallel()
 	var old protocol.SessionInfo
 	if err := json.Unmarshal([]byte(`{"harness":"claude","native_id":"x","repo":{"root":"/r","project":"r"}}`), &old); err != nil {
 		t.Fatal(err)
@@ -159,6 +164,7 @@ func TestDescriptionWireCompatibility(t *testing.T) {
 }
 
 func TestMigration8AddsDescription(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gw.db")
 	db, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {

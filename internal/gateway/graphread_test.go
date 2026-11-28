@@ -27,6 +27,7 @@ func graphSessions(t testing.TB, s *Store, projects ...string) (map[string]strin
 }
 
 func TestGraphForAProjectHasItsCharterAndTheEdgesThatTouchIt(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	graphSessions(t, s, "cogforge", "tenebrae", "other")
 	if err := s.AddArchitect("wbg-architect", "owner"); err != nil {
@@ -76,6 +77,7 @@ func TestGraphForAProjectHasItsCharterAndTheEdgesThatTouchIt(t *testing.T) {
 }
 
 func TestRelationIsComputedFromTheGraph(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, _ := graphSessions(t, s, "cogforge", "tenebrae", "unrelated")
 	if err := s.AddArchitect("wb-architect", "owner"); err != nil {
@@ -102,6 +104,7 @@ func TestRelationIsComputedFromTheGraph(t *testing.T) {
 }
 
 func TestDeliverySetsTheRelationOnlyOnARequest(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, _ := graphSessions(t, s, "cogforge", "tenebrae")
 	if err := s.SetEdge(protocol.Edge{From: "tenebrae", To: "cogforge", Kind: "depends", Rule: "normal"}, "owner"); err != nil {

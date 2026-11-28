@@ -12,6 +12,7 @@ import (
 // chief session goes to the current one, and the message names the session that
 // got it.
 func TestRoleAddressFollowsPinnedChief(t *testing.T) {
+	t.Parallel()
 	s, _, oldChief, asker, node := chiefRig(t)
 	newChief, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "chief-two", Name: "chief two"})
 	if err != nil {
@@ -41,6 +42,7 @@ func TestRoleAddressFollowsPinnedChief(t *testing.T) {
 
 // With no chief pinned the role address has no session, and the sender is told so.
 func TestRoleAddressWithNoPinnedChief(t *testing.T) {
+	t.Parallel()
 	s, _, _, asker, _ := chiefRig(t)
 	if err := s.SetChief(protocol.ChiefSetRequest{Clear: true}, "owner"); err != nil {
 		t.Fatal(err)
@@ -54,6 +56,7 @@ func TestRoleAddressWithNoPinnedChief(t *testing.T) {
 // The CTO role address follows the registered CTO network session. The CTO only
 // takes messages from the owner, so the sender is an owner session.
 func TestRoleAddressFollowsCTOSession(t *testing.T) {
+	t.Parallel()
 	s, _, _, asker, node := chiefRig(t)
 	cto, err := s.RegisterCTOSession(node)
 	if err != nil {
@@ -74,6 +77,7 @@ func TestRoleAddressFollowsCTOSession(t *testing.T) {
 // The sender is told which session got a message sent to a role address, and
 // that a replaced session's message went to the one that replaced it.
 func TestRoleAddressTellsTheSender(t *testing.T) {
+	t.Parallel()
 	s, _, oldChief, asker, node := chiefRig(t)
 	newChief, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "codex", NativeID: "chief-two", Name: "chief two"})
 	if err != nil {
@@ -100,6 +104,7 @@ func TestRoleAddressTellsTheSender(t *testing.T) {
 // a session or agent called "chief" or "cto" does not shadow the pinned
 // session. agent_message_send resolves its address through this lookup.
 func TestRoleAddressNameLookupPrefersTheRole(t *testing.T) {
+	t.Parallel()
 	s, _, chief, _, node := chiefRig(t)
 	if _, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "decoy", Name: "chief"}); err != nil {
 		t.Fatal(err)
@@ -135,6 +140,7 @@ func TestRoleAddressNameLookupPrefersTheRole(t *testing.T) {
 // With no chief pinned, the lookup gives the role address reason, not the
 // ordinary unknown-name reason that sent senders to agent_sessions_find.
 func TestRoleAddressNameLookupWithNoChief(t *testing.T) {
+	t.Parallel()
 	s, _, _, _, _ := chiefRig(t)
 	if err := s.SetChief(protocol.ChiefSetRequest{Clear: true}, "owner"); err != nil {
 		t.Fatal(err)

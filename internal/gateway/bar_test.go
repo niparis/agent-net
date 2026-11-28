@@ -64,6 +64,7 @@ func barIDs(rules []protocol.BarRule) string {
 }
 
 func TestBarLeadSeedsEditsAndRemovesRules(t *testing.T) {
+	t.Parallel()
 	f := newBarFixture(t)
 	res := f.edit(t, f.lead, protocol.BarEditRequest{Add: []string{"Performance first.", "  Migrations   are append-only. ", "No scratch files."}})
 	if res.Project != "demo" || barIDs(res.Rules) != "B1,B2,B3" || res.Rules[1].Text != "Migrations are append-only." {
@@ -87,6 +88,7 @@ func TestBarLeadSeedsEditsAndRemovesRules(t *testing.T) {
 }
 
 func TestBarEditIsAtomic(t *testing.T) {
+	t.Parallel()
 	f := newBarFixture(t)
 	f.edit(t, f.lead, protocol.BarEditRequest{Add: []string{"One."}})
 	_, err := f.s.EditBar(f.lead, protocol.BarEditRequest{Add: []string{"Two."}, Edit: []protocol.BarEdit{{ID: "B9", Text: "Nope."}}})
@@ -109,6 +111,7 @@ func TestBarEditIsAtomic(t *testing.T) {
 }
 
 func TestBarPermissions(t *testing.T) {
+	t.Parallel()
 	f := newBarFixture(t)
 	f.edit(t, f.lead, protocol.BarEditRequest{Add: []string{"One."}})
 	for name, session := range map[string]string{"a peer that is not the lead": f.peer, "a worker of the lead": f.worker} {
@@ -144,6 +147,7 @@ func TestBarPermissions(t *testing.T) {
 }
 
 func TestBarShowsInTheGraph(t *testing.T) {
+	t.Parallel()
 	f := newBarFixture(t)
 	f.edit(t, f.lead, protocol.BarEditRequest{Add: []string{"Performance first."}})
 	g, err := f.s.Graph()
@@ -173,6 +177,7 @@ func TestBarShowsInTheGraph(t *testing.T) {
 }
 
 func TestBarIsInTheAcceptAndReviewTasks(t *testing.T) {
+	t.Parallel()
 	f := newBarFixture(t)
 	for _, step := range []string{"accept", "review"} {
 		if strings.Contains(f.s.stepContract("demo", step), "Project rules") {
@@ -197,6 +202,7 @@ func TestBarIsInTheAcceptAndReviewTasks(t *testing.T) {
 }
 
 func TestBarRequestWaitsForTheLeadInTheRepoFolder(t *testing.T) {
+	t.Parallel()
 	f := newBarFixture(t)
 	// The lead works in an umbrella folder above the repo's folder.
 	if _, err := f.s.db.Exec(`UPDATE sessions SET cwd='/w' WHERE id=?`, f.lead); err != nil {
@@ -208,6 +214,7 @@ func TestBarRequestWaitsForTheLeadInTheRepoFolder(t *testing.T) {
 }
 
 func TestBarRequestToTheLeadOncePerAgentsMD(t *testing.T) {
+	t.Parallel()
 	f := newBarFixture(t)
 	text := mustAsk(t, f.s, f.lead, "h1")
 	for _, want := range []string{"Project rules request", "agent_bar_edit", "5 to 15", "/w/demo/AGENTS.md"} {
@@ -241,6 +248,7 @@ func TestBarRequestToTheLeadOncePerAgentsMD(t *testing.T) {
 // The project rules request is for the lead only. The merger shares the lead's
 // agent, so it must be kept out by the merger check, not by the agent.
 func TestBarRequestNeverGoesToTheMerger(t *testing.T) {
+	t.Parallel()
 	f := newBarFixture(t)
 	var node string
 	if err := f.s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, f.lead).Scan(&node); err != nil {

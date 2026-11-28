@@ -76,6 +76,7 @@ func TestOAuthClientsMigrationMovesEachClient(t *testing.T) {
 // A client that waits for approval is not an app: the owner's operations and
 // the token issuer ignore it, whatever its ID.
 func TestRegisteredClientIsNotAnApp(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	var id string
@@ -121,6 +122,7 @@ func TestRegisteredClientIsNotAnApp(t *testing.T) {
 // Each phone pairing is its own app with its own name, and no client row is
 // needed for it.
 func TestPhonePairingsKeepTheirOwnNames(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	for _, device := range []string{"iPhone", "iPad"} {
 		p, err := s.newPhonePending(device, "src-"+device, c.t)

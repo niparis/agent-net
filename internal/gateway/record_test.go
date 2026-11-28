@@ -62,6 +62,7 @@ func newLoggedStore(t *testing.T) (*Store, *clock, *logCapture) {
 // ---- log format ----
 
 func TestFormatLineQuotesAndDropsEmpty(t *testing.T) {
+	t.Parallel()
 	ts := time.Date(2026, 10, 29, 12, 30, 45, 123e6, time.UTC)
 	got := formatLine(ts, "msg.stored", "msg", "m_1", "empty", "", "name", "my agent", "n", 7,
 		"evil", "x\nts=1 event=fake", "eq", "a=b")
@@ -77,6 +78,7 @@ func TestFormatLineQuotesAndDropsEmpty(t *testing.T) {
 // ---- message log lines ----
 
 func TestMessageLogLines(t *testing.T) {
+	t.Parallel()
 	s, c, lc := newLoggedStore(t)
 	a, b := twoSessions(t, s)
 	c.advance(time.Second)
@@ -170,6 +172,7 @@ func TestMessageLogLines(t *testing.T) {
 }
 
 func TestSessionNewLoggedOnce(t *testing.T) {
+	t.Parallel()
 	s, _, lc := newLoggedStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	info := protocol.SessionInfo{Harness: "opencode", NativeID: "n1", Name: "oc", Cwd: "/w/proj", PID: 42,
@@ -220,6 +223,7 @@ func TestSessionNewLoggedOnce(t *testing.T) {
 // ---- projects ----
 
 func TestProjects(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	n1, _, _ := s.CreateNode("mac", "darwin")
 	n2, _, _ := s.CreateNode("linux-box", "linux")
@@ -267,6 +271,7 @@ func TestProjects(t *testing.T) {
 // A message whose write to the node failed goes back to stored, so the next
 // dispatch sends it again. A delivered message is left alone.
 func TestUnmarkDispatched(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, _, _ := send(s, a, b, "k", "")
@@ -286,6 +291,7 @@ func TestUnmarkDispatched(t *testing.T) {
 // ---- events ----
 
 func TestQueryEventsFilters(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	nodeA, nodeB := mustNode(t, s, a), mustNode(t, s, b)
@@ -360,6 +366,7 @@ func TestQueryEventsFilters(t *testing.T) {
 }
 
 func TestAdminEventsEndpoint(t *testing.T) {
+	t.Parallel()
 	gw, _ := newInstallGateway(t)
 	gw.store.Event("node.connected", "", "s_x", "", "d1")
 	gw.store.Event("msg.stored", "", "s_x", "m_1", "d2")
@@ -399,6 +406,7 @@ func TestAdminEventsEndpoint(t *testing.T) {
 // ---- retention ----
 
 func TestPruneDeletesOldDataOnly(t *testing.T) {
+	t.Parallel()
 	s, c, lc := newLoggedStore(t)
 	a, b := twoSessions(t, s)
 	nodeA := mustNode(t, s, a)
@@ -478,6 +486,7 @@ func TestPruneDeletesOldDataOnly(t *testing.T) {
 }
 
 func TestDefaultRetentionKeepsMessagesAndWorkerRunsForever(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	node := mustNode(t, s, a)
@@ -522,6 +531,7 @@ func TestDefaultRetentionKeepsMessagesAndWorkerRunsForever(t *testing.T) {
 }
 
 func TestOfflineSessionClockStartsWhenItGoesOffline(t *testing.T) {
+	t.Parallel()
 	// A session that ran for 40 days was last upserted 40 days ago. It must not
 	// be deleted the moment it goes offline.
 	s, c := newTestStore(t)
@@ -570,6 +580,7 @@ func TestRunRetentionPrunesAtStart(t *testing.T) {
 // ---- harness inventory ----
 
 func TestSetNodeHarnesses(t *testing.T) {
+	t.Parallel()
 	s, _, lc := newLoggedStore(t)
 	id, _, _ := s.CreateNode("box", "linux")
 	s.SetNodeHello(id, "box", "v0.4.0")
@@ -631,6 +642,7 @@ func TestSetNodeHarnesses(t *testing.T) {
 }
 
 func TestSetNodeHarnessesFirstReportEmpty(t *testing.T) {
+	t.Parallel()
 	s, _, lc := newLoggedStore(t)
 	id, _, _ := s.CreateNode("box", "linux")
 	s.SetNodeHello(id, "box", "v0.4.0")
@@ -647,6 +659,7 @@ func TestSetNodeHarnessesFirstReportEmpty(t *testing.T) {
 }
 
 func TestDescribeHarnessChange(t *testing.T) {
+	t.Parallel()
 	h := func(name, path, ver string, models ...string) protocol.HarnessInfo {
 		return protocol.HarnessInfo{Name: name, Path: path, Version: ver, Models: models}
 	}
@@ -671,6 +684,7 @@ func TestDescribeHarnessChange(t *testing.T) {
 }
 
 func TestHelloWithoutHarnessesDecodesAsNotReported(t *testing.T) {
+	t.Parallel()
 	// What a daemon from before the inventory sends.
 	var p protocol.Hello
 	if err := json.Unmarshal([]byte(`{"type":"hello","id":"1","version":"v0.3.2","hostname":"old"}`), &p); err != nil {
@@ -692,6 +706,7 @@ func TestHelloWithoutHarnessesDecodesAsNotReported(t *testing.T) {
 // ---- migration and file modes ----
 
 func TestMigration4KeepsExistingData(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gw.db")
 	// A database as version 0.3.2 left it: migrations 1 to 3 applied.
 	db, err := sql.Open("sqlite", "file:"+path)
@@ -744,6 +759,7 @@ func modeOf(t *testing.T, p string) os.FileMode {
 }
 
 func TestDatabaseFilesArePrivate(t *testing.T) {
+	t.Parallel()
 	old := setUmask(0o022)
 	defer setUmask(old)
 	path := filepath.Join(t.TempDir(), "gateway.db")
@@ -782,6 +798,7 @@ func TestDatabaseFilesArePrivate(t *testing.T) {
 }
 
 func TestGatewayNewKeepsDatabasePrivate(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	gw, err := New(Options{DataDir: data})
 	if err != nil {
@@ -798,6 +815,7 @@ func setUmask(m int) int { return syscall.Umask(m) }
 // Sessions in the main tree and in linked worktrees make one project per
 // machine. The worktree folders are kept as a list.
 func TestProjectsGroupWorktrees(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n1, _, _ := s.CreateNode("mac", "darwin")
 	n2, _, _ := s.CreateNode("box", "linux")
@@ -838,6 +856,7 @@ func TestProjectsGroupWorktrees(t *testing.T) {
 // projects call and the graph (which the Map and the setup Map line count)
 // both keep one row for the repository.
 func TestProjectsGroupWorkerWorktreesAndHideTemporaryFolders(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n, _, _ := s.CreateNode("box", "linux")
 	repo := func(worktree, branch string) protocol.RepoInfo {

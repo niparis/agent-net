@@ -11,6 +11,7 @@ import (
 // in that conversation, counts as the answer to the open requests there, and
 // is refused from a session that is not part of the conversation.
 func TestReplyThreadedToConversationWithoutParent(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	q1, _, err := send(s, b, a, "q1", "")

@@ -12,6 +12,7 @@ import (
 // A scope write changes what a session may do, so the daemons must drop the
 // policy they cached, or a removed scope would keep allowing for seconds.
 func TestScopeWriteTellsDaemonsToDropCaches(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var n atomic.Int32
 	s.charterHook = func() { n.Add(1) }
@@ -41,6 +42,7 @@ func TestScopeWriteTellsDaemonsToDropCaches(t *testing.T) {
 // policy.get carries the scopes of the session's role node and the delegated
 // authority text built from them. A session with no scope gets neither.
 func TestPolicyGetCarriesScopesAndDelegatedText(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.db.Exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('graph_ref_gate','1',0)`); err != nil {
 		t.Fatal(err)
@@ -80,6 +82,7 @@ func TestPolicyGetCarriesScopesAndDelegatedText(t *testing.T) {
 // A team scope reaches the repos of the team, and an agent scope the repos the
 // agent owns, so the daemon can match a folder without a graph read.
 func TestScopeReposResolveTeamAndAgentAreas(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha"})
 	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
@@ -106,6 +109,7 @@ func TestScopeReposResolveTeamAndAgentAreas(t *testing.T) {
 // The gateway refuses the CTO's own lifecycle calls that the one owner-only
 // list names, and no others.
 func TestCTOLifecycleRefusalReadsTheNeverList(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	refused := delegated.LifecycleActions()
 	if len(refused) == 0 {

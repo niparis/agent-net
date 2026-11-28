@@ -18,6 +18,7 @@ func defectFrame(worker, rater, note string) protocol.RateFrame {
 // A defect reported after the hand-back is stored and counts as one fix on
 // the task, even though the caller sent the worker no follow-up.
 func TestDefectAfterHandbackCountsOneFix(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -42,6 +43,7 @@ func TestDefectAfterHandbackCountsOneFix(t *testing.T) {
 // Each report is one defect: a second one counts again and the rating stays
 // separate (a defect may follow a rating).
 func TestSecondDefectCountsAgain(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -70,6 +72,7 @@ func TestSecondDefectCountsAgain(t *testing.T) {
 
 // A foreign caller is refused; the owner at the machine is accepted.
 func TestDefectRefusesForeignCallerAcceptsOwner(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -106,6 +109,7 @@ func TestDefectRefusesForeignCallerAcceptsOwner(t *testing.T) {
 
 // The note is one line, cut to the rating limit, with secrets masked.
 func TestDefectNoteIsCutAndMasked(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -139,6 +143,7 @@ func TestDefectNoteIsCutAndMasked(t *testing.T) {
 // A defect needs a finished run to attach to: a worker session alone is not
 // a hand-back.
 func TestDefectBeforeHandbackIsRefused(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -154,6 +159,7 @@ func TestDefectBeforeHandbackIsRefused(t *testing.T) {
 }
 
 func TestRateRejectsUnknownKind(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -166,6 +172,7 @@ func TestRateRejectsUnknownKind(t *testing.T) {
 // A defect carries a required severity of 1 to 4, and the report adds that
 // many points of rework to the task.
 func TestDefectSeverityAddsPoints(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -189,6 +196,7 @@ func TestDefectSeverityAddsPoints(t *testing.T) {
 }
 
 func TestDefectSeverityMustBeOneToFour(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -211,6 +219,7 @@ func TestDefectSeverityMustBeOneToFour(t *testing.T) {
 
 // Defects are read only for the chooser, like ratings.
 func TestDefectsChangeNoChooserBehavior(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")

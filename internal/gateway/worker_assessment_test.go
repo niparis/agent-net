@@ -10,6 +10,7 @@ import (
 )
 
 func TestWorkerAssessmentStoreAndMigrationReplay(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a := protocol.WorkerAssessment{RunID: "run1", SessionID: "session", AssessedAt: 123, Reasoning: 2, Scope: 1, Coupling: 1, Uncertainty: 1, Verification: 1, Risk: 1, D: 1.2, Label: "trivial", Bottleneck: "risk", Confidence: "high", RulesVersion: "2026-11-02.1", JudgeHarness: "opencode", JudgeModel: "fake/model", Reasons: map[string]string{"reasoning": "reason", "scope": "scope", "coupling": "coupling", "uncertainty": "uncertain", "verification": "tests", "risk": "risk"}, PickerLabel: "normal"}
 	if err := s.RecordWorkerAssessment(a); err != nil {
@@ -42,6 +43,7 @@ func TestWorkerAssessmentStoreAndMigrationReplay(t *testing.T) {
 }
 
 func TestWorkerAssessmentRequiresWorkerNode(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("host1", "linux")
 	other, _, _ := s.CreateNode("host2", "linux")
@@ -72,6 +74,7 @@ func TestWorkerAssessmentRequiresWorkerNode(t *testing.T) {
 }
 
 func TestWorkerAssessmentNoticeIsNotHandback(t *testing.T) {
+	t.Parallel()
 	body := protocol.WorkerAssessmentNotice("s_test", protocol.WorkerAssessment{Label: "trivial"})
 	if _, _, _, ok := storedReworkNotice(body); ok {
 		t.Fatal("difficulty notice counted as a hand-back")

@@ -8,6 +8,7 @@ import (
 
 // A hand-back check belongs to the revision that carried it, like its signals.
 func TestChangeHandbackCheckStaysWithTheRevision(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := r.workerSubmit("feat/check", commitA)
 	q.HandbackCheck = &protocol.HandbackCheck{Status: protocol.HandbackCheckFailed, ExitCode: 3, DurationMS: 1200, OutputTail: "the check found a problem"}

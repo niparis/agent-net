@@ -67,6 +67,7 @@ func TestUntrackedRefFallbackRemoved(t *testing.T) {
 // until a started or not-started report arrives, or until bounded timeout closes it with one notice.
 // A definite refusal closes at once.
 func TestLaunchCallTimeoutLeavesStartUnknownUntilReport(t *testing.T) {
+	t.Parallel()
 	f := newStartsFixture(t)
 	// 4a. Definite refusal closes at once without notice.
 	if err := f.s.trackWorkerStart("q_refused", f.nodeA, f.a, "shop", "codex", ""); err != nil {
@@ -322,6 +323,7 @@ func TestQueuedStartIdempotentWhenAlreadyClosed(t *testing.T) {
 // OpenStore sets every 'starting' row back to 'open' so ExpireStarts / a not-started
 // report can end it with exactly one notice.
 func TestReopenStoreResetsStartingStarts(t *testing.T) {
+	t.Parallel()
 	dbPath := seededStorePath(t, "restart.db")
 	s, err := OpenStore(dbPath)
 	if err != nil {

@@ -16,6 +16,7 @@ func callRaw(g *Gateway, node, body string) error {
 }
 
 func TestMCPRegistryRejectsSessionAttributedChanges(t *testing.T) {
+	t.Parallel()
 	g, node := mcpGateway(t)
 	session := plainSession(t, g, node, "mcp-agent")
 

@@ -12,6 +12,7 @@ import (
 )
 
 func TestCTOSettingsRoutes(t *testing.T) {
+	t.Parallel()
 	gw, err := New(Options{DataDir: seededDataDir(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -64,6 +65,7 @@ func TestCTOSettingsRoutes(t *testing.T) {
 }
 
 func TestCTOSettingsTitle(t *testing.T) {
+	t.Parallel()
 	gw, err := New(Options{DataDir: seededDataDir(t)})
 	if err != nil {
 		t.Fatal(err)

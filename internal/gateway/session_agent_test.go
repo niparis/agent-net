@@ -7,6 +7,7 @@ import (
 )
 
 func TestSessionAgentOwnerAssignment(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("advisor", "owner"); err != nil {
 		t.Fatal(err)
@@ -89,6 +90,7 @@ func TestSessionAgentOwnerAssignment(t *testing.T) {
 }
 
 func TestSessionAgentAssignmentSurvivesOldDaemonSyncForEveryHarness(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("advisor", "owner"); err != nil {
 		t.Fatal(err)
@@ -130,6 +132,7 @@ func TestSessionAgentAssignmentSurvivesOldDaemonSyncForEveryHarness(t *testing.T
 }
 
 func TestSessionAgentOwnerCanAssignRemoteSession(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("advisor", "owner"); err != nil {
 		t.Fatal(err)
@@ -149,6 +152,7 @@ func TestSessionAgentOwnerCanAssignRemoteSession(t *testing.T) {
 }
 
 func TestSessionAgentHeldDecisionKeepsLegacyRepoRule(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	other, err := r.s.UpsertSession(r.b, protocol.SessionInfo{Harness: "pi", NativeID: "provider", Repo: protocol.RepoInfo{Project: "provider", Root: "/code/provider"}})
 	if err != nil {

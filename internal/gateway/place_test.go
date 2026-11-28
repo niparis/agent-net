@@ -44,6 +44,7 @@ func newPlaceRig(t *testing.T) placeRig {
 }
 
 func TestPlaceTextLead(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	got, err := r.s.placeText(r.lead)
 	if err != nil {
@@ -60,6 +61,7 @@ func TestPlaceTextLead(t *testing.T) {
 }
 
 func TestPlaceTextMember(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	got, err := r.s.placeText(r.member)
 	if err != nil {
@@ -77,6 +79,7 @@ func TestPlaceTextMember(t *testing.T) {
 // A team that sends questions to its lead says so in the per-turn text of a
 // member, with the lead's name. The lead's own text does not change.
 func TestPlaceTextMemberAsksToLead(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	teamWrite(t, r.s, protocol.TeamWrite{Action: "asks_to", ID: "alpha", AsksTo: protocol.AsksToLead})
 	got, err := r.s.placeText(r.member)
@@ -93,6 +96,7 @@ func TestPlaceTextMemberAsksToLead(t *testing.T) {
 }
 
 func TestPlaceTextNoTeam(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	got, err := r.s.placeText(r.outside)
 	if err != nil || got != "" {
@@ -111,6 +115,7 @@ func TestPlaceTextNoTeam(t *testing.T) {
 
 // The text is read from live team data on every call.
 func TestPlaceTextFollowsTeamChanges(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	teamWrite(t, r.s, protocol.TeamWrite{Action: "purpose", ID: "alpha", Purpose: "New aim"})
 	other := protocol.GraphRef{Kind: "repo", ID: "outside"}
@@ -144,6 +149,7 @@ func TestPlaceTextFollowsTeamChanges(t *testing.T) {
 
 // A repo lead is told about its repo when other agents work in it.
 func TestPlaceTextRepoLead(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var lead, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
@@ -177,6 +183,7 @@ func TestPlaceTextRepoLead(t *testing.T) {
 
 // context.get carries the place text after the node charter.
 func TestContextGetCarriesPlace(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	got, err := r.s.contextText(r.lead)
 	if err != nil || !strings.Contains(got, "You lead team Alpha (mode: charter first).") {
@@ -188,6 +195,7 @@ func TestContextGetCarriesPlace(t *testing.T) {
 }
 
 func TestRedirectNoteSaysWhatToDo(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	if _, err := r.s.db.Exec(`UPDATE sessions SET name='ingest-forge' WHERE id=?`, r.member); err != nil {
 		t.Fatal(err)
@@ -218,6 +226,7 @@ func TestRedirectNoteSaysWhatToDo(t *testing.T) {
 // The lead passes a request to a member. The member sees the original sender,
 // answers the asker directly, and the lead gets a copy of the answer.
 func TestHandoffKeepsSenderAndCopiesReplyToLead(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	routed, _, _, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outside, Recipient: r.member, Body: "please ingest"})
 	if err != nil || routed.To != r.lead {
@@ -263,6 +272,7 @@ func TestHandoffKeepsSenderAndCopiesReplyToLead(t *testing.T) {
 
 // A reply to an ordinary request, one nobody handed off, makes no copy.
 func TestReplyWithoutHandoffMakesNoCopy(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	req, _, err := r.s.StoreMessage(protocol.MsgSend{Sender: r.member, Recipient: r.outside, Body: "question"})
 	if err != nil {
@@ -279,6 +289,7 @@ func TestReplyWithoutHandoffMakesNoCopy(t *testing.T) {
 
 // Only the recipient of a message can hand it off, and only to a real session.
 func TestHandoffNeedsTheMessageToBeYours(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	routed, _, _, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outside, Recipient: r.member, Body: "please ingest"})
 	if err != nil {
@@ -311,6 +322,7 @@ func TestHandoffNeedsTheMessageToBeYours(t *testing.T) {
 
 // A retry with the same key returns the first hand-off.
 func TestHandoffIsIdempotent(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	routed, _, _, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outside, Recipient: r.member, Body: "please ingest"})
 	if err != nil {
@@ -329,6 +341,7 @@ func TestHandoffIsIdempotent(t *testing.T) {
 
 // The request rule from the asker to the member still applies to a hand-off.
 func TestHandoffKeepsRequestRules(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	routed, _, _, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outside, Recipient: r.member, Body: "please ingest"})
 	if err != nil {
@@ -352,6 +365,7 @@ func TestHandoffKeepsRequestRules(t *testing.T) {
 // A reply threaded by conversation, without a parent ID, also reaches the asker
 // and the lead.
 func TestHandoffReplyThreadedByConversation(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	routed, _, _, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outside, Recipient: r.member, Body: "please ingest"})
 	if err != nil {
@@ -375,6 +389,7 @@ func TestHandoffReplyThreadedByConversation(t *testing.T) {
 // request it sends to a member stays with that member. A sender outside the
 // chain is still redirected to the lead.
 func TestRedirectSkipsLeadWhenSenderIsAboveIt(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	if err := r.s.AddArchitect("chiefx", "owner"); err != nil {
 		t.Fatal(err)
@@ -406,6 +421,7 @@ func TestRedirectSkipsLeadWhenSenderIsAboveIt(t *testing.T) {
 
 // The redirect note says how long the lead it sends to has been busy.
 func TestRedirectNoteNamesBusyLead(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	if _, err := r.s.db.Exec(`UPDATE sessions SET name='ingest-forge' WHERE id=?`, r.member); err != nil {
 		t.Fatal(err)

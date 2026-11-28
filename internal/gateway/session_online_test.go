@@ -10,6 +10,7 @@ import (
 // session after /exit), so the machine still lists it. The record stays for
 // resume, but it is offline: nothing can be delivered or attached to it.
 func TestSyncSessionsRecordsAnExitedSessionOffline(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("h1", "linux")
 	if err != nil {

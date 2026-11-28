@@ -54,6 +54,7 @@ func leadTeamRig(t *testing.T) (s *Store, c *clock, member, lead string) {
 const deniedMerge = "blocked on the owner: PR #130 is ready, merge was denied in this session"
 
 func TestBlockedMemberAnnounceSendsTheLeadOneMessage(t *testing.T) {
+	t.Parallel()
 	s, c, member, lead := leadTeamRig(t)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
 	got := blockedNotices(t, s)
@@ -84,6 +85,7 @@ func TestBlockedMemberAnnounceSendsTheLeadOneMessage(t *testing.T) {
 }
 
 func TestMemberTaskThatIsNotBlockedSendsNothing(t *testing.T) {
+	t.Parallel()
 	s, _, member, _ := leadTeamRig(t)
 	for _, task := range []string{
 		"T2b worker running", "done", "more: writing the tests",
@@ -97,6 +99,7 @@ func TestMemberTaskThatIsNotBlockedSendsNothing(t *testing.T) {
 }
 
 func TestBlockedPhrasesAndTheWaitingFieldAllCount(t *testing.T) {
+	t.Parallel()
 	s, _, member, _ := leadTeamRig(t)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "PR #130 ready; waiting on owner to merge"})
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "Blocked: no merge rights"})
@@ -113,6 +116,7 @@ func TestBlockedPhrasesAndTheWaitingFieldAllCount(t *testing.T) {
 // When the member works again, nothing is sent. A later block of the same text
 // is a new block and tells the lead again.
 func TestMemberThatWorksAgainClearsTheBlock(t *testing.T) {
+	t.Parallel()
 	s, _, member, _ := leadTeamRig(t)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "merged PR #130, starting T3"})
@@ -126,6 +130,7 @@ func TestMemberThatWorksAgainClearsTheBlock(t *testing.T) {
 }
 
 func TestBlockedMemberWithNoLeadSessionWritesOneDeskLine(t *testing.T) {
+	t.Parallel()
 	s, _, member, lead := leadTeamRig(t)
 	logs := captureLog(s)
 	if _, err := s.db.Exec(`UPDATE sessions SET online=0,archived_at=1 WHERE id=?`, lead); err != nil {
@@ -148,6 +153,7 @@ func TestBlockedMemberWithNoLeadSessionWritesOneDeskLine(t *testing.T) {
 }
 
 func TestBlockedAnnounceOutsideALeadTeamSendsNothing(t *testing.T) {
+	t.Parallel()
 	// The default team sends questions to the owner.
 	s, member, lead := forgeRig(t)
 	logs := captureLog(s)
@@ -185,6 +191,7 @@ func runningWorker(t *testing.T, s *Store, c *clock, member string) string {
 // finget's announce named its own running worker by session id, under a
 // "blocked" answer. The worker's end is the only thing that changes the rule.
 func TestMemberBlockedOnANamedRunningWorkerSendsNothingUntilItEnds(t *testing.T) {
+	t.Parallel()
 	s, c, member, _ := leadTeamRig(t)
 	worker := runningWorker(t, s, c, member)
 	text := "blocked on worker " + worker + " (PR #79 rework) and on the 06:00 UTC daily-research run"
@@ -204,6 +211,7 @@ func TestMemberBlockedOnANamedRunningWorkerSendsNothingUntilItEnds(t *testing.T)
 // A progress answer that only says it waits on the member's own running worker
 // is normal progress, so the lead hears nothing.
 func TestMemberWaitingOnItsOwnRunningWorkerSendsNothing(t *testing.T) {
+	t.Parallel()
 	s, c, member, _ := leadTeamRig(t)
 	runningWorker(t, s, c, member)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "more: waiting on worker rework of PR #79 ... then merge"})
@@ -216,6 +224,7 @@ func TestMemberWaitingOnItsOwnRunningWorkerSendsNothing(t *testing.T) {
 // blocked answer, a wait the member set in the waiting field, and a phrase that
 // is not a progress answer.
 func TestMemberWaitingOnSomeoneElseWithARunningWorkerStillNotifies(t *testing.T) {
+	t.Parallel()
 	s, c, member, _ := leadTeamRig(t)
 	runningWorker(t, s, c, member)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "blocked on the owner: PR #79 needs a merge right"})
@@ -228,6 +237,7 @@ func TestMemberWaitingOnSomeoneElseWithARunningWorkerStillNotifies(t *testing.T)
 
 // A member with no running worker still tells the lead about a phrase match.
 func TestMemberWaitingOnWorkerWithNoRunningWorkerStillNotifies(t *testing.T) {
+	t.Parallel()
 	s, _, member, _ := leadTeamRig(t)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "more: waiting on worker rework of PR #79 ... then merge"})
 	if got := blockedNotices(t, s); len(got) != 1 {

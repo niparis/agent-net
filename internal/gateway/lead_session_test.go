@@ -40,6 +40,7 @@ func secondSessionOf(t *testing.T, s *Store, lead, native string) string {
 // The live tenebrae case: two sessions of one lead Agent, one pinned. Only the
 // pinned session is told it leads, and only it receives a redirect.
 func TestOnlyPinnedLeadSessionLeads(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	second := secondSessionOf(t, r.s, r.lead, "homelab-agent 2")
 	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=? WHERE id='other'`, r.lead); err != nil {
@@ -73,6 +74,7 @@ func TestOnlyPinnedLeadSessionLeads(t *testing.T) {
 // With no pin nothing is the lead: the request is delivered as addressed and
 // the receipt says the lead has no lead session.
 func TestLeadWithoutPinDeliversAsAddressed(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	second := secondSessionOf(t, r.s, r.lead, "homelab-agent 2")
 	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=NULL WHERE id='other'`); err != nil {
@@ -93,6 +95,7 @@ func TestLeadWithoutPinDeliversAsAddressed(t *testing.T) {
 // The session list's star follows the pin: only the pinned session of a lead
 // Agent carries repo_lead and team_lead.
 func TestOnlyPinnedLeadSessionCarriesTheLeadFlags(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	lead := sessionID(t, s, "n-demo")
 	second := secondSessionOf(t, s, lead, "demo-second")
@@ -122,6 +125,7 @@ func TestOnlyPinnedLeadSessionCarriesTheLeadFlags(t *testing.T) {
 // member agent while the pinned lead is live. Explicit start reservations and
 // session_agent_set calls still succeed and keep the lead pin on the lead.
 func TestOnlyPinnedLeadSessionGetsLeadAgentID(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("homelab", "linux")
 	if err != nil {
@@ -185,6 +189,7 @@ func TestOnlyPinnedLeadSessionGetsLeadAgentID(t *testing.T) {
 
 // A lead_set that names an Agent with exactly one session pins that session.
 func TestLeadSetAgentPinsItsOnlySession(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	solo := agentSession(t, s, "demo", "solo")
 	if _, err := s.db.Exec(`UPDATE agents SET lead_session=NULL WHERE id='solo'`); err != nil {
@@ -203,6 +208,7 @@ func TestLeadSetAgentPinsItsOnlySession(t *testing.T) {
 // I1 order of decision 0193 (here the one the owner used last) and asks the
 // CTO nothing. A lead_set naming a session still overrides the choice.
 func TestLeadSetAgentWithSeveralSessionsPinsByTheRule(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	first := agentSession(t, s, "demo", "multi")
 	second := secondSessionOf(t, s, first, "multi-two")
@@ -230,6 +236,7 @@ func TestLeadSetAgentWithSeveralSessionsPinsByTheRule(t *testing.T) {
 
 // A new session of a lead Agent leaves an existing pin alone.
 func TestNewSessionKeepsTheLeadPin(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=? WHERE id='other'`, r.lead); err != nil {
 		t.Fatal(err)
@@ -242,6 +249,7 @@ func TestNewSessionKeepsTheLeadPin(t *testing.T) {
 
 // The first session of a lead Agent with no pin is pinned when it appears.
 func TestFirstSessionPinsTheLeadAgent(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	if err := s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "solo"}, "owner", false); err != nil {
 		t.Fatal(err)
@@ -265,6 +273,7 @@ func TestFirstSessionPinsTheLeadAgent(t *testing.T) {
 // Archiving the pinned session hands the lead to the live session left, in
 // the same transaction (decision 0193 I1).
 func TestArchivingThePinnedLeadSessionPicksTheNext(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	var node string
 	if err := r.s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, r.lead).Scan(&node); err != nil {
@@ -287,6 +296,7 @@ func TestArchivingThePinnedLeadSessionPicksTheNext(t *testing.T) {
 
 // Archiving the pinned session with no other session clears the pin.
 func TestArchivingTheOnlyLeadSessionClearsThePin(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	var node string
 	if err := r.s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, r.lead).Scan(&node); err != nil {
@@ -440,6 +450,7 @@ func TestLeadSessionRepairMigration(t *testing.T) {
 // same Agent, nothing pinned. A lead_set that names the Agent pins the live
 // session; the leftover does not make the CTO decide.
 func TestLeadSetPinsTheOneOnlineSessionOverOfflineLeftover(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions LIMIT 1`).Scan(&node); err != nil {
@@ -466,6 +477,7 @@ func TestLeadSetPinsTheOneOnlineSessionOverOfflineLeftover(t *testing.T) {
 // The automatic pin takes the same choice: when the only online session of an
 // unpinned lead Agent is registered, the offline leftover does not block the pin.
 func TestAutomaticPinTakesTheOneOnlineSessionOverOfflineLeftover(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions LIMIT 1`).Scan(&node); err != nil {

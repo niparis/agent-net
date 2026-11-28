@@ -130,6 +130,7 @@ func (r *treeRig) wantTree(want string) {
 // members sit under it. The old lead's worker stays with the session that
 // started it, since its daemon holds that caller for the hand-back.
 func TestTreeSetANewLeadForAProject(t *testing.T) {
+	t.Parallel()
 	r := newTreeRig(t)
 	lead := r.start("shop-lead", "shop")
 	member := r.start("shop-member", "shop")
@@ -156,6 +157,7 @@ func TestTreeSetANewLeadForAProject(t *testing.T) {
 // Agent, created at once and reporting to the lead Agent, and sits under the
 // lead: never under the CTO and never as a second lead.
 func TestTreeNewSessionJoinsUnderTheLead(t *testing.T) {
+	t.Parallel()
 	r := newTreeRig(t)
 	lead := r.start("shop-lead", "shop")
 	one := r.start("shop-one", "shop")
@@ -178,6 +180,7 @@ func TestTreeNewSessionJoinsUnderTheLead(t *testing.T) {
 // members and workers follow the new session. A second replace of the same
 // session moves nothing and says why.
 func TestTreeReplaceABusyLead(t *testing.T) {
+	t.Parallel()
 	r := newTreeRig(t)
 	lead := r.register("shop-lead", protocol.SessionInfo{Harness: "claude", NativeID: "shop-lead", Status: "busy",
 		Repo: protocol.RepoInfo{Root: "/w/shop", Project: "shop"}})
@@ -207,6 +210,7 @@ func TestTreeReplaceABusyLead(t *testing.T) {
 // the next live session of the lead Agent by the I1 order (the one the owner
 // used last before the oldest), and the members follow it.
 func TestTreeLeadStopsOrIsArchived(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"stop", "archive"} {
 		t.Run(how, func(t *testing.T) {
 			r := newTreeRig(t)
@@ -247,6 +251,7 @@ func TestTreeLeadStopsOrIsArchived(t *testing.T) {
 // (e) The first session of a new project leads it and sits under the CTO;
 // the project's later sessions sit under it.
 func TestTreeNewLeadForANewProject(t *testing.T) {
+	t.Parallel()
 	r := newTreeRig(t)
 	lead := r.start("garden-lead", "garden")
 	r.wantTree("CTO\n  garden-lead\n")
@@ -260,6 +265,7 @@ func TestTreeNewLeadForANewProject(t *testing.T) {
 // I5: a start that names the CTO Agent would break I1 and is refused with one
 // line that names the rule. Any other named Agent is accepted.
 func TestTreeStartRefusedOnlyWhenItBreaksTheTree(t *testing.T) {
+	t.Parallel()
 	r := newTreeRig(t)
 	err := r.s.ReserveSessionAgent(r.node, protocol.SessionAgentReservation{Owner: r.owner, AgentID: "cto", Harness: "claude", NativeID: "n1"})
 	if err == nil || !strings.Contains(err.Error(), "rule I1") || strings.Contains(err.Error(), "\n") {
@@ -276,6 +282,7 @@ func TestTreeStartRefusedOnlyWhenItBreaksTheTree(t *testing.T) {
 // one, so its marker goes, and the old offline copy of a lead is archived.
 // The report lists each change.
 func TestTreeInvariantsMigration(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	fixture, err := os.ReadFile(filepath.Join("..", "tui", "testdata", "session_tree_0193.sql"))
 	if err != nil {

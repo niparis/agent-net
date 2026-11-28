@@ -14,6 +14,7 @@ import (
 // item per cause, and resolves the item when the cause is gone. It changes
 // no data of the tree.
 func TestTreeSelfCheck(t *testing.T) {
+	t.Parallel()
 	r := newTreeRig(t)
 	var logs []string
 	r.s.logf = func(event string, kv ...any) { logs = append(logs, formatLine(r.s.now(), event, kv...)) }

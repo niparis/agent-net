@@ -38,6 +38,7 @@ func (r *deliveryRig) mergeReady(id string) (bool, string) {
 // A pass that a later step requires fields of is refused up front, naming the
 // field, so the reporter fixes it at once and not at the merge claim.
 func TestStepPassWithoutRequiredFieldIsRefused(t *testing.T) {
+	t.Parallel()
 	r, id := fieldsRig(t)
 	_, err := r.report(r.a, r.testReport(r.sonnet, id, protocol.StepResultPass, nil))
 	if err == nil || !strings.Contains(err.Error(), "test pass needs fields.suite, for example suite=full") {
@@ -53,6 +54,7 @@ func TestStepPassWithoutRequiredFieldIsRefused(t *testing.T) {
 // A pass stored before the check existed, without suite, is fixed by the same
 // session reporting it again on the same commit.
 func TestSameSessionReportsAStoredPassAgainWithTheMissingField(t *testing.T) {
+	t.Parallel()
 	r, id := fieldsRig(t)
 	if _, err := r.s.db.Exec(`INSERT INTO delivery_evidence(change_id,revision,step,for_step,after_merge,result,commit_hash,fields,by_session,reported_by,by_model,by_model_family,note,at)
 		VALUES(?,1,'test','',0,'pass',?,'{"independent":"none"}',?,'','','','',1)`, id, commitA, r.sonnet); err != nil {
@@ -79,6 +81,7 @@ func TestSameSessionReportsAStoredPassAgainWithTheMissingField(t *testing.T) {
 
 // Once merge has passed, the evidence it relied on stays as it was.
 func TestSameSessionCannotReportAgainAfterMergePassed(t *testing.T) {
+	t.Parallel()
 	r, id := fieldsRig(t)
 	r.mustReport(r.a, r.testReport(r.sonnet, id, protocol.StepResultPass, map[string]string{protocol.FieldSuite: protocol.SuiteChanged}))
 	yes := true
@@ -92,6 +95,7 @@ func TestSameSessionCannotReportAgainAfterMergePassed(t *testing.T) {
 // A session that is not the change's caller (the merger, say) cannot submit a
 // new head for it; the refusal says who can.
 func TestSubmitByNonCallerSaysToAskTheCaller(t *testing.T) {
+	t.Parallel()
 	r, id := fieldsRig(t)
 	q := r.workerSubmit("feature/fields", commitB)
 	q.SessionID, q.ChangeID = r.sonnet, id

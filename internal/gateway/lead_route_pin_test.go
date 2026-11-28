@@ -80,6 +80,7 @@ func (r *leadRig) setWaiting(t *testing.T, id string, waiting bool) {
 // A message from one member's Agent to another member of the same Agent must
 // not bounce between members: it goes to the pinned lead session.
 func TestLeadRouteMemberToMemberUsesPinnedLeadSession(t *testing.T) {
+	t.Parallel()
 	r := newLeadRig(t)
 	// The live homelab split: the pinned lead session belongs to its own Agent
 	// node while the members still belong to the lead Agent.
@@ -103,6 +104,7 @@ func TestLeadRouteMemberToMemberUsesPinnedLeadSession(t *testing.T) {
 // session now belongs to another Agent node. The Agent that pins it must not
 // redirect the message away to one of its own members.
 func TestLeadRouteKeepsMessageToPinnedLeadSessionOfAnotherAgent(t *testing.T) {
+	t.Parallel()
 	r := newLeadRig(t)
 	r.splitLeadSession(t)
 	m, _, note, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outsider, Recipient: r.lead, Body: "deploy it"})
@@ -117,6 +119,7 @@ func TestLeadRouteKeepsMessageToPinnedLeadSessionOfAnotherAgent(t *testing.T) {
 // An offline pinned lead session still gets the request, queued for its wake.
 // Another live member of the same Agent must not take it.
 func TestLeadRouteOfflinePinnedLeadGetsTheMessage(t *testing.T) {
+	t.Parallel()
 	r := newLeadRig(t)
 	if err := r.s.SetSessionOffline(r.node, r.lead); err != nil {
 		t.Fatal(err)
@@ -136,6 +139,7 @@ func TestLeadRouteOfflinePinnedLeadGetsTheMessage(t *testing.T) {
 // A lead session that waits for its user cannot take the request. Another
 // live session of the lead Agent gets it, and it is not addressed as the lead.
 func TestLeadRouteSkipsWaitingLeadSession(t *testing.T) {
+	t.Parallel()
 	r := newLeadRig(t)
 	r.setWaiting(t, r.lead, true)
 	m, _, note, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outsider, Recipient: r.member2, Body: "deploy it"})
@@ -156,6 +160,7 @@ func TestLeadRouteSkipsWaitingLeadSession(t *testing.T) {
 // With no other live session, a waiting lead means the message is delivered as
 // addressed and the sender's note says why.
 func TestLeadRouteWaitingLeadFallsBackToAddressedWithNote(t *testing.T) {
+	t.Parallel()
 	r := newLeadRig(t)
 	r.setWaiting(t, r.lead, true)
 	for _, id := range []string{r.member1, r.member2} {
@@ -199,6 +204,7 @@ func redirectReminder(t *testing.T, s *Store, request string) []protocol.Message
 // The new nudge reuses the chief's nudge pause: a paused Agent gets no
 // redirect notice.
 func TestRedirectReminderRespectsPause(t *testing.T) {
+	t.Parallel()
 	r := newLeadRig(t)
 	chief, err := r.s.UpsertSession(r.node, protocol.SessionInfo{Harness: "claude", NativeID: "chief", Name: "chief", Cwd: "/w/chief"})
 	if err != nil {
@@ -230,6 +236,7 @@ func TestRedirectReminderRespectsPause(t *testing.T) {
 // A redirect notice waits for the same grace as the reply reminder, also when
 // the pass looks an hour ahead for batching.
 func TestRedirectReminderWaitsForGrace(t *testing.T) {
+	t.Parallel()
 	r := newLeadRig(t)
 	m, _, _, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outsider, Recipient: r.member1, Body: "deploy it"})
 	if err != nil {
@@ -254,6 +261,7 @@ func TestRedirectReminderWaitsForGrace(t *testing.T) {
 // A redirected request that nobody answers reaches its sender as one nudge
 // after the reminder grace, using the existing nudge machinery.
 func TestRedirectReminderNotifiesSender(t *testing.T) {
+	t.Parallel()
 	r := newLeadRig(t)
 	m, _, _, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outsider, Recipient: r.member1, Body: "deploy it"})
 	if err != nil {
@@ -285,6 +293,7 @@ func TestRedirectReminderNotifiesSender(t *testing.T) {
 // When the owner approved the request, the chief of staff is told as well as
 // the sender.
 func TestRedirectReminderNotifiesChiefForOwnerApprovedRequest(t *testing.T) {
+	t.Parallel()
 	r := newLeadRig(t)
 	chief, err := r.s.UpsertSession(r.node, protocol.SessionInfo{Harness: "claude", NativeID: "chief", Name: "chief", Cwd: "/w/chief"})
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 // A Repo whose lead is cleared has no Repo lead in the tree, so
 // routing and the graph agree on that instead of the graph naming the owner.
 func TestClearedRepoLeadIsNotTheRepoOwner(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var node, outsider string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {
@@ -51,6 +52,7 @@ func TestClearedRepoLeadIsNotTheRepoOwner(t *testing.T) {
 // The place text names the parent the tree stores. A team lead under the CTO
 // is told so.
 func TestPlaceTextNamesTheTreeParent(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	if err := r.s.SetEdge(reportsEdge("other", "cto"), "owner"); err != nil {
 		t.Fatal(err)
@@ -75,6 +77,7 @@ func TestPlaceTextNamesTheTreeParent(t *testing.T) {
 // Authority follows the direct lead only. An agent higher in the tree is not
 // above an agent below another lead, even when the tree links them.
 func TestAuthorityStaysWithTheDirectLead(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var lead, node, other string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
@@ -126,6 +129,7 @@ func TestAuthorityStaysWithTheDirectLead(t *testing.T) {
 // One Repo lead rule: the repo lead column is the only source, and
 // routing, place text and the graph all name the explicit lead Agent.
 func TestOneRepoLeadRuleNamesTheRepoLeadsAgent(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {

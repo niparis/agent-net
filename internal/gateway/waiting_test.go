@@ -9,6 +9,7 @@ import (
 // The waiting state goes with the session, so every machine's TUI sees it
 // (decision 0016).
 func TestWaitingGoesWithTheSession(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("h1", "linux")
 	if err != nil {
@@ -39,6 +40,7 @@ func TestWaitingGoesWithTheSession(t *testing.T) {
 // The gateway cleans the text again: a daemon is not the only writer on the
 // wire, and the state is shown on one line of every machine's TUI.
 func TestWaitingIsCleanedAtTheGateway(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("h1", "linux")
 	id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "n2", Name: "bob",

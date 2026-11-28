@@ -150,6 +150,7 @@ func undeclared(declared []string, reads, cols map[string]bool) []string {
 }
 
 func TestCachedReadsDeclareEveryTableTheyRead(t *testing.T) {
+	t.Parallel()
 	check := func(t *testing.T, s *Store) {
 		for _, c := range readCases() {
 			s.rc = readCache{}
@@ -187,6 +188,7 @@ func TestCachedReadsDeclareEveryTableTheyRead(t *testing.T) {
 
 // The sets name tables and columns that exist, spelled in lower case, once each.
 func TestCachedReadTableSetsNameRealTables(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	real := map[string]map[string]bool{}
 	rows, err := s.db.Query(`SELECT m.name, p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table'`)
@@ -223,6 +225,7 @@ func TestCachedReadTableSetsNameRealTables(t *testing.T) {
 // key action writes a table the statement does not name; the schema must not
 // hide a view or an action the connector cannot see.
 func TestSchemaHasNoWritesTheConnectorMisses(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	var views int
 	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='view'`).Scan(&views); err != nil || views != 0 {
@@ -368,6 +371,7 @@ func statements(s *Store, f func()) int {
 }
 
 func TestCachedReadsAreInvalidatedByEveryDeclaredTable(t *testing.T) {
+	t.Parallel()
 	for _, c := range readCases() {
 		c := c
 		t.Run(c.name, func(t *testing.T) {
@@ -395,6 +399,7 @@ func TestCachedReadsAreInvalidatedByEveryDeclaredTable(t *testing.T) {
 
 // What the gateway writes all day does not touch the reads that do not use it.
 func TestCachedReadsSurviveWritesToOtherTables(t *testing.T) {
+	t.Parallel()
 	s := richReadStore(t)
 	reads := []readCase{readCases()[0], readCases()[1], readCases()[2]}
 	for _, c := range reads {
@@ -442,6 +447,7 @@ func TestCachedReadsSurviveWritesToOtherTables(t *testing.T) {
 // none of them keeps the graph, and the agent list (which shows the status)
 // loads again.
 func TestCachedGraphSurvivesAnUpsertThatChangesNoGraphColumn(t *testing.T) {
+	t.Parallel()
 	s := richReadStore(t)
 	graph, agents := readCases()[1], readCases()[2]
 	graph.run(s)
@@ -463,6 +469,7 @@ func TestCachedGraphSurvivesAnUpsertThatChangesNoGraphColumn(t *testing.T) {
 // The same report with a new repo root changes a graph column: the graph loads
 // again, and so does the graph after a new session.
 func TestCachedGraphReloadsWhenASessionChangesItsRepoOrIsNew(t *testing.T) {
+	t.Parallel()
 	s := richReadStore(t)
 	graph := readCases()[1]
 	graph.run(s)
@@ -486,6 +493,7 @@ func TestCachedGraphReloadsWhenASessionChangesItsRepoOrIsNew(t *testing.T) {
 
 // A write to a column the graph does not read leaves the graph alone.
 func TestCachedGraphSurvivesWritesToOtherColumnsOfSessions(t *testing.T) {
+	t.Parallel()
 	s := richReadStore(t)
 	graph := readCases()[1]
 	graph.run(s)

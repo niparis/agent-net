@@ -24,6 +24,7 @@ func ownerSession(t *testing.T, s *Store) string {
 // The owner writes into a conversation of the web console: the message is a
 // reply in that conversation with no parent, and no new conversation opens.
 func TestOwnerSendWithConversationStaysInTheConversation(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	owner := ownerSession(t, s)
@@ -49,6 +50,7 @@ func TestOwnerSendWithConversationStaysInTheConversation(t *testing.T) {
 }
 
 func TestOwnerSendWithConversationRefusals(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	owner := ownerSession(t, s)
@@ -76,6 +78,7 @@ func TestOwnerSendWithConversationRefusals(t *testing.T) {
 
 // Without a conversation id an owner send opens a conversation, as before.
 func TestOwnerSendWithoutConversationOpensOne(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, b := twoSessions(t, s)
 	owner := ownerSession(t, s)

@@ -19,6 +19,7 @@ func requireMoved(t *testing.T, before, after map[string]uint64, topics ...strin
 // Hidden sessions and nodes are shown on the agents list, the machines and the
 // network map, the workers panel and the asks of a hidden session.
 func TestHiddenItemsMoveTheScreensThatShowThem(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	before := s.topicVersions()
 	if _, err := s.SetHiddenItems(protocol.HiddenItems{Sessions: []string{"hidden-session"}, Nodes: []string{"hidden-node"}}); err != nil {
@@ -31,6 +32,7 @@ func TestHiddenItemsMoveTheScreensThatShowThem(t *testing.T) {
 // The CTO session is left out of the agents list's repo counts and appears on
 // the network map. Moving it to another machine changes only its role row.
 func TestCTOSessionMovesTheAgentsAndGraphTopics(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	agent, peer := twoSessions(t, s)
 	node := mustNode(t, s, agent)
@@ -51,6 +53,7 @@ func TestCTOSessionMovesTheAgentsAndGraphTopics(t *testing.T) {
 
 // The setup overlay and the workers panel show the onboarding progress.
 func TestOnboardingMovesTheWorkers(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	before := s.topicVersions()
 	if _, err := s.UpdateOnboarding(protocol.OnboardingUpdate{Step: "see", State: "done"}, false); err != nil {

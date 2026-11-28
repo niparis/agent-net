@@ -85,6 +85,7 @@ func TestHiddenItemsPersistAndForgetEndedSessionsAfter30Days(t *testing.T) {
 }
 
 func TestRetentionPrunesHiddenSessionPreferencesAfter30Days(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("fake-host", "linux")
 	if err != nil {

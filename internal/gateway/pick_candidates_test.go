@@ -26,6 +26,7 @@ func pickRowsForTest() []protocol.PickCandidate {
 // Each judge result stores its pick once. A second write of the same run is a
 // no-op, and a result that has no pick adds no rows.
 func TestPickCandidatesAreStoredWithTheJudgeResultOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a := protocol.WorkerAssessment{RunID: "run-pick", SessionID: "session-pick", StartedAt: 1e9, AssessedAt: 2, D: 2.5, Label: "normal",
 		PickerNote: "bucket 2.33-2.67: fast 0.80 [0.70-0.90] n12, best", PickRows: pickRowsForTest()}
@@ -78,6 +79,7 @@ func TestPickCandidatesAreStoredWithTheJudgeResultOnce(t *testing.T) {
 // A candidate the gate skipped carries the gate's reason in its row. Other rows
 // keep an empty reason.
 func TestPickCandidatesCarryTheGateSkipReason(t *testing.T) {
+	t.Parallel()
 	rows := pickRowsForTest()
 	skips := []model.Skip{{Candidate: protocol.Candidate{Harness: "pi", Model: "slow"}, Reason: "quota floor"}}
 	out := markPickSkips(rows, skips)
@@ -96,6 +98,7 @@ func TestPickCandidatesCarryTheGateSkipReason(t *testing.T) {
 // is out of quota is refused by the gate, and its row says why. The row of the
 // candidate the pick chose is marked, and the note is written from the rows.
 func TestChooseHandsTheRowsOfThePick(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	node := &protocol.NodeView{NodeID: "n_test", Hostname: "h", Harnesses: []protocol.HarnessInfo{
@@ -140,6 +143,7 @@ func TestChooseHandsTheRowsOfThePick(t *testing.T) {
 }
 
 func TestPickCandidatesStoreUnboundedCost(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	row := pickRowsForTest()[0]
 	row.CostUnbounded = true

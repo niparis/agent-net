@@ -125,6 +125,7 @@ func checkOutput(t *testing.T, name string, value any) {
 }
 
 func TestFindSessionsFiltersAndMatchAny(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	findFixture(t, s, c)
 
@@ -158,6 +159,7 @@ func TestFindSessionsFiltersAndMatchAny(t *testing.T) {
 }
 
 func TestFindSessionsPagingAndCursorBinding(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	findFixture(t, s, c)
 
@@ -203,6 +205,7 @@ func TestFindSessionsPagingAndCursorBinding(t *testing.T) {
 }
 
 func TestFindSessionsFullDetail(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	ids := findFixture(t, s, c)
 
@@ -254,6 +257,7 @@ func TestFindSessionsFullDetail(t *testing.T) {
 }
 
 func TestSessionReadCarriesLegacyCharter(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	ids := findFixture(t, s, c)
 	for attr, value := range map[string]string{"purpose": "Housing tools", "accepts": "bug fixes; new pages", "refuses": "payment changes", "feature_requests": "ask the owner"} {
@@ -285,6 +289,7 @@ func TestSessionReadCarriesLegacyCharter(t *testing.T) {
 }
 
 func TestAnnounceTaskStarted(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, err := s.CreateNode("research", "linux")
 	if err != nil {
@@ -418,6 +423,7 @@ func TestFindMachinesAndMachineGet(t *testing.T) {
 }
 
 func TestFindProjects(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	findFixture(t, s, c)
 
@@ -452,6 +458,7 @@ func TestFindProjects(t *testing.T) {
 // TestReadToolAnswerSize records the size of the new concise answers against
 // the old list answers on the same twenty-session fixture.
 func TestReadToolAnswerSize(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	c.set(time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC))
 	nodes := map[string]string{}
@@ -518,6 +525,7 @@ func TestReadToolAnswerSize(t *testing.T) {
 
 // A daemon from before the roster status answers with the bare list of rows.
 func TestDecodeMachineProcessesBothShapes(t *testing.T) {
+	t.Parallel()
 	rows, roster, err := decodeMachineProcesses([]byte(`[{"pid":7,"cmd":"x","owner_kind":"other","owner":"other","user":"u"}]`))
 	if err != nil || len(rows) != 1 || rows[0].PID != 7 || roster != nil {
 		t.Fatalf("old shape: rows=%+v roster=%+v err=%v", rows, roster, err)
@@ -531,6 +539,7 @@ func TestDecodeMachineProcessesBothShapes(t *testing.T) {
 // A busy session's read says how long its current turn has run, in both the
 // concise and the full read. An idle session has no busy time.
 func TestSessionReadShowsBusyTime(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	busyStatus(t, s, b, "busy")

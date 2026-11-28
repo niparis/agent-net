@@ -11,6 +11,7 @@ import (
 // CTO above a team lead above a project lead, a member Agent and a merger
 // Agent that lead nothing, and Agents with no live lead session.
 func TestSessionParentRule(t *testing.T) {
+	t.Parallel()
 	g := placeGraph{
 		reportsTo: map[string]string{
 			"team-lead": "cto", "proj-lead": "team-lead", "proj-agent": "proj-lead", "proj-merger": "proj-lead",
@@ -56,6 +57,7 @@ func TestSessionParentRule(t *testing.T) {
 // The session list carries the computed parent, and only a live lead session
 // counts: a replaced one leaves its Agent's other sessions unplaced.
 func TestAgentListCarriesTheSessionParent(t *testing.T) {
+	t.Parallel()
 	s, ids := orgReadRig(t)
 	parents := func() map[string][2]string {
 		agents, err := s.Agents(protocol.QueryAgents{})
@@ -91,6 +93,7 @@ func TestAgentListCarriesTheSessionParent(t *testing.T) {
 // recently active session as its lead, without writing anything; once a
 // session is live and pinned, the pin places the tree.
 func TestAllOfflineLeadingAgentDrawsAsOneRow(t *testing.T) {
+	t.Parallel()
 	s, ids := orgReadRig(t)
 	node := ""
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, ids["lead"]).Scan(&node); err != nil {

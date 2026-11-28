@@ -10,6 +10,7 @@ import (
 )
 
 func TestSessionCountsSplitOnlineRecentAndOld(t *testing.T) {
+	t.Parallel()
 	s, clk := newTestStore(t)
 	n, _, err := s.CreateNode("h1", "linux")
 	if err != nil {
@@ -43,6 +44,7 @@ func TestSessionCountsSplitOnlineRecentAndOld(t *testing.T) {
 }
 
 func TestSessionCountsOfAnEmptyGateway(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	c, err := s.SessionCounts(24 * time.Hour)
 	if err != nil || c != (protocol.SessionCounts{}) {
@@ -51,6 +53,7 @@ func TestSessionCountsOfAnEmptyGateway(t *testing.T) {
 }
 
 func TestCleanUsageBoundsWhatANodeSends(t *testing.T) {
+	t.Parallel()
 	rep := protocol.UsageReport{Machine: protocol.MachineUsage{CPU: 250, CPUAvg: -3, Load: [3]float64{math.NaN(), 1, -1}}}
 	for i := 0; i < maxUsageTrees+10; i++ {
 		rep.Trees = append(rep.Trees, protocol.TreeUsage{PID: i, CPU: -5, Harness: "a-very-long-harness-name-that-goes-on", Sessions: make([]string, maxUsageSessions+5)})
@@ -68,6 +71,7 @@ func TestCleanUsageBoundsWhatANodeSends(t *testing.T) {
 }
 
 func TestConsoleHeaderCountsMatchVisibleSessions(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n, _, err := s.CreateNode("fixture", "linux")
 	if err != nil {

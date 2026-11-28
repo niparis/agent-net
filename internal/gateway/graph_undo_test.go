@@ -7,6 +7,7 @@ import (
 )
 
 func TestGraphUndoEdgeAndNode(t *testing.T) {
+	t.Parallel()
 	s, err := OpenStore(seededStorePath(t, "graph.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -39,6 +40,7 @@ func TestGraphUndoEdgeAndNode(t *testing.T) {
 }
 
 func TestGraphUndoRollsBackWhenHistoryFails(t *testing.T) {
+	t.Parallel()
 	s, err := OpenStore(seededStorePath(t, "graph.db"))
 	if err != nil {
 		t.Fatal(err)

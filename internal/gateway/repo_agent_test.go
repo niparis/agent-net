@@ -9,6 +9,7 @@ import (
 )
 
 func TestRepoAgentRecordsFollowLegacyCreation(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("test", "linux")
 	if err != nil {

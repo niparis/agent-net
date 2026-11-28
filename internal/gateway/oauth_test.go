@@ -109,6 +109,7 @@ func oauthRedirectCode(t *testing.T, status map[string]any) string {
 }
 
 func TestOAuthMetadata(t *testing.T) {
+	t.Parallel()
 	_, _, h := oauthFixture(t)
 	w := oauthRequest(h, "GET", "/.well-known/oauth-protected-resource", "", "")
 	p := oauthJSON(t, w)
@@ -124,6 +125,7 @@ func TestOAuthMetadata(t *testing.T) {
 	}
 }
 func TestOAuthRegistration(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	id := oauthRegister(t, h)
 	var uris string
@@ -151,6 +153,7 @@ func TestOAuthRegistration(t *testing.T) {
 	}
 }
 func TestOAuthAuthorizeValidation(t *testing.T) {
+	t.Parallel()
 	_, _, h := oauthFixture(t)
 	id := oauthRegister(t, h)
 	for _, v := range []url.Values{{"code_challenge": {""}}, {"code_challenge_method": {"plain"}}, {"code_challenge": {"bad"}}, {"redirect_uri": {"https://evil.example/"}}, {"response_type": {"token"}}, {"client_id": {"unknown"}}} {
@@ -161,6 +164,7 @@ func TestOAuthAuthorizeValidation(t *testing.T) {
 	}
 }
 func TestOAuthFullFlow(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	code, id := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -217,6 +221,7 @@ func TestOAuthFullFlow(t *testing.T) {
 	}
 }
 func TestOAuthPendingCapsExpiryReuseAndRefusal(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	code, id := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -250,6 +255,7 @@ func TestOAuthPendingCapsExpiryReuseAndRefusal(t *testing.T) {
 	}
 }
 func TestOAuthPendingAttempts(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	code, _ := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -274,6 +280,7 @@ func TestOAuthPendingAttempts(t *testing.T) {
 }
 
 func TestOAuthClientLimitCleanup(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	kept := oauthRegister(t, h)
 	// An old client with an approved app must survive cleanup.
@@ -302,6 +309,7 @@ func TestOAuthClientLimitCleanup(t *testing.T) {
 	}
 }
 func TestOAuthCodeBindingsAndExpiry(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -320,6 +328,7 @@ func TestOAuthCodeBindingsAndExpiry(t *testing.T) {
 	}
 }
 func TestOAuthApprovalAndTokenConcurrency(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -365,6 +374,7 @@ func TestOAuthApprovalAndTokenConcurrency(t *testing.T) {
 	}
 }
 func TestOAuthRefreshClientBinding(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client, other := oauthRegister(t, h), oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -385,6 +395,7 @@ func TestOAuthRefreshClientBinding(t *testing.T) {
 }
 
 func TestOAuthCompletedCleanup(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, first := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -403,6 +414,7 @@ func TestOAuthCompletedCleanup(t *testing.T) {
 	}
 }
 func TestOAuthEscapingAndDefaultGrants(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	w := oauthRequest(h, "POST", "/oauth/register", `{"client_name":"<script>alert(1)</script>","redirect_uris":["https://client.example/callback?existing=yes"]}`, "application/json")
 	client := oauthJSON(t, w)["client_id"].(string)
@@ -425,6 +437,7 @@ func TestOAuthEscapingAndDefaultGrants(t *testing.T) {
 }
 
 func TestOAuthClientNameControlCharacters(t *testing.T) {
+	t.Parallel()
 	_, _, h := oauthFixture(t)
 	for _, name := range []string{"bad\x1b[2Jname", "line\nbreak", "bad\x00name"} {
 		raw, err := json.Marshal(map[string]any{"client_name": name, "redirect_uris": []string{"https://example.test/callback"}})
@@ -439,6 +452,7 @@ func TestOAuthClientNameControlCharacters(t *testing.T) {
 }
 
 func TestOAuthReplayWithWrongVerifierRevokes(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -461,6 +475,7 @@ func TestOAuthReplayWithWrongVerifierRevokes(t *testing.T) {
 }
 
 func TestOAuthAddressRateLimit(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	g := &Gateway{store: s, limiter: ratelimit.New(ratelimit.Config{}, c.now), opts: Options{PublicURL: "https://gateway.example"}}
 	mux := http.NewServeMux()
@@ -475,6 +490,7 @@ func TestOAuthAddressRateLimit(t *testing.T) {
 }
 
 func TestOAuthFailuresBanAddress(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, method, path, body, contentType string }{
 		{"registration", "POST", "/oauth/register", `{}`, "application/json"},
 		{"code", "POST", "/oauth/token", "grant_type=authorization_code&client_id=missing&code=missing&redirect_uri=https%3A%2F%2Fexample.test&code_verifier=missing", "application/x-www-form-urlencoded"},

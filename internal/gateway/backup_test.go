@@ -9,6 +9,7 @@ import (
 
 // A backup keeps the archive rows, and a restore opens them again.
 func TestBackupAndRestoreKeepTheArchive(t *testing.T) {
+	t.Parallel()
 	g, _ := archiveFixture(t)
 	dir := t.TempDir()
 	folder, hash := archiveSkillFolder(t, filepath.Join(dir, "demo"), "---\ndescription: Demo.\n---\nbody\n")
@@ -39,6 +40,7 @@ func TestBackupAndRestoreKeepTheArchive(t *testing.T) {
 
 // A write that runs while the backup is taken leaves a backup that restores.
 func TestBackupConcurrentWriteIsConsistent(t *testing.T) {
+	t.Parallel()
 	g, _ := archiveFixture(t)
 	dir := t.TempDir()
 	folder, hash := archiveSkillFolder(t, filepath.Join(dir, "demo"), "---\ndescription: Demo.\n---\nbody\n")
@@ -64,6 +66,7 @@ func TestBackupConcurrentWriteIsConsistent(t *testing.T) {
 
 // A backup whose database is damaged is refused, and no target is left.
 func TestRestoreRejectsACorruptDatabase(t *testing.T) {
+	t.Parallel()
 	g, _ := archiveFixture(t)
 	backup := filepath.Join(t.TempDir(), "backup")
 	if err := g.Backup(backup); err != nil {
@@ -82,6 +85,7 @@ func TestRestoreRejectsACorruptDatabase(t *testing.T) {
 }
 
 func TestRestoreRejectsDestinationInsideBackup(t *testing.T) {
+	t.Parallel()
 	backup := t.TempDir()
 	err := RestoreBackup(backup, filepath.Join(backup, "nested"))
 	if err == nil || !strings.Contains(err.Error(), "inside backup") {

@@ -14,6 +14,7 @@ import (
 // by "worker.precheck" at once, with the reason and the picker's own choice,
 // before the caller's daemon runs the difficulty judge.
 func TestPrecheckRefusesExhaustedNamedModelWithAlternative(t *testing.T) {
+	t.Parallel()
 	g, node := mcpGateway(t)
 	st := g.store
 	c := &clock{t: time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)}
@@ -76,6 +77,7 @@ func TestPrecheckRefusesExhaustedNamedModelWithAlternative(t *testing.T) {
 // a level: a named harness with an automatic model passes when only a lower,
 // judged level would qualify.
 func TestPrecheckDoesNotRefuseOnLevelForAutomaticModel(t *testing.T) {
+	t.Parallel()
 	g, node := mcpGateway(t)
 	st := g.store
 	if err := st.SetNodeHello(node, "nas", "1"); err != nil {

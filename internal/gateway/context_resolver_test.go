@@ -9,6 +9,7 @@ import (
 )
 
 func TestResolverAgentCharterAndWorker(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.SetCharter("demo", "purpose", "Repo purpose", "owner"); err != nil {
 		t.Fatal(err)
@@ -69,6 +70,7 @@ func TestResolverAgentCharterAndWorker(t *testing.T) {
 }
 
 func TestResolverPolicyDeliveryCompatibility(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.SetCharter("demo", "purpose", "Repo purpose", "owner"); err != nil {
 		t.Fatal(err)
@@ -145,6 +147,7 @@ func TestResolverPolicyDeliveryCompatibility(t *testing.T) {
 }
 
 func TestResolverWorkerRun(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.db.Exec(`INSERT INTO charter_values VALUES('agent','demo','purpose','caller goal',1,'owner')`); err != nil {
 		t.Fatal(err)

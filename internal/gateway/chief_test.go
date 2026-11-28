@@ -30,6 +30,7 @@ func chiefRig(t *testing.T) (s *Store, c *clock, chief, asker, node string) {
 
 // Only the owner or the CTO may name the chief, and only a live agent session.
 func TestSetChiefNeedsOwnerOrCTO(t *testing.T) {
+	t.Parallel()
 	s, _, chief, asker, _ := chiefRig(t)
 	if err := s.SetChief(protocol.ChiefSetRequest{SessionID: asker}, "agent"); err == nil {
 		t.Fatal("an agent named the chief")
@@ -48,6 +49,7 @@ func TestSetChiefNeedsOwnerOrCTO(t *testing.T) {
 // The model is a setting: the default is the chief's model, and a change shows
 // in the chief's status.
 func TestChiefModelSettingIsRead(t *testing.T) {
+	t.Parallel()
 	s, _, chief, _, _ := chiefRig(t)
 	st, err := s.ChiefStatus()
 	if err != nil {
@@ -88,6 +90,7 @@ func chiefModelRig(t *testing.T) (s *Store, chief string) {
 // A model-only chief_set writes chief.model and leaves the chief session where
 // it is. This is the call that used to clear the chief.
 func TestChiefSetModelKeepsSession(t *testing.T) {
+	t.Parallel()
 	s, chief := chiefModelRig(t)
 	if err := s.SetChief(protocol.ChiefSetRequest{Harness: "claude", Model: "claude-opus-5-5", Effort: "medium"}, "cto"); err != nil {
 		t.Fatal(err)
@@ -107,6 +110,7 @@ func TestChiefSetModelKeepsSession(t *testing.T) {
 // A loose model name resolves like a worker start, and one field alone keeps
 // the rest of the line.
 func TestChiefSetModelResolvesAndMerges(t *testing.T) {
+	t.Parallel()
 	s, _ := chiefModelRig(t)
 	if err := s.SetChief(protocol.ChiefSetRequest{Harness: "claude", Model: "opus", Effort: "high"}, "owner"); err != nil {
 		t.Fatal(err)
@@ -122,6 +126,7 @@ func TestChiefSetModelResolvesAndMerges(t *testing.T) {
 
 // A model no machine lists is refused, and nothing changes.
 func TestChiefSetUnknownModelRefused(t *testing.T) {
+	t.Parallel()
 	s, chief := chiefModelRig(t)
 	err := s.SetChief(protocol.ChiefSetRequest{Harness: "claude", Model: "claude-nonesuch-9", Effort: "medium"}, "owner")
 	if err == nil || !strings.Contains(err.Error(), "claude-nonesuch-9") {
@@ -136,6 +141,7 @@ func TestChiefSetUnknownModelRefused(t *testing.T) {
 // A harness no machine reports a model list for cannot be checked, so it is
 // refused too.
 func TestChiefSetModelWithoutInventoryRefused(t *testing.T) {
+	t.Parallel()
 	s, _ := chiefModelRig(t)
 	if err := s.SetChief(protocol.ChiefSetRequest{Harness: "codex", Model: "gpt-6.1-sol"}, "owner"); err == nil {
 		t.Fatal("a model of a harness with no model list was accepted")
@@ -144,6 +150,7 @@ func TestChiefSetModelWithoutInventoryRefused(t *testing.T) {
 
 // The model change needs the owner or the CTO, like naming the chief.
 func TestChiefSetModelNeedsOwnerOrCTO(t *testing.T) {
+	t.Parallel()
 	s, _ := chiefModelRig(t)
 	if err := s.SetChief(protocol.ChiefSetRequest{Harness: "claude", Model: "claude-opus-5-5"}, "agent"); err == nil {
 		t.Fatal("an agent changed the chief model")
@@ -153,6 +160,7 @@ func TestChiefSetModelNeedsOwnerOrCTO(t *testing.T) {
 // An empty chief_set is refused and leaves the chief in place; only an explicit
 // clear unassigns it.
 func TestChiefSetEmptyRefusedClearClears(t *testing.T) {
+	t.Parallel()
 	s, chief := chiefModelRig(t)
 	if err := s.SetChief(protocol.ChiefSetRequest{}, "owner"); err == nil {
 		t.Fatal("an empty chief_set was accepted")
@@ -173,6 +181,7 @@ func TestChiefSetEmptyRefusedClearClears(t *testing.T) {
 
 // The operator frame refuses an argument chief_set does not have, by name.
 func TestChiefSetFrameRefusesUnknownArgument(t *testing.T) {
+	t.Parallel()
 	if _, err := decodeOperator[protocol.ChiefSetRequest]([]byte(`{"foo":1}`)); err == nil || !strings.Contains(err.Error(), "foo") {
 		t.Fatalf("err = %v, want the unknown argument foo named", err)
 	}
@@ -181,6 +190,7 @@ func TestChiefSetFrameRefusesUnknownArgument(t *testing.T) {
 // The chief's model setting is an ordered list. Models replaces it whole, and
 // the status names the first entry, which is the chief's current choice.
 func TestChiefSetReplacesTheOrderedList(t *testing.T) {
+	t.Parallel()
 	s, _ := chiefModelRig(t)
 	models := []protocol.RoleModel{
 		{Harness: "claude", Provider: "anthropic", Model: "claude-opus-5-5"},
@@ -209,6 +219,7 @@ func TestChiefSetReplacesTheOrderedList(t *testing.T) {
 // or chief.model changes (decision 0171), so nothing that starts a chief from
 // the list undoes the owner's clear.
 func TestChiefClearStandsUntilANewChiefOrAModelChange(t *testing.T) {
+	t.Parallel()
 	s, _, chief, _, _ := chiefRig(t)
 	status := func() protocol.ChiefStatus {
 		t.Helper()

@@ -7,6 +7,7 @@ import (
 )
 
 func TestClaudeDeliveryWarningReachesNodeInfo(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newLoggedStore(t)
 	id, _, err := s.CreateNode("box", "linux")
 	if err != nil {

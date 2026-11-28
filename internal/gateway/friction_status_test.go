@@ -21,6 +21,7 @@ func reportFriction(t *testing.T, s *Store, project, session, area, text string)
 // Decision 0175: a mark sets the status of a report. The link and note are the
 // last mark's: a mark without them clears them.
 func TestFrictionMarkSetsStatus(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	reportFriction(t, s, "demo", "s_1", protocol.FrictionCI, "the suite flaked")
 	c.advance(time.Minute)
@@ -58,6 +59,7 @@ func TestFrictionMarkSetsStatus(t *testing.T) {
 // A page holds at most the limit and names the cursor of the next page. Walking
 // the cursor reads every report once, so none is hidden by a row cap.
 func TestFrictionFindPagesWithoutHidingRows(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	const n = 45
 	for i := 0; i < n; i++ {
@@ -97,6 +99,7 @@ func TestFrictionFindPagesWithoutHidingRows(t *testing.T) {
 // Total, unread and the per-project counts cover every report the filter holds,
 // not only the page.
 func TestFrictionFindCountsUnreadPerProject(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	reportFriction(t, s, "demo", "s_1", protocol.FrictionCI, "alpha one")
 	reportFriction(t, s, "demo", "s_2", protocol.FrictionTooling, "beta two")
@@ -127,6 +130,7 @@ func TestFrictionFindCountsUnreadPerProject(t *testing.T) {
 // Reports that say the same thing share a group, so one mark by group closes
 // all of them and leaves the others alone.
 func TestFrictionGroupMarksAllDuplicates(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	reportFriction(t, s, "demo", "s_1", protocol.FrictionCI, "the suite flaked on run 12 in /w/a")
 	reportFriction(t, s, "other", "s_2", protocol.FrictionCI, "the suite flaked on run 99 in /w/b")
@@ -185,6 +189,7 @@ func TestFrictionGroupMarksAllDuplicates(t *testing.T) {
 // A filter mark counts its matches first. A dry run writes nothing, and ids that
 // do not exist are not counted or written.
 func TestFrictionMarkByFilterDryRunWritesNothing(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	reportFriction(t, s, "demo", "s_1", protocol.FrictionCI, "the suite flaked")
 	reportFriction(t, s, "demo", "s_2", protocol.FrictionCI, "the runner flaked twice")

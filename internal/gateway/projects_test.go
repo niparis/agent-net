@@ -18,6 +18,7 @@ func entry(name, path string) protocol.ProjectEntry {
 }
 
 func TestAddProjectsAddsAndReportsExisting(t *testing.T) {
+	t.Parallel()
 	s, c, lc := newLoggedStore(t)
 	n, _, _ := s.CreateNode("mac", "darwin")
 	res, err := s.AddProjects(n, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{entry("a", "/c/a"), entry("b", "/c/b"), entry("a", "/c/a")},
@@ -62,6 +63,7 @@ func TestAddProjectsAddsAndReportsExisting(t *testing.T) {
 }
 
 func TestAddProjectsDryRunChangesNothing(t *testing.T) {
+	t.Parallel()
 	s, _, lc := newLoggedStore(t)
 	n, _, _ := s.CreateNode("mac", "darwin")
 	s.AddProjects(n, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{entry("a", "/c/a")}})
@@ -78,6 +80,7 @@ func TestAddProjectsDryRunChangesNothing(t *testing.T) {
 }
 
 func TestAddProjectsRefusesBadInput(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n, _, _ := s.CreateNode("mac", "darwin")
 	many := make([]protocol.ProjectEntry, protocol.ProjectMaxPerCall+1)
@@ -105,6 +108,7 @@ func TestAddProjectsRefusesBadInput(t *testing.T) {
 }
 
 func TestAddProjectsStripsCredentialsAndDefaultsName(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n, _, _ := s.CreateNode("mac", "darwin")
 	_, err := s.AddProjects(n, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{
@@ -120,6 +124,7 @@ func TestAddProjectsStripsCredentialsAndDefaultsName(t *testing.T) {
 
 // The same folder on two machines is two projects.
 func TestProjectsAreKeyedByMachineAndPath(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n1, _, _ := s.CreateNode("mac", "darwin")
 	n2, _, _ := s.CreateNode("box", "linux")
@@ -135,6 +140,7 @@ func TestProjectsAreKeyedByMachineAndPath(t *testing.T) {
 }
 
 func TestProjectsMergeRegisteredAndSeen(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n1, _, _ := s.CreateNode("mac", "darwin")
 	n2, _, _ := s.CreateNode("box", "linux")
@@ -177,6 +183,7 @@ func TestProjectsMergeRegisteredAndSeen(t *testing.T) {
 
 // A registered project stays when its sessions are pruned.
 func TestRegisteredProjectOutlivesSessions(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	n, _, _ := s.CreateNode("mac", "darwin")
 	s.UpsertSession(n, protocol.SessionInfo{Harness: "pi", NativeID: "b", Cwd: "/c/p", Repo: protocol.RepoInfo{Root: "/c/p", Project: "p"}})
@@ -193,6 +200,7 @@ func TestRegisteredProjectOutlivesSessions(t *testing.T) {
 }
 
 func TestRemoveProject(t *testing.T) {
+	t.Parallel()
 	s, _, lc := newLoggedStore(t)
 	n1, _, _ := s.CreateNode("mac", "darwin")
 	n2, _, _ := s.CreateNode("box", "linux")
@@ -232,6 +240,7 @@ func TestRemoveProject(t *testing.T) {
 }
 
 func TestMigration5AddsProjectsToAnOlderDatabase(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gw.db")
 	// A database as version 0.3.5 left it: migrations 1 to 4 applied.
 	db, err := sql.Open("sqlite", "file:"+path)
@@ -261,6 +270,7 @@ func TestMigration5AddsProjectsToAnOlderDatabase(t *testing.T) {
 }
 
 func TestGraphIncludesProjectLocationsAndLiveSessions(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n, _, _ := s.CreateNode("box", "linux")
 	if _, err := s.AddProjects(n, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{entry("cogforge", "/src/cogforge")}}); err != nil {

@@ -10,6 +10,7 @@ import (
 )
 
 func TestMaxSessionStartReservationAndSuggestion(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {
@@ -40,6 +41,7 @@ func TestMaxSessionStartReservationAndSuggestion(t *testing.T) {
 }
 
 func TestMaxConcurrentSessionStarts(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {
@@ -87,6 +89,7 @@ func TestMaxConcurrentSessionStarts(t *testing.T) {
 }
 
 func TestMaxAgentsSettingIsRepoOnly(t *testing.T) {
+	t.Parallel()
 	def, ok := settings.DefinitionFor("max_agents")
 	if !ok || len(def.Levels) != 1 || def.Levels[0] != "repo" {
 		t.Fatalf("setting levels: %+v", def.Levels)
@@ -98,6 +101,7 @@ func TestMaxAgentsSettingIsRepoOnly(t *testing.T) {
 }
 
 func TestMaxReservationTracksRegisteredSession(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {
@@ -148,6 +152,7 @@ func TestMaxReservationTracksRegisteredSession(t *testing.T) {
 }
 
 func TestMaxCountExcludesWorkerMergerAndCTO(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.SetMerger(protocol.MergerSetRequest{Project: "demo", NodeID: r.a, SessionID: r.sonnet}, "owner"); err != nil {
 		t.Fatal(err)
@@ -162,6 +167,7 @@ func TestMaxCountExcludesWorkerMergerAndCTO(t *testing.T) {
 }
 
 func TestLeadSessionReadExposesCapacity(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	_, err := s.WriteSettings([]SettingsChange{{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`3`)}}, "owner", "limit")
 	if err != nil {
@@ -178,6 +184,7 @@ func TestLeadSessionReadExposesCapacity(t *testing.T) {
 }
 
 func TestMaxUnboundReservationConsumedByNewSession(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {

@@ -12,6 +12,7 @@ import (
 // tables or older column layouts so a test can rewind schema_version and replay
 // shipped steps belongs in _test.go helpers.
 func TestProductionCodeHasNoRewindHelpers(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -68,6 +69,7 @@ func tableExists(t *testing.T, s *Store, name string) bool {
 }
 
 func TestDeadTablesAreDropped(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	for _, name := range deadTables {
 		if tableExists(t, s, name) {

@@ -29,6 +29,7 @@ func adminReq(t *testing.T, h http.Handler, method, path, token string) *httptes
 }
 
 func TestAdminNeedsToken(t *testing.T) {
+	t.Parallel()
 	gw, _ := newInstallGateway(t)
 	h := gw.Handler()
 	for _, p := range [][2]string{{"GET", "/v1/admin/nodes"}, {"POST", "/v1/admin/upgrade"}, {"POST", "/v1/admin/restart"}} {
@@ -50,6 +51,7 @@ func TestAdminNeedsToken(t *testing.T) {
 }
 
 func TestAdminRestartCallsHook(t *testing.T) {
+	t.Parallel()
 	dist := t.TempDir()
 	called := make(chan struct{}, 1)
 	gw, err := New(Options{DataDir: seededDataDir(t), DistDir: dist, Restart: func() { called <- struct{}{} }})
@@ -68,6 +70,7 @@ func TestAdminRestartCallsHook(t *testing.T) {
 }
 
 func TestAdminInfoFile(t *testing.T) {
+	t.Parallel()
 	gw, _ := newInstallGateway(t)
 	if err := gw.WriteAdminInfo("0.0.0.0:7420"); err != nil {
 		t.Fatal(err)
@@ -86,6 +89,7 @@ func TestAdminInfoFile(t *testing.T) {
 }
 
 func TestVersionAndChecksumsEndpoints(t *testing.T) {
+	t.Parallel()
 	data, dist := seededDataDir(t), t.TempDir()
 	gw, err := New(Options{DataDir: data, DistDir: dist, Version: "v1.2.3"})
 	if err != nil {
@@ -115,6 +119,7 @@ func TestVersionAndChecksumsEndpoints(t *testing.T) {
 }
 
 func TestNodeVersionStored(t *testing.T) {
+	t.Parallel()
 	s := newTestStoreForNodes(t)
 	id, _, err := s.CreateNode("h", "linux")
 	if err != nil {
@@ -143,6 +148,7 @@ func newTestStoreForNodes(t *testing.T) *Store {
 }
 
 func TestVersionOfDistBinary(t *testing.T) {
+	t.Parallel()
 	dist := t.TempDir()
 	gw, err := New(Options{DataDir: seededDataDir(t), DistDir: dist, Version: "v1.0.0"})
 	if err != nil {
@@ -193,6 +199,7 @@ func TestVersionOfDistBinary(t *testing.T) {
 }
 
 func TestSignedChecksumEndpoints(t *testing.T) {
+	t.Parallel()
 	data, dist := t.TempDir(), t.TempDir()
 	gw, err := New(Options{DataDir: data, DistDir: dist})
 	if err != nil {

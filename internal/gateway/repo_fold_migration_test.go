@@ -191,6 +191,7 @@ func TestRepoFoldLetsTheOrgTreeStepsRunFirst(t *testing.T) {
 // The agents and projects screens read the lead of a Repo through its topic.
 // A lead write must move both topics, or a screen keeps the old lead.
 func TestRepoLeadWriteRefreshesTheAgentsAndProjectsTopics(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	before := s.topicVersions()
 	if _, err := s.db.Exec(`UPDATE sessions SET agent_id='other' WHERE repo_id='demo'`); err != nil {
@@ -475,6 +476,7 @@ func restoreRepoSideTables(t *testing.T, db repoDB) {
 // cutover reads scopes while it runs, on a store from before the fold, where the
 // explicit leads are still in repo_leads.
 func TestRepoFoldScopeReadsTheLeadOfAStoreBeforeTheFold(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	for _, q := range []string{
 		`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES('demo','demo','',0,0,0),('other','other','',0,0,0)`,

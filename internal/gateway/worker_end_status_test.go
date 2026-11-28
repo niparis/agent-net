@@ -13,6 +13,7 @@ import (
 // harness session for a moment. The session sync of that race used to make the
 // row online and busy again, and the removal that followed kept busy.
 func TestEndedWorkerStaysEndedWhenItsSessionSyncsAgain(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	in := protocol.SessionInfo{Harness: "opencode", NativeID: "worker", Status: "busy",
@@ -52,6 +53,7 @@ func TestEndedWorkerStaysEndedWhenItsSessionSyncsAgain(t *testing.T) {
 // An offline worker whose run was recorded as finished is ended, even when an
 // older version of the gateway left its status busy.
 func TestOfflineEndsAWorkerWhoseRunIsOver(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	in := protocol.SessionInfo{Harness: "codex", NativeID: "worker", Status: "busy",
@@ -74,6 +76,7 @@ func TestOfflineEndsAWorkerWhoseRunIsOver(t *testing.T) {
 
 // A worker that only lost its connection is still busy: its run is not over.
 func TestOfflineKeepsAWorkerWithAnActiveRunBusy(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	in := protocol.SessionInfo{Harness: "codex", NativeID: "worker", Status: "busy",
@@ -93,6 +96,7 @@ func TestOfflineKeepsAWorkerWithAnActiveRunBusy(t *testing.T) {
 
 // A session sync that omits a finished worker leaves it ended, like a removal.
 func TestSyncEndsAWorkerWhoseRunIsOver(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	in := protocol.SessionInfo{Harness: "codex", NativeID: "worker", Status: "busy",
@@ -154,6 +158,7 @@ func TestMigrationEndsFinishedWorkerSessions(t *testing.T) {
 }
 
 func TestWorkerRunGenerationEnd(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"gateway", "delivery"} {
 		for _, report := range []int{1, 2, 0} {
 			t.Run(fmt.Sprintf("%s/report%d", path, report), func(t *testing.T) {

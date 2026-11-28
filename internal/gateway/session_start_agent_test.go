@@ -10,6 +10,7 @@ import (
 )
 
 func TestSessionStartAgentReservation(t *testing.T) {
+	t.Parallel()
 	for _, sync := range []bool{false, true} {
 		t.Run(map[bool]string{false: "upsert", true: "sync"}[sync], func(t *testing.T) {
 			s, _ := newTestStore(t)
@@ -80,6 +81,7 @@ func TestSessionStartAgentReservation(t *testing.T) {
 }
 
 func TestSessionStartAgentRemoteNeedsCapability(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("test", "linux")
 	if err != nil {
@@ -105,6 +107,7 @@ func TestSessionStartAgentRemoteNeedsCapability(t *testing.T) {
 }
 
 func TestSessionStartAgentLaunchHold(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("test", "linux")
 	owner, _ := s.UpsertSession(node, protocol.SessionInfo{Harness: "owner", NativeID: protocol.OwnerNativeID})
@@ -212,6 +215,7 @@ func TestSessionStartAgentLaunchHold(t *testing.T) {
 }
 
 func TestSessionStartAgentHoldExpiresAndNextStartWorks(t *testing.T) {
+	t.Parallel()
 	s, clock := newTestStore(t)
 	node, _, _ := s.CreateNode("test", "linux")
 	owner, _ := s.UpsertSession(node, protocol.SessionInfo{Harness: "owner", NativeID: protocol.OwnerNativeID})
@@ -285,6 +289,7 @@ func TestSessionStartAgentHoldExpiresAndNextStartWorks(t *testing.T) {
 }
 
 func TestSessionStartAgentFailureCancelsBoundReservation(t *testing.T) {
+	t.Parallel()
 	s, clock := newTestStore(t)
 	node, _, _ := s.CreateNode("test", "linux")
 	owner, _ := s.UpsertSession(node, protocol.SessionInfo{Harness: "owner", NativeID: protocol.OwnerNativeID})

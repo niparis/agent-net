@@ -13,6 +13,7 @@ import (
 // The gateway remembers when it first saw a session, and a later report does
 // not move it: the TUI keeps a stable order from that time (decision 0017).
 func TestFirstSeenStaysWhenTheSessionReportsAgain(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, err := s.CreateNode("h1", "linux")
 	if err != nil {
@@ -43,6 +44,7 @@ func TestFirstSeenStaysWhenTheSessionReportsAgain(t *testing.T) {
 // A database from before the created_at column takes last_seen as the first
 // seen: the oldest sessions keep the order they had.
 func TestFirstSeenMigrationUsesLastSeen(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gw.db")
 	db, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {

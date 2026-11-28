@@ -11,6 +11,7 @@ import (
 // computed parent says so, so the Agent appears under the CTO rather than at
 // the top of the tree.
 func TestSoloRepoLeadReportsToTheCTO(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	demoSession := sessionID(t, s, "n-demo")
 	if err := s.AddArchitect("helper", "owner"); err != nil {
@@ -74,6 +75,7 @@ func TestSoloRepoLeadReportsToTheCTO(t *testing.T) {
 
 // The other tree rules still hold around a solo repo lead.
 func TestSoloRepoLeadKeepsTheOtherTreeRules(t *testing.T) {
+	t.Parallel()
 	t.Run("a repo in a team reports to its team lead", func(t *testing.T) {
 		s := teamStore(t)
 		teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &protocol.GraphRef{Kind: "agent", ID: "other"}})
@@ -129,6 +131,7 @@ func TestSoloRepoLeadKeepsTheOtherTreeRules(t *testing.T) {
 // Repo and also has a session in another Repo reports to the CTO, not to that
 // other Repo's lead.
 func TestSoloRepoLeadWhoWorksInAnotherRepoReportsToTheCTO(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='other'`).Scan(&node); err != nil {
@@ -149,6 +152,7 @@ func TestSoloRepoLeadWhoWorksInAnotherRepoReportsToTheCTO(t *testing.T) {
 // The new parent is display and reporting only: messages to a member of a solo
 // Repo route as before for every sender, and the CTO gains no order right.
 func TestSoloRepoLeadRoutingAndOrderRightsAreUnchanged(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var lead, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
@@ -207,6 +211,7 @@ func TestSoloRepoLeadRoutingAndOrderRightsAreUnchanged(t *testing.T) {
 // sender's request to a member of the solo Repo still goes to that Repo's
 // lead, as it did before the line existed.
 func TestCTOAgentsOtherSessionRoutesToTheSoloRepoLead(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var lead, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {

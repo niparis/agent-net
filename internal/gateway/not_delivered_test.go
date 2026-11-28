@@ -10,6 +10,7 @@ import (
 // A daemon reports the cause of a failed turn with the session. The store keeps
 // it, shows it in the agent view, and drops it when the daemon reports none.
 func TestSessionKeepsTheCauseOfAFailedTurn(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	var node string
@@ -36,6 +37,7 @@ func TestSessionKeepsTheCauseOfAFailedTurn(t *testing.T) {
 // A message that reached its session but ran no turn gets one notice for its
 // sender, and keeps its state.
 func TestNotDeliveredTellsTheSenderOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "please run the check", Type: protocol.TypeRequest})

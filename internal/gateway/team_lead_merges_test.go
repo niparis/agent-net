@@ -12,6 +12,7 @@ import (
 const leadMergeGrantLine = "Merges: your lead other may merge this team's work on the owner's grant; hand a merge you cannot do to the lead."
 
 func TestTeamLeadMergesDefaultsOffAndTheCTOGrantsIt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := forgeRig(t)
 	teams, err := s.Teams()
 	if err != nil || len(teams) != 1 || teams[0].LeadMerges != protocol.LeadMergesOff {
@@ -39,6 +40,7 @@ func TestTeamLeadMergesDefaultsOffAndTheCTOGrantsIt(t *testing.T) {
 }
 
 func TestNodeSettingsGetListsTheTeamLeadMergeGrant(t *testing.T) {
+	t.Parallel()
 	s, _, _ := forgeRig(t)
 	res, err := s.NodeSettings("forge")
 	if err != nil || res.LeadMerges != protocol.LeadMergesOff {
@@ -54,6 +56,7 @@ func TestNodeSettingsGetListsTheTeamLeadMergeGrant(t *testing.T) {
 }
 
 func TestMemberSeesTheLeadMergeGrantInItsPlace(t *testing.T) {
+	t.Parallel()
 	s, asker, lead := forgeRig(t)
 	place, err := s.placeText(asker)
 	if err != nil || strings.Contains(place, "owner's grant") {
@@ -74,6 +77,7 @@ func TestMemberSeesTheLeadMergeGrantInItsPlace(t *testing.T) {
 }
 
 func TestTeamLeadForCarriesTheGrantWhetherOrNotTheTeamAsksTheLead(t *testing.T) {
+	t.Parallel()
 	s, asker, lead := forgeRig(t)
 	res, err := s.TeamLeadFor(asker)
 	if err != nil || res != (protocol.TeamLeadResult{}) {

@@ -66,6 +66,7 @@ func TestWorkerSandboxCutover(t *testing.T) {
 }
 
 func TestWorkerSandboxLegacyBackupDoesNotOverrideSettings(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("shop", "owner"); err != nil {
 		t.Fatal(err)
@@ -224,6 +225,7 @@ func TestWorkerSandboxCutoverPreservesExistingWhenNetworkEnforcesFloor(t *testin
 }
 
 func TestWorkerSandboxLegacyFallbackWithoutMaturity(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("shop", "owner"); err != nil {
 		t.Fatal(err)

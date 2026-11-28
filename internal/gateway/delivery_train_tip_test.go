@@ -12,6 +12,7 @@ import (
 // run is its post-merge test: the gateway records the step, so the merger does
 // not report a second CI that never ran.
 func TestTrainTipMergeRecordsThePostMergeTest(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.ci_mode", Level: "repo", Scope: "demo", Value: settingValue(`"train"`)}}, "cto", "test train"); err != nil {
 		t.Fatal(err)
@@ -53,6 +54,7 @@ func TestTrainTipMergeRecordsThePostMergeTest(t *testing.T) {
 // A merge commit that the CI run did not test records nothing: the post-merge
 // test step stays unchanged and waits for its own report.
 func TestMergeOtherThanTheTestedTipRecordsNoPostMergeTest(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.ci_mode", Level: "repo", Scope: "demo", Value: settingValue(`"train"`)}}, "cto", "test train"); err != nil {
 		t.Fatal(err)

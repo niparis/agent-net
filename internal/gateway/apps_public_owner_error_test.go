@@ -38,6 +38,7 @@ func (r ownerErrorRunner) Run(_ context.Context, args ...string) (string, string
 }
 
 func TestAppsPublicOwnerFacingFunnelErrors(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		kind string
 		want string

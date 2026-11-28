@@ -33,6 +33,7 @@ type fakePhoneOwner struct {
 func (f fakePhoneOwner) Login(context.Context) (string, error) { return f.login, f.err }
 
 func TestPhoneTailnetIdentity(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, login       string
 		uid               uint32
@@ -110,6 +111,7 @@ func TestPhoneTailnetIdentity(t *testing.T) {
 }
 
 func TestPhonePeerUID(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		if _, err := (procPhonePeer{dir: t.TempDir()}).UID("127.0.0.1:45678", "127.0.0.1:7422"); err == nil {
 			t.Fatal("auto-pairing enabled outside Linux")
@@ -170,6 +172,7 @@ func (f *phoneStatusRunner) Run(ctx context.Context, args ...string) (string, st
 	return f.status, "", f.err
 }
 func TestPhoneOwnerLoginCache(t *testing.T) {
+	t.Parallel()
 	r := &phoneStatusRunner{status: `{"Self":{"UserID":42},"User":{"42":{"LoginName":"owner@example.test"}}}`}
 	now := time.Now()
 	o := &tailscalePhoneOwner{runner: r, now: func() time.Time { return now }}

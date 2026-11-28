@@ -109,6 +109,7 @@ func callerMessages(t *testing.T, r *deliveryRig, change string) []string {
 }
 
 func TestStepPairReleaseVerifyOneMessage(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	callerNeedsSharedPipeline(t, r)
 	c := mergedChange(t, r, "feature/pair-release", true)
@@ -138,6 +139,7 @@ func TestStepPairReleaseVerifyOneMessage(t *testing.T) {
 }
 
 func TestStepPairReleaseVerifyClaimAndReport(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	callerNeedsSharedPipeline(t, r)
 	c := mergedChange(t, r, "feature/pair-report", true)
@@ -171,6 +173,7 @@ func TestStepPairReleaseVerifyClaimAndReport(t *testing.T) {
 }
 
 func TestStepPairLaterStepBeforeEarlierRefused(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	callerNeedsSharedPipeline(t, r)
 	c := mergedChange(t, r, "feature/pair-order", true)
@@ -203,6 +206,7 @@ func TestStepPairLaterStepBeforeEarlierRefused(t *testing.T) {
 }
 
 func TestStepPairSplitOwnersSeparateTasks(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -258,6 +262,7 @@ func TestStepPairSplitOwnersSeparateTasks(t *testing.T) {
 }
 
 func TestStepPairAcceptReviewOneMessage(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.SetMerger(protocol.MergerSetRequest{Project: "demo", NodeID: r.a, SessionID: r.sonnet, Configure: true}, "owner"); err != nil {
 		t.Fatal(err)
@@ -280,6 +285,7 @@ func TestStepPairAcceptReviewOneMessage(t *testing.T) {
 // A merged change whose CI test has not passed yet pairs the CI test with the
 // step that waits only for it; verify is queued when release passes.
 func TestStepPairAfterMergePairsOnlyNextStep(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	callerNeedsSharedPipeline(t, r)
 	c := mergedChange(t, r, "feature/pair-run", false)
@@ -303,6 +309,7 @@ func TestStepPairAfterMergePairsOnlyNextStep(t *testing.T) {
 }
 
 func TestStepTaskReleaseRequiresPassingTest(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	callerNeedsSharedPipeline(t, r)
 	c := mergedChange(t, r, "feature/release-readiness", false)

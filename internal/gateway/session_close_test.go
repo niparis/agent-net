@@ -8,6 +8,7 @@ import (
 )
 
 func TestSessionCloseRediscoveryAndActivity(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	in := protocol.SessionInfo{Harness: "opencode", NativeID: "saved", Status: "idle"}

@@ -30,6 +30,7 @@ func sameNameStore(t *testing.T) *Store {
 // hide the agent node: it returns both, the repo node first, each with its kind
 // and ref and its own charter.
 func TestGraphReadSameNameRepoAndAgentReturnsBoth(t *testing.T) {
+	t.Parallel()
 	s := sameNameStore(t)
 	g := &Gateway{store: s}
 	out, err := g.handleGraphRead([]byte(`{"project":"demo","also":true}`))
@@ -54,6 +55,7 @@ func TestGraphReadSameNameRepoAndAgentReturnsBoth(t *testing.T) {
 
 // Without also (the per-turn charter read) the answer is unchanged.
 func TestGraphReadWithoutAlsoStaysOneNode(t *testing.T) {
+	t.Parallel()
 	s := sameNameStore(t)
 	g := &Gateway{store: s}
 	out, err := g.handleGraphRead([]byte(`{"project":"demo"}`))
@@ -68,6 +70,7 @@ func TestGraphReadWithoutAlsoStaysOneNode(t *testing.T) {
 
 // A name that only one node has reads as before.
 func TestGraphReadUniqueNameIsUnchanged(t *testing.T) {
+	t.Parallel()
 	s := sameNameStore(t)
 	for _, q := range []string{`UPDATE repos SET lead_agent_id=NULL WHERE id='solo'`, `UPDATE agents SET tombstone=1 WHERE id='solo'`} {
 		if _, err := s.db.Exec(q); err != nil {

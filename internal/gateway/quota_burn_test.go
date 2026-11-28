@@ -40,6 +40,7 @@ func finishedWorker(t *testing.T, g *Gateway, node, harness, model string, token
 // A quota failure teaches the size of the window: the tokens that the provider's
 // workers used in the window before it.
 func TestAgyQuotaFailureLearnsTheBudget(t *testing.T) {
+	t.Parallel()
 	g, node, c := burnGateway(t)
 	// Two agy workers used 1.5M and 2.5M tokens in the last day. A third one
 	// ran a month ago and is outside any window.
@@ -78,6 +79,7 @@ func TestAgyQuotaFailureLearnsTheBudget(t *testing.T) {
 // Running workers on every machine make the burn of a provider, with the
 // budget it learned, and the picker holds the next start when it would not last.
 func TestWithQuotaBurnHoldsTheNextStartOnAProviderThatWouldRunOut(t *testing.T) {
+	t.Parallel()
 	g, node, c := burnGateway(t)
 	if _, err := g.store.db.Exec(`INSERT INTO quota_blocks (node_id, provider, window_id, resets_at, at, window_seconds, budget_tokens) VALUES ('', 'codex', 'w' || ?1, 0, 1, ?1, 4000000)`, int64(5*time.Hour/time.Second)); err != nil {
 		t.Fatal(err)
@@ -124,6 +126,7 @@ func TestWithQuotaBurnHoldsTheNextStartOnAProviderThatWouldRunOut(t *testing.T) 
 // only on Codex is refused with the hold, and a Codex start with plenty of
 // budget left is not touched.
 func TestAutomaticStartLeavesAProviderThatWouldRunOut(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, c := setupFloorGateway(t)
 	nc := g.conns[node]
 	if _, err := g.store.db.Exec(`INSERT INTO quota_blocks (node_id, provider, window_id, resets_at, at, window_seconds, budget_tokens) VALUES ('', 'codex', 'w' || ?1, 0, 1, ?1, 4000000)`, int64(5*time.Hour/time.Second)); err != nil {

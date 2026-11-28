@@ -22,6 +22,7 @@ func statFor(t *testing.T, w protocol.RequestWindow, method, origin string) prot
 }
 
 func TestRequestStatsCountPerMethodAndOrigin(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
 	r := newRequestStats(t0)
 	r.record("query.agents", "tui", t0, 2*time.Millisecond, 100)
@@ -54,6 +55,7 @@ func TestRequestStatsCountPerMethodAndOrigin(t *testing.T) {
 }
 
 func TestRequestStatsUntaggedIsUnknown(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
 	r := newRequestStats(t0)
 	r.record("query.agents", "", t0, time.Millisecond, 1)
@@ -65,6 +67,7 @@ func TestRequestStatsUntaggedIsUnknown(t *testing.T) {
 }
 
 func TestRequestStatsWindowDropsOldBuckets(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 9, 10, 0, 30, 0, time.UTC)
 	r := newRequestStats(t0)
 	r.record("query.agents", "tui", t0, time.Millisecond, 10)
@@ -96,6 +99,7 @@ func TestRequestStatsWindowDropsOldBuckets(t *testing.T) {
 }
 
 func TestRequestStatsTop30AndBoundedKeys(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
 	r := newRequestStats(t0)
 	for i := 0; i < maxRequestKeys+500; i++ {
@@ -111,6 +115,7 @@ func TestRequestStatsTop30AndBoundedKeys(t *testing.T) {
 }
 
 func TestRequestStatsConcurrent(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
 	r := newRequestStats(t0)
 	var wg sync.WaitGroup
@@ -157,6 +162,7 @@ func BenchmarkRequestStatsRecordParallel(b *testing.B) {
 // agent_machine_get shows the counters next to the usage reading, and a
 // request frame that ends is counted under the origin it carries.
 func TestMachineGetShowsRequestCounters(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	id, _, err := s.CreateNode("box", "linux")
 	if err != nil {

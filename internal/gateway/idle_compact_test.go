@@ -9,6 +9,7 @@ import (
 )
 
 func TestCompactionCacheWindowMigration(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if _, err := s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('sessions.idle_compaction_after','network','network','','"45m"',1)`); err != nil {
 		t.Fatal(err)
@@ -85,6 +86,7 @@ func TestSessionCompactionCutoverWithoutRevisionRow(t *testing.T) {
 // stored compaction value and revision 0. The CTO's 50 lives in code, not in
 // the database, until the owner stores a value.
 func TestFreshStoreHasNoCompactionValues(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	snap, err := s.SettingsSnapshot()
 	if err != nil {
@@ -106,6 +108,7 @@ func TestFreshStoreHasNoCompactionValues(t *testing.T) {
 }
 
 func TestCompactionThresholdTeamAndAgentLevels(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	for _, q := range []string{
 		`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES('shop-lead','shop-lead','',0,0,0)`,
@@ -137,6 +140,7 @@ func TestCompactionThresholdTeamAndAgentLevels(t *testing.T) {
 }
 
 func TestCompactionShippedDefaults(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	snap, err := s.SettingsSnapshot()
 	if err != nil {
@@ -160,6 +164,7 @@ func TestCompactionShippedDefaults(t *testing.T) {
 }
 
 func TestSettingsLastCompactedSessionNote(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n, _, err := s.CreateNode("test", "linux")
 	if err != nil {

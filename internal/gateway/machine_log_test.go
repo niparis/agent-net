@@ -7,6 +7,7 @@ import (
 )
 
 func TestMachineLogRelayRejectsInvalidAndOffline(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	id, _, err := s.CreateNode("box", "linux")
 	if err != nil {

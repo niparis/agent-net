@@ -41,6 +41,7 @@ func checks(t *testing.T, s *Store) []protocol.Message {
 }
 
 func TestCheckFiresOnceAfterIdleWithOpenWork(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := send(s, a, b, "req", ""); err != nil {
@@ -66,6 +67,7 @@ func TestCheckFiresOnceAfterIdleWithOpenWork(t *testing.T) {
 }
 
 func TestCheckNeedsOpenWork(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	idleSince(t, s, c, b, 21*time.Minute)
@@ -75,6 +77,7 @@ func TestCheckNeedsOpenWork(t *testing.T) {
 }
 
 func TestCheckActivityResetsTheIdlePeriod(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := send(s, a, b, "req", ""); err != nil {
@@ -97,6 +100,7 @@ func TestCheckActivityResetsTheIdlePeriod(t *testing.T) {
 }
 
 func TestCheckAnswerDone(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := send(s, a, b, "req", ""); err != nil {
@@ -130,6 +134,7 @@ func TestCheckAnswerDone(t *testing.T) {
 // After a "more" answer the same task line is not checked again today, with
 // a turn or with progress. A new task line is checked.
 func TestCheckMoreWaitsForANewTaskLine(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	req, _, err := send(s, a, b, "req", "")
@@ -175,6 +180,7 @@ func TestCheckMoreWaitsForANewTaskLine(t *testing.T) {
 }
 
 func TestCheckSkipsWorkersCTOAndOfflineSessions(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	node := mustNode(t, s, a)
@@ -210,6 +216,7 @@ func TestCheckSkipsWorkersCTOAndOfflineSessions(t *testing.T) {
 }
 
 func TestCheckDailyCap(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := send(s, a, b, "req", ""); err != nil {
@@ -243,6 +250,7 @@ func waitOwner(t *testing.T, s *Store, id string) {
 }
 
 func TestCheckSkipsSessionWaitingOnItsOwner(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := send(s, a, b, "req", ""); err != nil {
@@ -262,6 +270,7 @@ func TestCheckSkipsSessionWaitingOnItsOwner(t *testing.T) {
 }
 
 func TestCheckRetiresPendingCheckOfWaitingSession(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := send(s, a, b, "req", ""); err != nil {
@@ -285,6 +294,7 @@ func TestCheckRetiresPendingCheckOfWaitingSession(t *testing.T) {
 // The live bug: a session answered "blocked on X", announced the same task
 // again after every check, and every announce counted as new activity.
 func TestCheckNotRepeatedAfterSameAnswerSameTask(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := send(s, a, b, "req", ""); err != nil {
@@ -317,6 +327,7 @@ func TestCheckNotRepeatedAfterSameAnswerSameTask(t *testing.T) {
 // "done", and announced "done" as its task. The task text counted as open
 // work, so each new activity re-armed the check, up to the daily cap.
 func TestCheckNotRepeatedAfterDone(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	node := mustNode(t, s, b)
@@ -344,6 +355,7 @@ func TestCheckNotRepeatedAfterDone(t *testing.T) {
 }
 
 func TestCheckTaskChangeAllowsNewCheck(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := send(s, a, b, "req", ""); err != nil {
@@ -377,6 +389,7 @@ func TestCheckTaskChangeAllowsNewCheck(t *testing.T) {
 // New conversations per check must not give a new allowance: the cap counts
 // per session and day, and it holds when the task changes every time.
 func TestCheckDailyCapHoldsWhenTaskChanges(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := send(s, a, b, "req", ""); err != nil {
@@ -403,6 +416,7 @@ func TestCheckDailyCapHoldsWhenTaskChanges(t *testing.T) {
 // that line. The answer cleared the stored task hash, so each new message and
 // turn re-armed the check, about six a night.
 func TestCheckNotRepeatedAfterMoreWithSameTask(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := send(s, a, b, "req", ""); err != nil {
@@ -439,6 +453,7 @@ func TestCheckNotRepeatedAfterMoreWithSameTask(t *testing.T) {
 // idle check does not ask that session too. A paused loop prompts nothing,
 // and the check runs again.
 func TestCheckSkipsTheSessionAStandingLoopPrompts(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	loopNode(t, s, c, b)
@@ -462,6 +477,7 @@ func TestCheckSkipsTheSessionAStandingLoopPrompts(t *testing.T) {
 // check sends the wake, so the no-progress streak decides, as before. Progress
 // and the same line still get it the next check.
 func TestCheckWakeSessionAfterMoreWithProgressGetsItsNextCheck(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	setAutonomy(t, s, b, protocol.AutonomyWake)
@@ -494,6 +510,7 @@ func TestCheckWakeSessionAfterMoreWithProgressGetsItsNextCheck(t *testing.T) {
 }
 
 func TestCheckAnnounceFingerprint(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	announce(t, s, b, protocol.ProfileAnnounce{Task: "implement the fix"})
@@ -525,6 +542,7 @@ func TestCheckAnnounceFingerprint(t *testing.T) {
 }
 
 func TestCheckAnnounceClearsPreviousWaitingFingerprint(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	if _, err := s.db.Exec(`UPDATE sessions SET waiting='{"kind":"question","text":"Continue?","since":1}' WHERE id=?`, b); err != nil {
@@ -551,6 +569,7 @@ func seedCheckTask(t *testing.T, s *Store, id, task string) {
 }
 
 func TestCheckAnnounceWorkerEndedChangesFingerprint(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	node := mustNode(t, s, b)

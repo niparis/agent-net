@@ -51,6 +51,7 @@ func graphTestStore(t *testing.T) *Store {
 }
 
 func TestGraphViewReturnsNodesChartersEdgesAndHistory(t *testing.T) {
+	t.Parallel()
 	s := graphTestStore(t)
 	view, err := s.GraphView("", protocol.GraphHistoryPerNode)
 	if err != nil {
@@ -81,6 +82,7 @@ func TestGraphViewReturnsNodesChartersEdgesAndHistory(t *testing.T) {
 }
 
 func TestGraphViewKeepsTheLastChangesPerNode(t *testing.T) {
+	t.Parallel()
 	s := graphTestStore(t)
 	for i := 0; i < 7; i++ {
 		if err := s.SetCharter("cogforge", "rules", fmt.Sprintf("note %d", i), "owner"); err != nil {
@@ -103,6 +105,7 @@ func TestGraphViewKeepsTheLastChangesPerNode(t *testing.T) {
 }
 
 func TestGraphViewOfOneProjectIsItsNeighbourhood(t *testing.T) {
+	t.Parallel()
 	s := graphTestStore(t)
 	view, err := s.GraphView("cogforge", protocol.GraphHistoryPerNode)
 	if err != nil {
@@ -131,6 +134,7 @@ func TestGraphViewOfOneProjectIsItsNeighbourhood(t *testing.T) {
 }
 
 func TestGraphTalkCountsSevenDays(t *testing.T) {
+	t.Parallel()
 	s := graphTestStore(t)
 	now := s.now()
 	for _, v := range []struct{ id, project, harness string }{{"a", "cogforge", "claude"}, {"a2", "cogforge", "claude"}, {"b", "tenebrae", "claude"}, {"c", "shop", "claude"}, {"owner", "shop", "owner"}} {
@@ -165,6 +169,7 @@ func TestGraphTalkCountsSevenDays(t *testing.T) {
 }
 
 func TestGraphTalkVoice(t *testing.T) {
+	t.Parallel()
 	s := graphTestStore(t)
 	now := s.now().UnixNano()
 	for _, v := range []struct{ id, project, harness string }{{"a", "cogforge", "claude"}, {"b", "tenebrae", "claude"}, {"c", "shop", "claude"}, {"owner", "", "owner"}} {

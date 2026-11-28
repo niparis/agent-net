@@ -10,6 +10,7 @@ import (
 // Decision 0175: the pinned lead session of an Agent may set the status of
 // reports. Any other session is refused and writes nothing.
 func TestFrictionMarkByLeadSessionOnly(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	leads, _ := graphSessions(t, s, "demo", "other")
 	// teamStore already made a demo session; this second one joins as a member
@@ -52,6 +53,7 @@ func TestFrictionMarkByLeadSessionOnly(t *testing.T) {
 // Decision 0175: a worker never sets the status of a report, even when a pin
 // names its session as the lead of an Agent.
 func TestFrictionMarkRefusesWorkerSession(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	leads, _ := graphSessions(t, s, "demo")
 	if _, err := s.db.Exec(`UPDATE sessions SET worker='a_worker' WHERE id=?`, leads["demo"]); err != nil {

@@ -8,6 +8,7 @@ import (
 // A quote the owner typed in any session counts for the window, ignoring case
 // and white space, and names the session and the time he typed it.
 func TestOwnerWordsFoundInAnySessionWithinTheWindow(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	typed := c.now().Add(-time.Hour)
@@ -55,6 +56,7 @@ func TestOwnerWordsFoundInAnySessionWithinTheWindow(t *testing.T) {
 
 // A turn a harness injected is never the owner's words.
 func TestOwnerWordsDropInjectedTurns(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, _ := twoSessions(t, s)
 	if err := s.KeepOwnerWords(a, "<task-notification>use a codex worker for this</task-notification>", c.now()); err != nil {
@@ -68,6 +70,7 @@ func TestOwnerWordsDropInjectedTurns(t *testing.T) {
 // A machine sends its words again when it reconnects. A prompt kept again is
 // kept once, so a refill never pushes his other prompts out of the store.
 func TestOwnerWordsKeptAgainAreKeptOnce(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, _ := twoSessions(t, s)
 	typed := c.now().Add(-time.Hour)

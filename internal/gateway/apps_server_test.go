@@ -23,6 +23,7 @@ func serveApps(t *testing.T, h http.Handler, readTimeout time.Duration) string {
 }
 
 func TestAppsServerReadDeadline(t *testing.T) {
+	t.Parallel()
 	addr := serveApps(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.ReadAll(r.Body); err != nil {
 			http.Error(w, "body timed out", http.StatusRequestTimeout)
@@ -50,6 +51,7 @@ func TestAppsServerReadDeadline(t *testing.T) {
 }
 
 func TestAppsServerConcurrentLimit(t *testing.T) {
+	t.Parallel()
 	entered := make(chan struct{}, appsMaxInFlight)
 	release := make(chan struct{})
 	addr := serveApps(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

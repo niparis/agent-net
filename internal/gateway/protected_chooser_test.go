@@ -27,6 +27,7 @@ func protectedChoose(t *testing.T, candidates []protocol.WorkerModelCandidate, l
 }
 
 func TestProtectedChooser(t *testing.T) {
+	t.Parallel()
 	candidates := []protocol.WorkerModelCandidate{{Harness: "opencode", Model: "anthropic/claude-sonnet"}, {Harness: "opencode", Model: "opencode-go/luna"}}
 	scores := []protocol.ModelScore{{Match: "anthropic/claude-sonnet", Score: 55}, {Match: "opencode-go/luna", Score: 45}}
 	for _, level := range []string{"normal", "hard"} {
@@ -43,6 +44,7 @@ func TestProtectedChooser(t *testing.T) {
 }
 
 func TestProtectedChooserQuotaFallback(t *testing.T) {
+	t.Parallel()
 	candidates := []protocol.WorkerModelCandidate{{Harness: "opencode", Model: "anthropic/claude-sonnet"}, {Harness: "opencode", Model: "opencode-go/luna"}}
 	scores := []protocol.ModelScore{{Match: "claude-sonnet", Score: 55}, {Match: "luna", Score: 45}}
 	q := &protocol.Quotas{Providers: []protocol.QuotaProvider{{Provider: "opencode-go", Windows: []protocol.QuotaWindow{{Exhausted: true}}}}}
@@ -54,6 +56,7 @@ func TestProtectedChooserQuotaFallback(t *testing.T) {
 
 // A protected provider stays out while an ordinary candidate is allowed.
 func TestProtectedChooserKeepsProtectedOutOfTheCostRanker(t *testing.T) {
+	t.Parallel()
 	candidates := []protocol.WorkerModelCandidate{
 		{Name: "terra", Harness: "codex", Model: "gpt-6.1-terra", Provider: "codex"},
 		{Name: "deepseek", Harness: "opencode", Model: "opencode-go/deepseek", Provider: "opencode-go"},
@@ -87,6 +90,7 @@ func terraWellBehindPace() *protocol.Quotas {
 }
 
 func TestWorkerRotationSurvivesStoreRestart(t *testing.T) {
+	t.Parallel()
 	path := seededStorePath(t, "gw.db")
 	s, err := OpenStore(path)
 	if err != nil {
@@ -122,6 +126,7 @@ func TestWorkerRotationSurvivesStoreRestart(t *testing.T) {
 // Claude models through agy are not the owner's Anthropic subscription, so the
 // protected rule must leave them alone (decision 0049 D4).
 func TestProtectedChooserIgnoresAgyClaudeModels(t *testing.T) {
+	t.Parallel()
 	protected := protocol.ProtectedProviders{Providers: []string{"anthropic"}, Reason: "orchestrator"}
 	if isProtected("agy", "claude-sonnet-5-5-medium", protected) {
 		t.Fatal("an agy Claude model is treated as protected Anthropic")

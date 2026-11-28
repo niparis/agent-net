@@ -133,6 +133,7 @@ func TestSessionTablesMigrationKeepsWhatToolsShow(t *testing.T) {
 // The read tools show the detected repo first, then the announced project,
 // as the TUI and the graph do.
 func TestReadToolsShowTheDetectedRepoFirst(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("box", "linux")
 	if err != nil {

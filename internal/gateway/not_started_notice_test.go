@@ -68,6 +68,7 @@ func (f *startsFixture) notices(t *testing.T, to string) []protocol.Message {
 // The notice comes from the reserved agent-net sender. It never carries the
 // owner's label, so no harness frames it as the owner speaking.
 func TestNotStartedNoticeIsFromAgentNet(t *testing.T) {
+	t.Parallel()
 	f := newStartsFixture(t)
 	if err := f.s.trackWorkerStart("q_1", f.nodeA, f.a, "shop", "codex", ""); err != nil {
 		t.Fatal(err)
@@ -100,6 +101,7 @@ func TestNotStartedNoticeIsFromAgentNet(t *testing.T) {
 // agent-net to a session of its choice, and the notice says what the gateway
 // recorded, not what the machine claims.
 func TestNotStartedReportMustNameATrackedStartOfTheMachine(t *testing.T) {
+	t.Parallel()
 	f := newStartsFixture(t)
 	if err := f.s.trackWorkerStart("q_1", f.nodeA, f.a, "shop", "codex", ""); err != nil {
 		t.Fatal(err)
@@ -159,6 +161,7 @@ func TestNotStartedReportMustNameATrackedStartOfTheMachine(t *testing.T) {
 }
 
 func TestNotStartedReasonIsShortAndOnOneLine(t *testing.T) {
+	t.Parallel()
 	f := newStartsFixture(t)
 	if err := f.s.trackWorkerStart("q_1", f.nodeA, f.a, "shop", "codex", ""); err != nil {
 		t.Fatal(err)
@@ -174,6 +177,7 @@ func TestNotStartedReasonIsShortAndOnOneLine(t *testing.T) {
 }
 
 func TestNotStartedNoticeSkipsTheOwnerSession(t *testing.T) {
+	t.Parallel()
 	f := newStartsFixture(t)
 	node, _, err := f.s.CreateNode("h3", "linux")
 	if err != nil {
@@ -280,6 +284,7 @@ func (f *startsFixture) queuedStart(worker string, ref string) protocol.WorkerQu
 // stored leaves the start open, the report fails, and the report can be made
 // again.
 func TestNotStartedNoticeIsAtomicWithTheStateChange(t *testing.T) {
+	t.Parallel()
 	f := newStartsFixture(t)
 	if err := f.s.trackWorkerStart("q_1", f.nodeA, f.a, "shop", "codex", ""); err != nil {
 		t.Fatal(err)
@@ -363,6 +368,7 @@ func TestRefusedTaskRelayLeavesTheStartOpen(t *testing.T) {
 // Closed starts are removed a month after they closed (not after they began).
 // An open start may still be reported and stays.
 func TestPruneKeepsOpenStartsAndCountsFromClosing(t *testing.T) {
+	t.Parallel()
 	f := newStartsFixture(t)
 	track := func(ref string) {
 		t.Helper()
@@ -493,6 +499,7 @@ func TestQueuedStartRefMustBelongToTheWorkerOwnerAndNode(t *testing.T) {
 // A start the machine refused to launch, or that the owner cancelled, is ended
 // at once and needs no notice. A start already closed is not touched.
 func TestAbandonedStartsLeaveNothingOpen(t *testing.T) {
+	t.Parallel()
 	f := newStartsFixture(t)
 	for _, ref := range []string{"q_a", "q_b"} {
 		if err := f.s.trackWorkerStart(ref, f.nodeA, f.a, "shop", "codex", ""); err != nil {
@@ -527,6 +534,7 @@ func TestAbandonedStartsLeaveNothingOpen(t *testing.T) {
 // A storage error on the report is marked as the gateway's own fault, on the
 // wire; a refusal is not.
 func TestNotStartedStorageErrorIsMarkedRetryable(t *testing.T) {
+	t.Parallel()
 	f := newStartsFixture(t)
 	if err := f.s.trackWorkerStart("q_1", f.nodeA, f.a, "shop", "codex", ""); err != nil {
 		t.Fatal(err)
@@ -557,6 +565,7 @@ func TestNotStartedStorageErrorIsMarkedRetryable(t *testing.T) {
 // out for quota; a profile the family rule removed and one under the owner's
 // floor keep the reason the build recorded, closest to qualifying first.
 func TestNotStartedRosterUsesThePickerReasons(t *testing.T) {
+	t.Parallel()
 	f := newStartsFixture(t)
 	// flash is removed by the family rule, opus is under the floor, and
 	// deepseek has no quota reading and no score, so it is the real reason the

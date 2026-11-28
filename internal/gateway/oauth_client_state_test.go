@@ -15,6 +15,7 @@ import (
 // A client made by dynamic registration is not an app. It cannot start a
 // session, get tokens or show in the owner's list until the owner approves it.
 func TestRegisteredClientCannotGetTokensBeforeApproval(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 
@@ -56,6 +57,7 @@ func TestRegisteredClientCannotGetTokensBeforeApproval(t *testing.T) {
 // A client nobody approves is forgotten after one hour. An approved client is
 // kept, and the owner can approve it again after revoking the app.
 func TestUnapprovedClientIsSweptAfterAnHour(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	forgotten := oauthRegister(t, h)
 	kept := oauthRegister(t, h)
@@ -123,6 +125,7 @@ func chainRotations(t *testing.T, s *Store, refresh string, start time.Time, n i
 // One token family may rotate 200 times in 24 hours. The 201st is refused and
 // the family is revoked. Rotations from an earlier day do not count.
 func TestRefreshRotationLimitIsPerFamilyAndPerDay(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	app, err := s.CreateApp("rotating", "bot", "client", "Client", nil)
 	if err != nil {

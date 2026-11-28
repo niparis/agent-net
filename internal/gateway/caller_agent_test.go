@@ -421,6 +421,7 @@ func TestSessionThatFinishedNodeStepStaysBarredFromCallerSteps(t *testing.T) {
 // A pass that does not count (not independent enough) leaves the step without
 // a task, as before: its reporter may report again, and nobody is notified.
 func TestUncountedPassQueuesNoNewTask(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.pipeline.review.independent", Level: "repo", Scope: "demo", Value: json.RawMessage(`"family"`)}}, "owner", "test"); err != nil {
 		t.Fatal(err)

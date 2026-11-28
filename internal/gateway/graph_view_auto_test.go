@@ -6,6 +6,7 @@ import (
 )
 
 func TestGraphViewAutoTypedCutover(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	graphSessions(t, s, "shop")
 	g := &Gateway{store: s}
@@ -28,6 +29,7 @@ func TestGraphViewAutoTypedCutover(t *testing.T) {
 }
 
 func TestGraphViewAutoTypedWithTeam(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha"})
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}

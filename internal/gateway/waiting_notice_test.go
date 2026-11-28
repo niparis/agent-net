@@ -63,6 +63,7 @@ func thirdSession(t *testing.T, s *Store) string {
 }
 
 func TestWaitingNoticeOncePerSenderPerWait(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	carol := thirdSession(t, s)
@@ -147,6 +148,7 @@ func TestWaitingNoticeOncePerSenderPerWait(t *testing.T) {
 }
 
 func TestWaitingNoticeStopsWhenTheWaitEnds(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	setWait(t, s, b, &protocol.Waiting{Kind: protocol.WaitingPermission, Text: "Bash(git push origin main)", Since: c.t.Unix()})
@@ -183,6 +185,7 @@ func TestWaitingNoticeStopsWhenTheWaitEnds(t *testing.T) {
 }
 
 func TestWaitingNoticeWithoutText(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	setWait(t, s, b, &protocol.Waiting{Kind: protocol.WaitingInput, Since: c.t.Unix()})
@@ -195,6 +198,7 @@ func TestWaitingNoticeWithoutText(t *testing.T) {
 }
 
 func TestWaitingNoticeDoesNotQuoteTheQuestion(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	setWait(t, s, b, &protocol.Waiting{Kind: protocol.WaitingQuestion, Text: "Use sk-abcdefghijklmnopqrstuvwxyz123456 now?", Since: c.t.Unix()})
@@ -210,6 +214,7 @@ func TestWaitingNoticeDoesNotQuoteTheQuestion(t *testing.T) {
 }
 
 func TestWaitingNoticeDoesNotQuoteQuestionMarkers(t *testing.T) {
+	t.Parallel()
 	g, app, _, c := botFixture(t)
 	a, b := twoSessions(t, g.store)
 	setWait(t, g.store, b, &protocol.Waiting{Kind: protocol.WaitingQuestion,
@@ -237,6 +242,7 @@ func TestWaitingNoticeDoesNotQuoteQuestionMarkers(t *testing.T) {
 }
 
 func TestWaitingNoticeNeverForOwnerBotOrAgentNet(t *testing.T) {
+	t.Parallel()
 	g, app, _, c := botFixture(t)
 	s := g.store
 	a, b := twoSessions(t, s)
@@ -282,6 +288,7 @@ func TestWaitingNoticeNeverForOwnerBotOrAgentNet(t *testing.T) {
 
 // A bot reads no queue of its own: the send receipt tells it at once.
 func TestBotReceiptSaysTheRecipientWaits(t *testing.T) {
+	t.Parallel()
 	g, app, _, c := botFixture(t)
 	_, b := twoSessions(t, g.store)
 	sid, err := g.store.touchBot(app)
@@ -313,6 +320,7 @@ func TestBotReceiptSaysTheRecipientWaits(t *testing.T) {
 }
 
 func TestWaitingNoticeNotResentAfterRestart(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	setWait(t, s, b, &protocol.Waiting{Kind: protocol.WaitingQuestion, Text: "Merge?", Since: c.t.Unix()})
@@ -348,6 +356,7 @@ func TestWaitingNoticeNotResentAfterRestart(t *testing.T) {
 // A daemon that restarts reports the same wait with a new start time. The
 // gateway keeps the first one, so the wait is one period.
 func TestSessionSyncKeepsTheStartOfTheSameWait(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	first := c.t.Add(-10 * time.Minute).Unix()
@@ -365,6 +374,7 @@ func TestSessionSyncKeepsTheStartOfTheSameWait(t *testing.T) {
 }
 
 func TestSessionRowsSayWaitingForItsUser(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	setWait(t, s, b, &protocol.Waiting{Kind: protocol.WaitingQuestion, Text: "OWNER_ONLY merge?", Since: c.t.Unix()})
@@ -413,6 +423,7 @@ func TestSessionRowsSayWaitingForItsUser(t *testing.T) {
 
 // The reminder count counts reminders only, not agent-net's other notices.
 func TestReminderCountLeavesOutOtherNotices(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	setWait(t, s, b, &protocol.Waiting{Kind: protocol.WaitingQuestion, Text: "Merge?", Since: c.t.Unix()})

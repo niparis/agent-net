@@ -44,6 +44,7 @@ func catalogNames(t *testing.T, g *Gateway, node string) []string {
 // Every registered server is global: the catalog lists each enabled one, and a
 // disabled one is left out and refused.
 func TestCatalogListsEveryEnabledServer(t *testing.T) {
+	t.Parallel()
 	g, node := mcpGateway(t)
 	if err := g.store.AddMCPServer(mcpSpec("wiki", node)); err != nil {
 		t.Fatal(err)
@@ -66,6 +67,7 @@ func TestCatalogListsEveryEnabledServer(t *testing.T) {
 // With the host offline a call says which host, and the tools stay in the
 // catalog marked offline.
 func TestOfflineHostSaysSo(t *testing.T) {
+	t.Parallel()
 	g, node := mcpGateway(t)
 	raw, _ := json.Marshal(protocol.MCPCall{Server: "files", Tool: "read"})
 	err := callRaw(g, node, string(raw))

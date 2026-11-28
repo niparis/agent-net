@@ -165,6 +165,7 @@ func TestRestoreBringsBackTheDeskTables(t *testing.T) {
 // the tables that later migrations dropped, and fails on the first drop it
 // reaches. The helper file itself is the one exception.
 func TestTestsReplayThroughReplayMigrations(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)

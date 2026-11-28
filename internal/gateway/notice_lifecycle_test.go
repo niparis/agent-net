@@ -8,6 +8,7 @@ import (
 )
 
 func TestNoticeReminderClassification(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"check:s:day:1", "step-closed_abc", "step_abc"} {
 		if needsReminderCheck(protocol.Message{From: "agent-net", IdempotencyKey: key}) {
 			t.Errorf("%s classified as reminder", key)
@@ -19,6 +20,7 @@ func TestNoticeReminderClassification(t *testing.T) {
 }
 
 func TestNoticeRetirementAndStall(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, err := s.storeCheck(protocol.AgentView{SessionID: b}, "day", 1, 0, c.t)
@@ -59,6 +61,7 @@ func TestNoticeRetirementAndStall(t *testing.T) {
 }
 
 func TestNoticePendingKeepsCurrentCheckAndStepClosed(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	m, err := s.storeCheck(protocol.AgentView{SessionID: b}, "day", 1, 0, c.t)

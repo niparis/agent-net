@@ -10,6 +10,7 @@ import (
 // A start that failed after it was answered as starting is recorded as an event.
 // Only the owner of the machine may report one, and a long error is cut short.
 func TestRecordSessionStartFailure(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("test", "linux")
 	owner, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "owner", NativeID: protocol.OwnerNativeID})

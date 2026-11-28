@@ -27,6 +27,7 @@ func harnessChoice(g *Gateway, node *protocol.NodeView, model string) (string, e
 }
 
 func TestWorkerModelHarnessSignIn(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ oc, codex, want string }{{"", "yes", "codex"}, {"no", "", "codex"}, {"", "", "codex"}, {"yes", "yes", "codex"}, {"yes", "", "opencode"}, {"no", "no", ""}} {
 		t.Run(tc.oc+"_"+tc.codex, func(t *testing.T) {
 			s, _ := newTestStore(t)
@@ -41,6 +42,7 @@ func TestWorkerModelHarnessSignIn(t *testing.T) {
 }
 
 func TestWorkerModelProfileName(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s, logger: log.New(io.Discard, "", 0)}
 	if err := s.AddWorkerProfile(protocol.WorkerProfile{Name: "Sol Codex", Harness: "codex", Model: "gpt-6.1-sol", Effort: "medium"}); err != nil {
@@ -58,6 +60,7 @@ func TestWorkerModelProfileName(t *testing.T) {
 }
 
 func TestWorkerModelAuthFailure(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []string{"Request failed: 401", "HTTP 403 forbidden", "not logged in"} {
 		t.Run(failure, func(t *testing.T) {
 			s, clock := newTestStore(t)
@@ -98,6 +101,7 @@ func TestWorkerModelAuthFailure(t *testing.T) {
 }
 
 func TestWorkerProfileListOnlineAvailability(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("host", "linux")
 	if err := s.SetNodeHello(node, "host", "test"); err != nil {
@@ -121,6 +125,7 @@ func TestWorkerProfileListOnlineAvailability(t *testing.T) {
 }
 
 func TestWorkerModelAuthProviderScope(t *testing.T) {
+	t.Parallel()
 	s, clock := newTestStore(t)
 	check := func(node, harness, model string, want bool) {
 		t.Helper()
@@ -154,6 +159,7 @@ func TestWorkerModelAuthProviderScope(t *testing.T) {
 }
 
 func TestWorkerModelProfileEffortOverride(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s, logger: log.New(io.Discard, "", 0)}
 	if err := s.AddWorkerProfile(protocol.WorkerProfile{Name: "Sol Codex", Harness: "codex", Model: "gpt-6.1-sol", Effort: "medium"}); err != nil {
@@ -167,6 +173,7 @@ func TestWorkerModelProfileEffortOverride(t *testing.T) {
 }
 
 func TestWorkerAgyEffortInventory(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s, logger: log.New(io.Discard, "", 0)}
 	n := &protocol.NodeView{NodeID: "test", Hostname: "host"}
@@ -187,6 +194,7 @@ func TestWorkerAgyEffortInventory(t *testing.T) {
 // failure, not a provider failure. It still has to lower that harness and
 // model for the next start, or the picker sends the retry to the same place.
 func TestWorkerStoppedToolDenialRecordsFailure(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, reason, failure string
 		want                  bool

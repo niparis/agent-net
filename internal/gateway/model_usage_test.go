@@ -10,6 +10,7 @@ import (
 // The model usage of a machine counts the sessions of the last 30 days, per
 // harness, and nothing from another machine (decision 0002, W17).
 func TestModelUsageCountsRecentSessionsOfTheNode(t *testing.T) {
+	t.Parallel()
 	s, clock := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	other, _, _ := s.CreateNode("o", "linux")
@@ -38,6 +39,7 @@ func TestModelUsageCountsRecentSessionsOfTheNode(t *testing.T) {
 // A model that finished a worker successfully is remembered per node and
 // harness for protocol.ModelSuccessDays.
 func TestModelSuccessesAreRememberedPerNodeAndHarness(t *testing.T) {
+	t.Parallel()
 	s, clock := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	other, _, _ := s.CreateNode("o", "linux")
@@ -70,6 +72,7 @@ func TestModelSuccessesAreRememberedPerNodeAndHarness(t *testing.T) {
 // A model that failed a worker is remembered per node and harness for 24
 // hours, and a new failure restarts the time.
 func TestModelFailuresAreRemembered24Hours(t *testing.T) {
+	t.Parallel()
 	s, clock := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	other, _, _ := s.CreateNode("o", "linux")
@@ -107,6 +110,7 @@ func TestModelFailuresAreRemembered24Hours(t *testing.T) {
 // The automatic chooser reads run failures separately from model-call failures.
 // Neither those failures nor successes may affect another harness's weight.
 func TestWorkerChoiceMarksStayOnTheirHarness(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("worker", "linux")
 	model := "gpt-6.1-sol:medium"

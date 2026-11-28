@@ -14,6 +14,7 @@ import (
 // step and a notice already addressed to the old session, and a further run
 // changes nothing else.
 func TestReplaceMergedDeliveryRetry(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	callerNeedsSharedPipeline(t, r)
 	c := mergedChange(t, r, "feature/replace-merged", true)
@@ -100,6 +101,7 @@ func TestReplaceMergedDeliveryRetry(t *testing.T) {
 // tasks and expire the notices they held, even when an earlier state change
 // missed them.
 func TestDeliveryReminderRetiresObsoleteTasks(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"done", "stopped", "merged"} {
 		t.Run(state, func(t *testing.T) {
 			r := newDeliveryRig(t)

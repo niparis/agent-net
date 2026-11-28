@@ -9,6 +9,7 @@ import (
 )
 
 func TestSessionStallPendingAndWorkers(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := send(s, a, b, "pending-stall", ""); err != nil {
@@ -34,6 +35,7 @@ func TestSessionStallPendingAndWorkers(t *testing.T) {
 // notice to the session's repo/team lead if online, else to the chief of staff
 // (decision 0196).
 func TestSessionStallNotifiesLeadOrChiefOnce(t *testing.T) {
+	t.Parallel()
 	s, c, chief, asker, _ := chiefRig(t)
 	logs := captureLog(s)
 	if _, _, err := send(s, chief, asker, "stall-notify", ""); err != nil {
@@ -121,6 +123,7 @@ func TestSessionStallNotifiesLeadOrChiefOnce(t *testing.T) {
 }
 
 func TestSessionStallPendingDeliveryClearsOnAck(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, _, err := send(s, a, b, "ack-stall", "")
@@ -148,6 +151,7 @@ func TestSessionStallPendingDeliveryClearsOnAck(t *testing.T) {
 }
 
 func TestSessionStallLostBusySessionGetsNoAsk(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("test-host", "linux")
 	in := protocol.SessionInfo{Harness: "claude", NativeID: "lost", Status: "busy"}
@@ -188,6 +192,7 @@ func stallItems(t *testing.T, s *Store) []string {
 }
 
 func TestSessionStallSkipsOfflineAndIdleDone(t *testing.T) {
+	t.Parallel()
 	t.Run("offline", func(t *testing.T) {
 		s, c := newTestStore(t)
 		node, _, err := s.CreateNode("test-host", "linux")
@@ -237,6 +242,7 @@ func TestSessionStallSkipsOfflineAndIdleDone(t *testing.T) {
 }
 
 func TestSessionStallLongBusyRunWithCPUProgress(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("test-host", "linux")
 	in := protocol.SessionInfo{Harness: "claude", NativeID: "long-test", Status: "busy"}
@@ -269,6 +275,7 @@ func TestSessionStallLongBusyRunWithCPUProgress(t *testing.T) {
 
 // Messages carried in a delivered nested batch are not pending deliveries.
 func TestSessionStallIgnoresNestedBatchMembers(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	busyStatus(t, s, b, "busy")
@@ -332,6 +339,7 @@ func busySender(t *testing.T, s *Store) (id, peer string) {
 // reports nothing. On 2026-11-20 an OpenCode session replied to its lead twice
 // in a turn and still got two stall asks.
 func TestSessionStallBusySessionThatSendsIsNotStalled(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	id, peer := busySender(t, s)
 	c.advance(15 * time.Minute)

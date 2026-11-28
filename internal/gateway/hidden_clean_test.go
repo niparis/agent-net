@@ -13,6 +13,7 @@ import (
 // The preference is cleaned before it is stored: trimmed, de-duplicated and
 // sorted, and bounded in size, so a bad or huge request cannot fill the store.
 func TestHiddenItemsAreCleanedAndBounded(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	got, err := s.SetHiddenItems(protocol.HiddenItems{Sessions: []string{"s_b", "  s_a ", "s_b"}, Nodes: []string{" n_2", "n_1", "n_2 "}})
 	if err != nil {
@@ -62,6 +63,7 @@ func manyIDs(n int) []string {
 
 // An online session keeps its hidden entry however long ago it was last seen.
 func TestHiddenOnlineSessionKeepsItsEntryWhateverItsAge(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("fake-host", "linux")
 	if err != nil {

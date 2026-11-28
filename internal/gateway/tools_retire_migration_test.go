@@ -103,6 +103,7 @@ func TestToolsRetireMigrationFoldsTheSkillTables(t *testing.T) {
 // Undo by id keeps working for both kinds of change, and an id of the other
 // kind is refused.
 func TestSkillChangesUndoWorksForBothKinds(t *testing.T) {
+	t.Parallel()
 	g, _ := archiveFixture(t)
 	dir := t.TempDir()
 	folder, hash := archiveSkillFolder(t, filepath.Join(dir, "demo"), "---\ndescription: Demo.\n---\nbody\n")

@@ -60,6 +60,7 @@ func archiveTextSkill(t *testing.T, g *Gateway, name string, files map[string]in
 // used to go into the answer, and 170 of them closed the link. The read answers
 // with the file list and SKILL.md, and the link stays up.
 func TestSkillArchiveReadOfTenMegabyteSkillStaysOnTheLink(t *testing.T) {
+	t.Parallel()
 	g, url := newTransferGateway(t, nil)
 	peer := enrollTransferPeer(t, g, url, "archive-host")
 	files := map[string]int{}
@@ -98,6 +99,7 @@ func TestSkillArchiveReadOfTenMegabyteSkillStaysOnTheLink(t *testing.T) {
 // A file of 1 MB reads in pages. Each page is one answer under 1 MiB, the pages
 // join to the file, and the last page has no next offset.
 func TestSkillArchiveReadPagesOneFileInOrder(t *testing.T) {
+	t.Parallel()
 	g, url := newTransferGateway(t, nil)
 	peer := enrollTransferPeer(t, g, url, "archive-host")
 	want := archiveTextSkill(t, g, "large", map[string]int{"notes/big.md": 1<<20 + 3})["notes/big.md"]
@@ -148,6 +150,7 @@ func TestSkillArchiveReadPagesOneFileInOrder(t *testing.T) {
 // A file that the version does not hold is refused. The name is matched
 // against the stored files, so a path that climbs out of the skill is refused too.
 func TestSkillArchiveReadRefusesAFileOutsideTheVersion(t *testing.T) {
+	t.Parallel()
 	g, url := newTransferGateway(t, nil)
 	peer := enrollTransferPeer(t, g, url, "archive-host")
 	archiveTextSkill(t, g, "large", map[string]int{"notes/a.md": 10})
@@ -161,6 +164,7 @@ func TestSkillArchiveReadRefusesAFileOutsideTheVersion(t *testing.T) {
 // The file list comes in pages of 200 rows. SKILL.md is first, the rest follow
 // in path order, and each page names the cursor of the next.
 func TestSkillArchiveReadListsFilesInPages(t *testing.T) {
+	t.Parallel()
 	g, url := newTransferGateway(t, nil)
 	peer := enrollTransferPeer(t, g, url, "archive-host")
 	files := map[string]int{}
@@ -214,6 +218,7 @@ func TestSkillArchiveReadListsFilesInPages(t *testing.T) {
 // side. The caller gets an error that says why instead. An answer under the
 // limit is sent as it is.
 func TestAnswerOverTheLinkLimitBecomesAnError(t *testing.T) {
+	t.Parallel()
 	big := strings.Repeat("x", protocol.LinkFrameLimit)
 	reply, err := answerFrame("c1", big, nil)
 	if err != nil {

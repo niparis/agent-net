@@ -12,6 +12,7 @@ import (
 )
 
 func TestWorkerSignInCandidates(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	profiles := []protocol.WorkerProfile{{Name: "test", Harness: "codex", Model: "test-model"}}
@@ -116,6 +117,7 @@ func TestSignInOpenOpensOnNamedMachineWithoutStoredAsk(t *testing.T) {
 // The op is refused without verified owner words, for any command, for an
 // unknown provider and for a machine that is not connected.
 func TestSignInOpenRefusals(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("build-vm", "darwin")
 	if err != nil {
@@ -260,6 +262,7 @@ func TestSignInTransferGoesToTheNamedMachine(t *testing.T) {
 // The chief request for a sign-in ends with the exact call that opens it on the
 // owner's words (decision 0196).
 func TestSignInRequestNamesSignInOpen(t *testing.T) {
+	t.Parallel()
 	s, _, chief, _, _ := chiefRig(t)
 	mac, _, err := s.CreateNode("build-vm", "darwin")
 	if err != nil {

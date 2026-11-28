@@ -27,6 +27,7 @@ func reworkMessage(t *testing.T, s *Store, from, to, typ, body string, at int) {
 }
 
 func TestReworkBackfill(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, status, report string
 		cont, fix            int
@@ -86,6 +87,7 @@ func TestReworkBackfill(t *testing.T) {
 }
 
 func TestReworkBackfillAtOpenAndInferredCaller(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.db")
 	s, err := OpenStore(path)
 	if err != nil {
@@ -180,6 +182,7 @@ func TestReworkBackfillTenThousandMessages(t *testing.T) {
 // Retention may have removed the original task while leaving the notice and
 // follow-up. Establish the caller before replaying those remaining messages.
 func TestReworkBackfillInfersCallerBeforeReplay(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if _, err := s.db.Exec(`DELETE FROM gateway_state WHERE key='rework_backfill_done'`); err != nil {
 		t.Fatal(err)
@@ -197,6 +200,7 @@ func TestReworkBackfillInfersCallerBeforeReplay(t *testing.T) {
 }
 
 func TestReworkBackfillPreservesKnownSessionsAndStoredCaller(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if _, err := s.db.Exec(`DELETE FROM gateway_state WHERE key='rework_backfill_done'`); err != nil {
 		t.Fatal(err)
@@ -221,6 +225,7 @@ func TestReworkBackfillPreservesKnownSessionsAndStoredCaller(t *testing.T) {
 }
 
 func TestReworkBackfillStoredCallerMessageMakesCountersKnown(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if _, err := s.db.Exec(`DELETE FROM gateway_state WHERE key='rework_backfill_done'`); err != nil {
 		t.Fatal(err)
@@ -237,6 +242,7 @@ func TestReworkBackfillStoredCallerMessageMakesCountersKnown(t *testing.T) {
 }
 
 func TestReworkBackfillReplacesMixedLiveCounters(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if _, err := s.db.Exec(`DELETE FROM gateway_state WHERE key='rework_backfill_done'`); err != nil {
 		t.Fatal(err)
@@ -266,6 +272,7 @@ func TestReworkBackfillReplacesMixedLiveCounters(t *testing.T) {
 }
 
 func TestReworkNoticeParsesWithCustomChecklist(t *testing.T) {
+	t.Parallel()
 	snap := settings.Snapshot{Values: []settings.Value{{Key: "delivery.caller_review_and_merge", Level: "network", Scope: "network", Value: json.RawMessage(`"Review {{where}} carefully."`)}}}
 	notice := protocol.FormatWorkerNoticeWithSettings(protocol.WorkerNotice{Status: protocol.StatusDone, Worktree: "/tmp/work"}, "complete: yes", snap)
 	handback, partial, idle, ok := storedReworkNotice(notice)
@@ -275,6 +282,7 @@ func TestReworkNoticeParsesWithCustomChecklist(t *testing.T) {
 }
 
 func TestReworkNoticeParsesNotPushedStatus(t *testing.T) {
+	t.Parallel()
 	notice := "[agent-net worker notice]\nstatus: done, NOT PUSHED: uncommitted changes in the worktree\n" + protocol.ReportMarker + "\ncomplete: yes\n"
 	handback, partial, idle, ok := storedReworkNotice(notice)
 	if !ok || !handback || partial || idle {

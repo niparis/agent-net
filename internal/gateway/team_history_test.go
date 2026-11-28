@@ -35,6 +35,7 @@ func teamShown(v string) string {
 // TestTeamChangesAreOneGraphRowEach: an owner's Team change is one graph_history
 // row, the same as a CTO's. team_history is no longer written.
 func TestTeamChangesAreOneGraphRowEach(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha"})
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
@@ -64,6 +65,7 @@ func TestTeamChangesAreOneGraphRowEach(t *testing.T) {
 // TestTeamHistoryViewAfterMoveAndUndo pins the view of a move and its undo. A
 // move shows in both Teams, and the undo of it is an "undo" row in both.
 func TestTeamHistoryViewAfterMoveAndUndo(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
 	for _, q := range []protocol.TeamWrite{
@@ -103,6 +105,7 @@ func TestTeamHistoryViewAfterMoveAndUndo(t *testing.T) {
 // TestBotRevokeIsOneTeamGraphRow: revoking a bot takes it out of its Team with
 // one graph_history row, written by the revoke trigger.
 func TestBotRevokeIsOneTeamGraphRow(t *testing.T) {
+	t.Parallel()
 	s, app := botAgentFixture(t)
 	bot := protocol.GraphRef{Kind: "agent", ID: app.ID}
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "forge", Name: "forge"})

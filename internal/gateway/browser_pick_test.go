@@ -41,6 +41,7 @@ func hasBrowserFlag(ans protocol.WorkerStartAnswer) bool {
 // A Done that needs a browser never picks Claude on a Mac, and the pick notice
 // says why Claude was left out.
 func TestBrowserDoneLeavesOutClaudeOnDarwin(t *testing.T) {
+	t.Parallel()
 	ans := browserStart(t, "darwin", "", []string{"A screenshot of the page is attached."})
 	if ans.Harness == "claude" {
 		t.Fatalf("picked claude for a browser check: %+v", ans)
@@ -56,6 +57,7 @@ func TestBrowserDoneLeavesOutClaudeOnDarwin(t *testing.T) {
 // A start without a browser check is picked as before: nothing is left out
 // and nothing is flagged.
 func TestNoBrowserDoneIsPickedAsBefore(t *testing.T) {
+	t.Parallel()
 	ans := browserStart(t, "darwin", "", []string{"go test ./internal/gateway passes"})
 	if strings.Contains(ans.ModelNote, "cannot run a browser") || hasBrowserFlag(ans) {
 		t.Fatalf("a start with no browser check was changed: note %q flags %+v", ans.ModelNote, ans.BriefFlags)
@@ -65,6 +67,7 @@ func TestNoBrowserDoneIsPickedAsBefore(t *testing.T) {
 // With only Claude to pick, the start goes on and the flag says the browser
 // checks wait for the hand-back. It is no refusal.
 func TestBrowserDoneWithNoCapableCandidateStartsWithAFlag(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, _ := setupFloorGateway(t)
 	if _, err := g.store.db.Exec(`UPDATE nodes SET os='darwin' WHERE id=?`, node); err != nil {
 		t.Fatal(err)
@@ -83,6 +86,7 @@ func TestBrowserDoneWithNoCapableCandidateStartsWithAFlag(t *testing.T) {
 
 // A named harness is kept, and the flag tells the caller.
 func TestBrowserDoneKeepsANamedHarnessWithAFlag(t *testing.T) {
+	t.Parallel()
 	ans := browserStart(t, "darwin", "claude", []string{"A screenshot of the page is attached."})
 	if ans.Harness != "claude" {
 		t.Fatalf("the named harness was overridden: %+v", ans)
