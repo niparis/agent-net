@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   group: race-${{ github.ref }}
-  cancel-in-progress: true
+  # Let a running race finish: a new merge to main must not cancel its -race check.
+  cancel-in-progress: false
 
 jobs:
   test-sharded:
