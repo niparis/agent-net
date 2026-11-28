@@ -491,7 +491,14 @@ func testWorkerLifecycleStartReplyStop(t *testing.T) {
 func TestWorkerUsageReachesTheWorkersView(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, shortSet, nil)
+	w := startWorkerNode(t, g, shortSet, func(c *Config) {
+		// The view reads the figures from the session report, and a report
+		// that only moves them waits for the activity interval (30 s in
+		// production). The first report can go out before the first stats
+		// read has the figures, so send the next report at once, as the Pi
+		// tests do.
+		c.testPushActivityEvery = 50 * time.Millisecond
+	})
 	w.register(t, newRepo(t, "shop"))
 	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1", Task: "say ok"})
 
