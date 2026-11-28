@@ -11,6 +11,7 @@ import (
 )
 
 func TestDifficultyJudgePickerUsesTheFixedListAndProtection(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("test-machine", "linux")
 	if err := s.SetNodeHello(node, "test-machine", "test"); err != nil {
@@ -64,6 +65,7 @@ func TestDifficultyJudgePickerUsesTheFixedListAndProtection(t *testing.T) {
 }
 
 func TestDifficultyJudgePickerNoCandidates(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("test-machine", "linux")
 	if err := s.SetNodeHello(node, "test-machine", "test"); err != nil {
@@ -83,6 +85,7 @@ func TestDifficultyJudgePickerNoCandidates(t *testing.T) {
 }
 
 func TestDifficultyJudgePickerChecksMachineAvailabilityAndLevel(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("test-machine", "linux")
 	if err := s.SetNodeHello(node, "test-machine", "test"); err != nil {

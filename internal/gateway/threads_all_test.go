@@ -23,6 +23,7 @@ func insertThreadPeer(t *testing.T, s *Store, node string, i int, at time.Time) 
 }
 
 func TestConversationsLiteListsEveryThreadWithoutBodies(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, alice, _ := conversationFixture(t, s)
 	base := c.t
@@ -84,6 +85,7 @@ func TestConversationsLiteListsEveryThreadWithoutBodies(t *testing.T) {
 }
 
 func TestConversationsVersionIsNotReusedByAnotherStore(t *testing.T) {
+	t.Parallel()
 	path := seededStorePath(t, "gw.db")
 	first, err := OpenStore(path)
 	if err != nil {
@@ -119,6 +121,7 @@ func TestConversationsVersionIsNotReusedByAnotherStore(t *testing.T) {
 }
 
 func TestConversationsLitePollIsNotModifiedWhileUnchanged(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, alice, _ := conversationFixture(t, s)
 	base := c.t

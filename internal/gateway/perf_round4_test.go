@@ -214,6 +214,7 @@ func previewFixture(t *testing.T) (*Gateway, string, *clock) {
 // ---- NodesInfo ----
 
 func TestNodesInfoSameAsBefore(t *testing.T) {
+	t.Parallel()
 	g, _, _ := previewFixture(t)
 	want, err := refNodesInfo(g)
 	if err != nil {
@@ -243,6 +244,7 @@ func TestNodesInfoSameAsBefore(t *testing.T) {
 }
 
 func TestNodesInfoPreviewFollowsItsInputsAtOnce(t *testing.T) {
+	t.Parallel()
 	g, node, c := previewFixture(t)
 	picks := func() (map[string]string, map[string]string) {
 		t.Helper()
@@ -317,6 +319,7 @@ func TestNodesInfoPreviewFollowsItsInputsAtOnce(t *testing.T) {
 }
 
 func TestNodesInfoPreviewFollowsRotationAndFailures(t *testing.T) {
+	t.Parallel()
 	g, node, _ := previewFixture(t)
 	if _, err := g.NodesInfo(); err != nil {
 		t.Fatal(err)
@@ -447,6 +450,7 @@ func refProjects(s *Store, name string) ([]protocol.ProjectView, error) {
 }
 
 func TestProjectsSameAsBefore(t *testing.T) {
+	t.Parallel()
 	s := agentsFixture(t)
 	// A project whose permissions are set, and two graph names that differ
 	// only by case: the second makes the permissions ambiguous.

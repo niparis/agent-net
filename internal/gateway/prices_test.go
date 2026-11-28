@@ -22,6 +22,7 @@ const openRouterFixture = `{"data":[
  {"id":"broken/model","pricing":{"prompt":"free","completion":"0.1"}}]}`
 
 func TestParseOpenRouterPrices(t *testing.T) {
+	t.Parallel()
 	list, err := parseOpenRouterPrices(strings.NewReader(openRouterFixture))
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +60,7 @@ func priceServer(t *testing.T, body string, status int) (*httptest.Server, *int)
 // A failed fetch keeps the old prices; a good one replaces them and rebuilds the
 // picker table, which reads them.
 func TestRefreshPricesKeepsTheLastGoodCopy(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	good, _ := priceServer(t, openRouterFixture, http.StatusOK)
@@ -99,6 +101,7 @@ func ftoa(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 // The tokens of a worker session are kept with its run, a task's cost is those
 // tokens at API prices, and a new price list changes the cost.
 func TestRunUsageIsKeptAndPricesTheTaskAndTheWorkerLog(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	s := r.s
 	if err := s.ReplacePrices([]protocol.ModelPrice{{ID: "anthropic/claude-opus-5.5", Prompt: 4e-6, Completion: 2e-5, CacheRead: 2e-7, CacheWrite: 5e-6}}); err != nil {
@@ -158,6 +161,7 @@ func TestRunUsageIsKeptAndPricesTheTaskAndTheWorkerLog(t *testing.T) {
 // A run whose daemon reported no usage by kind is priced from the tokens of its
 // stored notice, so the picker prices it without waiting for a restart.
 func TestRecordWorkerRunKeepsNoticeTokensWhenNoUsageWasReported(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	want := protocol.RunTokens{In: 100000, Out: 20000, CacheRead: 3e6}
 	body := "[agent-net worker notice]\nstatus: done\nworker: " + r.worker + " (claude, claude-opus-5-5:high), project demo on ha\nrun time: 1m\ntokens: 100000 in, 20000 out, 3000000 cache read\n"
@@ -176,6 +180,7 @@ func TestRecordWorkerRunKeepsNoticeTokensWhenNoUsageWasReported(t *testing.T) {
 }
 
 func TestRunCostOfAnUnlistedModelUsesTheMiddlePrice(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if _, _, known := s.RunCost("claude-opus-5-5", protocol.RunTokens{In: 1}); known {
 		t.Fatal("an empty price book must not know a cost")

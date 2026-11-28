@@ -14,6 +14,7 @@ import (
 // each source it already has: provider text, sandbox text, a harness end, a
 // timeout, a failed test or accept step, a brief defect, or nothing known.
 func TestWorkerRunStoresEachCauseSource(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		reason string
@@ -57,6 +58,7 @@ func TestWorkerRunStoresEachCauseSource(t *testing.T) {
 // provider text. Through worker.stopped it must record quota_auth, not
 // unknown (decision 0145).
 func TestCodexUsageLimitHandbackStoresQuotaCause(t *testing.T) {
+	t.Parallel()
 	a := newAgyGate(t)
 	worker, err := a.g.store.UpsertSession(a.node, protocol.SessionInfo{Harness: "codex", NativeID: "worker-limit", Model: "gpt-5.5",
 		Worker: &protocol.WorkerInfo{ID: "w_limit", Owner: a.owner, Project: "alpha"}})
@@ -88,6 +90,7 @@ func TestCodexUsageLimitHandbackStoresQuotaCause(t *testing.T) {
 // The cause is set on the real worker.stopped path from the frame's reason
 // and failure text.
 func TestWorkerStoppedFrameStoresItsCause(t *testing.T) {
+	t.Parallel()
 	a := newAgyGate(t)
 	a.fail(t, "gemini-3.8-flash-low", "provider returned HTTP 429 rate limit")
 	var cause string
@@ -101,6 +104,7 @@ func TestWorkerStoppedFrameStoresItsCause(t *testing.T) {
 
 // A known cause is kept: a later signal only fills an empty or unknown one.
 func TestAStoredCauseIsNotReplaced(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.RecordWorkerRun(protocol.WorkerRun{NodeID: "n", SessionID: "s_w", Harness: "claude", Model: "m",
 		Outcome: protocol.OutcomeFailed, Cause: protocol.CauseQuotaAuth}); err != nil {
@@ -121,6 +125,7 @@ func TestAStoredCauseIsNotReplaced(t *testing.T) {
 // A failed test step records a test failure on the worker's run and one
 // defect that was caught before release.
 func TestFailedTestStepStoresCauseAndCaughtDefect(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	r.finishRun(r.worker, r.a)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
@@ -146,6 +151,7 @@ func TestFailedTestStepStoresCauseAndCaughtDefect(t *testing.T) {
 
 // A failed accept step records a finding by the merger on the run.
 func TestFailedAcceptStepStoresItsCause(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	r.finishRun(r.worker, r.a)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
@@ -162,6 +168,7 @@ func TestFailedAcceptStepStoresItsCause(t *testing.T) {
 
 // An escaped defect is a severity 2 or higher find after release.
 func TestEscapedDefectIsRecorded(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	r.finishRun(r.worker, r.a)
 	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
@@ -179,6 +186,7 @@ func TestEscapedDefectIsRecorded(t *testing.T) {
 
 // A brief defect by its caller fills the run cause with brief_defect.
 func TestBriefDefectStoresItsCause(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -202,6 +210,7 @@ func TestBriefDefectStoresItsCause(t *testing.T) {
 
 // The cause reaches the worker list that agent_workers_find detail full reads.
 func TestWorkerListCarriesTheCause(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -227,6 +236,7 @@ func TestWorkerListCarriesTheCause(t *testing.T) {
 
 // The weekly view counts the causes of rework next to its rework columns.
 func TestWeeklyScoresCountCauses(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	at := time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC).Unix()
 	c.set(time.Unix(at, 0))

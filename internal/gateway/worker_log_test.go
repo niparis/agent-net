@@ -15,6 +15,7 @@ const (
 )
 
 func TestWorkerLogNewestRunningAndAssessment(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("test-machine", "linux")
 	start := testRunStartSecond
@@ -43,6 +44,7 @@ func TestWorkerLogNewestRunningAndAssessment(t *testing.T) {
 }
 
 func TestWorkerLogMatchesAssessmentToStartAndReadsNoticeFacts(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("test-machine", "linux")
 	sid, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "codex", NativeID: "continued", Worker: &protocol.WorkerInfo{ID: "w_test", StartedAt: testRunStartSecond}})
@@ -93,6 +95,7 @@ func TestWorkerLogMatchesAssessmentToStartAndReadsNoticeFacts(t *testing.T) {
 }
 
 func TestWorkerLogPickerNoteForChosenStart(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("test-machine", "linux")
 	sid, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "codex", NativeID: "picked", Worker: &protocol.WorkerInfo{ID: "w_test", StartedAt: testRunStartSecond}})
@@ -128,6 +131,7 @@ func TestWorkerLogPickerNoteForChosenStart(t *testing.T) {
 }
 
 func TestWorkerLogCaller(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	workerNode, _, _ := s.CreateNode("worker-machine", "linux")
 	callerNode, _, _ := s.CreateNode("caller-machine", "linux")
@@ -205,6 +209,7 @@ func TestWorkerLogCaller(t *testing.T) {
 // A brief defect is charged to the worker's caller, and the worker log shows
 // that count on the run without changing the worker's own data.
 func TestWorkerLogCountsBriefDefectsOfTheCaller(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("test-machine", "linux")
 	caller := ratingCaller(t, s, node, "caller", "gpt-6.1-sol")

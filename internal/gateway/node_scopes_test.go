@@ -14,6 +14,7 @@ func scopeSet(node, kind, over, note string) protocol.ScopeSetRequest {
 }
 
 func TestScopeSetRefusesUnknownKind(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	_, err := s.SetScope(scopeSet("demo", "approve", "all", ""), "owner", false)
 	if err == nil || !strings.Contains(err.Error(), "unknown scope kind") {
@@ -22,6 +23,7 @@ func TestScopeSetRefusesUnknownKind(t *testing.T) {
 }
 
 func TestScopeSetRefusesBadOver(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha"})
 	for _, over := range []string{"", "everything", "repo:", "repo: demo", "machine:demo", "team:nope", "repo:nope", "agent:nope"} {
@@ -40,6 +42,7 @@ func TestScopeSetRefusesBadOver(t *testing.T) {
 }
 
 func TestScopeWritesNeedOwner(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	for _, actor := range []string{"CTO (minor)", "agent"} {
 		if _, err := s.SetScope(scopeSet("demo", protocol.ScopeReview, "repo:demo", ""), actor, false); err == nil {
@@ -49,6 +52,7 @@ func TestScopeWritesNeedOwner(t *testing.T) {
 }
 
 func TestScopeSetAndRemoveReturnRows(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	row, err := s.SetScope(scopeSet("demo", protocol.ScopeReview, "repo:other", " reviews its consumer "), "cto", false)
 	want := protocol.Scope{Node: "demo", Kind: protocol.ScopeReview, Over: "repo:other", Note: "reviews its consumer", SetBy: "cto", SetAt: s.now().UnixNano()}
@@ -78,6 +82,7 @@ func TestScopeSetAndRemoveReturnRows(t *testing.T) {
 }
 
 func TestScopeGraphUndo(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	scope := scopeSet("demo", protocol.ScopeDeploy, "repo:other", "first")
 	if _, err := s.SetScope(scope, "owner", false); err != nil {

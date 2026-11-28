@@ -9,6 +9,7 @@ import (
 )
 
 func TestTrackRecordCountsAndMedian(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	now := s.now()
 	add := func(node, harness, model, outcome string, ago time.Duration, run time.Duration) {
@@ -55,6 +56,7 @@ func TestTrackRecordCountsAndMedian(t *testing.T) {
 // A stopped run is counted apart and never as a failure (a stop on request is
 // not the model's fault).
 func TestTrackRecordCountsStoppedApart(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	now := s.now()
 	add := func(outcome string, ago time.Duration) {
@@ -85,6 +87,7 @@ func TestTrackRecordCountsStoppedApart(t *testing.T) {
 }
 
 func TestTrackRecordKeepsThirtyDays(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	now := s.now()
 	old := protocol.WorkerRun{NodeID: "n1", SessionID: "s_old", Harness: "pi", Model: "terra",
@@ -105,6 +108,7 @@ func TestTrackRecordKeepsThirtyDays(t *testing.T) {
 }
 
 func TestPlaybookNotes(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.SetPlaybook("deepseek-v4.1-flash", "", "Ask for a checklist."); err != nil {
 		t.Fatal(err)
@@ -146,6 +150,7 @@ func TestPlaybookNotes(t *testing.T) {
 }
 
 func TestRecentWorkerFailuresExcludeStopsAndOldRuns(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	now := s.now()
 	for _, r := range []protocol.WorkerRun{
@@ -165,6 +170,7 @@ func TestRecentWorkerFailuresExcludeStopsAndOldRuns(t *testing.T) {
 
 // The track record sums the two rework counters per harness and model.
 func TestTrackRecordSumsReworkPerModel(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	now := s.now()
 	add := func(harness, model, outcome string, cont, fix int) {
@@ -199,6 +205,7 @@ func TestTrackRecordSumsReworkPerModel(t *testing.T) {
 }
 
 func TestWorkerRunStoresTouches(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	err := s.RecordWorkerRun(protocol.WorkerRun{NodeID: "node", Harness: "codex", Outcome: protocol.OutcomeComplete, Touches: []string{"db", "tests"}, DifficultyUsed: "hard"})
 	if err != nil {
@@ -214,6 +221,7 @@ func TestWorkerRunStoresTouches(t *testing.T) {
 }
 
 func TestTrackInfraIsNeutral(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	for _, run := range []protocol.WorkerRun{
 		{NodeID: "n", SessionID: "infra", Harness: "pi", Model: "m", Outcome: protocol.OutcomeInfra, EndedAt: s.now().Unix()},
@@ -250,6 +258,7 @@ func TestTrackInfraIsNeutral(t *testing.T) {
 }
 
 func TestTrackAuthBlockedWithoutFailurePenalty(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.RecordModelAuthFailure("n", "opencode", "p/m"); err != nil {
 		t.Fatal(err)

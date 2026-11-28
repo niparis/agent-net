@@ -33,6 +33,7 @@ func candidateNames(c []protocol.WorkerModelCandidate) []string {
 }
 
 func TestCandidatesLeaveOutModelsTheMachineDoesNotList(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	n, profiles := unavailableNode()
@@ -54,6 +55,7 @@ func TestCandidatesLeaveOutModelsTheMachineDoesNotList(t *testing.T) {
 }
 
 func TestCandidatesLeaveOutAModelThatFailedAtLaunchUntilTheNextInventory(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	n, profiles := unavailableNode()
@@ -77,6 +79,7 @@ func TestCandidatesLeaveOutAModelThatFailedAtLaunchUntilTheNextInventory(t *test
 }
 
 func TestModelUnavailableReportMarksTheModelAndTracksANewStart(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	if err := s.trackWorkerStart("q-old", "n-new", "s-owner", "demo", "opencode", protocol.WorkersSandboxed, []string{"tests pass"}); err != nil {

@@ -70,6 +70,7 @@ func hasLine(lines []string, part string) bool {
 }
 
 func TestLoopTickSendsThePromptToAnIdleSession(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	loopNode(t, s, c, b)
@@ -142,6 +143,7 @@ func TestLoopTickGivesTheChiefItsOwnOwnerLine(t *testing.T) {
 }
 
 func TestLoopPromptReplacesTheMiddleSentence(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	loopNode(t, s, c, b)
@@ -157,6 +159,7 @@ func TestLoopPromptReplacesTheMiddleSentence(t *testing.T) {
 }
 
 func TestLoopTickSkipsABusySession(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	loopNode(t, s, c, b)
@@ -193,6 +196,7 @@ func wakeUps(t *testing.T, s *Store) int {
 }
 
 func TestLoopTwoTicksWithNoProgressPauseAndOpenOneAsk(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	loopNode(t, s, c, b)
@@ -235,6 +239,7 @@ func TestLoopTwoTicksWithNoProgressPauseAndOpenOneAsk(t *testing.T) {
 }
 
 func TestLoopProgressKeepsTheLoopGoing(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	loopNode(t, s, c, b)
@@ -253,6 +258,7 @@ func TestLoopProgressKeepsTheLoopGoing(t *testing.T) {
 }
 
 func TestLoopAnnounceIsProgressAndLogsTheResult(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	logs := captureLog(s)
 	_, b := twoSessions(t, s)
@@ -281,6 +287,7 @@ func TestLoopAnnounceIsProgressAndLogsTheResult(t *testing.T) {
 }
 
 func TestLoopSharesTheDailyCapWithTheWakeRule(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	logs := captureLog(s)
 	_, b := twoSessions(t, s)
@@ -315,6 +322,7 @@ func TestLoopSharesTheDailyCapWithTheWakeRule(t *testing.T) {
 }
 
 func TestLoopTicksCountAsWakesForTheIdleCheckRule(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	loopNode(t, s, c, b)
@@ -327,6 +335,7 @@ func TestLoopTicksCountAsWakesForTheIdleCheckRule(t *testing.T) {
 }
 
 func TestLoopSkipsAnOfflinePiSession(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, err := s.CreateNode("hp", "linux")
 	if err != nil {
@@ -376,6 +385,7 @@ func TestLoopWakesAnOfflineSessionThroughTheWakePath(t *testing.T) {
 }
 
 func TestLoopSettingIsValidatedAndKeepsItsCase(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	setAutonomy(t, s, b, protocol.AutonomyOff)
@@ -405,6 +415,7 @@ func TestLoopSettingIsValidatedAndKeepsItsCase(t *testing.T) {
 }
 
 func TestNoLoopMeansNoWork(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if res := loopTicks(t, s); len(res) != 0 {
 		t.Fatalf("tick = %+v", res)
@@ -417,6 +428,7 @@ func TestNoLoopMeansNoWork(t *testing.T) {
 
 // The CTO reads the loop in the public graph read and in the session view.
 func TestLoopIsInTheGraphReadAndTheSessionView(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	loopNode(t, s, c, b)
@@ -447,6 +459,7 @@ func TestLoopIsInTheGraphReadAndTheSessionView(t *testing.T) {
 
 // The CTO sets a loop without a proposal: it is advice, not a rule.
 func TestCTOSetsALoopWithoutAProposal(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, b := twoSessions(t, s)
 	setAutonomy(t, s, b, protocol.AutonomyOff)
@@ -461,6 +474,7 @@ func TestCTOSetsALoopWithoutAProposal(t *testing.T) {
 }
 
 func TestLoopPromptStartsWithWhatChanged(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	loopNode(t, s, c, b)
@@ -505,6 +519,7 @@ func TestLoopPromptStartsWithWhatChanged(t *testing.T) {
 }
 
 func TestLoopOnChangeSkipsAQuietTick(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	loopNode(t, s, c, b)
@@ -557,6 +572,7 @@ func TestLoopOnChangeSkipsAQuietTick(t *testing.T) {
 }
 
 func TestLoopPlanFileIsNamedInThePrompt(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	loopNode(t, s, c, b)
@@ -580,6 +596,7 @@ func TestLoopPlanFileIsNamedInThePrompt(t *testing.T) {
 }
 
 func TestAgentNodeLoopWakesOnlyLeadSession(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, err := s.CreateNode("h1", "linux")
 	if err != nil {

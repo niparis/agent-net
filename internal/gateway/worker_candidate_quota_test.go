@@ -8,6 +8,7 @@ import (
 )
 
 func TestWorkerCandidateUnknownQuotaStaysCandidate(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	profiles := []protocol.WorkerProfile{{
@@ -42,6 +43,7 @@ func TestWorkerCandidateUnknownQuotaStaysCandidate(t *testing.T) {
 }
 
 func TestWorkerCandidateExhaustedQuotaExcluded(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	profiles := []protocol.WorkerProfile{{

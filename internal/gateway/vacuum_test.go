@@ -11,6 +11,7 @@ import (
 // VACUUM is expensive, so it runs only when deleted rows left more than a
 // fifth of the file free. A fresh database is left alone.
 func TestVacuumRunsOnlyAboveTheFreePageThreshold(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.db")
 	s, err := OpenStore(path)
 	if err != nil {
@@ -53,6 +54,7 @@ func TestVacuumRunsOnlyAboveTheFreePageThreshold(t *testing.T) {
 
 // A vacuum is tried at most once a week, however many free pages appear.
 func TestVacuumRunsAtMostWeekly(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.db")
 	s, err := OpenStore(path)
 	if err != nil {

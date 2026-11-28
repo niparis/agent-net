@@ -7,6 +7,7 @@ import (
 )
 
 func TestMergerRestorePreservesRoutingForUndo(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	original := protocol.MergerSetRequest{Project: "demo", NodeID: r.a, SessionID: r.sonnet}
 	if err := r.s.SetMerger(original, "cto"); err != nil {

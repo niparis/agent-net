@@ -8,6 +8,7 @@ import (
 )
 
 func TestJudgmentAddStoresCorrection(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	added, err := s.AddJudgment(protocol.JudgmentAddRequest{
 		Kind: protocol.StandingKindCorrection,
@@ -46,6 +47,7 @@ func TestJudgmentAddStoresCorrection(t *testing.T) {
 }
 
 func TestOwnerJudgmentsFind(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 
 	// Save an order, a rule, a correction, and an answer.

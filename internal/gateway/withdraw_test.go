@@ -24,6 +24,7 @@ func ctoSession(t *testing.T, s *Store, node string) string {
 }
 
 func TestWithdrawBySender(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeNotification,
@@ -50,6 +51,7 @@ func TestWithdrawBySender(t *testing.T) {
 }
 
 func TestWithdrawAnotherSenderIsRefused(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	third, err := s.UpsertSession(mustNode(t, s, b), protocol.SessionInfo{Harness: "pi", NativeID: "nc", Name: "carol"})
@@ -70,6 +72,7 @@ func TestWithdrawAnotherSenderIsRefused(t *testing.T) {
 }
 
 func TestWithdrawAfterDeliveryIsRefused(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	for _, state := range []string{protocol.StateDelivered, protocol.StateReplied, protocol.StateAcknowledged} {
@@ -100,6 +103,7 @@ func TestWithdrawAfterDeliveryIsRefused(t *testing.T) {
 }
 
 func TestOwnerAndCTOWithdrawAnyUndeliveredMessage(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	node := mustNode(t, s, a)
@@ -127,6 +131,7 @@ func TestOwnerAndCTOWithdrawAnyUndeliveredMessage(t *testing.T) {
 }
 
 func TestOwnerWithdrawsAllOlderThan(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	owner := ownerSession(t, s)
@@ -169,6 +174,7 @@ func TestOwnerWithdrawsAllOlderThan(t *testing.T) {
 }
 
 func TestWithdrawRemovesAnOriginalFromItsBatch(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	busyStatus(t, s, b, "busy")

@@ -10,6 +10,7 @@ import (
 )
 
 func TestMachineTokenRemovalAndRotation(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	id, old, _ := s.CreateNode("laptop", "linux")
 	sid, _ := s.UpsertSession(id, protocol.SessionInfo{Harness: "pi", NativeID: "test"})
@@ -50,6 +51,7 @@ func TestMachineTokenRemovalAndRotation(t *testing.T) {
 }
 
 func TestMachineTokenPendingReconnectConfirms(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	id, old, _ := s.CreateNode("laptop", "linux")
 	next := protocol.NewToken()
@@ -90,6 +92,7 @@ func TestMachineActionsRequireOwnerAndOnlineRotation(t *testing.T) {
 }
 
 func TestMachineRemovedSessionsCannotReappear(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	id, _, _ := s.CreateNode("laptop", "linux")
 	info := protocol.SessionInfo{Harness: "pi", NativeID: "test"}

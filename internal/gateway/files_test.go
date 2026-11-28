@@ -13,6 +13,7 @@ const filesTestSum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789
 // A message with files keeps its manifest in the store, so the receiving
 // daemon gets it with every delivery and a resend gets the same manifest.
 func TestMessageFilesStoredAndReturned(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	files := []protocol.FileEntry{
@@ -68,6 +69,7 @@ func nodeOfSession(t *testing.T, s *Store, session string) string {
 // The gateway checks the manifest again: a daemon cannot store a message that
 // breaks the limits of decision 0054.
 func TestMessageFilesRefusedOverLimits(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	big := []protocol.FileEntry{{ID: "f1", Name: "big.bin", Size: protocol.MaxFileBytes + 1, SHA256: filesTestSum}}
@@ -90,6 +92,7 @@ func TestMessageFilesRefusedOverLimits(t *testing.T) {
 // A daemon reports its Tailscale address in hello; the node list shows it so
 // a sending daemon can push files over Taildrop.
 func TestHelloRecordsTailscaleIP(t *testing.T) {
+	t.Parallel()
 	g, url := newTransferGateway(t, nil)
 	peer := enrollTransferPeer(t, g, url, "mac")
 	if _, err := transferCall(t, peer.ws, "hello", protocol.Hello{Version: "dev", Hostname: "mac", TailscaleIP: "100.101.102.103"}); err != nil {
@@ -132,6 +135,7 @@ func nodeTailscaleIP(t *testing.T, g *Gateway, id string) string {
 // xfer.find lets the receiver find a finished upload by the file's unique
 // name, so a sender that falls back from Taildrop needs no second message.
 func TestTransferFindByName(t *testing.T) {
+	t.Parallel()
 	g, url := newTransferGateway(t, nil)
 	sender := enrollTransferPeer(t, g, url, "sender")
 	receiver := enrollTransferPeer(t, g, url, "receiver")

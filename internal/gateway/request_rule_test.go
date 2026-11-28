@@ -9,6 +9,7 @@ import (
 )
 
 func TestRequestRulePrecedence(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, err := s.db.Exec(`UPDATE sessions SET repo_project=CASE id WHEN ? THEN 'consumer' ELSE 'provider' END WHERE id IN (?,?)`, a, a, b); err != nil {
@@ -33,6 +34,7 @@ func TestRequestRulePrecedence(t *testing.T) {
 }
 
 func TestRequestRuleHoldsAtStorage(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, err := s.db.Exec(`UPDATE sessions SET repo_project=CASE id WHEN ? THEN 'consumer' ELSE 'provider' END WHERE id IN (?,?)`, a, a, b); err != nil {
@@ -53,6 +55,7 @@ func TestRequestRuleHoldsAtStorage(t *testing.T) {
 }
 
 func TestHeldApprovalAndRejection(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"a", "A", "r", "R"} {
 		t.Run(action, func(t *testing.T) {
 			s, _ := newTestStore(t)
@@ -100,6 +103,7 @@ func TestHeldApprovalAndRejection(t *testing.T) {
 }
 
 func TestHeldRequestExpires(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, err := s.db.Exec(`UPDATE sessions SET repo_project='provider' WHERE id=?`, b); err != nil {
@@ -133,6 +137,7 @@ func TestHeldRequestExpires(t *testing.T) {
 }
 
 func TestDeclineIsRecordedWithReply(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, err := s.db.Exec(`UPDATE sessions SET repo_project='provider' WHERE id=?`, b); err != nil {
@@ -161,6 +166,7 @@ func TestDeclineIsRecordedWithReply(t *testing.T) {
 }
 
 func TestAlwaysDecisionPreservesDeploysEdge(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, _ := graphSessions(t, s, "provider")
 	if err := s.AddArchitect("advisor", "owner"); err != nil {

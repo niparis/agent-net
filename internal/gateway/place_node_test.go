@@ -10,6 +10,7 @@ import (
 // The Graph carries the same place the turn text builds: the team, its live
 // lead, the mode, the repo lead and every held back item with its level.
 func TestGraphNodePlaceMatchesTurnText(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	teamWrite(t, r.s, protocol.TeamWrite{Action: "mode", ID: "alpha", Mode: "absolute"})
 	teamWrite(t, r.s, protocol.TeamWrite{Action: "held_back", ID: "alpha", HeldBack: "deploy to production"})
@@ -78,6 +79,7 @@ func graphNodeByRef(t *testing.T, g protocol.Graph, ref protocol.GraphRef) proto
 // A lead pinned to a session with no title still names its Agent. The PLACE
 // block must never fall back to the internal session ID.
 func TestGraphPlaceTeamLeadNeverShowsSessionID(t *testing.T) {
+	t.Parallel()
 	r := newPlaceRig(t)
 	if _, err := r.s.db.Exec(`UPDATE sessions SET name='' WHERE id=?`, r.lead); err != nil {
 		t.Fatal(err)

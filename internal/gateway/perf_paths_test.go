@@ -10,6 +10,7 @@ import (
 // The preview counts running workers with a lean query. It must count the
 // same sessions as the full agent list.
 func TestOnlineWorkerCountsMatchAgents(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	owner, peer := twoSessions(t, s)
 	node, err := s.SessionNode(peer)

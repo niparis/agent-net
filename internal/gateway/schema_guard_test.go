@@ -28,6 +28,7 @@ func setSchemaVersion(t *testing.T, path string, version int) {
 }
 
 func TestOpenStoreAcceptsCurrentSchema(t *testing.T) {
+	t.Parallel()
 	path := seededStorePath(t, "gw.db")
 	s, err := OpenStore(path)
 	if err != nil {
@@ -40,6 +41,7 @@ func TestOpenStoreAcceptsCurrentSchema(t *testing.T) {
 }
 
 func TestOpenStoreRefusesNewerSchema(t *testing.T) {
+	t.Parallel()
 	path := seededStorePath(t, "gw.db")
 	newer := len(migrations) + 1
 	setSchemaVersion(t, path, newer)

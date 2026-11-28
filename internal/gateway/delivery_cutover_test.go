@@ -51,6 +51,7 @@ func TestDeliveryCutoverMigratesLegacyRows(t *testing.T) {
 	}
 }
 func TestDeliveryAdapterUndoAndRemoval(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("alpha", "owner"); err != nil {
 		t.Fatal(err)
@@ -85,6 +86,7 @@ func TestDeliveryAdapterUndoAndRemoval(t *testing.T) {
 }
 
 func TestDeliveryUnchartedSessionUsesNetwork(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, _ := graphSessions(t, s, "ghost")
 	if _, err := s.db.Exec(`UPDATE sessions SET graph_excluded=1 WHERE id=?`, ids["ghost"]); err != nil {
@@ -150,6 +152,7 @@ func TestDeliveryUnchartedSessionUsesNetwork(t *testing.T) {
 }
 
 func TestDeliveryExplicitNetworkDefaultTightensOverrides(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("alpha", "owner"); err != nil {
 		t.Fatal(err)
@@ -172,6 +175,7 @@ func TestDeliveryExplicitNetworkDefaultTightensOverrides(t *testing.T) {
 }
 
 func TestDeliveryAdapterRepairsInvalidMigratedValue(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("alpha", "owner"); err != nil {
 		t.Fatal(err)
@@ -189,6 +193,7 @@ func TestDeliveryAdapterRepairsInvalidMigratedValue(t *testing.T) {
 }
 
 func TestDeliveryAdaptersMatchMaturityFixtures(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../protocol/testdata/delivery-baseline.json")
 	if err != nil {
 		t.Fatal(err)
@@ -303,6 +308,7 @@ func TestDeliveryNodeSettingsFrameActorCompatibility(t *testing.T) {
 }
 
 func TestDeliveryCutoverIsIdempotentAndKeepsExistingValues(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	legacyNodeSetting(t, s, "alpha", "merge_authority", "ask")
 	legacyNodeSetting(t, s, "beta", "deploy_rule", "owner")
@@ -352,6 +358,7 @@ func TestDeliveryCutoverIsIdempotentAndKeepsExistingValues(t *testing.T) {
 }
 
 func TestDeliveryProfileProjectMatchesChartedMergeRule(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, _ := graphSessions(t, s, "repo")
 	if _, err := s.db.Exec(`INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by) VALUES('repo','repo','purpose','a node kept by its charter',1,'owner'); UPDATE sessions SET repo_project='',repo_root='',announced_project='repo' WHERE id=?`, ids["repo"]); err != nil {

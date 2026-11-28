@@ -9,6 +9,7 @@ import (
 )
 
 func TestStepContractSettingsLive(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	for _, step := range []string{"accept", "review", "test", "approve", "merge", "release", "deploy", "verify"} {
 		got := s.stepContract("alpha", step)
@@ -36,6 +37,7 @@ func TestStepContractSettingsLive(t *testing.T) {
 // Repo visibility is not stored, so a public project opts into a train with
 // its repo setting. Without that setting the per-change text stays.
 func TestStepContractCIMode(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	private := s.stepContract("alpha", "test")
 	if !strings.Contains(private, "Run the full changed packages and CI.") {
@@ -62,6 +64,7 @@ func TestStepContractCIMode(t *testing.T) {
 
 // Exercise the message writer, including its compact batch and reminder paths.
 func TestStepTaskContracts(t *testing.T) {
+	t.Parallel()
 	for _, batch := range []bool{false, true} {
 		r := newDeliveryRig(t)
 		if _, err := r.s.db.Exec(`UPDATE sessions SET online=0 WHERE id=?`, r.caller); err != nil {

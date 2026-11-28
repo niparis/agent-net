@@ -274,6 +274,7 @@ func TestGatewayProjectsLayoutSlowAndOfflineNodes(t *testing.T) {
 }
 
 func TestGatewayProjectsLayoutUnknownMachineFilter(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	idA, _, err := s.CreateNode("box-alpha", "linux")
 	if err != nil {

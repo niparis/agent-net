@@ -232,6 +232,7 @@ func transferDir(g *Gateway, id string) string {
 }
 
 func TestTransferUploadAndDownload(t *testing.T) {
+	t.Parallel()
 	g, url := newTransferGateway(t, nil)
 	sender := enrollTransferPeer(t, g, url, "sender")
 	receiver := enrollTransferPeer(t, g, url, "receiver")
@@ -276,6 +277,7 @@ func TestTransferUploadAndDownload(t *testing.T) {
 }
 
 func TestTransferResumeAfterDroppedConnection(t *testing.T) {
+	t.Parallel()
 	g, url := newTransferGateway(t, nil)
 	sender := enrollTransferPeer(t, g, url, "sender")
 	receiver := enrollTransferPeer(t, g, url, "receiver")
@@ -320,6 +322,7 @@ func TestTransferResumeAfterDroppedConnection(t *testing.T) {
 }
 
 func TestTransferBadPartChecksumRefused(t *testing.T) {
+	t.Parallel()
 	g, url := newTransferGateway(t, nil)
 	sender := enrollTransferPeer(t, g, url, "sender")
 	receiver := enrollTransferPeer(t, g, url, "receiver")
@@ -350,6 +353,7 @@ func TestTransferBadPartChecksumRefused(t *testing.T) {
 }
 
 func TestTransferWrongFinalHashRefused(t *testing.T) {
+	t.Parallel()
 	g, url := newTransferGateway(t, nil)
 	sender := enrollTransferPeer(t, g, url, "sender")
 	receiver := enrollTransferPeer(t, g, url, "receiver")
@@ -383,6 +387,7 @@ func TestTransferWrongFinalHashRefused(t *testing.T) {
 }
 
 func TestTransferLimitsRefused(t *testing.T) {
+	t.Parallel()
 	g, url := newTransferGateway(t, nil)
 	sender := enrollTransferPeer(t, g, url, "sender")
 	receiver := enrollTransferPeer(t, g, url, "receiver")
@@ -425,6 +430,7 @@ func TestTransferLimitsRefused(t *testing.T) {
 }
 
 func TestTransferExpiryDeletesParts(t *testing.T) {
+	t.Parallel()
 	clock := newTestClock()
 	g, url := newTransferGateway(t, clock)
 	sender := enrollTransferPeer(t, g, url, "sender")

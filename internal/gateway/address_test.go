@@ -6,6 +6,7 @@ import (
 )
 
 func TestAddressClassificationTable(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		ip       string
 		wantKind IPKind

@@ -41,6 +41,7 @@ func waitingDispatch(r *deliveryRig) {
 	r.g.flushStepTasks(r.caller)
 }
 func TestWaitingVerifyReminder(t *testing.T) {
+	t.Parallel()
 	r, c, ref := waitingRig(t)
 	reportWaiting(t, r, c, ref, "")
 	waitAt := waitingRecordedAt(t, r, c)
@@ -63,6 +64,7 @@ func TestWaitingVerifyReminder(t *testing.T) {
 	}
 }
 func TestWaitingNewEvidence(t *testing.T) {
+	t.Parallel()
 	r, c, ref := waitingRig(t)
 	reportWaiting(t, r, c, ref, "")
 	r.clk.advance(time.Hour)
@@ -76,6 +78,7 @@ func TestWaitingNewEvidence(t *testing.T) {
 	}
 }
 func TestWaitingUntil(t *testing.T) {
+	t.Parallel()
 	r, c, ref := waitingRig(t)
 	start := r.clk.t
 	reportWaiting(t, r, c, ref, start.Add(48*time.Hour).Format(time.RFC3339))
@@ -96,6 +99,7 @@ func TestWaitingUntil(t *testing.T) {
 	}
 }
 func TestWaitingNoStuck(t *testing.T) {
+	t.Parallel()
 	r, c, ref := waitingRig(t)
 	reportWaiting(t, r, c, ref, "")
 	r.clk.advance(13 * time.Hour)
@@ -106,6 +110,7 @@ func TestWaitingNoStuck(t *testing.T) {
 	}
 }
 func TestWaitingEligibility(t *testing.T) {
+	t.Parallel()
 	r, c, ref := waitingRig(t)
 	r.moveToAgent(r.sonnet, "peer")
 	_, err := r.report(r.a, protocol.StepReportRequest{SessionID: r.sonnet, ChangeID: c.ID, StepRef: ref, Result: "waiting", Commit: c.MergedCommit, Note: "event"})
@@ -117,6 +122,7 @@ func TestWaitingEligibility(t *testing.T) {
 	}
 }
 func TestWaitingDoesNotClaimOrRecordEvidence(t *testing.T) {
+	t.Parallel()
 	r, c, ref := waitingRig(t)
 	var before, after int
 	r.s.db.QueryRow("SELECT count(*) FROM delivery_evidence").Scan(&before)
@@ -133,6 +139,7 @@ func TestWaitingDoesNotClaimOrRecordEvidence(t *testing.T) {
 	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: c.ID, StepRef: ref, Commit: c.MergedCommit, Result: "pass"})
 }
 func TestWaitingChangesFind(t *testing.T) {
+	t.Parallel()
 	r, c, ref := waitingRig(t)
 	reportWaiting(t, r, c, ref, "")
 	listed := r.list(protocol.ChangeListRequest{State: protocol.ChangeListAny})
@@ -149,6 +156,7 @@ func TestWaitingChangesFind(t *testing.T) {
 }
 
 func TestWaitingOrdinaryReminderCadence(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	c := r.submit(r.a, r.workerSubmit("feature/wait-cadence", commitA)).Change.Change
 	r.g.dispatchStepTasks(context.Background())

@@ -121,6 +121,7 @@ func TestSkillArchiveIntakeTakesLargeSkillAndSkipsPastTheArchiveLimit(t *testing
 // A stored version over one part is served part by part to delivery. The
 // parts join to the bundle, and a version of one part is one answer.
 func TestSkillVersionServesLargeVersionInParts(t *testing.T) {
+	t.Parallel()
 	g, _ := archiveFixture(t)
 	dir := t.TempDir()
 	folder, hash := archiveLargeFolder(t, filepath.Join(dir, "large"))

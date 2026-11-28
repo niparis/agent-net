@@ -13,6 +13,7 @@ import (
 // recheck answers with a model that can run now, not the model it queued with
 // (decision 0162).
 func TestQueuedRecheckChoosesAgainThroughTheGate(t *testing.T) {
+	t.Parallel()
 	g, node, owner, _, c := setupFloorGateway(t)
 	quotas := &protocol.Quotas{
 		GeneratedAt: c.now().Unix(),

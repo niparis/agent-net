@@ -13,6 +13,7 @@ import (
 // looks: the worker_runs row and the caller's accept step task.
 
 func TestWorkerRunStoresStruggleCounts(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	st := &protocol.Struggle{Trace: "transcript", Failed: 4, Repeats: 1, Retries: 2, Exploration: 7, EnvErrors: 1,
 		Top: []string{"go test ./x x3 (3 failed)", "git status (1 failed)"}}
@@ -38,6 +39,7 @@ func TestWorkerRunStoresStruggleCounts(t *testing.T) {
 }
 
 func TestWorkerRunStruggleColumnsExist(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	for _, col := range []string{"struggle_failed", "struggle_repeats", "struggle_retries", "struggle_exploration",
 		"struggle_env", "struggle_top", "struggle_trace", "struggle_capped"} {
@@ -53,6 +55,7 @@ func TestWorkerRunStruggleColumnsExist(t *testing.T) {
 
 // TestAcceptTaskCarriesStruggleLine puts the line in the caller's accept task.
 func TestAcceptTaskCarriesStruggleLine(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -83,6 +86,7 @@ func TestAcceptTaskCarriesStruggleLine(t *testing.T) {
 // TestAcceptTaskStruggleFallsBackToTheRunRow covers a change recorded before
 // the origin carried the counts.
 func TestAcceptTaskStruggleFallsBackToTheRunRow(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -114,6 +118,7 @@ func TestAcceptTaskStruggleFallsBackToTheRunRow(t *testing.T) {
 // TestWorkerStoppedCarriesStruggleToTheRun covers the wire bridge: the
 // daemon's worker.stopped frame puts the counts in the run row.
 func TestWorkerStoppedCarriesStruggleToTheRun(t *testing.T) {
+	t.Parallel()
 	g, node := mcpGateway(t)
 	id, err := g.store.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "worker", Status: "busy", Worker: &protocol.WorkerInfo{ID: "w_test"}})
 	if err != nil {

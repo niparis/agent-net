@@ -93,6 +93,7 @@ func TestReviewOtherRoutes(t *testing.T) {
 }
 
 func TestReviewOAuthOneApprovalOneFamily(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -123,6 +124,7 @@ func TestReviewOAuthOneApprovalOneFamily(t *testing.T) {
 }
 
 func TestReviewPhoneTokenPurpose(t *testing.T) {
+	t.Parallel()
 	s, c, h, _ := phoneFixture(t)
 	owner, err := s.CreateApp("oauth owner", "owner_app", "oauth", "owner", nil)
 	if err != nil {
@@ -145,6 +147,7 @@ func TestReviewPhoneTokenPurpose(t *testing.T) {
 }
 
 func TestReviewRefreshRotationBudgetAndRetention(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -191,6 +194,7 @@ func TestReviewRefreshRotationBudgetAndRetention(t *testing.T) {
 }
 
 func TestReviewBadAuthorityCountsAndBans(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	g := &Gateway{store: s, opts: Options{PublicURL: "https://host.example:8443"}, limiter: ratelimit.New(ratelimit.Config{FailureLimit: 2, OAuth: ratelimit.Rate{Requests: 100, Per: time.Minute}}, c.now), logger: log.New(&bytes.Buffer{}, "", 0)}
 	h := g.AppsHandler()
@@ -220,6 +224,7 @@ func TestReviewBadAuthorityCountsAndBans(t *testing.T) {
 }
 
 func TestReviewOAuthLogsClientAddress(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	var logs bytes.Buffer
 	g := &Gateway{store: s, opts: Options{PublicURL: "https://gateway.example"}, logger: log.New(&logs, "", 0), limiter: ratelimit.New(ratelimit.Config{OAuth: ratelimit.Rate{Requests: 100, Per: time.Minute}}, c.now)}
@@ -256,6 +261,7 @@ func TestReviewOAuthLogsClientAddress(t *testing.T) {
 }
 
 func TestReviewExpiredOAuthCodeCannotBeReminted(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -299,6 +305,7 @@ func TestReviewTokenPurposeMigration(t *testing.T) {
 }
 
 func TestReviewDefaultPortAuthority(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		base, host, origin string
 		want               bool
@@ -318,6 +325,7 @@ func TestReviewDefaultPortAuthority(t *testing.T) {
 	}
 }
 func TestReviewBadHostUsesAddressRate(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	g := &Gateway{store: s, opts: Options{PublicURL: "https://host.example"}, limiter: ratelimit.New(ratelimit.Config{FailureLimit: 100, OAuth: ratelimit.Rate{Requests: 1, Per: time.Minute}}, c.now), logger: log.New(&bytes.Buffer{}, "", 0)}
 	h := g.AppsHandler()
@@ -349,6 +357,7 @@ func TestReviewPublicURLFlagNeedsSwitch(t *testing.T) {
 }
 
 func TestReviewLegacyMultipleCodesOneFamily(t *testing.T) {
+	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))

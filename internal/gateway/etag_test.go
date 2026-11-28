@@ -31,6 +31,7 @@ func etagCall[T any](t *testing.T, g *Gateway, node, typ string, req any) T {
 // seconds. The rows the TUI draws do not change, so the list is NotModified by
 // ETag, though its topic version moved. A change the TUI draws gives rows.
 func TestAgentsETagSurvivesHeartbeatsButNotRealChanges(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.db.Exec(`UPDATE sessions SET online=1, last_seen=?, status='idle'`, int64(6000*60+10)*1e9); err != nil {
 		t.Fatal(err)
@@ -84,6 +85,7 @@ func TestAgentsETagSurvivesHeartbeatsButNotRealChanges(t *testing.T) {
 // NotModified. The TUI draws activity as minutes and hours, so an online row
 // keeps the minute, as last_seen does. A move to the next minute is a change.
 func TestAgentsETagSurvivesActivityInsideAMinute(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	base := int64(6000 * 60)
 	if _, err := r.s.db.Exec(`UPDATE sessions SET online=1, last_seen=?, last_active=?, status='idle'`, (base+10)*1e9, (base+10)*1e9); err != nil {
@@ -112,6 +114,7 @@ func TestAgentsETagSurvivesActivityInsideAMinute(t *testing.T) {
 // The lite rows keep the difficulty line of a worker and leave out the judge's
 // long text, which only the worker log shows.
 func TestLiteAgentsDropWorkerAssessmentText(t *testing.T) {
+	t.Parallel()
 	full := &protocol.WorkerAssessment{Reasoning: 3, D: 3.4, Label: "hard", PickerLabel: "hard", Reasons: map[string]string{"scope": "long text"},
 		PickerNote: "long note", JudgeModel: "m", JudgeHarness: "h", RulesVersion: "v", Bottleneck: "b"}
 	agents := []protocol.AgentView{{SessionID: "s_1", Worker: &protocol.WorkerInfo{Assessment: full}}}
@@ -126,6 +129,7 @@ func TestLiteAgentsDropWorkerAssessmentText(t *testing.T) {
 }
 
 func TestNodesETagAndBrief(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.db.Exec(`UPDATE nodes SET seen_at=1000000000`); err != nil {
 		t.Fatal(err)
@@ -159,6 +163,7 @@ func TestNodesETagAndBrief(t *testing.T) {
 // A message or an event moves the changes topic, because the TUI feed rides on
 // it, but it does not change the change list. The list is NotModified by ETag.
 func TestChangeListETagSurvivesMessagesButNotChanges(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("b1", commitA)).Change.Change.ID
 	q := protocol.ChangeListRequest{Lite: true, WantETag: true}

@@ -32,6 +32,7 @@ func TestSessionLifecycleMigrationReplay(t *testing.T) {
 }
 
 func TestSessionLifecycleRejectsInactiveContextAtomically(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("fixture", "linux")
 	if err != nil {
@@ -89,6 +90,7 @@ func TestSessionLifecycleRejectsInactiveContextAtomically(t *testing.T) {
 }
 
 func TestSessionLifecycleUsesPersistedCutoverGate(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("fixture", "linux")
 	if err != nil {

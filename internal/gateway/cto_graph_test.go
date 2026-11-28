@@ -7,6 +7,7 @@ import (
 )
 
 func TestCTOGraphClass(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, err := s.db.Exec(`UPDATE sessions SET repo_project=CASE id WHEN ? THEN 'app' ELSE 'ops' END WHERE id IN (?,?)`, a, a, b); err != nil {
@@ -95,6 +96,7 @@ func ctoGraphFixture(t *testing.T) (*Store, map[string]string, string, string) {
 }
 
 func TestGraphViewHasTheFixedCTONode(t *testing.T) {
+	t.Parallel()
 	s, _, _, _ := ctoGraphFixture(t)
 	view, err := s.GraphView("", protocol.GraphHistoryPerNode)
 	if err != nil {
@@ -121,6 +123,7 @@ func TestGraphViewHasTheFixedCTONode(t *testing.T) {
 }
 
 func TestGraphEdgeToCTOCarriesItsRequestRule(t *testing.T) {
+	t.Parallel()
 	s, ids, _, cto := ctoGraphFixture(t)
 	if err := s.SetEdge(protocol.Edge{From: "cogforge", To: protocol.CTONodeName, Kind: "depends", Rule: "ask"}, "owner"); err != nil {
 		t.Fatal(err)
@@ -148,6 +151,7 @@ func TestGraphEdgeToCTOCarriesItsRequestRule(t *testing.T) {
 }
 
 func TestFeedEventCarriesOwnerApprovalOfACTOSend(t *testing.T) {
+	t.Parallel()
 	s, ids, _, cto := ctoGraphFixture(t)
 	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: cto, Recipient: ids["cogforge"], Type: protocol.TypeRequest,
 		Body: "the owner's words", FromCTO: true, OwnerApproved: true}); err != nil {
@@ -182,6 +186,7 @@ func TestFeedEventCarriesOwnerApprovalOfACTOSend(t *testing.T) {
 }
 
 func TestGraphTalkCountsTheCTONodeAndMarksOnlyApprovedSendsAsVoice(t *testing.T) {
+	t.Parallel()
 	s, ids, _, cto := ctoGraphFixture(t)
 	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: cto, Recipient: ids["cogforge"], Type: protocol.TypeRequest,
 		Body: "approved", FromCTO: true, OwnerApproved: true}); err != nil {

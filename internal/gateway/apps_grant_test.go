@@ -109,6 +109,7 @@ func TestAppGrantRefusals(t *testing.T) {
 }
 
 func TestMCPServerGrantNames(t *testing.T) {
+	t.Parallel()
 	if got := protocol.MCPServerGrant("ingest-forge"); got != "mcp server ingest-forge" {
 		t.Fatal(got)
 	}

@@ -7,6 +7,7 @@ import (
 )
 
 func TestCleanWorktreeSessions(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n1, _, _ := s.CreateNode("h1", "linux")
 	n2, _, _ := s.CreateNode("h2", "linux")

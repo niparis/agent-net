@@ -11,6 +11,7 @@ import (
 // The lists of all servers together stay under the answer limit: servers past
 // it are named with the reason, in order, and the earlier ones keep their items.
 func TestCapServerItemsKeepsAnswerUnderLimit(t *testing.T) {
+	t.Parallel()
 	items := func(n int) json.RawMessage { return json.RawMessage(`["` + strings.Repeat("x", n) + `"]`) }
 	out := []protocol.MCPServerItems{
 		{Server: "a", Items: items(400)},

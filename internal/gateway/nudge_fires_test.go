@@ -48,6 +48,7 @@ func oneFire(t *testing.T, s *Store, kind string) fireRow {
 }
 
 func TestNudgeFireRecordedForEveryKind(t *testing.T) {
+	t.Parallel()
 	t.Run("idle_check", func(t *testing.T) {
 		s, c := newTestStore(t)
 		a, b := twoSessions(t, s)
@@ -224,6 +225,7 @@ func idleCheckFire(t *testing.T, s *Store, c *clock) (a, b string, fire fireRow)
 }
 
 func TestNudgeFollowedByToolCallAnnounceAndMessage(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		work func(t *testing.T, s *Store, c *clock, a, b string)
@@ -268,6 +270,7 @@ func TestNudgeFollowedByToolCallAnnounceAndMessage(t *testing.T) {
 }
 
 func TestNudgeAckDoesNotCountAsWork(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b, _ := idleCheckFire(t, s, c)
 	c.advance(5 * time.Minute)
@@ -288,6 +291,7 @@ func TestNudgeAckDoesNotCountAsWork(t *testing.T) {
 }
 
 func TestNudgeReplyAfterWindowDoesNotCount(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b, _ := idleCheckFire(t, s, c)
 	c.advance(31 * time.Minute)
@@ -304,6 +308,7 @@ func TestNudgeReplyAfterWindowDoesNotCount(t *testing.T) {
 }
 
 func TestNudgeStatsAggregatePerKindAgentAndTeam(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	carol := thirdSession(t, s)
@@ -385,6 +390,7 @@ func TestNudgeStatsAggregatePerKindAgentAndTeam(t *testing.T) {
 }
 
 func TestNudgeBatchedEnvelopeWritesARowPerPart(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	// Two open requests make two reminders, each its own nudge.

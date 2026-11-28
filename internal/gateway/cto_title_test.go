@@ -12,6 +12,7 @@ import (
 )
 
 func TestCTOTitleRoutes(t *testing.T) {
+	t.Parallel()
 	gw, err := New(Options{DataDir: seededDataDir(t)})
 	if err != nil {
 		t.Fatal(err)

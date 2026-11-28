@@ -33,6 +33,7 @@ type botTokenTransport struct {
 }
 
 func TestBotToolReadsAndIsolation(t *testing.T) {
+	t.Parallel()
 	g, _, token, _ := botFixture(t)
 	local, _ := twoSessions(t, g.store)
 	node, err := g.store.SessionNode(local)
@@ -181,6 +182,7 @@ func TestBotDeliveryNoteAndUnreadRetention(t *testing.T) {
 }
 
 func TestAppsMCPSessionBoundToApp(t *testing.T) {
+	t.Parallel()
 	g, _, token, _ := botFixture(t)
 	other, err := g.store.CreateApp("other bot", "bot", "", "", nil)
 	if err != nil {
@@ -223,6 +225,7 @@ func TestAppsMCPSessionBoundToApp(t *testing.T) {
 }
 
 func TestBotSessionSurvivesGatewayRestartAndRevocation(t *testing.T) {
+	t.Parallel()
 	g, app, _, clock := botFixture(t)
 	sid, err := g.store.touchBot(app)
 	if err != nil {
@@ -253,6 +256,7 @@ func TestBotSessionSurvivesGatewayRestartAndRevocation(t *testing.T) {
 }
 
 func TestAppsConnectionLogDoesNotContainToken(t *testing.T) {
+	t.Parallel()
 	g, app, token, _ := botFixture(t)
 	var logs bytes.Buffer
 	g.logger = log.New(&logs, "", 0)
@@ -279,6 +283,7 @@ func TestAppsConnectionLogDoesNotContainToken(t *testing.T) {
 }
 
 func TestBotCannotRestartEndedWorker(t *testing.T) {
+	t.Parallel()
 	g, app, _, _ := botFixture(t)
 	owner, _ := twoSessions(t, g.store)
 	node, err := g.store.SessionNode(owner)
@@ -356,6 +361,7 @@ func botCall(t *testing.T, s *mcp.ClientSession, name string, args any) map[stri
 }
 
 func TestAppsAuthenticationAndTools(t *testing.T) {
+	t.Parallel()
 	g, app, token, c := botFixture(t)
 	lookups := 0
 	h := appsAuthenticate("https://apps.example.test", func(raw string, now time.Time) (App, error) {
@@ -448,6 +454,7 @@ func TestAppsAuthenticationAndTools(t *testing.T) {
 }
 
 func TestBotMessagesAndSessions(t *testing.T) {
+	t.Parallel()
 	g, _, token, c := botFixture(t)
 	local, _ := twoSessions(t, g.store)
 	srv := httptest.NewServer(testAppsHandler(g))
@@ -531,6 +538,7 @@ func TestBotMessagesAndSessions(t *testing.T) {
 }
 
 func TestAppsRateBanAndBody(t *testing.T) {
+	t.Parallel()
 	g, _, token, _ := botFixture(t)
 	h := testAppsHandler(g)
 	request := func(addr, token, body string) *httptest.ResponseRecorder {
@@ -565,6 +573,7 @@ func TestAppsRateBanAndBody(t *testing.T) {
 }
 
 func TestAppsBotRateLimits(t *testing.T) {
+	t.Parallel()
 	g, _, token, _ := botFixture(t)
 	srv := httptest.NewServer(testAppsHandler(g))
 	defer srv.Close()
@@ -581,6 +590,7 @@ func TestAppsBotRateLimits(t *testing.T) {
 }
 
 func TestAppsBotMessageRateLimit(t *testing.T) {
+	t.Parallel()
 	g, _, token, _ := botFixture(t)
 	srv := httptest.NewServer(testAppsHandler(g))
 	defer srv.Close()

@@ -29,6 +29,7 @@ const (
 // failed with "duplicate column name"). New migrations go at the end only.
 // testdata/migrations.lock holds one hash per migration, in order.
 func TestMigrationsAreAppendOnly(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(migrationsLockPath)
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +63,7 @@ func TestMigrationsAreAppendOnly(t *testing.T) {
 // a shipped line and regenerated the lock would pass it. Comparing with the
 // default branch closes that gap: the lock on disk may only append to it.
 func TestMigrationsLockExtendsBase(t *testing.T) {
+	t.Parallel()
 	skip, err := checkLockFile("../..", migrationsLockBaseRef, migrationsLockRepoPath)
 	if skip != "" {
 		t.Skip(skip)
@@ -72,6 +74,7 @@ func TestMigrationsLockExtendsBase(t *testing.T) {
 }
 
 func TestMigrationsLockRefusesMovedMigration(t *testing.T) {
+	t.Parallel()
 	dir := newLockRepo(t, "A", "B", "C")
 	writeLockInTree(t, dir, "A", "X", "B", "C")
 	skip, err := checkLockFile(dir, "main", migrationsLockRepoPath)
@@ -84,6 +87,7 @@ func TestMigrationsLockRefusesMovedMigration(t *testing.T) {
 }
 
 func TestMigrationsLockAcceptsAppendedMigration(t *testing.T) {
+	t.Parallel()
 	dir := newLockRepo(t, "A", "B", "C")
 	writeLockInTree(t, dir, "A", "B", "C", "X")
 	skip, err := checkLockFile(dir, "main", migrationsLockRepoPath)
@@ -96,6 +100,7 @@ func TestMigrationsLockAcceptsAppendedMigration(t *testing.T) {
 }
 
 func TestMigrationsLockUpdateRefusesMovedMigration(t *testing.T) {
+	t.Parallel()
 	dir := newLockRepo(t, "A", "B", "C")
 	if err := writeLockFile(dir, "main", migrationsLockRepoPath, []string{"A", "X", "B", "C"}); err == nil {
 		t.Fatal("-update-migrations-lock wrote a lock that inserts a line before shipped lines; want it refused")

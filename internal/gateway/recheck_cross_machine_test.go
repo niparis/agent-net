@@ -51,6 +51,7 @@ func twoMachineRecheck(t *testing.T) (*Gateway, *nodeConn, *nodeConn, string) {
 // it leaves the queue on machine B. The gateway checks the tracked start it
 // sent to B, not that the owner session is local there (decision 0162).
 func TestQueuedRecheckAllowsAnOwnerOnAnotherMachine(t *testing.T) {
+	t.Parallel()
 	g, _, ncB, ownerA := twoMachineRecheck(t)
 	if err := g.store.TrackWorkerStart("q_cross", ncB.id, ownerA, "alpha", "opencode", ""); err != nil {
 		t.Fatal(err)
@@ -80,6 +81,7 @@ func TestQueuedRecheckAllowsAnOwnerOnAnotherMachine(t *testing.T) {
 // A machine cannot recheck a start the gateway did not send it: the tracked
 // start names the machine and the owner, and both must match.
 func TestQueuedRecheckRefusesAStartTheGatewayDidNotSend(t *testing.T) {
+	t.Parallel()
 	g, ncA, ncB, ownerA := twoMachineRecheck(t)
 	ownerB, err := g.store.UpsertSession(ncB.id, protocol.SessionInfo{Harness: "pi", NativeID: "caller-b"})
 	if err != nil {

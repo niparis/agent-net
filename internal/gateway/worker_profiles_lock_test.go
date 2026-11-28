@@ -16,6 +16,7 @@ import (
 // a failing run waits. It is long because a race build runs an edit in about
 // 0.1 s, and a loaded machine can be slower than that.
 func TestWorkerProfileEditsDoNotWaitOnStoredMessages(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	disableInboxLimit(t, s)

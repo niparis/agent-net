@@ -11,6 +11,7 @@ import (
 // clock takes its lock in set and advance, so a test that assigns the field
 // directly brings the data race back.
 func TestTestsMoveTheClockOnlyThroughSetAndAdvance(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)

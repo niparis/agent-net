@@ -9,6 +9,7 @@ import (
 )
 
 func TestQualityPreviewPaceClause(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ note, want string }{
 		{"codex 5% ahead of pace (weekly, 40% used at 35% elapsed)", "codex 5% ahead of pace"},
 		{"codex on pace (weekly, 40% used at 40% elapsed)", ""},
@@ -21,6 +22,7 @@ func TestQualityPreviewPaceClause(t *testing.T) {
 }
 
 func TestQualityPreviewMatchesStartAndPreservesStoredRotation(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	node := &protocol.NodeView{Hostname: "box", Harnesses: []protocol.HarnessInfo{{Name: "codex", SignedIn: "yes"}}}

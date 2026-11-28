@@ -11,6 +11,7 @@ import (
 // The ranker and the gate read one exhaustion test. A model the gate would
 // refuse is not the ranker's choice, even when no other candidate is allowed.
 func TestRankerAndGateAgreeOnAnExhaustedProvider(t *testing.T) {
+	t.Parallel()
 	exhausted := protocol.WorkerModelCandidate{Name: "go", Harness: "opencode", Model: "opencode-go/deepseek-v4.1-flash"}
 	fresh := protocol.WorkerModelCandidate{Name: "fresh", Harness: "opencode", Model: "fresh/unscored"}
 	quotas := &protocol.Quotas{Providers: []protocol.QuotaProvider{{

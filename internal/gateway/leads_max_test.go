@@ -8,6 +8,7 @@ import (
 )
 
 func TestMaxAgentsSettingAndCount(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	change := SettingsChange{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`1`)}
 	if _, err := s.WriteSettings([]SettingsChange{change}, "owner", "limit"); err != nil {
@@ -34,6 +35,7 @@ func TestMaxAgentsSettingAndCount(t *testing.T) {
 }
 
 func TestLeadSetRepoAndTeam(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
 	team := protocol.GraphRef{Kind: "team", ID: "alpha"}
@@ -68,6 +70,7 @@ func TestLeadSetRepoAndTeam(t *testing.T) {
 }
 
 func TestLeadAndMaxSessionViews(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var sid string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&sid); err != nil {
@@ -95,6 +98,7 @@ func TestLeadAndMaxSessionViews(t *testing.T) {
 }
 
 func TestLeadAgentCannotBeTombstoned(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	if err := s.AddArchitect("helper", "owner"); err != nil {
 		t.Fatal(err)
@@ -113,6 +117,7 @@ func TestLeadAgentCannotBeTombstoned(t *testing.T) {
 }
 
 func TestSessionLeadSetRepo(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var sid string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&sid); err != nil {
@@ -130,6 +135,7 @@ func TestSessionLeadSetRepo(t *testing.T) {
 }
 
 func TestSessionLeadRoutingAndViews(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var first, node, outsider string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&first, &node); err != nil {

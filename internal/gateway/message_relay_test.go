@@ -11,6 +11,7 @@ import (
 )
 
 func TestMessageRelayExpiryAndUnknown(t *testing.T) {
+	t.Parallel()
 	s, clock := newTestStore(t)
 	clock.set(time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC))
 	a, b := twoSessions(t, s)

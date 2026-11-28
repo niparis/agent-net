@@ -73,6 +73,7 @@ func readCachedSetting(s *Store, cacheKey string, keys []string, setting string)
 // A read must not wait for a write, nor for the other reads. This holds the
 // writer connection (a long transaction would do the same) and reads.
 func TestPoolReadsDoNotWaitForTheWriterConnection(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if s.db.r.Load() == nil {
 		t.Skip("the read pool is off")
@@ -103,6 +104,7 @@ func TestPoolReadsDoNotWaitForTheWriterConnection(t *testing.T) {
 // A write goes to the writer: it waits for the writer connection, and a
 // statement that is not a plain read never runs on a pool connection.
 func TestPoolWritesAndTransactionsRunOnTheWriter(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	r := s.db.r.Load()
 	if r == nil {
@@ -156,6 +158,7 @@ func TestReadPoolOffRunsEverythingOnTheWriter(t *testing.T) {
 
 // The pool has min(readPoolMax, GOMAXPROCS) connections and at least one.
 func TestReadPoolSize(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	r := s.db.r.Load()
 	if r == nil {
@@ -173,6 +176,7 @@ func TestReadPoolSize(t *testing.T) {
 // commits. A cached read loads while the writer's transaction is open and so
 // gets the old data; the commit must move the stamp, or the old data stays.
 func TestCachedReadIsFreshAfterACommitThatRanDuringItsLoad(t *testing.T) {
+	t.Parallel()
 	for _, keys := range [][]string{{"gateway_state"}, {"gateway_state.value"}, nil} {
 		name := "any write"
 		if len(keys) > 0 {
@@ -208,6 +212,7 @@ func TestCachedReadIsFreshAfterACommitThatRanDuringItsLoad(t *testing.T) {
 
 // A rolled back transaction leaves the cached value in place.
 func TestCachedReadIsKeptAcrossARolledBackTransaction(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	setOwnerSetting(t, s.db, "k", "v1")
 	loads := 0
@@ -241,6 +246,7 @@ func TestCachedReadIsKeptAcrossARolledBackTransaction(t *testing.T) {
 // not, must give that value or a newer one. A value from before the write is
 // the stale read.
 func TestPoolReadsAfterAWriteSeeItWhileReadersRun(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if s.db.r.Load() == nil {
 		t.Skip("the read pool is off")

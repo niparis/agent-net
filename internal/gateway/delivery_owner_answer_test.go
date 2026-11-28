@@ -25,6 +25,7 @@ func ownerSessionOn(t *testing.T, s *Store, node string) string {
 // An owner merge approval reaches the chief as a request that ends with the
 // CTO call that completes it on the owner's quoted words (decision 0196).
 func TestOwnerApprovalRequestNamesDeliveryOwnerAnswer(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	chief, err := r.s.UpsertSession(r.a, protocol.SessionInfo{Harness: "claude", NativeID: "chief", Name: "chief"})
 	if err != nil {
@@ -61,6 +62,7 @@ func TestOwnerApprovalRequestNamesDeliveryOwnerAnswer(t *testing.T) {
 // The CTO completes an owner merge approval on the owner's quoted words. The
 // evidence records the owner, no Desk item is stored, and the approval passes.
 func TestDeliveryOwnerAnswerCompletesAnOwnerApproval(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}}, "owner", "test"); err != nil {
 		t.Fatal(err)
@@ -90,6 +92,7 @@ func TestDeliveryOwnerAnswerCompletesAnOwnerApproval(t *testing.T) {
 // Without verified owner words, an @owner step is still refused, so the
 // existing writer approval rule keeps its force.
 func TestDeliveryOwnerAnswerNeedsVerifiedOwnerWords(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}}, "owner", "test"); err != nil {
 		t.Fatal(err)

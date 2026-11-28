@@ -218,6 +218,7 @@ func TestWakeNodeOwnedTaskLeavesOfflineSessionsAsleep(t *testing.T) {
 }
 
 func TestWakeBackoffAndExpiry(t *testing.T) {
+	t.Parallel()
 	s, clock := newTestStore(t)
 	from, to := twoSessions(t, s)
 	m, _, err := send(s, from, to, "wake-expiry", "")
@@ -245,6 +246,7 @@ func TestWakeBackoffAndExpiry(t *testing.T) {
 }
 
 func TestWakeRebindRequiresActiveClaim(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("host", "linux")
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 )
 
 func TestAgentCharterMigrationReopen(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.db")
 	for i := 0; i < 2; i++ {
 		s, err := OpenStore(path)
@@ -33,6 +34,7 @@ func TestAgentCharterMigrationReopen(t *testing.T) {
 }
 
 func TestAgentCharterHistory(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	historyRows := func() int {
 		var n int

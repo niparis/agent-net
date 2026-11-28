@@ -8,6 +8,7 @@ import (
 )
 
 func TestPendingRequests(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "request", IdempotencyKey: "request", Type: protocol.TypeRequest})
@@ -59,6 +60,7 @@ func TestPendingRequests(t *testing.T) {
 }
 
 func TestPendingStallCountOncePerIdlePeriod(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, err := s.db.Exec(`UPDATE sessions SET status='idle', last_active=? WHERE id IN (?, ?)`, c.t.UnixNano(), a, b); err != nil {
@@ -86,6 +88,7 @@ func TestPendingStallCountOncePerIdlePeriod(t *testing.T) {
 // A pending outgoing request describes a current wait, not every unanswered
 // request in the retained message history.
 func TestPendingWaitClearsOnProgress(t *testing.T) {
+	t.Parallel()
 	for _, event := range []string{"busy", "busy then idle", "activity on status update", "send notification", "send request", "send reply", "peer reply in another conversation", "peer ended", "peer archived"} {
 		t.Run(event, func(t *testing.T) {
 			s, c := newTestStore(t)
@@ -184,6 +187,7 @@ func TestPendingWaitClearsOnProgress(t *testing.T) {
 }
 
 func TestPendingWaitSurvivesUnrelatedReplyAndDisconnect(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	// An older reply from the awaited peer must not answer a newer request.

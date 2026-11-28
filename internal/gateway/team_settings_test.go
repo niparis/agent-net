@@ -7,6 +7,7 @@ import (
 )
 
 func TestTeamWriteCharterShapeSetsWorkModeAndAsksTo(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "forge", Name: "Forge", Purpose: "Shared work"})
 	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "forge", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})

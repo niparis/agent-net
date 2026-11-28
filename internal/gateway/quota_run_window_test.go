@@ -88,6 +88,7 @@ func (a agyGate) fail(t *testing.T, model, failure string) {
 // A run that reports the Argon window out of quota blocks that window only.
 // Flash keeps its allowance, and the refusal names the window.
 func TestAgyRunBlockOnArgonWindowLeavesFlash(t *testing.T) {
+	t.Parallel()
 	a := newAgyGate(t)
 	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Quotas: agyLiveReading(a.clock.now().Add(-10*time.Minute), 99)})
 	a.fail(t, "gemini-4-argon-high", agyAccountFailure)
@@ -104,6 +105,7 @@ func TestAgyRunBlockOnArgonWindowLeavesFlash(t *testing.T) {
 // A run on a model that no window of its provider serves blocks the whole
 // provider, as before.
 func TestAgyRunBlockWithoutMatchingWindowBlocksAgy(t *testing.T) {
+	t.Parallel()
 	a := newAgyGate(t)
 	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Quotas: agyLiveReading(a.clock.now().Add(-10*time.Minute), 40)})
 	a.fail(t, "mystery-model", agyAccountFailure)
@@ -121,6 +123,7 @@ func TestAgyRunBlockWithoutMatchingWindowBlocksAgy(t *testing.T) {
 // A reading made after the run's failure that shows the window with allowance
 // left wins over the run's report. A reading from before the failure does not.
 func TestAgyRunBlockEndsWhenFresherReadingShowsWindowOpen(t *testing.T) {
+	t.Parallel()
 	a := newAgyGate(t)
 	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Quotas: agyLiveReading(a.clock.now().Add(-10*time.Minute), 99)})
 	a.fail(t, "gemini-4-argon-high", agyAccountFailure)

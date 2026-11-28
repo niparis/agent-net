@@ -173,6 +173,7 @@ func schemaColumns(t *testing.T, s *Store) string {
 }
 
 func TestComputedOrgTreeAndStaleLeadBug(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	lead2Session := agentSession(t, s, "demo", "lead2")
 	visitorSession := agentSession(t, s, "demo", "visitor")

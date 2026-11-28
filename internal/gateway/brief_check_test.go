@@ -27,6 +27,7 @@ func briefFrame(task string) protocol.WorkerStartFrame {
 }
 
 func TestWorkerBriefPassesACompleteBrief(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	flags, err := s.checkWorkerBrief(briefFrame(gatewayBrief("internal/gateway/brief.go")), "shop", briefTestRepo())
 	if err != nil {
@@ -38,6 +39,7 @@ func TestWorkerBriefPassesACompleteBrief(t *testing.T) {
 }
 
 func TestWorkerBriefOverlapsRunningWorker(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	worker, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "opencode", NativeID: "w1", Worker: &protocol.WorkerInfo{
@@ -89,6 +91,7 @@ func insertOpenChangeIn(t *testing.T, s *Store, project, id, branch, path string
 }
 
 func TestWorkerBriefOverlapsOpenChange(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	insertOpenChange(t, s, "ch_open", "agent-net/x", "internal/gateway/brief.go")
 	flags, err := s.checkWorkerBrief(briefFrame(gatewayBrief("internal/gateway/brief.go")), "shop", briefTestRepo())
@@ -125,6 +128,7 @@ func TestOverlappingBriefStartsWithAFlag(t *testing.T) {
 // the change it fixes is open. The change this start targets, by its branch,
 // its id in the brief, or the worker it continues, is not an overlap.
 func TestWorkerBriefFixRoundDoesNotOverlapItsOwnChange(t *testing.T) {
+	t.Parallel()
 	const change, branch = "ch_8c5cf62b1a765790", "agent-net/w_299d8f5860a0fa4a"
 	s, _ := newTestStore(t)
 	insertOpenChange(t, s, change, branch, "internal/gateway/brief.go")
@@ -172,6 +176,7 @@ func TestWorkerBriefFixRoundDoesNotOverlapItsOwnChange(t *testing.T) {
 // The exemption is only for the change this start targets. A different open
 // change on the same project is still an overlap.
 func TestWorkerBriefOverlapsADifferentOpenChange(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	insertOpenChange(t, s, "ch_8c5cf62b1a765790", "agent-net/w_299d8f5860a0fa4a", "internal/gateway/brief.go")
 	insertOpenChange(t, s, "ch_0f1e2d3c4b5a6978", "agent-net/w_1111222233334444", "internal/tui/other.go")
@@ -213,6 +218,7 @@ func briefWithScope(scope string) string {
 // A brief may name a file that a running worker holds only to tell its own
 // worker to leave that file alone. That is not an overlap.
 func TestWorkerBriefAskingToAvoidARunningWorkersFileStarts(t *testing.T) {
+	t.Parallel()
 	for _, scope := range []string{
 		"Do not touch internal/gateway/brief.go.",
 		"Don't edit internal/gateway/brief.go.",
@@ -238,6 +244,7 @@ func TestWorkerBriefAskingToAvoidARunningWorkersFileStarts(t *testing.T) {
 // A brief that asks for a change to a file a running worker holds is still
 // refused, even when another sentence of the same brief asks to avoid a file.
 func TestWorkerBriefAskingToChangeARunningWorkersFileIsAFlag(t *testing.T) {
+	t.Parallel()
 	const want = "overlaps running worker"
 	for _, scope := range []string{
 		"Change internal/gateway/brief.go. Do not touch internal/tui/other.go.",
@@ -265,6 +272,7 @@ func TestWorkerBriefAskingToChangeARunningWorkersFileIsAFlag(t *testing.T) {
 // alone does not hold it, so a new brief that changes that file does not
 // overlap it. A file the running worker does change still overlaps.
 func TestWorkerBriefChangingAFileARunningWorkerAvoidsStarts(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	worker := runningWorkerWithTask(t, s, "Do not touch internal/gateway/brief.go. Fix internal/tui/other.go.")
 
@@ -283,6 +291,7 @@ func TestWorkerBriefChangingAFileARunningWorkerAvoidsStarts(t *testing.T) {
 // not its work, so a new brief that names one of them starts. A file the
 // brief really names still overlaps.
 func TestWorkerBriefIgnoresFilesAddedAfterARunningWorkersBase(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	repo := briefTestRepo()
 	repo.Files = append(repo.Files, "internal/gateway/prices.go")
@@ -309,6 +318,7 @@ func TestWorkerBriefIgnoresFilesAddedAfterARunningWorkersBase(t *testing.T) {
 // A brief with none of the six old format sections starts: decision 0145
 // retired them, and no warning took their place.
 func TestWorkerBriefWithoutTheSixSectionsStarts(t *testing.T) {
+	t.Parallel()
 	a := newAgyGate(t)
 	task := "Fix the crash when the parser sees an empty file.\n"
 	_, err := a.g.workerStart(context.Background(), a.nc, protocol.WorkerStartFrame{Owner: a.owner, Level: "normal",
@@ -326,6 +336,7 @@ func TestWorkerBriefWithoutTheSixSectionsStarts(t *testing.T) {
 }
 
 func TestWorkerBriefIgnoresPathsOutsideTheBase(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	insertOpenChange(t, s, "ch_open", "feature", "tmp/agent-net-gocache")
 	flags, err := s.checkWorkerBrief(briefFrame(gatewayBrief("internal/gateway/brief.go")+"Run GOCACHE=/tmp/agent-net-gocache go test.\n"), "shop", briefTestRepo())
@@ -335,6 +346,7 @@ func TestWorkerBriefIgnoresPathsOutsideTheBase(t *testing.T) {
 }
 
 func TestWorkerBriefLeadingSlashDirectoryOverlaps(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	insertOpenChange(t, s, "ch_open", "feature", "internal/toolcatalog/catalog.go")
 	flags, err := s.checkWorkerBrief(briefFrame(gatewayBrief("/internal/toolcatalog")), "shop", briefTestRepo())
@@ -344,6 +356,7 @@ func TestWorkerBriefLeadingSlashDirectoryOverlaps(t *testing.T) {
 }
 
 func TestWorkerBriefSharedDocumentationIsAFlag(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"docs/reference.md", "AGENTS.md", "README.md", "internal/README.md", "migrations.lock"} {
 		t.Run(path, func(t *testing.T) {
 			s, _ := newTestStore(t)
@@ -361,6 +374,7 @@ func TestWorkerBriefSharedDocumentationIsAFlag(t *testing.T) {
 
 // scripts/test-changed.sh never counts as an overlap unless the brief says to change it.
 func TestWorkerBriefNamingTestChangedScriptOnlyToRunItStarts(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	repo := briefTestRepo()
 	repo.Files = append(repo.Files, "scripts/test-changed.sh")
@@ -379,6 +393,7 @@ func TestWorkerBriefNamingTestChangedScriptOnlyToRunItStarts(t *testing.T) {
 
 // A brief citing a file only as evidence starts without overlap refusals.
 func TestWorkerBriefCitingFileOnlyAsEvidenceStarts(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	runningWorkerWithTask(t, s, "Fix internal/gateway/brief.go and its tests.")
 	insertOpenChange(t, s, "ch_other", "agent-net/w_other", "internal/tui/other.go")
@@ -397,6 +412,7 @@ func TestWorkerBriefCitingFileOnlyAsEvidenceStarts(t *testing.T) {
 
 // A brief that asks to change scripts/test-changed.sh overlaps a change or worker holding it.
 func TestWorkerBriefChangingTestChangedScriptIsAFlag(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	repo := briefTestRepo()
 	repo.Files = append(repo.Files, "scripts/test-changed.sh")
@@ -416,6 +432,7 @@ func TestWorkerBriefChangingTestChangedScriptIsAFlag(t *testing.T) {
 
 // A brief whose done list changes a held file is still refused.
 func TestWorkerBriefWhoseDoneListChangesHeldFileIsAFlag(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	worker := runningWorkerWithTask(t, s, "Fix internal/gateway/brief.go and its tests.")
 
@@ -435,6 +452,7 @@ func TestWorkerBriefWhoseDoneListChangesHeldFileIsAFlag(t *testing.T) {
 // A brief where 'do not' or 'never' does not use an avoidance verb still counts
 // named files as overlaps, while 'do not run', 'do not touch', and 'only runs' blank.
 func TestWorkerBriefAvoidVerbRequired(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	worker := runningWorkerWithTask(t, s, "Fix internal/gateway/brief.go and its tests.")
 

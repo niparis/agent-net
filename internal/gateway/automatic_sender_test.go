@@ -7,6 +7,7 @@ import (
 )
 
 func TestAutomaticMessagesKeepRealOwnerSender(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, b := twoSessions(t, s)
 	owner := ownerSession(t, s)
@@ -17,6 +18,7 @@ func TestAutomaticMessagesKeepRealOwnerSender(t *testing.T) {
 }
 
 func TestAutomaticWorkerTaskHandbackToOwner(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, worker := twoSessions(t, s)
 	owner := ownerSession(t, s)
@@ -34,6 +36,7 @@ func TestAutomaticWorkerTaskHandbackToOwner(t *testing.T) {
 }
 
 func TestAutomaticWorkerTaskRejectsEndedWorker(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, worker := twoSessions(t, s)
 	owner := ownerSession(t, s)
@@ -49,6 +52,7 @@ func TestAutomaticWorkerTaskRejectsEndedWorker(t *testing.T) {
 }
 
 func TestSessionStartFailureNoticeKeepsMCPDetails(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, requester := twoSessions(t, s)
 	owner := ownerSession(t, s)

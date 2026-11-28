@@ -9,6 +9,7 @@ import (
 )
 
 func TestSessionIdentityNewAndWorkerRun(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, tc := range []struct{ id, agent, repo string }{{r.caller, "demo", "demo"}, {r.worker, "", "demo"}, {r.sonnet, "demo", "demo"}} {
 		var agent, repo string
@@ -101,6 +102,7 @@ func TestSessionIdentityMigrationBackfill(t *testing.T) {
 }
 
 func TestSessionIdentityUsesSelectedAgentAndRepoSeparately(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("advisor", "owner"); err != nil {
 		t.Fatal(err)
@@ -118,6 +120,7 @@ func TestSessionIdentityUsesSelectedAgentAndRepoSeparately(t *testing.T) {
 }
 
 func TestWorkerRunKeepsCallerAgentAtStart(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("advisor", "owner"); err != nil {
 		t.Fatal(err)
@@ -152,6 +155,7 @@ func TestWorkerRunKeepsCallerAgentAtStart(t *testing.T) {
 }
 
 func TestWorkerRunKeepsEmptyCallerAgentAtStart(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.db.Exec(`UPDATE sessions SET agent_id=NULL WHERE id=?`, r.caller); err != nil {
 		t.Fatal(err)
@@ -183,6 +187,7 @@ func TestWorkerRunKeepsEmptyCallerAgentAtStart(t *testing.T) {
 }
 
 func TestSessionIdentityRepoDrivesMergerAndPolicy(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.AddProjects(r.a, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "other", Path: "/code/other"}}}); err != nil {
 		t.Fatal(err)
@@ -209,6 +214,7 @@ func TestSessionIdentityRepoDrivesMergerAndPolicy(t *testing.T) {
 }
 
 func TestDeliveryClaimUsesSessionRepoIdentity(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.AddProjects(r.a, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "other", Path: "/code/other"}}}); err != nil {
 		t.Fatal(err)
@@ -231,6 +237,7 @@ func TestDeliveryClaimUsesSessionRepoIdentity(t *testing.T) {
 }
 
 func TestSessionIdentityRepoDrivesAgentCharter(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.AddProjects(r.a, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "other", Path: "/code/other"}}}); err != nil {
 		t.Fatal(err)
@@ -248,6 +255,7 @@ func TestSessionIdentityRepoDrivesAgentCharter(t *testing.T) {
 }
 
 func TestWorkerRunUsesLatestStartWithSameTimestamp(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("advisor", "owner"); err != nil {
 		t.Fatal(err)
@@ -284,6 +292,7 @@ func TestWorkerRunUsesLatestStartWithSameTimestamp(t *testing.T) {
 }
 
 func TestSessionIdentityRepoDrivesSessionFind(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.AddProjects(r.a, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "other", Path: "/code/other"}}}); err != nil {
 		t.Fatal(err)
@@ -304,6 +313,7 @@ func TestSessionIdentityRepoDrivesSessionFind(t *testing.T) {
 }
 
 func TestSessionIdentityMigrationRejectsExistingColumns(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	version := migrationVersion(t, "Explicit session and run identity")
 	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, version); err != nil {

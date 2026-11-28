@@ -15,6 +15,7 @@ import (
 // full list. Nothing else is read: this is what a Claude session's workers
 // panel polls, so the answer has to stay small.
 func TestAgentsWorkersOwnedByIsASubsetOfAll(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("host", "linux")
 	ownerA, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "owner-a", Cwd: "/repo/a", Name: "a"})
@@ -66,6 +67,7 @@ func TestAgentsWorkersOwnedByIsASubsetOfAll(t *testing.T) {
 // ended long ago. The daemon only shows those rows (workersView), so reading
 // the old ones costs 62 KB a poll for nothing.
 func TestAgentsWorkersOwnedBySkipsWorkersThatEndedLongAgo(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, err := s.CreateNode("host", "linux")
 	if err != nil {

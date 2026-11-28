@@ -69,6 +69,7 @@ func trivialD() float64 { return protocol.PickerD(nil, "trivial") }
 // note say why. The active model has no score at all: a missing score is not
 // a pause.
 func TestPausedModelWithTheBestRecordIsNotChosen(t *testing.T) {
+	t.Parallel()
 	tasks := append(pickerTasks("paused", 2.5, 1, 15), pickerTasks("active", 2.5, .6, 15)...)
 	counts, last, note := pausedPicks(t, tasks, "normal", 2.5, nil, 20)
 	if counts["paused"] != 0 || counts["active"] != 20 {
@@ -91,6 +92,7 @@ func TestPausedModelWithTheBestRecordIsNotChosen(t *testing.T) {
 // A model with a thin cell is open to exploration. A paused model is not
 // explored.
 func TestPausedModelIsNotExplored(t *testing.T) {
+	t.Parallel()
 	tasks := pickerTasks("active", trivialD(), 1, 15)
 	counts, _, note := pausedPicks(t, tasks, "trivial", trivialD(), []protocol.ModelScore{{Match: "active", Score: 50, Source: "owner"}}, 30)
 	if counts["paused"] != 0 {
@@ -101,6 +103,7 @@ func TestPausedModelIsNotExplored(t *testing.T) {
 // With no record at all, the pick draws from the models the benchmark
 // allows. A paused model is not in that draw.
 func TestPausedModelIsNotInTheAllowedDraw(t *testing.T) {
+	t.Parallel()
 	counts, _, note := pausedPicks(t, nil, "trivial", trivialD(), []protocol.ModelScore{{Match: "active", Score: 10, Source: "owner"}}, 20)
 	if counts["paused"] != 0 {
 		t.Fatalf("picks %v; a pick of the paused model said: %s", counts, note)
@@ -124,6 +127,7 @@ func pausedStartGateway(t *testing.T) (*Gateway, *nodeConn, string, string) {
 // A new automatic start never chooses a paused model, even the one with the
 // best record at the start's difficulty, and its note says why.
 func TestAutomaticStartLeavesOutAPausedModel(t *testing.T) {
+	t.Parallel()
 	g, nc, owner, _ := pausedStartGateway(t)
 	g.store.picker.mu.Lock()
 	g.store.picker.table = protocol.BuildPickerTable(pickerTasks("claude-opus-5-5:high", protocol.PickerD(nil, "hard"), 1, 15), protocol.DefaultPickerSettings())
@@ -141,6 +145,7 @@ func TestAutomaticStartLeavesOutAPausedModel(t *testing.T) {
 // An agent that names a paused model is refused with the reason, and told what
 // the picker would choose instead.
 func TestAgentStartNamingAPausedModelIsRefused(t *testing.T) {
+	t.Parallel()
 	g, nc, _, agent := pausedStartGateway(t)
 	_, err := g.workerStart(context.Background(), nc, protocol.WorkerStartFrame{Owner: agent, Level: "hard",
 		WorkerStartRequest: protocol.WorkerStartRequest{Project: "alpha", Task: "test", Harness: "claude", Model: "claude-opus-5-5"}}, true)
@@ -152,6 +157,7 @@ func TestAgentStartNamingAPausedModelIsRefused(t *testing.T) {
 // The owner's own start that names a paused model goes ahead, as before the
 // pause existed: he chose it.
 func TestOwnerStartNamingAPausedModelGoesAhead(t *testing.T) {
+	t.Parallel()
 	g, nc, owner, _ := pausedStartGateway(t)
 	ans, err := g.workerStart(context.Background(), nc, protocol.WorkerStartFrame{Owner: owner, Level: "hard",
 		WorkerStartRequest: protocol.WorkerStartRequest{Project: "alpha", Task: "test", Harness: "claude", Model: "claude-opus-5-5"}}, true)
@@ -186,6 +192,7 @@ func endedPausedWorker(t *testing.T, g *Gateway, nc *nodeConn, owner string) str
 // machine keeps the worker, its worktree and its branch as they are. A continue
 // that names another model, or the paused one by the owner himself, goes ahead.
 func TestContinueOfAPausedWorkerIsRefused(t *testing.T) {
+	t.Parallel()
 	g, nc, owner, _ := pausedStartGateway(t)
 	worker := endedPausedWorker(t, g, nc, owner)
 	start := func(harness, model string) error {
@@ -229,6 +236,7 @@ func TestMessageToAPausedWorkerDoesNotRestartIt(t *testing.T) {
 // A role list entry whose model is paused is skipped for the next entry, with
 // the reason in the note.
 func TestRoleSkipsAPausedModel(t *testing.T) {
+	t.Parallel()
 	g, node := roleGateway(t)
 	setOwnerScores(t, g.store, []protocol.ModelScore{pausedScore("claude-opus-5-5")})
 	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleChief),
@@ -242,6 +250,7 @@ func TestRoleSkipsAPausedModel(t *testing.T) {
 // An agent's start that names a paused model in the owner's own words, which
 // its daemon found, goes ahead: the owner chose it.
 func TestOwnerWordsStartNamingAPausedModelGoesAhead(t *testing.T) {
+	t.Parallel()
 	g, nc, _, agent := pausedStartGateway(t)
 	ans, err := g.workerStart(context.Background(), nc, protocol.WorkerStartFrame{Owner: agent, Level: "hard", OwnerSelected: true,
 		WorkerStartRequest: protocol.WorkerStartRequest{Project: "alpha", Task: "test", Harness: "claude", Model: "claude-opus-5-5"}}, true)

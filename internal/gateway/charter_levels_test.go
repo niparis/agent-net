@@ -59,6 +59,7 @@ func TestCharterLevelsMigrationReplay(t *testing.T) {
 }
 
 func TestEffectiveCharterLevelsAndSources(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Purpose: "Team purpose"})
 	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
@@ -92,6 +93,7 @@ func TestEffectiveCharterLevelsAndSources(t *testing.T) {
 }
 
 func TestCharterLevelUndoAndValidation(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	q := protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "plain text"}
 	if err := s.SetLevelCharter(q, "owner", true); err != nil {
@@ -114,6 +116,7 @@ func TestCharterLevelUndoAndValidation(t *testing.T) {
 }
 
 func TestTeamCharterAction(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha"})
 	q, err := protocol.ResolveTeamAction("team_charter", json.RawMessage(`{"team":"Alpha","attr":"refuses","value":"delete backups"}`), s)
@@ -130,6 +133,7 @@ func TestTeamCharterAction(t *testing.T) {
 }
 
 func TestCharterAgentSafetyAcrossTeamContexts(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	for _, id := range []string{"repo-team", "agent-team"} {
 		teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: id, Name: id})
@@ -148,6 +152,7 @@ func TestCharterAgentSafetyAcrossTeamContexts(t *testing.T) {
 }
 
 func TestCharterExplicitLevelFields(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	for _, q := range []protocol.CharterSetRequest{
 		{Level: "agent", Node: "demo", Attr: "maturity", Value: "mature"},
@@ -162,6 +167,7 @@ func TestCharterExplicitLevelFields(t *testing.T) {
 }
 
 func TestSessionReadCharterSources(t *testing.T) {
+	t.Parallel()
 	sources := protocol.CharterSources{"rules": {{Level: "global", Value: "plain text"}}}
 	a := protocol.AgentView{Charter: protocol.AgentCharter{Effective: &protocol.Charter{Rules: "plain text", Sources: &sources}}}
 	row := sessionRow(a, true, time.Now(), func(s string) string { return s })

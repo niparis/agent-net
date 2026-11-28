@@ -28,6 +28,7 @@ func judgmentIDs(rows []protocol.StandingOrder) []string {
 
 // A voided judgment stays in the table but no search, listing or brief shows it.
 func TestVoidedJudgmentsAreHiddenFromReads(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	seedJudgment(t, s, "so_keep", protocol.StandingKindAnswer, "Q: ship it? / A: yes ship the release")
 	seedJudgment(t, s, "so_void", protocol.StandingKindAnswer, "Q: ship it? / A: yes ship the false release")
@@ -108,6 +109,7 @@ func TestMigrationVoidsCompactionJudgments(t *testing.T) {
 
 // The gateway never stores a slash command as the owner's words.
 func TestSlashCommandIsNotStoredAsOwnerWords(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, err := s.AddJudgment(protocol.JudgmentAddRequest{Kind: protocol.StandingKindAnswer, Text: compactionText, Ref: "chat:s_1"})
 	if err == nil {

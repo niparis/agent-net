@@ -18,6 +18,7 @@ func registerFrom(t *testing.T, s *Store, source string, now time.Time) error {
 // Five code misses from one source in ten minutes block that source. The
 // tenth minute is the first moment the misses no longer count.
 func TestOAuthCodeMissWindowIsExactlyTenMinutes(t *testing.T) {
+	t.Parallel()
 	s, c, _ := oauthFixture(t)
 	start := c.t
 	for range 4 {
@@ -39,6 +40,7 @@ func TestOAuthCodeMissWindowIsExactlyTenMinutes(t *testing.T) {
 // Five registrations from one source in an hour block that source. The hour is
 // exact: a registration at the hour's end is allowed.
 func TestOAuthRegistrationWindowIsExactlyOneHour(t *testing.T) {
+	t.Parallel()
 	s, c, _ := oauthFixture(t)
 	start := c.t
 	for range 5 {
@@ -60,6 +62,7 @@ func TestOAuthRegistrationWindowIsExactlyOneHour(t *testing.T) {
 // Code misses and registrations share a table, but each counts only its own
 // kind. A source that has used up one limit keeps the other.
 func TestOAuthCodeMissesAndRegistrationsCountSeparately(t *testing.T) {
+	t.Parallel()
 	s, c, _ := oauthFixture(t)
 	now := c.t
 	for range 5 {
@@ -84,6 +87,7 @@ func TestOAuthCodeMissesAndRegistrationsCountSeparately(t *testing.T) {
 // Each purge clears only its own kind. A code-miss check purges misses older
 // than ten minutes and must keep the registrations, which last an hour.
 func TestOAuthPurgesClearOnlyTheirOwnKind(t *testing.T) {
+	t.Parallel()
 	s, c, _ := oauthFixture(t)
 	start := c.t
 	for range 5 {

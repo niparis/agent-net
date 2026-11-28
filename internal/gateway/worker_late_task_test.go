@@ -7,6 +7,7 @@ import (
 )
 
 func TestWorkerLateTaskStore(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"running", "offline", "ended"} {
 		t.Run(state, func(t *testing.T) {
 			s, _ := newTestStore(t)

@@ -129,6 +129,7 @@ func TestAppsPublicPastedURLAndLastRevoke(t *testing.T) {
 }
 
 func TestBotsCountsUseLastCall(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	app, err := s.CreateApp("counter", "bot", "", "", nil)
 	if err != nil {

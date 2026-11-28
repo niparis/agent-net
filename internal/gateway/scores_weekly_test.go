@@ -9,6 +9,7 @@ import (
 )
 
 func TestScoresWeeklyEmptyWeeksShowZeros(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	now := time.Date(2026, 11, 11, 14, 0, 0, 0, time.UTC)
 
@@ -28,6 +29,7 @@ func TestScoresWeeklyEmptyWeeksShowZeros(t *testing.T) {
 }
 
 func TestScoresWeeklyAggregateAcrossWeekBoundary(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("host", "linux")
 
@@ -108,6 +110,7 @@ func TestScoresWeeklyAggregateAcrossWeekBoundary(t *testing.T) {
 }
 
 func TestScoresWeeklyReleaseTagsLandInRightWeek(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 
 	tSun := time.Date(2026, 11, 8, 23, 59, 50, 0, time.UTC).Unix()
@@ -163,6 +166,7 @@ func TestScoresWeeklyReleaseTagsLandInRightWeek(t *testing.T) {
 // the week of the last counted run and use every run's facts, exactly as the
 // picker sees the task.
 func TestScoresWeeklyMeanMatchesPickerTaskScore(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("host", "linux")
 
@@ -208,6 +212,7 @@ func TestScoresWeeklyMeanMatchesPickerTaskScore(t *testing.T) {
 // TestScoresWeeklyReleaseTagListedOnce covers one release whose changes each
 // write their own release evidence row: the tag belongs to the week once.
 func TestScoresWeeklyReleaseTagListedOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	w45 := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC).Unix()
 	// Two changes of the same release, one minute apart.
@@ -234,6 +239,7 @@ func TestScoresWeeklyReleaseTagListedOnce(t *testing.T) {
 // TestScoresWeeklyBriefDefectCountsInItsWeek covers a brief defect filed this
 // week: it must be counted in this week, not in a different one or never.
 func TestScoresWeeklyBriefDefectCountsInItsWeek(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	// Wednesday of the reference week W46.
 	at := time.Date(2026, 11, 11, 10, 30, 0, 0, time.UTC).Unix()

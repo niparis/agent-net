@@ -13,6 +13,7 @@ import (
 // The owner has nothing to do with it (decision 0126).
 
 func TestMemberWaitingOnItsLeadSendsOneMessageToTheLead(t *testing.T) {
+	t.Parallel()
 	for _, asksTo := range []string{protocol.AsksToLead, protocol.AsksToOwner} {
 		t.Run("team asks "+asksTo, func(t *testing.T) {
 			s, c, member, lead := leadTeamRig(t)
@@ -34,6 +35,7 @@ func TestMemberWaitingOnItsLeadSendsOneMessageToTheLead(t *testing.T) {
 }
 
 func TestMemberWaitingOnItsRepoLeadSendsNoticeToRepoLead(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var member, lead, leadAgent string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&member); err != nil {
@@ -54,6 +56,7 @@ func TestMemberWaitingOnItsRepoLeadSendsNoticeToRepoLead(t *testing.T) {
 
 // One wait, several ticks: the lead hears of it once. A changed text is new.
 func TestUnchangedWaitGivesOneNoticeOverSeveralTicks(t *testing.T) {
+	t.Parallel()
 	s, c, member, lead := loopLeadRig(t)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "T2b worker running"})
 	explicit := func(text string) {
@@ -102,6 +105,7 @@ func TestUnchangedWaitGivesOneNoticeOverSeveralTicks(t *testing.T) {
 
 // The announce notice follows the wait text, not the task line around it.
 func TestAnnounceNoticeFollowsTheWaitTextNotTheTask(t *testing.T) {
+	t.Parallel()
 	s, _, member, _ := leadTeamRig(t)
 	w := &protocol.Waiting{Kind: protocol.WaitingInput, Text: "need a decision on the schema"}
 	for _, task := range []string{"T2b worker running", "T2b worker still running", "T2b worker running, 3 tests left"} {
@@ -120,6 +124,7 @@ func TestAnnounceNoticeFollowsTheWaitTextNotTheTask(t *testing.T) {
 // hyphen joins a word, so a wait on the repo is not a wait on the lead. Dots,
 // commas, colons and spaces still end a word.
 func TestWaitNamesLeadOnlyAsAWholeHyphenatedName(t *testing.T) {
+	t.Parallel()
 	s, _, member, lead := leadTeamRig(t)
 	if _, err := s.db.Exec(`UPDATE agents SET display_name='tenebrae' WHERE id=(SELECT agent_id FROM sessions WHERE id=?)`, lead); err != nil {
 		t.Fatal(err)

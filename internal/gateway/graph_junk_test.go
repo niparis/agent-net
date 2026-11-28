@@ -11,6 +11,7 @@ import (
 )
 
 func TestGraphOmitsSessionsOutsideRepositories(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("test", "linux")
 	if err != nil {
@@ -32,6 +33,7 @@ func TestGraphOmitsSessionsOutsideRepositories(t *testing.T) {
 }
 
 func TestGraphProjectRoots(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("test", "linux")
 	if err != nil {
@@ -69,6 +71,7 @@ func TestGraphProjectRoots(t *testing.T) {
 }
 
 func TestGraphViewHidesOldEmptyImplicitProjects(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, _ := graphSessions(t, s, "old", "live")
 	_, err := s.db.Exec(`UPDATE sessions SET online=0,last_seen=? WHERE id=?`, s.now().Add(-8*24*time.Hour).UnixNano(), ids["old"])
@@ -100,6 +103,7 @@ func TestGraphViewHidesOldEmptyImplicitProjects(t *testing.T) {
 }
 
 func TestGraphJunkMigrationPreservesManagedNodes(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	mustExec(t, s, createGraphNodesSQL)
 	_, err := s.db.Exec(`INSERT INTO graph_nodes VALUES ('tmpabc123','component',1),('keep-charter','component',1),('keep-edge','component',1),('keep-history','component',1);
@@ -159,6 +163,7 @@ func TestGraphCustomTemporaryAndHomeRoots(t *testing.T) {
 }
 
 func TestGraphUsesReportingMachineExclusions(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("test", "linux")
 	if err != nil {
@@ -209,6 +214,7 @@ func TestGraphUsesRemoteEligibilityInsteadOfGatewayEnvironment(t *testing.T) {
 }
 
 func TestGraphKeepsManagedEdgeEndpointsWithoutEligibleRoots(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("test", "linux")
 	if err != nil {

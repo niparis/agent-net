@@ -11,6 +11,7 @@ import (
 )
 
 func TestSessionModeAndModelAreStored(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "n", Name: "x",
@@ -38,6 +39,7 @@ func TestSessionModeAndModelAreStored(t *testing.T) {
 }
 
 func TestSessionModeAndModelAreCleaned(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	id, _ := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "n",
@@ -59,6 +61,7 @@ func TestSessionModeAndModelAreCleaned(t *testing.T) {
 
 // A daemon of the previous version sends no mode and no model.
 func TestOlderDaemonSendsNoModeOrModel(t *testing.T) {
+	t.Parallel()
 	var si protocol.SessionInfo
 	if err := json.Unmarshal([]byte(`{"harness":"claude","native_id":"n","status":"idle"}`), &si); err != nil {
 		t.Fatal(err)
@@ -73,6 +76,7 @@ func TestOlderDaemonSendsNoModeOrModel(t *testing.T) {
 }
 
 func TestMigrationForModeAndModelKeepsExistingData(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gw.db")
 	// A database just before the mode and model migration.
 	db, err := sql.Open("sqlite", "file:"+path)
@@ -119,6 +123,7 @@ func TestMigrationForModeAndModelKeepsExistingData(t *testing.T) {
 // ---- event feed ----
 
 func TestFeedEventsKindsAndOrder(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, _, err := send(s, a, b, "k1", "")
@@ -159,6 +164,7 @@ func TestFeedEventsKindsAndOrder(t *testing.T) {
 }
 
 func TestFeedEventsCursorAndLimit(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	for i := 0; i < 12; i++ {
 		s.Event("session.new", "", "s_"+string(rune('a'+i)), "", "")
@@ -184,6 +190,7 @@ func TestFeedEventsCursorAndLimit(t *testing.T) {
 }
 
 func TestFeedEventsCutLongDetail(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	s.Event("msg.failed", "", "s_x", "m_none", strings.Repeat("é", 500))
 	evs, _ := s.FeedEvents(0, 10)
@@ -197,6 +204,7 @@ func TestFeedEventsCutLongDetail(t *testing.T) {
 }
 
 func TestFeedNamesTheParentOfAReply(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, _, _ := send(s, a, b, "k1", "")
@@ -217,6 +225,7 @@ func TestFeedNamesTheParentOfAReply(t *testing.T) {
 }
 
 func TestAgentViewHasThePID(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	id, _ := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "n", PID: 4242})

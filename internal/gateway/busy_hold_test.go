@@ -28,6 +28,7 @@ func busyStatus(t *testing.T, s *Store, id, status string) {
 // Part 2: a busy session holds its messages at the gateway, and the first
 // ready report delivers them as one newest-first batch.
 func TestBusySessionHoldsThenDeliversOneBatch(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	busyStatus(t, s, b, "busy")
@@ -93,6 +94,7 @@ func TestBusySessionHoldsThenDeliversOneBatch(t *testing.T) {
 // an adapter's provenance line says who wrote it instead of falling back to
 // the raw session ID with harness "unknown".
 func TestBusyBatchCarrierKeepsSenderNameAndHarness(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	busyStatus(t, s, b, "busy")
@@ -123,6 +125,7 @@ func TestBusyBatchCarrierKeepsSenderNameAndHarness(t *testing.T) {
 
 // A single held message goes as it is, with its own ID.
 func TestBusySessionSingleMessageKeepsItsID(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	busyStatus(t, s, b, "busy")
@@ -144,6 +147,7 @@ func TestBusySessionSingleMessageKeepsItsID(t *testing.T) {
 // Part 2 and part c: a session that stays busy gets its held messages after
 // BusyHoldLimit, and the release is logged.
 func TestBusyHoldFallbackAfterLimit(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	var logs []string
 	s.logf = func(kind string, kv ...any) { logs = append(logs, kind) }
@@ -186,6 +190,7 @@ func containsLine(lines []string, want string) bool {
 
 // Part 3: the inbox limit refuses at five by default.
 func TestInboxLimitRefusesAtFive(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	for i := 0; i < DefaultInboxLimit; i++ {
@@ -209,6 +214,7 @@ func TestInboxLimitRefusesAtFive(t *testing.T) {
 // Part 3: the owner and the CTO with the owner's voice skip the limit; the
 // CTO writing normally does not.
 func TestInboxLimitExemptsOwnerAndCTOOwnerVoice(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	for i := 0; i < DefaultInboxLimit; i++ {
@@ -247,6 +253,7 @@ func TestInboxLimitExemptsOwnerAndCTOOwnerVoice(t *testing.T) {
 
 // Part 3: messages.inbox_limit resolves at repo and agent level.
 func TestInboxLimitResolvesAtRepoAndAgentLevel(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	nodeB := mustNode(t, s, b)
@@ -298,6 +305,7 @@ func TestInboxLimitResolvesAtRepoAndAgentLevel(t *testing.T) {
 // Part 3: urgent messages jump the batch order but still count toward the
 // limit.
 func TestUrgentJumpsTheBatchButCounts(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	busyStatus(t, s, b, "busy")
@@ -408,6 +416,7 @@ func TestSendToBusySessionIsHeldAndReportsQueue(t *testing.T) {
 // daemon collects files only from a message it is handed with its manifest,
 // so a batch of messages with files would leave the files on the machine.
 func TestBusyReleaseKeepsFilesOutOfTheBatch(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	busyStatus(t, s, b, "busy")
@@ -484,6 +493,7 @@ func releaseOne(t *testing.T, s *Store, id string, force bool) (protocol.Message
 // released. Delivering the outer batch must close every original, at any
 // depth, or the stall check counts them as pending forever.
 func TestNestedBatchDeliveryClosesEveryOriginal(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	busyStatus(t, s, b, "busy")
@@ -569,6 +579,7 @@ func TestNestedBatchRepairMigration(t *testing.T) {
 // full inbox. A normal message from the chief is still refused, and so is an
 // urgent one from an ordinary session.
 func TestUrgentFromChiefAndCTOPassesFullInbox(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	for i := 0; i < DefaultInboxLimit; i++ {
@@ -612,6 +623,7 @@ func TestUrgentFromChiefAndCTOPassesFullInbox(t *testing.T) {
 
 // The refusal says how long a busy recipient has run its current turn.
 func TestInboxLimitRefusalNamesBusyRecipient(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	busyStatus(t, s, b, "busy")

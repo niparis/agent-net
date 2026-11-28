@@ -18,6 +18,7 @@ func grokUsage(at time.Time, percent float64, resets time.Time) protocol.UsageRe
 // 2026-11-21. A request to one of its members must reach the member as
 // addressed, not wait with a lead that cannot run.
 func TestLeadRouteLeadOutOfQuotaDeliversToMemberAsAddressed(t *testing.T) {
+	t.Parallel()
 	r := newLeadRig(t)
 	r.clk.set(time.Date(2026, 11, 18, 2, 0, 0, 0, time.UTC))
 	if _, err := r.s.db.Exec(`UPDATE sessions SET harness='pi', model='xai/grok-4.6' WHERE id=?`, r.lead); err != nil {
@@ -41,6 +42,7 @@ func TestLeadRouteLeadOutOfQuotaDeliversToMemberAsAddressed(t *testing.T) {
 // Once the lead's quota comes back, the next tick reads it and the request is
 // redirected to the lead again.
 func TestLeadRouteLeadQuotaBackRedirectsAgain(t *testing.T) {
+	t.Parallel()
 	r := newLeadRig(t)
 	r.clk.set(time.Date(2026, 11, 18, 2, 0, 0, 0, time.UTC))
 	if _, err := r.s.db.Exec(`UPDATE sessions SET harness='pi', model='xai/grok-4.6' WHERE id=?`, r.lead); err != nil {

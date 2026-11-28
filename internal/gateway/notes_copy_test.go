@@ -39,6 +39,7 @@ func agentNoteNames(t *testing.T, s *Store, session string) []string {
 }
 
 func TestCopyAgentNotesGivesTheNewAgentTheNotesAndKeepsTheOld(t *testing.T) {
+	t.Parallel()
 	s, node, owner, demo, other := copyRig(t)
 	for _, n := range []string{"alpha", "beta", "shared"} {
 		noteWrite(t, s, demo, protocol.NoteWriteRequest{Name: n, Description: "d", Body: "demo " + n, Scope: "agent"})
@@ -74,6 +75,7 @@ func TestCopyAgentNotesGivesTheNewAgentTheNotesAndKeepsTheOld(t *testing.T) {
 }
 
 func TestUncopyNotesRemovesOnlyTheCopies(t *testing.T) {
+	t.Parallel()
 	s, node, owner, demo, other := copyRig(t)
 	noteWrite(t, s, demo, protocol.NoteWriteRequest{Name: "alpha", Description: "d", Body: "demo alpha", Scope: "agent"})
 	if _, err := s.setSessionAgent(node, protocol.SessionAgentSetRequest{Owner: owner, SessionID: other, Agent: "lead"}); err != nil {
@@ -96,6 +98,7 @@ func TestUncopyNotesRemovesOnlyTheCopies(t *testing.T) {
 }
 
 func TestCopyAgentNotesIsForTheOwnerAndNamesRealAgents(t *testing.T) {
+	t.Parallel()
 	s, node, owner, demo, _ := copyRig(t)
 	if _, err := s.CopyAgentNotes(node, protocol.NotesCopyRequest{Owner: demo, FromAgent: "demo", ToAgent: "lead"}); err == nil {
 		t.Fatal("a non-owner session copied notes")
@@ -109,6 +112,7 @@ func TestCopyAgentNotesIsForTheOwnerAndNamesRealAgents(t *testing.T) {
 }
 
 func TestSessionAgentSetCopiesNotesOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
 	s, node, owner, demo, other := copyRig(t)
 	noteWrite(t, s, demo, protocol.NoteWriteRequest{Name: "alpha", Description: "d", Body: "demo alpha", Scope: "agent"})
 	if err := s.AddArchitect("plain", "owner"); err != nil {

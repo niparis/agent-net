@@ -12,6 +12,7 @@ import (
 // single EffectiveCharter call for the same row, with a Repo in a Team other
 // than its Agent's own Team, and with a row that belongs to no Team.
 func TestAgentListChartersMatchEffectiveCharter(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	for _, q := range []protocol.TeamWrite{
 		{Action: "create", ID: "alpha", Name: "Alpha", Purpose: "Alpha purpose"},
@@ -82,6 +83,7 @@ func TestAgentListChartersMatchEffectiveCharter(t *testing.T) {
 // list, so every reader must see the items separately: the resolver, the graph
 // read and the per-turn text.
 func TestInheritedRefusesBecomeSeparateItems(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "forge", Name: "Forge"})
 	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "forge", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
@@ -125,6 +127,7 @@ func TestInheritedRefusesBecomeSeparateItems(t *testing.T) {
 
 // The same refusal from two levels is one item in the effective charter.
 func TestInheritedRefusesDropDuplicateItems(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "forge", Name: "Forge"})
 	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "forge", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})

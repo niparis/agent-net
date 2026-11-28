@@ -10,6 +10,7 @@ import (
 // When a project is on several machines, the one with the most room wins, and
 // the note says why. With one machine that cannot say, the old rule stays.
 func TestMostHeadroomPicksTheRoomiestMachine(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	yes := true
@@ -70,6 +71,7 @@ func TestMostHeadroomPicksTheRoomiestMachine(t *testing.T) {
 // burst spreads. A newer report resets the count, because it shows the workers
 // the gateway handed out before it was taken.
 func TestStartsHandedOutSinceAReportCountUntilTheNextReport(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	yes := true
@@ -114,6 +116,7 @@ func TestStartsHandedOutSinceAReportCountUntilTheNextReport(t *testing.T) {
 // A start that names no harness can run any harness, so every launcher that
 // has one joins the most-room rule. A machine with none cannot run a worker.
 func TestMostHeadroomWithoutAHarnessKeepsEveryLauncher(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	yes := true

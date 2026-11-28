@@ -10,6 +10,7 @@ import (
 // A session that is not the caller reports a caller-owned step in a pipeline
 // with no node-owned step (so no durable task row exists).
 func TestDeliveryPeerCannotReportCallerStep(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	r.moveToAgent(r.sonnet, "peer")
 	id := r.submit(r.a, r.workerSubmit("feature/peer", commitA)).Change.Change.ID
@@ -21,6 +22,7 @@ func TestDeliveryPeerCannotReportCallerStep(t *testing.T) {
 
 // An unclaimed task for a step whose owner is reassigned: does the task move?
 func TestDeliveryUnclaimedTaskMovesToNewOwner(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, node := range []string{"first", "second"} {
 		if err := r.s.AddArchitect(node, "owner"); err != nil {
@@ -51,6 +53,7 @@ func TestDeliveryUnclaimedTaskMovesToNewOwner(t *testing.T) {
 
 // The caller owns the steps but runs on another machine than the worker.
 func TestDeliveryRemoteCallerRequiresPush(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	callerB, err := r.s.UpsertSession(r.b, protocol.SessionInfo{Harness: "claude", NativeID: "caller-b", Model: "claude-opus-5-5", Repo: protocol.RepoInfo{Project: "demo"}})
 	if err != nil {
@@ -78,6 +81,7 @@ func TestDeliveryRemoteCallerRequiresPush(t *testing.T) {
 // A node reports needs_owner, then the owner's decision comes back to the same
 // node on the same commit. Can the step be reported again?
 func TestDeliveryNeedsOwnerStepAcceptsOwnerFollowUp(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)
@@ -107,6 +111,7 @@ func TestDeliveryNeedsOwnerStepAcceptsOwnerFollowUp(t *testing.T) {
 }
 
 func TestDeliveryReassignmentPreservesClaim(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, node := range []string{"first", "second"} {
 		if err := r.s.AddArchitect(node, "owner"); err != nil {
@@ -133,6 +138,7 @@ func TestDeliveryReassignmentPreservesClaim(t *testing.T) {
 }
 
 func TestDeliveryReassignmentBackToNode(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("first", "owner"); err != nil {
 		t.Fatal(err)

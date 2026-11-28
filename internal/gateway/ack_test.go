@@ -16,6 +16,7 @@ import (
 // An ack closes a request with no body and no delivery, and the request then
 // shows as acknowledged.
 func TestAckClosesRequestWithoutDelivery(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeRequest, Body: "status report"})
@@ -63,6 +64,7 @@ func TestAckClosesRequestWithoutDelivery(t *testing.T) {
 
 // An ack answers a request, so the reminder loop sends nothing for it.
 func TestAckStopsTheReminder(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeRequest, Body: "status report"})
@@ -84,6 +86,7 @@ func TestAckStopsTheReminder(t *testing.T) {
 
 // An ack after a reminder counts as answered after the reminder.
 func TestAckAfterReminderCountsAnswered(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeRequest, Body: "status report"})
@@ -110,6 +113,7 @@ func TestAckAfterReminderCountsAnswered(t *testing.T) {
 
 // ack cannot carry an outcome.
 func TestAckRefusedWithOutcome(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeRequest, Body: "status report"})
@@ -125,6 +129,7 @@ func TestAckRefusedWithOutcome(t *testing.T) {
 
 // ack needs a request to close.
 func TestAckNeedsARequest(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: b, Recipient: a, Ack: true}); err == nil {
@@ -304,6 +309,7 @@ func TestAckToEndedWorkerLeavesWorkerEndedNoResume(t *testing.T) {
 
 // An ack closes the request: no reply reminder later.
 func TestAckToEndedWorkerClosesRequestNoReminder(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("host1", "linux")
 	ownerID, _ := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "owner", Status: "idle"})

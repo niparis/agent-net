@@ -26,6 +26,7 @@ func nudgeMessages(t *testing.T, r *deliveryRig) []protocol.Message {
 }
 
 func TestStepRemindersPullForwardOneHour(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	first := r.submit(r.a, r.workerSubmit("feature/first", commitA)).Change.Change.ID
 	r.g.dispatchStepTasks(context.Background())
@@ -62,6 +63,7 @@ func TestStepRemindersPullForwardOneHour(t *testing.T) {
 }
 
 func TestStuckAndStepReminderShareMessage(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	first := r.submit(r.a, r.workerSubmit("feature/remind", commitA)).Change.Change.ID
 	r.g.dispatchStepTasks(context.Background())
@@ -83,6 +85,7 @@ func TestStuckAndStepReminderShareMessage(t *testing.T) {
 }
 
 func TestReplyReminderPullsForwardStepNudge(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	change := r.submit(r.a, r.workerSubmit("feature/reply-trigger", commitA)).Change.Change.ID
 	r.g.dispatchStepTasks(context.Background())
@@ -116,6 +119,7 @@ func TestReplyReminderPullsForwardStepNudge(t *testing.T) {
 }
 
 func TestStepReminderPullsForwardYoungReply(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	change := r.submit(r.a, r.workerSubmit("feature/step-trigger", commitA)).Change.Change.ID
 	r.g.dispatchStepTasks(context.Background())
@@ -149,6 +153,7 @@ func TestStepReminderPullsForwardYoungReply(t *testing.T) {
 }
 
 func TestVerifyReminderPulledForwardAdvancesCadence(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	callerNeedsSharedPipeline(t, r)
 	c := mergedChange(t, r, "feature/verify-lookahead", true)
@@ -194,6 +199,7 @@ func TestVerifyReminderPulledForwardAdvancesCadence(t *testing.T) {
 }
 
 func TestRemindOfflineCountWithoutDueNudge(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := send(s, a, b, "please reply", ""); err != nil {
@@ -217,6 +223,7 @@ func TestRemindOfflineCountWithoutDueNudge(t *testing.T) {
 }
 
 func TestNudgeWaitingStepNotPulledForward(t *testing.T) {
+	t.Parallel()
 	r, c, ref := waitingRig(t)
 	reportWaiting(t, r, c, ref, "")
 	var waitingAt, lastNotice int64

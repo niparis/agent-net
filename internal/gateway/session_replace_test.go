@@ -13,6 +13,7 @@ import (
 // its running and queued workers, its open change and claimed step, and an
 // undelivered request. The old record is marked replaced, not renamed.
 func TestRestartMovesTheWorkWhenANewConversationGetsANewID(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	// A shared pipeline gives the caller real step tasks it can claim.
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
@@ -113,6 +114,7 @@ func TestRestartMovesTheWorkWhenANewConversationGetsANewID(t *testing.T) {
 // it. The owner's command line may be on another machine, so the move uses the
 // old session's own node.
 func TestOwnerReplaceSessionMovesTheWork(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -181,6 +183,7 @@ func TestOwnerReplaceSessionMovesTheWork(t *testing.T) {
 
 // The owner may only move a session's work to a session on the same machine.
 func TestOwnerReplaceSessionRefusesAnotherMachine(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	fresh, err := r.s.UpsertSession(r.b, protocol.SessionInfo{Harness: "claude", NativeID: "elsewhere",
 		Repo: protocol.RepoInfo{Root: "/code/demo", Project: "demo"}})
@@ -238,6 +241,7 @@ func duplicateStepNotices(t *testing.T, r *deliveryRig) (change, fresh, oldNotic
 // instead of failing on the step message key. The old notice is expired, so it
 // neither wakes the old session nor reaches the new one twice.
 func TestReplaceSessionMergesDuplicateStepNotices(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	change, fresh, oldNotice, newNotice := duplicateStepNotices(t, r)
 
@@ -289,6 +293,7 @@ func TestReplaceSessionMergesDuplicateStepNotices(t *testing.T) {
 // The move is one transaction: a failure at its last write leaves every
 // earlier move undone.
 func TestReplaceSessionFailureMovesNothing(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	change, fresh, oldNotice, _ := duplicateStepNotices(t, r)
 	if _, err := r.s.db.Exec(`CREATE TRIGGER fail_replace BEFORE UPDATE OF replaced_by ON sessions
@@ -317,6 +322,7 @@ func TestReplaceSessionFailureMovesNothing(t *testing.T) {
 // running) moves the name, repo_lead and team_lead to the new session and keeps
 // the old session offline, unnamed and unroutable even if it reports again.
 func TestReplaceOnlineLeadSessionMovesNameAndLeadRole(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var old, node, harness, native string
 	if err := s.db.QueryRow(`SELECT id,node_id,harness,native_id FROM sessions WHERE repo_id='demo'`).Scan(&old, &node, &harness, &native); err != nil {
@@ -401,6 +407,7 @@ func TestReplaceOnlineLeadSessionMovesNameAndLeadRole(t *testing.T) {
 // replace path records replaced_by, moves the lead role, member reporting and
 // workers to the new session, and returns moved: true.
 func TestOwnerReplaceBusyLeadSessionMovesMembersAndWorkers(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("homelab", "linux")
 	if err != nil {

@@ -328,6 +328,7 @@ func TestSideFoldMigrationReplays(t *testing.T) {
 // back-off is refused and leaves the row alone, and a claim after it passes.
 // A session with a wake count keeps the count through claims and failures.
 func TestSideFoldWakeBackoffLivesOnTheWakeRow(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	sideFoldExec(t, s, `INSERT INTO sessions(id,node_id,harness,native_id,last_seen,wake_day,wake_day_count) VALUES('s1','n1','claude','w1',1,'2026-11-20',4)`)
 	ok, err := s.claimWake("s1")
@@ -375,6 +376,7 @@ func TestSideFoldWakeBackoffLivesOnTheWakeRow(t *testing.T) {
 // One row holds what a lead's tick listed and what the notice told. Clearing
 // one keeps the other, and a row with neither goes.
 func TestSideFoldMemberTickAndNoticeShareARow(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	rows := func() int64 {
 		return sideFoldInt(t, s, `SELECT COUNT(*) FROM member_blocked_notices WHERE session_id='m1'`)
@@ -407,6 +409,7 @@ func TestSideFoldMemberTickAndNoticeShareARow(t *testing.T) {
 // A model that only succeeded is not a failure, a failure after a success
 // keeps the success, and the success window still applies.
 func TestSideFoldModelSuccessLivesNextToFailure(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	if err := s.RecordModelSuccess("n1", "claude", "m"); err != nil {
 		t.Fatal(err)

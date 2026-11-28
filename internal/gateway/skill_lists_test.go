@@ -63,6 +63,7 @@ func effective(t *testing.T, s *Store, level, scope string) []protocol.Effective
 }
 
 func TestSkillListsInheritGlobalTeamRepoAgent(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	seedArchiveSkill(t, s, "alpha", 1, 10, "Alpha skill.", "a")
 	seedArchiveSkill(t, s, "beta", 1, 20, "Beta skill.", "b")
@@ -89,6 +90,7 @@ func TestSkillListsInheritGlobalTeamRepoAgent(t *testing.T) {
 }
 
 func TestSkillListPinHoldsAndLatestFollows(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	seedRepo(t, s, "alpha", "growing")
 	seedArchiveSkill(t, s, "alpha", 1, 10, "First.", "one")
@@ -108,6 +110,7 @@ func TestSkillListPinHoldsAndLatestFollows(t *testing.T) {
 }
 
 func TestSkillListSetPinsMatureRepo(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	seedRepo(t, s, "alpha", protocol.MaturityMature)
 	seedRepo(t, s, "beta", protocol.MaturityGrowing)
@@ -130,6 +133,7 @@ func TestSkillListSetPinsMatureRepo(t *testing.T) {
 }
 
 func TestSkillListUndoRestoresPreviousList(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	seedRepo(t, s, "alpha", "growing")
 	seedArchiveSkill(t, s, "alpha", 1, 10, "Alpha.", "a")
@@ -152,6 +156,7 @@ func TestSkillListUndoRestoresPreviousList(t *testing.T) {
 }
 
 func TestSkillListsEffectiveCarriesSource(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	seedRepo(t, s, "alpha", "growing")
 	seedArchiveSkill(t, s, "alpha", 1, 10, "Alpha.", "a")
@@ -174,6 +179,7 @@ func TestSkillListsEffectiveCarriesSource(t *testing.T) {
 }
 
 func TestSkillListRestartOfferListsNodeSessions(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	seedRepo(t, s, "alpha", "growing")
 	seedArchiveSkill(t, s, "alpha", 1, 10, "Alpha.", "a")
@@ -206,6 +212,7 @@ func TestSkillListRestartOfferListsNodeSessions(t *testing.T) {
 // Skill selection is the owner's call through the CTO. Registering a repo must
 // not open any skills item, even when a CTO session is set.
 func TestNewProjectCreatesNoSkillItem(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if _, err := s.db.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES('cto_session','s_cto',0)`); err != nil {
 		t.Fatal(err)

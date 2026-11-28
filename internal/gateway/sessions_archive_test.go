@@ -8,6 +8,7 @@ import (
 )
 
 func TestSessionsArchivePatternRestore(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	id := shopSession(t, s, node, "junk")
@@ -90,6 +91,7 @@ func TestSessionsArchivePatternRestore(t *testing.T) {
 }
 
 func TestSessionsArchiveRefusesOnlineAndPinsPreview(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	id := shopSession(t, s, node, "live")
@@ -108,6 +110,7 @@ func TestSessionsArchiveRefusesOnlineAndPinsPreview(t *testing.T) {
 }
 
 func TestSessionsArchiveSelectorsAndHistory(t *testing.T) {
+	t.Parallel()
 	s, clock := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	worker, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "codex", NativeID: "worker", Name: "Review junk", Cwd: "/tmp/judge/run", Repo: protocol.RepoInfo{Root: "/code/junk", Project: "junk"}, Worker: &protocol.WorkerInfo{ID: "w_junk", StartedAt: clock.t.Unix() - 60, Title: "Review junk", Project: "junk"}})
@@ -178,6 +181,7 @@ func TestSessionsArchiveSelectorsAndHistory(t *testing.T) {
 }
 
 func TestSessionsArchiveNoProjectAndLiveRegistration(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	in := protocol.SessionInfo{Harness: "pi", NativeID: "unassigned", Cwd: "/tmp/run", NoProject: true, Repo: protocol.RepoInfo{Project: "ignored"}}
@@ -205,6 +209,7 @@ func TestSessionsArchiveNoProjectAndLiveRegistration(t *testing.T) {
 }
 
 func TestSessionsArchiveCTOSyncRestoresVisibility(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	id, err := s.RegisterCTOSession(node)
@@ -226,6 +231,7 @@ func TestSessionsArchiveCTOSyncRestoresVisibility(t *testing.T) {
 }
 
 func TestSessionsArchiveRevokedBot(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	app, err := s.CreateApp("test bot", "bot", "test", "Test", nil)
 	if err != nil {

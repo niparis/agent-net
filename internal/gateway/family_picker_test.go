@@ -8,6 +8,7 @@ import (
 )
 
 func TestFamilyPickerExcludesCandidates(t *testing.T) {
+	t.Parallel()
 	candidates := []protocol.WorkerModelCandidate{{Harness: "codex", Model: "gpt-6.1-sol"}, {Harness: "opencode", Model: "anthropic/claude-sonnet"}}
 	kept, note, err := filterWorkerFamilies(candidates, []string{"openai"}, nil)
 	if err != nil || len(kept) != 1 || kept[0].Model != candidates[1].Model || !strings.Contains(note, "gpt-6.1-sol") {
@@ -20,6 +21,7 @@ func TestFamilyPickerExcludesCandidates(t *testing.T) {
 }
 
 func TestFamilyPickerAllExcluded(t *testing.T) {
+	t.Parallel()
 	candidates := []protocol.WorkerModelCandidate{{Harness: "codex", Model: "gpt-6.1-sol"}, {Harness: "opencode", Model: "anthropic/claude-sonnet"}}
 	_, _, err := filterWorkerFamilies(candidates, []string{"openai", "anthropic"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "openai") || !strings.Contains(err.Error(), "anthropic") || !strings.Contains(err.Error(), "available") {

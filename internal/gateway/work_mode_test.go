@@ -23,6 +23,7 @@ func workModeOf(t *testing.T, s *Store, repo, agent string) (string, string) {
 }
 
 func TestWorkModeInheritsMostSpecificLevelWins(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "forge", Name: "Forge", Purpose: "Team purpose"})
 	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "forge", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
@@ -58,6 +59,7 @@ func TestWorkModeInheritsMostSpecificLevelWins(t *testing.T) {
 }
 
 func TestWorkModeRejectsBadValue(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "work_mode", Value: "always"}, "owner", false); err == nil {
 		t.Fatal("accepted a bad value")
@@ -68,6 +70,7 @@ func TestWorkModeRejectsBadValue(t *testing.T) {
 }
 
 func TestWorkModeCTOSetsWithoutAProposal(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "forge", Name: "Forge", Purpose: "Team purpose"})
 	for tool, raw := range map[string]string{

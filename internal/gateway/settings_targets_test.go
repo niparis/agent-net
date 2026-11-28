@@ -24,6 +24,7 @@ func targetNamesakes(t *testing.T) (*Store, string) {
 }
 
 func TestSettingsTargetRepoAndAgentNamesakes(t *testing.T) {
+	t.Parallel()
 	s, _ := targetNamesakes(t)
 	repo, err := s.ResolveSettingsTarget(protocol.SettingsTarget{Level: "repo", Name: "shop"})
 	if err != nil || repo.Target == nil {
@@ -46,6 +47,7 @@ func TestSettingsTargetRepoAndAgentNamesakes(t *testing.T) {
 }
 
 func TestSettingsTargetAmbiguousAndUnknown(t *testing.T) {
+	t.Parallel()
 	s, _ := targetNamesakes(t)
 	if _, err := s.db.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES('shop-two','shop','',0,0,0)`); err != nil {
 		t.Fatal(err)
@@ -77,6 +79,7 @@ func TestSettingsTargetAmbiguousAndUnknown(t *testing.T) {
 }
 
 func TestSettingsTargetTeam(t *testing.T) {
+	t.Parallel()
 	s, _ := targetNamesakes(t)
 	if _, err := s.db.Exec(`INSERT INTO teams(id,name,created_at,updated_at) VALUES('forge','forge',0,0)`); err != nil {
 		t.Fatal(err)
@@ -88,6 +91,7 @@ func TestSettingsTargetTeam(t *testing.T) {
 }
 
 func TestSettingsTargetTokensSurviveRenameAndChangeOnRecreate(t *testing.T) {
+	t.Parallel()
 	s, _ := targetNamesakes(t)
 	first, err := s.ResolveSettingsTarget(protocol.SettingsTarget{Level: "repo", Name: "shop"})
 	if err != nil || first.Target == nil {

@@ -35,6 +35,7 @@ func (c *fakeClock) advance(d time.Duration) {
 }
 
 func TestEnrollRateLimitPerIP(t *testing.T) {
+	t.Parallel()
 	clock := newFakeClock(time.Now())
 	var logBuf bytes.Buffer
 	logger := log.New(&logBuf, "", 0)
@@ -109,6 +110,7 @@ func TestEnrollRateLimitPerIP(t *testing.T) {
 }
 
 func TestEnrollRateLimitGlobal(t *testing.T) {
+	t.Parallel()
 	clock := newFakeClock(time.Now())
 	gw, err := New(Options{DataDir: seededDataDir(t), Now: clock.now})
 	if err != nil {

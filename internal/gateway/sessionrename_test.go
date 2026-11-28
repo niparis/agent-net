@@ -22,6 +22,7 @@ func shopSession(t *testing.T, s *Store, node, native string) string {
 // shown everywhere an automatic name is. An empty name returns to the
 // automatic project name (decision 0033).
 func TestOwnerRenameSurvivesReportsAndClearsToAutomatic(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	id := shopSession(t, s, node, "n1")
@@ -74,6 +75,7 @@ func TestOwnerRenameSurvivesReportsAndClearsToAutomatic(t *testing.T) {
 // A rename may not take the name of another live session, because agent_send
 // uses exact names. An offline session does not hold its name.
 func TestOwnerRenameRefusesAnotherLiveSessionsName(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	a := shopSession(t, s, node, "n1")
@@ -111,6 +113,7 @@ func TestOwnerRenameRefusesAnotherLiveSessionsName(t *testing.T) {
 // A session renamed away from its automatic name frees that name for another
 // session. Clearing the rename must not take the name back from it.
 func TestOwnerRenameClearTakesTheNextFreeNumber(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("box", "linux")
 	a := shopSession(t, s, node, "n1")

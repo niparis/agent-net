@@ -9,6 +9,7 @@ import (
 )
 
 func TestNodesInfoCarriesQuotas(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, err := s.CreateNode("mac", "linux")
 	if err != nil {
@@ -42,6 +43,7 @@ func TestNodesInfoCarriesQuotas(t *testing.T) {
 }
 
 func TestCleanQuotaError(t *testing.T) {
+	t.Parallel()
 	r := cleanUsage(protocol.UsageReport{QuotaError: strings.Repeat("x", 400)})
 	if len(r.QuotaError) > 300 || r.QuotaError == "" {
 		t.Fatalf("error length %d", len(r.QuotaError))
@@ -49,6 +51,7 @@ func TestCleanQuotaError(t *testing.T) {
 }
 
 func TestNodesInfoCarriesRecentWorkerFailures(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("mac", "linux")
 	if err != nil {
@@ -70,6 +73,7 @@ func TestNodesInfoCarriesRecentWorkerFailures(t *testing.T) {
 }
 
 func TestCleanQuotaCopyIsBoundedAndCopied(t *testing.T) {
+	t.Parallel()
 	copy := &protocol.QuotaCopy{Version: strings.Repeat("v", 80), Dir: strings.Repeat("d", 400)}
 	got := cleanQuotas(&protocol.Quotas{Copy: copy})
 	if got.Copy == copy || len(got.Copy.Version) > 40 || len(got.Copy.Dir) > 300 {

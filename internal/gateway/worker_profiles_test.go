@@ -8,6 +8,7 @@ import (
 )
 
 func TestWorkerProfileAvailability(t *testing.T) {
+	t.Parallel()
 	available := true
 	profiles := []protocol.WorkerProfile{
 		{Name: "terra pi", Harness: "pi", Model: "openai-codex/gpt-6.1-terra"},
@@ -38,6 +39,7 @@ func TestWorkerProfileAvailability(t *testing.T) {
 }
 
 func TestWorkerProfileAvailabilityResolvesAcrossProviders(t *testing.T) {
+	t.Parallel()
 	profiles := []protocol.WorkerProfile{
 		{Name: "terra pi", Harness: "pi", Model: "openai-codex/gpt-6.1-terra"},
 		{Name: "other", Harness: "pi", Model: "other/x"},
@@ -73,6 +75,7 @@ func TestWorkerProfileAvailabilityResolvesAcrossProviders(t *testing.T) {
 }
 
 func TestWorkerProfileRoster(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	p := protocol.WorkerProfile{Name: "opencode fake/m1", Harness: "opencode", Model: "fake/m1", AddedBy: "s_test", AddedAt: 123}
 	if err := s.AddWorkerProfile(p); err != nil {
@@ -101,6 +104,7 @@ func TestWorkerProfileRoster(t *testing.T) {
 }
 
 func TestWorkerProfileAvailabilityFromConfigAndHistory(t *testing.T) {
+	t.Parallel()
 	profiles := []protocol.WorkerProfile{
 		{Name: "configured", Harness: "opencode", Model: "m", Machines: []string{"build"}},
 		{Name: "history", Harness: "opencode", Model: "m"},
@@ -128,6 +132,7 @@ func TestWorkerProfileAvailabilityFromConfigAndHistory(t *testing.T) {
 }
 
 func TestWorkerProfileAvailabilitySignedOut(t *testing.T) {
+	t.Parallel()
 	profiles := []protocol.WorkerProfile{{Name: "sol", Harness: "codex", Model: "gpt-6.1-sol"}}
 	nodes := []protocol.NodeView{{Hostname: "host", Online: true, Harnesses: []protocol.HarnessInfo{{Name: "codex", SignedIn: "no", Models: []string{"gpt-6.1-sol"}}}}}
 	got := withWorkerProfileAvailability(profiles, nodes, nil)[0]

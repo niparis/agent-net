@@ -26,6 +26,7 @@ func setupMergerRig(t *testing.T) *deliveryRig {
 }
 
 func TestDeliveryStepReminder(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 
 	q := r.workerSubmit("feature/remind", commitA)
@@ -123,6 +124,7 @@ func recentStepMessageTo(t *testing.T, r *deliveryRig, session, change string, r
 // notice built when that batch flushes. Merge waits on test, so the leftover
 // task gets no reminder either.
 func TestDeliveryStepReminderSkipsClaimedStepInBatch(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	res := r.submit(r.a, r.workerSubmit("feature/claimed-batch", commitA))
 	c := res.Change.Change
@@ -160,6 +162,7 @@ func TestDeliveryStepReminderSkipsClaimedStepInBatch(t *testing.T) {
 // A claimed test step with its merge step still queued must not produce a
 // reminder for merge: merge still waits on test, so there is nothing to act on.
 func TestDeliveryStepReminderSkipsStepWaitingOnClaimedStep(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	res := r.submit(r.a, r.workerSubmit("feature/claimed-wait", commitA))
 	c := res.Change.Change
@@ -209,6 +212,7 @@ func taskBodies(t *testing.T, r *deliveryRig) []string {
 // the reminder interval has not elapsed, further dispatch passes must send
 // nothing: no step named in the first message may be sent again.
 func TestDeliveryStepPairReadyTogetherNoEarlyReminder(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	callerNeedsSharedPipeline(t, r)
 	c := mergedChange(t, r, "feature/pair-reminder", true)
@@ -281,6 +285,7 @@ func TestDeliveryStepPairReadyTogetherNoEarlyReminder(t *testing.T) {
 }
 
 func TestDeliveryStepStuckNotice(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 
 	q := r.workerSubmit("feature/stuck", commitA)
@@ -343,6 +348,7 @@ func TestDeliveryStepStuckNotice(t *testing.T) {
 }
 
 func TestDeliveryReminderAndStuckDisabledByZero(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 
 	// Set both delivery.step_reminder and delivery.step_stuck to 0s
@@ -375,6 +381,7 @@ func TestDeliveryReminderAndStuckDisabledByZero(t *testing.T) {
 }
 
 func TestVerifyReminderBackoff(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	callerNeedsSharedPipeline(t, r)
 	c := mergedChange(t, r, "feature/backoff", true)
@@ -412,6 +419,7 @@ func TestVerifyReminderBackoff(t *testing.T) {
 }
 
 func TestVerifyStuckNoticeSurvivesPruning(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	callerNeedsSharedPipeline(t, r)
 	mergedChange(t, r, "feature/stuck-verify", true)

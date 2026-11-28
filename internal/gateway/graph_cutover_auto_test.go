@@ -128,6 +128,7 @@ func TestGraphCutoverAutoEnablesAtStart(t *testing.T) {
 }
 
 func TestGraphCutoverWaitsWhileANodeIsBehind(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
 	g, _ := autoCutoverGateway(t, now)
 	reportGraphNode(t, g, "ready", "v0.4.145", true)
@@ -240,6 +241,7 @@ func TestGraphCutoverBackupDoesNotBlockHello(t *testing.T) {
 }
 
 func TestGraphCutoverBlockedNodesCanSayHello(t *testing.T) {
+	t.Parallel()
 	g, url, id, _ := newQuietLinkGateway(t, time.Second)
 	if err := g.store.SetNodeHello(id, "blocker", "dev"); err != nil {
 		t.Fatal(err)

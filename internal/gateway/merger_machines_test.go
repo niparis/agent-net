@@ -44,6 +44,7 @@ func testNoticeTargets(t *testing.T, r *deliveryRig, id string) []string {
 }
 
 func TestMergerOwnsChangesFromOtherMachines(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := mergerOnB(t, r)
 	for _, st := range r.get(c.ID).Steps {
@@ -63,6 +64,7 @@ func TestMergerOwnsChangesFromOtherMachines(t *testing.T) {
 }
 
 func TestMergerReplacedMovesOtherMachineTasks(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := mergerOnB(t, r)
 	claim := protocol.StepClaimRequest{SessionID: r.deepseek, ChangeID: c.ID, StepRef: protocol.StepRef{Step: protocol.StepTest}, Commit: commitA}
@@ -90,6 +92,7 @@ func TestMergerReplacedMovesOtherMachineTasks(t *testing.T) {
 }
 
 func TestMergerStartMovesOtherMachineCallerTask(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := r.submit(r.a, r.workerSubmit("feature/before-merger", commitA)).Change.Change
 	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: c.ID, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA})
@@ -119,6 +122,7 @@ func needsPush(t *testing.T, r *deliveryRig, machine, callerSession string) bool
 // The merger on machine b owns the test step. The worker and its caller are on
 // machine a, so the branch must reach origin.
 func TestDeliveryPushForRemoteMergerStep(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.SetMerger(protocol.MergerSetRequest{Project: "demo", NodeID: r.b, SessionID: r.deepseek, Configure: true}, "owner"); err != nil {
 		t.Fatal(err)
@@ -130,6 +134,7 @@ func TestDeliveryPushForRemoteMergerStep(t *testing.T) {
 
 // Without a merger on another machine, the branch stays local.
 func TestDeliveryPushSkipsLocalOrMissingMerger(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: protocol.StepTest, Node: "@merger"}, "owner"); err != nil {
 		t.Fatal(err)

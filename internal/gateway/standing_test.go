@@ -8,6 +8,7 @@ import (
 )
 
 func TestStandingOrdersStore(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, err := s.SaveStandingOrder(protocol.StandingOrdersRequest{Text: "  do it  ", Source: protocol.StandingSourceCTO})
 	if err != nil || a.Text != "do it" || a.Source != protocol.StandingSourceCTO || a.SavedAt == 0 || a.ID == "" {
@@ -38,6 +39,7 @@ func TestStandingOrdersStore(t *testing.T) {
 }
 
 func TestStandingSearchHistory(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, err := s.SaveStandingOrder(protocol.StandingOrdersRequest{Text: "workers coordinate workers", Tags: []string{"teams"}})
 	if err != nil {

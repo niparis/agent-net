@@ -33,6 +33,7 @@ func forgeGrant(targets ...string) protocol.PermissionOwnerApplyRequest {
 // permission_apply grants nothing on words the daemon did not verify, and
 // refuses an unregistered target by name. A refusal writes no log line.
 func TestPermissionApplyRefusals(t *testing.T) {
+	t.Parallel()
 	s, _, _ := permissionRig(t)
 	logs := captureLog(s)
 	g := &Gateway{store: s}
@@ -52,6 +53,7 @@ func TestPermissionApplyRefusals(t *testing.T) {
 // and is logged with his words. A machine that is offline fails its target;
 // nothing waits for later, so the log offers no undo.
 func TestPermissionApplyLogsTheOwnerWords(t *testing.T) {
+	t.Parallel()
 	s, node, _ := permissionRig(t)
 	logs := captureLog(s)
 	g := &Gateway{store: s}
@@ -74,6 +76,7 @@ func TestPermissionApplyLogsTheOwnerWords(t *testing.T) {
 // A folder that needs trust is a plain request to the chief, sent once per
 // machine and folder. It says how the CTO grants it and stores no item.
 func TestTrustAskIsARequestToTheChiefOnce(t *testing.T) {
+	t.Parallel()
 	s, node, session := permissionRig(t)
 	chief, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "nc", Name: "chief"})
 	if err != nil {

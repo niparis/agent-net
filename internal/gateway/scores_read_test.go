@@ -29,6 +29,7 @@ func setOwnerScores(t *testing.T, s *Store, scores []protocol.ModelScore) {
 // A profile row carries the score of its resolved model and effort. An owner
 // override replaces the embedded score for that model.
 func TestWorkerProfileListIncludesModelScore(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("host", "linux")
 	if err != nil {
@@ -118,6 +119,7 @@ func TestMachineGetListsModelScores(t *testing.T) {
 // pause can be ordered against the model he named for a worker (decision
 // 0191).
 func TestOwnerScoreKeepsWhenItWasSet(t *testing.T) {
+	t.Parallel()
 	gw, err := New(Options{DataDir: seededDataDir(t)})
 	if err != nil {
 		t.Fatal(err)

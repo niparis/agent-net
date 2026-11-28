@@ -9,6 +9,7 @@ import (
 )
 
 func TestNodeSleepExplainsGapNoAsk(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, err := s.CreateNode("mac", "darwin")
 	if err != nil {
@@ -37,6 +38,7 @@ func TestNodeSleepExplainsGapNoAsk(t *testing.T) {
 }
 
 func TestUnexplainedGapMarksNodeSilentOnce(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, err := s.CreateNode("build", "linux")
 	if err != nil {
@@ -67,6 +69,7 @@ func TestUnexplainedGapMarksNodeSilentOnce(t *testing.T) {
 }
 
 func TestMachineStateNamesAsleepAndSilent(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, err := s.CreateNode("mac", "darwin")
 	if err != nil {
@@ -107,6 +110,7 @@ func TestMachineStateNamesAsleepAndSilent(t *testing.T) {
 }
 
 func TestMarkSilentNodesNotifiesChiefOnce(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	chiefNode, _, err := s.CreateNode("chief-box", "linux")
 	if err != nil {

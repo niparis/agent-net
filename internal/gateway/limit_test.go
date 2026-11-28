@@ -11,6 +11,7 @@ import (
 // A session under a provider usage limit cannot answer: the store keeps what
 // its daemon reports, and the reminder waits for the reset.
 func TestReminderSkipsLimitedSessionUntilReset(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "help", Type: protocol.TypeRequest}); err != nil {
@@ -44,6 +45,7 @@ func TestReminderSkipsLimitedSessionUntilReset(t *testing.T) {
 
 // A daemon that reports no limit clears it.
 func TestLimitClearsWhenDaemonReportsNone(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
 	var node string
@@ -64,6 +66,7 @@ func TestLimitClearsWhenDaemonReportsNone(t *testing.T) {
 }
 
 func TestIdleCheckSkipsLimitedSession(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	_ = a
@@ -97,6 +100,7 @@ func TestIdleCheckSkipsLimitedSession(t *testing.T) {
 }
 
 func TestLeadRoutePrefersSessionWithoutLimit(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var lead, outsider, node, agent string
 	if err := s.db.QueryRow(`SELECT id,node_id,agent_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node, &agent); err != nil {
@@ -157,6 +161,7 @@ func TestLeadRoutePrefersSessionWithoutLimit(t *testing.T) {
 }
 
 func TestReceiptNamesLimitedRecipient(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	until := c.t.Add(102 * time.Minute) // 13:42 UTC

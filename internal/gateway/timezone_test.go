@@ -11,6 +11,7 @@ import (
 )
 
 func TestTimeZoneSettingsRoutes(t *testing.T) {
+	t.Parallel()
 	gw, err := New(Options{DataDir: seededDataDir(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +61,7 @@ func TestTimeZoneSettingsRoutes(t *testing.T) {
 }
 
 func TestSettingTheTimeZoneChangesNoStoredTime(t *testing.T) {
+	t.Parallel()
 	gw, err := New(Options{DataDir: seededDataDir(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +121,7 @@ func TestSettingTheTimeZoneChangesNoStoredTime(t *testing.T) {
 }
 
 func TestNodesCarryTheReportedTimeZone(t *testing.T) {
+	t.Parallel()
 	gw, err := New(Options{DataDir: seededDataDir(t)})
 	if err != nil {
 		t.Fatal(err)

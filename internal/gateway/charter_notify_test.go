@@ -58,6 +58,7 @@ func readFrameType(t *testing.T, ws *websocket.Conn) string {
 // A node connection with no websocket (a test fake, or one that is not wired
 // yet) is a connection nobody can write to. A write says so with an error.
 func TestNodeConnWriteWithoutWebsocketFails(t *testing.T) {
+	t.Parallel()
 	nc := &nodeConn{id: "n1"}
 	if err := nc.write(t.Context(), []byte(`{"type":"x"}`)); err == nil {
 		t.Fatal("a write to a connection with no websocket succeeded")
@@ -68,6 +69,7 @@ func TestNodeConnWriteWithoutWebsocketFails(t *testing.T) {
 // with no websocket in the table must not crash the broadcast, and the live
 // connections still hear it, whichever order the table is walked in.
 func TestCharterWriteSkipsConnectionsWithoutWebsocket(t *testing.T) {
+	t.Parallel()
 	gw, err := New(Options{DataDir: seededDataDir(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +96,7 @@ func TestCharterWriteSkipsConnectionsWithoutWebsocket(t *testing.T) {
 // The settings broadcast and the mcp.changed broadcast walk the same table, so
 // the same fake must not crash them either.
 func TestOtherBroadcastsSkipConnectionsWithoutWebsocket(t *testing.T) {
+	t.Parallel()
 	gw, err := New(Options{DataDir: seededDataDir(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -156,6 +159,7 @@ func TestCharterBroadcastStopsWithTheGateway(t *testing.T) {
 // A background job gets a context that Close cancels, and Close waits for the
 // job to return. A job asked for after that is not started.
 func TestBackgroundJobsAreCancelledAndAwaitedOnStop(t *testing.T) {
+	t.Parallel()
 	g := &Gateway{}
 	started := make(chan struct{})
 	var finished atomic.Bool

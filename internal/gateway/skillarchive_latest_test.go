@@ -147,6 +147,7 @@ func TestSkillArchivePromoteChoosesLatestAndUndoRestoresIt(t *testing.T) {
 // Machine copies keep the highest-version rule, because an explicit machine
 // add looks the same.
 func TestSkillArchiveLatestMigrationMarksIntakeProjectCopyCandidate(t *testing.T) {
+	t.Parallel()
 	g := archiveGateway(t)
 	if _, err := g.store.db.Exec(`DELETE FROM skill_archive`); err != nil {
 		t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 )
 
 func TestInviteLinesFromGatewayData(t *testing.T) {
+	t.Parallel()
 	dir := seededDataDir(t)
 	gw, err := New(Options{DataDir: dir})
 	if err != nil {
@@ -25,12 +26,14 @@ func TestInviteLinesFromGatewayData(t *testing.T) {
 }
 
 func TestInviteNeedsStartedGateway(t *testing.T) {
+	t.Parallel()
 	if _, err := Invite(InviteOptions{Host: "127.0.0.1", Port: "7420", Data: t.TempDir()}); err == nil {
 		t.Fatal("invite worked without a gateway")
 	}
 }
 
 func TestIsTailscale(t *testing.T) {
+	t.Parallel()
 	if isTailscale("192.168.1.2") || !isTailscale("100.64.0.10") || isTailscale("100.128.0.1") {
 		t.Error("tailscale range check")
 	}

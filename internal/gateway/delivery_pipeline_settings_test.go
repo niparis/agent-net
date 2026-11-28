@@ -10,6 +10,7 @@ import (
 )
 
 func TestDeliveryShorthandWritesPipelineRuleAndCanUndo(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	change := SettingsChange{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}
 	result, err := r.s.WriteSettings([]SettingsChange{change}, "owner", "test")
@@ -46,6 +47,7 @@ func TestDeliveryShorthandWritesPipelineRuleAndCanUndo(t *testing.T) {
 }
 
 func TestDeliveryShorthandHistoryShowsPipelineChanges(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	change := SettingsChange{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}
 	if _, err := r.s.WriteSettings([]SettingsChange{change}, "owner", "test"); err != nil {
@@ -58,6 +60,7 @@ func TestDeliveryShorthandHistoryShowsPipelineChanges(t *testing.T) {
 }
 
 func TestDeliveryPipelineUsesCustomMergeRequirements(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	change := SettingsChange{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review:findings_open=0","test:suite"]`)}
 	if _, err := r.s.WriteSettings([]SettingsChange{change}, "owner", "test"); err != nil {
@@ -73,6 +76,7 @@ func TestDeliveryPipelineUsesCustomMergeRequirements(t *testing.T) {
 }
 
 func TestDeliveryPipelineNetworkRequirementsCannotBeWeakened(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	key := "delivery.pipeline.merge.requires"
 	network := SettingsChange{Key: key, Level: "network", Scope: "network", Value: json.RawMessage(`["accept","review","test:suite"]`)}
@@ -100,6 +104,7 @@ func TestDeliveryPipelineNetworkRequirementsCannotBeWeakened(t *testing.T) {
 }
 
 func TestDeliveryGraphOwnerUpdatesSettingsSnapshot(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
 		t.Fatal(err)
@@ -130,6 +135,7 @@ func TestDeliveryGraphOwnerUpdatesSettingsSnapshot(t *testing.T) {
 }
 
 func TestDeliveryShorthandReplacesGraphApproverAndUndoRestoresIt(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}}, "owner", "initial"); err != nil {
 		t.Fatal(err)
@@ -189,6 +195,7 @@ func TestDeliveryPipelineMigratesLegacyShorthand(t *testing.T) {
 }
 
 func TestDeliverySettingsSameApproverKeepsEdge(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ key, value, kind string }{{"delivery.merge_authority", `"full"`, "approves"}, {"delivery.deploy_rule", `"brief"`, "approves_deploy"}} {
 		t.Run(tc.kind, func(t *testing.T) {
 			r := newDeliveryRig(t)
@@ -223,6 +230,7 @@ func TestDeliverySettingsSameApproverKeepsEdge(t *testing.T) {
 }
 
 func TestDeliverySettingsImplicitApproverNoChange(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ key, value, kind string }{{"delivery.merge_authority", `"full"`, "approves"}, {"delivery.deploy_rule", `"brief"`, "approves_deploy"}} {
 		t.Run(tc.kind, func(t *testing.T) {
 			r := newDeliveryRig(t)
@@ -252,6 +260,7 @@ func TestDeliverySettingsImplicitApproverNoChange(t *testing.T) {
 }
 
 func TestDeliverySettingsRealDeployApproverChangeRemovesEdge(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := SettingsChange{Key: "delivery.deploy_rule", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}
 	if _, err := r.s.WriteSettings([]SettingsChange{c}, "owner", "initial"); err != nil {

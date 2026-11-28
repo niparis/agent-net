@@ -161,6 +161,7 @@ func TestSkillArchiveUndoOfRemoveLiftsTheBlock(t *testing.T) {
 // live version. Every answer says so the same way: versions counts the live
 // ones, removed counts the ones that keep their numbers.
 func TestSkillArchiveVersionNumbersAfterRemoveAndAdd(t *testing.T) {
+	t.Parallel()
 	f := newRemovedFixture(t)
 	f.add(f.folder("mastering-postgresql", "claude", "one"))
 	f.remove("mastering-postgresql", 0)
@@ -181,6 +182,7 @@ func TestSkillArchiveVersionNumbersAfterRemoveAndAdd(t *testing.T) {
 // Each stored skill has two figures: the name and description that every
 // session loads, and the whole bundle that loads only when it is used.
 func TestSkillArchiveListShowsContextAndSizeTokens(t *testing.T) {
+	t.Parallel()
 	f := newRemovedFixture(t)
 	dir, hash := archiveSkillFolder(t, filepath.Join(f.dir, "bulky"), "---\ndescription: A short description.\n---\nbody\n")
 	if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte(strings.Repeat("long reference text ", 2000)), 0o600); err != nil {
@@ -201,6 +203,7 @@ func TestSkillArchiveListShowsContextAndSizeTokens(t *testing.T) {
 // The migration blocks what was removed before it ran, and gives every row a
 // context figure.
 func TestSkillArchiveGuardMigrationBackfills(t *testing.T) {
+	t.Parallel()
 	f := newRemovedFixture(t)
 	db := f.g.store.db
 	for _, row := range []struct {

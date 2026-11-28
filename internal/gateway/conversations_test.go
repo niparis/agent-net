@@ -44,6 +44,7 @@ func insertConversationMessage(t *testing.T, s *Store, id, conv, from, to, body 
 }
 
 func TestConversationsPageCursorTotalAndOrder(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, alice, bob := conversationFixture(t, s)
 	// Two sessions of another node are part of the owner's gateway history:
@@ -133,6 +134,7 @@ func endedWorker(t *testing.T, s *Store, node, owner, native, task string) strin
 }
 
 func TestConversationsPageReportsThreadFlags(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, alice, bob := conversationFixture(t, s)
 	base := c.t
@@ -181,6 +183,7 @@ func TestConversationsPageReportsThreadFlags(t *testing.T) {
 }
 
 func TestConversationsPageGroupsAnEndedWorkerAndNamesItFromTheTask(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, alice, bob := conversationFixture(t, s)
 	base := c.t
@@ -227,6 +230,7 @@ func TestConversationsPageGroupsAnEndedWorkerAndNamesItFromTheTask(t *testing.T)
 }
 
 func TestConversationsPageGroupsAPeerPairAndItsBurst(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, alice, bob := conversationFixture(t, s)
 	base := c.t
@@ -500,6 +504,7 @@ func checkThreadColumns(t *testing.T, s *Store) {
 }
 
 func TestConversationsPageUsesThePairGIDIndex(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	sqlText, args := conversationsPageSQL(conversationsNormalWhere("m"),
 		conversationsNormalWhere("b"), "", 51)
@@ -653,6 +658,7 @@ func TestConversationsPageTwelveThousandMessagesStaysQuick(t *testing.T) {
 }
 
 func TestConversationsPageHidesLifecycleOnlyWorkerConversations(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, alice, _ := conversationFixture(t, s)
 	base := c.t
@@ -674,6 +680,7 @@ func TestConversationsPageHidesLifecycleOnlyWorkerConversations(t *testing.T) {
 }
 
 func TestConversationsPageGroupsWorkerPagesAndTotals(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, alice, bob := conversationFixture(t, s)
 	base := c.t
@@ -739,6 +746,7 @@ func TestConversationsPageGroupsWorkerPagesAndTotals(t *testing.T) {
 }
 
 func TestConversationMessagesOpensAGroupedWorker(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, alice, _ := conversationFixture(t, s)
 	base := c.t
@@ -761,6 +769,7 @@ func TestConversationMessagesOpensAGroupedWorker(t *testing.T) {
 }
 
 func TestConversationMessagesCoverEveryNodeForTheOwner(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	other, _, _ := s.CreateNode("h2", "linux")
 	carol, _ := s.UpsertSession(other, protocol.SessionInfo{Harness: "pi", NativeID: "nc", Name: "carol"})

@@ -21,6 +21,7 @@ func pausedLoop(t *testing.T, s *Store, c *clock) string {
 }
 
 func TestLoopResumeOnOwnerWordsRestartsTheClock(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	pausedLoop(t, s, c)
 	res, err := s.ResumeLoopOnOwnerWords(protocol.LoopResumeFrame{Node: "proj", By: "cto", OwnerWords: "resume the loop", WordsVerified: true})
@@ -45,6 +46,7 @@ func TestLoopResumeOnOwnerWordsRestartsTheClock(t *testing.T) {
 }
 
 func TestLoopResumeNeedsVerifiedOwnerWords(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	pausedLoop(t, s, c)
 	for _, frame := range []protocol.LoopResumeFrame{
@@ -61,6 +63,7 @@ func TestLoopResumeNeedsVerifiedOwnerWords(t *testing.T) {
 }
 
 func TestLoopPauseLineNamesLoopResume(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	logs := captureLog(s)
 	_, b := twoSessions(t, s)

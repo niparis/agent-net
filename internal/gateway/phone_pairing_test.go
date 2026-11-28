@@ -81,6 +81,7 @@ func phonePair(t *testing.T, s *Store, c *clock, h http.Handler, kind string) (*
 	return cookie, id[1], p.ID
 }
 func TestPhonePairingAndAuthorization(t *testing.T) {
+	t.Parallel()
 	s, c, h, logs := phoneFixture(t)
 	cookie, id, _ := phonePair(t, s, c, h, "owner_app")
 	home := phoneRequest(h, "GET", "/", cookie, "")
@@ -119,6 +120,7 @@ func TestPhonePairingAndAuthorization(t *testing.T) {
 	}
 }
 func TestPhoneConsoleScreensSitBehindThePairing(t *testing.T) {
+	t.Parallel()
 	s, c, h, _ := phoneFixture(t)
 	cookie, _, _ := phonePair(t, s, c, h, "owner_app")
 	// A new pairing is rate limited, so one screen stands for the others.
@@ -138,6 +140,7 @@ func TestPhoneConsoleScreensSitBehindThePairing(t *testing.T) {
 	}
 }
 func TestPhoneRejectsBotAndExpiredTokens(t *testing.T) {
+	t.Parallel()
 	s, c, h, _ := phoneFixture(t)
 	bot, err := s.CreateApp("bot", "bot", "client", "bot", nil)
 	if err != nil {
@@ -170,6 +173,7 @@ func TestPhoneRejectsBotAndExpiredTokens(t *testing.T) {
 	phonePair(t, s, c, h, "bot")
 }
 func TestPhoneSlidingRenewal(t *testing.T) {
+	t.Parallel()
 	s, c, h, _ := phoneFixture(t)
 	cookie, _, _ := phonePair(t, s, c, h, "owner_app")
 	c.advance(61 * 24 * time.Hour)
@@ -193,6 +197,7 @@ func TestPhoneSlidingRenewal(t *testing.T) {
 }
 
 func TestPhonePendingSharesOAuthLimitAndExpires(t *testing.T) {
+	t.Parallel()
 	s, c, oauth := oauthFixture(t)
 	client := oauthRegister(t, oauth)
 	var oldest oauthPendingRequest
@@ -240,6 +245,7 @@ func TestPhonePendingSharesOAuthLimitAndExpires(t *testing.T) {
 }
 
 func TestPhoneStatusRefusalAndOAuthIsolation(t *testing.T) {
+	t.Parallel()
 	s, c, h, _ := phoneFixture(t)
 	p, err := s.newPhonePending("Phone", "source", c.t)
 	if err != nil {
@@ -266,6 +272,7 @@ func TestPhoneStatusRefusalAndOAuthIsolation(t *testing.T) {
 }
 
 func TestPhoneRevocationStopsEventStream(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	pending, err := s.newPhonePending("phone", "test", c.t)
 	if err != nil {

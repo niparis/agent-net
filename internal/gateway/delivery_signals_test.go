@@ -15,6 +15,7 @@ var testSignals = []protocol.QualitySignal{
 // Signals belong to the revision that carried them, and a new revision shows
 // its own set, not the one before.
 func TestChangeQualitySignalsStayWithTheRevision(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	q := r.workerSubmit("feat/signals", commitA)
 	q.Signals = testSignals
@@ -33,6 +34,7 @@ func TestChangeQualitySignalsStayWithTheRevision(t *testing.T) {
 // The accept task carries the signals in the same one-line-per-signal form
 // the Desk shows.
 func TestDeliveryTaskShowsQualitySignals(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	if err := r.s.AddArchitect("merger", "owner"); err != nil {
 		t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 // A change whose next step is merge, owned by the merger: its caller can still
 // close it. The evidence stays, the merger is told, and no task stays pending.
 func TestCallerClosesChangeAtMergerStep(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	id := r.submit(r.a, r.workerSubmit("feature/replaced", commitA)).Change.Change.ID
 	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA})
@@ -66,6 +67,7 @@ func TestCallerClosesChangeAtMergerStep(t *testing.T) {
 
 // A session that is not the change's caller cannot close it. The owner may.
 func TestCallerCloseRefusedForNonCaller(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	r.moveToAgent(r.sonnet, "peer")
 	id := r.submit(r.a, r.workerSubmit("feature/peer-close", commitA)).Change.Change.ID
@@ -92,6 +94,7 @@ func TestCallerCloseRefusedForNonCaller(t *testing.T) {
 
 // After a close, the reminder and stuck passes send nothing for the change.
 func TestCallerCloseStopsStepReminders(t *testing.T) {
+	t.Parallel()
 	r := setupMergerRig(t)
 	id := r.submit(r.a, r.workerSubmit("feature/no-reminder", commitA)).Change.Change.ID
 	r.g.dispatchStepTasks(context.Background())
@@ -122,6 +125,7 @@ func TestCallerCloseStopsStepReminders(t *testing.T) {
 
 // A close must say why.
 func TestCallerCloseNeedsNote(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	id := r.submit(r.a, r.workerSubmit("feature/no-note", commitA)).Change.Change.ID
 	if _, err := r.report(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultClose, Commit: commitA}); err == nil || !strings.Contains(err.Error(), "note") {

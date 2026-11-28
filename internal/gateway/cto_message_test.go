@@ -7,6 +7,7 @@ import (
 )
 
 func TestCTOSenderIsPersistedAndRequiresRegisteredSession(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	agent, recipient := twoSessions(t, s)
 	node := mustNode(t, s, agent)

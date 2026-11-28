@@ -30,6 +30,7 @@ func ratingWorker(t *testing.T, s *Store, node, caller, model, difficulty string
 }
 
 func TestRateSampleEveryFifthWorker(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -56,6 +57,7 @@ func TestRateSampleEveryFifthWorker(t *testing.T) {
 }
 
 func TestRateSampleFirstThreeOfLittleRatedModel(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -73,6 +75,7 @@ func TestRateSampleFirstThreeOfLittleRatedModel(t *testing.T) {
 }
 
 func TestRateOfferIsCountedOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -101,6 +104,7 @@ func TestRateOfferIsCountedOnce(t *testing.T) {
 // recorded. The offer waits on the session and moves to the session's first run
 // when that run is recorded, and the sampling counts it once on either side.
 func TestRateOfferMovesToItsRun(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -131,6 +135,7 @@ func TestRateOfferMovesToItsRun(t *testing.T) {
 // offer is still counted for the model the session was asked about, so the
 // first three tasks of a little-rated model ask and the fourth does not.
 func TestRateOfferCountsWhenRunModelDiffersFromSession(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -162,6 +167,7 @@ func ratingRun(t *testing.T, s *Store, node, caller, model, difficulty string) s
 }
 
 func TestRateStoresOnceWithWorkerFacts(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -191,6 +197,7 @@ func TestRateStoresOnceWithWorkerFacts(t *testing.T) {
 }
 
 func TestRateRefusesForeignWorker(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	owner := ratingCaller(t, s, node, "owner", "claude-opus-5-5")
@@ -217,6 +224,7 @@ func TestRateRefusesForeignWorker(t *testing.T) {
 // no difficulty of its own. The session row may be gone after cleanup, so the
 // run that started the task is the one that says who owns the worker.
 func TestRateAndDefectAfterFollowUpRun(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -275,6 +283,7 @@ func TestRateAndDefectAfterFollowUpRun(t *testing.T) {
 }
 
 func TestRateNoteIsCutAndSanitized(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -305,6 +314,7 @@ func TestRateNoteIsCutAndSanitized(t *testing.T) {
 // Part 4 is read only too: ratings must not change the rotation state or the
 // model a start would pick.
 func TestRatingsChangeNoChooserBehavior(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -346,6 +356,7 @@ func TestRatingsChangeNoChooserBehavior(t *testing.T) {
 }
 
 func TestRateRejectsBadInput(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
@@ -368,6 +379,7 @@ func TestRateRejectsBadInput(t *testing.T) {
 // recorded. The rating has no run to read its model from, so the run adopts it
 // when it is recorded.
 func TestRatingBeforeItsRunIsAdoptedByTheRun(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("mac", "linux")
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")

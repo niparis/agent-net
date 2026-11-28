@@ -37,6 +37,7 @@ func policyFixture(t *testing.T) (s *Store, node, oc1, oc2, pi string) {
 }
 
 func TestWorkerPermissionsAreAProjectSetting(t *testing.T) {
+	t.Parallel()
 	s, node, oc1, _, _ := policyFixture(t)
 	_ = oc1
 	level := func(project string) string {

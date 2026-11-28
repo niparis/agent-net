@@ -12,6 +12,7 @@ import (
 // Decision 0170: a worker may paste part of a command line into a friction
 // line. The text is redacted before it reaches the table.
 func TestFrictionTextIsRedactedBeforeStorage(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	const secret = "sk-abcdefghijklmnopqrstuvwx"
 	res, err := s.ReportFriction(protocol.FrictionReportRequest{
@@ -39,6 +40,7 @@ func TestFrictionTextIsRedactedBeforeStorage(t *testing.T) {
 // A hand-back's friction report is optional, so the gateway cleans a bad
 // entry of a report that reaches it instead of refusing the whole list.
 func TestFrictionReportDropsBadEntries(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	res, err := s.ReportFriction(protocol.FrictionReportRequest{
 		SessionID: "s_1", Project: "demo", Harness: "agy",
@@ -77,6 +79,7 @@ func TestFrictionReportDropsBadEntries(t *testing.T) {
 
 // The read filters, returns the newest first, and counts each project.
 func TestFrictionFindFiltersAndCounts(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	entries := []protocol.FrictionReportRequest{
 		{SessionID: "s_1", Project: "demo", Harness: "opencode", Model: "m1", Entries: []protocol.FrictionEntry{{Area: protocol.FrictionCI, Text: "the suite flaked"}}},
@@ -117,6 +120,7 @@ func TestFrictionFindFiltersAndCounts(t *testing.T) {
 // Friction never scores anyone: the picker's inputs are the same before and
 // after rows are stored.
 func TestFrictionDoesNotChangePickerOrWorkerCounts(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	beforePicker := s.pickerTable()
 	if _, err := s.db.Exec(`INSERT INTO worker_ratings(session_id,caller,score,at) VALUES('s_rated','s_caller',5,?)`, s.now().Unix()); err != nil {
@@ -147,6 +151,7 @@ func TestFrictionDoesNotChangePickerOrWorkerCounts(t *testing.T) {
 // its report is a row the next digest carries, with the group and new status
 // the digest uses.
 func TestFrictionReportIsReadyForTheDigest(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	const text = "the sandbox cannot bind a local port"
 	if _, err := s.ReportFriction(protocol.FrictionReportRequest{
@@ -177,6 +182,7 @@ func TestFrictionReportIsReadyForTheDigest(t *testing.T) {
 // FrictionFind's main page read must use a covering index on friction and
 // never do a full table scan of friction.
 func TestFrictionFindUsesCoveringIndex(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	for _, tc := range []struct {
 		name    string

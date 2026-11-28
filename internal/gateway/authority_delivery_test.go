@@ -15,6 +15,7 @@ import (
 )
 
 func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, node := graphSessions(t, s, "sender", "receiver")
 	if err := s.SetCharter("sender", "maturity", "early", "owner"); err != nil {

@@ -11,6 +11,7 @@ import (
 // path, with the stored bundle of each version, so the daemon builds a folder
 // without a second call per skill.
 func TestSkillFolderResolvesSessionAgentWithBundles(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	seedRepo(t, s, "alpha", "growing")
 	seedArchiveSkill(t, s, "alpha", 1, 10, "Alpha skill.", "alpha body")
@@ -58,6 +59,7 @@ func TestSkillFolderResolvesSessionAgentWithBundles(t *testing.T) {
 
 // A session without an Agent takes the skills of its project's repo.
 func TestSkillFolderSessionFallsBackToRepo(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	seedRepo(t, s, "alpha", "growing")
 	seedArchiveSkill(t, s, "alpha", 1, 10, "Alpha skill.", "alpha body")
@@ -78,6 +80,7 @@ func TestSkillFolderSessionFallsBackToRepo(t *testing.T) {
 // A repo target with an empty effective list answers with no skill and no
 // error: the daemon then passes no folder at all.
 func TestSkillFolderEmptyList(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	seedRepo(t, s, "alpha", "growing")
 

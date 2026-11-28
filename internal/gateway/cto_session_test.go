@@ -12,6 +12,7 @@ import (
 )
 
 func TestCTONetworkSession(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	agent, peer := twoSessions(t, s)
 	node := mustNode(t, s, agent)
@@ -90,6 +91,7 @@ func TestCTORegistrationRequiresOwnerAuthority(t *testing.T) {
 }
 
 func TestCTOSessionMovesWithoutChangingIdentity(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	agent, peer := twoSessions(t, s)
 	node := mustNode(t, s, agent)
@@ -120,6 +122,7 @@ func TestCTOSessionMovesWithoutChangingIdentity(t *testing.T) {
 }
 
 func TestCTOReservedNameUpgrade(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -172,6 +175,7 @@ func TestCTOReservedNameUpgrade(t *testing.T) {
 }
 
 func TestCTOLegacyReplyRoutesToRegisteredSession(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	agent, peer := twoSessions(t, s)
 	node := mustNode(t, s, agent)
@@ -217,6 +221,7 @@ func TestCTOLegacyReplyRoutesToRegisteredSession(t *testing.T) {
 }
 
 func TestCTOLegacyWindowStartsOnGatewayUpgrade(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	var started int64
 	if err := s.db.QueryRow(`SELECT updated_at FROM gateway_state WHERE key='cto_legacy_route_start'`).Scan(&started); err != nil || started == 0 {
@@ -227,6 +232,7 @@ func TestCTOLegacyWindowStartsOnGatewayUpgrade(t *testing.T) {
 // A network is new only while no CTO, chief or merger exists. Setup reads it
 // to decide whether it may write role lists and start roles.
 func TestRoleNetworkIsNewUntilARoleExists(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	agent, _ := twoSessions(t, s)
 	got, err := s.RoleNetwork()

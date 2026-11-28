@@ -43,6 +43,7 @@ func captureLog(s *Store) *[]string {
 // A message an 'ask the owner' rule holds reaches the chief as a request that
 // names the held message and tells how the CTO releases it.
 func TestHeldMessageRequestNamesHeldAnswer(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, err := s.db.Exec(`UPDATE sessions SET repo_project=CASE id WHEN ? THEN 'consumer' ELSE 'provider' END WHERE id IN (?,?)`, a, a, b); err != nil {
@@ -74,6 +75,7 @@ func TestHeldMessageRequestNamesHeldAnswer(t *testing.T) {
 }
 
 func TestWorkerStruggleNotifiesChiefOnce(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, err := s.CreateNode("box", "linux")
 	if err != nil {
@@ -115,6 +117,7 @@ func TestWorkerStruggleNotifiesChiefOnce(t *testing.T) {
 }
 
 func TestTrainRunFailNotifiesLeadOrChief(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, err := s.CreateNode("box", "linux")
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 )
 
 func TestEnrollmentWithFreshCodeSucceedsOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	code, err := s.CreateEnrollCode(10 * time.Minute)
 	if err != nil {
@@ -28,6 +29,7 @@ func TestEnrollmentWithFreshCodeSucceedsOnce(t *testing.T) {
 }
 
 func TestEnrollmentSecondUseRefused(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	code, err := s.CreateEnrollCode(10 * time.Minute)
 	if err != nil {
@@ -45,6 +47,7 @@ func TestEnrollmentSecondUseRefused(t *testing.T) {
 }
 
 func TestEnrollmentExpiredCodeRefused(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	code, err := s.CreateEnrollCode(10 * time.Minute)
 	if err != nil {
@@ -60,6 +63,7 @@ func TestEnrollmentExpiredCodeRefused(t *testing.T) {
 }
 
 func TestInvitedRowInvisibleToMachineListsAndReads(t *testing.T) {
+	t.Parallel()
 	g, _ := newTransferGateway(t, nil)
 	s := g.store
 
@@ -122,6 +126,7 @@ func TestInvitedRowInvisibleToMachineListsAndReads(t *testing.T) {
 }
 
 func TestTransferResumeAfterLostPart(t *testing.T) {
+	t.Parallel()
 	g, url := newTransferGateway(t, nil)
 	sender := enrollTransferPeer(t, g, url, "sender")
 	receiver := enrollTransferPeer(t, g, url, "receiver")

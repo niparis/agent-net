@@ -116,6 +116,7 @@ func TestGatewayUpgradeWritesBackupBeforeMigrations(t *testing.T) {
 }
 
 func TestGatewayOpenWithoutPendingMigrationsWritesNoBackup(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	dataDir := newGatewayDataDir(t, root)
 	g, err := New(Options{DataDir: dataDir, Version: "v0.5.61"})

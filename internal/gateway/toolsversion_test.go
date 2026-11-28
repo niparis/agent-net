@@ -8,6 +8,7 @@ import (
 )
 
 func TestSessionToolsVersionIsStored(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "n", Name: "x",
@@ -32,6 +33,7 @@ func TestSessionToolsVersionIsStored(t *testing.T) {
 }
 
 func TestSessionRowCarriesDisconnectedTools(t *testing.T) {
+	t.Parallel()
 	name := func(s string) string { return s }
 	a := protocol.AgentView{SessionID: "s1", Online: true, Harness: "claude", ToolsVersion: protocol.ToolsDisconnected}
 	if got := sessionRow(a, false, time.Now(), name).Tools; got != "disconnected" {

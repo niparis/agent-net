@@ -44,6 +44,7 @@ func (f *conversationConsole) Call(ctx context.Context, method string, params an
 	return json.RawMessage(`{}`), nil
 }
 func TestConsoleCachesLatestConversationsWithLargeHistory(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	_, alice, bob := conversationFixture(t, s)
 	tx, err := s.db.Begin()

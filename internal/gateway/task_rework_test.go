@@ -10,6 +10,7 @@ import (
 
 // Backfill is exercised by reopening, just as it is on gateway startup.
 func TestTaskReworkBackfillLinksChainAndCountsMidrun(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.db")
 	s, err := OpenStore(path)
 	if err != nil {
@@ -82,6 +83,7 @@ func TestTaskReworkBackfillLinksChainAndCountsMidrun(t *testing.T) {
 }
 
 func TestTaskReworkBackfillContinuationOutcomes(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.db")
 	s, err := OpenStore(path)
 	if err != nil {
@@ -126,6 +128,7 @@ func TestTaskReworkBackfillContinuationOutcomes(t *testing.T) {
 }
 
 func TestTaskReworkBackfillUsesOutcomeAtContinuation(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.db")
 	s, err := OpenStore(path)
 	if err != nil {

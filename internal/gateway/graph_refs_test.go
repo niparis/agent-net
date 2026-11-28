@@ -60,6 +60,7 @@ func TestGraphRefsGateAndLegacyCompatibility(t *testing.T) {
 }
 
 func TestGraphRefsReadAndCTOWrite(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	_, node := graphSessions(t, s, "demo")
 	if err := s.SetNodeGraphRefs(node, "v0.4.145", true); err != nil {
@@ -107,6 +108,7 @@ func TestGraphRefsReadAndCTOWrite(t *testing.T) {
 }
 
 func TestGraphRefsAgentHistoryAndUndo(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	graphSessions(t, s, "demo")
 	if _, err := s.db.Exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('graph_ref_gate','1',0)`); err != nil {
@@ -196,6 +198,7 @@ func TestGraphRefsAutomaticCutoverBacksUpAndMigratesCharter(t *testing.T) {
 }
 
 func TestGraphRefsTypedEdgesKeepRoutingKeys(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, _ := graphSessions(t, s, "demo", "other")
 	e := protocol.Edge{From: "demo", To: "other", Kind: "depends", Rule: "ask", FromRef: &protocol.GraphRef{Kind: "repo", ID: "demo"}, ToRef: &protocol.GraphRef{Kind: "repo", ID: "other"}}
@@ -222,6 +225,7 @@ func TestGraphRefsTypedEdgesKeepRoutingKeys(t *testing.T) {
 }
 
 func TestGraphRefsCachedGate(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if _, err := s.db.Exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('graph_ref_gate','1',0)`); err != nil {
 		t.Fatal(err)
@@ -271,6 +275,7 @@ func TestGraphRefsMigrationReplayIdempotent(t *testing.T) {
 // An unused invite is a nodes row in state 'invited' with no version. It is
 // not a machine, so it must not hold the typed Graph cutover back.
 func TestGraphRefsBlockersIgnoreUnusedInvites(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	if _, err := s.CreateEnrollCode(10 * time.Minute); err != nil {

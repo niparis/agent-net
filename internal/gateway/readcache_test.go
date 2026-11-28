@@ -11,6 +11,7 @@ import (
 
 // A cached read must show every write that follows it.
 func TestReadCacheShowsWritesAtOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n, _, _ := s.CreateNode("h1", "linux")
 	graphHas := func(name string) bool {
@@ -84,6 +85,7 @@ func TestReadCacheShowsWritesAtOnce(t *testing.T) {
 
 // Callers may change what they get without changing the next read.
 func TestReadCacheGivesEachCallerACopy(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	n, _, _ := s.CreateNode("h1", "linux")
 	if _, err := s.UpsertSession(n, protocol.SessionInfo{Harness: "claude", NativeID: "a", Cwd: "/work/alpha",
@@ -129,6 +131,7 @@ func TestReadCacheGivesEachCallerACopy(t *testing.T) {
 
 // A read that depends on the time is kept for one second at most.
 func TestReadCacheForTimedReadsLastOneSecond(t *testing.T) {
+	t.Parallel()
 	s, clk := newTestStore(t)
 	n, _, _ := s.CreateNode("h1", "linux")
 	id, err := s.UpsertSession(n, protocol.SessionInfo{Harness: "claude", NativeID: "a", Cwd: "/work/alpha",
@@ -156,6 +159,7 @@ func TestReadCacheForTimedReadsLastOneSecond(t *testing.T) {
 
 // A value read while a write ran is not kept.
 func TestReadCacheDropsReadsThatSawAWrite(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	loads := 0
 	read := func(during func()) {
@@ -180,6 +184,7 @@ func TestReadCacheDropsReadsThatSawAWrite(t *testing.T) {
 // A write to a table the read does not use leaves the value alone, a write to
 // a table it uses is not kept, and no table named means any write.
 func TestReadCacheKeepsReadsOnlyAgainstTheirTables(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	loads := 0
 	read := func(tables []string, during func()) {

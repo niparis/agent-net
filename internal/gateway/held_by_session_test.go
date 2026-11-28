@@ -13,6 +13,7 @@ import (
 // late or repeated delivered report does not undo the hold; only the release
 // does.
 func TestSessionHeldMessageStopsRemindersUntilRelease(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "please rotate the key", Type: protocol.TypeRequest})
@@ -71,6 +72,7 @@ func TestSessionHeldMessageStopsRemindersUntilRelease(t *testing.T) {
 // carrier holds every original, a late delivered report changes none of them,
 // and the release delivers the carrier and every original.
 func TestHeldBatchCoversItsOriginalsAndCarrier(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	busyStatus(t, s, b, "busy")
@@ -128,6 +130,7 @@ func TestHeldBatchCoversItsOriginalsAndCarrier(t *testing.T) {
 // expires like any other undelivered message, and the sender reads that it was
 // held and may never have been seen.
 func TestHeldMessageExpiresWithTheReason(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	req := heldRequest(t, s, a, b, "expires")
@@ -153,6 +156,7 @@ func TestHeldMessageExpiresWithTheReason(t *testing.T) {
 // A held request that the session reads and answers closes like a delivered
 // one: a reply, an ack and a handoff all move it out of the held state.
 func TestHeldRequestClosesOnReplyAckAndHandoff(t *testing.T) {
+	t.Parallel()
 	t.Run("reply", func(t *testing.T) {
 		s, _ := newTestStore(t)
 		a, b := twoSessions(t, s)

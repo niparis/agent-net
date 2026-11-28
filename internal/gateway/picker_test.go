@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/model"
@@ -19,13 +20,15 @@ func pickerRun(t testing.TB, s *Store, node, session, harness, model, outcome st
 	}
 }
 
-var assessmentSeq int
+// assessmentSeq numbers the judge results across tests. Tests run in parallel,
+// so it is atomic; each store only needs its own run IDs to be unique.
+var assessmentSeq atomic.Int64
 
 // pickerAssessment records a judge result for a session.
 func pickerAssessment(t testing.TB, s *Store, session string, d float64) {
 	t.Helper()
-	assessmentSeq++
-	if err := s.RecordWorkerAssessment(protocol.WorkerAssessment{RunID: fmt.Sprintf("run-%d", assessmentSeq), SessionID: session, StartedAt: int64(assessmentSeq) * 1e9, AssessedAt: int64(assessmentSeq), D: d, Label: "normal"}); err != nil {
+	seq := assessmentSeq.Add(1)
+	if err := s.RecordWorkerAssessment(protocol.WorkerAssessment{RunID: fmt.Sprintf("run-%d", seq), SessionID: session, StartedAt: seq * 1e9, AssessedAt: seq, D: d, Label: "normal"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -44,6 +47,7 @@ func pickerTasksByKey(t testing.TB, s *Store) map[string][]protocol.PickerTask {
 }
 
 func TestPickerTaskScoresFromEveryDataSource(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	s := r.s
 	rev := func() uint64 { return s.pickerTable().Revision }
@@ -96,6 +100,7 @@ func TestPickerTaskScoresFromEveryDataSource(t *testing.T) {
 }
 
 func TestPickerPassedStepsAndOtherStepsDoNotCount(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		step, result string
 		want         bool
@@ -110,6 +115,7 @@ func TestPickerPassedStepsAndOtherStepsDoNotCount(t *testing.T) {
 }
 
 func TestPickerTaskKeysOutcomesAndInvalidD(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	at := c.now().Unix()
@@ -130,8 +136,8 @@ func TestPickerTaskKeysOutcomesAndInvalidD(t *testing.T) {
 			pickerAssessment(t, s, session, w.d)
 		} else {
 			// A failed judge stores D 0. Such a task is skipped.
-			assessmentSeq++
-			if err := s.RecordWorkerAssessment(protocol.WorkerAssessment{RunID: fmt.Sprintf("run-%d", assessmentSeq), SessionID: session, StartedAt: 1, Error: "timed out"}); err != nil {
+			seq := assessmentSeq.Add(1)
+			if err := s.RecordWorkerAssessment(protocol.WorkerAssessment{RunID: fmt.Sprintf("run-%d", seq), SessionID: session, StartedAt: 1, Error: "timed out"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -155,6 +161,7 @@ func TestPickerTaskKeysOutcomesAndInvalidD(t *testing.T) {
 // is the first valid judge result, its fix rounds add up and the session's
 // defects and failed steps count once.
 func TestPickerSessionRunsAreOneTaskAndPenaltiesCountOnce(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	at := c.now().Unix()
@@ -163,8 +170,8 @@ func TestPickerSessionRunsAreOneTaskAndPenaltiesCountOnce(t *testing.T) {
 	pickerAssessment(t, s, "s_a", 2.4)
 	pickerAssessment(t, s, "s_a", 3.1)
 	// A judge that failed later (D 0) does not replace the valid result.
-	assessmentSeq++
-	if err := s.RecordWorkerAssessment(protocol.WorkerAssessment{RunID: fmt.Sprintf("run-%d", assessmentSeq), SessionID: "s_a", StartedAt: int64(assessmentSeq) * 1e9, Error: "timed out"}); err != nil {
+	seq := assessmentSeq.Add(1)
+	if err := s.RecordWorkerAssessment(protocol.WorkerAssessment{RunID: fmt.Sprintf("run-%d", seq), SessionID: "s_a", StartedAt: seq * 1e9, Error: "timed out"}); err != nil {
 		t.Fatal(err)
 	}
 	// One severity 1 defect costs a quarter for the defect and a quarter for its
@@ -187,6 +194,7 @@ func TestPickerSessionRunsAreOneTaskAndPenaltiesCountOnce(t *testing.T) {
 // Stopped and infra runs say nothing about the model: they are not tasks, so
 // they add nothing to n and nothing to the score.
 func TestPickerStoppedAndInfraRunsAreLeftOut(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	at := c.now().Unix()
@@ -216,6 +224,7 @@ func TestPickerStoppedAndInfraRunsAreLeftOut(t *testing.T) {
 }
 
 func TestPickerNoDatabaseReadPerPick(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	for i := 0; i < 5; i++ {
@@ -287,6 +296,7 @@ func BenchmarkPickTwentyProfilesGateway(b *testing.B) {
 }
 
 func TestPickerSettingsComeFromTheRecipeAndRebuildTheTable(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	if got := s.pickerTable().Settings(); got != protocol.DefaultPickerSettings().Normalized() {
 		t.Fatalf("defaults: %+v", got)
@@ -313,6 +323,7 @@ func TestPickerSettingsComeFromTheRecipeAndRebuildTheTable(t *testing.T) {
 }
 
 func TestPickerAnalysisIsTheReadAPI(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	for i := 0; i < 4; i++ {
@@ -382,6 +393,7 @@ func TestPickerAnalysisIsTheReadAPI(t *testing.T) {
 }
 
 func TestWorkerChoiceNoteForACellPick(t *testing.T) {
+	t.Parallel()
 	choice := protocol.WorkerModelChoice{
 		PickNote: "bucket 2.33-2.67: deepseek 0.76 [0.67-0.84] n42, best", QuotaNote: "claude on pace (5h, 30% used at 30% elapsed)",
 		Weight: 1.25, ShareNote: "deepseek: 3 of the last 3 normal starts",
@@ -399,6 +411,7 @@ func TestWorkerChoiceNoteForACellPick(t *testing.T) {
 }
 
 func TestPickerContinuationChain(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	at := c.now().Unix()
@@ -429,6 +442,7 @@ func TestPickerContinuationChain(t *testing.T) {
 // worker_runs row with the same session id and no task_id. Those rows are one
 // task.
 func TestPickerChainSameSessionRows(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	at := c.now().Unix()
@@ -448,6 +462,7 @@ func TestPickerChainSameSessionRows(t *testing.T) {
 
 // A continue costs nothing, and a partial run that was never continued is 0.
 func TestPickerChainContinueIsFree(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	at := c.now().Unix()
@@ -467,6 +482,7 @@ func TestPickerChainContinueIsFree(t *testing.T) {
 
 // Defects and failed steps count once per chain, whichever session holds them.
 func TestPickerChainEvidenceCountsOnce(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	at := c.now().Unix()
@@ -486,6 +502,7 @@ func TestPickerChainEvidenceCountsOnce(t *testing.T) {
 }
 
 func TestPickerSameSessionAutoContinueChain(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	at := c.now().Unix()
@@ -522,6 +539,7 @@ func taskAfterStep(t *testing.T, step func(r *deliveryRig, id string)) protocol.
 // defect, so a failed test step scores like any other failed step (decision
 // 0161).
 func TestPickerCountsAFailedTestStepOnce(t *testing.T) {
+	t.Parallel()
 	failedTest := taskAfterStep(t, func(r *deliveryRig, id string) {
 		r.report1(stepAccept, id, commitA, protocol.StepResultPass, nil, "")
 		r.report1(protocol.StepRef{Step: protocol.StepTest}, id, commitA, protocol.StepResultFail, map[string]string{protocol.FieldSuite: protocol.SuiteChanged}, "TestFoo fails")
@@ -563,6 +581,7 @@ func chooseModelTest(candidates []protocol.WorkerModelCandidate, level string, s
 // out as "explore is up only" (decision 0190). The note and the rows say why
 // the next one ran.
 func TestPickAfterTheGateRefusesTheCostWinnerTriesTheExplorationPool(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, _ := s.CreateNode("h", "linux")
 	record := func(prefix, harness, model string, n int, d float64) {

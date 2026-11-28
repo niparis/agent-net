@@ -12,6 +12,7 @@ import (
 )
 
 func TestRetryRule(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		detail string
 		want   bool
@@ -30,6 +31,7 @@ func TestRetryRule(t *testing.T) {
 	}
 }
 func TestRetryBackoff(t *testing.T) {
+	t.Parallel()
 	for i, want := range []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute, 30 * time.Minute, 30 * time.Minute} {
 		if got := retryDelay(i + 1); got != want {
 			t.Fatalf("attempt %d: %s want %s", i+1, got, want)
@@ -38,6 +40,7 @@ func TestRetryBackoff(t *testing.T) {
 }
 
 func TestRetrySchedulePersistsAndStops(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, _, err := send(s, a, b, "retry", "")
@@ -93,6 +96,7 @@ func TestRetrySchedulePersistsAndStops(t *testing.T) {
 }
 
 func TestRetryUncertainAndExpiry(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	m, _, err := send(s, a, b, "uncertain", "")
@@ -127,6 +131,7 @@ func TestRetryUncertainAndExpiry(t *testing.T) {
 }
 
 func TestRetryDispatchAndMayHaveArrived(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	node := mustNode(t, s, b)

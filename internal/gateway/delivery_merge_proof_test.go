@@ -8,6 +8,7 @@ import (
 )
 
 func TestMergeDaemonAncestryProof(t *testing.T) {
+	t.Parallel()
 	yes, no := true, false
 	for _, tc := range []struct {
 		name     string
@@ -61,6 +62,7 @@ func TestMergeDaemonAncestryProof(t *testing.T) {
 }
 
 func TestMergePositiveProofStillNeedsSteps(t *testing.T) {
+	t.Parallel()
 	r := newDeliveryRig(t)
 	c := r.submit(r.a, r.workerSubmit("feat/merge", commitA)).Change.Change
 	yes := true

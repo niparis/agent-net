@@ -10,6 +10,7 @@ import (
 )
 
 func TestLeadRouteOutsideAndCrew(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var lead, outsider, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
@@ -78,6 +79,7 @@ func TestLeadRouteOutsideAndCrew(t *testing.T) {
 }
 
 func TestTeamLeadRoute(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var lead, target, outsider string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&target); err != nil {
@@ -104,6 +106,7 @@ func TestTeamLeadRoute(t *testing.T) {
 }
 
 func TestLeadRouteWorkerCallerAndNoLead(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var caller, node, outsider string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&caller, &node); err != nil {
@@ -136,6 +139,7 @@ func TestLeadRouteWorkerCallerAndNoLead(t *testing.T) {
 }
 
 func TestLeadRouteIdempotentReceipt(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var lead, node, outsider string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
@@ -169,6 +173,7 @@ func TestLeadRouteIdempotentReceipt(t *testing.T) {
 // the sender is outside the recipient's team. Only new requests and
 // notifications still go to the lead.
 func TestTeamLeadRouteReplyReachesParentSender(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var target, lead string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&target); err != nil {
@@ -206,6 +211,7 @@ func TestTeamLeadRouteReplyReachesParentSender(t *testing.T) {
 // A message sent into a conversation started by a team member must reach that
 // member even without a parent_id, rather than redirecting to the team lead.
 func TestTeamLeadRouteConversationMemberReachesMember(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var target, lead string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&target); err != nil {
@@ -243,6 +249,7 @@ func TestTeamLeadRouteConversationMemberReachesMember(t *testing.T) {
 
 // The same holds for a Repo lead.
 func TestRepoLeadRouteReplyReachesParentSender(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var lead, outsider, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
@@ -282,6 +289,7 @@ func TestRepoLeadRouteReplyReachesParentSender(t *testing.T) {
 // outside stays with that session, even when another agent leads the Team the
 // Repo belongs to.
 func TestRepoLeadSessionKeepsItsMessageUnderOtherTeamLead(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var repoLead, teamLead string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&repoLead); err != nil {
@@ -308,6 +316,7 @@ func TestRepoLeadSessionKeepsItsMessageUnderOtherTeamLead(t *testing.T) {
 // A session in a Repo that has a Repo lead goes to that lead, not to the Team
 // lead, when the sender is outside the Repo.
 func TestNonLeadRepoSessionGoesToRepoLeadNotTeamLead(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var repoLead, node, teamLead string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&repoLead, &node); err != nil {
@@ -339,6 +348,7 @@ func TestNonLeadRepoSessionGoesToRepoLeadNotTeamLead(t *testing.T) {
 }
 
 func TestLeadAddressResolution(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var demo string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&demo); err != nil {
@@ -532,6 +542,7 @@ func TestLeadAddressNameWithoutSessionErrors(t *testing.T) {
 }
 
 func TestLeadExplicitRepoAddressStaysWithRepoLead(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var repoLead, teamLead string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&repoLead); err != nil {
@@ -581,6 +592,7 @@ func mergerOfLead(t *testing.T, s *Store, node, lead, native string) string {
 // when the merger is the newest session of the lead's agent. The lead is
 // offline here, so the request waits for it instead.
 func TestLeadRouteNeverGoesToTheMerger(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var lead, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
@@ -623,6 +635,7 @@ func TestLeadRouteNeverGoesToTheMerger(t *testing.T) {
 // The session that owner asks are redirected to is the lead's, never the
 // merger's, live or waiting.
 func TestLeadAskSessionIsNeverTheMerger(t *testing.T) {
+	t.Parallel()
 	s := teamStore(t)
 	var lead, node, agent string
 	if err := s.db.QueryRow(`SELECT id,node_id,agent_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node, &agent); err != nil {

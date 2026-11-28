@@ -19,6 +19,7 @@ import (
 // gateway operations, never the folded tables. It is skipped otherwise, so the
 // suite does not time anything.
 func TestBenchFoldWritePaths(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("AGENT_NET_BENCH_FOLD") == "" {
 		t.Skip("set AGENT_NET_BENCH_FOLD=1 to time the write paths")
 	}

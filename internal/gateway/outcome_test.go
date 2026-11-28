@@ -11,6 +11,7 @@ import (
 )
 
 func TestRecordOutcome(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, err := s.db.Exec(`UPDATE sessions SET repo_project=CASE id WHEN ? THEN 'consumer' ELSE 'provider' END WHERE id IN (?,?)`, a, a, b); err != nil {
@@ -42,6 +43,7 @@ func TestRecordOutcome(t *testing.T) {
 }
 
 func TestOutcomeInbox(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "first line\nmore"})
@@ -62,6 +64,7 @@ func TestOutcomeInbox(t *testing.T) {
 }
 
 func TestOverruleOutcome(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	node, _, err := s.CreateNode("owner-host", "linux")
@@ -94,6 +97,7 @@ func TestOverruleOutcome(t *testing.T) {
 }
 
 func TestLetStandNotifiesAndOwnerRequestsStayOutOfInbox(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	node, _, err := s.CreateNode("host", "linux")
@@ -131,6 +135,7 @@ func TestLetStandNotifiesAndOwnerRequestsStayOutOfInbox(t *testing.T) {
 }
 
 func TestPendingOutcomeSurvivesRetention(t *testing.T) {
+	t.Parallel()
 	s, clock := newTestStore(t)
 	a, b := twoSessions(t, s)
 	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "work"})
@@ -157,6 +162,7 @@ func TestPendingOutcomeSurvivesRetention(t *testing.T) {
 // The graph foundation's last migration is the predecessor of the outcome
 // migrations, so upgrading an existing gateway preserves its graph.
 func TestOutcomeMigrationsAfterGraph(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "upgrade.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -208,6 +214,7 @@ func TestOutcomeMigrationsAfterGraph(t *testing.T) {
 }
 
 func TestReplyOutcomeNonRequestParent(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 

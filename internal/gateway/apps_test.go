@@ -12,6 +12,7 @@ import (
 )
 
 func TestAppsCreateListRevoke(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	uris := []string{"https://example.test/callback", "http://localhost:8787/callback"}
 	app, err := s.CreateApp("test bot", "bot", "client", "Test client", uris)
@@ -72,6 +73,7 @@ func TestAppsCreateListRevoke(t *testing.T) {
 }
 
 func TestRenameAppAndBotSession(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestStore(t)
 	a, err := s.CreateApp("old bot", "bot", "", "", nil)
 	if err != nil {
@@ -97,6 +99,7 @@ func TestRenameAppAndBotSession(t *testing.T) {
 }
 
 func TestAppTokensHashExpiryAndCleanup(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	app, err := s.CreateApp("bot", "bot", "", "", nil)
 	if err != nil {
@@ -160,6 +163,7 @@ func TestAppTokensHashExpiryAndCleanup(t *testing.T) {
 }
 
 func TestAppTokenRefreshRotation(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	app, err := s.CreateApp("bot", "bot", "", "", nil)
 	if err != nil {
@@ -203,6 +207,7 @@ func TestAppTokenRefreshRotation(t *testing.T) {
 }
 
 func TestAppTokenConcurrentRefresh(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	app, err := s.CreateApp("bot", "bot", "", "", nil)
 	if err != nil {

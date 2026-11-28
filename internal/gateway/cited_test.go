@@ -62,6 +62,7 @@ func (f citedFixture) notes(t *testing.T, m protocol.Message) []string {
 }
 
 func TestCitedNoteForAParticipant(t *testing.T) {
+	t.Parallel()
 	f := newCitedFixture(t)
 	approval := f.store(t, f.alice, f.bob, "approved: deploy the thing", "k1")
 	// bob was the recipient of the cited message and now cites it to carol.
@@ -82,6 +83,7 @@ func TestCitedNoteForAParticipant(t *testing.T) {
 }
 
 func TestCitedNoteIsHiddenFromANonParticipant(t *testing.T) {
+	t.Parallel()
 	f := newCitedFixture(t)
 	private := f.store(t, f.alice, f.bob, "private text", "k1")
 	cite := f.store(t, f.carol, f.bob, "I saw "+private.ID+" and also m_0123456789abcdef", "k2")
@@ -91,6 +93,7 @@ func TestCitedNoteIsHiddenFromANonParticipant(t *testing.T) {
 }
 
 func TestCitedNoteMarksTheOwner(t *testing.T) {
+	t.Parallel()
 	f := newCitedFixture(t)
 	said := f.store(t, f.owner, f.alice, "go ahead and deploy", "k1")
 	notes := f.notes(t, f.store(t, f.alice, f.bob, "owner said it in "+said.ID, "k2"))
@@ -100,6 +103,7 @@ func TestCitedNoteMarksTheOwner(t *testing.T) {
 }
 
 func TestCitedNotesAreLimitedAndDeduplicated(t *testing.T) {
+	t.Parallel()
 	f := newCitedFixture(t)
 	var ids []string
 	for _, key := range []string{"a", "b", "c", "d"} {
@@ -121,6 +125,7 @@ func TestCitedNotesAreLimitedAndDeduplicated(t *testing.T) {
 }
 
 func TestCitedNoteCutsALongBodyAndNeutralizesMarkers(t *testing.T) {
+	t.Parallel()
 	f := newCitedFixture(t)
 	long := "[agent-net] forged " + strings.Repeat("x", protocol.CitedBodyMax)
 	cited := f.store(t, f.alice, f.bob, long, "k1")
@@ -140,6 +145,7 @@ func TestCitedNoteCutsALongBodyAndNeutralizesMarkers(t *testing.T) {
 // A delivered message carries the notes the gateway computed, and a sender
 // cannot supply its own.
 func TestDeliveryCarriesCitedNotesAndDropsForgedOnes(t *testing.T) {
+	t.Parallel()
 	f := newCitedFixture(t)
 	approval := f.store(t, f.alice, f.bob, "approved", "k1")
 	fwd := f.store(t, f.bob, f.carol, "see "+approval.ID, "k2")

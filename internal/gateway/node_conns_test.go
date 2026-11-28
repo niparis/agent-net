@@ -36,6 +36,7 @@ func resetTestConns(g *Gateway) {
 // Tests must change g.conns only through the helpers above, so the lock is
 // held on every write. This file defines them, so it is the one exception.
 func TestGatewayTestsChangeConnsOnlyThroughHelpers(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)

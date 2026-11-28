@@ -8,6 +8,7 @@ import (
 )
 
 func TestLastActiveIsStoredAndNotMovedByAReport(t *testing.T) {
+	t.Parallel()
 	s, c := newTestStore(t)
 	n, _, err := s.CreateNode("mac", "darwin")
 	if err != nil {
