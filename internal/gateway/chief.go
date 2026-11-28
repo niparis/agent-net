@@ -283,7 +283,16 @@ func (s *Store) setChiefSession(q protocol.ChiefSetRequest) error {
 	if _, err = tx.Exec(`DELETE FROM gateway_state WHERE key=?`, chiefClearedKey); err != nil {
 		return err
 	}
-	return tx.Commit()
+	// The chief's Agent gets the default charter where it has none (decision
+	// 0199), so a new or reset chief needs no hand edits. The owner's values stay.
+	var agent string
+	if err = tx.QueryRow(`SELECT COALESCE(agent_id,'') FROM sessions WHERE id=?`, q.SessionID).Scan(&agent); err != nil {
+		return err
+	}
+	if err = seedChiefCharterTx(tx, agent, now); err != nil {
+		return err
+	}
+	return s.charterWrote(tx.Commit())
 }
 
 // ChiefStatus reads the registered chief and the model it is set to run on.
