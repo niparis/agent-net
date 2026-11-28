@@ -29,6 +29,9 @@ const helperEnv = "AGENT_NET_TEST_MCP_SERVER"
 func TestMain(m *testing.M) {
 	// A test daemon must never run npm. The quota tests use a fake binary.
 	ensureQuotaAXI = func(context.Context, func(string, ...any)) error { return nil }
+	// No test runs the owner's bl. A test that needs one puts a fake on the
+	// search path and calls useFakeBL.
+	findBL = func([]string) (string, error) { return "", errBLNotFound }
 
 	// A fake Agy child inherits the parent's isolation. Database warming here
 	// delays every worker start and replaces that child's fixture environment.
