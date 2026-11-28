@@ -13,6 +13,15 @@ if [[ $1 == list ]]; then
   printf '%s\n' github.com/niparis/agent-net/internal/{daemon,gateway,setup,tui} github.com/niparis/agent-net/cmd/agent-net github.com/niparis/agent-net/internal/protocol
   exit 0
 fi
+if [[ $1 == test && $2 == -race && $3 == -list && $4 == '.*' ]]; then
+  case "$5" in
+    github.com/niparis/agent-net/internal/daemon|github.com/niparis/agent-net/internal/gateway|github.com/niparis/agent-net/internal/setup|github.com/niparis/agent-net/internal/tui|github.com/niparis/agent-net/cmd/agent-net) ;;
+    *) echo "unexpected package: $5" >&2; exit 1 ;;
+  esac
+  printf '%s\n' "$5" >>"$SHARD_TEST_LOG"
+  printf '%s\n' TestAlpha TestBeta TestDelta TestGamma
+  exit 0
+fi
 if [[ $1 == test && $2 == -race ]]; then
   printf '%s\n' "$*" >>"$SHARD_TEST_RUN_LOG"
   case " $* " in
@@ -23,13 +32,8 @@ if [[ $1 == test && $2 == -race ]]; then
   [[ -z ${FAKE_GO_FAIL:-} ]] || exit 1
   exit 0
 fi
-[[ $1 == test && $2 == -list && $3 == '.*' ]]
-case "$4" in
-  github.com/niparis/agent-net/internal/daemon|github.com/niparis/agent-net/internal/gateway|github.com/niparis/agent-net/internal/setup|github.com/niparis/agent-net/internal/tui|github.com/niparis/agent-net/cmd/agent-net) ;;
-  *) echo "unexpected package: $4" >&2; exit 1 ;;
-esac
-printf '%s\n' "$4" >>"$SHARD_TEST_LOG"
-printf '%s\n' TestAlpha TestBeta TestDelta TestGamma
+echo "unexpected go invocation: $*" >&2
+exit 1
 GO
 chmod +x "$work/bin/go"
 export PATH="$work/bin:$PATH" SHARD_TEST_LOG="$work/log" SHARD_TEST_RUN_LOG="$work/runs"
@@ -37,7 +41,7 @@ bash "$script" --shards 2 --check-only >"$work/output"
 for name in daemon gateway setup tui agent-net; do
   grep -Fx "Verified 4 $name tests across 2 shards exactly once." "$work/output"
 done
-[[ $(wc -l <"$work/log") == 5 ]]
+[[ $(wc -l <"$work/log") -eq 5 ]]
 for name in setup tui agent-net; do
   bash "$script" --package "$name" --shard-index 1 --shard-count 2 --check-only
 done
@@ -50,7 +54,7 @@ grep -F 'shard index must be less than shard count' "$work/error"
 # All-mode must execute both shards of every selected package and leave only
 # the remaining package in its final job.
 bash "$script" --shards 2 >"$work/run-output"
-[[ $(wc -l <"$work/runs") == 11 ]]
+[[ $(wc -l <"$work/runs") -eq 11 ]]
 for package in internal/daemon internal/gateway internal/setup internal/tui cmd/agent-net; do
   [[ $(grep -Fc " github.com/niparis/agent-net/$package" "$work/runs") == 2 ]]
 done
@@ -86,7 +90,7 @@ fi
 # JSON to the file, and still show a readable failure.
 : >"$work/runs"
 bash "$script" --package daemon --shard-index 0 --shard-count 2 --json-output "$work/shard.json" >"$work/json-output"
-[[ $(wc -l <"$work/runs") == 1 ]]
+[[ $(wc -l <"$work/runs") -eq 1 ]]
 grep -Fq ' -count=1 -json -run ' "$work/runs"
 [[ $(grep -c '"Action":"output"' "$work/shard.json") == 1 ]]
 python3 "$root/scripts/test-timings.py" "$work/shard.json" "$work/timings.json" >/dev/null
@@ -102,3 +106,25 @@ if bash "$script" --shards 2 --json-output "$work/all.json" --check-only >/dev/n
   echo 'accepted --json-output without a shard index' >&2
   exit 1
 fi
+
+# Single-shard indexed runs skip -list and -run when not in --check-only mode.
+: >"$work/log"
+: >"$work/runs"
+bash "$script" --package setup --shard-index 0 --shard-count 1 >"$work/single-output"
+[[ ! -s $work/log ]]
+[[ $(wc -l <"$work/runs") -eq 1 ]]
+grep -Fx 'test -race -count=1 github.com/niparis/agent-net/internal/setup' "$work/runs"
+
+: >"$work/log"
+: >"$work/runs"
+bash "$script" --package setup --shard-index 0 --shard-count 1 --json-output "$work/single.json" >"$work/single-json-output"
+[[ ! -s $work/log ]]
+[[ $(wc -l <"$work/runs") -eq 1 ]]
+grep -Fx 'test -race -count=1 -json github.com/niparis/agent-net/internal/setup' "$work/runs"
+[[ $(grep -c '"Action":"output"' "$work/single.json") == 1 ]]
+
+# --check-only still runs the planner for a single-shard indexed check.
+: >"$work/log"
+bash "$script" --package setup --shard-index 0 --shard-count 1 --check-only >"$work/single-check-output"
+[[ $(wc -l <"$work/log") -eq 1 ]]
+grep -Fx 'Verified 4 setup tests across 1 shards exactly once.' "$work/single-check-output"
