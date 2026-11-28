@@ -6,7 +6,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/test.sh [--shards N | --package NAME --shard-index I --shard-count N
                        [--json-output FILE]]
-                      [--check-only] [-- go-test-args...]
+                      [--no-race] [--check-only] [-- go-test-args...]
 
 Run the test suite. The tests of internal/daemon, internal/gateway,
 internal/setup, internal/tui and cmd/agent-net are split across processes by
@@ -21,6 +21,7 @@ package (daemon, gateway, setup, tui or agent-net). Shard indexes are zero-based
 --json-output FILE (indexed mode only) runs go test with -json and copies its
 output to FILE, so CI can keep per-test timings for scripts/test-timings.py.
 A failing run still prints readable text.
+--no-race runs go test without -race (enabled by default).
 Arguments after -- are passed to go test.
 EOF
 }
@@ -74,6 +75,7 @@ shard_index=
 shard_count=
 check_only=0
 json_output=
+race_flag=(-race)
 go_test_args=()
 
 while (($#)); do
@@ -114,6 +116,10 @@ while (($#)); do
       ;;
     --check-only)
       check_only=1
+      shift
+      ;;
+    --no-race)
+      race_flag=()
       shift
       ;;
     -*)
@@ -208,7 +214,7 @@ plan_package() {
     AGENT_NET_SOCKET="$dir/listing/agent-net.sock" \
     AGENT_NET_GATEWAY_DATA="$dir/listing/gateway" \
     AGENT_NET_CLAUDE_SESSIONS_DIR="$dir/listing/claude-sessions" \
-    go test -race -list '.*' "$pkg" >"$dir/list-output"; then
+    go test "${race_flag[@]}" -list '.*' "$pkg" >"$dir/list-output"; then
     cat "$dir/list-output" >&2
     fail "could not list tests in $pkg"
   fi
@@ -362,11 +368,11 @@ for idx in "${!run_names[@]}"; do
     [[ -z $json_output ]] || json_flag=(-json)
     if [[ $shard_mode == indexed && $count -eq 1 ]]; then
       launch_job "$name shard $((i + 1))/$count" "$work/output-$job_count" \
-        go test -race -count=1 "${json_flag[@]}" "${go_test_args[@]}" "$(package_path "$name")"
+        go test "${race_flag[@]}" -count=1 "${json_flag[@]}" "${go_test_args[@]}" "$(package_path "$name")"
     else
       regex=$(paste -sd '|' "$work/$name/shard-$i")
       launch_job "$name shard $((i + 1))/$count" "$work/output-$job_count" \
-        go test -race -count=1 "${json_flag[@]}" -run "^($regex)$" "${go_test_args[@]}" "$(package_path "$name")"
+        go test "${race_flag[@]}" -count=1 "${json_flag[@]}" -run "^($regex)$" "${go_test_args[@]}" "$(package_path "$name")"
     fi
   done
 done
@@ -386,7 +392,7 @@ if [[ $shard_mode == all ]]; then
   done <"$work/packages"
   if ((${#other_packages[@]})); then
     launch_job "other packages" "$work/output-$job_count" \
-      go test -race -count=1 "${go_test_args[@]}" "${other_packages[@]}"
+      go test "${race_flag[@]}" -count=1 "${go_test_args[@]}" "${other_packages[@]}"
   fi
 fi
 

@@ -199,10 +199,11 @@ jobs:
           restore-keys: |
             go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
             go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
-      # The JSON output of each shard is kept as an artifact. scripts/test-timings.py
-      # turns the artifacts of one green run into scripts/test-timings.tsv, so the
-      # shard plan balances the times CI itself measures.
-      - run: scripts/test.sh --package ${{ matrix.package }} --shard-index ${{ matrix.shard }} --shard-count ${{ matrix.shards }} --json-output "$RUNNER_TEMP/test-${{ matrix.package }}-${{ matrix.shard }}.json" -- -timeout 30m
+      # Merge-train CI runs without -race for fast merge throughput;
+      # .github/workflows/race.yml runs the full -race suite asynchronously on
+      # main. The JSON output of each shard is kept as an artifact so
+      # scripts/test-timings.py can balance shards from measured CI times.
+      - run: scripts/test.sh --package ${{ matrix.package }} --shard-index ${{ matrix.shard }} --shard-count ${{ matrix.shards }} --no-race --json-output "$RUNNER_TEMP/test-${{ matrix.package }}-${{ matrix.shard }}.json" -- -timeout 30m
       - uses: actions/upload-artifact@v4.6.2
         if: always()
         with:
@@ -255,6 +256,9 @@ jobs:
       # The runner has no git identity. Keep it that way so a test that forgets
       # to set one fails here as it does on a fresh machine, not only in CI's
       # other jobs (scripts/test.sh sets the same environment).
+      # Merge-train CI runs without -race for fast merge throughput;
+      # .github/workflows/race.yml runs the full -race suite asynchronously on
+      # main.
       - name: other packages
         env:
           GIT_CONFIG_NOSYSTEM: "1"
@@ -267,7 +271,7 @@ jobs:
           for name in $(env | sed -n 's/^\(GIT_AUTHOR_[^=]*\)=.*/\1/p;s/^\(GIT_COMMITTER_[^=]*\)=.*/\1/p'); do
             unset "$name"
           done
-          go test -race -timeout 30m $(go list ./... | grep -v -e '/internal/daemon$' -e '/internal/gateway$' -e '/internal/setup$' -e '/internal/tui$' -e '/cmd/agent-net$')
+          go test -timeout 30m $(go list ./... | grep -v -e '/internal/daemon$' -e '/internal/gateway$' -e '/internal/setup$' -e '/internal/tui$' -e '/cmd/agent-net$')
 
   test-plugins:
     name: pi, opencode and claude plugins

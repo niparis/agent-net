@@ -1,0 +1,174 @@
+name: race
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: race-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-sharded:
+    name: ${{ matrix.package }} shard ${{ matrix.shard }} of ${{ matrix.shards }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Run the full -race test suite asynchronously on main using the same
+        # shard split as ci.yml (decision 0164).
+        include:
+          - package: daemon
+            shard: 0
+            shards: 5
+          - package: daemon
+            shard: 1
+            shards: 5
+          - package: daemon
+            shard: 2
+            shards: 5
+          - package: daemon
+            shard: 3
+            shards: 5
+          - package: daemon
+            shard: 4
+            shards: 5
+          - package: gateway
+            shard: 0
+            shards: 6
+          - package: gateway
+            shard: 1
+            shards: 6
+          - package: gateway
+            shard: 2
+            shards: 6
+          - package: gateway
+            shard: 3
+            shards: 6
+          - package: gateway
+            shard: 4
+            shards: 6
+          - package: gateway
+            shard: 5
+            shards: 6
+          - package: setup
+            shard: 0
+            shards: 1
+          - package: tui
+            shard: 0
+            shards: 1
+          - package: agent-net
+            shard: 0
+            shards: 1
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: Go toolchain location
+        id: go
+        run: |
+          version="$(awk '$1 == "go" { print $2; exit }' go.mod)"
+          case "$RUNNER_ARCH" in
+            X64) arch=x64 ;;
+            ARM64) arch=arm64 ;;
+            *) echo "unsupported runner arch: $RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "dir=$RUNNER_TOOL_CACHE/go/$version/$arch" >> "$GITHUB_OUTPUT"
+      # Restore the Go toolchain before setup-go runs. setup-go uses a toolchain
+      # found in the tool cache and downloads one only when it is missing. On a
+      # miss, setup-go downloads it as before and this cache saves it after a
+      # successful job.
+      - uses: actions/cache@v5.1.0
+        with:
+          path: |
+            ${{ steps.go.outputs.dir }}
+            ${{ steps.go.outputs.dir }}.complete
+          key: go-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}
+      - uses: actions/setup-go@v5.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Restore the shared build and module cache populated on main by
+      # warm-cache.yml. Restoring read-only avoids cold compiles and redundant
+      # cache uploads across shards.
+      - uses: actions/cache/restore@v5.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
+            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
+      # scripts/test.sh enables -race by default. Keep the per-shard JSON
+      # output as an artifact so scripts/test-timings.py can inspect -race
+      # timings when needed.
+      - run: scripts/test.sh --package ${{ matrix.package }} --shard-index ${{ matrix.shard }} --shard-count ${{ matrix.shards }} --json-output "$RUNNER_TEMP/test-${{ matrix.package }}-${{ matrix.shard }}.json" -- -timeout 30m
+      - uses: actions/upload-artifact@v4.6.2
+        if: always()
+        with:
+          name: test-json-${{ matrix.package }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/test-${{ matrix.package }}-${{ matrix.shard }}.json
+          if-no-files-found: error
+
+  test-other:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: Go toolchain location
+        id: go
+        run: |
+          version="$(awk '$1 == "go" { print $2; exit }' go.mod)"
+          case "$RUNNER_ARCH" in
+            X64) arch=x64 ;;
+            ARM64) arch=arm64 ;;
+            *) echo "unsupported runner arch: $RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "dir=$RUNNER_TOOL_CACHE/go/$version/$arch" >> "$GITHUB_OUTPUT"
+      # Restore the Go toolchain before setup-go runs. setup-go uses a toolchain
+      # found in the tool cache and downloads one only when it is missing. On a
+      # miss, setup-go downloads it as before and this cache saves it after a
+      # successful job.
+      - uses: actions/cache@v5.1.0
+        with:
+          path: |
+            ${{ steps.go.outputs.dir }}
+            ${{ steps.go.outputs.dir }}.complete
+          key: go-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}
+      - uses: actions/setup-go@v5.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Restore the shared build and module cache populated on main by
+      # warm-cache.yml. Restoring read-only avoids cold compiles and redundant
+      # cache uploads.
+      - uses: actions/cache/restore@v5.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
+            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
+      # The runner has no git identity. Keep it that way so a test that forgets
+      # to set one fails here as it does on a fresh machine, not only in CI's
+      # other jobs (scripts/test.sh sets the same environment).
+      - name: other packages
+        env:
+          GIT_CONFIG_NOSYSTEM: "1"
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: user.useConfigOnly
+          GIT_CONFIG_VALUE_0: "true"
+        run: |
+          unset EMAIL
+          for name in $(env | sed -n 's/^\(GIT_AUTHOR_[^=]*\)=.*/\1/p;s/^\(GIT_COMMITTER_[^=]*\)=.*/\1/p'); do
+            unset "$name"
+          done
+          go test -race -timeout 30m $(go list ./... | grep -v -e '/internal/daemon$' -e '/internal/gateway$' -e '/internal/setup$' -e '/internal/tui$' -e '/cmd/agent-net$')

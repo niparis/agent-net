@@ -43,8 +43,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # Save the authoritative -race build and module cache on main so every
-      # merge-** branch and PR can restore it read-only via actions/cache/restore.
+      # Save the authoritative build and module cache (non-race and -race) on
+      # main so every merge-** branch, PR and race.yml run can restore it
+      # read-only via actions/cache/restore.
       - uses: actions/cache@v5.1.0
         with:
           path: |
@@ -54,10 +55,12 @@ jobs:
           restore-keys: |
             go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
             go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
-      # -exec=true compiles every package and test binary with -race without
-      # executing any tests or TestMain, populating ~/.cache/go-build and
-      # ~/go/pkg/mod on main for all merge-** CI runs.
+      # -exec=true compiles every package and test binary without executing any
+      # tests or TestMain. Warming both non-race and -race populates
+      # ~/.cache/go-build and ~/go/pkg/mod on main for both ci.yml (non-race)
+      # and race.yml (-race).
       - name: warm Go module and build cache
         run: |
           go build ./...
+          go test -exec=true ./...
           go test -race -exec=true ./...
