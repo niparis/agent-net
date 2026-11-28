@@ -106,15 +106,22 @@ type LoopPrompt struct {
 	Custom string
 	// Plan is a plan file path, or empty.
 	Plan string
+	// Chief is set when the tick goes to the chief of staff, who asks the
+	// owner in its own chat rather than messaging itself.
+	Chief bool
 }
 
 // LoopOwnerLine tells the agent not to wait for the owner.
 const LoopOwnerLine = "If you need the owner, send one request to the chief of staff with agent_message_send, saying what you need, why only the owner can decide, and your recommendation; carry on with work that does not depend on the answer; do not wait."
 
+// LoopChiefOwnerLine is the chief of staff's owner line: its charter says
+// owner items go to the owner in the chief's chat (decision 0201).
+const LoopChiefOwnerLine = "If you need the owner, ask him in this chat in one line, with your recommendation; carry on with work that does not depend on the answer."
+
 // LoopMessage builds the tick's prompt. The changes line comes first, then
 // the Members part when there is one, then the purpose, then the middle
 // sentence (the default or the node's own), the plan sentence when a plan is
-// set, and the owner line.
+// set, and the owner line (the chief's own when Chief is set).
 func LoopMessage(p LoopPrompt) string {
 	purpose := strings.TrimRight(strings.TrimSpace(NeutralizeMarkers(p.Purpose)), ". ")
 	if purpose == "" {
@@ -134,6 +141,9 @@ func LoopMessage(p LoopPrompt) string {
 	out += "Your purpose is " + purpose + ". " + middle
 	if plan := strings.TrimSpace(NeutralizeMarkers(p.Plan)); plan != "" {
 		out += " Read " + plan + ", do the next step, then update " + plan + "."
+	}
+	if p.Chief {
+		return out + " " + LoopChiefOwnerLine
 	}
 	return out + " " + LoopOwnerLine
 }

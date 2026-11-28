@@ -68,6 +68,14 @@ func TestLoopModeAndPlanAreValidated(t *testing.T) {
 	}
 }
 
+func TestLoopMessageChiefOwnerLine(t *testing.T) {
+	got := LoopMessage(LoopPrompt{Purpose: "Sort the owner's items", Chief: true})
+	want := "[agent-net] Loop: Your purpose is Sort the owner's items. Check where you stand against it, do the next step, then announce what you did or what blocks you. If you need the owner, ask him in this chat in one line, with your recommendation; carry on with work that does not depend on the answer."
+	if got != want {
+		t.Fatalf("chief tick = %q, want %q", got, want)
+	}
+}
+
 func TestLoopMessageMembersPartComesAfterTheChanges(t *testing.T) {
 	got := LoopMessage(LoopPrompt{Changes: "Nothing new for you since 14:00 UTC", Members: "- demo blocked or waiting for 1h 0m: blocked on the owner\n- worker s_1 (demo) ended 5m ago", Purpose: "Ship the parser."})
 	want := "[agent-net] Loop: Nothing new for you since 14:00 UTC. Members:\n- demo blocked or waiting for 1h 0m: blocked on the owner\n- worker s_1 (demo) ended 5m ago\nYour purpose is Ship the parser. Check where you stand against it, do the next step, then announce what you did or what blocks you. " + LoopOwnerLine

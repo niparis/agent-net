@@ -420,13 +420,17 @@ func (s *Store) loopOne(r loopRow, agents []protocol.AgentView, graph protocol.G
 	if err != nil {
 		return res, err
 	}
+	chief, err := chiefSession(s.db)
+	if err != nil {
+		return res, err
+	}
 	outcome := protocol.LoopSent
 	if !target.Online {
 		outcome = protocol.LoopWoke
 	}
 	m := protocol.Message{ID: protocol.NewID("m"), ConversationID: protocol.NewID("c"),
 		From: "agent-net", FromName: "agent-net", FromHarness: "agent-net", To: target.SessionID,
-		Type: protocol.TypeNotification, Body: protocol.LoopMessage(protocol.LoopPrompt{Changes: changes.line(r.sentAt > 0, since), Members: changes.members.text(), Purpose: purpose, Custom: r.prompt, Plan: r.plan}),
+		Type: protocol.TypeNotification, Body: protocol.LoopMessage(protocol.LoopPrompt{Changes: changes.line(r.sentAt > 0, since), Members: changes.members.text(), Purpose: purpose, Custom: r.prompt, Plan: r.plan, Chief: chief != "" && chief == target.SessionID}),
 		IdempotencyKey: fmt.Sprintf("loop:%s:%d", target.SessionID, now.Unix()),
 		CreatedAt:      now.UTC(), ExpiresAt: now.Add(protocol.DefaultTTL).UTC(), State: protocol.StateStored}
 	tx, err := s.db.Begin()
