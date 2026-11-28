@@ -1,4 +1,4 @@
-# 0199 - The chief of staff has a default charter
+# 0201 - The chief of staff has a default charter
 
 Date: 2026-11-28
 Status: Built. The owner asked for it in the chief's chat on 2026-11-28, and the agent-net lead passed it to a worker.

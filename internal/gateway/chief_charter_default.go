@@ -9,7 +9,7 @@ import (
 
 // chiefDefaultCharter is the agent-level charter of the chief of staff. The
 // owner asked on 2026-11-28 that the chief's charter ship with agent-net, so a
-// new or reset chief needs no hand edits (decision 0199). There is no purpose:
+// new or reset chief needs no hand edits (decision 0201). There is no purpose:
 // the agent level does not take it. The chief runs as on_request, so the global
 // workers_code line never reaches it.
 var chiefDefaultCharter = []struct{ attr, value string }{
