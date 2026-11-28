@@ -32,7 +32,7 @@ func TestCTOBriefBatchesTrustAndMCPApproval(t *testing.T) {
 }
 
 func TestCTOBriefTeachesGraphUse(t *testing.T) {
-	for _, want := range []string{"with view guide", "rule auto", "depends", "diff", "undo", "Act at once", "node_remove", "agent_tombstone", "repo_archive", "machine_remove", "machine_rotate", "`proposal_ask`", "Only the owner starts conversations", "workers", "settings", "Write charters as short rules", "1200 characters"} {
+	for _, want := range []string{"with view guide", "rule auto", "depends", "diff", "undo", "Act at once", "node_remove", "agent_tombstone", "repo_archive", "machine_remove", "machine_rotate", "owner_words", "Only the owner starts conversations", "workers", "settings", "Write charters as short rules", "1200 characters"} {
 		if !strings.Contains(ctoBrief, want) {
 			t.Errorf("ctoBrief lacks %q", want)
 		}
@@ -696,24 +696,31 @@ func testCTOToolsThroughFakeOpenCode(t *testing.T) {
 		if json.Unmarshal(body, &result) != nil || result.IsError {
 			t.Fatalf("%s: %s", name, body)
 		}
-		if len(result.Content) > 0 {
-			text := result.Content[0].Text
-			// Catalog tools answer with JSON that names the proposal.
-			var quoted string
-			if json.Unmarshal([]byte(text), &quoted) == nil {
-				text = quoted
-			}
-			var structured struct {
-				ProposalID string `json:"proposal_id"`
-			}
-			if json.Unmarshal([]byte(text), &structured) == nil && strings.HasPrefix(structured.ProposalID, "p_") {
-				text = "proposal " + structured.ProposalID
-			}
-			if strings.HasPrefix(text, "proposal p_") {
-				approveCTOToolResult(t, w.d, text)
-			}
+	}
+	callErr := func(name string, args any) string {
+		t.Helper()
+		b, _ := json.Marshal(map[string]any{"name": name, "arguments": args})
+		req, _ := http.NewRequest("POST", base+"/fake/cto-tool", bytes.NewReader(b))
+		req.SetBasicAuth("opencode", password)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
 		}
-
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s HTTP %d: %s", name, resp.StatusCode, body)
+		}
+		var result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		}
+		if json.Unmarshal(body, &result) != nil || !result.IsError || len(result.Content) == 0 {
+			t.Fatalf("%s: want error, got %s", name, body)
+		}
+		return result.Content[0].Text
 	}
 	call("graph_change", map[string]any{"action": "node_add", "name": "architecture"})
 	call("graph_change", map[string]any{"action": "node_add", "name": "component"})
@@ -727,7 +734,14 @@ func testCTOToolsThroughFakeOpenCode(t *testing.T) {
 	call("graph_change", map[string]any{"action": "edge_remove", "from": "architecture", "to": "component", "kind": "depends"})
 	call("graph_change", map[string]any{"action": "undo"})
 	call("graph_change", map[string]any{"action": "edge_remove", "from": "architecture", "to": "component", "kind": "depends"})
-	call("graph_change", map[string]any{"action": "node_remove", "name": "component"})
+	// node_remove without owner_words is refused; with owner_words it applies.
+	words := "please remove component"
+	errMsg := callErr("graph_change", map[string]any{"action": "node_remove", "name": "component"})
+	if !strings.Contains(errMsg, "needs the owner's approval") || !strings.Contains(errMsg, "call again with owner_words") {
+		t.Fatalf("node_remove refusal: got %q", errMsg)
+	}
+	ctoOwnerSays(t, w.d, words)
+	call("graph_change", map[string]any{"action": "node_remove", "name": "component", "owner_words": words})
 	call("agent_machines_find", map[string]any{})
 	call("agent_projects_find", map[string]any{})
 	call("graph_change", map[string]any{"action": "settings_set", "node": "architecture", "setting": "merge_authority", "value": "ask"})

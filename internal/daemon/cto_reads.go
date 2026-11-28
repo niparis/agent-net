@@ -10,13 +10,13 @@ import (
 )
 
 // Each view is derived from ordinary dispatch with the CTO session, from the
-// shared reads of mcpserver.ServeRead run for that session, or from the CTO's
-// own proposal store and static guidance. A read whose sources depend on its
+// shared reads of mcpserver.ServeRead run for that session, or from static
+// guidance. A read whose sources depend on its
 // detail names the extra source after a semicolon.
 var ctoReadSources = map[string]string{
-	"cto_proposals_find":  "own proposals,charter.drafts",
-	"agent_sessions_find": "sessions_find",
-	"agent_machines_find": "machines_find", "agent_machine_log": "machine_log",
+	"cto_owner_items_find": "charter.drafts,held.list",
+	"agent_sessions_find":  "sessions_find",
+	"agent_machines_find":  "machines_find", "agent_machine_log": "machine_log",
 	"agent_projects_find": "projects_find", "agent_workers_find": protocol.MethodWorkersFind,
 	"agent_messages_find": protocol.MethodMessagesFind,
 	"agent_graph_read":    mcpserver.ReadGraph, "agent_settings_read": "settings_read", "agent_mcp_servers_find": protocol.MethodMCPServersFind,
@@ -120,7 +120,7 @@ func (d *Daemon) readCTOTool(ctx context.Context, name string, raw json.RawMessa
 	switch name {
 	case "agent_sessions_find", "agent_machines_find", "agent_machine_log", "agent_projects_find", "agent_workers_find", "agent_messages_find", "agent_graph_read", "agent_settings_read", "agent_mcp_servers_find", "agent_worker_profiles_find", "agent_owner_judgments_find", "projects_layout", "agent_protected_providers_get":
 		return d.readCTOCatalogTool(ctx, name, raw)
-	case "cto_proposals_find":
+	case "cto_owner_items_find":
 		var q struct {
 			ID     string `json:"id"`
 			Kind   string `json:"kind"`
@@ -128,20 +128,13 @@ func (d *Daemon) readCTOTool(ctx context.Context, name string, raw json.RawMessa
 			Offset int    `json:"offset"`
 		}
 		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &q) != nil {
-			return nil, errors.New("bad proposals arguments")
+			return nil, errors.New("bad cto_owner_items_find arguments")
 		}
 		if draft, ok := ctoCharterDraftID(q.ID); ok {
 			return d.ctoCharterDraft(ctx, draft)
 		}
 		if q.ID != "" {
-			p, ok, err := d.proposalRunner().get(q.ID)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				return nil, errors.New("unknown proposal")
-			}
-			return map[string]any{"id": p.ID, "tool": p.Call.Tool, "action": p.Call.Action, "arguments": p.Call.Args, "reason": p.Reason, "created_at": p.CreatedAt, "status": p.Status, "note": p.Note}, nil
+			return nil, errors.New("unknown owner item: give a cd_ charter draft id, or leave id out to list")
 		}
 		kind, err := ctoOwnerKindFilter(q.Kind)
 		if err != nil {
