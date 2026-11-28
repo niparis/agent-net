@@ -116,6 +116,31 @@ func TestLoopTickSendsThePromptToAnIdleSession(t *testing.T) {
 	}
 }
 
+// The chief of staff asks the owner in its own chat (decision 0201), so its
+// tick must not tell it to message the chief; other sessions keep that line.
+func TestLoopTickGivesTheChiefItsOwnOwnerLine(t *testing.T) {
+	s, c := newTestStore(t)
+	_, b := twoSessions(t, s)
+	loopNode(t, s, c, b)
+	loopTicks(t, s)
+	runLoops(t, s, c)
+	if _, err := s.db.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES(?,?,0)`, chiefSessionKey, b); err != nil {
+		t.Fatal(err)
+	}
+	idleSince(t, s, c, b, time.Minute)
+	runLoops(t, s, c)
+	m := loopMessages(t, s)
+	if len(m) != 2 {
+		t.Fatalf("messages = %+v", m)
+	}
+	if !strings.HasSuffix(m[0].Body, " "+protocol.LoopOwnerLine) {
+		t.Fatalf("normal session tick = %q", m[0].Body)
+	}
+	if !strings.HasSuffix(m[1].Body, " "+protocol.LoopChiefOwnerLine) || strings.Contains(m[1].Body, "chief of staff") {
+		t.Fatalf("chief tick = %q", m[1].Body)
+	}
+}
+
 func TestLoopPromptReplacesTheMiddleSentence(t *testing.T) {
 	s, c := newTestStore(t)
 	_, b := twoSessions(t, s)
