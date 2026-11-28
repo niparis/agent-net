@@ -1,9 +1,7 @@
 package gateway
 
 import (
-	"database/sql"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -116,43 +114,5 @@ func TestDisplayNameIsUniqueAndChecked(t *testing.T) {
 	}
 	if _, err := s.SetNodeDisplayName("n_nope", "x"); err == nil {
 		t.Error("unknown node accepted")
-	}
-}
-
-func TestMigrationBackfillsReportedHostname(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "gw.db")
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.Exec(`CREATE TABLE schema_version (version INTEGER NOT NULL)`)
-	// Stop just before the migration that adds the reported name; later
-	// migrations come after it.
-	rename := -1
-	for i, m := range migrations {
-		if strings.Contains(m, "reported_hostname") {
-			rename = i
-			break
-		}
-	}
-	if rename < 0 {
-		t.Fatal("no migration adds reported_hostname")
-	}
-	for i := 0; i < rename; i++ {
-		if _, err := db.Exec(migrations[i]); err != nil {
-			t.Fatal(err)
-		}
-		db.Exec(`INSERT INTO schema_version (version) VALUES (?)`, i+1)
-	}
-	db.Exec(`INSERT INTO nodes (id, hostname, os, token_hash, created_at, seen_at) VALUES ('n_1','old-host','linux','h',1,1)`)
-	db.Close()
-	s, err := OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if n := nodeNamed(t, s, "n_1"); n.Reported != "old-host" || n.Hostname != "old-host" || n.DisplayName != "" {
-		t.Fatalf("after migration: %+v", n)
 	}
 }

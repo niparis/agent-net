@@ -7,10 +7,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// createGraphNodesSQL is the table the fold drops, as the shipped migration
-// made it. A test of a step that names it makes it first.
-const createGraphNodesSQL = `CREATE TABLE graph_nodes (name TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at INTEGER NOT NULL)`
-
 func nodeKinds(t testing.TB, s *Store) map[string]string {
 	t.Helper()
 	nodes, err := s.graphNodes()

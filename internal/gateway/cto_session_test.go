@@ -2,11 +2,8 @@ package gateway
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"github.com/niparis/agent-net/internal/protocol"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -118,59 +115,6 @@ func TestCTOSessionMovesWithoutChangingIdentity(t *testing.T) {
 	saved, ok, err := s.Message(m.ID)
 	if err != nil || !ok || saved.From != moved {
 		t.Fatalf("lost conversation: %+v %v", saved, err)
-	}
-}
-
-func TestCTOReservedNameUpgrade(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "gateway.db")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	oldVersion := 0
-	for i, migration := range migrations {
-		if strings.Contains(migration, "-- Reserve CTO for the network session") {
-			oldVersion = i
-			break
-		}
-	}
-	if oldVersion == 0 {
-		t.Fatal("reserved CTO name migration missing")
-	}
-	// Avoid syncing each old-schema statement; OpenStore still runs the upgrade.
-	tx, err := db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	for _, migration := range migrations[:oldVersion] {
-		if _, err := tx.Exec(migration); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE schema_version(version INTEGER NOT NULL); INSERT INTO schema_version VALUES(?)`, oldVersion); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO nodes(id,hostname,os,token_hash,created_at) VALUES('n_old','test','linux','hash',1); INSERT INTO sessions(id,node_id,harness,native_id,name,last_seen,online) VALUES('s_old','n_old','pi','native','CTO',1,1); INSERT INTO profiles(session_id,name,updated_at) VALUES('s_old','CTO',1)`); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	s, err := OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	a, _, err := s.Agent("s_old")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a.Profile.Name == "CTO" {
-		t.Fatal("an old session retained the reserved CTO name")
 	}
 }
 

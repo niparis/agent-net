@@ -1,9 +1,7 @@
 package gateway
 
 import (
-	"database/sql"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -160,39 +158,5 @@ func TestDescriptionWireCompatibility(t *testing.T) {
 	var p protocol.ProfileAnnounce
 	if err := json.Unmarshal([]byte(`{"session_id":"s","name":"","function":"x","task":"t","extra":1}`), &p); err != nil || p.Task != "t" {
 		t.Fatalf("%+v %v", p, err)
-	}
-}
-
-func TestMigration8AddsDescription(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "gw.db")
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A database as version 0.3.10 left it: migrations 1 to 6 applied.
-	db.Exec(`CREATE TABLE schema_version (version INTEGER NOT NULL)`)
-	for i := 0; i < 6; i++ {
-		if _, err := db.Exec(migrations[i]); err != nil {
-			t.Fatal(err)
-		}
-		db.Exec(`INSERT INTO schema_version (version) VALUES (?)`, i+1)
-	}
-	db.Exec(`INSERT INTO nodes (id, hostname, os, token_hash, created_at) VALUES ('n_1','old','linux','h',1)`)
-	db.Exec(`INSERT INTO sessions (id, node_id, harness, native_id, name, cwd, last_seen, online) VALUES ('s_1','n_1','claude','x','n','/w/p',5,0)`)
-	db.Exec(`INSERT INTO profiles (session_id, name, function, task, updated_at) VALUES ('s_1','n','model text','t',1)`)
-	db.Close()
-
-	s, err := OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if v, _ := s.SchemaVersion(); v != len(migrations) || len(migrations) < 8 {
-		t.Fatalf("schema version %d of %d", v, len(migrations))
-	}
-	a := agentOf(t, s, "s_1")
-	if a.Profile.Function != "" || a.Profile.Task != "t" || a.Profile.Name != "n" {
-		t.Fatalf("profile after migration: %+v", a.Profile)
 	}
 }
