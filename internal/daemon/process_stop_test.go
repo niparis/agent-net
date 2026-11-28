@@ -516,8 +516,6 @@ func TestCTOProcessStopRelaysToTheMachineAndAuditsWithoutUndo(t *testing.T) {
 	}
 	waitExited(t, term)
 	waitExited(t, stubborn)
-
-	}
 }
 
 func TestCTOProcessStopOnThisMachineAndByHostname(t *testing.T) {

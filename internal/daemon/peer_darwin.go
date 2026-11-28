@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -42,6 +44,9 @@ func ps(field string, pid int) (string, error) {
 }
 
 func parentPID(pid int) (int, error) {
+	if kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid); err == nil {
+		return int(kp.Eproc.Ppid), nil
+	}
 	s, err := ps("ppid", pid)
 	if err != nil {
 		return 0, err

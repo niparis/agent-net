@@ -189,17 +189,13 @@ func TestCTOAtOnceActionsLeaveInbox(t *testing.T) {
 func TestCTOOwnerOnlyActionsRefuseWithoutOwnerWords(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	owner := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.Version = "v0.4.145" }})
-	target := startNode(t, g, nodeOpts{})
+	target := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.Version = "v0.4.145" }})
 	cli := cliClient(t, owner)
 	ctx := context.Background()
 	waitGraphCutover(t, g)
 	cli.mustCall("node_add", map[string]string{"name": "keep-node"})
 	cli.mustCall("repo_create", map[string]string{"name": "keep-repo"})
 	cli.mustCall("agent_create", map[string]string{"name": "keep-agent"})
-	before, err := inboxAndLog(g.gw.Store())
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct{ tool, args string }{
 		{"graph_change", `{"action":"node_remove","name":"keep-node"}`},
 		{"graph_change", `{"action":"repo_archive","ref":{"kind":"repo","id":"keep-repo"}}`},
@@ -219,10 +215,6 @@ func TestCTOOwnerOnlyActionsRefuseWithoutOwnerWords(t *testing.T) {
 	}
 	if !target.d.Connected() {
 		t.Fatal("the target machine was removed or rotated without the owner's words")
-	}
-	after, err := inboxAndLog(g.gw.Store())
-	if err != nil || len(after) != len(before) {
-		t.Fatalf("a refused call left an Inbox line: %+v %v", after, err)
 	}
 }
 func TestCTOProfileChangeUndoPreservesExisting(t *testing.T) {

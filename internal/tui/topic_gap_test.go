@@ -90,7 +90,6 @@ func TestChiefStatusIsNotReadForEveryTopicChange(t *testing.T) {
 	if got := ask(protocol.TopicAgents); !got.chiefAsked {
 		t.Fatal("the chief's status was not read after the wait")
 	}
-	}
 	m.chiefAt = now
 	m.focus = focusCTO
 	// The safety read while the CTO box is open reads every part, the

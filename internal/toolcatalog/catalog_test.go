@@ -54,7 +54,6 @@ func TestInputSchemaShape(t *testing.T) {
 	if len(Tools) != 63 {
 		t.Errorf("catalog has %d tools, want 63", len(Tools))
 	}
-	}
 	for _, tool := range Tools {
 		checkInputRoot(t, tool.Name, tool.InputSchema)
 		if len(tool.CTOInputSchema) > 0 {

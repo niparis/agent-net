@@ -456,28 +456,35 @@ func TestCTOMergedToolsTakeReasonAndOwnerWords(t *testing.T) {
 		})
 	}
 
-	// The gated actions wait for the owner, and reason rides along without
-	// becoming an unknown argument of the stored call.
+	// The gated actions are refused without verified owner_words, and run directly
+	// when verified owner_words are supplied (decision 0199).
 	other := startNode(t, g, nodeOpts{})
-	proposals := []struct {
+	gatedActions := []struct {
 		tool string
 		args map[string]any
 	}{
 		{"graph_change", map[string]any{"action": "node_remove", "name": "remove-me", "reason": "the owner asked for it"}},
 		{"settings_change", map[string]any{"area": "machine_remove", "node_id": other.cfg.NodeID, "reason": "the owner asked for it"}},
 	}
-	for _, tc := range proposals {
-		t.Run(tc.tool+" proposal", func(t *testing.T) {
+	for _, tc := range gatedActions {
+		t.Run(tc.tool+" refused without words and applied with words", func(t *testing.T) {
 			raw, err := json.Marshal(tc.args)
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := n.d.runCTOToolRaw(ctx, tc.tool, raw)
+			// 1. Refused without owner_words
+			_, err = n.d.runCTOToolRaw(ctx, tc.tool, raw)
+			if err == nil || !strings.Contains(err.Error(), "needs the owner's approval") || !strings.Contains(err.Error(), "call again with owner_words") {
+				t.Fatalf("want refusal without words, got %v", err)
+			}
+			// 2. Applied with verified owner_words
+			tc.args["owner_words"] = words
+			rawWithWords, err := json.Marshal(tc.args)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if text, _ := result.(string); !strings.HasPrefix(text, "proposal ") {
-				t.Fatalf("want a proposal, got %v", result)
+			if _, err := n.d.runCTOToolRaw(ctx, tc.tool, rawWithWords); err != nil {
+				t.Fatalf("want applied with words, got error: %v", err)
 			}
 		})
 	}

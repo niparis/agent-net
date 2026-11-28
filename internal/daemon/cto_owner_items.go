@@ -93,7 +93,7 @@ func ctoOwnerHeldRow(m protocol.Message) map[string]any {
 	}
 	return map[string]any{
 		"id": m.ID, "tool": "answer", "action": "a", "status": "open", "reason": summary,
-		"created": ctoCatalogTime(time.Unix(0, m.CreatedAt)), "kind": "held", "from": from,
+		"created": ctoCatalogTime(m.CreatedAt), "kind": "held", "from": from,
 		"summary": summary, "options": []string{"approve", "refuse"},
 		"answer": ctoOwnerCall("answer", map[string]any{"kind": "held", "message_id": m.ID, "action": "a"}),
 	}

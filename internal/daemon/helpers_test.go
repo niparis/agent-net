@@ -325,7 +325,7 @@ type nodeOpts struct {
 
 func shortDir(t *testing.T) string {
 	testsock.Skip(t)
-	d, err := os.MkdirTemp("", "an")
+	d, err := os.MkdirTemp("", "s")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ func startNode(t *testing.T, g *testGateway, o nodeOpts) *node {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sock := filepath.Join(shortDir(t), "d.sock")
+	sock := filepath.Join(shortDir(t), "d")
 	// Most worker tests start workers as an agent with a model or harness: the
 	// override check is off unless a test turns it on (worker_override_test.go).
 	logs := &syncBuffer{}
