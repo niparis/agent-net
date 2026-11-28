@@ -8,43 +8,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A connected bot app is an ordinary agent node with role "bot" (decision
-// 0092). Its agent ID is the app ID, so the node needs no second key. Triggers
-// on the apps table keep the node in step with the app, whichever code path
-// approves, renames or revokes it:
-//   - approval of a bot app creates the node, named after the app
-//   - a rename of the app renames the node
-//   - revoking the app archives the node (tombstone) and takes it out of its
-//     team; nothing is deleted
-//
-// The bot's sessions link to the node through sessions.agent_id, which touchBot
-// sets, so its charter and place resolve with the code agents use.
-const botAgentTriggers = `
-CREATE TRIGGER IF NOT EXISTS bot_agent_insert AFTER INSERT ON apps WHEN NEW.kind='bot' AND NEW.revoked_at IS NULL BEGIN
- INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES(NEW.id,NEW.name,'bot',NEW.created_at,NEW.created_at,0) ON CONFLICT(id) DO NOTHING;
-END;
-CREATE TRIGGER IF NOT EXISTS bot_agent_rename AFTER UPDATE OF name ON apps WHEN NEW.kind='bot' BEGIN
- UPDATE agents SET display_name=NEW.name, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000000000 WHERE id=NEW.id AND role='bot';
-END;
-CREATE TRIGGER IF NOT EXISTS bot_agent_revoke AFTER UPDATE OF revoked_at ON apps WHEN NEW.kind='bot' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL BEGIN
- INSERT INTO team_history(action,team_id,old_team_id,member_kind,member_id,old_value,new_value,at,actor)
-  SELECT 'membership','',team_id,'agent',NEW.id,team_id,'',NEW.revoked_at,'apps' FROM team_members WHERE member_kind='agent' AND member_id=NEW.id;
- DELETE FROM team_members WHERE member_kind='agent' AND member_id=NEW.id;
- UPDATE agents SET tombstone=1, updated_at=NEW.revoked_at WHERE id=NEW.id AND role='bot';
-END;
-`
-
-// botAgentBackfill gives every active bot app that has no node one, and links
-// the bot's sessions to it. It is safe to run again.
-const botAgentBackfill = `
-INSERT OR IGNORE INTO agents(id,display_name,role,created_at,updated_at,tombstone)
- SELECT id,name,'bot',created_at,created_at,0 FROM apps WHERE kind='bot' AND revoked_at IS NULL;
-UPDATE sessions SET agent_id=node_id
- WHERE harness='bot' AND agent_id IS NULL AND node_id IN (SELECT id FROM agents WHERE role='bot' AND tombstone=0);
-`
-
-const botAgentMigration = "-- Bots are agents (decision 0092).\n" + botAgentTriggers + botAgentBackfill
-
 // errCallsEdge is the answer to any edit of a "calls" edge. The edge is derived
 // from the bot's grants on read, so only a grant changes it.
 var errCallsEdge = reject("a calls edge comes from the bot's grants; change the grant in Connected apps")

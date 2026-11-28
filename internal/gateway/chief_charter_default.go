@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"database/sql"
-	"errors"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -21,12 +20,6 @@ var chiefDefaultCharter = []struct{ attr, value string }{
 
 // chiefDefaultCharterActor names the seed in the charter and graph history.
 const chiefDefaultCharterActor = "agent-net default"
-
-// chiefDefaultCharterMigration is only a marker: the work is seedCurrentChiefTx.
-const chiefDefaultCharterMigration = `SELECT 1 /* chief of staff default charter (decision 0199) */;`
-
-// chiefDefaultCharterMarker finds chiefDefaultCharterMigration in the list.
-const chiefDefaultCharterMarker = "chief of staff default charter (decision 0199)"
 
 // seedChiefCharterTx fills the empty fields of agent's charter with
 // chiefDefaultCharter. A field that has a value keeps it. An agent that is not
@@ -56,18 +49,4 @@ func seedChiefCharterTx(tx *sql.Tx, agent string, now int64) error {
 		}
 	}
 	return nil
-}
-
-// seedCurrentChiefTx is the upgrade step: the chief that runs when the gateway
-// upgrades gets the default too, so its charter does not wait for a reset.
-func seedCurrentChiefTx(tx *sql.Tx, now int64) error {
-	var agent string
-	err := tx.QueryRow(`SELECT COALESCE(s.agent_id,'') FROM gateway_state o JOIN sessions s ON s.id=o.value WHERE o.key=?`, chiefSessionKey).Scan(&agent)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return seedChiefCharterTx(tx, agent, now)
 }

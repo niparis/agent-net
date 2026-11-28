@@ -137,25 +137,3 @@ func (s *Store) botNames() (map[string][]string, error) {
 	}
 	return out, rows.Err()
 }
-
-// botNamesTriggers keep the named nodes and sessions in step with their app,
-// like the triggers of decision 0092 do for the app's own node: a rename
-// changes the suffix, and revoking archives the nodes (tombstone) and takes
-// them out of their Teams. Nothing is deleted.
-const botNamesTriggers = `
-CREATE TRIGGER IF NOT EXISTS bot_names_rename AFTER UPDATE OF name ON apps WHEN NEW.kind='bot' AND NEW.name<>OLD.name BEGIN
- UPDATE agents SET display_name=substr(display_name,1,length(display_name)-length(OLD.name)-3)||' ('||NEW.name||')',
-  updated_at=CAST(strftime('%s','now') AS INTEGER)*1000000000
-  WHERE role='bot' AND substr(id,1,length(NEW.id)+1)=NEW.id||'/' AND substr(display_name,-(length(OLD.name)+3))=' ('||OLD.name||')';
- UPDATE sessions SET name=substr(name,1,length(name)-length(OLD.name)-3)||' ('||NEW.name||')'
-  WHERE harness='bot' AND node_id=NEW.id AND substr(native_id,1,3)='as:' AND substr(name,-(length(OLD.name)+3))=' ('||OLD.name||')';
-END;
-CREATE TRIGGER IF NOT EXISTS bot_names_revoke AFTER UPDATE OF revoked_at ON apps WHEN NEW.kind='bot' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL BEGIN
- INSERT INTO team_history(action,team_id,old_team_id,member_kind,member_id,old_value,new_value,at,actor)
-  SELECT 'membership','',team_id,'agent',member_id,team_id,'',NEW.revoked_at,'apps' FROM team_members WHERE member_kind='agent' AND substr(member_id,1,length(NEW.id)+1)=NEW.id||'/';
- DELETE FROM team_members WHERE member_kind='agent' AND substr(member_id,1,length(NEW.id)+1)=NEW.id||'/';
- UPDATE agents SET tombstone=1, updated_at=NEW.revoked_at WHERE role='bot' AND substr(id,1,length(NEW.id)+1)=NEW.id||'/';
-END;
-`
-
-const botNamesMigration = "-- A bot app may act under several names (decision 0118).\n" + botNamesTriggers

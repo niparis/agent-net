@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -63,51 +62,5 @@ func TestStandingSearchHistory(t *testing.T) {
 	h, err := s.StandingOrderHistory(a.ID)
 	if err != nil || len(h) != 1 || h[0].Text != a.Text {
 		t.Fatalf("%+v %v", h, err)
-	}
-}
-
-func TestStandingOrdersOldMigration(t *testing.T) {
-	s, _ := newTestStore(t)
-	_, err := s.db.Exec(`DROP TRIGGER standing_orders_ai; DROP TRIGGER standing_orders_ad; DROP TRIGGER standing_orders_au;
- DROP TABLE standing_orders_fts; DROP TABLE standing_order_history;
- DROP INDEX standing_orders_note_name;
- ALTER TABLE standing_orders DROP COLUMN scope;
- ALTER TABLE standing_orders DROP COLUMN scope_ref;
- ALTER TABLE standing_orders DROP COLUMN name;
- ALTER TABLE standing_orders DROP COLUMN description;
- ALTER TABLE standing_orders DROP COLUMN used_at;
- ALTER TABLE standing_orders DROP COLUMN uses;
- ALTER TABLE standing_orders DROP COLUMN tags;
- ALTER TABLE standing_orders DROP COLUMN pinned;
- ALTER TABLE standing_orders DROP COLUMN updated_at;
- ALTER TABLE standing_orders DROP COLUMN kind;
- ALTER TABLE standing_orders DROP COLUMN area;
- ALTER TABLE standing_orders DROP COLUMN ref;
- ALTER TABLE standing_orders DROP COLUMN action;
- ALTER TABLE standing_orders DROP COLUMN category;
- ALTER TABLE standing_orders DROP COLUMN voided_at;
- ALTER TABLE standing_orders DROP COLUMN void_reason;
- INSERT INTO standing_orders VALUES('old','legacy workers',1,'owner');`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	at := -1
-	for i, m := range migrations {
-		if strings.Contains(m, "Standing order search columns") {
-			at = i
-		}
-	}
-	if at < 0 {
-		t.Fatal("standing order search migration not found")
-	}
-	if _, err = s.db.Exec("UPDATE schema_version SET version=?", at); err != nil {
-		t.Fatal(err)
-	}
-	if err = replayMigrations(t, s); err != nil {
-		t.Fatal(err)
-	}
-	hits, err := s.SearchStandingOrders(protocol.StandingOrdersRequest{Query: "legacy"})
-	if err != nil || len(hits) != 1 || hits[0].ID != "old" {
-		t.Fatalf("%+v %v", hits, err)
 	}
 }

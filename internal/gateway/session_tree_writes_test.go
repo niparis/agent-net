@@ -1,8 +1,6 @@
 package gateway
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -274,78 +272,5 @@ func TestTreeStartRefusedOnlyWhenItBreaksTheTree(t *testing.T) {
 	r.start("shop-lead", "shop")
 	if err := r.s.ReserveSessionAgent(r.node, protocol.SessionAgentReservation{Owner: r.owner, AgentID: "shop", Harness: "claude", NativeID: "n2"}); err != nil {
 		t.Fatalf("start for the lead Agent: %v", err)
-	}
-}
-
-// The one migration of part 2 on the part 1 fixture (the scrubbed live
-// gateway of 2026-11-26): the Agent with a grant but no lead session gets
-// one, so its marker goes, and the old offline copy of a lead is archived.
-// The report lists each change.
-func TestTreeInvariantsMigration(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	fixture, err := os.ReadFile(filepath.Join("..", "tui", "testdata", "session_tree_0193.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(string(fixture)); err != nil {
-		t.Fatal(err)
-	}
-	// A lead Agent whose only session is offline has no lead session; the
-	// migration leaves that session alone, and the tree draws it as the
-	// Agent's lead without a marker (rule 5).
-	if _, err := s.db.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone,lead_level) VALUES('idle-lead','idle-lead','',0,0,0,1);
-		INSERT INTO sessions(id,node_id,harness,native_id,name,status,last_seen,online,agent_id) VALUES('s_i01','n_01','claude','native-s_i01','idle','idle',0,0,'idle-lead')`); err != nil {
-		t.Fatal(err)
-	}
-	markers := func() map[string]string {
-		rows, err := s.Agents(protocol.QueryAgents{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		out := map[string]string{}
-		for _, a := range rows {
-			if a.NoParent != "" {
-				out[a.SessionID] = a.NoParent
-			}
-		}
-		return out
-	}
-	if got := markers(); got["s_d03"] != "no lead" {
-		t.Fatalf("before the migration the fixture shows markers %v, want s_d03 with no lead", got)
-	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	report, err := s.applyTreeInvariantsTx(tx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		"Agent proj-d: lead session s_d03",
-		"Session s_h02: archived, an offline copy of lead Agent proj-a-lead",
-	}
-	if !slices.Equal(report, want) {
-		t.Fatalf("report:\n%s\nwant:\n%s", strings.Join(report, "\n"), strings.Join(want, "\n"))
-	}
-	if got := markers(); len(got) != 0 {
-		t.Fatalf("markers left after the migration: %v, want none", got)
-	}
-	var archived, idle int64
-	if err := s.db.QueryRow(`SELECT (SELECT archived_at FROM sessions WHERE id='s_h02'),(SELECT archived_at FROM sessions WHERE id='s_i01')`).Scan(&archived, &idle); err != nil || archived == 0 || idle != 0 {
-		t.Fatalf("archived_at s_h02=%d s_i01=%d (%v), want only the copy s_h02 archived", archived, idle, err)
-	}
-	// A second run finds nothing left to change.
-	tx, err = s.db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if again, err := s.applyTreeInvariantsTx(tx); err != nil || len(again) != 0 {
-		t.Fatalf("second run: %v %v", again, err)
 	}
 }

@@ -177,23 +177,6 @@ func TestDeliveryShorthandReplacesGraphApproverAndUndoRestoresIt(t *testing.T) {
 	}
 }
 
-func TestDeliveryPipelineMigratesLegacyShorthand(t *testing.T) {
-	r := newDeliveryRig(t)
-	if _, err := r.s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('delivery.tests_before_merge','repo','demo','','"suite-new-tests"',0)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, migrationVersion(t, "delivery pipeline settings cutover")); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, r.s); err != nil {
-		t.Fatal(err)
-	}
-	var value string
-	if err := r.s.db.QueryRow(`SELECT value FROM setting_values WHERE key='delivery.pipeline.merge.requires' AND level='repo' AND scope='demo'`).Scan(&value); err != nil || value != `["accept","review","test:suite","test:tests_added"]` {
-		t.Fatalf("migrated pipeline = %q, %v", value, err)
-	}
-}
-
 func TestDeliverySettingsSameApproverKeepsEdge(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ key, value, kind string }{{"delivery.merge_authority", `"full"`, "approves"}, {"delivery.deploy_rule", `"brief"`, "approves_deploy"}} {

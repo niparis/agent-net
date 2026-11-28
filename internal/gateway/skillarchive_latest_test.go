@@ -142,55 +142,6 @@ func TestSkillArchivePromoteChoosesLatestAndUndoRestoresIt(t *testing.T) {
 	}
 }
 
-// The migration after the intake release names the earlier version again
-// for a project copy that was added after it: the live graphify case.
-// Machine copies keep the highest-version rule, because an explicit machine
-// add looks the same.
-func TestSkillArchiveLatestMigrationMarksIntakeProjectCopyCandidate(t *testing.T) {
-	t.Parallel()
-	g := archiveGateway(t)
-	if _, err := g.store.db.Exec(`DELETE FROM skill_archive`); err != nil {
-		t.Fatal(err)
-	}
-	rows := []struct {
-		name, kind, hash string
-		version          int
-	}{
-		{"graphify", "machine", "h1", 1},
-		{"graphify", "machine", "h2", 2},
-		{"graphify", "project", "h3", 3},
-		{"demo", "machine", "h4", 1},
-		{"demo", "machine", "h5", 2},
-	}
-	for _, r := range rows {
-		if _, err := g.store.db.Exec(`INSERT INTO skill_archive(name,version,hash,content,description,tokens,source_kind,source_node,source_path,added_by,added_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?)`, r.name, r.version, r.hash, []byte("bundle"), "d", 1, r.kind, "n", "/x", "cto", 0); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The migration fills the old pointer table, and the tools retire migration
-	// turns it into the in_use column the list reads.
-	if _, err := g.store.db.Exec(`CREATE TABLE skill_archive_latest (name TEXT PRIMARY KEY, version INTEGER NOT NULL)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := g.store.db.Exec(skillArchiveLatestMigration); err != nil {
-		t.Fatalf("migration: %v", err)
-	}
-	if _, err := g.store.db.Exec(toolsRetireMigration); err != nil {
-		t.Fatalf("fold: %v", err)
-	}
-	got := map[string]protocol.ArchivedSkill{}
-	for _, row := range archiveList(t, g) {
-		got[row.Name] = row
-	}
-	if gr := got["graphify"]; gr.Version != 2 || len(gr.Candidates) != 2 || gr.Candidates[0] != 1 || gr.Candidates[1] != 3 {
-		t.Fatalf("graphify after migration: %+v", gr)
-	}
-	if dm := got["demo"]; dm.Version != 2 || len(dm.Candidates) != 1 || dm.Candidates[0] != 1 {
-		t.Fatalf("demo after migration: %+v", dm)
-	}
-}
-
 // A skill with no description in its front matter is flagged in the intake
 // answer and in the list, so the CTO can see it.
 func TestSkillArchiveIntakeFlagsSkillWithoutDescription(t *testing.T) {

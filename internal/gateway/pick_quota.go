@@ -9,19 +9,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// pickQuotaMigration keeps what each recorded pick read of the quota windows
-// (decision 0191): one row per pick, keyed by the same run_id as its
-// pick_candidates rows. read is the protocol.PickQuota JSON written with the
-// rows; run_end is the protocol.PickRunEnd JSON written when the chosen run
-// ends. Rows are kept as long as the pick's rows: retention prunes neither.
-// Appended at the end of the migration list and never edited once it ships.
-const pickQuotaMigration = `
-CREATE TABLE IF NOT EXISTS pick_quota (
- run_id TEXT PRIMARY KEY,
- read TEXT NOT NULL,
- run_end TEXT NOT NULL DEFAULT '');
-`
-
 // insertPickQuota stores what a pick read, in the transaction that stores its
 // rows. A pick without rows has nothing to explain, and a repeat write of the
 // same pick is a no-op.

@@ -276,31 +276,6 @@ func TestOwnerCanRemoveAndRestoreANote(t *testing.T) {
 	}
 }
 
-func TestNotesMigrationKeepsOrdersAndReplaysSafely(t *testing.T) {
-	s, _ := newTestStore(t)
-	o, err := s.SaveStandingOrder(protocol.StandingOrdersRequest{Text: "an order from before notes"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rewind := migrationVersion(t, "gateway notes columns") - 1
-	for i := 0; i < 2; i++ {
-		if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>?`, rewind); err != nil {
-			t.Fatal(err)
-		}
-		if err := replayMigrations(t, s); err != nil {
-			t.Fatalf("replay %d: %v", i, err)
-		}
-	}
-	list, err := s.StandingOrders()
-	if err != nil || len(list) != 1 || list[0].ID != o.ID {
-		t.Fatalf("the order must survive: %+v %v", list, err)
-	}
-	var scope, name string
-	if err := s.db.QueryRow(`SELECT scope,name FROM standing_orders WHERE id=?`, o.ID).Scan(&scope, &name); err != nil || scope != protocol.NoteScopeOwner || name != "" {
-		t.Fatalf("the order is an owner row with no name: %q %q %v", scope, name, err)
-	}
-}
-
 func TestNotesIndexCannotForgeAnAgentNetMarker(t *testing.T) {
 	t.Parallel()
 	s, demo, _ := noteRig(t)

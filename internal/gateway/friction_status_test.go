@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -223,31 +222,5 @@ func TestFrictionMarkByFilterDryRunWritesNothing(t *testing.T) {
 	}
 	if res.Matched != 0 || res.Marked != 0 {
 		t.Fatalf("an unknown id matched: %+v", res)
-	}
-}
-
-// A database written before this migration reads its reports as new, and a mark
-// works on them after the upgrade.
-func TestFrictionStatusUpgradesFromPreviousSchema(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "previous.db")
-	old := migrateOnly(t, path, len(migrations)-1)
-	reportFriction(t, old, "demo", "s_1", protocol.FrictionCI, "the suite flaked")
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-	upgraded, err := openStore(path, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer upgraded.Close()
-	got, err := upgraded.FrictionFind(protocol.FrictionQuery{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Entries) != 1 || got.Entries[0].Status != protocol.FrictionNew || got.Unread != 1 {
-		t.Fatalf("an old report after the upgrade: %+v", got)
-	}
-	if _, err := upgraded.MarkFriction("owner", protocol.FrictionMarkRequest{IDs: []int64{got.Entries[0].ID}, Status: protocol.FrictionRead}); err != nil {
-		t.Fatal(err)
 	}
 }

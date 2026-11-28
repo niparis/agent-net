@@ -6,13 +6,13 @@ import (
 	"testing"
 )
 
-// Migrating an empty database costs seconds under the race detector, and most
-// tests only need an empty one. The first fresh database of a test process is
-// migrated for real and its bytes are kept; every later fresh file starts as a
-// copy of them and OpenStore still runs its checks and repairs on it. The
-// migration itself stays covered by TestFreshAndUpgradedSchemasMatch and the
-// migration tests, which open their files with openStore(path, nil) or from an
-// older schema.
+// Opening an empty database applies schema.sql, which costs about half a
+// second under the race detector, and most tests only need an empty one. The
+// first fresh database of a test process is made for real and its bytes are
+// kept; every later fresh file starts as a copy of them, about three times
+// faster, and OpenStore still runs its checks and repairs on it. The baseline
+// itself stays covered by the tests in schema_baseline_test.go, which open
+// their files with openStore(path, nil).
 func TestMain(m *testing.M) {
 	freshDatabaseSeed = seedFromTemplate
 	os.Exit(m.Run())

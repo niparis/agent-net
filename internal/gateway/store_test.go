@@ -92,29 +92,6 @@ func send(s *Store, from, to, key, parent string) (protocol.Message, bool, error
 	return s.StoreMessage(protocol.MsgSend{Sender: from, Recipient: to, Body: "hi", IdempotencyKey: key, ParentID: parent})
 }
 
-func TestMigrationsFromEmpty(t *testing.T) {
-	t.Parallel()
-	path := seededStorePath(t, "gw.db")
-	s, err := OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v, _ := s.SchemaVersion()
-	if v != len(migrations) {
-		t.Fatalf("schema version %d, want %d", v, len(migrations))
-	}
-	s.Close()
-	// Opening again must not re-apply anything.
-	s, err = OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if v2, _ := s.SchemaVersion(); v2 != v {
-		t.Fatalf("version changed on reopen: %d -> %d", v, v2)
-	}
-}
-
 func TestIdempotency(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)

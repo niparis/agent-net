@@ -107,13 +107,3 @@ func TestMachineRemovedSessionsCannotReappear(t *testing.T) {
 		t.Fatal("removed session sync accepted")
 	}
 }
-
-func TestMachineTokenMigrationReplay(t *testing.T) {
-	s, _ := newTestStore(t)
-	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, migrationVersion(t, "machine token revocation columns")); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, s); err != nil {
-		t.Fatal(err)
-	}
-}

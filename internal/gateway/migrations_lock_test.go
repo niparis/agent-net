@@ -27,7 +27,9 @@ const (
 // never change or move once released: a database at version N then runs the
 // wrong migration N+1 (v0.4.46 inserted one in the middle and the gateway
 // failed with "duplicate column name"). New migrations go at the end only.
-// testdata/migrations.lock holds one hash per migration, in order.
+// testdata/migrations.lock holds one hash per migration, in order. Its first
+// 261 lines are the history that v0.6 squashed into schema.sql (decision
+// 0202); they stay as they are, and migrations[i] is locked at line 262+i.
 func TestMigrationsAreAppendOnly(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile(migrationsLockPath)
@@ -35,6 +37,10 @@ func TestMigrationsAreAppendOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	locked := strings.Fields(string(raw))
+	if len(locked) < baselineSchemaVersion {
+		t.Fatalf("the lock has %d lines, want at least the %d of the squashed history", len(locked), baselineSchemaVersion)
+	}
+	history, locked := locked[:baselineSchemaVersion], locked[baselineSchemaVersion:]
 	hashes := make([]string, len(migrations))
 	for i, m := range migrations {
 		sum := sha256.Sum256([]byte(m))
@@ -45,14 +51,14 @@ func TestMigrationsAreAppendOnly(t *testing.T) {
 	}
 	for i, h := range locked {
 		if hashes[i] != h {
-			t.Fatalf("migration %d changed or moved; shipped migrations are append-only: add a new migration at the end instead", i+1)
+			t.Fatalf("migration %d changed or moved; shipped migrations are append-only: add a new migration at the end instead", baselineSchemaVersion+i+1)
 		}
 	}
 	if len(hashes) > len(locked) {
 		if !*updateMigrationsLock {
 			t.Fatalf("%d new migration(s) at the end are not locked yet: run go test ./internal/gateway/ -run TestMigrationsAreAppendOnly -update-migrations-lock", len(hashes)-len(locked))
 		}
-		if err := writeLockFile("../..", migrationsLockBaseRef, migrationsLockRepoPath, hashes); err != nil {
+		if err := writeLockFile("../..", migrationsLockBaseRef, migrationsLockRepoPath, append(history, hashes...)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -211,15 +217,4 @@ func lockAppendsOnly(shipped, next []string) error {
 		}
 	}
 	return nil
-}
-
-// migrationVersion finds the migration by its unique comment, so adding a
-// later migration cannot make an upgrade test replay the wrong one.
-func migrationVersion(t *testing.T, marker string) int {
-	t.Helper()
-	v, ok := MigrationVersion(marker)
-	if !ok {
-		t.Fatalf("migration %q not found", marker)
-	}
-	return v
 }

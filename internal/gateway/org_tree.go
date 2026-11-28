@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -14,9 +13,6 @@ import (
 // repos and teams, team membership and roles. The only stored reports_to rows
 // are explicit moves by the CTO or the owner (edge_set); they win over the
 // computed parent. This file holds the computation and the checks of a move.
-
-// orgTreeBuiltKey is the gateway_state marker of the one-time build.
-const orgTreeBuiltKey = "org_tree_built"
 
 // agentParentsQ computes the reports_to parent of every live Agent from the
 // authoritative leadership and membership columns, never from stored edges.
@@ -380,10 +376,6 @@ func agentAboveTx(tx *sql.Tx, above, agent string) (bool, error) {
 	return false, nil
 }
 
-// repairOrgTreeTx is kept for the historical migration runner; reports_to is
-// now computed on read.
-func repairOrgTreeTx(tx *sql.Tx) error { return nil }
-
 // bindMergerAgentTx gives a project's merger session its own Agent, role
 // merger, under the Repo's top Agent. Its ID has no space, as Agent IDs are
 // used in scope refs and command arguments; the name keeps the session's. The merger then never runs as the
@@ -430,80 +422,6 @@ func (s *Store) StoredEdge(e protocol.Edge) (protocol.Edge, error) {
 	return e, nil
 }
 
-// leadCopyColumn reports whether a table still has its lead_session copy
-// column. The drop migration removes them, and a rewound store may replay the
-// one-time build after that.
-func leadCopyColumn(tx *sql.Tx, table string) (bool, error) {
-	var has int
-	err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name='lead_session'`, table).Scan(&has)
-	return has > 0, err
-}
-
-// seedAgentLeadSessionsTx takes each Agent's lead session from the two copies
-// once, as decision 0160's build does: a Repo copy wins over a Team copy, and
-// an Agent with no copy keeps what it has. It is the last read of the copies;
-// the drop migration removes them.
-func seedAgentLeadSessionsTx(tx *sql.Tx) error {
-	repo, err := leadCopyColumn(tx, "repo_leads")
-	if err != nil {
-		return err
-	}
-	team, err := leadCopyColumn(tx, "teams")
-	if err != nil {
-		return err
-	}
-	var source, named []string
-	if repo {
-		source = append(source, `(SELECT lead_session FROM repo_leads WHERE agent_id=agents.id AND lead_session IS NOT NULL ORDER BY repo_id LIMIT 1)`)
-		named = append(named, `EXISTS(SELECT 1 FROM repo_leads WHERE agent_id=agents.id AND lead_session IS NOT NULL)`)
-	}
-	if team {
-		source = append(source, `(SELECT lead_session FROM teams WHERE owner_agent_id=agents.id AND lead_session IS NOT NULL ORDER BY id LIMIT 1)`)
-		named = append(named, `EXISTS(SELECT 1 FROM teams WHERE owner_agent_id=agents.id AND lead_session IS NOT NULL)`)
-	}
-	if len(source) == 0 {
-		return nil
-	}
-	_, err = tx.Exec(`UPDATE agents SET lead_session=COALESCE(` + strings.Join(source, ",") + `)
-		WHERE lead_session IS NULL AND (` + strings.Join(named, " OR ") + `)`)
-	return err
-}
-
-// dropLeadSessionCopiesTx makes agents.lead_session the only lead session. A
-// non-empty Team or Repo copy must already equal its Agent's lead session;
-// otherwise the migration refuses to drop them and the gateway stops, so a
-// stale pin is seen and fixed rather than thrown away.
-func dropLeadSessionCopiesTx(tx *sql.Tx) error {
-	copies := []struct{ table, ref, owner string }{
-		{"repo_leads", "repo_id", "agent_id"},
-		{"teams", "id", "owner_agent_id"},
-	}
-	for _, c := range copies {
-		has, err := leadCopyColumn(tx, c.table)
-		if err != nil {
-			return err
-		}
-		if !has {
-			continue
-		}
-		var ref, owner, copyValue, agentValue string
-		err = tx.QueryRow(`SELECT `+c.ref+`,COALESCE(`+c.owner+`,''),lead_session,
-			COALESCE((SELECT lead_session FROM agents WHERE id=`+c.table+`.`+c.owner+`),'')
-			FROM `+c.table+` WHERE COALESCE(lead_session,'')<>''
-			AND lead_session<>COALESCE((SELECT lead_session FROM agents WHERE id=`+c.table+`.`+c.owner+`),'') LIMIT 1`).Scan(&ref, &owner, &copyValue, &agentValue)
-		if err == nil {
-			return fmt.Errorf("%s %q names lead session %q for Agent %q, which has %q: fix the copy before this gateway drops the column", c.table, ref, copyValue, owner, agentValue)
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if _, err := tx.Exec(`ALTER TABLE ` + c.table + ` DROP COLUMN lead_session`); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // StoredLead reads the lead of a Repo or Team, or an Agent's own row, back as
 // stored: the lead Agent and its lead session.
 func (s *Store) StoredLead(ref protocol.GraphRef) (protocol.LeadSetResult, error) {
@@ -521,66 +439,6 @@ func (s *Store) StoredLead(ref protocol.GraphRef) (protocol.LeadSetResult, error
 	}
 	out.Agent, out.LeadSession = agent.String, session.String
 	return out, err
-}
-
-// buildOrgTreeOnceTx adds the org tree columns, then builds the tree from
-// the records that implied it before (decision 0160). The columns are added
-// whenever they are missing; the tree is built once, then the gateway_state
-// marker stops it, so a replayed migration never undoes a later edit.
-func buildOrgTreeOnceTx(tx *sql.Tx, now int64) error {
-	for _, col := range []struct{ table, name, spec string }{
-		{"agents", "lead_session", "TEXT"},
-		{"sessions", "started_by", "TEXT NOT NULL DEFAULT '" + protocol.StartedByOwner + "'"},
-	} {
-		var has int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, col.table, col.name).Scan(&has); err != nil {
-			return err
-		}
-		if has == 0 {
-			if _, err := tx.Exec(`ALTER TABLE ` + col.table + ` ADD COLUMN ` + col.name + ` ` + col.spec); err != nil {
-				return err
-			}
-		}
-	}
-	if _, built, err := markerGetTx(tx, orgTreeBuiltKey); err != nil || built {
-		return err
-	}
-	// Each merger row gets its Agent first, so the Agent loop finds it. The
-	// Agent loop then uses the same rule as every later write: the old tables
-	// decide one Agent's parent. The lead session comes from the two copies
-	// once, before the drop migration removes them.
-	if err := seedAgentLeadSessionsTx(tx); err != nil {
-		return err
-	}
-	rows, err := tx.Query(`SELECT project, session_id FROM project_mergers ORDER BY project, node_id`)
-	if err != nil {
-		return err
-	}
-	var mergers [][2]string
-	for rows.Next() {
-		var project, session string
-		if err := rows.Scan(&project, &session); err != nil {
-			rows.Close()
-			return err
-		}
-		mergers = append(mergers, [2]string{project, session})
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	for _, m := range mergers {
-		if err := bindMergerAgentTx(tx, m[0], m[1], now); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.Exec(`UPDATE sessions SET started_by='` + protocol.StartedByAgentNet + `' WHERE worker<>'' OR harness='cto'
-		OR id=(SELECT value FROM owner_settings WHERE key='cto_session')
-		OR id IN (SELECT session_id FROM project_mergers)`); err != nil {
-		return err
-	}
-	return markerSetTx(tx, orgTreeBuiltKey, "1", now)
 }
 
 // orgSessionNameSQL names session x the way the graph lists a session: its

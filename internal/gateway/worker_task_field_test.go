@@ -150,31 +150,3 @@ func TestWorkerTaskRelayAuthorization(t *testing.T) {
 		t.Fatalf("late relay: %v %v", ok, err)
 	}
 }
-
-func TestWorkerTaskMigrationKeepsOldBriefs(t *testing.T) {
-	s, _ := newTestStore(t)
-	node, _, _ := s.CreateNode("legacy", "linux")
-	ownerID, _ := s.UpsertSession(node, owner("legacy"))
-	workerID, _ := s.UpsertSession(node, protocol.SessionInfo{Harness: "opencode", NativeID: "worker", Worker: &protocol.WorkerInfo{ID: "w_test", Owner: ownerID}})
-	old, _, err := s.StoreMessage(protocol.MsgSend{Sender: ownerID, Recipient: workerID, Body: "[agent-net worker brief] legacy"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Recreate the last shipped schema with a retained legacy message.
-	if _, err := s.db.Exec(`ALTER TABLE messages DROP COLUMN worker_task`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`ALTER TABLE sessions DROP COLUMN worker_run_active`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, migrationVersion(t, "worker task marker and run state columns")); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, s); err != nil {
-		t.Fatal(err)
-	}
-	got, ok, err := s.Message(old.ID)
-	if err != nil || !ok || got.WorkerTask != nil || !protocol.IsWorkerTask(got) {
-		t.Fatalf("old brief = %+v, found %v, error %v", got, ok, err)
-	}
-}

@@ -795,22 +795,6 @@ func TestDeliveryChangesSurviveRestart(t *testing.T) {
 	}
 }
 
-// The migration is safe to run again on a database that has it (old upgrade
-// tests replay later migrations), and it keeps the stored changes.
-func TestDeliveryChangesMigrationReplays(t *testing.T) {
-	r := newDeliveryRig(t)
-	id := r.submit(r.a, r.workerSubmit("agent-net/w_1", commitA)).Change.Change.ID
-	if _, err := r.s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, migrationVersion(t, "delivery changes, revisions and evidence")); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, r.s); err != nil {
-		t.Fatal(err)
-	}
-	if v := r.get(id); v.Change.HeadCommit != commitA {
-		t.Fatalf("change after replay %+v", v.Change)
-	}
-}
-
 func TestDeliveryEvidenceIsAppendOnly(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
@@ -859,27 +843,6 @@ func TestChangeReviewRiskPersistsAndCannotBeDropped(t *testing.T) {
 	_, err = r.report(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: c.ID, StepRef: protocol.StepRef{Step: protocol.StepMerge}, Result: protocol.StepResultPass, Commit: commitB, Fields: map[string]string{protocol.FieldMergedCommit: commitMerged}, MergeContainsHead: &yes})
 	if err == nil || !strings.Contains(err.Error(), "review") {
 		t.Fatalf("merge without review: %v", err)
-	}
-}
-
-func TestChangeReviewRiskMigrationUpgrade(t *testing.T) {
-	r := newDeliveryRig(t)
-	id := r.submit(r.a, r.workerSubmit("feat/old", commitA)).Change.Change.ID
-	// Simulate the schema of the previous release while retaining its change.
-	for _, column := range []string{"risk", "sensitive_path"} {
-		if _, err := r.s.db.Exec(`ALTER TABLE delivery_changes DROP COLUMN ` + column); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := r.s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, migrationVersion(t, "delivery review risk columns")); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, r.s); err != nil {
-		t.Fatal(err)
-	}
-	view := r.get(id)
-	if view.Change.Risk != 0 || view.Change.SensitivePath != "" || view.Change.HeadCommit != commitA {
-		t.Fatalf("upgrade changed existing work: %+v", view.Change)
 	}
 }
 

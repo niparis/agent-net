@@ -135,7 +135,7 @@ Computers that run the daemon, and how they enrol and report health.
 ### nodes
 
 - **Holds:** One row per machine or invite in the network: its name, system, hashed access token, agent-net version, last-seen time, which agent programs it can run, plus its health report, Tailscale address, time zone and quiet-hours marks. Invite rows in 'invited' state hold the hashed invite code, expiry and used time with no access token.
-- **Written by:** `gateway/graph_refs.go`, `gateway/machine_tokens.go`, `gateway/node_fold_migration.go`, `gateway/nodes.go`, `gateway/nodes_sleep.go`, `gateway/store.go`
+- **Written by:** `gateway/graph_refs.go`, `gateway/machine_tokens.go`, `gateway/nodes.go`, `gateway/nodes_sleep.go`, `gateway/store.go`
 - **Read by:** `gateway/apps_public.go`, `gateway/ask_intake.go`, `gateway/delivery_changes.go`, `gateway/graph_refs.go`, `gateway/lead_route.go`, `gateway/machine_tokens.go`, `gateway/mcp_store.go`, `gateway/nodes.go` and others
 - **Shown in:** TUI, Sessions; TUI, Quotas; tool `agent_machines_find`; CTO op `machine_remove`; CTO op `machine_rotate`
 - **Kept:** Forever; a removed machine is only marked removed and its token wiped.
@@ -237,7 +237,7 @@ Connected apps, and the OAuth sign-in they use.
 ### oauth_attempts
 
 - **Holds:** One row per recent failed pairing-code guess or client registration, used to rate-limit the public sign-in endpoints.
-- **Written by:** `gateway/oauth_store.go`, `gateway/plan_kinds_migration.go`
+- **Written by:** `gateway/oauth_store.go`
 - **Read by:** `gateway/oauth_store.go`, `gateway/server.go`
 - **Shown in:** Not shown on a screen or in a tool. The gateway uses it itself.
 - **Kept:** Registrations 1 hour, wrong codes 10 minutes.
@@ -281,7 +281,7 @@ Owner settings and their history.
 ### setting_history
 
 - **Holds:** One row per settings change: revision, key, level, scope, old and new value, who changed it, why and what it undoes. The newest revision is the current settings revision. A change that is not a setting (a delivery owner, a maturity) adds a marker row at seq 0.
-- **Written by:** `gateway/delivery_pipeline_settings.go`, `gateway/delivery_settings.go`, `gateway/settings.go`, `gateway/worker_sandbox_settings.go`
+- **Written by:** `gateway/delivery_settings.go`, `gateway/settings.go`, `gateway/worker_sandbox_settings.go`
 - **Read by:** `gateway/settings.go`, `gateway/store_graph.go`
 - **Shown in:** TUI, Settings; tool `agent_settings_read`; CTO op `settings_change`
 - **Kept:** Forever; no code deletes it.
@@ -289,8 +289,8 @@ Owner settings and their history.
 ### setting_values
 
 - **Holds:** One row per stored setting value, keyed by setting name, level (network, repo, agent and so on), scope and item, with the revision that wrote it. The owner's own values (integrations, CTO title and settings, worker profiles, model scores, providers, floors, difficulty minimums, time zone and the public listener) are network settings under the key prefix `owner.`; they are not sent to the machines.
-- **Written by:** `gateway/delivery_pipeline_settings.go`, `gateway/delivery_settings.go`, `gateway/gateway_state.go`, `gateway/owner_values.go`, `gateway/settings.go`, `gateway/store_graph.go`, `gateway/worker_sandbox_settings.go`
-- **Read by:** `gateway/cto_graph.go`, `gateway/delivery_pipeline_settings.go`, `gateway/delivery_settings.go`, `gateway/leads_max.go`, `gateway/loop.go`, `gateway/merger.go`, `gateway/session_max.go`, `gateway/settings.go`, `gateway/store.go`, `gateway/store_graph.go` and others
+- **Written by:** `gateway/delivery_settings.go`, `gateway/gateway_state.go`, `gateway/owner_values.go`, `gateway/settings.go`, `gateway/store_graph.go`, `gateway/worker_sandbox_settings.go`
+- **Read by:** `gateway/cto_graph.go`, `gateway/delivery_settings.go`, `gateway/leads_max.go`, `gateway/loop.go`, `gateway/merger.go`, `gateway/session_max.go`, `gateway/settings.go`, `gateway/store.go`, `gateway/store_graph.go` and others
 - **Shown in:** TUI, Settings; tool `agent_settings_read`; CTO op `settings_change`
 - **Kept:** Until the owner changes or unsets it.
 
@@ -305,8 +305,8 @@ Owner settings and their history.
 ### agents
 
 - **Holds:** One agent of the org tree: a named role (coding agent, bot, lead) with its team (`team_id`), its pinned lead session (`lead_session`), its explicit lead-level grant (`lead_level`), a tombstone flag when it is retired, and its settings token. `agents.lead_session` and `agents.lead_level` are the single source for an agent's lead session and explicit lead-level grant.
-- **Written by:** `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/graph_lifecycle.go`, `gateway/lead_session.go`, `gateway/lead_session_migration.go`, `gateway/leads_max.go`, `gateway/org_tree.go`, `gateway/repo_fold_migration.go`, `gateway/session_replace.go`, `gateway/store.go` and others
-- **Read by:** `gateway/agent_scopes.go`, `gateway/asks_to.go`, `gateway/authority.go`, `gateway/bot_agent.go`, `gateway/caller_agent.go`, `gateway/charter_drafts.go`, `gateway/cto_charter_default.go`, `gateway/cto_lead.go`, `gateway/friction.go`, `gateway/graph_lifecycle.go` and others
+- **Written by:** `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/graph_lifecycle.go`, `gateway/lead_session.go`, `gateway/leads_max.go`, `gateway/org_tree.go`, `gateway/session_replace.go`, `gateway/store.go` and others
+- **Read by:** `gateway/agent_scopes.go`, `gateway/asks_to.go`, `gateway/authority.go`, `gateway/bot_agent.go`, `gateway/caller_agent.go`, `gateway/charter_drafts.go`, `gateway/cto_lead.go`, `gateway/friction.go`, `gateway/graph_lifecycle.go` and others
 - **Shown in:** TUI, Graph; tool `agent_graph_read`; CTO op `agent_create`; CTO op `agent_tombstone`; CTO op `lead_set`
 - **Kept:** Forever (a retired agent is only flagged as tombstoned).
 
@@ -329,7 +329,7 @@ Owner settings and their history.
 ### graph_edges
 
 - **Holds:** One typed link between two nodes of the org tree (`depends`, `deploys`, or a `/delivery/*` step owner), with its mode and rule. `reports_to` is computed on read from leadership and team membership. Only an explicit move by the CTO or the owner (`edge_set`) is stored here, and it wins over the computed parent.
-- **Written by:** `gateway/edge_kinds.go`, `gateway/held.go`, `gateway/merger.go`, `gateway/merger_restore.go`, `gateway/settings.go`, `gateway/store_graph.go`
+- **Written by:** `gateway/held.go`, `gateway/merger.go`, `gateway/merger_restore.go`, `gateway/settings.go`, `gateway/store_graph.go`
 - **Read by:** `gateway/cto_graph.go`, `gateway/graph_lifecycle.go`, `gateway/graph_refs.go`, `gateway/graph_view.go`, `gateway/graphread.go`, `gateway/held.go`, `gateway/merger.go` and others
 - **Shown in:** TUI, Graph; tool `agent_graph_read`; CTO op `edge_set`; CTO op `edge_remove`; CTO op `merger_set`
 - **Kept:** Until the link is removed or an undo reverts it.
@@ -337,8 +337,8 @@ Owner settings and their history.
 ### graph_history
 
 - **Holds:** One recorded change to the org tree (charter value, link, lifecycle or team change) with old and new value, who made it and when. Undo and the history views read it.
-- **Written by:** `gateway/edge_kinds.go`, `gateway/graph_cutover_auto.go`, `gateway/graph_lifecycle.go`, `gateway/leads_max.go`, `gateway/store_graph.go`, `gateway/team_history_migration.go`
-- **Read by:** `gateway/charter_drafts.go`, `gateway/cto_graph.go`, `gateway/graph_refs.go`, `gateway/graph_view.go`, `gateway/store_graph.go`, `gateway/team_history_migration.go`, `gateway/teams.go`
+- **Written by:** `gateway/graph_cutover_auto.go`, `gateway/graph_lifecycle.go`, `gateway/leads_max.go`, `gateway/store_graph.go`
+- **Read by:** `gateway/charter_drafts.go`, `gateway/cto_graph.go`, `gateway/graph_refs.go`, `gateway/graph_view.go`, `gateway/store_graph.go`, `gateway/teams.go`
 - **Shown in:** TUI, Graph; CTO op `graph_undo`; CTO op `charter_history`; CTO op `edge_history`; CTO op `team_history`
 - **Kept:** Forever.
 
@@ -353,7 +353,7 @@ Owner settings and their history.
 ### member_blocked_notices
 
 - **Holds:** A fingerprint of the last 'blocked' or 'waiting' announce that was told to a team lead, one per session, so the lead is not told twice.
-- **Written by:** `gateway/member_blocked.go`, `gateway/member_loop.go`, `gateway/side_fold.go`
+- **Written by:** `gateway/member_blocked.go`, `gateway/member_loop.go`
 - **Read by:** `gateway/member_blocked.go`, `gateway/member_loop.go`
 - **Shown in:** Not shown on a screen or in a tool. The gateway uses it itself.
 - **Kept:** Removed when the session announces something that is not blocked.
@@ -377,8 +377,8 @@ Owner settings and their history.
 ### repos
 
 - **Holds:** One repo (project) node of the org tree, with its display name, its single lead agent (`lead_agent_id`), its team (`team_id`), flags for archived and held back, and its settings token. `repos.lead_agent_id` is the single source for a repo's lead. It also holds the number the next bar rule will get (`bar_next`, so numbers are never reused), the count of failed merge-queue test runs in a row and the last run (`train_fails`, `train_last_run`), and the merger's machine and session (`merger_node`, `merger_session`). A repo has one merger.
-- **Written by:** `gateway/authority.go`, `gateway/graph_lifecycle.go`, `gateway/intake_feeds.go`, `gateway/leads_max.go`, `gateway/merger.go`, `gateway/merger_restore.go`, `gateway/project_display.go`, `gateway/repo_fold_migration.go`, `gateway/session_replace.go`, `gateway/store.go` and others
-- **Read by:** `gateway/authority.go`, `gateway/charter_levels.go`, `gateway/graph_lifecycle.go`, `gateway/graph_refs.go`, `gateway/intake.go`, `gateway/lead_session.go`, `gateway/lead_session_migration.go`, `gateway/leads_max.go`, `gateway/node_scopes.go`, `gateway/org_read.go` and others
+- **Written by:** `gateway/authority.go`, `gateway/graph_lifecycle.go`, `gateway/intake_feeds.go`, `gateway/leads_max.go`, `gateway/merger.go`, `gateway/merger_restore.go`, `gateway/project_display.go`, `gateway/session_replace.go`, `gateway/store.go` and others
+- **Read by:** `gateway/authority.go`, `gateway/charter_levels.go`, `gateway/graph_lifecycle.go`, `gateway/graph_refs.go`, `gateway/intake.go`, `gateway/lead_session.go`, `gateway/leads_max.go`, `gateway/node_scopes.go`, `gateway/org_read.go` and others
 - **Shown in:** TUI, Graph; TUI; TUI, Sessions; tool `agent_graph_read`; CTO op `repo_create`; CTO op `repo_archive`; CTO op `lead_set`; CTO op `project_display_set`; CTO op `merger_set`; CTO op `merger_get`; CTO op `merger_restore`
 - **Kept:** Forever (an archived repo is only flagged). A merger is cleared when it is stopped, replaced, or its session is deleted.
 
@@ -457,8 +457,8 @@ Changes, steps and merger work, from accept to release.
 ### delivery_revisions
 
 - **Holds:** One row per revision of a change (each time the branch is pushed again), with its commit, the size of the diff, the risk signals and the hand-back check result.
-- **Written by:** `gateway/delivery_changes.go`, `gateway/side_tables_fold.go`
-- **Read by:** `gateway/brief_check.go`, `gateway/delivery_changes.go`, `gateway/delivery_tasks.go`, `gateway/side_tables_fold.go`
+- **Written by:** `gateway/delivery_changes.go`
+- **Read by:** `gateway/brief_check.go`, `gateway/delivery_changes.go`, `gateway/delivery_tasks.go`
 - **Shown in:** TUI (Change panel); tool `agent_changes_find`; tool `agent_change_submit`
 - **Kept:** Forever.
 
@@ -485,7 +485,7 @@ Worker runs, their quality and cost, and the data the picker reads.
 ### model_failures
 
 - **Holds:** One row per machine, harness and model holding when it last failed a worker call, when it last had an auth failure and when it last succeeded.
-- **Written by:** `gateway/side_fold.go`, `gateway/store_record.go`
+- **Written by:** `gateway/store_record.go`
 - **Read by:** `gateway/store_record.go`
 - **Shown in:** tool `agent_worker_start`
 - **Kept:** One row per machine and model, overwritten; only failures of the last 24 hours and successes of the last 7 days are read.
@@ -533,7 +533,7 @@ Worker runs, their quality and cost, and the data the picker reads.
 ### worker_defects
 
 - **Holds:** One row per defect found in a worker's result, from a rating or filed automatically (failed verify, failed test, fix of a shipped change), with severity, cause and the change it came from. Its blame says whether the worker or the brief the caller wrote caused it. A brief defect is charged to the caller and never reaches the picker. The run it names holds the model, harness and difficulty.
-- **Written by:** `gateway/defect_auto.go`, `gateway/ratings.go`, `gateway/side_fold.go`
+- **Written by:** `gateway/defect_auto.go`, `gateway/ratings.go`
 - **Read by:** `gateway/defect_auto.go`, `gateway/picker.go`, `gateway/quality_families.go`, `gateway/ratings.go`, `gateway/scores_weekly.go`, `gateway/worker_log.go`
 - **Shown in:** tool `agent_worker_rate`; TUI, Quotas (Workers log, Quality · worker picker)
 - **Kept:** Forever.
@@ -549,8 +549,8 @@ Worker runs, their quality and cost, and the data the picker reads.
 ### worker_runs
 
 - **Holds:** One row per worker run: which machine, harness and model, how it ended, how long it ran, how much rework it needed and how hard it struggled. It also holds the tokens the run's session used by kind and their cost at API prices when the run was recorded, a visual proof report when the worker said it could not give one, and whether the caller was offered a rating (that offer is per session and sits on its first run).
-- **Written by:** `gateway/ratings.go`, `gateway/rework_backfill.go`, `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/task_rework_backfill.go`, `gateway/track.go`, `gateway/worker_cause.go`
-- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/intake_feeds.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/model_health.go`, `gateway/quota_burn.go`, `gateway/ratings.go`, `gateway/rework_backfill.go`, `gateway/runs_snapshot.go` and others
+- **Written by:** `gateway/ratings.go`, `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/track.go`, `gateway/worker_cause.go`
+- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/intake_feeds.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/model_health.go`, `gateway/quota_burn.go`, `gateway/ratings.go`, `gateway/runs_snapshot.go` and others
 - **Shown in:** TUI, Quotas (Workers log); tool `agent_workers_find`
 - **Kept:** Forever by default; the gateway flag keep-worker-runs can prune runs older than a set time.
 
@@ -577,15 +577,15 @@ The skill archive and its lists, and the shared MCP servers.
 ### skill_archive
 
 - **Holds:** One row per stored version of every skill, with its full text, hash, source, who added it, whether it was removed and `in_use`: one version per skill has `in_use` 1, the version a node that follows the latest gets.
-- **Written by:** `gateway/skill_archive_migration.go`, `gateway/skillarchive.go`
-- **Read by:** `gateway/skill_archive_migration.go`, `gateway/skill_lists.go`, `gateway/skillarchive.go`, `gateway/skillarchive_intake.go`, `gateway/skillarchive_read.go`
+- **Written by:** `gateway/skillarchive.go`
+- **Read by:** `gateway/skill_lists.go`, `gateway/skillarchive.go`, `gateway/skillarchive_intake.go`, `gateway/skillarchive_read.go`
 - **Shown in:** CTO op `skill_archive`
 - **Kept:** Forever; a removal only marks it, and undoing an add deletes the row.
 
 ### skill_archive_blocks
 
 - **Holds:** One row per skill name (and optionally hash) that the owner blocked, so it is not taken into the archive again.
-- **Written by:** `gateway/skill_archive_migration.go`, `gateway/skillarchive.go`
+- **Written by:** `gateway/skillarchive.go`
 - **Read by:** `gateway/skillarchive.go`
 - **Shown in:** CTO op `skill_archive`
 - **Kept:** Until the same skill is added again or a removal is undone.
@@ -594,7 +594,7 @@ The skill archive and its lists, and the shared MCP servers.
 
 - **Holds:** One row per change to the skill archive (add, remove, promote, undo of those) or to the skill lists (what was added, removed or pinned at a level), told apart by `kind` (`archive` or `list`). It is kept so the change can be undone.
 - **Written by:** `gateway/skillarchive.go`, `gateway/skill_lists.go`
-- **Read by:** `gateway/skill_archive_migration.go`, `gateway/skillarchive.go`, `gateway/skill_lists.go`
+- **Read by:** `gateway/skillarchive.go`, `gateway/skill_lists.go`
 - **Shown in:** CTO op `skill_archive`; CTO op `skills`; TUI undo
 - **Kept:** Forever.
 

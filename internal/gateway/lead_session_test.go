@@ -1,10 +1,8 @@
 package gateway
 
 import (
-	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -313,136 +311,6 @@ func TestArchivingTheOnlyLeadSessionClearsThePin(t *testing.T) {
 	}
 	if got := agentLeadSession(t, r.s, "other"); got != "" {
 		t.Fatalf("archived session still pinned: %q", got)
-	}
-}
-
-// repairFixture seeds the live shape: 38 lead Agents, 2 already pinned, 20
-// with one session, 3 with two, 13 with none.
-func repairFixture(t *testing.T, s *Store) (cto string) {
-	t.Helper()
-	node, _, err := s.CreateNode("h1", "linux")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cto, _, err = s.upsertSession(s.db, node, protocol.SessionInfo{Harness: "cto", NativeID: "cto", Name: "CTO"}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES('cto_session',?,0) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, cto); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now().UnixNano()
-	addAgent := func(name string) {
-		if _, err := s.db.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES(?,?,'',?,?,0)`, name, name, now, now); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.db.Exec(`INSERT INTO repos(id,display_name,created_at,updated_at,lead_agent_id) VALUES(?,?,?,?,?)`, name, name, now, now, name); err != nil {
-			t.Fatal(err)
-		}
-	}
-	addSession := func(agent, id string, online int) {
-		if _, err := s.db.Exec(`INSERT INTO sessions(id,node_id,harness,native_id,name,status,last_seen,online,repo_id,agent_id)
-			VALUES(?,?,?,?,?,'idle',?,?,?,?)`, id, node, "claude", id, id, now, online, agent, agent); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Two Agents with a pin already.
-	for i := 0; i < 2; i++ {
-		name := fmt.Sprintf("pinned-%02d", i)
-		addAgent(name)
-		session := fmt.Sprintf("s_1%015d", i)
-		addSession(name, session, 1)
-		if _, err := s.db.Exec(`UPDATE agents SET lead_session=? WHERE id=?`, session, name); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Twenty Agents with exactly one session.
-	for i := 0; i < 20; i++ {
-		name := fmt.Sprintf("one-%02d", i)
-		addAgent(name)
-		addSession(name, fmt.Sprintf("s_2%015d", i), i%2)
-	}
-	// Three Agents with two sessions. tenebrae has exactly one online.
-	for i, name := range []string{"tenebrae", "ai-arch", "wbg-infra-game"} {
-		addAgent(name)
-		firstOnline, secondOnline := 0, 0
-		switch name {
-		case "tenebrae":
-			firstOnline = 1
-		case "wbg-infra-game":
-			firstOnline, secondOnline = 1, 1
-		}
-		addSession(name, fmt.Sprintf("s_3%015d", i*2), firstOnline)
-		addSession(name, fmt.Sprintf("s_3%015d", i*2+1), secondOnline)
-	}
-	// Thirteen lead Agents with no session.
-	for i := 0; i < 13; i++ {
-		addAgent(fmt.Sprintf("empty-%02d", i))
-	}
-	return cto
-}
-
-// The one-time repair pins a lone session, or the one online session, and asks
-// the CTO about the rest.
-func TestLeadSessionRepairMigration(t *testing.T) {
-	s, _ := newTestStore(t)
-	cto := repairFixture(t, s)
-	version := migrationVersion(t, "Lead session repair")
-	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, version); err != nil {
-		t.Fatal(err)
-	}
-	// Up to the release before decision 0193, whose migration decides the
-	// rest by rule (TestTreeInvariantsMigration).
-	if err := replayMigrationsUpTo(t, s, migrationVersion(t, TreeInvariantsMarker)-1); err != nil {
-		t.Fatal(err)
-	}
-	pinned := 0
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM agents WHERE COALESCE(lead_session,'')<>''`).Scan(&pinned); err != nil {
-		t.Fatal(err)
-	}
-	if pinned != 23 {
-		t.Fatalf("%d Agents have a lead session, want 23", pinned)
-	}
-	var tenebrae, aiArch string
-	if err := s.db.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id='tenebrae'`).Scan(&tenebrae); err != nil {
-		t.Fatal(err)
-	}
-	if tenebrae != "s_3000000000000000" {
-		t.Fatalf("tenebrae lead_session=%q, want its one online session s_3000000000000000", tenebrae)
-	}
-	if err := s.db.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id='ai-arch'`).Scan(&aiArch); err != nil {
-		t.Fatal(err)
-	}
-	if aiArch != "" {
-		t.Fatalf("ai-arch was pinned to %q with no online session", aiArch)
-	}
-	var count int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM inbox_items WHERE source_ref IN ('lead_session:ai-arch','lead_session:wbg-infra-game') AND next_who=? AND status='open'`, cto).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 2 {
-		t.Fatalf("%d CTO questions, want one for each of ai-arch and wbg-infra-game", count)
-	}
-	var question string
-	if err := s.db.QueryRow(`SELECT text FROM inbox_items WHERE source_ref='lead_session:ai-arch' AND status='open'`).Scan(&question); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{"s_3000000000000002", "s_3000000000000003"} {
-		if !strings.Contains(question, "- "+id+" ("+id+")") {
-			t.Fatalf("question misses %s with its session id:\n%s", id, question)
-		}
-	}
-	for _, name := range []string{"empty-00", "one-00"} {
-		var pin string
-		if err := s.db.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, name).Scan(&pin); err != nil {
-			t.Fatal(err)
-		}
-		if name == "empty-00" && pin != "" {
-			t.Fatalf("an Agent with no session was pinned to %q", pin)
-		}
-		if name == "one-00" && pin == "" {
-			t.Fatal("the lone session of one-00 was not pinned")
-		}
 	}
 }
 

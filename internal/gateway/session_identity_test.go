@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 
@@ -26,78 +25,6 @@ func TestSessionIdentityNewAndWorkerRun(t *testing.T) {
 	var caller string
 	if err := r.s.db.QueryRow(`SELECT COALESCE(caller_agent_id,'') FROM worker_runs WHERE session_id=? ORDER BY id DESC LIMIT 1`, r.worker).Scan(&caller); err != nil || caller != "demo" {
 		t.Fatalf("caller agent %q: %v", caller, err)
-	}
-}
-
-func TestSessionIdentityMigrationBackfill(t *testing.T) {
-	r := newDeliveryRig(t)
-	cto, _, err := r.s.upsertSession(r.s.db, r.a, protocol.SessionInfo{Harness: "cto", NativeID: "cto"}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	owner, err := r.s.UpsertSession(r.a, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.SetMerger(protocol.MergerSetRequest{Project: "demo", NodeID: r.a, SessionID: r.sonnet}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.RecordWorkerRun(protocol.WorkerRun{NodeID: r.a, SessionID: r.worker, Harness: "claude", Outcome: protocol.OutcomeComplete, CallerSessionID: r.caller}); err != nil {
-		t.Fatal(err)
-	}
-	other, err := r.s.UpsertSession(r.b, protocol.SessionInfo{Harness: "pi", NativeID: "other", Repo: protocol.RepoInfo{Project: "other", Root: "/code/other"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.SetEdge(protocol.Edge{From: "demo", To: "other", Kind: "depends", Rule: "ask"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	snapshot := func() []any {
-		t.Helper()
-		relation, err := r.s.RelationFor(r.caller, other)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rule, err := r.s.RequestRule(r.caller, other)
-		if err != nil {
-			t.Fatal(err)
-		}
-		authority, err := r.s.MergeAuthorityForSession(r.sonnet)
-		if err != nil {
-			t.Fatal(err)
-		}
-		policy, err := deliveryCall[protocol.PolicyGot](r, r.a, "policy.get", protocol.PolicyGet{SessionID: r.caller})
-		if err != nil {
-			t.Fatal(err)
-		}
-		pipeline, err := r.s.deliveryPipeline("demo")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return []any{relation, rule, authority, policy, pipeline}
-	}
-	before := snapshot()
-	if _, err := r.s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, migrationVersion(t, "Explicit session and run identity")); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, r.s); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ id, agent, repo string }{{r.caller, "demo", "demo"}, {r.worker, "", "demo"}, {r.sonnet, "demo", "demo"}, {cto, "cto", ""}, {owner, "", ""}} {
-		var agent, repo string
-		if err := r.s.db.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,'') FROM sessions WHERE id=?`, tc.id).Scan(&agent, &repo); err != nil {
-			t.Fatal(err)
-		}
-		if agent != tc.agent || repo != tc.repo {
-			t.Fatalf("%s got (%q,%q) want (%q,%q)", tc.id, agent, repo, tc.agent, tc.repo)
-		}
-	}
-	var caller string
-	if err := r.s.db.QueryRow(`SELECT COALESCE(caller_agent_id,'') FROM worker_runs WHERE session_id=?`, r.worker).Scan(&caller); err != nil || caller != "demo" {
-		t.Fatalf("caller %q: %v", caller, err)
-	}
-	if after := snapshot(); !reflect.DeepEqual(before, after) {
-		t.Fatalf("routing or policy changed: before %+v, after %+v", before, after)
 	}
 }
 
@@ -310,25 +237,4 @@ func TestSessionIdentityRepoDrivesSessionFind(t *testing.T) {
 		}
 	}
 	t.Fatalf("missing session in repo context: %+v", page.Items)
-}
-
-func TestSessionIdentityMigrationRejectsExistingColumns(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	version := migrationVersion(t, "Explicit session and run identity")
-	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, version); err != nil {
-		t.Fatal(err)
-	}
-	path := s.path
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := OpenStore(path)
-	if err == nil {
-		reopened.Close()
-		t.Fatal("migration silently accepted an inconsistent schema")
-	}
-	if !strings.Contains(err.Error(), "duplicate column") {
-		t.Fatalf("unexpected migration error: %v", err)
-	}
 }

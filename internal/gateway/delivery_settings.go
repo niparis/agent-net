@@ -23,60 +23,6 @@ var deliveryNodeKeys = map[string]string{
 	protocol.SettingLoopPlan:         "loop.plan",
 }
 
-// cutoverDeliveryTx copies every legacy row, even invalid ones, so the resolver
-// can ignore invalid values without destroying the only record of them.
-func (s *Store) cutoverDeliveryTx(tx *sql.Tx) error {
-	rows, err := tx.Query(`SELECT node,setting,value FROM graph_node_settings WHERE setting IN ('tests_before_merge','merge_authority','judge_consumers','deploy_rule','autonomy') ORDER BY node,setting`)
-	if err != nil {
-		return err
-	}
-	type row struct{ node, key, value string }
-	var all []row
-	for rows.Next() {
-		var r row
-		if err = rows.Scan(&r.node, &r.key, &r.value); err != nil {
-			rows.Close()
-			return err
-		}
-		all = append(all, r)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	pending := all[:0]
-	for _, r := range all {
-		var exists int
-		if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM setting_values WHERE key=? AND level='repo' AND scope=? AND item='')`, deliveryNodeKeys[r.key], r.node).Scan(&exists); err != nil {
-			return err
-		}
-		if exists == 0 {
-			pending = append(pending, r)
-		}
-	}
-	all = pending
-	if len(all) == 0 {
-		return nil
-	}
-	rev, err := settingsRevision(tx)
-	if err != nil {
-		return err
-	}
-	rev++
-	for i, r := range all {
-		key := deliveryNodeKeys[r.key]
-		b, _ := json.Marshal(r.value)
-		if _, err = tx.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES(?,'repo',?,'',?,?)`, key, r.node, string(b), rev); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,at) VALUES(?,?,?,'repo',?,'',?,?,?,'migrate node settings','cutover',?)`, rev, i+1, key, r.node, nil, string(b), settingsCutoverActor, s.now().UnixNano()); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // nodeEffectiveSettings overlays effective values so legacy graph consumers get
 // the same rules even when the source is now a network setting.
 func nodeEffectiveSettings(snap settings.Snapshot, name, maturity string, existing map[string]string) map[string]string {

@@ -236,39 +236,3 @@ func TestAppTokenConcurrentRefresh(t *testing.T) {
 		t.Fatalf("successful rotations = %d", successes)
 	}
 }
-
-// Re-running migrations preserves app tokens and existing node data.
-func TestAppMigration(t *testing.T) {
-	s, c := newTestStore(t)
-	node, token, err := s.CreateNode("test-host", "linux")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := replayMigrations(t, s); err != nil {
-		t.Fatal(err)
-	}
-	if got, ok, err := s.NodeByToken(token); err != nil || !ok || got != node {
-		t.Fatalf("existing node lost: %q, %v, %v", got, ok, err)
-	}
-	app, err := s.CreateApp("bot", "bot", "", "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := s.IssueToken(app.ID, "access", time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := replayMigrations(t, s); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := s.AppForToken(raw, "access", c.t); err != nil || got.ID != app.ID {
-		t.Fatalf("app lost on replay: %+v, %v", got, err)
-	}
-	// Even a token row left behind cannot bypass a revoked app.
-	if _, err := s.db.Exec("UPDATE apps SET revoked_at = ? WHERE id = ?", c.t.UnixNano(), app.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.AppForToken(raw, "access", c.t); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("revoked app accepted: %v", err)
-	}
-}

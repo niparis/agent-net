@@ -19,24 +19,6 @@ import (
 // he sees his judgments. A note belongs to a scope: one agent, one project or
 // the owner (every session).
 
-// gatewayNotesMigration adds the columns of a note. They are added in the
-// migration loop so replaying the migration is safe. The unique index keeps one
-// note per name in a scope; rows without a name (orders, answers) are free.
-const gatewayNotesMigration = `
--- Gateway notes: scope, scope_ref, name, description, used_at and uses on the
--- owner judgment store (columns added replay-safely below).
-SELECT 1 /* gateway notes columns */;
-CREATE UNIQUE INDEX IF NOT EXISTS standing_orders_note_name ON standing_orders(scope, scope_ref, name) WHERE name<>'';
--- Reading a note only changes used_at and uses. That is not a new version, so
--- the history and the search index are left alone.
-DROP TRIGGER IF EXISTS standing_orders_au;
-CREATE TRIGGER standing_orders_au AFTER UPDATE ON standing_orders
- WHEN old.text IS NOT new.text OR old.tags IS NOT new.tags OR old.kind IS NOT new.kind OR old.area IS NOT new.area OR old.ref IS NOT new.ref OR old.description IS NOT new.description BEGIN
- INSERT INTO standing_orders_fts(standing_orders_fts,rowid,text,tags) VALUES('delete',old.rowid,old.text,old.tags);
- INSERT INTO standing_orders_fts(rowid,text,tags) VALUES(new.rowid,new.text,new.tags);
- INSERT INTO standing_order_history(order_id,text,tags,changed_at,kind,area,ref) VALUES(old.id,old.text,old.tags,unixepoch(),old.kind,old.area,old.ref); END;
-`
-
 // notesUseTop is how many of the best matches of a search count as a use.
 const notesUseTop = 3
 

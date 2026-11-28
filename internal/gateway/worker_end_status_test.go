@@ -117,46 +117,6 @@ func TestSyncEndsAWorkerWhoseRunIsOver(t *testing.T) {
 	}
 }
 
-// The one-time repair ends the worker sessions an older version left offline
-// and busy after their run finished.
-func TestMigrationEndsFinishedWorkerSessions(t *testing.T) {
-	s, _ := newTestStore(t)
-	node, _, _ := s.CreateNode("mac", "linux")
-	in := protocol.SessionInfo{Harness: "opencode", NativeID: "finished", Status: "busy",
-		Worker: &protocol.WorkerInfo{ID: "w_test"}}
-	finished, err := s.UpsertSession(node, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The pre-fix state: offline and busy, with a run recorded as finished.
-	if _, err := s.db.Exec(`UPDATE sessions SET online=0, status='busy', worker_run_active=0 WHERE id=?`, finished); err != nil {
-		t.Fatal(err)
-	}
-	// A worker that only lost its connection is not touched.
-	running, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "codex", NativeID: "running", Status: "busy",
-		Worker: &protocol.WorkerInfo{ID: "w_running"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`UPDATE sessions SET online=0 WHERE id=?`, running); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, migrationVersion(t, "One-time repair: older versions left")); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, s); err != nil {
-		t.Fatal(err)
-	}
-	a, _, _ := s.Agent(finished)
-	if a.Status != "ended" {
-		t.Errorf("finished worker after the repair: %q", a.Status)
-	}
-	a, _, _ = s.Agent(running)
-	if a.Status != "busy" {
-		t.Errorf("running worker after the repair: %q", a.Status)
-	}
-}
-
 func TestWorkerRunGenerationEnd(t *testing.T) {
 	t.Parallel()
 	for _, path := range []string{"gateway", "delivery"} {
@@ -207,32 +167,5 @@ func TestWorkerRunGenerationEnd(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestWorkerRunGenerationMigration(t *testing.T) {
-	if version := migrationVersion(t, "Worker run generations fence"); version != 125 {
-		t.Fatalf("worker run generation migration=%d, want 125 after ch_8171", version)
-	}
-	s, _ := newTestStore(t)
-	if _, err := s.db.Exec(`ALTER TABLE sessions DROP COLUMN worker_run_generation`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=125`); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, s); err != nil {
-		t.Fatal(err)
-	}
-	var count int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name='worker_run_generation'`).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("generation column: %d %v", count, err)
-	}
-	// Older-schema fixtures also replay the migration with the column present.
-	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=125`); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, s); err != nil {
-		t.Fatal(err)
 	}
 }

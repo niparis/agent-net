@@ -8,48 +8,8 @@ import (
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/settings"
 )
 
-func TestDeliveryCutoverMigratesLegacyRows(t *testing.T) {
-	s, _ := newTestStore(t)
-	if err := s.AddArchitect("alpha", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	legacy := map[string]string{protocol.SettingTestsBeforeMerge: "optional", protocol.SettingMergeAuthority: "delegated", protocol.SettingJudgeConsumers: "free", protocol.SettingDeployRule: "ask", protocol.SettingAutonomy: "wake", protocol.SettingWorkerSandbox: "read-only"}
-	for key, value := range legacy {
-		legacyNodeSetting(t, s, "alpha", key, value)
-	}
-	// Replay only the final migration, with data in the old tables.
-	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, migrationVersion(t, "delivery settings cutover")); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, s); err != nil {
-		t.Fatal(err)
-	}
-	for key, value := range legacy {
-		if key == protocol.SettingWorkerSandbox {
-			continue
-		}
-		names := map[string]string{protocol.SettingTestsBeforeMerge: "delivery.tests_before_merge", protocol.SettingMergeAuthority: "delivery.merge_authority", protocol.SettingJudgeConsumers: "charter.judge_consumers", protocol.SettingDeployRule: "delivery.deploy_rule", protocol.SettingAutonomy: "charter.autonomy_mode"}
-		var raw, cause, actor string
-		storedKey := names[key]
-		if canonical := settings.DeliveryCanonicalKey(storedKey); canonical != "" {
-			storedKey = canonical
-		}
-		err := s.db.QueryRow(`SELECT v.value,h.cause,h.actor FROM setting_values v JOIN setting_history h ON h.revision=v.revision AND h.key=v.key AND h.scope=v.scope WHERE v.key=? AND v.level='repo' AND v.scope='alpha'`, storedKey).Scan(&raw, &cause, &actor)
-		var got string
-		if storedKey != names[key] {
-			if shorthand, convertErr := settings.DeliveryShorthandValue(names[key], json.RawMessage(raw)); convertErr == nil {
-				raw = string(shorthand)
-			}
-		}
-		_ = json.Unmarshal([]byte(raw), &got)
-		if err != nil || got != value || cause != "cutover" || actor != settingsCutoverActor {
-			t.Errorf("%s migrated: %q %q %q %v", key, got, cause, actor, err)
-		}
-	}
-}
 func TestDeliveryAdapterUndoAndRemoval(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
@@ -304,56 +264,6 @@ func TestDeliveryNodeSettingsFrameActorCompatibility(t *testing.T) {
 		if _, err := g.handle(ctx, &nodeConn{}, "node.settings.set", []byte(raw)); err != nil {
 			t.Fatalf("legacy/owner frame %s: %v", raw, err)
 		}
-	}
-}
-
-func TestDeliveryCutoverIsIdempotentAndKeepsExistingValues(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	legacyNodeSetting(t, s, "alpha", "merge_authority", "ask")
-	legacyNodeSetting(t, s, "beta", "deploy_rule", "owner")
-	if _, err := s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('delivery.merge_authority','repo','alpha','','"full"',0)`); err != nil {
-		t.Fatal(err)
-	}
-	run := func() {
-		t.Helper()
-		tx, err := s.db.Begin()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer tx.Rollback()
-		if err = s.cutoverDeliveryTx(tx); err != nil {
-			t.Fatal(err)
-		}
-		if err = tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	run()
-	snap, err := s.SettingsSnapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	hist, err := s.SettingsHistory("", 0, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !snap.DeliveryCutover {
-		t.Fatal("gateway snapshot lacks delivery cutover flag")
-	}
-	if len(hist) != 1 || hist[0].Key != "delivery.deploy_rule" {
-		t.Fatalf("history: %+v", hist)
-	}
-	for _, v := range snap.Values {
-		if v.Key == "delivery.merge_authority" && string(v.Value) != `"full"` {
-			t.Fatalf("overwrote existing value: %+v", v)
-		}
-	}
-	run()
-	next, _ := s.SettingsSnapshot()
-	history, _ := s.SettingsHistory("", 0, true)
-	if next.Revision != snap.Revision || len(history) != len(hist) {
-		t.Fatalf("second run changed revision/history: %d/%d -> %d/%d", snap.Revision, len(hist), next.Revision, len(history))
 	}
 }
 

@@ -8,28 +8,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-const nudgePauseMigration = `
-CREATE TABLE IF NOT EXISTS nudge_pauses (
- id TEXT PRIMARY KEY,
- kind TEXT NOT NULL,
- team_id TEXT NOT NULL DEFAULT '',
- agent_id TEXT NOT NULL DEFAULT '',
- until_at INTEGER NOT NULL DEFAULT 0,
- provider_reset INTEGER NOT NULL DEFAULT 0,
- reason TEXT NOT NULL DEFAULT '',
- created_at INTEGER NOT NULL,
- created_by TEXT NOT NULL,
- ended_at INTEGER NOT NULL DEFAULT 0,
- ended_by TEXT NOT NULL DEFAULT '',
- receipt TEXT NOT NULL,
- undo_action TEXT NOT NULL,
- CHECK ((team_id='') <> (agent_id=''))
-);
-CREATE INDEX IF NOT EXISTS nudge_pauses_active ON nudge_pauses(kind,agent_id,team_id) WHERE ended_at=0;
-CREATE INDEX IF NOT EXISTS nudge_sessions_limited ON sessions(agent_id,limited_until);
-CREATE INDEX IF NOT EXISTS nudge_repo_sessions_limited ON sessions(repo_id,limited_until);
-`
-
 const nudgePausedSQL = `SELECT EXISTS(SELECT 1 FROM nudge_pauses p JOIN sessions dst ON dst.id=?
  WHERE p.ended_at=0 AND p.kind=?
  AND (p.agent_id=dst.agent_id AND p.agent_id<>'' OR p.team_id<>'' AND (p.team_id=(SELECT a.team_id FROM agents a WHERE a.id=dst.agent_id) OR p.team_id=(SELECT r.team_id FROM repos r WHERE r.id=dst.repo_id)))

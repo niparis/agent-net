@@ -285,111 +285,6 @@ func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 	return out, nil
 }
 
-// cutoverSessionCompactionTx folds the old CTO compaction controls into the
-// shared session keys (decision 0138). It runs once, from the schema migration.
-func (s *Store) cutoverSessionCompactionTx(tx *sql.Tx) error {
-	// A replay can reach this migration on a database that has no revision row
-	// yet: an old fixture, or a rewind into the migrations before the settings
-	// schema. Create it the way the schema does so the cutover still writes the
-	// CTO threshold.
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO setting_revision (id, revision) VALUES (1, 0)`); err != nil {
-		return err
-	}
-	var revision int64
-	if err := tx.QueryRow(`SELECT revision FROM setting_revision WHERE id=1`).Scan(&revision); err != nil {
-		return err
-	}
-	// The old CTO settings row is the sign of an upgrade. A fresh database has
-	// none, and must start with no stored compaction value and revision 0.
-	var legacy string
-	legacyCTO := false
-	switch err := tx.QueryRow(`SELECT value FROM owner_settings WHERE key='cto_settings'`).Scan(&legacy); err {
-	case nil:
-		legacyCTO = true
-	case sql.ErrNoRows:
-	default:
-		return err
-	}
-	changed := false
-	if legacyCTO {
-		// The CTO's threshold was 50 percent. Store that at agent level so it
-		// keeps its behaviour when the shared default is 80.
-		res, err := tx.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision)
-	 SELECT 'sessions.compaction_threshold_percent','agent','cto','','50',revision FROM setting_revision WHERE id=1
-	 AND NOT EXISTS (SELECT 1 FROM setting_values WHERE key='sessions.compaction_threshold_percent' AND level='agent' AND scope='cto' AND item='')`)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			changed = true
-		}
-	}
-	// An explicit old idle window becomes the cache window for providers that
-	// have no entry. The default key covers providers without their own value.
-	windows := map[string]int64{}
-	var rawWindow string
-	switch err := tx.QueryRow(`SELECT value FROM setting_values WHERE key='sessions.idle_compaction_after' AND level='network' AND scope='network' AND item=''`).Scan(&rawWindow); err {
-	case nil:
-		var text string
-		if json.Unmarshal([]byte(rawWindow), &text) == nil {
-			if d, derr := time.ParseDuration(text); derr == nil && d > 0 {
-				windows["default"] = int64(d / time.Second)
-			}
-		}
-	case sql.ErrNoRows:
-	default:
-		return err
-	}
-	if legacyCTO {
-		var old struct {
-			Compaction struct {
-				CacheWindowSeconds map[string]int `json:"cache_window_seconds"`
-			} `json:"compaction"`
-		}
-		if json.Unmarshal([]byte(legacy), &old) == nil {
-			for provider, seconds := range old.Compaction.CacheWindowSeconds {
-				if provider != "" && seconds > 0 {
-					windows[provider] = int64(seconds)
-				}
-			}
-		}
-	}
-	if len(windows) > 0 {
-		var existing string
-		err := tx.QueryRow(`SELECT value FROM setting_values WHERE key='sessions.cache_window_seconds' AND level='network' AND scope='network' AND item=''`).Scan(&existing)
-		if err == nil {
-			var have map[string]int64
-			if json.Unmarshal([]byte(existing), &have) == nil {
-				for provider, seconds := range have {
-					windows[provider] = seconds
-				}
-			}
-		} else if err != sql.ErrNoRows {
-			return err
-		}
-		encoded, err := json.Marshal(windows)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision)
- VALUES('sessions.cache_window_seconds','network','network','',?,?)
- ON CONFLICT(key,level,scope,item) DO UPDATE SET value=excluded.value,revision=excluded.revision`, string(encoded), revision); err != nil {
-			return err
-		}
-		changed = true
-	}
-	if changed {
-		if _, err := tx.Exec(`UPDATE setting_revision SET revision=revision+1 WHERE id=1`); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// settingsCutoverActor identifies an internal migration in history. It is
-// reserved for history and is never accepted as a settings writer.
-const settingsCutoverActor = "agent-net cutover"
-
 func settingsActor(actor string) bool {
 	switch actor {
 	case "owner", "cto", "CTO (minor)", "CTO (owner window)", protocol.CTOOwnerWordsActor:
@@ -983,4 +878,10 @@ func (s *Store) SettingsHistory(key string, revision int64, owner bool) ([]proto
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+func hasTable(tx *sql.Tx, name string) (bool, error) {
+	var n int
+	err := tx.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&n)
+	return n > 0, err
 }

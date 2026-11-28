@@ -541,40 +541,6 @@ func TestNestedBatchDeliveryClosesEveryOriginal(t *testing.T) {
 	}
 }
 
-// Rows an older release left 'dispatched' under a delivered batch, two levels
-// down, are closed by the repair migration.
-func TestNestedBatchRepairMigration(t *testing.T) {
-	s, _ := newTestStore(t)
-	a, b := twoSessions(t, s)
-	mk := func(key string) string {
-		m, _, err := send(s, a, b, key, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return m.ID
-	}
-	leaf, mid, top := mk("leaf"), mk("mid"), mk("top")
-	for _, q := range [][]any{
-		{`UPDATE messages SET state='dispatched', batch_id=? WHERE id=?`, mid, leaf},
-		{`UPDATE messages SET state='delivered', batch_id=? WHERE id=?`, top, mid},
-		{`UPDATE messages SET state='delivered' WHERE id=?`, top},
-	} {
-		if _, err := s.db.Exec(q[0].(string), q[1:]...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	version := migrationVersion(t, "Nested batch members left dispatched")
-	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, version); err != nil {
-		t.Fatal(err)
-	}
-	if err := replayMigrations(t, s); err != nil {
-		t.Fatal(err)
-	}
-	if m, _, _ := s.Message(leaf); m.State != protocol.StateDelivered {
-		t.Fatalf("stuck member is %q, want delivered", m.State)
-	}
-}
-
 // An urgent message from the owner's chief of staff or from the CTO passes a
 // full inbox. A normal message from the chief is still refused, and so is an
 // urgent one from an ordinary session.

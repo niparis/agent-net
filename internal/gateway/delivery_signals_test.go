@@ -66,20 +66,3 @@ func TestDeliveryTaskShowsQualitySignals(t *testing.T) {
 		}
 	}
 }
-
-// An older database gets the column without losing the revision row it holds.
-func TestChangeQualitySignalsMigrationUpgrade(t *testing.T) {
-	r := newDeliveryRig(t)
-	id := r.submit(r.a, r.workerSubmit("feat/old", commitA)).Change.Change.ID
-	unfoldSideTables(t, r.s)
-	if _, err := r.s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, migrationVersion(t, "change quality signals column")); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, r.s); err != nil {
-		t.Fatal(err)
-	}
-	view := r.get(id)
-	if view.Change.HeadCommit != commitA || len(view.Signals) != 0 {
-		t.Fatalf("upgrade changed existing work: %+v", view)
-	}
-}
