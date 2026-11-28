@@ -9,34 +9,44 @@ mkdir "$work/bin"
 cat >"$work/bin/go" <<'GO'
 #!/usr/bin/env bash
 set -eu
+full_args="$*"
 if [[ $1 == list ]]; then
   printf '%s\n' github.com/niparis/agent-net/internal/{daemon,gateway,setup,tui} github.com/niparis/agent-net/cmd/agent-net github.com/niparis/agent-net/internal/protocol
   exit 0
 fi
-if [[ $1 == test && $2 == -race && $3 == -list && $4 == '.*' ]]; then
-  case "$5" in
-    github.com/niparis/agent-net/internal/daemon|github.com/niparis/agent-net/internal/gateway|github.com/niparis/agent-net/internal/setup|github.com/niparis/agent-net/internal/tui|github.com/niparis/agent-net/cmd/agent-net) ;;
-    *) echo "unexpected package: $5" >&2; exit 1 ;;
-  esac
-  printf '%s\n' "$5" >>"$SHARD_TEST_LOG"
-  printf '%s\n' TestAlpha TestBeta TestDelta TestGamma
-  exit 0
+if [[ $1 == test ]]; then
+  shift
+  if [[ ${1:-} == -race ]]; then
+    shift
+  fi
+  if [[ ${1:-} == -list && ${2:-} == '.*' ]]; then
+    case "${3:-}" in
+      github.com/niparis/agent-net/internal/daemon|github.com/niparis/agent-net/internal/gateway|github.com/niparis/agent-net/internal/setup|github.com/niparis/agent-net/internal/tui|github.com/niparis/agent-net/cmd/agent-net) ;;
+      *) echo "unexpected package: ${3:-}" >&2; exit 1 ;;
+    esac
+    printf '%s\n' "$3" >>"$SHARD_TEST_LOG"
+    if [[ -n ${SHARD_TEST_LIST_CMD_LOG:-} ]]; then
+      printf '%s\n' "$full_args" >>"$SHARD_TEST_LIST_CMD_LOG"
+    fi
+    printf '%s\n' TestAlpha TestBeta TestDelta TestGamma
+    exit 0
+  fi
+  if [[ ${1:-} == -count=1 ]]; then
+    printf '%s\n' "$full_args" >>"$SHARD_TEST_RUN_LOG"
+    case " $full_args " in
+      *' -json '*)
+        printf '%s\n' '{"Action":"output","Package":"example/internal/daemon","Output":"boom\n"}' 'not json'
+        ;;
+    esac
+    [[ -z ${FAKE_GO_FAIL:-} ]] || exit 1
+    exit 0
+  fi
 fi
-if [[ $1 == test && $2 == -race ]]; then
-  printf '%s\n' "$*" >>"$SHARD_TEST_RUN_LOG"
-  case " $* " in
-    *' -json '*)
-      printf '%s\n' '{"Action":"output","Package":"example/internal/daemon","Output":"boom\n"}' 'not json'
-      ;;
-  esac
-  [[ -z ${FAKE_GO_FAIL:-} ]] || exit 1
-  exit 0
-fi
-echo "unexpected go invocation: $*" >&2
+echo "unexpected go invocation: $full_args" >&2
 exit 1
 GO
 chmod +x "$work/bin/go"
-export PATH="$work/bin:$PATH" SHARD_TEST_LOG="$work/log" SHARD_TEST_RUN_LOG="$work/runs"
+export PATH="$work/bin:$PATH" SHARD_TEST_LOG="$work/log" SHARD_TEST_LIST_CMD_LOG="$work/list-cmds" SHARD_TEST_RUN_LOG="$work/runs"
 bash "$script" --shards 2 --check-only >"$work/output"
 for name in daemon gateway setup tui agent-net; do
   grep -Fx "Verified 4 $name tests across 2 shards exactly once." "$work/output"
@@ -128,3 +138,33 @@ grep -Fx 'test -race -count=1 -json github.com/niparis/agent-net/internal/setup'
 bash "$script" --package setup --shard-index 0 --shard-count 1 --check-only >"$work/single-check-output"
 [[ $(wc -l <"$work/log") -eq 1 ]]
 grep -Fx 'Verified 4 setup tests across 1 shards exactly once.' "$work/single-check-output"
+
+# --no-race omits -race from -list and from test runs in multi-shard, single-shard,
+# and all-package modes.
+: >"$work/log"
+: >"$work/list-cmds"
+: >"$work/runs"
+bash "$script" --package daemon --shard-index 0 --shard-count 2 --no-race >"$work/no-race-multi-output"
+[[ $(wc -l <"$work/log") -eq 1 ]]
+grep -Fx 'test -list .* github.com/niparis/agent-net/internal/daemon' "$work/list-cmds"
+[[ $(wc -l <"$work/runs") -eq 1 ]]
+grep -Fq 'test -count=1 -run ' "$work/runs"
+! grep -Fq -- '-race' "$work/list-cmds"
+! grep -Fq -- '-race' "$work/runs"
+
+: >"$work/log"
+: >"$work/list-cmds"
+: >"$work/runs"
+bash "$script" --package setup --shard-index 0 --shard-count 1 --no-race >"$work/no-race-single-output"
+[[ ! -s $work/log ]]
+[[ ! -s $work/list-cmds ]]
+[[ $(wc -l <"$work/runs") -eq 1 ]]
+grep -Fx 'test -count=1 github.com/niparis/agent-net/internal/setup' "$work/runs"
+
+: >"$work/list-cmds"
+: >"$work/runs"
+bash "$script" --shards 2 --no-race >"$work/no-race-all-output"
+[[ $(wc -l <"$work/runs") -eq 11 ]]
+grep -Fx 'test -count=1 github.com/niparis/agent-net/internal/protocol' "$work/runs"
+! grep -Fq -- '-race' "$work/list-cmds"
+! grep -Fq -- '-race' "$work/runs"
