@@ -215,18 +215,23 @@ func fakeAgySummaries(t *testing.T) string {
 	return path
 }
 
-// An idle Antigravity session gets a message typed into its herdr pane only
-// when that pane is in agent-net's own herdr. The owner's own herdr is
-// read-only (decision 0154), so there the message waits for the next hook.
-func TestAgyPeerIdleHerdrDelivery(t *testing.T) {
-	for _, own := range []bool{true, false} {
-		t.Run(map[bool]string{true: "agent-net's herdr", false: "the owner's herdr"}[own], func(t *testing.T) {
-			f := newFakeHerdr(t)
-			ownSocket := filepath.Join(f.dir, "other.sock")
-			if own {
-				ownSocket = f.sock
-			}
-			script := `#!/bin/sh
+// agyHerdrRig is an agy session "main" in pane w1:p1 of a fake herdr. When own
+// is false that herdr plays the owner's own herdr, not agent-net's.
+type agyHerdrRig struct {
+	n   *node
+	cmd *exec.Cmd
+	f   *fakeHerdr
+	cwd string
+}
+
+func startAgyInHerdr(t *testing.T, own bool) *agyHerdrRig {
+	t.Helper()
+	f := newFakeHerdr(t)
+	ownSocket := filepath.Join(f.dir, "other.sock")
+	if own {
+		ownSocket = f.sock
+	}
+	script := `#!/bin/sh
 case "$1 $2" in
  "session list") printf '{"sessions":[{"name":"agent-net","running":true,"socket_path":"%s"}]}\n' "$FAKE_AGY_OWN" ;;
  "pane list") cat "$FAKE_AGY_HERDR/panes" ;;
@@ -235,42 +240,166 @@ case "$1 $2" in
  *) exit 1 ;;
 esac
 `
-			if err := os.WriteFile(f.bin, []byte(script), 0755); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("FAKE_AGY_HERDR", f.dir)
-			t.Setenv("FAKE_AGY_OWN", ownSocket)
-			g := startGateway(t, t.TempDir(), "")
-			n := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.HarnessPaths = map[string]string{"herdr": f.bin} }})
-			cwd := t.TempDir()
-			cmd := fakeInteractiveAgy(t, cwd, []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1", "HERDR_SOCKET_PATH=" + f.sock, "HERDR_BIN_PATH=" + f.bin})
-			f.panes(t, `{"pane_id":"w1:p1"}`)
-			f.holds(t, "w1:p1", cmd.Process.Pid)
-			a := n.d.adapters["agy"].(*agyAdapter)
-			for _, ev := range []string{"SessionStart", "Stop"} {
-				raw, _ := json.Marshal(map[string]any{"conversationId": "main", "event": ev, "workspacePaths": []string{cwd}, "fullyIdle": true})
-				if _, err := n.d.antigravityHook(raw, cmd.Process.Pid); err != nil {
-					t.Fatal(err)
-				}
-			}
-			a.refresh()
-			res := a.Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: cmd.Process.Pid}, protocol.Message{ID: "m_1", Body: "hello pane"})
-			data, _ := os.ReadFile(filepath.Join(f.dir, "sent"))
+	if err := os.WriteFile(f.bin, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_AGY_HERDR", f.dir)
+	t.Setenv("FAKE_AGY_OWN", ownSocket)
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.HarnessPaths = map[string]string{"herdr": f.bin} }})
+	cwd := t.TempDir()
+	env := []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1", "HERDR_SOCKET_PATH=" + f.sock, "HERDR_BIN_PATH=" + f.bin}
+	cmd := fakeInteractiveAgy(t, cwd, env)
+	fakeProcessEnviron(t, cmd.Process.Pid, env)
+	f.panes(t, `{"pane_id":"w1:p1"}`)
+	f.holds(t, "w1:p1", cmd.Process.Pid)
+	return &agyHerdrRig{n: n, cmd: cmd, f: f, cwd: cwd}
+}
+
+// fakeProcessEnviron makes pid show env. Recent macOS returns no environment
+// for another process from kern.procargs2, so the herdr variables of a fake
+// agy would not be seen there.
+func fakeProcessEnviron(t *testing.T, pid int, env []string) {
+	t.Helper()
+	old := processEnviron
+	processEnviron = func(p int) []string {
+		if p == pid {
+			return env
+		}
+		return old(p)
+	}
+	t.Cleanup(func() { processEnviron = old })
+}
+
+func (r *agyHerdrRig) adapter() *agyAdapter { return r.n.d.adapters["agy"].(*agyAdapter) }
+
+// hook sends an agy hook of "main" from its process to the current daemon.
+func (r *agyHerdrRig) hook(t *testing.T, event string, idle bool) map[string]any {
+	t.Helper()
+	raw, _ := json.Marshal(map[string]any{"conversationId": "main", "event": event, "workspacePaths": []string{r.cwd}, "fullyIdle": idle})
+	out, err := r.n.d.antigravityHook(raw, r.cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func (r *agyHerdrRig) deliver(id, body string) Result {
+	return r.adapter().Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: r.cmd.Process.Pid}, protocol.Message{ID: id, Body: body})
+}
+
+// typed is every send-text and send-keys call the fake herdr received.
+func (r *agyHerdrRig) typed() string {
+	data, _ := os.ReadFile(filepath.Join(r.f.dir, "sent"))
+	return string(data)
+}
+
+func (r *agyHerdrRig) pending() int {
+	a := r.adapter()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.pending["main"])
+}
+
+// agyStatus is the status the daemon reports for the agy session "main".
+func agyStatus(d *Daemon) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if ls := d.sessions[key("agy", "main")]; ls != nil {
+		return ls.info.Status
+	}
+	return ""
+}
+
+// An idle Antigravity session gets a message typed into its herdr pane only
+// when that pane is in agent-net's own herdr. The owner's own herdr is
+// read-only (decision 0154), so there the message waits for the next hook.
+func TestAgyPeerIdleHerdrDelivery(t *testing.T) {
+	for _, own := range []bool{true, false} {
+		t.Run(map[bool]string{true: "agent-net's herdr", false: "the owner's herdr"}[own], func(t *testing.T) {
+			r := startAgyInHerdr(t, own)
+			r.hook(t, "SessionStart", true)
+			r.hook(t, "Stop", true)
+			r.adapter().refresh()
+			res := r.deliver("m_1", "hello pane")
 			if !own {
-				if !res.Queued || len(data) != 0 {
-					t.Fatalf("typed into the owner's herdr: %+v, sent %q", res, data)
+				if !res.Queued || r.typed() != "" {
+					t.Fatalf("typed into the owner's herdr: %+v, sent %q", res, r.typed())
 				}
 				return
 			}
 			if !res.Delivered {
 				t.Fatalf("delivery: %+v", res)
 			}
-			if !strings.Contains(string(data), "pane send-text w1:p1 hello pane") || !strings.Contains(string(data), "pane send-keys w1:p1 enter") {
+			if data := r.typed(); !strings.Contains(data, "pane send-text w1:p1 hello pane") || !strings.Contains(data, "pane send-keys w1:p1 enter") {
 				t.Fatalf("calls: %s", data)
 			}
-			res = a.Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: cmd.Process.Pid}, protocol.Message{ID: "m_control", Body: "hello\x1b[31m"})
+			res = r.deliver("m_control", "hello\x1b[31m")
 			if !res.Queued {
 				t.Fatalf("control characters must wait for a hook: %+v", res)
+			}
+		})
+	}
+}
+
+// Typing a message starts a turn, so the session is no longer idle. A second
+// message right after it waits for that turn's hook instead of being typed
+// into the pane while agy reads the first.
+func TestAgyIdleSessionTypesOneMessagePerTurn(t *testing.T) {
+	r := startAgyInHerdr(t, true)
+	r.hook(t, "SessionStart", false)
+	r.hook(t, "Stop", true)
+	r.adapter().refresh()
+	if res := r.deliver("m_1", "first message"); !res.Delivered {
+		t.Fatalf("first: %+v", res)
+	}
+	if res := r.deliver("m_2", "second message"); !res.Queued {
+		t.Fatalf("second: %+v", res)
+	}
+	r.adapter().refresh()
+	if data := r.typed(); !strings.Contains(data, "first message") || strings.Contains(data, "second message") {
+		t.Fatalf("typed: %s", data)
+	}
+	eventually(t, "the second message is injected by the next PreInvocation hook", func() bool {
+		b, _ := json.Marshal(r.hook(t, "PreInvocation", false))
+		return strings.Contains(string(b), `"userMessage"`) && strings.Contains(string(b), "second message")
+	})
+}
+
+// A message that waits for an idle session is typed on the next refresh when
+// the session lives in agent-net's own herdr. In the owner's herdr it keeps
+// waiting for a hook (decision 0154).
+func TestAgyRefreshTypesQueuedMessageForIdleSession(t *testing.T) {
+	for _, own := range []bool{true, false} {
+		t.Run(map[bool]string{true: "agent-net's herdr", false: "the owner's herdr"}[own], func(t *testing.T) {
+			r := startAgyInHerdr(t, own)
+			r.hook(t, "SessionStart", false)
+			r.adapter().refresh()
+			if res := r.deliver("m_wait", "queued while unknown"); !res.Queued {
+				t.Fatalf("not queued: %+v", res)
+			}
+			// The session becomes idle without a hook, as a resumed agy does.
+			d := r.n.d
+			d.mu.Lock()
+			e := d.agyEvents["main"]
+			e.Event, e.FullyIdle = "Stop", true
+			d.agyEvents["main"] = e
+			d.mu.Unlock()
+			if !own {
+				r.adapter().refresh()
+				if r.typed() != "" || r.pending() != 1 {
+					t.Fatalf("typed into the owner's herdr: sent %q, pending %d", r.typed(), r.pending())
+				}
+				return
+			}
+			// The daemon refreshes every 5 seconds; a busy machine can make one
+			// process check miss, and the next refresh types it.
+			eventually(t, "a refresh types the waiting message", func() bool {
+				r.adapter().refresh()
+				return strings.Contains(r.typed(), "pane send-text w1:p1 queued while unknown") && r.pending() == 0
+			})
+			if !d.st.isDelivered("m_wait") {
+				t.Fatal("the typed message is not recorded as delivered")
 			}
 		})
 	}
