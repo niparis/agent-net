@@ -292,6 +292,9 @@ func (s *Store) contextText(session string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if c.Agent != "" {
+		graph = withAgentWorkMode(graph, c.Project, c.AgentCharter)
+	}
 	text := protocol.NodeContextWithSettings(graph, c.Project, c.Settings)
 	// A node's effective charter already joins the global rules and refuses. A
 	// session no node covers gets the global level alone.
@@ -306,6 +309,34 @@ func (s *Store) contextText(session string) (string, error) {
 		return text + "\n" + place, nil
 	}
 	return text + place, nil
+}
+
+// withAgentWorkMode gives the session's node the work mode its Agent resolves
+// to. The node's own charter is resolved at its repo level, below the Agent, so
+// an Agent-level on_request would not reach the line the session reads. Only
+// the work mode moves: the node's other charter text is unchanged.
+func withAgentWorkMode(g protocol.Graph, project string, agent protocol.Charter) protocol.Graph {
+	for i := range g.Nodes {
+		if g.Nodes[i].Name != project {
+			continue
+		}
+		c := &g.Nodes[i].Charter
+		c.WorkMode = agent.WorkMode
+		sources := protocol.CharterSources{}
+		if c.Sources != nil {
+			for attr, list := range *c.Sources {
+				sources[attr] = list
+			}
+		}
+		delete(sources, protocol.AttrWorkMode)
+		if agent.Sources != nil {
+			if list := (*agent.Sources)[protocol.AttrWorkMode]; len(list) > 0 {
+				sources[protocol.AttrWorkMode] = list
+			}
+		}
+		c.Sources = &sources
+	}
+	return g
 }
 
 // handoffNotice is the first line of a handed-off message.
