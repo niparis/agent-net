@@ -357,6 +357,19 @@ CREATE TABLE IF NOT EXISTS workers (
 		db.Close()
 		return nil, err
 	}
+	for _, col := range agyMainsColumns {
+		var has int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('agy_main_sessions') WHERE name = ?`, col.name).Scan(&has); err != nil {
+			db.Close()
+			return nil, err
+		}
+		if has == 0 {
+			if _, err := db.Exec(`ALTER TABLE agy_main_sessions ADD COLUMN ` + col.spec); err != nil {
+				db.Close()
+				return nil, err
+			}
+		}
+	}
 	// Fix files that an older version made with the default mode.
 	if err := dbfile.Secure(path); err != nil {
 		db.Close()

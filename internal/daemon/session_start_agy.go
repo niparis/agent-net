@@ -20,6 +20,11 @@ const AgyStartEnv = "AGENT_NET_START_ID"
 // conversation will come from it.
 const agyPaneCheckEvery = 5 * time.Second
 
+// agyResumeCheckFirst is how soon a resume first looks for agy in the pane it
+// opened. The wait doubles up to agyPaneCheckEvery, so a pane where agy never
+// shows up costs few herdr calls.
+const agyResumeCheckFirst = 200 * time.Millisecond
+
 // agyWaitsForPromptNote is the note of a start without a first message. agy
 // creates the conversation with its first prompt, so nothing shows until then.
 const agyWaitsForPromptNote = "agy creates its conversation with its first prompt, so the session shows up once you send one. In a new folder agy first asks whether to trust the project; answer it in the pane."
@@ -148,13 +153,10 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 		d.forgetAgyStart(r.ID)
 		return protocol.StartedSession{}, fmt.Errorf("cannot start Antigravity in herdr on %s: %s", d.hostName(), opened.Note)
 	}
-	var hosted herdrOpenedPane
-	if resume == "" {
-		var ok bool
-		if hosted, ok = d.hostedPane(viewKey); !ok {
-			d.forgetAgyStart(r.ID)
-			return protocol.StartedSession{}, fmt.Errorf("cannot start Antigravity in herdr on %s: its pane is not known", d.hostName())
-		}
+	hosted, ok := d.hostedPane(viewKey)
+	if resume == "" && !ok {
+		d.forgetAgyStart(r.ID)
+		return protocol.StartedSession{}, fmt.Errorf("cannot start Antigravity in herdr on %s: its pane is not known", d.hostName())
 	}
 	if resume == "" && prompt == "" {
 		opened.Note = strings.TrimSpace(opened.Note + " " + agyWaitsForPromptNote)
@@ -197,6 +199,9 @@ func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPan
 		}
 		startErr = err
 	} else {
+		if hosted.pane != "" {
+			d.seedResumedAgy(cctx, hosted, r)
+		}
 		startErr = d.agyStartTail(cctx, &r)
 	}
 	if startErr != nil {
@@ -305,6 +310,67 @@ func (d *Daemon) bindAgyClaim(ctx context.Context, r *protocol.StartedSession, n
 		return err
 	}
 	return d.agyStartTail(ctx, r)
+}
+
+// seedResumedAgy registers a resumed agy as idle. agy --conversation sends no
+// hook until its first prompt (seen on agy 1.5.18), so without this the session
+// would not show, and its messages would wait until the owner typed. The agy
+// process is the one in the pane agent-net opened for this resume that runs
+// this conversation. It stops when a hook has registered the session.
+func (d *Daemon) seedResumedAgy(ctx context.Context, pane herdrOpenedPane, r protocol.StartedSession) {
+	wait := agyResumeCheckFirst
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		d.mu.Lock()
+		old := d.agyEvents[r.NativeID]
+		d.mu.Unlock()
+		if old.Started && agyMainLive(old.PID, old.ProcessStart) {
+			return
+		}
+		if pid := d.agyInPane(pane, r.NativeID); pid != 0 {
+			if start := agyProcessStart(pid); start != "" {
+				d.mu.Lock()
+				if d.agyEvents == nil {
+					d.agyEvents = make(map[string]antigravityEvent)
+				}
+				// A hook of this process that came meanwhile knows better.
+				if e := d.agyEvents[r.NativeID]; !e.Started || e.PID != pid || e.ProcessStart != start {
+					d.agyEvents[r.NativeID] = antigravityEvent{ConversationID: r.NativeID, WorkspacePaths: []string{r.Path}, Event: "Stop", FullyIdle: true,
+						Time: time.Now(), Started: true, PID: pid, ProcessStart: start}
+				}
+				d.mu.Unlock()
+				if a, ok := d.adapters["agy"].(*agyAdapter); ok {
+					a.wake()
+				}
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		wait = min(2*wait, agyPaneCheckEvery)
+		timer.Reset(wait)
+	}
+}
+
+// agyInPane is the agy process in the pane that runs agy --conversation native,
+// or 0.
+func (d *Daemon) agyInPane(pane herdrOpenedPane, native string) int {
+	for _, pid := range d.herdrPaneProcesses(pane.bin, pane.socket, pane.pane) {
+		if !agyProcess(pid) {
+			continue
+		}
+		args := processArgs(pid)
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == "--conversation" && args[i+1] == native {
+				return pid
+			}
+		}
+	}
+	return 0
 }
 
 // agyStartTail waits for the daemon to register the start's session, records

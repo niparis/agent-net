@@ -8,10 +8,19 @@ import (
 
 // agyMainsSchema keeps each registered agy main session across a daemon
 // restart. agy sends SessionStart only on the first prompt of a process, so a
-// running agy never reports itself again after the daemon forgets it.
+// running agy never reports itself again after the daemon forgets it. The
+// last hook and its idle flag are kept too: an idle agy sends no hook until
+// the owner types, so without them a restart would hold its messages.
 const agyMainsSchema = `CREATE TABLE IF NOT EXISTS agy_main_sessions (
 	conversation_id TEXT PRIMARY KEY, pid INTEGER NOT NULL, process_start TEXT NOT NULL,
-	workspace_paths TEXT NOT NULL CHECK(json_valid(workspace_paths)), start_ref TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL)`
+	workspace_paths TEXT NOT NULL CHECK(json_valid(workspace_paths)), start_ref TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
+	last_event TEXT NOT NULL DEFAULT '', fully_idle INTEGER NOT NULL DEFAULT 0)`
+
+// agyMainsColumns are the columns added to agy_main_sessions after it shipped.
+var agyMainsColumns = []struct{ name, spec string }{
+	{"last_event", "last_event TEXT NOT NULL DEFAULT ''"},
+	{"fully_idle", "fully_idle INTEGER NOT NULL DEFAULT 0"},
+}
 
 // agyMainRow is one registered agy conversation and the process that runs it.
 type agyMainRow struct {
@@ -21,15 +30,22 @@ type agyMainRow struct {
 	WorkspacePaths []string
 	StartRef       string
 	At             time.Time
+	Event          string
+	FullyIdle      bool
+}
+
+func agyMainOf(id string, e antigravityEvent) agyMainRow {
+	return agyMainRow{ConversationID: id, PID: e.PID, ProcessStart: e.ProcessStart, WorkspacePaths: e.WorkspacePaths, StartRef: e.StartRef, At: e.Time,
+		Event: e.Event, FullyIdle: e.FullyIdle}
 }
 
 func (r agyMainRow) same(o agyMainRow) bool {
 	return r.ConversationID == o.ConversationID && r.PID == o.PID && r.ProcessStart == o.ProcessStart &&
-		r.StartRef == o.StartRef && slices.Equal(r.WorkspacePaths, o.WorkspacePaths)
+		r.StartRef == o.StartRef && slices.Equal(r.WorkspacePaths, o.WorkspacePaths) && r.Event == o.Event && r.FullyIdle == o.FullyIdle
 }
 
 func (s *state) agyMains() ([]agyMainRow, error) {
-	rows, err := s.db.Query(`SELECT conversation_id,pid,process_start,workspace_paths,start_ref,at FROM agy_main_sessions ORDER BY conversation_id`)
+	rows, err := s.db.Query(`SELECT conversation_id,pid,process_start,workspace_paths,start_ref,at,last_event,fully_idle FROM agy_main_sessions ORDER BY conversation_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +55,7 @@ func (s *state) agyMains() ([]agyMainRow, error) {
 		var r agyMainRow
 		var paths string
 		var at int64
-		if err := rows.Scan(&r.ConversationID, &r.PID, &r.ProcessStart, &paths, &r.StartRef, &at); err != nil {
+		if err := rows.Scan(&r.ConversationID, &r.PID, &r.ProcessStart, &paths, &r.StartRef, &at, &r.Event, &r.FullyIdle); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(paths), &r.WorkspacePaths); err != nil {
@@ -56,9 +72,10 @@ func (s *state) saveAgyMain(r agyMainRow) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO agy_main_sessions(conversation_id,pid,process_start,workspace_paths,start_ref,at) VALUES(?,?,?,?,?,?)
-ON CONFLICT(conversation_id) DO UPDATE SET pid=excluded.pid, process_start=excluded.process_start, workspace_paths=excluded.workspace_paths, start_ref=excluded.start_ref, at=excluded.at`,
-		r.ConversationID, r.PID, r.ProcessStart, string(paths), r.StartRef, r.At.Unix())
+	_, err = s.db.Exec(`INSERT INTO agy_main_sessions(conversation_id,pid,process_start,workspace_paths,start_ref,at,last_event,fully_idle) VALUES(?,?,?,?,?,?,?,?)
+ON CONFLICT(conversation_id) DO UPDATE SET pid=excluded.pid, process_start=excluded.process_start, workspace_paths=excluded.workspace_paths, start_ref=excluded.start_ref, at=excluded.at,
+	last_event=excluded.last_event, fully_idle=excluded.fully_idle`,
+		r.ConversationID, r.PID, r.ProcessStart, string(paths), r.StartRef, r.At.Unix(), r.Event, r.FullyIdle)
 	return err
 }
 
@@ -96,7 +113,7 @@ func (d *Daemon) loadAgyMains() error {
 			d.agyEvents = make(map[string]antigravityEvent)
 		}
 		d.agyEvents[r.ConversationID] = antigravityEvent{ConversationID: r.ConversationID, WorkspacePaths: r.WorkspacePaths, Time: r.At,
-			StartRef: r.StartRef, Started: true, PID: r.PID, ProcessStart: r.ProcessStart}
+			StartRef: r.StartRef, Started: true, PID: r.PID, ProcessStart: r.ProcessStart, Event: r.Event, FullyIdle: r.FullyIdle}
 		d.mu.Unlock()
 	}
 	return nil
@@ -111,8 +128,7 @@ func (a *agyAdapter) saveAgyMains(events map[string]antigravityEvent, registered
 	}
 	want := map[string]agyMainRow{}
 	for id := range registered {
-		e := events[id]
-		want[id] = agyMainRow{ConversationID: id, PID: e.PID, ProcessStart: e.ProcessStart, WorkspacePaths: e.WorkspacePaths, StartRef: e.StartRef, At: e.Time}
+		want[id] = agyMainOf(id, events[id])
 	}
 	for id, old := range a.saved {
 		if _, ok := want[id]; ok {

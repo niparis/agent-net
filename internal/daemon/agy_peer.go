@@ -35,7 +35,7 @@ func newAgyAdapter(d *Daemon) *agyAdapter {
 	// loadAgyMains ran first: every event now is a row of the state database.
 	d.mu.Lock()
 	for id, e := range d.agyEvents {
-		a.saved[id] = agyMainRow{ConversationID: id, PID: e.PID, ProcessStart: e.ProcessStart, WorkspacePaths: e.WorkspacePaths, StartRef: e.StartRef, At: e.Time}
+		a.saved[id] = agyMainOf(id, e)
 	}
 	restored := len(d.agyEvents) > 0
 	d.mu.Unlock()
@@ -181,6 +181,15 @@ func (a *agyAdapter) summariesData() map[string]agySummary {
 type agySummary struct{ title, parent string }
 
 func (a *agyAdapter) refresh() {
+	// Typing calls herdr, so it runs after the refresh lock is released.
+	for _, peer := range a.refreshSessions() {
+		a.typeQueued(peer)
+	}
+}
+
+// refreshSessions registers the live sessions and returns the idle ones that
+// have messages waiting.
+func (a *agyAdapter) refreshSessions() []protocol.SessionInfo {
 	a.refreshMu.Lock()
 	defer a.refreshMu.Unlock()
 	d := a.d
@@ -221,10 +230,17 @@ func (a *agyAdapter) refresh() {
 		registered[info.NativeID] = true
 	}
 	a.saveAgyMains(events, registered)
+	var waiting []protocol.SessionInfo
 	a.mu.Lock()
 	a.peers = peers
+	for _, info := range infos {
+		if info.Status == "idle" && len(a.pending[info.NativeID]) > 0 {
+			waiting = append(waiting, info)
+		}
+	}
 	a.mu.Unlock()
 	d.SetSessions("agy", infos)
+	return waiting
 }
 
 func (a *agyAdapter) Deliver(ctx context.Context, target protocol.SessionInfo, m protocol.Message) Result {
@@ -270,27 +286,36 @@ func (a *agyAdapter) Deliver(ctx context.Context, target protocol.SessionInfo, m
 	return Result{Queued: true, Detail: "waiting for the session's next turn"}
 }
 
-func (a *agyAdapter) typeInHerdr(info protocol.SessionInfo, text string) (sent, uncertain bool) {
-	// Terminal control characters could be interpreted as keys by the pane.
-	// A hook can deliver them as data without typing them into a terminal.
+// herdrTypeable says whether text may be typed into a pane. Terminal control
+// characters could be interpreted as keys by the pane. A hook can deliver
+// them as data without typing them into a terminal.
+func herdrTypeable(text string) bool {
 	for _, r := range text {
 		if r != '\n' && unicode.IsControl(r) {
-			return false, false
+			return false
 		}
 	}
+	return true
+}
+
+// agyHerdrPane is a pane of agent-net's own herdr.
+type agyHerdrPane struct{ bin, socket, pane string }
+
+// agentNetPane finds the pane of agent-net's herdr that runs the session.
+// Typing is a write. The owner's own herdr is read-only (decision 0154), so a
+// session there is not found and gets its messages from its next hook.
+func (a *agyAdapter) agentNetPane(info protocol.SessionInfo) (agyHerdrPane, bool) {
 	h, found := findHerdrPane(info.PID)
 	if !found {
 		h, found = findHerdrServer(info.PID)
 	}
 	bin := a.d.herdrBinary(h.bin)
 	if !found || bin == "" {
-		return false, false
+		return agyHerdrPane{}, false
 	}
 	panes, socket, err := a.d.herdrPanesFromServer(bin, h)
-	// Typing is a write. The owner's own herdr is read-only (decision 0154),
-	// so a session there gets its messages from its next hook.
 	if err != nil || !a.d.isAgentNetHerdr(bin, socket) {
-		return false, false
+		return agyHerdrPane{}, false
 	}
 	chain := pidChain(info.PID)
 	for _, pane := range panes {
@@ -298,24 +323,142 @@ func (a *agyAdapter) typeInHerdr(info protocol.SessionInfo, text string) (sent, 
 			continue
 		}
 		reported := pane.Session != nil && pane.Session.Agent == "agy" && pane.Session.Kind == "id" && pane.Session.Value == info.NativeID
-		if !reported && !a.d.herdrHolds(bin, socket, pane.PaneID, chain) {
-			continue
+		if reported || a.d.herdrHolds(bin, socket, pane.PaneID, chain) {
+			return agyHerdrPane{bin: bin, socket: socket, pane: pane.PaneID}, true
 		}
-		a.d.mu.Lock()
-		event := a.d.agyEvents[info.NativeID]
-		a.d.mu.Unlock()
-		if event.Event != "Stop" || !event.FullyIdle || event.PID != info.PID || agyProcessStart(info.PID) != event.ProcessStart {
-			return false, false
-		}
-		if _, err := a.d.herdrRun(bin, socket, "pane", "send-text", pane.PaneID, text); err != nil {
-			return false, true
-		}
-		if _, err := a.d.herdrRun(bin, socket, "pane", "send-keys", pane.PaneID, "enter"); err != nil {
-			return false, true
-		}
-		return true, false
 	}
-	return false, false
+	return agyHerdrPane{}, false
+}
+
+func (a *agyAdapter) typeInHerdr(info protocol.SessionInfo, text string) (sent, uncertain bool) {
+	if !herdrTypeable(text) {
+		return false, false
+	}
+	pane, ok := a.agentNetPane(info)
+	if !ok {
+		return false, false
+	}
+	return a.typeInPane(info, pane, text)
+}
+
+// typeInPane takes the idle session's turn, then types text and Enter. The
+// text starts a turn, so the session stops being idle at once: a second
+// message waits for that turn's hook instead of being typed while agy reads
+// the first.
+func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, text string) (sent, uncertain bool) {
+	start := agyProcessStart(info.PID)
+	a.d.mu.Lock()
+	event := a.d.agyEvents[info.NativeID]
+	idle := event.Event == "Stop" && event.FullyIdle && event.PID == info.PID && start != "" && start == event.ProcessStart
+	if idle {
+		event.FullyIdle = false
+		a.d.agyEvents[info.NativeID] = event
+	}
+	a.d.mu.Unlock()
+	if !idle {
+		return false, false
+	}
+	// The session is no longer idle; show and save that.
+	defer a.wake()
+	if _, err := a.d.herdrRun(pane.bin, pane.socket, "pane", "send-text", pane.pane, text); err != nil {
+		return false, true
+	}
+	if _, err := a.d.herdrRun(pane.bin, pane.socket, "pane", "send-keys", pane.pane, "enter"); err != nil {
+		return false, true
+	}
+	return true, false
+}
+
+// typeQueued types the first waiting message of an idle session into its pane
+// of agent-net's herdr. A message waits there when it came while the session
+// was busy or unknown and no hook took it, as for a resumed agy, which sends
+// no hook until its first prompt. The other messages go with the hooks of the
+// turn it starts.
+func (a *agyAdapter) typeQueued(peer protocol.SessionInfo) {
+	var m protocol.Message
+	found := false
+	a.mu.Lock()
+	for _, q := range a.pending[peer.NativeID] {
+		if q.ExpiresAt.IsZero() || time.Now().Before(q.ExpiresAt) {
+			m, found = q, true
+			break
+		}
+	}
+	a.mu.Unlock()
+	if !found {
+		return
+	}
+	text := codexFrame(m)
+	if !herdrTypeable(text) {
+		return
+	}
+	pane, ok := a.agentNetPane(peer)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// A delivery in progress owns the message, and it stays queued.
+	if a.delivering(m.ID) {
+		return
+	}
+	if !a.d.startDelivery(ctx, m) {
+		// startDelivery reported an earlier result of the message. Another
+		// delivery that began in between still owns it.
+		if !a.delivering(m.ID) {
+			a.unqueue(peer.NativeID, m.ID)
+		}
+		return
+	}
+	defer a.d.releaseDelivery(m.ID)
+	if !a.unqueue(peer.NativeID, m.ID) {
+		// A hook dropped it as expired meanwhile.
+		if err := a.d.st.clearDelivery(m.ID); err != nil {
+			a.d.Logf("agy: cannot clear delivery %s: %v", m.ID, err)
+		}
+		return
+	}
+	sent, uncertain := a.typeInPane(peer, pane, text)
+	switch {
+	case uncertain:
+		a.d.finishDelivery(ctx, m, Result{Uncertain: true, Detail: "write failed after connecting; the message may have arrived"})
+	case sent:
+		a.d.finishDelivery(ctx, m, Result{Delivered: true, Detail: "typed into herdr"})
+	default:
+		// The session began a turn since the refresh; that turn's hook takes it.
+		a.mu.Lock()
+		a.pending[peer.NativeID] = append([]protocol.Message{m}, a.pending[peer.NativeID]...)
+		a.mu.Unlock()
+		if err := a.d.st.clearDelivery(m.ID); err != nil {
+			a.d.Logf("agy: cannot clear delivery %s: %v", m.ID, err)
+		}
+	}
+}
+
+func (a *agyAdapter) delivering(id string) bool {
+	a.d.mu.Lock()
+	defer a.d.mu.Unlock()
+	return a.d.inflight[id] != nil
+}
+
+// unqueue removes the message from the session's queue and says whether it
+// was there.
+func (a *agyAdapter) unqueue(native, id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	queue := a.pending[native]
+	for i, q := range queue {
+		if q.ID == id {
+			queue = append(queue[:i:i], queue[i+1:]...)
+			if len(queue) == 0 {
+				delete(a.pending, native)
+			} else {
+				a.pending[native] = queue
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // takeHook runs under a.mu so delivery cannot be lost between a hook and queueing.

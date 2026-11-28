@@ -56,7 +56,7 @@ case "$1 $2" in
   "pane process-info") if [ -f ` + shellQuote(filepath.Join(dir, "info")) + ` ]; then cat ` + shellQuote(filepath.Join(dir, "info")) + `; elif [ -f ` + shellQuote(filepath.Join(dir, "idle")) + ` ]; then printf '%s\n' '{"result":{"process_info":{"shell_pid":11,"foreground_processes":[{"pid":11}]}}}'; else printf '%s\n' '{"result":{"process_info":{"shell_pid":11,"foreground_processes":[{"pid":22}]}}}'; fi ;;
   "workspace list") if [ -f ` + shellQuote(created) + ` ]; then printf '%s\n' '{"result":{"workspaces":[{"workspace_id":"w1"}]}}'; else printf '%s\n' '{"result":{"workspaces":[]}}'; fi ;;
   "tab create"|"workspace create") : > ` + shellQuote(created) + `; printf '%s\n' '{"result":{"tab":{"tab_id":"w1:t1"},"root_pane":{"pane_id":"w1:p1","terminal_id":"term_1"}}}' ;;
-  "pane run"|"pane rename"|"agent focus"|"tab focus"|"pane close") printf '%s\n' '{"result":{}}' ;;
+  "pane run"|"pane rename"|"pane send-text"|"pane send-keys"|"agent focus"|"tab focus"|"pane close") printf '%s\n' '{"result":{}}' ;;
   "server --handoff-import") ;;
   *) exit 1 ;;
 esac

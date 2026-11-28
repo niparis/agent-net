@@ -48,6 +48,8 @@ turn: its PreInvocation or Stop hook goes through the same process and folder
 checks. The daemon saves each discovered session in its state database. After
 a daemon restart or upgrade it brings the session back while the same agy
 process still runs, with the same session ID, and its MCP tools bind again.
+It also keeps the session's last hook, so a session that was idle stays idle
+and a session in a turn stays busy.
 The saved session is dropped when that process ends. If the summaries database
 or its parent column is unavailable, agy does not provide enough information to
 identify sub-conversations from it.
@@ -61,9 +63,11 @@ Messages to a busy session wait for its next Stop hook, which returns the
 message to agy as a continuation. A PreInvocation hook can also inject a
 waiting message as a user message. When idle in a pane of agent-net's own
 herdr, agent-net sends the framed message as text to that pane and presses
-Enter. A session in a herdr you run yourself is never typed into (decision
-0154). Messages with terminal control characters also wait for a hook. Otherwise the
-message waits for the next hook. Its status says "waiting for the session's
+Enter. Typing starts a turn, so a second message waits for that turn's hook.
+A message that waits while the idle session sends no hook is typed at the next
+discovery pass, within about five seconds. A session in a herdr you run
+yourself is never typed into (decision 0154). Messages with terminal control
+characters also wait for a hook. Otherwise the message waits for the next hook. Its status says "waiting for the session's
 next turn" until delivery. Waiting messages remain at the gateway while the
 daemon reconnects; messages expire under the normal message expiry rules.
 The hook path depends on agy running the installed plugin, and an idle session
@@ -103,6 +107,9 @@ until that is answered in the pane. If the pane closes before a first prompt,
 the start fails and its Agent choice is released.
 
 A resume runs `agy --conversation <id>` in the project folder the same way.
+agy sends no hook on a resume until its first prompt, so agent-net looks for
+that agy process in the pane it opened and registers the session as idle. The
+session then shows up at once and receives messages without a first prompt.
 Both need herdr, as Pi does, because an interactive agy session has no attach
 client and needs a terminal.
 
