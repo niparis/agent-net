@@ -102,11 +102,25 @@ type SessionStartRequest struct {
 	Merger  bool   `json:"merger,omitempty"`
 	// Chief says the start is the chief of staff (decision 0171): the daemon
 	// that starts it keeps no harness memory for it and pins it with chief_set.
-	Chief        bool   `json:"chief,omitempty"`
-	Project      string `json:"project"`
-	Harness      string `json:"harness,omitempty"`
-	Model        string `json:"model,omitempty"`
-	FirstMessage string `json:"first_message,omitempty"`
+	Chief bool `json:"chief,omitempty"`
+	// MCPProfile selects the MCP server access profile for a managed role
+	// launch ("agent" or "cto"). "cto" is accepted only for local daemon role
+	// launches and refused for untrusted or relayed callers.
+	MCPProfile string `json:"mcp_profile,omitempty"`
+	// AutoMemoryOff disables the harness's built-in auto memory for this launch
+	// (for roles whose memory is gateway notes).
+	AutoMemoryOff bool `json:"auto_memory_off,omitempty"`
+	// FullPower grants unattended role permissions on the target harness.
+	FullPower bool `json:"full_power,omitempty"`
+	// InitialPrompt is an optional role system/developer instruction block
+	// attached to the launch.
+	InitialPrompt string `json:"initial_prompt,omitempty"`
+	// RoleSkills lists extra role-scoped skills for the launch.
+	RoleSkills   []string `json:"role_skills,omitempty"`
+	Project      string   `json:"project"`
+	Harness      string   `json:"harness,omitempty"`
+	Model        string   `json:"model,omitempty"`
+	FirstMessage string   `json:"first_message,omitempty"`
 	// FirstMessageByOwner says the owner wrote FirstMessage in the owner's
 	// TUI or command line. The daemon that takes the request sets it; a value
 	// in the request is not trusted. A relay keeps it, so the machine that
@@ -180,7 +194,14 @@ type SessionStartQuery struct {
 // deadline or cleanup rules. SessionID is filled after normal registration.
 type StartedSession struct {
 	// LimitReserved is local launch bookkeeping; it is not sent to the UI.
-	LimitReserved   bool            `json:"-"`
+	LimitReserved bool `json:"-"`
+	// Local-only composable role launch options carried from SessionStartRequest
+	// into the harness launchers; never sent over the wire.
+	MCPProfile      string          `json:"-"`
+	AutoMemoryOff   bool            `json:"-"`
+	FullPower       bool            `json:"-"`
+	InitialPrompt   string          `json:"-"`
+	RoleSkills      []string        `json:"-"`
 	SuggestedChange *SettingsChange `json:"suggested_change,omitempty"`
 	AgentID         string          `json:"agent_id,omitempty"`
 	Type            string          `json:"type,omitempty"`

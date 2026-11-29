@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -12,6 +13,55 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/toolcatalog"
 )
+
+// localRoleLaunchKey marks a context created by the local daemon's managed role
+// engine (role_session.go). Only calls carrying this marker may attach the
+// privileged CTO MCP profile; untrusted socket, peer or relayed callers cannot.
+type localRoleLaunchKey struct{}
+
+func withLocalRoleLaunch(ctx context.Context) context.Context {
+	return context.WithValue(ctx, localRoleLaunchKey{}, true)
+}
+
+func isLocalRoleLaunch(ctx context.Context) bool {
+	ok, _ := ctx.Value(localRoleLaunchKey{}).(bool)
+	return ok
+}
+
+// validateRoleStartOptions enforces the MCPProfile security boundary at the
+// session_start entry points.
+func validateRoleStartOptions(ctx context.Context, p protocol.SessionStartRequest) error {
+	switch p.MCPProfile {
+	case "", string(toolcatalog.RoleAgent):
+		return nil
+	case string(toolcatalog.RoleCTO):
+		if !isLocalRoleLaunch(ctx) {
+			return errors.New("mcp_profile cto is reserved for local daemon role launches")
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown mcp_profile %q", p.MCPProfile)
+	}
+}
+
+// roleInstructionsBlock builds the composed system/developer instruction block
+// from a role's InitialPrompt and RoleSkills.
+func roleInstructionsBlock(initialPrompt string, skills []string) string {
+	var parts []string
+	if prompt := strings.TrimSpace(initialPrompt); prompt != "" {
+		parts = append(parts, prompt)
+	}
+	var names []string
+	for _, s := range skills {
+		if s = strings.TrimSpace(s); s != "" {
+			names = append(names, s)
+		}
+	}
+	if len(names) > 0 {
+		parts = append(parts, "Assigned role skills: "+strings.Join(names, ", "))
+	}
+	return strings.Join(parts, "\n\n")
+}
 
 // Composable role sessions (decision 0203). Every managed role declares a
 // roleSpec and shares this lifecycle engine on top of sessionStart, without
@@ -33,18 +83,21 @@ type roleStatus struct {
 // their MCP access profile, initial prompt, skills, folder, model list, status
 // check and gateway pin.
 type roleSpec struct {
-	Name         string
-	ErrorLabel   string
-	LogPrefix    string
-	MCPProfile   toolcatalog.Role
-	Folder       func() string
-	FirstMessage string
-	Skills       []string
-	LoopEvery    time.Duration
-	RetryAfter   time.Duration
-	ShouldRun    func() bool
-	Starting     *atomic.Bool
-	Status       func(context.Context) (roleStatus, error)
+	Name          string
+	ErrorLabel    string
+	LogPrefix     string
+	MCPProfile    toolcatalog.Role
+	AutoMemoryOff bool
+	FullPower     bool
+	Folder        func() string
+	InitialPrompt string
+	FirstMessage  string
+	Skills        []string
+	LoopEvery     time.Duration
+	RetryAfter    time.Duration
+	ShouldRun     func() bool
+	Starting      *atomic.Bool
+	Status        func(context.Context) (roleStatus, error)
 	// Pick chooses the harness and model for a start. When nil, the engine
 	// asks the gateway's 0162 gate via pickRoleOnMachine for spec.Name.
 	Pick func(context.Context) (protocol.RolePickResult, error)
@@ -157,17 +210,22 @@ func (d *Daemon) ensureRoleSession(ctx context.Context, spec roleSpec) error {
 		}
 	}
 	req := protocol.SessionStartRequest{
-		Path:         dir,
-		Create:       true,
-		NodeID:       d.cfg.NodeID,
-		Harness:      pick.Harness,
-		Model:        pick.Model,
-		FirstMessage: spec.FirstMessage,
+		Path:          dir,
+		Create:        true,
+		NodeID:        d.cfg.NodeID,
+		Harness:       pick.Harness,
+		Model:         pick.Model,
+		MCPProfile:    string(spec.MCPProfile),
+		AutoMemoryOff: spec.AutoMemoryOff,
+		FullPower:     spec.FullPower,
+		InitialPrompt: spec.InitialPrompt,
+		RoleSkills:    spec.Skills,
+		FirstMessage:  spec.FirstMessage,
 	}
 	if spec.ConfigureStart != nil {
 		spec.ConfigureStart(&req, pick)
 	}
-	started, err := d.sessionStart(ctx, req)
+	started, err := d.sessionStart(withLocalRoleLaunch(ctx), req)
 	if err != nil {
 		return err
 	}

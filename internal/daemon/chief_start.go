@@ -61,14 +61,16 @@ func (d *Daemon) chiefStatus(ctx context.Context) (protocol.ChiefStatus, error) 
 // loop, so two machines never start two chiefs.
 func (d *Daemon) chiefRoleSpec() roleSpec {
 	return roleSpec{
-		Name:         protocol.RoleChief,
-		MCPProfile:   toolcatalog.RoleAgent,
-		Folder:       d.chiefFolder,
-		FirstMessage: chiefFirstMessage,
-		LoopEvery:    chiefLoopEvery,
-		RetryAfter:   chiefStartRetry,
-		ShouldRun:    func() bool { return d.ctoSessionID() != "" },
-		Starting:     &d.chiefStarting,
+		Name:          protocol.RoleChief,
+		MCPProfile:    toolcatalog.RoleAgent,
+		AutoMemoryOff: true,
+		FullPower:     true,
+		Folder:        d.chiefFolder,
+		FirstMessage:  chiefFirstMessage,
+		LoopEvery:     chiefLoopEvery,
+		RetryAfter:    chiefStartRetry,
+		ShouldRun:     func() bool { return d.ctoSessionID() != "" },
+		Starting:      &d.chiefStarting,
 		Status: func(ctx context.Context) (roleStatus, error) {
 			st, err := d.chiefStatus(ctx)
 			if err != nil {

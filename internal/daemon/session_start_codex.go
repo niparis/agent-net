@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
 // Create the thread, then relinquish the temporary subscription. The
@@ -50,8 +51,16 @@ func (d *Daemon) prepareOwnerCodexThread(ctx context.Context, r protocol.Started
 	// resumes gets the charter, with the owner's global rules, as developer
 	// instructions, so the rules reach it even when it does not read the MCP
 	// server instructions.
-	if text := d.codexStartBlock(ctx, r.ID, r.Project); text != "" {
-		params["developerInstructions"] = text
+	instructions := d.codexStartBlock(ctx, r.ID, r.Project)
+	if extra := roleInstructionsBlock(r.InitialPrompt, r.RoleSkills); extra != "" {
+		if instructions != "" {
+			instructions += "\n\n" + extra
+		} else {
+			instructions = extra
+		}
+	}
+	if instructions != "" {
+		params["developerInstructions"] = instructions
 	}
 	config := d.codexOwnerRolePolicy(ctx, r, params)
 	if r.Model != "" {
@@ -113,19 +122,36 @@ func (d *Daemon) prepareOwnerCodexThread(ctx context.Context, r protocol.Started
 
 func (d *Daemon) codexOwnerRolePolicy(ctx context.Context, r protocol.StartedSession, params map[string]any) map[string]any {
 	config := map[string]any{}
-	if r.Type != "chief" && r.Type != "merger" {
-		return config
+	unattended := r.FullPower || r.Type == "chief" || r.Type == "merger"
+	if unattended {
+		params["approvalPolicy"] = "never"
+		if r.FullPower && r.MCPProfile == string(toolcatalog.RoleCTO) {
+			params["sandbox"] = "danger-full-access"
+		} else {
+			var roots []string
+			if r.Type == "merger" {
+				roots = append(workerGitRoots(ctx, r.Path), d.workerGoCacheDir(), d.workerSandboxGoTmpDir())
+				config["shell_environment_policy"] = map[string]any{"set": map[string]string{"GOCACHE": d.workerGoCacheDir()}}
+			}
+			sandbox := writeSandbox(roots, true)
+			params["sandbox"] = sandbox.mode
+			for k, v := range sandbox.config {
+				config[k] = v
+			}
+		}
 	}
-	var roots []string
-	if r.Type == "merger" {
-		roots = append(workerGitRoots(ctx, r.Path), d.workerGoCacheDir(), d.workerSandboxGoTmpDir())
-		config["shell_environment_policy"] = map[string]any{"set": map[string]string{"GOCACHE": d.workerGoCacheDir()}}
-	}
-	sandbox := writeSandbox(roots, true)
-	params["approvalPolicy"] = "never"
-	params["sandbox"] = sandbox.mode
-	for k, v := range sandbox.config {
-		config[k] = v
+	if r.MCPProfile == string(toolcatalog.RoleCTO) {
+		config["mcp_servers"] = map[string]any{
+			ctoCodexMCP: map[string]any{
+				"command":                     d.cfg.Exe,
+				"args":                        []string{"cto-mcp"},
+				"env":                         map[string]string{"AGENT_NET_SOCKET": d.cfg.SocketPath, "AGENT_NET_CTO": "1"},
+				"default_tools_approval_mode": "approve",
+			},
+			"agent-net": map[string]any{
+				"enabled": false,
+			},
+		}
 	}
 	return config
 }
