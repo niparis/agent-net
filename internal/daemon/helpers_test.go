@@ -427,6 +427,14 @@ func TestDaemonTestCacheEnvironmentIsolated(t *testing.T) {
 	}
 }
 
+// testHarnessSearch is how a test daemon looks for programs: the test's PATH
+// only. A test must never find a harness or a herdr of the machine it runs on,
+// so the usual install folders (/opt/homebrew/bin, /usr/local/bin) and the
+// login shell are left out.
+func testHarnessSearch(t *testing.T) *harnesses.Options {
+	return &harnesses.Options{PATH: t.TempDir(), Dirs: []string{}, LoginShellPATH: func(context.Context) string { return "" }}
+}
+
 func startNode(t *testing.T, g *testGateway, o nodeOpts) *node {
 	t.Helper()
 	// Many tests call this after t.Parallel, where t.Setenv is refused. The
@@ -484,9 +492,8 @@ func startNode(t *testing.T, g *testGateway, o nodeOpts) *node {
 		}
 		return nil, fmt.Errorf("%s has no live model list in this test", name)
 	}
-	// A test must never find a harness of the machine it runs on. A test that
-	// wants the direct lookup sets HarnessSearch itself.
-	cfg.HarnessSearch = &harnesses.Options{PATH: t.TempDir(), Dirs: []string{}, LoginShellPATH: func(context.Context) string { return "" }}
+	// A test that wants the direct lookup sets HarnessSearch itself.
+	cfg.HarnessSearch = testHarnessSearch(t)
 	if o.cfg != nil {
 		o.cfg(&cfg)
 	}

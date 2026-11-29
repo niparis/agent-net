@@ -458,8 +458,10 @@ func TestParseProcArgs2(t *testing.T) {
 	}
 }
 
-// withoutLocalHerdr makes herdrBinary answer "" on this machine: the test's
-// PATH has no herdr and its home has no ~/.local/bin/herdr.
+// withoutLocalHerdr makes a test daemon's herdrBinary answer "": the test's
+// PATH has no herdr and its home has no ~/.local/bin/herdr. The check uses the
+// search of a test daemon, which never looks in the machine's install folders,
+// so a Mac with /opt/homebrew/bin/herdr passes too.
 func withoutLocalHerdr(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
@@ -471,7 +473,7 @@ func withoutLocalHerdr(t *testing.T) {
 		keep = append(keep, dir)
 	}
 	t.Setenv("PATH", strings.Join(keep, string(os.PathListSeparator)))
-	if bin := (&Daemon{}).herdrBinary(""); bin != "" {
+	if bin := (&Daemon{cfg: Config{HarnessSearch: testHarnessSearch(t)}}).herdrBinary(""); bin != "" {
 		t.Fatalf("a herdr is still found: %s", bin)
 	}
 }
