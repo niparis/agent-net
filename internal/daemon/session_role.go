@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/niparis/agent-net/internal/claudetrust"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/toolcatalog"
 )
@@ -138,137 +136,6 @@ func (d *Daemon) applyComposableClaudeRole(in claudeStartInput, spec *claudeBack
 // ctoHookMatcher is the CTO's cto_op tool as Claude Code names it:
 // mcp__<server>__<tool>. The server is the CTO's own MCP server.
 const ctoHookMatcher = "mcp__" + ctoClaudeJobName + "__cto_op"
-
-// startClaudeRole starts, or keeps, the Claude session of a role. It is
-// serialized with CTO mutations by ctoDispatchMu. Only inspecting and
-// publishing runtime state takes cto.mu. Launching Claude, capability checks
-// and waiting for its session file run without it.
-//
-// The launch is startBackground, as for every Claude start. What stays here is
-// the role's runtime record (which job is the CTO, adoption after a daemon
-// restart, crash monitoring), which part B moves into the ordinary session
-// record.
-func (d *Daemon) startClaudeRole(ctx context.Context, role sessionRole, id, model string) error {
-	return d.startClaudeRoleWith(ctx, role, id, model, "")
-}
-
-// startClaudeRoleWith is startClaudeRole with a first prompt. A start with a
-// prompt always launches: an adopted job would never get the prompt.
-func (d *Daemon) startClaudeRoleWith(ctx context.Context, role sessionRole, id, model, first string) error {
-	d.setClaudeCTORestarted(false)
-	start := func(id string) error {
-		err := d.startClaudeRoleOnce(ctx, role, id, model, first)
-		var failure *claudeJobFailure
-		if errors.As(err, &failure) && failure.ended {
-			d.Logf("cto.crash harness=claude reason=startup_job_failed detail=%q", failure.detail)
-		}
-		return err
-	}
-	err := start(id)
-	var failure *claudeJobFailure
-	if id == "" || !errors.As(err, &failure) || !failure.recoverable {
-		return err
-	}
-	if err = start(""); err != nil {
-		return err
-	}
-	d.setClaudeCTORestarted(true)
-	if d.log != nil {
-		d.log.Print(claudeCTORestartNotice)
-	}
-	return nil
-}
-
-func (d *Daemon) startClaudeRoleOnce(ctx context.Context, role sessionRole, id, model, first string) error {
-	dir := d.claudeRoleDir(role)
-	c := &d.claudeCTO
-	var startGen uint64
-	var canAdopt bool
-	for {
-		d.cto.mu.Lock()
-		ref := c.ref
-		root := c.root.Load()
-		cToken, cSession, cModel := c.token, c.sessionID(), c.model
-		startGen = c.gen
-		d.cto.mu.Unlock()
-		canAdopt = ref == "" && first == ""
-		if ref == "" {
-			break
-		}
-		sf, ok := findClaudeCTOBg(d.cfg.ClaudeSessionsDir, dir, ref)
-		tok, alive := "", false
-		if root != nil {
-			tok, alive = procToken(root.pid)
-		}
-		status, _ := claudeCTOJobState(d.cfg.ClaudeSessionsDir, ref)
-		keep := first == "" && ok && !claudeJobEnded(status) && root != nil && alive && tok == cToken && sf.PID == root.pid && cSession == id && cModel == model
-
-		d.cto.mu.Lock()
-		if c.ref != ref || c.root.Load() != root || c.token != cToken || c.sessionID() != cSession || c.model != cModel {
-			d.cto.mu.Unlock()
-			continue
-		}
-		if keep {
-			d.cto.mu.Unlock()
-			return nil
-		}
-		reason := "configuration_change"
-		if !alive || root == nil || tok != cToken || claudeJobEnded(status) {
-			reason = claudeCTOEndReason(status)
-		}
-		stop := d.detachClaudeCTOLocked(reason)
-		startGen = c.gen
-		d.cto.mu.Unlock()
-		// The old job ends before the new one launches, so both never run.
-		stop.run()
-		break
-	}
-	// A daemon restart loses the in-memory job ref, but the private background
-	// session may still be alive. Bind it before launching another copy.
-	if sf, ok := findClaudeCTOBg(d.cfg.ClaudeSessionsDir, dir, ""); canAdopt && ok && func() bool {
-		status, _ := claudeCTOJobState(d.cfg.ClaudeSessionsDir, sf.JobID)
-		return !claudeJobEnded(status)
-	}() && d.bindClaudeCTO(sf, model, id, "adopted", startGen) {
-		return nil
-	}
-	bin, err := d.harnessBinary("claude")
-	if err != nil {
-		return err
-	}
-	if err := d.checkClaudeCTOCapabilities(ctx, bin); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	if err := claudetrust.Set(dir); err != nil {
-		return fmt.Errorf("trust CTO Claude directory: %w", err)
-	}
-	// The launch options come from the CTO's roleSpec (decision 0203). It is
-	// built here, at the launch, because its prompt reads the gateway.
-	in := d.ctoClaudeStartInput(ctx)
-	in.Resume, in.Model, in.FirstMessage, in.NonOwnerFirstMessage = id, model, first, first != ""
-	spec := d.claudeStartSpec(ctx, in)
-	c.starting.Store(true)
-	defer c.starting.Store(false)
-	// The launch is bounded like every start. The old private path bounded only
-	// the wait for the session file, so a slow first launch of Claude's service
-	// is allowed the same time as for any other session.
-	launch, cancel := context.WithTimeout(ctx, d.workerSettings("").StartTimeout)
-	defer cancel()
-	sf, err := d.startBackground(launch, bin, dir, spec, "", nil, nil)
-	if err != nil {
-		var failure *claudeJobFailure
-		if errors.As(err, &failure) || strings.Contains(err.Error(), "does not trust") {
-			return err
-		}
-		return fmt.Errorf("start CTO Claude: %w", err)
-	}
-	if !d.bindClaudeCTO(sf, model, id, "started", startGen) {
-		return errors.New("CTO Claude session did not start: its process is gone")
-	}
-	return nil
-}
 
 // startOpenCodeRole starts, or keeps, the private OpenCode server of a role.
 // The caller must not hold cto.mu: spawning and polling run without the lock,

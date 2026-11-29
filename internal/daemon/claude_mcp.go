@@ -356,7 +356,7 @@ func (e *claudeMCPApprovalError) Error() string {
 // claudeJobMCPBlock reads the job state and returns the approval error when the
 // job is blocked on the MCP approval prompt.
 func (d *Daemon) claudeJobMCPBlock(jobID, path string) *claudeMCPApprovalError {
-	state, detail := claudeCTOJobState(d.cfg.ClaudeSessionsDir, jobID)
+	state, detail := claudeBgJobState(d.cfg.ClaudeSessionsDir, jobID)
 	if state != "blocked" || !claudeMCPApprovalDetail(detail) {
 		return nil
 	}

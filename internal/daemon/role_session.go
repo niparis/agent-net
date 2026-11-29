@@ -2,11 +2,16 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/niparis/agent-net/internal/claudetrust"
@@ -302,4 +307,429 @@ func (d *Daemon) waitRoleStarted(ctx context.Context, label string, r protocol.S
 		}
 		r = next
 	}
+}
+
+// A role can keep its Claude session as a private background job that the
+// daemon owns, rather than as an owner session the gateway lists (decision
+// 0203, part 2C.6). The CTO is that role: its job is the root of the process
+// tree cto-mcp admits (isCTOPeer), so the daemon must know its PID and process
+// token. The engine below starts, keeps, adopts, binds and stops such a job for
+// any claudeRoleJob, with no branch on the role's name. The launch itself is
+// launchLocalRoleClaude in session_start.go.
+
+// claudeRoleRuntime is the runtime record of a role's private Claude job. Its
+// fields are guarded by the lock its claudeRoleJob names (cto.mu for the CTO).
+// The process root and the starting flag are atomic. capMu guards the
+// capability cache and the probes in flight. No probe runs while capMu is held.
+type claudeRoleRuntime struct {
+	root         atomic.Pointer[claudeRoleRoot]
+	starting     atomic.Bool
+	capMu        sync.Mutex
+	gen          uint64
+	token        string
+	ref, model   string
+	session      atomic.Pointer[string]
+	capabilities map[string]claudeRoleCapability
+	// capProbing has one entry per binary whose probe is running. The callers
+	// that arrive meanwhile wait for it, so a binary is probed once at a time.
+	capProbing map[string]chan struct{}
+	restarted  bool
+	// stopping holds the jobs whose stop runs outside the lock. Their process
+	// and session file live until `claude stop` returns, and an adoption must
+	// not bind them again in that time.
+	stopping map[string]bool
+}
+
+func (c *claudeRoleRuntime) setSession(id string) { c.session.Store(&id) }
+
+func (c *claudeRoleRuntime) sessionID() string {
+	if id := c.session.Load(); id != nil {
+		return *id
+	}
+	return ""
+}
+
+type claudeRoleCapability struct {
+	mtime time.Time
+	err   error
+}
+
+// claudeRoleRoot is the process that roots a role's Claude job. The token
+// tells a reused PID from the process that was bound.
+type claudeRoleRoot struct {
+	pid   int
+	token string
+}
+
+// claudeRoleJob is a role whose Claude session runs as a private background
+// job. Everything but Spec is fixed: Spec builds the launch options, and it
+// may read the gateway, so the engine calls it only for a launch.
+type claudeRoleJob struct {
+	// Name is the background job's name. It marks the role's job, so a job of
+	// that name in Dir is the one to adopt after a daemon restart.
+	Name string
+	// Dir is the private folder the job runs in. Its transcript lives there,
+	// so it must not change.
+	Dir string
+	// Skills is the graph node the launch takes its skills from.
+	Skills skillNode
+	// Label names the job in errors, such as "CTO Claude".
+	Label string
+	// LogPrefix starts the job's log lines, such as "cto".
+	LogPrefix string
+	// RestartNotice is logged and shown when Claude Code closed the old
+	// conversation and the engine started a new one.
+	RestartNotice string
+	Spec          func(context.Context) roleSpec
+	State         *claudeRoleRuntime
+	Mu            *sync.Mutex
+	// Changed runs after a bind and after a stop, without the lock.
+	Changed func()
+	// Monitor starts the crash watch of a bound job. It must not block.
+	Monitor func(ref string, pid int, token string)
+}
+
+// startInput is the job's Claude start: the launch options of spec, under
+// the job's name, with the job's skills.
+func (j claudeRoleJob) startInput(spec roleSpec) claudeStartInput {
+	in := spec.claudeStartInput()
+	in.Name, in.Skills = j.Name, j.Skills
+	return in
+}
+
+func (j claudeRoleJob) changed() {
+	if j.Changed != nil {
+		j.Changed()
+	}
+}
+
+// isJob says whether ref is the job bound as the role's session.
+func (j claudeRoleJob) isJob(ref string) bool {
+	if ref == "" {
+		return false
+	}
+	j.Mu.Lock()
+	defer j.Mu.Unlock()
+	return ref == j.State.ref
+}
+
+// releaseLocked forgets the role's job without ending it. The caller holds
+// j.Mu.
+func (j claudeRoleJob) releaseLocked() {
+	c := j.State
+	c.root.Store(nil)
+	c.ref, c.model, c.token = "", "", ""
+	c.setSession("")
+}
+
+func (j claudeRoleJob) setRestarted(v bool) {
+	j.Mu.Lock()
+	j.State.restarted = v
+	j.Mu.Unlock()
+}
+
+// startRoleClaude starts, or keeps, the Claude job of a role, resuming
+// conversation resume with model. first is a first prompt: a start with one
+// always launches, since an adopted job would never get it, and the prompt
+// is not the owner's words. When Claude Code refuses to resume the
+// conversation, the engine starts a new one and records the restart.
+//
+// Only inspecting and publishing the runtime record takes j.Mu. Launching
+// Claude, capability checks and waiting for its session file run without it.
+func (d *Daemon) startRoleClaude(ctx context.Context, j claudeRoleJob, resume, model, first string) error {
+	j.setRestarted(false)
+	start := func(resume string) error {
+		err := d.startRoleClaudeOnce(ctx, j, resume, model, first)
+		var failure *claudeJobFailure
+		if errors.As(err, &failure) && failure.ended {
+			d.Logf("%s.crash harness=claude reason=startup_job_failed detail=%q", j.LogPrefix, failure.detail)
+		}
+		return err
+	}
+	err := start(resume)
+	var failure *claudeJobFailure
+	if resume == "" || !errors.As(err, &failure) || !failure.recoverable {
+		return err
+	}
+	if err = start(""); err != nil {
+		return err
+	}
+	j.setRestarted(true)
+	if d.log != nil && j.RestartNotice != "" {
+		d.log.Print(j.RestartNotice)
+	}
+	return nil
+}
+
+func (d *Daemon) startRoleClaudeOnce(ctx context.Context, j claudeRoleJob, resume, model, first string) error {
+	c := j.State
+	var startGen uint64
+	var canAdopt bool
+	for {
+		j.Mu.Lock()
+		ref := c.ref
+		root := c.root.Load()
+		cToken, cSession, cModel := c.token, c.sessionID(), c.model
+		startGen = c.gen
+		j.Mu.Unlock()
+		canAdopt = ref == "" && first == ""
+		if ref == "" {
+			break
+		}
+		sf, ok := findRoleClaudeBg(d.cfg.ClaudeSessionsDir, j.Dir, j.Name, ref)
+		tok, alive := "", false
+		if root != nil {
+			tok, alive = procToken(root.pid)
+		}
+		status, _ := claudeBgJobState(d.cfg.ClaudeSessionsDir, ref)
+		keep := first == "" && ok && !claudeJobEnded(status) && root != nil && alive && tok == cToken && sf.PID == root.pid && cSession == resume && cModel == model
+
+		j.Mu.Lock()
+		if c.ref != ref || c.root.Load() != root || c.token != cToken || c.sessionID() != cSession || c.model != cModel {
+			j.Mu.Unlock()
+			continue
+		}
+		if keep {
+			j.Mu.Unlock()
+			return nil
+		}
+		reason := "configuration_change"
+		if !alive || root == nil || tok != cToken || claudeJobEnded(status) {
+			reason = claudeCTOEndReason(status)
+		}
+		stop := d.detachRoleClaudeLocked(j, reason)
+		startGen = c.gen
+		j.Mu.Unlock()
+		// The old job ends before the new one launches, so both never run.
+		stop.run()
+		break
+	}
+	// A daemon restart loses the in-memory job ref, but the private background
+	// session may still be alive. Bind it before launching another copy.
+	if sf, ok := findRoleClaudeBg(d.cfg.ClaudeSessionsDir, j.Dir, j.Name, ""); canAdopt && ok && func() bool {
+		status, _ := claudeBgJobState(d.cfg.ClaudeSessionsDir, sf.JobID)
+		return !claudeJobEnded(status)
+	}() && d.bindRoleClaude(j, sf, model, resume, "adopted", startGen) {
+		return nil
+	}
+	sf, err := d.launchLocalRoleClaude(withLocalRoleLaunch(ctx), j, resume, model, first)
+	if err != nil {
+		return err
+	}
+	if !d.bindRoleClaude(j, sf, model, resume, "started", startGen) {
+		return fmt.Errorf("%s session did not start: its process is gone", j.Label)
+	}
+	return nil
+}
+
+// bindRoleClaude records sf as the role's job when the record is still at
+// generation gen. A job that a stop is ending is never bound. A started job
+// that lost the race to a stop is ended, so it does not run unbound.
+func (d *Daemon) bindRoleClaude(j claudeRoleJob, sf claudeSessionFile, model, resume, mode string, gen uint64) bool {
+	token, alive := procToken(sf.PID)
+	if !alive {
+		return false
+	}
+	c := j.State
+	j.Mu.Lock()
+	if c.stopping[sf.JobID] {
+		// A stop outside the lock is ending this job and its process.
+		j.Mu.Unlock()
+		return false
+	}
+	if c.gen != gen {
+		j.Mu.Unlock()
+		(claudeLauncher{}).stopID(d, sf.JobID)
+		_ = syscall.Kill(sf.PID, syscall.SIGKILL)
+		return false
+	}
+	if mode == "adopted" && c.root.Load() != nil {
+		j.Mu.Unlock()
+		return true
+	}
+	c.ref, c.model, c.token = sf.JobID, model, token
+	c.setSession(sf.SessionID)
+	c.root.Store(&claudeRoleRoot{pid: sf.PID, token: token})
+	j.Mu.Unlock()
+	d.Logf("%s.start harness=claude mode=%s", j.LogPrefix, mode)
+	j.changed()
+	if j.Monitor != nil {
+		j.Monitor(sf.JobID, sf.PID, token)
+	}
+	if resume != "" && resume != sf.SessionID && d.log != nil {
+		d.log.Printf("%s resumed as a copy: %s -> %s", j.Label, resume, sf.SessionID)
+	}
+	return true
+}
+
+// adoptRoleClaude binds a live job of the role that a daemon restart left
+// running, before any MCP child of it asks to connect. model is read only when
+// there is a job to bind.
+func (d *Daemon) adoptRoleClaude(j claudeRoleJob, model func() (string, bool)) bool {
+	if j.State.starting.Load() {
+		return false
+	}
+	j.Mu.Lock()
+	bound := j.State.root.Load() != nil
+	gen := j.State.gen
+	j.Mu.Unlock()
+	if bound {
+		return false
+	}
+	sf, ok := findRoleClaudeBg(d.cfg.ClaudeSessionsDir, j.Dir, j.Name, "")
+	if !ok {
+		return false
+	}
+	status, _ := claudeBgJobState(d.cfg.ClaudeSessionsDir, sf.JobID)
+	if claudeJobEnded(status) {
+		return false
+	}
+	m, ok := model()
+	if !ok {
+		return false
+	}
+	return d.bindRoleClaude(j, sf, m, "", "adopted", gen)
+}
+
+// detachRoleClaudeLocked forgets the role's job under j.Mu and returns the
+// rest of its stop: `claude stop` and the kill, which call other processes and
+// run after j.Mu is released (B12). The generation changes at once, so a start
+// or a write back that began before the stop drops its result.
+func (d *Daemon) detachRoleClaudeLocked(j claudeRoleJob, reason string) ctoStop {
+	c := j.State
+	c.gen++
+	root := c.root.Load()
+	ref := c.ref
+	j.releaseLocked()
+	if ref == "" && root == nil {
+		return nil
+	}
+	if ref != "" {
+		if c.stopping == nil {
+			c.stopping = map[string]bool{}
+		}
+		c.stopping[ref] = true
+	}
+	return ctoStop{func() {
+		if ref != "" && reason == "crash" {
+			state, detail := claudeBgJobState(d.cfg.ClaudeSessionsDir, ref)
+			d.Logf("%s.crash harness=claude reason=job_ended state=%q detail=%q", j.LogPrefix, claudeCTOErrorOutput([]byte(state)), detail)
+		}
+		(claudeLauncher{}).stopID(d, ref)
+		if root != nil {
+			token, alive := procToken(root.pid)
+			if alive && token == root.token {
+				pgid, err := syscall.Getpgid(root.pid)
+				if err == nil && pgid == root.pid {
+					_ = syscall.Kill(-root.pid, syscall.SIGKILL)
+				} else {
+					_ = syscall.Kill(root.pid, syscall.SIGKILL)
+				}
+			}
+		}
+		if ref == "" {
+			return
+		}
+		j.Mu.Lock()
+		delete(c.stopping, ref)
+		j.Mu.Unlock()
+		d.Logf("%s.stop harness=claude reason=%s", j.LogPrefix, reason)
+		j.changed()
+	}}
+}
+
+// stopRoleClaude stops the role's job. The caller does not hold j.Mu.
+func (d *Daemon) stopRoleClaude(j claudeRoleJob, reason string) {
+	j.Mu.Lock()
+	stop := d.detachRoleClaudeLocked(j, reason)
+	j.Mu.Unlock()
+	stop.run()
+}
+
+func sameRoleDir(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if real, err := filepath.EvalSymlinks(a); err == nil {
+		a = real
+	}
+	if real, err := filepath.EvalSymlinks(b); err == nil {
+		b = real
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+// findRoleClaudeBg finds only a live background job named name that runs in
+// the role's private folder dir. The PID file name must match the session's
+// PID. An empty ref allows adoption of any matching live job after a daemon
+// restart.
+func findRoleClaudeBg(sessions, dir, name, ref string) (claudeSessionFile, bool) {
+	entries, err := os.ReadDir(sessions)
+	if err != nil {
+		return claudeSessionFile{}, false
+	}
+	for _, entry := range entries {
+		raw, err := os.ReadFile(filepath.Join(sessions, entry.Name()))
+		if err != nil {
+			continue
+		}
+		var sf struct {
+			claudeSessionFile
+			Cwd  string `json:"cwd"`
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(raw, &sf) != nil || sf.PID <= 1 || entry.Name() != strconv.Itoa(sf.PID)+".json" || sf.SessionID == "" || sf.Kind != "bg" || (sf.JobID == "" || (ref != "" && sf.JobID != ref)) || sf.Name != name || !sameRoleDir(sf.Cwd, dir) {
+			continue
+		}
+		if _, alive := procToken(sf.PID); alive {
+			return sf.claudeSessionFile, true
+		}
+	}
+	return claudeSessionFile{}, false
+}
+
+// claudeBgJobState reads a background job's state and detail. Terminal
+// failure states are authoritative: a session file can appear before a resume
+// fails. Claude Code writes {"state": ..., "detail": ...}; older builds used
+// status and error, so both are read.
+func claudeBgJobState(sessions, ref string) (string, string) {
+	if filepath.Base(ref) != ref {
+		return "", ""
+	}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(sessions), "jobs", ref, "state.json"))
+	if err != nil {
+		return "", ""
+	}
+	var state struct {
+		State  string          `json:"state"`
+		Detail json.RawMessage `json:"detail"`
+		Status string          `json:"status"`
+		Error  json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(raw, &state) != nil {
+		return "", ""
+	}
+	status := state.State
+	if status == "" {
+		status = state.Status
+	}
+	detail := strings.Trim(string(state.Detail), `"`)
+	if detail == "" || detail == "null" {
+		detail = strings.Trim(string(state.Error), `"`)
+	}
+	if detail == "" || detail == "null" {
+		detail = status
+	}
+	return strings.ToLower(status), claudeCTOErrorOutput([]byte(detail))
+}
+
+// claudeJobEnded reports a job state that means the background job is gone.
+// A live job can be done between turns. For that and unknown states, the
+// process check decides whether it is still alive.
+func claudeJobEnded(state string) bool {
+	switch state {
+	case "failed", "crashed", "killed", "stopped":
+		return true
+	}
+	return false
 }

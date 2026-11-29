@@ -469,7 +469,7 @@ type Daemon struct {
 	herdrOwnNotePID  int    // the server process the owner was told about
 	signIn           signInState
 	cto              ctoRuntime
-	claudeCTO        claudeCTOState
+	claudeCTO        claudeRoleRuntime
 	codexCTO         codexCTOState
 	ctoTranscript    ctoTranscriptCache // the parsed CTO transcript, for the owner timeline
 	layoutMu         sync.Mutex
@@ -920,7 +920,7 @@ func (d *Daemon) Stop() {
 	runningCTO := d.ctoRestartHarnessLocked()
 	// The CTO's Claude job outlives the daemon: an upgrade restarts the daemon
 	// often, and killing the job lost the owner's CTO conversation. The next
-	// daemon adopts the running job again (startClaudeRole).
+	// daemon adopts the running job again (startRoleClaude).
 	var stop ctoStop
 	if d.cfg.testStopCTOOnExit {
 		stop = d.detachClaudeCTOLocked("daemon_shutdown")
@@ -1009,7 +1009,7 @@ func (d *Daemon) SetSessions(harness string, infos []protocol.SessionInfo) {
 		privateDir := filepath.Join(d.cfg.StateDir, "cto", "claude")
 		kept := infos[:0]
 		for _, in := range infos {
-			if !sameCTODir(in.Cwd, privateDir) {
+			if !sameRoleDir(in.Cwd, privateDir) {
 				kept = append(kept, in)
 			}
 		}

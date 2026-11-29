@@ -30,7 +30,7 @@ func (d *Daemon) ctoRunning() bool {
 		return false
 	}
 	token, alive := procToken(root.pid)
-	state, _ := claudeCTOJobState(d.cfg.ClaudeSessionsDir, ref)
+	state, _ := claudeBgJobState(d.cfg.ClaudeSessionsDir, ref)
 	return alive && token == root.token && !claudeJobEnded(state)
 }
 
@@ -135,7 +135,7 @@ func (d *Daemon) monitorClaudeCTO(ctx context.Context, ref string, pid int, toke
 				return
 			}
 			actual, alive := procToken(pid)
-			state, _ := claudeCTOJobState(d.cfg.ClaudeSessionsDir, ref)
+			state, _ := claudeBgJobState(d.cfg.ClaudeSessionsDir, ref)
 			if !alive || actual != token || claudeJobEnded(state) {
 				var stop ctoStop
 				d.cto.mu.Lock()

@@ -2,10 +2,11 @@
 
 Date: 2026-11-29
 
-Status: in progress. Parts 2C.1 to 2C.5 are in. The chief runs on the shared
+Status: in progress. Parts 2C.1 to 2C.6 are in. The chief runs on the shared
 engine. The CTO's launch options and its harness-switch handover come from its
-roleSpec and the shared helpers. Its Claude, Codex and OpenCode runtimes still
-start in their own files. Parts 2C.6 to 2C.8 move them. See "Parts" below.
+roleSpec and the shared helpers. Its Claude runtime runs on the shared engine.
+Its Codex and OpenCode runtimes still start in their own files. Parts 2C.7 and
+2C.8 move them. See "Parts" below.
 
 The owner asked that the CTO and the chief of staff run on the same session
 machinery. They should differ only in what MCP tools they have access to and in
@@ -116,11 +117,41 @@ the CTO's runtimes. Option B moves the runtimes in four more parts (2C.5 to
   `cto_runtime.go`, `cto_claude.go`, `cto_codex.go` and `session_role.go`. So
   the CTO and the chief do not yet run through the same engine.
 
-### Part 2C.6 - CTO Claude runtime on `role_session.go` and `session_start.go` (open)
+### Part 2C.6 - CTO Claude runtime on `role_session.go` and `session_start.go` (done)
 
-- The CTO's Claude start, resume and wake go through `ensureRoleSession` and
-  `session_start.go`, as the chief's do.
-- `cto_claude.go` and the Claude branch of `cto_runtime.go` are removed.
+- A role can keep its Claude session as a private background job that the
+  daemon owns. `role_session.go` has the engine for it: `claudeRoleJob` (the
+  job's name, folder, skills, labels, runtime record and lock, with a `Spec`
+  that gives the role's `roleSpec`), `startRoleClaude` (start, keep, adopt and
+  the retry with a new conversation when Claude Code refuses the resume),
+  `bindRoleClaude`, `adoptRoleClaude`, `detachRoleClaudeLocked` and
+  `stopRoleClaude`. No step branches on a role's name.
+- The launch is `launchLocalRoleClaude` in `session_start.go`. It refuses a
+  caller that is not the local role engine, checks the role options with
+  `validateRoleStartOptions`, checks the Claude binary, makes and trusts the
+  folder, and starts the job with `claudeStartSpec` and `startBackground`.
+- The CTO's Claude is `ctoClaudeJob()`: `ctoRoleSpec`, the `agent-net-cto`
+  job in `<state>/cto/claude`, and the `d.claudeCTO` record under `cto.mu`.
+  `claudeCTOSend`, the Claude branch of `ctoEnter` and the restart after an
+  unconfirmed delivery all call `startRoleClaude` with it.
+  `startClaudeRole`, `startClaudeRoleWith` and `startClaudeRoleOnce` are gone,
+  and `TestNoPrivateCTOLauncher` keeps them out.
+- Unchanged: the folder, the process-tree check of `cto-mcp` (`isCTOPeer` and
+  the starting flag), `IsClaudeCTOJob`, adoption after a daemon restart, the
+  restart notice, the delivery restart's first prompt that is not the owner's
+  words, the transcript the timeline reads, and the herdr attach plan
+  (decision 0046). No lock is held across a call to another process.
+- Not as first planned: the CTO's Claude does not start through
+  `ensureRoleSession`. That path starts an owner session that the gateway
+  lists, and the CTO's Claude must stay a private job whose process the daemon
+  knows, so `cto-mcp` can admit only its tree. `cto_claude.go` stays, slimmed
+  to the CTO's sends, frames, new conversation, events and transcript. The
+  Claude branch of `ctoEnter` stays for the attach plan.
+- Tests that hold this part: `TestRoleSessionClaudeJobLifecycle` (a role that
+  is not the CTO starts, keeps, adopts, falls back to a new conversation and
+  stops on the engine, and is never a CTO peer),
+  `TestRoleSessionClaudeJobLaunchIsLocalOnly`, `TestCTOClaudeJobIsTheCTORoleSpec`
+  and `TestNoPrivateCTOLauncher`.
 
 ### Part 2C.7 - CTO Codex and OpenCode runtimes and `selectedCTOHarness` (open)
 

@@ -258,7 +258,7 @@ func TestClaudeJobFileBlockDoesNotBlockOtherHarnessOrStop(t *testing.T) {
 	d.claudeCTO.ref = "job_block"
 	d.claudeCTO.token = tok
 	d.claudeCTO.setSession("ses_block")
-	d.claudeCTO.root.Store(&claudeCTORoot{pid: child.Process.Pid, token: tok})
+	d.claudeCTO.root.Store(&claudeRoleRoot{pid: child.Process.Pid, token: tok})
 	d.cto.mu.Unlock()
 	t.Cleanup(func() {
 		d.cto.mu.Lock()

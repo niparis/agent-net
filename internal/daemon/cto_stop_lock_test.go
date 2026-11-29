@@ -94,7 +94,7 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 	d.cto.mu.Lock()
 	d.claudeCTO.ref, d.claudeCTO.model, d.claudeCTO.token = "job_hung", "fixture-model", token
 	d.claudeCTO.setSession("ses_hung")
-	d.claudeCTO.root.Store(&claudeCTORoot{pid: f.child.Process.Pid, token: token})
+	d.claudeCTO.root.Store(&claudeRoleRoot{pid: f.child.Process.Pid, token: token})
 	d.cto.mu.Unlock()
 	return f
 }

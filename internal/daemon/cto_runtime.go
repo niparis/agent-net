@@ -403,7 +403,7 @@ func (d *Daemon) ctoEnterOnce(ctx context.Context, trigger string) (plan protoco
 		if e != nil {
 			return plan, e
 		}
-		if e = d.startClaudeRole(ctx, roleCTO, id, model); e != nil {
+		if e = d.startRoleClaude(ctx, d.ctoClaudeJob(), id, model, ""); e != nil {
 			return plan, e
 		}
 		d.cto.mu.Lock()

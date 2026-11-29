@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -1098,4 +1100,141 @@ func (d *Daemon) notifyRequesterStartFailed(requester string, r protocol.Started
 	if err != nil {
 		d.Logf("session start %s: requester was not told of failure: %v", r.ID, err)
 	}
+}
+
+// launchLocalRoleClaude launches the private Claude job of a role through
+// startBackground, as every Claude start does. Only the local daemon's role
+// engine may call it: the launch carries the role's MCP profile, full power,
+// skills and prompt, which validateRoleStartOptions keeps from every other
+// caller.
+func (d *Daemon) launchLocalRoleClaude(ctx context.Context, j claudeRoleJob, resume, model, first string) (claudeSessionFile, error) {
+	if !isLocalRoleLaunch(ctx) {
+		return claudeSessionFile{}, fmt.Errorf("%s is reserved for local daemon role launches", j.Label)
+	}
+	bin, err := d.harnessBinary("claude")
+	if err != nil {
+		return claudeSessionFile{}, err
+	}
+	if err := d.checkRoleClaudeCapabilities(ctx, j, bin); err != nil {
+		return claudeSessionFile{}, err
+	}
+	if err := os.MkdirAll(j.Dir, 0700); err != nil {
+		return claudeSessionFile{}, err
+	}
+	if err := claudetrust.Set(j.Dir); err != nil {
+		return claudeSessionFile{}, fmt.Errorf("trust %s directory: %w", j.Label, err)
+	}
+	// The spec is built after the cheap checks, since its prompt may read the
+	// gateway.
+	spec := j.Spec(ctx)
+	if err := validateRoleStartOptions(ctx, protocol.SessionStartRequest{
+		MCPProfile:    string(spec.MCPProfile),
+		FullPower:     spec.FullPower,
+		RoleSkills:    spec.Skills,
+		InitialPrompt: spec.InitialPrompt,
+	}); err != nil {
+		return claudeSessionFile{}, err
+	}
+	in := j.startInput(spec)
+	in.Resume, in.Model, in.FirstMessage, in.NonOwnerFirstMessage = resume, model, first, first != ""
+	launchSpec := d.claudeStartSpec(ctx, in)
+	// starting tells the cto-mcp check that a child may connect before
+	// startBackground returns the job's PID.
+	j.State.starting.Store(true)
+	defer j.State.starting.Store(false)
+	// The launch is bounded like every start, so a slow first launch of
+	// Claude's service is allowed the same time as for any other session.
+	launch, cancel := context.WithTimeout(ctx, d.workerSettings("").StartTimeout)
+	defer cancel()
+	sf, err := d.startBackground(launch, bin, j.Dir, launchSpec, "", nil, nil)
+	if err != nil {
+		var failure *claudeJobFailure
+		if errors.As(err, &failure) || strings.Contains(err.Error(), "does not trust") {
+			return claudeSessionFile{}, err
+		}
+		return claudeSessionFile{}, fmt.Errorf("start %s: %w", j.Label, err)
+	}
+	return sf, nil
+}
+
+var claudeVersionPattern = regexp.MustCompile(`\b[0-9]+\.[0-9]+\.[0-9]+\b`)
+
+// checkRoleClaudeCapabilities returns an error when the Claude binary lacks a
+// flag a role's private job needs. The result is cached per binary and
+// modification time. One probe runs per binary at a time: a caller that
+// arrives meanwhile waits for it. The lock is not held while a probe runs
+// (B12).
+func (d *Daemon) checkRoleClaudeCapabilities(ctx context.Context, j claudeRoleJob, bin string) error {
+	c := j.State
+	info, err := os.Stat(bin)
+	if err != nil {
+		return fmt.Errorf("check Claude Code: %w", err)
+	}
+	for {
+		c.capMu.Lock()
+		if cached, ok := c.capabilities[bin]; ok && cached.mtime.Equal(info.ModTime()) {
+			c.capMu.Unlock()
+			return cached.err
+		}
+		if probing, ok := c.capProbing[bin]; ok {
+			c.capMu.Unlock()
+			select {
+			case <-probing:
+				continue
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		if c.capProbing == nil {
+			c.capProbing = make(map[string]chan struct{})
+		}
+		done := make(chan struct{})
+		c.capProbing[bin] = done
+		c.capMu.Unlock()
+
+		cacheable, result := d.probeRoleClaude(ctx, j.Label, bin)
+
+		c.capMu.Lock()
+		delete(c.capProbing, bin)
+		if cacheable {
+			if c.capabilities == nil {
+				c.capabilities = make(map[string]claudeRoleCapability)
+			}
+			c.capabilities[bin] = claudeRoleCapability{mtime: info.ModTime(), err: result}
+		}
+		c.capMu.Unlock()
+		close(done)
+		return result
+	}
+}
+
+// probeRoleClaude runs the help and version commands of bin and checks its
+// help for the flags a role's job needs. It reports cacheable false when a
+// command could not run, so the next caller probes again.
+func (d *Daemon) probeRoleClaude(ctx context.Context, label, bin string) (cacheable bool, result error) {
+	help, err := exec.CommandContext(ctx, bin, "--help").CombinedOutput()
+	if err != nil {
+		return false, fmt.Errorf("check Claude Code help: %w", err)
+	}
+	version, versionErr := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
+	v := claudeVersionPattern.FindString(string(version))
+	if versionErr != nil || v == "" {
+		v = "(unknown)"
+	}
+	if d.log != nil {
+		d.log.Printf("%s Code version: %s", label, v)
+	}
+	for _, flag := range []string{"--strict-mcp-config"} {
+		present := false
+		for _, word := range strings.Fields(string(help)) {
+			if strings.TrimSuffix(word, ",") == flag {
+				present = true
+				break
+			}
+		}
+		if !present {
+			return true, fmt.Errorf("%s: required capability %s is missing from --help; run `claude update`", label, flag)
+		}
+	}
+	return true, nil
 }

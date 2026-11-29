@@ -433,7 +433,7 @@ func TestClaudeCTODeliveryRestartFirstMessageIsNotOwnerWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	const delivered = "use a codex worker for this"
-	if err := c.d.startClaudeRoleWith(context.Background(), roleCTO, "cto-delivery-native", "", delivered); err != nil {
+	if err := c.d.startRoleClaude(context.Background(), c.d.ctoClaudeJob(), "cto-delivery-native", "", delivered); err != nil {
 		t.Fatal(err)
 	}
 	c.d.cto.mu.Lock()
