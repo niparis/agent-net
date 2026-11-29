@@ -62,7 +62,7 @@ func workersOwnerPicker(profiles []protocol.WorkerProfile) protocol.PickerAnalys
 		key := workerModelLabel(p.Selection())
 		cells := make([]protocol.PickerCell, 0, len(protocol.DifficultyLevels))
 		for level := range protocol.DifficultyLevels {
-			cells = append(cells, protocol.PickerCell{Score: .70 + .02*float64(i) + .01*float64(level), Lo: .6, Hi: .8, N: 4 + i})
+			cells = append(cells, protocol.PickerCell{Score: .70 + float64(.02*float64(i)) + float64(.01*float64(level)), Lo: .6, Hi: .8, N: 4 + i})
 		}
 		models = append(models, protocol.PickerModelRow{Key: key, Display: key, Cells: cells})
 	}
@@ -292,7 +292,7 @@ func TestWorkersPanelLevelCellsShowQualityScores(t *testing.T) {
 			t.Fatalf("no D range for %s", level)
 		}
 		buckets = append(buckets, protocol.PickerBucketRow{Index: i, Lo: lo, Hi: hi, Mean: .5, N: 7})
-		cells = append(cells, protocol.PickerCell{Score: .86 - .02*float64(i), Lo: .8, Hi: .9, N: 7})
+		cells = append(cells, protocol.PickerCell{Score: .86 - float64(.02*float64(i)), Lo: .8, Hi: .9, N: 7})
 	}
 	m.picker = protocol.PickerAnalysis{
 		Buckets: buckets,
@@ -305,7 +305,7 @@ func TestWorkersPanelLevelCellsShowQualityScores(t *testing.T) {
 		t.Fatalf("no row for gpt-6.1-sol:medium:\n%s", view)
 	}
 	for i := range protocol.DifficultyLevels {
-		want := fmt.Sprintf("%.2f", .86-.02*float64(i))
+		want := fmt.Sprintf("%.2f", .86-float64(.02*float64(i)))
 		if !strings.Contains(row, want) {
 			t.Errorf("level %d: the row has no score %s: %q", i, want, row)
 		}

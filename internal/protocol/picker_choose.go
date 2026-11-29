@@ -215,7 +215,7 @@ func PickerExpectedCosts(entries []*PickerCost, table *PickerTable, bucket int, 
 		if c.N < set.UncertainN {
 			e.Pass = c.Lo
 		}
-		e.Expected = e.Cost + (1-e.Pass)*e.Rescue
+		e.Expected = e.Cost + float64((1-e.Pass)*e.Rescue)
 		e.Rank = e.Expected * math.Exp(options.Alpha*(options.BestQuality-e.Quality))
 		e.MeetsFloor = e.Pass >= options.CleanFloor
 	}
@@ -288,7 +288,7 @@ func pickOrderByCells(candidates []WorkerModelCandidate, level string, scores []
 		// out of the contest; the pace of the others is the tightest window.
 		room, note, measured, blocked := QuotaRoomForProvider(quotas, provider, c.Model)
 		if measured {
-			room -= 5 * float64(running[provider])
+			room -= float64(5 * float64(running[provider]))
 		}
 		key := PickerModelKey(c.Harness, c.Model)
 		e := &pickerEntry{c: c, key: key, cell: table.Cell(key, bucket), quotaNote: note, room: room, measured: measured, blocked: blocked}

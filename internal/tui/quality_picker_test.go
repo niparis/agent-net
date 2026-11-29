@@ -33,14 +33,14 @@ func pickerFixture() protocol.PickerAnalysis {
 		d := 1 + (float64(i)+.5)/3
 		for j := 0; j < 5; j++ {
 			tasks = append(tasks,
-				protocol.PickerTask{Key: deepseek, D: d, Score: .80 - .03*float64(i)},
-				protocol.PickerTask{Key: terra, D: d, Score: .72 - .045*float64(i)},
+				protocol.PickerTask{Key: deepseek, D: d, Score: .80 - float64(.03*float64(i))},
+				protocol.PickerTask{Key: terra, D: d, Score: .72 - float64(.045*float64(i))},
 			)
 		}
 		// Sol has a thin record in the easy buckets and none later.
 		if i < 6 {
 			for j := 0; j < 2; j++ {
-				tasks = append(tasks, protocol.PickerTask{Key: sol, D: d, Score: .70 - .05*float64(i)})
+				tasks = append(tasks, protocol.PickerTask{Key: sol, D: d, Score: .70 - float64(.05*float64(i))})
 			}
 		}
 	}
@@ -382,12 +382,12 @@ func ownerShapedPicker() protocol.PickerAnalysis {
 	var tasks []protocol.PickerTask
 	add := func(key string, bucket, n int, score float64) {
 		for i := 0; i < n; i++ {
-			tasks = append(tasks, protocol.PickerTask{Key: key, D: 1 + (float64(bucket)+.5)/3, Score: score - .02*float64(i)})
+			tasks = append(tasks, protocol.PickerTask{Key: key, D: 1 + (float64(bucket)+.5)/3, Score: score - float64(.02*float64(i))})
 		}
 	}
 	for b := 0; b < 4; b++ {
-		add("claude-sonnet-5-5", b, 6, .85-.04*float64(b))
-		add("opencode-go/deepseek-v4.1-flash:high", b, 4, .8-.03*float64(b))
+		add("claude-sonnet-5-5", b, 6, .85-float64(.04*float64(b)))
+		add("opencode-go/deepseek-v4.1-flash:high", b, 4, .8-float64(.03*float64(b)))
 	}
 	add("openai-codex/gpt-6.1-sol:medium", 1, 4, .8)
 	add("gpt-6.1-sol:medium", 2, 5, .7) // the same model under a bare key

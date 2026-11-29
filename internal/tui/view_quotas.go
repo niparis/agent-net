@@ -591,7 +591,7 @@ func quotaColumnWidths(rows []quotaRow, m Model, w int, badge string, anyFloor b
 
 func quotaBar(frac float64, n int, color color.Color) string {
 	n = max(n, 0)
-	filled := min(max(int(frac*float64(n)+0.5), 0), n)
+	filled := min(max(int(float64(frac*float64(n))+0.5), 0), n)
 	if frac > 0 && n > 0 && filled == 0 {
 		filled = 1
 	}

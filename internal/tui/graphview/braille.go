@@ -8,6 +8,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/niparis/agent-net/internal/portmath"
 	"github.com/niparis/agent-net/internal/tui/palette"
 )
 
@@ -68,7 +69,7 @@ func (b Braille) Render(scene Scene, size Size) Output {
 		c.role = role
 	}
 	point := func(p Point) (int, int) {
-		return int(math.Round(p.X * float64(width) * 2)), int(math.Round(p.Y * float64(height) * 4))
+		return int(math.Round(float64(p.X*float64(width)) * 2)), int(math.Round(float64(p.Y*float64(height)) * 4))
 	}
 	type arrow struct {
 		x, y int
@@ -156,10 +157,10 @@ func (b Braille) Render(scene Scene, size Size) Output {
 		role := edgeRole(e)
 		ax, ay := x1-x0, y1-y0
 		if ax != 0 || ay != 0 {
-			angle := math.Atan2(float64(ay)/4, float64(ax)/2)
+			angle := portmath.Atan2(float64(ay)/4, float64(ax)/2)
 			dirs := []rune{'→', '↘', '↓', '↙', '←', '↖', '↑', '↗'}
 			idx := (int(math.Round(angle/(math.Pi/4))) + 8) % 8
-			arrows = append(arrows, arrow{int(math.Round(float64(x0)*0.2+float64(x1)*0.8)) / 2, int(math.Round(float64(y0)*0.2+float64(y1)*0.8)) / 4, dirs[idx], role})
+			arrows = append(arrows, arrow{int(math.Round(float64(float64(x0)*0.2)+float64(float64(x1)*0.8))) / 2, int(math.Round(float64(float64(y0)*0.2)+float64(float64(y1)*0.8))) / 4, dirs[idx], role})
 		}
 		dx := abs(x1 - x0)
 		dy := -abs(y1 - y0)
@@ -454,7 +455,7 @@ func (b Braille) Render(scene Scene, size Size) Output {
 			role, trailRole = "voice", "voice"
 		}
 		for _, p := range c.Trail {
-			dot(int(p.X*float64(width)*2), int(p.Y*float64(height)*4), trailRole)
+			dot(int(float64(p.X*float64(width))*2), int(float64(p.Y*float64(height))*4), trailRole)
 		}
 		cx, cy := int(c.Position.X*float64(width)), int(c.Position.Y*float64(height))
 		if !put(cx, cy, '•', role) {

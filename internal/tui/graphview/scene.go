@@ -1,6 +1,7 @@
 package graphview
 
 import (
+	"github.com/niparis/agent-net/internal/portmath"
 	"github.com/niparis/agent-net/internal/protocol"
 	"math"
 	"sort"
@@ -126,7 +127,7 @@ func BuildScene(s State, viewport Viewport) Scene {
 		if sy == 0 {
 			sy = 1
 		}
-		return Point{0.5 + (p.X-cam.Center.X)*cam.Zoom*2*sx/viewport.Width, 0.5 + (p.Y-cam.Center.Y)*cam.Zoom*sy/viewport.Height}
+		return Point{0.5 + float64(float64((p.X-cam.Center.X)*cam.Zoom)*2*sx/viewport.Width), 0.5 + float64((p.Y-cam.Center.Y)*cam.Zoom*sy/viewport.Height)}
 	}
 	// Screen-pinned markers have world positions only to share projection with
 	// edges and traffic. They do not participate in layout or fitting.
@@ -138,7 +139,7 @@ func BuildScene(s State, viewport Viewport) Scene {
 		sy = 1
 	}
 	pin := func(y float64) Point {
-		return Point{cam.Center.X + (2.5-viewport.Width/2)/(cam.Zoom*2*sx), cam.Center.Y + (y-viewport.Height/2)/(cam.Zoom*sy)}
+		return Point{cam.Center.X + (2.5-float64(viewport.Width/2))/(cam.Zoom*2*sx), cam.Center.Y + (y-float64(viewport.Height/2))/(cam.Zoom*sy)}
 	}
 	if ownerVisible {
 		g.Positions[protocol.GraphVoiceOwner] = pin(2)
@@ -186,7 +187,7 @@ func BuildScene(s State, viewport Viewport) Scene {
 			if s.ReducedMotion {
 				node.PulsePhase = .5
 			} else {
-				node.PulsePhase = .5 + .5*math.Sin(float64(now.UnixMilli()%2200)/2200*2*math.Pi)
+				node.PulsePhase = .5 + float64(.5*portmath.Sin(float64(now.UnixMilli()%2200)/2200*2*math.Pi))
 			}
 		}
 		for _, e := range g.Edges {
@@ -274,7 +275,7 @@ func BuildScene(s State, viewport Viewport) Scene {
 		}
 		a, b = project(a), project(b)
 		accented := selected != "" && (e.From == selected || e.To == selected)
-		scene.Edges = append(scene.Edges, SceneEdge{FromName: e.From, ToName: e.To, From: a, To: b, Arrow: Point{a.X*0.2 + b.X*0.8, a.Y*0.2 + b.Y*0.8}, Kind: e.Kind, Mode: e.Mode, Rule: e.Rule, Selected: accented, Dimmed: selected != "" && !accented})
+		scene.Edges = append(scene.Edges, SceneEdge{FromName: e.From, ToName: e.To, From: a, To: b, Arrow: Point{float64(a.X*0.2) + float64(b.X*0.8), float64(a.Y*0.2) + float64(b.Y*0.8)}, Kind: e.Kind, Mode: e.Mode, Rule: e.Rule, Selected: accented, Dimmed: selected != "" && !accented})
 	}
 	for _, c := range comets {
 		a, b := g.Positions[c.From], g.Positions[c.To]
@@ -287,9 +288,9 @@ func BuildScene(s State, viewport Viewport) Scene {
 		}
 		comet := SceneComet{Position: project(c.Position), Voice: c.Voice, Kind: c.Kind, From: project(a), To: project(b), Progress: c.Progress, HasEdge: hasEdge}
 		for i := 3; i >= 1; i-- {
-			u := c.Progress - float64(i)*0.035
+			u := c.Progress - float64(float64(i)*0.035)
 			if u >= 0 {
-				comet.Trail = append(comet.Trail, project(Point{a.X + (b.X-a.X)*u, a.Y + (b.Y-a.Y)*u}))
+				comet.Trail = append(comet.Trail, project(Point{portmath.Lerp(a.X, b.X, u), portmath.Lerp(a.Y, b.Y, u)}))
 			}
 		}
 		scene.Comets = append(scene.Comets, comet)
@@ -352,7 +353,7 @@ func orbitPositions(g *Graph) map[string]Point {
 		for i, name := range names {
 			a := 2*math.Pi*float64(i)/float64(len(names)) - math.Pi/2
 			radius := float64(d) * 0.65
-			out[name] = Point{center.X + radius*math.Cos(a), center.Y + radius*math.Sin(a)}
+			out[name] = Point{center.X + float64(radius*portmath.Cos(a)), center.Y + float64(radius*portmath.Sin(a))}
 		}
 	}
 	return out

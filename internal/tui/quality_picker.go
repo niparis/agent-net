@@ -534,7 +534,7 @@ func relativeLuminance(c color.Color) float64 {
 		}
 		return math.Pow((x+.055)/1.055, 2.4)
 	}
-	return .2126*lin(r) + .7152*lin(g) + .0722*lin(b)
+	return float64(.2126*lin(r)) + float64(.7152*lin(g)) + float64(.0722*lin(b))
 }
 
 // pickerRampLine is the legend under the grid: a ramp of the scale with 0.50,

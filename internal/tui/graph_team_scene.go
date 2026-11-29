@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/niparis/agent-net/internal/portmath"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/tui/graphview"
 )
@@ -277,7 +278,7 @@ func (m Model) teamGraphScene(base graphview.Scene, size graphview.Size) (graphv
 		}
 	}
 	adjust := func(p graphview.Point) graphview.Point {
-		p.Y = (p.Y*float64(inner.Height) + 1) / float64(size.Height)
+		p.Y = (float64(p.Y*float64(inner.Height)) + 1) / float64(size.Height)
 		return p
 	}
 	for i := range scene.Nodes {
@@ -339,8 +340,8 @@ func teamQuad(x0, y0, cx, cy, x1, y1 float64, size graphview.Size) []graphview.P
 	for i := 0; i <= 24; i++ {
 		t := float64(i) / 24
 		u := 1 - t
-		x := u*u*x0 + 2*u*t*cx + t*t*x1
-		y := u*u*y0 + 2*u*t*cy + t*t*y1
+		x := float64(u*u*x0) + float64(2*u*t*cx) + float64(t*t*x1)
+		y := float64(u*u*y0) + float64(2*u*t*cy) + float64(t*t*y1)
 		out = append(out, graphview.Point{X: x / float64(size.Width), Y: y / float64(size.Height)})
 	}
 	return out
@@ -352,11 +353,11 @@ func teamCurve(x0, y0, x1, y1 int, bend float64, size graphview.Size) []graphvie
 	ax, ay := float64(x0), float64(y0)
 	bx, by := float64(x1), float64(y1)
 	dx, dy := bx-ax, by-ay
-	l := math.Hypot(dx, dy)
-	cx, cy := (ax+bx)/2, (ay+by)/2
+	l := portmath.Hypot(dx, dy)
+	cx, cy := float64((ax+bx)/2), float64((ay+by)/2)
 	if l > 0 {
-		cx -= dy / l * bend
-		cy += dx / l * bend
+		cx -= float64(dy / l * bend)
+		cy += float64(dx / l * bend)
 	}
 	return teamQuad(ax, ay, cx, cy, bx, by, size)
 }
@@ -370,17 +371,17 @@ func teamOverviewLink(a, b graphview.SceneFrame, gridW, gridH, gap, stride, top 
 	switch {
 	case rowA == rowB && teamAbs(colA-colB) == 1:
 		fx, fy, tx, ty := teamBoxPorts(a, b)
-		bend := math.Min(3.5, math.Max(1.2, math.Hypot(float64(tx-fx), float64(ty-fy))*.35))
+		bend := math.Min(3.5, math.Max(1.2, portmath.Hypot(float64(tx-fx), float64(ty-fy))*.35))
 		if (a.X+b.X)%2 == 0 {
 			bend = -bend
 		}
 		return teamCurve(fx, fy, tx, ty, bend, size)
 	case rowA == rowB:
 		below := true
-		gy := float64(a.Y+a.Height-1) + float64(gap)/2 + 1
+		gy := float64(a.Y+a.Height-1) + float64(float64(gap)/2) + 1
 		if int(gy) >= size.Height {
 			below = false
-			gy = float64(a.Y) - float64(gap)/2 - 1
+			gy = float64(a.Y) - float64(float64(gap)/2) - 1
 		}
 		sy, ty := float64(a.Y+a.Height-1), float64(b.Y+b.Height-1)
 		if !below {
@@ -401,7 +402,7 @@ func teamOverviewLink(a, b graphview.SceneFrame, gridW, gridH, gap, stride, top 
 	way, direct := teamOverviewRoute(a, b, gridW, gridH, gap, stride, top, size)
 	if direct {
 		fx, fy, tx, ty := teamBoxPorts(a, b)
-		bend := math.Min(3.5, math.Max(1.2, math.Hypot(float64(tx-fx), float64(ty-fy))*.35))
+		bend := math.Min(3.5, math.Max(1.2, portmath.Hypot(float64(tx-fx), float64(ty-fy))*.35))
 		if (a.X+b.X)%2 == 0 {
 			bend = -bend
 		}
@@ -504,19 +505,19 @@ func teamRoundedPath(pts [][2]int, radius float64, size graphview.Size) []graphv
 	for i := 1; i < len(pts)-1; i++ {
 		prev, cur, next := pts[i-1], pts[i], pts[i+1]
 		v1x, v1y := float64(cur[0]-prev[0]), float64(cur[1]-prev[1])
-		l1 := math.Hypot(v1x, v1y)
+		l1 := portmath.Hypot(v1x, v1y)
 		v2x, v2y := float64(next[0]-cur[0]), float64(next[1]-cur[1])
-		l2 := math.Hypot(v2x, v2y)
+		l2 := portmath.Hypot(v2x, v2y)
 		if l1 == 0 || l2 == 0 {
 			continue
 		}
 		r := math.Min(radius, math.Min(l1, l2)/2)
-		ax, ay := float64(cur[0])-v1x/l1*r, float64(cur[1])-v1y/l1*r
-		bx, by := float64(cur[0])+v2x/l2*r, float64(cur[1])+v2y/l2*r
+		ax, ay := float64(cur[0])-float64(v1x/l1*r), float64(cur[1])-float64(v1y/l1*r)
+		bx, by := float64(cur[0])+float64(v2x/l2*r), float64(cur[1])+float64(v2y/l2*r)
 		add(ax, ay)
 		for t := 0.2; t <= 1.0001; t += 0.2 {
 			u := 1 - t
-			add(u*u*ax+2*u*t*float64(cur[0])+t*t*bx, u*u*ay+2*u*t*float64(cur[1])+t*t*by)
+			add(float64(u*u*ax)+float64(2*u*t*float64(cur[0]))+float64(t*t*bx), float64(u*u*ay)+float64(2*u*t*float64(cur[1]))+float64(t*t*by))
 		}
 	}
 	add(float64(pts[len(pts)-1][0]), float64(pts[len(pts)-1][1]))
@@ -588,15 +589,15 @@ func teamPathMidpoint(path []graphview.Point, size graphview.Size) (int, int) {
 	}
 	total := 0.0
 	for i := 1; i < len(path); i++ {
-		total += math.Hypot((path[i].X-path[i-1].X)*float64(size.Width), (path[i].Y-path[i-1].Y)*float64(size.Height))
+		total += portmath.Hypot((path[i].X-path[i-1].X)*float64(size.Width), (path[i].Y-path[i-1].Y)*float64(size.Height))
 	}
 	half := total / 2
 	for i := 1; i < len(path); i++ {
-		seg := math.Hypot((path[i].X-path[i-1].X)*float64(size.Width), (path[i].Y-path[i-1].Y)*float64(size.Height))
+		seg := portmath.Hypot((path[i].X-path[i-1].X)*float64(size.Width), (path[i].Y-path[i-1].Y)*float64(size.Height))
 		if half <= seg && seg > 0 {
 			t := half / seg
-			return int(math.Round((path[i-1].X + (path[i].X-path[i-1].X)*t) * float64(size.Width))),
-				int(math.Round((path[i-1].Y + (path[i].Y-path[i-1].Y)*t) * float64(size.Height)))
+			return int(math.Round(portmath.Lerp(path[i-1].X, path[i].X, t) * float64(size.Width))),
+				int(math.Round(portmath.Lerp(path[i-1].Y, path[i].Y, t) * float64(size.Height)))
 		}
 		half -= seg
 	}
@@ -969,8 +970,8 @@ func (m Model) teamGraphSceneContent(base graphview.Scene, size graphview.Size) 
 				ang = -math.Pi / 4
 			}
 		}
-		x := cx + int(math.Round(math.Cos(ang)*float64(rx)))
-		y := cy + int(math.Round(math.Sin(ang)*float64(ry)))
+		x := cx + int(math.Round(portmath.Cos(ang)*float64(rx)))
+		y := cy + int(math.Round(portmath.Sin(ang)*float64(ry)))
 		addNode(key, clampInt(x, mainX+3, mainX+mainW-4), clampInt(y, 3, mainH-3), key == selected)
 	}
 	ix0, ix1 := mainX+1, mainX+mainW-2
@@ -1172,7 +1173,7 @@ func (m Model) teamGraphSceneContent(base graphview.Scene, size graphview.Size) 
 		if !aok || !bok || a == b {
 			continue
 		}
-		chord := math.Hypot(float64(b[0]-a[0]), float64(b[1]-a[1]))
+		chord := portmath.Hypot(float64(b[0]-a[0]), float64(b[1]-a[1]))
 		bend := math.Min(4, math.Max(1.5, chord*.25))
 		path := teamCurve(a[0], a[1], b[0], b[1], bend, size)
 		scene.Edges = append(scene.Edges, graphview.SceneEdge{FromName: e.From, ToName: e.To, From: path[0], To: path[len(path)-1], Path: path, Kind: e.Kind, Mode: e.Mode, Rule: e.Rule, Selected: e.From == selected || e.To == selected})

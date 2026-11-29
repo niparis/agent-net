@@ -175,7 +175,7 @@ func Label(s Scores) (label string, d float64, bottleneck string, version string
 	version = RulesVersion
 	values := []int{s.Reasoning, s.Scope, s.Coupling, s.Uncertainty, s.Verification, s.Risk}
 	for i, value := range values {
-		d += float64(value) * scoreWeights[i]
+		d += float64(float64(value) * scoreWeights[i])
 	}
 	idx := labelIndex(d)
 	label = labelNames[idx]

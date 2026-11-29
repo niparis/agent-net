@@ -171,6 +171,8 @@ func TestHandbackFactsSkipSandboxPlaceholders(t *testing.T) {
 func TestClaudeWorkerGitHidesSandboxPlaceholders(t *testing.T) {
 	xdg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdg)
+	// This test reads an ignore file of the owner's own, so git may read it.
+	t.Setenv("GIT_CONFIG_COUNT", "0")
 	if err := os.MkdirAll(filepath.Join(xdg, "git"), 0o700); err != nil {
 		t.Fatal(err)
 	}

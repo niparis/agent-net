@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/niparis/agent-net/internal/portmath"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/tui/graphview"
 )
@@ -34,8 +35,8 @@ func TestTeamFocusPlacementUsesFrame(t *testing.T) {
 	}
 	f := s.Frames[0]
 	lead := teamSceneNode(t, s, graphKeyFor("agent", "strategist"))
-	lx, ly := lead.Position.X*float64(w), lead.Position.Y*float64(h)
-	cx, cy := float64(f.X)+float64(f.Width)/2, float64(f.Y)+float64(f.Height)/2
+	lx, ly := float64(lead.Position.X*float64(w)), float64(lead.Position.Y*float64(h))
+	cx, cy := float64(f.X)+float64(float64(f.Width)/2), float64(f.Y)+float64(float64(f.Height)/2)
 	if math.Abs(lx-cx) > float64(f.Width)/6 || math.Abs(ly-cy) > float64(f.Height)/4 {
 		t.Fatalf("lead at %.1f,%.1f not near frame centre %.1f,%.1f", lx, ly, cx, cy)
 	}
@@ -154,7 +155,7 @@ func TestAllTeamsDrawsCurvedLinksNotBusLine(t *testing.T) {
 		mid := e.Path[len(e.Path)/2]
 		found := false
 		for _, tx := range s.Texts {
-			if tx.Text == "1" && math.Abs(float64(tx.X)-mid.X*float64(w)) < 2 && math.Abs(float64(tx.Y)-mid.Y*float64(h)) < 2 {
+			if tx.Text == "1" && math.Abs(float64(tx.X)-float64(mid.X*float64(w))) < 2 && math.Abs(float64(tx.Y)-float64(mid.Y*float64(h))) < 2 {
 				found = true
 			}
 		}
@@ -236,7 +237,7 @@ func TestInsideTagsSitOnFrameEdge(t *testing.T) {
 			for i := 1; i < len(e.Path); i++ {
 				dx := (e.Path[i].X - e.Path[i-1].X) * float64(w)
 				dy := (e.Path[i].Y - e.Path[i-1].Y) * float64(h)
-				length += math.Hypot(dx, dy)
+				length += portmath.Hypot(dx, dy)
 			}
 			if length > 24 {
 				t.Fatalf("tag edge is %.1f cells long, want short", length)

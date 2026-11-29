@@ -58,7 +58,7 @@ func (p ModelPrice) Cost(t RunTokens) float64 {
 	if write <= 0 {
 		write = p.Prompt
 	}
-	return t.In*p.Prompt + (t.Out+t.Reasoning)*p.Completion + t.CacheRead*read + t.CacheWrite*write
+	return float64(t.In*p.Prompt) + float64((t.Out+t.Reasoning)*p.Completion) + float64(t.CacheRead*read) + float64(t.CacheWrite*write)
 }
 
 // PriceBook is a list of prices indexed so that one of our model ids finds its

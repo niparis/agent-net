@@ -507,7 +507,7 @@ func (m Model) pickerLevelScore(key, level string) (float64, int, bool) {
 		if cell.N <= 0 {
 			continue
 		}
-		sum += cell.Score * float64(cell.N)
+		sum += float64(cell.Score * float64(cell.N))
 		tasks += cell.N
 	}
 	if tasks == 0 {

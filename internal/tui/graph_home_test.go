@@ -118,7 +118,7 @@ func TestGraphUnrelatedNamesGetDimKindSuffixes(t *testing.T) {
 	flat.Nodes = nil
 	for _, n := range scene.Nodes {
 		if _, ok := names[n.Name]; ok {
-			n.Position = graphview.Point{X: .15 + float64(len(flat.Nodes))*.5, Y: .4}
+			n.Position = graphview.Point{X: .15 + float64(float64(len(flat.Nodes))*.5), Y: .4}
 			flat.Nodes = append(flat.Nodes, n)
 		}
 	}

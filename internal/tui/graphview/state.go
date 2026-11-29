@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/niparis/agent-net/internal/portmath"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -135,8 +136,8 @@ func Update(s State, action Action) (State, Effect) {
 			if sy == 0 {
 				sy = 1
 			}
-			s.Camera.Center.X += (a.X - a.Viewport.Width/2) / (2 * sx) * (1/old - 1/z)
-			s.Camera.Center.Y += (a.Y - a.Viewport.Height/2) / sy * (1/old - 1/z)
+			s.Camera.Center.X += float64((a.X - float64(a.Viewport.Width/2)) / (2 * sx) * (1/old - 1/z))
+			s.Camera.Center.Y += float64((a.Y - float64(a.Viewport.Height/2)) / sy * (1/old - 1/z))
 			s.Camera.Zoom = z
 			s = s.ease(from, s.Camera)
 		}
@@ -206,7 +207,7 @@ func Update(s State, action Action) (State, Effect) {
 					continue
 				}
 				dx, dy := (n.Position.X-origin.X)*a.Viewport.Width, (n.Position.Y-origin.Y)*a.Viewport.Height
-				forward := dx*a.DX + dy*a.DY
+				forward := float64(dx*a.DX) + float64(dy*a.DY)
 				if !found {
 					dx = (n.Position.X - 0.5) * a.Viewport.Width
 					dy = (n.Position.Y - 0.5) * a.Viewport.Height
@@ -215,7 +216,7 @@ func Update(s State, action Action) (State, Effect) {
 				if forward <= 0 {
 					continue
 				}
-				distance := math.Hypot(dx, dy)
+				distance := portmath.Hypot(dx, dy)
 				score := distance
 				if found {
 					score = distance * distance / forward
@@ -418,7 +419,7 @@ func selectNeighbour(s State, viewport Viewport, direction int) State {
 	if current == "" {
 		best, dist := "", math.Inf(1)
 		for _, n := range scene.Nodes {
-			d := math.Hypot((n.Position.X-.5)*viewport.Width, (n.Position.Y-.5)*viewport.Height)
+			d := portmath.Hypot((n.Position.X-.5)*viewport.Width, (n.Position.Y-.5)*viewport.Height)
 			if d < dist {
 				best, dist = n.Name, d
 			}
@@ -470,7 +471,7 @@ func selectNeighbour(s State, viewport Viewport, direction int) State {
 	var ns []neighbour
 	for _, n := range scene.Nodes {
 		if linked[n.Name] && n.Name != anchor {
-			angle := math.Atan2((n.Position.Y-origin.Y)*viewport.Height, (n.Position.X-origin.X)*viewport.Width)
+			angle := portmath.Atan2((n.Position.Y-origin.Y)*viewport.Height, (n.Position.X-origin.X)*viewport.Width)
 			if angle < 0 {
 				angle += 2 * math.Pi
 			}

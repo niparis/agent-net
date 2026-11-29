@@ -6,6 +6,8 @@ import (
 	"math"
 
 	"golang.org/x/image/vector"
+
+	"github.com/niparis/agent-net/internal/portmath"
 )
 
 // cometColor is the traffic colour: requests in the accent, replies in green,
@@ -27,12 +29,12 @@ func cometColor(c SceneComet) color.NRGBA {
 // cometPoint places a comet on its edge curve, or on the straight line when
 // the two nodes have no edge. Coordinates are pixels.
 func cometPoint(c SceneComet, w, h float64) Point {
-	a := Point{c.From.X * w, c.From.Y * h}
-	b := Point{c.To.X * w, c.To.Y * h}
+	a := Point{float64(c.From.X * w), float64(c.From.Y * h)}
+	b := Point{float64(c.To.X * w), float64(c.To.Y * h)}
 	if c.HasEdge {
 		return quadPoint(a, bendControl(a, b, .18), b, c.Progress)
 	}
-	return Point{a.X + (b.X-a.X)*c.Progress, a.Y + (b.Y-a.Y)*c.Progress}
+	return Point{portmath.Lerp(a.X, b.X, c.Progress), portmath.Lerp(a.Y, b.Y, c.Progress)}
 }
 
 // comet draws a small glowing head with a short fading tail.
@@ -42,14 +44,14 @@ func (c *pixelCanvas) comet(comet SceneComet) {
 	c.glow(head.X, head.Y, 2.5, 9, color.NRGBA{col.R, col.G, col.B, 140})
 	for i := 0; i < 6; i++ {
 		back := comet
-		back.Progress = comet.Progress - float64(i+1)*.018
+		back.Progress = comet.Progress - float64(float64(i+1)*.018)
 		if back.Progress < 0 {
 			break
 		}
 		p := cometPoint(back, c.w, c.h)
 		alpha := .55 * (1 - float64(i)/6)
 		tail := color.NRGBA{col.R, col.G, col.B, uint8(alpha * 255)}
-		radius := 2.6 - float64(i)*.3
+		radius := 2.6 - float64(float64(i)*.3)
 		c.circle(p.X, p.Y, radius, tail)
 	}
 	c.circle(head.X, head.Y, 3.4, col)
@@ -62,7 +64,7 @@ func rippleRadius(progress float64, metrics PixelMetrics) float64 {
 	if base < 4 {
 		base = 4
 	}
-	return base*.55 + math.Min(math.Max(progress, 0), 1)*base*1.1
+	return float64(base*.55) + float64(math.Min(math.Max(progress, 0), 1)*base*1.1)
 }
 
 // ripple draws the ring that plays when a message reaches its target.

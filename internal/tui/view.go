@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/niparis/agent-net/internal/portmath"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/tui/palette"
 )
@@ -48,7 +49,7 @@ func blendColor(from, to color.Color, t float64) color.Color {
 func blendRGB(a, b color.Color, t float64) color.Color {
 	ar, ag, ab, _ := a.RGBA()
 	br, bg, bb, _ := b.RGBA()
-	mix := func(x, y uint32) uint8 { return uint8(float64(x>>8) + (float64(y>>8)-float64(x>>8))*t + 0.5) }
+	mix := func(x, y uint32) uint8 { return uint8(portmath.Lerp(float64(x>>8), float64(y>>8), t) + 0.5) }
 	return color.RGBA{R: mix(ar, br), G: mix(ag, bg), B: mix(ab, bb), A: 255}
 }
 

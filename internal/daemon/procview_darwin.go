@@ -12,12 +12,39 @@ import (
 )
 
 // readProcView reads what process pid is: its owner, parent, command line and
-// start time, from `ps`. It returns os.ErrNotExist when there is no such
-// process.
+// start time. It returns os.ErrNotExist when there is no such process. The
+// kernel gives all but the resident size, which `ps` adds when it can run. The
+// token then comes from the same read as procToken's.
 func readProcView(pid int) (procView, error) {
+	kp, gone := kinfoProc(pid)
+	if gone {
+		return procView{PID: pid}, os.ErrNotExist
+	}
+	if kp == nil {
+		return readProcViewPS(pid)
+	}
+	v := procView{PID: pid, PPID: int(kp.Eproc.Ppid), Zombie: kp.Proc.P_stat == sZomb}
+	v.UID = int(kp.Eproc.Ucred.Uid) // the effective user, as ps prints it
+	v.EUID = v.UID
+	v.Token = startToken(kinfoStart(kp))
+	v.Started = kinfoStarted(kp).UTC()
+	if v.Command = procCmdline(pid); v.Command == "" {
+		v.Command = "[unknown]"
+	}
+	if rss, err := ps("rss", pid); err == nil {
+		v.RSSKB, _ = strconv.ParseInt(rss, 10, 64)
+	}
+	return v, nil
+}
+
+// readProcViewPS is readProcView from `ps` alone, for a process the kernel
+// does not describe to sysctl.
+func readProcViewPS(pid int) (procView, error) {
 	v := procView{PID: pid}
 	// lstart has spaces, so it is read on its own line.
-	out, err := exec.Command("ps", "-ww", "-o", "uid=,ppid=,stat=,lstart=,rss=", "-p", strconv.Itoa(pid)).Output()
+	cmd := exec.Command("ps", "-ww", "-o", "uid=,ppid=,stat=,lstart=,rss=", "-p", strconv.Itoa(pid))
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := cmd.Output()
 	line := strings.TrimSpace(string(out))
 	if err != nil || line == "" {
 		return v, os.ErrNotExist
@@ -36,12 +63,12 @@ func readProcView(pid int) (procView, error) {
 	v.Zombie = strings.HasPrefix(f[2], "Z")
 	start := startToken(strings.Join(f[3:8], " "))
 	v.Token = start
-	if t, err := time.ParseInLocation("Mon Jan _2 15:04:05 2006", start, time.Local); err == nil {
+	if t, err := time.ParseInLocation(psStartLayout, start, time.Local); err == nil {
 		v.Started = t.UTC()
 	}
 	v.RSSKB, _ = strconv.ParseInt(f[8], 10, 64)
-	cmd, _ := exec.Command("ps", "-ww", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
-	v.Command = strings.TrimSpace(string(cmd))
+	command, _ := exec.Command("ps", "-ww", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
+	v.Command = strings.TrimSpace(string(command))
 	if v.Command == "" {
 		v.Command = "[unknown]"
 	}

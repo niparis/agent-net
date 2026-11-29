@@ -199,7 +199,7 @@ func bar(frac float64, n int) string {
 	if n <= 0 {
 		return ""
 	}
-	fill := int(frac*float64(n) + 0.5)
+	fill := int(float64(frac*float64(n)) + 0.5)
 	fill = min(max(fill, 0), n)
 	if frac > 0 && fill == 0 {
 		fill = 1 // a trickle is still visible

@@ -5,6 +5,7 @@ package daemon
 import (
 	"errors"
 	"net"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -38,8 +39,12 @@ func peerPID(c net.Conn) (int, error) {
 	return pid, serr
 }
 
+// ps reads one field of process pid with the ps program, the fallback when
+// sysctl refuses. The C locale keeps lstart in the words kinfoStart writes.
 func ps(field string, pid int) (string, error) {
-	out, err := exec.Command("ps", "-o", field+"=", "-p", strconv.Itoa(pid)).Output()
+	cmd := exec.Command("ps", "-o", field+"=", "-p", strconv.Itoa(pid))
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -55,12 +60,20 @@ func parentPID(pid int) (int, error) {
 }
 
 func procCmdline(pid int) string {
+	if args := osProcessArgs(pid); len(args) > 0 {
+		return strings.Join(args, " ")
+	}
 	s, _ := ps("command", pid)
 	return s
 }
 
 // procExe returns the path of the process executable, or "".
 func procExe(pid int) string {
+	if raw, err := unix.SysctlRaw("kern.procargs2", pid); err == nil {
+		if exe := parseProcArgs2Exe(raw); exe != "" {
+			return exe
+		}
+	}
 	s, _ := ps("comm", pid)
 	return s
 }

@@ -86,7 +86,7 @@ func displayColor(c color.Color) color.Color {
 		result = ansiRepresentatives[index]
 	} else {
 		c := termenv.ConvertToRGB(termenv.ANSI256.Color(hex))
-		result = color.RGBA{R: uint8(c.R*255 + .5), G: uint8(c.G*255 + .5), B: uint8(c.B*255 + .5), A: 255}
+		result = color.RGBA{R: uint8(float64(c.R*255) + .5), G: uint8(float64(c.G*255) + .5), B: uint8(float64(c.B*255) + .5), A: 255}
 	}
 	colors.Store(key, result)
 	return result

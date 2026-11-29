@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"sort"
 
+	"github.com/niparis/agent-net/internal/portmath"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -25,7 +26,7 @@ func (c Camera) Project(p Point, width, height int) (float64, float64) {
 	if sy == 0 {
 		sy = 1
 	}
-	return float64(width)/2 + (p.X-c.Center.X)*c.Zoom*2*sx, float64(height)/2 + (p.Y-c.Center.Y)*c.Zoom*sy
+	return float64(float64(width)/2) + float64(float64((p.X-c.Center.X)*c.Zoom)*2*sx), float64(float64(height)/2) + float64((p.Y-c.Center.Y)*c.Zoom*sy)
 }
 func (c Camera) Level() string {
 	if c.Zoom < c.FitZoom*0.7 {
@@ -166,7 +167,7 @@ func (g *Graph) layout() {
 	index := map[string]int{}
 	for i, node := range nodes {
 		index[node.Name] = i
-		p[i] = Point{(r.Float64()*2 - 1), r.Float64()*2 - 1}
+		p[i] = Point{float64(r.Float64())*2 - 1, float64(r.Float64())*2 - 1}
 	}
 	k := math.Sqrt(4/float64(n)) * 0.95
 	temp := 0.35
@@ -175,12 +176,12 @@ func (g *Graph) layout() {
 		for i := 0; i < n; i++ {
 			for j := i + 1; j < n; j++ {
 				dx, dy := p[i].X-p[j].X, p[i].Y-p[j].Y
-				dist := math.Max(math.Hypot(dx, dy), 0.001)
+				dist := math.Max(portmath.Hypot(dx, dy), 0.001)
 				f := k * k / (dist * dist)
-				d[i].X += dx * f
-				d[i].Y += dy * f
-				d[j].X -= dx * f
-				d[j].Y -= dy * f
+				d[i].X += float64(dx * f)
+				d[i].Y += float64(dy * f)
+				d[j].X -= float64(dx * f)
+				d[j].Y -= float64(dy * f)
 			}
 		}
 		for _, e := range g.Edges {
@@ -190,21 +191,21 @@ func (g *Graph) layout() {
 				continue
 			}
 			dx, dy := p[a].X-p[b].X, p[a].Y-p[b].Y
-			dist := math.Hypot(dx, dy)
+			dist := portmath.Hypot(dx, dy)
 			f := dist / k
-			d[a].X -= dx * f
-			d[a].Y -= dy * f
-			d[b].X += dx * f
-			d[b].Y += dy * f
+			d[a].X -= float64(dx * f)
+			d[a].Y -= float64(dy * f)
+			d[b].X += float64(dx * f)
+			d[b].Y += float64(dy * f)
 		}
 		for i := range p {
-			d[i].X -= p[i].X * 0.9 * k
-			d[i].Y -= p[i].Y * 0.9 * k
-			dist := math.Hypot(d[i].X, d[i].Y)
+			d[i].X -= float64(p[i].X * 0.9 * k)
+			d[i].Y -= float64(p[i].Y * 0.9 * k)
+			dist := portmath.Hypot(d[i].X, d[i].Y)
 			if dist > 0 {
 				f := math.Min(dist, temp) / dist
-				p[i].X += d[i].X * f
-				p[i].Y += d[i].Y * f
+				p[i].X += float64(d[i].X * f)
+				p[i].Y += float64(d[i].Y * f)
 			}
 		}
 		temp = math.Max(0.004, temp*0.988)
