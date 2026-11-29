@@ -56,9 +56,8 @@ func TestEnterHerdrTakesOverRealAttach(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The test reads the real environment of the pane's process.
-	orig := processEnviron
-	processEnviron = osProcessEnviron
-	t.Cleanup(func() { processEnviron = orig })
+	orig := setProcessEnviron(osProcessEnviron)
+	t.Cleanup(func() { setProcessEnviron(orig) })
 
 	const session = "agent-net-enter-test"
 	server := exec.Command(bin, "--session", session, "server")

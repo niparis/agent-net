@@ -93,14 +93,15 @@ func TestSessionWithAgentNetIgnoreIsNotRegistered(t *testing.T) {
 	n := startNode(t, g, nodeOpts{adapter: adapter})
 
 	const ignoredPID = 4242
-	orig := processEnviron
-	processEnviron = func(pid int) []string {
-		if pid == ignoredPID {
-			return []string{"AGENT_NET_IGNORE=1"}
+	orig := swapProcessEnviron(func(prev func(int) []string) func(int) []string {
+		return func(pid int) []string {
+			if pid == ignoredPID {
+				return []string{"AGENT_NET_IGNORE=1"}
+			}
+			return prev(pid)
 		}
-		return orig(pid)
-	}
-	defer func() { processEnviron = orig }()
+	})
+	defer func() { setProcessEnviron(orig) }()
 
 	adapter.setSessions(
 		protocol.SessionInfo{NativeID: "hidden", PID: ignoredPID, Cwd: "/work/hidden", Status: "idle"},
@@ -132,11 +133,10 @@ func TestPluginSessionWithAgentNetIgnoreIsNotRegistered(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{cmdline: "pi"})
 
-	orig := processEnviron
-	processEnviron = func(pid int) []string {
+	orig := setProcessEnviron(func(pid int) []string {
 		return []string{"AGENT_NET_IGNORE=1"}
-	}
-	defer func() { processEnviron = orig }()
+	})
+	defer func() { setProcessEnviron(orig) }()
 
 	lc := dialLocal(t, n.sock)
 	res := lc.mustCall("hello", map[string]any{"client": "pi", "harness": "pi", "native_id": "hidden-plugin", "cwd": "/work/pi", "status": "idle"})
@@ -161,14 +161,15 @@ func TestAgentNetIgnoreNeedsValueOne(t *testing.T) {
 	n := startNode(t, g, nodeOpts{adapter: adapter})
 
 	const pid = 4343
-	orig := processEnviron
-	processEnviron = func(p int) []string {
-		if p == pid {
-			return []string{"AGENT_NET_IGNORE=0"}
+	orig := swapProcessEnviron(func(prev func(int) []string) func(int) []string {
+		return func(p int) []string {
+			if p == pid {
+				return []string{"AGENT_NET_IGNORE=0"}
+			}
+			return prev(p)
 		}
-		return orig(p)
-	}
-	defer func() { processEnviron = orig }()
+	})
+	defer func() { setProcessEnviron(orig) }()
 
 	adapter.setSessions(protocol.SessionInfo{NativeID: "zero", PID: pid, Cwd: "/work/zero", Status: "idle"})
 	eventually(t, "the session is known", func() bool { return daemonSession(t, n, "claude", "zero") != nil })

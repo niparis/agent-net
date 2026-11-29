@@ -38,9 +38,8 @@ func mouseTestDaemon(t *testing.T, lines *[]string) *Daemon {
 
 func fakeProcessEnv(t *testing.T, env ...string) {
 	t.Helper()
-	old := processEnviron
-	processEnviron = func(int) []string { return env }
-	t.Cleanup(func() { processEnviron = old })
+	old := setProcessEnviron(func(int) []string { return env })
+	t.Cleanup(func() { setProcessEnviron(old) })
 }
 
 func fakeMouseStart(t *testing.T, at time.Time) {

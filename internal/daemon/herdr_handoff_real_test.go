@@ -51,9 +51,8 @@ func TestHerdrHandoffRealHerdr(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The test reads the real environment of the herdr server.
-	orig := processEnviron
-	processEnviron = osProcessEnviron
-	t.Cleanup(func() { processEnviron = orig })
+	orig := setProcessEnviron(osProcessEnviron)
+	t.Cleanup(func() { setProcessEnviron(orig) })
 
 	// A server started the way agent-net started it before v0.5.36: the
 	// owner's config, so the sidebar shows.

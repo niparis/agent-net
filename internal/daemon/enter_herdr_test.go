@@ -24,7 +24,7 @@ import (
 // socket is under the temporary folder (a test made it).
 func hideRealHerdr() {
 	raw := osProcessEnviron
-	processEnviron = func(pid int) []string {
+	setProcessEnviron(func(pid int) []string {
 		env := raw(pid)
 		keep := false
 		for _, kv := range env {
@@ -40,7 +40,7 @@ func hideRealHerdr() {
 			out = append(out, kv)
 		}
 		return out
-	}
+	})
 	// The server fallback reads command lines up the process tree. Hide a
 	// real herdr server too, unless its binary is under the temporary folder.
 	rawArgs := osProcessArgs
@@ -211,8 +211,8 @@ func herdrPlanFor(pid int, q protocol.EnterRequest) (protocol.EnterPlan, bool) {
 // depending on the test process's real environment or ancestors.
 func fakeProcessTree(t *testing.T, parents map[int]int, args map[int][]string) {
 	t.Helper()
-	oldEnviron, oldArgs, oldParent := processEnviron, processArgs, processParentPID
-	processEnviron = func(int) []string { return nil }
+	oldEnviron := setProcessEnviron(func(int) []string { return nil })
+	oldArgs, oldParent := processArgs, processParentPID
 	processArgs = func(pid int) []string { return args[pid] }
 	processParentPID = func(pid int) (int, error) {
 		if parent := parents[pid]; parent != 0 {
@@ -221,7 +221,8 @@ func fakeProcessTree(t *testing.T, parents map[int]int, args map[int][]string) {
 		return 1, nil
 	}
 	t.Cleanup(func() {
-		processEnviron, processArgs, processParentPID = oldEnviron, oldArgs, oldParent
+		setProcessEnviron(oldEnviron)
+		processArgs, processParentPID = oldArgs, oldParent
 	})
 }
 
@@ -442,9 +443,8 @@ func TestParseProcArgs2(t *testing.T) {
 		t.Fatalf("argv %q", got)
 	}
 	// An env var with a name is found the same way as on Linux.
-	old := processEnviron
-	processEnviron = func(int) []string { return parseProcArgs2(buf) }
-	defer func() { processEnviron = old }()
+	old := setProcessEnviron(func(int) []string { return parseProcArgs2(buf) })
+	defer func() { setProcessEnviron(old) }()
 	if v := processEnvVar(1, "HERDR_SOCKET_PATH"); v != "/Users/me/Library/App Support/herdr/herdr.sock" {
 		t.Errorf("value %q", v)
 	}
@@ -911,12 +911,12 @@ esac
 				map[int]int{pid: 25104, 25104: serverPID, serverPID: 1},
 				map[int][]string{pid: {"pi"}, 25104: {"-zsh"}, serverPID: sessionArgs},
 			)
-			processEnviron = func(p int) []string {
+			setProcessEnviron(func(p int) []string {
 				if p != pid {
 					return nil
 				}
 				return []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1", "HERDR_SOCKET_PATH=" + socket, "HERDR_BIN_PATH=" + bin}
-			}
+			})
 			plan, ok := herdrPlanFor(pid, protocol.EnterRequest{})
 			if !ok || len(plan.Argv) != 0 {
 				t.Fatalf("plan %+v ok=%v", plan, ok)
