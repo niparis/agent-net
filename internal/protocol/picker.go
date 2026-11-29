@@ -109,7 +109,7 @@ func PickerTaskScore(f PickerTaskFacts) float64 {
 	if !f.Complete {
 		return 0
 	}
-	cost := .25 * float64(f.FixRounds+f.FailedSteps+f.Defects+f.DefectSeverity)
+	cost := float64(.25 * float64(f.FixRounds+f.FailedSteps+f.Defects+f.DefectSeverity))
 	return math.Max(0, 1-cost)
 }
 
@@ -165,7 +165,7 @@ type pickerStat struct {
 	sum, sumSq float64
 }
 
-func (s *pickerStat) add(v float64) { s.n++; s.sum += v; s.sumSq += v * v }
+func (s *pickerStat) add(v float64) { s.n++; s.sum += v; s.sumSq += float64(v * v) }
 func (s pickerStat) mean() float64 {
 	if s.n == 0 {
 		return 0
@@ -179,7 +179,7 @@ func (s pickerStat) variance() float64 {
 		return 0
 	}
 	m := s.mean()
-	return math.Max(0, s.sumSq/float64(s.n)-m*m)
+	return math.Max(0, s.sumSq/float64(s.n)-float64(m*m))
 }
 
 // PickerTable holds the cells. It is built once per change of the data and
@@ -340,7 +340,7 @@ func (t *PickerTable) Bucket(d float64) int {
 // BucketRange is the D range [lo, hi) of a bucket.
 func (t *PickerTable) BucketRange(i int) (lo, hi float64) {
 	w := t.settings.BucketWidth
-	return PickerDStart + float64(i)*w, PickerDStart + float64(i+1)*w
+	return PickerDStart + float64(float64(i)*w), PickerDStart + float64(float64(i+1)*w)
 }
 
 // allMeanVariance is the mean and variance of every task.
@@ -379,9 +379,9 @@ func (t *PickerTable) Cell(key string, bucket int) PickerCell {
 	mean, bucketVar := t.bucketMeanVariance(bucket)
 	_, allVar := t.allMeanVariance()
 	k, n := t.settings.K, float64(cs.n)
-	score := (cs.sum + k*mean) / (n + k)
-	variance := math.Max((n*cs.variance()+k*bucketVar)/(n+k), allVar*.5)
-	half := pickerZ * math.Sqrt(variance/(n+k))
+	score := (cs.sum + float64(k*mean)) / (n + k)
+	variance := math.Max((float64(n*cs.variance())+float64(k*bucketVar))/(n+k), allVar*.5)
+	half := float64(pickerZ * math.Sqrt(variance/(n+k)))
 	return PickerCell{Score: score, Lo: math.Max(0, score-half), Hi: math.Min(1, score+half), N: cs.n}
 }
 

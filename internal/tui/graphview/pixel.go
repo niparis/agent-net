@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"golang.org/x/image/vector"
+
+	"github.com/niparis/agent-net/internal/portmath"
 )
 
 // PixelMetrics is the size of one terminal cell in pixels.
@@ -145,11 +147,11 @@ func PixelHit(scene Scene, size Size, metrics PixelMetrics, cell Cell) string {
 	if metrics.CellWidth <= 0 || metrics.CellHeight <= 0 {
 		return ""
 	}
-	x, y := (float64(cell.X)+.5)*float64(metrics.CellWidth), (float64(cell.Y)+.5)*float64(metrics.CellHeight)
+	x, y := float64((float64(cell.X)+.5)*float64(metrics.CellWidth)), float64((float64(cell.Y)+.5)*float64(metrics.CellHeight))
 	w, h := float64(size.Width*metrics.CellWidth), float64(size.Height*metrics.CellHeight)
 	for i := len(scene.Nodes) - 1; i >= 0; i-- {
 		n := scene.Nodes[i]
-		if math.Hypot(x-n.Position.X*w, y-n.Position.Y*h) <= nodeRadius(n, scene.ZoomRatio)+2 {
+		if portmath.Hypot(x-float64(n.Position.X*w), y-float64(n.Position.Y*h)) <= nodeRadius(n, scene.ZoomRatio)+2 {
 			return n.Name
 		}
 	}
@@ -197,17 +199,17 @@ type pixelCanvas struct {
 }
 
 func (c *pixelCanvas) background() {
-	cx, cy := c.w/2, c.h/2
-	radius := math.Max(c.w, c.h) * .62
+	cx, cy := float64(c.w/2), float64(c.h/2)
+	radius := float64(math.Max(c.w, c.h) * .62)
 	for y := 0; y < int(c.h); y++ {
 		for x := 0; x < int(c.w); x++ {
-			d := math.Hypot(float64(x)+.5-cx, float64(y)+.5-cy)
+			d := portmath.Hypot(float64(x)+.5-cx, float64(y)+.5-cy)
 			t := 1 - math.Min(d/radius, 1)
 			t = t * t * (3 - 2*t)
 			i := y*c.img.Stride + x*4
-			c.img.Pix[i] = uint8(float64(pixelBackground.R) + float64(pixelCenter.R-pixelBackground.R)*t)
-			c.img.Pix[i+1] = uint8(float64(pixelBackground.G) + float64(pixelCenter.G-pixelBackground.G)*t)
-			c.img.Pix[i+2] = uint8(float64(pixelBackground.B) + float64(pixelCenter.B-pixelBackground.B)*t)
+			c.img.Pix[i] = uint8(float64(pixelBackground.R) + float64(float64(pixelCenter.R-pixelBackground.R)*t))
+			c.img.Pix[i+1] = uint8(float64(pixelBackground.G) + float64(float64(pixelCenter.G-pixelBackground.G)*t))
+			c.img.Pix[i+2] = uint8(float64(pixelBackground.B) + float64(float64(pixelCenter.B-pixelBackground.B)*t))
 			c.img.Pix[i+3] = 255
 		}
 	}
@@ -220,7 +222,7 @@ func (c *pixelCanvas) grid(origin Point) {
 	if zoom <= 0 {
 		zoom = 1
 	}
-	step := 28 * zoom
+	step := float64(28 * zoom)
 	if step < 10 {
 		return
 	}
@@ -242,18 +244,18 @@ func (c *pixelCanvas) grid(origin Point) {
 					if x < 0 || y < 0 || x >= int(c.w) || y >= int(c.h) {
 						continue
 					}
-					coverage := math.Max(0, math.Min(1, 1.7-math.Hypot(float64(x)+.5-cx, float64(y)+.5-cy))) * .10
+					coverage := float64(math.Max(0, math.Min(1, 1.7-portmath.Hypot(float64(x)+.5-cx, float64(y)+.5-cy))) * .10)
 					i := y*c.img.Stride + x*4
-					c.img.Pix[i] = uint8(float64(c.img.Pix[i])*(1-coverage) + float64(ringNone.R)*coverage)
-					c.img.Pix[i+1] = uint8(float64(c.img.Pix[i+1])*(1-coverage) + float64(ringNone.G)*coverage)
-					c.img.Pix[i+2] = uint8(float64(c.img.Pix[i+2])*(1-coverage) + float64(ringNone.B)*coverage)
+					c.img.Pix[i] = uint8(float64(float64(c.img.Pix[i])*(1-coverage)) + float64(float64(ringNone.R)*coverage))
+					c.img.Pix[i+1] = uint8(float64(float64(c.img.Pix[i+1])*(1-coverage)) + float64(float64(ringNone.G)*coverage))
+					c.img.Pix[i+2] = uint8(float64(float64(c.img.Pix[i+2])*(1-coverage)) + float64(float64(ringNone.B)*coverage))
 				}
 			}
 		}
 	}
 }
 
-func (c *pixelCanvas) px(p Point) (float64, float64) { return p.X * c.w, p.Y * c.h }
+func (c *pixelCanvas) px(p Point) (float64, float64) { return float64(p.X * c.w), float64(p.Y * c.h) }
 
 // fill rasterizes a local path into dst. path works in coordinates local to
 // bbox; src is sampled from its own top left corner.
@@ -317,7 +319,7 @@ func hexagonPath(z *vector.Rasterizer, cx, cy, r float64, origin image.Point) {
 	ox, oy := float64(origin.X), float64(origin.Y)
 	for i := 0; i < 6; i++ {
 		a := -math.Pi/2 + float64(i)*math.Pi/3
-		x, y := cx+math.Cos(a)*r-ox, cy+math.Sin(a)*r-oy
+		x, y := cx+float64(portmath.Cos(a)*r)-ox, cy+float64(portmath.Sin(a)*r)-oy
 		if i == 0 {
 			z.MoveTo(float32(x), float32(y))
 		} else {
@@ -329,12 +331,12 @@ func hexagonPath(z *vector.Rasterizer, cx, cy, r float64, origin image.Point) {
 
 func circlePath(z *vector.Rasterizer, cx, cy, r float64) {
 	const k = .5522847498307936
-	kr := k * r
+	kr := float64(k * r)
 	z.MoveTo(float32(cx+r), float32(cy))
-	z.CubeTo(float32(cx+r), float32(cy+kr), float32(cx+kr), float32(cy+r), float32(cx), float32(cy+r))
-	z.CubeTo(float32(cx-kr), float32(cy+r), float32(cx-r), float32(cy+kr), float32(cx-r), float32(cy))
-	z.CubeTo(float32(cx-r), float32(cy-kr), float32(cx-kr), float32(cy-r), float32(cx), float32(cy-r))
-	z.CubeTo(float32(cx+kr), float32(cy-r), float32(cx+r), float32(cy-kr), float32(cx+r), float32(cy))
+	cubeTo(z, float32(cx+r), float32(cy+kr), float32(cx+kr), float32(cy+r), float32(cx), float32(cy+r))
+	cubeTo(z, float32(cx-kr), float32(cy+r), float32(cx-r), float32(cy+kr), float32(cx-r), float32(cy))
+	cubeTo(z, float32(cx-r), float32(cy-kr), float32(cx-kr), float32(cy-r), float32(cx), float32(cy-r))
+	cubeTo(z, float32(cx+kr), float32(cy-r), float32(cx+r), float32(cy-kr), float32(cx+r), float32(cy))
 	z.ClosePath()
 }
 
@@ -342,12 +344,12 @@ func circlePath(z *vector.Rasterizer, cx, cy, r float64) {
 // both paths share a nonzero fill.
 func circlePathReverse(z *vector.Rasterizer, cx, cy, r float64) {
 	const k = .5522847498307936
-	kr := k * r
+	kr := float64(k * r)
 	z.MoveTo(float32(cx+r), float32(cy))
-	z.CubeTo(float32(cx+r), float32(cy-kr), float32(cx+kr), float32(cy-r), float32(cx), float32(cy-r))
-	z.CubeTo(float32(cx-kr), float32(cy-r), float32(cx-r), float32(cy-kr), float32(cx-r), float32(cy))
-	z.CubeTo(float32(cx-r), float32(cy+kr), float32(cx-kr), float32(cy+r), float32(cx), float32(cy+r))
-	z.CubeTo(float32(cx+kr), float32(cy+r), float32(cx+r), float32(cy+kr), float32(cx+r), float32(cy))
+	cubeTo(z, float32(cx+r), float32(cy-kr), float32(cx+kr), float32(cy-r), float32(cx), float32(cy-r))
+	cubeTo(z, float32(cx-kr), float32(cy-r), float32(cx-r), float32(cy-kr), float32(cx-r), float32(cy))
+	cubeTo(z, float32(cx-r), float32(cy+kr), float32(cx-kr), float32(cy+r), float32(cx), float32(cy+r))
+	cubeTo(z, float32(cx+kr), float32(cy+r), float32(cx+r), float32(cy+kr), float32(cx+r), float32(cy))
 	z.ClosePath()
 }
 
@@ -381,7 +383,7 @@ func nodeRadius(n SceneNode, zoom float64) float64 {
 		zoom = 1
 	}
 	scale := math.Max(.75, math.Min(1.6, math.Sqrt(zoom)))
-	return (9 + 4.5*math.Sqrt(float64(max(n.Card.Sessions, 0)))) * scale
+	return (9 + float64(4.5*math.Sqrt(float64(max(n.Card.Sessions, 0))))) * scale
 }
 
 func ringColor(n SceneNode) color.NRGBA {
@@ -442,7 +444,7 @@ func (c *pixelCanvas) node(n SceneNode, level string, metrics PixelMetrics, dim 
 		alpha = .55
 	}
 	if n.Role == "busy" {
-		glowAlpha := .12 + .24*n.PulsePhase
+		glowAlpha := .12 + float64(.24*n.PulsePhase)
 		c.glow(cx, cy, r, 14, color.NRGBA{pixelBusy.R, pixelBusy.G, pixelBusy.B, uint8(glowAlpha * alpha * 255)})
 	}
 	if n.Selected {
@@ -468,7 +470,7 @@ func (c *pixelCanvas) node(n SceneNode, level string, metrics PixelMetrics, dim 
 	}
 	ring = dimCol(ring)
 	fill := func(dx, dy float64) color.NRGBA {
-		d := math.Hypot(dx+r*.25, dy+r*.25)
+		d := portmath.Hypot(dx+float64(r*.25), dy+float64(r*.25))
 		t := math.Min(d/math.Max(r*1.2, .001), 1)
 		return dimCol(mix(nodeFillCenter, nodeFillEdge, t))
 	}
@@ -484,8 +486,8 @@ func (c *pixelCanvas) node(n SceneNode, level string, metrics PixelMetrics, dim 
 		x, y := cx, cy
 		if count > 1 {
 			angle := -math.Pi/2 + 2*math.Pi*float64(i)/float64(count)
-			x += math.Cos(angle) * r * .42
-			y += math.Sin(angle) * r * .42
+			x += float64(portmath.Cos(angle) * r * .42)
+			y += float64(portmath.Sin(angle) * r * .42)
 		}
 		dot := color.NRGBA{0xd7, 0xdc, 0xe5, uint8(.55 * alpha * 255)}
 		if i < n.BusySessions {
@@ -501,7 +503,7 @@ func (c *pixelCanvas) node(n SceneNode, level string, metrics PixelMetrics, dim 
 func (c *pixelCanvas) glow(cx, cy, r, extra float64, col color.NRGBA) {
 	outer := r + extra
 	c.circleGradient(cx, cy, outer, func(dx, dy float64) color.NRGBA {
-		d := math.Hypot(dx, dy)
+		d := portmath.Hypot(dx, dy)
 		t := 1 - math.Min(math.Max(d-r, 0)/extra, 1)
 		t = t * t
 		a := float64(col.A) / 255 * t
@@ -516,7 +518,7 @@ func (c *pixelCanvas) dashedCircle(cx, cy, r, width float64, col color.NRGBA) {
 			continue
 		}
 		a := d / r
-		c.circle(cx+math.Cos(a)*r, cy+math.Sin(a)*r, width/2, col)
+		c.circle(cx+float64(portmath.Cos(a)*r), cy+float64(portmath.Sin(a)*r), width/2, col)
 	}
 }
 
@@ -550,10 +552,10 @@ func (c *pixelCanvas) talk(t SceneTalk) {
 	for i := 1; i <= 64; i++ {
 		u := float64(i) / 64
 		p := quadPoint(a, ctrl, b, u)
-		seg := math.Hypot(p.X-prev.X, p.Y-prev.Y)
+		seg := portmath.Hypot(p.X-prev.X, p.Y-prev.Y)
 		for next <= seg {
 			f := next / math.Max(seg, 1e-9)
-			c.circle(prev.X+(p.X-prev.X)*f, prev.Y+(p.Y-prev.Y)*f, radius, col)
+			c.circle(portmath.Lerp(prev.X, p.X, f), portmath.Lerp(prev.Y, p.Y, f), radius, col)
 			next += spacing
 		}
 		next -= seg
@@ -609,10 +611,10 @@ func (c *pixelCanvas) stroke(points []Point, width float64, col color.NRGBA, alp
 	}
 	a, b := points[0], points[len(points)-1]
 	dx, dy := b.X-a.X, b.Y-a.Y
-	dist := math.Max(math.Hypot(dx, dy), 1e-9)
+	dist := math.Max(portmath.Hypot(dx, dy), 1e-9)
 	colourAt := func(x, y float64) color.NRGBA {
-		t := math.Min(math.Max(((x-a.X)*dx+(y-a.Y)*dy)/(dist*dist), 0), 1)
-		t = .35 + .65*t
+		t := math.Min(math.Max((float64((x-a.X)*dx)+float64((y-a.Y)*dy))/(dist*dist), 0), 1)
+		t = .35 + float64(.65*t)
 		out := col
 		out.A = uint8(math.Min(255, alpha*float64(out.A)*t))
 		return out
@@ -667,11 +669,11 @@ func strokeSides(pts []Point, width float64) ([]Point, []Point) {
 		} else {
 			nx, ny = pts[i+1].Y-pts[i-1].Y, -(pts[i+1].X - pts[i-1].X)
 		}
-		l := math.Hypot(nx, ny)
+		l := portmath.Hypot(nx, ny)
 		if l == 0 {
 			l = 1
 		}
-		nx, ny = nx/l*width/2, ny/l*width/2
+		nx, ny = float64(nx/l*width/2), float64(ny/l*width/2)
 		left[i] = Point{pts[i].X + nx, pts[i].Y + ny}
 		right[i] = Point{pts[i].X - nx, pts[i].Y - ny}
 	}
@@ -685,7 +687,7 @@ func strokeBBox(pts []Point, width float64) image.Rectangle {
 		minx, miny = math.Min(minx, p.X), math.Min(miny, p.Y)
 		maxx, maxy = math.Max(maxx, p.X), math.Max(maxy, p.Y)
 	}
-	m := width/2 + 2
+	m := float64(width/2) + 2
 	return image.Rect(int(math.Floor(minx-m)), int(math.Floor(miny-m)), int(math.Ceil(maxx+m)), int(math.Ceil(maxy+m)))
 }
 
@@ -695,16 +697,16 @@ func dashRuns(pts []Point, on, off float64) [][]Point {
 	var run []Point
 	dist := 0.0
 	for i := 1; i < len(pts); i++ {
-		seg := math.Hypot(pts[i].X-pts[i-1].X, pts[i].Y-pts[i-1].Y)
+		seg := portmath.Hypot(pts[i].X-pts[i-1].X, pts[i].Y-pts[i-1].Y)
 		if seg == 0 {
 			continue
 		}
 		steps := int(math.Ceil(seg))
 		for s := 0; s < steps; s++ {
 			f0, f1 := float64(s)/float64(steps), float64(s+1)/float64(steps)
-			d0, d1 := dist+seg*f0, dist+seg*f1
-			p0 := Point{pts[i-1].X + (pts[i].X-pts[i-1].X)*f0, pts[i-1].Y + (pts[i].Y-pts[i-1].Y)*f0}
-			p1 := Point{pts[i-1].X + (pts[i].X-pts[i-1].X)*f1, pts[i-1].Y + (pts[i].Y-pts[i-1].Y)*f1}
+			d0, d1 := dist+float64(seg*f0), dist+float64(seg*f1)
+			p0 := Point{portmath.Lerp(pts[i-1].X, pts[i].X, f0), portmath.Lerp(pts[i-1].Y, pts[i].Y, f0)}
+			p1 := Point{portmath.Lerp(pts[i-1].X, pts[i].X, f1), portmath.Lerp(pts[i-1].Y, pts[i].Y, f1)}
 			a0 := math.Mod(d0, period) < on
 			a1 := math.Mod(d1, period) < on
 			if a0 {
@@ -736,7 +738,7 @@ func (c *pixelCanvas) arrowhead(points []Point, e SceneEdge, col color.NRGBA, al
 	end := points[len(points)-1]
 	prev := points[len(points)-2]
 	dx, dy := end.X-prev.X, end.Y-prev.Y
-	l := math.Hypot(dx, dy)
+	l := portmath.Hypot(dx, dy)
 	if l == 0 {
 		return
 	}
@@ -745,11 +747,11 @@ func (c *pixelCanvas) arrowhead(points []Point, e SceneEdge, col color.NRGBA, al
 	if i := nodeIndexAt(nodes, e.To); i >= 0 {
 		r = nodeRadius(nodes[i], c.zoom)
 	}
-	tip := Point{end.X - dx*(r+1), end.Y - dy*(r+1)}
+	tip := Point{end.X - float64(dx*(r+1)), end.Y - float64(dy*(r+1))}
 	length := 9.0
 	half := length * .52
-	base := Point{tip.X - dx*length, tip.Y - dy*length}
-	px, py := -dy*half, dx*half
+	base := Point{tip.X - float64(dx*length), tip.Y - float64(dy*length)}
+	px, py := float64(-dy*half), float64(dx*half)
 	cx, cy := base.X+px, base.Y+py
 	dx2, dy2 := base.X-px, base.Y-py
 	col.A = uint8(alpha * float64(col.A))
@@ -771,17 +773,20 @@ func (c *pixelCanvas) arrowhead(points []Point, e SceneEdge, col color.NRGBA, al
 // carries the size level, so every node on screen shares it.
 func bendControl(a, b Point, factor float64) Point {
 	dx, dy := b.X-a.X, b.Y-a.Y
-	l := math.Hypot(dx, dy)
+	l := portmath.Hypot(dx, dy)
 	if l == 0 {
 		return Point{(a.X + b.X) / 2, (a.Y + b.Y) / 2}
 	}
 	bend := math.Min(60, l*factor)
-	return Point{(a.X+b.X)/2 - dy/l*bend, (a.Y+b.Y)/2 + dx/l*bend}
+	return Point{float64((a.X+b.X)/2) - float64(dy/l*bend), float64((a.Y+b.Y)/2) + float64(dx/l*bend)}
 }
 
 func quadPoint(a, ctrl, b Point, t float64) Point {
-	u := 1 - t
-	return Point{u*u*a.X + 2*u*t*ctrl.X + t*t*b.X, u*u*a.Y + 2*u*t*ctrl.Y + t*t*b.Y}
+	u := 1 - float64(t)
+	return Point{
+		float64(u*u*a.X) + float64(2*u*t*ctrl.X) + float64(t*t*b.X),
+		float64(u*u*a.Y) + float64(2*u*t*ctrl.Y) + float64(t*t*b.Y),
+	}
 }
 
 func sampleQuad(a, ctrl, b Point, n int) []Point {
@@ -795,9 +800,9 @@ func sampleQuad(a, ctrl, b Point, n int) []Point {
 func mix(a, b color.NRGBA, t float64) color.NRGBA {
 	t = math.Min(math.Max(t, 0), 1)
 	return color.NRGBA{
-		R: uint8(float64(a.R) + (float64(b.R)-float64(a.R))*t),
-		G: uint8(float64(a.G) + (float64(b.G)-float64(a.G))*t),
-		B: uint8(float64(a.B) + (float64(b.B)-float64(a.B))*t),
-		A: uint8(float64(a.A) + (float64(b.A)-float64(a.A))*t),
+		R: uint8(portmath.Lerp(float64(a.R), float64(b.R), t)),
+		G: uint8(portmath.Lerp(float64(a.G), float64(b.G), t)),
+		B: uint8(portmath.Lerp(float64(a.B), float64(b.B), t)),
+		A: uint8(portmath.Lerp(float64(a.A), float64(b.A), t)),
 	}
 }

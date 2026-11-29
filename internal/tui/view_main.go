@@ -730,7 +730,7 @@ func (m Model) machineFigures(r machineRow, rows []machineRow) machineFigures {
 
 func barText(pct float64, width int) string {
 	fraction := pct / 100
-	filled := int(fraction*float64(width) + 0.5)
+	filled := int(float64(fraction*float64(width)) + 0.5)
 	filled = min(max(filled, 0), width)
 	if fraction > 0 && filled == 0 {
 		filled = 1

@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/niparis/agent-net/internal/portmath"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -39,11 +40,11 @@ func (t *CameraTween) At(now time.Time) Camera {
 	}
 	u := smoothstep(float64(now.Sub(t.Start)) / float64(t.Duration))
 	return Camera{
-		Center:  Point{t.From.Center.X + (t.To.Center.X-t.From.Center.X)*u, t.From.Center.Y + (t.To.Center.Y-t.From.Center.Y)*u},
-		Zoom:    t.From.Zoom + (t.To.Zoom-t.From.Zoom)*u,
-		FitZoom: t.From.FitZoom + (t.To.FitZoom-t.From.FitZoom)*u,
-		ScaleX:  t.From.ScaleX + (t.To.ScaleX-t.From.ScaleX)*u,
-		ScaleY:  t.From.ScaleY + (t.To.ScaleY-t.From.ScaleY)*u,
+		Center:  Point{portmath.Lerp(t.From.Center.X, t.To.Center.X, u), portmath.Lerp(t.From.Center.Y, t.To.Center.Y, u)},
+		Zoom:    portmath.Lerp(t.From.Zoom, t.To.Zoom, u),
+		FitZoom: portmath.Lerp(t.From.FitZoom, t.To.FitZoom, u),
+		ScaleX:  portmath.Lerp(t.From.ScaleX, t.To.ScaleX, u),
+		ScaleY:  portmath.Lerp(t.From.ScaleY, t.To.ScaleY, u),
 	}
 }
 

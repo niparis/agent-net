@@ -8,6 +8,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/image/vector"
+
+	"github.com/niparis/agent-net/internal/portmath"
 )
 
 // teamFrame draws the translucent rounded team boxes used by the overview.
@@ -185,8 +187,8 @@ func (b Braille) renderTeamCanvas(scene Scene, size Size) Output {
 		role := edgeRole(e)
 		for i := 1; i < len(pts); i++ {
 			a, z := pts[i-1], pts[i]
-			x0, y0 := int(math.Round(a.X*float64(width)*2)), int(math.Round(a.Y*float64(height)*4))
-			x1, y1 := int(math.Round(z.X*float64(width)*2)), int(math.Round(z.Y*float64(height)*4))
+			x0, y0 := int(math.Round(float64(a.X*float64(width))*2)), int(math.Round(float64(a.Y*float64(height))*4))
+			x1, y1 := int(math.Round(float64(z.X*float64(width))*2)), int(math.Round(float64(z.Y*float64(height))*4))
 			lineDots(x0, y0, x1, y1, role)
 		}
 		// One arrow, next to the target.
@@ -194,7 +196,7 @@ func (b Braille) renderTeamCanvas(scene Scene, size Size) Output {
 		dx := (end.X - prev.X) * float64(width)
 		dy := (end.Y - prev.Y) * float64(height)
 		if dx != 0 || dy != 0 {
-			angle := math.Atan2(dy, dx)
+			angle := portmath.Atan2(dy, dx)
 			dirs := []rune{'→', '↘', '↓', '↙', '←', '↖', '↑', '↗'}
 			idx := (int(math.Round(angle/(math.Pi/4))) + 8) % 8
 			step := [8][2]int{{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}}

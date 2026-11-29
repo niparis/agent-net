@@ -20,6 +20,7 @@ import (
 
 	"github.com/charmbracelet/colorprofile"
 
+	"github.com/niparis/agent-net/internal/portmath"
 	"github.com/niparis/agent-net/internal/tui/graphview"
 )
 
@@ -195,7 +196,7 @@ func drawPreviewGlyph(img *image.RGBA, x, y int, r rune, col color.RGBA) {
 	fillCircle := func(cx, cy, radius float64) {
 		for py := int(math.Floor(cy - radius)); py <= int(math.Ceil(cy+radius)); py++ {
 			for px := int(math.Floor(cx - radius)); px <= int(math.Ceil(cx+radius)); px++ {
-				if math.Hypot(float64(px)-cx, float64(py)-cy) <= radius {
+				if portmath.Hypot(float64(px)-cx, float64(py)-cy) <= radius {
 					set(px, py)
 				}
 			}
@@ -215,7 +216,7 @@ func drawPreviewGlyph(img *image.RGBA, x, y int, r rune, col color.RGBA) {
 				a, b := pts[i], pts[(i+1)%len(pts)]
 				if a.Y <= py && b.Y > py || b.Y <= py && a.Y > py {
 					t := float64(py-a.Y) / float64(b.Y-a.Y)
-					xs = append(xs, int(math.Round(float64(a.X)+t*float64(b.X-a.X))))
+					xs = append(xs, int(math.Round(float64(a.X)+float64(t*float64(b.X-a.X)))))
 				}
 			}
 			sort.Ints(xs)
@@ -243,7 +244,7 @@ func drawPreviewGlyph(img *image.RGBA, x, y int, r rune, col color.RGBA) {
 			if i%2 == 1 {
 				radius = 2.1
 			}
-			pts = append(pts, image.Pt(int(math.Round(float64(x)+5+math.Cos(a)*radius)), int(math.Round(float64(y)+9+math.Sin(a)*radius))))
+			pts = append(pts, image.Pt(int(math.Round(float64(x)+5+float64(portmath.Cos(a)*radius))), int(math.Round(float64(y)+9+float64(portmath.Sin(a)*radius)))))
 		}
 		fillPoly(pts)
 		return
@@ -268,7 +269,7 @@ func drawPreviewGlyph(img *image.RGBA, x, y int, r rune, col color.RGBA) {
 	case '○':
 		for i := 0; i < 360; i++ {
 			a := float64(i) * math.Pi / 180
-			set(int(math.Round(float64(x)+5+math.Cos(a)*3.2)), int(math.Round(float64(y)+9+math.Sin(a)*3.2)))
+			set(int(math.Round(float64(x)+5+float64(portmath.Cos(a)*3.2))), int(math.Round(float64(y)+9+float64(portmath.Sin(a)*3.2))))
 		}
 		return
 	}

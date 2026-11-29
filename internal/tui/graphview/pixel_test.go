@@ -152,7 +152,7 @@ func TestRasterizeCapsImagePixels(t *testing.T) {
 func benchScene() Scene {
 	scene := Scene{Level: "labels"}
 	for i := 0; i < 20; i++ {
-		p := Point{X: .1 + float64(i%5)*.2, Y: .12 + float64(i/5)*.25}
+		p := Point{X: .1 + float64(float64(i%5)*.2), Y: .12 + float64(float64(i/5)*.25)}
 		scene.Nodes = append(scene.Nodes, SceneNode{
 			Name:       itoa(i),
 			Label:      "node-" + itoa(i),

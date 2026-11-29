@@ -434,11 +434,11 @@ func (m Model) graphKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					continue
 				}
 				dx, dy := (n.Position.X-from.X)*float64(w), (n.Position.Y-from.Y)*float64(h)
-				forward := dx*d.DX + dy*d.DY
+				forward := float64(dx*d.DX) + float64(dy*d.DY)
 				if forward <= 0 {
 					continue
 				}
-				cross := dx*d.DY - dy*d.DX
+				cross := float64(dx*d.DY) - float64(dy*d.DX)
 				s := forward + cross*cross/forward*2
 				if s < score {
 					score = s

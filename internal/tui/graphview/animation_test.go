@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/niparis/agent-net/internal/portmath"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -65,10 +66,10 @@ func TestCometDotFollowsTheEdgeCurve(t *testing.T) {
 	}
 	w, h := float64(size.Width*metrics.CellWidth), float64(size.Height*metrics.CellHeight)
 	got := cometPoint(c, w, h)
-	a := Point{c.From.X * w, c.From.Y * h}
-	b := Point{c.To.X * w, c.To.Y * h}
-	straight := Point{a.X + (b.X-a.X)*c.Progress, a.Y + (b.Y-a.Y)*c.Progress}
-	if math.Hypot(got.X-straight.X, got.Y-straight.Y) < 1 {
+	a := Point{float64(c.From.X * w), float64(c.From.Y * h)}
+	b := Point{float64(c.To.X * w), float64(c.To.Y * h)}
+	straight := Point{portmath.Lerp(a.X, b.X, c.Progress), portmath.Lerp(a.Y, b.Y, c.Progress)}
+	if portmath.Hypot(got.X-straight.X, got.Y-straight.Y) < 1 {
 		t.Fatalf("dot at %v did not leave the chord %v", got, straight)
 	}
 	img := Rasterize(scene, size, metrics)
@@ -94,10 +95,10 @@ func TestCometDotFollowsTheEdgeCurve(t *testing.T) {
 		t.Fatalf("unexpected direct comet: %+v", direct)
 	}
 	got = cometPoint(direct, w, h)
-	a = Point{direct.From.X * w, direct.From.Y * h}
-	b = Point{direct.To.X * w, direct.To.Y * h}
-	straight = Point{a.X + (b.X-a.X)*direct.Progress, a.Y + (b.Y-a.Y)*direct.Progress}
-	if math.Hypot(got.X-straight.X, got.Y-straight.Y) > .5 {
+	a = Point{float64(direct.From.X * w), float64(direct.From.Y * h)}
+	b = Point{float64(direct.To.X * w), float64(direct.To.Y * h)}
+	straight = Point{portmath.Lerp(a.X, b.X, direct.Progress), portmath.Lerp(a.Y, b.Y, direct.Progress)}
+	if portmath.Hypot(got.X-straight.X, got.Y-straight.Y) > .5 {
 		t.Fatalf("direct comet at %v is not on its line %v", got, straight)
 	}
 }
@@ -132,7 +133,7 @@ func TestArrivalRippleAppears(t *testing.T) {
 		t.Fatalf("arrival ripple changed only %d pixels", diff)
 	}
 	w, h := float64(size.Width*metrics.CellWidth), float64(size.Height*metrics.CellHeight)
-	target := Point{scene.Ripples[0].Position.X * w, scene.Ripples[0].Position.Y * h}
+	target := Point{float64(scene.Ripples[0].Position.X * w), float64(scene.Ripples[0].Position.Y * h)}
 	radius := rippleRadius(scene.Ripples[0].Progress, metrics)
 	if !hasGreenNear(withRipple, Point{target.X + radius, target.Y}, 8) {
 		t.Fatalf("no reply-green ripple at %v", target)

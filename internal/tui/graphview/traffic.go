@@ -1,6 +1,10 @@
 package graphview
 
-import "time"
+import (
+	"time"
+
+	"github.com/niparis/agent-net/internal/portmath"
+)
 
 const travelTime = 3 * time.Second
 const flashTime = 700 * time.Millisecond
@@ -58,7 +62,7 @@ func (g *Graph) Traffic(now time.Time) ([]Comet, []string) {
 			continue
 		}
 		u := float64(age) / float64(travelTime)
-		comets = append(comets, Comet{m, Point{a.X + (b.X-a.X)*u, a.Y + (b.Y-a.Y)*u}, u})
+		comets = append(comets, Comet{m, Point{portmath.Lerp(a.X, b.X, u), portmath.Lerp(a.Y, b.Y, u)}, u})
 	}
 	return comets, flashes
 }

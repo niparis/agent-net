@@ -199,7 +199,7 @@ func pixelLabelsAndHits(scene Scene, size Size, cellMetrics ...PixelMetrics) (ma
 	}
 	blocked := map[Cell]bool{}
 	for _, n := range scene.Nodes {
-		cx, cy := n.Position.X*float64(size.Width*metrics.CellWidth), n.Position.Y*float64(size.Height*metrics.CellHeight)
+		cx, cy := float64(n.Position.X*float64(size.Width*metrics.CellWidth)), float64(n.Position.Y*float64(size.Height*metrics.CellHeight))
 		r := nodeRadius(n, scene.ZoomRatio) + 2
 		for y := max(0, int(math.Floor((cy-r)/float64(metrics.CellHeight)))); y <= min(size.Height-1, int(math.Floor((cy+r)/float64(metrics.CellHeight)))); y++ {
 			for x := max(0, int(math.Floor((cx-r)/float64(metrics.CellWidth)))); x <= min(size.Width-1, int(math.Floor((cx+r)/float64(metrics.CellWidth)))); x++ {
@@ -259,7 +259,7 @@ func pixelLabelsAndHits(scene Scene, size Size, cellMetrics ...PixelMetrics) (ma
 		if text == "" {
 			text = "all projects depend"
 		}
-		cx, cy := n.Position.X*float64(size.Width*metrics.CellWidth), n.Position.Y*float64(size.Height*metrics.CellHeight)
+		cx, cy := float64(n.Position.X*float64(size.Width*metrics.CellWidth)), float64(n.Position.Y*float64(size.Height*metrics.CellHeight))
 		r := nodeRadius(n, scene.ZoomRatio) + 12
 		x := max(0, min(size.Width-len([]rune(text)), int(cx/float64(metrics.CellWidth))-len([]rune(text))/2))
 		y := int(math.Floor((cy-r)/float64(metrics.CellHeight))) - 1
@@ -273,7 +273,7 @@ func pixelLabelsAndHits(scene Scene, size Size, cellMetrics ...PixelMetrics) (ma
 		if n.Position.X < 0 || n.Position.X >= 1 || n.Position.Y < 0 || n.Position.Y >= 1 {
 			continue
 		}
-		cx, cy := n.Position.X*float64(size.Width*metrics.CellWidth), n.Position.Y*float64(size.Height*metrics.CellHeight)
+		cx, cy := float64(n.Position.X*float64(size.Width*metrics.CellWidth)), float64(n.Position.Y*float64(size.Height*metrics.CellHeight))
 		r := nodeRadius(n, scene.ZoomRatio) + 3
 		x, y := int(cx/float64(metrics.CellWidth)), int(cy/float64(metrics.CellHeight))
 		length := len([]rune(n.Label))
@@ -409,15 +409,15 @@ func roundedRectPath(z *vector.Rasterizer, x0, y0, x1, y1, r float64) {
 	}
 	r = math.Min(r, math.Min((x1-x0)/2, (y1-y0)/2))
 	const k = .5522847498307936
-	kr := k * r
+	kr := float64(k * r)
 	z.MoveTo(float32(x0+r), float32(y0))
 	z.LineTo(float32(x1-r), float32(y0))
-	z.CubeTo(float32(x1-r+kr), float32(y0), float32(x1), float32(y0+r-kr), float32(x1), float32(y0+r))
+	cubeTo(z, float32(x1-r+kr), float32(y0), float32(x1), float32(y0+r-kr), float32(x1), float32(y0+r))
 	z.LineTo(float32(x1), float32(y1-r))
-	z.CubeTo(float32(x1), float32(y1-r+kr), float32(x1-r+kr), float32(y1), float32(x1-r), float32(y1))
+	cubeTo(z, float32(x1), float32(y1-r+kr), float32(x1-r+kr), float32(y1), float32(x1-r), float32(y1))
 	z.LineTo(float32(x0+r), float32(y1))
-	z.CubeTo(float32(x0+r-kr), float32(y1), float32(x0), float32(y1-r+kr), float32(x0), float32(y1-r))
+	cubeTo(z, float32(x0+r-kr), float32(y1), float32(x0), float32(y1-r+kr), float32(x0), float32(y1-r))
 	z.LineTo(float32(x0), float32(y0+r))
-	z.CubeTo(float32(x0), float32(y0+r-kr), float32(x0+r-kr), float32(y0), float32(x0+r), float32(y0))
+	cubeTo(z, float32(x0), float32(y0+r-kr), float32(x0+r-kr), float32(y0), float32(x0+r), float32(y0))
 	z.ClosePath()
 }

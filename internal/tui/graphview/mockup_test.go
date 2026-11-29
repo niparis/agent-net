@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/niparis/agent-net/internal/portmath"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -139,7 +140,7 @@ func TestMockupZoomAtKeepsPointerAndDragTracksCells(t *testing.T) {
 	before := world(s.Camera)
 	s, _ = Update(s, ZoomAt{X: x, Y: y, Viewport: v, Factor: 1.25})
 	after := world(s.Camera)
-	if math.Hypot(before.X-after.X, before.Y-after.Y) > 1e-9 {
+	if portmath.Hypot(before.X-after.X, before.Y-after.Y) > 1e-9 {
 		t.Fatalf("pointer moved: %v %v", before, after)
 	}
 	old := s.Camera
