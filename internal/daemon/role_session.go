@@ -60,11 +60,12 @@ func validateRoleStartOptions(ctx context.Context, p protocol.SessionStartReques
 }
 
 // roleInstructionsBlock builds the composed system/developer instruction block
-// from a role's InitialPrompt and RoleSkills.
+// from a role's InitialPrompt and RoleSkills. The prompt goes in as the role
+// wrote it, so a role's launch carries exactly its own text.
 func roleInstructionsBlock(initialPrompt string, skills []string) string {
 	var parts []string
-	if prompt := strings.TrimSpace(initialPrompt); prompt != "" {
-		parts = append(parts, prompt)
+	if strings.TrimSpace(initialPrompt) != "" {
+		parts = append(parts, initialPrompt)
 	}
 	var names []string
 	for _, s := range skills {
@@ -120,6 +121,18 @@ type roleSpec struct {
 	// launch (for example Chief: true during 2C.1).
 	ConfigureStart func(*protocol.SessionStartRequest, protocol.RolePickResult)
 	Pin            func(ctx context.Context, sessionID string) error
+}
+
+// claudeStartInput is the Claude launch options the role declares. The start
+// path fills in the name, resume, model and first message.
+func (s roleSpec) claudeStartInput() claudeStartInput {
+	return claudeStartInput{
+		MCPProfile:    s.MCPProfile,
+		AutoMemoryOff: s.AutoMemoryOff,
+		FullPower:     s.FullPower,
+		InitialPrompt: s.InitialPrompt,
+		RoleSkills:    s.Skills,
+	}
 }
 
 func (s roleSpec) logPrefix() string {

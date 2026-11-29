@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
 // The CTO is an ordinary Claude start with a role. The one builder
@@ -18,7 +22,9 @@ func TestClaudeStartSpecAppliesTheCTORole(t *testing.T) {
 	if len(coding.Flags) != 0 || coding.Name != "shop" || strings.Join(coding.ModelArgs, " ") != "--model haiku" || coding.FirstMessage != "hi" {
 		t.Fatalf("coding spec: %+v", coding)
 	}
-	cto := d.claudeStartSpec(context.Background(), claudeStartInput{Role: roleCTO, Resume: "n1", Model: "opus"})
+	in := d.ctoClaudeStartInput(context.Background())
+	in.Resume, in.Model = "n1", "opus"
+	cto := d.claudeStartSpec(context.Background(), in)
 	args := claudeBackgroundArgs(cto)
 	for flag, want := range map[string]string{"--name": "agent-net-cto", "--resume": "n1", "--model": "opus"} {
 		if got := argValue(args, flag); got != want || !contains(args, flag) {
@@ -71,7 +77,7 @@ func TestClaudeStartSpecAppliesTheCTORole(t *testing.T) {
 // the CTO's scopes cover and never the owner-only list.
 func TestCTORoleCarriesItsHook(t *testing.T) {
 	d := &Daemon{cfg: Config{Exe: "/opt/agent net/agent-net", SocketPath: "/run/agent-net.sock", StateDir: t.TempDir()}}
-	cto := d.claudeStartSpec(context.Background(), claudeStartInput{Role: roleCTO, Model: "opus"})
+	cto := d.claudeStartSpec(context.Background(), d.ctoClaudeStartInput(context.Background()))
 	var launch struct {
 		Hooks map[string][]struct {
 			Matcher string `json:"matcher"`
@@ -94,6 +100,43 @@ func TestCTORoleCarriesItsHook(t *testing.T) {
 	}
 }
 
+// The CTO is a roleSpec (decision 0203): its Claude launch comes from
+// ctoRoleSpec through the composable role path, byte for byte the launch the
+// CTO-only builder made before.
+func TestCTORoleSpecDrivesTheClaudeLaunch(t *testing.T) {
+	ctx := context.Background()
+	state := t.TempDir()
+	d := &Daemon{cfg: Config{Exe: "/bin/agent-net", SocketPath: "/run/agent-net.sock", StateDir: state}}
+	spec := d.ctoRoleSpec(ctx)
+	prompt := d.ctoSystemPrompt(ctx)
+	if spec.Name != protocol.RoleCTO || spec.errorLabel() != "the CTO" || spec.logPrefix() != "cto" || spec.MCPProfile != toolcatalog.RoleCTO ||
+		!spec.AutoMemoryOff || !spec.FullPower || spec.InitialPrompt != prompt || spec.Pick == nil || spec.Folder == nil || spec.Folder() != filepath.Join(state, "cto") {
+		t.Fatalf("ctoRoleSpec = %+v", spec)
+	}
+
+	in := d.ctoClaudeStartInput(ctx)
+	in.Resume, in.Model = "n1", "opus"
+	got := d.claudeStartSpec(ctx, in)
+	wantFlags := []string{"--append-system-prompt", prompt,
+		"--mcp-config", `{"mcpServers":{"agent-net-cto":{"args":["cto-mcp"],"command":"/bin/agent-net"}}}`, "--strict-mcp-config"}
+	wantSettings := `{"autoMemoryEnabled":false,"crossSessionInbound":"accept",` +
+		`"env":{"AGENT_NET_CTO":"1","AGENT_NET_SOCKET":"/run/agent-net.sock","AGENT_NET_WORKER":"","CLAUDE_CODE_DISABLE_MOUSE":"0","DISABLE_AUTOUPDATER":"1"},` +
+		`"hooks":{"PreToolUse":[{"hooks":[{"command":"/bin/agent-net tool-decide","type":"command"}],"matcher":"mcp__agent-net-cto__cto_op"}]},` +
+		`"permissions":{"allow":["mcp__agent-net-cto__agent_message_send"]}}`
+	if got.Name != ctoClaudeJobName || got.Resume != "n1" || !slices.Equal(got.ModelArgs, []string{"--model", "opus"}) {
+		t.Errorf("name, resume and model = %q %q %v", got.Name, got.Resume, got.ModelArgs)
+	}
+	if !slices.Equal(got.Flags, wantFlags) {
+		t.Errorf("flags = %q\nwant %q", got.Flags, wantFlags)
+	}
+	if got.Settings != wantSettings {
+		t.Errorf("settings = %s\nwant %s", got.Settings, wantSettings)
+	}
+	if !slices.Equal(got.DropEnv, []string{"CLAUDE_CODE_DISABLE_MOUSE"}) {
+		t.Errorf("drop env = %v", got.DropEnv)
+	}
+}
+
 func contains(list []string, s string) bool {
 	for _, v := range list {
 		if v == s {
@@ -110,7 +153,7 @@ func TestNoPrivateCTOLauncher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	banned := []string{"func (d *Daemon) startClaudeCTO", "func (d *Daemon) startClaudeCTOOnce", "func (d *Daemon) startCTOLocked"}
+	banned := []string{"func (d *Daemon) startClaudeCTO", "func (d *Daemon) startClaudeCTOOnce", "func (d *Daemon) startCTOLocked", "func (d *Daemon) applyCTOClaudeRole"}
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
 			continue

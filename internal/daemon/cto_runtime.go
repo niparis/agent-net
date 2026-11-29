@@ -437,7 +437,7 @@ func (d *Daemon) ctoEnterOnce(ctx context.Context, trigger string) (plan protoco
 		}
 		// The same attach plan as every Claude session (decision 0157). No
 		// mouse variable here: the session's own environment decides mouse
-		// tracking (see applyCTOClaudeRole), and the CTO must keep the wheel.
+		// tracking (see applyComposableClaudeRole), and the CTO must keep the wheel.
 		base := protocol.EnterPlan{Host: d.hostName()}
 		if dir := d.claudeRoleDir(roleCTO); isDir(dir) {
 			base.Dir = dir

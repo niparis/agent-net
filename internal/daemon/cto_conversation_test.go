@@ -191,6 +191,63 @@ func TestCTORegistrationMovesTheEarlierConversations(t *testing.T) {
 	}
 }
 
+// The CTO's conversations are role conversations (decision 0203): the CTO
+// helpers and the shared role helpers read and write the same rows under the
+// CTO's key, before and after registration, and rows already stored stay.
+func TestCTOConversationGoesThroughTheRoleHelpers(t *testing.T) {
+	st := openConversationState(t)
+	now := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	d := &Daemon{st: st, ctoNow: func() time.Time { return now }}
+	if _, err := st.db.Exec(`INSERT INTO session_conversations(session_id,harness,native_id,updated_at) VALUES(?,'opencode','stored-before',?)`, ctoConversationSession, now.UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	if key := d.ctoConversationKey(); key != ctoConversationSession {
+		t.Fatalf("key before registration = %q, want %q", key, ctoConversationSession)
+	}
+	if got, err := d.ctoConversation("opencode"); err != nil || got != "stored-before" {
+		t.Fatalf("stored row read by the CTO = %q %v", got, err)
+	}
+	if err := d.setCTOConversation("codex", "thread-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.roleConversation(ctoConversationSession, "codex"); err != nil || got != "thread-1" {
+		t.Fatalf("CTO write read by the role helper = %q %v", got, err)
+	}
+
+	setCTONetworkID(t, st, "s_cto_net")
+	if err := d.rekeyCTOConversations("s_cto_net"); err != nil {
+		t.Fatal(err)
+	}
+	if key := d.ctoConversationKey(); key != "s_cto_net" {
+		t.Fatalf("key after registration = %q, want s_cto_net", key)
+	}
+	if err := d.setRoleConversation("s_cto_net", "claude", "native-1"); err != nil {
+		t.Fatal(err)
+	}
+	for harness, want := range map[string]string{"opencode": "stored-before", "codex": "thread-1", "claude": "native-1"} {
+		if got, err := d.ctoConversation(harness); err != nil || got != want {
+			t.Fatalf("%s after registration = %q %v, want %q", harness, got, err, want)
+		}
+	}
+	if !d.codexConversationFresh() {
+		t.Fatal("a Codex thread used now is not fresh")
+	}
+	now = now.Add(25 * time.Hour)
+	if err := d.ctoSwitchConversation("claude"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.roleConversation("s_cto_net", "claude"); got != "" {
+		t.Fatalf("a switch kept a stale conversation: %q", got)
+	}
+	if d.codexConversationFresh() {
+		t.Fatal("a Codex thread last used 25 hours ago is fresh")
+	}
+	var left int
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM session_conversations WHERE session_id=?`, ctoConversationSession).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("rows left under the early key: %d %v", left, err)
+	}
+}
+
 // Opening the state of an install that already has a network ID and rows under
 // the old key moves them once, with their age.
 func TestCTOStateOpenMovesRowsUnderTheOldKey(t *testing.T) {

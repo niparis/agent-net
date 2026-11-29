@@ -115,7 +115,7 @@ func TestCTOSkillReachesBothHarnessesFromTheArchive(t *testing.T) {
 		t.Fatalf("skill in the folder: %v", err)
 	}
 
-	spec := d.claudeStartSpec(ctx, claudeStartInput{Role: roleCTO, Skills: skillNode{Agent: "cto"}})
+	spec := d.claudeStartSpec(ctx, d.ctoClaudeStartInput(ctx))
 	if argValue(spec.Flags, "--plugin-dir") != folder.Dir {
 		t.Fatalf("Claude CTO flags %v, want the plugin folder %s", spec.Flags, folder.Dir)
 	}

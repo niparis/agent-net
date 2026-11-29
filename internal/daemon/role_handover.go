@@ -78,6 +78,13 @@ func (d *Daemon) touchRoleConversation(sessionID, harness string) error {
 // rekeyRoleConversations moves stored harness conversations from before keys to
 // to without overwriting existing rows under to.
 func (d *Daemon) rekeyRoleConversations(to string, before ...string) error {
+	return rekeySessionConversations(d.st.db, to, before...)
+}
+
+// rekeySessionConversations is rekeyRoleConversations on the database itself,
+// so the state migration can run it before a daemon exists. Each old row is
+// copied to the new key, with its age, and dropped.
+func rekeySessionConversations(db *sql.DB, to string, before ...string) error {
 	if to == "" {
 		return nil
 	}
@@ -90,7 +97,7 @@ func (d *Daemon) rekeyRoleConversations(to string, before ...string) error {
 	if len(from) == 0 {
 		return nil
 	}
-	tx, err := d.st.db.Begin()
+	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
@@ -111,10 +118,26 @@ SELECT ?,harness,native_id,updated_at FROM session_conversations WHERE session_i
 // A conversation used within roleConversationFresh is returned to resume; an
 // older one is cleared so the target harness starts fresh from the handover note.
 func (d *Daemon) roleSwitchConversation(sessionID, harness string) (nativeID string, resumed bool, err error) {
+	native, fresh, err := d.roleConversationFreshness(sessionID, harness)
+	if err != nil || native == "" {
+		return "", false, err
+	}
+	if fresh {
+		return native, true, nil
+	}
+	if err := d.setRoleConversation(sessionID, harness, ""); err != nil {
+		return "", false, err
+	}
+	return "", false, nil
+}
+
+// roleConversationFreshness reads the stored conversation of sessionID on
+// harness and says whether it was used within roleConversationFresh. It reads
+// the database only.
+func (d *Daemon) roleConversationFreshness(sessionID, harness string) (native string, fresh bool, err error) {
 	if sessionID == "" || harness == "" {
 		return "", false, nil
 	}
-	var native string
 	var updated int64
 	err = d.st.db.QueryRow(`SELECT native_id, updated_at FROM session_conversations WHERE session_id=? AND harness=?`, sessionID, harness).Scan(&native, &updated)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && native == "") {
@@ -124,13 +147,7 @@ func (d *Daemon) roleSwitchConversation(sessionID, harness string) (nativeID str
 		return "", false, err
 	}
 	age := d.ctoNowTime().UnixNano() - updated
-	if age >= 0 && age <= int64(roleConversationFresh) {
-		return native, true, nil
-	}
-	if err := d.setRoleConversation(sessionID, harness, ""); err != nil {
-		return "", false, err
-	}
-	return "", false, nil
+	return native, age >= 0 && age <= int64(roleConversationFresh), nil
 }
 
 // roleHandover writes a mechanical handover note for a managed role switching

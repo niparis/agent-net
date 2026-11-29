@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
+	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
 // ctoRoleModels is the CTO's ordered model list: a setting on a fresh
@@ -159,4 +161,39 @@ func (d *Daemon) writeCTOModelsSetting(ctx context.Context, models []protocol.Ro
 // it gets the locked checks only (decision 0162).
 func (d *Daemon) ctoPick(ctx context.Context, models []protocol.RoleModel, current protocol.RoleModel, resume bool) (protocol.RolePickResult, error) {
 	return d.pickRoleOnMachine(ctx, protocol.RoleCTO, "", models, current, resume)
+}
+
+// ctoRoleSpec declares the CTO as a composable role (decision 0203): full
+// power (decision 0157), the cto MCP profile, its brief and start block, and
+// auto memory off, since its memory is gateway notes the owner sees in the TUI
+// (owner decision 2026-11-13). The prompt reads the gateway, so build the spec
+// at a launch, not on every check.
+func (d *Daemon) ctoRoleSpec(ctx context.Context) roleSpec {
+	return roleSpec{
+		Name:          protocol.RoleCTO,
+		ErrorLabel:    "the CTO",
+		LogPrefix:     "cto",
+		MCPProfile:    toolcatalog.RoleCTO,
+		AutoMemoryOff: true,
+		FullPower:     true,
+		InitialPrompt: d.ctoSystemPrompt(ctx),
+		Folder:        func() string { return filepath.Join(d.cfg.StateDir, string(roleCTO)) },
+		Pick: func(ctx context.Context) (protocol.RolePickResult, error) {
+			models, err := d.ctoRoleModels(ctx)
+			if err != nil {
+				return protocol.RolePickResult{}, err
+			}
+			return d.ctoPick(ctx, models, protocol.RoleModel{}, false)
+		},
+	}
+}
+
+// ctoClaudeStartInput is the CTO's Claude start: the launch options of its
+// roleSpec, under the job name that marks the CTO's background job, with the
+// skills of the cto graph node.
+func (d *Daemon) ctoClaudeStartInput(ctx context.Context) claudeStartInput {
+	in := d.ctoRoleSpec(ctx).claudeStartInput()
+	in.Name = ctoClaudeJobName
+	in.Skills = skillNode{Agent: "cto"}
+	return in
 }
