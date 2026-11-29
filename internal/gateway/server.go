@@ -173,21 +173,6 @@ type Gateway struct {
 	rotationMu        sync.Mutex
 	machineRotationMu sync.Mutex
 	machineAuthMu     sync.Mutex // authentication, removal and confirmation ordering
-	// autoCutover is set on a fully built gateway. Partial gateways in tests
-	// never start the automatic typed Graph cutover.
-	autoCutover bool
-	// graphCutoverMu coalesces the automatic cutover checks so a burst of
-	// hellos starts one run and leaves one follow-up pending.
-	graphCutoverMu      sync.Mutex
-	graphCutoverRunning bool
-	graphCutoverPending bool
-	// graphCutoverClosing is set when Close begins: no cutover starts after it.
-	graphCutoverClosing bool
-	// graphCutoverWG holds the running cutover goroutine. Close waits for it, so
-	// the database never closes under a backup or a transaction.
-	graphCutoverWG sync.WaitGroup
-	// graphCutoverCheckMu serializes the cutover checks themselves.
-	graphCutoverCheckMu sync.Mutex
 	// bg* hold the short background jobs a write starts (the settings and
 	// charter broadcasts). Close stops them and waits for them (background.go).
 	bgMu      sync.Mutex
@@ -356,10 +341,6 @@ func New(opts Options) (*Gateway, error) {
 	if opts.TempFolders != nil {
 		store.tempFolders = opts.TempFolders
 	}
-	if _, err := store.noteGatewayVersion(opts.Version, store.now()); err != nil {
-		store.Close()
-		return nil, err
-	}
 	if err := store.SetAllOffline(); err != nil {
 		store.Close()
 		return nil, err
@@ -389,7 +370,7 @@ func New(opts Options) (*Gateway, error) {
 		store.Close()
 		return nil, err
 	}
-	g := &Gateway{limiter: ratelimit.New(ratelimit.Config{}, opts.Now), opts: opts, store: store, ca: ca, cert: cert, fp: fp, pin: pin, logger: logger, autoCutover: true, reqs: newRequestStats(time.Now()), clientErrs: newClientErrorStats(),
+	g := &Gateway{limiter: ratelimit.New(ratelimit.Config{}, opts.Now), opts: opts, store: store, ca: ca, cert: cert, fp: fp, pin: pin, logger: logger, reqs: newRequestStats(time.Now()), clientErrs: newClientErrorStats(),
 		appsDone: make(chan struct{}), adminToken: protocol.NewToken(), conns: map[string]*nodeConn{}, timers: map[string]*offlineTimer{},
 		enrollLimit: newEnrollLimiter(opts.Now),
 		stepBatches: make(map[string]*stepTaskBatch), lastReportBySession: make(map[string]time.Time),
@@ -450,15 +431,9 @@ func (g *Gateway) Close() error {
 		c.ws.Close(websocket.StatusGoingAway, "gateway closing")
 		c.cancel()
 	}
-	g.graphCutoverMu.Lock()
-	g.graphCutoverClosing = true
-	g.graphCutoverMu.Unlock()
 	closeAllAppSessions(g.store)
 	// Give the read loops a moment to leave before the database goes away.
 	time.Sleep(50 * time.Millisecond)
-	// A cutover in its backup or transaction finishes first, so the backup is
-	// complete and the database is still open for it.
-	g.graphCutoverWG.Wait()
 	g.stopFreezeMonitor()
 	return g.store.Close()
 }
@@ -549,7 +524,7 @@ func (g *Gateway) RunExpiry(ctx context.Context) {
 				if len(checks) > 0 {
 					g.logLine("idle_check.sent", "count", len(checks))
 				}
-				startNotices, err := g.store.ExpireStarts(0, 0)
+				startNotices, err := g.store.ExpireStarts(0)
 				if err != nil {
 					g.logLine("error", "where", "expire starts", "err", err)
 				}
@@ -1298,12 +1273,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		if err := st.NodeLinkUp(nc.id); err != nil {
 			g.logLine("error", "where", "node return", "err", err)
-		}
-		// A completed hello may be the last report the cutover was waiting for.
-		// The check runs in the background because this handler can hold the
-		// machine authentication lock.
-		if on, err := st.graphRefsEnabled(); err == nil && !on {
-			g.triggerGraphCutover(context.Background())
 		}
 		// The daemon uses the name the gateway lists (the owner's display name
 		// when there is one) where it compares host names.

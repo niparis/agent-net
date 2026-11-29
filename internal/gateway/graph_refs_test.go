@@ -3,9 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -18,26 +16,10 @@ func TestGraphRefsGateAndLegacyCompatibility(t *testing.T) {
 	if _, err := g.handle(context.Background(), nc, "hello", []byte(`{"version":"v0.4.144","hostname":"test"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := g.graphRefsBlockers(context.Background(), s.db, false); err != nil || len(b) == 0 {
-		t.Fatal("old daemon passed gate")
-	}
 	if _, err := g.handleGraphRead([]byte(`{"project":"demo"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.handle(context.Background(), nc, "hello", []byte(`{"version":"v0.4.145","hostname":"test","graph_refs":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	if b, err := g.graphRefsBlockers(context.Background(), s.db, false); err != nil || len(b) != 0 {
-		t.Fatalf("blockers %v: %v", b, err)
-	}
-	offline, _, err := s.CreateNode("offline", "linux")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, err := g.graphRefsBlockers(context.Background(), s.db, false); err != nil || len(b) == 0 {
-		t.Fatal("unreported offline node passed gate")
-	}
-	if _, err := s.db.Exec(`UPDATE nodes SET removed=1 WHERE id=?`, offline); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('graph_ref_gate','1',0)`); err != nil {
@@ -137,66 +119,6 @@ func TestGraphRefsAgentHistoryAndUndo(t *testing.T) {
 	}
 }
 
-func TestGraphRefsAutomaticCutoverBacksUpAndMigratesCharter(t *testing.T) {
-	g, err := New(Options{DataDir: seededDataDir(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer g.Close()
-	s := g.store
-	node, _, err := s.CreateNode("fixture", "linux")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.AddArchitect("advisor", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.SetCharter("advisor", "purpose", "Legacy actor", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = g.handle(context.Background(), &nodeConn{id: node}, "hello", []byte(`{"version":"v0.4.145","hostname":"fixture","graph_refs":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	waitGraphCutoverOn(t, g)
-	on, err := s.graphRefsEnabled()
-	if err != nil || !on {
-		t.Fatalf("gate: %v %v", on, err)
-	}
-	backup := graphCutoverBackup(t, g)
-	snapshot, err := OpenStore(filepath.Join(backup, "gateway.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer snapshot.Close()
-	on, err = snapshot.graphRefsEnabled()
-	if err != nil || on {
-		t.Fatalf("backup is not pre-cutover: %v %v", on, err)
-	}
-	actorRef := protocol.GraphRef{Kind: "agent", ID: "advisor"}
-	history, err := s.RefCharterHistory(actorRef, 5)
-	if err != nil || len(history) != 1 {
-		t.Fatalf("legacy actor history: %+v %v", history, err)
-	}
-	if err = s.GraphUndo(history[0].ID, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	actorGraph, err := s.GraphForRef(&actorRef)
-	if err != nil || actorGraph.Nodes[0].Charter.Purpose != "" {
-		t.Fatalf("legacy actor undo: %+v %v", actorGraph, err)
-	}
-	if err = s.SetCharter("advisor", "purpose", "Adapted actor", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	actorGraph, err = s.GraphForRef(&actorRef)
-	if err != nil || actorGraph.Nodes[0].Charter.Purpose != "Adapted actor" {
-		t.Fatalf("legacy actor write: %+v %v", actorGraph, err)
-	}
-	fresh := &nodeConn{id: node}
-	if err = s.graphFrameAllowed(fresh, "graph.get"); err == nil {
-		t.Fatal("new connection inherited old hello authority")
-	}
-}
-
 func TestGraphRefsTypedEdgesKeepRoutingKeys(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
@@ -251,16 +173,23 @@ func TestGraphRefsCachedGate(t *testing.T) {
 	}
 }
 
-// An unused invite is a nodes row in state 'invited' with no version. It is
-// not a machine, so it must not hold the typed Graph cutover back.
-func TestGraphRefsBlockersIgnoreUnusedInvites(t *testing.T) {
+// The gateway process turns the typed Graph on when it starts on a database
+// that does not have it yet. There is no cutover step to wait for any more.
+func TestEnableTypedGraphTurnsItOnForANewDatabase(t *testing.T) {
 	t.Parallel()
-	s, _ := newTestStore(t)
-	g := &Gateway{store: s}
-	if _, err := s.CreateEnrollCode(10 * time.Minute); err != nil {
+	g, _ := loggedGateway(t)
+	if on, _ := g.store.graphRefsEnabled(); on {
+		t.Fatal("a new database starts with the typed Graph off")
+	}
+	if err := g.EnableTypedGraph(); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := g.graphRefsBlockers(context.Background(), s.db, false); err != nil || len(b) != 0 {
-		t.Fatalf("unused invite blocks the cutover: %v: %v", b, err)
+	on, err := g.store.graphRefsEnabled()
+	if err != nil || !on {
+		t.Fatalf("typed Graph on after New: %v %v", on, err)
+	}
+	persisted, err := graphRefGateOn(g.store.db)
+	if err != nil || !persisted {
+		t.Fatalf("gate persisted: %v %v", persisted, err)
 	}
 }
