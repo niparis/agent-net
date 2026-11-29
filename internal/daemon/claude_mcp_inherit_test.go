@@ -27,6 +27,24 @@ func commitMCPJSON(t *testing.T, repo string, servers map[string]any) {
 	gitIn(t, repo, "commit", "-q", "-m", "mcp servers")
 }
 
+// A machine whose git ignore file lists .mcp.json does not change what the
+// tests commit.
+func TestCommitMCPJSONIgnoresTheMachineGitIgnore(t *testing.T) {
+	xdg := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(xdg, "git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(xdg, "git", "ignore"), []byte(".mcp.json\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	repo := newRepo(t, "machine-ignore")
+	commitMCPJSON(t, repo, map[string]any{"a": map[string]any{"command": "x"}})
+	if got := gitOutT(t, repo, "ls-files", ".mcp.json"); got != ".mcp.json" {
+		t.Fatalf("tracked %q, want .mcp.json", got)
+	}
+}
+
 func writeSettingsLocal(t *testing.T, dir, body string) {
 	t.Helper()
 	file := filepath.Join(dir, ".claude", "settings.local.json")

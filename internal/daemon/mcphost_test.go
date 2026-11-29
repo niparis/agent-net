@@ -125,6 +125,12 @@ func TestMain(m *testing.M) {
 	// OpenCode status checks must never discover the machine's shared service.
 	os.Setenv("XDG_STATE_HOME", filepath.Join(fakes, "state"))
 	os.Setenv("XDG_DATA_HOME", filepath.Join(fakes, "data"))
+	// git must not read the machine's own ignore file (core.excludesFile, by
+	// default $XDG_CONFIG_HOME/git/ignore). An owner who ignores .mcp.json
+	// everywhere would hide the files the tests commit.
+	os.Setenv("GIT_CONFIG_COUNT", "1")
+	os.Setenv("GIT_CONFIG_KEY_0", "core.excludesFile")
+	os.Setenv("GIT_CONFIG_VALUE_0", os.DevNull)
 	// Test daemons must not find the machine's quota collector. It can start
 	// real harnesses that outlive its parent and write into a test's home.
 	bin := filepath.Join(fakes, "bin")
