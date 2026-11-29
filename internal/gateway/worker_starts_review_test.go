@@ -116,7 +116,7 @@ func TestLaunchCallTimeoutLeavesStartUnknownUntilReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.clock.advance(15 * time.Minute)
-	notices, err := f.s.ExpireStarts(10*time.Minute, 0)
+	notices, err := f.s.ExpireStarts(10 * time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestExpiredUnknownStartRefusesQueuedStart(t *testing.T) {
 
 	// Expire the unknown start: it sends one not_started notice.
 	f.clock.advance(15 * time.Minute)
-	notices, err := f.s.ExpireStarts(10*time.Minute, 0)
+	notices, err := f.s.ExpireStarts(10 * time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestQueuedStartRaceWithExpireStarts(t *testing.T) {
 
 	// While relay is in-flight ('starting'), ExpireStarts runs.
 	f.clock.advance(15 * time.Minute)
-	notices, err := f.s.ExpireStarts(10*time.Minute, 0)
+	notices, err := f.s.ExpireStarts(10 * time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +370,7 @@ func TestReopenStoreResetsStartingStarts(t *testing.T) {
 
 	// ExpireStarts can now end it with exactly one notice.
 	c.advance(15 * time.Minute)
-	notices, err := s2.ExpireStarts(10*time.Minute, 0)
+	notices, err := s2.ExpireStarts(10 * time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

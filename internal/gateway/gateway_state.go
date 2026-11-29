@@ -6,14 +6,8 @@ import (
 )
 
 const (
-	// graphRefGateKey is "1" once the typed Graph cutover has committed.
+	// graphRefGateKey is "1" once the typed Graph is on.
 	graphRefGateKey = "graph_ref_gate"
-	// graphRefBackupKey names the backup taken before that cutover.
-	graphRefBackupKey = "graph_ref_backup"
-	// graphCutoverVersionKey is the gateway version that last started, and
-	// graphCutoverUpgradedKey the time (Unix nanos) it first did.
-	graphCutoverVersionKey  = "graph_cutover_version"
-	graphCutoverUpgradedKey = "graph_cutover_upgraded_at"
 )
 
 // graphRefGateSQL is a scalar subquery for SQL that tests the gate: '1' when on.

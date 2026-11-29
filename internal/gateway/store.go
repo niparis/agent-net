@@ -36,9 +36,9 @@ func reject(format string, args ...any) error { return Rejection(fmt.Sprintf(for
 
 // Store is the gateway's SQLite database.
 type Store struct {
-	graphRefsOn    atomic.Bool
 	upsertSeen     sync.Map // session report key -> sessionSeen, see session_upsert_skip.go
 	draftSkips     sync.Map // session and repo -> why a charter draft was last not asked
+	graphRefsOn    atomic.Bool
 	settingsHookMu sync.RWMutex
 	settingsHook   func()
 	charterHookMu  sync.RWMutex
@@ -761,8 +761,8 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 		s.event(q, "session.new", nodeID, id, "", sessionDetail(in, name))
 	}
 	if in.Worker != nil && in.Worker.StartRef != "" {
-		_, _ = q.Exec(`UPDATE worker_starts SET session_id=? WHERE (ref=? OR (legacy_ref=? AND legacy_ref<>'')) AND node_id=? AND owner=? AND session_id=''`,
-			id, in.Worker.StartRef, in.Worker.StartRef, nodeID, in.Worker.Owner)
+		_, _ = q.Exec(`UPDATE worker_starts SET session_id=? WHERE ref=? AND node_id=? AND owner=? AND session_id=''`,
+			id, in.Worker.StartRef, nodeID, in.Worker.Owner)
 	}
 	return id, fresh, nil
 }
@@ -1914,22 +1914,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 		}
 		if p.Ack && parent.Type != protocol.TypeRequest {
 			return msg, false, reject("%s is a %s, not a request: ack needs a request.", parent.ID, parent.Type)
-		}
-		// Before the network CTO existed, its messages came from the owner.
-		// Route replies to those roots to the registered identity for 30 days
-		// from the gateway upgrade. The parent check above still applies.
-		var legacyCTO string
-		err = tx.QueryRow(`SELECT c.value FROM gateway_state c JOIN gateway_state start ON start.key='cto_legacy_route_start'
-			JOIN messages root ON root.conversation_id=? AND root.parent_id=''
-			JOIN sessions sender ON sender.id=root.sender
-			WHERE c.key='cto_session' AND root.sender_cto=1 AND sender.harness=? AND root.sender=?
-			AND root.created_at<=start.updated_at AND ?>=start.updated_at AND ?<start.updated_at+?`,
-			parent.ConversationID, protocol.OwnerHarness, m.To, now.UnixNano(), now.UnixNano(), int64(30*24*time.Hour)).Scan(&legacyCTO)
-		if err != nil && err != sql.ErrNoRows {
-			return msg, false, err
-		}
-		if legacyCTO != "" && m.To == parent.From {
-			m.To = legacyCTO
 		}
 		m.ParentID = parent.ID
 		m.ConversationID = parent.ConversationID

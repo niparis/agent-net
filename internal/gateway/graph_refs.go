@@ -1,19 +1,16 @@
 package gateway
 
 import (
-	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/upgrade"
 )
 
-// The persisted gate is loaded at startup and published only after cutover
-// commits. Frame checks never need a database connection.
+// The persisted gate is loaded at startup. Frame checks never need a database
+// connection. A gateway turns it on when it starts (enableGraphRefs).
 func (s *Store) graphRefsEnabled() (bool, error) { return s.graphRefsOn.Load(), nil }
 
 func (s *Store) loadGraphRefs() error {
@@ -35,54 +32,35 @@ func (s *Store) SetNodeGraphRefs(node, version string, supported bool) error {
 	return err
 }
 
-// graphRefsBlockers uses the same report rule for status, cutover and its
-// transaction recheck. Live links are included for the pre-backup checks.
-func (g *Gateway) graphRefsBlockers(ctx context.Context, q interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, live bool) ([]string, error) {
-	unready := map[string]bool{}
-	if live {
-		g.mu.Lock()
-		for id, conn := range g.conns {
-			if !conn.graphRefs.Load() {
-				unready[id] = true
-			}
-		}
-		g.mu.Unlock()
+// EnableTypedGraph is called once when the gateway process starts. Tests that
+// build a gateway with New leave the Graph as the database has it.
+func (g *Gateway) EnableTypedGraph() error { return g.store.enableGraphRefs() }
+
+// enableGraphRefs turns the typed Graph on for a database that does not have
+// it yet: a new one. Every live database has had it on since v0.5.185.
+func (s *Store) enableGraphRefs() error {
+	if s.graphRefsOn.Load() {
+		return nil
 	}
-	rows, err := q.QueryContext(ctx, `SELECT n.id, n.hostname, (n.graph_refs_supported=0 OR trim(n.version) IN ('','unknown')) FROM nodes n WHERE n.removed=0 AND n.state='enrolled'`)
+	tx, err := s.db.Begin()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	defer rows.Close()
-	var links, reports []string
-	for rows.Next() {
-		var id, host string
-		var blocked bool
-		if err := rows.Scan(&id, &host, &blocked); err != nil {
-			return nil, err
-		}
-		name := strings.TrimSpace(host)
-		if name == "" {
-			name = "(" + id + ")"
-		}
-		if unready[id] {
-			links = append(links, fmt.Sprintf("upgrade required: machine %s has not completed typed Graph hello", name))
-			delete(unready, id)
-		}
-		if blocked {
-			reports = append(reports, fmt.Sprintf("upgrade required: machine %s has not reported typed Graph support", name))
-		}
+	defer tx.Rollback()
+	if _, err = tx.Exec(`INSERT OR IGNORE INTO charter_values(level,scope,attr,value,updated_at,updated_by) SELECT 'agent',c.scope,c.attr,c.value,c.updated_at,c.updated_by FROM charter_values c JOIN agents n ON n.id=c.scope AND n.role='architect' AND n.tombstone=0 WHERE c.level='repo'`); err != nil {
+		return err
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	if _, err = tx.Exec(`UPDATE graph_history SET target_kind=CASE WHEN node IN (SELECT id FROM agents WHERE role='architect' AND tombstone=0) THEN 'agent' ELSE 'repo' END WHERE type='charter' AND target_kind=''`); err != nil {
+		return err
 	}
-	for id := range unready {
-		links = append(links, fmt.Sprintf("upgrade required: machine (%s) has not completed typed Graph hello", id))
+	if err = stateSet(tx, graphRefGateKey, "1", s.now().UnixNano()); err != nil {
+		return err
 	}
-	sort.Strings(links)
-	sort.Strings(reports)
-	return append(links, reports...), nil
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.graphRefsOn.Store(true)
+	return nil
 }
 
 func (s *Store) requireGraphRefs() error {
@@ -137,8 +115,6 @@ func (s *Store) GraphForRefWithPlaces(ref *protocol.GraphRef, places bool) (prot
 	return s.graphForRef(ref, places)
 }
 
-// graphForRef skips the cutover gate, so the automatic cutover can validate the
-// typed read before it turns the gate on.
 func (s *Store) graphForRef(ref *protocol.GraphRef, places bool) (protocol.Graph, error) {
 	return s.graphForRefRecords(ref, places)
 }

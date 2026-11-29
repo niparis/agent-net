@@ -80,7 +80,7 @@ func (g *Gateway) workerModelUnavailable(nc *nodeConn, p protocol.WorkerModelUna
 // startFacts reads the project, permissions and done list of a tracked start.
 func (s *Store) startFacts(ref string) (project, permissions string, done []string, err error) {
 	var raw string
-	err = s.db.QueryRow(`SELECT project, permissions, done FROM worker_starts WHERE ref=? OR (legacy_ref=? AND legacy_ref<>'')`, ref, ref).Scan(&project, &permissions, &raw)
+	err = s.db.QueryRow(`SELECT project, permissions, done FROM worker_starts WHERE ref=?`, ref).Scan(&project, &permissions, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", nil, reject("start %s is not tracked", ref)
 	}

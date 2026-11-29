@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"github.com/niparis/agent-net/internal/protocol"
 	"testing"
-	"time"
 )
 
 func TestCTONetworkSession(t *testing.T) {
@@ -118,7 +117,10 @@ func TestCTOSessionMovesWithoutChangingIdentity(t *testing.T) {
 	}
 }
 
-func TestCTOLegacyReplyRoutesToRegisteredSession(t *testing.T) {
+// The 30 day redirect of replies to old owner-session CTO conversations is
+// gone: a reply goes back to the sender of its parent, even when that sender
+// was the owner session and the message is marked as sent by the CTO.
+func TestReplyToOwnerSessionCTORootStaysWithOwner(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	agent, peer := twoSessions(t, s)
@@ -127,49 +129,19 @@ func TestCTOLegacyReplyRoutesToRegisteredSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, _, err := s.StoreMessage(protocol.MsgSend{Sender: owner, Recipient: peer, Body: "legacy"})
+	root, _, err := s.StoreMessage(protocol.MsgSend{Sender: owner, Recipient: peer, Body: "old CTO conversation"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.Exec(`UPDATE gateway_state SET updated_at=? WHERE key='cto_legacy_route_start'`, s.now().UnixNano()); err != nil {
+	if _, err = s.db.Exec(`UPDATE messages SET sender_cto=1 WHERE id=?`, root.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.Exec(`UPDATE messages SET sender_cto=1,created_at=? WHERE id=?`, s.now().Add(-time.Second).UnixNano(), root.ID); err != nil {
-		t.Fatal(err)
-	}
-	cto, err := s.RegisterCTOSession(node)
-	if err != nil {
+	if _, err = s.RegisterCTOSession(node); err != nil {
 		t.Fatal(err)
 	}
 	reply, _, err := s.StoreMessage(protocol.MsgSend{Sender: peer, Recipient: owner, ParentID: root.ID, Body: "answer"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reply.To != cto {
-		t.Fatalf("reply went to %s, want CTO %s", reply.To, cto)
-	}
-	answer, _, err := s.StoreMessage(protocol.MsgSend{Sender: cto, Recipient: peer, ParentID: reply.ID, Body: "follow up"})
-	if err != nil || answer.To != peer {
-		t.Fatalf("CTO follow up: %+v %v", answer, err)
-	}
-	if _, err := s.db.Exec(`UPDATE gateway_state SET updated_at=? WHERE key='cto_legacy_route_start'`, s.now().Add(-31*24*time.Hour).UnixNano()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`UPDATE messages SET created_at=? WHERE id=?`, s.now().Add(-32*24*time.Hour).UnixNano(), root.ID); err != nil {
-		t.Fatal(err)
-	}
-	expired, _, err := s.StoreMessage(protocol.MsgSend{Sender: peer, Recipient: owner, ParentID: root.ID, Body: "late reply"})
-	if err != nil || expired.To != owner {
-		t.Fatalf("expired route: %+v %v", expired, err)
-	}
-}
-
-func TestCTOLegacyWindowStartsOnGatewayUpgrade(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	var started int64
-	if err := s.db.QueryRow(`SELECT updated_at FROM gateway_state WHERE key='cto_legacy_route_start'`).Scan(&started); err != nil || started == 0 {
-		t.Fatalf("upgrade timestamp: %d %v", started, err)
+	if err != nil || reply.To != owner {
+		t.Fatalf("reply: %+v %v", reply, err)
 	}
 }
 
