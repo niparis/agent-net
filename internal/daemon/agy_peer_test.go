@@ -245,14 +245,14 @@ esac
 	}
 	t.Setenv("FAKE_AGY_HERDR", f.dir)
 	t.Setenv("FAKE_AGY_OWN", ownSocket)
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.HarnessPaths = map[string]string{"herdr": f.bin} }})
 	cwd := t.TempDir()
 	env := []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1", "HERDR_SOCKET_PATH=" + f.sock, "HERDR_BIN_PATH=" + f.bin}
 	cmd := fakeInteractiveAgy(t, cwd, env)
 	fakeProcessEnviron(t, cmd.Process.Pid, env)
 	f.panes(t, `{"pane_id":"w1:p1"}`)
 	f.holds(t, "w1:p1", cmd.Process.Pid)
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.HarnessPaths = map[string]string{"herdr": f.bin} }})
 	return &agyHerdrRig{n: n, cmd: cmd, f: f, cwd: cwd}
 }
 
@@ -261,14 +261,15 @@ esac
 // agy would not be seen there.
 func fakeProcessEnviron(t *testing.T, pid int, env []string) {
 	t.Helper()
-	old := processEnviron
-	processEnviron = func(p int) []string {
-		if p == pid {
-			return env
+	old := swapProcessEnviron(func(prev func(int) []string) func(int) []string {
+		return func(p int) []string {
+			if p == pid {
+				return env
+			}
+			return prev(p)
 		}
-		return old(p)
-	}
-	t.Cleanup(func() { processEnviron = old })
+	})
+	t.Cleanup(func() { setProcessEnviron(old) })
 }
 
 func (r *agyHerdrRig) adapter() *agyAdapter { return r.n.d.adapters["agy"].(*agyAdapter) }

@@ -15,9 +15,7 @@ func TestJudgeDirSessionNotRegistered(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
 
-	origProcEnv := processEnviron
-	defer func() { processEnviron = origProcEnv }()
-	processEnviron = func(pid int) []string {
+	origProcEnv := setProcessEnviron(func(pid int) []string {
 		switch pid {
 		case 54321:
 			return []string{"PWD=/tmp/agent-net-difficulty-opencode-987654"}
@@ -28,7 +26,8 @@ func TestJudgeDirSessionNotRegistered(t *testing.T) {
 		default:
 			return nil
 		}
-	}
+	})
+	defer func() { setProcessEnviron(origProcEnv) }()
 
 	// Session whose process has PWD in a judge directory: not registered.
 	n.d.SetSessions("claude", []protocol.SessionInfo{{NativeID: "ses_judge", PID: 54321, Cwd: "/tmp/agent-net-difficulty-opencode-987654"}})

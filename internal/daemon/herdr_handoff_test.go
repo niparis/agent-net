@@ -59,20 +59,21 @@ func startFakeHerdrServer(t *testing.T, log string) *fakeHerdrServer {
 			go f.serve(t, conn)
 		}
 	}()
-	orig := processEnviron
 	self := os.Getpid()
-	processEnviron = func(pid int) []string {
-		if pid != self {
-			return orig(pid)
+	orig := swapProcessEnviron(func(prev func(int) []string) func(int) []string {
+		return func(pid int) []string {
+			if pid != self {
+				return prev(pid)
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if f.runningWith == "" {
+				return nil
+			}
+			return []string{"HERDR_CONFIG_PATH=" + f.runningWith}
 		}
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if f.runningWith == "" {
-			return nil
-		}
-		return []string{"HERDR_CONFIG_PATH=" + f.runningWith}
-	}
-	t.Cleanup(func() { processEnviron = orig })
+	})
+	t.Cleanup(func() { setProcessEnviron(orig) })
 	return f
 }
 

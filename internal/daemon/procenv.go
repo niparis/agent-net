@@ -3,11 +3,44 @@ package daemon
 import (
 	"strconv"
 	"strings"
+	"sync"
 )
 
-// processEnviron is the environment of a process. Tests replace it so that the
-// herdr the tests run in is not seen.
-var processEnviron = osProcessEnviron
+var (
+	processEnvironMu sync.RWMutex
+	processEnvironFn = osProcessEnviron
+)
+
+// processEnviron returns the environment of a process. Tests replace it through
+// setProcessEnviron or swapProcessEnviron so concurrent daemon goroutines do
+// not race with test setup or teardown.
+func processEnviron(pid int) []string {
+	processEnvironMu.RLock()
+	fn := processEnvironFn
+	processEnvironMu.RUnlock()
+	return fn(pid)
+}
+
+// setProcessEnviron replaces the process environment reader and returns the
+// previous one.
+func setProcessEnviron(fn func(int) []string) func(int) []string {
+	processEnvironMu.Lock()
+	old := processEnvironFn
+	processEnvironFn = fn
+	processEnvironMu.Unlock()
+	return old
+}
+
+// swapProcessEnviron replaces the process environment reader with build(old)
+// and returns old. Running build under the write lock ensures a wrapper that
+// delegates to old cannot race with concurrent readers.
+func swapProcessEnviron(build func(old func(int) []string) func(int) []string) func(int) []string {
+	processEnvironMu.Lock()
+	old := processEnvironFn
+	processEnvironFn = build(old)
+	processEnvironMu.Unlock()
+	return old
+}
 
 // processArgs and processParentPID are replaceable so process-tree discovery
 // can be tested without depending on the test process's real ancestors.
