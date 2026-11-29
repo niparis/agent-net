@@ -25,6 +25,7 @@ func TestSignInProviderAllowlist(t *testing.T) {
 	}
 	if !SignInNeeded("alibaba", "No console access token found.") ||
 		!SignInNeeded("alibaba", "hint: Run `bl auth login --console`") ||
+		SignInNeeded("alibaba", `bl failed: exit status 6: {"error":{"code":6,"message":"Network request failed: EAI_AGAIN: getaddrinfo EAI_AGAIN bailian-singapore-cs.alibabacloud.com","hint":"DNS resolution failed. Check DNS / network. Run bl auth login --console"}}`) ||
 		SignInNeeded("alibaba", "rate limited") ||
 		SignInNeeded("claude", "No console access token found.") {
 		t.Fatal("sign-in remedy detection is wrong")

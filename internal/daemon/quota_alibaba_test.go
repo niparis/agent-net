@@ -193,6 +193,30 @@ func TestRefreshQuotaKeepsBLsSignInErrorSoTheAskOpens(t *testing.T) {
 	}
 }
 
+func TestRefreshQuotaReportsNetworkFailureWithoutSignInAsk(t *testing.T) {
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	useFakeBL(t)
+	dir := t.TempDir()
+	fakeNode(t, dir)
+	stderr := `{"error":{"code":6,"message":"Network request failed: EAI_AGAIN: getaddrinfo EAI_AGAIN bailian-singapore-cs.alibabacloud.com","hint":"DNS resolution failed. Check DNS / network. If the DashScope host is wrong, check baseUrl (--base-url, bl config show --config token-plan, or use bl auth login --console)."}}`
+	fakeBL(t, dir, "", stderr, 6, filepath.Join(dir, "bl-args"))
+	path := fakeQuotaAXI(t, dir, alibabaQuotaAXIJSON+"\n", filepath.Join(dir, "args"))
+	t.Setenv("PATH", t.TempDir())
+
+	d := testQuotaDaemon()
+	q := d.refreshQuota(context.Background(), path)
+	if q == nil {
+		t.Fatalf("no reading: %s", d.quota.errorText())
+	}
+	alibaba, _ := q.Provider("alibaba")
+	if len(alibaba.Windows) != 0 || !strings.Contains(strings.ToLower(alibaba.Error), "network") {
+		t.Fatalf("alibaba row does not explain network failure: %+v", alibaba)
+	}
+	if protocol.SignInNeeded("alibaba", alibaba.Error) {
+		t.Fatalf("network failure opened a sign-in ask: %q", alibaba.Error)
+	}
+}
+
 // alibabaBrokenQuotaAXIJSON is quota-axi's Alibaba row when it cannot read the
 // login. Its error must not hide the reason bl is missing.
 const alibabaBrokenQuotaAXIJSON = `{
