@@ -3,31 +3,12 @@ package gateway
 import (
 	"bytes"
 	"database/sql"
-	"log"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-// rewindGatewayStore makes the store in dataDir look like an older release left
-// it, so the next New must migrate it. It returns the old schema version.
-func rewindGatewayStore(t *testing.T, dataDir string) int {
-	t.Helper()
-	s, err := OpenStore(filepath.Join(dataDir, "gateway.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := migrationVersion(t, "ALTER TABLE inbox_items ADD COLUMN options") - 1
-	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version > ?`, old); err != nil {
-		t.Fatal(err)
-	}
-	prepareOldSessionIdentity(t, s)
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return old
-}
 
 // snapshotSchemaVersion reads the version of a database file without opening it
 // through the store, which would migrate it.
@@ -73,48 +54,6 @@ func newGatewayDataDir(t *testing.T, root string) string {
 	return dataDir
 }
 
-func TestGatewayUpgradeWritesBackupBeforeMigrations(t *testing.T) {
-	root := t.TempDir()
-	dataDir := newGatewayDataDir(t, root)
-	old := rewindGatewayStore(t, dataDir)
-
-	var logs bytes.Buffer
-	g, err := New(Options{DataDir: dataDir, Version: "v0.5.62", Logger: log.New(&logs, "", 0)})
-	if err != nil {
-		t.Fatalf("gateway did not open: %v", err)
-	}
-	defer g.Close()
-
-	backupsDir := filepath.Join(root, "gateway-backups")
-	entries, err := os.ReadDir(backupsDir)
-	if err != nil {
-		t.Fatalf("upgrade wrote no backup: %v", err)
-	}
-	if len(entries) != 1 || !entries[0].IsDir() {
-		t.Fatalf("backup folder: %v", entries)
-	}
-	name := entries[0].Name()
-	if !strings.HasPrefix(name, "pre-v0.5.62-") {
-		t.Fatalf("backup folder = %q, want the new version and a UTC time", name)
-	}
-	dir := filepath.Join(backupsDir, name)
-	for _, file := range []string{"gateway.db", "ca.pem", "ca.key", "server-key.pem"} {
-		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
-			t.Errorf("backup is missing %s: %v", file, err)
-		}
-	}
-	if got := snapshotSchemaVersion(t, filepath.Join(dir, "gateway.db")); got != old {
-		t.Fatalf("backup schema = %d, want the old %d: the snapshot was taken after the migration", got, old)
-	}
-	if got, err := g.store.SchemaVersion(); err != nil || got != len(migrations) {
-		t.Fatalf("live schema = %d, %v; want %d", got, err, len(migrations))
-	}
-	line := logs.String()
-	if !strings.Contains(line, "event=gateway.backup.before_upgrade") || !strings.Contains(line, dir) || !strings.Contains(line, "size=") {
-		t.Fatalf("log line does not name the folder and its size: %q", line)
-	}
-}
-
 func TestGatewayOpenWithoutPendingMigrationsWritesNoBackup(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -129,25 +68,109 @@ func TestGatewayOpenWithoutPendingMigrationsWritesNoBackup(t *testing.T) {
 	}
 }
 
-func TestGatewayUpgradeWithoutBackupDoesNotMigrate(t *testing.T) {
-	root := t.TempDir()
-	dataDir := newGatewayDataDir(t, root)
-	old := rewindGatewayStore(t, dataDir)
-	// A regular file where the backup folder belongs makes writing it fail.
-	if err := os.WriteFile(filepath.Join(root, "gateway-backups"), []byte("x"), 0600); err != nil {
+// syntheticStep stands in for migration 262, the first step after the
+// baseline. No release has one yet.
+var syntheticStep = []string{`CREATE TABLE synthetic_step (id INTEGER PRIMARY KEY);`}
+
+// baselineDataDir makes a gateway data folder whose store is at the baseline,
+// with the CA and server key a real machine has, and returns the store path.
+func baselineDataDir(t *testing.T, root string) string {
+	t.Helper()
+	dataDir := filepath.Join(root, "gateway")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	path := filepath.Join(dataDir, "gateway.db")
+	s, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedGatewayParts(t, dataDir, s)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// openWithStep opens the store at path the way the gateway does, with the
+// synthetic step pending, and returns its log lines.
+func openWithStep(path string) (*Store, string, error) {
 	var logs bytes.Buffer
-	g, err := New(Options{DataDir: dataDir, Version: "v0.5.62", Logger: log.New(&logs, "", 0)})
+	logf := func(event string, kv ...any) {
+		fmt.Fprint(&logs, "event=", event)
+		for i := 0; i+1 < len(kv); i += 2 {
+			fmt.Fprintf(&logs, " %v=%v", kv[i], kv[i+1])
+		}
+		logs.WriteString("\n")
+	}
+	s, err := openStoreWith(path, storeOpen{seed: freshDatabaseSeed, upgradeBackup: true, version: "v0.6.1", logf: logf, migrations: syntheticStep})
+	return s, logs.String(), err
+}
+
+func TestStoreUpgradeBackupBeforeAStepAfterTheBaseline(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := baselineDataDir(t, root)
+	s, logs, err := openWithStep(path)
+	if err != nil {
+		t.Fatalf("store did not open: %v", err)
+	}
+	defer s.Close()
+	backupsDir := filepath.Join(root, "gateway-backups")
+	entries, err := os.ReadDir(backupsDir)
+	if err != nil {
+		t.Fatalf("upgrade wrote no backup: %v", err)
+	}
+	if len(entries) != 1 || !entries[0].IsDir() || !strings.HasPrefix(entries[0].Name(), "pre-v0.6.1-") {
+		t.Fatalf("backup folder: %v, want one pre-v0.6.1- folder", entries)
+	}
+	dir := filepath.Join(backupsDir, entries[0].Name())
+	for _, file := range []string{"gateway.db", "ca.pem", "ca.key", "server-key.pem"} {
+		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+			t.Errorf("backup is missing %s: %v", file, err)
+		}
+	}
+	if got := snapshotSchemaVersion(t, filepath.Join(dir, "gateway.db")); got != baselineSchemaVersion {
+		t.Fatalf("backup schema = %d, want the old %d: the snapshot was taken after the step", got, baselineSchemaVersion)
+	}
+	if got, err := s.SchemaVersion(); err != nil || got != baselineSchemaVersion+1 {
+		t.Fatalf("live schema = %d, %v; want %d", got, err, baselineSchemaVersion+1)
+	}
+	if !tableExistsIn(t, s.db.w, "synthetic_step") {
+		t.Fatal("the step after the baseline did not run")
+	}
+	if !strings.Contains(logs, "event=gateway.backup.before_upgrade") || !strings.Contains(logs, dir) || !strings.Contains(logs, "size=") {
+		t.Fatalf("log line does not name the folder and its size: %q", logs)
+	}
+}
+
+func TestStoreUpgradeBackupFailureRunsNoStep(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := baselineDataDir(t, root)
+	// A regular file where the backup folder belongs makes writing it fail.
+	if err := os.WriteFile(filepath.Join(root, "gateway-backups"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, logs, err := openWithStep(path)
 	if err == nil {
-		g.Close()
-		t.Fatal("gateway migrated without a backup")
+		s.Close()
+		t.Fatal("the store ran a step without a backup")
 	}
-	line := logs.String()
-	if !strings.Contains(line, "event=gateway.backup.before_upgrade_failed") || !strings.Contains(line, "err=") {
-		t.Fatalf("log line does not name the failure: %q", line)
+	if !strings.Contains(logs, "event=gateway.backup.before_upgrade_failed") || !strings.Contains(logs, "err=") {
+		t.Fatalf("log line does not name the failure: %q", logs)
 	}
-	if got := snapshotSchemaVersion(t, filepath.Join(dataDir, "gateway.db")); got != old {
-		t.Fatalf("schema = %d, want the old %d: migrations ran without a backup", got, old)
+	if got := snapshotSchemaVersion(t, path); got != baselineSchemaVersion {
+		t.Fatalf("schema = %d, want the old %d: a step ran without a backup", got, baselineSchemaVersion)
 	}
+}
+
+// tableExistsIn reports whether db has a table of that name.
+func tableExistsIn(t *testing.T, db *sql.DB, name string) bool {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n > 0
 }

@@ -15,30 +15,6 @@ import (
 // The owner asked for "a set window" and no setting, so this is a constant.
 const nudgeFollowWindow = 30 * time.Minute
 
-const nudgeFiresMigration = `
--- One row per delivered automatic nudge (decision 0134). The agent and team
--- are captured when the nudge is made, so a later move does not rewrite
--- history. followed_at and followed_kind are set once, on read or by a tool
--- touch. checked_at keeps a read from re-testing a closed window.
-CREATE TABLE IF NOT EXISTS nudge_fires (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- kind TEXT NOT NULL,
- recipient TEXT NOT NULL,
- agent_id TEXT NOT NULL DEFAULT '',
- team_id TEXT NOT NULL DEFAULT '',
- message_id TEXT NOT NULL,
- fired_at INTEGER NOT NULL,
- followed_at INTEGER NOT NULL DEFAULT 0,
- followed_kind TEXT NOT NULL DEFAULT '',
- checked_at INTEGER NOT NULL DEFAULT 0
-);
-CREATE UNIQUE INDEX IF NOT EXISTS nudge_fires_message ON nudge_fires(message_id);
-CREATE INDEX IF NOT EXISTS nudge_fires_recent ON nudge_fires(fired_at, followed_at);
-CREATE INDEX IF NOT EXISTS nudge_fires_recipient ON nudge_fires(recipient, followed_at, fired_at);
-CREATE INDEX IF NOT EXISTS messages_author_time ON messages(sender, created_at);
-CREATE INDEX IF NOT EXISTS delivery_evidence_session ON delivery_evidence(by_session, at);
-`
-
 // recordNudgeFire writes one row for a nudge message just stored. It is called
 // in the nudge's own transaction. A batched envelope has one row per original
 // nudge message, because each part passed through its builder.

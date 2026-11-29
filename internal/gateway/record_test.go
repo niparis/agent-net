@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -704,50 +703,6 @@ func TestHelloWithoutHarnessesDecodesAsNotReported(t *testing.T) {
 }
 
 // ---- migration and file modes ----
-
-func TestMigration4KeepsExistingData(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "gw.db")
-	// A database as version 0.3.2 left it: migrations 1 to 3 applied.
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE schema_version (version INTEGER NOT NULL)`); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 3; i++ {
-		if _, err := db.Exec(migrations[i]); err != nil {
-			t.Fatal(err)
-		}
-		db.Exec(`INSERT INTO schema_version (version) VALUES (?)`, i+1)
-	}
-	db.Exec(`INSERT INTO nodes (id, hostname, os, token_hash, created_at, version, seen_at) VALUES ('n_1','old','linux','h',1,'v0.3.2',5)`)
-	db.Exec(`INSERT INTO sessions (id, node_id, harness, native_id, cwd, last_seen, online) VALUES ('s_1','n_1','claude','x','/w/p',5,0)`)
-	db.Close()
-
-	s, err := OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if v, _ := s.SchemaVersion(); v != len(migrations) || len(migrations) < 4 {
-		t.Fatalf("schema version %d of %d", v, len(migrations))
-	}
-	nodes, _ := s.Nodes()
-	if len(nodes) != 1 || nodes[0].Hostname != "old" || nodes[0].Harnesses != nil {
-		t.Fatalf("nodes: %+v", nodes)
-	}
-	a, ok, _ := s.Agent("s_1")
-	if !ok || a.Cwd != "/w/p" || a.Repo != (protocol.RepoInfo{}) {
-		t.Fatalf("agent: %+v", a)
-	}
-	// The project list names an old session after its folder.
-	ps, _ := s.Projects("")
-	if len(ps) != 1 || ps[0].Name != "p" || ps[0].Path != "/w/p" {
-		t.Fatalf("projects: %+v", ps)
-	}
-}
 
 func modeOf(t *testing.T, p string) os.FileMode {
 	t.Helper()

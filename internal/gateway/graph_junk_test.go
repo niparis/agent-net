@@ -3,7 +3,6 @@ package gateway
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -99,46 +98,6 @@ func TestGraphViewHidesOldEmptyImplicitProjects(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("all omitted old project")
-	}
-}
-
-func TestGraphJunkMigrationPreservesManagedNodes(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	mustExec(t, s, createGraphNodesSQL)
-	_, err := s.db.Exec(`INSERT INTO graph_nodes VALUES ('tmpabc123','component',1),('keep-charter','component',1),('keep-edge','component',1),('keep-history','component',1);
- INSERT INTO charter_values VALUES('repo','keep-charter','purpose','useful',1,'owner');
- INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES ('keep-edge','other','depends','','normal');
- INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor) VALUES ('node','keep-history','','','component',1,'owner');
- `)
-	if err != nil {
-		t.Fatal(err)
-	}
-	migration := ""
-	for _, candidate := range migrations {
-		if strings.Contains(candidate, "DELETE FROM graph_nodes\nWHERE kind=") {
-			migration = candidate
-			break
-		}
-	}
-	if migration == "" {
-		t.Fatal("missing graph cleanup migration")
-	}
-	restoreOldCharterTables(t, s)
-	if _, err := s.db.Exec(migration); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name string
-		want int
-	}{{"tmpabc123", 0}, {"keep-charter", 1}, {"keep-edge", 1}, {"keep-history", 1}} {
-		var count int
-		if err := s.db.QueryRow(`SELECT count(*) FROM graph_nodes WHERE name=?`, tc.name).Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		if count != tc.want {
-			t.Errorf("%s count=%d want=%d", tc.name, count, tc.want)
-		}
 	}
 }
 

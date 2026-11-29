@@ -1,8 +1,6 @@
 package gateway
 
 import (
-	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -118,86 +116,5 @@ func TestScopeGraphUndo(t *testing.T) {
 	}
 	if err := s.GraphUndo(stale, "owner"); err == nil {
 		t.Fatal("stale undo accepted")
-	}
-}
-
-func TestNodeScopesMigrationSeedsTodaysGrants(t *testing.T) {
-	s, _ := newTestStore(t)
-	ids, node := graphSessions(t, s, "demo", "other", "app", "chief-of-staff", "wbgpoc-lead", "homelab")
-	if _, err := s.db.Exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('graph_ref_gate','1',0)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.loadGraphRefs(); err != nil {
-		t.Fatal(err)
-	}
-	lead := protocol.GraphRef{Kind: "agent", ID: "wbgpoc-lead"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "wbgpoc", Name: "wbgpoc", Owner: &lead})
-	deployRule := SettingsChange{Key: "delivery.deploy_rule", Level: "repo", Scope: "other", Value: json.RawMessage(`"owner"`)}
-	if _, err := s.WriteSettings([]SettingsChange{deployRule}, "owner", "fixture"); err != nil {
-		t.Fatal(err)
-	}
-	restoreSettingsFoldTables(t, s.db)
-	for _, q := range []string{
-		fmt.Sprintf(`INSERT INTO owner_settings(key,value,updated_at) VALUES('chief_session','%s',0)`, ids["chief-of-staff"]),
-		`INSERT INTO standing_orders(id,text,saved_at) VALUES('so_f960d5fd38dcd366','wbgpoc-lead merges its team''s repos',0)`,
-		fmt.Sprintf(`INSERT INTO repos(id,display_name,created_at,updated_at,merger_node,merger_session) VALUES('demo','demo',0,0,'%s','%s') ON CONFLICT(id) DO UPDATE SET merger_node=excluded.merger_node,merger_session=excluded.merger_session`, node, ids["other"]),
-		`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES('/delivery/merger','demo','releases','','normal')`,
-		`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES('/delivery/merger','demo','merges','','normal')`,
-		`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES('/delivery/caller','demo','accepts','','normal')`,
-		`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES('/delivery/github','other','reviews','','normal')`,
-		`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES('homelab','app','deploys','','auto')`,
-		`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES('homelab','other','deploys','','auto')`,
-		`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES('app','demo','depends','','normal')`,
-	} {
-		if _, err := s.db.Exec(q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-	rerun := func(clear bool) {
-		t.Helper()
-		if clear {
-			if _, err := s.db.Exec(`DELETE FROM node_scopes; DELETE FROM gateway_state WHERE key='node_scopes_seeded'`); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, migrationVersion(t, "node scopes seed")); err != nil {
-			t.Fatal(err)
-		}
-		if err := replayMigrations(t, s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got := func() string {
-		t.Helper()
-		all, err := s.AllScopes()
-		if err != nil {
-			t.Fatal(err)
-		}
-		lines := []string{}
-		for _, r := range all {
-			lines = append(lines, fmt.Sprintf("%s %s %s | %s | %s", r.Node, r.Kind, r.Over, r.Note, r.SetBy))
-		}
-		return strings.Join(lines, "\n")
-	}
-	rerun(true)
-	want := strings.Join([]string{
-		"chief-of-staff asks all | sort, route, chase, close; never approve or execute | migration",
-		"cto admin all |  | migration",
-		"cto permissions all | on owner words | migration",
-		"demo review repo:demo | from accepts edge, owner @caller | migration",
-		"homelab deploy repo:app | from deploys edge; deploy_rule brief | migration",
-		"other merge repo:demo | holds the merger of demo | migration",
-		"other release repo:demo | from delivery owner @merger | migration",
-		"wbgpoc-lead merge team:wbgpoc | from owner rule so_f960d5fd38dcd366 | migration",
-	}, "\n")
-	if g := got(); g != want {
-		t.Fatalf("seeded scopes:\n%s\nwant:\n%s", g, want)
-	}
-	if _, err := s.RemoveScope(scopeSet("cto", protocol.ScopeAdmin, "all", ""), "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	rerun(false)
-	if strings.Contains(got(), "cto admin all") {
-		t.Fatal("seed ran twice and put back a removed scope")
 	}
 }

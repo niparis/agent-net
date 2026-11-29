@@ -169,57 +169,6 @@ func (s *Store) MergerNeedsDefault(project string) (bool, error) {
 	return true, nil
 }
 
-// Register cleanup on the record itself so a session deletion ends the
-// project's routing the same way an explicit stop does. A configured stop
-// does its work in Go; these triggers cover rows deleted by any SQL path.
-//
-// The text below is frozen once shipped: migrations are append-only, so a
-// later change needs a new migration. Keep it literal SQL, with every owner
-// and edge source written out.
-func mergerLifecycleMigration() string {
-	return `
- DROP TRIGGER IF EXISTS merger_removed;
- DROP TRIGGER IF EXISTS merger_replaced;
- CREATE TRIGGER merger_removed AFTER DELETE ON project_mergers BEGIN
- UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched','failed') AND id IN (
- SELECT d.message_id FROM delivery_step_messages d JOIN delivery_step_tasks t
- USING(change_id,revision,step,for_step,after_merge)
- JOIN delivery_changes c ON c.id=t.change_id
- WHERE t.owner_node='/merger' AND t.completed=0 AND c.project=OLD.project);
- DELETE FROM delivery_step_messages WHERE message_id IN (
- SELECT d.message_id FROM delivery_step_messages d JOIN delivery_step_tasks t
- USING(change_id,revision,step,for_step,after_merge)
- JOIN delivery_changes c ON c.id=t.change_id
- WHERE t.owner_node='/merger' AND t.completed=0 AND c.project=OLD.project);
- UPDATE delivery_step_tasks SET owner_node='/caller',claimed_by=''
- WHERE owner_node='/merger' AND completed=0 AND change_id IN
- (SELECT c.id FROM delivery_changes c WHERE c.project=OLD.project);
- INSERT OR IGNORE INTO graph_edges(source,target,kind,mode,rule)
- SELECT '/delivery/caller',target,kind,mode,rule FROM graph_edges
- WHERE source='/delivery/merger' AND target=OLD.project AND kind<>'accepts';
- DELETE FROM graph_edges WHERE source='/delivery/merger' AND target=OLD.project AND kind<>'accepts';
- DELETE FROM project_mergers WHERE project=OLD.project;
- UPDATE setting_revision SET revision=revision+1 WHERE id=1;
- END;
- CREATE TRIGGER merger_replaced AFTER UPDATE OF session_id ON project_mergers
- WHEN OLD.session_id<>NEW.session_id BEGIN
- UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched','failed') AND id IN (
- SELECT d.message_id FROM delivery_step_messages d JOIN delivery_step_tasks t
- USING(change_id,revision,step,for_step,after_merge)
- JOIN delivery_changes c ON c.id=t.change_id
- WHERE t.owner_node='/merger' AND t.completed=0 AND c.project=OLD.project AND c.machine=OLD.node_id);
- DELETE FROM delivery_step_messages WHERE message_id IN (
- SELECT d.message_id FROM delivery_step_messages d JOIN delivery_step_tasks t
- USING(change_id,revision,step,for_step,after_merge)
- JOIN delivery_changes c ON c.id=t.change_id
- WHERE t.owner_node='/merger' AND t.completed=0 AND c.project=OLD.project AND c.machine=OLD.node_id);
- UPDATE delivery_step_tasks SET owner_node='/merger',claimed_by=''
- WHERE owner_node='/merger' AND completed=0 AND change_id IN
- (SELECT c.id FROM delivery_changes c WHERE c.project=OLD.project AND c.machine=OLD.node_id);
- END;
- `
-}
-
 // stopMergerTx ends routing for a project. Every @merger edge except accept
 // goes back to the caller through the normal graph path, so graph history
 // records the change and graph undo can restore it. Open tasks and queued

@@ -14,10 +14,10 @@
 # Rule table. Keep it short: one line per rule. Add a line when a new
 # cross-package dependency shows up in a failed hand-back.
 #
-#   migration  migrations*.go, *_migration.go, testdata/migrations.lock, or a
-#              store.go diff that touches the migrations list or a const whose
-#              name ends in Migration
-#              -> gateway migration, replay, upgrade and cutover tests
+#   migration  migrations*.go, *_migration.go, testdata/migrations.lock, the
+#              baseline schema.sql and its testdata, or a store.go diff that
+#              touches the migrations list or a const whose name ends in Migration
+#              -> gateway migration, baseline, replay, upgrade and cutover tests
 #   test file  any *_test.go -> only the tests whose bodies changed or were added
 #   tui        internal/tui/* -> tui and graphview golden, title, help and schema tests
 #   settings   internal/settings/*, internal/settingsview/*, any settings*.go
@@ -43,7 +43,7 @@
 # in one package therefore pays the go test start-up cost once.
 #
 # Every diff also runs the contract set: the migrations lock and append-only
-# tests, the CTO schema and read-size checks, and the tool catalog text. These
+# tests, the baseline schema lock, the CTO schema and read-size checks, and the tool catalog text. These
 # are small and cross-cutting, and they were the merger's most common pre-merge
 # failures when a branch fell behind the default branch.
 #
@@ -331,7 +331,7 @@ store_migration_change() {
 
 # contract_runs prints the small set every diff runs, whatever it touches.
 contract_runs() {
-  printf 'plain %s %s contract\n' "$module/internal/gateway" '^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestDeliveryEvidenceIsAppendOnly)$'
+  printf 'plain %s %s contract\n' "$module/internal/gateway" '^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked|TestDeliveryEvidenceIsAppendOnly)$'
   printf 'plain %s %s contract\n' "$module/internal/mcpserver" '^(TestCTOSchemaBudgetAndCharterGuide)$'
   printf 'plain %s %s contract\n' "$module/internal/daemon" '^(TestCTORegisteredReadSizes)$'
   printf 'plain %s %s contract\n' "$module/internal/toolcatalog" '^(TestDescriptions|TestOutputSchemasCoverProtocolTypes)$'
@@ -344,7 +344,7 @@ rule_of() {
       echo tool ;;
     tools/pickerreplay/*)
       echo replaytool ;;
-    internal/gateway/migrations*.go|internal/gateway/*_migration.go|internal/gateway/testdata/migrations.lock)
+    internal/gateway/migrations*.go|internal/gateway/*_migration.go|internal/gateway/testdata/migrations.lock|internal/gateway/schema.sql|internal/gateway/testdata/schema.lock|internal/gateway/testdata/schema_v261.golden)
       echo migration ;;
     *_test.go)
       echo test ;;
@@ -370,7 +370,7 @@ rule_of() {
 runs_for_rule() {
   case $1 in
     migration)
-      printf 'plain %s %s migration\n' "$module/internal/gateway" 'Migrat|Replay|Upgrade|Cutover'
+      printf 'plain %s %s migration\n' "$module/internal/gateway" 'Migrat|Baseline|Replay|Upgrade|Cutover'
       ;;
     tui)
       printf 'plain %s %s tui\n' "$module/internal/tui" 'Golden|Title|Help|Schema'

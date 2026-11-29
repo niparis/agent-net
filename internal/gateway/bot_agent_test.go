@@ -123,42 +123,6 @@ func TestBotNodeFollowsRenameAndIsArchivedOnRevoke(t *testing.T) {
 	}
 }
 
-func TestBotNodeIsBackfilledForExistingApps(t *testing.T) {
-	t.Parallel()
-	s, _ := botAgentFixture(t)
-	// An app approved before this release has no node and an unlinked session.
-	for _, q := range []string{
-		`DROP TRIGGER bot_agent_insert`,
-		`INSERT INTO apps (id,name,kind,client_id,client_name,redirect_uris,created_at,grants) VALUES ('app_old','Old','bot','c9','Old client','[]',5,'[]')`,
-		`INSERT INTO apps (id,name,kind,client_id,client_name,redirect_uris,created_at,revoked_at,grants) VALUES ('app_gone','Gone','bot','c8','Gone client','[]',5,6,'[]')`,
-		`INSERT INTO apps (id,name,kind,client_id,client_name,redirect_uris,created_at,grants) VALUES ('app_phone','Phone','owner_app','c7','Phone client','[]',5,'[]')`,
-		`INSERT INTO sessions (id,node_id,harness,native_id,name,last_seen,online) VALUES ('s_old','app_old','bot','app_old','Old',5,1)`,
-	} {
-		if _, err := s.db.Exec(q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-	if _, err := s.db.Exec(botAgentBackfill); err != nil {
-		t.Fatal(err)
-	}
-	if n, ok := botNode(t, s, "app_old"); !ok || n.Name != "Old" || n.Role != "bot" {
-		t.Fatalf("backfilled node: %+v, %v", n, ok)
-	}
-	for _, id := range []string{"app_gone", "app_phone"} {
-		if _, ok := botNode(t, s, id); ok {
-			t.Fatalf("%s got a node", id)
-		}
-	}
-	var agent string
-	if err := s.db.QueryRow(`SELECT COALESCE(agent_id,'') FROM sessions WHERE id='s_old'`).Scan(&agent); err != nil || agent != "app_old" {
-		t.Fatalf("session agent = %q, %v", agent, err)
-	}
-	// Running the backfill again changes nothing.
-	if _, err := s.db.Exec(botAgentBackfill); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestBotSessionLinksToItsNode(t *testing.T) {
 	t.Parallel()
 	s, app := botAgentFixture(t)

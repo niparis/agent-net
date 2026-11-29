@@ -1,46 +1,10 @@
 package gateway
 
 import (
-	"database/sql"
-	"path/filepath"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
-
-func TestMigration9AddsTrustAndExpertise(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "gw.db")
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A database from before peer trust: migrations 1 to 8 applied.
-	db.Exec(`CREATE TABLE schema_version (version INTEGER NOT NULL)`)
-	for i := 0; i < 8; i++ {
-		if _, err := db.Exec(migrations[i]); err != nil {
-			t.Fatal(err)
-		}
-		db.Exec(`INSERT INTO schema_version (version) VALUES (?)`, i+1)
-	}
-	db.Exec(`INSERT INTO nodes (id, hostname, os, token_hash, created_at) VALUES ('n_1','old','linux','h',1)`)
-	db.Exec(`INSERT INTO sessions (id, node_id, harness, native_id, cwd, last_seen, online) VALUES ('s_1','n_1','claude','x','/w/p',5,0)`)
-	db.Exec(`INSERT INTO profiles (session_id, name, function, task, updated_at) VALUES ('s_1','n','','t',1)`)
-	db.Close()
-
-	s, err := OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if v, _ := s.SchemaVersion(); v != len(migrations) || len(migrations) < 9 {
-		t.Fatalf("schema version %d of %d", v, len(migrations))
-	}
-	a := agentOf(t, s, "s_1")
-	if a.PeerTrust || a.Profile.Expertise != "" || a.Profile.Task != "t" {
-		t.Fatalf("after migration: %+v", a)
-	}
-}
 
 func TestPeerTrustIsStoredPerSessionAndSurvivesReupsert(t *testing.T) {
 	t.Parallel()

@@ -1,10 +1,8 @@
 package gateway
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -236,36 +234,6 @@ func TestRemoveProject(t *testing.T) {
 	}
 	if len(lc.with("event=project.removed", "name=a", "path=/c/a", "host=mac")) != 1 {
 		t.Fatalf("log: %q", lc.all())
-	}
-}
-
-func TestMigration5AddsProjectsToAnOlderDatabase(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "gw.db")
-	// A database as version 0.3.5 left it: migrations 1 to 4 applied.
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.Exec(`CREATE TABLE schema_version (version INTEGER NOT NULL)`)
-	for i := 0; i < 4; i++ {
-		if _, err := db.Exec(migrations[i]); err != nil {
-			t.Fatal(err)
-		}
-		db.Exec(`INSERT INTO schema_version (version) VALUES (?)`, i+1)
-	}
-	db.Exec(`INSERT INTO nodes (id, hostname, os, token_hash, created_at) VALUES ('n_1','old','linux','h',1)`)
-	db.Close()
-	s, err := OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if v, _ := s.SchemaVersion(); v != len(migrations) || len(migrations) < 5 {
-		t.Fatalf("schema version %d of %d, want at least 5", v, len(migrations))
-	}
-	if res, err := s.AddProjects("n_1", protocol.ProjectAdd{Projects: []protocol.ProjectEntry{entry("a", "/c/a")}}); err != nil || len(res.Added) != 1 {
-		t.Fatalf("%v %+v", err, res)
 	}
 }
 

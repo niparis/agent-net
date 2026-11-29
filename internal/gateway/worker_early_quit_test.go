@@ -47,22 +47,3 @@ func TestWorkerEarlyQuitTrackAndPicker(t *testing.T) {
 		t.Fatalf("stored %d %d complete=%t seconds=%d early=%t %v", files, lines, complete, seconds, early, err)
 	}
 }
-
-func TestMigrationWorkerEarlyQuitReplay(t *testing.T) {
-	s, _ := newTestStore(t)
-	version := migrationVersion(t, "worker early quit evidence")
-	t.Logf("early quit migration: %d", version)
-	if version != 127 {
-		t.Fatalf("migration %d, want 127 on this base", version)
-	}
-	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, version); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, s); err != nil {
-		t.Fatal(err)
-	}
-	var n int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('worker_runs') WHERE name IN ('files_changed','lines_changed','worker_complete','early_quit')`).Scan(&n); err != nil || n != 4 {
-		t.Fatalf("columns %d %v", n, err)
-	}
-}

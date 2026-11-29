@@ -1,9 +1,7 @@
 package gateway
 
 import (
-	"database/sql"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -72,51 +70,6 @@ func TestOlderDaemonSendsNoModeOrModel(t *testing.T) {
 	a, _, _ := s.Agent(id)
 	if a.Mode != "" || a.Model != "" {
 		t.Fatalf("mode %q model %q", a.Mode, a.Model)
-	}
-}
-
-func TestMigrationForModeAndModelKeepsExistingData(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "gw.db")
-	// A database just before the mode and model migration.
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE schema_version (version INTEGER NOT NULL)`); err != nil {
-		t.Fatal(err)
-	}
-	oldCount := 0
-	for i, migration := range migrations {
-		if strings.Contains(migration, "ALTER TABLE sessions ADD COLUMN mode ") {
-			oldCount = i
-			break
-		}
-	}
-	if oldCount == 0 {
-		t.Fatal("missing mode migration")
-	}
-	for i := 0; i < oldCount; i++ {
-		if _, err := db.Exec(migrations[i]); err != nil {
-			t.Fatal(err)
-		}
-		db.Exec(`INSERT INTO schema_version (version) VALUES (?)`, i+1)
-	}
-	db.Exec(`INSERT INTO nodes (id, hostname, os, token_hash, created_at) VALUES ('n_1','old','linux','h',1)`)
-	db.Exec(`INSERT INTO sessions (id, node_id, harness, native_id, cwd, last_seen, online) VALUES ('s_1','n_1','claude','x','/w/p',5,0)`)
-	db.Close()
-
-	s, err := OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if v, _ := s.SchemaVersion(); v != len(migrations) {
-		t.Fatalf("schema version %d of %d", v, len(migrations))
-	}
-	a, ok, _ := s.Agent("s_1")
-	if !ok || a.Cwd != "/w/p" || a.Mode != "" || a.Model != "" {
-		t.Fatalf("agent: %+v", a)
 	}
 }
 

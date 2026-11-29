@@ -221,20 +221,6 @@ func TestMergerRestoreRebindsItsAgent(t *testing.T) {
 	}
 }
 
-// The build and the per-write update share one rule: an explicit repo lead
-// wins over repos.owner_agent_id.
-func TestOrgTreeBuildPrefersRepoLead(t *testing.T) {
-	s := teamStore(t)
-	agentSession(t, s, "demo", "visitor")
-	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id='other' WHERE id='demo'`); err != nil {
-		t.Fatal(err)
-	}
-	rewindOrgTree(t, s)
-	if got := reportsTo(t, s, "visitor"); got != "other" {
-		t.Fatalf("visitor reports to %q, want the explicit repo lead other", got)
-	}
-}
-
 // liveLeadFixture replays the live gateway before the fix: Repo demo is owned
 // by Agent demo and sits in Team alpha, led by lead2. A lead write from an
 // older release stored the Repo lead but left demo's edge at cto.
@@ -271,51 +257,6 @@ func TestRepoLeadChangeMovesTheRepoOwnerAgent(t *testing.T) {
 	leadSession(t, s, protocol.GraphRef{Kind: "repo", ID: "demo"}, lead)
 	if got := reportsTo(t, s, "demo"); got != "lead2" {
 		t.Fatalf("the Repo's owner Agent reports to %q, want lead2", got)
-	}
-}
-
-// A lead write from before every writer kept the tree current can leave a
-// stored edge behind. The one-time repair puts it back from the old tables.
-func TestOrgTreeRepairMovesAStaleRepoOwnerAgent(t *testing.T) {
-	s, _ := liveLeadFixture(t)
-	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, migrationVersion(t, orgTreeRepairMarker)); err != nil {
-		t.Fatal(err)
-	}
-	if err := replayMigrations(t, s); err != nil {
-		t.Fatal(err)
-	}
-	if got := reportsTo(t, s, "demo"); got != "lead2" {
-		t.Fatalf("the stale edge survived the repair: demo reports to %q, want lead2", got)
-	}
-}
-
-// BenchmarkRepairOrgTree times the one-time repair on the live-size fixture:
-// about 50 Agents, each with a parent to re-place.
-func BenchmarkRepairOrgTree(b *testing.B) {
-	s := orgReadFixture(b)
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		b.StopTimer()
-		for _, q := range []string{
-			`DELETE FROM graph_edges WHERE kind='reports_to'`,
-			`INSERT INTO graph_edges(source,target,kind,mode,rule) SELECT id,'cto','reports_to','','normal' FROM agents WHERE id<>'cto' AND tombstone=0`,
-		} {
-			if _, err := s.db.Exec(q); err != nil {
-				b.Fatal(err)
-			}
-		}
-		b.StartTimer()
-		tx, err := s.db.Begin()
-		if err != nil {
-			b.Fatal(err)
-		}
-		if err := repairOrgTreeTx(tx); err != nil {
-			tx.Rollback()
-			b.Fatal(err)
-		}
-		if err := tx.Commit(); err != nil {
-			b.Fatal(err)
-		}
 	}
 }
 

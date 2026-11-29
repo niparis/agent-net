@@ -471,3 +471,12 @@ func ftsMatch(query string) string {
 	}
 	return strings.Join(out, " ")
 }
+
+// isSlashCommand says whether words are a slash command, such as the
+// "/compact ..." line agent-net types into an idle session. A slash command is
+// never the owner's decision, so the gateway does not store it as one. A
+// leading backslash is the escaped form of the same line.
+func isSlashCommand(words string) bool {
+	words = strings.TrimPrefix(strings.TrimSpace(words), `\`)
+	return strings.HasPrefix(words, "/")
+}

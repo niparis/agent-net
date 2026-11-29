@@ -212,7 +212,7 @@ secs=$(printf '%s\n' "$line" | sed -n 's/.*-timeout \([0-9]*\)s \.\/internal\/fa
 # The contract set runs for every diff, even one that matches no contract
 # file. These are the cheap tests the merge queue's gate keeps failing on when
 # a branch is behind: the migrations lock, the CTO schemas and the tool text.
-grep -Fq 'test -count=1 -run ^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestDeliveryEvidenceIsAppendOnly)$' "$work/go.log" ||
+grep -Fq 'test -count=1 -run ^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked|TestDeliveryEvidenceIsAppendOnly)$' "$work/go.log" ||
   fail "the contract set did not run the migrations lock tests: $(cat "$work/go.log")"
 grep -Fq 'test -count=1 -run ^(TestCTOSchemaBudgetAndCharterGuide)$' "$work/go.log" ||
   fail "the contract set did not run the CTO schema budget test: $(cat "$work/go.log")"
@@ -409,7 +409,7 @@ run_check
 [ "$status" = 0 ] || fail "a changed gateway test exited $status: $(cat "$work/out")"
 [ "$(grep -c '^test .*\./internal/gateway$' "$work/go.log")" = 1 ] ||
   fail "a changed gateway test and the contract set did not make one go test run: $(cat "$work/go.log")"
-grep -Fq 'test -count=1 -run ^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestDeliveryEvidenceIsAppendOnly|TestStoreValue)$ -timeout ' "$work/go.log" ||
+grep -Fq 'test -count=1 -run ^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked|TestDeliveryEvidenceIsAppendOnly|TestStoreValue)$ -timeout ' "$work/go.log" ||
   fail "the gateway run did not merge the contract names with the changed test: $(cat "$work/go.log")"
 
 # A package with an all-tests run and a run of named tests gets the all-tests
@@ -479,7 +479,7 @@ reset_tree
 printf 'package gateway\n\nfunc Migration() int { return 2 }\n' >internal/gateway/project_identity_migration.go
 run_check
 [ "$status" = 0 ] || fail "a migration change exited $status: $(cat "$work/out")"
-grep -Fq -- 'Migrat|Replay|Upgrade|Cutover' "$work/go.log" ||
+grep -Fq -- 'Migrat|Baseline|Replay|Upgrade|Cutover' "$work/go.log" ||
   fail "a migration file did not run the migration set: $(cat "$work/go.log")"
 if grep -q -- '-race' "$work/go.log"; then
   fail "the migration set ran with -race: $(cat "$work/go.log")"
@@ -504,9 +504,9 @@ func StoreValue() int { return 2 }
 EOF
 run_check
 [ "$status" = 0 ] || fail "a plain store.go change exited $status: $(cat "$work/out")"
-grep -Fq -- '-run ^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestDeliveryEvidenceIsAppendOnly|TestStoreValue)$' "$work/go.log" ||
+grep -Fq -- '-run ^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked|TestDeliveryEvidenceIsAppendOnly|TestStoreValue)$' "$work/go.log" ||
   fail "a plain store.go change did not run its same-name test file: $(cat "$work/go.log")"
-if grep -q 'Migrat|Replay|Upgrade|Cutover' "$work/go.log"; then
+if grep -q 'Migrat|Baseline|Replay|Upgrade|Cutover' "$work/go.log"; then
   fail "a plain store.go change ran the migration set: $(cat "$work/go.log")"
 fi
 if grep -q -- '-race' "$work/go.log"; then
@@ -529,7 +529,7 @@ CREATE TABLE demo_two (id TEXT, name TEXT);
 EOF
 run_check
 [ "$status" = 0 ] || fail "a migration const change exited $status: $(cat "$work/out")"
-grep -Fq -- 'Migrat|Replay|Upgrade|Cutover' "$work/go.log" ||
+grep -Fq -- 'Migrat|Baseline|Replay|Upgrade|Cutover' "$work/go.log" ||
   fail "a migration const change did not run the migration set: $(cat "$work/go.log")"
 if grep -q -- '-race' "$work/go.log"; then
   fail "a migration const change ran with -race: $(cat "$work/go.log")"
@@ -551,7 +551,7 @@ CREATE TABLE demo_two (id TEXT);
 EOF
 run_check
 [ "$status" = 0 ] || fail "a migrations list change exited $status: $(cat "$work/out")"
-grep -Fq -- 'Migrat|Replay|Upgrade|Cutover' "$work/go.log" ||
+grep -Fq -- 'Migrat|Baseline|Replay|Upgrade|Cutover' "$work/go.log" ||
   fail "a migrations list change did not run the migration set: $(cat "$work/go.log")"
 
 # The settings group is a plain run too.

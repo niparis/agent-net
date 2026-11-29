@@ -28,20 +28,3 @@ func TestChangeHandbackCheckStaysWithTheRevision(t *testing.T) {
 		t.Fatalf("revision 2 hand-back check: %+v", next.HandbackCheck)
 	}
 }
-
-// An older database gets the column without losing the revision it holds.
-func TestChangeHandbackCheckMigrationUpgrade(t *testing.T) {
-	r := newDeliveryRig(t)
-	id := r.submit(r.a, r.workerSubmit("feat/old-check", commitA)).Change.Change.ID
-	unfoldSideTables(t, r.s)
-	if _, err := r.s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, migrationVersion(t, "change handback check column")); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateOldFixture(t, r.s); err != nil {
-		t.Fatal(err)
-	}
-	view := r.get(id)
-	if view.Change.HeadCommit != commitA || view.HandbackCheck != nil {
-		t.Fatalf("upgrade changed existing work: %+v", view)
-	}
-}

@@ -278,32 +278,6 @@ func TestReviewExpiredOAuthCodeCannotBeReminted(t *testing.T) {
 		t.Fatalf("expired code reminted: %v", got)
 	}
 }
-func TestReviewTokenPurposeMigration(t *testing.T) {
-	s, c := newTestStore(t)
-	app, err := s.CreateApp("legacy phone", "owner_app", "phone", "phone", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := s.IssueToken(app.ID, "access", phoneTokenTTL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Re-run the purpose migration too, which is no longer the last one.
-	if _, err = s.db.Exec(`ALTER TABLE app_tokens DROP COLUMN purpose; ALTER TABLE oauth_codes DROP COLUMN retry_code; DELETE FROM schema_version WHERE version >= ?`, migrationVersion(t, "App token purpose, OAuth retry code")); err != nil {
-		t.Fatal(err)
-	}
-	if err = migrateOldFixture(t, s); err != nil {
-		t.Fatal(err)
-	}
-	var purpose string
-	if err = s.db.QueryRow(`SELECT purpose FROM app_tokens WHERE hash=?`, hashHex(token)).Scan(&purpose); err != nil || purpose != "oauth" {
-		t.Fatalf("purpose=%q err=%v", purpose, err)
-	}
-	if _, _, err = s.phoneAppForToken(token, c.t); err == nil {
-		t.Fatal("legacy token accepted as phone")
-	}
-}
-
 func TestReviewDefaultPortAuthority(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -404,51 +378,5 @@ func TestReviewOtherRoutesEmpty(t *testing.T) {
 	routes, ok := s["other_routes"].([]any)
 	if !ok || len(routes) != 0 {
 		t.Fatalf("other routes: %v", s)
-	}
-}
-
-func TestReviewRefreshRetentionCleanup(t *testing.T) {
-	s, c := newTestStore(t)
-	app, err := s.CreateApp("legacy used", "bot", "", "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 2001; i++ {
-		_, err = tx.Exec(`INSERT INTO app_tokens(hash,app_id,type,expires_at,created_at,family_id,used_at) VALUES(?,?,'refresh',?,?,?,?)`, fmt.Sprintf("legacy-%d", i), app.ID, c.t.Add(time.Hour).UnixNano(), c.t.UnixNano(), "legacy", c.t.UnixNano()+int64(i))
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	// Re-run the retention migration, which is no longer the last one.
-	if _, err = s.db.Exec(`DELETE FROM schema_version WHERE version >= ?`, migrationVersion(t, "Bound consumed refresh history")); err != nil {
-		t.Fatal(err)
-	}
-	if err = migrateOldFixture(t, s); err != nil {
-		t.Fatal(err)
-	}
-	var afterMigration int
-	if err = s.db.QueryRow(`SELECT count(*) FROM app_tokens WHERE app_id=? AND type='refresh' AND used_at IS NOT NULL`, app.ID).Scan(&afterMigration); err != nil || afterMigration != 2000 {
-		t.Fatalf("migration count=%d err=%v", afterMigration, err)
-	}
-	if _, err = s.db.Exec(`INSERT INTO app_tokens(hash,app_id,type,expires_at,created_at,family_id,used_at) VALUES('extra',?,'refresh',?,?,?,?)`, app.ID, c.t.Add(time.Hour).UnixNano(), c.t.UnixNano(), "legacy", c.t.UnixNano()-1); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.DeleteExpiredTokens(c.t); err != nil {
-		t.Fatal(err)
-	}
-	var count int
-	if err = s.db.QueryRow(`SELECT count(*) FROM app_tokens WHERE app_id=? AND type='refresh' AND used_at IS NOT NULL`, app.ID).Scan(&count); err != nil || count != 2000 {
-		t.Fatalf("count=%d err=%v", count, err)
-	}
-	var old int
-	if err = s.db.QueryRow(`SELECT count(*) FROM app_tokens WHERE hash='legacy-0'`).Scan(&old); err != nil || old != 0 {
-		t.Fatalf("oldest remains=%d err=%v", old, err)
 	}
 }

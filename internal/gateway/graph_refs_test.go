@@ -251,27 +251,6 @@ func TestGraphRefsCachedGate(t *testing.T) {
 	}
 }
 
-func TestGraphRefsMigrationReplayIdempotent(t *testing.T) {
-	s, _ := newTestStore(t)
-	graphSessions(t, s, "demo")
-	if err := s.SetAgentCharter("demo", "purpose", "Actor purpose", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	version := migrationVersion(t, "Typed Graph capability reports")
-	for i := 0; i < 2; i++ {
-		if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version>=?`, version); err != nil {
-			t.Fatal(err)
-		}
-		if err := migrateOldFixture(t, s); err != nil {
-			t.Fatal(err)
-		}
-		var count int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM graph_history WHERE type='agent_charter' AND node='demo'`).Scan(&count); err != nil || count != 1 {
-			t.Fatalf("replay %d: %d rows, %v", i, count, err)
-		}
-	}
-}
-
 // An unused invite is a nodes row in state 'invited' with no version. It is
 // not a machine, so it must not hold the typed Graph cutover back.
 func TestGraphRefsBlockersIgnoreUnusedInvites(t *testing.T) {

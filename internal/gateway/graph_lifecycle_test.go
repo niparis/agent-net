@@ -137,67 +137,6 @@ func TestGraphLifecycleReferences(t *testing.T) {
 	}
 }
 
-func TestGraphLifecycleMigrationDuplicates(t *testing.T) {
-	s, _ := newTestStore(t)
-	_, err := s.db.Exec(`DROP TRIGGER IF EXISTS repos_unique_name_insert; DROP TRIGGER IF EXISTS repos_unique_name_update;
- DROP TRIGGER IF EXISTS agents_unique_name_insert; DROP TRIGGER IF EXISTS agents_unique_name_update;
- DROP TRIGGER IF EXISTS repo_live_owner_insert; DROP TRIGGER IF EXISTS repo_live_owner_update; DROP TRIGGER IF EXISTS agent_owned_tombstone;
- DROP TRIGGER IF EXISTS repo_live_lead_insert; DROP TRIGGER IF EXISTS repo_live_lead_update;
- DROP TRIGGER IF EXISTS session_lifecycle_insert; DROP TRIGGER IF EXISTS session_lifecycle_update;
- DROP TABLE IF EXISTS archived_repos; DELETE FROM schema_version WHERE version>=121;
- INSERT INTO agents(id,display_name,created_at,updated_at) VALUES('a1','Duplicate',0,0),('a2','duplicate',0,0);
- INSERT INTO repos(id,display_name,created_at,updated_at) VALUES('r1','Shared',0,0),('r2','shared',0,0)`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// An interrupted replay can leave old versions of the name triggers behind.
-	if _, err = s.db.Exec(`CREATE TRIGGER repos_unique_name_insert BEFORE INSERT ON repos BEGIN SELECT RAISE(ABORT, 'old repo trigger'); END;
- CREATE TRIGGER agents_unique_name_insert BEFORE INSERT ON agents BEGIN SELECT RAISE(ABORT, 'old agent trigger'); END;`); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 2; i++ {
-		if i > 0 {
-			if _, err = s.db.Exec(`DELETE FROM schema_version WHERE version>=121`); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err = migrateOldFixture(t, s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err = s.db.Exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('graph_ref_gate','1',0)`); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.loadGraphRefs(); err != nil {
-		t.Fatal(err)
-	}
-	g, err := s.GraphForRef(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(g.Warnings) != 2 {
-		t.Fatalf("duplicate warnings: %v", g.Warnings)
-	}
-	for _, kind := range []string{"repo", "agent"} {
-		name := "Shared"
-		if kind == "agent" {
-			name = "DUPLICATE"
-		}
-		if err = s.GraphLifecycle(kind+".create", protocol.GraphLifecycleRequest{Name: name}, "owner", false); err == nil {
-			t.Fatalf("%s duplicate accepted", kind)
-		}
-	}
-	// Automatic/legacy writes may introduce collisions, which Graph reports.
-	if _, err = s.db.Exec(`INSERT INTO repos(id,display_name,created_at,updated_at) VALUES('r3','SHARED',0,0); INSERT INTO agents(id,display_name,created_at,updated_at) VALUES('a3','DUPLICATE',0,0)`); err != nil {
-		t.Fatalf("legacy duplicate insert: %v", err)
-	}
-	for _, kind := range []string{"repo", "agent"} {
-		if err = s.GraphLifecycle(kind+".create", protocol.GraphLifecycleRequest{Name: "namesake"}, "owner", false); err != nil {
-			t.Fatalf("namesake %s: %v", kind, err)
-		}
-	}
-}
-
 func TestGraphLifecycleOnOwnerWordsKeepsData(t *testing.T) {
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("fixture", "linux")

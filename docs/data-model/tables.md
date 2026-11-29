@@ -30,7 +30,7 @@ One row per machine or invite in the network: its name, system, hashed access to
 
 - **Columns:** `id`, `hostname`, `os`, `token_hash`, `created_at`, `version`, `seen_at`, `harnesses`, `harnesses_at`, `launch`, `reported_hostname`, `display_name`, `removed`, `pending_token_hash`, `health_report`, `health_reported_at`, `tailscale_ip`, `tailscale_updated_at`, `time_zone`, `time_zone_updated_at`, `silence_dropped_at`, `silence_asleep_from`, `silence_asleep_to`, `silence_silent_at`, `graph_refs_supported`, `state`, `code_hash`, `expires_at`, `used_at`
 - **Rows on 2026-11-22:** 4
-- **Written by:** `gateway/graph_refs.go`, `gateway/machine_tokens.go`, `gateway/node_fold_migration.go`, `gateway/nodes.go`, `gateway/nodes_sleep.go`, `gateway/store.go`
+- **Written by:** `gateway/graph_refs.go`, `gateway/machine_tokens.go`, `gateway/nodes.go`, `gateway/nodes_sleep.go`, `gateway/store.go`
 - **Read by:** `gateway/apps_public.go`, `gateway/ask_intake.go`, `gateway/delivery_changes.go`, `gateway/graph_refs.go`, `gateway/lead_route.go`, `gateway/machine_tokens.go`, `gateway/mcp_store.go`, `gateway/nodes.go`, `and others`
 - **Shown in:** TUI, Sessions, TUI, Quotas, tool `agent_machines_find`, tool `agent_machine_get`, CTO op `machine_remove`, CTO op `machine_rotate`
 - **Kept:** Forever; a removed machine is only marked removed and its token wiped.
@@ -65,7 +65,7 @@ A fingerprint of the last 'blocked' or 'waiting' announce that was told to a tea
 
 - **Columns:** `session_id`, `text_hash`, `at`, `tick_hash`
 - **Rows on 2026-11-22:** 2
-- **Written by:** `gateway/member_blocked.go:blockedMemberNotice`, `gateway/member_loop.go:clearMemberTick`, `gateway/member_loop.go:recordMemberTold`, `gateway/side_fold.go:foldMemberTicksTx`
+- **Written by:** `gateway/member_blocked.go:blockedMemberNotice`, `gateway/member_loop.go:clearMemberTick`, `gateway/member_loop.go:recordMemberTold`
 - **Read by:** `gateway/member_blocked.go:blockedMemberNotice`, `gateway/member_loop.go:loopMembers`
 - **Shown in:** not shown to the owner
 - **Kept:** removed when the session announces something that is not blocked
@@ -186,8 +186,8 @@ One agent of the org tree: a named role (coding agent, bot, lead) with its team 
 
 - **Columns:** `id`, `display_name`, `role`, `created_at`, `updated_at`, `tombstone`, `lead_level`, `lead_session`, `settings_token`, `team_id`
 - **Rows on 2026-11-22:** 52
-- **Written by:** `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/graph_lifecycle.go`, `gateway/lead_session.go`, `gateway/lead_session_migration.go`, `gateway/leads_max.go`, `gateway/org_tree.go`, `gateway/repo_fold_migration.go`, `gateway/session_replace.go`, `gateway/store.go`, `and others`
-- **Read by:** `gateway/agent_scopes.go`, `gateway/asks_to.go`, `gateway/authority.go`, `gateway/bot_agent.go`, `gateway/caller_agent.go`, `gateway/charter_drafts.go`, `gateway/cto_charter_default.go`, `gateway/cto_lead.go`, `gateway/friction.go`, `gateway/graph_lifecycle.go`, `and others`
+- **Written by:** `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/graph_lifecycle.go`, `gateway/lead_session.go`, `gateway/leads_max.go`, `gateway/org_tree.go`, `gateway/session_replace.go`, `gateway/store.go`, `and others`
+- **Read by:** `gateway/agent_scopes.go`, `gateway/asks_to.go`, `gateway/authority.go`, `gateway/bot_agent.go`, `gateway/caller_agent.go`, `gateway/charter_drafts.go`, `gateway/cto_lead.go`, `gateway/friction.go`, `gateway/graph_lifecycle.go`, `and others`
 - **Shown in:** TUI, Graph, tool `agent_graph_read`, CTO op `agent_create`, CTO op `agent_tombstone`, CTO op `lead_set`
 - **Kept:** Forever (a retired agent is only flagged as tombstoned).
 
@@ -220,7 +220,7 @@ One typed link between two nodes of the org tree (`depends`, `deploys`, or a `/d
 
 - **Columns:** `source`, `target`, `kind`, `mode`, `rule`, `source_kind`, `target_kind`
 - **Rows on 2026-11-22:** 59
-- **Written by:** `gateway/edge_kinds.go`, `gateway/held.go`, `gateway/merger.go`, `gateway/merger_restore.go`, `gateway/settings.go`, `gateway/store_graph.go`
+- **Written by:** `gateway/held.go`, `gateway/merger.go`, `gateway/merger_restore.go`, `gateway/settings.go`, `gateway/store_graph.go`
 - **Read by:** `gateway/cto_graph.go`, `gateway/graph_lifecycle.go`, `gateway/graph_refs.go`, `gateway/graph_view.go`, `gateway/graphread.go`, `gateway/held.go`, `gateway/learned.go`, `gateway/learned_apply.go`, `gateway/learned_owner.go`, `gateway/merger.go`, `and others`
 - **Shown in:** TUI, Graph, tool `agent_graph_read`, CTO op `edge_set`, CTO op `edge_remove`, CTO op `merger_set`
 - **Kept:** Until the link is removed or an undo reverts it.
@@ -232,8 +232,8 @@ One recorded change to the org tree (charter value, link, lifecycle or team chan
 
 - **Columns:** `id`, `type`, `node`, `attr`, `old_value`, `new_value`, `at`, `actor`, `source_kind`, `target_kind`
 - **Rows on 2026-11-22:** 331
-- **Written by:** `gateway/edge_kinds.go:edgeKindsMigration`, `gateway/graph_cutover_auto.go:enableGraphRefsAutomatically`, `gateway/graph_lifecycle.go:recordLifecycle`, `gateway/leads_max.go:SetLead`, `gateway/store_graph.go:graphRecord`, `gateway/store_graph.go:graphUndo`, `gateway/team_history_migration.go:(package level)`
-- **Read by:** `gateway/charter_drafts.go:DecideCharterDraftRow`, `gateway/cto_graph.go:CTOGraphClass`, `gateway/graph_refs.go:RefCharterHistory`, `gateway/graph_view.go:graphView`, `gateway/learned_apply.go:ProcessLearnedContext`, `gateway/learned_owner.go:MarkLearnedViewed`, `gateway/learned_owner.go:decideLearned`, `gateway/learned_owner.go:ownerLearnedRead`, `gateway/store_graph.go:CTOGraphHistory`, `gateway/store_graph.go:CTOLastGraphID`, `gateway/store_graph.go:CharterHistory`, `gateway/store_graph.go:edgeHistory`, `gateway/store_graph.go:graphUndo`, `gateway/team_history_migration.go:(package level)`, `gateway/teams.go:TeamHistory`
+- **Written by:** `gateway/graph_cutover_auto.go:enableGraphRefsAutomatically`, `gateway/graph_lifecycle.go:recordLifecycle`, `gateway/leads_max.go:SetLead`, `gateway/store_graph.go:graphRecord`, `gateway/store_graph.go:graphUndo`
+- **Read by:** `gateway/charter_drafts.go:DecideCharterDraftRow`, `gateway/cto_graph.go:CTOGraphClass`, `gateway/graph_refs.go:RefCharterHistory`, `gateway/graph_view.go:graphView`, `gateway/learned_apply.go:ProcessLearnedContext`, `gateway/learned_owner.go:MarkLearnedViewed`, `gateway/learned_owner.go:decideLearned`, `gateway/learned_owner.go:ownerLearnedRead`, `gateway/store_graph.go:CTOGraphHistory`, `gateway/store_graph.go:CTOLastGraphID`, `gateway/store_graph.go:CharterHistory`, `gateway/store_graph.go:edgeHistory`, `gateway/store_graph.go:graphUndo`, `gateway/teams.go:TeamHistory`
 - **Shown in:** TUI: Graph, CTO: graph_undo, CTO: charter_history, CTO: edge_history, CTO: team_history
 - **Kept:** for ever
 - **Note:** Audit text updated: team changes are folded in here from team_history. No DELETE found in production code.
@@ -290,7 +290,7 @@ One repo (project) node of the org tree, with its display name, its single lead 
 
 - **Columns:** `id`, `display_name`, `created_at`, `updated_at`, `archived`, `held_back`, `lead_agent_id`, `settings_token`, `bar_next`, `train_fails`, `train_last_run`, `merger_node`, `merger_session`, `team_id`
 - **Rows on 2026-11-22:** 45
-- **Written by:** `gateway/authority.go`, `gateway/graph_lifecycle.go`, `gateway/leads_max.go`, `gateway/project_display.go`, `gateway/repo_fold_migration.go`, `gateway/store.go`, `gateway/store_graph.go`
+- **Written by:** `gateway/authority.go`, `gateway/graph_lifecycle.go`, `gateway/leads_max.go`, `gateway/project_display.go`, `gateway/store.go`, `gateway/store_graph.go`
 - **Read by:** `gateway/authority.go`, `gateway/charter_levels.go`, `gateway/graph_lifecycle.go`, `gateway/graph_refs.go`, `gateway/intake.go`, `gateway/lead_session.go`, `gateway/leads_max.go`, `gateway/node_scopes.go`, `gateway/org_read.go`, `and others`
 - **Shown in:** TUI, Graph, TUI, Sessions, tool `agent_graph_read`, CTO op `repo_create`, CTO op `repo_archive`, CTO op `lead_set`, CTO op `project_display_set`
 - **Kept:** Forever (an archived repo is only flagged).
@@ -302,7 +302,7 @@ One row per settings change: revision, key, level, scope, old and new value, who
 
 - **Columns:** `revision`, `seq`, `key`, `level`, `scope`, `item`, `old_value`, `new_value`, `actor`, `reason`, `cause`, `undo_of`, `at`
 - **Rows on 2026-11-22:** 33
-- **Written by:** `gateway/delivery_pipeline_settings.go`, `gateway/delivery_settings.go`, `gateway/settings.go`, `gateway/worker_sandbox_settings.go`
+- **Written by:** `gateway/delivery_settings.go`, `gateway/settings.go`, `gateway/worker_sandbox_settings.go`
 - **Read by:** `gateway/settings.go`, `gateway/store_graph.go`
 - **Shown in:** TUI, Settings, tool `agent_settings_read`, CTO op `settings_change`
 - **Kept:** Forever; no code deletes it.
@@ -313,8 +313,8 @@ One row per stored setting value, keyed by setting name, level (network, repo, a
 
 - **Columns:** `key`, `level`, `scope`, `item`, `value`, `revision`
 - **Rows on 2026-11-22:** 27
-- **Written by:** `gateway/delivery_pipeline_settings.go`, `gateway/delivery_settings.go`, `gateway/gateway_state.go`, `gateway/owner_values.go`, `gateway/settings.go`, `gateway/store_graph.go`, `gateway/worker_sandbox_settings.go`
-- **Read by:** `gateway/cto_graph.go`, `gateway/delivery_pipeline_settings.go`, `gateway/delivery_settings.go`, `gateway/leads_max.go`, `gateway/loop.go`, `gateway/merger.go`, `gateway/session_max.go`, `gateway/settings.go`, `gateway/store.go`, `gateway/store_graph.go`, `and others`
+- **Written by:** `gateway/delivery_settings.go`, `gateway/gateway_state.go`, `gateway/owner_values.go`, `gateway/settings.go`, `gateway/store_graph.go`, `gateway/worker_sandbox_settings.go`
+- **Read by:** `gateway/cto_graph.go`, `gateway/delivery_settings.go`, `gateway/leads_max.go`, `gateway/loop.go`, `gateway/merger.go`, `gateway/session_max.go`, `gateway/settings.go`, `gateway/store.go`, `gateway/store_graph.go`, `and others`
 - **Shown in:** TUI, Settings, tool `agent_settings_read`, CTO op `settings_change`
 - **Kept:** Until the owner changes or unsets it.
 
@@ -382,7 +382,7 @@ One suggestion the system learned from message traffic: a change to a charter fi
 
 - **Columns:** `id`, `node`, `field`, `edge_kind`, `kind`, `phrase`, `evidence`, `status`, `severity`, `created_at`, `ready_at`, `decided_at`, `origin`, `history_id`, `raw_phrase`, `learned_seen`
 - **Rows on 2026-11-22:** 50
-- **Written by:** `gateway/learned.go`, `gateway/learned_apply.go`, `gateway/learned_owner.go`, `gateway/side_fold.go`, `gateway/store_graph.go`
+- **Written by:** `gateway/learned.go`, `gateway/learned_apply.go`, `gateway/learned_owner.go`, `gateway/store_graph.go`
 - **Read by:** `gateway/asks.go`, `gateway/chief.go`, `gateway/learned.go`, `gateway/learned_apply.go`, `gateway/learned_owner.go`, `gateway/store_inbox.go`
 - **Shown in:** TUI, TUI, Graph, CTO op `learned_list`, CTO op `learned_answer`, CTO op `learned_view`
 - **Kept:** Forever (status changes, rows stay).
@@ -453,7 +453,7 @@ One row per machine, harness and model holding when it last failed a worker call
 
 - **Columns:** `node_id`, `harness`, `model`, `at`, `auth_at`, `success_at`
 - **Rows on 2026-11-22:** 50
-- **Written by:** `gateway/side_fold.go:foldModelSuccessesTx`, `gateway/store_record.go:RecordModelAuthFailure`, `gateway/store_record.go:RecordModelFailure`, `gateway/store_record.go:RecordModelSuccess`
+- **Written by:** `gateway/store_record.go:RecordModelAuthFailure`, `gateway/store_record.go:RecordModelFailure`, `gateway/store_record.go:RecordModelSuccess`
 - **Read by:** `gateway/store_record.go:FailedModels`, `gateway/store_record.go:SucceededModels`, `gateway/store_record.go:modelAuthIndex`
 - **Shown in:** tool: agent_worker_start
 - **Kept:** one row per machine and model, overwritten; only failures of the last 24 hours and successes of the last 7 days are read
@@ -531,7 +531,7 @@ One row per defect found in a worker's result, from a rating or filed automatica
 
 - **Columns:** `id`, `run_id`, `session_id`, `caller`, `rater_model`, `note`, `at`, `severity`, `brief_defect_id`, `cause`, `escape_phase`, `auto_change_id`, `auto_kind`, `auto_revision`, `blame`
 - **Rows on 2026-11-22:** 279
-- **Written by:** `gateway/defect_auto.go`, `gateway/ratings.go`, `gateway/side_fold.go`
+- **Written by:** `gateway/defect_auto.go`, `gateway/ratings.go`
 - **Read by:** `gateway/defect_auto.go`, `gateway/picker.go`, `gateway/quality_families.go`, `gateway/ratings.go`, `gateway/scores_weekly.go`, `gateway/worker_log.go`
 - **Shown in:** tool `agent_worker_rate`, TUI, Quotas (Workers log, Quality · worker picker)
 - **Kept:** Forever.
@@ -553,8 +553,8 @@ One row per worker run: which machine, harness and model, how it ended, how long
 
 - **Columns:** `id`, `node_id`, `session_id`, `harness`, `model`, `outcome`, `started_at`, `ended_at`, `run_seconds`, `continue_count`, `fix_count`, `caller`, `difficulty`, `counters_known`, `touches`, `difficulty_used`, `auto_continue_count`, `task_id`, `midrun_count`, `caller_session_id`, `caller_agent_id`, `files_changed`, `lines_changed`, `worker_complete`, `early_quit`, `struggle_failed`, `struggle_repeats`, `struggle_retries`, `struggle_exploration`, `struggle_env`, `struggle_top`, `struggle_trace`, `struggle_capped`, `cause`, `usage_in`, `usage_out`, `usage_reasoning`, `usage_cache_read`, `usage_cache_write`, `cost_usd`, `run_generation`, `proof_unavailable`, `offered_at`, `rate_asked`
 - **Rows on 2026-11-22:** 2637
-- **Written by:** `gateway/ratings.go`, `gateway/rework_backfill.go`, `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/task_rework_backfill.go`, `gateway/track.go`, `gateway/worker_cause.go`
-- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/intake_feeds.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/quota_burn.go`, `gateway/ratings.go`, `gateway/rework_backfill.go`, `gateway/runs_snapshot.go`, `and others`
+- **Written by:** `gateway/ratings.go`, `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/track.go`, `gateway/worker_cause.go`
+- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/intake_feeds.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/quota_burn.go`, `gateway/ratings.go`, `gateway/runs_snapshot.go`, `and others`
 - **Shown in:** TUI, Quotas (Workers log), tool `agent_workers_find`
 - **Kept:** Forever by default; the gateway flag keep-worker-runs can prune runs older than a set time.
 
@@ -601,8 +601,8 @@ One row per revision of a change (each time the branch is pushed again), with it
 
 - **Columns:** `change_id`, `number`, `branch`, `commit_hash`, `uncommitted`, `at`, `diff_stat`, `signals`, `handback_check`
 - **Rows on 2026-11-22:** 1829
-- **Written by:** `gateway/delivery_changes.go:insertRevision`, `gateway/delivery_changes.go:setRevisionColumn`, `gateway/side_tables_fold.go:foldRevisionStatsTx`
-- **Read by:** `gateway/brief_check.go:openChangeBriefs`, `gateway/delivery_changes.go:ListChanges`, `gateway/delivery_changes.go:changeHandbackCheck`, `gateway/delivery_changes.go:changeSignals`, `gateway/delivery_changes.go:changeView`, `gateway/delivery_tasks.go:storeStepTaskMessagesInternal`, `gateway/side_tables_fold.go:foldRevisionStatsTx`
+- **Written by:** `gateway/delivery_changes.go:insertRevision`, `gateway/delivery_changes.go:setRevisionColumn`
+- **Read by:** `gateway/brief_check.go:openChangeBriefs`, `gateway/delivery_changes.go:ListChanges`, `gateway/delivery_changes.go:changeHandbackCheck`, `gateway/delivery_changes.go:changeSignals`, `gateway/delivery_changes.go:changeView`, `gateway/delivery_tasks.go:storeStepTaskMessagesInternal`
 - **Shown in:** TUI (Change panel), tool: agent_changes_find, tool: agent_change_submit
 - **Kept:** for ever
 - **Note:** Audit text was only 'each revision'; diff_stat, signals and handback_check come from the folded delivery_revision_stats.
@@ -672,7 +672,7 @@ One row per recent failed pairing-code guess or client registration, used to rat
 
 - **Columns:** `kind`, `source`, `at`
 - **Rows on 2026-11-22:** 0
-- **Written by:** `gateway/oauth_store.go:CleanupOAuth`, `gateway/oauth_store.go:PendingByUserCode`, `gateway/oauth_store.go:registerOAuthClient`, `gateway/plan_kinds_migration.go:(package level)`
+- **Written by:** `gateway/oauth_store.go:CleanupOAuth`, `gateway/oauth_store.go:PendingByUserCode`, `gateway/oauth_store.go:registerOAuthClient`
 - **Read by:** `gateway/oauth_store.go:PendingByUserCode`, `gateway/oauth_store.go:registerOAuthClient`, `gateway/server.go:handle`
 - **Shown in:** not shown to the owner
 - **Kept:** registrations 1 hour, wrong codes 10 minutes
@@ -707,8 +707,8 @@ One row per stored version of every skill, with its full text, hash, source, who
 
 - **Columns:** `name`, `version`, `hash`, `content`, `description`, `tokens`, `source_kind`, `source_node`, `source_path`, `source_url`, `source_commit`, `source_session`, `added_by`, `added_at`, `removed_at`, `source_project`, `context_tokens`, `in_use`
 - **Rows on 2026-11-22:** 115
-- **Written by:** `gateway/skill_archive_migration.go`, `gateway/skillarchive.go`
-- **Read by:** `gateway/skill_archive_migration.go`, `gateway/skill_lists.go`, `gateway/skillarchive.go`, `gateway/skillarchive_intake.go`, `gateway/skillarchive_read.go`
+- **Written by:** `gateway/skillarchive.go`
+- **Read by:** `gateway/skill_lists.go`, `gateway/skillarchive.go`, `gateway/skillarchive_intake.go`, `gateway/skillarchive_read.go`
 - **Shown in:** CTO op `skill_archive`
 - **Kept:** Forever; a removal only marks it, and undoing an add deletes the row.
 
@@ -718,7 +718,7 @@ One row per skill name (and optionally hash) that the owner blocked, so it is no
 
 - **Columns:** `name`, `hash`, `actor`, `at`
 - **Rows on 2026-11-22:** 26
-- **Written by:** `gateway/skill_archive_migration.go:(package level)`, `gateway/skillarchive.go:skillArchivePut`, `gateway/skillarchive.go:skillArchiveRemove`, `gateway/skillarchive.go:skillArchiveUndo`
+- **Written by:** `gateway/skillarchive.go:skillArchivePut`, `gateway/skillarchive.go:skillArchiveRemove`, `gateway/skillarchive.go:skillArchiveUndo`
 - **Read by:** `gateway/skillarchive.go:archiveBlock`
 - **Shown in:** CTO: skill_archive
 - **Kept:** until the same skill is added again or a removal is undone
@@ -730,7 +730,7 @@ One row per change to the skill archive (add, remove, promote, undo of those) or
 - **Columns:** `id`, `kind`, `action`, `name`, `version`, `versions`, `restored`, `previous`, `level`, `scope`, `before`, `after`, `actor`, `at`, `undone_at`
 - **Rows on 2026-11-22:** 137
 - **Written by:** `gateway/skillarchive.go`, `gateway/skill_lists.go`
-- **Read by:** `gateway/skill_archive_migration.go`, `gateway/skillarchive.go`, `gateway/skill_lists.go`
+- **Read by:** `gateway/skillarchive.go`, `gateway/skill_lists.go`
 - **Shown in:** CTO op `skill_archive`, CTO op `skills`, TUI undo
 - **Kept:** Forever.
 

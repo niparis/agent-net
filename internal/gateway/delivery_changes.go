@@ -1510,26 +1510,6 @@ func checkMergeReady(tx *sql.Tx, p protocol.Pipeline, c protocol.Change, e proto
 	return nil
 }
 
-// Older upgrade tests replay later migrations. Add each column only once,
-// leaving existing changes with unknown risk and no sensitive-path reason.
-func migrateDeliveryReviewRisk(tx *sql.Tx) error {
-	for _, col := range []struct{ name, spec string }{
-		{"risk", "risk INTEGER NOT NULL DEFAULT 0"},
-		{"sensitive_path", "sensitive_path TEXT NOT NULL DEFAULT ''"},
-	} {
-		var has int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('delivery_changes') WHERE name=?`, col.name).Scan(&has); err != nil {
-			return err
-		}
-		if has == 0 {
-			if _, err := tx.Exec(`ALTER TABLE delivery_changes ADD COLUMN ` + col.spec); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 // Keep the reason review is required when the gateway adds who it waits for.
 func deliveryStatusNote(existing, status string) string {
 	if strings.HasPrefix(existing, "required: ") {

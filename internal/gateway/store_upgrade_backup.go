@@ -81,15 +81,17 @@ func (s *Store) backupBeforeUpgrade(version string, now time.Time) (string, erro
 }
 
 // backupOldStoreBeforeUpgrade writes the automatic backup when an older release
-// made the file and migrations are pending. A fresh file has no version table
-// and nothing to protect. A failed backup stops the open, so the gateway never
-// migrates without one.
-func (s *Store) backupOldStoreBeforeUpgrade(version string) error {
+// made the file and the steps up to version latest are pending. A fresh file
+// has no version table and nothing to protect. A failed backup stops the open,
+// so the gateway never migrates without one.
+func (s *Store) backupOldStoreBeforeUpgrade(version string, latest int) error {
 	cur, ok, err := s.storedSchemaVersion()
 	if err != nil {
 		return err
 	}
-	if !ok || cur <= 0 || cur >= len(migrations) {
+	// A file older than the baseline is refused before any change, so it
+	// needs no backup either.
+	if !ok || cur < baselineSchemaVersion || cur >= latest {
 		return nil
 	}
 	dest, err := s.backupBeforeUpgrade(version, s.now())

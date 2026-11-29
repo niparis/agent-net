@@ -28,14 +28,6 @@ import (
 // was tried.
 const callerEscalationPrefix = "caller_escalation:"
 
-const callerEscalationMigration = `
--- One row per caller agent (or caller session without an agent) that has
--- steps waiting past the stuck limit and no live session. woken_at is when the
--- wake was tried; lead_offered says the repo lead may act on the steps.
-CREATE TABLE IF NOT EXISTS caller_step_escalations (
- owner_key TEXT PRIMARY KEY, woken_at INTEGER NOT NULL, lead_offered INTEGER NOT NULL DEFAULT 0);
-`
-
 // stepNodePrefix starts the gateway_state key "step_node:<change>/<node>" that
 // says node did a node step of the change. A done step keeps no task, so this
 // key and the open tasks are what ownsOtherStepSQL reads. A slash cannot occur

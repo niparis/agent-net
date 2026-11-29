@@ -852,7 +852,7 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 			return reject("%s moved to settings; use settings history to undo", attr)
 		}
 		// A setting of an older version, kept in setting_values under
-		// node_setting.<name> (see gatewayStateMigration).
+		// node_setting.<name> by the gateway state migration of v0.5.
 		var raw, current string
 		err = tx.QueryRow(`SELECT value FROM setting_values WHERE key=? AND level='repo' AND scope=? AND item=''`, legacyNodeSettingKey(attr), node).Scan(&raw)
 		if err != nil && err != sql.ErrNoRows {

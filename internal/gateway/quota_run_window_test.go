@@ -144,33 +144,3 @@ func TestAgyRunBlockEndsWhenFresherReadingShowsWindowOpen(t *testing.T) {
 		t.Fatalf("argon refused after a fresher reading shows its window open: %v", err)
 	}
 }
-
-// Blocks stored before the window column existed name no window, so the
-// migration that adds it drops them once. The next run records its own block.
-func TestQuotaBlocksMigrationDropsWholeProviderRows(t *testing.T) {
-	path := seededStorePath(t, "gw.db")
-	s, err := OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`DROP TABLE quota_blocks;
-CREATE TABLE quota_blocks (node_id TEXT NOT NULL, provider TEXT NOT NULL, resets_at INTEGER NOT NULL,
- detail TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY (node_id, provider));
-INSERT INTO quota_blocks (node_id, provider, resets_at, detail, at) VALUES ('node', 'agy', 4102444800, 'old', 0);`); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	setSchemaVersion(t, path, migrationVersion(t, "Quota blocks per window")-1)
-	restoreRepoSideTablesAt(t, path)
-	s, err = OpenStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	var rows int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM quota_blocks`).Scan(&rows); err != nil || rows != 0 {
-		t.Fatalf("quota_blocks rows after the migration: %d, %v", rows, err)
-	}
-}

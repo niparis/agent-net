@@ -9,24 +9,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// stoodDownMigration adds the stood-down mark to sessions and the redirect
-// note to messages. A session is stood down when the owner or the CTO stopped
-// it, or when its merger or lead role moved to another session. A message
-// never wakes such a session: it goes to its successor, or else to its
-// project lead. Appended at the end of the migration list and never edited
-// once it ships.
-const stoodDownMigration = `SELECT 1 /* ` + stoodDownMarker + ` */;`
-
-// stoodDownMarker names stoodDownMigration for the column step of migrate.
-const stoodDownMarker = "stood down session columns"
-
-// stoodDownColumns are the columns stoodDownMigration adds.
-var stoodDownColumns = []migrationColumn{
-	{table: "sessions", name: "stood_down", spec: `TEXT NOT NULL DEFAULT ''`},
-	{table: "sessions", name: "stood_down_for", spec: `TEXT NOT NULL DEFAULT ''`},
-	{table: "messages", name: "redirect_note", spec: `TEXT NOT NULL DEFAULT ''`},
-}
-
 // Why a session was stood down. The value is stored in sessions.stood_down.
 const (
 	stoodDownStopped = "stopped"

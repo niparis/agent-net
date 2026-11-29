@@ -309,12 +309,3 @@ func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Messa
 	s.logMessage(m)
 	return &m, nil
 }
-
-// memberBlockedTicksMigration keeps what a lead's loop tick last listed for a
-// blocked member (decision 0126): the fingerprint of the wait text, one row per
-// session, so the next tick does not list the same wait again. The text itself
-// is never stored. The row goes when the member is not blocked any more.
-const memberBlockedTicksMigration = `
-CREATE TABLE IF NOT EXISTS member_blocked_ticks (
- session_id TEXT PRIMARY KEY, text_hash TEXT NOT NULL);
-`
