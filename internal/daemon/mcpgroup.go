@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,27 +28,11 @@ const (
 )
 
 // procStartID names one run of a process: its start time, as the system gives
-// it. It is empty when the process does not exist.
+// it (clock ticks since boot on Linux, the words of ps lstart joined by "_" on
+// macOS). It is empty when the process does not exist. agyProcessStart reads
+// that start time on each system without starting a process.
 func procStartID(pid int) string {
-	if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
-		s := string(b)
-		i := strings.LastIndexByte(s, ')')
-		if i < 0 {
-			return ""
-		}
-		f := strings.Fields(s[i+1:])
-		// After the command name the fields start at "state" (field 3); the
-		// start time is field 22, so index 19 here.
-		if len(f) > 19 {
-			return f[19]
-		}
-		return ""
-	}
-	out, err := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(pid)).Output()
-	if err != nil {
-		return ""
-	}
-	return strings.Join(strings.Fields(string(out)), "_")
+	return strings.Join(strings.Fields(agyProcessStart(pid)), "_")
 }
 
 func groupExists(pgid int) bool {

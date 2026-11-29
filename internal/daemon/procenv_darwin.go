@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -32,8 +33,19 @@ func osProcessArgs(pid int) []string {
 	return parseProcArgs2Argv(raw)
 }
 
-// osProcessList lists the process IDs of this user's processes.
+// osProcessList lists the process IDs of this user's processes (the ones
+// `ps -x` lists: same effective user).
 func osProcessList() []int {
+	if procs, err := unix.SysctlKinfoProcSlice("kern.proc.all"); err == nil {
+		uid := uint32(os.Geteuid())
+		var pids []int
+		for i := range procs {
+			if pid := int(procs[i].Proc.P_pid); pid > 1 && procs[i].Eproc.Ucred.Uid == uid {
+				pids = append(pids, pid)
+			}
+		}
+		return pids
+	}
 	out, err := exec.Command("ps", "-x", "-o", "pid=").Output()
 	if err != nil {
 		return nil
