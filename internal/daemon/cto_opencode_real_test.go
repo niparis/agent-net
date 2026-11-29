@@ -320,7 +320,7 @@ func TestCTOOpenCodeRealServerStartFindsCTOAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &Daemon{log: log.New(io.Discard, "", 0)}
-	config, err := d.ctoConfigData(cwd)
+	config, err := ctoTestConfigData(d, cwd)
 	if err != nil {
 		t.Fatal(err)
 	}

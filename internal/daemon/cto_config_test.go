@@ -66,7 +66,7 @@ func TestCTOConfigFallback(t *testing.T) {
 	}
 	var logs bytes.Buffer
 	d := &Daemon{log: log.New(&logs, "", 0)}
-	data, err := d.ctoConfigData(filepath.Join(root, "private"))
+	data, err := ctoTestConfigData(d, filepath.Join(root, "private"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestCTOConfigHasFullTools(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("OPENCODE_CONFIG", "")
 	d := &Daemon{log: log.New(&bytes.Buffer{}, "", 0)}
-	raw, err := d.ctoConfigData(t.TempDir())
+	raw, err := ctoTestConfigData(d, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestCTOConfigHasFullTools(t *testing.T) {
 	}
 }
 
-// CTO OpenCode private server config (ctoConfigData) and shared OpenCode role
+// CTO OpenCode private server config (openCodeRoleConfigData) and shared OpenCode role
 // launch helpers derive the agent name, permissions, system prompt and CTO MCP
 // server from roleSpec without duplicating config.
 func TestCTOOpenCodeConfigMatchesSharedRoleHelpers(t *testing.T) {
@@ -141,7 +141,7 @@ func TestCTOOpenCodeConfigMatchesSharedRoleHelpers(t *testing.T) {
 	if agentName != "cto" {
 		t.Fatalf("openCodeRoleAgentName = %q, want cto", agentName)
 	}
-	raw, err := d.ctoConfigData(t.TempDir())
+	raw, err := ctoTestConfigData(d, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,4 +195,11 @@ func TestCTOOpenCodeConfigMatchesSharedRoleHelpers(t *testing.T) {
 	if len(unattended) != 1 || len(otherFullPower) != 1 || unattended[0] != otherFullPower[0] || unattended[0] != (ctoPermission{Action: "*", Resource: "*", Effect: "allow"}) {
 		t.Fatalf("unattended=%+v otherFullPower=%+v", unattended, otherFullPower)
 	}
+}
+
+// ctoTestConfigData is the project configuration of the CTO's private
+// OpenCode server, as its launch writes it.
+func ctoTestConfigData(d *Daemon, config string) ([]byte, error) {
+	s := d.ctoOpenCodeServer()
+	return d.openCodeRoleConfigData(s.Spec(), s.Label, config)
 }

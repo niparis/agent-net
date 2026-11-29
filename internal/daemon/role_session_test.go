@@ -621,6 +621,11 @@ func TestRoleSessionChiefFromCTORoleSpec(t *testing.T) {
 	if contains(rec.Args, "--mcp-config") || contains(rec.Args, "--strict-mcp-config") {
 		t.Fatalf("recreated chief carries the CTO MCP config: %v", rec.Args)
 	}
+	// The agent profile is never admitted to cto-mcp: only the CTO's own
+	// private job or server tree is (isCTOPeer).
+	if rec.ChildPid <= 1 || n.d.isCTOPeer(rec.ChildPid) {
+		t.Fatalf("recreated chief process %d is admitted as a CTO peer", rec.ChildPid)
+	}
 	if off, ok := rec.Settings["autoMemoryEnabled"].(bool); !ok || off {
 		t.Fatalf("autoMemoryEnabled = %v, want false", rec.Settings["autoMemoryEnabled"])
 	}

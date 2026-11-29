@@ -4,27 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
-// A session role names the folder and runtime record of a role session that
-// the daemon keeps itself. The CTO is the one role today. What a role's launch
-// carries (MCP profile, prompt, skills, settings) is its roleSpec (decision
-// 0203), never a branch on this name.
-type sessionRole string
-
-const roleCTO sessionRole = "cto"
-
 const ctoClaudeJobName = "agent-net-cto"
-
-// claudeRoleDir is the private folder a role's Claude session runs in. It is
-// also where its conversation transcript lives, so it must not change.
-func (d *Daemon) claudeRoleDir(role sessionRole) string {
-	return filepath.Join(d.cfg.StateDir, string(role), "claude")
-}
 
 // claudeStartInput is everything one Claude start needs that is not fixed by
 // the launcher. Owner starts, resumes, wakes and role starts all build their

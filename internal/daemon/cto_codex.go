@@ -50,7 +50,9 @@ func (codexCTOHarness) events(ctx context.Context, d *Daemon, index int) (protoc
 	return d.codexCTOEvents(ctx, index)
 }
 
-func (d *Daemon) codexCTODir() string { return filepath.Join(d.cfg.StateDir, string(roleCTO), "codex") }
+func (d *Daemon) codexCTODir() string {
+	return filepath.Join(d.cfg.StateDir, protocol.RoleCTO, "codex")
+}
 
 // codexCTOConn starts, or keeps, the CTO's app server on the shared role
 // engine and returns its connection. With load, it also loads the CTO's

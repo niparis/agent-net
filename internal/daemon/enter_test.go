@@ -380,7 +380,7 @@ func TestCTOEnterPlanIsACodingClaudePlan(t *testing.T) {
 	if len(cto.Argv) != 3 || cto.Argv[2] != n.d.claudeCTO.ref || cto.Argv[2] == coding.Argv[2] {
 		t.Fatalf("CTO argv %v, job %s", cto.Argv, n.d.claudeCTO.ref)
 	}
-	if cto.Dir != n.d.claudeRoleDir(roleCTO) || coding.Dir != cwd {
+	if cto.Dir != n.d.ctoClaudeJob().Dir || coding.Dir != cwd {
 		t.Fatalf("folders: CTO %q coding %q", cto.Dir, coding.Dir)
 	}
 	cto.Argv[2], cto.Dir = coding.Argv[2], coding.Dir

@@ -387,11 +387,6 @@ type openCodeRoleLaunch struct {
 	kill              func()
 }
 
-// errRoleServerStopped says a stop came while a role's private server
-// started, so the start dropped it. It is the same value as errCTONotRunning,
-// which the CTO's history and stop paths match.
-var errRoleServerStopped = errCTONotRunning
-
 // startRoleOpenCode starts, or keeps, a role's private OpenCode server. The
 // caller must not hold s.Mu: the launch and its polling run without the lock,
 // and the server is published only if the generation did not change in
@@ -420,7 +415,7 @@ func (d *Daemon) startRoleOpenCode(ctx context.Context, s openCodeRoleServer) er
 	if c.gen != startGen {
 		s.Mu.Unlock()
 		launch.kill()
-		return errRoleServerStopped
+		return errCTONotRunning // a stop came while the server started
 	}
 	if c.cmd != nil {
 		s.Mu.Unlock()
