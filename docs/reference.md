@@ -2566,12 +2566,13 @@ follows the profile: the CTO runs with `danger-full-access`, and a full-power
 gets the same launch options as its start, through the same
 `claudeStartSpec`.
 
-**Not yet shared.** The CTO's launch options come from its `roleSpec`, but its
-lifecycle is still its own. Its Claude, Codex and OpenCode sessions start in
-`cto_runtime.go`, `cto_claude.go`, `cto_codex.go` and `session_role.go`, not in
-`ensureRoleSession`. Its harness switch runs `ctoHandover` in `cto_handover.go`.
-The shared `roleHandover` in `role_handover.go` has no production caller yet.
-Decision 0203 lists the open part.
+**Not yet shared.** The CTO's launch options come from its `roleSpec`. Its
+harness switch writes its handover through the shared `roleHandover` in
+`role_handover.go`, with the CTO's own note layout. Its Claude, Codex and
+OpenCode sessions still start in `cto_runtime.go`, `cto_claude.go`,
+`cto_codex.go` and `session_role.go`, not in `ensureRoleSession`. So the CTO and
+the chief do not yet share one lifecycle. Parts 2C.6 to 2C.8 of decision 0203
+move the CTO's runtimes onto the engine.
 
 ## The chief of staff (decision 0114)
 

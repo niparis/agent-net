@@ -171,6 +171,22 @@ func TestCTOFallbackToANewConversationKeepsTheOldOne(t *testing.T) {
 	ctoTimelineShows(t, cli, "before the fallback", "after the fallback")
 }
 
+// A fallback to another harness that starts a new conversation does not resume
+// the conversation that harness had: the new one starts fresh.
+func TestCTOFallbackToAnotherHarnessWithANewConversationStartsFresh(t *testing.T) {
+	n, cli, fallback := codexFallbackNode(t, protocol.RolePickResult{Harness: "opencode", Provider: protocol.ProfileProvider("opencode", "fake/m1"), Model: "fake/m1", NewConversation: true})
+	if err := n.d.setCTOConversation("opencode", "old-opencode"); err != nil {
+		t.Fatal(err)
+	}
+	ctoSendID(t, cli, "codex before the fallback")
+	stopCodexCTOQuietly(n)
+	fallback.Store(true)
+	ctoSendID(t, cli, "opencode after the fallback")
+	if got, _ := n.d.ctoConversation("opencode"); got == "old-opencode" {
+		t.Fatalf("the fallback resumed the opencode conversation %s", got)
+	}
+}
+
 // A fallback to another harness saves the conversation it leaves, as an owner
 // switch does.
 func TestCTOFallbackToAnotherHarnessKeepsTheOldConversation(t *testing.T) {

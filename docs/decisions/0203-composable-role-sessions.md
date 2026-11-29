@@ -2,9 +2,10 @@
 
 Date: 2026-11-29
 
-Status: in progress. The chief runs on the shared engine. The CTO's launch
-options come from its roleSpec, but its lifecycle is not yet on the engine.
-See the status note under Part 2C.5.
+Status: in progress. Parts 2C.1 to 2C.5 are in. The chief runs on the shared
+engine. The CTO's launch options and its harness-switch handover come from its
+roleSpec and the shared helpers. Its Claude, Codex and OpenCode runtimes still
+start in their own files. Parts 2C.6 to 2C.8 move them. See "Parts" below.
 
 The owner asked that the CTO and the chief of staff run on the same session
 machinery. They should differ only in what MCP tools they have access to and in
@@ -50,73 +51,94 @@ drift in startup, resume, wake, handover, permissions and model fallback.
    the MCP profile (`RoleCTO` to `RoleAgent`), initial prompt, skills, folder,
    model list and gateway pin.
 
-## Five-part plan
+## Parts
 
-The work ships in five small, release-safe parts in order:
+The owner approved Option B on 2026-11-29. Parts 2C.1 to 2C.4 put the CTO's
+launch options and its handover helpers on the shared code. They did not move
+the CTO's runtimes. Option B moves the runtimes in four more parts (2C.5 to
+2C.8). Each part is small and changes nothing the owner sees.
 
-### Part 2C.1 - ADR 0203 and shared role engine (zero behaviour change)
+### Part 2C.1 - ADR 0203 and shared role engine (done)
 
-- Write this ADR (0203) and list it in `docs/README.md`.
-- Add `internal/daemon/role_session.go` with `roleSpec`, `roleStatus`,
-  `ensureRoleSession`, `waitRoleStarted`, and `runRoleLoop`.
-- Migrate `internal/daemon/chief_start.go` to declare `chiefRoleSpec()` and
-  delegate `chiefLoop` and `ensureChief` to `role_session.go` with zero
-  behaviour change.
-- Test the generic engine in `internal/daemon/role_session_test.go`, including
-  a custom `roleSpec` to prove the engine is not tied to chief.
+- Wrote this ADR and `role_session.go` (`roleSpec`, `roleStatus`,
+  `ensureRoleSession`, `waitRoleStarted`, `runRoleLoop`).
+- The chief declares `chiefRoleSpec()` and runs on the engine. A test with a
+  custom `roleSpec` shows the engine is not tied to the chief.
 
-### Part 2C.2 - Composable MCP profile, instructions, skills and handover
+### Part 2C.2 - Composable MCP profile, instructions, skills and handover (done)
 
-- Extend `session_start.go` and `role_session.go` so a `roleSpec` drives the
-  MCP server/profile (`toolcatalog.RoleCTO` vs `toolcatalog.RoleAgent`),
-  developer/initial instructions, skills and harness-switch handover
-  (`session_conversations` + handover note) generically across harnesses.
-- Keep existing CTO and chief behaviour unchanged while the seam lands.
+- A `roleSpec` drives the MCP profile (`toolcatalog.RoleCTO` or
+  `toolcatalog.RoleAgent`), the instructions, the skills and the harness-switch
+  handover.
+- Full power, role skills and the initial prompt apply only to local role
+  launches.
 
-### Part 2C.3 - Fold CTO Claude and Codex runtimes onto `roleSpec`
+### Part 2C.3 - CTO Claude and Codex launch options on `roleSpec` (done; runtimes not moved)
 
-- Declare `ctoRoleSpec()` with `toolcatalog.RoleCTO`, CTO instructions,
-  `agent-net-setup` skill, `<state>/cto` folder and `cto.models`.
-- Route CTO on Claude Code and Codex through `role_session.go`,
-  `session_start.go`, `session_conversations` and herdr, replacing
-  `cto_claude.go` and `cto_codex.go`.
+- `ctoRoleSpec()` declares the CTO: the `cto` MCP profile, full power, auto
+  memory off, its brief, `<state>/cto` and `cto.models`.
+- The CTO's Claude and Codex launch options come from that spec through the
+  shared code. `cto_claude.go` and `cto_codex.go` still start the CTO's
+  sessions.
 
-### Part 2C.4 - Fold CTO OpenCode runtime and handover onto `roleSpec`
+### Part 2C.4 - CTO OpenCode launch helpers and handover helpers on shared code (done; runtimes not moved)
 
-- Route CTO on OpenCode and harness-switch handover through `role_session.go`
-  and the shared handover path, removing `cto_runtime.go`, `cto_handover.go`
-  and bespoke CTO harness glue in `cto.go`.
+- The OpenCode role launch helpers are shared in `session_start_opencode.go`.
+  The CTO's model pick uses the shared pick path.
+- The handover note helpers are in `role_handover.go`. The CTO uses them with
+  its own note layout.
+- `cto_runtime.go`, `cto.go` and `cto_handover.go` still own the CTO's runtime
+  lifecycle.
 
-### Part 2C.5 - Verification and cleanup
+### Part 2C.5 - Chief resume full power and a live `roleHandover` (done)
 
-- Verify end to end that CTO and chief of staff run through the exact same
-  engine and that recreating a chief spec from the CTO spec works with only
-  profile, prompt, skills, folder, model list and pin changed.
-- Remove any remaining dead CTO-only shims and update docs.
+- A resumed chief gets `AutoMemoryOff` and `FullPower` through
+  `claudeStartSpec`, as its start does. Its resumed Claude session keeps
+  `autoMemoryEnabled: false` and `crossSessionInbound: "accept"`.
+- `ctoHandover` calls `roleHandover`, so the shared handover runs in production
+  on every CTO harness switch. The CTO's note text, owner messages section,
+  `handover_note` update, stop of a handover the CTO moves back to, and
+  background model layer are unchanged.
+- `roleHandover` writes the note before it checks the target's conversation.
+  A conversation is dropped only after its note is written. The switch callers
+  in `cto_settings.go` and `cto_runtime.go` still call `ctoSwitchConversation`.
+  After a handover that already switched, that call changes nothing. With no CTO
+  session ID yet, it does the switch.
+- The chief's `chiefClaudeSettings()` shim is gone.
+- Tests that hold this part: `TestRoleSessionChiefFromCTORoleSpec` (the chief
+  built from the CTO's spec launches and pins as the real chief does),
+  `TestRoleSessionMCPProfileIsolation` (the `agent` profile drops the CTO server
+  on Claude, Codex and OpenCode), `TestResumedChiefKeepsItsFullPower`,
+  `TestCTOHandoverDropsAStaleTargetConversation`,
+  `TestCTOHandoverKeepsTheTargetConversationWhenTheNoteFails` and
+  `TestCTOFallbackToAnotherHarnessWithANewConversationStartsFresh`.
+- Not done here: the CTO's Claude, Codex and OpenCode sessions still start in
+  `cto_runtime.go`, `cto_claude.go`, `cto_codex.go` and `session_role.go`. So
+  the CTO and the chief do not yet run through the same engine.
 
-**Status (2026-11-29).** Partly done. What holds:
+### Part 2C.6 - CTO Claude runtime on `role_session.go` and `session_start.go` (open)
 
-- The chief's Claude resume passes `AutoMemoryOff` through the same
-  `claudeStartSpec` as its start. The `chiefClaudeSettings()` shim is gone.
-- `TestRoleSessionChiefFromCTORoleSpec` recreates the chief from the CTO's
-  `roleSpec` with only the fields above swapped. Its launch input equals the
-  chief's, and it launches and pins through `ensureRoleSession`.
-- `TestRoleSessionMCPProfileIsolation` shows that the `agent` profile drops the
-  CTO's MCP server on Claude, Codex and OpenCode.
-- `TestRoleHandoverWritesNoteAndSwitchesConversations` runs the CTO too.
+- The CTO's Claude start, resume and wake go through `ensureRoleSession` and
+  `session_start.go`, as the chief's do.
+- `cto_claude.go` and the Claude branch of `cto_runtime.go` are removed.
 
-What does not hold yet:
+### Part 2C.7 - CTO Codex and OpenCode runtimes and `selectedCTOHarness` (open)
 
-- The CTO's lifecycle is not on the shared engine. Its Claude, Codex and OpenCode
-  sessions start in `cto_runtime.go`, `cto_claude.go`, `cto_codex.go` and
-  `session_role.go`, and its harness switch runs `ctoHandover` in
-  `cto_handover.go`. Only the chief goes through `ensureRoleSession`. So the
-  CTO and the chief do not yet run through the exact same engine.
-- `roleHandover` in `role_handover.go` has no production caller. The tests call
-  it, but no switch does.
-- So `cto_claude.go`, `cto_codex.go`, `cto_runtime.go` and `cto_handover.go`
-  are not dead yet. They need moving, not deleting. Deciding how to move them
-  is open; see the lead's review.
+- The CTO's Codex and OpenCode private-server runtimes start through
+  `session_start.go`. Each keeps its private server, so the CTO's server stays
+  apart from the owner's.
+- `selectedCTOHarness` in `cto_runtime.go` picks the harness through
+  `role_session.go`.
+- `cto_codex.go` and the OpenCode runtime in `cto.go` are removed.
+
+### Part 2C.8 - End-to-end verification, dead-code removal and final docs (open)
+
+- Run the CTO-versus-chief parity checks again, now with the CTO on the shared
+  engine. Check that a chief built from the CTO's spec changes only the profile,
+  prompt, skills, folder, model list and pin.
+- Remove any dead CTO-only code that is left.
+- Update `docs/reference.md` and this ADR. Say that all parts are done only when
+  they are.
 
 ## Non-goals
 
