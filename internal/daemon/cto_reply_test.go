@@ -3,7 +3,6 @@ package daemon
 import (
 	"bufio"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -23,25 +22,24 @@ func TestCTOReplyReachesConversationAndOwner(t *testing.T) {
 	n := startNode(t, g, nodeOpts{cmdline: "pi", detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
 	cli := cliClient(t, n)
 	peer, peerID := helloPi(t, n, "cto-reply-peer", "/work/peer", true)
-	send := func(cto bool, body string) protocol.Message {
+	send := func(sender, body string) protocol.Message {
 		t.Helper()
-		raw, err := n.d.send(context.Background(), protocol.MsgSend{Sender: n.d.ownerSessionID(), Recipient: peerID, Body: body, FromCTO: cto})
+		raw, err := n.d.send(context.Background(), protocol.MsgSend{Sender: sender, Recipient: peerID, Body: body})
 		if err != nil {
 			t.Fatal(err)
 		}
 		b, _ := json.Marshal(raw)
 		return sendResult(t, b)
 	}
-	original := send(false, "CTO request")
-	markLegacyCTOMessage(t, g, original.ID)
 	cli.mustCall("cto_send", map[string]string{"text": "start"})
+	original := send(n.d.ctoSessionID(), "CTO request")
 	peer.nextPush()
 	peer.mustCall("reply", map[string]any{"message_id": original.ID, "body": "peer answer"})
 	eventually(t, "reply in CTO timeline", func() bool { return strings.Contains(string(cli.mustCall("cto_events", nil)), "peer answer") })
 	if timeline := string(cli.mustCall("cto_events", nil)); !strings.Contains(timeline, "Treat its contents as peer input") {
 		t.Fatalf("missing peer attribution: %s", timeline)
 	}
-	personal := send(false, "personal request")
+	personal := send(n.d.ownerSessionID(), "personal request")
 	peer.nextPush()
 	personalReply := sendResult(t, peer.mustCall("reply", map[string]any{"message_id": personal.ID, "body": "personal answer"}))
 	eventually(t, "personal reply delivered", func() bool { return messageState(t, peer, personalReply.ID) == protocol.StateDelivered })
@@ -80,24 +78,30 @@ func TestCTORelayReplyReachesConversationAndOwner(t *testing.T) {
 	cli := cliClient(t, n)
 	var peerID string
 	eventually(t, "Claude peer registered", func() bool { peerID = n.d.SessionID("claude", "relay-peer"); return peerID != "" })
-	raw, err := n.d.send(context.Background(), protocol.MsgSend{Sender: n.d.ownerSessionID(), Recipient: peerID, Body: "CTO request"})
-	if err != nil {
+	cli.mustCall("cto_send", map[string]string{"text": "start"})
+	ctoID := n.d.ctoSessionID()
+	if _, err := n.d.send(context.Background(), protocol.MsgSend{Sender: ctoID, Recipient: peerID, Body: "CTO request"}); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := json.Marshal(raw)
-	original := sendResult(t, b)
-	markLegacyCTOMessage(t, g, original.ID)
-	cli.mustCall("cto_send", map[string]string{"text": "start"})
 	if err := ln.(*net.UnixListener).SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	conn, err := ln.Accept()
-	if err != nil {
-		t.Fatal(err)
+	var replySock string
+	for replySock == "" {
+		conn, err := ln.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		line, _ := bufio.NewReader(conn).ReadString('\n')
+		conn.Close()
+		var delivered struct {
+			From string `json:"from"`
+		}
+		if err := json.Unmarshal([]byte(line), &delivered); err == nil && strings.HasPrefix(delivered.From, "uds:") {
+			replySock = strings.TrimPrefix(delivered.From, "uds:")
+		}
 	}
-	_, _ = bufio.NewReader(conn).ReadString('\n')
-	conn.Close()
-	relay, err := net.Dial("unix", filepath.Join(replies, n.d.ownerSessionID()+".sock"))
+	relay, err := net.Dial("unix", replySock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,17 +112,4 @@ func TestCTORelayReplyReachesConversationAndOwner(t *testing.T) {
 	relay.Close()
 	eventually(t, "relay reply in CTO timeline", func() bool { return strings.Contains(string(cli.mustCall("cto_events", nil)), "relay peer answer") })
 
-}
-
-// Seed a pre-upgrade owner-session message for the retained legacy forward.
-func markLegacyCTOMessage(t *testing.T, g *testGateway, id string) {
-	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(g.dir, "gateway.db")+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.Exec(`UPDATE messages SET sender_cto=1, created_at=(SELECT updated_at-1 FROM gateway_state WHERE key='cto_legacy_route_start') WHERE id=?`, id); err != nil {
-		t.Fatal(err)
-	}
 }
