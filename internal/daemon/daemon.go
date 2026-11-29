@@ -1465,6 +1465,12 @@ func (d *Daemon) pushSessionMode(ls *localSession, force bool) {
 	data, err := d.call(context.Background(), "session.upsert", protocol.SessionUpsert{Session: info})
 	if err != nil {
 		ls.push.sent = false
+		// Discovery pushes a session only when it changes, so a failed report
+		// of an unchanged session would never be sent again while the link
+		// stays up. A new link pushes every session itself.
+		if !errors.Is(err, errNotConnected) {
+			d.armPush(ls, d.cfg.BackoffMax)
+		}
 		return
 	}
 	ls.push.record(info, epoch, now)
