@@ -1,0 +1,213 @@
+package daemon
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
+)
+
+// Shared role conversation tracking and harness-switch handover (decision
+// 0203). Every managed role (CTO, chief of staff, or any custom roleSpec)
+// stores one conversation per harness in session_conversations and writes a
+// mechanical handover note to gateway notes on switch.
+
+// roleConversationFresh is how long a stored role conversation stays resumable
+// after its last turn before a harness switch starts a fresh conversation.
+const roleConversationFresh = ctoConversationFresh
+
+// roleHandoverRequest describes a harness switch for any managed role session.
+type roleHandoverRequest struct {
+	Spec      roleSpec
+	SessionID string
+	From      string
+	To        string
+	LocalWork string
+	Extra     string
+}
+
+// roleHandoverResult reports the handover note written and whether the target
+// harness has a fresh conversation to resume.
+type roleHandoverResult struct {
+	NoteName string
+	NativeID string
+	Resumed  bool
+}
+
+// roleConversation returns the stored native conversation ID for sessionID on
+// harness, or "" when none is stored.
+func (d *Daemon) roleConversation(sessionID, harness string) (string, error) {
+	if sessionID == "" || harness == "" {
+		return "", nil
+	}
+	var id string
+	err := d.st.db.QueryRow(`SELECT native_id FROM session_conversations WHERE session_id=? AND harness=?`, sessionID, harness).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// setRoleConversation stores the native conversation of sessionID on harness
+// and marks it used now. An empty native ID clears the stored conversation.
+func (d *Daemon) setRoleConversation(sessionID, harness, native string) error {
+	if sessionID == "" || harness == "" {
+		return errors.New("role conversation requires session_id and harness")
+	}
+	_, err := d.st.db.Exec(`INSERT INTO session_conversations(session_id,harness,native_id,updated_at) VALUES(?,?,?,?)
+ON CONFLICT(session_id,harness) DO UPDATE SET native_id=excluded.native_id, updated_at=excluded.updated_at`,
+		sessionID, harness, native, d.ctoNowTime().UnixNano())
+	return err
+}
+
+// touchRoleConversation marks a live role conversation as used now so a switch
+// back within roleConversationFresh resumes it.
+func (d *Daemon) touchRoleConversation(sessionID, harness string) error {
+	if sessionID == "" || harness == "" {
+		return nil
+	}
+	_, err := d.st.db.Exec(`UPDATE session_conversations SET updated_at=? WHERE session_id=? AND harness=? AND native_id<>''`,
+		d.ctoNowTime().UnixNano(), sessionID, harness)
+	return err
+}
+
+// rekeyRoleConversations moves stored harness conversations from before keys to
+// to without overwriting existing rows under to.
+func (d *Daemon) rekeyRoleConversations(to string, before ...string) error {
+	if to == "" {
+		return nil
+	}
+	var from []string
+	for _, id := range before {
+		if id != "" && id != to {
+			from = append(from, id)
+		}
+	}
+	if len(from) == 0 {
+		return nil
+	}
+	tx, err := d.st.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, old := range from {
+		if _, err = tx.Exec(`INSERT OR IGNORE INTO session_conversations(session_id,harness,native_id,updated_at)
+SELECT ?,harness,native_id,updated_at FROM session_conversations WHERE session_id=?`, to, old); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`DELETE FROM session_conversations WHERE session_id=?`, old); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// roleSwitchConversation checks session_conversations for sessionID on harness.
+// A conversation used within roleConversationFresh is returned to resume; an
+// older one is cleared so the target harness starts fresh from the handover note.
+func (d *Daemon) roleSwitchConversation(sessionID, harness string) (nativeID string, resumed bool, err error) {
+	if sessionID == "" || harness == "" {
+		return "", false, nil
+	}
+	var native string
+	var updated int64
+	err = d.st.db.QueryRow(`SELECT native_id, updated_at FROM session_conversations WHERE session_id=? AND harness=?`, sessionID, harness).Scan(&native, &updated)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && native == "") {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	age := d.ctoNowTime().UnixNano() - updated
+	if age >= 0 && age <= int64(roleConversationFresh) {
+		return native, true, nil
+	}
+	if err := d.setRoleConversation(sessionID, harness, ""); err != nil {
+		return "", false, err
+	}
+	return "", false, nil
+}
+
+// roleHandover writes a mechanical handover note for a managed role switching
+// from one harness to another, then checks or prunes the target harness row in
+// session_conversations.
+func (d *Daemon) roleHandover(ctx context.Context, req roleHandoverRequest) (roleHandoverResult, error) {
+	if req.SessionID == "" {
+		return roleHandoverResult{}, errors.New("role handover requires session_id")
+	}
+	if req.From == "" || req.To == "" {
+		return roleHandoverResult{}, errors.New("role handover requires source and target harnesses")
+	}
+	now := d.ctoNowTime()
+	name := "handover-" + now.UTC().Format("20060102-150405.000000000")
+	body := d.roleMechanicalHandover(ctx, req, now)
+	if err := d.writeRoleHandoverNote(ctx, req.SessionID, name, req.From, req.To, now, body); err != nil {
+		return roleHandoverResult{}, err
+	}
+	nativeID, resumed, err := d.roleSwitchConversation(req.SessionID, req.To)
+	if err != nil {
+		return roleHandoverResult{}, err
+	}
+	return roleHandoverResult{
+		NoteName: name,
+		NativeID: nativeID,
+		Resumed:  resumed,
+	}, nil
+}
+
+// writeRoleHandoverNote stores a role's handover note in agent scope when the
+// session has a graph agent (such as the CTO), falling back to project scope
+// for roles started in their own folder without a dedicated agent node yet.
+func (d *Daemon) writeRoleHandoverNote(ctx context.Context, sid, name, from, to string, at time.Time, body string) error {
+	err := d.writeHandoverNote(ctx, sid, name, from, to, at, body)
+	if err == nil || !strings.Contains(err.Error(), "has no agent") {
+		return err
+	}
+	req := protocol.NoteWriteFrame{NoteWriteRequest: protocol.NoteWriteRequest{
+		Name:        name,
+		Description: fmt.Sprintf("Handover from %s to %s at %s UTC", from, to, at.UTC().Format("2006-01-02 15:04")),
+		Body:        body,
+		Scope:       protocol.NoteScopeProject,
+		Kind:        protocol.StandingKindFact,
+	}, Session: sid}
+	if _, err := d.call(ctx, "note.write", req); err != nil {
+		return fmt.Errorf("write handover note %s: %w", name, oldGateway(err))
+	}
+	return nil
+}
+
+// roleMechanicalHandover builds the deterministic handover body from gateway
+// reads and caller-supplied harness state. Each read failure degrades to a line
+// so one error never blocks the switch.
+func (d *Daemon) roleMechanicalHandover(ctx context.Context, req roleHandoverRequest, at time.Time) string {
+	label := req.Spec.errorLabel()
+	if strings.TrimSpace(label) == "" || label == "the " {
+		label = "role session"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Handover for %s from %s to %s at %s UTC.\n\n", label, req.From, req.To, at.UTC().Format("2006-01-02 15:04"))
+
+	workers, err := d.handoverWorkers(ctx, req.SessionID)
+	writeHandoverSection(&b, "Workers started that are not done", workers, err)
+
+	changes, err := d.handoverChanges(ctx, req.SessionID)
+	writeHandoverSection(&b, "Changes submitted that are not done", changes, err)
+
+	work := strings.TrimSpace(req.LocalWork)
+	if work == "" {
+		work = "none reported"
+	}
+	fmt.Fprintf(&b, "Harness-local work (%s): %s.\n", req.From, work)
+
+	if extra := strings.TrimSpace(req.Extra); extra != "" {
+		b.WriteString("\n")
+		b.WriteString(extra)
+		b.WriteString("\n")
+	}
+	return b.String()
+}
