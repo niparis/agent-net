@@ -287,6 +287,9 @@ func cmdGateway(ctx context.Context, args []string) error {
 		return err
 	}
 	defer gw.Close()
+	if err := gw.EnableTypedGraph(); err != nil {
+		return err
+	}
 	if err := gw.WriteAdminInfo(*listen); err != nil {
 		return err
 	}
@@ -294,7 +297,6 @@ func cmdGateway(ctx context.Context, args []string) error {
 	go gw.RunTreeCheck(ctx)
 	go gw.RunPrices(ctx, gateway.OpenRouterModelsURL)
 	go gw.RunRetention(ctx)
-	go gw.RunGraphCutover(ctx)
 	go gw.RunExposure(ctx, *listen)
 	srv := &http.Server{Addr: *listen, Handler: gw.Handler(), TLSConfig: gw.TLSConfig()}
 	go func() {

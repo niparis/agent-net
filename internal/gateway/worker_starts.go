@@ -83,7 +83,7 @@ func (s *Store) startSession(nodeID, ref, sessionID string) error {
 	if ref == "" || sessionID == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE worker_starts SET session_id=? WHERE (ref=? OR (legacy_ref=? AND legacy_ref<>'')) AND node_id=? AND session_id=''`, sessionID, ref, ref, nodeID)
+	_, err := s.db.Exec(`UPDATE worker_starts SET session_id=? WHERE ref=? AND node_id=? AND session_id=''`, sessionID, ref, nodeID)
 	return err
 }
 
@@ -93,7 +93,7 @@ func (s *Store) markStartUnknown(nodeID, ref string) error {
 	if ref == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE worker_starts SET launch_state='unknown' WHERE (ref=? OR (legacy_ref=? AND legacy_ref<>'')) AND node_id=? AND state='open'`, ref, ref, nodeID)
+	_, err := s.db.Exec(`UPDATE worker_starts SET launch_state='unknown' WHERE ref=? AND node_id=? AND state='open'`, ref, nodeID)
 	return err
 }
 
@@ -109,7 +109,7 @@ func (s *Store) verifyStart(nodeID, ref, owner, sessionID string) (bool, error) 
 		return false, reject("start reference required")
 	}
 	var rn, ro, rs, rstate string
-	err := s.db.QueryRow(`SELECT node_id, owner, session_id, state FROM worker_starts WHERE ref=? OR (legacy_ref=? AND legacy_ref<>'')`, ref, ref).Scan(&rn, &ro, &rs, &rstate)
+	err := s.db.QueryRow(`SELECT node_id, owner, session_id, state FROM worker_starts WHERE ref=?`, ref).Scan(&rn, &ro, &rs, &rstate)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, reject("start %s is not tracked", ref)
 	}
@@ -144,7 +144,7 @@ func (s *Store) verifyRecheckStart(nodeID, ref, owner string) error {
 		return reject("a recheck needs a start reference")
 	}
 	var rn, ro string
-	err := s.db.QueryRow(`SELECT node_id, owner FROM worker_starts WHERE ref=? OR (legacy_ref=? AND legacy_ref<>'')`, ref, ref).Scan(&rn, &ro)
+	err := s.db.QueryRow(`SELECT node_id, owner FROM worker_starts WHERE ref=?`, ref).Scan(&rn, &ro)
 	if errors.Is(err, sql.ErrNoRows) {
 		return reject("start %s is not tracked", ref)
 	}
@@ -163,7 +163,7 @@ func (s *Store) claimStart(nodeID, ref string) (bool, error) {
 	if ref == "" {
 		return true, nil
 	}
-	res, err := s.db.Exec(`UPDATE worker_starts SET state='starting' WHERE (ref=? OR (legacy_ref=? AND legacy_ref<>'')) AND node_id=? AND state='open'`, ref, ref, nodeID)
+	res, err := s.db.Exec(`UPDATE worker_starts SET state='starting' WHERE ref=? AND node_id=? AND state='open'`, ref, nodeID)
 	if err != nil {
 		return false, err
 	}
@@ -183,7 +183,7 @@ func (s *Store) unclaimStart(nodeID, ref string) error {
 	if ref == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE worker_starts SET state='open' WHERE (ref=? OR (legacy_ref=? AND legacy_ref<>'')) AND node_id=? AND state='starting'`, ref, ref, nodeID)
+	_, err := s.db.Exec(`UPDATE worker_starts SET state='open' WHERE ref=? AND node_id=? AND state='starting'`, ref, nodeID)
 	return err
 }
 
@@ -194,7 +194,7 @@ func (s *Store) closeStart(nodeID, ref, sessionID string) error {
 		return nil
 	}
 	_, err := s.db.Exec(`UPDATE worker_starts SET state='closed', closed_at=?, session_id=CASE WHEN session_id='' THEN ? ELSE session_id END
-		WHERE (ref=? OR (legacy_ref=? AND legacy_ref<>'')) AND node_id=? AND (state='open' OR state='starting')`, s.now().UnixNano(), sessionID, ref, ref, nodeID)
+		WHERE ref=? AND node_id=? AND (state='open' OR state='starting')`, s.now().UnixNano(), sessionID, ref, nodeID)
 	return err
 }
 
@@ -205,23 +205,8 @@ func (s *Store) abandonStart(nodeID, ref string) error {
 	if ref == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE worker_starts SET state='not_started', closed_at=? WHERE (ref=? OR (legacy_ref=? AND legacy_ref<>'')) AND node_id=? AND state='open'`, s.now().UnixNano(), ref, ref, nodeID)
+	_, err := s.db.Exec(`UPDATE worker_starts SET state='not_started', closed_at=? WHERE ref=? AND node_id=? AND state='open'`, s.now().UnixNano(), ref, nodeID)
 	return err
-}
-
-// abandonLegacyStart reconciles and abandons the oldest open start for a legacy daemon
-// report that arrived without a Ref.
-func (s *Store) abandonLegacyStart(nodeID, owner, project string) error {
-	var ref string
-	err := s.db.QueryRow(`SELECT ref FROM worker_starts WHERE node_id=? AND owner=? AND project=? AND state='open' ORDER BY created_at ASC LIMIT 1`,
-		nodeID, owner, project).Scan(&ref)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return s.abandonStart(nodeID, ref)
 }
 
 // declareNotStarted ends an open start of this machine, once, and stores the
@@ -238,7 +223,7 @@ func (s *Store) declareNotStarted(nodeID, ref, host, reason string) (rec workerS
 		return
 	}
 	defer tx.Rollback()
-	err = tx.QueryRow(`SELECT ref,node_id,owner,project,harness,permissions,state FROM worker_starts WHERE (ref=? OR (legacy_ref=? AND legacy_ref<>'')) AND node_id=?`, ref, ref, nodeID).
+	err = tx.QueryRow(`SELECT ref,node_id,owner,project,harness,permissions,state FROM worker_starts WHERE ref=? AND node_id=?`, ref, nodeID).
 		Scan(&rec.Ref, &rec.NodeID, &rec.Owner, &rec.Project, &rec.Harness, &rec.Permissions, &rec.State)
 	if errors.Is(err, sql.ErrNoRows) {
 		return workerStart{}, notice, false, false, nil
@@ -252,7 +237,7 @@ func (s *Store) declareNotStarted(nodeID, ref, host, reason string) (rec workerS
 	case "closed":
 		return rec, notice, false, false, reject("the worker of start %s is running, so it did start", ref)
 	}
-	if _, err = tx.Exec(`UPDATE worker_starts SET state='not_started', closed_at=? WHERE (ref=? OR (legacy_ref=? AND legacy_ref<>'')) AND state IN ('open', 'starting')`, s.now().UnixNano(), ref, ref); err != nil {
+	if _, err = tx.Exec(`UPDATE worker_starts SET state='not_started', closed_at=? WHERE ref=? AND state IN ('open', 'starting')`, s.now().UnixNano(), ref); err != nil {
 		return
 	}
 	notice, noticed, err = s.notStartedNotice(tx, rec, host, reason)
@@ -299,25 +284,17 @@ func (s *Store) authorizeWorkerTask(senderNode string, p protocol.MsgSend) (bool
 	return n != 0, err
 }
 
-const (
-	defaultUnknownStartTimeout = 10 * time.Minute
-	defaultLegacyStartTimeout  = 24 * time.Hour
-)
+const defaultUnknownStartTimeout = 10 * time.Minute
 
-// ExpireStarts closes open starts that have timed out:
-// 1. Unknown launches (timed out or disconnected) are closed with one not-started notice.
-// 2. Unmatched legacy starts are closed without a duplicate notice.
-func (s *Store) ExpireStarts(unknownTimeout, legacyTimeout time.Duration) ([]protocol.Message, error) {
+// ExpireStarts closes unknown launches (timed out or disconnected) that have
+// been open past the timeout, with one not-started notice each.
+func (s *Store) ExpireStarts(unknownTimeout time.Duration) ([]protocol.Message, error) {
 	if unknownTimeout <= 0 {
 		unknownTimeout = defaultUnknownStartTimeout
-	}
-	if legacyTimeout <= 0 {
-		legacyTimeout = defaultLegacyStartTimeout
 	}
 	now := s.now()
 	var notices []protocol.Message
 
-	// 1. Unknown launches
 	unknownCutoff := now.Add(-unknownTimeout).UnixNano()
 	rows, err := s.db.Query(`SELECT ref, node_id FROM worker_starts WHERE state='open' AND launch_state='unknown' AND created_at < ?`, unknownCutoff)
 	if err != nil {
@@ -338,28 +315,6 @@ func (s *Store) ExpireStarts(unknownTimeout, legacyTimeout time.Duration) ([]pro
 		_, n, noticed, first, err := s.declareNotStarted(u.nodeID, u.ref, host, "the machine did not confirm starting the worker")
 		if err == nil && first && noticed {
 			notices = append(notices, n)
-		}
-	}
-
-	// 2. Unmatched legacy starts
-	legacyCutoff := now.Add(-legacyTimeout).UnixNano()
-	rows, err = s.db.Query(`SELECT ref, node_id, legacy_ref FROM worker_starts WHERE state='open' AND created_at < ?`, legacyCutoff)
-	if err != nil {
-		return notices, err
-	}
-	type legacyTarget struct{ ref, nodeID, legacyRef string }
-	var candidates []legacyTarget
-	for rows.Next() {
-		var lt legacyTarget
-		if err := rows.Scan(&lt.ref, &lt.nodeID, &lt.legacyRef); err == nil {
-			candidates = append(candidates, lt)
-		}
-	}
-	rows.Close()
-
-	for _, c := range candidates {
-		if c.legacyRef != "" {
-			_ = s.abandonStart(c.nodeID, c.ref)
 		}
 	}
 

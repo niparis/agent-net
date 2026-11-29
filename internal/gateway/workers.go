@@ -83,7 +83,6 @@ func (g *Gateway) workerNotStarted(ctx context.Context, nc *nodeConn, p protocol
 			strings.TrimPrefix(pairs("project", p.Project, "harness", p.Harness, "reason", p.Reason), " "))
 		g.logLine("worker.not_started", "node", nc.id, "host", g.store.hostname(nc.id), "owner", p.Owner,
 			"project", p.Project, "harness", p.Harness, "reason", p.Reason)
-		_ = g.store.abandonLegacyStart(nc.id, p.Owner, p.Project)
 		return nil
 	}
 	rec, n, noticed, first, err := g.store.declareNotStarted(nc.id, p.Ref, g.store.hostname(nc.id), full.Reason)
