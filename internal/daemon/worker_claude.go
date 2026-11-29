@@ -953,7 +953,7 @@ func (d *Daemon) launchClaudeBackground(ctx context.Context, bin, path string, s
 				return claudeSessionFile{}, blocked
 			}
 			// A job that ended before it wrote a session file never will.
-			if status, detail := claudeCTOJobState(d.cfg.ClaudeSessionsDir, id); claudeJobEnded(status) {
+			if status, detail := claudeBgJobState(d.cfg.ClaudeSessionsDir, id); claudeJobEnded(status) {
 				(claudeLauncher{}).stopID(d, id)
 				return claudeSessionFile{}, &claudeJobFailure{detail: detail, ended: true, recoverable: resume != "" && recoverableClaudeResumeFailure(status, detail)}
 			}

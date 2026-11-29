@@ -29,7 +29,7 @@ func TestCTOWindowOwnerGate(t *testing.T) {
 	}
 	gate := &Daemon{}
 	gate.inSession = gate.insideSession
-	gate.claudeCTO.root.Store(&claudeCTORoot{pid: os.Getpid()})
+	gate.claudeCTO.root.Store(&claudeRoleRoot{pid: os.Getpid()})
 	cto := &localConn{d: gate, client: "cli", peerPID: os.Getpid(), tui: true}
 	if _, _, err := cto.dispatchOperator(context.Background(), "cto_graph_window", json.RawMessage(`{"toggle":true}`)); err == nil {
 		t.Fatal("CTO opened window")

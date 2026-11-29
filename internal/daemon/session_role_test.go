@@ -147,13 +147,16 @@ func contains(list []string, s string) bool {
 }
 
 // No code outside the one start path may launch the CTO: it has no launcher
-// of its own for either harness (decision 0156).
+// of its own for either harness (decision 0156). Its Claude job starts on the
+// shared role engine (decision 0203, part 2C.6), so the CTO's own files never
+// launch Claude.
 func TestNoPrivateCTOLauncher(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	banned := []string{"func (d *Daemon) startClaudeCTO", "func (d *Daemon) startClaudeCTOOnce", "func (d *Daemon) startCTOLocked", "func (d *Daemon) applyCTOClaudeRole"}
+	banned := []string{"func (d *Daemon) startClaudeCTO", "func (d *Daemon) startClaudeCTOOnce", "func (d *Daemon) startCTOLocked", "func (d *Daemon) applyCTOClaudeRole",
+		"func (d *Daemon) startClaudeRole(", "func (d *Daemon) startClaudeRoleWith(", "func (d *Daemon) startClaudeRoleOnce(", "func (d *Daemon) bindClaudeCTO(", "func (d *Daemon) checkClaudeCTOCapabilities(", "func findClaudeCTOBg("}
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
@@ -176,6 +179,9 @@ func TestNoPrivateCTOLauncher(t *testing.T) {
 			// throwaway server that only deletes one session; it starts none.
 			if strings.Contains(line, `"serve", "--hostname"`) && f != "worker_session_cleanup.go" && !strings.Contains(string(raw), "serveOpenCodePrivate(") {
 				t.Errorf("%s:%d starts opencode serve outside serveOpenCodePrivate", f, i+1)
+			}
+			if (strings.HasPrefix(f, "cto") || f == "delivery_confirm.go") && (strings.Contains(line, ".startBackground(") || strings.Contains(line, ".launchLocalRoleClaude(")) {
+				t.Errorf("%s:%d launches the CTO's Claude outside the role engine", f, i+1)
 			}
 			if f != "claude_background.go" && f != "worker_claude.go" && strings.Contains(line, "runClaudeBackground(") {
 				t.Errorf("%s:%d launches Claude outside startBackground", f, i+1)

@@ -301,7 +301,7 @@ func (d *Daemon) ctoLocalWork(ctx context.Context, harness string) (bool, string
 		if ref == "" {
 			return false, "no Claude job running"
 		}
-		status, _ := claudeCTOJobState(d.cfg.ClaudeSessionsDir, ref)
+		status, _ := claudeBgJobState(d.cfg.ClaudeSessionsDir, ref)
 		if status == "" {
 			status = "unknown"
 		}

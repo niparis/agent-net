@@ -179,7 +179,7 @@ func TestCTOClaudeFailedResumeFallback(t *testing.T) {
 			if argValue(rec.Args, "--resume") != "" {
 				t.Fatalf("fallback resumed: %v", rec.Args)
 			}
-			n.d.stopClaudeCTO("requested")
+			n.d.stopRoleClaude(n.d.ctoClaudeJob(), "requested")
 			t.Setenv("FAKE_CLAUDE_RESUME_FAILURE", "")
 			if _, err := n.d.ctoEnter(context.Background()); err != nil {
 				t.Fatal(err)
@@ -231,14 +231,14 @@ func TestClaudeCTOJobStateReadsClaudesKeys(t *testing.T) {
 	write("live", `{"state":"working","detail":null,"sessionId":"x"}`)
 	write("gone", `{"state":"failed","detail":"source session 48072c8a not found"}`)
 	write("old", `{"status":"crashed","error":"boom"}`)
-	if state, _ := claudeCTOJobState(sessions, "live"); state != "working" || claudeJobEnded(state) {
+	if state, _ := claudeBgJobState(sessions, "live"); state != "working" || claudeJobEnded(state) {
 		t.Fatalf("live job: state %q, ended %v", state, claudeJobEnded(state))
 	}
-	state, detail := claudeCTOJobState(sessions, "gone")
+	state, detail := claudeBgJobState(sessions, "gone")
 	if !claudeJobEnded(state) || !strings.Contains(detail, "not found") {
 		t.Fatalf("failed job: state %q detail %q", state, detail)
 	}
-	if state, _ := claudeCTOJobState(sessions, "old"); state != "crashed" {
+	if state, _ := claudeBgJobState(sessions, "old"); state != "crashed" {
 		t.Fatalf("older keys: state %q", state)
 	}
 }
@@ -257,7 +257,7 @@ func TestReleasingTheClaudeCTOLeavesItsJobRunning(t *testing.T) {
 		t.Fatal("test process not alive")
 	}
 	d := &Daemon{}
-	d.claudeCTO.root.Store(&claudeCTORoot{pid: cmd.Process.Pid, token: token})
+	d.claudeCTO.root.Store(&claudeRoleRoot{pid: cmd.Process.Pid, token: token})
 	d.claudeCTO.ref = "job-1"
 	d.claudeCTO.setSession("s-1")
 	d.releaseClaudeCTOLocked()

@@ -2566,13 +2566,19 @@ follows the profile: the CTO runs with `danger-full-access`, and a full-power
 gets the same launch options as its start, through the same
 `claudeStartSpec`.
 
+**The CTO's Claude job.** The CTO's Claude session is a private background
+job, `agent-net-cto` in `<state>/cto/claude`, that the daemon keeps itself. It
+runs on the shared engine as `ctoClaudeJob()`: `startRoleClaude` in
+`role_session.go` starts, keeps, adopts and stops it, and
+`launchLocalRoleClaude` in `session_start.go` launches it with the options of
+`ctoRoleSpec`. Only the local role engine may launch it.
+
 **Not yet shared.** The CTO's launch options come from its `roleSpec`. Its
 harness switch writes its handover through the shared `roleHandover` in
-`role_handover.go`, with the CTO's own note layout. Its Claude, Codex and
-OpenCode sessions still start in `cto_runtime.go`, `cto_claude.go`,
-`cto_codex.go` and `session_role.go`, not in `ensureRoleSession`. So the CTO and
-the chief do not yet share one lifecycle. Parts 2C.6 to 2C.8 of decision 0203
-move the CTO's runtimes onto the engine.
+`role_handover.go`, with the CTO's own note layout. Its Codex and OpenCode
+sessions still start in `cto_runtime.go`, `cto_codex.go`, `cto.go` and
+`session_role.go`. Parts 2C.7 and 2C.8 of decision 0203 move them onto the
+engine.
 
 ## The chief of staff (decision 0114)
 
