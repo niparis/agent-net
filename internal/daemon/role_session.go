@@ -28,20 +28,35 @@ func isLocalRoleLaunch(ctx context.Context) bool {
 	return ok
 }
 
-// validateRoleStartOptions enforces the MCPProfile security boundary at the
-// session_start entry points.
+// localOnlyStartOption names the first session_start option that only local
+// daemon role launches may set, or "" when the request sets none of them.
+func localOnlyStartOption(p protocol.SessionStartRequest) string {
+	switch {
+	case p.MCPProfile == string(toolcatalog.RoleCTO):
+		return "mcp_profile cto"
+	case p.FullPower:
+		return "full_power"
+	case len(p.RoleSkills) > 0:
+		return "role_skills"
+	case p.InitialPrompt != "":
+		return "initial_prompt"
+	}
+	return ""
+}
+
+// validateRoleStartOptions enforces the local-only role option boundary at the
+// session_start entry points: mcp_profile cto, full_power, role_skills and
+// initial_prompt are refused for socket, peer and relayed callers.
 func validateRoleStartOptions(ctx context.Context, p protocol.SessionStartRequest) error {
 	switch p.MCPProfile {
-	case "", string(toolcatalog.RoleAgent):
-		return nil
-	case string(toolcatalog.RoleCTO):
-		if !isLocalRoleLaunch(ctx) {
-			return errors.New("mcp_profile cto is reserved for local daemon role launches")
-		}
-		return nil
+	case "", string(toolcatalog.RoleAgent), string(toolcatalog.RoleCTO):
 	default:
 		return fmt.Errorf("unknown mcp_profile %q", p.MCPProfile)
 	}
+	if option := localOnlyStartOption(p); option != "" && !isLocalRoleLaunch(ctx) {
+		return fmt.Errorf("%s is reserved for local daemon role launches", option)
+	}
+	return nil
 }
 
 // roleInstructionsBlock builds the composed system/developer instruction block

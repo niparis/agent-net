@@ -561,3 +561,71 @@ func TestRoleHandoverWritesNoteAndSwitchesConversations(t *testing.T) {
 		})
 	}
 }
+
+// localOnlyStartOptions are the session_start options that only local daemon
+// role launches may set. Every other caller is refused for each of them.
+var localOnlyStartOptions = []struct {
+	// name is the option as the error messages name it.
+	name string
+	set  func(*protocol.SessionStartRequest)
+}{
+	{"mcp_profile cto", func(r *protocol.SessionStartRequest) { r.MCPProfile = string(toolcatalog.RoleCTO) }},
+	{"full_power", func(r *protocol.SessionStartRequest) { r.FullPower = true }},
+	{"role_skills", func(r *protocol.SessionStartRequest) { r.RoleSkills = []string{"agent-net-setup"} }},
+	{"initial_prompt", func(r *protocol.SessionStartRequest) { r.InitialPrompt = "Manage the queue." }},
+}
+
+func TestRoleSessionRefusesLocalOnlyStartOptions(t *testing.T) {
+	_, n := roleSessionHarness(t)
+	cli := cliClient(t, n.node)
+	owner := n.d.ownerSessionID()
+	for _, opt := range localOnlyStartOptions {
+		t.Run(strings.ReplaceAll(opt.name, " ", "_"), func(t *testing.T) {
+			dir := filepath.Join(n.d.cfg.StateDir, "local-only-"+strings.ReplaceAll(opt.name, " ", "-"))
+			req := protocol.SessionStartRequest{Path: dir, Create: true, Harness: "claude"}
+			opt.set(&req)
+
+			// Direct sessionStart without local daemon role context.
+			_, err := n.d.sessionStart(context.Background(), req)
+			if err == nil || !strings.Contains(err.Error(), opt.name) {
+				t.Fatalf("untrusted sessionStart err = %v, want %s refusal", err, opt.name)
+			}
+
+			// Local CLI / socket caller over OpSessionStart.
+			raw, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var params map[string]any
+			if err := json.Unmarshal(raw, &params); err != nil {
+				t.Fatal(err)
+			}
+			_, rawErr := cli.call(protocol.OpSessionStart, params)
+			if rawErr == nil || !strings.Contains(rawErr.Error(), opt.name) {
+				t.Fatalf("socket OpSessionStart err = %v, want %s refusal", rawErr, opt.name)
+			}
+
+			// Relayed sessionOwnerRelay frame from another machine.
+			frame, err := json.Marshal(protocol.SessionOwnerRequest{
+				Owner:               owner,
+				FromNode:            n.d.NodeID(),
+				SessionStartRequest: req,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, relayErr := n.d.sessionOwnerRelay(context.Background(), protocol.FrameSessionOwnerStart, frame)
+			if relayErr == nil || !strings.Contains(relayErr.Error(), opt.name) {
+				t.Fatalf("relayed sessionOwnerRelay err = %v, want %s refusal", relayErr, opt.name)
+			}
+
+			// A local role launch must not carry the option to another machine.
+			remote := req
+			remote.NodeID = "other-node"
+			_, err = n.d.sessionStart(withLocalRoleLaunch(context.Background()), remote)
+			if err == nil || !strings.Contains(err.Error(), opt.name+" cannot be relayed") {
+				t.Fatalf("local role launch relayed err = %v, want %s cannot be relayed", err, opt.name)
+			}
+		})
+	}
+}

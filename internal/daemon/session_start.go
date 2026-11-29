@@ -61,8 +61,8 @@ func (d *Daemon) sessionStart(ctx context.Context, p protocol.SessionStartReques
 		return protocol.StartedSession{}, err
 	}
 	if target != "" {
-		if p.MCPProfile == string(toolcatalog.RoleCTO) {
-			return protocol.StartedSession{}, errors.New("mcp_profile cto cannot be relayed to another machine")
+		if option := localOnlyStartOption(p); option != "" {
+			return protocol.StartedSession{}, fmt.Errorf("%s cannot be relayed to another machine", option)
 		}
 		// Older gateways ignore unknown start fields. Require the selection API
 		// before allowing a relay to carry the requested identity.
