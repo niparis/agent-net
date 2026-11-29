@@ -158,7 +158,7 @@ func TestNoPrivateCTOLauncher(t *testing.T) {
 	banned := []string{"func (d *Daemon) startClaudeCTO", "func (d *Daemon) startClaudeCTOOnce", "func (d *Daemon) startCTOLocked", "func (d *Daemon) applyCTOClaudeRole",
 		"func (d *Daemon) startClaudeRole(", "func (d *Daemon) startClaudeRoleWith(", "func (d *Daemon) startClaudeRoleOnce(", "func (d *Daemon) bindClaudeCTO(", "func (d *Daemon) checkClaudeCTOCapabilities(", "func findClaudeCTOBg(",
 		"func (d *Daemon) spawnCodexCTO(", "func (d *Daemon) waitCodexCTO(", "func (d *Daemon) detachCodexCTOLocked(", "func (d *Daemon) stopCodexCTO(", "func (d *Daemon) loadCodexCTOThread(",
-		"func (d *Daemon) startOpenCodeRole(", "func (d *Daemon) detachOpenCodeCTOLocked(", "func (d *Daemon) stopOpenCodeCTO(", ".startOpenCodeRole("}
+		"func (d *Daemon) ctoConfigData(", "func (d *Daemon) startOpenCodeRole(", "func (d *Daemon) detachOpenCodeCTOLocked(", "func (d *Daemon) stopOpenCodeCTO(", ".startOpenCodeRole("}
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
 			continue

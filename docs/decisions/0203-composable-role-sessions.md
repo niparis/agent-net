@@ -2,11 +2,14 @@
 
 Date: 2026-11-29
 
-Status: in progress. Parts 2C.1 to 2C.7 are in. The chief runs on the shared
-engine. The CTO's launch options and its harness-switch handover come from its
-roleSpec and the shared helpers. Its Claude, Codex and OpenCode runtimes run on
-the shared engine, and its harness pick goes through it. Part 2C.8 is left: the
-end-to-end checks and the removal of dead code. See "Parts" below.
+Status: done. Parts 2C.1 to 2C.8 are in. The chief and the CTO both run on the
+shared role engine. The CTO's launch options and its harness-switch handover
+come from its roleSpec and the shared helpers. Its Claude job and its Codex and
+OpenCode private servers start on the engine, and its harness pick goes through
+it. A chief built from the CTO's spec differs only in MCP profile, prompt,
+skills, folder, model list and pin. One rule stays: only the process tree of the
+CTO's own private job or server is a CTO peer (`isCTOPeer`), so a role with the
+agent profile never reaches the CTO's tools. See "Parts" below.
 
 The owner asked that the CTO and the chief of staff run on the same session
 machinery. They should differ only in what MCP tools they have access to and in
@@ -202,14 +205,17 @@ the CTO's runtimes. Option B moves the runtimes in four more parts (2C.5 to
   `TestCTOPrivateServersAreTheCTORoleSpec`, `TestRoleSessionHarnessPick` and
   `TestNoPrivateCTOLauncher`.
 
-### Part 2C.8 - End-to-end verification, dead-code removal and final docs (open)
+### Part 2C.8 - End-to-end verification, dead-code removal and final docs (done)
 
-- Run the CTO-versus-chief parity checks again, now with the CTO on the shared
-  engine. Check that a chief built from the CTO's spec changes only the profile,
-  prompt, skills, folder, model list and pin.
-- Remove any dead CTO-only code that is left.
-- Update `docs/reference.md` and this ADR. Say that all parts are done only when
-  they are.
+- The parity checks run again with the CTO on the shared engine.
+  `TestRoleSessionChiefFromCTORoleSpec` starts a chief from the CTO's spec and
+  checks it launches, pins and is never a CTO peer.
+  `TestRoleSessionMCPProfileIsolation` checks that the agent profile drops the
+  CTO's MCP server, hook and environment on Claude, Codex and OpenCode.
+- Dead CTO-only code is gone: `ctoConfigData`, the `errRoleServerStopped` alias
+  and the `sessionRole`, `roleCTO` and `claudeRoleDir` wrappers. The CTO's
+  folders did not change. `TestNoPrivateCTOLauncher` bans `ctoConfigData`.
+- `docs/reference.md` and this ADR are final.
 
 ## Non-goals
 

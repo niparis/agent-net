@@ -2597,9 +2597,6 @@ moves the role: on a fallback to another harness it saves the old timeline,
 writes the handover note and switches the conversation; when the pick asks for
 a new conversation, it saves the old one and drops it.
 
-**Not yet done.** Part 2C.8 of decision 0203 runs the end-to-end checks of the
-CTO against the chief again and removes CTO-only code that is no longer used.
-
 ## The chief of staff (decision 0114)
 
 A registered agent session acts as the owner's chief of staff: agents send it

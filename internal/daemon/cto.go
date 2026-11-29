@@ -161,13 +161,6 @@ func (d *Daemon) ctoOpAt(ctx context.Context, base, password, version, identity 
 	return d.cto.apiTo(ctx, base, password, op.Method(), path+query, body)
 }
 
-// ctoConfigData is the project configuration of the CTO's private OpenCode
-// server, as its launch writes it.
-func (d *Daemon) ctoConfigData(config string) ([]byte, error) {
-	s := d.ctoOpenCodeServer()
-	return d.openCodeRoleConfigData(s.Spec(), s.Label, config)
-}
-
 func (d *Daemon) ctoSession() (string, error) {
 	return d.ctoConversation("opencode")
 }

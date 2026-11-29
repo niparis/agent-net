@@ -201,7 +201,7 @@ func (d *Daemon) ctoOpenCodeRoleSpec() roleSpec {
 		AutoMemoryOff: true,
 		FullPower:     true,
 		InitialPrompt: ctoBrief,
-		Folder:        func() string { return filepath.Join(d.cfg.StateDir, string(roleCTO)) },
+		Folder:        func() string { return filepath.Join(d.cfg.StateDir, protocol.RoleCTO) },
 	}
 }
 
@@ -238,8 +238,9 @@ func (d *Daemon) ctoClaudeStartInput(ctx context.Context) claudeStartInput {
 // reads to admit the job's process tree to cto-mcp.
 func (d *Daemon) ctoClaudeJob() claudeRoleJob {
 	return claudeRoleJob{
-		Name:          ctoClaudeJobName,
-		Dir:           d.claudeRoleDir(roleCTO),
+		Name: ctoClaudeJobName,
+		// The folder also holds the conversation transcript, so it must not move.
+		Dir:           filepath.Join(d.cfg.StateDir, protocol.RoleCTO, "claude"),
 		Skills:        skillNode{Agent: "cto"},
 		Label:         "CTO Claude",
 		LogPrefix:     "cto",
