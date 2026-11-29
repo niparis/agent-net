@@ -15,7 +15,7 @@ func sweep() []float64 {
 	out := []float64{0, 1, -1, .5, math.Pi, -math.Pi / 2, 1e-9, 3e-300}
 	for _, scale := range []float64{1, 8 * math.Pi, 4000} {
 		for i := 0; i < 4000; i++ {
-			out = append(out, (rng.Float64()-.5)*scale)
+			out = append(out, (float64(rng.Float64())-.5)*scale)
 		}
 	}
 	return out
