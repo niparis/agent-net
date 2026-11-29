@@ -103,71 +103,51 @@ func rekeyOpenState(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	return rekeyConversations(db, id)
+	return rekeySessionConversations(db, id, ctoConversationSession)
+}
+
+// The CTO's conversations are role conversations (decision 0203): the helpers
+// below are the shared ones of role_handover.go under the CTO's key. Only the
+// statements that must resolve the key inside one SQL statement, such as a
+// write in a caller's transaction, use ctoKeySQL.
+
+// ctoConversationKey is the CTO's key in session_conversations: its network
+// session ID, or the early key before it has one. Registration moves the rows
+// under the early key on every CTO turn (rekeyCTOConversations), so a write
+// that read the early key just before the first registration moves at the
+// next turn.
+func (d *Daemon) ctoConversationKey() string {
+	if id := d.ctoSessionID(); id != "" {
+		return id
+	}
+	return ctoConversationSession
 }
 
 // rekeyCTOConversations moves the CTO's conversations to its network session
-// ID, from the early key and from the ID it had before.
+// ID, from the early key and from the ID it had before. A row already under
+// the new key wins, so a move never overwrites a newer conversation.
 func (d *Daemon) rekeyCTOConversations(to string, before ...string) error {
-	return rekeyConversations(d.st.db, to, before...)
-}
-
-// rekeyConversations copies each row of the old keys to the new key and drops
-// the old rows. A row already under the new key wins, so a move never
-// overwrites a newer conversation. The age moves with the row.
-func rekeyConversations(db *sql.DB, to string, before ...string) error {
-	from := []string{ctoConversationSession}
-	for _, id := range before {
-		if id != "" && id != to {
-			from = append(from, id)
-		}
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, old := range from {
-		if _, err = tx.Exec(`INSERT OR IGNORE INTO session_conversations(session_id,harness,native_id,updated_at)
-SELECT ?,harness,native_id,updated_at FROM session_conversations WHERE session_id=?`, to, old); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`DELETE FROM session_conversations WHERE session_id=?`, old); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+	return d.rekeyRoleConversations(to, append([]string{ctoConversationSession}, before...)...)
 }
 
 // ctoConversation is the native conversation the CTO's harness holds, or ""
 // when there is none.
 func (d *Daemon) ctoConversation(harness string) (string, error) {
-	var id string
-	err := d.st.db.QueryRow(`SELECT native_id FROM session_conversations WHERE session_id=`+ctoKeySQL+` AND harness=?`, harness).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return id, err
+	return d.roleConversation(d.ctoConversationKey(), harness)
 }
 
 // codexConversationFresh says whether the CTO's stored Codex conversation exists
 // and was used within ctoConversationFresh. It reads the database only, so the
 // caller may hold cto.mu.
 func (d *Daemon) codexConversationFresh() bool {
-	var native string
-	var updated int64
-	err := d.st.db.QueryRow(`SELECT native_id, updated_at FROM session_conversations WHERE session_id=`+ctoKeySQL+` AND harness='codex'`).Scan(&native, &updated)
-	if err != nil || native == "" {
-		return false
-	}
-	age := d.ctoNowTime().UnixNano() - updated
-	return age >= 0 && age <= int64(ctoConversationFresh)
+	native, fresh, err := d.roleConversationFreshness(d.ctoConversationKey(), "codex")
+	return err == nil && native != "" && fresh
 }
 
 // setCTOConversation stores the native conversation of one harness and marks
 // it used now. An empty native ID ends the conversation.
 func (d *Daemon) setCTOConversation(harness, native string) error {
-	return setCTOConversationExec(d.st.db, d.ctoNowTime(), harness, native)
+	return d.setRoleConversation(d.ctoConversationKey(), harness, native)
 }
 
 // setCTOConversationExec is setCTOConversation inside a caller's transaction.
@@ -181,27 +161,13 @@ ON CONFLICT(session_id,harness) DO UPDATE SET native_id=excluded.native_id, upda
 // touchCTOConversation marks a live conversation as used now. Each turn calls
 // it, so a switch back within a day resumes it.
 func (d *Daemon) touchCTOConversation(harness string) error {
-	_, err := d.st.db.Exec(`UPDATE session_conversations SET updated_at=? WHERE session_id=`+ctoKeySQL+` AND harness=? AND native_id<>''`,
-		d.ctoNowTime().UnixNano(), harness)
-	return err
+	return d.touchRoleConversation(d.ctoConversationKey(), harness)
 }
 
 // ctoSwitchConversation runs when a switch goes to harness. The harness's
 // conversation resumes only when it was used in the last ctoConversationFresh.
 // Otherwise it is dropped here, and the next start opens a new conversation.
 func (d *Daemon) ctoSwitchConversation(harness string) error {
-	var native string
-	var updated int64
-	err := d.st.db.QueryRow(`SELECT native_id, updated_at FROM session_conversations WHERE session_id=`+ctoKeySQL+` AND harness=?`, harness).Scan(&native, &updated)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && native == "") {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	age := d.ctoNowTime().UnixNano() - updated
-	if age >= 0 && age <= int64(ctoConversationFresh) {
-		return nil
-	}
-	return d.setCTOConversation(harness, "")
+	_, _, err := d.roleSwitchConversation(d.ctoConversationKey(), harness)
+	return err
 }

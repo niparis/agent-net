@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -16,6 +17,7 @@ import (
 	"github.com/niparis/agent-net/internal/daemon/ctoskill"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
+	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
 // startCodexCTONode is a node whose CTO can run on the fake Codex app server
@@ -64,6 +66,43 @@ func ctoSendID(t *testing.T, cli *localClient, text string) string {
 		t.Fatal(err)
 	}
 	return out["session_id"]
+}
+
+// The CTO's Codex thread and private app server take their settings from
+// ctoRoleSpec through the helpers every role's Codex thread uses (decision
+// 0203), with the values the CTO-only code set before. The app server and a
+// shared-server thread of the cto profile name one and the same MCP server.
+func TestCTOCodexConfigComesFromTheRoleSpec(t *testing.T) {
+	ctx := context.Background()
+	d := &Daemon{cfg: Config{Exe: "/bin/agent-net", SocketPath: "/run/agent-net.sock", StateDir: t.TempDir(), CodexHome: t.TempDir()}}
+	dir := d.codexCTODir()
+	got := d.codexCTOThreadParams(ctx, "gpt-fake:high")
+	if shared := codexRoleThreadParams(d.ctoRoleSpec(ctx), dir, "gpt-fake:high"); !reflect.DeepEqual(got, shared) {
+		t.Fatalf("CTO thread params %v, want the shared role params %v", got, shared)
+	}
+	want := map[string]any{"cwd": dir, "approvalPolicy": "never", "sandbox": "danger-full-access", "developerInstructions": d.ctoSystemPrompt(ctx),
+		"model": "gpt-fake", "config": map[string]any{"model_reasoning_effort": "high"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("CTO thread params %v, want %v", got, want)
+	}
+
+	wantArgs := []string{"app-server", "--listen", "ws://127.0.0.1:1", "--ws-auth", "capability-token", "--ws-token-file", "/tok",
+		"-c", `mcp_servers.agent-net-cto.args=["cto-mcp"]`,
+		"-c", `mcp_servers.agent-net-cto.command="/bin/agent-net"`,
+		"-c", `mcp_servers.agent-net-cto.default_tools_approval_mode="approve"`,
+		"-c", `mcp_servers.agent-net-cto.env={AGENT_NET_CTO="1",AGENT_NET_SOCKET="/run/agent-net.sock"}`}
+	if args := d.codexCTOArgs("127.0.0.1:1", "/tok"); !slices.Equal(args, wantArgs) {
+		t.Fatalf("app server args %q\nwant %q", args, wantArgs)
+	}
+	params := map[string]any{}
+	cfg := d.codexOwnerRolePolicy(ctx, protocol.StartedSession{MCPProfile: string(toolcatalog.RoleCTO), FullPower: true}, params)
+	servers, _ := cfg["mcp_servers"].(map[string]any)
+	if !reflect.DeepEqual(servers[ctoCodexMCP], d.ctoProfileCodexMCP()) {
+		t.Fatalf("shared thread server %v, want %v", servers[ctoCodexMCP], d.ctoProfileCodexMCP())
+	}
+	if params["approvalPolicy"] != "never" || params["sandbox"] != "danger-full-access" {
+		t.Fatalf("shared thread policy %v", params)
+	}
 }
 
 // The CTO on Codex runs in its own app server, with the cto-mcp role server,

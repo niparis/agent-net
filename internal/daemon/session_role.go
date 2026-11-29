@@ -18,10 +18,10 @@ import (
 	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
-// A session role is a set of settings the one start path applies to an
-// ordinary agent-net session: its name, system prompt, tool list, MCP servers
-// and model (decision 0156). The CTO is the one role today. The chief of staff
-// is an ordinary agent session and needs none.
+// A session role names the folder and runtime record of a role session that
+// the daemon keeps itself. The CTO is the one role today. What a role's launch
+// carries (MCP profile, prompt, skills, settings) is its roleSpec (decision
+// 0203), never a branch on this name.
 type sessionRole string
 
 const roleCTO sessionRole = "cto"
@@ -38,7 +38,6 @@ func (d *Daemon) claudeRoleDir(role sessionRole) string {
 // the launcher. Owner starts, resumes, wakes and role starts all build their
 // claudeBackground here.
 type claudeStartInput struct {
-	Role                                        sessionRole
 	MCPProfile                                  toolcatalog.Role
 	AutoMemoryOff                               bool
 	FullPower                                   bool
@@ -51,18 +50,15 @@ type claudeStartInput struct {
 	Skills skillNode
 }
 
-// claudeStartSpec is the one builder of a Claude start. A role replaces the
-// settings and adds its flags and MCP config; a coding session has none.
+// claudeStartSpec is the one builder of a Claude start. A role adds its
+// settings, flags and MCP config from its launch options; a coding session has
+// none.
 func (d *Daemon) claudeStartSpec(ctx context.Context, in claudeStartInput) claudeBackground {
 	spec := claudeBackground{Name: in.Name, Settings: in.Settings, Resume: in.Resume, FirstMessage: in.FirstMessage, NonOwnerFirstMessage: in.NonOwnerFirstMessage}
 	if in.Model != "" {
 		spec.ModelArgs = []string{"--model", in.Model}
 	}
-	if in.Role == roleCTO {
-		d.applyCTOClaudeRole(ctx, &spec)
-	} else {
-		d.applyComposableClaudeRole(in, &spec)
-	}
+	d.applyComposableClaudeRole(in, &spec)
 	// Claude Code takes a whole skill set as one plugin folder (decision 0169,
 	// task 4). A set that could not be built leaves the launch as it was.
 	if !in.Skills.empty() {
@@ -83,6 +79,8 @@ func (d *Daemon) applyComposableClaudeRole(in claudeStartInput, spec *claudeBack
 		if strings.TrimSpace(spec.Settings) != "" {
 			_ = json.Unmarshal([]byte(spec.Settings), &doc)
 		}
+		// autoMemoryEnabled false turns Claude Code's auto memory off for this
+		// launch only.
 		if in.AutoMemoryOff {
 			doc["autoMemoryEnabled"] = false
 		}
@@ -90,9 +88,18 @@ func (d *Daemon) applyComposableClaudeRole(in claudeStartInput, spec *claudeBack
 			doc["crossSessionInbound"] = "accept"
 		}
 		if in.MCPProfile == toolcatalog.RoleCTO {
+			// The tool-decide hook lets the session run the cto_op ops its
+			// scopes allow at once. Its message tool is allowed, so Claude
+			// Code's auto-mode check does not block it.
 			hook := map[string]any{"type": "command", "command": shellQuote(d.cfg.Exe) + " tool-decide"}
 			doc["hooks"] = map[string]any{"PreToolUse": []any{map[string]any{"matcher": ctoHookMatcher, "hooks": []any{hook}}}}
 			doc["permissions"] = map[string]any{"allow": []string{"mcp__agent-net-cto__agent_message_send"}}
+			// CLAUDE_CODE_DISABLE_MOUSE is read inside the session, from its
+			// settings env and from the environment of Claude's background
+			// service. The command that starts the job and the attach client
+			// are ignored, so "0" here is the only way to keep the wheel
+			// working for a long reply whatever started the service. See
+			// docs/decisions/0128-cto-keeps-mouse-tracking-on.md.
 			doc["env"] = map[string]string{
 				"AGENT_NET_CTO":             "1",
 				"AGENT_NET_SOCKET":          d.cfg.SocketPath,
@@ -100,16 +107,26 @@ func (d *Daemon) applyComposableClaudeRole(in claudeStartInput, spec *claudeBack
 				"CLAUDE_CODE_DISABLE_MOUSE": "0",
 				"DISABLE_AUTOUPDATER":       "1",
 			}
-			mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{ctoClaudeJobName: map[string]any{"command": d.cfg.Exe, "args": []string{"cto-mcp"}}}})
-			spec.Flags = append(spec.Flags, "--mcp-config", string(mcp), "--strict-mcp-config")
-			spec.DropEnv = append(spec.DropEnv, "CLAUDE_CODE_DISABLE_MOUSE")
 		}
 		if encoded, err := json.Marshal(doc); err == nil {
 			spec.Settings = string(encoded)
 		}
 	}
+	// The prompt is appended, never a replacement: --system-prompt would drop
+	// Claude Code's default prompt and with it the built-in tool guidance,
+	// which a full-power role needs (decision 0157).
 	if block := roleInstructionsBlock(in.InitialPrompt, in.RoleSkills); block != "" {
 		spec.Flags = append(spec.Flags, "--append-system-prompt", block)
+	}
+	if in.MCPProfile == toolcatalog.RoleCTO {
+		// --strict-mcp-config keeps the role's identity: its one agent-net
+		// server is cto-mcp, never the owner's ordinary agent-net server.
+		mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{ctoClaudeJobName: map[string]any{"command": d.cfg.Exe, "args": []string{"cto-mcp"}}}})
+		spec.Flags = append(spec.Flags, "--mcp-config", string(mcp), "--strict-mcp-config")
+		// Every session that Claude's service starts later inherits the
+		// environment of the first launch: do not hand it a variable that
+		// turns the wheel off.
+		spec.DropEnv = append(spec.DropEnv, "CLAUDE_CODE_DISABLE_MOUSE")
 	}
 	for _, s := range in.RoleSkills {
 		if info, err := os.Stat(s); err == nil && info.IsDir() {
@@ -121,40 +138,6 @@ func (d *Daemon) applyComposableClaudeRole(in claudeStartInput, spec *claudeBack
 // ctoHookMatcher is the CTO's cto_op tool as Claude Code names it:
 // mcp__<server>__<tool>. The server is the CTO's own MCP server.
 const ctoHookMatcher = "mcp__" + ctoClaudeJobName + "__cto_op"
-
-// applyCTOClaudeRole is the CTO's Claude settings. The CTO has full power
-// (decision 0157): Claude Code's built-in tools and the owner's own Claude
-// settings, as in any coding session. What the role adds is its prompt, its
-// own MCP server and the tool-decide hook, which lets it run the ops its scopes allow at once.
-func (d *Daemon) applyCTOClaudeRole(ctx context.Context, spec *claudeBackground) {
-	// CLAUDE_CODE_DISABLE_MOUSE is read inside the session, from its settings env
-	// and from the environment of Claude's background service. The command that
-	// starts the job and the attach client are ignored, so "0" here is the only
-	// way to keep the wheel working for a long CTO reply whatever started the
-	// service. See docs/decisions/0128-cto-keeps-mouse-tracking-on.md.
-	// The CTO's message tool is allowed, so Claude Code's auto-mode check does not
-	// block it. The name is the cto-mcp server's tool: mcp__<server>__<tool>.
-	hook := map[string]any{"type": "command", "command": shellQuote(d.cfg.Exe) + " tool-decide"}
-	// autoMemoryEnabled false turns Claude Code's auto memory off for this launch
-	// only (owner decision 2026-11-13: the CTO's memory is gateway notes, which
-	// the owner sees and deletes in the TUI). A coding session does not get it.
-	launch := map[string]any{"crossSessionInbound": "accept", "autoMemoryEnabled": false,
-		"hooks":       map[string]any{"PreToolUse": []any{map[string]any{"matcher": ctoHookMatcher, "hooks": []any{hook}}}},
-		"permissions": map[string]any{"allow": []string{"mcp__agent-net-cto__agent_message_send"}},
-		"env":         map[string]string{"AGENT_NET_CTO": "1", "AGENT_NET_SOCKET": d.cfg.SocketPath, "AGENT_NET_WORKER": "", "CLAUDE_CODE_DISABLE_MOUSE": "0", "DISABLE_AUTOUPDATER": "1"}}
-	settings, _ := json.Marshal(launch)
-	mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{ctoClaudeJobName: map[string]any{"command": d.cfg.Exe, "args": []string{"cto-mcp"}}}})
-	spec.Name, spec.Settings = ctoClaudeJobName, string(settings)
-	// --strict-mcp-config keeps the CTO's identity: its one agent-net server
-	// is cto-mcp, never the owner's ordinary agent-net server.
-	// The prompt is appended, never a replacement: --system-prompt would drop
-	// Claude Code's default prompt and with it the built-in tool guidance. The
-	// CTO has full tools (decision 0157), so it needs that guidance.
-	spec.Flags = []string{"--append-system-prompt", d.ctoSystemPrompt(ctx), "--mcp-config", string(mcp), "--strict-mcp-config"}
-	// Every session that Claude's service starts later inherits the environment
-	// of the first launch: do not hand it a variable that turns the wheel off.
-	spec.DropEnv = []string{"CLAUDE_CODE_DISABLE_MOUSE"}
-}
 
 // startClaudeRole starts, or keeps, the Claude session of a role. It is
 // serialized with CTO mutations by ctoDispatchMu. Only inspecting and
@@ -261,7 +244,11 @@ func (d *Daemon) startClaudeRoleOnce(ctx context.Context, role sessionRole, id, 
 	if err := claudetrust.Set(dir); err != nil {
 		return fmt.Errorf("trust CTO Claude directory: %w", err)
 	}
-	spec := d.claudeStartSpec(ctx, claudeStartInput{Role: role, Resume: id, Model: model, FirstMessage: first, NonOwnerFirstMessage: first != "", Skills: skillNode{Agent: "cto"}})
+	// The launch options come from the CTO's roleSpec (decision 0203). It is
+	// built here, at the launch, because its prompt reads the gateway.
+	in := d.ctoClaudeStartInput(ctx)
+	in.Resume, in.Model, in.FirstMessage, in.NonOwnerFirstMessage = id, model, first, first != ""
+	spec := d.claudeStartSpec(ctx, in)
 	c.starting.Store(true)
 	defer c.starting.Store(false)
 	// The launch is bounded like every start. The old private path bounded only

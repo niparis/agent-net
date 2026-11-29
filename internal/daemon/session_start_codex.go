@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -63,13 +66,7 @@ func (d *Daemon) prepareOwnerCodexThread(ctx context.Context, r protocol.Started
 		params["developerInstructions"] = instructions
 	}
 	config := d.codexOwnerRolePolicy(ctx, r, params)
-	if r.Model != "" {
-		model, effort := splitCodexModel(r.Model)
-		params["model"] = model
-		if effort != "" {
-			config["model_reasoning_effort"] = effort
-		}
-	}
+	setCodexModel(params, config, r.Model)
 	if len(config) != 0 {
 		params["config"] = config
 	}
@@ -122,38 +119,102 @@ func (d *Daemon) prepareOwnerCodexThread(ctx context.Context, r protocol.Started
 
 func (d *Daemon) codexOwnerRolePolicy(ctx context.Context, r protocol.StartedSession, params map[string]any) map[string]any {
 	config := map[string]any{}
+	profile := toolcatalog.Role(r.MCPProfile)
 	unattended := r.FullPower || r.Type == "chief" || r.Type == "merger"
-	if unattended {
+	if unattended && !codexFullAccess(params, r.FullPower, profile) {
 		params["approvalPolicy"] = "never"
-		if r.FullPower && r.MCPProfile == string(toolcatalog.RoleCTO) {
-			params["sandbox"] = "danger-full-access"
-		} else {
-			var roots []string
-			if r.Type == "merger" {
-				roots = append(workerGitRoots(ctx, r.Path), d.workerGoCacheDir(), d.workerSandboxGoTmpDir())
-				config["shell_environment_policy"] = map[string]any{"set": map[string]string{"GOCACHE": d.workerGoCacheDir()}}
-			}
-			sandbox := writeSandbox(roots, true)
-			params["sandbox"] = sandbox.mode
-			for k, v := range sandbox.config {
-				config[k] = v
-			}
+		var roots []string
+		if r.Type == "merger" {
+			roots = append(workerGitRoots(ctx, r.Path), d.workerGoCacheDir(), d.workerSandboxGoTmpDir())
+			config["shell_environment_policy"] = map[string]any{"set": map[string]string{"GOCACHE": d.workerGoCacheDir()}}
 		}
+		sandbox := writeSandbox(roots, true)
+		params["sandbox"] = sandbox.mode
+		maps.Copy(config, sandbox.config)
 	}
-	if r.MCPProfile == string(toolcatalog.RoleCTO) {
+	if profile == toolcatalog.RoleCTO {
 		config["mcp_servers"] = map[string]any{
-			ctoCodexMCP: map[string]any{
-				"command":                     d.cfg.Exe,
-				"args":                        []string{"cto-mcp"},
-				"env":                         map[string]string{"AGENT_NET_SOCKET": d.cfg.SocketPath, "AGENT_NET_CTO": "1"},
-				"default_tools_approval_mode": "approve",
-			},
+			ctoCodexMCP: d.ctoProfileCodexMCP(),
 			"agent-net": map[string]any{
 				"enabled": false,
 			},
 		}
 	}
 	return config
+}
+
+// A role's thread on the owner's shared app server and the CTO's thread on its
+// private one take their policy, model and MCP server from the helpers below,
+// so a role's Codex launch has one source (decision 0203).
+
+// codexFullAccess gives a full-power role of the cto profile no approval
+// prompts and full access (decision 0157), and says whether it did.
+func codexFullAccess(params map[string]any, fullPower bool, profile toolcatalog.Role) bool {
+	if !fullPower || profile != toolcatalog.RoleCTO {
+		return false
+	}
+	params["approvalPolicy"], params["sandbox"] = "never", "danger-full-access"
+	return true
+}
+
+// setCodexModel puts a model in a thread's fields: its name, and its reasoning
+// effort (a ":high" suffix) in the thread config.
+func setCodexModel(params, config map[string]any, model string) {
+	name, effort := splitCodexModel(model)
+	if name != "" {
+		params["model"] = name
+	}
+	if effort != "" {
+		config["model_reasoning_effort"] = effort
+	}
+}
+
+// codexRoleThreadParams is the thread/start and thread/resume fields of a role
+// on its own app server, from its roleSpec. That app server carries the role's
+// MCP server, so the thread does not.
+func codexRoleThreadParams(spec roleSpec, cwd, model string) map[string]any {
+	params := map[string]any{"cwd": cwd}
+	if block := roleInstructionsBlock(spec.InitialPrompt, spec.Skills); block != "" {
+		params["developerInstructions"] = block
+	}
+	codexFullAccess(params, spec.FullPower, spec.MCPProfile)
+	config := map[string]any{}
+	setCodexModel(params, config, model)
+	if len(config) != 0 {
+		params["config"] = config
+	}
+	return params
+}
+
+// ctoProfileCodexMCP is the MCP server of the cto profile in Codex: the cto
+// role server, with its tools allowed without asking.
+func (d *Daemon) ctoProfileCodexMCP() map[string]any {
+	return map[string]any{
+		"command":                     d.cfg.Exe,
+		"args":                        []string{"cto-mcp"},
+		"env":                         map[string]string{"AGENT_NET_SOCKET": d.cfg.SocketPath, "AGENT_NET_CTO": "1"},
+		"default_tools_approval_mode": "approve",
+	}
+}
+
+// codexServerArgs is an MCP server as -c flags of an app server. The values
+// are TOML: JSON strings and lists are valid TOML, and env is an inline table
+// whose keys are variable names, so bare keys.
+func codexServerArgs(name string, server map[string]any) []string {
+	q := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	var args []string
+	for _, key := range slices.Sorted(maps.Keys(server)) {
+		value := q(server[key])
+		if env, ok := server[key].(map[string]string); ok {
+			pairs := make([]string, 0, len(env))
+			for _, k := range slices.Sorted(maps.Keys(env)) {
+				pairs = append(pairs, k+"="+q(env[k]))
+			}
+			value = "{" + strings.Join(pairs, ",") + "}"
+		}
+		args = append(args, "-c", "mcp_servers."+name+"."+key+"="+value)
+	}
+	return args
 }
 
 // codexThreadInstructions is the charter text for a Codex thread of a project.

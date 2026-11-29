@@ -80,16 +80,12 @@ func (codexCTOHarness) events(ctx context.Context, d *Daemon, index int) (protoc
 
 func (d *Daemon) codexCTODir() string { return filepath.Join(d.cfg.StateDir, string(roleCTO), "codex") }
 
-// codexCTOArgs is the app server command line. The values after -c are TOML;
-// a JSON string is a TOML basic string.
+// codexCTOArgs is the app server command line. The CTO's MCP server is the
+// one of the cto profile, set on the server itself, so every thread and MCP
+// child of it runs under this process (the cto-mcp process-tree check).
 func (d *Daemon) codexCTOArgs(addr, tokenPath string) []string {
-	q := func(s string) string { b, _ := json.Marshal(s); return string(b) }
-	server := "mcp_servers." + ctoCodexMCP
-	args := []string{"app-server", "--listen", "ws://" + addr, "--ws-auth", "capability-token", "--ws-token-file", tokenPath,
-		"-c", server + ".command=" + q(d.cfg.Exe),
-		"-c", server + `.args=["cto-mcp"]`,
-		"-c", server + ".env={AGENT_NET_SOCKET=" + q(d.cfg.SocketPath) + `,AGENT_NET_CTO="1"}`,
-		"-c", server + `.default_tools_approval_mode="approve"`}
+	args := []string{"app-server", "--listen", "ws://" + addr, "--ws-auth", "capability-token", "--ws-token-file", tokenPath}
+	args = append(args, codexServerArgs(ctoCodexMCP, d.ctoProfileCodexMCP())...)
 	if codexConfigDefinesAgentNet(codexHome(d.cfg)) {
 		args = append(args, "-c", "mcp_servers.agent-net.enabled=false")
 	}
@@ -361,23 +357,10 @@ func (d *Daemon) codexCTONote(method string, raw json.RawMessage) {
 }
 
 // codexCTOThreadParams are the thread/start and thread/resume fields of the
-// CTO: its folder, full access with no approvals, its brief and start block,
-// and its model.
+// CTO, from its roleSpec (decision 0203): its folder, full access with no
+// approvals, its brief and start block, and its model.
 func (d *Daemon) codexCTOThreadParams(ctx context.Context, model string) map[string]any {
-	params := map[string]any{
-		"cwd":                   d.codexCTODir(),
-		"approvalPolicy":        "never",
-		"sandbox":               "danger-full-access",
-		"developerInstructions": d.ctoSystemPrompt(ctx),
-	}
-	name, effort := splitCodexModel(model)
-	if name != "" {
-		params["model"] = name
-	}
-	if effort != "" {
-		params["config"] = map[string]string{"model_reasoning_effort": effort}
-	}
-	return params
+	return codexRoleThreadParams(d.ctoRoleSpec(ctx), d.codexCTODir(), model)
 }
 
 // codexCTOModel is the model of the CTO's Codex thread; empty is Codex's own
