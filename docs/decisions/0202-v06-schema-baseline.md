@@ -39,3 +39,4 @@ All live machines and the gateway were at schema version 261 (v0.5.185). No live
 - It does not change a live table, column, index, trigger or seeded row.
 - A new database no longer gets the two `gateway_state` rows `rework_backfill_done` and `task_rework_backfill_done`. Nothing reads them now. Live databases keep theirs.
 - It does not remove the start-up repairs that run on each open, or `repoFolded`, which a read-only snapshot store still needs.
+- It does not change the daemon's own `daemon.db` migrations, which are out of scope.
