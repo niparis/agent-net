@@ -1843,12 +1843,20 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 	// A message to a replaced session goes to the session that replaced it. A
 	// worker's daemon, for one, keeps the caller ID it started with.
 	requested := p.Recipient
-	live, ok, err := liveSession(tx, p.Recipient)
-	if err != nil {
-		return msg, false, err
-	}
-	if !ok {
-		return msg, false, reject("unknown recipient session %q", p.Recipient)
+	live := p.Recipient
+	// agent-net has no session row. It takes only replies and acks to its own
+	// notices, which the parent check below confirms.
+	if p.Recipient != agentNetSender {
+		var ok bool
+		live, ok, err = liveSession(tx, p.Recipient)
+		if err != nil {
+			return msg, false, err
+		}
+		if !ok {
+			return msg, false, reject("unknown recipient session %q", p.Recipient)
+		}
+	} else if p.ParentID == "" {
+		return msg, false, reject("agent-net takes only replies to its own notices")
 	}
 	p.Recipient = live
 	if p.Sender == p.Recipient {
@@ -1888,8 +1896,9 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 		State: protocol.StateStored, FromCTO: p.FromCTO, OwnerApproved: p.OwnerApproved && p.FromCTO, WorkerTask: &workerTask,
 		Urgent: p.Urgent,
 	}
-	if p.Ack {
-		// An ack is history only: it is never queued for delivery.
+	if p.Ack || m.To == agentNetSender {
+		// An ack is history only: it is never queued for delivery. A reply to
+		// agent-net has no session to deliver to, so it is history too.
 		m.State = protocol.StateAcknowledged
 	}
 	threaded := false
@@ -1912,7 +1921,8 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 		if parent.To != p.Sender || (parent.From != p.Recipient && parent.From != requested && !automaticTaskNotice) {
 			return msg, false, reject("a reply must come from the parent's recipient and go to its sender")
 		}
-		if p.Ack && parent.Type != protocol.TypeRequest {
+		// agent-net's notices are notifications, and an ack can close those too.
+		if p.Ack && parent.Type != protocol.TypeRequest && parent.From != agentNetSender {
 			return msg, false, reject("%s is a %s, not a request: ack needs a request.", parent.ID, parent.Type)
 		}
 		// Before the network CTO existed, its messages came from the owner.

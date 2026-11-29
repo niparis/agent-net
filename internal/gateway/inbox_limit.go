@@ -50,9 +50,9 @@ func waitingCountTx(tx interface {
 // checkInboxLimit refuses a new message when the recipient already has the
 // allowed number waiting. The owner, the CTO writing with the owner's voice,
 // replies, agent-net's own notices and worker-to-caller traffic are exempt
-// (decision 0130).
+// (decision 0130). agent-net has no inbox, so a message to it never counts.
 func checkInboxLimit(tx *sql.Tx, p protocol.MsgSend, ownerVoice bool, now int64) error {
-	if ownerVoice || p.Type == protocol.TypeReply || p.Sender == agentNetSender {
+	if ownerVoice || p.Type == protocol.TypeReply || p.Sender == agentNetSender || p.Recipient == agentNetSender {
 		return nil
 	}
 	// WorkerTask is checked by workerTaskForSend; WorkerNotice and
