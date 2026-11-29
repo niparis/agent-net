@@ -181,9 +181,9 @@ func (d *Daemon) detachCTOHarnessLocked(harness, reason string) ctoStop {
 	case "claude":
 		return d.detachClaudeCTOLocked(reason)
 	case "codex":
-		return d.detachCodexCTOLocked(reason)
+		return d.detachRoleCodexLocked(d.ctoCodexServer(), reason)
 	default:
-		return d.detachOpenCodeCTOLocked(reason)
+		return d.detachRoleOpenCodeLocked(d.ctoOpenCodeServer(), reason)
 	}
 }
 
@@ -283,7 +283,7 @@ func (d *Daemon) ctoHarnessRunning(harness string) bool {
 	case "claude":
 		return d.claudeCTO.ref != ""
 	case "codex":
-		return (d.codexCTORunningLocked() && d.codexCTO.thread != "") || storedCodex
+		return (d.codexCTO.runningLocked() && d.codexCTO.thread != "") || storedCodex
 	}
 	return d.cto.base != "" && d.cto.session != ""
 }

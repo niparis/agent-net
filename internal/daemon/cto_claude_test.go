@@ -701,9 +701,9 @@ func testCTOOpenCodeBuiltinsStart(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startClaudeNode(t, g, shortSet)
 	n.d.cfg.HarnessPaths["opencode"] = os.Args[0]
-	err := n.d.startOpenCodeRole(context.Background(), roleCTO)
+	err := n.d.startRoleOpenCode(context.Background(), n.d.ctoOpenCodeServer())
 	t.Cleanup(func() {
-		n.d.stopOpenCodeCTO("test")
+		n.d.stopRoleOpenCode(n.d.ctoOpenCodeServer(), "test")
 	})
 	if err != nil {
 		t.Fatalf("a CTO with a built-in tool must start: %v", err)

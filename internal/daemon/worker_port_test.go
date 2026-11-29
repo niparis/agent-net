@@ -69,7 +69,7 @@ func TestCTORetriesPortCollision(t *testing.T) {
 			return freePort()
 		}
 	}})
-	err = n.d.startOpenCodeRole(context.Background(), roleCTO)
+	err = n.d.startRoleOpenCode(context.Background(), n.d.ctoOpenCodeServer())
 	if err != nil {
 		t.Fatal(err)
 	}

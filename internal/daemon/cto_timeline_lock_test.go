@@ -200,7 +200,7 @@ func testStopDuringSlowOpenCodeStartLeavesNoPublishedServer(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = d.startOpenCodeRole(ctx, roleCTO)
+		_ = d.startRoleOpenCode(ctx, d.ctoOpenCodeServer())
 	}()
 
 	deadline := time.Now().Add(5 * time.Second)
@@ -222,7 +222,7 @@ func testStopDuringSlowOpenCodeStartLeavesNoPublishedServer(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		cancel()
 		<-done
-		t.Fatal("startOpenCodeRole did not finish after release")
+		t.Fatal("startRoleOpenCode did not finish after release")
 	}
 
 	d.cto.mu.Lock()
@@ -230,7 +230,7 @@ func testStopDuringSlowOpenCodeStartLeavesNoPublishedServer(t *testing.T) {
 	base := d.cto.base
 	d.cto.mu.Unlock()
 	t.Cleanup(func() {
-		d.stopOpenCodeCTO("test")
+		d.stopRoleOpenCode(d.ctoOpenCodeServer(), "test")
 	})
 	if cmd != nil || base != "" {
 		t.Fatalf("stop during slow start left published server: cmd=%v base=%q", cmd != nil, base)

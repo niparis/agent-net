@@ -6,8 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -272,4 +277,99 @@ func (d *Daemon) resumeOwnerCodex(ctx context.Context, r protocol.StartedSession
 	r.EnterPlan = &opened
 	r.Status = "started"
 	return r, nil
+}
+
+// launchLocalRoleCodex starts the private app server of a role and connects
+// to it. Only the local daemon's role engine may call it: the server carries
+// the role's MCP profile, full power, skills and prompt, which
+// validateRoleStartOptions keeps from every other caller. The server is
+// published under the role's lock as soon as it runs, so its PID roots the
+// role's process tree before any MCP child of it asks to connect. The role's
+// start lock is held.
+func (d *Daemon) launchLocalRoleCodex(ctx context.Context, s codexRoleServer) (*codexRPC, error) {
+	if !isLocalRoleLaunch(ctx) {
+		return nil, fmt.Errorf("%s is reserved for local daemon role launches", s.Label)
+	}
+	c := s.State
+	bin, err := d.harnessBinary("codex")
+	if err != nil {
+		return nil, err
+	}
+	spec := s.Spec(ctx)
+	if err := validateRoleServerOptions(ctx, spec); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return nil, err
+	}
+	token := protocol.NewToken()
+	tokenPath := filepath.Join(s.Dir, "token")
+	if err := os.WriteFile(tokenPath, []byte(token), 0o600); err != nil {
+		return nil, err
+	}
+	logf, err := os.OpenFile(filepath.Join(s.Dir, "codex.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer logf.Close()
+	env := roleProcessEnv(spec.MCPProfile, map[string]string{"AGENT_NET_SOCKET": d.cfg.SocketPath, "AGENT_NET_WORKER": "", "AGENT_NET_WORKER_SESSION_FILE": ""})
+	if d.cfg.CodexHome != "" {
+		env["CODEX_HOME"] = d.cfg.CodexHome
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		port, err := d.workerFreePort()
+		if err != nil {
+			return nil, err
+		}
+		addr := "127.0.0.1:" + strconv.Itoa(port)
+		cmd := exec.Command(bin, d.codexRoleArgs(spec, addr, tokenPath)...)
+		cmd.Dir = s.Dir
+		cmd.Env = workerEnv(os.Environ(), env)
+		cmd.Stdout, cmd.Stderr = logf, logf
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := cmd.Start(); err != nil {
+			return nil, fmt.Errorf("start %s: %w", s.Label, err)
+		}
+		run := &ctoProcess{}
+		exited := make(chan struct{})
+		s.Mu.Lock()
+		c.cmd, c.exited, c.run, c.addr, c.token = cmd, exited, run, addr, token
+		c.pid.Store(int64(cmd.Process.Pid))
+		s.Mu.Unlock()
+		go d.waitRoleCodex(s, cmd, run, exited)
+		up := func() bool {
+			select {
+			case <-exited:
+				return false
+			default:
+				return true
+			}
+		}
+		rpc, err := dialCodexWS(ctx, addr, token, d.helloVersion(), up, s.Note, s.Answer)
+		s.Mu.Lock()
+		if err == nil && c.cmd == cmd {
+			c.rpc = rpc
+			run.started.Store(true)
+			s.Mu.Unlock()
+			d.Logf("%s.start harness=codex", s.LogPrefix)
+			s.changed()
+			return rpc, nil
+		}
+		if err == nil {
+			// A stop came while the server was dialled.
+			s.Mu.Unlock()
+			rpc.close()
+			return nil, fmt.Errorf("%s server was stopped while it started", s.Label)
+		}
+		var stop ctoStop
+		if c.cmd == cmd {
+			stop = d.detachRoleCodexLocked(s, "start_failed")
+		}
+		s.Mu.Unlock()
+		stop.run()
+		if !errors.Is(err, errCodexExited) {
+			return nil, err
+		}
+	}
+	return nil, fmt.Errorf("%s: %w", s.Label, errCodexExited)
 }

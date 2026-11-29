@@ -470,7 +470,7 @@ type Daemon struct {
 	signIn           signInState
 	cto              ctoRuntime
 	claudeCTO        claudeRoleRuntime
-	codexCTO         codexCTOState
+	codexCTO         codexRoleRuntime
 	ctoTranscript    ctoTranscriptCache // the parsed CTO transcript, for the owner timeline
 	layoutMu         sync.Mutex
 	layoutCache      *protocol.MachineLayout
@@ -930,8 +930,8 @@ func (d *Daemon) Stop() {
 		}
 		d.releaseClaudeCTOLocked()
 	}
-	stop.add(d.detachOpenCodeCTOLocked("daemon_shutdown"))
-	stop.add(d.detachCodexCTOLocked("daemon_shutdown"))
+	stop.add(d.detachRoleOpenCodeLocked(d.ctoOpenCodeServer(), "daemon_shutdown"))
+	stop.add(d.detachRoleCodexLocked(d.ctoCodexServer(), "daemon_shutdown"))
 	d.cto.mu.Unlock()
 	// The processes end before the state closes, without cto.mu (B12).
 	stop.run()

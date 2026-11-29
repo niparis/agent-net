@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,20 +59,17 @@ Your memory is your gateway notes. Save one with ` + "`agent_note_write`" + ` an
 
 const ctoMergerRecipe = `When the owner asks to set up a merger, a tester-merger, or a session that tests and merges, use session_change action merger_start with the registered project, optional node_id and optional model. If the project is unclear, ask which project. This starts its session and assigns test and merge to it. To stop using it, use merger_stop for that project.`
 
-// ctoRuntime owns one private OpenCode process. It is separate from workers
-// and never registers a session with the gateway.
+// ctoRuntime is the CTO's private OpenCode server, kept on the shared role
+// engine (openCodeRoleRuntime, decision 0203), and the CTO's lock and
+// conversation state. It is separate from workers and never registers a
+// session with the gateway. mu also guards the CTO's Claude job and Codex
+// server.
 type ctoRuntime struct {
-	pid               atomic.Int64
-	mu                sync.Mutex
-	gen               uint64
-	cmd               *exec.Cmd
-	exited            chan struct{}
-	run               *ctoProcess
-	base, password    string
-	version, identity string
-	model, session    string
-	compact           ctoCompactState
-	compactLoop       sync.Once
+	openCodeRoleRuntime
+	mu             sync.Mutex
+	model, session string
+	compact        ctoCompactState
+	compactLoop    sync.Once
 }
 
 type ctoProcess struct {
@@ -104,17 +100,9 @@ func (s *ctoCompactState) reset(sessionID string) {
 	s.pendingBefore = 0
 }
 
-// clearLocked forgets the server in memory. The caller holds mu and ends the
-// process itself (detachOpenCodeCTOLocked).
-func (c *ctoRuntime) clearLocked() {
-	c.pid.Store(0)
-	c.cmd = nil
-	c.exited = nil
-	c.run = nil
-	c.base = ""
-	c.password = ""
-	c.version = ""
-	c.identity = ""
+// forgetConversationLocked drops what the CTO kept about the conversation of
+// a server the engine forgot. The caller holds mu.
+func (c *ctoRuntime) forgetConversationLocked() {
 	c.model = ""
 	c.session = ""
 	c.compact.mu.Lock()
@@ -173,14 +161,11 @@ func (d *Daemon) ctoOpAt(ctx context.Context, base, password, version, identity 
 	return d.cto.apiTo(ctx, base, password, op.Method(), path+query, body)
 }
 
+// ctoConfigData is the project configuration of the CTO's private OpenCode
+// server, as its launch writes it.
 func (d *Daemon) ctoConfigData(config string) ([]byte, error) {
-	ownerConfig, configErr := ctoOwnerConfig(config)
-	if configErr != nil {
-		d.log.Printf("CTO OpenCode config: %v; using private defaults", configErr)
-		ownerConfig = make(map[string]any)
-	}
-	d.applyOpenCodeRoleConfig(d.ctoOpenCodeRoleSpec(), ownerConfig)
-	return json.Marshal(ownerConfig)
+	s := d.ctoOpenCodeServer()
+	return d.openCodeRoleConfigData(s.Spec(), s.Label, config)
 }
 
 func (d *Daemon) ctoSession() (string, error) {
@@ -194,18 +179,9 @@ func (d *Daemon) ctoPrivateRunning(harness string) bool {
 	d.cto.mu.Lock()
 	defer d.cto.mu.Unlock()
 	if harness == "codex" {
-		return d.codexCTORunningLocked()
+		return d.codexCTO.runningLocked()
 	}
-	c := &d.cto
-	if c.cmd == nil {
-		return false
-	}
-	select {
-	case <-c.exited:
-		return false
-	default:
-		return true
-	}
+	return d.cto.runningLocked()
 }
 
 // stoppedCTOEvents is the part of a stopped CTO's timeline that is not in
@@ -452,7 +428,7 @@ func (d *Daemon) syncOpenCodeCTOSelectionAt(ctx context.Context, gen uint64, bas
 
 func (d *Daemon) openCodeCTOSend(ctx context.Context, text string) (any, error) {
 	c := &d.cto
-	if err := d.startOpenCodeRole(ctx, roleCTO); err != nil {
+	if err := d.startRoleOpenCode(ctx, d.ctoOpenCodeServer()); err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
@@ -627,7 +603,7 @@ func (d *Daemon) openCodeCTOEvents(ctx context.Context, index int) (protocol.CTO
 	if id == "" {
 		return out, nil
 	}
-	if err = d.startOpenCodeRole(ctx, roleCTO); err != nil {
+	if err = d.startRoleOpenCode(ctx, d.ctoOpenCodeServer()); err != nil {
 		return out, err
 	}
 	c.mu.Lock()

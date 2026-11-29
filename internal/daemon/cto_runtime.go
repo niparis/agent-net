@@ -79,40 +79,23 @@ func (d *Daemon) selectedCTOHarness(ctx context.Context) (ctoHarness, error) {
 		// so it does not ask the gate again.
 		return d.prepareCTOHarness(settings)
 	}
-	models, pick, err := d.ctoPickForSettings(ctx, settings)
+	var models []protocol.RoleModel
+	pick, err := d.pickRoleHarness(ctx, roleHarnessMove{
+		LogPrefix: "cto",
+		Current:   settings.Harness,
+		Pick: func(ctx context.Context) (pick protocol.RolePickResult, err error) {
+			models, pick, err = d.ctoPickForSettings(ctx, settings)
+			return pick, err
+		},
+		Save: d.snapshotCTOHarness,
+		Handover: func(ctx context.Context, from, to string) error {
+			return d.ctoHandover(ctx, from, to, false, false)
+		},
+		Switch: d.ctoSwitchConversation,
+		Clear:  d.clearCTOConversation,
+	})
 	if err != nil {
 		return nil, err
-	}
-	if pick.Harness != settings.Harness {
-		// A fallback to another harness saves the timeline and hands over like
-		// an owner switch, with the mechanical layer only: the old model has
-		// just failed (decision 0171). A save or handover that fails is logged,
-		// and the fallback goes on.
-		if err := d.snapshotCTOHarness(ctx, settings.Harness); err != nil {
-			d.Logf("cto.fallback save harness=%s: %v", settings.Harness, err)
-		}
-		if err := d.ctoHandover(ctx, settings.Harness, pick.Harness, false, false); err != nil {
-			d.Logf("cto.handover harness=%s to=%s: %v", settings.Harness, pick.Harness, err)
-		}
-		if !pick.NewConversation {
-			if err := d.ctoSwitchConversation(pick.Harness); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if pick.NewConversation {
-		// The current model failed a locked check. The role falls to its list
-		// with a new conversation; the old one stays in the other harness. On
-		// the same harness the old one is saved first, so it stays in the
-		// timeline. Another harness's was saved when it was left.
-		if pick.Harness == settings.Harness {
-			if err := d.snapshotCTOHarness(ctx, pick.Harness); err != nil {
-				d.Logf("cto.fallback save harness=%s: %v", pick.Harness, err)
-			}
-		}
-		if err := d.clearCTOConversation(pick.Harness); err != nil {
-			return nil, err
-		}
 	}
 	if pick.Harness != settings.Harness || pick.Model != settings.Model || (pick.Harness == "opencode" && pick.Model != settings.OpenCodeModel) {
 		if err := d.saveCTORoleModels(models, pick.Harness, pick.Model); err != nil {
@@ -430,7 +413,7 @@ func (d *Daemon) ctoEnterOnce(ctx context.Context, trigger string) (plan protoco
 			plan.Note = claudeCTORestartNotice
 		}
 	} else {
-		if err = d.startOpenCodeRole(ctx, roleCTO); err != nil {
+		if err = d.startRoleOpenCode(ctx, d.ctoOpenCodeServer()); err != nil {
 			return plan, err
 		}
 		d.cto.mu.Lock()
