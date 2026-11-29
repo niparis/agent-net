@@ -122,6 +122,9 @@ func readAlibabaBL(ctx context.Context, quotaPath string) (protocol.QuotaProvide
 		if line := firstStderrLine(stderr.Bytes()); line != "" {
 			message += ": " + line
 		}
+		if protocol.IsNetworkError(message) {
+			return protocol.QuotaProvider{}, errors.New("Alibaba quota could not be checked because of a network error")
+		}
 		return protocol.QuotaProvider{}, errors.New(message)
 	}
 	return parseBLTokenPlan(raw)

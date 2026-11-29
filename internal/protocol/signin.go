@@ -1,6 +1,9 @@
 package protocol
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // Sign-in asks. An ask of kind sign_in names a machine, a CLI and why its
 // interactive login is needed. The command is never supplied by an agent or a
@@ -62,6 +65,9 @@ func SignInNeeded(provider, errText string) bool {
 	if !ok {
 		return false
 	}
+	if IsNetworkError(errText) {
+		return false
+	}
 	text := strings.ToLower(errText)
 	switch key {
 	case "alibaba":
@@ -69,6 +75,27 @@ func SignInNeeded(provider, errText string) bool {
 			strings.Contains(text, "bl auth login --console")
 	}
 	return false
+}
+
+// IsNetworkError recognizes bl network failures so their login hints cannot
+// turn a failed quota check into a sign-in ask.
+func IsNetworkError(errText string) bool {
+	text := strings.ToLower(errText)
+	for _, marker := range []string{"eai_again", "enotfound", "econnrefused", "etimedout", "network request failed", "dns resolution failed"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	start := strings.Index(errText, "{")
+	if start < 0 {
+		return false
+	}
+	var payload struct {
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	return json.Unmarshal([]byte(errText[start:]), &payload) == nil && payload.Error.Code == 6
 }
 
 // SignInPrepareRequest is the owner action that opens a login on one named
