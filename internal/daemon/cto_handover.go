@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // A harness switch hands the CTO's open work to the new conversation (decision
@@ -56,15 +54,12 @@ func (d *Daemon) ctoHandover(ctx context.Context, from, to string, ownerStarted,
 		return nil
 	}
 	now := d.ctoNowTime()
-	// Nanoseconds keep two handovers in one millisecond apart: a name is never
-	// reused, so no handover is overwritten.
-	name := "handover-" + now.UTC().Format("20060102-150405.000000000")
+	name := handoverNoteName(now)
 	busy, work := d.ctoLocalWork(ctx, from)
 	if busy && ownerStarted {
 		d.Logf("cto.handover: the CTO's %s turn was running when switched to %s; handover is note %s", from, to, name)
 	}
-	head := fmt.Sprintf("Handover from %s to %s at %s UTC.\n\n", from, to, now.UTC().Format("2006-01-02 15:04"))
-	mechanical := head + d.ctoMechanicalHandover(ctx, sid, from, work)
+	mechanical := d.ctoMechanicalHandover(ctx, sid, from, to, now, work)
 	if err := d.writeHandoverNote(ctx, sid, name, from, to, now, mechanical); err != nil {
 		return err
 	}
@@ -182,22 +177,6 @@ func (d *Daemon) detachCTOHarnessLocked(harness, reason string) ctoStop {
 	}
 }
 
-// writeHandoverNote stores the handover under its name. The same name again
-// updates that note, so the second write adds the model layer to the first.
-func (d *Daemon) writeHandoverNote(ctx context.Context, sid, name, from, to string, at time.Time, body string) error {
-	req := protocol.NoteWriteFrame{NoteWriteRequest: protocol.NoteWriteRequest{
-		Name:        name,
-		Description: fmt.Sprintf("Handover from %s to %s at %s UTC", from, to, at.UTC().Format("2006-01-02 15:04")),
-		Body:        body,
-		Scope:       protocol.NoteScopeAgent,
-		Kind:        protocol.StandingKindFact,
-	}, Session: sid}
-	if _, err := d.call(ctx, "note.write", req); err != nil {
-		return fmt.Errorf("write handover note %s: %w", name, oldGateway(err))
-	}
-	return nil
-}
-
 // latestHandoverNote is the name of the newest handover, or "".
 func (d *Daemon) latestHandoverNote() string {
 	if d.st == nil || d.st.db == nil {
@@ -210,19 +189,21 @@ func (d *Daemon) latestHandoverNote() string {
 	return name
 }
 
-// ctoMechanicalHandover is the layer agent-net writes without a model. Each
-// gateway read that fails is written as a line, so one failure never drops the
-// whole note.
-func (d *Daemon) ctoMechanicalHandover(ctx context.Context, sid, from, work string) string {
+// ctoMechanicalHandover is the layer agent-net writes without a model, via the
+// shared mechanical handover builder in role_handover.go.
+func (d *Daemon) ctoMechanicalHandover(ctx context.Context, sid, from, to string, at time.Time, work string) string {
+	return d.buildMechanicalHandover(ctx, sid, from, mechanicalHandoverOptions{
+		Header:       fmt.Sprintf("Handover from %s to %s at %s UTC.", from, to, at.UTC().Format("2006-01-02 15:04")),
+		WorkersTitle: "Workers the CTO started that are not done",
+		ChangesTitle: "Changes the CTO started that are not done",
+		LocalWork:    work,
+		WorkNote:     "agent-net sees a busy OpenCode or Codex turn and the Claude job state only; subagents, background shells and monitors are not visible to it.",
+		Extra:        d.ctoOwnerMessagesSection(),
+	})
+}
+
+func (d *Daemon) ctoOwnerMessagesSection() string {
 	var b strings.Builder
-	workers, err := d.handoverWorkers(ctx, sid)
-	writeHandoverSection(&b, "Workers the CTO started that are not done", workers, err)
-
-	changes, err := d.handoverChanges(ctx, sid)
-	writeHandoverSection(&b, "Changes the CTO started that are not done", changes, err)
-
-	fmt.Fprintf(&b, "Harness-local work (%s): %s. agent-net sees a busy OpenCode or Codex turn and the Claude job state only; subagents, background shells and monitors are not visible to it.\n\n", from, work)
-
 	b.WriteString("Owner's last messages, verbatim, oldest first:\n")
 	msgs, err := d.ctoOwnerMessages(ctoHandoverOwnerMessages)
 	if err != nil {
@@ -235,47 +216,6 @@ func (d *Daemon) ctoMechanicalHandover(ctx context.Context, sid, from, work stri
 		b.WriteString("- none recorded\n")
 	}
 	return b.String()
-}
-
-// writeHandoverSection writes one titled list. A read error takes the place of
-// the list.
-func writeHandoverSection(b *strings.Builder, title string, lines []string, err error) {
-	fmt.Fprintf(b, "%s (%d):\n", title, len(lines))
-	if err != nil {
-		fmt.Fprintf(b, "- could not read it: %v\n", err)
-	}
-	for _, line := range lines {
-		fmt.Fprintf(b, "- %s\n", line)
-	}
-	b.WriteString("\n")
-}
-
-// handoverWorkers lists the workers the CTO started that are still online.
-func (d *Daemon) handoverWorkers(ctx context.Context, sid string) ([]string, error) {
-	res, err := d.workersView(ctx, protocol.WorkersQuery{})
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, w := range res.Workers {
-		if w.Owner == sid && w.Online {
-			out = append(out, fmt.Sprintf("%s %s (%s, %s)", w.SessionID, firstLineOf(w.Title), w.Project, w.Status))
-		}
-	}
-	return out, nil
-}
-
-// handoverChanges lists the changes the CTO submitted that are open or merged.
-func (d *Daemon) handoverChanges(ctx context.Context, sid string) ([]string, error) {
-	res, err := d.changesFind(ctx, sid, protocol.ChangesFindArgs{Caller: protocol.ChangesCallerMe})
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, v := range res.Items {
-		out = append(out, fmt.Sprintf("%s %s (%s, %s)", v.Change.ID, firstLineOf(v.Change.Title), v.Change.Project, v.Change.State))
-	}
-	return out, nil
 }
 
 // ctoOwnerMsg is one message the owner sent to the CTO.
@@ -455,12 +395,6 @@ func ctoAssistantText(raw json.RawMessage) (string, bool) {
 	}
 	text = strings.TrimSpace(text)
 	return text, text != ""
-}
-
-// firstLineOf is the first line of a text, trimmed, for one line of a note.
-func firstLineOf(text string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	return strings.TrimSpace(line)
 }
 
 // isCTOHandoverRequest says whether a user message is the handover request.

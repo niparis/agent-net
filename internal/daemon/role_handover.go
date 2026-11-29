@@ -150,6 +150,13 @@ func (d *Daemon) roleConversationFreshness(sessionID, harness string) (native st
 	return native, age >= 0 && age <= int64(roleConversationFresh), nil
 }
 
+// handoverNoteName formats a unique gateway note name for a handover at at.
+// Nanoseconds keep two handovers in one millisecond apart so no handover is
+// overwritten.
+func handoverNoteName(at time.Time) string {
+	return "handover-" + at.UTC().Format("20060102-150405.000000000")
+}
+
 // roleHandover writes a mechanical handover note for a managed role switching
 // from one harness to another, then checks or prunes the target harness row in
 // session_conversations.
@@ -161,7 +168,7 @@ func (d *Daemon) roleHandover(ctx context.Context, req roleHandoverRequest) (rol
 		return roleHandoverResult{}, errors.New("role handover requires source and target harnesses")
 	}
 	now := d.ctoNowTime()
-	name := "handover-" + now.UTC().Format("20060102-150405.000000000")
+	name := handoverNoteName(now)
 	body := d.roleMechanicalHandover(ctx, req, now)
 	if err := d.writeRoleHandoverNote(ctx, req.SessionID, name, req.From, req.To, now, body); err != nil {
 		return roleHandoverResult{}, err
@@ -175,6 +182,22 @@ func (d *Daemon) roleHandover(ctx context.Context, req roleHandoverRequest) (rol
 		NativeID: nativeID,
 		Resumed:  resumed,
 	}, nil
+}
+
+// writeHandoverNote stores the handover under its name. The same name again
+// updates that note, so the second write adds the model layer to the first.
+func (d *Daemon) writeHandoverNote(ctx context.Context, sid, name, from, to string, at time.Time, body string) error {
+	req := protocol.NoteWriteFrame{NoteWriteRequest: protocol.NoteWriteRequest{
+		Name:        name,
+		Description: fmt.Sprintf("Handover from %s to %s at %s UTC", from, to, at.UTC().Format("2006-01-02 15:04")),
+		Body:        body,
+		Scope:       protocol.NoteScopeAgent,
+		Kind:        protocol.StandingKindFact,
+	}, Session: sid}
+	if _, err := d.call(ctx, "note.write", req); err != nil {
+		return fmt.Errorf("write handover note %s: %w", name, oldGateway(err))
+	}
+	return nil
 }
 
 // writeRoleHandoverNote stores a role's handover note in agent scope when the
@@ -198,6 +221,56 @@ func (d *Daemon) writeRoleHandoverNote(ctx context.Context, sid, name, from, to 
 	return nil
 }
 
+// mechanicalHandoverOptions configures the shared deterministic handover body
+// rendered for both generic role switches and CTO switches.
+type mechanicalHandoverOptions struct {
+	Header       string
+	WorkersTitle string
+	ChangesTitle string
+	LocalWork    string
+	WorkNote     string
+	Extra        string
+}
+
+// buildMechanicalHandover builds the deterministic handover layer from gateway
+// reads and caller-supplied harness state. Each read failure degrades to a line
+// so one error never drops the whole note.
+func (d *Daemon) buildMechanicalHandover(ctx context.Context, sid, from string, opts mechanicalHandoverOptions) string {
+	var b strings.Builder
+	if opts.Header != "" {
+		b.WriteString(opts.Header)
+		b.WriteString("\n\n")
+	}
+	workersTitle := opts.WorkersTitle
+	if workersTitle == "" {
+		workersTitle = "Workers started that are not done"
+	}
+	changesTitle := opts.ChangesTitle
+	if changesTitle == "" {
+		changesTitle = "Changes submitted that are not done"
+	}
+	workers, err := d.handoverWorkers(ctx, sid)
+	writeHandoverSection(&b, workersTitle, workers, err)
+
+	changes, err := d.handoverChanges(ctx, sid)
+	writeHandoverSection(&b, changesTitle, changes, err)
+
+	work := strings.TrimSpace(opts.LocalWork)
+	if work == "" {
+		work = "none reported"
+	}
+	if opts.WorkNote != "" {
+		fmt.Fprintf(&b, "Harness-local work (%s): %s. %s\n", from, work, opts.WorkNote)
+	} else {
+		fmt.Fprintf(&b, "Harness-local work (%s): %s.\n", from, work)
+	}
+	if opts.Extra != "" {
+		b.WriteString("\n")
+		b.WriteString(opts.Extra)
+	}
+	return b.String()
+}
+
 // roleMechanicalHandover builds the deterministic handover body from gateway
 // reads and caller-supplied harness state. Each read failure degrades to a line
 // so one error never blocks the switch.
@@ -206,25 +279,60 @@ func (d *Daemon) roleMechanicalHandover(ctx context.Context, req roleHandoverReq
 	if strings.TrimSpace(label) == "" || label == "the " {
 		label = "role session"
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Handover for %s from %s to %s at %s UTC.\n\n", label, req.From, req.To, at.UTC().Format("2006-01-02 15:04"))
-
-	workers, err := d.handoverWorkers(ctx, req.SessionID)
-	writeHandoverSection(&b, "Workers started that are not done", workers, err)
-
-	changes, err := d.handoverChanges(ctx, req.SessionID)
-	writeHandoverSection(&b, "Changes submitted that are not done", changes, err)
-
-	work := strings.TrimSpace(req.LocalWork)
-	if work == "" {
-		work = "none reported"
+	extra := ""
+	if trimmed := strings.TrimSpace(req.Extra); trimmed != "" {
+		extra = trimmed + "\n"
 	}
-	fmt.Fprintf(&b, "Harness-local work (%s): %s.\n", req.From, work)
+	return d.buildMechanicalHandover(ctx, req.SessionID, req.From, mechanicalHandoverOptions{
+		Header:    fmt.Sprintf("Handover for %s from %s to %s at %s UTC.", label, req.From, req.To, at.UTC().Format("2006-01-02 15:04")),
+		LocalWork: req.LocalWork,
+		Extra:     extra,
+	})
+}
 
-	if extra := strings.TrimSpace(req.Extra); extra != "" {
-		b.WriteString("\n")
-		b.WriteString(extra)
-		b.WriteString("\n")
+// writeHandoverSection writes one titled list. A read error takes the place of
+// the list.
+func writeHandoverSection(b *strings.Builder, title string, lines []string, err error) {
+	fmt.Fprintf(b, "%s (%d):\n", title, len(lines))
+	if err != nil {
+		fmt.Fprintf(b, "- could not read it: %v\n", err)
 	}
-	return b.String()
+	for _, line := range lines {
+		fmt.Fprintf(b, "- %s\n", line)
+	}
+	b.WriteString("\n")
+}
+
+// handoverWorkers lists the workers started by sid that are still online.
+func (d *Daemon) handoverWorkers(ctx context.Context, sid string) ([]string, error) {
+	res, err := d.workersView(ctx, protocol.WorkersQuery{})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, w := range res.Workers {
+		if w.Owner == sid && w.Online {
+			out = append(out, fmt.Sprintf("%s %s (%s, %s)", w.SessionID, firstLineOf(w.Title), w.Project, w.Status))
+		}
+	}
+	return out, nil
+}
+
+// handoverChanges lists the changes submitted by sid that are open or merged.
+func (d *Daemon) handoverChanges(ctx context.Context, sid string) ([]string, error) {
+	res, err := d.changesFind(ctx, sid, protocol.ChangesFindArgs{Caller: protocol.ChangesCallerMe})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, v := range res.Items {
+		out = append(out, fmt.Sprintf("%s %s (%s, %s)", v.Change.ID, firstLineOf(v.Change.Title), v.Change.Project, v.Change.State))
+	}
+	return out, nil
+}
+
+// firstLineOf is the first line of a text, trimmed, for one line of a note.
+func firstLineOf(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	return strings.TrimSpace(line)
 }

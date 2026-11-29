@@ -79,24 +79,7 @@ func (d *Daemon) selectedCTOHarness(ctx context.Context) (ctoHarness, error) {
 		// so it does not ask the gate again.
 		return d.prepareCTOHarness(settings)
 	}
-	models, err := d.ctoRoleModels(ctx)
-	if err != nil {
-		return nil, err
-	}
-	opencodeID, err := d.ctoSession()
-	if err != nil {
-		return nil, err
-	}
-	claudeID, err := d.claudeCTOSession()
-	if err != nil {
-		return nil, err
-	}
-	codexID, err := d.ctoConversation("codex")
-	if err != nil {
-		return nil, err
-	}
-	current := protocol.RoleModel{Harness: settings.Harness, Model: settings.Model}
-	pick, err := d.ctoPick(ctx, models, current, opencodeID != "" || claudeID != "" || codexID != "")
+	models, pick, err := d.ctoPickForSettings(ctx, settings)
 	if err != nil {
 		return nil, err
 	}
