@@ -3,20 +3,17 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"os"
 	"path/filepath"
 	"time"
 
-	"github.com/niparis/agent-net/internal/claudetrust"
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
-// The chief of staff starts through the ordinary session start (decision
-// 0171, phase 2). Nothing here is special to a harness: the model list is the
-// chief.model setting, the gate is the one of decision 0162, and the started
-// session is pinned with chief_set like a hand-started one.
+// The chief of staff starts through the shared role session engine (decisions
+// 0171 phase 2 and 0203). Nothing here is special to a harness: the model list
+// is the chief.model setting, the gate is the one of decision 0162, and the
+// started session is pinned with chief_set like a hand-started one.
 
 // chiefFirstMessage is what a started chief reads first.
 const chiefFirstMessage = `You are the owner's chief of staff, started by agent-net. Your memory is your gateway notes: save one with agent_note_write and read them with agent_notes_find. Read your notes first, then handle messages that arrive for you.`
@@ -59,28 +56,48 @@ func (d *Daemon) chiefStatus(ctx context.Context) (protocol.ChiefStatus, error) 
 	return st, json.Unmarshal(raw, &st)
 }
 
+// chiefRoleSpec declares the chief of staff on the shared role session engine
+// (decision 0203). Only the machine that holds the CTO's identity runs its
+// loop, so two machines never start two chiefs.
+func (d *Daemon) chiefRoleSpec() roleSpec {
+	return roleSpec{
+		Name:         protocol.RoleChief,
+		MCPProfile:   toolcatalog.RoleAgent,
+		Folder:       d.chiefFolder,
+		FirstMessage: chiefFirstMessage,
+		LoopEvery:    chiefLoopEvery,
+		RetryAfter:   chiefStartRetry,
+		ShouldRun:    func() bool { return d.ctoSessionID() != "" },
+		Starting:     &d.chiefStarting,
+		Status: func(ctx context.Context) (roleStatus, error) {
+			st, err := d.chiefStatus(ctx)
+			if err != nil {
+				return roleStatus{}, err
+			}
+			return roleStatus{
+				SessionID: st.SessionID,
+				Online:    st.Online,
+				Cleared:   st.ClearedAt != 0,
+			}, nil
+		},
+		ConfigureStart: func(req *protocol.SessionStartRequest, _ protocol.RolePickResult) {
+			req.Chief = true
+		},
+		Pin: func(ctx context.Context, sessionID string) error {
+			_, err := d.call(ctx, "chief.set", struct {
+				protocol.ChiefSetRequest
+				By string `json:"by"`
+			}{protocol.ChiefSetRequest{SessionID: sessionID}, "owner"})
+			return err
+		},
+	}
+}
+
 // chiefLoop starts a chief when there is none that can run. Only the machine
 // that holds the CTO's identity runs it, so two machines never start two
 // chiefs. A failed start is tried again after chiefStartRetry.
 func (d *Daemon) chiefLoop(ctx context.Context) {
-	ticker := time.NewTicker(chiefLoopEvery)
-	defer ticker.Stop()
-	var failedAt time.Time
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		if d.ctoSessionID() == "" || (!failedAt.IsZero() && time.Since(failedAt) < chiefStartRetry) {
-			continue
-		}
-		failedAt = time.Time{}
-		if err := d.ensureChief(ctx); err != nil {
-			failedAt = time.Now()
-			d.Logf("chief.start failed: %v", err)
-		}
-	}
+	d.runRoleLoop(ctx, d.chiefRoleSpec())
 }
 
 // ensureChief starts the chief when no chief is pinned, or when the pinned
@@ -89,83 +106,5 @@ func (d *Daemon) chiefLoop(ctx context.Context) {
 // starts on the first usable entry of chief.model, through the gate, and pins
 // the session it started.
 func (d *Daemon) ensureChief(ctx context.Context) error {
-	if !d.chiefStarting.CompareAndSwap(false, true) {
-		return nil
-	}
-	defer d.chiefStarting.Store(false)
-	st, err := d.chiefStatus(ctx)
-	if err != nil {
-		return err
-	}
-	if st.SessionID == "" && st.ClearedAt != 0 {
-		// The owner or the CTO cleared the chief on purpose. Only naming a
-		// chief or changing chief.model ends that.
-		return nil
-	}
-	if st.SessionID != "" {
-		if st.Online {
-			return nil
-		}
-		if a, err := d.agentView(ctx, st.SessionID); err == nil && protocol.WakeHarness(a.Harness) {
-			return nil
-		}
-	}
-	pick, err := d.pickRoleOnMachine(ctx, protocol.RoleChief, d.cfg.NodeID, nil, protocol.RoleModel{}, false)
-	if err != nil {
-		return fmt.Errorf("chief model: %w", err)
-	}
-	dir := d.chiefFolder()
-	if _, err := os.Stat(dir); err == nil && pick.Harness == "claude" {
-		// A folder agent-net made before is trusted for Claude only when the
-		// first chief ran on Claude. Trusting it again is safe: it is ours.
-		if err := claudetrust.Set(dir); err != nil {
-			return fmt.Errorf("trust the chief folder: %w", err)
-		}
-	}
-	started, err := d.sessionStart(ctx, protocol.SessionStartRequest{
-		Chief: true, Path: dir, Create: true, NodeID: d.cfg.NodeID,
-		Harness: pick.Harness, Model: pick.Model, FirstMessage: chiefFirstMessage,
-	})
-	if err != nil {
-		return err
-	}
-	if started, err = d.waitStarted(ctx, started); err != nil {
-		return err
-	}
-	if _, err := d.call(ctx, "chief.set", struct {
-		protocol.ChiefSetRequest
-		By string `json:"by"`
-	}{protocol.ChiefSetRequest{SessionID: started.SessionID}, "owner"}); err != nil {
-		return fmt.Errorf("pin the chief: %w", err)
-	}
-	d.Logf("chief.start harness=%s model=%s session=%s", pick.Harness, pick.Model, started.SessionID)
-	return nil
-}
-
-// waitStarted follows a local start until it has a session ID or has failed.
-func (d *Daemon) waitStarted(ctx context.Context, r protocol.StartedSession) (protocol.StartedSession, error) {
-	ctx, cancel := context.WithTimeout(ctx, d.workerSettings("").StartTimeout)
-	defer cancel()
-	ticker := time.NewTicker(50 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		switch {
-		case r.Status == "failed":
-			return r, errors.New("the chief did not start: " + r.Error)
-		case r.Status == "needs_trust" || r.Status == "needs_create":
-			return r, errors.New("the chief did not start: " + r.Status)
-		case r.Status == "started" && r.SessionID != "":
-			return r, nil
-		}
-		select {
-		case <-ctx.Done():
-			return r, fmt.Errorf("the chief did not register: %w", ctx.Err())
-		case <-ticker.C:
-		}
-		next, err := d.sessionStartGetLocal(r.ID)
-		if err != nil {
-			return r, err
-		}
-		r = next
-	}
+	return d.ensureRoleSession(ctx, d.chiefRoleSpec())
 }
