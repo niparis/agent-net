@@ -179,10 +179,7 @@ func (d *Daemon) ctoConfigData(config string) ([]byte, error) {
 		d.log.Printf("CTO OpenCode config: %v; using private defaults", configErr)
 		ownerConfig = make(map[string]any)
 	}
-	ownerConfig["agents"] = map[string]any{
-		"cto": map[string]any{"mode": "primary", "description": "The owner's CTO", "system": ctoBrief, "permissions": ctoPermissions()},
-	}
-	ownerConfig["mcp"] = map[string]any{"servers": map[string]any{"agent-net-cto": map[string]any{"type": "local", "command": []string{d.cfg.Exe, "cto-mcp"}, "environment": map[string]string{"AGENT_NET_SOCKET": d.cfg.SocketPath}}}}
+	d.applyOpenCodeRoleConfig(d.ctoOpenCodeRoleSpec(), ownerConfig)
 	return json.Marshal(ownerConfig)
 }
 
@@ -286,7 +283,12 @@ func (d *Daemon) createCTO(ctx context.Context, gen uint64, base, password, vers
 	if !ok || provider == "" || id == "" {
 		return "", fmt.Errorf("invalid OpenCode model %q", model)
 	}
-	body, err := d.ctoOpAt(ctx, base, password, version, identity, opencodeapi.CreateSession, "", "", map[string]any{"title": "agent-net CTO", "agent": "cto", "model": map[string]string{"providerID": provider, "id": id}})
+	spec := d.ctoOpenCodeRoleSpec()
+	body, err := d.ctoOpAt(ctx, base, password, version, identity, opencodeapi.CreateSession, "", "", map[string]any{
+		"title": "agent-net CTO",
+		"agent": openCodeRoleAgentName(spec.MCPProfile, spec.Name),
+		"model": map[string]string{"providerID": provider, "id": id},
+	})
 	if err != nil {
 		return "", err
 	}

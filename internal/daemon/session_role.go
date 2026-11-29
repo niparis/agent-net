@@ -297,7 +297,11 @@ func (d *Daemon) startOpenCodeRole(ctx context.Context, role sessionRole) error 
 	if err != nil {
 		return err
 	}
+	spec := d.ctoOpenCodeRoleSpec()
 	dir := filepath.Join(d.cfg.StateDir, string(role))
+	if role == roleCTO && spec.Folder != nil {
+		dir = spec.Folder()
+	}
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -323,7 +327,7 @@ func (d *Daemon) startOpenCodeRole(ctx context.Context, role sessionRole) error 
 	// The role's node takes its skills in its per-process config (decision
 	// 0169, task 4), which adds to the file above. A set that could not be
 	// built leaves the process config empty.
-	skillsConfig := d.openCodeSkillsConfig(ctx, skillNode{Agent: "cto"}, "")
+	skillsConfig := d.openCodeSkillsConfig(ctx, skillNode{Agent: openCodeRoleAgentName(spec.MCPProfile, string(role))}, "")
 	pass := protocol.NewToken()
 	logf, err := os.OpenFile(filepath.Join(dir, "opencode.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {

@@ -110,10 +110,12 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 	request := map[string]any{"title": r.Project, "location": map[string]string{"directory": r.Path}}
 	unattended := r.FullPower || r.Type == "chief" || r.Type == "merger"
 	if !resume && unattended {
-		request["permissions"] = []ctoPermission{{Action: "*", Resource: "*", Effect: "allow"}}
+		request["permissions"] = openCodeUnattendedPermissions()
 	}
-	if !resume && r.MCPProfile == string(toolcatalog.RoleCTO) {
-		request["agent"] = string(toolcatalog.RoleCTO)
+	if !resume {
+		if agent := openCodeRoleAgentName(toolcatalog.Role(r.MCPProfile), ""); agent != "" {
+			request["agent"] = agent
+		}
 	}
 	if !resume {
 		if extra := roleInstructionsBlock(r.InitialPrompt, r.RoleSkills); extra != "" {
@@ -181,7 +183,7 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 	}
 	if !resume && unattended {
 		rules := created.Data.Permissions
-		if len(rules) != 1 || rules[0] != (ctoPermission{Action: "*", Resource: "*", Effect: "allow"}) {
+		if len(rules) != 1 || rules[0] != openCodeAllowAllRule {
 			return protocol.StartedSession{}, errors.New("OpenCode did not confirm the unattended role's permissions")
 		}
 	}
@@ -347,7 +349,7 @@ func ensureOpenCodeRolePermissions(api opencodeAPI, routes opencodeapi.Routes, i
 	if json.Unmarshal(body, &session) != nil {
 		return errors.New("OpenCode answered without the role's permissions")
 	}
-	rule := ctoPermission{Action: "*", Resource: "*", Effect: "allow"}
+	rule := openCodeAllowAllRule
 	rules := session.Data.Permissions
 	if len(rules) > 0 && rules[len(rules)-1] == rule {
 		return nil
@@ -374,4 +376,81 @@ func ensureOpenCodeRolePermissions(api opencodeAPI, routes opencodeapi.Routes, i
 		return errors.New("OpenCode did not confirm the unattended role's permissions")
 	}
 	return nil
+}
+
+// Shared OpenCode role launch helpers (decision 0203). Both the owner's shared
+// OpenCode service (startOwnerOpenCode) and a role's private OpenCode server
+// (ctoConfigData / startOpenCodeRole) take their agent name, permissions and
+// CTO MCP server definition from here.
+
+const ctoOpenCodeMCPName = "agent-net-cto"
+
+var openCodeAllowAllRule = ctoPermission{Action: "*", Resource: "*", Effect: "allow"}
+
+// openCodeUnattendedPermissions is the session-level allow-all rule for
+// unattended roles on the owner's shared OpenCode service.
+func openCodeUnattendedPermissions() []ctoPermission {
+	return []ctoPermission{openCodeAllowAllRule}
+}
+
+// openCodeRoleAgentName returns the OpenCode agent name for a role's MCP
+// profile, falling back to roleName for private role servers.
+func openCodeRoleAgentName(profile toolcatalog.Role, roleName string) string {
+	if profile == toolcatalog.RoleCTO {
+		return string(toolcatalog.RoleCTO)
+	}
+	return roleName
+}
+
+// openCodeRoleAgentPermissions returns the agent-level OpenCode permission
+// rules for a private role server. The CTO profile keeps OpenCode's built-in
+// defaults while allowing its private MCP namespace and .env reads (decision
+// 0171); other full-power roles allow all actions.
+func openCodeRoleAgentPermissions(profile toolcatalog.Role, fullPower bool) []ctoPermission {
+	if profile == toolcatalog.RoleCTO {
+		return ctoPermissions()
+	}
+	if fullPower {
+		return openCodeUnattendedPermissions()
+	}
+	return nil
+}
+
+// ctoProfileOpenCodeMCP is the local MCP server definition for the CTO profile
+// in OpenCode.
+func (d *Daemon) ctoProfileOpenCodeMCP() map[string]any {
+	return map[string]any{
+		"type":        "local",
+		"command":     []string{d.cfg.Exe, "cto-mcp"},
+		"environment": map[string]string{"AGENT_NET_SOCKET": d.cfg.SocketPath},
+	}
+}
+
+// applyOpenCodeRoleConfig writes a roleSpec's OpenCode agent definition and
+// MCP server into a private OpenCode server config map.
+func (d *Daemon) applyOpenCodeRoleConfig(spec roleSpec, cfg map[string]any) {
+	if agentName := openCodeRoleAgentName(spec.MCPProfile, spec.Name); agentName != "" {
+		desc := "The owner's " + spec.Name
+		if spec.MCPProfile == toolcatalog.RoleCTO {
+			desc = "The owner's CTO"
+		}
+		agent := map[string]any{
+			"mode":        "primary",
+			"description": desc,
+		}
+		if system := roleInstructionsBlock(spec.InitialPrompt, spec.Skills); system != "" {
+			agent["system"] = system
+		}
+		if perms := openCodeRoleAgentPermissions(spec.MCPProfile, spec.FullPower); len(perms) > 0 {
+			agent["permissions"] = perms
+		}
+		cfg["agents"] = map[string]any{agentName: agent}
+	}
+	if spec.MCPProfile == toolcatalog.RoleCTO {
+		cfg["mcp"] = map[string]any{
+			"servers": map[string]any{
+				ctoOpenCodeMCPName: d.ctoProfileOpenCodeMCP(),
+			},
+		}
+	}
 }

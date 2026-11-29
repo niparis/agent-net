@@ -151,6 +151,86 @@ func testCTOHandoverTwoSwitchesKeepTwoNotes(t *testing.T) {
 	}
 }
 
+// CTO handover and generic role handover share the note naming and mechanical
+// rendering helpers in role_handover.go while keeping CTO's exact format and
+// owner-messages section intact.
+func TestCTOHandoverAndRoleHandoverShareMechanicalPath(t *testing.T) {
+	g, n, _ := handoverTestCTO(t)
+	now := time.Date(2026, 11, 29, 14, 30, 0, 123456789, time.UTC)
+	n.d.ctoNow = func() time.Time { return now }
+
+	if got := handoverNoteName(now); got != "handover-20261129-143000.123456789" {
+		t.Fatalf("handoverNoteName = %q", got)
+	}
+	if err := n.d.recordCTOOwnerMessage("deploy after green CI"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := n.d.ctoHandover(ctx, "opencode", "claude", false, false); err != nil {
+		t.Fatal(err)
+	}
+	ctoNoteName := n.d.latestHandoverNote()
+	if ctoNoteName != handoverNoteName(now) {
+		t.Fatalf("CTO handover note name = %q, want %q", ctoNoteName, handoverNoteName(now))
+	}
+	ctoBody := handoverNotes(t, n.d)[ctoNoteName]
+	for _, want := range []string{
+		"Handover from opencode to claude at 2026-11-29 14:30 UTC.\n\n",
+		"Workers the CTO started that are not done (0):",
+		"Changes the CTO started that are not done (0):",
+		"Harness-local work (opencode): no OpenCode server running. agent-net sees a busy OpenCode or Codex turn and the Claude job state only; subagents, background shells and monitors are not visible to it.",
+		"Owner's last messages, verbatim, oldest first:",
+		"deploy after green CI",
+	} {
+		if !strings.Contains(ctoBody, want) {
+			t.Fatalf("CTO handover lacks %q:\n%s", want, ctoBody)
+		}
+	}
+
+	// Generic role handover uses the same shared mechanical path with its own header.
+	roleNow := now.Add(time.Second)
+	n.d.ctoNow = func() time.Time { return roleNow }
+	roleSID, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{
+		Harness:  "claude",
+		NativeID: "native-chief-shared",
+		Cwd:      "/w/chief",
+		Repo:     protocol.RepoInfo{Project: "chief"},
+		Name:     "chief",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := n.d.roleHandover(ctx, roleHandoverRequest{
+		Spec:      n.d.chiefRoleSpec(),
+		SessionID: roleSID,
+		From:      "claude",
+		To:        "opencode",
+		LocalWork: "idle",
+		Extra:     "Pending note for chief.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.NoteName != handoverNoteName(roleNow) {
+		t.Fatalf("role handover note name = %q, want %q", res.NoteName, handoverNoteName(roleNow))
+	}
+	found, err := g.gw.Store().FindNotes(roleSID, protocol.NotesFindRequest{Name: res.NoteName})
+	if err != nil || len(found.Notes) != 1 {
+		t.Fatalf("FindNotes(%s) = %d, err=%v", res.NoteName, len(found.Notes), err)
+	}
+	for _, want := range []string{
+		"Handover for the chief from claude to opencode at 2026-11-29 14:30 UTC.\n\n",
+		"Workers started that are not done (0):",
+		"Changes submitted that are not done (0):",
+		"Harness-local work (claude): idle.",
+		"Pending note for chief.",
+	} {
+		if !strings.Contains(found.Notes[0].Body, want) {
+			t.Fatalf("role handover lacks %q:\n%s", want, found.Notes[0].Body)
+		}
+	}
+}
+
 // An owner switch during a busy OpenCode turn sends the owner one notice before
 // the turn stops. The busy turn skips the model layer, because it cannot answer.
 func TestCTOHandoverOwnerNoticeBeforeStoppingBusyTurn(t *testing.T) {

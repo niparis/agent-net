@@ -125,3 +125,74 @@ func TestCTOConfigHasFullTools(t *testing.T) {
 		}
 	}
 }
+
+// CTO OpenCode private server config (ctoConfigData) and shared OpenCode role
+// launch helpers derive the agent name, permissions, system prompt and CTO MCP
+// server from roleSpec without duplicating config.
+func TestCTOOpenCodeConfigMatchesSharedRoleHelpers(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("OPENCODE_CONFIG", "")
+	d := &Daemon{
+		cfg: Config{Exe: "/bin/agent-net", SocketPath: "/run/agent-net.sock", StateDir: t.TempDir()},
+		log: log.New(&bytes.Buffer{}, "", 0),
+	}
+	spec := d.ctoOpenCodeRoleSpec()
+	agentName := openCodeRoleAgentName(spec.MCPProfile, spec.Name)
+	if agentName != "cto" {
+		t.Fatalf("openCodeRoleAgentName = %q, want cto", agentName)
+	}
+	raw, err := d.ctoConfigData(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Agents map[string]struct {
+			Mode        string          `json:"mode"`
+			Description string          `json:"description"`
+			System      string          `json:"system"`
+			Permissions []ctoPermission `json:"permissions"`
+		} `json:"agents"`
+		MCP struct {
+			Servers map[string]struct {
+				Type        string            `json:"type"`
+				Command     []string          `json:"command"`
+				Environment map[string]string `json:"environment"`
+			} `json:"servers"`
+		} `json:"mcp"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	agent, ok := cfg.Agents[agentName]
+	if !ok {
+		t.Fatalf("missing agent %q in %s", agentName, raw)
+	}
+	if agent.Mode != "primary" || agent.System != roleInstructionsBlock(spec.InitialPrompt, spec.Skills) {
+		t.Fatalf("agent mode/system mismatch: mode=%q system_len=%d", agent.Mode, len(agent.System))
+	}
+	wantPerms := openCodeRoleAgentPermissions(spec.MCPProfile, spec.FullPower)
+	if len(agent.Permissions) != len(wantPerms) {
+		t.Fatalf("permissions = %+v, want %+v", agent.Permissions, wantPerms)
+	}
+	for i := range wantPerms {
+		if agent.Permissions[i] != wantPerms[i] {
+			t.Errorf("permission[%d] = %+v, want %+v", i, agent.Permissions[i], wantPerms[i])
+		}
+	}
+	wantMCP := d.ctoProfileOpenCodeMCP()
+	gotMCP, ok := cfg.MCP.Servers[ctoOpenCodeMCPName]
+	if !ok {
+		t.Fatalf("missing MCP server %q in %s", ctoOpenCodeMCPName, raw)
+	}
+	wantCmd := wantMCP["command"].([]string)
+	wantEnv := wantMCP["environment"].(map[string]string)
+	if gotMCP.Type != wantMCP["type"] || len(gotMCP.Command) != len(wantCmd) || gotMCP.Command[0] != wantCmd[0] || gotMCP.Command[1] != wantCmd[1] || gotMCP.Environment["AGENT_NET_SOCKET"] != wantEnv["AGENT_NET_SOCKET"] {
+		t.Fatalf("mcp server = %+v, want %+v", gotMCP, wantMCP)
+	}
+	// A non-CTO full-power role derives the same allow-all rule as startOwnerOpenCode.
+	unattended := openCodeUnattendedPermissions()
+	otherFullPower := openCodeRoleAgentPermissions("agent", true)
+	if len(unattended) != 1 || len(otherFullPower) != 1 || unattended[0] != otherFullPower[0] || unattended[0] != (ctoPermission{Action: "*", Resource: "*", Effect: "allow"}) {
+		t.Fatalf("unattended=%+v otherFullPower=%+v", unattended, otherFullPower)
+	}
+}

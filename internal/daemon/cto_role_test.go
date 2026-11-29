@@ -130,3 +130,50 @@ func TestOpenCodeCTOUsesPickerModel(t *testing.T) {
 		t.Fatalf("model = %q, error = %v; want picker model fake/picked", model, err)
 	}
 }
+
+// ctoRoleSpec(ctx).Pick passes the CTO's actual current model and resume flag
+// to the 0162 gate, matching selectedCTOHarness.
+func TestCTORoleSpecPickUsesCurrentModelAndResume(t *testing.T) {
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	g := startGateway(t, t.TempDir(), "")
+	var gotReq protocol.RolePickRequest
+	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) {
+		c.testGatewayCall = func(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			if typ != "worker.role.pick" {
+				return nil, false, nil
+			}
+			gotReq, _ = params.(protocol.RolePickRequest)
+			raw, err := json.Marshal(protocol.RolePickResult{Harness: "claude", Provider: "anthropic", Model: "opus"})
+			return raw, true, err
+		}
+	}})
+	cli := cliClient(t, n)
+	models := []protocol.RoleModel{{Harness: "claude", Provider: "anthropic", Model: "opus"}}
+	cli.mustCall(protocol.OpCTOSettings, protocol.CTOSettingsRequest{Models: &models})
+
+	ctx := context.Background()
+	// Without any stored CTO conversation, resume must be false and current must match settings.
+	if _, err := n.d.ctoRoleSpec(ctx).Pick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if gotReq.Current.Harness != "claude" || gotReq.Current.Model != "opus" {
+		t.Fatalf("Pick current = %+v, want claude/opus", gotReq.Current)
+	}
+	if gotReq.Resume {
+		t.Fatalf("Pick resume = true with no stored CTO conversation, want false")
+	}
+
+	// Once a CTO conversation is stored, resume must be true.
+	if err := n.d.setCTOConversation("claude", "conv-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.d.ctoRoleSpec(ctx).Pick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if gotReq.Current.Harness != "claude" || gotReq.Current.Model != "opus" {
+		t.Fatalf("Pick current with conversation = %+v, want claude/opus", gotReq.Current)
+	}
+	if !gotReq.Resume {
+		t.Fatalf("Pick resume = false with stored CTO conversation, want true")
+	}
+}

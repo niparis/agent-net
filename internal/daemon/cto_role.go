@@ -163,12 +163,36 @@ func (d *Daemon) ctoPick(ctx context.Context, models []protocol.RoleModel, curre
 	return d.pickRoleOnMachine(ctx, protocol.RoleCTO, "", models, current, resume)
 }
 
-// ctoRoleSpec declares the CTO as a composable role (decision 0203): full
-// power (decision 0157), the cto MCP profile, its brief and start block, and
-// auto memory off, since its memory is gateway notes the owner sees in the TUI
-// (owner decision 2026-11-13). The prompt reads the gateway, so build the spec
-// at a launch, not on every check.
-func (d *Daemon) ctoRoleSpec(ctx context.Context) roleSpec {
+// ctoPickForSettings asks the 0162 gate for the CTO using settings as the
+// current model and the stored harness conversations for resume. Both
+// selectedCTOHarness and ctoRoleSpec(ctx).Pick use it so they pass identical
+// inputs to the gate.
+func (d *Daemon) ctoPickForSettings(ctx context.Context, settings protocol.CTOSettings) ([]protocol.RoleModel, protocol.RolePickResult, error) {
+	models, err := d.ctoRoleModels(ctx)
+	if err != nil {
+		return nil, protocol.RolePickResult{}, err
+	}
+	opencodeID, err := d.ctoSession()
+	if err != nil {
+		return nil, protocol.RolePickResult{}, err
+	}
+	claudeID, err := d.claudeCTOSession()
+	if err != nil {
+		return nil, protocol.RolePickResult{}, err
+	}
+	codexID, err := d.ctoConversation("codex")
+	if err != nil {
+		return nil, protocol.RolePickResult{}, err
+	}
+	current := protocol.RoleModel{Harness: settings.Harness, Model: settings.Model}
+	pick, err := d.ctoPick(ctx, models, current, opencodeID != "" || claudeID != "" || codexID != "")
+	return models, pick, err
+}
+
+// ctoOpenCodeRoleSpec is the static CTO roleSpec used where the system prompt
+// is fixed at process start (OpenCode's opencode.json, which gets its dynamic
+// start block on the first turn via ctoFirstTurn).
+func (d *Daemon) ctoOpenCodeRoleSpec() roleSpec {
 	return roleSpec{
 		Name:          protocol.RoleCTO,
 		ErrorLabel:    "the CTO",
@@ -176,16 +200,28 @@ func (d *Daemon) ctoRoleSpec(ctx context.Context) roleSpec {
 		MCPProfile:    toolcatalog.RoleCTO,
 		AutoMemoryOff: true,
 		FullPower:     true,
-		InitialPrompt: d.ctoSystemPrompt(ctx),
+		InitialPrompt: ctoBrief,
 		Folder:        func() string { return filepath.Join(d.cfg.StateDir, string(roleCTO)) },
-		Pick: func(ctx context.Context) (protocol.RolePickResult, error) {
-			models, err := d.ctoRoleModels(ctx)
-			if err != nil {
-				return protocol.RolePickResult{}, err
-			}
-			return d.ctoPick(ctx, models, protocol.RoleModel{}, false)
-		},
 	}
+}
+
+// ctoRoleSpec declares the CTO as a composable role (decision 0203): full
+// power (decision 0157), the cto MCP profile, its brief and start block, and
+// auto memory off, since its memory is gateway notes the owner sees in the TUI
+// (owner decision 2026-11-13). The prompt reads the gateway, so build the spec
+// at a launch, not on every check.
+func (d *Daemon) ctoRoleSpec(ctx context.Context) roleSpec {
+	spec := d.ctoOpenCodeRoleSpec()
+	spec.InitialPrompt = d.ctoSystemPrompt(ctx)
+	spec.Pick = func(ctx context.Context) (protocol.RolePickResult, error) {
+		settings, err := d.ctoSettings(ctx, protocol.CTOSettingsRequest{})
+		if err != nil {
+			return protocol.RolePickResult{}, err
+		}
+		_, pick, err := d.ctoPickForSettings(ctx, settings)
+		return pick, err
+	}
+	return spec
 }
 
 // ctoClaudeStartInput is the CTO's Claude start: the launch options of its
