@@ -76,10 +76,11 @@ func TestCTOCodexConfigComesFromTheRoleSpec(t *testing.T) {
 	ctx := context.Background()
 	d := &Daemon{cfg: Config{Exe: "/bin/agent-net", SocketPath: "/run/agent-net.sock", StateDir: t.TempDir(), CodexHome: t.TempDir()}}
 	dir := d.codexCTODir()
-	got := d.codexCTOThreadParams(ctx, "gpt-fake:high")
-	if shared := codexRoleThreadParams(d.ctoRoleSpec(ctx), dir, "gpt-fake:high"); !reflect.DeepEqual(got, shared) {
-		t.Fatalf("CTO thread params %v, want the shared role params %v", got, shared)
+	server := d.ctoCodexServer()
+	if server.Dir != dir {
+		t.Fatalf("CTO Codex server folder %q, want %q", server.Dir, dir)
 	}
+	got := codexRoleThreadParams(server.Spec(ctx), server.Dir, "gpt-fake:high")
 	want := map[string]any{"cwd": dir, "approvalPolicy": "never", "sandbox": "danger-full-access", "developerInstructions": d.ctoSystemPrompt(ctx),
 		"model": "gpt-fake", "config": map[string]any{"model_reasoning_effort": "high"}}
 	if !reflect.DeepEqual(got, want) {
@@ -91,7 +92,7 @@ func TestCTOCodexConfigComesFromTheRoleSpec(t *testing.T) {
 		"-c", `mcp_servers.agent-net-cto.command="/bin/agent-net"`,
 		"-c", `mcp_servers.agent-net-cto.default_tools_approval_mode="approve"`,
 		"-c", `mcp_servers.agent-net-cto.env={AGENT_NET_CTO="1",AGENT_NET_SOCKET="/run/agent-net.sock"}`}
-	if args := d.codexCTOArgs("127.0.0.1:1", "/tok"); !slices.Equal(args, wantArgs) {
+	if args := d.codexRoleArgs(server.Spec(ctx), "127.0.0.1:1", "/tok"); !slices.Equal(args, wantArgs) {
 		t.Fatalf("app server args %q\nwant %q", args, wantArgs)
 	}
 	params := map[string]any{}
@@ -407,7 +408,7 @@ func codexCTOWithOneMessage(t *testing.T, n *node, cli *localClient) {
 		raw, err := os.ReadFile(fakeCodexThreadsFile(codexCTODir(n)))
 		return err == nil && strings.Contains(string(raw), "codex one")
 	})
-	n.d.stopCodexCTO("idle")
+	n.d.stopRoleCodex(n.d.ctoCodexServer(), "idle")
 }
 
 // The real case: a Codex CTO that did work and then idled still writes its model
@@ -443,7 +444,7 @@ func TestCTOCodexThreadWithoutTurnsHasNoModelLayer(t *testing.T) {
 		if _, _, _, err := n.d.codexCTOConn(context.Background(), "", true); err != nil {
 			t.Fatal(err)
 		}
-		n.d.stopCodexCTO("idle")
+		n.d.stopRoleCodex(n.d.ctoCodexServer(), "idle")
 		switchCTOHarness(t, cli, "claude")
 		waitHandoverSettled(t, n.d)
 		body := handoverNotes(t, n.d)[n.d.latestHandoverNote()]
@@ -493,7 +494,7 @@ func TestStoppedCodexCTOHistoryReadStartsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.d.cto.mu.Lock()
-	running := n.d.codexCTORunningLocked()
+	running := n.d.codexCTO.runningLocked()
 	n.d.cto.mu.Unlock()
 	if running {
 		t.Fatal("the CTO still runs after the owner stop")

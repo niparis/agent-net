@@ -6,21 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
-	"syscall"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// The CTO on Codex (decision 0171, phase 3). The daemon starts a private
-// `codex app-server` for the CTO in <state>/cto/codex, as it does for a Codex
-// worker, and drives one thread in it:
+// The CTO on Codex (decision 0171, phase 3). The daemon keeps a private
+// `codex app-server` for the CTO in <state>/cto/codex on the shared role
+// engine (ctoCodexServer, decision 0203), and drives one thread in it:
 //
 //   - The MCP server is the cto role server (`agent-net cto-mcp`), set with -c
 //     on the app server. Its tools are allowed without asking. The owner's own
@@ -40,28 +34,6 @@ import (
 // mcp__<server>__<tool>, as Claude Code does.
 const ctoCodexMCP = "agent-net-cto"
 
-// codexCTOState is the CTO's private Codex app server. The fields are guarded
-// by cto.mu, except pid, which the process-tree check reads, and the turn
-// state, which the read loop writes under nmu. cto.mu is held only to read and
-// publish them, never across a call to the app server (B12): start serializes
-// the start of the server and the load of its thread instead, and a caller
-// that is cancelled leaves it.
-type codexCTOState struct {
-	start  ctoDispatchLock
-	pid    atomic.Int64
-	cmd    *exec.Cmd
-	exited chan struct{}
-	run    *ctoProcess
-	addr   string
-	token  string
-	rpc    *codexRPC
-	thread string // the thread loaded in this server
-
-	nmu   sync.Mutex
-	busy  bool
-	taken map[string]bool // queued message ID -> a turn took it
-}
-
 type codexCTOHarness struct{}
 
 func (codexCTOHarness) name() string { return "codex" }
@@ -80,224 +52,11 @@ func (codexCTOHarness) events(ctx context.Context, d *Daemon, index int) (protoc
 
 func (d *Daemon) codexCTODir() string { return filepath.Join(d.cfg.StateDir, string(roleCTO), "codex") }
 
-// codexCTOArgs is the app server command line. The CTO's MCP server is the
-// one of the cto profile, set on the server itself, so every thread and MCP
-// child of it runs under this process (the cto-mcp process-tree check).
-func (d *Daemon) codexCTOArgs(addr, tokenPath string) []string {
-	args := []string{"app-server", "--listen", "ws://" + addr, "--ws-auth", "capability-token", "--ws-token-file", tokenPath}
-	args = append(args, codexServerArgs(ctoCodexMCP, d.ctoProfileCodexMCP())...)
-	if codexConfigDefinesAgentNet(codexHome(d.cfg)) {
-		args = append(args, "-c", "mcp_servers.agent-net.enabled=false")
-	}
-	return args
-}
-
-// codexCTOConn starts, or keeps, the CTO's app server and returns its
-// connection. With load, it also loads the CTO's thread: the stored one,
-// resumed, or a new one (fresh).
+// codexCTOConn starts, or keeps, the CTO's app server on the shared role
+// engine and returns its connection. With load, it also loads the CTO's
+// thread: the stored one, resumed, or a new one (fresh).
 func (d *Daemon) codexCTOConn(ctx context.Context, model string, load bool) (rpc *codexRPC, thread string, fresh bool, err error) {
-	c := &d.codexCTO
-	if err = c.start.lock(ctx); err != nil {
-		return nil, "", false, err
-	}
-	defer c.start.unlock()
-	var stop ctoStop
-	d.cto.mu.Lock()
-	if c.cmd != nil {
-		select {
-		case <-c.exited:
-			stop = d.detachCodexCTOLocked("crash")
-		default:
-			if c.rpc == nil {
-				stop = d.detachCodexCTOLocked("start_failed")
-			} else if c.rpc.isDead() {
-				stop = d.detachCodexCTOLocked("connection_lost")
-			}
-		}
-	}
-	rpc, thread = c.rpc, c.thread
-	d.cto.mu.Unlock()
-	stop.run()
-	if rpc == nil {
-		if rpc, err = d.spawnCodexCTO(ctx); err != nil {
-			return nil, "", false, err
-		}
-	}
-	if !load || thread != "" {
-		return rpc, thread, false, nil
-	}
-	if thread, fresh, err = d.loadCodexCTOThread(ctx, rpc, model); err != nil {
-		return nil, "", false, err
-	}
-	d.cto.mu.Lock()
-	same := c.rpc == rpc
-	if same {
-		c.thread = thread
-	}
-	d.cto.mu.Unlock()
-	if !same {
-		return nil, "", false, errors.New("the CTO's Codex server stopped while its thread loaded")
-	}
-	d.setCodexSkillRoots(ctx, rpc, skillNode{Agent: "cto"})
-	return rpc, thread, fresh, nil
-}
-
-// spawnCodexCTO starts the app server and connects to it. c.start is held.
-func (d *Daemon) spawnCodexCTO(ctx context.Context) (*codexRPC, error) {
-	c := &d.codexCTO
-	bin, err := d.harnessBinary("codex")
-	if err != nil {
-		return nil, err
-	}
-	dir := d.codexCTODir()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	token := protocol.NewToken()
-	tokenPath := filepath.Join(dir, "token")
-	if err := os.WriteFile(tokenPath, []byte(token), 0o600); err != nil {
-		return nil, err
-	}
-	logf, err := os.OpenFile(filepath.Join(dir, "codex.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	defer logf.Close()
-	env := map[string]string{"AGENT_NET_CTO": "1", "AGENT_NET_SOCKET": d.cfg.SocketPath, "AGENT_NET_WORKER": "", "AGENT_NET_WORKER_SESSION_FILE": ""}
-	if d.cfg.CodexHome != "" {
-		env["CODEX_HOME"] = d.cfg.CodexHome
-	}
-	for attempt := 0; attempt < 3; attempt++ {
-		port, err := d.workerFreePort()
-		if err != nil {
-			return nil, err
-		}
-		addr := "127.0.0.1:" + strconv.Itoa(port)
-		cmd := exec.Command(bin, d.codexCTOArgs(addr, tokenPath)...)
-		cmd.Dir = dir
-		cmd.Env = workerEnv(os.Environ(), env)
-		cmd.Stdout, cmd.Stderr = logf, logf
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		if err := cmd.Start(); err != nil {
-			return nil, fmt.Errorf("start CTO Codex: %w", err)
-		}
-		run := &ctoProcess{}
-		exited := make(chan struct{})
-		d.cto.mu.Lock()
-		c.cmd, c.exited, c.run, c.addr, c.token = cmd, exited, run, addr, token
-		c.pid.Store(int64(cmd.Process.Pid))
-		d.cto.mu.Unlock()
-		go d.waitCodexCTO(cmd, run, exited)
-		up := func() bool {
-			select {
-			case <-exited:
-				return false
-			default:
-				return true
-			}
-		}
-		rpc, err := dialCodexWS(ctx, addr, token, d.helloVersion(), up, d.codexCTONote, d.codexCTOAnswer)
-		d.cto.mu.Lock()
-		if err == nil && c.cmd == cmd {
-			c.rpc = rpc
-			run.started.Store(true)
-			d.cto.mu.Unlock()
-			d.Logf("cto.start harness=codex")
-			d.scheduleCTOPresence()
-			return rpc, nil
-		}
-		if err == nil {
-			// A switch stopped the server while it was dialled.
-			d.cto.mu.Unlock()
-			rpc.close()
-			return nil, errors.New("the CTO's Codex server was stopped while it started")
-		}
-		var stop ctoStop
-		if c.cmd == cmd {
-			stop = d.detachCodexCTOLocked("start_failed")
-		}
-		d.cto.mu.Unlock()
-		stop.run()
-		if !errors.Is(err, errCodexExited) {
-			return nil, err
-		}
-	}
-	return nil, fmt.Errorf("CTO Codex: %w", errCodexExited)
-}
-
-// waitCodexCTO reaps the app server and logs a crash.
-func (d *Daemon) waitCodexCTO(cmd *exec.Cmd, run *ctoProcess, exited chan struct{}) {
-	err := cmd.Wait()
-	d.codexCTO.pid.CompareAndSwap(int64(cmd.Process.Pid), 0)
-	if !run.expected.Load() {
-		// Reap the MCP servers left in the private process group.
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if run.started.Load() {
-			d.Logf("cto.crash harness=codex error=%v", err)
-		}
-	}
-	close(exited)
-	d.scheduleCTOPresence()
-}
-
-// detachCodexCTOLocked forgets the app server under cto.mu and returns the
-// kill of it and its MCP servers, the wait for its exit and the close of its
-// connection. The thread stays on disk, so the next start resumes it.
-func (d *Daemon) detachCodexCTOLocked(reason string) ctoStop {
-	c := &d.codexCTO
-	if c.cmd == nil {
-		return nil
-	}
-	intentional := false
-	select {
-	case <-c.exited:
-	default:
-		intentional = true
-		c.run.expected.Store(true)
-	}
-	cmd, exited, run, rpc := c.cmd, c.exited, c.run, c.rpc
-	c.pid.Store(0)
-	c.cmd, c.exited, c.run, c.rpc = nil, nil, nil, nil
-	c.addr, c.token, c.thread = "", "", ""
-	c.nmu.Lock()
-	c.busy, c.taken = false, nil
-	c.nmu.Unlock()
-	return ctoStop{func() {
-		if intentional {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			<-exited
-		}
-		if rpc != nil {
-			rpc.close()
-		}
-		if intentional && run.started.Load() {
-			d.Logf("cto.stop harness=codex reason=%s", reason)
-		}
-		d.scheduleCTOPresence()
-	}}
-}
-
-// stopCodexCTO stops the app server. The caller does not hold cto.mu.
-func (d *Daemon) stopCodexCTO(reason string) {
-	d.cto.mu.Lock()
-	stop := d.detachCodexCTOLocked(reason)
-	d.cto.mu.Unlock()
-	stop.run()
-}
-
-// codexCTORunningLocked says whether the app server is alive. The caller
-// holds cto.mu.
-func (d *Daemon) codexCTORunningLocked() bool {
-	c := &d.codexCTO
-	if c.cmd == nil {
-		return false
-	}
-	select {
-	case <-c.exited:
-		return false
-	default:
-		return true
-	}
+	return d.startRoleCodex(ctx, d.ctoCodexServer(), model, load)
 }
 
 // codexCTOAnswer answers a request of the app server. With approval "never" none
@@ -356,13 +115,6 @@ func (d *Daemon) codexCTONote(method string, raw json.RawMessage) {
 	}
 }
 
-// codexCTOThreadParams are the thread/start and thread/resume fields of the
-// CTO, from its roleSpec (decision 0203): its folder, full access with no
-// approvals, its brief and start block, and its model.
-func (d *Daemon) codexCTOThreadParams(ctx context.Context, model string) map[string]any {
-	return codexRoleThreadParams(d.ctoRoleSpec(ctx), d.codexCTODir(), model)
-}
-
 // codexCTOModel is the model of the CTO's Codex thread; empty is Codex's own
 // default.
 func (d *Daemon) codexCTOModel(ctx context.Context) string {
@@ -373,52 +125,21 @@ func (d *Daemon) codexCTOModel(ctx context.Context) string {
 	return settings.CodexModel
 }
 
-// loadCodexCTOThread resumes the stored thread in the server, or starts a new
-// one when there is none or Codex lost it.
-func (d *Daemon) loadCodexCTOThread(ctx context.Context, rpc *codexRPC, model string) (thread string, fresh bool, err error) {
-	stored, err := d.ctoConversation("codex")
-	if err != nil {
-		return "", false, err
-	}
-	params := d.codexCTOThreadParams(ctx, model)
-	if stored != "" {
-		params["threadId"] = stored
-		raw, err := rpc.call(ctx, "thread/resume", params)
-		if err == nil {
-			d.recordCodexCTOModelFromAnswer(ctx, raw)
-			return stored, false, nil
-		}
-		d.Logf("cto.codex resume of %s failed, a new thread starts: %v", stored, err)
-		delete(params, "threadId")
-	}
-	raw, err := rpc.call(ctx, "thread/start", params)
-	if err != nil {
-		return "", false, fmt.Errorf("codex refused the CTO thread: %w", err)
-	}
-	var started struct {
-		Thread struct {
-			ID string `json:"id"`
-		} `json:"thread"`
-	}
-	if json.Unmarshal(raw, &started) != nil || started.Thread.ID == "" {
-		return "", false, fmt.Errorf("codex answered without a thread ID: %s", truncate(string(raw), 200))
-	}
+// recordCodexCTOThread stores a new thread of the CTO's app server as the
+// Codex conversation, and gives it the actions recorded before it had one.
+func (d *Daemon) recordCodexCTOThread(id string) error {
 	tx, err := d.st.db.Begin()
 	if err != nil {
-		return "", false, err
+		return err
 	}
 	defer tx.Rollback()
-	if err = setCTOConversationExec(tx, d.ctoNowTime(), "codex", started.Thread.ID); err != nil {
-		return "", false, err
+	if err = setCTOConversationExec(tx, d.ctoNowTime(), "codex", id); err != nil {
+		return err
 	}
-	if _, err = tx.Exec(`UPDATE cto_actions SET session_id=? WHERE session_id='' AND harness='codex'`, started.Thread.ID); err != nil {
-		return "", false, err
+	if _, err = tx.Exec(`UPDATE cto_actions SET session_id=? WHERE session_id='' AND harness='codex'`, id); err != nil {
+		return err
 	}
-	if err = tx.Commit(); err != nil {
-		return "", false, err
-	}
-	d.recordCodexCTOModelFromAnswer(ctx, raw)
-	return started.Thread.ID, true, nil
+	return tx.Commit()
 }
 
 // codexThreadModel reads the model in a thread/start or thread/resume answer.
@@ -648,7 +369,7 @@ func (d *Daemon) codexCTOEvents(ctx context.Context, index int) (protocol.CTOEve
 func (d *Daemon) codexCTORunningEvents(ctx context.Context) (protocol.CTOEvents, error) {
 	out := protocol.CTOEvents{Messages: []json.RawMessage{}, Actions: []protocol.CTOAction{}}
 	d.cto.mu.Lock()
-	running, rpc := d.codexCTORunningLocked(), d.codexCTO.rpc
+	running, rpc := d.codexCTO.runningLocked(), d.codexCTO.rpc
 	d.cto.mu.Unlock()
 	if !running {
 		return out, errCTONotRunning
@@ -750,7 +471,7 @@ func (d *Daemon) codexCTOEnterPlan(ctx context.Context, bin string) (protocol.En
 // codexCTOLocalWork says whether the Codex CTO is in a busy turn.
 func (d *Daemon) codexCTOLocalWork() (bool, string) {
 	d.cto.mu.Lock()
-	running := d.codexCTORunningLocked()
+	running := d.codexCTO.runningLocked()
 	d.cto.mu.Unlock()
 	if !running {
 		return false, "no Codex server running"

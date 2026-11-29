@@ -2,11 +2,11 @@
 
 Date: 2026-11-29
 
-Status: in progress. Parts 2C.1 to 2C.6 are in. The chief runs on the shared
+Status: in progress. Parts 2C.1 to 2C.7 are in. The chief runs on the shared
 engine. The CTO's launch options and its harness-switch handover come from its
-roleSpec and the shared helpers. Its Claude runtime runs on the shared engine.
-Its Codex and OpenCode runtimes still start in their own files. Parts 2C.7 and
-2C.8 move them. See "Parts" below.
+roleSpec and the shared helpers. Its Claude, Codex and OpenCode runtimes run on
+the shared engine, and its harness pick goes through it. Part 2C.8 is left: the
+end-to-end checks and the removal of dead code. See "Parts" below.
 
 The owner asked that the CTO and the chief of staff run on the same session
 machinery. They should differ only in what MCP tools they have access to and in
@@ -153,14 +153,54 @@ the CTO's runtimes. Option B moves the runtimes in four more parts (2C.5 to
   `TestRoleSessionClaudeJobLaunchIsLocalOnly`, `TestCTOClaudeJobIsTheCTORoleSpec`
   and `TestNoPrivateCTOLauncher`.
 
-### Part 2C.7 - CTO Codex and OpenCode runtimes and `selectedCTOHarness` (open)
+### Part 2C.7 - CTO Codex and OpenCode runtimes and `selectedCTOHarness` (done)
 
-- The CTO's Codex and OpenCode private-server runtimes start through
-  `session_start.go`. Each keeps its private server, so the CTO's server stays
-  apart from the owner's.
-- `selectedCTOHarness` in `cto_runtime.go` picks the harness through
-  `role_session.go`.
-- `cto_codex.go` and the OpenCode runtime in `cto.go` are removed.
+- A role can keep its Codex or OpenCode session in a private server that the
+  daemon owns. `role_private_servers.go` has the engine for it, with no branch
+  on a role's name. For Codex: `codexRoleServer` (folder, label, skills, the
+  `roleSpec`, the runtime record `codexRoleRuntime` and its lock, where the
+  role stores its thread, and the note and answer handlers), `startRoleCodex`
+  (start, keep, reap a crash and load the thread), `detachRoleCodexLocked` and
+  `stopRoleCodex`. For OpenCode: `openCodeRoleServer`, `startRoleOpenCode`,
+  `detachRoleOpenCodeLocked` and `stopRoleOpenCode`.
+- The launches are `launchLocalRoleCodex` in `session_start_codex.go` and
+  `launchLocalRoleOpenCode` in `session_start_opencode.go`. Each refuses a
+  caller that is not the local role engine and checks the role's options with
+  `validateRoleStartOptions`. The OpenCode launch strips the owner's config
+  (`ctoOwnerConfig`), adds the role's agent (`applyOpenCodeRoleConfig`) and
+  skills (`openCodeSkillsConfig`), and starts the server through
+  `serveOpenCodePrivate`. The `cto` profile, not the role's name, adds the
+  `cto-mcp` server and the `AGENT_NET_CTO` mark.
+- The CTO's servers are `ctoCodexServer()` (`ctoRoleSpec`, `<state>/cto/codex`,
+  `d.codexCTO`) and `ctoOpenCodeServer()` (`ctoOpenCodeRoleSpec`,
+  `<state>/cto`, `d.cto`), both under `cto.mu`. `cto.go`, `cto_runtime.go`,
+  `delivery_opencode.go` and the stop paths call the engine.
+  `spawnCodexCTO`, `waitCodexCTO`, `detachCodexCTOLocked`, `stopCodexCTO`,
+  `loadCodexCTOThread`, `startOpenCodeRole`, `detachOpenCodeCTOLocked` and
+  `stopOpenCodeCTO` are gone, and `TestNoPrivateCTOLauncher` keeps them out.
+  It also keeps any process start out of the CTO's files and
+  `delivery_opencode.go`.
+- `pickRoleHarness` in `role_session.go` asks a role's pick and moves the role:
+  the fallback save, handover and conversation switch, and the new
+  conversation's save and clear. `selectedCTOHarness` calls it with the CTO's
+  steps and keeps only its model record.
+- Unchanged: the folders, the private servers apart from the owner's shared
+  ones, the `cto-mcp` process-tree check (`isCTOPeer` reads `d.codexCTO.pid`
+  and `d.cto.pid`), the stripped owner config, the skill roots, the CTO's
+  notes and answers on Codex, its compaction, its timeline reads, owner-words
+  checks and the herdr enter plan (decision 0046). No lock is held across a
+  call to another process.
+- Not as first planned: as for Claude in Part 2C.6, the CTO's Codex and
+  OpenCode do not start through `ensureRoleSession`, because they must stay
+  private servers whose process the daemon knows. `cto_codex.go` stays,
+  slimmed to the CTO's sends, notes, answers, thread record, timeline and
+  enter plan.
+- Tests that hold this part: `TestRoleSessionCodexServerLifecycle` and
+  `TestRoleSessionOpenCodeServerLifecycle` (a role that is not the CTO starts,
+  keeps, recovers from a crash and stops its servers on the engine, and is
+  never a CTO peer), `TestRoleSessionPrivateServerLaunchIsLocalOnly`,
+  `TestCTOPrivateServersAreTheCTORoleSpec`, `TestRoleSessionHarnessPick` and
+  `TestNoPrivateCTOLauncher`.
 
 ### Part 2C.8 - End-to-end verification, dead-code removal and final docs (open)
 

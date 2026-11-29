@@ -18,14 +18,10 @@ import (
 // now, or "". A harness still writing its handover note is not the CTO. The
 // caller holds cto.mu.
 func (d *Daemon) ctoRestartHarnessLocked() string {
-	if d.cto.cmd != nil && !d.ctoHandoverPendingLocked("opencode") {
-		select {
-		case <-d.cto.exited:
-		default:
-			return "opencode"
-		}
+	if d.cto.runningLocked() && !d.ctoHandoverPendingLocked("opencode") {
+		return "opencode"
 	}
-	if d.codexCTORunningLocked() && !d.ctoHandoverPendingLocked("codex") {
+	if d.codexCTO.runningLocked() && !d.ctoHandoverPendingLocked("codex") {
 		return "codex"
 	}
 	return ""

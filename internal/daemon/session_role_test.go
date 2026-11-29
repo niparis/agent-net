@@ -156,7 +156,9 @@ func TestNoPrivateCTOLauncher(t *testing.T) {
 		t.Fatal(err)
 	}
 	banned := []string{"func (d *Daemon) startClaudeCTO", "func (d *Daemon) startClaudeCTOOnce", "func (d *Daemon) startCTOLocked", "func (d *Daemon) applyCTOClaudeRole",
-		"func (d *Daemon) startClaudeRole(", "func (d *Daemon) startClaudeRoleWith(", "func (d *Daemon) startClaudeRoleOnce(", "func (d *Daemon) bindClaudeCTO(", "func (d *Daemon) checkClaudeCTOCapabilities(", "func findClaudeCTOBg("}
+		"func (d *Daemon) startClaudeRole(", "func (d *Daemon) startClaudeRoleWith(", "func (d *Daemon) startClaudeRoleOnce(", "func (d *Daemon) bindClaudeCTO(", "func (d *Daemon) checkClaudeCTOCapabilities(", "func findClaudeCTOBg(",
+		"func (d *Daemon) spawnCodexCTO(", "func (d *Daemon) waitCodexCTO(", "func (d *Daemon) detachCodexCTOLocked(", "func (d *Daemon) stopCodexCTO(", "func (d *Daemon) loadCodexCTOThread(",
+		"func (d *Daemon) startOpenCodeRole(", "func (d *Daemon) detachOpenCodeCTOLocked(", "func (d *Daemon) stopOpenCodeCTO(", ".startOpenCodeRole("}
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
@@ -182,6 +184,16 @@ func TestNoPrivateCTOLauncher(t *testing.T) {
 			}
 			if (strings.HasPrefix(f, "cto") || f == "delivery_confirm.go") && (strings.Contains(line, ".startBackground(") || strings.Contains(line, ".launchLocalRoleClaude(")) {
 				t.Errorf("%s:%d launches the CTO's Claude outside the role engine", f, i+1)
+			}
+			// The CTO's Codex and OpenCode servers start only on the shared
+			// role engine (decision 0203, part 2C.7), so the CTO's files and
+			// its OpenCode delivery never start a process of their own.
+			if strings.HasPrefix(f, "cto") || f == "delivery_opencode.go" {
+				for _, launch := range []string{"exec.Command(", `"app-server"`, ".serveOpenCodePrivate(", ".launchLocalRoleCodex(", ".launchLocalRoleOpenCode(", "dialCodexWS("} {
+					if strings.Contains(line, launch) {
+						t.Errorf("%s:%d starts a private CTO server outside the role engine (%s)", f, i+1, launch)
+					}
+				}
 			}
 			if f != "claude_background.go" && f != "worker_claude.go" && strings.Contains(line, "runClaudeBackground(") {
 				t.Errorf("%s:%d launches Claude outside startBackground", f, i+1)

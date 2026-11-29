@@ -186,8 +186,8 @@ func (d *Daemon) stopCTOSession(ctx context.Context) (protocol.SessionStopResult
 	d.saveCTOBeforeStop(ctx)
 	d.cto.mu.Lock()
 	stop := d.detachClaudeCTOLocked("owner_stop")
-	stop.add(d.detachOpenCodeCTOLocked("owner_stop"))
-	stop.add(d.detachCodexCTOLocked("owner_stop"))
+	stop.add(d.detachRoleOpenCodeLocked(d.ctoOpenCodeServer(), "owner_stop"))
+	stop.add(d.detachRoleCodexLocked(d.ctoCodexServer(), "owner_stop"))
 	d.cto.mu.Unlock()
 	stop.run()
 	if err := d.setCTOStoppedByOwner(true); err != nil {

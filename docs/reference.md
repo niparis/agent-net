@@ -343,7 +343,8 @@ owner's agents, MCP servers, permissions, instructions, server and autoupdate
 settings are excluded. A config that cannot be read falls back to private defaults
 and is reported in the daemon log.
 
-Codex runs in a private `codex app-server` that the daemon starts in
+Codex runs in a private `codex app-server` that the daemon starts on the
+shared role engine (see [Role sessions](#role-sessions-decision-0203)) in
 `cto/codex` in daemon state, on a loopback WebSocket with a capability token in
 `cto/codex/token`, as a Codex worker does. It uses the owner's Codex login and
 config. The daemon adds one MCP server with `-c`, `agent-net-cto`
@@ -433,8 +434,9 @@ The CTO starts through the same start path as every other session (decision
 0156). Its role (name `agent-net-cto`, the system prompt, the private MCP config,
 `--strict-mcp-config` and the `cto_op` hook in its launch settings) is
 added by the one Claude spec builder, and the job is launched by the same
-launcher as a coding session. For OpenCode, the private server is started by the
-same function that starts a worker's private server. A job that ends before it
+launcher as a coding session. For OpenCode, the private server is started on
+the shared role engine by the same function that starts a worker's private
+server. A job that ends before it
 writes a session file fails the start at once, with its detail.
 At daemon start, on cto-mcp hello, and before starting Claude, the daemon adopts a live `agent-net-cto` background job
 in that private directory if one exists. When Claude resumes a conversation as
@@ -2573,12 +2575,30 @@ runs on the shared engine as `ctoClaudeJob()`: `startRoleClaude` in
 `launchLocalRoleClaude` in `session_start.go` launches it with the options of
 `ctoRoleSpec`. Only the local role engine may launch it.
 
-**Not yet shared.** The CTO's launch options come from its `roleSpec`. Its
-harness switch writes its handover through the shared `roleHandover` in
-`role_handover.go`, with the CTO's own note layout. Its Codex and OpenCode
-sessions still start in `cto_runtime.go`, `cto_codex.go`, `cto.go` and
-`session_role.go`. Parts 2C.7 and 2C.8 of decision 0203 move them onto the
-engine.
+**The CTO's Codex and OpenCode servers.** A role can keep its Codex or
+OpenCode session in a private server that the daemon owns, apart from the
+owner's shared Codex app server and shared OpenCode service. The engine for it
+is in `role_private_servers.go`: `startRoleCodex` and `startRoleOpenCode` start
+a server, keep one that runs, and replace one that crashed; the detach and stop
+calls end it. The launches are `launchLocalRoleCodex` in
+`session_start_codex.go` and `launchLocalRoleOpenCode` in
+`session_start_opencode.go`. Only the local role engine may call them, and they
+check the role's options as every session start does. The CTO's Codex server
+is `ctoCodexServer()`, in `<state>/cto/codex`, with the options of
+`ctoRoleSpec`. Its OpenCode server is `ctoOpenCodeServer()`, in `<state>/cto`,
+with the options of `ctoOpenCodeRoleSpec`. Each server's process is still a
+root of the `cto-mcp` process-tree check, so a session in the owner's shared
+server is never admitted. A role that is not the CTO gets no `cto-mcp` server
+and no `AGENT_NET_CTO` mark.
+
+**Harness pick.** When the CTO is not running, a message asks the model gate
+which harness and model may start. `pickRoleHarness` in `role_session.go` then
+moves the role: on a fallback to another harness it saves the old timeline,
+writes the handover note and switches the conversation; when the pick asks for
+a new conversation, it saves the old one and drops it.
+
+**Not yet done.** Part 2C.8 of decision 0203 runs the end-to-end checks of the
+CTO against the chief again and removes CTO-only code that is no longer used.
 
 ## The chief of staff (decision 0114)
 

@@ -281,6 +281,64 @@ func (d *Daemon) pickRoleForSpec(ctx context.Context, spec roleSpec) (protocol.R
 	return d.pickRoleOnMachine(ctx, spec.Name, d.cfg.NodeID, nil, protocol.RoleModel{}, false)
 }
 
+// roleHarnessMove is how a role moves to the harness its pick names. The
+// role keeps its conversations; the engine runs the steps in order.
+type roleHarnessMove struct {
+	LogPrefix string
+	// Current is the harness the role runs on now.
+	Current string
+	Pick    func(context.Context) (protocol.RolePickResult, error)
+	// Save keeps a harness's conversation in the role's timeline.
+	Save func(ctx context.Context, harness string) error
+	// Handover writes the note that takes the role from one harness to
+	// another.
+	Handover func(ctx context.Context, from, to string) error
+	// Switch makes a harness's stored conversation the current one. Clear
+	// drops it, so the next start opens a new one.
+	Switch func(harness string) error
+	Clear  func(harness string) error
+}
+
+// pickRoleHarness asks the role's pick which harness and model may start,
+// and moves the role onto it. A fallback to another harness saves the
+// timeline and hands over like an owner switch, with the mechanical layer
+// only: the old model has just failed (decision 0171). A save or handover
+// that fails is logged, and the fallback goes on. When the pick asks for a
+// new conversation, the current model failed a locked check: the role falls
+// to its list with a new conversation, and the old one stays in the other
+// harness. On the same harness the old one is saved first, so it stays in
+// the timeline. Another harness's was saved when it was left.
+func (d *Daemon) pickRoleHarness(ctx context.Context, m roleHarnessMove) (protocol.RolePickResult, error) {
+	pick, err := m.Pick(ctx)
+	if err != nil {
+		return pick, err
+	}
+	if pick.Harness != m.Current {
+		if err := m.Save(ctx, m.Current); err != nil {
+			d.Logf("%s.fallback save harness=%s: %v", m.LogPrefix, m.Current, err)
+		}
+		if err := m.Handover(ctx, m.Current, pick.Harness); err != nil {
+			d.Logf("%s.handover harness=%s to=%s: %v", m.LogPrefix, m.Current, pick.Harness, err)
+		}
+		if !pick.NewConversation {
+			if err := m.Switch(pick.Harness); err != nil {
+				return pick, err
+			}
+		}
+	}
+	if pick.NewConversation {
+		if pick.Harness == m.Current {
+			if err := m.Save(ctx, pick.Harness); err != nil {
+				d.Logf("%s.fallback save harness=%s: %v", m.LogPrefix, pick.Harness, err)
+			}
+		}
+		if err := m.Clear(pick.Harness); err != nil {
+			return pick, err
+		}
+	}
+	return pick, nil
+}
+
 // waitRoleStarted follows a local role start until it has a session ID or has failed.
 func (d *Daemon) waitRoleStarted(ctx context.Context, label string, r protocol.StartedSession) (protocol.StartedSession, error) {
 	ctx, cancel := context.WithTimeout(ctx, d.workerSettings("").StartTimeout)

@@ -2,22 +2,17 @@ package daemon
 
 import (
 	"context"
-	"syscall"
 	"time"
 )
 
 // ctoRunning reports whether this daemon currently supervises a live runtime.
 func (d *Daemon) ctoRunning() bool {
 	d.cto.mu.Lock()
-	if d.cto.cmd != nil && !d.ctoHandoverPendingLocked("opencode") {
-		select {
-		case <-d.cto.exited:
-		default:
-			d.cto.mu.Unlock()
-			return true
-		}
+	if d.cto.runningLocked() && !d.ctoHandoverPendingLocked("opencode") {
+		d.cto.mu.Unlock()
+		return true
 	}
-	if d.codexCTORunningLocked() && !d.ctoHandoverPendingLocked("codex") {
+	if d.codexCTO.runningLocked() && !d.ctoHandoverPendingLocked("codex") {
 		d.cto.mu.Unlock()
 		return true
 	}
@@ -73,47 +68,6 @@ func (s ctoStop) run() {
 	for _, step := range s {
 		step()
 	}
-}
-
-// detachOpenCodeCTOLocked forgets the private OpenCode server under cto.mu
-// and returns the kill and the wait for its exit. A process that already
-// exited logs its own crash.
-func (d *Daemon) detachOpenCodeCTOLocked(reason string) ctoStop {
-	c := &d.cto
-	c.gen++
-	if c.cmd == nil {
-		return nil
-	}
-	intentional := false
-	select {
-	case <-c.exited:
-	default:
-		intentional = true
-		c.run.expected.Store(true)
-	}
-	cmd, exited, run := c.cmd, c.exited, c.run
-	c.clearLocked()
-	return ctoStop{func() {
-		select {
-		case <-exited:
-		default:
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			<-exited
-		}
-		if intentional && run.started.Load() {
-			d.Logf("cto.stop harness=opencode reason=%s", reason)
-		}
-		d.scheduleCTOPresence()
-	}}
-}
-
-// stopOpenCodeCTO stops the private OpenCode server. The caller does not hold
-// cto.mu.
-func (d *Daemon) stopOpenCodeCTO(reason string) {
-	d.cto.mu.Lock()
-	stop := d.detachOpenCodeCTOLocked(reason)
-	d.cto.mu.Unlock()
-	stop.run()
 }
 
 // Claude's background process is not our child, so watch its recorded job and

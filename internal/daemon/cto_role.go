@@ -255,3 +255,47 @@ func (d *Daemon) ctoClaudeJob() claudeRoleJob {
 		},
 	}
 }
+
+// ctoCodexServer is the CTO's Codex session as a private app server on the
+// shared role engine (decision 0203, part 2C.7). Its launch options are
+// ctoRoleSpec. Its runtime record is d.codexCTO under cto.mu, whose pid
+// isCTOPeer reads to admit the server's process tree to cto-mcp. Its thread
+// is the CTO's stored Codex conversation.
+func (d *Daemon) ctoCodexServer() codexRoleServer {
+	return codexRoleServer{
+		Dir:       d.codexCTODir(),
+		Label:     "CTO Codex",
+		LogPrefix: "cto",
+		Skills:    skillNode{Agent: "cto"},
+		Spec:      d.ctoRoleSpec,
+		State:     &d.codexCTO,
+		Mu:        &d.cto.mu,
+		Thread: codexRoleThread{
+			Stored:  func() (string, error) { return d.ctoConversation("codex") },
+			Started: d.recordCodexCTOThread,
+			Loaded:  d.recordCodexCTOModelFromAnswer,
+		},
+		Note:    d.codexCTONote,
+		Answer:  d.codexCTOAnswer,
+		Changed: d.scheduleCTOPresence,
+	}
+}
+
+// ctoOpenCodeServer is the CTO's OpenCode session as a private server on the
+// shared role engine (decision 0203, part 2C.7). Its launch options are
+// ctoOpenCodeRoleSpec, since OpenCode reads them when the server starts. Its
+// runtime record is d.cto under cto.mu, whose pid isCTOPeer reads to admit
+// the server's process tree to cto-mcp.
+func (d *Daemon) ctoOpenCodeServer() openCodeRoleServer {
+	return openCodeRoleServer{
+		Label:     "CTO OpenCode",
+		LogPrefix: "cto",
+		Spec:      d.ctoOpenCodeRoleSpec,
+		State:     &d.cto.openCodeRoleRuntime,
+		Mu:        &d.cto.mu,
+		Ready:     d.checkOpenCodeCTOAgentAt,
+		Cleared:   d.cto.forgetConversationLocked,
+		Started:   d.startCTOCompactionLoop,
+		Changed:   d.scheduleCTOPresence,
+	}
+}

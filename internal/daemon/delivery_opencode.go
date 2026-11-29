@@ -208,10 +208,10 @@ func (d *Daemon) restartOpenCodeCTOForDelivery(ctx context.Context, id, text, ms
 		d.Logf("cto.delivery_unconfirmed msg=%s reason=cto_changed", msgID)
 		return
 	}
-	stop := d.detachOpenCodeCTOLocked("delivery_unconfirmed")
+	stop := d.detachRoleOpenCodeLocked(d.ctoOpenCodeServer(), "delivery_unconfirmed")
 	c.mu.Unlock()
 	stop.run()
-	if err := d.startOpenCodeRole(ctx, roleCTO); err != nil {
+	if err := d.startRoleOpenCode(ctx, d.ctoOpenCodeServer()); err != nil {
 		d.Logf("cto.delivery_unconfirmed msg=%s reason=restart_failed detail=%q", msgID, err.Error())
 		return
 	}
