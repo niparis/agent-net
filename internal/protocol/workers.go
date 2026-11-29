@@ -1055,7 +1055,7 @@ func WorkerTaskBodyBriefBar(harness string, brief WorkerBrief, worktree, branch,
 	}
 	if worktree != "" {
 		b += "\n\nYou work in a git worktree of the project at " + worktree + " on the branch " + branch +
-			", not in the user's own checkout. Push with a plain `git push`, not `git push -u`: the git config is read-only for workers."
+			", not in the user's own checkout. Commit your work with `git add` and `git commit` as separate commands (not chained with other commands); do not push; agent-net pushes the branch on hand-back when it is needed."
 		if harness != "agy" {
 			b += " " + snap.String("delivery.worker_branch_prep", settings.Where{})
 		}
