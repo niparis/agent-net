@@ -26,14 +26,6 @@ const chiefStartRetry = 10 * time.Minute
 // the chief's status, on the machine that runs the CTO only.
 const chiefLoopEvery = time.Minute
 
-// chiefClaudeSettings is the launch settings of a Claude chief. Its memory is
-// the gateway notes, which the owner sees and deletes in the TUI, so Claude
-// Code's auto memory is off for it (as for the CTO, owner decision 2026-11-13).
-func chiefClaudeSettings() string {
-	settings, _ := json.Marshal(map[string]any{"autoMemoryEnabled": false})
-	return string(settings)
-}
-
 // chiefFolder is the folder a started chief runs in. It is its own folder, so
 // no harness shares a project's memory or trust with it.
 func (d *Daemon) chiefFolder() string { return filepath.Join(d.cfg.StateDir, "chief") }

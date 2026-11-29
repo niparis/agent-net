@@ -118,7 +118,7 @@ type roleSpec struct {
 	// asks the gateway's 0162 gate via pickRoleOnMachine for spec.Name.
 	Pick func(context.Context) (protocol.RolePickResult, error)
 	// ConfigureStart lets a role set extra SessionStartRequest fields before
-	// launch (for example Chief: true during 2C.1).
+	// launch (the chief sets Chief: true so the gateway pins it as the chief).
 	ConfigureStart func(*protocol.SessionStartRequest, protocol.RolePickResult)
 	Pin            func(ctx context.Context, sessionID string) error
 }

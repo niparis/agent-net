@@ -2,6 +2,10 @@
 
 Date: 2026-11-29
 
+Status: in progress. The chief runs on the shared engine. The CTO's launch
+options come from its roleSpec, but its lifecycle is not yet on the engine.
+See the status note under Part 2C.5.
+
 The owner asked that the CTO and the chief of staff run on the same session
 machinery. They should differ only in what MCP tools they have access to and in
 their initial prompt, instructions, skills, folder, model list and gateway role
@@ -89,6 +93,30 @@ The work ships in five small, release-safe parts in order:
   engine and that recreating a chief spec from the CTO spec works with only
   profile, prompt, skills, folder, model list and pin changed.
 - Remove any remaining dead CTO-only shims and update docs.
+
+**Status (2026-11-29).** Partly done. What holds:
+
+- The chief's Claude resume passes `AutoMemoryOff` through the same
+  `claudeStartSpec` as its start. The `chiefClaudeSettings()` shim is gone.
+- `TestRoleSessionChiefFromCTORoleSpec` recreates the chief from the CTO's
+  `roleSpec` with only the fields above swapped. Its launch input equals the
+  chief's, and it launches and pins through `ensureRoleSession`.
+- `TestRoleSessionMCPProfileIsolation` shows that the `agent` profile drops the
+  CTO's MCP server on Claude, Codex and OpenCode.
+- `TestRoleHandoverWritesNoteAndSwitchesConversations` runs the CTO too.
+
+What does not hold yet:
+
+- The CTO's lifecycle is not on the shared engine. Its Claude, Codex and OpenCode
+  sessions start in `cto_runtime.go`, `cto_claude.go`, `cto_codex.go` and
+  `session_role.go`, and its harness switch runs `ctoHandover` in
+  `cto_handover.go`. Only the chief goes through `ensureRoleSession`. So the
+  CTO and the chief do not yet run through the exact same engine.
+- `roleHandover` in `role_handover.go` has no production caller. The tests call
+  it, but no switch does.
+- So `cto_claude.go`, `cto_codex.go`, `cto_runtime.go` and `cto_handover.go`
+  are not dead yet. They need moving, not deleting. Deciding how to move them
+  is open; see the lead's review.
 
 ## Non-goals
 

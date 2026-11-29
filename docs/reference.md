@@ -2538,6 +2538,41 @@ command is never accepted: the daemon reads the argv from
 refused with one plain line. After a successful import, each machine rechecks
 quota.
 
+## Role sessions (decision 0203)
+
+A managed role is a `roleSpec` in `internal/daemon/role_session.go`. It holds
+only what differs between roles: the name, the MCP profile (`cto` or `agent`),
+the initial prompt, the skills, the folder, the model list, the status check,
+the gateway pin and the loop timing. The chief of staff is declared as
+`chiefRoleSpec()`. It starts through the shared `ensureRoleSession`: status
+check, model pick through the gate of decision 0162, `session_start`, a wait
+for the session to register, and the `chief.set` pin. Its loop and failure
+backoff are the engine's.
+
+The CTO and the chief differ only in these fields:
+
+- **MCP profile.** The `cto` profile gives the CTO its `agent-net-cto` server,
+  `--strict-mcp-config`, the `tool-decide` hook and `AGENT_NET_CTO` on Claude.
+  The chief uses `agent`, which has none of these on Claude, Codex or OpenCode.
+- **Prompt, first message, skills and folder.** The CTO has `<state>/cto`, its
+  brief and `agent-net-setup`. The chief has `<state>/chief` and its own first
+  message.
+- **Model list and gateway pin.** The CTO uses `cto.models` and the CTO
+  registration. The chief uses `chief.model` and `chief.set`.
+
+Both roles run with auto memory off and full power. On Codex, the sandbox also
+follows the profile: the CTO runs with `danger-full-access`, and a full-power
+`agent` role runs with `workspace-write` and network access. A resumed chief
+gets the same launch options as its start, through the same
+`claudeStartSpec`.
+
+**Not yet shared.** The CTO's launch options come from its `roleSpec`, but its
+lifecycle is still its own. Its Claude, Codex and OpenCode sessions start in
+`cto_runtime.go`, `cto_claude.go`, `cto_codex.go` and `session_role.go`, not in
+`ensureRoleSession`. Its harness switch runs `ctoHandover` in `cto_handover.go`.
+The shared `roleHandover` in `role_handover.go` has no production caller yet.
+Decision 0203 lists the open part.
+
 ## The chief of staff (decision 0114)
 
 A registered agent session acts as the owner's chief of staff: agents send it
