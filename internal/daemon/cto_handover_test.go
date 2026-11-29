@@ -231,6 +231,53 @@ func TestCTOHandoverAndRoleHandoverShareMechanicalPath(t *testing.T) {
 	}
 }
 
+// A CTO handover is the shared role handover (decision 0203), so it also moves
+// the target harness's conversation: one unused for a day is dropped with the
+// note, and the new conversation starts from the handover.
+func TestCTOHandoverDropsAStaleTargetConversation(t *testing.T) {
+	_, n, _ := handoverTestCTO(t)
+	start := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	now := start
+	n.d.ctoNow = func() time.Time { return now }
+	if err := n.d.setCTOConversation("claude", "stale-claude"); err != nil {
+		t.Fatal(err)
+	}
+
+	now = start.Add(25 * time.Hour)
+	if err := n.d.ctoHandover(context.Background(), "opencode", "claude", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := n.d.ctoConversation("claude"); err != nil || got != "" {
+		t.Fatalf("a conversation unused for 25 hours survived the handover: %q, err=%v", got, err)
+	}
+}
+
+// The conversation is dropped only once the note is written. When the note
+// cannot be written, the handover fails and the target keeps its conversation.
+func TestCTOHandoverKeepsTheTargetConversationWhenTheNoteFails(t *testing.T) {
+	_, n, _ := handoverTestCTO(t)
+	start := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	now := start
+	n.d.ctoNow = func() time.Time { return now }
+	sid := n.d.ctoSessionID()
+	if err := n.d.setCTOConversation("claude", "kept-claude"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The gateway does not know this session, so the note write fails.
+	if _, err := n.d.st.db.Exec(`UPDATE cto_network SET session_id='no-such-session' WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	now = start.Add(25 * time.Hour)
+	err := n.d.ctoHandover(context.Background(), "opencode", "claude", false, false)
+	if err == nil || !strings.Contains(err.Error(), "write handover note") {
+		t.Fatalf("a handover with no note written: err = %v, want the note write to fail", err)
+	}
+	if got, err := n.d.roleConversation(sid, "claude"); err != nil || got != "kept-claude" {
+		t.Fatalf("a failed handover dropped the target conversation: %q, err=%v", got, err)
+	}
+}
+
 // An owner switch during a busy OpenCode turn sends the owner one notice before
 // the turn stops. The busy turn skips the model layer, because it cannot answer.
 func TestCTOHandoverOwnerNoticeBeforeStoppingBusyTurn(t *testing.T) {

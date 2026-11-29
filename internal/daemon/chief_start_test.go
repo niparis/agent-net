@@ -179,6 +179,49 @@ func TestResumedChiefKeepsItsMemoryOff(t *testing.T) {
 	}
 }
 
+// A resumed chief keeps the full power of its start too: its Claude session
+// accepts messages from other sessions, as the start's settings say. Another
+// session's resume gets neither setting.
+func TestResumedChiefKeepsItsFullPower(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	n := chiefStartNode(t, g)
+	chief, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{Harness: "claude", NativeID: "chief-native", Cwd: "/w/chief", Name: "chief"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{Harness: "claude", NativeID: "other-native", Cwd: "/w/other", Name: "other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.gw.Store().SetChief(protocol.ChiefSetRequest{SessionID: chief}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := n.d.claudeResumeSpec(protocol.AgentView{SessionID: chief, NativeID: "chief-native", Cwd: "/w/chief"})
+	settings := resumeSettingsDoc(t, spec.Settings)
+	if settings["autoMemoryEnabled"] != false || settings["crossSessionInbound"] != "accept" {
+		t.Fatalf("chief resume settings = %q, want autoMemoryEnabled false and crossSessionInbound accept", spec.Settings)
+	}
+	spec, _ = n.d.claudeResumeSpec(protocol.AgentView{SessionID: other, NativeID: "other-native", Cwd: "/w/other"})
+	settings = resumeSettingsDoc(t, spec.Settings)
+	if _, ok := settings["crossSessionInbound"]; ok {
+		t.Fatalf("another session's resume settings = %q, want no crossSessionInbound", spec.Settings)
+	}
+}
+
+// resumeSettingsDoc reads the settings JSON of a Claude launch. An empty
+// settings string is an empty document.
+func resumeSettingsDoc(t *testing.T, raw string) map[string]any {
+	t.Helper()
+	doc := map[string]any{}
+	if strings.TrimSpace(raw) == "" {
+		return doc
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatalf("settings %q are not JSON: %v", raw, err)
+	}
+	return doc
+}
+
 // A chief the owner cleared on purpose is not started again by the loop. Naming
 // a chief, or changing chief.model, ends the clear.
 func TestChiefStartHonoursAClear(t *testing.T) {

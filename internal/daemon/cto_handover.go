@@ -37,10 +37,15 @@ func ctoSystemPromptText(label, text string) string {
 const ctoHandoverOwnerMessages = 10
 
 // ctoHandover writes the handover of a switch from one harness to another. The
-// caller holds ctoDispatchMu and not cto.mu, and calls it before the old
-// harness stops. ownerStarted is true for an owner switch. The model layer runs
-// only for an owner switch from a harness that was running (answer), so a
-// handover never starts a harness. A fallback writes the mechanical layer only.
+// note is the shared role handover (roleHandover, decision 0203) with the CTO's
+// own layout. That handover also checks the target's conversation, so a
+// conversation unused for a day is dropped with the note. The callers still
+// switch the conversation themselves: that repeats this step, and it is the
+// only step when the CTO has no session ID yet. The caller holds
+// ctoDispatchMu and not cto.mu, and calls it before the old harness stops.
+// ownerStarted is true for an owner switch. The model layer runs only for an
+// owner switch from a harness that was running (answer), so a handover never
+// starts a harness. A fallback writes the mechanical layer only.
 func (d *Daemon) ctoHandover(ctx context.Context, from, to string, ownerStarted, answer bool) error {
 	// A switch back to a harness that is still answering an earlier handover
 	// ends that one: its conversation continues, so there is nothing to hand over.
@@ -53,24 +58,29 @@ func (d *Daemon) ctoHandover(ctx context.Context, from, to string, ownerStarted,
 		d.Logf("cto.handover skipped: the CTO network session is not registered")
 		return nil
 	}
-	now := d.ctoNowTime()
-	name := handoverNoteName(now)
 	busy, work := d.ctoLocalWork(ctx, from)
-	if busy && ownerStarted {
-		d.Logf("cto.handover: the CTO's %s turn was running when switched to %s; handover is note %s", from, to, name)
-	}
-	mechanical := d.ctoMechanicalHandover(ctx, sid, from, to, now, work)
-	if err := d.writeHandoverNote(ctx, sid, name, from, to, now, mechanical); err != nil {
+	res, err := d.roleHandover(ctx, roleHandoverRequest{
+		SessionID: sid,
+		From:      from,
+		To:        to,
+		Mechanical: func(ctx context.Context, at time.Time) string {
+			return d.ctoMechanicalHandover(ctx, sid, from, to, at, work)
+		},
+	})
+	if err != nil {
 		return err
 	}
-	if _, err := d.st.db.Exec(`UPDATE cto SET handover_note=? WHERE id=1`, name); err != nil {
+	if busy && ownerStarted {
+		d.Logf("cto.handover: the CTO's %s turn was running when switched to %s; handover is note %s", from, to, res.NoteName)
+	}
+	if _, err := d.st.db.Exec(`UPDATE cto SET handover_note=? WHERE id=1`, res.NoteName); err != nil {
 		return err
 	}
 	// A busy turn skips the model layer: the old conversation cannot answer
 	// until its turn ends (decision 0171). The model layer runs after the switch
 	// returns, so a silent old harness never holds the owner's call.
 	if ownerStarted && answer && !busy {
-		d.startModelHandover(ctx, sid, name, from, to, now, mechanical)
+		d.startModelHandover(ctx, sid, res.NoteName, from, to, res.At, res.Body)
 	}
 	return nil
 }

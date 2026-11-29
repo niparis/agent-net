@@ -713,9 +713,11 @@ func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, 
 	if a.Type == "merger" {
 		settings = mergerClaudeSettings(d.workerGoCacheDir())
 	}
-	// A resumed chief keeps what its start had: no harness memory.
-	if d.isChiefSession(context.Background(), a.SessionID) {
-		settings, role = chiefClaudeSettings(), true
+	// A resumed chief keeps what its start had: no harness memory. Its start
+	// turns auto memory off the same way, through its roleSpec.
+	chief := d.isChiefSession(context.Background(), a.SessionID)
+	if chief {
+		role = true
 	}
 	// Claude Code resumes a conversation on its own default model unless told
 	// otherwise. A role session goes back to the model it was asked to run,
@@ -723,7 +725,7 @@ func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, 
 	if role {
 		model = firstNonEmpty(a.RequestedModel, a.Model)
 	}
-	spec = d.claudeStartSpec(context.Background(), claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers(settings, a.Cwd), Skills: skillNode{Session: a.SessionID}})
+	spec = d.claudeStartSpec(context.Background(), claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers(settings, a.Cwd), Skills: skillNode{Session: a.SessionID}, AutoMemoryOff: chief, FullPower: chief})
 	return spec, model
 }
 

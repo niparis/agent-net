@@ -28,12 +28,18 @@ type roleHandoverRequest struct {
 	To        string
 	LocalWork string
 	Extra     string
+	// Mechanical, when set, builds the mechanical layer in place of the generic
+	// one. The CTO passes its own layout, so its note keeps its exact text.
+	Mechanical func(ctx context.Context, at time.Time) string
 }
 
 // roleHandoverResult reports the handover note written and whether the target
-// harness has a fresh conversation to resume.
+// harness has a fresh conversation to resume. At and Body are the note's time
+// and mechanical layer, for a caller that adds a model layer to the same note.
 type roleHandoverResult struct {
 	NoteName string
+	At       time.Time
+	Body     string
 	NativeID string
 	Resumed  bool
 }
@@ -169,7 +175,14 @@ func (d *Daemon) roleHandover(ctx context.Context, req roleHandoverRequest) (rol
 	}
 	now := d.ctoNowTime()
 	name := handoverNoteName(now)
-	body := d.roleMechanicalHandover(ctx, req, now)
+	var body string
+	if req.Mechanical != nil {
+		body = req.Mechanical(ctx, now)
+	} else {
+		body = d.roleMechanicalHandover(ctx, req, now)
+	}
+	// The note is written before the target's conversation is checked, so a
+	// failed note leaves the conversation where it was.
 	if err := d.writeRoleHandoverNote(ctx, req.SessionID, name, req.From, req.To, now, body); err != nil {
 		return roleHandoverResult{}, err
 	}
@@ -179,6 +192,8 @@ func (d *Daemon) roleHandover(ctx context.Context, req roleHandoverRequest) (rol
 	}
 	return roleHandoverResult{
 		NoteName: name,
+		At:       now,
+		Body:     body,
 		NativeID: nativeID,
 		Resumed:  resumed,
 	}, nil

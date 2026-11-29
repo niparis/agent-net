@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -489,6 +490,7 @@ func TestRoleHandoverWritesNoteAndSwitchesConversations(t *testing.T) {
 		spec roleSpec
 	}{
 		{name: "chief", spec: n.d.chiefRoleSpec()},
+		{name: "cto", spec: n.d.ctoRoleSpec(context.Background())},
 		{name: "custom_role", spec: roleSpec{Name: "architect", ErrorLabel: "the architect", MCPProfile: toolcatalog.RoleAgent}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -560,6 +562,157 @@ func TestRoleHandoverWritesNoteAndSwitchesConversations(t *testing.T) {
 			}
 		})
 	}
+}
+
+// chiefFromCTORoleSpec recreates the chief from the CTO's roleSpec (decision
+// 0203, part 2C.5). Only the identity, MCP profile, prompt, first message,
+// skills, folder, model list (no Pick, so the chief's own chief.model list is
+// read), gateway status and pin, and loop timing change. Nothing else differs.
+func chiefFromCTORoleSpec(d *Daemon, cto roleSpec) roleSpec {
+	chief := d.chiefRoleSpec()
+	spec := cto
+	spec.Name = chief.Name
+	spec.ErrorLabel = chief.ErrorLabel
+	spec.LogPrefix = chief.LogPrefix
+	spec.MCPProfile = chief.MCPProfile
+	spec.InitialPrompt = chief.InitialPrompt
+	spec.FirstMessage = chief.FirstMessage
+	spec.Skills = chief.Skills
+	spec.Folder = chief.Folder
+	spec.Pick = chief.Pick
+	spec.ConfigureStart = chief.ConfigureStart
+	spec.Status = chief.Status
+	spec.Pin = chief.Pin
+	spec.LoopEvery = chief.LoopEvery
+	spec.RetryAfter = chief.RetryAfter
+	spec.ShouldRun = chief.ShouldRun
+	spec.Starting = chief.Starting
+	return spec
+}
+
+// The chief started from the CTO's roleSpec launches and pins exactly as the
+// real chief does: same Claude launch input, the chief's model list, the
+// chief's folder, and no CTO MCP server or hook.
+func TestRoleSessionChiefFromCTORoleSpec(t *testing.T) {
+	g, n := roleSessionHarness(t)
+	setChiefModels(t, g, "claude · anthropic · claude-opus-5-5")
+	ctx := context.Background()
+	chief := chiefFromCTORoleSpec(n.d, n.d.ctoRoleSpec(ctx))
+	if got, want := chief.claudeStartInput(), n.d.chiefRoleSpec().claudeStartInput(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("recreated chief launch input = %+v, want the chief's %+v", got, want)
+	}
+	if err := n.d.ensureRoleSession(ctx, chief); err != nil {
+		t.Fatal(err)
+	}
+	dir := n.d.chiefFolder()
+	killRecordedClaude(t, dir)
+	st, err := g.gw.Store().ChiefStatus()
+	if err != nil || st.SessionID == "" {
+		t.Fatalf("chief status = %+v, err = %v, want the recreated chief pinned", st, err)
+	}
+	a, ok, err := g.gw.Store().Agent(st.SessionID)
+	if err != nil || !ok || a.Harness != "claude" || a.NodeID != n.d.NodeID() {
+		t.Fatalf("recreated chief session = %+v ok=%v err=%v", a, ok, err)
+	}
+	rec := readClaude(t, dir)
+	if argValue(rec.Args, "--model") != "claude-opus-5-5" || rec.Args[len(rec.Args)-1] != chiefFirstMessage {
+		t.Fatalf("args = %v", rec.Args)
+	}
+	if contains(rec.Args, "--mcp-config") || contains(rec.Args, "--strict-mcp-config") {
+		t.Fatalf("recreated chief carries the CTO MCP config: %v", rec.Args)
+	}
+	if off, ok := rec.Settings["autoMemoryEnabled"].(bool); !ok || off {
+		t.Fatalf("autoMemoryEnabled = %v, want false", rec.Settings["autoMemoryEnabled"])
+	}
+	if _, ok := rec.Settings["hooks"]; ok {
+		t.Fatalf("recreated chief carries the CTO hook: %v", rec.Settings)
+	}
+	if _, ok := rec.Settings["env"]; ok {
+		t.Fatalf("recreated chief carries the CTO environment: %v", rec.Settings)
+	}
+}
+
+// Swapping only the MCP profile to the agent profile removes the CTO's MCP
+// server on each harness. The CTO keeps its own server, so the profile alone
+// decides it.
+func TestRoleSessionMCPProfileIsolation(t *testing.T) {
+	ctx := context.Background()
+	d := &Daemon{cfg: Config{Exe: "/bin/agent-net", SocketPath: "/run/agent-net.sock", StateDir: t.TempDir()}}
+	cto := d.ctoRoleSpec(ctx)
+	recreated := chiefFromCTORoleSpec(d, cto)
+
+	t.Run("claude", func(t *testing.T) {
+		ctoLaunch := d.claudeStartSpec(ctx, cto.claudeStartInput())
+		if !contains(claudeBackgroundArgs(ctoLaunch), "--strict-mcp-config") || !strings.Contains(ctoLaunch.Settings, "tool-decide") {
+			t.Fatalf("CTO launch lost its profile: args=%q settings=%s", claudeBackgroundArgs(ctoLaunch), ctoLaunch.Settings)
+		}
+		launch := d.claudeStartSpec(ctx, recreated.claudeStartInput())
+		args := claudeBackgroundArgs(launch)
+		for _, flag := range []string{"--mcp-config", "--strict-mcp-config"} {
+			if contains(args, flag) {
+				t.Errorf("agent profile kept %s: %q", flag, args)
+			}
+		}
+		for _, marker := range []string{"agent-net-cto", "AGENT_NET_CTO", "tool-decide", "PreToolUse", "CLAUDE_CODE_DISABLE_MOUSE"} {
+			if strings.Contains(launch.Settings, marker) {
+				t.Errorf("agent profile settings carry %q: %s", marker, launch.Settings)
+			}
+		}
+		if len(launch.DropEnv) != 0 {
+			t.Errorf("agent profile drops env %v, want none", launch.DropEnv)
+		}
+	})
+
+	t.Run("codex", func(t *testing.T) {
+		n, _, f := codexRoleFixture(t)
+		start := func(id string, spec roleSpec) map[string]any {
+			r, err := n.d.prepareOwnerCodex(ctx, protocol.StartedSession{
+				ID:            id,
+				Harness:       "codex",
+				Path:          t.TempDir(),
+				Model:         "gpt-fake:high",
+				MCPProfile:    string(spec.MCPProfile),
+				AutoMemoryOff: spec.AutoMemoryOff,
+				FullPower:     spec.FullPower,
+				InitialPrompt: spec.InitialPrompt,
+				RoleSkills:    spec.Skills,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return sharedThreadParams(f, r.NativeID)
+		}
+		ctoParams := start("start_iso_cto", cto)
+		cfg, _ := ctoParams["config"].(map[string]any)
+		servers, _ := cfg["mcp_servers"].(map[string]any)
+		if ctoParams["sandbox"] != "danger-full-access" || servers[ctoCodexMCP] == nil {
+			t.Fatalf("CTO codex thread = %v, want danger-full-access with %s", ctoParams, ctoCodexMCP)
+		}
+		// The agent profile takes the chief's unattended policy: the
+		// workspace sandbox with network, and no CTO server.
+		params := start("start_iso_chief", recreated)
+		cfg = requireCodexRolePolicy(t, params)
+		if _, hasMCP := cfg["mcp_servers"]; hasMCP {
+			t.Fatalf("recreated chief codex thread carries mcp_servers: %v", cfg)
+		}
+	})
+
+	t.Run("opencode", func(t *testing.T) {
+		ctoCfg := map[string]any{}
+		d.applyOpenCodeRoleConfig(cto, ctoCfg)
+		if _, ok := ctoCfg["mcp"]; !ok {
+			t.Fatalf("CTO OpenCode config lost its MCP server: %v", ctoCfg)
+		}
+		chiefCfg := map[string]any{}
+		d.applyOpenCodeRoleConfig(recreated, chiefCfg)
+		if _, ok := chiefCfg["mcp"]; ok {
+			t.Fatalf("recreated chief OpenCode config carries the CTO MCP server: %v", chiefCfg)
+		}
+		agents, _ := chiefCfg["agents"].(map[string]any)
+		if _, ok := agents[string(toolcatalog.RoleCTO)]; ok || agents[protocol.RoleChief] == nil {
+			t.Fatalf("recreated chief OpenCode agents = %v, want only %q", agents, protocol.RoleChief)
+		}
+	})
 }
 
 // localOnlyStartOptions are the session_start options that only local daemon
