@@ -10,7 +10,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/niparis/agent-net/internal/client"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -65,7 +64,7 @@ func cmdPlaybookSet(ctx context.Context, args []string) error {
 		return err
 	}
 	defer cl.Close()
-	raw, err := playbookCall(ctx, cl, protocol.OpPlaybookSet, protocol.PlaybookSetRequest{Model: model, Harness: harness, Note: note, Pin: req.Pin})
+	raw, err := cl.Call(ctx, protocol.OpPlaybookSet, protocol.PlaybookSetRequest{Model: model, Harness: harness, Note: note, Pin: req.Pin})
 	if err != nil {
 		return err
 	}
@@ -97,7 +96,7 @@ func cmdPlaybookGet(ctx context.Context, args []string) error {
 		return err
 	}
 	defer cl.Close()
-	raw, err := playbookCall(ctx, cl, protocol.OpPlaybookGet, protocol.PlaybookGetRequest{Model: pos[0], Harness: *harness})
+	raw, err := cl.Call(ctx, protocol.OpPlaybookGet, protocol.PlaybookGetRequest{Model: pos[0], Harness: *harness})
 	if err != nil {
 		return err
 	}
@@ -141,7 +140,7 @@ func cmdPlaybookPin(ctx context.Context, pinned bool, args []string) error {
 	}
 	defer cl.Close()
 	var got protocol.PlaybookGetResult
-	raw, err := playbookCall(ctx, cl, protocol.OpPlaybookGet, protocol.PlaybookGetRequest{Model: pos[0], Harness: *harness})
+	raw, err := cl.Call(ctx, protocol.OpPlaybookGet, protocol.PlaybookGetRequest{Model: pos[0], Harness: *harness})
 	if err != nil {
 		return err
 	}
@@ -151,7 +150,7 @@ func cmdPlaybookPin(ctx context.Context, pinned bool, args []string) error {
 	if got.Note == nil {
 		return fmt.Errorf("no playbook note for %s%s", pos[0], harnessSuffix(*harness))
 	}
-	raw, err = playbookCall(ctx, cl, protocol.OpPlaybookSet, protocol.PlaybookSetRequest{
+	raw, err = cl.Call(ctx, protocol.OpPlaybookSet, protocol.PlaybookSetRequest{
 		Model: got.Note.Subject, Harness: got.Note.Harness, Note: got.Note.Note, Pin: &pinned})
 	if err != nil {
 		return err
@@ -172,13 +171,4 @@ func harnessSuffix(h string) string {
 		return ""
 	}
 	return " (" + h + ")"
-}
-
-// playbookCall reports an older daemon that does not know the playbook.
-func playbookCall(ctx context.Context, cl *client.Client, method string, params any) (json.RawMessage, error) {
-	raw, err := cl.Call(ctx, method, params)
-	if err != nil && (strings.Contains(err.Error(), "not available to cli clients") || strings.Contains(err.Error(), "unknown method")) {
-		return nil, errors.New("this machine's daemon is too old for playbook notes; run `agent-net upgrade`")
-	}
-	return raw, err
 }

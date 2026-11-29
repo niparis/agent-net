@@ -90,19 +90,10 @@ func (p *callPhases) String() string {
 
 // precheckWorkerStart asks the gateway for the checks of a start that need no
 // judge, so that a start that cannot run is refused at once, with the reason
-// and the picker's alternative, and not after the judge. A gateway that does
-// not know the frame is an older one: its checks then run in the start itself.
-func (d *Daemon) precheckWorkerStart(ctx context.Context, frame protocol.WorkerStartFrame, cto bool) error {
+// and the picker's alternative, and not after the judge.
+func (d *Daemon) precheckWorkerStart(ctx context.Context, frame protocol.WorkerStartFrame) error {
 	cctx := withCallWait(ctx, 10*time.Second)
-	var err error
-	if cto {
-		_, err = d.ctoAttributedCall(cctx, "worker.precheck", frame)
-	} else {
-		_, err = d.call(cctx, "worker.precheck", frame)
-	}
-	if err == nil || strings.Contains(err.Error(), "unknown frame type") {
-		return nil
-	}
+	_, err := d.call(cctx, "worker.precheck", frame)
 	return err
 }
 

@@ -286,7 +286,7 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		}
 		data, err := d.call(callCtx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid})
 		if err != nil {
-			return nil, tooOldGateway(err)
+			return nil, err
 		}
 		return data, nil
 	case "cto_ui_show":
@@ -351,7 +351,7 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		}
 		raw, err := d.call(withCallWait(ctx, 30*time.Second), "worker.stop", protocol.WorkerStopFrame{Session: target, Requester: sid})
 		if err != nil {
-			return nil, tooOldGateway(err)
+			return nil, err
 		}
 		return workerStopResult(p.Session, raw), nil
 	case "team_create", "team_rename", "team_purpose", "team_charter", "team_archive", "team_member_add", "team_member_remove", "team_settings_set":
@@ -401,7 +401,7 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		if actor := ctoActor(ctx); actor != "" {
 			args["by"] = actor
 		}
-		return d.ctoAttributedCall(ctx, strings.ReplaceAll(name, "_", "."), args)
+		return d.call(ctx, strings.ReplaceAll(name, "_", "."), args)
 	case "worker_profile_add", "worker_profile_remove":
 		var p protocol.WorkerProfileRequest
 		if err := decodeCTOArgs(name, raw, &p, "name"); err != nil {
@@ -568,41 +568,6 @@ func (d *Daemon) runCTOTool(ctx context.Context, name string, raw json.RawMessag
 		return result, logErr
 	}
 	return result, nil
-}
-
-// Send the capability check and the mutation on the same gateway link, so a
-// reconnect to an older gateway cannot strip the attribution in between.
-func (d *Daemon) ctoAttributedCall(ctx context.Context, typ string, params any) (json.RawMessage, error) {
-	d.mu.Lock()
-	l := d.lk
-	d.mu.Unlock()
-	if l == nil {
-		return nil, errNotConnected
-	}
-	b, err := l.call(ctx, "cto.capabilities", nil)
-	if err != nil {
-		// Only a gateway that does not know the frame is too old. A timeout or a
-		// dropped link says nothing about its version, so the error keeps the cause.
-		if strings.Contains(err.Error(), "unknown frame type") {
-			return nil, errors.New("gateway cannot verify CTO attribution; upgrade the gateway")
-		}
-		return nil, fmt.Errorf("cannot check CTO attribution: the cto.capabilities call failed: %w", err)
-	}
-	var caps struct {
-		Attribution    bool `json:"attribution"`
-		NetworkSession bool `json:"network_session"`
-		GraphAuthority bool `json:"graph_authority"`
-	}
-	if json.Unmarshal(b, &caps) != nil || !caps.Attribution {
-		return nil, errors.New("gateway cannot verify CTO attribution; upgrade the gateway")
-	}
-	if actor := ctoActor(ctx); (actor == "CTO (minor)" || actor == "CTO (owner window)") && !caps.GraphAuthority {
-		return nil, errors.New("gateway cannot enforce CTO graph authority; upgrade the gateway")
-	}
-	if (typ == "msg.send" || typ == "cto.session.register") && !caps.NetworkSession {
-		return nil, errors.New("gateway does not support the CTO network session; upgrade the gateway")
-	}
-	return l.call(ctx, typ, params)
 }
 
 func (d *Daemon) recordCTOAction(text string) error {

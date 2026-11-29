@@ -448,7 +448,7 @@ func (d *Daemon) relaySessionStart(ctx context.Context, p protocol.SessionStartR
 	}
 	data, err := d.call(ctx, typ, frame)
 	if err != nil {
-		return protocol.StartedSession{}, tooOldGateway(err)
+		return protocol.StartedSession{}, err
 	}
 	var res protocol.StartedSession
 	if err := json.Unmarshal(data, &res); err != nil {
@@ -739,7 +739,7 @@ func (d *Daemon) relaySessionResume(ctx context.Context, a protocol.AgentView, s
 	frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: sessionID}
 	data, err := d.call(ctx, protocol.FrameSessionResume, frame)
 	if err != nil {
-		return protocol.StartedSession{}, tooOldGateway(err)
+		return protocol.StartedSession{}, err
 	}
 	var res protocol.StartedSession
 	if err := json.Unmarshal(data, &res); err != nil {
@@ -949,7 +949,7 @@ func (d *Daemon) relayedStartGet(ctx context.Context, id, node string) (protocol
 	}
 	data, err := d.call(ctx, protocol.FrameSessionGet, protocol.SessionRelay{Owner: owner, NodeID: node, StartID: id})
 	if err != nil {
-		return protocol.StartedSession{}, tooOldGateway(err)
+		return protocol.StartedSession{}, err
 	}
 	var remote protocol.StartedSession
 	if err := json.Unmarshal(data, &remote); err != nil {

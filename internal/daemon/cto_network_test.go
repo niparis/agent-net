@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -94,45 +93,6 @@ func TestCTONetworkMessages(t *testing.T) {
 		t.Fatalf("own status: %s %v", b, err)
 	}
 
-}
-
-func TestCTONetworkRefusesOlderGateway(t *testing.T) {
-	t.Parallel()
-	for _, caps := range []map[string]bool{nil, {"attribution": true}} {
-		t.Run(fmt.Sprint(caps), func(t *testing.T) {
-			url, _ := fakeOldGateway(t, caps)
-			d, err := New(Config{GatewayURL: url, NodeID: "n_old", Token: "test", StateDir: seededStateDir(t), SocketPath: filepath.Join(shortDir(t), "d.sock"), DetectHarnesses: fakeInventory, WorkerGoCache: t.TempDir(), WorkerGoTmp: t.TempDir()})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err = d.Start(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			defer d.Stop()
-			eventually(t, "old gateway connected", d.Connected)
-			err = d.registerCTOSession(context.Background())
-			if err == nil || !strings.Contains(err.Error(), "upgrade the gateway") {
-				t.Fatalf("registration: %v", err)
-			}
-			if d.ctoSessionID() != "" {
-				t.Fatal("old gateway registered CTO")
-			}
-			// A reconnect to an older gateway must also refuse sends from a saved ID.
-			if _, err := d.st.db.Exec(`INSERT INTO cto_network(id,session_id) VALUES(1,'s_cto')`); err != nil {
-				t.Fatal(err)
-			}
-			for _, approved := range []bool{false, true} {
-				_, err := d.send(context.Background(), protocol.MsgSend{Sender: "s_cto", Recipient: "s_peer", Body: "hello", FromCTO: approved})
-				if err == nil || !strings.Contains(err.Error(), "upgrade the gateway") {
-					t.Fatalf("send (approved=%v): %v", approved, err)
-				}
-			}
-			if d.st.outboxLen() != 0 {
-				t.Fatal("CTO send entered the offline outbox")
-			}
-
-		})
-	}
 }
 
 func TestCTOPeerInputDoesNotRegisterSession(t *testing.T) {

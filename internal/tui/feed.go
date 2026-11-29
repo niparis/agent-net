@@ -77,9 +77,6 @@ type feed struct {
 	lastID int64
 	items  []*feedItem // oldest first
 	byMsg  map[string]*feedItem
-	// unavailable says why there is no feed (a daemon or gateway that is too
-	// old), or is empty.
-	unavailable string
 }
 
 func newFeed() feed { return feed{byMsg: map[string]*feedItem{}} }
@@ -247,7 +244,7 @@ func (m Model) snippetCmd(id string) tea.Cmd {
 // this machine may read and which has none yet. One at a time keeps the feed
 // cheap, and the answer never blocks a redraw.
 func (m *Model) wantSnippets() tea.Cmd {
-	if m.feed.unavailable != "" || m.help {
+	if m.help {
 		return nil
 	}
 	for _, it := range m.feed.items {

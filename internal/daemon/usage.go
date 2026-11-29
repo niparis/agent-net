@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -24,10 +23,6 @@ const defaultUsageReportInterval = protocol.UsageReportSeconds * time.Second
 // usageState is the daemon's side of usage reporting.
 type usageState struct {
 	mu sync.Mutex
-	// off is the link that answered "unknown frame type": a gateway from
-	// before this feature. No more reports go over that link; a new link
-	// (a new gateway) is tried again.
-	off *link
 	// Disk space changes slowly, so refresh it less often than the other usage
 	// figures. diskSampled makes a failed or zero reading cache too.
 	diskAt      time.Time
@@ -47,18 +42,6 @@ func (u *usageState) diskFreeAt(now time.Time, read func() uint64) uint64 {
 	u.diskAt = now
 	u.diskSampled = true
 	return u.diskFree
-}
-
-func (u *usageState) disabledFor(l *link) bool {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return u.off == l
-}
-
-func (u *usageState) disable(l *link) {
-	u.mu.Lock()
-	u.off = l
-	u.mu.Unlock()
 }
 
 // startUsage runs the sampler and the reporter when a sampler was configured,
@@ -127,7 +110,7 @@ func (d *Daemon) usageLoop(ctx context.Context) {
 		d.mu.Lock()
 		l := d.lk
 		d.mu.Unlock()
-		if l == nil || d.usage.disabledFor(l) {
+		if l == nil {
 			continue
 		}
 		rep, ok := d.usageReport()
@@ -135,13 +118,8 @@ func (d *Daemon) usageLoop(ctx context.Context) {
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		_, err := l.call(cctx, "node.usage", rep)
+		_, _ = l.call(cctx, "node.usage", rep)
 		cancel()
-		var re RemoteError
-		if errors.As(err, &re) && strings.Contains(string(re), "unknown frame type") {
-			d.Logf("the gateway is too old for CPU and memory reports, not sending them on this connection")
-			d.usage.disable(l)
-		}
 	}
 }
 
@@ -262,12 +240,9 @@ func (d *Daemon) localUsage(ctx context.Context) (any, error) {
 		out["local"] = rep
 	}
 	data, err := d.call(ctx, "query.usage", struct{}{})
-	switch {
-	case err == nil:
+	if err == nil {
 		out["gateway"] = json.RawMessage(data)
-	case strings.Contains(err.Error(), "unknown frame type"):
-		out["gateway_error"] = "the gateway is too old to collect CPU and memory reports"
-	default:
+	} else {
 		out["gateway_error"] = err.Error()
 	}
 	return out, nil

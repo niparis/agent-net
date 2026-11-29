@@ -34,7 +34,7 @@ func (d *Daemon) ctoNotes(ctx context.Context, tool string, raw json.RawMessage)
 	}
 	data, err := d.call(ctx, frame, arg)
 	if err != nil {
-		return nil, oldGateway(err)
+		return nil, err
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return nil, err

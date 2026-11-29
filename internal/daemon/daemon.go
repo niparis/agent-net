@@ -1597,18 +1597,20 @@ func (d *Daemon) send(ctx context.Context, p protocol.MsgSend) (json.RawMessage,
 	}
 	d.sendMu.Lock()
 	defer d.sendMu.Unlock()
-	if p.FromCTO || (p.Sender != "" && p.Sender == d.ctoSessionID()) {
-		// An older gateway drops the CTO flag. Never queue such a message for
-		// a future, possibly older gateway.
-		if d.st.outboxLen() != 0 {
+	ctoSend := p.FromCTO || (p.Sender != "" && p.Sender == d.ctoSessionID())
+	if d.st.outboxLen() != 0 {
+		if ctoSend {
+			// Never queue a CTO message in the offline outbox.
 			return nil, errors.New("CTO send unavailable while the outbox is queued")
 		}
-		return d.ctoAttributedCall(ctx, "msg.send", p)
-	}
-	if d.st.outboxLen() == 0 {
-		data, err := d.call(withCallWait(ctx, 90*time.Second), "msg.send", p)
+	} else {
+		callCtx := ctx
+		if !ctoSend {
+			callCtx = withCallWait(ctx, 90*time.Second)
+		}
+		data, err := d.call(callCtx, "msg.send", p)
 		var re RemoteError
-		if err == nil || errors.As(err, &re) {
+		if ctoSend || err == nil || errors.As(err, &re) {
 			return data, err
 		}
 	}

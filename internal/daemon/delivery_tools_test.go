@@ -623,8 +623,7 @@ func TestChangesFindPassesFilters(t *testing.T) {
 	}
 }
 
-// An error of the gateway reaches the agent as it is, and a gateway without
-// the delivery frames is named as too old.
+// An error of the gateway reaches the agent as it is.
 func TestDeliveryGatewayErrorsReachTheAgent(t *testing.T) {
 	t.Parallel()
 	n, f := startDeliveryNode(t)
@@ -634,16 +633,9 @@ func TestDeliveryGatewayErrorsReachTheAgent(t *testing.T) {
 	f.answer(protocol.FrameStepReport, func(json.RawMessage) (any, error) {
 		return nil, errors.New("commit " + commit[:8] + " is not the head of change ch_1 (revision 2 is at bbbbbbbb)")
 	})
-	f.answer(protocol.FrameChangeSubmit, func(json.RawMessage) (any, error) {
-		return nil, errors.New(`unknown frame type "change.submit"`)
-	})
 	_, err := lc.call(protocol.OpStepReport, protocol.StepReportArgs{Change: "ch_1", StepRef: protocol.StepRef{Step: protocol.StepTest}, Result: protocol.StepResultPass, Commit: commit})
 	if err == nil || !strings.Contains(err.Error(), "is not the head of change ch_1 (revision 2 is at bbbbbbbb)") {
 		t.Fatalf("gateway refusal: %v", err)
-	}
-	_, err = lc.call(protocol.OpChangeSubmit, protocol.ChangeSubmitArgs{Branch: "feat/x"})
-	if err == nil || !strings.Contains(err.Error(), "the gateway does not know the delivery pipeline yet") {
-		t.Fatalf("old gateway: %v", err)
 	}
 	// A report the contract refuses never reaches the gateway.
 	_, err = lc.call(protocol.OpStepReport, protocol.StepReportArgs{Change: "ch_1", StepRef: protocol.StepRef{Step: protocol.StepTest}, Result: protocol.StepResultPass, Commit: commit,

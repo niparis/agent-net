@@ -57,14 +57,6 @@ func (lc *localConn) projectCaller(client string) (session, harness string, err 
 	return lc.d.currentSessionID(ls), ls.info.Harness, nil
 }
 
-// oldGateway makes the error of a gateway that has no project frames clear.
-func oldGateway(err error) error {
-	if err != nil && strings.Contains(err.Error(), "unknown frame type") {
-		return errors.New("the gateway is too old for project registration; upgrade it with `agent-net upgrade` on the gateway machine")
-	}
-	return err
-}
-
 // dispatchProject serves project_add and project_remove. handled is false for
 // other methods. Listing uses the existing "projects" method.
 func (lc *localConn) dispatchProject(ctx context.Context, client, method string, raw json.RawMessage) (res any, handled bool, err error) {
@@ -101,9 +93,7 @@ func (lc *localConn) dispatchProject(ctx context.Context, client, method string,
 			}
 		}
 		res, err = d.call(ctx, "project.remove", p)
-		if err == nil {
-		}
-		return res, true, oldGateway(err)
+		return res, true, err
 	}
 	return nil, true, nil
 }
@@ -168,7 +158,7 @@ func (d *Daemon) projectAdd(ctx context.Context, req protocol.ProjectAddRequest,
 	data, err := d.call(ctx, "project.add", protocol.ProjectAdd{Projects: entries, DryRun: req.DryRun,
 		AddedBySession: session, AddedByHarness: harness})
 	if err != nil {
-		return nil, oldGateway(err)
+		return nil, err
 	}
 	var r protocol.ProjectAddResult
 	if err := json.Unmarshal(data, &r); err != nil {

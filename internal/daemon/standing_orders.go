@@ -44,7 +44,7 @@ func (d *Daemon) standingOrdersOp(ctx context.Context, q protocol.StandingOrders
 	}
 	raw, err := d.call(ctx, frame, q)
 	if err != nil {
-		return res, oldGateway(err)
+		return res, err
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return res, err
@@ -101,7 +101,7 @@ func (d *Daemon) ctoStandingOrders(ctx context.Context, raw json.RawMessage) (an
 }
 
 // standingOrdersBrief reads the orders for a new CTO conversation. A gateway
-// that is down or too old gives no orders and never blocks the CTO.
+// that is down gives no orders and never blocks the CTO.
 func (d *Daemon) standingOrdersBrief(ctx context.Context) string {
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -156,7 +156,7 @@ func (d *Daemon) ctoFirstTurn(ctx context.Context, text string) string {
 func (d *Daemon) judgmentsFind(ctx context.Context, q protocol.JudgmentsFindRequest) (any, error) {
 	raw, err := d.call(ctx, "judgment.find", q)
 	if err != nil {
-		return nil, oldGateway(err)
+		return nil, err
 	}
 	var res map[string]any
 	if err := json.Unmarshal(raw, &res); err != nil {

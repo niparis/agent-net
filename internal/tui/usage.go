@@ -35,19 +35,17 @@ const (
 type usageState int
 
 const (
-	usageNone  usageState = iota // no report (older agent-net, offline, no process)
+	usageNone  usageState = iota // no report (offline, no process)
 	usageStale                   // a report exists but it is too old
 	usageOK
 )
 
 // usageData is the last usage answer, with the time we got it.
 type usageData struct {
-	at          time.Time
-	have        bool
-	raw         Usage
-	counts      *protocol.SessionCounts
-	unavailable string // why there is no usage (an older daemon or gateway)
-	noCounts    bool   // counts are not available: do not ask again
+	at     time.Time
+	have   bool
+	raw    Usage
+	counts *protocol.SessionCounts
 }
 
 // topEntry is the cached top processes of one session.
@@ -122,9 +120,6 @@ func heavy(t protocol.TreeUsage) bool {
 
 // usageDue tells whether the next refresh should also ask for usage.
 func (m Model) usageDue() bool {
-	if m.usage.unavailable != "" && m.usage.noCounts {
-		return false
-	}
 	return m.usage.at.IsZero() || m.now().Sub(m.usage.at) >= usageEvery
 }
 

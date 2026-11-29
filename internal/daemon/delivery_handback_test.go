@@ -282,26 +282,6 @@ func TestPartialHandbackRecordsNoChange(t *testing.T) {
 	}
 }
 
-// A gateway that does not know change.submit (an older one) is skipped: the
-// hand-back works and the notice says nothing about delivery.
-func TestHandbackWithAnOldGatewaySkipsTheRecord(t *testing.T) {
-	f := &fakeDeliveryGateway{sent: map[string][]json.RawMessage{}, answers: map[string]func(json.RawMessage) (any, error){}}
-	f.answer(protocol.FrameChangeSubmit, func(json.RawMessage) (any, error) {
-		return nil, errors.New(`unknown frame type "change.submit"`)
-	})
-	c, _, _ := deliveryHandbackNode(t, func(cfg *Config) { cfg.testGatewayCall = f.call })
-	caller, callerID := deliveryCaller(t, c)
-	res := startDeliveryWorker(t, c, caller, callerID, protocol.WorkerStartRequest{Model: "sonnet", Project: "shop", Harness: "claude",
-		Title: "Old gateway", Task: "FAKE:dirty FAKE:handback", Isolation: protocol.IsolationWorktree})
-	n := handbackNotice(t, c, callerID, res.SessionID)
-	if len(f.frames(protocol.FrameChangeSubmit)) != 1 {
-		t.Errorf("change.submit frames: %d", len(f.frames(protocol.FrameChangeSubmit)))
-	}
-	if strings.Contains(n.Body, "\nchange: ") || strings.Contains(n.Body, "delivery record:") {
-		t.Errorf("notice with an old gateway:\n%s", n.Body)
-	}
-}
-
 // Any other error does not fail the hand-back: the notice carries one line.
 func TestHandbackDeliveryErrorIsOneNoticeLine(t *testing.T) {
 	f := &fakeDeliveryGateway{sent: map[string][]json.RawMessage{}, answers: map[string]func(json.RawMessage) (any, error){}}

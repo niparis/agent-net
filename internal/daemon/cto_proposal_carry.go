@@ -107,7 +107,7 @@ func (d *Daemon) sendCarriedCTOProposals(ctx context.Context) {
 		return
 	}
 	for _, p := range items {
-		_, err := d.ctoAttributedCall(ctx, "msg.send", protocol.MsgSend{
+		_, err := d.call(ctx, "msg.send", protocol.MsgSend{
 			FromCTO: true, Sender: cto, Recipient: to, Type: protocol.TypeRequest,
 			Body: carriedProposalBody(p), IdempotencyKey: "cto_proposal_carry:" + d.cfg.NodeID + ":p_" + strconv.FormatInt(p.id, 10),
 		})

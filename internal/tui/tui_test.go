@@ -1091,28 +1091,6 @@ func TestSessionDetailShowsItsMessages(t *testing.T) {
 	}
 }
 
-func TestFeedUnavailableOnOlderPeers(t *testing.T) {
-	src := &fakeSource{snap: fakeSnapshot(), evErr: fmt.Errorf("%w: unknown frame type", ErrFeedUnavailable)}
-	m := New(src)
-	m.loc, m.now = time.UTC, func() time.Time { return t0 }
-	m = send(m, tea.WindowSizeMsg{Width: 100, Height: 30})
-	m = refresh(m, src)
-	v := keys(m, "4").testView()
-	plain := strings.ReplaceAll(ansi.Strip(v), "\n", " ")
-	if m.problem != ProblemNone || !strings.Contains(plain, "no message feed:") || !strings.Contains(plain, "older") || !strings.Contains(plain, "event feed") {
-		t.Fatalf("not explained:\n%s", v)
-	}
-	if !strings.Contains(m.testView(), "tenebrae-53") {
-		t.Fatal("the sessions must still show")
-	}
-	// It does not ask again.
-	src.evErr = errors.New("would be an error")
-	m = refresh(m, src)
-	if m.problem != ProblemNone {
-		t.Fatal("asked for events again")
-	}
-}
-
 // ---- message body ----
 
 func TestOpenMessageBody(t *testing.T) {

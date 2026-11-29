@@ -217,8 +217,6 @@ type TextQuery struct {
 // one session? (decision 0002, W16)
 type EnterRequest struct {
 	SessionID string `json:"session_id"`
-	// TmuxSocket is retained for compatibility with older clients; it is unused.
-	TmuxSocket string `json:"tmux_socket,omitempty"`
 	// HerdrSocket is the value of $HERDR_SOCKET_PATH when the asking terminal
 	// runs inside herdr (HERDR_ENV=1), else "". That herdr is the owner's, so
 	// the daemon only reads it and never opens anything there (decision 0154).

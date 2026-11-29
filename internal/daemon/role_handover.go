@@ -210,7 +210,7 @@ func (d *Daemon) writeHandoverNote(ctx context.Context, sid, name, from, to stri
 		Kind:        protocol.StandingKindFact,
 	}, Session: sid}
 	if _, err := d.call(ctx, "note.write", req); err != nil {
-		return fmt.Errorf("write handover note %s: %w", name, oldGateway(err))
+		return fmt.Errorf("write handover note %s: %w", name, err)
 	}
 	return nil
 }
@@ -231,7 +231,7 @@ func (d *Daemon) writeRoleHandoverNote(ctx context.Context, sid, name, from, to 
 		Kind:        protocol.StandingKindFact,
 	}, Session: sid}
 	if _, err := d.call(ctx, "note.write", req); err != nil {
-		return fmt.Errorf("write handover note %s: %w", name, oldGateway(err))
+		return fmt.Errorf("write handover note %s: %w", name, err)
 	}
 	return nil
 }

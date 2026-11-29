@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -283,40 +282,6 @@ func TestRegisteredAndSeenProjectIsOneRow(t *testing.T) {
 	if len(ps) != 2 || ps[0].Name != "alpha" || ps[0].Source != protocol.SourceBoth || ps[0].Sessions != 1 ||
 		len(ps[0].Worktrees) != 1 || ps[1].Name != "beta" || ps[1].Source != protocol.SourceRegistered {
 		t.Fatalf("projects: %+v", ps)
-	}
-}
-
-func TestProjectAddAgainstOldGatewayIsAClearError(t *testing.T) {
-	base := codeDir(t)
-	url, _ := fakeOldGateway(t)
-	cfg := Config{GatewayURL: url, NodeID: "n_old", Token: "t", Hostname: "newbox", StateDir: seededStateDir(t),
-		WorkerGoCache: t.TempDir(), WorkerGoTmp: t.TempDir(),
-		SocketPath: filepath.Join(shortDir(t), "d.sock"), BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond}
-	d, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := d.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	defer d.Stop()
-	eventually(t, "connected to the old gateway", d.Connected)
-	cli := dialLocal(t, cfg.SocketPath)
-	cli.mustCall("hello", map[string]any{"client": "cli"})
-	start := time.Now()
-	_, err = cli.call("project_add", protocol.ProjectAddRequest{Paths: []string{filepath.Join(base, "alpha")}})
-	if err == nil || !strings.Contains(err.Error(), "gateway is too old for project registration") {
-		t.Fatalf("add: %v", err)
-	}
-	if time.Since(start) > 2*time.Second {
-		t.Fatal("the old gateway took too long to refuse")
-	}
-	if _, err := cli.call("project_remove", protocol.ProjectRemove{Name: "alpha"}); err == nil || !strings.Contains(err.Error(), "gateway is too old for project registration") {
-		t.Fatalf("remove: %v", err)
-	}
-	// Nothing to check on the gateway when no folder passed the checks.
-	if _, err := cli.call("project_add", protocol.ProjectAddRequest{Paths: []string{filepath.Join(base, "notes")}}); err != nil {
-		t.Fatalf("no valid folder should not need the gateway: %v", err)
 	}
 }
 

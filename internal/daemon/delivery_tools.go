@@ -192,19 +192,10 @@ func decodeDeliveryArgs(method string, raw json.RawMessage, v any) error {
 	return nil
 }
 
-// errNoDeliveryGateway is the error of a gateway that does not know the
-// delivery frames (an older one).
-var errNoDeliveryGateway = errors.New("the gateway does not know the delivery pipeline yet; upgrade it with `agent-net upgrade` on the gateway machine")
-
-// deliveryCall sends one delivery frame to the gateway. A gateway's refusal
-// reaches the agent as it is; a gateway without the frames is named as too old
-// (errNoDeliveryGateway).
+// deliveryCall sends one delivery frame to the gateway.
 func (d *Daemon) deliveryCall(ctx context.Context, typ string, params, out any) error {
 	raw, err := d.call(ctx, typ, params)
 	if err != nil {
-		if strings.Contains(err.Error(), "unknown frame type") {
-			return errNoDeliveryGateway
-		}
 		return err
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
@@ -959,9 +950,7 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	var pushProblem string
 	var plan protocol.DeliveryNeedsPushResult
 	if err := d.deliveryCall(ctx, protocol.FrameDeliveryNeedsPush, protocol.DeliveryNeedsPushRequest{Project: project, CallerSessionID: owner}, &plan); err != nil {
-		if !errors.Is(err, errNoDeliveryGateway) {
-			pushProblem = "could not check whether a remote step owner needs the branch"
-		}
+		pushProblem = "could not check whether a remote step owner needs the branch"
 	} else if plan.NeedsPush {
 		if uncommitted {
 			pushProblem = handbackUncommittedPushProblem
@@ -985,10 +974,6 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 		q.ChangeID = ""
 		out = protocol.ChangeSubmitResult{}
 		err = d.deliveryCall(ctx, protocol.FrameChangeSubmit, q, &out)
-	}
-	if errors.Is(err, errNoDeliveryGateway) {
-		rec.problem = pushProblem
-		return rec
 	}
 	if err != nil {
 		rec = fail(err)

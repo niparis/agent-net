@@ -504,10 +504,7 @@ func (m Model) fetchCmd() tea.Cmd {
 	}
 	wants := func(topic string) bool { return full || topics[topic] }
 	onboardingRevision, onboardingPending := m.onboardingRevision, m.onboardingPending
-	skipFeed := m.feed.unavailable != ""
 	askUsage := full && m.usageDue() || topics[protocol.TopicUsage]
-	askCounts := askUsage && !m.usage.noCounts
-	askU := askUsage && m.usage.unavailable == ""
 	ctoOnScreen := m.focus == focusCTO
 	chiefAt := m.chiefAt
 	wantWorkerLog := m.tab == quotasTab && m.workersLog
@@ -617,16 +614,8 @@ func (m Model) fetchCmd() tea.Cmd {
 		if askUsage {
 			res.askedUsage = true
 			group(func(ctx context.Context) {
-				if askU {
-					res.usage, res.usageErr = src.Usage(ctx)
-				} else {
-					res.usageErr = ErrUsageUnavailable
-				}
-				if askCounts {
-					res.counts, res.countsErr = src.Counts(ctx)
-				} else {
-					res.countsErr = ErrUsageUnavailable
-				}
+				res.usage, res.usageErr = src.Usage(ctx)
+				res.counts, res.countsErr = src.Counts(ctx)
 			})
 		}
 		// The chief's status is asked for at once while the CTO box is on
@@ -642,7 +631,7 @@ func (m Model) fetchCmd() tea.Cmd {
 				}
 			})
 		}
-		if !skipFeed && wants(protocol.TopicChanges) {
+		if wants(protocol.TopicChanges) {
 			limit := 100
 			if after == 0 {
 				limit = backlog
@@ -1340,10 +1329,7 @@ func (m *Model) applyFetch(r fetchedMsg) {
 	}
 	m.applyUsage(r)
 	if r.eventsErr != nil {
-		if errors.Is(r.eventsErr, ErrFeedUnavailable) {
-			m.feed.unavailable = "no message feed: the daemon or the gateway is older than the event feed"
-		}
-		// Any other error shows up as a problem on the next refresh.
+		// Any error shows up as a problem on the next refresh.
 	} else {
 		wasLast := m.feedCur >= m.feedLastVisible()
 		lastID := m.feed.lastID
@@ -1423,23 +1409,18 @@ func (m *Model) expirePendingStops() {
 }
 
 // applyUsage keeps the usage and counts of a refresh that asked for them. An
-// older daemon or gateway turns the feature off with a reason; another error
-// keeps the last figures, which go stale by themselves.
+// error keeps the last figures, which go stale by themselves.
 func (m *Model) applyUsage(r fetchedMsg) {
 	if !r.askedUsage {
 		return
 	}
 	m.usage.at = r.at
 	if r.usageErr == nil {
-		m.usage.raw, m.usage.have, m.usage.unavailable = r.usage, true, ""
-	} else if isUnavailable(r.usageErr) {
-		m.usage.have, m.usage.unavailable = false, "CPU and memory need a newer daemon and gateway"
+		m.usage.raw, m.usage.have = r.usage, true
 	}
 	if r.countsErr == nil {
 		c := r.counts
-		m.usage.counts, m.usage.noCounts = &c, false
-	} else if isUnavailable(r.countsErr) {
-		m.usage.counts, m.usage.noCounts = nil, true
+		m.usage.counts = &c
 	}
 }
 

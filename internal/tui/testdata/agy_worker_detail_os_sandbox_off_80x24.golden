@@ -5,7 +5,7 @@
 │  ○ old-box    v0.3.2 cpu ? mem ? disk ?                                      │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 Selected session ───────────────────────────────────────────────────────────────
-  tenebrae  agy  busy    CPU and memory need a newer daemon and gateway
+  tenebrae  agy  busy    cpu ? ram ? procs ?
   worker   started by you (on Mac), 14:00, project … │
   repo     tenebrae                                  │
   agent    -                                         │
