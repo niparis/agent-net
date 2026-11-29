@@ -12,6 +12,7 @@ import (
 
 	"github.com/niparis/agent-net/internal/claudetrust"
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
 // sessionStart starts an owner session on this machine, or relays the request
@@ -22,6 +23,9 @@ func (d *Daemon) sessionStart(ctx context.Context, p protocol.SessionStartReques
 	p.Path = strings.TrimSpace(p.Path)
 	p.NodeID = strings.TrimSpace(p.NodeID)
 	if err := validateCloneStart(p); err != nil {
+		return protocol.StartedSession{}, err
+	}
+	if err := validateRoleStartOptions(ctx, p); err != nil {
 		return protocol.StartedSession{}, err
 	}
 	if p.Project == "" && p.Path == "" {
@@ -57,6 +61,9 @@ func (d *Daemon) sessionStart(ctx context.Context, p protocol.SessionStartReques
 		return protocol.StartedSession{}, err
 	}
 	if target != "" {
+		if p.MCPProfile == string(toolcatalog.RoleCTO) {
+			return protocol.StartedSession{}, errors.New("mcp_profile cto cannot be relayed to another machine")
+		}
 		// Older gateways ignore unknown start fields. Require the selection API
 		// before allowing a relay to carry the requested identity.
 		if p.AgentID != "" {
@@ -143,6 +150,9 @@ func validateCloneStart(p protocol.SessionStartRequest) error {
 // sessionStartLocal starts the session on this machine.
 func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartRequest) (result protocol.StartedSession, startErr error) {
 	if err := validateCloneStart(p); err != nil {
+		return protocol.StartedSession{}, err
+	}
+	if err := validateRoleStartOptions(ctx, p); err != nil {
 		return protocol.StartedSession{}, err
 	}
 	if p.AgentID != "" {
@@ -318,7 +328,28 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 		}
 	}
 	requester, _ := ctx.Value(startRequesterKey{}).(string)
-	r := protocol.StartedSession{MCPChoice: mcpChoice, Requester: requester, AgentID: p.AgentID, Background: p.CTOProposal && p.Harness == "claude", ID: startRef, LimitReserved: reserved, Status: "starting", NodeID: d.cfg.NodeID, Hostname: d.hostName(), Harness: p.Harness, Project: found.Name, Path: sessionPath, Branch: branch, Model: p.Model, StartedAt: time.Now().Unix()}
+	r := protocol.StartedSession{
+		MCPChoice:     mcpChoice,
+		Requester:     requester,
+		AgentID:       p.AgentID,
+		Background:    p.CTOProposal && p.Harness == "claude",
+		ID:            startRef,
+		LimitReserved: reserved,
+		MCPProfile:    p.MCPProfile,
+		AutoMemoryOff: p.AutoMemoryOff || p.Chief,
+		FullPower:     p.FullPower,
+		InitialPrompt: p.InitialPrompt,
+		RoleSkills:    p.RoleSkills,
+		Status:        "starting",
+		NodeID:        d.cfg.NodeID,
+		Hostname:      d.hostName(),
+		Harness:       p.Harness,
+		Project:       found.Name,
+		Path:          sessionPath,
+		Branch:        branch,
+		Model:         p.Model,
+		StartedAt:     time.Now().Unix(),
+	}
 	defer func() {
 		if startErr != nil || result.Status == "failed" {
 			d.failStartAgent(r)
@@ -364,9 +395,19 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 		settings = mergerClaudeSettings(d.workerGoCacheDir())
 	}
 	if p.Chief {
-		name, settings = "chief of staff", chiefClaudeSettings()
+		name = "chief of staff"
 	}
-	in := claudeStartInput{Name: name, Settings: claudeSettingsWithMCPAnswers(settings, r.Path), Model: p.Model, Skills: startSkillNode(p.AgentID, found.Name)}
+	in := claudeStartInput{
+		Name:          name,
+		Settings:      claudeSettingsWithMCPAnswers(settings, r.Path),
+		Model:         p.Model,
+		MCPProfile:    toolcatalog.Role(r.MCPProfile),
+		AutoMemoryOff: r.AutoMemoryOff,
+		FullPower:     r.FullPower,
+		InitialPrompt: r.InitialPrompt,
+		RoleSkills:    r.RoleSkills,
+		Skills:        startSkillNode(p.AgentID, found.Name),
+	}
 	if p.AgentID == "" {
 		// Claude Code records a command-line prompt as typed by a human. Only
 		// a message the owner wrote may count as the owner's words there.

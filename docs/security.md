@@ -1301,6 +1301,9 @@ are refused. A CLI inside an agent session, a Codex app-server process tree
 or an OpenCode serve process tree is refused too. No agent tool exposes these
 methods. An owner session has the owner's normal harness permissions, so an
 agent must never be able to start an arbitrary one to escape worker limits.
+Attaching `mcp_profile: "cto"` on `session_start` is accepted only for local
+daemon role launches and is refused for socket, peer or relayed callers so no
+caller can escalate a started session to the CTO MCP profile.
 A stored message can cause the gateway to ask the owning machine to wake an
 offline Claude background session. A ready unclaimed step can wake only its
 recorded merger or caller; node-owned steps wait for an online session. The

@@ -15,6 +15,7 @@ import (
 
 	"github.com/niparis/agent-net/internal/daemon/opencodeapi"
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
 type openCodeService struct {
@@ -107,8 +108,21 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 	// folder, which is the home folder for the owner's shared service. The
 	// header stays for versions that read it.
 	request := map[string]any{"title": r.Project, "location": map[string]string{"directory": r.Path}}
-	if !resume && (r.Type == "chief" || r.Type == "merger") {
+	unattended := r.FullPower || r.Type == "chief" || r.Type == "merger"
+	if !resume && unattended {
 		request["permissions"] = []ctoPermission{{Action: "*", Resource: "*", Effect: "allow"}}
+	}
+	if !resume && r.MCPProfile == string(toolcatalog.RoleCTO) {
+		request["agent"] = string(toolcatalog.RoleCTO)
+	}
+	if !resume {
+		if extra := roleInstructionsBlock(r.InitialPrompt, r.RoleSkills); extra != "" {
+			if message != "" {
+				message = extra + "\n\n" + message
+			} else {
+				message = extra
+			}
+		}
 	}
 	if r.Model != "" {
 		provider, model, ok := strings.Cut(r.Model, "/")
@@ -165,13 +179,13 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 	if json.Unmarshal(body, &created) != nil || created.Data.ID == "" {
 		return protocol.StartedSession{}, errors.New("OpenCode answered without a session ID")
 	}
-	if !resume && (r.Type == "chief" || r.Type == "merger") {
+	if !resume && unattended {
 		rules := created.Data.Permissions
 		if len(rules) != 1 || rules[0] != (ctoPermission{Action: "*", Resource: "*", Effect: "allow"}) {
 			return protocol.StartedSession{}, errors.New("OpenCode did not confirm the unattended role's permissions")
 		}
 	}
-	if resume && (r.Type == "chief" || r.Type == "merger") {
+	if resume && unattended {
 		if err := ensureOpenCodeRolePermissions(api, routes, r.NativeID, directory, body); err != nil {
 			return protocol.StartedSession{}, err
 		}

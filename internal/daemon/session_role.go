@@ -15,6 +15,7 @@ import (
 
 	"github.com/niparis/agent-net/internal/claudetrust"
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
 // A session role is a set of settings the one start path applies to an
@@ -38,6 +39,11 @@ func (d *Daemon) claudeRoleDir(role sessionRole) string {
 // claudeBackground here.
 type claudeStartInput struct {
 	Role                                        sessionRole
+	MCPProfile                                  toolcatalog.Role
+	AutoMemoryOff                               bool
+	FullPower                                   bool
+	InitialPrompt                               string
+	RoleSkills                                  []string
 	Name, Resume, Model, Settings, FirstMessage string
 	NonOwnerFirstMessage                        bool
 	// Skills is the graph node this start takes its skills from. The zero
@@ -54,6 +60,8 @@ func (d *Daemon) claudeStartSpec(ctx context.Context, in claudeStartInput) claud
 	}
 	if in.Role == roleCTO {
 		d.applyCTOClaudeRole(ctx, &spec)
+	} else {
+		d.applyComposableClaudeRole(in, &spec)
 	}
 	// Claude Code takes a whole skill set as one plugin folder (decision 0169,
 	// task 4). A set that could not be built leaves the launch as it was.
@@ -63,6 +71,51 @@ func (d *Daemon) claudeStartSpec(ctx context.Context, in claudeStartInput) claud
 		}
 	}
 	return spec
+}
+
+// applyComposableClaudeRole applies composable role launch options
+// (AutoMemoryOff, FullPower, MCPProfile, InitialPrompt and RoleSkills) to a
+// Claude launch spec without branching on a role's name.
+func (d *Daemon) applyComposableClaudeRole(in claudeStartInput, spec *claudeBackground) {
+	needSettings := in.AutoMemoryOff || in.FullPower || in.MCPProfile == toolcatalog.RoleCTO
+	if needSettings {
+		doc := map[string]any{}
+		if strings.TrimSpace(spec.Settings) != "" {
+			_ = json.Unmarshal([]byte(spec.Settings), &doc)
+		}
+		if in.AutoMemoryOff {
+			doc["autoMemoryEnabled"] = false
+		}
+		if in.FullPower {
+			doc["crossSessionInbound"] = "accept"
+		}
+		if in.MCPProfile == toolcatalog.RoleCTO {
+			hook := map[string]any{"type": "command", "command": shellQuote(d.cfg.Exe) + " tool-decide"}
+			doc["hooks"] = map[string]any{"PreToolUse": []any{map[string]any{"matcher": ctoHookMatcher, "hooks": []any{hook}}}}
+			doc["permissions"] = map[string]any{"allow": []string{"mcp__agent-net-cto__agent_message_send"}}
+			doc["env"] = map[string]string{
+				"AGENT_NET_CTO":             "1",
+				"AGENT_NET_SOCKET":          d.cfg.SocketPath,
+				"AGENT_NET_WORKER":          "",
+				"CLAUDE_CODE_DISABLE_MOUSE": "0",
+				"DISABLE_AUTOUPDATER":       "1",
+			}
+			mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{ctoClaudeJobName: map[string]any{"command": d.cfg.Exe, "args": []string{"cto-mcp"}}}})
+			spec.Flags = append(spec.Flags, "--mcp-config", string(mcp), "--strict-mcp-config")
+			spec.DropEnv = append(spec.DropEnv, "CLAUDE_CODE_DISABLE_MOUSE")
+		}
+		if encoded, err := json.Marshal(doc); err == nil {
+			spec.Settings = string(encoded)
+		}
+	}
+	if block := roleInstructionsBlock(in.InitialPrompt, in.RoleSkills); block != "" {
+		spec.Flags = append(spec.Flags, "--append-system-prompt", block)
+	}
+	for _, s := range in.RoleSkills {
+		if info, err := os.Stat(s); err == nil && info.IsDir() {
+			spec.Flags = append(spec.Flags, "--plugin-dir", s)
+		}
+	}
 }
 
 // ctoHookMatcher is the CTO's cto_op tool as Claude Code names it:
