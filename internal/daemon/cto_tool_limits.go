@@ -69,12 +69,19 @@ func (d *Daemon) checkOpenCodeCTOAgentAt(ctx context.Context, base, password str
 		v = *version
 	}
 	var lastErr error
+	answered := false
 	for {
 		listed, err := d.ctoAgentListedAt(ctx, base, password, v, identity)
 		if err == nil && listed {
 			return nil
 		}
-		lastErr = err
+		// A listing that the deadline cut short says nothing about the agents,
+		// so it does not hide an earlier answer that the cto agent is missing.
+		if err == nil {
+			answered, lastErr = true, nil
+		} else if !answered || ctx.Err() == nil {
+			lastErr = err
+		}
 		select {
 		case <-ctx.Done():
 			if lastErr != nil {

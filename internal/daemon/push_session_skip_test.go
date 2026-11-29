@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -167,6 +168,26 @@ func TestPushSessionSendsAfterRemoval(t *testing.T) {
 	if got := log.count(); got != before+1 {
 		t.Fatalf("a report after a removal sent %d calls, want 1", got-before)
 	}
+}
+
+// A report the gateway fails, for example on a busy database, is sent again
+// while the link stays up. Discovery does not push an unchanged session, so
+// without the retry the session never gets its gateway ID.
+func TestPushSessionRetriesAFailedReport(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	var failed atomic.Bool
+	n := startNode(t, g, nodeOpts{cfg: func(c *Config) {
+		c.testGatewayCall = func(_ context.Context, method string, params any) (json.RawMessage, bool, error) {
+			if method == "session.upsert" && params.(protocol.SessionUpsert).Session.NativeID == "t-retry" && failed.CompareAndSwap(false, true) {
+				return nil, true, RemoteError("database is locked")
+			}
+			return nil, false, nil
+		}
+	}})
+	n.d.SetSessions("codex", []protocol.SessionInfo{{NativeID: "t-retry", Cwd: "/work/api", Status: "idle"}})
+	eventually(t, "the session is registered after a failed report", func() bool {
+		return failed.Load() && n.d.SessionID("codex", "t-retry") != ""
+	})
 }
 
 // A busy worker's token counters move on every stats tick. They wait for the

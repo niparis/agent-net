@@ -99,9 +99,15 @@ func TestWorkerStartWorktreeFailureNotice(t *testing.T) {
 				}
 				return n == 1
 			})
-			events, err := g.gw.Store().Events("worker.not_started")
-			if err != nil || len(events) != 1 || !strings.Contains(events[0], tc.want) {
-				t.Fatalf("failure event: %v, %v", events, err)
+			// The gateway writes the feed event just after it commits the
+			// notice, so the notice can be read first.
+			var events []string
+			eventually(t, "the failure event", func() bool {
+				events, err = g.gw.Store().Events("worker.not_started")
+				return err == nil && len(events) > 0
+			})
+			if len(events) != 1 || !strings.Contains(events[0], tc.want) {
+				t.Fatalf("failure event: %v", events)
 			}
 			rows, err := w.d.st.workers()
 			if err != nil {

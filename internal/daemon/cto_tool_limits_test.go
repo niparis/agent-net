@@ -40,6 +40,33 @@ func TestCTOOpenCodeAgentLoadsAfterFirstAnswer(t *testing.T) {
 	}
 }
 
+// A listing that the deadline cuts short says nothing about the agents. The
+// start reports the last real answer, a missing cto agent, and not the cut
+// request. On a loaded machine the deadline often falls inside a request.
+func TestCTOOpenCodeMissingAgentWhenDeadlineCutsAListing(t *testing.T) {
+	var lists atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/agent" {
+			http.NotFound(w, r)
+			return
+		}
+		if lists.Add(1) > 1 {
+			<-r.Context().Done() // the deadline falls inside this listing
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"name": "build"}}})
+	}))
+	defer srv.Close()
+	d := &Daemon{log: log.New(io.Discard, "", 0)}
+	d.cto.base = srv.URL
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	err := d.checkOpenCodeCTOAgent(ctx, []byte(`{"version":"2.2.0"}`))
+	if err == nil || !strings.Contains(err.Error(), "missing") {
+		t.Fatalf("want the cto agent missing, got %v (listings %d)", err, lists.Load())
+	}
+}
+
 // The CTO has full power (decision 0157): built-in tools and subagents do not
 // stop the start. Only a missing cto agent does.
 func TestCTOOpenCodeEffectiveTools(t *testing.T) {
