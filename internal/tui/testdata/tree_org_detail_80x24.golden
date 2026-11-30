@@ -5,7 +5,7 @@
 │  ○ old-box    v0.3.2 cpu ? mem ? disk ?                                      │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 Selected session ───────────────────────────────────────────────────────────────
-  research  claude  idle    CPU and memory need a newer daemon and gateway
+  research  claude  idle    cpu ? ram ? procs ?
   repo     -                                         │
   agent    research                                  │
   id       s_0000000000000302                        │

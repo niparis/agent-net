@@ -42,7 +42,7 @@ func (d *Daemon) folderMCP(ctx context.Context, q protocol.FolderMCPRequest) (pr
 	}
 	data, err := d.call(ctx, protocol.FrameSessionMCPServers, protocol.SessionFolderMCPRelay{Owner: owner, NodeID: target, FolderMCPRequest: q})
 	if err != nil {
-		return protocol.FolderMCPResult{}, tooOldGateway(err)
+		return protocol.FolderMCPResult{}, err
 	}
 	var res protocol.FolderMCPResult
 	if err := json.Unmarshal(data, &res); err != nil {

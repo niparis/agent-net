@@ -784,13 +784,13 @@ func TestSessionStartCodexUnavailableDoesNotHoldUnrelatedSessions(t *testing.T) 
 	}
 }
 
-func TestSessionStartRemoteAgentRejectsOldGateway(t *testing.T) {
+func TestSessionStartRemoteAgentRefusesWhenReserveFails(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	var relayed atomic.Bool
 	n := startWorkerNode(t, g, shortSet, func(c *Config) {
 		c.testGatewayCall = func(_ context.Context, method string, _ any) (json.RawMessage, bool, error) {
 			if method == "session.agent.reserve" {
-				return nil, true, errors.New("unknown frame type session.agent.reserve")
+				return nil, true, errors.New("agent reservation refused")
 			}
 			if method == protocol.FrameSessionStart {
 				relayed.Store(true)
@@ -800,7 +800,7 @@ func TestSessionStartRemoteAgentRejectsOldGateway(t *testing.T) {
 		}
 	})
 	_, err := n.cli.call("session_start", protocol.SessionStartRequest{Project: "shop", NodeID: "remote", Harness: "pi", AgentID: "chosen"})
-	if err == nil || !strings.Contains(err.Error(), "gateway is too old") || relayed.Load() {
+	if err == nil || !strings.Contains(err.Error(), "agent reservation refused") || relayed.Load() {
 		t.Fatalf("selection silently dropped: err=%v relayed=%v", err, relayed.Load())
 	}
 }

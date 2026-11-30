@@ -1200,9 +1200,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			}
 		}
 	}
-	if err != nil && strings.Contains(err.Error(), "unknown frame type") {
-		err = errors.New("the gateway is too old for this (upgrade the gateway with agent-net upgrade)")
-	}
 	return res, true, err
 }
 

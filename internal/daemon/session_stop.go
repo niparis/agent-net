@@ -42,7 +42,7 @@ func (d *Daemon) relaySessionStop(ctx context.Context, nodeID, id string) (proto
 	}
 	data, err := d.call(ctx, protocol.FrameSessionStop, protocol.SessionRelay{Owner: owner, NodeID: nodeID, SessionID: id})
 	if err != nil {
-		return protocol.SessionStopResult{}, tooOldGateway(err)
+		return protocol.SessionStopResult{}, err
 	}
 	var res protocol.SessionStopResult
 	if err := json.Unmarshal(data, &res); err != nil {

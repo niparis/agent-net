@@ -141,7 +141,7 @@ func (d *Daemon) ownerPathProject(ctx context.Context, path, harness string, cre
 		AddedByHarness: harness,
 	})
 	if err != nil {
-		return "", "", oldGateway(err)
+		return "", "", err
 	}
 	return entry.Path, entry.Name, nil
 }

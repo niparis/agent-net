@@ -307,7 +307,7 @@ func (d *Daemon) collectFiles(ctx context.Context, m protocol.Message, dir strin
 		ctx, cancel = context.WithDeadline(ctx, deadline)
 		defer cancel()
 	}
-	c := &fileCollector{d: d, m: m, dir: dir, got: map[string]string{}, suspects: map[string]fileStamp{}, gateway: true, deadline: deadline}
+	c := &fileCollector{d: d, m: m, dir: dir, got: map[string]string{}, suspects: map[string]fileStamp{}, deadline: deadline}
 	interval := fc.Poll
 	reported := ""
 	for {
@@ -356,7 +356,6 @@ type fileCollector struct {
 	dir      string
 	got      map[string]string    // file ID -> path it took
 	suspects map[string]fileStamp // file ID -> a copy that failed its hash once
-	gateway  bool                 // false after the gateway did not know xfer.find
 	blocked  string               // why a place cannot be read
 	deadline time.Time            // bounded when the collector must stop waiting
 	opens    map[string]*fileOpen // source path -> its open helper, kept while it blocks
@@ -443,7 +442,7 @@ func (c *fileCollector) pass(ctx context.Context) (progress bool, bad []string) 
 		}
 	}
 	// The gateway in parts.
-	if missing := c.missing(); len(missing) > 0 && c.gateway {
+	if missing := c.missing(); len(missing) > 0 {
 		if c.fromGateway(ctx, missing) {
 			progress = true
 		}
@@ -627,11 +626,6 @@ func (c *fileCollector) fromGateway(ctx context.Context, missing []protocol.File
 	}
 	raw, err := d.call(ctx, "xfer.find", protocol.TransferFind{Names: names})
 	if err != nil {
-		var re RemoteError
-		if errors.As(err, &re) && strings.Contains(string(re), "unknown frame type") {
-			c.gateway = false
-			d.Logf("files: the gateway does not know xfer.find; files of message %s can only come over Taildrop", c.m.ID)
-		}
 		return false
 	}
 	var found protocol.TransferFound

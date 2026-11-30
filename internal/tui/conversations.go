@@ -36,7 +36,7 @@ type conversationMessagesMsg struct {
 
 // messageConversations returns the rows the Messages tab draws. When the
 // gateway has answered, they are the stored rows merged with the live feed;
-// before that (or on an older daemon) they are the feed groups.
+// before that they are the feed groups.
 func (m Model) messageConversations() []messageConversation {
 	if m.convLoaded {
 		return m.convs
@@ -311,10 +311,6 @@ func (m *Model) applyConversationPage(msg conversationPageMsg) {
 	m.convLoading = false
 	if msg.err != nil {
 		m.convErr = sanitize(msg.err.Error())
-		// An older daemon or gateway has no stored list: keep the feed view.
-		if isUnavailable(msg.err) {
-			m.convLoaded = false
-		}
 		return
 	}
 	if msg.page.NotModified {

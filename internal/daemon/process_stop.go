@@ -69,7 +69,7 @@ func (d *Daemon) processStop(ctx context.Context, q protocol.ProcessStopRequest)
 	}
 	data, err := d.call(ctx, protocol.FrameSessionStopProcess, protocol.SessionProcessStopRelay{Owner: owner, ProcessStopRequest: q})
 	if err != nil {
-		return protocol.ProcessStopResult{}, tooOldGateway(err)
+		return protocol.ProcessStopResult{}, err
 	}
 	var res protocol.ProcessStopResult
 	if err := json.Unmarshal(data, &res); err != nil {

@@ -173,7 +173,7 @@ func TestHeaderUsesCounts(t *testing.T) {
 	if strings.Contains(head, "134") || strings.Contains(head, "offline") {
 		t.Fatalf("the old offline total is still in the header: %q", head)
 	}
-	// An older gateway has no counts: the screen counts what it has.
+	// Before counts arrive, the screen counts what it has.
 	src := &fakeSource{snap: fakeSnapshot(), events: fakeEvents()}
 	old := New(src)
 	old.loc, old.now = time.UTC, func() time.Time { return t0 }
@@ -181,22 +181,6 @@ func TestHeaderUsesCounts(t *testing.T) {
 	old = refresh(old, src)
 	if head := lines(old.testView())[0]; !strings.Contains(head, "5 online · 1 busy") {
 		t.Fatalf("header without counts %q", head)
-	}
-}
-
-func TestOlderDaemonShowsQuestionMarks(t *testing.T) {
-	src := &fakeSource{snap: fakeSnapshot(), events: fakeEvents()}
-	m := New(src)
-	m.loc, m.now = time.UTC, func() time.Time { return t0 }
-	m = send(m, tea.WindowSizeMsg{Width: 100, Height: 30})
-	m = settle(refresh(m, src))
-	v := m.testView()
-	if !strings.Contains(v, "cpu ?") || !strings.Contains(v, "mem ?") {
-		t.Fatalf("no question marks:\n%s", v)
-	}
-	// It does not ask again every second.
-	if m.usageDue() {
-		t.Fatal("an older daemon is asked again")
 	}
 }
 

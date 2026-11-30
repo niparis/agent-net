@@ -450,8 +450,6 @@ func (m Model) feedLines(w, n int) []string {
 	var out []string
 	vis := m.feedVisible()
 	switch {
-	case m.feed.unavailable != "":
-		out = append(out, sDim.Render(clip("  "+m.feed.unavailable, w)))
 	case len(m.feed.items) == 0:
 		out = append(out, sDim.Render("  no messages yet"))
 	case len(vis) == 0:

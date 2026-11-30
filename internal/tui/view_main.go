@@ -429,8 +429,8 @@ func (m Model) titleLine(w int) string {
 			}
 		}
 	}
-	// The gateway's online count is the one to trust; an older gateway has
-	// none, so the screen counts what it has. Offline sessions are mostly old
+	// The gateway's online count is the one to trust; before counts arrive,
+	// the screen counts what it has. Offline sessions are mostly old
 	// ghosts, so the header leaves them out and says what the owner can act
 	// on: busy sessions, sessions that wait, and the worker queue.
 	// compact is the same status in fewer words, for a narrow terminal.
@@ -1995,12 +1995,8 @@ func (m Model) threadListLines(rows []messageConversation, w, selected, height i
 
 // emptyThreadLines is the empty list's one message.
 func (m Model) emptyThreadLines(w int) []string {
-	empty := "No threads"
-	if m.feed.unavailable != "" {
-		empty = m.feed.unavailable
-	}
 	var out []string
-	for _, line := range wrap(empty, w) {
+	for _, line := range wrap("No threads", w) {
 		out = append(out, sDim.Render(line))
 	}
 	return out

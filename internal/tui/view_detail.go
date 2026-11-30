@@ -240,13 +240,11 @@ func (m Model) detailLeft(a protocol.AgentView, w, n int) (string, []string) {
 	}
 
 	msgs := m.feed.messagesOf(a.SessionID, 8)
-	if len(out) > n-2 && (len(msgs) > 0 || m.feed.unavailable != "") && n >= 3 {
+	if len(out) > n-2 && len(msgs) > 0 && n >= 3 {
 		// Messages need at least one row; the last lines give way.
 		out = out[:max(n-2, 1)]
 	}
 	switch {
-	case m.feed.unavailable != "":
-		out = append(out, kv("messages", m.feed.unavailable))
 	case len(msgs) == 0:
 		out = append(out, kv("messages", "none seen yet"))
 	default:
@@ -272,9 +270,6 @@ func (m Model) detailRight(a protocol.AgentView, w, n int) (string, []string) {
 	case usageStale:
 		return sDim.Render("    cpu ? ram ? (figures are old)"), nil
 	case usageNone:
-		if m.usage.unavailable != "" {
-			return sDim.Render("    " + m.usage.unavailable), nil
-		}
 		return sDim.Render("    cpu ? ram ? procs ?"), nil
 	}
 	sum := "    CPU " + fmtPct(t.CPU) + sDim.Render(" (5m "+fmtPct(t.CPUAvg)+")") + "  RAM " + fmtMem(t.RSS) + sDim.Render(" ("+fmtMem(t.RSSAvg)+")")
@@ -330,7 +325,7 @@ func procList(title string, ps []protocol.ProcUsage, rows, w int) []string {
 func toolsText(a protocol.AgentView) string {
 	switch {
 	case a.ToolsVersion == protocol.ToolsUnknown:
-		return "unknown (from before v0.4.7; reconnect agent-net with /mcp)"
+		return "unknown (reconnect agent-net with /mcp)"
 	case a.ToolsOld:
 		return sanitize(a.ToolsVersion) + " (old: reconnect agent-net with /mcp)"
 	}

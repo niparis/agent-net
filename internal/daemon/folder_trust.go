@@ -40,7 +40,7 @@ func (d *Daemon) folderTrust(ctx context.Context, q protocol.FolderTrustRequest)
 	}
 	data, err := d.call(ctx, protocol.FrameSessionTrustFolder, protocol.SessionFolderTrustRelay{Owner: owner, NodeID: target, FolderTrustRequest: q})
 	if err != nil {
-		return protocol.FolderTrustResult{}, tooOldGateway(err)
+		return protocol.FolderTrustResult{}, err
 	}
 	var res protocol.FolderTrustResult
 	if err := json.Unmarshal(data, &res); err != nil {

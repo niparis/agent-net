@@ -105,7 +105,7 @@ func (d *Daemon) rememberOwnerPromptAt(session, text string, at time.Time) {
 	d.goBackground(func() {
 		ctx, cancel := context.WithTimeout(d.ctoCtx, 30*time.Second)
 		defer cancel()
-		if _, err := d.call(ctx, protocol.FrameOwnerWordsKeep, protocol.OwnerWordsKeep{Session: session, Text: text, At: at.UnixNano()}); err != nil && !strings.Contains(err.Error(), "unknown frame type") {
+		if _, err := d.call(ctx, protocol.FrameOwnerWordsKeep, protocol.OwnerWordsKeep{Session: session, Text: text, At: at.UnixNano()}); err != nil {
 			d.Logf("owner words: not kept at the gateway: %v", err)
 		}
 	})
@@ -159,9 +159,7 @@ func (d *Daemon) refillOwnerWords(ctx context.Context) {
 	d.ownerPrompts.mu.Unlock()
 	for _, k := range keep {
 		if _, err := d.call(ctx, protocol.FrameOwnerWordsKeep, k); err != nil {
-			if !strings.Contains(err.Error(), "unknown frame type") {
-				d.Logf("owner words: not sent to the gateway again: %v", err)
-			}
+			d.Logf("owner words: not sent to the gateway again: %v", err)
 			return
 		}
 	}
@@ -238,9 +236,7 @@ func (d *Daemon) findOwnerWords(ctx context.Context, caller, quote string) (owne
 	}
 	data, err := d.call(ctx, protocol.FrameOwnerWordsFind, protocol.OwnerWordsFind{Quote: quote})
 	if err != nil {
-		if !strings.Contains(err.Error(), "unknown frame type") {
-			d.Logf("owner words: the gateway could not look up the quote: %v", err)
-		}
+		d.Logf("owner words: the gateway could not look up the quote: %v", err)
 		return ownerWordsSource{}, false
 	}
 	var found protocol.OwnerWordsFound

@@ -75,21 +75,13 @@ func (lc *localConn) callerSession(client, method string) (id string, ls *localS
 	return id, ls, err
 }
 
-// tooOldGateway makes the error of a gateway without worker frames clear.
-func tooOldGateway(err error) error {
-	if err != nil && strings.Contains(err.Error(), "unknown frame type") {
-		return errors.New("the gateway is too old for workers; upgrade it with `agent-net upgrade` on the gateway machine")
-	}
-	return err
-}
-
 // editBar sends one bar change for a session. The gateway decides who may
 // edit: the owner and the CTO name the project, a lead edits its own.
 func (d *Daemon) editBar(ctx context.Context, session string, p protocol.BarEditRequest) (protocol.BarEditResult, error) {
 	var out protocol.BarEditResult
 	data, err := d.call(ctx, "bar.edit", protocol.BarEditFrame{BarEditRequest: p, SessionID: session})
 	if err != nil {
-		return out, tooOldGateway(err)
+		return out, err
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
 		return out, err
@@ -148,7 +140,7 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 		}
 		data, err := d.call(callCtx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid})
 		if err != nil {
-			return nil, true, tooOldGateway(err)
+			return nil, true, err
 		}
 		return data, true, nil
 	case protocol.OpNoteWrite, protocol.OpNotesFind:
@@ -178,7 +170,7 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 		}
 		data, err := lc.d.call(ctx, frame, arg)
 		if err != nil {
-			return nil, true, oldGateway(err)
+			return nil, true, err
 		}
 		if err := json.Unmarshal(data, out); err != nil {
 			return nil, true, err
@@ -201,7 +193,7 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 		}
 		var data json.RawMessage
 		if data, err = d.call(ctx, "charter.draft", protocol.CharterDraftFrame{CharterDraftRequest: p, SessionID: sid, SourceHash: d.agentsHashOf(ls)}); err != nil {
-			return nil, true, tooOldGateway(err)
+			return nil, true, err
 		}
 		var out protocol.CharterDraftResult
 		if err := json.Unmarshal(data, &out); err != nil {
@@ -244,7 +236,7 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 		}
 		var data json.RawMessage
 		if data, err = d.call(ctx, "rate.add", protocol.RateFrame{RateRequest: p, Rater: sid}); err != nil {
-			return nil, true, tooOldGateway(err)
+			return nil, true, err
 		}
 		var out protocol.RateResult
 		if err := json.Unmarshal(data, &out); err != nil {
@@ -270,7 +262,7 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 		var data json.RawMessage
 		if data, err = d.call(ctx, "rate.add", protocol.RateFrame{RateRequest: protocol.RateRequest{
 			Worker: p.Worker, Kind: protocol.RateKindDefectLater, Severity: p.Severity, Note: p.Note}, Rater: sid}); err != nil {
-			return nil, true, tooOldGateway(err)
+			return nil, true, err
 		}
 		var out protocol.RateResult
 		if err := json.Unmarshal(data, &out); err != nil {
@@ -358,7 +350,7 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 		cctx := withCallWait(ctx, 30e9)
 		raw, err := d.call(cctx, "worker.stop", protocol.WorkerStopFrame{Session: target, Requester: sid})
 		if err != nil {
-			return nil, true, tooOldGateway(err)
+			return nil, true, err
 		}
 		return workerStopResult(p.Session, raw), true, nil
 
@@ -475,14 +467,14 @@ func (d *Daemon) workerStartCall(ctx context.Context, caller string, p protocol.
 		// Everything that needs no judge is checked first, in a moment: the
 		// project, the machine, the named model and its provider's allowance.
 		end := ph.begin("precheck")
-		err := d.precheckWorkerStart(ctx, frame, cto)
+		err := d.precheckWorkerStart(ctx, frame)
 		end()
 		if err != nil {
 			return nil, err
 		}
 	}
 	run := func(ctx context.Context) (*protocol.WorkerStartResult, error) {
-		res, err := d.runWorkerStartCall(ctx, caller, p, frame, callerPath, cto, ph)
+		res, err := d.runWorkerStartCall(ctx, caller, p, frame, callerPath, ph)
 		// The receipt reaches both the answer and the notice of an accepted
 		// start, which is built from this result.
 		if res != nil && receipt != "" {
@@ -507,8 +499,7 @@ func (d *Daemon) workerStartCall(ctx context.Context, caller string, p protocol.
 
 // runWorkerStartCall judges the brief, asks the gateway to start the worker,
 // then sends the task as a message from the caller.
-func (d *Daemon) runWorkerStartCall(ctx context.Context, caller string, p protocol.WorkerStartRequest, frame protocol.WorkerStartFrame, callerPath string, cto bool, ph *callPhases) (*protocol.WorkerStartResult, error) {
-	var err error
+func (d *Daemon) runWorkerStartCall(ctx context.Context, caller string, p protocol.WorkerStartRequest, frame protocol.WorkerStartFrame, callerPath string, ph *callPhases) (*protocol.WorkerStartResult, error) {
 	if p.Continue == "" {
 		// The judge runs here, before the gateway picks a machine or a model.
 		// Its label is the level. The caller's difficulty is ignored, and a
@@ -519,16 +510,11 @@ func (d *Daemon) runWorkerStartCall(ctx context.Context, caller string, p protoc
 		frame.Level = protocol.WorkerLevel(frame.Assessment)
 	}
 	cctx := withCallWait(ctx, d.workerSettings("").StartTimeout+40e9)
-	var data json.RawMessage
 	end := ph.begin("gateway")
-	if cto {
-		data, err = d.ctoAttributedCall(cctx, "worker.start", frame)
-	} else {
-		data, err = d.call(cctx, "worker.start", frame)
-	}
+	data, err := d.call(cctx, "worker.start", frame)
 	end()
 	if err != nil {
-		return nil, tooOldGateway(err)
+		return nil, err
 	}
 	var ans protocol.WorkerStartAnswer
 	if err := json.Unmarshal(data, &ans); err != nil || (ans.SessionID == "" && !ans.Queued) {

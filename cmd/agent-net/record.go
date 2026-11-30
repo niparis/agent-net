@@ -63,14 +63,11 @@ func printProjects(w io.Writer, ps []protocol.ProjectView, loc *time.Location) {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "PROJECT\tMACHINE\tPATH\tREMOTE\tSOURCE\tHARNESSES\tWORKTREES\tONLINE\tLAST SEEN")
 	for _, p := range ps {
-		source, seen := p.Source, "-"
-		if source == "" { // an older gateway only knows sessions
-			source = protocol.SourceSeen
-		}
+		seen := "-"
 		if p.LastSeen > 0 {
 			seen = time.Unix(p.LastSeen, 0).In(loc).Format("2006-01-02 15:04")
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n", p.Name, p.Hostname, p.Path, dash(p.Remote), source,
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n", p.Name, p.Hostname, p.Path, dash(p.Remote), dash(p.Source),
 			dash(strings.Join(p.Harnesses, ",")), dash(strings.Join(p.Worktrees, ",")), p.Online, seen)
 	}
 	tw.Flush()

@@ -121,7 +121,7 @@ func TestPrintProjects(t *testing.T) {
 	printProjects(&b, []protocol.ProjectView{
 		{Name: "shop", Hostname: "mac", Path: "/src/shop", Remote: "https://example.com/shop.git", Source: protocol.SourceBoth,
 			Harnesses: []string{"claude", "opencode"}, Worktrees: []string{"/src/shop-wt"}, Online: 1, LastSeen: time.Date(2026, 10, 29, 14, 30, 0, 0, time.UTC).Unix()},
-		{Name: "scratch", Hostname: "box", Path: "/tmp/scratch", Harnesses: []string{"pi"}, LastSeen: 1}, // an older gateway sends no source
+		{Name: "scratch", Hostname: "box", Path: "/tmp/scratch", Source: protocol.SourceSeen, Harnesses: []string{"pi"}, LastSeen: 1},
 		{Name: "new", Hostname: "box", Path: "/src/new", Source: protocol.SourceRegistered},
 	}, time.UTC)
 	lines := strings.Split(strings.TrimSpace(b.String()), "\n")

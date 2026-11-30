@@ -29,7 +29,7 @@ func (d *Daemon) restoreCTOSession(ctx context.Context) error {
 }
 
 func (d *Daemon) saveCTONetwork(ctx context.Context, method string) error {
-	raw, err := d.ctoAttributedCall(ctx, method, map[string]string{"owner": d.ownerSessionID()})
+	raw, err := d.call(ctx, method, map[string]string{"owner": d.ownerSessionID()})
 	if err != nil {
 		return err
 	}
