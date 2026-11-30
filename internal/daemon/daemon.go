@@ -482,9 +482,6 @@ type Daemon struct {
 	// ctoNow and ctoCompactEvery are replaced in tests with a fake clock and
 	// no background loop.
 	ctoNow func() time.Time
-	// ctoSkillDone is set once this daemon has ensured the CTO's skill in the
-	// archive (decision 0171).
-	ctoSkillDone atomic.Bool
 	// ctoRestartPlan is the CTO harness this daemon starts again once it is
 	// connected, because it ran when the last daemon stopped. It is set in
 	// Start and not changed after. ctoRestartTaken makes the start run once.

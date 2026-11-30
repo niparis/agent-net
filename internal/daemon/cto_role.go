@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/niparis/agent-net/internal/daemon/ctoskill"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 	"github.com/niparis/agent-net/internal/toolcatalog"
@@ -201,6 +202,7 @@ func (d *Daemon) ctoOpenCodeRoleSpec() roleSpec {
 		AutoMemoryOff: true,
 		FullPower:     true,
 		InitialPrompt: ctoBrief,
+		Skills:        []string{ctoskill.Name},
 		Folder:        func() string { return filepath.Join(d.cfg.StateDir, protocol.RoleCTO) },
 	}
 }
@@ -241,7 +243,6 @@ func (d *Daemon) ctoClaudeJob() claudeRoleJob {
 		Name: ctoClaudeJobName,
 		// The folder also holds the conversation transcript, so it must not move.
 		Dir:           filepath.Join(d.cfg.StateDir, protocol.RoleCTO, "claude"),
-		Skills:        skillNode{Agent: "cto"},
 		Label:         "CTO Claude",
 		LogPrefix:     "cto",
 		RestartNotice: claudeCTORestartNotice,
@@ -267,7 +268,6 @@ func (d *Daemon) ctoCodexServer() codexRoleServer {
 		Dir:       d.codexCTODir(),
 		Label:     "CTO Codex",
 		LogPrefix: "cto",
-		Skills:    skillNode{Agent: "cto"},
 		Spec:      d.ctoRoleSpec,
 		State:     &d.codexCTO,
 		Mu:        &d.cto.mu,

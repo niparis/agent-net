@@ -408,7 +408,6 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 		FullPower:     r.FullPower,
 		InitialPrompt: r.InitialPrompt,
 		RoleSkills:    r.RoleSkills,
-		Skills:        startSkillNode(p.AgentID, found.Name),
 	}
 	if p.AgentID == "" {
 		// Claude Code records a command-line prompt as typed by a human. Only
@@ -727,7 +726,7 @@ func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, 
 	if role {
 		model = firstNonEmpty(a.RequestedModel, a.Model)
 	}
-	spec = d.claudeStartSpec(context.Background(), claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers(settings, a.Cwd), Skills: skillNode{Session: a.SessionID}, AutoMemoryOff: chief, FullPower: chief})
+	spec = d.claudeStartSpec(context.Background(), claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers(settings, a.Cwd), AutoMemoryOff: chief, FullPower: chief})
 	return spec, model
 }
 

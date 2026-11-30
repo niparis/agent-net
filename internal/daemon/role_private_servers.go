@@ -96,12 +96,10 @@ type codexRoleServer struct {
 	Label string
 	// LogPrefix starts the server's log lines, such as "cto".
 	LogPrefix string
-	// Skills is the graph node the server takes its skill roots from.
-	Skills skillNode
-	Spec   func(context.Context) roleSpec
-	State  *codexRoleRuntime
-	Mu     *sync.Mutex
-	Thread codexRoleThread
+	Spec      func(context.Context) roleSpec
+	State     *codexRoleRuntime
+	Mu        *sync.Mutex
+	Thread    codexRoleThread
 	// Note reads the notifications of the server. Answer answers its
 	// requests.
 	Note   func(method string, raw json.RawMessage)
@@ -167,7 +165,8 @@ func (d *Daemon) startRoleCodex(ctx context.Context, s codexRoleServer, model st
 	if !load || thread != "" {
 		return rpc, thread, false, nil
 	}
-	if thread, fresh, err = d.loadRoleCodexThread(ctx, s, rpc, model); err != nil {
+	var spec roleSpec
+	if thread, fresh, spec, err = d.loadRoleCodexThread(ctx, s, rpc, model); err != nil {
 		return nil, "", false, err
 	}
 	s.Mu.Lock()
@@ -179,32 +178,33 @@ func (d *Daemon) startRoleCodex(ctx context.Context, s codexRoleServer, model st
 	if !same {
 		return nil, "", false, fmt.Errorf("%s server stopped while its thread loaded", s.Label)
 	}
-	d.setCodexSkillRoots(ctx, rpc, s.Skills)
+	d.setCodexSkillRoots(ctx, rpc, spec.Skills)
 	return rpc, thread, fresh, nil
 }
 
 // loadRoleCodexThread resumes the role's stored thread in the server, or
-// starts a new one when there is none or Codex lost it.
-func (d *Daemon) loadRoleCodexThread(ctx context.Context, s codexRoleServer, rpc *codexRPC, model string) (thread string, fresh bool, err error) {
+// starts a new one when there is none or Codex lost it. It returns the spec it
+// launched with, so the caller can give the server the role's skill roots.
+func (d *Daemon) loadRoleCodexThread(ctx context.Context, s codexRoleServer, rpc *codexRPC, model string) (thread string, fresh bool, spec roleSpec, err error) {
 	stored, err := s.Thread.Stored()
 	if err != nil {
-		return "", false, err
+		return "", false, roleSpec{}, err
 	}
-	spec := s.Spec(ctx)
+	spec = s.Spec(ctx)
 	params := codexRoleThreadParams(spec, s.Dir, model)
 	if stored != "" {
 		params["threadId"] = stored
 		raw, err := rpc.call(ctx, "thread/resume", params)
 		if err == nil {
 			s.loaded(ctx, raw)
-			return stored, false, nil
+			return stored, false, spec, nil
 		}
 		d.Logf("%s.codex resume of %s failed, a new thread starts: %v", s.LogPrefix, stored, err)
 		delete(params, "threadId")
 	}
 	raw, err := rpc.call(ctx, "thread/start", params)
 	if err != nil {
-		return "", false, fmt.Errorf("codex refused %s thread: %w", spec.errorLabel(), err)
+		return "", false, spec, fmt.Errorf("codex refused %s thread: %w", spec.errorLabel(), err)
 	}
 	var started struct {
 		Thread struct {
@@ -212,13 +212,13 @@ func (d *Daemon) loadRoleCodexThread(ctx context.Context, s codexRoleServer, rpc
 		} `json:"thread"`
 	}
 	if json.Unmarshal(raw, &started) != nil || started.Thread.ID == "" {
-		return "", false, fmt.Errorf("codex answered without a thread ID: %s", truncate(string(raw), 200))
+		return "", false, spec, fmt.Errorf("codex answered without a thread ID: %s", truncate(string(raw), 200))
 	}
 	if err = s.Thread.Started(started.Thread.ID); err != nil {
-		return "", false, err
+		return "", false, spec, err
 	}
 	s.loaded(ctx, raw)
-	return started.Thread.ID, true, nil
+	return started.Thread.ID, true, spec, nil
 }
 
 func (s codexRoleServer) loaded(ctx context.Context, raw json.RawMessage) {

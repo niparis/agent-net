@@ -245,7 +245,7 @@ func TestCTOPrivateServersAreTheCTORoleSpec(t *testing.T) {
 	ctx := context.Background()
 	d := &Daemon{cfg: Config{StateDir: t.TempDir()}}
 	codex := d.ctoCodexServer()
-	if codex.Dir != filepath.Join(d.cfg.StateDir, "cto", "codex") || codex.State != &d.codexCTO || codex.Mu != &d.cto.mu || codex.Skills != (skillNode{Agent: "cto"}) || codex.LogPrefix != "cto" {
+	if codex.Dir != filepath.Join(d.cfg.StateDir, "cto", "codex") || codex.State != &d.codexCTO || codex.Mu != &d.cto.mu || codex.LogPrefix != "cto" {
 		t.Fatalf("CTO Codex server: %+v", codex)
 	}
 	if got, want := codex.Spec(ctx), d.ctoRoleSpec(ctx); got.Name != want.Name || got.MCPProfile != toolcatalog.RoleCTO || !got.FullPower || !got.AutoMemoryOff || got.InitialPrompt != want.InitialPrompt {

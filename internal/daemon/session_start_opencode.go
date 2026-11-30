@@ -516,10 +516,10 @@ func (d *Daemon) launchLocalRoleOpenCode(ctx context.Context, s openCodeRoleServ
 	if err = os.WriteFile(filepath.Join(dir, "opencode.json"), configData, 0600); err != nil {
 		return openCodeRoleLaunch{}, err
 	}
-	// The role's node takes its skills in its per-process config (decision
-	// 0169, task 4), which adds to the file above. A set that could not be
-	// built leaves the process config empty.
-	skillsConfig := d.openCodeSkillsConfig(ctx, skillNode{Agent: openCodeRoleAgentName(spec.MCPProfile, spec.Name)}, "")
+	// The role's local skills go in its per-process config (decision 0169,
+	// task 4), which adds to the file above. A folder that could not be
+	// written leaves the process config empty.
+	skillsConfig := d.openCodeRoleSkillsConfig(spec.Skills, "")
 	pass := protocol.NewToken()
 	logf, err := os.OpenFile(filepath.Join(dir, "opencode.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {

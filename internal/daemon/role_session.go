@@ -429,8 +429,6 @@ type claudeRoleJob struct {
 	// Dir is the private folder the job runs in. Its transcript lives there,
 	// so it must not change.
 	Dir string
-	// Skills is the graph node the launch takes its skills from.
-	Skills skillNode
 	// Label names the job in errors, such as "CTO Claude".
 	Label string
 	// LogPrefix starts the job's log lines, such as "cto".
@@ -448,10 +446,10 @@ type claudeRoleJob struct {
 }
 
 // startInput is the job's Claude start: the launch options of spec, under
-// the job's name, with the job's skills.
+// the job's name.
 func (j claudeRoleJob) startInput(spec roleSpec) claudeStartInput {
 	in := spec.claudeStartInput()
-	in.Name, in.Skills = j.Name, j.Skills
+	in.Name = j.Name
 	return in
 }
 

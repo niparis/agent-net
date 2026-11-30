@@ -3,138 +3,77 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
-	"log"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/daemon/ctoskill"
-	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// ctoSkillGateway is the gateway the CTO's skill needs: it takes the bundle the
-// daemon ships, serves it in the CTO's skill folder, and records the list adds.
-type ctoSkillGateway struct {
-	mu       sync.Mutex
-	skills   *skillFolderGateway
-	shipped  []protocol.SkillArchiveBundled
-	adds     []protocol.SkillSetRequest
-	failShip bool
-}
-
-func (g *ctoSkillGateway) call(ctx context.Context, typ string, params any) (json.RawMessage, bool, error) {
-	switch typ {
-	case protocol.FrameSkillArchiveBundled:
-		p := params.(protocol.SkillArchiveBundled)
-		g.mu.Lock()
-		failShip := g.failShip
-		if !failShip {
-			g.shipped = append(g.shipped, p)
-		}
-		g.mu.Unlock()
-		if failShip {
-			return nil, true, errors.New("gateway is down")
-		}
-		_, hash, err := packCTOSkillOnce()
-		if err != nil {
-			return nil, true, err
-		}
-		g.skills.mu.Lock()
-		g.skills.bundles = map[string][]byte{skillVersionKey(p.Name, 1): p.Bundle}
-		g.skills.folder = protocol.SkillFolder{Level: "agent", Scope: "cto", Skills: []protocol.EffectiveSkill{{Name: p.Name, Version: 1, Hash: hash}}}
-		g.skills.mu.Unlock()
-		return json.RawMessage(`{}`), true, nil
-	case protocol.FrameSkillsSet:
-		g.mu.Lock()
-		defer g.mu.Unlock()
-		g.adds = append(g.adds, params.(protocol.SkillSetRequest))
-		return json.RawMessage(`{}`), true, nil
-	case protocol.FrameSkillsFolder, protocol.FrameSkillsVersion:
-		// The skill folder fake has its own lock. This handler holds none
-		// across the call, so the two locks never nest.
-		return g.skills.call(ctx, typ, params)
-	}
-	return json.RawMessage(`null`), true, nil
-}
-
-// ctoSkillDaemon is a daemon with a state folder and the fake gateway.
-func ctoSkillDaemon(t *testing.T) (*Daemon, *ctoSkillGateway) {
+func ctoSkillDaemon(t *testing.T) *Daemon {
 	t.Helper()
-	st, err := openState(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.close() })
-	g := &ctoSkillGateway{skills: &skillFolderGateway{}}
-	d := &Daemon{cfg: Config{StateDir: t.TempDir(), testGatewayCall: g.call}, st: st, log: log.New(io.Discard, "", 0)}
-	return d, g
+	return &Daemon{cfg: Config{StateDir: t.TempDir()}}
 }
 
-// The CTO's skill goes to the archive once, and is added to the CTO's list once.
-// A second ensure with the same content sends nothing, and an owner who took it
-// off the list keeps it off.
-func TestCTOSkillShipsOnceAndListsOnce(t *testing.T) {
-	d, g := ctoSkillDaemon(t)
-	ctx := context.Background()
-	if err := d.ensureCTOSkill(ctx); err != nil {
+// The CTO's skill is written under the state folder in Claude Code's plugin
+// form, with the embedded files as they are. No gateway is involved.
+func TestCTOSkillIsWrittenLocally(t *testing.T) {
+	d := ctoSkillDaemon(t)
+	if err := d.ensureCTOSkill(); err != nil {
 		t.Fatal(err)
 	}
-	if len(g.shipped) != 1 || g.shipped[0].Name != ctoskill.Name || g.shipped[0].By != "cto" {
-		t.Fatalf("shipped %+v", g.shipped)
+	dir := filepath.Join(d.cfg.StateDir, ctoSkillDir)
+	for _, name := range ctoskill.Names {
+		got, err := os.ReadFile(filepath.Join(dir, "skills", ctoskill.Name, name))
+		want, _ := ctoskill.File(name)
+		if err != nil || string(got) != string(want) {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
-	want := protocol.SkillSetRequest{Level: "agent", Scope: "cto", Add: []string{ctoskill.Name}, By: "cto"}
-	if len(g.adds) != 1 || g.adds[0].Level != want.Level || g.adds[0].Scope != want.Scope || len(g.adds[0].Add) != 1 || g.adds[0].Add[0] != ctoskill.Name {
-		t.Fatalf("list adds %+v", g.adds)
+	var plugin struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
 	}
-	if err := d.ensureCTOSkill(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(g.shipped) != 1 || len(g.adds) != 1 {
-		t.Fatalf("a second ensure sent again: shipped %d, adds %d", len(g.shipped), len(g.adds))
+	raw, err := os.ReadFile(filepath.Join(dir, ".claude-plugin", "plugin.json"))
+	if err != nil || json.Unmarshal(raw, &plugin) != nil || plugin.Name == "" || plugin.Version == "" {
+		t.Fatalf("plugin.json: %v %s", err, raw)
 	}
 }
 
-// Both CTO harnesses get the skill from the CTO node's skill folder: Claude as a
-// plugin folder, OpenCode as its skills root.
-func TestCTOSkillReachesBothHarnessesFromTheArchive(t *testing.T) {
-	d, _ := ctoSkillDaemon(t)
-	ctx := context.Background()
-	if err := d.ensureCTOSkill(ctx); err != nil {
+// A second ensure leaves the files alone, so a CTO start does not churn the
+// folder.
+func TestCTOSkillFolderWritesOnlyChanges(t *testing.T) {
+	d := ctoSkillDaemon(t)
+	if err := d.ensureCTOSkill(); err != nil {
 		t.Fatal(err)
 	}
-	folder, err := d.skillFolderFor(ctx, skillNode{Agent: "cto"})
-	if err != nil || folder.Dir == "" {
-		t.Fatalf("CTO skill folder: %+v %v", folder, err)
+	dir := filepath.Join(d.cfg.StateDir, ctoSkillDir)
+	old := time.Unix(1000, 0)
+	files := []string{
+		filepath.Join(dir, "skills", ctoskill.Name, "SKILL.md"),
+		filepath.Join(dir, ".claude-plugin", "plugin.json"),
 	}
-	got, err := os.ReadFile(filepath.Join(folder.Root, ctoskill.Name, "SKILL.md"))
-	want, _ := ctoskill.File("SKILL.md")
-	if err != nil || string(got) != string(want) {
-		t.Fatalf("skill in the folder: %v", err)
+	for _, file := range files {
+		if err := os.Chtimes(file, old, old); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	spec := d.claudeStartSpec(ctx, d.ctoClaudeStartInput(ctx))
-	if argValue(spec.Flags, "--plugin-dir") != folder.Dir {
-		t.Fatalf("Claude CTO flags %v, want the plugin folder %s", spec.Flags, folder.Dir)
-	}
-
-	var cfg struct {
-		Skills []string `json:"skills"`
-	}
-	if err := json.Unmarshal([]byte(d.openCodeSkillsConfig(ctx, skillNode{Agent: "cto"}, "")), &cfg); err != nil {
+	if err := d.ensureCTOSkill(); err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Skills) != 1 || cfg.Skills[0] != folder.Root {
-		t.Fatalf("OpenCode CTO skills %v, want %s", cfg.Skills, folder.Root)
+	for _, file := range files {
+		info, err := os.Stat(file)
+		if err != nil || !info.ModTime().Equal(old) {
+			t.Fatalf("%s was rewritten: %v %v", file, err, info)
+		}
 	}
 }
 
 // The copies that earlier builds wrote into the CTO's harness folders are gone
 // after an ensure, and an ensure does not write them again.
 func TestCTOSkillOldHarnessCopiesAreRemoved(t *testing.T) {
-	d, _ := ctoSkillDaemon(t)
+	d := ctoSkillDaemon(t)
 	old := []string{
 		filepath.Join(d.cfg.StateDir, "cto", "claude", ".claude", "skills", ctoskill.Name),
 		filepath.Join(d.cfg.StateDir, "cto", ".claude", "skills", ctoskill.Name),
@@ -147,7 +86,7 @@ func TestCTOSkillOldHarnessCopiesAreRemoved(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := d.ensureCTOSkill(context.Background()); err != nil {
+	if err := d.ensureCTOSkill(); err != nil {
 		t.Fatal(err)
 	}
 	for _, dir := range old {
@@ -157,18 +96,70 @@ func TestCTOSkillOldHarnessCopiesAreRemoved(t *testing.T) {
 	}
 }
 
-// A failed ship is retried by the next start: the daemon marks the skill as
-// ensured only after the gateway took it.
-func TestCTOSkillEnsureRetriesAfterGatewayFailure(t *testing.T) {
-	d, g := ctoSkillDaemon(t)
-	g.failShip = true
-	d.ensureCTOSkillLogged()
-	if d.ctoSkillDone.Load() {
-		t.Fatal("a failed ship marked the skill as done")
+// skillRootRecorder is a Codex app server that records the roots it is given.
+type skillRootRecorder struct {
+	method string
+	params any
+}
+
+func (r *skillRootRecorder) call(_ context.Context, method string, params any) (json.RawMessage, error) {
+	r.method, r.params = method, params
+	return json.RawMessage(`{}`), nil
+}
+
+// Every CTO harness takes the same local skill folder: Claude as one plugin
+// folder, OpenCode and Codex as a root of skill folders. None of them reads the
+// archive.
+func TestCTOSkillReachesEveryHarnessFromTheLocalFolder(t *testing.T) {
+	d := ctoSkillDaemon(t)
+	ctx := context.Background()
+	spec := d.ctoOpenCodeRoleSpec()
+	want := filepath.Join(d.cfg.StateDir, ctoSkillDir)
+	if spec.Skills == nil || spec.Skills[0] != ctoskill.Name {
+		t.Fatalf("CTO role skills %v", spec.Skills)
 	}
-	g.failShip = false
-	d.ensureCTOSkillLogged()
-	if !d.ctoSkillDone.Load() || len(g.shipped) != 1 || len(g.adds) != 1 {
-		t.Fatalf("retry: done %v, shipped %d, adds %d", d.ctoSkillDone.Load(), len(g.shipped), len(g.adds))
+
+	claude := d.claudeStartSpec(ctx, spec.claudeStartInput())
+	if got := argValue(claude.Flags, "--plugin-dir"); got != want {
+		t.Fatalf("Claude plugin folder %q, want %q", got, want)
+	}
+
+	var cfg struct {
+		Skills []string `json:"skills"`
+	}
+	if err := json.Unmarshal([]byte(d.openCodeRoleSkillsConfig(spec.Skills, "")), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Skills) != 1 || cfg.Skills[0] != filepath.Join(want, "skills") {
+		t.Fatalf("OpenCode skills %v, want %s", cfg.Skills, filepath.Join(want, "skills"))
+	}
+
+	rec := &skillRootRecorder{}
+	d.setCodexSkillRoots(ctx, rec, spec.Skills)
+	roots, _ := rec.params.(map[string]any)["extraRoots"].([]string)
+	if rec.method != "skills/extraRoots/set" || len(roots) != 1 || roots[0] != filepath.Join(want, "skills") {
+		t.Fatalf("Codex roots %v %v", rec.method, rec.params)
+	}
+	skill := filepath.Join(want, "skills", ctoskill.Name, "SKILL.md")
+	if _, err := os.Stat(skill); err != nil {
+		t.Fatalf("the skill is not in the folder the harnesses got: %v", err)
+	}
+}
+
+// A role without the CTO's built-in skill gets no local folder from it.
+func TestRoleWithoutCTOSkillGetsNoLocalFolder(t *testing.T) {
+	d := ctoSkillDaemon(t)
+	ctx := context.Background()
+	skills := []string{"grill-me"}
+	if root := d.roleSkillRoot(skills); root != "" {
+		t.Fatalf("root %q for a role without the CTO skill", root)
+	}
+	if got := d.openCodeRoleSkillsConfig(skills, `{"theme":"dark"}`); got != `{"theme":"dark"}` {
+		t.Fatalf("OpenCode config %q", got)
+	}
+	rec := &skillRootRecorder{}
+	d.setCodexSkillRoots(ctx, rec, skills)
+	if rec.method != "" {
+		t.Fatalf("Codex was given roots %v", rec.params)
 	}
 }

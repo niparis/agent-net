@@ -257,63 +257,6 @@ func safeSkillDirName(name string) bool {
 	return true
 }
 
-// openCodeSkillsEnv is OpenCode's per-process config with the set's skill
-// folder root. It merges with a config the launcher already passes, and adds
-// to the owner's own skill folders: OpenCode does not replace them
-// (decision 0169, task 4). An empty root leaves the config as it was.
-func openCodeSkillsEnv(existing, root string) (string, error) {
-	if root == "" {
-		return existing, nil
-	}
-	cfg := map[string]any{}
-	if existing != "" {
-		if err := json.Unmarshal([]byte(existing), &cfg); err != nil {
-			return "", fmt.Errorf("existing OpenCode config is not JSON: %w", err)
-		}
-	}
-	cfg["skills"] = []string{root}
-	raw, err := json.Marshal(cfg)
-	if err != nil {
-		return "", err
-	}
-	return string(raw), nil
-}
-
-// codexSkillServer is a Codex app server the daemon drives: a worker's own one
-// or the owner's shared one.
-type codexSkillServer interface {
-	call(ctx context.Context, method string, params any) (json.RawMessage, error)
-}
-
-// setCodexSkillRoots tells a Codex app server where this launch's skills are.
-// Codex has no flag for skills: the running server takes the roots and picks
-// up a change live (decision 0169, task 4). A failure costs only the skills.
-func (d *Daemon) setCodexSkillRoots(ctx context.Context, cc codexSkillServer, n skillNode) {
-	folder, ok := d.skillsForStart(ctx, n)
-	if !ok || cc == nil {
-		return
-	}
-	if _, err := cc.call(ctx, "skills/extraRoots/set", map[string]any{"extraRoots": []string{folder.Root}}); err != nil {
-		d.Logf("skills: Codex did not take the skills folder of %s: %v", n.describe(), err)
-	}
-}
-
-// openCodeSkillsConfig is openCodeSkillsEnv for one launch target: the merged
-// config to hand the process, or the config it already had when the set is
-// empty or cannot be built.
-func (d *Daemon) openCodeSkillsConfig(ctx context.Context, n skillNode, existing string) string {
-	folder, ok := d.skillsForStart(ctx, n)
-	if !ok {
-		return existing
-	}
-	cfg, err := openCodeSkillsEnv(existing, folder.Root)
-	if err != nil {
-		d.Logf("skills: no OpenCode skill folder for %s: %v", n.describe(), err)
-		return existing
-	}
-	return cfg
-}
-
 // startSkillNode is the node a new session reads: the Agent the owner chose,
 // else the Repo of its project.
 func startSkillNode(agent, project string) skillNode {

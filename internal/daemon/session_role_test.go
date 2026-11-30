@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/niparis/agent-net/internal/daemon/ctoskill"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/toolcatalog"
 )
@@ -117,8 +118,9 @@ func TestCTORoleSpecDrivesTheClaudeLaunch(t *testing.T) {
 	in := d.ctoClaudeStartInput(ctx)
 	in.Resume, in.Model = "n1", "opus"
 	got := d.claudeStartSpec(ctx, in)
-	wantFlags := []string{"--append-system-prompt", prompt,
-		"--mcp-config", `{"mcpServers":{"agent-net-cto":{"args":["cto-mcp"],"command":"/bin/agent-net"}}}`, "--strict-mcp-config"}
+	wantFlags := []string{"--append-system-prompt", roleInstructionsBlock(prompt, []string{ctoskill.Name}),
+		"--mcp-config", `{"mcpServers":{"agent-net-cto":{"args":["cto-mcp"],"command":"/bin/agent-net"}}}`, "--strict-mcp-config",
+		"--plugin-dir", filepath.Join(state, ctoSkillDir)}
 	wantSettings := `{"autoMemoryEnabled":false,"crossSessionInbound":"accept",` +
 		`"env":{"AGENT_NET_CTO":"1","AGENT_NET_SOCKET":"/run/agent-net.sock","AGENT_NET_WORKER":"","CLAUDE_CODE_DISABLE_MOUSE":"0","DISABLE_AUTOUPDATER":"1"},` +
 		`"hooks":{"PreToolUse":[{"hooks":[{"command":"/bin/agent-net tool-decide","type":"command"}],"matcher":"mcp__agent-net-cto__cto_op"}]},` +

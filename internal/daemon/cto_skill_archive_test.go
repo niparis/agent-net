@@ -109,9 +109,9 @@ func TestCTOSkillArchiveIntakeReachesPluginAndCTOSkills(t *testing.T) {
 	if err := n.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// The CTO's skill is not on disk any more: the daemon ships it (decision
-	// 0171), so intake finds the two user skills only.
-	if err := n.d.ensureCTOSkill(ctx); err != nil {
+	// The CTO's own skill is written under the state folder now, not shipped
+	// into the archive, so intake finds the two user skills only.
+	if err := n.d.ensureCTOSkill(); err != nil {
 		t.Fatal(err)
 	}
 	var got protocol.SkillArchiveMultiResult
@@ -123,8 +123,11 @@ func TestCTOSkillArchiveIntakeReachesPluginAndCTOSkills(t *testing.T) {
 	for _, row := range listSkillArchive(t, n.d, ctx) {
 		lines[row.Name] = row.Source
 	}
-	if lines["remotion"] != "plugin remotion" || lines["agent-net-setup"] != "agent-net" || !strings.HasPrefix(lines["mine"], "machine ") {
+	if lines["remotion"] != "plugin remotion" || !strings.HasPrefix(lines["mine"], "machine ") {
 		t.Fatalf("source lines: %+v (report %+v)", lines, got)
+	}
+	if _, ok := lines["agent-net-setup"]; ok {
+		t.Fatalf("the CTO's local skill reached the archive: %+v", lines)
 	}
 }
 
