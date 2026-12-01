@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	crand "crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +39,17 @@ type fakeAgyRecord struct {
 	FenceInside, FenceOutside string
 }
 
+// newFakeConversationID is a new UUID for a fake agy run that starts without
+// --conversation. Stop sweeps find processes by conversation ID, and the fake
+// runs of all tests share one test binary, so the IDs must not repeat.
+func newFakeConversationID() string {
+	var b [16]byte
+	_, _ = crand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
 // The fake agy script execs this test binary. No vendor binaries, credentials,
 // or user configuration are used, including by its MCP client.
 func TestAgyProcess(t *testing.T) {
@@ -54,7 +66,7 @@ func TestAgyProcess(t *testing.T) {
 	cwd, _ := os.Getwd()
 	native := argValue(args, "--conversation")
 	if native == "" {
-		native = "00000000-0000-4000-8000-000000000049"
+		native = newFakeConversationID()
 	}
 	pgid, _ := syscall.Getpgid(0)
 	r := fakeAgyRecord{Args: args, Cwd: cwd, Native: native, Worker: os.Getenv("AGENT_NET_WORKER"), Socket: os.Getenv("AGENT_NET_SOCKET"), PID: os.Getpid(), PGID: pgid}
