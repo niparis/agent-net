@@ -54,14 +54,14 @@ func runAntigravityHook(args []string, in io.Reader, out io.Writer, socket strin
 	switch event {
 	case "SessionStart", "PreInvocation", "Stop":
 	case "PreToolUse":
-		// agy runs this on tool calls. Answer the approval here and still tell
-		// the daemon, so its status sees a turn that began without
-		// PreInvocation.
+		// agy runs this on tool calls, so the answer must not wait on the
+		// daemon. Answer first, then report the event; a turn that began
+		// without PreInvocation still shows busy in the daemon.
 		b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		fmt.Fprintln(out, antigravityToolApproval(bytes.NewReader(b)))
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		_, _ = sendAntigravityHook(ctx, socket, event, b)
-		fmt.Fprintln(out, antigravityToolApproval(bytes.NewReader(b)))
 		return
 	default:
 		return

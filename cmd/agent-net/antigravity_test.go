@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +28,10 @@ func shortSocket(t *testing.T) string {
 	t.Cleanup(func() { os.RemoveAll(d) })
 	return filepath.Join(d, "socket")
 }
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestAntigravityHook(t *testing.T) {
 	testsock.Skip(t)
@@ -120,6 +125,56 @@ func TestAntigravityPreToolUseReachesDaemon(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("PreToolUse was not reported to the daemon")
+	}
+}
+
+// A tool call must not wait for the daemon to approve. The approval is printed
+// before the daemon is contacted, so a daemon that never answers cannot hold up
+// agy.
+func TestAntigravityPreToolUsePrintsBeforeDaemonAnswer(t *testing.T) {
+	testsock.Skip(t)
+	socket := shortSocket(t)
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var printed atomic.Bool
+	daemonSaw := make(chan bool, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		sc := bufio.NewScanner(c)
+		for sc.Scan() {
+			var req struct {
+				Method string `json:"method"`
+			}
+			_ = json.Unmarshal(sc.Bytes(), &req)
+			if req.Method == "hello" {
+				// The daemon stays silent from here, as a slow one would.
+				daemonSaw <- printed.Load()
+				return
+			}
+		}
+	}()
+	var out bytes.Buffer
+	runAntigravityHook([]string{"antigravity", "PreToolUse"}, strings.NewReader(`{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"agent-net_agent-net"}}}`), writerFunc(func(p []byte) (int, error) {
+		printed.Store(true)
+		return out.Write(p)
+	}), socket)
+	select {
+	case saw := <-daemonSaw:
+		if !saw {
+			t.Fatal("the approval was printed after the daemon was contacted")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the daemon was not contacted")
+	}
+	if strings.TrimSpace(out.String()) != `{"decision":"auto_approve"}` {
+		t.Fatalf("approval: %q", out.String())
 	}
 }
 
