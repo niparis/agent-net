@@ -236,6 +236,7 @@ case "$1 $2" in
  "session list") printf '{"sessions":[{"name":"agent-net","running":true,"socket_path":"%s"}]}\n' "$FAKE_AGY_OWN" ;;
  "pane list") cat "$FAKE_AGY_HERDR/panes" ;;
  "pane process-info") cat "$FAKE_AGY_HERDR/info-$4" ;;
+ "pane read") cat "$FAKE_AGY_HERDR/screen" ;;
  "pane send-text"|"pane send-keys") printf '%s\n' "$*" >> "$FAKE_AGY_HERDR/sent" ;;
  *) exit 1 ;;
 esac
@@ -251,9 +252,12 @@ esac
 	fakeProcessEnviron(t, cmd.Process.Pid, env)
 	f.panes(t, `{"pane_id":"w1:p1"}`)
 	f.holds(t, "w1:p1", cmd.Process.Pid)
+	rig := &agyHerdrRig{n: nil, cmd: cmd, f: f, cwd: cwd}
+	rig.setScreen(t, agyScreenEmpty)
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.HarnessPaths = map[string]string{"herdr": f.bin} }})
-	return &agyHerdrRig{n: n, cmd: cmd, f: f, cwd: cwd}
+	rig.n = n
+	return rig
 }
 
 // fakeProcessEnviron makes pid show env. Recent macOS returns no environment
@@ -295,6 +299,122 @@ func (r *agyHerdrRig) typed() string {
 	return string(data)
 }
 
+// setScreen is the visible screen the fake herdr returns to a pane read.
+func (r *agyHerdrRig) setScreen(t *testing.T, screen string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(r.f.dir, "screen"), []byte(screen), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// These screens are text captured from agy 1.5.21 in a herdr pane. Only the
+// path and the account line are left out. The rule rows and the prompt are
+// what the daemon reads; the colour of the input line tells a hint from a
+// draft.
+const agyRule = "──────────────────────────────────────────────────────"
+
+const agyScreenEmpty = "\r\n" + agyRule + "\r\n" +
+	"> \r\n" +
+	agyRule + "\r\n" +
+	"? for shortcuts            auto · Gemini 4 Neon · high\r\n"
+
+const agyScreenPlaceholder = "\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;12m>\x1b[0m \x1b[0m\x1b[38;5;8mAuto mode: edits & safe commands auto-approved (...\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;8mFailed to save setti...\x1b[0m    \x1b[0m\x1b[38;5;3mauto\x1b[0m\x1b[2m · Gemini 4 Neon · high\x1b[0m\r\n"
+
+const agyScreenDraft = "\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;12m>\x1b[0m owner's half-typed draft\r\n" +
+	"\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;3mauto\x1b[0m\x1b[2m · Gemini 4 Neon · high\x1b[0m\r\n"
+
+// agy leaves a startup log line on the prompt row until its next repaint,
+// but the hint below the box says the input is empty.
+const agyScreenStartupLog = "\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;12m> \x1b[0mI1201 16:22:04.843080 554 manager.go:1195] Full redraw completed\x1b[0m\x1b[38;5;8m───────────────\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;8m? for shortcuts                                      \x1b[0m\x1b[38;5;3mauto\x1b[0m\x1b[2m · Gemini 4 Neon · high\x1b[0m\r\n"
+
+// A drawn box can still hold a startup log line the app has not repainted;
+// the hint below says the input itself is empty.
+const agyScreenStaleLog = "\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;12m> \x1b[0mI1201 16:22:04.843080 554 manager.go:1195] Full redraw completed\r\n" +
+	"\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;8m? for shortcuts                                      \x1b[0m\x1b[38;5;3mauto\x1b[0m\x1b[2m · Gemini 4 Neon · high\x1b[0m\r\n"
+
+const agyScreenPaste = "\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;12m>\x1b[0m [Pasted text #1 +26 lines]\r\n" +
+	"\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;3mauto\x1b[0m\x1b[2m · Gemini 4 Neon · high\x1b[0m\r\n"
+
+func TestAgyInputHasDraft(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		screen string
+		want   bool
+	}{
+		{"empty box", agyScreenEmpty, false},
+		{"dim hint", agyScreenPlaceholder, false},
+		{"owner's draft", agyScreenDraft, true},
+		{"paste chip", agyScreenPaste, true},
+		{"startup log on the box row", agyScreenStartupLog, false},
+		{"stale log over a drawn box", agyScreenStaleLog, false},
+		{"no box to read", "agy is drawing\r\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := agyInputHasDraft(tc.screen); got != tc.want {
+				t.Fatalf("draft = %t, want %t, screen %q", got, tc.want, tc.screen)
+			}
+		})
+	}
+}
+
+// The owner's half-typed draft in agy's input box belongs to him. agent-net
+// does not type into it, and the message waits until the box is empty again.
+func TestAgyPaneDraftKeepsMessageQueued(t *testing.T) {
+	r := startAgyInHerdr(t, true)
+	r.hook(t, "SessionStart", false)
+	r.hook(t, "Stop", true)
+	r.adapter().refresh()
+	r.setScreen(t, agyScreenDraft)
+	if res := r.deliver("m_draft", "hello pane"); !res.Queued {
+		t.Fatalf("delivered over the owner's draft: %+v", res)
+	}
+	if data := r.typed(); data != "" {
+		t.Fatalf("typed over the owner's draft: %s", data)
+	}
+	if got := r.pending(); got != 1 {
+		t.Fatalf("pending = %d, want the message held", got)
+	}
+	r.setScreen(t, agyScreenEmpty)
+	eventually(t, "the message is typed once the box is empty", func() bool {
+		r.adapter().refresh()
+		data := r.typed()
+		return strings.Contains(data, "\x1b[200~hello pane") && strings.HasSuffix(strings.TrimSpace(data), "pane send-keys w1:p1 enter") && r.pending() == 0
+	})
+}
+
+// A message reaches agy as one paste and one Enter, so agy takes it as a
+// single input event instead of redrawing for every character.
+func TestAgyPanePastesOneMessage(t *testing.T) {
+	r := startAgyInHerdr(t, true)
+	r.hook(t, "SessionStart", false)
+	r.hook(t, "Stop", true)
+	r.adapter().refresh()
+	if res := r.deliver("m_paste", "line one\nline two"); !res.Delivered {
+		t.Fatalf("delivery: %+v", res)
+	}
+	data := r.typed()
+	if got := strings.Count(data, "pane send-text w1:p1 "); got != 1 {
+		t.Fatalf("send-text calls = %d, want 1: %q", got, data)
+	}
+	if got := strings.Count(data, "pane send-keys w1:p1 enter"); got != 1 {
+		t.Fatalf("enter calls = %d, want 1: %q", got, data)
+	}
+	if !strings.Contains(data, agyPasteStart+"line one\nline two") || !strings.Contains(data, agyPasteEnd) {
+		t.Fatalf("not one bracketed paste: %q", data)
+	}
+}
+
 func (r *agyHerdrRig) pending() int {
 	a := r.adapter()
 	a.mu.Lock()
@@ -332,7 +452,7 @@ func TestAgyPeerIdleHerdrDelivery(t *testing.T) {
 			if !res.Delivered {
 				t.Fatalf("delivery: %+v", res)
 			}
-			if data := r.typed(); !strings.Contains(data, "pane send-text w1:p1 hello pane") || !strings.Contains(data, "pane send-keys w1:p1 enter") {
+			if data := r.typed(); !strings.Contains(data, "pane send-text w1:p1 \x1b[200~hello pane") || !strings.Contains(data, "pane send-keys w1:p1 enter") {
 				t.Fatalf("calls: %s", data)
 			}
 			res = r.deliver("m_control", "hello\x1b[31m")
@@ -397,7 +517,7 @@ func TestAgyRefreshTypesQueuedMessageForIdleSession(t *testing.T) {
 			// process check miss, and the next refresh types it.
 			eventually(t, "a refresh types the waiting message", func() bool {
 				r.adapter().refresh()
-				return strings.Contains(r.typed(), "pane send-text w1:p1 queued while unknown") && r.pending() == 0
+				return strings.Contains(r.typed(), "pane send-text w1:p1 \x1b[200~queued while unknown") && r.pending() == 0
 			})
 			if !d.st.isDelivered("m_wait") {
 				t.Fatal("the typed message is not recorded as delivered")

@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -360,13 +362,187 @@ func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, te
 	}
 	// The session is no longer idle; show and save that.
 	defer a.wake()
-	if _, err := a.d.herdrRun(pane.bin, pane.socket, "pane", "send-text", pane.pane, text); err != nil {
+	// The owner's draft in the input box belongs to him. Give the idle turn
+	// back so the message waits, and the next refresh types it once the box is
+	// empty. A screen that cannot be read is treated the same way.
+	screen, err := a.d.herdrVisibleScreen(pane.bin, pane.socket, pane.pane)
+	if err != nil || agyInputHasDraft(screen) {
+		a.restoreIdle(info, start)
+		return false, false
+	}
+	if _, err := a.d.herdrRun(pane.bin, pane.socket, "pane", "send-text", pane.pane, agyPasted(text)); err != nil {
 		return false, true
 	}
 	if _, err := a.d.herdrRun(pane.bin, pane.socket, "pane", "send-keys", pane.pane, "enter"); err != nil {
 		return false, true
 	}
 	return true, false
+}
+
+// restoreIdle puts back an idle Stop that typeInPane claimed and did not use.
+// A hook that arrived in between owns the newer state, so only the same stop
+// is restored.
+func (a *agyAdapter) restoreIdle(info protocol.SessionInfo, start string) {
+	a.d.mu.Lock()
+	event := a.d.agyEvents[info.NativeID]
+	restore := event.Event == "Stop" && !event.FullyIdle && event.PID == info.PID && event.ProcessStart == start
+	if restore {
+		event.FullyIdle = true
+		a.d.agyEvents[info.NativeID] = event
+	}
+	a.d.mu.Unlock()
+	if restore {
+		a.wake()
+	}
+}
+
+// agyPasteStart and agyPasteEnd bracket one paste. agy takes the text between
+// them as a single input event, so a long message does not make it redraw for
+// every character.
+const (
+	agyPasteStart = "\x1b[200~"
+	agyPasteEnd   = "\x1b[201~"
+)
+
+// agyPasted brackets text as one paste.
+func agyPasted(text string) string { return agyPasteStart + text + agyPasteEnd }
+
+// agyInputHasDraft says whether the owner has text in agy's input box. The
+// screen is read as ANSI: the box is the last pair of horizontal rules, and
+// its first row holds the prompt ">". An empty box shows the dim hint
+// "? for shortcuts" below it and dim text only inside. Text in the normal
+// colour is the owner's draft. A screen without a box has no draft to protect.
+func agyInputHasDraft(screen string) bool {
+	lines := strings.Split(strings.ReplaceAll(screen, "\r\n", "\n"), "\n")
+	var rules []int
+	for i, line := range lines {
+		if text, _ := agyStyledRunes(line); agyIsRule(text) {
+			rules = append(rules, i)
+		}
+	}
+	if len(rules) < 2 {
+		return false
+	}
+	top, bottom := rules[len(rules)-2], rules[len(rules)-1]
+	// agy leaves startup log lines on the box's row until its next repaint,
+	// but the hint below the box says the input is empty.
+	for row := bottom + 1; row < len(lines); row++ {
+		if text, _ := agyStyledRunes(lines[row]); strings.Contains(string(text), "? for shortcuts") {
+			return false
+		}
+	}
+	for row := top + 1; row < bottom; row++ {
+		text, dim := agyStyledRunes(lines[row])
+		if row == top+1 && len(text) > 0 && text[0] == '>' {
+			text, dim = text[1:], dim[1:]
+		}
+		for i, r := range text {
+			if r != ' ' && r != '\t' && !dim[i] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// agyIsRule says whether a screen row is one of the horizontal rules that
+// frame agy's input box.
+func agyIsRule(text []rune) bool {
+	n := 0
+	for _, r := range text {
+		switch r {
+		case ' ', '\t':
+		case '─':
+			n++
+		default:
+			return false
+		}
+	}
+	return n >= 8
+}
+
+// agyStyledRunes returns a screen row without its control sequences and, per
+// rune, whether agy drew it dim. agy draws hints with the dim attribute or
+// colour 8, and the owner's text in the normal colour.
+func agyStyledRunes(line string) ([]rune, []bool) {
+	var text []rune
+	var dim []bool
+	on := false
+	for i := 0; i < len(line); {
+		if line[i] == 0x1b && i+1 < len(line) {
+			switch line[i+1] {
+			case '[':
+				j := i + 2
+				for j < len(line) && (line[j] < 0x40 || line[j] > 0x7e) {
+					j++
+				}
+				if j < len(line) {
+					if line[j] == 'm' {
+						on = agySGRDim(line[i+2:j], on)
+					}
+					j++
+				}
+				i = j
+				continue
+			case ']':
+				j := i + 2
+				for j < len(line) {
+					if line[j] == 0x07 {
+						j++
+						break
+					}
+					if line[j] == 0x1b && j+1 < len(line) && line[j+1] == '\\' {
+						j += 2
+						break
+					}
+					j++
+				}
+				i = j
+				continue
+			}
+		}
+		r, size := utf8.DecodeRuneInString(line[i:])
+		if r == '\r' {
+			i += size
+			continue
+		}
+		text = append(text, r)
+		dim = append(dim, on)
+		i += size
+	}
+	return text, dim
+}
+
+// agySGRDim applies one SGR sequence to the dim state. Only the values agy
+// writes for hints matter.
+func agySGRDim(params string, on bool) bool {
+	if params == "" {
+		return false
+	}
+	codes := strings.Split(params, ";")
+	for i := 0; i < len(codes); i++ {
+		n, _ := strconv.Atoi(codes[i])
+		switch n {
+		case 0:
+			on = false
+		case 2:
+			on = true
+		case 22, 39, 49:
+			on = false
+		case 90:
+			on = true
+		case 38, 48:
+			if i+2 < len(codes) && codes[i+1] == "5" {
+				v, _ := strconv.Atoi(codes[i+2])
+				on = n == 38 && v == 8
+				i += 2
+			} else if i+4 < len(codes) && codes[i+1] == "2" {
+				on = false
+				i += 4
+			}
+		}
+	}
+	return on
 }
 
 // typeQueued types the first waiting message of an idle session into its pane
