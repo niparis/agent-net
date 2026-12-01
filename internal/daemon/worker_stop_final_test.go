@@ -321,6 +321,26 @@ func TestStopOfAnUntrackedSessionEndsItsProcessesAndIsFinal(t *testing.T) {
 	}
 }
 
+// A stop ends the processes of a conversation, found by its ID in their
+// arguments. The fake agy runs of every test share this test binary, so two
+// runs that start without --conversation must not get the same ID: a stop in
+// one test would end a view or a resumed run of another.
+func TestFakeAgyRunsGetDistinctConversations(t *testing.T) {
+	t.Parallel()
+	var natives []string
+	for i := 0; i < 2; i++ {
+		records := t.TempDir()
+		startLeftover(t, t.TempDir(), []string{"FAKE_AGY_PROCESS=1", "FAKE_AGY_RECORDS=" + records},
+			os.Args[0], "-test.run", "^TestAgyProcess$", "--")
+		var recs []fakeAgyRecord
+		eventually(t, "the fake agy wrote its record", func() bool { recs = agyRecords(records); return len(recs) == 1 })
+		natives = append(natives, recs[0].Native)
+	}
+	if natives[0] == natives[1] {
+		t.Fatalf("two fake agy runs share the conversation %s", natives[0])
+	}
+}
+
 func mkdirT(t *testing.T, dir string) string {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
