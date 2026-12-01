@@ -153,7 +153,7 @@ func TestAgyIdleSessionTypedIntoAfterRestart(t *testing.T) {
 	if res := r.deliver("m_after", "after the restart"); !res.Delivered {
 		t.Fatalf("delivery after restart: %+v", res)
 	}
-	if !strings.Contains(r.typed(), "pane send-text w1:p1 after the restart") {
+	if !strings.Contains(r.typed(), "pane send-text w1:p1 \x1b[200~after the restart") {
 		t.Fatalf("typed: %s", r.typed())
 	}
 }
@@ -253,7 +253,7 @@ func TestAgyResumedSessionIsIdleWithoutHook(t *testing.T) {
 	if !res.Delivered {
 		t.Fatalf("delivery to the resumed session: %+v", res)
 	}
-	if calls := string(mustRead(t, log)); !strings.Contains(calls, "pane send-text w1:p1 hello resumed") {
+	if calls := string(mustRead(t, log)); !strings.Contains(calls, "pane send-text w1:p1 \x1b[200~hello resumed") {
 		t.Fatalf("not typed into the pane: %s", calls)
 	}
 }

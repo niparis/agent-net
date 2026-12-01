@@ -53,6 +53,7 @@ case "$1 $2" in
     printf '{"sessions":[{"name":"default","running":true,"socket_path":"/nonexistent/herdr.sock"},{"name":"agent-net","running":%s,"socket_path":"%s"}]}\n' "$r" ` + shellQuote(own) + ` ;;
   "--session agent-net") [ "$3" = server ] && : > ` + shellQuote(running) + ` ;;
   "pane list") if [ -f ` + shellQuote(created) + ` ]; then printf '%s\n' '{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1"}]}}'; else printf '%s\n' '{"result":{"panes":[]}}'; fi ;;
+  "pane read") printf '%s\n' '────────────────────────' '> ' '────────────────────────' '? for shortcuts' ;;
   "pane process-info") if [ -f ` + shellQuote(filepath.Join(dir, "info")) + ` ]; then cat ` + shellQuote(filepath.Join(dir, "info")) + `; elif [ -f ` + shellQuote(filepath.Join(dir, "idle")) + ` ]; then printf '%s\n' '{"result":{"process_info":{"shell_pid":11,"foreground_processes":[{"pid":11}]}}}'; else printf '%s\n' '{"result":{"process_info":{"shell_pid":11,"foreground_processes":[{"pid":22}]}}}'; fi ;;
   "workspace list") if [ -f ` + shellQuote(created) + ` ]; then printf '%s\n' '{"result":{"workspaces":[{"workspace_id":"w1"}]}}'; else printf '%s\n' '{"result":{"workspaces":[]}}'; fi ;;
   "tab create"|"workspace create") : > ` + shellQuote(created) + `; printf '%s\n' '{"result":{"tab":{"tab_id":"w1:t1"},"root_pane":{"pane_id":"w1:p1","terminal_id":"term_1"}}}' ;;
