@@ -237,6 +237,17 @@ type herdrPaneInfo struct {
 	} `json:"agent_session"`
 }
 
+// herdrVisibleScreen reads the visible screen of one pane as ANSI, so a caller
+// can tell the owner's typed text from the dim hints a program draws. It reads
+// only, so it is safe on the owner's herdr too (decision 0154).
+func (d *Daemon) herdrVisibleScreen(bin, socket, pane string) (string, error) {
+	out, err := d.herdrRun(bin, socket, "pane", "read", pane, "--source", "visible", "--format", "ansi")
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
 // herdrPanes lists the panes of a server.
 func (d *Daemon) herdrPanes(bin, socket string) ([]herdrPaneInfo, error) {
 	out, err := d.herdrRun(bin, socket, "pane", "list")
