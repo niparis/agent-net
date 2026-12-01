@@ -1746,6 +1746,11 @@ func handbackFailure(status, report string) string {
 // endFailedWorker ends a worker whose harness reports a failed run, and says
 // whether it did.
 func (d *Daemon) endFailedWorker(ctx context.Context, w *worker) bool {
+	// The process the decision is about. A between-turn resume can replace it
+	// while the harness is asked, and that run is not the one that failed.
+	d.wmu.Lock()
+	pid, token := w.pid, w.token
+	d.wmu.Unlock()
 	msg, provider := d.modelFailure(ctx, w)
 	if msg == "" {
 		return false
@@ -1753,6 +1758,13 @@ func (d *Daemon) endFailedWorker(ctx context.Context, w *worker) bool {
 	d.wmu.Lock()
 	if w.movePending {
 		// The move to the next model ends this worker itself.
+		d.wmu.Unlock()
+		return true
+	}
+	if failureDecisionStaleLocked(w, pid, token) {
+		// A resume is starting, or has started, its own process. Its failure or
+		// success belongs to that run, so this decision is dropped and the tick
+		// must not end the worker with a generic note either.
 		d.wmu.Unlock()
 		return true
 	}
@@ -1765,7 +1777,9 @@ func (d *Daemon) endFailedWorker(ctx context.Context, w *worker) bool {
 		reason = protocol.StopModelFails
 	}
 	if !move {
-		d.beginWorkerEnd(w, reason, nil)
+		// Check again under the lock that starts the end, so a resume that
+		// begins in between is not killed by the old decision.
+		d.beginWorkerEnd(w, reason, func() bool { return !failureDecisionStaleLocked(w, pid, token) })
 		return true
 	}
 	// The gateway call can be slow; the other workers' checks go on.
@@ -1775,6 +1789,13 @@ func (d *Daemon) endFailedWorker(ctx context.Context, w *worker) bool {
 		d.moveToNextModel(d.ctoCtx, w, reason, msg)
 	}()
 	return true
+}
+
+// failureDecisionStaleLocked reports whether the worker no longer runs the
+// process a failure decision was made about: a resume owns a new process, and
+// agyStarting says it is being started. Callers hold d.wmu.
+func failureDecisionStaleLocked(w *worker, pid int, token string) bool {
+	return w.agyStarting || w.pid != pid || w.token != token
 }
 
 // modelFailure asks the harness whether the worker's model call failed. A

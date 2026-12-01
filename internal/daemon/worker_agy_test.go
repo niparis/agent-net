@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -1295,5 +1297,96 @@ func TestAgyWorkerHandbackFilesAcrossNodes(t *testing.T) {
 	})
 	if got := routeCalls.Load(); got < 2 {
 		t.Fatalf("route lookup calls = %d, want a retry", got)
+	}
+}
+
+// resumedAgyLauncher answers a failure for the process it was asked about, and
+// starts a resume before it answers, as startAgy does for a worker whose
+// process is gone: a new process, and agyStarting while the restart runs. The
+// test needs that order to be certain, so it happens inside the answer rather
+// than in a second goroutine.
+type resumedAgyLauncher struct {
+	pid, pgid int
+	token     string
+	starting  bool
+}
+
+func (resumedAgyLauncher) start(context.Context, *Daemon, *worker) error {
+	return errors.New("this launcher only answers a failure check")
+}
+
+func (l resumedAgyLauncher) failure(_ context.Context, d *Daemon, w *worker) (string, bool) {
+	d.wmu.Lock()
+	w.pid, w.pgid, w.token = l.pid, l.pgid, l.token
+	w.exited = nil // an adopted process, as a resumed one can be
+	w.agyStarting = l.starting
+	d.wmu.Unlock()
+	return "Antigravity exited without a successful result: local worker exploded", false
+}
+
+// A failure the harness reports for a process a resume has replaced belongs to
+// that old run. Ending the worker on it kills the run the resume started.
+func TestFailedAgyCheckDoesNotEndAProcessThatStartedAfterIt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		starting bool
+	}{
+		{"resume in progress", true},
+		{"resume has its process", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			child := exec.Command("sleep", "30")
+			child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			if err := child.Start(); err != nil {
+				t.Fatal(err)
+			}
+			exited := make(chan struct{})
+			go func() { _ = child.Wait(); close(exited) }()
+			t.Cleanup(func() {
+				syscall.Kill(-child.Process.Pid, syscall.SIGKILL)
+				<-exited
+			})
+			token, ok := procToken(child.Process.Pid)
+			if !ok || token == "" {
+				t.Fatal("the resumed process has no start token")
+			}
+			st, err := openState(seededStateDir(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = st.close() })
+			d := &Daemon{cfg: Config{StateDir: t.TempDir()}, st: st, workers: map[string]*worker{}, log: log.New(io.Discard, "", 0),
+				launchers: map[string]launcher{"agy": resumedAgyLauncher{pid: child.Process.Pid, pgid: child.Process.Pid, token: token, starting: tc.starting}}}
+			// The end path runs its notice and cleanup in the background: let it
+			// settle before the store closes.
+			t.Cleanup(func() {
+				d.workerEndMu.Lock()
+				tail := d.workerEndTail
+				d.workerEndMu.Unlock()
+				if tail != nil {
+					<-tail
+				}
+			})
+			w := &worker{runGeneration: 1, id: "w_race", harness: "agy", project: "shop", path: t.TempDir(),
+				model: "gemini-3.8-flash-low", owner: "s_owner", sessionID: "s_race", startedAt: time.Now(),
+				pid: 1 << 30, token: "the process that failed"}
+			d.wmu.Lock()
+			d.workers[w.id] = w
+			d.wmu.Unlock()
+			if !d.endFailedWorker(context.Background(), w) {
+				t.Fatal("a failure about a replaced process was left to the tick, which ends the worker as exited")
+			}
+			d.wmu.Lock()
+			stopping, registered := w.stopping, d.workers[w.id] == w
+			d.wmu.Unlock()
+			if stopping || !registered {
+				t.Fatal("the worker was ended by a failure about the process a resume replaced")
+			}
+			if !alive(child.Process.Pid) {
+				t.Fatal("the process the resume started was killed")
+			}
+		})
 	}
 }
