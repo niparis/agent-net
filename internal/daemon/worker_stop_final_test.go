@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,8 +18,25 @@ import (
 // ends, so an ended process does not linger as a zombie. done is closed then.
 func startLeftover(t *testing.T, dir string, env []string, name string, args ...string) (pid int, done chan struct{}) {
 	t.Helper()
+	return startLeftoverOutput(t, "", dir, env, name, args...)
+}
+
+// startLeftoverOutput is startLeftover, and when out is not "" it writes the
+// process's stdout and stderr to the file out. The exit error is appended to
+// that file when the process ends, so a wait that times out can show why.
+func startLeftoverOutput(t *testing.T, out string, dir string, env []string, name string, args ...string) (pid int, done chan struct{}) {
+	t.Helper()
 	cmd := exec.Command(name, args...)
 	cmd.Dir, cmd.Env = dir, append(os.Environ(), env...)
+	var outFile *os.File
+	if out != "" {
+		f, err := os.Create(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		outFile = f
+		cmd.Stdout, cmd.Stderr = f, f
+	}
 	stdin, err := cmd.StdinPipe() // an open input keeps a fake agy waiting, as a view does
 	if err != nil {
 		t.Fatal(err)
@@ -27,11 +45,20 @@ func startLeftover(t *testing.T, dir string, env []string, name string, args ...
 		t.Fatal(err)
 	}
 	done = make(chan struct{})
-	go func() { cmd.Wait(); close(done) }()
+	go func() {
+		err := cmd.Wait()
+		if outFile != nil {
+			fmt.Fprintf(outFile, "exited: %v\n", err)
+		}
+		close(done)
+	}()
 	t.Cleanup(func() {
 		stdin.Close()
 		syscall.Kill(cmd.Process.Pid, syscall.SIGKILL)
 		<-done
+		if outFile != nil {
+			outFile.Close()
+		}
 	})
 	return cmd.Process.Pid, done
 }
@@ -162,9 +189,14 @@ func TestStopOfAnEndedAgyWorkerEndsItsViewAndIsFinal(t *testing.T) {
 	native := agyRecords(dir)[0].Native
 
 	viewRecords := t.TempDir()
-	_, view := startLeftover(t, t.TempDir(), []string{"FAKE_AGY_PROCESS=1", "FAKE_AGY_RECORDS=" + viewRecords},
+	viewOut := filepath.Join(t.TempDir(), "view-output.txt")
+	viewPID, view := startLeftoverOutput(t, viewOut, t.TempDir(), []string{"FAKE_AGY_PROCESS=1", "FAKE_AGY_RECORDS=" + viewRecords},
 		os.Args[0], "-test.run", "^TestAgyProcess$", "--", "--conversation", native)
-	eventually(t, "the view of the conversation runs", func() bool { return len(agyRecords(viewRecords)) == 1 })
+	eventuallyDetail(t, "the view of the conversation runs", func() string {
+		out, _ := os.ReadFile(viewOut)
+		return fmt.Sprintf(" (view pid %d, records %d, exited %v); view output:\n%s",
+			viewPID, len(agyRecords(viewRecords)), closed(view), out)
+	}, func() bool { return len(agyRecords(viewRecords)) == 1 })
 	_, inWorktree := startLeftover(t, res.Worktree, nil, "sleep", "300")
 	_, unrelated := startLeftover(t, t.TempDir(), nil, "sleep", "300")
 

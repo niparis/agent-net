@@ -60,11 +60,18 @@ func TestAgyProcess(t *testing.T) {
 	r := fakeAgyRecord{Args: args, Cwd: cwd, Native: native, Worker: os.Getenv("AGENT_NET_WORKER"), Socket: os.Getenv("AGENT_NET_SOCKET"), PID: os.Getpid(), PGID: pgid}
 	r.ConfigDir = os.Getenv("AGENT_NET_CONFIG_DIR")
 	path := filepath.Join(os.Getenv("FAKE_AGY_RECORDS"), strconv.Itoa(r.PID)+".json")
+	// A failed save goes to stderr, so a test that waits for this record shows
+	// the error in its timeout message.
 	save := func() {
 		b, _ := json.Marshal(r)
 		tmp := path + ".tmp"
-		_ = os.WriteFile(tmp, b, 0600)
-		_ = os.Rename(tmp, path)
+		if err := os.WriteFile(tmp, b, 0600); err != nil {
+			fmt.Fprintln(os.Stderr, "fake agy: cannot write its record:", err)
+			return
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			fmt.Fprintln(os.Stderr, "fake agy: cannot save its record:", err)
+		}
 	}
 	write := func(v any) { b, _ := json.Marshal(v); fmt.Println(string(b)) }
 	save()

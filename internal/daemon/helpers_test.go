@@ -46,9 +46,19 @@ func scaled(d time.Duration) time.Duration { return time.Duration(float64(d) * t
 
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
+	eventuallyDetail(t, what, nil, cond)
+}
+
+// eventuallyDetail is eventually, and on timeout it adds detail(), the state
+// the wait could not see, such as a child's output.
+func eventuallyDetail(t *testing.T, what string, detail func() string, cond func() bool) {
+	t.Helper()
 	deadline := time.Now().Add(scaled(20 * time.Second))
 	for !cond() {
 		if time.Now().After(deadline) {
+			if detail != nil {
+				what += detail()
+			}
 			t.Fatalf("timed out waiting for: %s", what)
 		}
 		time.Sleep(10 * time.Millisecond)
