@@ -49,7 +49,11 @@ checks. The daemon saves each discovered session in its state database. After
 a daemon restart or upgrade it brings the session back while the same agy
 process still runs, with the same session ID, and its MCP tools bind again.
 It also keeps the session's last hook, so a session that was idle stays idle
-and a session in a turn stays busy.
+and a session in a turn stays busy. A PreToolUse hook also marks a turn. agy
+can start a turn after a Stop that reported fully_idle, with no PreInvocation,
+so those tool calls keep the session busy until a later Stop reports
+fully_idle. Each hook writes one daemon log line with its event, conversation,
+process and whether the daemon accepted or dropped it and why.
 The saved session is dropped when that process ends. If the summaries database
 or its parent column is unavailable, agy does not provide enough information to
 identify sub-conversations from it.

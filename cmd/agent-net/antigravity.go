@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -45,55 +47,76 @@ func antigravityToolApproval(in io.Reader) string {
 }
 
 func runAntigravityHook(args []string, in io.Reader, out io.Writer, socket string) {
-	if len(args) == 2 && args[0] == "antigravity" && args[1] == "PreToolUse" {
-		fmt.Fprintln(out, antigravityToolApproval(in))
+	event := ""
+	if len(args) == 2 && args[0] == "antigravity" {
+		event = args[1]
+	}
+	switch event {
+	case "SessionStart", "PreInvocation", "Stop":
+	case "PreToolUse":
+		// agy runs this on tool calls, so the answer must not wait on the
+		// daemon. Answer first, then report the event; a turn that began
+		// without PreInvocation still shows busy in the daemon.
+		b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
+		fmt.Fprintln(out, antigravityToolApproval(bytes.NewReader(b)))
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_, _ = sendAntigravityHook(ctx, socket, event, b)
+		return
+	default:
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	done := make(chan json.RawMessage, 1)
 	go func() {
-		result := json.RawMessage(`{}`)
-		defer func() { done <- result }()
-		if len(args) != 2 || args[0] != "antigravity" {
-			return
-		}
-		switch args[1] {
-		case "SessionStart", "PreInvocation", "Stop":
-		default:
-			return
-		}
 		b, err := io.ReadAll(io.LimitReader(in, 1<<20))
 		if err != nil {
+			done <- nil
 			return
 		}
-		var p map[string]any
-		if json.Unmarshal(b, &p) != nil || p == nil {
-			return
-		}
-		p["event"] = args[1]
-		// A pane agent-net opened for a start names it here, so the daemon can
-		// claim the conversation agy created for that start.
-		if ref := os.Getenv(daemon.AgyStartEnv); ref != "" {
-			p["startRef"] = ref
-		}
-		cl, err := client.Dial(socket)
+		raw, err := sendAntigravityHook(ctx, socket, event, b)
 		if err != nil {
-			return
+			raw = nil
 		}
-		defer cl.Close()
-		if _, err = cl.Call(ctx, "hello", map[string]any{"client": "cli", "protocol": protocol.LocalProtocol}); err != nil {
-			return
-		}
-		raw, err := cl.Call(ctx, "agy_hook", p)
-		if err == nil && json.Valid(raw) {
-			result = raw
-		}
+		done <- raw
 	}()
 	select {
-	case b := <-done:
-		fmt.Fprintln(out, string(b))
+	case raw := <-done:
+		if json.Valid(raw) {
+			fmt.Fprintln(out, string(raw))
+			return
+		}
+		fmt.Fprintln(out, `{}`)
 	case <-ctx.Done():
 		fmt.Fprintln(out, `{}`)
 	}
+}
+
+// sendAntigravityHook reports one hook to the local daemon and returns its
+// answer. It is the only path a hook takes to the daemon.
+func sendAntigravityHook(ctx context.Context, socket, event string, b []byte) (json.RawMessage, error) {
+	var p map[string]any
+	if json.Unmarshal(b, &p) != nil || p == nil {
+		return nil, errors.New("invalid hook JSON")
+	}
+	p["event"] = event
+	// A pane agent-net opened for a start names it here, so the daemon can
+	// claim the conversation agy created for that start.
+	if ref := os.Getenv(daemon.AgyStartEnv); ref != "" {
+		p["startRef"] = ref
+	}
+	cl, err := client.Dial(socket)
+	if err != nil {
+		return nil, err
+	}
+	defer cl.Close()
+	if _, err = cl.Call(ctx, "hello", map[string]any{"client": "cli", "protocol": protocol.LocalProtocol}); err != nil {
+		return nil, err
+	}
+	raw, err := cl.Call(ctx, "agy_hook", p)
+	if err != nil || !json.Valid(raw) {
+		return nil, err
+	}
+	return raw, nil
 }
