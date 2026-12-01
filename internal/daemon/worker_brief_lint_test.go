@@ -39,7 +39,7 @@ func TestWorkerBriefFlagsReachTheCallerAndDoNotStopTheStart(t *testing.T) {
 	w.register(t, repo)
 	req := protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1",
 		Problem: "The parser crashes on an empty file.",
-		Done:    []string{"Screenshot the parser output at 1280x800 and attach it."},
+		Done:    []string{"Run the parser in docker and attach the output."},
 		Task: "Use the same fixture as in the brief above.\n" +
 			"The crash first showed at commit 0123456789abcdef0123456789abcdef01234567.\n" +
 			"The fix is at commit " + gitHeadOf(t, repo) + "."}
