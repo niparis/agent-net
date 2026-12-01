@@ -19,6 +19,17 @@ type antigravityEvent struct {
 	Started        bool      `json:"-"`
 	PID            int       `json:"-"`
 	ProcessStart   string    `json:"-"`
+	// BusyAt is when the last turn event arrived. It is not saved: the last
+	// event itself is, so a restored Stop with fully_idle is still idle.
+	BusyAt time.Time `json:"-"`
+}
+
+// idle says whether the session may be typed into. A Stop that reports
+// fully_idle while a background task still runs ends the turn, and agy can
+// start the next one with only PreToolUse hooks, so a busy event after it must
+// keep the session busy.
+func (e antigravityEvent) idle() bool {
+	return e.Event == "Stop" && e.FullyIdle && e.Time.After(e.BusyAt)
 }
 
 func (d *Daemon) recordAntigravity(raw json.RawMessage) error {
@@ -30,7 +41,7 @@ func (d *Daemon) recordAntigravity(raw json.RawMessage) error {
 		return errors.New("invalid conversation ID")
 	}
 	switch e.Event {
-	case "SessionStart", "PreInvocation", "Stop":
+	case "SessionStart", "PreInvocation", "PreToolUse", "Stop":
 	default:
 		return errors.New("invalid event")
 	}
@@ -45,12 +56,22 @@ func (d *Daemon) recordAntigravity(raw json.RawMessage) error {
 		e.Started = true
 	} else {
 		e.Started, e.PID, e.ProcessStart = old.Started, old.PID, old.ProcessStart
+		e.BusyAt = old.BusyAt
 		if old.Started {
 			e.WorkspacePaths = old.WorkspacePaths
 		}
 		if e.StartRef == "" {
 			e.StartRef = old.StartRef
 		}
+	}
+	// Only a Stop decides idleness. Every other event means agy is working:
+	// PreToolUse covers a turn that starts after a Stop without its own
+	// PreInvocation.
+	if e.Event != "Stop" {
+		e.FullyIdle = false
+	}
+	if e.Event != "SessionStart" && e.Event != "Stop" {
+		e.BusyAt = e.Time
 	}
 	d.agyEvents[e.ConversationID] = e
 	return nil
@@ -107,6 +128,7 @@ func (r *agyHookReply) confirm(writeErr error) {
 func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookReply, error) {
 	var e antigravityEvent
 	if err := json.Unmarshal(raw, &e); err != nil {
+		d.Logf("agy hook: pid=%d dropped: cannot read the hook: %v", pid, err)
 		return nil, err
 	}
 	a, _ := d.adapters["agy"].(*agyAdapter)
@@ -118,9 +140,11 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 	old := d.agyEvents[e.ConversationID]
 	d.mu.Unlock()
 	if old.Started && !pidChain(pid)[old.PID] && agyProcess(old.PID) {
+		d.Logf("agy hook: event=%s conversation=%s pid=%d dropped: another agy process owns it", e.Event, e.ConversationID, pid)
 		return &agyHookReply{value: map[string]any{}}, nil
 	}
 	if err := d.recordAntigravity(raw); err != nil {
+		d.Logf("agy hook: event=%s conversation=%s pid=%d dropped: %v", e.Event, e.ConversationID, pid, err)
 		return nil, err
 	}
 	d.mu.Lock()
@@ -148,12 +172,15 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 		d.mu.Unlock()
 		if !current.Started && e.Event != "SessionStart" {
 			// A hook that fails these checks cannot receive messages.
+			d.Logf("agy hook: event=%s conversation=%s pid=%d dropped: not a discovered agy process", e.Event, e.ConversationID, pid)
 			return &agyHookReply{value: map[string]any{}}, nil
 		}
 	}
 	if a == nil {
+		d.Logf("agy hook: event=%s conversation=%s pid=%d dropped: the agy adapter is not running", e.Event, e.ConversationID, pid)
 		return &agyHookReply{value: map[string]any{}}, nil
 	}
 	a.wake()
+	d.Logf("agy hook: event=%s conversation=%s pid=%d accepted", e.Event, e.ConversationID, pid)
 	return a.takeHook(e, pid), nil
 }

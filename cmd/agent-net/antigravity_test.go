@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,9 +16,21 @@ import (
 	"github.com/niparis/agent-net/internal/testsock"
 )
 
+// shortSocket returns a socket path short enough for the unix socket limit
+// even when TMPDIR is long, as in a worker sandbox.
+func shortSocket(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp("", "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	return filepath.Join(d, "socket")
+}
+
 func TestAntigravityHook(t *testing.T) {
 	testsock.Skip(t)
-	socket := filepath.Join(t.TempDir(), "socket")
+	socket := shortSocket(t)
 	var out bytes.Buffer
 	start := time.Now()
 	runAntigravityHook([]string{"antigravity", "Stop"}, strings.NewReader(`{"conversationId":"one"}`), &out, socket)
@@ -63,6 +76,50 @@ func TestAntigravityHook(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("no event")
+	}
+}
+
+func TestAntigravityPreToolUseReachesDaemon(t *testing.T) {
+	testsock.Skip(t)
+	socket := shortSocket(t)
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	received := make(chan map[string]any, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		sc := bufio.NewScanner(c)
+		for sc.Scan() {
+			var req struct {
+				ID     string         `json:"id"`
+				Method string         `json:"method"`
+				Params map[string]any `json:"params"`
+			}
+			_ = json.Unmarshal(sc.Bytes(), &req)
+			if req.Method == "agy_hook" {
+				received <- req.Params
+			}
+			fmt.Fprintf(c, `{"id":%q,"result":{}}`+"\n", req.ID)
+		}
+	}()
+	var out bytes.Buffer
+	runAntigravityHook([]string{"antigravity", "PreToolUse"}, strings.NewReader(`{"conversationId":"one","toolCall":{"name":"run_command"}}`), &out, socket)
+	if strings.TrimSpace(out.String()) != "{}" {
+		t.Fatalf("approval for another tool: %q", out.String())
+	}
+	select {
+	case p := <-received:
+		if p["event"] != "PreToolUse" || p["conversationId"] != "one" {
+			t.Fatal(p)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("PreToolUse was not reported to the daemon")
 	}
 }
 
