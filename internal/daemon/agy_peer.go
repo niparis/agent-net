@@ -211,12 +211,10 @@ func (a *agyAdapter) refreshSessions() []protocol.SessionInfo {
 		// the start knows the native ID it waits for.
 		d.claimAgyStart(e.StartRef, id, cwd)
 		status := "unknown"
-		if e.idle() {
-			status = "idle"
-		} else if e.Event == "PreInvocation" || e.Event == "PreToolUse" || e.Event == "Stop" {
-			// A Stop without fully_idle is a turn still running, as when the
-			// hook returns a continuation.
+		if e.Event == "PreInvocation" {
 			status = "busy"
+		} else if e.Event == "Stop" && e.FullyIdle {
+			status = "idle"
 		}
 		name := strings.TrimSpace(summaries[id].title)
 		if name == "" {
@@ -262,13 +260,13 @@ func (a *agyAdapter) Deliver(ctx context.Context, target protocol.SessionInfo, m
 	a.d.mu.Lock()
 	event := a.d.agyEvents[target.NativeID]
 	a.d.mu.Unlock()
-	if !event.idle() {
+	if event.Event != "Stop" || !event.FullyIdle {
 		a.pending[target.NativeID] = append(a.pending[target.NativeID], m)
 		a.mu.Unlock()
 		return Result{Queued: true, Detail: "waiting for the session's next turn"}
 	}
 	a.mu.Unlock()
-	if event.idle() {
+	if event.Event == "Stop" && event.FullyIdle {
 		if sent, uncertain := a.typeInHerdr(peer, codexFrame(m)); sent || uncertain {
 			if uncertain {
 				return Result{Uncertain: true, Detail: "write failed after connecting; the message may have arrived"}
@@ -351,7 +349,7 @@ func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, te
 	start := agyProcessStart(info.PID)
 	a.d.mu.Lock()
 	event := a.d.agyEvents[info.NativeID]
-	idle := event.idle() && event.PID == info.PID && start != "" && start == event.ProcessStart
+	idle := event.Event == "Stop" && event.FullyIdle && event.PID == info.PID && start != "" && start == event.ProcessStart
 	if idle {
 		event.FullyIdle = false
 		a.d.agyEvents[info.NativeID] = event

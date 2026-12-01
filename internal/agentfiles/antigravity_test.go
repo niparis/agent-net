@@ -47,12 +47,6 @@ func TestAntigravityPlugin(t *testing.T) {
 		Type    string `json:"type"`
 		Command string `json:"command"`
 		Timeout int    `json:"timeout"`
-		Matcher string `json:"matcher"`
-		Hooks   []struct {
-			Type    string `json:"type"`
-			Command string `json:"command"`
-			Timeout int    `json:"timeout"`
-		} `json:"hooks"`
 	}
 	b, _ = os.ReadFile(filepath.Join(AntigravityPluginDir(), "hooks.json"))
 	if err := json.Unmarshal(b, &hooks); err != nil {
@@ -63,12 +57,6 @@ func TestAntigravityPlugin(t *testing.T) {
 		if len(h) != 1 || h[0].Type != "command" || h[0].Timeout != 5 || !strings.Contains(h[0].Command, "hook antigravity "+event) {
 			t.Fatalf("hook %s: %+v", event, h)
 		}
-	}
-	// PreToolUse reports every tool call, so a turn that begins without
-	// PreInvocation still reaches the daemon.
-	pre := hooks["agent-net"]["PreToolUse"]
-	if len(pre) != 1 || pre[0].Matcher != ".*" || len(pre[0].Hooks) != 1 || !strings.Contains(pre[0].Hooks[0].Command, "hook antigravity PreToolUse") {
-		t.Fatalf("hook PreToolUse: %+v", pre)
 	}
 	for name, want := range map[string]string{"plugin.json": "agent-net", "mcp_config.json": "--antigravity", "hooks.json": "PreInvocation", "rules/AGENTS.md": "agent_message_reply", "skills/workers/SKILL.md": "agent_workers_find"} {
 		b, err := os.ReadFile(filepath.Join(AntigravityPluginDir(), name))

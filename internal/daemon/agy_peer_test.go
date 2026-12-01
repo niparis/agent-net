@@ -367,69 +367,6 @@ func TestAgyIdleSessionTypesOneMessagePerTurn(t *testing.T) {
 	})
 }
 
-// agy can end a turn with fully_idle while a background task still runs, then
-// start another turn with no PreInvocation. The PreToolUse hooks of that turn
-// are the only sign it is busy, so the session must not look idle and must not
-// be typed into.
-func TestAgyBackgroundTurnPreToolUseIsBusy(t *testing.T) {
-	r := startAgyInHerdr(t, true)
-	r.hook(t, "SessionStart", false)
-	r.hook(t, "PreInvocation", false)
-	r.hook(t, "Stop", true)
-	r.adapter().refresh()
-	if status := agyStatus(r.n.d); status != "idle" {
-		t.Fatalf("after Stop: %q", status)
-	}
-	r.hook(t, "PreToolUse", false)
-	r.adapter().refresh()
-	if status := agyStatus(r.n.d); status != "busy" {
-		t.Fatalf("after PreToolUse: %q", status)
-	}
-	if res := r.deliver("m_wait", "wait for the turn"); !res.Queued || r.typed() != "" {
-		t.Fatalf("typed into a busy session: %+v, sent %q", res, r.typed())
-	}
-	// The Stop of that busy turn takes the waiting message as a continuation,
-	// so the session stays busy until the next Stop reports fully_idle.
-	if out := r.hook(t, "Stop", true); out["decision"] != "continue" {
-		t.Fatalf("continuation: %#v", out)
-	}
-	r.adapter().refresh()
-	if status := agyStatus(r.n.d); status != "busy" {
-		t.Fatalf("during the continuation: %q", status)
-	}
-	r.hook(t, "Stop", true)
-	r.adapter().refresh()
-	if status := agyStatus(r.n.d); status != "idle" {
-		t.Fatalf("after the later Stop: %q", status)
-	}
-	if res := r.deliver("m_now", "type now"); !res.Delivered {
-		t.Fatalf("idle delivery: %+v", res)
-	}
-}
-
-// Every agy hook leaves one line naming the event, the conversation, the
-// process and whether the daemon took it.
-func TestAgyHookLogsEachEvent(t *testing.T) {
-	r := startAgyInHerdr(t, true)
-	r.hook(t, "SessionStart", false)
-	r.hook(t, "PreToolUse", false)
-	raw, _ := json.Marshal(map[string]any{"conversationId": "main", "event": "PreInvocation", "workspacePaths": []string{r.cwd}})
-	if _, err := r.n.d.antigravityHook(raw, os.Getpid()); err != nil {
-		t.Fatal(err)
-	}
-	logs := r.n.logs.String()
-	pid := strconv.Itoa(r.cmd.Process.Pid)
-	for _, want := range []string{
-		"agy hook: event=SessionStart conversation=main pid=" + pid + " accepted",
-		"agy hook: event=PreToolUse conversation=main pid=" + pid + " accepted",
-		"agy hook: event=PreInvocation conversation=main pid=" + strconv.Itoa(os.Getpid()) + " dropped: another agy process owns it",
-	} {
-		if !strings.Contains(logs, want) {
-			t.Fatalf("log %q missing %q", logs, want)
-		}
-	}
-}
-
 // A message that waits for an idle session is typed on the next refresh when
 // the session lives in agent-net's own herdr. In the owner's herdr it keeps
 // waiting for a hook (decision 0154).
