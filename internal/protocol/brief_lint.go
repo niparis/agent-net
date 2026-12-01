@@ -18,9 +18,6 @@ const (
 	BriefCheckCommit        = "commit"
 	BriefCheckContradiction = "contradiction"
 	BriefCheckSandbox       = "sandbox"
-	// BriefCheckBrowser flags a start whose Done needs a browser and whose
-	// harness cannot run one on its machine (see HarnessRunsBrowser).
-	BriefCheckBrowser = "browser"
 	// BriefCheckOverlap flags a file this brief shares with a running worker
 	// or an open change. It is advice, never a refusal.
 	BriefCheckOverlap = "overlap"
@@ -56,11 +53,9 @@ var (
 	// commit, a sha, a hash, a revision or a head.
 	lintCommitWordRE = regexp.MustCompile(`(?i)\b(?:commit|sha|hash|revision|rev|head)\b`)
 	lintCommitIDRE   = regexp.MustCompile(`\b[0-9a-f]{7,40}\b`)
-	// Done checks that need a browser, a screenshot or Docker.
-	// The words that mean a browser are shared with the harness routing
-	// (BriefNeedsBrowser); Docker is a CI matter and stays out of that one.
-	lintBrowserWords = `screenshots?|screen captures?|browser|chromium|chrome|firefox|webkit|safari|playwright|selenium|headless`
-	lintSandboxRE    = regexp.MustCompile(`(?i)\b(?:` + lintBrowserWords + `|docker|podman)\b`)
+	// Done checks that need Docker. Docker is a CI matter: a worker in an OS
+	// sandbox may not have it.
+	lintSandboxRE = regexp.MustCompile(`(?i)\b(?:docker|podman)\b`)
 	// Clauses end at a full stop followed by a space, or at a semicolon. A dot
 	// inside a file name such as scripts/test.sh does not end one.
 	lintClauseEndRE = regexp.MustCompile(`\.\s|;`)
@@ -311,7 +306,7 @@ func lintSandbox(done []string, sandbox string) []BriefFlag {
 	for _, line := range done {
 		if lintSandboxRE.MatchString(line) {
 			flags = append(flags, briefFlag(BriefCheckSandbox, line,
-				fmt.Sprintf("this done check needs a browser, a screenshot or Docker, and a worker in the %s sandbox may not have one. Say how the reviewer checks it, or name a machine that can run it.", sandbox)))
+				fmt.Sprintf("this done check needs Docker, and a worker in the %s sandbox may not have it. Say how the reviewer checks it, or name a machine that can run it.", sandbox)))
 		}
 	}
 	return flags

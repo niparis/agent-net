@@ -96,14 +96,19 @@ func TestBriefLintFlagsContradictoryDirectives(t *testing.T) {
 	wantChecks(t, LintBrief(alone, BriefLintFacts{}))
 }
 
-func TestBriefLintFlagsBrowserChecksInASandbox(t *testing.T) {
+func TestBriefLintFlagsDockerInASandbox(t *testing.T) {
 	p := realBrief()
-	p.Done = []string{"Screenshot the settings page at 1280x800 and attach it."}
+	p.Done = []string{"The docker image builds and the podman push works."}
 	wantChecks(t, LintBrief(p, BriefLintFacts{Sandbox: "bubblewrap"}), BriefCheckSandbox)
 	// Without a sandbox fact nothing is known, so nothing is flagged.
 	wantChecks(t, LintBrief(p, BriefLintFacts{}))
 
-	// A text frame of a terminal screen needs no browser.
+	// A browser or a screenshot is no longer a needs guess: a harness may run
+	// one, and the worker says so in its hand-back if it cannot.
+	screenshot := realBrief()
+	screenshot.Done = []string{"Screenshot the settings page at 1280x800 and attach it."}
+	wantChecks(t, LintBrief(screenshot, BriefLintFacts{Sandbox: "bubblewrap"}))
+
 	frames := realBrief()
 	frames.Done = []string{"The text frame at 120x34 shows the new row."}
 	wantChecks(t, LintBrief(frames, BriefLintFacts{Sandbox: "bubblewrap"}))

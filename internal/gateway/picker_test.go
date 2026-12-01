@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -633,5 +634,34 @@ func TestPickAfterTheGateRefusesTheCostWinnerTriesTheExplorationPool(t *testing.
 	}
 	if !strings.Contains(got.Choice.PickNote, "Neon high") || !strings.Contains(got.Note, "under your 60% worker floor") {
 		t.Fatalf("note %q, skip note %q", got.Choice.PickNote, got.Note)
+	}
+}
+
+// A Done that mentions a headless engine or a screenshot is not routed away
+// from a harness: the picker no longer guesses what a task needs. Claude was
+// left out of every pick on macOS before, and this brief is the one the uadd3
+// lead's 5 starts carried on 2026-12-01.
+func TestBrowserWordsInADoneKeepClaudeOnDarwin(t *testing.T) {
+	t.Parallel()
+	g, node, owner, _, _ := setupFloorGateway(t)
+	if _, err := g.store.db.Exec(`UPDATE nodes SET os='darwin' WHERE id=?`, node); err != nil {
+		t.Fatal(err)
+	}
+	ans, err := g.workerStart(context.Background(), g.conns[node], protocol.WorkerStartFrame{Owner: owner, Level: "normal",
+		WorkerStartRequest: protocol.WorkerStartRequest{Project: "alpha", Task: "test", Harness: "", Model: "auto",
+			Done: []string{"Godot --headless runs the scene and writes a log.", "User screenshot of the settings page is attached."}}}, true)
+	if err != nil {
+		t.Fatalf("workerStart: %v", err)
+	}
+	if ans.Harness != "claude" {
+		t.Fatalf("claude stayed out of a pick on darwin: %+v", ans)
+	}
+	if strings.Contains(ans.ModelNote, "cannot run a browser") {
+		t.Errorf("the pick notice still routes on a browser: %s", ans.ModelNote)
+	}
+	for _, f := range ans.BriefFlags {
+		if f.Check == "browser" {
+			t.Errorf("a browser flag is still raised: %+v", ans.BriefFlags)
+		}
 	}
 }
