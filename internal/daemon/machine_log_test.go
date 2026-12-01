@@ -114,6 +114,64 @@ func TestMachineLogRedactsMultilineAndOversized(t *testing.T) {
 	}
 }
 
+// Lines outside the window are dropped, so only the lines in the window may be
+// redacted. A 15 minute read of a full Mac log took 46 s when every line was.
+func TestMachineLogRedactsOnlyLinesInWindow(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.Local)
+	var old strings.Builder
+	for i := 0; i < 500; i++ {
+		fmt.Fprintf(&old, "daemon: 2026/01/01 09:00:00 old line %04d\n", i)
+	}
+	current := "daemon: 2026/01/02 11:50:00 in window one\ndaemon: 2026/01/02 11:55:00 in window two\n"
+	if err := os.WriteFile(filepath.Join(dir, "agent-net-daemon.log.1"), []byte(old.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agent-net-daemon.log"), []byte(current), 0600); err != nil {
+		t.Fatal(err)
+	}
+	redacted := 0
+	defer func(real func(string) string) { redactLine = real }(redactLine)
+	redactLine = func(line string) string {
+		redacted++
+		return line
+	}
+	q := protocol.MachineLogRequest{Machine: "box", Log: "daemon", Since: "1h"}
+	res, err := readMachineLogFiles(context.Background(), dir, q, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Lines) != 2 {
+		t.Fatalf("lines = %d, want the 2 in the window", len(res.Lines))
+	}
+	if redacted != 2 {
+		t.Fatalf("redacted %d lines, want only the 2 in the window", redacted)
+	}
+}
+
+// A private key that starts before the window still hides its lines inside it.
+func TestMachineLogKeyBlockOpenedBeforeWindowStaysMasked(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.Local)
+	old := "daemon: 2026/01/02 10:30:00 -----BEGIN OPENSSH PRIVATE KEY-----\n"
+	current := "daemon: 2026/01/02 11:50:00 heartbeat\nkey-body-material\n-----END OPENSSH PRIVATE KEY-----\ndaemon: 2026/01/02 11:52:00 after\n"
+	if err := os.WriteFile(filepath.Join(dir, "agent-net-daemon.log.1"), []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agent-net-daemon.log"), []byte(current), 0600); err != nil {
+		t.Fatal(err)
+	}
+	q := protocol.MachineLogRequest{Machine: "box", Log: "daemon", Since: "1h"}
+	res, err := readMachineLogFiles(context.Background(), dir, q, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(res)
+	if strings.Contains(string(raw), "key-body-material") || !strings.Contains(res.Lines[len(res.Lines)-1], "after") {
+		t.Fatalf("key block state lost at the window start: %s", raw)
+	}
+}
+
 func TestMachineLogRelayAgentAndCTO(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()

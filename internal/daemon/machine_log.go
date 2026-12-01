@@ -23,6 +23,10 @@ import (
 const maxLogLine = 1 << 20
 const maxLogInput = 80 << 20
 
+// redactLine hides secrets in a line that is kept. A variable so a test can
+// count the lines that reach it.
+var redactLine = redact.Secrets
+
 // logCollector redacts complete lines before filtering or output truncation.
 // A private key block is masked across lines, including filtered-out lines.
 type logCollector struct {
@@ -43,8 +47,8 @@ func (c *logCollector) add(line string, timestamped bool) {
 		if at, ok := logLineTime(line); ok {
 			c.inWindow = !at.Before(c.since)
 		}
-		if !c.inWindow { // Still update private-key state before ignoring this line.
-			c.mask(line)
+		if !c.inWindow { // The line is dropped, so only the private-key state needs it.
+			c.keyBlock(line)
 			return
 		}
 	}
@@ -70,6 +74,15 @@ func (c *logCollector) add(line string, timestamped bool) {
 }
 
 func (c *logCollector) mask(line string) string {
+	if c.keyBlock(line) {
+		return redact.Mask
+	}
+	return redactLine(line)
+}
+
+// keyBlock reports whether line is part of a private key block and moves the
+// block state on. It is cheap: a line that is dropped only pays for this.
+func (c *logCollector) keyBlock(line string) bool {
 	// Mask whole key lines. The key may start or end in a timestamped line.
 	if c.private || strings.Contains(line, "-----BEGIN ") && strings.Contains(line, "PRIVATE KEY-----") {
 		if strings.Contains(line, "-----END ") && strings.Contains(line, "PRIVATE KEY-----") {
@@ -77,9 +90,9 @@ func (c *logCollector) mask(line string) string {
 		} else {
 			c.private = true
 		}
-		return redact.Mask
+		return true
 	}
-	return redact.Secrets(line)
+	return false
 }
 
 func logLineTime(line string) (time.Time, bool) {
