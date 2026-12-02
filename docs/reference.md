@@ -2443,9 +2443,6 @@ or the CTO's live read tools:
   - *Silent machines:* when a machine stays offline past 15 minutes without a
     sleep report, the gateway marks it silent, logs `node.silent` and sends one
     notice per outage (`machine_silent:<node>:<dropped>`).
-  - *Repeated worker struggles:* when 3 distinct workers end with struggle
-    signs on the same model within 6 hours, the gateway sends one notice per
-    model and 6-hour window (`struggle:<model>:<bucket>`).
   - *Train-tip merge queue failures:* in `delivery.ci_mode` `train`, when 3
     non-flake test runs in a row fail on a project's train tip (tracking
     `repos.train_fails` and `repos.train_last_run`; a pass resets the count),

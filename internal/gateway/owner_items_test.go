@@ -74,48 +74,6 @@ func TestHeldMessageRequestNamesHeldAnswer(t *testing.T) {
 	}
 }
 
-func TestWorkerStruggleNotifiesChiefOnce(t *testing.T) {
-	t.Parallel()
-	s, c := newTestStore(t)
-	node, _, err := s.CreateNode("box", "linux")
-	if err != nil {
-		t.Fatal(err)
-	}
-	chief, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "chief", Name: "chief"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetChief(protocol.ChiefSetRequest{SessionID: chief}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	record := func(sess string) {
-		t.Helper()
-		err := s.RecordWorkerRun(protocol.WorkerRun{
-			NodeID: node, SessionID: sess, Harness: "claude", Model: "sonnet-x",
-			Outcome: protocol.OutcomeFailed, EndedAt: c.t.Unix(),
-			Struggle: &protocol.Struggle{Failed: protocol.StruggleFailedThreshold, Trace: "transcript"},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	record("s_w1")
-	record("s_w2")
-	if got := messagesTo(t, s, chief); len(got) != 0 {
-		t.Fatalf("2 workers should not notify yet, got %+v", got)
-	}
-	record("s_w3")
-	got := messagesTo(t, s, chief)
-	if len(got) != 1 || got[0].typ != protocol.TypeNotification || !strings.Contains(got[0].body, "sonnet-x") {
-		t.Fatalf("3rd struggling worker should notify chief once, got %+v", got)
-	}
-	// A 4th struggling worker in the same 6h window must not spam a second notice.
-	record("s_w4")
-	if got2 := messagesTo(t, s, chief); len(got2) != 1 {
-		t.Fatalf("4th worker in same window duplicated notice: %+v", got2)
-	}
-}
-
 func TestTrainRunFailNotifiesLeadOrChief(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)

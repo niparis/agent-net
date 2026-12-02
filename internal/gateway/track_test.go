@@ -274,26 +274,11 @@ func TestTrackAuthBlockedWithoutFailurePenalty(t *testing.T) {
 	}
 }
 
-// recordStruggledRuns records struggleNoticeWorkers runs of model, each from a
-// different worker, that all failed enough tool calls to show the notice.
-func recordStruggledRuns(t *testing.T, s *Store, model string) {
-	t.Helper()
-	for i := 0; i < struggleNoticeWorkers; i++ {
-		err := s.RecordWorkerRun(protocol.WorkerRun{NodeID: "n1", SessionID: "s_struggle_" + strconv.Itoa(i),
-			Harness: "opencode", Model: model, Outcome: protocol.OutcomeComplete,
-			Struggle: &protocol.Struggle{Trace: "transcript", Failed: protocol.StruggleFailedThreshold}})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// The struggle notice goes to the agent-net repo lead: the struggles come from
-// agent-net's own tooling. The chief of staff gets it only when that repo has
-// no lead.
-func TestStruggleNoticeGoesToAgentNetLead(t *testing.T) {
+// Several struggling runs on one model send no message to anyone, even when
+// the agent-net repo has a lead. The signs stay on the run for the picker.
+func TestStruggledRunsSendNoMessage(t *testing.T) {
 	t.Parallel()
-	s, _, chief, _, node := chiefRig(t)
+	s, _, _, _, node := chiefRig(t)
 	leadSess, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "agent-net-lead", Name: "agent-net-lead"})
 	if err != nil {
 		t.Fatal(err)
@@ -307,40 +292,25 @@ func TestStruggleNoticeGoesToAgentNetLead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	countMessages := func() int {
+		t.Helper()
+		var n int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM messages`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := countMessages()
 	const model = "opencode-go/deepseek-v4.1-flash"
-	recordStruggledRuns(t, s, model)
-
-	prefix := ownerItemKeyPrefix + "struggle:" + model + ":"
-	if got := struggleNoticesTo(t, s, leadSess, prefix); len(got) != 1 {
-		t.Fatalf("%d struggle notices to the agent-net lead, want 1: %+v", len(got), messagesTo(t, s, leadSess))
-	}
-	if got := struggleNoticesTo(t, s, chief, prefix); len(got) != 0 {
-		t.Fatalf("%d struggle notices to the chief while agent-net has a lead, want 0", len(got))
-	}
-}
-
-// Without a lead for the agent-net repo, the struggle notice goes to the chief.
-func TestStruggleNoticeFallsBackToChiefWithoutAgentNetLead(t *testing.T) {
-	t.Parallel()
-	s, _, chief, _, _ := chiefRig(t)
-	const model = "claude-haiku-5-5:xhigh"
-	recordStruggledRuns(t, s, model)
-
-	prefix := ownerItemKeyPrefix + "struggle:" + model + ":"
-	if got := struggleNoticesTo(t, s, chief, prefix); len(got) != 1 {
-		t.Fatalf("%d struggle notices to the chief, want 1: %+v", len(got), messagesTo(t, s, chief))
-	}
-}
-
-// struggleNoticesTo returns the messages to session whose idempotency key
-// starts with prefix.
-func struggleNoticesTo(t *testing.T, s *Store, session, prefix string) []sentToChief {
-	t.Helper()
-	var out []sentToChief
-	for _, m := range messagesTo(t, s, session) {
-		if strings.HasPrefix(m.key, prefix) {
-			out = append(out, m)
+	for i := 0; i < 4; i++ {
+		err := s.RecordWorkerRun(protocol.WorkerRun{NodeID: "n1", SessionID: "s_struggle_" + strconv.Itoa(i),
+			Harness: "opencode", Model: model, Outcome: protocol.OutcomeComplete,
+			Struggle: &protocol.Struggle{Trace: "transcript", Failed: protocol.StruggleFailedThreshold}})
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
-	return out
+	if after := countMessages(); after != before {
+		t.Fatalf("%d messages were sent for struggling runs, want none", after-before)
+	}
 }
