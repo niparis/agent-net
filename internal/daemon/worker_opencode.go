@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -72,9 +73,9 @@ func (opencodeLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 	// One session, with the model the caller chose.
 	req := map[string]any{"title": "agent-net worker " + w.id + ": " + w.project}
 	// A worker has no user at its prompt. A tool call that ends in "ask" would
-	// wait for an answer nobody can give, so the session carries the same
-	// allow-all rule as every other unattended role.
-	req["permissions"] = openCodeUnattendedPermissions()
+	// wait for an answer nobody can give, so the session carries the allow-all
+	// rule of every unattended role, plus the one tool the rule cannot cover.
+	req["permissions"] = openCodeWorkerPermissions()
 	if model != "" {
 		selection := protocol.ParseModelSelection("opencode", provider, model, "")
 		built, buildErr := selection.Arguments(nil)
@@ -112,7 +113,7 @@ func (opencodeLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 	if json.Unmarshal(body, &created) != nil || created.Data.ID == "" {
 		return fmt.Errorf("opencode answered without a session ID: %s", truncate(string(body), 200))
 	}
-	if rules := created.Data.Permissions; len(rules) != 1 || rules[0] != openCodeAllowAllRule {
+	if !slices.Equal(created.Data.Permissions, openCodeWorkerPermissions()) {
 		return errors.New("OpenCode did not confirm the worker's permissions")
 	}
 	if err := d.bindWorkerNative(w, created.Data.ID); err != nil {
@@ -177,10 +178,9 @@ func (opencodeLauncher) adopt(ctx context.Context, d *Daemon, w *worker) error {
 	return d.loadOpenCodeProject(ctx, w, api)
 }
 
-// ensureWorkerOpenCodePermissions gives the worker's session the allow-all
-// rule when it is missing. A worker has no user to answer a prompt, and a
-// session created before the rule existed keeps its empty rule set across a
-// resume. The rule is the same one every unattended role gets.
+// ensureWorkerOpenCodePermissions gives the worker's session its rules when
+// they are missing. A worker has no user to answer a prompt, and a session
+// created before the rules existed keeps its old rule set across a resume.
 func (d *Daemon) ensureWorkerOpenCodePermissions(ctx context.Context, w *worker, api opencodeAPI, id string) error {
 	d.wmu.Lock()
 	base, pass, version, identity := w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity
@@ -201,7 +201,7 @@ func (d *Daemon) ensureWorkerOpenCodePermissions(ctx context.Context, w *worker,
 	if code != http.StatusOK {
 		return fmt.Errorf("OpenCode refused to load the worker session (HTTP %d)", code)
 	}
-	return ensureOpenCodeUnattendedPermissions(api, routes, id, directory, body)
+	return ensureOpenCodePermissions(api, routes, id, directory, body, openCodeWorkerPermissions())
 }
 
 // loadOpenCodeProject asks for the project folder, which is how OpenCode
@@ -240,6 +240,34 @@ func writeWorkerSessionFile(w *worker, id string) error {
 	return os.Rename(tmp, filepath.Join(w.dir, "session"))
 }
 
+// openCodeWorkerPermissions are the session rules of a worker. Allow-all covers
+// every permission request, but a form is not one: the question tool opens a
+// form whatever the rules say (OpenCode 2.4.3), and nobody can answer it. The
+// last matching rule wins, so the deny follows the allow-all.
+func openCodeWorkerPermissions() []ctoPermission {
+	return append(openCodeUnattendedPermissions(), ctoPermission{Action: "question", Resource: "*", Effect: "deny"})
+}
+
+// openCodeWorkerConfig adds the web search choice to the worker server's
+// config. Allow-all does not cover web search: with no provider selected, the
+// tool opens a form ("Web Search", kind websearch.provider) and waits for an
+// answer, so a headless worker stalls (OpenCode 2.4.3). "random" is the
+// answer the form offers: the free providers, with no key of the owner. A
+// config that turns web search off already never asks and stays as it is.
+func openCodeWorkerConfig(existing string) (string, error) {
+	cfg := map[string]any{}
+	if existing != "" {
+		if err := json.Unmarshal([]byte(existing), &cfg); err != nil {
+			return "", fmt.Errorf("existing OpenCode config is not JSON: %w", err)
+		}
+	}
+	if off, isBool := cfg["websearch"].(bool); !isBool || off {
+		cfg["websearch"] = map[string]any{"provider": "random"}
+	}
+	raw, err := json.Marshal(cfg)
+	return string(raw), err
+}
+
 // serveOpenCode starts the private server and waits until it answers.
 func (d *Daemon) serveOpenCode(ctx context.Context, w *worker) (opencodeAPI, error) {
 	bin, err := d.harnessBinary("opencode")
@@ -268,9 +296,11 @@ func (d *Daemon) serveOpenCode(ctx context.Context, w *worker) (opencodeAPI, err
 		"AGENT_NET_SOCKET":              d.cfg.SocketPath,
 		"XDG_STATE_HOME":                state,
 	}
-	if cfg := d.openCodeSkillsConfig(ctx, workerSkillNode(w), os.Getenv("OPENCODE_CONFIG_CONTENT")); cfg != "" {
-		vars["OPENCODE_CONFIG_CONTENT"] = cfg
+	cfg, err := openCodeWorkerConfig(d.openCodeSkillsConfig(ctx, workerSkillNode(w), os.Getenv("OPENCODE_CONFIG_CONTENT")))
+	if err != nil {
+		return nil, err
 	}
+	vars["OPENCODE_CONFIG_CONTENT"] = cfg
 	env := d.workerGitEnv(w, os.Environ(), vars)
 	return d.serveOpenCodePrivate(ctx, openCodeServe{
 		label: "opencode serve", password: password,

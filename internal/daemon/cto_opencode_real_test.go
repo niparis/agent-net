@@ -163,7 +163,7 @@ func TestCTOOpenCodeRealServerRunsToolsWithoutPrompts(t *testing.T) {
 }
 
 // probeAPI calls the opencode server with the CTO's basic-auth password.
-func probeAPI(base, password, method, path string, body any) ([]byte, int, error) {
+func probeAPI(base, password, method, path string, body any, headers ...string) ([]byte, int, error) {
 	var rd io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -177,6 +177,9 @@ func probeAPI(base, password, method, path string, body any) ([]byte, int, error
 		return nil, 0, err
 	}
 	req.SetBasicAuth("opencode", password)
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
