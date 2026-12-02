@@ -71,6 +71,10 @@ func (opencodeLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 	}
 	// One session, with the model the caller chose.
 	req := map[string]any{"title": "agent-net worker " + w.id + ": " + w.project}
+	// A worker has no user at its prompt. A tool call that ends in "ask" would
+	// wait for an answer nobody can give, so the session carries the same
+	// allow-all rule as every other unattended role.
+	req["permissions"] = openCodeUnattendedPermissions()
 	if model != "" {
 		selection := protocol.ParseModelSelection("opencode", provider, model, "")
 		built, buildErr := selection.Arguments(nil)
@@ -101,11 +105,15 @@ func (opencodeLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 	}
 	var created struct {
 		Data struct {
-			ID string `json:"id"`
+			ID          string          `json:"id"`
+			Permissions []ctoPermission `json:"permissions"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(body, &created) != nil || created.Data.ID == "" {
 		return fmt.Errorf("opencode answered without a session ID: %s", truncate(string(body), 200))
+	}
+	if rules := created.Data.Permissions; len(rules) != 1 || rules[0] != openCodeAllowAllRule {
+		return errors.New("OpenCode did not confirm the worker's permissions")
 	}
 	if err := d.bindWorkerNative(w, created.Data.ID); err != nil {
 		return err
@@ -119,14 +127,18 @@ func (opencodeLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 // resume starts a new private server for the same session: the state folder
 // and data folders are the ones the worker had, so it opens the same conversation.
 func (opencodeLauncher) resume(ctx context.Context, d *Daemon, w *worker) error {
-	if _, err := w.nativeSessionID("OpenCode session"); err != nil {
+	id, err := w.nativeSessionID("OpenCode session")
+	if err != nil {
 		return err
 	}
 	api, err := d.serveOpenCode(ctx, w)
 	if err != nil {
 		return err
 	}
-	if err := writeWorkerSessionFile(w, w.nativeID); err != nil {
+	if err := d.ensureWorkerOpenCodePermissions(ctx, w, api, id); err != nil {
+		return err
+	}
+	if err := writeWorkerSessionFile(w, id); err != nil {
 		return err
 	}
 	return d.loadOpenCodeProject(ctx, w, api)
@@ -156,10 +168,40 @@ func (opencodeLauncher) adopt(ctx context.Context, d *Daemon, w *worker) error {
 	d.wmu.Lock()
 	w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity = base, pass, version, identity
 	d.wmu.Unlock()
+	if err := d.ensureWorkerOpenCodePermissions(ctx, w, api, w.nativeID); err != nil {
+		return err
+	}
 	if err := writeWorkerSessionFile(w, w.nativeID); err != nil {
 		return err
 	}
 	return d.loadOpenCodeProject(ctx, w, api)
+}
+
+// ensureWorkerOpenCodePermissions gives the worker's session the allow-all
+// rule when it is missing. A worker has no user to answer a prompt, and a
+// session created before the rule existed keeps its empty rule set across a
+// resume. The rule is the same one every unattended role gets.
+func (d *Daemon) ensureWorkerOpenCodePermissions(ctx context.Context, w *worker, api opencodeAPI, id string) error {
+	d.wmu.Lock()
+	base, pass, version, identity := w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity
+	d.wmu.Unlock()
+	routes, err := d.discoverOpenCodeRoutes(ctx, base, pass, version, identity)
+	if err != nil {
+		return err
+	}
+	path, err := routes.Path(opencodeapi.GetSession, id)
+	if err != nil {
+		return err
+	}
+	directory := strings.ReplaceAll(url.QueryEscape(w.path), "+", "%20")
+	body, code, err := api(opencodeapi.GetSession.Method(), path, nil, "x-opencode-directory", directory)
+	if err != nil {
+		return errors.New("cannot reach the OpenCode worker")
+	}
+	if code != http.StatusOK {
+		return fmt.Errorf("OpenCode refused to load the worker session (HTTP %d)", code)
+	}
+	return ensureOpenCodeUnattendedPermissions(api, routes, id, directory, body)
 }
 
 // loadOpenCodeProject asks for the project folder, which is how OpenCode
