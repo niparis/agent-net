@@ -129,7 +129,12 @@ func (s *Store) RecordWorkerRun(r protocol.WorkerRun) error {
 	return s.refreshPicker()
 }
 
-// struggleNoticeTx sends one idempotent notice to the chief when at least
+// struggleNoticeRepo is the repo whose lead gets the struggle notice. Repeated
+// struggles point at agent-net's own tooling and harness setup.
+const struggleNoticeRepo = "agent-net"
+
+// struggleNoticeTx sends one idempotent notice to the agent-net repo lead, or
+// to the chief when that repo has no lead, when at least
 // struggleNoticeWorkers distinct workers struggled on the same model within
 // struggleNoticeWindow.
 func (s *Store) struggleNoticeTx(tx askDB, model string, now time.Time) error {
@@ -147,7 +152,7 @@ func (s *Store) struggleNoticeTx(tx askDB, model string, now time.Time) error {
 	}
 	bucket := strconv.FormatInt(now.Unix()/int64(struggleNoticeWindow.Seconds()), 10)
 	body := fmt.Sprintf("At least %d workers struggled on %s in the last %s.", struggleNoticeWorkers, model, struggleNoticeWindow)
-	_, _, err := s.sendToLeadOrChief(tx, "", "", "struggle:"+model+":"+bucket, body)
+	_, _, err := s.sendToLeadOrChief(tx, struggleNoticeRepo, "", "struggle:"+model+":"+bucket, body)
 	return err
 }
 
