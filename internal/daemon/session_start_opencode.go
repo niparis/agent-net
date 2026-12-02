@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -341,10 +342,16 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 	return r, nil
 }
 
+// ensureOpenCodeUnattendedPermissions installs the allow-all rule on a session.
+func ensureOpenCodeUnattendedPermissions(api opencodeAPI, routes opencodeapi.Routes, id, directory string, body []byte) error {
+	return ensureOpenCodePermissions(api, routes, id, directory, body, openCodeUnattendedPermissions())
+}
+
 // The session's last matching rule wins. A hand-adopted role or a worker
 // session created before the rule existed may not have it yet, so install it
-// before the session can take another message.
-func ensureOpenCodeUnattendedPermissions(api opencodeAPI, routes opencodeapi.Routes, id, directory string, body []byte) error {
+// before the session can take another message. The session must end with the
+// wanted rules, in order.
+func ensureOpenCodePermissions(api opencodeAPI, routes opencodeapi.Routes, id, directory string, body []byte, want []ctoPermission) error {
 	var session struct {
 		Data struct {
 			Permissions []ctoPermission `json:"permissions"`
@@ -353,16 +360,15 @@ func ensureOpenCodeUnattendedPermissions(api opencodeAPI, routes opencodeapi.Rou
 	if json.Unmarshal(body, &session) != nil {
 		return errors.New("OpenCode answered without the session's permissions")
 	}
-	rule := openCodeAllowAllRule
 	rules := session.Data.Permissions
-	if len(rules) > 0 && rules[len(rules)-1] == rule {
+	if endsWithRules(rules, want) {
 		return nil
 	}
 	path, err := routes.Path(opencodeapi.GetSession, id)
 	if err != nil {
 		return err
 	}
-	_, status, err := api(http.MethodPatch, path, map[string]any{"permissions": append(rules, rule)}, "x-opencode-directory", directory)
+	_, status, err := api(http.MethodPatch, path, map[string]any{"permissions": append(rules[:len(rules):len(rules)], want...)}, "x-opencode-directory", directory)
 	if err != nil || status/100 != 2 {
 		return fmt.Errorf("OpenCode could not set the session's permissions (HTTP %d)", status)
 	}
@@ -375,11 +381,14 @@ func ensureOpenCodeUnattendedPermissions(api opencodeAPI, routes opencodeapi.Rou
 	if err != nil || status/100 != 2 || json.Unmarshal(body, &session) != nil {
 		return errors.New("OpenCode could not confirm the session's permissions")
 	}
-	rules = session.Data.Permissions
-	if len(rules) == 0 || rules[len(rules)-1] != rule {
+	if !endsWithRules(session.Data.Permissions, want) {
 		return errors.New("OpenCode did not confirm the session's permissions")
 	}
 	return nil
+}
+
+func endsWithRules(rules, tail []ctoPermission) bool {
+	return len(rules) >= len(tail) && slices.Equal(rules[len(rules)-len(tail):], tail)
 }
 
 // Shared OpenCode role launch helpers (decision 0203). Both the owner's shared

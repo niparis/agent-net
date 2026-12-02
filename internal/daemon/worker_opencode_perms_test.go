@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -11,7 +12,10 @@ import (
 
 // A worker has no user at its prompt, so its OpenCode session must carry the
 // allow-all rule. A tool that ends in "ask" would wait for an answer nobody
-// can give. Web search asks by default, and it stalled a headless worker.
+// can give. The allow-all rule does not cover the tools that open a form
+// instead of a permission request: the question tool, and web search without
+// a provider. The session denies the first and the config picks a provider
+// for the second.
 func TestOpenCodeWorkerSessionAllowsEveryTool(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
@@ -20,7 +24,9 @@ func TestOpenCodeWorkerSessionAllowsEveryTool(t *testing.T) {
 	w.register(t, repo)
 	w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1",
 		Task: "FAKE:wait-handback", Isolation: protocol.IsolationNone})
-	assertWorkerAllowAll(t, readFake(t, repo))
+	rec := readFake(t, repo)
+	assertWorkerAllowAll(t, rec)
+	assertWorkerWebSearchConfigured(t, rec)
 }
 
 // The rule is stored on the session. A session created before the rule existed
@@ -78,15 +84,59 @@ func workerPermissions(t *testing.T, rec fakeOCRecord) []ctoPermission {
 func hasAllowAllPermissions(rec fakeOCRecord) bool {
 	raw, _ := json.Marshal(rec.SessionBody["permissions"])
 	var rules []ctoPermission
-	if json.Unmarshal(raw, &rules) != nil || len(rules) != 1 {
-		return false
-	}
-	return rules[0] == openCodeAllowAllRule
+	return json.Unmarshal(raw, &rules) == nil && reflect.DeepEqual(rules, openCodeWorkerPermissions())
 }
 
 func assertWorkerAllowAll(t *testing.T, rec fakeOCRecord) {
 	t.Helper()
-	if rules := workerPermissions(t, rec); len(rules) != 1 || rules[0] != openCodeAllowAllRule {
-		t.Fatalf("worker session permissions = %v, want the allow-all rule", rules)
+	if rules := workerPermissions(t, rec); !reflect.DeepEqual(rules, openCodeWorkerPermissions()) {
+		t.Fatalf("worker session permissions = %v, want %v", rules, openCodeWorkerPermissions())
+	}
+}
+
+// The server reads the provider choice from its config. Without one, the web
+// search tool opens a form and waits for an answer (OpenCode 2.4.3).
+func assertWorkerWebSearchConfigured(t *testing.T, rec fakeOCRecord) {
+	t.Helper()
+	var cfg struct {
+		WebSearch any `json:"websearch"`
+	}
+	if err := json.Unmarshal([]byte(rec.Env["OPENCODE_CONFIG_CONTENT"]), &cfg); err != nil {
+		t.Fatalf("OPENCODE_CONFIG_CONTENT %q: %v", rec.Env["OPENCODE_CONFIG_CONTENT"], err)
+	}
+	if want := map[string]any{"provider": "random"}; !reflect.DeepEqual(cfg.WebSearch, want) {
+		t.Fatalf("worker websearch config = %v, want %v", cfg.WebSearch, want)
+	}
+}
+
+func TestOpenCodeWorkerConfigKeepsOtherSettings(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		existing string
+		want     map[string]any
+	}{
+		"empty": {"", map[string]any{"websearch": map[string]any{"provider": "random"}}},
+		"other settings stay": {`{"theme":"dark","skills":["/s"]}`, map[string]any{
+			"theme": "dark", "skills": []any{"/s"}, "websearch": map[string]any{"provider": "random"}}},
+		"a chosen provider is replaced": {`{"websearch":{"provider":"exa"}}`, map[string]any{"websearch": map[string]any{"provider": "random"}}},
+		"disabled stays disabled":       {`{"websearch":false}`, map[string]any{"websearch": false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			raw, err := openCodeWorkerConfig(tc.existing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal([]byte(raw), &got); err != nil {
+				t.Fatalf("config %q: %v", raw, err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("config = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if _, err := openCodeWorkerConfig("not json"); err == nil {
+		t.Fatal("a config that is not JSON must be an error")
 	}
 }
