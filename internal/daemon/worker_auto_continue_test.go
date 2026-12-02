@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -228,5 +229,32 @@ func TestAutoContinueSkipsAPausedModel(t *testing.T) {
 	}
 	if len(w.codex.queue) != 0 || w.autoContinueCount != 0 {
 		t.Fatalf("a paused model got an automatic continue: %d queued, count %d", len(w.codex.queue), w.autoContinueCount)
+	}
+}
+
+// The hand-back reply to a partial report that the daemon keeps running says
+// so. The worker reads that reply, so it must not look like a failed delivery.
+func TestAutoContinuePartialHandbackReplySaysItKeepsRunning(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	set := shortSet
+	set.IdleNotice = time.Hour // this test is about the reply, not idleness
+	w := startWorkerNode(t, g, set, nil)
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1",
+		Task: "FAKE:ignore build it"})
+
+	notComplete := false
+	out, err := w.d.handback(context.Background(), res.SessionID, protocol.WorkerHandbackRequest{
+		Status: protocol.StatusDone, Report: "half done", Complete: &notComplete})
+	if err != nil {
+		t.Fatalf("handback: %v", err)
+	}
+	if !out.AutoContinued || out.Complete || out.Note == "" {
+		t.Fatalf("reply to a partial hand-back that was kept running: %+v", out)
+	}
+	if got := len(w.notices(t)); got != 0 {
+		t.Fatalf("the caller got %d notices for a hand-back that was kept running", got)
 	}
 }

@@ -181,6 +181,25 @@ func TestWorkerHandbackToolKeepsCheckNote(t *testing.T) {
 	}
 }
 
+// A partial hand-back that the daemon keeps running is not delivered to the
+// caller. The reply says so, so the worker does not read it as a failure.
+func TestWorkerHandbackToolSaysWhenDaemonKeepsWorkerRunning(t *testing.T) {
+	t.Setenv("AGENT_NET_WORKER", "1")
+	const note = "Your report says the work is not complete, so agent-net kept you running."
+	cs := connectServer(t, func(context.Context, string, any) (json.RawMessage, error) {
+		return json.RawMessage(`{"status":"done","complete":false,"auto_continued":true,"note":"` + note + `"}`), nil
+	})
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "agent_handback",
+		Arguments: map[string]any{"report": "half done", "status": "done", "complete": false}})
+	if err != nil || res.IsError {
+		t.Fatalf("agent_handback: %v %+v", err, res)
+	}
+	out, ok := res.StructuredContent.(map[string]any)
+	if !ok || out["auto_continued"] != true || out["delivered"] != false || out["note"] != note {
+		t.Fatalf("structured result: %#v", res.StructuredContent)
+	}
+}
+
 func TestCatalogOutputValidationRefusesBadResult(t *testing.T) {
 	t.Setenv("AGENT_NET_WORKER", "")
 	cs := connect(t, func(_ context.Context, method string, _ any) (json.RawMessage, error) {

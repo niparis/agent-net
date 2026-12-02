@@ -266,6 +266,11 @@ func (d *Daemon) noticeFor(reason string) (status, note string) {
 	return "", ""
 }
 
+// handbackKeptRunningNote is the reply to a partial hand-back that the daemon
+// continues itself. The worker reads the reply as the result of its call, so
+// it must say the report did not reach the caller and why.
+const handbackKeptRunningNote = "Your report says the work is not complete, so agent-net kept you running. Finish the rest, then hand back with complete: true. Your caller has not been told yet."
+
 // handback serves "worker_handback" from a worker's session: the final report
 // goes to the owner with the facts, and the worker is marked done.
 func (d *Daemon) handback(ctx context.Context, sessionID string, req protocol.WorkerHandbackRequest) (*protocol.WorkerHandbackResult, error) {
@@ -368,7 +373,7 @@ func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.Worke
 	// message ourselves, up to the limit, and do not tell the caller yet.
 	if req.Status == protocol.StatusDone && !req.IsComplete() && d.tryAutoContinue(ctx, w) {
 		d.Logf("worker.handback worker=%s session=%s status=%s complete=false auto_continue=1", w.id, sessionID, req.Status)
-		return &protocol.WorkerHandbackResult{Status: req.Status, Complete: false, AutoContinued: true}, nil
+		return &protocol.WorkerHandbackResult{Status: req.Status, Complete: false, AutoContinued: true, Note: handbackKeptRunningNote}, nil
 	}
 	// Keep the explicit inability report for every ended run, including blocked
 	// workers and workers without a delivery change. It survives daemon restarts.
