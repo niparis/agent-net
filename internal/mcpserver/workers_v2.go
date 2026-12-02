@@ -175,6 +175,11 @@ func redesignedCall(ctx context.Context, call Caller, name string, a map[string]
 		}
 		delivered := m["sent"] != nil && !boolValue(m["queued"])
 		result := map[string]any{"delivered": delivered, "status": m["status"], "complete": m["complete"]}
+		// The daemon kept a partial worker running instead of telling the
+		// caller. Only that answer carries auto_continued.
+		if auto, _ := m["auto_continued"].(bool); auto {
+			result["auto_continued"] = true
+		}
 		// The daemon may answer before the project's check ends; its note says
 		// the notice follows, so the worker does not hand back again.
 		if note, ok := m["note"].(string); ok && note != "" {
