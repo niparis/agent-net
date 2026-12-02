@@ -214,12 +214,38 @@ func runFakeOpenCode() {
 			return
 		}
 		mu.Lock()
-		model, agent := rec.SessionBody["model"], rec.SessionBody["agent"]
+		model, agent, permissions := rec.SessionBody["model"], rec.SessionBody["agent"], rec.SessionBody["permissions"]
 		mu.Unlock()
 		if model == nil {
 			model = map[string]string{"providerID": "fake", "id": "m1"}
 		}
-		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"cost": 0.0123, "tokens": map[string]any{"input": 1200, "output": 340, "reasoning": 0, "cache": map[string]any{"read": 0, "write": 0}}, "model": model, "agent": agent}})
+		data := map[string]any{"cost": 0.0123, "tokens": map[string]any{"input": 1200, "output": 340, "reasoning": 0, "cache": map[string]any{"read": 0, "write": 0}}, "model": model, "agent": agent}
+		if permissions != nil {
+			data["permissions"] = permissions
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": data})
+	})
+	mux.HandleFunc("PATCH /api/session/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(r) {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		var body map[string]any
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		mu.Lock()
+		if rec.SessionBody == nil {
+			rec.SessionBody = map[string]any{}
+		}
+		for k, v := range body {
+			rec.SessionBody[k] = v
+		}
+		rec.SessionID = r.PathValue("id")
+		mu.Unlock()
+		write()
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /api/session/active", func(w http.ResponseWriter, r *http.Request) {
 		if !auth(r) {
@@ -429,6 +455,11 @@ func runFakeOpenCode() {
 		rec.SessionID, rec.SessionBody = id, body
 		mu.Unlock()
 		write()
+		if permissions, ok := body["permissions"]; ok {
+			encoded, _ := json.Marshal(permissions)
+			fmt.Fprintf(w, `{"data":{"id":%q,"permissions":%s}}`, id, encoded)
+			return
+		}
 		fmt.Fprintf(w, `{"data":{"id":%q}}`, id)
 	})
 	mux.HandleFunc("POST /api/session/{id}/agent", func(w http.ResponseWriter, r *http.Request) {

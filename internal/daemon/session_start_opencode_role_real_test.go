@@ -105,7 +105,7 @@ func TestOpenCodeRolePermissionsRealServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	api := openCodeWorkerAPI(context.Background(), base, password)
-	if err := ensureOpenCodeRolePermissions(api, routes, created.Data.ID, cwd, old); err != nil {
+	if err := ensureOpenCodeUnattendedPermissions(api, routes, created.Data.ID, cwd, old); err != nil {
 		t.Fatalf("adopted role permissions: %v", err)
 	}
 	before := provider.count()

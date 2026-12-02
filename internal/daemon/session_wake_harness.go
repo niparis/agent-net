@@ -219,7 +219,7 @@ func (d *Daemon) wakeOpenCode(ctx context.Context, a protocol.AgentView) error {
 			return fmt.Errorf("OpenCode refused to load the session (HTTP %d)", code)
 		}
 		if step.op == opencodeapi.GetSession && role != "" {
-			if err := ensureOpenCodeRolePermissions(api, routes, a.NativeID, directory, body); err != nil {
+			if err := ensureOpenCodeUnattendedPermissions(api, routes, a.NativeID, directory, body); err != nil {
 				return err
 			}
 		}
@@ -315,5 +315,5 @@ func (d *Daemon) ensureLiveOpenCodeRole(ctx context.Context, a protocol.AgentVie
 	if code != http.StatusOK {
 		return fmt.Errorf("OpenCode refused to load the session (HTTP %d)", code)
 	}
-	return ensureOpenCodeRolePermissions(api, routes, nativeID, directory, body)
+	return ensureOpenCodeUnattendedPermissions(api, routes, nativeID, directory, body)
 }
