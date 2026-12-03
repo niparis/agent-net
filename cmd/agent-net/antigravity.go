@@ -23,8 +23,10 @@ func cmdAntigravityHook(args []string) error {
 // an underscore, then the server name.
 const agentNetMCPServer = "agent-net_agent-net"
 
-// antigravityToolApproval answers a PreToolUse hook: auto_approve for calls to
-// agent-net's own MCP server, nothing for any other tool.
+// antigravityToolApproval answers a PreToolUse hook. Calls to agent-net's own
+// MCP server are allowed. Every other call gets "ask", which is agy's normal
+// permission prompt, so agy and the owner decide. agy requires a decision on
+// every answer: an answer without one is read as deny.
 func antigravityToolApproval(in io.Reader) string {
 	var p struct {
 		ToolCall struct {
@@ -36,12 +38,12 @@ func antigravityToolApproval(in io.Reader) string {
 	}
 	b, err := io.ReadAll(io.LimitReader(in, 1<<20))
 	if err != nil || json.Unmarshal(b, &p) != nil {
-		return `{}`
+		return `{"decision":"ask"}`
 	}
 	if p.ToolCall.Name == "call_mcp_tool" && p.ToolCall.Args.ServerName == agentNetMCPServer {
-		return `{"decision":"auto_approve"}`
+		return `{"decision":"allow"}`
 	}
-	return `{}`
+	return `{"decision":"ask"}`
 }
 
 func runAntigravityHook(args []string, in io.Reader, out io.Writer, socket string) {
