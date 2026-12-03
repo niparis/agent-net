@@ -66,18 +66,28 @@ func TestAntigravityHook(t *testing.T) {
 	}
 }
 
-func TestAntigravityHookApprovesOnlyAgentNetTools(t *testing.T) {
-	cases := map[string]string{
-		`{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"agent-net_agent-net","ToolName":"agent_announce"}}}`: `{"decision":"auto_approve"}`,
-		`{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"other_server","ToolName":"x"}}}`:                     `{}`,
-		`{"toolCall":{"name":"run_command","args":{"ServerName":"agent-net_agent-net"}}}`:                               `{}`,
-		`not json`: `{}`,
+// agy needs a decision on every PreToolUse answer. An answer without one is
+// read as deny, so every case below names one.
+func TestAntigravityHookPreToolUseDecisions(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"agent-net server is allowed", `{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"agent-net_agent-net","ToolName":"agent_announce"}}}`, `{"decision":"allow"}`},
+		{"other MCP server goes to agy's prompt", `{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"tripo","ToolName":"tripo_list_model_assets"}}}`, `{"decision":"ask"}`},
+		{"non-MCP tool goes to agy's prompt", `{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}}}`, `{"decision":"ask"}`},
+		{"non-MCP tool named after agent-net server goes to agy's prompt", `{"toolCall":{"name":"run_command","args":{"ServerName":"agent-net_agent-net"}}}`, `{"decision":"ask"}`},
+		{"malformed input goes to agy's prompt", `not json`, `{"decision":"ask"}`},
+		{"empty input goes to agy's prompt", ``, `{"decision":"ask"}`},
 	}
-	for in, want := range cases {
-		var out strings.Builder
-		runAntigravityHook([]string{"antigravity", "PreToolUse"}, strings.NewReader(in), &out, "/nonexistent")
-		if strings.TrimSpace(out.String()) != want {
-			t.Errorf("%s: got %q, want %q", in, out.String(), want)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			runAntigravityHook([]string{"antigravity", "PreToolUse"}, strings.NewReader(tc.in), &out, "/nonexistent")
+			if out.String() != tc.want+"\n" {
+				t.Fatalf("got %q, want %q", out.String(), tc.want+"\n")
+			}
+		})
 	}
 }
