@@ -30,6 +30,7 @@ type agyAdapter struct {
 	peers     map[string]protocol.SessionInfo
 	pending   map[string][]protocol.Message
 	saved     map[string]agyMainRow // rows in the state database; guarded by refreshMu
+	owner     agyOwnerInputs
 }
 
 func newAgyAdapter(d *Daemon) *agyAdapter {
@@ -372,6 +373,9 @@ func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, te
 	if !idle {
 		return false, false
 	}
+	// The text is agent-net's, not the owner's: the hook that follows may
+	// report it as the last user input.
+	a.owner.noteAgentText(info.NativeID, text)
 	// The session is no longer idle; show and save that.
 	defer a.wake()
 	// The owner's draft in the input box belongs to him. Give the idle turn
@@ -777,6 +781,9 @@ func (a *agyAdapter) takeHook(e antigravityEvent, pid int) *agyHookReply {
 
 	if len(frames) == 0 {
 		return &agyHookReply{value: map[string]any{}}
+	}
+	for _, f := range frames {
+		a.owner.noteAgentText(e.ConversationID, f)
 	}
 	text := strings.Join(frames, "\n\n")
 	if e.Event == "Stop" {

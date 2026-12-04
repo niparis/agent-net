@@ -16,9 +16,13 @@ type antigravityEvent struct {
 	Time           time.Time `json:"time"`
 	FullyIdle      bool      `json:"fullyIdle"`
 	StartRef       string    `json:"startRef,omitempty"`
-	Started        bool      `json:"-"`
-	PID            int       `json:"-"`
-	ProcessStart   string    `json:"-"`
+	// LastUserInput is the last user turn of the conversation, as agy reports
+	// it on every hook. It is read once for the owner's words and never kept
+	// in agyEvents (agy_owner_words.go).
+	LastUserInput string `json:"lastUserInput,omitempty"`
+	Started       bool   `json:"-"`
+	PID           int    `json:"-"`
+	ProcessStart  string `json:"-"`
 }
 
 func (d *Daemon) recordAntigravity(raw json.RawMessage) error {
@@ -35,6 +39,7 @@ func (d *Daemon) recordAntigravity(raw json.RawMessage) error {
 		return errors.New("invalid event")
 	}
 	e.Time = time.Now()
+	e.LastUserInput = ""
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.agyEvents == nil {
@@ -153,6 +158,9 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 	}
 	if a == nil {
 		return &agyHookReply{value: map[string]any{}}, nil
+	}
+	if current.Started && pidChain(pid)[current.PID] {
+		a.noteOwnerInput(e.ConversationID, e.LastUserInput)
 	}
 	a.wake()
 	return a.takeHook(e, pid), nil

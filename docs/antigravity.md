@@ -76,6 +76,16 @@ yourself is never typed into (decision 0154). Messages with terminal control
 characters also wait for a hook. Otherwise the message waits for the next hook. Its status says "waiting for the session's
 next turn" until delivery. Waiting messages remain at the gateway while the
 daemon reconnects; messages expire under the normal message expiry rules.
+What the owner types in a main session counts as his words, as in Claude Code.
+Every agy hook carries `lastUserInput`, the conversation's last user turn. The
+daemon keeps a new input of a discovered main session as the owner's words for
+that session and sends it to the gateway, so `agent_worker_start_override` from
+the session accepts a quote of it. The same input on every hook of a turn counts
+once, and typing ends the session's wait. Text agent-net put into the session
+never counts: a message typed into the pane, a PreInvocation injection and a
+Stop continuation are recorded when sent and refused when they come back as
+input, and an input with the `[agent-net]` marker is refused. Worker
+conversations record no owner words. See [Security](security.md#antigravity-main-session-delivery).
 The hook path depends on agy running the installed plugin, and an idle session
 outside agent-net's herdr must have another turn before it receives a waiting
 message.
