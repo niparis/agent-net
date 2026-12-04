@@ -158,6 +158,27 @@ func TestAgyIdleSessionTypedIntoAfterRestart(t *testing.T) {
 	}
 }
 
+// A Stop with fullyIdle false is an idle main prompt with background work. A
+// message typed into it starts a turn. Both states survive a restart: the idle
+// prompt stays idle, and the typed turn stays busy so a second message waits.
+func TestAgyBackgroundStopAcrossRestart(t *testing.T) {
+	r := startAgyInHerdr(t, true)
+	r.hook(t, "SessionStart", false)
+	r.hook(t, "Stop", false)
+	r.adapter().refresh()
+	r.n.restart()
+	eventually(t, "the restored background stop is idle", func() bool { return agyStatus(r.n.d) == "idle" })
+	if res := r.deliver("m_after_bg", "after the restart"); !res.Delivered {
+		t.Fatalf("delivery after restart: %+v", res)
+	}
+	r.adapter().refresh()
+	r.n.restart()
+	eventually(t, "the typed turn is busy", func() bool { return agyStatus(r.n.d) == "busy" })
+	if res := r.deliver("m_during_turn", "during that turn"); !res.Queued {
+		t.Fatalf("delivery during the typed turn: %+v", res)
+	}
+}
+
 // A session in a turn when the daemon restarts is still busy after it. Its
 // message waits for the turn's Stop hook and is never typed into the pane.
 func TestAgyBusySessionStaysBusyAcrossRestart(t *testing.T) {
