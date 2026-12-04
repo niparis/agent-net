@@ -64,8 +64,13 @@ message to agy as a continuation. A PreInvocation hook can also inject a
 waiting message as a user message. When idle in a pane of agent-net's own
 herdr, agent-net sends the framed message as text to that pane and presses
 Enter. Typing starts a turn, so a second message waits for that turn's hook.
-A message that waits while the idle session sends no hook is typed at the next
-discovery pass, within about five seconds. A session in a herdr you run
+A Stop with `fullyIdle` false still means the main prompt is idle: the main
+loop finished while background work such as subagents runs. agent-net types a
+waiting message then only if the pane's screen shows an empty box with the
+`? for shortcuts` hint and no working hint. A draft, a working spinner or an
+unreadable screen keeps the message queued, and the next discovery pass tries
+again. A message that waits while the idle session sends no hook is typed at
+the next discovery pass, within about five seconds. A session in a herdr you run
 yourself is never typed into (decision 0154). Messages with terminal control
 characters also wait for a hook. Otherwise the message waits for the next hook. Its status says "waiting for the session's
 next turn" until delivery. Waiting messages remain at the gateway while the

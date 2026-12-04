@@ -212,10 +212,15 @@ func (a *agyAdapter) refreshSessions() []protocol.SessionInfo {
 		// the conversation agy created before the session is registered, so
 		// the start knows the native ID it waits for.
 		d.claimAgyStart(e.StartRef, id, cwd)
+		// A Stop with fullyIdle false means the main loop finished while
+		// background work, such as subagents, still runs. The main prompt is
+		// idle then, so the session is idle and its waiting messages can be
+		// typed. agyTurnStarted covers the turn such a typed message starts.
 		status := "unknown"
-		if e.Event == "PreInvocation" {
+		switch e.Event {
+		case "PreInvocation", agyTurnStarted:
 			status = "busy"
-		} else if e.Event == "Stop" && e.FullyIdle {
+		case "Stop":
 			status = "idle"
 		}
 		name := strings.TrimSpace(summaries[id].title)
@@ -262,19 +267,17 @@ func (a *agyAdapter) Deliver(ctx context.Context, target protocol.SessionInfo, m
 	a.d.mu.Lock()
 	event := a.d.agyEvents[target.NativeID]
 	a.d.mu.Unlock()
-	if event.Event != "Stop" || !event.FullyIdle {
+	if event.Event != "Stop" {
 		a.pending[target.NativeID] = append(a.pending[target.NativeID], m)
 		a.mu.Unlock()
 		return Result{Queued: true, Detail: "waiting for the session's next turn"}
 	}
 	a.mu.Unlock()
-	if event.Event == "Stop" && event.FullyIdle {
-		if sent, uncertain := a.typeInHerdr(peer, codexFrame(m)); sent || uncertain {
-			if uncertain {
-				return Result{Uncertain: true, Detail: "write failed after connecting; the message may have arrived"}
-			}
-			return Result{Delivered: true, Detail: "typed into herdr"}
+	if sent, uncertain := a.typeInHerdr(peer, codexFrame(m)); sent || uncertain {
+		if uncertain {
+			return Result{Uncertain: true, Detail: "write failed after connecting; the message may have arrived"}
 		}
+		return Result{Delivered: true, Detail: "typed into herdr"}
 	}
 	a.mu.Lock()
 	for _, q := range a.pending[target.NativeID] {
@@ -332,6 +335,12 @@ func (a *agyAdapter) agentNetPane(info protocol.SessionInfo) (agyHerdrPane, bool
 	return agyHerdrPane{}, false
 }
 
+// agyTurnStarted is a session whose idle prompt agent-net typed into. It is a
+// state of its own, not a hook: it keeps a second message from using the same
+// turn, and it is saved like a hook so a daemon restart does not type again
+// before the turn reports PreInvocation.
+const agyTurnStarted = "TurnStarted"
+
 func (a *agyAdapter) typeInHerdr(info protocol.SessionInfo, text string) (sent, uncertain bool) {
 	if !herdrTypeable(text) {
 		return false, false
@@ -351,9 +360,12 @@ func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, te
 	start := agyProcessStart(info.PID)
 	a.d.mu.Lock()
 	event := a.d.agyEvents[info.NativeID]
-	idle := event.Event == "Stop" && event.FullyIdle && event.PID == info.PID && start != "" && start == event.ProcessStart
+	idle := event.Event == "Stop" && event.PID == info.PID && start != "" && start == event.ProcessStart
+	// A Stop with fullyIdle false leaves background work running. Only the
+	// screen can prove the main prompt itself is idle.
+	background := idle && !event.FullyIdle
 	if idle {
-		event.FullyIdle = false
+		event.Event = agyTurnStarted
 		a.d.agyEvents[info.NativeID] = event
 	}
 	a.d.mu.Unlock()
@@ -366,7 +378,7 @@ func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, te
 	// back so the message waits, and the next refresh types it once the box is
 	// empty. A screen that cannot be read is treated the same way.
 	screen, err := a.d.herdrVisibleScreen(pane.bin, pane.socket, pane.pane)
-	if err != nil || agyInputHasDraft(screen) {
+	if err != nil || agyInputHasDraft(screen) || background && !agyPromptIdle(screen) {
 		a.restoreIdle(info, start)
 		return false, false
 	}
@@ -379,15 +391,15 @@ func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, te
 	return true, false
 }
 
-// restoreIdle puts back an idle Stop that typeInPane claimed and did not use.
-// A hook that arrived in between owns the newer state, so only the same stop
-// is restored.
+// restoreIdle puts back a Stop that typeInPane claimed and did not use. A hook
+// that arrived in between owns the newer state, so only the same claim is
+// restored.
 func (a *agyAdapter) restoreIdle(info protocol.SessionInfo, start string) {
 	a.d.mu.Lock()
 	event := a.d.agyEvents[info.NativeID]
-	restore := event.Event == "Stop" && !event.FullyIdle && event.PID == info.PID && event.ProcessStart == start
+	restore := event.Event == agyTurnStarted && event.PID == info.PID && event.ProcessStart == start
 	if restore {
-		event.FullyIdle = true
+		event.Event = "Stop"
 		a.d.agyEvents[info.NativeID] = event
 	}
 	a.d.mu.Unlock()
@@ -443,6 +455,44 @@ func agyInputHasDraft(screen string) bool {
 		}
 	}
 	return false
+}
+
+// agyPromptIdle says whether agy's main prompt is empty and waiting. It needs
+// a readable input box, the dim hint "? for shortcuts" below it, and no
+// working hint. A Stop with fullyIdle false leaves background work running,
+// so this screen is the only proof that the main loop itself can take a turn.
+func agyPromptIdle(screen string) bool {
+	if agyInputHasDraft(screen) {
+		return false
+	}
+	lines := strings.Split(strings.ReplaceAll(screen, "\r\n", "\n"), "\n")
+	var rules []int
+	for i, line := range lines {
+		if text, _ := agyStyledRunes(line); agyIsRule(text) {
+			rules = append(rules, i)
+		}
+	}
+	if len(rules) < 2 {
+		return false
+	}
+	hint := false
+	for row := rules[len(rules)-1] + 1; row < len(lines); row++ {
+		if text, _ := agyStyledRunes(lines[row]); strings.Contains(string(text), "? for shortcuts") {
+			hint = true
+		}
+	}
+	if !hint {
+		return false
+	}
+	for _, line := range lines {
+		text, _ := agyStyledRunes(line)
+		for _, marker := range []string{"esc to interrupt", "ctrl+c to stop"} {
+			if strings.Contains(string(text), marker) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // agyIsRule says whether a screen row is one of the horizontal rules that
@@ -703,7 +753,7 @@ func (a *agyAdapter) takeHook(e antigravityEvent, pid int) *agyHookReply {
 		// idle message into its pane during the gap before PreInvocation.
 		a.d.mu.Lock()
 		current := a.d.agyEvents[e.ConversationID]
-		current.FullyIdle = false
+		current.Event = agyTurnStarted
 		a.d.agyEvents[e.ConversationID] = current
 		a.d.mu.Unlock()
 		return &agyHookReply{value: map[string]any{"decision": "continue", "reason": text}, daemon: a.d, messages: delivered}

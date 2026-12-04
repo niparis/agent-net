@@ -100,6 +100,16 @@ func TestAgyPeerDiscoveryAndHooks(t *testing.T) {
 	if info.Status != "idle" {
 		t.Fatalf("idle: %+v", info)
 	}
+	// A Stop with fullyIdle false means the main loop finished while
+	// background work still runs. The main prompt is idle then too.
+	hook("main", "Stop", false)
+	a.refresh()
+	n.d.mu.Lock()
+	info = n.d.sessions[key("agy", "main")].info
+	n.d.mu.Unlock()
+	if info.Status != "idle" {
+		t.Fatalf("background stop: %+v", info)
+	}
 	cmd.Process.Kill()
 	cmd.Wait()
 	a.refresh()
@@ -236,7 +246,7 @@ case "$1 $2" in
  "session list") printf '{"sessions":[{"name":"agent-net","running":true,"socket_path":"%s"}]}\n' "$FAKE_AGY_OWN" ;;
  "pane list") cat "$FAKE_AGY_HERDR/panes" ;;
  "pane process-info") cat "$FAKE_AGY_HERDR/info-$4" ;;
- "pane read") cat "$FAKE_AGY_HERDR/screen" ;;
+ "pane read") printf '%s\n' "$*" >> "$FAKE_AGY_HERDR/reads"; cat "$FAKE_AGY_HERDR/screen" ;;
  "pane send-text"|"pane send-keys") printf '%s\n' "$*" >> "$FAKE_AGY_HERDR/sent" ;;
  *) exit 1 ;;
 esac
@@ -299,6 +309,21 @@ func (r *agyHerdrRig) typed() string {
 	return string(data)
 }
 
+// screenReads counts the visible-screen reads of the fake herdr.
+func (r *agyHerdrRig) screenReads() int {
+	data, _ := os.ReadFile(filepath.Join(r.f.dir, "reads"))
+	return strings.Count(string(data), "pane read")
+}
+
+// queueDirect puts a message in the adapter's queue without a delivery, so a
+// test can check what the discovery pass does on its own.
+func (r *agyHerdrRig) queueDirect(id, body string) {
+	a := r.adapter()
+	a.mu.Lock()
+	a.pending["main"] = append(a.pending["main"], protocol.Message{ID: id, Body: body})
+	a.mu.Unlock()
+}
+
 // setScreen is the visible screen the fake herdr returns to a pane read.
 func (r *agyHerdrRig) setScreen(t *testing.T, screen string) {
 	t.Helper()
@@ -346,6 +371,22 @@ const agyScreenPaste = "\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
 	"\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
 	"\x1b[0m\x1b[38;5;3mauto\x1b[0m\x1b[2m · Gemini 4 Neon · high\x1b[0m\r\n"
 
+// While agy works, its footer draws a working hint instead of "? for
+// shortcuts". "esc to interrupt generation" is a hint agy 1.5.x draws (its
+// strings contain it); the spinner line is a sample of that state.
+const agyScreenWorking = "\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;12m>\x1b[0m \r\n" +
+	"\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[2m⣾ Working  esc to interrupt generation\x1b[0m\r\n"
+
+// A stale repaint could leave the idle hint on screen while the working hint
+// is already drawn. The working hint wins: the main prompt is not idle.
+const agyScreenStaleHintWorking = "\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;12m>\x1b[0m \r\n" +
+	"\x1b[0m\x1b[38;5;8m" + agyRule + "\x1b[0m\r\n" +
+	"\x1b[0m\x1b[38;5;8m? for shortcuts                                      \x1b[0m\r\n" +
+	"\x1b[2m⣾ Working  esc to interrupt generation\x1b[0m\r\n"
+
 func TestAgyInputHasDraft(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -391,6 +432,106 @@ func TestAgyPaneDraftKeepsMessageQueued(t *testing.T) {
 		data := r.typed()
 		return strings.Contains(data, "\x1b[200~hello pane") && strings.HasSuffix(strings.TrimSpace(data), "pane send-keys w1:p1 enter") && r.pending() == 0
 	})
+}
+
+// A Stop hook with fullyIdle false means the main loop finished while
+// background work, such as subagents, still runs. The main prompt is idle, so
+// a message is typed into an empty box and the status says idle.
+func TestAgyBackgroundStopDeliversToAnEmptyPrompt(t *testing.T) {
+	r := startAgyInHerdr(t, true)
+	r.hook(t, "SessionStart", false)
+	r.hook(t, "Stop", false)
+	r.adapter().refresh()
+	if got := agyStatus(r.n.d); got != "idle" {
+		t.Fatalf("status = %q, want idle", got)
+	}
+	r.setScreen(t, agyScreenEmpty)
+	if res := r.deliver("m_background", "hello background"); !res.Delivered {
+		t.Fatalf("delivery: %+v", res)
+	}
+	data := r.typed()
+	if !strings.Contains(data, "pane send-text w1:p1 \x1b[200~hello background") ||
+		!strings.Contains(data, "pane send-keys w1:p1 enter") {
+		t.Fatalf("calls: %s", data)
+	}
+	// The typed message starts a turn, so a second message waits for it.
+	r.adapter().refresh()
+	if got := agyStatus(r.n.d); got != "busy" {
+		t.Fatalf("status after typing = %q, want busy", got)
+	}
+	if res := r.deliver("m_second", "second message"); !res.Queued {
+		t.Fatalf("second delivery: %+v", res)
+	}
+}
+
+// With background work running, only the screen proves that the main prompt
+// can take a turn. A draft, a working spinner or a screen without a readable
+// box keeps the message queued and types nothing.
+func TestAgyBackgroundStopWaitsWhenThePromptIsNotIdle(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		screen string
+	}{
+		{"owner's draft", agyScreenDraft},
+		{"working spinner", agyScreenWorking},
+		{"stale hint while working", agyScreenStaleHintWorking},
+		{"no readable box", "agy is drawing\r\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := startAgyInHerdr(t, true)
+			r.hook(t, "SessionStart", false)
+			r.hook(t, "Stop", false)
+			r.adapter().refresh()
+			r.setScreen(t, tc.screen)
+			if res := r.deliver("m_wait", "must not be typed"); !res.Queued {
+				t.Fatalf("delivery: %+v", res)
+			}
+			if data := r.typed(); data != "" {
+				t.Fatalf("typed: %s", data)
+			}
+			if got := r.pending(); got != 1 {
+				t.Fatalf("pending = %d, want 1", got)
+			}
+		})
+	}
+}
+
+// A message that waited while the screen showed background work is typed on
+// the next discovery pass once the prompt is empty, with no new hook.
+func TestAgyBackgroundStopRefreshRetriesQueuedMessage(t *testing.T) {
+	r := startAgyInHerdr(t, true)
+	r.hook(t, "SessionStart", false)
+	r.hook(t, "Stop", false)
+	r.adapter().refresh()
+	r.setScreen(t, agyScreenWorking)
+	if res := r.deliver("m_retry", "after the subagents finish"); !res.Queued {
+		t.Fatalf("delivery: %+v", res)
+	}
+	r.setScreen(t, agyScreenEmpty)
+	eventually(t, "the next refresh types the message without a hook", func() bool {
+		r.adapter().refresh()
+		return strings.Contains(r.typed(), "\x1b[200~after the subagents finish") && r.pending() == 0
+	})
+}
+
+// The discovery pass reads a pane's screen only for a session that has a
+// queued message. A session with nothing waiting costs no screen read.
+func TestAgyRefreshReadsScreensOnlyForQueuedMessages(t *testing.T) {
+	r := startAgyInHerdr(t, true)
+	r.hook(t, "SessionStart", false)
+	r.hook(t, "Stop", false)
+	r.adapter().refresh()
+	if got := r.screenReads(); got != 0 {
+		t.Fatalf("read %d screens with no queued message", got)
+	}
+	r.queueDirect("m_read", "queued body")
+	eventually(t, "the queued message is typed", func() bool {
+		r.adapter().refresh()
+		return strings.Contains(r.typed(), "\x1b[200~queued body") && r.pending() == 0
+	})
+	if got := r.screenReads(); got == 0 {
+		t.Fatal("no screen read for the queued message")
+	}
 }
 
 // A message reaches agy as one paste and one Enter, so agy takes it as a
