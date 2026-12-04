@@ -38,7 +38,7 @@ func memberTeamIn(q leadDB, session string) (t memberTeam, ok bool, err error) {
 		return t, false, nil
 	}
 	var teamID, asksTo, leadMerges string
-	err = q.QueryRow(`SELECT t.id,t.name,t.owner_agent_id,t.authority_mode,t.held_back,t.asks_to,t.lead_merges FROM teams t
+	err = q.QueryRow(`SELECT t.id,t.name,COALESCE(t.owner_agent_id,''),t.authority_mode,t.held_back,t.asks_to,t.lead_merges FROM teams t
 		LEFT JOIN repos r ON r.id=? AND r.team_id=t.id
 		LEFT JOIN agents a ON a.id=? AND a.team_id=t.id
 		WHERE t.active=1 AND (r.id IS NOT NULL OR a.id IS NOT NULL)

@@ -174,6 +174,15 @@ func TestBlockedAnnounceOutsideALeadTeamSendsNothing(t *testing.T) {
 	}
 }
 
+func TestMemberAnnounceWithLeadlessTeam(t *testing.T) {
+	t.Parallel()
+	s, _, member, _ := leadTeamRig(t)
+	if _, err := s.db.Exec(`UPDATE teams SET owner_agent_id=NULL WHERE id='forge'`); err != nil {
+		t.Fatal(err)
+	}
+	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
+}
+
 // runningWorker starts a worker that member owns and that is still running. It
 // returns the worker's session id.
 func runningWorker(t *testing.T, s *Store, c *clock, member string) string {
