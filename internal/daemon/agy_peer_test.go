@@ -409,6 +409,93 @@ func TestAgyInputHasDraft(t *testing.T) {
 	}
 }
 
+// agyFixture reads a screen captured from agy 1.5.x while two subagents and a
+// background task ran under the main prompt. The captures are sanitized: the
+// transcript words, versions, hashes, track labels and the home path are
+// neutral text. The ANSI styling, rules, input box, subagent rows, spinner and
+// footer are as captured.
+func agyFixture(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "agy", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// agyReplaceOnce edits a captured screen at one place. The edit must match
+// exactly once, so a fixture change cannot silently miss its target.
+func agyReplaceOnce(t *testing.T, screen, old, replacement string) string {
+	t.Helper()
+	if n := strings.Count(screen, old); n != 1 {
+		t.Fatalf("%q occurs %d times in the fixture, want 1", old, n)
+	}
+	return strings.Replace(screen, old, replacement, 1)
+}
+
+// agyDraftUnderPanel types a draft into the idle box of the subagent layout.
+// The text has no dim colour, so it reads as the owner's draft.
+func agyDraftUnderPanel(t *testing.T) string {
+	t.Helper()
+	return agyReplaceOnce(t, agyFixture(t, "agy-subagents-idle.ansi"),
+		"\x1b[38;5;12m>\x1b[0m\n", "\x1b[38;5;12m>\x1b[0m half-typed draft\n")
+}
+
+// agySpinnerUnderIdleHint keeps agy's spinner row and tip above the box and
+// puts the idle hint back in the footer, as a stale repaint can. The spinner
+// alone says the main loop works.
+func agySpinnerUnderIdleHint(t *testing.T) string {
+	t.Helper()
+	return agyReplaceOnce(t, agyFixture(t, "agy-subagents-working.ansi"),
+		"esc to cancel", "? for shortcuts")
+}
+
+// The subagent panel sits under the input box, so the box is the pair of rules
+// whose first row holds the prompt. The last two rules on the screen are the
+// panel's rows, which are not a draft.
+func TestAgyInputHasDraftWithSubagentPanel(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		screen string
+		want   bool
+	}{
+		{"empty box above the panel", agyFixture(t, "agy-subagents-idle.ansi"), false},
+		{"owner's draft above the panel", agyDraftUnderPanel(t), true},
+		{"working box above the panel", agyFixture(t, "agy-subagents-working.ansi"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := agyInputHasDraft(tc.screen); got != tc.want {
+				t.Fatalf("draft = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+// agyPromptIdle needs an empty input box and no working sign. The idle hint is
+// not required: with a subagent panel agy blanks the footer's left side.
+func TestAgyPromptIdle(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		screen string
+		want   bool
+	}{
+		{"empty box with the shortcuts hint", agyScreenEmpty, true},
+		{"empty box with a dim placeholder", agyScreenPlaceholder, true},
+		{"empty box above the subagent panel", agyFixture(t, "agy-subagents-idle.ansi"), true},
+		{"owner's draft above the subagent panel", agyDraftUnderPanel(t), false},
+		{"working footer above the subagent panel", agyFixture(t, "agy-subagents-working.ansi"), false},
+		{"spinner above the box under the idle hint", agySpinnerUnderIdleHint(t), false},
+		{"stale hint while working", agyScreenStaleHintWorking, false},
+		{"no readable box", "agy is drawing\r\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := agyPromptIdle(tc.screen); got != tc.want {
+				t.Fatalf("idle = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 // The owner's half-typed draft in agy's input box belongs to him. agent-net
 // does not type into it, and the message waits until the box is empty again.
 func TestAgyPaneDraftKeepsMessageQueued(t *testing.T) {
@@ -464,6 +551,24 @@ func TestAgyBackgroundStopDeliversToAnEmptyPrompt(t *testing.T) {
 	}
 }
 
+// The subagent panel is drawn under the input box while the main prompt is
+// idle. The message is typed into the empty box as it would be without it.
+func TestAgyBackgroundStopDeliversWhileSubagentsRun(t *testing.T) {
+	r := startAgyInHerdr(t, true)
+	r.hook(t, "SessionStart", false)
+	r.hook(t, "Stop", false)
+	r.adapter().refresh()
+	r.setScreen(t, agyFixture(t, "agy-subagents-idle.ansi"))
+	if res := r.deliver("m_panel", "hello panel"); !res.Delivered {
+		t.Fatalf("delivery: %+v", res)
+	}
+	data := r.typed()
+	if !strings.Contains(data, "pane send-text w1:p1 \x1b[200~hello panel") ||
+		!strings.Contains(data, "pane send-keys w1:p1 enter") {
+		t.Fatalf("calls: %s", data)
+	}
+}
+
 // With background work running, only the screen proves that the main prompt
 // can take a turn. A draft, a working spinner or a screen without a readable
 // box keeps the message queued and types nothing.
@@ -475,6 +580,9 @@ func TestAgyBackgroundStopWaitsWhenThePromptIsNotIdle(t *testing.T) {
 		{"owner's draft", agyScreenDraft},
 		{"working spinner", agyScreenWorking},
 		{"stale hint while working", agyScreenStaleHintWorking},
+		{"owner's draft above the subagent panel", agyDraftUnderPanel(t)},
+		{"working footer above the subagent panel", agyFixture(t, "agy-subagents-working.ansi")},
+		{"spinner above the box under the idle hint", agySpinnerUnderIdleHint(t)},
 		{"no readable box", "agy is drawing\r\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

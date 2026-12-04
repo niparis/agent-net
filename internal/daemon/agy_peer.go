@@ -419,23 +419,42 @@ const (
 // agyPasted brackets text as one paste.
 func agyPasted(text string) string { return agyPasteStart + text + agyPasteEnd }
 
-// agyInputHasDraft says whether the owner has text in agy's input box. The
-// screen is read as ANSI: the box is the last pair of horizontal rules, and
-// its first row holds the prompt ">". An empty box shows the dim hint
-// "? for shortcuts" below it and dim text only inside. Text in the normal
-// colour is the owner's draft. A screen without a box has no draft to protect.
-func agyInputHasDraft(screen string) bool {
-	lines := strings.Split(strings.ReplaceAll(screen, "\r\n", "\n"), "\n")
+// agyScreenLines splits a screen read as ANSI into its rows.
+func agyScreenLines(screen string) []string {
+	return strings.Split(strings.ReplaceAll(screen, "\r\n", "\n"), "\n")
+}
+
+// agyInputBox finds agy's input box and returns its top and bottom rule rows.
+// The box is the lowest pair of horizontal rules whose first row between them
+// starts with the prompt ">". agy draws a subagent panel and the footer below
+// the box, so the box is not always the last two rules on the screen.
+func agyInputBox(lines []string) (int, int, bool) {
 	var rules []int
 	for i, line := range lines {
 		if text, _ := agyStyledRunes(line); agyIsRule(text) {
 			rules = append(rules, i)
 		}
 	}
-	if len(rules) < 2 {
-		return false
+	for k := len(rules) - 2; k >= 0; k-- {
+		top, bottom := rules[k], rules[k+1]
+		if text, _ := agyStyledRunes(lines[top+1]); len(text) > 0 && text[0] == '>' {
+			return top, bottom, true
+		}
 	}
-	top, bottom := rules[len(rules)-2], rules[len(rules)-1]
+	return 0, 0, false
+}
+
+// agyInputHasDraft says whether the owner has text in agy's input box. Text in
+// the normal colour is the owner's draft; dim text is a hint. A screen without
+// a box has no draft to protect.
+func agyInputHasDraft(screen string) bool {
+	lines := agyScreenLines(screen)
+	top, bottom, ok := agyInputBox(lines)
+	return ok && agyBoxHasDraft(lines, top, bottom)
+}
+
+// agyBoxHasDraft reads the rows inside the box at top and bottom.
+func agyBoxHasDraft(lines []string, top, bottom int) bool {
 	// agy leaves startup log lines on the box's row until its next repaint,
 	// but the hint below the box says the input is empty.
 	for row := bottom + 1; row < len(lines); row++ {
@@ -457,42 +476,54 @@ func agyInputHasDraft(screen string) bool {
 	return false
 }
 
+// agyWorkingMarkers are the footer hints agy draws while its main loop works.
+var agyWorkingMarkers = []string{"esc to interrupt", "esc to cancel", "ctrl+c to stop"}
+
 // agyPromptIdle says whether agy's main prompt is empty and waiting. It needs
-// a readable input box, the dim hint "? for shortcuts" below it, and no
-// working hint. A Stop with fullyIdle false leaves background work running,
-// so this screen is the only proof that the main loop itself can take a turn.
+// a readable input box with no draft, and no working sign: a working hint in
+// the footer or a spinner row above the box. The idle hint "? for shortcuts"
+// is not needed, because agy blanks the footer's left side under a subagent
+// panel. A Stop with fullyIdle false leaves background work running, so this
+// screen is the only proof that the main loop itself can take a turn.
 func agyPromptIdle(screen string) bool {
-	if agyInputHasDraft(screen) {
-		return false
-	}
-	lines := strings.Split(strings.ReplaceAll(screen, "\r\n", "\n"), "\n")
-	var rules []int
-	for i, line := range lines {
-		if text, _ := agyStyledRunes(line); agyIsRule(text) {
-			rules = append(rules, i)
-		}
-	}
-	if len(rules) < 2 {
-		return false
-	}
-	hint := false
-	for row := rules[len(rules)-1] + 1; row < len(lines); row++ {
-		if text, _ := agyStyledRunes(lines[row]); strings.Contains(string(text), "? for shortcuts") {
-			hint = true
-		}
-	}
-	if !hint {
+	lines := agyScreenLines(screen)
+	top, bottom, ok := agyInputBox(lines)
+	if !ok || agyBoxHasDraft(lines, top, bottom) {
 		return false
 	}
 	for _, line := range lines {
 		text, _ := agyStyledRunes(line)
-		for _, marker := range []string{"esc to interrupt", "ctrl+c to stop"} {
+		for _, marker := range agyWorkingMarkers {
 			if strings.Contains(string(text), marker) {
 				return false
 			}
 		}
 	}
-	return true
+	return !agySpinnerAbove(lines, top)
+}
+
+// agySpinnerAbove says whether a spinner row sits just above the box's top
+// rule. agy draws a row such as "⣟  Generating..." with a tip row below it, so
+// the three rows above the rule are checked.
+func agySpinnerAbove(lines []string, top int) bool {
+	for row := max(0, top-3); row < top; row++ {
+		if text, _ := agyStyledRunes(lines[row]); agyStartsWithSpinner(text) {
+			return true
+		}
+	}
+	return false
+}
+
+// agyStartsWithSpinner says whether the first visible character of a row is a
+// braille pattern, which agy uses for its spinner.
+func agyStartsWithSpinner(text []rune) bool {
+	for _, r := range text {
+		if r == ' ' || r == '\t' {
+			continue
+		}
+		return r >= 0x2800 && r <= 0x28FF
+	}
+	return false
 }
 
 // agyIsRule says whether a screen row is one of the horizontal rules that
