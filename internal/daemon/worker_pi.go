@@ -105,7 +105,7 @@ func (piLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 			return false
 		}
 	}, func() error {
-		return errors.New("the agent-net extension did not register the worker session in time: is the Pi extension installed? Run `agent-net setup` on that machine")
+		return d.workerNotRegistered(w, "agent-net extension", "is the Pi extension installed? Run `agent-net setup` on that machine")
 	}, errors.New("pi exited at start"))
 }
 

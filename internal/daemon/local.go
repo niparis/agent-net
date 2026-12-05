@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -273,7 +274,7 @@ func (lc *localConn) run(ctx context.Context) {
 			res, err := lc.hello(req.Params)
 			lc.respond(req.ID, res, err)
 			close(lc.replied)
-			lc.d.logMCPHello(req.Params, err)
+			lc.logHelloRefusal(req.Params, err)
 			if err != nil {
 				return
 			}
@@ -591,7 +592,15 @@ func (lc *localConn) hello(raw json.RawMessage) (any, error) {
 		// registered: its caller waits for it.
 		// OpenCode's shared service can register another process's saved
 		// session; its own environment does not identify a private judge.
-		if isJudgeDir(p.Cwd) || (winfo == nil && d.sessionIgnored(pid)) {
+		ignored := ""
+		switch {
+		case isJudgeDir(p.Cwd):
+			ignored = "its folder is a difficulty judge folder"
+		case winfo == nil && d.sessionIgnored(pid):
+			ignored = "its process asks to stay off the network"
+		}
+		if ignored != "" {
+			d.logPluginNoSession(p, pid, ignored)
 			return map[string]any{"node_id": d.cfg.NodeID, "session_id": "", "version": d.helloVersion()}, nil
 		}
 		title := d.pluginTitle(p.Name, p.Cwd)
@@ -648,12 +657,98 @@ func (lc *localConn) hello(raw json.RawMessage) (any, error) {
 		}
 		lc.bind(p.Client, ls)
 		d.pushSession(ls)
-		if wk != nil {
-			d.workerSessionReady(wk, d.currentSessionID(ls))
+		sid := d.currentSessionID(ls)
+		if sid == "" {
+			reason := "the gateway gave no session ID"
+			if last := d.lastUpsertError(ls); last != "" {
+				reason += " (the last session report was refused: " + last + ")"
+			}
+			d.logPluginNoSession(p, pid, reason)
 		}
-		return map[string]any{"node_id": d.cfg.NodeID, "session_id": d.currentSessionID(ls), "version": d.helloVersion()}, nil
+		if wk != nil {
+			d.workerSessionReady(wk, sid)
+		}
+		return map[string]any{"node_id": d.cfg.NodeID, "session_id": sid, "version": d.helloVersion()}, nil
 	}
 	return nil, fmt.Errorf("unknown client %q", p.Client)
+}
+
+// logHelloRefusal logs a hello that the daemon refused, for the clients whose
+// refusals were silent. A plugin's refusal is logged with the process that said
+// it, once until its session's hello succeeds (a refused plugin says hello again
+// at once). A worker's start also keeps the refusal for its failure reason. An
+// MCP server is logged by logMCPHello.
+func (lc *localConn) logHelloRefusal(raw json.RawMessage, err error) {
+	var p helloParams
+	if json.Unmarshal(raw, &p) != nil {
+		return
+	}
+	switch p.Client {
+	case "mcp":
+		lc.d.logMCPHello(raw, err)
+	case "pi", "opencode":
+		key := p.Client + " " + p.NativeID
+		if err == nil {
+			lc.d.pluginHellos.forget(key)
+			return
+		}
+		pid, _ := peerPID(lc.c)
+		lc.d.noteWorkerHello(pid, p.Client, p.NativeID, "was refused: "+err.Error())
+		line := fmt.Sprintf("plugin hello refused: client=%s native_id=%s pid=%d pgid=%d cwd=%s: %v", p.Client, p.NativeID, pid, processPgid(pid), p.Cwd, err)
+		if lc.d.pluginHellos.changed(key, line) {
+			lc.d.Logf("%s", line)
+		}
+	}
+}
+
+// pluginHelloLog keeps the refusal last logged for each plugin session. A
+// plugin that is refused says hello again, and the same refusal every time
+// would fill the log. A hello that succeeds clears its session's entry.
+type pluginHelloLog struct {
+	mu   sync.Mutex
+	last map[string]string
+}
+
+// changed records line for the session and reports whether it differs from the
+// one last recorded.
+func (l *pluginHelloLog) changed(key, line string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.last == nil {
+		l.last = map[string]string{}
+	}
+	if l.last[key] == line {
+		return false
+	}
+	l.last[key] = line
+	return true
+}
+
+// forget clears the session's entry after a hello that succeeded.
+func (l *pluginHelloLog) forget(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.last, key)
+}
+
+// logPluginNoSession logs a plugin hello that the daemon answered without a
+// session ID, so the plugin has no session and nothing registers. The reason says
+// why.
+func (d *Daemon) logPluginNoSession(p helloParams, pid int, reason string) {
+	d.Logf("plugin hello answered without a session ID: client=%s native_id=%s pid=%d pgid=%d cwd=%s: %s", p.Client, p.NativeID, pid, processPgid(pid), p.Cwd, reason)
+	d.noteWorkerHello(pid, p.Client, p.NativeID, "was answered without a session ID: "+reason)
+}
+
+// processPgid is the process group of pid, or 0 when it is not known.
+func processPgid(pid int) int {
+	if pid <= 0 {
+		return 0
+	}
+	pgid, err := syscall.Getpgid(pid)
+	if err != nil {
+		return 0
+	}
+	return pgid
 }
 
 // mcpHelloLog keeps the refusal that logMCPHello last logged.
