@@ -133,9 +133,17 @@ func gitWithInput(ctx context.Context, dir string, extra []string, stdin []byte,
 }
 
 // isGitRepo tells whether dir is inside a git work tree with a commit, so that
-// a worktree can be made from it.
+// commands which read or diff a commit have something to work with.
 func isGitRepo(ctx context.Context, dir string) bool {
 	_, err := gitOut(ctx, dir, "rev-parse", "--verify", "HEAD")
+	return err == nil
+}
+
+// isGitWorktree tells whether dir is inside a git work tree, even one whose
+// HEAD is unborn. Such a folder is still a repository: a worker there gets a
+// worktree, never the owner's own checkout.
+func isGitWorktree(ctx context.Context, dir string) bool {
+	_, err := gitOut(ctx, dir, "rev-parse", "--git-dir")
 	return err == nil
 }
 
