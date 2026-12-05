@@ -40,6 +40,77 @@ func TestWorkerDefaultsToAWorktreeInARepository(t *testing.T) {
 	}
 }
 
+// repoWithUnbornHead makes a repository whose HEAD is an unborn master, with a
+// branch main that holds a commit. git leaves this after init plus a fetch, and
+// the folder is still a real repository.
+func repoWithUnbornHead(t *testing.T, name string) string {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := filepath.Join(base, name+"-seed")
+	if err := os.MkdirAll(seed, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, seed, "init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("# "+name+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, seed, "add", "README.md")
+	gitIn(t, seed, "commit", "-q", "-m", "first")
+	repo := filepath.Join(base, name)
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "init", "-q", "-b", "master")
+	gitIn(t, repo, "fetch", "-q", seed, "main:main")
+	return repo
+}
+
+// A repository whose HEAD is unborn is still a repository. A base branch that
+// exists must give a worktree, never the "a base branch needs worktree
+// isolation" refusal.
+func TestWorkerBaseOnUnbornHeadGetsAWorktree(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	w := startWorkerNode(t, g, shortSet, nil)
+	repo := repoWithUnbornHead(t, "shop")
+	w.register(t, repo)
+
+	res, err := w.startDefault(protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x", Base: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Worktree == "" || res.Worktree == repo || res.Branch == "" {
+		t.Fatalf("no worktree from the base branch: %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(res.Worktree, "README.md")); err != nil {
+		t.Fatalf("the worktree is not made from main: %v", err)
+	}
+	if rec := readFake(t, res.Worktree); rec.Cwd != res.Worktree {
+		t.Errorf("the worker runs in %s, not in the worktree %s", rec.Cwd, res.Worktree)
+	}
+}
+
+// Without a base there is no commit to branch from when HEAD is unborn. The
+// start must say how to fix it, and must never fall back to the owner's folder.
+func TestWorkerWithoutBaseOnUnbornHeadRefusesTheOwnersCheckout(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	w := startWorkerNode(t, g, shortSet, nil)
+	repo := repoWithUnbornHead(t, "shop")
+	w.register(t, repo)
+
+	_, err := w.startDefault(protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
+	if err == nil || !strings.Contains(err.Error(), "no commit on HEAD") || !strings.Contains(err.Error(), "pass a base branch") {
+		t.Fatalf("start without a base: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(repo, "fake-opencode.json")); statErr == nil {
+		t.Error("the worker ran in the owner's checkout")
+	}
+}
+
 func TestWorkerSandboxFollowsTheNodesMaturity(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
@@ -86,7 +157,7 @@ func TestWorkerIsolationNoneWorksInTheProjectFolder(t *testing.T) {
 // A folder that is not a repository gets no worktree, and no error.
 func TestIsGitRepo(t *testing.T) {
 	ctx := context.Background()
-	if isGitRepo(ctx, t.TempDir()) {
+	if isGitRepo(ctx, t.TempDir()) || isGitWorktree(ctx, t.TempDir()) {
 		t.Error("an empty folder is not a repository")
 	}
 	if !isGitRepo(ctx, newRepo(t, "shop")) {
@@ -94,6 +165,13 @@ func TestIsGitRepo(t *testing.T) {
 	}
 	if isGitRepo(ctx, filepath.Join(os.TempDir(), "agent-net-no-such-folder")) {
 		t.Error("a missing folder is not a repository")
+	}
+	unborn := repoWithUnbornHead(t, "unborn")
+	if isGitRepo(ctx, unborn) {
+		t.Error("a repository with an unborn HEAD has no commit")
+	}
+	if !isGitWorktree(ctx, unborn) {
+		t.Error("a repository with an unborn HEAD is still a work tree")
 	}
 }
 

@@ -744,8 +744,9 @@ func (d *Daemon) startWorker(ctx context.Context, l protocol.WorkerLaunch) (out 
 	if !protocol.ValidIsolation(l.Isolation) {
 		return refuse("isolation can be %q, %q or empty, not %q", protocol.IsolationWorktree, protocol.IsolationNone, l.Isolation)
 	}
-	// The default is a worktree when the project is a git repository (W17).
-	if l.Isolation == "" && isGitRepo(ctx, l.Path) {
+	// The default is a worktree when the project is a git repository (W17),
+	// even before its first commit on HEAD.
+	if l.Isolation == "" && isGitWorktree(ctx, l.Path) {
 		l.Isolation = protocol.IsolationWorktree
 	}
 	if e := validateWorkerIsolation(snap, l.Project, l.Isolation); e != nil {
@@ -791,7 +792,7 @@ func validateWorkerIsolation(snap settings.Snapshot, repo, isolation string) err
 func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch) (protocol.WorkerLaunched, error) {
 	snap := d.SettingsSnapshot()
 	set := d.workerSettingsWith(snap, l.Project)
-	if l.Isolation == "" && isGitRepo(ctx, l.Path) {
+	if l.Isolation == "" && isGitWorktree(ctx, l.Path) {
 		l.Isolation = protocol.IsolationWorktree
 	}
 	if err := validateWorkerIsolation(snap, l.Project, l.Isolation); err != nil {
