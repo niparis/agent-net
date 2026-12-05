@@ -40,7 +40,7 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 			return fmt.Errorf("base branch %q does not exist: %w", requestedBase[0], err)
 		}
 		if isGitWorktree(ctx, main) {
-			return errors.New("this repository has no commit on HEAD: pass a base branch or check out a branch")
+			return errors.New("cannot make a worktree: this repository has no commit on HEAD: pass a base branch or check out a branch")
 		}
 		return fmt.Errorf("cannot make a worktree: %s is not a git repository with a commit (%v)", main, err)
 	}
