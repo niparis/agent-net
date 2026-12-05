@@ -171,9 +171,13 @@ type worker struct {
 	id, startRef, harness, project, path, model, owner string
 	// ownerName is the caller's name when the gateway knows it, for the
 	// commit trailers.
-	ownerName             string
-	nativeID, sessionID   string
-	pid, pgid             int
+	ownerName           string
+	nativeID, sessionID string
+	pid, pgid           int
+	// helloNote is the outcome of the last plugin hello for this worker: why
+	// it was refused, or that it was answered without a session ID. A start
+	// that times out names it. Protected by wmu.
+	helloNote             string
 	token                 string
 	startedAt, lastActive time.Time
 	savedAt               time.Time // when lastActive was last written
@@ -548,7 +552,43 @@ func (d *Daemon) workerSessionReady(w *worker, sessionID string) {
 	d.writeWorkerCommitSession(w)
 	d.saveWorkerLocked(w)
 	d.wmu.Unlock()
-	w.readyOnce.Do(func() { close(w.ready) })
+	w.readyOnce.Do(func() {
+		d.Logf("worker %s: session %s is ready", w.id, sessionID)
+		close(w.ready)
+	})
+}
+
+// noteWorkerHello keeps the outcome of a plugin hello on the worker it is for:
+// the worker whose process group the hello comes from, or the worker whose
+// session it names. A start that times out waits for a plugin to register, and
+// this outcome is the cause it reports.
+func (d *Daemon) noteWorkerHello(pid int, client, native, outcome string) {
+	pgid := processPgid(pid)
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	for _, w := range d.workers {
+		byPeer := w.pid != 0 && (w.pid == pid || (pgid != 0 && w.pgid == pgid))
+		byNative := native != "" && w.harness == client && w.nativeID == native
+		if byPeer || byNative {
+			w.helloNote = outcome
+		}
+	}
+}
+
+// workerNotRegistered is the start error of a plugin worker whose session did
+// not register in time. It logs the worker's process and the last hello for its
+// session. The error names that hello when there was one, and otherwise gives
+// the install hint.
+func (d *Daemon) workerNotRegistered(w *worker, who, hint string) error {
+	d.wmu.Lock()
+	pid, pgid, native, note := w.pid, w.pgid, w.nativeID, w.helloNote
+	d.wmu.Unlock()
+	if note == "" {
+		d.Logf("worker %s: the %s did not register session %s in time (pid %d, pgid %d); no plugin hello for it arrived", w.id, who, native, pid, pgid)
+		return fmt.Errorf("the %s did not register the worker session in time: %s", who, hint)
+	}
+	d.Logf("worker %s: the %s did not register session %s in time (pid %d, pgid %d); its last hello %s", w.id, who, native, pid, pgid, note)
+	return fmt.Errorf("the %s did not register the worker session in time: its hello %s", who, note)
 }
 
 func (d *Daemon) workerBySession(sessionID string) *worker {

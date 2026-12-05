@@ -357,10 +357,13 @@ type Config struct {
 }
 
 type localSession struct {
-	stopToken     string
-	pushMu        sync.Mutex // orders gateway registration updates for this session
-	push          pushState  // what the gateway was last told, protected by pushMu
-	pushInvalid   atomic.Bool
+	stopToken   string
+	pushMu      sync.Mutex // orders gateway registration updates for this session
+	push        pushState  // what the gateway was last told, protected by pushMu
+	pushInvalid atomic.Bool
+	// pushErr is the error the gateway gave the last session report, "" after
+	// a report it took. Protected by d.mu.
+	pushErr       string
 	info          protocol.SessionInfo
 	sessionID     string
 	workerWaiting *protocol.Waiting // last unsettled worker wait, protected by d.mu
@@ -433,6 +436,7 @@ type Daemon struct {
 	cloneProject        func(context.Context, string, string) error // test hook
 	files               fileState
 	mcpHellos           mcpHelloLog
+	pluginHellos        pluginHelloLog
 	settingsMu          sync.Mutex
 	settingsSnapshot    atomic.Pointer[settings.Snapshot]
 	agyEvents           map[string]antigravityEvent // guarded by mu
@@ -1469,12 +1473,16 @@ func (d *Daemon) pushSessionMode(ls *localSession, force bool) {
 		// of an unchanged session would never be sent again while the link
 		// stays up. A new link pushes every session itself.
 		if !errors.Is(err, errNotConnected) {
+			d.noteUpsertError(ls, err)
 			d.armPush(ls, d.cfg.BackoffMax)
 		}
 		return
 	}
 	ls.push.record(info, epoch, now)
 	d.armPush(ls, d.pushTiming().keepalive)
+	d.mu.Lock()
+	ls.pushErr = ""
+	d.mu.Unlock()
 	var r struct {
 		SessionID string `json:"session_id"`
 	}
@@ -1490,6 +1498,36 @@ func (d *Daemon) pushSessionMode(ls *localSession, force bool) {
 			d.removeSession(protocol.SessionRemove{SessionID: r.SessionID}, k)
 		}
 	}
+}
+
+// noteUpsertError keeps the gateway's error for a session report and logs it
+// when it is new. A refused report is retried on a backoff, and the same
+// refusal every time would fill the log. A worker's start names this error when
+// it times out, so the cause of a missing session is in the start's failure.
+func (d *Daemon) noteUpsertError(ls *localSession, err error) {
+	text := err.Error()
+	d.mu.Lock()
+	changed := ls.pushErr != text
+	ls.pushErr = text
+	info := ls.info
+	d.mu.Unlock()
+	if !changed {
+		return
+	}
+	workerID := ""
+	if info.Worker != nil {
+		workerID = info.Worker.ID
+	}
+	d.Logf("session.upsert refused: harness=%s native_id=%s worker=%t worker_id=%s error=%q",
+		info.Harness, info.NativeID, info.Worker != nil, workerID, text)
+}
+
+// lastUpsertError is the error the gateway gave the session's last report, or
+// "" when that report was taken.
+func (d *Daemon) lastUpsertError(ls *localSession) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return ls.pushErr
 }
 
 // removeSession takes the session with this key offline at the gateway. A

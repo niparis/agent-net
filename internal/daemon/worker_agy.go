@@ -234,7 +234,7 @@ func (d *Daemon) startAgy(ctx context.Context, w *worker) error {
 	if err := d.bindWorkerNative(w, id); err != nil {
 		return err
 	}
-	if err := writeWorkerSessionFile(w, id); err != nil {
+	if err := d.writeWorkerSessionFile(w, id); err != nil {
 		return err
 	}
 	if err := d.registerAgySession(ctx, w); err != nil {

@@ -119,7 +119,7 @@ func (opencodeLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 	if err := d.bindWorkerNative(w, created.Data.ID); err != nil {
 		return err
 	}
-	if err := writeWorkerSessionFile(w, created.Data.ID); err != nil {
+	if err := d.writeWorkerSessionFile(w, created.Data.ID); err != nil {
 		return err
 	}
 	return d.loadOpenCodeProject(ctx, w, api)
@@ -139,7 +139,7 @@ func (opencodeLauncher) resume(ctx context.Context, d *Daemon, w *worker) error 
 	if err := d.ensureWorkerOpenCodePermissions(ctx, w, api, id); err != nil {
 		return err
 	}
-	if err := writeWorkerSessionFile(w, id); err != nil {
+	if err := d.writeWorkerSessionFile(w, id); err != nil {
 		return err
 	}
 	return d.loadOpenCodeProject(ctx, w, api)
@@ -172,7 +172,7 @@ func (opencodeLauncher) adopt(ctx context.Context, d *Daemon, w *worker) error {
 	if err := d.ensureWorkerOpenCodePermissions(ctx, w, api, w.nativeID); err != nil {
 		return err
 	}
-	if err := writeWorkerSessionFile(w, w.nativeID); err != nil {
+	if err := d.writeWorkerSessionFile(w, w.nativeID); err != nil {
 		return err
 	}
 	return d.loadOpenCodeProject(ctx, w, api)
@@ -226,18 +226,22 @@ func (d *Daemon) loadOpenCodeProject(ctx context.Context, w *worker, api opencod
 	case <-w.ready:
 		return nil
 	case <-ctx.Done():
-		return errors.New("the agent-net plugin did not register the worker session in time: is the OpenCode plugin installed? Run `agent-net setup` on that machine")
+		return d.workerNotRegistered(w, "agent-net plugin", "is the OpenCode plugin installed? Run `agent-net setup` on that machine")
 	}
 }
 
 // writeWorkerSessionFile tells the plugin which session is the worker's. It
 // cannot find it by itself: the session exists before the plugin instance.
-func writeWorkerSessionFile(w *worker, id string) error {
+func (d *Daemon) writeWorkerSessionFile(w *worker, id string) error {
 	tmp := filepath.Join(w.dir, "session.tmp")
 	if err := os.WriteFile(tmp, []byte(id), 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(w.dir, "session"))
+	if err := os.Rename(tmp, filepath.Join(w.dir, "session")); err != nil {
+		return err
+	}
+	d.Logf("worker %s: wrote the session file for session %s", w.id, id)
+	return nil
 }
 
 // openCodeWorkerPermissions are the session rules of a worker. Allow-all covers
