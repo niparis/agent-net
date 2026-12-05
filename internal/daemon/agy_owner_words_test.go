@@ -21,23 +21,29 @@ type agyOwnerRig struct {
 	uses []map[string]any
 }
 
+// gatewayCall records what the daemon sends about the owner's words. The
+// daemon's goroutines call it, so it locks.
+func (r *agyOwnerRig) gatewayCall(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch typ {
+	case protocol.FrameOwnerWordsKeep:
+		r.kept = append(r.kept, params.(protocol.OwnerWordsKeep))
+		return json.RawMessage(`{}`), true, nil
+	case "session.owner_use":
+		r.uses = append(r.uses, params.(map[string]any))
+		return json.RawMessage(`{}`), true, nil
+	}
+	return nil, false, nil
+}
+
+// The fake is set before the daemon starts. Start sets the daemon's context,
+// so the test does not replace it: a write after start races with the link
+// goroutine, which reads it.
 func startAgyOwnerRig(t *testing.T) *agyOwnerRig {
 	t.Helper()
-	r := &agyOwnerRig{agyHerdrRig: startAgyInHerdr(t, true)}
-	r.n.d.ctoCtx = t.Context()
-	r.n.d.cfg.testGatewayCall = func(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		switch typ {
-		case protocol.FrameOwnerWordsKeep:
-			r.kept = append(r.kept, params.(protocol.OwnerWordsKeep))
-			return json.RawMessage(`{}`), true, nil
-		case "session.owner_use":
-			r.uses = append(r.uses, params.(map[string]any))
-			return json.RawMessage(`{}`), true, nil
-		}
-		return nil, false, nil
-	}
+	r := &agyOwnerRig{}
+	r.agyHerdrRig = startAgyInHerdrCfg(t, true, func(c *Config) { c.testGatewayCall = r.gatewayCall })
 	r.hook(t, "SessionStart", false)
 	r.hook(t, "Stop", true)
 	r.adapter().refresh()
@@ -85,15 +91,22 @@ func TestAgyOwnerInputIsOwnerWords(t *testing.T) {
 	r.typedHook(t, "PreInvocation", quote)
 	r.typedHook(t, "PreInvocation", quote)
 	r.typedHook(t, "Stop", quote)
+	// A machine sends its kept words again when it reconnects (runLink starts
+	// refillOwnerWords after the link is up). The gateway keeps the prompt
+	// once, so the test waits for the gateway to hold the words, not for one
+	// call. Calling the refill here makes that second send certain.
+	r.n.d.refillOwnerWords(t.Context())
 
 	if !r.n.d.ownerWordsMatch(r.sid, quote) {
 		t.Fatal("the prompt the owner typed in agy is not his words")
 	}
-	eventually(t, "the daemon told the gateway", func() bool { k, u := r.counts(); return k == 1 && u == 1 })
+	eventually(t, "the daemon told the gateway", func() bool { k, u := r.counts(); return k >= 1 && u == 1 })
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.kept[0].Session != r.sid || r.kept[0].Text != quote {
-		t.Fatalf("kept at the gateway: %+v", r.kept[0])
+	for _, k := range r.kept {
+		if k.Session != r.sid || k.Text != quote {
+			t.Fatalf("kept at the gateway: %+v", k)
+		}
 	}
 	if r.uses[0]["prompt"] != true || r.uses[0]["text"] != quote {
 		t.Fatalf("owner use: %+v", r.uses[0])
@@ -175,7 +188,6 @@ func TestAgyWorkerConversationRecordsNoOwnerWords(t *testing.T) {
 // the daemon. The prompt is read again on the next hook, not lost.
 func TestAgyOwnerInputBeforeTheSessionIsKnownIsKept(t *testing.T) {
 	r := startAgyInHerdr(t, true)
-	r.n.d.ctoCtx = t.Context()
 	raw, _ := json.Marshal(map[string]any{"conversationId": "main", "event": "SessionStart", "workspacePaths": []string{r.cwd}, "lastUserInput": "first prompt of the day"})
 	if _, err := r.n.d.antigravityHook(raw, r.cmd.Process.Pid); err != nil {
 		t.Fatal(err)
