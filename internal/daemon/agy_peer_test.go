@@ -236,6 +236,14 @@ type agyHerdrRig struct {
 
 func startAgyInHerdr(t *testing.T, own bool) *agyHerdrRig {
 	t.Helper()
+	return startAgyInHerdrCfg(t, own, nil)
+}
+
+// startAgyInHerdrCfg is startAgyInHerdr with a hook on the daemon's config.
+// The hook runs before the daemon starts: a field set after start is read by
+// the daemon's goroutines without a lock.
+func startAgyInHerdrCfg(t *testing.T, own bool, mutate func(*Config)) *agyHerdrRig {
+	t.Helper()
 	f := newFakeHerdr(t)
 	ownSocket := filepath.Join(f.dir, "other.sock")
 	if own {
@@ -265,7 +273,12 @@ esac
 	rig := &agyHerdrRig{n: nil, cmd: cmd, f: f, cwd: cwd}
 	rig.setScreen(t, agyScreenEmpty)
 	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.HarnessPaths = map[string]string{"herdr": f.bin} }})
+	n := startNode(t, g, nodeOpts{cfg: func(c *Config) {
+		c.HarnessPaths = map[string]string{"herdr": f.bin}
+		if mutate != nil {
+			mutate(c)
+		}
+	}})
 	rig.n = n
 	return rig
 }
