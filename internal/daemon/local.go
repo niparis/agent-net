@@ -22,9 +22,17 @@ import (
 // extension and the CLI.
 type localServer struct {
 	d    *Daemon
-	ln   net.Listener
 	path string // the public path, a symlink to real
 	real string // the socket file in socketDir
+
+	// bindMu serializes restore and close, the two steps that change the socket
+	// files. It guards ln, id and closed.
+	bindMu sync.Mutex
+	ln     *net.UnixListener // listens on real
+	id     fileID            // the socket file ln made
+	closed bool
+	// problem is the last restore error that was logged. Only checkSocket uses it.
+	problem string
 
 	mu    sync.Mutex
 	conns map[*localConn]bool
@@ -42,8 +50,7 @@ func listenLocal(d *Daemon, path string) (*localServer, error) {
 	// the socket itself is 0600.
 	os.Chmod(dir, 0o700)
 	if _, err := os.Lstat(path); err == nil {
-		if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
-			c.Close()
+		if socketLive(path) {
 			return nil, fmt.Errorf("another daemon is already listening on %s", path)
 		}
 		os.Remove(path)
@@ -54,13 +61,12 @@ func listenLocal(d *Daemon, path string) (*localServer, error) {
 	}
 	os.Chmod(socketDir(path), 0o700)
 	if _, err := os.Lstat(real); err == nil {
-		if c, err := net.DialTimeout("unix", real, time.Second); err == nil {
-			c.Close()
+		if socketLive(real) {
 			return nil, fmt.Errorf("another daemon is already listening on %s", real)
 		}
 		os.Remove(real)
 	}
-	ln, err := net.Listen("unix", real)
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: real, Net: "unix"})
 	if err != nil {
 		return nil, err
 	}
@@ -68,45 +74,250 @@ func listenLocal(d *Daemon, path string) (*localServer, error) {
 		ln.Close()
 		return nil, err
 	}
-	// A relative target keeps working when the folder is moved, and the link is
-	// not followed by the sandbox's folder bind.
-	if err := os.Symlink(filepath.Join(filepath.Base(filepath.Dir(real)), filepath.Base(real)), path); err != nil {
+	id, err := statFileID(real)
+	if err != nil {
+		ln.Close()
+		return nil, err
+	}
+	if err := os.Symlink(linkTarget(real), path); err != nil {
 		ln.Close()
 		os.Remove(real)
 		return nil, err
 	}
-	return &localServer{d: d, ln: ln, path: path, real: real, conns: map[*localConn]bool{}}, nil
+	return &localServer{d: d, ln: ln, id: id, path: path, real: real, conns: map[*localConn]bool{}}, nil
 }
 
+// socketCheckEvery is how often the daemon checks that its socket is still at
+// its path. A check is two stats and a readlink, so the cost is small, and a
+// socket that a cleaner removed is back within this time.
+const socketCheckEvery = 2 * time.Second
+
+// serve accepts clients and checks the socket every socketCheckEvery, until ctx
+// ends.
 func (s *localServer) serve(ctx context.Context) {
+	s.acceptFrom(ctx, s.ln)
+	t := time.NewTicker(socketCheckEvery)
+	defer t.Stop()
 	for {
-		c, err := s.ln.Accept()
-		if err != nil {
+		select {
+		case <-ctx.Done():
 			return
+		case <-t.C:
+			s.checkSocket(ctx)
 		}
-		lc := &localConn{d: s.d, c: c, srv: s, acks: map[string]chan ack{}, closed: make(chan struct{}), replied: make(chan struct{})}
-		s.mu.Lock()
-		s.conns[lc] = true
-		s.mu.Unlock()
-		s.d.wg.Add(1)
-		go func() {
-			defer s.d.wg.Done()
-			lc.run(ctx)
-		}()
 	}
+}
+
+// acceptFrom serves the clients that connect to ln, until ln is closed.
+func (s *localServer) acceptFrom(ctx context.Context, ln *net.UnixListener) {
+	s.d.wg.Add(1)
+	go func() {
+		defer s.d.wg.Done()
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			lc := &localConn{d: s.d, c: c, srv: s, acks: map[string]chan ack{}, closed: make(chan struct{}), replied: make(chan struct{})}
+			s.mu.Lock()
+			s.conns[lc] = true
+			s.mu.Unlock()
+			s.d.wg.Add(1)
+			go func() {
+				defer s.d.wg.Done()
+				lc.run(ctx)
+			}()
+		}
+	}()
+}
+
+// checkSocket puts the socket back when its file or its public link is gone or
+// is not the one this daemon made. A problem it cannot fix is logged once, not
+// on every check.
+func (s *localServer) checkSocket(ctx context.Context) {
+	report, err := s.restore(ctx, s.probe())
+	if report != "" {
+		s.d.Logf("%s", report)
+	}
+	if err == nil {
+		s.problem = ""
+		return
+	}
+	if msg := err.Error(); msg != s.problem {
+		s.problem = msg
+		s.d.Logf("daemon socket %s cannot be restored: %v", s.path, err)
+	}
+}
+
+// liveness says whether a socket that accepts clients sits at one of the two
+// paths and is not this daemon's.
+type liveness struct{ file, link bool }
+
+// probe finds the liveness that restore needs. It dials, which reaches another
+// process, so it runs before bindMu is taken. It dials only where the path holds
+// a file this daemon did not make, so a healthy check makes no connection.
+func (s *localServer) probe() liveness {
+	s.bindMu.Lock()
+	id := s.id
+	s.bindMu.Unlock()
+	var l liveness
+	if got, err := statFileID(s.real); err == nil && got != id {
+		l.file = socketLive(s.real)
+	}
+	if fi, err := os.Lstat(s.path); err == nil && fi.Mode()&os.ModeSocket != 0 {
+		l.link = socketLive(s.path)
+	}
+	return l
+}
+
+// restore returns the log line for what it changed, or "" when the socket and
+// its link are in place. Clients already connected are not touched: their
+// connections do not depend on the socket file. l comes from probe.
+func (s *localServer) restore(ctx context.Context, l liveness) (string, error) {
+	s.bindMu.Lock()
+	defer s.bindMu.Unlock()
+	if s.closed {
+		return "", nil
+	}
+	id, err := statFileID(s.real)
+	fileOK := err == nil && id == s.id
+	linkOK := linkPointsTo(s.path, linkTarget(s.real))
+	if fileOK && linkOK {
+		return "", nil
+	}
+	if err := os.MkdirAll(socketDir(s.path), 0o700); err != nil {
+		return "", err
+	}
+	os.Chmod(socketDir(s.path), 0o700)
+	report := ""
+	if !fileOK {
+		if err := s.listenAgain(ctx, l.file); err != nil {
+			return "", err
+		}
+		report = fmt.Sprintf("daemon socket %s was removed; listening again", s.path)
+	}
+	if !linkOK {
+		if err := s.relink(l.link); err != nil {
+			return report, err
+		}
+		if report == "" {
+			report = fmt.Sprintf("daemon socket link %s was removed; linked again", s.path)
+		}
+	}
+	return report, nil
+}
+
+// listenAgain listens on a new socket file at s.real and stops the old
+// listener. A socket that another daemon listens on (live) is not taken.
+func (s *localServer) listenAgain(ctx context.Context, live bool) error {
+	if _, err := os.Lstat(s.real); err == nil {
+		if live {
+			return fmt.Errorf("another daemon is listening on %s", s.real)
+		}
+		if err := os.Remove(s.real); err != nil {
+			return err
+		}
+	}
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: s.real, Net: "unix"})
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(s.real, 0o600); err != nil {
+		ln.Close()
+		return err
+	}
+	id, err := statFileID(s.real)
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	// The old listener must not remove the file: its path now holds the new socket.
+	s.ln.SetUnlinkOnClose(false)
+	s.ln.Close()
+	s.ln, s.id = ln, id
+	s.acceptFrom(ctx, ln)
+	return nil
+}
+
+// relink points the public path at the socket file. A file there that is
+// neither a link nor a socket is not the daemon's, so it is left alone.
+func (s *localServer) relink(live bool) error {
+	if fi, err := os.Lstat(s.path); err == nil {
+		if fi.Mode()&(os.ModeSymlink|os.ModeSocket) == 0 {
+			return fmt.Errorf("%s is neither a link nor a socket", s.path)
+		}
+		if fi.Mode()&os.ModeSocket != 0 && live {
+			return fmt.Errorf("another daemon is listening on %s", s.path)
+		}
+		if err := os.Remove(s.path); err != nil {
+			return err
+		}
+	}
+	return os.Symlink(linkTarget(s.real), s.path)
 }
 
 func (s *localServer) close() {
+	s.bindMu.Lock()
+	if s.closed {
+		s.bindMu.Unlock()
+		return
+	}
+	s.closed = true
+	// Remove only the files that are still this daemon's. Another daemon may
+	// have put its own socket at the same path.
+	s.ln.SetUnlinkOnClose(false)
 	s.ln.Close()
-	os.Remove(s.path)
-	if s.real != "" {
+	if id, err := statFileID(s.real); err == nil && id == s.id {
 		os.Remove(s.real)
 	}
+	if linkPointsTo(s.path, linkTarget(s.real)) {
+		os.Remove(s.path)
+	}
+	s.bindMu.Unlock()
 	s.mu.Lock()
 	for lc := range s.conns {
 		lc.close()
 	}
 	s.mu.Unlock()
+}
+
+// fileID names a file by device and inode. The daemon keeps the ID of the socket
+// file it made, to tell that file from another one at the same path.
+type fileID struct{ dev, ino uint64 }
+
+func statFileID(path string) (fileID, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return fileID{}, err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fileID{}, fmt.Errorf("no inode number for %s", path)
+	}
+	return fileID{dev: uint64(st.Dev), ino: uint64(st.Ino)}, nil
+}
+
+// socketLive reports whether something accepts connections on the socket at path.
+func socketLive(path string) bool {
+	c, err := net.DialTimeout("unix", path, time.Second)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}
+
+// linkTarget is what the public link points at: the socket file, by a path
+// relative to the link. The relative path keeps working when the folder moves,
+// and the link is not followed by the sandbox's folder bind.
+func linkTarget(real string) string {
+	return filepath.Join(filepath.Base(filepath.Dir(real)), filepath.Base(real))
+}
+
+// linkPointsTo reports whether path is a link to target.
+func linkPointsTo(path, target string) bool {
+	got, err := os.Readlink(path)
+	return err == nil && got == target
 }
 
 type ack struct {
