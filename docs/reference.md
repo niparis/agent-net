@@ -2067,7 +2067,7 @@ report remains unchanged.
 
 For a merge pass with `merged_commit`, the daemon checks that the object is a
 commit in the target repository and runs `git merge-base --is-ancestor` to
-check that it contains the change's exact head. It also accepts a squash commit with exactly one parent when `git merge-tree --write-tree` for that parent and the change head produces the same tree as the merged commit. This requires Git 2.38 or newer. The evidence field `merge_kind` records `merge` for ancestry or `squash` for a matching tree. It uses the reporting session's
+check that it contains the change's exact head. It also accepts a squash commit with exactly one parent when `git merge-tree --write-tree` for that parent and the change head produces the same tree as the merged commit. This requires Git 2.38 or newer. It also accepts a merged commit that holds the head as cherry-picks: `git cherry` finds a commit with the same patch for every commit of the head. The evidence field `merge_kind` records `merge` for ancestry, `squash` for a matching tree or `cherry` for cherry-picks. It uses the reporting session's
 repository when it is the target project, or that project's local registration
 when the reporter works elsewhere. Missing objects and failed git checks send
 `merge_contains_head: false`; the gateway refuses the report without recording
