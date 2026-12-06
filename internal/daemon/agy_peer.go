@@ -270,6 +270,7 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 		infos = append(infos, protocol.SessionInfo{Harness: "agy", NativeID: id, PID: e.PID, Cwd: cwd, Name: name, Status: status, Delivery: "agy-hook", LastActive: e.Time.Unix()})
 	}
 	sort.Slice(infos, func(i, j int) bool { return infos[i].NativeID < infos[j].NativeID })
+	infos, _ = agyCurrentConversations(infos, events)
 	peers := map[string]protocol.SessionInfo{}
 	registered := map[string]bool{}
 	for _, info := range infos {
@@ -291,6 +292,39 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	a.mu.Unlock()
 	d.SetSessions("agy", infos)
 	return waiting, due
+}
+
+// agyCurrentConversations keeps, for each agy process, only the conversation
+// it shows now. agy's /new, and a switch of project, start a new conversation
+// in the same process and pane, and the old conversation's process still
+// runs. The conversation with the latest hook is the one in the pane. The
+// others are not open: a message typed into the pane would reach the new
+// conversation, and their MCP tools could bind to the wrong one. replaced
+// maps each dropped conversation to the one that took its process. infos is
+// sorted by native ID, so a tie keeps the same choice on every pass.
+func agyCurrentConversations(infos []protocol.SessionInfo, events map[string]antigravityEvent) (current []protocol.SessionInfo, replaced map[string]string) {
+	type process struct {
+		pid   int
+		start string
+	}
+	shows := map[process]string{}
+	for _, info := range infos {
+		e := events[info.NativeID]
+		p := process{e.PID, e.ProcessStart}
+		if cur, ok := shows[p]; !ok || e.Time.After(events[cur].Time) {
+			shows[p] = info.NativeID
+		}
+	}
+	replaced = map[string]string{}
+	for _, info := range infos {
+		e := events[info.NativeID]
+		if now := shows[process{e.PID, e.ProcessStart}]; now != info.NativeID {
+			replaced[info.NativeID] = now
+			continue
+		}
+		current = append(current, info)
+	}
+	return current, replaced
 }
 
 // turnDue says whether a prompt agent-net took shows no hook after

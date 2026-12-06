@@ -1,10 +1,13 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // typedDetail is what the sender sees while a typed message waits for the
@@ -133,5 +136,49 @@ func TestAgyLostTypedTurnAfterRestartWakesForNotice(t *testing.T) {
 	r.overdue()
 	if !strings.Contains(r.typed(), "\x1b[200~worker handed back") {
 		t.Fatalf("the notice was not typed:\n%s", r.typed())
+	}
+}
+
+// hookConv sends one hook of conversation conv from the rig's agy process.
+func (r *agyHerdrRig) hookConv(t *testing.T, conv, event string, idle bool) map[string]any {
+	t.Helper()
+	raw, _ := json.Marshal(map[string]any{"conversationId": conv, "event": event, "workspacePaths": []string{r.cwd}, "fullyIdle": idle})
+	out, err := r.n.d.antigravityHook(raw, r.cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// agy's /new starts a new conversation in the same process and pane. The pane
+// then shows only the new one. The old conversation is no longer open: a
+// message for it is never typed into that pane, where the new conversation
+// would read it, and its waiting messages are never handed to the new one.
+func TestAgyNewConversationInSameProcessTakesThePane(t *testing.T) {
+	r := idleRig(t)
+	r.hookConv(t, "next", "PreInvocation", false)
+	r.hookConv(t, "next", "Stop", true)
+	eventually(t, "the new conversation holds the pane", func() bool {
+		a := r.adapter()
+		a.refresh()
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		_, next := a.peers["next"]
+		return next
+	})
+	a := r.adapter()
+	if res := a.Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: r.cmd.Process.Pid}, protocol.Message{ID: "m_old", Body: "to the old conversation"}); res.Delivered || res.Queued {
+		t.Fatalf("delivery to the replaced conversation: %+v", res)
+	}
+	r.queueDirect("m_old_waiting", "waiting for the old conversation")
+	a.refresh()
+	if strings.Contains(r.typed(), "old conversation") {
+		t.Fatalf("typed into the pane of another conversation:\n%s", r.typed())
+	}
+	if res := a.Deliver(context.Background(), protocol.SessionInfo{NativeID: "next", PID: r.cmd.Process.Pid}, protocol.Message{ID: "m_new", Body: "to the new conversation"}); !typedOK(res) {
+		t.Fatalf("delivery to the new conversation: %+v", res)
+	}
+	if out, _ := json.Marshal(r.hookConv(t, "next", "PreInvocation", false)); strings.Contains(string(out), "old conversation") {
+		t.Fatalf("the old conversation's message went to the new one: %s", out)
 	}
 }
