@@ -127,7 +127,9 @@ This is expected in some cases. Claude Code and Pi check with you before work th
 - `X is on several machines`: add `--machine HOST`.
 - `does not accept workers`: that machine was set up with `--no-launch`; run `agent-net setup --launch` there.
 - `no HARNESS model matches "NAME" on MACHINE; closest: ...`: the loose model name is not on that machine's list for that harness. Name one of the closest models, or an exact id from `agent-net nodes --wide`.
-- `the agent-net plugin did not register the worker session`: the OpenCode plugin is not installed on that machine. Run `agent-net setup` there. The daemon log has the worker's output.
+- `the agent-net plugin did not load in the worker`: the OpenCode plugin wrote no step, so OpenCode never ran it. The message quotes the error lines of OpenCode's own log. If it says nothing useful, run `agent-net setup` on that machine to install the plugin. The daemon log has the worker's output.
+- `agent-net plugin stopped at STEP`: the plugin loaded but the worker session did not register in time. STEP is the step that changed last, for example `socket connect failed` or `hello rejected`. The message lists the earlier steps. Setup is not the cause: read STEP.
+- `the agent-net plugin did not register the worker session in time: its hello ...`: the plugin wrote no step, but its hello reached the daemon and was refused. The text after `its hello` says why.
 - `queued #N on HOST: ...`: the machine has no room (CPU, memory, the `start_gap` between starts, or the cap of 12 workers). The start waits and a notice comes when it begins. `agent-net workers` shows the room of each machine (`room: cpu|mem|cap|gap|measuring`). Cancel with `agent-net stop <queue id>`. To allow more, raise `workers.cpu_target`, lower `workers.mem_reserve`, raise `workers.max` or lower `workers.start_gap` in `node.json`.
 - `runs inside an agent session`: `agent-net start`, `send` and `stop` act as you, so they refuse to run from an agent's shell. Run them in your own terminal.
 

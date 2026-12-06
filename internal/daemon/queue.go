@@ -137,7 +137,7 @@ func (d *Daemon) queueLoop(ctx context.Context) {
 
 // stopInterruptedStartNote is the reason the caller gets when a daemon stop
 // interrupts a start that had left the queue. The harness error such a stop
-// causes, like a plugin that did not register or a live model lookup that
+// causes, like a plugin that did not load or stopped at a step, or a live model lookup that
 // failed, would read as a broken install. This says only what happened.
 const stopInterruptedStartNote = "a daemon restart interrupted this start while it was launching, so the worker did not run. Start it again when the machine is back"
 
@@ -300,7 +300,7 @@ func (d *Daemon) startQueued(ctx context.Context, e queuedStart) {
 		d.clearStartReservation()
 		if d.stopping() {
 			// The stop canceled the launch, so the harness error it caused
-			// (a plugin that "did not register", a live model lookup that
+			// (a plugin that "did not load" or "stopped at" a step, a live model lookup that
 			// failed) is not a reason to reinstall anything.
 			d.Logf("worker.not_started queue=%s project=%s harness=%s owner=%s reason=%q", e.ID, e.Project, e.Harness, e.Owner, stopInterruptedStartNote)
 			d.notStarted(ctx, e, stopInterruptedStartNote)
