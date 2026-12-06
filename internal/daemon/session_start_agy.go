@@ -204,8 +204,9 @@ func (d *Daemon) forgetAgyStart(id string) {
 // the first message, or agyStartPrompt when there is none. Every start and
 // resume passes agy's one-run settings file that allows agent-net's own MCP
 // tools, so the owner does not approve each of them; trust also trusts the
-// folder. The settings go in a file, not on the command line, because the pane
-// types the command as one line (see agyOwnerSettings). A resume already knows
+// folder. The settings and the prompt stay off the typed line, because the pane
+// types the command as one line that macOS cuts at 1 KB: the settings go in a
+// file (see agyOwnerSettings) and the prompt in the pane's environment file. A resume already knows
 // the ID and runs agy --conversation <id>; it trusts the folder only when its
 // start did (see agyTrusted).
 func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessage, resume, socket, pane string, notify, trust bool) (protocol.StartedSession, error) {
@@ -256,6 +257,9 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 	}
 	plan := protocol.EnterPlan{Argv: args, Dir: r.Path, Host: r.Hostname}
 	if resume == "" {
+		// The prompt is the last argument. The pane takes it from its
+		// environment file: typed, it would cut the line at 1 KB on macOS.
+		plan.VarArgs = []int{len(args) - 1}
 		plan.Env = map[string]string{AgyStartEnv: r.ID}
 	}
 	opened := d.viewPlan(viewKey, r.Project, true, plan)

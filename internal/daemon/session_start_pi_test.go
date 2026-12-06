@@ -167,3 +167,22 @@ func TestSessionStartPiFailureLogsAndRecords(t *testing.T) {
 		t.Fatalf("failure event: %v %v", events, err)
 	}
 }
+
+// A Pi start types its command into a herdr pane, and macOS cuts typed text at
+// 1 KB. Pi gets its first message from the daemon after it starts, so the
+// message must not be on the typed line.
+func TestSessionStartPiFirstMessageIsNotTyped(t *testing.T) {
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "pi")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) { c.HarnessPaths = bins })
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+
+	var r sessionStartTestResult
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "pi", "first_message": trickyFirstMessage()}), &r)
+	cmd := paneCommand(t, log)
+	if len(cmd) >= 1024 || strings.Contains(cmd, "quoted") {
+		t.Fatalf("the Pi pane line carries the first message or is too long (%d bytes): %s", len(cmd), cmd)
+	}
+}

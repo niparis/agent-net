@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -25,9 +26,26 @@ const herdrInstallNote = "Herdr was not found; install: https://herdr.dev/tui/do
 
 var shellEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// herdrArgVar names the shell variable that holds argument i of a pane command
+// (see protocol.EnterPlan.VarArgs).
+func herdrArgVar(i int) string { return fmt.Sprintf("AGENT_NET_ARG_%d", i) }
+
+// varArgTexts is the text of each Argv entry that the pane takes from a variable.
+func varArgTexts(plan protocol.EnterPlan) map[int]string {
+	texts := make(map[int]string, len(plan.VarArgs))
+	for _, i := range plan.VarArgs {
+		if i >= 0 && i < len(plan.Argv) {
+			texts[i] = plan.Argv[i]
+		}
+	}
+	return texts
+}
+
 // herdrEnvironment writes a one-use shell fragment instead of putting private
 // worker credentials in Herdr's command arguments or the pane's input text.
-func herdrEnvironment(env map[string]string) (string, error) {
+// args are plain shell variables, not exported: the command reads them and the
+// program it runs does not inherit them. The file is mode 0600.
+func herdrEnvironment(env map[string]string, args map[int]string) (string, error) {
 	file, err := os.CreateTemp("", "agent-net-herdr-env-*")
 	if err != nil {
 		return "", err
@@ -49,6 +67,14 @@ func herdrEnvironment(env map[string]string) (string, error) {
 	sort.Strings(keys)
 	for _, key := range keys {
 		body.WriteString("export " + key + "=" + shellQuote(env[key]) + "\n")
+	}
+	positions := make([]int, 0, len(args))
+	for i := range args {
+		positions = append(positions, i)
+	}
+	sort.Ints(positions)
+	for _, i := range positions {
+		body.WriteString(herdrArgVar(i) + "=" + shellQuote(args[i]) + "\n")
 	}
 	_, err = file.WriteString(body.String())
 	if closeErr := file.Close(); err == nil {
@@ -131,7 +157,7 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 			return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, pane), plan)
 		}
 	}
-	file, err := herdrEnvironment(plan.Env)
+	file, err := herdrEnvironment(plan.Env, varArgTexts(plan))
 	if err != nil {
 		return protocol.EnterPlan{Host: plan.Host, Note: "Could not prepare herdr environment; check the temporary directory."}
 	}
@@ -179,6 +205,9 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	quoted := make([]string, len(plan.Argv))
 	for i, arg := range plan.Argv {
 		quoted[i] = shellQuote(arg)
+		if slices.Contains(plan.VarArgs, i) {
+			quoted[i] = `"$` + herdrArgVar(i) + `"`
+		}
 	}
 	// The viewer is not exec'd: the shell stays to close the pane when it
 	// exits, so no idle login shell is left in the tab. The INT handler keeps

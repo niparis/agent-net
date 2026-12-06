@@ -121,6 +121,15 @@ the start fails and its Agent choice is released. A start that another machine
 runs passes its first message the same way, and the relay carries the writer so
 that machine can label it.
 
+The prompt is not typed in the pane. The pane gets its command as one typed
+line, and a terminal cuts typed text at about 1 KB (macOS), which would leave
+the shell in an open quote and agy never started. So the daemon writes the
+prompt into the pane's one-use environment file (a temporary file, mode 0600,
+which the pane's shell reads and then removes) as a shell variable that agy does
+not inherit. The typed line passes `-i "$AGENT_NET_ARG_<n>"`. The line stays
+the same length for any message, and agy gets the exact text, with its quotes,
+`$`, backticks and line breaks.
+
 The first time agy runs in a new folder, it asks whether to trust the project.
 A start with `trust: true` from the CTO (or on the owner's verified words), and
 a folder or worktree that agent-net creates, add `trustedWorkspaces` for that
