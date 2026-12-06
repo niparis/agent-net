@@ -47,15 +47,16 @@ function socketPath(): string {
   return join(`/tmp/agent-net-${process.getuid?.() ?? 0}`, "daemon.sock");
 }
 
-// A worker's plugin writes each step it reaches to <session file>.plugin. When
-// the worker's session does not register in time, the daemon reads that file
-// and names the last step, so the owner sees where the plugin got stuck. Each
-// step keeps its last state: a retry changes its line and adds none. A step is
-// written only when its text changes. Outside a worker nothing is written.
+// A worker's plugin writes each step it reaches to the steps file the daemon
+// names in AGENT_NET_WORKER_STEPS_FILE. When the worker's session does not
+// register in time, the daemon reads that file and names the last step, so the
+// owner sees where the plugin got stuck. Each step keeps its last state: a
+// retry changes its line and adds none. A step is written only when its text
+// changes. Outside a worker nothing is written.
 type RecordStep = (step: string, text: string) => void;
 
 // stepRecorder returns the recorder of one plugin instance. It is bound to the
-// session file the instance was started with, so a late step of one instance
+// steps file the instance was started with, so a late step of one instance
 // never lands in another worker's file.
 function stepRecorder(file: string | undefined): RecordStep {
   if (!file) return () => {};
@@ -67,8 +68,8 @@ function stepRecorder(file: string | undefined): RecordStep {
     const body = [...steps.values()].map((s) => `${new Date(s.at).toISOString()} ${s.text}\n`).join("");
     try {
       // Written beside the file and renamed, so the daemon never reads half of it.
-      writeFileSync(`${file}.plugin.tmp`, body);
-      renameSync(`${file}.plugin.tmp`, `${file}.plugin`);
+      writeFileSync(`${file}.tmp`, body);
+      renameSync(`${file}.tmp`, file);
     } catch {
       // Nothing else can carry this. The daemon then finds no steps and says the plugin did not load.
     }
@@ -1205,7 +1206,7 @@ export default {
     const h = hub();
     const me = Symbol("instance");
     const events = new AbortController();
-    const recordStep = stepRecorder(process.env.AGENT_NET_WORKER ? process.env.AGENT_NET_WORKER_SESSION_FILE : undefined);
+    const recordStep = stepRecorder(process.env.AGENT_NET_WORKER ? process.env.AGENT_NET_WORKER_STEPS_FILE : undefined);
 
     // The model of a session that has none in its Session.Info. OpenCode 2.1.4
     // and 2.2.0 leave Session.Info.model empty when the session was created

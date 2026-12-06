@@ -13,10 +13,12 @@ import (
 	"github.com/niparis/agent-net/internal/redact"
 )
 
-// openCodePluginSteps is the file the worker's plugin writes its steps to. The
-// plugin derives the same name from AGENT_NET_WORKER_SESSION_FILE, which is
-// "session" in the worker's folder (internal/daemon/worker_opencode.go).
-const openCodePluginSteps = "session.plugin"
+// openCodePluginSteps is the file the worker's plugin writes its steps to, in
+// the worker's folder. It is in the state folder because the OS sandbox binds
+// that folder writable and the worker's own folder read-only
+// (internal/daemon/ossandbox.go). The daemon passes the full path to the plugin
+// in AGENT_NET_WORKER_STEPS_FILE (internal/daemon/worker_opencode.go).
+const openCodePluginSteps = "state/plugin-steps"
 
 // openCodeNotRegistered is the start error of an OpenCode worker whose session
 // did not register in time. The plugin's steps say how far it got, and the

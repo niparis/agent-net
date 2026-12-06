@@ -93,7 +93,7 @@ func runFakeOpenCode() {
 	dir := fakeHarnessDir(cwd, "XDG_DATA_HOME")
 	rec := fakeOCRecord{Args: os.Args[1:], Cwd: cwd, Pid: os.Getpid(), Env: map[string]string{}}
 	rec.Pgid, _ = syscall.Getpgid(0)
-	for _, k := range []string{"AGENT_NET_CTO", "AGENT_NET_WORKER", "AGENT_NET_WORKER_SESSION_FILE", "AGENT_NET_SOCKET", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_SERVER_PASSWORD", "OPENCODE_CONFIG_CONTENT"} {
+	for _, k := range []string{"AGENT_NET_CTO", "AGENT_NET_WORKER", "AGENT_NET_WORKER_SESSION_FILE", "AGENT_NET_WORKER_STEPS_FILE", "AGENT_NET_SOCKET", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_SERVER_PASSWORD", "OPENCODE_CONFIG_CONTENT"} {
 		rec.Env[k] = os.Getenv(k)
 	}
 	child := exec.Command("sleep", "600")
@@ -184,8 +184,8 @@ func runFakeOpenCode() {
 		}
 		write()
 		if steps := os.Getenv("FAKE_OC_PLUGIN_STEPS"); steps != "" {
-			// The real plugin writes its steps next to the session file.
-			os.WriteFile(os.Getenv("AGENT_NET_WORKER_SESSION_FILE")+".plugin", []byte(steps), 0o600)
+			// The real plugin writes its steps to the file the daemon names.
+			os.WriteFile(os.Getenv("AGENT_NET_WORKER_STEPS_FILE"), []byte(steps), 0o600)
 		}
 		if logText := os.Getenv("FAKE_OC_LOG"); logText != "" {
 			logDir := filepath.Join(os.Getenv("XDG_DATA_HOME"), "opencode", "log")

@@ -16,6 +16,9 @@ import (
 func TestNewOpenCodeServerForgetsTheStepsOfTheOneBefore(t *testing.T) {
 	dir := t.TempDir()
 	steps := filepath.Join(dir, openCodePluginSteps)
+	if err := os.MkdirAll(filepath.Dir(steps), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(steps, []byte("2026-12-06T15:03:19.120Z hello accepted\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -27,6 +30,32 @@ func TestNewOpenCodeServerForgetsTheStepsOfTheOneBefore(t *testing.T) {
 	}
 	if err := forgetOpenCodePluginSteps(dir); err != nil {
 		t.Errorf("a folder with no steps: %v", err)
+	}
+}
+
+// The plugin writes its steps from inside the OS sandbox, where the worker's
+// own folder is read-only. The steps file must sit in a folder the sandbox
+// binds writable. The check uses the sandbox's own bind list, so a folder the
+// sandbox stops binding fails here.
+func TestOpenCodeStepsFileIsInAFolderTheOSSandboxBindsWritable(t *testing.T) {
+	state := seededStateDir(t)
+	d, err := New(Config{StateDir: state, SocketPath: filepath.Join(shortDir(t), "d.sock"), WorkerGoCache: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.st.close() })
+	w := &worker{id: "w_stepsbind", harness: "opencode", project: "shop", path: t.TempDir(), permissions: protocol.WorkersSandboxed,
+		osSandbox: osSandboxName, ready: make(chan struct{}), startedAt: time.Now()}
+	policy, _, err := d.osSandboxPrepare(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := filepath.Join(state, "workers", w.id, openCodePluginSteps)
+	// The steps file is not written yet, so its folder is resolved and the
+	// file name is added back.
+	got := filepath.Join(resolved(filepath.Dir(steps)), filepath.Base(steps))
+	if !underAny(got, policy.Writable) {
+		t.Errorf("the steps file %s is not in a folder the OS sandbox binds writable: %q", steps, policy.Writable)
 	}
 }
 

@@ -290,6 +290,11 @@ func (d *Daemon) serveOpenCode(ctx context.Context, w *worker) (opencodeAPI, err
 		return nil, err
 	}
 	data, state := filepath.Join(dir, "data"), filepath.Join(dir, "state")
+	// The plugin writes its steps into the state folder, so it must exist before
+	// OpenCode starts, sandboxed or not.
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		return nil, err
+	}
 	if err := copyOpenCodeAuth(ctx, bin, data, state); err != nil {
 		return nil, err
 	}
@@ -300,6 +305,7 @@ func (d *Daemon) serveOpenCode(ctx context.Context, w *worker) (opencodeAPI, err
 		"OPENCODE_SERVER_PASSWORD":      password,
 		"AGENT_NET_WORKER":              w.id,
 		"AGENT_NET_WORKER_SESSION_FILE": filepath.Join(dir, "session"),
+		"AGENT_NET_WORKER_STEPS_FILE":   filepath.Join(dir, openCodePluginSteps),
 		"AGENT_NET_SOCKET":              d.cfg.SocketPath,
 		"XDG_STATE_HOME":                state,
 	}
