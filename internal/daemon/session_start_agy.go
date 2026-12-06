@@ -2,9 +2,9 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -25,17 +25,21 @@ const agyPaneCheckEvery = 5 * time.Second
 // shows up costs few herdr calls.
 const agyResumeCheckFirst = 200 * time.Millisecond
 
-// agyWaitsForPromptNote is the note of a start without a first message. agy
-// creates the conversation with its first prompt, so nothing shows until then.
-const agyWaitsForPromptNote = "agy creates its conversation with its first prompt, so the session shows up once you send one. In a new folder agy first asks whether to trust the project; answer it in the pane."
+// agyStartPrompt is the prompt of a start with no first message. agy creates
+// its conversation only with a first prompt, so agent-net gives it one, marked
+// as its own, and the session comes online without anyone typing in the pane.
+const agyStartPrompt = "[agent-net] agent-net started this session. No task is set yet. Wait for a message and do nothing until one arrives."
 
-var (
-	// errAgyPaneClosed says the pane closed before its conversation started.
-	errAgyPaneClosed = errors.New("the Antigravity pane closed before its conversation started")
-	// errAgyPaneClosedBeforePrompt is the failure of a start that waited for its
-	// first prompt and whose pane closed without one.
-	errAgyPaneClosedBeforePrompt = errors.New("the Antigravity pane closed before its first prompt, so agy created no conversation; start it again to try once more")
-)
+// errAgyPaneClosed says the pane closed before its conversation started.
+var errAgyPaneClosed = errors.New("the Antigravity pane closed before its conversation started")
+
+// agyTrustSettings is the one-run setting that trusts dir for agy, so agy does
+// not ask about the folder. agy keeps it for this run only: nothing is written
+// to its configuration, and there is nothing to undo.
+func agyTrustSettings(dir string) string {
+	b, _ := json.Marshal(map[string][]string{"trustedWorkspaces": {dir}})
+	return string(b)
+}
 
 // agyStartWait is a start whose conversation ID agy creates. The first
 // SessionStart hook from the pane the daemon opened claims that conversation.
@@ -105,18 +109,18 @@ func (d *Daemon) forgetAgyStart(id string) {
 
 // launchOwnerAgy starts or resumes an Antigravity session in a pane of
 // agent-net's herdr. agy has no attach client and creates the conversation ID
-// itself. A start with a first message passes it as agy's -i prompt, so agy
-// creates the conversation with it. A start without one is answered as started
-// and waits in its pane for the first prompt. A resume already knows the ID and
+// itself, with a first prompt, so a start always passes one as agy's -i prompt:
+// the first message, or agyStartPrompt when there is none. trust adds agy's
+// one-run setting that trusts the folder. A resume already knows the ID and
 // runs agy --conversation <id>.
-func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessage, resume, socket, pane string, notify bool) (protocol.StartedSession, error) {
+func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessage, resume, socket, pane string, notify, trust bool) (protocol.StartedSession, error) {
 	bin, err := d.harnessBinary("agy")
 	if err != nil {
 		return protocol.StartedSession{}, err
 	}
 	var args []string
-	prompt := ""
 	if resume == "" {
+		prompt := agyStartPrompt
 		if first.Text != "" {
 			if prompt, err = d.agyFirstPrompt(first); err != nil {
 				return protocol.StartedSession{}, err
@@ -131,9 +135,10 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 			}
 			args = append(args, modelArgs...)
 		}
-		if prompt != "" {
-			args = append(args, "-i", prompt)
+		if trust {
+			args = append(args, "--settings", agyTrustSettings(r.Path))
 		}
+		args = append(args, "-i", prompt)
 	} else {
 		r.NativeID = resume
 		args = []string{bin, "--conversation", resume}
@@ -158,9 +163,6 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 		d.forgetAgyStart(r.ID)
 		return protocol.StartedSession{}, fmt.Errorf("cannot start Antigravity in herdr on %s: its pane is not known", d.hostName())
 	}
-	if resume == "" && prompt == "" {
-		opened.Note = strings.TrimSpace(opened.Note + " " + agyWaitsForPromptNote)
-	}
 	r.EnterPlan = &opened
 	d.mu.Lock()
 	if d.startedSessions == nil {
@@ -172,10 +174,6 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 	d.wg.Add(1)
 	go func(r protocol.StartedSession) {
 		defer d.wg.Done()
-		if resume == "" && prompt == "" {
-			d.watchAgyFirstPrompt(r, hosted, notify)
-			return
-		}
 		if resume == "" {
 			defer d.forgetAgyStart(r.ID)
 		}
@@ -184,8 +182,7 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 	return r, nil
 }
 
-// finishAgyStart waits for the conversation of a start with a first message,
-// or for a resume, then reports the start started or failed.
+// finishAgyStart waits for the conversation of a start, or for a resume, then reports the start started or failed.
 func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPane, resume string, notify bool) {
 	cctx, cancel := context.WithTimeout(d.ctoCtx, d.workerSettings("").StartTimeout)
 	defer cancel()
@@ -221,41 +218,6 @@ func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPan
 	if r.Status == "started" && notify {
 		d.notifySessionStart(r)
 	}
-}
-
-// watchAgyFirstPrompt answers a start without a first message as started. It
-// then waits in the pane for the first prompt, which names the conversation, and
-// binds the start to it. The start fails if the pane closes first, because agy
-// has exited and no conversation will come from it. A daemon stop ends the wait
-// without a result.
-func (d *Daemon) watchAgyFirstPrompt(r protocol.StartedSession, hosted herdrOpenedPane, notify bool) {
-	defer d.forgetAgyStart(r.ID)
-	r.Status = "started"
-	d.mu.Lock()
-	d.startedSessions[r.ID] = r
-	d.mu.Unlock()
-	if notify {
-		d.notifySessionStart(r)
-	}
-	native, err := d.waitAgyClaim(d.ctoCtx, r.ID, hosted)
-	if err == nil {
-		err = d.bindAgyClaim(d.ctoCtx, &r, native)
-	}
-	if errors.Is(err, context.Canceled) {
-		return
-	}
-	if errors.Is(err, errAgyPaneClosed) {
-		err = errAgyPaneClosedBeforePrompt
-	}
-	if err != nil {
-		r.Status, r.Error = "failed", err.Error()
-		d.releaseRepoStart(r)
-		d.failStartAgent(r)
-		d.startFailed(r, notify)
-	}
-	d.mu.Lock()
-	d.startedSessions[r.ID] = r
-	d.mu.Unlock()
 }
 
 // waitAgyClaim waits until the SessionStart hook of the pane names the
@@ -387,19 +349,22 @@ func (d *Daemon) agyStartTail(ctx context.Context, r *protocol.StartedSession) e
 // agy records a prompt on its command line as typed by the user, so a message
 // the owner did not write names its writer first. The owner's own words go
 // through as they are. Nothing is sent here, so the writer need not be a session
-// of this machine; a writer agent-net does not know is refused, as before.
+// of this machine: a relayed start names it in Writer. A message with no known
+// writer is refused.
 func (d *Daemon) agyFirstPrompt(m startFirstMessage) (string, error) {
 	if m.ByOwner {
 		return m.Text, nil
 	}
-	if m.From == "" {
+	writer := firstNonEmpty(m.From, m.Writer)
+	if writer == "" {
 		return "", errors.New("the first message was not started: agent-net does not know who wrote it, and only the owner's own words go out as the owner")
 	}
 	name, harness := "", ""
-	if ls := d.sessionByID(m.From); ls != nil {
+	if ls := d.sessionByID(writer); ls != nil {
 		name, harness = ls.info.Name, ls.info.Harness
 	}
-	return agyWriterLabel(m.From, name, harness, m.From == d.ctoSessionID()) + "\n\n" + m.Text, nil
+	cto := m.WriterCTO || writer == d.ctoSessionID()
+	return agyWriterLabel(cleanLine(writer), name, harness, cto) + "\n\n" + m.Text, nil
 }
 
 // agyWriterLabel says who wrote a first message that the owner did not write.

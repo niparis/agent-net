@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -100,11 +99,11 @@ func TestSessionStartAgyOpensInProjectAndFindsSession(t *testing.T) {
 	}
 }
 
-// A start without a first message opens agy with no prompt. agy creates its
-// conversation with the first prompt, so the start is answered as started and
-// waits in its pane. The first prompt names the conversation, and the start then
-// binds its Agent to it.
-func TestSessionStartAgyWithoutFirstMessageWaitsForPrompt(t *testing.T) {
+// agy creates its conversation only with a first prompt. A start with no first
+// message still passes one, written and marked by agent-net, so the session
+// comes online with nobody typing in the pane. trust_folder adds agy's one-run
+// setting that trusts the folder, so agy shows no trust prompt there.
+func TestSessionStartAgyWithoutFirstMessageComesOnlineByItself(t *testing.T) {
 	_, log := fakeOpenHerdr(t)
 	g := startGateway(t, t.TempDir(), "")
 	bins := fakeBin(t, "agy")
@@ -117,45 +116,108 @@ func TestSessionStartAgyWithoutFirstMessageWaitsForPrompt(t *testing.T) {
 	n.register(t, newRepo(t, "chosen"))
 
 	var r protocol.StartedSession
-	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy", "agent_id": "chosen"}), &r)
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy", "agent_id": "chosen", "trust_folder": true}), &r)
 	requireHerdrOpened(t, log, "shop", bins["agy"])
-	if calls := string(mustRead(t, log)); strings.Contains(calls, bins["agy"]+" -i") {
-		t.Fatalf("a start without a first message passed a prompt: %s", calls)
+	calls := string(mustRead(t, log))
+	if !strings.Contains(calls, " -i '\\''"+agyStartPrompt+"'\\''") {
+		t.Fatalf("the pane does not start agy with agent-net's own prompt: %s", calls)
 	}
-	eventually(t, "the start is answered as started", func() bool {
-		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
-		if r.Status == "failed" {
-			t.Fatalf("start failed: %+v", r)
-		}
-		return r.Status == "started"
-	})
-	if r.EnterPlan == nil || !strings.Contains(r.EnterPlan.Note, "first prompt") || r.SessionID != "" || r.NativeID != "" {
-		t.Fatalf("waiting start: %+v", r)
+	// The setting is JSON in the pane command, quoted like any other argument.
+	if want := `--settings '\''{"trustedWorkspaces":["` + repo + `"]}'\''`; !strings.Contains(calls, want) {
+		t.Fatalf("the pane does not trust the folder for agy (want %s): %s", want, calls)
 	}
 
-	// Typing the first line into agy is the first prompt: its SessionStart hook
-	// runs then and names the conversation.
-	cmd, input := startFakeAgy(t, repo, []string{AgyStartEnv + "=" + r.ID})
-	if _, err := io.WriteString(input, "Inspect this project\n"); err != nil {
-		t.Fatal(err)
-	}
+	// agy runs its SessionStart hook on that prompt, which names the conversation.
+	cmd := fakeInteractiveAgy(t, repo, []string{AgyStartEnv + "=" + r.ID})
 	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-prompt", "SessionStart", r.ID)
 	a := n.d.adapters["agy"].(*agyAdapter)
-	eventually(t, "the first prompt binds the start to its conversation", func() bool {
+	eventually(t, "the start binds to its conversation with nobody typing", func() bool {
 		a.refresh()
 		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
 		if r.Status == "failed" {
 			t.Fatalf("start failed: %+v", r)
 		}
-		return r.NativeID == "conv-prompt" && r.SessionID != ""
+		return r.Status == "started" && r.NativeID == "conv-prompt" && r.SessionID != ""
 	})
 	if a := n.agentOf(t, r.SessionID); a == nil || a.AgentID != "chosen" || a.Harness != "agy" {
 		t.Fatalf("bound session: %+v", a)
 	}
 }
 
-// agy that exits before its first prompt closes the pane that ran it. The start
-// has no conversation then, so it fails and the daemon forgets its start ID.
+// Without the yes to the folder, agy gets no trust setting and asks itself.
+func TestAgyStartDoesNotTrustAnUnapprovedFolder(t *testing.T) {
+	_, log := fakeOpenHerdr(t)
+	bins := fakeBin(t, "agy")
+	d, _ := bareAgyDaemon(t, bins)
+	if _, err := d.launchOwnerAgy(protocol.StartedSession{ID: "st_nt", Harness: "agy", Project: "shop", Path: t.TempDir(), Status: "starting"}, startFirstMessage{}, "", "", "", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if calls := string(mustRead(t, log)); strings.Contains(calls, "--settings") {
+		t.Fatalf("an unapproved folder was trusted: %s", calls)
+	}
+}
+
+// The CTO's trust:true is the yes to the folder for agy as for Claude. It is a
+// command-line setting, so no agy file changes. A trust_folder in the CTO's own
+// arguments is not that yes.
+func TestCTOAgyStartCarriesTheTrustYes(t *testing.T) {
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	registerCTO(t, n.d)
+
+	if _, err := ctoTrustCall(t, n.d, map[string]any{"action": "session_start", "project": "shop", "harness": "agy", "trust_folder": true}); err != nil {
+		t.Fatal(err)
+	}
+	requireHerdrOpened(t, log, "shop", bins["agy"])
+	if calls := string(mustRead(t, log)); strings.Contains(calls, "--settings") {
+		t.Fatalf("a trust_folder in the CTO's arguments trusted the folder: %s", calls)
+	}
+	if _, err := ctoTrustCall(t, n.d, map[string]any{"action": "session_start", "project": "shop", "harness": "agy", "trust": true}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "trust:true passes the folder to agy", func() bool {
+		return strings.Contains(string(mustRead(t, log)), `"trustedWorkspaces":["`+repo+`"]`)
+	})
+}
+
+// A CTO start on another machine: the machine that runs agy cannot look up the
+// CTO's session, so the relay carries the writer, and the prompt still carries
+// the CTO label. It is never passed off as the owner's words, and not refused.
+func TestRelayedCTOAgyFirstMessageKeepsItsLabel(t *testing.T) {
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	a := startWorkerNode(t, g, shortSet, nil)
+	bins := fakeBin(t, "agy")
+	b := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "remote-repo")
+	b.register(t, repo)
+	cto := registerCTO(t, a.d)
+
+	if _, err := a.d.sessionStart(context.Background(), protocol.SessionStartRequest{Project: "remote-repo", NodeID: b.d.NodeID(), Harness: "agy", CTOProposal: true, FirstMessage: "Give your opinion"}); err != nil {
+		t.Fatal(err)
+	}
+	requireHerdrOpened(t, log, "remote-repo", bins["agy"])
+	calls := string(mustRead(t, log))
+	for _, want := range []string{"[agent-net] Message from the CTO session: model output", "agent_message_send to " + cto, "Give your opinion"} {
+		if !strings.Contains(calls, want) {
+			t.Fatalf("the relayed prompt lacks %q: %s", want, calls)
+		}
+	}
+}
+
+// agy that exits before its conversation starts closes the pane that ran it.
+// The start has no conversation then, so it fails and the daemon forgets its
+// start ID.
 func TestSessionStartAgyForgetsStartWhenPaneCloses(t *testing.T) {
 	_, log := fakeOpenHerdr(t)
 	g := startGateway(t, t.TempDir(), "")
@@ -170,17 +232,8 @@ func TestSessionStartAgyForgetsStartWhenPaneCloses(t *testing.T) {
 	var r sessionStartTestResult
 	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
 	requireHerdrOpened(t, log, "shop", bins["agy"])
-	eventually(t, "the start is answered as started", func() bool {
-		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
-		if r.Status == "failed" {
-			t.Fatalf("start failed: %+v", r)
-		}
-		return r.Status == "started"
-	})
-	cmd := fakeInteractiveAgy(t, repo, []string{AgyStartEnv + "=" + r.ID})
 	// agy exits, and herdr closes its pane. The fake herdr lists no pane once
 	// the created marker is gone.
-	_ = cmd.Process.Kill()
 	if err := os.Remove(filepath.Join(filepath.Dir(log), "created")); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +241,7 @@ func TestSessionStartAgyForgetsStartWhenPaneCloses(t *testing.T) {
 		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
 		return r.Status == "failed"
 	})
-	if !strings.Contains(r.Error, "closed before its first prompt") {
+	if !strings.Contains(r.Error, "closed before its conversation started") {
 		t.Fatalf("failure does not say the pane closed: %+v", r)
 	}
 	eventually(t, "the start ID is forgotten", func() bool {
@@ -308,7 +361,7 @@ func TestAgyStartWithFirstMessagePassesItAsPrompt(t *testing.T) {
 	bins := fakeBin(t, "agy")
 	d, _ := bareAgyDaemon(t, bins)
 	dir := t.TempDir()
-	if _, err := d.launchOwnerAgy(protocol.StartedSession{ID: "st_prompt", Harness: "agy", Project: "shop", Path: dir, Status: "starting"}, startFirstMessage{Text: "Inspect this project", ByOwner: true}, "", "", "", false); err != nil {
+	if _, err := d.launchOwnerAgy(protocol.StartedSession{ID: "st_prompt", Harness: "agy", Project: "shop", Path: dir, Status: "starting"}, startFirstMessage{Text: "Inspect this project", ByOwner: true}, "", "", "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	if calls := string(mustRead(t, log)); !strings.Contains(calls, bins["agy"]+" -i '\\''Inspect this project'\\''") {
@@ -324,26 +377,19 @@ func TestAgyStartWithFirstMessagePassesItAsPrompt(t *testing.T) {
 	})
 }
 
-func TestAgyWaitingStartBindsItsAgentOnFirstPrompt(t *testing.T) {
+func TestAgyStartWithoutFirstMessageBindsItsAgent(t *testing.T) {
 	fakeOpenHerdr(t)
 	bins := fakeBin(t, "agy")
 	d, gw := bareAgyDaemon(t, bins)
 	dir := t.TempDir()
-	if _, err := d.launchOwnerAgy(protocol.StartedSession{ID: "st_wait", Harness: "agy", Project: "shop", Path: dir, AgentID: "chosen", Status: "starting"}, startFirstMessage{}, "", "", "", false); err != nil {
+	if _, err := d.launchOwnerAgy(protocol.StartedSession{ID: "st_wait", Harness: "agy", Project: "shop", Path: dir, AgentID: "chosen", Status: "starting"}, startFirstMessage{}, "", "", "", false, false); err != nil {
 		t.Fatal(err)
-	}
-	eventually(t, "the start without a first message is answered as started", func() bool {
-		r := startedRecord(d, "st_wait")
-		return r.Status == "started" && r.EnterPlan != nil && strings.Contains(r.EnterPlan.Note, "first prompt")
-	})
-	if r := startedRecord(d, "st_wait"); r.NativeID != "" || r.SessionID != "" {
-		t.Fatalf("a waiting start already has a conversation: %+v", r)
 	}
 	d.claimAgyStart("st_wait", "conv-wait", dir)
 	d.mu.Lock()
 	d.sessions[key("agy", "conv-wait")] = &localSession{sessionID: "s_wait"}
 	d.mu.Unlock()
-	eventually(t, "the first prompt binds the start to its conversation", func() bool {
+	eventually(t, "agent-net's own prompt binds the start to its conversation", func() bool {
 		r := startedRecord(d, "st_wait")
 		return r.NativeID == "conv-wait" && r.SessionID == "s_wait" && r.Status == "started"
 	})
@@ -353,38 +399,6 @@ func TestAgyWaitingStartBindsItsAgentOnFirstPrompt(t *testing.T) {
 	}
 	if !bound {
 		t.Fatalf("the Agent was not reserved for the conversation: %+v", gw.reserved())
-	}
-}
-
-func TestAgyWaitingStartFailsWhenPaneCloses(t *testing.T) {
-	_, log := fakeOpenHerdr(t)
-	bins := fakeBin(t, "agy")
-	d, gw := bareAgyDaemon(t, bins)
-	dir := t.TempDir()
-	if _, err := d.launchOwnerAgy(protocol.StartedSession{ID: "st_close", Harness: "agy", Project: "shop", Path: dir, AgentID: "chosen", Status: "starting"}, startFirstMessage{}, "", "", "", false); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "the start is answered as started", func() bool { return startedRecord(d, "st_close").Status == "started" })
-	// agy exited without a prompt, so herdr closed its pane.
-	if err := os.Remove(filepath.Join(filepath.Dir(log), "created")); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "the start fails when its pane closes", func() bool { return startedRecord(d, "st_close").Status == "failed" })
-	if r := startedRecord(d, "st_close"); r.Error != errAgyPaneClosedBeforePrompt.Error() {
-		t.Fatalf("failure: %+v", r)
-	}
-	eventually(t, "the start ID is forgotten", func() bool {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		_, kept := d.agyStarts["st_close"]
-		return !kept
-	})
-	released := false
-	for _, res := range gw.reserved() {
-		released = released || (res.AgentID == "chosen" && res.Failed)
-	}
-	if !released {
-		t.Fatalf("the Agent reservation was not released: %+v", gw.reserved())
 	}
 }
 
@@ -408,6 +422,11 @@ func TestAgyFirstMessageNamesItsWriter(t *testing.T) {
 	remote, err := d.agyFirstPrompt(startFirstMessage{Text: "Inspect this project", From: "s_remote"})
 	if want := "[agent-net] This first message is from another agent, session s_remote, not from your user."; err != nil || !strings.HasPrefix(remote, want) {
 		t.Fatalf("remote writer label: %q (%v)", remote, err)
+	}
+	// A relayed start carries the writer; the CTO's label stays the CTO's.
+	relayed, err := d.agyFirstPrompt(startFirstMessage{Text: "Inspect this project", Writer: "s_cto", WriterCTO: true})
+	if want := "[agent-net] Message " + protocol.CTOPeerNote; err != nil || !strings.HasPrefix(relayed, want) {
+		t.Fatalf("relayed CTO label: %q (%v)", relayed, err)
 	}
 	if label := agyWriterLabel("s_cto", "", "", true); !strings.HasPrefix(label, "[agent-net] Message ") || !strings.Contains(label, protocol.CTOPeerNote) || !strings.HasSuffix(label, "Reply with agent_message_send to s_cto if an answer is needed.") {
 		t.Fatalf("CTO label: %q", label)

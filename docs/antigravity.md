@@ -106,21 +106,28 @@ conversation ID itself, and the SessionStart hook of that pane names it. The
 session is then discovered like any other, and an Agent or lead role asked for
 in the start is bound to that conversation.
 
-A start with a first message passes it to agy as the `-i` prompt, so agy runs
-it at once. This prompt is not an agent-net message, so it is not in the
-message history. When the owner did not write the text, it begins with a line
-that names the writer and says it is not from the owner. The owner's own words
-go through unchanged. A writer agent-net does not know is refused. If the
-SessionStart hook does not name the conversation within the start timeout, the
-start fails. A start that another machine runs passes its first message the
-same way.
+agy creates its conversation only with a first prompt, so every start passes
+one as the `-i` prompt, and agy runs it at once. This prompt is not an
+agent-net message, so it is not in the message history. A start with a first
+message passes that text. When the owner did not write the text, it begins with
+a line that names the writer and says it is not from the owner (for the CTO,
+the label of a message from the CTO). The owner's own words go through
+unchanged. A writer agent-net does not know is refused. A start with no first
+message passes a short prompt that agent-net writes and marks as its own: it
+says agent-net started the session and that agy should wait for a message. So a
+start comes online with nobody typing in the pane. If the SessionStart hook does
+not name the conversation within the start timeout, or the pane closes first,
+the start fails and its Agent choice is released. A start that another machine
+runs passes its first message the same way, and the relay carries the writer so
+that machine can label it.
 
-A start without a first message is answered as started, and its note says so.
-It waits in the pane. agy creates the conversation with its first prompt, so
-the session shows up in Sessions after the owner sends one. The first time agy
-runs in a new folder, it asks whether to trust the project, and nothing runs
-until that is answered in the pane. If the pane closes before a first prompt,
-the start fails and its Agent choice is released.
+The first time agy runs in a new folder, it asks whether to trust the project.
+A start with `trust: true` from the CTO (or on the owner's verified words), and
+a folder or worktree that agent-net creates, pass agy the one-run setting
+`--settings '{"trustedWorkspaces":["<folder>"]}'`, so agy does not ask. The
+setting lives only on that command line: agent-net writes nothing to agy's
+configuration, so there is nothing to undo. A start without that yes leaves the
+question to agy, and the owner answers it in the pane.
 
 A resume runs `agy --conversation <id>` in the project folder the same way.
 agy sends no hook on a resume until its first prompt, so agent-net looks for

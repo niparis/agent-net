@@ -20,10 +20,16 @@ type startFirstMessage struct {
 	// From is the session that wrote Text when the owner did not. Empty means
 	// agent-net does not know, as for a start relayed by an older machine.
 	From string
+	// Writer and WriterCTO say who wrote Text for a prompt that only names its
+	// writer (agy -i). A relayed start carries them, because From does not
+	// cross the wire.
+	Writer    string
+	WriterCTO bool
 }
 
 func firstMessageOf(p protocol.SessionStartRequest) startFirstMessage {
-	return startFirstMessage{Text: p.FirstMessage, ByOwner: p.FirstMessageByOwner, From: p.FirstMessageFrom}
+	return startFirstMessage{Text: p.FirstMessage, ByOwner: p.FirstMessageByOwner, From: p.FirstMessageFrom,
+		Writer: p.FirstMessageWriter, WriterCTO: p.FirstMessageWriterCTO}
 }
 
 // firstMessageIsPrompt says the start passes its first message to the harness
