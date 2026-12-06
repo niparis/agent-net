@@ -38,6 +38,9 @@ func (d *Daemon) onMCPFrame(ctx context.Context, l *link, h protocol.Header, raw
 	case "mcp.sync":
 		var p protocol.MCPSync
 		if err = json.Unmarshal(raw, &p); err == nil {
+			if d.cfg.testMCPSync != nil {
+				d.cfg.testMCPSync(p.Servers)
+			}
 			d.mcp.reconcile(p.Servers)
 		}
 		// A node hears mcp.sync after every reconnect and whenever the servers
