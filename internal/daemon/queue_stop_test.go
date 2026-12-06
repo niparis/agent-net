@@ -120,7 +120,7 @@ func TestStopDuringALaunchIsReportedAsARestartNotAMissingPlugin(t *testing.T) {
 	if !strings.Contains(reason, "daemon restart") {
 		t.Errorf("reason does not say a restart interrupted the start: %q", reason)
 	}
-	for _, wrong := range []string{"plugin did not register", "live opencode model lookup"} {
+	for _, wrong := range []string{"plugin did not register", "plugin did not load", "live opencode model lookup"} {
 		if strings.Contains(reason, wrong) {
 			t.Errorf("reason sends the caller to reinstall: %q", reason)
 		}

@@ -1026,10 +1026,13 @@ func TestWorkerStartFailures(t *testing.T) {
 		name string
 		env  string
 		want string
+		// hint is the setup advice the start error keeps when the plugin never
+		// loaded, so the owner knows what to run. Other failures do not get it.
+		hint string
 	}{
-		{"the plugin is not installed", "FAKE_OC_NOPLUGIN", "agent-net plugin did not register"},
-		{"opencode exits at once", "FAKE_OC_EXIT", "exited at start"},
-		{"the plugin registers another session", "FAKE_OC_WRONG_SESSION", "register"},
+		{"the plugin is not installed", "FAKE_OC_NOPLUGIN", "agent-net plugin did not load in the worker", "agent-net setup"},
+		{"opencode exits at once", "FAKE_OC_EXIT", "exited at start", ""},
+		{"the plugin registers another session", "FAKE_OC_WRONG_SESSION", "register", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1046,6 +1049,9 @@ func TestWorkerStartFailures(t *testing.T) {
 			_, err := w.start(protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("error %v, want %q", err, c.want)
+			}
+			if c.hint != "" && !strings.Contains(err.Error(), c.hint) {
+				t.Errorf("error %v, want the setup hint %q", err, c.hint)
 			}
 			// Nothing is left running or stored.
 			if w.d.workerCount() != 0 {
