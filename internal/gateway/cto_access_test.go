@@ -225,3 +225,60 @@ func TestCTOTeamCreationUndoCanBeUndone(t *testing.T) {
 		t.Fatalf("redo: %+v %v", teams, err)
 	}
 }
+
+// A lead-level agent starts a request to the CTO, the CTO answers inside it,
+// and the agent replies to that answer. The root is the agent's own request,
+// so only the parent shows the CTO wrote in the thread.
+func TestCTOAnswerInCallerThreadCanBeReplied(t *testing.T) {
+	t.Parallel()
+	s, _, cto, alice, _ := ctoLeadFixture(t)
+	setAgentFor(t, s, alice, "lead-agent")
+	grantLeadLevel(t, s, "lead-agent", "owner")
+
+	root, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "May I use your tool?", Type: protocol.TypeRequest})
+	if err != nil {
+		t.Fatalf("lead-level request refused: %v", err)
+	}
+	answer, _, err := s.StoreMessage(protocol.MsgSend{Sender: cto, Recipient: alice, Body: "Yes, use it.", ParentID: root.ID, FromCTO: true})
+	if err != nil {
+		t.Fatalf("CTO answer refused: %v", err)
+	}
+	reply, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "Thanks, done.", ParentID: answer.ID})
+	if err != nil {
+		t.Fatalf("reply to the CTO answer refused: %v", err)
+	}
+	stored, ok, err := s.Message(reply.ID)
+	if err != nil || !ok || stored.ParentID != answer.ID || stored.To != cto {
+		t.Fatalf("reply not stored: %+v %v %v", stored, ok, err)
+	}
+}
+
+// Neither reply is in a thread the CTO wrote, so both stay refused and
+// nothing from the lead reaches the CTO.
+func TestCTOReplyOutsideCTOThreadStaysRefused(t *testing.T) {
+	t.Parallel()
+	s, _, cto, alice, bob := ctoLeadFixture(t)
+	setAgentFor(t, s, alice, "lead-agent")
+	grantLeadLevel(t, s, "lead-agent", "owner")
+
+	root, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: bob, Body: "question for bob", Type: protocol.TypeRequest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobReply, _, err := s.StoreMessage(protocol.MsgSend{Sender: bob, Recipient: alice, Body: "answer from bob", ParentID: root.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, reply := range map[string]protocol.MsgSend{
+		"in the thread":  {Sender: alice, Recipient: cto, Body: "reply in bob's thread", ConversationID: root.ConversationID},
+		"to bob's reply": {Sender: alice, Recipient: cto, Body: "reply to bob", ParentID: bobReply.ID},
+	} {
+		if _, _, err := s.StoreMessage(reply); err == nil {
+			t.Errorf("%s: reply to the CTO accepted", name)
+		}
+	}
+	var stored int
+	if err = s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE sender=? AND recipient=?`, alice, cto).Scan(&stored); err != nil || stored != 0 {
+		t.Fatalf("refused replies were stored: %d %v", stored, err)
+	}
+}
