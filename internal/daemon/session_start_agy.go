@@ -33,11 +33,21 @@ const agyStartPrompt = "[agent-net] agent-net started this session. No task is s
 // errAgyPaneClosed says the pane closed before its conversation started.
 var errAgyPaneClosed = errors.New("the Antigravity pane closed before its conversation started")
 
-// agyTrustSettings is the one-run setting that trusts dir for agy, so agy does
-// not ask about the folder. agy keeps it for this run only: nothing is written
-// to its configuration, and there is nothing to undo.
-func agyTrustSettings(dir string) string {
-	b, _ := json.Marshal(map[string][]string{"trustedWorkspaces": {dir}})
+// agyOwnerSettings is the one-run --settings of an owner agy start or resume.
+// It always allows agent-net's own MCP tools, so a session agent-net runs does
+// not ask before each of them. It names no other server and no command, so it
+// adds no permission for shell commands or foreign tools. dir is trusted when
+// it is not empty. Nothing is written to agy's configuration, so there is
+// nothing to undo.
+func agyOwnerSettings(dir string) string {
+	s := struct {
+		Permissions       map[string][]string `json:"permissions"`
+		TrustedWorkspaces []string            `json:"trustedWorkspaces,omitempty"`
+	}{Permissions: map[string][]string{"allow": {agyAgentNetMCPAllow}}}
+	if dir != "" {
+		s.TrustedWorkspaces = []string{dir}
+	}
+	b, _ := json.Marshal(s)
 	return string(b)
 }
 
@@ -110,15 +120,21 @@ func (d *Daemon) forgetAgyStart(id string) {
 // launchOwnerAgy starts or resumes an Antigravity session in a pane of
 // agent-net's herdr. agy has no attach client and creates the conversation ID
 // itself, with a first prompt, so a start always passes one as agy's -i prompt:
-// the first message, or agyStartPrompt when there is none. trust adds agy's
-// one-run setting that trusts the folder. A resume already knows the ID and
-// runs agy --conversation <id>; it passes the setting only when its start
-// trusted the folder (see agyTrusted).
+// the first message, or agyStartPrompt when there is none. Every start and
+// resume passes agy's one-run setting that allows agent-net's own MCP tools, so
+// the owner does not approve each of them; trust also trusts the folder. A
+// resume already knows the ID and runs agy --conversation <id>; it trusts the
+// folder only when its start did (see agyTrusted).
 func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessage, resume, socket, pane string, notify, trust bool) (protocol.StartedSession, error) {
 	bin, err := d.harnessBinary("agy")
 	if err != nil {
 		return protocol.StartedSession{}, err
 	}
+	trustDir := ""
+	if trust {
+		trustDir = r.Path
+	}
+	settings := agyOwnerSettings(trustDir)
 	var args []string
 	if resume == "" {
 		prompt := agyStartPrompt
@@ -136,17 +152,11 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 			}
 			args = append(args, modelArgs...)
 		}
-		if trust {
-			args = append(args, "--settings", agyTrustSettings(r.Path))
-		}
+		args = append(args, "--settings", settings)
 		args = append(args, "-i", prompt)
 	} else {
 		r.NativeID = resume
-		args = []string{bin}
-		if trust {
-			args = append(args, "--settings", agyTrustSettings(r.Path))
-		}
-		args = append(args, "--conversation", resume)
+		args = []string{bin, "--settings", settings, "--conversation", resume}
 	}
 	viewKey := "agy:" + firstNonEmpty(resume, r.ID)
 	if resume == "" {

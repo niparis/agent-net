@@ -33,7 +33,11 @@ import (
 // bypass.
 type agyLauncher struct{}
 
-const agyWorkerPermissions = `"permissions":{"allow":["command(*)","mcp(agent-net_agent-net/*)"]}`
+// agyAgentNetMCPAllow is the allow rule for agent-net's own MCP tools. Workers
+// also allow shell commands; owner sessions only get this rule.
+const agyAgentNetMCPAllow = "mcp(agent-net_agent-net/*)"
+
+const agyWorkerPermissions = `"permissions":{"allow":["command(*)","` + agyAgentNetMCPAllow + `"]}`
 
 const agyWorkerSettings = `{` + agyWorkerPermissions + `}`
 
