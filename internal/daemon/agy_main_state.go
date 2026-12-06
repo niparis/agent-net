@@ -151,3 +151,47 @@ func (a *agyAdapter) saveAgyMains(events map[string]antigravityEvent, registered
 		a.saved[id] = r
 	}
 }
+
+// agyTypedSchema keeps each message agent-net typed into an idle agy pane
+// until a hook of that conversation shows the turn it started. The gateway
+// still holds such a message as dispatched and sends it again after a daemon
+// restart; this row stops the new daemon from typing it a second time.
+const agyTypedSchema = `CREATE TABLE IF NOT EXISTS agy_typed (
+	message_id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, at INTEGER NOT NULL)`
+
+// agyTypedRow is one typed message that no hook has confirmed yet.
+type agyTypedRow struct {
+	MessageID      string
+	ConversationID string
+	At             time.Time
+}
+
+func (s *state) agyTyped() ([]agyTypedRow, error) {
+	rows, err := s.db.Query(`SELECT message_id,conversation_id,at FROM agy_typed ORDER BY at, message_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []agyTypedRow
+	for rows.Next() {
+		var r agyTypedRow
+		var at int64
+		if err := rows.Scan(&r.MessageID, &r.ConversationID, &at); err != nil {
+			return nil, err
+		}
+		r.At = time.Unix(at, 0)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *state) saveAgyTyped(r agyTypedRow) error {
+	_, err := s.db.Exec(`INSERT INTO agy_typed(message_id,conversation_id,at) VALUES(?,?,?)
+ON CONFLICT(message_id) DO UPDATE SET conversation_id=excluded.conversation_id, at=excluded.at`, r.MessageID, r.ConversationID, r.At.Unix())
+	return err
+}
+
+func (s *state) dropAgyTyped(id string) error {
+	_, err := s.db.Exec(`DELETE FROM agy_typed WHERE message_id=?`, id)
+	return err
+}

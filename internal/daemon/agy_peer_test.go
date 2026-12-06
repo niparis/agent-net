@@ -228,6 +228,7 @@ func fakeAgySummaries(t *testing.T) string {
 // agyHerdrRig is an agy session "main" in pane w1:p1 of a fake herdr. When own
 // is false that herdr plays the owner's own herdr, not agent-net's.
 type agyHerdrRig struct {
+	g   *testGateway
 	n   *node
 	cmd *exec.Cmd
 	f   *fakeHerdr
@@ -277,7 +278,7 @@ esac
 			mutate(c)
 		}
 	}})
-	rig.n = n
+	rig.n, rig.g = n, g
 	return rig
 }
 
@@ -560,7 +561,7 @@ func TestAgyBackgroundStopDeliversToAnEmptyPrompt(t *testing.T) {
 		t.Fatalf("status = %q, want idle", got)
 	}
 	r.setScreen(t, agyScreenEmpty)
-	if res := r.deliver("m_background", "hello background"); !res.Delivered {
+	if res := r.deliver("m_background", "hello background"); !typedOK(res) {
 		t.Fatalf("delivery: %+v", res)
 	}
 	data := r.typed()
@@ -586,7 +587,7 @@ func TestAgyBackgroundStopDeliversWhileSubagentsRun(t *testing.T) {
 	r.hook(t, "Stop", false)
 	r.adapter().refresh()
 	r.setScreen(t, agyFixture(t, "agy-subagents-idle.ansi"))
-	if res := r.deliver("m_panel", "hello panel"); !res.Delivered {
+	if res := r.deliver("m_panel", "hello panel"); !typedOK(res) {
 		t.Fatalf("delivery: %+v", res)
 	}
 	data := r.typed()
@@ -676,7 +677,7 @@ func TestAgyPanePastesOneMessage(t *testing.T) {
 	r.hook(t, "SessionStart", false)
 	r.hook(t, "Stop", true)
 	r.adapter().refresh()
-	if res := r.deliver("m_paste", "line one\nline two"); !res.Delivered {
+	if res := r.deliver("m_paste", "line one\nline two"); !typedOK(res) {
 		t.Fatalf("delivery: %+v", res)
 	}
 	data := r.typed()
@@ -725,7 +726,7 @@ func TestAgyPeerIdleHerdrDelivery(t *testing.T) {
 				}
 				return
 			}
-			if !res.Delivered {
+			if !typedOK(res) {
 				t.Fatalf("delivery: %+v", res)
 			}
 			if data := r.typed(); !strings.Contains(data, "pane send-text w1:p1 \x1b[200~hello pane") || !strings.Contains(data, "pane send-keys w1:p1 enter") {
@@ -747,7 +748,7 @@ func TestAgyIdleSessionTypesOneMessagePerTurn(t *testing.T) {
 	r.hook(t, "SessionStart", false)
 	r.hook(t, "Stop", true)
 	r.settle(t)
-	if res := r.deliver("m_1", "first message"); !res.Delivered {
+	if res := r.deliver("m_1", "first message"); !typedOK(res) {
 		t.Fatalf("first: %+v", res)
 	}
 	if res := r.deliver("m_2", "second message"); !res.Queued {
@@ -795,8 +796,12 @@ func TestAgyRefreshTypesQueuedMessageForIdleSession(t *testing.T) {
 				r.adapter().refresh()
 				return strings.Contains(r.typed(), "pane send-text w1:p1 \x1b[200~queued while unknown") && r.pending() == 0
 			})
+			if d.st.isDelivered("m_wait") {
+				t.Fatal("the typed message is recorded as delivered before its turn started")
+			}
+			r.hook(t, "PreInvocation", false)
 			if !d.st.isDelivered("m_wait") {
-				t.Fatal("the typed message is not recorded as delivered")
+				t.Fatal("the turn's hook did not record the typed message as delivered")
 			}
 		})
 	}

@@ -151,7 +151,7 @@ func TestAgyIdleSessionTypedIntoAfterRestart(t *testing.T) {
 	r.n.restart()
 	eventually(t, "the restored session is idle", func() bool { return agyStatus(r.n.d) == "idle" })
 	r.settle(t)
-	if res := r.deliver("m_after", "after the restart"); !res.Delivered {
+	if res := r.deliver("m_after", "after the restart"); !typedOK(res) {
 		t.Fatalf("delivery after restart: %+v", res)
 	}
 	if !strings.Contains(r.typed(), "pane send-text w1:p1 \x1b[200~after the restart") {
@@ -170,7 +170,7 @@ func TestAgyBackgroundStopAcrossRestart(t *testing.T) {
 	r.n.restart()
 	eventually(t, "the restored background stop is idle", func() bool { return agyStatus(r.n.d) == "idle" })
 	r.settle(t)
-	if res := r.deliver("m_after_bg", "after the restart"); !res.Delivered {
+	if res := r.deliver("m_after_bg", "after the restart"); !typedOK(res) {
 		t.Fatalf("delivery after restart: %+v", res)
 	}
 	r.adapter().refresh()
@@ -275,7 +275,7 @@ func TestAgyResumedSessionIsIdleWithoutHook(t *testing.T) {
 	}
 	a := n.d.adapters["agy"].(*agyAdapter)
 	res := a.Deliver(context.Background(), protocol.SessionInfo{NativeID: native, PID: cmd.Process.Pid}, protocol.Message{ID: "m_resumed", Body: "hello resumed"})
-	if !res.Delivered {
+	if !typedOK(res) {
 		t.Fatalf("delivery to the resumed session: %+v", res)
 	}
 	if calls := string(mustRead(t, log)); !strings.Contains(calls, "pane send-text w1:p1 \x1b[200~hello resumed") {

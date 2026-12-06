@@ -61,9 +61,21 @@ unbound and cannot send as a session.
 
 Messages to a busy session wait for its next Stop hook, which returns the
 message to agy as a continuation. A PreInvocation hook can also inject a
-waiting message as a user message. When idle in a pane of agent-net's own
+waiting message as a user message. A hook gives agy a message only while agy
+runs a hook, so a message is never marked delivered while the session sits
+idle. When idle in a pane of agent-net's own
 herdr, agent-net sends the framed message as text to that pane and presses
 Enter. Typing starts a turn, so a second message waits for that turn's hook.
+Typing is not the delivery. The message shows "typed into herdr; waiting for
+the turn to start" and the gateway keeps it until the PreInvocation hook of
+that turn arrives; then it is delivered, and that hook does not give it to agy
+a second time. If no hook comes within 15 seconds, the daemon reads the pane.
+When the typed text still sits in the input box, only the Enter was lost, and
+the daemon presses Enter again. When the prompt is empty and idle, the text
+was lost: the session is idle again and the message is typed again. A running
+turn or the owner's draft makes it wait for the next pass. The daemon state
+database keeps the typed messages, so a message the gateway sends again after
+a daemon restart is not typed twice.
 A Stop with `fullyIdle` false still means the main prompt is idle: the main
 loop finished while background work such as subagents runs. agent-net types a
 waiting message then only if the pane's screen shows an empty input box and no
@@ -89,6 +101,18 @@ conversations record no owner words. See [Security](security.md#antigravity-main
 The hook path depends on agy running the installed plugin, and an idle session
 outside agent-net's herdr must have another turn before it receives a waiting
 message.
+
+agy's `/new`, and a switch of project, start a new conversation in the same
+agy process and pane. The pane then shows only the new conversation. For each
+agy process, agent-net keeps open only the conversation with the latest hook.
+An older conversation of that process whose prompt was idle closes: nothing is
+typed into the pane for it and its tools no longer bind. The daemon asks the
+gateway to replace its session with the new conversation's session, as for a
+resumed conversation. The lead role, the Agent, the workers and the waiting
+messages move to the new session. A later message to the old session goes to
+the new one, and the sender is told it was replaced and by which session. A
+conversation that works keeps its process, so a subagent that reports from
+the same process does not close it.
 
 Enter on a running agy opens the herdr pane that holds it. It attaches to that
 pane and starts no agy, so the conversation never has two processes. ctrl+]

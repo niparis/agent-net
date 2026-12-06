@@ -22,30 +22,41 @@ func (d *Daemon) rebindResumedSession(ctx context.Context, sessionID, nativeID s
 // adoptResumedSession moves a restarted session's work to the session its new
 // conversation registered, when the harness could not keep the old ID. A
 // resume that kept the ID needs nothing: the two IDs are the same.
-//
-// The gateway does the ownership move in one transaction. The daemon then
-// moves its own worker records, because a worker's hand-back and step tasks
-// are addressed with the caller ID the daemon holds.
 func (d *Daemon) adoptResumedSession(ctx context.Context, sessionID, newSessionID string) {
 	if sessionID == "" || newSessionID == "" || sessionID == newSessionID {
 		return
 	}
-	data, err := d.call(ctx, protocol.FrameSessionReplace, protocol.SessionReplace{SessionID: sessionID, NewSessionID: newSessionID})
+	moved, err := d.moveSessionWork(ctx, sessionID, newSessionID)
 	if err != nil {
 		d.Logf("session resume: could not move %s to %s: %v", sessionID, newSessionID, err)
 		return
+	}
+	if moved {
+		d.Logf("session resume: %s was replaced by %s; its work moved", sessionID, newSessionID)
+	}
+}
+
+// moveSessionWork asks the gateway to mark sessionID replaced by newSessionID
+// and move its work there. The gateway does the ownership move in one
+// transaction. The daemon then moves its own worker records, because a
+// worker's hand-back and step tasks are addressed with the caller ID the
+// daemon holds. moved is false when the gateway moved nothing: the move was
+// done already, or the old session is still online and working.
+func (d *Daemon) moveSessionWork(ctx context.Context, sessionID, newSessionID string) (bool, error) {
+	data, err := d.call(ctx, protocol.FrameSessionReplace, protocol.SessionReplace{SessionID: sessionID, NewSessionID: newSessionID})
+	if err != nil {
+		return false, err
 	}
 	var res struct {
 		Moved bool `json:"moved"`
 	}
 	if len(data) > 0 {
 		if json.Unmarshal(data, &res) == nil && !res.Moved {
-			// Already moved, or the old record is still online. Nothing to do.
-			return
+			return false, nil
 		}
 	}
 	d.reassignWorkerOwner(sessionID, newSessionID)
-	d.Logf("session resume: %s was replaced by %s; its work moved", sessionID, newSessionID)
+	return true, nil
 }
 
 // reassignWorkerOwner moves the caller ID of every worker the daemon holds,

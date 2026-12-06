@@ -128,7 +128,7 @@ func TestAgyAgentNetTextIsNeverOwnerWords(t *testing.T) {
 
 	// Typed into the idle pane.
 	typed := "Build finished on the Mac and the tests passed"
-	if res := r.adapter().Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: r.cmd.Process.Pid}, agyNotification("m_typed", typed)); !res.Delivered {
+	if res := r.adapter().Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: r.cmd.Process.Pid}, agyNotification("m_typed", typed)); !typedOK(res) {
 		t.Fatalf("typing: %+v", res)
 	}
 	r.typedHook(t, "PreInvocation", typed)

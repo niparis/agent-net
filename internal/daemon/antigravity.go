@@ -23,6 +23,10 @@ type antigravityEvent struct {
 	Started       bool   `json:"-"`
 	PID           int    `json:"-"`
 	ProcessStart  string `json:"-"`
+	// Claimed is when agent-net took the idle prompt (agyTurnStarted). A
+	// claim whose turn shows no hook for agyTurnConfirm is checked on the
+	// pane (checkTurn). It is not saved: after a restart Time counts.
+	Claimed time.Time `json:"-"`
 }
 
 func (d *Daemon) recordAntigravity(raw json.RawMessage) error {
@@ -78,9 +82,13 @@ type agyHookReply struct {
 	value    map[string]any
 	daemon   *Daemon
 	messages []protocol.Message
+	// typed are the messages typed into the idle pane whose turn this hook
+	// shows. They reached agy as typed text, not in this reply.
+	typed []string
 }
 
 func (r *agyHookReply) confirm(writeErr error) {
+	r.confirmTyped()
 	if len(r.messages) == 0 {
 		return
 	}
@@ -105,6 +113,25 @@ func (r *agyHookReply) confirm(writeErr error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			r.daemon.sendUpdate(ctx, m.ID, state, detail)
+		})
+	}
+}
+
+// confirmTyped records the typed messages as delivered. The hook of their
+// turn arrived, so agy took them whatever happens to this reply.
+func (r *agyHookReply) confirmTyped() {
+	for _, id := range r.typed {
+		state, detail := protocol.StateDelivered, "typed into herdr"
+		if err := r.daemon.st.markDelivered(id); err != nil {
+			state, detail = protocol.StateFailed, "may have arrived: cannot save the typed delivery: "+err.Error()
+		}
+		if err := r.daemon.st.dropAgyTyped(id); err != nil {
+			r.daemon.Logf("agy: cannot forget typed message %s: %v", id, err)
+		}
+		r.daemon.goBackground(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			r.daemon.sendUpdate(ctx, id, state, detail)
 		})
 	}
 }
