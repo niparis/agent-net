@@ -70,8 +70,10 @@ function stepRecorder(file: string | undefined): RecordStep {
       // Written beside the file and renamed, so the daemon never reads half of it.
       writeFileSync(`${file}.tmp`, body);
       renameSync(`${file}.tmp`, file);
-    } catch {
-      // Nothing else can carry this. The daemon then finds no steps and says the plugin did not load.
+    } catch (error) {
+      // OpenCode logs plugin stderr, and the daemon reads that log when it finds
+      // no steps. Without this line a failed write reads as "the plugin did not load".
+      console.error(`agent-net plugin: could not write the steps file ${file}: ${describeError(error)}`);
     }
   };
 }
