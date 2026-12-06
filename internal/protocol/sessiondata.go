@@ -243,6 +243,12 @@ type EnterPlan struct {
 	// private worker server, so it only comes for a session on the asking
 	// machine and never crosses the gateway.
 	Env map[string]string `json:"env,omitempty"`
+	// VarArgs lists the positions of Argv entries that a pane of the daemon's own
+	// herdr takes from a shell variable of its one-use environment file instead
+	// of from the typed line. The terminal cuts typed text at about 1 KB (macOS),
+	// so a long or multi-line entry, such as a first message, goes this way. Argv
+	// still holds the text, for a plan that is not typed. It stays on this machine.
+	VarArgs []int `json:"-"`
 	// Host is the machine that holds the session.
 	Host string `json:"host,omitempty"`
 	// Note is one line for the owner: what the plan does, or why there is none.

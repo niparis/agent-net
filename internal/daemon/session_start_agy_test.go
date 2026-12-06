@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -51,11 +52,7 @@ func TestSessionStartAgyOpensInProjectAndFindsSession(t *testing.T) {
 		t.Fatalf("start harness: %+v", r)
 	}
 	requireHerdrOpened(t, log, "shop", bins["agy"])
-	// The pane command quotes the prompt twice, so the escaped form is what the
-	// herdr log holds: agy starts with the first message as its -i prompt.
-	if calls := string(mustRead(t, log)); !strings.Contains(calls, bins["agy"]+" --settings") || !strings.Contains(calls, "-i '\\''Inspect this project'\\''") {
-		t.Fatalf("the pane does not start agy with the first message as its -i prompt: %s", calls)
-	}
+	requireAgyPrompt(t, log, bins["agy"], "Inspect this project")
 
 	// The pane carries the start ID, so the hook of the agy process it runs
 	// can name the start that owns the conversation.
@@ -121,9 +118,7 @@ func TestSessionStartAgyWithoutFirstMessageComesOnlineByItself(t *testing.T) {
 	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy", "agent_id": "chosen", "trust_folder": true}), &r)
 	requireHerdrOpened(t, log, "shop", bins["agy"])
 	calls := string(mustRead(t, log))
-	if !strings.Contains(calls, " -i '\\''"+agyStartPrompt+"'\\''") {
-		t.Fatalf("the pane does not start agy with agent-net's own prompt: %s", calls)
-	}
+	requireAgyPrompt(t, log, bins["agy"], agyStartPrompt)
 	// The pane passes agy the settings file of this start. The file allows
 	// agent-net's own MCP tools and trusts the folder.
 	settingsPath := agySettingsPath(n.d.cfg.StateDir, r.ID)
@@ -311,7 +306,8 @@ func TestRelayedCTOAgyFirstMessageKeepsItsLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireHerdrOpened(t, log, "remote-repo", bins["agy"])
-	calls := string(mustRead(t, log))
+	// The prompt is in the pane's environment file, not on the typed line.
+	calls := string(mustRead(t, paneEnvFile(t, log)))
 	for _, want := range []string{"[agent-net] Message from the CTO session: model output", "agent_message_send to " + cto, "Give your opinion"} {
 		if !strings.Contains(calls, want) {
 			t.Fatalf("the relayed prompt lacks %q: %s", want, calls)
@@ -705,9 +701,7 @@ func TestAgyStartWithFirstMessagePassesItAsPrompt(t *testing.T) {
 	if _, err := d.launchOwnerAgy(protocol.StartedSession{ID: "st_prompt", Harness: "agy", Project: "shop", Path: dir, Status: "starting"}, startFirstMessage{Text: "Inspect this project", ByOwner: true}, "", "", "", false, false); err != nil {
 		t.Fatal(err)
 	}
-	if calls := string(mustRead(t, log)); !strings.Contains(calls, bins["agy"]+" --settings") || !strings.Contains(calls, "-i '\\''Inspect this project'\\''") {
-		t.Fatalf("the pane does not start agy with the first message as its -i prompt: %s", calls)
-	}
+	requireAgyPrompt(t, log, bins["agy"], "Inspect this project")
 	d.claimAgyStart("st_prompt", "conv-prompt", dir)
 	d.mu.Lock()
 	d.sessions[key("agy", "conv-prompt")] = &localSession{sessionID: "s_prompt"}
@@ -779,5 +773,104 @@ func TestAgyFirstMessageNamesItsWriter(t *testing.T) {
 func TestFirstMessageIsPromptForAgy(t *testing.T) {
 	if !firstMessageIsPrompt(protocol.SessionStartRequest{Harness: "agy", AgentID: "chosen"}) {
 		t.Fatal("an agy start's first message is not passed as its prompt")
+	}
+}
+
+// trickyFirstMessage is a first message of about 4 KB that a shell would
+// change if it were typed unquoted: every quote, expansion and line break,
+// and a trailing newline.
+func trickyFirstMessage() string {
+	const unit = "it's \"quoted\" $HOME `date` $(id) \\n ${X} #hash ;&|<>*?\nsecond line\n\ttabbed 'end'\n"
+	return strings.Repeat(unit, 4096/len(unit)+1)
+}
+
+// paneCommand is the line agent-net typed into the herdr pane in the fake
+// herdr's call log.
+func paneCommand(t *testing.T, log string) string {
+	t.Helper()
+	for _, line := range strings.Split(string(mustRead(t, log)), "\n") {
+		if _, cmd, ok := strings.Cut(line, "pane run w1:p1 "); ok {
+			return cmd
+		}
+	}
+	t.Fatalf("no pane run in %s", mustRead(t, log))
+	return ""
+}
+
+// paneEnvFile is the one-use environment file the typed pane line reads.
+func paneEnvFile(t *testing.T, log string) string {
+	t.Helper()
+	file := regexp.MustCompile(regexp.QuoteMeta(os.TempDir()) + `/agent-net-herdr-env-[0-9]+`).FindString(paneCommand(t, log))
+	if file == "" {
+		t.Fatalf("the pane line reads no environment file: %s", paneCommand(t, log))
+	}
+	return file
+}
+
+// requireAgyPrompt checks that the pane starts agy with want as its -i prompt:
+// the typed line names a variable of the pane's environment file, and that
+// file holds the text.
+func requireAgyPrompt(t *testing.T, log, agy, want string) {
+	t.Helper()
+	cmd := paneCommand(t, log)
+	if !strings.Contains(cmd, agy+" --settings") || !strings.Contains(cmd, ` -i "$AGENT_NET_ARG_`) || strings.Contains(cmd, want) {
+		t.Fatalf("the pane line does not pass the prompt from its environment file: %s", cmd)
+	}
+	envFile := regexp.MustCompile(regexp.QuoteMeta(os.TempDir()) + `/agent-net-herdr-env-[0-9]+`).FindString(cmd)
+	if env := mustRead(t, envFile); !strings.Contains(string(env), "="+shellQuote(want)+"\n") {
+		t.Fatalf("the environment file does not hold the prompt %q: %s", want, env)
+	}
+}
+
+// macOS cuts tty input at 1024 bytes, and a shell left in an open quote never
+// starts agy. So the first message must not grow the typed line: the pane
+// passes it from the pane's one-use environment file, and agy still gets
+// the exact text.
+func TestAgyStartWithLongFirstMessageTypesAShortLine(t *testing.T) {
+	_, log := fakeOpenHerdr(t)
+	out := filepath.Join(t.TempDir(), "agy-prompt")
+	agy := filepath.Join(t.TempDir(), "agy")
+	// The stand-in writes the argument after -i, byte for byte.
+	script := `#!/bin/sh
+while [ $# -gt 0 ]; do
+  if [ "$1" = -i ]; then printf '%s' "$2" > ` + shellQuote(out) + `; fi
+  shift
+done
+`
+	if err := os.WriteFile(agy, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := bareAgyDaemon(t, map[string]string{"agy": agy})
+	msg := trickyFirstMessage()
+	r := protocol.StartedSession{ID: "st_long", Harness: "agy", Project: "shop", Path: t.TempDir(), Status: "starting"}
+	if _, err := d.launchOwnerAgy(r, startFirstMessage{Text: msg, ByOwner: true}, "", "", "", false, false); err != nil {
+		t.Fatal(err)
+	}
+	cmd := paneCommand(t, log)
+	t.Logf("pane line, %d bytes for a %d byte message: %s", len(cmd), len(msg), cmd)
+	if len(cmd) >= 1024 {
+		t.Fatalf("the pane line is %d bytes, macOS cuts it at 1024: %s", len(cmd), cmd)
+	}
+	if strings.Contains(cmd, "\n") || strings.Contains(cmd, "quoted") {
+		t.Fatalf("the pane line carries the message: %s", cmd)
+	}
+	// The message is in the pane's environment file, private to the user and
+	// with nothing around it but the variable that holds it.
+	envFile := paneEnvFile(t, log)
+	if info, err := os.Stat(envFile); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("pane environment file %q: %v %v", envFile, info, err)
+	}
+	// Run the line as the pane's shell does.
+	run := exec.Command("sh", "-c", cmd)
+	run.Env = append(os.Environ(), "HERDR_SOCKET_PATH=")
+	if b, err := run.CombinedOutput(); err != nil {
+		t.Fatalf("pane line failed: %v\n%s", err, b)
+	}
+	if got := mustRead(t, out); string(got) != msg {
+		t.Fatalf("agy got %d bytes, want %d:\n%q", len(got), len(msg), got)
+	}
+	t.Logf("agy received %d bytes, identical to the message", len(msg))
+	if _, err := os.Stat(envFile); !os.IsNotExist(err) {
+		t.Fatalf("the pane left its environment file behind: %v", err)
 	}
 }
