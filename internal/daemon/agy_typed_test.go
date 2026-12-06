@@ -193,6 +193,7 @@ func TestAgyBusyConversationKeepsItsProcess(t *testing.T) {
 	r.settle(t)
 	r.hookConv(t, "sub", "PreInvocation", false)
 	a := r.adapter()
+	a.skew.Add(int64(time.Hour))
 	a.refresh()
 	a.mu.Lock()
 	_, open := a.peers["main"]
@@ -226,5 +227,155 @@ func TestAgyNewConversationReplacesTheOldSession(t *testing.T) {
 	r.n.d.mu.Unlock()
 	if ls == nil || ls.sessionID != replacedBy {
 		t.Fatalf("replaced by %s, want the new conversation's session", replacedBy)
+	}
+}
+
+// replacedBy refreshes until the gateway shows old replaced, and returns the
+// replacing session's ID.
+func (r *agyHerdrRig) replacedBy(t *testing.T, old string) string {
+	t.Helper()
+	var id string
+	eventually(t, "the old session replaced at the gateway", func() bool {
+		r.adapter().refresh()
+		a, ok, err := r.g.gw.Store().Agent(old)
+		if err == nil && ok {
+			id = a.ReplacedBy
+		}
+		return id != ""
+	})
+	return id
+}
+
+// An upgrade restarts the daemon with both conversations of one agy process
+// saved. The new daemon never registered the older one, and still has to move
+// its lead role and Agent to the conversation in the pane.
+func TestAgyReplacesTheOldSessionAfterRestart(t *testing.T) {
+	r := idleRig(t)
+	old := agySessionID(t, r.n.d)
+	r.n.d.mu.Lock()
+	row := agyMainOf("next", r.n.d.agyEvents["main"])
+	r.n.d.mu.Unlock()
+	row.At = row.At.Add(time.Second)
+	if err := r.n.d.st.saveAgyMain(row); err != nil {
+		t.Fatal(err)
+	}
+	before, _, err := r.g.gw.Store().Agent(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Make the old session the lead, as uadd3's was.
+	waitGraphCutover(t, r.g)
+	ref := protocol.GraphRef{Kind: "agent", ID: before.AgentID}
+	if err := r.g.gw.Store().SetLead(protocol.LeadSetRequest{Ref: ref, Lead: &protocol.GraphRef{Kind: "session", ID: old}}, "owner", false); err != nil {
+		t.Fatal(err)
+	}
+	r.n.restart()
+	now := r.replacedBy(t, old)
+	// Only the list carries the Agent's lead.
+	list, err := r.g.gw.Store().Agents(protocol.QueryAgents{Harness: "agy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after protocol.AgentView
+	for _, v := range list {
+		if v.SessionID == now {
+			after = v
+		}
+	}
+	if after.NativeID != "next" || after.AgentName == "" || after.AgentName != before.AgentName || after.AgentLeadSession != now {
+		t.Fatalf("replacement %q agent %q lead %q, want agent %q led by %s", after.NativeID, after.AgentName, after.AgentLeadSession, before.AgentName, now)
+	}
+}
+
+// An interrupted turn sends no Stop, so the conversation /new leaves behind
+// can look busy for ever. It is replaced once the newer one has rested for the
+// settle, and a later turn of the newer one does not bring it back.
+func TestAgyInterruptedConversationIsReplacedAfterTheSettle(t *testing.T) {
+	r := startAgyInHerdr(t, true)
+	r.hook(t, "SessionStart", false)
+	r.hook(t, "PreInvocation", false)
+	r.settle(t)
+	old := agySessionID(t, r.n.d)
+	r.hookConv(t, "next", "PreInvocation", false)
+	r.hookConv(t, "next", "Stop", true)
+	a := r.adapter()
+	open := func() bool {
+		a.refresh()
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		_, ok := a.peers["main"]
+		return ok
+	}
+	if !open() {
+		t.Fatal("closed before the settle")
+	}
+	a.skew.Add(int64(agyInterruptedSettle))
+	r.replacedBy(t, old)
+	r.hookConv(t, "next", "PreInvocation", false)
+	if open() {
+		t.Fatal("the replaced conversation came back when the new one worked")
+	}
+}
+
+// A conversation the gateway shows replaced can be opened again in agy, after
+// a daemon restart that forgot the move. The conversation that replaced it is
+// not then replaced by it, which would make each point at the other.
+func TestAgyReplacedConversationTakesNothingBack(t *testing.T) {
+	r := idleRig(t)
+	old := agySessionID(t, r.n.d)
+	r.hookConv(t, "next", "PreInvocation", false)
+	r.hookConv(t, "next", "Stop", true)
+	now := r.replacedBy(t, old)
+	eventually(t, "the finished move's row dropped", func() bool {
+		r.adapter().refresh()
+		rows, err := r.n.d.st.agyMains()
+		return err == nil && len(rows) == 1
+	})
+	r.n.restart()
+	eventually(t, "the new conversation registered again", func() bool { return r.n.d.SessionID("agy", "next") == now })
+	r.hook(t, "PreInvocation", false)
+	r.hook(t, "Stop", true)
+	eventually(t, "the move decided", func() bool {
+		a := r.adapter()
+		a.refresh()
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.moves["next"] != nil && a.moves["next"].done
+	})
+	got, _, err := r.g.gw.Store().Agent(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ReplacedBy != "" {
+		t.Fatalf("the new conversation was replaced by %s", got.ReplacedBy)
+	}
+}
+
+// A move waits for the gateway. Until it is done the old conversation stays
+// saved, so a second restart does not forget it. The saved time is that of the
+// latest hook, which decides the conversation in the pane after a restart.
+func TestAgyUnmovedConversationStaysSaved(t *testing.T) {
+	d, _ := newOfflineDaemon(t)
+	cwd := t.TempDir()
+	cmd := fakeInteractiveAgy(t, cwd, nil)
+	r := &agyHerdrRig{n: &node{d: d}, cmd: cmd, cwd: cwd}
+	r.hookConv(t, "main", "Stop", true)
+	a := r.adapter()
+	a.refresh()
+	r.hookConv(t, "next", "Stop", true)
+	a.refresh()
+	later := time.Now().Add(time.Minute).Truncate(time.Second)
+	d.mu.Lock()
+	e := d.agyEvents["next"]
+	e.Time = later
+	d.agyEvents["next"] = e
+	d.mu.Unlock()
+	a.refresh()
+	rows, err := d.st.agyMains()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].ConversationID != "main" || !rows[1].At.Equal(later) {
+		t.Fatalf("saved: %+v", rows)
 	}
 }

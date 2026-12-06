@@ -39,9 +39,11 @@ func agyMainOf(id string, e antigravityEvent) agyMainRow {
 		Event: e.Event, FullyIdle: e.FullyIdle}
 }
 
+// same compares to the second, as the row is saved. The time counts: after a
+// restart it decides which conversation of a process is in the pane.
 func (r agyMainRow) same(o agyMainRow) bool {
 	return r.ConversationID == o.ConversationID && r.PID == o.PID && r.ProcessStart == o.ProcessStart &&
-		r.StartRef == o.StartRef && slices.Equal(r.WorkspacePaths, o.WorkspacePaths) && r.Event == o.Event && r.FullyIdle == o.FullyIdle
+		r.StartRef == o.StartRef && slices.Equal(r.WorkspacePaths, o.WorkspacePaths) && r.Event == o.Event && r.FullyIdle == o.FullyIdle && r.At.Unix() == o.At.Unix()
 }
 
 func (s *state) agyMains() ([]agyMainRow, error) {

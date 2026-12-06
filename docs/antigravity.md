@@ -106,13 +106,18 @@ agy's `/new`, and a switch of project, start a new conversation in the same
 agy process and pane. The pane then shows only the new conversation. For each
 agy process, agent-net keeps open only the conversation with the latest hook.
 An older conversation of that process whose prompt was idle closes: nothing is
-typed into the pane for it and its tools no longer bind. The daemon asks the
-gateway to replace its session with the new conversation's session, as for a
-resumed conversation. The lead role, the Agent, the workers and the waiting
-messages move to the new session. A later message to the old session goes to
-the new one, and the sender is told it was replaced and by which session. A
-conversation that works keeps its process, so a subagent that reports from
-the same process does not close it.
+typed into the pane for it and its tools no longer bind. An older one that
+never reported the end of its turn, as after an interrupted turn, closes once
+the newer one has been idle for one minute. A subagent that reports from the
+same process does not close a working conversation while the subagent works,
+or when it ends and the conversation reports again within that minute.
+
+The daemon asks the gateway to replace the closed conversation's session with
+the new conversation's session, as for a resumed conversation. This also works
+after a daemon restart or upgrade. The lead role, the Agent, the workers and
+the waiting messages move to the new session. A later message to the old
+session goes to the new one, and the sender is told it was replaced and by
+which session. A session that was replaced never takes the work back.
 
 Enter on a running agy opens the herdr pane that holds it. It attaches to that
 pane and starts no agy, so the conversation never has two processes. ctrl+]
