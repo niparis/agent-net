@@ -26,6 +26,8 @@
 #              -> the changed package plus the tui goldens that quote its text
 #   wire       internal/protocol, internal/client
 #              -> decode, strict, frame and wire tests of the wire packages
+#   plugin     plugins/opencode/* and plugins/pi/* except Markdown -> that plugin's
+#              test.sh and typecheck.sh (they need npm and network the first time)
 #   comment    a Go file that changes only comments or blank lines -> no test run
 #   docs       any other non-Go file -> no test run
 #   generated  an input of reference.md (ctoskill) or docs/feature-map.md, on top of
@@ -344,6 +346,10 @@ rule_of() {
       echo tool ;;
     tools/pickerreplay/*)
       echo replaytool ;;
+    plugins/opencode/*.md|plugins/pi/*.md)
+      echo docs ;;
+    plugins/opencode/*|plugins/pi/*)
+      echo plugin ;;
     internal/gateway/migrations*.go|internal/gateway/*_migration.go|internal/gateway/testdata/migrations.lock|internal/gateway/schema.sql|internal/gateway/testdata/schema.lock|internal/gateway/testdata/schema_v261.golden)
       echo migration ;;
     *_test.go)
@@ -410,6 +416,7 @@ changed=$(printf '%s\n%s\n' "$changed" "$untracked" | sed '/^$/d' | sort -u)
 : >"$work/runs"
 : >"$work/files"
 : >"$work/skips"
+: >"$work/plugins"
 
 printf '%s\n' "$changed" | while IFS= read -r path; do
   [ -n "$path" ] || continue
@@ -488,6 +495,10 @@ printf '%s\n' "$changed" | while IFS= read -r path; do
       ;;
     docs)
       printf '%s\tdocs, no test run (full package in CI)\n' "$path" >>"$work/skips"
+      ;;
+    plugin)
+      # The plugin's own scripts run after the go checks (see plugin_checks).
+      printf '%s\n' "$path" | cut -d/ -f1-2 >>"$work/plugins"
       ;;
     tool)
       printf '%s\trule checker module, its tests run in CI (go -C tools/rulecheck test)\n' "$path" >>"$work/skips"
@@ -612,12 +623,19 @@ describe_run() {
   printf '%s%s %s\n' "$line" "${extra:+ $extra}" "$pkg"
 }
 
-if [ -s "$work/runs" ]; then
+# A diff under plugins/opencode or plugins/pi runs that plugin's test.sh and
+# typecheck.sh. Go tests do not see the TypeScript.
+sort -u "$work/plugins" -o "$work/plugins"
+if [ -s "$work/runs" ] || [ -s "$work/plugins" ]; then
   printf 'runs:\n'
   while read -r mode pkg pattern rule; do
     [ -n "${pkg:-}" ] || continue
     printf '  [%s] %s\n' "$rule" "$(describe_run "$mode" "$pkg" "$pattern")"
   done <"$work/runs"
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    printf '  [plugin] sh %s/test.sh\n  [plugin] sh %s/typecheck.sh\n' "$dir" "$dir"
+  done <"$work/plugins"
 else
   printf 'no tests need to run\n'
 fi
@@ -705,6 +723,46 @@ if [ -f "$root/tools/rulecheck/go.mod" ] && { [ -n "$rule_list" ] || [ -n "$rule
   fi
 fi
 checks_failed=${checks_failed:-0}
+
+# plugin_checks runs test.sh and typecheck.sh of each changed plugin. Exit code
+# 3 from a script means a prerequisite is missing on this machine (for example
+# Pi's types for plugins/pi/typecheck.sh): the check is skipped here and the
+# merge queue's CI runs it. A machine without npm skips them all.
+plugin_checks() {
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    for name in test typecheck; do
+      script_path="$root/$dir/$name.sh"
+      if [ ! -f "$script_path" ]; then
+        printf 'plugin: %s/%s.sh not found\n' "$dir" "$name"
+        checks_failed=1
+        continue
+      fi
+      if ! command -v npm >/dev/null 2>&1; then
+        printf 'plugin: npm is not on PATH, so %s/%s.sh is skipped here; the merge queue CI runs it\n' "$dir" "$name"
+        continue
+      fi
+      printf 'plugin: sh %s/%s.sh\n' "$dir" "$name"
+      t0=$(date +%s)
+      code=0
+      sh "$script_path" >"$work/plugin.log" 2>&1 || code=$?
+      case $code in
+        0)
+          printf 'plugin: PASS %s/%s.sh (%ss)\n' "$dir" "$name" "$(($(date +%s) - t0))" ;;
+        3)
+          printf 'plugin: skipped %s/%s.sh, a prerequisite is missing here; the merge queue CI runs it\n' "$dir" "$name"
+          cat "$work/plugin.log" ;;
+        *)
+          printf 'plugin: FAIL %s/%s.sh (%ss)\n' "$dir" "$name" "$(($(date +%s) - t0))"
+          cat "$work/plugin.log"
+          checks_failed=1 ;;
+      esac
+    done
+  done <"$work/plugins"
+}
+if [ "$plan" != 1 ] && [ -s "$work/plugins" ]; then
+  plugin_checks
+fi
 
 if [ ! -s "$work/runs" ]; then
   exit "$checks_failed"

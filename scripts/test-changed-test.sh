@@ -160,6 +160,18 @@ func main() {
 	fmt.Println("rulecheck: PASS")
 }
 EOF
+# Stand-in plugins. Their scripts log which one ran. The Pi type check exits 3,
+# the code for a missing prerequisite, which the script must skip.
+for plugin in opencode pi; do
+  mkdir -p "plugins/$plugin/test"
+  printf 'export const name = "%s";\n' "$plugin" >"plugins/$plugin/agent-net.ts"
+  printf '# %s plugin\n' "$plugin" >"plugins/$plugin/README.md"
+  printf 'print\n' >"plugins/$plugin/test/plugin.test.mjs"
+  printf 'echo "%s test" >>"$FAKE_PLUGIN_LOG"\n[ -z "${FAKE_PLUGIN_FAIL:-}" ] || exit 1\n' "$plugin" >"plugins/$plugin/test.sh"
+  printf 'echo "%s typecheck" >>"$FAKE_PLUGIN_LOG"\n[ "%s" != pi ] || { echo "Pi not found"; exit 3; }\n' "$plugin" "$plugin" >"plugins/$plugin/typecheck.sh"
+done
+printf '#!/bin/sh\nexit 0\n' >"$work/bin/npm"
+chmod +x "$work/bin/npm"
 git add . && git -c user.name=test -c user.email=test@example.invalid commit -q -m base
 
 # reset_tree drops the previous case, so each case starts from the base commit.
@@ -184,8 +196,9 @@ run_check() {
   : >"$work/go.log"
   : >"$work/gofmt.log"
   status=0
+  : >"$work/plugin.log"
   PATH="$work/bin:/usr/bin:/bin" FAKE_GO_LOG="$work/go.log" \
-    FAKE_GOFMT_LOG="$work/gofmt.log" TEST_CHANGED_GO="$real_go" \
+    FAKE_GOFMT_LOG="$work/gofmt.log" FAKE_PLUGIN_LOG="$work/plugin.log" TEST_CHANGED_GO="$real_go" \
     sh "$script" HEAD "$@" >"$work/out" 2>&1 || status=$?
 }
 
@@ -582,6 +595,39 @@ EOF
 run_check
 grep -Fq -- '-run ^(TestNew)$' "$work/go.log" ||
   fail "an untracked new test file did not run its tests: $(cat "$work/go.log")"
+
+# A plugin edit runs that plugin's test.sh and typecheck.sh, and no other
+# plugin's. A Markdown edit in a plugin is docs. A missing prerequisite (exit 3)
+# skips a check, and a failing script fails the run.
+reset_tree
+printf 'export const name = "opencode2";\n' >plugins/opencode/agent-net.ts
+run_check
+[ "$status" = 0 ] || fail "an opencode plugin change exited $status: $(cat "$work/out")"
+[ "$(sort "$work/plugin.log" | paste -sd ',' -)" = "opencode test,opencode typecheck" ] ||
+  fail "an opencode plugin change ran: $(cat "$work/plugin.log")"
+reset_tree
+printf 'print2\n' >plugins/pi/test/plugin.test.mjs
+run_check
+[ "$status" = 0 ] || fail "a pi plugin test change exited $status (a missing Pi must skip): $(cat "$work/out")"
+[ "$(sort "$work/plugin.log" | paste -sd ',' -)" = "pi test,pi typecheck" ] ||
+  fail "a pi plugin test change ran: $(cat "$work/plugin.log")"
+grep -Fq 'skipped plugins/pi/typecheck.sh' "$work/out" || fail "a missing Pi was not reported as skipped: $(cat "$work/out")"
+reset_tree
+printf '# changed\n' >plugins/opencode/README.md
+run_check
+[ ! -s "$work/plugin.log" ] || fail "a plugin README change ran plugin scripts: $(cat "$work/plugin.log")"
+reset_tree
+printf 'export const name = "opencode3";\n' >plugins/opencode/agent-net.ts
+FAKE_PLUGIN_FAIL=1 run_check
+[ "$status" != 0 ] || fail "a failing plugin test exited 0: $(cat "$work/out")"
+grep -Fq 'FAIL plugins/opencode/test.sh' "$work/out" || fail "a failing plugin test was not named: $(cat "$work/out")"
+reset_tree
+printf 'export const name = "opencode4";\n' >plugins/opencode/agent-net.ts
+status=0
+PATH="$work/bin:/usr/bin:/bin" FAKE_GO_LOG="$work/go.log" FAKE_GOFMT_LOG="$work/gofmt.log" TEST_CHANGED_GO="$real_go" \
+  sh "$script" HEAD --plan >"$work/plan" 2>&1 || status=$?
+grep -Fq '[plugin] sh plugins/opencode/test.sh' "$work/plan" && grep -Fq '[plugin] sh plugins/opencode/typecheck.sh' "$work/plan" ||
+  fail "--plan does not list the plugin scripts: $(cat "$work/plan")"
 
 # A change to tool, guidance or catalog text also runs the two generated-doc
 # checks, so a stale reference.md or feature map fails here and not in CI.

@@ -3,7 +3,8 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 pi="$(npm root -g)/@earendil-works/pi-coding-agent"
-[ -d "$pi" ] || { echo "Pi not found at $pi (install it globally first)" >&2; exit 1; }
+# Exit code 3 tells scripts/test-changed.sh that a prerequisite is missing, so it skips this check.
+[ -d "$pi" ] || { echo "Pi not found at $pi (install it globally first)" >&2; exit 3; }
 tmp=$(mktemp "$here/.tsconfig.XXXXXX.json")
 trap 'rm -f "$tmp"' EXIT
 cat > "$tmp" <<EOF
