@@ -207,8 +207,10 @@ func TestWorkerNoticeFileDeadline(t *testing.T) {
 		t.Fatalf("deadline = %s, want %s", got, want)
 	}
 	m.CreatedAt = now.Add(-3 * time.Minute)
-	if got := fileWaitDeadline(m, FileConfig{}, now); !got.Before(now) {
-		t.Fatalf("replayed notice should already have timed out: %s", got)
+	// A notice that reaches this daemon long after it was stored still gets
+	// a short look, because its files wait for the normal file retention.
+	if got, want := fileWaitDeadline(m, FileConfig{}, now), now.Add(workerNoticeFileLook); !got.Equal(want) {
+		t.Fatalf("replayed notice deadline = %s, want %s", got, want)
 	}
 	m.FromWorker = false
 	m.FromHarness, m.FromName = "fake", "peer"
@@ -314,7 +316,46 @@ func TestOrphanedWorkerNoticeFileDeadline(t *testing.T) {
 	// The gateway deletes old worker sessions while keeping their messages.
 	// On replay, the left join no longer marks the sender as a worker.
 	m := protocol.Message{Body: "[agent-net worker notice]\nstatus: done\nreport", CreatedAt: now.Add(-3 * time.Minute), ExpiresAt: now.Add(time.Hour)}
-	if got := fileWaitDeadline(m, FileConfig{}, now); !got.Before(now) {
-		t.Fatalf("orphaned worker notice deadline = %s, should have expired", got)
+	if got, want := fileWaitDeadline(m, FileConfig{}, now), now.Add(workerNoticeFileLook); !got.Equal(want) {
+		t.Fatalf("orphaned worker notice deadline = %s, want %s", got, want)
+	}
+}
+
+// A caller that was offline longer than workerNoticeFileWait gets the notice
+// replayed after the wait is over. The files staged on this machine must still
+// come with it (the local handoff keeps them for the file retention).
+func TestWorkerNoticeLateReplayStillGetsLocalFiles(t *testing.T) {
+	n := startFilesNet(t, filesNetOpts{layout: "darwin", wait: 5 * time.Second})
+	paths := []string{
+		writeTestFile(t, filepath.Join(n.project, "one.txt"), []byte("first")),
+		writeTestFile(t, filepath.Join(n.project, "two.txt"), []byte("second")),
+	}
+	out, err := PrepareFiles(paths, FileRules{Roots: []string{n.project}, Home: n.senderHome}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Remove()
+	m := protocol.Message{ID: "m_late", From: n.alice, To: n.bob, Type: protocol.TypeReply,
+		FromWorker: true, Body: "[agent-net worker notice]\nstatus: done\nreport text", Files: out.Manifest(),
+		CreatedAt: time.Now().Add(-time.Hour), ExpiresAt: time.Now().Add(time.Hour)}
+	for _, f := range out.Files {
+		if _, err := n.b.d.pushFile(context.Background(), m.ID, f, FilePathLocal, "", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n.b.d.collectThenDeliver(context.Background(), m)
+	eventually(t, "late worker notice delivered with its files", func() bool {
+		for _, got := range n.fb.delivered() {
+			if got.ID == m.ID {
+				if strings.Contains(got.Body, "files missing") || !strings.Contains(got.Body, "one.txt") || !strings.Contains(got.Body, "two.txt") {
+					t.Errorf("notice lost its files: %s", got.Body)
+				}
+				return true
+			}
+		}
+		return false
+	})
+	if b, err := os.ReadFile(filepath.Join(n.b.d.fileInboxDir(m.To, m.ID), "two.txt")); err != nil || string(b) != "second" {
+		t.Fatalf("two.txt in the inbox: %q, %v", b, err)
 	}
 }
