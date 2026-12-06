@@ -267,7 +267,7 @@ func TestAgyTypeRealPane(t *testing.T) {
 		return agyInputHasDraft(screen(pane, "ansi"))
 	})
 	info := agyHerdrPane{bin: herdrBin, socket: socket, pane: pane}
-	sent, uncertain := a.typeInPane(antigravityInfo(pid), info, "agent-net must not join this draft")
+	sent, uncertain := a.typeInPane(antigravityInfo(pid), info, "agent-net must not join this draft", nil)
 	if sent || uncertain {
 		t.Fatalf("typed into the owner's draft: sent=%t uncertain=%t", sent, uncertain)
 	}

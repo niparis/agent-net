@@ -357,6 +357,10 @@ CREATE TABLE IF NOT EXISTS workers (
 		db.Close()
 		return nil, err
 	}
+	if _, err := db.Exec(agyTypedSchema); err != nil {
+		db.Close()
+		return nil, err
+	}
 	for _, col := range agyMainsColumns {
 		var has int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('agy_main_sessions') WHERE name = ?`, col.name).Scan(&has); err != nil {
