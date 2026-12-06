@@ -119,6 +119,18 @@ sudo loginctl enable-linger $USER
 
 This is expected in some cases. Claude Code and Pi check with you before work that is outside the current task or risky, and a message from another agent is never your approval, unless you turned on peer trust for that session (select the TRUST cell in Sessions and press space). Answer the agent in its own session, or turn trust on. See [security.md](security.md).
 
+## An idle agy session does not wake for a message
+
+A message to an idle agy session in agent-net's herdr is typed into its pane. Its status says "typed into herdr; waiting for the turn to start" until the hook of the turn it started arrives. If that turn does not start within 15 seconds, the daemon reads the pane: it presses Enter again when the text is still in the input box, and types the message again when the prompt is empty. A message that stays on "waiting for the session's next turn" needs the session's next hook:
+
+- The session is in a herdr you run yourself, or in no herdr. agent-net never types there (decision 0154). Type anything in the session, or open it from agent-net so it runs in agent-net's herdr.
+- The session works. The message goes to agy with the next hook of that turn.
+- The input box holds your own draft. agent-net does not type over it. Send or clear the draft.
+
+## A message to an old agy session went to a newer one
+
+agy's `/new` starts a new conversation in the same process. agent-net then replaces the old session with the new one: its lead role, Agent and waiting messages move, and a message to the old session goes to the new one, with a note to the sender that names it. This is expected. A session started in another agy process does not replace the old one; stop or archive the old session if you no longer use it.
+
 ## A worker does not start
 
 `agent-net start` prints the reason. The usual ones:
