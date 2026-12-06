@@ -577,6 +577,28 @@ func TestMCPHTTPBearerFromFile(t *testing.T) {
 	}
 }
 
+// A call from another node that follows an add must find the server even
+// when the host applies the sync late. The gateway sends the sync and the call
+// over one link, in that order, and the host must apply the first before it
+// runs the second.
+func TestMCPCallAfterAddWaitsForHostSync(t *testing.T) {
+	useHelper(t)
+	g := startGateway(t, t.TempDir(), "")
+	a := startNodeCfg(t, g, nodeOpts{}, func(c *Config) {
+		c.testMCPSync = func(servers []protocol.MCPServer) {
+			if len(servers) > 0 {
+				time.Sleep(time.Second)
+			}
+		}
+	})
+	b := startNode(t, g, nodeOpts{})
+	cliClient(t, a).mustCall("mcp_add", protocol.MCPAdd{Server: stdioSpec("slow-sync")})
+	out, err := callTool(t, cliClient(t, b), "slow-sync", "echo", map[string]string{"text": "late"})
+	if err != nil || out.Text != "echo: late" {
+		t.Fatalf("echo = %+v, %v", out, err)
+	}
+}
+
 // A daemon starts only the servers registered with its own node.
 func TestMCPHostRunsOnlyOwnServers(t *testing.T) {
 	useHelper(t)

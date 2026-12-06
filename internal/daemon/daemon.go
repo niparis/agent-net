@@ -171,6 +171,9 @@ type Config struct {
 	// returns handled, Daemon.call returns its answer and the real gateway
 	// never sees the frame.
 	testGatewayCall func(ctx context.Context, typ string, params any) (json.RawMessage, bool, error)
+	// testMCPSync runs when the gateway's MCP sync reaches the host, before
+	// the host starts the servers in it. A test holds a sync back with it.
+	testMCPSync func(servers []protocol.MCPServer)
 	// testAfterSyncSnapshot runs in the gateway handshake after the session
 	// snapshot is taken and before it is sent, so a test can change the
 	// local sessions inside that window.

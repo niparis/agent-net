@@ -253,7 +253,11 @@ func (l *link) readLoop(ctx context.Context, d *Daemon) {
 			} else if d.log != nil {
 				d.log.Printf("settings sync: %v", err)
 			}
-		case "mcp.sync", "mcp.probe", "mcp.invoke", "mcp.feature", "mcp.changed":
+		case "mcp.sync":
+			// Applied here, in frame order. A call the gateway sends after this
+			// sync must find the servers it names, so it cannot run beside it.
+			d.onMCPFrame(ctx, l, h, raw)
+		case "mcp.probe", "mcp.invoke", "mcp.feature", "mcp.changed":
 			d.wg.Add(1)
 			go func() {
 				defer d.wg.Done()

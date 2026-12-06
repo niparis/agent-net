@@ -119,8 +119,14 @@ func (h *mcpHost) reconcile(servers []protocol.MCPServer) {
 		h.startRunner(name, s)
 	}
 	h.mu.Unlock()
+	// The sync is applied in the link's read loop, which must not wait for a
+	// server to exit, so a removed server is stopped in the background.
 	for _, r := range stopped {
-		r.stop()
+		h.shutdownWG.Add(1)
+		go func(r *mcpRunner) {
+			defer h.shutdownWG.Done()
+			r.stop()
+		}(r)
 	}
 }
 
