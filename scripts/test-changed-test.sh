@@ -596,6 +596,18 @@ run_check
 grep -Fq -- '-run ^(TestNew)$' "$work/go.log" ||
   fail "an untracked new test file did not run its tests: $(cat "$work/go.log")"
 
+# A sandbox leaves character devices in the worktree (/dev/null mounted over
+# its protected dotfiles). They are not part of the diff. A link to /dev/null is
+# the same kind of non-regular file, and git lists it as untracked.
+reset_tree
+ln -s /dev/null .sandbox-mount
+printf 'first\nsecond\n' >internal/fake/notes.txt
+run_check
+grep -Fq '1 changed file(s)' "$work/out" || fail "a device in the worktree counted as a changed file: $(cat "$work/out")"
+if grep -Fq ".sandbox-mount" "$work/out"; then
+  fail "a device in the worktree was listed: $(cat "$work/out")"
+fi
+
 # A plugin edit runs that plugin's test.sh and typecheck.sh, and no other
 # plugin's. A Markdown edit in a plugin is docs. A missing prerequisite (exit 3)
 # skips a check, and a failing script fails the run.

@@ -410,7 +410,13 @@ package_of() {
 }
 
 changed=$(git diff --name-only "$base" --) || fail "could not list the changed files"
-untracked=$(git ls-files --others --exclude-standard 2>/dev/null || true)
+# A sandbox mounts /dev/null over the home dotfiles and .claude paths it
+# protects, and those mount points sit in the worktree as character devices.
+# Git lists them as untracked wherever the worker's git excludes are not set, and
+# one run counted 51 such files. Only a regular file can be part of a change.
+untracked=$(git ls-files --others --exclude-standard 2>/dev/null | while IFS= read -r file; do
+  [ -f "$file" ] && printf '%s\n' "$file"
+done || true)
 changed=$(printf '%s\n%s\n' "$changed" "$untracked" | sed '/^$/d' | sort -u)
 
 : >"$work/runs"
