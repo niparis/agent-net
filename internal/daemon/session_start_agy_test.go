@@ -300,6 +300,78 @@ func TestSessionResumeAgyRunsConversation(t *testing.T) {
 	}
 }
 
+// startAgyBound starts agy in repo, with or without the yes to its folder, and
+// binds the start to the conversation conv the way the SessionStart hook of its
+// pane does. It returns the session ID.
+func startAgyBound(t *testing.T, n *workerNode, repo string, trust bool, conv string) string {
+	t.Helper()
+	var r protocol.StartedSession
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy", "trust_folder": trust}), &r)
+	cmd := fakeInteractiveAgy(t, repo, []string{AgyStartEnv + "=" + r.ID})
+	agyHookFrom(t, n, cmd.Process.Pid, repo, conv, "SessionStart", r.ID)
+	a := n.d.adapters["agy"].(*agyAdapter)
+	eventually(t, "the start binds to its conversation", func() bool {
+		a.refresh()
+		mustJSON(t, n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		if r.Status == "failed" {
+			t.Fatalf("start failed: %+v", r)
+		}
+		return r.Status == "started" && r.NativeID == conv && r.SessionID != ""
+	})
+	return r.SessionID
+}
+
+// A resume passes the one-run trust setting when the start that made the
+// conversation trusted its folder. agy keeps no trust of its own for that
+// folder, so without the setting it would ask about the folder again.
+func TestSessionResumeAgyKeepsTheTrustOfItsStart(t *testing.T) {
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	id := startAgyBound(t, n, repo, true, "conv-trusted")
+	if err := g.gw.Store().SetSessionOffline(n.d.cfg.NodeID, id); err != nil {
+		t.Fatal(err)
+	}
+
+	var r sessionStartTestResult
+	mustJSON(t, n.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r)
+	want := `--settings '\''{"trustedWorkspaces":["` + repo + `"]}'\'' --conversation conv-trusted`
+	if calls := string(mustRead(t, log)); !strings.Contains(calls, want) {
+		t.Fatalf("the resume does not pass the trust of its start (want %s): %s", want, calls)
+	}
+}
+
+// A start without the yes to its folder leaves agy's own trust prompt to the
+// owner. A resume of that conversation must not trust the folder either.
+func TestSessionResumeAgyDoesNotTrustAStartWithoutTheYes(t *testing.T) {
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	id := startAgyBound(t, n, repo, false, "conv-asked")
+	if err := g.gw.Store().SetSessionOffline(n.d.cfg.NodeID, id); err != nil {
+		t.Fatal(err)
+	}
+
+	var r sessionStartTestResult
+	mustJSON(t, n.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r)
+	requireHerdrOpened(t, log, "shop", bins["agy"], "--conversation", "conv-asked")
+	if calls := string(mustRead(t, log)); strings.Contains(calls, "--settings") {
+		t.Fatalf("a resume of an untrusted start trusted its folder: %s", calls)
+	}
+}
+
 // The refusal for a harness this version does not know still lists what it
 // can start, and Antigravity is now one of them.
 func TestSessionStartUnknownHarnessListsAntigravity(t *testing.T) {

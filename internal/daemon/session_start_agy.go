@@ -112,7 +112,8 @@ func (d *Daemon) forgetAgyStart(id string) {
 // itself, with a first prompt, so a start always passes one as agy's -i prompt:
 // the first message, or agyStartPrompt when there is none. trust adds agy's
 // one-run setting that trusts the folder. A resume already knows the ID and
-// runs agy --conversation <id>.
+// runs agy --conversation <id>; it passes the setting only when its start
+// trusted the folder (see agyTrusted).
 func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessage, resume, socket, pane string, notify, trust bool) (protocol.StartedSession, error) {
 	bin, err := d.harnessBinary("agy")
 	if err != nil {
@@ -141,7 +142,11 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 		args = append(args, "-i", prompt)
 	} else {
 		r.NativeID = resume
-		args = []string{bin, "--conversation", resume}
+		args = []string{bin}
+		if trust {
+			args = append(args, "--settings", agyTrustSettings(r.Path))
+		}
+		args = append(args, "--conversation", resume)
 	}
 	viewKey := "agy:" + firstNonEmpty(resume, r.ID)
 	if resume == "" {
@@ -177,13 +182,15 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 		if resume == "" {
 			defer d.forgetAgyStart(r.ID)
 		}
-		d.finishAgyStart(r, hosted, resume, notify)
+		d.finishAgyStart(r, hosted, resume, notify, trust)
 	}(r)
 	return r, nil
 }
 
 // finishAgyStart waits for the conversation of a start, or for a resume, then reports the start started or failed.
-func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPane, resume string, notify bool) {
+// A start that trusted its folder keeps that for its conversation, so a resume
+// passes the same setting. A failure to keep it only costs that resume its trust.
+func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPane, resume string, notify, trust bool) {
 	cctx, cancel := context.WithTimeout(d.ctoCtx, d.workerSettings("").StartTimeout)
 	defer cancel()
 	var startErr error
@@ -193,6 +200,11 @@ func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPan
 			err = d.bindAgyClaim(cctx, &r, native)
 		} else if errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("the daemon did not see the Antigravity session start; in a new folder agy first asks whether to trust the project, so answer that in the pane: %w", err)
+		}
+		if err == nil && trust {
+			if terr := d.rememberAgyTrust(native); terr != nil {
+				d.Logf("agy trust of %s: %v; a resume of it will ask about the folder again", native, terr)
+			}
 		}
 		startErr = err
 	} else {
