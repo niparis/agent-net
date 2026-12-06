@@ -238,6 +238,12 @@ type fileStamp struct {
 // The stored timestamp also bounds notices replayed after a daemon restart.
 const workerNoticeFileWait = 2 * time.Minute
 
+// workerNoticeFileLook is the least time a worker notice gets to look for its
+// files, even when it reaches this daemon long after it was stored (the caller
+// was offline, or restarting). The files wait in the local handoff folder or
+// on the gateway for the normal file retention, so one look finds them.
+const workerNoticeFileLook = 30 * time.Second
+
 func isWorkerFileNotice(m protocol.Message) bool {
 	if !strings.HasPrefix(m.Body, "[agent-net worker notice]\nstatus: ") {
 		return false
@@ -262,7 +268,11 @@ func fileWaitDeadline(m protocol.Message, fc FileConfig, now time.Time) time.Tim
 		if stored.IsZero() {
 			stored = now
 		}
-		if limit := stored.Add(workerNoticeFileWait); limit.Before(deadline) {
+		limit := stored.Add(workerNoticeFileWait)
+		if floor := now.Add(workerNoticeFileLook); limit.Before(floor) {
+			limit = floor
+		}
+		if limit.Before(deadline) {
 			deadline = limit
 		}
 	}
