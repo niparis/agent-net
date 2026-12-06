@@ -132,6 +132,20 @@ func (d *Daemon) writeAgySettings(name, settings string) (string, error) {
 	return p, nil
 }
 
+// forgetAgySettings removes the settings file of an owner agy run. agy reads the
+// file once, at launch, so it is not needed after the run is claimed or has
+// failed. Without this a file stays behind for every start and resume. A file
+// that is already gone is fine.
+func (d *Daemon) forgetAgySettings(name string) {
+	p := agySettingsPath(d.cfg.StateDir, name)
+	if p == "" || d.cfg.testKeepAgySettings {
+		return
+	}
+	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		d.Logf("agy settings %s: %v", p, err)
+	}
+}
+
 // agyStartWait is a start whose conversation ID agy creates. The first
 // SessionStart hook from the pane the daemon opened claims that conversation.
 type agyStartWait struct {
@@ -265,11 +279,13 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 	opened := d.viewPlan(viewKey, r.Project, true, plan)
 	if !opened.OpenedHerdr {
 		d.forgetAgyStart(r.ID)
+		d.forgetAgySettings(settingsName)
 		return protocol.StartedSession{}, fmt.Errorf("cannot start Antigravity in herdr on %s: %s", d.hostName(), opened.Note)
 	}
 	hosted, ok := d.hostedPane(viewKey)
 	if resume == "" && !ok {
 		d.forgetAgyStart(r.ID)
+		d.forgetAgySettings(settingsName)
 		return protocol.StartedSession{}, fmt.Errorf("cannot start Antigravity in herdr on %s: its pane is not known", d.hostName())
 	}
 	r.EnterPlan = &opened
@@ -286,6 +302,9 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 		if resume == "" {
 			defer d.forgetAgyStart(r.ID)
 		}
+		// agy read the settings at launch, so they go once the start is claimed,
+		// the resume is online, or either has failed.
+		defer d.forgetAgySettings(settingsName)
 		d.finishAgyStart(r, hosted, resume, notify, trust)
 	}(r)
 	return r, nil

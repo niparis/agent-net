@@ -170,7 +170,10 @@ type Config struct {
 	// testGatewayCall is a fake gateway for chosen frame types: when it
 	// returns handled, Daemon.call returns its answer and the real gateway
 	// never sees the frame.
-	testGatewayCall func(ctx context.Context, typ string, params any) (json.RawMessage, bool, error)
+	// testKeepAgySettings keeps the one-run settings file of an owner agy
+	// launch after the launch ends, so a test can read what agy was given.
+	testKeepAgySettings bool
+	testGatewayCall     func(ctx context.Context, typ string, params any) (json.RawMessage, bool, error)
 	// testAfterSyncSnapshot runs in the gateway handshake after the session
 	// snapshot is taken and before it is sent, so a test can change the
 	// local sessions inside that window.

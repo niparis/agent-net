@@ -146,7 +146,7 @@ the owner's settings already allow it. The launch passes agy the file's path
 with `--settings`, not the JSON itself: the pane types the launch command as one
 line, and a long allow list would cut the line short. The file is
 `agy-settings/<start ID or conversation ID>.json` in the daemon state directory,
-mode 0600, and each launch with the same name rewrites it. agy applies the keys
+mode 0600, and each launch with the same name rewrites it. The daemon removes the file when the start has its conversation, the resume is online, or either has failed: agy reads it once, at launch. agy applies the keys
 it names to that run only, and nothing is written to agy's own settings. A rule
 the owner already approved still applies for that run, and deny rules still
 apply. A resume of a trusted conversation adds the same `trustedWorkspaces` key
