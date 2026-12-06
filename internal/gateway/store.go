@@ -2073,7 +2073,9 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 			if err != nil && err != sql.ErrNoRows {
 				return msg, false, err
 			}
-			allowed = root == ctoID || rootCTO
+			// The root is the caller's own request when the CTO answers inside
+			// it, so the parent shows that the CTO wrote in this thread.
+			allowed = root == ctoID || rootCTO || (p.ParentID != "" && parent.From == ctoID)
 		}
 		// A lead-level Agent may start a request with the CTO. Notifications
 		// and threads stay reply-only.
