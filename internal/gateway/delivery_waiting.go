@@ -110,5 +110,8 @@ func (s *Store) reportStepWaiting(machine string, q protocol.StepReportRequest) 
 		return protocol.StepReportResult{}, err
 	}
 	v, err := s.changeView(c, p, false)
-	return protocol.StepReportResult{Change: v}, err
+	// A wait writes no evidence, but the reply still names the step and the
+	// result: a caller reads "step" and "result" to see what was recorded.
+	ev := protocol.Evidence{ChangeID: c.ID, Revision: c.Revision, StepRef: q.StepRef, Result: protocol.StepResultWaiting, Commit: q.Commit, Note: strings.TrimSpace(q.Note)}
+	return protocol.StepReportResult{Evidence: ev, Change: v}, err
 }
