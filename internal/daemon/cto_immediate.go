@@ -76,6 +76,9 @@ func (d *Daemon) executeImmediateCTOTool(ctx context.Context, name string, raw j
 	}
 	if concrete == "session_start" {
 		// trust:true trusts the folder as its own audited action, then starts.
+		// A trust_folder in the CTO's own arguments is dropped: only the yes
+		// below sets it.
+		delete(fields, "trust_folder")
 		var on bool
 		if value, ok := fields["trust"]; ok {
 			if json.Unmarshal(value, &on) != nil {
@@ -91,6 +94,9 @@ func (d *Daemon) executeImmediateCTOTool(ctx context.Context, name string, raw j
 			// Carry the owner's yes into the start so it also approves the
 			// folder's own .mcp.json servers, as a trust click does.
 			fields["trust_claude"] = json.RawMessage("true")
+			// agy takes the trust on its command line, so there is no file
+			// to change and no undo; the start carries the yes.
+			fields["trust_folder"] = json.RawMessage("true")
 		}
 	}
 	args, err = json.Marshal(fields)
