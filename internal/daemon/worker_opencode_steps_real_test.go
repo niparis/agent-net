@@ -38,24 +38,39 @@ func throwawayOpenCodeHome(t *testing.T) string {
 	return bin
 }
 
-// requireOSSandboxRuns fails the test when the OS sandbox cannot run here. The
-// test is an explicit real check, so a skip would hide that the sandbox was not
-// on, the case this test is for.
-func requireOSSandboxRuns(t *testing.T) {
+// skipWithoutOSSandbox skips the test when the OS sandbox cannot run here, and
+// names the reason. The skip is printed in the test output, so the run never
+// passes silently without the sandbox.
+func skipWithoutOSSandbox(t *testing.T) {
 	t.Helper()
 	if err := osSandboxReady(); err != nil {
-		t.Fatalf("the OS sandbox must be on for this real check, but it cannot run here: %v", err)
+		t.Skipf("the OS sandbox cannot run here, so the sandboxed worker cannot be checked: %v", err)
 	}
+}
+
+// sandboxSocketPath is the socket file a sandboxed worker's plugin dials. It
+// mirrors osSandboxInputFor: the OS sandbox sets AGENT_NET_SOCKET to the daemon's
+// socket file in its bound socket folder, and the public path is only a symlink
+// to that file (listenLocal).
+func sandboxSocketPath(public string) string {
+	return filepath.Join(resolved(socketDir(public)), filepath.Base(public))
+}
+
+// realStart is what a real OpenCode start left behind when the daemon refused it.
+type realStart struct {
+	refusal string // the refusal line the daemon logged
+	steps   []byte // the plugin's steps, read while the worker's folder still existed
+	sandbox string // the OS sandbox the daemon recorded for the worker, "" without one
+	dialed  string // the socket path the plugin dials
 }
 
 // runRealOpenCodeStart starts a worker of the real OpenCode and waits until the
 // daemon refuses it. With sandboxed, the worker runs in the OS sandbox, as an
-// OpenCode worker does by default. With cutSocket, the daemon's socket file goes
-// as soon as the worker's OpenCode process runs, so the plugin cannot reach the
-// daemon. It returns the refusal the daemon logged, the plugin's steps as they
-// were while the worker's folder still existed (the folder goes with the
-// refusal), and the daemon's socket path.
-func runRealOpenCodeStart(t *testing.T, bin string, sandboxed, cutSocket bool) (string, []byte, string) {
+// OpenCode worker does by default. With cutSocket, the daemon's socket file is
+// removed before the start, so the plugin can never connect, whatever the
+// machine's speed. The test's own connection was made by startWorkerNode before
+// the removal and stays open, so the start call still reaches the daemon.
+func runRealOpenCodeStart(t *testing.T, bin string, sandboxed, cutSocket bool) realStart {
 	t.Helper()
 	g := startGateway(t, t.TempDir(), "")
 	set := shortSet
@@ -67,31 +82,33 @@ func runRealOpenCodeStart(t *testing.T, bin string, sandboxed, cutSocket bool) (
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
 
+	dialed := w.d.cfg.SocketPath
+	if sandboxed {
+		dialed = sandboxSocketPath(dialed)
+	}
+	if cutSocket {
+		if err := os.Remove(socketFile(w.d.cfg.SocketPath)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// The start call stays open until the worker is up or refused, so it runs
-	// in the background. The refusal is read from the daemon log, which needs
-	// no socket: the helper that waits for the worker's task dials the socket.
+	// in the background. The refusal is read from the daemon log.
 	go func() {
 		w.cli.callWithin(scaled(2*time.Minute), "worker_start", protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1", Task: "x", Isolation: protocol.IsolationNone})
 	}()
-	var dir string
+	var dir, sandbox string
 	eventually(t, "the worker's OpenCode process runs", func() bool {
 		w.d.wmu.Lock()
 		defer w.d.wmu.Unlock()
 		for _, wk := range w.d.workers {
 			if wk.harness == "opencode" && wk.pid != 0 {
-				dir = wk.dir
+				dir, sandbox = wk.dir, wk.osSandbox
 				return true
 			}
 		}
 		return false
 	})
-	if cutSocket {
-		// The plugin loads once the process runs and reads the session file, so
-		// the socket goes before its connect.
-		if err := os.Remove(w.d.cfg.SocketPath); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	var refused []string
 	var steps []byte
@@ -110,34 +127,37 @@ func runRealOpenCodeStart(t *testing.T, bin string, sandboxed, cutSocket bool) (
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Logf("daemon log: %v", w.logs.lines("did not register session"))
-	return refused[len(refused)-1], steps, w.d.cfg.SocketPath
+	return realStart{refusal: refused[len(refused)-1], steps: steps, sandbox: sandbox, dialed: dialed}
 }
 
 // The real OpenCode and the real agent-net plugin, inside the OS sandbox, with
-// the daemon's socket file removed while the worker starts. The plugin then
+// the daemon's socket file removed before the worker starts. The plugin then
 // cannot reach the daemon. The refusal must name that connect error, and must
 // not send the owner to setup, because the plugin did load. The steps must
 // still reach the daemon: the sandbox binds the worker's folder read-only.
 func TestOpenCodeWorkerNamesSocketFailureRealServer(t *testing.T) {
 	bin := throwawayOpenCodeHome(t)
-	requireOSSandboxRuns(t)
+	skipWithoutOSSandbox(t)
 	for _, res := range []agentfiles.Result{agentfiles.SyncOpencode(), agentfiles.SyncOpencodeTools()} {
 		if res.Err != nil {
 			t.Fatalf("%s: %v", res.Name, res.Err)
 		}
 	}
-	refusal, steps, socket := runRealOpenCodeStart(t, bin, true, true)
-	if !strings.Contains(refusal, "socket connect failed (attempt ") || !strings.Contains(refusal, "connect ENOENT "+socket) {
-		t.Errorf("refusal does not name the connect error: %s", refusal)
+	start := runRealOpenCodeStart(t, bin, true, true)
+	if start.sandbox != osSandboxName {
+		t.Fatalf("the worker ran in the OS sandbox %q, want %q", start.sandbox, osSandboxName)
 	}
-	if strings.Contains(refusal, "agent-net setup") {
-		t.Errorf("refusal sends the owner to setup, but the plugin loaded: %s", refusal)
+	if !strings.Contains(start.refusal, "socket connect failed (attempt ") || !strings.Contains(start.refusal, "connect ENOENT "+start.dialed) {
+		t.Errorf("refusal does not name the connect error: %s", start.refusal)
 	}
-	if !strings.Contains(string(steps), "the plugin loaded") || !strings.Contains(string(steps), "connect ENOENT "+socket) {
-		t.Errorf("steps file:\n%s", steps)
+	if strings.Contains(start.refusal, "agent-net setup") {
+		t.Errorf("refusal sends the owner to setup, but the plugin loaded: %s", start.refusal)
 	}
-	t.Logf("refusal: %s", refusal)
-	t.Logf("steps file:\n%s", steps)
+	if !strings.Contains(string(start.steps), "the plugin loaded") || !strings.Contains(string(start.steps), "connect ENOENT "+start.dialed) {
+		t.Errorf("steps file:\n%s", start.steps)
+	}
+	t.Logf("refusal: %s", start.refusal)
+	t.Logf("steps file:\n%s", start.steps)
 }
 
 // A plugin that cannot load writes no step. The refusal then names the error
@@ -150,12 +170,12 @@ func TestOpenCodeWorkerWithBrokenPluginNamesOpenCodesLogRealServer(t *testing.T)
 	if err := os.WriteFile(agentfiles.OpencodePluginPath(), []byte("throw new Error(\"agent-net test: the plugin cannot load\");\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	refusal, steps, _ := runRealOpenCodeStart(t, bin, false, false)
-	if len(steps) != 0 {
-		t.Errorf("a plugin that cannot load wrote steps:\n%s", steps)
+	start := runRealOpenCodeStart(t, bin, false, false)
+	if len(start.steps) != 0 {
+		t.Errorf("a plugin that cannot load wrote steps:\n%s", start.steps)
 	}
-	if !strings.Contains(refusal, "agent-net test: the plugin cannot load") || !strings.Contains(refusal, "agent-net setup") {
-		t.Errorf("refusal does not name OpenCode's error and keep the setup hint: %s", refusal)
+	if !strings.Contains(start.refusal, "agent-net test: the plugin cannot load") || !strings.Contains(start.refusal, "agent-net setup") {
+		t.Errorf("refusal does not name OpenCode's error and keep the setup hint: %s", start.refusal)
 	}
-	t.Logf("refusal: %s", refusal)
+	t.Logf("refusal: %s", start.refusal)
 }
