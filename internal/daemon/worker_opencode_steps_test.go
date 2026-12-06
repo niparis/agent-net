@@ -141,3 +141,20 @@ func TestOpenCodeWorkerWithoutPluginStepsNamesOpenCodesLogAndSetup(t *testing.T)
 		t.Errorf("timeout line: %q", got)
 	}
 }
+
+// The plugin rewrites a step in place, so a step that changed last can sit
+// above steps reached after it. The start error names the step that changed
+// last, which is the time order.
+func TestOpenCodeStepsAreInTheOrderTheyLastChanged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plugin-steps")
+	body := "2026-12-06T15:03:19.221Z hello rejected: busy\n" +
+		"2026-12-06T15:03:19.120Z the plugin loaded\n" +
+		"2026-12-06T15:03:19.330Z hello accepted\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	steps := readOpenCodeSteps(path)
+	if len(steps) != 3 || !strings.HasPrefix(steps[0], "the plugin loaded") || !strings.HasPrefix(steps[2], "hello accepted") {
+		t.Fatalf("steps %q, want the plugin loaded first and hello accepted last", steps)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -69,14 +70,21 @@ func forgetOpenCodePluginSteps(dir string) error {
 	return nil
 }
 
-// readOpenCodeSteps returns the plugin's steps in the order it reached them,
-// each with its clock time. A missing or unreadable file gives none.
+// readOpenCodeSteps returns the plugin's steps, oldest change first, each with
+// its clock time. The plugin keeps one line per step and rewrites a step in
+// place when it changes, so the file order is the order the steps were first
+// reached. The time sort puts the step that changed last at the end, and that
+// is the one the start error names. A missing or unreadable file gives none.
 func readOpenCodeSteps(path string) []string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
-	var steps []string
+	type step struct {
+		when time.Time
+		text string
+	}
+	var found []step
 	for _, line := range strings.Split(string(raw), "\n") {
 		at, text, ok := strings.Cut(strings.TrimSpace(line), " ")
 		if !ok {
@@ -86,7 +94,12 @@ func readOpenCodeSteps(path string) []string {
 		if err != nil {
 			continue
 		}
-		steps = append(steps, fmt.Sprintf("%s (%s)", redact.Secrets(text), when.Local().Format("15:04:05")))
+		found = append(found, step{when, fmt.Sprintf("%s (%s)", redact.Secrets(text), when.Local().Format("15:04:05"))})
+	}
+	sort.SliceStable(found, func(i, j int) bool { return found[i].when.Before(found[j].when) })
+	steps := make([]string, len(found))
+	for i, f := range found {
+		steps[i] = f.text
 	}
 	return steps
 }
