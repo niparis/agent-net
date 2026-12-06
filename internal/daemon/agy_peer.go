@@ -41,7 +41,23 @@ type agyAdapter struct {
 	// checkMu makes one checkTurn at a time, so two passes cannot both give
 	// back the same turn and type its message twice.
 	checkMu sync.Mutex
+	// moves are the conversations agy's /new left behind, by native ID, and
+	// their move to the new conversation's session at the gateway. Guarded by
+	// mu.
+	moves map[string]*agyMove
 }
+
+// agyMove is one conversation another conversation took the process of.
+type agyMove struct {
+	oldSID, newNative string
+	tries             int
+	busy, done        bool
+}
+
+// agyMoveTries is how many discovery passes ask the gateway to move a
+// replaced conversation's work. The first can come before the gateway has
+// the old session offline; a later pass then succeeds.
+const agyMoveTries = 3
 
 // agyTurnConfirm is how long a prompt agent-net took may wait for the hook of
 // the turn it starts before the daemon reads the pane again. agy sends
@@ -67,7 +83,7 @@ const agyTypedDetail = "typed into herdr; waiting for the turn to start"
 
 func newAgyAdapter(d *Daemon) *agyAdapter {
 	a := &agyAdapter{d: d, summaries: d.cfg.AgySummaries, kick: make(chan struct{}, 1), peers: map[string]protocol.SessionInfo{}, pending: map[string][]protocol.Message{}, saved: map[string]agyMainRow{},
-		typed: map[string][]agyTypedMsg{}}
+		typed: map[string][]agyTypedMsg{}, moves: map[string]*agyMove{}}
 	// loadAgyMains ran first: every event now is a row of the state database.
 	d.mu.Lock()
 	for id, e := range d.agyEvents {
@@ -221,6 +237,7 @@ func (a *agyAdapter) refresh() {
 	// Typing and reading a pane call herdr, so they run after the refresh lock
 	// is released.
 	waiting, due := a.refreshSessions()
+	a.moveReplaced()
 	for _, peer := range due {
 		a.checkTurn(peer)
 	}
@@ -270,7 +287,8 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 		infos = append(infos, protocol.SessionInfo{Harness: "agy", NativeID: id, PID: e.PID, Cwd: cwd, Name: name, Status: status, Delivery: "agy-hook", LastActive: e.Time.Unix()})
 	}
 	sort.Slice(infos, func(i, j int) bool { return infos[i].NativeID < infos[j].NativeID })
-	infos, _ = agyCurrentConversations(infos, events)
+	infos, replaced := agyCurrentConversations(infos, events)
+	a.noteReplaced(replaced, events)
 	peers := map[string]protocol.SessionInfo{}
 	registered := map[string]bool{}
 	for _, info := range infos {
@@ -318,13 +336,83 @@ func agyCurrentConversations(infos []protocol.SessionInfo, events map[string]ant
 	replaced = map[string]string{}
 	for _, info := range infos {
 		e := events[info.NativeID]
-		if now := shows[process{e.PID, e.ProcessStart}]; now != info.NativeID {
+		// A subagent can hook from the process of a working conversation.
+		// Only an idle prompt can take /new: a fully idle Stop, or a prompt
+		// agent-net took and whose turn may never have started.
+		idle := e.Event == "Stop" && e.FullyIdle || e.Event == agyTurnStarted
+		if now := shows[process{e.PID, e.ProcessStart}]; now != info.NativeID && idle {
 			replaced[info.NativeID] = now
 			continue
 		}
 		current = append(current, info)
 	}
 	return current, replaced
+}
+
+// noteReplaced starts the gateway move of each conversation another one took
+// the process of. It reads the old session's ID now, while the daemon still
+// holds it. A conversation that was itself moved away never takes another's
+// work back, so two conversations cannot replace each other. It runs under
+// refreshMu, before SetSessions drops the replaced sessions.
+func (a *agyAdapter) noteReplaced(replaced map[string]string, events map[string]antigravityEvent) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for old := range a.moves {
+		if _, ok := events[old]; !ok {
+			delete(a.moves, old)
+		}
+	}
+	for old, now := range replaced {
+		if mv := a.moves[old]; mv != nil {
+			if !mv.done {
+				mv.newNative = now
+			}
+			continue
+		}
+		if a.moves[now] != nil {
+			continue
+		}
+		if sid := a.d.SessionID("agy", old); sid != "" {
+			a.moves[old] = &agyMove{oldSID: sid, newNative: now}
+		}
+	}
+}
+
+// moveReplaced asks the gateway to mark each replaced conversation's session
+// replaced by the new conversation's session. The gateway moves the lead
+// role, the Agent, the workers and the waiting messages, and a later send to
+// the old session goes to the new one with a note to the sender. It runs
+// outside every lock, because it calls the gateway.
+func (a *agyAdapter) moveReplaced() {
+	type job struct{ old, oldSID, newSID string }
+	var jobs []job
+	a.mu.Lock()
+	for old, mv := range a.moves {
+		if mv.done || mv.busy {
+			continue
+		}
+		if sid := a.d.SessionID("agy", mv.newNative); sid != "" {
+			mv.busy = true
+			jobs = append(jobs, job{old, mv.oldSID, sid})
+		}
+	}
+	a.mu.Unlock()
+	for _, j := range jobs {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		moved, err := a.d.moveSessionWork(ctx, j.oldSID, j.newSID)
+		cancel()
+		if err != nil {
+			a.d.Logf("agy: cannot move replaced session %s to %s: %v", j.oldSID, j.newSID, err)
+		} else if moved {
+			a.d.Logf("agy: a new conversation took the process of %s; session %s replaced it", j.oldSID, j.newSID)
+		}
+		a.mu.Lock()
+		if mv := a.moves[j.old]; mv != nil {
+			mv.busy, mv.tries = false, mv.tries+1
+			mv.done = moved || mv.tries >= agyMoveTries
+		}
+		a.mu.Unlock()
+	}
 }
 
 // turnDue says whether a prompt agent-net took shows no hook after

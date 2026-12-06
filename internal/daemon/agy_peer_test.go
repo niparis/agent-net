@@ -228,6 +228,7 @@ func fakeAgySummaries(t *testing.T) string {
 // agyHerdrRig is an agy session "main" in pane w1:p1 of a fake herdr. When own
 // is false that herdr plays the owner's own herdr, not agent-net's.
 type agyHerdrRig struct {
+	g   *testGateway
 	n   *node
 	cmd *exec.Cmd
 	f   *fakeHerdr
@@ -277,7 +278,7 @@ esac
 			mutate(c)
 		}
 	}})
-	rig.n = n
+	rig.n, rig.g = n, g
 	return rig
 }
 

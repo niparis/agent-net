@@ -182,3 +182,49 @@ func TestAgyNewConversationInSameProcessTakesThePane(t *testing.T) {
 		t.Fatalf("the old conversation's message went to the new one: %s", out)
 	}
 }
+
+// A subagent can hook from the main conversation's process while the main
+// conversation works. Only an idle conversation gives its process to a newer
+// one, so the busy main conversation stays open.
+func TestAgyBusyConversationKeepsItsProcess(t *testing.T) {
+	r := startAgyInHerdr(t, true)
+	r.hook(t, "SessionStart", false)
+	r.hook(t, "PreInvocation", false)
+	r.settle(t)
+	r.hookConv(t, "sub", "PreInvocation", false)
+	a := r.adapter()
+	a.refresh()
+	a.mu.Lock()
+	_, open := a.peers["main"]
+	a.mu.Unlock()
+	if !open {
+		t.Fatal("a newer conversation in the same process closed the working main conversation")
+	}
+}
+
+// The conversation agy's /new left behind is replaced at the gateway too. Its
+// lead role, Agent and waiting messages move to the new conversation, and a
+// later send to the old session goes to the new one with a note that says so
+// (the gateway's TestMessagesToAReplacedSessionGoToItsReplacement).
+func TestAgyNewConversationReplacesTheOldSession(t *testing.T) {
+	r := idleRig(t)
+	old := agySessionID(t, r.n.d)
+	r.hookConv(t, "next", "PreInvocation", false)
+	r.hookConv(t, "next", "Stop", true)
+	var replacedBy string
+	eventually(t, "the old session replaced at the gateway", func() bool {
+		r.adapter().refresh()
+		a, ok, err := r.g.gw.Store().Agent(old)
+		if err != nil || !ok {
+			return false
+		}
+		replacedBy = a.ReplacedBy
+		return replacedBy != ""
+	})
+	r.n.d.mu.Lock()
+	ls := r.n.d.sessions[key("agy", "next")]
+	r.n.d.mu.Unlock()
+	if ls == nil || ls.sessionID != replacedBy {
+		t.Fatalf("replaced by %s, want the new conversation's session", replacedBy)
+	}
+}
