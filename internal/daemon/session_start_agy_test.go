@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -104,6 +105,7 @@ func TestSessionStartAgyOpensInProjectAndFindsSession(t *testing.T) {
 // comes online with nobody typing in the pane. trust_folder adds agy's one-run
 // setting that trusts the folder, so agy shows no trust prompt there.
 func TestSessionStartAgyWithoutFirstMessageComesOnlineByItself(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	_, log := fakeOpenHerdr(t)
 	g := startGateway(t, t.TempDir(), "")
 	bins := fakeBin(t, "agy")
@@ -122,10 +124,14 @@ func TestSessionStartAgyWithoutFirstMessageComesOnlineByItself(t *testing.T) {
 	if !strings.Contains(calls, " -i '\\''"+agyStartPrompt+"'\\''") {
 		t.Fatalf("the pane does not start agy with agent-net's own prompt: %s", calls)
 	}
-	// The setting is JSON in the pane command, quoted like any other argument.
-	// It allows agent-net's own MCP tools and trusts the folder.
-	if want := `--settings '\''{"permissions":{"allow":["mcp(agent-net_agent-net/*)"]},"trustedWorkspaces":["` + repo + `"]}'\''`; !strings.Contains(calls, want) {
-		t.Fatalf("the pane does not trust the folder for agy (want %s): %s", want, calls)
+	// The pane passes agy the settings file of this start. The file allows
+	// agent-net's own MCP tools and trusts the folder.
+	settingsPath := agySettingsPath(n.d.cfg.StateDir, r.ID)
+	if !strings.Contains(calls, settingsPath) {
+		t.Fatalf("the pane does not pass its settings file %s: %s", settingsPath, calls)
+	}
+	if want := `{"permissions":{"allow":["mcp(agent-net_agent-net/*)"]},"trustedWorkspaces":["` + repo + `"]}`; agySettingsOf(t, n.d.cfg.StateDir, r.ID) != want {
+		t.Fatalf("the settings file does not trust the folder for agy (want %s): %s", want, agySettingsOf(t, n.d.cfg.StateDir, r.ID))
 	}
 
 	// agy runs its SessionStart hook on that prompt, which names the conversation.
@@ -172,14 +178,22 @@ func TestOwnerAgySessionsAllowAgentNetMCPTools(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls := string(mustRead(t, log))
-			if !strings.Contains(calls, allowJSON) {
-				t.Fatalf("the session does not allow agent-net's MCP tools: %s", calls)
+			name := "st_owner"
+			if tc.resume != "" {
+				name = tc.resume
 			}
-			if strings.Contains(calls, "command(*)") {
-				t.Fatalf("the session allows shell commands: %s", calls)
+			settings := agySettingsOf(t, d.cfg.StateDir, name)
+			if !strings.Contains(calls, agySettingsPath(d.cfg.StateDir, name)) {
+				t.Fatalf("the launch does not pass its settings file: %s", calls)
 			}
-			if got := strings.Contains(calls, `"trustedWorkspaces":["`+dir+`"]`); got != tc.wantTrust {
-				t.Fatalf("trustedWorkspaces present=%v, want %v: %s", got, tc.wantTrust, calls)
+			if !strings.Contains(settings, allowJSON) {
+				t.Fatalf("the session does not allow agent-net's MCP tools: %s", settings)
+			}
+			if strings.Contains(settings, "command(*)") {
+				t.Fatalf("the session allows shell commands: %s", settings)
+			}
+			if got := strings.Contains(settings, `"trustedWorkspaces":["`+dir+`"]`); got != tc.wantTrust {
+				t.Fatalf("trustedWorkspaces present=%v, want %v: %s", got, tc.wantTrust, settings)
 			}
 			if tc.resume != "" && !strings.Contains(calls, "--conversation "+tc.resume) {
 				t.Fatalf("the resume does not open its conversation: %s", calls)
@@ -231,8 +245,15 @@ func TestOwnerAgySettingsKeepTheOwnersAllowRules(t *testing.T) {
 				if _, err := d.launchOwnerAgy(r, startFirstMessage{}, resume, "", "", false, false); err != nil {
 					t.Fatal(err)
 				}
-				if calls := string(mustRead(t, log)); !strings.Contains(calls, `"allow":`+tc.want) {
-					t.Fatalf("--settings allow list is not %s: %s", tc.want, calls)
+				name := "st_owner"
+				if resume != "" {
+					name = resume
+				}
+				if settings := agySettingsOf(t, d.cfg.StateDir, name); !strings.Contains(settings, `"allow":`+tc.want) {
+					t.Fatalf("settings allow list is not %s: %s", tc.want, settings)
+				}
+				if calls := string(mustRead(t, log)); !strings.Contains(calls, agySettingsPath(d.cfg.StateDir, name)) {
+					t.Fatalf("the launch does not pass its settings file: %s", calls)
 				}
 			}
 		})
@@ -243,6 +264,7 @@ func TestOwnerAgySettingsKeepTheOwnersAllowRules(t *testing.T) {
 // command-line setting, so no agy file changes. A trust_folder in the CTO's own
 // arguments is not that yes.
 func TestCTOAgyStartCarriesTheTrustYes(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	_, log := fakeOpenHerdr(t)
 	g := startGateway(t, t.TempDir(), "")
 	bins := fakeBin(t, "agy")
@@ -258,14 +280,14 @@ func TestCTOAgyStartCarriesTheTrustYes(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireHerdrOpened(t, log, "shop", bins["agy"])
-	if calls := string(mustRead(t, log)); strings.Contains(calls, `"trustedWorkspaces":["`+repo+`"]`) {
-		t.Fatalf("a trust_folder in the CTO's arguments trusted the folder: %s", calls)
+	if settings := agySettingsAll(t, n.d.cfg.StateDir); strings.Contains(settings, `"trustedWorkspaces":["`+repo+`"]`) {
+		t.Fatalf("a trust_folder in the CTO's arguments trusted the folder: %s", settings)
 	}
 	if _, err := ctoTrustCall(t, n.d, map[string]any{"action": "session_start", "project": "shop", "harness": "agy", "trust": true}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "trust:true passes the folder to agy", func() bool {
-		return strings.Contains(string(mustRead(t, log)), `"trustedWorkspaces":["`+repo+`"]`)
+		return strings.Contains(agySettingsAll(t, n.d.cfg.StateDir), `"trustedWorkspaces":["`+repo+`"]`)
 	})
 }
 
@@ -407,6 +429,7 @@ func startAgyBound(t *testing.T, n *workerNode, repo string, trust bool, conv st
 // conversation trusted its folder. agy keeps no trust of its own for that
 // folder, so without the setting it would ask about the folder again.
 func TestSessionResumeAgyKeepsTheTrustOfItsStart(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	_, log := fakeOpenHerdr(t)
 	g := startGateway(t, t.TempDir(), "")
 	bins := fakeBin(t, "agy")
@@ -423,9 +446,12 @@ func TestSessionResumeAgyKeepsTheTrustOfItsStart(t *testing.T) {
 
 	var r sessionStartTestResult
 	mustJSON(t, n.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r)
-	want := `--settings '\''{"permissions":{"allow":["mcp(agent-net_agent-net/*)"]},"trustedWorkspaces":["` + repo + `"]}'\'' --conversation conv-trusted`
-	if calls := string(mustRead(t, log)); !strings.Contains(calls, want) {
-		t.Fatalf("the resume does not pass the trust of its start (want %s): %s", want, calls)
+	if calls := string(mustRead(t, log)); !strings.Contains(calls, "--conversation conv-trusted") {
+		t.Fatalf("the resume does not open its conversation: %s", calls)
+	}
+	want := `{"permissions":{"allow":["mcp(agent-net_agent-net/*)"]},"trustedWorkspaces":["` + repo + `"]}`
+	if settings := agySettingsOf(t, n.d.cfg.StateDir, "conv-trusted"); settings != want {
+		t.Fatalf("the resume does not pass the trust of its start (want %s): %s", want, settings)
 	}
 }
 
@@ -433,6 +459,7 @@ func TestSessionResumeAgyKeepsTheTrustOfItsStart(t *testing.T) {
 // MCP tools, because the allow is for every owner run, and it does not trust
 // the folder: agy asks that question itself.
 func TestSessionResumeAgyAllowsAgentNetToolsWithoutTheTrustYes(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	_, log := fakeOpenHerdr(t)
 	g := startGateway(t, t.TempDir(), "")
 	bins := fakeBin(t, "agy")
@@ -450,12 +477,129 @@ func TestSessionResumeAgyAllowsAgentNetToolsWithoutTheTrustYes(t *testing.T) {
 	var r sessionStartTestResult
 	mustJSON(t, n.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r)
 	requireHerdrOpened(t, log, "shop", bins["agy"], "--conversation", "conv-asked")
-	calls := string(mustRead(t, log))
-	if !strings.Contains(calls, `"permissions":{"allow":["mcp(agent-net_agent-net/*)"]}`) {
-		t.Fatalf("the resume does not allow agent-net's MCP tools: %s", calls)
+	settings := agySettingsOf(t, n.d.cfg.StateDir, "conv-asked")
+	if !strings.Contains(settings, `"permissions":{"allow":["mcp(agent-net_agent-net/*)"]}`) {
+		t.Fatalf("the resume does not allow agent-net's MCP tools: %s", settings)
 	}
-	if strings.Contains(calls, `"trustedWorkspaces":["`+repo+`"]`) {
-		t.Fatalf("a resume of an untrusted start trusted its folder: %s", calls)
+	if strings.Contains(settings, `"trustedWorkspaces":["`+repo+`"]`) {
+		t.Fatalf("a resume of an untrusted start trusted its folder: %s", settings)
+	}
+}
+
+// herdrPaneCommand is the command herdr typed into the pane agent-net opened:
+// the argument of the last pane run call. A prompt with a newline spans more
+// lines of the log, and each herdr call starts its line with "[".
+func herdrPaneCommand(t *testing.T, log string) string {
+	t.Helper()
+	const marker = "pane run w1:p1 "
+	cmd, inRun := "", false
+	for _, line := range strings.Split(string(mustRead(t, log)), "\n") {
+		if strings.HasPrefix(line, "[") {
+			_, after, ok := strings.Cut(line, marker)
+			inRun = ok
+			if ok {
+				cmd = after
+			}
+			continue
+		}
+		if inRun {
+			cmd += "\n" + line
+		}
+	}
+	if cmd == "" {
+		t.Fatalf("herdr did not run a command in the pane: %s", mustRead(t, log))
+	}
+	return cmd
+}
+
+// agySettingsOf is the settings file of the owner agy run named name.
+func agySettingsOf(t *testing.T, stateDir, name string) string {
+	t.Helper()
+	return string(mustRead(t, agySettingsPath(stateDir, name)))
+}
+
+// agySettingsAll is the text of every owner agy settings file in stateDir.
+func agySettingsAll(t *testing.T, stateDir string) string {
+	t.Helper()
+	files, _ := filepath.Glob(filepath.Join(stateDir, agySettingsDir, "*.json"))
+	var out strings.Builder
+	for _, f := range files {
+		out.Write(mustRead(t, f))
+		out.WriteString("\n")
+	}
+	return out.String()
+}
+
+// The owner's allow list can grow past a kilobyte. herdr types the launch
+// command into the pane as one line, and a macOS terminal keeps only about 1 KB
+// of a line, so the settings go in a file and the command carries its path.
+func TestOwnerAgyLongAllowListGoesInSettingsFile(t *testing.T) {
+	var rules []string
+	for i := range 100 {
+		rules = append(rules, fmt.Sprintf("mcp(agent-net_owner-server-%03d-with-a-long-name/*)", i))
+	}
+	file, err := json.Marshal(map[string]any{"permissions": map[string]any{"allow": rules}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	if err := os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".gemini", "antigravity-cli"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agyUserSettingsPath(), file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := append(append([]string(nil), rules...), agyAgentNetMCPAllow)
+
+	for _, tc := range []struct {
+		name, resume, settingsName string
+	}{
+		{name: "start", settingsName: "st_long"},
+		{name: "resume", resume: "conv-long", settingsName: "conv-long"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, log := fakeOpenHerdr(t)
+			bins := fakeBin(t, "agy")
+			d, _ := bareAgyDaemon(t, bins)
+			repo := t.TempDir()
+			r := protocol.StartedSession{ID: "st_long", Harness: "agy", Project: "shop", Path: repo, Status: "starting"}
+			if _, err := d.launchOwnerAgy(r, startFirstMessage{}, tc.resume, "", "", false, true); err != nil {
+				t.Fatal(err)
+			}
+			cmd := herdrPaneCommand(t, log)
+			if len(cmd) >= 1024 {
+				t.Fatalf("the launch command is %d bytes, over the 1 KB a macOS terminal keeps", len(cmd))
+			}
+			if strings.Contains(cmd, rules[99]) {
+				t.Fatal("the launch command carries the allow list")
+			}
+			settingsPath := filepath.Join(d.cfg.StateDir, agySettingsDir, tc.settingsName+".json")
+			if !strings.Contains(cmd, settingsPath) {
+				t.Fatalf("the launch command does not pass the settings file %s", settingsPath)
+			}
+			info, err := os.Stat(settingsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != 0o600 {
+				t.Fatalf("settings file mode %v, want 0600", info.Mode().Perm())
+			}
+			var got struct {
+				Permissions struct {
+					Allow []string `json:"allow"`
+				} `json:"permissions"`
+				TrustedWorkspaces []string `json:"trustedWorkspaces"`
+			}
+			if err := json.Unmarshal(mustRead(t, settingsPath), &got); err != nil {
+				t.Fatalf("settings file is not JSON: %v", err)
+			}
+			if !slices.Equal(got.Permissions.Allow, want) {
+				t.Fatalf("settings file allow list has %d rules, want %d", len(got.Permissions.Allow), len(want))
+			}
+			if !slices.Equal(got.TrustedWorkspaces, []string{repo}) {
+				t.Fatalf("settings file trusts %v, want the start folder", got.TrustedWorkspaces)
+			}
+		})
 	}
 }
 
@@ -504,7 +648,7 @@ func bareAgyDaemon(t *testing.T, bins map[string]string) (*Daemon, *agyGateway) 
 	t.Helper()
 	gw := &agyGateway{}
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &Daemon{cfg: Config{HarnessPaths: bins, testGatewayCall: gw.call}, ctoCtx: ctx, sessions: map[string]*localSession{}}
+	d := &Daemon{cfg: Config{HarnessPaths: bins, StateDir: t.TempDir(), testGatewayCall: gw.call}, ctoCtx: ctx, sessions: map[string]*localSession{}}
 	t.Cleanup(func() { cancel(); d.wg.Wait() })
 	return d, gw
 }
