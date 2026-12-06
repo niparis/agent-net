@@ -222,9 +222,7 @@ func TestOSSandboxAgyWorkerEndToEnd(t *testing.T) {
 	bin := filepath.Join(sandboxFolder(t, "agy"), "agy")
 	script := "#!/bin/sh\nFAKE_AGY_RECORDS=" + shellQuote(records) + " FAKE_AGY_FENCE_OUTSIDE=" + shellQuote(outside) +
 		" FAKE_AGY_PROCESS=1 exec " + shellQuote(sandboxHarnessCopy(t)) + " -test.run '^TestAgyProcess$' -- \"$@\"\n"
-	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, bin, script)
 	g := startGateway(t, t.TempDir(), "")
 	set := shortSet
 	set.OSSandbox = []string{"shop"}

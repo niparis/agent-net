@@ -62,9 +62,7 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(dir, "herdr"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, filepath.Join(dir, "herdr"), script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return filepath.Join(dir, "herdr"), log
 }
@@ -581,9 +579,7 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 `
-			if err := os.WriteFile(filepath.Join(dir, "herdr"), []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
+			writeExecutable(t, filepath.Join(dir, "herdr"), script)
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			p := (&Daemon{}).openInHerdr("session", "garden", protocol.EnterPlan{Argv: []string{"claude", "attach", "job"}, Note: "fallback"})
 			calls, _ := os.ReadFile(log)
@@ -651,9 +647,7 @@ func TestHerdrRunsQuotedCommandFromAnyShell(t *testing.T) {
 	output := filepath.Join(dir, "output")
 	bin := filepath.Join(dir, "harness")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$1\" \"$TOKEN\" \"${CLAUDE_CODE_DISABLE_MOUSE-unset}\" > " + shellQuote(output) + "\n"
-	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, bin, script)
 	p := (&Daemon{}).openInHerdr("a", "garden", protocol.EnterPlan{Argv: []string{bin, "a 'quoted' $prompt"}, Env: map[string]string{"TOKEN": "secret with ' quote"}})
 	if !p.OpenedHerdr {
 		t.Fatalf("plan %+v", p)
@@ -773,9 +767,7 @@ func TestEnterHerdrViewerExitClosesItsPane(t *testing.T) {
 			_, log := fakeOpenHerdr(t)
 			dir := t.TempDir()
 			viewer := filepath.Join(dir, "viewer")
-			if err := os.WriteFile(viewer, []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
-				t.Fatal(err)
-			}
+			writeExecutable(t, viewer, "#!/bin/sh\n"+script+"\n")
 			if p := (&Daemon{}).openInHerdr("session", "garden", protocol.EnterPlan{Argv: []string{viewer}}); !p.OpenedHerdr {
 				t.Fatalf("plan %+v", p)
 			}
@@ -1094,9 +1086,7 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(dir, "herdr"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, filepath.Join(dir, "herdr"), script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	p := (&Daemon{}).openInHerdr("a", "garden", protocol.EnterPlan{Argv: []string{"claude", "attach", "job"}})
 	if p.OpenedHerdr || len(p.Argv) != 0 || !strings.Contains(p.Note, "could not create") {

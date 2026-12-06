@@ -90,9 +90,7 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 `
-	if err := os.WriteFile(f.bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, f.bin, script)
 	return f
 }
 
@@ -905,9 +903,7 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 `
-			if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			writeExecutable(t, bin, script)
 			const pid, serverPID = 31870, 1024
 			fakeProcessTree(t,
 				map[int]int{pid: 25104, 25104: serverPID, serverPID: 1},
@@ -1015,9 +1011,7 @@ func TestEnterAgyRunningWithoutPaneStartsNothing(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	started := filepath.Join(t.TempDir(), "started")
 	agy := filepath.Join(t.TempDir(), "agy")
-	if err := os.WriteFile(agy, []byte("#!/bin/sh\necho \"$@\" >> "+started+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, agy, "#!/bin/sh\necho \"$@\" >> "+started+"\n")
 	cwd := t.TempDir()
 	cmd, _ := startFakeAgy(t, t.TempDir(), nil)
 	pid := cmd.Process.Pid

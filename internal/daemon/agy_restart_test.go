@@ -150,6 +150,7 @@ func TestAgyIdleSessionTypedIntoAfterRestart(t *testing.T) {
 	r.adapter().refresh()
 	r.n.restart()
 	eventually(t, "the restored session is idle", func() bool { return agyStatus(r.n.d) == "idle" })
+	r.settle(t)
 	if res := r.deliver("m_after", "after the restart"); !res.Delivered {
 		t.Fatalf("delivery after restart: %+v", res)
 	}
@@ -168,12 +169,14 @@ func TestAgyBackgroundStopAcrossRestart(t *testing.T) {
 	r.adapter().refresh()
 	r.n.restart()
 	eventually(t, "the restored background stop is idle", func() bool { return agyStatus(r.n.d) == "idle" })
+	r.settle(t)
 	if res := r.deliver("m_after_bg", "after the restart"); !res.Delivered {
 		t.Fatalf("delivery after restart: %+v", res)
 	}
 	r.adapter().refresh()
 	r.n.restart()
 	eventually(t, "the typed turn is busy", func() bool { return agyStatus(r.n.d) == "busy" })
+	r.settle(t)
 	if res := r.deliver("m_during_turn", "during that turn"); !res.Queued {
 		t.Fatalf("delivery during the typed turn: %+v", res)
 	}
@@ -188,6 +191,7 @@ func TestAgyBusySessionStaysBusyAcrossRestart(t *testing.T) {
 	r.adapter().refresh()
 	r.n.restart()
 	eventually(t, "the restored session is busy", func() bool { return agyStatus(r.n.d) == "busy" })
+	r.settle(t)
 	if res := r.deliver("m_busy", "during the turn"); !res.Queued {
 		t.Fatalf("delivery to a busy session: %+v", res)
 	}

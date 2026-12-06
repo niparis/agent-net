@@ -32,9 +32,7 @@ func fakeBin(t *testing.T, names ...string) map[string]string {
 	out := map[string]string{}
 	for _, n := range names {
 		p := filepath.Join(dir, n)
-		if err := os.WriteFile(p, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		writeExecutable(t, p, "#!/bin/sh\nexit 0\n")
 		out[n] = p
 	}
 	return out
