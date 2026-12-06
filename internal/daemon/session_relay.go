@@ -40,7 +40,7 @@ func (d *Daemon) sessionOwnerRelay(ctx context.Context, typ string, raw []byte) 
 		}
 		return d.sessionStartLocal(ctx, p.SessionStartRequest)
 	case protocol.FrameSessionOwnerResume:
-		return d.sessionResumeLocal(ctx, p.SessionID)
+		return d.sessionResumeLocal(ctx, p.SessionID, p.TrustFolder)
 	case protocol.FrameSessionOwnerStop:
 		return d.sessionStopLocal(ctx, p.SessionID)
 	case protocol.FrameSessionOwnerGet:

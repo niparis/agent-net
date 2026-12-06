@@ -147,7 +147,10 @@ A resume runs `agy --conversation <id>` in the project folder the same way. A
 start that trusted its folder leaves an empty marker file,
 `agy-trust/<conversation id>` in the daemon state directory, so the resume
 passes the same trusted folder after a daemon or machine restart. A resume of a
-start without that yes trusts no folder, and agy asks as before.
+start without that yes trusts no folder, and agy asks as before. A CTO `resume`
+or `restart` of an agy session takes the same yes, `trust: true` (or the owner's
+verified words): that run trusts the folder, and the resume writes the marker
+too, so the resumes after it keep the trust. Other harnesses ignore it.
 agy sends no hook on a resume until its first prompt, so agent-net looks for
 that agy process in the pane it opened and registers the session as idle. The
 session then shows up at once and receives messages without a first prompt.

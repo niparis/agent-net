@@ -153,7 +153,7 @@ func TestOpenCodeRoleResumeAddsUnattendedPermission(t *testing.T) {
 	dir := t.TempDir()
 	sid, check := openCodeRoleResumeFixture(t, n, state, dir)
 	a := protocol.AgentView{SessionID: sid, Type: "merger", NodeID: n.d.NodeID(), Harness: "opencode", NativeID: "ses_wake", Cwd: dir}
-	if _, err := n.d.resumeAgent(context.Background(), a, "", ""); err != nil {
+	if _, err := n.d.resumeAgent(context.Background(), a, "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	check()

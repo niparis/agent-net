@@ -83,14 +83,14 @@ func (d *Daemon) ctoSessionControl(ctx context.Context, concrete string, raw jso
 		}
 		out.Note = res.Note
 	case "resume":
-		start, err := d.ctoResume(ctx, id)
+		start, err := d.ctoResume(ctx, id, q.TrustFolder)
 		if err != nil {
 			return nil, err
 		}
 		out.Start = &start
 		out.Note = resumeNote("Resumed", out.Name, start)
 	case "restart":
-		start, err := d.restartSession(ctx, id, view.Online)
+		start, err := d.restartSession(ctx, id, view.Online, q.TrustFolder)
 		if err != nil {
 			return nil, err
 		}
@@ -114,8 +114,8 @@ func resumeNote(verb, name string, start protocol.StartedSession) string {
 
 // restartSession stops a live session, waits until it is reported ended, then
 // resumes it in the background. The CTO restart action and the MCP repair share
-// this one path.
-func (d *Daemon) restartSession(ctx context.Context, id string, online bool) (protocol.StartedSession, error) {
+// this one path. trust is the yes to an agy folder (see resumeAgent).
+func (d *Daemon) restartSession(ctx context.Context, id string, online, trust bool) (protocol.StartedSession, error) {
 	if online {
 		if _, err := d.sessionStop(ctx, id); err != nil {
 			return protocol.StartedSession{}, err
@@ -124,13 +124,13 @@ func (d *Daemon) restartSession(ctx context.Context, id string, online bool) (pr
 			return protocol.StartedSession{}, err
 		}
 	}
-	return d.ctoResume(ctx, id)
+	return d.ctoResume(ctx, id, trust)
 }
 
 // ctoResume resumes the session with no herdr location, so no view opens, and
 // waits for a background launch to finish so the CTO reports the real outcome.
-func (d *Daemon) ctoResume(ctx context.Context, id string) (protocol.StartedSession, error) {
-	start, err := d.sessionResume(ctx, protocol.SessionResumeRequest{SessionID: id})
+func (d *Daemon) ctoResume(ctx context.Context, id string, trust bool) (protocol.StartedSession, error) {
+	start, err := d.sessionResume(ctx, protocol.SessionResumeRequest{SessionID: id, TrustFolder: trust})
 	if err != nil {
 		return start, err
 	}

@@ -301,7 +301,7 @@ func TestOwnerStopsResumesAndRestartsTheCTO(t *testing.T) {
 	n.d.cto.mu.Lock()
 	job := n.d.claudeCTO.ref
 	n.d.cto.mu.Unlock()
-	if _, err := n.d.restartSession(context.Background(), id, true); err != nil {
+	if _, err := n.d.restartSession(context.Background(), id, true, false); err != nil {
 		t.Fatalf("restart of the CTO: %v", err)
 	}
 	n.d.cto.mu.Lock()

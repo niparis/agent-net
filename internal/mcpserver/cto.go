@@ -146,7 +146,7 @@ var ctoTools = map[string]ctoToolDef{
 			"branch": {typ: "string"}, "first_message": {typ: "string"}, "create": {typ: "boolean"},
 			"name":        {typ: "string", desc: "Name; empty resets."},
 			"on":          {typ: "boolean", desc: "Enable trust."},
-			"trust":       {typ: "boolean", desc: "With session_start: trust the folder for Claude Code first."},
+			"trust":       {typ: "boolean", desc: "With session_start: trust the folder first (Claude Code, or agy on its command line). With resume or restart of an agy session: trust its folder for that run and later resumes."},
 			"mcp_servers": {typ: "string", desc: "Approve or disable .mcp.json servers; with session_start, before it starts.", enum: []string{"approve", "disable"}},
 		},
 	},

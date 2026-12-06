@@ -61,7 +61,7 @@ func TestWakeOfLiveSessionTheGatewayHoldsClosedRegistersItAgain(t *testing.T) {
 // start of OpenCode.
 func TestResumeOfLiveSessionTheGatewayHoldsClosedReportsAttached(t *testing.T) {
 	n, _, _, id, _ := attachedClosedRig(t)
-	start, err := n.node.d.ctoResume(context.Background(), id)
+	start, err := n.node.d.ctoResume(context.Background(), id, false)
 	if err != nil {
 		t.Fatal(err)
 	}

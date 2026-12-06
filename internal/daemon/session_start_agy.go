@@ -288,8 +288,9 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 }
 
 // finishAgyStart waits for the conversation of a start, or for a resume, then reports the start started or failed.
-// A start that trusted its folder keeps that for its conversation, so a resume
-// passes the same setting. A failure to keep it only costs that resume its trust.
+// A start or resume that trusted its folder keeps that for its conversation, so
+// a later resume passes the same setting. A failure to keep it only costs that
+// later resume its trust.
 func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPane, resume string, notify, trust bool) {
 	cctx, cancel := context.WithTimeout(d.ctoCtx, d.workerSettings("").StartTimeout)
 	defer cancel()
@@ -312,6 +313,13 @@ func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPan
 			d.seedResumedAgy(cctx, hosted, r)
 		}
 		startErr = d.agyStartTail(cctx, &r)
+		// A resume with the owner's yes keeps the trust for the resumes after
+		// it, as its start did. Without the marker a later resume would ask.
+		if startErr == nil && trust {
+			if terr := d.rememberAgyTrust(resume); terr != nil {
+				d.Logf("agy trust of %s: %v; a resume of it will ask about the folder again", resume, terr)
+			}
+		}
 	}
 	if startErr != nil {
 		r.Status, r.Error = "failed", startErr.Error()

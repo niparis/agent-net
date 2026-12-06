@@ -455,6 +455,44 @@ func TestSessionResumeAgyKeepsTheTrustOfItsStart(t *testing.T) {
 	}
 }
 
+// A CTO restart with trust true resumes an agy session whose start did not
+// trust its folder. That run trusts the folder, and the trust is kept for the
+// later resumes. Before, a restart of such a session asked about the folder
+// again, and the CTO had no way to say yes.
+func TestCTORestartAgyTrustsFolderWhenTheStartDidNot(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	id := startAgyBound(t, n, repo, false, "conv-restart")
+	if err := g.gw.Store().SetSessionOffline(n.d.cfg.NodeID, id); err != nil {
+		t.Fatal(err)
+	}
+	if n.d.agyTrusted("conv-restart") {
+		t.Fatal("the start without the yes left a trust marker")
+	}
+
+	args := json.RawMessage(`{"action":"restart","session_id":"` + id + `","trust":true,"reason":"test"}`)
+	if _, err := n.d.runCTOTool(context.Background(), "session_change", args); err != nil {
+		t.Fatal(err)
+	}
+	if calls := string(mustRead(t, log)); !strings.Contains(calls, "--conversation conv-restart") {
+		t.Fatalf("the restart does not open its conversation: %s", calls)
+	}
+	if settings := agySettingsOf(t, n.d.cfg.StateDir, "conv-restart"); !strings.Contains(settings, `"trustedWorkspaces":["`+repo+`"]`) {
+		t.Fatalf("the restart does not trust the folder: %s", settings)
+	}
+	if !n.d.agyTrusted("conv-restart") {
+		t.Fatal("the restart with trust did not keep the trust for later resumes")
+	}
+}
+
 // A resume of a start without the yes to its folder still allows agent-net's
 // MCP tools, because the allow is for every owner run, and it does not trust
 // the folder: agy asks that question itself.
