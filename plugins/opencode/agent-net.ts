@@ -7,7 +7,7 @@
 // carries its session ID, so it is routed to that session's connection.
 import type { Plugin } from "@opencode/plugin";
 import { TOOL_CATALOG } from "./tools.gen.js";
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -45,6 +45,38 @@ function socketPath(): string {
   const runtime = process.env.XDG_RUNTIME_DIR;
   if (runtime) return join(runtime, "agent-net", "daemon.sock");
   return join(`/tmp/agent-net-${process.getuid?.() ?? 0}`, "daemon.sock");
+}
+
+// A worker's plugin writes each step it reaches to <session file>.plugin. When
+// the worker's session does not register in time, the daemon reads that file
+// and names the last step, so the owner sees where the plugin got stuck. Each
+// step keeps its last state: a retry changes its line and adds none. A step is
+// written only when its text changes. Outside a worker nothing is written.
+type RecordStep = (step: string, text: string) => void;
+
+// stepRecorder returns the recorder of one plugin instance. It is bound to the
+// session file the instance was started with, so a late step of one instance
+// never lands in another worker's file.
+function stepRecorder(file: string | undefined): RecordStep {
+  if (!file) return () => {};
+  const steps = new Map<string, { at: number; text: string }>();
+  return (step, text) => {
+    const flat = cutText(text.replace(/\s+/g, " "), 300).text;
+    if (steps.get(step)?.text === flat) return;
+    steps.set(step, { at: Date.now(), text: flat });
+    const body = [...steps.values()].map((s) => `${new Date(s.at).toISOString()} ${s.text}\n`).join("");
+    try {
+      // Written beside the file and renamed, so the daemon never reads half of it.
+      writeFileSync(`${file}.plugin.tmp`, body);
+      renameSync(`${file}.plugin.tmp`, `${file}.plugin`);
+    } catch {
+      // Nothing else can carry this. The daemon then finds no steps and says the plugin did not load.
+    }
+  };
+}
+
+function describeError(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
@@ -389,6 +421,7 @@ class SessionLink {
   presenceActivity = 0;
   private dormantTimer: NodeJS.Timeout | undefined;
   private lastProgress = 0;
+  private connectAttempts = 0;
 
   progress() {
     const now = Date.now();
@@ -407,6 +440,7 @@ class SessionLink {
     private onDeliver: (link: SessionLink, m: DeliveredMessage) => void,
     private onText: (link: SessionLink, q: TextRequest) => void,
     private onRefused?: (link: SessionLink) => void,
+    private recordStep: RecordStep = () => {},
   ) {}
 
   start() {
@@ -607,12 +641,15 @@ class SessionLink {
 
   private openConnection() {
     if (this.stopped || this.sock) return;
+    const attempt = ++this.connectAttempts;
     const s = connect(socketPath());
     this.sock = s;
     let buf = "";
     s.setEncoding("utf8");
     s.on("connect", () => {
       this.connected = true;
+      this.recordStep("socket", `socket connected (attempt ${attempt})`);
+      this.recordStep("hello", "hello sent");
       // hello must be the first request on the connection.
       this.request("hello", {
         client: "opencode",
@@ -630,10 +667,12 @@ class SessionLink {
         ...(this.name ? { name: this.name } : {}),
       })
         .then(() => {
+          this.recordStep("hello", "hello accepted");
           this.backoff = BACKOFF_START_MS;
           if (this.dormant) this.request("status", { status: "dormant" }).catch(() => {});
         })
         .catch((e) => {
+          this.recordStep("hello", `hello rejected: ${describeError(e)}`);
           // The daemon says this session belongs to a worker and not to us.
           // That never changes, so remember it and do not try again.
           if (/belongs to (an agent-net|a) worker/.test(String(e?.message ?? e))) this.onRefused?.(this);
@@ -650,7 +689,11 @@ class SessionLink {
       }
     });
     // Errors are expected while the daemon is down; 'close' schedules the retry.
-    s.on("error", () => {});
+    // A connect that fails is the reason a worker's session never registers, so
+    // a worker keeps its error as a step.
+    s.on("error", (e) => {
+      if (!this.connected) this.recordStep("socket", `socket connect failed (attempt ${attempt}): ${describeError(e)}`);
+    });
     s.on("close", () => {
       if (this.sock === s) this.sock = undefined;
       this.connected = false;
@@ -1162,6 +1205,7 @@ export default {
     const h = hub();
     const me = Symbol("instance");
     const events = new AbortController();
+    const recordStep = stepRecorder(process.env.AGENT_NET_WORKER ? process.env.AGENT_NET_WORKER_SESSION_FILE : undefined);
 
     // The model of a session that has none in its Session.Info. OpenCode 2.1.4
     // and 2.2.0 leave Session.Info.model empty when the session was created
@@ -1186,6 +1230,9 @@ export default {
       return undefined;
     }
 
+    // The error of the last failed session lookup, for the worker's steps.
+    let lastLookupError = "";
+
     // Walk up to the root session. Sub-agent sessions speak for their root.
     async function rootSession(
       sessionID: string,
@@ -1195,7 +1242,8 @@ export default {
         let info: any;
         try {
           info = await ctx.session.get({ sessionID: id } as any);
-        } catch {
+        } catch (error) {
+          lastLookupError = describeError(error);
           return undefined;
         }
         const parent = info?.parentID;
@@ -1275,7 +1323,7 @@ export default {
         h.links.delete(sessionID);
         again.link.stop();
       }
-      const link = new SessionLink(sessionID, found.cwd, deliver, sessionText, (l) => dropLink(l.sessionID));
+      const link = new SessionLink(sessionID, found.cwd, deliver, sessionText, (l) => dropLink(l.sessionID), recordStep);
       link.model = found.model;
       link.name = sessionName(found.cwd, found.title);
       if (resume?.lastActive !== undefined) link.lastActive = resume.lastActive;
@@ -1288,11 +1336,19 @@ export default {
 
     // A new session may not be readable the moment its created event arrives.
     async function ensureLinkWithRetry(sessionID: string): Promise<SessionLink | undefined> {
-      for (const delay of [0, ...CREATED_RETRY_DELAYS_MS]) {
+      const delays = [0, ...CREATED_RETRY_DELAYS_MS];
+      for (const [i, delay] of delays.entries()) {
         if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
         if (events.signal.aborted || h.gone.has(sessionID)) return undefined;
+        lastLookupError = "";
         const link = await ensureLink(sessionID);
-        if (link) return link;
+        if (link) {
+          recordStep(`session ${sessionID}`, `read session ${sessionID}`);
+          return link;
+        }
+        const gaveUp = i === delays.length - 1 ? ", gave up" : "";
+        const why = lastLookupError ? `: ${lastLookupError}` : "";
+        recordStep(`session ${sessionID}`, `could not read session ${sessionID} (attempt ${i + 1} of ${delays.length}${gaveUp})${why}`);
       }
       return undefined;
     }
@@ -1497,16 +1553,21 @@ export default {
     // AGENT_NET_WORKER_SESSION_FILE. The session exists before this instance
     // does, so its created event is missed and the file is the way to find it.
     if (process.env.AGENT_NET_WORKER) {
+      recordStep("loaded", "the plugin loaded");
       const file = process.env.AGENT_NET_WORKER_SESSION_FILE;
       const poll = setInterval(() => {
         if (events.signal.aborted) return clearInterval(poll);
         let id = "";
         try {
           id = file ? readFileSync(file, "utf8").trim() : "";
-        } catch {
-          return; // not written yet
+        } catch (error) {
+          // Not written yet is the normal wait. Any other error is named, not swallowed.
+          const missing = (error as { code?: string }).code === "ENOENT";
+          recordStep("session file", missing ? "waiting for the session file" : `could not read the session file: ${describeError(error)}`);
+          return;
         }
         if (!id) return;
+        recordStep("session file", `read the session file: ${id}`);
         clearInterval(poll);
         void ensureLinkWithRetry(id);
       }, 100);

@@ -218,15 +218,15 @@ func (d *Daemon) loadOpenCodeProject(ctx context.Context, w *worker, api opencod
 	if _, code, err := api(opencodeapi.Location.Method(), locPath, nil, "x-opencode-directory", strings.ReplaceAll(url.QueryEscape(w.path), "+", "%20")); err != nil || code != http.StatusOK {
 		return fmt.Errorf("cannot load the project in the worker (HTTP %d): %v", code, err)
 	}
-	// The plugin registers the session. If it does not, the plugin is not
-	// installed, and the worker could never answer. Wait on the channel itself:
-	// the resume must return as soon as the session is ready, not a poll tick
-	// later, or the gateway can deliver the message and its answer first.
+	// The plugin registers the session. If it does not, the worker could never
+	// answer, and the error names the plugin's last step. Wait on the channel
+	// itself: the resume must return as soon as the session is ready, not a poll
+	// tick later, or the gateway can deliver the message and its answer first.
 	select {
 	case <-w.ready:
 		return nil
 	case <-ctx.Done():
-		return d.workerNotRegistered(w, "agent-net plugin", "is the OpenCode plugin installed? Run `agent-net setup` on that machine")
+		return d.openCodeNotRegistered(w)
 	}
 }
 
@@ -284,6 +284,9 @@ func (d *Daemon) serveOpenCode(ctx context.Context, w *worker) (opencodeAPI, err
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "opencode-password"), []byte(password), 0o600); err != nil {
+		return nil, err
+	}
+	if err := forgetOpenCodePluginSteps(dir); err != nil {
 		return nil, err
 	}
 	data, state := filepath.Join(dir, "data"), filepath.Join(dir, "state")

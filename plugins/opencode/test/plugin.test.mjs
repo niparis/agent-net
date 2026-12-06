@@ -37,6 +37,7 @@ const textResults = []; // params of every session_text_result
 const progressFrom = []; // session ID of every harness_activity call
 let charterReply = null;
 let graphReply = null;
+const helloErrors = new Map(); // session ID -> the error the fake daemon answers its hello with
 let hintReply = {}; // what the fake daemon answers to "hint"
 let urgentReply = {}; // what the fake daemon answers to "urgent_take"
 let policyReply = {}; // what the fake daemon answers to "policy"
@@ -61,6 +62,10 @@ const server = createServer((conn) => {
       if (line.method === "session_text_result") textResults.push(line.params);
       if (line.method === "harness_activity") progressFrom.push(conn.sessionID);
       if (line.method === "status") statuses.push({ id: conn.sessionID, params: line.params });
+      if (line.method === "hello" && helloErrors.has(line.params.native_id)) {
+        conn.write(JSON.stringify({ id: line.id, error: helloErrors.get(line.params.native_id) }) + "\n");
+        continue;
+      }
       const result =
         charterReply && line.method === "sessions_find" ? { items: [charterReply], total: 1, session: charterReply }
         : graphReply && line.method === "agent_graph" ? graphReply
@@ -1122,6 +1127,104 @@ await test("a worker does not register the user's other sessions", async () => {
     if (registered("ses_other") || registered("ses_older")) throw new Error("a worker registered a session that is not its own");
     stop();
   } finally {
+    delete process.env.AGENT_NET_WORKER;
+    delete process.env.AGENT_NET_WORKER_SESSION_FILE;
+  }
+});
+
+// The steps a worker's plugin wrote beside its session file ("" before the first one).
+const stepsOf = (file) => {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
+};
+
+await test("a worker's plugin writes each step it reaches beside the session file", async () => {
+  freshHub();
+  const sessions = new Map([["ses_steps", session("ses_steps", "/work/steps")]]);
+  const file = join(dir, "worker-steps-session");
+  process.env.AGENT_NET_WORKER = "w_steps";
+  process.env.AGENT_NET_WORKER_SESSION_FILE = file;
+  try {
+    const c = makeContext("/work/steps", sessions);
+    const stop = await plugin.setup(c.ctx);
+    await until("the wait for the session file", () => stepsOf(file + ".plugin").includes("waiting for the session file"));
+    writeFileSync(file, "ses_steps\n");
+    await until("the accepted hello", () => stepsOf(file + ".plugin").includes("hello accepted"));
+    const steps = stepsOf(file + ".plugin");
+    // A step keeps its last state: "hello accepted" replaces "hello sent".
+    for (const want of ["the plugin loaded", "read the session file: ses_steps", "read session ses_steps", "socket connected (attempt 1)", "hello accepted"]) {
+      if (!steps.includes(want)) throw new Error(`no step "${want}" in:\n${steps}`);
+    }
+    stop();
+  } finally {
+    delete process.env.AGENT_NET_WORKER;
+    delete process.env.AGENT_NET_WORKER_SESSION_FILE;
+  }
+});
+
+await test("a worker's plugin names the socket error it cannot get past", async () => {
+  freshHub();
+  const sessions = new Map([["ses_nosock", session("ses_nosock", "/work/nosock")]]);
+  const file = join(dir, "worker-nosock-session");
+  const missing = join(dir, "no-daemon.sock");
+  const socketBefore = process.env.AGENT_NET_SOCKET;
+  process.env.AGENT_NET_SOCKET = missing;
+  process.env.AGENT_NET_WORKER = "w_nosock";
+  process.env.AGENT_NET_WORKER_SESSION_FILE = file;
+  try {
+    const c = makeContext("/work/nosock", sessions);
+    const stop = await plugin.setup(c.ctx);
+    writeFileSync(file, "ses_nosock\n");
+    await until("the connect error", () => stepsOf(file + ".plugin").includes("socket connect failed (attempt 1)"));
+    const steps = stepsOf(file + ".plugin");
+    for (const want of ["the plugin loaded", "read the session file: ses_nosock", `connect ENOENT ${missing}`]) {
+      if (!steps.includes(want)) throw new Error(`no step "${want}" in:\n${steps}`);
+    }
+    if (steps.includes("hello")) throw new Error("a hello step without a connection:\n" + steps);
+    if (registered("ses_nosock")) throw new Error("registered without a daemon socket");
+    stop();
+  } finally {
+    process.env.AGENT_NET_SOCKET = socketBefore;
+    delete process.env.AGENT_NET_WORKER;
+    delete process.env.AGENT_NET_WORKER_SESSION_FILE;
+  }
+});
+
+await test("a worker's plugin names a session it cannot read", async () => {
+  freshHub();
+  const file = join(dir, "worker-gone-session");
+  process.env.AGENT_NET_WORKER = "w_gone";
+  process.env.AGENT_NET_WORKER_SESSION_FILE = file;
+  try {
+    const c = makeContext("/work/gone", new Map());
+    const stop = await plugin.setup(c.ctx);
+    writeFileSync(file, "ses_gone\n");
+    await until("the lookup error", () => stepsOf(file + ".plugin").includes("could not read session ses_gone (attempt 1 of 6): session not found"));
+    stop();
+  } finally {
+    delete process.env.AGENT_NET_WORKER;
+    delete process.env.AGENT_NET_WORKER_SESSION_FILE;
+  }
+});
+
+await test("a worker's plugin names the hello the daemon rejects", async () => {
+  freshHub();
+  const sessions = new Map([["ses_refused", session("ses_refused", "/work/refused")]]);
+  const file = join(dir, "worker-refused-session");
+  helloErrors.set("ses_refused", "that session belongs to an agent-net worker; only the worker's own process can connect as it");
+  process.env.AGENT_NET_WORKER = "w_refused";
+  process.env.AGENT_NET_WORKER_SESSION_FILE = file;
+  try {
+    const c = makeContext("/work/refused", sessions);
+    const stop = await plugin.setup(c.ctx);
+    writeFileSync(file, "ses_refused\n");
+    await until("the rejected hello", () => stepsOf(file + ".plugin").includes("hello rejected: that session belongs to an agent-net worker"));
+    stop();
+  } finally {
+    helloErrors.delete("ses_refused");
     delete process.env.AGENT_NET_WORKER;
     delete process.env.AGENT_NET_WORKER_SESSION_FILE;
   }
