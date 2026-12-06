@@ -52,7 +52,7 @@ func TestSessionStartAgyOpensInProjectAndFindsSession(t *testing.T) {
 	requireHerdrOpened(t, log, "shop", bins["agy"])
 	// The pane command quotes the prompt twice, so the escaped form is what the
 	// herdr log holds: agy starts with the first message as its -i prompt.
-	if calls := string(mustRead(t, log)); !strings.Contains(calls, bins["agy"]+" -i '\\''Inspect this project'\\''") {
+	if calls := string(mustRead(t, log)); !strings.Contains(calls, bins["agy"]+" --settings") || !strings.Contains(calls, "-i '\\''Inspect this project'\\''") {
 		t.Fatalf("the pane does not start agy with the first message as its -i prompt: %s", calls)
 	}
 
@@ -123,7 +123,8 @@ func TestSessionStartAgyWithoutFirstMessageComesOnlineByItself(t *testing.T) {
 		t.Fatalf("the pane does not start agy with agent-net's own prompt: %s", calls)
 	}
 	// The setting is JSON in the pane command, quoted like any other argument.
-	if want := `--settings '\''{"trustedWorkspaces":["` + repo + `"]}'\''`; !strings.Contains(calls, want) {
+	// It allows agent-net's own MCP tools and trusts the folder.
+	if want := `--settings '\''{"permissions":{"allow":["mcp(agent-net_agent-net/*)"]},"trustedWorkspaces":["` + repo + `"]}'\''`; !strings.Contains(calls, want) {
 		t.Fatalf("the pane does not trust the folder for agy (want %s): %s", want, calls)
 	}
 
@@ -144,16 +145,97 @@ func TestSessionStartAgyWithoutFirstMessageComesOnlineByItself(t *testing.T) {
 	}
 }
 
-// Without the yes to the folder, agy gets no trust setting and asks itself.
-func TestAgyStartDoesNotTrustAnUnapprovedFolder(t *testing.T) {
-	_, log := fakeOpenHerdr(t)
-	bins := fakeBin(t, "agy")
-	d, _ := bareAgyDaemon(t, bins)
-	if _, err := d.launchOwnerAgy(protocol.StartedSession{ID: "st_nt", Harness: "agy", Project: "shop", Path: t.TempDir(), Status: "starting"}, startFirstMessage{}, "", "", "", false, false); err != nil {
-		t.Fatal(err)
+// An owner agy session, started or resumed, gets agent-net's own MCP tools
+// allowed for its run, so the owner does not approve each call. The allow names
+// only agent-net's server, and no shell command. The trust key still appears
+// only for a trusted folder.
+func TestOwnerAgySessionsAllowAgentNetMCPTools(t *testing.T) {
+	const allowJSON = `{"permissions":{"allow":["mcp(agent-net_agent-net/*)"]}`
+	for _, tc := range []struct {
+		name      string
+		resume    string
+		trust     bool
+		wantTrust bool
+	}{
+		{name: "start without trust"},
+		{name: "start with trust", trust: true, wantTrust: true},
+		{name: "resume without trust marker", resume: "conv-plain"},
+		{name: "resume with trust marker", resume: "conv-trusted", trust: true, wantTrust: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, log := fakeOpenHerdr(t)
+			bins := fakeBin(t, "agy")
+			d, _ := bareAgyDaemon(t, bins)
+			dir := t.TempDir()
+			r := protocol.StartedSession{ID: "st_owner", Harness: "agy", Project: "shop", Path: dir, Status: "starting"}
+			if _, err := d.launchOwnerAgy(r, startFirstMessage{}, tc.resume, "", "", false, tc.trust); err != nil {
+				t.Fatal(err)
+			}
+			calls := string(mustRead(t, log))
+			if !strings.Contains(calls, allowJSON) {
+				t.Fatalf("the session does not allow agent-net's MCP tools: %s", calls)
+			}
+			if strings.Contains(calls, "command(*)") {
+				t.Fatalf("the session allows shell commands: %s", calls)
+			}
+			if got := strings.Contains(calls, `"trustedWorkspaces":["`+dir+`"]`); got != tc.wantTrust {
+				t.Fatalf("trustedWorkspaces present=%v, want %v: %s", got, tc.wantTrust, calls)
+			}
+			if tc.resume != "" && !strings.Contains(calls, "--conversation "+tc.resume) {
+				t.Fatalf("the resume does not open its conversation: %s", calls)
+			}
+		})
 	}
-	if calls := string(mustRead(t, log)); strings.Contains(calls, "--settings") {
-		t.Fatalf("an unapproved folder was trusted: %s", calls)
+}
+
+// agy's user settings carry the rules the owner already approved. An owner
+// start and resume pass those rules plus agent-net's own, in that order and
+// without duplicates, so the owner is not asked again for a tool they already
+// allowed. A missing or invalid file leaves only agent-net's rule.
+func TestOwnerAgySettingsKeepTheOwnersAllowRules(t *testing.T) {
+	const agentNetRule = "mcp(agent-net_agent-net/*)"
+	for _, tc := range []struct {
+		name string
+		file string
+		want string
+	}{
+		{
+			name: "owner rules kept",
+			file: `{"permissions":{"allow":["mcp(agent-net_other/*)","command(printf)"]}}`,
+			want: `["mcp(agent-net_other/*)","command(printf)","` + agentNetRule + `"]`,
+		},
+		{
+			name: "agent-net rule already present",
+			file: `{"permissions":{"allow":["mcp(agent-net_other/*)","` + agentNetRule + `","mcp(agent-net_other/*)"]}}`,
+			want: `["mcp(agent-net_other/*)","` + agentNetRule + `"]`,
+		},
+		{name: "missing file", want: `["` + agentNetRule + `"]`},
+		{name: "invalid json", file: `{"permissions":`, want: `["` + agentNetRule + `"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := t.TempDir()
+			t.Setenv("HOME", h)
+			if tc.file != "" {
+				dir := filepath.Join(h, ".gemini", "antigravity-cli")
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(tc.file), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, resume := range []string{"", "conv-owner"} {
+				_, log := fakeOpenHerdr(t)
+				d, _ := bareAgyDaemon(t, fakeBin(t, "agy"))
+				r := protocol.StartedSession{ID: "st_owner", Harness: "agy", Project: "shop", Path: t.TempDir(), Status: "starting"}
+				if _, err := d.launchOwnerAgy(r, startFirstMessage{}, resume, "", "", false, false); err != nil {
+					t.Fatal(err)
+				}
+				if calls := string(mustRead(t, log)); !strings.Contains(calls, `"allow":`+tc.want) {
+					t.Fatalf("--settings allow list is not %s: %s", tc.want, calls)
+				}
+			}
+		})
 	}
 }
 
@@ -176,7 +258,7 @@ func TestCTOAgyStartCarriesTheTrustYes(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireHerdrOpened(t, log, "shop", bins["agy"])
-	if calls := string(mustRead(t, log)); strings.Contains(calls, "--settings") {
+	if calls := string(mustRead(t, log)); strings.Contains(calls, `"trustedWorkspaces":["`+repo+`"]`) {
 		t.Fatalf("a trust_folder in the CTO's arguments trusted the folder: %s", calls)
 	}
 	if _, err := ctoTrustCall(t, n.d, map[string]any{"action": "session_start", "project": "shop", "harness": "agy", "trust": true}); err != nil {
@@ -341,15 +423,16 @@ func TestSessionResumeAgyKeepsTheTrustOfItsStart(t *testing.T) {
 
 	var r sessionStartTestResult
 	mustJSON(t, n.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r)
-	want := `--settings '\''{"trustedWorkspaces":["` + repo + `"]}'\'' --conversation conv-trusted`
+	want := `--settings '\''{"permissions":{"allow":["mcp(agent-net_agent-net/*)"]},"trustedWorkspaces":["` + repo + `"]}'\'' --conversation conv-trusted`
 	if calls := string(mustRead(t, log)); !strings.Contains(calls, want) {
 		t.Fatalf("the resume does not pass the trust of its start (want %s): %s", want, calls)
 	}
 }
 
-// A start without the yes to its folder leaves agy's own trust prompt to the
-// owner. A resume of that conversation must not trust the folder either.
-func TestSessionResumeAgyDoesNotTrustAStartWithoutTheYes(t *testing.T) {
+// A resume of a start without the yes to its folder still allows agent-net's
+// MCP tools, because the allow is for every owner run, and it does not trust
+// the folder: agy asks that question itself.
+func TestSessionResumeAgyAllowsAgentNetToolsWithoutTheTrustYes(t *testing.T) {
 	_, log := fakeOpenHerdr(t)
 	g := startGateway(t, t.TempDir(), "")
 	bins := fakeBin(t, "agy")
@@ -367,7 +450,11 @@ func TestSessionResumeAgyDoesNotTrustAStartWithoutTheYes(t *testing.T) {
 	var r sessionStartTestResult
 	mustJSON(t, n.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r)
 	requireHerdrOpened(t, log, "shop", bins["agy"], "--conversation", "conv-asked")
-	if calls := string(mustRead(t, log)); strings.Contains(calls, "--settings") {
+	calls := string(mustRead(t, log))
+	if !strings.Contains(calls, `"permissions":{"allow":["mcp(agent-net_agent-net/*)"]}`) {
+		t.Fatalf("the resume does not allow agent-net's MCP tools: %s", calls)
+	}
+	if strings.Contains(calls, `"trustedWorkspaces":["`+repo+`"]`) {
 		t.Fatalf("a resume of an untrusted start trusted its folder: %s", calls)
 	}
 }
@@ -436,7 +523,7 @@ func TestAgyStartWithFirstMessagePassesItAsPrompt(t *testing.T) {
 	if _, err := d.launchOwnerAgy(protocol.StartedSession{ID: "st_prompt", Harness: "agy", Project: "shop", Path: dir, Status: "starting"}, startFirstMessage{Text: "Inspect this project", ByOwner: true}, "", "", "", false, false); err != nil {
 		t.Fatal(err)
 	}
-	if calls := string(mustRead(t, log)); !strings.Contains(calls, bins["agy"]+" -i '\\''Inspect this project'\\''") {
+	if calls := string(mustRead(t, log)); !strings.Contains(calls, bins["agy"]+" --settings") || !strings.Contains(calls, "-i '\\''Inspect this project'\\''") {
 		t.Fatalf("the pane does not start agy with the first message as its -i prompt: %s", calls)
 	}
 	d.claimAgyStart("st_prompt", "conv-prompt", dir)

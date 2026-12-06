@@ -123,17 +123,26 @@ that machine can label it.
 
 The first time agy runs in a new folder, it asks whether to trust the project.
 A start with `trust: true` from the CTO (or on the owner's verified words), and
-a folder or worktree that agent-net creates, pass agy the one-run setting
-`--settings '{"trustedWorkspaces":["<folder>"]}'`, so agy does not ask. The
-setting lives only on that command line: agent-net writes nothing to agy's
-configuration, so there is nothing to undo. A start without that yes leaves the
-question to agy, and the owner answers it in the pane.
+a folder or worktree that agent-net creates, add `trustedWorkspaces` for that
+folder to agy's one-run setting, so agy does not ask. The setting lives only on
+that command line: agent-net writes nothing to agy's configuration, so there is
+nothing to undo. A start without that yes leaves the question to agy, and the
+owner answers it in the pane.
+
+Every owner agy start and resume also passes the one-run setting
+`{"permissions":{"allow":["mcp(agent-net_agent-net/*)"]}}`, so the owner does
+not approve each agent-net MCP tool in the pane. It adds agent-net's rule to the
+owner's own allow list; no other server and no shell command is added unless
+their settings already allow it. agy applies the keys it names to that run only,
+and nothing is saved. A rule the owner already approved still applies for that
+run, and deny rules still apply. A resume of a trusted conversation adds the
+same `trustedWorkspaces` key again; the MCP allow is on every start and resume.
 
 A resume runs `agy --conversation <id>` in the project folder the same way. A
 start that trusted its folder leaves an empty marker file,
 `agy-trust/<conversation id>` in the daemon state directory, so the resume
-passes the same one-run setting after a daemon or machine restart. A resume of a
-start without that yes passes nothing, and agy asks as before.
+passes the same trusted folder after a daemon or machine restart. A resume of a
+start without that yes trusts no folder, and agy asks as before.
 agy sends no hook on a resume until its first prompt, so agent-net looks for
 that agy process in the pane it opened and registers the session as idle. The
 session then shows up at once and receives messages without a first prompt.
