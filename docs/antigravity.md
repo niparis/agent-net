@@ -131,13 +131,12 @@ owner answers it in the pane.
 
 Every owner agy start and resume also passes the one-run setting
 `{"permissions":{"allow":["mcp(agent-net_agent-net/*)"]}}`, so the owner does
-not approve each agent-net MCP tool in the pane. It names only agent-net's
-server and no shell command, so it adds no permission for shell commands or
-another server's tools. agy applies the keys it names to that run only, and
-nothing is saved. The one-run allow list is the only allow list for that run;
-deny rules in the owner's own settings still apply. A resume of a trusted
-conversation adds the same `trustedWorkspaces` key again; the MCP allow is on
-every start and resume.
+not approve each agent-net MCP tool in the pane. It adds agent-net's rule to the
+owner's own allow list; no other server and no shell command is added unless
+their settings already allow it. agy applies the keys it names to that run only,
+and nothing is saved. A rule the owner already approved still applies for that
+run, and deny rules still apply. A resume of a trusted conversation adds the
+same `trustedWorkspaces` key again; the MCP allow is on every start and resume.
 
 A resume runs `agy --conversation <id>` in the project folder the same way. A
 start that trusted its folder leaves an empty marker file,

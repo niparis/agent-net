@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -33,17 +35,63 @@ const agyStartPrompt = "[agent-net] agent-net started this session. No task is s
 // errAgyPaneClosed says the pane closed before its conversation started.
 var errAgyPaneClosed = errors.New("the Antigravity pane closed before its conversation started")
 
+// agyUserSettingsPath is the settings file agy reads for the owner. The daemon
+// only reads it, to keep the permissions the owner already approved.
+func agyUserSettingsPath() string {
+	return filepath.Join(home(), ".gemini", "antigravity-cli", "settings.json")
+}
+
+// agyUserAllows returns the allow rules of the owner's own agy settings, in
+// their order. A missing, unreadable or invalid file has none: the start must
+// still work, with agent-net's own rule alone.
+func agyUserAllows() []string {
+	b, err := os.ReadFile(agyUserSettingsPath())
+	if err != nil {
+		return nil
+	}
+	var s struct {
+		Permissions struct {
+			Allow []string `json:"allow"`
+		} `json:"permissions"`
+	}
+	if json.Unmarshal(b, &s) != nil {
+		return nil
+	}
+	return s.Permissions.Allow
+}
+
+// agyAllowRules is the one-run allow list: the owner's own rules, then
+// agent-net's MCP rule. Duplicates are dropped and the owner's order stays, so
+// a rule they already approved is not lost and is not added twice.
+func agyAllowRules() []string {
+	seen := map[string]bool{}
+	var rules []string
+	add := func(rule string) {
+		if rule == "" || seen[rule] {
+			return
+		}
+		seen[rule] = true
+		rules = append(rules, rule)
+	}
+	for _, rule := range agyUserAllows() {
+		add(rule)
+	}
+	add(agyAgentNetMCPAllow)
+	return rules
+}
+
 // agyOwnerSettings is the one-run --settings of an owner agy start or resume.
-// It always allows agent-net's own MCP tools, so a session agent-net runs does
-// not ask before each of them. It names no other server and no command, so it
-// adds no permission for shell commands or foreign tools. dir is trusted when
-// it is not empty. Nothing is written to agy's configuration, so there is
-// nothing to undo.
+// It allows agent-net's own MCP tools, so a session agent-net runs does not ask
+// before each of them, and it keeps every allow the owner already has. It adds
+// no rule of its own beyond agent-net's server, so no shell command and no
+// foreign tool is allowed unless the owner's own settings allow it. dir is
+// trusted when it is not empty. agy applies the setting to that run only:
+// nothing is written to agy's configuration, so there is nothing to undo.
 func agyOwnerSettings(dir string) string {
 	s := struct {
 		Permissions       map[string][]string `json:"permissions"`
 		TrustedWorkspaces []string            `json:"trustedWorkspaces,omitempty"`
-	}{Permissions: map[string][]string{"allow": {agyAgentNetMCPAllow}}}
+	}{Permissions: map[string][]string{"allow": agyAllowRules()}}
 	if dir != "" {
 		s.TrustedWorkspaces = []string{dir}
 	}

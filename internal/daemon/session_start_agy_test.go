@@ -188,6 +188,57 @@ func TestOwnerAgySessionsAllowAgentNetMCPTools(t *testing.T) {
 	}
 }
 
+// agy's user settings carry the rules the owner already approved. An owner
+// start and resume pass those rules plus agent-net's own, in that order and
+// without duplicates, so the owner is not asked again for a tool they already
+// allowed. A missing or invalid file leaves only agent-net's rule.
+func TestOwnerAgySettingsKeepTheOwnersAllowRules(t *testing.T) {
+	const agentNetRule = "mcp(agent-net_agent-net/*)"
+	for _, tc := range []struct {
+		name string
+		file string
+		want string
+	}{
+		{
+			name: "owner rules kept",
+			file: `{"permissions":{"allow":["mcp(agent-net_other/*)","command(printf)"]}}`,
+			want: `["mcp(agent-net_other/*)","command(printf)","` + agentNetRule + `"]`,
+		},
+		{
+			name: "agent-net rule already present",
+			file: `{"permissions":{"allow":["mcp(agent-net_other/*)","` + agentNetRule + `","mcp(agent-net_other/*)"]}}`,
+			want: `["mcp(agent-net_other/*)","` + agentNetRule + `"]`,
+		},
+		{name: "missing file", want: `["` + agentNetRule + `"]`},
+		{name: "invalid json", file: `{"permissions":`, want: `["` + agentNetRule + `"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := t.TempDir()
+			t.Setenv("HOME", h)
+			if tc.file != "" {
+				dir := filepath.Join(h, ".gemini", "antigravity-cli")
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(tc.file), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, resume := range []string{"", "conv-owner"} {
+				_, log := fakeOpenHerdr(t)
+				d, _ := bareAgyDaemon(t, fakeBin(t, "agy"))
+				r := protocol.StartedSession{ID: "st_owner", Harness: "agy", Project: "shop", Path: t.TempDir(), Status: "starting"}
+				if _, err := d.launchOwnerAgy(r, startFirstMessage{}, resume, "", "", false, false); err != nil {
+					t.Fatal(err)
+				}
+				if calls := string(mustRead(t, log)); !strings.Contains(calls, `"allow":`+tc.want) {
+					t.Fatalf("--settings allow list is not %s: %s", tc.want, calls)
+				}
+			}
+		})
+	}
+}
+
 // The CTO's trust:true is the yes to the folder for agy as for Claude. It is a
 // command-line setting, so no agy file changes. A trust_folder in the CTO's own
 // arguments is not that yes.
