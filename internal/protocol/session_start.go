@@ -132,9 +132,18 @@ type SessionStartRequest struct {
 	// out from that session. It never crosses the wire: a relayed start
 	// leaves the message with the machine that holds its writer.
 	FirstMessageFrom string `json:"-"`
-	NodeID           string `json:"node_id,omitempty"`
-	Folder           string `json:"folder,omitempty"`
-	Branch           string `json:"branch,omitempty"`
+	// FirstMessageWriter names the session that wrote FirstMessage for a start
+	// that passes it as the harness's first prompt (agy -i). It only labels the
+	// prompt: nothing is sent from that session. FirstMessageFrom never crosses
+	// the wire, so a relayed start carries the writer here, and the machine
+	// that runs the start would otherwise not know who wrote the text.
+	FirstMessageWriter string `json:"first_message_writer,omitempty"`
+	// FirstMessageWriterCTO says that writer is the CTO session, which the
+	// label then marks as model output.
+	FirstMessageWriterCTO bool   `json:"first_message_writer_cto,omitempty"`
+	NodeID                string `json:"node_id,omitempty"`
+	Folder                string `json:"folder,omitempty"`
+	Branch                string `json:"branch,omitempty"`
 	// Path is a folder typed in the Project field. It must be absolute or
 	// start with ~, and it is checked on the machine that runs the start.
 	// Project is empty for a path start.
@@ -145,6 +154,11 @@ type SessionStartRequest struct {
 	// TrustClaude is the owner's yes to trusting an existing folder for
 	// Claude Code. Without it an untrusted folder answers "needs_trust".
 	TrustClaude bool `json:"trust_claude,omitempty"`
+	// TrustFolder is the yes to trusting the folder for a harness that takes
+	// the trust on its command line, not in a file (agy). The CTO's trust:true
+	// and the owner's verified words set it; a flag in the CTO's own arguments
+	// is dropped.
+	TrustFolder bool `json:"trust_folder,omitempty"`
 	// MCPServers is "approve" or "disable". Before a Claude session starts, the
 	// machine records that choice for the .mcp.json servers Claude Code would
 	// load in the session folder (decision 0096). Empty records nothing.

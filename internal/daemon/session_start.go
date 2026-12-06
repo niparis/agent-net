@@ -46,7 +46,7 @@ func (d *Daemon) sessionStart(ctx context.Context, p protocol.SessionStartReques
 	// Every start here that does not carry the owner's words comes from the
 	// CTO: its tools, an approved proposal, or a role agent-net starts for it
 	// (the chief, a merger). That text goes out from the CTO's session.
-	p.FirstMessageFrom = ""
+	p.FirstMessageFrom, p.FirstMessageWriter, p.FirstMessageWriterCTO = "", "", false
 	if p.FirstMessage != "" && !p.FirstMessageByOwner {
 		p.FirstMessageFrom = d.ctoSessionID()
 	}
@@ -382,7 +382,9 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 		return d.launchOwnerPi(r, first, "", p.HerdrSocket, p.HerdrPaneID, notify)
 	}
 	if p.Harness == "agy" {
-		return d.launchOwnerAgy(r, first, "", p.HerdrSocket, p.HerdrPaneID, notify)
+		// A folder agent-net created, or a new worktree, is its own, as for
+		// Claude; any other folder needs the yes in TrustFolder.
+		return d.launchOwnerAgy(r, first, "", p.HerdrSocket, p.HerdrPaneID, notify, p.TrustFolder || created || p.Folder == protocol.FolderWorktree)
 	}
 	name := r.Project
 	if p.Merger {
@@ -434,8 +436,13 @@ func (d *Daemon) relaySessionStart(ctx context.Context, p protocol.SessionStartR
 	// a message, with a writer here, stays here and goes out once the session
 	// is up.
 	var later startFirstMessage
-	if p.FirstMessage != "" && !p.FirstMessageByOwner && p.FirstMessageFrom != "" && !firstMessageIsPrompt(p) {
-		later, p.FirstMessage = firstMessageOf(p), ""
+	if p.FirstMessage != "" && !p.FirstMessageByOwner && p.FirstMessageFrom != "" {
+		if firstMessageIsPrompt(p) {
+			// The machine that runs the start labels the prompt with its writer.
+			p.FirstMessageWriter, p.FirstMessageWriterCTO = p.FirstMessageFrom, p.FirstMessageFrom == d.ctoSessionID()
+		} else {
+			later, p.FirstMessage = firstMessageOf(p), ""
+		}
 	}
 	p.HerdrClient = !p.CTOProposal && !p.Merger && d.herdrBinary("") != ""
 	frame := protocol.SessionStartRelay{Owner: owner, NodeID: target, SessionStartRequest: p}
@@ -634,7 +641,7 @@ func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, 
 		return d.launchOwnerPi(r, startFirstMessage{}, a.NativeID, socket, pane, false)
 	}
 	if a.Harness == "agy" {
-		return d.launchOwnerAgy(r, startFirstMessage{}, a.NativeID, socket, pane, false)
+		return d.launchOwnerAgy(r, startFirstMessage{}, a.NativeID, socket, pane, false, false)
 	}
 	bin, err := d.harnessBinary("claude")
 	if err != nil {
