@@ -38,6 +38,8 @@ import (
 // chosen by the message body ("FAKE:..." commands) and by these variables:
 //
 //	FAKE_OC_NOPLUGIN=1     never register a session (the plugin is missing)
+//	FAKE_OC_PLUGIN_STEPS=<text>  the plugin wrote these steps to its progress file and never said hello
+//	FAKE_OC_LOG=<text>     OpenCode's own log, written under the data folder when the project loads
 //	FAKE_OC_EXIT=1         exit at once
 //	FAKE_OC_IGNORE_TERM=1  ignore SIGTERM
 //	FAKE_OC_WRONG_SESSION=1  say hello with another session ID than the API gave
@@ -91,7 +93,7 @@ func runFakeOpenCode() {
 	dir := fakeHarnessDir(cwd, "XDG_DATA_HOME")
 	rec := fakeOCRecord{Args: os.Args[1:], Cwd: cwd, Pid: os.Getpid(), Env: map[string]string{}}
 	rec.Pgid, _ = syscall.Getpgid(0)
-	for _, k := range []string{"AGENT_NET_CTO", "AGENT_NET_WORKER", "AGENT_NET_WORKER_SESSION_FILE", "AGENT_NET_SOCKET", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_SERVER_PASSWORD", "OPENCODE_CONFIG_CONTENT"} {
+	for _, k := range []string{"AGENT_NET_CTO", "AGENT_NET_WORKER", "AGENT_NET_WORKER_SESSION_FILE", "AGENT_NET_WORKER_STEPS_FILE", "AGENT_NET_SOCKET", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_SERVER_PASSWORD", "OPENCODE_CONFIG_CONTENT"} {
 		rec.Env[k] = os.Getenv(k)
 	}
 	child := exec.Command("sleep", "600")
@@ -181,7 +183,16 @@ func runFakeOpenCode() {
 			}
 		}
 		write()
-		if id != "" && os.Getenv("FAKE_OC_NOPLUGIN") == "" && os.Getenv("AGENT_NET_CTO") != "1" {
+		if steps := os.Getenv("FAKE_OC_PLUGIN_STEPS"); steps != "" {
+			// The real plugin writes its steps to the file the daemon names.
+			os.WriteFile(os.Getenv("AGENT_NET_WORKER_STEPS_FILE"), []byte(steps), 0o600)
+		}
+		if logText := os.Getenv("FAKE_OC_LOG"); logText != "" {
+			logDir := filepath.Join(os.Getenv("XDG_DATA_HOME"), "opencode", "log")
+			os.MkdirAll(logDir, 0o700)
+			os.WriteFile(filepath.Join(logDir, "opencode.log"), []byte(logText), 0o600)
+		}
+		if id != "" && os.Getenv("FAKE_OC_NOPLUGIN") == "" && os.Getenv("FAKE_OC_PLUGIN_STEPS") == "" && os.Getenv("AGENT_NET_CTO") != "1" {
 			hello := id
 			if os.Getenv("FAKE_OC_WRONG_SESSION") != "" {
 				hello = "ses_other"
