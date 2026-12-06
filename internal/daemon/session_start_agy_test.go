@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -144,18 +145,35 @@ func TestSessionStartAgyWithoutFirstMessageComesOnlineByItself(t *testing.T) {
 	if a := n.agentOf(t, r.SessionID); a == nil || a.AgentID != "chosen" || a.Harness != "agy" {
 		t.Fatalf("bound session: %+v", a)
 	}
-	// agy read the file at launch. Once the conversation is claimed it is not kept.
-	requireAgySettingsGone(t, n.d.cfg.StateDir, r.ID)
 }
 
-// requireAgySettingsGone waits until the settings file of the owner agy run
-// named name is removed. The daemon removes it as its start goroutine ends.
-func requireAgySettingsGone(t *testing.T, stateDir, name string) {
-	t.Helper()
-	eventually(t, "the settings file of "+name+" is removed", func() bool {
-		_, err := os.Stat(agySettingsPath(stateDir, name))
-		return os.IsNotExist(err)
-	})
+// agy opens its settings file some time after the launch, and the daemon cannot
+// see when. A later launch removes the files that are too old to be unread.
+func TestWriteAgySettingsRemovesOnlyOldFiles(t *testing.T) {
+	d := &Daemon{cfg: Config{StateDir: t.TempDir()}}
+	write := func(name string, age time.Duration) string {
+		t.Helper()
+		p, err := d.writeAgySettings(name, "{}")
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	fresh := write("fresh", 23*time.Hour)
+	old := write("old", 25*time.Hour)
+	next := write("next", 0)
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("a file older than a day is kept: %v", err)
+	}
+	for _, p := range []string{fresh, next} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("a file younger than a day is gone: %v", err)
+		}
+	}
 }
 
 // An owner agy session, started or resumed, gets agent-net's own MCP tools
@@ -278,7 +296,6 @@ func TestCTOAgyStartCarriesTheTrustYes(t *testing.T) {
 	n := startWorkerNode(t, g, shortSet, func(c *Config) {
 		c.HarnessPaths = bins
 		c.AgySummaries = fakeAgySummaries(t)
-		c.testKeepAgySettings = true
 	})
 	repo := newRepo(t, "shop")
 	n.register(t, repo)
@@ -363,8 +380,6 @@ func TestSessionStartAgyForgetsStartWhenPaneCloses(t *testing.T) {
 		_, kept := n.d.agyStarts[r.ID]
 		return !kept
 	})
-	// A failed start keeps no settings file either.
-	requireAgySettingsGone(t, n.d.cfg.StateDir, r.ID)
 }
 
 func TestSessionResumeAgyRunsConversation(t *testing.T) {
@@ -413,8 +428,9 @@ func TestSessionResumeAgyRunsConversation(t *testing.T) {
 	if r.NativeID != native {
 		t.Fatalf("resume changed the conversation: %+v", r)
 	}
-	// A resume names its settings file by conversation. It goes once the resume is online.
-	requireAgySettingsGone(t, n.d.cfg.StateDir, native)
+	// "Online" only means the agy process is in the pane. It may not have opened
+	// its settings file yet.
+	agySettingsOf(t, n.d.cfg.StateDir, native)
 }
 
 // startAgyBound starts agy in repo, with or without the yes to its folder, and
@@ -449,7 +465,6 @@ func TestSessionResumeAgyKeepsTheTrustOfItsStart(t *testing.T) {
 	n := startWorkerNode(t, g, shortSet, func(c *Config) {
 		c.HarnessPaths = bins
 		c.AgySummaries = fakeAgySummaries(t)
-		c.testKeepAgySettings = true
 	})
 	repo := newRepo(t, "shop")
 	n.register(t, repo)
@@ -481,7 +496,6 @@ func TestCTORestartAgyTrustsFolderWhenTheStartDidNot(t *testing.T) {
 	n := startWorkerNode(t, g, shortSet, func(c *Config) {
 		c.HarnessPaths = bins
 		c.AgySummaries = fakeAgySummaries(t)
-		c.testKeepAgySettings = true
 	})
 	repo := newRepo(t, "shop")
 	n.register(t, repo)
@@ -519,7 +533,6 @@ func TestSessionResumeAgyAllowsAgentNetToolsWithoutTheTrustYes(t *testing.T) {
 	n := startWorkerNode(t, g, shortSet, func(c *Config) {
 		c.HarnessPaths = bins
 		c.AgySummaries = fakeAgySummaries(t)
-		c.testKeepAgySettings = true
 	})
 	repo := newRepo(t, "shop")
 	n.register(t, repo)
@@ -702,7 +715,7 @@ func bareAgyDaemon(t *testing.T, bins map[string]string) (*Daemon, *agyGateway) 
 	t.Helper()
 	gw := &agyGateway{}
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &Daemon{cfg: Config{HarnessPaths: bins, StateDir: t.TempDir(), testGatewayCall: gw.call, testKeepAgySettings: true}, ctoCtx: ctx, sessions: map[string]*localSession{}}
+	d := &Daemon{cfg: Config{HarnessPaths: bins, StateDir: t.TempDir(), testGatewayCall: gw.call}, ctoCtx: ctx, sessions: map[string]*localSession{}}
 	t.Cleanup(func() { cancel(); d.wg.Wait() })
 	return d, gw
 }

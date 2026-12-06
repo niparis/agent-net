@@ -156,7 +156,6 @@ func TestRelayedAgyResumeCarriesTrustFolder(t *testing.T) {
 	b := startWorkerNode(t, g, shortSet, func(c *Config) {
 		c.HarnessPaths = bins
 		c.AgySummaries = fakeAgySummaries(t)
-		c.testKeepAgySettings = true
 	})
 	repo := newRepo(t, "shop")
 	b.register(t, repo)
