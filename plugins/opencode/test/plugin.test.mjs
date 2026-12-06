@@ -1167,6 +1167,31 @@ await test("a worker's plugin writes each step it reaches to its steps file", as
   }
 });
 
+await test("a worker's plugin logs a steps file it cannot write", async () => {
+  freshHub();
+  const sessions = new Map([["ses_badsteps", session("ses_badsteps", "/work/badsteps")]]);
+  const file = join(dir, "worker-badsteps-session");
+  // The folder does not exist, so the write fails the way a read-only folder does.
+  const stepsFile = join(dir, "no-such-folder", "plugin-steps");
+  process.env.AGENT_NET_WORKER = "w_badsteps";
+  process.env.AGENT_NET_WORKER_SESSION_FILE = file;
+  process.env.AGENT_NET_WORKER_STEPS_FILE = stepsFile;
+  const logged = [];
+  const errorBefore = console.error;
+  console.error = (...args) => logged.push(args.join(" "));
+  try {
+    const c = makeContext("/work/badsteps", sessions);
+    const stop = await plugin.setup(c.ctx);
+    await until("the logged write error", () => logged.some((l) => l.includes(stepsFile)));
+    stop();
+  } finally {
+    console.error = errorBefore;
+    delete process.env.AGENT_NET_WORKER;
+    delete process.env.AGENT_NET_WORKER_SESSION_FILE;
+    delete process.env.AGENT_NET_WORKER_STEPS_FILE;
+  }
+});
+
 await test("a worker's plugin names the socket error it cannot get past", async () => {
   freshHub();
   const sessions = new Map([["ses_nosock", session("ses_nosock", "/work/nosock")]]);

@@ -141,16 +141,19 @@ owner answers it in the pane.
 Every owner agy start and resume also passes agy a one-run settings file, so the
 owner does not approve each agent-net MCP tool in the pane. The file holds the
 owner's own allow list, in its order, plus agent-net's rule
-`mcp(agent-net_agent-net/*)`. It adds no other server and no shell command unless
-the owner's settings already allow it. The launch passes agy the file's path
-with `--settings`, not the JSON itself: the pane types the launch command as one
-line, and a long allow list would cut the line short. The file is
+`mcp(agent-net_agent-net/*)`. It adds no other server and no shell command
+unless the owner's settings already allow it. The launch passes agy the file's
+path with `--settings`, not the JSON itself: the pane types the launch command
+as one line, and a long allow list would cut the line short. The file is
 `agy-settings/<start ID or conversation ID>.json` in the daemon state directory,
-mode 0600, and each launch with the same name rewrites it. agy applies the keys
-it names to that run only, and nothing is written to agy's own settings. A rule
-the owner already approved still applies for that run, and deny rules still
-apply. A resume of a trusted conversation adds the same `trustedWorkspaces` key
-again; the MCP allow is on every start and resume.
+mode 0600, and each launch with the same name rewrites it. The daemon cannot see
+when agy has opened the file, so it does not remove it when the start or resume
+ends. Each new write removes the files older than 24 hours, and a launch that
+never reached agy removes its own file at once. agy applies the keys it names to
+that run only, and nothing is written to agy's own settings. A rule the owner
+already approved still applies for that run, and deny rules still apply. A
+resume of a trusted conversation adds the same `trustedWorkspaces` key again;
+the MCP allow is on every start and resume.
 
 A resume runs `agy --conversation <id>` in the project folder the same way. A
 start that trusted its folder leaves an empty marker file,

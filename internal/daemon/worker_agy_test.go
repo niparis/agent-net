@@ -488,6 +488,23 @@ func TestAgyCheckedHandbackSurvivesARestart(t *testing.T) {
 	eventually(t, "agy ends after its hand-back", func() bool { return w.d.workerCount() == 0 })
 }
 
+// writeExecutable writes a script that a test runs next. A process that forks
+// while the file is open for writing hands the descriptor to its child, which
+// holds it until it execs, and an exec of the file then fails with ETXTBSY
+// ("text file busy"). Every fork of this process takes syscall.ForkLock, so
+// holding it from the open to the close keeps any child from getting the
+// descriptor. Writing under another name and renaming would not: the inode is
+// the same.
+func writeExecutable(t *testing.T, path, content string) {
+	t.Helper()
+	syscall.ForkLock.Lock()
+	err := os.WriteFile(path, []byte(content), 0o700)
+	syscall.ForkLock.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func startAgyNode(t *testing.T, set WorkerSettings, opts ...func(*Config)) (*workerNode, string, string) {
 	t.Helper()
 	// A start includes starting the fake agy, which is a whole Go test binary.
@@ -501,9 +518,7 @@ func startAgyNode(t *testing.T, set WorkerSettings, opts ...func(*Config)) (*wor
 	t.Cleanup(func() { killFakeAgyGroups(dir) })
 	bin := filepath.Join(dir, "agy")
 	script := "#!/bin/sh\nFAKE_AGY_RECORDS=" + shellQuote(dir) + " FAKE_AGY_PROCESS=1 exec " + shellQuote(os.Args[0]) + " -test.run '^TestAgyProcess$' -- \"$@\"\n"
-	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, bin, script)
 	g := startGateway(t, t.TempDir(), "")
 	w := startWorkerNodeWithDetect(t, g, set, agyInventory, func(c *Config) {
 		c.HarnessPaths = map[string]string{"agy": bin}
@@ -539,23 +554,13 @@ func TestAgyCleanupKillsTheFakeProcessGroup(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "agy")
 	script := "#!/bin/sh\nFAKE_AGY_RECORDS=" + shellQuote(dir) + " FAKE_AGY_PROCESS=1 exec " + shellQuote(os.Args[0]) + " -test.run '^TestAgyProcess$' -- \"$@\"\n"
-	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+	writeExecutable(t, bin, script)
+	cmd := exec.Command(bin, "-p=", "--input-format", "stream-json", "--output-format", "stream-json")
+	cmd.Dir, cmd.Env = dir, os.Environ()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	var cmd *exec.Cmd
-	// A parallel test that forks between the write and the exec holds the
-	// script open for writing until its child execs: the kernel then refuses
-	// the exec with ETXTBSY for that short time.
-	eventually(t, "the fake agy started", func() bool {
-		cmd = exec.Command(bin, "-p=", "--input-format", "stream-json", "--output-format", "stream-json")
-		cmd.Dir, cmd.Env = dir, os.Environ()
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		err := cmd.Start()
-		if err != nil && !errors.Is(err, syscall.ETXTBSY) {
-			t.Fatal(err)
-		}
-		return err == nil
-	})
 	t.Cleanup(func() {
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		cmd.Wait()
@@ -1238,9 +1243,7 @@ func TestAgyWorkerHandbackFilesAcrossNodes(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "agy")
 	script := "#!/bin/sh\nFAKE_AGY_RECORDS=" + shellQuote(dir) + " FAKE_AGY_PROCESS=1 exec " + shellQuote(os.Args[0]) + " -test.run '^TestAgyProcess$' -- \"$@\"\n"
-	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, bin, script)
 	g := startGateway(t, t.TempDir(), "")
 	var failRoute atomic.Bool
 	var routeTarget atomic.Value

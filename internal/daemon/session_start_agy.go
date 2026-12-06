@@ -40,6 +40,11 @@ var errAgyPaneClosed = errors.New("the Antigravity pane closed before its conver
 // however long the owner's allow list is.
 const agySettingsDir = "agy-settings"
 
+// agySettingsKeep is how long a settings file stays. agy opens it some time
+// after the launch and the daemon cannot see when, so nothing removes a file as
+// its run ends. After a day agy has read it.
+const agySettingsKeep = 24 * time.Hour
+
 // agyUserSettingsPath is the settings file agy reads for the owner. The daemon
 // only reads it, to keep the permissions the owner already approved.
 func agyUserSettingsPath() string {
@@ -117,7 +122,8 @@ func agySettingsPath(stateDir, name string) string {
 // writeAgySettings writes the settings of one owner agy run to its file and
 // returns the path. The file holds the owner's allow list, so it is private to
 // the user. A launch with the same name writes it again, so a resume always
-// gets the trust its own launch asks for.
+// gets the trust its own launch asks for. Each write also removes the files of
+// old runs, so they do not pile up.
 func (d *Daemon) writeAgySettings(name, settings string) (string, error) {
 	p := agySettingsPath(d.cfg.StateDir, name)
 	if p == "" {
@@ -129,7 +135,41 @@ func (d *Daemon) writeAgySettings(name, settings string) (string, error) {
 	if err := os.WriteFile(p, []byte(settings), 0o600); err != nil {
 		return "", err
 	}
+	d.pruneAgySettings(filepath.Dir(p))
 	return p, nil
+}
+
+// pruneAgySettings removes the settings files older than agySettingsKeep. A
+// failure is only logged: a file left behind must not stop a launch.
+func (d *Daemon) pruneAgySettings(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		d.Logf("agy settings %s: %v", dir, err)
+		return
+	}
+	for _, e := range entries {
+		info, err := e.Info()
+		if err == nil {
+			if time.Since(info.ModTime()) < agySettingsKeep {
+				continue
+			}
+			err = os.Remove(filepath.Join(dir, e.Name()))
+		}
+		if err != nil && !os.IsNotExist(err) {
+			d.Logf("agy settings %s: %v", filepath.Join(dir, e.Name()), err)
+		}
+	}
+}
+
+// forgetAgySettings removes the settings file of a launch that never ran agy.
+func (d *Daemon) forgetAgySettings(name string) {
+	p := agySettingsPath(d.cfg.StateDir, name)
+	if p == "" {
+		return
+	}
+	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		d.Logf("agy settings %s: %v", p, err)
+	}
 }
 
 // agyStartWait is a start whose conversation ID agy creates. The first
@@ -265,6 +305,7 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 	opened := d.viewPlan(viewKey, r.Project, true, plan)
 	if !opened.OpenedHerdr {
 		d.forgetAgyStart(r.ID)
+		d.forgetAgySettings(settingsName)
 		return protocol.StartedSession{}, fmt.Errorf("cannot start Antigravity in herdr on %s: %s", d.hostName(), opened.Note)
 	}
 	hosted, ok := d.hostedPane(viewKey)

@@ -1091,7 +1091,11 @@ func (d *Daemon) deliveryMergeRepo(ctx context.Context, sid string, info protoco
 	return folder, nil
 }
 
-// deliveryMergeKind verifies either ancestry or the exact tree of a squash.
+// deliveryMergeKind verifies how merged holds head: by ancestry ("merge"), by
+// the exact tree of a squash ("squash"), or as a cherry-pick whose patch is the
+// patch of every commit of head ("cherry"). It returns "" when merged does not
+// hold head. A squash check that could not run (an old git) does not hide a
+// cherry-pick: its error is returned only when no kind matched.
 func deliveryMergeKind(ctx context.Context, folder, head, merged string) (string, error) {
 	kind, err := gitOut(ctx, folder, "cat-file", "-t", merged)
 	if err != nil || kind != "commit" {
@@ -1100,28 +1104,38 @@ func deliveryMergeKind(ctx context.Context, folder, head, merged string) (string
 	if _, err = gitOut(ctx, folder, "merge-base", "--is-ancestor", head, merged); err == nil {
 		return "merge", nil
 	}
+	squashed, squashErr := deliveryMergeIsSquash(ctx, folder, head, merged)
+	if squashed {
+		return "squash", nil
+	}
+	if cleanupCherryMerged(ctx, folder, head, merged) {
+		return "cherry", nil
+	}
+	return "", squashErr
+}
+
+// deliveryMergeIsSquash reports whether merged is a one-parent commit whose tree
+// is what merging head into that parent produces.
+func deliveryMergeIsSquash(ctx context.Context, folder, head, merged string) (bool, error) {
 	parents, err := gitOut(ctx, folder, "rev-list", "--parents", "-n", "1", merged)
 	parts := strings.Fields(parents)
 	if err != nil || len(parts) != 2 {
-		return "", nil
+		return false, nil
 	}
 	version, err := gitOut(ctx, folder, "--version")
 	var major, minor int
 	if err != nil || func() bool { _, e := fmt.Sscanf(version, "git version %d.%d", &major, &minor); return e != nil }() {
-		return "", fmt.Errorf("cannot determine git version for squash verification: %s", version)
+		return false, fmt.Errorf("cannot determine git version for squash verification: %s", version)
 	}
 	if major < 2 || (major == 2 && minor < 38) {
-		return "", fmt.Errorf("squash verification requires git 2.38 or newer; found %s", version)
+		return false, fmt.Errorf("squash verification requires git 2.38 or newer; found %s", version)
 	}
 	tree, err := gitOut(ctx, folder, "merge-tree", "--write-tree", parts[1], head)
 	if err != nil {
-		return "", nil
+		return false, nil
 	}
 	actual, err := gitOut(ctx, folder, "rev-parse", merged+"^{tree}")
-	if err == nil && tree == actual {
-		return "squash", nil
-	}
-	return "", nil
+	return err == nil && tree == actual, nil
 }
 
 func deliveryMergeContainsHead(ctx context.Context, folder, head, merged string) bool {

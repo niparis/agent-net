@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -143,6 +144,35 @@ func TestSessionStartAgyWithoutFirstMessageComesOnlineByItself(t *testing.T) {
 	})
 	if a := n.agentOf(t, r.SessionID); a == nil || a.AgentID != "chosen" || a.Harness != "agy" {
 		t.Fatalf("bound session: %+v", a)
+	}
+}
+
+// agy opens its settings file some time after the launch, and the daemon cannot
+// see when. A later launch removes the files that are too old to be unread.
+func TestWriteAgySettingsRemovesOnlyOldFiles(t *testing.T) {
+	d := &Daemon{cfg: Config{StateDir: t.TempDir()}}
+	write := func(name string, age time.Duration) string {
+		t.Helper()
+		p, err := d.writeAgySettings(name, "{}")
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	fresh := write("fresh", 23*time.Hour)
+	old := write("old", 25*time.Hour)
+	next := write("next", 0)
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("a file older than a day is kept: %v", err)
+	}
+	for _, p := range []string{fresh, next} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("a file younger than a day is gone: %v", err)
+		}
 	}
 }
 
@@ -398,6 +428,9 @@ func TestSessionResumeAgyRunsConversation(t *testing.T) {
 	if r.NativeID != native {
 		t.Fatalf("resume changed the conversation: %+v", r)
 	}
+	// "Online" only means the agy process is in the pane. It may not have opened
+	// its settings file yet.
+	agySettingsOf(t, n.d.cfg.StateDir, native)
 }
 
 // startAgyBound starts agy in repo, with or without the yes to its folder, and

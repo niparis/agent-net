@@ -36,6 +36,18 @@ func reportWaiting(t *testing.T, r *deliveryRig, c protocol.Change, ref protocol
 		t.Fatal(err)
 	}
 }
+
+// The reply to a wait names the step and the result. It used to come back with
+// an empty step, as if nothing had been recorded.
+func TestWaitingReportReplyNamesTheStep(t *testing.T) {
+	t.Parallel()
+	r, c, ref := waitingRig(t)
+	q := protocol.StepReportRequest{SessionID: r.caller, ChangeID: c.ID, StepRef: ref, Result: "waiting", Commit: c.MergedCommit, Note: "owner opens console"}
+	short := protocol.ShortStepReport(r.mustReport(r.a, q))
+	if short.Step != "verify after merge" || short.Result != protocol.StepResultWaiting || short.Change != c.ID {
+		t.Fatalf("reply %+v, want step \"verify after merge\", result waiting, change %s", short, c.ID)
+	}
+}
 func waitingDispatch(r *deliveryRig) {
 	r.g.dispatchStepTasks(context.Background())
 	r.g.flushStepTasks(r.caller)

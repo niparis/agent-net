@@ -143,6 +143,43 @@ func TestSessionResumeAndStopRelayToAnotherMachine(t *testing.T) {
 	}
 }
 
+// An agy resume relayed from another machine carries the owner's yes to the
+// folder (trust_folder) through the gateway, so the resume on the machine that
+// holds the conversation runs with the folder trusted. Without the yes, the
+// folder stays untrusted.
+func TestRelayedAgyResumeCarriesTrustFolder(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	a := startWorkerNode(t, g, shortSet, nil)
+	b := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	b.register(t, repo)
+	for _, tc := range []struct {
+		native string
+		trust  bool
+	}{{"11111111-2222-4333-8444-555555555551", true}, {"11111111-2222-4333-8444-555555555552", false}} {
+		id, err := g.gw.Store().UpsertSession(b.d.NodeID(), protocol.SessionInfo{Harness: "agy", NativeID: tc.native, Cwd: repo, Name: "shop"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := g.gw.Store().SetSessionOffline(b.d.NodeID(), id); err != nil {
+			t.Fatal(err)
+		}
+		var r protocol.StartedSession
+		mustJSON(t, a.cli.mustCall("session_resume", protocol.SessionResumeRequest{SessionID: id, NodeID: b.d.NodeID(), TrustFolder: tc.trust}), &r)
+		requireHerdrOpened(t, log, "shop", bins["agy"], "--conversation", tc.native)
+		trusted := strings.Contains(agySettingsOf(t, b.d.cfg.StateDir, tc.native), `"trustedWorkspaces":["`+repo+`"]`)
+		if trusted != tc.trust {
+			t.Errorf("relayed resume with trust_folder %v: the resume on the other machine trusts the folder: %v (%s)", tc.trust, trusted, agySettingsOf(t, b.d.cfg.StateDir, tc.native))
+		}
+	}
+}
+
 func TestSessionRelayRefusesAnAgentSession(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")

@@ -23,9 +23,7 @@ func startMixedNode(t *testing.T) (*workerNode, *testGateway, string) {
 	dir := t.TempDir()
 	agy := filepath.Join(dir, "agy")
 	script := "#!/bin/sh\nFAKE_AGY_RECORDS=" + shellQuote(dir) + " FAKE_AGY_PROCESS=1 exec " + shellQuote(os.Args[0]) + " -test.run '^TestAgyProcess$' -- \"$@\"\n"
-	if err := os.WriteFile(agy, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, agy, script)
 	sessions, _ := useFakeClaude(t)
 	t.Setenv("CODEX_HOME", t.TempDir())
 	set := shortSet

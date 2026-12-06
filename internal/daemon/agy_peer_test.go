@@ -259,9 +259,7 @@ case "$1 $2" in
  *) exit 1 ;;
 esac
 `
-	if err := os.WriteFile(f.bin, []byte(script), 0755); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, f.bin, script)
 	t.Setenv("FAKE_AGY_HERDR", f.dir)
 	t.Setenv("FAKE_AGY_OWN", ownSocket)
 	cwd := t.TempDir()
@@ -310,6 +308,22 @@ func (r *agyHerdrRig) hook(t *testing.T, event string, idle bool) map[string]any
 		t.Fatal(err)
 	}
 	return out
+}
+
+// settle refreshes the adapter until it holds the session as open. One refresh
+// can miss the process check on a busy machine, and a message delivered to a
+// session the adapter does not hold is refused as "no longer open". After a
+// daemon restart the new adapter holds nothing until its first refresh.
+func (r *agyHerdrRig) settle(t *testing.T) {
+	t.Helper()
+	eventually(t, "the adapter holds the agy session", func() bool {
+		a := r.adapter()
+		a.refresh()
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		peer, ok := a.peers["main"]
+		return ok && peer.PID == r.cmd.Process.Pid
+	})
 }
 
 func (r *agyHerdrRig) deliver(id, body string) Result {
@@ -732,7 +746,7 @@ func TestAgyIdleSessionTypesOneMessagePerTurn(t *testing.T) {
 	r := startAgyInHerdr(t, true)
 	r.hook(t, "SessionStart", false)
 	r.hook(t, "Stop", true)
-	r.adapter().refresh()
+	r.settle(t)
 	if res := r.deliver("m_1", "first message"); !res.Delivered {
 		t.Fatalf("first: %+v", res)
 	}

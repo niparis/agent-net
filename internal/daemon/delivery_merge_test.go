@@ -129,6 +129,44 @@ func TestDeliveryMergeSquash(t *testing.T) {
 	}
 }
 
+// A merger that cherry-picks the head onto main leaves a commit with the head's
+// patch but another id, and main moves on after it. The merged commit is then
+// not a descendant of the head, and not a squash of it either. The merge pass
+// accepts it as a cherry-pick, and refuses a pick whose patch changed.
+func TestDeliveryMergeCherryPick(t *testing.T) {
+	t.Parallel()
+	repo, wt := deliveryWorktree(t)
+	head := gitHead(t, wt, "HEAD")
+	commitFile := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(name), 0644); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, repo, "add", name)
+		gitIn(t, repo, "commit", "-m", name)
+	}
+	commitFile("before")
+	gitIn(t, repo, "cherry-pick", head)
+	picked := gitHead(t, repo, "HEAD")
+	commitFile("after")
+	tip := gitHead(t, repo, "HEAD")
+	if kind, err := deliveryMergeKind(context.Background(), repo, head, tip); kind != "cherry" || err != nil {
+		t.Fatalf("cherry-pick under a later commit: kind %q, err %v", kind, err)
+	}
+	// The same pick with an extra file in it has another patch.
+	gitIn(t, repo, "reset", "--hard", picked+"~1")
+	gitIn(t, repo, "cherry-pick", head)
+	if err := os.WriteFile(filepath.Join(repo, "extra"), []byte("extra"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "add", "extra")
+	gitIn(t, repo, "commit", "--amend", "--no-edit")
+	commitFile("after2")
+	if deliveryMergeContainsHead(context.Background(), repo, head, gitHead(t, repo, "HEAD")) {
+		t.Fatal("a cherry-pick with a changed patch was accepted")
+	}
+}
+
 func TestDeliveryMergeRejectsUnrelatedTwoParentCommit(t *testing.T) {
 	t.Parallel()
 	repo, wt := deliveryWorktree(t)
