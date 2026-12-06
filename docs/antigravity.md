@@ -129,7 +129,11 @@ setting lives only on that command line: agent-net writes nothing to agy's
 configuration, so there is nothing to undo. A start without that yes leaves the
 question to agy, and the owner answers it in the pane.
 
-A resume runs `agy --conversation <id>` in the project folder the same way.
+A resume runs `agy --conversation <id>` in the project folder the same way. A
+start that trusted its folder leaves an empty marker file,
+`agy-trust/<conversation id>` in the daemon state directory, so the resume
+passes the same one-run setting after a daemon or machine restart. A resume of a
+start without that yes passes nothing, and agy asks as before.
 agy sends no hook on a resume until its first prompt, so agent-net looks for
 that agy process in the pane it opened and registers the session as idle. The
 session then shows up at once and receives messages without a first prompt.
