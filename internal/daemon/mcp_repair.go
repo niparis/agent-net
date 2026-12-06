@@ -168,7 +168,7 @@ func (d *Daemon) mcpRestart(ctx context.Context, sessionID string) error {
 	if d.cfg.testMCPRestart != nil {
 		return d.cfg.testMCPRestart(ctx, sessionID)
 	}
-	_, err := d.restartSession(ctx, sessionID, true)
+	_, err := d.restartSession(ctx, sessionID, true, false)
 	return err
 }
 

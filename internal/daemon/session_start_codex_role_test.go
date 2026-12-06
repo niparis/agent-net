@@ -128,7 +128,7 @@ func TestCodexRoleManualResumeKeepsUnattendedPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := protocol.AgentView{SessionID: id, NodeID: n.d.NodeID(), Harness: "codex", NativeID: "saved-chief", Cwd: dir}
-	if _, err := n.d.resumeAgent(context.Background(), a, "", ""); err != nil {
+	if _, err := n.d.resumeAgent(context.Background(), a, "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	requireCodexRolePolicy(t, sharedThreadParams(f, a.NativeID))

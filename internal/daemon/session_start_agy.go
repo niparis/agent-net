@@ -35,6 +35,11 @@ const agyStartPrompt = "[agent-net] agent-net started this session. No task is s
 // errAgyPaneClosed says the pane closed before its conversation started.
 var errAgyPaneClosed = errors.New("the Antigravity pane closed before its conversation started")
 
+// agySettingsDir holds the one-run settings file of each owner agy start and
+// resume. agy reads --settings as a file path, so the command line stays short
+// however long the owner's allow list is.
+const agySettingsDir = "agy-settings"
+
 // agyUserSettingsPath is the settings file agy reads for the owner. The daemon
 // only reads it, to keep the permissions the owner already approved.
 func agyUserSettingsPath() string {
@@ -80,13 +85,13 @@ func agyAllowRules() []string {
 	return rules
 }
 
-// agyOwnerSettings is the one-run --settings of an owner agy start or resume.
-// It allows agent-net's own MCP tools, so a session agent-net runs does not ask
+// agyOwnerSettings is the one-run settings of an owner agy start or resume. It
+// allows agent-net's own MCP tools, so a session agent-net runs does not ask
 // before each of them, and it keeps every allow the owner already has. It adds
 // no rule of its own beyond agent-net's server, so no shell command and no
 // foreign tool is allowed unless the owner's own settings allow it. dir is
-// trusted when it is not empty. agy applies the setting to that run only:
-// nothing is written to agy's configuration, so there is nothing to undo.
+// trusted when it is not empty. writeAgySettings puts it in a file for agy;
+// agy applies it to that run only, and nothing is written to agy's configuration.
 func agyOwnerSettings(dir string) string {
 	s := struct {
 		Permissions       map[string][]string `json:"permissions"`
@@ -97,6 +102,34 @@ func agyOwnerSettings(dir string) string {
 	}
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+// agySettingsPath is the settings file of one owner agy run, named by its start
+// ID, or by its conversation for a resume. It is empty when there is no state
+// directory or the name is not a safe file name.
+func agySettingsPath(stateDir, name string) string {
+	if stateDir == "" || !safeMarkerPart(name) {
+		return ""
+	}
+	return filepath.Join(stateDir, agySettingsDir, name+".json")
+}
+
+// writeAgySettings writes the settings of one owner agy run to its file and
+// returns the path. The file holds the owner's allow list, so it is private to
+// the user. A launch with the same name writes it again, so a resume always
+// gets the trust its own launch asks for.
+func (d *Daemon) writeAgySettings(name, settings string) (string, error) {
+	p := agySettingsPath(d.cfg.StateDir, name)
+	if p == "" {
+		return "", fmt.Errorf("no settings file for %q", name)
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(p, []byte(settings), 0o600); err != nil {
+		return "", err
+	}
+	return p, nil
 }
 
 // agyStartWait is a start whose conversation ID agy creates. The first
@@ -169,10 +202,12 @@ func (d *Daemon) forgetAgyStart(id string) {
 // agent-net's herdr. agy has no attach client and creates the conversation ID
 // itself, with a first prompt, so a start always passes one as agy's -i prompt:
 // the first message, or agyStartPrompt when there is none. Every start and
-// resume passes agy's one-run setting that allows agent-net's own MCP tools, so
-// the owner does not approve each of them; trust also trusts the folder. A
-// resume already knows the ID and runs agy --conversation <id>; it trusts the
-// folder only when its start did (see agyTrusted).
+// resume passes agy's one-run settings file that allows agent-net's own MCP
+// tools, so the owner does not approve each of them; trust also trusts the
+// folder. The settings go in a file, not on the command line, because the pane
+// types the command as one line (see agyOwnerSettings). A resume already knows
+// the ID and runs agy --conversation <id>; it trusts the folder only when its
+// start did (see agyTrusted).
 func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessage, resume, socket, pane string, notify, trust bool) (protocol.StartedSession, error) {
 	bin, err := d.harnessBinary("agy")
 	if err != nil {
@@ -182,7 +217,14 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 	if trust {
 		trustDir = r.Path
 	}
-	settings := agyOwnerSettings(trustDir)
+	settingsName := resume
+	if resume == "" {
+		settingsName = r.ID
+	}
+	settingsFile, err := d.writeAgySettings(settingsName, agyOwnerSettings(trustDir))
+	if err != nil {
+		return protocol.StartedSession{}, fmt.Errorf("cannot write the Antigravity settings on %s: %w", d.hostName(), err)
+	}
 	var args []string
 	if resume == "" {
 		prompt := agyStartPrompt
@@ -200,11 +242,11 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 			}
 			args = append(args, modelArgs...)
 		}
-		args = append(args, "--settings", settings)
+		args = append(args, "--settings", settingsFile)
 		args = append(args, "-i", prompt)
 	} else {
 		r.NativeID = resume
-		args = []string{bin, "--settings", settings, "--conversation", resume}
+		args = []string{bin, "--settings", settingsFile, "--conversation", resume}
 	}
 	viewKey := "agy:" + firstNonEmpty(resume, r.ID)
 	if resume == "" {
@@ -246,8 +288,9 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 }
 
 // finishAgyStart waits for the conversation of a start, or for a resume, then reports the start started or failed.
-// A start that trusted its folder keeps that for its conversation, so a resume
-// passes the same setting. A failure to keep it only costs that resume its trust.
+// A start or resume that trusted its folder keeps that for its conversation, so
+// a later resume passes the same setting. A failure to keep it only costs that
+// later resume its trust.
 func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPane, resume string, notify, trust bool) {
 	cctx, cancel := context.WithTimeout(d.ctoCtx, d.workerSettings("").StartTimeout)
 	defer cancel()
@@ -270,6 +313,13 @@ func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPan
 			d.seedResumedAgy(cctx, hosted, r)
 		}
 		startErr = d.agyStartTail(cctx, &r)
+		// A resume with the owner's yes keeps the trust for the resumes after
+		// it, as its start did. Without the marker a later resume would ask.
+		if startErr == nil && trust {
+			if terr := d.rememberAgyTrust(resume); terr != nil {
+				d.Logf("agy trust of %s: %v; a resume of it will ask about the folder again", resume, terr)
+			}
+		}
 	}
 	if startErr != nil {
 		r.Status, r.Error = "failed", startErr.Error()

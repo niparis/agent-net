@@ -187,6 +187,9 @@ type SessionRelay struct {
 	NodeID    string `json:"node_id,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
 	StartID   string `json:"start_id,omitempty"`
+	// TrustFolder is the yes to trusting an agy session's folder on this
+	// resume (see SessionResumeRequest.TrustFolder).
+	TrustFolder bool `json:"trust_folder,omitempty"`
 }
 
 // SessionOwnerRequest is the gateway's frame to the machine that owns the
@@ -278,6 +281,11 @@ type SessionResumeRequest struct {
 	// session on this machine and resume it as a background job, keeping the
 	// session ID.
 	MoveToBackground bool `json:"move_to_background,omitempty"`
+	// TrustFolder is the yes to trusting the folder of an agy session on this
+	// resume, as a start's trust_folder is. It keeps the trust for later resumes.
+	// The CTO's trust:true and the owner's verified words set it; other
+	// harnesses ignore it.
+	TrustFolder bool `json:"trust_folder,omitempty"`
 }
 
 // SessionStopResult describes the harness stop without removing the conversation.

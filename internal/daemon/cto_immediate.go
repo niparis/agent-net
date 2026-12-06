@@ -74,6 +74,22 @@ func (d *Daemon) executeImmediateCTOTool(ctx context.Context, name string, raw j
 	if concrete != "settings_values_write" && concrete != "protected_providers_set" {
 		delete(fields, "reason")
 	}
+	if concrete == "session_resume" || concrete == "session_restart" {
+		// trust:true is the yes to trusting an agy session's folder for this
+		// run and later resumes. It takes the start's rule: the owner's
+		// verified words count too. A trust_folder the CTO writes is dropped.
+		delete(fields, "trust_folder")
+		var on bool
+		if value, ok := fields["trust"]; ok {
+			if json.Unmarshal(value, &on) != nil {
+				return nil, fmt.Errorf("trust must be a boolean")
+			}
+			delete(fields, "trust")
+		}
+		if on || words != "" {
+			fields["trust_folder"] = json.RawMessage("true")
+		}
+	}
 	if concrete == "session_start" {
 		// trust:true trusts the folder as its own audited action, then starts.
 		// A trust_folder in the CTO's own arguments is dropped: only the yes

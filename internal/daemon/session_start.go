@@ -574,14 +574,15 @@ func (d *Daemon) sessionResume(ctx context.Context, p protocol.SessionResumeRequ
 		return d.moveToBackground(ctx, a, p.HerdrSocket, p.HerdrPaneID)
 	}
 	if a.NodeID != d.cfg.NodeID {
-		return d.relaySessionResume(ctx, a, p.SessionID, p.HerdrSocket, p.HerdrPaneID)
+		return d.relaySessionResume(ctx, a, p.SessionID, p.HerdrSocket, p.HerdrPaneID, p.TrustFolder)
 	}
-	return d.resumeAgent(ctx, a, p.HerdrSocket, p.HerdrPaneID)
+	return d.resumeAgent(ctx, a, p.HerdrSocket, p.HerdrPaneID, p.TrustFolder)
 }
 
 // sessionResumeLocal resumes an offline session that must be on this machine.
-// It is the gateway's path, so it never bounces the request again.
-func (d *Daemon) sessionResumeLocal(ctx context.Context, sessionID string) (protocol.StartedSession, error) {
+// It is the gateway's path, so it never bounces the request again. trust is
+// the owner's yes to the folder of an agy session (see resumeAgent).
+func (d *Daemon) sessionResumeLocal(ctx context.Context, sessionID string, trust bool) (protocol.StartedSession, error) {
 	a, err := d.agentView(ctx, sessionID)
 	if err != nil {
 		return protocol.StartedSession{}, err
@@ -589,10 +590,14 @@ func (d *Daemon) sessionResumeLocal(ctx context.Context, sessionID string) (prot
 	if a.NodeID != d.cfg.NodeID {
 		return protocol.StartedSession{}, errors.New("session is not on this machine")
 	}
-	return d.resumeAgent(ctx, a, "", "")
+	return d.resumeAgent(ctx, a, "", "", trust)
 }
 
-func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, pane string) (protocol.StartedSession, error) {
+// resumeAgent resumes a conversation in the background or in a pane. trust is
+// the owner's yes to the folder for an agy conversation: it is passed to agy
+// for this run and kept for later resumes. An agy resume is also trusted when
+// its start was (agyTrusted). Other harnesses ignore trust.
+func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, pane string, trust bool) (protocol.StartedSession, error) {
 	if a.SessionID != "" && a.SessionID == d.ctoSessionID() {
 		if err := refuseCTOSelfControl(ctx); err != nil {
 			return protocol.StartedSession{}, err
@@ -641,7 +646,7 @@ func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, 
 		return d.launchOwnerPi(r, startFirstMessage{}, a.NativeID, socket, pane, false)
 	}
 	if a.Harness == "agy" {
-		return d.launchOwnerAgy(r, startFirstMessage{}, a.NativeID, socket, pane, false, d.agyTrusted(a.NativeID))
+		return d.launchOwnerAgy(r, startFirstMessage{}, a.NativeID, socket, pane, false, trust || d.agyTrusted(a.NativeID))
 	}
 	bin, err := d.harnessBinary("claude")
 	if err != nil {
@@ -738,12 +743,12 @@ func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, 
 	return spec, model
 }
 
-func (d *Daemon) relaySessionResume(ctx context.Context, a protocol.AgentView, sessionID, socket, pane string) (protocol.StartedSession, error) {
+func (d *Daemon) relaySessionResume(ctx context.Context, a protocol.AgentView, sessionID, socket, pane string, trust bool) (protocol.StartedSession, error) {
 	owner := d.ownerSessionID()
 	if owner == "" {
 		return protocol.StartedSession{}, errors.New("the owner session is not registered yet (is the gateway reachable?)")
 	}
-	frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: sessionID}
+	frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: sessionID, TrustFolder: trust}
 	data, err := d.call(ctx, protocol.FrameSessionResume, frame)
 	if err != nil {
 		return protocol.StartedSession{}, err

@@ -46,8 +46,6 @@ var ctoOperatorRequests = map[string]func() any{
 	"mcp_enable":              func() any { return &protocol.MCPSetEnabled{} },
 	"project_display_set":     func() any { return &protocol.ProjectDisplayRequest{} },
 	"session_stop":            func() any { return &protocol.SessionResumeRequest{} },
-	"session_resume":          func() any { return &protocol.SessionResumeRequest{} },
-	"session_restart":         func() any { return &protocol.SessionResumeRequest{} },
 }
 
 // ctoOperatorTranslatedTools are operator-backed tools whose schema fields are
@@ -64,6 +62,8 @@ var ctoOperatorTranslatedTools = map[string]string{
 	"team_member_remove":    "resolved into TeamWrite",
 	"team_settings_set":     "resolved into TeamWrite",
 	"session_start":         "trust becomes trust_claude",
+	"session_resume":        "trust becomes trust_folder",
+	"session_restart":       "trust becomes trust_folder",
 	"session_trust":         "a project or path trust goes through folder_trust",
 	"project_add":           "paths, dir, scan and depth are daemon project arguments",
 	"project_remove":        "node_id becomes on",

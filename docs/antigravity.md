@@ -129,20 +129,28 @@ that command line: agent-net writes nothing to agy's configuration, so there is
 nothing to undo. A start without that yes leaves the question to agy, and the
 owner answers it in the pane.
 
-Every owner agy start and resume also passes the one-run setting
-`{"permissions":{"allow":["mcp(agent-net_agent-net/*)"]}}`, so the owner does
-not approve each agent-net MCP tool in the pane. It adds agent-net's rule to the
-owner's own allow list; no other server and no shell command is added unless
-their settings already allow it. agy applies the keys it names to that run only,
-and nothing is saved. A rule the owner already approved still applies for that
-run, and deny rules still apply. A resume of a trusted conversation adds the
-same `trustedWorkspaces` key again; the MCP allow is on every start and resume.
+Every owner agy start and resume also passes agy a one-run settings file, so the
+owner does not approve each agent-net MCP tool in the pane. The file holds the
+owner's own allow list, in its order, plus agent-net's rule
+`mcp(agent-net_agent-net/*)`. It adds no other server and no shell command unless
+the owner's settings already allow it. The launch passes agy the file's path
+with `--settings`, not the JSON itself: the pane types the launch command as one
+line, and a long allow list would cut the line short. The file is
+`agy-settings/<start ID or conversation ID>.json` in the daemon state directory,
+mode 0600, and each launch with the same name rewrites it. agy applies the keys
+it names to that run only, and nothing is written to agy's own settings. A rule
+the owner already approved still applies for that run, and deny rules still
+apply. A resume of a trusted conversation adds the same `trustedWorkspaces` key
+again; the MCP allow is on every start and resume.
 
 A resume runs `agy --conversation <id>` in the project folder the same way. A
 start that trusted its folder leaves an empty marker file,
 `agy-trust/<conversation id>` in the daemon state directory, so the resume
 passes the same trusted folder after a daemon or machine restart. A resume of a
-start without that yes trusts no folder, and agy asks as before.
+start without that yes trusts no folder, and agy asks as before. A CTO `resume`
+or `restart` of an agy session takes the same yes, `trust: true` (or the owner's
+verified words): that run trusts the folder, and the resume writes the marker
+too, so the resumes after it keep the trust. Other harnesses ignore it.
 agy sends no hook on a resume until its first prompt, so agent-net looks for
 that agy process in the pane it opened and registers the session as idle. The
 session then shows up at once and receives messages without a first prompt.
