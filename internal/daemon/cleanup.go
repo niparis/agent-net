@@ -132,6 +132,19 @@ func (d *Daemon) cleanupProjects(ctx context.Context) {
 			continue
 		}
 		now := d.cleanupNow()
+		// A missing folder is logged when it goes missing and when it comes
+		// back, not on every pass. Nothing is deleted or unregistered here.
+		missing := folderMissing(p.Path)
+		if d.cleanupMissing.change(p.Path, missing) {
+			if missing {
+				d.Logf("worker.cleanup project=%q error=%v", p.Path, errFolderMissing)
+			} else {
+				d.Logf("worker.cleanup project=%q: the folder is back", p.Path)
+			}
+		}
+		if missing {
+			continue
+		}
 		if projErr := checkProjectWorkTree(ctx, p.Path); projErr != nil {
 			if errors.Is(projErr, errNotGitRepo) {
 				continue

@@ -146,22 +146,30 @@ func TestUrgentMessageReachesBusyPluginAtItsNextToolCall(t *testing.T) {
 		m, ok, err := g.gw.Store().Message(stop)
 		return known && err == nil && ok && m.HeldForBusy
 	})
+	// The take asks the gateway inside a 1.5 s budget (urgentTakeBudget). A
+	// slow answer under load gives back an empty take and holds the flag for
+	// the next call, so the test asks again until the message comes back.
 	var res protocol.UrgentTakeResult
-	if err := json.Unmarshal(pi.mustCall(protocol.MethodUrgentTake, map[string]any{}), &res); err != nil {
-		t.Fatal(err)
-	}
+	eventually(t, "the plugin takes the urgent message at a tool call", func() bool {
+		if err := json.Unmarshal(pi.mustCall(protocol.MethodUrgentTake, map[string]any{}), &res); err != nil {
+			t.Fatal(err)
+		}
+		return len(res.Messages) > 0
+	})
 	if len(res.Messages) != 1 || res.Messages[0].ID != stop || res.Messages[0].Body != "STOP copying" {
 		t.Fatalf("take = %+v, want the urgent message", res)
 	}
-	eventually(t, "delivered at the gateway", func() bool {
-		m, ok, err := g.gw.Store().Message(stop)
-		return err == nil && ok && m.State == protocol.StateDelivered
-	})
+	// The answer to the take comes after any push the take made, on the same
+	// connection, so a push would already be queued here.
 	select {
 	case m := <-pi.Pushes:
 		t.Fatalf("the plugin was also pushed %+v", m)
 	default:
 	}
+	eventually(t, "delivered at the gateway", func() bool {
+		m, ok, err := g.gw.Store().Message(stop)
+		return err == nil && ok && m.State == protocol.StateDelivered
+	})
 	var again protocol.UrgentTakeResult
 	if err := json.Unmarshal(pi.mustCall(protocol.MethodUrgentTake, map[string]any{}), &again); err != nil || len(again.Messages) != 0 {
 		t.Fatalf("second take = %+v, %v", again, err)

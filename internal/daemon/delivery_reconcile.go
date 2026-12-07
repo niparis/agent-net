@@ -178,6 +178,19 @@ func (d *Daemon) reconcileDelivery(ctx context.Context, checked map[string]time.
 			continue
 		}
 		checked[p.Path] = now
+		// A missing folder has no git truth to read. Log the change of state,
+		// not each pass, and keep going with the other projects.
+		missing := folderMissing(p.Path)
+		if d.reconcileMissing.change(p.Path, missing) {
+			if missing {
+				d.Logf("delivery reconcile %s: %v", p.Name, errFolderMissing)
+			} else {
+				d.Logf("delivery reconcile %s: the folder is back", p.Name)
+			}
+		}
+		if missing {
+			continue
+		}
 		var changes []protocol.ChangeView
 		q := protocol.ChangeListRequest{Project: p.Name, State: protocol.ChangeOpen, Limit: 100}
 		for {
