@@ -450,6 +450,11 @@ run_check
   fail "the fake package did not get its own run: $(cat "$work/go.log")"
 [ "$(grep -c '^test .*\./internal/guidance$' "$work/go.log")" = 1 ] ||
   fail "the guidance package did not get its own run: $(cat "$work/go.log")"
+# A text change runs the whole tui package: a scene golden can quote the text
+# under any test name.
+case $(grep '^test .*\./internal/tui$' "$work/go.log") in
+  ''|*-run*) fail "a text change did not run the whole tui package: $(cat "$work/go.log")" ;;
+esac
 
 # A nested replay module must not be passed to root-module checks.
 reset_tree
