@@ -7,9 +7,16 @@ import "time"
 // on the caller's machine, and then in the gateway's store of what he typed on
 // every machine. Only text he typed himself is kept: pasted blocks, injected
 // turns and scheduled prompts are dropped before the words leave the machine.
+// A message the owner sent in person to the caller counts too: its body is
+// kept for the session he sent it to, and never for another session.
 
-// OwnerWordsWindow is how long a prompt the owner typed counts as his words.
+// OwnerWordsWindow is how long a prompt the owner typed, or an in-person
+// message he sent, counts as his words.
 const OwnerWordsWindow = 3 * time.Hour
+
+// OwnerWordsSourceMessage names words found in a message the owner sent in
+// person to the caller. An empty source is a prompt he typed.
+const OwnerWordsSourceMessage = "message"
 
 // Frames of the gateway's store of the owner's words.
 const (
@@ -30,17 +37,22 @@ type OwnerWordsKeep struct {
 	At      int64  `json:"at"`
 }
 
-// OwnerWordsFind is FrameOwnerWordsFind.
+// OwnerWordsFind is FrameOwnerWordsFind. Caller, when set, lets the gateway
+// look in the in-person messages the owner sent to that session as well as in
+// the prompts he typed.
 type OwnerWordsFind struct {
-	Quote string `json:"quote"`
+	Quote  string `json:"quote"`
+	Caller string `json:"caller,omitempty"`
 }
 
 // OwnerWordsFound is the answer to FrameOwnerWordsFind: the session of the
 // latest prompt that holds the quote and when he typed it, in Unix nanoseconds.
+// For OwnerWordsSourceMessage the session is the caller the owner sent it to.
 type OwnerWordsFound struct {
 	Found   bool   `json:"found"`
 	Session string `json:"session_id,omitempty"`
 	At      int64  `json:"at,omitempty"`
+	Source  string `json:"source,omitempty"`
 }
 
 // OwnerWordsReceipt is the line a start that went ahead on the owner's words
@@ -51,4 +63,14 @@ func OwnerWordsReceipt(session string, at time.Time) string {
 		session = "unknown"
 	}
 	return "owner_words found in what the owner typed in " + session + " at about " + at.UTC().Format("2006-01-02 15:04 UTC") + "."
+}
+
+// OwnerWordsMessageReceipt is the line for a quote found in a message the
+// owner sent in person to the caller.
+func OwnerWordsMessageReceipt(session string, at time.Time) string {
+	session = NeutralizeMarkers(oneLine(session, 80))
+	if session == "" {
+		session = "unknown"
+	}
+	return "owner_words found in a message the owner sent to " + session + " at about " + at.UTC().Format("2006-01-02 15:04 UTC") + "."
 }

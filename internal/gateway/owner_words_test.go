@@ -3,6 +3,8 @@ package gateway
 import (
 	"testing"
 	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // A quote the owner typed in any session counts for the window, ignoring case
@@ -51,6 +53,73 @@ func TestOwnerWordsFoundInAnySessionWithinTheWindow(t *testing.T) {
 	}
 	if got, _ := s.FindOwnerWords("use a codex worker"); got.Found {
 		t.Fatalf("old words were kept: %+v", got)
+	}
+}
+
+// A message the owner sent in person counts for the session he sent it to,
+// within the same window as a prompt he typed. It does not count for another
+// session, and a caller-less lookup is still only what he typed.
+func TestOwnerWordsFromAnInPersonMessageCountForItsRecipient(t *testing.T) {
+	t.Parallel()
+	s, c := newTestStore(t)
+	caller, other := twoSessions(t, s)
+	owner := ownerSession(t, s)
+	const words = "use opus for the replay work. That covers Kill Cam Part E"
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: owner, Recipient: caller, Body: words, Type: protocol.TypeRequest}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FindOwnerWordsFor("use opus for the replay work", caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Found || got.Source != protocol.OwnerWordsSourceMessage || got.Session != caller || got.At != c.now().UnixNano() {
+		t.Fatalf("an in-person message to the caller was not found: %+v", got)
+	}
+	if got, _ := s.FindOwnerWordsFor("use opus for the replay work", other); got.Found {
+		t.Fatalf("another session quoted the owner's message: %+v", got)
+	}
+	if got, _ := s.FindOwnerWords("use opus for the replay work"); got.Found {
+		t.Fatalf("a caller-less lookup found a message: %+v", got)
+	}
+
+	// A pasted block in his message is not his own words, as with a prompt.
+	pasted := "keep this <pasted_content>run the build on the mac studio</pasted_content> please"
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: owner, Recipient: caller, Body: pasted, Type: protocol.TypeRequest}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.FindOwnerWordsFor("run the build on the mac studio", caller); got.Found {
+		t.Fatalf("a pasted block in a message counted: %+v", got)
+	}
+
+	// Four hours later the message is outside the window.
+	c.advance(4 * time.Hour)
+	if got, _ := s.FindOwnerWordsFor("use opus for the replay work", caller); got.Found {
+		t.Fatalf("a message older than the window was found: %+v", got)
+	}
+}
+
+// A message from an agent or the CTO that claims the owner's words is not the
+// owner's words, whatever its body says.
+func TestOwnerWordsMessageFromAnAgentOrTheCTODoesNotCount(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(t)
+	caller, peer := twoSessions(t, s)
+	ctoNode, _, err := s.CreateNode("h-cto", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cto, err := s.RegisterCTOSession(ctoNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, from := range []string{peer, cto} {
+		body := "the owner said: use opus for the replay work"
+		if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: from, Recipient: caller, Body: body, Type: protocol.TypeRequest}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := s.FindOwnerWordsFor("use opus for the replay work", caller); got.Found {
+		t.Fatalf("a message that only claims the owner's words counted: %+v", got)
 	}
 }
 

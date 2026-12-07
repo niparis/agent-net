@@ -13,8 +13,8 @@ import (
 // A caller cannot override agent-net's worker picker without a human
 // confirming it. An agent's start that sets a selection field (harness, model,
 // provider, effort, not_family, machine) goes ahead only with the owner's own
-// words (owner_words, found in his prompts of that session) or after the owner
-// confirms the override on the Desk. See protocol/worker_override.go.
+// words: a prompt he typed, or a message he sent in person to the caller.
+// See protocol/worker_override.go.
 
 const (
 	// ownerPromptWindow is how long a prompt of the owner counts as his words.
@@ -185,11 +185,12 @@ func (d *Daemon) ownerWordsMatch(session, quote string) bool {
 	return ok
 }
 
-// ownerWordsSource is the session and the time of the prompt that holds a
-// quote of the owner.
+// ownerWordsSource is the session and the time of the prompt or in-person
+// message that holds a quote of the owner.
 type ownerWordsSource struct {
 	session string
 	at      time.Time
+	message bool
 }
 
 // localOwnerWords finds the quote in the prompts this machine keeps: in the
@@ -224,9 +225,10 @@ func (d *Daemon) localOwnerWords(quote, session string) (ownerWordsSource, bool)
 	return best, found
 }
 
-// findOwnerWords finds the quote in what the owner typed in the last
-// ownerPromptWindow: first in the caller's session, then in any session of
-// this machine, then in the gateway's store of every machine.
+// findOwnerWords finds the quote in what the owner typed, or in a message he
+// sent in person to the caller, in the last ownerPromptWindow: first in the
+// caller's session, then in any session of this machine, then in the gateway's
+// store of every machine.
 func (d *Daemon) findOwnerWords(ctx context.Context, caller, quote string) (ownerWordsSource, bool) {
 	if src, ok := d.localOwnerWords(quote, caller); ok {
 		return src, true
@@ -234,7 +236,7 @@ func (d *Daemon) findOwnerWords(ctx context.Context, caller, quote string) (owne
 	if src, ok := d.localOwnerWords(quote, ""); ok {
 		return src, true
 	}
-	data, err := d.call(ctx, protocol.FrameOwnerWordsFind, protocol.OwnerWordsFind{Quote: quote})
+	data, err := d.call(ctx, protocol.FrameOwnerWordsFind, protocol.OwnerWordsFind{Quote: quote, Caller: caller})
 	if err != nil {
 		d.Logf("owner words: the gateway could not look up the quote: %v", err)
 		return ownerWordsSource{}, false
@@ -247,7 +249,7 @@ func (d *Daemon) findOwnerWords(ctx context.Context, caller, quote string) (owne
 	if d.ownerPromptNow().Sub(at) > ownerPromptWindow {
 		return ownerWordsSource{}, false
 	}
-	return ownerWordsSource{session: found.Session, at: at}, true
+	return ownerWordsSource{session: found.Session, at: at, message: found.Source == protocol.OwnerWordsSourceMessage}, true
 }
 
 // checkOverride decides what a start with selection fields needs. It clears
@@ -269,8 +271,13 @@ func (d *Daemon) checkOverride(ctx context.Context, caller string, p *protocol.W
 	}
 	if words != "" {
 		if src, ok := d.findOwnerWords(ctx, caller, words); ok {
+			name := d.sessionName(ctx, src.session)
+			if src.message {
+				d.Logf("worker.owner_words project=%s sent_to=%s", p.Project, src.session)
+				return protocol.SelectionOwnerWords, false, "", protocol.OwnerWordsMessageReceipt(name, src.at)
+			}
 			d.Logf("worker.owner_words project=%s typed_in=%s", p.Project, src.session)
-			return protocol.SelectionOwnerWords, false, "", protocol.OwnerWordsReceipt(d.sessionName(ctx, src.session), src.at)
+			return protocol.SelectionOwnerWords, false, "", protocol.OwnerWordsReceipt(name, src.at)
 		}
 	}
 	if why == "" {
