@@ -23,7 +23,8 @@
 #   settings   internal/settings/*, internal/settingsview/*, any settings*.go
 #              -> settings, gateway settings and cached-read, daemon settings tests
 #   text       internal/guidance, agentfiles, setup, mcpserver, toolcatalog, cmd/agent-net
-#              -> the changed package plus the tui goldens that quote its text
+#              -> the changed package plus the whole tui package, because a scene
+#              golden under any test name can quote its text
 #   wire       internal/protocol, internal/client
 #              -> decode, strict, frame and wire tests of the wire packages
 #   plugin     plugins/opencode/* and plugins/pi/* except Markdown -> that plugin's
@@ -513,10 +514,11 @@ printf '%s\n' "$changed" | while IFS= read -r path; do
       printf '%s\tpicker replay module, its tests run in CI (go -C tools/pickerreplay test)\n' "$path" >>"$work/skips"
       ;;
     text)
-      # Text that goldens quote: run its own package, then the tui goldens.
+      # A scene golden under any test name can quote this text, so the whole
+      # tui package runs after the changed one.
       [ -n "$pkg" ] || continue
       printf 'plain %s all text\n' "$pkg" >>"$work/runs"
-      printf 'plain %s %s text\n' "$module/internal/tui" 'Golden|Title|Help|Schema' >>"$work/runs"
+      printf 'plain %s all text\n' "$module/internal/tui" >>"$work/runs"
       ;;
     *)
       runs_for_rule "$rule" >>"$work/runs"

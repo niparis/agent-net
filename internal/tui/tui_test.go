@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,7 +30,40 @@ func TestMain(m *testing.M) {
 	// Plain text in tests: the golden files hold no colour codes.
 	setTestColorProfile(termenv.Ascii)
 	initScreenColors()
-	os.Exit(m.Run())
+	code := m.Run()
+	// Only a passing run of every test has had the chance to read every golden.
+	if code == 0 && allTestsSelected() {
+		if unread := unreadGoldens("testdata", &readGoldens); len(unread) > 0 {
+			fmt.Fprintf(os.Stderr, "FAIL: no test reads these goldens in internal/tui/testdata; delete them or render them: %s\n", strings.Join(unread, ", "))
+			code = 1
+		}
+	}
+	os.Exit(code)
+}
+
+// readGoldens holds the name of each golden a test asked for. Names are often
+// built at run time, so only a run can tell which files are used.
+var readGoldens sync.Map
+
+func allTestsSelected() bool {
+	for _, name := range []string{"test.run", "test.skip", "test.list"} {
+		if flag.Lookup(name).Value.String() != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func unreadGoldens(dir string, read *sync.Map) []string {
+	paths, _ := filepath.Glob(filepath.Join(dir, "*.golden"))
+	var unread []string
+	for _, path := range paths {
+		file := filepath.Base(path)
+		if _, ok := read.Load(strings.TrimSuffix(file, ".golden")); !ok {
+			unread = append(unread, file)
+		}
+	}
+	return unread
 }
 
 var testColorProfile = termenv.Ascii
@@ -564,6 +598,7 @@ func lines(s string) []string { return strings.Split(s, "\n") }
 
 func golden(t *testing.T, name, got string) {
 	t.Helper()
+	readGoldens.Store(name, true)
 	writeScreen(t, name, got)
 	if os.Getenv("AGENT_NET_SCREEN_CHILD") != "" {
 		return
