@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"bytes"
+	"log"
 	"context"
 	"encoding/json"
 	"errors"
@@ -480,5 +482,47 @@ func TestDeliveryReconcilePRWithRenamedBranchMatches(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].PRNumber != 83 {
 		t.Fatalf("PR from a renamed branch was missed: %+v", got)
+	}
+}
+
+// A registered project whose folder is gone is logged when it goes missing and
+// once more when it comes back. Its other projects are still reconciled.
+func TestDeliveryReconcileLogsMissingFolderOnceAndKeepsOthers(t *testing.T) {
+	t.Parallel()
+	const node = "node-1"
+	repo := newRepo(t, "demo")
+	gone := filepath.Join(t.TempDir(), "gone")
+	f := newFakeDeliveryGateway()
+	f.answer("query.projects", func(json.RawMessage) (any, error) {
+		return protocol.ProjectsResult{Projects: []protocol.ProjectView{
+			{Name: "gone", Path: gone, NodeID: node},
+			{Name: "demo", Path: repo, NodeID: node},
+		}}, nil
+	})
+	f.answer(protocol.FrameChangeList, func(json.RawMessage) (any, error) {
+		return protocol.ChangeListResult{Changes: []protocol.ChangeView{{Change: protocol.Change{ID: "ch_demo", Project: "demo", Machine: node, Branch: "feat/x", State: protocol.ChangeOpen}}}}, nil
+	})
+	var logs bytes.Buffer
+	d := &Daemon{cfg: Config{NodeID: node, testGatewayCall: f.call}, log: log.New(&logs, "", 0)}
+	// A pass only reads a project once its ten-minute gate has passed, so each
+	// pass starts with an empty gate map.
+	pass := func() { d.reconcileDelivery(context.Background(), make(map[string]time.Time)) }
+
+	pass()
+	pass()
+	if got := strings.Count(logs.String(), `delivery reconcile gone: the folder does not exist`); got != 1 {
+		t.Fatalf("missing folder logged %d times over two passes, want once:\n%s", got, logs.String())
+	}
+	if got := len(f.frames(protocol.FrameChangeList)); got != 2 {
+		t.Fatalf("got %d change lists over two passes, want one per pass for the folder that exists", got)
+	}
+
+	if err := os.Mkdir(gone, 0700); err != nil {
+		t.Fatal(err)
+	}
+	logs.Reset()
+	pass()
+	if got := strings.Count(logs.String(), `delivery reconcile gone: the folder is back`); got != 1 {
+		t.Fatalf("returned folder logged %d times, want once:\n%s", got, logs.String())
 	}
 }

@@ -524,6 +524,8 @@ type Daemon struct {
 	cleanupProjectLogs  map[string]time.Time
 	reconcileLogMu      sync.Mutex
 	reconcileLogs       map[string]bool // repo paths already logged as not GitHub
+	reconcileMissing    missingFolders  // projects whose folder the reconcile loop found gone
+	cleanupMissing      missingFolders  // projects whose folder the cleanup loop found gone
 	uvTimeoutMu         sync.Mutex
 	uvTimeoutLogged     time.Time
 	cleanupWorktreeLogs map[worktreeErrKey]time.Time
