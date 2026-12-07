@@ -11,7 +11,7 @@
         │ › strategies  strategies Mac        claude    idle       2h │
         │   tenebrae-53 tenebrae   Mac        claude    busy       2h │
         │   ci-runner   agent-net  build-vm   pi        idle       2h │
-        │   scratch     -          build-vm   pi        shell      2h │
+        │   scratch     -          build-vm   pi        bg task    2h │
         │ enter open  up/down select  esc close                       │
         ╰─────────────────────────────────────────────────────────────╯
 

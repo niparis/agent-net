@@ -94,7 +94,7 @@ func (m Model) detailLeft(a protocol.AgentView, w, n int) (string, []string) {
 	} else if a.StalledSince > 0 && a.Worker == nil {
 		title += "  " + sNeeds.Render(m.statusCell(a))
 	} else if a.Online {
-		title += "  " + statusStyle(a.Status).Render(statusShort(a.Status))
+		title += "  " + statusStyle(a.Status).Render(statusFull(a.Status))
 	} else {
 		title += "  " + sBad.Render("offline, last seen "+m.clock(m.displayTime(a.LastSeen)))
 	}

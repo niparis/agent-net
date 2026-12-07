@@ -12,7 +12,7 @@ agents per repo: tenebrae 4/3 over max · strategies 3/3
   ◐ ★ strategies Mac     strategi… claude · so… idle        ?     ? backtest v2
   web            Mac     shop      opencode · … idle        ?     ?
   ◐ ci-runner    build-… agent-net pi · gpt-6   idle        ?     ?
-  scratch        build-… -         pi           shell       ?     ?
+  scratch        build-… -         pi           bg task     ?     ?
 
 
 

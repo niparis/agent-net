@@ -30,7 +30,6 @@ var (
 	sTitle  = lipgloss.NewStyle().Bold(true).Foreground(roleAccent)
 	sBusy   = lipgloss.NewStyle().Foreground(roleGood)
 	sIdle   = lipgloss.NewStyle().Foreground(roleDim)
-	sShell  = lipgloss.NewStyle().Foreground(roleDim)
 	sBad    = lipgloss.NewStyle().Foreground(roleError)
 	sBanner = lipgloss.NewStyle().Bold(true).Reverse(true).Foreground(roleError)
 )
@@ -168,9 +167,22 @@ func runText(a protocol.AgentView) string {
 	return ""
 }
 
+// statusFull is the detail pane text for a status. It says in full what a
+// background task means, where the STATUS cell has room for one word only.
+func statusFull(s string) string {
+	if s == protocol.StatusShell {
+		return protocol.StatusText(s)
+	}
+	return statusShort(s)
+}
+
+// statusShort is the STATUS cell text. A session in StatusShell is idle with a
+// background task, and the cell says so in a word that is not "shell".
 func statusShort(s string) string {
 	switch s {
-	case "idle", "busy", "shell", "exited", "replaced":
+	case protocol.StatusShell:
+		return "bg task"
+	case "idle", "busy", "exited", "replaced":
 		return s
 	case protocol.StatusDormant:
 		return "dorm"
@@ -186,8 +198,8 @@ func statusStyle(s string) lipgloss.Style {
 		return sBusy
 	case "idle":
 		return sIdle
-	case "shell":
-		return sShell
+	case protocol.StatusShell:
+		return sIdle
 	}
 	return sDim
 }

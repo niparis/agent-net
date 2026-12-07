@@ -11,7 +11,7 @@
   ◐ strategies       Mac          strategies claude · sonnet-5-5      idle        ?     ? backtest v2
   web                Mac          shop       opencode · sonnet-5      idle        ?     ?
   ◐ ci-runner        build-vm     agent-net  pi · gpt-6               idle        ?     ?
-  scratch            build-vm     -          pi                       shell       ?     ?
+  scratch            build-vm     -          pi                       bg task     ?     ?
 
 
 

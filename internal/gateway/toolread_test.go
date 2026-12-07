@@ -563,3 +563,33 @@ func TestSessionReadShowsBusyTime(t *testing.T) {
 		t.Fatalf("concise busy_for: %v (busy %s, idle %s)", busy, b, a)
 	}
 }
+
+// A Claude session whose main thread is idle with a background task is shown
+// as idle, with background_task set. It is never read as the word "shell".
+func TestSessionReadShowsBackgroundTask(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(t)
+	a, b := twoSessions(t, s)
+	busyStatus(t, s, b, "shell")
+	got, err := s.GetSession(protocol.SessionGetRequest{Session: b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Session.Status != "idle" || !got.Session.BackgroundTask {
+		t.Fatalf("session get: status %q, background_task %v; want idle, true", got.Session.Status, got.Session.BackgroundTask)
+	}
+	page, err := s.FindSessions(protocol.SessionsFindRequest{Online: "any", Detail: "concise"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string]protocol.SessionRow{}
+	for _, row := range page.Items {
+		rows[row.ID] = row
+	}
+	if rows[b].Status != "idle" || !rows[b].BackgroundTask {
+		t.Fatalf("find: row for the shell session is %q, background_task %v", rows[b].Status, rows[b].BackgroundTask)
+	}
+	if rows[a].BackgroundTask {
+		t.Fatalf("find: a session without a background task says background_task")
+	}
+}
