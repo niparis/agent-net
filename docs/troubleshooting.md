@@ -131,7 +131,7 @@ A message to an idle agy session in agent-net's herdr is typed into its pane. It
 
 ctrl+z suspends agy and Claude Code: the shell prints `suspended` (zsh) or `Stopped` (bash) and takes the pane. Type `fg` to bring the program back. A view that agent-net opens resumes the program by itself. A pane opened by an older agent-net keeps the old behaviour until you stop and open the session again.
 
-agent-net does not type a message into a pane whose shell has the terminal. The message waits and is typed once the program is back. Older versions typed it at the prompt, where zsh failed with `zsh: bad pattern: [...agent-net`. The odd characters such as `<0080><008b>` are zsh showing the bytes of an invisible character in the message header; the bytes that reach the pane are the ones agent-net sent. If agy never ran such a message, ask the sender to send it again.
+agent-net does not type a message into a pane whose shell has the terminal. The message waits and is typed once the program is back. For agy the daemon log then has a line `agy: not typing into session ...` that names the processes in the pane's foreground. If agy itself is on screen and ready while that line appears, herdr names it differently than agent-net expects: report the line. Older versions typed it at the prompt, where zsh failed with `zsh: bad pattern: [...agent-net`. The odd characters such as `<0080><008b>` are zsh showing the bytes of an invisible character in the message header; the bytes that reach the pane are the ones agent-net sent. If agy never ran such a message, ask the sender to send it again.
 
 ## A message to an old agy session went to a newer one
 

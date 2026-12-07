@@ -77,11 +77,14 @@ turn or the owner's draft makes it wait for the next pass. The daemon state
 database keeps the typed messages, so a message the gateway sends again after
 a daemon restart is not typed twice.
 
-agent-net types only while agy has the pane's terminal: herdr must list the agy
-process in the pane's foreground. When agy is suspended, its shell has the
-pane and would run the text as commands. The message then waits, is not counted
-delivered, and is typed within about five seconds of agy coming back. A message
-typed just before agy stopped is typed again the same way.
+agent-net does not type while something else has the pane's terminal: herdr
+lists the pane's foreground processes and agy is not one of them. When agy is
+suspended, its shell has the pane and would run the text as commands. The
+message then waits, is not counted delivered, and is typed within about five
+seconds of agy coming back. A message typed just before agy stopped is typed
+again the same way. The daemon log says once for each such wait which processes
+have the pane. If herdr cannot answer, or lists no foreground processes,
+agent-net types.
 
 agy treats ctrl+z as "suspend": it stops its own process group. In a view that
 agent-net opens, the pane's shell resumes the program at once, so ctrl+z only

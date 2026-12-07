@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -291,18 +292,28 @@ func (d *Daemon) herdrProcessInfo(bin, socket, pane string) (herdrProcessInfo, e
 	return r.Result.Info, err
 }
 
-// herdrForeground says whether pid reads the pane's terminal now.
-func (d *Daemon) herdrForeground(bin, socket, pane string, pid int) bool {
+// herdrForeground says whether pid may read the pane's terminal now. It is
+// false only when herdr lists the foreground processes and pid is not one of
+// them, and others then names them. A failed call or an empty list tells
+// nothing: herdr on every platform has not been checked, and holding text on a
+// guess would stall idle sessions.
+func (d *Daemon) herdrForeground(bin, socket, pane string, pid int) (others string, ok bool) {
 	info, err := d.herdrProcessInfo(bin, socket, pane)
-	if err != nil {
-		return false
+	if err != nil || len(info.Procs) == 0 {
+		return "", true
 	}
+	var names []string
 	for _, p := range info.Procs {
 		if p.PID == pid {
-			return true
+			return "", true
 		}
+		name := strconv.Itoa(p.PID)
+		if len(p.Argv) > 0 {
+			name += " " + strconv.Quote(p.Argv[0])
+		}
+		names = append(names, name)
 	}
-	return false
+	return strings.Join(names, ", "), false
 }
 
 // herdrHolds says whether the pane runs one of the pids (its shell, or a
