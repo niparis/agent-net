@@ -265,12 +265,12 @@ func printAgents(w io.Writer, agents []protocol.AgentView, wide bool) error {
 		}
 		if wide {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%v\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.SessionID, a.Profile.Name, a.Harness,
-				a.Hostname, dash(project), dash(a.Repo.Branch), a.Status, dash(a.Mode), dash(a.Model), a.Online, trustMark(a), dash(a.Profile.Function),
+				a.Hostname, dash(project), dash(a.Repo.Branch), protocol.StatusText(a.Status), dash(a.Mode), dash(a.Model), a.Online, trustMark(a), dash(a.Profile.Function),
 				dash(a.Profile.Expertise), dash(a.Profile.Task), dash(a.Repo.Remote), dash(a.Cwd), a.NodeID, dash(a.Repo.Worktree))
 			continue
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%v\t%s\t%s\n", a.SessionID, a.Profile.Name, a.Harness, a.Hostname,
-			dash(project), a.Status, dash(a.Mode), dash(a.Model), a.Online, trustMark(a), dash(a.Profile.Function))
+			dash(project), protocol.StatusText(a.Status), dash(a.Mode), dash(a.Model), a.Online, trustMark(a), dash(a.Profile.Function))
 	}
 	return tw.Flush()
 }

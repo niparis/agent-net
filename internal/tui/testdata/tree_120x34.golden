@@ -14,7 +14,7 @@
   └─ backtest-on-a-remote-machine build-vm     -          opencode · haiku-4-5  idle        ?     ? probe
   web                             Mac          shop       opencode · sonnet-5   idle        ?     ?
   ◐ ci-runner                     build-vm     agent-net  pi · gpt-6            idle        ?     ?
-  scratch                         build-vm     -          pi                    shell       ?     ?
+  scratch                         build-vm     -          pi                    bg task     ?     ?
   old-session                     old-box      old        claude                offline             1d ago
 
 

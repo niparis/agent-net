@@ -250,6 +250,30 @@ func ValidStatus(s string) bool {
 	return false
 }
 
+// StatusShell is the stored status of a Claude session whose main thread is
+// idle while a background task (a shell command) is alive. The session is
+// between turns and has not exited. Claude Code writes it; it is not a turn.
+const StatusShell = "shell"
+
+// ReadStatus is the status a reader shows for a stored status. A session in
+// StatusShell reads as idle with a background task. Readers never show the
+// bare word "shell": it reads like a session that exited.
+func ReadStatus(stored string) (status string, backgroundTask bool) {
+	if stored == StatusShell {
+		return "idle", true
+	}
+	return stored, false
+}
+
+// StatusText is the full text for a stored status, such as the detail pane
+// title and the agent-net status command.
+func StatusText(stored string) string {
+	if stored == StatusShell {
+		return "idle, background task"
+	}
+	return stored
+}
+
 // Session modes. Foreground means a person has the session open in a terminal
 // or an app. Background means nobody is attached. Unknown means the harness
 // gives no reliable signal.

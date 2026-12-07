@@ -476,7 +476,7 @@ func cmdStatus(ctx context.Context, args []string) error {
 		if id == "" {
 			id = "-"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", id, s.Harness, s.Name, s.Status, s.Cwd)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", id, s.Harness, s.Name, protocol.StatusText(s.Status), s.Cwd)
 	}
 	return tw.Flush()
 }

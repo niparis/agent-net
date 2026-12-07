@@ -267,7 +267,7 @@ func TestMineStatusLabelsFit(t *testing.T) {
 	}{
 		{"offline", protocol.AgentView{Online: false}, "offline"},
 		{"dormant", protocol.AgentView{Online: true, Status: protocol.StatusDormant}, "dormant"},
-		{"shell", protocol.AgentView{Online: true, Status: "shell"}, "shell"},
+		{"shell", protocol.AgentView{Online: true, Status: "shell"}, "bg task"},
 		{"busy", protocol.AgentView{Online: true, Status: "busy"}, "busy"},
 		{"idle", protocol.AgentView{Online: true, Status: "idle"}, "idle"},
 		{"ended", protocol.AgentView{Online: false, LastSeen: t0.Add(-25 * time.Hour).Unix()}, "offline"},

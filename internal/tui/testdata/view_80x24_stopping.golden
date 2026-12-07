@@ -11,7 +11,7 @@
   ◐ strategies   Mac     strate… claude · so… idle          ?     ? backtest v2
   web            Mac     shop    opencode · … idle          ?     ?
   ◐ ci-runner    build-… agent-… pi · gpt-6   idle          ?     ?
-  scratch        build-… -       pi           shell         ?     ?
+  scratch        build-… -       pi           bg task       ?     ?
 
 
 

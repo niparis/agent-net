@@ -14,7 +14,7 @@
   └─ backtest-o… build-… -         opencode · … idle        ?     ? probe
   web            Mac     shop      opencode · … idle        ?     ?
   ◐ ci-runner    build-… agent-net pi · gpt-6   idle        ?     ?
-  scratch        build-… -         pi           shell       ?     ?
+  scratch        build-… -         pi           bg task     ?     ?
   old-session    old-box old       claude       offline             1d ago
 
 ╭─CTO──────────────────────────────────────────────────────────────────────────╮
