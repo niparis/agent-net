@@ -2,11 +2,11 @@ package daemon
 
 import (
 	"bytes"
-	"log"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"

@@ -909,7 +909,10 @@ func TestCleanupWorktreeDirtyLockedKept(t *testing.T) {
 	}
 }
 
-func TestCleanupProjectsSkipsMissingAndNonGitAndRateLimits(t *testing.T) {
+// A registered folder that is gone is logged when it goes missing and when it
+// comes back, not on every pass. A folder that is not a git repository never
+// logs.
+func TestCleanupProjectsLogsMissingFolderOnStateChange(t *testing.T) {
 	tmp := t.TempDir()
 	missingPath := filepath.Join(tmp, "missing_proj")
 	nonGitPath := filepath.Join(tmp, "nongit_proj")
@@ -947,39 +950,48 @@ func TestCleanupProjectsSkipsMissingAndNonGitAndRateLimits(t *testing.T) {
 		},
 	}
 
-	// Pass 1: should log once for missing. A folder that is not a git repo is
+	// pass runs one cleanup pass from a clean log and returns what it logged.
+	pass := func() string {
+		logs.Reset()
+		d.cleanupProjects(context.Background())
+		return logs.String()
+	}
+
+	// Pass 1 logs the missing folder once. A folder that is not a git repo is
 	// skipped without a log line: it is not a failure.
-	d.cleanupProjects(context.Background())
-	out1 := logs.String()
-	if !strings.Contains(out1, `project="`+missingPath+`"`) {
-		t.Fatalf("pass 1 missingPath not logged: %s", out1)
+	out1 := pass()
+	if got := strings.Count(out1, `project="`+missingPath+`" error=the folder does not exist`); got != 1 {
+		t.Fatalf("pass 1 logged the missing folder %d times, want once: %s", got, out1)
 	}
 	if strings.Contains(out1, nonGitPath) {
 		t.Fatalf("pass 1 logged a folder that is not a git repository: %s", out1)
 	}
 
-	// Pass 2: 1 hour later (within 24h), should NOT log again.
-	logs.Reset()
-	clock = clock.Add(1 * time.Hour)
-	d.cleanupProjects(context.Background())
-	out2 := logs.String()
-	if strings.Contains(out2, `project="`+missingPath+`"`) {
-		t.Fatalf("pass 2 unexpectedly logged missingPath again within 24h: %s", out2)
-	}
-	if strings.Contains(out2, `project="`+nonGitPath+`"`) {
-		t.Fatalf("pass 2 unexpectedly logged nonGitPath again within 24h: %s", out2)
+	// Later passes with no change in state log nothing, however much time
+	// passes.
+	clock = clock.Add(25 * time.Hour)
+	if out := pass(); strings.Contains(out, missingPath) || strings.Contains(out, nonGitPath) {
+		t.Fatalf("a pass with the folder still missing logged: %s", out)
 	}
 
-	// Pass 3: 25 hours after pass 1 (exceeds 24h), should log again.
-	logs.Reset()
-	clock = clock.Add(24 * time.Hour)
-	d.cleanupProjects(context.Background())
-	out3 := logs.String()
-	if !strings.Contains(out3, `project="`+missingPath+`"`) {
-		t.Fatalf("pass 3 missingPath should log after 24h: %s", out3)
+	// The folder comes back: one line says so, and the folder is then checked
+	// as usual. It is not a git repo, so nothing else is logged.
+	if err := os.MkdirAll(missingPath, 0700); err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(out3, nonGitPath) {
-		t.Fatalf("pass 3 logged a folder that is not a git repository: %s", out3)
+	if out := pass(); strings.Count(out, `project="`+missingPath+`": the folder is back`) != 1 || strings.Contains(out, "does not exist") {
+		t.Fatalf("returned folder: want one 'is back' line, got: %s", out)
+	}
+	if out := pass(); strings.Contains(out, missingPath) {
+		t.Fatalf("a pass after the folder came back logged it again: %s", out)
+	}
+
+	// Gone again is a new state change, so it logs once more.
+	if err := os.RemoveAll(missingPath); err != nil {
+		t.Fatal(err)
+	}
+	if out := pass(); strings.Count(out, `project="`+missingPath+`" error=the folder does not exist`) != 1 {
+		t.Fatalf("folder removed again: want one missing line, got: %s", out)
 	}
 }
 

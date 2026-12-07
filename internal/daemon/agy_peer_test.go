@@ -170,10 +170,12 @@ func TestAgyPeerDeliveryHooks(t *testing.T) {
 	if !r.Queued || r.Delivered {
 		t.Fatalf("queued: %+v", r)
 	}
-	out := hook("Stop", true)
-	if out["decision"] != "continue" || !strings.Contains(fmt.Sprint(out["reason"]), "Hello") {
-		t.Fatalf("stop: %#v", out)
-	}
+	// The Stop hook records the delivery intent within 500 ms (takePending). A
+	// slower call leaves the message queued, and the next Stop returns it.
+	eventually(t, "Hello returned by a Stop hook", func() bool {
+		out := hook("Stop", true)
+		return out["decision"] == "continue" && strings.Contains(fmt.Sprint(out["reason"]), "Hello")
+	})
 	r = a.Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: cmd.Process.Pid, Status: "unknown"}, protocol.Message{ID: "m_2", Body: "Next"})
 	if !r.Queued || !strings.Contains(r.Detail, "next turn") {
 		t.Fatalf("waiting: %+v", r)
@@ -917,16 +919,20 @@ func TestAgyPeerMCPDescendantAndSpoofedHook(t *testing.T) {
 		a.mu.Unlock()
 		t.Fatalf("descendant not bound: %v, event=%+v parent=%v args=%v child=%d chain=%v peers=%s", err, e, cmd.Process.Pid, processArgs(cmd.Process.Pid), child, pidChain(child), peers)
 	}
-	a.Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: cmd.Process.Pid}, protocol.Message{ID: "m_1", Body: "private"})
+	if r := a.Deliver(context.Background(), protocol.SessionInfo{NativeID: "main", PID: cmd.Process.Pid}, protocol.Message{ID: "m_1", Body: "private"}); !r.Queued {
+		t.Fatalf("deliver: %+v", r)
+	}
 	raw, _ = json.Marshal(map[string]any{"conversationId": "main", "event": "Stop", "fullyIdle": true})
 	answer, err := n.d.antigravityHook(raw, os.Getpid())
 	if err != nil || len(answer) != 0 {
 		t.Fatalf("foreign hook: %v %v", answer, err)
 	}
-	answer, err = n.d.antigravityHook(raw, child)
-	if err != nil || answer["decision"] != "continue" {
-		t.Fatalf("real hook lost message: %v %v", answer, err)
-	}
+	// The real Stop records the message within 500 ms (takePending). A slower
+	// call leaves it queued, and the next Stop returns it.
+	eventually(t, "the real Stop hook returns the private message", func() bool {
+		answer, err = n.d.antigravityHook(raw, child)
+		return err == nil && answer["decision"] == "continue"
+	})
 }
 
 func TestAgyPeerHookKeepsOversizedQueueForNextInvocation(t *testing.T) {
