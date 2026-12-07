@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -41,6 +42,12 @@ func varArgTexts(plan protocol.EnterPlan) map[int]string {
 	return texts
 }
 
+// herdrResumeFunc resumes the pane's program each time a suspend stops it. agy
+// and Claude Code stop their own process group on ctrl+z, so ignoring the
+// signal would leave them waiting for ever to be resumed. The function calls
+// itself because bash, the sh of macOS, leaves a loop when a job stops in it.
+var herdrResumeFunc = fmt.Sprintf("agent_net_resume() { [ $? -ne %d ] || { fg >/dev/null; agent_net_resume; }; }\n", 128+int(syscall.SIGTSTP))
+
 // herdrEnvironment writes a one-use shell fragment instead of putting private
 // worker credentials in Herdr's command arguments or the pane's input text.
 // args are plain shell variables, not exported: the command reads them and the
@@ -53,6 +60,7 @@ func herdrEnvironment(env map[string]string, args map[int]string) (string, error
 	path := file.Name()
 	var body strings.Builder
 	body.WriteString("unset CLAUDE_CODE_DISABLE_MOUSE\n")
+	body.WriteString(herdrResumeFunc)
 	keys := make([]string, 0, len(env))
 	for key := range env {
 		if key != "CLAUDE_CODE_DISABLE_MOUSE" {
@@ -212,12 +220,14 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	// The viewer is not exec'd: the shell stays to close the pane when it
 	// exits, so no idle login shell is left in the tab. The INT handler keeps
 	// Ctrl-C from killing the shell before it closes (a handler, not an
-	// ignore, so the viewer still gets the default action).
+	// ignore, so the viewer still gets the default action). Job control gives
+	// the viewer a process group of its own, so a suspend stops only it and
+	// this shell stays to resume it.
 	closeCmd := shellQuote(bin) + " pane close " + shellQuote(created.Result.Pane.ID) + " >/dev/null 2>&1"
 	if socket != "" {
 		closeCmd = "HERDR_SOCKET_PATH=" + shellQuote(socket) + " " + closeCmd
 	}
-	command := "trap : INT; . " + shellQuote(file) + "; rm -f " + shellQuote(file) + "; " + strings.Join(quoted, " ") + "; " + closeCmd
+	command := "trap : INT; . " + shellQuote(file) + "; rm -f " + shellQuote(file) + "; set -m; " + strings.Join(quoted, " ") + "; agent_net_resume; set +m; " + closeCmd
 	// The pane may use fish or another non-POSIX login shell. Keep the
 	// assignment and argv quoting inside a POSIX shell. The trailing words
 	// become $0 and $1 of that shell; they mark the view for findHerdrView.
@@ -271,32 +281,29 @@ func (d *Daemon) focusHerdrView(bin, socket, tab, pane string) bool {
 }
 
 // findHerdrView finds the pane whose shell was started with the view marker
-// of id, by reading the argv of each pane's foreground processes.
+// of id. That shell runs the viewer in a process group of its own, so it is a
+// parent of the pane's foreground processes, not one of them.
 func (d *Daemon) findHerdrView(bin, socket, id string) (pane, tab string, ok bool) {
 	panes, err := d.herdrPanes(bin, socket)
 	if err != nil {
 		return "", "", false
 	}
 	for _, p := range panes {
-		out, err := d.herdrRun(bin, socket, "pane", "process-info", "--pane", p.PaneID)
+		info, err := d.herdrProcessInfo(bin, socket, p.PaneID)
 		if err != nil {
 			continue
 		}
-		var r struct {
-			Result struct {
-				Info struct {
-					Processes []struct {
-						Argv []string `json:"argv"`
-					} `json:"foreground_processes"`
-				} `json:"process_info"`
-			} `json:"result"`
-		}
-		if json.Unmarshal(out, &r) != nil {
-			continue
-		}
-		for _, proc := range r.Result.Info.Processes {
-			if n := len(proc.Argv); n >= 2 && proc.Argv[n-2] == herdrViewMarker && proc.Argv[n-1] == id {
-				return p.PaneID, p.TabID, true
+		for _, proc := range info.Procs {
+			argv := proc.Argv
+			for pid := proc.PID; ; {
+				if n := len(argv); n >= 2 && argv[n-2] == herdrViewMarker && argv[n-1] == id {
+					return p.PaneID, p.TabID, true
+				}
+				parent, err := processParentPID(pid)
+				if err != nil || parent <= 1 || parent == info.ShellPID {
+					break
+				}
+				pid, argv = parent, processArgs(parent)
 			}
 		}
 	}
@@ -313,25 +320,12 @@ func herdrOpenNotice(opened, previous protocol.EnterPlan) protocol.EnterPlan {
 // herdrPaneActive distinguishes an exited client from its still-open shell.
 // Older or inaccessible servers may not supply process information.
 func (d *Daemon) herdrPaneActive(bin, socket, pane string) (active, known bool) {
-	out, err := d.herdrRun(bin, socket, "pane", "process-info", "--pane", pane)
-	if err != nil {
+	info, err := d.herdrProcessInfo(bin, socket, pane)
+	if err != nil || info.ShellPID <= 1 {
 		return false, false
 	}
-	var result struct {
-		Result struct {
-			Info struct {
-				Shell     int `json:"shell_pid"`
-				Processes []struct {
-					PID int `json:"pid"`
-				} `json:"foreground_processes"`
-			} `json:"process_info"`
-		} `json:"result"`
-	}
-	if json.Unmarshal(out, &result) != nil || result.Result.Info.Shell <= 1 {
-		return false, false
-	}
-	for _, proc := range result.Result.Info.Processes {
-		if proc.PID > 1 && proc.PID != result.Result.Info.Shell {
+	for _, proc := range info.Procs {
+		if proc.PID > 1 && proc.PID != info.ShellPID {
 			return true, true
 		}
 	}

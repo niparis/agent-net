@@ -3,6 +3,9 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +38,113 @@ func (r *agyHerdrRig) overdue() {
 	a := r.adapter()
 	a.skew.Add(int64(agyTurnConfirm + time.Second))
 	a.refresh()
+}
+
+// processInfo is herdr's answer for the pane's shell and foreground group. The
+// shell is agy's parent.
+func (r *agyHerdrRig) processInfo(t *testing.T, foreground string) {
+	t.Helper()
+	body := fmt.Sprintf(`{"result":{"process_info":{"shell_pid":%d,"foreground_processes":[%s]}}}`, os.Getpid(), foreground)
+	if err := os.WriteFile(filepath.Join(r.f.dir, "info-w1:p1"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// suspend is what herdr reports once ctrl+z stopped agy: the pane's shell has
+// the terminal. agy's box is still on the screen above it.
+func (r *agyHerdrRig) suspend(t *testing.T) {
+	t.Helper()
+	r.processInfo(t, fmt.Sprintf(`{"pid":%d,"argv":["-zsh"]}`, os.Getpid()))
+}
+
+// foreground is herdr's report after fg brought agy back.
+func (r *agyHerdrRig) foreground(t *testing.T) { r.f.holds(t, "w1:p1", r.cmd.Process.Pid) }
+
+// A suspended agy leaves its shell reading the pane, which would run a typed
+// message as a command. The message waits, undelivered, and is typed once agy
+// is back in the foreground.
+func TestAgyMessageWaitsWhileAgyIsNotInTheForeground(t *testing.T) {
+	r := idleRig(t)
+	r.suspend(t)
+	if res := r.deliver("m_notice", "worker handed back"); !res.Queued || res.Detail == typedDetail {
+		t.Fatalf("delivery to a suspended agy: %+v", res)
+	}
+	r.adapter().refresh()
+	if r.typed() != "" || r.n.d.st.isDelivered("m_notice") {
+		t.Fatalf("typed into the shell:\n%s", r.typed())
+	}
+	r.foreground(t)
+	eventually(t, "typed after fg", func() bool {
+		r.adapter().refresh()
+		return strings.Contains(r.typed(), "\x1b[200~worker handed back")
+	})
+}
+
+// A message typed just before agy stopped went to the shell. It is not typed
+// there again, and is typed once more when agy is back.
+func TestAgyTypedMessageLostToTheShellIsTypedAfterResume(t *testing.T) {
+	r := idleRig(t)
+	r.deliver("m_first", "first message")
+	r.suspend(t)
+	r.overdue()
+	if n := strings.Count(r.typed(), "first message"); n != 1 || r.n.d.st.isDelivered("m_first") {
+		t.Fatalf("typed %d times while suspended:\n%s", n, r.typed())
+	}
+	r.foreground(t)
+	eventually(t, "typed again after fg", func() bool {
+		r.adapter().refresh()
+		return strings.Count(r.typed(), "first message") == 2
+	})
+}
+
+// Nobody has checked every platform's process-info. When it fails or lists no
+// foreground processes the daemon cannot tell, and types as it did before:
+// holding would stall idle sessions.
+func TestAgyUnknownForegroundStillTypes(t *testing.T) {
+	for name, answer := range map[string]func(*testing.T, *agyHerdrRig){
+		// Only the pane's report of the conversation can then find it.
+		"process-info fails": func(t *testing.T, r *agyHerdrRig) {
+			r.f.panes(t, `{"pane_id":"w1:p1","agent_session":{"agent":"agy","kind":"id","value":"main"}}`)
+			if err := os.Remove(filepath.Join(r.f.dir, "info-w1:p1")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"empty foreground list": func(t *testing.T, r *agyHerdrRig) { r.processInfo(t, "") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := idleRig(t)
+			answer(t, r)
+			if res := r.deliver("m_notice", "worker handed back"); !typedOK(res) {
+				t.Fatalf("delivery: %+v", res)
+			}
+		})
+	}
+}
+
+// A held message must show why in the daemon log, so a platform whose herdr
+// names the foreground differently can be seen. One line each time typing
+// starts to be held, not one per discovery pass.
+func TestAgyHeldTypingIsLoggedOncePerStateChange(t *testing.T) {
+	r := idleRig(t)
+	want := fmt.Sprintf("conversation main, agy pid %d): not in the foreground of pane w1:p1, which has %d \"-zsh\"", r.cmd.Process.Pid, os.Getpid())
+	lines := func() int { return strings.Count(r.n.logs.String(), want) }
+	r.suspend(t)
+	r.deliver("m_first", "first message")
+	r.adapter().refresh()
+	r.adapter().refresh()
+	if n := lines(); n != 1 {
+		t.Fatalf("%d log lines while held, want 1:\n%s", n, r.n.logs.String())
+	}
+	r.foreground(t)
+	eventually(t, "typed after fg", func() bool {
+		r.adapter().refresh()
+		return strings.Contains(r.typed(), "first message")
+	})
+	r.suspend(t)
+	r.overdue()
+	if n := lines(); n != 2 {
+		t.Fatalf("%d log lines after a second hold, want 2:\n%s", n, r.n.logs.String())
+	}
 }
 
 // An idle session gets its message typed into the pane. Typing is not the
