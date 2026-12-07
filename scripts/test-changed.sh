@@ -19,7 +19,9 @@
 #              touches the migrations list or a const whose name ends in Migration
 #              -> gateway migration, baseline, replay, upgrade and cutover tests
 #   test file  any *_test.go -> only the tests whose bodies changed or were added
-#   tui        internal/tui/* -> tui and graphview golden, title, help and schema tests
+#   tui        internal/tui/* -> the whole tui package, because any test that
+#              compares a golden can see a view change, not only the tests named
+#              Golden, Title, Help or Schema; plus the graphview goldens
 #   settings   internal/settings/*, internal/settingsview/*, any settings*.go
 #              -> settings, gateway settings and cached-read, daemon settings tests
 #   text       internal/guidance, agentfiles, setup, mcpserver, toolcatalog, cmd/agent-net
@@ -379,7 +381,12 @@ runs_for_rule() {
       printf 'plain %s %s migration\n' "$module/internal/gateway" 'Migrat|Baseline|Replay|Upgrade|Cutover'
       ;;
     tui)
-      printf 'plain %s %s tui\n' "$module/internal/tui" 'Golden|Title|Help|Schema'
+      # Any test in the package can compare a golden, not only the ones named
+      # Golden, Title, Help or Schema: a status label change broke 11 scene
+      # goldens such as TestEndedScene and TestSessionLimitedScene
+      # (ch_71a78d3d0971d202). The whole package runs in about 22 seconds, which
+      # is cheaper than a missed golden and a failed merge train.
+      printf 'plain %s all tui\n' "$module/internal/tui"
       printf 'plain %s %s tui\n' "$module/internal/tui/graphview" 'Golden|Rasterize'
       ;;
     settings)

@@ -110,6 +110,10 @@ func TestStoreValue(t *testing.T) {
 	}
 }
 EOF
+mkdir -p internal/tui
+printf 'package tui\n\n// View draws the screen.\nfunc View() int { return 1 }\n' >internal/tui/view.go
+# A scene test compares a golden, and its name does not contain Golden.
+printf 'package tui\n\nimport "testing"\n\nfunc TestEndedScene(t *testing.T) {\n\tif View() != 1 {\n\t\tt.Fatal("view")\n\t}\n}\n' >internal/tui/view_test.go
 printf 'package guidance\n\nfunc Text() int { return 1 }\n' >internal/guidance/guidance.go
 printf 'package toolcatalog\n\nfunc Tool() int { return 1 }\n' >internal/toolcatalog/tool.go
 printf 'package ctoskill\n\nfunc Reference() int { return 1 }\n' >internal/daemon/ctoskill/reference.go
@@ -578,6 +582,22 @@ grep -Fq ' -timeout ' "$work/go.log" && grep -Fq './internal/settings' "$work/go
 if grep -q -- '-race' "$work/go.log"; then
   fail "the settings group ran with -race: $(cat "$work/go.log")"
 fi
+
+# A production file in internal/tui runs the whole tui package, not only the
+# tests named Golden, Title, Help or Schema. Any test can compare a golden: a
+# status label change broke scene goldens such as TestEndedScene and
+# TestSessionLimitedScene (ch_71a78d3d0971d202).
+reset_tree
+printf 'package tui\n\n// View draws the screen.\nfunc View() int { return 2 }\n' >internal/tui/view.go
+run_check
+[ "$status" = 0 ] || fail "a tui change exited $status: $(cat "$work/out")"
+[ "$(grep -c '^test .*\./internal/tui$' "$work/go.log")" = 1 ] ||
+  fail "a tui change did not make one run of the tui package: $(cat "$work/go.log")"
+case $(grep '^test .*\./internal/tui$' "$work/go.log") in
+  *-run*) fail "a tui change filtered out the scene goldens: $(cat "$work/go.log")" ;;
+esac
+grep -Fq -- 'Golden|Rasterize' "$work/go.log" ||
+  fail "a tui change did not run the graphview goldens: $(cat "$work/go.log")"
 
 # An untracked new test file is part of the diff, so its tests run.
 reset_tree
