@@ -2522,7 +2522,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if json.Unmarshal(raw, &p) != nil {
 			return nil, reject("bad " + protocol.FrameOwnerWordsFind)
 		}
-		return st.FindOwnerWords(p.Quote)
+		return st.FindOwnerWordsFor(p.Quote, p.Caller)
 
 	case "signal.list":
 		var p struct {

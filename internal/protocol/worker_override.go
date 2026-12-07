@@ -9,9 +9,10 @@ import (
 // fields are harness, model, provider, effort, not_family and machine on a
 // worker start. A start that sets one goes ahead only when the owner's own
 // words are found in what he typed in any session (owner_words, see
-// owner_words.go). Without them the start is refused with OverrideNeedsOwner
-// (decision 0196): there is no Desk ask and no held start. The owner's own
-// command line and TUI need no such proof.
+// owner_words.go) or in a message he sent in person to the caller. Without
+// them the start is refused with OverrideNeedsOwner (decision 0196): there is
+// no Desk ask and no held start. The owner's own command line and TUI need no
+// such proof.
 
 // OverrideNeedsOwner is the one line that refuses a start with selection
 // fields and no matching owner words.

@@ -96,7 +96,32 @@ func (s *Store) KeepOwnerWords(session, text string, at time.Time) error {
 // the last window, ignoring case and white space. It names the latest prompt
 // that holds it, and never returns the text.
 func (s *Store) FindOwnerWords(quote string) (protocol.OwnerWordsFound, error) {
+	return s.FindOwnerWordsFor(quote, "")
+}
+
+// FindOwnerWordsFor is FindOwnerWords, and also looks in the messages the
+// owner sent in person to caller. Only the session he sent a message to may
+// quote it. A message from any other sender does not count, whatever its body
+// says. The returned session is the prompt's, or the caller's for a message.
+func (s *Store) FindOwnerWordsFor(quote, caller string) (protocol.OwnerWordsFound, error) {
 	since := s.now().Add(-protocol.OwnerWordsWindow).UnixNano()
+	best := s.findKeptOwnerWords(quote, since)
+	if caller == "" {
+		return best, nil
+	}
+	fromMessage, err := s.findOwnerMessageWords(quote, caller, since)
+	if err != nil {
+		return best, err
+	}
+	if fromMessage.Found && fromMessage.At > best.At {
+		return fromMessage, nil
+	}
+	return best, nil
+}
+
+// findKeptOwnerWords is the in-memory store of prompts, for the window that
+// starts at since.
+func (s *Store) findKeptOwnerWords(quote string, since int64) protocol.OwnerWordsFound {
 	o := &s.ownerWords
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -109,7 +134,65 @@ func (s *Store) FindOwnerWords(quote string) (protocol.OwnerWordsFound, error) {
 			}
 		}
 	}
+	return best
+}
+
+// findOwnerMessageWords looks in the stored messages the owner sent to caller
+// in the window. The sender's harness comes from the session record, never
+// from the message body, so only the owner's in-person send counts.
+func (s *Store) findOwnerMessageWords(quote, caller string, since int64) (protocol.OwnerWordsFound, error) {
+	owners, err := s.ownerSessionIDs()
+	if err != nil {
+		return protocol.OwnerWordsFound{}, err
+	}
+	var best protocol.OwnerWordsFound
+	for _, owner := range owners {
+		rows, err := s.db.Query(`SELECT body, created_at FROM messages
+			WHERE sender=? AND recipient=? AND created_at>=? AND state<>?`,
+			owner, caller, since, protocol.StateWithdrawn)
+		if err != nil {
+			return best, err
+		}
+		for rows.Next() {
+			var body string
+			var at int64
+			if err := rows.Scan(&body, &at); err != nil {
+				rows.Close()
+				return best, err
+			}
+			// The same trimming as a prompt he typed: a pasted block, or a
+			// block a harness injected, is not his own words.
+			text := strings.Join(protocol.OwnerTypedSegments(body), protocol.OwnerTypedSeparator)
+			if at > best.At && protocol.OwnerWordsMatch(quote, []string{text}) {
+				best = protocol.OwnerWordsFound{Found: true, Session: caller, At: at, Source: protocol.OwnerWordsSourceMessage}
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return best, err
+		}
+	}
 	return best, nil
+}
+
+// ownerSessionIDs lists the owner pseudo-sessions of every machine. There is
+// one per machine, so this stays a short list.
+func (s *Store) ownerSessionIDs() ([]string, error) {
+	rows, err := s.db.Query(`SELECT id FROM sessions WHERE harness=?`, protocol.OwnerHarness)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 // RecordOwnerTyped notes that the owner typed in a session. Viewing or
