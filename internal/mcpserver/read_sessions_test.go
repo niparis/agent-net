@@ -268,3 +268,28 @@ func TestSessionReadKeepsFieldsTheGatewaySets(t *testing.T) {
 		}
 	}
 }
+
+// The output schema must name mode and project_display_name, or the MCP layer
+// refuses the result and the agent never sees either field. The agent role
+// reads one session through agent_sessions_find with session set.
+func TestSessionsFindKeepsModeAndProjectDisplayName(t *testing.T) {
+	caller := func(ctx context.Context, method string, params any) (json.RawMessage, error) {
+		return json.RawMessage(`{"items":[{"id":"s_1","name":"s01","kind":"agent","machine":"research","project":"housing","harness":"claude","model":"standard","online":true,"status":"idle","task":"work on s01","last_seen":"2026-01-01T12:00:00Z","task_started":null,"mode":"background","project_display_name":"Housing"}],"total":1}`), nil
+	}
+	cs := connect(t, caller)
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "agent_sessions_find", Arguments: map[string]any{"session": "s_1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("agent_sessions_find refused its result: %+v", res.Content)
+	}
+	items, _ := res.StructuredContent.(map[string]any)["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("items = %+v", items)
+	}
+	row, _ := items[0].(map[string]any)
+	if row["mode"] != "background" || row["project_display_name"] != "Housing" {
+		t.Fatalf("row = %+v", row)
+	}
+}

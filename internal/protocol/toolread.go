@@ -88,8 +88,14 @@ type SessionRow struct {
 	Kind           string `json:"kind"`
 	Machine        string `json:"machine"`
 	Project        string `json:"project"`
-	Harness        string `json:"harness"`
-	Model          string `json:"model"`
+	// ProjectDisplayName is the owner's name for the project, when one is set.
+	// Actions still use Project, the identity.
+	ProjectDisplayName string `json:"project_display_name,omitempty"`
+	Harness            string `json:"harness"`
+	Model              string `json:"model"`
+	// Mode says whether a person has the session open: foreground, background
+	// or unknown. Empty from an older daemon.
+	Mode string `json:"mode,omitempty"`
 	// ModelDrift is set when the session runs another model than the one
 	// agent-net asked for, such as "asked claude-sonnet-5-5, runs
 	// claude-fable-5-2".
