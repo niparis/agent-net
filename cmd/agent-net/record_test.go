@@ -342,3 +342,22 @@ func TestWithoutDormantHidesQuietSessionsByDefault(t *testing.T) {
 		t.Fatalf("--dormant list: %+v", got)
 	}
 }
+
+// A Claude session with a background task is listed as idle with a background
+// task. The bare word "shell" reads as an exited session.
+func TestPrintAgentsSaysBackgroundTask(t *testing.T) {
+	agents := []protocol.AgentView{
+		{SessionID: "s_1", Harness: "claude", Hostname: "mac", Status: "shell", Online: true, Profile: protocol.Profile{Name: "video"}},
+	}
+	var b bytes.Buffer
+	if err := printAgents(&b, agents, false); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	if !strings.Contains(out, "idle, background task") {
+		t.Fatalf("output does not name the background task:\n%s", out)
+	}
+	if strings.Contains(out, " shell ") {
+		t.Fatalf("output still says shell:\n%s", out)
+	}
+}

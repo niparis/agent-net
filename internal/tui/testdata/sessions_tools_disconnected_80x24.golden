@@ -10,7 +10,7 @@
   ◐ strategies   Mac     strategi… claude · so… idle     240%  4.6G backtest v2
   web            Mac     shop      opencode · … idle        ?     ?
   ◐ ci-runner    build-… agent-net pi · gpt-6   idle       5%  300M
-  scratch        build-… -         pi           shell     <1%   80M
+  scratch        build-… -         pi           bg task   <1%   80M
 
 
 

@@ -93,7 +93,7 @@ func (m Model) graphLastingSessions(n protocol.Node) (online []protocol.GraphSes
 		if a.RepoLeadExplicit || a.TeamLead {
 			name = "★ " + name
 		}
-		online = append(online, protocol.GraphSession{ID: a.SessionID, Name: name, Machine: a.Hostname, Status: status})
+		online = append(online, protocol.GraphSession{ID: a.SessionID, Name: name, Machine: a.Hostname, Status: protocol.StatusText(status)})
 	}
 	for _, s := range n.Sessions {
 		if seen[s.ID] {
@@ -197,7 +197,7 @@ func (m Model) graphTeamData() ([]teamGraphData, []teamLink) {
 			if protocol.SessionType(a.Harness, a.Worker, a.Type) == "merger" && n.Ref.Kind == "repo" && firstNonEmpty(a.Repo.Project, a.Profile.Project) == n.Ref.ID {
 				state := "offline"
 				if a.Online {
-					state = firstNonEmpty(a.Status, "idle")
+					state = protocol.StatusText(firstNonEmpty(a.Status, "idle"))
 				}
 				g.merger = "⇄ merger · " + state
 			}
@@ -1239,7 +1239,7 @@ func (m Model) graphTeamCard(scene *graphview.Scene, selected string, x, y, w, h
 			if protocol.SessionType(a.Harness, a.Worker, a.Type) == "merger" && firstNonEmpty(a.Repo.Project, a.Profile.Project) == n.Ref.ID {
 				status := "offline"
 				if a.Online {
-					status = firstNonEmpty(a.Status, "idle")
+					status = protocol.StatusText(firstNonEmpty(a.Status, "idle"))
 				}
 				add("⇄ "+firstNonEmpty(a.Profile.Name, "merger")+" · "+status, "busy")
 			}

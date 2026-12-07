@@ -329,7 +329,7 @@ func (s *Store) graphForRefRecords(ref *protocol.GraphRef, places bool) (protoco
 				if name == "" {
 					name = a.Title
 				}
-				n.Sessions = append(n.Sessions, protocol.GraphSession{ID: a.SessionID, Name: name, Machine: a.Hostname, Status: a.Status, Online: a.Online})
+				n.Sessions = append(n.Sessions, protocol.GraphSession{ID: a.SessionID, Name: name, Machine: a.Hostname, Status: protocol.StatusText(a.Status), Online: a.Online})
 			}
 		}
 	}

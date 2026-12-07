@@ -10,7 +10,7 @@
   ◐ strategies       Mac          strategies claude · sonnet-5-5      idle     240%  4.6G backtest v2
   web                Mac          shop       opencode · sonnet-5      idle        ?     ?
   ◐ ci-runner        build-vm     agent-net  pi · gpt-6               idle       5%  300M
-  scratch            build-vm     -          pi                       shell     <1%   80M
+  scratch            build-vm     -          pi                       bg task   <1%   80M
 
 
 

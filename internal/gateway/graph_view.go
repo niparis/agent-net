@@ -217,7 +217,7 @@ func (s *Store) graphContext(g protocol.Graph) (protocol.Graph, error) {
 			if name == "" {
 				name = a.Title
 			}
-			n.Sessions = append(n.Sessions, protocol.GraphSession{ID: a.SessionID, Name: name, Machine: a.Hostname, Status: a.Status})
+			n.Sessions = append(n.Sessions, protocol.GraphSession{ID: a.SessionID, Name: name, Machine: a.Hostname, Status: protocol.StatusText(a.Status)})
 		}
 	}
 	return g, nil
