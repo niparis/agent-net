@@ -243,3 +243,28 @@ func TestCTOAvailabilityMatchesSessionOutputSchemas(t *testing.T) {
 		})
 	}
 }
+
+// The gateway sets busy_for, tools, loop and charter.work_mode on session
+// rows, and the docs promise them to agents. Pruning drops any field the
+// output schema does not list, so each one must be in the schema.
+func TestSessionReadKeepsFieldsTheGatewaySets(t *testing.T) {
+	row := `{"id":"s_1","name":"s01","kind":"agent","machine":"research","project":"housing","harness":"claude","model":"standard","online":true,"status":"busy","task":"work on s01","last_seen":"2026-01-01T12:00:00Z","task_started":null,"busy_for":"23m","tools":"disconnected","loop":{"every":"4h","ticks_today":1,"progress_today":0,"last_result":"sent"},"charter":{"work_mode":"workers_code"}}`
+	for _, tc := range []struct{ tool, raw string }{
+		{"agent_sessions_find", `{"items":[` + row + `],"total":1}`},
+		{"agent_session_get", `{"session":` + row + `}`},
+	} {
+		res, err := catalogResult(tc.tool, json.RawMessage(tc.raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.IsError {
+			t.Fatalf("%s rejected the row: %s", tc.tool, res.Content[0].(*mcp.TextContent).Text)
+		}
+		text := res.Content[0].(*mcp.TextContent).Text
+		for _, want := range []string{`"busy_for":"23m"`, `"tools":"disconnected"`, `"loop":{"every":"4h"`, `"work_mode":"workers_code"`} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s dropped %s: %s", tc.tool, want, text)
+			}
+		}
+	}
+}
