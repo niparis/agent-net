@@ -76,6 +76,18 @@ was lost: the session is idle again and the message is typed again. A running
 turn or the owner's draft makes it wait for the next pass. The daemon state
 database keeps the typed messages, so a message the gateway sends again after
 a daemon restart is not typed twice.
+
+agent-net types only while agy has the pane's terminal: herdr must list the agy
+process in the pane's foreground. When agy is suspended, its shell has the
+pane and would run the text as commands. The message then waits, is not counted
+delivered, and is typed within about five seconds of agy coming back. A message
+typed just before agy stopped is typed again the same way.
+
+agy treats ctrl+z as "suspend": it stops its own process group. In a view that
+agent-net opens, the pane's shell resumes the program at once, so ctrl+z only
+redraws the screen. This holds for every program agent-net runs in its herdr.
+An agy you start by hand in a shell can still be suspended; type `fg` there.
+
 A Stop with `fullyIdle` false still means the main prompt is idle: the main
 loop finished while background work such as subagents runs. agent-net types a
 waiting message then only if the pane's screen shows an empty input box and no

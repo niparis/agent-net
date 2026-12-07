@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/creack/pty"
 	"github.com/niparis/agent-net/internal/client"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -672,6 +674,38 @@ func TestHerdrRunsQuotedCommandFromAnyShell(t *testing.T) {
 	}
 }
 
+// ctrl+z in a view must not leave the program stopped under the pane's shell.
+// agy handles the key itself and stops its own process group, which a stand-in
+// does here twice. The outer shell plays the pane's login shell: it gets the
+// terminal back only if the wrapper stops too. macOS runs the wrapper in bash.
+func TestHerdrViewResumesASuspendedProgram(t *testing.T) {
+	for _, shell := range []string{"sh -c ", "bash --posix -c "} {
+		t.Run(strings.Fields(shell)[0], func(t *testing.T) {
+			_, log := fakeOpenHerdr(t)
+			dir := t.TempDir()
+			output := filepath.Join(dir, "output")
+			bin := filepath.Join(dir, "harness")
+			writeExecutable(t, bin, "#!/bin/sh\nkill -TSTP 0\nkill -TSTP 0\necho resumed > "+shellQuote(output)+"\n")
+			if p := (&Daemon{}).openInHerdr("a", "garden", protocol.EnterPlan{Argv: []string{bin}}); !p.OpenedHerdr {
+				t.Fatalf("plan %+v", p)
+			}
+			line := strings.Replace(lastPaneRun(t, log), "sh -c ", shell, 1)
+			cmd := exec.Command("sh", "-c", "set -m; "+line)
+			terminal, err := pty.Start(cmd)
+			if err != nil {
+				t.Skipf("no pseudo-terminal here: %v", err)
+			}
+			defer terminal.Close()
+			screen := make(chan string, 1)
+			go func() { data, _ := io.ReadAll(terminal); screen <- string(data) }()
+			_ = cmd.Wait()
+			if got, _ := os.ReadFile(output); string(got) != "resumed\n" {
+				t.Fatalf("the program stayed stopped; terminal:\n%s", <-screen)
+			}
+		})
+	}
+}
+
 func TestEnterHerdrReopensWhenClientExited(t *testing.T) {
 	bin, log := fakeOpenHerdr(t)
 	d := &Daemon{}
@@ -718,11 +752,12 @@ func TestEnterHerdrReusesViewAfterDaemonRestart(t *testing.T) {
 	if p := (&Daemon{}).openInHerdr("session", "garden", plan); !p.OpenedHerdr {
 		t.Fatalf("first plan %+v", p)
 	}
-	// Herdr keeps the pane; show it the way herdr does: the shell that runs
-	// the viewer, with the words the daemon gave it.
+	// Herdr keeps the pane; show it the way herdr does: the viewer in the
+	// foreground, run by the shell that has the words the daemon gave it.
 	command := strings.Fields(lastPaneRun(t, log))
 	marker := command[len(command)-2:]
-	info := `{"result":{"process_info":{"shell_pid":11,"foreground_processes":[{"pid":22,"argv":["sh","-c","x","` + marker[0] + `","` + marker[1] + `"]}]}}}`
+	fakeProcessTree(t, map[int]int{22: 21, 21: 11}, map[int][]string{21: append([]string{"sh", "-c", "x"}, marker...)})
+	info := `{"result":{"process_info":{"shell_pid":11,"foreground_processes":[{"pid":22,"argv":["claude","attach","job"]}]}}}`
 	if err := os.WriteFile(filepath.Join(filepath.Dir(bin), "info"), []byte(info), 0600); err != nil {
 		t.Fatal(err)
 	}

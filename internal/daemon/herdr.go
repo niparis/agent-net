@@ -268,31 +268,48 @@ func (d *Daemon) herdrPanes(bin, socket string) ([]herdrPaneInfo, error) {
 	return *r.Result.Panes, nil
 }
 
-// herdrHolds says whether the pane runs one of the pids (its shell, or a
-// process of its foreground group).
-func (d *Daemon) herdrHolds(bin, socket, pane string, pids map[int]bool) bool {
+// herdrProcessInfo is a pane's shell and the processes of its terminal's
+// foreground group.
+type herdrProcessInfo struct {
+	ShellPID int `json:"shell_pid"`
+	Procs    []struct {
+		PID  int      `json:"pid"`
+		Argv []string `json:"argv"`
+	} `json:"foreground_processes"`
+}
+
+func (d *Daemon) herdrProcessInfo(bin, socket, pane string) (herdrProcessInfo, error) {
+	var r struct {
+		Result struct {
+			Info herdrProcessInfo `json:"process_info"`
+		} `json:"result"`
+	}
 	out, err := d.herdrRun(bin, socket, "pane", "process-info", "--pane", pane)
+	if err == nil {
+		err = json.Unmarshal(out, &r)
+	}
+	return r.Result.Info, err
+}
+
+// herdrForeground says whether pid reads the pane's terminal now.
+func (d *Daemon) herdrForeground(bin, socket, pane string, pid int) bool {
+	info, err := d.herdrProcessInfo(bin, socket, pane)
 	if err != nil {
 		return false
 	}
-	var r struct {
-		Result struct {
-			Info struct {
-				ShellPID int `json:"shell_pid"`
-				Procs    []struct {
-					PID int `json:"pid"`
-				} `json:"foreground_processes"`
-			} `json:"process_info"`
-		} `json:"result"`
+	for _, p := range info.Procs {
+		if p.PID == pid {
+			return true
+		}
 	}
-	if json.Unmarshal(out, &r) != nil {
-		return false
-	}
-	if r.Result.Info.ShellPID > 1 && pids[r.Result.Info.ShellPID] {
-		return true
-	}
-	for _, p := range r.Result.Info.Procs {
-		if p.PID > 1 && pids[p.PID] {
+	return false
+}
+
+// herdrHolds says whether the pane runs one of the pids (its shell, or a
+// process of its foreground group).
+func (d *Daemon) herdrHolds(bin, socket, pane string, pids map[int]bool) bool {
+	for _, p := range d.herdrPaneProcesses(bin, socket, pane) {
+		if pids[p] {
 			return true
 		}
 	}
@@ -302,28 +319,15 @@ func (d *Daemon) herdrHolds(bin, socket, pane string, pids map[int]bool) bool {
 // herdrPaneProcesses lists the pids of a pane: its shell and the processes of
 // its foreground group.
 func (d *Daemon) herdrPaneProcesses(bin, socket, pane string) []int {
-	out, err := d.herdrRun(bin, socket, "pane", "process-info", "--pane", pane)
+	info, err := d.herdrProcessInfo(bin, socket, pane)
 	if err != nil {
 		return nil
 	}
-	var r struct {
-		Result struct {
-			Info struct {
-				ShellPID int `json:"shell_pid"`
-				Procs    []struct {
-					PID int `json:"pid"`
-				} `json:"foreground_processes"`
-			} `json:"process_info"`
-		} `json:"result"`
-	}
-	if json.Unmarshal(out, &r) != nil {
-		return nil
-	}
 	var pids []int
-	if r.Result.Info.ShellPID > 1 {
-		pids = append(pids, r.Result.Info.ShellPID)
+	if info.ShellPID > 1 {
+		pids = append(pids, info.ShellPID)
 	}
-	for _, p := range r.Result.Info.Procs {
+	for _, p := range info.Procs {
 		if p.PID > 1 {
 			pids = append(pids, p.PID)
 		}

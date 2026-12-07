@@ -570,7 +570,9 @@ func herdrTypeable(text string) bool {
 // agyHerdrPane is a pane of agent-net's own herdr.
 type agyHerdrPane struct{ bin, socket, pane string }
 
-// agentNetPane finds the pane of agent-net's herdr that runs the session.
+// agentNetPane finds the pane of agent-net's herdr that runs the session, with
+// the session in the foreground. A suspended agy leaves the pane to its shell,
+// which would run typed text as commands.
 // Typing is a write. The owner's own herdr is read-only (decision 0154), so a
 // session there is not found and gets its messages from its next hook.
 func (a *agyAdapter) agentNetPane(info protocol.SessionInfo) (agyHerdrPane, bool) {
@@ -592,7 +594,7 @@ func (a *agyAdapter) agentNetPane(info protocol.SessionInfo) (agyHerdrPane, bool
 			continue
 		}
 		reported := pane.Session != nil && pane.Session.Agent == "agy" && pane.Session.Kind == "id" && pane.Session.Value == info.NativeID
-		if reported || a.d.herdrHolds(bin, socket, pane.PaneID, chain) {
+		if (reported || a.d.herdrHolds(bin, socket, pane.PaneID, chain)) && a.d.herdrForeground(bin, socket, pane.PaneID, info.PID) {
 			return agyHerdrPane{bin: bin, socket: socket, pane: pane.PaneID}, true
 		}
 	}
@@ -744,8 +746,11 @@ func (a *agyAdapter) forgetTyped(conv string, m *protocol.Message) {
 //   - Anything else (a turn running, the owner's draft, an unreadable
 //     screen): wait for the next pass.
 //
-// A session in no pane of agent-net's herdr cannot be read or typed into; its
-// claim is given back so it shows idle, and its messages wait for its hooks.
+// A session that agentNetPane does not find, because it is in no pane of
+// agent-net's herdr or not in the foreground there, cannot be typed into. Its
+// claim is given back so it shows idle. Its messages wait for its hooks, or
+// are typed once it is in the foreground again, so text a shell took instead
+// of agy is not lost.
 func (a *agyAdapter) checkTurn(info protocol.SessionInfo) {
 	a.checkMu.Lock()
 	defer a.checkMu.Unlock()

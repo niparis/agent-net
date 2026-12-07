@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,50 @@ func (r *agyHerdrRig) overdue() {
 	a := r.adapter()
 	a.skew.Add(int64(agyTurnConfirm + time.Second))
 	a.refresh()
+}
+
+// suspend is what herdr reports once ctrl+z stopped agy: the pane's shell, agy's
+// parent, has the terminal. agy's box is still on the screen above it.
+func (r *agyHerdrRig) suspend(t *testing.T) { r.f.holds(t, "w1:p1", os.Getpid()) }
+
+// foreground is herdr's report after fg brought agy back.
+func (r *agyHerdrRig) foreground(t *testing.T) { r.f.holds(t, "w1:p1", r.cmd.Process.Pid) }
+
+// A suspended agy leaves its shell reading the pane, which would run a typed
+// message as a command. The message waits, undelivered, and is typed once agy
+// is back in the foreground.
+func TestAgyMessageWaitsWhileAgyIsNotInTheForeground(t *testing.T) {
+	r := idleRig(t)
+	r.suspend(t)
+	if res := r.deliver("m_notice", "worker handed back"); !res.Queued || res.Detail == typedDetail {
+		t.Fatalf("delivery to a suspended agy: %+v", res)
+	}
+	r.adapter().refresh()
+	if r.typed() != "" || r.n.d.st.isDelivered("m_notice") {
+		t.Fatalf("typed into the shell:\n%s", r.typed())
+	}
+	r.foreground(t)
+	eventually(t, "typed after fg", func() bool {
+		r.adapter().refresh()
+		return strings.Contains(r.typed(), "\x1b[200~worker handed back")
+	})
+}
+
+// A message typed just before agy stopped went to the shell. It is not typed
+// there again, and is typed once more when agy is back.
+func TestAgyTypedMessageLostToTheShellIsTypedAfterResume(t *testing.T) {
+	r := idleRig(t)
+	r.deliver("m_first", "first message")
+	r.suspend(t)
+	r.overdue()
+	if n := strings.Count(r.typed(), "first message"); n != 1 || r.n.d.st.isDelivered("m_first") {
+		t.Fatalf("typed %d times while suspended:\n%s", n, r.typed())
+	}
+	r.foreground(t)
+	eventually(t, "typed again after fg", func() bool {
+		r.adapter().refresh()
+		return strings.Count(r.typed(), "first message") == 2
+	})
 }
 
 // An idle session gets its message typed into the pane. Typing is not the
