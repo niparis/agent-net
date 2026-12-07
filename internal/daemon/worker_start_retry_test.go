@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -48,23 +49,30 @@ func startThroughGateway(t *testing.T, w *workerNode, pi *localClient) protocol.
 	return r
 }
 
-func hasTask(t *testing.T, w *workerNode, session, owner string) bool {
+// taskCount counts the initial briefs a worker session got from its owner.
+func taskCount(t *testing.T, w *workerNode, session, owner string) int {
 	t.Helper()
 	// The gateway does not know the session until the worker registers.
 	raw, err := w.cli.call("messages", protocol.QueryMessages{SessionID: session, Limit: 50})
 	if err != nil {
-		return false
+		return 0
 	}
 	var r struct {
 		Messages []protocol.Message `json:"messages"`
 	}
 	json.Unmarshal(raw, &r)
+	n := 0
 	for _, m := range r.Messages {
-		if m.Type == protocol.TypeRequest && m.From == owner && strings.Contains(m.Body, "do work") {
-			return true
+		if m.To == session && m.From == owner && protocol.IsWorkerTask(m) {
+			n++
 		}
 	}
-	return false
+	return n
+}
+
+func hasTask(t *testing.T, w *workerNode, session, owner string) bool {
+	t.Helper()
+	return taskCount(t, w, session, owner) > 0
 }
 
 func notStartedNotices(t *testing.T, w *workerNode, owner string) []protocol.Message {
@@ -348,5 +356,121 @@ func TestNotStartedReportRetriesAGatewayStorageError(t *testing.T) {
 	if n := reports.Load(); n != 3 {
 		t.Errorf("worker.not_started calls = %d, want 3 (two storage errors, one success)", n)
 	}
+	noOpenStarts(t, g)
+}
+
+// The gateway link drops between the launch and the task send, as a gateway
+// restart does. The task send waits for the link, and the worker gets its task
+// once the link is back, exactly once.
+func TestQueuedStartTaskSendWaitsForTheLinkToReturn(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	var calls atomic.Int32
+	w := startWorkerNode(t, g, shortSet, gatewayHook("worker.queued_start", func(ctx context.Context, n int32) (json.RawMessage, bool, error) {
+		if n == 1 {
+			// The link is down for the first try, as it is for a few seconds
+			// after a gateway restart.
+			return nil, true, errNotConnected
+		}
+		return nil, false, nil
+	}, &calls))
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	pi, owner := helloPi(t, w.node, "owner", repo, true)
+	r := startThroughGateway(t, w, pi)
+	eventually(t, "the worker has its task once the link is back", func() bool { return taskCount(t, w, r.SessionID, owner) == 1 })
+	if n := calls.Load(); n != 2 {
+		t.Errorf("worker.queued_start calls = %d, want 2 (one while the link was down, one after it returned)", n)
+	}
+	if w.d.workerBySession(r.SessionID) == nil {
+		t.Error("the worker was stopped for a link that came back")
+	}
+	if ns := notStartedNotices(t, w, owner); len(ns) != 0 {
+		t.Errorf("a not-started notice for a worker that got its task:\n%s", ns[0].Body)
+	}
+	noOpenStarts(t, g)
+}
+
+// A link that stays down for the whole deadline of the start ends it with a
+// clear reason, and the worker that never got its task is stopped.
+func TestQueuedStartTaskSendEndsWhenTheLinkStaysDown(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	var calls atomic.Int32
+	down := gatewayHook("worker.queued_start", func(ctx context.Context, n int32) (json.RawMessage, bool, error) {
+		return nil, true, errNotConnected
+	}, &calls)
+	w := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.testQueuedTaskTimeout = 600 * time.Millisecond
+		down(c)
+	})
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	pi, owner := helloPi(t, w.node, "owner", repo, true)
+	r := startThroughGateway(t, w, pi)
+	var pid int
+	eventually(t, "the worker process is running", func() bool {
+		wk := w.d.workerBySession(r.SessionID)
+		if wk == nil {
+			return false
+		}
+		w.d.wmu.Lock()
+		defer w.d.wmu.Unlock()
+		pid = wk.pid
+		return pid > 0
+	})
+	eventually(t, "one not-started notice", func() bool {
+		ns := notStartedNotices(t, w, owner)
+		return len(ns) == 1 && strings.Contains(ns[0].Body, "the gateway link stayed down")
+	})
+	if n := calls.Load(); n < 2 {
+		t.Errorf("worker.queued_start calls = %d, want the send to try again while the link is down", n)
+	}
+	eventually(t, "the worker row ends as a failed start", func() bool {
+		rows, _ := w.d.st.workers()
+		for _, row := range rows {
+			if row.SessionID == r.SessionID && row.EndedReason == protocol.StopStartFails {
+				return true
+			}
+		}
+		return false
+	})
+	if w.d.workerBySession(r.SessionID) != nil {
+		t.Error("the worker is still running without a task")
+	}
+	eventually(t, "the worker process without a task is gone", func() bool { return !alive(pid) })
+	noOpenStarts(t, g)
+}
+
+// The worker process ends while the task send waits for the link. The start
+// ends as not started, with the reason that the worker ended.
+func TestQueuedStartTaskSendStopsWaitingWhenTheWorkerEnds(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	var calls atomic.Int32
+	down := gatewayHook("worker.queued_start", func(ctx context.Context, n int32) (json.RawMessage, bool, error) {
+		return nil, true, errNotConnected
+	}, &calls)
+	w := startWorkerNode(t, g, shortSet, down)
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	pi, owner := helloPi(t, w.node, "owner", repo, true)
+	r := startThroughGateway(t, w, pi)
+	eventually(t, "the task send waits for the link", func() bool {
+		return len(w.logs.lines("worker.started")) == 1 && calls.Load() >= 1
+	})
+	wk := w.d.workerBySession(r.SessionID)
+	if wk == nil {
+		t.Fatal("the worker is not running")
+	}
+	w.d.wmu.Lock()
+	pid := wk.pid
+	w.d.wmu.Unlock()
+	// The harness process crashes while the link is down.
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "one not-started notice", func() bool {
+		ns := notStartedNotices(t, w, owner)
+		return len(ns) == 1 && strings.Contains(ns[0].Body, "ended before its task was sent")
+	})
+	eventually(t, "the worker process is gone", func() bool { return !alive(pid) })
 	noOpenStarts(t, g)
 }

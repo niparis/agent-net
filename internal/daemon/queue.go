@@ -502,9 +502,15 @@ var errWorkerEnded = errors.New("the worker ended before its task was sent")
 // need more. A worker that is running should not end for that.
 const queuedStartWait = 2 * time.Minute
 
+// errLinkDownForTaskSend is the end of a task send whose gateway link stayed
+// down for the whole deadline of the start.
+var errLinkDownForTaskSend = errors.New("the gateway link stayed down past the start's deadline")
+
 // sendQueuedStart asks the gateway to send a started worker its task
-// ("worker.queued_start"), as one call with a long deadline. A refusal or a
-// failure ends the start. The call stops when the worker ends.
+// ("worker.queued_start"), with a long deadline. While the link is down it
+// waits for it and tries again: a gateway that restarts for a release for a few
+// seconds must not lose a start. A refusal, or a link that stays down past the
+// deadline, ends the start. The call stops when the worker ends.
 func (d *Daemon) sendQueuedStart(ctx context.Context, w *worker, p protocol.WorkerQueuedStart) error {
 	wait := d.queuedTaskTimeout()
 	cctx, cancel := context.WithTimeout(withCallWait(ctx, wait+5*time.Second), wait)
@@ -521,7 +527,7 @@ func (d *Daemon) sendQueuedStart(ctx context.Context, w *worker, p protocol.Work
 			}
 		}()
 	}
-	_, err := d.call(cctx, "worker.queued_start", p)
+	err := d.sendQueuedStartWhenLinked(cctx, p)
 	if err != nil && w != nil {
 		select {
 		case <-d.workerEnded(w):
@@ -530,6 +536,42 @@ func (d *Daemon) sendQueuedStart(ctx context.Context, w *worker, p protocol.Work
 		}
 	}
 	return err
+}
+
+// sendQueuedStartWhenLinked makes the task call, and while the answer is
+// "not connected" it waits for the link to come back and tries again. The wait
+// ends with the deadline of the start (ctx) or when the caller cancels it. The
+// gateway answers a repeated call for a start it has closed once with success
+// and no second task, so a try after a link that dropped mid-call cannot send
+// the task twice.
+func (d *Daemon) sendQueuedStartWhenLinked(ctx context.Context, p protocol.WorkerQueuedStart) error {
+	pause := d.cfg.BackoffMin
+	down := false
+	for {
+		_, err := d.call(ctx, "worker.queued_start", p)
+		if err == nil {
+			if down {
+				d.Logf("worker task send start=%s: gateway link back", p.Ref)
+			}
+			return nil
+		}
+		if !errors.Is(err, errNotConnected) {
+			return err
+		}
+		if !down {
+			d.Logf("worker task send start=%s: gateway link down, waiting for it", p.Ref)
+			down = true
+		}
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return errLinkDownForTaskSend
+			}
+			return ctx.Err()
+		case <-time.After(pause):
+		}
+		pause = min(pause*2, d.cfg.BackoffMax)
+	}
 }
 
 // notStarted tells the gateway that a start will not become a worker. The
