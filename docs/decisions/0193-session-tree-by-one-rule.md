@@ -47,6 +47,17 @@ The gateway enforces these in the same transaction as the write that could break
 - I4. Offline sessions that were never archived do not count for I1. A session that stays offline past the existing retention is archived by the gateway.
 - I5. A start that would break I1 to I3 is refused with one line naming the rule. No other start is refused.
 
+### A lead whose folder is gone (added 2026-12-08, part 4)
+
+On 2026-12-06 an agy lead session went offline and its folder was deleted. It could never come back, but it kept the lead for 60 hours, while another session of the project ran as a member. I1 did not help: it counts only sessions of the lead Agent, and a new session does not take a lead Agent whose lead is only offline.
+
+- A lead session whose folder is gone from its machine no longer holds the lead. Only its machine can tell, so it reports it: at session sync the gateway lists that machine's offline lead sessions, and the machine answers for each folder that changed.
+- The gateway moves the lead in one transaction: to a live session of the lead Agent, else of a member Agent in a Repo it leads; within each, the one the owner used last, else the oldest. With none live, the next one to come online takes it.
+- An offline lead whose folder exists keeps the lead, as before. There is no time limit and no setting.
+- The move never goes back by itself, archives nothing and is logged as `event=lead.moved reason=folder_gone`. `lead_set` stays the override.
+
+The cost is one query on the gateway and one `stat` per offline lead session on each connect.
+
 ### Self-check
 
 A gateway loop (once a minute, one indexed query per invariant) looks for violations. A violation is logged as `event=tree.violation`, sent once to the agent-net lead's Desk as one item per cause, and is never shown as a broken tree: a session whose parent cannot be computed is drawn under its project's lead session with a marker `(no parent: <rule>)`.

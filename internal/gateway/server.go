@@ -1633,7 +1633,18 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		for _, s := range out {
 			res = append(res, map[string]string{"native_id": s.NativeID, "harness": s.Harness, "session_id": s.SessionID})
 		}
-		return map[string]any{"sessions": res}, nil
+		leads, err := st.OfflineLeads(nc.id)
+		if err != nil {
+			g.logLine("error", "where", "offline leads", "err", err)
+		}
+		return map[string]any{"sessions": res, "offline_leads": leads}, nil
+
+	case "session.lead_folders":
+		p, err := decode[protocol.LeadFolders](raw)
+		if err != nil {
+			return nil, reject("bad session.lead_folders")
+		}
+		return struct{}{}, st.ReportLeadFolders(nc.id, p.Gone)
 
 	case "session.agent.status":
 		p, err := decode[protocol.SessionAgentReservation](raw)

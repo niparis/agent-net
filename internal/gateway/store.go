@@ -144,7 +144,10 @@ var baselineSchema string
 // migrations are applied in order after the baseline: migrations[0] makes
 // version 262. Never edit one that has shipped; testdata/migrations.lock holds
 // one hash per migration, after the 261 lines of the squashed history.
-var migrations = []string{}
+var migrations = []string{
+	// 262: when the machine of an offline lead session found its folder gone.
+	`ALTER TABLE sessions ADD COLUMN folder_gone_at INTEGER NOT NULL DEFAULT 0`,
+}
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
 // gateway runs a few hundred different statements.
@@ -504,8 +507,9 @@ func (s *Store) upsertSession(q interface {
 	var knownID, knownName, knownWaiting, knownStatus, knownReplaced string
 	var knownFixed bool
 	var knownStopped int64
-	err = q.QueryRow(`SELECT id, name, waiting, status, replaced_by, name_fixed, worker_stopped_at FROM sessions WHERE node_id=? AND harness=? AND native_id=?`,
-		nodeID, in.Harness, in.NativeID).Scan(&knownID, &knownName, &knownWaiting, &knownStatus, &knownReplaced, &knownFixed, &knownStopped)
+	var knownOnline bool
+	err = q.QueryRow(`SELECT id, name, waiting, status, replaced_by, name_fixed, worker_stopped_at, online FROM sessions WHERE node_id=? AND harness=? AND native_id=?`,
+		nodeID, in.Harness, in.NativeID).Scan(&knownID, &knownName, &knownWaiting, &knownStatus, &knownReplaced, &knownFixed, &knownStopped, &knownOnline)
 	known := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", false, err
@@ -668,7 +672,9 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 		-- A stood-down session that comes online again was started by the
 		-- owner or the CTO, since nothing wakes it: the mark is over.
 		stood_down=CASE WHEN sessions.online=0 AND excluded.online=1 THEN '' ELSE sessions.stood_down END,
-		stood_down_for=CASE WHEN sessions.online=0 AND excluded.online=1 THEN '' ELSE sessions.stood_down_for END`,
+		stood_down_for=CASE WHEN sessions.online=0 AND excluded.online=1 THEN '' ELSE sessions.stood_down_for END,
+		-- A session that runs again has a folder.
+		folder_gone_at=CASE WHEN excluded.online=1 THEN 0 ELSE sessions.folder_gone_at END`,
 		newID, nodeID, in.Harness, in.NativeID, name, title, in.Cwd, in.PID, in.Status, in.Delivery, now, lastActive, online,
 		in.Repo.Root, in.Repo.Project, in.Repo.Remote, in.Repo.Branch, in.Repo.Worktree, in.Mode, in.Model, worker, workerTitle,
 		in.Repo.Description, workerStarted, protocol.CleanModel(in.ToolsVersion), boolInt(in.ToolsOld), now, waiting,
@@ -746,6 +752,11 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 	}
 	if !known && in.Worker == nil && in.Harness != "cto" && in.Harness != "bot" && !protocol.IsOwner(in.Harness) {
 		if err := s.keepLeadOfSessionTx(q, id); err != nil {
+			return "", false, err
+		}
+	}
+	if online == 1 && !knownOnline && in.Worker == nil {
+		if err := s.takeGoneLeadTx(q, id); err != nil {
 			return "", false, err
 		}
 	}

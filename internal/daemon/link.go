@@ -401,6 +401,7 @@ func (d *Daemon) runLink(ctx context.Context) (up bool, err error) {
 			Harness   string `json:"harness"`
 			SessionID string `json:"session_id"`
 		} `json:"sessions"`
+		OfflineLeads []protocol.OfflineLead `json:"offline_leads"`
 	}
 	if err := json.Unmarshal(data, &r); err != nil {
 		return false, err
@@ -467,6 +468,8 @@ func (d *Daemon) runLink(ctx context.Context) (up bool, err error) {
 	d.sendCarriedCTOProposals(rctx)
 	d.wg.Add(1)
 	go func() { defer d.wg.Done(); d.refillOwnerWords(rctx) }()
+	d.wg.Add(1)
+	go func() { defer d.wg.Done(); d.reportLeadFolders(rctx, r.OfflineLeads) }()
 	d.reportWorkerEnds(rctx)
 	d.cleanupWorkers(rctx)
 	go d.autoUpgrade(rctx) // not tracked: it may stop the daemon itself to restart
