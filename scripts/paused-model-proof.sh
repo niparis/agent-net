@@ -4,7 +4,8 @@
 # renders the TUI worker log at 80x24 and 120x34 with the note the gateway
 # wrote for such a start. No daemon is started and no real setup is read.
 # Usage: scripts/paused-model-proof.sh [output folder]
-# Without a folder the frames go to a new temporary folder. A folder inside the
+# Without a folder the frames go to a fixed folder in $TMPDIR that each run
+# overwrites. A folder inside the
 # repository must be one git ignores, so frames are never committed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,7 +18,7 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 export AGENT_NET_CONFIG_DIR="$work/config" AGENT_NET_STATE_DIR="$work/state" AGENT_NET_SOCKET="$work/socket" AGENT_NET_GATEWAY_DATA="$work/gateway" AGENT_NET_CLAUDE_SESSIONS_DIR="$work/sessions"
 export AGENT_NET_PROOF_BUILD
 AGENT_NET_PROOF_BUILD="$(git rev-parse HEAD)"
-out="${1:-$(mktemp -d "${TMPDIR:-/tmp}/agent-net-paused-model-proof.XXXXXX")}"
+out="${1:-${TMPDIR:-/tmp}/agent-net-paused-model-proof}"
 mkdir -p "$out"
 # go test runs inside the package folder, so the test gets an absolute path.
 out="$(cd "$out" && pwd)"

@@ -4,7 +4,8 @@
 # owner's servers, with a stand-in program that handles ctrl+z as agy does.
 # When agy is installed it is started too, not signed in, in a temporary home.
 # Usage: scripts/herdr-suspend-proof.sh [output folder]
-# Without a folder the frames go to a new temporary folder. Needs herdr and bash.
+# Without a folder the frames go to a fixed folder in $TMPDIR that each run
+# overwrites. Needs herdr and bash.
 set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C TZ=UTC
@@ -13,7 +14,7 @@ export GOTMPDIR="${GOTMPDIR:-/tmp/agent-net-gotmp}"
 mkdir -p "$GOTMPDIR"
 export AGENT_NET_PROOF_BUILD
 AGENT_NET_PROOF_BUILD="$(git rev-parse HEAD)"
-out="${1:-$(mktemp -d "${TMPDIR:-/tmp}/agent-net-suspend-proof.XXXXXX")}"
+out="${1:-${TMPDIR:-/tmp}/agent-net-suspend-proof}"
 mkdir -p "$out"
 # go test runs inside the package folder, so the test gets an absolute path.
 export AGENT_NET_PROOF_DIR

@@ -4,7 +4,8 @@
 # a tmux server on its own socket plays the owner's terminal at 120x34 and
 # 80x24. Needs herdr and tmux.
 # Usage: scripts/herdr-sidebar-proof.sh [output folder]
-# Without a folder the frames go to a new temporary folder.
+# Without a folder the frames go to a fixed folder in $TMPDIR that each run
+# overwrites.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=C TZ=UTC
@@ -13,7 +14,7 @@ export GOTMPDIR=/tmp/agent-net-gotmp
 mkdir -p "$GOTMPDIR"
 export AGENT_NET_PROOF_BUILD
 AGENT_NET_PROOF_BUILD="$(git rev-parse HEAD)"
-out="${1:-$(mktemp -d "${TMPDIR:-/tmp}/agent-net-sidebar-proof.XXXXXX")}"
+out="${1:-${TMPDIR:-/tmp}/agent-net-sidebar-proof}"
 mkdir -p "$out"
 # go test runs inside the package folder, so the test gets an absolute path.
 export AGENT_NET_PROOF_DIR
