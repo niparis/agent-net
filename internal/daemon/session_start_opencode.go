@@ -86,6 +86,12 @@ func ownerOpenCodeServiceForHome(homeDir string) (openCodeService, error) {
 	return service, nil
 }
 
+// openCodeAttachPlan is the plan that attaches a terminal to an OpenCode session
+// on its server. The password is in the environment, not on the command line.
+func openCodeAttachPlan(bin, server, session, password string, r protocol.StartedSession) protocol.EnterPlan {
+	return protocol.EnterPlan{Argv: []string{bin, "--server", server, "--session", session}, Dir: r.Path, Host: r.Hostname, Env: map[string]string{"OPENCODE_SERVER_PASSWORD": password}, Note: "Press ctrl+] to come back here; the session keeps running."}
+}
+
 // relayed says the owner approved the start from another machine; see
 // launchOwnerClaude.
 func (d *Daemon) launchOwnerOpenCode(ctx context.Context, r protocol.StartedSession, message, socket, pane string, notify, relayed bool) (result protocol.StartedSession, startErr error) {
@@ -217,7 +223,7 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 		if err != nil {
 			return protocol.StartedSession{}, err
 		}
-		plan := protocol.EnterPlan{Argv: []string{bin, "--server", service.URL, "--session", r.NativeID}, Dir: r.Path, Host: r.Hostname, Env: map[string]string{"OPENCODE_SERVER_PASSWORD": service.Password}, Note: "Press ctrl+] to come back here; the session keeps running."}
+		plan := openCodeAttachPlan(bin, service.URL, r.NativeID, service.Password, r)
 		opened := d.viewPlan("opencode:"+r.NativeID, r.Project, false, plan)
 		r.Status = "started"
 		r.EnterPlan = &opened

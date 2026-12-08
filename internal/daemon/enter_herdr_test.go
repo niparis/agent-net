@@ -584,7 +584,7 @@ func TestEnterRemoteCTOUsesHerdrRemoteClient(t *testing.T) {
 	raw, _ := os.ReadFile(remoteLog)
 	calls := string(raw)
 	requireHerdrRules(t, remoteLog)
-	if !hasOwnHerdrCall(t, remoteLog, "workspace create --label CTO") || !hasOwnHerdrCall(t, remoteLog, "pane run") || !strings.Contains(calls, "attach") {
+	if !hasOwnHerdrCall(t, remoteLog, "workspace create --label CTO") || !hasOwnHerdrCall(t, remoteLog, "pane run") || !strings.Contains(herdrLaunch(t, remoteLog), "attach") {
 		t.Fatalf("the CTO's machine did not open a pane: %s", calls)
 	}
 	if strings.Contains(strings.Join(p.Argv, " "), "ssh") || strings.Contains(calls, "ssh") {

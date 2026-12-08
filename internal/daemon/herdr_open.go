@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -27,21 +26,6 @@ const herdrInstallNote = "Herdr was not found; install: https://herdr.dev/tui/do
 
 var shellEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// herdrArgVar names the shell variable that holds argument i of a pane command
-// (see protocol.EnterPlan.VarArgs).
-func herdrArgVar(i int) string { return fmt.Sprintf("AGENT_NET_ARG_%d", i) }
-
-// varArgTexts is the text of each Argv entry that the pane takes from a variable.
-func varArgTexts(plan protocol.EnterPlan) map[int]string {
-	texts := make(map[int]string, len(plan.VarArgs))
-	for _, i := range plan.VarArgs {
-		if i >= 0 && i < len(plan.Argv) {
-			texts[i] = plan.Argv[i]
-		}
-	}
-	return texts
-}
-
 // herdrResumeFunc resumes the pane's program each time a suspend stops it. agy
 // and Claude Code stop their own process group on ctrl+z, so ignoring the
 // signal would leave them waiting for ever to be resumed. The function calls
@@ -49,10 +33,12 @@ func varArgTexts(plan protocol.EnterPlan) map[int]string {
 var herdrResumeFunc = fmt.Sprintf("agent_net_resume() { [ $? -ne %d ] || { fg >/dev/null; agent_net_resume; }; }\n", 128+int(syscall.SIGTSTP))
 
 // herdrEnvironment writes a one-use shell fragment instead of putting private
-// worker credentials in Herdr's command arguments or the pane's input text.
-// args are plain shell variables, not exported: the command reads them and the
-// program it runs does not inherit them. The file is mode 0600.
-func herdrEnvironment(env map[string]string, args map[int]string) (string, error) {
+// worker credentials, or the program's arguments, in Herdr's command arguments
+// or the pane's input text. The fragment sets the positional parameters to
+// argv, so the typed line runs "$@" whatever the size or number of arguments.
+// The parameters are not exported: the program does not inherit them. The file
+// is mode 0600.
+func herdrEnvironment(env map[string]string, argv []string) (string, error) {
 	file, err := os.CreateTemp("", "agent-net-herdr-env-*")
 	if err != nil {
 		return "", err
@@ -76,14 +62,11 @@ func herdrEnvironment(env map[string]string, args map[int]string) (string, error
 	for _, key := range keys {
 		body.WriteString("export " + key + "=" + shellQuote(env[key]) + "\n")
 	}
-	positions := make([]int, 0, len(args))
-	for i := range args {
-		positions = append(positions, i)
+	quoted := make([]string, len(argv))
+	for i, arg := range argv {
+		quoted[i] = shellQuote(arg)
 	}
-	sort.Ints(positions)
-	for _, i := range positions {
-		body.WriteString(herdrArgVar(i) + "=" + shellQuote(args[i]) + "\n")
-	}
+	body.WriteString("set -- " + strings.Join(quoted, " ") + "\n")
 	_, err = file.WriteString(body.String())
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
@@ -165,7 +148,7 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 			return herdrOpenNotice(hostedHerdrPlan(plan.Host, name, pane), plan)
 		}
 	}
-	file, err := herdrEnvironment(plan.Env, varArgTexts(plan))
+	file, err := herdrEnvironment(plan.Env, plan.Argv)
 	if err != nil {
 		return protocol.EnterPlan{Host: plan.Host, Note: "Could not prepare herdr environment; check the temporary directory."}
 	}
@@ -210,13 +193,6 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 		_ = os.Remove(file)
 		return protocol.EnterPlan{Host: plan.Host, Note: "Herdr created a tab but did not return its pane; check herdr before retrying."}
 	}
-	quoted := make([]string, len(plan.Argv))
-	for i, arg := range plan.Argv {
-		quoted[i] = shellQuote(arg)
-		if slices.Contains(plan.VarArgs, i) {
-			quoted[i] = `"$` + herdrArgVar(i) + `"`
-		}
-	}
 	// The viewer is not exec'd: the shell stays to close the pane when it
 	// exits, so no idle login shell is left in the tab. The INT handler keeps
 	// Ctrl-C from killing the shell before it closes (a handler, not an
@@ -227,7 +203,7 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	if socket != "" {
 		closeCmd = "HERDR_SOCKET_PATH=" + shellQuote(socket) + " " + closeCmd
 	}
-	command := "trap : INT; . " + shellQuote(file) + "; rm -f " + shellQuote(file) + "; set -m; " + strings.Join(quoted, " ") + "; agent_net_resume; set +m; " + closeCmd
+	command := "trap : INT; . " + shellQuote(file) + "; rm -f " + shellQuote(file) + "; set -m; \"$@\"; agent_net_resume; set +m; " + closeCmd
 	// The pane may use fish or another non-POSIX login shell. Keep the
 	// assignment and argv quoting inside a POSIX shell. The trailing words
 	// become $0 and $1 of that shell; they mark the view for findHerdrView.

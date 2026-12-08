@@ -208,6 +208,7 @@ func waitHerdrNotice(t *testing.T, ch <-chan map[string]any) map[string]any {
 func requireHerdrOpened(t *testing.T, log, title string, command ...string) {
 	t.Helper()
 	calls := string(mustRead(t, log))
+	launch := herdrLaunch(t, log)
 	requireHerdrRules(t, log)
 	if !hasOwnHerdrCall(t, log, "tab create --label "+title) && !hasOwnHerdrCall(t, log, "workspace create --label "+title) {
 		t.Errorf("herdr calls %q do not create %q in agent-net's herdr", calls, title)
@@ -216,13 +217,30 @@ func requireHerdrOpened(t *testing.T, log, title string, command ...string) {
 		t.Errorf("herdr calls %q do not run in agent-net's herdr", calls)
 	}
 	for _, want := range command {
-		if !strings.Contains(calls, want) {
+		if !strings.Contains(launch, want) {
 			t.Errorf("herdr calls %q do not include %q", calls, want)
 		}
 	}
 	if strings.Contains(calls, "CLAUDE_CODE_DISABLE_MOUSE") {
 		t.Errorf("mouse disabled in herdr calls: %q", calls)
 	}
+}
+
+// herdrLaunch is what herdr was asked to run: the call log, and the
+// environment file that the last pane run reads. The file holds the program's
+// argument list, so a check on the arguments reads both.
+func herdrLaunch(t *testing.T, log string) string {
+	t.Helper()
+	calls := string(mustRead(t, log))
+	// The last file named is the one of the last pane run. The shell removes the
+	// file once it has read it, which a test that runs the typed line does before
+	// it checks; the calls alone then stand.
+	files := regexp.MustCompile(regexp.QuoteMeta(os.TempDir())+`/agent-net-herdr-env-[0-9]+`).FindAllString(calls, -1)
+	if len(files) == 0 {
+		return calls
+	}
+	env, _ := os.ReadFile(files[len(files)-1])
+	return calls + "\n" + string(env)
 }
 
 // requireNoHerdrCalls checks that a handover left herdr alone.
