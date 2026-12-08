@@ -81,7 +81,7 @@ func baselineDataDir(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dataDir, "gateway.db")
-	s, err := OpenStore(path)
+	s, err := openStoreWith(path, storeOpen{migrations: []string{}})
 	if err != nil {
 		t.Fatal(err)
 	}

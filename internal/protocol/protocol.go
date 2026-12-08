@@ -625,6 +625,19 @@ type (
 	SessionSync struct {
 		Sessions []SessionInfo `json:"sessions"`
 	}
+	// OfflineLead is one row of "offline_leads" in the session.sync answer: an
+	// offline lead session of the asking machine. FolderGone is what the
+	// gateway holds, so the machine reports a change only.
+	OfflineLead struct {
+		SessionID  string `json:"session_id"`
+		Cwd        string `json:"cwd"`
+		FolderGone bool   `json:"folder_gone,omitempty"`
+	}
+	// LeadFolders is the "session.lead_folders" request: for each offline lead
+	// session whose answer changed, whether its folder is gone now.
+	LeadFolders struct {
+		Gone map[string]bool `json:"gone"`
+	}
 	SessionUpsert struct {
 		Session SessionInfo `json:"session"`
 	}

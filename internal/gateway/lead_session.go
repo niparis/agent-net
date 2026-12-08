@@ -3,13 +3,15 @@ package gateway
 import (
 	"database/sql"
 	"errors"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // The session tree is right because the writes keep it right (decision 0193,
 // I1 to I3). Every write that can change who leads an Agent calls keepLeadTx
 // for that Agent in its own transaction: a new session, an Agent change, a
-// lead_set, a stop, an archive and a replace. Nothing repairs the tree later,
-// and nothing asks the CTO which session leads.
+// lead_set, a stop, an archive, a replace and a lead whose folder is gone.
+// Nothing repairs the tree later, and nothing asks the CTO which session leads.
 
 // leadCandidateSQL is the condition, on sessions alias s, that a session may
 // be the lead session of the Agent given as its one argument: a lasting
@@ -34,13 +36,16 @@ func leadCandidateOfSQL(agent string) string {
 // lead, the one the owner used last, the oldest. Offline sessions never take
 // the lead (I4); an offline lead with no live session to follow it stays
 // the lead until it is archived or replaced, so a lead that is away does not
-// leave its members without a parent.
+// leave its members without a parent. An offline lead whose folder is gone
+// cannot come back, so a member Agent's session may follow it too.
 func (s *Store) keepLeadTx(q askDB, agent string) error {
 	if agent == "" || agent == "cto" {
 		return nil
 	}
 	var pin string
-	err := q.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, agent).Scan(&pin)
+	var gone bool
+	err := q.QueryRow(`SELECT COALESCE(a.lead_session,''), COALESCE(p.folder_gone_at<>0 AND p.online=0,0)
+		FROM agents a LEFT JOIN sessions p ON p.id=a.lead_session WHERE a.id=?`, agent).Scan(&pin, &gone)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -62,6 +67,9 @@ func (s *Store) keepLeadTx(q askDB, agent string) error {
 	err = q.QueryRow(`SELECT s.id FROM sessions s WHERE `+leadCandidateSQL+` AND s.online=1 AND s.stood_down=''
 		ORDER BY s.id=? DESC, s.id=COALESCE((SELECT replaced_by FROM sessions WHERE id=?),'') DESC,
 		s.owner_used_at DESC, s.created_at, s.id LIMIT 1`, agent, pin, pin).Scan(&next)
+	if errors.Is(err, sql.ErrNoRows) && gone {
+		next, err = adoptMemberSessionTx(q, agent)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		if pin == "" {
 			return nil
@@ -76,7 +84,128 @@ func (s *Store) keepLeadTx(q askDB, agent string) error {
 	if err != nil || next == pin {
 		return err
 	}
-	return s.setAgentLeadSessionTx(q, agent, next)
+	if err = s.setAgentLeadSessionTx(q, agent, next); err != nil {
+		return err
+	}
+	if gone {
+		s.logf("lead.moved", "agent", agent, "from", pin, "to", next, "reason", "folder_gone")
+	}
+	return nil
+}
+
+// adoptMemberSessionTx moves a live member session of a Repo the Agent leads
+// into that Agent, so it can lead: the one the owner used last, else the
+// oldest. It returns sql.ErrNoRows when there is none.
+func adoptMemberSessionTx(q askDB, lead string) (string, error) {
+	var id string
+	err := q.QueryRow(`SELECT s.id FROM sessions s JOIN agents a ON a.id=s.agent_id
+		WHERE s.repo_id IN (SELECT id FROM repos WHERE archived=0 AND `+repoTopAgentExpr+`=?)
+		AND `+leadCandidateOfSQL("a.id")+` AND s.online=1 AND s.stood_down=''
+		AND a.tombstone=0 AND a.role NOT IN ('cto','bot','merger') AND a.id NOT IN (`+leadingAgentsSQL+`)
+		ORDER BY s.owner_used_at DESC, s.created_at, s.id LIMIT 1`, lead).Scan(&id)
+	if err != nil {
+		return "", err
+	}
+	_, err = q.Exec(`UPDATE sessions SET agent_id=? WHERE id=?`, lead, id)
+	return id, err
+}
+
+// takeGoneLeadTx runs for a session that just came online: it may be the first
+// one able to follow a lead whose folder is gone.
+func (s *Store) takeGoneLeadTx(q askDB, session string) error {
+	agents, err := agentIDsQ(q, `SELECT a.id FROM sessions s
+		JOIN agents a ON a.id=s.agent_id OR a.id=(SELECT lead_agent_id FROM repos WHERE id=s.repo_id)
+		JOIN sessions p ON p.id=a.lead_session
+		WHERE s.id=? AND p.folder_gone_at<>0 AND p.online=0`, session)
+	if err != nil {
+		return err
+	}
+	for _, agent := range agents {
+		if err := s.keepLeadTx(q, agent); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// agentIDsQ reads a one-column list. It closes the rows before it returns, so
+// the caller may write in the same transaction.
+func agentIDsQ(q askDB, query string, args ...any) ([]string, error) {
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// OfflineLeads lists the offline lead sessions of one machine, which only that
+// machine can check for a folder.
+func (s *Store) OfflineLeads(nodeID string) ([]protocol.OfflineLead, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT p.id, p.cwd, p.folder_gone_at<>0 FROM agents a JOIN sessions p ON p.id=a.lead_session
+		WHERE a.id<>'cto' AND p.node_id=? AND p.online=0 AND p.cwd<>'' AND p.archived_at=0 AND p.replaced_by=''`, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []protocol.OfflineLead
+	for rows.Next() {
+		var l protocol.OfflineLead
+		if err := rows.Scan(&l.SessionID, &l.Cwd, &l.FolderGone); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// ReportLeadFolders records what a machine found about the folders of its
+// offline lead sessions, and moves the lead off each one whose folder is now
+// gone (keepLeadTx), all in one transaction. Only a change acts, so a lead_set
+// that names such a session is not undone by the next report. Nothing is
+// archived or deleted.
+func (s *Store) ReportLeadFolders(nodeID string, gone map[string]bool) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for session, isGone := range gone {
+		at := int64(0)
+		if isGone {
+			at = s.now().UnixNano()
+		}
+		res, err := tx.Exec(`UPDATE sessions SET folder_gone_at=? WHERE id=? AND node_id=? AND online=0 AND (folder_gone_at<>0)<>?
+			AND EXISTS(SELECT 1 FROM agents WHERE lead_session=sessions.id)`, at, session, nodeID, isGone)
+		if err != nil {
+			return err
+		}
+		changed, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed == 0 || !isGone {
+			continue
+		}
+		agents, err := agentIDsQ(tx, `SELECT id FROM agents WHERE lead_session=?`, session)
+		if err != nil {
+			return err
+		}
+		for _, agent := range agents {
+			if err := s.keepLeadTx(tx, agent); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
 }
 
 // keepLeadOfSessionTx runs keepLeadTx for the Agent a session holds now.
@@ -110,13 +239,13 @@ func agentLeadsAnythingQ(q leadDB, agent string) (bool, error) {
 }
 
 // leadHeldQ says whether a lead Agent has a lead session that a new session
-// must not take the Agent from: pinned, of that Agent, not archived, replaced
-// or stopped. An offline lead still counts, so a session started while the
+// must not take the Agent from: pinned, of that Agent, not archived, replaced,
+// stopped or without its folder. An offline lead still counts, so a session started while the
 // lead is away joins as a member and does not take the lead (I2).
 func leadHeldQ(q leadDB, agent, excludeSession string) (bool, error) {
 	var held bool
 	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents a JOIN sessions s ON s.id=a.lead_session
-		WHERE a.id=? AND s.id<>? AND s.agent_id=a.id AND s.archived_at=0 AND s.replaced_by='' AND s.stood_down='')`,
+		WHERE a.id=? AND s.id<>? AND s.agent_id=a.id AND s.archived_at=0 AND s.replaced_by='' AND s.stood_down='' AND s.folder_gone_at=0)`,
 		agent, excludeSession).Scan(&held)
 	return held, err
 }

@@ -54,7 +54,7 @@ func openRawDB(t *testing.T, path string) *sql.DB {
 // from schema.sql must match it entry for entry.
 func TestBaselineSchemaMatchesTheMigratedV261Schema(t *testing.T) {
 	t.Parallel()
-	s, err := openStore(filepath.Join(t.TempDir(), "gateway.db"), nil)
+	s, err := openStoreWith(filepath.Join(t.TempDir(), "gateway.db"), storeOpen{migrations: []string{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,12 +168,12 @@ func TestBaselineSchemaIsLocked(t *testing.T) {
 	}
 }
 
-// A file already at version 261, as every v0.5.185 gateway left it, opens with
-// no change: no step runs and its rows stay.
+// A file already at version 261, as every v0.5.185 gateway left it, takes the
+// steps after the baseline once and keeps its rows.
 func TestStoreAtBaselineOpensUnchanged(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.db")
-	s, err := OpenStore(path)
+	s, err := openStoreWith(path, storeOpen{migrations: []string{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,13 +181,20 @@ func TestStoreAtBaselineOpensUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = OpenStore(path)
+	if err != nil {
+		t.Fatalf("upgrade from the baseline: %v", err)
+	}
 	before := schemaListing(t, s.db.w)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
 	s, err = OpenStore(path)
 	if err != nil {
-		t.Fatalf("reopen at the baseline: %v", err)
+		t.Fatalf("reopen: %v", err)
 	}
 	defer s.Close()
 	if got := schemaListing(t, s.db.w); got != before {
@@ -198,8 +205,9 @@ func TestStoreAtBaselineOpensUnchanged(t *testing.T) {
 		t.Fatalf("node after reopen = %q, %v", hostname, err)
 	}
 	var steps, top int
-	if err := s.db.QueryRow(`SELECT COUNT(*), MAX(version) FROM schema_version`).Scan(&steps, &top); err != nil || steps != 1 || top != baselineSchemaVersion {
-		t.Fatalf("schema_version = %d rows up to %d, %v; want only %d", steps, top, err, baselineSchemaVersion)
+	latest := baselineSchemaVersion + len(migrations)
+	if err := s.db.QueryRow(`SELECT COUNT(*), MAX(version) FROM schema_version`).Scan(&steps, &top); err != nil || steps != 1+len(migrations) || top != latest {
+		t.Fatalf("schema_version = %d rows up to %d, %v; want each step once up to %d", steps, top, err, latest)
 	}
 }
 
