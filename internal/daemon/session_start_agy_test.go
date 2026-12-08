@@ -118,7 +118,7 @@ func TestSessionStartAgyWithoutFirstMessageComesOnlineByItself(t *testing.T) {
 	var r protocol.StartedSession
 	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy", "agent_id": "chosen", "trust_folder": true}), &r)
 	requireHerdrOpened(t, log, "shop", bins["agy"])
-	calls := string(mustRead(t, log))
+	calls := herdrLaunch(t, log)
 	requireAgyPrompt(t, log, bins["agy"], agyStartPrompt)
 	// The pane passes agy the settings file of this start. The file allows
 	// agent-net's own MCP tools and trusts the folder.
@@ -202,7 +202,7 @@ func TestOwnerAgySessionsAllowAgentNetMCPTools(t *testing.T) {
 			if _, err := d.launchOwnerAgy(r, startFirstMessage{}, tc.resume, "", "", false, tc.trust); err != nil {
 				t.Fatal(err)
 			}
-			calls := string(mustRead(t, log))
+			calls := herdrLaunch(t, log)
 			name := "st_owner"
 			if tc.resume != "" {
 				name = tc.resume
@@ -277,7 +277,7 @@ func TestOwnerAgySettingsKeepTheOwnersAllowRules(t *testing.T) {
 				if settings := agySettingsOf(t, d.cfg.StateDir, name); !strings.Contains(settings, `"allow":`+tc.want) {
 					t.Fatalf("settings allow list is not %s: %s", tc.want, settings)
 				}
-				if calls := string(mustRead(t, log)); !strings.Contains(calls, agySettingsPath(d.cfg.StateDir, name)) {
+				if calls := herdrLaunch(t, log); !strings.Contains(calls, agySettingsPath(d.cfg.StateDir, name)) {
 					t.Fatalf("the launch does not pass its settings file: %s", calls)
 				}
 			}
@@ -475,7 +475,7 @@ func TestSessionResumeAgyKeepsTheTrustOfItsStart(t *testing.T) {
 
 	var r sessionStartTestResult
 	mustJSON(t, n.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r)
-	if calls := string(mustRead(t, log)); !strings.Contains(calls, "--conversation conv-trusted") {
+	if calls := herdrLaunch(t, log); !strings.Contains(calls, "--conversation conv-trusted") {
 		t.Fatalf("the resume does not open its conversation: %s", calls)
 	}
 	want := `{"permissions":{"allow":["mcp(agent-net_agent-net/*)"]},"trustedWorkspaces":["` + repo + `"]}`
@@ -511,7 +511,7 @@ func TestCTORestartAgyTrustsFolderWhenTheStartDidNot(t *testing.T) {
 	if _, err := n.d.runCTOTool(context.Background(), "session_change", args); err != nil {
 		t.Fatal(err)
 	}
-	if calls := string(mustRead(t, log)); !strings.Contains(calls, "--conversation conv-restart") {
+	if calls := herdrLaunch(t, log); !strings.Contains(calls, "--conversation conv-restart") {
 		t.Fatalf("the restart does not open its conversation: %s", calls)
 	}
 	if settings := agySettingsOf(t, n.d.cfg.StateDir, "conv-restart"); !strings.Contains(settings, `"trustedWorkspaces":["`+repo+`"]`) {
@@ -641,8 +641,8 @@ func TestOwnerAgyLongAllowListGoesInSettingsFile(t *testing.T) {
 				t.Fatal("the launch command carries the allow list")
 			}
 			settingsPath := filepath.Join(d.cfg.StateDir, agySettingsDir, tc.settingsName+".json")
-			if !strings.Contains(cmd, settingsPath) {
-				t.Fatalf("the launch command does not pass the settings file %s", settingsPath)
+			if env := string(mustRead(t, paneEnvFile(t, log))); !strings.Contains(env, shellQuote(settingsPath)) {
+				t.Fatalf("the environment file does not pass the settings file %s: %s", settingsPath, env)
 			}
 			info, err := os.Stat(settingsPath)
 			if err != nil {
@@ -841,17 +841,22 @@ func paneEnvFile(t *testing.T, log string) string {
 }
 
 // requireAgyPrompt checks that the pane starts agy with want as its -i prompt:
-// the typed line names a variable of the pane's environment file, and that
-// file holds the text.
+// the typed line runs the argument list of the pane's environment file, and
+// that list ends with -i and the text.
 func requireAgyPrompt(t *testing.T, log, agy, want string) {
 	t.Helper()
 	cmd := paneCommand(t, log)
-	if !strings.Contains(cmd, agy+" --settings") || !strings.Contains(cmd, ` -i "$AGENT_NET_ARG_`) || strings.Contains(cmd, want) {
-		t.Fatalf("the pane line does not pass the prompt from its environment file: %s", cmd)
+	if !strings.Contains(cmd, `"$@"`) || strings.Contains(cmd, want) {
+		t.Fatalf("the pane line does not run the argument list of its environment file: %s", cmd)
 	}
-	envFile := regexp.MustCompile(regexp.QuoteMeta(os.TempDir()) + `/agent-net-herdr-env-[0-9]+`).FindString(cmd)
-	if env := mustRead(t, envFile); !strings.Contains(string(env), "="+shellQuote(want)+"\n") {
-		t.Fatalf("the environment file does not hold the prompt %q: %s", want, env)
+	var argv string
+	for _, line := range strings.Split(string(mustRead(t, paneEnvFile(t, log))), "\n") {
+		if rest, ok := strings.CutPrefix(line, "set -- "); ok {
+			argv = rest
+		}
+	}
+	if !strings.HasPrefix(argv, shellQuote(agy)+" ") || !strings.HasSuffix(argv, " -i "+shellQuote(want)) {
+		t.Fatalf("the environment file does not run agy with the prompt %q: %s", want, argv)
 	}
 }
 

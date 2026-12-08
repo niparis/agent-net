@@ -297,9 +297,7 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 	}
 	plan := protocol.EnterPlan{Argv: args, Dir: r.Path, Host: r.Hostname}
 	if resume == "" {
-		// The prompt is the last argument. The pane takes it from its
-		// environment file: typed, it would cut the line at 1 KB on macOS.
-		plan.VarArgs = []int{len(args) - 1}
+		// The hook of this pane claims the start by this variable.
 		plan.Env = map[string]string{AgyStartEnv: r.ID}
 	}
 	opened := d.viewPlan(viewKey, r.Project, true, plan)

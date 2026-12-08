@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,8 +22,8 @@ const typedLineLimit = 900
 // TestTypedPaneLinesStayUnderMacLimit builds each launch and view that types a
 // command into a pane, with inputs as large as the owner's real ones, and fails
 // when a typed line is over typedLineLimit. A value that grows with the owner's
-// data must go to the pane's environment file (protocol.EnterPlan.VarArgs), not
-// onto the typed line.
+// data must go to the pane's environment file, which sets the whole argument
+// list, so the typed line does not grow with the number of arguments.
 func TestTypedPaneLinesStayUnderMacLimit(t *testing.T) {
 	for _, k := range []struct {
 		name  string
@@ -29,7 +31,8 @@ func TestTypedPaneLinesStayUnderMacLimit(t *testing.T) {
 	}{
 		{"owner agy start", typedAgyStart},
 		{"owner agy resume", typedAgyResume},
-		{"owner Pi start", typedPiStart},
+		{"owner Pi start", typedPiStart(12)},
+		{"owner Pi start with 40 skill folders", typedPiStart(40)},
 		{"owner Pi resume", typedPiResume},
 		{"Claude view", typedClaudeView},
 		{"worker view", typedWorkerView},
@@ -40,6 +43,7 @@ func TestTypedPaneLinesStayUnderMacLimit(t *testing.T) {
 			_, log := fakeOpenHerdr(t)
 			k.typed(t)
 			cmd := herdrPaneCommand(t, log)
+			t.Logf("the typed line is %d bytes", len(cmd))
 			if len(cmd) > typedLineLimit {
 				t.Fatalf("the typed line is %d bytes, over %d:\n%s", len(cmd), typedLineLimit, cmd)
 			}
@@ -66,12 +70,14 @@ func typedAgyResume(t *testing.T) {
 }
 
 // typedPiStart is an owner Pi start with a 4 KB first message, a project name of
-// 100 bytes and twelve skill folders on a long state path.
-func typedPiStart(t *testing.T) {
-	d := typedPiDaemon(t, 12)
-	r := protocol.StartedSession{ID: "st_pi", Harness: "pi", Project: strings.Repeat("shop-", 20), Path: typedProjectPath(t), Status: "starting"}
-	if _, err := d.launchOwnerPi(r, startFirstMessage{Text: trickyFirstMessage()}, "", "", "", false); err != nil {
-		t.Fatal(err)
+// 100 bytes and the given number of skill folders on a long state path.
+func typedPiStart(skills int) func(t *testing.T) {
+	return func(t *testing.T) {
+		d := typedPiDaemon(t, skills)
+		r := protocol.StartedSession{ID: "st_pi", Harness: "pi", Project: strings.Repeat("shop-", 20), Path: typedProjectPath(t), Status: "starting"}
+		if _, err := d.launchOwnerPi(r, startFirstMessage{Text: trickyFirstMessage()}, "", "", "", false); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -174,4 +180,37 @@ func typedProjectPath(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// TestTypedPaneLineRunsArgumentsExactly runs the typed line as the pane's shell
+// does. The arguments are the ones a user can type into a name, a prompt or a
+// path: spaces, quotes, $, backticks, a newline and an empty word. The program
+// must get each word as it was, and the environment file must be gone after it.
+func TestTypedPaneLineRunsArgumentsExactly(t *testing.T) {
+	_, log := fakeOpenHerdr(t)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "argv")
+	prog := filepath.Join(dir, "prog")
+	writeExecutable(t, prog, "#!/bin/sh\nprintf '%s\\0' \"$@\" > "+shellQuote(out)+"\n")
+	words := []string{"two words", "it's \"quoted\"", "$HOME `id` $(id)", "line one\nline two", "", `back\slash;&|<>*?#~!`, "  padded  "}
+	plan := protocol.EnterPlan{Argv: append([]string{prog}, words...), Dir: dir}
+	(&Daemon{}).viewPlan("k:exact", "exact", true, plan)
+
+	cmd := paneCommand(t, log)
+	envFile := paneEnvFile(t, log)
+	run := exec.Command("sh", "-c", cmd)
+	run.Env = append(os.Environ(), "HERDR_SOCKET_PATH=")
+	if b, err := run.CombinedOutput(); err != nil {
+		t.Fatalf("typed line failed: %v\n%s", err, b)
+	}
+	got := strings.Split(string(mustRead(t, out)), "\x00")
+	if got[len(got)-1] != "" {
+		t.Fatalf("the program output does not end in a NUL: %q", got)
+	}
+	if got = got[:len(got)-1]; !slices.Equal(got, words) {
+		t.Fatalf("the program got %q, want %q", got, words)
+	}
+	if _, err := os.Stat(envFile); !os.IsNotExist(err) {
+		t.Fatalf("the pane left its environment file behind: %v", err)
+	}
 }

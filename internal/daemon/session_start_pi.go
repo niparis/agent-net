@@ -14,13 +14,6 @@ func (d *Daemon) launchOwnerPi(r protocol.StartedSession, first startFirstMessag
 		return protocol.StartedSession{}, err
 	}
 	var piArgs []string
-	// The project name and each skill folder grow with the owner's data, so the
-	// pane takes them from its environment file, not from the typed line.
-	var sized []int
-	value := func(v string) {
-		sized = append(sized, len(piArgs))
-		piArgs = append(piArgs, v)
-	}
 	if resume == "" {
 		native, err := newUUID()
 		if err != nil {
@@ -35,8 +28,7 @@ func (d *Daemon) launchOwnerPi(r protocol.StartedSession, first startFirstMessag
 		if err := d.bindRepoStart(d.ctoCtx, r); err != nil {
 			return protocol.StartedSession{}, err
 		}
-		piArgs = []string{bin, "--session-id", native, "--name"}
-		value(r.Project)
+		piArgs = []string{bin, "--session-id", native, "--name", r.Project}
 		if r.Model != "" {
 			piArgs = append(piArgs, "--model", r.Model)
 		}
@@ -57,12 +49,11 @@ func (d *Daemon) launchOwnerPi(r protocol.StartedSession, first startFirstMessag
 	}
 	if folder, ok := d.skillsForStart(d.ctoCtx, node); ok {
 		for _, dir := range folder.Skills {
-			piArgs = append(piArgs, "--skill")
-			value(dir)
+			piArgs = append(piArgs, "--skill", dir)
 		}
 	}
 	timeout := d.workerSettings("").StartTimeout
-	plan := protocol.EnterPlan{Argv: piArgs, Dir: r.Path, Host: r.Hostname, VarArgs: sized}
+	plan := protocol.EnterPlan{Argv: piArgs, Dir: r.Path, Host: r.Hostname}
 	opened := d.viewPlan("pi:"+r.NativeID, r.Project, true, plan)
 	if !opened.OpenedHerdr {
 		return protocol.StartedSession{}, fmt.Errorf("cannot start Pi in herdr on %s: %s", d.hostName(), opened.Note)
