@@ -38,7 +38,7 @@ func newFolderRig(t *testing.T) *folderRig {
 		t.Fatalf("setup: lead %q, member Agent %q, lead Agent %q", got, r.agentOf(r.member), r.leadAgent)
 	}
 	r.offline(r.lead)
-	if _, err := r.s.db.Exec(`UPDATE sessions SET cwd='/w/sovl-clone' WHERE id=?`, r.lead); err != nil {
+	if _, err := r.s.db.Exec(`UPDATE sessions SET cwd='/w/deleted-clone' WHERE id=?`, r.lead); err != nil {
 		t.Fatal(err)
 	}
 	r.s.logf = func(event string, kv ...any) {
@@ -107,7 +107,7 @@ func TestLeadWithAGoneFolderMovesToTheLiveSession(t *testing.T) {
 	t.Parallel()
 	r := newFolderRig(t)
 	asked := r.sync(r.info("new-session"))
-	if len(asked) != 1 || asked[0] != (askedLead{SessionID: r.lead, Cwd: "/w/sovl-clone"}) {
+	if len(asked) != 1 || asked[0] != (askedLead{SessionID: r.lead, Cwd: "/w/deleted-clone"}) {
 		t.Fatalf("asked about %+v, want the offline lead", asked)
 	}
 	r.report(r.node, r.lead, true)
