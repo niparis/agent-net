@@ -90,7 +90,7 @@ To add a lesson, write a section with the four parts used below (Rule, What happ
 
 **What happened.** The shared cache grew to 26 GB. Moving test temp files to `/dev/shm` cut quiet-time SSD writes about 8 times.
 
-**How to apply.** Set `GOCACHE=/tmp/agent-net-gocache`, shared by all workers, and never create another cache folder. Leave `GOTMPDIR` as agent-net sets it, so build folders of interrupted runs stay in one place that the daemon clears. On Linux, a test that writes large temp files can use `/dev/shm`.
+**How to apply.** Set `GOCACHE=/tmp/agent-net-gocache`, shared by all workers, and never create another cache folder. Leave `GOTMPDIR` as agent-net sets it, so build folders of interrupted runs stay in one place that the daemon clears. On Linux, a test that writes large temp files can use `/dev/shm`. A temporary home reuses the shared `GOMODCACHE` and is removed on exit, and each script removes every temporary folder it makes unless it hands the folder back as its result and marks that line `# result, kept` (`scripts/check-temp-cleanup.sh` checks this).
 
 **Where.** The build notes in the worker brief and the Go environment that agent-net gives each worker.
 

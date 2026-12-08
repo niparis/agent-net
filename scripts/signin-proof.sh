@@ -15,7 +15,7 @@ if [ -z "$chrome" ]; then echo "Set CHROME_BIN to a Chromium executable." >&2; e
 export AGENT_NET_PROOF_CHROME="$chrome"
 export GOCACHE="${GOCACHE:-/tmp/agent-net-gocache}" GOTMPDIR=/tmp/agent-net-gotmp
 mkdir -p "$GOTMPDIR"
-out="${1:-$(mktemp -d "${TMPDIR:-/tmp}/agent-net-signin-proof.XXXXXX")}"
+out="${1:-$(mktemp -d "${TMPDIR:-/tmp}/agent-net-signin-proof.XXXXXX")}"  # result, kept
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 repo="$(pwd)"

@@ -17,7 +17,7 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 export AGENT_NET_CONFIG_DIR="$work/config" AGENT_NET_STATE_DIR="$work/state" AGENT_NET_SOCKET="$work/socket" AGENT_NET_GATEWAY_DATA="$work/gateway" AGENT_NET_CLAUDE_SESSIONS_DIR="$work/sessions"
 export AGENT_NET_PROOF_BUILD
 AGENT_NET_PROOF_BUILD="$(git rev-parse HEAD)"
-out="${1:-$(mktemp -d "${TMPDIR:-/tmp}/agent-net-paused-model-proof.XXXXXX")}"
+out="${1:-$(mktemp -d "${TMPDIR:-/tmp}/agent-net-paused-model-proof.XXXXXX")}"  # result, kept
 mkdir -p "$out"
 # go test runs inside the package folder, so the test gets an absolute path.
 out="$(cd "$out" && pwd)"

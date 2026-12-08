@@ -13,7 +13,7 @@ export GOTMPDIR="${GOTMPDIR:-/tmp/agent-net-gotmp}"
 mkdir -p "$GOTMPDIR"
 export AGENT_NET_PROOF_BUILD
 AGENT_NET_PROOF_BUILD="$(git rev-parse HEAD)"
-out="${1:-$(mktemp -d "${TMPDIR:-/tmp}/agent-net-suspend-proof.XXXXXX")}"
+out="${1:-$(mktemp -d "${TMPDIR:-/tmp}/agent-net-suspend-proof.XXXXXX")}"  # result, kept
 mkdir -p "$out"
 # go test runs inside the package folder, so the test gets an absolute path.
 export AGENT_NET_PROOF_DIR
