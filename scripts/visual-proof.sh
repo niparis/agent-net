@@ -8,7 +8,7 @@ export GOTMPDIR=/tmp/agent-net-gotmp
 mkdir -p "$GOTMPDIR"
 export AGENT_NET_PROOF_BUILD
 AGENT_NET_PROOF_BUILD="$(git rev-parse HEAD)"
-out="${1:-${TMPDIR:-/tmp}/agent-net-visual-proof}"
+out="${1:-$(mktemp -d "${TMPDIR:-/tmp}/agent-net-visual-proof.XXXXXX")}"  # result, kept
 mkdir -p "$out"
 export AGENT_NET_PROOF_DIR
 AGENT_NET_PROOF_DIR="$(cd "$out" && pwd)"

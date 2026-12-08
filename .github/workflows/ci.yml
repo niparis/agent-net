@@ -98,6 +98,8 @@ jobs:
         run: bash scripts/test-sharding.sh
       - name: test-changed script
         run: sh scripts/test-changed-test.sh
+      - name: script temp folder cleanup test
+        run: sh scripts/check-temp-cleanup-test.sh
       - name: script temp folder cleanup
         run: sh scripts/check-temp-cleanup.sh
       # The checkout is shallow and has no default branch. The lock check
