@@ -7,6 +7,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -65,6 +67,45 @@ func TestResumeMissingFolderLine(t *testing.T) {
 	m, _ = press2(m, cmd())
 	if !strings.Contains(m.testView(), "session folder is gone: /gone") {
 		t.Fatal(m.testView())
+	}
+}
+
+// The owner pressed Enter on an offline agy lead and read "claude, last active
+// 60h ago", then a folder error cut off before the folder's name.
+func TestVisualProofResumeAgyFolderGone(t *testing.T) {
+	const id = "s_0000000000000001"
+	const folder = "/Users/example/code/clients/example/old-clone"
+	for _, size := range []struct{ w, h int }{{80, 24}, {120, 34}} {
+		m, src := workerModel(size.w, size.h)
+		m = quietFixtures(m)
+		a := &m.snap.Agents[0]
+		a.Online, a.Harness, a.Model, a.Profile.Name, a.Cwd = false, "agy", "", "legion - lead", folder
+		a.LastSeen = t0.Add(-60 * time.Hour).Unix()
+		m.showOffline = true
+		m = selectID(m, id)
+		src.sessionErr = errors.New("session folder is gone: " + folder)
+
+		m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+		frame := ansi.Strip(m.testView())
+		question := lines(frame)[len(lines(frame))-1]
+		if !strings.Contains(question, "(agy, last active 60h ago)") || strings.Contains(question, "claude") {
+			t.Fatalf("%dx%d: the question names another harness: %q", size.w, size.h, question)
+		}
+		writeProofFrame(t, "resume-agy", size.w, size.h, "ask", "press Enter on the offline agy lead", "the question names agy", frame)
+
+		m, cmd := press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+		m, next := press2(m, cmd())
+		frame = ansi.Strip(m.testView())
+		answer := lines(frame)[len(lines(frame))-1]
+		if !strings.Contains(answer, "folder is gone: ") || !strings.Contains(answer, "/example/old-clone") {
+			t.Fatalf("%dx%d: the line does not name the gone folder: %q", size.w, size.h, answer)
+		}
+		// Nothing else is resumed or opened after the failure, the CTO's
+		// Claude included, and the next Enter is still on this row.
+		if next != nil || m.selected != id || len(src.enters) != 0 || len(src.sessionResumes) != 1 || src.sessionResumes[0].SessionID != id {
+			t.Fatalf("%dx%d: followed up: selected %s, resumes %+v, enters %+v", size.w, size.h, m.selected, src.sessionResumes, src.enters)
+		}
+		writeProofFrame(t, "resume-agy", size.w, size.h, "folder-gone", "answer yes with Enter", "the line says the folder is gone and names it", frame)
 	}
 }
 

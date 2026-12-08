@@ -139,12 +139,18 @@ func (m Model) activeNotice() *notice {
 		return &notice{text: "Move " + sanitize(a.Profile.Name) + moveQuestion + confirmSuffix, at: m.now()}
 	}
 	if a := m.resumeConfirm; a != nil {
-		return &notice{text: fmt.Sprintf("Resume %s (claude, last active %s ago) and enter it?", sanitize(a.Profile.Name), ago(m.now().Sub(time.Unix(a.LastSeen, 0)))) + confirmSuffix, at: m.now()}
+		return &notice{text: "Resume " + sanitize(a.Profile.Name) + m.resumeQuestion(*a), at: m.now()}
 	}
 	if m.notice.text == "" || m.now().Sub(m.notice.at) >= m.notice.life() {
 		return nil
 	}
 	return &m.notice
+}
+
+// resumeQuestion is the resume question after the session's name. It names
+// the record's own harness, which is what the resume starts.
+func (m Model) resumeQuestion(a protocol.AgentView) string {
+	return fmt.Sprintf(" (%s, last active %s ago) and enter it?", sanitize(a.Harness), ago(m.now().Sub(time.Unix(a.LastSeen, 0)))) + confirmSuffix
 }
 
 // explain turns an error of an action into one plain line.

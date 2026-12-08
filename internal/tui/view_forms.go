@@ -1,10 +1,10 @@
 package tui
 
 import (
-	"fmt"
-	"time"
+	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // noticeLine is the result of the last action, on the key line where the hints
@@ -35,14 +35,33 @@ func (m Model) noticeLine(w int) (string, bool) {
 		return m.noticeStyle(n).Render("Move " + clip(name, max(w-len("Move ")-len(suffix), 0)) + suffix), true
 	}
 	if a := m.resumeConfirm; a != nil {
-		suffix := fmt.Sprintf(" (claude, last active %s ago) and enter it?", ago(m.now().Sub(time.Unix(a.LastSeen, 0)))) + confirmSuffix
+		suffix := m.resumeQuestion(*a)
 		name := sanitize(a.Profile.Name)
 		return m.noticeStyle(n).Render("Resume " + clip(name, max(w-len("Resume ")-len(suffix), 0)) + suffix), true
 	}
 	if n.err {
 		prefix = "! "
 	}
-	return m.noticeStyle(n).Render(clip(prefix+sanitize(n.text), w)), true
+	return m.noticeStyle(n).Render(clipNotice(prefix+sanitize(n.text), w)), true
+}
+
+// clipNotice cuts a result line to the screen. A line about a gone folder
+// loses the front of the path, not its end: the end is what names the folder.
+func clipNotice(line string, w int) string {
+	const gone = "folder is gone: "
+	head, path, ok := strings.Cut(line, gone)
+	if !ok || ansi.StringWidth(line) <= w {
+		return clip(line, w)
+	}
+	head += gone + "…"
+	for ansi.StringWidth(head+path) > w {
+		i := strings.IndexByte(path[min(1, len(path)):], '/')
+		if i < 0 {
+			break
+		}
+		path = path[i+1:]
+	}
+	return clip(head+path, w)
 }
 
 // noticeStyle is the colour of the result: full brightness for the hold, then
