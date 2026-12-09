@@ -411,7 +411,13 @@ func (d MaturityDefaults) ConsumerText() string {
 // RulesText is the short sentence a session of the node gets every turn and a
 // worker gets in its brief. It is empty when the node has no maturity and no
 // approval override.
-func (d MaturityDefaults) RulesText() string {
+func (d MaturityDefaults) RulesText() string { return d.RulesTextFor("") }
+
+// RulesTextFor is RulesText for a session that is not the one who merges. A
+// member of a repo that has a lead is told to hand its branch to that lead
+// instead of the repo's merge rule, which only the lead (or the merger) acts on.
+// An empty lead gives the plain rule.
+func (d MaturityDefaults) RulesTextFor(memberOf string) string {
 	level := d.Level
 	if level == "" {
 		if d.MergeAuthority != MergeAsk && d.MergeAuthority != MergeDelegated && d.DeployRule != DeployOwner && d.pipelineTestText == "" && d.pipelineMergeText == "" && d.pipelineDeployText == "" && d.pipelineReviewText == "" {
@@ -419,7 +425,11 @@ func (d MaturityDefaults) RulesText() string {
 		}
 		level = "not set"
 	}
-	text := fmt.Sprintf("maturity %s: %s; %s; %s", level, d.TestText(), d.MergeText(), d.DeployText())
+	merge := d.MergeText()
+	if memberOf != "" {
+		merge = "hand your branch to your lead, " + memberOf + ", who merges"
+	}
+	text := fmt.Sprintf("maturity %s: %s; %s; %s", level, d.TestText(), merge, d.DeployText())
 	if d.pipelineReviewText != "" {
 		text += "; " + d.pipelineReviewText
 	}

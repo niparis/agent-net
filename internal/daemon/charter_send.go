@@ -18,8 +18,13 @@ import (
 // transcript, so the full block is sent once and only again when its text
 // changes or a compaction may have dropped it. The state is per session and
 // lives here, in the daemon, not in the session: the hook process is short.
+// The hash of the last block of a coding session is also kept in daemon.db, so
+// a daemon restart, which every release causes, does not send it again.
 type charterSendState struct {
-	mu sync.Mutex
+	// st and logf are set once at start. A nil st keeps the state in memory.
+	st   *state
+	logf func(format string, args ...any)
+	mu   sync.Mutex
 	// sent is the hash of the last block sent and the compaction generation
 	// it was sent in.
 	sent map[string]charterSent
@@ -47,32 +52,75 @@ func charterHash(charter string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// persisted says whether the state of a session lives in daemon.db. The Claude
+// CTO conversation does not: its start block comes with its launch (seed).
+func persisted(sid string) bool { return !strings.HasPrefix(sid, ctoTurnKeyPrefix) }
+
+// storedHash is the hash a session was last sent, from daemon.db. The read
+// happens outside c.mu: no lock is held across the database.
+func (c *charterSendState) storedHash(sid string) string {
+	if c.st == nil || !persisted(sid) {
+		return ""
+	}
+	hash, err := c.st.charterSentHash(sid)
+	if err != nil && c.logf != nil {
+		c.logf("charter state read for %s failed: %v", sid, err)
+	}
+	return hash
+}
+
+func (c *charterSendState) store(sid, hash string) {
+	if c.st == nil || !persisted(sid) {
+		return
+	}
+	if err := c.st.saveCharterSent(sid, hash); err != nil && c.logf != nil {
+		c.logf("charter state write for %s failed: %v", sid, err)
+	}
+}
+
 // take says whether this turn gets the block. changed is true when a block
 // was sent before and its text is now different; the caller then puts the one
 // change line before the new text. The first send is not a change.
 func (c *charterSendState) take(sid, charter string) (send, changed bool) {
 	hash := charterHash(charter)
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	_, known := c.sent[sid]
+	c.mu.Unlock()
+	// After a daemon restart the memory is empty: the stored hash stands in
+	// for the block the session already has in its transcript.
+	prev := ""
+	if !known {
+		prev = c.storedHash(sid)
+	}
+	c.mu.Lock()
 	if c.sent == nil {
 		c.sent = map[string]charterSent{}
 	}
 	gen := c.generation[sid]
 	st, have := c.sent[sid]
-	if !have || st.hash != hash {
-		c.sent[sid] = charterSent{hash: hash, gen: gen}
-		return true, have
+	if !have && prev != "" {
+		st, have = charterSent{hash: prev, gen: gen}, true
 	}
-	if st.gen != gen {
+	switch {
+	case !have || st.hash != hash:
+		c.sent[sid] = charterSent{hash: hash, gen: gen}
+		send, changed = true, have
+	case st.gen != gen:
 		st.gen = gen
 		c.sent[sid] = st
-		return true, false
+		send = true
+	default:
+		c.sent[sid] = st
 	}
-	return false, false
+	c.mu.Unlock()
+	if send {
+		c.store(sid, hash)
+	}
+	return send, changed
 }
 
 // compacted starts a new generation for a session, so its next prompt gets
-// the full block again.
+// the full block again, also when the daemon restarts before that prompt.
 func (c *charterSendState) compacted(sid string) {
 	c.mu.Lock()
 	if c.generation == nil {
@@ -80,6 +128,11 @@ func (c *charterSendState) compacted(sid string) {
 	}
 	c.generation[sid]++
 	c.mu.Unlock()
+	if c.st != nil && persisted(sid) {
+		if err := c.st.clearCharterSent(sid); err != nil && c.logf != nil {
+			c.logf("charter state clear for %s failed: %v", sid, err)
+		}
+	}
 }
 
 // compactionCall serves MethodCompaction. Only the Claude Code hook (the
@@ -143,7 +196,9 @@ const ctoNoStandingOrders = "[agent-net] The owner has no standing orders now."
 
 // ctoTurnKey is the charter state key of a CTO conversation. It cannot be a
 // gateway session ID.
-func ctoTurnKey(native string) string { return "claude-cto\x00" + native }
+const ctoTurnKeyPrefix = "claude-cto\x00"
+
+func ctoTurnKey(native string) string { return ctoTurnKeyPrefix + native }
 
 // seed records a block as already sent, for a conversation that got it in its
 // launch system prompt. It is false when the conversation has state already

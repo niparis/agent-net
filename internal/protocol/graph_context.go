@@ -70,6 +70,13 @@ func NodeContext(g Graph, name string) string {
 	return NodeContextWithSettings(g, name, settings.Snapshot{})
 }
 func NodeContextWithSettings(g Graph, name string, snap settings.Snapshot) string {
+	return NodeContextForMember(g, name, snap, "")
+}
+
+// NodeContextForMember is NodeContextWithSettings for a session that is a
+// member of a repo with a lead: memberOf names that lead, and the merge rule
+// reads "hand your branch to your lead" instead of the repo's merge line.
+func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf string) string {
 	node := nodeNamed(g, name)
 	if node == nil {
 		return ""
@@ -108,7 +115,7 @@ func NodeContextWithSettings(g Graph, name string, snap settings.Snapshot) strin
 		b.WriteString(line + "\n")
 	}
 	d := NodeDefaultsWithSettings(node.Charter.Maturity, node.Settings, snap, node.Name)
-	if rules := d.RulesText(); rules != "" {
+	if rules := d.RulesTextFor(memberOf); rules != "" {
 		b.WriteString(rules + "\n")
 		b.WriteString(d.ConsumerText() + "\n")
 	}
