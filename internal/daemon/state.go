@@ -64,6 +64,7 @@ DROP TABLE IF EXISTS cto_deliveries;
 CREATE TABLE IF NOT EXISTS cto_proposal_carry (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, action TEXT NOT NULL, args TEXT NOT NULL, reason TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS session_activity (harness TEXT NOT NULL, native_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
 CREATE TABLE IF NOT EXISTS session_announced (harness TEXT NOT NULL, native_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
+CREATE TABLE IF NOT EXISTS charter_sent (session_id TEXT PRIMARY KEY, hash TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cleanup_worktrees (
  worker_id TEXT PRIMARY KEY, project TEXT NOT NULL, path TEXT NOT NULL,
  branch TEXT NOT NULL, ended_at INTEGER NOT NULL, harness TEXT NOT NULL DEFAULT '');
@@ -490,6 +491,31 @@ func (s *state) sessionAnnounced() (map[string]bool, error) {
 func (s *state) saveSessionAnnounced(harness, native string, at time.Time) error {
 	_, err := s.db.Exec(`INSERT INTO session_announced (harness, native_id, at) VALUES (?,?,?)
 		ON CONFLICT (harness, native_id) DO NOTHING`, harness, native, at.Unix())
+	return err
+}
+
+// charterSentHash loads the hash of the last charter block sent to a session,
+// or "" when none was sent or a compaction has dropped it.
+func (s *state) charterSentHash(session string) (string, error) {
+	var hash string
+	err := s.db.QueryRow(`SELECT hash FROM charter_sent WHERE session_id=?`, session).Scan(&hash)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return hash, err
+}
+
+// saveCharterSent records the hash of the block just sent to a session.
+func (s *state) saveCharterSent(session, hash string) error {
+	_, err := s.db.Exec(`INSERT INTO charter_sent (session_id, hash) VALUES (?,?)
+		ON CONFLICT (session_id) DO UPDATE SET hash=excluded.hash`, session, hash)
+	return err
+}
+
+// clearCharterSent forgets the block of a session, so its next prompt gets the
+// full block again.
+func (s *state) clearCharterSent(session string) error {
+	_, err := s.db.Exec(`DELETE FROM charter_sent WHERE session_id=?`, session)
 	return err
 }
 

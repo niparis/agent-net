@@ -2708,7 +2708,7 @@ The local method `policy` (every turn; a session asks for its own, the command l
 | Harness | Where the text goes |
 |---|---|
 | OpenCode | A system part on every model request of a root session (`context` hook). A subagent's own session gets none. |
-| Claude Code | The `UserPromptSubmit` hook (`agent-net policy-hook`), as `additionalContext`. Every hook answer stays in the transcript, so the full charter block is sent once per session, again when the charter changes (with one line saying so), and again after a compaction. Needs the hook: `agent-net setup --claude-policy-hook`. |
+| Claude Code | The `UserPromptSubmit` hook (`agent-net policy-hook`), as `additionalContext`. Every hook answer stays in the transcript, so the full charter block is sent once per session, again when the charter changes (with one line saying so), and again after a compaction. The daemon keeps the hash of the last block it sent in `daemon.db` (table `charter_sent`), so a daemon restart does not send an unchanged block again. A compaction clears that row, so the block comes again even if the daemon restarts before the next prompt. Needs the hook: `agent-net setup --claude-policy-hook`. |
 | Pi | The system prompt, each turn (`before_agent_start`). The system prompt is built again for each request and does not pile up in the transcript, so the block is part of every one. |
 | Codex | Not applied: the app server takes no text per turn. The charter reaches a Codex session as [owner rules](#owner-rules-reach-every-session) instead. |
 
@@ -2718,7 +2718,7 @@ The Claude Code hook output (one line of JSON on stdout, exit 0), only when the 
 {"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"[agent-net] Your node's charter ..."}}
 ```
 
-**Who is told to merge.** The maturity line in the charter context says how the repo merges, for example `merge and push to the default branch`. Only the Repo lead and the merger get that line. Any other session of a Repo that has a lead gets `hand your branch to your lead, <lead session>, who merges` in its place. This changes what the session is told, not who may merge.
+**Who is told to merge.** The maturity line in the charter context says how the repo merges, for example `merge and push to the default branch`. Only the Repo lead and the merger get that line. Any other session of a Repo that has a lead gets `hand your branch to your lead, <lead session>, who merges` in its place. A lead pin on a session that is archived or replaced counts as no lead: the member gets neither line. This changes what the session is told, not who may merge.
 
 **Charter draft request.** The one-time request to draft empty charter fields from AGENTS.md follows the charter on the turn it is due, on every harness. The gateway asks once per version of AGENTS.md of a repo, agent or team. It keeps the last 8 versions it asked about, so sessions that read different AGENTS.md files (two clones of one repo) do not ask each other again. It asks again only for a version it has not asked about.
 

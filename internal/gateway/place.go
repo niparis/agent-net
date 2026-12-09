@@ -70,7 +70,8 @@ func namesLine(names []string) string {
 // memberLead names the repo lead that a session answers to, or "" when the
 // session is not a member of a repo that has a lead: the lead itself, a merger,
 // the owner, the CTO, a worker, a repo with no lead, and a lead Agent with no
-// pinned session (nothing leads then, so nobody is told to hand work to it).
+// pinned session, or one whose pin is archived or replaced (nothing leads then,
+// so nobody is told to hand work to it).
 func (s *Store) memberLead(session string) (lead, repoName string, err error) {
 	var agent, repo, harness, worker string
 	err = s.db.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,''),harness,worker FROM sessions WHERE id=?`, session).Scan(&agent, &repo, &harness, &worker)
@@ -92,6 +93,14 @@ func (s *Store) memberLead(session string) (lead, repoName string, err error) {
 	}
 	pin, err := agentLeadSessionQ(s.db, top)
 	if err != nil || pin == "" || pin == session {
+		return "", "", err
+	}
+	// A pin on a session that is archived or replaced leads nobody.
+	var gone bool
+	if err = s.db.QueryRow(`SELECT archived_at<>0 OR replaced_by<>'' FROM sessions WHERE id=?`, pin).Scan(&gone); err == sql.ErrNoRows {
+		return "", "", nil
+	}
+	if err != nil || gone {
 		return "", "", err
 	}
 	if repoName, err = repoNameQ(s.db, repo); err != nil {

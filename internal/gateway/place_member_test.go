@@ -109,3 +109,29 @@ func TestMergerKeepsTheMergeLine(t *testing.T) {
 		t.Fatalf("merger context: %q %v", got, err)
 	}
 }
+
+// A lead pin whose session is archived or replaced leads nobody, so the member
+// is not told to hand work to it.
+func TestMemberIgnoresAnArchivedOrReplacedLeadPin(t *testing.T) {
+	t.Parallel()
+	for name, set := range map[string]string{
+		"archived": `UPDATE sessions SET archived_at=1 WHERE id=?`,
+		"replaced": `UPDATE sessions SET replaced_by='s_new' WHERE id=?`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newMemberRig(t)
+			if _, err := r.s.db.Exec(set, r.lead); err != nil {
+				t.Fatal(err)
+			}
+			lead, _, err := r.s.memberLead(r.member)
+			if err != nil || lead != "" {
+				t.Fatalf("memberLead = %q, %v; want none", lead, err)
+			}
+			got, err := r.s.contextText(r.member)
+			if err != nil || strings.Contains(got, "hand your branch to your lead") {
+				t.Fatalf("member context still names a gone lead: %q %v", got, err)
+			}
+		})
+	}
+}

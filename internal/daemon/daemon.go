@@ -816,6 +816,7 @@ func New(cfg Config) (*Daemon, error) {
 		c.Timeout = 0 // the WebSocket lives for hours
 		d.client = c
 	}
+	d.charterSends.st, d.charterSends.logf = st, d.Logf
 	for _, a := range cfg.Adapters {
 		d.adapters[a.Harness()] = a
 	}

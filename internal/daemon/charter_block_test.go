@@ -127,3 +127,50 @@ func TestClaudeCharterDraftAskOncePerAgentsMD(t *testing.T) {
 		now = now.Add(time.Minute)
 	}
 }
+
+// The send state is kept in daemon.db, so a daemon restart (one per release)
+// does not send an unchanged block again. A change and a compaction still do.
+func TestClaudeCharterBlockSurvivesDaemonRestart(t *testing.T) {
+	t.Parallel()
+	g, n, cli, nativeID := claudeCharterSession(t)
+	if got := claudePrompt(t, cli, nativeID, "first"); !strings.Contains(got.Charter, "maturity mature") {
+		t.Fatalf("the first prompt has no charter block:\n%s", got.Charter)
+	}
+	restartClaude(t, n, nativeID)
+	cli = cliClient(t, n)
+	if got := claudePrompt(t, cli, nativeID, "after restart"); strings.Contains(got.Charter, "maturity") {
+		t.Fatalf("the unchanged block was sent again after a restart:\n%s", got.Charter)
+	}
+	if err := g.gw.Store().SetCharter("demo", "maturity", "early", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(time.Hour)
+	n.d.policy.now = func() time.Time { return now }
+	got := claudePrompt(t, cli, nativeID, "after change")
+	if !strings.Contains(got.Charter, "maturity early") || !strings.Contains(got.Charter, protocol.CharterChangedNotice) {
+		t.Fatalf("the changed block was not sent after a restart:\n%s", got.Charter)
+	}
+	restartClaude(t, n, nativeID)
+	cli = cliClient(t, n)
+	cli.mustCall(protocol.MethodCompaction, protocol.CompactionRequest{Harness: "claude", NativeID: nativeID})
+	restartClaude(t, n, nativeID)
+	cli = cliClient(t, n)
+	if got := claudePrompt(t, cli, nativeID, "after compaction and restart"); !strings.Contains(got.Charter, "maturity early") {
+		t.Fatalf("a compaction before a restart did not send the block again:\n%s", got.Charter)
+	}
+}
+
+// restartClaude restarts the daemon, shows the fake adapter's Claude session to
+// the new daemon again and waits until the gateway has it, so a prompt gets
+// its full context.
+func restartClaude(t *testing.T, n *node, nativeID string) {
+	t.Helper()
+	n.d.mu.Lock()
+	info := n.d.sessions[key("claude", nativeID)].info
+	n.d.mu.Unlock()
+	n.restart()
+	n.adapter.setSessions(info)
+	eventually(t, "Claude session registered again", func() bool {
+		return n.adapter.host.SessionID("claude", nativeID) != ""
+	})
+}
