@@ -366,22 +366,6 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 		if err != nil || checkedOut != branchRef {
 			return nil
 		}
-		dirty, err := cleanupHoldsWork(ctx, w.Path)
-		if err != nil {
-			return err
-		}
-		if dirty {
-			if d.log != nil && (w.DirtyLoggedAt.IsZero() || now.Sub(w.DirtyLoggedAt) >= 24*time.Hour) {
-				d.Logf("worker.worktree_cleanup path=%q dirty=true", w.Path)
-				if d.st != nil {
-					_, err = d.st.db.Exec(`UPDATE cleanup_worktrees SET dirty_logged_at=? WHERE worker_id=? AND ended_at=?`, now.UnixNano(), w.ID, w.EndedAt.UnixNano())
-					if err != nil {
-						return err
-					}
-				}
-			}
-			return nil
-		}
 	}
 
 	refs, err := gitOut(ctx, w.Project, "for-each-ref", "--format=%(refname)", "refs/heads/", "refs/remotes/")
@@ -405,6 +389,30 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 	head, err := gitOut(ctx, w.Project, "rev-parse", "--verify", branchRef+"^{commit}")
 	if err != nil {
 		return err
+	}
+	if !missing {
+		// A clean hand-back leaves its untracked files in the worktree when the
+		// branch head is the head the change recorded. They are not work that
+		// needs saving, so they do not keep a merged worktree for ever. A
+		// tracked change always holds it, and so does an untracked file after
+		// the branch moved past the recorded head.
+		untrackedIsWork := !(head == w.ChangeHead && (w.ChangeState == protocol.ChangeMerged || w.ChangeState == protocol.ChangeDone))
+		dirty, err := cleanupHoldsWork(ctx, w.Path, untrackedIsWork)
+		if err != nil {
+			return err
+		}
+		if dirty {
+			if d.log != nil && (w.DirtyLoggedAt.IsZero() || now.Sub(w.DirtyLoggedAt) >= 24*time.Hour) {
+				d.Logf("worker.worktree_cleanup path=%q dirty=true", w.Path)
+				if d.st != nil {
+					_, err = d.st.db.Exec(`UPDATE cleanup_worktrees SET dirty_logged_at=? WHERE worker_id=? AND ended_at=?`, now.UnixNano(), w.ID, w.EndedAt.UnixNano())
+					if err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}
 	}
 	if w.RetainHead != "" && head != w.RetainHead {
 		return nil
@@ -627,15 +635,18 @@ func cleanupOnAny(ctx context.Context, project, commit string, refs []string) bo
 }
 
 // cleanupHoldsWork reports whether a worktree has work that exists nowhere
-// else: a tracked change, or an untracked file the worker-end commit would have
-// saved. Untracked files that commit leaves out on purpose (the empty files the
-// OS sandbox mounts, the runtime files a harness keeps in its folder, compiled
-// binaries, files over 5 MB) are not work, and they must not keep a finished
-// worker's folder for ever.
-func cleanupHoldsWork(ctx context.Context, dir string) (bool, error) {
+// else: a tracked change, or, when untrackedIsWork is set, an untracked file
+// the worker-end commit would have saved. Untracked files that commit leaves
+// out on purpose (the empty files the OS sandbox mounts, the runtime files a
+// harness keeps in its folder, compiled binaries, files over 5 MB) are not
+// work, and they must not keep a finished worker's folder for ever.
+func cleanupHoldsWork(ctx context.Context, dir string, untrackedIsWork bool) (bool, error) {
 	tracked, err := gitOut(ctx, dir, "status", "--porcelain=v1", "--untracked-files=no")
 	if err != nil || tracked != "" {
 		return tracked != "", err
+	}
+	if !untrackedIsWork {
+		return false, nil
 	}
 	others, err := gitOut(ctx, dir, "ls-files", "-z", "--others", "--exclude-standard")
 	if err != nil {

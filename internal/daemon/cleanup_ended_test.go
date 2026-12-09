@@ -124,6 +124,20 @@ func TestCleanupChangeMergedOnRemoteOnly(t *testing.T) {
 	}
 }
 
+// Untracked files that a clean hand-back left behind do not keep a merged
+// worktree for ever: the branch head is the head the change recorded, so the
+// work is on the default branch and the files go with the folder.
+func TestCleanupMergedChangeRemovesHandbackUntrackedFiles(t *testing.T) {
+	f := newEndedFixture(t)
+	dir := f.endWorker("w_uid", "claude")
+	head := cleanupCommit(t, dir, "change", "change")
+	merged := f.pullRequestMerge("agent-net/w_uid", false)
+	writeFile(t, dir, "sprite.uid", []byte("uid://c0ffee\n"))
+	f.changes["agent-net/w_uid"] = []protocol.ChangeView{endedChange("ch_1", protocol.ChangeMerged, merged, head, time.Now())}
+	f.clean()
+	cleanupGone(t, dir, "agent-net/w_uid", f.repo)
+}
+
 // A merged change says nothing about commits the worker added after the merge.
 func TestCleanupMergedChangeKeepsLaterCommits(t *testing.T) {
 	f := newEndedFixture(t)

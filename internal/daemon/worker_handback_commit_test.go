@@ -83,6 +83,39 @@ func TestCompleteHandbackCommitsLeftoverChanges(t *testing.T) {
 	}
 }
 
+// A worker that committed its work and named that head at hand-back keeps the
+// branch head its change records. Godot writes a .uid next to every resource,
+// and the worker leaves them untracked: they stay in the worktree instead of
+// moving the branch past the head the worker handed back.
+func TestCompleteHandbackNamedHeadKeepsBranchHead(t *testing.T) {
+	c, repo := handbackCommitNode(t)
+	base := gitOutT(t, repo, "rev-parse", "HEAD")
+	res := c.mustStart(t, protocol.WorkerStartRequest{Model: "sonnet", Project: "shop", Harness: "claude", Title: "Add the sprite",
+		Task: "FAKE:edit FAKE:uid FAKE:namedhead FAKE:handback", Isolation: protocol.IsolationWorktree})
+	n := c.waitNotice(t, 1)[0]
+	// Wait for the end-of-worker commit, so a daemon WIP commit on top of the
+	// hand-back is seen here and not after the test.
+	eventually(t, "the worker ends", func() bool {
+		return strings.Contains(strings.Join(c.logs.lines(), "\n"), "worker.stopped worker="+workerIDOf(res))
+	})
+	if got := gitOutT(t, repo, "rev-list", "--count", base+".."+res.Branch); got != "1" {
+		t.Fatalf("commits on the worker branch: %s\n%s", got, gitOutT(t, repo, "log", "--format=%s", base+".."+res.Branch))
+	}
+	if subject := gitOutT(t, repo, "log", "-1", "--format=%s", res.Branch); subject != "work" {
+		t.Fatalf("the branch head is not the worker's commit: %q", subject)
+	}
+	if _, err := os.Stat(filepath.Join(res.Worktree, "sprite.uid")); err != nil {
+		t.Errorf("the untracked file was removed: %v", err)
+	}
+	head := gitOutT(t, repo, "rev-parse", "--short", res.Branch)
+	if want := "head: " + head; !strings.Contains(n.Body, want) {
+		t.Errorf("notice lacks %q:\n%s", want, n.Body)
+	}
+	if strings.Contains(n.Body, "the daemon committed your leftover changes") {
+		t.Errorf("the daemon committed the untracked files:\n%s", n.Body)
+	}
+}
+
 func TestCompleteHandbackWithNothingToCommit(t *testing.T) {
 	c, repo := handbackCommitNode(t)
 	base := gitOutT(t, repo, "rev-parse", "HEAD")

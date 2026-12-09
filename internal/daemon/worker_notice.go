@@ -597,11 +597,18 @@ func (d *Daemon) commitAtHandback(w *worker, req protocol.WorkerHandbackRequest)
 	}
 	d.wmu.Lock()
 	subject := strings.TrimSpace(strings.SplitN(w.title, "\n", 2)[0])
+	dir, base := w.worktree, w.base
 	d.wmu.Unlock()
 	if subject == "" {
 		subject = strings.TrimSpace(strings.SplitN(req.Report, "\n", 2)[0])
 	}
-	result := d.saveWorkerChanges(w, subject, "handback", !complete)
+	// A complete hand-back that names the head it committed records that head,
+	// so the daemon must not put a commit of untracked files on top of it.
+	// Godot writes a .uid next to every resource, and such files stay in the
+	// worktree. Tracked changes are still saved, because nothing written by
+	// hand may be lost.
+	keepUntracked := complete && dir != "" && handbackNamesHead(context.Background(), dir, base, req.Report)
+	result := d.saveWorkerChanges(w, subject, "handback", !complete, keepUntracked)
 	if !complete {
 		return ""
 	}
