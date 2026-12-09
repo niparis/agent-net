@@ -87,7 +87,7 @@ func TestNodeContextStatesRulesAndTheDeployTargetsRule(t *testing.T) {
 			{Name: "homelab", Kind: "component", Charter: Charter{Maturity: "growing - deploys matter."}},
 			{Name: "shop", Kind: "component", Charter: Charter{Maturity: "critical - money."}},
 		},
-		Edges: []Edge{{From: "homelab", To: "shop", Kind: "deploys", Rule: "normal"}},
+		Edges: []Edge{{From: "homelab", To: "shop", Kind: "deploys", Rule: "normal"}, {From: "shop", To: "homelab", Kind: "depends"}},
 	}
 	got := NodeContext(g, "homelab")
 	for _, want := range []string{

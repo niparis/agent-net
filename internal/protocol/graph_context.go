@@ -64,6 +64,16 @@ func nodeNamed(g Graph, name string) *Node {
 	return nil
 }
 
+// hasConsumers tells whether some other node depends on this one.
+func hasConsumers(g Graph, name string) bool {
+	for _, e := range g.Edges {
+		if e.Kind == "depends" && e.To == name && e.From != name {
+			return true
+		}
+	}
+	return false
+}
+
 // NodeContext is the short text a session of the node gets every turn. It is
 // empty when the node is unknown or has no charter.
 func NodeContext(g Graph, name string) string {
@@ -117,7 +127,10 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 	d := NodeDefaultsWithSettings(node.Charter.Maturity, node.Settings, snap, node.Name)
 	if rules := d.RulesTextFor(memberOf); rules != "" {
 		b.WriteString(rules + "\n")
-		b.WriteString(d.ConsumerText() + "\n")
+		// The consumer rule is about nodes that depend on this one.
+		if hasConsumers(g, name) {
+			b.WriteString(d.ConsumerText() + "\n")
+		}
 	}
 	// Only the edges that matter to this node: what it depends on, what
 	// depends on it, and what it deploys.

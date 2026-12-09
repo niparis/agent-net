@@ -69,7 +69,18 @@ func NeighborCharters(g Graph, name string) string {
 			}
 			return s
 		}
-		line := fmt.Sprintf("%s: accepts %s; refuses %s; ask it for those", short(c.name, 40), short(n.Charter.Accepts, NeighborFieldChars), short(n.Charter.Refuses, NeighborFieldChars))
+		// Show only the fields that have text; a peer with neither is left out.
+		var fields []string
+		if accepts := short(n.Charter.Accepts, NeighborFieldChars); accepts != "" {
+			fields = append(fields, "accepts "+accepts)
+		}
+		if refuses := short(n.Charter.Refuses, NeighborFieldChars); refuses != "" {
+			fields = append(fields, "refuses "+refuses)
+		}
+		if len(fields) == 0 {
+			continue
+		}
+		line := fmt.Sprintf("%s: %s; ask it for those", short(c.name, 40), strings.Join(fields, "; "))
 		if len(strings.Join(append(lines, line), "\n")) > 1500 {
 			break
 		}
