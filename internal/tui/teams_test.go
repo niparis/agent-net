@@ -385,34 +385,24 @@ func TestTeamModeKeyWritesAndUndoes(t *testing.T) {
 	}
 }
 
-// o sends the questions of the team's members to its lead, and u puts the
-// owner back. The Teams view says where the questions go.
-func TestTeamAsksToKeyWritesAndUndoes(t *testing.T) {
+// A team is a label with no lead (decision 0205). The Teams screen offers no
+// lead picker and no "questions go to the lead" switch, and l and o write
+// nothing.
+func TestTeamsScreenOffersNoTeamLead(t *testing.T) {
 	m, src := teamModel(120, 34)
 	m = keys(m, "T")
-	if view := ansi.Strip(m.testView()); !strings.Contains(view, "questions for the owner go to: the owner") {
-		t.Fatalf("Teams view:\n%s", view)
+	view := ansi.Strip(m.testView())
+	if strings.Contains(view, "questions for the owner go to") || strings.Contains(view, "team lead") {
+		t.Fatalf("Teams view still offers a team lead:\n%s", view)
 	}
-	m, cmd := press(m, tea.KeyPressMsg{Text: "o", Code: 'o'})
-	if cmd == nil {
-		t.Fatal("o gave no command")
-	}
-	m, _ = press2(m, cmd())
-	q := src.teamWrites[0]
-	if q.Action != "asks_to" || q.ID != "alpha" || q.AsksTo != protocol.AsksToLead {
-		t.Fatalf("asks_to request %+v", q)
-	}
-	if !strings.Contains(m.notice.text, "Questions of team Alpha now go to the lead.") || !strings.Contains(m.notice.text, "u undoes it") {
-		t.Fatalf("result line %+v", m.notice)
-	}
-	m, cmd = press(m, tea.KeyPressMsg{Text: "u", Code: 'u'})
-	if cmd == nil {
-		t.Fatal("u gave no command")
-	}
-	m, _ = press2(m, cmd())
-	q = src.teamWrites[1]
-	if q.Action != "asks_to" || q.ID != "alpha" || q.AsksTo != protocol.AsksToOwner {
-		t.Fatalf("undo request %+v", q)
+	for _, k := range []string{"l", "o"} {
+		next, cmd := press(m, tea.KeyPressMsg{Text: k, Code: rune(k[0])})
+		if cmd != nil {
+			cmd()
+		}
+		if next.mode == modeLeadPicker || len(src.teamWrites) != 0 {
+			t.Fatalf("%s still acts on a team lead: mode %v writes %+v", k, next.mode, src.teamWrites)
+		}
 	}
 }
 

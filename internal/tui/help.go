@@ -44,7 +44,6 @@ func (m Model) hints() []hint {
 			bindingHint(contextTeams, "edit purpose"),
 			bindingHint(contextTeams, "archive team"),
 			bindingHint(contextTeams, "member"),
-			bindingHint(contextTeams, "lead"),
 			bindingHint(contextTeams, "back"),
 			bindingHint(contextTeams, "help"),
 		}
@@ -343,12 +342,12 @@ func (m Model) helpSectionContent(section helpSection, w int) []string {
 	}
 	if section.title == "Sessions" {
 		out = append(out, m.helpRow("◐", "runs in the background: no terminal is attached", w)...)
-		out = append(out, m.helpRow("★", "repo or team lead; dim when no lead session is live", w)...)
+		out = append(out, m.helpRow("★", "repo lead; dim when no lead session is live", w)...)
 	}
 	if section.title == "Graph" {
 		out = append(out, "")
 		out = append(out, m.helpRow("live state", "needs you: highlighted; busy: bright; idle: normal; offline: dim", w)...)
-		out = append(out, m.helpRow("★", "team lead; each box lists the team members", w)...)
+		out = append(out, m.helpRow("★", "the team's owner, a label that leads nobody; each box lists the team members", w)...)
 		out = append(out, m.helpRow("dormant", "no online session or activity in 30 days, archived, or a temporary name", w)...)
 		out = append(out, mapLegendLines(w)...)
 	}

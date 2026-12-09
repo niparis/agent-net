@@ -369,7 +369,11 @@ func TestLoopWakesAnOfflineSessionThroughTheWakePath(t *testing.T) {
 				t.Fatal(err)
 			}
 			p.g.loopTick(context.Background())
-			p.expectNoWake(t)
+			// A wake comes only from a tick message. No message means no wake,
+			// with no timing guess.
+			if m := loopMessages(t, p.s); len(m) != 0 {
+				t.Fatalf("the first tick sent %+v before the loop was due", m)
+			}
 			c.advance(loopEvery + time.Minute)
 			p.g.loopTick(context.Background())
 			w := p.expectWake(t, id)

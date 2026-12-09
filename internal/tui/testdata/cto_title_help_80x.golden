@@ -41,7 +41,7 @@
                          in Idle
   d                      show or hide the selected session details
   ◐                      runs in the background: no terminal is attached
-  ★                      repo or team lead; dim when no lead session is live
+  ★                      repo lead; dim when no lead session is live
 
  Graph
   d                      show or hide dormant nodes
@@ -89,7 +89,8 @@
 
   live state             needs you: highlighted; busy: bright; idle: normal;
                          offline: dim
-  ★                      team lead; each box lists the team members
+  ★                      the team's owner, a label that leads nobody; each box
+                         lists the team members
   dormant                no online session or activity in 30 days, archived, or
                          a temporary name
 Legend ─────────────────────────────────────────────────────────────────────────
@@ -245,11 +246,8 @@ Legend ────────────────────────�
   p                      change the team's purpose
   a                      archive a team with no members
   space                  add or remove the selected repo or agent
-  l                      choose or clear the team lead
   m                      move the team to the next authority mode: absolute,
                          charter first, negotiate
-  o                      send the questions of the team's members to its lead,
-                         or back to the owner
   h                      change what the owner holds back from the team
   H                      change what the owner holds back from the selected repo
   u                      put back the last mode or held back change

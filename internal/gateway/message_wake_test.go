@@ -196,11 +196,16 @@ func (p *wakeProbe) expectWake(t *testing.T, session string) map[string]string {
 			t.Fatalf("woke %q, want %q", w["session_id"], session)
 		}
 		return w
-	case <-time.After(2 * time.Second):
+	// The wait ends at the wake. The ceiling is wide because a full -race run
+	// can be slow to schedule the wake goroutine (the old 2 s failed in CI).
+	case <-time.After(wakeWaitMax):
 		t.Fatal("no wake request")
 	}
 	return nil
 }
+
+// wakeWaitMax is the most expectWake waits for a wake that must come.
+const wakeWaitMax = 10 * time.Second
 
 func (p *wakeProbe) expectNoWake(t *testing.T) {
 	t.Helper()
