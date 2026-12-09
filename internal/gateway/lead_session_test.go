@@ -268,6 +268,85 @@ func TestFirstSessionPinsTheLeadAgent(t *testing.T) {
 	}
 }
 
+// A lead session that was archived while offline takes its place back when
+// the same conversation registers again. This is how Agent gemini was left
+// with a live session and no lead: its temporary folder made the auto archive
+// take the offline session at once, and the resume did not keep the lead.
+func TestResumedArchivedLeadSessionTakesItsPlace(t *testing.T) {
+	t.Parallel()
+	s := teamStore(t)
+	live := agentSession(t, s, "demo", "gemini")
+	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id='gemini' WHERE id='demo'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.keepLeadOfSessionTx(s.db, live); err != nil {
+		t.Fatal(err)
+	}
+	if got := agentLeadSession(t, s, "gemini"); got != live {
+		t.Fatalf("lead_session=%q, want the session %q", got, live)
+	}
+	var node string
+	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, live).Scan(&node); err != nil {
+		t.Fatal(err)
+	}
+	// A session in a temporary folder is archived at once when it is offline.
+	if _, err := s.db.Exec(`UPDATE sessions SET cwd='/tmp/gemini' WHERE id=?`, live); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSessionOffline(node, live); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AutoArchiveSessions(); err != nil {
+		t.Fatal(err)
+	}
+	if got := agentLeadSession(t, s, "gemini"); got != "" {
+		t.Fatalf("the archived session is still pinned: %q", got)
+	}
+	back, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "writes-gemini-demo",
+		Cwd: "/tmp/gemini", Repo: protocol.RepoInfo{Root: "/w/demo", Project: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back != live {
+		t.Fatalf("the resume made session %q, want %q", back, live)
+	}
+	if got := agentLeadSession(t, s, "gemini"); got != live {
+		t.Fatalf("lead_session=%q after the resume, want %q", got, live)
+	}
+}
+
+// A short restart of the only session of a lead Agent leaves the lead where it
+// was: the session goes offline and comes back, and the pin is still its own.
+func TestShortRestartOfTheOnlyLeadSessionKeepsTheLead(t *testing.T) {
+	t.Parallel()
+	s := teamStore(t)
+	live := agentSession(t, s, "demo", "gemini")
+	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id='gemini' WHERE id='demo'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.keepLeadOfSessionTx(s.db, live); err != nil {
+		t.Fatal(err)
+	}
+	var node string
+	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, live).Scan(&node); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSessionOffline(node, live); err != nil {
+		t.Fatal(err)
+	}
+	if got := agentLeadSession(t, s, "gemini"); got != live {
+		t.Fatalf("the offline session lost the lead: %q", got)
+	}
+	back, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "writes-gemini-demo",
+		Repo: protocol.RepoInfo{Root: "/w/demo", Project: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := agentLeadSession(t, s, "gemini"); back != live || got != live {
+		t.Fatalf("after the restart session=%q lead_session=%q, want %q for both", back, got, live)
+	}
+}
+
 // Archiving the pinned session hands the lead to the live session left, in
 // the same transaction (decision 0193 I1).
 func TestArchivingThePinnedLeadSessionPicksTheNext(t *testing.T) {

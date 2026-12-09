@@ -88,6 +88,9 @@ type Store struct {
 	// logf writes a structured log line; the gateway sets it. Never pass a
 	// message body to it.
 	logf func(event string, kv ...any)
+	// treeLog keeps the last tree.violation text per cause, so the minute
+	// self-check logs an unchanged cause once.
+	treeLog seenLog
 
 	// path is the gateway.db file, for the size before and after a vacuum.
 	path string
@@ -757,6 +760,13 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 	}
 	if online == 1 && !knownOnline && in.Worker == nil {
 		if err := s.takeGoneLeadTx(q, id); err != nil {
+			return "", false, err
+		}
+		// A session that was archived while offline comes back with its
+		// archive cleared; its Agent may have lost the pin then. Keep I1 for
+		// the Agent it holds now, so the resumed session leads again. A short
+		// restart of the only session finds its own pin still in place.
+		if err := s.keepLeadOfSessionTx(q, id); err != nil {
 			return "", false, err
 		}
 	}

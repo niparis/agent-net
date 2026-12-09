@@ -77,6 +77,63 @@ func TestTreeSelfCheck(t *testing.T) {
 	}
 }
 
+// A cause that stays is logged once, and again only after it clears and
+// comes back: the minute pass must not fill the log with the same line.
+func TestTreeCheckLogsOneCauseOnce(t *testing.T) {
+	t.Parallel()
+	r := newTreeRig(t)
+	var logs []string
+	r.s.logf = func(event string, kv ...any) { logs = append(logs, formatLine(r.s.now(), event, kv...)) }
+	lead := r.start("shop-lead", "shop")
+	clear := func() {
+		t.Helper()
+		if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=NULL WHERE id='shop'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restore := func() {
+		t.Helper()
+		if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=? WHERE id='shop'`, lead); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func() int {
+		n := 0
+		for _, line := range logs {
+			if strings.Contains(line, "event=tree.violation rule=I1 agent=shop") {
+				n++
+			}
+		}
+		return n
+	}
+	clear()
+	for i := 0; i < 3; i++ {
+		if _, err := r.s.checkTree(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := count(); got != 1 {
+		t.Fatalf("three passes logged the cause %d times, want once:\n%s", got, strings.Join(logs, "\n"))
+	}
+	restore()
+	if _, err := r.s.checkTree(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.checkTree(); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got != 1 {
+		t.Fatalf("the cleared cause logged again: %d lines", got)
+	}
+	clear()
+	if _, err := r.s.checkTree(); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got != 2 {
+		t.Fatalf("the returned cause logged %d times, want twice in all", got)
+	}
+}
+
 // BenchmarkTreeCheck times one pass of the four queries: on the part 1
 // fixture (the scrubbed live gateway of 2026-11-26) and on a store of 1,000
 // sessions.

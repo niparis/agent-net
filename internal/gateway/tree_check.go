@@ -120,8 +120,9 @@ func (s *Store) treeViolations(now time.Time) ([]treeViolation, error) {
 	return out, nil
 }
 
-// checkTree is one pass of the self-check. Each violation is logged with
-// event=tree.violation (decision 0196: no Desk item).
+// checkTree is one pass of the self-check. Each cause is logged with
+// event=tree.violation when it appears or its text changes, and once per
+// cause while it lasts (decision 0196: no Desk item).
 func (s *Store) checkTree() ([]treeViolation, error) {
 	found, err := s.treeViolations(s.now())
 	if err != nil {
@@ -134,8 +135,11 @@ func (s *Store) checkTree() ([]treeViolation, error) {
 			continue
 		}
 		seen[ref] = true
-		s.logf("tree.violation", "rule", v.rule, v.kind, v.id, "text", v.text)
+		if s.treeLog.line(ref, v.text) {
+			s.logf("tree.violation", "rule", v.rule, v.kind, v.id, "text", v.text)
+		}
 	}
+	s.treeLog.keep(seen)
 	return found, nil
 }
 
