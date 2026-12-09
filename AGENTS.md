@@ -13,7 +13,7 @@ go vet ./...
 scripts/test-changed.sh
 ```
 
-- **Run `scripts/test-changed.sh` before you hand back, and nothing wider.** It runs only the tests your diff needs. Never run a whole package, a `-race` run, a repeat or load run, or the full suite: the merge queue's CI is the single test gate ([decision 0164](docs/decisions/0164-test-pipeline.md)). List what the script ran in your hand-back.
+- **Run `scripts/test-changed.sh` before you hand back, and nothing wider.** It runs only the tests your diff needs. Never run a whole package, a `-race` run, a repeat or load run, or the full suite: the merge queue's CI is the single test gate ([decision 0164](docs/decisions/0164-merge-queue-is-the-single-test-gate.md)). List what the script ran in your hand-back.
 - **Guidance text** changed: run `go test ./internal/guidance ./internal/agentfiles` with `-update`. **Tool, guidance or catalog text** changed: run `go generate ./internal/daemon/ctoskill ./internal/featuremap`.
 - **A plugin or tool name** changed: run `plugins/claude/test-agent-net-workers.sh` and `plugins/pi/typecheck.sh`.
 - **Entering or opening sessions** changed (`internal/daemon/enter.go`, `herdr*.go`, the TUI's enter path): keep [decision 0046](docs/decisions/0046-open-sessions-in-herdr.md), never fall back to `ssh` while a local herdr exists, and run `internal/daemon/enter_herdr_test.go`.
