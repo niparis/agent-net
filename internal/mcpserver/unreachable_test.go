@@ -75,7 +75,7 @@ func TestDaemonLogsOneLineWhenItCannotConnect(t *testing.T) {
 // A refused hello is not "not reachable": the refusal reaches the caller, and
 // the log says why the session could not start.
 func TestDaemonLogsARefusedHelloAndReturnsTheRefusal(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "d.sock")
+	socket := testsock.Path(t, "d.sock")
 	refuseHellos(t, socket, "peer check failed: test refusal")
 	var logs logLines
 	d := NewDaemon(socket, map[string]any{"client": "mcp", "harness": "codex"})

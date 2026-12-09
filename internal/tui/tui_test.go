@@ -27,6 +27,9 @@ import (
 var update = flag.Bool("update", false, "rewrite the golden files")
 
 func TestMain(m *testing.M) {
+	// The screen shows times in the local zone; the goldens hold UTC, so a
+	// run on a machine in another zone renders the same frames.
+	time.Local = time.UTC
 	// Plain text in tests: the golden files hold no colour codes.
 	setTestColorProfile(termenv.Ascii)
 	initScreenColors()

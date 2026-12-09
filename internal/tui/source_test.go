@@ -189,7 +189,7 @@ func TestDaemonSourceSaysItIsACLIClient(t *testing.T) {
 }
 
 func TestDaemonSourceDaemonNotRunning(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "none.sock")
+	path := testsock.Path(t, "none.sock")
 	src := NewDaemonSource(path)
 	_, err := src.Snapshot(context.Background())
 	if !errors.Is(err, ErrDaemonDown) || ClassifyError(err) != ProblemDaemon || !strings.Contains(err.Error(), path) {

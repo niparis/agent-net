@@ -334,12 +334,7 @@ type nodeOpts struct {
 
 func shortDir(t *testing.T) string {
 	testsock.Skip(t)
-	d, err := os.MkdirTemp("", "s")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(d) })
-	return d
+	return testsock.Dir(t)
 }
 
 // isolateDaemonCaches keeps a test daemon away from the real Go and uv caches.
