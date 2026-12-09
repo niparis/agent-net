@@ -30,7 +30,7 @@ var ctoConcreteTools = func() map[string]ctoToolDef {
 	for _, name := range []string{"repo_archive", "agent_tombstone"} {
 		add(name, "Deactivate a typed identity; owner approval, or his words in owner_words.", map[string]ctoField{"ref": {typ: "graph_ref"}})
 	}
-	add("lead_set", "Set a Repo or Team lead, or grant an Agent lead level; omit lead to clear.", map[string]ctoField{"ref": {typ: "graph_ref"}, "lead": {typ: "graph_ref"}})
+	add("lead_set", "Set a Repo's lead Agent; omit lead to clear.", map[string]ctoField{"ref": {typ: "graph_ref"}, "lead": {typ: "graph_ref"}})
 	// graph_change carries over in to and the note in value, so the CTO schema
 	// gains no fields; the daemon maps them to over and note.
 	scope := map[string]ctoField{"node": s("Agent that holds the scope."), "kind": en("Scope kind.", protocol.ScopeKinds...), "to": s("Over: all, team:<name>, repo:<name> or agent:<name>."), "value": s("Note, shown only.")}

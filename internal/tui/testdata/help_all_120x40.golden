@@ -32,7 +32,7 @@ Keys · all screens ────────────────────
   p                      pin or unpin the selected session so it stays visible in Idle
   d                      show or hide the selected session details
   ◐                      runs in the background: no terminal is attached
-  ★                      repo or team lead; dim when no lead session is live
+  ★                      repo lead; dim when no lead session is live
 
  Graph
   more below

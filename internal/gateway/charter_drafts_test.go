@@ -234,90 +234,23 @@ func TestCharterDraftSupersededWhenFieldGetsAValue(t *testing.T) {
 	}
 }
 
-func TestTeamLeadDraftsTeamCharterFromMembers(t *testing.T) {
-	t.Parallel()
-	s := teamStore(t)
-	owner := protocol.GraphRef{Kind: "agent", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &owner})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &protocol.GraphRef{Kind: "repo", ID: "other"}})
-	lead, member := draftSession(t, s, "demo"), draftSession(t, s, "other")
-	// Members have no charter yet, so there is nothing to draft from.
-	if text := mustAsk(t, s, lead, "h1"); strings.Contains(text, "team") {
-		t.Fatalf("team asked with empty members:\n%s", text)
-	}
-	if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "repo", Node: "other", Attr: "purpose", Value: "Other repo"}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "repo", Node: "other", Attr: "refuses", Value: "No prod writes"}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	text := mustAsk(t, s, lead, "h1")
-	for _, want := range []string{"team Alpha", "agent_charter_draft", "purpose", "refuses", "other"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("team request lacks %q:\n%s", want, text)
-		}
-	}
-	if again := mustAsk(t, s, lead, "h1"); strings.Contains(again, "team") {
-		t.Fatalf("team asked twice:\n%s", again)
-	}
-	// A member session is never asked about the team.
-	if text := mustAsk(t, s, member, ""); text != "" {
-		t.Fatalf("member asked: %s", text)
-	}
-	if _, err := s.SubmitCharterDraft(member, protocol.CharterDraftRequest{Level: "team", Attr: "purpose", Value: "x"}, ""); err == nil {
-		t.Fatal("a member drafted for the team")
-	}
-	res, err := s.SubmitCharterDraft(lead, protocol.CharterDraftRequest{Level: "team", Attr: "purpose", Value: "Keep the demo repos working"}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	refuses, err := s.SubmitCharterDraft(lead, protocol.CharterDraftRequest{Level: "team", Attr: "refuses", Value: "No prod writes"}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c, _ := s.EffectiveCharter("", "", "alpha"); c.Purpose != "" {
-		t.Fatalf("team draft took effect: %+v", c)
-	}
-	if err = s.DecideCharterDraft(res.ID, "accept", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.DecideCharterDraft(refuses.ID, "accept", "cto"); err != nil {
-		t.Fatal(err)
-	}
-	c, err := s.EffectiveCharter("", "", "alpha")
-	if err != nil || c.Purpose != "Keep the demo repos working" || !strings.Contains(c.Refuses, "No prod writes") {
-		t.Fatalf("team charter: %+v %v", c, err)
-	}
-	if (*c.Sources)["purpose"][0].Level != "team" || (*c.Sources)["purpose"][0].Scope != "alpha" {
-		t.Fatalf("sources: %+v", *c.Sources)
-	}
-}
-
-// A team's charter request says "You lead team". The merger of the lead's
-// project shares the lead's agent, so it must not get that request.
-func TestTeamRequestNeverGoesToTheMerger(t *testing.T) {
+// A team is a label with no lead (decision 0205): the owner agent of the team
+// is never asked to draft its charter, and a team draft is refused.
+func TestNobodyDraftsATeamCharter(t *testing.T) {
 	t.Parallel()
 	s := teamStore(t)
 	owner := protocol.GraphRef{Kind: "agent", ID: "demo"}
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &owner})
 	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &protocol.GraphRef{Kind: "repo", ID: "other"}})
 	if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "repo", Node: "other", Attr: "purpose", Value: "Other repo"}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "repo", Node: "other", Attr: "refuses", Value: "No prod writes"}, "owner", false); err != nil {
 		t.Fatal(err)
 	}
 	lead := draftSession(t, s, "demo")
-	var node string
-	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, lead).Scan(&node); err != nil {
-		t.Fatal(err)
+	if text := mustAsk(t, s, lead, "h1"); strings.Contains(text, "team") {
+		t.Fatalf("the team's owner was asked to draft:\n%s", text)
 	}
-	merger := mergerOfLead(t, s, node, lead, "merger")
-	if got := mustAsk(t, s, merger, "h1"); strings.Contains(got, "You lead team") {
-		t.Fatalf("the merger was asked for the team charter:\n%s", got)
-	}
-	if got := mustAsk(t, s, lead, "h1"); !strings.Contains(got, "You lead team Alpha") {
-		t.Fatalf("the lead was not asked for the team charter:\n%s", got)
+	if _, err := s.SubmitCharterDraft(lead, protocol.CharterDraftRequest{Level: "team", Attr: "purpose", Value: "x"}, ""); err == nil {
+		t.Fatal("a team draft was accepted")
 	}
 }
 

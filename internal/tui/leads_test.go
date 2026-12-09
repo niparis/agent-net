@@ -72,25 +72,6 @@ func TestStartMaxPromptKeys(t *testing.T) {
 	}
 }
 
-func TestTeamLeadPicker(t *testing.T) {
-	m, base := workerModel(120, 34)
-	src := &leadTestSource{fakeSource: base}
-	m.src = src
-	team := protocol.GraphRef{Kind: "team", ID: "team1"}
-	agent := protocol.GraphRef{Kind: "agent", ID: "agent1"}
-	m.mp.full = protocol.GraphView{Nodes: []protocol.Node{{Name: "A", Ref: &agent}}, Edges: []protocol.Edge{{Kind: "member_of", FromRef: &agent, ToRef: &team}}}
-	m = m.startLeadPicker(team, "Team")
-	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyDown})
-	_, cmd := press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if cmd == nil {
-		t.Fatal("selection did not save")
-	}
-	cmd()
-	if src.lead.Lead == nil || *src.lead.Lead != agent || src.lead.Ref != team {
-		t.Fatalf("wrong lead: %+v", src.lead)
-	}
-}
-
 type leadTestSource struct {
 	*fakeSource
 	lead protocol.LeadSetRequest

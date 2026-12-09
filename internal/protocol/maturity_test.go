@@ -64,7 +64,7 @@ func TestMaturityDefaultsOverrides(t *testing.T) {
 
 func TestMaturityRulesText(t *testing.T) {
 	got := DefaultsForMaturity("mature").RulesText()
-	want := "maturity mature: run the suite and add tests for new behavior; merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your repo lead or team lead approves in a message from them; ask before deploying"
+	want := "maturity mature: run the suite and add tests for new behavior; merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your lead approves in a message from them; ask before deploying"
 	if got != want {
 		t.Fatalf("rules text:\n got %q\nwant %q", got, want)
 	}

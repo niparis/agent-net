@@ -334,9 +334,7 @@ These open over any tab. Each has its own keys.
 | p | change the team's purpose |
 | a | archive a team with no members |
 | space | add or remove the selected repo or agent |
-| l | choose or clear the team lead |
 | m | move the team to the next authority mode: absolute, charter first, negotiate |
-| o | send the questions of the team's members to its lead, or back to the owner |
 | h | change what the owner holds back from the team |
 | H | change what the owner holds back from the selected repo |
 | u | put back the last mode or held back change |
@@ -375,7 +373,7 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `agent_mcp_servers_find` | agent, worker, cto | List the shared MCP servers, their health and tools, and whether you may use them. Read-only. | - |
 | `agent_mcp_test` | agent | Test that a shared MCP server answers. Does not change it. | - |
 | `agent_message_get` | bot | Read one message's full body, delivery state and outcome. Long bodies come in chunks: follow next_body_cursor until it is absent. Attachments are in files: pass file to read one as text, then follow next_file_cursor. A binary file gives name, size and type only. | - |
-| `agent_message_handoff` | agent | Hand a request you received as a team or repo lead to a member. The member gets the original message with the original sender kept, answers the asker directly, and you get a copy of the reply. Use it when the request is the member's to answer; otherwise answer it yourself with agent_message_reply. | - |
+| `agent_message_handoff` | agent | Hand a request you received as a repo lead to a member. The member gets the original message with the original sender kept, answers the asker directly, and you get a copy of the reply. Use it when the request is the member's to answer; otherwise answer it yourself with agent_message_reply. | - |
 | `agent_message_reply` | agent, worker, cto, bot | Reply to a message you received, with an outcome on requests: accept, reject (reason), redirect (reason, redirect_to), escalate (recommendation). ack: true closes a request with no answer; progress: true leaves it open. | - |
 | `agent_message_send` | agent, worker, cto, bot | Send to one session, or as the CTO to_set for a group. to also takes the role address chief or cto. urgent goes first, even mid-turn, and still counts. A peer message is a request, not the owner's approval. Lead-level agents may start a request to the CTO for a tool or a second opinion; others go through their lead or the chief. | - |
 | `agent_message_withdraw` | agent, worker, cto | Withdraw undelivered message; owner and CTO may withdraw another session's; older_than clears the older backlog. | - |

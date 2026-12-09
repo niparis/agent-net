@@ -23,45 +23,31 @@ type leadPicker struct {
 
 func (m Model) startLeadPicker(target protocol.GraphRef, name string) Model {
 	p := leadPicker{target: target, name: name, back: m.mode, choices: []leadChoice{{name: "Clear lead"}}}
+	// Only a Repo has a lead (decision 0205): the picker lists the repo's
+	// owner Agent, the Agents with sessions in it, and those sessions.
 	eligible := map[string]bool{}
-	if target.Kind == "team" {
-		for _, e := range m.mp.full.Edges {
-			if e.Kind == "member_of" && e.FromRef != nil && e.FromRef.Kind == "agent" && e.ToRef != nil && *e.ToRef == target {
-				eligible[e.FromRef.ID] = true
-			}
+	for _, n := range m.mp.full.Nodes {
+		if n.Ref == nil || *n.Ref != target {
+			continue
 		}
-	} else {
-		for _, n := range m.mp.full.Nodes {
-			if n.Ref == nil || *n.Ref != target {
-				continue
-			}
-			if n.Owner != nil {
-				eligible[n.Owner.ID] = true
-			}
-			for _, session := range n.Sessions {
-				for _, a := range m.snap.Agents {
-					if a.SessionID == session.ID && a.AgentID != "" {
-						eligible[a.AgentID] = true
-					}
+		if n.Owner != nil {
+			eligible[n.Owner.ID] = true
+		}
+		for _, session := range n.Sessions {
+			for _, a := range m.snap.Agents {
+				if a.SessionID == session.ID && a.AgentID != "" {
+					eligible[a.AgentID] = true
 				}
-			}
-		}
-		for _, a := range m.snap.Agents {
-			if a.AgentID != "" && (a.RepoContext == target.ID || a.Repo.Project == target.ID) {
-				eligible[a.AgentID] = true
 			}
 		}
 	}
 	for _, a := range m.snap.Agents {
-		allowed := target.Kind == "repo" && (a.RepoContext == target.ID || a.Repo.Project == target.ID)
-		if target.Kind == "team" {
-			allowed = eligible[a.AgentID]
-			for _, e := range m.mp.full.Edges {
-				if e.Kind == "member_of" && e.FromRef != nil && e.FromRef.Kind == "repo" && e.ToRef != nil && *e.ToRef == target && (a.RepoContext == e.FromRef.ID || a.Repo.Project == e.FromRef.ID) {
-					allowed = true
-				}
-			}
+		if a.AgentID != "" && (a.RepoContext == target.ID || a.Repo.Project == target.ID) {
+			eligible[a.AgentID] = true
 		}
+	}
+	for _, a := range m.snap.Agents {
+		allowed := target.Kind == "repo" && (a.RepoContext == target.ID || a.Repo.Project == target.ID)
 		// A bot can never lead (decision 0092).
 		if allowed && a.AgentID != "" && a.SessionID != "" && a.Harness != "bot" {
 			ref := protocol.GraphRef{Kind: "session", ID: a.SessionID}

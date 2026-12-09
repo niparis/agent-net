@@ -74,6 +74,11 @@ func TestPolicyGetCarriesScopesAndDelegatedText(t *testing.T) {
 	if len(got.Scopes) != 2 || got.Scopes[0].Kind != protocol.ScopeMerge || got.Scopes[0].Over != "repo:demo" {
 		t.Fatalf("scopes = %v", got.Scopes)
 	}
+	// The daemon joins this text before the notes line; a trailing newline
+	// would show as a blank line in the session's turn text.
+	if strings.HasSuffix(got.Charter, "\n") {
+		t.Fatalf("charter ends in a newline: %q", got.Charter)
+	}
 	if !strings.Contains(got.Charter, "Delegated authority: you may merge and release in demo.") || strings.Contains(got.Charter, "Agent goal") {
 		t.Fatalf("charter = %q", got.Charter)
 	}

@@ -130,16 +130,18 @@ func (c resolvedContext) agentText() string {
 	if c.CallerContext {
 		label = "Caller agent charter"
 	}
-	return "[agent-net] " + label + ":\n" + b.String()
+	return "[agent-net] " + label + ":\n" + strings.TrimRight(b.String(), "\n")
 }
 
 // joinDelegated adds the "Delegated authority" line after the agent charter.
+// The result has no trailing newline: the daemon joins it before the notes.
 func joinDelegated(charter, block string) string {
+	charter = strings.TrimRight(charter, "\n")
 	switch {
 	case block == "":
 		return charter
 	case charter == "":
-		return block + "\n"
+		return block
 	}
-	return charter + block + "\n"
+	return charter + "\n" + block
 }
