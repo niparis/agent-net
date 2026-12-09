@@ -7,12 +7,12 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// The Graph carries the same place the turn text builds: the team, its live
-// lead, the mode, the repo lead and every held back item with its level.
+// The Graph carries the same place the turn text builds (decision 0205): the
+// Repo, its lead, whom the lead reports to and the Repo's held back items. A
+// Team is a label and adds nothing.
 func TestGraphNodePlaceMatchesTurnText(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "mode", ID: "alpha", Mode: "absolute"})
 	teamWrite(t, r.s, protocol.TeamWrite{Action: "held_back", ID: "alpha", HeldBack: "deploy to production"})
 	teamWrite(t, r.s, protocol.TeamWrite{Action: "repo_held_back", ID: "demo", HeldBack: "force pushes"})
 
@@ -26,16 +26,8 @@ func TestGraphNodePlaceMatchesTurnText(t *testing.T) {
 		t.Fatal("a graph read without Places paid for place data")
 	}
 	lead := graphNodeByRef(t, agent, protocol.GraphRef{Kind: "agent", ID: "other"})
-	if lead.Place == nil {
-		t.Fatal("agent node has no place")
-	}
-	if lead.Place.Team != "Alpha" || lead.Place.Mode != protocol.AuthorityAbsolute || lead.Place.TeamLead != "forge-lead" {
-		t.Fatalf("agent place: %+v", *lead.Place)
-	}
-	// The Team lead's parent in the tree, and the turn text, are the CTO.
-	// The card no longer guesses the Team lead.
-	if lead.Place.ReportsTo != "the CTO" {
-		t.Fatalf("agent reports to %q", lead.Place.ReportsTo)
+	if lead.Place == nil || lead.Place.Team != "" || lead.Place.ReportsTo != "the CTO" {
+		t.Fatalf("agent place: %+v", lead.Place)
 	}
 
 	repo, err := r.s.GraphForRefWithPlaces(&protocol.GraphRef{Kind: "repo", ID: "demo"}, true)
@@ -47,20 +39,12 @@ func TestGraphNodePlaceMatchesTurnText(t *testing.T) {
 		t.Fatal("repo node has no place")
 	}
 	p := *member.Place
-	if p.Team != "Alpha" || p.Mode != protocol.AuthorityAbsolute || p.TeamLead != "forge-lead" || p.Repo != "demo" || p.RepoLead != "" {
+	want := []protocol.PlaceHeldBack{{Text: "force pushes", From: "repo"}}
+	if p.Team != "" || p.Repo != "demo" || p.RepoLead != "forge-lead" || p.ReportsTo != "the repo lead forge-lead" || len(p.HeldBack) != 1 || p.HeldBack[0] != want[0] {
 		t.Fatalf("repo place: %+v", p)
 	}
-	want := []protocol.PlaceHeldBack{{Text: "deploy to production", From: "team"}, {Text: "force pushes", From: "repo"}}
-	if len(p.HeldBack) != len(want) {
-		t.Fatalf("held back: %+v", p.HeldBack)
-	}
-	for i := range want {
-		if p.HeldBack[i] != want[i] {
-			t.Fatalf("held back %d: %+v, want %+v", i, p.HeldBack[i], want[i])
-		}
-	}
 	text, err := r.s.placeText(r.member)
-	if err != nil || !strings.Contains(text, "Held back from your team: deploy to production; force pushes.") {
+	if err != nil || !strings.Contains(text, "Your lead: forge-lead.") || !strings.Contains(text, "Held back from your repo: force pushes.") {
 		t.Fatalf("turn text and card disagree: %q %v", text, err)
 	}
 }

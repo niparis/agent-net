@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"strings"
 	"unicode"
-
-	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // A wait that names the session's own lead (decision 0126). A member that
@@ -15,7 +13,7 @@ import (
 
 // waitLead is the lead a wait names.
 type waitLead struct {
-	scope  string // "Team forge" or "Repo demo", as the notice says it
+	scope  string // "Repo demo", as the notice says it
 	agent  string // the lead Agent
 	pinned string // the pinned lead session, or ""
 }
@@ -56,53 +54,14 @@ func isWordRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-'
 }
 
-// leadsOfSession lists the leads a session has: its team lead and its repo
-// lead, as lead routing finds them. The session's own agent is never its lead.
+// leadsOfSession lists the lead a session has: the session it sits under in
+// the Sessions tree, when that is not the CTO (decision 0205).
 func leadsOfSession(q leadDB, session string) ([]waitLead, error) {
-	var out []waitLead
 	t, ok, err := memberTeamIn(q, session)
-	if err != nil {
+	if err != nil || !ok {
 		return nil, err
 	}
-	if ok {
-		pin, err := agentLeadSessionQ(q, t.leadAgent)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, waitLead{scope: "Team " + t.name, agent: t.leadAgent, pinned: pin})
-	}
-	var agent, repo, harness, worker string
-	err = q.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,''),harness,worker FROM sessions WHERE id=?`, session).Scan(&agent, &repo, &harness, &worker)
-	if err == sql.ErrNoRows {
-		return out, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if agent == "" || repo == "" || worker != "" || protocol.IsOwner(harness) || harness == "cto" {
-		return out, nil
-	}
-	lead, err := repoTopAgentQ(q, repo)
-	if err != nil {
-		return nil, err
-	}
-	if lead == "" {
-		return out, nil
-	}
-	if same, err := isLeadSessionQ(q, lead, agent, session); err != nil {
-		return nil, err
-	} else if same {
-		return out, nil
-	}
-	pin, err := agentLeadSessionQ(q, lead)
-	if err != nil {
-		return nil, err
-	}
-	repoName, err := repoNameQ(q, repo)
-	if err != nil {
-		return nil, err
-	}
-	return append(out, waitLead{scope: "Repo " + repoName, agent: lead, pinned: pin}), nil
+	return []waitLead{{scope: "Repo " + t.name, agent: t.leadAgent, pinned: t.leadSession}}, nil
 }
 
 // leadNames are the names that point at a lead: its Agent id and display name,

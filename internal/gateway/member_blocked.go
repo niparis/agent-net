@@ -216,10 +216,10 @@ func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Messa
 	if err != nil {
 		return nil, err
 	}
-	scope := "Team " + team
+	scope := "Repo " + team
 	if !ok {
-		// A team that asks the owner still tells the lead of a wait that
-		// names it (decision 0126). So does a Repo lead.
+		// A session whose lead is the CTO still tells a lead of a wait that
+		// names it (decision 0126).
 		if wait == nil {
 			return nil, nil
 		}

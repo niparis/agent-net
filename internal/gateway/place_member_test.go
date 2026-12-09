@@ -9,7 +9,8 @@ import (
 
 // memberRig is the repo "demo", led by the agent "demo" (session lead, named
 // demo-lead), with a second agent "helper" as its member. The repo sits in
-// team Alpha, which the agent "other" leads (session teamLead).
+// team Alpha, led by the agent "other" (session teamLead); a Team is only a
+// label (decision 0205).
 type memberRig struct {
 	s                      *Store
 	lead, member, teamLead string
@@ -47,7 +48,6 @@ func newMemberRig(t *testing.T) memberRig {
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &teamAgent})
 	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
-	teamWrite(t, s, protocol.TeamWrite{Action: "asks_to", ID: "alpha", AsksTo: protocol.AsksToLead})
 	if err = s.SetCharter("demo", "maturity", "early", "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestMemberOfRepoWithLeadNamesTheRepoLead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Your lead is demo-lead, the lead of repo demo.", "Questions for the owner go to your lead, demo-lead."} {
+	for _, want := range []string{"Your lead: demo-lead.", "Questions for the owner go to demo-lead."} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("member place lacks %q:\n%s", want, got)
 		}
@@ -71,9 +71,9 @@ func TestMemberOfRepoWithLeadNamesTheRepoLead(t *testing.T) {
 	if strings.Contains(got, "team-lead") || strings.Contains(got, "led by") || strings.Contains(got, "Merges:") {
 		t.Fatalf("member place names the team lead:\n%s", got)
 	}
-	// The repo lead keeps its line to the team lead.
+	// The repo lead's lead is the CTO, never the team lead.
 	lead, err := r.s.placeText(r.lead)
-	if err != nil || !strings.Contains(lead, "led by team-lead") || !strings.Contains(lead, "Questions for the owner go to your lead, team-lead.") {
+	if err != nil || strings.Contains(lead, "team-lead") || !strings.Contains(lead, "Your lead: the CTO.") {
 		t.Fatalf("repo lead place: %q %v", lead, err)
 	}
 }

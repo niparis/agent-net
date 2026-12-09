@@ -7,16 +7,16 @@
  23 sessions · 12 busy                                                   all (v)
 ▸ ◐ ★ chief-of-… host-02 chief-of… claude · op… idle        ?     ?
   CTO cto        host-01 -         cto          idle        ?     ?
+  ├─ ★ proj-c    host-01 proj-c    opencode · … idle        ?     ?
   ├─ ◐ ★ team-c… host-02 team-c-l… claude · op… offline             10h ago
-  │  ├─ ★ proj-c host-01 proj-c    opencode · … idle        ?     ?
-  │  └─ proj-e 2 host-02 proj-e    claude · op… offline             8h ago
-  │     ├─ proj… host-02 proj-e    claude · op… offline             22h ago
-  │     └─ proj… host-02 proj-e    claude · op… offline             14h ago
   ├─ ◐ ★ proj-d… host-02 proj-d    claude · op… busy        ?     ?
-  │  ├─ ◐ proj-… host-02 proj-d    claude · op… idle        ?     ? (no parent:…
+  │  ├─ ◐ proj-… host-02 proj-d    claude · op… idle        ?     ?
   │  ├─ proj-d … host-02 proj-d    opencode · … busy        ?     ? a task
   │  ├─ proj-d … host-02 proj-d    claude · so… busy        ?     ? a task
   │  ├─ proj-d … host-02 proj-d    claude · so… busy        ?     ? a task
+  │  └─ … merger host-02 proj-d    claude · so… bg task     ?     ?
+  ├─ ★ proj-b -… host-01 proj-b    opencode · … dormant
+  │  ├─ proj-b 2 host-01 proj-b    opencode · … dormant
 ╭─CTO──────────────────────────────────────────────────────────────────────────╮
 │                                                                              │
 │ c: open the CTO                                                              │

@@ -10,9 +10,8 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// A lead-level Agent may start a request with the CTO. The level is explicit on
-// the Agent, or comes from leading a Team or being the chief of staff. It is
-// never inferred from Team membership alone.
+// A session whose lead is the CTO, and the chief of staff, may start a
+// request with the CTO (decision 0205). Everyone else only replies.
 const (
 	ctoRateHoldKind  = "cto_rate"
 	ctoRateHourKey   = "cto.requests_per_hour"
@@ -26,73 +25,29 @@ type leadQueryer interface {
 	Query(string, ...any) (*sql.Rows, error)
 }
 
-// leadBasis is the one rule for lead level: the explicit grant, else the chief
-// of staff's Agent, else leading an active Team. It returns the reason, or ""
-// when the Agent has no lead level.
-func leadBasis(grant, chief, teamLead bool) string {
-	switch {
-	case grant:
-		return protocol.LeadLevelGrant
-	case chief:
-		return protocol.LeadLevelChief
-	case teamLead:
-		return protocol.LeadLevelTeamLead
-	}
-	return ""
-}
-
-// agentLeadBases gives the reason for each Agent that has lead level, applying
-// leadBasis to three set reads. The CTO gate and the graph read both use it, so
-// they never disagree about who has lead level.
-func agentLeadBases(q leadQueryer) (map[string]string, error) {
-	grants, err := orgPairs(q, `SELECT id,id FROM agents WHERE lead_level<>0`)
-	if err != nil {
-		return nil, err
-	}
-	teamLeads, err := orgPairs(q, `SELECT DISTINCT owner_agent_id,id FROM teams WHERE active=1 AND COALESCE(owner_agent_id,'')<>''`)
-	if err != nil {
-		return nil, err
-	}
-	var chief string
-	err = q.QueryRow(`SELECT COALESCE(s.agent_id,'') FROM gateway_state o JOIN sessions s ON s.id=o.value WHERE o.key=?`, chiefSessionKey).Scan(&chief)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	ids := map[string]bool{chief: true}
-	for id := range grants {
-		ids[id] = true
-	}
-	for id := range teamLeads {
-		ids[id] = true
-	}
-	out := map[string]string{}
-	for id := range ids {
-		if id == "" {
-			continue
-		}
-		if basis := leadBasis(grants[id] != "", chief == id, teamLeads[id] != ""); basis != "" {
-			out[id] = basis
-		}
-	}
-	return out, nil
-}
-
-// ctoLeadLevel reads the sending session's Agent and says whether that Agent
-// has lead level. It returns the Agent ID for the rate limit.
-func ctoLeadLevel(q leadQueryer, session string) (string, bool, error) {
-	var agent string
-	err := q.QueryRow(`SELECT COALESCE(agent_id,'') FROM sessions WHERE id=?`, session).Scan(&agent)
+// ctoMayAskQ says whether a session may start a request with the CTO: its
+// lead in the Sessions tree is the CTO session, or its Agent is the chief of
+// staff's. It returns the Agent ID for the rate limit.
+func ctoMayAskQ(q leadQueryer, session string) (string, bool, error) {
+	var agent, cto, chief string
+	err := q.QueryRow(`SELECT COALESCE(s.agent_id,''),
+		COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),''),
+		COALESCE((SELECT c.agent_id FROM gateway_state g JOIN sessions c ON c.id=g.value WHERE g.key=?),'')
+		FROM sessions s WHERE s.id=?`, chiefSessionKey, session).Scan(&agent, &cto, &chief)
 	if err != nil {
 		return "", false, err
 	}
 	if agent == "" {
 		return "", false, nil
 	}
-	bases, err := agentLeadBases(q)
+	if agent == chief {
+		return agent, true, nil
+	}
+	lead, err := sessionLeadQ(q, session)
 	if err != nil {
 		return "", false, err
 	}
-	return agent, bases[agent] != "", nil
+	return agent, cto != "" && lead == cto, nil
 }
 
 // ctoRequestHold returns when a new request from agent may go out, the limit

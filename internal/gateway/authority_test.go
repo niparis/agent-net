@@ -88,7 +88,7 @@ func sendFlag(t *testing.T, s *Store, from, to, body string, order bool) (protoc
 }
 
 // The lead is above its member: the order flag is kept, and the delivered
-// note names the lead, the team and the mode, and what the mode means.
+// note names the lead, the Repo and the mode, and what the mode means.
 func TestOrderFromLeadIsLabelledWithMode(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
@@ -101,7 +101,7 @@ func TestOrderFromLeadIsLabelledWithMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"order from your lead forge-lead (team Alpha, mode charter first)",
+		"order from your lead forge-lead (repo demo, mode charter first)",
 		"Carry it out unless your charter refuses it.",
 		"quote the charter line",
 		"the owner",
@@ -110,19 +110,6 @@ func TestOrderFromLeadIsLabelledWithMode(t *testing.T) {
 		if !strings.Contains(note, want) {
 			t.Fatalf("note lacks %q:\n%s", want, note)
 		}
-	}
-	// The mode and the held back text follow the live team.
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "mode", ID: "alpha", Mode: "absolute"})
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "held_back", ID: "alpha", HeldBack: "deploy to production"})
-	note, err = r.s.authorityNote(m)
-	if err != nil || !strings.Contains(note, "mode absolute") || !strings.Contains(note, "your charter does not override it") ||
-		!strings.Contains(note, "holds back from this team: deploy to production") || strings.Contains(note, "quote the charter line") {
-		t.Fatalf("absolute note: %q %v", note, err)
-	}
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "mode", ID: "alpha", Mode: "negotiate"})
-	note, _ = r.s.authorityNote(m)
-	if !strings.Contains(note, "mode negotiate") || !strings.Contains(note, "counter-proposal") {
-		t.Fatalf("negotiate note: %q", note)
 	}
 }
 
@@ -216,31 +203,6 @@ func TestOrderFromRepoLead(t *testing.T) {
 	if err != nil || !strings.Contains(note, "order from your lead demo-lead (repo demo, mode charter first)") {
 		t.Fatalf("note %q %v", note, err)
 	}
-	// With the repo in a team, the lead of the team is the level above.
-	r := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	other := protocol.GraphRef{Kind: "agent", ID: "other"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &other})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &r})
-	teamWrite(t, s, protocol.TeamWrite{Action: "mode", ID: "alpha", Mode: "absolute"})
-	note, err = s.authorityNote(m)
-	if err != nil || !strings.Contains(note, "(repo demo, mode absolute)") {
-		t.Fatalf("team mode note %q %v", note, err)
-	}
-	// And the team lead is above the repo lead.
-	var teamLead string
-	if err = s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&teamLead); err != nil {
-		t.Fatal(err)
-	}
-	tm, _ := sendFlag(t, s, teamLead, lead, "freeze the schema", true)
-	if !tm.IsOrder {
-		t.Fatal("team lead order to a repo lead dropped")
-	}
-	// A lower repo lead's order to its agent goes up to the team lead.
-	teamWrite(t, s, protocol.TeamWrite{Action: "mode", ID: "alpha", Mode: "charter_first"})
-	note, _ = s.authorityNote(m)
-	if !strings.Contains(note, "tell other that the order goes up") && !strings.Contains(note, "goes up to them") {
-		t.Fatalf("escalation level missing: %q", note)
-	}
 }
 
 func TestMigrationAddsAuthorityColumnsOnce(t *testing.T) {
@@ -251,38 +213,6 @@ func TestMigrationAddsAuthorityColumnsOnce(t *testing.T) {
 		if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, c.table, c.col).Scan(&n); err != nil || n != 1 {
 			t.Fatalf("%s.%s: %d %v", c.table, c.col, n, err)
 		}
-	}
-}
-
-// The place block names the mode and what the owner holds back, for a lead and
-// for a member, and follows the live team.
-func TestPlaceBlockShowsModeAndHeldBack(t *testing.T) {
-	t.Parallel()
-	r := newPlaceRig(t)
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "mode", ID: "alpha", Mode: "absolute"})
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "held_back", ID: "alpha", HeldBack: "deploy to production"})
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "repo_held_back", ID: "demo", HeldBack: "force pushes"})
-	got, err := r.s.placeText(r.lead)
-	want := "[agent-net] Your place, from agent-net:\n" +
-		"You lead team Alpha (mode: absolute). Members: demo.\n" +
-		"You report to the CTO. Held back from your team: deploy to production.\n" +
-		"Requests from outside Alpha to a member come to you, except requests to a member repo that has its own lead, which go to that lead. Answer each one, or hand it off with agent_message_handoff so the member answers the original sender directly.\n" +
-		"Team purpose: Build the forge and keep it green."
-	if err != nil || got != want {
-		t.Fatalf("lead block:\n%s\nwant:\n%s\n%v", got, want, err)
-	}
-	got, err = r.s.placeText(r.member)
-	want = "[agent-net] Your place, from agent-net:\n" +
-		"You are in team Alpha, led by forge-lead (mode: absolute).\n" +
-		"An order from your lead is carried out like the owner's instruction; your charter does not override it.\n" +
-		"Held back from your team: deploy to production; force pushes.\n" +
-		"Escalate to your lead first, not to the owner."
-	if err != nil || got != want {
-		t.Fatalf("member block:\n%s\nwant:\n%s\n%v", got, want, err)
-	}
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "mode", ID: "alpha", Mode: "negotiate"})
-	if got, _ = r.s.placeText(r.member); !strings.Contains(got, "(mode: negotiate)") || !strings.Contains(got, "counter-proposal") {
-		t.Fatalf("negotiate block: %q", got)
 	}
 }
 

@@ -639,35 +639,7 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 			return reject("only the owner or CTO may set a lead")
 		}
 		if targetKind == "agent" {
-			var current int
-			err = tx.QueryRow(`SELECT lead_level FROM agents WHERE id=? AND tombstone=0`, node).Scan(&current)
-			if err == sql.ErrNoRows {
-				return reject("unknown or inactive Agent")
-			}
-			if err != nil {
-				return err
-			}
-			currentValue := ""
-			if current != 0 {
-				currentValue = "1"
-			}
-			if currentValue != value {
-				return reject("lead level changed since that history entry")
-			}
-			level := 0
-			if old != "" {
-				level = 1
-			}
-			if _, err = tx.Exec(`UPDATE agents SET lead_level=?, updated_at=? WHERE id=?`, level, now, node); err != nil {
-				return err
-			}
-			if _, err = tx.Exec(`INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor,target_kind) VALUES('lead',?,'lead_level',?,?,?,?,'agent')`, node, value, old, now, actor); err != nil {
-				return err
-			}
-			if len(validate) > 0 && validate[0] {
-				return nil
-			}
-			return tx.Commit()
+			return reject("a lead session pin is not undone; pin another session with lead_set")
 		}
 		var current sql.NullString
 		var lead any
@@ -903,16 +875,11 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 		if old == "" {
 			_, err = tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind)
 		} else {
-			moved := e
 			if err = json.Unmarshal([]byte(old), &e); err != nil {
 				return err
 			}
-			// Undoing a parent move drops the new parent, then restores the
-			// old one, so the one-parent rule below sees a free slot.
-			if e.Kind == protocol.EdgeReportsTo && e.To != moved.To {
-				if _, err = tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, moved.From, moved.To, moved.Kind); err != nil {
-					return err
-				}
+			if e.Kind == protocol.EdgeReportsTo {
+				return reject(reportsToRefusal)
 			}
 			if deliveryEdgeStep(e.Kind) != "" && e.Kind != "deploys" {
 				var count int
@@ -921,11 +888,6 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 				}
 				if count != 0 {
 					return reject("%s already has an owner for %s", e.To, deliveryEdgeStep(e.Kind))
-				}
-			}
-			if e.Kind == protocol.EdgeReportsTo {
-				if err = checkReportsTo(tx, e.From, e.To); err != nil {
-					return err
 				}
 			}
 			owner := protocol.DeliveryOwnerFromSource(e.From)
@@ -1191,13 +1153,7 @@ func setEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 		return reject("invalid edge rule")
 	}
 	if e.Kind == protocol.EdgeReportsTo {
-		if e.Mode != "" {
-			return reject("an edge has no mode")
-		}
-		if err := checkReportsToTarget(tx, e.From, e.To); err != nil {
-			return err
-		}
-		return moveReportsToTx(tx, e, actor, now)
+		return reject(reportsToRefusal)
 	}
 	deliveryEdge := deliveryEdgeStep(e.Kind) != "" && e.Kind != "deploys"
 	if e.Kind != "depends" && e.Kind != "deploys" && !deliveryEdge {

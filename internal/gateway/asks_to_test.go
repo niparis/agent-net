@@ -21,6 +21,11 @@ func forgeRig(t *testing.T) (s *Store, asker, lead string) {
 	agent := protocol.GraphRef{Kind: "agent", ID: "other"}
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "forge", Name: "forge", Owner: &agent})
 	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "forge", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
+	// The asker is a member: the Agent "other" leads its Repo, so the asker
+	// sits under the lead session in the Sessions tree (decision 0205).
+	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id='other' WHERE id='demo'`); err != nil {
+		t.Fatal(err)
+	}
 	return s, asker, lead
 }
 

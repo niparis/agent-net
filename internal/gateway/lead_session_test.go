@@ -44,7 +44,7 @@ func TestOnlyPinnedLeadSessionLeads(t *testing.T) {
 	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=? WHERE id='other'`, r.lead); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := r.s.placeText(r.lead); err != nil || !strings.Contains(got, "You lead team Alpha") {
+	if got, err := r.s.placeText(r.lead); err != nil || !strings.Contains(got, "You lead repo demo.") {
 		t.Fatalf("pinned lead place: %q %v", got, err)
 	}
 	got, err := r.s.placeText(second)
@@ -54,7 +54,7 @@ func TestOnlyPinnedLeadSessionLeads(t *testing.T) {
 	if strings.Contains(got, "You lead") {
 		t.Fatalf("the second session was told it leads: %q", got)
 	}
-	if !strings.Contains(got, "You are a member of team Alpha; its lead session is forge-lead.") {
+	if !strings.Contains(got, "Your lead: forge-lead.") {
 		t.Fatalf("the second session is not told its lead session: %q", got)
 	}
 	m, _, note, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outside, Recipient: second, Body: "deploy it"})

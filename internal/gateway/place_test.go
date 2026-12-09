@@ -8,12 +8,13 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// placeRig is a team "Alpha" led by the agent "other", with the repo "demo" as
-// its member. The lead session is the one of "other"; the member session is
-// the one of "demo"; "outside" belongs to no team.
+// placeRig is the Repo "demo" led by the Agent "other" (decision 0205). The
+// lead session is the one of "other"; the member session is the one of
+// "demo", which works in the Repo; "outside" leads its own Repo. The CTO is
+// registered, so a lead sits under it.
 type placeRig struct {
-	s                     *Store
-	lead, member, outside string
+	s                          *Store
+	lead, member, outside, cto string
 }
 
 func newPlaceRig(t *testing.T) placeRig {
@@ -26,23 +27,29 @@ func newPlaceRig(t *testing.T) placeRig {
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&r.member); err != nil {
 		t.Fatal(err)
 	}
-	ids, _ := graphSessions(t, s, "outside")
+	ids, node := graphSessions(t, s, "outside")
 	r.outside = ids["outside"]
 	if _, err := s.db.Exec(`UPDATE sessions SET name='forge-lead' WHERE id=?`, r.lead); err != nil {
 		t.Fatal(err)
 	}
+	// A Team is a label: it places nobody.
 	agent := protocol.GraphRef{Kind: "agent", ID: "other"}
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Purpose: "Build  the forge\nand keep it green.", Owner: &agent})
+	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Purpose: "Build the forge.", Owner: &agent})
 	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
-	// The Repo has no lead of its own, so requests to its sessions go to the Team
-	// lead. Without this, the member would be the Repo's default lead.
-	if err := s.SetLead(protocol.LeadSetRequest{Ref: repo}, "owner", false); err != nil {
+	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id='other' WHERE id='demo'`); err != nil {
 		t.Fatal(err)
 	}
+	cto, err := s.RegisterCTOSession(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.cto = cto
 	return r
 }
 
+// A Repo's lead is told what it leads, that the CTO is its lead, and where
+// owner questions go.
 func TestPlaceTextLead(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
@@ -51,15 +58,16 @@ func TestPlaceTextLead(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "[agent-net] Your place, from agent-net:\n" +
-		"You lead team Alpha (mode: charter first). Members: demo.\n" +
-		"You report to the CTO.\n" +
-		"Requests from outside Alpha to a member come to you, except requests to a member repo that has its own lead, which go to that lead. Answer each one, or hand it off with agent_message_handoff so the member answers the original sender directly.\n" +
-		"Team purpose: Build the forge and keep it green."
+		"You lead repo demo. Members: demo.\n" +
+		"You lead repo other.\n" +
+		"Your lead: the CTO. Questions for the owner go to the chief of staff."
 	if got != want {
 		t.Fatalf("lead place:\n%s\nwant:\n%s", got, want)
 	}
 }
 
+// A member is told its lead and that owner questions go to it. The merge line
+// is the charter's steps line.
 func TestPlaceTextMember(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
@@ -68,68 +76,44 @@ func TestPlaceTextMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "[agent-net] Your place, from agent-net:\n" +
-		"You are in team Alpha, led by forge-lead (mode: charter first).\n" +
-		"An order from your lead binds you unless your charter refuses it; then say so, quote the charter line, and it goes up.\n" +
-		"Escalate to your lead first, not to the owner."
+		"Your lead: forge-lead. Questions for the owner go to forge-lead."
 	if got != want {
 		t.Fatalf("member place:\n%s\nwant:\n%s", got, want)
 	}
 }
 
-// A team that sends questions to its lead says so in the per-turn text of a
-// member, with the lead's name. The lead's own text does not change.
-func TestPlaceTextMemberAsksToLead(t *testing.T) {
+// A Team changes nothing: archiving it leaves every place as it was.
+func TestPlaceTextIgnoresTeams(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "asks_to", ID: "alpha", AsksTo: protocol.AsksToLead})
-	got, err := r.s.placeText(r.member)
-	if err != nil {
+	before := map[string]string{}
+	for _, id := range []string{r.lead, r.member, r.outside} {
+		got, err := r.s.placeText(id)
+		if err != nil || got == "" {
+			t.Fatalf("place of %s: %q %v", id, got, err)
+		}
+		before[id] = got
+	}
+	if _, err := r.s.db.Exec(`UPDATE teams SET active=0 WHERE id='alpha'`); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(got, "Escalate to your lead first, not to the owner.\nQuestions for the owner go to your lead, forge-lead.") {
-		t.Fatalf("member place:\n%s", got)
-	}
-	lead, err := r.s.placeText(r.lead)
-	if err != nil || strings.Contains(lead, "Questions for the owner") {
-		t.Fatalf("lead place: %q %v", lead, err)
-	}
-}
-
-func TestPlaceTextNoTeam(t *testing.T) {
-	t.Parallel()
-	r := newPlaceRig(t)
-	got, err := r.s.placeText(r.outside)
-	if err != nil || got != "" {
-		t.Fatalf("session in no team: %q %v", got, err)
-	}
-	// An archived team no longer places anyone.
-	if _, err = r.s.db.Exec(`UPDATE teams SET active=0 WHERE id='alpha'`); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{r.lead, r.member} {
-		if got, err = r.s.placeText(id); err != nil || got != "" {
-			t.Fatalf("archived team still places %s: %q %v", id, got, err)
+	for _, id := range []string{r.lead, r.member, r.outside} {
+		if got, err := r.s.placeText(id); err != nil || got != before[id] {
+			t.Fatalf("archived team moved %s: %q %v", id, got, err)
 		}
 	}
 }
 
-// The text is read from live team data on every call.
-func TestPlaceTextFollowsTeamChanges(t *testing.T) {
+// Only the pinned lead session leads: another session of the lead Agent sits
+// under it and is told so.
+func TestPlaceTextFollowsTheLeadPin(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "purpose", ID: "alpha", Purpose: "New aim"})
-	other := protocol.GraphRef{Kind: "repo", ID: "outside"}
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &other})
-	got, err := r.s.placeText(r.lead)
-	if err != nil || !strings.Contains(got, "Members: demo, outside.") || !strings.HasSuffix(got, "Team purpose: New aim") {
-		t.Fatalf("lead place: %q %v", got, err)
-	}
-	// A lead session pinned to another session of the agent is the only one told.
-	var other2 string
-	if err = r.s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, r.lead).Scan(&other2); err != nil {
+	var node string
+	if err := r.s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, r.lead).Scan(&node); err != nil {
 		t.Fatal(err)
 	}
-	second, err := r.s.UpsertSession(other2, protocol.SessionInfo{Harness: "pi", NativeID: "second", Repo: protocol.RepoInfo{Project: "other"}})
+	second, err := r.s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "second", Repo: protocol.RepoInfo{Project: "other"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,45 +123,25 @@ func TestPlaceTextFollowsTeamChanges(t *testing.T) {
 	if _, err = r.s.db.Exec(`UPDATE agents SET lead_session=? WHERE id='other'`, second); err != nil {
 		t.Fatal(err)
 	}
-	if got, err = r.s.placeText(r.lead); err != nil || strings.Contains(got, "You lead") {
+	if got, err := r.s.placeText(r.lead); err != nil || strings.Contains(got, "You lead") || !strings.Contains(got, "Your lead: ") {
 		t.Fatalf("unpinned session still leads: %q %v", got, err)
 	}
-	if got, err = r.s.placeText(second); err != nil || !strings.Contains(got, "You lead team Alpha (mode: charter first).") {
+	if got, err := r.s.placeText(second); err != nil || !strings.Contains(got, "You lead repo demo.") {
 		t.Fatalf("pinned session: %q %v", got, err)
 	}
 }
 
-// A repo lead is told about its repo when other agents work in it.
-func TestPlaceTextRepoLead(t *testing.T) {
+// A worker is told only who its caller is.
+func TestPlaceTextWorkerNamesItsCaller(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
-	var lead, node string
-	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
+	r := newPlaceRig(t)
+	if _, err := r.s.db.Exec(`UPDATE sessions SET worker=json_object('owner',?) WHERE id=?`, r.lead, r.outside); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.placeText(lead); err != nil || got != "" {
-		t.Fatalf("lone repo owner: %q %v", got, err)
-	}
-	if err := s.AddArchitect("helper", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	helper, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "helper", Repo: protocol.RepoInfo{Project: "demo"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`UPDATE sessions SET agent_id='helper',name='Helper' WHERE id=?`, helper); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.placeText(lead)
-	want := "[agent-net] Your place, from agent-net:\n" +
-		"You lead repo demo (mode: charter first). Members: helper.\n" +
-		"You report to the CTO.\n" +
-		"Requests from outside demo to a member come to you. Answer each one, or hand it off with agent_message_handoff so the member answers the original sender directly."
+	got, err := r.s.placeText(r.outside)
+	want := "[agent-net] Your place, from agent-net:\nYour caller: forge-lead. Report to it, not to the owner."
 	if err != nil || got != want {
-		t.Fatalf("repo lead place:\n%s\nwant:\n%s\n%v", got, want, err)
-	}
-	if got, err = s.placeText(helper); err != nil || got != "" {
-		t.Fatalf("repo member: %q %v", got, err)
+		t.Fatalf("worker place: %q %v", got, err)
 	}
 }
 
@@ -186,11 +150,11 @@ func TestContextGetCarriesPlace(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
 	got, err := r.s.contextText(r.lead)
-	if err != nil || !strings.Contains(got, "You lead team Alpha (mode: charter first).") {
+	if err != nil || !strings.Contains(got, "You lead repo demo.") {
 		t.Fatalf("context: %q %v", got, err)
 	}
-	if got, err = r.s.contextText(r.outside); err != nil || strings.Contains(got, "Your place") {
-		t.Fatalf("no team context: %q %v", got, err)
+	if got, err = r.s.contextText(r.member); err != nil || !strings.Contains(got, "Your lead: forge-lead.") {
+		t.Fatalf("member context: %q %v", got, err)
 	}
 }
 
@@ -204,11 +168,11 @@ func TestRedirectNoteSaysWhatToDo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantNote := "Redirected to other (lead of Alpha); originally sent to ingest-forge."
+	wantNote := "Redirected to other (lead of demo); originally sent to ingest-forge."
 	if route != wantNote {
 		t.Fatalf("receipt note %q", route)
 	}
-	wantBody := wantNote + "\nYou lead Alpha: answer this or hand it off to ingest-forge with agent_message_handoff.\nplease ingest"
+	wantBody := wantNote + "\nYou lead demo: answer this or hand it off to ingest-forge with agent_message_handoff.\nplease ingest"
 	if m.To != r.lead || m.Body != wantBody {
 		t.Fatalf("body:\n%q\nwant:\n%q (to %s)", m.Body, wantBody, m.To)
 	}
@@ -244,7 +208,7 @@ func TestHandoffKeepsSenderAndCopiesReplyToLead(t *testing.T) {
 			t.Fatalf("handoff body lacks %q:\n%s", want, h.Body)
 		}
 	}
-	if strings.Contains(h.Body, "Redirected to") || strings.Contains(h.Body, "You lead Alpha") {
+	if strings.Contains(h.Body, "Redirected to") || strings.Contains(h.Body, "You lead demo") {
 		t.Fatalf("handoff body keeps the lead's routing note:\n%s", h.Body)
 	}
 	if got, _, _ := r.s.Message(routed.ID); got.State != protocol.StateReplied {
@@ -385,40 +349,6 @@ func TestHandoffReplyThreadedByConversation(t *testing.T) {
 	}
 }
 
-// A sender above the lead in the org tree is inside the chain of command, so a
-// request it sends to a member stays with that member. A sender outside the
-// chain is still redirected to the lead.
-func TestRedirectSkipsLeadWhenSenderIsAboveIt(t *testing.T) {
-	t.Parallel()
-	r := newPlaceRig(t)
-	if err := r.s.AddArchitect("chiefx", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "create", ID: "t_above", Name: "Above", Owner: &protocol.GraphRef{Kind: "agent", ID: "chiefx"}})
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "membership", ID: "t_above", Member: &protocol.GraphRef{Kind: "agent", ID: "other"}})
-	if _, err := r.s.db.Exec(`UPDATE sessions SET agent_id='chiefx' WHERE id=?`, r.outside); err != nil {
-		t.Fatal(err)
-	}
-	m, _, route, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outside, Recipient: r.member, Body: "from above"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.To != r.member || route != "" || m.Body != "from above" {
-		t.Fatalf("sender above the lead was redirected: to %s, note %q, body %q", m.To, route, m.Body)
-	}
-
-	if _, err := r.s.db.Exec(`UPDATE sessions SET agent_id='' WHERE id=?`, r.outside); err != nil {
-		t.Fatal(err)
-	}
-	m, _, route, err = r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outside, Recipient: r.member, Body: "from outside"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.To != r.lead || !strings.HasPrefix(route, "Redirected to other") {
-		t.Fatalf("sender outside the chain was not redirected: to %s, note %q", m.To, route)
-	}
-}
-
 // The redirect note says how long the lead it sends to has been busy.
 func TestRedirectNoteNamesBusyLead(t *testing.T) {
 	t.Parallel()
@@ -434,7 +364,7 @@ func TestRedirectNoteNamesBusyLead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "Redirected to other (lead of Alpha, busy 23m); originally sent to ingest-forge."
+	want := "Redirected to other (lead of demo, busy 23m); originally sent to ingest-forge."
 	if route != want || m.To != r.lead {
 		t.Fatalf("note %q to %s, want %q to %s", route, m.To, want, r.lead)
 	}

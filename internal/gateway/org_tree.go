@@ -2,81 +2,37 @@ package gateway
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// The org tree (decision 0160, 0184) is computed on read from the leads of
-// repos and teams, team membership and roles. The only stored reports_to rows
-// are explicit moves by the CTO or the owner (edge_set); they win over the
-// computed parent. This file holds the computation and the checks of a move.
+// The org is a three-level pyramid (decision 0205), computed on read:
+//
+//   - the CTO and the chief of staff sit under the owner;
+//   - the lead Agent of each live Repo sits under the CTO;
+//   - a merger sits under the lead of its Repo;
+//   - any other Agent sits under the lead of the Repo it works in, or under
+//     the CTO when it works in no Repo with a lead.
+//
+// Teams and stored reports_to edges place nobody: they are labels.
 
-// agentParentsQ computes the reports_to parent of every live Agent from the
-// authoritative leadership and membership columns, never from stored edges.
-// The priority is: merger under its Repo's lead, cto and chief under owner,
-// Team Agent members under their Team lead, Repo leads of a Team's Repos under
-// the Team lead, Team leads and Repo leads of a Repo in no Team under cto, and
-// Agents working in a Repo under that Repo's lead. Leading a Repo outranks
-// working in another one. Targets that are tombstoned, mergers, or would make
-// a cycle are skipped. A stored reports_to edge (an explicit move) replaces
-// the computed parent when its target is valid.
+// agentParentsQ computes the parent of every live Agent.
 func agentParentsQ(q leadDB) (map[string]string, error) {
-	return agentParents(q, true)
-}
-
-// agentCommandParentsQ computes the same tree without the line from a solo Repo
-// lead to the CTO. That line is a reporting line only (decision 0184): it grants
-// no order right, so it is not a chain of command for message routing.
-func agentCommandParentsQ(q leadDB) (map[string]string, error) {
-	return agentParents(q, false)
-}
-
-func agentParents(q leadDB, soloRepoLeadReportsToCTO bool) (map[string]string, error) {
-	type agentRow struct {
-		id, role, teamID string
-	}
-	rows, err := q.Query(`SELECT id, role, team_id FROM agents WHERE tombstone=0 ORDER BY id`)
+	type agentRow struct{ id, role string }
+	rows, err := q.Query(`SELECT id, role FROM agents WHERE tombstone=0 ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	var agents []agentRow
-	liveNonMerger := map[string]bool{}
 	for rows.Next() {
 		var a agentRow
-		if err = rows.Scan(&a.id, &a.role, &a.teamID); err != nil {
+		if err = rows.Scan(&a.id, &a.role); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		agents = append(agents, a)
-		if a.role != "merger" {
-			liveNonMerger[a.id] = true
-		}
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-
-	teamOwner := map[string]string{}
-	leadsTeam := map[string]bool{}
-	rows, err = q.Query(`SELECT id, COALESCE(owner_agent_id,'') FROM teams WHERE active=1 ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var id, owner string
-		if err = rows.Scan(&id, &owner); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		teamOwner[id] = owner
-		if owner != "" {
-			leadsTeam[owner] = true
-		}
 	}
 	if err = rows.Err(); err != nil {
 		rows.Close()
@@ -85,36 +41,21 @@ func agentParents(q leadDB, soloRepoLeadReportsToCTO bool) (map[string]string, e
 	rows.Close()
 
 	repoLead := map[string]string{}
-	// First active Team whose member Repo is led by agent (ordered by team_id, repo_id).
-	repoTeamParent := map[string]string{}
-	// An Agent that leads at least one Repo in no Team. Such a Repo has no team
-	// lead above its lead, so the lead sits under the CTO.
-	leadsSoloRepo := map[string]bool{}
-	rows, err = q.Query(`SELECT id, COALESCE(lead_agent_id,''), team_id, archived FROM repos ORDER BY team_id, id`)
+	leadsRepo := map[string]bool{}
+	rows, err = q.Query(`SELECT id, COALESCE(lead_agent_id,''), archived FROM repos ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var id, lead, teamID string
+		var id, lead string
 		var archived int
-		if err = rows.Scan(&id, &lead, &teamID, &archived); err != nil {
+		if err = rows.Scan(&id, &lead, &archived); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		repoLead[id] = lead
-		if lead == "" {
-			continue
-		}
-		if teamID == "" {
-			// An archived Repo places nobody: its former lead keeps whatever
-			// other place it has.
-			if archived == 0 && soloRepoLeadReportsToCTO {
-				leadsSoloRepo[lead] = true
-			}
-			continue
-		}
-		if owner := teamOwner[teamID]; owner != "" && owner != lead && repoTeamParent[lead] == "" {
-			repoTeamParent[lead] = owner
+		if lead != "" && archived == 0 {
+			leadsRepo[lead] = true
 		}
 	}
 	if err = rows.Err(); err != nil {
@@ -129,51 +70,25 @@ func agentParents(q leadDB, soloRepoLeadReportsToCTO bool) (map[string]string, e
 		return nil, err
 	}
 
-	mergerRepo := map[string]string{}
-	rows, err = q.Query(`SELECT s.agent_id, r.id FROM repos r JOIN sessions s ON s.id=r.merger_session WHERE s.agent_id IS NOT NULL ORDER BY r.id`)
+	mergerRepo, err := orgPairs(q, `SELECT s.agent_id, MIN(r.id) FROM repos r JOIN sessions s ON s.id=r.merger_session WHERE s.agent_id IS NOT NULL GROUP BY s.agent_id`)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var agent, repo string
-		if err = rows.Scan(&agent, &repo); err != nil {
-			rows.Close()
-			return nil, err
-		}
+	scoped, err := orgPairs(q, `SELECT node, MIN(SUBSTR(over_ref,6)) FROM node_scopes WHERE kind='merge' AND over_ref LIKE 'repo:%' GROUP BY node`)
+	if err != nil {
+		return nil, err
+	}
+	for agent, repo := range scoped {
 		if mergerRepo[agent] == "" {
 			mergerRepo[agent] = repo
 		}
 	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
 
-	rows, err = q.Query(`SELECT node, SUBSTR(over_ref,6) FROM node_scopes WHERE kind='merge' AND over_ref LIKE 'repo:%' ORDER BY over_ref`)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var agent, repo string
-		if err = rows.Scan(&agent, &repo); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if mergerRepo[agent] == "" {
-			mergerRepo[agent] = repo
-		}
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-
-	sessionRepoLead := map[string]string{}
+	// The Repo an Agent works in gives its lead. When an Agent works in
+	// several, the lowest lead ID wins, so the answer is stable.
+	workLead := map[string]string{}
 	rows, err = q.Query(`SELECT DISTINCT s.agent_id, s.repo_id FROM sessions s
-		WHERE s.worker='' AND s.agent_id IS NOT NULL AND s.agent_id<>'' AND s.repo_id IS NOT NULL AND s.repo_id<>''
-		AND NOT EXISTS(SELECT 1 FROM repos pm WHERE pm.merger_session=s.id)`)
+		WHERE s.worker='' AND s.agent_id IS NOT NULL AND s.agent_id<>'' AND s.repo_id IS NOT NULL AND s.repo_id<>''`)
 	if err != nil {
 		return nil, err
 	}
@@ -184,11 +99,11 @@ func agentParents(q leadDB, soloRepoLeadReportsToCTO bool) (map[string]string, e
 			return nil, err
 		}
 		lead := repoLead[repo]
-		if lead == "" || lead == agent {
+		if lead == "" || lead == agent || !leadsRepo[lead] {
 			continue
 		}
-		if prev := sessionRepoLead[agent]; prev == "" || lead < prev {
-			sessionRepoLead[agent] = lead
+		if prev := workLead[agent]; prev == "" || lead < prev {
+			workLead[agent] = lead
 		}
 	}
 	if err = rows.Err(); err != nil {
@@ -196,184 +111,29 @@ func agentParents(q leadDB, soloRepoLeadReportsToCTO bool) (map[string]string, e
 		return nil, err
 	}
 	rows.Close()
-
-	explicit := map[string]string{}
-	rows, err = q.Query(`SELECT source,target FROM graph_edges WHERE kind='reports_to'`)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var from, to string
-		if err = rows.Scan(&from, &to); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		explicit[from] = to
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-
-	rawParent := func(a agentRow) string {
-		if a.role == "merger" {
-			repo := mergerRepo[a.id]
-			if repo == "" && strings.HasSuffix(a.id, "-merger") {
-				cand := strings.TrimSuffix(a.id, "-merger")
-				if _, ok := repoLead[cand]; ok {
-					repo = cand
-				}
-			}
-			return repoLead[repo]
-		}
-		if a.id == "cto" || a.id == chiefAgent {
-			return protocol.OrgRoot
-		}
-		if a.teamID != "" {
-			if owner := teamOwner[a.teamID]; owner != "" && owner != a.id {
-				return owner
-			}
-		}
-		if owner := repoTeamParent[a.id]; owner != "" {
-			return owner
-		}
-		// Leading a Repo outranks working in one. A team lead, and the lead of
-		// a Repo in no Team, reports to the CTO, not to the lead of another
-		// Repo the Agent happens to work in.
-		if leadsTeam[a.id] || leadsSoloRepo[a.id] {
-			return "cto"
-		}
-		return sessionRepoLead[a.id]
-	}
 
 	parents := make(map[string]string, len(agents))
-	valid := func(a agentRow, want string) bool {
-		if want == "" || want == a.id || (want != protocol.OrgRoot && !liveNonMerger[want]) {
-			return false
-		}
-		for cur, steps := want, 0; cur != "" && cur != protocol.OrgRoot && steps <= len(agents); cur, steps = parents[cur], steps+1 {
-			if cur == a.id {
-				return false
-			}
-		}
-		return true
-	}
-	// Explicit moves go first, so a computed parent that would close a cycle
-	// with one of them gives way.
 	for _, a := range agents {
-		if want := explicit[a.id]; valid(a, want) {
-			parents[a.id] = want
-		}
-	}
-	for _, a := range agents {
-		if _, moved := parents[a.id]; !moved {
-			if want := rawParent(a); valid(a, want) {
-				parents[a.id] = want
+		switch {
+		case a.id == "cto" || a.id == chiefAgent:
+			parents[a.id] = protocol.OrgRoot
+		case a.role == "merger":
+			repo := mergerRepo[a.id]
+			if repo == "" && strings.HasSuffix(a.id, "-merger") {
+				repo = strings.TrimSuffix(a.id, "-merger")
 			}
+			if lead := repoLead[repo]; lead != "" && lead != a.id {
+				parents[a.id] = lead
+			}
+		case leadsRepo[a.id]:
+			parents[a.id] = "cto"
+		case workLead[a.id] != "":
+			parents[a.id] = workLead[a.id]
+		default:
+			parents[a.id] = "cto"
 		}
 	}
 	return parents, nil
-}
-
-// checkReportsToTarget holds the endpoint rules of a move: the source is a
-// live Agent, the target is a live Agent that is not a merger, or the root,
-// and the move makes no cycle with other explicit moves.
-func checkReportsToTarget(tx *sql.Tx, from, to string) error {
-	var live bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, from).Scan(&live); err != nil {
-		return err
-	}
-	if !live {
-		return reject("unknown or inactive Agent %q", from)
-	}
-	if to != protocol.OrgRoot {
-		var role sql.NullString
-		if err := tx.QueryRow(`SELECT role FROM agents WHERE id=? AND tombstone=0`, to).Scan(&role); err != nil && err != sql.ErrNoRows {
-			return err
-		}
-		if !role.Valid {
-			return reject("unknown or inactive Agent %q", to)
-		}
-		if role.String == "merger" {
-			return reject("a merger is never a lead: nothing reports to %s", to)
-		}
-	}
-	// Only explicit moves can close a cycle: a computed parent gives way.
-	var cycle bool
-	if err := tx.QueryRow(`WITH RECURSIVE up(id) AS (SELECT ? UNION SELECT e.target FROM graph_edges e JOIN up ON e.source=up.id WHERE e.kind='reports_to')
-		SELECT EXISTS(SELECT 1 FROM up WHERE id=?)`, to, from).Scan(&cycle); err != nil {
-		return err
-	}
-	if cycle {
-		return reject("%s reports up to %s already; this edge would make a cycle", to, from)
-	}
-	return nil
-}
-
-// checkReportsTo adds the one-parent rule: an Agent has one explicit parent.
-func checkReportsTo(tx *sql.Tx, from, to string) error {
-	if err := checkReportsToTarget(tx, from, to); err != nil {
-		return err
-	}
-	var parent string
-	err := tx.QueryRow(`SELECT target FROM graph_edges WHERE source=? AND kind='reports_to' AND target<>?`, from, to).Scan(&parent)
-	if err == nil {
-		return reject("%s already reports to %s; remove that edge first", from, parent)
-	}
-	if err != sql.ErrNoRows {
-		return err
-	}
-	return nil
-}
-
-// moveReportsToTx stores an explicit reports_to edge and replaces the Agent's
-// current explicit parent in the same transaction. It writes one history row
-// whose old value is the old parent edge, so one undo restores that parent.
-func moveReportsToTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
-	var parent string
-	err := tx.QueryRow(`SELECT target FROM graph_edges WHERE source=? AND kind='reports_to' AND target<>?`, e.From, e.To).Scan(&parent)
-	if err == sql.ErrNoRows {
-		return storeEdgeTx(tx, e, actor, now)
-	}
-	if err != nil {
-		return err
-	}
-	var previous protocol.Edge
-	previous.From, previous.To, previous.Kind = e.From, parent, e.Kind
-	if err := tx.QueryRow(`SELECT mode,rule FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, parent, e.Kind).Scan(&previous.Mode, &previous.Rule); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, parent, e.Kind); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES(?,?,?,?,?) ON CONFLICT(source,target,kind) DO UPDATE SET mode=excluded.mode,rule=excluded.rule`, e.From, e.To, e.Kind, e.Mode, e.Rule); err != nil {
-		return err
-	}
-	before, _ := json.Marshal(previous)
-	after, _ := json.Marshal(e)
-	return graphRecord(tx, "edge", e.From, e.Kind, string(before), string(after), actor, now)
-}
-
-// agentAboveTx says whether one Agent is above another in the tree of command:
-// its parent, or a parent of its parent, and so on. An Agent is not above
-// itself. The line from a solo Repo lead to the CTO is a reporting line only,
-// so it is left out here: that line gives the CTO no order right, and a session
-// of the CTO's Agent is not the sender's chain of command through it.
-func agentAboveTx(tx *sql.Tx, above, agent string) (bool, error) {
-	if above == "" || agent == "" {
-		return false, nil
-	}
-	parents, err := agentCommandParentsQ(tx)
-	if err != nil {
-		return false, err
-	}
-	for cur, steps := parents[agent], 0; cur != "" && steps <= len(parents); cur, steps = parents[cur], steps+1 {
-		if cur == above {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // bindMergerAgentTx gives a project's merger session its own Agent, role
@@ -613,3 +373,7 @@ func (s *Store) sessionOrgLines(a protocol.AgentView) (reportsTo, also string, e
 	}
 	return reportsTo, strings.Join(parts, ", "), rows.Err()
 }
+
+// reportsToRefusal answers a write of a reports_to edge: the tree follows the
+// Repo leads, so a stored edge would place nobody.
+const reportsToRefusal = "the org tree follows Repo leads (decision 0205): a Repo's lead reports to the CTO, and every other session of the Repo to its lead. Change who leads a Repo with lead_set."

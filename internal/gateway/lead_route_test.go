@@ -78,33 +78,6 @@ func TestLeadRouteOutsideAndCrew(t *testing.T) {
 	}
 }
 
-func TestTeamLeadRoute(t *testing.T) {
-	t.Parallel()
-	s := teamStore(t)
-	var lead, target, outsider string
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&target); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&lead); err != nil {
-		t.Fatal(err)
-	}
-	ids, _ := graphSessions(t, s, "outside")
-	outsider = ids["outside"]
-	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	team := protocol.GraphRef{Kind: "team", ID: "alpha"}
-	agent := protocol.GraphRef{Kind: "agent", ID: "other"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &agent})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
-	if err := s.SetLead(protocol.LeadSetRequest{Ref: repo}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	m, _, _, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: target, Body: "hello"})
-	if err != nil || m.To != lead || !strings.Contains(m.Body, "lead of Alpha") {
-		t.Fatalf("team route: %+v %v", m, err)
-	}
-	_ = team
-}
-
 func TestLeadRouteWorkerCallerAndNoLead(t *testing.T) {
 	t.Parallel()
 	s := teamStore(t)
@@ -166,84 +139,6 @@ func TestLeadRouteIdempotentReceipt(t *testing.T) {
 	second, created, again, err := s.StoreLeadMessage(q)
 	if err != nil || created || first.ID != second.ID || note != again {
 		t.Fatalf("retry: %+v %q %v", second, again, err)
-	}
-}
-
-// A reply must reach the session that sent the message it answers, even when
-// the sender is outside the recipient's team. Only new requests and
-// notifications still go to the lead.
-func TestTeamLeadRouteReplyReachesParentSender(t *testing.T) {
-	t.Parallel()
-	s := teamStore(t)
-	var target, lead string
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&target); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&lead); err != nil {
-		t.Fatal(err)
-	}
-	ids, _ := graphSessions(t, s, "outside")
-	outsider := ids["outside"]
-	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	agent := protocol.GraphRef{Kind: "agent", ID: "other"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &agent})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
-	if err := s.SetLead(protocol.LeadSetRequest{Ref: repo}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-
-	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: target, Recipient: outsider, Body: "question"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	reply, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: target, ParentID: req.ID, Body: "answer"})
-	if err != nil || reply.To != target || note != "" {
-		t.Fatalf("reply went to %s instead of %s (note %q): %v", reply.To, target, note, err)
-	}
-
-	// A new request from the same outside session still goes to the lead.
-	m, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: target, Body: "new request"})
-	if err != nil || m.To != lead || !strings.Contains(note, "Redirected") {
-		t.Fatalf("new request: %+v %q %v", m, note, err)
-	}
-}
-
-// A message sent into a conversation started by a team member must reach that
-// member even without a parent_id, rather than redirecting to the team lead.
-func TestTeamLeadRouteConversationMemberReachesMember(t *testing.T) {
-	t.Parallel()
-	s := teamStore(t)
-	var target, lead string
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&target); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&lead); err != nil {
-		t.Fatal(err)
-	}
-	ids, _ := graphSessions(t, s, "outside")
-	outsider := ids["outside"]
-	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	agent := protocol.GraphRef{Kind: "agent", ID: "other"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &agent})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
-	teamWrite(t, s, protocol.TeamWrite{Action: "asks_to", ID: "alpha", AsksTo: protocol.AsksToLead})
-	if err := s.SetLead(protocol.LeadSetRequest{Ref: repo}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-
-	req, _, _, err := s.StoreLeadMessage(protocol.MsgSend{Sender: target, Recipient: outsider, Body: "question"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ans, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: target, ConversationID: req.ConversationID, Body: "answer in conversation"})
-	if err != nil || ans.To != target || note != "" {
-		t.Fatalf("conversation message went to %s instead of %s (note %q): %v", ans.To, target, note, err)
-	}
-
-	// A new request without conversation_id still goes to the lead.
-	m, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: target, Body: "new request"})
-	if err != nil || m.To != lead || !strings.Contains(note, "Redirected") {
-		t.Fatalf("new request: %+v %q %v", m, note, err)
 	}
 }
 
@@ -356,11 +251,12 @@ func TestLeadAddressResolution(t *testing.T) {
 	}
 	agent := protocol.GraphRef{Kind: "agent", ID: "demo"}
 	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &agent})
-	for _, address := range []string{"repo:demo", "team:Alpha"} {
-		got, err := s.ResolveLeadAddress(address)
-		if err != nil || got != demo {
-			t.Fatalf("%s: %s %v", address, got, err)
-		}
+	if got, err := s.ResolveLeadAddress("repo:demo"); err != nil || got != demo {
+		t.Fatalf("repo:demo: %s %v", got, err)
+	}
+	// A Team is a label (decision 0205): it has no lead to send to.
+	if got, err := s.ResolveLeadAddress("team:Alpha"); err == nil || !strings.Contains(err.Error(), "repo:<name>") {
+		t.Fatalf("team:Alpha: %s %v", got, err)
 	}
 	if _, err := s.db.Exec(`UPDATE sessions SET online=0 WHERE id=?`, demo); err != nil {
 		t.Fatal(err)

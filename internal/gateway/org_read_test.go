@@ -10,8 +10,8 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// orgReadRig is a small org tree: lead is a Team lead and reports to the CTO,
-// member to lead, chief to the owner. lead and member have two sessions each;
+// orgReadRig is a small org tree: lead leads Repos and reports to the CTO,
+// member works in a Repo lead leads and reports to lead, chief to the owner. lead and member have two sessions each;
 // the first is the Agent's lead session, and lead's is offline. chief holds
 // asks over all and lead holds merge over member; the store seeds the CTO's
 // admin and permissions over all.
@@ -46,8 +46,11 @@ func orgReadRig(t *testing.T) (*Store, map[string]string) {
 			t.Fatalf("%s: %v", q.sql, err)
 		}
 	}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "t_org", Name: "Org", Owner: &protocol.GraphRef{Kind: "agent", ID: "lead"}})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "t_org", Member: &protocol.GraphRef{Kind: "agent", ID: "member"}})
+	// lead leads the Repo member works in, so member sits under it
+	// (decision 0205).
+	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id='lead' WHERE id='member'`); err != nil {
+		t.Fatal(err)
+	}
 	for _, q := range []protocol.ScopeSetRequest{
 		scopeSet("chief", protocol.ScopeAsks, protocol.ScopeOverAll, "sort asks"),
 		scopeSet("lead", protocol.ScopeMerge, "agent:member", ""),
@@ -81,7 +84,7 @@ func TestGraphReadCarriesTheOrgTree(t *testing.T) {
 	}
 	agents := agentNodes(g)
 	lead, member, chief := agents["lead"], agents["member"], agents["chief"]
-	// demo leads a Repo in no Team, so it reports to the CTO like a Team lead.
+	// demo leads a Repo, so it reports to the CTO.
 	if lead.ReportsTo != "cto" || member.ReportsTo != "lead" || chief.ReportsTo != protocol.OrgRoot || agents["demo"].ReportsTo != "cto" {
 		t.Fatalf("reports_to: lead=%q member=%q chief=%q demo=%q", lead.ReportsTo, member.ReportsTo, chief.ReportsTo, agents["demo"].ReportsTo)
 	}
@@ -191,7 +194,7 @@ func TestSessionGetShowsWhoTheSessionReportsTo(t *testing.T) {
 	t.Parallel()
 	s, ids := orgReadRig(t)
 	for _, c := range []struct{ session, reportsTo, also string }{
-		{ids["member-2"], "member (lead session member-main)", "chief (asks), cto (admin, permissions), lead (merge)"},
+		{ids["member-2"], "lead (lead session lead-main)", "chief (asks), cto (admin, permissions), lead (merge)"},
 		{ids["member"], "lead (lead session lead-main)", "chief (asks), cto (admin, permissions), lead (merge)"},
 		{ids["lead"], "cto", "chief (asks), cto (admin, permissions)"},
 		// The chief's Agent has no lead session, so the one rule cannot place

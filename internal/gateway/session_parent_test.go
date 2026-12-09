@@ -55,7 +55,7 @@ func TestSessionParentRule(t *testing.T) {
 }
 
 // The session list carries the computed parent, and only a live lead session
-// counts: a replaced one leaves its Agent's other sessions unplaced.
+// counts: a replaced one no longer places its Repo's members.
 func TestAgentListCarriesTheSessionParent(t *testing.T) {
 	t.Parallel()
 	s, ids := orgReadRig(t)
@@ -75,16 +75,16 @@ func TestAgentListCarriesTheSessionParent(t *testing.T) {
 		ids["lead"]:     {"", ""},
 		ids["lead-2"]:   {ids["lead"], ""},
 		ids["member"]:   {ids["lead"], ""},
-		ids["member-2"]: {ids["member"], ""},
+		ids["member-2"]: {ids["lead"], ""},
 	} {
 		if got[session] != want {
 			t.Fatalf("session %s placed %v, want %v (all: %v)", session, got[session], want, got)
 		}
 	}
-	if _, err := s.db.Exec(`UPDATE sessions SET replaced_by='s_gone' WHERE id=?`, ids["member"]); err != nil {
+	if _, err := s.db.Exec(`UPDATE sessions SET replaced_by='s_gone' WHERE id=?`, ids["lead"]); err != nil {
 		t.Fatal(err)
 	}
-	if got := parents()[ids["member-2"]]; got[1] != "no lead" {
+	if got := parents()[ids["member-2"]]; got[0] == ids["lead"] {
 		t.Fatalf("member-2 with a replaced lead session placed %v, want the no lead marker", got)
 	}
 }

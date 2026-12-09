@@ -129,20 +129,6 @@ func TestLoopTickHasNoMembersPartWhenThereIsNothingToSay(t *testing.T) {
 	}
 }
 
-// A team that sends questions to the owner is not this lead's to watch.
-func TestLoopTickIgnoresMembersOfATeamThatAsksTheOwner(t *testing.T) {
-	t.Parallel()
-	s, c, member, lead := loopLeadRig(t)
-	teamWrite(t, s, protocol.TeamWrite{Action: "asks_to", ID: "forge", AsksTo: protocol.AsksToOwner})
-	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
-	idleSince(t, s, c, lead, time.Minute)
-	runLoops(t, s, c)
-	m := loopMessages(t, s)
-	if len(m) != 1 || strings.Contains(m[0].Body, "Members:") {
-		t.Fatalf("messages = %+v", m)
-	}
-}
-
 func TestLoopOnChangeCountsABlockedMemberAsAChange(t *testing.T) {
 	t.Parallel()
 	s, c, member, lead := loopLeadRig(t)

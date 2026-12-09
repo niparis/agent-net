@@ -265,3 +265,21 @@ func fillPlacement(q leadDB, rows []protocol.AgentView) error {
 	}
 	return nil
 }
+
+// sessionLeadQ is the lead of one session (decision 0205): its parent in the
+// Sessions tree, so what the owner sees is what every other part reads. It is
+// empty for a session at the top or one the tree does not hold.
+func sessionLeadQ(q leadDB, session string) (string, error) {
+	a, err := scanAgent(q.QueryRow(agentSelect+` WHERE s.archived_at=0 AND s.id = ? AND (n.id IS NOT NULL OR s.harness='bot')`, session))
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	rows := []protocol.AgentView{a}
+	if err := fillPlacement(q, rows); err != nil {
+		return "", err
+	}
+	return rows[0].Parent, nil
+}
