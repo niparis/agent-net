@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -102,6 +103,60 @@ func (r *callerAgentRig) waitWake() string {
 	case <-time.After(2 * time.Second):
 		r.t.Fatal("no session wake")
 		return ""
+	}
+}
+
+// The waiting-work read runs on every step dispatch, so the same line must be
+// logged once, not on every read, and again only when its text changes.
+func TestWaitingWorkLogsOneProjectOnce(t *testing.T) {
+	t.Parallel()
+	r := newDeliveryRig(t)
+	var out bytes.Buffer
+	r.g.logger = log.New(&out, "", 0)
+	addWaiting := func(change string, at time.Time) {
+		t.Helper()
+		var revision int64
+		if err := r.s.db.QueryRow(`SELECT revision FROM delivery_changes WHERE id=?`, change).Scan(&revision); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.s.db.Exec(`INSERT OR REPLACE INTO delivery_step_tasks
+			(change_id,revision,step,for_step,after_merge,owner_node,claimed_by,created_at)
+			VALUES(?,?,'test','',0,'/caller','',?)`, change, revision, at.Unix()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func() int { return strings.Count(out.String(), "event=delivery.waiting_work") }
+	first := r.submit(r.a, r.workerSubmit("feature/wait-one", commitA)).Change.Change.ID
+	addWaiting(first, r.clk.t.Add(-25*time.Hour))
+	// The caller and every session of its Agent are offline, as in the report.
+	if _, err := r.s.db.Exec(`UPDATE sessions SET online=0 WHERE id=? OR agent_id='demo'`, r.caller); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		r.g.syncWaitingWorkAsks()
+	}
+	if got := count(); got != 1 {
+		t.Fatalf("three reads logged the project %d times, want once:\n%s", got, out.String())
+	}
+	// One more waiting change changes the text, so it is logged again.
+	second := r.submit(r.a, r.workerSubmit("feature/wait-two", commitA)).Change.Change.ID
+	addWaiting(second, r.clk.t.Add(-25*time.Hour))
+	r.g.syncWaitingWorkAsks()
+	if got := count(); got != 2 {
+		t.Fatalf("the changed text was not logged: %d lines\n%s", got, out.String())
+	}
+	// Nothing waits any more: the next appearance is a new condition.
+	for _, id := range []string{first, second} {
+		addWaiting(id, r.clk.t)
+	}
+	r.g.syncWaitingWorkAsks()
+	if got := count(); got != 2 {
+		t.Fatalf("a cleared project logged again: %d lines\n%s", got, out.String())
+	}
+	addWaiting(first, r.clk.t.Add(-25*time.Hour))
+	r.g.syncWaitingWorkAsks()
+	if got := count(); got != 3 {
+		t.Fatalf("the returned project was not logged: %d lines\n%s", got, out.String())
 	}
 }
 

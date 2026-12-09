@@ -157,6 +157,9 @@ type Gateway struct {
 	stepBatchGen         uint64 // under stepBatchesMu
 	lastReportMu         sync.Mutex
 	lastReportBySession  map[string]time.Time
+	// waitingLog keeps the last delivery.waiting_work text per project, so a
+	// pass that finds no change logs nothing.
+	waitingLog seenLog
 	// onStepBatchFlushed is a test hook, called after a batch leaves the map
 	// and before its message is stored, to reproduce a dispatch that overlaps
 	// the quiet-window flush.

@@ -278,6 +278,8 @@ const waitingWorkRef = "waiting-work:"
 // syncWaitingWorkAsks keeps one Desk line per project for finished changes that
 // wait with no live owner, and closes it when the count reaches zero. The
 // line is updated in place. A line the owner dismissed stays quiet for a day.
+// The log line is written when a project's text starts or changes, not on
+// every read that still finds the same wait.
 func (g *Gateway) syncWaitingWorkAsks() {
 	s := g.store
 	now := s.now()
@@ -311,11 +313,14 @@ func (g *Gateway) syncWaitingWorkAsks() {
 		}
 	}
 	sort.Strings(names)
+	seen := map[string]bool{}
+	complete := true
 	for _, name := range names {
 		p := byProject[name]
 		lead, err := s.repoLeadLiveness(name)
 		if err != nil {
 			g.logLine("error", "where", "waiting work lead", "err", err)
+			complete = false
 			continue
 		}
 		changes := "changes"
@@ -330,7 +335,13 @@ func (g *Gateway) syncWaitingWorkAsks() {
 		}
 		text := fmt.Sprintf("%s: %d finished %s waiting for %s, oldest %s, %s", name, len(p.changes), changes, step,
 			waitingWorkAge(now.Sub(time.Unix(p.oldest, 0))), lead)
-		g.logLine("delivery.waiting_work", "project", name, "text", text)
+		seen[name] = true
+		if g.waitingLog.line(name, text) {
+			g.logLine("delivery.waiting_work", "project", name, "text", text)
+		}
+	}
+	if complete {
+		g.waitingLog.keep(seen)
 	}
 }
 
