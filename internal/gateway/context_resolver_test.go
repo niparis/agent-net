@@ -120,9 +120,16 @@ func TestResolverPolicyDeliveryCompatibility(t *testing.T) {
 	if legacyText != resolvedText {
 		t.Fatalf("charter context changed:\n%q\n%q", legacyText, resolvedText)
 	}
+	// context.get is the charter, then the session's place (decision 0205:
+	// every Repo lead, with members or not, is told its lead is the CTO).
+	place, err := r.s.placeText(r.caller)
+	if err != nil || !strings.Contains(place, "Your lead: the CTO.") {
+		t.Fatalf("place of the repo lead: %q %v", place, err)
+	}
+	wantContext := legacyText + "\n" + place
 	gotContext, err := deliveryCall[protocol.PolicyGot](r, r.a, "context.get", protocol.PolicyGet{SessionID: r.caller})
-	if err != nil || gotContext.Charter != legacyText {
-		t.Fatalf("context.get changed: %q != %q: %v", gotContext.Charter, legacyText, err)
+	if err != nil || gotContext.Charter != wantContext {
+		t.Fatalf("context.get changed: %q != %q: %v", gotContext.Charter, wantContext, err)
 	}
 	oldPipeline, err := protocol.PipelineFromSettings(snap, chartedProject(graph, "demo"))
 	if err != nil {
