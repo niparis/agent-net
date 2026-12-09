@@ -98,25 +98,20 @@ func TestOrderFlagEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitGraphCutover(t, g)
-	if _, err := st.AddProjects(n.d.cfg.NodeID, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "lead", Path: "/w/lead"}, {Name: "member", Path: "/w/member"}}}); err != nil {
+	if _, err := st.AddProjects(n.d.cfg.NodeID, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "lead", Path: "/w/lead"}}}); err != nil {
 		t.Fatal(err)
 	}
+	// The member works in the lead's Repo, so it sits under the lead's
+	// session (decision 0205).
 	lead, leadID := helloPi(t, n, "lead", "/w/lead", true)
-	member, memberID := helloPi(t, n, "member", "/w/member", true)
-	owner, repo := protocol.GraphRef{Kind: "agent", ID: "lead"}, protocol.GraphRef{Kind: "repo", ID: "member"}
-	if err := st.WriteTeam(protocol.TeamWrite{Action: "create", ID: "forge", Name: "forge", Owner: &owner}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.WriteTeam(protocol.TeamWrite{Action: "membership", ID: "forge", Member: &repo}, "owner"); err != nil {
-		t.Fatal(err)
-	}
+	member, memberID := helloPi(t, n, "member", "/w/lead", true)
 
 	if _, err := lead.call("send", map[string]any{"to": memberID, "body": "freeze the schema", "order": true}); err != nil {
 		t.Fatal(err)
 	}
 	got := member.nextPush()
 	if got.From != leadID || got.Body != "freeze the schema" || !got.IsOrder ||
-		!strings.Contains(got.AuthorityNote, "order from your lead lead (team forge, mode charter first)") {
+		!strings.Contains(got.AuthorityNote, "order from your lead lead (repo lead, mode charter first)") {
 		t.Fatalf("order as delivered: %+v", got)
 	}
 

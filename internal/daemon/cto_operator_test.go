@@ -34,7 +34,9 @@ func TestCTOOperatorActionsClassified(t *testing.T) {
 	}
 }
 
-func TestCTOOperatorEdgeSetReportsTo(t *testing.T) {
+// The org tree follows Repo leads (decision 0205), so the CTO's edge_set
+// refuses a reports_to edge and names lead_set instead.
+func TestCTOOperatorEdgeSetRefusesReportsTo(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
 	ctx := context.Background()
@@ -46,72 +48,15 @@ func TestCTOOperatorEdgeSetReportsTo(t *testing.T) {
 	}
 	waitGraphCutover(t, g)
 	cli := cliClient(t, n)
-	for _, name := range []string{"child", "parent1", "parent2"} {
+	for _, name := range []string{"child", "parent1"} {
 		cli.mustCall("agent_create", protocol.GraphLifecycleRequest{Name: name})
 	}
-
-	// 1. CTO edge_set op moves child's parent to parent1.
-	opArgs := map[string]any{
-		"method": "edge_set",
-		"args": map[string]any{
-			"from": "child",
-			"to":   "parent1",
-			"kind": "reports_to",
-		},
-	}
-	raw, _ := json.Marshal(opArgs)
-	if _, err := n.d.runCTOTool(ctx, "cto_op", raw); err != nil {
-		t.Fatalf("cto_op edge_set: %v", err)
-	}
-	if _, err := g.gw.Store().StoredEdge(protocol.Edge{From: "child", To: "parent1", Kind: "reports_to"}); err != nil {
-		t.Fatalf("child reports_to parent1 not stored: %v", err)
-	}
-
-	// 2. A second edge_set moves the parent in one step.
-	secondParentArgs := map[string]any{
-		"method": "edge_set",
-		"args": map[string]any{
-			"from": "child",
-			"to":   "parent2",
-			"kind": "reports_to",
-		},
-	}
-	rawSecond, _ := json.Marshal(secondParentArgs)
-	if _, err := n.d.runCTOTool(ctx, "cto_op", rawSecond); err != nil {
-		t.Fatalf("moving the parent should work: %v", err)
-	}
-	if _, err := g.gw.Store().StoredEdge(protocol.Edge{From: "child", To: "parent2", Kind: "reports_to"}); err != nil {
-		t.Fatalf("child reports_to parent2 not stored: %v", err)
+	raw, _ := json.Marshal(map[string]any{"method": "edge_set", "args": map[string]any{"from": "child", "to": "parent1", "kind": "reports_to"}})
+	if _, err := n.d.runCTOTool(ctx, "cto_op", raw); err == nil || !strings.Contains(err.Error(), "lead_set") {
+		t.Fatalf("cto_op edge_set reports_to: %v, want the refusal that names lead_set", err)
 	}
 	if _, err := g.gw.Store().StoredEdge(protocol.Edge{From: "child", To: "parent1", Kind: "reports_to"}); err == nil {
-		t.Fatal("after the move child still reports to parent1")
-	}
-
-	// 3. Tree rules refuse a cycle: parent2 cannot report to child.
-	cycleArgs := map[string]any{
-		"method": "edge_set",
-		"args": map[string]any{
-			"from": "parent2",
-			"to":   "child",
-			"kind": "reports_to",
-		},
-	}
-	rawCycle, _ := json.Marshal(cycleArgs)
-	if _, err := n.d.runCTOTool(ctx, "cto_op", rawCycle); err == nil || !strings.Contains(err.Error(), "cycle") {
-		t.Fatalf("cycle should be refused: %v", err)
-	}
-
-	// 4. Undoing the latest graph history restores parent1.
-	history, err := g.gw.Store().CTOGraphHistory(0)
-	if err != nil || len(history) < 2 {
-		t.Fatalf("graph history: %+v %v", history, err)
-	}
-	cli.mustCall("graph_undo", protocol.GraphUndoRequest{ID: history[len(history)-1].ID})
-	if _, err := g.gw.Store().StoredEdge(protocol.Edge{From: "child", To: "parent1", Kind: "reports_to"}); err != nil {
-		t.Fatalf("after undo child should report to parent1 again: %v", err)
-	}
-	if _, err := g.gw.Store().StoredEdge(protocol.Edge{From: "child", To: "parent2", Kind: "reports_to"}); err == nil {
-		t.Fatal("after undo child still reports to parent2")
+		t.Fatal("a reports_to edge was stored")
 	}
 }
 

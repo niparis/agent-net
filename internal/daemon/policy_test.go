@@ -61,7 +61,8 @@ func TestCharterReachesTheSessionEveryTurnAndNothingWithoutOne(t *testing.T) {
 			t.Errorf("charter lacks %q: %s", want, r.Charter)
 		}
 	}
-	if r := askPolicy(t, plain, protocol.PolicyRequest{}); r.Charter != "" {
+	// A node without a charter gets only its place (decision 0205).
+	if r := askPolicy(t, plain, protocol.PolicyRequest{}); !strings.HasPrefix(r.Charter, "[agent-net] Your place") || strings.Contains(r.Charter, "charter") {
 		t.Errorf("a node without a charter got one: %+v", r)
 	}
 }
