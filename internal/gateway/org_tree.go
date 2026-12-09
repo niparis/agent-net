@@ -84,11 +84,16 @@ func agentParentsQ(q leadDB) (map[string]string, error) {
 		}
 	}
 
-	// The Repo an Agent works in gives its lead. When an Agent works in
-	// several, the lowest lead ID wins, so the answer is stable.
+	// The Repo an Agent works in gives its lead. Each session sits under its
+	// own Repo's lead (decision 0205); an Agent with sessions in several Repos
+	// takes the Repo of its most recently active session, online first, so
+	// the Graph shows the lead of the session in use. That session's Repo
+	// decides even when it has no lead: the Agent then sits under the CTO.
 	workLead := map[string]string{}
-	rows, err = q.Query(`SELECT DISTINCT s.agent_id, s.repo_id FROM sessions s
-		WHERE s.worker='' AND s.agent_id IS NOT NULL AND s.agent_id<>'' AND s.repo_id IS NOT NULL AND s.repo_id<>''`)
+	decided := map[string]bool{}
+	rows, err = q.Query(`SELECT s.agent_id, s.repo_id FROM sessions s
+		WHERE s.worker='' AND s.archived_at=0 AND s.agent_id IS NOT NULL AND s.agent_id<>'' AND s.repo_id IS NOT NULL AND s.repo_id<>''
+		ORDER BY s.online DESC, s.last_active DESC, s.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -98,11 +103,11 @@ func agentParentsQ(q leadDB) (map[string]string, error) {
 			rows.Close()
 			return nil, err
 		}
-		lead := repoLead[repo]
-		if lead == "" || lead == agent || !leadsRepo[lead] {
+		if decided[agent] {
 			continue
 		}
-		if prev := workLead[agent]; prev == "" || lead < prev {
+		decided[agent] = true
+		if lead := repoLead[repo]; lead != "" && lead != agent && leadsRepo[lead] {
 			workLead[agent] = lead
 		}
 	}
