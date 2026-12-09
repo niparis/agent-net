@@ -44,13 +44,13 @@ A stored value may carry an explanation after ` - ` when it is read. `charter_se
 
 ## Team
 
-A team groups repos and agents that share a lead, purpose or rules. Create it with `team_create`, add members with `team_member_add`, and set its lead with `lead_set` ref team. `team_charter` sets purpose, refuses, escalate, rules, asks_to, work_mode, lead_merges, mode and held_back; `team_settings_set` sets asks_to, lead_merges and the team-level node settings.
+A team groups repos and agents that share a purpose or rules. It is a label: it leads nobody and routes nothing (decision 0205). Create it with `team_create` and add members with `team_member_add`. `team_charter` sets purpose, refuses, escalate, rules, asks_to, work_mode, lead_merges, mode and held_back; `team_settings_set` sets asks_to, lead_merges and the team-level node settings.
 
 | setting | values | default | meaning |
 |---|---|---|---|
 | work_mode | on_request, workers_code | on_request | Who writes code. |
-| asks_to | owner, lead | owner | Who answers a member's ask to the owner. |
-| lead_merges | on, off | off | The owner's grant that the team lead merges the team's work. |
+| asks_to | owner, lead | owner | A label only; owner questions follow the tree (decision 0205). |
+| lead_merges | on, off | off | A label only; the repo lead and the merger merge (decision 0205). |
 | mode | absolute, charter_first, negotiate | charter_first | How an order from the lead binds a member. `absolute`: an order is carried out like the owner's instruction; the member's charter does not override it; `charter_first`: an order is carried out unless the member's charter refuses it; then it goes up one level; `negotiate`: the member may push back with a reason and a counter-proposal; the lead accepts, changes or overrules. |
 | held_back | free text | empty | What this team may not do. |
 
@@ -60,7 +60,7 @@ A team's charter fields are inherited by its members: a field of the same name o
 
 ## Leads and the tree
 
-The repo lead is the repo's owner agent unless `lead_set` names another. The team lead is the team's owner agent. `lead_session` pins one session. A message from outside to a non-lead session is redirected to a live session of the lead agent; `repo:X` and `team:X` address the lead.
+The repo lead is the repo's owner agent unless `lead_set` names another. `lead_session` pins one session. A message from outside to a non-lead session is redirected to a live session of the lead agent; `repo:X` addresses the lead. A `team:X` address is refused: a team has no lead.
 
 The org tree is a three-level pyramid, computed from the Repo leads (decision 0205): the CTO and the chief of staff under `owner`, each Repo lead under the CTO, and every other session of a Repo under its lead. A worker sits under the session that started it. A session whose lead is the CTO, and the chief, may start a request with the CTO. Teams and `reports_to` edges are labels only. `started_by` says `agent-net` or `owner`.
 
@@ -277,7 +277,7 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | `delivery.test_text_suite_new_tests` | network | run the suite and add tests for new behavior | - | 3 | Suite and new tests text. |
 | `delivery.test_text_suite_new_tests_review` | network | run the suite, add tests for new behavior and get a review | - | 3 | Suite and review text. |
 | `delivery.merge_text_full` | network | merge and push to the default branch | - | 3 | Full merge authority text. |
-| `delivery.merge_text_delegated` | network | merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your repo lead or team lead approves in a message from them | - | 3 | Delegated merge authority text. |
+| `delivery.merge_text_delegated` | network | merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your lead approves in a message from them | - | 3 | Delegated merge authority text. |
 | `delivery.merge_text_ask` | network | merge always needs the owner's written approval for the exact action (ask the chief of staff with a request through agent_message_send, or put the action and your recommendation in a Codex worker report) | - | 3 | Owner merge approval text. |
 | `delivery.deploy_text_brief` | network | deploy as the brief says | - | 3 | Brief deployment text. |
 | `delivery.deploy_text_ask` | network | ask before deploying | - | 3 | Deployment approval text. |
