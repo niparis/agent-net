@@ -35,6 +35,7 @@ func TestCharterReachesTheSessionEveryTurnAndNothingWithoutOne(t *testing.T) {
 	n := startNodeCfg(t, g, nodeOpts{cmdline: "/usr/bin/pi"}, nil)
 	p, _ := helloPi(t, n, "p1", "/w/cogforge", true)
 	plain, _ := helloPi(t, n, "p2", "/w/plain", true)
+	helloPi(t, n, "p3", "/w/client", true)
 	st := g.gw.Store()
 	for attr, value := range map[string]string{
 		"maturity": "mature",
@@ -47,6 +48,10 @@ func TestCharterReachesTheSessionEveryTurnAndNothingWithoutOne(t *testing.T) {
 		}
 	}
 
+	// The consumer rule is only printed for a node that something depends on.
+	if err := st.SetEdge(protocol.Edge{From: "client", To: "cogforge", Kind: "depends"}, "owner"); err != nil {
+		t.Fatal(err)
+	}
 	r := askPolicy(t, p, protocol.PolicyRequest{})
 	for _, want := range []string{"mature", "Generic endpoints.", "Client-specific endpoints.",
 		"Breaking API changes: ask the owner.", "Decide, do not defer",
