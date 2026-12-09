@@ -320,6 +320,13 @@ func TestAgyBusyConversationKeepsItsProcess(t *testing.T) {
 func TestAgyNewConversationReplacesTheOldSession(t *testing.T) {
 	r := idleRig(t)
 	old := agySessionID(t, r.n.d)
+	before, ok, err := r.g.gw.Store().Agent(old)
+	if err != nil || !ok {
+		t.Fatalf("read the old session: %v %v", ok, err)
+	}
+	if !before.RepoLead || before.AgentID == "" {
+		t.Fatalf("this test needs the old conversation to lead its project: %+v", before)
+	}
 	r.hookConv(t, "next", "PreInvocation", false)
 	r.hookConv(t, "next", "Stop", true)
 	var replacedBy string
@@ -337,6 +344,14 @@ func TestAgyNewConversationReplacesTheOldSession(t *testing.T) {
 	r.n.d.mu.Unlock()
 	if ls == nil || ls.sessionID != replacedBy {
 		t.Fatalf("replaced by %s, want the new conversation's session", replacedBy)
+	}
+	after, ok, err := r.g.gw.Store().Agent(replacedBy)
+	if err != nil || !ok {
+		t.Fatalf("read the new session: %v %v", ok, err)
+	}
+	if after.AgentID != before.AgentID || !after.RepoLead {
+		t.Fatalf("the new conversation holds Agent %q (lead=%v), want the old session's Agent %q, and its lead place",
+			after.AgentID, after.RepoLead, before.AgentID)
 	}
 }
 

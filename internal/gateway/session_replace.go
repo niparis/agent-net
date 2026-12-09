@@ -104,10 +104,10 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 		return false, "", err
 	}
 	defer tx.Rollback()
-	var node, name, replaced, status string
+	var node, name, replaced, status, oldAgent, oldRepo string
 	var online int
-	err = tx.QueryRow(`SELECT node_id,name,replaced_by,online,status FROM sessions WHERE id=?`, sessionID).
-		Scan(&node, &name, &replaced, &online, &status)
+	err = tx.QueryRow(`SELECT node_id,name,replaced_by,online,status,COALESCE(agent_id,''),COALESCE(repo_id,'') FROM sessions WHERE id=?`, sessionID).
+		Scan(&node, &name, &replaced, &online, &status, &oldAgent, &oldRepo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, "", reject("unknown session %s", sessionID)
 	}
@@ -123,16 +123,53 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	// was missed, without renaming or moving the inbox twice. A session that
 	// still works is not the one a restart replaced.
 	if replaced == newSessionID {
+		// Finish a replace that an earlier move left in part. The replacer
+		// takes the old session's Agent, Repo and lead place, so a session
+		// recorded as the replacement of a lead does not stay in the member
+		// Agent and leave the lead Agent with a replaced lead and its members
+		// with no parent. A first move already did this; the writes here find
+		// nothing to change then.
+		var newAgent, newRepo string
+		err = tx.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,'') FROM sessions WHERE id=?`, newSessionID).Scan(&newAgent, &newRepo)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, fmt.Sprintf("session %s was already replaced by %s; nothing was left to move", sessionID, newSessionID), nil
+		}
+		if err != nil {
+			return false, "", err
+		}
+		var repaired int64
+		if oldAgent != "" && newAgent != oldAgent {
+			if _, err = tx.Exec(`UPDATE sessions SET agent_id=? WHERE id=?`, oldAgent, newSessionID); err != nil {
+				return false, "", err
+			}
+			repaired++
+		}
+		if oldRepo != "" && newRepo != oldRepo {
+			if _, err = tx.Exec(`UPDATE sessions SET repo_id=? WHERE id=?`, oldRepo, newSessionID); err != nil {
+				return false, "", err
+			}
+			repaired++
+		}
+		res, err := tx.Exec(`UPDATE agents SET lead_session=? WHERE lead_session=?`, newSessionID, sessionID)
+		if err != nil {
+			return false, "", err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return false, "", err
+		}
+		repaired += n
 		// Repair ownership missed by an earlier version without moving names,
 		// inbox entries or bindings again. A change still has work only while
 		// it is open or merged; done and stopped changes keep their history
 		// under the old caller. The move is reported when it repairs a row, so
 		// the owner's retry is not mistaken for a no-op. A session that already
 		// holds both a stale and a current association keeps the current one.
-		repaired, err := moveStepNotices(tx, sessionID, newSessionID)
+		notices, err := moveStepNotices(tx, sessionID, newSessionID)
 		if err != nil {
 			return false, "", err
 		}
+		repaired += notices
 		for _, query := range []string{
 			"UPDATE delivery_changes SET caller=? WHERE caller=? AND state IN ('open','merged')",
 			"UPDATE delivery_step_tasks SET claimed_by=? WHERE claimed_by=? AND change_id IN (SELECT id FROM delivery_changes WHERE state IN ('open','merged'))",
@@ -146,6 +183,16 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 				return false, "", err
 			}
 			repaired += n
+		}
+		// Both Agents keep I1: the one the replacer now holds, and the one it
+		// left. They are no-ops when the first move already placed it.
+		if repaired > 0 {
+			if err := s.keepLeadOfSessionTx(tx, newSessionID); err != nil {
+				return false, "", err
+			}
+			if err := s.keepLeadTx(tx, newAgent); err != nil {
+				return false, "", err
+			}
 		}
 		if err := tx.Commit(); err != nil {
 			return false, "", err
