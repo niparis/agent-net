@@ -50,12 +50,19 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 			return "", nil
 		}
 	}
+	// A worker answers to its caller and the chief of staff to the owner, so
+	// neither has a Repo lead to redirect to; a session of an archived Repo
+	// has none either. Those are delivered as addressed, with no note.
 	var repo, agent, targetName string
-	err = tx.QueryRow(`SELECT COALESCE(repo_id,''),COALESCE(agent_id,''),COALESCE(NULLIF(name,''),id) FROM sessions WHERE id=?`, m.To).Scan(&repo, &agent, &targetName)
+	var skip bool
+	err = tx.QueryRow(`SELECT COALESCE(s.repo_id,''),COALESCE(s.agent_id,''),COALESCE(NULLIF(s.name,''),s.id),
+		s.worker<>'' OR s.id=COALESCE((SELECT value FROM gateway_state WHERE key=?),'')
+		OR EXISTS(SELECT 1 FROM repos r WHERE r.id=s.repo_id AND r.archived<>0)
+		FROM sessions s WHERE s.id=?`, chiefSessionKey, m.To).Scan(&repo, &agent, &targetName, &skip)
 	if err != nil {
 		return "", err
 	}
-	if agent == "" {
+	if agent == "" || skip {
 		return "", nil
 	}
 	// A merger runs as its own Agent (decision 0160). A message addressed to

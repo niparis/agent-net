@@ -127,43 +127,84 @@ func TestLeadSetOnAnAgentRefused(t *testing.T) {
 	}
 }
 
+// A request over the rate is held and released when the window allows. A
+// session with no Agent is held and released by its own session, the same
+// key on both sides.
 func TestCTOLeadRequestRateHoldReleases(t *testing.T) {
 	t.Parallel()
-	s, c, cto, alice, _ := ctoLeadFixture(t)
-	disableInboxLimit(t, s)
-	putInRepo(t, s, alice, "lead-agent", "demo")
+	for _, tc := range []struct {
+		name  string
+		place func(t *testing.T, s *Store, session string)
+	}{
+		{"repo lead", func(t *testing.T, s *Store, session string) { putInRepo(t, s, session, "lead-agent", "demo") }},
+		{"no agent, no repo", func(t *testing.T, s *Store, session string) {
+			mustExec(t, s, `UPDATE sessions SET agent_id=NULL, repo_id=NULL WHERE id=?`, session)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, c, cto, alice, _ := ctoLeadFixture(t)
+			disableInboxLimit(t, s)
+			tc.place(t, s, alice)
 
-	for i := 0; i < 3; i++ {
-		if m, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "question", Type: protocol.TypeRequest}); err != nil || m.State != protocol.StateStored {
-			t.Fatalf("request %d: %+v %v", i+1, m, err)
-		}
+			for i := 0; i < 3; i++ {
+				if m, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "question", Type: protocol.TypeRequest}); err != nil || m.State != protocol.StateStored {
+					t.Fatalf("request %d: %+v %v", i+1, m, err)
+				}
+			}
+			m, _, route, err := s.StoreLeadMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "one more", Type: protocol.TypeRequest})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.State != protocol.StateHeld {
+				t.Fatalf("4th request state = %s, want held", m.State)
+			}
+			want := "held: over 3 per hour; it goes at 13:00"
+			if !strings.Contains(route, want) {
+				t.Fatalf("sender note = %q, want %q", route, want)
+			}
+			if held, err := s.HeldRequests(); err != nil || len(held) != 0 {
+				t.Fatalf("rate hold became an owner ask: %+v %v", held, err)
+			}
+
+			c.advance(59 * time.Minute)
+			if released, err := s.ReleaseCTOHolds(c.now()); err != nil || len(released) != 0 {
+				t.Fatalf("released before the window: %+v %v", released, err)
+			}
+			c.advance(time.Minute)
+			released, err := s.ReleaseCTOHolds(c.now())
+			if err != nil || len(released) != 1 || released[0].ID != m.ID {
+				t.Fatalf("released after the window: %+v %v", released, err)
+			}
+			got, ok, err := s.Message(m.ID)
+			if err != nil || !ok || got.State != protocol.StateStored {
+				t.Fatalf("released message state: %+v %v", got, err)
+			}
+		})
 	}
-	m, _, route, err := s.StoreLeadMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "one more", Type: protocol.TypeRequest})
+}
+
+// Every worker message carries the worker notice flag. A member's worker may
+// still answer the CTO inside a thread the CTO started; a new request marked
+// as a worker notice from anyone but a CTO worker is refused, even from a
+// session that may ask the CTO.
+func TestCTOWorkerNoticeOnlyInsideACTOThread(t *testing.T) {
+	t.Parallel()
+	s, _, cto, alice, bob := ctoLeadFixture(t)
+	putInRepo(t, s, alice, "lead-agent", "demo")
+	mustExec(t, s, `UPDATE sessions SET worker=json_object('owner',?) WHERE id=?`, alice, bob)
+
+	ask, _, err := s.StoreMessage(protocol.MsgSend{Sender: cto, Recipient: bob, Body: "how far along?", Type: protocol.TypeRequest})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.State != protocol.StateHeld {
-		t.Fatalf("4th request state = %s, want held", m.State)
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: bob, Recipient: cto, Body: "half done", Type: protocol.TypeReply, ParentID: ask.ID, WorkerNotice: true}); err != nil {
+		t.Fatalf("a member's worker answering the CTO's request: %v", err)
 	}
-	want := "held: over 3 per hour; it goes at 13:00"
-	if !strings.Contains(route, want) {
-		t.Fatalf("sender note = %q, want %q", route, want)
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: bob, Recipient: cto, Body: "unasked", WorkerNotice: true}); err == nil {
+		t.Fatal("a member's worker sent the CTO an unasked worker notice")
 	}
-	if held, err := s.HeldRequests(); err != nil || len(held) != 0 {
-		t.Fatalf("rate hold became an owner ask: %+v %v", held, err)
-	}
-
-	c.advance(59 * time.Minute)
-	if released, err := s.ReleaseCTOHolds(c.now()); err != nil || len(released) != 0 {
-		t.Fatalf("released before the window: %+v %v", released, err)
-	}
-	c.advance(time.Minute)
-	released, err := s.ReleaseCTOHolds(c.now())
-	if err != nil || len(released) != 1 || released[0].ID != m.ID {
-		t.Fatalf("released after the window: %+v %v", released, err)
-	}
-	got, ok, err := s.Message(m.ID)
-	if err != nil || !ok || got.State != protocol.StateStored {
-		t.Fatalf("released message state: %+v %v", got, err)
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "forged", Type: protocol.TypeRequest, WorkerNotice: true}); err == nil {
+		t.Fatal("a Repo lead's request marked as a worker notice went to the CTO")
 	}
 }

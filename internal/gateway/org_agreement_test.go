@@ -41,6 +41,9 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 
 	merger := session("merger", "demo", "")
 	registerMerger(t, s.db, "demo", node, merger)
+	// A merger runs as its own Agent with the merger role (decision 0160).
+	mustExec(t, s, `INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES('demo-merger','demo-merger','merger',0,0,0)`)
+	mustExec(t, s, `UPDATE sessions SET agent_id='demo-merger' WHERE id=?`, merger)
 	worker := session("worker", "demo", "")
 	mustExec(t, s, `UPDATE sessions SET agent_id='demo',worker=json_object('owner',?) WHERE id=?`, r.member, worker)
 	// A worktree session of Repo demo with its own name and Agent.
@@ -155,6 +158,14 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 			if _, ok, err := orderAbove(s.db, lead, id, s.now()); err != nil || !ok {
 				t.Errorf("%s: its lead %q may not give it orders: %v", name, lead, err)
 			}
+			// Orders go down the tree only: never back up to the lead.
+			if _, ok, err := orderAbove(s.db, id, lead, s.now()); err != nil || ok {
+				t.Errorf("%s may give its lead %q orders: %v", name, lead, err)
+			}
+		}
+		// A session outside the chain never gives orders.
+		if _, ok, err := orderAbove(s.db, stranger, id, s.now()); err != nil || ok {
+			t.Errorf("%s: a stranger may give it orders: %v", name, err)
 		}
 		if member(id) && id != merger {
 			view, ok, err := s.Agent(lead)
@@ -166,10 +177,34 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 				t.Errorf("%s: missing from the member loop of %s: %v %v", name, lead, members, err)
 			}
 		}
+		// The member loop of every other lead leaves this session out.
+		for _, other := range []string{r.lead, outsideLead} {
+			if other == lead {
+				continue
+			}
+			view, ok, err := s.Agent(other)
+			if err != nil || !ok {
+				t.Fatalf("lead view %s: %v", other, err)
+			}
+			if members, err := s.leadMemberSessions(view); err != nil || members[id] {
+				t.Errorf("%s: in the member loop of %s, which does not lead it: %v", name, sessionLabel(s.db, other), err)
+			}
+		}
 	}
 	// Routing: a request from outside the Repo goes to the recipient's tree
 	// lead (queued for an offline one); a session whose lead is the CTO keeps
 	// it.
+	// The worker, the merger, the chief and a session with no Agent are
+	// delivered as addressed, with no note.
+	for _, id := range []string{worker, merger, chief, stray} {
+		m, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: stranger, Recipient: id, Body: "hello"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.To != id || note != "" {
+			t.Errorf("%s: a request from outside went to %s with note %q, want it delivered as addressed", sessionLabel(s.db, id), m.To, note)
+		}
+	}
 	for _, id := range []string{r.member, aod, multiDemo, multiOutside, chiefOther, r.lead, idle, loner} {
 		m, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: stranger, Recipient: id, Body: "hello"})
 		if err != nil {

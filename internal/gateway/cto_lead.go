@@ -166,10 +166,15 @@ func (s *Store) ReleaseCTOHolds(now time.Time) ([]protocol.Message, error) {
 			}
 			return nil, err
 		}
-		if agent == "" || cto == "" {
+		if cto == "" {
 			continue
 		}
-		holdUntil, _, _, err := ctoRequestHold(tx, agent, cto, now, id)
+		// The same key as the hold: the Agent, or the session with none.
+		key := agent
+		if key == "" {
+			key = m.From
+		}
+		holdUntil, _, _, err := ctoRequestHold(tx, key, cto, now, id)
 		if err != nil {
 			return nil, err
 		}

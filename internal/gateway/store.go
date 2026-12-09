@@ -2085,11 +2085,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 				return msg, false, err
 			}
 			allowed = workerOwner == ctoID
-			// Only a worker of the CTO sends a worker notice; anyone else
-			// claiming one is refused, even a session that may ask the CTO.
-			if !allowed {
-				return msg, false, reject("only a worker the CTO started sends a worker notice")
-			}
 		}
 		if !allowed && (m.Type == protocol.TypeReply || m.Type == protocol.TypeAck) && (p.ParentID != "" || p.ConversationID != "") {
 			var root string
@@ -2103,8 +2098,10 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 			allowed = root == ctoID || rootCTO || (p.ParentID != "" && parent.From == ctoID)
 		}
 		// A session whose lead is the CTO, and the chief, may start a request
-		// with the CTO. Notifications and threads stay reply-only.
-		if !allowed && m.Type == protocol.TypeRequest && m.ParentID == "" && !threaded {
+		// with the CTO. Notifications and threads stay reply-only. A worker
+		// notice is never such a request: only a CTO worker sends one
+		// unasked, and any worker may answer in a CTO thread (above).
+		if !allowed && m.Type == protocol.TypeRequest && m.ParentID == "" && !threaded && !p.WorkerNotice {
 			leadAgent, allowed, err = ctoMayAskQ(tx, m.From)
 			if err != nil {
 				return msg, false, err
