@@ -915,6 +915,11 @@ func fakeAgentAct(send func(string, any), body, cwd string) {
 		os.WriteFile(filepath.Join(cwd, "dirty.txt"), []byte("dirty\n"), 0o644)
 		os.WriteFile(filepath.Join(cwd, "ignored.txt"), []byte("ignored\n"), 0o644)
 	}
+	if strings.Contains(body, "FAKE:uid") {
+		// Godot writes a .uid next to every resource. It is untracked and is
+		// not work the worker meant to commit.
+		os.WriteFile(filepath.Join(cwd, "sprite.uid"), []byte("uid://c0ffee\n"), 0o644)
+	}
 	status := ""
 	if strings.Contains(body, "FAKE:blocked") {
 		status = "blocked"
@@ -931,6 +936,12 @@ func fakeAgentAct(send func(string, any), body, cwd string) {
 	if strings.Contains(body, "FAKE:firstno") {
 		// The marker is the first line of the report, then the explanation.
 		call["report"] = "complete: no\n" + call["report"].(string)
+	}
+	if strings.Contains(body, "FAKE:namedhead") {
+		// The worker names the head it committed, as a real report does.
+		if out, err := exec.Command("git", "-C", cwd, "rev-parse", "HEAD").Output(); err == nil {
+			call["report"] = call["report"].(string) + "\nhead: " + strings.TrimSpace(string(out))
+		}
 	}
 	send("worker_handback", call)
 }

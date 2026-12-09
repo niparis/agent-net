@@ -212,7 +212,9 @@ func TestPushedWorkOnAnotherBranchIsTheChange(t *testing.T) {
 	}
 }
 
-// A report that names the head claims it, as a push does.
+// A report that names the head claims it, as a push does. The daemon does not
+// put a commit of untracked files on top: the branch head stays the head the
+// change records.
 func TestReportNamedHeadStaysTheChangeHead(t *testing.T) {
 	w, _, wt := leftoverWorker(t)
 	head := gitHead(t, wt, "HEAD")
@@ -220,15 +222,21 @@ func TestReportNamedHeadStaysTheChangeHead(t *testing.T) {
 	d, f := handbackRecordDaemon(t)
 	req := protocol.WorkerHandbackRequest{Report: "The work is commit " + head[:9] + " on feat/x.", Status: protocol.StatusDone}
 
-	if committed := d.commitAtHandback(w, req); committed == "" {
-		t.Fatal("the leftover was not committed on the branch")
+	if committed := d.commitAtHandback(w, req); committed != "" {
+		t.Fatalf("the daemon put a commit of untracked files on top as %s", committed)
+	}
+	if got := gitHead(t, wt, "HEAD"); got != head {
+		t.Fatalf("the branch moved from %s to %s", head, got)
+	}
+	if _, err := os.Stat(filepath.Join(wt, "notes.txt")); err != nil {
+		t.Errorf("the untracked file left the worktree: %v", err)
 	}
 	rec := d.submitHandbackChangeFrom(context.Background(), w, nil, req.Report, head)
 	if rec.changeID == "" || rec.pick.claimed != "named" || rec.pick.head != head {
 		t.Fatalf("record %+v, want the named head %s", rec, head)
 	}
-	if q := submitted(t, f); q.HeadCommit != head {
-		t.Errorf("submit head %s, want the named %s", q.HeadCommit, head)
+	if q := submitted(t, f); q.HeadCommit != head || q.Uncommitted {
+		t.Errorf("submit head %s uncommitted=%t, want the named %s committed", q.HeadCommit, q.Uncommitted, head)
 	}
 }
 

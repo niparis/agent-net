@@ -1198,7 +1198,7 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 		d.Logf("worker %s: remove idle notice: %v", w.id, err)
 	}
 	sid, harness, project, id, dir, started := w.sessionID, w.harness, w.project, w.id, w.dir, w.startedAt
-	done := w.doneStatus != ""
+	done, donePartial := w.doneStatus != "", w.donePartial
 	d.wmu.Unlock()
 	// A hand-back ends the worker with its session kept, and so does any end
 	// that races the hand-back's own end, except a stop: a stop is final.
@@ -1266,7 +1266,7 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 			if harness == "agy" {
 				result = d.saveAgyWorkerEnd(w, reason)
 			} else {
-				result = d.saveWorkerEndWIP(w, reason)
+				result = d.saveWorkerEndCommit(w, reason, done && !donePartial)
 			}
 			unlock()
 		}

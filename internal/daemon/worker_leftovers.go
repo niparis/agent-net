@@ -146,6 +146,27 @@ type handbackHead struct {
 // hash.
 var reportCommitPattern = regexp.MustCompile(`\b[0-9a-f]{7,64}\b`)
 
+// handbackNamesHead tells whether a complete hand-back's report names the
+// worktree's head, and that head holds the worker's own commits. That is the
+// head the change records, so leftover untracked files stay in the worktree
+// instead of moving the branch past it.
+func handbackNamesHead(ctx context.Context, dir, base, report string) bool {
+	words := reportCommitPattern.FindAllString(report, -1)
+	if len(words) == 0 || !protocol.ValidCommit(base) {
+		return false
+	}
+	head, err := gitOut(ctx, dir, "rev-parse", "HEAD")
+	if err != nil || !protocol.ValidCommit(head) || head == base || !commitsBeyond(ctx, dir, base, head) {
+		return false
+	}
+	for _, word := range words {
+		if strings.HasPrefix(head, word) {
+			return true
+		}
+	}
+	return false
+}
+
 // pickHandbackHead finds the head a complete hand-back records. It is the head
 // of the branch handbackBranch picks, as before, unless the worker claimed
 // another head: one it pushed (a PR head) or one its report names. A claim
@@ -435,11 +456,22 @@ func ignoredForAdd(ctx context.Context, dir string, paths []string) (map[string]
 // (notWorkerWork), a path git will not add because .gitignore matches it is
 // left out and listed, and build output and large files are unstaged and
 // listed. A tracked file that is the same as in HEAD is never listed, however
-// large it is: it is not a leftover.
-func stageWorkerLeftovers(ctx context.Context, dir string) (string, error) {
+// large it is: it is not a leftover. With trackedOnly set, untracked files are
+// left where they are: the caller only wants the work the worker had already
+// put under git.
+func stageWorkerLeftovers(ctx context.Context, dir string, trackedOnly bool) (string, error) {
 	changes, err := worktreeChanges(ctx, dir)
 	if err != nil {
 		return "", err
+	}
+	if trackedOnly {
+		kept := changes[:0]
+		for _, c := range changes {
+			if !c.untracked {
+				kept = append(kept, c)
+			}
+		}
+		changes = kept
 	}
 	var existing []string
 	for _, c := range changes {

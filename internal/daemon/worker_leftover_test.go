@@ -22,7 +22,7 @@ func TestLeftoverFiltersBuildOutputs(t *testing.T) {
 			}
 			d := commitTestDaemon(t)
 			w := &worker{id: "w_leftover_test", worktree: repo}
-			saved := d.saveWorkerChanges(w, "save", "test", false)
+			saved := d.saveWorkerChanges(w, "save", "test", false, false)
 			if (saved.SHA != "") != text {
 				t.Fatalf("saved=%v want %v", saved, text)
 			}

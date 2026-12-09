@@ -91,6 +91,69 @@ func TestWorkerEndWIPSkipsTrackedFileInIgnoredFolder(t *testing.T) {
 	}
 }
 
+// A worker that ended without a hand-back still has every leftover saved,
+// untracked files included: nobody recorded a head for that work.
+func TestWorkerEndWIPWithoutHandbackSavesUntrackedFiles(t *testing.T) {
+	repo := initWIPRepo(t)
+	writeFiles(t, repo, map[string]string{"sprite.uid": "uid://c0ffee\n"})
+	d := commitTestDaemon(t)
+	w := &worker{id: "w_end", worktree: repo, branch: gitOutT(t, repo, "branch", "--show-current")}
+	got := d.saveWorkerEndWIP(w, "lost")
+	if got.Failed != "" || got.SHA == "" || got.Files != 1 {
+		t.Fatalf("unexpected commit result: %+v", got)
+	}
+	if files := gitOutT(t, repo, "show", "--format=", "--name-only", "HEAD"); files != "sprite.uid" {
+		t.Fatalf("committed files: %q", files)
+	}
+	if st := gitOutT(t, repo, "status", "--porcelain"); st != "" {
+		t.Fatalf("worktree is not clean after the WIP commit: %q", st)
+	}
+}
+
+// After a complete hand-back, the end of the worker saves tracked edits only.
+// Untracked files stay where the worker left them: the branch head is the head
+// the change recorded, and a commit of them would move it.
+func TestWorkerEndCommitAfterHandbackSavesTrackedOnly(t *testing.T) {
+	repo := initWIPRepo(t)
+	before := gitOutT(t, repo, "rev-parse", "HEAD")
+	writeFiles(t, repo, map[string]string{"tracked.txt": "edited\n", "sprite.uid": "uid://c0ffee\n"})
+	d := commitTestDaemon(t)
+	w := &worker{id: "w_end", worktree: repo, branch: gitOutT(t, repo, "branch", "--show-current")}
+	got := d.saveWorkerEndCommit(w, "handback", true)
+	if got.Failed != "" || got.SHA == "" || got.Files != 1 {
+		t.Fatalf("unexpected commit result: %+v", got)
+	}
+	if parent := gitOutT(t, repo, "rev-parse", "HEAD^"); parent != before {
+		t.Fatalf("the commit did not sit on the hand-back head: %s", parent)
+	}
+	if files := gitOutT(t, repo, "show", "--format=", "--name-only", "HEAD"); files != "tracked.txt" {
+		t.Fatalf("committed files: %q", files)
+	}
+	if st := gitOutT(t, repo, "status", "--porcelain", "--", "sprite.uid"); st != "?? sprite.uid" {
+		t.Fatalf("the untracked file changed: %q", st)
+	}
+}
+
+// With no tracked edit and only untracked files, the end of a run that handed
+// back makes no commit at all.
+func TestWorkerEndCommitAfterHandbackLeavesUntrackedOnlyAlone(t *testing.T) {
+	repo := initWIPRepo(t)
+	before := gitOutT(t, repo, "rev-parse", "HEAD")
+	writeFiles(t, repo, map[string]string{"sprite.uid": "uid://c0ffee\n"})
+	d := commitTestDaemon(t)
+	w := &worker{id: "w_end", worktree: repo, branch: gitOutT(t, repo, "branch", "--show-current")}
+	got := d.saveWorkerEndCommit(w, "handback", true)
+	if got.Failed != "" || got.SHA != "" || got.Files != 0 || got.Skipped != "" {
+		t.Fatalf("unexpected commit result: %+v", got)
+	}
+	if after := gitOutT(t, repo, "rev-parse", "HEAD"); after != before {
+		t.Fatalf("the branch moved to %s", after)
+	}
+	if st := gitOutT(t, repo, "status", "--porcelain", "--", "sprite.uid"); st != "?? sprite.uid" {
+		t.Fatalf("the untracked file changed: %q", st)
+	}
+}
+
 func TestWorkerEndWIPEmptyDirDoesNothing(t *testing.T) {
 	d := commitTestDaemon(t)
 	got := d.saveWorkerEndWIP(&worker{id: "w_end"}, "lost")
