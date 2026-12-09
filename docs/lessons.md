@@ -2,7 +2,7 @@
 
 These engineering lessons so far lived in the lead's private notes. Each rule is also one line in [AGENTS.md](../AGENTS.md), and this page holds the story and the places to read. They sit under the rules already in AGENTS.md, such as the session entry rules in [decision 0046](decisions/0046-open-sessions-in-herdr.md).
 
-To add a lesson, write a section with the four parts used below (Rule, What happened, How to apply, Where). Keep it plain English, with short sentences and no em dash (rule B9). Then add one line to the "Lessons learned" section of AGENTS.md that links to the section anchor here. Name the files, tests, rules and decisions a reader needs. Do not name a session, a machine or a person.
+To add a lesson, write a section with the four parts used below (Rule, What happened, How to apply, Where). Keep it plain English, with short sentences and no em dash (rule B9). If agents must follow it on every change, add one short line to the "Rules" section of AGENTS.md. Name the files, tests, rules and decisions a reader needs. Do not name a session, a machine or a person.
 
 ## Locks across calls
 
