@@ -431,9 +431,6 @@ func mapLegendLines(w int) []string {
 // in the help overlay.
 func (m Model) mapCardBody(node protocol.Node, w int) []string {
 	var out []string
-	if node.LeadLevel != "" {
-		out = append(out, sDim.Render("lead level")+": "+node.LeadLevel, "")
-	}
 	p := m.nodePlace(node)
 	org := m.orgCardLines(node, w)
 	if hasPlace(p) || len(org) > 0 {

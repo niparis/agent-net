@@ -1138,7 +1138,7 @@ The CTO design lists what its rules leave open ([design section 10](design/cto-a
 
 - **The owner's words approve the call the CTO makes.** For the five owner-only actions the daemon checks that the quote is something the owner typed, not that his words name the exact call. The audit line keeps the call and the words.
 - **What the owner shares can be repeated.** Typed text and handed-over items enter the CTO conversation. Its brief asks it not to repeat them to other agents, but that is advice, not a data gate.
-- **A flood of requests to the CTO.** Only a lead-level Agent (the chief of staff, a team lead, or an Agent the owner or CTO granted lead level) may start a conversation with the CTO, and only as a request. Those requests are held once an Agent passes its hourly or daily window (3 an hour and 10 a day by default).
+- **A flood of requests to the CTO.** Only the chief of staff and a session whose lead is the CTO session (a Repo's lead session, or a session in no Repo; [decision 0205](decisions/0205-org-pyramid.md)) may start a conversation with the CTO, and only as a request. Those requests are held once an Agent passes its hourly or daily window (3 an hour and 10 a day by default).
 - **An agent asks the CTO to relay a request.** A plain send carries the peer note, so the receiver judges it like any peer request. This is the same as an agent relaying a request itself.
 - **An action shaped by public data.** The CTO reads only public data, and nothing it reads runs anything. Injected text can still shape an immediate action.
 - **A forged CTO note or flag.** The CTO send path sets the CTO flag, and the gateway accepts it only from the recorded CTO session. As elsewhere, the gateway trusts enrolled daemons to set it honestly.

@@ -6,17 +6,19 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// memberTeam is the active team of a session that has a lead to send to: its
-// team, lead and settings that concern a member.
+// memberTeam is the lead of a member session (decision 0205): the session it
+// sits under in the Sessions tree, when that is not the CTO. A member sends
+// its owner questions and the merges it cannot do to this lead.
 type memberTeam struct {
-	name, leadAgent, mode, held string
-	asksToLead, leadMerges      bool
+	// name is the Repo of the member, as the texts name the scope.
+	name        string
+	leadAgent   string
+	leadSession string
 }
 
-// memberTeamOf finds the active team of a session, with a lead that is not the
-// session itself. The session's repo team comes first, then the team of its
-// agent, as lead routing does. ok is false when the session is in no such
-// team, or is the lead itself.
+// memberTeamOf finds the lead of a member session. ok is false for a session
+// whose lead is the CTO or that has no lead, and for the owner, the CTO and
+// workers (which their caller answers).
 func (s *Store) memberTeamOf(session string) (t memberTeam, ok bool, err error) {
 	return memberTeamIn(s.db, session)
 }
@@ -24,49 +26,44 @@ func (s *Store) memberTeamOf(session string) (t memberTeam, ok bool, err error) 
 // memberTeamIn is memberTeamOf on any reader, so a caller inside a transaction
 // reads through it.
 func memberTeamIn(q leadDB, session string) (t memberTeam, ok bool, err error) {
-	var agent, repo, harness, worker string
-	err = q.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,''),harness,worker FROM sessions WHERE id=?`, session).Scan(&agent, &repo, &harness, &worker)
+	var agent, repo, harness, worker, cto string
+	err = q.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,''),harness,worker,COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),'') FROM sessions WHERE id=?`, session).Scan(&agent, &repo, &harness, &worker, &cto)
 	if err == sql.ErrNoRows {
 		return t, false, nil
 	}
 	if err != nil {
 		return t, false, err
 	}
-	// Only agents in the tree have a lead. The owner, the CTO and workers
-	// (which their caller answers) do not.
-	if agent == "" || worker != "" || protocol.IsOwner(harness) || harness == "cto" {
+	if agent == "" || worker != "" || protocol.IsOwner(harness) || harness == "cto" || session == cto {
 		return t, false, nil
 	}
-	var teamID, asksTo, leadMerges string
-	err = q.QueryRow(`SELECT t.id,t.name,COALESCE(t.owner_agent_id,''),t.authority_mode,t.held_back,t.asks_to,t.lead_merges FROM teams t
-		LEFT JOIN repos r ON r.id=? AND r.team_id=t.id
-		LEFT JOIN agents a ON a.id=? AND a.team_id=t.id
-		WHERE t.active=1 AND (r.id IS NOT NULL OR a.id IS NOT NULL)
-		ORDER BY CASE WHEN r.id IS NOT NULL THEN 0 ELSE 1 END,t.id LIMIT 1`, repo, agent).Scan(&teamID, &t.name, &t.leadAgent, &t.mode, &t.held, &asksTo, &leadMerges)
-	if err == sql.ErrNoRows {
+	lead, err := sessionLeadQ(q, session)
+	if err != nil || lead == "" || lead == cto || lead == session {
+		return t, false, err
+	}
+	var leadRepo string
+	err = q.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,'') FROM sessions WHERE id=?`, lead).Scan(&t.leadAgent, &leadRepo)
+	if err == sql.ErrNoRows || t.leadAgent == "" {
 		return t, false, nil
 	}
 	if err != nil {
 		return t, false, err
 	}
-	if t.leadAgent == "" {
-		return t, false, nil
+	if repo == "" {
+		repo = leadRepo
 	}
-	if same, err := isLeadSessionQ(q, t.leadAgent, agent, session); err != nil {
+	if t.name, err = repoNameQ(q, repo); err != nil {
 		return t, false, err
-	} else if same {
-		return t, false, nil
 	}
-	t.asksToLead = asksTo == protocol.AsksToLead
-	t.leadMerges = protocol.NormalLeadMerges(leadMerges) == protocol.LeadMergesOn
+	t.leadSession = lead
 	return t, true, nil
 }
 
-// askerTeam finds the active team that sends the questions of a session to its
-// lead: a team of the session with asks_to=lead. ok is false otherwise.
+// askerTeam finds the lead that gets the owner questions of a member session.
+// ok is false for a session that asks the chief of staff.
 func (s *Store) askerTeam(session string) (teamName, leadAgent string, ok bool, err error) {
 	t, ok, err := s.memberTeamOf(session)
-	if err != nil || !ok || !t.asksToLead {
+	if err != nil || !ok {
 		return "", "", false, err
 	}
 	return t.name, t.leadAgent, true, nil
@@ -88,24 +85,15 @@ func (s *Store) leadAskSession(leadAgent string) (id, name string, err error) {
 	return id, name, err
 }
 
-// TeamLeadFor returns the team lead of a session whose team sends blocked
-// steps to its lead. It is the read behind query.team_lead: the Claude Code
-// hint hook uses it to name the lead when a tool call was denied. An empty
-// result means the session is outside such a team, or is the lead itself.
-// It also answers for a team whose lead_merges is on, whatever its asks_to: the
-// hook then states the grant.
+// TeamLeadFor returns the lead of a member session. It is the read behind
+// query.team_lead: the Claude Code hint hook uses it to name the lead when a
+// merge or another blocked step was denied. An empty result means the session
+// is not a member: its lead is the CTO, or it has none.
 func (s *Store) TeamLeadFor(session string) (protocol.TeamLeadResult, error) {
 	var out protocol.TeamLeadResult
 	t, ok, err := s.memberTeamOf(session)
-	if err != nil || !ok || (!t.asksToLead && !t.leadMerges) {
+	if err != nil || !ok {
 		return out, err
 	}
-	leadSession, leadName, err := s.leadAskSession(t.leadAgent)
-	if err != nil || leadSession == "" || leadSession == session {
-		return out, err
-	}
-	if leadName == "" {
-		leadName = t.leadAgent
-	}
-	return protocol.TeamLeadResult{Team: t.name, Lead: leadName, LeadSession: leadSession, LeadMerges: t.leadMerges, AsksToLead: t.asksToLead}, nil
+	return protocol.TeamLeadResult{Team: t.name, Lead: sessionLabel(s.db, t.leadSession), LeadSession: t.leadSession, LeadMerges: true, AsksToLead: true}, nil
 }

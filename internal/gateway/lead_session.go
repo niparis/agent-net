@@ -221,14 +221,11 @@ func (s *Store) keepLeadOfSessionTx(q askDB, session string) error {
 	return s.keepLeadTx(q, agent)
 }
 
-// leadingAgentsSQL lists the Agents that lead something: a Repo, an active
-// Team, or a lead-level grant (a merger's grant does not count). Only such an
-// Agent gets a lead session pinned, and the session tree (sessionParent)
-// reads the same list.
+// leadingAgentsSQL lists the Agents that lead something: the lead of a live
+// Repo (decision 0205). Only such an Agent gets a lead session pinned, and the
+// session tree (sessionParent) reads the same list.
 var leadingAgentsSQL = `SELECT agent FROM (
-	SELECT ` + repoTopAgentOfSQL("r.id") + ` AS agent FROM repos r WHERE r.archived=0
-	UNION SELECT owner_agent_id FROM teams WHERE active=1
-	UNION SELECT id FROM agents WHERE lead_level<>0 AND role<>'merger')
+	SELECT ` + repoTopAgentOfSQL("r.id") + ` AS agent FROM repos r WHERE r.archived=0)
 	WHERE agent IS NOT NULL AND agent<>''`
 
 // agentLeadsAnythingQ says whether an Agent is in leadingAgentsSQL.

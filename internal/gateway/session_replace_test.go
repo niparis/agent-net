@@ -387,7 +387,7 @@ func TestReplaceOnlineLeadSessionMovesNameAndLeadRole(t *testing.T) {
 	if !freshView.RepoLead || !freshView.TeamLead {
 		t.Fatalf("new session did not receive lead flags: repo_lead=%v team_lead=%v", freshView.RepoLead, freshView.TeamLead)
 	}
-	for _, addr := range []string{"homelab-agent - lead", "repo:demo", "team:Alpha"} {
+	for _, addr := range []string{"homelab-agent - lead", "repo:demo"} {
 		got, err := s.ResolveLeadAddress(addr)
 		if err != nil || got != fresh {
 			t.Fatalf("ResolveLeadAddress(%q) = %q (%v), want %q", addr, got, err, fresh)

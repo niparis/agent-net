@@ -23,6 +23,17 @@ func TestCTOOnlyAcceptsReplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	registerMerger(t, s.db, "demo", node, merger)
+	// The senders are members of the Repo "demo": their lead is its lead
+	// session, not the CTO (decision 0205).
+	lead, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "demo-lead", Repo: protocol.RepoInfo{Project: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	putInRepo(t, s, lead, "demo-lead", "demo")
+	mustExec(t, s, `UPDATE repos SET lead_agent_id='demo-lead' WHERE id='demo'`)
+	mustExec(t, s, `UPDATE agents SET lead_session=? WHERE id='demo-lead'`, lead)
+	putInRepo(t, s, agent, "member-a", "demo")
+	putInRepo(t, s, orchestrator, "member-b", "demo")
 	for _, sender := range []string{agent, orchestrator, merger} {
 		_, _, err := s.StoreMessage(protocol.MsgSend{Sender: sender, Recipient: cto, Body: "hello"})
 		if err == nil || !strings.Contains(err.Error(), "The CTO only takes replies.") {
@@ -226,14 +237,13 @@ func TestCTOTeamCreationUndoCanBeUndone(t *testing.T) {
 	}
 }
 
-// A lead-level agent starts a request to the CTO, the CTO answers inside it,
+// A repo lead starts a request to the CTO, the CTO answers inside it,
 // and the agent replies to that answer. The root is the agent's own request,
 // so only the parent shows the CTO wrote in the thread.
 func TestCTOAnswerInCallerThreadCanBeReplied(t *testing.T) {
 	t.Parallel()
 	s, _, cto, alice, _ := ctoLeadFixture(t)
-	setAgentFor(t, s, alice, "lead-agent")
-	grantLeadLevel(t, s, "lead-agent", "owner")
+	putInRepo(t, s, alice, "lead-agent", "demo")
 
 	root, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "May I use your tool?", Type: protocol.TypeRequest})
 	if err != nil {
@@ -258,8 +268,7 @@ func TestCTOAnswerInCallerThreadCanBeReplied(t *testing.T) {
 func TestCTOReplyOutsideCTOThreadStaysRefused(t *testing.T) {
 	t.Parallel()
 	s, _, cto, alice, bob := ctoLeadFixture(t)
-	setAgentFor(t, s, alice, "lead-agent")
-	grantLeadLevel(t, s, "lead-agent", "owner")
+	putInRepo(t, s, alice, "lead-agent", "demo")
 
 	root, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: bob, Body: "question for bob", Type: protocol.TypeRequest})
 	if err != nil {

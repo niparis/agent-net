@@ -49,19 +49,16 @@ func TestClearedRepoLeadIsNotTheRepoOwner(t *testing.T) {
 	}
 }
 
-// The place text names the parent the tree stores. A team lead under the CTO
-// is told so.
+// The place text names the parent the tree stores. A Repo lead is under the
+// CTO and is told so.
 func TestPlaceTextNamesTheTreeParent(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
-	if err := r.s.SetEdge(reportsEdge("other", "cto"), "owner"); err != nil {
-		t.Fatal(err)
-	}
 	text, err := r.s.placeText(r.lead)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text, "You report to the CTO.") {
+	if !strings.Contains(text, "Your lead: the CTO.") {
 		t.Fatalf("place text does not name the tree parent:\n%s", text)
 	}
 	g, err := r.s.GraphForRefWithPlaces(&protocol.GraphRef{Kind: "agent", ID: "other"}, true)
@@ -74,8 +71,8 @@ func TestPlaceTextNamesTheTreeParent(t *testing.T) {
 	}
 }
 
-// Authority follows the direct lead only. An agent higher in the tree is not
-// above an agent below another lead, even when the tree links them.
+// Authority follows the direct lead only: another Repo's lead and the chief
+// are not above a member.
 func TestAuthorityStaysWithTheDirectLead(t *testing.T) {
 	t.Parallel()
 	s := teamStore(t)
@@ -106,19 +103,10 @@ func TestAuthorityStaysWithTheDirectLead(t *testing.T) {
 	if _, err = s.db.Exec(`UPDATE sessions SET agent_id='chief' WHERE id=?`, chief); err != nil {
 		t.Fatal(err)
 	}
-	for _, e := range []protocol.Edge{
-		reportsEdge("helper", "demo"),
-		reportsEdge("demo", "other"),
-		reportsEdge("other", "chief"),
-	} {
-		if err := s.SetEdge(e, "owner"); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if m, route := sendFlag(t, s, lead, helper, "write the tests", true); !m.IsOrder {
 		t.Fatalf("the direct repo lead was not above its agent: %q", route)
 	}
-	for name, from := range map[string]string{"the lead two levels up": other, "the chief three levels up": chief} {
+	for name, from := range map[string]string{"another Repo's lead": other, "the chief": chief} {
 		m, route := sendFlag(t, s, from, helper, "do this now", true)
 		if m.IsOrder || !strings.Contains(route, "not above") {
 			t.Fatalf("%s was above the helper: order=%v route %q", name, m.IsOrder, route)

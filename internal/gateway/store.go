@@ -2098,10 +2098,10 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 			// it, so the parent shows that the CTO wrote in this thread.
 			allowed = root == ctoID || rootCTO || (p.ParentID != "" && parent.From == ctoID)
 		}
-		// A lead-level Agent may start a request with the CTO. Notifications
-		// and threads stay reply-only.
+		// A session whose lead is the CTO, and the chief, may start a request
+		// with the CTO. Notifications and threads stay reply-only.
 		if !allowed && m.Type == protocol.TypeRequest && m.ParentID == "" && !threaded {
-			leadAgent, allowed, err = ctoLeadLevel(tx, m.From)
+			leadAgent, allowed, err = ctoMayAskQ(tx, m.From)
 			if err != nil {
 				return msg, false, err
 			}
@@ -2111,7 +2111,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 			return msg, false, reject("The CTO only takes replies. Ask your owner, or wait for the CTO to ask you.")
 		}
 	}
-	// A lead-level Agent's first requests in the window go at once; later ones
+	// A lead's first requests in the window go at once; later ones
 	// wait for the CTO and are released when the window allows.
 	holdKind := ""
 	var holdUntil int64

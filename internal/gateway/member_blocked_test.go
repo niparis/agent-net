@@ -65,7 +65,7 @@ func TestBlockedMemberAnnounceSendsTheLeadOneMessage(t *testing.T) {
 	if m.From != "agent-net" || m.To != lead || m.Type != protocol.TypeNotification {
 		t.Fatalf("notice = %+v", m)
 	}
-	for _, want := range []string{"demo", "forge", deniedMerge, "00:10 UTC"} {
+	for _, want := range []string{"Repo demo", deniedMerge, "00:10 UTC"} {
 		if !strings.Contains(m.Body, want) {
 			t.Fatalf("notice lacks %q: %q", want, m.Body)
 		}
@@ -126,51 +126,6 @@ func TestMemberThatWorksAgainClearsTheBlock(t *testing.T) {
 	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
 	if got := blockedNotices(t, s); len(got) != 2 {
 		t.Fatalf("notices after a second block = %+v", got)
-	}
-}
-
-func TestBlockedMemberWithNoLeadSessionWritesOneDeskLine(t *testing.T) {
-	t.Parallel()
-	s, _, member, lead := leadTeamRig(t)
-	logs := captureLog(s)
-	if _, err := s.db.Exec(`UPDATE sessions SET online=0,archived_at=1 WHERE id=?`, lead); err != nil {
-		t.Fatal(err)
-	}
-	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
-	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
-	if got := blockedNotices(t, s); len(got) != 0 {
-		t.Fatalf("notices = %+v", got)
-	}
-	var n int
-	for _, l := range *logs {
-		if strings.Contains(l, "member_blocked.no_lead") && strings.Contains(l, "forge") && strings.Contains(l, "PR #130") {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Fatalf("logs = %v", *logs)
-	}
-}
-
-func TestBlockedAnnounceOutsideALeadTeamSendsNothing(t *testing.T) {
-	t.Parallel()
-	// The default team sends questions to the owner.
-	s, member, lead := forgeRig(t)
-	logs := captureLog(s)
-	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
-	if got := blockedNotices(t, s); len(got) != 0 {
-		t.Fatalf("owner team: %+v", got)
-	}
-	teamWrite(t, s, protocol.TeamWrite{Action: "asks_to", ID: "forge", AsksTo: protocol.AsksToLead})
-	// The lead itself, and a session outside the team, tell nobody.
-	announce(t, s, lead, protocol.ProfileAnnounce{Task: deniedMerge})
-	ids, _ := graphSessions(t, s, "outside")
-	announce(t, s, ids["outside"], protocol.ProfileAnnounce{Task: deniedMerge})
-	if got := blockedNotices(t, s); len(got) != 0 {
-		t.Fatalf("lead or outsider: %+v", got)
-	}
-	if hasLine(*logs, "blocked") {
-		t.Fatalf("logs = %v", *logs)
 	}
 }
 

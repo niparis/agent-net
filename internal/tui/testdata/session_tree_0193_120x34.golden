@@ -7,13 +7,10 @@
  23 sessions · 12 busy                                                                                    view: all  (v)
 ▸ ◐ ★ chief-of-staff        host-02      chief-of-staff claude · opus-5-5       idle        ?     ?
   CTO cto                   host-01      -              cto                     idle        ?     ?
+  ├─ ★ proj-c               host-01      proj-c         opencode · deepseek-v4… idle        ?     ?
   ├─ ◐ ★ team-c-lead        host-02      team-c-lead    claude · opus-5-5       offline             10h ago
-  │  ├─ ★ proj-c            host-01      proj-c         opencode · deepseek-v4… idle        ?     ?
-  │  └─ proj-e 2            host-02      proj-e         claude · opus-5-5       offline             8h ago
-  │     ├─ proj-e           host-02      proj-e         claude · opus-5-5       offline             22h ago
-  │     └─ proj-e 3         host-02      proj-e         claude · opus-5-5       offline             14h ago
   ├─ ◐ ★ proj-d lead        host-02      proj-d         claude · opus-5-5       busy        ?     ?
-  │  ├─ ◐ proj-d 2          host-02      proj-d         claude · opus-5-5       idle        ?     ? (no parent: no lead)
+  │  ├─ ◐ proj-d 2          host-02      proj-d         claude · opus-5-5       idle        ?     ?
   │  ├─ proj-d worker 3     host-02      proj-d         opencode · deepseek-v4… busy        ?     ? a task
   │  ├─ proj-d worker 7     host-02      proj-d         claude · sonnet-5-5     busy        ?     ? a task
   │  ├─ proj-d worker 8     host-02      proj-d         claude · sonnet-5-5     busy        ?     ? a task
@@ -22,6 +19,9 @@
   │  ├─ proj-b 2            host-01      proj-b         opencode · inkling-2-m… dormant
   │  ├─ proj-b 3            host-01      proj-b         opencode · inkling-2-m… dormant
   │  └─ proj-b 4            host-01      proj-b         opencode · inkling-2-m… dormant
+  ├─ proj-e 2               host-02      proj-e         claude · opus-5-5       offline             8h ago
+  │  ├─ proj-e              host-02      proj-e         claude · opus-5-5       offline             22h ago
+  │  └─ proj-e 3            host-02      proj-e         claude · opus-5-5       offline             14h ago
   └─ ◐ ★ proj-a - lead      host-01      proj-a         claude · opus-5-5       idle        ?     ?
      ├─ proj-a - lead       host-01      proj-a         pi · opus-5-5           offline             3d ago
      ├─ proj-a - reviewer   host-01      proj-a         opencode · gpt-6.1-ter… idle        ?     ?
