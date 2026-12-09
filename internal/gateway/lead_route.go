@@ -63,15 +63,25 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 	if merger, err := sessionIsMergerQ(tx, m.To); err != nil || merger {
 		return "", err
 	}
+	// The recipient's lead is its parent in the Sessions tree (decision
+	// 0205), the answer every other reader uses. A session whose lead is the
+	// CTO, or none, leads itself: nothing is redirected.
+	treeLead, err := sessionLeadQ(tx, m.To)
+	if err != nil {
+		return "", err
+	}
 	var repoLead, repoName string
-	if repo != "" {
-		if repoLead, err = repoTopAgentQ(tx, repo); err != nil {
+	if treeLead != "" && treeLead != cto {
+		// The lead Agent is the one that pins the lead session, even when
+		// the session itself now runs as another Agent.
+		if err = tx.QueryRow(`SELECT COALESCE((SELECT id FROM agents WHERE lead_session=? AND tombstone=0 ORDER BY id LIMIT 1),
+			(SELECT COALESCE(agent_id,'') FROM sessions WHERE id=?))`, treeLead, treeLead).Scan(&repoLead); err != nil {
 			return "", err
 		}
-		if repoLead != "" {
-			if repoName, err = repoNameQ(tx, repo); err != nil {
-				return "", err
-			}
+	}
+	if repoLead != "" && repo != "" {
+		if repoName, err = repoNameQ(tx, repo); err != nil {
+			return "", err
 		}
 	}
 	try := func(lead, scope, inRepo string) (string, bool, error) {
@@ -130,19 +140,24 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 		return note, true, nil
 	}
 	if repo != "" && senderRepo != repo && repoLead != "" {
-		// The target is its Repo's lead, so the message stays with it.
-		if same, err := isLeadSessionQ(tx, repoLead, agent, m.To); err != nil {
-			return "", err
-		} else if same {
-			return "", nil
-		}
 		note, done, e := try(repoLead, repoName, repo)
 		if done || e != nil {
 			return note, e
 		}
 	}
 	if repo != "" && senderRepo != repo && repoLead == "" {
-		return "No lead is set; delivered as addressed.", nil
+		// No lead session sits above the recipient in its Repo.
+		top, err := repoTopAgentQ(tx, repo)
+		if err != nil {
+			return "", err
+		}
+		if top == "" {
+			return "No lead is set; delivered as addressed.", nil
+		}
+		if lead, err := isLeadSessionQ(tx, top, agent, m.To); err != nil || lead {
+			return "", err
+		}
+		return "Lead has no lead session; delivered as addressed.", nil
 	}
 	return "", nil
 }

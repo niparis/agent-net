@@ -82,8 +82,9 @@ func TestCTOMemberRequestRefused(t *testing.T) {
 	putInRepo(t, s, alice, "lead-agent", "demo")
 	putInRepo(t, s, bob, "member-agent", "demo")
 
+	// The refusal names the member's lead, as its place text does.
 	_, _, err := s.StoreMessage(protocol.MsgSend{Sender: bob, Recipient: cto, Body: "hello", Type: protocol.TypeRequest})
-	if err == nil || !strings.Contains(err.Error(), "The CTO only takes replies. Ask your owner, or wait for the CTO to ask you.") {
+	if err == nil || !strings.Contains(err.Error(), "The CTO only takes replies. Ask your lead, "+sessionLabel(s.db, alice)+", or wait for the CTO to ask you.") {
 		t.Fatalf("member request: %v", err)
 	}
 }

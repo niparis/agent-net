@@ -25,29 +25,37 @@ type leadQueryer interface {
 	Query(string, ...any) (*sql.Rows, error)
 }
 
-// ctoMayAskQ says whether a session may start a request with the CTO: its
-// lead in the Sessions tree is the CTO session, or its Agent is the chief of
-// staff's. It returns the Agent ID for the rate limit.
+// ctoMayAskQ says whether a session may start a request with the CTO
+// (decision 0205): it is the chief of staff session, or its lead in the
+// Sessions tree is the CTO session and it is not a worker. A session in no Repo, with or without an
+// Agent, sits under the CTO and may ask. It returns the key for the rate
+// limit: the session's Agent, or the session itself when it has none.
 func ctoMayAskQ(q leadQueryer, session string) (string, bool, error) {
-	var agent, cto, chief string
+	var agent, cto, chief, worker string
 	err := q.QueryRow(`SELECT COALESCE(s.agent_id,''),
 		COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),''),
-		COALESCE((SELECT c.agent_id FROM gateway_state g JOIN sessions c ON c.id=g.value WHERE g.key=?),'')
-		FROM sessions s WHERE s.id=?`, chiefSessionKey, session).Scan(&agent, &cto, &chief)
+		COALESCE((SELECT value FROM gateway_state WHERE key=?),''), s.worker
+		FROM sessions s WHERE s.id=?`, chiefSessionKey, session).Scan(&agent, &cto, &chief, &worker)
 	if err != nil {
 		return "", false, err
 	}
-	if agent == "" {
+	// A worker reports to its caller through its hand-back, never by a new
+	// request, even when the CTO started it.
+	if worker != "" {
 		return "", false, nil
 	}
-	if agent == chief {
-		return agent, true, nil
+	key := agent
+	if key == "" {
+		key = session
+	}
+	if session == chief {
+		return key, true, nil
 	}
 	lead, err := sessionLeadQ(q, session)
 	if err != nil {
 		return "", false, err
 	}
-	return agent, cto != "" && lead == cto, nil
+	return key, cto != "" && lead == cto, nil
 }
 
 // ctoRequestHold returns when a new request from agent may go out, the limit
@@ -86,8 +94,8 @@ func ctoRateWait(tx *sql.Tx, agent, cto string, now time.Time, span time.Duratio
 	}
 	rows, err := tx.Query(`SELECT created_at FROM messages
 		WHERE recipient=? AND parent_id='' AND type=? AND id<>? AND created_at>?
-		AND sender IN (SELECT id FROM sessions WHERE agent_id=?)
-		ORDER BY created_at, rowid`, cto, protocol.TypeRequest, exclude, now.Add(-span).UnixNano(), agent)
+		AND (sender=? OR sender IN (SELECT id FROM sessions WHERE agent_id=?))
+		ORDER BY created_at, rowid`, cto, protocol.TypeRequest, exclude, now.Add(-span).UnixNano(), agent, agent)
 	if err != nil {
 		return time.Time{}, err
 	}

@@ -90,7 +90,7 @@ func (m Model) graphLastingSessions(n protocol.Node) (online []protocol.GraphSes
 			busy++
 		}
 		name := firstNonEmpty(a.Profile.Name, firstNonEmpty(a.Title, a.SessionID))
-		if a.RepoLeadExplicit || a.TeamLead {
+		if a.RepoLeadExplicit {
 			name = "★ " + name
 		}
 		online = append(online, protocol.GraphSession{ID: a.SessionID, Name: name, Machine: a.Hostname, Status: protocol.StatusText(status)})

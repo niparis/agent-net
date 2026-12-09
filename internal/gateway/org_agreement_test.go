@@ -8,9 +8,9 @@ import (
 )
 
 // Every reader of a session's lead gives the same answer (decision 0205): the
-// Sessions tree, the place text, the CTO send gate and message routing. The
-// fixture has a Repo lead that leads two Repos, a member, a lead of its own
-// Repo, a merger, a worker, the chief and the CTO.
+// Sessions tree, sessionLeadQ, the place text, the CTO send gate, the hint
+// hook and owner-question routing, order rights, lead waits, the member loop
+// and message routing.
 func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
@@ -19,41 +19,75 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, r.lead).Scan(&node); err != nil {
 		t.Fatal(err)
 	}
-	merger, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "merger", Repo: protocol.RepoInfo{Project: "demo"}})
-	if err != nil {
+	session := func(native, project, agent string) string {
+		t.Helper()
+		id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: native, Name: native,
+			Repo: protocol.RepoInfo{Root: "/w/" + project + "/.claude/worktrees/" + native, Project: project}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if agent != "" {
+			if err := s.AddArchitect(agent, "owner"); err != nil && !strings.Contains(err.Error(), "exists") {
+				t.Fatal(err)
+			}
+			mustExec(t, s, `UPDATE sessions SET agent_id=? WHERE id=?`, agent, id)
+		}
+		return id
+	}
+	var outsideLead string
+	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='outside' AND agent_id='outside'`).Scan(&outsideLead); err != nil {
 		t.Fatal(err)
 	}
-	registerMerger(t, s.db, "demo", node, merger)
-	worker, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "worker", Repo: protocol.RepoInfo{Project: "demo"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mustExec(t, s, `UPDATE sessions SET agent_id='demo',worker=json_object('owner',?) WHERE id=?`, r.member, worker)
-	if err := s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "chief"}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	chief, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "chief"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mustExec(t, s, `UPDATE sessions SET agent_id='chief' WHERE id=?`, chief)
-	mustExec(t, s, `INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES(?,?,0)`, chiefSessionKey, chief)
 
-	// A session whose folder is a worktree of the Repo, with its own name, is
-	// a member of the Repo: the Repo comes from the project, never from the
-	// folder or the session name.
-	worktree, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "aod", Name: "AOD Video",
-		Repo: protocol.RepoInfo{Root: "/w/demo/.claude/worktrees/falklands-1914", Project: "demo"}})
+	merger := session("merger", "demo", "")
+	registerMerger(t, s.db, "demo", node, merger)
+	worker := session("worker", "demo", "")
+	mustExec(t, s, `UPDATE sessions SET agent_id='demo',worker=json_object('owner',?) WHERE id=?`, r.member, worker)
+	// A worktree session of Repo demo with its own name and Agent.
+	aod := session("AOD Video", "demo", "aod-agent")
+	// One Agent with a session in two Repos: each sits under its own Repo's
+	// lead.
+	multiDemo := session("multi-demo", "demo", "multi")
+	multiOutside := session("multi-outside", "outside", "multi")
+	// Repo outside's lead session is offline: it still leads.
+	mustExec(t, s, `UPDATE sessions SET online=0 WHERE id=?`, outsideLead)
+	// A Repo with no lead: its session sits under the CTO.
+	idle := session("idle-1", "idle", "idle-member")
+	if err := s.SetLead(protocol.LeadSetRequest{Ref: protocol.GraphRef{Kind: "repo", ID: "idle"}}, "owner", false); err != nil {
+		t.Fatal(err)
+	}
+	// Sessions in no Repo, with and without an Agent.
+	loner, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "loner", Name: "loner"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	stray, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "stray", Name: "stray"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, s, `UPDATE sessions SET agent_id=NULL WHERE id=?`, stray)
+	// The chief of staff is matched by session: another session of its
+	// Agent is an ordinary member of its Repo.
+	chief := session("chief", "demo", "helper")
+	chiefOther := session("chief-other", "demo", "helper")
+	mustExec(t, s, `INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES(?,?,0)`, chiefSessionKey, chief)
+	// A sender in a Repo of its own, for routing.
+	stranger := session("stranger", "stranger-repo", "stranger")
+
 	want := map[string]string{
-		r.lead:    r.cto,
-		r.outside: r.cto,
-		r.member:  r.lead,
-		worktree:  r.lead,
-		merger:    r.lead,
-		worker:    r.member,
+		r.lead:       r.cto,
+		outsideLead:  r.cto,
+		r.member:     r.lead,
+		merger:       r.lead,
+		worker:       r.member,
+		aod:          r.lead,
+		multiDemo:    r.lead,
+		multiOutside: outsideLead,
+		idle:         r.cto,
+		loner:        r.cto,
+		stray:        r.cto,
+		chief:        "",
+		chiefOther:   r.lead,
 	}
 	agents, err := s.Agents(protocol.QueryAgents{})
 	if err != nil {
@@ -63,55 +97,90 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 	for _, a := range agents {
 		tree[a.SessionID] = a.Parent
 	}
-	for session, lead := range want {
-		if got, err := sessionLeadQ(s.db, session); err != nil || got != lead {
-			t.Fatalf("sessionLeadQ(%s) = %q %v, want %q", session, got, err, lead)
+	member := func(id string) bool { return want[id] != "" && want[id] != r.cto && id != worker }
+	for id, lead := range want {
+		name := sessionLabel(s.db, id)
+		if got, err := sessionLeadQ(s.db, id); err != nil || got != lead {
+			t.Errorf("%s: sessionLeadQ = %q %v, want %q", name, got, err, lead)
 		}
-		if tree[session] != lead {
-			t.Errorf("tree parent of %s = %q, want %q", session, tree[session], lead)
+		if tree[id] != lead {
+			t.Errorf("%s: tree parent = %q, want %q", name, tree[id], lead)
 		}
-		text, err := s.placeText(session)
+		text, err := s.placeText(id)
 		if err != nil {
 			t.Fatal(err)
 		}
 		switch {
-		case session == worker:
+		case id == chief:
+			if !strings.Contains(text, "You report to the owner.") {
+				t.Errorf("%s: place text %q", name, text)
+			}
+		case id == worker:
 			if !strings.Contains(text, "Your caller: "+sessionLabel(s.db, lead)+".") {
-				t.Errorf("worker place text does not name its caller:\n%s", text)
+				t.Errorf("%s: place text %q", name, text)
 			}
 		case lead == r.cto:
 			if !strings.Contains(text, "Your lead: the CTO.") {
-				t.Errorf("place text of %s does not name the CTO:\n%s", session, text)
+				t.Errorf("%s: place text %q", name, text)
 			}
 		default:
 			if !strings.Contains(text, "Your lead: "+sessionLabel(s.db, lead)+".") {
-				t.Errorf("place text of %s does not name %s:\n%s", session, lead, text)
+				t.Errorf("%s: place text %q", name, text)
 			}
 		}
-		if _, ok, err := ctoMayAskQ(s.db, session); err != nil || ok != (lead == r.cto) {
-			t.Errorf("CTO send gate for %s: ok=%v %v, want %v", session, ok, err, lead == r.cto)
+		if _, ok, err := ctoMayAskQ(s.db, id); err != nil || ok != (lead == r.cto || id == chief) {
+			t.Errorf("%s: CTO send gate ok=%v %v", name, ok, err)
+		}
+		// The hint hook and owner-question routing read the same lookup.
+		tl, err := s.TeamLeadFor(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, askLead, asks, err := s.askerTeam(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waits, err := leadsOfSession(s.db, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if member(id) {
+			if tl.LeadSession != lead || !asks || askLead != lead || len(waits) != 1 || waits[0].pinned != lead {
+				t.Errorf("%s: hint %q, asks %v %q, waits %+v; want %q", name, tl.LeadSession, asks, askLead, waits, lead)
+			}
+		} else if tl.LeadSession != "" || asks || len(waits) != 0 {
+			t.Errorf("%s: not a member, but hint %q, asks %v, waits %+v", name, tl.LeadSession, asks, waits)
+		}
+		if lead != "" {
+			if _, ok, err := orderAbove(s.db, lead, id, s.now()); err != nil || !ok {
+				t.Errorf("%s: its lead %q may not give it orders: %v", name, lead, err)
+			}
+		}
+		if member(id) && id != merger {
+			view, ok, err := s.Agent(lead)
+			if err != nil || !ok {
+				t.Fatalf("lead view %s: %v", lead, err)
+			}
+			members, err := s.leadMemberSessions(view)
+			if err != nil || !members[id] {
+				t.Errorf("%s: missing from the member loop of %s: %v %v", name, lead, members, err)
+			}
 		}
 	}
-	if _, ok, err := ctoMayAskQ(s.db, chief); err != nil || !ok {
-		t.Errorf("the chief may not ask the CTO: %v", err)
-	}
-	if text, err := s.placeText(chief); err != nil || !strings.Contains(text, "You report to the owner.") {
-		t.Errorf("chief place text: %q %v", text, err)
-	}
-	// The hint hook names the same lead for a member and the merger.
-	for _, session := range []string{r.member, merger} {
-		if tl, err := s.TeamLeadFor(session); err != nil || tl.LeadSession != want[session] {
-			t.Errorf("hint hook lead for %s = %+v %v, want %s", session, tl, err, want[session])
+	// Routing: a request from outside the Repo goes to the recipient's tree
+	// lead (queued for an offline one); a session whose lead is the CTO keeps
+	// it.
+	for _, id := range []string{r.member, aod, multiDemo, multiOutside, chiefOther, r.lead, idle, loner} {
+		m, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: stranger, Recipient: id, Body: "hello"})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	// Routing: an outside request to a member goes to the member's lead.
-	m, _, _, err := s.StoreLeadMessage(protocol.MsgSend{Sender: r.outside, Recipient: r.member, Body: "hello"})
-	if err != nil || m.To != want[r.member] {
-		t.Fatalf("an outside request to the member went to %s (%v), want its lead %s", m.To, err, want[r.member])
-	}
-	// The member's lead's own lead (the CTO) is inside the chain: no redirect.
-	m, _, _, err = s.StoreLeadMessage(protocol.MsgSend{Sender: r.cto, Recipient: r.member, Body: "hello", FromCTO: true})
-	if err != nil || m.To != r.member {
-		t.Fatalf("a CTO request to the member went to %s (%v), want the member", m.To, err)
+		to := want[id]
+		if to == r.cto {
+			to = id
+		}
+		if m.To != to {
+			t.Errorf("%s: a request from outside went to %s (%q), want %s", sessionLabel(s.db, id), m.To, note, to)
+		}
 	}
 }

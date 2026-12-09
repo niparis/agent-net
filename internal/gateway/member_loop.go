@@ -58,7 +58,7 @@ func (s *Store) leadMemberSessions(lead protocol.AgentView) (map[string]bool, er
 		return nil, nil
 	}
 	rows, err := s.db.Query(`SELECT DISTINCT s.id FROM sessions s JOIN repos r ON r.id=s.repo_id
-		WHERE r.archived=0 AND r.lead_agent_id=? AND NOT EXISTS(SELECT 1 FROM agents ma WHERE ma.id=s.agent_id AND ma.role='merger')
+		WHERE r.archived=0 AND `+repoTopAgentOfSQL("r.id")+`=? AND NOT EXISTS(SELECT 1 FROM agents ma WHERE ma.id=s.agent_id AND ma.role='merger')
 		AND s.archived_at=0 AND s.worker='' AND s.harness NOT IN ('owner','cto','bot') AND s.id<>?`,
 		lead.AgentID, lead.SessionID)
 	if err != nil {

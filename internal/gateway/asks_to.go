@@ -34,16 +34,19 @@ func memberTeamIn(q leadDB, session string) (t memberTeam, ok bool, err error) {
 	if err != nil {
 		return t, false, err
 	}
-	if agent == "" || worker != "" || protocol.IsOwner(harness) || harness == "cto" || session == cto {
+	if worker != "" || protocol.IsOwner(harness) || harness == "cto" || session == cto {
 		return t, false, nil
 	}
 	lead, err := sessionLeadQ(q, session)
 	if err != nil || lead == "" || lead == cto || lead == session {
 		return t, false, err
 	}
+	// The lead Agent is the one that pins the lead session, as routing reads
+	// it, even when the session now runs as another Agent.
 	var leadRepo string
-	err = q.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,'') FROM sessions WHERE id=?`, lead).Scan(&t.leadAgent, &leadRepo)
-	if err == sql.ErrNoRows || t.leadAgent == "" {
+	err = q.QueryRow(`SELECT COALESCE((SELECT id FROM agents WHERE lead_session=s.id AND tombstone=0 ORDER BY id LIMIT 1),COALESCE(s.agent_id,'')),
+		COALESCE(s.repo_id,'') FROM sessions s WHERE s.id=?`, lead).Scan(&t.leadAgent, &leadRepo)
+	if err == sql.ErrNoRows {
 		return t, false, nil
 	}
 	if err != nil {
@@ -59,14 +62,15 @@ func memberTeamIn(q leadDB, session string) (t memberTeam, ok bool, err error) {
 	return t, true, nil
 }
 
-// askerTeam finds the lead that gets the owner questions of a member session.
-// ok is false for a session that asks the chief of staff.
-func (s *Store) askerTeam(session string) (teamName, leadAgent string, ok bool, err error) {
+// askerTeam finds the lead that gets the owner questions of a member session:
+// the lead session the Sessions tree puts it under. ok is false for a session
+// that asks the chief of staff.
+func (s *Store) askerTeam(session string) (teamName, leadAgent, leadSession string, ok bool, err error) {
 	t, ok, err := s.memberTeamOf(session)
 	if err != nil || !ok {
-		return "", "", false, err
+		return "", "", "", false, err
 	}
-	return t.name, t.leadAgent, true, nil
+	return t.name, t.leadAgent, t.leadSession, true, nil
 }
 
 // leadAskSession picks the session of the lead that gets the question: a live

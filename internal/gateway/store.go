@@ -1357,7 +1357,6 @@ var agentSelectTemplate = `SELECT s.id, s.node_id, COALESCE(n.hostname, '-'), s.
   '',
  COALESCE((SELECT a.lead_session FROM agents a WHERE a.id=s.agent_id)=s.id AND s.agent_id=(` + repoTopAgentOfSQL("s.repo_id") + `) AND NOT ` + mergerAgentSQL("s") + ` AND s.replaced_by='' AND s.archived_at=0,0),
 	EXISTS(SELECT 1 FROM repos rp WHERE rp.id=s.repo_id AND rp.lead_agent_id=s.agent_id AND (SELECT a.lead_session FROM agents a WHERE a.id=s.agent_id)=s.id AND s.replaced_by='' AND s.archived_at=0),
- EXISTS(SELECT 1 FROM teams t WHERE t.active=1 AND t.owner_agent_id=s.agent_id AND (SELECT a.lead_session FROM agents a WHERE a.id=s.agent_id)=s.id AND s.replaced_by='' AND s.archived_at=0 AND (EXISTS(SELECT 1 FROM repos r WHERE r.id=s.repo_id AND r.team_id=t.id) OR EXISTS(SELECT 1 FROM agents ag WHERE ag.id=s.agent_id AND ag.team_id=t.id))),
  @MAX@
  @COUNT@
  s.owner_used_at, s.owner_uses, s.pinned_at, s.idle_compacted_at, s.last_compacted_reason,
@@ -1412,7 +1411,7 @@ func scanAgent(sc interface{ Scan(...any) error }) (protocol.AgentView, error) {
 		&a.Profile.Name, &a.Profile.Function, &a.Profile.Project, &caps, &a.Profile.Task,
 		&a.Repo.Root, &a.Repo.Project, &a.Repo.Remote, &a.Repo.Branch, &a.Repo.Worktree, &a.Mode, &a.Model, &a.PID, &worker, &a.Repo.Description,
 		&trust, &a.Profile.Expertise, &a.Title, &created, &a.ToolsVersion, &toolsOld, &waiting, &a.ProjectDisplayName,
-		&a.Type, &a.TaskStarted, &assessment, &a.RepoContext, &a.AgentID, &a.AgentName, &a.ReportsTo, &a.RepoLead, &a.RepoLeadExplicit, &a.TeamLead, &a.RepoMaxAgents, &a.RepoAgentCount, &a.OwnerUsedAt, &a.OwnerUses, &a.PinnedAt, &a.LastCompactedAt, &a.LastCompactedReason, &a.StalledSince, &a.GatewayHeld, &a.InSession, &a.LimitedUntil, &a.LimitedReason, &a.TurnError, &a.TurnErrorAt, &a.ReplacedBy, &a.BusySince, &a.RequestedModel)
+		&a.Type, &a.TaskStarted, &assessment, &a.RepoContext, &a.AgentID, &a.AgentName, &a.ReportsTo, &a.RepoLead, &a.RepoLeadExplicit, &a.RepoMaxAgents, &a.RepoAgentCount, &a.OwnerUsedAt, &a.OwnerUses, &a.PinnedAt, &a.LastCompactedAt, &a.LastCompactedReason, &a.StalledSince, &a.GatewayHeld, &a.InSession, &a.LimitedUntil, &a.LimitedReason, &a.TurnError, &a.TurnErrorAt, &a.ReplacedBy, &a.BusySince, &a.RequestedModel)
 	if err != nil {
 		return a, err
 	}
@@ -2086,6 +2085,11 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 				return msg, false, err
 			}
 			allowed = workerOwner == ctoID
+			// Only a worker of the CTO sends a worker notice; anyone else
+			// claiming one is refused, even a session that may ask the CTO.
+			if !allowed {
+				return msg, false, reject("only a worker the CTO started sends a worker notice")
+			}
 		}
 		if !allowed && (m.Type == protocol.TypeReply || m.Type == protocol.TypeAck) && (p.ParentID != "" || p.ConversationID != "") {
 			var root string
@@ -2108,6 +2112,12 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 			leadRequest = allowed
 		}
 		if !allowed {
+			// The refusal names the session's lead, as its place text does.
+			if lead, err := sessionLeadQ(tx, m.From); err != nil {
+				return msg, false, err
+			} else if lead != "" && lead != ctoID {
+				return msg, false, reject("The CTO only takes replies. Ask your lead, %s, or wait for the CTO to ask you.", sessionLabel(tx, lead))
+			}
 			return msg, false, reject("The CTO only takes replies. Ask your owner, or wait for the CTO to ask you.")
 		}
 	}

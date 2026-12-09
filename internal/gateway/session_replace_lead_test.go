@@ -70,8 +70,9 @@ func TestRepeatReplaceRepairsTheReplacerAgentAndLead(t *testing.T) {
 	if _, err := r.s.db.Exec(`UPDATE sessions SET replaced_by=?, online=0, status='replaced' WHERE id=?`, fresh, lead); err != nil {
 		t.Fatal(err)
 	}
-	if got := parentOf(t, r.s, video); got != "" {
-		t.Fatalf("before the repair the AOD Video session reports under %q, want no lead", got)
+	// A replaced lead session leads nobody, so the member is not under it.
+	if got := parentOf(t, r.s, video); got == lead {
+		t.Fatalf("before the repair the AOD Video session reports under the replaced lead %q", got)
 	}
 	moved, err := r.s.ReplaceSession(r.node, lead, fresh)
 	if err != nil || !moved {

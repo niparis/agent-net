@@ -111,11 +111,11 @@ func TestOnlyPinnedLeadSessionCarriesTheLeadFlags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !pinned.RepoLead || !pinned.TeamLead {
-		t.Fatalf("pinned session flags: repo_lead=%v team_lead=%v", pinned.RepoLead, pinned.TeamLead)
+	if !pinned.RepoLead {
+		t.Fatalf("pinned session lacks the repo lead flag")
 	}
-	if other.RepoLead || other.TeamLead {
-		t.Fatalf("the second session carries lead flags: repo_lead=%v team_lead=%v", other.RepoLead, other.TeamLead)
+	if other.RepoLead {
+		t.Fatalf("the second session carries the repo lead flag")
 	}
 }
 

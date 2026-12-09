@@ -91,11 +91,16 @@ func (s *Store) placeText(session string) (string, error) {
 	// A Repo's lead session sits under the CTO session, or has no parent
 	// while no CTO session is registered (decision 0205).
 	if lead == cto || lead == "" {
-		ledRepos, err := ledReposQ(s.db, agent)
-		if err != nil {
-			return "", err
+		// Only the pinned lead session leads its Agent's Repos. Another
+		// session under the CTO (in no Repo, or in a Repo with no lead
+		// session) is told its lead only.
+		var ledRepos []repoRef
+		if isPinnedLeadQ(s.db, agent, session) {
+			if ledRepos, err = ledReposQ(s.db, agent); err != nil {
+				return "", err
+			}
 		}
-		if lead == "" && (len(ledRepos) == 0 || !isPinnedLeadQ(s.db, agent, session)) {
+		if lead == "" && len(ledRepos) == 0 {
 			return "", nil
 		}
 		for _, r := range ledRepos {

@@ -299,7 +299,7 @@ func TestTeamLeadPinnedToSessionShowsReadableName(t *testing.T) {
 	m.snap.Agents = []protocol.AgentView{{
 		SessionID: session, AgentID: "homelab-agent", AgentName: "homelab-agent",
 		ProjectDisplayName: "homelab", Repo: protocol.RepoInfo{Project: "homelab"},
-		Online: true, Status: "busy", TeamLead: true,
+		Online: true, Status: "busy", RepoLeadExplicit: true,
 	}}
 	m.applyMap(mapMsg{view: v, at: t0})
 	m.tab = graphTab

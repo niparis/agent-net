@@ -197,9 +197,8 @@ func TestSessionGetShowsWhoTheSessionReportsTo(t *testing.T) {
 		{ids["member-2"], "lead (lead session lead-main)", "chief (asks), cto (admin, permissions), lead (merge)"},
 		{ids["member"], "lead (lead session lead-main)", "chief (asks), cto (admin, permissions), lead (merge)"},
 		{ids["lead"], "cto", "chief (asks), cto (admin, permissions)"},
-		// The chief's Agent has no lead session, so the one rule cannot place
-		// it (decision 0193); the line says so instead of guessing.
-		{ids["chief"], "no parent: no lead", "cto (admin, permissions)"},
+		// The chief of staff reports to the owner (decision 0205).
+		{ids["chief"], "owner", "cto (admin, permissions)"},
 	} {
 		got, err := s.GetSession(protocol.SessionGetRequest{Session: c.session})
 		if err != nil {

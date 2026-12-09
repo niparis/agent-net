@@ -212,7 +212,7 @@ func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Messa
 		return nil, err
 	}
 	wait := protocol.CleanWaiting(p.Waiting)
-	team, leadAgent, ok, err := s.askerTeam(p.SessionID)
+	team, leadAgent, leadSession, ok, err := s.askerTeam(p.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -238,9 +238,12 @@ func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Messa
 	if err == nil && seen == key {
 		return nil, nil
 	}
-	leadSession, _, err := s.leadAskSession(leadAgent)
-	if err != nil {
-		return nil, err
+	// A member's notice goes to the lead session the tree puts it under. A
+	// wait that names a lead goes to a session of that lead.
+	if leadSession == "" {
+		if leadSession, _, err = s.leadAskSession(leadAgent); err != nil {
+			return nil, err
+		}
 	}
 	if leadSession != "" && leadSession != p.SessionID {
 		if paused, err := s.nudgePaused(s.db, "member_blocked", leadSession); err != nil {

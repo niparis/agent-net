@@ -8,109 +8,67 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// The Sessions tree is computed by one rule (decision 0193). sessionParent is
-// the only code that places a session. The session view carries its answer as
-// Parent, and the TUI, the web console, agent_sessions_find and the "your
-// place" text read that field. Nothing else guesses a place from teams, repos
-// or names.
+// The Sessions tree is computed by one rule (decision 0205). sessionParent is
+// the only code that places a session, and a session's parent is its lead:
+// the session view carries it as Parent, sessionLeadQ returns it, and the TUI,
+// routing, the CTO send gate, the place text and the hint hook all read it.
 
-// placeGraph is what the rule reads: the Agent graph and the live lead session
-// of each Agent.
+// placeGraph is what the rule reads.
 type placeGraph struct {
-	// reportsTo is the Agent each Agent reports to in the org tree (decision
-	// 0160): protocol.OrgRoot, "cto", another Agent, or empty.
-	reportsTo map[string]string
 	// lead is the live lead session of each Agent (agents.lead_session, not
-	// archived and not replaced). The CTO Agent's lead session is the CTO
-	// session the gateway stores (gateway_state cto_session). An Agent with no
-	// live session at all has its drawn lead here (rule 5). An Agent without
-	// either is missing.
+	// archived and not replaced). An Agent that leads a Repo and has no live
+	// session at all has its drawn lead here (rule 5).
 	lead map[string]string
-	// leads holds the Agents that lead something (leadingAgentsSQL). Only
-	// they have lead sessions; the sessions of any other Agent sit under the
-	// lead session of the Agent it reports to.
+	// leads holds the Agents that lead a live Repo (leadingAgentsSQL).
 	leads map[string]bool
-	// projectLead is the live lead session of each project's lead Agent. The
-	// rule never reads it: it only says where to draw a session the rule
-	// could not place.
-	projectLead map[string]string
+	// repoLead is the lead Agent of each live Repo.
+	repoLead map[string]string
+	// cto and chief are the CTO session and the chief of staff session.
+	cto, chief string
 }
 
 // placeSession is the part of a session the rule reads.
 type placeSession struct {
-	id, agent, project string
+	id, agent, repo string
 	// worker is the session that started this one, for a worker.
 	worker string
 	// root is set for the owner, the CTO and bots: they sit at the top.
 	root bool
 }
 
-// sessionParent places one session (decision 0193):
+// sessionParent places one session (decision 0205), by the session's own
+// Repo, never by teams or by the other Repos its Agent works in:
 //
-//  1. A worker's parent is the session that started it.
-//  2. The lead session of an Agent sits under the lead session of the Agent
-//     it reports to, so a lead that reports to the CTO sits under the CTO
-//     (decision 0184). When that Agent has no live lead session, or the edge
-//     points to the owner, the session is a root.
-//  3. Any other session of an Agent that leads something sits under its
-//     Agent's lead session.
-//  4. A session of an Agent that leads nothing (a member or merger Agent)
-//     sits under the lead session of the Agent it reports to, beside its
-//     peers. It is a root only when that edge points to the owner.
-//  5. An Agent that leads something and has no live session at all is drawn
-//     with its most recently active session as its lead (loadDrawnLeads), so
-//     rules 2 to 4 place its sessions as if that session were pinned.
+//  1. A worker sits under the session that started it.
+//  2. The owner, the CTO, bots and the chief of staff sit at the top.
+//  3. The lead session of an Agent that leads a Repo sits under the CTO.
+//  4. Any other session of a Repo sits under the lead session of the Repo's
+//     lead Agent.
+//  5. A session in no Repo, or in a Repo with no lead session, sits under the
+//     CTO.
 //
-// When the rule cannot place a session, noParent names the missing piece:
-// "no Agent", "no reports_to" when an Agent that leads nothing reports to no
-// one, or "no lead" when the lead session the rule needs is not live. Then
-// parent is its project's lead session, so the session is drawn there with a
-// marker, not as a separate root.
+// An Agent that leads a Repo and has no live session at all is drawn with its
+// most recently active session as its lead (loadDrawnLeads). Without a CTO
+// session the CTO's place is the top. noParent stays empty: every session has
+// a place.
 func sessionParent(s placeSession, g placeGraph) (parent, noParent string) {
 	switch {
 	case s.worker != "":
 		return s.worker, ""
-	case s.root:
+	case s.root || s.id == g.cto || s.id == g.chief:
 		return "", ""
-	case s.agent == "":
-		return g.unplaced(s, "no Agent")
+	case s.agent != "" && g.leads[s.agent] && g.lead[s.agent] == s.id:
+		return g.cto, ""
 	}
-	up := g.reportsTo[s.agent]
-	if !g.leads[s.agent] {
-		switch {
-		case up == protocol.OrgRoot:
-			return "", ""
-		case up == "":
-			return g.unplaced(s, "no reports_to")
-		case g.lead[up] != "":
-			return g.lead[up], ""
-		}
-		return g.unplaced(s, "no lead")
-	}
-	lead := g.lead[s.agent]
-	switch {
-	case lead == s.id:
-		return g.lead[up], ""
-	case lead != "":
+	if lead := g.lead[g.repoLead[s.repo]]; lead != "" && lead != s.id {
 		return lead, ""
 	}
-	return g.unplaced(s, "no lead")
+	return g.cto, ""
 }
 
-// unplaced is where a session the rule cannot place is drawn: under its
-// project's lead session, or at the top when the project has none.
-func (g placeGraph) unplaced(s placeSession, why string) (string, string) {
-	parent := g.projectLead[s.project]
-	if parent == s.id {
-		parent = ""
-	}
-	return parent, why
-}
-
-// loadPlaceGraph reads what sessionParent needs, with the org tree parents the
-// caller already computed.
-func loadPlaceGraph(q leadDB, reportsTo map[string]string) (placeGraph, error) {
-	g := placeGraph{reportsTo: reportsTo, lead: map[string]string{}, leads: map[string]bool{}, projectLead: map[string]string{}}
+// loadPlaceGraph reads what sessionParent needs.
+func loadPlaceGraph(q leadDB) (placeGraph, error) {
+	g := placeGraph{lead: map[string]string{}, leads: map[string]bool{}, repoLead: map[string]string{}}
 	rows, err := q.Query(leadingAgentsSQL)
 	if err != nil {
 		return g, err
@@ -145,27 +103,25 @@ func loadPlaceGraph(q leadDB, reportsTo map[string]string) (placeGraph, error) {
 	if err := loadDrawnLeads(q, g); err != nil {
 		return g, err
 	}
-	var cto string
-	err = q.QueryRow(`SELECT s.id FROM gateway_state st JOIN sessions s ON s.id=st.value
-		WHERE st.key='cto_session' AND s.archived_at=0 AND s.replaced_by=''`).Scan(&cto)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	err = q.QueryRow(`SELECT COALESCE((SELECT s.id FROM gateway_state st JOIN sessions s ON s.id=st.value
+		WHERE st.key='cto_session' AND s.archived_at=0 AND s.replaced_by=''),''),
+		COALESCE((SELECT value FROM gateway_state WHERE key=?),'')`, chiefSessionKey).Scan(&g.cto, &g.chief)
+	if err != nil {
 		return g, err
 	}
-	if cto != "" {
-		g.lead["cto"] = cto
-	}
-	rows, err = q.Query(`SELECT id, COALESCE(lead_agent_id,'') FROM repos WHERE archived=0`)
+	rows, err = q.Query(`SELECT r.id, ` + repoTopAgentOfSQL("r.id") + ` FROM repos r WHERE r.archived=0`)
 	if err != nil {
 		return g, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var repo, agent string
+		var repo string
+		var agent sql.NullString
 		if err := rows.Scan(&repo, &agent); err != nil {
 			return g, err
 		}
-		if lead := g.lead[agent]; lead != "" {
-			g.projectLead[repo] = lead
+		if agent.String != "" {
+			g.repoLead[repo] = agent.String
 		}
 	}
 	return g, rows.Err()
@@ -234,7 +190,7 @@ func loadDrawnLeads(q leadDB, g placeGraph) error {
 
 // placeOf is what the rule reads from a session row.
 func placeOf(a protocol.AgentView) placeSession {
-	s := placeSession{id: a.SessionID, agent: a.AgentID, project: projectOfSession(a),
+	s := placeSession{id: a.SessionID, agent: a.AgentID, repo: a.RepoContext,
 		root: protocol.IsOwner(a.Harness) || a.Harness == "cto" || a.Harness == "bot"}
 	if a.Worker != nil {
 		s.worker = a.Worker.Owner
@@ -242,9 +198,9 @@ func placeOf(a protocol.AgentView) placeSession {
 	return s
 }
 
-// fillPlacement gives each row the parent the org tree computes for its Agent
-// (ReportsTo) and its place in the Sessions tree (Parent, NoParent). The
-// one-row read and the list both use it, so a row says the same either way.
+// fillPlacement gives each row its place in the Sessions tree (Parent) and
+// the parent the org tree computes for its Agent (ReportsTo). The one-row
+// read and the list both use it, so a row says the same either way.
 func fillPlacement(q leadDB, rows []protocol.AgentView) error {
 	if len(rows) == 0 {
 		return nil
@@ -253,7 +209,7 @@ func fillPlacement(q leadDB, rows []protocol.AgentView) error {
 	if err != nil {
 		return err
 	}
-	g, err := loadPlaceGraph(q, parents)
+	g, err := loadPlaceGraph(q)
 	if err != nil {
 		return err
 	}

@@ -374,8 +374,8 @@ func TestReplaceOnlineLeadSessionMovesNameAndLeadRole(t *testing.T) {
 	if oldView.Profile.Name == "homelab-agent - lead" {
 		t.Fatalf("old session still carries the name %q after replace", oldView.Profile.Name)
 	}
-	if oldView.RepoLead || oldView.TeamLead {
-		t.Fatalf("old session still holds lead flags: repo_lead=%v team_lead=%v", oldView.RepoLead, oldView.TeamLead)
+	if oldView.RepoLead {
+		t.Fatalf("old session still holds the repo lead flag")
 	}
 	freshView, ok, err := s.Agent(fresh)
 	if err != nil || !ok {
@@ -384,8 +384,8 @@ func TestReplaceOnlineLeadSessionMovesNameAndLeadRole(t *testing.T) {
 	if !freshView.Online || freshView.Profile.Name != "homelab-agent - lead" {
 		t.Fatalf("new session did not take online name: online=%v name=%q", freshView.Online, freshView.Profile.Name)
 	}
-	if !freshView.RepoLead || !freshView.TeamLead {
-		t.Fatalf("new session did not receive lead flags: repo_lead=%v team_lead=%v", freshView.RepoLead, freshView.TeamLead)
+	if !freshView.RepoLead {
+		t.Fatalf("new session did not receive the repo lead flag")
 	}
 	for _, addr := range []string{"homelab-agent - lead", "repo:demo"} {
 		got, err := s.ResolveLeadAddress(addr)
