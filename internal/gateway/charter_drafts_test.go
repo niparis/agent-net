@@ -56,6 +56,27 @@ func TestCharterDraftAskedOncePerAgentsMD(t *testing.T) {
 	}
 }
 
+// Two clones of one repo can have different AGENTS.md files. The sessions in
+// them take turns, and each turn must not ask again for a version that was
+// asked about before.
+func TestCharterDraftAskNotRepeatedForSessionsWithOtherAgentsMD(t *testing.T) {
+	t.Parallel()
+	s := draftFolderStore(t)
+	sid := draftSession(t, s, "demo")
+	for _, hash := range []string{"clone-a", "clone-b"} {
+		if mustAsk(t, s, sid, hash) == "" {
+			t.Fatalf("not asked for %s", hash)
+		}
+	}
+	for turn := 0; turn < 3; turn++ {
+		for _, hash := range []string{"clone-a", "clone-b"} {
+			if again := mustAsk(t, s, sid, hash); again != "" {
+				t.Fatalf("asked again for %s on turn %d:\n%s", hash, turn, again)
+			}
+		}
+	}
+}
+
 func TestCharterDraftAskNamesOnlyMissingFields(t *testing.T) {
 	t.Parallel()
 	s := draftFolderStore(t)

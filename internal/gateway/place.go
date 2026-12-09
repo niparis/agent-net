@@ -67,6 +67,39 @@ func namesLine(names []string) string {
 	return strings.Join(names, ", ")
 }
 
+// memberLead names the repo lead that a session answers to, or "" when the
+// session is not a member of a repo that has a lead: the lead itself, a merger,
+// the owner, the CTO, a worker, a repo with no lead, and a lead Agent with no
+// pinned session (nothing leads then, so nobody is told to hand work to it).
+func (s *Store) memberLead(session string) (lead, repoName string, err error) {
+	var agent, repo, harness, worker string
+	err = s.db.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,''),harness,worker FROM sessions WHERE id=?`, session).Scan(&agent, &repo, &harness, &worker)
+	if err == sql.ErrNoRows {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if agent == "" || repo == "" || worker != "" || protocol.IsOwner(harness) || harness == "cto" {
+		return "", "", nil
+	}
+	if merger, err := sessionIsMergerQ(s.db, session); err != nil || merger {
+		return "", "", err
+	}
+	top, err := repoTopAgentQ(s.db, repo)
+	if err != nil || top == "" {
+		return "", "", err
+	}
+	pin, err := agentLeadSessionQ(s.db, top)
+	if err != nil || pin == "" || pin == session {
+		return "", "", err
+	}
+	if repoName, err = repoNameQ(s.db, repo); err != nil {
+		return "", "", err
+	}
+	return sessionLabel(s.db, pin), repoName, nil
+}
+
 // placeText is the "your place" block for one session. It is empty for a
 // session that leads nothing and belongs to no team, and for the owner, the
 // CTO and workers.
@@ -205,10 +238,18 @@ func (s *Store) placeText(session string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		lines := []string{
-			fmt.Sprintf("You are in team %s, led by %s (mode: %s).", t.name, lead, protocol.AuthorityModeLabel(t.mode)),
-			memberOrderLine(t.mode),
+		// A member of a repo that has a lead answers to that lead. The team lead
+		// is named only to the repo lead, which sits directly under it.
+		repoLead, repoName, err := s.memberLead(session)
+		if err != nil {
+			return "", err
 		}
+		intro := fmt.Sprintf("You are in team %s, led by %s (mode: %s).", t.name, lead, protocol.AuthorityModeLabel(t.mode))
+		if repoLead != "" {
+			lead = repoLead
+			intro = fmt.Sprintf("You are in team %s (mode: %s). Your lead is %s, the lead of repo %s.", t.name, protocol.AuthorityModeLabel(t.mode), lead, repoName)
+		}
+		lines := []string{intro, memberOrderLine(t.mode)}
 		if repoHeld, err := repoHeldBack(s.db, repo); err != nil {
 			return "", err
 		} else if h := joinHeldBack(t.held, repoHeld); h != "" {
@@ -220,7 +261,7 @@ func (s *Store) placeText(session string) (string, error) {
 		}
 		// The owner's grant is stated as a fact. It is not a gate: nothing is
 		// blocked by it, it tells the member where a merge it cannot do goes.
-		if t.leadMerges {
+		if t.leadMerges && repoLead == "" {
 			lines = append(lines, "Merges: your lead "+lead+" may merge this team's work on the owner's grant; hand a merge you cannot do to the lead.")
 		}
 		parts = append(parts, strings.Join(lines, "\n"))
@@ -295,7 +336,11 @@ func (s *Store) contextText(session string) (string, error) {
 	if c.Agent != "" {
 		graph = withAgentWorkMode(graph, c.Project, c.AgentCharter)
 	}
-	text := protocol.NodeContextWithSettings(graph, c.Project, c.Settings)
+	lead, _, err := s.memberLead(session)
+	if err != nil {
+		return "", err
+	}
+	text := protocol.NodeContextForMember(graph, c.Project, c.Settings, lead)
 	// A node's effective charter already joins the global rules and refuses. A
 	// session no node covers gets the global level alone.
 	if text, err = s.withGlobalLevel(text); err != nil {

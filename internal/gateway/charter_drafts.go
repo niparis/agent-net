@@ -22,6 +22,10 @@ var draftRepoFields = []string{"purpose", "maturity", "refuses"}
 var draftAgentFields = []string{"accepts", "refuses", "escalate", "feature_requests", "rules"}
 var draftTeamFields = []string{"purpose", "refuses"}
 
+// draftAskedKept is how many AGENTS.md versions a repo, agent or team keeps on
+// record as already asked about.
+const draftAskedKept = 8
+
 type draftQuerier interface {
 	QueryRow(string, ...any) *sql.Row
 }
@@ -104,11 +108,11 @@ func (s *Store) draftRepoFolder(q draftQuerier, session, repo string) (string, e
 
 func draftAsked(q draftQuerier, level, scope, hash string) (bool, error) {
 	var have string
-	err := q.QueryRow(`SELECT source_hash FROM charter_drafts WHERE level=? AND scope=? AND status='asked' ORDER BY asked_at DESC, id DESC LIMIT 1`, level, scope).Scan(&have)
+	err := q.QueryRow(`SELECT source_hash FROM charter_drafts WHERE level=? AND scope=? AND status='asked' AND source_hash=? LIMIT 1`, level, scope, hash).Scan(&have)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
-	return have == hash, err
+	return err == nil, err
 }
 
 func draftFieldLines(fields []string) string {
@@ -163,7 +167,12 @@ func (s *Store) charterDraftAskFor(session string, c resolvedContext, hash strin
 	defer tx.Rollback()
 	now := s.now().UnixNano()
 	record := func(level, scope, h string) error {
-		if _, err := tx.Exec(`DELETE FROM charter_drafts WHERE level=? AND scope=? AND status='asked'`, level, scope); err != nil {
+		// The versions asked about stay on record, so sessions that read
+		// different AGENTS.md files do not ask each other again. Only the
+		// latest few are kept.
+		if _, err := tx.Exec(`DELETE FROM charter_drafts WHERE level=? AND scope=? AND status='asked' AND (source_hash=? OR id NOT IN (
+			SELECT id FROM charter_drafts WHERE level=? AND scope=? AND status='asked' ORDER BY asked_at DESC, id DESC LIMIT ?))`,
+			level, scope, h, level, scope, draftAskedKept-1); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`INSERT INTO charter_drafts(level,scope,attr,value,source,source_hash,status,drafted_by,created_at,asked_at) VALUES(?,?,'','','',?,'asked',?,?,?)`, level, scope, h, session, now, now)
