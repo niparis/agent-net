@@ -40,8 +40,10 @@ func TestDeliveredMergeRulesAgree(t *testing.T) {
 			if authority == "delegated" && (!strings.Contains(delivery, "agent_message_send") || !strings.Contains(d.MergeText(), "above you in the tree")) {
 				t.Error("delegated approval must name its source and delivery path")
 			}
-			if !strings.Contains(guidance.Block(guidance.Other), "For merges, follow the receiving node's merge rule in agent-net's note") {
-				t.Error("guidance must defer merge consent to receiver settings")
+			// The guidance block states no merge rule of its own, so the notes'
+			// receiver rule is the only one an agent sees.
+			if b := guidance.Block(guidance.Other); strings.Contains(b, "merge") && !strings.Contains(b, "merge only when asked") {
+				t.Errorf("guidance states its own merge rule: %s", b)
 			}
 		})
 	}
