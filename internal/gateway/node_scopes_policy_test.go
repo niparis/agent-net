@@ -62,7 +62,7 @@ func TestPolicyGetCarriesScopesAndDelegatedText(t *testing.T) {
 		return got
 	}
 	got := policy()
-	if len(got.Scopes) != 0 || strings.Contains(got.Charter, "Delegated authority") || !strings.Contains(got.Charter, "Agent goal") {
+	if len(got.Scopes) != 0 || got.Charter != "" {
 		t.Fatalf("a session with no scope: scopes %v, charter %q", got.Scopes, got.Charter)
 	}
 	for _, kind := range []string{protocol.ScopeMerge, protocol.ScopeRelease} {
@@ -74,7 +74,7 @@ func TestPolicyGetCarriesScopesAndDelegatedText(t *testing.T) {
 	if len(got.Scopes) != 2 || got.Scopes[0].Kind != protocol.ScopeMerge || got.Scopes[0].Over != "repo:demo" {
 		t.Fatalf("scopes = %v", got.Scopes)
 	}
-	if !strings.Contains(got.Charter, "Delegated authority: you may merge and release in demo.") || !strings.Contains(got.Charter, "Agent goal") {
+	if !strings.Contains(got.Charter, "Delegated authority: you may merge and release in demo.") || strings.Contains(got.Charter, "Agent goal") {
 		t.Fatalf("charter = %q", got.Charter)
 	}
 }

@@ -116,7 +116,7 @@ func TestInheritedRefusesBecomeSeparateItems(t *testing.T) {
 			t.Fatalf("graph refuses = %q", n.Charter.Refuses)
 		}
 		text := protocol.NodeContext(g, n.Name)
-		if !strings.Contains(text, "refuses: a; b; c; d\n") {
+		if !strings.Contains(text, "refuses: a; b; c; d") || strings.Contains(text, "refuses: a; b; c; d;") {
 			t.Fatalf("turn text refuses = %q", text)
 		}
 	}

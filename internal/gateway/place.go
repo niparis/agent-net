@@ -11,10 +11,10 @@ import (
 
 // Your place (decision 0205). Every session is told the one line it needs from
 // the Sessions tree: who its lead is, where its owner questions go and, for a
-// member, who merges. The text is built from the live tree on every call, so
-// it never goes stale.
+// member, who merges. The text is one line, built from the live tree on every
+// call, so it never goes stale.
 
-const placeHeader = "[agent-net] Your place, from agent-net:"
+const placePrefix = "[agent-net] "
 
 func namesLine(names []string) string {
 	if len(names) == 0 {
@@ -78,10 +78,10 @@ func (s *Store) placeText(session string) (string, error) {
 		return "", nil
 	}
 	if worker != "" {
-		return placeHeader + "\nYour caller: " + sessionLabel(s.db, worker) + ". Report to it, not to the owner.", nil
+		return placePrefix + "Your caller: " + sessionLabel(s.db, worker) + ". Report to it, not to the owner.", nil
 	}
 	if session == chief {
-		return placeHeader + "\nYou are the chief of staff. You report to the owner.", nil
+		return placePrefix + "You are the chief of staff. You report to the owner.", nil
 	}
 	lead, err := sessionLeadQ(s.db, session)
 	if err != nil {
@@ -114,19 +114,19 @@ func (s *Store) placeText(session string) (string, error) {
 			}
 			lines = append(lines, line)
 		}
-		lines = append(lines, "Your lead: the CTO. Questions for the owner go to the chief of staff.")
+		lines = append(lines, "Your lead: the CTO. Owner questions go to the chief of staff.")
 	} else {
 		// The member's merge line is the charter's steps line
 		// (NodeContextForMember), so it is not repeated here.
 		name := sessionLabel(s.db, lead)
-		lines = append(lines, "Your lead: "+name+". Questions for the owner go to "+name+".")
+		lines = append(lines, "Your lead: "+name+". Owner questions go to "+name+".")
 	}
 	if held, err := repoHeldBack(s.db, repo); err != nil {
 		return "", err
 	} else if h := joinHeldBack(held); h != "" {
 		lines = append(lines, "Held back from your repo: "+protocol.NeutralizeMarkers(h)+".")
 	}
-	return placeHeader + "\n" + strings.Join(lines, "\n"), nil
+	return placePrefix + strings.Join(lines, " "), nil
 }
 
 // repoMemberNames lists the other agents that have sessions in a repo. A
@@ -158,6 +158,14 @@ func sortedNames(rows *sql.Rows) ([]string, error) {
 
 // contextText is what context.get sends: the node charter, then the place.
 func (s *Store) contextText(session string) (string, error) {
+	place, err := s.placeText(session)
+	if err != nil {
+		return "", err
+	}
+	// A worker's brief holds its charter. Its turns carry only its caller.
+	if worker, err := s.isWorkerSession(session); err != nil || worker {
+		return place, err
+	}
 	c, err := s.resolveSessionContext(session)
 	if err != nil {
 		return "", err
@@ -167,7 +175,7 @@ func (s *Store) contextText(session string) (string, error) {
 		return "", err
 	}
 	if c.Agent != "" {
-		graph = withAgentWorkMode(graph, c.Project, c.AgentCharter)
+		graph = withAgentCharter(graph, c.Project, c.AgentCharter)
 	}
 	lead, _, err := s.memberLead(session)
 	if err != nil {
@@ -179,40 +187,26 @@ func (s *Store) contextText(session string) (string, error) {
 	if text, err = s.withGlobalLevel(text); err != nil {
 		return "", err
 	}
-	place, err := s.placeText(session)
-	if err != nil {
-		return "", err
-	}
 	if text != "" && place != "" {
-		return text + "\n" + place, nil
+		return place + "\n" + text, nil
 	}
-	return text + place, nil
+	return place + text, nil
 }
 
-// withAgentWorkMode gives the session's node the work mode its Agent resolves
-// to. The node's own charter is resolved at its repo level, below the Agent, so
-// an Agent-level on_request would not reach the line the session reads. Only
-// the work mode moves: the node's other charter text is unchanged.
-func withAgentWorkMode(g protocol.Graph, project string, agent protocol.Charter) protocol.Graph {
+// withAgentCharter gives the session's node the charter its Agent resolves
+// to. The Agent's charter is the whole chain (global, team, repo, agent), so it
+// holds the node's own values and the Agent's on top: the session reads one
+// charter line, not the node's and then the Agent's again.
+func withAgentCharter(g protocol.Graph, project string, agent protocol.Charter) protocol.Graph {
 	for i := range g.Nodes {
 		if g.Nodes[i].Name != project {
 			continue
 		}
 		c := &g.Nodes[i].Charter
-		c.WorkMode = agent.WorkMode
-		sources := protocol.CharterSources{}
-		if c.Sources != nil {
-			for attr, list := range *c.Sources {
-				sources[attr] = list
-			}
-		}
-		delete(sources, protocol.AttrWorkMode)
-		if agent.Sources != nil {
-			if list := (*agent.Sources)[protocol.AttrWorkMode]; len(list) > 0 {
-				sources[protocol.AttrWorkMode] = list
-			}
-		}
-		c.Sources = &sources
+		c.Purpose, c.Maturity, c.MaturityNote = agent.Purpose, agent.Maturity, agent.MaturityNote
+		c.Rules, c.FeatureRequests, c.Accepts = agent.Rules, agent.FeatureRequests, agent.Accepts
+		c.Refuses, c.Escalate, c.WorkMode = agent.Refuses, agent.Escalate, agent.WorkMode
+		c.Sources = agent.Sources
 	}
 	return g
 }
@@ -392,4 +386,14 @@ func isPinnedLeadQ(q leadDB, agent, session string) bool {
 	var pinned string
 	_ = q.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, agent).Scan(&pinned)
 	return pinned == session
+}
+
+// isWorkerSession says whether a session is an agent-net worker.
+func (s *Store) isWorkerSession(session string) (bool, error) {
+	var worker bool
+	err := s.db.QueryRow(`SELECT worker<>'' FROM sessions WHERE id=?`, session).Scan(&worker)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return worker, err
 }

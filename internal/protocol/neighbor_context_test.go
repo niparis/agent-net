@@ -15,8 +15,10 @@ func TestNeighborCharters(t *testing.T) {
 	if got := NeighborCharters(g, "other"); got != "" {
 		t.Fatalf("unexpected %q", got)
 	}
-	if got := NodeContext(g, "app"); !strings.Contains(got, want) {
-		t.Fatalf("context missing neighbor: %q", got)
+	// The per-turn context names neighbours only; the worker brief keeps
+	// their charters.
+	if got := NodeContext(g, "app"); strings.Contains(got, want) {
+		t.Fatalf("per-turn context carries a neighbour's charter: %q", got)
 	}
 }
 

@@ -63,7 +63,7 @@ func TestMemberOfRepoWithLeadNamesTheRepoLead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Your lead: demo-lead.", "Questions for the owner go to demo-lead."} {
+	for _, want := range []string{"Your lead: demo-lead.", "Owner questions go to demo-lead."} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("member place lacks %q:\n%s", want, got)
 		}

@@ -42,8 +42,8 @@ func TestAgentNotesWriteFindAndCharterIndex(t *testing.T) {
 	}
 
 	got := askPolicy(t, client, protocol.PolicyRequest{})
-	if !strings.Contains(got.Charter, "- deploy-order (fact): what ships first") || strings.Contains(got.Charter, "SECRET-BODY") {
-		t.Fatalf("the charter text should carry the title and not the body:\n%s", got.Charter)
+	if !strings.Contains(got.Charter, "Your notes (1): deploy-order.") || strings.Contains(got.Charter, "SECRET-BODY") {
+		t.Fatalf("the charter text should carry the name and not the body:\n%s", got.Charter)
 	}
 }
 

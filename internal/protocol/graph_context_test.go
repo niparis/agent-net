@@ -36,8 +36,7 @@ func TestNodeContextIsShortAndSaysTheEdgesThatMatter(t *testing.T) {
 		"Generic endpoints and bug fixes from any consumer.",
 		"Client-specific endpoints for one consumer.",
 		"Breaking API changes: ask the owner.",
-		"You depend on homelab.",
-		"tenebrae depends on your node",
+		"Neighbours: you depend on homelab; tenebrae depends on you",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("context lacks %q:\n%s", want, got)
@@ -46,8 +45,13 @@ func TestNodeContextIsShortAndSaysTheEdgesThatMatter(t *testing.T) {
 	if !strings.Contains(got, "rules: Deploys go through homelab.") {
 		t.Fatalf("missing house rules: %s", got)
 	}
-	if !strings.Contains(got, "Decide, do not defer") {
-		t.Errorf("context lacks the decide rule:\n%s", got)
+	// The neighbours are names only: their own charters are read with
+	// agent_graph_read when needed (decision 0205).
+	if strings.Contains(got, "early - speed over safety") || strings.Contains(got, "Decide, do not defer") {
+		t.Errorf("context carries text it no longer sends:\n%s", got)
+	}
+	if n := strings.Count(got, "\n"); n > 4 {
+		t.Errorf("context has %d lines, want at most 5:\n%s", n+1, got)
 	}
 	if strings.Contains(got, "\u2014") {
 		t.Errorf("em dash:\n%s", got)

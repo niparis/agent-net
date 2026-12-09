@@ -57,10 +57,8 @@ func TestPlaceTextLead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "[agent-net] Your place, from agent-net:\n" +
-		"You lead repo demo. Members: demo.\n" +
-		"You lead repo other.\n" +
-		"Your lead: the CTO. Questions for the owner go to the chief of staff."
+	want := "[agent-net] You lead repo demo. Members: demo. You lead repo other. " +
+		"Your lead: the CTO. Owner questions go to the chief of staff."
 	if got != want {
 		t.Fatalf("lead place:\n%s\nwant:\n%s", got, want)
 	}
@@ -75,8 +73,7 @@ func TestPlaceTextMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "[agent-net] Your place, from agent-net:\n" +
-		"Your lead: forge-lead. Questions for the owner go to forge-lead."
+	want := "[agent-net] Your lead: forge-lead. Owner questions go to forge-lead."
 	if got != want {
 		t.Fatalf("member place:\n%s\nwant:\n%s", got, want)
 	}
@@ -139,13 +136,26 @@ func TestPlaceTextWorkerNamesItsCaller(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := r.s.placeText(r.outside)
-	want := "[agent-net] Your place, from agent-net:\nYour caller: forge-lead. Report to it, not to the owner."
+	want := "[agent-net] Your caller: forge-lead. Report to it, not to the owner."
 	if err != nil || got != want {
 		t.Fatalf("worker place: %q %v", got, err)
 	}
 }
 
-// context.get carries the place text after the node charter.
+// A worker's turns carry only its caller line: its brief holds the charter.
+func TestContextTextOfAWorkerIsItsCallerOnly(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	if _, err := r.s.db.Exec(`UPDATE sessions SET worker=json_object('owner',?) WHERE id=?`, r.lead, r.member); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.s.contextText(r.member)
+	if err != nil || got != "[agent-net] Your caller: forge-lead. Report to it, not to the owner." {
+		t.Fatalf("worker context: %q %v", got, err)
+	}
+}
+
+// context.get carries the place line first, then the node charter.
 func TestContextGetCarriesPlace(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)

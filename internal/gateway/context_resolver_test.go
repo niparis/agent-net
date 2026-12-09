@@ -90,10 +90,11 @@ func TestResolverPolicyDeliveryCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got.Charter, "Repo purpose") {
-		t.Fatalf("missing inherited charter: %s", got.Charter)
+	// A session with a repo node reads its Agent's charter in context.get's
+	// charter line; policy.get no longer repeats it.
+	if got.Charter != "" {
+		t.Fatalf("policy.get repeats the charter: %s", got.Charter)
 	}
-	got.Charter = ""
 	before, _ := json.Marshal(want)
 	after, _ := json.Marshal(got)
 	if string(before) != string(after) {
@@ -120,13 +121,13 @@ func TestResolverPolicyDeliveryCompatibility(t *testing.T) {
 	if legacyText != resolvedText {
 		t.Fatalf("charter context changed:\n%q\n%q", legacyText, resolvedText)
 	}
-	// context.get is the charter, then the session's place (decision 0205:
+	// context.get is the session's place, then the charter (decision 0205:
 	// every Repo lead, with members or not, is told its lead is the CTO).
 	place, err := r.s.placeText(r.caller)
 	if err != nil || !strings.Contains(place, "Your lead: the CTO.") {
 		t.Fatalf("place of the repo lead: %q %v", place, err)
 	}
-	wantContext := legacyText + "\n" + place
+	wantContext := place + "\n" + legacyText
 	gotContext, err := deliveryCall[protocol.PolicyGot](r, r.a, "context.get", protocol.PolicyGet{SessionID: r.caller})
 	if err != nil || gotContext.Charter != wantContext {
 		t.Fatalf("context.get changed: %q != %q: %v", gotContext.Charter, wantContext, err)
@@ -147,9 +148,10 @@ func TestResolverPolicyDeliveryCompatibility(t *testing.T) {
 	if _, err := r.s.db.Exec(`INSERT INTO charter_values VALUES('agent','demo','purpose','Agent goal',1,'owner')`); err != nil {
 		t.Fatal(err)
 	}
-	got, err = deliveryCall[protocol.PolicyGot](r, r.a, "policy.get", protocol.PolicyGet{SessionID: r.caller})
-	if err != nil || !strings.Contains(got.Charter, "Agent goal") {
-		t.Fatalf("policy %+v: %v", got, err)
+	// The Agent's value replaces the repo's in the one charter line.
+	gotContext, err = deliveryCall[protocol.PolicyGot](r, r.a, "context.get", protocol.PolicyGet{SessionID: r.caller})
+	if err != nil || strings.Count(gotContext.Charter, "Agent goal") != 1 || strings.Contains(gotContext.Charter, "Repo purpose") {
+		t.Fatalf("context %+v: %v", gotContext, err)
 	}
 }
 

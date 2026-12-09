@@ -6,8 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"sort"
 	"strings"
 	"sync"
 
@@ -31,14 +29,9 @@ type charterSendState struct {
 	// generation counts the compactions of a session. A change sends the
 	// block again on the next prompt.
 	generation map[string]uint64
-	// notes is, per session, the title lines of the notes index it was last
-	// sent, and the compaction generation of that send.
-	notes map[string]notesSent
-}
-
-type notesSent struct {
-	titles map[string]string // key (heading and name) to the title line
-	gen    uint64
+	// notes is, per session, the hash of the notes line it was last sent and
+	// the compaction generation of that send.
+	notes map[string]charterSent
 }
 
 type charterSent struct {
@@ -213,10 +206,10 @@ func (c *charterSendState) seed(sid, charter, notes string) bool {
 		c.sent = map[string]charterSent{}
 	}
 	if c.notes == nil {
-		c.notes = map[string]notesSent{}
+		c.notes = map[string]charterSent{}
 	}
 	c.sent[sid] = charterSent{hash: charterHash(charter)}
-	c.notes[sid] = notesSent{titles: notesTitles(notes)}
+	c.notes[sid] = charterSent{hash: charterHash(notes)}
 	return true
 }
 
@@ -253,75 +246,22 @@ func (d *Daemon) ctoBlockForTurn(ctx context.Context, native string) string {
 	return joinCharter(d.charterBlockForTurn(key, orders), d.notesBlockForTurn(key, notes))
 }
 
-// notesTitles reads the title lines of a notes index. The key of a line is the
-// heading it is under and its name, so the same name in two scopes is two keys.
-func notesTitles(index string) map[string]string {
-	out := map[string]string{}
-	heading := ""
-	for _, line := range strings.Split(index, "\n") {
-		switch {
-		case strings.HasPrefix(line, "- "):
-			name, _, _ := strings.Cut(strings.TrimPrefix(line, "- "), " (")
-			out[heading+"|"+name] = line
-		case strings.HasSuffix(line, ":") && !strings.HasPrefix(line, "["):
-			heading = line
-		}
-	}
-	return out
-}
-
-// notesNoticeMaxLines keeps a notes notice short: more changed titles than
-// this are counted, and the session reads the rest with agent_notes_find.
-const notesNoticeMaxLines = 8
-
-// notesBlockForTurn is the notes text the Claude Code hook prints this turn.
-// The whole index goes in on the first prompt and after a compaction. Later,
-// only a change to a title (a new note, a new description, a note that came in
-// or left the list) sends anything, and then only the changed titles. A new
-// body with the same title sends nothing: the session was not told the body.
+// notesBlockForTurn is the notes line the Claude Code hook prints this turn:
+// on the first prompt, after a compaction and when the line changed. It is one
+// short line, so a change sends it whole.
 func (d *Daemon) notesBlockForTurn(sid, index string) string {
 	c := &d.charterSends
-	titles := notesTitles(index)
+	hash := charterHash(index)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.notes == nil {
-		c.notes = map[string]notesSent{}
+		c.notes = map[string]charterSent{}
 	}
 	gen := c.generation[sid]
 	prev, have := c.notes[sid]
-	c.notes[sid] = notesSent{titles: titles, gen: gen}
-	if !have || prev.gen != gen {
-		return index
-	}
-	var lines []string
-	for key, line := range titles {
-		if prev.titles[key] != line {
-			lines = append(lines, line)
-		}
-	}
-	sort.Strings(lines)
-	var gone []string
-	for key := range prev.titles {
-		if _, ok := titles[key]; !ok {
-			_, name, _ := strings.Cut(key, "|")
-			gone = append(gone, name)
-		}
-	}
-	sort.Strings(gone)
-	for _, name := range gone {
-		lines = append(lines, "- no longer listed: "+name)
-	}
-	if len(lines) == 0 {
+	c.notes[sid] = charterSent{hash: hash, gen: gen}
+	if have && prev.gen == gen && prev.hash == hash {
 		return ""
 	}
-	more := 0
-	if len(lines) > notesNoticeMaxLines {
-		more = len(lines) - notesNoticeMaxLines
-		lines = lines[:notesNoticeMaxLines]
-	}
-	text := "[agent-net] Your notes changed. Changed titles:\n" + strings.Join(lines, "\n")
-	if more > 0 {
-		text += fmt.Sprintf("\n%d more changed: list them with agent_notes_find.", more)
-	}
-	return text
+	return index
 }
