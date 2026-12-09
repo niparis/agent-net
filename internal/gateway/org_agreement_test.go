@@ -39,10 +39,19 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 	mustExec(t, s, `UPDATE sessions SET agent_id='chief' WHERE id=?`, chief)
 	mustExec(t, s, `INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES(?,?,0)`, chiefSessionKey, chief)
 
+	// A session whose folder is a worktree of the Repo, with its own name, is
+	// a member of the Repo: the Repo comes from the project, never from the
+	// folder or the session name.
+	worktree, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "aod", Name: "AOD Video",
+		Repo: protocol.RepoInfo{Root: "/w/demo/.claude/worktrees/falklands-1914", Project: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := map[string]string{
 		r.lead:    r.cto,
 		r.outside: r.cto,
 		r.member:  r.lead,
+		worktree:  r.lead,
 		merger:    r.lead,
 		worker:    r.member,
 	}
