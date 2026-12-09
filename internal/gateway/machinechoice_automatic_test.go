@@ -175,3 +175,96 @@ func TestMachineChoiceNoteNamesMissingReportsOnly(t *testing.T) {
 		t.Fatalf("machine_note %q claims a report is missing, but both machines reported", ans.MachineNote)
 	}
 }
+
+// unregisterShop removes the registration of project shop on one machine, so
+// that machine only has the folders its sessions used.
+func unregisterShop(t *testing.T, f *startsFixture, node string) {
+	t.Helper()
+	if _, err := f.s.db.Exec(`DELETE FROM projects WHERE node_id=? AND name=?`, node, "shop"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seeFolder records a session in a folder named shop on one machine. With no
+// registration for that folder, it is a seen-only project.
+func seeFolder(t *testing.T, f *startsFixture, node, path string) {
+	t.Helper()
+	if _, err := f.s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "seen-" + path, Cwd: path,
+		Repo: protocol.RepoInfo{Root: path, Project: "shop"}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A project that one machine registers is never started from a folder that
+// only sessions used on another machine, even when that machine has more room.
+func TestNamedProjectNeverStartsFromASeenOnlyFolder(t *testing.T) {
+	f := newTwoMachineChoice(t)
+	unregisterShop(t, f, f.nodeB)
+	seeFolder(t, f, f.nodeB, "/seen/shop")
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Running: 4, Room: protocol.RoomOK, Headroom: 0.08})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Running: 0, Room: protocol.RoomOK, Headroom: 0.62})
+
+	ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal",
+		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
+	if err != nil {
+		t.Fatalf("workerStart: %v", err)
+	}
+	if ans.NodeID != f.nodeA {
+		t.Fatalf("start landed on %s, want the machine that registers shop (note %q)", ans.Hostname, ans.MachineNote)
+	}
+}
+
+// A project that no machine registers still starts from the folder its
+// sessions used.
+func TestSeenOnlyProjectStillStartsFromItsSeenFolder(t *testing.T) {
+	f := newTwoMachineChoice(t)
+	unregisterShop(t, f, f.nodeA)
+	unregisterShop(t, f, f.nodeB)
+	seeFolder(t, f, f.nodeB, "/seen/shop")
+
+	ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal",
+		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
+	if err != nil {
+		t.Fatalf("workerStart: %v", err)
+	}
+	if ans.NodeID != f.nodeB {
+		t.Fatalf("start landed on %s, want the machine with the seen folder (note %q)", ans.Hostname, ans.MachineNote)
+	}
+}
+
+// The caller's own folder is a candidate too. A caller in a folder that only
+// sessions used does not start there when another machine registers the
+// project.
+func TestCallerSeenFolderNeverStartsARegisteredProject(t *testing.T) {
+	f := newTwoMachineChoice(t)
+	unregisterShop(t, f, f.nodeB)
+	seeFolder(t, f, f.nodeB, "/seen/shop")
+
+	ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeB}, protocol.WorkerStartFrame{Owner: f.b, Level: "normal",
+		CallerProject: true, CallerPath: "/seen/shop",
+		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
+	if err != nil {
+		t.Fatalf("workerStart: %v", err)
+	}
+	if ans.NodeID != f.nodeA {
+		t.Fatalf("start landed on %s, want the machine that registers shop (note %q)", ans.Hostname, ans.MachineNote)
+	}
+}
+
+// A caller in its own registered folder keeps that machine, even when the
+// other machine has more room.
+func TestCallerRegisteredFolderStartsOnTheCallersMachine(t *testing.T) {
+	f := newTwoMachineChoice(t)
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Running: 0, Room: protocol.RoomOK, Headroom: 0.62})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Running: 4, Room: protocol.RoomOK, Headroom: 0.08})
+
+	ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeB}, protocol.WorkerStartFrame{Owner: f.b, Level: "normal",
+		CallerProject: true, CallerPath: "/repo/shop",
+		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
+	if err != nil {
+		t.Fatalf("workerStart: %v", err)
+	}
+	if ans.NodeID != f.nodeB {
+		t.Fatalf("start landed on %s, want the caller's machine (note %q)", ans.Hostname, ans.MachineNote)
+	}
+}

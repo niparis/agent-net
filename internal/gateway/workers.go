@@ -441,7 +441,9 @@ func (g *Gateway) workerRefused(nc *nodeConn, owner string, p protocol.WorkerSta
 // An absolute path matches the main tree or a listed worktree of a known
 // project. The caller's own folder (CallerPath) comes first, on the caller's
 // machine. Else the name rule applies, and on each machine a registered
-// folder wins over seen-only folders of the same name.
+// folder wins over seen-only folders of the same name. With no machine named,
+// a registration on any machine drops every seen-only folder of that name,
+// so a project registered somewhere never starts from a folder only seen.
 func (g *Gateway) workerCandidates(callerNode string, p protocol.WorkerStartFrame) ([]protocol.ProjectView, error) {
 	onMachine := func(v protocol.ProjectView) bool {
 		return p.Machine == "" || strings.EqualFold(v.Hostname, p.Machine) || v.NodeID == p.Machine
@@ -470,28 +472,87 @@ func (g *Gateway) workerCandidates(callerNode string, p protocol.WorkerStartFram
 	if filepath.IsAbs(p.Project) {
 		return byPath(p.Project, "")
 	}
+	// The rows of the name are read once, and only when a seen-only folder
+	// needs the registration rule. A start from a registered folder reads
+	// nothing more than before.
+	var named []protocol.ProjectView
+	namedRead := false
+	namedRows := func() ([]protocol.ProjectView, error) {
+		if !namedRead {
+			rows, err := g.store.Projects(p.Project)
+			if err != nil {
+				return nil, err
+			}
+			named, namedRead = rows, true
+		}
+		return named, nil
+	}
+	// registeredNodes is the set of machines that register the name.
+	registeredNodes := func() (map[string]bool, error) {
+		rows, err := namedRows()
+		if err != nil {
+			return nil, err
+		}
+		reg := map[string]bool{}
+		for _, v := range rows {
+			if strings.EqualFold(v.Name, p.Project) && v.Source != protocol.SourceSeen {
+				reg[v.NodeID] = true
+			}
+		}
+		return reg, nil
+	}
+	// With no machine named, a registration on any machine decides: a folder
+	// that only sessions used is never a candidate. A named machine keeps its
+	// own rule, so its registered folder wins over its seen-only folders.
+	anywhere := func(reg map[string]bool) bool {
+		return p.Machine == "" && len(reg) > 0
+	}
+	hasSeen := func(vs []protocol.ProjectView) bool {
+		for _, v := range vs {
+			if v.Source == protocol.SourceSeen {
+				return true
+			}
+		}
+		return false
+	}
 	if p.CallerProject && p.CallerPath != "" {
 		out, err := byPath(p.CallerPath, callerNode)
-		if err != nil || len(out) > 0 {
-			return out, err
+		if err != nil {
+			return nil, err
+		}
+		keep := out
+		if hasSeen(out) {
+			reg, err := registeredNodes()
+			if err != nil {
+				return nil, err
+			}
+			if anywhere(reg) {
+				keep = nil
+				for _, v := range out {
+					if v.Source != protocol.SourceSeen {
+						keep = append(keep, v)
+					}
+				}
+			}
+		}
+		if len(keep) > 0 {
+			return keep, nil
 		}
 	}
-	projects, err := g.store.Projects(p.Project)
+	rows, err := namedRows()
 	if err != nil {
 		return nil, err
 	}
-	registered := map[string]bool{}
-	for _, v := range projects {
-		if strings.EqualFold(v.Name, p.Project) && v.Source != protocol.SourceSeen {
-			registered[v.NodeID] = true
-		}
+	reg, err := registeredNodes()
+	if err != nil {
+		return nil, err
 	}
 	var cands []protocol.ProjectView
-	for _, v := range projects {
+	for _, v := range rows {
 		if !strings.EqualFold(v.Name, p.Project) || !onMachine(v) {
 			continue
 		}
-		if v.Source == protocol.SourceSeen && registered[v.NodeID] {
+		if v.Source == protocol.SourceSeen && (anywhere(reg) || reg[v.NodeID]) {
 			continue
 		}
 		cands = append(cands, v)
