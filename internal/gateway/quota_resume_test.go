@@ -17,7 +17,7 @@ func quotaResumeSetup(t *testing.T) (g *Gateway, node, owner, worker string, rec
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { g.Close() })
-	c = &clock{t: time.Date(2026, 11, 12, 20, 0, 0, 0, time.Local)}
+	c = &clock{t: time.Date(2026, 11, 12, 20, 0, 0, 0, time.UTC)}
 	g.store.now = c.now
 	node, _, err = g.store.CreateNode("host1", "linux")
 	if err != nil {

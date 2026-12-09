@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -52,7 +51,7 @@ func fakeCTODaemon(t *testing.T, socket string) net.Listener {
 // does its MCP child. The child must reach the new daemon instead of failing
 // every tool call with "connection closed".
 func TestCTOChannelReconnectsAfterADaemonRestart(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "d.sock")
+	socket := testsock.Path(t, "d.sock")
 	ln := fakeCTODaemon(t, socket)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -76,7 +75,7 @@ func TestCTOChannelReconnectsAfterADaemonRestart(t *testing.T) {
 // At start the daemon may be restarting; the channel waits for it briefly.
 func TestCTOChannelWaitsForTheDaemonAtStart(t *testing.T) {
 	testsock.Skip(t)
-	socket := filepath.Join(t.TempDir(), "d.sock")
+	socket := testsock.Path(t, "d.sock")
 	go func() {
 		time.Sleep(300 * time.Millisecond)
 		fakeCTODaemon(t, socket)
@@ -92,7 +91,7 @@ func TestCTOChannelWaitsForTheDaemonAtStart(t *testing.T) {
 
 func TestCTOChannelReportsDaemonVersion(t *testing.T) {
 	testsock.Skip(t)
-	socket := filepath.Join(t.TempDir(), "d.sock")
+	socket := testsock.Path(t, "d.sock")
 	ln, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

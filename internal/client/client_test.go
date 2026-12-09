@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,7 +17,7 @@ import (
 // This is what a refused hello does: the daemon answers and returns.
 func TestCallReturnsAReplyReadBeforeTheClose(t *testing.T) {
 	testsock.Skip(t)
-	socket := filepath.Join(t.TempDir(), "d.sock")
+	socket := testsock.Path(t, "d.sock")
 	ln, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

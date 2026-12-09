@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -54,7 +53,7 @@ func TestAgentFileSendDaemonError(t *testing.T) {
 // blindly would store another message and transfer a second set of files.
 func TestAgentFileSendConnectionLossDoesNotRetry(t *testing.T) {
 	testsock.Skip(t)
-	socket := filepath.Join(t.TempDir(), "daemon.sock")
+	socket := testsock.Path(t, "daemon.sock")
 	ln, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

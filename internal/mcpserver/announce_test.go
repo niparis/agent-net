@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
+	"github.com/niparis/agent-net/internal/testsock"
 	"strings"
 	"testing"
 
@@ -105,14 +105,7 @@ func TestAnnouncedSessionHasNoReminderAfterRestart(t *testing.T) {
 	ctx := context.Background()
 	server := func(announced bool) *mcp.ClientSession {
 		t.Helper()
-		// A unix socket path has a short limit, and t.TempDir may sit under a
-		// long GOTMPDIR in a worker sandbox.
-		dir, err := os.MkdirTemp("", "s")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { os.RemoveAll(dir) })
-		socket := dir + "/d.sock"
+		socket := testsock.Path(t, "d.sock")
 		fake := newSilentDaemon(t, socket)
 		if announced {
 			fake.helloResult = `{"node_id":"n_test","session_id":"s_test","version":"v-test","announced":true}`

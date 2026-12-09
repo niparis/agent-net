@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"github.com/niparis/agent-net/internal/testsock"
 	"path/filepath"
 	"testing"
 
@@ -16,10 +17,10 @@ func reportDaemon(t *testing.T, dir string, call func(method string, p protocol.
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
-	t.Setenv("AGENT_NET_SOCKET", filepath.Join(t.TempDir(), "d.sock"))
+	t.Setenv("AGENT_NET_SOCKET", testsock.Path(t, "d.sock"))
 	d, err := New(Config{
 		StateDir:          dir,
-		SocketPath:        filepath.Join(t.TempDir(), "d.sock"),
+		SocketPath:        testsock.Path(t, "d.sock"),
 		ClaudeSessionsDir: filepath.Join(t.TempDir(), "sessions"),
 		testGatewayCall: func(_ context.Context, method string, params any) (json.RawMessage, bool, error) {
 			p, ok := params.(protocol.DeliveryUpdate)

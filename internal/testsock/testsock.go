@@ -4,6 +4,7 @@ package testsock
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -34,4 +35,23 @@ func Skip(t testing.TB) {
 		}
 	}
 	t.Skip(Reason)
+}
+
+// Dir returns a new short temp dir for unix sockets, removed after the test.
+// A unix socket path is limited to 104 bytes on macOS, and t.TempDir puts the
+// test name in the path, so a socket under it can be too long there.
+func Dir(t testing.TB) string {
+	t.Helper()
+	d, err := os.MkdirTemp("", "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	return d
+}
+
+// Path returns a socket path named name in a new short temp dir.
+func Path(t testing.TB, name string) string {
+	t.Helper()
+	return filepath.Join(Dir(t), name)
 }

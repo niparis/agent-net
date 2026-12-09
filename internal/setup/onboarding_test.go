@@ -42,7 +42,7 @@ type setupDaemonFixture struct {
 func fakeSetupDaemon(t *testing.T, fixture setupDaemonFixture) {
 	t.Helper()
 	testsock.Skip(t)
-	sock := filepath.Join(t.TempDir(), "daemon.sock")
+	sock := testsock.Path(t, "daemon.sock")
 	listener, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
