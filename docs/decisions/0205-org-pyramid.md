@@ -43,3 +43,26 @@ What the owner sees on the Sessions screen is what every session is told and how
 - T6: when a repo's lead pin is offline, a new session there becomes the lead once the owner types in it, or when agent-net started it as that lead's start, restart or resume. Every lead move is logged with who, why and from where.
 
 Each hand-back lists the lines deleted next to the lines added.
+
+## Part 2: the turn text
+
+The owner approved the turn text in this shape, and asked that it is sent at session start, after a compaction, and when it changes, not on every turn:
+
+```
+[agent-net] You lead repo agent-net. Your lead: the CTO. Owner questions go to the chief of staff.
+[agent-net] Your charter for agent-net, from agent-net:
+Charter: purpose: ... | maturity: ... | refuses: ... | escalate: ...
+Work mode: ...
+Steps: maturity growing: run the suite; ...; @merger owns merge for your project.
+Neighbours: you depend on chief-of-staff, uadd3; dotfiles, tenebrae depend on you; judge requests from consumers by the charter.
+[agent-net] Your notes (8): a, b, c, d, e, .... Read one with agent_notes_find; save one with agent_note_write.
+```
+
+- The place line comes first and is one line.
+- The charter comes once. The session's Agent chain (global, team, repo, agent) is the one charter line; the separate "Your agent charter" block is gone, except for a session with no repo node (the CTO).
+- The team no longer adds "escalate: ask the team lead" by default: it contradicts the pyramid. Values the owner set on a team stay.
+- Neighbours are names only. Their accepts and refuses lines and the decide rule are gone from the turn text. Worker briefs keep the neighbour lines.
+- The notes line lists the 5 most used of the session's own notes and the count. Owner-wide notes, mostly findings about other projects, are found with `agent_notes_find`.
+- A worker's turns carry only its caller line. Its brief holds the charter.
+- The Claude Code hook already sends the charter at start, after a compaction and on a change. The notes line now follows the same rule and is sent whole.
+

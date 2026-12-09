@@ -8,14 +8,8 @@ import (
 )
 
 // Charter context (decision 0022). A session speaks for the node of its
-// project. Every turn it gets a short text: its charter, the edges that matter
-// to it, and the rule to decide instead of defer. A worker's brief gets the
-// whole charter. Nothing is written for a node without a charter.
-
-// DecideRule is the rule that goes into every per-turn charter context and
-// into the guidance block in internal/guidance.
-const DecideRule = "Decide, do not defer: judge every request from another agent against this charter and decide (accept, reject with a reason, or redirect). " +
-	"Escalate only when the charter says so, or when it does not cover the request. Every escalation carries a recommendation."
+// project. It gets a short text: its charter, its steps and the names of its
+// neighbours. A worker's brief gets the whole charter.
 
 // charterSet tells whether a node has any charter at all.
 func charterSet(c Charter) bool {
@@ -86,27 +80,16 @@ func NodeContextWithSettings(g Graph, name string, snap settings.Snapshot) strin
 // NodeContextForMember is NodeContextWithSettings for a session that is a
 // member of a repo with a lead: memberOf names that lead, and the merge rule
 // reads "hand your branch to your lead" instead of the repo's merge line.
+//
+// The text is short on purpose (decision 0205): the charter on one line, the
+// work mode, the steps and the neighbours by name. A neighbour's own charter
+// is read with agent_graph_read when it is needed.
 func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf string) string {
 	node := nodeNamed(g, name)
 	if node == nil {
 		return ""
 	}
-	if !charterSet(node.Charter) && NodeDefaultsWithSettings(node.Charter.Maturity, node.Settings, snap, node.Name).RulesText() == "" {
-		needsDeployApproval := false
-		for _, edge := range g.Edges {
-			if (edge.Kind == "deploys" || edge.Kind == "delivery_deploys") && edge.From == name {
-				if target := nodeNamed(g, edge.To); target != nil && NodeDefaultsWithSettings(target.Charter.Maturity, target.Settings, snap, target.Name).DeployRule == DeployOwner || target != nil && NodeDefaultsWithSettings(target.Charter.Maturity, target.Settings, snap, target.Name).DeployRule == ShorthandCustom {
-					needsDeployApproval = true
-					break
-				}
-			}
-		}
-		if !needsDeployApproval && NeighborCharters(g, name) == "" && DeliveryAssignmentRules(g, name) == "" {
-			return ""
-		}
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "[agent-net] Your effective charter for %s, from agent-net (global -> team -> repo -> agent):\n", node.Name)
+	var fields []string
 	for _, a := range []struct{ name, value string }{
 		{"purpose", node.Charter.Purpose},
 		{"maturity", node.Charter.Maturity},
@@ -118,50 +101,73 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 		{"escalate", node.Charter.Escalate},
 	} {
 		if a.value != "" {
-			fmt.Fprintf(&b, "%s: %s\n", a.name, a.value)
+			fields = append(fields, a.name+": "+a.value)
 		}
+	}
+	var lines []string
+	if len(fields) > 0 {
+		lines = append(lines, "Charter: "+strings.Join(fields, " | "))
 	}
 	if line := WorkModeLine(node.Charter); line != "" {
-		b.WriteString(line + "\n")
+		lines = append(lines, line)
 	}
 	d := NodeDefaultsWithSettings(node.Charter.Maturity, node.Settings, snap, node.Name)
+	var steps []string
 	if rules := d.RulesTextFor(memberOf); rules != "" {
-		b.WriteString(rules + "\n")
-		// The consumer rule is about nodes that depend on this one.
-		if hasConsumers(g, name) {
-			b.WriteString(d.ConsumerText() + "\n")
-		}
+		steps = append(steps, rules+".")
 	}
-	// Only the edges that matter to this node: what it depends on, what
-	// depends on it, and what it deploys.
+	if assignments := DeliveryAssignmentRules(g, name); assignments != "" {
+		steps = append(steps, strings.Split(assignments, "\n")...)
+	}
+	// A deployer applies the target's rule, not its own (0022).
 	for _, e := range g.Edges {
-		switch {
-		case e.Kind == "depends" && e.From == name:
-			fmt.Fprintf(&b, "You depend on %s.\n", e.To)
-		case e.Kind == "depends" && e.To == name:
-			fmt.Fprintf(&b, "%s depends on your node.\n", e.From)
-		case (e.Kind == "deploys" || e.Kind == "delivery_deploys") && e.From == name:
-			// A deployer applies the target's rule, not its own (0022).
-			if target := nodeNamed(g, e.To); target != nil {
-				td := NodeDefaultsWithSettings(target.Charter.Maturity, target.Settings, snap, target.Name)
-				if rules := td.RulesText(); rules != "" {
-					fmt.Fprintf(&b, "You deploy %s; its %s.\n", target.Name, rules)
-				} else {
-					fmt.Fprintf(&b, "You deploy %s; its deploys follow the brief.\n", target.Name)
-				}
+		if (e.Kind != "deploys" && e.Kind != "delivery_deploys") || e.From != name {
+			continue
+		}
+		if target := nodeNamed(g, e.To); target != nil {
+			if rules := NodeDefaultsWithSettings(target.Charter.Maturity, target.Settings, snap, target.Name).RulesText(); rules != "" {
+				steps = append(steps, fmt.Sprintf("You deploy %s; its %s.", target.Name, rules))
+			} else {
+				steps = append(steps, fmt.Sprintf("You deploy %s; its deploys follow the brief.", target.Name))
 			}
 		}
 	}
-	if assignments := DeliveryAssignmentRules(g, name); assignments != "" {
-		b.WriteString(assignments + "\n")
+	if len(steps) > 0 {
+		lines = append(lines, "Steps: "+strings.Join(steps, " "))
 	}
-	if neighbors := NeighborCharters(g, name); neighbors != "" {
-		b.WriteString(neighbors + "\n")
+	var uses, usedBy []string
+	for _, e := range g.Edges {
+		if e.Kind != "depends" || e.From == e.To {
+			continue
+		}
+		switch name {
+		case e.From:
+			uses = append(uses, e.To)
+		case e.To:
+			usedBy = append(usedBy, e.From)
+		}
 	}
-	if charterSet(node.Charter) {
-		b.WriteString(DecideRule)
+	var neighbours []string
+	if len(uses) > 0 {
+		neighbours = append(neighbours, "you depend on "+strings.Join(uses, ", "))
 	}
-	return strings.TrimRight(b.String(), "\n")
+	if len(usedBy) > 0 {
+		line := strings.Join(usedBy, ", ") + " depend on you"
+		if len(usedBy) == 1 {
+			line = usedBy[0] + " depends on you"
+		}
+		if d.RulesText() != "" {
+			line += "; " + d.ConsumerText()
+		}
+		neighbours = append(neighbours, line)
+	}
+	if len(neighbours) > 0 {
+		lines = append(lines, "Neighbours: "+strings.Join(neighbours, "; ")+".")
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("[agent-net] Your charter for %s, from agent-net:\n", node.Name) + strings.Join(lines, "\n")
 }
 
 // DeliveryProjectOwners describes the assigned owners of a project's steps.

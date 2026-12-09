@@ -54,7 +54,7 @@ func TestCharterReachesTheSessionEveryTurnAndNothingWithoutOne(t *testing.T) {
 	}
 	r := askPolicy(t, p, protocol.PolicyRequest{})
 	for _, want := range []string{"mature", "Generic endpoints.", "Client-specific endpoints.",
-		"Breaking API changes: ask the owner.", "Decide, do not defer",
+		"Breaking API changes: ask the owner.",
 		"maturity mature: run the suite and add tests for new behavior; merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your repo lead or team lead approves in a message from them; ask before deploying",
 		"judge requests from consumers strictly"} {
 		if !strings.Contains(r.Charter, want) {
@@ -62,12 +62,13 @@ func TestCharterReachesTheSessionEveryTurnAndNothingWithoutOne(t *testing.T) {
 		}
 	}
 	// A node without a charter gets only its place (decision 0205).
-	if r := askPolicy(t, plain, protocol.PolicyRequest{}); !strings.HasPrefix(r.Charter, "[agent-net] Your place") || strings.Contains(r.Charter, "charter") {
+	if r := askPolicy(t, plain, protocol.PolicyRequest{}); !strings.Contains(r.Charter, "Your lead: ") || strings.Contains(r.Charter, "charter") {
 		t.Errorf("a node without a charter got one: %+v", r)
 	}
 }
 
-func TestPolicyAgentCharterSeparate(t *testing.T) {
+// The repo's and the Agent's values come in one charter line, once.
+func TestPolicyAgentCharterInTheOneCharterLine(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{cmdline: "pi"})
 	repo := newRepo(t, "demo")
@@ -83,7 +84,7 @@ func TestPolicyAgentCharterSeparate(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := askPolicy(t, client, protocol.PolicyRequest{})
-	if !strings.Contains(got.Charter, "repo boundary") || !strings.Contains(got.Charter, "Your agent charter") || !strings.Contains(got.Charter, "agent goal") {
+	if !strings.Contains(got.Charter, "Charter: purpose: agent goal | accepts: repo boundary") || strings.Count(got.Charter, "agent goal") != 1 || strings.Contains(got.Charter, "Your agent charter") {
 		t.Fatalf("charter: %q", got.Charter)
 	}
 }

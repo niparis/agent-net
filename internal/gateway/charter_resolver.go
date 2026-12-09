@@ -393,11 +393,6 @@ func (r *charterResolver) resolve(repo, agent, team string) (protocol.Charter, e
 		if err = apply("team", team, "purpose", purpose); err != nil {
 			return c, err
 		}
-		if c.Escalate == "" {
-			if err = apply("team", team, "escalate", "ask the team lead"); err != nil {
-				return c, err
-			}
-		}
 		values, err := r.teamCharter(team)
 		if err != nil {
 			return c, err

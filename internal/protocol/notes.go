@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 )
@@ -27,11 +26,9 @@ const (
 
 	StandingSourceAgent = "agent"
 
-	// NotesIndexPerScope is how many titles a session sees for each scope, and
-	// NotesIndexLineMax the longest title line in characters. Three scopes give
-	// at most 24 lines. The rest stays behind agent_notes_find.
-	NotesIndexPerScope = 8
-	NotesIndexLineMax  = 160
+	// NotesIndexMax is how many note names a session's notes line shows. The
+	// rest stays behind agent_notes_find.
+	NotesIndexMax = 5
 	// NotesSimilarMax is how many similar notes a write answers with.
 	NotesSimilarMax = 3
 	// NotesStaleDays is the age after which an unread, unwritten note is
@@ -153,13 +150,4 @@ func ValidNoteScope(s string) bool {
 // rule kind is not: the owner saves it through the existing path.
 func ValidNoteKind(k string) bool {
 	return k == StandingKindFeedback || k == StandingKindFact || k == StandingKindReference
-}
-
-// NotesIndexLine is one title line of a session's start text.
-func NotesIndexLine(n Note) string {
-	line := fmt.Sprintf("- %s (%s): %s", n.Name, n.Kind, n.Description)
-	if r := []rune(line); len(r) > NotesIndexLineMax {
-		line = string(r[:NotesIndexLineMax-3]) + "..."
-	}
-	return line
 }

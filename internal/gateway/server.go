@@ -2648,7 +2648,13 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if err != nil {
 			return nil, err
 		}
-		got := protocol.PolicyGot{Harness: a.Harness, Project: c.Project, Charter: c.agentText()}
+		got := protocol.PolicyGot{Harness: a.Harness, Project: c.Project}
+		// A session with a repo node reads its Agent's charter in the node's
+		// charter line (withAgentCharter). Only a session with no node, the
+		// CTO, gets its Agent's charter here.
+		if c.Repo == "" {
+			got.Charter = c.agentText()
+		}
 		// The scopes of the role node travel with the policy, so the daemon
 		// answers tool_decide from its cache (decision 0165). A failed read
 		// leaves them out: no scope means no decision, never a failed turn.

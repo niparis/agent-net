@@ -379,12 +379,11 @@ func moreUsed(a, b protocol.StandingOrder) bool {
 	return a.Name < b.Name
 }
 
-// notesIndex is the block a session reads at its start and with its charter:
-// the titles of its own agent's notes, its project's and the owner-wide ones.
-// Each scope shows at most NotesIndexPerScope titles, the most used first, so
-// the block has a fixed short length however many notes there are. The shown
-// titles are listed by name, so a change in use does not change the text. It is
-// empty when the session has no notes.
+// notesIndex is the one notes line a session reads at its start and with its
+// charter: the count of its own agent's and project's notes and the names of
+// the most used ones, at most NotesIndexMax. The owner-wide notes are not
+// listed; agent_notes_find finds them. The names are sorted, so a change in
+// use alone does not change the text. It is empty when the session has no notes.
 func (s *Store) notesIndex(session string) (string, error) {
 	agent, project, err := s.noteScopes(session)
 	if err != nil {
@@ -393,42 +392,31 @@ func (s *Store) notesIndex(session string) (string, error) {
 		return "", nil
 	}
 	all, err := s.visibleNotes(agent, project, "")
-	if err != nil || len(all) == 0 {
+	if err != nil {
 		return "", err
 	}
-	var b strings.Builder
-	more := 0
-	for _, g := range []struct{ scope, title string }{
-		{protocol.NoteScopeAgent, "Notes of your agent"},
-		{protocol.NoteScopeProject, "Notes of your project"},
-		{protocol.NoteScopeOwner, "Notes for every session"},
-	} {
-		var in []protocol.StandingOrder
-		for _, o := range all {
-			if o.Scope == g.scope {
-				in = append(in, o)
-			}
-		}
-		if len(in) == 0 {
-			continue
-		}
-		sort.SliceStable(in, func(i, j int) bool { return moreUsed(in[i], in[j]) })
-		if len(in) > protocol.NotesIndexPerScope {
-			more += len(in) - protocol.NotesIndexPerScope
-			in = in[:protocol.NotesIndexPerScope]
-		}
-		sort.SliceStable(in, func(i, j int) bool { return in[i].Name < in[j].Name })
-		fmt.Fprintf(&b, "%s:\n", g.title)
-		for _, o := range in {
-			// A description is another agent's text in this session's start
-			// text, so it cannot carry agent-net's own framing marker.
-			o.Description = markers.Neutralize(o.Description)
-			b.WriteString(protocol.NotesIndexLine(noteOf(o, time.Time{})) + "\n")
+	var own []protocol.StandingOrder
+	for _, o := range all {
+		if o.Scope == protocol.NoteScopeAgent || o.Scope == protocol.NoteScopeProject {
+			own = append(own, o)
 		}
 	}
-	text := "[agent-net] Your notes: titles only. Read a body with agent_notes_find; save one with agent_note_write (same name updates it).\n" + b.String()
-	if more > 0 {
-		text += fmt.Sprintf("%d more notes: search them with agent_notes_find.\n", more)
+	if len(own) == 0 {
+		return "", nil
 	}
-	return strings.TrimRight(text, "\n"), nil
+	sort.SliceStable(own, func(i, j int) bool { return moreUsed(own[i], own[j]) })
+	shown := own
+	if len(shown) > protocol.NotesIndexMax {
+		shown = shown[:protocol.NotesIndexMax]
+	}
+	names := make([]string, 0, len(shown))
+	for _, o := range shown {
+		names = append(names, markers.Neutralize(o.Name))
+	}
+	sort.Strings(names)
+	text := fmt.Sprintf("[agent-net] Your notes (%d): %s", len(own), strings.Join(names, ", "))
+	if len(own) > len(shown) {
+		text += ", ..."
+	}
+	return text + ". Read one with agent_notes_find; save one with agent_note_write.", nil
 }

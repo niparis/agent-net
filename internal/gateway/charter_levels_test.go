@@ -29,7 +29,7 @@ func TestEffectiveCharterLevelsAndSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Purpose != "Team purpose" || c.Escalate != "ask the team lead" || c.Rules != "global taste" || c.Accepts != "fixes" || c.Refuses != "secrets; delete backups; production" {
+	if c.Purpose != "Team purpose" || c.Escalate != "" || c.Rules != "global taste" || c.Accepts != "fixes" || c.Refuses != "secrets; delete backups; production" {
 		t.Fatalf("effective %+v", c)
 	}
 	b, _ := json.Marshal(c)
