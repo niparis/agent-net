@@ -7,7 +7,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A Repo lead whose Repo is in no Team reports to the CTO. Every reader of the
+// A Repo lead reports to the CTO (decision 0205). Every reader of the
 // computed parent says so, so the Agent appears under the CTO rather than at
 // the top of the tree.
 func TestSoloRepoLeadReportsToTheCTO(t *testing.T) {
@@ -61,7 +61,7 @@ func TestSoloRepoLeadReportsToTheCTO(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text, "You report to the CTO.") {
+	if !strings.Contains(text, "Your lead: the CTO.") {
 		t.Fatalf("the place text does not name the CTO:\n%s", text)
 	}
 	placed, err := s.GraphForRefWithPlaces(&protocol.GraphRef{Kind: "agent", ID: "demo"}, true)
@@ -73,62 +73,8 @@ func TestSoloRepoLeadReportsToTheCTO(t *testing.T) {
 	}
 }
 
-// The other tree rules still hold around a solo repo lead.
-func TestSoloRepoLeadKeepsTheOtherTreeRules(t *testing.T) {
-	t.Parallel()
-	t.Run("a repo in a team reports to its team lead", func(t *testing.T) {
-		s := teamStore(t)
-		teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &protocol.GraphRef{Kind: "agent", ID: "other"}})
-		teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
-		if got := reportsTo(t, s, "demo"); got != "other" {
-			t.Fatalf("the repo lead in a team reports to %q, want the team lead other", got)
-		}
-		if got := reportsTo(t, s, "other"); got != "cto" {
-			t.Fatalf("the team lead reports to %q, want cto", got)
-		}
-	})
-
-	t.Run("the chief reports to the owner", func(t *testing.T) {
-		s := teamStore(t)
-		ids, _ := graphSessions(t, s, "chief")
-		if _, err := s.db.Exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('chief_session',?,0)`, ids["chief"]); err != nil {
-			t.Fatal(err)
-		}
-		if got := reportsTo(t, s, "chief"); got != protocol.OrgRoot {
-			t.Fatalf("the chief reports to %q, want the owner", got)
-		}
-	})
-
-	t.Run("a merger reports to its repo lead", func(t *testing.T) {
-		s, _ := mergerRig(t)
-		if got := reportsTo(t, s, "demo-merger"); got != "demo" {
-			t.Fatalf("the merger reports to %q, want the repo lead demo", got)
-		}
-	})
-
-	t.Run("an explicit move wins", func(t *testing.T) {
-		s := teamStore(t)
-		if err := s.SetEdge(reportsEdge("demo", "other"), "owner"); err != nil {
-			t.Fatal(err)
-		}
-		if got := reportsTo(t, s, "demo"); got != "other" {
-			t.Fatalf("an explicit move left the solo repo lead at %q, want other", got)
-		}
-	})
-
-	t.Run("an archived repo does not place its former lead", func(t *testing.T) {
-		s := teamStore(t)
-		if _, err := s.db.Exec(`UPDATE repos SET archived=1 WHERE id='demo'`); err != nil {
-			t.Fatal(err)
-		}
-		if got := reportsTo(t, s, "demo"); got != "" {
-			t.Fatalf("an archived repo placed its lead at %q, want no parent", got)
-		}
-	})
-}
-
-// Leading a Repo outranks working in another Repo. An Agent that leads a solo
-// Repo and also has a session in another Repo reports to the CTO, not to that
+// Leading a Repo outranks working in another Repo. An Agent that leads a Repo
+// and also has a session in another Repo reports to the CTO, not to that
 // other Repo's lead.
 func TestSoloRepoLeadWhoWorksInAnotherRepoReportsToTheCTO(t *testing.T) {
 	t.Parallel()
@@ -149,8 +95,8 @@ func TestSoloRepoLeadWhoWorksInAnotherRepoReportsToTheCTO(t *testing.T) {
 	}
 }
 
-// The new parent is display and reporting only: messages to a member of a solo
-// Repo route as before for every sender, and the CTO gains no order right.
+// Messages to a member of a Repo route to its lead for an outside sender, and
+// the CTO, as the Repo lead's lead, may give that lead orders (decision 0205).
 func TestSoloRepoLeadRoutingAndOrderRightsAreUnchanged(t *testing.T) {
 	t.Parallel()
 	s := teamStore(t)
@@ -181,10 +127,12 @@ func TestSoloRepoLeadRoutingAndOrderRightsAreUnchanged(t *testing.T) {
 	if _, ok, err := orderAbove(s.db, lead, helper, s.now()); err != nil || !ok {
 		t.Fatalf("the repo lead is no longer above its member: ok=%v err=%v", ok, err)
 	}
-	for name, from := range map[string]string{"the CTO": cto, "the owner": owner} {
-		if _, ok, err := orderAbove(s.db, from, lead, s.now()); err != nil || ok {
-			t.Fatalf("%s gained an order right over a solo repo lead: ok=%v err=%v", name, ok, err)
-		}
+	// The CTO is a Repo lead's lead, so it may give it orders (decision 0205).
+	if _, ok, err := orderAbove(s.db, cto, lead, s.now()); err != nil || !ok {
+		t.Fatalf("the CTO is not above a repo lead: ok=%v err=%v", ok, err)
+	}
+	if _, ok, err := orderAbove(s.db, owner, lead, s.now()); err != nil || ok {
+		t.Fatalf("the owner session took an order right: ok=%v err=%v", ok, err)
 	}
 
 	to := map[string]string{"repo lead": lead, "owner": owner, "cto": cto}
@@ -206,10 +154,9 @@ func TestSoloRepoLeadRoutingAndOrderRightsAreUnchanged(t *testing.T) {
 	}
 }
 
-// A second session of the CTO's Agent is not the CTO session. The reporting
-// line from a solo Repo lead to the CTO gives no command right, so this
-// sender's request to a member of the solo Repo still goes to that Repo's
-// lead, as it did before the line existed.
+// A second session of the CTO's Agent is not the CTO session, so it is not a
+// Repo lead's lead: its request to a member of the Repo goes to that Repo's
+// lead.
 func TestCTOAgentsOtherSessionRoutesToTheSoloRepoLead(t *testing.T) {
 	t.Parallel()
 	s := teamStore(t)

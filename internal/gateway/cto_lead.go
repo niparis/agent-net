@@ -10,9 +10,8 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// A lead-level Agent may start a request with the CTO. The level is explicit on
-// the Agent, or comes from leading a Team or being the chief of staff. It is
-// never inferred from Team membership alone.
+// A session whose lead is the CTO, and the chief of staff, may start a
+// request with the CTO (decision 0205). Everyone else only replies.
 const (
 	ctoRateHoldKind  = "cto_rate"
 	ctoRateHourKey   = "cto.requests_per_hour"
@@ -26,73 +25,37 @@ type leadQueryer interface {
 	Query(string, ...any) (*sql.Rows, error)
 }
 
-// leadBasis is the one rule for lead level: the explicit grant, else the chief
-// of staff's Agent, else leading an active Team. It returns the reason, or ""
-// when the Agent has no lead level.
-func leadBasis(grant, chief, teamLead bool) string {
-	switch {
-	case grant:
-		return protocol.LeadLevelGrant
-	case chief:
-		return protocol.LeadLevelChief
-	case teamLead:
-		return protocol.LeadLevelTeamLead
-	}
-	return ""
-}
-
-// agentLeadBases gives the reason for each Agent that has lead level, applying
-// leadBasis to three set reads. The CTO gate and the graph read both use it, so
-// they never disagree about who has lead level.
-func agentLeadBases(q leadQueryer) (map[string]string, error) {
-	grants, err := orgPairs(q, `SELECT id,id FROM agents WHERE lead_level<>0`)
-	if err != nil {
-		return nil, err
-	}
-	teamLeads, err := orgPairs(q, `SELECT DISTINCT owner_agent_id,id FROM teams WHERE active=1 AND COALESCE(owner_agent_id,'')<>''`)
-	if err != nil {
-		return nil, err
-	}
-	var chief string
-	err = q.QueryRow(`SELECT COALESCE(s.agent_id,'') FROM gateway_state o JOIN sessions s ON s.id=o.value WHERE o.key=?`, chiefSessionKey).Scan(&chief)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	ids := map[string]bool{chief: true}
-	for id := range grants {
-		ids[id] = true
-	}
-	for id := range teamLeads {
-		ids[id] = true
-	}
-	out := map[string]string{}
-	for id := range ids {
-		if id == "" {
-			continue
-		}
-		if basis := leadBasis(grants[id] != "", chief == id, teamLeads[id] != ""); basis != "" {
-			out[id] = basis
-		}
-	}
-	return out, nil
-}
-
-// ctoLeadLevel reads the sending session's Agent and says whether that Agent
-// has lead level. It returns the Agent ID for the rate limit.
-func ctoLeadLevel(q leadQueryer, session string) (string, bool, error) {
-	var agent string
-	err := q.QueryRow(`SELECT COALESCE(agent_id,'') FROM sessions WHERE id=?`, session).Scan(&agent)
+// ctoMayAskQ says whether a session may start a request with the CTO
+// (decision 0205): it is the chief of staff session, or its lead in the
+// Sessions tree is the CTO session and it is not a worker. A session in no Repo, with or without an
+// Agent, sits under the CTO and may ask. It returns the key for the rate
+// limit: the session's Agent, or the session itself when it has none.
+func ctoMayAskQ(q leadQueryer, session string) (string, bool, error) {
+	var agent, cto, chief, worker string
+	err := q.QueryRow(`SELECT COALESCE(s.agent_id,''),
+		COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),''),
+		COALESCE((SELECT value FROM gateway_state WHERE key=?),''), s.worker
+		FROM sessions s WHERE s.id=?`, chiefSessionKey, session).Scan(&agent, &cto, &chief, &worker)
 	if err != nil {
 		return "", false, err
 	}
-	if agent == "" {
+	// A worker reports to its caller through its hand-back, never by a new
+	// request, even when the CTO started it.
+	if worker != "" {
 		return "", false, nil
 	}
-	bases, err := agentLeadBases(q)
+	key := agent
+	if key == "" {
+		key = session
+	}
+	if session == chief {
+		return key, true, nil
+	}
+	lead, err := sessionLeadQ(q, session)
 	if err != nil {
 		return "", false, err
 	}
-	return agent, bases[agent] != "", nil
+	return key, cto != "" && lead == cto, nil
 }
 
 // ctoRequestHold returns when a new request from agent may go out, the limit
@@ -131,8 +94,8 @@ func ctoRateWait(tx *sql.Tx, agent, cto string, now time.Time, span time.Duratio
 	}
 	rows, err := tx.Query(`SELECT created_at FROM messages
 		WHERE recipient=? AND parent_id='' AND type=? AND id<>? AND created_at>?
-		AND sender IN (SELECT id FROM sessions WHERE agent_id=?)
-		ORDER BY created_at, rowid`, cto, protocol.TypeRequest, exclude, now.Add(-span).UnixNano(), agent)
+		AND (sender=? OR sender IN (SELECT id FROM sessions WHERE agent_id=?))
+		ORDER BY created_at, rowid`, cto, protocol.TypeRequest, exclude, now.Add(-span).UnixNano(), agent, agent)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -203,10 +166,15 @@ func (s *Store) ReleaseCTOHolds(now time.Time) ([]protocol.Message, error) {
 			}
 			return nil, err
 		}
-		if agent == "" || cto == "" {
+		if cto == "" {
 			continue
 		}
-		holdUntil, _, _, err := ctoRequestHold(tx, agent, cto, now, id)
+		// The same key as the hold: the Agent, or the session with none.
+		key := agent
+		if key == "" {
+			key = m.From
+		}
+		holdUntil, _, _, err := ctoRequestHold(tx, key, cto, now, id)
 		if err != nil {
 			return nil, err
 		}

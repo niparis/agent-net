@@ -80,8 +80,9 @@ func TestSendToChiefAddressReachesPinnedChief(t *testing.T) {
 	}
 }
 
-// The owner's message to "cto" reaches the registered CTO session. Agents keep
-// the reply-only rule, so their request to the same address is still refused.
+// The owner's message to "cto" reaches the registered CTO session. A member
+// of a Repo keeps the reply-only rule, so its request to the same address is
+// refused and it is told to ask its lead (decision 0205).
 func TestSendToCTOAddressKeepsTheReplyOnlyRule(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
@@ -104,13 +105,14 @@ func TestSendToCTOAddressKeepsTheReplyOnlyRule(t *testing.T) {
 		t.Fatalf("owner message went to %+v, want the CTO session %s", m, ctoID)
 	}
 
+	helloPi(t, n, "sender-lead", "/w/sender", true)
 	client := agentToolClient(t, n, "sender", "/w/sender")
 	res, err := client.CallTool(context.Background(), &mcp.CallToolParams{Name: "agent_message_send",
 		Arguments: map[string]any{"to": "cto", "body": "hello CTO"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "The CTO only takes replies.") {
+	if !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "The CTO only takes replies. Ask your lead") {
 		t.Fatalf("agent request to cto: %+v, want the reply-only refusal", res)
 	}
 }

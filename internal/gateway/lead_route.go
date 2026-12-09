@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -49,12 +50,19 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 			return "", nil
 		}
 	}
+	// A worker answers to its caller and the chief of staff to the owner, so
+	// neither has a Repo lead to redirect to; a session of an archived Repo
+	// has none either. Those are delivered as addressed, with no note.
 	var repo, agent, targetName string
-	err = tx.QueryRow(`SELECT COALESCE(repo_id,''),COALESCE(agent_id,''),COALESCE(NULLIF(name,''),id) FROM sessions WHERE id=?`, m.To).Scan(&repo, &agent, &targetName)
+	var skip bool
+	err = tx.QueryRow(`SELECT COALESCE(s.repo_id,''),COALESCE(s.agent_id,''),COALESCE(NULLIF(s.name,''),s.id),
+		s.worker<>'' OR s.id=COALESCE((SELECT value FROM gateway_state WHERE key=?),'')
+		OR EXISTS(SELECT 1 FROM repos r WHERE r.id=s.repo_id AND r.archived<>0)
+		FROM sessions s WHERE s.id=?`, chiefSessionKey, m.To).Scan(&repo, &agent, &targetName, &skip)
 	if err != nil {
 		return "", err
 	}
-	if agent == "" {
+	if agent == "" || skip {
 		return "", nil
 	}
 	// A merger runs as its own Agent (decision 0160). A message addressed to
@@ -62,15 +70,25 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 	if merger, err := sessionIsMergerQ(tx, m.To); err != nil || merger {
 		return "", err
 	}
+	// The recipient's lead is its parent in the Sessions tree (decision
+	// 0205), the answer every other reader uses. A session whose lead is the
+	// CTO, or none, leads itself: nothing is redirected.
+	treeLead, err := sessionLeadQ(tx, m.To)
+	if err != nil {
+		return "", err
+	}
 	var repoLead, repoName string
-	if repo != "" {
-		if repoLead, err = repoTopAgentQ(tx, repo); err != nil {
+	if treeLead != "" && treeLead != cto {
+		// The lead Agent is the one that pins the lead session, even when
+		// the session itself now runs as another Agent.
+		if err = tx.QueryRow(`SELECT COALESCE((SELECT id FROM agents WHERE lead_session=? AND tombstone=0 ORDER BY id LIMIT 1),
+			(SELECT COALESCE(agent_id,'') FROM sessions WHERE id=?))`, treeLead, treeLead).Scan(&repoLead); err != nil {
 			return "", err
 		}
-		if repoLead != "" {
-			if repoName, err = repoNameQ(tx, repo); err != nil {
-				return "", err
-			}
+	}
+	if repoLead != "" && repo != "" {
+		if repoName, err = repoNameQ(tx, repo); err != nil {
+			return "", err
 		}
 	}
 	try := func(lead, scope, inRepo string) (string, bool, error) {
@@ -82,9 +100,9 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 		} else if same {
 			return "", false, nil
 		}
-		// A sender above the lead in the org tree is inside the chain of
-		// command, so its request to a member stays with that member.
-		if above, err := agentAboveTx(tx, senderAgent, lead); err != nil {
+		// The lead's own lead is inside the chain of command, so its request
+		// to a member stays with that member.
+		if above, err := leadsTheLeadQ(tx, m.From, lead); err != nil {
 			return "", false, err
 		} else if above {
 			return "", true, nil
@@ -129,46 +147,24 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 		return note, true, nil
 	}
 	if repo != "" && senderRepo != repo && repoLead != "" {
-		// The target is its Repo's lead, so the message stays with it. The Team
-		// lead is not on this path.
-		if same, err := isLeadSessionQ(tx, repoLead, agent, m.To); err != nil {
-			return "", err
-		} else if same {
-			return "", nil
-		}
 		note, done, e := try(repoLead, repoName, repo)
 		if done || e != nil {
 			return note, e
 		}
 	}
-	// The target's repo team is the session context; otherwise use its Agent team.
-	var teamID, teamName, teamLead string
-	err = tx.QueryRow(`SELECT t.id,t.name,COALESCE(t.owner_agent_id,'') FROM teams t
-		LEFT JOIN repos r ON r.id=? AND r.team_id=t.id
-		LEFT JOIN agents a ON a.id=? AND a.team_id=t.id
-		WHERE t.active=1 AND (r.id IS NOT NULL OR a.id IS NOT NULL)
-		ORDER BY CASE WHEN r.id IS NOT NULL THEN 0 ELSE 1 END LIMIT 1`, repo, agent).Scan(&teamID, &teamName, &teamLead)
-	if err != nil && err != sql.ErrNoRows {
-		return "", err
-	}
-	if err == nil {
-		var inCrew bool
-		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE id=? AND team_id=? AND id<>'' UNION ALL SELECT 1 FROM agents WHERE id=? AND team_id=? AND id<>'')`, senderRepo, teamID, senderAgent, teamID).Scan(&inCrew)
+	if repo != "" && senderRepo != repo && repoLead == "" {
+		// No lead session sits above the recipient in its Repo.
+		top, err := repoTopAgentQ(tx, repo)
 		if err != nil {
 			return "", err
 		}
-		if !inCrew {
-			note, done, e := try(teamLead, teamName, "")
-			if done || e != nil {
-				return note, e
-			}
-			if teamLead == "" {
-				return "No lead is set; delivered as addressed.", nil
-			}
+		if top == "" {
+			return "No lead is set; delivered as addressed.", nil
 		}
-	}
-	if repo != "" && senderRepo != repo && repoLead == "" {
-		return "No lead is set; delivered as addressed.", nil
+		if lead, err := isLeadSessionQ(tx, top, agent, m.To); err != nil || lead {
+			return "", err
+		}
+		return "Lead has no lead session; delivered as addressed.", nil
 	}
 	return "", nil
 }
@@ -249,7 +245,7 @@ func (s *Store) ResolveLeadAddress(address string) (string, error) {
 	if !ok {
 		address = strings.TrimSpace(address)
 		if address == "" {
-			return "", reject("use a session ID, an exact name, repo:<name> or team:<name>")
+			return "", reject("use a session ID, an exact name or repo:<name>")
 		}
 		// A role address is decided before any session or agent name, so a
 		// session called "chief" cannot shadow the pinned chief (decision
@@ -261,10 +257,13 @@ func (s *Store) ResolveLeadAddress(address string) (string, error) {
 		}
 		return s.resolveSessionName(address)
 	}
-	if name == "" || (kind != "repo" && kind != "team") {
-		return "", reject("use repo:<name> or team:<name>")
+	if kind == "team" {
+		return "", reject(teamAddressRefusal)
 	}
-	return leadAddressSessionQ(s.db, kind, name, s.now())
+	if name == "" || kind != "repo" {
+		return "", reject("use repo:<name>")
+	}
+	return leadAddressSessionQ(s.db, name, s.now())
 }
 
 // validateLeadAddress checks the explicit address again in the send transaction.
@@ -272,10 +271,10 @@ func (s *Store) ResolveLeadAddress(address string) (string, error) {
 func validateLeadAddress(tx *sql.Tx, address, recipient string, now time.Time) error {
 	kind, name, ok := strings.Cut(address, ":")
 	name = strings.TrimSpace(name)
-	if !ok || name == "" || (kind != "repo" && kind != "team") {
+	if !ok || name == "" || kind != "repo" {
 		return reject("invalid lead address")
 	}
-	chosen, err := leadAddressSessionQ(tx, kind, name, now)
+	chosen, err := leadAddressSessionQ(tx, name, now)
 	if err != nil || chosen != recipient {
 		return reject("lead for %s changed or went offline; retry the address", address)
 	}
@@ -295,4 +294,23 @@ func limitedNote(tx *sql.Tx, recipient string, now time.Time) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%s hit its %s; it can answer after %s UTC", name, protocol.LimitKind(reason), time.Unix(until, 0).UTC().Format("15:04")), nil
+}
+
+// teamAddressRefusal answers a team: address. A Team is a label (decision
+// 0205): it has no lead to send to.
+const teamAddressRefusal = "a team has no lead to send to (decision 0205); send to repo:<name> for a Repo's lead, or to a session"
+
+// leadsTheLeadQ says whether session is the lead of the Agent's lead session
+// (decision 0205: for a Repo's lead, that is the CTO session).
+func leadsTheLeadQ(tx *sql.Tx, session, agent string) (bool, error) {
+	var pinned string
+	err := tx.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, agent).Scan(&pinned)
+	if errors.Is(err, sql.ErrNoRows) || pinned == "" {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	above, err := sessionLeadQ(tx, pinned)
+	return above != "" && above == session, err
 }

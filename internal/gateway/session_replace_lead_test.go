@@ -7,18 +7,15 @@ import (
 )
 
 // uadd3Rig is the shape the CTO reported: a project whose lead Agent is
-// "uadd3", a second project whose lead Agent reports to uadd3 (AOD Video), and
-// the lead session registered before anything else.
+// "uadd3", a member session in the same Repo (AOD Video), and the lead session
+// registered before anything else.
 func uadd3Rig(t *testing.T) (r *treeRig, lead, video string) {
 	t.Helper()
 	r = newTreeRig(t)
 	lead = r.register("uadd3-lead", protocol.SessionInfo{Harness: "agy", NativeID: "uadd3-lead", Status: "idle",
 		Repo: protocol.RepoInfo{Root: "/w/uadd3", Project: "uadd3"}})
 	video = r.register("aod-video", protocol.SessionInfo{Harness: "claude", NativeID: "aod-video", Status: "idle",
-		Repo: protocol.RepoInfo{Root: "/w/aod-video", Project: "aod-video"}})
-	if err := r.s.SetEdge(reportsEdge("aod-video", "uadd3"), "owner"); err != nil {
-		t.Fatal(err)
-	}
+		Repo: protocol.RepoInfo{Root: "/w/uadd3", Project: "uadd3"}})
 	return r, lead, video
 }
 
@@ -73,8 +70,9 @@ func TestRepeatReplaceRepairsTheReplacerAgentAndLead(t *testing.T) {
 	if _, err := r.s.db.Exec(`UPDATE sessions SET replaced_by=?, online=0, status='replaced' WHERE id=?`, fresh, lead); err != nil {
 		t.Fatal(err)
 	}
-	if got := parentOf(t, r.s, video); got != "" {
-		t.Fatalf("before the repair the AOD Video session reports under %q, want no lead", got)
+	// A replaced lead session leads nobody, so the member is not under it.
+	if got := parentOf(t, r.s, video); got == lead {
+		t.Fatalf("before the repair the AOD Video session reports under the replaced lead %q", got)
 	}
 	moved, err := r.s.ReplaceSession(r.node, lead, fresh)
 	if err != nil || !moved {

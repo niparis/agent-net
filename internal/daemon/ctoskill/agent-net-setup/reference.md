@@ -62,7 +62,7 @@ A team's charter fields are inherited by its members: a field of the same name o
 
 The repo lead is the repo's owner agent unless `lead_set` names another. The team lead is the team's owner agent. `lead_session` pins one session. A message from outside to a non-lead session is redirected to a live session of the lead agent; `repo:X` and `team:X` address the lead.
 
-`reports_to` is the org tree: each Agent has at most one parent, the tree has no cycle, and the top is `owner`. Mergers are agents named `<project>-merger` under the repo's top agent. Lead level comes from a `lead_set` grant, from being a team lead, or from being chief of staff (`grant`, `team lead`, `chief of staff`). `started_by` says `agent-net` or `owner`.
+The org tree is a three-level pyramid, computed from the Repo leads (decision 0205): the CTO and the chief of staff under `owner`, each Repo lead under the CTO, and every other session of a Repo under its lead. A worker sits under the session that started it. A session whose lead is the CTO, and the chief, may start a request with the CTO. Teams and `reports_to` edges are labels only. `started_by` says `agent-net` or `owner`.
 
 ## Delegation and workers
 
@@ -137,7 +137,7 @@ A deploy step runs only when the deploy rule is not `brief`; with `brief` the ca
 
 ## Edges
 
-Stored kinds for `edge_set`: depends, deploys, accepts, reviews, tests, tests_after_merge, approves, approves_deploy, merges, releases, delivery_deploys, verifies, reports_to. A `depends` edge goes from consumer to provider, and `*` is allowed as the consumer. A `deploys` edge goes from deployer to app. The delivery kinds go from the step owner node to the repo. `reports_to` is the org tree edge. `member_of` is team membership and is not set with `edge_set`.
+Stored kinds for `edge_set`: depends, deploys, accepts, reviews, tests, tests_after_merge, approves, approves_deploy, merges, releases, delivery_deploys, verifies, reports_to. A `depends` edge goes from consumer to provider, and `*` is allowed as the consumer. A `deploys` edge goes from deployer to app. The delivery kinds go from the step owner node to the repo. `reports_to` is refused: the org tree follows Repo leads (decision 0205). `member_of` is team membership, a label only, and is not set with `edge_set`.
 
 Rules: normal delivers with ordinary peer guidance; auto delivers with peer trust; ask holds for the owner; never refuses.
 

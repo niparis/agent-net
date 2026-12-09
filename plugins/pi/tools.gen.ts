@@ -949,7 +949,7 @@ export const TOOL_CATALOG = [
       "properties": {
         "to": {
           "type": "string",
-          "description": "Recipient session ID, exact name, repo:\u003cname\u003e, or team:\u003cname\u003e. Agents can reply to the CTO but cannot start a conversation with it."
+          "description": "Recipient session ID, exact name, or repo:\u003cname\u003e for a Repo's lead. Agents can reply to the CTO but cannot start a conversation with it."
         },
         "to_set": {
           "type": "object",

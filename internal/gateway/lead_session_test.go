@@ -44,7 +44,7 @@ func TestOnlyPinnedLeadSessionLeads(t *testing.T) {
 	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=? WHERE id='other'`, r.lead); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := r.s.placeText(r.lead); err != nil || !strings.Contains(got, "You lead team Alpha") {
+	if got, err := r.s.placeText(r.lead); err != nil || !strings.Contains(got, "You lead repo demo.") {
 		t.Fatalf("pinned lead place: %q %v", got, err)
 	}
 	got, err := r.s.placeText(second)
@@ -54,7 +54,7 @@ func TestOnlyPinnedLeadSessionLeads(t *testing.T) {
 	if strings.Contains(got, "You lead") {
 		t.Fatalf("the second session was told it leads: %q", got)
 	}
-	if !strings.Contains(got, "You are a member of team Alpha; its lead session is forge-lead.") {
+	if !strings.Contains(got, "Your lead: forge-lead.") {
 		t.Fatalf("the second session is not told its lead session: %q", got)
 	}
 	m, _, note, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outside, Recipient: second, Body: "deploy it"})
@@ -111,11 +111,11 @@ func TestOnlyPinnedLeadSessionCarriesTheLeadFlags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !pinned.RepoLead || !pinned.TeamLead {
-		t.Fatalf("pinned session flags: repo_lead=%v team_lead=%v", pinned.RepoLead, pinned.TeamLead)
+	if !pinned.RepoLead {
+		t.Fatalf("pinned session lacks the repo lead flag")
 	}
-	if other.RepoLead || other.TeamLead {
-		t.Fatalf("the second session carries lead flags: repo_lead=%v team_lead=%v", other.RepoLead, other.TeamLead)
+	if other.RepoLead {
+		t.Fatalf("the second session carries the repo lead flag")
 	}
 }
 

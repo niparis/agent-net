@@ -49,21 +49,18 @@ func (r memberReport) text() string {
 }
 
 // leadMemberSessions finds the sessions of the members that send their
-// questions to this lead: the sessions of the repos and agents in the teams it
-// leads with asks_to=lead. The lead's own sessions and workers are not
-// members. Each candidate is checked with askerTeam, the lookup that routes
-// the member's asks, so the two never disagree about who a lead's members are.
+// questions to this lead: the sessions that sit under it in the Sessions tree.
+// The lead's own session and workers are not members. Each candidate is
+// checked with memberTeamOf, the lookup that routes the member's asks, so the
+// two never disagree about who a lead's members are.
 func (s *Store) leadMemberSessions(lead protocol.AgentView) (map[string]bool, error) {
 	if lead.AgentID == "" {
 		return nil, nil
 	}
-	rows, err := s.db.Query(`SELECT DISTINCT s.id FROM teams t
-		JOIN sessions s ON (s.repo_id<>'' AND EXISTS(SELECT 1 FROM repos r WHERE r.id=s.repo_id AND r.team_id=t.id))
-		 OR (s.agent_id<>'' AND EXISTS(SELECT 1 FROM agents a WHERE a.id=s.agent_id AND a.team_id=t.id))
-		WHERE t.active=1 AND t.asks_to=? AND t.owner_agent_id=? AND NOT EXISTS(SELECT 1 FROM agents ma WHERE ma.id=s.agent_id AND ma.role='merger')
-		AND t.owner_agent_id IN (SELECT id FROM agents WHERE lead_session=?)
+	rows, err := s.db.Query(`SELECT DISTINCT s.id FROM sessions s JOIN repos r ON r.id=s.repo_id
+		WHERE r.archived=0 AND `+repoTopAgentOfSQL("r.id")+`=? AND NOT EXISTS(SELECT 1 FROM agents ma WHERE ma.id=s.agent_id AND ma.role='merger')
 		AND s.archived_at=0 AND s.worker='' AND s.harness NOT IN ('owner','cto','bot') AND s.id<>?`,
-		protocol.AsksToLead, lead.AgentID, lead.SessionID, lead.SessionID)
+		lead.AgentID, lead.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -84,11 +81,11 @@ func (s *Store) leadMemberSessions(lead protocol.AgentView) (map[string]bool, er
 	}
 	out := map[string]bool{}
 	for _, id := range ids {
-		_, leadAgent, ok, err := s.askerTeam(id)
+		t, ok, err := s.memberTeamOf(id)
 		if err != nil {
 			return nil, err
 		}
-		if ok && leadAgent == lead.AgentID {
+		if ok && t.leadSession == lead.SessionID {
 			out[id] = true
 		}
 	}

@@ -1720,7 +1720,7 @@ func (m Model) leadLive(a protocol.AgentView) bool {
 }
 
 func leadWidth(a protocol.AgentView) int {
-	if a.RepoLeadExplicit || a.TeamLead {
+	if a.RepoLeadExplicit {
 		return 2
 	}
 	return 0

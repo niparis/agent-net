@@ -30,9 +30,6 @@ type placeTeam struct {
 
 type placeIndex struct {
 	teams         map[string]placeTeam
-	teamByRepo    map[string]string
-	teamByAgent   map[string]string
-	teamByOwner   map[string]string
 	repoName      map[string]string
 	repoLeadAgent map[string]string
 	repoHeld      map[string]string
@@ -49,9 +46,6 @@ type placeIndex struct {
 func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord, now time.Time) (*placeIndex, error) {
 	idx := &placeIndex{
 		teams:         map[string]placeTeam{},
-		teamByRepo:    map[string]string{},
-		teamByAgent:   map[string]string{},
-		teamByOwner:   map[string]string{},
 		repoName:      map[string]string{},
 		repoLeadAgent: map[string]string{},
 		repoHeld:      map[string]string{},
@@ -97,43 +91,6 @@ func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord, now ti
 			return nil, err
 		}
 		idx.teams[id] = t
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-
-	// One team per owner, lowest ID, matches the place query's order.
-	for id, t := range idx.teams {
-		if t.owner == "" {
-			continue
-		}
-		if old, ok := idx.teamByOwner[t.owner]; !ok || id < old {
-			idx.teamByOwner[t.owner] = id
-		}
-	}
-
-	rows, err = s.db.Query(`SELECT team_id,'repo',id FROM repos WHERE team_id<>'' UNION ALL SELECT team_id,'agent',id FROM agents WHERE team_id<>'' ORDER BY 1`)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var team, kind, member string
-		if err := rows.Scan(&team, &kind, &member); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		switch kind {
-		case "repo":
-			if old, ok := idx.teamByRepo[member]; !ok || team < old {
-				idx.teamByRepo[member] = team
-			}
-		case "agent":
-			if old, ok := idx.teamByAgent[member]; !ok || team < old {
-				idx.teamByAgent[member] = team
-			}
-		}
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -211,9 +168,8 @@ func (idx *placeIndex) leadName(agent string) string {
 }
 
 // parentLabel names the Agent an Agent reports to in the tree, the way the
-// turn text does. An Agent the tree does not place reports to the owner, the
-// root of the tree. A live Repo lead is placed: to the CTO for a Repo in no
-// Team (decision 0184), else to its Team lead.
+// turn text does (decision 0205): a Repo's lead reports to the CTO, any other
+// Agent of a Repo to its lead, and the chief to the owner.
 func (idx *placeIndex) parentLabel(agent string) string {
 	switch parent := idx.agentParent[agent]; parent {
 	case "", protocol.OrgRoot:
@@ -265,23 +221,6 @@ func (idx *placeIndex) place(ref protocol.GraphRef, repo, agent string) (protoco
 		p.Repo = idx.repoName[repo]
 		p.RepoLead = idx.leadName(idx.repoLeadAgent[repo])
 	}
-	teamID := ""
-	if repo != "" {
-		teamID = idx.teamByRepo[repo]
-	}
-	if teamID == "" && agent != "" {
-		teamID = idx.teamByAgent[agent]
-	}
-	if teamID == "" && agent != "" {
-		teamID = idx.teamByOwner[agent]
-	}
-	if t, ok := idx.teams[teamID]; ok {
-		p.Team, p.Mode = t.name, protocol.NormalAuthorityMode(t.mode)
-		p.TeamLead = idx.leadName(t.owner)
-		for _, item := range heldBackParts(t.held) {
-			p.HeldBack = append(p.HeldBack, protocol.PlaceHeldBack{Text: item, From: "team"})
-		}
-	}
 	if repo != "" {
 		for _, item := range heldBackParts(idx.repoHeld[repo]) {
 			p.HeldBack = append(p.HeldBack, protocol.PlaceHeldBack{Text: item, From: "repo"})
@@ -290,13 +229,13 @@ func (idx *placeIndex) place(ref protocol.GraphRef, repo, agent string) (protoco
 	if ref.Kind == "agent" {
 		p.ReportsTo = idx.parentLabel(agent)
 	} else {
+		// A Team is a label (decision 0205): a Repo's work reports to its
+		// lead, and the lead to the CTO.
 		switch {
-		case p.TeamLead != "":
-			p.ReportsTo = "the " + p.Team + " lead"
 		case p.RepoLead != "" && p.RepoLead != agent && p.RepoLead != ref.ID:
 			p.ReportsTo = "the repo lead " + p.RepoLead
 		default:
-			p.ReportsTo = "the owner"
+			p.ReportsTo = "the CTO"
 		}
 	}
 	return p, true

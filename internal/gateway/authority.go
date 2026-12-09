@@ -10,29 +10,9 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// Authority (decision 0089). The tree is owner, team lead, repo lead, agent.
-// The sender of a message may mark it as an order only when it is above the
-// recipient in that tree. agent-net checks the tree on every send and writes
+// Authority (decision 0089, 0205). The sender of a message may mark it as an
+// order only when it is the recipient's lead in the Sessions tree. agent-net checks the tree on every send and writes
 // the label on every delivery; a sender cannot write a label in the body.
-
-type sessionPlace struct {
-	id, agent, repo, harness, worker string
-}
-
-func loadPlace(q leadDB, id string) (sessionPlace, error) {
-	p := sessionPlace{id: id}
-	err := q.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,''),harness,worker FROM sessions WHERE id=?`, id).Scan(&p.agent, &p.repo, &p.harness, &p.worker)
-	if err == sql.ErrNoRows {
-		return p, nil
-	}
-	return p, err
-}
-
-// inTree is true for a session that sits in the tree: an agent session that is
-// not the owner, the CTO or a worker.
-func (p sessionPlace) inTree() bool {
-	return p.agent != "" && p.worker == "" && !protocol.IsOwner(p.harness) && p.harness != "cto"
-}
 
 // joinHeldBack joins the held back texts of the levels that apply, top first.
 func joinHeldBack(parts ...string) string {
@@ -67,84 +47,27 @@ func repoHeldBack(q leadDB, repo string) (string, error) {
 // RepoHeldBack is what the owner holds back from a repo.
 func (s *Store) RepoHeldBack(repo string) (string, error) { return repoHeldBack(s.db, repo) }
 
-// orderAbove says whether the sender is above the recipient in the tree and,
-// if so, fills in what the order note needs. A team lead is above every repo,
-// repo lead and agent session of its team. A repo lead is above the other
-// agents that work in its repo.
+// orderAbove says whether the sender is the recipient's lead in the Sessions
+// tree (decision 0205) and, if so, fills in what the order note needs.
 func orderAbove(q leadDB, sender, recipient string, now time.Time) (protocol.OrderInfo, bool, error) {
 	var none protocol.OrderInfo
-	from, err := loadPlace(q, sender)
-	if err != nil {
+	lead, err := sessionLeadQ(q, recipient)
+	if err != nil || lead == "" || lead != sender {
 		return none, false, err
 	}
-	to, err := loadPlace(q, recipient)
-	if err != nil {
+	var repo string
+	if err := q.QueryRow(`SELECT COALESCE(repo_id,'') FROM sessions WHERE id=?`, recipient).Scan(&repo); err != nil && err != sql.ErrNoRows {
 		return none, false, err
 	}
-	if !from.inTree() || !to.inTree() || from.agent == to.agent {
-		return none, false, nil
-	}
-	name := sessionLabel(q, sender)
-	var id, teamName, mode, held string
-	err = q.QueryRow(`SELECT t.id,t.name,t.authority_mode,t.held_back FROM teams t
-		LEFT JOIN agents a ON a.id=t.owner_agent_id
-		WHERE t.active=1 AND t.owner_agent_id=? AND a.lead_session=?
-		AND ((?<>'' AND EXISTS(SELECT 1 FROM repos r WHERE r.id=? AND r.team_id=t.id)) OR EXISTS(SELECT 1 FROM agents ag WHERE ag.id=? AND ag.team_id=t.id))
-		ORDER BY t.id LIMIT 1`, from.agent, sender, to.repo, to.repo, to.agent).Scan(&id, &teamName, &mode, &held)
-	if err == nil {
-		repoHeld := ""
-		if to.repo != "" {
-			if repoHeld, err = repoHeldBack(q, to.repo); err != nil {
-				return none, false, err
-			}
+	info := protocol.OrderInfo{Lead: sessionLabel(q, sender), Scope: "repo", Mode: protocol.DefaultAuthorityMode, Above: "the owner"}
+	if repo != "" {
+		if info.Name, err = repoNameQ(q, repo); err != nil {
+			return none, false, err
 		}
-		return protocol.OrderInfo{Lead: name, Scope: "team", Name: teamName, Mode: mode, HeldBack: joinHeldBack(held, repoHeld), Above: "the owner"}, true, nil
-	}
-	if err != sql.ErrNoRows {
-		return none, false, err
-	}
-	if to.repo == "" {
-		return none, false, nil
-	}
-	lead, err := repoTopAgentQ(q, to.repo)
-	if err != nil {
-		return none, false, err
-	}
-	if lead == "" {
-		return none, false, nil
-	}
-	same, err := isLeadSessionQ(q, lead, from.agent, sender)
-	if err != nil {
-		return none, false, err
-	}
-	if !same {
-		return none, false, nil
-	}
-	repoName, err := repoNameQ(q, to.repo)
-	if err != nil {
-		return none, false, err
-	}
-	info := protocol.OrderInfo{Lead: name, Scope: "repo", Name: repoName, Mode: protocol.DefaultAuthorityMode, Above: "the owner"}
-	repoHeld, err := repoHeldBack(q, to.repo)
-	if err != nil {
-		return none, false, err
-	}
-	teamHeld := ""
-	_, tname, tmode, theld, towner, err := repoTeam(q, to.repo)
-	if err != nil && err != sql.ErrNoRows {
-		return none, false, err
-	}
-	if err == nil {
-		info.Mode, teamHeld = tmode, theld
-		if towner.Valid && towner.String != "" {
-			lead, err := leadNameQ(q, towner.String, now)
-			if err != nil {
-				return none, false, err
-			}
-			info.Above = "your team lead " + lead + " (team " + tname + ")"
+		if info.HeldBack, err = repoHeldBack(q, repo); err != nil {
+			return none, false, err
 		}
 	}
-	info.HeldBack = joinHeldBack(teamHeld, repoHeld)
 	return info, true, nil
 }
 

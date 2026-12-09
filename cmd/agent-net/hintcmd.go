@@ -148,24 +148,10 @@ func shellCommandWord(raw string) (word string, ended bool) {
 	return strings.Trim(raw, "()"), false
 }
 
-// leadHintLine is the context for a lead step the session's team sends to its
-// lead. The owner's lead_merges grant is stated as a fact for a merge. The
-// asks_to=lead line stays for the other steps, and for a team that asks the
-// lead. A grant alone says nothing about a close or a workflow run.
+// leadHintLine is the context for a blocked step of a member session: the
+// step belongs to its lead (decision 0205).
 func leadHintLine(res protocol.TeamLeadResult, command string) string {
-	if res.LeadMerges && leadMergeCommand(command) {
-		return fmt.Sprintf("agent-net: the owner granted your lead %s merge rights for team %s. If this session cannot run this merge, hand the change over (the PR link and your review) with agent_message_send to %s (%s), not to the owner.", res.Lead, res.Team, res.Lead, res.LeadSession)
-	}
-	if res.AsksToLead || !res.LeadMerges {
-		return fmt.Sprintf("agent-net: in this team, merges and other blocked steps belong to your lead %s (%s) under the owner's team rule (asks_to=lead). If this session cannot run it, hand the change over (the PR link and your review) with agent_message_send for the lead's own merge decision.", res.Lead, res.LeadSession)
-	}
-	return ""
-}
-
-// leadMergeCommand is a gh pr merge: the step the owner's lead_merges grant covers.
-func leadMergeCommand(command string) bool {
-	words := strings.Fields(command)
-	return len(words) >= 3 && words[0] == "gh" && words[1] == "pr" && words[2] == "merge"
+	return fmt.Sprintf("agent-net: merges and other blocked steps belong to your lead %s (%s). If this session cannot run it, hand the change over (the PR link and your review) with agent_message_send to your lead, not to the owner.", res.Lead, res.LeadSession)
 }
 
 func leadStepCommand(command string) bool {

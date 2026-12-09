@@ -3,8 +3,6 @@ package gateway
 import (
 	"database/sql"
 	"time"
-
-	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // The org tree is how the gateway learns who reports to whom (decision 0160).
@@ -131,33 +129,6 @@ func agentNameQ(q leadDB, agent string) (string, error) {
 		name = agent
 	}
 	return name, err
-}
-
-// agentParentQ computes the tree parent of one Agent.
-func agentParentQ(q leadDB, agent string) (string, error) {
-	if agent == "" {
-		return "", nil
-	}
-	parents, err := agentParentsQ(q)
-	if err != nil {
-		return "", err
-	}
-	return parents[agent], nil
-}
-
-// agentParentLabelQ names the parent the tree stores for one Agent.
-func agentParentLabelQ(q leadDB, agent string) (string, error) {
-	parent, err := agentParentQ(q, agent)
-	if err != nil {
-		return "", err
-	}
-	switch parent {
-	case "", protocol.OrgRoot:
-		return "the owner", nil
-	case "cto":
-		return "the CTO", nil
-	}
-	return agentNameQ(q, parent)
 }
 
 func repoNameQ(q leadDB, repo string) (string, error) {
@@ -361,13 +332,10 @@ func sessionLeadsNamedRepoQ(q leadDB, name, agent, session string) (bool, error)
 	return false, nil
 }
 
-// leadAddressSessionQ resolves a Repo or Team address to its session.
-func leadAddressSessionQ(q leadDB, kind, name string, now time.Time) (string, error) {
-	query := `SELECT id,` + repoTopAgentExpr + ` FROM repos WHERE (id=? OR display_name=? COLLATE NOCASE) AND archived=0`
-	if kind == "team" {
-		query = `SELECT id,COALESCE(owner_agent_id,'') FROM teams WHERE (id=? OR name=? COLLATE NOCASE) AND active=1`
-	}
-	rows, err := q.Query(query, name, name)
+// leadAddressSessionQ resolves a repo: address to its lead's session.
+func leadAddressSessionQ(q leadDB, name string, now time.Time) (string, error) {
+	const kind = "repo"
+	rows, err := q.Query(`SELECT id,`+repoTopAgentExpr+` FROM repos WHERE (id=? OR display_name=? COLLATE NOCASE) AND archived=0`, name, name)
 	if err != nil {
 		return "", err
 	}
@@ -394,11 +362,8 @@ func leadAddressSessionQ(q leadDB, kind, name string, now time.Time) (string, er
 	case found[0].lead == "":
 		return "", reject("%s %s has no lead", kind, name)
 	}
-	a, repo := found[0], ""
-	if kind == "repo" {
-		repo = a.id
-	}
-	session, err := resolveLeadSession(q, a.lead, repo, now)
+	a := found[0]
+	session, err := resolveLeadSession(q, a.lead, a.id, now)
 	if err == sql.ErrNoRows {
 		return "", reject("%s %s lead has no session", kind, name)
 	}

@@ -122,9 +122,7 @@ func TestLeadMessageDeliveryReceiptEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitGraphCutover(t, g)
-	cli.mustCall("team_write", map[string]any{"action": "create", "team_id": "alpha", "name": "Alpha", "owner": map[string]string{"kind": "agent", "id": "helper"}})
-	cli.mustCall("team_write", map[string]any{"action": "membership", "team_id": "alpha", "member": map[string]string{"kind": "repo", "id": "demo"}})
-	for address, want := range map[string]string{"repo:demo": "demo", "team:alpha": "helper"} {
+	for address, want := range map[string]string{"repo:demo": "demo"} {
 		raw, err := peer.call("send", map[string]any{"to": address, "body": "direct", "receipt": true})
 		if err != nil {
 			t.Fatal(err)

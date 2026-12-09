@@ -85,7 +85,7 @@ func TestLeadAndMaxSessionViews(t *testing.T) {
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
 	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
 	a, ok, err := s.Agent(sid)
-	if err != nil || !ok || !a.RepoLead || !a.RepoLeadExplicit || !a.TeamLead || a.RepoMaxAgents != 3 || a.RepoAgentCount != 1 {
+	if err != nil || !ok || !a.RepoLead || !a.RepoLeadExplicit || a.RepoMaxAgents != 3 || a.RepoAgentCount != 1 {
 		t.Fatalf("session: %+v %v", a, err)
 	}
 	if err := s.SetLead(protocol.LeadSetRequest{Ref: repo, Lead: &lead}, "owner", false); err != nil {
@@ -149,23 +149,13 @@ func TestSessionLeadRoutingAndViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	lead := protocol.GraphRef{Kind: "session", ID: first}
-	for _, kind := range []string{"repo", "team"} {
-		if kind == "team" {
-			teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha"})
-		}
-		id := "demo"
-		if kind == "team" {
-			id = "alpha"
-		}
-		if err := s.SetLead(protocol.LeadSetRequest{Ref: protocol.GraphRef{Kind: kind, ID: id}, Lead: &lead}, "owner", false); err != nil {
-			t.Fatal(err)
-		}
-		got, err := s.ResolveLeadAddress(kind + ":" + id)
-		if err != nil || got != first {
-			t.Fatalf("%s lead: %q %v", kind, got, err)
-		}
+	if err := s.SetLead(protocol.LeadSetRequest{Ref: protocol.GraphRef{Kind: "repo", ID: "demo"}, Lead: &lead}, "owner", false); err != nil {
+		t.Fatal(err)
 	}
-	for _, addr := range []string{"repo:demo", "team:alpha"} {
+	if got, err := s.ResolveLeadAddress("repo:demo"); err != nil || got != first {
+		t.Fatalf("repo lead: %q %v", got, err)
+	}
+	for _, addr := range []string{"repo:demo"} {
 		m, _, _, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: first, LeadAddress: addr, Body: "addressed"})
 		if err != nil || m.To != first {
 			t.Fatalf("address %s: %+v %v", addr, m, err)
@@ -191,11 +181,8 @@ func TestSessionLeadRoutingAndViews(t *testing.T) {
 	}
 	// The pinned lead session keeps the address when offline. Another live
 	// session of its Agent is not the lead.
-	for _, addr := range []string{"repo:demo", "team:alpha"} {
-		got, err := s.ResolveLeadAddress(addr)
-		if err != nil || got != first {
-			t.Fatalf("offline pinned %s: %q %v", addr, got, err)
-		}
+	if got, err := s.ResolveLeadAddress("repo:demo"); err != nil || got != first {
+		t.Fatalf("offline pinned repo:demo: %q %v", got, err)
 	}
 	m, _, _, err = s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: second, Body: "hello again"})
 	if err != nil || m.To != first {

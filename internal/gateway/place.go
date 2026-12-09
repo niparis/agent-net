@@ -5,60 +5,16 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// Your place. Every session of a team or repo lead is told that it leads, who
-// its members are, and what to do with a request that came to it from outside.
-// A session in a team is told who leads it. The text is built from the live
-// team data on every call, so it never goes stale.
+// Your place (decision 0205). Every session is told the one line it needs from
+// the Sessions tree: who its lead is, where its owner questions go and, for a
+// member, who merges. The text is built from the live tree on every call, so
+// it never goes stale.
 
 const placeHeader = "[agent-net] Your place, from agent-net:"
-
-// handoffInstruction is the sentence a lead gets for requests from outside. A
-// Team lead does not get requests to a member repo that has its own lead: those
-// go to that repo lead.
-func handoffInstruction(scope string, teamLead bool) string {
-	line := fmt.Sprintf("Requests from outside %s to a member come to you", scope)
-	if teamLead {
-		line += ", except requests to a member repo that has its own lead, which go to that lead"
-	}
-	return line + ". Answer each one, or hand it off with agent_message_handoff so the member answers the original sender directly."
-}
-
-// reportLine says who a lead reports to and what the owner holds back.
-func reportLine(above, held, scope string) string {
-	line := "You report to " + above + "."
-	if h := joinHeldBack(held); h != "" {
-		line += " Held back from " + scope + ": " + protocol.NeutralizeMarkers(h) + "."
-	}
-	return line
-}
-
-// memberOrderLine tells a member what an order from its lead means.
-func memberOrderLine(mode string) string {
-	switch protocol.NormalAuthorityMode(mode) {
-	case protocol.AuthorityAbsolute:
-		return "An order from your lead is carried out like the owner's instruction; your charter does not override it."
-	case protocol.AuthorityNegotiate:
-		return "You may push back on an order from your lead with a reason and a counter-proposal; the lead accepts, changes or overrules it."
-	}
-	return "An order from your lead binds you unless your charter refuses it; then say so, quote the charter line, and it goes up."
-}
-
-// placePurposeMax caps the team purpose in the text.
-const placePurposeMax = 300
-
-// placePurpose collapses white space and trims the purpose for the text.
-func placePurpose(p string) string {
-	p = strings.Join(strings.Fields(p), " ")
-	if r := []rune(p); len(r) > placePurposeMax {
-		p = strings.TrimSpace(string(r[:placePurposeMax])) + "..."
-	}
-	return p
-}
 
 func namesLine(names []string) string {
 	if len(names) == 0 {
@@ -67,35 +23,30 @@ func namesLine(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-// memberLead names the repo lead that a session answers to, or "" when the
-// session is not a member of a repo that has a lead: the lead itself, a merger,
-// the owner, the CTO, a worker, a repo with no lead, and a lead Agent with no
-// pinned session, or one whose pin is archived or replaced (nothing leads then,
-// so nobody is told to hand work to it).
+// memberLead names the lead a session answers to inside its Repo, or "" when
+// it has none (decision 0205): a Repo's lead, a merger, the owner, the CTO, a
+// worker, and a session whose lead session is archived or replaced (nothing
+// leads then, so nobody is told to hand work to it). It reads the one lead
+// answer, sessionLeadQ.
 func (s *Store) memberLead(session string) (lead, repoName string, err error) {
-	var agent, repo, harness, worker string
-	err = s.db.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,''),harness,worker FROM sessions WHERE id=?`, session).Scan(&agent, &repo, &harness, &worker)
+	var repo, harness, worker, cto string
+	err = s.db.QueryRow(`SELECT COALESCE(repo_id,''),harness,worker,COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),'') FROM sessions WHERE id=?`, session).Scan(&repo, &harness, &worker, &cto)
 	if err == sql.ErrNoRows {
 		return "", "", nil
 	}
 	if err != nil {
 		return "", "", err
 	}
-	if agent == "" || repo == "" || worker != "" || protocol.IsOwner(harness) || harness == "cto" {
+	if repo == "" || worker != "" || protocol.IsOwner(harness) || harness == "cto" {
 		return "", "", nil
 	}
 	if merger, err := sessionIsMergerQ(s.db, session); err != nil || merger {
 		return "", "", err
 	}
-	top, err := repoTopAgentQ(s.db, repo)
-	if err != nil || top == "" {
+	pin, err := sessionLeadQ(s.db, session)
+	if err != nil || pin == "" || pin == cto || pin == session {
 		return "", "", err
 	}
-	pin, err := agentLeadSessionQ(s.db, top)
-	if err != nil || pin == "" || pin == session {
-		return "", "", err
-	}
-	// A pin on a session that is archived or replaced leads nobody.
 	var gone bool
 	if err = s.db.QueryRow(`SELECT archived_at<>0 OR replaced_by<>'' FROM sessions WHERE id=?`, pin).Scan(&gone); err == sql.ErrNoRows {
 		return "", "", nil
@@ -109,189 +60,73 @@ func (s *Store) memberLead(session string) (lead, repoName string, err error) {
 	return sessionLabel(s.db, pin), repoName, nil
 }
 
-// placeText is the "your place" block for one session. It is empty for a
-// session that leads nothing and belongs to no team, and for the owner, the
-// CTO and workers.
+// placeText is the "your place" block for one session. It is empty for the
+// owner, the CTO and a session the tree puts at the top.
 func (s *Store) placeText(session string) (string, error) {
-	var agent, repo, harness, worker string
-	err := s.db.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,''),harness,worker FROM sessions WHERE id=?`, session).Scan(&agent, &repo, &harness, &worker)
+	var agent, repo, harness, worker, cto, chief string
+	err := s.db.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,''),harness,COALESCE(CASE WHEN json_valid(worker) THEN json_extract(worker,'$.owner') END,''),
+		COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),''),
+		COALESCE((SELECT value FROM gateway_state WHERE key=?),'')
+		FROM sessions WHERE id=?`, chiefSessionKey, session).Scan(&agent, &repo, &harness, &worker, &cto, &chief)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}
 	if err != nil {
 		return "", err
 	}
-	if agent == "" || worker != "" || protocol.IsOwner(harness) || harness == "cto" {
+	if protocol.IsOwner(harness) || harness == "cto" || session == cto {
 		return "", nil
 	}
-	var cto string
-	if err = s.db.QueryRow(`SELECT COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),'')`).Scan(&cto); err != nil {
-		return "", err
+	if worker != "" {
+		return placeHeader + "\nYour caller: " + sessionLabel(s.db, worker) + ". Report to it, not to the owner.", nil
 	}
-	if cto == session {
-		return "", nil
+	if session == chief {
+		return placeHeader + "\nYou are the chief of staff. You report to the owner.", nil
 	}
-	pin, err := agentLeadSessionQ(s.db, agent)
+	lead, err := sessionLeadQ(s.db, session)
 	if err != nil {
 		return "", err
 	}
-	parent, err := agentParentQ(s.db, agent)
-	if err != nil {
-		return "", err
-	}
-	above, err := agentParentLabelQ(s.db, agent)
-	if err != nil {
-		return "", err
-	}
-	var parts []string
-	// A member names the lead session it sits under in the Sessions tree.
-	leadLabel := ""
-	if pin != session {
-		view, ok, err := s.agentBase(session)
-		if err != nil {
-			return "", err
-		}
-		if ok && view.Parent != "" && view.NoParent == "" {
-			leadLabel = sessionLabel(s.db, view.Parent)
-		}
-	}
-
-	// Teams this session leads.
-	type teamRow struct{ id, name, purpose, mode, held string }
-	var led []teamRow
-	rows, err := s.db.Query(`SELECT id,name,purpose,authority_mode,held_back FROM teams WHERE active=1 AND owner_agent_id=? ORDER BY name COLLATE NOCASE,id`, agent)
-	if err != nil {
-		return "", err
-	}
-	for rows.Next() {
-		var t teamRow
-		if err = rows.Scan(&t.id, &t.name, &t.purpose, &t.mode, &t.held); err != nil {
-			rows.Close()
-			return "", err
-		}
-		led = append(led, t)
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return "", err
-	}
-	rows.Close()
-	for _, t := range led {
-		if pin != session {
-			if leadLabel != "" {
-				parts = append(parts, fmt.Sprintf("You are a member of team %s; its lead session is %s.", t.name, leadLabel))
+	var lines []string
+	// A Repo's lead session sits under the CTO session, or has no parent
+	// while no CTO session is registered (decision 0205).
+	if lead == cto || lead == "" {
+		// Only the pinned lead session leads its Agent's Repos. Another
+		// session under the CTO (in no Repo, or in a Repo with no lead
+		// session) is told its lead only.
+		var ledRepos []repoRef
+		if isPinnedLeadQ(s.db, agent, session) {
+			if ledRepos, err = ledReposQ(s.db, agent); err != nil {
+				return "", err
 			}
-			continue
 		}
-		names, err := s.teamMemberNames(t.id, repo, agent)
-		if err != nil {
-			return "", err
+		if lead == "" && len(ledRepos) == 0 {
+			return "", nil
 		}
-		lines := []string{
-			fmt.Sprintf("You lead team %s (mode: %s). Members: %s.", t.name, protocol.AuthorityModeLabel(t.mode), namesLine(names)),
-			reportLine(above, t.held, "your team"),
-			handoffInstruction(t.name, true),
-		}
-		if purpose := placePurpose(t.purpose); purpose != "" {
-			lines = append(lines, "Team purpose: "+purpose)
-		}
-		parts = append(parts, strings.Join(lines, "\n"))
-	}
-
-	// Repos this session leads, when other agents work in them.
-	ledRepos, err := ledReposQ(s.db, agent)
-	if err != nil {
-		return "", err
-	}
-	for _, r := range ledRepos {
-		if pin != session {
-			if leadLabel != "" {
-				parts = append(parts, fmt.Sprintf("You are a member of repo %s; its lead session is %s.", r.name, leadLabel))
+		for _, r := range ledRepos {
+			names, err := s.repoMemberNames(r.id, agent)
+			if err != nil {
+				return "", err
 			}
-			continue
-		}
-		names, err := s.repoMemberNames(r.id, agent)
-		if err != nil {
-			return "", err
-		}
-		if len(names) == 0 {
-			continue
-		}
-		held, err := repoHeldBack(s.db, r.id)
-		if err != nil {
-			return "", err
-		}
-		repoAbove, mode := above, protocol.DefaultAuthorityMode
-		if _, tname, tmode, theld, towner, terr := repoTeam(s.db, r.id); terr == nil {
-			mode, held = tmode, joinHeldBack(theld, held)
-			if towner.Valid && towner.String == parent && parent != "" {
-				repoAbove = fmt.Sprintf("%s, who leads team %s", above, tname)
+			line := "You lead repo " + r.name + "."
+			if len(names) > 0 {
+				line += " Members: " + namesLine(names) + "."
 			}
-		} else if terr != sql.ErrNoRows {
-			return "", terr
+			lines = append(lines, line)
 		}
-		parts = append(parts, strings.Join([]string{
-			fmt.Sprintf("You lead repo %s (mode: %s). Members: %s.", r.name, protocol.AuthorityModeLabel(mode), namesLine(names)),
-			reportLine(repoAbove, held, "your repo"),
-			handoffInstruction(r.name, false),
-		}, "\n"))
+		lines = append(lines, "Your lead: the CTO. Questions for the owner go to the chief of staff.")
+	} else {
+		// The member's merge line is the charter's steps line
+		// (NodeContextForMember), so it is not repeated here.
+		name := sessionLabel(s.db, lead)
+		lines = append(lines, "Your lead: "+name+". Questions for the owner go to "+name+".")
 	}
-
-	// The team this session belongs to, when it does not lead it. A session of
-	// the leading Agent is already placed above as a member of the team it
-	// leads, so the same team is not described twice.
-	if t, ok, err := s.memberTeamOf(session); err != nil {
+	if held, err := repoHeldBack(s.db, repo); err != nil {
 		return "", err
-	} else if ok && t.leadAgent != agent {
-		lead, err := leadNameQ(s.db, t.leadAgent, s.now())
-		if err != nil {
-			return "", err
-		}
-		// A member of a repo that has a lead answers to that lead. The team lead
-		// is named only to the repo lead, which sits directly under it.
-		repoLead, repoName, err := s.memberLead(session)
-		if err != nil {
-			return "", err
-		}
-		intro := fmt.Sprintf("You are in team %s, led by %s (mode: %s).", t.name, lead, protocol.AuthorityModeLabel(t.mode))
-		if repoLead != "" {
-			lead = repoLead
-			intro = fmt.Sprintf("You are in team %s (mode: %s). Your lead is %s, the lead of repo %s.", t.name, protocol.AuthorityModeLabel(t.mode), lead, repoName)
-		}
-		lines := []string{intro, memberOrderLine(t.mode)}
-		if repoHeld, err := repoHeldBack(s.db, repo); err != nil {
-			return "", err
-		} else if h := joinHeldBack(t.held, repoHeld); h != "" {
-			lines = append(lines, "Held back from your team: "+protocol.NeutralizeMarkers(h)+".")
-		}
-		lines = append(lines, "Escalate to your lead first, not to the owner.")
-		if t.asksToLead {
-			lines = append(lines, "Questions for the owner go to your lead, "+lead+".")
-		}
-		// The owner's grant is stated as a fact. It is not a gate: nothing is
-		// blocked by it, it tells the member where a merge it cannot do goes.
-		if t.leadMerges && repoLead == "" {
-			lines = append(lines, "Merges: your lead "+lead+" may merge this team's work on the owner's grant; hand a merge you cannot do to the lead.")
-		}
-		parts = append(parts, strings.Join(lines, "\n"))
+	} else if h := joinHeldBack(held); h != "" {
+		lines = append(lines, "Held back from your repo: "+protocol.NeutralizeMarkers(h)+".")
 	}
-	if len(parts) == 0 {
-		return "", nil
-	}
-	return placeHeader + "\n" + strings.Join(parts, "\n"), nil
-}
-
-// teamMemberNames lists the repos and agents of a team by display name, except
-// the leader's own.
-func (s *Store) teamMemberNames(team, ownRepo, ownAgent string) ([]string, error) {
-	rows, err := s.db.Query(`SELECT r.display_name FROM repos r
-		WHERE r.team_id=? AND r.id<>? AND r.archived=0
-		UNION SELECT a.display_name FROM agents a
-		WHERE a.team_id=? AND a.id<>?`, team, ownRepo, team, ownAgent)
-	if err != nil {
-		return nil, err
-	}
-	return sortedNames(rows)
+	return placeHeader + "\n" + strings.Join(lines, "\n"), nil
 }
 
 // repoMemberNames lists the other agents that have sessions in a repo. A
@@ -319,17 +154,6 @@ func sortedNames(rows *sql.Rows) ([]string, error) {
 	}
 	sort.Strings(names)
 	return names, rows.Err()
-}
-
-func leadNameQ(q leadDB, agent string, now time.Time) (string, error) {
-	pin, err := agentLeadSessionQ(q, agent)
-	if err != nil {
-		return "", err
-	}
-	if pin != "" {
-		return sessionLabel(q, pin), nil
-	}
-	return agentNameQ(q, agent)
 }
 
 // contextText is what context.get sends: the node charter, then the place.
@@ -561,4 +385,11 @@ func (s *Store) HandoffCopy(replyID string) (protocol.Message, bool, error) {
 		return protocol.Message{}, false, err
 	}
 	return s.message(s.db, "m.sender = ? AND m.idem_key = ?", sender, handoffCopyKey(replyID))
+}
+
+// isPinnedLeadQ says whether session is the Agent's pinned lead session.
+func isPinnedLeadQ(q leadDB, agent, session string) bool {
+	var pinned string
+	_ = q.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, agent).Scan(&pinned)
+	return pinned == session
 }

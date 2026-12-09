@@ -155,7 +155,7 @@ func (s *Store) projectLeadAddress(project string) (string, error) {
 	if project == "" {
 		return "", nil
 	}
-	id, err := leadAddressSessionQ(s.db, "repo", project, s.now())
+	id, err := leadAddressSessionQ(s.db, project, s.now())
 	var rej Rejection
 	if errors.As(err, &rej) || errors.Is(err, sql.ErrNoRows) {
 		return "", nil

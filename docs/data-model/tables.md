@@ -182,7 +182,7 @@ One row per org-graph node that has a standing loop: when it started, the last t
 
 ### `agents` (core)
 
-One agent of the org tree: a named role (coding agent, bot, lead) with its team (`team_id`), its pinned lead session (`lead_session`), its explicit lead-level grant (`lead_level`), and a tombstone flag when it is retired. `agents.lead_session` and `agents.lead_level` are the single source for an agent's lead session and explicit lead-level grant.
+One agent of the org tree: a named role (coding agent, bot, lead) with its team (`team_id`), its pinned lead session (`lead_session`), a `lead_level` column that is no longer read or written (decision 0205), and a tombstone flag when it is retired. `agents.lead_session` is the single source for an agent's lead session.
 
 - **Columns:** `id`, `display_name`, `role`, `created_at`, `updated_at`, `tombstone`, `lead_level`, `lead_session`, `settings_token`, `team_id`
 - **Rows on 2026-11-22:** 52

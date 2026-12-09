@@ -306,9 +306,9 @@ func TestBotNodeCannotBeChosenAsASessionAgent(t *testing.T) {
 	}
 }
 
-// A bot session routes like an agent session: outside the crew its request
-// goes to the Team lead, and once the bot node joins the Team it is in the crew.
-func TestBotSessionRoutesLikeAnAgentInATeam(t *testing.T) {
+// A bot session routes like an agent session: from outside the Repo its
+// request to a member goes to the Repo's lead.
+func TestBotSessionRoutesLikeAnAgent(t *testing.T) {
 	t.Parallel()
 	s := teamStore(t)
 	var target, lead string
@@ -326,21 +326,11 @@ func TestBotSessionRoutesLikeAnAgentInATeam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	owner := protocol.GraphRef{Kind: "agent", ID: "other"}
-	bot := protocol.GraphRef{Kind: "agent", ID: app.ID}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &owner})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
-	if err := s.SetLead(protocol.LeadSetRequest{Ref: repo}, "owner", false); err != nil {
+	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id='other' WHERE id='demo'`); err != nil {
 		t.Fatal(err)
 	}
 	m, _, route, err := s.StoreLeadMessage(protocol.MsgSend{Sender: botSession, Recipient: target, Body: "hello"})
 	if err != nil || m.To != lead || !strings.Contains(route, "Redirected") {
-		t.Fatalf("outside the crew: %+v %q %v", m, route, err)
-	}
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &bot})
-	m, _, route, err = s.StoreLeadMessage(protocol.MsgSend{Sender: botSession, Recipient: target, Body: "hello again"})
-	if err != nil || m.To != target || strings.Contains(route, "Redirected") {
-		t.Fatalf("in the crew: %+v %q %v", m, route, err)
+		t.Fatalf("outside the Repo: %+v %q %v", m, route, err)
 	}
 }

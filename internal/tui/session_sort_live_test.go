@@ -59,7 +59,7 @@ func liveSortSnapshot() Snapshot {
 			a.LastActive, a.LastSeen = at.Unix(), at.Unix()
 			a.Status = r.status
 			a.Mode = r.mode
-			a.TeamLead = r.lead
+			a.RepoLeadExplicit = r.lead
 			if r.owner != "" {
 				a.Worker = &protocol.WorkerInfo{ID: "w_" + itoa(i+1), Owner: ids[r.owner], Project: strings.TrimSuffix(r.owner, " "), Task: r.name}
 				a.Parent = ids[r.owner]

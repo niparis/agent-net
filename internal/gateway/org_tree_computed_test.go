@@ -13,7 +13,8 @@ func TestComputedOrgTreeAndStaleLeadBug(t *testing.T) {
 	lead2Session := agentSession(t, s, "demo", "lead2")
 	visitorSession := agentSession(t, s, "demo", "visitor")
 
-	// Set up team + chief + merger to cover the live org shape.
+	// Set up a Team (a label only), the chief and a merger to cover the live
+	// org shape.
 	if err := s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "chief-agent"}, "owner", false); err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +43,7 @@ func TestComputedOrgTreeAndStaleLeadBug(t *testing.T) {
 		"cto":         protocol.OrgRoot,
 		"chief-agent": protocol.OrgRoot,
 		"other":       "cto",
-		"demo":        "other",
+		"demo":        "cto",
 		"visitor":     "demo",
 		"lead2":       "demo",
 	}
@@ -90,11 +91,9 @@ func TestComputedOrgTreeAndStaleLeadBug(t *testing.T) {
 	if reportsTo, _, err := s.sessionOrgLines(visitorView); err != nil || !strings.HasPrefix(reportsTo, "lead2") {
 		t.Fatalf("sessionOrgLines=%q err=%v, want prefix lead2", reportsTo, err)
 	}
-	// An explicit move is not refused: it is stored and wins over the lead.
-	if err := s.SetEdge(protocol.Edge{From: "visitor", To: "other", Kind: protocol.EdgeReportsTo}, "owner"); err != nil {
-		t.Fatalf("explicit reports_to move: %v", err)
-	}
-	if parents, err = agentParentsQ(s.db); err != nil || parents["visitor"] != "other" {
-		t.Fatalf("after an explicit move visitor reports to %q (%v), want other", parents["visitor"], err)
+	// The tree follows Repo leads only (decision 0205): an explicit move is
+	// refused.
+	if err := s.SetEdge(protocol.Edge{From: "visitor", To: "other", Kind: protocol.EdgeReportsTo}, "owner"); err == nil {
+		t.Fatal("an explicit reports_to move was stored")
 	}
 }
