@@ -1,6 +1,9 @@
 // Package hint finds the other sessions that may help with an error (decision
 // 0012). It is plain token matching: no model, no network. The daemon feeds it
-// the error text of a failed tool call and the list of sessions.
+// the error text of a failed tool call and the list of sessions. A session is
+// named only when the error contains one of its own names (project, repository,
+// folder or host): generic words in the error and in a session's description
+// are shared by too many sessions to mean anything.
 package hint
 
 import (
@@ -30,8 +33,6 @@ type Candidate struct {
 	Project   string
 	Remote    string
 	Folder    string // base name of the working folder
-	Function  string
-	Task      string
 	Expertise string
 }
 
@@ -44,10 +45,9 @@ type Suggestion struct {
 
 // Self is the session the error came from.
 type Self struct {
-	SessionID    string
-	Project      string
-	Hostname     string
-	MachineNames []string // names of enrolled machines, including offline ones
+	SessionID string
+	Project   string
+	Hostname  string
 }
 
 var failureRE = regexp.MustCompile(`(?i)` + strings.Join([]string{
@@ -153,23 +153,6 @@ func useful(w string) bool {
 		}
 	}
 	return false
-}
-
-func machineWords(names []string) map[string]bool {
-	out := map[string]bool{}
-	for _, name := range names {
-		name = strings.SplitN(strings.ToLower(strings.TrimSpace(name)), ".", 2)[0]
-		joined := strings.Join(words(name), "")
-		if useful(joined) {
-			out[joined] = true
-		}
-		for _, w := range words(name) {
-			if useful(w) {
-				out[w] = true
-			}
-		}
-	}
-	return out
 }
 
 // identifiers returns the names that identify a session's place: project,
@@ -304,10 +287,12 @@ func repoName(remote string) string {
 // offline, an owner, or a session that works on the same project as self (its
 // own code is its own business).
 //
-// A candidate matches when its project, repository, folder or host name
-// appears in the error text, or when at least two distinct useful words of its
-// expertise, function or task do. Expertise counts more than function, and
-// function more than task.
+// A candidate matches only when its project, repository, folder or host name
+// appears in the error text, as a whole name or as a part of at least four
+// letters. Words of its expertise, function or task are not matched on their
+// own: the same words ("separate", "worktree", "choice", "model") sit in many
+// errors and many descriptions, so they named sessions that had nothing to do
+// with the failure.
 func Suggest(errText string, self Self, cands []Candidate) []Suggestion {
 	errText = cut(errText)
 	if strings.TrimSpace(errText) == "" {
@@ -315,17 +300,6 @@ func Suggest(errText string, self Self, cands []Candidate) []Suggestion {
 	}
 	lower := maskHome(strings.ToLower(errText))
 	have := keywords(lower)
-	descriptionHave := make(map[string]bool, len(have))
-	for w := range have {
-		descriptionHave[w] = true
-	}
-	knownMachines := append([]string(nil), self.MachineNames...)
-	for _, c := range cands {
-		knownMachines = append(knownMachines, c.Hostname)
-	}
-	for w := range machineWords(knownMachines) {
-		delete(descriptionHave, w)
-	}
 	skip := userNames()
 	var out []Suggestion
 	for _, c := range cands {
@@ -344,26 +318,8 @@ func Suggest(errText string, self Self, cands []Candidate) []Suggestion {
 				break
 			}
 		}
-		var matched []string
-		seen := map[string]bool{}
-		for _, f := range []struct {
-			text   string
-			weight int
-		}{{c.Expertise, 3}, {c.Function, 2}, {c.Task, 1}} {
-			for w := range keywords(f.text) {
-				if descriptionHave[w] && !seen[w] {
-					seen[w] = true
-					matched = append(matched, w)
-					score += f.weight
-				}
-			}
-		}
 		if len(why) == 0 {
-			if len(matched) < 2 {
-				continue
-			}
-			sort.Strings(matched)
-			why = append(why, "its description mentions "+quoteAll(matched))
+			continue
 		}
 		out = append(out, Suggestion{Candidate: c, Score: score, Why: strings.Join(why, "; ")})
 	}
@@ -380,14 +336,6 @@ func Suggest(errText string, self Self, cands []Candidate) []Suggestion {
 }
 
 func quote(s string) string { return `"` + s + `"` }
-
-func quoteAll(ws []string) string {
-	q := make([]string, len(ws))
-	for i, w := range ws {
-		q[i] = quote(w)
-	}
-	return strings.Join(q, ", ")
-}
 
 // ToProtocol turns suggestions into the answer's form.
 func ToProtocol(ss []Suggestion) []protocol.HintSuggestion {

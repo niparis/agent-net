@@ -262,3 +262,46 @@ func TestHintHookPreToolUseInstallUninstall(t *testing.T) {
 		t.Fatalf("uninstall: %+v", groups)
 	}
 }
+
+// A settings file that two copies of the hint hook reached keeps one copy of
+// each hook after the next setup run, and one entry per PreToolUse condition.
+func TestHintHookRefreshCollapsesDuplicateEntries(t *testing.T) {
+	f := newFixture(t)
+	fakeClaude(t, f.home)
+	entry := func(condition string) string {
+		if condition == "" {
+			return `{"hooks":[{"type":"command","command":"/opt/test/agent-net hint","timeout":2}]}`
+		}
+		return `{"matcher":"Bash","hooks":[{"type":"command","command":"/opt/test/agent-net hint","timeout":2,"if":"` + condition + `"}]}`
+	}
+	writeSettings(t, f, `{
+  "hooks": {
+    "PostToolUseFailure": [`+entry("")+`,`+entry("")+`],
+    "PostToolUse": [`+entry("")+`,`+entry("")+`],
+    "PreToolUse": [`+
+		entry("Bash(gh pr merge*)")+`,`+entry("Bash(gh pr merge*)")+`,`+
+		entry("Bash(gh pr close*)")+`,`+entry("Bash(gh pr close*)")+`,`+
+		entry("Bash(gh workflow run*)")+`,`+entry("Bash(gh workflow run*)")+`]
+  }
+}
+`)
+	runAsking(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, HintHook: HintHookYes})
+	h := hooksOfFile(t, f)
+	if got := withCommand(h["PostToolUseFailure"], " hint"); len(got) != 1 {
+		t.Fatalf("PostToolUseFailure copies: %+v", got)
+	}
+	if got := withCommand(h["PostToolUse"], " hint"); len(got) != 1 {
+		t.Fatalf("PostToolUse copies: %+v", got)
+	}
+	pre := withCommand(h["PreToolUse"], " hint")
+	if len(pre) != len(hintPreconditions) {
+		t.Fatalf("PreToolUse copies: %+v", pre)
+	}
+	seen := map[string]bool{}
+	for _, g := range pre {
+		if seen[g.Hooks[0].If] {
+			t.Fatalf("duplicate PreToolUse condition %q: %+v", g.Hooks[0].If, pre)
+		}
+		seen[g.Hooks[0].If] = true
+	}
+}

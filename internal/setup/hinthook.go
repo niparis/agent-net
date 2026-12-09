@@ -471,7 +471,7 @@ func (r *runner) askHintHook() (yes, ok bool) {
 	defer tty.Close()
 	fmt.Fprintln(r.Out, "agent-net can add a Claude Code hook to ~/.claude/settings.json. After a failed")
 	fmt.Fprintln(r.Out, "tool call it checks the error text on this machine against your other online")
-	fmt.Fprintln(r.Out, "sessions (project, host, task, expertise). If one of them may own the failing")
+	fmt.Fprintln(r.Out, "sessions (project, repository, folder, host). If one of them may own the failing")
 	fmt.Fprintln(r.Out, "service, Claude gets one line telling it to ask that session. No model is called.")
 	fmt.Fprint(r.Out, "Add the hook? [y/N] ")
 	line, _ := bufio.NewReader(tty).ReadString('\n')

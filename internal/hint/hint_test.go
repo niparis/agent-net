@@ -11,7 +11,7 @@ func cands() []Candidate {
 	return []Candidate{
 		{SessionID: "s_cog", Name: "cogforge", Hostname: "laptop-a", Online: true, Project: "cogforge",
 			Remote: "git@example.com:acme/cogforge.git", Folder: "cogforge",
-			Task: "fixing the retry queue", Expertise: "cogforge API and its deployment"},
+			Expertise: "cogforge API and its deployment"},
 		{SessionID: "s_home", Name: "homelab", Hostname: "homelab-box", Online: true, Project: "infra",
 			Folder: "infra", Expertise: "live logs of homelab services; docker compose stacks"},
 		{SessionID: "s_off", Name: "cogforge-old", Hostname: "laptop-a", Online: false, Project: "cogforge"},
@@ -58,12 +58,67 @@ func TestSuggestIgnoresCommonFolderNames(t *testing.T) {
 	}
 }
 
-func TestSuggestUsesExpertiseWords(t *testing.T) {
-	// No name in the error, but two words of the homelab expertise.
+func TestSuggestMatchesTheHostNameInTheError(t *testing.T) {
+	// The error names the homelab machine, so its session still gets the hint
+	// although two of its expertise words are common failure words.
 	text := "docker compose: service unavailable, see the homelab services stack"
 	got := Suggest(text, Self{SessionID: "s_me", Project: "client-app", Hostname: "laptop-b"}, cands())
 	if len(got) != 1 || got[0].Candidate.SessionID != "s_home" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// The two real worktree guard errors: Claude Code refused a shell command
+// because the command was too complex to verify inside the session's worktree.
+// The words are the ones that pulled in the tenebrae lead and the AOD Video
+// session: separate, worktree, choice, model.
+const (
+	worktreeRefusalAOD = `Exit code 1
+[worktree] blocked shell exec: command guard refused
+This session is isolated in the worktree /Users/nicolas/code/uadd3/.claude/worktrees/session-1, so this command did not run.
+The command names git in a form too complex to verify that it stays inside the worktree. Make a separate choice: there is no model to check the command. Report this instead of retrying.`
+
+	worktreeRefusalAgentNet = `Exit code 1
+[worktree] blocked shell exec: command guard refused
+This session is isolated in the worktree /home/nicolas/.local/state/agent-net/daemon/worktrees/w_1, so this command did not run.
+The command names git in a form too complex to verify that it stays inside the worktree. Make a separate choice: there is no model to check the command. Report this instead of retrying.`
+)
+
+func worktreePeers() []Candidate {
+	return []Candidate{
+		{SessionID: "s_ten", Name: "tenebrae - lead", Hostname: "laptop-a", Online: true, Project: "tenebrae",
+			Folder: "tenebrae", Expertise: "separate worktree choices and model selection"},
+		{SessionID: "s_aod", Name: "AOD Video", Hostname: "laptop-b", Online: true, Project: "aod-video",
+			Folder: "aod-video", Expertise: "separate choice of model for worktree video"},
+	}
+}
+
+func TestSuggestIgnoresWorktreeGuardWords(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		text   string
+		ownPro string
+	}{
+		{"uadd3", worktreeRefusalAOD, "uadd3"},
+		{"agent-net", worktreeRefusalAgentNet, "agent-net"},
+	} {
+		got := Suggest(tc.text, Self{SessionID: "s_me", Project: tc.ownPro, Hostname: "laptop-b"}, worktreePeers())
+		if len(got) != 0 {
+			t.Errorf("%s: generic word overlap named a peer: %+v", tc.name, got)
+		}
+	}
+}
+
+func TestSuggestNamesThePeerThatOwnsTheRepoInTheError(t *testing.T) {
+	text := strings.Replace(worktreeRefusalAOD, "/uadd3/", "/cogforge/", 1)
+	peer := Candidate{SessionID: "s_cog", Name: "cogforge", Hostname: "laptop-a", Online: true, Project: "cogforge",
+		Folder: "cogforge", Expertise: "separate worktree choices and model selection"}
+	got := Suggest(text, Self{SessionID: "s_me", Project: "uadd3", Hostname: "laptop-b"}, []Candidate{peer})
+	if len(got) != 1 || got[0].Candidate.SessionID != "s_cog" {
+		t.Fatalf("the repo named in the error must still be named: %+v", got)
+	}
+	if !strings.Contains(got[0].Why, `name "cogforge"`) {
+		t.Errorf("why = %q", got[0].Why)
 	}
 }
 
@@ -88,7 +143,7 @@ func TestSuggestDoesNotMatchMachineNameInAnotherSessionDescription(t *testing.T)
 	peers := []Candidate{
 		{SessionID: "s_research_host", Name: "infra", Hostname: "research", Online: true, Project: "infra", Expertise: "on this machine"},
 		{SessionID: "s_research_expertise", Name: "builder", Hostname: "laptop-b", Online: true, Project: "builder",
-			Expertise: "research", Task: "worker"},
+			Expertise: "research"},
 	}
 	got := Suggest(text, Self{SessionID: "s_me", Project: "client-app"}, peers)
 	if len(got) != 1 || got[0].Candidate.SessionID != "s_research_host" {
@@ -97,8 +152,8 @@ func TestSuggestDoesNotMatchMachineNameInAnotherSessionDescription(t *testing.T)
 	if !strings.Contains(got[0].Why, "host name") {
 		t.Errorf("the match should be by host: %q", got[0].Why)
 	}
-	if got := Suggest(text, Self{SessionID: "s_me", Project: "client-app", MachineNames: []string{"research"}}, peers[1:]); len(got) != 0 {
-		t.Errorf("an enrolled machine name matched another session's description: %+v", got)
+	if got := Suggest(text, Self{SessionID: "s_me", Project: "client-app"}, peers[1:]); len(got) != 0 {
+		t.Errorf("a word of another session's description matched: %+v", got)
 	}
 }
 
