@@ -25,6 +25,8 @@ type silentDaemon struct {
 	mu     sync.Mutex
 	answer bool
 	conns  []net.Conn
+	// helloResult replaces the answer to hello when a test needs one.
+	helloResult string
 }
 
 func newSilentDaemon(t *testing.T, socket string) *silentDaemon {
@@ -81,6 +83,11 @@ func (s *silentDaemon) serve(c net.Conn) {
 		switch req.Method {
 		case "hello":
 			result = json.RawMessage(`{"node_id":"n_test","session_id":"s_test","version":"v-test"}`)
+			s.mu.Lock()
+			if s.helloResult != "" {
+				result = json.RawMessage(s.helloResult)
+			}
+			s.mu.Unlock()
 		case "charter_text":
 			result = json.RawMessage(`{"text":""}`)
 		case "sessions_find":

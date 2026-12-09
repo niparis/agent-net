@@ -540,6 +540,12 @@ type Daemon struct {
 	// native ID. It is loaded from the state database so a restart cannot make
 	// an idle session look active. Guarded by mu.
 	activity map[string]time.Time
+	// announcedSessions says which sessions have announced a task, keyed by
+	// harness and native ID. The answer to hello carries it, so a new MCP
+	// process or a plugin that reconnects after an upgrade does not make the
+	// session look new. It is loaded from the state database, so a daemon
+	// restart keeps it. Guarded by mu.
+	announcedSessions map[string]bool
 	// toolTouches is the last nudge work touch sent per session. It keeps a
 	// burst of tool calls from sending a frame each; the follow window is 30
 	// minutes, so one per second is plenty. Guarded by mu.
@@ -766,12 +772,17 @@ func New(cfg Config) (*Daemon, error) {
 		st.close()
 		return nil, err
 	}
+	announced, err := st.sessionAnnounced()
+	if err != nil {
+		st.close()
+		return nil, err
+	}
 	repairs, err := st.mcpRepairs()
 	if err != nil {
 		st.close()
 		return nil, err
 	}
-	d := &Daemon{startedAt: time.Now(), cfg: cfg, log: cfg.Logger, st: st, sessions: map[string]*localSession{}, activity: activity, adopted: make(chan struct{}),
+	d := &Daemon{startedAt: time.Now(), cfg: cfg, log: cfg.Logger, st: st, sessions: map[string]*localSession{}, activity: activity, announcedSessions: announced, adopted: make(chan struct{}),
 		autoCompact: map[string]*autoCompactState{}, autoCompactEvery: time.Minute,
 		intgWake: make(chan struct{}, 1), outboxWake: make(chan struct{}, 1),
 		mcpHello: map[string]time.Time{}, mcpRepair: repairs, qGone: map[string]time.Time{}, workers: map[string]*worker{}, recent: map[string]recentWorker{}, launchers: map[string]launcher{"opencode": opencodeLauncher{}, "claude": claudeLauncher{},
@@ -1411,6 +1422,38 @@ func (d *Daemon) touchHarness(ls *localSession, at time.Time) {
 		d.saveActivity(harness, native, at)
 	}
 	d.goBackground(func() { d.pushSessionChanged(ls) })
+}
+
+// markAnnounced records that a session announced a task and keeps it in the
+// state database, so the reminder does not return after a process or daemon
+// restart.
+func (d *Daemon) markAnnounced(ls *localSession) {
+	if ls == nil {
+		return
+	}
+	d.mu.Lock()
+	harness, native := ls.info.Harness, ls.info.NativeID
+	k := key(harness, native)
+	if d.announcedSessions == nil {
+		d.announcedSessions = map[string]bool{}
+	}
+	was := d.announcedSessions[k]
+	d.announcedSessions[k] = true
+	d.mu.Unlock()
+	if was || d.st == nil {
+		return
+	}
+	if err := d.st.saveSessionAnnounced(harness, native, time.Now()); err != nil {
+		d.Logf("session announced: %v", err)
+	}
+}
+
+// hasAnnounced says whether the session announced a task. It survives a daemon
+// restart through the state database.
+func (d *Daemon) hasAnnounced(harness, native string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.announcedSessions[key(harness, native)]
 }
 
 // saveActivity keeps a session's real activity time across a daemon restart.

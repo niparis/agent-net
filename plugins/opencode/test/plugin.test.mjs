@@ -38,6 +38,7 @@ const progressFrom = []; // session ID of every harness_activity call
 let charterReply = null;
 let graphReply = null;
 const helloErrors = new Map(); // session ID -> the error the fake daemon answers its hello with
+const announcedSessions = new Set(); // session IDs the fake daemon remembers as announced
 let hintReply = {}; // what the fake daemon answers to "hint"
 let urgentReply = {}; // what the fake daemon answers to "urgent_take"
 let policyReply = {}; // what the fake daemon answers to "policy"
@@ -67,7 +68,8 @@ const server = createServer((conn) => {
         continue;
       }
       const result =
-        charterReply && line.method === "sessions_find" ? { items: [charterReply], total: 1, session: charterReply }
+        line.method === "hello" && announcedSessions.has(line.params.native_id) ? { announced: true }
+        : charterReply && line.method === "sessions_find" ? { items: [charterReply], total: 1, session: charterReply }
         : graphReply && line.method === "agent_graph" ? graphReply
         : line.method === "project_add"
           ? { machine: "mac", dry_run: !!line.params.dry_run,
@@ -1404,6 +1406,30 @@ await test("agent_announce asks for a task, and tool results end with the remind
   // The reminder is per session.
   if (!(await run("agent_machines_find", "ses_b")).endsWith(reminder)) throw new Error("ses_b should still be reminded");
   stop();
+});
+
+// A plugin reload loses the instance's set. The daemon remembered the announce
+// and says so in the answer to hello, so the session gets no reminder again.
+await test("a session the daemon remembers as announced gets no reminder after a reload", async () => {
+  freshHub();
+  announcedSessions.add("ses_done");
+  const sessions = new Map([["ses_done", session("ses_done", "/work/d")]]);
+  let tools;
+  const c = makeContext("/work/d", sessions, {
+    onTransform(fn) {
+      tools = [];
+      fn({ add: (t) => tools.push(t) });
+    },
+  });
+  const stop = await plugin.setup(c.ctx);
+  try {
+    await until("hello for ses_done", () => registered("ses_done"));
+    const out = (await tools.find((t) => t.name === "agent_machines_find").execute({}, { sessionID: "ses_done" })).content;
+    if (out.includes("Reminder")) throw new Error("reminder after the daemon said the session announced: " + JSON.stringify(out));
+  } finally {
+    announcedSessions.delete("ses_done");
+    stop();
+  }
 });
 
 await test("the read tools send the tool input to their own daemon method", async () => {

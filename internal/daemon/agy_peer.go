@@ -1344,7 +1344,11 @@ func (lc *localConn) helloInteractiveAgy(p helloParams, pid int) (any, error) {
 		lc.mu.Unlock()
 		return d.mcpHelloResult(ls, "agy", p.Version), nil
 	}
-	return map[string]any{"node_id": d.cfg.NodeID, "version": d.helloVersion()}, nil
+	res := map[string]any{"node_id": d.cfg.NodeID, "version": d.helloVersion()}
+	if d.hasAnnounced("agy", p.NativeID) {
+		res["announced"] = true
+	}
+	return res, nil
 }
 func (lc *localConn) bindInteractiveAgy() bool {
 	lc.mu.Lock()

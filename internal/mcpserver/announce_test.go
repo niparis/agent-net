@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -92,6 +93,105 @@ func TestReminderUntilAnnounce(t *testing.T) {
 	}
 	if res := call("agent_message_send", map[string]any{"to": "s_x", "body": "hi"}); hasReminder(res) {
 		t.Error("an error result after announce still has the reminder")
+	}
+}
+
+// A session that announced before this MCP process started gets no reminder:
+// the daemon remembers the announce and says so in its answer to hello. That is
+// what a session sees after `agent-net mcp` switches to a new binary, or after
+// the daemon restarts while the session stays.
+func TestAnnouncedSessionHasNoReminderAfterRestart(t *testing.T) {
+	t.Setenv("AGENT_NET_WORKER", "")
+	ctx := context.Background()
+	server := func(announced bool) *mcp.ClientSession {
+		t.Helper()
+		// A unix socket path has a short limit, and t.TempDir may sit under a
+		// long GOTMPDIR in a worker sandbox.
+		dir, err := os.MkdirTemp("", "s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		socket := dir + "/d.sock"
+		fake := newSilentDaemon(t, socket)
+		if announced {
+			fake.helloResult = `{"node_id":"n_test","session_id":"s_test","version":"v-test","announced":true}`
+		}
+		fake.answerNow()
+		d := NewDaemon(socket, map[string]any{"client": "mcp", "harness": "claude", "native_id": "n_test"})
+		t.Cleanup(d.Close)
+		if _, err := d.conn(ctx); err != nil {
+			t.Fatal(err)
+		}
+		st, ct := mcp.NewInMemoryTransports()
+		ss, err := newServer(d.Call, "v-test", Instructions, d.announced).Connect(ctx, st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ss.Close() })
+		cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cs.Close() })
+		return cs
+	}
+	find := func(cs *mcp.ClientSession) *mcp.CallToolResult {
+		t.Helper()
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "agent_sessions_find", Arguments: map[string]any{}})
+		if err != nil || res.IsError {
+			t.Fatalf("agent_sessions_find: %v %+v", err, res)
+		}
+		return res
+	}
+	if hasReminder(find(server(true))) {
+		t.Error("an announced session still got the reminder after the server restarted")
+	}
+	if !hasReminder(find(server(false))) {
+		t.Error("a session that never announced lost its reminder")
+	}
+}
+
+// A server that serves several threads (Codex, agy) keeps the state per
+// thread: one conversation that announced does not silence the reminder in
+// another that has not.
+func TestReminderIsPerThread(t *testing.T) {
+	t.Setenv("AGENT_NET_WORKER", "")
+	ctx := context.Background()
+	srv := newServer(func(context.Context, string, any) (json.RawMessage, error) {
+		return json.RawMessage(`{}`), nil
+	}, "", Instructions, newAnnounceState())
+	srv.AddReceivingMiddleware(metadataThread("threadId"))
+	st, ct := mcp.NewInMemoryTransports()
+	ss, err := srv.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	call := func(thread, tool string, args map[string]any) *mcp.CallToolResult {
+		t.Helper()
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Meta: mcp.Meta{"threadId": thread}, Name: tool, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if !hasReminder(call("t1", "agent_machines_find", nil)) {
+		t.Fatal("the first thread got no reminder")
+	}
+	if res := call("t1", "agent_announce", map[string]any{"task": "x"}); hasReminder(res) {
+		t.Fatal("the announce result has the reminder")
+	}
+	if hasReminder(call("t1", "agent_machines_find", nil)) {
+		t.Error("the announced thread still got the reminder")
+	}
+	if !hasReminder(call("t2", "agent_machines_find", nil)) {
+		t.Error("a thread that never announced lost its reminder")
 	}
 }
 

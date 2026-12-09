@@ -63,6 +63,7 @@ DROP TABLE IF EXISTS disk_alert;
 DROP TABLE IF EXISTS cto_deliveries;
 CREATE TABLE IF NOT EXISTS cto_proposal_carry (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, action TEXT NOT NULL, args TEXT NOT NULL, reason TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS session_activity (harness TEXT NOT NULL, native_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
+CREATE TABLE IF NOT EXISTS session_announced (harness TEXT NOT NULL, native_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
 CREATE TABLE IF NOT EXISTS cleanup_worktrees (
  worker_id TEXT PRIMARY KEY, project TEXT NOT NULL, path TEXT NOT NULL,
  branch TEXT NOT NULL, ended_at INTEGER NOT NULL, harness TEXT NOT NULL DEFAULT '');
@@ -463,6 +464,33 @@ func (s *state) sessionActivity() (map[string]time.Time, error) {
 		out[key(harness, native)] = time.Unix(0, at)
 	}
 	return out, rows.Err()
+}
+
+// sessionAnnounced loads which sessions have announced a task, keyed by
+// harness and native ID. It survives a daemon restart: a session that
+// announced must not get the reminder again.
+func (s *state) sessionAnnounced() (map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT harness, native_id FROM session_announced`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var harness, native string
+		if err := rows.Scan(&harness, &native); err != nil {
+			return nil, err
+		}
+		out[key(harness, native)] = true
+	}
+	return out, rows.Err()
+}
+
+// saveSessionAnnounced records that a session announced a task.
+func (s *state) saveSessionAnnounced(harness, native string, at time.Time) error {
+	_, err := s.db.Exec(`INSERT INTO session_announced (harness, native_id, at) VALUES (?,?,?)
+		ON CONFLICT (harness, native_id) DO NOTHING`, harness, native, at.Unix())
+	return err
 }
 
 // saveSessionActivity keeps the newer of the stored and given time.

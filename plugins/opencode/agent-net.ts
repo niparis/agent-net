@@ -415,6 +415,9 @@ class SessionLink {
   dormant = false;
   model: string | undefined;
   name: string | undefined;
+  // Whether the daemon said this session announced. A plugin reload loses the
+  // instance's set, but the answer to hello restores it here.
+  announced = false;
   lastActive = Date.now();
   // The time of the last real turn, which the daemon sends to the gateway. The
   // gateway reopens an OpenCode session that the owner closed only when this is
@@ -669,9 +672,10 @@ class SessionLink {
         ...(this.model ? { model: this.model } : {}),
         ...(this.name ? { name: this.name } : {}),
       })
-        .then(() => {
+        .then((hello: any) => {
           this.recordStep("hello", "hello accepted");
           this.backoff = BACKOFF_START_MS;
+          if (hello?.announced) this.announced = true;
           if (this.dormant) this.request("status", { status: "dormant" }).catch(() => {});
         })
         .catch((e) => {
@@ -1792,6 +1796,9 @@ export default {
             try {
               const link = await ensureLink(sid);
               if (!link) return text("agent-net: this session is not registered with the daemon.");
+              // The daemon remembers an announce this plugin instance may have
+              // lost in a reload, and says so in the answer to hello.
+              if (link.announced) announced.add(sid);
               // Using an agent-net tool is activity, and progress in a turn. It
               // does not depend on OpenCode's event stream reaching this plugin.
               link.touch();
