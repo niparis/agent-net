@@ -879,7 +879,13 @@ func (lc *localConn) hello(raw json.RawMessage) (any, error) {
 		if wk != nil {
 			d.workerSessionReady(wk, sid)
 		}
-		return map[string]any{"node_id": d.cfg.NodeID, "session_id": sid, "version": d.helloVersion()}, nil
+		res := map[string]any{"node_id": d.cfg.NodeID, "session_id": sid, "version": d.helloVersion()}
+		// The plugin remembers this in memory. A reload loses that, so the
+		// answer says whether the session announced before.
+		if d.hasAnnounced(p.Client, p.NativeID) {
+			res["announced"] = true
+		}
+		return res, nil
 	}
 	return nil, fmt.Errorf("unknown client %q", p.Client)
 }
@@ -1454,6 +1460,7 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		if err != nil {
 			return nil, err
 		}
+		d.markAnnounced(ls)
 		// An announce without waiting clears an earlier one: the session went
 		// on to something else. A blocked answer is not that: the session still
 		// waits, so its wait keeps its start.

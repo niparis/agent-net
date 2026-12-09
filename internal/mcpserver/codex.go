@@ -39,13 +39,13 @@ func runThreaded(ctx context.Context, socket string, opts Options, harness, meta
 	go conn.readLoop()
 	cwd, _ := os.Getwd()
 	rt := &threadRouter{socket: socket, cwd: cwd, version: opts.Version, harness: harness, logf: logf,
-		failures: &failureLog{}, perThread: map[string]*Daemon{}}
+		failures: &failureLog{}, perThread: map[string]*Daemon{}, announced: newAnnounceState()}
 	rt.root = rt.newDaemon("")
 	defer rt.Close()
 	sw := newSwitcher(opts, conn, logf)
 	rt.root.conn(ctx)
 	// This connection has no thread, so its instructions carry the global level.
-	srv := NewWithInstructions(rt.Call, opts.Version, StartInstructions(ctx, rt.root.Call), rt.takeNote)
+	srv := newServer(rt.Call, opts.Version, StartInstructions(ctx, rt.root.Call), rt.announced, rt.takeNote)
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
 	go sw.watch(watchCtx)
@@ -93,6 +93,7 @@ type threadRouter struct {
 	logf                          func(format string, a ...any)
 	failures                      *failureLog // shared by the root and the thread connections
 	root                          *Daemon     // no thread
+	announced                     *announceState
 
 	mu        sync.Mutex
 	perThread map[string]*Daemon
@@ -107,6 +108,8 @@ func (r *threadRouter) newDaemon(thread string) *Daemon {
 	d := NewDaemon(r.socket, hello)
 	d.Logf = r.logf
 	d.failures = r.failures
+	d.announced = r.announced
+	d.thread = thread
 	return d
 }
 
