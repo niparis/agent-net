@@ -441,7 +441,9 @@ func (g *Gateway) workerRefused(nc *nodeConn, owner string, p protocol.WorkerSta
 // An absolute path matches the main tree or a listed worktree of a known
 // project. The caller's own folder (CallerPath) comes first, on the caller's
 // machine. Else the name rule applies, and on each machine a registered
-// folder wins over seen-only folders of the same name.
+// folder wins over seen-only folders of the same name. For a project given by
+// name with no machine named, a registration on any machine drops every
+// seen-only folder of that name, so it never starts from a folder only seen.
 func (g *Gateway) workerCandidates(callerNode string, p protocol.WorkerStartFrame) ([]protocol.ProjectView, error) {
 	onMachine := func(v protocol.ProjectView) bool {
 		return p.Machine == "" || strings.EqualFold(v.Hostname, p.Machine) || v.NodeID == p.Machine
@@ -486,12 +488,16 @@ func (g *Gateway) workerCandidates(callerNode string, p protocol.WorkerStartFram
 			registered[v.NodeID] = true
 		}
 	}
+	// With no machine named, a registration on any machine decides: a folder
+	// that only sessions used is never a candidate. A named machine keeps its
+	// own rule, so its registered folder wins over its seen-only folders.
+	anywhere := p.Machine == "" && len(registered) > 0
 	var cands []protocol.ProjectView
 	for _, v := range projects {
 		if !strings.EqualFold(v.Name, p.Project) || !onMachine(v) {
 			continue
 		}
-		if v.Source == protocol.SourceSeen && registered[v.NodeID] {
+		if v.Source == protocol.SourceSeen && (anywhere || registered[v.NodeID]) {
 			continue
 		}
 		cands = append(cands, v)
