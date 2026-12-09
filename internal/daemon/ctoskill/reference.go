@@ -78,11 +78,11 @@ func Reference() string {
 	w("\n")
 
 	w("## Team\n\n")
-	w("A team groups repos and agents that share a lead, purpose or rules. Create it with `team_create`, add members with `team_member_add`, and set its lead with `lead_set` ref team. `team_charter` sets purpose, refuses, escalate, rules, asks_to, work_mode, lead_merges, mode and held_back; `team_settings_set` sets asks_to, lead_merges and the team-level node settings.\n\n")
+	w("A team groups repos and agents that share a purpose or rules. It is a label: it leads nobody and routes nothing (decision 0205). Create it with `team_create` and add members with `team_member_add`. `team_charter` sets purpose, refuses, escalate, rules, asks_to, work_mode, lead_merges, mode and held_back; `team_settings_set` sets asks_to, lead_merges and the team-level node settings.\n\n")
 	w("| setting | values | default | meaning |\n|---|---|---|---|\n")
 	w("| work_mode | %s, %s | %s | Who writes code. |\n", protocol.WorkModeOnRequest, protocol.WorkModeWorkersCode, protocol.WorkModeOnRequest)
-	w("| asks_to | %s, %s | %s | Who answers a member's ask to the owner. |\n", protocol.AsksToOwner, protocol.AsksToLead, protocol.AsksToOwner)
-	w("| lead_merges | %s, %s | %s | The owner's grant that the team lead merges the team's work. |\n", protocol.LeadMergesOn, protocol.LeadMergesOff, protocol.LeadMergesOff)
+	w("| asks_to | %s, %s | %s | A label only; owner questions follow the tree (decision 0205). |\n", protocol.AsksToOwner, protocol.AsksToLead, protocol.AsksToOwner)
+	w("| lead_merges | %s, %s | %s | A label only; the repo lead and the merger merge (decision 0205). |\n", protocol.LeadMergesOn, protocol.LeadMergesOff, protocol.LeadMergesOff)
 	w("| mode | %s | %s | How an order from the lead binds a member. %s. |\n", strings.Join(protocol.AuthorityModes, ", "), protocol.DefaultAuthorityMode, authorityModes())
 	w("| held_back | free text | empty | What this team may not do. |\n\n")
 	w("`held_back` narrows authority; rules text never grants it. These never delegate: %s.\n\n", protocol.AlwaysHeldBack)
@@ -90,7 +90,7 @@ func Reference() string {
 	w("A team's charter fields are inherited by its members: a field of the same name on a repo or agent replaces the team's. Put a team-wide rule in `rules`, not in `purpose`, because a repo purpose replaces the team purpose.\n\n")
 
 	w("## Leads and the tree\n\n")
-	w("The repo lead is the repo's owner agent unless `lead_set` names another. The team lead is the team's owner agent. `lead_session` pins one session. A message from outside to a non-lead session is redirected to a live session of the lead agent; `repo:X` and `team:X` address the lead.\n\n")
+	w("The repo lead is the repo's owner agent unless `lead_set` names another. `lead_session` pins one session. A message from outside to a non-lead session is redirected to a live session of the lead agent; `repo:X` addresses the lead. A `team:X` address is refused: a team has no lead.\n\n")
 	w("The org tree is a three-level pyramid, computed from the Repo leads (decision 0205): the CTO and the chief of staff under `%s`, each Repo lead under the CTO, and every other session of a Repo under its lead. A worker sits under the session that started it. A session whose lead is the CTO, and the chief, may start a request with the CTO. Teams and `reports_to` edges are labels only. `started_by` says `agent-net` or `owner`.\n\n", protocol.OrgRoot)
 
 	w("## Delegation and workers\n\n")

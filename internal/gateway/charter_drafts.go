@@ -20,7 +20,6 @@ import (
 
 var draftRepoFields = []string{"purpose", "maturity", "refuses"}
 var draftAgentFields = []string{"accepts", "refuses", "escalate", "feature_requests", "rules"}
-var draftTeamFields = []string{"purpose", "refuses"}
 
 // draftAskedKept is how many AGENTS.md versions a repo, agent or team keeps on
 // record as already asked about.
@@ -227,8 +226,8 @@ func (s *Store) charterDraftAskFor(session string, c resolvedContext, hash strin
 				"agent-net asks once, and again only if AGENTS.md changes.\n")
 		}
 	}
-	// The project rules and the team charter requests name the lead. A merger
-	// shares its project's lead agent, so it is never asked for them.
+	// The project rules request names the lead. A merger shares its project's
+	// lead agent, so it is never asked for it.
 	merger, err := sessionIsMergerQ(tx, session)
 	if err != nil {
 		return "", err
@@ -244,18 +243,6 @@ func (s *Store) charterDraftAskFor(session string, c resolvedContext, hash strin
 			}
 			text.WriteString(barText + "\n")
 		}
-		if c.Agent != "" {
-			teamText, err := s.draftTeamAsk(tx, session, c.Agent, record)
-			if err != nil {
-				return "", err
-			}
-			if teamText != "" {
-				if text.Len() > 0 {
-					text.WriteString("\n")
-				}
-				text.WriteString(teamText)
-			}
-		}
 	}
 	if text.Len() == 0 {
 		return "", nil
@@ -266,122 +253,8 @@ func (s *Store) charterDraftAskFor(session string, c resolvedContext, hash strin
 	return strings.TrimRight(text.String(), "\n"), nil
 }
 
-type draftTeam struct{ id, name string }
-
-// draftLedTeams lists the active teams this session leads.
-func draftLedTeams(q leadDB, session, agent string) ([]draftTeam, error) {
-	pin, err := agentLeadSessionQ(q, agent)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := q.Query(`SELECT id,name FROM teams WHERE active=1 AND owner_agent_id=? ORDER BY id`, agent)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []draftTeam
-	for rows.Next() {
-		var t draftTeam
-		if err := rows.Scan(&t.id, &t.name); err != nil {
-			return nil, err
-		}
-		if pin == "" || pin == session {
-			out = append(out, t)
-		}
-	}
-	return out, rows.Err()
-}
-
-// draftTeamMembers returns the member names and a hash input that changes when
-// a member's purpose or refuses change.
-func draftTeamMembers(tx *sql.Tx, team string) (names []string, sig string, err error) {
-	rows, err := tx.Query(`SELECT 'agent',id FROM agents WHERE team_id=? UNION ALL SELECT 'repo',id FROM repos WHERE team_id=? ORDER BY 1,2`, team, team)
-	if err != nil {
-		return nil, "", err
-	}
-	type member struct{ kind, id string }
-	var members []member
-	for rows.Next() {
-		var m member
-		if err = rows.Scan(&m.kind, &m.id); err != nil {
-			rows.Close()
-			return nil, "", err
-		}
-		members = append(members, m)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, "", err
-	}
-	var b strings.Builder
-	filled := false
-	for _, m := range members {
-		level := m.kind
-		purpose, err := draftOwnValue(tx, level, m.id, "purpose")
-		if err != nil {
-			return nil, "", err
-		}
-		refuses, err := draftOwnValue(tx, level, m.id, "refuses")
-		if err != nil {
-			return nil, "", err
-		}
-		if purpose != "" || refuses != "" {
-			filled = true
-		}
-		fmt.Fprintf(&b, "%s:%s:%s:%s\n", m.kind, m.id, purpose, refuses)
-		names = append(names, m.id)
-	}
-	if !filled {
-		return names, "", nil
-	}
-	return names, b.String(), nil
-}
-
-func (s *Store) draftTeamAsk(tx *sql.Tx, session, agent string, record func(level, scope, hash string) error) (string, error) {
-	teams, err := draftLedTeams(tx, session, agent)
-	if err != nil {
-		return "", err
-	}
-	var out strings.Builder
-	for _, t := range teams {
-		missing, err := draftMissing(tx, "team", t.id, draftTeamFields)
-		if err != nil {
-			return "", err
-		}
-		if len(missing) == 0 {
-			continue
-		}
-		names, sig, err := draftTeamMembers(tx, t.id)
-		if err != nil {
-			return "", err
-		}
-		if sig == "" {
-			continue // the members have nothing to draft from yet
-		}
-		hash := hashText(sig)
-		asked, err := draftAsked(tx, "team", t.id, hash)
-		if err != nil || asked {
-			if err != nil {
-				return "", err
-			}
-			continue
-		}
-		if err = record("team", t.id, hash); err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&out, "[agent-net] Charter draft request. You lead team %s (%s). These team fields are empty:\n%s", t.name, t.id, draftFieldLines(missing))
-		fmt.Fprintf(&out, "Members: %s. Read their charters with agent_graph_read, then draft each field with agent_charter_draft (level team, attr, value). "+
-			"Team refuses is a safety limit that every member inherits, so list only what the members' charters already refuse. "+
-			"Use only what the member charters say; do not guess. "+
-			"A draft is a suggestion: nothing changes until the owner accepts it, and a draft never grants or removes authority. "+
-			"agent-net asks once, and again only if the members' charters change.\n", strings.Join(names, ", "))
-	}
-	return out.String(), nil
-}
-
 // SubmitCharterDraft stores one drafted value as a pending suggestion. The
-// scope is the caller's own repo, agent or led team, never a parameter.
+// scope is the caller's own repo or agent, never a parameter.
 func (s *Store) SubmitCharterDraft(session string, q protocol.CharterDraftRequest, hash string) (protocol.CharterDraftResult, error) {
 	var res protocol.CharterDraftResult
 	if !protocol.CharterDraftAllowed(q.Level, q.Attr) {
@@ -411,23 +284,6 @@ func (s *Store) SubmitCharterDraft(session string, q protocol.CharterDraftReques
 		scope = c.Repo
 	case "agent":
 		scope = c.Agent
-	case "team":
-		source = protocol.CharterDraftTeamSource
-		teams, err := draftLedTeams(s.db, session, c.Agent)
-		if err != nil {
-			return res, err
-		}
-		for _, t := range teams {
-			if q.Team == "" || q.Team == t.id {
-				if scope != "" {
-					return res, reject("you lead several teams: name one with team")
-				}
-				scope = t.id
-			}
-		}
-		if scope == "" {
-			return res, reject("only a team lead may draft for its team")
-		}
 	}
 	if scope == "" {
 		return res, reject("this session has no %s to draft for", q.Level)

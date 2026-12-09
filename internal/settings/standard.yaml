@@ -298,7 +298,7 @@ settings:
     kind: rule
     type: text
     levels: [network]
-    default: "merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your repo lead or team lead approves in a message from them"
+    default: "merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your lead approves in a message from them"
     live: true
   - key: delivery.merge_text_ask
     rows: [128]

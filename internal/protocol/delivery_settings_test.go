@@ -65,7 +65,7 @@ func TestDeliveryContextUsesSnapshotText(t *testing.T) {
 
 func TestDeliveryDelegatedTextNamesTheTree(t *testing.T) {
 	got := MergeTextWithSettings(MergeDelegated, settings.Snapshot{})
-	for _, want := range []string{"anyone above you in the tree who holds merge", "repo lead or team lead"} {
+	for _, want := range []string{"anyone above you in the tree who holds merge", "your lead approves"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("delegated text lacks %q: %s", want, got)
 		}

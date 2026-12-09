@@ -219,10 +219,9 @@ export const TOOL_CATALOG = [
           "type": "string",
           "enum": [
             "repo",
-            "agent",
-            "team"
+            "agent"
           ],
-          "description": "Where the value goes: your repo, your own agent, or a team you lead."
+          "description": "Where the value goes: your repo or your own agent."
         },
         "attr": {
           "type": "string",
@@ -235,16 +234,12 @@ export const TOOL_CATALOG = [
             "feature_requests",
             "rules"
           ],
-          "description": "Repo: purpose, maturity, refuses. Agent: accepts, refuses, escalate, feature_requests, rules. Team: purpose, refuses."
+          "description": "Repo: purpose, maturity, refuses. Agent: accepts, refuses, escalate, feature_requests, rules."
         },
         "value": {
           "type": "string",
           "maxLength": 2048,
           "description": "The drafted text. Short, from AGENTS.md. Maturity is experimental, early, growing, mature or critical."
-        },
-        "team": {
-          "type": "string",
-          "description": "Team ID, only when you lead several teams and level is team."
         }
       },
       "required": [
@@ -847,7 +842,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_message_handoff",
-    "description": "Hand a request you received as a team or repo lead to a member. The member gets the original message with the original sender kept, answers the asker directly, and you get a copy of the reply. Use it when the request is the member's to answer; otherwise answer it yourself with agent_message_reply.",
+    "description": "Hand a request you received as a repo lead to a member. The member gets the original message with the original sender kept, answers the asker directly, and you get a copy of the reply. Use it when the request is the member's to answer; otherwise answer it yourself with agent_message_reply.",
     "inputSchema": {
       "type": "object",
       "properties": {

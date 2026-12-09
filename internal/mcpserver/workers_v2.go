@@ -199,7 +199,7 @@ func redesignedCall(ctx context.Context, call Caller, name string, a map[string]
 		}
 		return map[string]any{"profile": profileOutput(m)}, nil
 	case "agent_charter_draft":
-		m, err := charterDraftCall(ctx, run, protocol.CharterDraftRequest{Level: str("level"), Attr: str("attr"), Value: str("value"), Team: str("team")})
+		m, err := charterDraftCall(ctx, run, protocol.CharterDraftRequest{Level: str("level"), Attr: str("attr"), Value: str("value")})
 		if err != nil {
 			return nil, err
 		}
