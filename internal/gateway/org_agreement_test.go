@@ -219,3 +219,46 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 		}
 	}
 }
+
+// The Graph shows one parent per Agent. An Agent with sessions in two Repos
+// takes the lead of the Repo where its most recently active session works,
+// as the Sessions tree places that session (decision 0205).
+func TestAgentInTwoReposFollowsItsLatestSession(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	s := r.s
+	var node string
+	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, r.lead).Scan(&node); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddArchitect("multi", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	session := func(native, project string) string {
+		t.Helper()
+		id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: native, Name: native,
+			Repo: protocol.RepoInfo{Root: "/w/" + project + "/.claude/worktrees/" + native, Project: project}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, s, `UPDATE sessions SET agent_id='multi', online=1 WHERE id=?`, id)
+		return id
+	}
+	inDemo, inOutside := session("multi-demo", "demo"), session("multi-outside", "outside")
+	for _, tc := range []struct {
+		latest, want string
+	}{
+		{inOutside, "outside"},
+		{inDemo, "other"},
+	} {
+		mustExec(t, s, `UPDATE sessions SET last_active=100 WHERE id IN (?,?)`, inDemo, inOutside)
+		mustExec(t, s, `UPDATE sessions SET last_active=200 WHERE id=?`, tc.latest)
+		parents, err := agentParentsQ(s.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parents["multi"] != tc.want {
+			t.Errorf("latest session in %s: Graph parent %q, want %q", sessionLabel(s.db, tc.latest), parents["multi"], tc.want)
+		}
+	}
+}
