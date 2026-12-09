@@ -607,7 +607,7 @@ func (d *Daemon) commitAtHandback(w *worker, req protocol.WorkerHandbackRequest)
 	// Godot writes a .uid next to every resource, and such files stay in the
 	// worktree. Tracked changes are still saved, because nothing written by
 	// hand may be lost.
-	keepUntracked := complete && handbackNamesHead(context.Background(), dir, base, req.Report)
+	keepUntracked := complete && dir != "" && handbackNamesHead(context.Background(), dir, base, req.Report)
 	result := d.saveWorkerChanges(w, subject, "handback", !complete, keepUntracked)
 	if !complete {
 		return ""
