@@ -173,26 +173,46 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 // DeliveryProjectOwners describes the assigned owners of a project's steps.
 // It is also included in worker briefs, whose workers cannot own a step.
 func DeliveryProjectOwners(g Graph, project string) string {
-	var lines []string
+	// One sentence per owner, steps in edge order: "merger owns merge,
+	// release after merge and test for your project."
+	var owners []string
+	steps := map[string][]string{}
+	var approvals []string
 	for _, edge := range g.Edges {
 		step := DeliveryEdgeStep(edge.Kind)
-		if step != "" && edge.Kind != "deploys" && edge.To == project {
-			label := DeliveryEdgeRef(edge.Kind).String()
-			if DeliveryOwnerFromSource(edge.From).Kind == OwnerNone {
-				continue
-			}
-			owner := edge.From
-			if assignment := DeliveryOwnerFromSource(edge.From); assignment.Kind != OwnerNode {
-				owner = assignment.String()
-			}
-			if step == StepApprove {
-				lines = append(lines, fmt.Sprintf("%s is assigned %s for your project, subject to the approval rule.", owner, label))
-			} else {
-				lines = append(lines, fmt.Sprintf("%s owns %s for your project.", owner, label))
-			}
+		if step == "" || edge.Kind == "deploys" || edge.To != project {
+			continue
 		}
+		label := DeliveryEdgeRef(edge.Kind).String()
+		if DeliveryOwnerFromSource(edge.From).Kind == OwnerNone {
+			continue
+		}
+		owner := edge.From
+		if assignment := DeliveryOwnerFromSource(edge.From); assignment.Kind != OwnerNode {
+			owner = assignment.String()
+		}
+		if step == StepApprove {
+			approvals = append(approvals, fmt.Sprintf("%s is assigned %s for your project, subject to the approval rule.", owner, label))
+			continue
+		}
+		if _, seen := steps[owner]; !seen {
+			owners = append(owners, owner)
+		}
+		steps[owner] = append(steps[owner], label)
 	}
-	return strings.Join(lines, "\n")
+	var lines []string
+	for _, owner := range owners {
+		lines = append(lines, fmt.Sprintf("%s owns %s for your project.", owner, joinAnd(steps[owner])))
+	}
+	return strings.Join(append(lines, approvals...), "\n")
+}
+
+// joinAnd joins words as "a, b and c".
+func joinAnd(words []string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }
 
 // DeliveryAssignmentRules describes delivery assignments that concern a node.
@@ -201,18 +221,28 @@ func DeliveryAssignmentRules(g Graph, name string) string {
 	if project := DeliveryProjectOwners(g, name); project != "" {
 		lines = append(lines, project)
 	}
+	var targets []string
+	owned := map[string][]string{}
+	var approvals []string
 	for _, edge := range g.Edges {
 		step := DeliveryEdgeStep(edge.Kind)
-		if step != "" && edge.Kind != "deploys" && edge.From == name {
-			label := DeliveryEdgeRef(edge.Kind).String()
-			if step == StepApprove {
-				lines = append(lines, fmt.Sprintf("You are assigned %s for %s, subject to its approval rule.", label, edge.To))
-			} else {
-				lines = append(lines, fmt.Sprintf("You own %s for %s.", label, edge.To))
-			}
+		if step == "" || edge.Kind == "deploys" || edge.From != name {
+			continue
 		}
+		label := DeliveryEdgeRef(edge.Kind).String()
+		if step == StepApprove {
+			approvals = append(approvals, fmt.Sprintf("You are assigned %s for %s, subject to its approval rule.", label, edge.To))
+			continue
+		}
+		if _, seen := owned[edge.To]; !seen {
+			targets = append(targets, edge.To)
+		}
+		owned[edge.To] = append(owned[edge.To], label)
 	}
-	return strings.Join(lines, "\n")
+	for _, target := range targets {
+		lines = append(lines, fmt.Sprintf("You own %s for %s.", joinAnd(owned[target]), target))
+	}
+	return strings.Join(append(lines, approvals...), "\n")
 }
 
 // RelationText says how the sender's node relates to the recipient's node, for

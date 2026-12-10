@@ -172,12 +172,55 @@ func TestCharterTextWithoutASessionIsTheGlobalLevelOnly(t *testing.T) {
 	if _, err := cli.call(protocol.MethodCharterText, struct{}{}); err == nil {
 		t.Error("the command line asked for charter text")
 	}
+}
+
+// A session that gets the charter on every turn leaves it out of its start
+// instructions, so it does not read it twice, the second copy cut to fit the
+// instructions limit: Pi and OpenCode always, Claude Code once setup
+// installed the policy hook. Without the hook, Claude Code still gets it.
+func TestCharterIsLeftOutOfStartInstructionsWhenSentEveryTurn(t *testing.T) {
+	r := newGlobalRulesRig(t)
+	r.setGlobalRule(t, globalLateDefectRule)
+	text := func(c *localClient) string {
+		t.Helper()
+		var res protocol.CharterTextResult
+		if err := json.Unmarshal(c.mustCall(protocol.MethodCharterText, struct{}{}), &res); err != nil {
+			t.Fatal(err)
+		}
+		return res.Text
+	}
 	pi, _ := helloPi(t, r.n, "pi-2", r.repo, true)
-	var res protocol.CharterTextResult
-	if err := json.Unmarshal(pi.mustCall(protocol.MethodCharterText, struct{}{}), &res); err != nil {
+	if got := text(pi); got != "" {
+		t.Errorf("a Pi session got the charter at start:\n%s", got)
+	}
+	oc, _ := helloOpenCode(t, r.n, "ses_2", r.repo)
+	if got := text(oc); got != "" {
+		t.Errorf("an OpenCode session got the charter at start:\n%s", got)
+	}
+
+	instructions := func() string {
+		md := mcpserver.NewDaemon(r.n.sock, map[string]any{"client": "mcp", "harness": "claude", "native_id": "claude-1",
+			"cwd": r.repo, "status": "idle", "protocol": protocol.LocalProtocol})
+		defer md.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), scaled(20*time.Second))
+		defer cancel()
+		return mcpserver.StartInstructions(ctx, md.Call)
+	}
+	wantAll(t, "Claude Code without the hook", instructions(), "repo house rule: plain English")
+	// Its own config folder, so the hook record does not reach other tests.
+	config := t.TempDir()
+	for _, f := range []string{"node.json", "ca.pem"} {
+		if b, err := os.ReadFile(filepath.Join(ConfigDir(), f)); err == nil {
+			_ = os.WriteFile(filepath.Join(config, f), b, 0o600)
+		}
+	}
+	t.Setenv("AGENT_NET_CONFIG_DIR", config)
+	if err := os.WriteFile(PolicyHookStatePath(), []byte(`{"installed":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	wantAll(t, "bound answer", res.Text, "repo house rule: plain English", globalLateDefectRule)
+	if got := instructions(); strings.Contains(got, "repo house rule") || strings.Contains(got, globalLateDefectRule) {
+		t.Errorf("Claude Code with the hook got the charter at start:\n%s", got)
+	}
 }
 
 // Codex has no per-turn hook, so the MCP instructions at start are the way a
