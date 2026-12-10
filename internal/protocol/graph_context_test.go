@@ -73,8 +73,8 @@ func TestDeliveryAssignmentsAppearInNodeContext(t *testing.T) {
 	g := Graph{Nodes: []Node{{Name: "demo", Kind: "component"}, {Name: "merger", Kind: "architect"}},
 		Edges: []Edge{{From: "merger", To: "demo", Kind: "reviews"}, {From: "merger", To: "demo", Kind: "merges"}}}
 	for name, wants := range map[string][]string{
-		"merger": {"You own review for demo.", "You own merge for demo."},
-		"demo":   {"merger owns review for your project.", "merger owns merge for your project."},
+		"merger": {"You own review and merge for demo."},
+		"demo":   {"merger owns review and merge for your project."},
 	} {
 		text := NodeContext(g, name)
 		for _, want := range wants {

@@ -13,7 +13,8 @@ import (
 // MCP server asks for the charter text here and puts it into them, so a rule
 // the owner sets once at the global level reaches Codex and agy sessions too,
 // which have no per-turn hook. The per-turn paths (the Claude Code hook and the
-// Pi and OpenCode plugins) carry the same text through MethodPolicy.
+// Pi and OpenCode plugins) carry the same text through MethodPolicy, so those
+// sessions get no charter here (charterEveryTurn).
 //
 // The effective charter of a node already holds the global level: `refuses` and
 // `rules` join across global, team, repo and agent. Only a session that no node
@@ -44,6 +45,9 @@ func (lc *localConn) charterTextCall(ctx context.Context, client string, ls *loc
 // gets the global level alone. It never asks for the one-time charter draft
 // request, which belongs to a model turn.
 func (d *Daemon) charterTextFor(ctx context.Context, ls *localSession) string {
+	if ls != nil && charterEveryTurn(ls.info.Harness) {
+		return ""
+	}
 	if ls != nil {
 		if sid := d.currentSessionID(ls); sid != "" {
 			cctx, cancel := context.WithTimeout(ctx, policyCallTimeout)
@@ -59,6 +63,21 @@ func (d *Daemon) charterTextFor(ctx context.Context, ls *localSession) string {
 		}
 	}
 	return d.globalCharterText(ctx)
+}
+
+// charterEveryTurn tells whether a harness already gets the charter text on
+// every turn: Pi and OpenCode through their plugins, Claude Code through the
+// policy hook when setup installed it. Such a session leaves the charter out
+// of its start instructions, so it does not read it twice, the second time cut
+// to fit the instructions limit.
+func charterEveryTurn(harness string) bool {
+	switch harness {
+	case "pi", "opencode":
+		return true
+	case "claude":
+		return policyHookInstalled()
+	}
+	return false
 }
 
 // globalLevel asks the gateway for the global level of the charter. ok is
