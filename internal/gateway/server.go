@@ -1711,6 +1711,9 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if p.Closed || p.Reopen {
 			return nil, st.SetSessionClosed(nc.id, p.SessionID, p.Closed)
 		}
+		if p.Subagent {
+			return nil, st.ArchiveSubagentSession(nc.id, p.SessionID)
+		}
 		if p.Lost {
 			return nil, st.SetSessionLost(nc.id, p.SessionID)
 		}

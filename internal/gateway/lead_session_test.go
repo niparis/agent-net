@@ -448,3 +448,45 @@ func TestAutomaticPinTakesTheOneOnlineSessionOverOfflineLeftover(t *testing.T) {
 		t.Fatalf("homelab-auto lead_session=%q, want the online session %q", got, live)
 	}
 }
+
+// A conversation agy's data names as a subagent was registered before agy
+// wrote its parent, and took the lead seat of an empty Agent. The daemon takes
+// it back: the session goes offline and archived, and the seat is released, so
+// a resume of the lead no longer opens a subagent conversation.
+func TestSubagentSessionGivesUpTheLeadSeat(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	var node string
+	if err := r.s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, r.lead).Scan(&node); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.db.Exec(`UPDATE sessions SET harness='agy', online=1 WHERE id=?`, r.lead); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=? WHERE id='other'`, r.lead); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.ArchiveSubagentSession("another-node", r.lead); err == nil {
+		t.Fatal("a machine that does not hold the session archived it")
+	}
+	if got := agentLeadSession(t, r.s, "other"); got != r.lead {
+		t.Fatalf("a refused request moved the seat to %q", got)
+	}
+	if err := r.s.ArchiveSubagentSession(node, r.lead); err != nil {
+		t.Fatal(err)
+	}
+	var online, archived bool
+	if err := r.s.db.QueryRow(`SELECT online<>0, archived_at<>0 FROM sessions WHERE id=?`, r.lead).Scan(&online, &archived); err != nil {
+		t.Fatal(err)
+	}
+	if online || !archived {
+		t.Fatalf("subagent session online=%v archived=%v, want offline and archived", online, archived)
+	}
+	if got := agentLeadSession(t, r.s, "other"); got != "" {
+		t.Fatalf("the subagent still holds the lead seat: %q", got)
+	}
+	// Asking again is not an error: the daemon retries until the gateway answers.
+	if err := r.s.ArchiveSubagentSession(node, r.lead); err != nil {
+		t.Fatal(err)
+	}
+}

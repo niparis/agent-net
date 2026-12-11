@@ -49,6 +49,13 @@ type agyAdapter struct {
 	// held are the conversations whose typing waits for agy to take its pane's
 	// foreground again, so each wait is logged once. Guarded by mu.
 	held map[string]bool
+	// noRow is when a conversation was first seen without a summary row, so
+	// registering it can wait for the row (agySummaryWait). Guarded by
+	// refreshMu.
+	noRow map[string]time.Time
+	// subagents are the registered conversations agy's data later named as
+	// subagents, and their release at the gateway. Guarded by mu.
+	subagents map[string]*agyMove
 }
 
 // agyMove is one conversation another conversation took the process of.
@@ -62,6 +69,13 @@ type agyMove struct {
 // replaced conversation's work. The first can come before the gateway has
 // the old session offline; a later pass then succeeds.
 const agyMoveTries = 3
+
+// agySummaryWait is how long a conversation that no summary row names yet
+// waits before it registers. agy writes a subagent's row, with its parent,
+// after the first hook, so a conversation seen at once could be a subagent.
+// A main conversation that has no row after the wait registers; the release of
+// a subagent that shows its parent later is in releaseSubagents.
+const agySummaryWait = time.Second
 
 // agyTurnConfirm is how long a prompt agent-net took may wait for the hook of
 // the turn it starts before the daemon reads the pane again. agy sends
@@ -93,7 +107,7 @@ const agyTypedDetail = "typed into herdr; waiting for the turn to start"
 
 func newAgyAdapter(d *Daemon) *agyAdapter {
 	a := &agyAdapter{d: d, summaries: d.cfg.AgySummaries, kick: make(chan struct{}, 1), peers: map[string]protocol.SessionInfo{}, pending: map[string][]protocol.Message{}, saved: map[string]agyMainRow{},
-		typed: map[string][]agyTypedMsg{}, moves: map[string]*agyMove{}}
+		typed: map[string][]agyTypedMsg{}, moves: map[string]*agyMove{}, noRow: map[string]time.Time{}, subagents: map[string]*agyMove{}}
 	// loadAgyMains ran first: every event now is a row of the state database.
 	d.mu.Lock()
 	for id, e := range d.agyEvents {
@@ -138,7 +152,7 @@ func (a *agyAdapter) wake() {
 // session, or "" and the process folder when it is. It is the one place for
 // these checks, so a start that waits for a conversation can name the check
 // that held it back.
-func (d *Daemon) agyEventSkip(id string, e antigravityEvent, parent string) (cwd, reason string) {
+func (d *Daemon) agyEventSkip(id string, e antigravityEvent, sum agySummary) (cwd, reason string) {
 	switch {
 	case !e.Started || e.PID <= 1:
 		return "", "no agy process is recorded for it"
@@ -153,8 +167,8 @@ func (d *Daemon) agyEventSkip(id string, e antigravityEvent, parent string) (cwd
 	switch {
 	case d.agyWorkerConversation(id) || d.workerForPeer(e.PID) != nil:
 		return "", "it belongs to a worker"
-	case parent != "":
-		return "", "it is a subagent conversation of " + parent
+	case sum.subagent():
+		return "", "it is a subagent conversation" + sum.ofParent()
 	}
 	return cwd, ""
 }
@@ -245,14 +259,17 @@ func (a *agyAdapter) summariesData() map[string]agySummary {
 	if !columns["conversation_id"] {
 		return result
 	}
-	title, parent := "''", "''"
+	title, parent, depth := "''", "''", "0"
+	if columns["nesting_depth"] {
+		depth = "COALESCE(nesting_depth,0)"
+	}
 	if columns["title"] {
 		title = "COALESCE(title,'')"
 	}
 	if columns["parent_conversation_id"] {
 		parent = "COALESCE(parent_conversation_id,'')"
 	}
-	rows, err = db.QueryContext(ctx, `SELECT conversation_id, `+title+`, `+parent+` FROM conversation_summaries`)
+	rows, err = db.QueryContext(ctx, `SELECT conversation_id, `+title+`, `+parent+`, `+depth+` FROM conversation_summaries`)
 	if err != nil {
 		return result
 	}
@@ -260,20 +277,38 @@ func (a *agyAdapter) summariesData() map[string]agySummary {
 	for rows.Next() {
 		var id string
 		var s agySummary
-		if rows.Scan(&id, &s.title, &s.parent) == nil {
+		if rows.Scan(&id, &s.title, &s.parent, &s.depth) == nil {
 			result[id] = s
 		}
 	}
 	return result
 }
 
-type agySummary struct{ title, parent string }
+// agySummary is the part of agy's summary row that discovery reads. agy marks a
+// subagent three ways in one row: parent_conversation_id, nesting_depth above
+// 0, and an agent_name such as "self". In agy's own data they always come
+// together. The parent and the depth decide here: they say what the
+// conversation is, where agent_name only says which kind of subagent.
+type agySummary struct {
+	title, parent string
+	depth         int
+}
+
+func (s agySummary) subagent() bool { return s.parent != "" || s.depth > 0 }
+
+func (s agySummary) ofParent() string {
+	if s.parent == "" {
+		return ""
+	}
+	return " of " + s.parent
+}
 
 func (a *agyAdapter) refresh() {
 	// Typing and reading a pane call herdr, so they run after the refresh lock
 	// is released.
 	waiting, due := a.refreshSessions()
 	a.moveReplaced()
+	a.releaseSubagents()
 	for _, peer := range due {
 		a.checkTurn(peer)
 	}
@@ -295,10 +330,15 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	}
 	d.mu.Unlock()
 	summaries := a.summariesData()
+	now := a.now()
 	var infos []protocol.SessionInfo
 	for id, e := range events {
-		cwd, skip := d.agyEventSkip(id, e, summaries[id].parent)
-		if skip != "" {
+		sum, haveRow := summaries[id]
+		cwd, skip := d.agyEventSkip(id, e, sum)
+		if sum.subagent() {
+			a.noteSubagent(id)
+		}
+		if skip != "" || a.waitForRow(id, haveRow, now) {
 			continue
 		}
 		// A pane agent-net opened for a start carries that start's ID. Claim
@@ -322,8 +362,13 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 		}
 		infos = append(infos, protocol.SessionInfo{Harness: "agy", NativeID: id, PID: e.PID, Cwd: cwd, Name: name, Status: status, Delivery: "agy-hook", LastActive: e.Time.Unix()})
 	}
+	for id := range a.noRow {
+		if _, ok := events[id]; !ok {
+			delete(a.noRow, id)
+		}
+	}
 	sort.Slice(infos, func(i, j int) bool { return infos[i].NativeID < infos[j].NativeID })
-	infos, replaced := agyCurrentConversations(infos, events, a.now())
+	infos, replaced := agyCurrentConversations(infos, events, now)
 	agyMarkReplaces(infos, replaced, events)
 	a.endInterrupted(replaced, events)
 	unmoved := a.noteReplaced(replaced, events)
@@ -338,7 +383,6 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 		registered[id] = true
 	}
 	a.saveAgyMains(events, registered)
-	now := a.now()
 	a.mu.Lock()
 	a.peers = peers
 	for _, info := range infos {
@@ -352,6 +396,97 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	a.mu.Unlock()
 	d.SetSessions("agy", infos)
 	return waiting, due
+}
+
+// waitForRow says whether a conversation that no summary row names yet must
+// wait before it registers (agySummaryWait). One that registered before, or
+// whose row exists, does not wait; nor does any when no summaries database is
+// set. The timer wakes the discovery when the wait ends, so a main
+// conversation without a row is not left for the next tick.
+func (a *agyAdapter) waitForRow(id string, haveRow bool, now time.Time) bool {
+	if _, saved := a.saved[id]; haveRow || saved || a.summaries == "" {
+		delete(a.noRow, id)
+		return false
+	}
+	since, seen := a.noRow[id]
+	if !seen {
+		a.noRow[id] = now
+		time.AfterFunc(agySummaryWait, a.wake)
+		return true
+	}
+	return now.Sub(since) < agySummaryWait
+}
+
+// agySubagentTries is how many discovery passes ask the gateway to release a
+// subagent that was registered. The first can come before the gateway knows
+// the session.
+const agySubagentTries = 12
+
+// noteSubagent queues the release of a conversation agy's data names as a
+// subagent when it was registered as a main session before.
+func (a *agyAdapter) noteSubagent(id string) {
+	if _, saved := a.saved[id]; !saved && a.d.SessionID("agy", id) == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.subagents[id] == nil {
+		a.subagents[id] = &agyMove{}
+	}
+}
+
+// releaseSubagents takes back each registered subagent at the gateway: it
+// goes offline and archived, and a lead seat it took is released. It runs
+// outside every lock, because it calls the gateway.
+func (a *agyAdapter) releaseSubagents() {
+	var jobs []string
+	a.mu.Lock()
+	for id, mv := range a.subagents {
+		if !mv.done && !mv.busy {
+			mv.busy = true
+			jobs = append(jobs, id)
+		}
+	}
+	a.mu.Unlock()
+	for _, id := range jobs {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		released, err := a.releaseSubagent(ctx, id)
+		cancel()
+		if err != nil {
+			a.d.Logf("agy: cannot release subagent conversation %s: %v", id, err)
+		}
+		a.mu.Lock()
+		mv := a.subagents[id]
+		mv.busy, mv.tries = false, mv.tries+1
+		mv.done = released || mv.tries >= agySubagentTries
+		a.mu.Unlock()
+		if released {
+			a.d.Logf("agy: conversation %s is a subagent; its session is archived and holds no lead seat", id)
+		}
+	}
+}
+
+// releaseSubagent asks the gateway for the sessions of the conversation, as a
+// daemon that restarted since never registered them, and archives each.
+func (a *agyAdapter) releaseSubagent(ctx context.Context, native string) (released bool, err error) {
+	raw, err := a.d.call(ctx, "query.agents", protocol.QueryAgents{Harness: "agy"})
+	if err != nil {
+		return false, err
+	}
+	var page protocol.AgentsResult
+	if err := json.Unmarshal(raw, &page); err != nil {
+		return false, err
+	}
+	for _, v := range page.Agents {
+		if v.NodeID != a.d.cfg.NodeID || v.NativeID != native {
+			continue
+		}
+		if _, err := a.d.call(ctx, "session.remove", protocol.SessionRemove{SessionID: v.SessionID, Subagent: true}); err != nil {
+			return false, err
+		}
+		released = true
+	}
+	return released, nil
 }
 
 // agyAtRest says whether a conversation's last hook leaves its prompt free: a

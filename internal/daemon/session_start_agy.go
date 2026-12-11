@@ -616,11 +616,11 @@ func (d *Daemon) agyNotRegisteredWhy(native string) string {
 	if !known {
 		return "no agy process that runs this conversation was found, and no hook named it"
 	}
-	parent := ""
+	var sum agySummary
 	if a, ok := d.adapters["agy"].(*agyAdapter); ok {
-		parent = a.summariesData()[native].parent
+		sum = a.summariesData()[native]
 	}
-	if _, why := d.agyEventSkip(native, e, parent); why != "" {
+	if _, why := d.agyEventSkip(native, e, sum); why != "" {
 		return why
 	}
 	return "the daemon found its process but has not registered it"

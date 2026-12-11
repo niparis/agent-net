@@ -650,6 +650,10 @@ type (
 		Reopen    bool   `json:"reopen,omitempty"`
 		SessionID string `json:"session_id"`
 		Lost      bool   `json:"lost,omitempty"`
+		// Subagent says the harness's own data names this conversation as a
+		// subagent of another one. It was registered as a main session before
+		// that was known: the gateway archives it and releases any lead seat.
+		Subagent bool `json:"subagent,omitempty"`
 	}
 	ProfileAnnounce struct {
 		SessionID string `json:"session_id"`
