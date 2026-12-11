@@ -45,6 +45,10 @@ const (
 	envFakeClaude        = "FAKE_CLAUDE_BIN"
 	envFakeClaudeSession = "FAKE_CLAUDE_SESSION" // set for the session process the fake `claude --bg` starts
 	envFakeClaudeMCP     = "FAKE_CLAUDE_MCP"     // set for the fake `agent-net mcp` inside the session
+	// envFakeClaudeTestRun makes the fake Claude session start a fake
+	// `agent-net test-run` as its child, the way a merger's shell does.
+	envFakeClaudeTestRun = "FAKE_CLAUDE_TEST_RUN"
+	envFakeTestRun       = "FAKE_TEST_RUN" // set for that fake test-run process
 	envFakePi            = "FAKE_PI_BIN"
 	envFakeCodex         = "FAKE_CODEX_BIN"
 	envFakeOpenCode      = "FAKE_OPENCODE_BIN"
@@ -117,6 +121,8 @@ func fakeReadsHang() bool {
 // whether it did, in which case the test binary must stop.
 func runFakeHarness() bool {
 	switch {
+	case os.Getenv(envFakeTestRun) != "":
+		fakeTestRun()
 	case os.Getenv(envFakeSocketProbe) != "":
 		fakeSocketProbe()
 	case os.Getenv(envFakeFenceProbe) != "":
@@ -694,6 +700,14 @@ func fakeClaudeSession() {
 	if sleeper.Start() == nil {
 		rec.ChildPid = sleeper.Process.Pid
 		go sleeper.Wait()
+	}
+	if os.Getenv(envFakeClaudeTestRun) != "" {
+		run := exec.Command(os.Args[0], "-test.run=XXX")
+		run.Dir = in.Cwd
+		run.Env = workerEnv(append(os.Environ(), envFakeTestRun+"=1"), map[string]string{envFakeClaudeSession: ""})
+		if run.Start() == nil {
+			go run.Wait()
+		}
 	}
 	rec.MCPClient = "mcp"
 	if strings.Contains(argValue(in.Args, "--mcp-config"), `"agent-net-cto"`) {
@@ -1676,4 +1690,60 @@ func TestFakeClaudeReportsASessionThatExitsAtOnce(t *testing.T) {
 		cmd.Process.Kill()
 		t.Fatal("the fake claude kept waiting after its session process exited")
 	}
+}
+
+// fakeSuiteRecord is what the fake test-run writes in its folder: its own
+// process and the suite it started in a process group of its own.
+type fakeSuiteRecord struct {
+	RunPid   int `json:"run_pid"`
+	SuitePid int `json:"suite_pid"`
+}
+
+// fakeTestRun is `agent-net test-run` without its flags: it asks the daemon
+// for the machine's test slot, runs a suite (a sleep) in its own process
+// group, and on SIGTERM kills that group and exits, as the real one does.
+func fakeTestRun() {
+	c, err := net.Dial("unix", os.Getenv("AGENT_NET_SOCKET"))
+	if err != nil {
+		os.Exit(1)
+	}
+	defer c.Close()
+	sc := bufio.NewScanner(c)
+	sc.Buffer(make([]byte, 0, 1<<16), 1<<20)
+	next := 0
+	call := func(method string, params any) json.RawMessage {
+		next++
+		line, _ := json.Marshal(map[string]any{"id": strconv.Itoa(next), "method": method, "params": params})
+		c.Write(append(line, '\n'))
+		if !sc.Scan() {
+			os.Exit(1)
+		}
+		var m struct {
+			Result json.RawMessage `json:"result"`
+		}
+		json.Unmarshal(sc.Bytes(), &m)
+		return m.Result
+	}
+	call("hello", map[string]any{"client": "cli", "protocol": protocol.LocalProtocol})
+	cwd, _ := os.Getwd()
+	for {
+		var slot protocol.TestSlotResult
+		json.Unmarshal(call(protocol.OpTestSlot, protocol.TestSlotRequest{Cwd: cwd}), &slot)
+		if slot.Admitted {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	suite := exec.Command("sleep", "600")
+	suite.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if suite.Start() != nil {
+		os.Exit(1)
+	}
+	go suite.Wait()
+	writeRecord(cwd, "fake-suite.json", fakeSuiteRecord{RunPid: os.Getpid(), SuitePid: suite.Process.Pid})
+	term := make(chan os.Signal, 1)
+	signal.Notify(term, syscall.SIGTERM)
+	<-term
+	syscall.Kill(-suite.Process.Pid, syscall.SIGKILL)
+	os.Exit(143)
 }

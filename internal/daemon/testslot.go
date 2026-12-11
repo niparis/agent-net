@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -269,6 +270,46 @@ func (d *Daemon) removeTestWaiterLocked(lc *localConn) {
 		if c == lc {
 			d.testWait = append(d.testWait[:i], d.testWait[i+1:]...)
 			return
+		}
+	}
+}
+
+// testRunStopGrace is how long a test-run gets after SIGTERM to kill its suite
+// and leave, before the stop signals it again.
+const testRunStopGrace = 5 * time.Second
+
+// endTestRunsOf stops every test-run that session id started, whether it
+// holds the machine's test slot or waits for it. test-run turns the signal
+// into the kill of its suite's process group and frees the slot when it
+// exits. A session that is not here, or that started none, changes nothing.
+func (d *Daemon) endTestRunsOf(ctx context.Context, id string) {
+	ls := d.sessionByID(id)
+	if ls == nil {
+		return
+	}
+	root := d.infoOf(ls).PID
+	if root <= 1 {
+		return
+	}
+	d.tmu.Lock()
+	conns := append([]*localConn(nil), d.testWait...)
+	if d.testSlot != nil {
+		conns = append(conns, d.testSlot.conn)
+	}
+	d.tmu.Unlock()
+	for _, lc := range conns {
+		lc.mu.Lock()
+		pid := lc.peerPID
+		lc.mu.Unlock()
+		if pid <= 1 || d.callerSession(pid) != root {
+			continue
+		}
+		token, live := procToken(pid)
+		if !live {
+			continue
+		}
+		if err := stopSessionProcess(ctx, pid, token, testRunStopGrace); err != nil {
+			d.Logf("session.stop: could not end the test-run of session %s: %v", id, err)
 		}
 	}
 }

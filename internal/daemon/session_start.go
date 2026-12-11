@@ -864,7 +864,13 @@ func (d *Daemon) launchOwnerClaude(r protocol.StartedSession, bin string, spec c
 			err = d.checkStartAgent(cctx, r)
 		}
 		if err == nil && r.Type == "merger" {
-			_, err = d.call(cctx, "merger.set", map[string]any{"project": r.Project, "node_id": d.cfg.NodeID, "session_id": r.SessionID, "configure": true, "by": "owner"})
+			var left *errMergerNotStopped
+			if _, err = d.setMerger(cctx, r.Project, d.cfg.NodeID, r.SessionID, "owner"); errors.As(err, &left) {
+				// The new merger holds the role. The start stands, and the
+				// owner is told the old one is still running.
+				d.Logf("merger.start: %v", left)
+				err = nil
+			}
 		}
 		if err == nil {
 			if err = d.sendFirstMessage(cctx, r.SessionID, first); err != nil {

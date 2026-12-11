@@ -62,6 +62,67 @@ func (d *Daemon) mergerProject(ctx context.Context, p protocol.SessionStartReque
 	return *found, found.NodeID, nil
 }
 
+// setMerger registers session as the project's merger, or ends the role when
+// session is empty, and then ends the session that held it. A merger is a
+// session that works the queue, so clearing the role alone would leave two
+// mergers on one queue. The gateway gives the claimed steps back when it moves
+// the role. The old session is stopped on whichever machine holds it, and its
+// test-run suite dies with it. The stop comes after the role moves, so the old
+// merger can no longer claim or report a step while it ends.
+// It returns the session it ended, or "". When the role moved but the old
+// session would not stop, the error is an errMergerNotStopped.
+func (d *Daemon) setMerger(ctx context.Context, project, node, session, by string) (string, error) {
+	previous, err := d.mergerSession(ctx, project)
+	if err != nil {
+		return "", err
+	}
+	if _, err := d.call(ctx, "merger.set", map[string]any{"project": project, "node_id": node, "session_id": session, "configure": true, "by": by, "owner_session": d.ownerSessionID()}); err != nil {
+		return "", err
+	}
+	if previous == "" || previous == session {
+		return "", nil
+	}
+	view, err := d.agentView(ctx, previous)
+	if err != nil || !view.Online {
+		return "", nil
+	}
+	if _, err := d.sessionStop(ctx, previous); err != nil {
+		return previous, &errMergerNotStopped{session: previous, err: err}
+	}
+	return previous, nil
+}
+
+// errMergerNotStopped says the merger role moved but the old merger's session
+// is still running. The role change stands.
+type errMergerNotStopped struct {
+	session string
+	err     error
+}
+
+func (e *errMergerNotStopped) Error() string {
+	return fmt.Sprintf("the merger role moved, but the old merger session %s is still running and could not be stopped: %v. Stop it with session_change action stop", e.session, e.err)
+}
+
+func (e *errMergerNotStopped) Unwrap() error { return e.err }
+
+// mergerSession is the session that is the project's merger now, or "".
+func (d *Daemon) mergerSession(ctx context.Context, project string) (string, error) {
+	raw, err := d.call(ctx, "merger.get", map[string]any{"project": project, "owner_session": d.ownerSessionID()})
+	if err != nil {
+		return "", err
+	}
+	var current []protocol.MergerSetRequest
+	if err := json.Unmarshal(raw, &current); err != nil {
+		return "", err
+	}
+	for _, m := range current {
+		if m.Project == project {
+			return m.SessionID, nil
+		}
+	}
+	return "", nil
+}
+
 var unsafeFolderChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // mergerFolder is the merger's own git worktree of the project:
