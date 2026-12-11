@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // stopRig is the owner's shared OpenCode service: one process hosts every
@@ -160,7 +162,7 @@ func TestOpenCodeStopEndsWhenTheOwnerReopensIt(t *testing.T) {
 	}
 }
 
-// A message sent on purpose to a stopped session wakes it, and the wake lifts
+// A request from the owner to a stopped session wakes it, and the wake lifts
 // the stop. Nothing else does: the stop sticks through hellos and compaction
 // (see above).
 func TestOpenCodeStopEndsWhenARequestIsSentToIt(t *testing.T) {
@@ -168,15 +170,14 @@ func TestOpenCodeStopEndsWhenARequestIsSentToIt(t *testing.T) {
 	d := r.n.node.d
 	plugin, _ := helloOpenCode(t, r.n.node, "ses_dot", r.dirs["ses_dot"])
 	r.stop(t, "ses_dot")
-	pi, _ := helloPi(t, r.n.node, "np", "/work/pi", true)
-	m := sendResult(t, pi.mustCall("send", map[string]any{"to": r.ids["ses_dot"], "type": "request", "body": "are you there"}))
+	m := sendResult(t, r.n.cli.mustCall("owner_send", protocol.OwnerSendRequest{To: r.ids["ses_dot"], Body: "are you there"}))
 	select {
 	case push := <-plugin.Pushes:
 		if push.ID != m.ID {
 			t.Fatalf("delivered %+v, want %s", push, m.ID)
 		}
 	case <-time.After(scaled(10 * time.Second)):
-		t.Fatalf("request not delivered; state %s", messageState(t, pi, m.ID))
+		t.Fatalf("request not delivered; state %s", messageState(t, r.n.cli, m.ID))
 	}
 	if !gatewayOnline(t, r.n, r.ids["ses_dot"]) {
 		t.Fatal("the gateway still shows the session offline")
@@ -184,5 +185,25 @@ func TestOpenCodeStopEndsWhenARequestIsSentToIt(t *testing.T) {
 	d.autoCompactOnce(context.Background())
 	if got := r.compactions("ses_dot"); got != 1 {
 		t.Fatalf("a woken session was compacted %d times, want 1", got)
+	}
+}
+
+// A peer's request does not wake a session the owner stopped: a peer must not
+// bring it back. The sender is told the session is not woken.
+func TestOpenCodeStopStaysWhenAPeerSendsARequest(t *testing.T) {
+	r := newStopRig(t, "ses_dot")
+	r.stop(t, "ses_dot")
+	pi, _ := helloPi(t, r.n.node, "np", "/work/pi", true)
+	pi.mustCall("send", map[string]any{"to": r.ids["ses_dot"], "type": "request", "body": "are you there"})
+	select {
+	case push := <-pi.Pushes:
+		if !strings.Contains(push.Body, "not woken") {
+			t.Fatalf("the notice to the sender does not say the session is not woken: %s", push.Body)
+		}
+	case <-time.After(scaled(10 * time.Second)):
+		t.Fatal("the sender was not told that the session is not woken")
+	}
+	if gatewayOnline(t, r.n, r.ids["ses_dot"]) {
+		t.Fatal("a peer's request brought the stopped session back")
 	}
 }

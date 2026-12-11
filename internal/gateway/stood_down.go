@@ -88,17 +88,36 @@ func (s *Store) wakeBlocked(session string, stoppedOK bool) bool {
 }
 
 // wakesStopped tells whether m is a message sent on purpose to a session the
-// owner or the CTO stopped: a request from the owner or from a session. It
-// wakes the session the way a resume does, and it is not moved to another
-// session. A notification, a reply, a loop tick and a step task are not sent
-// on purpose in this sense: they leave a stopped session asleep. A lookup error
-// is false.
+// owner or the CTO stopped: a request from the owner (an owner session such as
+// the TUI) or from the CTO session. It wakes the session the way a resume
+// does, and it is not moved to another session. A request from a peer does
+// not: a peer must not bring back a session the owner or the CTO stopped, so
+// it takes the path of any other message (see stoodDownTarget). A
+// notification, a reply, a loop tick and a step task are not sent on purpose
+// in this sense: they leave a stopped session asleep. A lookup error is false.
 func (s *Store) wakesStopped(m protocol.Message) bool {
 	if m.Type != protocol.TypeRequest || m.From == agentNetSender {
 		return false
 	}
+	if !m.FromCTO && !s.sentByOwnerOrCTO(m.From) {
+		return false
+	}
 	d, ok, err := readStoodDown(s.db, m.To)
 	return err == nil && ok && d.why == stoodDownStopped && !d.archived && !d.online
+}
+
+// sentByOwnerOrCTO tells whether the session is an owner session or the CTO
+// session. A lookup error is false.
+func (s *Store) sentByOwnerOrCTO(session string) bool {
+	if session == "" {
+		return false
+	}
+	if cto := s.ctoSessionID(); cto != "" && session == cto {
+		return true
+	}
+	var harness string
+	err := s.db.QueryRow(`SELECT harness FROM sessions WHERE id=?`, session).Scan(&harness)
+	return err == nil && protocol.IsOwner(harness)
 }
 
 // stoodDown reads why a session was stood down and who took over its work.

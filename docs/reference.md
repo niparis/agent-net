@@ -3278,12 +3278,13 @@ another session sends to it on purpose (see below).
   names a new merger or clears the merger, or a `lead_set` that moves the lead
   session. The gateway records the new holder in `sessions.stood_down_for`.
 
-A request sent on purpose to a session the owner or the CTO stopped wakes it,
+A request from the owner or the CTO to a session they stopped wakes it,
 the way a resume does, and stays addressed to it. It is not moved. This is your
 message from the TUI (you can write to an offline Claude, Codex or OpenCode
-session) and a request from another session. The wake lifts the stop, and the
-normal wake rules apply from then on. It does not wake an archived session or
-one whose role moved. A message that already waits when the stop is recorded
+session) and a request from the CTO session. A request from any other session
+does not wake it: a peer cannot bring back a stopped session, so that request
+is moved as below. The wake lifts the stop, and the normal wake rules apply
+from then on. It does not wake an archived session or one whose role moved. A message that already waits when the stop is recorded
 does not wake the session. It moves on as below. A stopped OpenCode session
 stays stopped when the daemon compacts it or its plugin says hello again: only
 a request, Enter, resume or your own prompt brings it back.

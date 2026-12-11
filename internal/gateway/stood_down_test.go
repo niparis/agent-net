@@ -30,11 +30,16 @@ func markStopped(t *testing.T, g *Gateway, node, session string) {
 	}
 }
 
-// sendTyped sends a message of the given type from the probe's sender and
-// dispatches it. It reports whether dispatch started a wake.
+// sendTyped sends a message of the given type from the probe's peer session
+// and dispatches it. It reports whether dispatch started a wake.
 func (p *wakeProbe) sendTyped(t *testing.T, to, typ string) (protocol.Message, bool) {
 	t.Helper()
-	m, _, err := p.s.StoreMessage(protocol.MsgSend{Sender: p.from, Recipient: to, Type: typ, Body: "hi", IdempotencyKey: "typed-" + typ + "-" + to})
+	return p.sendTypedFrom(t, p.from, to, typ)
+}
+
+func (p *wakeProbe) sendTypedFrom(t *testing.T, from, to, typ string) (protocol.Message, bool) {
+	t.Helper()
+	m, _, err := p.s.StoreMessage(protocol.MsgSend{Sender: from, Recipient: to, Type: typ, Body: "hi", IdempotencyKey: "typed-" + typ + "-" + from + "-" + to})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,25 +74,62 @@ func TestStoppedSessionIsNotWokenByANotificationUntilStartedAgain(t *testing.T) 
 	p.expectWake(t, id)
 }
 
-// A request sent on purpose to a stopped session wakes it, the way a resume
-// does. The message stays addressed to that session: it is not moved to the
-// lead. This is the owner's ping from the TUI, or a peer's request.
-func TestRequestToAStoppedSessionWakesIt(t *testing.T) {
-	for _, harness := range []string{"opencode", "claude"} {
-		t.Run(harness, func(t *testing.T) {
-			p := newWakeProbe(t)
-			id := p.offline(t, harness, protocol.ModeBackground, protocol.AutonomyOff)
-			markStopped(t, p.g, p.node, id)
+// A request from the owner or the CTO to a stopped session wakes it, the way a
+// resume does. The message stays addressed to that session: it is not moved to
+// the lead. This is the owner's ping from the TUI.
+func TestOwnerOrCTORequestToAStoppedSessionWakesIt(t *testing.T) {
+	senders := map[string]func(*testing.T, *wakeProbe) string{
+		"owner": func(t *testing.T, p *wakeProbe) string {
+			id, err := p.s.UpsertSession(p.node, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		},
+		"cto": func(t *testing.T, p *wakeProbe) string {
+			id, err := p.s.RegisterCTOSession(p.node)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		},
+	}
+	for who, sender := range senders {
+		for _, harness := range []string{"opencode", "claude"} {
+			t.Run(who+"/"+harness, func(t *testing.T) {
+				p := newWakeProbe(t)
+				id := p.offline(t, harness, protocol.ModeBackground, protocol.AutonomyOff)
+				from := sender(t, p)
+				markStopped(t, p.g, p.node, id)
 
-			m, started := p.sendTyped(t, id, protocol.TypeRequest)
-			if !started {
-				t.Fatal("a request did not wake the stopped session")
-			}
-			p.expectWake(t, id)
-			if got, _, _ := p.s.Message(m.ID); got.To != id {
-				t.Fatalf("the request moved to %s, want it kept for %s", got.To, id)
-			}
-		})
+				m, started := p.sendTypedFrom(t, from, id, protocol.TypeRequest)
+				if !started {
+					t.Fatalf("a request from the %s did not wake the stopped session", who)
+				}
+				p.expectWake(t, id)
+				if got, _, _ := p.s.Message(m.ID); got.To != id {
+					t.Fatalf("the request moved to %s, want it kept for %s", got.To, id)
+				}
+			})
+		}
+	}
+}
+
+// A peer's request does not bring back a session the owner or the CTO
+// stopped: the stopped sessions keep coming back otherwise. It takes the path of
+// any message to a stopped session: it moves on, or waits.
+func TestPeerRequestToAStoppedSessionDoesNotWakeIt(t *testing.T) {
+	p := newWakeProbe(t)
+	id := p.offline(t, "opencode", protocol.ModeBackground, protocol.AutonomyOff)
+	markStopped(t, p.g, p.node, id)
+
+	m, started := p.sendTyped(t, id, protocol.TypeRequest)
+	if started || wasWoken(t, p.s, id) {
+		t.Fatal("a peer's request woke a session the owner stopped")
+	}
+	p.expectNoWake(t)
+	if p.g.store.wakesStopped(m) {
+		t.Fatal("wakesStopped is true for a peer's request")
 	}
 }
 
