@@ -335,6 +335,7 @@ func (d *Daemon) localEnterBase(ctx context.Context, q protocol.EnterRequest, vi
 			if _, err := d.call(ctx, "session.remove", protocol.SessionRemove{SessionID: q.SessionID, Reopen: true}); err != nil {
 				return err
 			}
+			d.liftOpenCodeStop("opencode", info.NativeID)
 			if ls := d.sessionByID(q.SessionID); ls != nil {
 				d.pushSession(ls)
 			}

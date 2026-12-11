@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS cto_proposal_carry (id INTEGER PRIMARY KEY, tool TEXT
 CREATE TABLE IF NOT EXISTS session_activity (harness TEXT NOT NULL, native_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
 CREATE TABLE IF NOT EXISTS session_announced (harness TEXT NOT NULL, native_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
 CREATE TABLE IF NOT EXISTS charter_sent (session_id TEXT PRIMARY KEY, hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS session_owner_stopped (harness TEXT NOT NULL, native_id TEXT NOT NULL, at_ms INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
 CREATE TABLE IF NOT EXISTS cleanup_worktrees (
  worker_id TEXT PRIMARY KEY, project TEXT NOT NULL, path TEXT NOT NULL,
  branch TEXT NOT NULL, ended_at INTEGER NOT NULL, harness TEXT NOT NULL DEFAULT '');
@@ -524,6 +525,31 @@ func (s *state) saveSessionActivity(harness, native string, at time.Time) error 
 	_, err := s.db.Exec(`INSERT INTO session_activity (harness, native_id, at) VALUES (?,?,?)
 		ON CONFLICT (harness, native_id) DO UPDATE SET at=MAX(session_activity.at, excluded.at)`,
 		harness, native, at.UnixNano())
+	return err
+}
+
+// saveOwnerStopped records that the owner stopped a session whose conversation
+// stays loaded in a shared server. at is in Unix milliseconds, the clock the
+// OpenCode plugin uses for the last turn.
+func (s *state) saveOwnerStopped(harness, native string, at int64) error {
+	_, err := s.db.Exec(`INSERT INTO session_owner_stopped (harness, native_id, at_ms) VALUES (?,?,?)
+		ON CONFLICT (harness, native_id) DO UPDATE SET at_ms=excluded.at_ms`, harness, native, at)
+	return err
+}
+
+// ownerStoppedAt is when the owner stopped the session, or false for a session
+// the owner did not stop (or used again since).
+func (s *state) ownerStoppedAt(harness, native string) (int64, bool, error) {
+	var at int64
+	err := s.db.QueryRow(`SELECT at_ms FROM session_owner_stopped WHERE harness=? AND native_id=?`, harness, native).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return at, err == nil, err
+}
+
+func (s *state) clearOwnerStopped(harness, native string) error {
+	_, err := s.db.Exec(`DELETE FROM session_owner_stopped WHERE harness=? AND native_id=?`, harness, native)
 	return err
 }
 
