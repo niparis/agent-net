@@ -83,6 +83,9 @@ func TestMergerStartStopByCTO(t *testing.T) {
 			if got := env["GOCACHE"]; got != target.d.workerGoCacheDir() {
 				t.Fatalf("merger GOCACHE = %v, want %s", got, target.d.workerGoCacheDir())
 			}
+			if got, want := env["CARGO_TARGET_DIR"], target.d.mergerTargetDir(started.Path); got == nil || got != want {
+				t.Fatalf("merger CARGO_TARGET_DIR = %v, want %s", got, want)
+			}
 			if started.EnterPlan != nil {
 				t.Fatalf("merger opened a view: %+v", started.EnterPlan)
 			}

@@ -132,7 +132,10 @@ func (d *Daemon) codexOwnerRolePolicy(ctx context.Context, r protocol.StartedSes
 		var roots []string
 		if r.Type == "merger" {
 			roots = append(workerGitRoots(ctx, r.Path), d.workerGoCacheDir(), d.workerSandboxGoTmpDir())
-			config["shell_environment_policy"] = map[string]any{"set": map[string]string{"GOCACHE": d.workerGoCacheDir()}}
+			if target := d.mergerTargetDir(r.Path); target != "" {
+				roots = append(roots, target)
+			}
+			config["shell_environment_policy"] = map[string]any{"set": d.mergerEnv(r.Path)}
 		}
 		sandbox := writeSandbox(roots, true)
 		params["sandbox"] = sandbox.mode

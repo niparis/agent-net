@@ -488,6 +488,7 @@ func (d *Daemon) checkDiskWarning(ctx context.Context, now time.Time) error {
 		// Free space at once, not only at the next hourly cleanup.
 		settings := d.workerSettings("")
 		d.trimCache(settings.CacheMaxAge, settings.CacheMaxBytes, settings.CacheLowBytes)
+		d.trimMergerTargets(settings.CacheMaxBytes, settings.CacheLowBytes)
 		wasActive := active
 		workerDir := d.workerGoCacheDir()
 		ownerDir := ownerGoBuildCacheDir(d.cfg.HomeDir)
@@ -528,12 +529,13 @@ func (d *Daemon) cleanWorkerCachesAndDisk(ctx context.Context, now time.Time) ui
 	snap := d.SettingsSnapshot()
 	settings := d.workerSettingsWith(snap, "")
 	cacheFreed := d.trimCache(settings.CacheMaxAge, settings.CacheMaxBytes, settings.CacheLowBytes)
+	targetFreed := d.trimMergerTargets(settings.CacheMaxBytes, settings.CacheLowBytes)
 	tmpFreed := d.cleanWorkerGoTmp(now, settings.TmpMaxAge)
 	stateFreed := d.cleanEndedWorkerState(now)
-	totalFreed := cacheFreed.total() + tmpFreed + stateFreed
+	totalFreed := cacheFreed.total() + targetFreed + tmpFreed + stateFreed
 	if d.log != nil {
-		d.Logf("cache cleanup: cache %d bytes freed, tmp %d bytes freed, state %d bytes freed, total %d bytes freed",
-			cacheFreed.total(), tmpFreed, stateFreed, totalFreed)
+		d.Logf("cache cleanup: cache %d bytes freed, merger targets %d bytes freed, tmp %d bytes freed, state %d bytes freed, total %d bytes freed",
+			cacheFreed.total(), targetFreed, tmpFreed, stateFreed, totalFreed)
 	}
 	_ = d.checkDiskWarning(ctx, now)
 	return totalFreed
