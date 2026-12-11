@@ -334,6 +334,7 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 		MCPChoice:     mcpChoice,
 		Requester:     requester,
 		AgentID:       p.AgentID,
+		StartName:     strings.TrimSpace(p.Name),
 		Background:    p.CTOProposal && p.Harness == "claude",
 		ID:            startRef,
 		LimitReserved: reserved,
@@ -861,6 +862,7 @@ func (d *Daemon) launchOwnerClaude(r protocol.StartedSession, bin string, spec c
 			d.noteRequestedModel("claude", sf.SessionID, r.Model)
 		}
 		if err == nil {
+			d.applyStartName(cctx, &r)
 			err = d.checkStartAgent(cctx, r)
 		}
 		if err == nil && r.Type == "merger" {
@@ -1019,6 +1021,21 @@ func (d *Daemon) startAgentStatus(ctx context.Context, ref string) (protocol.Sta
 		err = json.Unmarshal(raw, &status)
 	}
 	return status, err
+}
+
+// applyStartName gives a registered new session the name the start asked for.
+// It is the same call as session_rename, so the name is fixed as an owner name
+// (decision 0033). The session is already running when this happens, so a
+// refused name, for example one another live session has, is reported in
+// NameError and never fails the start or moves the session off its Agent.
+func (d *Daemon) applyStartName(ctx context.Context, r *protocol.StartedSession) {
+	if r.StartName == "" || r.SessionID == "" {
+		return
+	}
+	if _, err := d.renameSession(ctx, protocol.SessionRenameRequest{SessionID: r.SessionID, Name: r.StartName}); err != nil {
+		r.NameError = err.Error()
+		d.Logf("session start %s: name %q refused: %v", r.ID, r.StartName, err)
+	}
 }
 
 func (d *Daemon) checkStartAgent(ctx context.Context, r protocol.StartedSession) error {

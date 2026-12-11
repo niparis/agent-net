@@ -112,6 +112,7 @@ func (d *Daemon) prepareOwnerCodexThread(ctx context.Context, r protocol.Started
 		r.SessionID = d.SessionID("codex", r.NativeID)
 		if r.SessionID != "" {
 			d.noteRequestedModel("codex", r.NativeID, r.Model)
+			d.applyStartName(ctx, &r)
 			return r, d.checkStartAgent(ctx, r)
 		}
 		select {
