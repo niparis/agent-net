@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -1031,5 +1032,31 @@ func TestSessionResumeAgyFailureNamesTheMissingStep(t *testing.T) {
 	r := rg.resume(t)
 	if r.Status != "failed" || !strings.Contains(r.Error, "no agy process that runs this conversation was found") {
 		t.Fatalf("the failure does not name the missing step: %+v", r)
+	}
+}
+
+// setAgyParent gives the conversation a parent in agy's summaries database, as
+// agy does for a subagent.
+func setAgyParent(t *testing.T, d *Daemon, conv, parent string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", d.adapters["agy"].(*agyAdapter).summaries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO conversation_summaries(conversation_id,title,parent_conversation_id) VALUES (?,?,?)`, conv, "lead", parent); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// agy can record the conversation of the owner's own session with a parent. The
+// resume names that conversation, so the parent must not hide it.
+func TestSessionResumeAgyRegistersAConversationThatHasAParent(t *testing.T) {
+	rg := newResumedAgyRig(t, scaled(8*time.Second))
+	setAgyParent(t, rg.n.d, rg.native, "70a54824-61fd-455c-9e55-fbf2d293949b")
+	rg.paneRuns(t, rg.runAgy(t, rg.repo))
+	r := rg.resume(t)
+	if r.Status != "started" || r.SessionID != rg.id {
+		t.Fatalf("the resume did not register the session: %+v", r)
 	}
 }

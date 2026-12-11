@@ -295,6 +295,13 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 		// the pane carries.
 		d.registerAgyStart(r.ID, r.Path)
 	}
+	// The resume names the conversation, so a parent in agy's summaries does not
+	// make it a subagent while the start waits for it. It is held before the
+	// pane opens, so no hook of the new process comes first.
+	release := func() {}
+	if resume != "" {
+		release = d.holdAgyResume(resume)
+	}
 	plan := protocol.EnterPlan{Argv: args, Dir: r.Path, Host: r.Hostname}
 	if resume == "" {
 		// The hook of this pane claims the start by this variable.
@@ -302,6 +309,7 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 	}
 	opened := d.viewPlan(viewKey, r.Project, true, plan)
 	if !opened.OpenedHerdr {
+		release()
 		d.forgetAgyStart(r.ID)
 		d.forgetAgySettings(settingsName)
 		return protocol.StartedSession{}, fmt.Errorf("cannot start Antigravity in herdr on %s: %s", d.hostName(), opened.Note)
@@ -322,6 +330,7 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 	d.wg.Add(1)
 	go func(r protocol.StartedSession) {
 		defer d.wg.Done()
+		defer release()
 		if resume == "" {
 			defer d.forgetAgyStart(r.ID)
 		}

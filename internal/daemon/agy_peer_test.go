@@ -1071,3 +1071,28 @@ func TestAgyMarkReplacesNamesTheConversationItTookOver(t *testing.T) {
 		t.Fatalf("a conversation that took nothing over replaces %q", current[1].Replaces)
 	}
 }
+
+// A conversation the daemon registered stays a main session if agy later
+// records a parent for it. A conversation with a parent that nothing
+// registered is a subagent (TestAgyPeerDiscoveryAndHooks).
+func TestAgyPeerKeepsARegisteredSessionThatGainsAParent(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.AgySummaries = fakeAgySummaries(t) }})
+	cwd := t.TempDir()
+	cmd := fakeInteractiveAgy(t, cwd, nil)
+	a := n.d.adapters["agy"].(*agyAdapter)
+	raw, _ := json.Marshal(map[string]any{"conversationId": "lead", "event": "SessionStart", "workspacePaths": []string{cwd}})
+	if _, err := n.d.antigravityHook(raw, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	a.refresh()
+	if !a.has("lead", cmd.Process.Pid) {
+		t.Fatal("the lead was not registered")
+	}
+	setAgyParent(t, n.d, "lead", "other")
+	a.refresh()
+	if !a.has("lead", cmd.Process.Pid) {
+		t.Fatal("a parent in agy's summaries dropped a registered session")
+	}
+}

@@ -443,6 +443,7 @@ type Daemon struct {
 	settingsMu          sync.Mutex
 	settingsSnapshot    atomic.Pointer[settings.Snapshot]
 	agyEvents           map[string]antigravityEvent // guarded by mu
+	agyResumes          map[string]int              // native ID -> resumes of it in progress, guarded by mu
 	agyStarts           map[string]*agyStartWait    // start ID -> the pane waiting for its conversation, guarded by mu
 	ctoGraph            ctoGraphWindow
 	operatorReads       operatorReadCache

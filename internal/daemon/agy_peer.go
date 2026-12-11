@@ -153,10 +153,39 @@ func (d *Daemon) agyEventSkip(id string, e antigravityEvent, parent string) (cwd
 	switch {
 	case d.agyWorkerConversation(id) || d.workerForPeer(e.PID) != nil:
 		return "", "it belongs to a worker"
-	case parent != "":
+	case parent != "" && !d.agyOwnerConversation(id):
 		return "", "it is a subagent conversation of " + parent
 	}
 	return cwd, ""
+}
+
+// agyOwnerConversation says whether agent-net already treats the conversation
+// as a main session: a resume names it, or the daemon registered it. agy can
+// record the owner's own conversation with a parent, for example after it was
+// opened from another conversation, so the parent alone must not demote it. A
+// subagent is neither: no resume names it and nothing registers it first.
+func (d *Daemon) agyOwnerConversation(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.agyResumes[id] > 0 || d.sessions[key("agy", id)] != nil
+}
+
+// holdAgyResume marks a conversation as resumed by agent-net until the returned
+// function runs.
+func (d *Daemon) holdAgyResume(id string) func() {
+	d.mu.Lock()
+	if d.agyResumes == nil {
+		d.agyResumes = map[string]int{}
+	}
+	d.agyResumes[id]++
+	d.mu.Unlock()
+	return func() {
+		d.mu.Lock()
+		if d.agyResumes[id]--; d.agyResumes[id] <= 0 {
+			delete(d.agyResumes, id)
+		}
+		d.mu.Unlock()
+	}
 }
 
 func agyProcess(pid int) bool {
