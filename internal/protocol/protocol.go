@@ -233,6 +233,11 @@ type SessionInfo struct {
 	// LimitedUntil.
 	TurnError   string `json:"turn_error,omitempty"`
 	TurnErrorAt int64  `json:"turn_error_at,omitempty"`
+	// Replaces is the native ID of the conversation of the same harness on the
+	// same machine that this one took over (agy's /new in a running pane). The
+	// gateway reads it only when it first sees this conversation: the new
+	// session starts in the Agent of the one it replaces, not in a default.
+	Replaces string `json:"replaces,omitempty"`
 }
 
 // StatusDormant is the status of a session that is reachable but has had no

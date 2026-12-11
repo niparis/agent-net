@@ -138,7 +138,11 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 			return false, "", err
 		}
 		var repaired int64
-		if oldAgent != "" && newAgent != oldAgent {
+		keep, err := keepsLeadAgentQ(tx, oldAgent, newSessionID)
+		if err != nil {
+			return false, "", err
+		}
+		if oldAgent != "" && newAgent != oldAgent && !keep {
 			if _, err = tx.Exec(`UPDATE sessions SET agent_id=? WHERE id=?`, oldAgent, newSessionID); err != nil {
 				return false, "", err
 			}
@@ -239,12 +243,23 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	now := s.now().UnixNano()
 
 	// The lasting binding moves before worker_starts so queued starts inherit
-	// the new session's updated agent_id.
+	// the new session's updated agent_id. One new conversation can take over
+	// several old ones (the lead and a member /new left behind), moved in no
+	// fixed order, so the Agent of a member never replaces the lead Agent a
+	// session already holds the seat of.
+	keepAgent, err := keepsLeadAgentQ(tx, oldAgent, newSessionID)
+	if err != nil {
+		return false, "", err
+	}
+	agentStep, binding := `agent_id=COALESCE(NULLIF((SELECT agent_id FROM sessions WHERE id=?),''),agent_id), `, []any{sessionID, sessionID, newSessionID}
+	if keepAgent {
+		agentStep, binding = ``, []any{sessionID, newSessionID}
+	}
 	steps := []struct {
 		query string
 		args  []any
 	}{
-		{`UPDATE sessions SET agent_id=COALESCE(NULLIF((SELECT agent_id FROM sessions WHERE id=?),''),agent_id), repo_id=COALESCE((SELECT repo_id FROM sessions WHERE id=?),repo_id) WHERE id=?`, []any{sessionID, sessionID, newSessionID}},
+		{`UPDATE sessions SET ` + agentStep + `repo_id=COALESCE((SELECT repo_id FROM sessions WHERE id=?),repo_id) WHERE id=?`, binding},
 		{`UPDATE agents SET lead_session=? WHERE lead_session=?`, []any{newSessionID, sessionID}},
 		{`UPDATE gateway_state SET value=? WHERE key='chief_session' AND value=?`, []any{newSessionID, sessionID}},
 		// A merger place follows the conversation, unless the new record is
@@ -418,4 +433,21 @@ func automaticNameParts(name string) (base string, n int) {
 		}
 	}
 	return name, 0
+}
+
+// keepsLeadAgentQ says whether a replacer keeps its own Agent and does not
+// take the one of the session it replaces: it holds the lead seat of an Agent,
+// and the old session's Agent leads nothing, so taking that Agent would turn
+// the lead into a member and leave the Repo without a live lead.
+func keepsLeadAgentQ(q askDB, oldAgent, newSession string) (bool, error) {
+	if oldAgent == "" {
+		return false, nil
+	}
+	leads, err := agentLeadsAnythingQ(q, oldAgent)
+	if err != nil || leads {
+		return false, err
+	}
+	var seat bool
+	err = q.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE lead_session=?)`, newSession).Scan(&seat)
+	return seat, err
 }

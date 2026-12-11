@@ -120,3 +120,132 @@ func parentOf(t *testing.T, s *Store, session string) string {
 	}
 	return a.Parent
 }
+
+// A conversation that says which one it took over is born in that session's
+// Agent. It never passes through the member Agent, so no "<repo>-agent" is
+// made for it, and the lead seat and the members' parent follow it as soon as
+// it registers, before any replace call can fail or be late.
+func TestReplacingRegistrationTakesTheLeadAgentAtOnce(t *testing.T) {
+	t.Parallel()
+	r, lead, video := uadd3Rig(t)
+	if err := r.s.SetSessionOffline(r.node, lead); err != nil {
+		t.Fatal(err)
+	}
+	fresh := r.register("uadd3-new", protocol.SessionInfo{Harness: "agy", NativeID: "uadd3-new", Status: "idle", Replaces: "uadd3-lead",
+		Repo: protocol.RepoInfo{Root: "/w/uadd3", Project: "uadd3"}})
+	if got := r.agentOf(fresh); got != "uadd3" {
+		t.Fatalf("the replacing session holds %q, want the lead Agent uadd3", got)
+	}
+	if got := agentLeadSession(t, r.s, "uadd3"); got != fresh {
+		t.Fatalf("agents.lead_session = %q, want the new session %q", got, fresh)
+	}
+	if got := parentOf(t, r.s, video); got != fresh {
+		t.Fatalf("the AOD Video session reports under %q, want the new lead %q", got, fresh)
+	}
+	// uadd3-agent is the member Agent the video session got when it registered
+	// under the live lead; the replacer must not have changed who is in it.
+	if got := r.agentOf(video); got != "uadd3-agent" {
+		t.Fatalf("the member holds %q, want uadd3-agent", got)
+	}
+}
+
+// A replacer of a member session stays in that member's Agent, and one that
+// names a conversation the gateway does not know falls back to the default.
+func TestReplacingRegistrationKeepsAMemberAgentAndIgnoresUnknown(t *testing.T) {
+	t.Parallel()
+	r, lead, _ := uadd3Rig(t)
+	r.register("uadd3-member", protocol.SessionInfo{Harness: "agy", NativeID: "uadd3-member", Status: "idle",
+		Repo: protocol.RepoInfo{Root: "/w/uadd3", Project: "uadd3"}})
+	copyOfMember := r.register("uadd3-copy", protocol.SessionInfo{Harness: "agy", NativeID: "uadd3-copy", Status: "idle", Replaces: "uadd3-member",
+		Repo: protocol.RepoInfo{Root: "/w/uadd3", Project: "uadd3"}})
+	if got := r.agentOf(copyOfMember); got != "uadd3-agent" {
+		t.Fatalf("the replacer of a member holds %q, want uadd3-agent", got)
+	}
+	stray := r.register("uadd3-stray", protocol.SessionInfo{Harness: "agy", NativeID: "uadd3-stray", Status: "idle", Replaces: "no-such-conversation",
+		Repo: protocol.RepoInfo{Root: "/w/uadd3", Project: "uadd3"}})
+	if got := r.agentOf(stray); got != "uadd3-agent" {
+		t.Fatalf("a session naming an unknown conversation holds %q, want the default uadd3-agent", got)
+	}
+	if got := agentLeadSession(t, r.s, "uadd3"); got != lead {
+		t.Fatalf("agents.lead_session = %q, want the untouched lead %q", got, lead)
+	}
+}
+
+// A resume or wake keeps the session record: agy resumes under the same native
+// ID and Claude Code under a new one that the record follows. The lead keeps
+// its Agent and seat and a member keeps its own Agent.
+func TestResumedLeadAndMemberKeepTheirAgent(t *testing.T) {
+	t.Parallel()
+	r, lead, video := uadd3Rig(t)
+	for _, c := range []struct{ id, old, fresh, agent string }{
+		{lead, "uadd3-lead", "uadd3-lead", "uadd3"},
+		{video, "aod-video", "aod-video-resumed", "uadd3-agent"},
+	} {
+		if err := r.s.SetSessionOffline(r.node, c.id); err != nil {
+			t.Fatal(err)
+		}
+		if c.id == video {
+			if kept, err := r.s.RebindResumedSession(r.node, c.id, c.fresh); err != nil || !kept {
+				t.Fatalf("rebind %s: kept=%v err=%v", c.id, kept, err)
+			}
+		}
+		harness := "agy"
+		if c.id == video {
+			harness = "claude"
+		}
+		if got := r.register(c.fresh, protocol.SessionInfo{Harness: harness, NativeID: c.fresh, Status: "idle",
+			Repo: protocol.RepoInfo{Root: "/w/uadd3", Project: "uadd3"}}); got != c.id {
+			t.Fatalf("the resumed conversation registered as %s, want the kept session %s", got, c.id)
+		}
+		if got := r.agentOf(c.id); got != c.agent {
+			t.Fatalf("session %s holds %q after the resume, want %q", c.id, got, c.agent)
+		}
+	}
+	if got := agentLeadSession(t, r.s, "uadd3"); got != lead {
+		t.Fatalf("agents.lead_session = %q, want the resumed lead %q", got, lead)
+	}
+	if got := parentOf(t, r.s, video); got != lead {
+		t.Fatalf("the member reports under %q, want the lead %q", got, lead)
+	}
+}
+
+// One new agy conversation can take the process of several old ones: the lead
+// and a member that /new left behind. The daemon moves them in no fixed order.
+// Whichever goes last, the new session ends in the lead Agent, because a
+// replace never demotes a session from the lead Agent to a member Agent.
+func TestReplacerOfLeadAndMemberEndsInTheLeadAgentInEitherOrder(t *testing.T) {
+	t.Parallel()
+	for _, leadFirst := range []bool{true, false} {
+		r, lead, video := uadd3Rig(t)
+		stale := r.register("uadd3-stale", protocol.SessionInfo{Harness: "agy", NativeID: "uadd3-stale", Status: "idle",
+			Repo: protocol.RepoInfo{Root: "/w/uadd3", Project: "uadd3"}})
+		if got := r.agentOf(stale); got != "uadd3-agent" {
+			t.Fatalf("the stale session holds %q, want the member Agent", got)
+		}
+		for _, id := range []string{lead, stale} {
+			if err := r.s.SetSessionOffline(r.node, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fresh := r.register("uadd3-new", protocol.SessionInfo{Harness: "agy", NativeID: "uadd3-new", Status: "idle",
+			Repo: protocol.RepoInfo{Root: "/w/uadd3", Project: "uadd3"}})
+		order := []string{stale, lead}
+		if leadFirst {
+			order = []string{lead, stale}
+		}
+		for _, old := range order {
+			if _, err := r.s.ReplaceSession(r.node, old, fresh); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := r.agentOf(fresh); got != "uadd3" {
+			t.Fatalf("leadFirst=%v: the new session holds %q, want the lead Agent uadd3", leadFirst, got)
+		}
+		if got := agentLeadSession(t, r.s, "uadd3"); got != fresh {
+			t.Fatalf("leadFirst=%v: agents.lead_session = %q, want %q", leadFirst, got, fresh)
+		}
+		if got := parentOf(t, r.s, video); got != fresh {
+			t.Fatalf("leadFirst=%v: the member reports under %q, want %q", leadFirst, got, fresh)
+		}
+	}
+}

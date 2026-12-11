@@ -728,6 +728,17 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 	if err != nil {
 		return "", false, err
 	}
+	if !known && in.Worker == nil && in.Replaces != "" && in.Harness != "cto" && !protocol.IsOwner(in.Harness) {
+		// A conversation that took over another one is born in that one's
+		// Agent. Without this it takes a default first, and while the old lead
+		// is only offline the default is the member Agent, which a Repo with
+		// none gets made on the spot.
+		if _, err = q.Exec(`UPDATE sessions SET agent_id=(SELECT p.agent_id FROM sessions p
+			WHERE p.node_id=? AND p.harness=? AND p.native_id=? AND p.id<>sessions.id AND p.worker='' AND p.replaced_by='' AND p.agent_id<>'')
+			WHERE id=? AND agent_id IS NULL`, nodeID, in.Harness, in.Replaces, id); err != nil {
+			return "", false, err
+		}
+	}
 	if in.Worker == nil && in.Harness != "cto" && !protocol.IsOwner(in.Harness) {
 		if err = s.assignDefaultSessionAgentsQ(q, `id=?`, id); err != nil {
 			return "", false, err

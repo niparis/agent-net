@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -1049,5 +1050,24 @@ func TestAgyPeerDeliveryHookWaitsForReplyWrite(t *testing.T) {
 		if state := recordState(n.d, id); state != want {
 			t.Fatalf("after reply write = %q, want %q", state, want)
 		}
+	}
+}
+
+// A conversation that took the process of another one tells the gateway which,
+// so it registers in that session's Agent. When several took the same pane in
+// turn, the newest of them is the one it follows.
+func TestAgyMarkReplacesNamesTheConversationItTookOver(t *testing.T) {
+	at := time.Unix(1000, 0)
+	events := map[string]antigravityEvent{
+		"first":  {Time: at},
+		"second": {Time: at.Add(time.Minute)},
+	}
+	current := []protocol.SessionInfo{{NativeID: "third"}, {NativeID: "other"}}
+	agyMarkReplaces(current, map[string]string{"first": "third", "second": "third"}, events)
+	if current[0].Replaces != "second" {
+		t.Fatalf("the new conversation replaces %q, want the newest earlier one, second", current[0].Replaces)
+	}
+	if current[1].Replaces != "" {
+		t.Fatalf("a conversation that took nothing over replaces %q", current[1].Replaces)
 	}
 }
