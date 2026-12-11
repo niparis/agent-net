@@ -6,8 +6,8 @@
  4 sessions · 1 busy                                                                                   view: active  (v)
 ▸ ★ lead             Mac          uadd3     claude · opus-5-5        busy       ?     ? steer the campaign
   ├─ member          Mac          uadd3     claude · opus-5-5        idle       ?     ? own the campaign crate
-  │  └─ ⚙ run 1      Mac          uadd3     opencode · haiku-4-5     idle       ?     ? scaffold the campaign crate
-  └─ ◐ bg            Mac          uadd3     claude · opus-5-5        idle       ?     ? read the map
+  ├─ ◐ bg            Mac          uadd3     claude · opus-5-5        idle       ?     ? read the map
+  └─ ⚙ run 1         Mac          uadd3     opencode · haiku-4-5     idle       ?     ? scaffold the campaign crate
 
 
 

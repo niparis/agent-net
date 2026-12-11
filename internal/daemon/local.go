@@ -820,7 +820,11 @@ func (lc *localConn) hello(raw json.RawMessage) (any, error) {
 		}
 		repo, noProject := d.sessionRepo(p.Cwd, true)
 		token, _ := procToken(pid)
-		ls := &localSession{stopToken: token, conn: lc, contextTokens: p.ContextTokens, contextLimit: p.ContextLimit, info: protocol.SessionInfo{
+		reportedMode := p.Mode
+		if winfo == nil {
+			p.Mode = d.herdrHostedPluginMode(pid, reportedMode)
+		}
+		ls := &localSession{stopToken: token, reportedMode: reportedMode, conn: lc, contextTokens: p.ContextTokens, contextLimit: p.ContextLimit, info: protocol.SessionInfo{
 			OpenCodeActivity: p.OpenCodeActivity, Harness: p.Client, NativeID: p.NativeID, PID: pid, Cwd: p.Cwd, Name: title,
 			Status: status, Delivery: "plugin", Repo: repo, NoProject: noProject,
 			Mode: p.Mode, Model: protocol.CleanModel(p.Model), Worker: winfo}}
@@ -1294,7 +1298,21 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		}
 		d.mu.Lock()
 		statusSession := ls.sessionID
+		statusPID, reportedMode, isWorker := ls.info.PID, ls.reportedMode, ls.info.Worker != nil
+		if reportedMode == "" {
+			reportedMode = ls.info.Mode // a session that did not come from this hello
+		}
 		d.mu.Unlock()
+		if p.Mode != nil {
+			reportedMode = *p.Mode
+		}
+		// A session in agent-net's own herdr shows the herdr window, not what
+		// its plugin says. The answer is read here, outside the lock, at the
+		// moment the plugin reports: no poll watches a plugin session.
+		hostedMode := reportedMode
+		if !isWorker && (p.Status != "" || p.Mode != nil) {
+			hostedMode = d.herdrHostedPluginMode(statusPID, reportedMode)
+		}
 		if p.Status == "idle" && d.openCodeTurnIdle(statusSession) {
 			p.Status = "busy"
 		} else if p.Status == "busy" {
@@ -1332,8 +1350,9 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 				}
 			}
 		}
-		if p.Mode != nil && ls.info.Worker == nil { // a worker is always background
-			ls.info.Mode = *p.Mode
+		if (p.Mode != nil || p.Status != "") && ls.info.Worker == nil { // a worker is always background
+			ls.reportedMode = reportedMode
+			ls.info.Mode = hostedMode
 		}
 		if p.Model != nil {
 			ls.info.Model = protocol.CleanModel(*p.Model)

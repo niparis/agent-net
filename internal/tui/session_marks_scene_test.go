@@ -50,7 +50,7 @@ func sessionMarksFixture() Snapshot {
 		}),
 		agent(workerID, "n_mac", "Mac", "opencode", "run 1", func(a *protocol.AgentView) {
 			a.Mode, a.Status, a.Model = protocol.ModeBackground, "idle", "anthropic/claude-haiku-4-5"
-			a.Parent = memberID
+			a.Parent = leadID
 			a.Cwd, a.Repo = "/Users/n/code/uadd3.worktrees/campaign/w1", repo
 			a.Worker = &protocol.WorkerInfo{ID: "w_b4", Owner: memberID, Project: "uadd3",
 				StartedAt: t0.Add(-3 * time.Minute).Unix(), Task: "scaffold the campaign crate"}
