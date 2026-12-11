@@ -912,3 +912,124 @@ done
 		t.Fatalf("the pane left its environment file behind: %v", err)
 	}
 }
+
+// resumedAgyRig is an offline agy session on a node whose resume opens a fake
+// herdr pane. It sets StartTimeout to timeout.
+type resumedAgyRig struct {
+	n      *workerNode
+	log    string
+	repo   string
+	native string
+	id     string
+}
+
+func newResumedAgyRig(t *testing.T, timeout time.Duration) *resumedAgyRig {
+	t.Helper()
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	set := shortSet
+	set.StartTimeout = timeout
+	n := startWorkerNode(t, g, set, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	native := "11111111-2222-4333-8444-555555555555"
+	id, err := g.gw.Store().UpsertSession(n.d.cfg.NodeID, protocol.SessionInfo{Harness: "agy", NativeID: native, Cwd: repo, Name: "shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.gw.Store().SetSessionOffline(n.d.cfg.NodeID, id); err != nil {
+		t.Fatal(err)
+	}
+	return &resumedAgyRig{n: n, log: log, repo: repo, native: native, id: id}
+}
+
+// runAgy starts a fake agy in dir whose command line names the conversation, as
+// the one agent-net typed into the pane.
+func (rg *resumedAgyRig) runAgy(t *testing.T, dir string) int {
+	t.Helper()
+	pid := fakeInteractiveAgy(t, dir, nil).Process.Pid
+	realArgs := processArgs
+	processArgs = func(p int) []string {
+		if p == pid {
+			return []string{"agy", "--settings", "/x/settings.json", "--conversation", rg.native}
+		}
+		return realArgs(p)
+	}
+	t.Cleanup(func() { processArgs = realArgs })
+	return pid
+}
+
+// paneRuns makes the fake herdr list pid as the foreground process of every
+// pane.
+func (rg *resumedAgyRig) paneRuns(t *testing.T, pid int) {
+	t.Helper()
+	info := fmt.Sprintf(`{"result":{"process_info":{"shell_pid":11,"foreground_processes":[{"pid":%d}]}}}`, pid)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(rg.log), "info"), []byte(info), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// resume resumes the session and waits until the start has ended.
+func (rg *resumedAgyRig) resume(t *testing.T) sessionStartTestResult {
+	t.Helper()
+	var r sessionStartTestResult
+	mustJSON(t, rg.n.cli.mustCall("session_resume", map[string]string{"session_id": rg.id}), &r)
+	eventually(t, "the agy resume ends", func() bool {
+		mustJSON(t, rg.n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
+		return r.Status == "started" || r.Status == "failed"
+	})
+	return r
+}
+
+// agy --conversation sends no hook until the first prompt, so a resume must
+// register the session from the agy process in its own pane. The start reports
+// the session ID, with no hook at all.
+func TestSessionResumeAgyRegistersWithoutAHook(t *testing.T) {
+	rg := newResumedAgyRig(t, scaled(8*time.Second))
+	rg.paneRuns(t, rg.runAgy(t, rg.repo))
+	r := rg.resume(t)
+	if r.Status != "started" || r.SessionID != rg.id {
+		t.Fatalf("the resume did not register the session: %+v", r)
+	}
+}
+
+// herdr lists the processes of the pane's terminal group only. An agy it does
+// not list is still found by its command line.
+func TestSessionResumeAgyFindsAnAgyThatHerdrDoesNotList(t *testing.T) {
+	rg := newResumedAgyRig(t, scaled(8*time.Second))
+	pid := rg.runAgy(t, rg.repo)
+	oldList := processList
+	processList = func() []int { return []int{pid} }
+	t.Cleanup(func() { processList = oldList })
+	r := rg.resume(t)
+	if r.Status != "started" || r.SessionID != rg.id {
+		t.Fatalf("the resume did not register the session: %+v", r)
+	}
+}
+
+// The command line of the pane's agy names the conversation, so that process
+// is the session wherever its folder is.
+func TestSessionResumeAgyRegistersAnAgyInAnotherFolder(t *testing.T) {
+	rg := newResumedAgyRig(t, scaled(8*time.Second))
+	rg.paneRuns(t, rg.runAgy(t, t.TempDir()))
+	r := rg.resume(t)
+	if r.Status != "started" || r.SessionID != rg.id {
+		t.Fatalf("the resume did not register the session: %+v", r)
+	}
+}
+
+// A resume that finds no agy says so, instead of only that its wait ran out.
+func TestSessionResumeAgyFailureNamesTheMissingStep(t *testing.T) {
+	rg := newResumedAgyRig(t, scaled(2*time.Second))
+	oldList := processList
+	processList = func() []int { return nil }
+	t.Cleanup(func() { processList = oldList })
+	r := rg.resume(t)
+	if r.Status != "failed" || !strings.Contains(r.Error, "no agy process that runs this conversation was found") {
+		t.Fatalf("the failure does not name the missing step: %+v", r)
+	}
+}

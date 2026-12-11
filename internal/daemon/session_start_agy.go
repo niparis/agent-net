@@ -437,6 +437,12 @@ func (d *Daemon) bindAgyClaim(ctx context.Context, r *protocol.StartedSession, n
 	return d.agyStartTail(ctx, r)
 }
 
+// agyScanAfter is how many looks in the pane find no agy before a resume also
+// scans the machine's processes for it. herdr lists only the processes of the
+// pane's terminal group, so an agy that herdr does not list would otherwise
+// never register.
+const agyScanAfter = 2
+
 // seedResumedAgy registers a resumed agy as idle. agy --conversation sends no
 // hook until its first prompt (seen on agy 1.5.18), so without this the session
 // would not show, and its messages would wait until the owner typed. The agy
@@ -446,22 +452,33 @@ func (d *Daemon) seedResumedAgy(ctx context.Context, pane herdrOpenedPane, r pro
 	wait := agyResumeCheckFirst
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
-	for {
+	for looks := 0; ; looks++ {
 		d.mu.Lock()
 		old := d.agyEvents[r.NativeID]
 		d.mu.Unlock()
 		if old.Started && agyMainLive(old.PID, old.ProcessStart) {
 			return
 		}
-		if pid := d.agyInPane(pane, r.NativeID); pid != 0 {
+		pid := d.agyInPane(pane, r.NativeID)
+		if pid == 0 && looks >= agyScanAfter {
+			pid = agyByConversation(r.NativeID, r.Path)
+		}
+		if pid != 0 {
 			if start := agyProcessStart(pid); start != "" {
+				// The command line names the conversation, so the process is the
+				// one that runs it wherever it stands now: its own folder counts
+				// as a folder of the conversation.
+				paths := []string{r.Path}
+				if cwd := agyProcessCwd(pid); cwd != "" {
+					paths = append(paths, cwd)
+				}
 				d.mu.Lock()
 				if d.agyEvents == nil {
 					d.agyEvents = make(map[string]antigravityEvent)
 				}
 				// A hook of this process that came meanwhile knows better.
 				if e := d.agyEvents[r.NativeID]; !e.Started || e.PID != pid || e.ProcessStart != start {
-					d.agyEvents[r.NativeID] = antigravityEvent{ConversationID: r.NativeID, WorkspacePaths: []string{r.Path}, Event: "Stop", FullyIdle: true,
+					d.agyEvents[r.NativeID] = antigravityEvent{ConversationID: r.NativeID, WorkspacePaths: paths, Event: "Stop", FullyIdle: true,
 						Time: time.Now(), Started: true, PID: pid, ProcessStart: start}
 				}
 				d.mu.Unlock()
@@ -481,18 +498,35 @@ func (d *Daemon) seedResumedAgy(ctx context.Context, pane herdrOpenedPane, r pro
 	}
 }
 
+// agyArgsConversation says whether args are an agy command line that runs the
+// conversation.
+func agyArgsConversation(args []string, native string) bool {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--conversation" && args[i+1] == native {
+			return true
+		}
+	}
+	return false
+}
+
 // agyInPane is the agy process in the pane that runs agy --conversation native,
 // or 0.
 func (d *Daemon) agyInPane(pane herdrOpenedPane, native string) int {
 	for _, pid := range d.herdrPaneProcesses(pane.bin, pane.socket, pane.pane) {
-		if !agyProcess(pid) {
-			continue
+		if agyProcess(pid) && agyArgsConversation(processArgs(pid), native) {
+			return pid
 		}
-		args := processArgs(pid)
-		for i := 0; i+1 < len(args); i++ {
-			if args[i] == "--conversation" && args[i+1] == native {
-				return pid
-			}
+	}
+	return 0
+}
+
+// agyByConversation is the agy process of this machine that runs
+// --conversation native in dir, or 0. It is the way to a resumed agy whose pane
+// herdr does not show.
+func agyByConversation(native, dir string) int {
+	for _, pid := range processList() {
+		if agyProcess(pid) && agyArgsConversation(processArgs(pid), native) && agyWorkspace(pid, []string{dir}) != "" {
+			return pid
 		}
 	}
 	return 0
@@ -544,7 +578,8 @@ func agyWriterLabel(sender, name, harness string, cto bool) string {
 }
 
 // waitAgySession waits for the daemon to register the discovered conversation
-// and learn its gateway session ID.
+// and learn its gateway session ID. A wait that ends says which step did not
+// happen, so the owner is not left with the bare timeout.
 func (d *Daemon) waitAgySession(ctx context.Context, r *protocol.StartedSession) error {
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
@@ -559,8 +594,34 @@ func (d *Daemon) waitAgySession(ctx context.Context, r *protocol.StartedSession)
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("the daemon did not register the Antigravity session: %w", ctx.Err())
+			return fmt.Errorf("the daemon did not register the Antigravity session (%s): %w", d.agyNotRegisteredWhy(r.NativeID), ctx.Err())
 		case <-ticker.C:
 		}
 	}
+}
+
+// agyNotRegisteredWhy names the step a conversation did not pass on its way to
+// a registered session.
+func (d *Daemon) agyNotRegisteredWhy(native string) string {
+	d.mu.Lock()
+	ls := d.sessions[key("agy", native)]
+	e, known := d.agyEvents[native]
+	d.mu.Unlock()
+	if ls != nil {
+		if text := d.lastUpsertError(ls); text != "" {
+			return "the gateway refused it: " + text
+		}
+		return "the gateway did not answer its report"
+	}
+	if !known {
+		return "no agy process that runs this conversation was found, and no hook named it"
+	}
+	parent := ""
+	if a, ok := d.adapters["agy"].(*agyAdapter); ok {
+		parent = a.summariesData()[native].parent
+	}
+	if _, why := d.agyEventSkip(native, e, parent); why != "" {
+		return why
+	}
+	return "the daemon found its process but has not registered it"
 }
