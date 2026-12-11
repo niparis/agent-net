@@ -12,7 +12,7 @@ The Sessions tree is the org. One function, `LeadOf(session)`, gives every sessi
 
 - **Level 1:** the CTO and the chief of staff.
 - **Level 2:** the lead session of each repo. `LeadOf` is the CTO. A session that is in no repo is also at level 2.
-- **Level 3:** every other session of a repo (members, the merger). `LeadOf` is that repo's lead session. A worker sits under the session that started it.
+- **Level 3:** every other session of a repo (members, the merger). `LeadOf` is that repo's lead session. A worker sits under the session that started it, except that a member's worker sits under the member's repo lead, so workers stay at the bottom and the member stays its caller.
 
 What reads `LeadOf`, and nothing else:
 

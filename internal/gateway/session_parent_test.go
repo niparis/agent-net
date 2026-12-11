@@ -18,6 +18,14 @@ func TestSessionParentRule(t *testing.T) {
 		repoLead: map[string]string{"proj": "proj-lead", "web": "web-lead", "idle": "idle-lead"},
 		cto:      "s_cto",
 		chief:    "s_chief",
+		callers: map[string]placeSession{
+			"s_m1":    {id: "s_m1", agent: "helper", repo: "proj"},
+			"s_proj":  {id: "s_proj", agent: "proj-lead", repo: "proj"},
+			"s_cto":   {id: "s_cto", agent: "cto", root: true},
+			"s_i":     {id: "s_i", agent: "x", repo: "idle"},
+			"s_y":     {id: "s_y"},
+			"s_wcall": {id: "s_wcall", agent: "helper", repo: "proj", worker: "s_m1"},
+		},
 	}
 	for _, c := range []struct {
 		name   string
@@ -25,6 +33,12 @@ func TestSessionParentRule(t *testing.T) {
 		parent string
 	}{
 		{"worker under the session that started it", placeSession{id: "s_w", agent: "helper", repo: "proj", worker: "s_caller"}, "s_caller"},
+		{"a member's worker under the member's lead", placeSession{id: "s_w", agent: "helper", repo: "proj", worker: "s_m1"}, "s_proj"},
+		{"a lead's worker under the lead", placeSession{id: "s_w", agent: "helper", repo: "proj", worker: "s_proj"}, "s_proj"},
+		{"the CTO's worker under the CTO", placeSession{id: "s_w", agent: "helper", repo: "proj", worker: "s_cto"}, "s_cto"},
+		{"a worker of a Repo with no lead stays under its caller", placeSession{id: "s_w", repo: "idle", worker: "s_i"}, "s_i"},
+		{"a worker of a session in no Repo stays under its caller", placeSession{id: "s_w", worker: "s_y"}, "s_y"},
+		{"a worker's worker stays under its caller", placeSession{id: "s_w2", worker: "s_wcall"}, "s_wcall"},
 		{"owner, CTO and bots are roots", placeSession{id: "s_cto", agent: "cto", root: true}, ""},
 		{"the chief session is a root", placeSession{id: "s_chief", agent: "helper", repo: "proj"}, ""},
 		{"a Repo's lead session under the CTO", placeSession{id: "s_proj", agent: "proj-lead", repo: "proj"}, "s_cto"},

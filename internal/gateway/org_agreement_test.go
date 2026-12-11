@@ -78,11 +78,12 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 	stranger := session("stranger", "stranger-repo", "stranger")
 
 	want := map[string]string{
-		r.lead:       r.cto,
-		outsideLead:  r.cto,
-		r.member:     r.lead,
-		merger:       r.lead,
-		worker:       r.member,
+		r.lead:      r.cto,
+		outsideLead: r.cto,
+		r.member:    r.lead,
+		merger:      r.lead,
+		// A member's worker sits under the member's lead, not the member.
+		worker:       r.lead,
 		aod:          r.lead,
 		multiDemo:    r.lead,
 		multiOutside: outsideLead,
@@ -119,7 +120,8 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 				t.Errorf("%s: place text %q", name, text)
 			}
 		case id == worker:
-			if !strings.Contains(text, "Your caller: "+sessionLabel(s.db, lead)+".") {
+			// The caller stays the member that started it.
+			if !strings.Contains(text, "Your caller: "+sessionLabel(s.db, r.member)+".") {
 				t.Errorf("%s: place text %q", name, text)
 			}
 		case lead == r.cto:
