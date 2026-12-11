@@ -729,7 +729,11 @@ func (d *Daemon) executeCTOAction(ctx context.Context, name string, raw json.Raw
 			return nil, err
 		}
 		if name == "merger_stop" {
-			return d.call(ctx, "merger.set", map[string]any{"project": project.Name, "node_id": node, "session_id": "", "configure": true, "by": ctoActor(ctx), "owner_session": d.ownerSessionID()})
+			stopped, err := d.setMerger(ctx, project.Name, node, "", ctoActor(ctx))
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"ok": true, "stopped_session": stopped}, nil
 		}
 		p.Project, p.NodeID, p.Merger, p.CTOProposal = project.Name, node, true, true
 		p.Folder, p.Branch, p.Create = "", "", false

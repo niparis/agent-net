@@ -57,8 +57,8 @@ var ctoConcreteTools = func() map[string]ctoToolDef {
 
 	startFields := map[string]ctoField{"agent_id": s("Lasting Agent; omit for Repo owner. It must exist; create it first with graph_change agent_create."), "name": s("Name of the new session, set as an owner name; omit for the project name."), "project": s("Project."), "path": s("Path."), "node_id": s("Machine."), "harness": harness, "model": model, "folder": en("Folder.", "project", "worktree"), "branch": s("Branch."), "first_message": s("First message."), "create": b("Create."), "trust": b("Trust the folder for Claude Code, or for agy on its command line, then start."), "mcp_servers": en("Approve or disable the .mcp.json servers Claude Code would load in the session folder, then start.", "approve", "disable")}
 	add("session_start", "Start an owner session.", startFields)
-	add("merger_start", "Start the project merger.", map[string]ctoField{"project": s("Project."), "node_id": s("Machine."), "model": model})
-	add("merger_stop", "Stop routing to the project merger.", map[string]ctoField{"project": s("Project."), "node_id": s("Machine.")})
+	add("merger_start", "Start the project merger. A merger the project already has is ended first.", map[string]ctoField{"project": s("Project."), "node_id": s("Machine."), "model": model})
+	add("merger_stop", "End the project merger: stop its session and test run, give its claimed steps back, return test and merge to the caller.", map[string]ctoField{"project": s("Project."), "node_id": s("Machine.")})
 	createFields := map[string]ctoField{}
 	for k, v := range startFields {
 		if k != "project" && k != "create" && k != "trust" {

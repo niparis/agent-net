@@ -145,7 +145,7 @@ func Reference() string {
 	}
 	w("\n")
 	w("Review is required from difficulty `%s` or risk `%s`; evidence independence is %s.\n\n", settingDefault("delivery.pipeline.review.required_from"), settingDefault("delivery.pipeline.review.required_risk"), settingValues("delivery.pipeline.review.independent"))
-	w("`session_change` action `merger_start` starts the project's merger and assigns it the test and merge steps; `merger_stop` returns them to the caller. A release after merge can also be assigned to `@merger` with `delivery_owner_set` step `release`, `after_merge` true.\n\n")
+	w("`session_change` action `merger_start` starts the project's merger and assigns it the test and merge steps; `merger_stop` ends the merger session and its running tests, gives the steps it claimed back to the queue, and returns the steps to the caller. A new `merger_start` ends the old merger the same way, so a project never has two. A release after merge can also be assigned to `@merger` with `delivery_owner_set` step `release`, `after_merge` true.\n\n")
 	w("A deploy step runs only when the deploy rule is not `brief`; with `brief` the caller deploys as briefed. Step reminders wait `%s` and a stuck step is reported after `%s`.\n\n", settingDefault("delivery.step_reminder"), settingDefault("delivery.step_stuck"))
 
 	w("## Edges\n\n")

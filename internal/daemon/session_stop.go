@@ -65,6 +65,10 @@ func (d *Daemon) sessionStopLocal(ctx context.Context, id string) (protocol.Sess
 		// daemon, not the gateway, starts it for a message.
 		return d.stopCTOSession(ctx)
 	}
+	// A suite the session started runs in a process group of its own, so the
+	// stop of the harness would leave it running. End it first, while the
+	// process tree still shows whose it is.
+	d.endTestRunsOf(ctx, id)
 	res, err := d.stopLocalHarness(ctx, id)
 	if err != nil {
 		return res, err
