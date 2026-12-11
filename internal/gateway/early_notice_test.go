@@ -225,7 +225,7 @@ func TestOnlineWaitIsNotAWakeInFlight(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("agent: %v %v", ok, err)
 	}
-	if reason := p.g.waitingReason(a, m); reason != "" {
+	if reason := p.g.waitingReason(a, m, false); reason != "" {
 		t.Fatalf("waitingReason during the online wait = %q, want none", reason)
 	}
 	p.expectNoWake(t)
