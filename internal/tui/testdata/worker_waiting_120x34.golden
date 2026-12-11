@@ -6,7 +6,7 @@
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   NAME               MACHINE      PROJECT   MODEL                    STATUS   CPU   RAM TASK
  1 sessions · 1 busy                                                                                   view: active  (v)
-  ↳ blocked-worker   Mac          -         opencode                 busy       ?     ?
+  ↳ ⚙ blocked-worker Mac          -         opencode                 busy       ?     ?
 
 
 

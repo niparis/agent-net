@@ -116,6 +116,9 @@ type Config struct {
 	testCleanupFetch func(ctx context.Context, dir, defaultBranch string) string
 	// testCleanupNow replaces time.Now in cleanupProjects.
 	testCleanupNow func() time.Time
+	// testHerdrClientAttached replaces the herdr window check of agy mode
+	// discovery, so a test needs no herdr socket.
+	testHerdrClientAttached func(socket string) (attached, known bool)
 
 	// testStopCTOOnExit makes Stop end the CTO's Claude job, so tests do not
 	// leave fake processes behind. A real daemon leaves it running.

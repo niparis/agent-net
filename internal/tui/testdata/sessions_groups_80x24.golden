@@ -7,7 +7,7 @@
   NAME           MACHINE PROJECT   MODEL        STATUS   CPU   RAM TASK
  Working (4)                                                             all (v)
   ★ strategy le… Mac     -         claude       busy       ?     ?
-  └─ strategy w… Mac     -         opencode     busy       ?     ? probe
+  └─ ⚙ strategy… Mac     -         opencode     busy       ?     ? probe
   research       Mac     -         claude       busy       ?     ?
   tenebrae 2     Mac     -         claude       busy       ?     ?
  Idle (6)

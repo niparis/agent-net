@@ -341,7 +341,8 @@ func (m Model) helpSectionContent(section helpSection, w int) []string {
 		out = append(out, m.helpRow("p / t", "filter by project or team; / searches the text; esc clears the filters", w)...)
 	}
 	if section.title == "Sessions" {
-		out = append(out, m.helpRow("◐", "runs in the background: no terminal is attached", w)...)
+		out = append(out, m.helpRow("◐", "a lasting session runs in the background: no terminal or herdr window is attached", w)...)
+		out = append(out, m.helpRow("⚙", "a worker agent-net started; it always runs in the background", w)...)
 		out = append(out, m.helpRow("★", "repo lead; dim when no lead session is live", w)...)
 	}
 	if section.title == "Graph" {

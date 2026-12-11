@@ -11,9 +11,9 @@
   ├─ ◐ ★ team-c… host-02 team-c-l… claude · op… offline             10h ago
   ├─ ◐ ★ proj-d… host-02 proj-d    claude · op… busy        ?     ?
   │  ├─ ◐ proj-… host-02 proj-d    claude · op… idle        ?     ?
-  │  ├─ proj-d … host-02 proj-d    opencode · … busy        ?     ? a task
-  │  ├─ proj-d … host-02 proj-d    claude · so… busy        ?     ? a task
-  │  ├─ proj-d … host-02 proj-d    claude · so… busy        ?     ? a task
+  │  ├─ ⚙ proj-… host-02 proj-d    opencode · … busy        ?     ? a task
+  │  ├─ ⚙ proj-… host-02 proj-d    claude · so… busy        ?     ? a task
+  │  ├─ ⚙ proj-… host-02 proj-d    claude · so… busy        ?     ? a task
   │  └─ … merger host-02 proj-d    claude · so… bg task     ?     ?
   ├─ ★ proj-b -… host-01 proj-b    opencode · … dormant
   │  ├─ proj-b 2 host-01 proj-b    opencode · … dormant

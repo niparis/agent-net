@@ -6,7 +6,7 @@
 ╰──────────────────────────────────────────────────────────────────────────────╯
   NAME           MACHINE PROJECT MODEL        STATUS      CPU   RAM TASK
  6 sessions · 2 busy                                                     all (v)
-  ↳ tenebrae     Mac     tenebr… opencode · … busy          ?     ?
+  ↳ ⚙ tenebrae   Mac     tenebr… opencode · … busy          ?     ?
 ▸ ◐ tenebrae-53  Mac     tenebr… claude · op… stopping…     ?     ?
   ◐ strategies   Mac     strate… claude · so… idle          ?     ? backtest v2
   web            Mac     shop    opencode · … idle          ?     ?

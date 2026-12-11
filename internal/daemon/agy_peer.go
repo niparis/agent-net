@@ -370,6 +370,9 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	sort.Slice(infos, func(i, j int) bool { return infos[i].NativeID < infos[j].NativeID })
 	infos, replaced := agyCurrentConversations(infos, events, now)
 	agyMarkReplaces(infos, replaced, events)
+	// The mode follows the herdr window within this same pass, so attaching
+	// or detaching a window is visible before the next tick.
+	d.setAgyModes(infos)
 	a.endInterrupted(replaced, events)
 	unmoved := a.noteReplaced(replaced, events)
 	peers := map[string]protocol.SessionInfo{}
