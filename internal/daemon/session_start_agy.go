@@ -539,6 +539,7 @@ func (d *Daemon) agyStartTail(ctx context.Context, r *protocol.StartedSession) e
 		return err
 	}
 	d.noteRequestedModel("agy", r.NativeID, r.Model)
+	d.applyStartName(ctx, r)
 	return d.checkStartAgent(ctx, *r)
 }
 

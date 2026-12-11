@@ -140,6 +140,21 @@ func insideSessionAdvice(method string) string {
 	return "agents use the agent-net tools, not this command. If a tool you need is missing, your agent-net tools are out of date: " + reconnect
 }
 
+// renameSession is the one owner rename: session_rename and a name given at
+// session start both end here.
+func (d *Daemon) renameSession(ctx context.Context, q protocol.SessionRenameRequest) (protocol.SessionRenameResult, error) {
+	var out protocol.SessionRenameResult
+	data, err := d.call(ctx, "session.rename", q)
+	if err != nil {
+		return out, err
+	}
+	if err = json.Unmarshal(data, &out); err != nil {
+		return out, err
+	}
+	d.Logf("session.rename session=%s name=%q", q.SessionID, out.Name)
+	return out, nil
+}
+
 // insideSession tells whether pid is a local session's process or a descendant
 // of one. It walks the parents of pid. A process that detaches itself from its
 // parent (a double fork) is not caught; this is a barrier against an agent that
@@ -658,13 +673,9 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		if q.SessionID == "" {
 			return nil, true, errors.New("session_rename needs session_id")
 		}
-		var data json.RawMessage
-		if data, err = d.call(ctx, "session.rename", q); err == nil {
-			var out protocol.SessionRenameResult
-			if err = json.Unmarshal(data, &out); err == nil {
-				res = out
-				d.Logf("session.rename session=%s name=%q", q.SessionID, out.Name)
-			}
+		var out protocol.SessionRenameResult
+		if out, err = d.renameSession(ctx, q); err == nil {
+			res = out
 		}
 	case protocol.OpSessionReplace:
 		// The owner, or the CTO through its checked operator path, repairs a

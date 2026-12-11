@@ -98,8 +98,12 @@ func OwnerWorktreeBranch(project string, n int) string {
 type SessionStartRequest struct {
 	// AgentID selects the lasting Agent. Empty keeps the Repo owner default.
 	AgentID string `json:"agent_id,omitempty"`
-	Remote  string `json:"remote,omitempty"`
-	Merger  bool   `json:"merger,omitempty"`
+	// Name is the owner's name for the new session (decision 0033). The
+	// daemon applies it once the session registers, as session_rename does.
+	// Empty keeps the automatic name.
+	Name   string `json:"name,omitempty"`
+	Remote string `json:"remote,omitempty"`
+	Merger bool   `json:"merger,omitempty"`
 	// Chief says the start is the chief of staff (decision 0171): the daemon
 	// that starts it keeps no harness memory for it and pins it with chief_set.
 	Chief bool `json:"chief,omitempty"`
@@ -221,17 +225,23 @@ type StartedSession struct {
 	RoleSkills      []string        `json:"-"`
 	SuggestedChange *SettingsChange `json:"suggested_change,omitempty"`
 	AgentID         string          `json:"agent_id,omitempty"`
-	Type            string          `json:"type,omitempty"`
-	Background      bool            `json:"background,omitempty"`
-	ID              string          `json:"id"`
-	Status          string          `json:"status"` // starting, started, failed
-	NodeID          string          `json:"node_id"`
-	Hostname        string          `json:"hostname,omitempty"`
-	Harness         string          `json:"harness"`
-	Project         string          `json:"project"`
-	Path            string          `json:"path"`
-	Branch          string          `json:"branch,omitempty"`
-	Model           string          `json:"model,omitempty"`
+	// StartName is the name asked for at start. It is local bookkeeping.
+	StartName string `json:"-"`
+	// NameError says the session started but the gateway refused its name,
+	// for example because another live session has it. The session keeps its
+	// automatic name and its Agent.
+	NameError  string `json:"name_error,omitempty"`
+	Type       string `json:"type,omitempty"`
+	Background bool   `json:"background,omitempty"`
+	ID         string `json:"id"`
+	Status     string `json:"status"` // starting, started, failed
+	NodeID     string `json:"node_id"`
+	Hostname   string `json:"hostname,omitempty"`
+	Harness    string `json:"harness"`
+	Project    string `json:"project"`
+	Path       string `json:"path"`
+	Branch     string `json:"branch,omitempty"`
+	Model      string `json:"model,omitempty"`
 	// EnterNote says how Enter reaches a session on another machine, for the
 	// result line after a start with a first message. Empty on this machine.
 	EnterNote string `json:"enter_note,omitempty"`
