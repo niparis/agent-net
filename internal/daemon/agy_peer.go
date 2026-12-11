@@ -297,6 +297,7 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	}
 	sort.Slice(infos, func(i, j int) bool { return infos[i].NativeID < infos[j].NativeID })
 	infos, replaced := agyCurrentConversations(infos, events, a.now())
+	agyMarkReplaces(infos, replaced, events)
 	a.endInterrupted(replaced, events)
 	unmoved := a.noteReplaced(replaced, events)
 	peers := map[string]protocol.SessionInfo{}
@@ -373,6 +374,22 @@ func agyCurrentConversations(infos []protocol.SessionInfo, events map[string]ant
 		current = append(current, info)
 	}
 	return current, replaced
+}
+
+// agyMarkReplaces tells each conversation that took over a process which one
+// it replaced, so the gateway registers it in that session's Agent and lead
+// place and not in a default one. When several conversations held the pane
+// before it, it follows the newest. infos are the current conversations.
+func agyMarkReplaces(infos []protocol.SessionInfo, replaced map[string]string, events map[string]antigravityEvent) {
+	for i := range infos {
+		prev := ""
+		for old, now := range replaced {
+			if now == infos[i].NativeID && (prev == "" || events[old].Time.After(events[prev].Time)) {
+				prev = old
+			}
+		}
+		infos[i].Replaces = prev
+	}
 }
 
 // endInterrupted puts each replaced conversation that never reported its end
