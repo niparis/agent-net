@@ -52,8 +52,19 @@ func (s *Store) RepoHeldBack(repo string) (string, error) { return repoHeldBack(
 func orderAbove(q leadDB, sender, recipient string, now time.Time) (protocol.OrderInfo, bool, error) {
 	var none protocol.OrderInfo
 	lead, err := sessionLeadQ(q, recipient)
-	if err != nil || lead == "" || lead != sender {
+	if err != nil || lead == "" {
 		return none, false, err
+	}
+	if lead != sender {
+		// A member's worker sits under the repo lead, but the member that
+		// started it still gives it orders.
+		var caller string
+		if err := q.QueryRow(`SELECT COALESCE(CASE WHEN json_valid(worker) THEN json_extract(worker,'$.owner') END,'') FROM sessions WHERE id=?`, recipient).Scan(&caller); err != nil && err != sql.ErrNoRows {
+			return none, false, err
+		}
+		if caller == "" || caller != sender {
+			return none, false, nil
+		}
 	}
 	var repo string
 	if err := q.QueryRow(`SELECT COALESCE(repo_id,'') FROM sessions WHERE id=?`, recipient).Scan(&repo); err != nil && err != sql.ErrNoRows {

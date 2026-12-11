@@ -25,6 +25,9 @@ type placeGraph struct {
 	repoLead map[string]string
 	// cto and chief are the CTO session and the chief of staff session.
 	cto, chief string
+	// callers holds the sessions that started the workers being placed, so a
+	// worker's place can follow its caller's level (rule 1).
+	callers map[string]placeSession
 }
 
 // placeSession is the part of a session the rule reads.
@@ -39,7 +42,10 @@ type placeSession struct {
 // sessionParent places one session (decision 0205), by the session's own
 // Repo, never by teams or by the other Repos its Agent works in:
 //
-//  1. A worker sits under the session that started it.
+//  1. A worker sits under the session that started it, unless that session
+//     is a member (rule 4 places it): then it sits under the member's lead
+//     session, so workers stay at the bottom, never a fourth level. The
+//     member stays the worker's caller; only the tree position changes.
 //  2. The owner, the CTO, bots and the chief of staff sit at the top.
 //  3. The lead session of an Agent that leads a Repo sits under the CTO.
 //  4. Any other session of a Repo sits under the lead session of the Repo's
@@ -54,16 +60,35 @@ type placeSession struct {
 func sessionParent(s placeSession, g placeGraph) (parent, noParent string) {
 	switch {
 	case s.worker != "":
+		// A worker that started a worker stays under its caller: only a
+		// member's worker moves up.
+		if c, ok := g.callers[s.worker]; ok && c.worker == "" {
+			if lead := memberLead(c, g); lead != "" {
+				return lead, ""
+			}
+		}
 		return s.worker, ""
 	case s.root || s.id == g.cto || s.id == g.chief:
 		return "", ""
 	case s.agent != "" && g.leads[s.agent] && g.lead[s.agent] == s.id:
 		return g.cto, ""
 	}
-	if lead := g.lead[g.repoLead[s.repo]]; lead != "" && lead != s.id {
+	if lead := memberLead(s, g); lead != "" {
 		return lead, ""
 	}
 	return g.cto, ""
+}
+
+// memberLead is the lead session of a member (rule 4): the live lead session
+// of its Repo's lead Agent. It is empty for any session rules 2, 3 and 5 place.
+func memberLead(s placeSession, g placeGraph) string {
+	if s.root || s.id == g.cto || s.id == g.chief || (s.agent != "" && g.leads[s.agent] && g.lead[s.agent] == s.id) {
+		return ""
+	}
+	if lead := g.lead[g.repoLead[s.repo]]; lead != s.id {
+		return lead
+	}
+	return ""
 }
 
 // loadPlaceGraph reads what sessionParent needs.
@@ -198,6 +223,40 @@ func placeOf(a protocol.AgentView) placeSession {
 	return s
 }
 
+// loadCallers reads the sessions that started the workers in rows. It costs
+// no query when no row is a worker.
+func loadCallers(q leadDB, rows []protocol.AgentView, g *placeGraph) error {
+	var ids []any
+	seen := map[string]bool{}
+	for _, a := range rows {
+		if a.Worker != nil && a.Worker.Owner != "" && !seen[a.Worker.Owner] {
+			seen[a.Worker.Owner] = true
+			ids = append(ids, a.Worker.Owner)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	r, err := q.Query(`SELECT id,COALESCE(agent_id,''),COALESCE(repo_id,''),harness,
+		COALESCE(CASE WHEN json_valid(worker) THEN json_extract(worker,'$.owner') END,'')
+		FROM sessions WHERE id IN (?`+strings.Repeat(",?", len(ids)-1)+`)`, ids...)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	g.callers = map[string]placeSession{}
+	for r.Next() {
+		var c placeSession
+		var harness string
+		if err := r.Scan(&c.id, &c.agent, &c.repo, &harness, &c.worker); err != nil {
+			return err
+		}
+		c.root = protocol.IsOwner(harness) || harness == "cto" || harness == "bot"
+		g.callers[c.id] = c
+	}
+	return r.Err()
+}
+
 // fillPlacement gives each row its place in the Sessions tree (Parent) and
 // the parent the org tree computes for its Agent (ReportsTo). The one-row
 // read and the list both use it, so a row says the same either way.
@@ -211,6 +270,9 @@ func fillPlacement(q leadDB, rows []protocol.AgentView) error {
 	}
 	g, err := loadPlaceGraph(q)
 	if err != nil {
+		return err
+	}
+	if err := loadCallers(q, rows, &g); err != nil {
 		return err
 	}
 	for i := range rows {
