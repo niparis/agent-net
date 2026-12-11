@@ -67,9 +67,12 @@ func TestCodexRoleStartUsesUnattendedPolicy(t *testing.T) {
 				if set["GOCACHE"] != n.d.workerGoCacheDir() {
 					t.Fatalf("merger environment = %v", cfg)
 				}
+				if set["CARGO_TARGET_DIR"] != n.d.mergerTargetDir(tc.dir) || set["CARGO_TARGET_DIR"] == "" {
+					t.Fatalf("merger CARGO_TARGET_DIR = %v, want %s", set["CARGO_TARGET_DIR"], n.d.mergerTargetDir(tc.dir))
+				}
 				sandbox := cfg["sandbox_workspace_write"].(map[string]any)
 				roots := anyStrings(sandbox["writable_roots"])
-				for _, want := range []string{filepath.Join(repo, ".git", "objects"), filepath.Join(repo, ".git", "refs"), filepath.Join(repo, ".git", "logs"), filepath.Join(repo, ".git", "worktrees", "shop"), n.d.workerGoCacheDir(), n.d.workerSandboxGoTmpDir()} {
+				for _, want := range []string{filepath.Join(repo, ".git", "objects"), filepath.Join(repo, ".git", "refs"), filepath.Join(repo, ".git", "logs"), filepath.Join(repo, ".git", "worktrees", "shop"), n.d.workerGoCacheDir(), n.d.workerSandboxGoTmpDir(), n.d.mergerTargetDir(tc.dir)} {
 					found := false
 					for _, root := range roots {
 						found = found || root == want
@@ -111,6 +114,9 @@ func TestCodexRoleWakeKeepsUnattendedPolicy(t *testing.T) {
 				set, _ := shell["set"].(map[string]any)
 				if set["GOCACHE"] != n.d.workerGoCacheDir() {
 					t.Fatalf("woken merger environment = %v", cfg)
+				}
+				if set["CARGO_TARGET_DIR"] != n.d.mergerTargetDir(dir) || set["CARGO_TARGET_DIR"] == "" {
+					t.Fatalf("woken merger CARGO_TARGET_DIR = %v, want %s", set["CARGO_TARGET_DIR"], n.d.mergerTargetDir(dir))
 				}
 			}
 		})

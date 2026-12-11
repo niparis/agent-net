@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -98,4 +99,35 @@ func TestTestRunKillsProcessGroupAtTimeout(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// The suite must run at the priority of the test runner, so a merger's suite
+// is not starved behind the workers on the machine. The child is this test
+// binary, which prints its own priority when the helper variable is set.
+func TestTestRunKeepsNormalPriority(t *testing.T) {
+	t.Setenv("AGENT_NET_NICE_HELPER", "1")
+	own, err := syscall.Getpriority(syscall.PRIO_PROCESS, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	code, err := runTestCommand(context.Background(), []string{os.Args[0], "-test.run=^TestHelperPrintPriority$"}, 1, time.Minute, &out, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 0 {
+		t.Fatalf("helper exit code %d; output %s", code, out.String())
+	}
+	if want := fmt.Sprintf("PRIORITY=%d ", own); !strings.Contains(out.String(), want) {
+		t.Fatalf("suite output %q, want %q: the suite must keep the runner's priority", out.String(), want)
+	}
+}
+
+// TestHelperPrintPriority is the child of TestTestRunKeepsNormalPriority.
+func TestHelperPrintPriority(t *testing.T) {
+	if os.Getenv("AGENT_NET_NICE_HELPER") != "1" {
+		t.Skip("runs only as the child of TestTestRunKeepsNormalPriority")
+	}
+	prio, err := syscall.Getpriority(syscall.PRIO_PROCESS, 0)
+	fmt.Printf("PRIORITY=%d err=%v\n", prio, err)
 }

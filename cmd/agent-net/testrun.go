@@ -19,8 +19,8 @@ import (
 
 // test-run runs one local test suite through the machine's admission. The
 // merger uses it for every suite: the daemon grants one suite at a time per
-// machine, and the suite gets the free cores as parallelism, a lowered
-// priority and the wall-clock timeout from merger.test_timeout.
+// machine, and the suite gets the free cores as parallelism and the wall-clock
+// timeout from merger.test_timeout. The suite runs at normal priority.
 
 // testRunTimeoutExit is the exit code when the timeout killed the suite.
 const testRunTimeoutExit = 124
@@ -123,8 +123,8 @@ func testRunEnv(parallel int) []string {
 	return append(env, "GOMAXPROCS="+n, "GOFLAGS="+flags)
 }
 
-// runTestCommand runs argv in its own process group at a lowered priority,
-// with the suite's environment, and kills the whole group at the timeout.
+// runTestCommand runs argv in its own process group, with the suite's
+// environment, and kills the whole group at the timeout.
 // It returns the command's exit code, or testRunTimeoutExit when the timeout
 // fired. An error means the command could not be started.
 func runTestCommand(parent context.Context, argv []string, parallel int, timeout time.Duration, stdout, stderr io.Writer) (int, error) {
@@ -148,9 +148,6 @@ func runTestCommand(parent context.Context, argv []string, parallel int, timeout
 	if err := cmd.Start(); err != nil {
 		return 1, err
 	}
-	// Lowered priority where the system allows it. The suite must never fail
-	// for this.
-	_ = syscall.Setpriority(syscall.PRIO_PROCESS, cmd.Process.Pid, 19)
 
 	err := cmd.Wait()
 	if err == nil {

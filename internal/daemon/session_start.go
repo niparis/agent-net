@@ -396,7 +396,7 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 	// owns (decision 0128); a launch carries no copy of it.
 	settings := ""
 	if p.Merger {
-		settings = mergerClaudeSettings(d.workerGoCacheDir())
+		settings = d.mergerClaudeSettings(r.Path)
 	}
 	if p.Chief {
 		name = "chief of staff"
@@ -725,7 +725,7 @@ func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, 
 	settings := ""
 	role := a.Type == "merger" || a.Harness == "cto" || (a.SessionID != "" && a.SessionID == d.ctoSessionID())
 	if a.Type == "merger" {
-		settings = mergerClaudeSettings(d.workerGoCacheDir())
+		settings = d.mergerClaudeSettings(a.Cwd)
 	}
 	// A resumed chief keeps what its start had: no harness memory. Its start
 	// turns auto memory off the same way, through its roleSpec.
