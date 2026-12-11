@@ -389,6 +389,7 @@ func (a *codexAdapter) refresh(ctx context.Context, rpc *codexRPC) error {
 		}
 		threads[id] = th
 	}
+	a.d.setCodexHerdrModes(threads)
 	a.mu.Lock()
 	a.threads = threads
 	a.mu.Unlock()

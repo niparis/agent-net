@@ -11,9 +11,9 @@
   ├─ ◐ ★ team-c-lead        host-02      team-c-lead    claude · opus-5-5       offline             10h ago
   ├─ ◐ ★ proj-d lead        host-02      proj-d         claude · opus-5-5       busy        ?     ?
   │  ├─ ◐ proj-d 2          host-02      proj-d         claude · opus-5-5       idle        ?     ?
-  │  ├─ proj-d worker 3     host-02      proj-d         opencode · deepseek-v4… busy        ?     ? a task
-  │  ├─ proj-d worker 7     host-02      proj-d         claude · sonnet-5-5     busy        ?     ? a task
-  │  ├─ proj-d worker 8     host-02      proj-d         claude · sonnet-5-5     busy        ?     ? a task
+  │  ├─ ⚙ proj-d worker 3   host-02      proj-d         opencode · deepseek-v4… busy        ?     ? a task
+  │  ├─ ⚙ proj-d worker 7   host-02      proj-d         claude · sonnet-5-5     busy        ?     ? a task
+  │  ├─ ⚙ proj-d worker 8   host-02      proj-d         claude · sonnet-5-5     busy        ?     ? a task
   │  └─ ◐ proj-d merger     host-02      proj-d         claude · sonnet-5-5     bg task     ?     ?
   ├─ ★ proj-b - lead        host-01      proj-b         opencode · inkling-2-m… dormant
   │  ├─ proj-b 2            host-01      proj-b         opencode · inkling-2-m… dormant

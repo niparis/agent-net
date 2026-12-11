@@ -116,6 +116,9 @@ type Config struct {
 	testCleanupFetch func(ctx context.Context, dir, defaultBranch string) string
 	// testCleanupNow replaces time.Now in cleanupProjects.
 	testCleanupNow func() time.Time
+	// testHerdrClientAttached replaces the herdr window check of agy mode
+	// discovery, so a test needs no herdr socket.
+	testHerdrClientAttached func(socket string) (attached, known bool)
 
 	// testStopCTOOnExit makes Stop end the CTO's Claude job, so tests do not
 	// leave fake processes behind. A real daemon leaves it running.
@@ -373,12 +376,15 @@ type localSession struct {
 	// lastWait is the wait a busy turn cleared. A session that reports the
 	// same wait after that turn gets its start back (setWaiting), so the
 	// gateway does not read it as a new wait. Protected by d.mu.
-	lastWait        *protocol.Waiting
-	conn            *localConn // set for plugin sessions
-	statusRevision  uint64     // changes on each plugin status event
-	lastActive      time.Time  // when the session last did something, not when it was seen
-	harnessActivity time.Time  // harness output, state change or acknowledgement
-	ownerStopped    bool       // owner explicitly asked the harness to end
+	lastWait *protocol.Waiting
+	conn     *localConn // set for plugin sessions
+	// reportedMode is the mode the plugin said. info.Mode may differ: a
+	// session in agent-net's own herdr shows the herdr window instead.
+	reportedMode    string
+	statusRevision  uint64    // changes on each plugin status event
+	lastActive      time.Time // when the session last did something, not when it was seen
+	harnessActivity time.Time // harness output, state change or acknowledgement
+	ownerStopped    bool      // owner explicitly asked the harness to end
 	// limitUntil and limitReason are the provider usage limit the session hit
 	// (limits.go), protected by d.mu. turnErrored says the current turn failed.
 	limitUntil  int64

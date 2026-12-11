@@ -8,7 +8,7 @@
  Idle (5)                                                                                                 view: all  (v)
   ★ pin              -            -         claude                   idle          ?     ?
   ★ lead             desk         demo      claude                   offline               no report
-  ├─ worker          build        -         codex                    idle          ?     ?
+  ├─ ⚙ worker        build        -         codex                    idle          ?     ?
   └─ merge merger    -            demo      claude                   idle          ?     ?
   other              -            -         claude                   idle          ?     ?
 

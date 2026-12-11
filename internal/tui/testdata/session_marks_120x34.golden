@@ -1,0 +1,34 @@
+1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 4 sessions, 4 online · 1 busy · workers 1 running, 0 queued
+╭─Machines─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ● Mac (here) cpu ? mem ? disk ?                                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NAME               MACHINE      PROJECT   MODEL                    STATUS   CPU   RAM TASK
+ 4 sessions · 1 busy                                                                                   view: active  (v)
+▸ ★ lead             Mac          uadd3     claude · opus-5-5        busy       ?     ? steer the campaign
+  ├─ member          Mac          uadd3     claude · opus-5-5        idle       ?     ? own the campaign crate
+  ├─ ◐ bg            Mac          uadd3     claude · opus-5-5        idle       ?     ? read the map
+  └─ ⚙ run 1         Mac          uadd3     opencode · haiku-4-5     idle       ?     ? scaffold the campaign crate
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│ c: open the CTO                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+up/down select  enter open (ctrl+] back)  m msg  x stop or remove  G groups  p pin  ? help  q quit

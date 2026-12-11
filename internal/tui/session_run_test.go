@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // The Sessions table shows at a glance whether a session has a terminal: a
@@ -47,16 +49,65 @@ func TestSessionsMarkBackgroundRuns(t *testing.T) {
 func TestBackgroundMarkerKeepsTheTreeGlyphs(t *testing.T) {
 	m := treeModel(120, 34, treeFixture())
 	table := ansi.Strip(strings.Join(m.sessionsTable(120, 20), "\n"))
-	if !strings.Contains(table, "├─ backtest-a") || !strings.Contains(table, "└─ backtest-on-a-remo") {
+	if !strings.Contains(table, "├─ ⚙ backtest-a") || !strings.Contains(table, "└─ ⚙ backtest-on-a-remo") {
 		t.Fatalf("the worker tree glyphs changed:\n%s", table)
 	}
-	// A worker is always background and the tree already says so: no second mark.
-	if line := sessionRow(t, table, "backtest-a"); strings.Contains(line, "◐") {
-		t.Errorf("a nested worker is marked twice: %q", line)
+	// A worker gets the worker mark, never the background mark.
+	if line := sessionRow(t, table, "backtest-a"); !strings.Contains(line, "⚙ backtest-a") || strings.Contains(line, "◐") {
+		t.Errorf("a nested worker lacks its worker mark or is marked twice: %q", line)
 	}
 	// Its caller is a plain background session, so it does carry the mark.
 	if line := sessionRow(t, table, "strategies"); !strings.Contains(line, "◐ strategies") {
 		t.Errorf("the background caller is not marked: %q", line)
+	}
+}
+
+// The worker mark works the same for every harness, and a lasting session
+// never borrows it.
+func TestWorkersShowTheWorkerMarkForEveryHarness(t *testing.T) {
+	for _, harness := range []string{"claude", "codex", "opencode", "pi", "agy"} {
+		a := protocol.AgentView{Harness: harness, Mode: protocol.ModeBackground, Worker: &protocol.WorkerInfo{ID: "w_1"}}
+		if got := modeMark(a); got != "⚙ " {
+			t.Errorf("%s worker mark %q, want the worker glyph", harness, got)
+		}
+		a.Worker = nil
+		if got := modeMark(a); got != "◐ " {
+			t.Errorf("%s lasting background session mark %q, want the background mark", harness, got)
+		}
+		a.Mode = protocol.ModeForeground
+		if got := modeMark(a); got != "" {
+			t.Errorf("%s lasting foreground session mark %q, want none", harness, got)
+		}
+	}
+}
+
+func TestWorkerMarkIsOneCell(t *testing.T) {
+	if got := ansi.StringWidth(modeMark(protocol.AgentView{Worker: &protocol.WorkerInfo{ID: "w_1"}})); got != 2 {
+		t.Fatalf("the worker mark is %d cells wide with its space, want 2", got)
+	}
+}
+
+// An agy session in agent-net's herdr is marked like any other lasting
+// background session, and one a person has open gets no mark.
+func TestAgySessionsUseTheHerdrModeMark(t *testing.T) {
+	m := newModel(120, 34)
+	for i := range m.snap.Agents {
+		if m.snap.Agents[i].SessionID == "s_0000000000000002" {
+			m.snap.Agents[i].Harness, m.snap.Agents[i].Mode = "agy", protocol.ModeBackground
+		}
+	}
+	table := ansi.Strip(strings.Join(m.sessionsTable(120, 20), "\n"))
+	if row := sessionRow(t, table, "strategies"); !strings.Contains(row, "◐ strategies") {
+		t.Errorf("a background agy session is not marked: %q", row)
+	}
+	for i := range m.snap.Agents {
+		if m.snap.Agents[i].SessionID == "s_0000000000000002" {
+			m.snap.Agents[i].Mode = protocol.ModeForeground
+		}
+	}
+	table = ansi.Strip(strings.Join(m.sessionsTable(120, 20), "\n"))
+	if row := sessionRow(t, table, "strategies"); strings.Contains(row, "◐") {
+		t.Errorf("a foreground agy session is marked: %q", row)
 	}
 }
 
@@ -108,9 +159,9 @@ func TestWorkerDetailSaysItRunsInTheBackground(t *testing.T) {
 	}
 }
 
-func TestHelpExplainsTheBackgroundMarker(t *testing.T) {
+func TestHelpExplainsTheSessionMarks(t *testing.T) {
 	v := keys(newModel(120, 40), "?").testView()
-	for _, want := range []string{"◐", "runs in the background", "no terminal"} {
+	for _, want := range []string{"◐", "runs in the background", "no terminal", "⚙", "worker"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("the help screen lacks %q:\n%s", want, v)
 		}

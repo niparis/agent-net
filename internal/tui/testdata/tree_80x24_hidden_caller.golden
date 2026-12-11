@@ -7,9 +7,9 @@
   NAME           MACHINE PROJECT   MODEL        STATUS    CPU   RAM TASK
  4 sessions · 0 busy                                                     all (v)
 ▸ ◐ strategies   Mac     strategi… claude · so… idle        ?     ? backtest v2
-  ├─ backtest-a  Mac     -         opencode · … idle        ?     ? probe
-  ├─ backtest-b  Mac     -         opencode · … idle        ?     ? probe
-  └─ backtest-o… build-… -         opencode · … idle        ?     ? probe
+  ├─ ⚙ backtest… Mac     -         opencode · … idle        ?     ? probe
+  ├─ ⚙ backtest… Mac     -         opencode · … idle        ?     ? probe
+  └─ ⚙ backtest… build-… -         opencode · … idle        ?     ? probe
 
 
 
