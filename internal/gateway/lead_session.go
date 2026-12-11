@@ -339,3 +339,37 @@ func (s *Store) assignDefaultSessionAgentsQ(q askDB, where string, args ...any) 
 	}
 	return nil
 }
+
+// ArchiveSubagentSession takes back a session the daemon registered for a
+// conversation that the harness later named as a subagent. A subagent is never
+// a main session, so it goes offline and archived, and a lead seat it took
+// passes to a live session of its Agent or is left empty (I1). It runs for a
+// session of the calling machine only, and asking twice changes nothing.
+func (s *Store) ArchiveSubagentSession(nodeID, session string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var node, harness, worker string
+	err = tx.QueryRow(`SELECT node_id,harness,worker FROM sessions WHERE id=?`, session).Scan(&node, &harness, &worker)
+	if errors.Is(err, sql.ErrNoRows) {
+		return reject("unknown session %s", session)
+	}
+	if err != nil {
+		return err
+	}
+	if node != nodeID {
+		return reject("only the machine that holds a session can archive it as a subagent")
+	}
+	if harness != "agy" || worker != "" {
+		return reject("only an agy main conversation is archived as a subagent")
+	}
+	if _, err = tx.Exec(`UPDATE sessions SET online=0, harness_lost=0, archived_at=CASE WHEN archived_at=0 THEN ? ELSE archived_at END WHERE id=?`, s.now().UnixNano(), session); err != nil {
+		return err
+	}
+	if err = s.keepLeadOfSessionTx(tx, session); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
