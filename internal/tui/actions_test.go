@@ -197,9 +197,15 @@ func TestSendCancelAndErrors(t *testing.T) {
 	if l := lastLine(m.testView()); !strings.HasPrefix(l, "! Not sent to") {
 		t.Errorf("error line: %q", l)
 	}
-	// An offline session and an empty selection say why they cannot get a message.
-	m = selectID(m, "s_0000000000000006") // offline
+	// An offline session that no message can wake and an empty selection say
+	// why they cannot get a message.
 	m.showOffline = true
+	m.snap.Agents = append([]protocol.AgentView(nil), m.snap.Agents...)
+	for i := range m.snap.Agents {
+		if m.snap.Agents[i].SessionID == "s_0000000000000006" {
+			m.snap.Agents[i].Harness = "pi" // offline, and Pi is not woken
+		}
+	}
 	m = selectID(m, "s_0000000000000006")
 	m, _ = press(m, tea.KeyPressMsg{Text: "m", Code: []rune("m")[0]})
 	if m.mode != modeNormal || m.activeNotice() == nil || !strings.Contains(m.notice.text, "offline") {
@@ -209,6 +215,29 @@ func TestSendCancelAndErrors(t *testing.T) {
 	m, _ = press(m, tea.KeyPressMsg{Text: "m", Code: []rune("m")[0]})
 	if !strings.Contains(m.notice.text, "Nothing is selected") {
 		t.Errorf("nothing selected: %+v", m.notice)
+	}
+}
+
+// An offline Claude, Codex or OpenCode session is woken by a message, so the
+// owner may write to it. The prompt opens, and the message goes out as a
+// request.
+func TestSendAsOwnerToAnOfflineSessionThatWakes(t *testing.T) {
+	for _, size := range []struct{ w, h int }{{80, 24}, {120, 34}} {
+		m, src := workerModel(size.w, size.h)
+		m = quietFixtures(m)
+		m.showOffline = true
+		m = selectID(m, "s_0000000000000006") // offline, Claude
+		m, _ = press(m, tea.KeyPressMsg{Text: "m", Code: []rune("m")[0]})
+		if m.mode != modeCompose {
+			t.Fatalf("%dx%d: m did not open the prompt for an offline session that wakes: %+v", size.w, size.h, m.notice)
+		}
+		m = typeText(m, "are you there")
+		golden(t, "view_"+itoa(size.w)+"x"+itoa(size.h)+"_compose_offline", m.testView())
+		m, cmd := press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+		m = finish(t, m, cmd)
+		if src.sentTo != "s_0000000000000006" || src.sentBody != "are you there" {
+			t.Errorf("sent to %q: %q", src.sentTo, src.sentBody)
+		}
 	}
 }
 

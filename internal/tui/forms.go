@@ -173,7 +173,9 @@ func (m Model) startCompose() (Model, tea.Cmd) {
 	case !ok:
 		m.fail("Nothing is selected: pick a session first.")
 		return m, nil
-	case !a.Online:
+	case !a.Online && !(a.Worker == nil && protocol.WakeHarness(a.Harness)):
+		// An offline Claude, Codex or OpenCode session of the owner is woken by
+		// a message, so the owner may write to it. Anything else would wait.
 		m.fail("That session is offline: a message would wait until it comes back.")
 		return m, nil
 	}

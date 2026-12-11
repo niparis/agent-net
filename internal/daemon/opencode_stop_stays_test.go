@@ -159,3 +159,30 @@ func TestOpenCodeStopEndsWhenTheOwnerReopensIt(t *testing.T) {
 		t.Fatalf("a reopened session was compacted %d times, want 1", got)
 	}
 }
+
+// A message sent on purpose to a stopped session wakes it, and the wake lifts
+// the stop. Nothing else does: the stop sticks through hellos and compaction
+// (see above).
+func TestOpenCodeStopEndsWhenARequestIsSentToIt(t *testing.T) {
+	r := newStopRig(t, "ses_dot")
+	d := r.n.node.d
+	plugin, _ := helloOpenCode(t, r.n.node, "ses_dot", r.dirs["ses_dot"])
+	r.stop(t, "ses_dot")
+	pi, _ := helloPi(t, r.n.node, "np", "/work/pi", true)
+	m := sendResult(t, pi.mustCall("send", map[string]any{"to": r.ids["ses_dot"], "type": "request", "body": "are you there"}))
+	select {
+	case push := <-plugin.Pushes:
+		if push.ID != m.ID {
+			t.Fatalf("delivered %+v, want %s", push, m.ID)
+		}
+	case <-time.After(scaled(10 * time.Second)):
+		t.Fatalf("request not delivered; state %s", messageState(t, pi, m.ID))
+	}
+	if !gatewayOnline(t, r.n, r.ids["ses_dot"]) {
+		t.Fatal("the gateway still shows the session offline")
+	}
+	d.autoCompactOnce(context.Background())
+	if got := r.compactions("ses_dot"); got != 1 {
+		t.Fatalf("a woken session was compacted %d times, want 1", got)
+	}
+}

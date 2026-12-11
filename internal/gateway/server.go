@@ -3268,6 +3268,12 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 // connected and the session is online. It reports whether it started a wake of
 // an offline recipient.
 func (g *Gateway) dispatch(ctx context.Context, m protocol.Message) bool {
+	return g.dispatchMessage(ctx, m, false)
+}
+
+// dispatchMessage is dispatch. atStop says the message was waiting when its
+// recipient was stopped: it never wakes that recipient.
+func (g *Gateway) dispatchMessage(ctx context.Context, m protocol.Message, atStop bool) bool {
 	// An ack closes a request without a delivery: nothing is sent and nothing
 	// is woken.
 	if m.Type == protocol.TypeAck || m.State == protocol.StateAcknowledged {
@@ -3293,20 +3299,22 @@ func (g *Gateway) dispatch(ctx context.Context, m protocol.Message) bool {
 		return false
 	}
 	// A stood-down session is not woken: its messages go to the session
-	// that took over its work, or else to its project lead.
-	if !a.Online && a.Worker == nil {
+	// that took over its work, or else to its project lead. A request sent on
+	// purpose to a stopped session is the exception: it wakes the session.
+	wakesStopped := !atStop && !a.Online && a.Worker == nil && g.store.wakesStopped(m)
+	if !a.Online && a.Worker == nil && !wakesStopped {
 		moved := false
 		if m, moved, err = g.store.redirectStoodDown(m); err != nil {
 			g.logLine("error", "where", "redirect stood-down recipient", "msg", m.ID, "err", err)
 		}
 		if moved {
-			return g.dispatch(ctx, m)
+			return g.dispatchMessage(ctx, m, atStop)
 		}
 	}
 	if !a.Online {
-		started := g.wakeForMessage(ctx, a, m)
+		started := g.wakeForMessage(ctx, a, m, wakesStopped)
 		if !started {
-			g.tellWaiting(ctx, a, m)
+			g.tellWaiting(ctx, a, m, wakesStopped)
 		}
 		return started
 	}

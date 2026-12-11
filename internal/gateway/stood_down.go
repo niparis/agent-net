@@ -73,9 +73,32 @@ func (s *Store) MarkSessionStopped(nodeID, session string) error {
 // WakeBlocked tells whether nothing may wake the session: it is archived, or
 // stood down. A lookup error blocks the wake.
 func (s *Store) WakeBlocked(session string) bool {
+	return s.wakeBlocked(session, false)
+}
+
+// wakeBlocked is WakeBlocked, except that a session stopped by the owner or
+// the CTO stays open to a wake when stoppedOK says the wake is for a message
+// sent on purpose (see wakesStopped). An archived session and one whose role
+// moved are blocked either way.
+func (s *Store) wakeBlocked(session string, stoppedOK bool) bool {
 	var blocked bool
-	err := s.db.QueryRow(`SELECT archived_at<>0 OR stood_down<>'' FROM sessions WHERE id=?`, session).Scan(&blocked)
+	err := s.db.QueryRow(`SELECT archived_at<>0 OR (stood_down<>'' AND NOT (?1 AND stood_down=?2)) FROM sessions WHERE id=?3`,
+		stoppedOK, stoodDownStopped, session).Scan(&blocked)
 	return err != nil || blocked
+}
+
+// wakesStopped tells whether m is a message sent on purpose to a session the
+// owner or the CTO stopped: a request from the owner or from a session. It
+// wakes the session the way a resume does, and it is not moved to another
+// session. A notification, a reply, a loop tick and a step task are not sent
+// on purpose in this sense: they leave a stopped session asleep. A lookup error
+// is false.
+func (s *Store) wakesStopped(m protocol.Message) bool {
+	if m.Type != protocol.TypeRequest || m.From == agentNetSender {
+		return false
+	}
+	d, ok, err := readStoodDown(s.db, m.To)
+	return err == nil && ok && d.why == stoodDownStopped && !d.archived && !d.online
 }
 
 // stoodDown reads why a session was stood down and who took over its work.
@@ -290,6 +313,8 @@ func (g *Gateway) dispatchWaitingFor(ctx context.Context, session string) {
 		return
 	}
 	for _, m := range pending {
-		g.dispatch(ctx, m)
+		// These messages were sent before the stop. The owner stopped the
+		// session knowing they wait, so they move on and do not wake it.
+		g.dispatchMessage(ctx, m, true)
 	}
 }
