@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -132,6 +133,32 @@ func (a *agyAdapter) wake() {
 	default:
 	}
 }
+
+// agyEventSkip says why a recorded conversation is not registered as a main
+// session, or "" and the process folder when it is. It is the one place for
+// these checks, so a start that waits for a conversation can name the check
+// that held it back.
+func (d *Daemon) agyEventSkip(id string, e antigravityEvent, parent string) (cwd, reason string) {
+	switch {
+	case !e.Started || e.PID <= 1:
+		return "", "no agy process is recorded for it"
+	case !agyProcess(e.PID):
+		return "", fmt.Sprintf("process %d is not agy", e.PID)
+	case e.ProcessStart == "" || agyProcessStart(e.PID) != e.ProcessStart:
+		return "", fmt.Sprintf("process %d is not the one recorded", e.PID)
+	}
+	if cwd = agyWorkspace(e.PID, e.WorkspacePaths); cwd == "" {
+		return "", fmt.Sprintf("process %d runs in %q, which is none of %q", e.PID, agyProcessCwd(e.PID), e.WorkspacePaths)
+	}
+	switch {
+	case d.agyWorkerConversation(id) || d.workerForPeer(e.PID) != nil:
+		return "", "it belongs to a worker"
+	case parent != "":
+		return "", "it is a subagent conversation of " + parent
+	}
+	return cwd, ""
+}
+
 func agyProcess(pid int) bool {
 	args := processArgs(pid)
 	if len(args) == 0 {
@@ -270,8 +297,8 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	summaries := a.summariesData()
 	var infos []protocol.SessionInfo
 	for id, e := range events {
-		cwd := agyWorkspace(e.PID, e.WorkspacePaths)
-		if !e.Started || e.PID <= 1 || !agyProcess(e.PID) || e.ProcessStart == "" || agyProcessStart(e.PID) != e.ProcessStart || cwd == "" || d.agyWorkerConversation(id) || d.workerForPeer(e.PID) != nil || summaries[id].parent != "" {
+		cwd, skip := d.agyEventSkip(id, e, summaries[id].parent)
+		if skip != "" {
 			continue
 		}
 		// A pane agent-net opened for a start carries that start's ID. Claim
