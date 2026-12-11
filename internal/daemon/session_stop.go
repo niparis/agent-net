@@ -178,7 +178,12 @@ func (d *Daemon) stopLocalHarness(ctx context.Context, id string) (protocol.Sess
 		ls.info.OpenCodeActivity = 0
 		ls.info.Status = "idle"
 		d.mu.Unlock()
+		// The conversation stays loaded in the shared service and its plugin
+		// stays connected, so the stop must outlive this connection and this
+		// daemon: the mark is what keeps the daemon from starting a turn here.
+		d.recordOpenCodeStop(ls)
 		if _, err := d.call(ctx, "session.remove", protocol.SessionRemove{SessionID: id, Closed: true}); err != nil {
+			d.liftOpenCodeStop("opencode", info.NativeID)
 			return no(err)
 		}
 		result.Note = "Closed " + name + ". The conversation is kept; press v to see ended sessions and Enter to reopen it."
@@ -238,6 +243,39 @@ func (d *Daemon) markOwnerStop(ls *localSession, stopped bool) {
 	d.mu.Lock()
 	ls.ownerStopped = stopped
 	d.mu.Unlock()
+}
+
+// recordOpenCodeStop marks an OpenCode session as stopped by the owner, in
+// memory and in the state database. The time is the clock of the OpenCode
+// plugin (Unix milliseconds), so a later hello can tell a turn after the stop
+// from the last turn before it.
+func (d *Daemon) recordOpenCodeStop(ls *localSession) {
+	d.markOwnerStop(ls, true)
+	if d.st == nil {
+		return
+	}
+	d.mu.Lock()
+	harness, native := ls.info.Harness, ls.info.NativeID
+	d.mu.Unlock()
+	if err := d.st.saveOwnerStopped(harness, native, time.Now().UnixMilli()); err != nil {
+		d.Logf("session.stop: could not keep the stop of %s/%s: %v", harness, native, err)
+	}
+}
+
+// liftOpenCodeStop ends the stop mark of a session: the owner opened it again,
+// or a turn started in it. It does nothing for a session that is not marked.
+func (d *Daemon) liftOpenCodeStop(harness, native string) {
+	d.mu.Lock()
+	if ls := d.sessions[key(harness, native)]; ls != nil {
+		ls.ownerStopped = false
+	}
+	d.mu.Unlock()
+	if d.st == nil {
+		return
+	}
+	if err := d.st.clearOwnerStopped(harness, native); err != nil {
+		d.Logf("session: could not lift the stop of %s/%s: %v", harness, native, err)
+	}
 }
 
 // stopSessionProcess never signals a parent shell or a process that replaced

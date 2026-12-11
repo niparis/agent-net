@@ -825,6 +825,18 @@ func (lc *localConn) hello(raw json.RawMessage) (any, error) {
 			Status: status, Delivery: "plugin", Repo: repo, NoProject: noProject,
 			Mode: p.Mode, Model: protocol.CleanModel(p.Model), Worker: winfo}}
 		k := key(p.Client, p.NativeID)
+		// The shared service keeps a stopped session loaded and its plugin says
+		// hello again and again. Say so on the new record, unless the plugin
+		// reports a turn after the stop: that is use, and ends the stop.
+		if p.Client == "opencode" && wk == nil && d.st != nil {
+			if at, stopped, err := d.st.ownerStoppedAt(p.Client, p.NativeID); err == nil && stopped {
+				if p.OpenCodeActivity > at {
+					d.liftOpenCodeStop(p.Client, p.NativeID)
+				} else {
+					ls.ownerStopped = true
+				}
+			}
+		}
 		if wk != nil && wk.sessionID != "" {
 			// An adopted worker comes back under the ID it had, even if the
 			// gateway lost its record meanwhile.
@@ -1341,8 +1353,10 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		// Only a turn boundary is activity; a quiet session that goes dormant
 		// or idle, or says hello again, did nothing.
 		statusActivity := statusChanged && statusIsActivity(previousStatus, p.Status)
+		liftStop := false
 		if statusActivity {
 			if p.Status == "busy" {
+				liftStop = ls.ownerStopped && harness == "opencode"
 				ls.ownerStopped = false
 				if ls.info.Harness == "opencode" {
 					ls.info.OpenCodeActivity = activeAt.UnixMilli()
@@ -1354,6 +1368,9 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		d.mu.Unlock()
 		if statusActivity {
 			d.saveActivity(harness, native, activeAt)
+		}
+		if liftStop {
+			d.liftOpenCodeStop(harness, native)
 		}
 		repo := d.repo.Refresh(cwd)
 		d.mu.Lock()

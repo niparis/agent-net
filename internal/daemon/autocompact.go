@@ -61,6 +61,11 @@ func (d *Daemon) autoCompactTargets() []autoCompactTarget {
 		if info.Worker != nil || (info.Harness == "opencode" && info.NativeID == ctoSession) {
 			continue
 		}
+		// A compaction is a turn. The owner stopped this session, and a turn
+		// would count as use and bring it back online.
+		if ls.ownerStopped {
+			continue
+		}
 		out = append(out, autoCompactTarget{
 			harness: info.Harness, native: info.NativeID, cwd: info.Cwd, model: info.Model,
 			mode: info.Mode, status: info.Status, lastActive: info.LastActive, worker: info.Worker != nil,
