@@ -125,8 +125,9 @@ func (r *treeRig) wantTree(want string) {
 
 // (a) The CTO sets a new lead for a project that has one. The new session
 // takes the lead Agent and is the one lead session; the old lead and the
-// members sit under it. The old lead's worker stays with the session that
-// started it, since its daemon holds that caller for the hand-back.
+// members sit under it. The old lead is now a member, so its worker moves
+// under the new lead too (workers sit at the bottom, under the repo lead).
+// The worker's caller, and so its hand-back, stays the old lead.
 func TestTreeSetANewLeadForAProject(t *testing.T) {
 	t.Parallel()
 	r := newTreeRig(t)
@@ -138,7 +139,7 @@ func TestTreeSetANewLeadForAProject(t *testing.T) {
 		Lead: &protocol.GraphRef{Kind: "session", ID: fresh}}, "cto", false); err != nil {
 		t.Fatal(err)
 	}
-	r.wantTree("CTO\n  shop-new\n    shop-lead\n      shop-worker\n    shop-member\n")
+	r.wantTree("CTO\n  shop-new\n    shop-lead\n    shop-member\n    shop-worker\n")
 	if got := agentLeadSession(t, r.s, "shop"); got != fresh || r.agentOf(fresh) != "shop" {
 		t.Fatalf("lead_session=%q, new lead holds %q; want %q on shop", got, r.agentOf(fresh), fresh)
 	}
