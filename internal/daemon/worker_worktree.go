@@ -24,8 +24,10 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 	d.removeStaleConfigLock(main)
 	ref := "HEAD"
 	requested := len(requestedBase) > 0 && requestedBase[0] != ""
+	requestedName := ""
 	if requested {
 		name := requestedBase[0]
+		requestedName = name
 		if strings.HasPrefix(name, "-") {
 			return fmt.Errorf("invalid base branch %q", name)
 		}
@@ -44,9 +46,7 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 		}
 		return fmt.Errorf("cannot make a worktree: %s is not a git repository with a commit (%v)", main, err)
 	}
-	if !requested {
-		base = d.freshUpstreamBase(ctx, main, base)
-	}
+	base = d.workerStartBase(ctx, main, requestedName, base)
 	dir := filepath.Join(d.cfg.StateDir, "worktrees", w.id)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return err

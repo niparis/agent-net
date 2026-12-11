@@ -147,6 +147,18 @@ func isGitWorktree(ctx context.Context, dir string) bool {
 	return err == nil
 }
 
+// workerStartBase returns the commit a new worker worktree starts from, given
+// the base the owner named ("" for none) and the commit that base names
+// locally. An empty base and the default branch named as the base both take
+// the fetched origin tip, so a stale local default branch never holds a worker
+// back. Any other base is the local commit it names.
+func (d *Daemon) workerStartBase(ctx context.Context, main, name, localBase string) string {
+	if name == "" || name == cleanupDefaultBranch(ctx, main, "") {
+		return d.freshUpstreamBase(ctx, main, localBase)
+	}
+	return localBase
+}
+
 // worktreeFetchTimeout bounds the fetch that looks for a newer upstream tip.
 const worktreeFetchTimeout = 10 * time.Second
 

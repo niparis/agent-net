@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -141,18 +142,65 @@ func TestWorktreeBaseFetchFailureKeepsLocalHead(t *testing.T) {
 	}
 }
 
+// A base that names a branch other than the default one is the local branch,
+// even when origin's default branch has moved on.
 func TestWorktreeBaseRequestedBaseIgnoresUpstream(t *testing.T) {
 	repo, _, other := baseTestRepo(t)
+	gitIn(t, repo, "checkout", "-q", "-b", "topic")
+	local := baseTestCommit(t, repo, "topic.txt")
+	gitIn(t, repo, "checkout", "-q", "main")
 	baseTestCommit(t, other, "remote.txt")
 	gitIn(t, other, "push", "-q", "origin", "main")
-	local := baseTestHead(t, repo)
 
 	d, w, _ := baseTestWorker(t, repo)
-	if err := d.createWorktree(context.Background(), w, "main"); err != nil {
+	if err := d.createWorktree(context.Background(), w, "topic"); err != nil {
 		t.Fatal(err)
 	}
 	if got := baseTestHead(t, w.worktree); got != local {
 		t.Fatalf("a requested base must stay local: got %s want %s", got, local)
+	}
+}
+
+// Naming the default branch as the base gives the same start as no base: the
+// fetched origin tip. A local main that is behind lacks the day's merged commits.
+func TestWorktreeBaseRequestedDefaultBranchStartsAtUpstreamTip(t *testing.T) {
+	repo, _, other := baseTestRepo(t)
+	localBefore := baseTestHead(t, repo)
+	tip := baseTestCommit(t, other, "landed-by-pr.txt")
+	gitIn(t, other, "push", "-q", "origin", "main")
+
+	d, w, logs := baseTestWorker(t, repo)
+	if err := d.createWorktree(context.Background(), w, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := baseTestHead(t, w.worktree); got != tip {
+		t.Fatalf("worktree starts at %s, want origin tip %s", got, tip)
+	}
+	if w.base != tip {
+		t.Fatalf("worker base %s, want %s", w.base, tip)
+	}
+	if !strings.Contains(logs.String(), "starting from origin/main") {
+		t.Fatalf("no log line that says where the worker starts: %q", logs.String())
+	}
+	if got := baseTestHead(t, repo); got != localBefore {
+		t.Fatalf("local main moved to %s, was %s", got, localBefore)
+	}
+}
+
+// The brief lint reads the same base tree as the worktree, so a named default
+// branch must show the files that landed on origin.
+func TestWorkerBriefRepoRequestedDefaultBranchReadsUpstreamTip(t *testing.T) {
+	repo, _, other := baseTestRepo(t)
+	baseTestCommit(t, other, "landed-by-pr.txt")
+	gitIn(t, other, "push", "-q", "origin", "main")
+
+	d, _, _ := baseTestWorker(t, repo)
+	brief, err := d.workerBriefRepo(context.Background(), protocol.WorkerBriefRepoRequest{Path: repo, Base: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(brief.Files, "landed-by-pr.txt") {
+		t.Fatalf("brief repo files %v miss the file that landed on origin", brief.Files)
 	}
 }
 
