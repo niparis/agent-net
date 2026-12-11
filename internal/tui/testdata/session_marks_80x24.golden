@@ -1,0 +1,24 @@
+1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 4 online · 1 busy · 1 worker
+╭─Machines─────────────────────────────────────────────────────────────────────╮
+│  ● Mac (here) cpu ? mem ? disk ?                                             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  NAME           MACHINE PROJECT   MODEL        STATUS   CPU   RAM TASK
+ 4 sessions · 1 busy                                                  active (v)
+▸ ★ lead         Mac     uadd3     claude · op… busy       ?     ? steer the ca…
+  ├─ member      Mac     uadd3     claude · op… idle       ?     ? own the camp…
+  │  └─ ⚙ run 1  Mac     uadd3     opencode · … idle       ?     ? scaffold the…
+  └─ ◐ bg        Mac     uadd3     claude · op… idle       ?     ? read the map
+
+
+
+
+
+
+
+
+
+╭─CTO──────────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│ c: open the CTO                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+up/down select  enter open  m msg  x stop or remove  G groups  p pin  q quit

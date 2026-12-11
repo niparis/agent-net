@@ -4,12 +4,12 @@
 │  ● build-vm   v0.4.0 cpu ? mem ? disk ?   no claude · no opencode                                                    │
 │  ○ old-box    v0.3.2 cpu ? mem ? disk ?                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NAME                            MACHINE      PROJECT    MODEL                 STATUS    CPU   RAM TASK
+  NAME                             MACHINE      PROJECT    MODEL                STATUS    CPU   RAM TASK
  4 sessions · 0 busy                                                                                      view: all  (v)
-▸ ◐ strategies                    Mac          strategies claude · sonnet-5-5   idle        ?     ? backtest v2
-  ├─ backtest-a                   Mac          -          opencode · haiku-4-5  idle        ?     ? probe
-  ├─ backtest-b                   Mac          -          opencode · haiku-4-5  idle        ?     ? probe
-  └─ backtest-on-a-remote-machine build-vm     -          opencode · haiku-4-5  idle        ?     ? probe
+▸ ◐ strategies                     Mac          strategies claude · sonnet-5-5  idle        ?     ? backtest v2
+  ├─ ⚙ backtest-a                  Mac          -          opencode · haiku-4-5 idle        ?     ? probe
+  ├─ ⚙ backtest-b                  Mac          -          opencode · haiku-4-5 idle        ?     ? probe
+  └─ ⚙ backtest-on-a-remote-machi… build-vm     -          opencode · haiku-4-5 idle        ?     ? probe
 
 
 

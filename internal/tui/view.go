@@ -131,14 +131,17 @@ func modeShort(mode string) string {
 }
 
 // modeMark is the one-cell mark before a session name in the Sessions table.
-// A background session gets "◐ "; a foreground session, or one whose harness
-// does not report its mode, gets nothing. A worker is always background and
-// its tree glyph already says so, so it is not marked twice.
+// A worker gets "⚙ " on every harness, so it reads apart from a lasting
+// session at a glance. A lasting background session gets "◐ "; a foreground
+// one, or one whose harness does not report its mode, gets nothing.
 func modeMark(a protocol.AgentView) string {
-	if a.Worker != nil || a.Mode != protocol.ModeBackground {
-		return ""
+	if a.Worker != nil {
+		return "⚙ "
 	}
-	return "◐ "
+	if a.Mode == protocol.ModeBackground {
+		return "◐ "
+	}
+	return ""
 }
 
 // runText says how a session runs, for the detail pane's model row. It is
