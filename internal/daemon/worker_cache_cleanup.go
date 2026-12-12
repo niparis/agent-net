@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -15,71 +15,6 @@ var (
 	workerCacheCleanFirstDelay = time.Minute
 	workerCacheCleanEvery      = time.Hour
 )
-
-func (d *Daemon) workerGoCacheDir() string {
-	if d.cfg.WorkerGoCache != "" {
-		return d.cfg.WorkerGoCache
-	}
-	if v := os.Getenv("AGENT_NET_GOCACHE"); v != "" {
-		return v
-	}
-	return "/tmp/agent-net-gocache"
-}
-
-// explicitGoTmpDir is the Go temp folder the owner or a test named, or "".
-func (d *Daemon) explicitGoTmpDir() string {
-	if d.cfg.WorkerGoTmp != "" {
-		return d.cfg.WorkerGoTmp
-	}
-	return os.Getenv("AGENT_NET_GOTMPDIR")
-}
-
-// workerGoTmpDir is the Go temp folder of unsandboxed workers: a RAM folder when
-// /dev/shm has room, else the disk folder (see defaultGoTmpDir).
-func (d *Daemon) workerGoTmpDir() string {
-	if dir := d.explicitGoTmpDir(); dir != "" {
-		return dir
-	}
-	return defaultGoTmpDir(d.shmNow())
-}
-
-// workerSandboxGoTmpDir is the Go temp folder of a worker whose sandbox mounts
-// its own /dev (see sandboxHidesHostDev). The folder must exist inside that
-// sandbox, so it is on disk, where the sandbox's write list binds it.
-func (d *Daemon) workerSandboxGoTmpDir() string {
-	if dir := d.explicitGoTmpDir(); dir != "" {
-		return dir
-	}
-	return gotmpDiskDir
-}
-
-// workerGoTmpFor is the Go temp folder a worker's shell gets as GOTMPDIR.
-func (d *Daemon) workerGoTmpFor(w *worker) string {
-	if sandboxHidesHostDev(w.harness) {
-		return d.workerSandboxGoTmpDir()
-	}
-	return d.workerGoTmpDir()
-}
-
-// workerRAMTmpDir is the TMPDIR a worker's shell gets when its harness keeps the
-// host /dev/shm: the RAM folder when /dev/shm has room, else "". A named Go temp
-// folder leaves TMPDIR as the daemon had it.
-func (d *Daemon) workerRAMTmpDir() string {
-	if d.explicitGoTmpDir() != "" || !shmHasRoom(d.shmNow()) {
-		return ""
-	}
-	return gotmpShmTmpDir
-}
-
-func ownerGoBuildCacheDir(homeDir string) string {
-	if homeDir == "" {
-		homeDir, _ = os.UserHomeDir()
-	}
-	if homeDir == "" {
-		return ""
-	}
-	return filepath.Join(homeDir, ".cache", "go-build")
-}
 
 // sameDir tells whether two paths name the same folder, following symlinks.
 func sameDir(a, b string) bool {
@@ -95,71 +30,6 @@ func sameDir(a, b string) bool {
 	return err1 == nil && err2 == nil && realA == realB
 }
 
-func isOwnerGoBuildCache(cacheDir, homeDir string) bool {
-	return sameDir(cacheDir, ownerGoBuildCacheDir(homeDir))
-}
-
-// goCacheEntry is one removable file of a Go build cache.
-type goCacheEntry struct {
-	path  string
-	size  int64
-	mtime time.Time
-	owner bool
-}
-
-type cacheTrimFreed struct {
-	Worker uint64
-	Owner  uint64
-}
-
-func (f cacheTrimFreed) total() uint64 { return f.Worker + f.Owner }
-
-// isGoCacheDir tells whether a folder holds a Go build cache. Go writes its
-// README when it creates the cache, so a wrong path is never trimmed.
-func isGoCacheDir(dir string) bool {
-	if dir == "" {
-		return false
-	}
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return false
-	}
-	_, err = os.Stat(filepath.Join(dir, "README"))
-	return err == nil
-}
-
-// goCacheFiles counts a Go build cache and lists the files the daemon may
-// remove. Files at the top level (README, trim.txt) and the folder layout are
-// kept, so only files inside a hash folder are listed.
-func goCacheFiles(dir string, owner bool) (int64, []goCacheEntry) {
-	var total int64
-	var entries []goCacheEntry
-	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		info, ierr := entry.Info()
-		if ierr != nil {
-			return nil
-		}
-		size := info.Size()
-		total += size
-		rel, rerr := filepath.Rel(dir, path)
-		if rerr != nil || !strings.ContainsRune(rel, os.PathSeparator) {
-			return nil
-		}
-		if entry.Name() == "README" || entry.Name() == "trim.txt" {
-			return nil
-		}
-		entries = append(entries, goCacheEntry{path: path, size: size, mtime: info.ModTime(), owner: owner})
-		return nil
-	})
-	return total, entries
-}
-
 func sizeText(n int64) string {
 	switch {
 	case n >= 1<<30:
@@ -172,145 +42,133 @@ func sizeText(n int64) string {
 	return fmt.Sprintf("%d bytes", n)
 }
 
-// goCacheSizeTrimFloor is the youngest entry the size trim may remove. Go
-// refreshes a cache file's mtime only when it is about an hour old, so a file a
-// running build is reading can look up to an hour old. Removing it would break
-// that build with "no such file or directory" on import.
-const goCacheSizeTrimFloor = 70 * time.Minute
+// cacheInUseFor is how long after its last write a cache folder is left alone:
+// a build that runs now may be reading it.
+const cacheInUseFor = 70 * time.Minute
 
-// trimCache removes worker cache entries older than maxAge (when it is above
-// zero) and applies one size cap to the worker Go build caches and the owner's
-// ~/.cache/go-build. When their combined size is over maxBytes it removes the
-// oldest entries across all of them (Go touches an entry when it uses it) until
-// the total is at or below lowBytes. It never removes an entry younger than
-// goCacheSizeTrimFloor: once only such entries are left, it stops above lowBytes
-// and the log line says so. The owner cache is trimmed by size only, never by
-// age. README, trim.txt and the folder layout are kept.
-func (d *Daemon) trimCache(maxAge time.Duration, maxBytes, lowBytes int64) cacheTrimFreed {
-	var freed cacheTrimFreed
+// cacheFolder is one entry of the cache home, which a tool made for itself.
+type cacheFolder struct {
+	path    string
+	size    int64
+	written time.Time // the newest write in it
+}
+
+// readCacheFolder sizes one entry and finds its newest write. Folder times
+// count: files unpacked from a package keep the package's old dates.
+func readCacheFolder(path string) cacheFolder {
+	f := cacheFolder{path: path}
+	_ = filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return nil
+		}
+		if info.Mode().IsRegular() {
+			f.size += info.Size()
+		}
+		if info.ModTime().After(f.written) {
+			f.written = info.ModTime()
+		}
+		return nil
+	})
+	return f
+}
+
+// cacheFolders lists the entries of dir.
+func cacheFolders(dir string) []cacheFolder {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []cacheFolder
+	for _, entry := range entries {
+		out = append(out, readCacheFolder(filepath.Join(dir, entry.Name())))
+	}
+	return out
+}
+
+// trimCache removes the folders of the workers' cache home that were not
+// written for maxAge (when it is above zero). While the rest is over maxBytes
+// it removes the folder written longest ago, until lowBytes. A folder goes as a
+// whole: what is in it is its tool's business, and a cache with holes can break
+// a build. A folder written within cacheInUseFor stays, so the cache can stay
+// above the cap while builds run, and the log line says so.
+func (d *Daemon) trimCache(maxAge time.Duration, maxBytes, lowBytes int64) uint64 {
 	if maxAge <= 0 && maxBytes <= 0 {
-		return freed
+		return 0
 	}
 	if maxBytes > 0 && (lowBytes <= 0 || lowBytes >= maxBytes) {
 		lowBytes = maxBytes * 2 / 3
 	}
-	workerDir := d.workerGoCacheDir()
-	ownerDir := ownerGoBuildCacheDir(d.cfg.HomeDir)
-	if isOwnerGoBuildCache(workerDir, d.cfg.HomeDir) {
-		if d.log != nil {
-			d.Logf("worker cache: refuse to trim owner Go cache %s by age", workerDir)
-		}
-		workerDir = ""
-	}
+	folders := cacheFolders(d.workerCacheHome())
+	slices.SortFunc(folders, func(a, b cacheFolder) int { return a.written.Compare(b.written) })
 	var total int64
-	var entries []goCacheEntry
-	if isGoCacheDir(workerDir) {
-		size, list := goCacheFiles(workerDir, false)
-		total += size
-		entries = append(entries, list...)
-	}
-	for _, dir := range d.workerPerWorkerGoCacheDirs() {
-		if sameDir(dir, workerDir) || (ownerDir != "" && sameDir(dir, ownerDir)) {
-			continue
-		}
-		size, list := goCacheFiles(dir, false)
-		total += size
-		entries = append(entries, list...)
-	}
-	if ownerDir != "" && isGoCacheDir(ownerDir) {
-		size, list := goCacheFiles(ownerDir, true)
-		total += size
-		entries = append(entries, list...)
+	for _, f := range folders {
+		total += f.size
 	}
 	if total == 0 {
-		return freed
+		return 0
 	}
-	sort.SliceStable(entries, func(i, j int) bool {
-		if entries[i].mtime.Equal(entries[j].mtime) {
-			return entries[i].path < entries[j].path
-		}
-		return entries[i].mtime.Before(entries[j].mtime)
-	})
 	now := time.Now()
 	overCap := maxBytes > 0 && total > maxBytes
-	stoppedForAge := false
-	for _, entry := range entries {
-		ageOld := maxAge > 0 && !entry.owner && now.Sub(entry.mtime) > maxAge
-		wanted := ageOld || (overCap && total > lowBytes)
-		if !wanted {
-			// Sorted oldest first. An owner entry older than maxAge may still be
-			// followed by a worker entry to age out, so scan on for one.
-			if !overCap && (maxAge <= 0 || now.Sub(entry.mtime) <= maxAge) {
-				break
-			}
+	var freed uint64
+	for _, f := range folders {
+		idle := now.Sub(f.written)
+		old := maxAge > 0 && idle > maxAge
+		big := overCap && total > lowBytes
+		if idle < cacheInUseFor || !old && !big {
 			continue
 		}
-		if now.Sub(entry.mtime) < goCacheSizeTrimFloor {
-			if overCap && total > lowBytes {
-				stoppedForAge = true
-			}
-			break
-		}
-		if err := os.Remove(entry.path); err != nil {
+		if err := removeWorkerFolder(f.path); err != nil {
 			continue
 		}
-		total -= entry.size
-		if entry.owner {
-			freed.Owner += uint64(entry.size)
-		} else {
-			freed.Worker += uint64(entry.size)
-		}
-		if total <= lowBytes {
-			overCap = false
-		}
+		total -= f.size
+		freed += uint64(f.size)
 	}
 	if d.log != nil {
-		line := fmt.Sprintf("cache trim: worker %d bytes freed, owner %d bytes freed (%d bytes left, cap %d, low %d)", freed.Worker, freed.Owner, total, maxBytes, lowBytes)
-		if stoppedForAge {
-			line += fmt.Sprintf("; stopped: the %d bytes left are in entries newer than 70m", total)
+		line := fmt.Sprintf("cache trim: %d bytes freed (%d bytes left, cap %d, low %d)", freed, total, maxBytes, lowBytes)
+		if overCap && total > lowBytes {
+			line += "; stopped: what is left was written in the last 70m"
 		}
 		d.Logf("%s", line)
 	}
 	return freed
 }
 
-// orphanAgentNetTmpAge is how long an agent-net-* temp folder next to the Go
-// temp folder must be idle before the sweep removes it. Sandboxes and test
+// orphanAgentNetTmpAge is how long an agent-net-* temp folder next to the
+// workers' temp folder must be idle before the sweep removes it. Sandboxes and test
 // scripts make these folders; a sandbox can leave them read-only.
 const orphanAgentNetTmpAge = 6 * time.Hour
 
 // workerTrimRoot is the folder whose agent-net-* entries the sweep removes:
-// /tmp, or the parent of a Go temp folder the owner named.
+// /tmp, or the parent of a temp folder the owner named.
 func (d *Daemon) workerTrimRoot() string {
 	if d.cfg.testTrimRoot != "" {
 		return d.cfg.testTrimRoot
 	}
-	if dir := d.explicitGoTmpDir(); dir != "" {
+	if dir := d.namedWorkerTmp(); dir != "" {
 		return filepath.Dir(dir)
 	}
-	return filepath.Dir(gotmpDiskDir)
+	return filepath.Dir(workerTmpDiskDir)
 }
 
-// cleanWorkerGoTmp removes subfolders of the worker test temp dir older than
-// maxAge that no running build uses, and every other agent-net-* temp folder
-// idle for six hours. Checking open file handles across builds is not checkable
-// portably, so age limits and file mtimes inside each subfolder guard active
-// builds.
-func (d *Daemon) cleanWorkerGoTmp(now time.Time, maxAge time.Duration) uint64 {
+// cleanWorkerTmp removes what is in the workers' temp folders and was not
+// written for maxAge, and every other agent-net-* temp folder idle for six
+// hours. Checking open file handles across builds is not checkable portably, so
+// age limits and file mtimes inside each entry guard active builds.
+func (d *Daemon) cleanWorkerTmp(now time.Time, maxAge time.Duration) uint64 {
 	var freed uint64
 	if maxAge > 0 {
-		// Both folders can hold worker test runs: the RAM one for unsandboxed
-		// workers and the disk one for sandboxed workers. The RAM TMPDIR folder
-		// holds the temp files of the same runs, unless a Go temp folder is named.
-		dirs := []string{d.workerGoTmpDir()}
-		if sandbox := d.workerSandboxGoTmpDir(); sandbox != dirs[0] {
-			dirs = append(dirs, sandbox)
-		}
-		if d.explicitGoTmpDir() == "" {
-			dirs = append(dirs, gotmpShmTmpDir)
+		// Both folders can hold worker runs: the RAM one for workers without a
+		// sandbox of their own and the disk one for the others.
+		dirs := []string{workerTmpDiskDir, workerTmpShmDir}
+		if named := d.namedWorkerTmp(); named != "" {
+			dirs = []string{named}
 		}
 		for _, dir := range dirs {
-			freed += cleanGoTmpFolder(dir, now, maxAge)
+			freed += cleanTmpFolder(dir, now, maxAge)
 		}
 	}
 	freed += d.cleanOrphanAgentNetTmp(now)
@@ -328,7 +186,7 @@ func (d *Daemon) cleanOrphanAgentNetTmp(now time.Time) uint64 {
 	if err != nil {
 		return 0
 	}
-	keep := []string{d.workerGoCacheDir(), d.workerGoTmpDir(), d.workerSandboxGoTmpDir(), gotmpShmTmpDir}
+	keep := []string{d.workerCacheHome(), d.namedWorkerTmp(), workerTmpDiskDir, workerTmpShmDir}
 	var freed uint64
 	for _, entry := range entries {
 		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "agent-net-") {
@@ -374,54 +232,22 @@ func folderWrittenSince(dir string, since time.Time) bool {
 	return found
 }
 
-// cleanGoTmpFolder removes the old subfolders of one Go temp folder (see
-// cleanWorkerGoTmp).
-func cleanGoTmpFolder(tmpDir string, now time.Time, maxAge time.Duration) uint64 {
-	info, err := os.Stat(tmpDir)
-	if err != nil || !info.IsDir() {
-		return 0
-	}
-	entries, err := os.ReadDir(tmpDir)
+// cleanTmpFolder removes the old entries of one temp folder (see
+// cleanWorkerTmp).
+func cleanTmpFolder(dir string, now time.Time, maxAge time.Duration) uint64 {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return 0
 	}
 	var freed uint64
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		path := filepath.Join(dir, entry.Name())
+		if info, err := entry.Info(); err != nil || now.Sub(info.ModTime()) < maxAge || folderWrittenSince(path, now.Add(-maxAge)) {
 			continue
 		}
-		subDir := filepath.Join(tmpDir, entry.Name())
-		dirInfo, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		if now.Sub(dirInfo.ModTime()) < maxAge {
-			continue
-		}
-		hasNewer := false
-		var dirSize uint64
-		_ = filepath.WalkDir(subDir, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			finfo, err := d.Info()
-			if err != nil {
-				return nil
-			}
-			if !d.IsDir() {
-				dirSize += uint64(finfo.Size())
-			}
-			if now.Sub(finfo.ModTime()) < maxAge {
-				hasNewer = true
-				return filepath.SkipAll
-			}
-			return nil
-		})
-		if hasNewer {
-			continue
-		}
-		if err := os.RemoveAll(subDir); err == nil {
-			freed += dirSize
+		size := uint64(folderBytes(path))
+		if err := removeWorkerFolder(path); err == nil {
+			freed += size
 		}
 	}
 	return freed
@@ -433,7 +259,7 @@ func (d *Daemon) diskMaxUsagePct() (float64, bool) {
 	}
 	var maxPct float64
 	var found bool
-	for _, path := range []string{d.cfg.StateDir, d.workerGoCacheDir(), ownerGoBuildCacheDir(d.cfg.HomeDir)} {
+	for _, path := range []string{d.cfg.StateDir, d.workerCacheHome()} {
 		if path == "" {
 			continue
 		}
@@ -489,24 +315,8 @@ func (d *Daemon) checkDiskWarning(ctx context.Context, now time.Time) error {
 		settings := d.workerSettings("")
 		d.trimCache(settings.CacheMaxAge, settings.CacheMaxBytes, settings.CacheLowBytes)
 		wasActive := active
-		workerDir := d.workerGoCacheDir()
-		ownerDir := ownerGoBuildCacheDir(d.cfg.HomeDir)
-		workerSize := folderBytes(workerDir)
-		for _, dir := range d.workerPerWorkerGoCacheDirs() {
-			if !sameDir(dir, workerDir) {
-				workerSize += folderBytes(dir)
-			}
-		}
-		ownerSize := int64(0)
-		ownerText := sizeText(0)
-		if ownerDir != "" && sameDir(workerDir, ownerDir) {
-			ownerText = "same as worker cache"
-		} else if ownerDir != "" {
-			ownerSize = folderBytes(ownerDir)
-			ownerText = sizeText(ownerSize)
-		}
-		text := fmt.Sprintf("Disk space low on %s: %.0f%% used (worker Go cache %s, owner Go cache %s, total %s of %s cap)",
-			d.hostName(), pct, sizeText(workerSize), ownerText, sizeText(workerSize+ownerSize), sizeText(settings.CacheMaxBytes))
+		text := fmt.Sprintf("Disk space low on %s: %.0f%% used (worker cache %s of %s cap)",
+			d.hostName(), pct, sizeText(folderBytes(d.workerCacheHome())), sizeText(settings.CacheMaxBytes))
 		active, cleared = true, false
 		if !wasActive && d.log != nil {
 			d.Logf("disk.warning raised: %s", text)
@@ -528,12 +338,12 @@ func (d *Daemon) cleanWorkerCachesAndDisk(ctx context.Context, now time.Time) ui
 	snap := d.SettingsSnapshot()
 	settings := d.workerSettingsWith(snap, "")
 	cacheFreed := d.trimCache(settings.CacheMaxAge, settings.CacheMaxBytes, settings.CacheLowBytes)
-	tmpFreed := d.cleanWorkerGoTmp(now, settings.TmpMaxAge)
+	tmpFreed := d.cleanWorkerTmp(now, settings.TmpMaxAge)
 	stateFreed := d.cleanEndedWorkerState(now)
-	totalFreed := cacheFreed.total() + tmpFreed + stateFreed
+	totalFreed := cacheFreed + tmpFreed + stateFreed
 	if d.log != nil {
 		d.Logf("cache cleanup: cache %d bytes freed, tmp %d bytes freed, state %d bytes freed, total %d bytes freed",
-			cacheFreed.total(), tmpFreed, stateFreed, totalFreed)
+			cacheFreed, tmpFreed, stateFreed, totalFreed)
 	}
 	_ = d.checkDiskWarning(ctx, now)
 	return totalFreed
@@ -549,8 +359,6 @@ func (d *Daemon) workerCacheCleanupLoop(ctx context.Context) {
 		every = d.cfg.testWorkerCacheCleanEvery
 	}
 	runEvery(ctx, first, every, func() {
-		now := time.Now()
-		d.cleanWorkerCachesAndDisk(ctx, now)
-		d.pruneUVCache(ctx, now)
+		d.cleanWorkerCachesAndDisk(ctx, time.Now())
 	})
 }

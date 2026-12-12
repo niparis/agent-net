@@ -3,8 +3,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C LANG=C COLUMNS=120 LINES=34
-export GOCACHE=/tmp/agent-net-gocache GOTMPDIR=/tmp/agent-net-gotmp
-mkdir -p "$GOTMPDIR"
+# shellcheck source=scripts/gotmpdir.sh
+. scripts/gotmpdir.sh
+gotmp_export
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 export AGENT_NET_CONFIG_DIR="$work/config" AGENT_NET_STATE_DIR="$work/state"

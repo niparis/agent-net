@@ -75,7 +75,7 @@ func TestDaemonStopCancelsAHungClaudeWorkerRefresh(t *testing.T) {
 
 	d, err := New(Config{
 		StateDir: seededStateDir(t), SocketPath: filepath.Join(shortDir(t), "d.sock"),
-		WorkerGoCache: t.TempDir(), WorkerGoTmp: t.TempDir(),
+		WorkerCache: t.TempDir(), WorkerTmp: t.TempDir(),
 		MigrateClaudeWorkers: func(ctx context.Context) string {
 			return agentfiles.MigrateClaudeWorkersOnce(ctx, "v-test")
 		},

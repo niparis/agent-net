@@ -6,7 +6,7 @@ import "syscall"
 const tmpfsMagic = 0x01021994
 
 // probeShm asks the kernel what /dev/shm is. A failed statfs reports no room, so
-// the worker folder goes on disk.
+// the worker's temp folder goes on disk.
 func probeShm() shmInfo {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs("/dev/shm", &st); err != nil {

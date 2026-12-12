@@ -343,13 +343,13 @@ type Config struct {
 	// Files holds the folders and timings of files between machines
 	// (decision 0054). Zero fields take the defaults.
 	Files FileConfig
-	// WorkerGoCache is the shared worker Go build cache directory.
-	// Empty uses AGENT_NET_GOCACHE or /tmp/agent-net-gocache.
-	WorkerGoCache string
-	// WorkerGoTmp is the shared worker test temporary directory.
-	// Empty uses AGENT_NET_GOTMPDIR, else a folder on /dev/shm when that has room,
-	// else /tmp/agent-net-gotmp.
-	WorkerGoTmp string
+	// WorkerCache is the cache folder the workers share (XDG_CACHE_HOME).
+	// Empty uses AGENT_NET_WORKER_CACHE, else worker-cache in StateDir.
+	WorkerCache string
+	// WorkerTmp is the workers' temp folder (TMPDIR). Empty uses
+	// AGENT_NET_WORKER_TMPDIR, else a folder on /dev/shm when that has room,
+	// else /tmp/agent-net-tmp.
+	WorkerTmp string
 	// testShm replaces the reading of /dev/shm in tests.
 	testShm func() shmInfo
 	// testDiskPercent overrides disk percentage used in tests.
@@ -532,8 +532,6 @@ type Daemon struct {
 	reconcileLogs       map[string]bool // repo paths already logged as not GitHub
 	reconcileMissing    missingFolders  // projects whose folder the reconcile loop found gone
 	cleanupMissing      missingFolders  // projects whose folder the cleanup loop found gone
-	uvTimeoutMu         sync.Mutex
-	uvTimeoutLogged     time.Time
 	cleanupWorktreeLogs map[worktreeErrKey]time.Time
 
 	// shownHost is the name the gateway lists for this machine (the owner's

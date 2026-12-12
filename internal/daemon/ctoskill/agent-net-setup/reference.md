@@ -243,12 +243,6 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | `chief.model` | network | codex · openai · gpt-6.1-sol · medium | - | 3 | Ordered model list of the chief of staff session, one full candidate per line as harness, provider, model and effort. The first candidate that can run now is used (decision 0162). |
 | `chief.brief_time` | network | 09:00 | - | 3 | Local time of the chief of staff's daily brief, as HH:MM in the owner's time zone (decision 0114). The timer does not run until the owner's time zone is set. |
 
-### `cleanup.*`
-
-| key | levels | default | values or range | tier | description |
-|---|---|---|---|---|---|
-| `cleanup.uv_prune` | network | true | - | 3 | Run uv cache prune in the hourly housekeeping. |
-
 ### `cto.*`
 
 | key | levels | default | values or range | tier | description |
@@ -390,10 +384,11 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | `workers.early_quit_threshold` | network, repo | 120s | min 0s | 3 | Incomplete worker runs shorter than this with no changes or fewer than 20 uncommitted changed lines count as early quits. |
 | `workers.sandbox_level` | network, repo | sandboxed | sandboxed | 1 | How far a worker's permissions are limited. |
 | `workers.max_age` | network, repo | 4h | min 1ns | 3 | Maximum worker run age. |
-| `workers.cache_max_age` | network, repo | 24h | min 0s | 3 | Maximum age of entries kept in the worker Go build cache. |
-| `workers.cache_max_bytes` | network, repo | 16106127360 | min 1 | 3 | Size cap in bytes for the worker and owner Go build caches together. |
-| `workers.cache_low_bytes` | network, repo | 10737418240 | min 1 | 3 | Size in bytes the Go build caches are trimmed down to when over the cap. |
-| `workers.tmp_max_age` | network, repo | 6h | min 0s | 3 | Maximum age of subfolders kept in the worker test temp directory. |
+| `workers.cache_max_age` | network, repo | 24h | min 0s | 3 | How long a folder of the workers' cache home is kept without a write. |
+| `workers.cache_max_bytes` | network, repo | 16106127360 | min 1 | 3 | Size cap in bytes for the workers' cache home. |
+| `workers.cache_low_bytes` | network, repo | 10737418240 | min 1 | 3 | Size in bytes the workers' cache home is trimmed down to when over the cap. |
+| `workers.tmp_max_age` | network, repo | 6h | min 0s | 3 | Maximum age of entries kept in the workers' temp folders. |
+| `workers.env` | network, repo | [] | - | 3 | Variables added to every worker, as NAME=value. $NAME in a value is the worker's own variable, so TOOL_HOME=$XDG_CACHE_HOME/tool keeps a tool's folder inside the workers' cache. |
 | `workers.idle_timeout` | network, repo | 60m | min 1ns | 3 | Idle time before a worker is stopped. |
 | `workers.caller_gone_grace` | network, repo | 10m | min 1ns | 3 | Grace period after the worker caller goes offline. |
 | `workers.queue_timeout` | network, repo | 2h | min 1ns | 3 | Maximum worker admission queue wait. |

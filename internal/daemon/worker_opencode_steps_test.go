@@ -39,7 +39,7 @@ func TestNewOpenCodeServerForgetsTheStepsOfTheOneBefore(t *testing.T) {
 // sandbox stops binding fails here.
 func TestOpenCodeStepsFileIsInAFolderTheOSSandboxBindsWritable(t *testing.T) {
 	state := seededStateDir(t)
-	d, err := New(Config{StateDir: state, SocketPath: filepath.Join(shortDir(t), "d.sock"), WorkerGoCache: t.TempDir()})
+	d, err := New(Config{StateDir: state, SocketPath: filepath.Join(shortDir(t), "d.sock"), WorkerCache: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

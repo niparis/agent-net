@@ -131,7 +131,13 @@ func (d *Daemon) codexOwnerRolePolicy(ctx context.Context, r protocol.StartedSes
 		params["approvalPolicy"] = "never"
 		var roots []string
 		if r.Type == "merger" {
-			roots = append(workerGitRoots(ctx, r.Path), d.workerGoCacheDir(), d.workerSandboxGoTmpDir())
+			roots = workerGitRoots(ctx, r.Path)
+			// The thread runs on the owner's app server, whose environment the
+			// daemon does not set, so its tools keep their caches where the OS
+			// puts them.
+			if cache, err := os.UserCacheDir(); err == nil && os.MkdirAll(cache, 0o700) == nil {
+				roots = append(roots, cache)
+			}
 		}
 		sandbox := writeSandbox(roots, true)
 		params["sandbox"] = sandbox.mode

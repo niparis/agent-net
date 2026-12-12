@@ -10,9 +10,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=C TZ=UTC
-export GOCACHE="${GOCACHE:-/tmp/agent-net-gocache}"
-export GOTMPDIR=/tmp/agent-net-gotmp
-mkdir -p "$GOTMPDIR"
+# shellcheck source=scripts/gotmpdir.sh
+. scripts/gotmpdir.sh
+gotmp_export
 work="$(mktemp -d "${TMPDIR:-/tmp}/agent-net-continue-repick.XXXXXX")"
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 export AGENT_NET_CONFIG_DIR="$work/config" AGENT_NET_STATE_DIR="$work/state" AGENT_NET_SOCKET="$work/socket" AGENT_NET_GATEWAY_DATA="$work/gateway" AGENT_NET_CLAUDE_SESSIONS_DIR="$work/sessions"

@@ -191,9 +191,7 @@ func (d *Daemon) startAgy(ctx context.Context, w *worker) error {
 
 	env := d.workerGitEnv(w, os.Environ(), map[string]string{"AGENT_NET_WORKER": w.id, "AGENT_NET_SOCKET": d.cfg.SocketPath,
 		"AGENT_NET_WORKER_SESSION_FILE": filepath.Join(dir, "session")})
-	toolchains := d.workerToolchainDirs(ctx, w.path, env)
 	d.wmu.Lock()
-	w.toolchainDirs = toolchains
 	wrapped := protocol.OSSandboxWrapper(w.osSandbox) != ""
 	d.wmu.Unlock()
 	// The gateway validated this id against the machine's agy inventory.
@@ -203,9 +201,8 @@ func (d *Daemon) startAgy(ctx context.Context, w *worker) error {
 		return err
 	}
 	// The folders every worker may write (workerFence): agy has no read-only
-	// list, so the git folders a commit writes, then the Go folders and the
-	// worker's package caches, last.
-	args := agyWorkerArgs(modelArgs, wrapped, append(append([]string(nil), toolchains...), d.workerFence(ctx, w).Narrow...), native)
+	// list, so the git folders a commit writes, then the cache and temp folders.
+	args := agyWorkerArgs(modelArgs, wrapped, d.workerFence(ctx, w).Narrow, native)
 	if err := d.spawnWorkerIO(w, bin, args, env, rd, out); err != nil {
 		wr.Close()
 		return err
@@ -655,7 +652,7 @@ func (d *Daemon) deliverAgy(ctx context.Context, w *worker, m protocol.Message) 
 	d.resetIdleNotice(w)
 	// Set busy before writing: a fast result must be the last status change.
 	d.setWorkerStatus(w, "busy")
-	text := d.workerToolchainPermissions(w, codexWorkerText(m))
+	text := codexWorkerText(m)
 	line, _ := json.Marshal(map[string]any{"event": "user", "message": map[string]string{"content": text}})
 	err := c.send(append(line, '\n'))
 	if err != nil {

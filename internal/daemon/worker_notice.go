@@ -114,7 +114,7 @@ func (d *Daemon) sendNoticeToKeyWithFiles(ctx context.Context, w *worker, n prot
 		n.RateAsk = true
 	}
 	report = trimWorkerReport(report)
-	body := d.workerToolchainPermissions(w, protocol.FormatWorkerNoticeWithSettings(n, report, d.SettingsSnapshot())) + renamedFilesNote(files)
+	body := protocol.FormatWorkerNoticeWithSettings(n, report, d.SettingsSnapshot()) + renamedFilesNote(files)
 	if strings.Contains(n.DeliveryError, handbackUncommittedPushProblem) {
 		body = strings.Replace(body, "\nstatus: "+n.Status+"\n", "\nstatus: "+n.Status+", NOT PUSHED: uncommitted changes in the worktree\n", 1)
 	}

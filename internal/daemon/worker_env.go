@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -14,13 +15,14 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/harnesses"
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 // The environment a worker's tools need to work (friction reports of
 // 2026-11-18). The daemon service starts with a minimal PATH, and a worker's
 // folders are writable only inside its own worktree, so without this a worker
-// loses time on "node: not found", a read-only uv or npm cache, a TLS error
-// from uv or pip, and two workers that bind the same fixed port.
+// loses time on a program that is not found, a cache it cannot write, a TLS
+// error, and two workers that bind the same fixed port.
 
 // workerPortCount is how many ports each worker owns from WORKER_PORT_BASE.
 const workerPortCount = 100
@@ -66,18 +68,13 @@ func (d *Daemon) workerSearchPATH() string {
 	return workerToolPATH(mergePATH(os.Getenv("PATH"), d.loginPATH()))
 }
 
-// workerToolDirs are the per-user tool folders a login profile can miss.
-// rustup installs cargo in ~/.cargo/bin but only adds it when the profile that
-// the login shell reads has run rustup's setup.
+// workerToolDirs are the per-user program folders a login profile can miss.
 var workerToolDirs = []string{
-	filepath.Join(".cargo", "bin"),
 	filepath.Join(".local", "bin"),
-	filepath.Join(".bun", "bin"),
-	filepath.Join("go", "bin"),
 }
 
-// workerToolPATH is path with the per-user tool folders that exist and that it
-// lacks, after its own entries. A folder that is not there is left out.
+// workerToolPATH is path with the per-user program folders that exist and that
+// it lacks, after its own entries. A folder that is not there is left out.
 func workerToolPATH(path string) string {
 	home, err := os.UserHomeDir()
 	if err != nil || !filepath.IsAbs(home) {
@@ -154,62 +151,24 @@ func (d *Daemon) systemCA() string {
 	return d.workerEnvState.caBundle
 }
 
-// workerCacheRoot is the folder of a worker's package caches when it does not
-// run in the OS wrapper. It sits in the worker's own folder, which the daemon
-// removes with the worker.
-func (d *Daemon) workerCacheRoot(w *worker) string {
-	return filepath.Join(d.cfg.StateDir, "workers", w.id, "cache")
-}
-
-// workerCacheVars points the package managers at per-worker caches below root,
-// so none of them writes to the owner's home folder, which a worker cannot
-// write, and two workers never share a cache or its locks.
-func workerCacheVars(root string) map[string]string {
-	return map[string]string{
-		"UV_CACHE_DIR":     filepath.Join(root, "uv"),
-		"npm_config_cache": filepath.Join(root, "npm"),
-		"PIP_CACHE_DIR":    filepath.Join(root, "pip"),
-		"CARGO_HOME":       filepath.Join(root, "cargo"),
-	}
-}
-
 // workerToolEnv is what every harness's worker process gets on top of the
-// daemon's own environment. A variable the owner set in the daemon's
-// environment for the TLS bundle is kept.
+// daemon's own environment. It names folders the way the OS does; what a tool
+// wants by its own name is the owner's to set (workers.env). A variable the
+// owner set in the daemon's environment for the TLS bundle is kept.
 func (d *Daemon) workerToolEnv(w *worker) map[string]string {
-	set := workerCacheVars(d.workerCacheRoot(w))
-	if err := os.MkdirAll(d.workerCacheRoot(w), 0o700); err != nil {
-		d.Logf("worker %s: cache folder: %v", w.id, err)
-	}
-	// The Go temp folder is made here, since Go does not create GOTMPDIR itself.
-	goTmp := d.workerGoTmpFor(w)
-	if err := os.MkdirAll(goTmp, 0o700); err != nil {
-		d.Logf("worker %s: Go temp folder: %v", w.id, err)
-	}
-	set["GOTMPDIR"] = goTmp
-	// The shared Go build cache, which every worker may write (decision 0197);
-	// the owner's own cache in the home folder is not writable.
-	set["GOCACHE"] = d.workerGoCacheDir()
-	// Test runs write their temp files to TMPDIR, which Go's GOTMPDIR does not
-	// cover. A harness whose sandbox mounts its own /dev keeps the TMPDIR it has.
-	if !sandboxHidesHostDev(w.harness) {
-		if tmp := d.workerRAMTmpDir(); tmp != "" {
-			if err := os.MkdirAll(tmp, 0o700); err != nil {
-				d.Logf("worker %s: temp folder: %v", w.id, err)
-			} else {
-				set["TMPDIR"] = tmp
-			}
+	set := map[string]string{}
+	for name, dir := range map[string]string{"XDG_CACHE_HOME": d.workerCacheHome(), "TMPDIR": d.workerTmpFor(w)} {
+		// Made here: many tools do not make the folder a variable names.
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			d.Logf("worker %s: %s folder: %v", w.id, name, err)
+			continue
 		}
+		set[name] = dir
 	}
 	set["PATH"] = d.workerSearchPATH()
 	if ca := d.systemCA(); ca != "" {
-		// uv and pip carry their own CA list, which lacks a local CA that the
-		// system trusts. uv reads the system store with UV_NATIVE_TLS; pip
-		// takes a file.
-		set["UV_NATIVE_TLS"] = "1"
-		if os.Getenv("PIP_CERT") == "" {
-			set["PIP_CERT"] = ca
-		}
+		// Some tools carry their own CA list, which lacks a local CA that the
+		// system trusts. SSL_CERT_FILE is OpenSSL's name for the system's list.
 		if os.Getenv("SSL_CERT_FILE") == "" {
 			set["SSL_CERT_FILE"] = ca
 		}
@@ -217,7 +176,25 @@ func (d *Daemon) workerToolEnv(w *worker) map[string]string {
 	if base := d.workerPortBase(w); base > 0 {
 		set["WORKER_PORT_BASE"] = fmt.Sprint(base)
 	}
+	d.addOwnerWorkerEnv(w, set)
 	return set
+}
+
+// addOwnerWorkerEnv adds the variables of the workers.env setting, last, so the
+// owner can change any of the daemon's own. $NAME in a value is the worker's
+// variable of that name, else the daemon's.
+func (d *Daemon) addOwnerWorkerEnv(w *worker, set map[string]string) {
+	own := maps.Clone(set)
+	lookup := func(name string) string {
+		if v, ok := own[name]; ok {
+			return v
+		}
+		return os.Getenv(name)
+	}
+	for _, entry := range d.SettingsSnapshot().Strings("workers.env", settings.Where{Repo: w.project}) {
+		name, value, _ := strings.Cut(entry, "=")
+		set[name] = os.Expand(value, lookup)
+	}
 }
 
 // workerPortBase gives w a range of workerPortCount ports that no other live

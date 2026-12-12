@@ -12,9 +12,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C TZ=UTC
-export GOCACHE="${GOCACHE:-/tmp/agent-net-gocache}"
-export GOTMPDIR="${GOTMPDIR:-/tmp/agent-net-gotmp}"
-mkdir -p "$GOTMPDIR"
+# shellcheck source=scripts/gotmpdir.sh
+. scripts/gotmpdir.sh
+gotmp_export
 export AGENT_NET_PROOF_BUILD
 AGENT_NET_PROOF_BUILD="$(git rev-parse HEAD)"
 # herdr keeps a socket under the config folder, and socket paths must stay

@@ -90,6 +90,12 @@ func Uninstall(o Options) error {
 	default:
 		r.step("workers", fmt.Sprintf("ok (stopped %d)", n), nil)
 	}
+	switch removed, err := daemon.RemoveWorkerCache(daemon.StateDir()); {
+	case err != nil:
+		r.step("worker cache", "", err)
+	case removed:
+		r.step("worker cache", "ok (removed)", nil)
+	}
 	if err := claudetrust.Remove(filepath.Join(daemon.StateDir(), "cto", "claude")); err != nil {
 		r.step("Claude CTO trust", "", err)
 	}

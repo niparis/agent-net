@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"crypto/sha1"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 // fakeLoginShell is a login shell (named sh, as the lookup requires a known
@@ -64,24 +66,20 @@ func TestWorkerPATHKeepsTheDaemonPATHWhenTheLoginShellFails(t *testing.T) {
 	}
 }
 
-// TestWorkerEnvHasThePerUserToolFolders covers the folders a login profile can
-// miss, such as rustup's ~/.cargo/bin. Only the folders that exist are added,
-// after the login shell's entries.
-func TestWorkerEnvHasThePerUserToolFolders(t *testing.T) {
+// A login profile can miss the per-user program folder. It is added when it
+// exists, after the login shell's entries.
+func TestWorkerEnvHasThePerUserProgramFolder(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", "/usr/bin:/bin")
 	t.Setenv("SHELL", "/nonexistent/sh")
-	cargo := filepath.Join(home, ".cargo", "bin")
-	goBin := filepath.Join(home, "go", "bin")
-	for _, dir := range []string{cargo, goBin} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+	local := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(local, 0o755); err != nil {
+		t.Fatal(err)
 	}
 	d := commitTestDaemon(t)
 	got := d.workerToolEnv(envWorker(t, d))["PATH"]
-	if want := "/usr/bin:/bin:" + cargo + ":" + goBin; got != want {
+	if want := "/usr/bin:/bin:" + local; got != want {
 		t.Fatalf("PATH = %q, want %q", got, want)
 	}
 }
@@ -104,31 +102,52 @@ func TestWorkerEnvKeepsAToolFolderOnce(t *testing.T) {
 	}
 }
 
-func TestWorkerCachesAreInTheWorkersOwnFolder(t *testing.T) {
+// All workers share one cache home, so a new worker starts warm.
+func TestWorkersShareOneCacheHome(t *testing.T) {
+	t.Setenv("AGENT_NET_WORKER_CACHE", "")
 	d := commitTestDaemon(t)
 	d.cfg.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return "" }}
-	w := envWorker(t, d)
-	env := d.workerToolEnv(w)
-	root := filepath.Join(d.cfg.StateDir, "workers", w.id, "cache")
-	for key, sub := range map[string]string{"UV_CACHE_DIR": "uv", "npm_config_cache": "npm", "PIP_CACHE_DIR": "pip"} {
-		if got, want := env[key], filepath.Join(root, sub); got != want {
-			t.Errorf("%s = %q, want %q", key, got, want)
+	want := filepath.Join(d.cfg.StateDir, "worker-cache")
+	for range 2 {
+		if got := d.workerToolEnv(envWorker(t, d))["XDG_CACHE_HOME"]; got != want {
+			t.Fatalf("XDG_CACHE_HOME = %q, want %q", got, want)
 		}
 	}
 	// The folder is made, so a sandbox that lists it as writable can bind it.
-	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+	if fi, err := os.Stat(want); err != nil || !fi.IsDir() {
 		t.Fatalf("cache folder not made: %v", err)
-	}
-	// The daemon removes workers/<id> with the worker, which takes the caches.
-	if !strings.HasPrefix(root, filepath.Join(d.cfg.StateDir, "workers", w.id)+string(filepath.Separator)) {
-		t.Fatal("the caches are outside the worker's folder")
 	}
 }
 
-// In the wrapper the per-worker caches stay where every harness has them, in
-// a folder the wrapper makes writable, and every temp folder variable names
-// the worker's own temp folder (decision 0197).
-func TestOSSandboxWrapKeepsCachesWritable(t *testing.T) {
+// The owner names what a tool wants by its own name, for every repo or for one.
+func TestOwnerAddsWorkerVariables(t *testing.T) {
+	d := commitTestDaemon(t)
+	d.cfg.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return "" }}
+	t.Setenv("OWNER_VALUE", "from-the-daemon")
+	d.settingsSnapshot.Store(&settings.Snapshot{Values: []settings.Value{
+		{Key: "workers.env", Level: "network", Scope: "network", Value: json.RawMessage(`["TOOL_HOME=$XDG_CACHE_HOME/tool","PATH=${PATH}:/opt/tool/bin","OTHER=$OWNER_VALUE"]`)},
+		{Key: "workers.env", Level: "repo", Scope: "blog", Value: json.RawMessage(`["BLOG=1"]`)},
+	}})
+	env := d.workerToolEnv(envWorker(t, d))
+	if want := env["XDG_CACHE_HOME"] + "/tool"; env["TOOL_HOME"] != want {
+		t.Errorf("TOOL_HOME = %q, want %q", env["TOOL_HOME"], want)
+	}
+	if !strings.HasSuffix(env["PATH"], ":/opt/tool/bin") {
+		t.Errorf("PATH = %q, want the worker's PATH and the added folder", env["PATH"])
+	}
+	if env["OTHER"] != "from-the-daemon" {
+		t.Errorf("OTHER = %q", env["OTHER"])
+	}
+	blog := envWorker(t, d)
+	blog.project = "blog"
+	if got := d.workerToolEnv(blog); got["BLOG"] != "1" || got["TOOL_HOME"] != "" {
+		t.Errorf("the repo's own list does not replace the network's: %v", got)
+	}
+}
+
+// In the wrapper the workers' cache home stays writable, and every temp folder
+// variable names the worker's own temp folder (decision 0197).
+func TestOSSandboxWrapKeepsTheCacheWritable(t *testing.T) {
 	d := commitTestDaemon(t)
 	d.cfg.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return "" }}
 	repo := newRepo(t, "shop")
@@ -147,20 +166,17 @@ func TestOSSandboxWrapKeepsCachesWritable(t *testing.T) {
 		k, v, _ := strings.Cut(kv, "=")
 		have[k] = v
 	}
-	root := d.workerCacheRoot(w)
-	for key, sub := range map[string]string{"UV_CACHE_DIR": "uv", "npm_config_cache": "npm", "PIP_CACHE_DIR": "pip", "CARGO_HOME": "cargo"} {
-		if want := filepath.Join(root, sub); have[key] != want {
-			t.Errorf("%s = %q, want %q", key, have[key], want)
-		}
+	if have["XDG_CACHE_HOME"] != d.workerCacheHome() {
+		t.Errorf("XDG_CACHE_HOME = %q, want %q", have["XDG_CACHE_HOME"], d.workerCacheHome())
 	}
 	tmp := filepath.Join(resolved(filepath.Join(d.cfg.StateDir, "workers", "w_x")), "tmp")
-	for _, key := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR"} {
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
 		if have[key] != tmp {
 			t.Errorf("%s = %q, want %q", key, have[key], tmp)
 		}
 	}
 	joined := strings.Join(argv, "\n")
-	for _, p := range []string{resolved(root), tmp, resolved(filepath.Join(repo, ".git")), resolved(d.workerGoCacheDir())} {
+	for _, p := range []string{tmp, resolved(filepath.Join(repo, ".git")), resolved(d.workerCacheHome())} {
 		if !strings.Contains(joined, p) {
 			t.Errorf("the wrapper does not make %s writable: %q", p, argv)
 		}
@@ -178,18 +194,12 @@ func TestWorkerUsesTheSystemTrustStore(t *testing.T) {
 	oldKeychain := keychainBundle
 	keychainBundle = func(context.Context) ([]byte, error) { return nil, fmt.Errorf("no keychain") }
 	t.Cleanup(func() { keychainBundle = oldKeychain })
-	t.Setenv("PIP_CERT", "")
 	t.Setenv("SSL_CERT_FILE", "")
 	d := commitTestDaemon(t)
 	d.cfg.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return "" }}
 	env := d.workerToolEnv(envWorker(t, d))
-	if env["UV_NATIVE_TLS"] != "1" {
-		t.Errorf("UV_NATIVE_TLS = %q", env["UV_NATIVE_TLS"])
-	}
-	for _, key := range []string{"PIP_CERT", "SSL_CERT_FILE"} {
-		if env[key] != bundle {
-			t.Errorf("%s = %q, want %q", key, env[key], bundle)
-		}
+	if env["SSL_CERT_FILE"] != bundle {
+		t.Errorf("SSL_CERT_FILE = %q, want %q", env["SSL_CERT_FILE"], bundle)
 	}
 }
 
@@ -419,13 +429,13 @@ func TestClaudeWorkerGetsTheToolEnvironmentAndCacheWrite(t *testing.T) {
 	if !ok {
 		t.Fatalf("no env in the launch settings: %v", rec.Settings)
 	}
-	cache, _ := env["UV_CACHE_DIR"].(string)
+	cache, _ := env["XDG_CACHE_HOME"].(string)
 	if cache == "" || env["WORKER_PORT_BASE"] == nil || env["PATH"] == nil {
 		t.Fatalf("tool environment missing from the launch settings: %v", env)
 	}
 	files := rec.Settings["sandbox"].(map[string]any)["filesystem"].(map[string]any)
 	writes := stringList(t, files["allowWrite"], "sandbox.filesystem.allowWrite")
-	if !hasString(writes, filepath.Dir(cache)) {
-		t.Errorf("the sandbox cannot write the cache folder %s: %v", filepath.Dir(cache), writes)
+	if !hasString(writes, cache) {
+		t.Errorf("the sandbox cannot write the cache folder %s: %v", cache, writes)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -103,7 +104,22 @@ func workerGitRoots(ctx context.Context, dir string) []string {
 
 // codexRootsFor are the extra writable folders of a worker (workerFence).
 func (d *Daemon) codexRootsFor(ctx context.Context, w *worker) []string {
-	return d.workerFence(ctx, w).Narrow
+	roots := d.workerFence(ctx, w).Narrow
+	if tmp := codexSystemTmp(runtime.GOOS); tmp != "" {
+		roots = append(roots, tmp)
+	}
+	return roots
+}
+
+// codexSystemTmp is the system's per-user temp folder when a Codex worker on
+// goos must be able to write it, else "". Codex opens the folder TMPDIR names,
+// which is now the worker's temp folder. Some macOS tools use the system one
+// whatever TMPDIR says (mktemp -t, clang's tool cache).
+func codexSystemTmp(goos string) string {
+	if goos != "darwin" {
+		return ""
+	}
+	return os.TempDir()
 }
 
 // codexSandbox is what the worker's level means for Codex.

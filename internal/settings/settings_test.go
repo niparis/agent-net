@@ -294,3 +294,20 @@ func TestAgentScopeAbsentPreservesAllSources(t *testing.T) {
 		}
 	}
 }
+
+// A worker variable with no name would reach no program, so it is refused when
+// it is set.
+func TestWorkerEnvItemsAreNamedValues(t *testing.T) {
+	d, ok := Standard().Definition("workers.env")
+	if !ok {
+		t.Fatal("no workers.env setting")
+	}
+	if _, err := d.Codec(raw(`["TOOL_HOME=$XDG_CACHE_HOME/tool","EMPTY="]`)); err != nil {
+		t.Errorf("named values refused: %v", err)
+	}
+	for _, bad := range []string{`["TOOL_HOME"]`, `["=x"]`, `["1X=y"]`} {
+		if _, err := d.Codec(raw(bad)); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}

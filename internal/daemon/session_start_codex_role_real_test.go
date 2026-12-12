@@ -86,7 +86,11 @@ func TestCodexMergerRealServerRunsWithoutApproval(t *testing.T) {
 	if err := json.Unmarshal(raw, &started); err != nil || started.Thread.ID == "" {
 		t.Fatalf("thread/start = %s: %v", raw, err)
 	}
-	command := "printf '%s' \"$GOCACHE\" > cache.txt; git add cache.txt; git -c user.name=test -c user.email=test@example.invalid commit -m test"
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := "printf ok > '" + filepath.Join(cache, "probe") + "' && printf ok > cache.txt; git add cache.txt; git -c user.name=test -c user.email=test@example.invalid commit -m test"
 	args, _ := json.Marshal(map[string]string{"cmd": command})
 	model.inner.setArgs(string(args))
 	_, err = rpc.call(context.Background(), "turn/start", map[string]any{"threadId": started.Thread.ID, "input": []map[string]any{{"type": "text", "text": "CALLTOOL exec_command", "text_elements": []any{}}}})
@@ -95,8 +99,8 @@ func TestCodexMergerRealServerRunsWithoutApproval(t *testing.T) {
 	}
 	waitFor(t, "shell result reaches the model", 90*time.Second, func() bool { return len(model.outputs()) > 0 })
 	out := model.outputs()[0]
-	if got, err := os.ReadFile(filepath.Join(dir, "cache.txt")); err != nil || string(got) != n.d.workerGoCacheDir() {
-		t.Fatalf("GOCACHE = %q, err = %v; tool output %s", got, err, out)
+	if got, err := os.ReadFile(filepath.Join(cache, "probe")); err != nil || string(got) != "ok" {
+		t.Fatalf("the merger cannot write its cache folder: %q, err = %v; tool output %s", got, err, out)
 	}
 	if !strings.Contains(out, "1 file changed") {
 		t.Fatalf("commit did not finish: %s", out)

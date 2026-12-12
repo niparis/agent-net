@@ -75,6 +75,10 @@ The second round, after the lead's review, made the git config and hooks read-on
 
 Removed: the hidden folders (`$XDG_RUNTIME_DIR`, the host `/tmp`), the Docker socket mask, the read-only `.git` entry of the worktree, the "visible" binds that hidden folders needed, the network switch, the Seatbelt Unix socket rules and read denies, the separate socket path inside the sandbox, and the narrow list of git folders for workers. The narrow list stays only for Codex role sessions, which this decision does not cover.
 
+## Note, 2026-12-12: the caches
+
+[Decision 0209](0209-worker-folders-are-generic.md) replaces the tool caches above with one shared cache home, a temp folder and, on macOS, `~/Library/Caches`. The rule stays.
+
 ## Note, 2026-12-12: Claude workers are narrower
 
 The rule above is not the whole story for a Claude worker. Claude Code's Bash sandbox refuses plain TCP at the OS level (so `ssh` fails with `Operation not permitted`), sends HTTP(S) through its proxy, and hides the credential folders such as `~/.ssh` from shell commands. Its Read tool is not sandboxed. Pi, OpenCode and agy workers under the OS wrapper reach ssh. The Claude limits are in [security.md](../security.md#what-a-claude-worker-can-reach). This note does not change the rule or the settings.

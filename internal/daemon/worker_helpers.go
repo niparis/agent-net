@@ -122,9 +122,9 @@ func (d *Daemon) changeWorkerStatus(w *worker, status string) *localSession {
 
 // workerFence is what a worker may write beyond its worktree (decision 0197).
 type workerFence struct {
-	// Write is the repository's git folder (gitFence), the shared Go build
-	// cache and Go temp folder, the Go module cache and the worker's own package
-	// caches, last (in Narrow too: agy needs them there).
+	// Write is the repository's git folder (gitFence), the workers' cache and
+	// temp folders and, on macOS, the user's cache folder (in Narrow too: agy
+	// needs them there).
 	Write []string
 	// ReadOnly is what stays read-only inside Write: the git config and hooks.
 	ReadOnly []string
@@ -133,14 +133,14 @@ type workerFence struct {
 	Narrow []string
 }
 
-// workerFence works out the fence of a worker. A cache folder is made when it
-// is missing, and left out when it cannot be made. A folder that holds the
-// home folder (a GOMODCACHE of "/" or of the home folder) is never one.
+// workerFence works out the fence of a worker. A folder is made when it is
+// missing, and left out when it cannot be made. A folder that holds the home
+// folder (a named cache of "/" or of the home folder) is never one.
 func (d *Daemon) workerFence(ctx context.Context, w *worker) workerFence {
 	git := workerGitFence(ctx, w.path)
 	f := workerFence{Write: git.Write, ReadOnly: git.ReadOnly, Narrow: workerGitRoots(ctx, w.path)}
 	home, _ := os.UserHomeDir()
-	for _, p := range []string{d.workerGoCacheDir(), d.workerSandboxGoTmpDir(), d.workerGoModCache(w.path), d.workerCacheRoot(w)} {
+	for _, p := range []string{d.workerCacheHome(), d.workerTmpFor(w), workerUserCacheFolder()} {
 		if p == "" || slices.Contains(f.Write, p) || (home != "" && underAny(resolved(home), []string{resolved(p)})) {
 			continue
 		}

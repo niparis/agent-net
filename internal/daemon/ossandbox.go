@@ -485,14 +485,13 @@ func fileExists(p string) bool {
 
 // osSandboxSetEnv is the environment the wrapper gives a command inside it:
 // every temp folder variable names the worker's own temp folder, which the
-// daemon removes with the worker. Go writes its build files there too, and not
-// to the Go temp folder on /dev/shm, which the wrapper's own /dev does not have.
+// daemon removes with the worker.
 // AGENT_NET_SOCKET names the socket file in the bound socket folder, so the
 // worker finds the daemon without the public symlink and whatever the
 // harness's own environment says, and finds the new socket after a restart.
 func osSandboxSetEnv(in osSandboxInput) map[string]string {
 	set := map[string]string{}
-	for _, k := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR"} {
+	for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
 		set[k] = osSandboxTmp(in.WorkerDir)
 	}
 	if in.Socket != "" {

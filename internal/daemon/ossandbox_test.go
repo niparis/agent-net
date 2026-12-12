@@ -76,7 +76,7 @@ func TestOSSandboxPolicyWritable(t *testing.T) {
 // folder, so tools that read TMP or TEMP stay inside the fence too.
 func TestOSSandboxSetEnvNamesTheWorkerTemp(t *testing.T) {
 	set := osSandboxSetEnv(osSandboxInput{WorkerDir: "/s/w_1"})
-	for _, k := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR"} {
+	for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
 		if set[k] != "/s/w_1/tmp" {
 			t.Errorf("%s = %q, want the worker's temp folder", k, set[k])
 		}
@@ -90,7 +90,6 @@ func TestOSSandboxSetEnvNamesTheWorkerTemp(t *testing.T) {
 // the repository.
 func osSandboxTestWorker(t *testing.T) (*Daemon, *worker, string) {
 	t.Helper()
-	t.Setenv("GOMODCACHE", t.TempDir())
 	run := t.TempDir()
 	sock := filepath.Join(run, "daemon.sock")
 	if err := os.MkdirAll(socketDir(sock), 0o700); err != nil {
@@ -106,7 +105,7 @@ func osSandboxTestWorker(t *testing.T) (*Daemon, *worker, string) {
 	base := t.TempDir()
 	gitIn(t, repo, "worktree", "add", "-q", "-b", "agent-net/w_1", filepath.Join(base, "w_1"))
 	gitIn(t, repo, "worktree", "add", "-q", "-b", "other", filepath.Join(base, "other"))
-	d := &Daemon{cfg: Config{StateDir: t.TempDir(), SocketPath: sock, WorkerGoCache: t.TempDir(), WorkerGoTmp: t.TempDir()}}
+	d := &Daemon{cfg: Config{StateDir: t.TempDir(), SocketPath: sock, WorkerCache: t.TempDir(), WorkerTmp: t.TempDir()}}
 	return d, &worker{id: "w_1", harness: "opencode", path: filepath.Join(base, "w_1")}, repo
 }
 
@@ -172,7 +171,12 @@ func TestOSSandboxAgyPolicy(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	login := filepath.Join(home, ".config", "antigravity")
+	// The user config folder: ~/.config on Linux, another folder on macOS.
+	config, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := filepath.Join(config, "antigravity")
 	if err := os.MkdirAll(login, 0o700); err != nil {
 		t.Fatal(err)
 	}

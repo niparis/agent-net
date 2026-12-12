@@ -433,14 +433,6 @@ settings:
     levels: [network]
     default: "12h"
     live: true
-  - key: cleanup.uv_prune
-    rows: [137]
-    description: Run uv cache prune in the hourly housekeeping.
-    kind: rule
-    type: bool
-    levels: [network]
-    default: true
-    live: true
   - key: delivery.save_unfinished
     rows: [135]
     description: Save unfinished worker changes.
@@ -557,7 +549,7 @@ settings:
     live: true
   - key: workers.cache_max_age
     rows: [53]
-    description: Maximum age of entries kept in the worker Go build cache.
+    description: How long a folder of the workers' cache home is kept without a write.
     kind: rule
     type: duration
     min: 0s
@@ -567,7 +559,7 @@ settings:
     live: true
   - key: workers.cache_max_bytes
     rows: [53]
-    description: Size cap in bytes for the worker and owner Go build caches together.
+    description: Size cap in bytes for the workers' cache home.
     kind: rule
     type: int
     min: 1
@@ -577,7 +569,7 @@ settings:
     live: true
   - key: workers.cache_low_bytes
     rows: [53]
-    description: Size in bytes the Go build caches are trimmed down to when over the cap.
+    description: Size in bytes the workers' cache home is trimmed down to when over the cap.
     kind: rule
     type: int
     min: 1
@@ -587,13 +579,20 @@ settings:
     live: true
   - key: workers.tmp_max_age
     rows: [53]
-    description: Maximum age of subfolders kept in the worker test temp directory.
+    description: Maximum age of entries kept in the workers' temp folders.
     kind: rule
     type: duration
     min: 0s
     stricter: lower
     levels: [network, repo]
     default: 6h
+    live: true
+  - key: workers.env
+    description: 'Variables added to every worker, as NAME=value. $NAME in a value is the worker''s own variable, so TOOL_HOME=$XDG_CACHE_HOME/tool keeps a tool''s folder inside the workers'' cache.'
+    kind: advice
+    type: set
+    levels: [network, repo]
+    default: []
     live: true
   - key: workers.idle_timeout
     rows: [54]
@@ -1437,7 +1436,7 @@ ledger:
   - {row: 134, keys: [delivery.worker_branch_prep, delivery.worker_agy_commit_instruction], step: 6}
   - {row: 135, keys: [delivery.save_unfinished, delivery.trailer_worker, delivery.trailer_model, delivery.trailer_harness, delivery.trailer_difficulty, delivery.trailer_caller], step: 6}
   - {row: 136, code: "worker rules stay in the repository"}
-  - {row: 137, keys: [delivery.cleanup_first_delay, delivery.cleanup_interval, delivery.step_reminder, delivery.step_stuck, cleanup.uv_prune], step: 6}
+  - {row: 137, keys: [delivery.cleanup_first_delay, delivery.cleanup_interval, delivery.step_reminder, delivery.step_stuck], step: 6}
   - {row: 138, keys: [notices.untrusted_peer_framing]}
   - {row: 139, keys: [notices.trusted_request_framing]}
   - {row: 140, keys: [notices.owner_prompt_excerpt]}
