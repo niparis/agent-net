@@ -46,7 +46,7 @@ func (f *consoleOperator) Snapshot(context.Context) (operator.Snapshot, error) {
 			{SessionID: "s_wait", AgentID: "a_wait", NodeID: "n_secretnode1", Hostname: "alpha-box", Harness: "claude", Model: "opus-5-5", Online: true, Status: "idle", LastActive: now - 240,
 				Waiting: &protocol.Waiting{Text: "allow the tools?"},
 				Profile: protocol.Profile{Name: "waiting-agent", Task: "task of waiting"}, Repo: protocol.RepoInfo{Project: "proj-wait"},
-				Charter: protocol.AgentCharter{Purpose: "Leads the forge team."}},
+				Charter: protocol.AgentCharter{Purpose: "Leads the forge."}},
 			{SessionID: "s_busy", AgentID: "a_busy", NodeID: "n_secretnode1", Hostname: "alpha-box", Harness: "codex", Model: "gpt-6.1", Online: true, Status: "busy", LastActive: now - 5,
 				Profile: protocol.Profile{Name: "busy-agent", Task: "task of busy"}, Repo: protocol.RepoInfo{Project: "proj-busy"},
 				Charter: protocol.AgentCharter{Purpose: "Charter purpose of the busy agent."}},

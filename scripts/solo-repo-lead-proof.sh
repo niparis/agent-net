@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Text frames for a Repo lead whose Repo is in no Team, from the TUI test
+# Text frames for a Repo lead whose Repo stands alone, from the TUI test
 # renderer at 80x24 and 120x34. The rows come from a real gateway store, so the
 # gateway computes the parent. No daemon is started.
 # Usage: scripts/solo-repo-lead-proof.sh [output folder]

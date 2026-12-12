@@ -15,7 +15,7 @@ import (
 )
 
 // TestSoloRepoLeadProofScenario shows the sessions tree for a Repo lead whose
-// Repo is in no Team: the lead sits under the CTO, not at the top level. The
+// Repo stands alone: the lead sits under the CTO, not at the top level. The
 // rows come from a real gateway store, so the gateway computes the parent.
 // Frames at 80x24 and 120x34 go to AGENT_NET_PROOF_DIR when it is set.
 func TestSoloRepoLeadProofScenario(t *testing.T) {
@@ -86,7 +86,7 @@ func TestSoloRepoLeadProofScenario(t *testing.T) {
 			t.Fatal(err)
 		}
 		frame := ansi.Strip(m.testView())
-		capture := fmt.Sprintf("build: %s\nstep: open the sessions tree at %dx%d\naction: open the TUI with a CTO session and the lead of a Repo in no Team\nexpected: the solo repo lead is a child row under the CTO\nerrors: none\n\n%s\n",
+		capture := fmt.Sprintf("build: %s\nstep: open the sessions tree at %dx%d\naction: open the TUI with a CTO session and the lead of a solo Repo\nexpected: the solo repo lead is a child row under the CTO\nerrors: none\n\n%s\n",
 			os.Getenv("AGENT_NET_PROOF_BUILD"), w, h, frame)
 		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("solo-repo-lead-%dx%d.txt", w, h)), []byte(capture), 0600); err != nil {
 			t.Fatal(err)
