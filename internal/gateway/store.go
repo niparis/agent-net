@@ -150,6 +150,12 @@ var baselineSchema string
 var migrations = []string{
 	// 262: when the machine of an offline lead session found its folder gone.
 	`ALTER TABLE sessions ADD COLUMN folder_gone_at INTEGER NOT NULL DEFAULT 0`,
+	// 263: drops the nudge pause and firing tables. The chief's pause tools
+	// and the nudge log are gone, so nothing reads or writes them.
+	`DROP INDEX IF EXISTS nudge_sessions_limited;
+DROP INDEX IF EXISTS nudge_repo_sessions_limited;
+DROP TABLE IF EXISTS nudge_fires;
+DROP TABLE IF EXISTS nudge_pauses`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The

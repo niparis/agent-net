@@ -201,38 +201,6 @@ func redirectReminder(t *testing.T, s *Store, request string) []protocol.Message
 	return out
 }
 
-// The new nudge reuses the chief's nudge pause: a paused Agent gets no
-// redirect notice.
-func TestRedirectReminderRespectsPause(t *testing.T) {
-	t.Parallel()
-	r := newLeadRig(t)
-	chief, err := r.s.UpsertSession(r.node, protocol.SessionInfo{Harness: "claude", NativeID: "chief", Name: "chief", Cwd: "/w/chief"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.SetChief(protocol.ChiefSetRequest{SessionID: chief}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	var agent string
-	if err := r.s.db.QueryRow(`SELECT agent_id FROM sessions WHERE id=?`, r.outsider).Scan(&agent); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.s.PauseNudge(r.node, protocol.NudgePauseRequest{SessionID: chief, NudgePauseArgs: protocol.NudgePauseArgs{Kind: "redirect_reminder", Agent: agent, Mode: "apply"}}); err != nil {
-		t.Fatal(err)
-	}
-	m, _, _, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outsider, Recipient: r.member1, Body: "deploy it"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.clk.advance(reminderGrace + time.Minute)
-	if _, err := r.s.remindPendingBefore(r.s.now(), nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := redirectReminder(t, r.s, m.ID); len(got) != 0 {
-		t.Fatalf("paused notice: %+v", got)
-	}
-}
-
 // A redirect notice waits for the same grace as the reply reminder, also when
 // the pass looks an hour ahead for batching.
 func TestRedirectReminderWaitsForGrace(t *testing.T) {
@@ -277,10 +245,6 @@ func TestRedirectReminderNotifiesSender(t *testing.T) {
 	}
 	if !strings.Contains(got[0].Body, "no reply") || !strings.Contains(got[0].Body, m.ID) {
 		t.Fatalf("body: %q", got[0].Body)
-	}
-	var fires int
-	if err := r.s.db.QueryRow(`SELECT COUNT(*) FROM nudge_fires WHERE message_id=? AND kind='redirect_reminder'`, got[0].ID).Scan(&fires); err != nil || fires != 1 {
-		t.Fatalf("nudge fire row: %d %v", fires, err)
 	}
 	if _, err := r.s.remindPendingBefore(r.s.now(), nil); err != nil {
 		t.Fatal(err)

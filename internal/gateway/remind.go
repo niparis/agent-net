@@ -92,11 +92,6 @@ func (s *Store) remindPendingBefore(before time.Time, sessions map[string]bool) 
 	}
 	var out []protocol.Message
 	for _, c := range candidates {
-		if paused, err := s.nudgePaused(tx, "reply_reminder", c.to); err != nil {
-			return nil, err
-		} else if paused {
-			continue
-		}
 		if !c.online {
 			if s.reminderOffline == nil {
 				s.reminderOffline = map[string]bool{}
@@ -114,9 +109,6 @@ func (s *Store) remindPendingBefore(before time.Time, sessions map[string]bool) 
 			IdempotencyKey: "reminder:" + c.id, CreatedAt: now.UTC(), ExpiresAt: now.Add(protocol.DefaultTTL).UTC(), State: protocol.StateStored}
 		if _, err = tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
    VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body, m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
-			return nil, err
-		}
-		if err = recordNudgeFire(tx, "reply_reminder", m.To, m.ID, m.CreatedAt); err != nil {
 			return nil, err
 		}
 		// 2 records a reminder pulled forward before its normal grace. Only

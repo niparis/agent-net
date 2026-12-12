@@ -198,22 +198,6 @@ Messages between sessions, their delivery records, and automatic nudges.
 - **Shown in:** TUI, Messages; TUI; tool `agent_message_send`; tool `agent_message_reply`; tool `agent_messages_find`; tool `agent_message_withdraw`; tool `agent_message_handoff`
 - **Kept:** Forever by default (the gateway flag --keep-messages is 0); when set, older rows go on the hourly prune except bot mail not yet read and rows behind open reject or escalate outcomes. The owner prompt on a message is cleared after 90 days (hourly prune).
 
-### nudge_fires
-
-- **Holds:** One row per automatic nudge sent to an agent: its kind, recipient, team and message, when it fired and whether and how work followed within 30 minutes.
-- **Written by:** `gateway/nudge_fires.go`
-- **Read by:** `gateway/nudge_fires.go`
-- **Shown in:** tool `agent_nudge_stats`
-- **Kept:** Forever; no code deletes it.
-
-### nudge_pauses
-
-- **Holds:** One row per pause of automatic nudges for a team or an agent: kind, until when, reason, who paused and ended it, and how to undo it.
-- **Written by:** `gateway/nudge_pause.go`
-- **Read by:** `gateway/nudge_pause.go`
-- **Shown in:** tool `agent_nudge_pause`; tool `agent_nudge_resume`; tool `agent_nudge_pauses_find`
-- **Kept:** Forever; ended pauses are kept on purpose.
-
 ## Apps and OAuth
 
 Connected apps, and the OAuth sign-in they use.
@@ -450,7 +434,7 @@ Changes, steps and merger work, from accept to release.
 
 - **Holds:** One row per report on a delivery step (accept, review, test, merge, release or verify) of a change: the result, who reported it, which model, and a note.
 - **Written by:** `gateway/delivery_changes.go`
-- **Read by:** `gateway/delivery_changes.go`, `gateway/delivery_tasks.go`, `gateway/delivery_waiting.go`, `gateway/follow_ups.go`, `gateway/member_loop.go`, `gateway/nudge_fires.go`, `gateway/picker.go`, `gateway/scores_weekly.go`
+- **Read by:** `gateway/delivery_changes.go`, `gateway/delivery_tasks.go`, `gateway/delivery_waiting.go`, `gateway/follow_ups.go`, `gateway/member_loop.go`, `gateway/picker.go`, `gateway/scores_weekly.go`
 - **Shown in:** TUI (Evidence panel); tool `agent_step_report`; tool `agent_changes_find`
 - **Kept:** Forever, the database refuses to update or delete these rows.
 

@@ -331,11 +331,6 @@ func (s *Store) loopOne(r loopRow, agents []protocol.AgentView, graph protocol.G
 			return skip(protocol.LoopSkippedNone, "")
 		}
 	}
-	if paused, err := s.nudgePaused(s.db, "loop_tick", target.SessionID); err != nil {
-		return res, err
-	} else if paused {
-		return res, nil
-	}
 	name := firstNonEmpty(target.Profile.Name, target.Title, target.SessionID)
 	// Judge the last tick, if it has not been judged yet. A new announce
 	// judged it already.
@@ -441,9 +436,6 @@ func (s *Store) loopOne(r loopRow, agents []protocol.AgentView, graph protocol.G
 	if _, err = tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
 		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
 		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
-		return res, err
-	}
-	if err = recordNudgeFire(tx, "loop_tick", m.To, m.ID, m.CreatedAt); err != nil {
 		return res, err
 	}
 	s.event(tx, "msg.stored", "", m.From, m.ID, "type=notification by=agent-net loop")

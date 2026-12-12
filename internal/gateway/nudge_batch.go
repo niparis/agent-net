@@ -38,16 +38,6 @@ func (s *Store) dueNudgeSessions(stuck time.Duration) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	pausedReply := s.nudgeLookup(s.db, "reply_reminder")
-	for id := range out {
-		paused, err := pausedReply(id)
-		if err != nil {
-			return nil, err
-		}
-		if paused {
-			delete(out, id)
-		}
-	}
 	if stuck <= 0 {
 		return out, nil
 	}
@@ -78,15 +68,8 @@ func (s *Store) dueNudgeSessions(stuck time.Duration) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	pausedStuck := s.nudgeLookup(s.db, "stuck_step")
 	for _, id := range stuckSessions {
-		paused, err := pausedStuck(id)
-		if err != nil {
-			return nil, err
-		}
-		if !paused {
-			out[id] = true
-		}
+		out[id] = true
 	}
 	return out, nil
 }
@@ -172,10 +155,6 @@ func (s *Store) currentNudge(m protocol.Message) (protocol.Message, bool, error)
 			ok, err = s.redirectReminderEligible(part.ParentID)
 		} else if strings.HasPrefix(part.IdempotencyKey, "step_") {
 			ok, err = s.stepMessageCurrent(part.ID)
-		}
-		if err == nil && ok {
-			// A pause applied after the batch was built still holds each part.
-			ok, err = s.allowNudgeDelivery(part)
 		}
 		if err != nil {
 			return m, false, err

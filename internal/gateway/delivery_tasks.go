@@ -817,16 +817,7 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 	if futureCutoff != 0 {
 		futureCutoff += int64(nudgeLookahead)
 	}
-	pausedReminder := g.store.nudgeLookup(g.store.db, "step_reminder")
 	for _, target := range targets {
-		if target.isReminder || target.wasNotified {
-			if paused, err := pausedReminder(target.session); err != nil {
-				g.logLine("error", "where", "step reminder pause", "err", err)
-				continue
-			} else if paused {
-				continue
-			}
-		}
 		if !target.urgent && held.holds(target.id, target.owner, target.createdAt, target.session) {
 			continue
 		}
@@ -1059,12 +1050,6 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 	}
 
 	for _, it := range items {
-		if paused, err := g.store.nudgePaused(g.store.db, "stuck_step", it.caller); err != nil {
-			g.logLine("error", "where", "stuck step pause", "err", err)
-			continue
-		} else if paused {
-			continue
-		}
 		if dueSessions != nil && !dueSessions[it.caller] {
 			continue
 		}
@@ -1110,10 +1095,6 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 		}
 		n, err := res.RowsAffected()
 		if err != nil || n == 0 {
-			tx.Rollback()
-			continue
-		}
-		if err := recordNudgeFire(tx, "stuck_step", m.To, m.ID, m.CreatedAt); err != nil {
 			tx.Rollback()
 			continue
 		}
@@ -1183,15 +1164,9 @@ func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int6
 		return
 	}
 	seen := map[string]bool{}
-	pausedReminder := g.store.nudgeLookup(g.store.db, "step_reminder")
 	for _, target := range ids {
 		if seen[target.id] {
 			continue
-		}
-		if target.reminder {
-			if paused, err := pausedReminder(target.id); err != nil || paused {
-				continue
-			}
 		}
 		seen[target.id] = true
 		a, ok, err := g.store.Agent(target.id)
@@ -1401,7 +1376,6 @@ func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBat
 	// write time so a step already recorded is not sent again.
 	cutoff := s.stepReminderCutoff()
 	kept := queue[:0]
-	pausedReminder := s.nudgeLookup(s.db, "step_reminder")
 	for _, t := range queue {
 		recorded, err := s.stepMessageRecorded(t, cutoff)
 		if err != nil {
@@ -1438,13 +1412,6 @@ func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBat
 				return protocol.Message{}, err
 			}
 			t.isReminder = prior
-		}
-		if t.isReminder || t.wasNotified {
-			if paused, err := pausedReminder(t.session); err != nil {
-				return protocol.Message{}, err
-			} else if paused {
-				continue
-			}
 		}
 		kept = append(kept, t)
 	}
@@ -1737,11 +1704,6 @@ func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBat
 		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
 		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
 		return protocol.Message{}, err
-	}
-	if strings.HasPrefix(m.Body, "[agent-net step task reminder") {
-		if err = recordNudgeFire(tx, "step_reminder", m.To, m.ID, m.CreatedAt); err != nil {
-			return protocol.Message{}, err
-		}
 	}
 	if err = tx.Commit(); err != nil {
 		return protocol.Message{}, err

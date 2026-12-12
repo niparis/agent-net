@@ -72,11 +72,6 @@ func (s *Store) waitingNotice(tx *sql.Tx, id string) (protocol.Message, bool, er
 	if err != nil || harness == "bot" || protocol.IsOwner(harness) {
 		return none, false, err
 	}
-	if paused, err := s.nudgePaused(tx, "waiting_notice", m.From); err != nil {
-		return none, false, err
-	} else if paused {
-		return none, false, nil
-	}
 	name, w, err := sessionWait(tx, m.To)
 	if err != nil || w == nil || w.Since == 0 {
 		return none, false, err
@@ -94,9 +89,6 @@ func (s *Store) waitingNotice(tx *sql.Tx, id string) (protocol.Message, bool, er
 		return none, false, err
 	}
 	if c, err := res.RowsAffected(); err != nil || c == 0 {
-		return none, false, err
-	}
-	if err := recordNudgeFire(tx, "waiting_notice", n.To, n.ID, n.CreatedAt); err != nil {
 		return none, false, err
 	}
 	s.event(tx, "msg.stored", "", n.From, n.ID, "type=notification by=agent-net waiting="+m.ID)

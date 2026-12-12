@@ -555,14 +555,10 @@ type Daemon struct {
 	// session look new. It is loaded from the state database, so a daemon
 	// restart keeps it. Guarded by mu.
 	announcedSessions map[string]bool
-	// toolTouches is the last nudge work touch sent per session. It keeps a
-	// burst of tool calls from sending a frame each; the follow window is 30
-	// minutes, so one per second is plenty. Guarded by mu.
-	toolTouches map[string]time.Time
-	adapters    map[string]Adapter
-	inflight    map[string]chan struct{}
-	lk          *link
-	linkEpoch   uint64 // counts links, so a report is sent again on a new one; d.mu
+	adapters          map[string]Adapter
+	inflight          map[string]chan struct{}
+	lk                *link
+	linkEpoch         uint64 // counts links, so a report is sent again on a new one; d.mu
 	// connecting is true between a successful dial and the end of the handshake.
 	connecting bool
 	// upserting counts session.upsert calls in flight. The gateway may push a

@@ -245,13 +245,6 @@ func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Messa
 			return nil, err
 		}
 	}
-	if leadSession != "" && leadSession != p.SessionID {
-		if paused, err := s.nudgePaused(s.db, "member_blocked", leadSession); err != nil {
-			return nil, err
-		} else if paused {
-			return nil, nil
-		}
-	}
 	now := s.now()
 	if started <= 0 {
 		started = now.UnixNano()
@@ -297,9 +290,6 @@ func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Messa
 	if _, err = tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
 		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
 		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
-		return nil, err
-	}
-	if err = recordNudgeFire(tx, "member_blocked", m.To, m.ID, m.CreatedAt); err != nil {
 		return nil, err
 	}
 	s.event(tx, "msg.stored", "", m.From, m.ID, "type=notification by=agent-net member_blocked")
