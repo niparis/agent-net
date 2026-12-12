@@ -64,12 +64,8 @@ func (d *Daemon) claudeRoster() (claudeRoster, bool) {
 	if d.cfg.ClaudeSessionsDir == "" {
 		return claudeRoster{}, false
 	}
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(d.cfg.ClaudeSessionsDir), "daemon", "roster.json"))
-	if err != nil {
-		return claudeRoster{}, false
-	}
-	var r claudeRoster
-	if json.Unmarshal(raw, &r) != nil || r.UpdatedAt <= 0 {
+	r, err := d.readClaudeRosterRaw()
+	if err != nil || r.UpdatedAt <= 0 {
 		return claudeRoster{}, false
 	}
 	age := d.claudeBgNow().Sub(time.UnixMilli(r.UpdatedAt))
@@ -217,22 +213,24 @@ func claudeSessionJobs(sessionsDir string) map[int]string {
 	return out
 }
 
-// claudeJobState reads ~/.claude/jobs/<job>/state.json.
-func claudeJobState(sessionsDir, job string) (string, bool) {
+// claudeJobState reads ~/.claude/jobs/<job>/state.json and the exit status it
+// records when the job has one.
+func claudeJobState(sessionsDir, job string) (state string, exitCode *int, ok bool) {
 	if sessionsDir == "" || job == "" || filepath.Base(job) != job {
-		return "", false
+		return "", nil, false
 	}
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(sessionsDir), "jobs", job, "state.json"))
 	if err != nil {
-		return "", false
+		return "", nil, false
 	}
 	var st struct {
-		State string `json:"state"`
+		State    string `json:"state"`
+		ExitCode *int   `json:"exitCode"`
 	}
 	if json.Unmarshal(raw, &st) != nil {
-		return "", false
+		return "", nil, false
 	}
-	return st.State, true
+	return st.State, st.ExitCode, true
 }
 
 func claudeJobSettled(state string) bool {
@@ -334,7 +332,7 @@ func (d *Daemon) finishClaudeStop(job string, before map[int]string) {
 			return
 		}
 	}
-	state, ok := claudeJobState(d.cfg.ClaudeSessionsDir, job)
+	state, _, ok := claudeJobState(d.cfg.ClaudeSessionsDir, job)
 	if !ok || !claudeJobSettled(state) {
 		d.Logf("claude.tree job=%s check=after-stop action=kept state=%s", job, state)
 		return

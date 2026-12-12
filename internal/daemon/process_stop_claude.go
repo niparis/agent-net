@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -55,21 +56,48 @@ type claudeOwner struct {
 }
 
 // claudeRosterFile is the roster path: $CLAUDE_CONFIG_DIR/daemon/roster.json,
-// or ~/.claude/daemon/roster.json when that variable is not set. The same
-// path is used on Linux and macOS.
+// else the daemon/ folder beside the sessions folder, else
+// ~/.claude/daemon/roster.json. The same path is used on Linux and macOS.
 func (d *Daemon) claudeRosterFile() string {
 	if d.cfg.claudeRosterPath != "" {
 		return d.cfg.claudeRosterPath
 	}
-	dir := os.Getenv("CLAUDE_CONFIG_DIR")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		dir = filepath.Join(home, ".claude")
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		return filepath.Join(dir, "daemon", "roster.json")
 	}
-	return filepath.Join(dir, "daemon", "roster.json")
+	if d.cfg.ClaudeSessionsDir != "" {
+		return filepath.Join(filepath.Dir(d.cfg.ClaudeSessionsDir), "daemon", "roster.json")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".claude", "daemon", "roster.json")
+}
+
+// readClaudeRosterRaw reads the roster without judging it: each caller checks
+// the supervisor or the age it needs. An error is the note that says why not.
+func (d *Daemon) readClaudeRosterRaw() (claudeRoster, error) {
+	path := d.claudeRosterFile()
+	if path == "" {
+		return claudeRoster{}, errors.New("there is no home folder, so there is no roster path")
+	}
+	readFile := d.cfg.readClaudeRosterFile
+	if readFile == nil {
+		readFile = os.ReadFile
+	}
+	raw, err := readFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return claudeRoster{}, errors.New("the roster file does not exist")
+		}
+		return claudeRoster{}, errors.New("the roster file cannot be read")
+	}
+	var r claudeRoster
+	if json.Unmarshal(raw, &r) != nil {
+		return claudeRoster{}, errors.New("the roster file is not valid JSON")
+	}
+	return r, nil
 }
 
 // readClaudeRoster verifies the supervisor identity against the write time.
@@ -90,26 +118,9 @@ func (d *Daemon) readClaudeRosterWithProcess(now time.Time, read procLookup) *cl
 // file and the reason, so a person can see why every Claude process is refused.
 func (d *Daemon) claudeRosterStatus(now time.Time, read procLookup) (*claudeRoster, protocol.ClaudeRosterStatus) {
 	st := protocol.ClaudeRosterStatus{State: protocol.ClaudeRosterMissing}
-	path := d.claudeRosterFile()
-	if path == "" {
-		st.Note = "there is no home folder, so there is no roster path"
-		return nil, st
-	}
-	readFile := d.cfg.readClaudeRosterFile
-	if readFile == nil {
-		readFile = os.ReadFile
-	}
-	raw, err := readFile(path)
+	r, err := d.readClaudeRosterRaw()
 	if err != nil {
-		st.Note = "the roster file cannot be read"
-		if os.IsNotExist(err) {
-			st.Note = "the roster file does not exist"
-		}
-		return nil, st
-	}
-	var r claudeRoster
-	if err := json.Unmarshal(raw, &r); err != nil {
-		st.Note = "the roster file is not valid JSON"
+		st.Note = err.Error()
 		return nil, st
 	}
 	st.Sessions = len(r.Workers)

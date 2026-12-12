@@ -111,6 +111,7 @@ func treeTestDaemon(t *testing.T, root string, now time.Time) (*Daemon, *fakeCla
 		workers:  map[string]*worker{},
 		cfg: Config{
 			ClaudeSessionsDir:     sessions,
+			claudeRosterPath:      filepath.Join(root, "daemon", "roster.json"),
 			testClaudeProcs:       f.table,
 			testClaudeNow:         func() time.Time { return now },
 			testProcessSignal:     f.signal,
