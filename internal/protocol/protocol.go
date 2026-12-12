@@ -1043,9 +1043,6 @@ type NodesInfo struct {
 	// the answer, set when the caller asked for it.
 	NotModified bool   `json:"not_modified,omitempty"`
 	ETag        string `json:"etag,omitempty"`
-	// Playbook is the fresh notes of the network, for agent_machines_find and the
-	// owner's "Learned" list (decision 0022).
-	Playbook []PlaybookNote `json:"playbook,omitempty"`
 	// GatewayWarnings lists health, exposure and operational warnings from the gateway.
 	GatewayWarnings []string `json:"gateway_warnings,omitempty"`
 }

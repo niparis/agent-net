@@ -91,8 +91,7 @@ const server = createServer((conn) => {
             ], total: 3 }
         : line.method === "worker_start"
           ? { session_id: "s_worker", harness: line.params.harness ?? "opencode", model: line.params.model, project: line.params.project, hostname: "mac", permissions: "no-network",
-              track: { harness: line.params.harness ?? "opencode", model: line.params.model, runs: 4, complete: 1, partial: 2, stopped: 1, median_run_seconds: 60, resumable: true },
-              playbooks: [{ subject_kind: "model", subject: line.params.model, note: "ask for the diff" }] }
+              track: { harness: line.params.harness ?? "opencode", model: line.params.model, runs: 4, complete: 1, partial: 2, stopped: 1, median_run_seconds: 60, resumable: true } }
         : line.method === "urgent_take"
           ? urgentReply
         : line.method === "policy"
@@ -117,8 +116,7 @@ const server = createServer((conn) => {
                   { provider: "cursor", windows: [{ id: "included_usage", kind: "monthly", percent_used: 100, exhausted: true }] },
                 ] } },
               { node_id: "n_2", hostname: "old", version: "v0.3.2", online: false, harnesses: null },
-            ],
-            playbook: [{ subject_kind: "model", subject: "a/x", note: "ask for the diff", support: 3, source: "auto" }] }
+            ] }
           : {};
       conn.write(JSON.stringify({ id: line.id, result }) + "\n");
     }

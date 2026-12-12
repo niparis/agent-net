@@ -155,7 +155,7 @@ func TestNodesETagAndBrief(t *testing.T) {
 	if len(brief.Nodes) != 2 || brief.Nodes[0].NodeID == "" || len(short) >= len(full) {
 		t.Fatalf("brief answer: %d nodes, %d bytes, full %d bytes", len(brief.Nodes), len(short), len(full))
 	}
-	if brief.Playbook != nil || brief.Nodes[0].Tracks != nil {
+	if brief.Nodes[0].Tracks != nil {
 		t.Fatal("brief answer carries the quality tables")
 	}
 }

@@ -120,7 +120,6 @@ var ctoConcreteTools = func() map[string]ctoToolDef {
 	add("score_set", "Set a model score.", map[string]ctoField{"model": s("Model or pattern."), "score": {typ: "number", desc: "0-100; omit to clear."}})
 	add("worker_profile_add", "Set a worker profile.", map[string]ctoField{"name": s("Replaces an existing name."), "harness": s("Harness."), "model": s("Model ID or name."), "effort": s("Effort.")})
 	add("worker_profile_remove", "Remove a worker profile.", map[string]ctoField{"name": s("Name.")})
-	add("playbook_set", "Set playbook.", map[string]ctoField{"model": model, "harness": harness, "note": s("Empty clears."), "pin": b("Pin.")})
 
 	add("project_add", "Register or scan projects.", map[string]ctoField{"node_id": s("Machine name or node ID; omit for this machine."), "paths": arr("Paths."), "dir": s("Directory."), "scan": b("Directory."), "depth": n("3; max 8."), "dry_run": b("Preview.")})
 	add("project_remove", "Remove a project.", map[string]ctoField{"name": s("Project."), "path": s("Path."), "node_id": s("Machine; omit for this machine.")})

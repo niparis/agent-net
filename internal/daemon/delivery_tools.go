@@ -22,7 +22,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/quality"
 )
 
 // dispatchDelivery serves the delivery tool methods. handled is false for
@@ -761,7 +760,7 @@ func (d *Daemon) keptChangeFollows(ctx context.Context, dir, kept, project, bran
 // handbackDiffBase is the commit a change is measured from: the merge-base of
 // its head with the project's default branch. A worker that rebased onto a
 // newer default branch would otherwise count other people's commits in its
-// diff stat and signals, because its start commit is no longer an ancestor. A
+// diff stat, because its start commit is no longer an ancestor. A
 // local default branch can be behind its remote, so the newest merge-base wins:
 // a stale local main would count every commit the remote got since. A missing
 // default branch or merge-base keeps the start commit.
@@ -834,7 +833,6 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	harness, model, title, kept := w.harness, w.model, w.title, w.changeID
 	difficulty := first(w.difficultyUsed, w.difficultyAsked)
 	project := w.project
-	struggle := w.runStruggle()
 	d.wmu.Unlock()
 	if dir == "" || branch == "" || owner == "" {
 		return rec
@@ -899,8 +897,7 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	diffBase := handbackDiffBase(ctx, dir, base, head)
 	q := protocol.ChangeSubmitRequest{SessionID: owner, ChangeID: kept, Project: project, Branch: branch, BaseCommit: diffBase,
 		HeadCommit: head, Uncommitted: uncommitted, Risk: risk, SensitivePath: deliverySensitivePath(ctx, dir, diffBase, head), Title: strings.TrimSpace(strings.SplitN(title, "\n", 2)[0]), Difficulty: difficulty,
-		HandbackCheck: check, Origin: protocol.ChangeOrigin{Kind: protocol.OriginWorker, WorkerID: w.id, SessionID: sid, Model: model, Struggle: struggle}}
-	var visualDiff string
+		HandbackCheck: check, Origin: protocol.ChangeOrigin{Kind: protocol.OriginWorker, WorkerID: w.id, SessionID: sid, Model: model}}
 	if len(visual) > 0 {
 		q.Origin.VisualEvidence = &visual[0]
 	}
@@ -908,13 +905,7 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 		if stat, err := gitOut(ctx, dir, "diff", "--stat", diffBase); err == nil {
 			q.DiffStat = deliveryDiffStat(stat)
 		}
-		if patch, err := gitOut(ctx, dir, "diff", "-U0", diffBase, head, "--"); err == nil {
-			visualDiff = patch
-			q.Signals = quality.Signals(patch, difficulty)
-		}
-		q.Signals = withHandbackCheckSignal(q.Signals, check)
 	}
-	q.Signals = append(q.Signals, quality.VisualSignals(visualDiff, q.Origin.Visual())...)
 	if model != "" {
 		q.Origin.ModelFamily = protocol.ModelFamily(harness, model)
 	}
@@ -963,24 +954,6 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	d.Logf("worker.delivery_record worker=%s session=%s change=%s revision=%d head=%s claimed=%s", w.id, sid, id, out.Change.Change.Revision, head, pick.claimed)
 	rec.changeID, rec.problem = id, pushProblem
 	return rec
-}
-
-// withHandbackCheckSignal appends the signal of a failed or timed-out
-// pre-hand-back check carried by a hand-back an older daemon saved. The check
-// signal wins the last slot when the list is full, because it names work the
-// worker's own run did not finish cleanly.
-func withHandbackCheckSignal(signals []protocol.QualitySignal, check *protocol.HandbackCheck) []protocol.QualitySignal {
-	if check == nil {
-		return signals
-	}
-	signal, ok := check.Signal()
-	if !ok {
-		return signals
-	}
-	if len(signals) >= protocol.MaxQualitySignals {
-		signals = signals[:protocol.MaxQualitySignals-1]
-	}
-	return append(signals, signal)
 }
 
 // Keep the start's risk across daemon restarts. Risk is the judge's Risk

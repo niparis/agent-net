@@ -47,7 +47,7 @@ Add, edit or remove the project rules that workers and reviewers check diffs aga
 
 Submit work done outside a worker as a change, so agent-net moves it through the project's delivery steps. A worker's complete hand-back submits its change by itself. A new head commit on the same cha
 
-- **Reads:** `agents`, `delivery_evidence`, `delivery_step_tasks`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `repos`, `gateway_state`, `worker_ratings`, `worker_starts`, `worker_runs` (plus the common reads)
+- **Reads:** `agents`, `delivery_evidence`, `delivery_step_tasks`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `repos`, `gateway_state`, `worker_starts`, `worker_runs` (plus the common reads)
 - **Writes:** `ask_sorts`, `charter_drafts`, `delivery_changes`, `delivery_revisions`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `messages`, `setting_values`, `sessions`, `worker_defects`
 - **Gateway operations:** `change.get`, `change.submit`, `policy.get`, `query.projects`
 
@@ -71,8 +71,8 @@ Propose one charter value drafted from AGENTS.md, only when agent-net asked you 
 
 Send files from this session to one peer with a note. Paths must be absolute and within the session project, worktree or /tmp. Workers send files with agent_handback.
 
-- **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_defects`, `worker_ratings` (plus the common reads)
-- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `transfers`, `worker_starts`
+- **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_defects` (plus the common reads)
+- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`, `transfers`, `worker_starts`
 - **Gateway operations:** `lead.resolve`, `msg.send`, `xfer.begin`, `xfer.part`, `xfer.finish`, `xfer.status`
 
 ### `agent_friction_mark`
@@ -95,24 +95,24 @@ Read the graph: nodes with charters and rules, and their edges. Give node for on
 
 Workers only: end your task with your report and status. This is how the caller gets your result.
 
-- **Reads:** `agents`, `deliveries`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_changes`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `desk_log`, `events`, `follow_ups`, `friction`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `worker_defects`, `worker_runs`, `worker_starts`
+- **Reads:** `agents`, `deliveries`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_defects`, `worker_runs` (plus the common reads)
+- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_changes`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `desk_log`, `events`, `follow_ups`, `friction`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`, `worker_defects`, `worker_runs`, `worker_starts`
 - **Gateway operations:** `msg.send`, `change.submit`, `change.list`, `change.get`, `friction.report`, `worker.cost`, `rate.offer`, `delivery.needs_push`, `query.projects`, `query.agent`
 
 ### `agent_learn`
 
-Record a finding about a model, harness, project or machine, with evidence. Findings feed the playbook; they change nothing directly.
+Record a finding about a model, harness, project or machine, with evidence. They change nothing directly.
 
 - **Reads:** `sessions`, `worker_runs`
-- **Writes:** `findings`, `playbook`
+- **Writes:** `findings`
 - **Gateway operations:** `learn.add`
 
 ### `agent_machine_get`
 
-Read a machine's health, load, CPU and busiest processes, or one detail category: processes, models, quotas, track record or playbook. Processes accepts sort rss (default) or cpu and reports stop refu
+Read a machine's health, load, CPU and busiest processes, or one detail category: processes, models, quotas or track record. Processes accepts sort rss (default) or cpu and reports stop refu
 
 - **Reads:** `nodes`, `setting_values`, `quota_blocks`, `sessions`, `gateway_state`, `worker_runs`
-- **Writes:** `playbook`
+- **Writes:** none found
 - **Gateway operations:** `query.machine_get`
 
 ### `agent_machine_log`
@@ -124,7 +124,7 @@ Read a machine's redacted daemon or gateway log for a time window, with an optio
 
 ### `agent_machines_find`
 
-List machines with online state and versions. Use agent_machine_get for one machine's models, quotas, track record or playbook.
+List machines with online state and versions. Use agent_machine_get for one machine's models, quotas or track record.
 
 - **Reads:** `nodes`, `sessions`
 - **Writes:** none found
@@ -134,7 +134,7 @@ List machines with online state and versions. Use agent_machine_get for one mach
 
 List the shared MCP servers, their health and tools, and whether you may use them. Read-only.
 
-- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `inbox_items`, `mcp_servers`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
+- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `inbox_items`, `mcp_servers`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`
 - **Writes:** `events`, `setting_values`
 - **Gateway operations:** `mcp.list`, `worker.profile.list`
 
@@ -150,8 +150,8 @@ Test that a shared MCP server answers. Does not change it.
 
 Read one message's full body, delivery state and outcome. Long bodies come in chunks: follow next_body_cursor until it is absent. Attachments are in files: pass file to read one as text, then follow n
 
-- **Reads:** `agents`, `apps`, `charter_drafts`, `messages`, `deliveries`, `delivery_retries`, `gateway_state`, `learned_suggestions`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `inbox_items`, `worker_ratings`, `worker_starts`, `worker_runs` (plus the common reads)
-- **Writes:** `desk_log`, `ask_sorts`, `gateway_state`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `events`, `follow_ups`, `friction`, `repos`, `messages`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `standing_orders`, `worker_defects`, `worker_runs`
+- **Reads:** `agents`, `apps`, `charter_drafts`, `messages`, `deliveries`, `delivery_retries`, `gateway_state`, `learned_suggestions`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `inbox_items`, `worker_starts`, `worker_runs` (plus the common reads)
+- **Writes:** `desk_log`, `ask_sorts`, `gateway_state`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `events`, `follow_ups`, `friction`, `repos`, `messages`, `setting_values`, `permission_proposals`, `sessions`, `standing_orders`, `worker_defects`, `worker_runs`
 - **Gateway operations:** `query.message`, `query.messages`
 
 ### `agent_message_handoff`
@@ -166,16 +166,16 @@ Hand a request you received as a team or repo lead to a member. The member gets 
 
 Reply to a message you received, with an outcome on requests: accept, reject (reason), redirect (reason, redirect_to), escalate (recommendation). ack: true closes a request with no answer; progress: t
 
-- **Reads:** `agents`, `apps`, `charter_drafts`, `deliveries`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `inbox_items`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `desk_log`, `ask_sorts`, `gateway_state`, `messages`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `events`, `follow_ups`, `friction`, `graph_outcomes`, `learned_suggestions`, `repos`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `standing_orders`, `worker_defects`, `worker_runs`, `worker_starts`
+- **Reads:** `agents`, `apps`, `charter_drafts`, `deliveries`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `inbox_items`, `worker_defects`, `worker_runs` (plus the common reads)
+- **Writes:** `desk_log`, `ask_sorts`, `gateway_state`, `messages`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `events`, `follow_ups`, `friction`, `graph_outcomes`, `learned_suggestions`, `repos`, `setting_values`, `permission_proposals`, `sessions`, `standing_orders`, `worker_defects`, `worker_runs`, `worker_starts`
 - **Gateway operations:** `inbox.create`, `msg.send`, `query.message`, `tools.report`
 
 ### `agent_message_send`
 
 Send to one session, or as the CTO to_set for a group. to also takes the role address chief or cto. urgent jumps the queue and still counts. A peer message is a request, not the owner's approval. Lead
 
-- **Reads:** `agents`, `apps`, `charter_drafts`, `deliveries`, `delivery_changes`, `inbox_items`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `standing_orders`, `worker_defects`, `worker_ratings` (plus the common reads)
-- **Writes:** `desk_log`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `worker_starts`
+- **Reads:** `agents`, `apps`, `charter_drafts`, `deliveries`, `delivery_changes`, `inbox_items`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `standing_orders`, `worker_defects` (plus the common reads)
+- **Writes:** `desk_log`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`, `worker_starts`
 - **Gateway operations:** `graph.read`, `inbox.create`, `lead.resolve`, `msg.send`, `query.agents`, `tools.report`
 
 ### `agent_message_withdraw`
@@ -310,7 +310,7 @@ Claim a ready node-owned delivery step before starting it. The first eligible se
 
 Report a delivery step you own: pass, fail with findings, needs_owner, or close without merge (the caller may close at any step, with a note). Name the exact commit you checked. Send reports for sever
 
-- **Reads:** `agents`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `repos`, `worker_ratings`, `worker_runs` (plus the common reads)
+- **Reads:** `agents`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `repos`, `worker_runs` (plus the common reads)
 - **Writes:** `ask_sorts`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `desk_log`, `friction`, `repos`, `messages`, `setting_values`, `worker_defects`, `worker_runs`
 - **Gateway operations:** `change.get`, `query.agent`, `query.projects`, `step.report`
 
@@ -318,7 +318,7 @@ Report a delivery step you own: pass, fail with findings, needs_owner, or close 
 
 
 
-- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `inbox_items`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
+- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `inbox_items`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`
 - **Writes:** `events`, `setting_values`
 - **Gateway operations:** `worker.profile.add`
 
@@ -326,7 +326,7 @@ Report a delivery step you own: pass, fail with findings, needs_owner, or close 
 
 
 
-- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `inbox_items`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
+- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `inbox_items`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`
 - **Writes:** `events`, `setting_values`
 - **Gateway operations:** `worker.profile.remove`
 
@@ -334,24 +334,16 @@ Report a delivery step you own: pass, fail with findings, needs_owner, or close 
 
 List worker profiles: harness, model, effort and the machines that can run them. Read before choosing a worker model.
 
-- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `inbox_items`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
+- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `inbox_items`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`
 - **Writes:** `events`, `setting_values`
 - **Gateway operations:** `worker.profile.add`, `worker.profile.list`, `worker.profile.remove`
-
-### `agent_worker_rate`
-
-Rate a worker 1 to 5, or report a defect found later with severity 1 to 4. brief_defect charges rework from a bad brief to the briefing session, not the worker.
-
-- **Reads:** `agents`, `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `model_prices`, `setting_values`, `sessions`, `repos`, `gateway_state`, `teams`, `worker_assessments`, `worker_runs`
-- **Writes:** `worker_defects`, `worker_ratings`, `worker_runs`
-- **Gateway operations:** `rate.add`
 
 ### `agent_worker_start`
 
 Start or continue a worker with a structured brief. Only if the owner or work mode asks. problem and done required; evidence, hypothesis, scope optional; task: extra notes. Refused only for a file a r
 
-- **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `ask_sorts`, `charter_drafts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_runs` (plus the common reads)
+- **Writes:** `ask_sorts`, `charter_drafts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `pick_candidates`, `sessions`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `cto.proposal.validate`, `lead.resolve`, `msg.send`, `policy.get`, `session.remove`, `tools.report`, `worker.override_ask`, `worker.precheck`, `worker.start`
 
 ### `agent_worker_stop`
@@ -364,7 +356,7 @@ Stop a worker you started, or cancel a queued start. Its worktree is kept.
 
 ### `agent_workers_find`
 
-Find workers with their caller, model, difficulty, state and run time. detail full adds the start time, the struggle counts and the recorded cause of the latest run's failure or rework. Defaults to ru
+Find workers with their caller, model, difficulty, state and run time. detail full adds the start time and the recorded cause of the latest run's failure or rework. Defaults to ru
 
 - **Reads:** `agents`, `inbox_items`, `messages`, `model_failures`, `node_scopes`, `nodes`, `sessions` (plus the common reads)
 - **Writes:** none found
@@ -463,16 +455,16 @@ Read apps pending through the owner operation.
 
 Run the owner operation apps.public.restore.
 
-- **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_runs` (plus the common reads)
+- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `apps.public.restore`, `apps.public.status`
 
 ### `cto_op:apps.public.url`
 
 Run the owner operation apps.public.url.
 
-- **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_runs` (plus the common reads)
+- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `apps.public.restore`, `apps.public.status`, `apps.public.url`
 
 ### `cto_op:apps.refuse`
@@ -543,7 +535,7 @@ Read changes owner find through the owner operation.
 
 Run the owner operation changes_owner_report.
 
-- **Reads:** `agents`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `repos`, `worker_ratings`, `worker_runs` (plus the common reads)
+- **Reads:** `agents`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `repos`, `worker_runs` (plus the common reads)
 - **Writes:** `ask_sorts`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `desk_log`, `friction`, `repos`, `messages`, `setting_values`, `worker_defects`, `worker_runs`
 - **Gateway operations:** `change.get`, `step.report`
 
@@ -623,8 +615,8 @@ Read cto graph history through the owner operation.
 
 Run the owner operation cto_send.
 
-- **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `repos`, `quota_blocks`, `worker_defects`, `worker_ratings` (plus the common reads)
-- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `worker_starts`
+- **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `repos`, `quota_blocks`, `worker_defects` (plus the common reads)
+- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`, `worker_starts`
 - **Gateway operations:** `cto.session.register`, `msg.send`, `tools.report`
 
 ### `cto_op:delivery_owner_set`
@@ -822,8 +814,8 @@ Read learned view through the owner operation.
 
 Read list through the owner operation.
 
-- **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `standing_order_history`, `standing_orders_fts`, `worker_defects`, `worker_ratings` (plus the common reads)
-- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `standing_orders`, `worker_starts`
+- **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `standing_order_history`, `standing_orders_fts`, `worker_defects` (plus the common reads)
+- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`, `standing_orders`, `worker_starts`
 - **Gateway operations:** `msg.send`, `query.agents`, `standing.list`, `tools.report`
 
 ### `cto_op:machine_remove`
@@ -891,8 +883,8 @@ Run the owner operation merger_set.
 
 Read message status through the owner operation.
 
-- **Reads:** `agents`, `apps`, `charter_drafts`, `messages`, `deliveries`, `delivery_retries`, `gateway_state`, `learned_suggestions`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `inbox_items`, `worker_ratings`, `worker_starts`, `worker_runs` (plus the common reads)
-- **Writes:** `desk_log`, `ask_sorts`, `gateway_state`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `events`, `follow_ups`, `friction`, `repos`, `messages`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `standing_orders`, `worker_defects`, `worker_runs`
+- **Reads:** `agents`, `apps`, `charter_drafts`, `messages`, `deliveries`, `delivery_retries`, `gateway_state`, `learned_suggestions`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `inbox_items`, `worker_starts`, `worker_runs` (plus the common reads)
+- **Writes:** `desk_log`, `ask_sorts`, `gateway_state`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `events`, `follow_ups`, `friction`, `repos`, `messages`, `setting_values`, `permission_proposals`, `sessions`, `standing_orders`, `worker_defects`, `worker_runs`
 - **Gateway operations:** `query.message`, `func:relayMessageBody`
 
 ### `cto_op:node_remove`
@@ -915,8 +907,8 @@ Read node settings get through the owner operation.
 
 Read nodes through the owner operation.
 
-- **Reads:** `model_failures`, `model_prices`, `nodes`, `sessions`, `quota_blocks`, `gateway_state`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
-- **Writes:** `setting_values`, `playbook`
+- **Reads:** `model_failures`, `model_prices`, `nodes`, `sessions`, `quota_blocks`, `gateway_state`, `worker_assessments`, `worker_defects`, `worker_runs`
+- **Writes:** `setting_values`
 - **Gateway operations:** `query.nodes`
 
 ### `cto_op:notes_copy`
@@ -955,8 +947,8 @@ Run the owner operation onboarding_set.
 
 Run the owner operation operator_undo.
 
-- **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_runs` (plus the common reads)
+- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `apps.public.restore`
 
 ### `cto_op:outcome_inbox`
@@ -990,14 +982,6 @@ Read picker get through the owner operation.
 - **Reads:** `setting_values`
 - **Writes:** `nodes`
 - **Gateway operations:** `http:handlePicker`
-
-### `cto_op:playbook_get`
-
-Read playbook get through the owner operation.
-
-- **Reads:** none found
-- **Writes:** `playbook`
-- **Gateway operations:** `playbook.get`
 
 ### `cto_op:process_stop`
 
@@ -1035,24 +1019,24 @@ Read protected providers get through the owner operation.
 
 Turn internet access off for connected apps.
 
-- **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_runs` (plus the common reads)
+- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `apps.public.off`
 
 ### `cto_op:public_on`
 
 Turn internet access on for connected apps.
 
-- **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_runs` (plus the common reads)
+- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `apps.public.on`
 
 ### `cto_op:public_status`
 
 Read internet access for connected apps.
 
-- **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_runs` (plus the common reads)
+- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `apps.public.status`
 
 ### `cto_op:quality_get`
@@ -1211,7 +1195,7 @@ Run the owner operation sign_in_raise.
 
 Report pass, fail or needs_owner for the accept or review step that a change's caller named you to report. Name the full head commit you checked. Refused when the caller did not name you for that step.
 
-- **Reads:** `agents`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `repos`, `worker_ratings`, `worker_runs` (plus the common reads)
+- **Reads:** `agents`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `repos`, `worker_runs` (plus the common reads)
 - **Writes:** `ask_sorts`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `desk_log`, `friction`, `repos`, `messages`, `setting_values`, `worker_defects`, `worker_runs`
 - **Gateway operations:** `step.report`, `change.get`
 
@@ -1268,7 +1252,7 @@ Read usage top through the owner operation.
 Run the owner operation worker_defect.
 
 - **Reads:** `agents`, `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `model_prices`, `setting_values`, `sessions`, `repos`, `gateway_state`, `teams`, `worker_assessments`, `worker_runs`
-- **Writes:** `worker_defects`, `worker_ratings`, `worker_runs`
+- **Writes:** `worker_defects`, `worker_runs`
 - **Gateway operations:** `rate.add`
 
 ### `cto_op:worker_floors_get`
@@ -1370,7 +1354,7 @@ Find proposals, or all pending owner items, each with its answer call.
 List, save, update, remove, search or read history of standing orders.
 
 - **Reads:** `agent_loops`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `nodes`, `graph_outcomes`, `project_bar_rules`, `projects`, `standing_order_history`, `standing_orders_fts`, `inbox_items`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Writes:** `agents`, `desk_log`, `ask_sorts`, `gateway_state`, `charter_drafts`, `messages`, `charter_values`, `delivery_retries`, `delivery_step_tasks`, `inbox_items`, `events`, `follow_ups`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `node_scopes`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `repos`, `setting_history`, `standing_orders`, `teams`
+- **Writes:** `agents`, `desk_log`, `ask_sorts`, `gateway_state`, `charter_drafts`, `messages`, `charter_values`, `delivery_retries`, `delivery_step_tasks`, `inbox_items`, `events`, `follow_ups`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `node_scopes`, `setting_values`, `permission_proposals`, `sessions`, `repos`, `setting_history`, `standing_orders`, `teams`
 - **Gateway operations:** `standing.list`, `standing.save`, `standing.update`, `standing.remove`, `standing.search`, `standing.history`, `inbox.create`
 
 ### `cto_tool`
@@ -1407,8 +1391,8 @@ Call a tool on a shared MCP server at once. Credentials never appear in the call
 
 Manage shared MCP servers and connected apps. apps_list lists IDs; app_grant/ungrant take id and grant; app_rename takes id and name; app_revoke invalidates credentials. public_status/on/off control i
 
-- **Reads:** `charter_drafts`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `inbox_items`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `desk_log`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `mcp_servers`, `oauth_attempts`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `standing_orders`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Reads:** `charter_drafts`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `inbox_items`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_runs` (plus the common reads)
+- **Writes:** `agents`, `app_tokens`, `apps`, `desk_log`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `mcp_servers`, `oauth_attempts`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `sessions`, `repos`, `standing_orders`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `mcp.add`, `mcp.remove`, `mcp.test`, `mcp.enable`, `apps.ask`, `inbox.create`, `apps.list`, `apps.grant`, `apps.ungrant`, `apps.rename`, `apps.revoke`, `apps.public.status`, `apps.public.on`, `apps.public.off`
 
 ### `project_change`
@@ -1455,9 +1439,9 @@ Archive offline sessions. Records can be restored by the owner.
 
 Change settings values or undo a revision at once. Machine removal, token rotation, process stop and the owner operations are rare ops in cto_op.
 
-- **Reads:** `agent_loops`, `charter_values`, `deliveries`, `delivery_evidence`, `model_failures`, `model_prices`, `oauth_pending`, `graph_outcomes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`
-- **Writes:** `agents`, `app_tokens`, `ask_sorts`, `gateway_state`, `charter_drafts`, `messages`, `delivery_changes`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `nodes`, `events`, `follow_ups`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `node_scopes`, `setting_values`, `permission_proposals`, `playbook`, `repos`, `schema_version`, `sessions`, `setting_history`, `standing_orders`, `worker_runs`, `worker_starts`
-- **Gateway operations:** `settings.write`, `settings.undo`, `worker.profile.add`, `worker.profile.remove`, `node.rename`, `machine.remove`, `machine.rotate`, `owner.invite`, `onboarding.restart`, `playbook.set`, `session.stop_process`
+- **Reads:** `agent_loops`, `charter_values`, `deliveries`, `delivery_evidence`, `model_failures`, `model_prices`, `oauth_pending`, `graph_outcomes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`
+- **Writes:** `agents`, `app_tokens`, `ask_sorts`, `gateway_state`, `charter_drafts`, `messages`, `delivery_changes`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `nodes`, `events`, `follow_ups`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `node_scopes`, `setting_values`, `permission_proposals`, `repos`, `schema_version`, `sessions`, `setting_history`, `standing_orders`, `worker_runs`, `worker_starts`
+- **Gateway operations:** `settings.write`, `settings.undo`, `worker.profile.add`, `worker.profile.remove`, `node.rename`, `machine.remove`, `machine.rotate`, `owner.invite`, `onboarding.restart`, `session.stop_process`
 
 ### `skill_archive`
 
@@ -1479,8 +1463,8 @@ Skills on graph nodes: set the add, remove and pin lists of a global, team, repo
 
 Start or stop a worker with a complete brief.
 
-- **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_runs` (plus the common reads)
+- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `pick_candidates`, `sessions`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `worker.start`, `worker.precheck`, `worker.queued_start`, `worker.start_report`, `worker.override_ask`, `msg.send`, `worker.stop`
 
 ## Bot tools
@@ -1495,15 +1479,15 @@ Read the graph: nodes with charters and rules, and their edges. Give node for on
 
 ### `agent_machine_get`
 
-Read a machine's health, load, CPU and busiest processes, or one detail category: processes, models, quotas, track record or playbook. Processes accepts sort rss (default) or cpu and reports stop refu
+Read a machine's health, load, CPU and busiest processes, or one detail category: processes, models, quotas or track record. Processes accepts sort rss (default) or cpu and reports stop refu
 
 - **Reads:** `nodes`, `setting_values`, `quota_blocks`, `sessions`, `gateway_state`, `worker_runs`
-- **Writes:** `playbook`
+- **Writes:** none found
 - **Gateway operations:** `bot:agent_machine_get`
 
 ### `agent_machines_find`
 
-List machines with online state and versions. Use agent_machine_get for one machine's models, quotas, track record or playbook.
+List machines with online state and versions. Use agent_machine_get for one machine's models, quotas or track record.
 
 - **Reads:** `nodes`, `sessions`
 - **Writes:** none found

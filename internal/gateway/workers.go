@@ -320,9 +320,9 @@ func (g *Gateway) handleWorker(ctx context.Context, nc *nodeConn, typ string, ra
 		if difficulty == "" {
 			difficulty = "normal"
 		}
-		run := protocol.WorkerRun{ProofUnavailable: p.ProofUnavailable, RunGeneration: p.RunGeneration, NodeID: nc.id, SessionID: p.SessionID, Harness: p.Harness, Model: p.Model,
+		run := protocol.WorkerRun{RunGeneration: p.RunGeneration, NodeID: nc.id, SessionID: p.SessionID, Harness: p.Harness, Model: p.Model,
 			Complete: p.Complete, Evidence: p.Evidence, Outcome: protocol.WorkerOutcomeDetail(p.Reason, p.Status, p.Complete, p.Failure), StartedAt: p.StartedAt, EndedAt: end,
-			RunSeconds: runSeconds, Continue: p.ContinueRun, Fix: p.FixRun, AutoContinue: p.AutoContinueRun, Caller: caller, CallerSessionID: caller, Difficulty: difficulty, DifficultyUsed: p.DifficultyUsed, Touches: p.Touches, TaskID: p.TaskID, Midrun: p.MidrunRun, Struggle: p.Struggle,
+			RunSeconds: runSeconds, Continue: p.ContinueRun, Fix: p.FixRun, AutoContinue: p.AutoContinueRun, Caller: caller, CallerSessionID: caller, Difficulty: difficulty, DifficultyUsed: p.DifficultyUsed, Touches: p.Touches, TaskID: p.TaskID, Midrun: p.MidrunRun,
 			Cause: protocol.WorkerRunCause(p.Reason, p.Failure)}
 		if err := g.store.RecordWorkerRun(run); err != nil {
 			return nil, err
@@ -958,7 +958,7 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 		modelNote += fmt.Sprintf("uses protected provider (%s), saved for your orchestrator", protocol.ProfileProvider(p.Harness, p.Model))
 	}
 	pickerMS := time.Since(began).Milliseconds()
-	track, books, err := g.choiceNotes(pick.NodeID, pick.Hostname, pick.Name, p.Harness, p.Model)
+	track, err := g.trackNotes(pick.NodeID, p.Harness, p.Model)
 	if err != nil {
 		return none, err
 	}
@@ -1081,7 +1081,7 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 		return protocol.WorkerStartAnswer{NodeID: pick.NodeID, Hostname: pick.Hostname, Project: pick.Name, Path: pick.Path,
 			Harness: p.Harness, Model: p.Model, Provider: p.Provider, Effort: p.Effort, ModelNote: modelNote, Why: choice.Why, Title: p.Title, Queued: true, QueueID: launched.QueueID,
 			Position: launched.Position, Reason: launched.Reason, MachineNote: machineNote, Permissions: perms, Base: p.Base,
-			Track: track, Playbooks: books, Phases: phases, BriefFlags: briefFlags}, nil
+			Track: track, Phases: phases, BriefFlags: briefFlags}, nil
 	}
 	if err != nil || launched.SessionID == "" {
 		return none, reject("machine %s answered without a session", pick.Hostname)
@@ -1106,7 +1106,7 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 	return protocol.WorkerStartAnswer{StartRef: startRef, Starting: launched.Starting, SessionID: launched.SessionID, NodeID: pick.NodeID, Hostname: pick.Hostname,
 		Project: pick.Name, Path: pick.Path, Harness: p.Harness, Model: p.Model, Provider: p.Provider, Effort: p.Effort, ModelNote: modelNote, Why: choice.Why, Title: p.Title,
 		Worktree: launched.Worktree, Branch: launched.Branch, Base: p.Base, ProjectRules: launched.ProjectRules, MachineNote: machineNote, Permissions: perms,
-		OSSandbox: launched.OSSandbox, Track: track, Playbooks: books, Phases: phases, BriefFlags: briefFlags}, nil
+		OSSandbox: launched.OSSandbox, Track: track, Phases: phases, BriefFlags: briefFlags}, nil
 }
 
 // refuseWithAlternative refuses a start for want of a provider's allowance or
@@ -1779,8 +1779,8 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 	}
 	var modelNote string
 	if err == nil {
-		if track, books, nerr := g.choiceNotes(old.NodeID, old.Hostname, c.Project, c.Harness, c.Model); nerr == nil {
-			c.Track, c.Playbooks = track, books
+		if track, nerr := g.trackNotes(old.NodeID, c.Harness, c.Model); nerr == nil {
+			c.Track = track
 		}
 		modelNote = workerDifficultyLead(c.Assessment, protocol.WorkerLevel(c.Assessment))
 		modelNote = appendModelNote(modelNote, repick.note)
@@ -1797,7 +1797,7 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 			"reason", c.Reason, "continues", old.SessionID)
 		return protocol.WorkerStartAnswer{NodeID: old.NodeID, Hostname: old.Hostname, Project: c.Project, Path: c.Path,
 			Harness: c.Harness, Model: c.Model, ModelNote: modelNote, Title: c.Title, Queued: true, QueueID: c.QueueID, Position: c.Position, Reason: c.Reason,
-			Permissions: old.Worker.Permissions, Track: c.Track, Playbooks: c.Playbooks}, nil
+			Permissions: old.Worker.Permissions, Track: c.Track}, nil
 	}
 	if err != nil || c.SessionID == "" {
 		return none, reject("machine %s answered without a session", old.Hostname)
@@ -1816,7 +1816,7 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 	return protocol.WorkerStartAnswer{StartRef: startRef, Starting: c.Starting, SessionID: c.SessionID, NodeID: old.NodeID, Hostname: old.Hostname,
 		Project: c.Project, Path: c.Path, Harness: c.Harness, Model: c.Model, ModelNote: modelNote, Title: c.Title,
 		Worktree: c.Worktree, Branch: c.Branch, ProjectRules: c.ProjectRules, Task: c.Task,
-		Permissions: old.Worker.Permissions, OSSandbox: c.OSSandbox, Track: c.Track, Playbooks: c.Playbooks}, nil
+		Permissions: old.Worker.Permissions, OSSandbox: c.OSSandbox, Track: c.Track}, nil
 }
 
 // mostHeadroom picks, among the machines that hold the project, the one for a

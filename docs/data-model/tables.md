@@ -467,18 +467,6 @@ One row per recorded automatic pick (same `run_id` as its `pick_candidates` rows
 - **Shown in:** tool `agent_workers_find` (detail full, `quota_read`), CTO `agent_workers_find`
 - **Kept:** Forever, as the pick rows.
 
-### `playbook`
-
-One note about a model or a harness (written by the owner or promoted from findings), shown to workers that start with that model.
-
-- **Columns:** `subject_kind`, `subject`, `harness`, `note`, `source`, `support`, `track_line`, `pinned`, `stale`, `created_at`, `updated_at`
-- **Rows on 2026-11-22:** 15
-- **Written by:** `gateway/learn.go:evaluatePlaybook`, `gateway/track.go:PlaybookNotes`, `gateway/track.go:SetPlaybookPin`
-- **Read by:** `gateway/learn.go:evaluatePlaybook`, `gateway/track.go:PlaybookNotes`
-- **Shown in:** tool: agent_machine_get, tool: agent_worker_start, CTO: playbook_get, CTO: playbook_set, TUI: Graph
-- **Kept:** until the owner clears the note; automatic notes are flagged stale after 60 days
-- **Note:** Graph entry is the 'learned new' count in the header (view_learned.go). agent_machine_get has a playbook view (toolread.go). Stale flag from PlaybookStaleDays=60; deletion only by owner.
-
 ### `quota_blocks`
 
 One row per quota window of a provider. A row with a machine says that a worker run reported the window used up there, and when it resets. A row with no machine says how many tokens the window holds, learned from the last time it ran out.
@@ -503,34 +491,23 @@ One row per worker start holding the difficulty judge's verdict on the task: sco
 
 ### `worker_defects`
 
-One row per defect found in a worker's result, from a rating or filed automatically (failed verify, failed test, fix of a shipped change), with severity, cause and the change it came from. Its blame says whether the worker or the brief the caller wrote caused it. A brief defect is charged to the caller and never reaches the picker. The run it names holds the model, harness and difficulty.
+One row per defect found in a worker's result, filed by the owner or automatically (failed verify, failed test, fix of a shipped change), with severity, cause and the change it came from. Its blame says whether the worker or the brief the caller wrote caused it. A brief defect is charged to the caller and never reaches the picker. The run it names holds the model, harness and difficulty.
 
 - **Columns:** `id`, `run_id`, `session_id`, `caller`, `rater_model`, `note`, `at`, `severity`, `brief_defect_id`, `cause`, `escape_phase`, `auto_change_id`, `auto_kind`, `auto_revision`, `blame`
 - **Rows on 2026-11-22:** 279
 - **Written by:** `gateway/defect_auto.go`, `gateway/ratings.go`
 - **Read by:** `gateway/defect_auto.go`, `gateway/picker.go`, `gateway/quality_families.go`, `gateway/ratings.go`, `gateway/scores_weekly.go`, `gateway/worker_log.go`
-- **Shown in:** tool `agent_worker_rate`, TUI, Quotas (Workers log, Quality · worker picker)
-- **Kept:** Forever.
-
-### `worker_ratings`
-
-One row per rating a caller gave to a worker's result, with a score and note. The run it names holds the model, harness and difficulty.
-
-- **Columns:** `id`, `run_id`, `session_id`, `caller`, `rater_model`, `score`, `note`, `at`
-- **Rows on 2026-11-22:** 828
-- **Written by:** `gateway/ratings.go`
-- **Read by:** `gateway/quality.go`, `gateway/quality_families.go`, `gateway/ratings.go`
-- **Shown in:** tool `agent_worker_rate`, TUI, Quotas (Quality · worker picker)
+- **Shown in:** tool `worker_defect`, TUI, Quotas (Workers log, Quality · worker picker)
 - **Kept:** Forever.
 
 ### `worker_runs` (core)
 
-One row per worker run: which machine, harness and model, how it ended, how long it ran, how much rework it needed and how hard it struggled. It also holds the tokens the run's session used by kind and their cost at API prices when the run was recorded, a visual proof report when the worker said it could not give one, and whether the caller was offered a rating (that offer is per session and sits on its first run).
+One row per worker run: which machine, harness and model, how it ended, how long it ran and how much rework it needed. It also holds the tokens the run's session used by kind and their cost at API prices when the run was recorded.
 
 - **Columns:** `id`, `node_id`, `session_id`, `harness`, `model`, `outcome`, `started_at`, `ended_at`, `run_seconds`, `continue_count`, `fix_count`, `caller`, `difficulty`, `counters_known`, `touches`, `difficulty_used`, `auto_continue_count`, `task_id`, `midrun_count`, `caller_session_id`, `caller_agent_id`, `files_changed`, `lines_changed`, `worker_complete`, `early_quit`, `struggle_failed`, `struggle_repeats`, `struggle_retries`, `struggle_exploration`, `struggle_env`, `struggle_top`, `struggle_trace`, `struggle_capped`, `cause`, `usage_in`, `usage_out`, `usage_reasoning`, `usage_cache_read`, `usage_cache_write`, `cost_usd`, `run_generation`, `proof_unavailable`, `offered_at`, `rate_asked`
 - **Rows on 2026-11-22:** 2637
-- **Written by:** `gateway/ratings.go`, `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/track.go`, `gateway/worker_cause.go`
-- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/intake_feeds.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/quota_burn.go`, `gateway/ratings.go`, `gateway/runs_snapshot.go`, `and others`
+- **Written by:** `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/track.go`, `gateway/worker_cause.go`
+- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/intake_feeds.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/quota_burn.go`, `gateway/runs_snapshot.go`, `and others`
 - **Shown in:** TUI, Quotas (Workers log), tool `agent_workers_find`
 - **Kept:** Forever by default; the gateway flag keep-worker-runs can prune runs older than a set time.
 

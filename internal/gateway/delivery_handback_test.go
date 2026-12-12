@@ -6,7 +6,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A hand-back check belongs to the revision that carried it, like its signals.
+// A hand-back check belongs to the revision that carried it.
 func TestChangeHandbackCheckStaysWithTheRevision(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)

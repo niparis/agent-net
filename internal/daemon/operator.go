@@ -197,33 +197,8 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 		}
 		return out, true, nil
 
-	case protocol.OpRate:
-		// A rating comes from an agent session, never the command line.
-		var p protocol.RateRequest
-		if json.Unmarshal(raw, &p) != nil {
-			return nil, true, errors.New("bad agent_worker_rate params")
-		}
-		if client == "cli" {
-			return nil, true, errors.New("agent_worker_rate is for agent sessions, not the command line")
-		}
-		sid, _, err := lc.callerSession(client, method)
-		if err != nil {
-			return nil, true, err
-		}
-		var data json.RawMessage
-		if data, err = d.call(ctx, "rate.add", protocol.RateFrame{RateRequest: p, Rater: sid}); err != nil {
-			return nil, true, err
-		}
-		var out protocol.RateResult
-		if err := json.Unmarshal(data, &out); err != nil {
-			return nil, true, err
-		}
-		return out, true, nil
-
 	case protocol.OpWorkerDefect:
-		// The owner's own path for a defect found later. It never carries a
-		// score: the caller's agent_worker_rate remains the agent-side rating and
-		// defect tool.
+		// The owner's own path for a defect found later.
 		if client != "cli" {
 			return nil, true, errors.New("only the owner can report a defect found later")
 		}
@@ -508,12 +483,12 @@ func (d *Daemon) runWorkerStartCall(ctx context.Context, caller string, p protoc
 		return &protocol.WorkerStartResult{Status: "queued", QueueID: ans.QueueID, Position: ans.Position, QueueReason: ans.Reason,
 			NodeID: ans.NodeID, Hostname: ans.Hostname, Project: ans.Project, Path: ans.Path, Harness: ans.Harness,
 			Model: ans.Model, Provider: ans.Provider, Effort: ans.Effort, ModelNote: ans.ModelNote, Title: ans.Title, MachineNote: ans.MachineNote,
-			Permissions: ans.Permissions, Track: ans.Track, Playbooks: ans.Playbooks, OwnerLine: protocol.WorkerOwnerLine(frame.Assessment, protocol.ParseModelSelection(ans.Harness, "", ans.Model, "").Display()),
+			Permissions: ans.Permissions, Track: ans.Track, OwnerLine: protocol.WorkerOwnerLine(frame.Assessment, protocol.ParseModelSelection(ans.Harness, "", ans.Model, "").Display()),
 			BriefFlags: ans.BriefFlags}, nil
 	}
 	out := &protocol.WorkerStartResult{Status: "started", MachineNote: ans.MachineNote, SessionID: ans.SessionID, NodeID: ans.NodeID, Hostname: ans.Hostname,
 		Project: ans.Project, Path: ans.Path, Harness: ans.Harness, Model: ans.Model, Provider: ans.Provider, Effort: ans.Effort, ModelNote: ans.ModelNote, Why: ans.Why, Title: ans.Title, Worktree: ans.Worktree, Branch: ans.Branch,
-		Permissions: ans.Permissions, OSSandbox: ans.OSSandbox, Track: ans.Track, Playbooks: ans.Playbooks, OwnerLine: protocol.WorkerOwnerLine(frame.Assessment, protocol.ParseModelSelection(ans.Harness, "", ans.Model, "").Display()),
+		Permissions: ans.Permissions, OSSandbox: ans.OSSandbox, Track: ans.Track, OwnerLine: protocol.WorkerOwnerLine(frame.Assessment, protocol.ParseModelSelection(ans.Harness, "", ans.Model, "").Display()),
 		BriefFlags: ans.BriefFlags}
 	if ans.Starting {
 		out.Status = "starting"

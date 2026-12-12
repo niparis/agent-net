@@ -15,7 +15,7 @@ import (
 // addRedesignedTools registers the agent and worker contracts directly from
 // the shared catalog. The daemon methods remain the existing implementations.
 func addRedesignedTools(s *mcp.Server, call Caller, run func(context.Context, string, any) (any, error)) {
-	for _, name := range []string{"agent_worker_start", "agent_worker_start_override", "agent_worker_stop", "agent_worker_rate", "agent_handback", "agent_announce", "agent_bar_edit", "agent_project_add", "agent_mcp_test"} {
+	for _, name := range []string{"agent_worker_start", "agent_worker_start_override", "agent_worker_stop", "agent_handback", "agent_announce", "agent_bar_edit", "agent_project_add", "agent_mcp_test"} {
 		entry := redesignedCatalogTool(name)
 		t := &mcp.Tool{Name: entry.Name, Description: entry.Description, InputSchema: json.RawMessage(entry.InputSchema)}
 		s.AddTool(t, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -32,7 +32,7 @@ func addRedesignedTools(s *mcp.Server, call Caller, run func(context.Context, st
 	}
 	if os.Getenv("AGENT_NET_WORKER") != "" {
 		// These are agent-only capabilities.
-		s.RemoveTools("agent_worker_start", "agent_worker_start_override", "agent_worker_stop", "agent_worker_rate",
+		s.RemoveTools("agent_worker_start", "agent_worker_start_override", "agent_worker_stop",
 			"agent_project_add", "agent_announce", "agent_bar_edit")
 	}
 }
@@ -122,43 +122,6 @@ func redesignedCall(ctx context.Context, call Caller, name string, a map[string]
 		}
 		m["state"] = "stopped"
 		return map[string]any{"worker": workerOutput(m)}, nil
-	case "agent_worker_rate":
-		kind := str("kind")
-		score, severity := integer("score"), integer("severity")
-		if kind == "rating" && score == 0 {
-			return nil, errors.New(`score is required for rating, for example {"kind":"rating","score":4}`)
-		}
-		if kind == "defect_found_later" && severity == 0 {
-			return nil, errors.New(`severity is required for defect_found_later, for example {"kind":"defect_found_later","severity":2,"note":"Visible annoyance"}`)
-		}
-		if kind == "brief_defect" && severity == 0 {
-			return nil, errors.New(`severity is required for brief_defect, for example {"kind":"brief_defect","severity":2,"note":"The brief named the wrong branch"}`)
-		}
-		if kind != "rating" && kind != "defect_found_later" && kind != "brief_defect" {
-			return nil, errors.New(`kind must be rating, defect_found_later or brief_defect`)
-		}
-		m, err := rateCall(ctx, run, protocol.RateRequest{Worker: str("worker"), Kind: kind, Score: score, Severity: severity, Note: str("note")})
-		if err != nil {
-			return nil, err
-		}
-		worker := map[string]any{"session_id": m["worker"], "model": m["model"], "harness": m["harness"], "difficulty": m["difficulty"]}
-		result := map[string]any{"recorded": m["accepted"], "worker": filledWorker(ctx, call, worker), "kind": kind}
-		if reason, ok := m["reason"].(string); ok && reason != "" {
-			result["reason"] = reason
-		}
-		if score != 0 {
-			result["score"] = score
-		}
-		if severity != 0 {
-			result["severity"] = severity
-		}
-		if v, ok := m["defect"]; ok && v != nil {
-			result["defect"] = v
-		}
-		if v, ok := m["brief_defect"]; ok && v != nil {
-			result["brief_defect"] = v
-		}
-		return result, nil
 	case "agent_handback":
 		var complete *bool
 		if v, ok := a["complete"].(bool); ok {

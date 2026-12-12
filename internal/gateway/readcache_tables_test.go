@@ -239,7 +239,7 @@ var jsonColumns = map[string]string{"options": "[]", "origin": "{}", "fields": "
 
 // checkedColumns are the table.column values a CHECK constraint accepts, for the
 // columns the generic row cannot guess.
-var checkedColumns = map[string]string{"delivery_changes.state": "open", "worker_runs.early_quit": "0", "worker_ratings.score": "3",
+var checkedColumns = map[string]string{"delivery_changes.state": "open", "worker_runs.early_quit": "0",
 	"charter_drafts.level": "repo", "charter_drafts.status": "pending"}
 
 // rowFor inserts a row with fresh values into table. The values are not

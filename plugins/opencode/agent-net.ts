@@ -755,15 +755,6 @@ function formatTrack(t: any): string {
   return line;
 }
 
-function formatPlaybook(p: any): string {
-  const note = String(p?.note || "").trim();
-  if (!note) return "";
-  const subject = p?.subject ? ` [${p.subject}${p.harness ? " · " + p.harness : ""}]` : "";
-  const support = Number(p?.support) > 0 ? ` ${p.support} findings` : "";
-  const pinned = p?.pinned ? ", pinned" : "";
-  return `playbook${subject}${support}${pinned}: ${note}`;
-}
-
 function quotaSummary(q: any): string {
   if (!q?.providers?.length) return "";
   const order = ["claude", "codex", "opencode-go", "cursor", "copilot", "grok", "kimi", "zai", "agy", "alibaba", "minimax", "mimo", "deepseek", "openrouter"];
@@ -814,7 +805,6 @@ function formatNodes(r: any): string {
       const quotas = quotaSummary(n.quotas);
       return `${n.hostname} (${n.node_id}, ${n.online ? "online" : "offline"}, agent-net ${n.version || "unknown"}): ${list}${quotas ? ` · quotas: ${quotas}` : ""}${extra}`;
     })
-    .concat((r.playbook ?? []).map(formatPlaybook))
     .join("\n");
 }
 

@@ -118,14 +118,14 @@ The gateway records some defects by itself. It knows each change's author, so it
 
 A failed accept or review is normal iteration. It records no defect. The picker still counts it as a failed step, once per task chain.
 
-Callers can also record defects by hand, with `agent_worker_rate`:
+The owner can also record defects by hand:
 
 - `defect_found_later` with severity 1 to 4, for problems the steps could not see;
 - `brief_defect`, charged to the caller, not the worker. The gateway records one when a brief is refused twice and then started anyway, at severity 2.
 
 A hand-filed defect for a worker in the last hour hides the automatic one for that worker.
 
-Caller ratings (1 to 5) are stored with the run's facts and shown on the Quality tab. The picker's score does not read them. It reads defects, failed steps and the judge's difficulty result. A worker task and its continuations count as one task.
+The picker's score reads defects, failed steps and the judge's difficulty result. A worker task and its continuations count as one task.
 
 **Where:** `internal/gateway/defect_auto.go`; `pickerStepCounts` and `pickerTaskRecordsUsing` in `internal/gateway/picker.go`; `internal/gateway/ratings.go` (the comment on read-only use); `internal/gateway/brief_check.go` (`recordBriefDefectFromBrief`); [0161](decisions/0161-pick-by-cost-per-accepted-result.md) and [0173](decisions/0173-picker-quality.md) for the picker.
 

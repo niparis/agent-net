@@ -454,10 +454,6 @@ type ChangeOrigin struct {
 	Person      string `json:"person,omitempty"`
 	Model       string `json:"model,omitempty"`
 	ModelFamily string `json:"model_family,omitempty"`
-	// Struggle is the run's sign count at a worker hand-back, so the accept
-	// step task can show it before the run row reaches the gateway. Empty for
-	// a session submit or a harness with no trace (decision 0133).
-	Struggle *Struggle `json:"struggle,omitempty"`
 }
 
 // Change is one unit of delivery: a project, the machine that holds the
@@ -1619,9 +1615,6 @@ type ChangeSubmitRequest struct {
 	// Done lists the outcomes the worker's brief said it can check itself.
 	// Empty means the gateway reads them from the worker's start record.
 	Done []string `json:"done,omitempty"`
-	// Signals are the free quality signals the daemon computed from the
-	// commit range. The gateway stores them with this revision.
-	Signals []QualitySignal `json:"signals,omitempty"`
 	// HandbackCheck is the project's pre-hand-back check, when the worker's
 	// daemon ran it. The gateway stores it with this revision.
 	HandbackCheck *HandbackCheck `json:"handback_check,omitempty"`
@@ -1653,14 +1646,6 @@ func (q ChangeSubmitRequest) Validate() error {
 			return errors.New("diff stat holds a control character")
 		}
 	}
-	if len(q.Signals) > MaxQualitySignals {
-		return fmt.Errorf("more than %d quality signals", MaxQualitySignals)
-	}
-	for _, s := range q.Signals {
-		if err := s.Validate(); err != nil {
-			return err
-		}
-	}
 	if q.HandbackCheck != nil {
 		if err := q.HandbackCheck.Validate(); err != nil {
 			return err
@@ -1679,9 +1664,6 @@ type ChangeView struct {
 	Pipeline  *Pipeline    `json:"pipeline,omitempty"`
 	Revisions []Revision   `json:"revisions,omitempty"`
 	Evidence  []Evidence   `json:"evidence,omitempty"`
-	// Signals are the free quality signals of the revision in Change. They
-	// inform the caller and the owner; nothing uses them to block a step.
-	Signals []QualitySignal `json:"signals,omitempty"`
 	// HandbackCheck is the project's pre-hand-back check for the revision in
 	// Change, nil when the revision recorded none.
 	HandbackCheck *HandbackCheck `json:"handback_check,omitempty"`

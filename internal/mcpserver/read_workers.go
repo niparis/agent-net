@@ -41,8 +41,6 @@ type roWorkerRow struct {
 	RunTime    string                     `json:"run_time"`
 	Started    string                     `json:"started,omitempty"`
 	Branch     string                     `json:"branch,omitempty"`
-	// Struggle is the run-end sign count, shown by detail full only.
-	Struggle *protocol.Struggle `json:"struggle,omitempty"`
 	// Cause is why the latest run failed or needed rework, shown by detail
 	// full only. Empty when none is known.
 	Cause      string `json:"cause,omitempty"`
@@ -185,10 +183,6 @@ func roWorkerRowOf(agent protocol.AgentView, names map[string]string, full bool)
 		row.Assessment = agent.Worker.Assessment
 		row.Started = roUnixText(agent.Worker.StartedAt)
 		row.Cause = agent.Worker.Cause
-		row.Struggle = agent.Worker.Struggle
-		if row.Struggle == nil {
-			row.Struggle = &protocol.Struggle{Trace: protocol.StruggleNoTrace}
-		}
 		if agent.Worker.Assessment != nil {
 			row.PickerNote = agent.Worker.Assessment.PickerNote
 		}

@@ -10,7 +10,7 @@ import (
 // The project's pre-hand-back check (owner decision 2026-11-12). The daemon
 // reads delivery.handback_check, runs it in the worker's worktree after the
 // hand-back commit, and records the result with the change revision. It never
-// blocks a step: a failure is a change signal for the accept step.
+// blocks a step.
 const (
 	HandbackCheckPassed        = "passed"
 	HandbackCheckFailed        = "failed"
@@ -85,70 +85,4 @@ func (c HandbackCheck) Validate() error {
 		return errors.New("handback check output is not valid UTF-8")
 	}
 	return nil
-}
-
-// Signal is the change signal a failed or timed-out check raises, or false
-// when the check passed, was not configured or did not run.
-func (c HandbackCheck) Signal() (QualitySignal, bool) {
-	code := ""
-	what := ""
-	switch c.Status {
-	case HandbackCheckFailed:
-		code = SignalHandbackCheckFailed
-		what = fmt.Sprintf("hand-back check failed (exit %d)", c.ExitCode)
-	case HandbackCheckTimedOut:
-		code = SignalHandbackCheckTimedOut
-		what = "hand-back check timed out"
-	default:
-		return QualitySignal{}, false
-	}
-	evidence := what + " in " + checkDuration(c.DurationMS)
-	if line := lastCheckLine(c.OutputTail); line != "" {
-		evidence += ": " + line
-	}
-	return QualitySignal{Code: code, Strength: SignalStrong, Evidence: boundSignalEvidence(evidence)}, true
-}
-
-// checkDuration renders milliseconds without a unit package at the call site.
-func checkDuration(ms int64) string {
-	if ms < 1000 {
-		return fmt.Sprintf("%dms", max(ms, 0))
-	}
-	return fmt.Sprintf("%.1fs", float64(ms)/1000)
-}
-
-// lastCheckLine is the last non-empty line of a check's output, for one-line
-// signal evidence.
-func lastCheckLine(out string) string {
-	line := ""
-	for _, l := range strings.Split(out, "\n") {
-		if t := strings.TrimSpace(l); t != "" {
-			line = t
-		}
-	}
-	return line
-}
-
-// boundSignalEvidence cuts evidence to the signal limit and removes the
-// control characters a shell command can print.
-func boundSignalEvidence(s string) string {
-	clean := make([]rune, 0, len(s))
-	for _, r := range s {
-		if r == '\t' || (r >= 0x20 && r != 0x7f) {
-			clean = append(clean, r)
-		} else {
-			clean = append(clean, ' ')
-		}
-	}
-	s = string(clean)
-	if len(s) > MaxSignalEvidenceBytes {
-		s = s[:MaxSignalEvidenceBytes]
-		for len(s) > 0 && !utf8.RuneStart(s[len(s)-1]) {
-			s = s[:len(s)-1]
-		}
-	}
-	if s == "" {
-		s = "no output"
-	}
-	return s
 }

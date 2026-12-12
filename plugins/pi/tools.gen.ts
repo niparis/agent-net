@@ -655,7 +655,6 @@ export const TOOL_CATALOG = [
               "models",
               "quotas",
               "track_record",
-              "playbook",
               "processes"
             ]
           },
@@ -2030,54 +2029,6 @@ export const TOOL_CATALOG = [
     "daemon_fields": {}
   },
   {
-    "name": "agent_worker_rate",
-    "description": "Rate a worker 1 to 5, or report a defect found later with severity 1 to 4. brief_defect charges rework from a bad brief to the briefing session, not the worker. Only the session that started it may rate it.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "worker": {
-          "type": "string",
-          "description": "Worker session ID or queued start ID."
-        },
-        "kind": {
-          "type": "string",
-          "enum": [
-            "rating",
-            "defect_found_later",
-            "brief_defect"
-          ],
-          "description": "Select the kind: rating, defect_found_later, or brief_defect for rework caused by a bad brief."
-        },
-        "score": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 5,
-          "description": "Rating from 1 to 5."
-        },
-        "severity": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 4,
-          "description": "Severity from 1 to 4 for a defect or a brief defect."
-        },
-        "note": {
-          "type": "string",
-          "description": "Short explanation of the rating, the defect, or the bad brief."
-        }
-      },
-      "required": [
-        "worker",
-        "kind"
-      ],
-      "additionalProperties": false
-    },
-    "roles": [
-      "agent"
-    ],
-    "method": "agent_rate",
-    "daemon_fields": {}
-  },
-  {
     "name": "agent_worker_start",
     "description": "Start or continue a worker with a structured brief; the picker chooses the harness, model, effort and machine. Only if the owner or work mode asks. problem and done required; evidence, hypothesis, scope optional; task: extra notes. The worker sees only this brief, never your conversation, and trusts its file paths and line numbers: check them against the base before you send (they drift), and write paths from the project root. To change scope or add work, send a continue after the hand-back, not a message to the running worker. brief_flags never block a start; \"overlap ok: reason\" silences the overlap flag. For a feature with several tasks, list the tasks first, then group them into sessions: tasks that share code and design continue one session (continue) instead of starting new workers.",
     "inputSchema": {
@@ -2329,7 +2280,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_workers_find",
-    "description": "Find workers with their caller, model, difficulty, state and run time. detail full adds the start time, the struggle counts and the recorded cause of the latest run's failure or rework. Defaults to running workers you started.",
+    "description": "Find workers with their caller, model, difficulty, state and run time. detail full adds the start time and the recorded cause of the latest run's failure or rework. Defaults to running workers you started.",
     "inputSchema": {
       "type": "object",
       "properties": {

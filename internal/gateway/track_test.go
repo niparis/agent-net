@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -81,10 +80,6 @@ func TestTrackRecordCountsStoppedApart(t *testing.T) {
 	if !strings.Contains(tr.Line(), "1 stopped") {
 		t.Errorf("line: %q", tr.Line())
 	}
-	subject, ok, err := s.TrackSubject(protocol.SubjectModel, "m1", 30*24*time.Hour)
-	if err != nil || !ok || subject.Stopped != 1 || subject.Failed != 1 {
-		t.Errorf("model subject: %+v %v %v", subject, ok, err)
-	}
 }
 
 func TestTrackRecordKeepsThirtyDays(t *testing.T) {
@@ -105,48 +100,6 @@ func TestTrackRecordKeepsThirtyDays(t *testing.T) {
 	}
 	if res.WorkerRuns != 1 {
 		t.Errorf("pruned %d runs, want 1", res.WorkerRuns)
-	}
-}
-
-func TestPlaybookNotes(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	if err := s.SetPlaybook("deepseek-v4.1-flash", "", "Ask for a checklist."); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetPlaybook("deepseek-v4.1-flash", "opencode", "Commit on the branch."); err != nil {
-		t.Fatal(err)
-	}
-	n, ok, err := s.PlaybookFor("deepseek-v4.1-flash", "opencode")
-	if err != nil || !ok || n.Note != "Commit on the branch." || n.Harness != "opencode" {
-		t.Fatalf("exact harness: %+v %v %v", n, ok, err)
-	}
-	n, ok, _ = s.PlaybookFor("deepseek-v4.1-flash", "pi")
-	if !ok || n.Note != "Ask for a checklist." || n.Harness != "" {
-		t.Errorf("fallback to the model-wide note: %+v %v", n, ok)
-	}
-	if _, ok, _ := s.PlaybookFor("unknown", ""); ok {
-		t.Error("an unknown model has a note")
-	}
-	// An empty note removes the entry. Removing the model-wide note leaves the
-	// harness note; removing that leaves nothing.
-	if err := s.SetPlaybook("deepseek-v4.1-flash", "", ""); err != nil {
-		t.Fatal(err)
-	}
-	if n, ok, _ := s.PlaybookFor("deepseek-v4.1-flash", "opencode"); !ok || n.Note != "Commit on the branch." {
-		t.Errorf("removing the model-wide note changed the harness note: %+v %v", n, ok)
-	}
-	if _, ok, _ := s.PlaybookFor("deepseek-v4.1-flash", "pi"); ok {
-		t.Error("the model-wide note was not removed")
-	}
-	if err := s.SetPlaybook("deepseek-v4.1-flash", "opencode", ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok, _ := s.PlaybookFor("deepseek-v4.1-flash", "opencode"); ok {
-		t.Error("the harness note was not removed")
-	}
-	if err := s.SetPlaybook("m", "", strings.Repeat("x", protocol.PlaybookNoteMaxBytes+1)); err == nil {
-		t.Error("an oversized note was accepted")
 	}
 }
 
@@ -271,46 +224,5 @@ func TestTrackAuthBlockedWithoutFailurePenalty(t *testing.T) {
 	failed, err := s.FailedModels("n", "opencode")
 	if err != nil || len(failed) != 0 {
 		t.Fatalf("penalty: %v %v", failed, err)
-	}
-}
-
-// Several struggling runs on one model send no message to anyone, even when
-// the agent-net repo has a lead. The signs stay on the run for the picker.
-func TestStruggledRunsSendNoMessage(t *testing.T) {
-	t.Parallel()
-	s, _, _, _, node := chiefRig(t)
-	leadSess, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "agent-net-lead", Name: "agent-net-lead"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{
-		`UPDATE sessions SET online=1, archived_at=0 WHERE id='` + leadSess + `'`,
-		`INSERT INTO agents(id,display_name,lead_session,created_at,updated_at) VALUES('a_agent_net_lead','agent-net-lead','` + leadSess + `',1,1)`,
-		`INSERT INTO repos(id,display_name,lead_agent_id,created_at,updated_at) VALUES('agent-net','agent-net','a_agent_net_lead',1,1)`,
-	} {
-		if _, err := s.db.Exec(q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	countMessages := func() int {
-		t.Helper()
-		var n int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM messages`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	before := countMessages()
-	const model = "opencode-go/deepseek-v4.1-flash"
-	for i := 0; i < 4; i++ {
-		err := s.RecordWorkerRun(protocol.WorkerRun{NodeID: "n1", SessionID: "s_struggle_" + strconv.Itoa(i),
-			Harness: "opencode", Model: model, Outcome: protocol.OutcomeComplete,
-			Struggle: &protocol.Struggle{Trace: "transcript", Failed: protocol.StruggleFailedThreshold}})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	if after := countMessages(); after != before {
-		t.Fatalf("%d messages were sent for struggling runs, want none", after-before)
 	}
 }

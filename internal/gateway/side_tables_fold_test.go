@@ -16,19 +16,18 @@ func mustExec(t *testing.T, s *Store, query string, args ...any) {
 }
 
 // The folded values are written on the revision row: a submit that carries a
-// diff stat, signals and a hand-back check stores each on the revision it
-// made, and a later revision keeps its own.
+// diff stat and a hand-back check stores each on the revision it made, and a
+// later revision keeps its own.
 func TestSubmitWritesRevisionValuesOnTheRevisionRow(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	q := r.workerSubmit("feat/columns", commitA)
 	q.DiffStat = " a.go | 1 +"
-	q.Signals = testSignals
 	q.HandbackCheck = &protocol.HandbackCheck{Status: protocol.HandbackCheckPassed}
 	id := r.submit(r.a, q).Change.Change.ID
-	q.HeadCommit, q.DiffStat, q.Signals, q.HandbackCheck = commitB, " b.go | 2 ++", nil, nil
+	q.HeadCommit, q.DiffStat, q.HandbackCheck = commitB, " b.go | 2 ++", nil
 	r.submit(r.a, q)
-	rows, err := r.s.db.Query(`SELECT number, diff_stat, signals<>'[]', handback_check<>'' FROM delivery_revisions WHERE change_id=? ORDER BY number`, id)
+	rows, err := r.s.db.Query(`SELECT number, diff_stat, handback_check<>'' FROM delivery_revisions WHERE change_id=? ORDER BY number`, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,13 +36,13 @@ func TestSubmitWritesRevisionValuesOnTheRevisionRow(t *testing.T) {
 	for rows.Next() {
 		var n int
 		var stat string
-		var hasSignals, hasCheck bool
-		if err := rows.Scan(&n, &stat, &hasSignals, &hasCheck); err != nil {
+		var hasCheck bool
+		if err := rows.Scan(&n, &stat, &hasCheck); err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, strings.Join([]string{stat, boolWord(hasSignals), boolWord(hasCheck)}, "/"))
+		got = append(got, strings.Join([]string{stat, boolWord(hasCheck)}, "/"))
 	}
-	if want := []string{" a.go | 1 +/yes/yes", " b.go | 2 ++/no/no"}; !reflect.DeepEqual(got, want) {
+	if want := []string{" a.go | 1 +/yes", " b.go | 2 ++/no"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("revision rows: %q, want %q", got, want)
 	}
 }

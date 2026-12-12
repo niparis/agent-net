@@ -67,7 +67,7 @@ func TestMachineGetUsageOfflineNote(t *testing.T) {
 		t.Fatalf("usage = %+v", out.Usage)
 	}
 	checkOutput(t, "agent_machine_get", out)
-	cat, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: "box", Include: []string{"playbook"}})
+	cat, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: "box", Include: []string{"track_record"}})
 	if err != nil || cat.Usage != nil {
 		t.Fatalf("category call: err=%v usage=%+v", err, cat.Usage)
 	}

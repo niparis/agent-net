@@ -1935,20 +1935,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return st.ResumeLoopOnOwnerWords(p)
 
-	case "rate.offer":
-		p, err := decode[protocol.RateOfferFrame](raw)
-		if err != nil || p.SessionID == "" {
-			return nil, reject("bad rate.offer")
-		}
-		owner, err := st.SessionNode(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		if owner != nc.id {
-			return nil, reject("session %q does not belong to this node", p.SessionID)
-		}
-		return st.OfferRate(p.SessionID)
-
 	case "rate.add":
 		p, err := decode[protocol.RateFrame](raw)
 		if err != nil || p.Rater == "" {
@@ -2095,38 +2081,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, err
 		}
 		return st.AddJudgment(q)
-	case "playbook.set":
-		p, err := decodeOperator[protocol.PlaybookSetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		model, harness, note, err := protocol.CleanPlaybook(p.Model, p.Harness, p.Note)
-		if err != nil {
-			return nil, reject("%v", err)
-		}
-		if err := st.SetPlaybookPin(model, harness, note, p.Pin); err != nil {
-			return nil, err
-		}
-		if note == "" {
-			return protocol.PlaybookGetResult{}, nil
-		}
-		kind := protocol.SubjectModel
-		if harness != "" {
-			kind = protocol.SubjectModelHarness
-		}
-		pinned := p.Pin != nil && *p.Pin
-		return protocol.PlaybookGetResult{Note: &protocol.PlaybookNote{SubjectKind: kind, Subject: model, Harness: harness,
-			Note: note, Source: protocol.PlaybookSourceOwner, Pinned: pinned}}, nil
-	case "playbook.get":
-		p, err := decodeOperator[protocol.PlaybookGetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		note, _, err := st.PlaybookFor(p.Model, p.Harness)
-		if err != nil {
-			return nil, err
-		}
-		return protocol.PlaybookGetResult{Note: note}, nil
 	case "charter.validate":
 		p, err := decodeOperator[protocol.CharterSetRequest](raw)
 		if err != nil {

@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS session_owner_stopped (harness TEXT NOT NULL, native_
 CREATE TABLE IF NOT EXISTS cleanup_worktrees (
  worker_id TEXT PRIMARY KEY, project TEXT NOT NULL, path TEXT NOT NULL,
  branch TEXT NOT NULL, ended_at INTEGER NOT NULL, harness TEXT NOT NULL DEFAULT '');
-CREATE TABLE IF NOT EXISTS worker_visual_reports (worker_id TEXT NOT NULL, generation INTEGER NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(worker_id,generation));
+DROP TABLE IF EXISTS worker_visual_reports;
 CREATE TABLE IF NOT EXISTS workers (
 	id TEXT PRIMARY KEY, harness TEXT NOT NULL, project TEXT NOT NULL, path TEXT NOT NULL,
 	model TEXT NOT NULL DEFAULT '', owner TEXT NOT NULL, owner_name TEXT NOT NULL DEFAULT '', native_id TEXT NOT NULL DEFAULT '',
@@ -226,7 +226,6 @@ CREATE TABLE IF NOT EXISTS workers (
 		{"change_id", `change_id TEXT NOT NULL DEFAULT ''`},
 		{"fixes", `fixes TEXT NOT NULL DEFAULT ''`},
 		{"run_evidence", `run_evidence TEXT NOT NULL DEFAULT 'null'`},
-		{"struggle", `struggle TEXT NOT NULL DEFAULT ''`},
 	} {
 		var has int
 		db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('workers') WHERE name = ?`, col.name).Scan(&has)

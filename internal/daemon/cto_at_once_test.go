@@ -538,25 +538,6 @@ func TestCTOOpOwnerValueTakesOwnerWords(t *testing.T) {
 	}
 }
 
-func TestCTOPlaybookInboxUndo(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{})
-	ctx := context.Background()
-	if err := n.d.registerCTOSession(ctx); err != nil {
-		t.Fatal(err)
-	}
-	cli := cliClient(t, n)
-	pinned := true
-	cli.mustCall(protocol.OpPlaybookSet, protocol.PlaybookSetRequest{Model: "fixture", Note: "previous note", Pin: &pinned})
-	if _, err := n.d.runCTOToolRaw(ctx, "settings_change", json.RawMessage(`{"area":"playbook","model":"fixture","note":"new note"}`)); err != nil {
-		t.Fatal(err)
-	}
-	note, ok, err := g.gw.Store().PlaybookFor("fixture", "")
-	if err != nil || !ok || note.Note != "new note" {
-		t.Fatalf("playbook not updated: %+v %v", note, err)
-	}
-}
-
 // ctoActionCoverage lists what the class table and the routes disagree on: a
 // routed action with no class, a class with no route, and a class that is not
 // read, minor or proposal. Both tables are the source, so a new action needs no

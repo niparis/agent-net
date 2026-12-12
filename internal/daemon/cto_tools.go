@@ -586,7 +586,7 @@ var ctoOwnerMethods = map[string]bool{
 	"sessions_archive": true, "session_trust": true, "folder_trust": true, "folder_mcp": true, "process_stop": true, "session_rename": true, "session_replace": true, "node_rename": true, "machine_remove": true, "machine_rotate": true, "project_display_set": true, "integrations_set": true,
 	"held_answer":  true,
 	"judgment_add": true,
-	"playbook_set": true, "cto_settings": true, "cto_send": true, "cto_new": true,
+	"cto_settings": true, "cto_send": true, "cto_new": true,
 }
 var ctoLocalMethods = map[string]bool{
 	"project_add": true, "project_remove": true,

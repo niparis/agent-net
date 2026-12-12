@@ -29,7 +29,6 @@ func TestRedesignedWorkerAndOwnerTools(t *testing.T) {
 	}{
 		{"agent_worker_start", "worker_start", map[string]any{"task": "do it", "title": "Parser fix", "not_family": []string{"openai"}, "fixes": "ch_shipped", "fixes_severity": 3}},
 		{"agent_worker_stop", "worker_stop", map[string]any{"worker": "s_w"}},
-		{"agent_worker_rate", "agent_rate", map[string]any{"worker": "s_w", "kind": "rating", "score": 4}},
 		{"agent_announce", "announce", map[string]any{"task": "working", "expertise": "Go"}},
 		{"agent_project_add", "project_add", map[string]any{"paths": []string{"/tmp/demo"}}},
 		{"agent_mcp_test", "mcp_test", map[string]any{"server": "demo"}},
@@ -70,10 +69,6 @@ func TestRedesignedWorkerAndOwnerTools(t *testing.T) {
 			if calls[first].params["session"] != "s_w" {
 				t.Errorf("worker_stop args: %#v", calls[first].params)
 			}
-		case "agent_worker_rate":
-			if calls[first].params["kind"] != "rating" || calls[first].params["score"] != float64(4) {
-				t.Errorf("rate args: %#v", calls[first].params)
-			}
 		}
 
 		entry := findCatalogTool(tc.name)
@@ -110,8 +105,6 @@ func TestRedesignedToolValidations(t *testing.T) {
 		args map[string]any
 	}{
 		{"agent_worker_start", map[string]any{"task": "x", "continue": "s"}},
-		{"agent_worker_rate", map[string]any{"worker": "s", "kind": "rating"}},
-		{"agent_worker_rate", map[string]any{"worker": "s", "kind": "defect_found_later", "note": "bug"}},
 	} {
 		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tc.name, Arguments: tc.args})
 		if err != nil || !res.IsError {
@@ -125,7 +118,7 @@ func TestWorkerRoleDoesNotSeeDelegationTools(t *testing.T) {
 	cs := connectServer(t, func(context.Context, string, any) (json.RawMessage, error) { return json.RawMessage(`{}`), nil })
 	listed, _ := cs.ListTools(context.Background(), nil)
 	for _, tool := range listed.Tools {
-		if tool.Name == "agent_worker_start" || tool.Name == "agent_worker_stop" || tool.Name == "agent_worker_rate" || tool.Name == "agent_owner_brief" || tool.Name == "agent_project_add" || tool.Name == "agent_announce" {
+		if tool.Name == "agent_worker_start" || tool.Name == "agent_worker_stop" || tool.Name == "agent_owner_brief" || tool.Name == "agent_project_add" || tool.Name == "agent_announce" {
 			t.Errorf("worker sees %s", tool.Name)
 		}
 	}
@@ -207,28 +200,4 @@ func findCatalogTool(name string) *toolcatalog.Tool {
 		}
 	}
 	return nil
-}
-
-func TestAgentWorkerRateLeavesOutTheAssessment(t *testing.T) {
-	worker := protocol.AgentView{
-		SessionID: "s_w1", Hostname: "research", Harness: "codex", Model: "gpt-6.1-sol:low",
-		Profile: protocol.Profile{Name: "worker-one"},
-		Worker: &protocol.WorkerInfo{ID: "w_1", Owner: "s_me", Project: "shop", Task: "do it", Title: "Skills",
-			StartedAt: 1700000000, DifficultyUsed: "normal", Assessment: &protocol.WorkerAssessment{Label: "normal", D: 2.7}},
-	}
-	list, _ := json.Marshal(protocol.AgentsResult{Agents: []protocol.AgentView{worker}})
-	cs := connect(t, func(_ context.Context, method string, _ any) (json.RawMessage, error) {
-		switch method {
-		case protocol.OpRate:
-			return json.RawMessage(`{"accepted":true,"worker":"s_w1","model":"gpt-6.1-sol:low","harness":"codex","difficulty":"normal"}`), nil
-		case "list":
-			return list, nil
-		}
-		return json.RawMessage(`{}`), nil
-	})
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "agent_worker_rate",
-		Arguments: map[string]any{"worker": "s_w1", "kind": "rating", "score": 4}})
-	if err != nil || res.IsError {
-		t.Fatalf("agent_worker_rate: %v %+v", err, res)
-	}
 }

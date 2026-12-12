@@ -15,6 +15,38 @@ func defectFrame(worker, rater, note string) protocol.RateFrame {
 	}
 }
 
+func ratingCaller(t *testing.T, s *Store, node, native, model string) string {
+	t.Helper()
+	id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: native, Name: native, Model: model, Status: "idle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// ratingWorker makes a worker session owned by caller, as a finished start
+// would leave it.
+func ratingWorker(t *testing.T, s *Store, node, caller, model, difficulty string) string {
+	t.Helper()
+	id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "opencode", NativeID: protocol.NewID("n"), Model: model,
+		Worker: &protocol.WorkerInfo{ID: protocol.NewID("w"), Owner: caller, Project: "shop",
+			DifficultyAsked: difficulty, DifficultyUsed: difficulty}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func ratingRun(t *testing.T, s *Store, node, caller, model, difficulty string) string {
+	t.Helper()
+	wid := ratingWorker(t, s, node, caller, model, difficulty)
+	if err := s.RecordWorkerRun(protocol.WorkerRun{NodeID: node, SessionID: wid, Harness: "opencode", Model: model,
+		Outcome: protocol.OutcomeComplete, EndedAt: s.now().Unix(), Caller: caller, Difficulty: difficulty}); err != nil {
+		t.Fatal(err)
+	}
+	return wid
+}
+
 // A defect reported after the hand-back is stored and counts as one fix on
 // the task, even though the caller sent the worker no follow-up.
 func TestDefectAfterHandbackCountsOneFix(t *testing.T) {
@@ -40,8 +72,7 @@ func TestDefectAfterHandbackCountsOneFix(t *testing.T) {
 	}
 }
 
-// Each report is one defect: a second one counts again and the rating stays
-// separate (a defect may follow a rating).
+// Each report is one defect: a second one counts again.
 func TestSecondDefectCountsAgain(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
@@ -49,9 +80,6 @@ func TestSecondDefectCountsAgain(t *testing.T) {
 	caller := ratingCaller(t, s, node, "caller", "claude-opus-5-5")
 	wid := ratingRun(t, s, node, caller, "p/m", "hard")
 
-	if _, err := s.AddRating(protocol.RateFrame{RateRequest: protocol.RateRequest{Worker: wid, Score: 4}, Rater: caller}); err != nil {
-		t.Fatal(err)
-	}
 	for i := 0; i < 2; i++ {
 		out, err := s.AddRating(defectFrame(wid, caller, "second look found another bug"))
 		if err != nil {

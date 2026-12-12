@@ -522,15 +522,6 @@ func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (pr
 			return protocol.ChangeSubmitResult{}, err
 		}
 	}
-	if len(q.Signals) > 0 {
-		signals, err := json.Marshal(q.Signals)
-		if err != nil {
-			return protocol.ChangeSubmitResult{}, err
-		}
-		if err := setRevisionColumn(tx, c, "signals", string(signals)); err != nil {
-			return protocol.ChangeSubmitResult{}, err
-		}
-	}
 	if q.HandbackCheck != nil {
 		check, err := json.Marshal(q.HandbackCheck)
 		if err != nil {
@@ -1063,11 +1054,6 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 		return protocol.ChangeView{}, err
 	}
 	v := protocol.ChangeView{Change: c, Steps: p.Status(c, evidence), Next: p.NextSteps(c, evidence)}
-	signals, err := changeSignals(s.db, c.ID, c.Revision)
-	if err != nil {
-		return protocol.ChangeView{}, err
-	}
-	v.Signals = signals
 	check, err := changeHandbackCheck(s.db, c.ID, c.Revision)
 	if err != nil {
 		return protocol.ChangeView{}, err
@@ -1300,8 +1286,8 @@ func writeChange(tx *sql.Tx, c protocol.Change, insert bool) error {
 	return err
 }
 
-// setRevisionColumn stores the diff stat, the signals or the hand-back check
-// of change c's current revision on its revision row. The row is written with
+// setRevisionColumn stores the diff stat or the hand-back check of change c's
+// current revision on its revision row. The row is written with
 // the revision, so a missing one is a broken store, not something to skip.
 func setRevisionColumn(tx *sql.Tx, c protocol.Change, column, value string) error {
 	res, err := tx.Exec(`UPDATE delivery_revisions SET `+column+`=? WHERE change_id=? AND number=?`, value, c.ID, c.Revision)
@@ -1429,27 +1415,6 @@ func insertEvidence(tx *sql.Tx, e protocol.Evidence) error {
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		e.ChangeID, e.Revision, e.Step, e.For, boolInt(e.AfterMerge), e.Result, e.Commit, string(fields), e.By, e.ReportedBy, e.ByModel, e.ByModelFamily, e.Note, e.At)
 	return err
-}
-
-// changeSignals reads the free quality signals stored with one revision. A
-// revision recorded before signals existed has none.
-func changeSignals(q deliveryQuerier, id string, revision int) ([]protocol.QualitySignal, error) {
-	var raw string
-	err := q.QueryRow(`SELECT signals FROM delivery_revisions WHERE change_id=? AND number=?`, id, revision).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(raw) == "" || raw == "[]" {
-		return nil, nil
-	}
-	var out []protocol.QualitySignal
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // changeHandbackCheck reads the pre-hand-back check stored with one revision.

@@ -82,7 +82,6 @@ var requestParams = []any{
 	NodeUpgrade{},
 	NodeName{},
 	NodeHarnesses{},
-	PlaybookGetRequest{},
 	MCPItemsChanged{},
 	DeliveryUpdate{},
 	SkillBundleRequest{},

@@ -65,7 +65,7 @@ The picker reads the machine, quota, past results and prices to choose a model, 
 14. `events` (writes): The audit log records 'worker.started' with project, harness, model and who started it.
 15. `delivery_changes` (writes): At a complete hand-back, the worker's branch is submitted as a change to deliver (a first revision row is saved with it).
 16. `messages` (writes): The hand-back notice is saved as a reply to the starter's task message, and the task is marked 'replied'. It is delivered to the starter like any message.
-17. `worker_runs` (writes): When the worker stops, its run is saved: model, outcome, seconds, files and lines changed, fixes, struggle counters, the tokens the worker used and their cost at API prices. This feeds the track record the picker reads next time. The run's tokens and its provider's windows at the end are added to its pick in `pick_quota`.
+17. `worker_runs` (writes): When the worker stops, its run is saved: model, outcome, seconds, files and lines changed, fixes, the tokens the worker used and their cost at API prices. This feeds the track record the picker reads next time. The run's tokens and its provider's windows at the end are added to its pick in `pick_quota`.
 
 ## Journey: A machine connects and reports health
 
@@ -376,7 +376,7 @@ Owner settings and their history.
 
 ## Learning
 
-Standing orders, notes and the playbook.
+Standing orders and notes.
 
 ### friction
 
@@ -385,14 +385,6 @@ Standing orders, notes and the playbook.
 - **Read by:** `gateway/friction.go`
 - **Shown in:** TUI, Quotas; tool `agent_friction_mark`; CTO op `friction_find`; CTO op `friction_mark`
 - **Kept:** Forever.
-
-### playbook
-
-- **Holds:** One note about a model or a harness, written by the owner or the CTO, shown to workers that start with that model. Older automatic notes kept only when pinned.
-- **Written by:** `gateway/track.go`
-- **Read by:** `gateway/track.go`
-- **Shown in:** tool `agent_machines_find`; tool `agent_worker_start`; CTO op `playbook_get`; CTO op `playbook_set`; TUI, Graph
-- **Kept:** Until the owner clears the note.
 
 ### standing_order_history
 
@@ -516,25 +508,17 @@ Worker runs, their quality and cost, and the data the picker reads.
 
 ### worker_defects
 
-- **Holds:** One row per defect found in a worker's result, from a rating or filed automatically (failed verify, failed test, fix of a shipped change), with severity, cause and the change it came from. Its blame says whether the worker or the brief the caller wrote caused it. A brief defect is charged to the caller and never reaches the picker. The run it names holds the model, harness and difficulty.
+- **Holds:** One row per defect found in a worker's result, filed by the owner or automatically (failed verify, failed test, fix of a shipped change), with severity, cause and the change it came from. Its blame says whether the worker or the brief the caller wrote caused it. A brief defect is charged to the caller and never reaches the picker. The run it names holds the model, harness and difficulty.
 - **Written by:** `gateway/defect_auto.go`, `gateway/ratings.go`
 - **Read by:** `gateway/defect_auto.go`, `gateway/picker.go`, `gateway/quality_families.go`, `gateway/ratings.go`, `gateway/scores_weekly.go`, `gateway/worker_log.go`
-- **Shown in:** tool `agent_worker_rate`; TUI, Quotas (Workers log, Quality · worker picker)
-- **Kept:** Forever.
-
-### worker_ratings
-
-- **Holds:** One row per rating a caller gave to a worker's result, with a score and note. The run it names holds the model, harness and difficulty.
-- **Written by:** `gateway/ratings.go`
-- **Read by:** `gateway/quality.go`, `gateway/quality_families.go`, `gateway/ratings.go`
-- **Shown in:** tool `agent_worker_rate`; TUI, Quotas (Quality · worker picker)
+- **Shown in:** tool `worker_defect`; TUI, Quotas (Workers log, Quality · worker picker)
 - **Kept:** Forever.
 
 ### worker_runs
 
-- **Holds:** One row per worker run: which machine, harness and model, how it ended, how long it ran, how much rework it needed and how hard it struggled. It also holds the tokens the run's session used by kind and their cost at API prices when the run was recorded, a visual proof report when the worker said it could not give one, and whether the caller was offered a rating (that offer is per session and sits on its first run).
-- **Written by:** `gateway/ratings.go`, `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/track.go`, `gateway/worker_cause.go`
-- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/intake_feeds.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/model_health.go`, `gateway/quota_burn.go`, `gateway/ratings.go`, `gateway/runs_snapshot.go` and others
+- **Holds:** One row per worker run: which machine, harness and model, how it ended, how long it ran and how much rework it needed. It also holds the tokens the run's session used by kind and their cost at API prices when the run was recorded.
+- **Written by:** `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/track.go`, `gateway/worker_cause.go`
+- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/intake_feeds.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/model_health.go`, `gateway/quota_burn.go`, `gateway/runs_snapshot.go` and others
 - **Shown in:** TUI, Quotas (Workers log); tool `agent_workers_find`
 - **Kept:** Forever by default; the gateway flag keep-worker-runs can prune runs older than a set time.
 

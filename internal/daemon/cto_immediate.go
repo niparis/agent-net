@@ -160,9 +160,8 @@ func (d *Daemon) executeImmediateCTOTool(ctx context.Context, name string, raw j
 	var previousProviders protocol.WorkerProviders
 	var previousIntegrations protocol.IntegrationsResult
 	var previousScores []protocol.ModelScore
-	var previousPlaybook protocol.PlaybookGetResult
 	var oldProfiles []protocol.WorkerProfile
-	var haveProviders, haveProfiles, haveIntegrations, haveScores, havePlaybook bool
+	var haveProviders, haveProfiles, haveIntegrations, haveScores bool
 	switch concrete {
 	case "protected_providers_set":
 		previousProtected, err = d.protectedProviders(ctx, nil)
@@ -176,16 +175,6 @@ func (d *Daemon) executeImmediateCTOTool(ctx context.Context, name string, raw j
 	case "integrations_set":
 		previousIntegrations, err = d.integrationsGet(ctx)
 		haveIntegrations = err == nil && previousIntegrations.Set
-	case "playbook_set":
-		var q protocol.PlaybookSetRequest
-		_ = json.Unmarshal(args, &q)
-		before, e := d.call(ctx, "playbook.get", protocol.PlaybookGetRequest{Model: q.Model, Harness: q.Harness})
-		if e == nil {
-			havePlaybook = json.Unmarshal(before, &previousPlaybook) == nil
-		}
-		if previousPlaybook.Note != nil && !strings.EqualFold(previousPlaybook.Note.Harness, q.Harness) {
-			previousPlaybook.Note = nil
-		}
 	case "worker_profile_add", "worker_profile_remove":
 		list, e := d.call(ctx, "worker.profile.list", protocol.WorkerProfileFrame{Requester: d.ownerSessionID()})
 		if e == nil {
@@ -468,26 +457,6 @@ func (d *Daemon) executeImmediateCTOTool(ctx context.Context, name string, raw j
 			after, _ := json.Marshal(next)
 			diff = fmt.Sprintf("%s -> %s", before, after)
 			options = []string{protocol.OpIntegrationsSet, string(before)}
-		}
-	case concrete == "playbook_set":
-		if havePlaybook {
-			var q protocol.PlaybookSetRequest
-			_ = json.Unmarshal(args, &q)
-			next, before := q.Note, ""
-			if old := previousPlaybook.Note; old == nil {
-				q.Note, q.Pin = "", nil
-			} else {
-				before = old.Note
-				q.Note = old.Note
-				pinned := old.Pinned
-				q.Pin = &pinned
-			}
-			text += " " + cleanLine(q.Model)
-			diff = before + " -> " + next
-			if previousPlaybook.Note == nil || previousPlaybook.Note.Source == protocol.PlaybookSourceOwner {
-				undo, _ := json.Marshal(q)
-				options = []string{protocol.OpPlaybookSet, string(undo)}
-			}
 		}
 	case concrete == "worker_profile_add" || concrete == "worker_profile_remove":
 		var q protocol.WorkerProfileRequest

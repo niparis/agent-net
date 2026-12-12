@@ -40,7 +40,7 @@ var parallelFrames = map[string]bool{
 	"query.usage": true, "query.counts": true, "query.machine_get": true,
 	"held.list":  true,
 	"hidden.get": true, "settings.snapshot": true, "node.settings.get": true,
-	"onboarding.get": true, "playbook.get": true,
+	"onboarding.get":   true,
 	"cto.graph_latest": true, "cto.graph_history": true,
 	"charter.history": true, "edge.history": true, "settings.history": true,
 	"change.list": true, "change.get": true,

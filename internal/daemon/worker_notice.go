@@ -36,7 +36,6 @@ func (d *Daemon) notice(w *worker, status, note string, st workerStats) protocol
 	cont, fix := w.continueCount, w.fixCount
 	auto := w.autoContinueCount
 	asked, used := w.difficultyAsked, w.difficultyUsed
-	struggle := w.runStruggle()
 	d.wmu.Unlock()
 	if model == "" {
 		model = st.Model
@@ -47,7 +46,7 @@ func (d *Daemon) notice(w *worker, status, note string, st workerStats) protocol
 	}
 	n := protocol.WorkerNotice{Status: status, Note: note, Session: sid, Harness: harness, Model: model, Project: project, Title: title, Permissions: permissions, OSSandbox: osSandbox,
 		Host: d.hostName(), RunTime: time.Since(started), Tokens: st.Tokens, Context: protocol.ContextText(st.ContextTokens, st.ContextLimit),
-		Cost: st.Cost, Worktree: wt, Branch: br, Continue: cont, Fix: fix, AutoContinue: auto, Difficulty: difficulty, Struggle: struggle}
+		Cost: st.Cost, Worktree: wt, Branch: br, Continue: cont, Fix: fix, AutoContinue: auto, Difficulty: difficulty}
 	n.APICost = d.apiCostText(harness, model, st.Usage)
 	d.wmu.Lock()
 	n.Evidence = w.evidence
@@ -66,29 +65,6 @@ func (d *Daemon) notice(w *worker, status, note string, st workerStats) protocol
 		n.Note = strings.TrimSpace(n.Note + " A git merge was in progress; the worktree was left as is.")
 	}
 	return n
-}
-
-// rateOffer asks the gateway whether the caller should be asked to rate this
-// worker. It is best effort: an old gateway, or one that is not reachable,
-// leaves the notice as it is.
-func (d *Daemon) rateOffer(ctx context.Context, w *worker) bool {
-	d.wmu.Lock()
-	sid := w.sessionID
-	d.wmu.Unlock()
-	if sid == "" {
-		return false
-	}
-	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	raw, err := d.call(cctx, "rate.offer", protocol.RateOfferFrame{SessionID: sid})
-	if err != nil {
-		return false
-	}
-	var out protocol.RateOfferResult
-	if json.Unmarshal(raw, &out) != nil {
-		return false
-	}
-	return out.Ask
 }
 
 // sendNotice sends the notice, with the report below it if there is one, to
@@ -110,9 +86,6 @@ func (d *Daemon) sendNoticeToKey(ctx context.Context, w *worker, n protocol.Work
 }
 
 func (d *Daemon) sendNoticeToKeyWithFiles(ctx context.Context, w *worker, n protocol.WorkerNotice, report, to, replyTo, noticeKey string, final bool, files *OutgoingFiles) (json.RawMessage, error) {
-	if final && d.rateOffer(ctx, w) {
-		n.RateAsk = true
-	}
 	report = trimWorkerReport(report)
 	body := protocol.FormatWorkerNoticeWithSettings(n, report, d.SettingsSnapshot()) + renamedFilesNote(files)
 	if strings.Contains(n.DeliveryError, handbackUncommittedPushProblem) {
@@ -375,18 +348,9 @@ func (d *Daemon) handbackFlow(ctx context.Context, w *worker, req protocol.Worke
 		d.Logf("worker.handback worker=%s session=%s status=%s complete=false auto_continue=1", w.id, sessionID, req.Status)
 		return &protocol.WorkerHandbackResult{Status: req.Status, Complete: false, AutoContinued: true, Note: handbackKeptRunningNote}, nil
 	}
-	// Keep the explicit inability report for every ended run, including blocked
-	// workers and workers without a delivery change. It survives daemon restarts.
-	d.wmu.Lock()
-	workerID, generation := w.id, w.runGeneration
-	d.wmu.Unlock()
-	if _, err := d.st.db.Exec(`INSERT INTO worker_visual_reports(worker_id,generation,reason) VALUES(?,?,?) ON CONFLICT(worker_id,generation) DO UPDATE SET reason=excluded.reason`, workerID, generation, req.ProofUnavailable); err != nil {
-		d.Logf("worker visual report: %v", err)
-	}
 	complete := req.Status == protocol.StatusDone && req.IsComplete()
 	// Read the run's own trace once, before the harness may be stopped, so
 	// the notice and the delivery record carry the same counts.
-	d.noteWorkerStruggle(ctx, w)
 	d.captureWorkerEvidence(w, &complete)
 	committedFrom := d.worktreeCommit(w)
 	committed := d.commitAtHandback(w, req)
@@ -767,7 +731,6 @@ func (d *Daemon) lostNotice(ctx context.Context, r workerRow) {
 		d.Logf("worker %s: lost notice state: %v", r.ID, err)
 	}
 	status, note := d.noticeFor(protocol.StopLost)
-	d.noteWorkerStruggle(ctx, w)
 	unlock := d.lockWorktree(w.worktree)
 	result := d.saveWorkerEndWIP(w, protocol.StopLost)
 	unlock()

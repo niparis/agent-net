@@ -155,6 +155,10 @@ var migrations = []string{
 DROP INDEX IF EXISTS nudge_repo_sessions_limited;
 DROP TABLE IF EXISTS nudge_fires;
 DROP TABLE IF EXISTS nudge_pauses`,
+	// 264: drops the playbook and the write-only worker ratings. Nothing reads
+	// them.
+	`DROP TABLE IF EXISTS playbook;
+DROP TABLE IF EXISTS worker_ratings`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The

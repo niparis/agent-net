@@ -123,9 +123,6 @@ func TestFrictionDoesNotChangePickerOrWorkerCounts(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	beforePicker := s.pickerTable()
-	if _, err := s.db.Exec(`INSERT INTO worker_ratings(session_id,caller,score,at) VALUES('s_rated','s_caller',5,?)`, s.now().Unix()); err != nil {
-		t.Fatal(err)
-	}
 	beforeScores, err := s.scores()
 	if err != nil {
 		t.Fatal(err)
