@@ -26,6 +26,11 @@ type ctoSource interface {
 	CTOGraphHistory(context.Context, int64) ([]protocol.CTOGraphChange, error)
 	CTOUndo(context.Context, int64) error
 }
+
+// ctoFallbackRead is how often a value with no topic of its own is read again.
+// The box waits this long rather than reading it every second.
+const ctoFallbackRead = 30 * time.Second
+
 type ctoWindowSource interface {
 	CTOGraphWindow(context.Context, bool) (protocol.CTOGraphWindow, error)
 }
@@ -47,8 +52,10 @@ type ctoState struct {
 	// "slow, retrying" and keeps what it shows. The next regular tick retries.
 	slow bool
 	// settingsLoaded and windowLoaded say the poll has read them for this box.
-	// They are read again after a write or a drive, not every second.
+	// No topic carries their changes, so they are read again on the fallback
+	// and right after this box writes one.
 	settingsLoaded, windowLoaded bool
+	settingsAt, windowAt         time.Time
 	enterNotice                  string
 	opencodeModel                string
 	claudeModel                  string
@@ -175,12 +182,14 @@ func (m Model) ctoPollCmd() tea.Cmd {
 	lastGraphID := c.lastGraphID
 	// An idle box reads only the timeline. The settings and the drive window
 	// change when the owner or the CTO acts, and the graph history moves with
-	// its topic, so none of the three is read every second.
-	readSettings := !c.settingsLoaded
-	readWindow := !c.windowLoaded
+	// its topic, so none of the three is read every second. With no topic to
+	// carry a change they are read again on the fallback.
+	now := m.now()
+	readSettings := !c.settingsLoaded || now.Sub(c.settingsAt) >= ctoFallbackRead
+	readWindow := !c.windowLoaded || now.Sub(c.windowAt) >= ctoFallbackRead
 	graphVersion, graphKnown := m.topicVersions[protocol.TopicGraph]
 	readHistory := !c.historyLoaded || (m.topicActive && graphKnown && graphVersion != c.historyVersion) ||
-		(!m.topicActive && !c.historyAt.IsZero() && m.now().Sub(c.historyAt) >= 30*time.Second)
+		(!m.topicActive && !c.historyAt.IsZero() && now.Sub(c.historyAt) >= ctoFallbackRead)
 	return func() tea.Msg {
 		// The reads do not depend on each other. They run together, each with its
 		// own deadline, so a slow one no longer delays the others.
@@ -498,6 +507,7 @@ func (m *Model) applyCTOPoll(r ctoPollMsg) {
 	events := mergeCTOEventPages(c.olderPages, r.events)
 	if r.readSettings {
 		c.settingsLoaded = true
+		c.settingsAt = m.now()
 		c.configuredModel = r.configuredModel
 		c.opencodeModel = r.opencodeModel
 		c.claudeModel = r.claudeModel
@@ -508,6 +518,7 @@ func (m *Model) applyCTOPoll(r ctoPollMsg) {
 	}
 	if r.readWindow {
 		c.windowLoaded = true
+		c.windowAt = m.now()
 		c.windowUntil = r.windowUntil
 	}
 	if r.readHistory {

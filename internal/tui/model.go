@@ -920,6 +920,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cto.err = sanitize(msg.err.Error())
 			} else {
 				m.cto.windowUntil = msg.window.Until
+				m.cto.windowLoaded = true
+				m.cto.windowAt = m.now()
 				m.cto.err = ""
 			}
 		}
@@ -970,6 +972,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.cto.model = "default"
 				}
 				m.cto.settingsLoaded = true
+				m.cto.settingsAt = m.now()
 			}
 		}
 		return m, nil

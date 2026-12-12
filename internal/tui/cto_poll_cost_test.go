@@ -14,6 +14,7 @@ import (
 type countingCTOSource struct {
 	*fakeCTOSource
 	settings, history, window, text int
+	windowValue                     protocol.CTOGraphWindow
 }
 
 func (f *countingCTOSource) CTOSettings(ctx context.Context) (protocol.CTOSettings, error) {
@@ -28,7 +29,7 @@ func (f *countingCTOSource) CTOGraphHistory(ctx context.Context, after int64) ([
 
 func (f *countingCTOSource) CTOGraphWindow(context.Context, bool) (protocol.CTOGraphWindow, error) {
 	f.window++
-	return protocol.CTOGraphWindow{}, nil
+	return f.windowValue, nil
 }
 
 func (f *countingCTOSource) SessionText(ctx context.Context, q protocol.TextQuery) (protocol.TextPage, error) {
@@ -117,4 +118,57 @@ func TestCTOSlowPollDoesNotRetryAtOnce(t *testing.T) {
 	if !m.cto.slow || m.cto.polling {
 		t.Fatalf("slow=%t polling=%t", m.cto.slow, m.cto.polling)
 	}
+}
+
+// A settings change made in another box carries no topic, so this box reads it
+// again on the fallback instead of waiting to be reopened.
+func TestCTOSettingsChangeElsewhereShowsWithinTheFallback(t *testing.T) {
+	m, src := openCountingCTO(t)
+	m = send(m, m.ctoPollCmd()())
+	src.fakeCTOSource.settings = protocol.CTOSettings{Harness: "opencode", Model: "fake/m2", OpenCodeModel: "fake/m2", Title: "Night shift"}
+	clock := t0.Add(ctoFallbackRead - time.Second)
+	m.now = func() time.Time { return clock }
+	m = send(m, m.ctoPollCmd()())
+	if m.cto.title == "Night shift" {
+		t.Fatal("the settings were read before the fallback was due")
+	}
+	clock = t0.Add(ctoFallbackRead)
+	m = send(m, m.ctoPollCmd()())
+	if got := m.cto.title; got != "Night shift" {
+		t.Fatalf("the settings change made elsewhere showed as %q after the fallback", got)
+	}
+}
+
+// The drive window opened from another box carries no topic either, so it
+// reaches this box on the same fallback.
+func TestCTOWindowOpenedElsewhereShowsWithinTheFallback(t *testing.T) {
+	m, src := openCountingCTO(t)
+	m = send(m, m.ctoPollCmd()())
+	until := t0.Add(time.Hour)
+	src.windowValue = protocol.CTOGraphWindow{Until: until}
+	clock := t0.Add(ctoFallbackRead)
+	m.now = func() time.Time { return clock }
+	m = send(m, m.ctoPollCmd()())
+	if !m.cto.windowUntil.Equal(until) {
+		t.Fatalf("the window opened elsewhere showed as %v after the fallback", m.cto.windowUntil)
+	}
+}
+
+// An idle CTO tab costs one timeline read a second and two reads of each
+// slow-changing value a minute.
+func TestCTOIdleTabCostPerMinute(t *testing.T) {
+	m, src := openCountingCTO(t)
+	clock := t0
+	m.now = func() time.Time { return clock }
+	m = send(m, m.ctoPollCmd()())
+	src.settings, src.history, src.window, src.text = 0, 0, 0, 0
+	for i := 0; i < 60; i++ {
+		clock = clock.Add(time.Second)
+		m = send(m, m.ctoPollCmd()())
+	}
+	s, h, w, x := src.calls()
+	if s != 2 || h != 2 || w != 2 || x != 60 {
+		t.Fatalf("idle tab per minute: settings=%d history=%d window=%d text=%d", s, h, w, x)
+	}
+	t.Logf("idle CTO tab calls per minute: settings=%d window=%d history=%d text=%d total=%d", s, w, h, x, s+w+h+x)
 }

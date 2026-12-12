@@ -51,6 +51,13 @@ func (c *workersViewCache) put(key string, e workersViewEntry) {
 		c.entries = map[string]workersViewEntry{}
 	}
 	c.entries[key] = e
+	// A session that has stopped polling must not hold a row for good. Entries
+	// past the topic lifetime are as old as a moved topic and are dropped.
+	for k, old := range c.entries {
+		if e.at.Sub(old.at) >= workersViewTopicCacheFor {
+			delete(c.entries, k)
+		}
+	}
 	c.mu.Unlock()
 }
 

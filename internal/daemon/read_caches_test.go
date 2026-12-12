@@ -198,3 +198,18 @@ func TestWorkersPanelCacheHasAFallbackLife(t *testing.T) {
 		t.Fatalf("an old answer was served: %d reads", *calls)
 	}
 }
+
+// A Claude session that polled once and stopped must not leave a row in the
+// cache for the life of the daemon.
+func TestWorkersPanelCacheDropsOldEntries(t *testing.T) {
+	c := &workersViewCache{}
+	now := time.Now()
+	c.put("gone", workersViewEntry{at: now.Add(-workersViewTopicCacheFor - time.Second)})
+	c.put("live", workersViewEntry{at: now})
+	if _, ok := c.get("gone"); ok {
+		t.Fatal("an entry past the topic lifetime stayed in the cache")
+	}
+	if _, ok := c.get("live"); !ok {
+		t.Fatal("the new entry was dropped")
+	}
+}
