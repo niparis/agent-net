@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -26,10 +27,11 @@ type wakeCall struct {
 }
 
 // wakeSession resumes an offline owner session so queued messages can be
-// delivered. Claude keeps its own rules (session_wake.go). Codex and OpenCode
-// are woken only when the gateway says the agent's autonomy is wake. Pi cannot
-// be woken: its rpc mode cannot open an existing session. A wake never starts
-// a new session, never opens a view or a herdr pane, and never touches workers.
+// delivered. Claude keeps its own rules (session_wake.go). Codex, OpenCode and
+// agy are woken only when the gateway says the agent's autonomy is wake. Pi
+// cannot be woken: its rpc mode cannot open an existing session. A wake never
+// starts a new session, never touches workers, and opens no view. Only agy gets
+// a pane (wakeAgy).
 //
 // A session runs one wake at a time. The gateway shows a woken session offline
 // until it registers, so a second wake in that window would start a second
@@ -81,7 +83,7 @@ func (d *Daemon) wakeSessionOnce(ctx context.Context, id, token string, autonomy
 	switch a.Harness {
 	case "claude":
 		return d.wakeClaude(ctx, id, token, autonomy)
-	case "codex", "opencode":
+	case "codex", "opencode", "agy":
 		if !autonomy {
 			return errors.New("this session is woken only when its agent's autonomy is wake")
 		}
@@ -90,8 +92,11 @@ func (d *Daemon) wakeSessionOnce(ctx context.Context, id, token string, autonomy
 		}
 		ctx, cancel := context.WithTimeout(ctx, 110*time.Second)
 		defer cancel()
-		if a.Harness == "codex" {
+		switch a.Harness {
+		case "codex":
 			return d.wakeCodex(ctx, a)
+		case "agy":
+			return d.wakeAgy(ctx, a)
 		}
 		return d.wakeOpenCode(ctx, a)
 	}
@@ -225,6 +230,25 @@ func (d *Daemon) wakeOpenCode(ctx context.Context, a protocol.AgentView) error {
 		}
 	}
 	return d.waitWokenSession(ctx, "opencode", a)
+}
+
+// wakeAgy resumes the conversation as a session resume does. agy has no server
+// or background mode, so it runs in a pane of agent-net's herdr, never the
+// owner's (decision 0154). An agy that already runs the conversation sends no
+// hook until its next prompt, so the gateway can show it offline: it is not
+// started a second time.
+func (d *Daemon) wakeAgy(ctx context.Context, a protocol.AgentView) error {
+	// The command line names the conversation. Its folder is not compared:
+	// reading it can time out on a loaded Mac, which would start a second copy.
+	if slices.ContainsFunc(processList(), func(pid int) bool {
+		return agyProcess(pid) && agyArgsConversation(processArgs(pid), a.NativeID)
+	}) {
+		return errors.New("an agy process already runs this conversation")
+	}
+	if _, err := d.launchOwnerAgy(d.resumeRecord(a), startFirstMessage{}, a.NativeID, "", "", false, d.agyTrusted(a.NativeID)); err != nil {
+		return err
+	}
+	return d.waitWokenSession(ctx, "agy", a)
 }
 
 // waitWokenSession waits until discovery has registered the resumed session

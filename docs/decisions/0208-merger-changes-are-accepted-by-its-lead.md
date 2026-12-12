@@ -22,11 +22,18 @@ the step owner is the merger's parent in the Sessions tree
 - Test, merge and release do not change.
 - A merger session is the registered merger of a project, or a session whose
   agent has the merger role.
-- With no live project lead, the merger may name a reviewer, as in 0155. It may
-  not name itself or a session of its own agent. So the step never waits for
-  nobody.
+- The merger names no reviewer for these steps, whether the lead is live or
+  not. It must not choose who judges the change it merges. The step waits for
+  the lead, and the lead is woken. A step stuck past `delivery.step_stuck`
+  follows the usual stuck path.
 - With no parent in the tree, or only the CTO, nobody holds the step. The stuck
-  notice goes to the merger.
+  notice goes to the chief of staff, or else the CTO, never to the merger. It
+  asks for a project lead.
+- Delivery steps also wake an offline Antigravity (agy) session, so a lead on
+  agy is woken too. agy has no server or background mode, so the wake opens a
+  pane in agent-net's herdr, never the owner's ([0154](0154-the-owners-herdr-is-read-only.md)).
+  It needs autonomy `wake` for a ready step, as Codex does. A stuck notice wakes
+  it under `wake_on_message`. A plain message does not wake it.
 
 There is no new role, setting or stored field. The gateway reads the parent from
 the tree each time it checks, and only when a merger's accept or review is open.

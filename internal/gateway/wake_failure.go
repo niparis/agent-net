@@ -20,9 +20,10 @@ const wakeFailedKeyPrefix = "wake-failed:"
 // workers) is woken by a message when wake_on_message is on (the default).
 // Autonomy wake still allows it for backward compatibility; loop ticks still
 // count; step messages keep their own rule. A role session (the chief or a
-// merger) is always allowed.
+// merger) is always allowed. agy passes here too, because wakeForMessage lets
+// only its step messages this far (stepWakeHarness).
 func (g *Gateway) wakeAllowed(a protocol.AgentView, autonomy bool) bool {
-	if !wakeHarness(a.Harness) || a.Worker != nil {
+	if !stepWakeHarness(a.Harness) || a.Worker != nil {
 		return false
 	}
 	if g.wakeOnMessage(a) || g.store.roleSession(a.SessionID) {
