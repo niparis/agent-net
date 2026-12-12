@@ -75,10 +75,10 @@ func TestConnectedAppGrantOnlyForBots(t *testing.T) {
 	m := newModel(120, 34)
 	m.src = f
 	m.mode = modeApps
-	m.apps.apps = []connectedApp{{ID: "p1", Name: "phone", Kind: "owner_app"}}
+	m.apps.apps = []connectedApp{{ID: "p1", Name: "legacy-app", Kind: "owner_app"}}
 	m, cmd := press(m, tea.KeyPressMsg{Text: "g", Code: 'g'})
 	if cmd != nil || m.apps.stage != "" || !strings.Contains(m.apps.err, "Only a bot") {
-		t.Fatalf("owner app: stage %q err %q", m.apps.stage, m.apps.err)
+		t.Fatalf("legacy app: stage %q err %q", m.apps.stage, m.apps.err)
 	}
 }
 

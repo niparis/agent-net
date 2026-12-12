@@ -259,7 +259,6 @@ These open over any tab. Each has its own keys.
 | g | grant |
 | enter | approve a pending app; on an app row, rename it (same as n) |
 | r | refuse |
-| left, right | change kind |
 | n | rename the selected app |
 
 ### Quality details

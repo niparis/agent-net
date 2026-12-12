@@ -102,11 +102,7 @@ func (g *Gateway) startPublicListener() error {
 	if err != nil {
 		return err
 	}
-	var phoneApp []http.Handler
-	if g.opts.PhoneApp != nil {
-		phoneApp = append(phoneApp, g.opts.PhoneApp)
-	}
-	srv := newAppsServer(g.AppsHandler(phoneApp...), appsReadTimeout)
+	srv := newAppsServer(g.AppsHandler(), appsReadTimeout)
 	g.publicServer = srv
 	g.publicAddr = ln.Addr().String()
 	go func() { _ = srv.Serve(ln) }()

@@ -118,30 +118,6 @@ func TestOnlyRealFailuresAreReported(t *testing.T) {
 	}
 }
 
-// The web console labels its reports so they are told apart from the TUI's.
-func TestPhoneClientReportsTheWebScreen(t *testing.T) {
-	fake, path := startFake(t, func(method string, _ json.RawMessage) (any, string) {
-		if method == "nodes" {
-			return nil, "boom"
-		}
-		return map[string]any{}, ""
-	})
-	c := NewPhone(path)
-	_, _ = c.Call(context.Background(), "nodes", nil)
-	waitFor(t, "report", func() bool {
-		fake.mu.Lock()
-		defer fake.mu.Unlock()
-		return fake.params[protocol.OpClientError] != nil
-	})
-	var got protocol.ClientError
-	fake.mu.Lock()
-	_ = json.Unmarshal(fake.params[protocol.OpClientError], &got)
-	fake.mu.Unlock()
-	if got.Screen != "web" {
-		t.Fatalf("screen = %q, want web", got.Screen)
-	}
-}
-
 // An answer that says the daemon or the gateway does not know the call is
 // version skew between an older peer and a newer client. It is not a slow or
 // failed request, so it is not reported: best-effort reads of a newer screen

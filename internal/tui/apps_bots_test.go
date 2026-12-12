@@ -44,7 +44,7 @@ func TestAppsPublicAndBotsScreens(t *testing.T) {
 			t.Fatal("bot last call missing")
 		}
 		m.mode = modeApps
-		m.apps.apps = []connectedApp{{ID: "app-test", Name: "weather-bot", Kind: "bot", ClientName: "Cursor", RedirectURIs: []string{"https://www.cursor.com/cb"}, CreatedAt: m.now()}, {ID: "phone", Name: "phone", Kind: "owner_app", ClientName: "Safari", CreatedAt: m.now()}}
+		m.apps.apps = []connectedApp{{ID: "app-test", Name: "weather-bot", Kind: "bot", ClientName: "Cursor", RedirectURIs: []string{"https://www.cursor.com/cb"}, CreatedAt: m.now()}}
 		golden(t, fmt.Sprintf("connected_apps_public_off_%d", w), m.testView())
 		m.apps.public.On = true
 		m.apps.public.URL = "https://host.example.ts.net:8443"
@@ -64,7 +64,7 @@ func TestBotColumnsAndPublicAddresses(t *testing.T) {
 	m.apps.public.On = true
 	m.apps.public.URL = "https://host.example.ts.net:8443"
 	line := strings.Join(m.appsView(120, 24), "\n")
-	if !strings.Contains(line, "phone https://host.example.ts.net:8443/   bots https://host.example.ts.net:8443/mcp") {
+	if !strings.Contains(line, "bots https://host.example.ts.net:8443/mcp") || strings.Contains(line, "phone") {
 		t.Fatal(line)
 	}
 }

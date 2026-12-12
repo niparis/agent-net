@@ -40,7 +40,7 @@ The CTO is an agent that runs the network for you. Press `c` and ask it in plain
 
 ## Connected apps
 
-Cloud agents (for example Grok Bot) and your phone can use agent-net through MCP over OAuth. The app shows a code; you approve it in the TUI (Settings, tab 5), as a **bot** that acts under its own name with a small set of tools, or as an **owner app** that acts as you. Internet access is off until you turn it on; with Tailscale, agent-net sets up the Funnel route for you, and `agent-net setup --gateway --apps-tailscale-name agent-net` gives it a Tailscale name of its own.
+Cloud agents (for example Grok Bot) can use agent-net through MCP over OAuth. The app shows a code; you approve it in the TUI (Settings, tab 5) as a **bot** that acts under its own name with a small set of tools. Internet access is off until you turn it on; with Tailscale, agent-net sets up the Funnel route for you, and `agent-net setup --gateway --apps-tailscale-name agent-net` gives it a Tailscale name of its own.
 
 <p align="center">
   <img alt="Connected apps: approve this app? Client Cursor, return host www.cursor.com, kind bot or owner app, name" src="img/tui/connected-apps.png" width="900">

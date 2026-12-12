@@ -1,12 +1,13 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy                                updated 14:05:00
 Connected apps
   Control internet access and the apps connected to your network.
-  Other services are served on this machine's Tailscale name (port 10000). They receive the phone's sign-in cookie.
-  Remove them or accept the risk.
-▸ Internet access: on   phone https://example.test:8443/   bots https://example.test:8443/mcp
+  Other services are served on this machine's Tailscale name (port 10000). They can take the public route. Remove them
+  or accept the risk.
+▸ Internet access: on   bots https://example.test:8443/mcp
   Add an app
   NAME              KIND       CLIENT          RETURN HOST           CONNECTED     LAST USED
-  phone             owner app  Safari          -                     Jan 01        never
+  trade             bot        Cursor          -                     Jan 01        never
+    can call: agent-net tools only
   helper            bot        Cursor          -                     Jan 01        never
     can call: agent-net tools only
 
@@ -24,7 +25,6 @@ Machines
 Time zone
   The clock every time on this screen uses, wherever you run it.
   Time zone: auto
-
 ╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │                                                                                                                      │
 │                                                                                                                      │

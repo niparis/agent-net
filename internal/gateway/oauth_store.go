@@ -38,8 +38,8 @@ type oauthClient struct {
 
 // OAuthPending is the information the owner can inspect before approval.
 type OAuthPending struct {
-	ID, UserCode, ClientID, ClientName, RedirectURI, RedirectHost, Resource, DefaultKind string
-	CreatedAt, ExpiresAt                                                                 time.Time
+	ID, UserCode, ClientID, ClientName, RedirectURI, RedirectHost, Resource string
+	CreatedAt, ExpiresAt                                                    time.Time
 }
 
 func oauthRandom(bytes int) (string, error) {
@@ -122,9 +122,9 @@ func (s *Store) registerOAuthClient(c oauthClient, now time.Time, source string)
 			return c, err
 		}
 	}
-	// The row is not an app yet: it has no name and a placeholder kind, which
-	// approval sets. Every reader of apps skips state 'registered'.
-	_, err = tx.Exec(`INSERT INTO apps (id,name,kind,client_id,client_name,redirect_uris,created_at,grants,grant_types,response_types,token_endpoint_auth_method,source,state) VALUES (?,'','owner_app',?,?,?,?,'[]',?,?,?,?,'registered')`, protocol.NewID("app"), c.ClientID, c.ClientName, string(uris), now.UnixNano(), string(grants), string(responses), c.TokenEndpointAuthMethod, source)
+	// The row is not an app yet: it has no name. Every reader of apps skips
+	// state 'registered'.
+	_, err = tx.Exec(`INSERT INTO apps (id,name,kind,client_id,client_name,redirect_uris,created_at,grants,grant_types,response_types,token_endpoint_auth_method,source,state) VALUES (?,'','bot',?,?,?,?,'[]',?,?,?,?,'registered')`, protocol.NewID("app"), c.ClientID, c.ClientName, string(uris), now.UnixNano(), string(grants), string(responses), c.TokenEndpointAuthMethod, source)
 	if err != nil {
 		return c, err
 	}
@@ -182,7 +182,7 @@ func (s *Store) newOAuthPending(clientID, redirect, challenge, state, resource, 
 		return p, err
 	}
 	p = oauthPendingRequest{ClientID: clientID, ClientName: client.ClientName, RedirectURI: redirect, Challenge: challenge, State: state, Resource: resource, Status: "pending", CreatedAt: now, ExpiresAt: now.Add(oauthPendingTTL)}
-	if err = oauthPendingQuota(tx, clientID, source, false); err != nil {
+	if err = oauthPendingQuota(tx, clientID, source); err != nil {
 		return p, err
 	}
 	p.ID, err = oauthRandom(16)
@@ -210,12 +210,10 @@ func (s *Store) newOAuthPending(clientID, redirect, challenge, state, resource, 
 }
 
 // oauthPendingQuota enforces the shared pending pool within the caller's transaction.
-func oauthPendingQuota(tx *sql.Tx, clientID, source string, phone bool) error {
+func oauthPendingQuota(tx *sql.Tx, clientID, source string) error {
 	var clientCount, sourceCount, count int
-	if !phone {
-		if err := tx.QueryRow(`SELECT count(*) FROM oauth_pending WHERE status='pending' AND client_id=?`, clientID).Scan(&clientCount); err != nil {
-			return err
-		}
+	if err := tx.QueryRow(`SELECT count(*) FROM oauth_pending WHERE status='pending' AND client_id=?`, clientID).Scan(&clientCount); err != nil {
+		return err
 	}
 	if err := tx.QueryRow(`SELECT count(*) FROM oauth_pending WHERE status='pending' AND source=?`, source).Scan(&sourceCount); err != nil {
 		return err
@@ -256,7 +254,7 @@ func (s *Store) PendingByUserCode(code, source string, now time.Time) (OAuthPend
 	}
 	normalized := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(code), "-", ""))
 	var created, expires int64
-	err = tx.QueryRow(`SELECT p.id,p.user_code,p.client_id,CASE WHEN p.client_id='phone' THEN p.state ELSE c.client_name END,p.redirect_uri,p.resource,p.created_at,p.expires_at FROM oauth_pending p LEFT JOIN apps c ON c.id=(SELECT id FROM apps WHERE client_id=p.client_id LIMIT 1) WHERE (p.client_id='phone' OR c.id IS NOT NULL) AND p.user_code=? AND p.status='pending' AND p.expires_at>?`, normalized, now.UnixNano()).Scan(&p.ID, &p.UserCode, &p.ClientID, &p.ClientName, &p.RedirectURI, &p.Resource, &created, &expires)
+	err = tx.QueryRow(`SELECT p.id,p.user_code,p.client_id,c.client_name,p.redirect_uri,p.resource,p.created_at,p.expires_at FROM oauth_pending p LEFT JOIN apps c ON c.id=(SELECT id FROM apps WHERE client_id=p.client_id LIMIT 1) WHERE c.id IS NOT NULL AND p.user_code=? AND p.status='pending' AND p.expires_at>?`, normalized, now.UnixNano()).Scan(&p.ID, &p.UserCode, &p.ClientID, &p.ClientName, &p.RedirectURI, &p.Resource, &created, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		if _, err = tx.Exec("INSERT INTO oauth_attempts (kind,source,at) VALUES ('code_miss',?,?)", source, now.UnixNano()); err != nil {
 			return p, err
@@ -276,37 +274,30 @@ func (s *Store) PendingByUserCode(code, source string, now time.Time) (OAuthPend
 	if err != nil {
 		return p, err
 	}
-	p.DefaultKind = "bot"
-	if p.ClientID == "phone" {
-		p.DefaultKind = "owner_app"
-	}
 	p.RedirectHost = u.Hostname()
 	p.CreatedAt = time.Unix(0, created)
 	p.ExpiresAt = time.Unix(0, expires)
 	return p, tx.Commit()
 }
 
-// ApprovePending atomically creates an app and approves a live request.
-func (s *Store) ApprovePending(id, kind, name string, now time.Time, ownerSession ...string) error {
-	if kind != "bot" && kind != "owner_app" {
-		return reject("invalid app kind %q", kind)
-	}
+// ApprovePending atomically creates a bot app and approves a live request.
+func (s *Store) ApprovePending(id, name string, now time.Time, ownerSession ...string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	var clientID, clientName, redirect string
-	err = tx.QueryRow(`SELECT p.client_id,CASE WHEN p.client_id='phone' THEN p.state ELSE c.client_name END,p.redirect_uri FROM oauth_pending p LEFT JOIN apps c ON c.id=(SELECT id FROM apps WHERE client_id=p.client_id LIMIT 1) WHERE (p.client_id='phone' OR c.id IS NOT NULL) AND p.id=? AND p.status='pending' AND p.expires_at>?`, id, now.UnixNano()).Scan(&clientID, &clientName, &redirect)
+	err = tx.QueryRow(`SELECT p.client_id,c.client_name,p.redirect_uri FROM oauth_pending p LEFT JOIN apps c ON c.id=(SELECT id FROM apps WHERE client_id=p.client_id LIMIT 1) WHERE c.id IS NOT NULL AND p.id=? AND p.status='pending' AND p.expires_at>?`, id, now.UnixNano()).Scan(&clientID, &clientName, &redirect)
 	if err != nil {
 		return err
 	}
 	// This is the same record as CreateApp, in the approval transaction so a
 	// failed or racing approval cannot leave an app without an approval. The new
-	// row copies the client columns of an existing row of the client (a phone
-	// pairing has none). A registered row is replaced by the app.
+	// row copies the client columns of the registered row of the client. A
+	// registered row is replaced by the app.
 	appID := protocol.NewID("app")
-	if _, err = tx.Exec(`INSERT INTO apps (id,name,kind,client_id,client_name,redirect_uris,created_at,grant_types,response_types,token_endpoint_auth_method,source) SELECT ?,?,?,?,?,COALESCE(c.redirect_uris,'[]'),?,COALESCE(c.grant_types,'[]'),COALESCE(c.response_types,'[]'),COALESCE(c.token_endpoint_auth_method,'none'),COALESCE(c.source,'') FROM (SELECT 1) LEFT JOIN apps c ON c.client_id=? LIMIT 1`, appID, name, kind, clientID, clientName, now.UnixNano(), clientID); err != nil {
+	if _, err = tx.Exec(`INSERT INTO apps (id,name,kind,client_id,client_name,redirect_uris,created_at,grant_types,response_types,token_endpoint_auth_method,source) SELECT ?,?,'bot',?,?,COALESCE(c.redirect_uris,'[]'),?,COALESCE(c.grant_types,'[]'),COALESCE(c.response_types,'[]'),COALESCE(c.token_endpoint_auth_method,'none'),COALESCE(c.source,'') FROM (SELECT 1) LEFT JOIN apps c ON c.client_id=? LIMIT 1`, appID, name, clientID, clientName, now.UnixNano(), clientID); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(`DELETE FROM apps WHERE client_id=? AND state='registered'`, clientID); err != nil {
@@ -320,7 +311,7 @@ func (s *Store) ApprovePending(id, kind, name string, now time.Time, ownerSessio
 		if err != nil {
 			return err
 		}
-		text := fmt.Sprintf("Connected: %s (%s, %s, %s). If this was not you, revoke it in Settings.", safeAppLog(name), kind, safeAppLog(clientName), safeAppLog(u.Hostname()))
+		text := fmt.Sprintf("Connected: %s (%s, %s). If this was not you, revoke it in Settings.", safeAppLog(name), safeAppLog(clientName), safeAppLog(u.Hostname()))
 		s.logf("apps.connected", "app", id, "text", text)
 	}
 	return tx.Commit()
@@ -361,9 +352,6 @@ func (s *Store) oauthStatus(id string, now time.Time) (string, string, error) {
 	}
 	if err != nil {
 		return "", "", err
-	}
-	if p.ClientID == "phone" {
-		return "expired", "", nil
 	}
 	if expires <= now.UnixNano() {
 		return "expired", "", nil

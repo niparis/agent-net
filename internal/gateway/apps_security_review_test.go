@@ -23,7 +23,7 @@ func TestOAuthNoApprovalReuseSecurity(t *testing.T) {
 	page := oauthAuthorize(h, client, nil)
 	_, id := oauthPage(t, page)
 	cookies := page.Result().Cookies()
-	if err := s.ApprovePending(id, "bot", "test", c.t); err != nil {
+	if err := s.ApprovePending(id, "test", c.t); err != nil {
 		t.Fatal(err)
 	}
 	var cookie *http.Cookie

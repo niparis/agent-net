@@ -15,21 +15,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/niparis/agent-net/internal/phone"
 	"github.com/niparis/agent-net/internal/protocol"
 )
-
-type e2ePhoneOperator struct{ cto chan protocol.CTOSendRequest }
-
-func (*e2ePhoneOperator) SendAsOwner(context.Context, string, string) (protocol.MessageSent, error) {
-	return protocol.MessageSent{}, nil
-}
-func (o *e2ePhoneOperator) Call(_ context.Context, method string, params any) (json.RawMessage, error) {
-	if method == protocol.OpCTOSend {
-		o.cto <- params.(protocol.CTOSendRequest)
-	}
-	return json.RawMessage(`{"items":[]}`), nil
-}
 
 type e2eTransport struct{ token string }
 
@@ -43,8 +30,7 @@ func (x e2eTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 func TestAppsEndToEnd(t *testing.T) {
 	runner := &publicRunner{}
-	phoneOperator := &e2ePhoneOperator{cto: make(chan protocol.CTOSendRequest, 1)}
-	g, err := New(Options{DataDir: seededDataDir(t), AppsListen: "127.0.0.1:0", FunnelRunner: runner, PhoneApp: phone.New(phoneOperator)})
+	g, err := New(Options{DataDir: seededDataDir(t), AppsListen: "127.0.0.1:0", FunnelRunner: runner})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +105,7 @@ func TestAppsEndToEnd(t *testing.T) {
 		t.Fatalf("authorize %d %s", resp.StatusCode, body)
 	}
 	ownerCall("apps.pending", map[string]string{"code": code[1]})
-	ownerCall("apps.approve", map[string]string{"app_id": id[1], "kind": "bot", "name": "grok"})
+	ownerCall("apps.approve", map[string]string{"app_id": id[1], "name": "grok"})
 	_, body = request("GET", "/oauth/authorize/status?id="+id[1], "", "", "", nil)
 	status := decode(body)
 	u, err := url.Parse(status["redirect"].(string))
@@ -211,8 +197,9 @@ func TestAppsEndToEnd(t *testing.T) {
 	}
 	tokenRequest := func(token string) int {
 		req, _ := http.NewRequest("POST", base+"/mcp", strings.NewReader(`{}`))
+		req.Host = "test.example.ts.net:8443"
 		req.Header.Set("Authorization", "Bearer "+token)
-		res, e := client.Do(req)
+		res, e := http.DefaultClient.Do(req)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -222,52 +209,11 @@ func TestAppsEndToEnd(t *testing.T) {
 	if got := tokenRequest(rotated); got != 401 {
 		t.Fatalf("replay access %d", got)
 	}
-	resp, body = request("GET", "/", "", "", "", nil)
-	pc := phoneCodeRE.FindStringSubmatch(body)
-	pi := phoneIDRE.FindStringSubmatch(body)
-	if resp.StatusCode != 200 || len(pc) != 2 || len(pi) != 2 {
-		t.Fatalf("phone page %d %s", resp.StatusCode, body)
-	}
-	ownerCall("apps.pending", map[string]string{"code": pc[1]})
-	ownerCall("apps.approve", map[string]string{"app_id": pi[1], "kind": "owner_app", "name": "phone"})
-	resp, body = request("GET", "/phone/status?id="+pi[1], "", "", "", nil)
-	cookies := resp.Cookies()
-	if len(cookies) != 1 {
-		t.Fatalf("phone poll %d %s", resp.StatusCode, body)
-	}
-	cookie := cookies[0]
-	resp, body = request("GET", "/", "", "", "", cookie)
-	if resp.StatusCode != 200 || !strings.Contains(body, "<!doctype html>") {
-		t.Fatalf("phone home %d %s", resp.StatusCode, body)
-	}
-	resp, _ = request("POST", "/action", "kind=cto_send&text=hello+from+the+phone", "application/x-www-form-urlencoded", "https://test.example.ts.net:8443", cookie)
-	if resp.StatusCode != 303 {
-		t.Fatalf("phone action %d", resp.StatusCode)
-	}
-	select {
-	case sent := <-phoneOperator.cto:
-		if sent.Text != "hello from the phone" {
-			t.Fatal(sent)
-		}
-	default:
-		t.Fatal("phone action not delivered")
-	}
-	resp, _ = request("POST", "/action", "", "", "https://evil.example", cookie)
-	if resp.StatusCode != 403 && resp.StatusCode != 421 {
-		t.Fatalf("wrong origin %d", resp.StatusCode)
-	}
 	apps, err := g.store.ListApps()
-	if err != nil || len(apps) != 2 {
+	if err != nil || len(apps) != 1 || apps[0].Kind != "bot" {
 		t.Fatalf("apps %v %v", apps, err)
 	}
-	var botID, phoneID string
-	for _, a := range apps {
-		if a.Kind == "bot" {
-			botID = a.ID
-		} else {
-			phoneID = a.ID
-		}
-	}
+	botID := apps[0].ID
 	// The refresh replay invalidated the OAuth family; use a fresh token to
 	// independently exercise immediate app revocation.
 	fresh, err := g.store.IssueToken(botID, "access", time.Hour)
@@ -287,30 +233,28 @@ func TestAppsEndToEnd(t *testing.T) {
 		t.Fatal("MCP session was not live before revoke")
 	}
 	publicCall(t, g, "apps.revoke", map[string]string{"app_id": botID})
-	if got := tokenRequest(fresh); got != 401 {
-		t.Fatalf("revoked access %d", got)
-	}
 	pool.mu.Lock()
 	after := len(pool.live())
 	pool.mu.Unlock()
 	if after != 0 {
 		t.Fatalf("MCP session still live after revoke: %d", after)
 	}
-	publicCall(t, g, "apps.revoke", map[string]string{"app_id": phoneID})
 	if s := publicCall(t, g, "apps.public.status", nil); s["on"] != false {
 		t.Fatalf("public remains on: %v", s)
 	}
 	if !strings.Contains(strings.Join(runner.calls, "\n"), "funnel --https=8443 off") {
 		t.Fatal(runner.calls)
 	}
-	// The last revoke closed the listener. Restart it locally to check the
-	// cookie without turning the public switch back on.
+	// The last revoke closed the listener. A local listener now refuses the
+	// revoked token and serves only the OAuth and MCP routes.
 	if err := g.startPublicListener(); err != nil {
 		t.Fatal(err)
 	}
 	base = "http://" + g.publicAddr
-	resp, body = request("GET", "/", "", "", "", cookie)
-	if resp.StatusCode != 200 || !phoneCodeRE.MatchString(body) {
-		t.Fatalf("revoked phone %d %s", resp.StatusCode, body)
+	if got := tokenRequest(fresh); got != 401 {
+		t.Fatalf("revoked access %d", got)
+	}
+	if resp, body = request("GET", "/", "", "", "", nil); resp.StatusCode != 404 {
+		t.Fatalf("console home %d %s", resp.StatusCode, body)
 	}
 }

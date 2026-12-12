@@ -281,7 +281,7 @@ conversation. The CTO is a network session, not a worker.
 Once registered, the CTO is reachable while its host daemon is connected, even
 when no runtime is running. Its directory entry says `online: true`, with
 `status: dormant` and `availability: wakes on message` while asleep. A message
-from the owner, a peer, a bot or the phone starts the selected harness and is
+from the owner, a peer or a bot starts the selected harness and is
 delivered to its saved conversation. Messages sent while the daemon is offline
 wait in the normal gateway queue. After a restart or upgrade, the host sync
 restores the same network identity without moving it to another machine. A
@@ -561,9 +561,8 @@ Each mutation has a CTO audit line.
 Grants, names and the public switch include undo using their previous values,
 including when the requested value was already set. An optional `reason` is
 included in the notice. Ordinary agent and worker tools cannot run these actions.
-OAuth consent and phone pairing use `mcp_change` with
-`{"action":"app_ask","code":"1234","kind":"bot","name":"Example"}`.
-For a phone, omit `kind` to retain its owner-app pairing kind. Pending consents
+OAuth consent uses `mcp_change` with
+`{"action":"app_ask","code":"1234","name":"Example"}`. Pending consents
 are listed and decided in TUI Settings (`apps.pending`, `apps.approve`,
 `apps.refuse`), or approved directly by `app_ask` when called with verified
 `owner_words` (browser sign-in stays the owner's step). The CTO cannot call
@@ -943,105 +942,11 @@ The owner's notes about models are behind the owner gate: only the owner's comma
 
 The model is required, and the note is at most 1024 bytes after cleaning (control characters other than newline and tab are removed). Gateway frames use `playbook.set`, `playbook.get` and `learn.add`. The CLI is `agent-net playbook set|get|pin|unpin`.
 
-## Phone app
-
-The web console is the owner's browser and phone interface. It uses the
-connected apps listener and the gateway host's daemon ([decision
-0122](decisions/0122-web-console.md)). The gateway and daemon must run under the
-same user. The console uses the daemon's socket and the same operator calls as
-the TUI. Actions run as the owner.
-
-The console has four screens: Sessions (`/sessions`, `1`), Graph (`/graph`, `2`),
-Changes (`/changes`, `3`) and Messages (`/messages`, `4`).
-On a desk they sit in a left rail. Under 760px
-wide they sit in a bottom bar. The top bar has the title, a live dot and the CTO
-button, which opens the owner's conversation with the CTO (key `c`). The panel
-is a third column at 1180px and wider, an overlay below that, and a full-height
-sheet on a phone. It stays open across screen changes, remembered in
-`localStorage` and in a cookie of the same name.
-
-- **Sessions** shows the machines (online, version, cpu, memory) and the
-  sessions grouped by needs you, working, idle and offline. The detail panel
-  shows the task, machine, project, model, place, charter purpose and recent
-  conversations. It is read only. A session is opened from the TUI.
-- **Graph** (`/graph?s=<node>`) draws the same read as the TUI Graph tab
-  (`graph_view` with places and teams) as a server-rendered SVG. Team boxes
-  carry the team name, its lead and the team mode. The owner, the CTO and the
-  chief of staff sit above them, and records with no team sit in an "answers
-  to you" box. Each node shows needs you, busy, idle or offline. Depends edges
-  are solid; conversations whose newest message is in the last hour are dashed.
-  A click selects a node in the address and fills the detail card with the
-  name, harness and model, place (team, lead, mode), machine, step owners and
-  charter purpose. The graph scrolls sideways inside its own box on a phone.
-  It has no edit action: places and charters are edited in the TUI.
-- **Changes** (`/changes?f=open|mine|all&s=<change>`) lists the delivery changes,
-  read with `changes_owner_find`. Each row has the
-  title, the id, the revision, the risk, the step strip, a status line and the
-  age. The filters are open (open and merged changes), mine to do (the change
-  needs the owner: a step that needs the owner, or a step the owner owns) and
-  all (also done and stopped changes, 50 of each). The detail panel shows the
-  id, revision, risk, author and its model, caller, branch and head, and each
-  step with its state, owner, who reported it and the evidence note. It has no
-  button: a step is claimed, reported and approved from the TUI or by the
-  agents.
-- **Messages** (`/messages?s=<conversation>`) lists the newest 50 stored
-  conversations (`conversations`) with the two sides, the last line or worker
-  task, the age, the message count and a CTO chip. The thread reads the stored
-  messages (`conversation_messages`, up to 200, oldest first). Worker notices
-  and system lines are dimmed. The composer sends the owner's words to a
-  session of that conversation with the same owner send as the TUI, so the
-  message arrives marked as the owner, with the conversation id, so it stays in
-  that thread. A worker row groups several conversations, so a reply there goes
-  to the newest one that has the chosen session as a side.
-- **CTO** (the side panel, key `c`) reads `cto_settings` for the title, harness
-  and model, and `cto_events` for the same timeline as the TUI CTO pane. The
-  header shows the title from the
-  setting and the harness and model. Owner lines say "you"; CTO lines are
-  styled as the CTO and harness actions are dimmed. The model's text is text:
-  it is escaped, markdown is not rendered, and its line breaks stay. An Older
-  messages link reads the page before the current offset, and Latest returns to
-  the newest page. The composer sends with `cto_send`, the call the TUI makes,
-  so the words arrive from the owner in person and the daemon starts or wakes
-  the CTO harness when it is not running. The panel cannot start a worker or change a charter or setting; the
-  CTO itself may do those when the owner asks it in the chat.
-- The console is read and answer only. Its one write route is `POST /action`
-  with the kinds `held`, `outcome`, `inbox`, `mark`, `send`, `reply`,
-  and `cto_send`. A `reply` takes the conversation id (`id`), the
-  recipient session (`to`) and the text (`action`); the recipient must be a
-  side of that conversation, and the text is at most 64 KiB. A `cto_send`
-  takes the owner's words in `text`. There is no route that starts or stops sessions or workers, that
-  claims, reports or approves a step, or that changes charters, teams, edges or
-  settings.
-- `GET /events?screen=<screen>[&s=<row>][&f=<filter>]` is a server-sent event
-  stream that sends the screen again when it changes. It reads only what that
-  screen shows: the Graph screen reads the graph, the chief status and the
-  conversations of the last hour. `GET /events?section=cto&screen=<screen>&h=<offset>`
-  is the CTO panel's own section: it sends the panel body as `event: cto` to its
-  own id and reads only the CTO timeline, so the screen and the
-  panel update independently. An update is skipped while the owner is typing.
-- The pages load nothing from outside the gateway.
-
-For a manually configured gateway, pass `--apps-listen 127.0.0.1:7422` and
-`--apps-public-url https://apps.example.test` to `agent-net gateway`. Point a
-trusted HTTPS tunnel at that loopback listener and use its actual public URL in
-the flag. The listen flag sets only the address. Turn on Connected apps in the
-TUI to start it; a saved off setting stays off across restarts. Open that URL on
-the phone. In the TUI, press `S`, choose Connected
-apps, press `a`, and enter the code on the phone. Check the client name and
-approve the owner app. In Safari, use Share, then Add to Home Screen. Revoke a
-device in Connected apps to sign it out. A paired device expires 90 days after
-issue or renewal; use with less than 30 days left renews it. See the [phone
-security boundary](security.md#phone-owner-identity).
-
-The old `agent-net phone owner` command and `--phone-listen` flag are removed.
-Remove the flag from any manually edited service command. The console refreshes
-its open screen while it is open. It does not send push notifications.
-
 ## Ports
 
 | Port | Used by |
 |---|---|
-| TCP 7422 | Connected apps listener, bound only to 127.0.0.1 (`--apps-listen` changes the address). It serves the web console (the phone app) at `/` and the bot MCP endpoint at `/mcp`. |
+| TCP 7422 | Connected apps listener, bound only to 127.0.0.1 (`--apps-listen` changes the address). It serves the bot MCP endpoint at `/mcp` and the OAuth endpoints under `/oauth/`. |
 | TCP 7420 | The gateway. HTTPS and WebSocket, on `0.0.0.0` by default. Every daemon connects to it. Open it to your other machines and to nothing else. If reachable on a public routable address, the gateway logs a warning and surfaces it in `agent-net nodes` and the TUI status line. Enrollment (`/v1/enroll`) is rate limited to 10 attempts per 10 minutes per IP and 60 per 10 minutes globally (answers 429). |
 
 The daemon and the agents talk over Unix sockets, not network ports.
@@ -1524,8 +1429,8 @@ The daemon owns one more value in the same file: it writes `DISABLE_AUTOUPDATER=
 | Command | Flag | Default |
 |---|---|---|
 | `gateway` | `--listen ADDR` | `0.0.0.0:7420`. If reachable on a public routable address, the gateway logs a warning at start and hourly, and surfaces it in `agent-net nodes` and the TUI status line. |
-| | `--apps-listen ADDR` | Override the managed connected apps listener address, normally `127.0.0.1:7422`. Binds to loopback only. It serves the web console (the phone app) at `/` and the bot MCP endpoint at `/mcp`. |
-| | `--apps-public-url URL` | empty. Public HTTPS base URL of the apps listener, used for authorization discovery and phone action origin checks. Normally set by the "Reachable from the internet" switch. |
+| | `--apps-listen ADDR` | Override the managed connected apps listener address, normally `127.0.0.1:7422`. Binds to loopback only. It serves the bot MCP endpoint at `/mcp` and the OAuth endpoints under `/oauth/`. |
+| | `--apps-public-url URL` | empty. Public HTTPS base URL of the apps listener, used for authorization discovery. Normally set by the "Reachable from the internet" switch. |
 | | `--data DIR` | `~/.local/state/agent-net/gateway` |
 | | `--dist DIR` | `~/.local/share/agent-net/dist` |
 | | `--san LIST` | none. Extra host names or IPs for the TLS certificate, comma separated. |
@@ -1698,7 +1603,7 @@ and harness inventory; `reported_at` identifies the latest sample. Offline
 uptime is as of that sample.
 Without a category, `agent_machine_get` also returns `usage`: what the machine is doing now, so nobody has to run `top`. It has `status` (`ok`, `offline` or `unavailable`) and a `note` when it is not `ok`. With `ok` it has `cores`, `load` (1, 5 and 15 minutes), `cpu_pct` (share of all cores in use), `cpu_split` (`user`, `sys`, `nice`, `idle`, `iowait`, `steal` in percent; Linux only), `mem_used` and `mem_total`, `swap_used` and `swap_total` (bytes), `age_s` (age of the reading) and `top`: the 10 processes that used the most CPU over the last sample interval, busiest first. Each `top` row has `pid`, `ppid`, `cpu` (percent of one core, so 300 is three cores), `rss` (bytes), `elapsed_s` (run time), `cmd` (the command line, secrets masked, cut to 120 characters) and the owner: `owner_kind` (`session`, `worker`, `daemon`, `gateway`, `mcp` or `other`), `owner` (the session or worker name, `agent-net daemon`, `agent-net gateway`, `mcp server <name>` or `other`) and `owner_id` (the session ID or the worker ID). The owner is the nearest known ancestor: a process under a worker's process tree belongs to that worker, even though the daemon started the worker. Sessions that share one process (OpenCode) show one shared owner. `owner_rule` says which fact gave the owner: `daemon pid`, `registered session pid`, `registered worker pid`, `mcp server process group`, `Claude roster pid` (a pid in Claude's session roster), `cwd in worker worktree` (the process's working directory is inside the folder of a worker's git worktree, which is how a `claude bg-spare` process shows its worker), `command line agent-net gateway`, or `descendant of <rule>` for a process below one of these. A name alone never names an owner. The working directory is read with `/proc` on Linux and one `lsof` call on macOS. `usage` also has `claude_roster`: the state of Claude Code's session roster (`state` is `fresh`, `stale`, `unverified` or `missing`, with a `note` that says why), `updated_at` and `age_s` (when the file was last written; a roster whose supervisor is alive stays fresh at any age, because the file only changes when sessions change), `supervisor_pid` and `sessions`. While the roster is not fresh, agent-net cannot tell which Claude processes are live, so `process_stop` refuses every Claude background process. The `processes` category carries the same `owner_rule` on each row and the same `claude_roster` on the page. A machine that is offline gives `status: offline`; a daemon that cannot answer gives `status: unavailable`; the rest of the call still works. The category calls (`include`) do not carry `usage`.
 
-Without a category, `agent_machine_get` also returns `requests`: the gateway's own request counters (the same on every machine's call), kept in memory only. They show where the gateway's work comes from, for example how much is the TUI's one-second polling. The daemon puts a short `via` label on every frame it sends: `tui`, `cli`, `mcp` (an agent session's tools), `worker`, `cto`, `daemon` (its own loops), `phone` or `app`. A frame with no label counts as `unknown`. The label is only for counting, never for a decision. `requests` has `started_at`, `since_start` and `last_10_min` (ten buckets of one minute). Each window has `seconds`, `calls`, `total_ms`, `bytes`, `by_origin` (calls, total_ms and bytes per origin) and `top`: the 30 (method, origin) pairs with the most total handling time, each with `calls`, `total_ms`, `max_ms` and `bytes` (the size of the responses). More than 1000 pairs are counted as method `other`. There is no setting and no limit: a record is a few atomic adds and costs about 40 ns. `requests` also has `client_errors` once a TUI or web console request has failed: the failures the clients reported (`event=client_error` in the daemon log), counted per (method, origin) pair, with `since_start` and `last_10_min` lists, the most errors first. Each row has `method`, `origin` (`tui` or `phone` for the web console), `errors`, `timeouts` (the errors that ended by their deadline), `total_ms` and `max_ms` (the time the client waited). It is absent until one is reported.
+Without a category, `agent_machine_get` also returns `requests`: the gateway's own request counters (the same on every machine's call), kept in memory only. They show where the gateway's work comes from, for example how much is the TUI's one-second polling. The daemon puts a short `via` label on every frame it sends: `tui`, `cli`, `mcp` (an agent session's tools), `worker`, `cto`, `daemon` (its own loops) or `app`. A frame with no label counts as `unknown`. The label is only for counting, never for a decision. `requests` has `started_at`, `since_start` and `last_10_min` (ten buckets of one minute). Each window has `seconds`, `calls`, `total_ms`, `bytes`, `by_origin` (calls, total_ms and bytes per origin) and `top`: the 30 (method, origin) pairs with the most total handling time, each with `calls`, `total_ms`, `max_ms` and `bytes` (the size of the responses). More than 1000 pairs are counted as method `other`. There is no setting and no limit: a record is a few atomic adds and costs about 40 ns. `requests` also has `client_errors` once a TUI or web console request has failed: the failures the clients reported (`event=client_error` in the daemon log), counted per (method, origin) pair, with `since_start` and `last_10_min` lists, the most errors first. Each row has `method`, `origin` (`tui` or `cli`), `errors`, `timeouts` (the errors that ended by their deadline), `total_ms` and `max_ms` (the time the client waited). It is absent until one is reported.
 
 The gateway asks the machine's daemon for each call (`node.machine_usage`). The daemon uses the readings its sampler already holds (every 5 seconds, see "CPU and memory" below) and starts no new loop. If the newest reading is more than 10 seconds old, it takes one reading first. The command lines are read only for the 10 listed processes.
 
@@ -2171,7 +2076,7 @@ gpt-6-luna · codex: 3 runs: 2 complete, 1 stopped (median 6 min) · resumes
 
 The owner can write a **playbook note** about a model (and optionally one harness) with `agent-net playbook set`, or the operator methods `playbook_set` and `playbook_get` (owner gate only; the CTO will use the same methods later). The note appears in the `playbooks` list of the start result and in `agent_machines_find`. The note reaches a worker only at the moment of choice: the start result and `agent_machines_find`, never the context of every turn. The gateway stores notes in `playbook`, one row per subject and harness, at most 1 KiB for an owner note.
 
-**The operator interface.** The daemon's local socket serves these methods to the command line and the TUI, and the phone app will use the same ones: `info`, `nodes`, `list`, `projects`, `events`, `conversations`, `conversation_messages`, `message_status`, `workers` (reads) and `owner_send`, `worker_start`, `worker_stop` (actions). The owner-only methods include `conversations`, `conversation_messages`, `playbook_get`, `playbook_set`, `changes_owner_find` and `changes_owner_report` (see [the playbook](#the-playbook-and-the-track-record) and [change reconciliation](#change-reconciliation)). The types are in `internal/protocol/operator.go`; `worker_handback` is the worker's own call. Agent connections may use `worker_start`, `worker_stop`, `worker_handback`, `agent_worker_rate` and `workers`. `owner_send` is for the command line only; `agent_worker_rate` are for agent sessions only. `worker_defect` is the owner's own call for a defect found later, used by the Messages tab key; it takes a worker, a severity from 1 to 4 and a one-line note, and files the same `defect_found_later` report as `agent_worker_rate`.
+**The operator interface.** The daemon's local socket serves these methods to the command line and the TUI: `info`, `nodes`, `list`, `projects`, `events`, `conversations`, `conversation_messages`, `message_status`, `workers` (reads) and `owner_send`, `worker_start`, `worker_stop` (actions). The owner-only methods include `conversations`, `conversation_messages`, `playbook_get`, `playbook_set`, `changes_owner_find` and `changes_owner_report` (see [the playbook](#the-playbook-and-the-track-record) and [change reconciliation](#change-reconciliation)). The types are in `internal/protocol/operator.go`; `worker_handback` is the worker's own call. Agent connections may use `worker_start`, `worker_stop`, `worker_handback`, `agent_worker_rate` and `workers`. `owner_send` is for the command line only; `agent_worker_rate` are for agent sessions only. `worker_defect` is the owner's own call for a defect found later, used by the Messages tab key; it takes a worker, a severity from 1 to 4 and a one-line note, and files the same `defect_found_later` report as `agent_worker_rate`.
 
 ### Pick records
 
@@ -3356,27 +3261,7 @@ Worker cleanup and daemon shutdown leave it running. The daemon opens no view at
 
 ### Connected apps
 
-**Pair a tailnet browser.** On Linux, open the console through the machine's
-Tailscale Serve while signed in to Tailscale as the user who owns that
-machine's node. A fresh browser pairs automatically, with no code or TUI
-approval. There is no login setting: the gateway reads the node owner's login
-from local Tailscale status. Connected apps lists the device as
-`Tailscale sign-in: <login>, <device and browser>`. Each browser has its own
-entry, with a number added when names match. The CTO intake queue gets one
-digest line, `Paired <device> by Tailscale sign-in` (kind `phone_paired`,
-decision 0152); the owner gets no notice.
-
-Revoke that entry to block the device's cookie. It will show the pairing page
-on its next visit, even from the tailnet. A browser whose cookie was cleared
-can sign in through Tailscale as a fresh device. Cookies last 90 days and renew
-on use with less than 30 days left, just like devices paired with a code.
-
-Public internet requests through Funnel still need a code approved by the
-owner in the TUI. Other Tailscale users, other OSes, the separate in-process
-Tailscale node, and requests where the root-owned proxy or local node owner
-cannot be verified also use the code flow. No agent or tool can approve it.
-
-Press `6` for Settings and select a row in Connected apps. The status line shows whether internet access is on and the public MCP URL. A warning lists other routes on the same Tailscale name when the gateway reports them: those services receive the phone sign-in cookie. Press `p` to switch it. With Tailscale, the gateway chooses a free Funnel port (443, 8443, then 10000). Errors identify the gateway machine where Tailscale runs and show the command or link to use. Without Tailscale, press `u` and paste an HTTPS origin from your own tunnel to `127.0.0.1:7422`.
+Press `6` for Settings and select a row in Connected apps. The status line shows whether internet access is on and the public MCP URL. A warning lists other routes on the same Tailscale name when the gateway reports them: those services can take the public route. Press `p` to switch it. With Tailscale, the gateway chooses a free Funnel port (443, 8443, then 10000). Errors identify the gateway machine where Tailscale runs and show the command or link to use. Without Tailscale, press `u` and paste an HTTPS origin from your own tunnel to `127.0.0.1:7422`.
 
 **Its own Tailscale name.** By default the Funnel runs on the gateway machine's own Tailscale node, so the public name is the machine's name and other services on that machine share it. To give connected apps a name of their own, run on the gateway machine:
 

@@ -29,15 +29,15 @@ func TestClientErrorsCountPerMethodAndOrigin(t *testing.T) {
 	c := newClientErrorStats()
 	c.record("tui", protocol.ClientError{Method: "workers", Ms: 5000, TimeoutMs: 5000, Timeout: true, Screen: "desk"}, t0)
 	c.record("tui", protocol.ClientError{Method: "workers", Ms: 20, Err: "boom"}, t0)
-	c.record("phone", protocol.ClientError{Method: "workers", Ms: 7, Err: "boom"}, t0)
+	c.record("cli", protocol.ClientError{Method: "workers", Ms: 7, Err: "boom"}, t0)
 
 	got := c.snapshot(t0)
 	tui := clientErrorFor(t, got.Since, "workers", "tui")
 	if tui.Errors != 2 || tui.Timeouts != 1 || tui.MaxMs != 5000 || tui.TotalMs != 5020 {
 		t.Fatalf("tui row = %+v", tui)
 	}
-	if phone := clientErrorFor(t, got.Since, "workers", "phone"); phone.Errors != 1 || phone.Timeouts != 0 {
-		t.Fatalf("phone row = %+v", phone)
+	if cli := clientErrorFor(t, got.Since, "workers", "cli"); cli.Errors != 1 || cli.Timeouts != 0 {
+		t.Fatalf("cli row = %+v", cli)
 	}
 	if last := clientErrorFor(t, got.Last10Min, "workers", "tui"); last.Errors != 2 {
 		t.Fatalf("last 10 min = %+v", last)

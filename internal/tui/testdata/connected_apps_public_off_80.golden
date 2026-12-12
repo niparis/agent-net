@@ -7,10 +7,10 @@
 Connected apps ─────────────────────────────────────────────────────────────────
   Reachable from the internet: off
 
-  NAME         KIND       CLIENT  RETURN HOST     CONNECTED    LAST USED
-▸ weather-bot  bot        Cursor  www.cursor.com  today 14:05  never
+  NAME         KIND  CLIENT  RETURN HOST     CONNECTED    LAST USED
+▸ weather-bot  bot   Cursor  www.cursor.com  today 14:05  never
     can call: agent-net tools only
-  phone        owner app  Safari  -               today 14:05  never
+
 
 
 

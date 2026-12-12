@@ -75,7 +75,7 @@ func TestSnapshotSendsETagsAndKeepsRowsWhenNotModified(t *testing.T) {
 	}
 }
 
-// Readers that do not set Lite (the phone, the command line) get no ETag.
+// Readers that do not set Lite (the command line) get no ETag.
 func TestSnapshotWithoutLiteAsksForNoETag(t *testing.T) {
 	var mu sync.Mutex
 	var asked protocol.QueryAgents

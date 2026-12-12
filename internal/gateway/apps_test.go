@@ -22,7 +22,7 @@ func TestAppsCreateListRevoke(t *testing.T) {
 	if !strings.HasPrefix(app.ID, "app_") || app.Name != "test bot" || app.Kind != "bot" || app.ClientID != "client" || app.ClientName != "Test client" || !reflect.DeepEqual(app.RedirectURIs, uris) || !app.CreatedAt.Equal(c.t) || app.LastUsedAt != nil || app.RevokedAt != nil || app.Grants == nil || len(app.Grants) != 0 {
 		t.Fatalf("app = %+v", app)
 	}
-	if _, err := s.CreateApp("test bot", "owner_app", "", "", nil); err == nil {
+	if _, err := s.CreateApp("test bot", "bot", "", "", nil); err == nil {
 		t.Fatal("duplicate active name accepted")
 	}
 	if _, err := s.CreateApp("invalid", "agent", "", "", nil); err == nil {
@@ -54,7 +54,7 @@ func TestAppsCreateListRevoke(t *testing.T) {
 	if err := s.db.QueryRow("SELECT count(*) FROM app_tokens WHERE app_id = ?", app.ID).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("tokens remain: %d, %v", count, err)
 	}
-	replacement, err := s.CreateApp("test bot", "owner_app", "", "", nil)
+	replacement, err := s.CreateApp("test bot", "bot", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestAppsCreateListRevoke(t *testing.T) {
 		if got.ID == app.ID && (got.RevokedAt == nil || !got.RevokedAt.Equal(c.t)) {
 			t.Fatalf("revocation = %+v", got)
 		}
-		if got.ID == replacement.ID && (got.Kind != "owner_app" || got.RedirectURIs == nil) {
+		if got.ID == replacement.ID && (got.Kind != "bot" || got.RedirectURIs == nil) {
 			t.Fatalf("replacement = %+v", got)
 		}
 	}

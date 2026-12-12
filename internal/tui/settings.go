@@ -62,18 +62,16 @@ func (m Model) settingsItems() []settingsItem {
 			base = strings.TrimRight(m.apps.public.URL, "/")
 			narrowURLs = m.width > 0 && m.width < 100
 			if narrowURLs {
-				// The two addresses do not fit beside the toggle at 80
-				// columns. They sit under it as notes instead.
+				// The address does not fit beside the toggle at 80 columns.
+				// It sits under it as a note instead.
 			} else {
-				state += "   phone " + base + "/   bots " + base + "/mcp"
+				state += "   bots " + base + "/mcp"
 			}
 		}
 	}
 	items := []settingsItem{{0, "public", 0, "Internet access: " + state}}
 	if narrowURLs {
-		items = append(items,
-			settingsItem{0, "public-phone", 0, "  phone  " + base + "/"},
-			settingsItem{0, "public-bots", 0, "  bots   " + base + "/mcp"})
+		items = append(items, settingsItem{0, "public-bots", 0, "  bots   " + base + "/mcp"})
 	}
 	if !m.apps.public.On {
 		items = append(items, settingsItem{0, "url", 0, "Use your own tunnel URL"})
@@ -83,9 +81,6 @@ func (m Model) settingsItems() []settingsItem {
 	items = append(items, settingsItem{0, "add", 0, "Add an app"})
 	for i, a := range m.apps.apps {
 		kind := a.Kind
-		if kind == "owner_app" {
-			kind = "owner app"
-		}
 		host := "-"
 		if len(a.RedirectURIs) > 0 {
 			if u, err := url.Parse(a.RedirectURIs[0]); err == nil {
@@ -315,7 +310,7 @@ func keyRunesForSettings(s string) tea.KeyPressMsg {
 // settingsSelectable hides the URL notes under the internet toggle from the
 // row cursor: they are text, not actions.
 func settingsSelectable(item settingsItem) bool {
-	return item.kind != "public-phone" && item.kind != "public-bots"
+	return item.kind != "public-bots"
 }
 
 // settingsSections is how many sections the Settings tab has. Tab wraps
@@ -473,7 +468,7 @@ func otherRoutesWarning(raw json.RawMessage) string {
 	if len(ports) == 1 {
 		label = "port"
 	}
-	return "Other services are served on this machine's Tailscale name (" + label + " " + strings.Join(ports, ", ") + "). They receive the phone's sign-in cookie. Remove them or accept the risk."
+	return "Other services are served on this machine's Tailscale name (" + label + " " + strings.Join(ports, ", ") + "). They can take the public route. Remove them or accept the risk."
 }
 
 func (m Model) settingsView(w, h int) []string {

@@ -54,12 +54,9 @@ func (m Model) hints() []hint {
 		case "code":
 			return []hint{{key: "enter", label: "look up"}, bindingHint(contextApps, "back")}
 		case "approve":
-			kind := bindingHint(contextApps, "kind")
-			kind.key, kind.label = "left/right", "kind"
-			name := hint{key: "up/down", label: "kind/name"}
 			back := bindingHint(contextApps, "back")
 			back.label = "cancel"
-			return []hint{kind, name, bindingHint(contextApps, "approve"), bindingHint(contextApps, "refuse"), back}
+			return []hint{bindingHint(contextApps, "approve"), bindingHint(contextApps, "refuse"), back}
 		case "confirm", "public-confirm":
 			return []hint{bindingHint(contextConfirm, "yes"), bindingHint(contextConfirm, "no")}
 		default:

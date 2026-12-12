@@ -57,17 +57,15 @@ func TestConnectedAppsFlow(t *testing.T) {
 	if f.op != "apps.pending" || f.params["code"] != "ABC-234" || m.apps.input.Value() != "cursor" {
 		t.Fatalf("lookup: %+v %+v", f, m.apps)
 	}
-	m = keys(m, "down", "right", "up")
 	m.apps.input.SetValue("my app")
 	m, cmd = press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	f.result = `{}`
 	m = runAppsCmd(t, m, cmd)
-	if f.op != "apps.approve" || f.params["kind"] != "owner_app" || f.params["name"] != "my app" {
+	if _, ok := f.params["kind"]; ok || f.op != "apps.approve" || f.params["name"] != "my app" {
 		t.Fatalf("approve: %+v", f)
 	}
 	m.apps.loading = false
 	m.apps.stage = "approve"
-	m.apps.editingName = false
 	m.apps.pending.ID = "p2"
 	m, cmd = press(m, tea.KeyPressMsg{Text: "r", Code: []rune("r")[0]})
 	m = runAppsCmd(t, m, cmd)
@@ -107,7 +105,7 @@ func TestConnectedAppsScreens(t *testing.T) {
 		used := time.Date(2026, 2, 3, 0, 0, 0, 0, time.UTC)
 		name := func(s string) string { return fmt.Sprintf("connected_apps_%s_%d", s, sz[0]) }
 		golden(t, name("empty"), m.testView())
-		m.apps.apps = []connectedApp{{ID: "a", Name: "cursor", Kind: "bot", ClientName: "Cursor", RedirectURIs: []string{"https://www.cursor.com/cb"}, CreatedAt: stamp}, {ID: "b", Name: "iphone", Kind: "owner_app", ClientName: "iPhone Safari", RedirectURIs: []string{"https://phone.example/cb"}, CreatedAt: stamp, LastUsedAt: &used}}
+		m.apps.apps = []connectedApp{{ID: "a", Name: "cursor", Kind: "bot", ClientName: "Cursor", RedirectURIs: []string{"https://www.cursor.com/cb"}, CreatedAt: stamp}, {ID: "b", Name: "helper", Kind: "bot", ClientName: "Client", RedirectURIs: []string{"https://client.example/cb"}, CreatedAt: stamp, LastUsedAt: &used}}
 		golden(t, name("list"), m.testView())
 		m.apps.stage = "confirm"
 		golden(t, name("revoke"), m.testView())
@@ -117,11 +115,9 @@ func TestConnectedAppsScreens(t *testing.T) {
 		golden(t, name("code"), m.testView())
 		m.apps.stage = "approve"
 		m.apps.pending = pendingApp{ID: "p", ClientName: "Cursor", RedirectHost: "www.cursor.com"}
-		m.apps.kind = "bot"
 		m.apps.input.SetValue("cursor")
 		m.apps.input.CursorEnd()
 		m.apps.input.Focus()
-		m.apps.editingName = true
 		golden(t, name("approval"), m.testView())
 	}
 }
@@ -147,7 +143,7 @@ func TestConnectedAppsHelp(t *testing.T) {
 	m := newModel(120, 34)
 	m.mode = modeApps
 	help := strings.Join(m.helpContent(120), "\n")
-	for _, want := range []string{"Connected apps", "add", "revoke", "approve", "refuse", "change kind"} {
+	for _, want := range []string{"Connected apps", "add", "revoke", "approve", "refuse"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help missing %q", want)
 		}
@@ -165,12 +161,11 @@ func TestConnectedAppsPolishedViews(t *testing.T) {
 		}
 	}
 	m.apps.stage = "approve"
-	m.apps.kind = "bot"
 	m.apps.pending = pendingApp{ClientName: "Cursor", RedirectHost: "www.cursor.com"}
 	m.apps.input = newTextInput()
 	m.apps.input.SetValue("cursor")
 	view = ansi.Strip(strings.Join(m.appsView(80, 20), "\n"))
-	for _, s := range []string{"Approve this app?", "Client       Cursor", "Return host  www.cursor.com", "Kind         ‹ bot ›", "Name         cursor", "Approve only if you just pressed connect"} {
+	for _, s := range []string{"Approve this app?", "Client       Cursor", "Return host  www.cursor.com", "Name         cursor", "Approve only if you just pressed connect"} {
 		if !strings.Contains(view, s) {
 			t.Errorf("approval missing %q: %s", s, view)
 		}
@@ -197,12 +192,12 @@ func TestConnectedAppsColumnsFit(t *testing.T) {
 	}
 }
 
-func TestConnectedAppsPhoneDefault(t *testing.T) {
+func TestConnectedAppsPendingDefaultsToBot(t *testing.T) {
 	m := newModel(80, 30)
 	m.mode = modeApps
-	m, _ = m.onAppsResult(appsResult{op: "apps.pending", raw: json.RawMessage(`{"pending":{"ID":"p","ClientName":"iPhone Safari","DefaultKind":"owner_app"}}`)})
-	if m.apps.kind != "owner_app" || m.apps.input.Value() != "iPhone Safari" {
-		t.Fatalf("phone default: kind=%q name=%q", m.apps.kind, m.apps.input.Value())
+	m, _ = m.onAppsResult(appsResult{op: "apps.pending", raw: json.RawMessage(`{"pending":{"ID":"p","ClientName":"Grok Bot"}}`)})
+	if m.apps.input.Value() != "grok-bot" {
+		t.Fatalf("default name = %q, want grok-bot", m.apps.input.Value())
 	}
 }
 
@@ -212,9 +207,6 @@ func TestApprovalNameFocusedAndSettingsRename(t *testing.T) {
 	m.src = f
 	m.mode = modeApps
 	m, _ = m.onAppsResult(appsResult{op: "apps.pending", raw: json.RawMessage(`{"pending":{"ID":"p","ClientName":"Grok Bot"}}`)})
-	if !m.apps.editingName {
-		t.Fatal("name is not focused")
-	}
 	m, cmd := press(m, tea.KeyPressMsg{Text: "2", Code: []rune("2")[0]})
 	if m.apps.input.Value() != "grok-bot2" {
 		t.Fatalf("typing: %q", m.apps.input.Value())

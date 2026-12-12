@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// ownerAppsModel is the owner's screen from 2026-11-08: a bot whose name is
-// its OAuth client name, with two shared MCP servers granted.
+// ownerAppsModel is the owner's screen from 2026-11-08: bots, the first with
+// two shared MCP servers granted.
 func ownerAppsModel(w, h int) Model {
 	m := newModel(w, h)
 	m.tab = settingsTab
@@ -16,7 +16,6 @@ func ownerAppsModel(w, h int) Model {
 	m.apps.apps = []connectedApp{
 		{ID: "trade", Name: "cursor", Kind: "bot", ClientName: "Cursor", RedirectURIs: []string{"https://www.cursor.com/cb"}, CreatedAt: stamp, LastUsedAt: &used, Grants: []string{"mcp server tenebrae-library", "mcp server ingest-forge"}},
 		{ID: "grok", Name: "grok-bot", Kind: "bot", ClientName: "Grok Bot", RedirectURIs: []string{"https://grok.example/cb"}, CreatedAt: stamp},
-		{ID: "phone", Name: "phone", Kind: "owner_app", ClientName: "iPhone Safari", RedirectURIs: []string{"https://phone.example/cb"}, CreatedAt: stamp},
 	}
 	return m
 }

@@ -26,8 +26,6 @@ import (
 	"github.com/niparis/agent-net/internal/gateway"
 	"github.com/niparis/agent-net/internal/logrotate"
 	"github.com/niparis/agent-net/internal/mcpserver"
-	"github.com/niparis/agent-net/internal/operator"
-	"github.com/niparis/agent-net/internal/phone"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/setup"
 	"github.com/niparis/agent-net/internal/tui"
@@ -282,10 +280,7 @@ func cmdGateway(ctx context.Context, args []string) error {
 	if profiling := diagnostics.StartPprof(os.Getenv("AGENT_NET_PPROF"), logger); profiling != nil {
 		defer profiling.Close()
 	}
-	// The phone app is served by the gateway-managed apps listener.
-	op := operator.NewPhone(daemon.SocketPath())
-	defer op.Close()
-	gw, err := gateway.New(gateway.Options{PhoneApp: phone.New(op), DataDir: *data, DistDir: *dist, SANs: extra, Logger: logger, PublicURL: *appsPublicURL, AppsListen: *appsListen,
+	gw, err := gateway.New(gateway.Options{DataDir: *data, DistDir: *dist, SANs: extra, Logger: logger, PublicURL: *appsPublicURL, AppsListen: *appsListen,
 		Version: version, Restart: restartGateway, Retention: keep})
 	if err != nil {
 		return err

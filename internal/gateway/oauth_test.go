@@ -175,7 +175,7 @@ func TestOAuthFullFlow(t *testing.T) {
 	if err != nil || pending.ID != id || pending.ClientName != "Cursor" || pending.RedirectHost != "client.example" {
 		t.Fatalf("pending %+v %v", pending, err)
 	}
-	if err = s.ApprovePending(id, "bot", "my bot", c.t); err != nil {
+	if err = s.ApprovePending(id, "my bot", c.t); err != nil {
 		t.Fatal(err)
 	}
 	authCode := oauthRedirectCode(t, oauthStatus(t, h, id))
@@ -246,7 +246,7 @@ func TestOAuthPendingCapsExpiryReuseAndRefusal(t *testing.T) {
 		t.Fatalf("expired %v", got)
 	}
 	_, id = oauthPage(t, oauthAuthorize(h, client, nil))
-	if err = s.ApprovePending(id, "bot", "retry bot", c.t); err != nil {
+	if err = s.ApprovePending(id, "retry bot", c.t); err != nil {
 		t.Fatal(err)
 	}
 	_, retryID := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -285,7 +285,7 @@ func TestOAuthClientLimitCleanup(t *testing.T) {
 	kept := oauthRegister(t, h)
 	// An old client with an approved app must survive cleanup.
 	_, id := oauthPage(t, oauthAuthorize(h, kept, nil))
-	if err := s.ApprovePending(id, "bot", "kept", c.t); err != nil {
+	if err := s.ApprovePending(id, "kept", c.t); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 4; i++ {
@@ -313,7 +313,7 @@ func TestOAuthCodeBindingsAndExpiry(t *testing.T) {
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
-	if err := s.ApprovePending(id, "bot", "bindings", c.t); err != nil {
+	if err := s.ApprovePending(id, "bindings", c.t); err != nil {
 		t.Fatal(err)
 	}
 	code := oauthRedirectCode(t, oauthStatus(t, h, id))
@@ -334,7 +334,7 @@ func TestOAuthApprovalAndTokenConcurrency(t *testing.T) {
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
 	errs := make(chan error, 2)
 	for i := range 2 {
-		go func(i int) { errs <- s.ApprovePending(id, "bot", fmt.Sprintf("app %d", i), c.t) }(i)
+		go func(i int) { errs <- s.ApprovePending(id, fmt.Sprintf("app %d", i), c.t) }(i)
 	}
 	success := 0
 	for range 2 {
@@ -378,7 +378,7 @@ func TestOAuthRefreshClientBinding(t *testing.T) {
 	s, c, h := oauthFixture(t)
 	client, other := oauthRegister(t, h), oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
-	if err := s.ApprovePending(id, "bot", "bound", c.t); err != nil {
+	if err := s.ApprovePending(id, "bound", c.t); err != nil {
 		t.Fatal(err)
 	}
 	code := oauthRedirectCode(t, oauthStatus(t, h, id))
@@ -400,7 +400,7 @@ func TestOAuthCompletedCleanup(t *testing.T) {
 	client := oauthRegister(t, h)
 	_, first := oauthPage(t, oauthAuthorize(h, client, nil))
 	c.advance(9 * time.Minute)
-	if err := s.ApprovePending(first, "bot", "late approval", c.t); err != nil {
+	if err := s.ApprovePending(first, "late approval", c.t); err != nil {
 		t.Fatal(err)
 	}
 	_, second := oauthPage(t, oauthAuthorize(h, client, nil))
@@ -423,7 +423,7 @@ func TestOAuthEscapingAndDefaultGrants(t *testing.T) {
 		t.Fatalf("unsafe client name: %s", page.Body.String())
 	}
 	_, id := oauthPage(t, page)
-	if err := s.ApprovePending(id, "bot", "default", c.t); err != nil {
+	if err := s.ApprovePending(id, "default", c.t); err != nil {
 		t.Fatal(err)
 	}
 	code := oauthRedirectCode(t, oauthStatus(t, h, id))
@@ -456,7 +456,7 @@ func TestOAuthReplayWithWrongVerifierRevokes(t *testing.T) {
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
-	if err := s.ApprovePending(id, "bot", "replay", c.t); err != nil {
+	if err := s.ApprovePending(id, "replay", c.t); err != nil {
 		t.Fatal(err)
 	}
 	code := oauthRedirectCode(t, oauthStatus(t, h, id))

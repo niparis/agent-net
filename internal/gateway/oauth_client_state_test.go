@@ -41,7 +41,7 @@ func TestRegisteredClientCannotGetTokensBeforeApproval(t *testing.T) {
 		t.Fatalf("tokens before approval: %d %v", tokens, err)
 	}
 
-	if err := s.ApprovePending(id, "bot", "approved bot", c.t); err != nil {
+	if err := s.ApprovePending(id, "approved bot", c.t); err != nil {
 		t.Fatal(err)
 	}
 	apps, err = s.ListApps()
@@ -62,7 +62,7 @@ func TestUnapprovedClientIsSweptAfterAnHour(t *testing.T) {
 	forgotten := oauthRegister(t, h)
 	kept := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, kept, nil))
-	if err := s.ApprovePending(id, "bot", "kept", c.t); err != nil {
+	if err := s.ApprovePending(id, "kept", c.t); err != nil {
 		t.Fatal(err)
 	}
 
@@ -97,7 +97,7 @@ func TestUnapprovedClientIsSweptAfterAnHour(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, id = oauthPage(t, oauthAuthorize(h, kept, nil))
-	if err := s.ApprovePending(id, "bot", "kept again", c.t); err != nil {
+	if err := s.ApprovePending(id, "kept again", c.t); err != nil {
 		t.Fatal(err)
 	}
 	apps, err = s.ListApps()

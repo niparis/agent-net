@@ -1,9 +1,9 @@
 // Package tui is the live terminal view of the agent network (`agent-net
 // tui`), with a few actions: send a message as the owner, start a new session
 // and stop a worker. It gets all its data and does all its actions through the
-// operator interface (internal/operator, decision 0008), which is the same one
-// the phone app will use. The model and update logic (model.go, feed.go,
-// forms.go) know nothing about the terminal drawing (view.go) or the daemon.
+// operator interface (internal/operator, decision 0008). The model and update
+// logic (model.go, feed.go, forms.go) know nothing about the terminal drawing
+// (view.go) or the daemon.
 package tui
 
 import (
@@ -22,7 +22,7 @@ type localCaller interface {
 }
 
 // The TUI's names for the operator's types. They are aliases, so the TUI has
-// no types of its own for data that the phone shares.
+// no types of its own for the shared data.
 type (
 	// Snapshot is the state of the network as one daemon sees it.
 	Snapshot = operator.Snapshot

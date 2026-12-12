@@ -60,12 +60,12 @@ func TestBotAppGetsAnAgentNodeWhenApproved(t *testing.T) {
 	if n.Bot == nil || n.Bot.Client != "Cursor" || n.Bot.ConnectedAt == 0 {
 		t.Fatalf("bot details = %+v", n.Bot)
 	}
-	owner, err := s.CreateApp("phone", "owner_app", "c2", "Phone", nil)
+	owner, err := s.CreateApp("legacy app", "owner_app", "c2", "Client", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := botNode(t, s, owner.ID); ok {
-		t.Fatal("an owner app got a node")
+		t.Fatal("a non-bot app got a node")
 	}
 }
 
