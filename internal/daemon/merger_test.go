@@ -79,12 +79,8 @@ func TestMergerStartStopByCTO(t *testing.T) {
 			if argValue(rec.Args, "--name") != "garden merger" || argValue(rec.Args, "--model") != "claude-opus-5-5" || rec.Args[len(rec.Args)-1] != MergerFirstMessage {
 				t.Fatalf("args=%v", rec.Args)
 			}
-			env, _ := rec.Settings["env"].(map[string]any)
-			if got := env["GOCACHE"]; got != target.d.workerGoCacheDir() {
-				t.Fatalf("merger GOCACHE = %v, want %s", got, target.d.workerGoCacheDir())
-			}
-			if got, want := env["CARGO_TARGET_DIR"], target.d.mergerTargetDir(started.Path); got == nil || got != want {
-				t.Fatalf("merger CARGO_TARGET_DIR = %v, want %s", got, want)
+			if env, _ := rec.Settings["env"].(map[string]any); len(env) != 0 {
+				t.Fatalf("merger session environment = %v, want no variable agent-net added", env)
 			}
 			if started.EnterPlan != nil {
 				t.Fatalf("merger opened a view: %+v", started.EnterPlan)
@@ -120,6 +116,29 @@ func TestMergerStartStopByCTO(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A merger session gets no environment variable that agent-net added. The
+// factory must not know a project's language or build tool.
+func TestMergerSessionAddsNoEnvironment(t *testing.T) {
+	d := &Daemon{}
+	d.cfg.StateDir = t.TempDir()
+	d.cfg.testGatewayCall = func(_ context.Context, _ string, _ any) (json.RawMessage, bool, error) {
+		return nil, true, errNotConnected
+	}
+	folder := filepath.Join(d.cfg.StateDir, "mergers", "garden")
+	spec, _ := d.claudeResumeSpec(protocol.AgentView{SessionID: "s-merger", Type: "merger", NativeID: "n1", Cwd: folder})
+	var settings struct {
+		Env map[string]string `json:"env"`
+	}
+	if spec.Settings != "" {
+		if err := json.Unmarshal([]byte(spec.Settings), &settings); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(settings.Env) != 0 {
+		t.Fatalf("merger session environment = %v, want no variable agent-net added", settings.Env)
 	}
 }
 

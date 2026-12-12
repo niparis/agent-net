@@ -9,8 +9,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -19,8 +17,8 @@ import (
 
 // test-run runs one local test suite through the machine's admission. The
 // merger uses it for every suite: the daemon grants one suite at a time per
-// machine, and the suite gets the free cores as parallelism and the wall-clock
-// timeout from merger.test_timeout. The suite runs at normal priority.
+// machine, and the suite is told the free core count as its budget and gets
+// the wall-clock timeout from merger.test_timeout. It runs at normal priority.
 
 // testRunTimeoutExit is the exit code when the timeout killed the suite.
 const testRunTimeoutExit = 124
@@ -84,8 +82,8 @@ func cmdTestRun(ctx context.Context, args []string) error {
 	if wait <= 0 {
 		wait = 90 * time.Minute
 	}
-	fmt.Fprintf(os.Stderr, "test-run: %d parallel on %s, timeout %s\n", slot.Parallel, slot.Hostname, wait)
-	code, err := runTestCommand(ctx, argv, slot.Parallel, wait, os.Stdout, os.Stderr)
+	fmt.Fprintf(os.Stderr, "test-run: you may use %d cores on %s, timeout %s\n", slot.Parallel, slot.Hostname, wait)
+	code, err := runTestCommand(ctx, argv, wait, os.Stdout, os.Stderr)
 	if err != nil {
 		return fmt.Errorf("cannot run %s: %w", argv[0], err)
 	}
@@ -98,40 +96,14 @@ func cmdTestRun(ctx context.Context, args []string) error {
 	return nil
 }
 
-// testRunEnv is the suite's environment: GOMAXPROCS and an appended -p in
-// GOFLAGS, leaving any GOFLAGS the caller set in place.
-func testRunEnv(parallel int) []string {
-	if parallel < 1 {
-		parallel = 1
-	}
-	n := strconv.Itoa(parallel)
-	flags := os.Getenv("GOFLAGS")
-	if flags == "" {
-		flags = "-p=" + n
-	} else {
-		flags += " -p=" + n
-	}
-	// Replace inherited values instead of adding a second entry: a child's
-	// environment lookup may find the first one.
-	env := make([]string, 0, len(os.Environ())+2)
-	for _, e := range os.Environ() {
-		if strings.HasPrefix(e, "GOMAXPROCS=") || strings.HasPrefix(e, "GOFLAGS=") {
-			continue
-		}
-		env = append(env, e)
-	}
-	return append(env, "GOMAXPROCS="+n, "GOFLAGS="+flags)
-}
-
-// runTestCommand runs argv in its own process group, with the suite's
+// runTestCommand runs argv in its own process group, with the caller's
 // environment, and kills the whole group at the timeout.
 // It returns the command's exit code, or testRunTimeoutExit when the timeout
 // fired. An error means the command could not be started.
-func runTestCommand(parent context.Context, argv []string, parallel int, timeout time.Duration, stdout, stderr io.Writer) (int, error) {
+func runTestCommand(parent context.Context, argv []string, timeout time.Duration, stdout, stderr io.Writer) (int, error) {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Env = testRunEnv(parallel)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
