@@ -72,14 +72,21 @@ func NormalizeOwnerWords(s string) string {
 	return strings.ToLower(strings.Join(strings.Fields(s), " "))
 }
 
+// OwnerWordsQuoteFits tells whether a quote is long enough, and not too long,
+// to be checked at all: 8 to 300 characters after white space is normalised.
+func OwnerWordsQuoteFits(quote string) bool {
+	n := utf8.RuneCountInString(NormalizeOwnerWords(quote))
+	return n >= MinOwnerWordsRunes && n <= MaxOwnerWordsRunes
+}
+
 // OwnerWordsMatch tells whether the quote appears in one of the owner's
 // prompts, after both are normalised. A quote that is too short or too long
 // never matches.
 func OwnerWordsMatch(quote string, prompts []string) bool {
-	quote = NormalizeOwnerWords(quote)
-	if n := utf8.RuneCountInString(quote); n < MinOwnerWordsRunes || n > MaxOwnerWordsRunes {
+	if !OwnerWordsQuoteFits(quote) {
 		return false
 	}
+	quote = NormalizeOwnerWords(quote)
 	for _, p := range prompts {
 		if strings.Contains(NormalizeOwnerWords(p), quote) {
 			return true

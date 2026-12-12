@@ -22,6 +22,7 @@ var wantCTOReads = map[string]string{
 	"agent_graph_read":    mcpserver.ReadGraph, "agent_settings_read": "settings_read", "agent_mcp_servers_find": protocol.MethodMCPServersFind,
 	"agent_worker_profiles_find": mcpserver.ReadWorkerProfiles, "agent_owner_judgments_find": "judgments_find", "projects_layout": "projects_layout",
 	"agent_protected_providers_get": protocol.OpProtectedProvidersGet,
+	"agent_owner_words_find":        protocol.MethodOwnerWordsFind,
 }
 
 func TestCTOReadParitySources(t *testing.T) {

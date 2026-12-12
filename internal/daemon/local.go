@@ -1671,6 +1671,9 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 	if res, ok, err := lc.dispatchToolRead(ctx, client, method, raw); ok {
 		return res, err
 	}
+	if res, ok, err := lc.dispatchOwnerWords(ctx, client, method, raw); ok {
+		return res, err
+	}
 	if res, ok, err := lc.dispatchCatalogRead(ctx, method, raw); ok {
 		return res, err
 	}

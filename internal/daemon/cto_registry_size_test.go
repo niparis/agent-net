@@ -89,6 +89,7 @@ func TestCTORegisteredReadSizes(t *testing.T) {
 		"agent_messages_find": {"message": ctoMessage.ID},
 		"agent_graph_read":    {}, "agent_settings_read": {"key": "workers.auto_continue"}, "agent_mcp_servers_find": {},
 		"agent_worker_profiles_find": {}, "agent_owner_judgments_find": {}, "projects_layout": {}, "agent_protected_providers_get": {},
+		"agent_owner_words_find": {"quote": "fix the login page first"},
 	}
 	_ = localID
 
