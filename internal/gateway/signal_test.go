@@ -9,9 +9,9 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func TestSignalPromptSendOutcomeAndRetention(t *testing.T) {
+func TestSignalPromptStoresUpTo300RunesOnTheSend(t *testing.T) {
 	t.Parallel()
-	s, c := newTestStore(t)
+	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
 	if _, err := s.db.Exec(`UPDATE sessions SET repo_project=CASE id WHEN ? THEN 'sovl-clone' ELSE 'homelab' END WHERE id IN (?,?)`, a, a, b); err != nil {
 		t.Fatal(err)
@@ -23,25 +23,12 @@ func TestSignalPromptSendOutcomeAndRetention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply, _, err := s.StoreMessage(protocol.MsgSend{Sender: b, Recipient: a, Body: "done", ParentID: m.ID, ReplyOutcome: protocol.ReplyOutcome{Outcome: "reject", Reason: "already in main"}})
-	if err != nil {
+	var stored string
+	if err := s.db.QueryRow(`SELECT owner_prompt FROM messages WHERE id=?`, m.ID).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
-	signals, err := s.Signals()
-	if err != nil || len(signals) != 1 {
-		t.Fatalf("signals=%+v err=%v", signals, err)
-	}
-	v := signals[0]
-	if v.From != "sovl-clone" || v.To != "homelab" || v.MessageID != m.ID || len([]rune(v.Prompt)) != 300 || v.Outcome != "reject" || v.Reason != "already in main" || v.ReplyID != reply.ID {
-		t.Fatalf("signal: %+v", v)
-	}
-	c.advance(91 * 24 * time.Hour)
-	if _, err = s.Prune(Retention{}); err != nil {
-		t.Fatal(err)
-	}
-	signals, err = s.Signals()
-	if err != nil || len(signals) != 0 {
-		t.Fatalf("retention: %+v %v", signals, err)
+	if len([]rune(stored)) != 300 || !strings.HasPrefix(stored, "ask homelab: ") {
+		t.Fatalf("stored owner prompt %q", stored)
 	}
 }
 
@@ -58,24 +45,22 @@ func TestSignalPromptExpiryAndRecipientMention(t *testing.T) {
 	}
 	s.RememberOwnerPrompt(a, "ask homelab")
 	c.advance(11 * time.Minute)
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "hello"}); err != nil {
+	late, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "hello"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	signals, err := s.Signals()
-	if err != nil || len(signals) != 0 {
-		t.Fatalf("signals=%+v err=%v", signals, err)
+	got, _, err := s.Message(late.ID)
+	if err != nil || got.OwnerInstruction != "" {
+		t.Fatalf("expired prompt reached the message: %q %v", got.OwnerInstruction, err)
 	}
 }
 
-func TestSignalOwnerReadGate(t *testing.T) {
+func TestSignalPromptForUnknownSessionIsRejected(t *testing.T) {
 	s, _ := newTestStore(t)
 	a, _ := twoSessions(t, s)
 	node := mustNode(t, s, a)
 	g := &Gateway{store: s}
 	nc := &nodeConn{id: node}
-	if _, err := g.handle(context.Background(), nc, "signal.list", mustJSON(t, map[string]string{"owner": a})); err == nil {
-		t.Fatal("agent could read signals")
-	}
 	if _, err := g.handle(context.Background(), nc, "signal.prompt", mustJSON(t, map[string]string{"session_id": "missing", "prompt": "hello"})); err == nil {
 		t.Fatal("accepted another session")
 	}
@@ -94,13 +79,13 @@ func TestSignalPromptNamesAnotherProject(t *testing.T) {
 	if err := s.RememberOwnerPrompt(a, "ask architect to arrange this"); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "please"})
+	sent, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "please"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	signals, err := s.Signals()
-	if err != nil || len(signals) != 0 {
-		t.Fatalf("signals %+v: %v", signals, err)
+	got, _, err := s.Message(sent.ID)
+	if err != nil || got.OwnerInstruction != "" {
+		t.Fatalf("prompt that names another project reached the message: %q %v", got.OwnerInstruction, err)
 	}
 }
 
@@ -115,29 +100,9 @@ func TestSignalNotification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signals, err := s.Signals()
-	if err != nil || len(signals) != 1 || signals[0].MessageID != m.ID {
-		t.Fatalf("signals %+v: %v", signals, err)
-	}
-}
-
-func TestSignalKeepsMultipleOutcomes(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	a, b := twoSessions(t, s)
-	s.RememberOwnerPrompt(a, "ask bob")
-	m, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "please"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, o := range []protocol.ReplyOutcome{{Outcome: "accept"}, {Outcome: "reject", Reason: "already in main"}} {
-		if _, _, err = s.StoreMessage(protocol.MsgSend{Sender: b, Recipient: a, ParentID: m.ID, Body: "reply", ReplyOutcome: o}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	signals, err := s.Signals()
-	if err != nil || len(signals) != 2 || signals[0].MessageID != m.ID || signals[1].MessageID != m.ID || signals[0].Outcome == signals[1].Outcome {
-		t.Fatalf("signals %+v: %v", signals, err)
+	got, _, err := s.Message(m.ID)
+	if err != nil || got.OwnerInstruction != "tell bob" {
+		t.Fatalf("notification owner instruction %q: %v", got.OwnerInstruction, err)
 	}
 }
 
@@ -152,12 +117,17 @@ func TestSignalOnlyFirstSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "second"}); err != nil {
+	second, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "second"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	signals, err := s.Signals()
-	if err != nil || len(signals) != 1 || signals[0].MessageID != first.ID {
-		t.Fatalf("signals %+v: %v", signals, err)
+	gotFirst, _, err := s.Message(first.ID)
+	if err != nil || gotFirst.OwnerInstruction != "ask BOB please" {
+		t.Fatalf("first send owner instruction %q: %v", gotFirst.OwnerInstruction, err)
+	}
+	gotSecond, _, err := s.Message(second.ID)
+	if err != nil || gotSecond.OwnerInstruction != "" {
+		t.Fatalf("second send owner instruction %q: %v", gotSecond.OwnerInstruction, err)
 	}
 }
 
@@ -174,12 +144,13 @@ func TestSignalUnmatchedFirstSendConsumesPrompt(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE sessions SET name='somebody' WHERE id=?`, b); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "second"}); err != nil {
+	second, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "second"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	signals, err := s.Signals()
-	if err != nil || len(signals) != 0 {
-		t.Fatalf("signals %+v: %v", signals, err)
+	got, _, err := s.Message(second.ID)
+	if err != nil || got.OwnerInstruction != "" {
+		t.Fatalf("consumed prompt reached the second send: %q %v", got.OwnerInstruction, err)
 	}
 }
 
@@ -212,16 +183,21 @@ func TestSignalReplyDoesNotConsumePrompt(t *testing.T) {
 	if err := s.RememberOwnerPrompt(a, "ask bob"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, ParentID: incoming.ID, Body: "reply"}); err != nil {
+	reply, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, ParentID: incoming.ID, Body: "reply"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	send, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "request"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	signals, err := s.Signals()
-	if err != nil || len(signals) != 1 || signals[0].MessageID != send.ID {
-		t.Fatalf("signals %+v: %v", signals, err)
+	gotReply, _, err := s.Message(reply.ID)
+	if err != nil || gotReply.OwnerInstruction != "" {
+		t.Fatalf("reply owner instruction %q: %v", gotReply.OwnerInstruction, err)
+	}
+	gotSend, _, err := s.Message(send.ID)
+	if err != nil || gotSend.OwnerInstruction != "ask bob" {
+		t.Fatalf("request owner instruction %q: %v", gotSend.OwnerInstruction, err)
 	}
 }
 

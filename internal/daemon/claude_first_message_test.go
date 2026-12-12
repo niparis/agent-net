@@ -326,15 +326,16 @@ func assertGatewayOwnerEffects(t *testing.T, g *testGateway, sid, text string, w
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := st.StoreMessage(protocol.MsgSend{Sender: sid, Recipient: recipient, Body: "ping"}); err != nil {
-		t.Fatal(err)
-	}
-	signals, err := st.Signals()
+	sent, _, err := st.StoreMessage(protocol.MsgSend{Sender: sid, Recipient: recipient, Body: "ping"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wantOwner != (len(signals) != 0) {
-		t.Fatalf("signals %+v for %q, want owner %v", signals, text, wantOwner)
+	got, _, err := st.Message(sent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantOwner != (got.OwnerInstruction != "") {
+		t.Fatalf("owner instruction %q for %q, want owner %v", got.OwnerInstruction, text, wantOwner)
 	}
 }
 
