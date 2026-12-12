@@ -2527,15 +2527,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return st.FindOwnerWordsFor(p.Quote, p.Caller)
 
-	case "signal.list":
-		var p struct {
-			Owner string `json:"owner"`
-		}
-		if json.Unmarshal(raw, &p) != nil || !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		return st.Signals()
-
 	case "context.get":
 		p, err := decode[protocol.PolicyGet](raw)
 		if err != nil || p.SessionID == "" {

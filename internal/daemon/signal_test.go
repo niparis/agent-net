@@ -42,9 +42,9 @@ func TestSignalPolicyHookAndSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signals, err := st.Signals()
-	if err != nil || len(signals) != 1 || signals[0].MessageID != m.ID {
-		t.Fatalf("signals %+v: %v", signals, err)
+	got, _, err := st.Message(m.ID)
+	if err != nil || got.OwnerInstruction != "ask homelab about github tokens" {
+		t.Fatalf("owner instruction %q: %v", got.OwnerInstruction, err)
 	}
 }
 
@@ -59,11 +59,12 @@ func TestSignalPolicyHookWithoutTranscriptSendsNoSignal(t *testing.T) {
 		PromptID: "p-signal-none", TranscriptPath: filepath.Join(t.TempDir(), "owner-turn.jsonl")})
 	n.d.claudeChecks.Wait()
 	st := g.gw.Store()
-	if _, _, err := st.StoreMessage(protocol.MsgSend{Sender: sender, Recipient: recipient, Body: "please"}); err != nil {
+	m, _, err := st.StoreMessage(protocol.MsgSend{Sender: sender, Recipient: recipient, Body: "please"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	signals, err := st.Signals()
-	if err != nil || len(signals) != 0 {
-		t.Fatalf("signals %+v: %v", signals, err)
+	got, _, err := st.Message(m.ID)
+	if err != nil || got.OwnerInstruction != "" {
+		t.Fatalf("owner instruction %q without a transcript: %v", got.OwnerInstruction, err)
 	}
 }
