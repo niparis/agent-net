@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,9 +48,9 @@ type agyAdapter struct {
 	// their move to the new conversation's session at the gateway. Guarded by
 	// mu.
 	moves map[string]*agyMove
-	// held are the conversations whose typing waits for agy to take its pane's
-	// foreground again, so each wait is logged once. Guarded by mu.
-	held map[string]bool
+	// held is why typing into each conversation is held, so a reason is logged
+	// and reported when it changes, not on every pass. Guarded by mu.
+	held map[string]string
 	// noRow is when a conversation was first seen without a summary row, so
 	// registering it can wait for the row (agySummaryWait). Guarded by
 	// refreshMu.
@@ -105,9 +107,31 @@ type agyTypedMsg struct {
 // it is not lost if the text started no turn.
 const agyTypedDetail = "typed into herdr; waiting for the turn to start"
 
+// agyWaitingDetail is the delivery detail of a message that waits for the hook
+// of a turn, with nothing wrong.
+const agyWaitingDetail = "waiting for the session's next turn"
+
+// Why a message for an idle session is not typed. Each is its delivery detail.
+const (
+	agyHoldControlChars = "waiting: the message has control characters that cannot be typed"
+	agyHoldNoPane       = "waiting: no pane of agent-net's herdr runs this session"
+	agyHoldHerdr        = "waiting: herdr did not answer"
+	agyHoldBackground   = "waiting: agy is not in the foreground of its pane"
+	agyHoldProcess      = "waiting: the last Stop hook is from another agy process"
+	agyHoldScreen       = "waiting: cannot read the pane's screen"
+	agyHoldDraft        = "waiting: the input box shows a draft"
+	agyHoldNoBox        = "waiting: no input box on the screen"
+	agyHoldWorking      = "waiting: the screen shows agy working"
+)
+
+// agyHold is why typing is held. why is the delivery detail, empty when nothing
+// holds it. note, when set, is what the log says instead, with what only the
+// log needs.
+type agyHold struct{ why, note string }
+
 func newAgyAdapter(d *Daemon) *agyAdapter {
 	a := &agyAdapter{d: d, summaries: d.cfg.AgySummaries, kick: make(chan struct{}, 1), peers: map[string]protocol.SessionInfo{}, pending: map[string][]protocol.Message{}, saved: map[string]agyMainRow{},
-		typed: map[string][]agyTypedMsg{}, moves: map[string]*agyMove{}, noRow: map[string]time.Time{}, subagents: map[string]*agyMove{}}
+		typed: map[string][]agyTypedMsg{}, held: map[string]string{}, moves: map[string]*agyMove{}, noRow: map[string]time.Time{}, subagents: map[string]*agyMove{}}
 	// loadAgyMains ran first: every event now is a row of the state database.
 	d.mu.Lock()
 	for id, e := range d.agyEvents {
@@ -699,8 +723,9 @@ func (a *agyAdapter) Deliver(ctx context.Context, target protocol.SessionInfo, m
 	}
 	for _, q := range a.pending[target.NativeID] {
 		if q.ID == m.ID {
+			why := a.held[target.NativeID]
 			a.mu.Unlock()
-			return Result{Queued: true, Detail: "waiting for the session's next turn"}
+			return Result{Queued: true, Detail: cmp.Or(why, agyWaitingDetail)}
 		}
 	}
 	// A message typed already, sent again by the gateway (after a daemon
@@ -719,25 +744,24 @@ func (a *agyAdapter) Deliver(ctx context.Context, target protocol.SessionInfo, m
 	if event.Event != "Stop" {
 		a.pending[target.NativeID] = append(a.pending[target.NativeID], m)
 		a.mu.Unlock()
-		return Result{Queued: true, Detail: "waiting for the session's next turn"}
+		return Result{Queued: true, Detail: agyWaitingDetail}
 	}
 	a.mu.Unlock()
-	if sent, uncertain := a.typeInHerdr(peer, m); sent || uncertain {
+	sent, uncertain, hold := a.typeInHerdr(peer, m)
+	if sent || uncertain {
 		if uncertain {
 			return Result{Uncertain: true, Detail: "write failed after connecting; the message may have arrived"}
 		}
 		return Result{Queued: true, Detail: agyTypedDetail}
 	}
 	a.mu.Lock()
-	for _, q := range a.pending[target.NativeID] {
-		if q.ID == m.ID {
-			a.mu.Unlock()
-			return Result{Queued: true, Detail: "waiting for the session's next turn"}
-		}
+	if !slices.ContainsFunc(a.pending[target.NativeID], func(q protocol.Message) bool { return q.ID == m.ID }) {
+		a.pending[target.NativeID] = append(a.pending[target.NativeID], m)
 	}
-	a.pending[target.NativeID] = append(a.pending[target.NativeID], m)
 	a.mu.Unlock()
-	return Result{Queued: true, Detail: "waiting for the session's next turn"}
+	// The result carries the reason for this message; noteHold tells the others.
+	a.noteHold(peer, hold, m.ID)
+	return Result{Queued: true, Detail: cmp.Or(hold.why, agyWaitingDetail)}
 }
 
 // herdrTypeable says whether text may be typed into a pane. Terminal control
@@ -759,19 +783,23 @@ type agyHerdrPane struct{ bin, socket, pane string }
 // herdr shows that something else has the pane's foreground. A suspended agy
 // leaves the pane to its shell, which would run typed text as commands.
 // Typing is a write. The owner's own herdr is read-only (decision 0154), so a
-// session there is not found and gets its messages from its next hook.
-func (a *agyAdapter) agentNetPane(info protocol.SessionInfo) (agyHerdrPane, bool) {
+// session there is not found and gets its messages from its next hook. The
+// hold says why no pane was returned.
+func (a *agyAdapter) agentNetPane(info protocol.SessionInfo) (agyHerdrPane, agyHold) {
 	h, found := findHerdrPane(info.PID)
 	if !found {
 		h, found = findHerdrServer(info.PID)
 	}
 	bin := a.d.herdrBinary(h.bin)
 	if !found || bin == "" {
-		return agyHerdrPane{}, false
+		return agyHerdrPane{}, agyHold{why: agyHoldNoPane}
 	}
 	panes, socket, err := a.d.herdrPanesFromServer(bin, h)
-	if err != nil || !a.d.isAgentNetHerdr(bin, socket) {
-		return agyHerdrPane{}, false
+	if err != nil {
+		return agyHerdrPane{}, agyHold{why: agyHoldHerdr, note: "herdr did not answer: " + err.Error()}
+	}
+	if !a.d.isAgentNetHerdr(bin, socket) {
+		return agyHerdrPane{}, agyHold{why: agyHoldNoPane}
 	}
 	chain := pidChain(info.PID)
 	blocked := ""
@@ -785,34 +813,39 @@ func (a *agyAdapter) agentNetPane(info protocol.SessionInfo) (agyHerdrPane, bool
 		}
 		others, ok := a.d.herdrForeground(bin, socket, pane.PaneID, info.PID)
 		if ok {
-			a.noteHeld(info, "")
-			return agyHerdrPane{bin: bin, socket: socket, pane: pane.PaneID}, true
+			return agyHerdrPane{bin: bin, socket: socket, pane: pane.PaneID}, agyHold{}
 		}
 		blocked = "pane " + pane.PaneID + ", which has " + others
 	}
 	if blocked != "" {
-		a.noteHeld(info, blocked)
+		return agyHerdrPane{}, agyHold{why: agyHoldBackground, note: "not in the foreground of " + blocked}
 	}
-	return agyHerdrPane{}, false
+	return agyHerdrPane{}, agyHold{why: agyHoldNoPane}
 }
 
-// noteHeld records whether typing into the session is held, and logs when a
-// hold starts. where names the pane and its foreground; empty ends the hold.
-func (a *agyAdapter) noteHeld(info protocol.SessionInfo, where string) {
+// noteHold records why typing into the session is held. A new reason is logged
+// once and reported on the messages already waiting, except the one the caller
+// reports itself.
+func (a *agyAdapter) noteHold(info protocol.SessionInfo, hold agyHold, except string) {
 	a.mu.Lock()
-	was := a.held[info.NativeID]
-	if where == "" {
-		delete(a.held, info.NativeID)
-	} else {
-		if a.held == nil {
-			a.held = map[string]bool{}
+	if hold.why == "" || a.held[info.NativeID] == hold.why {
+		a.mu.Unlock()
+		return
+	}
+	a.held[info.NativeID] = hold.why
+	var waiting []string
+	for _, q := range a.pending[info.NativeID] {
+		if q.ID != except {
+			waiting = append(waiting, q.ID)
 		}
-		a.held[info.NativeID] = true
 	}
 	a.mu.Unlock()
-	if where != "" && !was {
-		a.d.Logf("agy: not typing into session %s (conversation %s, agy pid %d): not in the foreground of %s",
-			a.d.SessionID("agy", info.NativeID), info.NativeID, info.PID, where)
+	a.d.Logf("agy: not typing into session %s (conversation %s, agy pid %d): %s",
+		a.d.SessionID("agy", info.NativeID), info.NativeID, info.PID, cmp.Or(hold.note, strings.TrimPrefix(hold.why, "waiting: ")))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, id := range waiting {
+		a.d.sendUpdate(ctx, id, protocol.StateDispatched, a.d.withFileRoute(id, hold.why))
 	}
 }
 
@@ -822,52 +855,66 @@ func (a *agyAdapter) noteHeld(info protocol.SessionInfo, where string) {
 // before the turn reports PreInvocation.
 const agyTurnStarted = "TurnStarted"
 
-func (a *agyAdapter) typeInHerdr(info protocol.SessionInfo, m protocol.Message) (sent, uncertain bool) {
+func (a *agyAdapter) typeInHerdr(info protocol.SessionInfo, m protocol.Message) (sent, uncertain bool, hold agyHold) {
 	text := codexFrame(m)
 	if !herdrTypeable(text) {
-		return false, false
+		return false, false, agyHold{why: agyHoldControlChars}
 	}
-	pane, ok := a.agentNetPane(info)
-	if !ok {
-		return false, false
+	pane, hold := a.agentNetPane(info)
+	if hold.why != "" {
+		return false, false, hold
 	}
 	return a.typeInPane(info, pane, text, &m)
 }
 
-// typeInPane takes the idle session's turn, then types text and Enter. The
-// text starts a turn, so the session stops being idle at once: a second
-// message waits for that turn's hook instead of being typed while agy reads
-// the first. m, when set, is the message the text frames: it is recorded as
-// typed until that turn's hook confirms it.
-func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, text string, m *protocol.Message) (sent, uncertain bool) {
-	start, now := agyProcessStart(info.PID), a.now()
+// typeInPane reads the idle session's screen, takes its turn, then types text
+// and Enter. The text starts a turn, so the session stops being idle at once: a
+// second message waits for that turn's hook instead of being typed while agy
+// reads the first. m, when set, is the message the text frames: it is recorded
+// as typed until that turn's hook confirms it. Nothing is claimed or woken for
+// a screen that holds the text back: the next discovery pass reads it again. A
+// hold with no reason means a turn started meanwhile.
+func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, text string, m *protocol.Message) (sent, uncertain bool, hold agyHold) {
+	start := agyProcessStart(info.PID)
+	a.d.mu.Lock()
+	seen := a.d.agyEvents[info.NativeID]
+	a.d.mu.Unlock()
+	if seen.Event != "Stop" {
+		return false, false, agyHold{}
+	}
+	if seen.PID != info.PID || start == "" || start != seen.ProcessStart {
+		return false, false, agyHold{why: agyHoldProcess}
+	}
+	// The owner's draft in the input box is never typed over. A Stop with
+	// fullyIdle false leaves background work running, so then only the screen can
+	// prove the main prompt itself is idle.
+	screen, err := a.d.herdrVisibleScreen(pane.bin, pane.socket, pane.pane)
+	if err != nil {
+		return false, false, agyHold{why: agyHoldScreen, note: "cannot read the pane's screen: " + err.Error()}
+	}
+	if why := agyScreenHold(screen, !seen.FullyIdle); why != "" {
+		return false, false, agyHold{why: why}
+	}
+	// Take the turn that screen showed, not one that came after it.
 	a.d.mu.Lock()
 	event := a.d.agyEvents[info.NativeID]
-	idle := event.Event == "Stop" && event.PID == info.PID && start != "" && start == event.ProcessStart
-	// A Stop with fullyIdle false leaves background work running. Only the
-	// screen can prove the main prompt itself is idle.
-	background := idle && !event.FullyIdle
+	idle := event.Event == "Stop" && event.PID == info.PID && event.ProcessStart == start && event.Time.Equal(seen.Time)
 	if idle {
-		event.Event, event.Claimed = agyTurnStarted, now
+		event.Event, event.Claimed = agyTurnStarted, a.now()
 		a.d.agyEvents[info.NativeID] = event
 	}
 	a.d.mu.Unlock()
 	if !idle {
-		return false, false
+		return false, false, agyHold{}
 	}
+	a.mu.Lock()
+	delete(a.held, info.NativeID)
+	a.mu.Unlock()
 	// The text is agent-net's, not the owner's: the hook that follows may
 	// report it as the last user input.
 	a.owner.noteAgentText(info.NativeID, text)
 	// The session is no longer idle; show and save that.
 	defer a.wake()
-	// The owner's draft in the input box belongs to him. Give the idle turn
-	// back so the message waits, and the next refresh types it once the box is
-	// empty. A screen that cannot be read is treated the same way.
-	screen, err := a.d.herdrVisibleScreen(pane.bin, pane.socket, pane.pane)
-	if err != nil || agyInputHasDraft(screen) || background && !agyPromptIdle(screen) {
-		a.restoreIdle(info, start)
-		return false, false
-	}
 	// Record the message before typing: the hook of its turn can come before
 	// send-keys returns.
 	if m != nil {
@@ -875,13 +922,13 @@ func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, te
 	}
 	if _, err := a.d.herdrRun(pane.bin, pane.socket, "pane", "send-text", pane.pane, agyPasted(text)); err != nil {
 		a.forgetTyped(info.NativeID, m)
-		return false, true
+		return false, true, agyHold{}
 	}
 	if _, err := a.d.herdrRun(pane.bin, pane.socket, "pane", "send-keys", pane.pane, "enter"); err != nil {
 		a.forgetTyped(info.NativeID, m)
-		return false, true
+		return false, true, agyHold{}
 	}
-	return true, false
+	return true, false, agyHold{}
 }
 
 // loadTyped brings back the typed messages an earlier daemon was waiting to
@@ -979,7 +1026,8 @@ func (a *agyAdapter) checkTurn(info protocol.SessionInfo) {
 		return
 	}
 	start := agyProcessStart(info.PID)
-	pane, ok := a.agentNetPane(info)
+	pane, hold := a.agentNetPane(info)
+	ok := hold.why == ""
 	if ok {
 		screen, err := a.d.herdrVisibleScreen(pane.bin, pane.socket, pane.pane)
 		if err != nil {
@@ -998,6 +1046,9 @@ func (a *agyAdapter) checkTurn(info protocol.SessionInfo) {
 	a.giveBackTurn(info, start)
 	if ok {
 		a.typeQueued(info)
+	} else {
+		// After the messages are back, so each of them shows the reason.
+		a.noteHold(info, hold, "")
 	}
 }
 
@@ -1051,7 +1102,7 @@ func (a *agyAdapter) giveBackTurn(info protocol.SessionInfo, start string) {
 	}
 }
 
-// restoreIdle puts back a Stop that typeInPane claimed and did not use. A hook
+// restoreIdle puts back the Stop of a claimed turn that never started. A hook
 // that arrived in between owns the newer state, so only the same claim is
 // restored.
 func (a *agyAdapter) restoreIdle(info protocol.SessionInfo, start string) {
@@ -1183,11 +1234,27 @@ func agyBoxText(lines []string, top, bottom int) string {
 // agyWorkingMarkers are the footer hints agy draws while its main loop works.
 var agyWorkingMarkers = []string{"esc to interrupt", "esc to cancel", "ctrl+c to stop"}
 
+// agyScreenHold says why the screen does not let agent-net type, or "". While
+// background work runs, the screen also has to show an idle main prompt.
+func agyScreenHold(screen string, background bool) string {
+	switch {
+	case agyInputHasDraft(screen):
+		return agyHoldDraft
+	case !background || agyPromptIdle(screen):
+		return ""
+	}
+	if _, _, ok := agyInputBox(agyScreenLines(screen)); !ok {
+		return agyHoldNoBox
+	}
+	return agyHoldWorking
+}
+
 // agyPromptIdle says whether agy's main prompt is empty and waiting. It needs
 // a readable input box with no draft, and no working sign: a working hint in
-// the footer or a spinner row above the box. The idle hint "? for shortcuts"
-// is not needed, because agy blanks the footer's left side under a subagent
-// panel. A Stop with fullyIdle false leaves background work running, so this
+// the footer or a spinner row above the box. Hints are read below the box only,
+// because the transcript above can name them and stays on an idle screen. The
+// idle hint "? for shortcuts" is not needed, because agy blanks the footer's
+// left side under a subagent panel. A Stop with fullyIdle false leaves background work running, so this
 // screen is the only proof that the main loop itself can take a turn.
 func agyPromptIdle(screen string) bool {
 	lines := agyScreenLines(screen)
@@ -1195,7 +1262,7 @@ func agyPromptIdle(screen string) bool {
 	if !ok || agyBoxHasDraft(lines, top, bottom) {
 		return false
 	}
-	for _, line := range lines {
+	for _, line := range lines[bottom+1:] {
 		text, _ := agyStyledRunes(line)
 		for _, marker := range agyWorkingMarkers {
 			if strings.Contains(string(text), marker) {
@@ -1337,24 +1404,30 @@ func agySGRDim(params string, on bool) bool {
 // turn it starts.
 func (a *agyAdapter) typeQueued(peer protocol.SessionInfo) {
 	var m protocol.Message
-	found := false
+	var text string
+	found, blocked := false, false
 	a.mu.Lock()
 	for _, q := range a.pending[peer.NativeID] {
-		if q.ExpiresAt.IsZero() || time.Now().Before(q.ExpiresAt) {
-			m, found = q, true
+		if !q.ExpiresAt.IsZero() && !time.Now().Before(q.ExpiresAt) {
+			continue
+		}
+		// One that cannot be typed goes with the hook of a later one.
+		if frame := codexFrame(q); herdrTypeable(frame) {
+			m, text, found = q, frame, true
 			break
 		}
+		blocked = true
 	}
 	a.mu.Unlock()
 	if !found {
+		if blocked {
+			a.noteHold(peer, agyHold{why: agyHoldControlChars}, "")
+		}
 		return
 	}
-	text := codexFrame(m)
-	if !herdrTypeable(text) {
-		return
-	}
-	pane, ok := a.agentNetPane(peer)
-	if !ok {
+	pane, hold := a.agentNetPane(peer)
+	if hold.why != "" {
+		a.noteHold(peer, hold, "")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1379,20 +1452,21 @@ func (a *agyAdapter) typeQueued(peer protocol.SessionInfo) {
 		}
 		return
 	}
-	sent, uncertain := a.typeInPane(peer, pane, text, &m)
+	sent, uncertain, hold := a.typeInPane(peer, pane, text, &m)
 	switch {
 	case uncertain:
 		a.d.finishDelivery(ctx, m, Result{Uncertain: true, Detail: "write failed after connecting; the message may have arrived"})
 	case sent:
 		a.d.finishDelivery(ctx, m, Result{Queued: true, Detail: agyTypedDetail})
 	default:
-		// The session began a turn since the refresh; that turn's hook takes it.
+		// Held, or the session began a turn since the refresh.
 		a.mu.Lock()
 		a.pending[peer.NativeID] = append([]protocol.Message{m}, a.pending[peer.NativeID]...)
 		a.mu.Unlock()
 		if err := a.d.st.clearDelivery(m.ID); err != nil {
 			a.d.Logf("agy: cannot clear delivery %s: %v", m.ID, err)
 		}
+		a.noteHold(peer, hold, "")
 	}
 }
 
@@ -1491,6 +1565,7 @@ func (a *agyAdapter) takePending(e antigravityEvent) *agyHookReply {
 	}
 	if len(remaining) == 0 {
 		delete(a.pending, e.ConversationID)
+		delete(a.held, e.ConversationID)
 	} else {
 		a.pending[e.ConversationID] = remaining
 	}

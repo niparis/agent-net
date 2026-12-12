@@ -122,8 +122,8 @@ func TestHerdrSuspendRealPane(t *testing.T) {
 		return protocol.SessionInfo{PID: pid, NativeID: filepath.Base(out)}
 	}
 	found := func(info protocol.SessionInfo) bool {
-		_, ok := a.agentNetPane(info)
-		return ok
+		_, hold := a.agentNetPane(info)
+		return hold.why == ""
 	}
 
 	// A view as agent-net opens it.
@@ -152,7 +152,7 @@ func TestHerdrSuspendRealPane(t *testing.T) {
 	start := agyProcessStart(info.PID)
 	d.agyEvents[info.NativeID] = antigravityEvent{Event: "Stop", FullyIdle: true, PID: info.PID, ProcessStart: start}
 	target, _ := a.agentNetPane(info)
-	if sent, uncertain := a.typeInPane(info, target, text, nil); !sent || uncertain {
+	if sent, uncertain, _ := a.typeInPane(info, target, text, nil); !sent || uncertain {
 		t.Fatalf("typeInPane: sent=%v uncertain=%v", sent, uncertain)
 	}
 	shows(pane, "RECEIVED")
@@ -180,7 +180,7 @@ func TestHerdrSuspendRealPane(t *testing.T) {
 	waitFor(t, "the stand-in in the foreground", 10*time.Second, func() bool { return found(info) })
 	key(byHand, "ctrl+z")
 	shows(byHand, "Stopped")
-	if sent, uncertain := a.typeInHerdr(info, protocol.Message{ID: "m_held", Body: "must not reach the shell"}); sent || uncertain {
+	if sent, uncertain, _ := a.typeInHerdr(info, protocol.Message{ID: "m_held", Body: "must not reach the shell"}); sent || uncertain {
 		t.Fatalf("typed into the shell: sent=%v uncertain=%v", sent, uncertain)
 	}
 	if strings.Contains(screen(byHand), "must not reach") {
