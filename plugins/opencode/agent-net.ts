@@ -415,8 +415,8 @@ class SessionLink {
   dormant = false;
   model: string | undefined;
   name: string | undefined;
-  // Whether the daemon said this session announced. A plugin reload loses the
-  // instance's set, but the answer to hello restores it here.
+  // Whether the session announced its task. The answer to hello restores it
+  // after a plugin reload, and a successful announce sets it.
   announced = false;
   lastActive = Date.now();
   // The time of the last real turn, which the daemon sends to the gateway. The
@@ -1776,10 +1776,6 @@ export default {
       // An OpenCode without this hook gets no hints.
     }
 
-    // Sessions that have announced their task. Until then, every agent-net
-    // tool result of the session ends with the reminder line.
-    const announced = new Set<string>();
-
     ctx.tool.transform((editor) => {
       for (const def of ALL_TOOLS) {
         const workerRole = isWorker();
@@ -1791,21 +1787,20 @@ export default {
           input: { type: "object", properties: def.properties, required: def.required },
           options: { codemode: false },
           execute: async (input: any, context: any) => {
-            const sid = String(context.sessionID);
-            const text = (s: string) => ({ content: announced.has(sid) || isWorker() ? s : `${s}\n${ANNOUNCE_REMINDER}` });
+            // Until the session has announced its task, every agent-net tool
+            // result ends with the reminder line. The link holds that state.
+            let link: SessionLink | undefined;
+            const text = (s: string) => ({ content: link?.announced || isWorker() ? s : `${s}\n${ANNOUNCE_REMINDER}` });
             try {
-              const link = await ensureLink(sid);
+              link = await ensureLink(String(context.sessionID));
               if (!link) return text("agent-net: this session is not registered with the daemon.");
-              // The daemon remembers an announce this plugin instance may have
-              // lost in a reload, and says so in the answer to hello.
-              if (link.announced) announced.add(sid);
               // Using an agent-net tool is activity, and progress in a turn. It
               // does not depend on OpenCode's event stream reaching this plugin.
               link.touch();
               link.progress();
               const mapped = def.mapParams ? def.mapParams(input ?? {}) : (input ?? {});
               const result = await link.request(def.method, mapped);
-              if (def.method === "announce") announced.add(sid);
+              if (def.method === "announce") link.announced = true;
               return text((def.format ?? ((r) => JSON.stringify(r ?? {}, null, 2)))(result ?? {}));
             } catch (error) {
               return text(error instanceof Error ? error.message : String(error));
