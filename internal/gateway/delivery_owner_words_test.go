@@ -55,6 +55,22 @@ func TestStepReportRefusesOwnerWordsItDoesNotHave(t *testing.T) {
 	}
 }
 
+func TestStepReportRefusesWorkerOwnerWords(t *testing.T) {
+	t.Parallel()
+	r, q := ownerApprovalRig(t, "ask")
+	r.ownerTypes(r.caller, q.OwnerWords)
+	if found, err := r.s.FindOwnerWordsFor(q.OwnerWords, r.worker); err != nil || !found.Found {
+		t.Fatalf("test quote was not found: %+v, %v", found, err)
+	}
+	q.SessionID = r.worker
+	if _, err := r.report(r.a, q); err == nil || !strings.Contains(err.Error(), "worker") {
+		t.Fatalf("worker recorded the owner's words: %v", err)
+	}
+	if got := r.get(q.ChangeID).Evidence; len(got) != 0 {
+		t.Fatalf("evidence was recorded: %+v", got)
+	}
+}
+
 // Words approve an approval step. They never stand for a review, a test or a
 // merge, and only agent-net says where they were typed.
 func TestStepReportOwnerWordsAreOnlyForAnApproval(t *testing.T) {
