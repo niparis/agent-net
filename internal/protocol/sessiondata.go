@@ -95,7 +95,6 @@ const (
 // WorkerLoad is a machine's worker count and admission state (decision 0018).
 type WorkerLoad struct {
 	Running int `json:"running"`
-	Queued  int `json:"queued"`
 	// Room is RoomOK, or the first reason that stops a new worker.
 	Room string `json:"room"`
 	// Headroom ranks machines for a start: the smaller of the free memory
@@ -105,11 +104,9 @@ type WorkerLoad struct {
 	// Reason is the sentence that goes with Room, for example "CPU 5-min
 	// average 82% (target 75%)". Empty when Room is ok.
 	Reason string `json:"reason,omitempty"`
-	// Queue lists the waiting starts, first in line first.
-	Queue []QueuedWorker `json:"queue,omitempty"`
 }
 
-// QueuedWorker is a start that waits for room on a machine (decision 0018).
+// QueuedWorker is a start that waits at the gateway for a machine with room.
 type QueuedWorker struct {
 	QueueID  string `json:"queue_id"`
 	Position int    `json:"position"`
@@ -130,7 +127,7 @@ func (w WorkerLoad) RoomText() string {
 	if room == "" {
 		room = "?"
 	}
-	return fmt.Sprintf("workers %d running, %d queued \u00b7 room: %s", w.Running, w.Queued, room)
+	return fmt.Sprintf("workers %d running \u00b7 room: %s", w.Running, room)
 }
 
 // UsageNode is one machine in the answer to "query.usage".
@@ -146,6 +143,8 @@ type UsageNode struct {
 // UsageAnswer is the answer to "query.usage".
 type UsageAnswer struct {
 	Nodes []UsageNode `json:"nodes"`
+	// Queue lists the starts that wait for room, first in line first.
+	Queue []QueuedWorker `json:"queue,omitempty"`
 }
 
 // ProcUsage is one process in a top list.

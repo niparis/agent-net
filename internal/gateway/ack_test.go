@@ -162,7 +162,9 @@ func TestAckDoesNotWakeTheSender(t *testing.T) {
 	p.expectNoWake(t)
 }
 
-func connectTestNode(t *testing.T, g *Gateway, nodeID string) (*websocket.Conn, chan []byte) {
+// connectTestNode answers worker.resume with success, unless the caller says it
+// answers that itself.
+func connectTestNode(t *testing.T, g *Gateway, nodeID string, ownResume ...bool) (*websocket.Conn, chan []byte) {
 	t.Helper()
 	ctx := t.Context()
 	accepted := make(chan *websocket.Conn, 1)
@@ -197,7 +199,7 @@ func connectTestNode(t *testing.T, g *Gateway, nodeID string) (*websocket.Conn, 
 			}
 			received <- raw
 			var h protocol.Header
-			if json.Unmarshal(raw, &h) == nil && h.Type == "worker.resume" {
+			if json.Unmarshal(raw, &h) == nil && h.Type == "worker.resume" && len(ownResume) == 0 {
 				res, _ := protocol.EncodeResult(h.ID, protocol.WorkerResumeResult{}, nil)
 				_ = client.Write(cancelCtx, websocket.MessageText, res)
 			}

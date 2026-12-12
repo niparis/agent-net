@@ -37,9 +37,13 @@ func newTwoMachineChoice(t *testing.T, launchReply ...func(protocol.WorkerLaunch
 		if _, err := f.s.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at) VALUES(?,?,?,0,0)`, node, "/repo/shop", "shop"); err != nil {
 			t.Fatal(err)
 		}
-		client, received := connectTestNode(t, f.g, node)
+		client, received := connectTestNode(t, f.g, node, true)
 		serveLaunches(t, f.g, node, client, received, launchReply...)
 	}
+	// These tests are about the reports: each one says what it has heard.
+	f.g.usage.mu.Lock()
+	clear(f.g.usage.m)
+	f.g.usage.mu.Unlock()
 	if err := f.s.saveWorkerProfiles([]protocol.WorkerProfile{
 		{Name: "opus", Harness: "claude", Model: "claude-opus-5-5", Effort: "high"},
 		{Name: "deepseek", Harness: "opencode", Model: "deepseek/deepseek-v4.1-flash", Effort: "high"},
@@ -84,6 +88,17 @@ func serveLaunches(t *testing.T, g *Gateway, node string, client *websocket.Conn
 					_ = json.Unmarshal(raw, &c)
 					launch = protocol.WorkerLaunch{StartRef: c.StartRef, Owner: c.Requester, Harness: "claude", Model: "claude-opus-5-5", Project: "shop"}
 					answer = protocol.WorkerContinued{WorkerLaunched: protocol.WorkerLaunched{SessionID: fmt.Sprintf("s_room_%d", n), Task: "continued task"}, Project: "shop", Harness: "claude", Model: "claude-opus-5-5"}
+				case "worker.resume":
+					var r protocol.WorkerResume
+					_ = json.Unmarshal(raw, &r)
+					res := protocol.WorkerResumeResult{}
+					if len(launchReply) > 0 {
+						got := launchReply[0](protocol.WorkerLaunch{StartRef: r.Session, Owner: r.Requester})
+						res.NoRoom, res.Reason = got.NoRoom, got.Reason
+					}
+					answer = res
+				case "worker.kill", "worker.validate_stop":
+					answer = struct{}{}
 				case "worker.task":
 					var p protocol.WorkerQueuedStart
 					_ = json.Unmarshal(raw, &p)

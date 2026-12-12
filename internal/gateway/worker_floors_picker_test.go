@@ -86,7 +86,7 @@ func TestWorkerFloorPickerUnderFloorExcluded(t *testing.T) {
 			},
 		},
 	}
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: quotas})
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: quotas})
 
 	// Claude candidates should be excluded under floor.
 	_, err := g.workerStart(context.Background(), nc, protocol.WorkerStartFrame{
@@ -132,7 +132,7 @@ func TestWorkerFloorPickerAboveFloorKept(t *testing.T) {
 			},
 		},
 	}
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: quotas})
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: quotas})
 
 	_, err := g.workerStart(context.Background(), nc, protocol.WorkerStartFrame{
 		Owner:              owner,
@@ -158,7 +158,7 @@ func TestWorkerFloorPickerNoReadingKeptWithNote(t *testing.T) {
 		GeneratedAt: c.now().Unix(),
 		Providers:   []protocol.QuotaProvider{},
 	}
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: quotas})
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: quotas})
 
 	_, err := g.workerStart(context.Background(), nc, protocol.WorkerStartFrame{
 		Owner:              owner,
@@ -189,7 +189,7 @@ func TestWorkerFloorExplicitModelRefused(t *testing.T) {
 			},
 		},
 	}
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: quotas})
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: quotas})
 
 	// Agent calls explicit start with claude model
 	_, err := g.workerStart(context.Background(), nc, protocol.WorkerStartFrame{
@@ -236,7 +236,7 @@ func TestWorkerFloorOwnerOverride(t *testing.T) {
 			},
 		},
 	}
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: quotas})
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: quotas})
 
 	// Owner session (FromCTO=false) starts worker explicitly on claude
 	_, err := g.workerStart(context.Background(), nc, protocol.WorkerStartFrame{
@@ -270,7 +270,7 @@ func TestWorkerFloorPickerReadsMonthlyWindowFromAnotherMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The start machine reads every other subscription but not opencode-go.
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: &protocol.Quotas{
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: &protocol.Quotas{
 		GeneratedAt: c.now().Unix(),
 		Providers: []protocol.QuotaProvider{
 			{Provider: "claude", Windows: []protocol.QuotaWindow{quotaAXIWindow("seven_day", "week", "weekly", 30)}},
@@ -284,7 +284,7 @@ func TestWorkerFloorPickerReadsMonthlyWindowFromAnotherMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.usage.set(mac, c.now(), protocol.UsageReport{Quotas: &protocol.Quotas{
+	g.usage.set(mac, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: &protocol.Quotas{
 		GeneratedAt: c.now().Unix(),
 		Providers: []protocol.QuotaProvider{{Provider: "opencode-go", Windows: []protocol.QuotaWindow{
 			quotaAXIWindow("rolling", "rolling", "rolling", 95),
@@ -332,7 +332,7 @@ func TestWorkerFloorPickerMonthlyWindowUnderFloorExcluded(t *testing.T) {
 			},
 		},
 	}
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: quotas})
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: quotas})
 
 	_, err := g.workerStart(context.Background(), nc, protocol.WorkerStartFrame{
 		Owner:              owner,
@@ -375,7 +375,7 @@ func TestWorkerFloorPickerMonthlyWindowAboveFloorKept(t *testing.T) {
 			},
 		},
 	}
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: quotas})
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: quotas})
 
 	_, err := g.workerStart(context.Background(), nc, protocol.WorkerStartFrame{
 		Owner:              owner,
@@ -404,7 +404,7 @@ func TestWorkerPickerMonthlyExhaustedOnAnotherMachineRefused(t *testing.T) {
 	}
 	// The start machine reports its other subscriptions but cannot read
 	// opencode-go.
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: &protocol.Quotas{
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: &protocol.Quotas{
 		GeneratedAt: c.now().Unix(),
 		Providers: []protocol.QuotaProvider{
 			{Provider: "deepseek", Windows: []protocol.QuotaWindow{quotaAXIWindow("5h", "5h", "session", 30)}},
@@ -415,7 +415,7 @@ func TestWorkerPickerMonthlyExhaustedOnAnotherMachineRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.usage.set(mac, c.now(), protocol.UsageReport{Quotas: &protocol.Quotas{
+	g.usage.set(mac, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: &protocol.Quotas{
 		GeneratedAt: c.now().Unix(),
 		Providers: []protocol.QuotaProvider{{Provider: "opencode-go", Windows: []protocol.QuotaWindow{
 			quotaAXIWindow("rolling", "rolling", "rolling", 95),
@@ -455,7 +455,7 @@ func TestWorkerPickerNoOwnReportUsesAnotherMachineFloor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.usage.set(mac, c.now(), protocol.UsageReport{Quotas: &protocol.Quotas{
+	g.usage.set(mac, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: &protocol.Quotas{
 		GeneratedAt: c.now().Unix(),
 		Providers: []protocol.QuotaProvider{{Provider: "opencode-go", Windows: []protocol.QuotaWindow{
 			quotaAXIWindow("rolling", "rolling", "rolling", 95),

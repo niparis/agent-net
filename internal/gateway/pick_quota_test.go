@@ -30,7 +30,7 @@ func pickQuotaStart(t *testing.T) (continueFixture, string, int64) {
 	}
 	now := cf.g.store.now()
 	readAt := now.Add(-2 * time.Minute).Unix()
-	cf.g.usage.set(cf.nc.id, now, protocol.UsageReport{Quotas: &protocol.Quotas{GeneratedAt: readAt, Providers: []protocol.QuotaProvider{
+	cf.g.usage.set(cf.nc.id, now, protocol.UsageReport{Workers: testRoom(), Quotas: &protocol.Quotas{GeneratedAt: readAt, Providers: []protocol.QuotaProvider{
 		{Provider: "claude", Windows: []protocol.QuotaWindow{
 			{ID: "5h", Kind: "five_hour", PercentUsed: 70, ResetsAt: now.Add(2 * time.Hour).Unix()},
 			{ID: "week", Kind: "week", PercentUsed: 30, ResetsAt: now.Add(72 * time.Hour).Unix()}}},
@@ -133,7 +133,7 @@ func TestPickKeepsWhatItsRunUsed(t *testing.T) {
 	}
 	cf.clock.advance(30 * time.Minute)
 	now := g.store.now()
-	g.usage.set(cf.nc.id, now, protocol.UsageReport{Quotas: &protocol.Quotas{GeneratedAt: now.Unix(), Providers: []protocol.QuotaProvider{
+	g.usage.set(cf.nc.id, now, protocol.UsageReport{Workers: testRoom(), Quotas: &protocol.Quotas{GeneratedAt: now.Unix(), Providers: []protocol.QuotaProvider{
 		{Provider: "codex", Windows: []protocol.QuotaWindow{{ID: "5h", Kind: "five_hour", PercentUsed: 12}, {ID: "week", Kind: "week", PercentUsed: 21}}}}}})
 	stopped, _ := json.Marshal(protocol.WorkerStopped{SessionID: worker, Project: "alpha", Harness: "codex", Model: terraModel,
 		StartedAt: now.Add(-30 * time.Minute).Unix(), Reason: protocol.StopRunFailed})

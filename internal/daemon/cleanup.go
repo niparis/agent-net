@@ -261,8 +261,9 @@ func cleanupBranch(branch, id string) bool {
 }
 
 // cleanupClaim reads the state that decides whether a worktree may go, under
-// the queue and worker locks and with no git command. It is false when a worker
-// of that ID runs, a start or queue entry uses the branch, or the row changed.
+// the admission and worker locks and with no git command. It is false when a
+// worker of that ID runs, a start uses the branch or may still come for it, or
+// the row changed.
 // With claim set it also marks the worker as being cleaned up, so a resume
 // waits for the next pass instead of using a worktree that is going away.
 func (d *Daemon) cleanupClaim(w cleanupWorktree, claim bool) (bool, error) {
@@ -287,17 +288,8 @@ func (d *Daemon) cleanupClaim(w cleanupWorktree, claim bool) (bool, error) {
 		if active != 0 {
 			return false, nil
 		}
-		queued, err := d.st.queue()
-		if err != nil {
-			return false, err
-		}
-		for _, q := range queued {
-			if q.Base == w.Branch || filepath.Clean(q.Path) == filepath.Clean(w.Path) {
-				return false, nil
-			}
-		}
 		var current int
-		if err := d.st.db.QueryRow(`SELECT count(*) FROM cleanup_worktrees WHERE worker_id=? AND project=? AND path=? AND branch=? AND ended_at=?`, w.ID, w.Project, w.Path, w.Branch, w.EndedAt.UnixNano()).Scan(&current); err != nil {
+		if err := d.st.db.QueryRow(`SELECT count(*) FROM cleanup_worktrees WHERE worker_id=? AND project=? AND path=? AND branch=? AND ended_at=? AND held_until<=?`, w.ID, w.Project, w.Path, w.Branch, w.EndedAt.UnixNano(), time.Now().UnixNano()).Scan(&current); err != nil {
 			return false, err
 		}
 		if current == 0 {
@@ -314,6 +306,16 @@ func (d *Daemon) cleanupClaim(w cleanupWorktree, claim bool) (bool, error) {
 		d.cleaningWorkers[w.ID] = true
 	}
 	return true, nil
+}
+
+// holdWorktrees keeps the worktree of an ended worker, and the worktree that
+// holds a base branch, while a start that needs it waits at the gateway. The
+// gateway drops a wait after workers.queue_timeout, so the hold ends then.
+func (d *Daemon) holdWorktrees(project, id, branch string) {
+	wait := d.SettingsSnapshot().Duration("workers.queue_timeout", settings.Where{Repo: project})
+	if _, err := d.st.db.Exec(`UPDATE cleanup_worktrees SET held_until=? WHERE worker_id=? OR (branch=? AND ?<>'')`, time.Now().Add(wait).UnixNano(), id, branch, branch); err != nil {
+		d.Logf("error where=hold_worktree worker=%s err=%q", id, err)
+	}
 }
 
 func (d *Daemon) cleanupRelease(id string) {
@@ -1053,10 +1055,6 @@ func (d *Daemon) observeLegacyWorktrees(ctx context.Context, project string, now
 	defer d.qmu.Unlock()
 	d.wmu.Lock()
 	defer d.wmu.Unlock()
-	queued, err := d.st.queue()
-	if err != nil {
-		return err
-	}
 	rows, err := d.st.workers()
 	if err != nil {
 		return err
@@ -1078,11 +1076,6 @@ func (d *Daemon) observeLegacyWorktrees(ctx context.Context, project string, now
 		actual, ok := strings.CutPrefix(branch, "refs/heads/")
 		if !strings.HasPrefix(id, "w_") || path != filepath.Join(d.worktreesDir(), id) || !ok || !cleanupBranch(actual, id) || active[id] || d.startingBases[actual] > 0 {
 			return nil
-		}
-		for _, q := range queued {
-			if q.Base == actual || filepath.Clean(q.Path) == path {
-				return nil
-			}
 		}
 		_, err := d.st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at,harness) VALUES(?,?,?,?,?,?) ON CONFLICT(worker_id) DO NOTHING`, id, project, path, actual, now.UnixNano(), harnesses[id])
 		return err

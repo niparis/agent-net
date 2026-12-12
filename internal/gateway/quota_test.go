@@ -23,7 +23,7 @@ func TestNodesInfoCarriesQuotas(t *testing.T) {
 		Provider: "claude",
 		Windows:  []protocol.QuotaWindow{{ID: "seven_day", Label: "week", Kind: "weekly", PercentUsed: 59}},
 	}}}
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: q})
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: q})
 	info, err := g.NodesInfo()
 	if err != nil {
 		t.Fatal(err)

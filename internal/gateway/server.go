@@ -783,6 +783,7 @@ func (g *Gateway) handleNode(w http.ResponseWriter, r *http.Request) {
 	}
 	g.store.Event("node.connected", nodeID, "", "", r.RemoteAddr)
 	g.logLine("node.connected", "node", nodeID, "host", g.store.hostname(nodeID), "remote", r.RemoteAddr)
+	g.wakeWorkerQueue()
 
 	health.Received()
 	go health.Run(ctx, ws, g.opts.KeepalivePingInterval, g.opts.KeepaliveTimeout)

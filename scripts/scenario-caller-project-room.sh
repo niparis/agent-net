@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 go_cmd=$(command -v go || printf '%s/.local/go/bin/go' "$HOME")
 GOMODCACHE=$($go_cmd env GOMODCACHE)
 export GOMODCACHE
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/scenario.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"
 export AGENT_NET_CONFIG_DIR="$tmp/config" AGENT_NET_STATE_DIR="$tmp/state"
@@ -19,8 +19,7 @@ export GOCACHE="${GOCACHE:-/tmp/agent-net-gocache}"
 printf 'build: %s\n' "$(git rev-parse HEAD)"
 run() {
 	printf '\nstep: %s\n' "$1"
-	shift
-	"$go_cmd" test ./internal/gateway -run "^$1\$" -count=1 -v
+	"$go_cmd" test "${3:-./internal/gateway}" -run "^$2\$" -count=1 -v
 }
 run "start for the caller project while h1 is full and h2 has room" TestCallerProjectStartUsesMachineWithRoom
 run "start while h1 has only a stale load report and h2 has room" TestStartSkipsMachineWithoutAFreshLoadReport
@@ -36,3 +35,6 @@ run "queue timeout uses the project's setting" TestGatewayQueueTimeoutUsesExisti
 run "offline owner grace uses the project's setting" TestGatewayQueueOwnerGraceUsesExistingSetting
 run "empty usage report does not wake the queue" TestGatewayQueueEmptyReportSkipsWake
 printf '\nerrors seen: none\n'
+run "read the answer of a start that waits" TestStartCommandQueued ./cmd/agent-net
+run "list workers while a start waits" TestWorkersCommandShowsQueuedStarts ./cmd/agent-net
+run "open the TUI while a start waits, at 80x24 and 120x34" TestHeaderCountsOnlineBusyAndWorkers ./internal/tui

@@ -23,11 +23,10 @@ func firstUntouchedRunLocked(w *worker) bool {
 }
 
 // moveToNextModel ends a worker whose run failed because this machine cannot
-// run its model, and puts its task back in the queue under a new start. The
-// gateway marks the model unavailable here and tracks the new start; the
-// queue then asks the gate for a model, which leaves this one out (decision
-// 0162). When the gateway does not take the report (an older gateway, or no
-// link), the worker ends with the failure as before.
+// run its model. The gateway marks the model unavailable here and puts the
+// task back in its queue, so the gate picks another model and leaves this one
+// out (decision 0162). When the gateway does not take the report (a stopped
+// worker, or no link), the worker ends with the failure as before.
 func (d *Daemon) moveToNextModel(ctx context.Context, w *worker, reason, failure string) {
 	d.wmu.Lock()
 	l := *w.launch
@@ -40,8 +39,8 @@ func (d *Daemon) moveToNextModel(ctx context.Context, w *worker, reason, failure
 	if err == nil {
 		err = json.Unmarshal(raw, &answer)
 	}
-	if err == nil && answer.Ref == "" {
-		err = errors.New("the gateway named no new start")
+	if err == nil && !answer.Queued {
+		err = errors.New("the gateway did not queue a new start")
 	}
 	d.wmu.Lock()
 	w.movesToNextModel = err == nil
@@ -51,27 +50,5 @@ func (d *Daemon) moveToNextModel(ctx context.Context, w *worker, reason, failure
 		d.Logf("worker.model_unavailable start=%s harness=%s model=%s: %v (the start ends here)", l.StartRef, l.Harness, l.Model, err)
 		return
 	}
-	d.wmu.Lock()
-	sid := w.sessionID
-	d.wmu.Unlock()
-	if !d.queueNextModelStart(ctx, sid, l.Model, queuedFromLaunch(l, answer.Ref)) {
-		return
-	}
-	d.Logf("worker.model_unavailable start=%s harness=%s model=%s next_start=%s", l.StartRef, l.Harness, l.Model, answer.Ref)
-	d.processQueue(ctx)
-}
-
-// queueNextModelStart puts the start of the next model in the queue, unless
-// the worker was stopped while the gateway answered: a stop is final, so the
-// task does not go on with another model. It reports whether it queued.
-func (d *Daemon) queueNextModelStart(ctx context.Context, sessionID, model string, e queuedStart) bool {
-	if why := d.st.noRestart(sessionID); why == noRestartStopped {
-		d.notStarted(ctx, e, noRestartReason(sessionID, why))
-		return false
-	}
-	if err := d.st.addQueued(e); err != nil {
-		d.notStarted(ctx, e, "the machine could not run "+model+", and the start could not be queued for the next model: "+err.Error())
-		return false
-	}
-	return true
+	d.Logf("worker.model_unavailable start=%s harness=%s model=%s next_start=%s", l.StartRef, l.Harness, l.Model, answer.QueueID)
 }

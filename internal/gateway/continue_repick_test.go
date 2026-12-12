@@ -258,7 +258,7 @@ func (cf continueFixture) underFloor(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := g.store.now()
-	g.usage.set(cf.nc.id, now, protocol.UsageReport{Quotas: &protocol.Quotas{GeneratedAt: now.Unix(), Providers: []protocol.QuotaProvider{
+	g.usage.set(cf.nc.id, now, protocol.UsageReport{Workers: testRoom(), Quotas: &protocol.Quotas{GeneratedAt: now.Unix(), Providers: []protocol.QuotaProvider{
 		{Provider: "claude", Windows: []protocol.QuotaWindow{{ID: "5h", PercentUsed: 70}}}}}})
 }
 

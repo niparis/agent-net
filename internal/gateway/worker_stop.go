@@ -41,7 +41,7 @@ func (g *Gateway) workerStop(ctx context.Context, nc *nodeConn, p protocol.Worke
 		return nil, reject("requester session %q does not belong to this node", p.Requester)
 	}
 	if protocol.IsQueueID(p.Session) {
-		return g.cancelQueuedStart(ctx, req, p, validate...)
+		return g.cancelGatewayQueuedStart(req, p, validate...)
 	}
 	w, ok, err := g.store.Agent(p.Session)
 	if err != nil {
@@ -98,6 +98,9 @@ func (g *Gateway) workerStop(ctx context.Context, nc *nodeConn, p protocol.Worke
 // still waiting for it back to its sender with a note.
 func (g *Gateway) recordWorkerStop(ctx context.Context, w protocol.AgentView, pending bool) error {
 	if err := g.store.RecordWorkerStop(w.NodeID, w.SessionID, pending); err != nil {
+		return err
+	}
+	if err := g.dropQueuedAfter(w.SessionID); err != nil {
 		return err
 	}
 	g.store.Event("worker.stop_recorded", w.NodeID, w.SessionID, "", fmt.Sprintf("pending=%t", pending))

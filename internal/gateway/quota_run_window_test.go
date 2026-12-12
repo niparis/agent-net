@@ -90,7 +90,7 @@ func (a agyGate) fail(t *testing.T, model, failure string) {
 func TestAgyRunBlockOnArgonWindowLeavesFlash(t *testing.T) {
 	t.Parallel()
 	a := newAgyGate(t)
-	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Quotas: agyLiveReading(a.clock.now().Add(-10*time.Minute), 99)})
+	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Workers: testRoom(), Quotas: agyLiveReading(a.clock.now().Add(-10*time.Minute), 99)})
 	a.fail(t, "gemini-4-argon-high", agyAccountFailure)
 	if err := a.start(t, "agy", "gemini-3.8-flash-low"); err != nil {
 		t.Fatalf("flash refused after an argon run reported quota: %v", err)
@@ -107,7 +107,7 @@ func TestAgyRunBlockOnArgonWindowLeavesFlash(t *testing.T) {
 func TestAgyRunBlockWithoutMatchingWindowBlocksAgy(t *testing.T) {
 	t.Parallel()
 	a := newAgyGate(t)
-	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Quotas: agyLiveReading(a.clock.now().Add(-10*time.Minute), 40)})
+	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Workers: testRoom(), Quotas: agyLiveReading(a.clock.now().Add(-10*time.Minute), 40)})
 	a.fail(t, "mystery-model", agyAccountFailure)
 	for _, model := range []string{"gemini-3.8-flash-low", "gemini-4-argon-high"} {
 		err := a.start(t, "agy", model)
@@ -125,7 +125,7 @@ func TestAgyRunBlockWithoutMatchingWindowBlocksAgy(t *testing.T) {
 func TestAgyRunBlockEndsWhenFresherReadingShowsWindowOpen(t *testing.T) {
 	t.Parallel()
 	a := newAgyGate(t)
-	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Quotas: agyLiveReading(a.clock.now().Add(-10*time.Minute), 99)})
+	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Workers: testRoom(), Quotas: agyLiveReading(a.clock.now().Add(-10*time.Minute), 99)})
 	a.fail(t, "gemini-4-argon-high", agyAccountFailure)
 	if err := a.start(t, "agy", "gemini-4-argon-high"); err == nil {
 		t.Fatal("argon start admitted right after its run reported quota")
@@ -133,13 +133,13 @@ func TestAgyRunBlockEndsWhenFresherReadingShowsWindowOpen(t *testing.T) {
 	// A reading generated before the failure (12:00) does not end the block,
 	// even when it arrives later.
 	a.clock.advance(2 * time.Minute)
-	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Quotas: agyLiveReading(a.clock.now().Add(-7*time.Minute), 40)})
+	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Workers: testRoom(), Quotas: agyLiveReading(a.clock.now().Add(-7*time.Minute), 40)})
 	if err := a.start(t, "agy", "gemini-4-argon-high"); err == nil {
 		t.Fatal("a reading older than the run's report ended the block")
 	}
 	// A reading generated after the failure shows Argon at 40 percent.
 	a.clock.advance(5 * time.Minute)
-	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Quotas: agyLiveReading(a.clock.now(), 40)})
+	a.g.usage.set(a.node, a.clock.now(), protocol.UsageReport{Workers: testRoom(), Quotas: agyLiveReading(a.clock.now(), 40)})
 	if err := a.start(t, "agy", "gemini-4-argon-high"); err != nil {
 		t.Fatalf("argon refused after a fresher reading shows its window open: %v", err)
 	}

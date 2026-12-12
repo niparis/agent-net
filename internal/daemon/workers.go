@@ -39,10 +39,6 @@ type WorkerSettings struct {
 	// MemReserve is the memory in bytes that stays free. Default: the larger
 	// of 1.5 GB and 10 percent of RAM.
 	MemReserve uint64
-	// QueueTimeout is how long a start may wait in the queue. Default 2 h.
-	QueueTimeout time.Duration
-	// QueueTick is how often the queue is looked at. Default 15 s.
-	QueueTick time.Duration
 	// StartGap is the least time between two worker starts. Default 6 s;
 	// zero or negative means none.
 	StartGap time.Duration
@@ -111,12 +107,6 @@ func (s WorkerSettings) filled() WorkerSettings {
 	}
 	if s.CPUTarget <= 0 {
 		number("workers.cpu_target", &s.CPUTarget)
-	}
-	if s.QueueTimeout <= 0 {
-		s.QueueTimeout = defaults.Duration("workers.queue_timeout", where)
-	}
-	if s.QueueTick <= 0 {
-		s.QueueTick = protocol.WorkerQueueTick
 	}
 	if s.StartGap == 0 {
 		s.StartGap = defaults.Duration("workers.start_gap", where)
@@ -760,21 +750,24 @@ func (d *Daemon) startWorker(ctx context.Context, l protocol.WorkerLaunch) (out 
 	if l.Owner == "" {
 		return refuse("a worker needs an owner")
 	}
-	// The OS sandbox is checked before the queue too, so a start that cannot
+	// The OS sandbox is checked before the room too, so a start that cannot
 	// run in it is refused now, not after the wait.
 	if _, err := d.osSandboxChoice(l.Project, l.Harness, l.Permissions, false); err != nil {
 		return refuse("%v", err)
 	}
-	// No room now: the start waits in the queue (decision 0018).
-	if q := d.admitOrQueue(l); q != nil {
-		if !q.Queued && !q.NoRoom {
-			return refuse("%s", q.Reason)
+	// No room now: the gateway keeps the start waiting.
+	if why, ok := d.admitStart(l.Harness, l.Model, l.Base); !ok {
+		if l.Base != "" {
+			d.holdWorktrees(l.Project, "", l.Base)
 		}
-		return *q, nil
+		return protocol.WorkerLaunched{NoRoom: true, Reason: why}, nil
 	}
-	out, err = d.runWorkerStartChecked(ctx, l, set, true, snap)
+	out, err = d.runWorkerStart(ctx, l, set, snap)
 	if err != nil {
 		d.clearStartReservation()
+		if d.stopping() {
+			err = errors.New(stopInterruptedStartNote)
+		}
 	}
 	return out, err
 }
@@ -787,24 +780,9 @@ func validateWorkerIsolation(snap settings.Snapshot, repo, isolation string) err
 }
 
 // runWorkerStart starts a worker that admission has let through. The checks
-// of startWorker are done; l has its isolation filled in.
-func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch) (protocol.WorkerLaunched, error) {
-	snap := d.SettingsSnapshot()
-	set := d.workerSettingsWith(snap, l.Project)
-	if l.Isolation == "" && isGitWorktree(ctx, l.Path) {
-		l.Isolation = protocol.IsolationWorktree
-	}
-	if err := validateWorkerIsolation(snap, l.Project, l.Isolation); err != nil {
-		d.releaseWorkerBase(l.Base)
-		return protocol.WorkerLaunched{}, err
-	}
-	if l.Isolation == protocol.IsolationWorktree {
-		set.StartTimeout = set.BackgroundStartTimeout
-	}
-	return d.runWorkerStartChecked(ctx, l, set, false, snap)
-}
-
-func (d *Daemon) runWorkerStartChecked(ctx context.Context, l protocol.WorkerLaunch, set WorkerSettings, async bool, snap settings.Snapshot) (out protocol.WorkerLaunched, err error) {
+// of startWorker are done; l has its isolation filled in. A start in a
+// worktree answers at once and goes on in the background.
+func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch, set WorkerSettings, snap settings.Snapshot) (out protocol.WorkerLaunched, err error) {
 	selection := protocol.ParseModelSelection(l.Harness, l.Provider, l.Model, l.Effort)
 	l.Model = selection.LegacyModel()
 	transferredBase := false
@@ -863,7 +841,7 @@ func (d *Daemon) runWorkerStartChecked(ctx context.Context, l protocol.WorkerLau
 	d.workers[w.id] = w
 	d.wmu.Unlock()
 
-	if async && l.Isolation == protocol.IsolationWorktree {
+	if l.Isolation == protocol.IsolationWorktree {
 		d.wmu.Lock()
 		w.sessionID = protocol.NewID("s")
 		w.backgroundStart = true
@@ -883,23 +861,22 @@ func (d *Daemon) runWorkerStartChecked(ctx context.Context, l protocol.WorkerLau
 				err = fmt.Errorf("the gateway did not reserve worker session %s", sid)
 				d.endWorker(w, protocol.StopStartFails)
 			}
-			e := queuedStart{ID: l.StartRef, Owner: l.Owner, Project: l.Project, Harness: l.Harness, Model: l.Model, Task: l.Task, Permissions: l.Permissions, FromCTO: l.FromCTO, QueuedAt: w.startedAt, Why: l.Why, NotFamily: l.NotFamily}
 			if err != nil {
 				d.clearStartReservation()
-				d.notStarted(d.ctoCtx, e, err.Error())
+				d.notStarted(d.ctoCtx, l, err.Error())
 				return
 			}
 			err = d.sendQueuedStart(d.ctoCtx, w, protocol.WorkerQueuedStart{Ref: l.StartRef, Owner: l.Owner, SessionID: out.SessionID, Harness: l.Harness, Project: l.Project, Task: l.Task, Worktree: out.Worktree, Branch: out.Branch, Base: l.Base, ProjectRules: out.ProjectRules, Permissions: l.Permissions, OSSandbox: out.OSSandbox, FromCTO: l.FromCTO})
 			if errors.Is(err, errWorkerEnded) {
-				d.notStarted(d.ctoCtx, e, "the worker ended before its task was sent")
+				d.notStarted(d.ctoCtx, l, "the worker ended before its task was sent")
 				return
 			}
 			if err != nil {
 				d.endWorker(w, protocol.StopStartFails)
-				d.notStarted(d.ctoCtx, e, "the worker started, but its task could not be sent: "+err.Error())
+				d.notStarted(d.ctoCtx, l, "the worker started, but its task could not be sent: "+err.Error())
 				return
 			}
-			body := protocol.WorkerStartedText(out.SessionID, l.Harness, l.Model, l.Project, d.hostName(), time.Since(w.startedAt), l.Why) + protocol.WorkerPermissionsLine(l.Permissions, l.Harness, out.OSSandbox) + "\n"
+			body := protocol.WorkerStartedText(out.SessionID, l.Harness, l.Model, l.Project, d.hostName(), time.Since(w.startedAt), l.Why, l.Title) + protocol.WorkerPermissionsLine(l.Permissions, l.Harness, out.OSSandbox) + "\n"
 			if _, err := d.send(d.ctoCtx, protocol.MsgSend{Sender: out.SessionID, Recipient: l.Owner, Type: protocol.TypeNotification, Body: body}); err != nil {
 				d.Logf("worker %s: started notice: %v", w.id, err)
 			}
@@ -1403,8 +1380,10 @@ func (d *Daemon) releaseWorkerReport(id string) {
 // resumeWorkerSession handles "worker.resume" from the gateway: the owner of
 // an ended worker sent it a message, so the worker's own harness session is
 // started again (W10). Only the owner may ask; the gateway checks it and so
-// does this function.
-func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester string) (*protocol.WorkerResumeResult, error) {
+// does this function. canWait says the caller can hold the restart until the
+// machine has room. A message that reached this daemon as its worker ended
+// cannot: it takes the slot the worker just left.
+func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester string, canWait bool) (*protocol.WorkerResumeResult, error) {
 	// ctx is the gateway link's own context, which lasts as long as the link.
 	// A resume that waited on it for an end that never came held resumeMu,
 	// so every later resume on this machine timed out at the gateway too.
@@ -1480,12 +1459,13 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 		return nil, fmt.Errorf("a %s worker cannot be started again: %s", row.Harness, cannotResumeReason(row.Harness))
 	}
 
-	qres, err := d.admitOrQueueResume(&row)
-	if err != nil {
-		return nil, err
-	}
-	if qres != nil {
-		return qres, nil
+	if canWait {
+		if why, ok := d.admitStart(row.Harness, row.Model, row.Base); !ok {
+			d.holdWorktrees(row.Project, row.ID, row.Base)
+			return &protocol.WorkerResumeResult{NoRoom: true, Reason: why}, nil
+		}
+	} else {
+		d.reserveWorkerBase(row.Base)
 	}
 	defer d.releaseWorkerBase(row.Base)
 
@@ -1610,7 +1590,6 @@ func cannotResumeReason(harness string) string {
 // dropWorkerRow forgets an ended worker: its row and its folder. The gateway
 // drops its copy of the worker at the next worker.cleanup.
 func (d *Daemon) dropWorkerRow(r workerRow) bool {
-	d.st.removeQueuedForSession(r.SessionID)
 	set := d.workerSettings("")
 	if set.DeleteSessions != nil && !*set.DeleteSessions && r.Harness == "opencode" {
 		// Preserve the only copy of the conversation when deletion is disabled.

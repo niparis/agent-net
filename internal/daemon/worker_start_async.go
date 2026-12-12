@@ -173,11 +173,7 @@ func (d *Daemon) reportAcceptedStart(id, caller string, p protocol.WorkerStartRe
 		d.Logf("worker.not_started start=%s project=%s harness=%s reason=%q", id, p.Project, p.Harness, err.Error())
 		d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: p.Project, Harness: p.Harness, Status: protocol.StartReportNotStarted, Note: err.Error()})
 	case res.Status == "queued":
-		note := fmt.Sprintf("the machine has no room now: the start waits in its queue (queue id %s, position %d)", res.QueueID, res.Position)
-		if res.QueueReason != "" {
-			note += ": " + res.QueueReason
-		}
-		note += ". A notice follows when it starts."
+		note := fmt.Sprintf("no machine has room now: the start waits at the gateway (queue id %s, position %d). A notice follows when it starts.", res.QueueID, res.Position)
 		if res.ModelNote != "" {
 			note += "\nmodel note: " + res.ModelNote
 		}

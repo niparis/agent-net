@@ -72,12 +72,10 @@ type NodeWorkers struct {
 	// CPUTarget is the 5-minute CPU busy percent above which no worker starts
 	// (default 75); the 5-minute load average is held to it too. MemReserve is
 	// the memory that stays free, such as "2GB" (default: the larger of 1.5GB
-	// and 10 percent of RAM). QueueTimeout is how long a start may wait in the
-	// queue (default 2h). StartGap is the least time between two worker starts
-	// (default 6s; "0s" or a negative duration turns it off).
+	// and 10 percent of RAM). StartGap is the least time between two worker
+	// starts (default 6s; "0s" or a negative duration turns it off).
 	CPUTarget              float64 `json:"cpu_target,omitempty"`
 	MemReserve             string  `json:"mem_reserve,omitempty"`
-	QueueTimeout           string  `json:"queue_timeout,omitempty"`
 	BackgroundStartTimeout string  `json:"background_start_timeout,omitempty"`
 	StartGap               string  `json:"start_gap,omitempty"`
 	CacheMaxAge            string  `json:"cache_max_age,omitempty"`
@@ -138,7 +136,7 @@ func (nc NodeConfig) WorkerSettings() (WorkerSettings, error) {
 		in   string
 		out  *time.Duration
 	}{{"idle", nc.Workers.Idle, &s.Idle}, {"idle_notice", nc.Workers.IdleNotice, &s.IdleNotice}, {"max_age", nc.Workers.MaxAge, &s.MaxAge}, {"owner_grace", nc.Workers.OwnerGrace, &s.OwnerGrace},
-		{"queue_timeout", nc.Workers.QueueTimeout, &s.QueueTimeout}, {"background_start_timeout", nc.Workers.BackgroundStartTimeout, &s.BackgroundStartTimeout}} {
+		{"background_start_timeout", nc.Workers.BackgroundStartTimeout, &s.BackgroundStartTimeout}} {
 		if f.in == "" {
 			continue
 		}

@@ -59,8 +59,8 @@ func runStart(ctx context.Context, op operator.Operator, out io.Writer, args []s
 	}
 	if res.Status == "queued" {
 		fmt.Fprintf(out, "%s\n", res.QueueReason)
-		fmt.Fprintf(out, "start %s (%s%s, project %s on %s) waits for room. A notice comes to you when it starts.\n",
-			res.QueueID, res.Harness, modelSuffix(res.Model), res.Project, res.Hostname)
+		// The machine, harness and model are chosen when there is room.
+		fmt.Fprintf(out, "start %s waits for a machine with room. A notice comes to you when it starts.\n", res.QueueID)
 		if res.MachineNote != "" {
 			fmt.Fprintf(out, "machine: %s\n", res.MachineNote)
 		}
@@ -146,17 +146,17 @@ func runWorkers(ctx context.Context, op operator.Operator, out io.Writer, args [
 		return err
 	}
 	var loads []machineLoad
+	var queued []protocol.QueuedWorker
 	// The panel of one Claude Code session asks for its rows every few seconds.
 	// The machines' room and queues are not that session's, and reading them is
 	// a usage call to the gateway for the whole network, so it is left out.
 	if *ownerClaude == "" {
 		if u, err := op.Usage(cctx); err == nil {
 			loads = machineLoads(u)
+			if u.Gateway != nil {
+				queued = u.Gateway.Queue
+			}
 		}
-	}
-	var queued []protocol.QueuedWorker
-	for _, m := range loads {
-		queued = append(queued, m.load.Queue...)
 	}
 	if *asJSON {
 		// Every row carries a title, so a view such as the Claude Code band
@@ -178,7 +178,8 @@ func runWorkers(ctx context.Context, op operator.Operator, out io.Writer, args [
 		return nil
 	}
 	for _, m := range loads {
-		if m.load.Running > 0 || m.load.Queued > 0 || len(m.load.Queue) > 0 {
+		// A start waits for any machine, so every machine's room says why.
+		if m.load.Running > 0 || len(queued) > 0 {
 			fmt.Fprintf(out, "%s: %s\n", m.host, m.load.RoomText())
 		}
 	}
@@ -211,9 +212,9 @@ func runWorkers(ctx context.Context, op operator.Operator, out io.Writer, args [
 	if len(queued) > 0 {
 		fmt.Fprintln(out, "\nQUEUED STARTS (cancel with agent-net stop <queue id>)")
 		qw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(qw, "QUEUE ID\tPOS\tMACHINE\tPROJECT\tHARNESS\tMODEL\tOWNER\tQUEUED\tREASON")
+		fmt.Fprintln(qw, "QUEUE ID\tPOS\tPROJECT\tHARNESS\tMODEL\tOWNER\tQUEUED\tREASON")
 		for _, q := range queued {
-			fmt.Fprintf(qw, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", q.QueueID, q.Position, q.Hostname, q.Project, q.Harness, dash(q.Model),
+			fmt.Fprintf(qw, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", q.QueueID, q.Position, dash(q.Project), dash(q.Harness), dash(q.Model),
 				q.Owner, time.Unix(q.QueuedAt, 0).Local().Format("Jan 02 15:04"), dash(q.Reason))
 		}
 		return qw.Flush()

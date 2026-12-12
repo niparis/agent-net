@@ -66,7 +66,7 @@ func TestUsageTopicAndQuotaVersion(t *testing.T) {
 	if again[protocol.TopicNodes] != first[protocol.TopicNodes] {
 		t.Fatal("unchanged quotas moved nodes")
 	}
-	g.usage.set("node", time.Now(), protocol.UsageReport{Quotas: &protocol.Quotas{}})
+	g.usage.set("node", time.Now(), protocol.UsageReport{Workers: testRoom(), Quotas: &protocol.Quotas{}})
 	if g.topicVersions()[protocol.TopicNodes] <= again[protocol.TopicNodes] {
 		t.Fatal("changed quotas did not move nodes")
 	}

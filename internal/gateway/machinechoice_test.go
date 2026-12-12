@@ -26,28 +26,28 @@ func TestMostHeadroomPicksTheRoomiestMachine(t *testing.T) {
 	report := func(id string, wl protocol.WorkerLoad) {
 		g.usage.set(id, s.now(), protocol.UsageReport{Workers: &wl})
 	}
-	report("n_a", protocol.WorkerLoad{Running: 3, Queued: 0, Room: protocol.RoomOK, Headroom: 0.10})
-	report("n_b", protocol.WorkerLoad{Running: 1, Queued: 0, Room: protocol.RoomOK, Headroom: 0.40})
+	report("n_a", protocol.WorkerLoad{Running: 3, Room: protocol.RoomOK, Headroom: 0.10})
+	report("n_b", protocol.WorkerLoad{Running: 1, Room: protocol.RoomOK, Headroom: 0.40})
 	keep, note, _ := g.mostHeadroom(cands, byID, "opencode")
 	if len(keep) != 1 || keep[0].Hostname != "beta" || !strings.Contains(note, "picked beta") || !strings.Contains(note, "alpha") {
 		t.Fatalf("keep %+v note %q", keep, note)
 	}
 
 	// A machine with no room loses to one that has it, whatever the numbers.
-	report("n_b", protocol.WorkerLoad{Running: 12, Queued: 2, Room: protocol.RoomCap, Headroom: 0.9})
+	report("n_b", protocol.WorkerLoad{Running: 12, Room: protocol.RoomCap, Headroom: 0.9})
 	keep, note, _ = g.mostHeadroom(cands, byID, "opencode")
 	if len(keep) != 1 || keep[0].Hostname != "alpha" || !strings.Contains(note, "room: cap") {
 		t.Fatalf("keep %+v note %q", keep, note)
 	}
 
 	// Fewer workers do not beat room: a full machine is never chosen over one with room.
-	report("n_a", protocol.WorkerLoad{Running: 3, Queued: 0, Room: protocol.RoomOK, Headroom: 0.10})
-	report("n_b", protocol.WorkerLoad{Running: 0, Queued: 0, Room: protocol.RoomCap, Headroom: 0.9})
+	report("n_a", protocol.WorkerLoad{Running: 3, Room: protocol.RoomOK, Headroom: 0.10})
+	report("n_b", protocol.WorkerLoad{Running: 0, Room: protocol.RoomCap, Headroom: 0.9})
 	keep, note, _ = g.mostHeadroom(cands, byID, "opencode")
 	if len(keep) != 1 || keep[0].Hostname != "alpha" || !strings.Contains(note, "room: cap") {
 		t.Fatalf("keep %+v note %q", keep, note)
 	}
-	report("n_b", protocol.WorkerLoad{Running: 1, Queued: 0, Room: protocol.RoomOK, Headroom: 0.40})
+	report("n_b", protocol.WorkerLoad{Running: 1, Room: protocol.RoomOK, Headroom: 0.40})
 
 	// A machine that does not report (an older agent-net) is left out, and the
 	// machine that can say is chosen.
@@ -56,14 +56,17 @@ func TestMostHeadroomPicksTheRoomiestMachine(t *testing.T) {
 	if missing || len(keep) != 1 || keep[0].Hostname != "alpha" || !strings.Contains(note, "fresh load report") {
 		t.Errorf("chose with one machine that cannot say: %+v note %q missing %v", keep, note, missing)
 	}
-	// A machine that has no headroom figure is left out too.
+	// A machine that cannot measure itself has no headroom figure and still
+	// says it has room. Starts wait for a report, so leaving it out would mean
+	// it never gets one.
 	report("n_b", protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: -1})
 	keep, _, missing = g.mostHeadroom(cands, byID, "opencode")
-	if missing || len(keep) != 1 || keep[0].Hostname != "alpha" {
-		t.Errorf("chose with an unknown headroom: %+v missing %v", keep, missing)
+	if missing || len(keep) != 1 || keep[0].Hostname != "beta" {
+		t.Errorf("a machine with no headroom figure was left out: %+v missing %v", keep, missing)
 	}
-	// When no machine can say, the old rule stays.
+	// When no machine can say, none is picked.
 	delete(g.usage.m, "n_a")
+	delete(g.usage.m, "n_b")
 	if keep, _, missing := g.mostHeadroom(cands, byID, "opencode"); keep != nil || !missing {
 		t.Errorf("chose with no machine that can say: %+v missing %v", keep, missing)
 	}
@@ -107,7 +110,7 @@ func TestStartsHandedOutSinceAReportCountUntilTheNextReport(t *testing.T) {
 			t.Fatalf("no choice: %+v", keep)
 		}
 		landed = append(landed, keep[0].Hostname)
-		g.usage.handOut(keep[0].NodeID)
+		g.usage.launch(keep[0].NodeID)()
 	}
 	if strings.Join(landed, ",") != "alpha,beta,alpha" {
 		t.Fatalf("burst landed %v, want alpha,beta,alpha", landed)

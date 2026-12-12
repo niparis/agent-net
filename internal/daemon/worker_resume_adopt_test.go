@@ -98,7 +98,7 @@ func TestResumeWaitingForTheResumeLockAnswersWithinItsWait(t *testing.T) {
 	defer w.d.resumeMu.Unlock()
 	done := make(chan error, 1)
 	go func() {
-		_, err := w.d.resumeWorkerSession(context.Background(), "s_any", "s_owner")
+		_, err := w.d.resumeWorkerSession(context.Background(), "s_any", "s_owner", false)
 		done <- err
 	}()
 	select {

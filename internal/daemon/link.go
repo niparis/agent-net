@@ -476,6 +476,9 @@ func (d *Daemon) runLink(ctx context.Context) (up bool, err error) {
 	}
 	d.mu.Unlock()
 	d.Logf("connected to gateway")
+	// Starts wait at the gateway for a machine with room, so it hears of this
+	// one now and not at the next periodic report.
+	d.reportUsage(rctx, l)
 	d.startCTOAfterRestart()
 	for _, rm := range left {
 		if d.sessionByID(rm.remove.SessionID) == nil {

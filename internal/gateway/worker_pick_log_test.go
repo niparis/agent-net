@@ -63,7 +63,7 @@ func TestWorkerPickLogLineWritten(t *testing.T) {
 			},
 		},
 	}
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: quotas})
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: quotas})
 
 	ans, err := g.workerStart(ctx, nc, protocol.WorkerStartFrame{
 		Owner: owner,

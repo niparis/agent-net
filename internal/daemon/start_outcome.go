@@ -10,7 +10,7 @@ import (
 )
 
 // A start that leaves the caller's hands ends in a notice to the caller: the
-// worker started, waits in the queue, or did not start. The machine tells the
+// worker started, waits at the gateway, or did not start. The machine tells the
 // gateway, and the gateway makes the notice. These reports used to live in the
 // memory of the daemon, so a restart that came while a start was launching
 // lost them: the caller heard nothing.
@@ -92,12 +92,6 @@ func (d *Daemon) holdStartOutcome(key, kind string, payload any) {
 	}
 }
 
-// holdQueuedStart is holdStartOutcome for a start that left the queue.
-func (d *Daemon) holdQueuedStart(e queuedStart) {
-	d.holdStartOutcome(notStartedOutcomeKey(e.ID), outcomeNotStarted,
-		protocol.WorkerNotStarted{Ref: e.ID, Owner: e.Owner, Project: e.Project, Harness: e.Harness, Reason: restartedStartNote, Permissions: e.Permissions})
-}
-
 // holdAcceptedStart is holdStartOutcome for a start that was answered
 // "accepted" and goes on in the background.
 func (d *Daemon) holdAcceptedStart(id, caller string, p protocol.WorkerStartRequest) {
@@ -121,7 +115,7 @@ func (d *Daemon) reportStartOutcome(ctx context.Context, key, kind string, paylo
 }
 
 // flushStartOutcomes sends the reports that an earlier run or an earlier link
-// could not. Each is tried once: the next connect or the queue tick tries again.
+// could not. Each is tried once: the next connect or usage report tries again.
 func (d *Daemon) flushStartOutcomes(ctx context.Context) {
 	rows, err := d.st.readyStartOutcomes()
 	if err != nil {

@@ -160,6 +160,8 @@ DROP TABLE IF EXISTS nudge_pauses`,
  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, caller TEXT NOT NULL, owner TEXT NOT NULL,
  request TEXT NOT NULL, created_at INTEGER NOT NULL
 )`,
+	// 265: what an automatic start asked for, so it can move to another model.
+	`ALTER TABLE worker_starts ADD COLUMN request TEXT NOT NULL DEFAULT ''`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The

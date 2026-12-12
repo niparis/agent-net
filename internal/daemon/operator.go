@@ -503,8 +503,8 @@ func (d *Daemon) runWorkerStartCall(ctx context.Context, caller string, p protoc
 		ans.Provider = protocol.ModelVendor(ans.Harness, selected.Model)
 	}
 	if ans.Queued {
-		// No room on the machine: the start waits there, and its owner's
-		// machine sends the task when it begins (decision 0018).
+		// No machine has room: the start waits at the gateway, and its owner's
+		// machine sends the task when it begins.
 		return &protocol.WorkerStartResult{Status: "queued", QueueID: ans.QueueID, Position: ans.Position, QueueReason: ans.Reason,
 			NodeID: ans.NodeID, Hostname: ans.Hostname, Project: ans.Project, Path: ans.Path, Harness: ans.Harness,
 			Model: ans.Model, Provider: ans.Provider, Effort: ans.Effort, ModelNote: ans.ModelNote, Title: ans.Title, MachineNote: ans.MachineNote,
@@ -656,7 +656,7 @@ func (d *Daemon) onWorkerFrame(ctx context.Context, l *link, h protocol.Header, 
 	case "worker.resume":
 		var p protocol.WorkerResume
 		if err = json.Unmarshal(raw, &p); err == nil {
-			data, err = d.resumeWorkerSession(ctx, p.Session, p.Requester)
+			data, err = d.resumeWorkerSession(ctx, p.Session, p.Requester, true)
 		}
 	case protocol.FrameModelTest:
 		var p protocol.ModelTestRequest

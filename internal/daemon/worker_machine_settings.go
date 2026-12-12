@@ -27,7 +27,7 @@ func (d *Daemon) machineWorkerOverrides() map[string]json.RawMessage {
 		key   string
 		value time.Duration
 	}{
-		{"workers.idle_timeout", s.Idle}, {"workers.max_age", s.MaxAge}, {"workers.caller_gone_grace", s.OwnerGrace}, {"workers.queue_timeout", s.QueueTimeout},
+		{"workers.idle_timeout", s.Idle}, {"workers.max_age", s.MaxAge}, {"workers.caller_gone_grace", s.OwnerGrace},
 		{"workers.cache_max_age", s.CacheMaxAge}, {"workers.tmp_max_age", s.TmpMaxAge},
 	} {
 		if f.value != 0 {
@@ -87,7 +87,7 @@ func (d *Daemon) workerSettingsWith(snap settings.Snapshot, repo string) WorkerS
 		out   *time.Duration
 	}{
 		{"workers.idle_timeout", local.Idle, &result.Idle}, {"workers.max_age", local.MaxAge, &result.MaxAge},
-		{"workers.caller_gone_grace", local.OwnerGrace, &result.OwnerGrace}, {"workers.queue_timeout", local.QueueTimeout, &result.QueueTimeout},
+		{"workers.caller_gone_grace", local.OwnerGrace, &result.OwnerGrace},
 		{"workers.start_gap", local.StartGap, &result.StartGap},
 		{"workers.cache_max_age", local.CacheMaxAge, &result.CacheMaxAge},
 		{"workers.tmp_max_age", local.TmpMaxAge, &result.TmpMaxAge},

@@ -23,8 +23,7 @@ var (
 )
 
 const (
-	WorkerQueueTick = 15 * time.Second
-	QueueIDPrefix   = "q_"
+	QueueIDPrefix = "q_"
 	// StartIDPrefix is the prefix of the start id that an accepted start is
 	// answered with, before its queue id or session id is known.
 	StartIDPrefix = "a_"
@@ -93,9 +92,11 @@ type WorkerResume struct {
 	Requester string `json:"requester_session"`
 }
 
-// WorkerResumeResult answers "worker.resume". When the machine queued the
-// restart, Queued is true and Position and Reason give its place in the queue.
+// WorkerResumeResult answers "worker.resume". NoRoom says the machine cannot
+// take the worker now, so the gateway keeps the restart waiting. Queued,
+// QueueID and Position come from an older machine that queued it itself.
 type WorkerResumeResult struct {
+	NoRoom   bool   `json:"no_room,omitempty"`
 	Queued   bool   `json:"queued,omitempty"`
 	QueueID  string `json:"queue_id,omitempty"`
 	Position int    `json:"position,omitempty"`
@@ -105,7 +106,6 @@ type WorkerResumeResult struct {
 // WorkerContinue is "worker.continue", gateway to the machine: start a new
 // worker from an ended one. Only the owner of the old worker may ask.
 type WorkerContinue struct {
-	NoQueue bool `json:"no_queue,omitempty"`
 	// StartRef is the reference the gateway tracks this start under (see WorkerLaunch).
 	StartRef string   `json:"start_ref,omitempty"`
 	Touches  []string `json:"touches,omitempty"`
@@ -200,11 +200,20 @@ const (
 	StartReportStarting = "starting"
 )
 
+// noWorker words the worker line of a start that has none. A waiting start has
+// no harness yet when the caller named none.
+func noWorker(harness string) string {
+	if harness == "" {
+		return "none"
+	}
+	return "none (" + harness + ")"
+}
+
 // WorkerStartReportText is the notice for a start that was accepted without
 // an answer and then ended without a running worker, or was queued.
 func WorkerStartReportText(status, project, harness, startID, note string) string {
 	return "[agent-net worker notice]\nstatus: " + status + "\nnote: " + note + "\nstart: " + startID +
-		"\nworker: none (" + harness + "), project " + project + "\n"
+		"\nworker: " + noWorker(harness) + ", project " + project + "\n"
 }
 
 // WorkerAcceptedStartText is the notice for a start that was accepted without
@@ -246,7 +255,7 @@ func WorkerAcceptedStartText(startID, status, session, harness, model, project, 
 // WorkerNotStartedText is the text of the notice for a queued start that did not
 // become a worker.
 func WorkerNotStartedText(project, harness, why string) string {
-	return "[agent-net worker notice]\nstatus: not started\nnote: " + why + "\nworker: none (" + harness + "), project " + project + "\n"
+	return "[agent-net worker notice]\nstatus: not started\nnote: " + why + "\nworker: " + noWorker(harness) + ", project " + project + "\n"
 }
 
 // WorkerStartedText is the notice for a queued start that has become a worker.
@@ -379,20 +388,18 @@ type (
 		// before the gateway chooses a model. Its label is the level. The
 		// machine that starts the worker stores it with the new session.
 		Assessment *WorkerAssessment `json:"assessment,omitempty"`
-		// Recheck names the harness and model a queued automatic start chose. The
-		// gateway puts that candidate first and passes the gate again, so a queued
-		// start keeps its model unless the gate refuses it now (decision 0162).
-		Recheck string `json:"recheck,omitempty"`
 		// Level is an internal caller's fixed level, used when there is no
 		// assessment. A caller sends no difficulty; the judge sets the label.
 		Level string `json:"level,omitempty"`
 		// Precheck is set by the gateway for "worker.precheck": the checks that
 		// need no judge run, nothing starts. A caller never sets it.
 		Precheck bool `json:"-"`
-		// RecheckStart is set by the gateway for "worker.recheck": it verified
-		// that the start it queued on this machine names this owner, and the
-		// owner session may live on another machine. A caller never sets it.
-		RecheckStart bool `json:"-"`
+		// Resume and After are set by the gateway on a start it holds itself;
+		// a caller's frame has them cleared. Resume says the wait is for the
+		// ended worker named by Continue. A stop of the worker session After
+		// drops the wait.
+		Resume bool   `json:"resume,omitempty"`
+		After  string `json:"after,omitempty"`
 	}
 	// WorkerStartReport is "worker.start_report", machine to gateway: the end
 	// of a start the machine had accepted without an answer (the judge and the
@@ -477,16 +484,13 @@ type (
 	}
 	// WorkerLaunch is "worker.launch", gateway to the machine.
 	WorkerLaunch struct {
-		// NoQueue leaves admission waiting to the gateway.
-		NoQueue bool `json:"no_queue,omitempty"`
 		// StartRef is the reference the gateway tracks this start under. A
 		// queued start uses it as its queue ID, and a machine names it when it
 		// reports that the start never became a worker.
 		StartRef string `json:"start_ref,omitempty"`
 		FromCTO  bool   `json:"sender_cto,omitempty"`
-		// Automatic is true when the gateway chose this model itself. A queued
-		// automatic start passes the gate again when it leaves the queue
-		// (decision 0162).
+		// Automatic is true when the gateway chose this model itself, so the
+		// start may move to another one when the machine cannot run it.
 		Automatic bool   `json:"automatic,omitempty"`
 		Project   string `json:"project"`
 		Path      string `json:"path"`
@@ -516,8 +520,8 @@ type (
 		// RecordTask is what the machine keeps as the worker's first task.
 		// Empty means Task.
 		RecordTask string `json:"record_task,omitempty"`
-		// TaskID and ContinuationPartial carry a continued task through the
-		// admission queue to the new worker's first run.
+		// TaskID and ContinuationPartial carry a continued task to the new
+		// worker's first run.
 		TaskID              string `json:"task_id,omitempty"`
 		ContinuationPartial bool   `json:"continuation_partial,omitempty"`
 		// ChangeID is the delivery change a continue carries to the new
@@ -546,8 +550,9 @@ type (
 		// NotFamily contains model families excluded by the caller.
 		NotFamily []string `json:"not_family,omitempty"`
 	}
-	// WorkerLaunched answers "worker.launch". When the machine queued the
-	// start, Queued is true and SessionID is empty.
+	// WorkerLaunched answers "worker.launch". NoRoom says the machine cannot
+	// take the start now. Queued comes from an older machine that queued it
+	// itself; SessionID is then empty.
 	WorkerLaunched struct {
 		NoRoom    bool   `json:"no_room,omitempty"`
 		Starting  bool   `json:"starting,omitempty"`
@@ -608,38 +613,11 @@ type (
 		// OSSandbox is the OS wrapper the worker runs in, for the brief.
 		OSSandbox string `json:"os_sandbox,omitempty"`
 	}
-	// WorkerRecheck is "worker.recheck", machine to gateway: a queued start
-	// asks the gate again when it leaves the queue, because the reading that
-	// chose its model may be old (decision 0162). Ref names the start the
-	// gateway queued on this machine; the owner session may live on another.
-	WorkerRecheck struct {
-		Ref        string            `json:"ref,omitempty"`
-		Owner      string            `json:"owner_session"`
-		Project    string            `json:"project"`
-		Harness    string            `json:"harness,omitempty"`
-		Model      string            `json:"model,omitempty"`
-		Difficulty string            `json:"difficulty,omitempty"`
-		Assessment *WorkerAssessment `json:"assessment,omitempty"`
-		NotFamily  []string          `json:"not_family,omitempty"`
-	}
-	// WorkerRecheckAnswer names the model the gate grants now, or the reason
-	// it refuses the start.
-	WorkerRecheckAnswer struct {
-		Ref       string `json:"ref,omitempty"`
-		Harness   string `json:"harness,omitempty"`
-		Model     string `json:"model,omitempty"`
-		Provider  string `json:"provider,omitempty"`
-		Effort    string `json:"effort,omitempty"`
-		ModelNote string `json:"model_note,omitempty"`
-		Why       string `json:"why,omitempty"`
-		Refused   bool   `json:"refused,omitempty"`
-		Reason    string `json:"reason,omitempty"`
-	}
 	// WorkerModelUnavailable is "worker.model_unavailable", a machine to the
 	// gateway: an automatic start failed at launch because the harness could
 	// not use its model there ("Model unavailable", or a provider with no
 	// login). The gateway marks the model unavailable on that machine until
-	// the next harness inventory, and tracks a new start for the same task.
+	// the next harness inventory, and queues a new start for the same task.
 	WorkerModelUnavailable struct {
 		Ref     string `json:"ref"`
 		Owner   string `json:"owner_session"`
@@ -648,10 +626,10 @@ type (
 		Model   string `json:"model"`
 		Failure string `json:"failure"`
 	}
-	// WorkerModelUnavailableAnswer names the new tracked start. The machine
-	// queues the task under it, and the queue asks the gate for the model.
+	// WorkerModelUnavailableAnswer says the task waits for another model.
 	WorkerModelUnavailableAnswer struct {
-		Ref string `json:"ref"`
+		Queued  bool   `json:"queued"`
+		QueueID string `json:"queue_id,omitempty"`
 	}
 	// WorkerStopFrame is "worker.stop".
 	WorkerStopFrame struct {

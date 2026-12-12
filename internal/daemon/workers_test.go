@@ -851,7 +851,6 @@ func TestWorkerLimitPerMachine(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	set := shortSet
 	set.Max = 2
-	set.QueueTick = 50 * time.Millisecond
 	w := startWorkerNode(t, g, set, nil)
 	repo := newRepo(t, "shop")
 	w.register(t, repo)

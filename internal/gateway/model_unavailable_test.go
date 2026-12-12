@@ -77,34 +77,3 @@ func TestCandidatesLeaveOutAModelThatFailedAtLaunchUntilTheNextInventory(t *test
 		t.Fatalf("candidates after a new inventory = %v, want both", got)
 	}
 }
-
-func TestModelUnavailableReportMarksTheModelAndTracksANewStart(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	g := &Gateway{store: s}
-	if err := s.trackWorkerStart("q-old", "n-new", "s-owner", "demo", "opencode", protocol.WorkersSandboxed, []string{"tests pass"}); err != nil {
-		t.Fatal(err)
-	}
-	nc := &nodeConn{id: "n-new"}
-	if _, err := g.workerModelUnavailable(nc, protocol.WorkerModelUnavailable{Ref: "q-old", Owner: "s-other", Harness: "opencode", Model: "a/b"}); err == nil {
-		t.Fatal("a report for another owner's start must be refused")
-	}
-	answer, err := g.workerModelUnavailable(nc, protocol.WorkerModelUnavailable{Ref: "q-old", Owner: "s-owner", Project: "demo",
-		Harness: "opencode", Model: "alibaba-token-plan/deepseek-v4.1-flash-1017", Failure: "Model unavailable: alibaba-token-plan/deepseek-v4.1-flash-1017"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if answer.Ref == "" || answer.Ref == "q-old" || !protocol.IsQueueID(answer.Ref) {
-		t.Fatalf("new start = %q", answer.Ref)
-	}
-	if _, ok := s.modelUnavailable("n-new", "opencode", "alibaba-token-plan/deepseek-v4.1-flash-1017"); !ok {
-		t.Fatal("the model is not marked unavailable on the machine")
-	}
-	project, perms, done, err := s.startFacts(answer.Ref)
-	if err != nil || project != "demo" || perms != protocol.WorkersSandboxed || !reflect.DeepEqual(done, []string{"tests pass"}) {
-		t.Fatalf("new start = %q %q %v %v", project, perms, done, err)
-	}
-	if err := s.verifyRecheckStart("n-new", answer.Ref, "s-owner"); err != nil {
-		t.Fatalf("the queue's recheck of the new start: %v", err)
-	}
-}

@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/mcpserver"
@@ -109,7 +110,7 @@ func TestCTOStopCancelsAQueuedStart(t *testing.T) {
 	if _, err := ctoRunNow(context.Background(), w.d, "worker_change", args); err != nil {
 		t.Fatal(err)
 	}
-	if count, _ := w.d.st.queueLen(); count != 0 {
-		t.Fatal("the CTO stop did not cancel the queued start")
+	if _, err := ctoRunNow(context.Background(), w.d, "worker_change", args); err == nil || !strings.Contains(err.Error(), "no queued start") {
+		t.Fatalf("the CTO stop did not cancel the queued start: %v", err)
 	}
 }

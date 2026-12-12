@@ -109,9 +109,6 @@ func TestGatewayQueueStopRemovesStart(t *testing.T) {
 func TestGatewayQueueAdmissionRaceKeepsFIFO(t *testing.T) {
 	var calls atomic.Int32
 	f := newGatewayQueueFixture(t, func(l protocol.WorkerLaunch) protocol.WorkerLaunched {
-		if !l.NoQueue {
-			return protocol.WorkerLaunched{Reason: "missing no_queue"}
-		}
 		if calls.Add(1) == 1 {
 			return protocol.WorkerLaunched{NoRoom: true, Reason: "busy now"}
 		}
@@ -122,6 +119,7 @@ func TestGatewayQueueAdmissionRaceKeepsFIFO(t *testing.T) {
 	if second.Position != 2 {
 		t.Fatalf("position=%d", second.Position)
 	}
+	f.g.bgWG.Wait() // the passes the two starts woke
 	queueReport(t, f, f.nodeB, protocol.RoomOK)
 	eventually(t, "admission refusal", func() bool { return calls.Load() == 1 })
 	eventually(t, "queue pass ended", func() bool { return !f.g.workerQueueRunning.Load() })
@@ -228,9 +226,13 @@ func TestGatewayQueueTimeoutUsesExistingSetting(t *testing.T) {
 	p.Project = "/repo/shop"
 	a := queueStart(t, f, p)
 	f.clock.advance(time.Minute)
-	queueReport(t, f, f.nodeB, protocol.RoomCap)
+	f.g.wakeWorkerQueue() // the expiry sweep
 	f.g.bgWG.Wait()
 	assertQueueDropped(t, f, a.QueueID, "it waited 1m0s in the queue")
+	// The feed shows the drop with its project, for an owner with no session.
+	if evs, err := f.s.Events("worker.not_started"); err != nil || len(evs) != 1 || !strings.Contains(evs[0], "project=shop") {
+		t.Fatalf("events: %v %v", evs, err)
+	}
 }
 
 func TestGatewayQueueOwnerGraceUsesExistingSetting(t *testing.T) {
@@ -240,14 +242,14 @@ func TestGatewayQueueOwnerGraceUsesExistingSetting(t *testing.T) {
 	if err := f.s.SetSessionOffline(f.nodeA, f.a); err != nil {
 		t.Fatal(err)
 	}
-	queueReport(t, f, f.nodeB, protocol.RoomCap)
+	f.g.wakeWorkerQueue()
 	f.g.bgWG.Wait()
 	var n int
 	if err := f.s.db.QueryRow(`SELECT COUNT(*) FROM gateway_worker_queue WHERE id=?`, a.QueueID).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("owner grace was skipped: %d %v", n, err)
 	}
 	f.clock.advance(time.Minute)
-	queueReport(t, f, f.nodeB, protocol.RoomCap)
+	f.g.wakeWorkerQueue()
 	f.g.bgWG.Wait()
 	assertQueueDropped(t, f, a.QueueID, "its owner ended or stayed offline while the start waited in the queue")
 }
@@ -301,5 +303,214 @@ func TestGatewayQueueCountSurvivesRestart(t *testing.T) {
 	reopened.wakeWorkerQueue()
 	if n := reopened.workerQueueVersion.Load(); n != 0 {
 		t.Fatalf("empty restored queue woke %d times", n)
+	}
+}
+
+func queuedRows(t *testing.T, f *startsFixture) (n int) {
+	t.Helper()
+	if err := f.s.db.QueryRow(`SELECT COUNT(*) FROM gateway_worker_queue`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestGatewayQueueDropsAnUnreadableRowAndGoesOn(t *testing.T) {
+	f := newGatewayQueueFixture(t)
+	bad := queueStart(t, f, queueRequest(f))
+	queueStart(t, f, queueRequest(f))
+	if _, err := f.s.db.Exec(`UPDATE gateway_worker_queue SET request='{' WHERE id=?`, bad.QueueID); err != nil {
+		t.Fatal(err)
+	}
+	queueReport(t, f, f.nodeB, protocol.RoomOK)
+	queuePlaced(t, f, "h2")
+	eventually(t, "the unreadable row left", func() bool { return queuedRows(t, f) == 0 })
+	f.g.bgWG.Wait() // the notice follows the row
+	assertQueueDropped(t, f, bad.QueueID, "could not read the stored start")
+}
+
+// Machines with room start at once, and each takes one start until it answers.
+func TestGatewayQueueStartsOnSeveralMachinesAtOnce(t *testing.T) {
+	arrived, release := make(chan string, 3), make(chan struct{})
+	f := newGatewayQueueFixture(t, func(l protocol.WorkerLaunch) protocol.WorkerLaunched {
+		arrived <- l.StartRef
+		<-release
+		return protocol.WorkerLaunched{SessionID: "s_" + l.StartRef}
+	})
+	t.Cleanup(func() { close(release) })
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomCap})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomCap})
+	p := queueRequest(f)
+	for _, host := range []string{"h1", "h2", "h1"} {
+		p.Machine = host
+		queueStart(t, f, p)
+	}
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.5})
+	queueReport(t, f, f.nodeB, protocol.RoomOK)
+	for range 2 {
+		select {
+		case <-arrived:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the second machine waited for the first to answer")
+		}
+	}
+	// A new report does not forget the launch that has not answered.
+	queueReport(t, f, f.nodeA, protocol.RoomOK)
+	eventually(t, "queue pass ended", func() bool { return !f.g.workerQueueRunning.Load() })
+	// The two on their way left the queue; the third waits for h1.
+	if len(arrived) != 0 || queuedRows(t, f) != 1 {
+		t.Fatalf("a machine got a second start before it answered: %d more, %d rows", len(arrived), queuedRows(t, f))
+	}
+}
+
+func TestGatewayQueueHoldsARestartUntilItsMachineHasRoom(t *testing.T) {
+	var full atomic.Bool
+	var calls atomic.Int32
+	full.Store(true)
+	f := newGatewayQueueFixture(t, func(l protocol.WorkerLaunch) protocol.WorkerLaunched {
+		calls.Add(1)
+		return protocol.WorkerLaunched{NoRoom: full.Load(), Reason: "busy"}
+	})
+	old, err := f.s.UpsertSession(f.nodeB, protocol.SessionInfo{Harness: "claude", NativeID: "ended", Model: "claude-opus-5-5", Worker: &protocol.WorkerInfo{Owner: f.a, Project: "shop"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetWorkerSessionEnded(f.nodeB, old); err != nil {
+		t.Fatal(err)
+	}
+	send := func() string {
+		t.Helper()
+		note, _, err := f.g.resumeEndedWorker(t.Context(), &nodeConn{id: f.nodeA}, protocol.MsgSend{Sender: f.a, Recipient: old, Type: protocol.TypeRequest, Body: "again"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return note
+	}
+	if note := send(); !strings.Contains(note, "queued #1") || queuedRows(t, f) != 1 {
+		t.Fatalf("note %q, rows %d", note, queuedRows(t, f))
+	}
+	// A second message does not ask the machine again.
+	f.g.bgWG.Wait()
+	before := calls.Load()
+	if note := send(); !strings.Contains(note, "already waits") || calls.Load() != before || queuedRows(t, f) != 1 {
+		t.Fatalf("note %q, calls %d then %d", note, before, calls.Load())
+	}
+	// A stop of the worker ends the wait.
+	if _, err := f.g.workerStop(t.Context(), &nodeConn{id: f.nodeA}, protocol.WorkerStopFrame{Session: old, Requester: f.a}); err != nil {
+		t.Fatal(err)
+	}
+	if n := queuedRows(t, f); n != 0 || f.g.workerQueueCount.Load() != 0 {
+		t.Fatalf("a stopped worker's restart still waits: %d rows", n)
+	}
+}
+
+func TestGatewayQueueRestartsAWaitingWorker(t *testing.T) {
+	var full atomic.Bool
+	full.Store(true)
+	f := newGatewayQueueFixture(t, func(protocol.WorkerLaunch) protocol.WorkerLaunched {
+		return protocol.WorkerLaunched{NoRoom: full.Load()}
+	})
+	old, err := f.s.UpsertSession(f.nodeB, protocol.SessionInfo{Harness: "claude", NativeID: "ended", Model: "claude-opus-5-5", Worker: &protocol.WorkerInfo{Owner: f.a, Project: "shop"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetWorkerSessionEnded(f.nodeB, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.g.resumeEndedWorker(t.Context(), &nodeConn{id: f.nodeA}, protocol.MsgSend{Sender: f.a, Recipient: old, Type: protocol.TypeRequest, Body: "again"}); err != nil {
+		t.Fatal(err)
+	}
+	f.g.bgWG.Wait()
+	full.Store(false)
+	queueReport(t, f, f.nodeB, protocol.RoomOK)
+	queuePlaced(t, f, "h2")
+	if n := queuedRows(t, f); n != 0 {
+		t.Fatalf("%d rows left", n)
+	}
+}
+
+func TestGatewayQueueIsListedWithUsage(t *testing.T) {
+	f := newGatewayQueueFixture(t)
+	a := queueStart(t, f, queueRequest(f))
+	raw, _, err := f.g.handleUsage(&nodeConn{id: f.nodeA}, "query.usage", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := raw.(protocol.UsageAnswer).Queue
+	if len(q) != 1 || q[0].QueueID != a.QueueID || q[0].Position != 1 || q[0].Project != "shop" || q[0].Owner != f.a || q[0].QueuedAt == 0 || q[0].Reason == "" {
+		t.Fatalf("queue: %+v", q)
+	}
+}
+
+func TestGatewayQueueFollowsAReplacedOwner(t *testing.T) {
+	f := newGatewayQueueFixture(t)
+	a := queueStart(t, f, queueRequest(f))
+	fresh, err := f.s.UpsertSession(f.nodeA, protocol.SessionInfo{Harness: "claude", NativeID: "fresh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := f.s.ReplaceSession(f.nodeA, f.a, fresh); err != nil || !moved {
+		t.Fatalf("replace: %v %v", moved, err)
+	}
+	var owner, asked string
+	if err := f.s.db.QueryRow(`SELECT owner, json_extract(request,'$.owner_session') FROM gateway_worker_queue WHERE id=?`, a.QueueID).Scan(&owner, &asked); err != nil || owner != fresh || asked != fresh {
+		t.Fatalf("owner %q, asked %q, want %q: %v", owner, asked, fresh, err)
+	}
+}
+
+// An automatic start whose model the machine cannot run goes back into the
+// queue with what it asked and runs where it can, unless its worker was
+// stopped.
+func TestGatewayQueueTakesBackAStartWhoseModelCannotRun(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		launches := make(chan protocol.WorkerLaunch, 4)
+		f := newGatewayQueueFixture(t, func(l protocol.WorkerLaunch) protocol.WorkerLaunched {
+			launches <- l
+			return protocol.WorkerLaunched{SessionID: "s_" + l.StartRef}
+		})
+		reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.5})
+		reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.4})
+		p := queueRequest(f)
+		p.Model, p.Harness = "auto", ""
+		ans, err := f.g.workerStart(t.Context(), &nodeConn{id: f.nodeA}, p)
+		if err != nil || ans.Queued {
+			t.Fatalf("start: %+v %v", ans, err)
+		}
+		l := <-launches
+		if err := f.s.startSession(f.nodeA, l.StartRef, ans.SessionID); err != nil {
+			t.Fatal(err)
+		}
+		if stopped {
+			if _, err := f.g.workerStop(t.Context(), &nodeConn{id: f.nodeA}, protocol.WorkerStopFrame{Session: ans.SessionID, Requester: f.a}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		report := protocol.WorkerModelUnavailable{Ref: l.StartRef, Owner: f.a, Project: "shop", Harness: l.Harness, Model: l.Model, Failure: "Model unavailable"}
+		bad := report
+		bad.Owner = "s_other"
+		if _, err := f.g.workerModelUnavailable(t.Context(), bad, f.nodeA); err == nil {
+			t.Fatal("a report for another owner's start must be refused")
+		}
+		answer, err := f.g.workerModelUnavailable(t.Context(), report, f.nodeA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := f.s.modelUnavailable(f.nodeA, l.Harness, l.Model); !ok {
+			t.Fatal("the model is not marked unavailable on the machine")
+		}
+		f.g.bgWG.Wait()
+		if stopped {
+			if answer.Queued || queuedRows(t, f) != 0 || len(launches) != 0 {
+				t.Fatalf("the stopped worker's task went on: %+v", answer)
+			}
+			continue
+		}
+		if !answer.Queued {
+			t.Fatalf("answer: %+v", answer)
+		}
+		queuePlaced(t, f, "h2")
+		if next := <-launches; next.Task != "test" {
+			t.Fatalf("the next launch has task %q", next.Task)
+		}
+		f.g.bgWG.Wait()
 	}
 }

@@ -239,8 +239,14 @@ func TestUsageIsOffWithoutASampler(t *testing.T) {
 	n := startNodeCfg(t, g, nodeOpts{cmdline: "/usr/bin/pi"}, nil)
 	helloPi(t, n, "p1", "/w/p", false)
 	cli := cliClient(t, n)
-	a := getUsage(t, cli)
-	if a.Local != nil || (a.Gateway != nil && len(a.Gateway.Nodes) != 0) {
+	// The gateway still hears the worker room: no start goes to a machine that
+	// has not said it has any.
+	var a usageAnswer
+	eventually(t, "the worker room reaches the gateway", func() bool {
+		a = getUsage(t, cli)
+		return a.Gateway != nil && len(a.Gateway.Nodes) == 1
+	})
+	if rep := a.Gateway.Nodes[0].Usage; a.Local != nil || rep.Workers == nil || len(rep.Trees) != 0 || rep.Quotas != nil {
 		t.Errorf("figures from a daemon that does not measure: %+v", a)
 	}
 	if _, err := cli.call("usage_top", map[string]any{"session_id": "s_x"}); err == nil {

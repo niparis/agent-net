@@ -170,7 +170,7 @@ func TestWorkerResumeRefusedOnGatewayError(t *testing.T) {
 			w.waitNotice(t, 1)
 			eventually(t, "first run reported", func() bool { row, ok, _ := w.d.st.workerBySession(res.SessionID); return ok && row.Reported })
 			eventually(t, "worker ended", func() bool { return w.d.workerCount() == 0 })
-			if _, err := w.d.resumeWorkerSession(context.Background(), res.SessionID, w.ownerID()); err == nil {
+			if _, err := w.d.resumeWorkerSession(context.Background(), res.SessionID, w.ownerID(), false); err == nil {
 				t.Fatal("resume ignored a gateway error")
 			}
 			if w.d.workerCount() != 0 || len(w.logs.lines("worker.resumed")) != 0 {

@@ -296,23 +296,6 @@ func TestWorkerStartChecksMCPServers(t *testing.T) {
 	}
 }
 
-// A queued start keeps the choice across a daemon restart.
-func TestQueuedStartKeepsMCPServers(t *testing.T) {
-	st, err := openState(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.close() })
-	q := queuedStart{ID: "q_1", Owner: "s_1", Project: "p", Harness: "claude", Task: "t", MCPServers: protocol.MCPDisable, QueuedAt: time.Now()}
-	if err := st.addQueued(q); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := st.queue()
-	if err != nil || len(rows) != 1 || rows[0].MCPServers != protocol.MCPDisable {
-		t.Fatalf("rows %+v %v", rows, err)
-	}
-}
-
 // The launch frame between the gateway and the machine carries the choice.
 func TestWorkerLaunchCarriesMCPServers(t *testing.T) {
 	raw, _ := json.Marshal(protocol.WorkerLaunch{MCPServers: protocol.MCPApprove})

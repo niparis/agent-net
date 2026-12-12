@@ -835,22 +835,6 @@ func testCTOToolsThroughFakeOpenCode(t *testing.T) {
 
 }
 
-func TestCTOQueuedStartPersistsAttribution(t *testing.T) {
-	s, err := openState(seededStateDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.close()
-	q := queuedStart{ID: "q_test", Owner: "owner", Project: "p", Path: "/tmp/p", Harness: "opencode", Task: "t", QueuedAt: time.Now(), FromCTO: true}
-	if err := s.addQueued(q); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := s.queue()
-	if err != nil || len(rows) != 1 || !rows[0].FromCTO {
-		t.Fatalf("queue: %+v %v", rows, err)
-	}
-}
-
 func TestCTOUndoBeforeFirstMessageIsKept(t *testing.T) {
 	withFakeOpenCodeRouteSets(t, testCTOUndoBeforeFirstMessageIsKept)
 }

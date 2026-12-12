@@ -134,14 +134,11 @@ func (s *Store) verifyStart(nodeID, ref, owner, sessionID string) (bool, error) 
 	return false, nil
 }
 
-// verifyRecheckStart refuses a recheck of a start the gateway did not hand to
-// this machine for this owner. A queued start leaves the queue on the machine
-// that holds it, which is not the owner's machine when the start crossed
-// machines. The tracked start is the proof that the machine may ask, so the
-// owner's node is not checked here.
-func (s *Store) verifyRecheckStart(nodeID, ref, owner string) error {
+// verifyStartNode refuses a report about a start the gateway did not hand to
+// this machine for this owner.
+func (s *Store) verifyStartNode(nodeID, ref, owner string) error {
 	if ref == "" {
-		return reject("a recheck needs a start reference")
+		return reject("a start reference is required")
 	}
 	var rn, ro string
 	err := s.db.QueryRow(`SELECT node_id, owner FROM worker_starts WHERE ref=?`, ref).Scan(&rn, &ro)
@@ -155,6 +152,22 @@ func (s *Store) verifyRecheckStart(nodeID, ref, owner string) error {
 		return reject("start %s does not belong to this machine and owner", ref)
 	}
 	return nil
+}
+
+// keepStartRequest keeps what an automatic start asked for.
+func (s *Store) keepStartRequest(ref string, p protocol.WorkerStartFrame) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`UPDATE worker_starts SET request=? WHERE ref=?`, string(raw), ref)
+	return err
+}
+
+// untrackStart removes an open start the machine did not take.
+func (s *Store) untrackStart(nodeID, ref string) error {
+	_, err := s.db.Exec(`DELETE FROM worker_starts WHERE ref=? AND node_id=? AND state='open'`, ref, nodeID)
+	return err
 }
 
 // claimStart atomically claims an open start before relaying its task.

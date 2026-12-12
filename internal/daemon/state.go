@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS workers (
 		err = carryOpenCTOProposals(db)
 	}
 	if err == nil {
-		_, err = db.Exec(queueSchema)
+		_, err = db.Exec(costSchema)
 	}
 	if err == nil {
 		_, err = db.Exec(claudeDeliveriesSchema)
@@ -122,6 +122,9 @@ CREATE TABLE IF NOT EXISTS workers (
 	if err == nil {
 		_, err = db.Exec(`DROP TABLE IF EXISTS held_starts`)
 	}
+	if err == nil {
+		err = dropWorkerQueue(db)
+	}
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -137,7 +140,7 @@ CREATE TABLE IF NOT EXISTS workers (
 			return nil, err
 		}
 	}
-	for _, col := range []string{"retain_until", "dirty_logged_at", "retain_head"} {
+	for _, col := range []string{"retain_until", "dirty_logged_at", "retain_head", "held_until"} {
 		var has int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('cleanup_worktrees') WHERE name=?`, col).Scan(&has); err != nil {
 			db.Close()
@@ -256,61 +259,6 @@ CREATE TABLE IF NOT EXISTS workers (
 	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('workers') WHERE name = 'owner_name'`).Scan(&hasWorkerOwnerName)
 	if hasWorkerOwnerName == 0 {
 		if _, err := db.Exec(`ALTER TABLE workers ADD COLUMN owner_name TEXT NOT NULL DEFAULT ''`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	// base and record_task keep a continued or based start in the queue. A
-	// queue table from an older version does not have them.
-	for _, col := range []string{"base", "record_task", "title", "permissions", "difficulty_asked", "difficulty_used", "touches", "task_id", "assessment", "change_id", "mcp_servers", "fixes", "resume_session", "why", "not_family"} {
-		var has int
-		db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('worker_queue') WHERE name = ?`, col).Scan(&has)
-		if has == 0 {
-			if _, err := db.Exec(`ALTER TABLE worker_queue ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT ''`); err != nil {
-				db.Close()
-				return nil, err
-			}
-		}
-	}
-	var hasContinuationPartial int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('worker_queue') WHERE name='continuation_partial'`).Scan(&hasContinuationPartial); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if hasContinuationPartial == 0 {
-		if _, err := db.Exec(`ALTER TABLE worker_queue ADD COLUMN continuation_partial INTEGER NOT NULL DEFAULT 0`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	var hasCTO int
-	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('worker_queue') WHERE name = 'sender_cto'`).Scan(&hasCTO)
-	if hasCTO == 0 {
-		if _, err := db.Exec(`ALTER TABLE worker_queue ADD COLUMN sender_cto INTEGER NOT NULL DEFAULT 0`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	var hasAutoContinue int
-	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('worker_queue') WHERE name = 'auto_continue'`).Scan(&hasAutoContinue)
-	if hasAutoContinue == 0 {
-		if _, err := db.Exec(`ALTER TABLE worker_queue ADD COLUMN auto_continue INTEGER NOT NULL DEFAULT 1`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	var hasAutomatic int
-	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('worker_queue') WHERE name = 'automatic'`).Scan(&hasAutomatic)
-	if hasAutomatic == 0 {
-		if _, err := db.Exec(`ALTER TABLE worker_queue ADD COLUMN automatic INTEGER NOT NULL DEFAULT 0`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	var hasOwnerName int
-	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('worker_queue') WHERE name = 'owner_name'`).Scan(&hasOwnerName)
-	if hasOwnerName == 0 {
-		if _, err := db.Exec(`ALTER TABLE worker_queue ADD COLUMN owner_name TEXT NOT NULL DEFAULT ''`); err != nil {
 			db.Close()
 			return nil, err
 		}
@@ -719,5 +667,20 @@ func (s *state) outbox() ([]queued, error) {
 
 func (s *state) dequeue(seq int64) error {
 	_, err := s.db.Exec(`DELETE FROM outbox WHERE seq = ?`, seq)
+	return err
+}
+
+// dropWorkerQueue removes the queue this daemon kept before the gateway held
+// every wait. A start still in it is reported as not started, so its caller
+// does not wait for a worker that will never come.
+func dropWorkerQueue(db *sql.DB) error {
+	var has int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('worker_queue') WHERE name='id'`).Scan(&has); err != nil || has == 0 {
+		return err
+	}
+	_, err := db.Exec(`INSERT OR IGNORE INTO start_outcome_outbox(key,kind,payload,ready,at)
+		SELECT 'ns:'||id, ?, json_object('ref',id,'owner_session',owner,'project',project,'harness',harness,
+			'reason','agent-net was upgraded while this start waited in the queue. Start it again'), 1, unixepoch() FROM worker_queue;
+		DROP TABLE worker_queue`, outcomeNotStarted)
 	return err
 }

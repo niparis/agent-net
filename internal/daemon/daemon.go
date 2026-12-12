@@ -619,7 +619,7 @@ type Daemon struct {
 	// claudeMigrateMu keeps the background Claude worker migration to one run
 	// at a time (claude_workers.go).
 	claudeMigrateMu sync.Mutex
-	// qmu guards worker admission: the queue, lastStart and qGone (queue.go).
+	// qmu guards worker admission: lastStart and startingBases.
 	// It is taken before wmu, never after.
 	qmu sync.Mutex
 	// tmu guards the machine's test slot and its queue (testslot.go). It is
@@ -637,8 +637,6 @@ type Daemon struct {
 	// relaunching names the workers a continue or a resume is starting a new
 	// run from now, so the two cannot both start one. guarded by wmu
 	relaunching map[string]string
-	// qGone is when the owner of a queued start was first seen offline.
-	qGone map[string]time.Time
 	// wmu guards the workers started by this daemon (workers.go).
 	wmu       sync.Mutex
 	workers   map[string]*worker
@@ -787,7 +785,7 @@ func New(cfg Config) (*Daemon, error) {
 	d := &Daemon{startedAt: time.Now(), cfg: cfg, log: cfg.Logger, st: st, sessions: map[string]*localSession{}, activity: activity, announcedSessions: announced, adopted: make(chan struct{}),
 		autoCompact: map[string]*autoCompactState{}, autoCompactEvery: time.Minute,
 		intgWake: make(chan struct{}, 1), outboxWake: make(chan struct{}, 1),
-		mcpHello: map[string]time.Time{}, mcpRepair: repairs, qGone: map[string]time.Time{}, workers: map[string]*worker{}, recent: map[string]recentWorker{}, launchers: map[string]launcher{"opencode": opencodeLauncher{}, "claude": claudeLauncher{},
+		mcpHello: map[string]time.Time{}, mcpRepair: repairs, workers: map[string]*worker{}, recent: map[string]recentWorker{}, launchers: map[string]launcher{"opencode": opencodeLauncher{}, "claude": claudeLauncher{},
 			"pi": piLauncher{}, "codex": codexLauncher{}, "agy": agyLauncher{}},
 		adapters: map[string]Adapter{}, inflight: map[string]chan struct{}{}, lanes: map[string]*lane{}, cmdline: procCmdline, exe: procExe,
 		client: http.DefaultClient}
@@ -906,8 +904,6 @@ func (d *Daemon) Start(ctx context.Context) error {
 	go func() { defer d.wg.Done(); d.workerLoop(ctx) }()
 	d.wg.Add(1)
 	go func() { defer d.wg.Done(); d.workerSessionCleanupLoop(ctx) }()
-	d.wg.Add(1)
-	go func() { defer d.wg.Done(); d.queueLoop(ctx) }()
 	d.wg.Add(1)
 	go func() { defer d.wg.Done(); d.cleanupLoop(ctx) }()
 	d.wg.Add(1)
@@ -1887,12 +1883,8 @@ retryWorker:
 		if w == nil {
 			row, ok, _ := d.st.workerBySession(m.To)
 			if ok && row.EndedReason == protocol.StopHandback && (m.From == row.Owner || m.FromHarness == protocol.OwnerHarness) {
-				res, err := d.resumeWorkerSession(ctx, m.To, row.Owner)
-				if err != nil {
+				if _, err := d.resumeWorkerSession(ctx, m.To, row.Owner, false); err != nil {
 					d.finishDelivery(ctx, m, Result{Detail: err.Error()})
-					return
-				}
-				if res != nil && res.Queued {
 					return
 				}
 				continue
@@ -1907,12 +1899,8 @@ retryWorker:
 				d.finishDelivery(ctx, m, Result{Detail: "only the worker's owner can start it again"})
 				return
 			}
-			res, err := d.resumeWorkerSession(ctx, m.To, owner)
-			if err != nil {
+			if _, err := d.resumeWorkerSession(ctx, m.To, owner, false); err != nil {
 				d.finishDelivery(ctx, m, Result{Detail: err.Error()})
-				return
-			}
-			if res != nil && res.Queued {
 				return
 			}
 			continue
