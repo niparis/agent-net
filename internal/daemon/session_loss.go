@@ -24,10 +24,11 @@ import (
 
 // claudeLostSessionFile is the part of a session file that explains a loss.
 type claudeLostSessionFile struct {
-	Status  string `json:"status"`
-	Kind    string `json:"kind"`
-	Version string `json:"version"`
-	JobID   string `json:"jobId"`
+	Status   string `json:"status"`
+	Kind     string `json:"kind"`
+	Version  string `json:"version"`
+	JobID    string `json:"jobId"`
+	ExitCode *int   `json:"exitCode"`
 }
 
 // claudeSessionGone writes the loss line for a lasting Claude background
@@ -62,14 +63,23 @@ func (d *Daemon) claudeSessionGone(info protocol.SessionInfo, sessionID, stopTok
 	}
 
 	// The job state is Claude's own word on the session: done, stopped or
-	// failed means the supervisor settled it.
+	// failed means the supervisor settled it. A settled job may carry the
+	// exit status it settled on.
 	job, jobState := sf.JobID, ""
+	var exitCode *int
 	if job != "" {
-		if state, ok := claudeJobState(d.cfg.ClaudeSessionsDir, job); ok {
-			jobState = state
+		if state, code, ok := claudeJobState(d.cfg.ClaudeSessionsDir, job); ok {
+			jobState, exitCode = state, code
 		} else {
 			jobState = "unknown"
 		}
+	}
+	if exitCode == nil {
+		exitCode = sf.ExitCode
+	}
+	exit := ""
+	if exitCode != nil {
+		exit = " exit=" + strconv.Itoa(*exitCode)
 	}
 
 	// The background service is the supervisor that runs every background
@@ -77,7 +87,7 @@ func (d *Daemon) claudeSessionGone(info protocol.SessionInfo, sessionID, stopTok
 	// exactly what this line must report, and the verified read drops it.
 	service, servicePID, serviceStarted, rosterUpdated := "unknown", 0, "", ""
 	version := ""
-	if roster, ok := d.readClaudeRosterAny(); ok {
+	if roster, err := d.readClaudeRosterRaw(); err == nil {
 		servicePID = roster.SupervisorPID
 		rosterUpdated = unixMilliText(roster.UpdatedAt)
 		if roster.SupervisorPID > 1 {
@@ -87,8 +97,8 @@ func (d *Daemon) claudeSessionGone(info protocol.SessionInfo, sessionID, stopTok
 				serviceStarted = v.Started.UTC().Format(time.RFC3339)
 			}
 		}
-		// The roster names the version the service runs now, which can be one
-		// update newer than the version the lost session started on.
+		// The roster names the version each session started on. A session
+		// that left it keeps the version in its own file.
 		version = claudeRosterVersion(roster, info.NativeID)
 	}
 	if version == "" {
@@ -96,8 +106,8 @@ func (d *Daemon) claudeSessionGone(info protocol.SessionInfo, sessionID, stopTok
 	}
 
 	reason := claudeLossReason(process, file, job, jobState, service, version)
-	d.Logf("claude.session.gone session=%s native=%s name=%q pid=%d process=%s exit=unknown file=%s file_status=%s file_kind=%s file_version=%s job=%s job_state=%s service=%s service_pid=%d service_started=%s roster_updated=%s claude=%s reason=%q",
-		sessionID, info.NativeID, info.Name, info.PID, process,
+	d.Logf("claude.session.gone session=%s native=%s name=%q pid=%d process=%s%s file=%s file_status=%s file_kind=%s file_version=%s job=%s job_state=%s service=%s service_pid=%d service_started=%s roster_updated=%s claude=%s reason=%q",
+		sessionID, info.NativeID, info.Name, info.PID, process, exit,
 		file, sf.Status, sf.Kind, sf.Version, job, jobState,
 		service, servicePID, serviceStarted, rosterUpdated, version, reason)
 	return reason
@@ -143,30 +153,9 @@ func claudeLossReason(process, file, job, jobState, service, version string) str
 	return strings.Join(parts, ", ")
 }
 
-// readClaudeRosterAny reads the roster even when its supervisor is gone or its
-// age would make the verified read refuse it.
-func (d *Daemon) readClaudeRosterAny() (claudeRoster, bool) {
-	path := d.claudeRosterFile()
-	if path == "" {
-		return claudeRoster{}, false
-	}
-	readFile := d.cfg.readClaudeRosterFile
-	if readFile == nil {
-		readFile = os.ReadFile
-	}
-	raw, err := readFile(path)
-	if err != nil {
-		return claudeRoster{}, false
-	}
-	var r claudeRoster
-	if json.Unmarshal(raw, &r) != nil {
-		return claudeRoster{}, false
-	}
-	return r, true
-}
-
-// claudeRosterVersion is the Claude Code version of the lost session, or the
-// version its service runs now.
+// claudeRosterVersion is the Claude Code version of the lost session, or ""
+// when the roster does not list it. It never reports another session's
+// version: a session that left the roster keeps the version in its own file.
 func claudeRosterVersion(r claudeRoster, native string) string {
 	keys := make([]string, 0, len(r.Workers))
 	for key := range r.Workers {
@@ -177,11 +166,6 @@ func claudeRosterVersion(r claudeRoster, native string) string {
 		w := r.Workers[key]
 		if (w.SessionID == native || (key != "" && strings.HasPrefix(native, key))) && w.CliVersion != "" {
 			return w.CliVersion
-		}
-	}
-	for _, key := range keys {
-		if v := r.Workers[key].CliVersion; v != "" {
-			return v
 		}
 	}
 	return ""

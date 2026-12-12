@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -41,7 +42,7 @@ func TestClaudeBackgroundSessionGoneLogsOnce(t *testing.T) {
 		`","cwd":"/Users/n/code/aod","status":"idle","kind":"bg","version":"2.1.345","jobId":"aodvid1","updatedAt":1}`)
 	writeLossFile(t, filepath.Join(dir, "jobs", "aodvid1", "state.json"), `{"state":"done"}`)
 
-	var removals []protocol.SessionRemove
+	removals := &removalLog{}
 	logs := &syncBuffer{}
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
@@ -59,7 +60,7 @@ func TestClaudeBackgroundSessionGoneLogsOnce(t *testing.T) {
 			case "session.upsert":
 				return json.RawMessage(`{"session_id":"s_54699a7aebb740f2"}`), true, nil
 			case "session.remove":
-				removals = append(removals, params.(protocol.SessionRemove))
+				removals.add(params.(protocol.SessionRemove))
 				return nil, true, nil
 			}
 			return nil, false, nil
@@ -78,25 +79,25 @@ func TestClaudeBackgroundSessionGoneLogsOnce(t *testing.T) {
 	}
 
 	d.SetSessions("claude", nil)
-	lines := logLinesWith(logs.String(), "claude.session.gone")
-	if len(lines) != 1 {
-		t.Fatalf("log lines = %d, want 1:\n%s", len(lines), logs.String())
-	}
-	line := lines[0]
+	eventually(t, "the loss line", func() bool {
+		return len(logLinesWith(logs.String(), "claude.session.gone")) == 1
+	})
+	line := logLinesWith(logs.String(), "claude.session.gone")[0]
 	for _, want := range []string{
-		"session=s_54699a7aebb740f2", "native=" + native, "pid=999999", "process=gone", "exit=unknown",
+		"session=s_54699a7aebb740f2", "native=" + native, "pid=999999", "process=gone",
 		"file=present", "file_status=idle", "file_kind=bg", "file_version=2.1.345",
-		"job=aodvid1", "job_state=done", "service=running", "file_version=2.1.345", "claude=2.1.346", "reason=",
+		"job=aodvid1", "job_state=done", "service=running", "file_version=2.1.345", "claude=2.1.345", "reason=",
 	} {
 		if !strings.Contains(line, want) {
 			t.Errorf("the loss line has no %q:\n%s", want, line)
 		}
 	}
-	if len(removals) != 1 {
-		t.Fatalf("session removals = %d, want 1", len(removals))
+	if strings.Contains(line, "exit=") {
+		t.Errorf("the loss line makes up an exit status the file does not name:\n%s", line)
 	}
-	reason := removals[0].Reason
-	for _, want := range []string{"process gone", "session file present", "job done", "background service running", "Claude Code 2.1.346"} {
+	eventually(t, "the session removal", func() bool { return len(removals.all()) == 1 })
+	reason := removals.all()[0].Reason
+	for _, want := range []string{"process gone", "session file present", "job done", "background service running", "Claude Code 2.1.345"} {
 		if !strings.Contains(reason, want) {
 			t.Errorf("the removal reason has no %q: %q", want, reason)
 		}
@@ -107,9 +108,156 @@ func TestClaudeBackgroundSessionGoneLogsOnce(t *testing.T) {
 	if got := len(logLinesWith(logs.String(), "claude.session.gone")); got != 1 {
 		t.Fatalf("a later pass logged again: %d lines", got)
 	}
-	if len(removals) != 1 {
-		t.Fatalf("a later pass removed the session again: %d removals", len(removals))
+	if got := len(removals.all()); got != 1 {
+		t.Fatalf("a later pass removed the session again: %d removals", got)
 	}
+}
+
+// A lost session names the version it ran, taken from its own entry in Claude's
+// roster, and never the version of another session that is still live. Its
+// exit status is the one the job recorded.
+func TestClaudeLostSessionKeepsItsOwnVersionAndExit(t *testing.T) {
+	dir := t.TempDir()
+	sessions := filepath.Join(dir, "sessions")
+	if err := os.MkdirAll(sessions, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "jobs", "gonejob"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	roster := filepath.Join(dir, "daemon", "roster.json")
+	if err := os.MkdirAll(filepath.Dir(roster), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const lostNative = "10efb1b1-d0eb-4923-9ace-6b394583a9c6"
+	const liveNative = "9a7ee04e-dc63-4f88-9819-ffc72c9028f4"
+	// The lost session left the roster; the live one is still on 2.1.347.
+	writeLossFile(t, roster, fmt.Sprintf(`{"updatedAt":%d,"workers":{"9a7ee04e":{"sessionId":%q,"cliVersion":"2.1.347"}}}`,
+		time.Now().UnixMilli(), liveNative))
+	writeLossFile(t, filepath.Join(sessions, "999999.json"), `{"pid":999999,"sessionId":"`+lostNative+
+		`","cwd":"/work/aod","status":"idle","kind":"bg","version":"2.1.345","jobId":"gonejob"}`)
+	writeLossFile(t, filepath.Join(dir, "jobs", "gonejob", "state.json"), `{"state":"failed","exitCode":7}`)
+
+	removals := &removalLog{}
+	logs := &syncBuffer{}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
+	t.Setenv("AGENT_NET_SOCKET", filepath.Join(t.TempDir(), "d.sock"))
+	d, err := New(Config{
+		StateDir:          t.TempDir(),
+		SocketPath:        filepath.Join(t.TempDir(), "d.sock"),
+		ClaudeSessionsDir: sessions,
+		claudeRosterPath:  roster,
+		Logger:            log.New(logs, "", 0),
+		TempFolders:       []string{},
+		testGatewayCall: func(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			switch typ {
+			case "session.upsert":
+				in := params.(protocol.SessionUpsert).Session
+				return json.RawMessage(fmt.Sprintf(`{"session_id":"s_%s"}`, in.NativeID[:8])), true, nil
+			case "session.remove":
+				removals.add(params.(protocol.SessionRemove))
+				return nil, true, nil
+			}
+			return nil, true, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Stop)
+
+	lost := protocol.SessionInfo{Harness: "claude", NativeID: lostNative, PID: 999999, Cwd: "/work/aod",
+		Name: "AOD Video", Status: "idle", Mode: protocol.ModeBackground}
+	live := protocol.SessionInfo{Harness: "claude", NativeID: liveNative, PID: os.Getpid(), Cwd: "/work/live",
+		Name: "Live", Status: "idle", Mode: protocol.ModeBackground}
+	d.SetSessions("claude", []protocol.SessionInfo{lost, live})
+	d.SetSessions("claude", []protocol.SessionInfo{live})
+	eventually(t, "the loss line", func() bool {
+		return len(logLinesWith(logs.String(), "claude.session.gone")) == 1
+	})
+	line := logLinesWith(logs.String(), "claude.session.gone")[0]
+	if !strings.Contains(line, "native="+lostNative) {
+		t.Fatalf("the loss line is not about the lost session:\n%s", line)
+	}
+	for _, want := range []string{"claude=2.1.345", "exit=7"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the loss line has no %q:\n%s", want, line)
+		}
+	}
+	if strings.Contains(line, "claude=2.1.347") || strings.Contains(line, "exit=unknown") {
+		t.Errorf("the loss line reports another session's facts:\n%s", line)
+	}
+	eventually(t, "the session removal", func() bool { return len(removals.all()) == 1 })
+	if reason := removals.all()[0].Reason; !strings.Contains(reason, "Claude Code 2.1.345") {
+		t.Errorf("the removal reason names another version: %q", reason)
+	}
+}
+
+// Discovery does not wait for the forensic reads of a lost session. They run
+// in the background, so a slow Claude roster does not hold the poll.
+func TestSetSessionsDoesNotWaitForTheLossReport(t *testing.T) {
+	dir := t.TempDir()
+	sessions := filepath.Join(dir, "sessions")
+	if err := os.MkdirAll(sessions, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	roster := filepath.Join(dir, "daemon", "roster.json")
+	if err := os.MkdirAll(filepath.Dir(roster), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const native = "10efb1b1-d0eb-4923-9ace-6b394583a9c6"
+	writeLossFile(t, filepath.Join(sessions, "999999.json"), `{"pid":999999,"sessionId":"`+native+
+		`","cwd":"/work/aod","status":"idle","kind":"bg","jobId":"aodvid1"}`)
+	started, release := make(chan struct{}), make(chan struct{})
+	var startOnce, releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
+	t.Setenv("AGENT_NET_SOCKET", filepath.Join(t.TempDir(), "d.sock"))
+	d, err := New(Config{
+		StateDir:          t.TempDir(),
+		SocketPath:        filepath.Join(t.TempDir(), "d.sock"),
+		ClaudeSessionsDir: sessions,
+		claudeRosterPath:  roster,
+		TempFolders:       []string{},
+		readClaudeRosterFile: func(string) ([]byte, error) {
+			startOnce.Do(func() { close(started) })
+			<-release
+			return nil, os.ErrNotExist
+		},
+		testGatewayCall: func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+			if typ == "session.upsert" {
+				return json.RawMessage(`{"session_id":"s_54699a7aebb740f2"}`), true, nil
+			}
+			return nil, true, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Stop)
+	info := protocol.SessionInfo{Harness: "claude", NativeID: native, PID: 999999, Cwd: "/work/aod",
+		Name: "AOD Video", Status: "idle", Mode: protocol.ModeBackground}
+	d.SetSessions("claude", []protocol.SessionInfo{info})
+	done := make(chan struct{})
+	go func() {
+		d.SetSessions("claude", nil)
+		close(done)
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the loss report never read the roster")
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("SetSessions waited for the forensic read of a lost session")
+	}
+	releaseOnce.Do(func() { close(release) })
 }
 
 // A worker or a foreground session that goes away is not a lasting background
@@ -157,6 +305,25 @@ func TestClaudeWorkerGoneIsNotLogged(t *testing.T) {
 	if lines := logLinesWith(logs.String(), "claude.session.gone"); len(lines) != 0 {
 		t.Fatalf("a worker, foreground or owner-stopped session was reported as a lasting background loss:\n%s", strings.Join(lines, "\n"))
 	}
+}
+
+// removalLog records the removals the daemon sends, across the background
+// loss report and the test.
+type removalLog struct {
+	mu   sync.Mutex
+	list []protocol.SessionRemove
+}
+
+func (r *removalLog) add(remove protocol.SessionRemove) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.list = append(r.list, remove)
+}
+
+func (r *removalLog) all() []protocol.SessionRemove {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]protocol.SessionRemove(nil), r.list...)
 }
 
 // logLinesWith returns the lines of text that contain field.

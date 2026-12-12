@@ -812,6 +812,26 @@ func TestProcessStopStillStopsANonClaudeOrphan(t *testing.T) {
 	}
 }
 
+// A shell that exports CLAUDE_CONFIG_DIR must not decide the roster path. The
+// explicit sessions folder does, so a test never reads the user's real roster.
+func TestClaudeRosterIsReadBesideSessionsDirNotAmbientConfigDir(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	ambient := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", ambient)
+	writeClaudeStopRoster(t, ambient, now, map[string][2]int{"ambient": {101, 102}})
+	writeClaudeStopRoster(t, root, now, map[string][2]int{"own": {201, 202}})
+
+	d := &Daemon{cfg: Config{ClaudeSessionsDir: filepath.Join(root, "sessions")}}
+	r, err := d.readClaudeRosterRaw()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.Workers["own"]; !ok {
+		t.Fatalf("the roster beside ClaudeSessionsDir must be read, got workers %v", r.Workers)
+	}
+}
+
 func TestClaudeRosterFreshnessIsSixtySeconds(t *testing.T) {
 	me := os.Getuid()
 	now := time.Now()
