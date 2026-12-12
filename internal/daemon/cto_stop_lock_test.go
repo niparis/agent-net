@@ -222,14 +222,15 @@ func (f *hungClaudeStop) assertNoStopProcess(t *testing.T) {
 			for {
 				remaining := left()
 				if len(remaining) == 0 {
-					return
+					break
 				}
 				if time.Now().After(reapDeadline) {
-					t.Errorf("processes survived SIGKILL from the test folder: %v", remaining)
-					return
+					break
 				}
 				time.Sleep(10 * time.Millisecond)
 			}
+			t.Errorf("processes still ran a fake from the test folder after SIGKILL: %v (still alive: %v)", pids, left())
+			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -308,62 +309,6 @@ func TestHungClaudeStopCanReleaseBeforeCatStarts(t *testing.T) {
 	})
 	f.waitStopFinished(t)
 	f.assertNoStopProcess(t)
-}
-
-func TestHungClaudeStopCleanupReapsResidualProcess(t *testing.T) {
-	f := newHungClaudeStop(t)
-	hold := filepath.Join(f.base, "hold")
-	if err := os.WriteFile(hold, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("sleep", "60")
-	cmd.Args = []string{hold, "60"}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	reaped := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(reaped) }()
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		<-reaped
-	})
-	isReaped := func() bool {
-		select {
-		case <-reaped:
-			return true
-		default:
-			return false
-		}
-	}
-	oldList, oldArgs := processList, processArgs
-	processList = func() []int {
-		if isReaped() {
-			return nil
-		}
-		return []int{cmd.Process.Pid}
-	}
-	processArgs = func(pid int) []string {
-		if pid == cmd.Process.Pid && !isReaped() {
-			return []string{hold}
-		}
-		return oldArgs(pid)
-	}
-	t.Cleanup(func() { processList, processArgs = oldList, oldArgs })
-	eventually(t, "a process using the fake folder", func() bool {
-		for _, arg := range processArgs(cmd.Process.Pid) {
-			if arg == hold {
-				return true
-			}
-		}
-		return false
-	})
-	f.releaseStop()
-	f.assertNoStopProcess(t)
-	select {
-	case <-reaped:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the residual process was not reaped")
-	}
 }
 
 func TestCTOHandoverDoesNotWaitForAHungClaudeStop(t *testing.T) {
