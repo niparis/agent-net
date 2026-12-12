@@ -26,6 +26,11 @@ type ctoSource interface {
 	CTOGraphHistory(context.Context, int64) ([]protocol.CTOGraphChange, error)
 	CTOUndo(context.Context, int64) error
 }
+
+// ctoFallbackRead is how often a value with no topic of its own is read again.
+// The box waits this long rather than reading it every second.
+const ctoFallbackRead = 30 * time.Second
+
 type ctoWindowSource interface {
 	CTOGraphWindow(context.Context, bool) (protocol.CTOGraphWindow, error)
 }
@@ -44,26 +49,32 @@ type ctoState struct {
 	opening                    bool
 	title, model, harness, err string
 	// slow is set when the last poll ended by its deadline: the box says
-	// "slow, retrying" and keeps what it shows. retried says the background
-	// retry was made, so a second timeout waits for the next regular poll.
-	slow, retried    bool
-	enterNotice      string
-	opencodeModel    string
-	claudeModel      string
-	codexModel       string
-	messages         []string
-	renderCache      map[ctoRenderKey][]string
-	scroll, pageRows int
-	scrollMax        int
-	olderCursor      int
-	olderLoading     bool
-	olderPages       []protocol.CTOEvents
-	lastPoll         ctoPollMsg
-	history          []protocol.CTOGraphChange
-	local            []protocol.CTOAction
-	historyLoaded    bool
-	lastGraphID      int64
-	generation       int
+	// "slow, retrying" and keeps what it shows. The next regular tick retries.
+	slow bool
+	// settingsLoaded and windowLoaded say the poll has read them for this box.
+	// No topic carries their changes, so they are read again on the fallback
+	// and right after this box writes one.
+	settingsLoaded, windowLoaded bool
+	settingsAt, windowAt         time.Time
+	enterNotice                  string
+	opencodeModel                string
+	claudeModel                  string
+	codexModel                   string
+	messages                     []string
+	renderCache                  map[ctoRenderKey][]string
+	scroll, pageRows             int
+	scrollMax                    int
+	olderCursor                  int
+	olderLoading                 bool
+	olderPages                   []protocol.CTOEvents
+	lastPoll                     ctoPollMsg
+	history                      []protocol.CTOGraphChange
+	local                        []protocol.CTOAction
+	historyLoaded                bool
+	historyVersion               uint64
+	historyAt                    time.Time
+	lastGraphID                  int64
+	generation                   int
 }
 type ctoSettingsForm struct {
 	harness    string
@@ -93,6 +104,10 @@ type ctoPollMsg struct {
 	err             error
 	generation      int
 	olderPage       bool
+	// The reads below are skipped on an idle poll, so the answer says which
+	// ones it carries.
+	readSettings, readWindow, readHistory bool
+	graphVersion                          uint64
 }
 type ctoOlderMsg struct {
 	events     protocol.CTOEvents
@@ -161,12 +176,23 @@ func (m Model) ctoEnterCmd(id string) tea.Cmd {
 }
 func (m Model) ctoPollCmd() tea.Cmd {
 	src := m.src.(ctoSource)
-	generation := m.cto.generation
+	c := m.cto
+	generation := c.generation
 	session := m.ctoSessionID()
-	lastGraphID := m.cto.lastGraphID
+	lastGraphID := c.lastGraphID
+	// An idle box reads only the timeline. The settings and the drive window
+	// change when the owner or the CTO acts, and the graph history moves with
+	// its topic, so none of the three is read every second. With no topic to
+	// carry a change they are read again on the fallback.
+	now := m.now()
+	readSettings := !c.settingsLoaded || now.Sub(c.settingsAt) >= ctoFallbackRead
+	readWindow := !c.windowLoaded || now.Sub(c.windowAt) >= ctoFallbackRead
+	graphVersion, graphKnown := m.topicVersions[protocol.TopicGraph]
+	readHistory := !c.historyLoaded || (m.topicActive && graphKnown && graphVersion != c.historyVersion) ||
+		(!m.topicActive && !c.historyAt.IsZero() && now.Sub(c.historyAt) >= ctoFallbackRead)
 	return func() tea.Msg {
-		// The four reads do not depend on each other. They run together, each
-		// with its own deadline, so a slow one no longer delays the others.
+		// The reads do not depend on each other. They run together, each with its
+		// own deadline, so a slow one no longer delays the others.
 		var (
 			wg                       sync.WaitGroup
 			window                   protocol.CTOGraphWindow
@@ -188,44 +214,58 @@ func (m Model) ctoPollCmd() tea.Cmd {
 				f(ctx)
 			}()
 		}
-		if haveWindowSrc {
+		if readWindow && haveWindowSrc {
 			read(func(ctx context.Context) { window, windowErr = windowSrc.CTOGraphWindow(ctx, false) })
 		}
-		read(func(ctx context.Context) { settings, settingsErr = src.CTOSettings(ctx) })
+		if readSettings {
+			read(func(ctx context.Context) { settings, settingsErr = src.CTOSettings(ctx) })
+		}
 		read(func(ctx context.Context) {
 			page, pageErr = m.src.SessionText(ctx, protocol.TextQuery{SessionID: session, Limit: protocol.TextMaxLimit})
 		})
-		read(func(ctx context.Context) { history, historyErr = src.CTOGraphHistory(ctx, lastGraphID) })
+		if readHistory {
+			read(func(ctx context.Context) { history, historyErr = src.CTOGraphHistory(ctx, lastGraphID) })
+		}
 		wg.Wait()
-		// The first failure in this order is the one the screen shows, as it
-		// was when the reads ran one after the other.
+		// The first failure in this order is the one the screen shows.
 		for _, err := range []error{windowErr, settingsErr, pageErr} {
 			if err != nil {
 				return ctoPollMsg{err: err, generation: generation}
 			}
 		}
 		events := ctoEventsFromPage(page)
-		err := historyErr
-		model := settings.Model
-		if model == "" {
-			model = "default"
+		r := ctoPollMsg{events: events, generation: generation, readSettings: readSettings, readWindow: readWindow, readHistory: readHistory, graphVersion: graphVersion}
+		if readWindow {
+			r.windowUntil = window.Until
 		}
-		harness := settings.Harness
-		if harness == "" {
-			harness = "opencode"
+		if readHistory {
+			r.history, r.err = history, historyErr
 		}
-		openCodeModel, claudeModel, codexModel := settings.OpenCodeModel, settings.ClaudeModel, settings.CodexModel
-		if openCodeModel == "" && claudeModel == "" && codexModel == "" && settings.Model != "" {
-			switch harness {
-			case "claude":
-				claudeModel = settings.Model
-			case "codex":
-				codexModel = settings.Model
-			default:
-				openCodeModel = settings.Model
+		if readSettings {
+			model := settings.Model
+			if model == "" {
+				model = "default"
 			}
+			harness := settings.Harness
+			if harness == "" {
+				harness = "opencode"
+			}
+			openCodeModel, claudeModel, codexModel := settings.OpenCodeModel, settings.ClaudeModel, settings.CodexModel
+			if openCodeModel == "" && claudeModel == "" && codexModel == "" && settings.Model != "" {
+				switch harness {
+				case "claude":
+					claudeModel = settings.Model
+				case "codex":
+					codexModel = settings.Model
+				default:
+					openCodeModel = settings.Model
+				}
+			}
+			r.model, r.harness = model, harness
+			r.configuredModel, r.opencodeModel, r.claudeModel, r.codexModel = settings.Model, openCodeModel, claudeModel, codexModel
+			r.title = protocol.CTOTitleOrDefault(settings.Title)
 		}
-		return ctoPollMsg{windowUntil: window.Until, events: events, history: history, model: model, harness: harness, title: protocol.CTOTitleOrDefault(settings.Title), configuredModel: settings.Model, opencodeModel: openCodeModel, claudeModel: claudeModel, codexModel: codexModel, err: err, generation: generation}
+		return r
 	}
 }
 func (m Model) ctoOlderCmd() tea.Cmd {
@@ -450,7 +490,7 @@ func (m *Model) applyCTOPoll(r ctoPollMsg) {
 		return
 	}
 	if r.err != nil {
-		c.slow, c.retried = false, false
+		c.slow = false
 		message := sanitize(r.err.Error())
 		if !c.historyLoaded && strings.Contains(message, "CTO session is not registered") {
 			c.err = ""
@@ -459,21 +499,33 @@ func (m *Model) applyCTOPoll(r ctoPollMsg) {
 		c.err = message
 		return
 	}
-	c.err, c.slow, c.retried = "", false, false
+	c.err, c.slow = "", false
 	if !r.olderPage {
 		c.lastPoll = r
 		c.olderCursor = r.events.Older
 	}
 	events := mergeCTOEventPages(c.olderPages, r.events)
-	c.configuredModel = r.configuredModel
-	c.opencodeModel = r.opencodeModel
-	c.claudeModel = r.claudeModel
-	c.codexModel = r.codexModel
-	c.model = r.model
-	c.harness = r.harness
-	c.windowUntil = r.windowUntil
-	c.title = protocol.CTOTitleOrDefault(r.title)
-	c.history = r.history
+	if r.readSettings {
+		c.settingsLoaded = true
+		c.settingsAt = m.now()
+		c.configuredModel = r.configuredModel
+		c.opencodeModel = r.opencodeModel
+		c.claudeModel = r.claudeModel
+		c.codexModel = r.codexModel
+		c.model = r.model
+		c.harness = r.harness
+		c.title = protocol.CTOTitleOrDefault(r.title)
+	}
+	if r.readWindow {
+		c.windowLoaded = true
+		c.windowAt = m.now()
+		c.windowUntil = r.windowUntil
+	}
+	if r.readHistory {
+		c.history = r.history
+		c.historyVersion = r.graphVersion
+		c.historyAt = m.now()
+	}
 	type line struct {
 		at   int64
 		text string

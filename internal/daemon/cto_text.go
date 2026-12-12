@@ -123,20 +123,27 @@ func ctoTextEntry(raw json.RawMessage) (role, text, tool string, at int64, ok bo
 // must relay instead of starting a second CTO. When the gateway cannot answer,
 // the local record is the best information there is.
 func (d *Daemon) ctoOnThisNode(ctx context.Context) bool {
+	on, _ := d.ctoNodeMatch(ctx)
+	return on
+}
+
+// ctoNodeMatch is ctoOnThisNode with whether the gateway answered. A cached
+// answer is only kept when it is known, so a failed read stays a best guess.
+func (d *Daemon) ctoNodeMatch(ctx context.Context) (bool, bool) {
 	data, err := d.call(ctx, "query.agents", protocol.QueryAgents{IncludeOwners: true, Harness: "cto"})
 	if err != nil {
-		return true
+		return true, false
 	}
 	var r protocol.AgentsResult
 	if json.Unmarshal(data, &r) != nil {
-		return true
+		return true, false
 	}
 	for _, a := range r.Agents {
 		if a.Harness == "cto" {
-			return a.NodeID == d.cfg.NodeID
+			return a.NodeID == d.cfg.NodeID, true
 		}
 	}
-	return true
+	return true, true
 }
 
 // ctoTextQuery answers session_text for the CTO session. handled is false when
@@ -152,7 +159,9 @@ func (d *Daemon) ctoTextQuery(ctx context.Context, q protocol.TextQuery) (bool, 
 	if id == "" || q.SessionID != id {
 		return false, protocol.TextPage{}, nil
 	}
-	if !d.ctoOnThisNode(ctx) {
+	// The session text poll reads the timeline every second; only a move of
+	// the CTO to another machine changes the answer, so it is kept briefly.
+	if !d.ctoOnThisNodeCached(ctx) {
 		return false, protocol.TextPage{}, nil
 	}
 	page, err := d.ctoTextPage(ctx, q)

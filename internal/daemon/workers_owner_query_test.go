@@ -24,7 +24,7 @@ func TestWorkersQueryOfOneOwnerDoesNotFetchEveryAgent(t *testing.T) {
 	const claudeID = "11111111-2222-3333-4444-555555555555"
 	w.d.mu.Lock()
 	w.d.sessions[key("claude", claudeID)] = &localSession{
-		info: protocol.SessionInfo{Harness: "claude", NativeID: claudeID}, sessionID: owner}
+		info: protocol.SessionInfo{Harness: "claude", NativeID: claudeID, Name: "owner"}, sessionID: owner}
 	w.d.mu.Unlock()
 	res := w.mustStart(t, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "say ok"})
 	// Many other sessions on the network: the owner's panel must not read them.
@@ -132,6 +132,9 @@ func TestWorkersViewKeepsTheSameRowsWhenTheGatewaySkipsOldEndedWorkers(t *testin
 	}
 	before := query()
 	agents = newAgents
+	// The panel keeps its answer until the workers topic moves. This rig has
+	// no link, so forget the held answer to compare the two gateway answers.
+	d.workersReads = workersViewCache{}
 	after := query()
 	if string(before) != string(after) {
 		t.Fatalf("the panel result changed:\nbefore %s\nafter  %s", before, after)

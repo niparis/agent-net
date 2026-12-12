@@ -282,6 +282,9 @@ func TestCTOGraphChangeRefreshesOpenCard(t *testing.T) {
 	m = updated.(Model)
 	m.mapOn = true
 	src.history = []protocol.CTOGraphChange{{ID: 5, Kind: "node", Node: "architect", NewValue: "architect"}}
+	// The history is read when the graph topic moves; a poll alone keeps it.
+	m.topicActive = true
+	m.topicVersions = map[string]uint64{protocol.TopicGraph: 2}
 	m.cto.polling = true
 	updated, cmd = m.update(m.ctoPollCmd()())
 	m = updated.(Model)
@@ -803,7 +806,7 @@ func TestCTOGroupsCharterActions(t *testing.T) {
 func TestCTOMergedTimelineKeepsSwitchDivider(t *testing.T) {
 	m := New(&fakeCTOSource{fakeSource: &fakeSource{}})
 	m.cto = &ctoState{generation: 1}
-	m.applyCTOPoll(ctoPollMsg{generation: 1, harness: "claude", model: "opus", events: protocol.CTOEvents{
+	m.applyCTOPoll(ctoPollMsg{generation: 1, readSettings: true, harness: "claude", model: "opus", events: protocol.CTOEvents{
 		Messages: []json.RawMessage{json.RawMessage(`{"type":"user","text":"old message","time":{"created":1000}}`), json.RawMessage(`{"type":"assistant","text":"new message","time":{"created":3000}}`)},
 		Actions:  []protocol.CTOAction{{Text: "switched to claude · opus · 14:02", At: 2_000_000_000}},
 	}})
@@ -811,7 +814,7 @@ func TestCTOMergedTimelineKeepsSwitchDivider(t *testing.T) {
 	if !strings.Contains(joined, "old message") || !strings.Contains(joined, "switched to claude · opus · 14:02") || !strings.Contains(joined, "new message") {
 		t.Fatal(joined)
 	}
-	m.applyCTOPoll(ctoPollMsg{generation: 1, harness: "claude", model: "opus", events: protocol.CTOEvents{
+	m.applyCTOPoll(ctoPollMsg{generation: 1, readSettings: true, harness: "claude", model: "opus", events: protocol.CTOEvents{
 		Messages: []json.RawMessage{json.RawMessage(`{"type":"user","text":"old message","time":{"created":1000}}`), json.RawMessage(`{"type":"assistant","text":"new message","time":{"created":3000}}`)},
 		Actions:  []protocol.CTOAction{{Text: "switched to claude · opus · 14:02", At: 2_000_000_000}},
 	}})
@@ -824,7 +827,7 @@ func TestCTOSwitchDividerGolden(t *testing.T) {
 	m := New(&fakeCTOSource{fakeSource: &fakeSource{}})
 	m.cto = &ctoState{generation: 1}
 	m.focus = focusCTO
-	m.applyCTOPoll(ctoPollMsg{generation: 1, harness: "claude", model: "opus", events: protocol.CTOEvents{
+	m.applyCTOPoll(ctoPollMsg{generation: 1, readSettings: true, harness: "claude", model: "opus", events: protocol.CTOEvents{
 		Messages: []json.RawMessage{json.RawMessage(`{"type":"user","text":"OpenCode message","time":{"created":1793282700000}}`), json.RawMessage(`{"type":"assistant","text":"Claude reply","time":{"created":1793282820000}}`)},
 		Actions:  []protocol.CTOAction{{Text: "switched to claude · opus · 14:07", At: 1793282760000000000}},
 	}})

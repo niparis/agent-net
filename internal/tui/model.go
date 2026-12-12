@@ -501,7 +501,7 @@ func (m Model) fetchCmd() tea.Cmd {
 	}
 	wants := func(topic string) bool { return full || topics[topic] }
 	onboardingRevision, onboardingPending := m.onboardingRevision, m.onboardingPending
-	askUsage := full && m.usageDue() || topics[protocol.TopicUsage]
+	askUsage := (full || topics[protocol.TopicUsage]) && m.usageDue()
 	ctoOnScreen := m.focus == focusCTO
 	chiefAt := m.chiefAt
 	wantWorkerLog := m.tab == quotasTab && m.workersLog
@@ -876,12 +876,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.onboardingCTOLast, m.onboardingCTOLoaded = last, true
 		}
 		m.applyCTOPoll(msg)
-		if msg.err != nil && operator.IsSlow(msg.err) && !m.cto.retried {
-			// The first timeout asks once more at once; the next one waits
-			// for the regular poll.
-			m.cto.retried, m.cto.polling = true, true
-			return m, m.ctoPollCmd()
-		}
 		if msg.err == nil {
 			m.cto.historyLoaded = true
 			if len(msg.history) > 0 {
@@ -926,6 +920,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cto.err = sanitize(msg.err.Error())
 			} else {
 				m.cto.windowUntil = msg.window.Until
+				m.cto.windowLoaded = true
+				m.cto.windowAt = m.now()
 				m.cto.err = ""
 			}
 		}
@@ -956,10 +952,14 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cto.configuredModel = msg.settings.Model
 				m.cto.opencodeModel = msg.settings.OpenCodeModel
 				m.cto.claudeModel = msg.settings.ClaudeModel
-				if m.cto.opencodeModel == "" && m.cto.claudeModel == "" && msg.settings.Model != "" {
-					if msg.settings.Harness == "claude" {
+				m.cto.codexModel = msg.settings.CodexModel
+				if m.cto.opencodeModel == "" && m.cto.claudeModel == "" && m.cto.codexModel == "" && msg.settings.Model != "" {
+					switch msg.settings.Harness {
+					case "claude":
 						m.cto.claudeModel = msg.settings.Model
-					} else {
+					case "codex":
+						m.cto.codexModel = msg.settings.Model
+					default:
 						m.cto.opencodeModel = msg.settings.Model
 					}
 				}
@@ -971,6 +971,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.cto.model == "" {
 					m.cto.model = "default"
 				}
+				m.cto.settingsLoaded = true
+				m.cto.settingsAt = m.now()
 			}
 		}
 		return m, nil

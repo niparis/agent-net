@@ -136,6 +136,32 @@ func TestFetchChiefStatusOnlyWhereNeeded(t *testing.T) {
 	}
 }
 
+// The usage topic moves with session activity every second, but the daemons
+// report usage every ten seconds. A moved topic is the signal to read again
+// only when the five second interval is due.
+func TestUsageTopicDoesNotBeatItsInterval(t *testing.T) {
+	src := &fetchCountSource{fakeSource: &fakeSource{snap: fakeSnapshot(), usage: fakeUsage(), counts: fakeCounts()}}
+	m := New(src)
+	clock := t0
+	m.loc, m.now = time.UTC, func() time.Time { return clock }
+	m.topicActive = true
+	m.topicLastFull = t0
+	m.topicView = m.topicViewKey()
+	m.topicDirty = map[string]bool{}
+	m = refreshTimes(m, 1)
+	src.resetCalls()
+	for i := 0; i < 60; i++ {
+		clock = clock.Add(time.Second)
+		m.topicDirty[protocol.TopicUsage] = true
+		m = send(m, m.fetchCmd()())
+	}
+	got := src.count("usage")
+	if got > 14 {
+		t.Fatalf("%d usage reads in a minute with a moving topic, want at most 14", got)
+	}
+	t.Logf("usage reads per minute with a moving usage topic: %d", got)
+}
+
 // The CTO poll runs only while its box is on screen.
 func TestTickPollsCTOOnlyWhenItsBoxIsVisible(t *testing.T) {
 	src := &fakeCTOSource{fakeSource: &fakeSource{snap: fakeSnapshot()}}

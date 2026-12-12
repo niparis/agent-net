@@ -162,7 +162,7 @@ func (f *deliveryCaller) Call(_ context.Context, method string, params any) (jso
 	return json.Marshal(page)
 }
 
-func TestGatewayDeliveryPagesThroughEveryState(t *testing.T) {
+func TestGatewayDeliveryReadsOnlyActiveChanges(t *testing.T) {
 	a, b := listView(t0), listView(t0)
 	b.Change.ID, b.Change.Project = "ch_4", "voicemechs"
 	done := listView(t0)
@@ -177,30 +177,18 @@ func TestGatewayDeliveryPagesThroughEveryState(t *testing.T) {
 	}}
 	src := newGatewayDelivery(f.Call)
 	got, err := src.Changes(context.Background(), "")
-	if err != nil || len(got) != 4 {
+	if err != nil || len(got) != 2 {
 		t.Fatalf("changes %+v: %v", got, err)
 	}
-	if got[0].ID != "ch_5" || got[1].ID != "ch_4" || got[1].Repo != "voicemechs" || got[2].State != protocol.ChangeDone || got[3].State != protocol.ChangeStopped {
+	if got[0].ID != "ch_5" || got[1].ID != "ch_4" || got[1].Repo != "voicemechs" {
 		t.Fatalf("changes %+v", got)
 	}
-	if len(f.calls) != 4 || f.ops[0] != protocol.OpChangesOwnerFind {
+	if len(f.calls) != 2 || f.ops[0] != protocol.OpChangesOwnerFind {
 		t.Fatalf("calls %+v ops %v", f.calls, f.ops)
 	}
-	// The first pages are asked together, in any order; the second page of
-	// the active changes follows its first.
-	asked := map[protocol.ChangesFindArgs]bool{}
 	for _, c := range f.calls {
-		asked[c] = true
-	}
-	for _, want := range []protocol.ChangesFindArgs{
-		// The first page of each state asks for an ETag to send next time.
-		{State: protocol.ChangeListActive, Limit: deliveryPageSize, WantETag: true, Lite: true},
-		{State: protocol.ChangeListActive, Limit: deliveryPageSize, Cursor: "ch_5", Lite: true},
-		{State: protocol.ChangeDone, Limit: deliveryPageSize, WantETag: true, Lite: true},
-		{State: protocol.ChangeStopped, Limit: deliveryPageSize, WantETag: true, Lite: true},
-	} {
-		if !asked[want] {
-			t.Errorf("call %+v was not made: %+v", want, f.calls)
+		if c.State != protocol.ChangeListActive {
+			t.Fatalf("the sessions screen asked for %s changes: %+v", c.State, c)
 		}
 	}
 	// A repo filter is the project filter.

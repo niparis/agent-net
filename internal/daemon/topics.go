@@ -74,6 +74,55 @@ func (h *topicHub) subscribe(ctx context.Context, l *link, lc *localConn, reques
 	return versions, nil
 }
 
+// watch keeps the topic versions current for daemon-side caches, without a TUI
+// subscriber. The gateway sends topic.changed only to a node that asks, so the
+// daemon asks once per link. A later TUI subscription reuses these versions
+// instead of asking again.
+func (h *topicHub) watch(ctx context.Context, l *link) error {
+	h.mu.Lock()
+	if h.link != l {
+		h.link, h.versions = l, nil
+	}
+	need := h.versions == nil
+	h.mu.Unlock()
+	if !need {
+		return nil
+	}
+	// The lock is not held across the call: a TUI may subscribe at the same
+	// time, and the second request is harmless.
+	raw, err := l.call(ctx, protocol.FrameTopicsSubscribe, nil)
+	if err != nil {
+		return err
+	}
+	var versions map[string]uint64
+	if err := json.Unmarshal(raw, &versions); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.link != l {
+		return errors.New("gateway link changed")
+	}
+	if h.versions == nil {
+		h.versions = make(map[string]uint64)
+	}
+	for topic, v := range versions {
+		if old, ok := h.versions[topic]; !ok || v > old {
+			h.versions[topic] = v
+		}
+	}
+	return nil
+}
+
+// version is the newest version seen for one topic, when a subscription has
+// sent any.
+func (h *topicHub) version(topic string) (uint64, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	v, ok := h.versions[topic]
+	return v, ok
+}
+
 func (h *topicHub) publish(l *link, event protocol.TopicEvent) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

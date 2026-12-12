@@ -227,6 +227,19 @@ func writeRemoteCTOSettings(ctx context.Context, c integrations.Client, settings
 }
 
 func (d *Daemon) migrateCTOModelSettings(legacy protocol.CTOSettings) error {
+	// The migration rewrites one row once. Every settings read ran it again,
+	// and the owner's screens read settings once a second.
+	if d.ctoSettingsMigrated.Load() {
+		return nil
+	}
+	if err := d.migrateCTOModelSettingsOnce(legacy); err != nil {
+		return err
+	}
+	d.ctoSettingsMigrated.Store(true)
+	return nil
+}
+
+func (d *Daemon) migrateCTOModelSettingsOnce(legacy protocol.CTOSettings) error {
 	tx, err := d.st.db.Begin()
 	if err != nil {
 		return err

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -545,20 +546,41 @@ func (d *Daemon) runWorkerStartCall(ctx context.Context, caller string, p protoc
 // query keeps the workers of one local Claude session, and adds the workers
 // that ended in the last two minutes.
 func (d *Daemon) workersView(ctx context.Context, q protocol.WorkersQuery) (*protocol.WorkersResult, error) {
-	owner := ""
+	owner, ownerName := "", ""
 	if q.OwnerClaude != "" {
 		d.mu.Lock()
 		if ls := d.sessions[key("claude", q.OwnerClaude)]; ls != nil {
-			owner = ls.sessionID
+			owner, ownerName = ls.sessionID, ls.info.Name
 		}
 		d.mu.Unlock()
 	}
+	// The Claude workers panel asks every few seconds. Its answer is kept in
+	// memory until the workers topic moves or a short fallback life passes.
+	if q.OwnerClaude != "" {
+		key := q.OwnerClaude + "\x00" + strconv.FormatBool(q.Recent)
+		version, haveVersion := d.topics.version(protocol.TopicWorkers)
+		if e, ok := d.workersReads.get(key); ok && e.fresh(time.Now(), version, haveVersion) {
+			return cloneWorkersResult(e.result), nil
+		}
+		res, err := d.workersViewRead(ctx, q, owner, ownerName)
+		if err != nil {
+			return nil, err
+		}
+		d.workersReads.put(key, workersViewEntry{result: cloneWorkersResult(res), at: time.Now(), version: version, haveVersion: haveVersion})
+		return res, nil
+	}
+	return d.workersViewRead(ctx, q, owner, ownerName)
+}
+
+func (d *Daemon) workersViewRead(ctx context.Context, q protocol.WorkersQuery, owner, ownerName string) (*protocol.WorkersResult, error) {
 	// A Claude session's panel asks every few seconds, so the gateway reads
 	// only that owner's workers, not every agent on the network. A session
 	// the daemon does not know owns none, so the gateway is not asked at all.
+	// The owner row is left out: with no workers the answer is empty, not a
+	// full row for the owner.
 	var r protocol.AgentsResult
 	if q.OwnerClaude == "" || owner != "" {
-		query := protocol.QueryAgents{IncludeOwners: true}
+		query := protocol.QueryAgents{IncludeOwners: q.OwnerClaude == ""}
 		if owner != "" {
 			query.WorkersOwnedBy = owner
 		}
@@ -573,6 +595,9 @@ func (d *Daemon) workersView(ctx context.Context, q protocol.WorkersQuery) (*pro
 	ws := protocol.WorkersOf(r.Agents)
 	for i := range ws {
 		ws[i].Task = d.workerTask(ws[i].SessionID)
+		if ws[i].OwnerName == "" && ws[i].Owner == owner {
+			ws[i].OwnerName = ownerName
+		}
 	}
 	if q.OwnerClaude != "" {
 		kept := ws[:0]

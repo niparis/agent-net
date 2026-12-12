@@ -54,7 +54,8 @@ func TestSlowChangesLoadKeepsTheChangesAndRetries(t *testing.T) {
 	}
 }
 
-// The CTO screen shows the same text, keeps what it has, and retries once.
+// The CTO screen shows the same text, keeps what it has, and waits for the
+// next regular tick instead of asking again at once.
 func TestCTOScreenSlowPollShowsRetrying(t *testing.T) {
 	m := New(&fakeCTOSource{fakeSource: &fakeSource{snap: fakeSnapshot()}})
 	m.width, m.height = 100, 30
@@ -66,13 +67,13 @@ func TestCTOScreenSlowPollShowsRetrying(t *testing.T) {
 	if !strings.Contains(view, slowText) || strings.Contains(view, "deadline exceeded") || !strings.Contains(view, "still here") {
 		t.Fatalf("slow CTO text:\n%s", view)
 	}
-	if cmd == nil || !m.cto.polling {
-		t.Fatal("no background retry after the first timeout")
+	if cmd != nil || m.cto.polling {
+		t.Fatal("a slow poll was retried at once")
 	}
 	next, cmd = m.Update(ctoPollMsg{generation: 1, err: context.DeadlineExceeded})
 	m = next.(Model)
 	if cmd != nil || m.cto.polling {
-		t.Fatal("a second timeout started another retry at once")
+		t.Fatal("a second slow poll was retried at once")
 	}
 	if view = ansi.Strip(strings.Join(m.ctoView(80, 12), "\n")); !strings.Contains(view, slowText) {
 		t.Fatalf("second timeout text:\n%s", view)

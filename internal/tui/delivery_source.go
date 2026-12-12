@@ -82,14 +82,13 @@ func (g *gatewayDelivery) find(ctx context.Context, a protocol.ChangesFindArgs) 
 	return out, nil
 }
 
-// Changes lists the changes the screen reads. Active (open and merged) comes
-// first, so a long history of done changes never pushes live work off the
-// list. It follows the pages of each state up to deliveryMaxChanges.
+// Changes lists the changes the Sessions screen reads. Only active (open and
+// merged) changes are on that screen: its two readers, the merger mark and the
+// running step, never look at a done or stopped change, so those reads are
+// left out. It follows the pages of the list up to deliveryMaxChanges.
 func (g *gatewayDelivery) Changes(ctx context.Context, repo string) ([]deliveryChange, error) {
-	// The first page of each state is read at the same time, so a slow one does
-	// not delay the others and the load takes the time of the slowest page, not
-	// the sum. Later pages are rare and follow in order, until the cap.
-	states := []string{protocol.ChangeListActive, protocol.ChangeDone, protocol.ChangeStopped}
+	// Later pages are rare and follow in order, until the cap.
+	states := []string{protocol.ChangeListActive}
 	g.mu.Lock()
 	full := g.full
 	g.mu.Unlock()

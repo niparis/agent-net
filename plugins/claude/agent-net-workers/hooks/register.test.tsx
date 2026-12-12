@@ -550,7 +550,8 @@ test('an outdated panel warns even without workers and clears for an older binar
   expect(await band.find({ type: 'Text', text: /agent-net panel is out of date: run \/reload-plugins or restart Claude Code/ })).toBeDefined()
   await band.unmount()
   payload = { workers: [] } as typeof payload
-  await clock.advance(3000)
+  // An empty panel polls again after fifteen seconds.
+  await clock.advance(15000)
   const fresh = await $.ui.mount({ plugin: 'agent-net-workers', surface: 'terminal', ...BAND })
   expect(await fresh.find({ type: 'Text', text: /agent-net panel is out of date/ })).toBeUndefined()
   await fresh.unmount()
@@ -570,8 +571,43 @@ test('session start after reload starts polling with the background Claude sessi
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: false })
   await clock.settle()
   expect(calls.length).toBe(2)
+  // An idle panel waits for its slower poll, then asks again. Two starts have
+  // two timers, so the idle poll is two calls.
   await clock.advance(3000)
-  expect(calls.length).toBeGreaterThan(2)
+  expect(calls.length).toBe(2)
+  await clock.advance(12000)
+  expect(calls.length).toBe(4)
+})
+
+// With no worker on screen the panel asks the daemon every fifteen seconds,
+// not every three. A start still shows on the next idle poll.
+test('an idle panel polls once in fifteen seconds', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  let calls = 0
+  let payload: { workers: Array<Record<string, unknown>> } = { workers: [] }
+  on('process.run', () => {
+    calls += 1
+    return { value: runResult(JSON.stringify(payload)) }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: 'test-session' }))
+  on('ui.status', () => ({ value: undefined }))
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(calls).toBe(1)
+  for (let i = 0; i < 4; i++) {
+    await clock.advance(3000)
+    expect(calls).toBe(1)
+  }
+  payload = { workers: [{
+    session_id: 's_idle123456', harness: 'claude', model: 'claude-sonnet-5', status: 'busy', online: true,
+    started_at: Math.floor(NOW / 1000) - 5, task: 'a new worker', title: 'A new worker',
+  }] }
+  await clock.advance(3000)
+  expect(calls).toBe(2)
+  // A worker brings the three second cadence back.
+  await clock.advance(3000)
+  expect(calls).toBe(3)
 })
 
 test('installed absolute paths precede PATH fallback', () => {

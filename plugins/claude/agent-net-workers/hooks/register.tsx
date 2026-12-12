@@ -18,6 +18,10 @@ const PANEL_VERSION = '__AGENT_NET_PANEL_VERSION__'
 const outdatedAtom = atom({ plugin: 'agent-net-workers', key: 'outdated' } as const, false)
 
 const POLL_MS = 3000
+// With no worker on screen nothing changes for the owner to see, so the panel
+// asks the daemon far less often. A start shows within this time, and the
+// cadence returns to POLL_MS as soon as one row appears.
+const IDLE_POLL_MS = 15000
 const RUN_TIMEOUT_MS = 2000
 const NOTIFIED_MAX = 200
 
@@ -292,9 +296,10 @@ function statusText(rows: AgentNetWorker[]): string | undefined {
   return `agent-net: ${parts.join(', ')}`
 }
 
-type PollState = { lastGoodAt?: number; failedAt?: number }
+type PollState = { lastGoodAt?: number; failedAt?: number; nextAt?: number }
 
 async function failedPoll($: EngineInterface, state: PollState, error: string): Promise<void> {
+  state.nextAt = undefined
   if (state.lastGoodAt === undefined) {
     $.ui.status(`agent-net: ${error}`)
     return
@@ -312,6 +317,8 @@ async function failedPoll($: EngineInterface, state: PollState, error: string): 
 }
 
 async function poll($: EngineInterface, sessionId: string, state: PollState): Promise<void> {
+  const now = await $.clock.now()
+  if (state.nextAt !== undefined && now < state.nextAt) return
   try {
     let result: Awaited<ReturnType<typeof $.process.run>> | undefined
     let failure = ''
@@ -339,8 +346,9 @@ async function poll($: EngineInterface, sessionId: string, state: PollState): Pr
       const worker = workerOf(raw)
       if (worker && isVisible(worker)) rows.push(worker)
     }
-    state.lastGoodAt = await $.clock.now()
+    state.lastGoodAt = now
     state.failedAt = undefined
+    state.nextAt = rows.length === 0 ? now + IDLE_POLL_MS : undefined
     await update($, outdatedAtom, () => Boolean(parsed.panel_version && parsed.panel_version !== PANEL_VERSION))
     await update($, workersAtom, () => rows)
     await update($, staleSecondsAtom, () => 0)

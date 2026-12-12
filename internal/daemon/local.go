@@ -1672,7 +1672,7 @@ func (d *Daemon) logSlowOperatorCall(method string, start time.Time) {
 // cacheOperatorRead identifies the reads shared by command-line clients.
 func cacheOperatorRead(method string) bool {
 	switch method {
-	case protocol.OpWorkers, "usage", "usage_top", "list", "counts":
+	case protocol.OpWorkers, "usage", "usage_top", "list", "counts", protocol.OpCTOSettings:
 		return true
 	}
 	return false
