@@ -188,7 +188,7 @@ func Reference() string {
 
 	w("## Permissions, tools and the rest\n\n")
 	w("- `cto_op` method `permission_apply` grants Claude Code permission rules or folder trust with the owner's words in `owner_words`. An agent that needs a permission asks the chief of staff or the CTO with a message; nothing is stored for later.\n")
-	w("- `cto_op` method `delivery_owner_answer` completes an @owner delivery step or an owner merge approval on the owner's words. `loop_resume` restarts a paused loop by its node id on his words. `sign_in_open` opens an allowlisted CLI login on a named machine on his words.\n")
+	w("- `agent_step_report` with the owner's words in `owner_words` passes or fails an approval step the owner or a delegate decides, from any session that is not a worker. `cto_op` method `delivery_owner_answer` completes the other @owner delivery steps on the owner's words. `loop_resume` restarts a paused loop by its node id on his words. `sign_in_open` opens an allowlisted CLI login on a named machine on his words.\n")
 	w("- `session_change` action `trust` for a folder, and `mcp_servers` to approve or disable a folder's `.mcp.json` servers. Shared MCP servers use `mcp_change`.\n")
 	w("- `bar_edit` adds, edits or removes a project's bar rules; one rule is one line of at most %d characters.\n", protocol.MaxBarRuleLen)
 	w("- `agent_owner_judgment_record` stores a standing rule: text, area (`network`, `repo:X` or `team:X`) and action. Both must match for the rule to apply.\n")

@@ -2616,7 +2616,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			Kind  string `json:"kind"`
 			Name  string `json:"name"`
 			// OwnerWords is set only after the daemon found the quote in what
-			// the owner typed in the CTO chat. It is his yes to this consent.
+			// the owner typed. It is his yes to this consent.
 			OwnerWords string `json:"owner_words"`
 		}
 		if json.Unmarshal(raw, &p) != nil || !g.validToolOwner(nc, p.Owner) {

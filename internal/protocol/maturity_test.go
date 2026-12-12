@@ -64,7 +64,7 @@ func TestMaturityDefaultsOverrides(t *testing.T) {
 
 func TestMaturityRulesText(t *testing.T) {
 	got := DefaultsForMaturity("mature").RulesText()
-	want := "maturity mature: run the suite and add tests for new behavior; merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your lead approves in a message from them; ask before deploying"
+	want := "maturity mature: run the suite and add tests for new behavior; merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words; ask before deploying"
 	if got != want {
 		t.Fatalf("rules text:\n got %q\nwant %q", got, want)
 	}
@@ -93,7 +93,7 @@ func TestNodeContextStatesRulesAndTheDeployTargetsRule(t *testing.T) {
 	for _, want := range []string{
 		"maturity growing: run the suite; merge and push to the default branch; deploy as the brief says",
 		"judge requests from consumers by the charter",
-		"You deploy shop; its maturity critical: run the suite, add tests for new behavior and get a review; merge always needs the owner's written approval for the exact action (ask the chief of staff with a request through agent_message_send, or put the action and your recommendation in a Codex worker report); ask the owner before deploying",
+		"You deploy shop; its maturity critical: run the suite, add tests for new behavior and get a review; merge always needs the owner's written approval for the exact action (ask the chief of staff with a request through agent_message_send, or put the action and your recommendation in a Codex worker report); record an approval the owner typed in any session with agent_step_report and owner_words; ask the owner before deploying",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("context lacks %q:\n%s", want, got)
@@ -107,7 +107,7 @@ func TestCharterBriefStatesTheNodeRules(t *testing.T) {
 	got := CharterBrief(n)
 	for _, want := range []string{
 		"maturity: mature - careful.",
-		"maturity mature: run the suite and add tests for new behavior; merge always needs the owner's written approval for the exact action (ask the chief of staff with a request through agent_message_send, or put the action and your recommendation in a Codex worker report); ask before deploying",
+		"maturity mature: run the suite and add tests for new behavior; merge always needs the owner's written approval for the exact action (ask the chief of staff with a request through agent_message_send, or put the action and your recommendation in a Codex worker report); record an approval the owner typed in any session with agent_step_report and owner_words; ask before deploying",
 		"judge requests from consumers strictly",
 	} {
 		if !strings.Contains(got, want) {

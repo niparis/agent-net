@@ -190,6 +190,10 @@ const (
 	FieldTarget       = "target"        // deploy: where it was deployed
 	FieldFlake        = "flake"         // test fail: yes when the merger marks the failure as a known flake
 	FieldSeverity     = "severity"      // verify fail: 1 to 4, the severity of the defect agent-net records
+
+	// FieldOwnerWordsSession is the session the owner typed the approval in,
+	// set by agent-net. The words themselves are not stored.
+	FieldOwnerWordsSession = "owner_words_session"
 )
 
 // Field values. FieldAny is for requirements only: the field must be set, to
@@ -1789,6 +1793,9 @@ type StepReportRequest struct {
 	DoneBy string            `json:"done_by,omitempty"`
 	Note   string            `json:"note,omitempty"`
 	Until  string            `json:"until,omitempty"`
+	// OwnerWords quotes the owner's approval of an approval step. The gateway
+	// looks for it in its own record of what the owner typed (decision 0213).
+	OwnerWords string `json:"owner_words,omitempty"`
 	// Friction lists what slowed this step down (decision 0170). Empty means
 	// nothing to report.
 	Friction []FrictionEntry `json:"friction,omitempty"`
@@ -1834,6 +1841,20 @@ func (q StepReportRequest) Validate() error {
 	}
 	if _, set := q.Fields[FieldIndependent]; set {
 		return errors.New("independent is set by agent-net, not by the reporter")
+	}
+	if _, set := q.Fields[FieldOwnerWordsSession]; set {
+		return errors.New("owner_words_session is set by agent-net, not by the reporter")
+	}
+	if q.OwnerWords != "" {
+		if q.Step != StepApprove {
+			return errors.New("owner_words is only for an approval step")
+		}
+		if q.Result != StepResultPass && q.Result != StepResultFail {
+			return errors.New("owner_words needs result pass or fail")
+		}
+		if q.DoneBy != "" && q.DoneBy != EvidenceByOwner {
+			return errors.New("leave done_by out with owner_words: the owner did the approval")
+		}
 	}
 	if err := validFields(q.Fields); err != nil {
 		return err

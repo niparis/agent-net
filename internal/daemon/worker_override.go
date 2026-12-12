@@ -176,22 +176,14 @@ func freshPrompts(list []ownerPrompt, now time.Time) []ownerPrompt {
 	return out
 }
 
-// ownerWordsMatch tells whether the quote is in what the owner typed in the
-// session in the last ownerPromptWindow, ignoring case and white space.
-func (d *Daemon) ownerWordsMatch(session, quote string) bool {
-	if session == "" {
-		return false
-	}
-	_, ok := d.localOwnerWords(quote, session)
-	return ok
-}
-
 // ownerWordsSource is the session and the time of the prompt or in-person
 // message that holds a quote of the owner.
 type ownerWordsSource struct {
 	session string
 	at      time.Time
 	message bool
+	// text is the prompt, set only when this machine holds it.
+	text string
 }
 
 // localOwnerWords finds the quote in the prompts this machine keeps: in the
@@ -219,7 +211,7 @@ func (d *Daemon) localOwnerWords(quote, session string) (ownerWordsSource, bool)
 		}
 		for _, p := range freshPrompts(list, now) {
 			if (!found || p.at.After(best.at)) && protocol.OwnerWordsMatch(quote, []string{p.text}) {
-				best, found = ownerWordsSource{session: id, at: p.at}, true
+				best, found = ownerWordsSource{session: id, at: p.at, text: p.text}, true
 			}
 		}
 	}

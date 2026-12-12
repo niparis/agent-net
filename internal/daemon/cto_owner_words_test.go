@@ -15,6 +15,16 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
+// ownerWordsMatch tells whether the quote is in what the owner typed in the
+// session in the last ownerPromptWindow, ignoring case and white space.
+func (d *Daemon) ownerWordsMatch(session, quote string) bool {
+	if session == "" {
+		return false
+	}
+	_, ok := d.localOwnerWords(quote, session)
+	return ok
+}
+
 // ctoOwnerSays is what the owner typed in the CTO chat, as the daemon keeps it.
 func ctoOwnerSays(t *testing.T, d *Daemon, text string) {
 	t.Helper()

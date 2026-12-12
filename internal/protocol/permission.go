@@ -101,7 +101,7 @@ type PermissionOwnerApplyRequest struct {
 	Rules      []string `json:"rules,omitempty" jsonschema:"exact Claude Code allow rules, for kind permissions"`
 	Targets    []string `json:"targets,omitempty" jsonschema:"registered repo names for permissions, or folders for trust"`
 	Machine    string   `json:"machine,omitempty" jsonschema:"the machine of the folders, for kind trust"`
-	OwnerWords string   `json:"owner_words" jsonschema:"a short quote of the owner's instruction in this chat; kept in the log"`
+	OwnerWords string   `json:"owner_words" jsonschema:"a short quote of what the owner typed, in any session; kept in the log"`
 }
 
 // PermissionOwnerApplyFrame is FramePermissionOwnerApply. The daemon adds the

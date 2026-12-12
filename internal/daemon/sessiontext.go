@@ -803,12 +803,12 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		}
 		frame := protocol.PermissionOwnerApplyFrame{Request: q, Owner: d.ownerSessionID(), Session: d.ownerSessionID(), By: "owner", WordsVerified: true}
 		if ctoActor(ctx) == "cto" {
-			// The CTO's quote counts only when the owner typed it in the CTO chat.
+			// The CTO's quote counts only when the owner typed it.
 			frame.By, frame.WordsVerified = "cto", false
 			if cto := d.ctoSessionID(); cto != "" {
 				frame.Session = cto
 			}
-			words, verr := d.verifyCTOOwnerWords(q.OwnerWords)
+			words, verr := d.claimedOwnerWords(ctx, q.OwnerWords)
 			if verr != nil {
 				return nil, true, verr
 			}
@@ -830,7 +830,7 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 				return nil, true, errors.New("the CTO session is not registered yet")
 			}
 			frame.By, frame.Session, frame.WordsVerified = "cto", cto, false
-			words, verr := d.verifyCTOOwnerWords(q.OwnerWords)
+			words, verr := d.claimedOwnerWords(ctx, q.OwnerWords)
 			if verr != nil {
 				return nil, true, verr
 			}
@@ -849,7 +849,7 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		frame := protocol.LoopResumeFrame{Node: q.Node, Owner: d.ownerSessionID(), By: "owner", OwnerWords: q.OwnerWords, WordsVerified: true}
 		if ctoActor(ctx) == "cto" {
 			frame.By, frame.WordsVerified = "cto", false
-			words, verr := d.verifyCTOOwnerWords(q.OwnerWords)
+			words, verr := d.claimedOwnerWords(ctx, q.OwnerWords)
 			if verr != nil {
 				return nil, true, verr
 			}
