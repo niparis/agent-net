@@ -53,7 +53,7 @@ func (m Model) setMessageSubtab(s messageSubtab) (Model, tea.Cmd) {
 // cycleThreadProject moves the project filter through the projects the held
 // threads name, then back to all.
 func (m Model) cycleThreadProject() (Model, tea.Cmd) {
-	values := m.threadFilterValues(true)
+	values := m.threadFilterValues()
 	m.threadProject = nextFilterValue(values, m.threadProject)
 	if m.convLoaded {
 		m.rebuildConversations()
@@ -61,18 +61,8 @@ func (m Model) cycleThreadProject() (Model, tea.Cmd) {
 	return m, nil
 }
 
-// cycleThreadTeam moves the team filter the same way.
-func (m Model) cycleThreadTeam() (Model, tea.Cmd) {
-	values := m.threadFilterValues(false)
-	m.threadTeam = nextFilterValue(values, m.threadTeam)
-	if m.convLoaded {
-		m.rebuildConversations()
-	}
-	return m, nil
-}
-
-// threadFilterValues lists the projects or teams the loaded rows name, sorted.
-func (m Model) threadFilterValues(project bool) []string {
+// threadFilterValues lists the projects the loaded rows name, sorted.
+func (m Model) threadFilterValues() []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(v string) {
@@ -84,11 +74,7 @@ func (m Model) threadFilterValues(project bool) []string {
 	rows := m.messageConversations()
 	for _, r := range rows {
 		for _, id := range []string{r.from, r.to} {
-			if project {
-				add(m.sessionProject(id))
-			} else {
-				add(m.sessionTeam(id))
-			}
+			add(m.sessionProject(id))
 		}
 	}
 	sort.Strings(out)

@@ -10,7 +10,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// Blocked members (decision 0111). A member of a team with asks_to=lead can be
+// Blocked members (decision 0111). A member can be
 // stuck without asking anything: it announces "blocked on the owner" and
 // waits. The ask routing of decision 0100 never runs for that, so the lead
 // heard nothing. Three things close the gap:
@@ -179,9 +179,9 @@ func blockedKey(text string, w *protocol.Waiting) string {
 }
 
 // blockedMemberNotice runs after an announce was stored. When the session is a
-// member of a team with asks_to=lead and the announce reads as blocked or
-// waiting, it tells the team lead once. A wait that names the session's own
-// team lead or repo lead is told to that lead in any team (decision 0126). The
+// member and the announce reads as blocked or waiting, it tells its lead once.
+// A wait that names the session's own lead is told to that lead (decision
+// 0126). The
 // message is a message from agent-net with who, the
 // announce text and since when. It returns that message, stored and not yet
 // dispatched, or nil when nothing was sent.
@@ -212,11 +212,11 @@ func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Messa
 		return nil, err
 	}
 	wait := protocol.CleanWaiting(p.Waiting)
-	team, leadAgent, leadSession, ok, err := s.askerTeam(p.SessionID)
+	repo, leadAgent, leadSession, ok, err := s.askerLead(p.SessionID)
 	if err != nil {
 		return nil, err
 	}
-	scope := "Repo " + team
+	scope := "Repo " + repo
 	if !ok {
 		// A session whose lead is the CTO still tells a lead of a wait that
 		// names it (decision 0126).

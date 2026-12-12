@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// benchPlaceStore builds a 40-node typed graph: 40 agents, 40 repos, 4 teams,
+// benchPlaceStore builds a 40-node typed graph: 40 agents, 40 repos,
 // repo leads, held back text and live sessions for half the nodes.
 func benchPlaceStore(b *testing.B) *Store {
 	b.Helper()
@@ -29,27 +29,8 @@ func benchPlaceStore(b *testing.B) *Store {
 			b.Fatal(err)
 		}
 		if i%2 == 0 {
-			if _, err := s.db.Exec(`UPDATE repos SET held_back=? WHERE id=?`, "force pushes", repo); err != nil {
-				b.Fatal(err)
-			}
 			if _, err := s.db.Exec(`INSERT INTO sessions(id,node_id,harness,native_id,name,last_seen,online,agent_id,repo_id,archived_at,worker) VALUES(?,?,?,?,?,?,?,?,?,0,'')`,
 				"session-"+repo, "node", "claude", "native-"+repo, agent, now, 1, agent, repo); err != nil {
-				b.Fatal(err)
-			}
-		}
-	}
-	for t := 0; t < 4; t++ {
-		id := fmt.Sprintf("team-%d", t)
-		owner := fmt.Sprintf("agent-%02d", t)
-		if _, err := s.db.Exec(`INSERT INTO teams(id,name,purpose,owner_agent_id,active,created_at,updated_at,authority_mode,held_back) VALUES(?,?,?,?,1,?,?,?,?)`,
-			id, id, "bench team", owner, now, now, "charter_first", "deploy to production; schema changes"); err != nil {
-			b.Fatal(err)
-		}
-		for i := t * 10; i < (t+1)*10; i++ {
-			if _, err := s.db.Exec(`UPDATE repos SET team_id=? WHERE id=?`, id, fmt.Sprintf("repo-%02d", i)); err != nil {
-				b.Fatal(err)
-			}
-			if _, err := s.db.Exec(`UPDATE agents SET team_id=? WHERE id=?`, id, fmt.Sprintf("agent-%02d", i)); err != nil {
 				b.Fatal(err)
 			}
 		}

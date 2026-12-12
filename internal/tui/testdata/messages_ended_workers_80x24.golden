@@ -1,7 +1,7 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 5 online · 1 busy
   Agents    [ Workers ]    System
 you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or blocked
-╭─Threads─────────────────────────────────────────────p: all · t: all / search─╮
+╭─Threads──────────────────────────────────────────────────────p: all / search─╮
 │ ▸ tenebrae-53 → worker: Polish the sessions panel and make the lo… ended · 2 │
 │     worker notice                                                            │
 │   tenebrae-53 → worker: Review the deploy                          ended · 1 │

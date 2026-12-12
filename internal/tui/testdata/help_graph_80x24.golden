@@ -1,7 +1,7 @@
 Keys · Graph ───────────────────────────────────────────────────────────────────
   d                      show or hide dormant nodes
-  f                      focus on a node and its neighbours, or zoom into a team
-  esc                    go back one focus or team level
+  f                      focus on a node and its neighbours
+  esc                    go back one focus level
   x                      archive the selected dormant repo and tombstone its
                          agent after confirmation
   X                      on the dormant chip, confirm removal of every dormant
@@ -14,11 +14,11 @@ Keys · Graph ──────────────────────
   n                      start a session in this project
   enter                  open the selected agent card
   m                      toggle all message and owner lines
-  t                      show all nodes, then each active team in turn
-  T                      create, rename, fill or archive a team
   e                      charter
   E                      global charter
 
+ Graph find
+  enter                  select the first match
   more below
 
 up/down scroll  ? all screens  esc close

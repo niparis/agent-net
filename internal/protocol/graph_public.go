@@ -194,7 +194,7 @@ func publicNode(n Node) PublicGraphNode {
 // NodeAutonomy, which ignore an unknown name or an invalid value. A secret or
 // path stored under any other setting name therefore never reaches an agent.
 func publicRules(n Node) []PublicRule {
-	if n.Kind == "agent" || n.Kind == "team" {
+	if n.Kind == "agent" {
 		return nil
 	}
 	return RulesFor(n.Charter.Maturity, n.Settings)

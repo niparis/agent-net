@@ -50,7 +50,7 @@ See [connected apps](reference.md#connected-apps).
 
 ## Skills and MCP servers
 
-Skills are kept in an archive in the gateway. You ask the CTO to add a skill from a machine folder or a Git URL, to set which skills a project, team or agent gets, and to undo a change. A session gets the skills of its node when it starts. The log shows each archive and list change with an undo. Details: [decision 0169](decisions/0169-skill-archive.md).
+Skills are kept in an archive in the gateway. You ask the CTO to add a skill from a machine folder or a Git URL, to set which skills a project or agent gets, and to undo a change. A session gets the skills of its node when it starts. The log shows each archive and list change with an undo. Details: [decision 0169](decisions/0169-skill-archive.md).
 
 Add an MCP server once, and sessions on every machine can use its tools. Tokens stay on the machine that hosts it.
 

@@ -17,7 +17,7 @@ import (
 // sessions get no charter here (charterEveryTurn).
 //
 // The effective charter of a node already holds the global level: `refuses` and
-// `rules` join across global, team, repo and agent. Only a session that no node
+// `rules` join across global, repo and agent. Only a session that no node
 // covers needs the global level read apart (globalCharterText).
 
 // joinCharter puts the node's context and the agent's charter in one text.

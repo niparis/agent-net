@@ -706,7 +706,7 @@ type (
 		OwnerApproved bool   `json:"owner_approved,omitempty"`
 		Sender        string `json:"sender_session_id"`
 		Recipient     string `json:"recipient_session_id"`
-		// LeadAddress records an explicit repo: or team: address. The gateway
+		// LeadAddress records an explicit repo: address. The gateway
 		// validates the recipient is still that lead before bypassing routing.
 		LeadAddress string `json:"lead_address,omitempty"`
 		// Order asks the gateway to label the message an order. The gateway

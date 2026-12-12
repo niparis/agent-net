@@ -28,17 +28,6 @@ type SceneCard struct {
 	Name, Maturity, Purpose      string
 	Sessions, Incoming, Outgoing int
 }
-type SceneFrame struct {
-	X, Y, Width, Height int
-	Role, Hit           string
-	Selected, Card      bool
-}
-
-type SceneText struct {
-	X, Y            int
-	Text, Role, Hit string
-}
-
 type SceneEdge struct {
 	FromName, ToName string
 	From, To, Arrow  Point
@@ -80,10 +69,6 @@ type KeyHint struct {
 
 // Scene contains semantic elements in normalized viewport coordinates.
 type Scene struct {
-	TeamCanvas bool         `json:",omitempty"`
-	Frames     []SceneFrame `json:",omitempty"`
-	Texts      []SceneText  `json:",omitempty"`
-	Groups     []Group
 	Nodes      []SceneNode
 	Edges      []SceneEdge
 	Talk       []SceneTalk

@@ -8,11 +8,11 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// Held is what a session's role node holds: its scopes, and for each team or
+// Held is what a session's role node holds: its scopes, and for each
 // agent scope the repos it covers (the gateway resolves those).
 type Held struct {
 	Scopes []protocol.Scope
-	// Repos maps a scope's over value (team:x, agent:y) to repo IDs.
+	// Repos maps a scope's over value (agent:y) to repo IDs.
 	Repos map[string][]string
 }
 

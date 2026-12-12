@@ -9,12 +9,11 @@ import (
 
 func TestComputedOrgTreeAndStaleLeadBug(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	lead2Session := agentSession(t, s, "demo", "lead2")
 	visitorSession := agentSession(t, s, "demo", "visitor")
 
-	// Set up a Team (a label only), the chief and a merger to cover the live
-	// org shape.
+	// Set up the chief and a merger to cover the live org shape.
 	if err := s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "chief-agent"}, "owner", false); err != nil {
 		t.Fatal(err)
 	}
@@ -32,8 +31,6 @@ func TestComputedOrgTreeAndStaleLeadBug(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('chief_session',?,1)`, chiefSess); err != nil {
 		t.Fatal(err)
 	}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "t_eng", Name: "Eng", Owner: &protocol.GraphRef{Kind: "agent", ID: "other"}})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "t_eng", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
 
 	parents, err := agentParentsQ(s.db)
 	if err != nil {

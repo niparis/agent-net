@@ -40,7 +40,7 @@ type placeSession struct {
 }
 
 // sessionParent places one session (decision 0205), by the session's own
-// Repo, never by teams or by the other Repos its Agent works in:
+// Repo, never by the other Repos its Agent works in:
 //
 //  1. A worker sits under the session that started it, unless that session
 //     is a member (rule 4 places it): then it sits under the member's lead

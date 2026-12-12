@@ -10,13 +10,11 @@ import (
 
 func TestEffectiveCharterLevelsAndSources(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Purpose: "Team purpose"})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
+	s := typedStore(t)
 	for _, q := range []protocol.CharterSetRequest{
 		{Level: "global", Attr: "rules", Value: "global taste"},
 		{Level: "global", Attr: "refuses", Value: "secrets"},
-		{Level: "team", Node: "alpha", Attr: "refuses", Value: "delete backups"},
+		{Level: "repo", Node: "demo", Attr: "purpose", Value: "Repo purpose"},
 		{Level: "repo", Node: "demo", Attr: "refuses", Value: "production"},
 		{Level: "agent", Node: "demo", Attr: "refuses", Value: "secrets"},
 		{Level: "agent", Node: "demo", Attr: "accepts", Value: "fixes"},
@@ -25,18 +23,18 @@ func TestEffectiveCharterLevelsAndSources(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c, err := s.EffectiveCharter("demo", "demo", "")
+	c, err := s.EffectiveCharter("demo", "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Purpose != "Team purpose" || c.Escalate != "" || c.Rules != "global taste" || c.Accepts != "fixes" || c.Refuses != "secrets; delete backups; production" {
+	if c.Purpose != "Repo purpose" || c.Escalate != "" || c.Rules != "global taste" || c.Accepts != "fixes" || c.Refuses != "secrets; production" {
 		t.Fatalf("effective %+v", c)
 	}
 	b, _ := json.Marshal(c)
-	if !strings.Contains(string(b), `"sources"`) || c.Sources == nil || len((*c.Sources)["refuses"]) != 4 || (*c.Sources)["accepts"][0].Level != "agent" {
+	if !strings.Contains(string(b), `"sources"`) || c.Sources == nil || len((*c.Sources)["refuses"]) != 3 || (*c.Sources)["accepts"][0].Level != "agent" {
 		t.Fatalf("sources %s", b)
 	}
-	empty, err := s.EffectiveCharter("", "", "")
+	empty, err := s.EffectiveCharter("", "")
 	if err != nil || empty.Escalate != "" {
 		t.Fatalf("empty %+v %v", empty, err)
 	}
@@ -44,12 +42,12 @@ func TestEffectiveCharterLevelsAndSources(t *testing.T) {
 
 func TestCharterLevelUndoAndValidation(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	q := protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "plain text"}
 	if err := s.SetLevelCharter(q, "owner", true); err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.EffectiveCharter("", "", "")
+	c, err := s.EffectiveCharter("", "")
 	if err != nil || c.Rules != "" {
 		t.Fatalf("validation wrote %+v %v", c, err)
 	}
@@ -59,51 +57,15 @@ func TestCharterLevelUndoAndValidation(t *testing.T) {
 	if err = s.GraphUndo(0, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	c, err = s.EffectiveCharter("", "", "")
+	c, err = s.EffectiveCharter("", "")
 	if err != nil || c.Rules != "" {
 		t.Fatalf("undo %+v %v", c, err)
 	}
 }
 
-func TestTeamCharterAction(t *testing.T) {
-	t.Parallel()
-	s := teamStore(t)
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha"})
-	q, err := protocol.ResolveTeamAction("team_charter", json.RawMessage(`{"team":"Alpha","attr":"refuses","value":"delete backups"}`), s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.WriteTeam(q, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	c, err := s.EffectiveCharter("", "", "alpha")
-	if err != nil || c.Refuses != "delete backups" {
-		t.Fatalf("%+v %v", c, err)
-	}
-}
-
-func TestCharterAgentSafetyAcrossTeamContexts(t *testing.T) {
-	t.Parallel()
-	s := teamStore(t)
-	for _, id := range []string{"repo-team", "agent-team"} {
-		teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: id, Name: id})
-	}
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "repo-team", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "agent-team", Member: &protocol.GraphRef{Kind: "agent", ID: "demo"}})
-	for _, id := range []string{"repo-team", "agent-team"} {
-		if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "team", Node: id, Attr: "refuses", Value: id + " safety"}, "owner", false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	c, err := s.EffectiveCharter("demo", "demo", "")
-	if err != nil || !strings.Contains(c.Refuses, "repo-team safety") || !strings.Contains(c.Refuses, "agent-team safety") {
-		t.Fatalf("safety lost: %+v %v", c, err)
-	}
-}
-
 func TestCharterExplicitLevelFields(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	for _, q := range []protocol.CharterSetRequest{
 		{Level: "agent", Node: "demo", Attr: "maturity", Value: "mature"},
 		{Level: "agent", Node: "demo", Attr: "purpose", Value: "identity"},

@@ -6,26 +6,26 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// memberTeam is the lead of a member session (decision 0205): the session it
+// askLead is the lead of a member session (decision 0205): the session it
 // sits under in the Sessions tree, when that is not the CTO. A member sends
 // its owner questions and the merges it cannot do to this lead.
-type memberTeam struct {
+type askLead struct {
 	// name is the Repo of the member, as the texts name the scope.
 	name        string
 	leadAgent   string
 	leadSession string
 }
 
-// memberTeamOf finds the lead of a member session. ok is false for a session
+// askLeadOf finds the lead of a member session. ok is false for a session
 // whose lead is the CTO or that has no lead, and for the owner, the CTO and
 // workers (which their caller answers).
-func (s *Store) memberTeamOf(session string) (t memberTeam, ok bool, err error) {
-	return memberTeamIn(s.db, session)
+func (s *Store) askLeadOf(session string) (t askLead, ok bool, err error) {
+	return askLeadIn(s.db, session)
 }
 
-// memberTeamIn is memberTeamOf on any reader, so a caller inside a transaction
+// askLeadIn is askLeadOf on any reader, so a caller inside a transaction
 // reads through it.
-func memberTeamIn(q leadDB, session string) (t memberTeam, ok bool, err error) {
+func askLeadIn(q leadDB, session string) (t askLead, ok bool, err error) {
 	var agent, repo, harness, worker, cto string
 	err = q.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,''),harness,worker,COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),'') FROM sessions WHERE id=?`, session).Scan(&agent, &repo, &harness, &worker, &cto)
 	if err == sql.ErrNoRows {
@@ -62,11 +62,11 @@ func memberTeamIn(q leadDB, session string) (t memberTeam, ok bool, err error) {
 	return t, true, nil
 }
 
-// askerTeam finds the lead that gets the owner questions of a member session:
+// askerLead finds the lead that gets the owner questions of a member session:
 // the lead session the Sessions tree puts it under. ok is false for a session
 // that asks the chief of staff.
-func (s *Store) askerTeam(session string) (teamName, leadAgent, leadSession string, ok bool, err error) {
-	t, ok, err := s.memberTeamOf(session)
+func (s *Store) askerLead(session string) (repoName, leadAgent, leadSession string, ok bool, err error) {
+	t, ok, err := s.askLeadOf(session)
 	if err != nil || !ok {
 		return "", "", "", false, err
 	}

@@ -33,13 +33,12 @@ func TestFreshStoreHasNoCompactionValues(t *testing.T) {
 	}
 }
 
-func TestCompactionThresholdTeamAndAgentLevels(t *testing.T) {
+func TestCompactionThresholdRepoAndAgentLevels(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	for _, q := range []string{
 		`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES('shop-lead','shop-lead','',0,0,0)`,
-		`INSERT INTO repos(id,display_name,created_at,updated_at,lead_agent_id,team_id) VALUES('shop','shop',0,0,'shop-lead','forge')`,
-		`INSERT INTO teams(id,name,created_at,updated_at) VALUES('forge','forge',0,0)`,
+		`INSERT INTO repos(id,display_name,created_at,updated_at,lead_agent_id) VALUES('shop','shop',0,0,'shop-lead')`,
 	} {
 		if _, err := s.db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -48,7 +47,7 @@ func TestCompactionThresholdTeamAndAgentLevels(t *testing.T) {
 	value := func(v string) json.RawMessage { return json.RawMessage(v) }
 	if _, err := s.WriteSettings([]protocol.SettingsChange{
 		{Key: "sessions.compaction_threshold_percent", Level: "network", Scope: "network", Value: value("80")},
-		{Key: "sessions.compaction_threshold_percent", Level: "team", Scope: "forge", Value: value("60")},
+		{Key: "sessions.compaction_threshold_percent", Level: "repo", Scope: "shop", Value: value("60")},
 		{Key: "sessions.compaction_threshold_percent", Level: "agent", Scope: "shop-lead", Value: value("50")},
 	}, "owner", "compaction policy"); err != nil {
 		t.Fatal(err)
@@ -61,7 +60,7 @@ func TestCompactionThresholdTeamAndAgentLevels(t *testing.T) {
 		t.Fatalf("repo threshold=%d, want the agent value 50", got)
 	}
 	if got := snap.Int("sessions.compaction_threshold_percent", settings.Where{Repo: "shop", Agent: "other"}); got != 60 {
-		t.Fatalf("team threshold=%d, want 60", got)
+		t.Fatalf("repo threshold=%d, want 60", got)
 	}
 }
 

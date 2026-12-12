@@ -10,12 +10,12 @@ test, review, merge, release, verify: caller
 
 IN 1                                     OUT 0
 shop ──▶ accepts
-Card 1-5/15  ctrl+u/d scroll ───────────────────────────────────────────────────
+Card 1-5/13  ctrl+u/d scroll ───────────────────────────────────────────────────
 PLACE ──────────────────────────────────────────────────────────────────────────
-team       answers to owner
 repo lead  ★ shop
-held back  nothing beyond the always list
 
+Charter ────────────────────────────────────────────────────────────────────────
+no charter set
 RECENT  no changes yet
 ╭─CTO──────────────────────────────────────────────────────────────────────────╮
 │                                                                              │

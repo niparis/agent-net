@@ -19,7 +19,7 @@
       },
       "area": {
         "type": "string",
-        "description": "Optional project, repo or team name to filter by."
+        "description": "Optional project or repo name to filter by."
       },
       "kind": {
         "type": "string",
@@ -182,7 +182,7 @@
       },
       "area": {
         "type": "string",
-        "description": "Optional project, repo or team name to filter by."
+        "description": "Optional project or repo name to filter by."
       },
       "kind": {
         "type": "string",

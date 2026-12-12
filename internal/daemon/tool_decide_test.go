@@ -10,10 +10,12 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func forgeNodes(t *testing.T) (n *node, lead, member *localClient, leadID, memberID string, st *gateway.Store) {
+// projectNodes is a node with the projects "lead" and "member", one live
+// session in each.
+func projectNodes(t *testing.T) (*node, *gateway.Store) {
 	t.Helper()
 	g := startGateway(t, t.TempDir(), "")
-	n = startNode(t, g, nodeOpts{adapter: &fakeAdapter{harness: "fake"}, cmdline: "pi"})
+	n := startNode(t, g, nodeOpts{adapter: &fakeAdapter{harness: "fake"}, cmdline: "pi"})
 	store := g.gw.Store()
 	if _, err := n.d.call(context.Background(), "hello", map[string]any{"hostname": "fixture", "version": "v0.4.145", "graph_refs": true}); err != nil {
 		t.Fatal(err)
@@ -22,19 +24,9 @@ func forgeNodes(t *testing.T) (n *node, lead, member *localClient, leadID, membe
 	if _, err := store.AddProjects(n.d.cfg.NodeID, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "lead", Path: "/w/lead"}, {Name: "member", Path: "/w/member"}}}); err != nil {
 		t.Fatal(err)
 	}
-	lead, leadID = helloPi(t, n, "lead", "/w/lead", true)
-	member, memberID = helloPi(t, n, "member", "/w/member", true)
-	owner, repo := protocol.GraphRef{Kind: "agent", ID: "lead"}, protocol.GraphRef{Kind: "repo", ID: "member"}
-	for _, q := range []protocol.TeamWrite{
-		{Action: "create", ID: "forge", Name: "forge", Owner: &owner},
-		{Action: "membership", ID: "forge", Member: &repo},
-		{Action: "asks_to", ID: "forge", AsksTo: protocol.AsksToLead},
-	} {
-		if err := store.WriteTeam(q, "owner"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return n, lead, member, leadID, memberID, store
+	helloPi(t, n, "lead", "/w/lead", true)
+	helloPi(t, n, "member", "/w/member", true)
+	return n, store
 }
 
 func decideReq(nativeID, tool, folder string, input any) protocol.ToolDecideRequest {
@@ -56,7 +48,7 @@ func toolDecide(t *testing.T, cli *localClient, req protocol.ToolDecideRequest) 
 // scope stops the allow without waiting for a cache to run out.
 func TestToolDecideAllowsFromScopeAndStopsWhenRemoved(t *testing.T) {
 	t.Parallel()
-	n, _, _, _, _, st := forgeNodes(t)
+	n, st := projectNodes(t)
 	// The clock never moves, so a cached answer never ages out: only the
 	// gateway's charter-changed frame can end it.
 	frozen := time.Now()
@@ -100,7 +92,7 @@ func TestToolDecideAllowsFromScopeAndStopsWhenRemoved(t *testing.T) {
 // within a few milliseconds.
 func TestToolDecideCachedAnswerIsFast(t *testing.T) {
 	t.Parallel()
-	n, _, _, _, _, st := forgeNodes(t)
+	n, st := projectNodes(t)
 	// A frozen clock keeps the cached entry from ageing out mid-measure.
 	frozen := time.Now()
 	n.d.policy.now = func() time.Time { return frozen }

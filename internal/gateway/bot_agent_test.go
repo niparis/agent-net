@@ -72,13 +72,6 @@ func TestBotAppGetsAnAgentNodeWhenApproved(t *testing.T) {
 func TestBotNodeFollowsRenameAndIsArchivedOnRevoke(t *testing.T) {
 	t.Parallel()
 	s, app := botAgentFixture(t)
-	forge := protocol.GraphRef{Kind: "agent", ID: app.ID}
-	if err := s.WriteTeam(protocol.TeamWrite{Action: "create", ID: "forge", Name: "forge"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.WriteTeam(protocol.TeamWrite{Action: "membership", ID: "forge", Member: &forge}, "owner"); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.RenameApp(app.ID, "Trade"); err != nil {
 		t.Fatal(err)
 	}
@@ -94,9 +87,6 @@ func TestBotNodeFollowsRenameAndIsArchivedOnRevoke(t *testing.T) {
 	var tomb int
 	if err := s.db.QueryRow(`SELECT tombstone FROM agents WHERE id=?`, app.ID).Scan(&tomb); err != nil || tomb != 1 {
 		t.Fatalf("agent row is not archived: %d, %v", tomb, err)
-	}
-	if team, err := s.MemberTeam(forge); err != nil || team != "" {
-		t.Fatalf("revoked bot is still in team %q: %v", team, err)
 	}
 	g, err := s.GraphForRef(nil)
 	if err != nil {
@@ -137,51 +127,6 @@ func TestBotSessionLinksToItsNode(t *testing.T) {
 	n, ok := botNode(t, s, app.ID)
 	if !ok || n.SessionCount != 1 || len(n.Sessions) != 1 || n.Sessions[0].ID != id {
 		t.Fatalf("node sessions: %+v", n)
-	}
-}
-
-func TestBotNodeJoinsATeamButCannotLeadOne(t *testing.T) {
-	t.Parallel()
-	s, app := botAgentFixture(t)
-	bot := protocol.GraphRef{Kind: "agent", ID: app.ID}
-	if err := s.WriteTeam(protocol.TeamWrite{Action: "create", ID: "forge", Name: "forge"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.WriteTeam(protocol.TeamWrite{Action: "membership", ID: "forge", Member: &bot}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if team, err := s.MemberTeam(bot); err != nil || team != "forge" {
-		t.Fatalf("team = %q, %v", team, err)
-	}
-	g, err := s.GraphForRef(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, e := range g.Edges {
-		if e.Kind == "member_of" && e.FromRef != nil && *e.FromRef == bot && e.To == "forge" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("no member_of edge for the bot")
-	}
-	// Lead refusals: set lead, create with owner, lead by a bot session.
-	err = s.SetLead(protocol.LeadSetRequest{Ref: protocol.GraphRef{Kind: "team", ID: "forge"}, Lead: &bot}, "owner", false)
-	if err == nil || !strings.Contains(err.Error(), "bot can never") {
-		t.Fatalf("set lead error = %v", err)
-	}
-	err = s.WriteTeam(protocol.TeamWrite{Action: "create", ID: "two", Name: "two", Owner: &bot}, "owner")
-	if err == nil || !strings.Contains(err.Error(), "bot can never") {
-		t.Fatalf("team owner error = %v", err)
-	}
-	session, err := s.touchBot(app)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = s.SetLead(protocol.LeadSetRequest{Ref: protocol.GraphRef{Kind: "team", ID: "forge"}, Lead: &protocol.GraphRef{Kind: "session", ID: session}}, "owner", false)
-	if err == nil || !strings.Contains(err.Error(), "bot can never") {
-		t.Fatalf("session lead error = %v", err)
 	}
 }
 
@@ -310,7 +255,7 @@ func TestBotNodeCannotBeChosenAsASessionAgent(t *testing.T) {
 // request to a member goes to the Repo's lead.
 func TestBotSessionRoutesLikeAnAgent(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var target, lead string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&target); err != nil {
 		t.Fatal(err)

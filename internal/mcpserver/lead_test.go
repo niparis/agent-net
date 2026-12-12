@@ -24,7 +24,7 @@ func TestCTOLeadSetCatalogSchema(t *testing.T) {
 	if !found {
 		t.Fatal("advertised graph_change schema has no lead_set action and lead field")
 	}
-	for _, kind := range []string{"repo", "team"} {
+	for _, kind := range []string{"repo"} {
 		res, err := ctoTestSession(t).CallTool(context.Background(), &mcp.CallToolParams{Name: "graph_change", Arguments: map[string]any{"action": "lead_set", "ref": map[string]any{"kind": kind, "id": "x"}, "lead": map[string]any{"kind": "agent", "id": "a"}}})
 		if err != nil || res.IsError {
 			t.Fatalf("%s: %+v %v", kind, res, err)

@@ -325,7 +325,7 @@ func startSkillNode(agent, project string) skillNode {
 
 // workerSkillNode is the node a worker launch reads. A worker has no Agent
 // identity of its own (only its caller has one), so its node is the project's
-// Repo, which the gateway resolves along global, team and repo.
+// Repo, which the gateway resolves along global and repo.
 func workerSkillNode(w *worker) skillNode {
 	return skillNode{Repo: w.project}
 }

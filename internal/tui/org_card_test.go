@@ -12,14 +12,14 @@ import (
 )
 
 // orgCardGraph is an Agent with a lead session and two scopes, one for the
-// whole network and one for a team.
+// whole network and one for a repo.
 func orgCardGraph(lead *protocol.GraphSession) protocol.GraphView {
 	return protocol.GraphView{Nodes: []protocol.Node{
-		{Ref: teamRef("agent", "org-research"), Name: "research", Kind: "architect",
+		{Ref: nodeRef("agent", "org-research"), Name: "research", Kind: "architect",
 			LeadSession: lead,
 			Scopes: []protocol.Scope{
 				{Node: "org-research", Kind: protocol.ScopeReview, Over: protocol.ScopeOverAll},
-				{Node: "org-research", Kind: protocol.ScopeMerge, Over: "team:forge"},
+				{Node: "org-research", Kind: protocol.ScopeMerge, Over: "repo:forge"},
 			}},
 	}}
 }
@@ -48,7 +48,7 @@ func TestAgentCardShowsLeadSessionAndAuthority(t *testing.T) {
 					a.LastSeen = t0.Add(-2 * time.Hour).Unix()
 				}))
 			}
-			m.mp.selected = graphRefKey(teamRef("agent", "org-research"))
+			m.mp.selected = graphRefKey(nodeRef("agent", "org-research"))
 			text := ansi.Strip(m.testView())
 			for _, want := range []string{"agent lead", c.want} {
 				if !strings.Contains(text, want) {
@@ -59,11 +59,11 @@ func TestAgentCardShowsLeadSessionAndAuthority(t *testing.T) {
 	}
 	t.Run("authority", func(t *testing.T) {
 		m := openMap(t, mapModel(120, 40, orgCardGraph(nil)))
-		m.mp.selected = graphRefKey(teamRef("agent", "org-research"))
+		m.mp.selected = graphRefKey(nodeRef("agent", "org-research"))
 		text := ansi.Strip(m.testView())
 		for _, want := range []string{
 			"authority", "you may review and accept changes everywhere",
-			"you may merge in team forge",
+			"you may merge in forge",
 		} {
 			if !strings.Contains(text, want) {
 				t.Errorf("card missing %q:\n%s", want, text)
@@ -81,14 +81,14 @@ func TestSessionDetailShowsDelegatedAuthority(t *testing.T) {
 	snap := fakeSnapshot()
 	snap.Agents = append(snap.Agents, agent(childSessionID, "n_mac", "Mac", "claude", "research", func(a *protocol.AgentView) {
 		a.AgentID = "org-research"
-		a.Scopes = []protocol.Scope{{Node: "org-research", Kind: protocol.ScopeMerge, Over: "team:forge"}}
+		a.Scopes = []protocol.Scope{{Node: "org-research", Kind: protocol.ScopeMerge, Over: "repo:forge"}}
 	}), agent(leadSessionID, "n_mac", "Mac", "claude", "strategy lead", func(a *protocol.AgentView) {
 		a.AgentID = "org-strategy"
 	}))
 	m := treeModel(120, 34, snap)
 	m.expand = true
 	text := ansi.Strip(selectID(m, childSessionID).testView())
-	if !strings.Contains(text, "allowed  you may merge in team forge") {
+	if !strings.Contains(text, "allowed  you may merge in forge") {
 		t.Errorf("detail has no labelled allowed row:\n%s", text)
 	}
 	text = ansi.Strip(selectID(m, leadSessionID).testView())
@@ -107,7 +107,7 @@ func TestOrgCardGolden(t *testing.T) {
 		m := mapModel(size.w, size.h, graph)
 		m.snap.Agents = append(m.snap.Agents, agent("s_0000000000000321", "n_mac", "Mac", "claude", "strategy lead", nil))
 		m = openMap(t, m)
-		m.mp.selected = graphRefKey(teamRef("agent", "org-research"))
+		m.mp.selected = graphRefKey(nodeRef("agent", "org-research"))
 		golden(t, fmt.Sprintf("org_card_%dx%d", size.w, size.h), m.testView())
 	}
 }

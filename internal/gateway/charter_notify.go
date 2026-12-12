@@ -8,7 +8,7 @@ import (
 )
 
 // charterNotify runs only after a commit that changed charter text: a value at
-// any level, a team, or an undo. The hook is installed by the gateway.
+// any level, or an undo. The hook is installed by the gateway.
 func (s *Store) charterNotify() {
 	s.charterHookMu.RLock()
 	hook := s.charterHook

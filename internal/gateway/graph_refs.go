@@ -83,7 +83,7 @@ func (s *Store) graphFrameAllowed(nc *nodeConn, typ string) error {
 		// Legacy and development daemons still need normal traffic, including
 		// upgrades. Do not let them use Graph operations whose identities may
 		// be ambiguous after the typed cutover.
-		for _, prefix := range []string{"graph.", "team.", "charter.", "edge.", "cto.graph_"} {
+		for _, prefix := range []string{"graph.", "charter.", "edge.", "cto.graph_"} {
 			if strings.HasPrefix(typ, prefix) {
 				return reject("upgrade required: daemon must report typed Graph support in hello")
 			}
@@ -196,9 +196,6 @@ func (s *Store) graphForRefRecords(ref *protocol.GraphRef, places bool) (protoco
 			return g, err
 		}
 		n.MaxAgents, n.AgentCount, n.OverMax = limit.MaxAgents, limit.AgentCount, limit.OverMax
-		if n.HeldBack, err = repoHeldBack(s.db, r.ID); err != nil {
-			return g, err
-		}
 		g.Nodes = append(g.Nodes, n)
 	}
 	for _, a := range agents {
@@ -208,12 +205,6 @@ func (s *Store) graphForRefRecords(ref *protocol.GraphRef, places bool) (protoco
 		n := protocol.Node{Name: a.DisplayName, Kind: "agent", Role: a.Role, CreatedAt: a.CreatedAt, Ref: &protocol.GraphRef{Kind: "agent", ID: a.ID}}
 		g.Nodes = append(g.Nodes, n)
 	}
-	teams, err := s.teamGraph()
-	if err != nil {
-		return g, err
-	}
-	g.Nodes = append(g.Nodes, teams.Nodes...)
-	g.Edges = append(g.Edges, teams.Edges...)
 	byRef := map[protocol.GraphRef]*protocol.Node{}
 	for i := range g.Nodes {
 		byRef[*g.Nodes[i].Ref] = &g.Nodes[i]

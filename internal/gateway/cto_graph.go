@@ -20,7 +20,7 @@ func (s *Store) CTOGraphClass(tool string, raw json.RawMessage) (string, error) 
 		if err := json.Unmarshal(raw, &q); err != nil {
 			return "", err
 		}
-		if q.Level == "global" || q.Level == "team" || (q.Ref != nil && q.Ref.Kind == "team") {
+		if q.Level == "global" {
 			return "rule", nil
 		}
 		if q.Level != "" && q.Ref == nil {
@@ -37,8 +37,7 @@ func (s *Store) CTOGraphClass(tool string, raw json.RawMessage) (string, error) 
 	if tool == "scope_set" || tool == "scope_remove" {
 		return "rule", nil
 	}
-	if tool == "lead_set" || tool == "repo_create" || tool == "repo_archive" || tool == "agent_create" || tool == "agent_tombstone" ||
-		tool == "team_create" || tool == "team_rename" || tool == "team_purpose" || tool == "team_charter" || tool == "team_archive" || tool == "team_member_add" || tool == "team_member_remove" {
+	if tool == "lead_set" || tool == "repo_create" || tool == "repo_archive" || tool == "agent_create" || tool == "agent_tombstone" {
 		if err := s.requireGraphRefs(); err != nil {
 			return "", err
 		}

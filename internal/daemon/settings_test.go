@@ -261,7 +261,6 @@ func TestSettingsCTORejectsInvalidChanges(t *testing.T) {
 	n := startNode(t, g, nodeOpts{})
 	ctx := context.Background()
 	invalid := []string{
-		`[{"key":"delivery.merge_authority","level":"team","scope":"alpha","value":"ask"}]`,
 		`[{"key":"delivery.merge_authority","level":"repo","scope":"","value":"ask"}]`,
 		`[{"key":"delivery.merge_authority","level":"network","scope":"other","value":"ask"}]`,
 		`[{"key":"workers.auto_continue","level":"session","scope":"alpha","value":false}]`,

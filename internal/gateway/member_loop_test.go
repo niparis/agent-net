@@ -49,7 +49,7 @@ func acceptChange(t *testing.T, s *Store, change string) {
 // member is the session of repo demo.
 func loopLeadRig(t *testing.T) (s *Store, c *clock, member, lead string) {
 	t.Helper()
-	s, c, member, lead = leadTeamRig(t)
+	s, c, member, lead = leadMemberRig(t)
 	loopNode(t, s, c, lead)
 	loopTicks(t, s)
 	return s, c, member, lead

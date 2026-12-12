@@ -122,7 +122,7 @@ func TestNoteWriteRefusesWhatAnAgentMayNotWrite(t *testing.T) {
 	for name, q := range map[string]protocol.NoteWriteRequest{
 		"owner rule":     {Name: "n", Description: "d", Body: "b", Kind: "rule"},
 		"unknown kind":   {Name: "n", Description: "d", Body: "b", Kind: "essay"},
-		"unknown scope":  {Name: "n", Description: "d", Body: "b", Scope: "team"},
+		"unknown scope":  {Name: "n", Description: "d", Body: "b", Scope: "crew"},
 		"empty body":     {Name: "n", Description: "d", Body: " "},
 		"no description": {Name: "n", Body: "b"},
 		"bad name":       {Name: "a/b", Description: "d", Body: "b"},

@@ -1,7 +1,7 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 6 online · 2 busy · 1 worker
   Agents      Workers    [ System ]
 you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or blocked
-╭─Threads─────────────────────────────────────────────p: all · t: all / search─╮
+╭─Threads──────────────────────────────────────────────────────p: all / search─╮
 │   14:00 build disconnected                                                   │
 │   13:55 build connected                                                      │
 │                                                                              │

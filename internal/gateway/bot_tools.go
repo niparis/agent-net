@@ -268,7 +268,7 @@ func (g *Gateway) botMessageSend(ctx context.Context, sid, tool string, in map[s
 		recipient = parent.From
 		p.Type = protocol.TypeReply
 	} else {
-		if strings.HasPrefix(p.To, "repo:") || strings.HasPrefix(p.To, "team:") {
+		if strings.HasPrefix(p.To, "repo:") {
 			var err error
 			recipient, err = g.store.ResolveLeadAddress(p.To)
 			if err != nil {
@@ -299,7 +299,7 @@ func (g *Gateway) botMessageSend(ctx context.Context, sid, tool string, in map[s
 		return nil, fmt.Errorf("worker %s has ended; a bot cannot start it again", recipient)
 	}
 	address := ""
-	if tool != "agent_message_reply" && (strings.HasPrefix(p.To, "repo:") || strings.HasPrefix(p.To, "team:")) {
+	if tool != "agent_message_reply" && strings.HasPrefix(p.To, "repo:") {
 		address = p.To
 	}
 	msg, created, route, err := g.store.StoreLeadMessage(protocol.MsgSend{Sender: sid, Recipient: recipient, LeadAddress: address, Type: p.Type, Body: p.Body, ParentID: p.Message, ReplyOutcome: p.ReplyOutcome})

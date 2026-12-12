@@ -8,7 +8,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A member of a team that sends questions to its lead can be blocked without
+// A member can be blocked without
 // asking anything: it only announces "blocked on the owner". The lead hears
 // of it from the gateway (decision 0111).
 
@@ -42,12 +42,23 @@ func announce(t *testing.T, s *Store, session string, p protocol.ProfileAnnounce
 	}
 }
 
-func leadTeamRig(t *testing.T) (s *Store, c *clock, member, lead string) {
+// leadMemberRig returns a member (the session of repo demo) and its lead: the
+// Agent "other" leads the member's Repo, so the member sits under the lead
+// session in the Sessions tree (decision 0205).
+func leadMemberRig(t *testing.T) (s *Store, c *clock, member, lead string) {
 	t.Helper()
-	s, member, lead = forgeRig(t)
+	s = typedStore(t)
+	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&member); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&lead); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id='other' WHERE id='demo'`); err != nil {
+		t.Fatal(err)
+	}
 	c = &clock{t: time.Date(2026, 11, 9, 0, 10, 0, 0, time.UTC)}
 	s.now = c.now
-	teamWrite(t, s, protocol.TeamWrite{Action: "asks_to", ID: "forge", AsksTo: protocol.AsksToLead})
 	return s, c, member, lead
 }
 
@@ -55,7 +66,7 @@ const deniedMerge = "blocked on the owner: PR #130 is ready, merge was denied in
 
 func TestBlockedMemberAnnounceSendsTheLeadOneMessage(t *testing.T) {
 	t.Parallel()
-	s, c, member, lead := leadTeamRig(t)
+	s, c, member, lead := leadMemberRig(t)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
 	got := blockedNotices(t, s)
 	if len(got) != 1 {
@@ -86,7 +97,7 @@ func TestBlockedMemberAnnounceSendsTheLeadOneMessage(t *testing.T) {
 
 func TestMemberTaskThatIsNotBlockedSendsNothing(t *testing.T) {
 	t.Parallel()
-	s, _, member, _ := leadTeamRig(t)
+	s, _, member, _ := leadMemberRig(t)
 	for _, task := range []string{
 		"T2b worker running", "done", "more: writing the tests",
 		"unblocked, merging PR #130", "not blocked on anything now", "no longer waiting on the owner",
@@ -100,7 +111,7 @@ func TestMemberTaskThatIsNotBlockedSendsNothing(t *testing.T) {
 
 func TestBlockedPhrasesAndTheWaitingFieldAllCount(t *testing.T) {
 	t.Parallel()
-	s, _, member, _ := leadTeamRig(t)
+	s, _, member, _ := leadMemberRig(t)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "PR #130 ready; waiting on owner to merge"})
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "Blocked: no merge rights"})
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "T2b worker running", Waiting: &protocol.Waiting{Kind: protocol.WaitingInput, Text: "need a decision on the schema"}})
@@ -117,7 +128,7 @@ func TestBlockedPhrasesAndTheWaitingFieldAllCount(t *testing.T) {
 // is a new block and tells the lead again.
 func TestMemberThatWorksAgainClearsTheBlock(t *testing.T) {
 	t.Parallel()
-	s, _, member, _ := leadTeamRig(t)
+	s, _, member, _ := leadMemberRig(t)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "merged PR #130, starting T3"})
 	if got := blockedNotices(t, s); len(got) != 1 {
@@ -127,15 +138,6 @@ func TestMemberThatWorksAgainClearsTheBlock(t *testing.T) {
 	if got := blockedNotices(t, s); len(got) != 2 {
 		t.Fatalf("notices after a second block = %+v", got)
 	}
-}
-
-func TestMemberAnnounceWithLeadlessTeam(t *testing.T) {
-	t.Parallel()
-	s, _, member, _ := leadTeamRig(t)
-	if _, err := s.db.Exec(`UPDATE teams SET owner_agent_id=NULL WHERE id='forge'`); err != nil {
-		t.Fatal(err)
-	}
-	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
 }
 
 // runningWorker starts a worker that member owns and that is still running. It
@@ -156,7 +158,7 @@ func runningWorker(t *testing.T, s *Store, c *clock, member string) string {
 // "blocked" answer. The worker's end is the only thing that changes the rule.
 func TestMemberBlockedOnANamedRunningWorkerSendsNothingUntilItEnds(t *testing.T) {
 	t.Parallel()
-	s, c, member, _ := leadTeamRig(t)
+	s, c, member, _ := leadMemberRig(t)
 	worker := runningWorker(t, s, c, member)
 	text := "blocked on worker " + worker + " (PR #79 rework) and on the 06:00 UTC daily-research run"
 	announce(t, s, member, protocol.ProfileAnnounce{Task: text})
@@ -176,7 +178,7 @@ func TestMemberBlockedOnANamedRunningWorkerSendsNothingUntilItEnds(t *testing.T)
 // is normal progress, so the lead hears nothing.
 func TestMemberWaitingOnItsOwnRunningWorkerSendsNothing(t *testing.T) {
 	t.Parallel()
-	s, c, member, _ := leadTeamRig(t)
+	s, c, member, _ := leadMemberRig(t)
 	runningWorker(t, s, c, member)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "more: waiting on worker rework of PR #79 ... then merge"})
 	if got := blockedNotices(t, s); len(got) != 0 {
@@ -189,7 +191,7 @@ func TestMemberWaitingOnItsOwnRunningWorkerSendsNothing(t *testing.T) {
 // is not a progress answer.
 func TestMemberWaitingOnSomeoneElseWithARunningWorkerStillNotifies(t *testing.T) {
 	t.Parallel()
-	s, c, member, _ := leadTeamRig(t)
+	s, c, member, _ := leadMemberRig(t)
 	runningWorker(t, s, c, member)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "blocked on the owner: PR #79 needs a merge right"})
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "more: rework of PR #79", Waiting: &protocol.Waiting{Kind: protocol.WaitingInput, Text: "need a decision on the schema"}})
@@ -202,7 +204,7 @@ func TestMemberWaitingOnSomeoneElseWithARunningWorkerStillNotifies(t *testing.T)
 // A member with no running worker still tells the lead about a phrase match.
 func TestMemberWaitingOnWorkerWithNoRunningWorkerStillNotifies(t *testing.T) {
 	t.Parallel()
-	s, _, member, _ := leadTeamRig(t)
+	s, _, member, _ := leadMemberRig(t)
 	announce(t, s, member, protocol.ProfileAnnounce{Task: "more: waiting on worker rework of PR #79 ... then merge"})
 	if got := blockedNotices(t, s); len(got) != 1 {
 		t.Fatalf("notices = %+v", got)

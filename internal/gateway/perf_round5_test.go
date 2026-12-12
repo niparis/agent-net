@@ -335,7 +335,7 @@ func TestReadsSameOnDatabaseCopy(t *testing.T) {
 // each other.
 func listFixture(t *testing.T) (*Store, map[string]string) {
 	t.Helper()
-	s := teamStore(t)
+	s := typedStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {
 		t.Fatal(err)

@@ -1,7 +1,7 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy  14:05:00
 [ Agents ]    Workers      System
 you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or blocked
-╭─Threads─────────────────────────────────────────────p: all · t: all / search─╮
+╭─Threads──────────────────────────────────────────────────────p: all / search─╮
 │   ! ci-runner ↔ tenebrae-53                                      2m · 2 msgs │
 │     Rollback is ready if we need it.                                         │
 │ ▸ ✓ tenebrae-53 ↔ strategies                                     8m · 2 msgs │
