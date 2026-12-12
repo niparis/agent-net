@@ -188,7 +188,7 @@ func blockedKey(text string, w *protocol.Waiting) string {
 //
 // One message goes out for each distinct text. A repeat of the same text sends
 // nothing. An announce that does not read as blocked forgets the text, so a
-// later block is new. When the lead has no session, one Desk log line is
+// later block is new. When the lead has no session, one log line is
 // written instead (the same lead lookup as RedirectOwnerAsk).
 func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Message, error) {
 	s.checkMu.Lock()

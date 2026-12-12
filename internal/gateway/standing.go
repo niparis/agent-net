@@ -233,8 +233,7 @@ func addJudgment(db execer, now time.Time, q protocol.JudgmentAddRequest) (proto
 
 // FindJudgments searches the owner judgment store: ranked rows with snippets
 // when query is provided, or the newest first when no query is given. With
-// Marks it returns only the owner's Desk marks and adds the ask, its whole
-// question and what the chief did with it to each row.
+// Marks it returns only the owner's corrections to the chief (area chief).
 func (s *Store) FindJudgments(q protocol.JudgmentsFindRequest) ([]protocol.StandingOrder, error) {
 	limit := q.Limit
 	if limit <= 0 {

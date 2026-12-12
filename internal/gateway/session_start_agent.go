@@ -19,7 +19,7 @@ const sessionAgentStartTimeout = 2 * time.Minute
 // agentStart is the owner's Agent choice for a session being started. A
 // pending start (native "") holds every new lasting session of its harness on
 // the machine, except the existing ones, until its native ID is known. A
-// failed start keeps its reason and Desk item.
+// failed start keeps its reason.
 type agentStart struct {
 	node, harness, native, agent, ref, cwd, owner, project string
 	existing                                               []string
@@ -263,7 +263,7 @@ func (s *Store) ExpireSessionAgentStarts() ([]string, error) {
 }
 
 // failAgentStart records a start already out of the holds: the sessions it
-// held get their Repo-owner default, and a Desk item keeps the reason.
+// held get their Repo-owner default, and the log keeps the reason.
 func (s *Store) failAgentStart(tx *sql.Tx, a *agentStart, reason string) error {
 	held, args := s.heldSQL("sessions")
 	if err := s.assignDefaultSessionAgentsQ(tx, `node_id=? AND harness=? AND NOT `+held, append([]any{a.node, a.harness}, args...)...); err != nil {

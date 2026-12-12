@@ -79,7 +79,7 @@ func (d *Daemon) ctoSkillArchive(ctx context.Context, name string, raw json.RawM
 	return nil, errors.New("unknown skill_archive action")
 }
 
-// skillArchiveOwnerUndo is the owner's undo in the Desk. It reaches the same
+// skillArchiveOwnerUndo is the owner's own undo. It reaches the same
 // gateway operation as the CTO tool, with the owner as the actor.
 func (d *Daemon) skillArchiveOwnerUndo(ctx context.Context, change string) (any, error) {
 	if strings.TrimSpace(change) == "" {

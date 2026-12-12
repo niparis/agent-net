@@ -496,8 +496,8 @@ func (s *Store) loopPause(r loopRow, res loopTickResult, target protocol.AgentVi
 	return res, s.loopLog(r.node, "Loop "+r.node+": "+protocol.LoopPaused+" ("+why+"). The CTO resumes it with "+call)
 }
 
-// loopAnnounce attaches the next announce after a tick to its Desk log as the
-// result line. It runs for every announce and costs one small read.
+// loopAnnounce attaches the next announce after a tick to the loop log as
+// its result line. It runs for every announce and costs one small read.
 func (s *Store) loopAnnounce(session, task string) error {
 	s.checkMu.Lock()
 	defer s.checkMu.Unlock()
@@ -531,7 +531,7 @@ func (s *Store) loopAnnounce(session, task string) error {
 
 // ResumeLoopOnOwnerWords restarts a paused loop on the owner's quoted chat
 // words (decision 0196). It needs no stored ask and clears the streak and the
-// clock so the next tick starts fresh, like the Desk resume did.
+// clock so the next tick starts fresh.
 func (s *Store) ResumeLoopOnOwnerWords(frame protocol.LoopResumeFrame) (protocol.LoopResumeResult, error) {
 	node := strings.TrimSpace(frame.Node)
 	if node == "" {
@@ -587,12 +587,11 @@ func (g *Gateway) loopTick(ctx context.Context) {
 }
 
 // loopChanges is what happened to one session since a time: messages to it,
-// worker hand-backs to it, step tasks for it and its own Desk asks that opened
-// or closed. Each is a list of ids. It is five small queries, run only for a
-// due tick. The start is inclusive, so a change in the same second as the
-// last tick is reported twice rather than missed.
+// worker hand-backs to it and step tasks for it. Each is a list of ids. It is
+// three small queries, run only for a due tick. The start is inclusive, so a
+// change in the same second as the last tick is reported twice rather than missed.
 type loopChanges struct {
-	messages, handbacks, steps, asksNew, asksClosed []string
+	messages, handbacks, steps []string
 	// members is the Members part: blocked members and their workers. It is
 	// not a list of ids, so line() leaves it out and the prompt prints it.
 	members memberReport
@@ -600,7 +599,7 @@ type loopChanges struct {
 
 // countsNone is true when none of the id lists has an entry.
 func (c loopChanges) countsNone() bool {
-	return len(c.messages)+len(c.handbacks)+len(c.steps)+len(c.asksNew)+len(c.asksClosed) == 0
+	return len(c.messages)+len(c.handbacks)+len(c.steps) == 0
 }
 
 // none is true when there is nothing to tell the lead, the Members part
@@ -674,8 +673,6 @@ func (c loopChanges) line(afterTick bool, sinceUnix int64) string {
 		part(c.messages, "message", "messages"),
 		part(c.handbacks, "worker hand-back", "worker hand-backs"),
 		part(c.steps, "step task", "step tasks"),
-		part(c.asksNew, "new Desk ask", "new Desk asks"),
-		part(c.asksClosed, "closed Desk ask", "closed Desk asks"),
 	} {
 		if p != "" {
 			parts = append(parts, p)

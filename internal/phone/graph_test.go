@@ -15,7 +15,7 @@ import (
 )
 
 // richOperator is the console fake with the graph read, quota read and worker
-// log a full gateway sends. The Desk and Sessions fixtures stay as they are.
+// log a full gateway sends. The console fixtures stay as they are.
 type richOperator struct{ *consoleOperator }
 
 func newRichOperator() *richOperator { return &richOperator{consoleOperator: newConsoleOperator()} }

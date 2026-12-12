@@ -16,7 +16,7 @@ const LoopDailyCap = 6
 // before the loop pauses.
 const LoopNoProgressStop = 2
 
-// Outcomes of one tick, as the Desk log words them.
+// Outcomes of one tick, as the loop log words them.
 const (
 	LoopSent         = "sent"
 	LoopSkippedBusy  = "skipped busy"
@@ -33,7 +33,7 @@ const (
 	LoopModeOnChange = "on_change"
 )
 
-// Answers to the Desk ask that a paused loop opens.
+// Answers that resume or stop a paused loop.
 const (
 	LoopAnswerResume = "resume"
 	LoopAnswerStop   = "stop"

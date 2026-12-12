@@ -156,7 +156,7 @@ func TestCTOSkillArchivePromoteRoutesToGateway(t *testing.T) {
 }
 
 // A remove with a version takes out that version and leaves the name, and the
-// Desk line names the version.
+// log line names the version.
 func TestCTOSkillArchiveRemovesOneVersion(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})

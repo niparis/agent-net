@@ -1252,7 +1252,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_owner_judgments_find",
-    "description": "Search the owner's past decisions, standing orders, rules, answers and corrections by text, id or ids. Ranked for a query, else newest first. marks: true returns only the owner's marks with their asks; offset pages. Agent notes show only with kind feedback, fact or reference (see agent_notes_find to read yours).",
+    "description": "Search the owner's past decisions, standing orders, rules, answers and corrections by text, id or ids. Ranked for a query, else newest first. marks: true returns only the owner's corrections to the chief of staff; offset pages. Agent notes show only with kind feedback, fact or reference (see agent_notes_find to read yours).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1290,7 +1290,7 @@ export const TOOL_CATALOG = [
         },
         "marks": {
           "type": "boolean",
-          "description": "Only the owner's Desk marks (didn't need me, should have asked me), each with its ask, the whole question and the chief's disposition."
+          "description": "Only the owner's corrections to the chief of staff (kind correction, area chief)."
         },
         "limit": {
           "type": "integer",
@@ -2279,12 +2279,12 @@ export const TOOL_CATALOG = [
         "owner_words": {
           "type": "string",
           "maxLength": 300,
-          "description": "A short quote of your owner's own request that names harness, model, provider, effort, family or machine, for example \"use a codex worker for this\". agent-net checks it appears in what he typed in this session in the last 3 hours. If it does not, the start waits for one ask on his Desk."
+          "description": "A short quote of your owner's own request that names harness, model, provider, effort, family or machine, for example \"use a codex worker for this\". agent-net checks he typed it in a session, or sent it to you in person, in the last 3 hours. If not, the start is refused: ask the chief of staff, then start again quoting what he typed."
         },
         "reason": {
           "type": "string",
           "maxLength": 400,
-          "description": "Why this worker needs these fields. It appears in the ask on your owner's Desk when owner_words is empty or does not match."
+          "description": "Optional and not used. A start without matching owner_words is refused, whatever the reason."
         }
       },
       "required": [],

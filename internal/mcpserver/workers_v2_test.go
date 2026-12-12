@@ -177,7 +177,7 @@ func TestAgentWorkerStartPassesOwnerWordsAndReason(t *testing.T) {
 	cs := connect(t, func(_ context.Context, method string, params any) (json.RawMessage, error) {
 		if method == "worker_start" {
 			got, _ = params.(protocol.WorkerStartRequest)
-			return json.RawMessage(`{"status":"accepted","start_id":"a_1","note":"held for the owner","selection_path":"held"}`), nil
+			return json.RawMessage(`{"status":"accepted","start_id":"a_1","note":"starting","selection_path":"owner_words"}`), nil
 		}
 		return json.RawMessage(`{}`), nil
 	})
@@ -190,7 +190,7 @@ func TestAgentWorkerStartPassesOwnerWordsAndReason(t *testing.T) {
 		t.Fatalf("daemon request: %+v", got)
 	}
 	out, _ := res.StructuredContent.(map[string]any)
-	if out["selection_path"] != "held" {
+	if out["selection_path"] != "owner_words" {
 		t.Fatalf("selection_path: %v", out["selection_path"])
 	}
 	if acc, _ := out["accepted"].(map[string]any); acc["start_id"] != "a_1" {

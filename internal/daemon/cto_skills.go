@@ -11,8 +11,8 @@ import (
 )
 
 // ctoSkills runs the node skill list actions (decision 0169, task 3). The
-// gateway computes and stores the lists; the daemon routes and writes the Desk
-// notice with undo.
+// gateway computes and stores the lists; the daemon routes and logs the
+// action.
 func (d *Daemon) ctoSkills(ctx context.Context, name string, raw json.RawMessage) (any, error) {
 	actor := ctoActor(ctx)
 	if actor == "" {
@@ -62,7 +62,7 @@ func (d *Daemon) ctoSkills(ctx context.Context, name string, raw json.RawMessage
 	return nil, errors.New("unknown skills action")
 }
 
-// skillsOwnerUndo is the owner's undo in the Desk.
+// skillsOwnerUndo is the owner's own undo.
 func (d *Daemon) skillsOwnerUndo(ctx context.Context, change string) (any, error) {
 	if strings.TrimSpace(change) == "" {
 		return nil, errors.New("skills_undo needs a change")
@@ -70,7 +70,7 @@ func (d *Daemon) skillsOwnerUndo(ctx context.Context, change string) (any, error
 	return d.call(ctx, protocol.FrameSkillsUndo, protocol.SkillUndoRequest{Change: change, By: "owner"})
 }
 
-// skillsNotice builds the Desk line for a set or undo: what changed, the
+// skillsNotice builds the log line for a set or undo: what changed, the
 // token total, the sessions to restart, and the one-click undo.
 func skillsNotice(concrete string, result any) (text, diff string, options []string) {
 	var r protocol.SkillSetResult

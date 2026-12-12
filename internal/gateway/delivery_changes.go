@@ -570,7 +570,7 @@ func (s *Store) ReportStep(machine string, q protocol.StepReportRequest) (protoc
 
 // ReportOwnerStep is the owner operation delivery_owner_answer: it completes an
 // @owner step or an owner merge approval on the owner's quoted words, with no
-// stored Desk item (decision 0196). The quote is checked by the daemon.
+// stored ask (decision 0196). The quote is checked by the daemon.
 func (s *Store) ReportOwnerStep(machine string, q protocol.StepReportRequest, ownerWords string) (protocol.StepReportResult, error) {
 	if strings.TrimSpace(ownerWords) == "" {
 		return protocol.StepReportResult{}, reject("owner_words is required: quote the owner's instruction from this chat")
@@ -648,7 +648,7 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 	ownerVerify := directOwner && reporter.harness == "owner" && c.State == protocol.ChangeMerged && q.StepRef == (protocol.StepRef{Step: protocol.StepVerify, AfterMerge: true})
 	// The CTO completes an @owner step on the owner's quoted words (decision
 	// 0196). The daemon has already matched the quote; here it stands where
-	// the owner's written approval stood, so no Desk item is needed.
+	// the owner's written approval stood.
 	ownerWordsApproval = ownerWordsApproval && directOwner
 	if !closeAnyStep {
 		if !ownerWordsApproval {

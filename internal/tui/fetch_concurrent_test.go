@@ -74,8 +74,8 @@ func TestCTOPollAsksItsReadsTogether(t *testing.T) {
 	}
 }
 
-// The Desk loads active, done and stopped changes. The three reads are
-// independent, so the Desk does not wait for one before it asks the next: with
+// The TUI loads active, done and stopped changes. The three reads are
+// independent, so it does not wait for one before it asks the next: with
 // one 5 s deadline for all, a slow first read left nothing for the others and
 // the list never loaded.
 func TestChangesStatesAreReadTogether(t *testing.T) {

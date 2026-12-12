@@ -59,8 +59,8 @@ type autoDefect struct {
 
 // addAutoDefect stores d in tx, unless the same failure is already recorded or
 // the caller filed a defect for this worker by hand in the last hour. It
-// writes the Desk log line in the same transaction. It reports whether it
-// recorded a defect; the caller refreshes the quality data after the commit.
+// logs what it records and reports whether it did; the caller refreshes the
+// quality data after the commit.
 func (s *Store) addAutoDefect(tx *sql.Tx, d autoDefect) (bool, error) {
 	worker := strings.TrimSpace(d.worker)
 	if worker == "" || !protocol.ValidRateSeverity(d.severity) {

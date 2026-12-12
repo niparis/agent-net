@@ -31,8 +31,7 @@ func TestChangeQualitySignalsStayWithTheRevision(t *testing.T) {
 	}
 }
 
-// The accept task carries the signals in the same one-line-per-signal form
-// the Desk shows.
+// The accept task carries the signals, one line per signal.
 func TestDeliveryTaskShowsQualitySignals(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)

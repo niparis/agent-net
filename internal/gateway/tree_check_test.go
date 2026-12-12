@@ -10,9 +10,8 @@ import (
 )
 
 // Decision 0193 part 3: the self-check finds a break of each rule that
-// slipped past the writes, logs it once, gives the agent-net lead one Desk
-// item per cause, and resolves the item when the cause is gone. It changes
-// no data of the tree.
+// slipped past the writes, logs it once per cause, and resolves it when
+// the cause is gone. It changes no data of the tree.
 func TestTreeSelfCheck(t *testing.T) {
 	t.Parallel()
 	r := newTreeRig(t)

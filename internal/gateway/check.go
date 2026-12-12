@@ -555,7 +555,7 @@ func (s *Store) answerCheck(sessionID, task string, reported *protocol.Waiting) 
 	return nil
 }
 
-// checkInboxItem logs an idle-check notice (decision 0196: no Desk row).
+// checkInboxItem logs an idle-check notice (decision 0196).
 func (s *Store) checkInboxItem(sessionID, node, text string) error {
 	s.logf("idle_check.notice", "session", sessionID, "node", node, "text", protocol.NeutralizeMarkers(text))
 	return nil

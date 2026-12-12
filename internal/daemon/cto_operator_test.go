@@ -276,7 +276,6 @@ func TestCTOOperatorAllowlistCoversOwnerMethods(t *testing.T) {
 		"apps.approve":       "app_ask opens the owner's consent ask",
 		"proposal_start_ack": "the TUI acknowledges its actual terminal start",
 		"cto_graph_window":   "the owner declares that they are driving their TUI",
-		"desk_settle":        "the TUI marks a Desk log line undone after its own undo",
 		"sign_in_complete":   "only the owner's TUI completes a sign-in",
 		"ask_discuss":        "the owner's discuss opens his own chat with the chief or the CTO",
 		"role_setup":         "setup runs it once on a new machine; the CTO changes role lists with cto_settings",

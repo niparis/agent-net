@@ -181,7 +181,7 @@ func TestLanePoolReadSeesAWriteOnceItIsAnswered(t *testing.T) {
 // with it. The reads the TUI makes every second must not stand behind it:
 // they only read, so they run on the read pool, whatever the lane is doing.
 // chief.get and held.list must not wait in the lane behind one slow write.
-func TestDeskReadsDoNotWaitBehindAWriteInTheLane(t *testing.T) {
+func TestTUIReadsDoNotWaitBehindAWriteInTheLane(t *testing.T) {
 	g, url, id, token := newLinkGateway(t, 70*time.Millisecond)
 	p := newServeTestPeer(t, url, token, id, g)
 	p.send(map[string]any{"type": "hello", "id": "h1", "hostname": "test-host"})

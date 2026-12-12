@@ -11,8 +11,8 @@ import (
 // The owner's words to the CTO are his approval (decision 0165). When the CTO
 // quotes them in owner_words, the daemon checks the quote against what the
 // owner typed in the CTO chat in the last ownerPromptWindow. A quote that is
-// there is verified: the change runs at once, with no Desk item. A quote that
-// is not there is refused. A call with no words goes the old way.
+// there is verified: the change runs at once. A quote that is not there is
+// refused. A call with no words goes the old way.
 
 type verifiedWordsKey struct{}
 

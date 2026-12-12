@@ -708,7 +708,7 @@ func (g *Gateway) sendStepTaskBatch(ctx context.Context, targets []nodeTaskTarge
 	}
 }
 
-// logStepSent says in the Desk log that the gateway sent step work by itself.
+// logStepSent logs that the gateway sent step work by itself.
 func (g *Gateway) logStepSent(targets []nodeTaskTarget) {
 	if len(targets) == 0 {
 		return
@@ -2375,7 +2375,7 @@ type callerOnlyHolds struct {
 // whose steps all belong to the caller. That caller does its own steps and
 // reports each one at once, so a notice for each would only be noise (a batch
 // of 25 changes made 9 messages). The task still exists: it lets any session of
-// the agent act, and it is what the stuck check, the wake and the Desk line read.
+// the agent act, and it is what the stuck check, the wake and the waiting-work log read.
 // The first notice goes out once the task has waited as long as one reminder
 // interval. A pipeline with a step owned by someone else is not held, and
 // reminders off (cutoff 0) hold such a task until the stuck check takes over.

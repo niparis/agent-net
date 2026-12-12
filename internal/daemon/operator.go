@@ -418,8 +418,8 @@ func (d *Daemon) workerStartCall(ctx context.Context, caller string, p protocol.
 		return nil, err
 	}
 	// A caller cannot override the picker without the owner's words
-	// (worker_override.go). Without them the start is refused: there is no
-	// Desk to hold it on (decision 0196). The owner's own command line and TUI
+	// (worker_override.go). Without them the start is refused, not held
+	// (decision 0196). The owner's own command line and TUI
 	// are not callers here. The CTO is one.
 	agent, _ := ctx.Value(answerEarlyKey{}).(bool)
 	selection, hold, _, receipt := d.checkOverride(ctx, caller, &p, agent)
