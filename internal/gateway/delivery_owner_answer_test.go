@@ -51,13 +51,7 @@ func TestOwnerApprovalRequestNamesStepReport(t *testing.T) {
 	if body == "" {
 		t.Fatalf("no owner approval request to the chief: %+v", messagesTo(t, r.s, chief))
 	}
-	args, err := json.Marshal(map[string]any{
-		"change": id, "step": protocol.StepApprove, "for": protocol.StepMerge, "commit": commitA,
-		"result": protocol.StepResultPass, "owner_words": "<quote the owner's words>"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	call := "agent_step_report " + string(args)
+	call := `agent_step_report {"change":"` + id + `","commit":"` + commitA + `","for":"merge","owner_words":"<quote the owner's words>","result":"pass","step":"approve"}`
 	t.Logf("the chief receives:\n%s", body)
 	if !strings.HasSuffix(body, call) {
 		t.Fatalf("request does not end with %q:\n%s", call, body)

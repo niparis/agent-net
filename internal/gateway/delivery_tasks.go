@@ -1943,11 +1943,7 @@ func (s *Store) queueOwnerApproval(tx *sql.Tx, c protocol.Change, ref protocol.S
 	// the CTO's operation completes another @owner step.
 	how := "The CTO completes it on the owner's words with " + ctoOpCallText(protocol.OpDeliveryOwnerAnswer, args)
 	if ref.Step == protocol.StepApprove {
-		raw, err := json.Marshal(args)
-		if err != nil {
-			return err
-		}
-		how = "When the owner has typed the approval, in any session, record it with agent_step_report " + string(raw)
+		how = "When the owner has typed the approval, in any session, record it with agent_step_report " + callArgsText(args)
 	}
 	body := fmt.Sprintf("Approve %s for change %s, project %s, branch %s, commit %s\n%s",
 		strings.TrimPrefix(ref.String(), "approve for "), c.ID, c.Project, c.Branch, commit, how)
