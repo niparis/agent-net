@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // A suite gets the caller's environment and nothing else. The factory must
@@ -59,6 +65,65 @@ func TestHelperPrintEnvironment(t *testing.T) {
 	}
 	for _, e := range os.Environ() {
 		fmt.Printf("ENV\t%s\n", e)
+	}
+}
+
+// The suite's core count is a printed fact, not a variable agent-net injects.
+func TestTestRunPrintsTheCoreBudget(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "daemon.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go serveFakeTestSlot(ln)
+	t.Setenv("AGENT_NET_SOCKET", sock)
+
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = write
+	t.Cleanup(func() { os.Stderr = old })
+	err = cmdTestRun(context.Background(), []string{"--", "sh", "-c", "exit 0"})
+	os.Stderr = old
+	write.Close()
+	out, _ := io.ReadAll(read)
+	read.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "test-run: you may use 3 cores on box, timeout 1m0s\n"; !strings.Contains(string(out), want) {
+		t.Fatalf("test-run said %q, want %q", out, want)
+	}
+}
+
+func serveFakeTestSlot(ln net.Listener) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			defer c.Close()
+			sc := bufio.NewScanner(c)
+			for sc.Scan() {
+				var req struct {
+					ID     json.RawMessage `json:"id"`
+					Method string          `json:"method"`
+				}
+				if json.Unmarshal(sc.Bytes(), &req) != nil {
+					return
+				}
+				var result any = map[string]any{}
+				if req.Method == protocol.OpTestSlot {
+					result = protocol.TestSlotResult{Admitted: true, Parallel: 3, Hostname: "box", TimeoutSeconds: 60}
+				}
+				line, _ := json.Marshal(map[string]any{"id": req.ID, "result": result})
+				c.Write(append(line, '\n'))
+			}
+		}()
 	}
 }
 
