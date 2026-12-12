@@ -248,8 +248,10 @@ func TestWorkerProjectDefaultsToTheCallers(t *testing.T) {
 	}
 }
 
-// When the caller's project is on two machines, the caller's own machine wins,
-// and else the one that has the harness. A named project also chooses a machine.
+// When the caller's project is on two machines and neither has a fresh load
+// report, the old rule still applies: the caller's own machine wins, and else
+// the one that has the harness. A named project also chooses a machine. With
+// fresh reports the room rule decides (decision 0018, amended).
 func TestWorkerCallerProjectPicksTheMachine(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")

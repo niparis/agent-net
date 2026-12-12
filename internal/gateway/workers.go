@@ -437,6 +437,31 @@ func (g *Gateway) workerRefused(nc *nodeConn, owner string, p protocol.WorkerSta
 		"project", p.Project, "harness", p.Harness, "model", p.Model, "reason", reason)
 }
 
+// projectsAtPath returns the project rows at exactly path on one machine, or
+// on every machine when node is empty. A linked worktree of a known project
+// matches its main tree.
+func (g *Gateway) projectsAtPath(path, node string) ([]protocol.ProjectView, error) {
+	all, err := g.store.Projects("")
+	if err != nil {
+		return nil, err
+	}
+	path = filepath.Clean(path)
+	var out []protocol.ProjectView
+	for _, v := range all {
+		if node != "" && v.NodeID != node {
+			continue
+		}
+		hit := v.Path == path
+		for _, w := range v.Worktrees {
+			hit = hit || w == path
+		}
+		if hit {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
 // workerCandidates finds the project rows a start request can mean.
 // An absolute path matches the main tree or a listed worktree of a known
 // project. Else the name rule applies, and on each machine a registered
@@ -444,31 +469,24 @@ func (g *Gateway) workerRefused(nc *nodeConn, owner string, p protocol.WorkerSta
 // name with no machine named, a registration on any machine drops every
 // seen-only folder of that name, so it never starts from a folder only seen.
 // The caller's own folder (CallerPath) does not decide the machine: the room
-// rule does, like any other start (decision 0018, amended).
+// rule does, like any other start (decision 0018, amended). On the machine
+// placement picks, it does decide the folder when that is the caller's machine.
 func (g *Gateway) workerCandidates(p protocol.WorkerStartFrame) ([]protocol.ProjectView, error) {
 	onMachine := func(v protocol.ProjectView) bool {
 		return p.Machine == "" || strings.EqualFold(v.Hostname, p.Machine) || v.NodeID == p.Machine
 	}
 	byPath := func(path, node string) ([]protocol.ProjectView, error) {
-		all, err := g.store.Projects("")
+		out, err := g.projectsAtPath(path, node)
 		if err != nil {
 			return nil, err
 		}
-		path = filepath.Clean(path)
-		var out []protocol.ProjectView
-		for _, v := range all {
-			if (node != "" && v.NodeID != node) || !onMachine(v) {
-				continue
-			}
-			hit := v.Path == path
-			for _, w := range v.Worktrees {
-				hit = hit || w == path
-			}
-			if hit {
-				out = append(out, v)
+		keep := out[:0]
+		for _, v := range out {
+			if onMachine(v) {
+				keep = append(keep, v)
 			}
 		}
-		return out, nil
+		return keep, nil
 	}
 	if filepath.IsAbs(p.Project) {
 		return byPath(p.Project, "")
@@ -644,6 +662,18 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 		cands = keep
 		if loadReportsMissing {
 			machineNote = "picked " + chosen.Hostname + ": automatic choice without complete load reports"
+		}
+	}
+	// The caller's own folder chooses the folder, not the machine: when
+	// placement picked the caller's machine, its exact folder wins over other
+	// folders of the same project there (W17).
+	if p.CallerProject && p.CallerPath != "" && cands[0].NodeID == nc.id {
+		own, err := g.projectsAtPath(p.CallerPath, nc.id)
+		if err != nil {
+			return none, err
+		}
+		if len(own) > 0 {
+			cands = own
 		}
 	}
 	// One machine. Prefer the registered folder when seen folders also exist.

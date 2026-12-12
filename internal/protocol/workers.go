@@ -372,7 +372,8 @@ type (
 		// rule like any other start (decision 0018, amended).
 		CallerProject bool `json:"caller_project,omitempty"`
 		// CallerPath is the main working tree of the caller's own folder,
-		// set with CallerProject. The gateway no longer uses it for placement.
+		// set with CallerProject. It does not choose the machine. When
+		// placement picks the caller's machine, it chooses that exact folder.
 		CallerPath string `json:"caller_path,omitempty"`
 		// Assessment is the difficulty judge's result for this brief, made
 		// before the gateway chooses a model. Its label is the level. The

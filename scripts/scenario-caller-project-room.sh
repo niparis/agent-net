@@ -22,6 +22,7 @@ run() {
 	"$go_cmd" test ./internal/gateway -run "^$1\$" -count=1 -v
 }
 run "start for the caller project while h1 is full and h2 has room" TestCallerProjectStartUsesMachineWithRoom
+run "start from the caller's own folder on its machine, then on the other machine" TestCallerProjectFolderFollowsTheChosenMachine
 run "start while h1 has only a stale load report and h2 has room" TestStartSkipsMachineWithoutAFreshLoadReport
 run "start while no machine has a fresh load report" TestMachineChoiceNoteNamesMissingReportsOnly
 printf '\nerrors seen: none\n'

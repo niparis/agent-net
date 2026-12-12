@@ -98,6 +98,41 @@ func TestCallerProjectStartUsesMachineWithRoom(t *testing.T) {
 	t.Logf("frame: status=started machine=%s project=%s", ans.Hostname, ans.Project)
 }
 
+// The caller's exact folder decides the folder on the caller's machine, but
+// never the machine: the room rule picks the machine (decision 0018, amended).
+func TestCallerProjectFolderFollowsTheChosenMachine(t *testing.T) {
+	f := newTwoMachineChoice(t)
+	const own = "/repo/shop-own"
+	seeFolder(t, f, f.nodeA, own)
+	start := func() protocol.WorkerStartAnswer {
+		t.Helper()
+		ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal", CallerProject: true, CallerPath: own,
+			WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ans
+	}
+
+	// The caller's machine has room: its exact folder wins over /repo/shop.
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.6})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomCap, Headroom: 0})
+	ans := start()
+	if ans.NodeID != f.nodeA || ans.Path != own {
+		t.Fatalf("start landed on %s at %s, want the caller's folder %s on its machine", ans.Hostname, ans.Path, own)
+	}
+	t.Logf("frame: status=started machine=%s path=%s", ans.Hostname, ans.Path)
+
+	// The caller's machine is full: the worker goes to the other machine.
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomCap, Headroom: 0})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.6})
+	ans = start()
+	if ans.NodeID != f.nodeB || ans.Path != "/repo/shop" {
+		t.Fatalf("start landed on %s at %s, want the other machine at /repo/shop", ans.Hostname, ans.Path)
+	}
+	t.Logf("frame: status=started machine=%s path=%s", ans.Hostname, ans.Path)
+}
+
 // An automatic start names no harness. It goes to the machine with the fewest
 // workers, even when the other one has more free memory and CPU (decision 0018).
 func TestAutomaticStartPicksTheMachineWithFewestWorkers(t *testing.T) {
