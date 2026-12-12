@@ -164,6 +164,35 @@ func TestOnlyTheSessionThatGetsTheRequestHasItsStopLifted(t *testing.T) {
 	}
 }
 
+// An overrule sends the request again in the owner's name, so it lifts a stop.
+// Letting the decision stand only sends a notice, and a peer cannot resolve an
+// outcome, so neither brings the session back.
+func TestOnlyAnOwnersOverruleLiftsAStop(t *testing.T) {
+	for action, stopped := range map[string]bool{"let_stand": true, "overrule": false} {
+		t.Run(action, func(t *testing.T) {
+			p := newWakeProbe(t)
+			id := p.offline(t, "opencode", protocol.ModeBackground, protocol.AutonomyOff)
+			owner := ownerOrCTOSender(t, p, "owner")
+			req, _ := p.sendTyped(t, id, protocol.TypeRequest)
+			rep, _, err := p.s.StoreMessage(protocol.MsgSend{Sender: id, Recipient: p.from, ParentID: req.ID, Body: "no", ReplyOutcome: protocol.ReplyOutcome{Outcome: "reject", Reason: "no"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			markStopped(t, p.g, p.node, id)
+
+			if _, err := p.s.ResolveOutcome(rep.ID, p.from, action); err == nil || !p.s.WakeBlocked(id) {
+				t.Fatalf("a peer resolved the outcome (err %v), or lifted the stop", err)
+			}
+			if _, err := p.s.ResolveOutcome(rep.ID, owner, action); err != nil {
+				t.Fatal(err)
+			}
+			if got := p.s.WakeBlocked(id); got != stopped {
+				t.Fatalf("session stopped = %v, want %v", got, stopped)
+			}
+		})
+	}
+}
+
 // Mail from the owner or the CTO that was queued before a stop is not a reason
 // to start the stopped session when its machine reconnects. Only a request
 // sent after the stop lifts it, and that is decided at send time.
