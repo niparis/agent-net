@@ -3344,8 +3344,11 @@ What each harness does:
 - Antigravity: woken only for delivery steps (a step task, a stuck notice or
   the list of waiting steps), not by a plain message. agy has no server or
   background mode, so the wake runs `agy --conversation <id>` in a pane of
-  agent-net's herdr, as `session_change` resume does. It is refused when herdr
-  is not available or an agy process already runs the conversation. See
+  agent-net's herdr, as `session_change` resume does. It never starts a second
+  copy. When the daemon's record of the last hook names a live agy process for
+  the conversation, the wake registers that process again and messages are typed
+  into it as usual. It is refused when herdr is not available, or when an agy
+  command line names the conversation and there is no such record. See
   [decision 0208](decisions/0208-merger-changes-are-accepted-by-its-lead.md).
 - Pi: not woken. Its rpc mode cannot open an existing session. The message
   stays queued as before, and the sender's receipt note says `Pi sessions are
