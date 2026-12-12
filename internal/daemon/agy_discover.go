@@ -21,6 +21,10 @@ import (
 // hook. Tests set it before any daemon starts.
 var agyProcesses atomic.Pointer[func() []int]
 
+// These readers let recovery filter process names before reading command lines.
+var agyProcessName = osProcessName
+var agyProcessArgs = osProcessArgs
+
 func init() {
 	list := osProcessList
 	agyProcesses.Store(&list)
@@ -218,9 +222,10 @@ func (a *agyAdapter) recoverNamed(summaries map[string]agySummary) {
 	named := map[string][]agyProc{}
 	refs := map[string]string{}
 	for _, pid := range (*agyProcesses.Load())() {
-		// The OS reader, not processArgs: tests swap that one while the
-		// adapter runs.
-		args := osProcessArgs(pid)
+		if agyProcessName(pid) != "agy" {
+			continue
+		}
+		args := agyProcessArgs(pid)
 		if !agyArgs(args) || agyHeadless(args) {
 			continue
 		}

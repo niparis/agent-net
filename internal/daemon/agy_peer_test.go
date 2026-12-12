@@ -302,11 +302,20 @@ func fakeInteractiveAgy(t *testing.T, cwd string, env []string) *exec.Cmd {
 	return cmd
 }
 
+func fakeAgyExecutable(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "agy")
+	if err := os.Symlink("/bin/sh", path); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 // startFakeAgy runs a process named agy that reads its standard input. A test
 // types a first line into it to stand for the owner's first prompt.
 func startFakeAgy(t *testing.T, cwd string, env []string) (*exec.Cmd, io.WriteCloser) {
 	t.Helper()
-	cmd := exec.Command("bash", "-c", "exec -a agy /bin/cat")
+	cmd := exec.Command("bash", "-c", "exec -a agy \"$1\" -c 'cat'", "bash", fakeAgyExecutable(t))
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), env...)
 	in, err := cmd.StdinPipe()

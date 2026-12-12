@@ -4,6 +4,16 @@ package daemon
 
 import "strings"
 
+// osProcessName reads the kernel process name without opening its command line.
+func osProcessName(pid int) string {
+	kp, gone := kinfoProc(pid)
+	if kp == nil || gone {
+		return ""
+	}
+	name := kp.Proc.P_comm[:]
+	return strings.TrimRight(string(name), "\x00")
+}
+
 // procToken identifies one run of a process: its start time as `ps` prints
 // it. A reused process ID has a different token. alive is false when the
 // process is gone or is a zombie.

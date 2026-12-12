@@ -215,7 +215,7 @@ func fakeResumedAgy(t *testing.T, cwd, native string, env []string) *exec.Cmd {
 // reads its standard input.
 func fakeArgsAgy(t *testing.T, cwd string, env []string, args ...string) *exec.Cmd {
 	t.Helper()
-	cmd := exec.Command("bash", append([]string{"-c", `exec -a agy /bin/sh -c 'cat; :' "$@"`, "bash"}, args...)...)
+	cmd := exec.Command("bash", append([]string{"-c", `exec -a agy "$1" -c 'cat; :' "${@:2}"`, "bash", fakeAgyExecutable(t)}, args...)...)
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), env...)
 	in, err := cmd.StdinPipe()

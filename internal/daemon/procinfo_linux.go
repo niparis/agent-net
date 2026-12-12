@@ -8,6 +8,20 @@ import (
 	"strings"
 )
 
+// osProcessName reads the kernel process name without opening its command line.
+func osProcessName(pid int) string {
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return ""
+	}
+	s := string(raw)
+	open, close := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
+	if open < 0 || close <= open {
+		return ""
+	}
+	return s[open+1 : close]
+}
+
 // procStatFields returns the /proc/<pid>/stat fields after the command name.
 // The command can hold spaces and parentheses, so the split starts at the last
 // ')'. It returns nil when the process is gone or the line is malformed.
