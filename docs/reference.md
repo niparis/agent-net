@@ -2638,8 +2638,9 @@ owner's answer back to the asking session.
 **Owner activity.** The gateway records the last time the owner typed in a
 session in `sessions.owner_typed_at`. "Typed" means the owner's own prompt in
 that session: a Claude Code prompt through the policy hook (not a peer message,
-reminder or scheduled turn), a Pi or OpenCode prompt, or a Codex user message.
-Opening, attaching to or viewing the session does not count.
+reminder or scheduled turn), a Pi or OpenCode prompt, a Codex user message, or
+the last user input of an agy hook (not agent-net's own text). Opening,
+attaching to or viewing the session does not count.
 
 ## Waiting sessions
 

@@ -177,6 +177,49 @@ func TestOwnerUsePinGatewayAuthority(t *testing.T) {
 	}
 }
 
+// A prompt reported from an agy or OpenCode session counts as typed, as one
+// from Claude, Pi or Codex does. The session must still be on the calling
+// machine, and a harness that reports no prompts (the owner pseudo-session)
+// cannot claim one.
+func TestOwnerUsePromptFromAgyOrOpenCodeSession(t *testing.T) {
+	s, c := newTestStore(t)
+	node, _, _ := s.CreateNode("box", "linux")
+	other, _, _ := s.CreateNode("other", "linux")
+	g := &Gateway{store: s}
+	for _, harness := range []string{"agy", "opencode"} {
+		id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: harness, NativeID: harness + "-1", Cwd: "/code/shop"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(map[string]any{"session_id": id, "prompt": true, "text": "merge and tag 103 and 104"})
+		if _, err := g.handle(context.Background(), &nodeConn{id: node}, "session.owner_use", raw); err != nil {
+			t.Fatalf("%s session: %v", harness, err)
+		}
+		var typed int64
+		if err := s.db.QueryRow(`SELECT owner_typed_at FROM sessions WHERE id=?`, id).Scan(&typed); err != nil {
+			t.Fatal(err)
+		}
+		if typed != c.t.UnixNano() {
+			t.Fatalf("%s typed at %d, want %d", harness, typed, c.t.UnixNano())
+		}
+	}
+
+	foreign, err := s.UpsertSession(other, protocol.SessionInfo{Harness: "agy", NativeID: "agy-2", Cwd: "/code/shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := s.UpsertSession(node, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, session := range []string{foreign, owner} {
+		raw, _ := json.Marshal(map[string]any{"session_id": session, "prompt": true, "text": "merge and tag 103 and 104"})
+		if _, err := g.handle(context.Background(), &nodeConn{id: node}, "session.owner_use", raw); err == nil {
+			t.Fatalf("session %s accepted a prompt", session)
+		}
+	}
+}
+
 func TestOwnerUseNonWorkerCleanupKeepsPinsAndRecentUse(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)

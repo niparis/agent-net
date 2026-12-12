@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -30,6 +31,10 @@ type agyOwnerInputs struct {
 	// seen is the last input read for each conversation, so the same input on
 	// every hook of a turn is one prompt.
 	seen map[string]string
+	// logged is a hash of the last input whose drop was logged for each
+	// conversation, so the hooks of one turn write one line, not one per hook.
+	// A hash keeps no text.
+	logged map[string][sha256.Size]byte
 }
 
 type agyAgentText struct {
@@ -72,6 +77,24 @@ func (o *agyOwnerInputs) fromAgentNet(conv, input string) bool {
 	return false
 }
 
+// noteDroppedInput logs why a hook's last user input is not the owner's words.
+// The hooks of one turn report the same input one after another, so it logs
+// that input once. It never logs the text.
+func (a *agyAdapter) noteDroppedInput(conv, input, reason string) {
+	sum := sha256.Sum256([]byte(input))
+	a.owner.mu.Lock()
+	if a.owner.logged[conv] == sum {
+		a.owner.mu.Unlock()
+		return
+	}
+	if a.owner.logged == nil {
+		a.owner.logged = map[string][sha256.Size]byte{}
+	}
+	a.owner.logged[conv] = sum
+	a.owner.mu.Unlock()
+	a.d.Logf("agy: dropped owner input in conversation %s: %s", conv, reason)
+}
+
 // noteOwnerInput reads the last user input a hook of a bound interactive
 // session reported. A new input the owner typed is kept as his words and ends
 // the session's wait, as a Claude prompt does. The caller has checked that the
@@ -96,10 +119,12 @@ func (a *agyAdapter) noteOwnerInput(conv, input string) {
 	ls := d.sessions[key("agy", conv)]
 	d.mu.Unlock()
 	if ls == nil {
+		a.noteDroppedInput(conv, input, "the session is not known yet")
 		return
 	}
 	sid := d.currentSessionID(ls)
 	if sid == "" {
+		a.noteDroppedInput(conv, input, "the session has no ID yet")
 		return
 	}
 	a.owner.mu.Lock()
@@ -110,7 +135,17 @@ func (a *agyAdapter) noteOwnerInput(conv, input string) {
 	fromAgentNet := a.owner.fromAgentNet(conv, input)
 	a.owner.mu.Unlock()
 	// A worker is run by agent-net: its input is a brief, not the owner.
-	if fromAgentNet || d.agyWorkerConversation(conv) || d.workerBySession(sid) != nil || !isHumanClaudePrompt(input) {
+	reason := ""
+	switch {
+	case fromAgentNet:
+		reason = "agent-net sent it"
+	case d.agyWorkerConversation(conv) || d.workerBySession(sid) != nil:
+		reason = "a worker conversation"
+	case !isHumanClaudePrompt(input):
+		reason = "not a human prompt"
+	}
+	if reason != "" {
+		a.noteDroppedInput(conv, input, reason)
 		return
 	}
 	d.rememberOwnerPrompt(sid, input)
