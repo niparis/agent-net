@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,8 +57,12 @@ func TestTestRunRecordTiesToTheSessionAndHEAD(t *testing.T) {
 	}
 
 	lc := cliClient(t, w.node)
-	lc.mustCall(protocol.OpTestRun, protocol.TestRun{Command: "run-check", Cwd: repo, ExitCode: 0,
+	raw := lc.mustCall(protocol.OpTestRun, protocol.TestRun{Command: "run-check", Cwd: repo, ExitCode: 0,
 		DurationMS: 1234, StartedAt: time.Now().Unix()})
+	var result protocol.TestRunResult
+	if err := json.Unmarshal(raw, &result); err != nil || !result.Recorded {
+		t.Fatalf("recorded run: %+v %v", result, err)
+	}
 
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(g.dir, "gateway.db")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
@@ -72,4 +77,19 @@ func TestTestRunRecordTiesToTheSessionAndHEAD(t *testing.T) {
 			FROM delivery_test_runs WHERE change_id=?`, change).Scan(&command, &storedHead, &session, &revision, &exit, &ms)
 		return err == nil && command == "run-check" && storedHead == head && session == sid && revision == 1 && exit == 0 && ms == 1234
 	})
+
+	if _, err := g.gw.Store().ReportStep(node, protocol.StepReportRequest{SessionID: sid, ChangeID: change,
+		StepRef: protocol.StepRef{Step: protocol.StepTest}, Result: protocol.StepResultPass, Commit: head,
+		Fields: map[string]string{protocol.FieldSuite: protocol.SuiteChanged, protocol.FieldTestedCommit: head}}); err != nil {
+		t.Fatal(err)
+	}
+	raw = lc.mustCall(protocol.OpTestRun, protocol.TestRun{Command: "run-late", Cwd: repo, ExitCode: 0,
+		DurationMS: 10, StartedAt: time.Now().Unix()})
+	if err := json.Unmarshal(raw, &result); err != nil || result.Recorded || result.Note != protocol.TestRunNotClaimed {
+		t.Fatalf("run after the step passed: %+v %v", result, err)
+	}
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM delivery_test_runs WHERE change_id=?`, change).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("runs = %d, want 1: %v", count, err)
+	}
 }

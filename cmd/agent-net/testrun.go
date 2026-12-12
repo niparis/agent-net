@@ -90,8 +90,16 @@ func cmdTestRun(ctx context.Context, args []string) error {
 		return fmt.Errorf("cannot run %s: %w", argv[0], err)
 	}
 	record := testRunRecord(argv, cwd, code, started, time.Since(started))
-	if _, err := cl.Call(ctx, protocol.OpTestRun, record); err != nil {
+	raw, err := cl.Call(ctx, protocol.OpTestRun, record)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "test-run: the run was not recorded: %v\n", err)
+	} else {
+		var result protocol.TestRunResult
+		if len(raw) > 0 && json.Unmarshal(raw, &result) == nil {
+			if note := testRunNote(result); note != "" {
+				fmt.Fprintln(os.Stderr, note)
+			}
+		}
 	}
 	if code == testRunTimeoutExit {
 		fmt.Fprintf(os.Stderr, "test-run: killed the process group after %s\n", wait)
@@ -106,6 +114,14 @@ func cmdTestRun(ctx context.Context, args []string) error {
 func testRunRecord(argv []string, cwd string, code int, started time.Time, elapsed time.Duration) protocol.TestRun {
 	return protocol.TestRun{Command: strings.Join(argv, " "), Cwd: cwd, ExitCode: code,
 		DurationMS: elapsed.Milliseconds(), StartedAt: started.Unix()}
+}
+
+// testRunNote is the line test-run prints when the gateway kept no record.
+func testRunNote(result protocol.TestRunResult) string {
+	if result.Note == "" {
+		return ""
+	}
+	return "test-run: " + result.Note
 }
 
 // runTestCommand runs argv in its own process group, with the caller's
@@ -139,8 +155,15 @@ func runTestCommand(parent context.Context, argv []string, timeout time.Duration
 	}
 	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil {
 		// A child the suite left behind held the output open. The suite's
-		// own exit code is known and stands.
-		return cmd.ProcessState.ExitCode(), nil
+		// own status still stands; a signal is 128 plus the signal, never -1.
+		if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+			return 128 + int(status.Signal()), nil
+		}
+		code := cmd.ProcessState.ExitCode()
+		if code < 0 {
+			code = 1
+		}
+		return code, nil
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && ctx.Err() != context.DeadlineExceeded {

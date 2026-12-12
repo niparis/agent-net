@@ -171,8 +171,9 @@ func TestRecordTestRunTiesToTheClaimedTestStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := protocol.TestRun{SessionID: r.sonnet, Command: "run-check", Cwd: "/code/demo", HeadCommit: commitA, ExitCode: 0, DurationMS: 1200, StartedAt: r.s.now().Unix()}
-	if err := r.s.RecordTestRun(r.a, rec); err != nil {
-		t.Fatal(err)
+	res, err := r.s.RecordTestRun(r.a, rec)
+	if err != nil || !res.Recorded {
+		t.Fatalf("valid run: %+v %v", res, err)
 	}
 	var command, head string
 	var revision, exit int
@@ -183,17 +184,27 @@ func TestRecordTestRunTiesToTheClaimedTestStep(t *testing.T) {
 		t.Fatalf("run = %q, %s, revision %d, exit %d", command, head, revision, exit)
 	}
 
-	// A session of another machine, and a session with no claim, record nothing.
-	for _, rec := range []protocol.TestRun{
-		{SessionID: r.deepseek, Command: "other-machine", HeadCommit: commitA, StartedAt: r.s.now().Unix()},
-		{SessionID: r.caller, Command: "no-claim", HeadCommit: commitA, StartedAt: r.s.now().Unix()},
-	} {
-		if err := r.s.RecordTestRun(r.a, rec); err != nil {
-			t.Fatal(err)
-		}
+	// A suite killed by a signal reports -1; it is a failure, not a pass.
+	rec = protocol.TestRun{SessionID: r.sonnet, Command: "run-killed", HeadCommit: commitA, ExitCode: -1, DurationMS: 50, StartedAt: r.s.now().Unix()}
+	if res, err = r.s.RecordTestRun(r.a, rec); err != nil || !res.Recorded {
+		t.Fatalf("killed run: %+v %v", res, err)
+	}
+	if err := r.s.db.QueryRow(`SELECT exit_code FROM delivery_test_runs WHERE command='run-killed'`).Scan(&exit); err != nil || exit != 1 {
+		t.Fatalf("killed run exit = %d, want 1: %v", exit, err)
+	}
+
+	// A session of another machine, and a session with no claim, record nothing
+	// and say why.
+	res, err = r.s.RecordTestRun(r.a, protocol.TestRun{SessionID: r.deepseek, Command: "other-machine", HeadCommit: commitA, StartedAt: r.s.now().Unix()})
+	if err != nil || res.Recorded || !strings.Contains(res.Note, "not on this machine") {
+		t.Fatalf("other machine: %+v %v", res, err)
+	}
+	res, err = r.s.RecordTestRun(r.a, protocol.TestRun{SessionID: r.caller, Command: "no-claim", HeadCommit: commitA, StartedAt: r.s.now().Unix()})
+	if err != nil || res.Recorded || res.Note != protocol.TestRunNotClaimed {
+		t.Fatalf("no claim: %+v %v", res, err)
 	}
 	var count int
-	if err := r.s.db.QueryRow(`SELECT COUNT(*) FROM delivery_test_runs`).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("runs = %d, want 1: %v", count, err)
+	if err := r.s.db.QueryRow(`SELECT COUNT(*) FROM delivery_test_runs`).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("runs = %d, want 2: %v", count, err)
 	}
 }

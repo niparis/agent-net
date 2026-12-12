@@ -10,6 +10,8 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -74,6 +76,15 @@ func TestTestRunRecordCarriesWhatRan(t *testing.T) {
 	if rec.Command != "suite-one --check two words" || rec.Cwd != "/work" || rec.ExitCode != 3 ||
 		rec.DurationMS != 1500 || rec.StartedAt != 1000 {
 		t.Fatalf("record = %+v", rec)
+	}
+}
+
+func TestTestRunNotePrintsOnlyARefusal(t *testing.T) {
+	if note := testRunNote(protocol.TestRunResult{Recorded: true}); note != "" {
+		t.Errorf("a recorded run prints %q", note)
+	}
+	if note := testRunNote(protocol.TestRunResult{Note: protocol.TestRunNotClaimed}); note != "test-run: "+protocol.TestRunNotClaimed {
+		t.Errorf("refusal note = %q", note)
 	}
 }
 
@@ -179,6 +190,62 @@ func TestTestRunKillsProcessGroupAtTimeout(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// A suite killed by a signal is 128 plus the signal, even when a child it
+// left behind keeps the output open past WaitDelay.
+func TestTestRunSignalKillReturns128PlusSignal(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "child.pid")
+	t.Setenv("AGENT_NET_TESTRUN_SIGNAL_HELPER", "1")
+	t.Setenv("AGENT_NET_TESTRUN_SIGNAL_PID", pidFile)
+	var out bytes.Buffer
+	code, err := runTestCommand(context.Background(), []string{os.Args[0], "-test.run=^TestHelperSignalWithOpenChild$"}, 1, time.Minute, &out, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 128+int(syscall.SIGKILL) {
+		t.Fatalf("exit code %d, want %d; output %s", code, 128+int(syscall.SIGKILL), out.String())
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	syscall.Kill(pid, syscall.SIGKILL)
+}
+
+// TestHelperSignalWithOpenChild starts a child that keeps the output open,
+// then kills itself with SIGKILL, the way a suite can die with a child behind.
+func TestHelperSignalWithOpenChild(t *testing.T) {
+	if os.Getenv("AGENT_NET_TESTRUN_SIGNAL_HELPER") != "1" {
+		t.Skip("runs only as the child of TestTestRunSignalKillReturns128PlusSignal")
+	}
+	child := exec.Command(os.Args[0], "-test.run=^TestHelperHoldOutput$")
+	child.Env = append(os.Environ(), "AGENT_NET_TESTRUN_HOLD_HELPER=1")
+	child.Stdout, child.Stderr = os.Stdout, os.Stderr
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if path := os.Getenv("AGENT_NET_TESTRUN_SIGNAL_PID"); path != "" {
+		if err := os.WriteFile(path, []byte(strconv.Itoa(child.Process.Pid)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	syscall.Kill(os.Getpid(), syscall.SIGKILL)
+}
+
+// TestHelperHoldOutput holds the inherited output open until it is killed.
+func TestHelperHoldOutput(t *testing.T) {
+	if os.Getenv("AGENT_NET_TESTRUN_HOLD_HELPER") != "1" {
+		t.Skip("runs only as the child of TestHelperSignalWithOpenChild")
+	}
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM)
+	<-stop
 }
 
 // The suite must run at the priority of the test runner, so a merger's suite
