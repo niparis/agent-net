@@ -20,3 +20,12 @@ func procToken(pid int) (token string, alive bool) {
 	state, _ := ps("stat", pid)
 	return startToken(start), !strings.HasPrefix(state, "Z")
 }
+
+// processHasTerminal says whether pid has a controlling terminal. A process
+// without one cannot show a session to a person, so its mode is unknown.
+func processHasTerminal(pid int) bool {
+	if kp, _ := kinfoProc(pid); kp != nil {
+		return kp.Eproc.Tdev > 0
+	}
+	return false
+}

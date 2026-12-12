@@ -15,8 +15,7 @@ import (
 
 // A message an idle agy session does not take says why in its body, at both
 // screen sizes. The details are the daemon's (internal/daemon agy_hold_test.go).
-// With AGENT_NET_PROOF_DIR set, the frames are written there
-// (scripts/agy-held-proof.sh).
+// With AGENT_NET_PROOF_DIR set, the frames are written there.
 func TestAgyHeldProofScenario(t *testing.T) {
 	sent := protocol.Message{ID: "m_wait", Body: "please review the change", ConversationID: "c_review", CreatedAt: t0.Add(-2 * time.Minute)}
 	messages := map[string]protocol.Message{sent.ID: sent}

@@ -25,37 +25,43 @@ func (m Model) startLeadPicker(target protocol.GraphRef, name string) Model {
 	p := leadPicker{target: target, name: name, back: m.mode, choices: []leadChoice{{name: "Clear lead"}}}
 	// Only a Repo has a lead (decision 0205): the picker lists the repo's
 	// owner Agent, the Agents with sessions in it, and those sessions.
-	eligible := map[string]bool{}
+	var agents []protocol.Node
+	eligible, sessions := map[string]bool{}, map[string]bool{}
+	var lead *protocol.GraphRef
 	for _, n := range m.mp.full.Nodes {
-		if n.Ref == nil || *n.Ref != target {
+		if n.Ref == nil {
 			continue
 		}
-		if n.Owner != nil {
-			eligible[n.Owner.ID] = true
-		}
-		for _, session := range n.Sessions {
-			for _, a := range m.snap.Agents {
-				if a.SessionID == session.ID && a.AgentID != "" {
-					eligible[a.AgentID] = true
-				}
+		if *n.Ref == target {
+			if n.Owner != nil {
+				eligible[n.Owner.ID] = true
+			}
+			for _, session := range n.Sessions {
+				sessions[session.ID] = true
+			}
+			if n.Lead != nil {
+				lead = n.Lead
 			}
 		}
-	}
-	for _, a := range m.snap.Agents {
-		if a.AgentID != "" && (a.RepoContext == target.ID || a.Repo.Project == target.ID) {
-			eligible[a.AgentID] = true
+		if n.Ref.Kind == "agent" {
+			agents = append(agents, n)
 		}
 	}
 	for _, a := range m.snap.Agents {
-		allowed := target.Kind == "repo" && (a.RepoContext == target.ID || a.Repo.Project == target.ID)
+		if a.AgentID == "" {
+			continue
+		}
+		if a.RepoContext == target.ID || a.Repo.Project == target.ID || sessions[a.SessionID] {
+			eligible[a.AgentID] = true
+		}
 		// A bot can never lead (decision 0092).
-		if allowed && a.AgentID != "" && a.SessionID != "" && a.Harness != "bot" {
+		if a.SessionID != "" && a.Harness != "bot" && (a.RepoContext == target.ID || a.Repo.Project == target.ID) {
 			ref := protocol.GraphRef{Kind: "session", ID: a.SessionID}
 			p.choices = append(p.choices, leadChoice{name: m.agentDisplayName(a), ref: &ref})
 		}
 	}
-	for _, n := range m.mp.full.Nodes {
-		if n.Ref != nil && n.Ref.Kind == "agent" && eligible[n.Ref.ID] && n.Role != "bot" && (n.Active == nil || *n.Active) {
+	for _, n := range agents {
+		if eligible[n.Ref.ID] && n.Role != "bot" && (n.Active == nil || *n.Active) {
 			ref := *n.Ref
 			name := n.Name
 			if label := m.mp.labels[graphRefKey(n.Ref)]; label != "" {
@@ -65,12 +71,10 @@ func (m Model) startLeadPicker(target protocol.GraphRef, name string) Model {
 		}
 	}
 	sort.Slice(p.choices[1:], func(i, j int) bool { return p.choices[i+1].name < p.choices[j+1].name })
-	for _, n := range m.mp.full.Nodes {
-		if n.Ref != nil && *n.Ref == target && n.Lead != nil {
-			for i, choice := range p.choices {
-				if choice.ref != nil && *choice.ref == *n.Lead {
-					p.index = i
-				}
+	if lead != nil {
+		for i, choice := range p.choices {
+			if choice.ref != nil && *choice.ref == *lead {
+				p.index = i
 			}
 		}
 	}

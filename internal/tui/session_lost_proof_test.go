@@ -13,8 +13,7 @@ import (
 
 // A lasting Claude background session that went offline without agent-net
 // stopping it says so in the Messages feed, with the reason the daemon saw.
-// Frames at 80x24 and 120x34 go to AGENT_NET_PROOF_DIR when it is set
-// (scripts/session-lost-proof.sh).
+// Frames at 80x24 and 120x34 go to AGENT_NET_PROOF_DIR when it is set.
 func TestSessionLostFeedProofScenario(t *testing.T) {
 	const reason = "process gone, session file present, job done, background service running, Claude Code 2.1.346"
 	snap := fakeSnapshot()
