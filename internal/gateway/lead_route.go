@@ -13,12 +13,16 @@ import (
 // routeLead runs in the message transaction after the original reply has been
 // authorized. The normal request gate then checks the actual recipient.
 func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaReader) (string, error) {
-	var senderRepo, senderAgent, harness, worker, cto string
-	err := tx.QueryRow(`SELECT COALESCE(repo_id,''),COALESCE(agent_id,''),harness,worker,COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),'') FROM sessions WHERE id=?`, m.From).Scan(&senderRepo, &senderAgent, &harness, &worker, &cto)
+	var senderRepo, senderAgent, harness, worker, cto, chief string
+	err := tx.QueryRow(`SELECT COALESCE(repo_id,''),COALESCE(agent_id,''),harness,worker,
+		COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),''),
+		COALESCE((SELECT value FROM gateway_state WHERE key=?),'')
+		FROM sessions WHERE id=?`, chiefSessionKey, m.From).Scan(&senderRepo, &senderAgent, &harness, &worker, &cto, &chief)
 	if err != nil {
 		return "", err
 	}
-	if protocol.IsOwner(harness) || m.From == cto || m.FromCTO {
+	// The owner, the CTO and the chief of staff talk to the session they name.
+	if protocol.IsOwner(harness) || m.From == cto || m.FromCTO || m.From == chief {
 		return "", nil
 	}
 	// A reply always reaches the session that sent the message it answers.
