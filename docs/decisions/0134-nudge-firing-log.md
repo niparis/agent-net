@@ -1,6 +1,6 @@
 # 0134: Record every automatic nudge and its useful rate
 
-**Status:** Superseded by [0211](0211-remove-nudge-pauses-and-firing-log.md) on 2026-12-13. The pause tools and the firing log were removed.
+**Status:** Superseded by [0212](0212-remove-nudge-pauses-and-firing-log.md) on 2026-12-13. The pause tools and the firing log were removed.
 
 The owner said, through the CTO on 11 November 2026:
 
