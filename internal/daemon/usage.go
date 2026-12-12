@@ -160,7 +160,7 @@ func (d *Daemon) observeClaudeCPU() {
 // usageReport builds the summary for the gateway. ok is false before the first sample.
 func (d *Daemon) usageReport() (protocol.UsageReport, bool) {
 	quotas, quotaError := d.quota.report()
-	rep := protocol.UsageReport{Trees: []protocol.TreeUsage{}, Workers: d.workerLoad(), Quotas: quotas, QuotaError: quotaError, QuotaNote: d.quota.noteText(), QuotaCopy: d.quota.copyInfo()}
+	rep := protocol.UsageReport{Trees: []protocol.TreeUsage{}, TestSlot: d.testSlotUsage(), Workers: d.workerLoad(), Quotas: quotas, QuotaError: quotaError, QuotaNote: d.quota.noteText(), QuotaCopy: d.quota.copyInfo()}
 	s := d.cfg.UsageSampler
 	if s != nil {
 		m, ok := s.Machine()

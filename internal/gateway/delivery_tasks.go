@@ -33,6 +33,17 @@ type nodeTaskTarget struct {
 	noticeDue          int64
 }
 
+// runHasTest says whether a handed-out run includes the test step before
+// merge, whose task carries the test history and machine facts.
+func runHasTest(run []protocol.StepRef) bool {
+	for _, ref := range run {
+		if ref.Step == protocol.StepTest && !ref.AfterMerge {
+			return true
+		}
+	}
+	return false
+}
+
 func taskDisplayOwner(owner string) string {
 	switch owner {
 	case callerTaskOwner:
@@ -1534,6 +1545,11 @@ func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBat
 				if signalText != "" {
 					stat += "\n" + signalText
 				}
+				if runHasTest([]protocol.StepRef{t.ref}) {
+					if facts := s.testStepFacts(c, d.evidence, t.session); facts != "" {
+						stat += "\n" + facts
+					}
+				}
 				header := "[agent-net step task]"
 				reminderNote := ""
 				if t.isReminder {
@@ -1603,6 +1619,11 @@ func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBat
 		}
 		if signalText != "" {
 			stat += "\n" + signalText
+		}
+		if runHasTest(run) {
+			if facts := s.testStepFacts(c, d.evidence, t.session); facts != "" {
+				stat += "\n" + facts
+			}
 		}
 		var fields []string
 		for _, ref := range run {

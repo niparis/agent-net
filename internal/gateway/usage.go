@@ -194,6 +194,20 @@ func cleanUsage(r protocol.UsageReport) protocol.UsageReport {
 	if r.Trees == nil {
 		r.Trees = []protocol.TreeUsage{}
 	}
+	if slot := r.TestSlot; slot != nil {
+		cp := *slot
+		cp.HeldBy, cp.HeldByName = clip(cp.HeldBy, 80), clip(cp.HeldByName, 80)
+		cp.Parallel = max(cp.Parallel, 1)
+		if len(cp.Queued) > 20 {
+			cp.Queued = cp.Queued[:20]
+		}
+		cp.Queued = append([]protocol.TestSlotWaiter(nil), cp.Queued...)
+		for i := range cp.Queued {
+			cp.Queued[i].SessionID = clip(cp.Queued[i].SessionID, 80)
+			cp.Queued[i].Name = clip(cp.Queued[i].Name, 80)
+		}
+		r.TestSlot = &cp
+	}
 	if w := r.Workers; w != nil {
 		cp := *w
 		cp.Running, cp.Queued = max(cp.Running, 0), max(cp.Queued, 0)

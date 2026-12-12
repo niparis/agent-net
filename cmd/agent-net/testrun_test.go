@@ -24,6 +24,15 @@ func envValue(env []string, key string) (string, bool) {
 	return "", false
 }
 
+func TestTestRunRecordCarriesWhatRan(t *testing.T) {
+	started := time.Unix(1000, 0)
+	rec := testRunRecord([]string{"suite-one", "--check", "two words"}, "/work", 3, started, 1500*time.Millisecond)
+	if rec.Command != "suite-one --check two words" || rec.Cwd != "/work" || rec.ExitCode != 3 ||
+		rec.DurationMS != 1500 || rec.StartedAt != 1000 {
+		t.Fatalf("record = %+v", rec)
+	}
+}
+
 func TestTestRunEnvAppendsGoFlags(t *testing.T) {
 	t.Setenv("GOFLAGS", "-count=1")
 	t.Setenv("GOMAXPROCS", "8")

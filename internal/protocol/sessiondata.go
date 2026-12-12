@@ -60,11 +60,32 @@ type TreeUsage struct {
 	Samples int     `json:"samples"`
 }
 
+// TestSlotUsage is a machine's test slot: whether a suite holds it, who holds
+// it, the parallel count a suite gets, and who waits in the queue. HeldBy and
+// the queue are session IDs and names, so a step task can say another
+// session's suite is running. Nil from an older daemon.
+type TestSlotUsage struct {
+	Held       bool   `json:"held"`
+	HeldBy     string `json:"held_by,omitempty"`
+	HeldByName string `json:"held_by_name,omitempty"`
+	// Parallel is the holder's parallel count, or the count the next suite
+	// would get when the slot is free.
+	Parallel int              `json:"parallel"`
+	Queued   []TestSlotWaiter `json:"queued,omitempty"`
+}
+
+// TestSlotWaiter is one suite that waits for the machine's test slot.
+type TestSlotWaiter struct {
+	SessionID string `json:"session_id,omitempty"`
+	Name      string `json:"name,omitempty"`
+}
+
 // UsageReport is the "node.usage" request: a daemon's report to the gateway,
 // about every UsageReportSeconds. Small by design; the top lists are not in it.
 type UsageReport struct {
-	Machine MachineUsage `json:"machine"`
-	Trees   []TreeUsage  `json:"trees"`
+	Machine  MachineUsage   `json:"machine"`
+	TestSlot *TestSlotUsage `json:"test_slot,omitempty"`
+	Trees    []TreeUsage    `json:"trees"`
 	// Workers is the machine's worker load. Nil from an older daemon.
 	Workers *WorkerLoad `json:"workers,omitempty"`
 	// Quotas is the newest quota-axi reading of the machine. Nil when the
