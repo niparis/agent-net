@@ -26,7 +26,7 @@ type ctoSetter struct {
 func ctoOpRoute(method string) func(*testing.T, string) (string, json.RawMessage) {
 	return func(t *testing.T, raw string) (string, json.RawMessage) {
 		t.Helper()
-		return "cto_op", json.RawMessage(fmt.Sprintf(`{"method":%q,"args":%s}`, method, raw))
+		return "settings_change", ctoOperatorCall(t, method, raw)
 	}
 }
 
@@ -57,6 +57,8 @@ func TestCTOWriteActionsRefuseUnknownArguments(t *testing.T) {
 	if err := n.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}
+	words := "change these owner settings"
+	ctoOwnerSays(t, n.d, "please "+words)
 	cli := cliClient(t, n)
 
 	readFloors := func(t *testing.T, cli *localClient) string {
@@ -195,7 +197,16 @@ func TestCTOWriteActionsRefuseUnknownArguments(t *testing.T) {
 			call := func(t *testing.T, raw string) error {
 				t.Helper()
 				tool, args := setter.route(t, raw)
-				_, err := n.d.runCTOToolRaw(ctx, tool, args)
+				var fields map[string]any
+				if err := json.Unmarshal(args, &fields); err != nil {
+					t.Fatal(err)
+				}
+				fields["owner_words"] = words
+				var err error
+				if args, err = json.Marshal(fields); err != nil {
+					t.Fatal(err)
+				}
+				_, err = n.d.runCTOToolRaw(ctx, tool, args)
 				return err
 			}
 
@@ -331,6 +342,8 @@ func TestCTODifficultySetRefusesEmptyAndUnknownLevels(t *testing.T) {
 	if err := n.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}
+	words := "raise the hard difficulty floor"
+	ctoOwnerSays(t, n.d, "please "+words)
 	cli := cliClient(t, n)
 
 	read := func(t *testing.T, cli *localClient) string {
@@ -346,7 +359,16 @@ func TestCTODifficultySetRefusesEmptyAndUnknownLevels(t *testing.T) {
 
 	call := func(args string) error {
 		t.Helper()
-		_, err := n.d.runCTOToolRaw(ctx, "settings_change", ctoOperatorCall(t, "difficulty_set", args))
+		var fields map[string]any
+		if err := json.Unmarshal(ctoOperatorCall(t, "difficulty_set", args), &fields); err != nil {
+			t.Fatal(err)
+		}
+		fields["owner_words"] = words
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = n.d.runCTOToolRaw(ctx, "settings_change", raw)
 		return err
 	}
 

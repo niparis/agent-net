@@ -29,7 +29,7 @@ func TestPrecheckRefusesExhaustedNamedModelWithAlternative(t *testing.T) {
 	if _, err := st.SetNodeHarnesses(node, []protocol.HarnessInfo{{Name: "agy", Models: []string{"gemini-4-argon-high"}}, {Name: "claude", Models: []string{"claude-opus-5-5"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddWorkerProfile(protocol.WorkerProfile{Name: "opus", Harness: "claude", Model: "claude-opus-5-5"}); err != nil {
+	if err := st.AddWorkerProfile(protocol.WorkerProfile{Name: "opus", Harness: "claude", Model: "claude-opus-5-5"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES (?,'network','network','',?,0)`, workerProvidersKey, `{"providers":["anthropic","google"]}`); err != nil {
@@ -90,7 +90,7 @@ func TestPrecheckDoesNotRefuseOnLevelForAutomaticModel(t *testing.T) {
 	if _, err := st.SetNodeHarnesses(node, []protocol.HarnessInfo{{Name: "claude", Models: []string{"claude-opus-5-5"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddWorkerProfile(protocol.WorkerProfile{Name: "opus", Harness: "claude", Model: "claude-opus-5-5"}); err != nil {
+	if err := st.AddWorkerProfile(protocol.WorkerProfile{Name: "opus", Harness: "claude", Model: "claude-opus-5-5"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	// Score 12: the model reaches trivial only, so "normal" has no model.

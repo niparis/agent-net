@@ -34,7 +34,7 @@ func (s *Store) CTOTitle() (protocol.CTOTitle, error) {
 
 // SetCTOTitle saves the owner-facing name for every machine. An empty value
 // stores the default, so a later setup on this gateway does not ask again.
-func (s *Store) SetCTOTitle(raw string) error {
+func (s *Store) SetCTOTitle(raw, actor string) error {
 	title, err := protocol.NormalizeCTOTitle(raw)
 	if err != nil {
 		return err
@@ -42,7 +42,7 @@ func (s *Store) SetCTOTitle(raw string) error {
 	if title == "" {
 		title = protocol.DefaultCTOTitle
 	}
-	return s.setOwner(ctoTitleKey, title)
+	return s.setOwner(ctoTitleKey, title, actor)
 }
 
 func (s *Store) CTOSettings() (protocol.CTOSettings, error) {
@@ -61,13 +61,13 @@ func (s *Store) CTOSettings() (protocol.CTOSettings, error) {
 	return settings, nil
 }
 
-func (s *Store) SetCTOSettings(in protocol.CTOSettings) error {
+func (s *Store) SetCTOSettings(in protocol.CTOSettings, actor string) error {
 	title := in.Title
 	in.Title = ""
-	if err := s.SetCTOTitle(title); err != nil {
+	if err := s.SetCTOTitle(title, actor); err != nil {
 		return err
 	}
-	return s.setOwner(ctoSettingsKey, in)
+	return s.setOwner(ctoSettingsKey, in, actor)
 }
 
 func (g *Gateway) handleCTOSettingsGet(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +143,7 @@ func (g *Gateway) handleCTOSettingsSet(w http.ResponseWriter, r *http.Request) {
 	if in.Title != nil {
 		current.Title = protocol.CTOTitleOrDefault(*in.Title)
 	}
-	if err := g.store.SetCTOSettings(current); err != nil {
+	if err := g.store.SetCTOSettings(current, ownerWriteActor(r)); err != nil {
 		writeJSON(w, nil, err)
 		return
 	}
@@ -172,7 +172,7 @@ func (g *Gateway) handleCTOTitleSet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad title", http.StatusBadRequest)
 		return
 	}
-	if err := g.store.SetCTOTitle(in.Title); err != nil {
+	if err := g.store.SetCTOTitle(in.Title, ownerWriteActor(r)); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

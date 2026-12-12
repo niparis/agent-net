@@ -138,7 +138,7 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 		if method == protocol.OpWorkerProfileAdd {
 			callCtx = withCallWait(ctx, profileCallWait)
 		}
-		data, err := d.call(callCtx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid})
+		data, err := d.call(callCtx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid, Actor: ownerValuesActor(ctx)})
 		if err != nil {
 			return nil, true, err
 		}

@@ -25,7 +25,7 @@ func pickQuotaStart(t *testing.T) (continueFixture, string, int64) {
 	t.Helper()
 	cf := continueGateway(t)
 	cf.setScores(t, pausedScore("deepseek/deepseek-v4.1-flash"), pausedScore("opencode-go/deepseek-v4.1-flash"))
-	if err := cf.g.store.setOwner(workerFloorsKey, protocol.WorkerFloors{Floors: map[string]int{"anthropic": 40}}); err != nil {
+	if err := cf.g.store.setOwner(workerFloorsKey, protocol.WorkerFloors{Floors: map[string]int{"anthropic": 40}}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	now := cf.g.store.now()

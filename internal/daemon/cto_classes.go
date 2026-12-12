@@ -283,13 +283,51 @@ func ctoConcreteCall(name string, raw json.RawMessage) (string, json.RawMessage,
 
 // routeCTOTool runs a CTO call at once. An owner-only action without the
 // owner's verified words is refused, and nothing is stored (decision 0165).
+// ctoOwnerValueActions are the CTO changes that write an owner-only value.
+// They need the owner or his verified words, like a settings write, and the
+// refusal comes before the action runs so it cannot start a listener, switch
+// the CTO harness or test a profile first.
+var ctoOwnerValueActions = map[string]bool{
+	"protected_providers_set": true, "worker_providers_set": true, "score_set": true,
+	"integrations_set": true, "cto_settings": true,
+	"worker_floors_set": true, "worker_floors_reset": true,
+	"worker_profile_add": true, "worker_profile_remove": true,
+	"difficulty_set": true, "timezone_set": true,
+	"apps.public.on": true, "apps.public.off": true, "apps.public.url": true, "apps.public.restore": true,
+	// The direct agent tools store the same owner values. They cannot carry a
+	// quote, so the CTO uses the merged settings_change area for these.
+	"agent_protected_providers_set": true, "agent_worker_profile_add": true, "agent_worker_profile_remove": true,
+}
+
+// ctoOwnerValueAction says whether this call writes an owner-only value.
+func ctoOwnerValueAction(name string, raw json.RawMessage) bool {
+	concrete, args, _, err := ctoConcreteCall(name, raw)
+	if err != nil {
+		return false
+	}
+	if concrete == "owner_operation" {
+		var p struct {
+			Method string `json:"method"`
+		}
+		if json.Unmarshal(args, &p) != nil {
+			return false
+		}
+		concrete = p.Method
+	}
+	return ctoOwnerValueActions[concrete]
+}
+
+// routeCTOTool runs a CTO call at once. An owner-only action without the
+// owner's verified words is refused, and nothing is stored (decision 0165).
 func routeCTOTool(ctx context.Context, name string, raw json.RawMessage, run func(context.Context, string, json.RawMessage) (any, error)) (any, error) {
 	class, err := ctoClass(name, raw)
 	if err != nil {
 		return nil, err
 	}
-	if class == ctoOwnerOnly && verifiedWords(ctx) == "" {
-		return nil, errOwnerWordsNeeded(name, raw)
+	if class == ctoOwnerOnly || ctoOwnerValueAction(name, raw) {
+		if verifiedWords(ctx) == "" {
+			return nil, errOwnerWordsNeeded(name, raw)
+		}
 	}
 	return run(ctx, name, raw)
 }

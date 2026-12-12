@@ -76,7 +76,7 @@ func TestCTOReadCanary(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings.Title = "PRIVATE_SETTINGS_CANARY"
-	if err = st.SetCTOSettings(settings); err != nil {
+	if err = st.SetCTOSettings(settings, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	// A held request between two sessions is private even on the CTO's machine.

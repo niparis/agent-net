@@ -4,6 +4,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // The owner's own values (integrations, profiles, scores, floors, the CTO title
@@ -45,14 +49,16 @@ func decodeStored(raw string, ok bool, err error, v any) (bool, error) {
 
 // setOwner stores an owner value, encoded as JSON, as one settings revision. A
 // value that equals the stored one writes nothing. A nil value removes it, so
-// the owner is "not set" again.
-func (s *Store) setOwner(key string, v any) error {
+// the owner is "not set" again. actor is who the write acts as; the settings
+// check refuses an owner-only value unless it is the owner or the CTO on the
+// owner's words.
+func (s *Store) setOwner(key string, v any, actor string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	changed, err := s.setOwnerTx(tx, key, v)
+	changed, err := s.setOwnerTx(tx, key, v, actor)
 	if err != nil {
 		return err
 	}
@@ -67,7 +73,7 @@ func (s *Store) setOwner(key string, v any) error {
 
 // setOwnerTx writes an owner value inside tx and says whether it changed. The
 // caller commits, then runs settingsNotify when it changed.
-func (s *Store) setOwnerTx(tx *sql.Tx, key string, v any) (bool, error) {
+func (s *Store) setOwnerTx(tx *sql.Tx, key string, v any, actor string) (bool, error) {
 	c := SettingsChange{Key: key, Level: "network", Scope: "network", Delete: v == nil}
 	old, had, err := ownerRaw(tx, key)
 	if err != nil || (v == nil && !had) {
@@ -81,9 +87,18 @@ func (s *Store) setOwnerTx(tx *sql.Tx, key string, v any) (bool, error) {
 			return false, err
 		}
 	}
-	res, err := s.writeSettingsTx(tx, []SettingsChange{c}, "owner", "owner setting", "write", nil)
+	res, err := s.writeSettingsTx(tx, []SettingsChange{c}, actor, "owner setting", "write", nil)
 	if err != nil {
 		return false, err
 	}
 	return res.changed, nil
+}
+
+// ownerWriteActor is who an HTTP owner-value write acts as. The daemon sets it
+// after its local checks; a request without it is the owner's own path.
+func ownerWriteActor(r *http.Request) string {
+	if actor := strings.TrimSpace(r.Header.Get(protocol.OwnerActorHeader)); actor != "" {
+		return actor
+	}
+	return "owner"
 }

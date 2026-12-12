@@ -7,9 +7,13 @@ workers, bots and the CTO. Only personal owner preferences may be marked
 owner-only. Do not put secrets in settings. Ordinary sessions cannot write
 settings. Owner writes and undo pass the daemon owner gate. The private CTO
 may write and undo settings at once, except owner-only ones. Those include the
-internal `owner.*` values. The gateway refuses to write or undo them through the
-settings path unless you do it, or the CTO quotes your words in `owner_words`.
-Every change is recorded, and per-address
+internal `owner.*` values. Every owner-value write carries who it acts as: you,
+the CTO, or the CTO on your quoted words. The gateway refuses the write unless
+you do it, or the CTO quotes your words in `owner_words`. That rule covers the
+settings path and the CTO's own actions, such as worker providers, protected
+providers, model scores, integrations, worker profiles, worker floors,
+difficulty minimums, the time zone and internet access. Every change is
+recorded, and per-address
 expectations prevent an old write from silently replacing a newer value. Worker
 hand-back, delegation and approval wording may be set at network or repo scope;
 text has no automatic strictness order.

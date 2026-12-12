@@ -296,7 +296,7 @@ func TestNodesInfoPreviewFollowsItsInputsAtOnce(t *testing.T) {
 		}
 	})
 	changed("a profile added back", func() {
-		if err := g.store.AddWorkerProfile(protocol.WorkerProfile{Name: "opus", Harness: "claude", Model: "claude-opus-5-5", Effort: "high"}); err != nil {
+		if err := g.store.AddWorkerProfile(protocol.WorkerProfile{Name: "opus", Harness: "claude", Model: "claude-opus-5-5", Effort: "high"}, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	})

@@ -18,7 +18,7 @@ func setNetworkIntegrations(t *testing.T, f *fixture, on bool) {
 	if on {
 		in = integrations.AllOn()
 	}
-	if err := f.gw.Store().SetIntegrations(in); err != nil {
+	if err := f.gw.Store().SetIntegrations(in, "owner"); err != nil {
 		t.Fatal(err)
 	}
 }

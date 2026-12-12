@@ -12,6 +12,13 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
+// gatewayError keeps the gateway's one-line refusal, so an owner-only write
+// says why it was refused.
+func gatewayError(resp *http.Response) error {
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	return fmt.Errorf("gateway answered %s: %s", resp.Status, strings.TrimSpace(string(msg)))
+}
+
 func (d *Daemon) scores(ctx context.Context, change *protocol.ScoreSetRequest) ([]protocol.ModelScore, error) {
 	c, ok := d.integrationsClient()
 	if !ok {
@@ -34,6 +41,7 @@ func (d *Daemon) scores(ctx context.Context, change *protocol.ScoreSetRequest) (
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+		ownerWriteHeader(req, ctx)
 	}
 	hc := c.HTTP
 	if hc == nil {
@@ -45,7 +53,7 @@ func (d *Daemon) scores(ctx context.Context, change *protocol.ScoreSetRequest) (
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("gateway answered %s", resp.Status)
+		return nil, gatewayError(resp)
 	}
 	var out []protocol.ModelScore
 	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out)
@@ -72,6 +80,9 @@ func (d *Daemon) difficulty(ctx context.Context, change map[string]float64) (map
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if body != nil {
+		ownerWriteHeader(req, ctx)
+	}
 	hc := c.HTTP
 	if hc == nil {
 		hc = http.DefaultClient
@@ -82,7 +93,7 @@ func (d *Daemon) difficulty(ctx context.Context, change map[string]float64) (map
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("gateway answered %s", resp.Status)
+		return nil, gatewayError(resp)
 	}
 	var out map[string]float64
 	err = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out)
@@ -109,7 +120,7 @@ func (d *Daemon) workerRotation(ctx context.Context) (protocol.WorkerRotation, e
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return protocol.WorkerRotation{}, fmt.Errorf("gateway answered %s", resp.Status)
+		return protocol.WorkerRotation{}, gatewayError(resp)
 	}
 	var out protocol.WorkerRotation
 	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out)
@@ -139,7 +150,7 @@ func (d *Daemon) pickerAnalysis(ctx context.Context) (protocol.PickerAnalysis, e
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return protocol.PickerAnalysis{}, fmt.Errorf("gateway answered %s", resp.Status)
+		return protocol.PickerAnalysis{}, gatewayError(resp)
 	}
 	var out protocol.PickerAnalysis
 	err = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&out)
@@ -166,7 +177,7 @@ func (d *Daemon) scoresWeekly(ctx context.Context) ([]protocol.ScoresWeeklyRow, 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("gateway answered %s", resp.Status)
+		return nil, gatewayError(resp)
 	}
 	var out []protocol.ScoresWeeklyRow
 	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out)
@@ -193,6 +204,9 @@ func (d *Daemon) workerProviders(ctx context.Context, change *protocol.WorkerPro
 		return protocol.WorkerProviders{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if body != nil {
+		ownerWriteHeader(req, ctx)
+	}
 	hc := c.HTTP
 	if hc == nil {
 		hc = http.DefaultClient
@@ -203,7 +217,7 @@ func (d *Daemon) workerProviders(ctx context.Context, change *protocol.WorkerPro
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return protocol.WorkerProviders{}, fmt.Errorf("gateway answered %s", resp.Status)
+		return protocol.WorkerProviders{}, gatewayError(resp)
 	}
 	var out protocol.WorkerProviders
 	err = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out)
@@ -230,6 +244,9 @@ func (d *Daemon) protectedProviders(ctx context.Context, change *protocol.Protec
 		return protocol.ProtectedProviders{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if body != nil {
+		ownerWriteHeader(req, ctx)
+	}
 	hc := c.HTTP
 	if hc == nil {
 		hc = http.DefaultClient
@@ -240,7 +257,7 @@ func (d *Daemon) protectedProviders(ctx context.Context, change *protocol.Protec
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return protocol.ProtectedProviders{}, fmt.Errorf("gateway answered %s", resp.Status)
+		return protocol.ProtectedProviders{}, gatewayError(resp)
 	}
 	var out protocol.ProtectedProviders
 	err = json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&out)
@@ -270,6 +287,9 @@ func (d *Daemon) workerFloors(ctx context.Context, change *protocol.WorkerFloors
 		return protocol.WorkerFloors{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if body != nil {
+		ownerWriteHeader(req, ctx)
+	}
 	hc := c.HTTP
 	if hc == nil {
 		hc = http.DefaultClient
@@ -280,7 +300,7 @@ func (d *Daemon) workerFloors(ctx context.Context, change *protocol.WorkerFloors
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return protocol.WorkerFloors{}, fmt.Errorf("gateway answered %s", resp.Status)
+		return protocol.WorkerFloors{}, gatewayError(resp)
 	}
 	var out protocol.WorkerFloors
 	err = json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&out)

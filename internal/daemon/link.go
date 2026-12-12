@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -281,16 +282,18 @@ func (d *Daemon) call(ctx context.Context, typ string, params any) (json.RawMess
 		}
 	}
 	if actor := ctoActor(ctx); actor != "" && (typ == "session.trust" || typ == "held.answer" || typ == "node.rename") {
-		raw, err := json.Marshal(params)
-		if err != nil {
+		var err error
+		if params, err = withCallActor(params, actor); err != nil {
 			return nil, err
 		}
-		var fields map[string]any
-		if err := json.Unmarshal(raw, &fields); err != nil {
+	}
+	// A public switch writes the owner's saved state, so a CTO change carries
+	// its actor the same way. A read keeps none.
+	if actor := ctoSettingsActor(ctx); actor != "" && appsPublicWrite(typ) {
+		var err error
+		if params, err = withCallActor(params, actor); err != nil {
 			return nil, err
 		}
-		fields["by"] = actor
-		params = fields
 	}
 
 	d.mu.Lock()
@@ -300,6 +303,39 @@ func (d *Daemon) call(ctx context.Context, typ string, params any) (json.RawMess
 		return nil, errNotConnected
 	}
 	return l.call(ctx, typ, params)
+}
+
+// appsPublicWrite names the public switch calls that write the owner's saved
+// state. A status read is not one.
+func appsPublicWrite(typ string) bool {
+	switch typ {
+	case "apps.public.on", "apps.public.off", "apps.public.url", "apps.public.restore":
+		return true
+	}
+	return false
+}
+
+// withCallActor adds the daemon's attribution to a frame's arguments. params
+// is a struct or raw JSON, and an empty body counts as an empty object.
+func withCallActor(params any, actor string) (any, error) {
+	fields := map[string]any{}
+	if raw, ok := params.(json.RawMessage); ok {
+		if len(bytes.TrimSpace(raw)) > 0 && string(bytes.TrimSpace(raw)) != "null" {
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		raw, err := json.Marshal(params)
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return nil, err
+		}
+	}
+	fields["by"] = actor
+	return fields, nil
 }
 
 func (d *Daemon) linkLoop(ctx context.Context) {

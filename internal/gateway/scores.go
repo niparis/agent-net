@@ -53,7 +53,7 @@ func (g *Gateway) handleScoresSet(w http.ResponseWriter, r *http.Request) {
 	if q.Score != nil {
 		out = append(out, protocol.ModelScore{Match: q.Model, Score: *q.Score, Source: "owner", SetAt: g.store.now().UnixNano()})
 	}
-	err = g.store.setOwner(scoresKey, out)
+	err = g.store.setOwner(scoresKey, out, ownerWriteActor(r))
 	if err == nil {
 		err = g.store.refreshPicker()
 		g.store.Event("scores.set", node, "", "", "")
@@ -90,7 +90,7 @@ func (g *Gateway) handleDifficulty(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	err := g.store.setOwner(difficultyKey, in)
+	err := g.store.setOwner(difficultyKey, in, ownerWriteActor(r))
 	if err == nil {
 		g.store.Event("difficulty.set", node, "", "", "")
 	}
@@ -131,7 +131,7 @@ func (g *Gateway) handleWorkerProviders(w http.ResponseWriter, r *http.Request) 
 		seen[p] = true
 		in.Providers[i] = p
 	}
-	err := g.store.setOwner(workerProvidersKey, in)
+	err := g.store.setOwner(workerProvidersKey, in, ownerWriteActor(r))
 	if err == nil {
 		g.store.Event("worker_providers.set", node, "", "", "")
 	}
@@ -174,7 +174,7 @@ func (g *Gateway) handleProtectedProviders(w http.ResponseWriter, r *http.Reques
 		in.Providers[i] = p
 	}
 	in.Configured = true
-	err := g.store.setOwner(protectedProvidersKey, in)
+	err := g.store.setOwner(protectedProvidersKey, in, ownerWriteActor(r))
 	if err == nil {
 		g.store.Event("protected_providers.set", node, "", "", "")
 	}
@@ -223,7 +223,7 @@ func (g *Gateway) handleWorkerFloors(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Floors = cleaned
 	in.Configured = true
-	err := g.store.setOwner(workerFloorsKey, in)
+	err := g.store.setOwner(workerFloorsKey, in, ownerWriteActor(r))
 	if err == nil {
 		g.store.Event("worker_floors.set", node, "", "", "")
 	}

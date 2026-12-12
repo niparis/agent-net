@@ -78,7 +78,7 @@ func TestMarkerWriteDoesNotRefreshTheOwnerScreens(t *testing.T) {
 			t.Errorf("a marker write moved the %s topic", topic)
 		}
 	}
-	if err := s.setOwner(workerProvidersKey, map[string]any{}); err != nil {
+	if err := s.setOwner(workerProvidersKey, map[string]any{}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	moved := s.topicVersions()

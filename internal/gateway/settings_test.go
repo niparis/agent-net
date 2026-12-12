@@ -637,3 +637,56 @@ func TestSettingsOwnerOnlyNeedsOwner(t *testing.T) {
 		}
 	}
 }
+
+// The CTO's dedicated owner-value actions store their actor, so the same
+// OwnerOnly rule covers them. Without it they all wrote as the owner.
+func TestOwnerValuesTakeTheirActor(t *testing.T) {
+	s, _ := newTestStore(t)
+	writes := map[string]func(string) error{
+		"integrations": func(actor string) error {
+			return s.SetIntegrations(protocol.Integrations{PeerMessages: true}, actor)
+		},
+		"protected providers": func(actor string) error {
+			return s.setOwner(protectedProvidersKey, protocol.ProtectedProviders{Providers: []string{"fixture"}}, actor)
+		},
+		"worker providers": func(actor string) error {
+			return s.setOwner(workerProvidersKey, protocol.WorkerProviders{Providers: []string{"fixture"}}, actor)
+		},
+		"model scores": func(actor string) error {
+			return s.setOwner(scoresKey, []protocol.ModelScore{{Match: "fixture", Score: 80}}, actor)
+		},
+		"worker profiles": func(actor string) error {
+			return s.AddWorkerProfile(protocol.WorkerProfile{Name: "fixture", Harness: "opencode", Model: "fake/m1"}, actor)
+		},
+		"cto settings": func(actor string) error {
+			return s.SetCTOSettings(protocol.CTOSettings{Harness: "opencode"}, actor)
+		},
+		"cto title": func(actor string) error {
+			return s.SetCTOTitle("Atlas", actor)
+		},
+		"worker floors": func(actor string) error {
+			return s.setOwner(workerFloorsKey, protocol.WorkerFloors{Floors: map[string]int{"anthropic": 40}}, actor)
+		},
+		"difficulty minimums": func(actor string) error {
+			return s.setOwner(difficultyKey, map[string]float64{"hard": 60}, actor)
+		},
+		"time zone": func(actor string) error {
+			return s.setOwner(timeZoneSettingsKey, "Europe/Paris", actor)
+		},
+		"public switch": func(actor string) error {
+			return s.setOwner(publicKey, protocol.AppsPublicStatus{On: true}, actor)
+		},
+	}
+	for name, write := range writes {
+		t.Run(name, func(t *testing.T) {
+			for _, actor := range []string{"cto", "CTO (minor)", "CTO (owner window)"} {
+				if err := write(actor); err == nil {
+					t.Fatalf("%s: the write was accepted", actor)
+				}
+			}
+			if err := write(protocol.CTOOwnerWordsActor); err != nil {
+				t.Fatalf("on the owner's words: %v", err)
+			}
+		})
+	}
+}

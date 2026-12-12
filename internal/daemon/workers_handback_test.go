@@ -3,7 +3,6 @@ package daemon
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -38,11 +37,7 @@ func (w *workerNode) waitNotice(t *testing.T, n int) []protocol.Message {
 
 func gitOutT(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
+	return gitWithEnv(t, dir, nil, args...)
 }
 
 // A worker with its own worktree edits, hands back, and the caller gets the

@@ -18,7 +18,7 @@ func TestWorkerStartMovesToTheNextModelWhenTheMachineCannotRunIt(t *testing.T) {
 	w.register(t, newRepo(t, "shop"))
 	score := 42.3
 	for _, m := range []string{"fake/m1", "fake/m2"} {
-		if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: m, Harness: "opencode", Model: m, AddedBy: w.ownerID()}); err != nil {
+		if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: m, Harness: "opencode", Model: m, AddedBy: w.ownerID()}, "owner"); err != nil {
 			t.Fatal(err)
 		}
 		w.cli.mustCall(protocol.OpScoresSet, protocol.ScoreSetRequest{Model: m, Score: &score})

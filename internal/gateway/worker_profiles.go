@@ -202,11 +202,20 @@ func (s *Store) profileSuccessNodes(p protocol.WorkerProfile) (map[string]bool, 
 	return out, rows.Err()
 }
 
+// workerProfileActor is who a roster edit acts as. The daemon names the CTO
+// when the CTO made the change; an empty field is the owner's own path.
+func workerProfileActor(actor string) string {
+	if actor == "" {
+		return "owner"
+	}
+	return actor
+}
+
 // editWorkerProfiles stores the roster that edit returns. edit gets the stored
 // roster, read in the same writer transaction as the write, so two edits never
 // interleave. No lock is held while the writer is waited for. The notices run
 // after the commit.
-func (s *Store) editWorkerProfiles(edit func([]protocol.WorkerProfile) ([]protocol.WorkerProfile, error)) error {
+func (s *Store) editWorkerProfiles(actor string, edit func([]protocol.WorkerProfile) ([]protocol.WorkerProfile, error)) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -222,7 +231,7 @@ func (s *Store) editWorkerProfiles(edit func([]protocol.WorkerProfile) ([]protoc
 	if profiles == nil {
 		profiles = []protocol.WorkerProfile{} // JSON null is not a value
 	}
-	changed, err := s.setOwnerTx(tx, workerProfilesKey, profiles)
+	changed, err := s.setOwnerTx(tx, workerProfilesKey, profiles, actor)
 	if err != nil {
 		return err
 	}
@@ -235,8 +244,8 @@ func (s *Store) editWorkerProfiles(edit func([]protocol.WorkerProfile) ([]protoc
 	return s.refreshPicker()
 }
 
-func (s *Store) AddWorkerProfile(p protocol.WorkerProfile) error {
-	return s.editWorkerProfiles(func(profiles []protocol.WorkerProfile) ([]protocol.WorkerProfile, error) {
+func (s *Store) AddWorkerProfile(p protocol.WorkerProfile, actor string) error {
+	return s.editWorkerProfiles(actor, func(profiles []protocol.WorkerProfile) ([]protocol.WorkerProfile, error) {
 		for i, other := range profiles {
 			if strings.EqualFold(other.Name, p.Name) {
 				p.Name = other.Name
@@ -248,8 +257,8 @@ func (s *Store) AddWorkerProfile(p protocol.WorkerProfile) error {
 	})
 }
 
-func (s *Store) RemoveWorkerProfile(name string) error {
-	return s.editWorkerProfiles(func(profiles []protocol.WorkerProfile) ([]protocol.WorkerProfile, error) {
+func (s *Store) RemoveWorkerProfile(name, actor string) error {
+	return s.editWorkerProfiles(actor, func(profiles []protocol.WorkerProfile) ([]protocol.WorkerProfile, error) {
 		out := make([]protocol.WorkerProfile, 0, len(profiles))
 		found := false
 		for _, p := range profiles {
@@ -315,7 +324,7 @@ func (g *Gateway) workerProfileAction(ctx context.Context, nodeID, action string
 		if len(validate) > 0 && validate[0] {
 			return nil, nil
 		}
-		if err := g.store.RemoveWorkerProfile(p.Name); err != nil {
+		if err := g.store.RemoveWorkerProfile(p.Name, workerProfileActor(p.Actor)); err != nil {
 			return nil, err
 		}
 		g.store.Event("worker_profile.remove", nodeID, p.Requester, "", p.Name)
@@ -462,7 +471,7 @@ func (g *Gateway) workerProfileAction(ctx context.Context, nodeID, action string
 		if len(validate) > 0 && validate[0] {
 			return nil, nil
 		}
-		if err := g.store.AddWorkerProfile(profile); err != nil {
+		if err := g.store.AddWorkerProfile(profile, workerProfileActor(p.Actor)); err != nil {
 			return nil, err
 		}
 		g.store.Event("worker_profile.add", nodeID, p.Requester, "", name)

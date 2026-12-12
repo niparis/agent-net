@@ -12,7 +12,7 @@ func TestCTONetworkSession(t *testing.T) {
 	s, _ := newTestStore(t)
 	agent, peer := twoSessions(t, s)
 	node := mustNode(t, s, agent)
-	if err := s.SetCTOTitle("Atlas"); err != nil {
+	if err := s.SetCTOTitle("Atlas", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	id, err := s.RegisterCTOSession(node)

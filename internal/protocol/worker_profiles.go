@@ -84,6 +84,9 @@ type WorkerProfileRequest struct {
 type WorkerProfileFrame struct {
 	WorkerProfileRequest
 	Requester string `json:"requester"`
+	// Actor says who the change acts as: owner, the CTO, or the CTO on the
+	// owner's words. Empty means the owner.
+	Actor string `json:"actor,omitempty"`
 }
 
 const (

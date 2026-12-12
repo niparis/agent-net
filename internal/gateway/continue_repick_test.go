@@ -254,7 +254,7 @@ func (cf continueFixture) setScores(t *testing.T, extra ...protocol.ModelScore) 
 func (cf continueFixture) underFloor(t *testing.T) {
 	t.Helper()
 	g := cf.g
-	if err := g.store.setOwner(workerFloorsKey, protocol.WorkerFloors{Floors: map[string]int{"anthropic": 40}}); err != nil {
+	if err := g.store.setOwner(workerFloorsKey, protocol.WorkerFloors{Floors: map[string]int{"anthropic": 40}}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	now := g.store.now()
@@ -334,7 +334,7 @@ func TestContinueMovesAModelBelowTheLevel(t *testing.T) {
 func TestContinueMovesAProtectedModel(t *testing.T) {
 	cf := continueGateway(t)
 	cf.setScores(t)
-	if err := cf.g.store.setOwner(protectedProvidersKey, protocol.ProtectedProviders{Providers: []string{"anthropic"}}); err != nil {
+	if err := cf.g.store.setOwner(protectedProvidersKey, protocol.ProtectedProviders{Providers: []string{"anthropic"}}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	worker := cf.endedWorker(t, "claude", opusModel, "normal")

@@ -94,7 +94,7 @@ func (g *Gateway) handleTimeZoneSettings(w http.ResponseWriter, r *http.Request)
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	err = g.store.setOwner(timeZoneSettingsKey, name)
+	err = g.store.setOwner(timeZoneSettingsKey, name, ownerWriteActor(r))
 	if err == nil {
 		g.store.Event("timezone.set", node, "", "", name)
 	}

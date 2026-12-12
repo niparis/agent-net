@@ -110,6 +110,7 @@ func (d *Daemon) integrationsSet(ctx context.Context, in protocol.Integrations) 
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	c.Actor = ownerValuesActor(ctx)
 	res, err := c.Set(cctx, in)
 	if err != nil {
 		return res, err

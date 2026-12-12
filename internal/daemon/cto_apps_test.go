@@ -38,6 +38,8 @@ func TestCTOConnectedApps(t *testing.T) {
 			if err := n.d.registerCTOSession(ctx); err != nil {
 				t.Fatal(err)
 			}
+			words := "change internet access and the app grants"
+			ctoOwnerSays(t, n.d, "please "+words)
 			db, err := sql.Open("sqlite", "file:"+filepath.Join(g.dir, "gateway.db")+"?_pragma=busy_timeout(5000)")
 			if err != nil {
 				t.Fatal(err)
@@ -68,6 +70,9 @@ func TestCTOConnectedApps(t *testing.T) {
 				args["name"] = "After"
 			}
 			args["action"] = action
+			if action == "public_on" || action == "public_off" {
+				args["owner_words"] = words
+			}
 			raw, _ := json.Marshal(args)
 			result, err := n.d.runCTOTool(ctx, "mcp_change", raw)
 			if err != nil {

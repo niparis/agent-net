@@ -31,6 +31,9 @@ func (d *Daemon) executeImmediateCTOTool(ctx context.Context, name string, raw j
 	if class == ctoOwnerOnly {
 		return d.applyOnOwnerWords(ctx, name, raw, words)
 	}
+	// Every path below is the CTO's. An owner-value write acts as the CTO, or
+	// as the owner when his verified words approve it.
+	ctx = context.WithValue(ctx, ctoActorKey{}, "cto")
 	if name == "settings_change" {
 		concrete, args, _, e := ctoConcreteCall(name, raw)
 		if e != nil {
@@ -247,11 +250,12 @@ func (d *Daemon) executeImmediateCTOTool(ctx context.Context, name string, raw j
 			}
 		}
 	}
+	// This call is the CTO's, so an owner-value write acts as the CTO, or as
+	// the owner when his verified words approve it.
 	var result any
 	if direct != "" {
 		result, err = d.executeCTOTool(ctx, name, raw)
 	} else {
-		ctx = context.WithValue(ctx, ctoActorKey{}, "cto")
 		result, err = d.executeCTOAction(ctx, concrete, args)
 	}
 	if err != nil {

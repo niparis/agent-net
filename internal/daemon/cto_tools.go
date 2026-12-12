@@ -44,6 +44,12 @@ func (lc *localConn) ctoTool(ctx context.Context, raw json.RawMessage) (any, err
 }
 
 func (d *Daemon) runCTOToolRaw(ctx context.Context, name string, raw json.RawMessage) (any, error) {
+	// The owner's words are taken before cto_op resolves to the tool it runs,
+	// so an owner-value op through the op tier carries them.
+	var err error
+	if ctx, raw, err = d.withCTOOwnerWords(ctx, name, raw); err != nil {
+		return nil, err
+	}
 	// A rare op resolves to the parent tool and its full arguments, then runs
 	// that same path: the same owner gate and undo as the typed tool.
 	if name == "cto_op" {
@@ -56,10 +62,6 @@ func (d *Daemon) runCTOToolRaw(ctx context.Context, name string, raw json.RawMes
 	// The CTO server lists only the new names. An old name, including the
 	// internal stored "message" call, is refused on the channel.
 	if err := toolcatalog.RenamedError(name); err != nil {
-		return nil, err
-	}
-	var err error
-	if ctx, raw, err = d.withCTOOwnerWords(ctx, name, raw); err != nil {
 		return nil, err
 	}
 	if private, _ := ctx.Value(privateCTOToolKey{}).(bool); private && d.ctoSessionID() == "" {
@@ -284,7 +286,7 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		if name == "agent_worker_profile_add" {
 			callCtx = withCallWait(ctx, profileCallWait)
 		}
-		data, err := d.call(callCtx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid})
+		data, err := d.call(callCtx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid, Actor: ownerValuesActor(ctx)})
 		if err != nil {
 			return nil, err
 		}
@@ -412,7 +414,7 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 			return nil, errNotConnected
 		}
 		action := map[string]string{"worker_profile_add": "worker.profile.add", "worker_profile_remove": "worker.profile.remove"}[name]
-		return d.call(ctx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid})
+		return d.call(ctx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid, Actor: ownerValuesActor(ctx)})
 	case "protected_providers_set":
 		var p protocol.ProtectedProviders
 		if err := decodeCTOArgs(name, raw, &p, "protected_providers"); err != nil {

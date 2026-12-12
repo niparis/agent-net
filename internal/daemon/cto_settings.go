@@ -155,7 +155,7 @@ func (d *Daemon) ctoSettings(ctx context.Context, in protocol.CTOSettingsRequest
 		remote.CodexModel = perHarness.Codex
 		remote.Models = models
 		remote.Title = title
-		if err := writeRemoteCTOSettings(ctx, c, remote); err != nil {
+		if err := writeRemoteCTOSettings(ctx, c, remote, ownerValuesActor(ctx)); err != nil {
 			return protocol.CTOSettings{}, err
 		}
 	}
@@ -190,14 +190,15 @@ func readRemoteCTOSettings(ctx context.Context, c integrations.Client) (protocol
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return protocol.CTOSettings{}, fmt.Errorf("gateway answered %s", resp.Status)
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return protocol.CTOSettings{}, fmt.Errorf("gateway answered %s: %s", resp.Status, strings.TrimSpace(string(msg)))
 	}
 	var out protocol.CTOSettings
 	err = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out)
 	return out, err
 }
 
-func writeRemoteCTOSettings(ctx context.Context, c integrations.Client, settings protocol.CTOSettings) error {
+func writeRemoteCTOSettings(ctx context.Context, c integrations.Client, settings protocol.CTOSettings, actor string) error {
 	b, err := json.Marshal(settings)
 	if err != nil {
 		return err
@@ -208,6 +209,7 @@ func writeRemoteCTOSettings(ctx context.Context, c integrations.Client, settings
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(protocol.OwnerActorHeader, actor)
 	hc := c.HTTP
 	if hc == nil {
 		hc = http.DefaultClient
@@ -218,7 +220,8 @@ func writeRemoteCTOSettings(ctx context.Context, c integrations.Client, settings
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("gateway answered %s", resp.Status)
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("gateway answered %s: %s", resp.Status, strings.TrimSpace(string(msg)))
 	}
 	return nil
 }
