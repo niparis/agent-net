@@ -16,7 +16,7 @@ import (
 // while its agy still ran. The daemon now starts no second agy: the resume
 // answers the running process, and the TUI enters that same session. A resume
 // of a subagent conversation is refused with a line that says why.
-// scripts/agy-resume-proof.sh writes these frames.
+// The frames go to AGENT_NET_PROOF_DIR when it is set.
 func TestVisualProofResumeRunningAgyLead(t *testing.T) {
 	const id = "s_0000000000000001"
 	for _, size := range []struct{ w, h int }{{80, 24}, {120, 34}} {
