@@ -594,6 +594,9 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 	if !ok || reporter.node != machine {
 		return protocol.StepReportResult{}, reject("session %q is not on this machine", q.SessionID)
 	}
+	if q.OwnerWords != "" && reporter.workerOwner != "" {
+		return protocol.StepReportResult{}, reject("a worker cannot report owner_words")
+	}
 	wordsTypedIn := ""
 	if q.OwnerWords != "" {
 		found, err := s.FindOwnerWordsFor(q.OwnerWords, q.SessionID)
