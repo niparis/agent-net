@@ -9,7 +9,7 @@ import (
 )
 
 // A worker writes in two folders of its own besides its worktree and the git
-// folder: a cache home and a temp folder (decision 0209). Both are named to its
+// folder: a cache home and a temp folder (decision 0211). Both are named to its
 // tools the way the OS names them, XDG_CACHE_HOME and TMPDIR, never by a tool.
 //
 // Builds and test runs write many temp files that live for seconds. On a disk

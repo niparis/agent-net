@@ -702,7 +702,7 @@ Inside the git folder these stay read-only: `config`, `config.worktree`, `hooks`
 
 A folder that would hold the home folder is never added. On Linux the caches in your home folder, such as `~/.cache`, stay read-only.
 
-Two trade-offs come with the caches ([decision 0209](decisions/0209-worker-folders-are-generic.md)):
+Two trade-offs come with the caches ([decision 0211](decisions/0211-worker-folders-are-generic.md)):
 
 - **Workers share one cache home.** A worker could change an entry that a later worker builds with. That worker runs in the same fence.
 - **A Mac worker can write `~/Library/Caches`.** That holds the caches of your own programs, build caches among them. A worker could change an entry that your own unsandboxed build or program later uses, and so run code outside the fence. Do not run workers you do not trust on a Mac you work on.

@@ -1,6 +1,6 @@
 #!/bin/sh
 # scripts/worker-folders-measure.sh: what a worker's folders cost in build time,
-# before and after decision 0209. It times `go build ./... && go vet ./...` on
+# before and after decision 0211. It times `go build ./... && go vet ./...` on
 # this repository and `uv sync` in a small Python project, cold and then warm.
 #
 # "before" is the environment of a worker of 0.5.x: its own GOCACHE, GOTMPDIR and

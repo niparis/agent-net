@@ -1,4 +1,4 @@
-# 0209 - Worker folders are generic
+# 0211 - Worker folders are generic
 
 Date: 2026-12-12
 Status: The owner decided the goal on 2026-12-12: agent-net is a generic software factory and holds no knowledge of any language, build tool or engine. The design below is a worker's, for the lead to accept.

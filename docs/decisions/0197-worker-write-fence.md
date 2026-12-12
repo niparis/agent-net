@@ -77,7 +77,7 @@ Removed: the hidden folders (`$XDG_RUNTIME_DIR`, the host `/tmp`), the Docker so
 
 ## Note, 2026-12-12: the caches
 
-[Decision 0209](0209-worker-folders-are-generic.md) replaces the tool caches above with one shared cache home, a temp folder and, on macOS, `~/Library/Caches`. The rule stays.
+[Decision 0211](0211-worker-folders-are-generic.md) replaces the tool caches above with one shared cache home, a temp folder and, on macOS, `~/Library/Caches`. The rule stays.
 
 ## Note, 2026-12-12: Claude workers are narrower
 

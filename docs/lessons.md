@@ -92,7 +92,7 @@ To add a lesson, write a section with the four parts used below (Rule, What happ
 
 **How to apply.** Never create another cache folder: the disk fills up. Temp files stay in the worker's `TMPDIR`, which the daemon clears. On Linux, a test that writes large temp files can use `/dev/shm`. A temporary home reuses the shared `GOMODCACHE` and is removed on exit, and each script removes every temporary folder it makes unless it hands the folder back as its result and marks that line `# result, kept` (`scripts/check-temp-cleanup.sh` checks this).
 
-**Where.** The worker folders of [decision 0209](decisions/0209-worker-folders-are-generic.md) and `scripts/gotmpdir.sh`.
+**Where.** The worker folders of [decision 0211](decisions/0211-worker-folders-are-generic.md) and `scripts/gotmpdir.sh`.
 
 ## Check adapter fixes on the real program
 
