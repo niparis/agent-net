@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/niparis/agent-net/internal/lowprio"
 )
 
 func systemdDir() string { return filepath.Join(home(), ".config", "systemd", "user") }
@@ -34,6 +37,9 @@ func (r *runner) installService(s Service) (string, error) {
 func (r *runner) installSystemd(s Service) (string, error) {
 	if _, err := exec.LookPath("systemctl"); err != nil {
 		return "skipped (systemctl not found)", nil
+	}
+	if s.Name == "gateway" {
+		s.Nice = usableGatewayNice()
 	}
 	changed, existed, err := writeIfChanged(filepath.Join(systemdDir(), s.UnitName()), []byte(SystemdUnit(s, r.Exe)), 0o644)
 	if err != nil {
@@ -78,6 +84,20 @@ func (r *runner) installLaunchd(s Service) (string, error) {
 	return "", fmt.Errorf("launchctl bootstrap: %s", firstLine(out, err))
 }
 
+// usableGatewayNice asks the user's systemd to run a command with the
+// gateway's Nice=. Some versions refuse to start a unit whose value the user
+// may not set, so it is written only when this works.
+func usableGatewayNice() int {
+	// The daemon asks at its start, so a systemd that does not answer must not
+	// hold it up.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := exec.CommandContext(ctx, "systemd-run", "--user", "--wait", "--collect", "--quiet", fmt.Sprintf("--property=Nice=%d", gatewayNice), "true").Run(); err != nil {
+		return 0
+	}
+	return gatewayNice
+}
+
 // RefreshDaemonUnit repairs old service files at daemon startup. A changed
 // environment also reloads the job, since restarting a loaded launchd job
 // keeps the old environment. The reload runs outside the daemon's group.
@@ -86,17 +106,26 @@ func RefreshDaemonUnit() {
 		return
 	}
 	platform := runtime.GOOS
-	var path string
+	var path, gateway string
+	nice := 0
 	switch platform {
 	case "darwin":
 		path = filepath.Join(launchAgentsDir(), Service{Name: "daemon"}.PlistName())
+		gateway = filepath.Join(launchAgentsDir(), Service{Name: "gateway"}.PlistName())
 	case "linux":
 		if os.Getenv("INVOCATION_ID") == "" {
 			return
 		}
 		path = filepath.Join(systemdDir(), Service{Name: "daemon"}.UnitName())
+		gateway = filepath.Join(systemdDir(), Service{Name: "gateway"}.UnitName())
+		if exists(gateway) {
+			nice = usableGatewayNice()
+		}
 	default:
 		return
+	}
+	if err := refreshGatewayPriority(platform, gateway, nice); err != nil {
+		log.Printf("refresh gateway service: %v", err)
 	}
 	if err := refreshDaemonService(platform, path, daemonEnvironment(home())); err != nil {
 		log.Printf("refresh daemon service: %v", err)
@@ -119,6 +148,10 @@ func (r *runner) removeService(s Service) (string, error) {
 			return "", err
 		}
 		if _, err := exec.LookPath("systemctl"); err == nil {
+			// The daemon set the weights of the workers' slice at run time.
+			if s.Name == "daemon" {
+				runCmd("", "systemctl", "--user", "revert", lowprio.Slice)
+			}
 			runCmd("", "systemctl", "--user", "daemon-reload")
 		}
 		return "ok (removed)", nil

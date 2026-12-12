@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/niparis/agent-net/internal/lowprio"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -992,6 +993,8 @@ func (d *Daemon) spawnWorkerIO(w *worker, bin string, args []string, env []strin
 			return werr
 		}
 	}
+	// Workers run below the gateway and the daemon (decision 0208).
+	bin, args = lowprio.Argv(bin, args)
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = w.path
 	cmd.Env = env
@@ -1023,6 +1026,7 @@ func (d *Daemon) spawnWorkerIO(w *worker, bin string, args []string, env []strin
 	w.pid, w.pgid, w.exited = cmd.Process.Pid, cmd.Process.Pid, exited
 	w.exitErr = nil
 	d.wmu.Unlock()
+	lowprio.Lower(cmd.Process.Pid)
 	go func() {
 		err := cmd.Wait()
 		logf.Close()
