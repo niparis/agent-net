@@ -816,12 +816,28 @@ func ClaudeWorkersStatePath() string {
 	return filepath.Join(d, "claude-workers-mod.json")
 }
 
+// claudeFixedPaths are the install locations ClaudePath tries when PATH has no
+// claude. Tests clear them: a real install there must not reach a test.
+var claudeFixedPaths = []string{"/opt/homebrew/bin/claude", "/usr/local/bin/claude"}
+
+// SetClaudeFixedPathsForTesting replaces the fixed Claude Code locations that
+// are not under the home folder, and returns a function that restores them.
+func SetClaudeFixedPathsForTesting(paths []string) func() {
+	old := claudeFixedPaths
+	claudeFixedPaths = paths
+	return func() { claudeFixedPaths = old }
+}
+
 // ClaudePath finds Claude Code using the same locations as setup.
 func ClaudePath() string {
 	if p, err := exec.LookPath("claude"); err == nil {
 		return p
 	}
-	for _, p := range []string{filepath.Join(home(), ".local", "bin", "claude"), filepath.Join(home(), ".claude", "local", "claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"} {
+	paths := append([]string{
+		filepath.Join(home(), ".local", "bin", "claude"),
+		filepath.Join(home(), ".claude", "local", "claude"),
+	}, claudeFixedPaths...)
+	for _, p := range paths {
 		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0111 != 0 {
 			return p
 		}

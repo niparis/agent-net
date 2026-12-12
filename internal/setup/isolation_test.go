@@ -89,6 +89,11 @@ func TestMain(m *testing.M) {
 			return 1
 		}
 		findHerdr, installHerdr = testHerdrLookup, testHerdrInstall
+		// ClaudePath also looks in fixed folders that PATH cannot hide (for
+		// example /opt/homebrew/bin/claude). Clear them so a test never sees
+		// the developer's own Claude Code.
+		restoreClaude := agentfiles.SetClaudeFixedPathsForTesting(nil)
+		defer restoreClaude()
 		return m.Run()
 	}()
 	os.Exit(code)

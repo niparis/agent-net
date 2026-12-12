@@ -171,19 +171,58 @@ func SyncOpencode() Result {
 	return syncPlugin(r, opencode.Plugin, opencodePluginMarker)
 }
 
-// OpencodeToolsPath is where the generated OpenCode catalog lives beside the plugin.
+// OpencodeToolsPath is where the generated OpenCode catalog lives. It is not
+// in plugins/: OpenCode loads every file in that folder as a plugin, and the
+// catalog exports no plugin, so a catalog there makes OpenCode fail the load
+// and the agent-net plugin never runs.
 func OpencodeToolsPath() string {
+	return filepath.Join(OpencodeDir(), "agent-net", "tools.gen.ts")
+}
+
+// OpencodeLegacyToolsPath is where agent-net wrote the catalog before it moved
+// out of the folder OpenCode loads wholesale.
+func OpencodeLegacyToolsPath() string {
 	return filepath.Join(filepath.Dir(OpencodePluginPath()), "tools.gen.ts")
 }
 
-// SyncOpencodeTools installs the generated OpenCode catalog.
+// SyncOpencodeTools installs the generated OpenCode catalog and removes the old
+// copy from OpenCode's plugins folder.
 func SyncOpencodeTools() Result {
 	r := Result{Name: "opencode tool catalog", Path: OpencodeToolsPath()}
 	if !exists(OpencodeDir()) {
 		r.Text = "skipped (" + DisplayPath(OpencodeDir()) + " not found)"
 		return r
 	}
-	return syncPlugin(r, opencode.Tools, generatedToolsMarker)
+	r = syncPlugin(r, opencode.Tools, generatedToolsMarker)
+	if r.Err != nil {
+		return r
+	}
+	removed, err := removeLegacyOpencodeTools()
+	if err != nil {
+		r.Err = err
+		return r
+	}
+	if removed {
+		r.Note = "removed the old " + DisplayPath(OpencodeLegacyToolsPath())
+	}
+	return r
+}
+
+// removeLegacyOpencodeTools deletes the old plugins/tools.gen.ts, only while it
+// still carries agent-net's generated marker. A file the owner wrote is kept.
+func removeLegacyOpencodeTools() (bool, error) {
+	path := OpencodeLegacyToolsPath()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !hasPluginMarker(data, generatedToolsMarker) {
+		return false, nil
+	}
+	return true, os.Remove(path)
 }
 
 func syncPlugin(r Result, data []byte, marker string) Result {

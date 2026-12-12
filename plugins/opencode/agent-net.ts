@@ -6,7 +6,7 @@
 // per session (hello with native_id = the OpenCode session ID). Each tool call
 // carries its session ID, so it is routed to that session's connection.
 import type { Plugin } from "@opencode/plugin";
-import { TOOL_CATALOG } from "./tools.gen.js";
+import { TOOL_CATALOG } from "../agent-net/tools.gen.js";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";

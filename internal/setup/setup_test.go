@@ -446,6 +446,35 @@ func TestOpenCodeInstallAndUninstall(t *testing.T) {
 	}
 }
 
+// Uninstall removes the generated catalog at its new path and the old copy in
+// OpenCode's plugins folder.
+func TestUninstallOpenCodeBothCatalogLocations(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("PATH", t.TempDir())
+	ocDir := filepath.Join(f.home, ".config", "opencode")
+	paths := []string{
+		filepath.Join(ocDir, "agent-net", "tools.gen.ts"),
+		filepath.Join(ocDir, "plugins", "tools.gen.ts"),
+	}
+	for _, p := range paths {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, opencode.Tools, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var buf bytes.Buffer
+	if err := Uninstall(Options{Out: &buf, Exe: "/x"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("catalog remains: %s (%v)", p, err)
+		}
+	}
+}
+
 // norm collapses the column padding of the step lines.
 func norm(s string) string {
 	lines := strings.Split(s, "\n")

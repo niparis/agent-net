@@ -10,15 +10,37 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/niparis/agent-net/internal/daemon"
+	"github.com/niparis/agent-net/internal/harnesses"
 )
 
-// useRealHerdrLookup puts the daemon's lookup back. TestMain replaces it so the
-// other setup tests never reach a real herdr or the network.
+// useRealHerdrLookup searches the way the daemon does, but only in the test's
+// PATH and home folder. The daemon's default folders hold this machine's own
+// herdr, which must not decide what a test sees.
 func useRealHerdrLookup(t *testing.T) {
 	t.Helper()
 	old := findHerdr
-	findHerdr = daemon.FindHerdr
+	findHerdr = func(configured string) (string, error) {
+		if configured != "" {
+			if st, err := os.Stat(configured); err == nil && !st.IsDir() && st.Mode()&0111 != 0 {
+				return configured, nil
+			}
+			return "", errors.New("herdr not found")
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		bin := harnesses.Executable(context.Background(), "herdr", harnesses.Options{
+			PATH:           os.Getenv("PATH"),
+			Dirs:           []string{filepath.Join(home, ".local", "bin")},
+			Home:           home,
+			LoginShellPATH: func(context.Context) string { return "" },
+		})
+		if bin == "" {
+			return "", errors.New("herdr not found")
+		}
+		return bin, nil
+	}
 	t.Cleanup(func() { findHerdr = old })
 }
 
