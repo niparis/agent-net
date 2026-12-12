@@ -56,7 +56,6 @@ func Reference() string {
 	for _, key := range []string{
 		"max_agents",
 		"workers.isolation_minimum",
-		"delivery.ci_mode",
 		"merger.test_timeout",
 		"workers.max_age",
 		"workers.idle_timeout",

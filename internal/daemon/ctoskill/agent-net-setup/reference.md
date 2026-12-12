@@ -33,7 +33,6 @@ A stored value may carry an explanation after ` - ` when it is read. `charter_se
 |---|---|---|
 | max_agents | 0 | Maximum live agent sessions in a repo; zero means no limit. |
 | workers.isolation_minimum | git-default | Worker filesystem isolation policy. Values: git-default, worktree-required. |
-| delivery.ci_mode | per_change | Whether the merger runs CI once per merge train or once per change. Repo visibility is not stored, so a public repo opts in with the repo setting train; the default stays per_change otherwise. Values: per_change, train. |
 | merger.test_timeout | 90m | Wall-clock limit for a local test suite run through test-run. |
 | workers.max_age | 4h | Maximum worker run age. |
 | workers.idle_timeout | 60m | Idle time before a worker is stopped. |
@@ -264,7 +263,6 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | `delivery.pipeline.deploy.approver` | network, repo | none | none, delegate, owner | 1 | Who approves the deploy step. |
 | `delivery.merge_authority` | network, repo | full | full, delegated, ask | 1 | Who may approve a merge. |
 | `delivery.tests_before_merge` | network, repo | suite | optional, suite, suite-new-tests, suite-new-tests-review | 1 | Tests required before a merge. |
-| `delivery.ci_mode` | network, repo | per_change | per_change, train | 1 | Whether the merger runs CI once per merge train or once per change. Repo visibility is not stored, so a public repo opts in with the repo setting train; the default stays per_change otherwise. |
 | `delivery.deploy_rule` | network, repo | brief | brief, ask, owner | 1 | Who approves a deployment. |
 | `delivery.test_text_optional` | network | tests optional | - | 3 | Tests optional text. |
 | `delivery.test_text_suite` | network | run the suite | - | 3 | Suite test text. |
@@ -295,7 +293,6 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | `delivery.contract.accept` | network, repo | When visual proof is present, compare its frames with the brief's expected visible outcome. Read the diff. Check it does what the brief and the owner's own words asked, and adds no limit or check the owner did not ask for. When the change is about something the owner sees, try the real behaviour read-only. Do not run test suites: the test step owns tests. Pass, or fail with concrete findings for the author. | - | 3 | Contract for the accept step. |
 | `delivery.contract.review` | network, repo | Read the full diff for defects, security problems and unasked limits. Report findings with file and line. Do not run test suites. | - | 3 | Contract for the review step. |
 | `delivery.contract.test` | network, repo | Merge onto the current default branch in your own worktree. Resolve conflicts yourself, keeping the intent of both sides, and list each resolution. Run the tests the change touches and CI. Run every local suite through `agent-net test-run -- <command>`, which takes the machine's test slot and the timeout. Fail the step for a real failure in this change, with the failing test names. A broken or flaky test on the default branch that this change did not cause is yours to fix with a normal reviewed change; never write the change's features to make a test pass. If a test also fails on the default branch, report this change waiting, not failed, say the default branch is red, and fix the default branch first. | - | 3 | Contract for the test step. |
-| `delivery.contract.test_train` | network, repo | Test each change locally with the targeted packages. Run CI once on the train tip. Cite that one run for every change in the train. When the tip fails, bisect locally to find the culprit before you re-push. A broken or flaky test on the default branch that no change in the train caused is yours to fix with a normal reviewed change. | - | 3 | Contract for the test step in train mode. |
 | `delivery.contract.approve` | network, repo | Check the change and evidence against the owner's instructions. Pass, fail with concrete reasons, or needs_owner when the decision belongs to the owner. | - | 3 | Contract for the approve step. |
 | `delivery.contract.merge` | network, repo | Fast-forward the default branch to the exact commit that passed CI. Never force-push. | - | 3 | Contract for the merge step. |
 | `delivery.contract.release` | network, repo | Release the merged commit with the repository's release steps and record the tag. | - | 3 | Contract for the release step. |

@@ -21,7 +21,6 @@ var tierKeys = map[string]int{
 
 	"delivery.tests_before_merge":      TierOwner,
 	"delivery.merge_authority":         TierOwner,
-	"delivery.ci_mode":                 TierOwner,
 	"delivery.deploy_rule":             TierOwner,
 	"delivery.caller_review_and_merge": TierApplicable,
 	"delivery.handback_check":          TierApplicable,

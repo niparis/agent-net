@@ -2344,9 +2344,6 @@ func (s *Store) stepContract(project, step string) string {
 		return "contract: unavailable"
 	}
 	key := "delivery.contract." + step
-	if step == "test" && snap.String("delivery.ci_mode", settings.Where{Repo: project}) == "train" {
-		key = "delivery.contract.test_train"
-	}
 	text := protocol.NeutralizeMarkers(snap.String(key, settings.Where{Repo: project}))
 	// The accept and review steps check the diff against the project's bar.
 	if step == protocol.StepAccept || step == protocol.StepReview {
