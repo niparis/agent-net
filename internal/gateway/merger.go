@@ -10,33 +10,39 @@ import (
 
 // SetMerger changes an assignment only through the owner gate.
 func (s *Store) SetMerger(q protocol.MergerSetRequest, actor string) error {
+	_, err := s.replaceMerger(q, actor)
+	return err
+}
+
+// replaceMerger is SetMerger that also names the session that held the role,
+// read in the same transaction, so that the daemon can end it.
+func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previous string, err error) {
 	if !actorAllowed(actor, "rule") {
-		return reject("only the owner may register a merger")
+		return "", reject("only the owner may register a merger")
 	}
 	if q.Project == "" || q.NodeID == "" {
-		return reject("merger needs project and node_id")
+		return "", reject("merger needs project and node_id")
 	}
 	needsDefault, err := s.MergerNeedsDefault(q.Project)
 	if err != nil {
-		return err
+		return "", err
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback()
 	// The session that held the role is stood down: its messages go to the
 	// new merger, or to the project lead when the role ends.
-	var previous string
 	if err = tx.QueryRow(`SELECT merger_session FROM repos WHERE id=?`, q.Project).Scan(&previous); err != nil && err != sql.ErrNoRows {
-		return err
+		return "", err
 	}
 	if previous != q.SessionID {
 		if err = standDownTx(tx, previous, stoodDownMerger, q.SessionID); err != nil {
-			return err
+			return "", err
 		}
 		if err = clearStoodDownTx(tx, q.SessionID); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if q.SessionID == "" {
@@ -45,10 +51,10 @@ func (s *Store) SetMerger(q protocol.MergerSetRequest, actor string) error {
 		var valid int
 		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=? AND s.node_id=? AND `+sessionRepoSQL+`=? AND s.worker='')`, q.SessionID, q.NodeID, q.Project).Scan(&valid)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if valid == 0 {
-			return reject("merger must be a session of this project on this machine")
+			return "", reject("merger must be a session of this project on this machine")
 		}
 		// A repo has one merger: a new registration replaces the old one.
 		now := s.now().UnixNano()
@@ -63,31 +69,31 @@ func (s *Store) SetMerger(q protocol.MergerSetRequest, actor string) error {
 		}
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	if q.Configure && q.SessionID != "" {
 		_, err = tx.Exec(`UPDATE sessions SET name=?, name_fixed=1 WHERE id=?`, q.Project+" merger", q.SessionID)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if needsDefault {
 			snap, err := settingsSnapshotTx(tx)
 			if err != nil {
-				return err
+				return "", err
 			}
 			requires := append(snap.Strings("delivery.pipeline.merge.requires", settings.Where{Repo: q.Project}), "test:suite")
 			value, _ := json.Marshal(requires)
 			var previous string
 			err = tx.QueryRow(`SELECT value FROM setting_values WHERE key='delivery.pipeline.merge.requires' AND level='repo' AND scope=? AND item=''`, q.Project).Scan(&previous)
 			if err != nil && err != sql.ErrNoRows {
-				return err
+				return "", err
 			}
 			change := SettingsChange{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: q.Project, Value: value}
 			if previous != "" {
 				change.Expect = json.RawMessage(previous)
 			}
 			if _, err = s.writeSettingsTx(tx, []SettingsChange{change}, actor, "enable merger pipeline", "write", nil); err != nil {
-				return err
+				return "", err
 			}
 		}
 		owner := "/delivery/merger"
@@ -98,45 +104,45 @@ func (s *Store) SetMerger(q protocol.MergerSetRequest, actor string) error {
 			}
 			rows, err := tx.Query(`SELECT source,mode,rule FROM graph_edges WHERE target=? AND kind=?`, q.Project, kind)
 			if err != nil {
-				return err
+				return "", err
 			}
 			var previous []protocol.Edge
 			for rows.Next() {
 				e := protocol.Edge{To: q.Project, Kind: kind}
 				if err := rows.Scan(&e.From, &e.Mode, &e.Rule); err != nil {
 					rows.Close()
-					return err
+					return "", err
 				}
 				previous = append(previous, e)
 			}
 			err = rows.Err()
 			rows.Close()
 			if err != nil {
-				return err
+				return "", err
 			}
 			if _, err = tx.Exec(`DELETE FROM graph_edges WHERE target=? AND kind=?`, q.Project, kind); err != nil {
-				return err
+				return "", err
 			}
 			for _, e := range previous {
 				raw, _ := json.Marshal(e)
 				if err := graphRecord(tx, "edge", e.From, kind, string(raw), "", actor, s.now().UnixNano()); err != nil {
-					return err
+					return "", err
 				}
 			}
 			if err := setEdgeTx(tx, protocol.Edge{From: source, To: q.Project, Kind: kind}, actor, s.now().UnixNano()); err != nil {
-				return err
+				return "", err
 			}
 		}
 		if err := resetConfiguredMergerTasks(tx, q.Project); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if err = tx.Commit(); err != nil {
-		return err
+		return "", err
 	}
 	s.refreshDeliveryTasks()
 	s.settingsNotify()
-	return nil
+	return previous, nil
 }
 
 // mergerSessionSQL is true when session alias s is the merger registered for

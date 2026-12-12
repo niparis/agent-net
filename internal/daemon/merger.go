@@ -69,58 +69,30 @@ func (d *Daemon) mergerProject(ctx context.Context, p protocol.SessionStartReque
 // the role. The old session is stopped on whichever machine holds it, and its
 // test-run suite dies with it. The stop comes after the role moves, so the old
 // merger can no longer claim or report a step while it ends.
-// It returns the session it ended, or "". When the role moved but the old
-// session would not stop, the error is an errMergerNotStopped.
+// It returns the session it ended, or "". An error with a session says the
+// role moved but that session may still be running.
 func (d *Daemon) setMerger(ctx context.Context, project, node, session, by string) (string, error) {
-	previous, err := d.mergerSession(ctx, project)
+	raw, err := d.call(ctx, "merger.set", map[string]any{"project": project, "node_id": node, "session_id": session, "configure": true, "by": by, "owner_session": d.ownerSessionID()})
 	if err != nil {
 		return "", err
 	}
-	if _, err := d.call(ctx, "merger.set", map[string]any{"project": project, "node_id": node, "session_id": session, "configure": true, "by": by, "owner_session": d.ownerSessionID()}); err != nil {
+	var set struct {
+		Previous string `json:"previous_session"`
+	}
+	if err := json.Unmarshal(raw, &set); err != nil || set.Previous == "" || set.Previous == session {
 		return "", err
 	}
-	if previous == "" || previous == session {
+	view, err := d.agentView(ctx, set.Previous)
+	if err == nil && !view.Online {
 		return "", nil
 	}
-	view, err := d.agentView(ctx, previous)
-	if err != nil || !view.Online {
-		return "", nil
+	if err == nil {
+		_, err = d.sessionStop(ctx, set.Previous)
 	}
-	if _, err := d.sessionStop(ctx, previous); err != nil {
-		return previous, &errMergerNotStopped{session: previous, err: err}
-	}
-	return previous, nil
-}
-
-// errMergerNotStopped says the merger role moved but the old merger's session
-// is still running. The role change stands.
-type errMergerNotStopped struct {
-	session string
-	err     error
-}
-
-func (e *errMergerNotStopped) Error() string {
-	return fmt.Sprintf("the merger role moved, but the old merger session %s is still running and could not be stopped: %v. Stop it with session_change action stop", e.session, e.err)
-}
-
-func (e *errMergerNotStopped) Unwrap() error { return e.err }
-
-// mergerSession is the session that is the project's merger now, or "".
-func (d *Daemon) mergerSession(ctx context.Context, project string) (string, error) {
-	raw, err := d.call(ctx, "merger.get", map[string]any{"project": project, "owner_session": d.ownerSessionID()})
 	if err != nil {
-		return "", err
+		err = fmt.Errorf("the merger role moved, but the old merger session %s may still be running: %w. Stop it with session_change action stop", set.Previous, err)
 	}
-	var current []protocol.MergerSetRequest
-	if err := json.Unmarshal(raw, &current); err != nil {
-		return "", err
-	}
-	for _, m := range current {
-		if m.Project == project {
-			return m.SessionID, nil
-		}
-	}
-	return "", nil
+	return set.Previous, err
 }
 
 var unsafeFolderChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)

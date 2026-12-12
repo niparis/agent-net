@@ -333,6 +333,7 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 	r := protocol.StartedSession{
 		MCPChoice:     mcpChoice,
 		Requester:     requester,
+		Actor:         ctoActor(ctx),
 		AgentID:       p.AgentID,
 		StartName:     strings.TrimSpace(p.Name),
 		Background:    p.CTOProposal && p.Harness == "claude",
@@ -861,19 +862,7 @@ func (d *Daemon) launchOwnerClaude(r protocol.StartedSession, bin string, spec c
 			// over to the record it registered.
 			d.adoptResumedSession(cctx, r.Resumes, r.SessionID)
 			d.noteRequestedModel("claude", sf.SessionID, r.Model)
-		}
-		if err == nil {
-			d.applyStartName(cctx, &r)
-			err = d.checkStartAgent(cctx, r)
-		}
-		if err == nil && r.Type == "merger" {
-			var left *errMergerNotStopped
-			if _, err = d.setMerger(cctx, r.Project, d.cfg.NodeID, r.SessionID, "owner"); errors.As(err, &left) {
-				// The new merger holds the role. The start stands, and the
-				// owner is told the old one is still running.
-				d.Logf("merger.start: %v", left)
-				err = nil
-			}
+			err = d.startRegistered(cctx, &r)
 		}
 		if err == nil {
 			if err = d.sendFirstMessage(cctx, r.SessionID, first); err != nil {
@@ -1043,6 +1032,22 @@ func (d *Daemon) applyStartName(ctx context.Context, r *protocol.StartedSession)
 		r.NameError = err.Error()
 		d.Logf("session start %s: name %q refused: %v", r.ID, r.StartName, err)
 	}
+}
+
+// startRegistered is the step every harness takes once the daemon has
+// registered the session of a start.
+func (d *Daemon) startRegistered(ctx context.Context, r *protocol.StartedSession) error {
+	d.applyStartName(ctx, r)
+	if err := d.checkStartAgent(ctx, *r); err != nil || r.Type != "merger" {
+		return err
+	}
+	old, err := d.setMerger(ctx, r.Project, d.cfg.NodeID, r.SessionID, r.Actor)
+	if old != "" && err != nil {
+		// The new merger holds the role, so the start stands.
+		d.Logf("merger.start: %v", err)
+		return nil
+	}
+	return err
 }
 
 func (d *Daemon) checkStartAgent(ctx context.Context, r protocol.StartedSession) error {

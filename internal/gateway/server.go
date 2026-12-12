@@ -2328,11 +2328,11 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 				return nil, reject("only the session's machine or an authenticated owner relay may change a merger")
 			}
 		}
-		err = st.SetMerger(p, graphActor(raw))
+		previous, err := st.replaceMerger(p, graphActor(raw))
 		if err == nil {
 			g.dispatchStepTasks(ctx)
 		}
-		return map[string]bool{"ok": err == nil}, err
+		return map[string]any{"ok": err == nil, "previous_session": previous}, err
 	case "delivery.owner.set":
 		p, err := decodeOperator[protocol.DeliveryOwnerSetRequest](raw)
 		if err != nil {
