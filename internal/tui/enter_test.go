@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/testpty"
 )
 
 // The key e hands the terminal to the selected session (decision 0002, W16).
@@ -157,6 +158,7 @@ func runProxy(c tea.ExecCommand, cb tea.ExecCallback) tea.Cmd {
 // used to show only its exit status after taking the screen back. herdr's
 // reason (an attach is already open) was lost this way.
 func TestEnterFailureShowsWhatTheCommandPrinted(t *testing.T) {
+	testpty.Skip(t)
 	m, src := workerModel(160, 30)
 	m = selectID(m, workerID)
 	src.enterPlan = protocol.EnterPlan{
@@ -179,6 +181,7 @@ func TestEnterFailureShowsWhatTheCommandPrinted(t *testing.T) {
 // A command that fails is reported to the daemon with its last output, so the
 // daemon log holds the reason that only the TUI saw.
 func TestEnterFailureIsReportedForTheDaemonLog(t *testing.T) {
+	testpty.Skip(t)
 	m, src := workerModel(120, 30)
 	m = selectID(m, workerID)
 	src.enterPlan = protocol.EnterPlan{

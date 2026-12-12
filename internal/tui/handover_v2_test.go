@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/creack/pty"
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/testpty"
 )
 
 // Exercise the real Bubble Tea release/restore path, not a mocked tea.Exec.
@@ -27,6 +28,7 @@ func TestV2TerminalHandoverReturnsOnCtrlBracket(t *testing.T) {
 		}
 		os.Exit(0)
 	}
+	testpty.Skip(t)
 	cmd := osexec.Command(os.Args[0], "-test.run=^TestV2TerminalHandoverReturnsOnCtrlBracket$")
 	cmd.Env = append(os.Environ(), "AGENT_NET_HANDOVER_TEST_CHILD=1", "TERM=xterm-256color", "GORACE=atexit_sleep_ms=0")
 	terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 24, Cols: 80})
