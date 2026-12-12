@@ -12,7 +12,9 @@ import (
 )
 
 func agyProcessCwd(pid int) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	// lsof can take seconds on a loaded Mac, and an unread folder leaves a
+	// live agy unregistered.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn").Output()
 	if err != nil {

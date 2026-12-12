@@ -32,6 +32,8 @@ the step owner is the merger's parent in the Sessions tree
 - Delivery steps also wake an offline Antigravity (agy) session, so a lead on
   agy is woken too. agy has no server or background mode, so the wake opens a
   pane in agent-net's herdr, never the owner's ([0154](0154-the-owners-herdr-is-read-only.md)).
+  A live agy that holds the conversation is never started a second time: a
+  recorded one is registered again.
   It needs autonomy `wake` for a ready step, as Codex does. A stuck notice wakes
   it under `wake_on_message`. A plain message does not wake it.
 
