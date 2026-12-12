@@ -896,11 +896,7 @@ func (lc *localConn) hello(raw json.RawMessage) (any, error) {
 			d.workerSessionReady(wk, sid)
 		}
 		res := map[string]any{"node_id": d.cfg.NodeID, "session_id": sid, "version": d.helloVersion()}
-		// The plugin remembers this in memory. A reload loses that, so the
-		// answer says whether the session announced before.
-		if d.hasAnnounced(p.Client, p.NativeID) {
-			res["announced"] = true
-		}
+		d.helloAnnounced(res, p.Client, p.NativeID)
 		return res, nil
 	}
 	return nil, fmt.Errorf("unknown client %q", p.Client)
