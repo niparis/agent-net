@@ -75,6 +75,61 @@ func TestCTORepoLeadNotificationRefused(t *testing.T) {
 	}
 }
 
+func TestCTOChiefNotificationAllowed(t *testing.T) {
+	t.Parallel()
+	s, _, cto, _, chief := ctoLeadFixture(t)
+	if err := s.SetChief(protocol.ChiefSetRequest{SessionID: chief}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+
+	m, _, err := s.StoreMessage(protocol.MsgSend{Sender: chief, Recipient: cto, Body: "owner update", Type: protocol.TypeNotification})
+	if err != nil {
+		t.Fatalf("chief notification refused: %v", err)
+	}
+	if m.State != protocol.StateStored {
+		t.Fatalf("chief notification state = %s, want stored", m.State)
+	}
+}
+
+func TestCTOChiefRequestsSkipRateHold(t *testing.T) {
+	t.Parallel()
+	s, _, cto, _, chief := ctoLeadFixture(t)
+	disableInboxLimit(t, s)
+	if err := s.SetChief(protocol.ChiefSetRequest{SessionID: chief}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < 4; i++ {
+		m, _, err := s.StoreMessage(protocol.MsgSend{Sender: chief, Recipient: cto, Body: "question", Type: protocol.TypeRequest})
+		if err != nil || m.State != protocol.StateStored {
+			t.Fatalf("chief request %d: %+v %v", i+1, m, err)
+		}
+	}
+}
+
+func TestCTONonChiefLeadNotificationRefusedAndRequestHeld(t *testing.T) {
+	t.Parallel()
+	s, _, cto, lead, _ := ctoLeadFixture(t)
+	disableInboxLimit(t, s)
+	putInRepo(t, s, lead, "lead-agent", "demo")
+
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: lead, Recipient: cto, Body: "update", Type: protocol.TypeNotification}); err == nil {
+		t.Fatal("non-chief lead notification was accepted")
+	}
+	for i := 0; i < 3; i++ {
+		if m, _, err := s.StoreMessage(protocol.MsgSend{Sender: lead, Recipient: cto, Body: "question", Type: protocol.TypeRequest}); err != nil || m.State != protocol.StateStored {
+			t.Fatalf("lead request %d: %+v %v", i+1, m, err)
+		}
+	}
+	m, _, err := s.StoreMessage(protocol.MsgSend{Sender: lead, Recipient: cto, Body: "one more", Type: protocol.TypeRequest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.State != protocol.StateHeld {
+		t.Fatalf("4th non-chief request state = %s, want held", m.State)
+	}
+}
+
 // A member reports to its Repo's lead, not to the CTO, so it only replies.
 func TestCTOMemberRequestRefused(t *testing.T) {
 	t.Parallel()
