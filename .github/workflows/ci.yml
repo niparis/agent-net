@@ -47,8 +47,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # Restore the shared -race build and module cache populated on main by
-      # warm-cache.yml. Ephemeral merge-** branches cannot reuse setup-go's
+      # Restore the build and module cache that warm-cache.yml saves on main for
+      # this kind of job. Ephemeral merge-** branches cannot reuse setup-go's
       # per-branch cache, so restoring read-only avoids cold compiles and
       # redundant cache uploads.
       - uses: actions/cache/restore@v5.1.0
@@ -56,10 +56,10 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-cache-checks-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
-            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
-            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
+            go-cache-checks-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
+            go-cache-checks-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
       - name: gofmt
         run: |
           out="$(gofmt -l .)"
@@ -190,8 +190,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # Restore the shared -race build and module cache populated on main by
-      # warm-cache.yml. Ephemeral merge-** branches cannot reuse setup-go's
+      # Restore the build and module cache that warm-cache.yml saves on main for
+      # this kind of job. Ephemeral merge-** branches cannot reuse setup-go's
       # per-branch cache, so restoring read-only avoids cold compiles and
       # redundant cache uploads.
       - uses: actions/cache/restore@v5.1.0
@@ -199,10 +199,10 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-cache-test-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
-            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
-            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
+            go-cache-test-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
+            go-cache-test-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
       # Merge-train CI runs without -race for fast merge throughput;
       # .github/workflows/race.yml runs the full -race suite asynchronously on
       # main. The JSON output of each shard is kept as an artifact so
@@ -244,8 +244,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # Restore the shared -race build and module cache populated on main by
-      # warm-cache.yml. Ephemeral merge-** branches cannot reuse setup-go's
+      # Restore the build and module cache that warm-cache.yml saves on main for
+      # this kind of job. Ephemeral merge-** branches cannot reuse setup-go's
       # per-branch cache, so restoring read-only avoids cold compiles and
       # redundant cache uploads.
       - uses: actions/cache/restore@v5.1.0
@@ -253,10 +253,10 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-cache-test-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
-            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
-            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
+            go-cache-test-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
+            go-cache-test-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
       # The runner has no git identity. Keep it that way so a test that forgets
       # to set one fails here as it does on a fresh machine, not only in CI's
       # other jobs (scripts/test.sh sets the same environment).

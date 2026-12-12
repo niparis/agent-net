@@ -11,11 +11,21 @@ permissions:
 
 concurrency:
   group: warm-cache-${{ github.ref }}
-  cancel-in-progress: true
+  # A cold build takes a few minutes. Do not let the next merge cancel it, or a
+  # busy day leaves every job on an old cache.
+  cancel-in-progress: false
 
 jobs:
   warm-go-cache:
+    name: warm ${{ matrix.variant }} cache
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # One cache per kind of job, so no job unpacks objects it never reads:
+        # test for ci.yml's test jobs, race for race.yml, checks for ci.yml's
+        # checks job.
+        variant: [test, race, checks]
     steps:
       - uses: actions/checkout@v4.2.2
       - name: Go toolchain location
@@ -43,24 +53,39 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # Save the authoritative build and module cache (non-race and -race) on
-      # main so every merge-** branch, PR and race.yml run can restore it
-      # read-only via actions/cache/restore.
+      # No restore-keys here, on purpose. Each save must hold only what this
+      # commit builds. Starting from the last cache carried every old object
+      # forward: it grew to 5 GB and took each job about 3 minutes to restore.
       - uses: actions/cache@v5.1.0
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
-            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
+          key: go-cache-${{ matrix.variant }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
       # -exec=true compiles every package and test binary without executing any
-      # tests or TestMain. Warming both non-race and -race populates
-      # ~/.cache/go-build and ~/go/pkg/mod on main for both ci.yml (non-race)
-      # and race.yml (-race).
+      # tests or TestMain. CGO_ENABLED=0 is how the binary is released, and how
+      # cmd/agent-net's self-upgrade tests build it: those are other objects.
       - name: warm Go module and build cache
+        env:
+          VARIANT: ${{ matrix.variant }}
         run: |
-          go build ./...
-          go test -exec=true ./...
-          go test -race -exec=true ./...
+          case "$VARIANT" in
+            test)
+              go test -exec=true ./...
+              CGO_ENABLED=0 go build ./...
+              ;;
+            race)
+              go test -race '-gcflags=modernc.org/...=-d=checkptr=0' -exec=true ./...
+              CGO_ENABLED=0 go build ./...
+              ;;
+            checks)
+              go vet ./...
+              for arch in arm64 amd64; do
+                GOOS=darwin GOARCH="$arch" go build ./...
+              done
+              GOOS=darwin GOARCH=arm64 go vet ./...
+              go -C tools/rulecheck vet ./... && go -C tools/rulecheck test -exec=true ./...
+              go -C tools/pickerreplay vet ./... && go -C tools/pickerreplay test -exec=true ./...
+              go test -exec=true ./internal/gateway
+              ;;
+          esac
