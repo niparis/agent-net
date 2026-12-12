@@ -45,10 +45,6 @@ func announceCall(ctx context.Context, run func(context.Context, string, any) (a
 	return opResult(run(ctx, "announce", in))
 }
 
-func charterDraftCall(ctx context.Context, run func(context.Context, string, any) (any, error), in protocol.CharterDraftRequest) (map[string]any, error) {
-	return opResult(run(ctx, protocol.OpCharterDraft, in))
-}
-
 func projectAddCall(ctx context.Context, run func(context.Context, string, any) (any, error), in protocol.ProjectAddRequest) (map[string]any, error) {
 	return opResult(run(ctx, "project_add", in))
 }

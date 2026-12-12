@@ -51,7 +51,7 @@ func benchOnlineNode(b *testing.B, g *Gateway) (string, []protocol.AgentView, []
 func BenchmarkRealHandlePolicyGet(b *testing.B) {
 	g := benchRealGateway(b)
 	node, agents, _ := benchOnlineNode(b, g)
-	raw, err := json.Marshal(protocol.PolicyGet{SessionID: agents[0].SessionID, Turn: true})
+	raw, err := json.Marshal(protocol.PolicyGet{SessionID: agents[0].SessionID})
 	if err != nil {
 		b.Fatal(err)
 	}

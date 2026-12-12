@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/repoinfo"
 )
 
 // The per-turn policy call (decision 0014). A harness adapter asks for the
@@ -55,24 +54,7 @@ func (p *policyState) forget(sid string) {
 }
 
 // policyOf returns the gateway's answer for a session of this machine.
-// agentsHashOf hashes the AGENTS.md of the session's repo on this machine. The
-// gateway asks for a charter draft once per hash (decision 0088).
-func (d *Daemon) agentsHashOf(ls *localSession) string {
-	if ls == nil {
-		return ""
-	}
-	info := d.infoOf(ls)
-	dir := info.Repo.Root
-	if dir == "" {
-		dir = info.Repo.Worktree
-	}
-	if dir == "" {
-		dir = info.Cwd
-	}
-	return repoinfo.AgentsHash(dir)
-}
-
-func (d *Daemon) policyOf(ctx context.Context, sid, agentsHash string) (protocol.PolicyGot, bool) {
+func (d *Daemon) policyOf(ctx context.Context, sid string) (protocol.PolicyGot, bool) {
 	p := &d.policy
 	now := p.clock()
 	// An answer is used only in the charter epoch it was read in, so a charter
@@ -86,15 +68,11 @@ func (d *Daemon) policyOf(ctx context.Context, sid, agentsHash string) (protocol
 	}
 	cctx, cancel := context.WithTimeout(ctx, policyCallTimeout)
 	defer cancel()
-	raw, err := d.call(cctx, "policy.get", protocol.PolicyGet{SessionID: sid, AgentsHash: agentsHash, Turn: true})
+	raw, err := d.call(cctx, "policy.get", protocol.PolicyGet{SessionID: sid})
 	var got protocol.PolicyGot
 	if err == nil {
 		err = json.Unmarshal(raw, &got)
 	}
-	// The one-time charter draft request is shown to this turn only. It stays
-	// out of the cache, so a stale answer never repeats it.
-	draft := got.DraftRequest
-	got.DraftRequest = ""
 	if err == nil {
 		// The node's charter travels with the policy answer, so a harness hook
 		// asks once per turn (decision 0022).
@@ -114,9 +92,6 @@ func (d *Daemon) policyOf(ctx context.Context, sid, agentsHash string) (protocol
 	}
 	p.cache[sid] = policyEntry{at: now, epoch: epoch, got: got}
 	p.mu.Unlock()
-	// Keep the draft apart from the charter: the charter block is hashed to
-	// decide whether a later prompt repeats it, and the draft is one turn.
-	got.DraftRequest = draft
 	return got, true
 }
 
@@ -199,7 +174,7 @@ func (lc *localConn) policyCall(ctx context.Context, client string, ls *localSes
 			d.ownerTyped(ctx, ls, sid, text)
 		})
 	}
-	got, ok := d.policyOf(ctx, sid, d.agentsHashOf(ls))
+	got, ok := d.policyOf(ctx, sid)
 	if !ok {
 		return protocol.PolicyResult{Notice: notice}, nil
 	}
@@ -216,10 +191,6 @@ func (lc *localConn) policyCall(ctx context.Context, client string, ls *localSes
 		res.Charter = joinCharter(res.Charter, d.notesBlockForTurn(sid, got.Notes))
 	} else {
 		res.Charter = joinCharter(res.Charter, got.Notes)
-	}
-	// The one-time draft request belongs to this turn and follows the charter.
-	if got.DraftRequest != "" {
-		res.Charter = joinCharter(res.Charter, got.DraftRequest)
 	}
 	return res, nil
 }

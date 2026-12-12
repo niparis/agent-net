@@ -94,7 +94,7 @@ func BenchmarkFixturePolicyGet(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		id := f.ids[i%len(f.ids)]
-		f.handle(b, f.idNode[id], "policy.get", protocol.PolicyGet{SessionID: id, Turn: true})
+		f.handle(b, f.idNode[id], "policy.get", protocol.PolicyGet{SessionID: id})
 	}
 }
 
@@ -138,7 +138,7 @@ func BenchmarkFixtureMixed(b *testing.B) {
 		si := f.sessions[node][i%len(f.sessions[node])]
 		f.handle(b, node, "session.upsert", protocol.SessionUpsert{Session: si})
 		id := f.ids[i%len(f.ids)]
-		f.handle(b, f.idNode[id], "policy.get", protocol.PolicyGet{SessionID: id, Turn: true})
+		f.handle(b, f.idNode[id], "policy.get", protocol.PolicyGet{SessionID: id})
 		f.handle(b, f.nodes[0], "query.agents", protocol.QueryAgents{})
 		f.handle(b, f.nodes[0], "query.agents", protocol.QueryAgents{})
 	}

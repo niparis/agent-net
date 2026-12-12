@@ -14,7 +14,7 @@ import (
 // guidance. A read whose sources depend on its
 // detail names the extra source after a semicolon.
 var ctoReadSources = map[string]string{
-	"cto_owner_items_find": "charter.drafts,held.list",
+	"cto_owner_items_find": "held.list",
 	"agent_sessions_find":  "sessions_find",
 	"agent_machines_find":  "machines_find", "agent_machine_log": "machine_log",
 	"agent_projects_find": "projects_find", "agent_workers_find": protocol.MethodWorkersFind,
@@ -124,19 +124,12 @@ func (d *Daemon) readCTOTool(ctx context.Context, name string, raw json.RawMessa
 		return d.readCTOCatalogTool(ctx, name, raw)
 	case "cto_owner_items_find":
 		var q struct {
-			ID     string `json:"id"`
 			Kind   string `json:"kind"`
 			Limit  int    `json:"limit"`
 			Offset int    `json:"offset"`
 		}
 		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &q) != nil {
 			return nil, errors.New("bad cto_owner_items_find arguments")
-		}
-		if draft, ok := ctoCharterDraftID(q.ID); ok {
-			return d.ctoCharterDraft(ctx, draft)
-		}
-		if q.ID != "" {
-			return nil, errors.New("unknown owner item: give a cd_ charter draft id, or leave id out to list")
 		}
 		kind, err := ctoOwnerKindFilter(q.Kind)
 		if err != nil {

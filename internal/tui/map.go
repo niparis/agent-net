@@ -54,8 +54,6 @@ type mapState struct {
 	findQuery        string
 	charterFor       string
 	charterScroll    int
-	draftFor         string
-	draftIndex       int
 }
 
 func (m Model) mapCmd() tea.Cmd {
@@ -153,23 +151,6 @@ func (m Model) mapKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.startSessionFormFromNode()
 		}
 		return m, nil
-	case "accept draft":
-		return m, m.mapDraftDecide("accept")
-	case "reject draft":
-		return m, m.mapDraftDecide("reject")
-	case "previous draft", "next draft":
-		if node, ok := m.mapNode(m.mp.selected); ok {
-			if n := len(m.mapDrafts(node)); n > 0 {
-				if m.mp.draftFor != node.Name {
-					m.mp.draftFor, m.mp.draftIndex = node.Name, 0
-				}
-				step := 1
-				if key == "previous draft" {
-					step = n - 1
-				}
-				m.mp.draftIndex = (m.mp.draftIndex + step) % n
-			}
-		}
 	case "help":
 		m.openHelp()
 	case "hide project":

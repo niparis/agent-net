@@ -153,8 +153,7 @@ func TestMCPInstructionsOfANewSessionCarryTheGlobalRule(t *testing.T) {
 }
 
 // A connection with no session yet (the Codex MCP process before a thread
-// calls it) gets the global level only. Asking does not use up the one-time
-// charter draft request, which belongs to a turn.
+// calls it) gets the global level only.
 func TestCharterTextWithoutASessionIsTheGlobalLevelOnly(t *testing.T) {
 	r := newGlobalRulesRig(t)
 	if got := r.n.d.charterTextFor(context.Background(), nil); got != "" {

@@ -129,8 +129,6 @@ type Snapshot struct {
 	WorkerRotation     protocol.WorkerRotation
 	GatewayWarnings    []string
 	Nodes              []protocol.NodeView
-	// Drafts are the pending charter drafts the owner may accept or reject.
-	Drafts []protocol.CharterDraft
 	// Agents are the sessions, with the owner pseudo-sessions.
 	Agents []protocol.AgentView
 	Edges  []protocol.Edge

@@ -45,7 +45,7 @@ var operatorMethods = map[string]bool{
 	"notification_settings":     true,
 	protocol.OpSkillArchiveUndo: true, protocol.OpSkillsUndo: true, "gateway_backup": true,
 	protocol.OpSessionStop: true, protocol.OpSessionStart: true, protocol.OpSessionStartGet: true, protocol.OpSessionResume: true,
-	protocol.OpChiefGet: true, protocol.OpChiefSet: true, "outcome_inbox": true, "outcome_overrule": true, protocol.OpDraftsList: true, protocol.OpDraftAnswer: true, "usage": true, "usage_top": true, "session_text": true, "counts": true, "session_enter": true,
+	protocol.OpChiefGet: true, protocol.OpChiefSet: true, "outcome_inbox": true, "outcome_overrule": true, "usage": true, "usage_top": true, "session_text": true, "counts": true, "session_enter": true,
 	protocol.OpConversations:        true,
 	protocol.OpConversationMessages: true,
 	protocol.OpProjectDisplayGet:    true, protocol.OpProjectDisplaySet: true,
@@ -437,28 +437,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			actor = "cto"
 		}
 		res, err = d.call(ctx, protocol.FrameFrictionMark, protocol.FrictionMarkCall{Actor: actor, FrictionMarkRequest: p})
-	case protocol.OpDraftsList, protocol.OpDraftAnswer:
-		owner := d.ownerSessionID()
-		if owner == "" {
-			return nil, true, errors.New("owner session not registered")
-		}
-		if method == protocol.OpDraftsList {
-			res, err = d.call(ctx, "charter.drafts", map[string]any{"owner": owner})
-			break
-		}
-		var p protocol.DraftAnswerRequest
-		if err = decodeCTOArgs(method, raw, &p); err != nil {
-			return nil, true, err
-		}
-		if err = p.Validate(); err != nil {
-			return nil, true, err
-		}
-		// The gateway records the CTO as the actor of its own answer.
-		actor := ""
-		if lc.cto || ctoActor(ctx) == "cto" {
-			actor = "cto"
-		}
-		res, err = d.call(ctx, "charter.draft_answer", map[string]any{"owner": owner, "draft": p.DraftID, "action": p.Action, "actor": actor})
 	case "outcome_overrule":
 		var p protocol.OutcomeResolution
 		if err := decodeCTOArgs(method, raw, &p); err != nil {

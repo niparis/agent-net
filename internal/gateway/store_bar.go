@@ -3,7 +3,6 @@ package gateway
 import (
 	"database/sql"
 	"fmt"
-	"path"
 	"strconv"
 	"strings"
 
@@ -237,43 +236,4 @@ func (s *Store) EditBar(session string, q protocol.BarEditRequest) (protocol.Bar
 	}
 	s.charterNotify()
 	return protocol.BarEditResult{Project: project, Rules: rules}, nil
-}
-
-// barAskText asks the project's lead to draft its bar, once per version of
-// AGENTS.md. It is "" when the project has a bar, when the session is not the
-// lead's, or when this version was already asked about.
-func (s *Store) barAskText(tx *sql.Tx, session string, c resolvedContext, hash string, record func(level, scope, hash string) error) (string, error) {
-	if hash == "" || c.Repo == "" || c.Agent == "" || c.CallerContext {
-		return "", nil
-	}
-	asked, err := draftAsked(tx, "bar", c.Repo, hash)
-	if err != nil || asked {
-		return "", err
-	}
-	rules, err := barRules(tx, c.Repo)
-	if err != nil || len(rules) > 0 {
-		return "", err
-	}
-	lead, err := sessionLeadsNamedRepoQ(tx, c.Repo, c.Agent, session)
-	if err != nil {
-		return "", err
-	}
-	if !lead {
-		return "", nil
-	}
-	// The rules come from the repo's own AGENTS.md, so only a session in the
-	// repo's folder is asked (see draftRepoFolder).
-	folder, err := s.draftRepoFolder(tx, session, c.Repo)
-	if err != nil || folder == "" {
-		return "", err
-	}
-	if err = record("bar", c.Repo, hash); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("[agent-net] Project rules request. You lead %s, and it has no project rules yet.\n"+
-		"Workers read these rules in their brief and check their diff against each one. The accept and review steps check the same list.\n"+
-		"Read %s and %s. Then write 5 to 15 short rules with one agent_bar_edit call (add: [...]). "+
-		"Each rule is one line, concrete and checkable against a diff. Take them from what AGENTS.md and README.md say, and from rules reviewers would reject a change for. Do not guess.\n"+
-		"agent-net asks once, and again only if AGENTS.md changes. You and the owner can change the rules later with agent_bar_edit.",
-		c.Repo, path.Join(folder, "AGENTS.md"), path.Join(folder, "README.md")), nil
 }

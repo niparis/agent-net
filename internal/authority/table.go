@@ -62,7 +62,7 @@ var Table = []Row{
 	},
 	{
 		Kind: "admin", Phrase: "run admin tools",
-		Tools: []string{"agent_bar_edit", "agent_charter_draft", "agent_project_add", "agent_worker_profile_add", "agent_worker_profile_remove"},
+		Tools: []string{"agent_bar_edit", "agent_project_add", "agent_worker_profile_add", "agent_worker_profile_remove"},
 		AnyOp: true,
 	},
 }

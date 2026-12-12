@@ -122,20 +122,6 @@ func TestApproved18CardBracketsDoNotScroll(t *testing.T) {
 	}
 }
 
-func TestApproved19CardCommaSelectsThePreviousDraft(t *testing.T) {
-	m := openMap(t, mapModel(120, 40, fakeGraph()))
-	m.snap.Drafts = []protocol.CharterDraft{testDraft(3, "purpose", "Generic endpoints"), testDraft(4, "refuses", "Client endpoints")}
-	m.mp.selected = "cogforge"
-	m = keys(m, ".")
-	if m.mp.draftIndex != 1 {
-		t.Fatalf("period selected index %d", m.mp.draftIndex)
-	}
-	m = keys(m, ",")
-	if m.mp.draftIndex != 0 {
-		t.Fatalf("comma selected index %d", m.mp.draftIndex)
-	}
-}
-
 func TestApproved27HelpNIsTheNotificationKey(t *testing.T) {
 	src := &notificationSource{fakeSource: &fakeSource{}}
 	m := newModel(100, 30)

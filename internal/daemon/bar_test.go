@@ -11,15 +11,13 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A project with no bar asks its lead once. The lead writes the bar with
-// agent_bar_edit, and the daemon then puts it into the brief of the next
-// worker of that project. The command line cannot write it.
-func TestBarRequestEditAndBriefReachTheDaemon(t *testing.T) {
+// The lead of a project writes its bar with agent_bar_edit, and the daemon then
+// puts it into the brief of the next worker of that project. The command line cannot write it.
+func TestBarEditAndBriefReachTheDaemon(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{cmdline: "pi"})
 	repo := newRepo(t, "demo")
-	// The repo's folder is registered, as `agent-net projects add` does. A charter
-	// draft is asked only in that folder (decision 0088).
+	// The repo folder is registered, as `agent-net projects add` does.
 	if _, err := g.gw.Store().AddProjects(n.d.NodeID(), protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "demo", Path: repo}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -33,12 +31,6 @@ func TestBarRequestEditAndBriefReachTheDaemon(t *testing.T) {
 	})
 	if err := g.gw.Store().SetCharter("demo", "maturity", "early", "owner"); err != nil {
 		t.Fatal(err)
-	}
-	first := askPolicy(t, client, protocol.PolicyRequest{})
-	for _, want := range []string{"Project rules request", "agent_bar_edit"} {
-		if !strings.Contains(first.Charter, want) {
-			t.Fatalf("first turn lacks %q:\n%s", want, first.Charter)
-		}
 	}
 	if brief := protocol.BarBriefSection(n.d.barOf(context.Background(), "demo")); brief != "" {
 		t.Fatalf("brief section before any rule:\n%s", brief)

@@ -17,7 +17,7 @@ var topicTables = map[string][]string{
 	protocol.TopicAgents:   agentsTables,
 	protocol.TopicNodes:    tableUnion(nodesTables, pickerTables, []string{"quota_blocks", "nodes.health_report", "nodes.health_reported_at", "playbook", "setting_values"}),
 	protocol.TopicWorkers:  tableUnion(workerLogTables, pickerTables, []string{"worker_starts", "quota_blocks", "setting_values"}),
-	protocol.TopicGraph:    tableUnion(graphTables, []string{"charter_drafts"}),
+	protocol.TopicGraph:    graphTables,
 	protocol.TopicChanges:  []string{"delivery_changes", "delivery_revisions", "delivery_evidence", "delivery_step_tasks", "events", "messages"},
 	protocol.TopicProjects: tableUnion([]string{"projects", "repos", "sessions", "nodes.id", "nodes.hostname"}, graphTables),
 	protocol.TopicUsage:    tableUnion(nodesTables, []string{"sessions", "quota_blocks"}),

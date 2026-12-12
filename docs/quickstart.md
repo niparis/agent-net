@@ -76,7 +76,7 @@ Real asks from daily use, lightly edited:
 - **Models and workers:** *"Can we change homelab agent 3 to use agy with Gemini Flash?"* / *"Protect Claude so it stops being used for workers. No, protect it at the provider level."* / *"Pause the argon worker: its price is about to go up. Don't delete it."*
 - **Settings:** *"Change the merger's idle limit to 30 minutes."* / *"Put the research loop on hold."*
 - **When something is wrong:** *"The research project is stuck. Analyse why."* / *"I can't find my homelab session!"*, then *"Report it to agent-net: it's a problem that it disappears from my list."*
-- **Clearing things for you:** *"Approve all the pending drafts for me."* / *"In my inbox I have 10 really old messages from one project. Get rid of them."*
+- **Clearing things for you:** *"Approve all the pending requests for me."* / *"In my inbox I have 10 really old messages from one project. Get rid of them."*
 - **Finding out what it can do:** *"What do you know about your abilities?"* The CTO lists what it can do for you, and what it would have to ask agent-net to build.
 
 ### How to talk to the CTO

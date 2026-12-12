@@ -18,8 +18,7 @@ import (
 
 // scopeEntry is the scopes the gateway last gave for a session, kept the way
 // the turn policy is (policyTTL, one charter epoch, policyStale when the
-// gateway cannot be reached). It is apart from the turn policy cache: that read
-// can hand out a one-time charter draft request, and this one must not take it.
+// gateway cannot be reached). It is kept apart from the turn policy cache.
 type scopeEntry struct {
 	at    time.Time
 	epoch uint64

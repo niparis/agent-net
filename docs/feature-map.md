@@ -113,13 +113,10 @@ Key `2` opens it.
 | a | toggle autonomy off or wake (wakes on messages) |
 | L | cycle the standing loop: off, 1h, 4h, 12h, 24h (wakes the lead on a clock) |
 | D | name this project |
-| , . | select a previous or next charter draft |
-| y | accept the selected charter draft (drafted from AGENTS.md) |
-| x | reject the selected charter draft |
 | l | choose or clear the repo lead |
 | h | hide or unhide this project |
 | H | show hidden projects |
-| ctrl+u/d, pgup/pgdn | scroll the card: charter, rules and drafts |
+| ctrl+u/d, pgup/pgdn | scroll the card: charter and rules |
 
 ## 3. Quotas
 
@@ -360,7 +357,6 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `agent_bar_edit` | agent | Add, edit or remove the project rules that workers and reviewers check diffs against. Lead of the project, owner or CTO only. | - |
 | `agent_change_submit` | agent | Submit work done outside a worker as a change, so agent-net moves it through the project's delivery steps. A worker's complete hand-back submits its change by itself. A new head commit on the same change makes a new revision. | - |
 | `agent_changes_find` | agent, worker | Find delivery changes: their revision, the step each is in, who owns it and the evidence so far. Give change to read one change in full with its revisions and evidence. | - |
-| `agent_charter_draft` | agent | Propose one charter value drafted from AGENTS.md, only when agent-net asked you to. The owner accepts or rejects it; nothing changes before that. | - |
 | `agent_file_send` | agent, worker | Send files from this session to one peer with a note. Paths must be absolute and within the session project, worktree or /tmp. Workers send files with agent_handback. | - |
 | `agent_friction_mark` | agent | Lead sessions only: set the read status of friction reports (new, read, triaged, fixed, wontfix or infra) by ids, by group, or by a filter with project, area and text. Give link (a change id or a web address) and note when the mark has them. dry_run counts the matches first. Other sessions are refused. File reports with agent_friction_report, the friction field of agent_step_report, or agent_handback. | - |
 | `agent_friction_report` | agent, worker | File what slowed you down with no step: one {area, text} per problem, the same entries a step report takes. Optionally name the change or project. The report joins the hand-back friction in the same store. | - |
@@ -401,7 +397,7 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `agent_workers_find` | agent, worker, cto | Find workers with their caller, model, difficulty, state and run time. detail full adds the start time, the struggle counts and the recorded cause of the latest run's failure or rework. Defaults to running workers you started. | - |
 | `answer` | cto | Apply the owner's answer to a held request or a contested outcome (let stand or overrule). | `a`, `A`, `r`, `R`, `let_stand`, `overrule` |
 | `cto_new` | cto | Start a new CTO conversation. The timeline stays. | - |
-| `cto_owner_items_find` | cto | Find the items that wait for the owner (charter drafts, held requests), each with its answer call. | - |
+| `cto_owner_items_find` | cto | Find the held requests that wait for the owner, each with its answer call. | - |
 | `cto_placement_memory` | cto | Read or save placement answers explicitly given by the owner. | `read`, `save` |
 | `cto_standing_orders` | cto | List, save, update, remove, search or read history of standing orders. | `save`, `read`, `list`, `remove`, `search`, `history`, `update` |
 | `cto_ui_show` | cto | Show the owner a TUI tab with an item selected, or a short notice. Fails with no TUI open when no local TUI is connected. | - |

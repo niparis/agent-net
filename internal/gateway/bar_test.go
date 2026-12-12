@@ -14,10 +14,31 @@ type barFixture struct {
 	lead, peer, worker, owner, cto string
 }
 
+// repoSession is the first session of a project.
+func repoSession(t *testing.T, s *Store, project string) string {
+	t.Helper()
+	var id string
+	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_project=?`, project).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// barFolderStore records each session folder as its project, so a session in
+// a repo folder is found there.
+func barFolderStore(t *testing.T) *Store {
+	t.Helper()
+	s := teamStore(t)
+	if _, err := s.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at) SELECT node_id,cwd,repo_project,0,0 FROM sessions WHERE repo_project<>'' AND cwd<>''`); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
 func newBarFixture(t *testing.T) barFixture {
 	t.Helper()
-	s := draftFolderStore(t)
-	f := barFixture{s: s, lead: draftSession(t, s, "demo")}
+	s := barFolderStore(t)
+	f := barFixture{s: s, lead: repoSession(t, s, "demo")}
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, f.lead).Scan(&node); err != nil {
 		t.Fatal(err)
@@ -198,67 +219,5 @@ func TestBarIsInTheAcceptAndReviewTasks(t *testing.T) {
 	}
 	if got := f.s.stepContract("other", "accept"); strings.Contains(got, "Project rules") {
 		t.Errorf("another project's accept task lists the bar:\n%s", got)
-	}
-}
-
-func TestBarRequestWaitsForTheLeadInTheRepoFolder(t *testing.T) {
-	t.Parallel()
-	f := newBarFixture(t)
-	// The lead works in an umbrella folder above the repo's folder.
-	if _, err := f.s.db.Exec(`UPDATE sessions SET cwd='/w' WHERE id=?`, f.lead); err != nil {
-		t.Fatal(err)
-	}
-	if text := mustAsk(t, f.s, f.lead, "h1"); strings.Contains(text, "Project rules request") {
-		t.Fatalf("lead outside the repo folder was asked for the rules:\n%s", text)
-	}
-}
-
-func TestBarRequestToTheLeadOncePerAgentsMD(t *testing.T) {
-	t.Parallel()
-	f := newBarFixture(t)
-	text := mustAsk(t, f.s, f.lead, "h1")
-	for _, want := range []string{"Project rules request", "agent_bar_edit", "5 to 15", "/w/demo/AGENTS.md"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("request lacks %q:\n%s", want, text)
-		}
-	}
-	if again := mustAsk(t, f.s, f.lead, "h1"); strings.Contains(again, "Project rules request") {
-		t.Fatalf("asked twice for the same AGENTS.md:\n%s", again)
-	}
-	if next := mustAsk(t, f.s, f.lead, "h2"); !strings.Contains(next, "Project rules request") {
-		t.Fatalf("not asked after AGENTS.md changed:\n%s", next)
-	}
-	// Only the lead is asked, and nobody once the project has a bar.
-	if got := mustAsk(t, f.s, f.peer, "h9"); strings.Contains(got, "Project rules request") {
-		t.Fatalf("a session that is not the lead was asked:\n%s", got)
-	}
-	if got := mustAsk(t, f.s, f.worker, "h9"); strings.Contains(got, "Project rules request") {
-		t.Fatalf("a worker was asked:\n%s", got)
-	}
-	f.edit(t, f.lead, protocol.BarEditRequest{Add: []string{"One."}})
-	if got := mustAsk(t, f.s, f.lead, "h3"); strings.Contains(got, "Project rules request") {
-		t.Fatalf("asked for a project that has a bar:\n%s", got)
-	}
-	// No AGENTS.md, no request.
-	if got := mustAsk(t, f.s, draftSession(t, f.s, "other"), ""); got != "" {
-		t.Fatalf("asked without AGENTS.md:\n%s", got)
-	}
-}
-
-// The project rules request is for the lead only. The merger shares the lead's
-// agent, so it must be kept out by the merger check, not by the agent.
-func TestBarRequestNeverGoesToTheMerger(t *testing.T) {
-	t.Parallel()
-	f := newBarFixture(t)
-	var node string
-	if err := f.s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, f.lead).Scan(&node); err != nil {
-		t.Fatal(err)
-	}
-	merger := mergerOfLead(t, f.s, node, f.lead, "merger")
-	if got := mustAsk(t, f.s, merger, "h1"); strings.Contains(got, "Project rules request") {
-		t.Fatalf("the merger was asked for the project rules:\n%s", got)
-	}
-	if got := mustAsk(t, f.s, f.lead, "h1"); !strings.Contains(got, "Project rules request") {
-		t.Fatalf("the lead was not asked after the merger read the context:\n%s", got)
 	}
 }

@@ -10,7 +10,6 @@ import (
 
 	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/redact"
 	"github.com/niparis/agent-net/internal/settings"
 )
 
@@ -341,16 +340,4 @@ func (s *Store) chiefClearedAt() (int64, error) {
 		return 0, err
 	}
 	return c.At, nil
-}
-
-// maskCharterDraft masks a draft before it leaves the gateway: it can quote a
-// line from AGENTS.md that holds a secret value.
-func maskCharterDraft(d protocol.CharterDraft) protocol.CharterDraft {
-	d.Scope = redact.SecretValues(d.Scope)
-	d.Name = redact.SecretValues(d.Name)
-	d.Attr = redact.SecretValues(d.Attr)
-	d.Value = redact.SecretValues(d.Value)
-	d.Source = redact.SecretValues(d.Source)
-	d.DraftedBy = redact.SecretValues(d.DraftedBy)
-	return d
 }

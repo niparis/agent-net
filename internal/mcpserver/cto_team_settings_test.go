@@ -93,7 +93,7 @@ func TestCTOOwnerItemsFindListsLearned(t *testing.T) {
 		}
 		props, _ := ctoToolSchema(t, tool)
 		got := strings.Join(enumStrings(props["kind"]["enum"]), " ")
-		for _, want := range []string{"all", "draft", "learned"} {
+		for _, want := range []string{"all", "held"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("cto_owner_items_find kind enum = %q, want %s", got, want)
 			}

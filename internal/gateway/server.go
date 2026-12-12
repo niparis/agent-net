@@ -1900,21 +1900,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return res, nil
 
-	case "charter.draft":
-		p, err := decode[protocol.CharterDraftFrame](raw)
-		if err != nil || p.SessionID == "" {
-			return nil, reject("bad charter.draft")
-		}
-		owner, err := st.SessionNode(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		if owner != nc.id {
-			return nil, reject("session %q does not belong to this node", p.SessionID)
-		}
-		res, err := st.SubmitCharterDraft(p.SessionID, p.CharterDraftRequest, p.SourceHash)
-		return res, err
-
 	case "bar.edit":
 		p, err := decode[protocol.BarEditFrame](raw)
 		if err != nil || p.SessionID == "" {
@@ -2551,56 +2536,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return st.Signals()
 
-	case "charter.drafts":
-		// The CTO reads the pending charter drafts, or one draft by id.
-		var p struct {
-			Owner string `json:"owner"`
-			// Not "id": the link envelope carries its own request id there.
-			Draft int64 `json:"draft,omitempty"`
-		}
-		if json.Unmarshal(raw, &p) != nil || !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		if p.Draft != 0 {
-			d, err := st.CharterDraftByID(p.Draft)
-			if err != nil {
-				return nil, err
-			}
-			return maskCharterDraft(d), nil
-		}
-		drafts, err := st.PendingCharterDrafts()
-		if err != nil {
-			return nil, err
-		}
-		for i := range drafts {
-			drafts[i] = maskCharterDraft(drafts[i])
-		}
-		return drafts, nil
-
-	case "charter.draft_answer":
-		// The owner or the CTO accepts or rejects one pending draft. The
-		// answer is the stored row, with the history entry of an accept, so
-		// the caller can undo it.
-		var p struct {
-			Owner string `json:"owner"`
-			// Not "id": the link envelope carries its own request id there.
-			Draft  int64  `json:"draft"`
-			Action string `json:"action"`
-			Actor  string `json:"actor,omitempty"`
-		}
-		if json.Unmarshal(raw, &p) != nil || !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		actor := "owner"
-		if p.Actor == "cto" {
-			actor = "cto"
-		}
-		d, err := st.DecideCharterDraftRow(p.Draft, p.Action, actor)
-		if err != nil {
-			return nil, err
-		}
-		return maskCharterDraft(d), nil
-
 	case "context.get":
 		p, err := decode[protocol.PolicyGet](raw)
 		if err != nil || p.SessionID == "" {
@@ -2666,13 +2601,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			if scopes, repos, serr := st.ScopesWithRepos(c.Agent); serr == nil && len(scopes) > 0 {
 				got.Scopes, got.ScopeRepos = scopes, repos
 				got.Charter = joinDelegated(got.Charter, delegated.Text(scopes))
-			}
-		}
-		if p.Turn {
-			// The one-time charter draft request rides on the per-turn text
-			// (decision 0088). A failure here never blocks the turn.
-			if ask, derr := st.charterDraftAskFor(p.SessionID, c, p.AgentsHash); derr == nil {
-				got.DraftRequest = ask
 			}
 		}
 		return got, nil
