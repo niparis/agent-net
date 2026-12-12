@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -31,11 +34,23 @@ var errBLNotFound = errors.New("bl was not found on this machine, so agent-net c
 var findBL = searchBL
 
 func searchBL(env []string) (string, error) {
-	bin, err := signInBinary(env)
-	if err != nil {
-		return "", errBLNotFound
+	var path string
+	for _, item := range env {
+		if value, ok := strings.CutPrefix(item, "PATH="); ok {
+			path = value
+			break
+		}
 	}
-	return bin, nil
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			continue
+		}
+		bin := filepath.Join(dir, "bl")
+		if st, err := os.Stat(bin); err == nil && !st.IsDir() && st.Mode()&0111 != 0 {
+			return bin, nil
+		}
+	}
+	return "", errBLNotFound
 }
 
 // blTokenPlanUsage is the part of bl's usage JSON that agent-net reads.
@@ -95,7 +110,7 @@ func blPercentUsed(v float64) (float64, bool) {
 
 // readAlibabaBL runs bl with the same search path and environment as
 // quota-axi, and returns the Alibaba row. Its failure text is bl's own first
-// line, so a missing login keeps the words that open the sign-in ask.
+// line, so a missing login keeps the CLI's words.
 func readAlibabaBL(ctx context.Context, quotaPath string) (protocol.QuotaProvider, error) {
 	env, err := quotaaxi.NodeExecEnv(quotaPath)
 	if err != nil {
@@ -132,10 +147,9 @@ func readAlibabaBL(ctx context.Context, quotaPath string) (protocol.QuotaProvide
 
 // applyAlibabaReading puts bl's Alibaba row in place of quota-axi's. When bl
 // fails, the row carries the reason as its error. When bl is missing, a good
-// quota-axi row stays, so a good reading still closes a sign-in ask. A broken
-// quota-axi row is replaced, so it shows that bl is missing. When quota-axi
-// reported no Alibaba row, nothing is added, so an owner who never used
-// Alibaba sees no new row.
+// quota-axi row stays. A broken quota-axi row is replaced, so it shows that bl
+// is missing. When quota-axi reported no Alibaba row, nothing is added, so an
+// owner who never used Alibaba sees no new row.
 func applyAlibabaReading(ctx context.Context, quotaPath string, q *protocol.Quotas) {
 	row, err := readAlibabaBL(ctx, quotaPath)
 	if err != nil {

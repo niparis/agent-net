@@ -261,9 +261,6 @@ func (d *Daemon) refreshQuota(ctx context.Context, path string) *protocol.Quotas
 	}
 	d.quota.set(q)
 	d.quota.setPath(path)
-	// A provider whose remedy is a known login sends the chief one sign-in
-	// message for that provider (decisions 0132 and 0196).
-	d.syncSignInAsks(ctx, q)
 	return q
 }
 

@@ -487,7 +487,6 @@ type Daemon struct {
 	herdrOwnSocket   string // agent-net's herdr server, once herdr named it
 	herdrOwnConfPID  int    // the server process known to run with agent-net's config
 	herdrOwnNotePID  int    // the server process the owner was told about
-	signIn           signInState
 	cto              ctoRuntime
 	claudeCTO        claudeRoleRuntime
 	codexCTO         codexRoleRuntime

@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -601,4 +602,25 @@ func quotaResetGap(w QuotaWindow, until time.Time) int64 {
 		gap = -gap
 	}
 	return gap
+}
+
+// IsNetworkError recognizes bl network failures, whose hint text mentions a
+// login and must not hide the read failure.
+func IsNetworkError(errText string) bool {
+	text := strings.ToLower(errText)
+	for _, marker := range []string{"eai_again", "enotfound", "econnrefused", "etimedout", "network request failed", "dns resolution failed"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	start := strings.Index(errText, "{")
+	if start < 0 {
+		return false
+	}
+	var payload struct {
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	return json.Unmarshal([]byte(errText[start:]), &payload) == nil && payload.Error.Code == 6
 }
