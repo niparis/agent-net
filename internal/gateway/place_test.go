@@ -182,7 +182,7 @@ func TestRedirectNoteSaysWhatToDo(t *testing.T) {
 	if route != wantNote {
 		t.Fatalf("receipt note %q", route)
 	}
-	wantBody := wantNote + "\nplease ingest"
+	wantBody := wantNote + "\nYou lead demo: answer this, or forward it with agent_message_send.\nplease ingest"
 	if m.To != r.lead || m.Body != wantBody {
 		t.Fatalf("body:\n%q\nwant:\n%q (to %s)", m.Body, wantBody, m.To)
 	}
