@@ -210,7 +210,7 @@ harnesses, and loses it on harnesses that cannot resume (Pi today).
 
 ## 7b. Asking the caller: a satisfaction sample
 
-**Removed by [decision 0214](../decisions/0214-remove-playbooks-struggle-signals-and-ratings.md) on 2026-12-13.** The ask, the `agent_rate` tool and the rating table were write-only: the picker never read them. The text below is history.
+**Removed by [decision 0217](../decisions/0217-remove-playbooks-struggle-signals-and-ratings.md) on 2026-12-13.** The ask, the `agent_rate` tool and the rating table were write-only: the picker never read them. The text below is history.
 
 Counters see how often work came back, not how good it was. So, now and then,
 agent-net asks the caller directly.

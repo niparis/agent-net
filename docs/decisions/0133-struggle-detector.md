@@ -2,7 +2,7 @@
 
 Date: 2026-11-11
 
-**Status:** Superseded by [0214](0214-remove-playbooks-struggle-signals-and-ratings.md) on 2026-12-13. The struggle signs were removed.
+**Status:** Superseded by [0217](0217-remove-playbooks-struggle-signals-and-ratings.md) on 2026-12-13. The struggle signs were removed.
 
 ## The problem
 

@@ -42,7 +42,6 @@ func TestCTOChangeParity(t *testing.T) {
 		"score_set":               {"settings_change", `{"area":"score","model":"model","score":50}`},
 		"worker_profile_add":      {"settings_change", `{"area":"worker_profile_add","name":"profile","harness":"claude","model":"model"}`},
 		"worker_profile_remove":   {"settings_change", `{"area":"worker_profile_remove","name":"profile"}`},
-		"playbook_set":            {"settings_change", `{"area":"playbook","model":"model","note":"tests"}`},
 		"project_create":          {"project_change", `{"action":"create","path":"~/garden"}`},
 		"project_add":             {"project_change", `{"action":"add","paths":["/tmp/project"]}`},
 		"project_remove":          {"project_change", `{"action":"remove","name":"project"}`},

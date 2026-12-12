@@ -745,7 +745,6 @@ func testCTOToolsThroughFakeOpenCode(t *testing.T) {
 	call("agent_machines_find", map[string]any{})
 	call("agent_projects_find", map[string]any{})
 	call("graph_change", map[string]any{"action": "settings_set", "node": "architecture", "setting": "merge_authority", "value": "ask"})
-	call("settings_change", map[string]any{"area": "playbook", "model": "fake/m1", "note": "use tests"})
 	call("agent_mcp_servers_find", map[string]any{})
 	call("agent_sessions_find", map[string]any{})
 	var agents protocol.AgentsResult

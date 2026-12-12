@@ -7,7 +7,7 @@ Also superseded in part: decision [0212](../decisions/0212-remove-nudge-pauses-a
 Superseded in part: decision [0192](../decisions/0192-remove-desk-in-flight-and-handled.md) (2026-11-26) removed the Desk's In flight and Handled for you lists, the sort-history hiding feature and its data. The rows below that name `chief_hide.go` and `ask_sort_hide_receipts` describe the schema as it was on 2026-11-20, before that removal; the table and the column it used are now gone.
 
 Superseded in part: decision [0196](../decisions/0196-remove-the-desk.md) (2026-11-26) removed the Desk. The tables for it (`inbox_items`, `desk_log`, `ask_sorts`, `follow_ups`) are gone, and the rows for them below describe the schema before that.
-Superseded in part: decision [0214](../decisions/0214-remove-playbooks-struggle-signals-and-ratings.md) (2026-12-13) dropped the `playbook` and `worker_ratings` tables. The rows below describe the schema before that removal.
+Superseded in part: decision [0217](../decisions/0217-remove-playbooks-struggle-signals-and-ratings.md) (2026-12-13) dropped the `playbook` and `worker_ratings` tables. The rows below describe the schema before that removal.
 
 ## Summary
 
