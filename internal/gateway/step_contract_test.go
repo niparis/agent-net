@@ -40,7 +40,7 @@ func TestStepContractCIMode(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	private := s.stepContract("alpha", "test")
-	if !strings.Contains(private, "Run the full changed packages and CI.") {
+	if !strings.Contains(private, "Run the tests the change touches and CI.") {
 		t.Fatalf("private repo contract: %q", private)
 	}
 	// The merger owns the default branch's tests. A failure this change did not

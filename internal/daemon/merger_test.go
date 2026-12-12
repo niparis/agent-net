@@ -173,6 +173,7 @@ func TestMergerFirstMessageIsShortAndSafetyOnly(t *testing.T) {
 	for _, rule := range []string{
 		"Never force-push, retag or delete tags",
 		"Push only a tested tip",
+		"Never delete, skip or loosen a test to make a run pass",
 		"Never use the owner's checkout or another session's worktree",
 		"Never commit build outputs, binaries or secrets",
 		"hashes read from git",

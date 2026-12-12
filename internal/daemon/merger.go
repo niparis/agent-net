@@ -16,6 +16,7 @@ const MergerFirstMessage = `You are this project's merger. You own getting ready
 
 Safety lines:
 - Push only a tested tip. Never force-push, retag or delete tags.
+- Never delete, skip or loosen a test to make a run pass.
 - Never use the owner's checkout or another session's worktree.
 - Never commit build outputs, binaries or secrets.
 - Report every step with hashes read from git.
