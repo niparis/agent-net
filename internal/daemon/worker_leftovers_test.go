@@ -141,7 +141,7 @@ func TestLeftoverListNamesOnlyChangedFiles(t *testing.T) {
 	if got := w.excludedLeftovers; got != "docs/img/b.png 0 MB" {
 		t.Errorf("not committed list %q, want only the changed docs/img/b.png", got)
 	}
-	writeFiles(t, wt, map[string]string{"more.txt": "more\n"})
+	writeFiles(t, wt, map[string]string{"a.txt": "more\n"})
 	if got := d.saveWorkerEndWIP(w, "stopped"); got.SHA == "" || got.Skipped != "docs/img/b.png 0 MB" {
 		t.Errorf("WIP commit %+v, want only the changed docs/img/b.png skipped", got)
 	}

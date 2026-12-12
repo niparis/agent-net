@@ -887,11 +887,22 @@ func fakeOCPluginOnce(client, sessionID, cwd string, location *atomic.Int64, pre
 			if strings.Contains(body, "FAKE:edit") {
 				fakeEdit(cwd)
 			}
+			if strings.Contains(body, "FAKE:uid") {
+				// Godot writes a .uid next to every resource. It is untracked
+				// and is not work the worker meant to commit.
+				os.WriteFile(filepath.Join(cwd, "sprite.uid"), []byte("uid://c0ffee\n"), 0o644)
+			}
 			status := ""
 			if strings.Contains(body, "FAKE:blocked") {
 				status = "blocked"
 			}
 			call := map[string]any{"report": "finished the task in " + cwd, "status": status}
+			if strings.Contains(body, "FAKE:namedhead") {
+				// The worker names the head it committed, as a real report does.
+				if out, err := exec.Command("git", "-C", cwd, "rev-parse", "HEAD").Output(); err == nil {
+					call["report"] = call["report"].(string) + "\nhead: " + strings.TrimSpace(string(out))
+				}
+			}
 			if strings.Contains(body, "FAKE:partial") {
 				// Two automatic continues may hand back partial again.
 				os.WriteFile(filepath.Join(cwd, "fake-partial-continues"), []byte("2"), 0600)

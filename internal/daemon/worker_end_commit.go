@@ -129,18 +129,10 @@ func (r workerEndCommitResult) keepWorktree() bool {
 	return r.Failed != "" || r.Skipped != ""
 }
 
-// saveWorkerEndWIP saves every leftover change of a run that ended without a
-// complete hand-back. It is saveWorkerChanges with the WIP subject.
+// saveWorkerEndWIP saves the leftover changes of a run that ends, or of a
+// partial hand-back. It is saveWorkerChanges with the WIP subject.
 func (d *Daemon) saveWorkerEndWIP(w *worker, reason string) workerEndCommitResult {
-	return d.saveWorkerEndCommit(w, reason, false)
-}
-
-// saveWorkerEndCommit is the end-of-worker commit. With handedBack set it saves
-// tracked changes only. A completed hand-back's head already holds the work,
-// and the untracked files it left stay in the worktree: committing them would
-// move the branch past the head the change recorded.
-func (d *Daemon) saveWorkerEndCommit(w *worker, reason string, handedBack bool) workerEndCommitResult {
-	return d.saveWorkerChanges(w, "WIP: uncommitted changes at worker end ("+reason+")", reason, false, handedBack)
+	return d.saveWorkerChanges(w, "WIP: uncommitted changes at worker end ("+reason+")", reason, false)
 }
 
 // saveAgyWorkerEnd preserves Antigravity's historical title-based unfinished
@@ -152,7 +144,7 @@ func (d *Daemon) saveAgyWorkerEnd(w *worker, reason string) workerEndCommitResul
 	if subject == "" {
 		subject = unfinishedSubject(w.id, reason)
 	}
-	result := d.saveWorkerChanges(w, subject, reason, true, false)
+	result := d.saveWorkerChanges(w, subject, reason, true)
 	if result.SHA == "" && result.Failed == "" && result.Skipped == "" {
 		return workerEndCommitResult{}
 	}
@@ -165,11 +157,12 @@ func (d *Daemon) saveAgyWorkerEnd(w *worker, reason string) workerEndCommitResul
 
 // saveWorkerChanges commits the worker's leftover changes on its branch, and
 // returns what it did for the notice. It is the one commit path for a
-// hand-back, a continue and the end of a run, for every harness. With
-// trackedOnly set, untracked files are left in the worktree.
-func (d *Daemon) saveWorkerChanges(w *worker, subject, reason string, unfinished, trackedOnly bool) workerEndCommitResult {
+// hand-back, a continue and the end of a run, for every harness. It keeps
+// untracked files in the worktree when the worker's change already records a
+// head (w.keepUntracked): committing them would move the branch past it.
+func (d *Daemon) saveWorkerChanges(w *worker, subject, reason string, unfinished bool) workerEndCommitResult {
 	d.wmu.Lock()
-	dir, id, branch := w.worktree, w.id, w.branch
+	dir, id, branch, trackedOnly := w.worktree, w.id, w.branch, w.keepUntracked
 	d.wmu.Unlock()
 	if dir == "" {
 		return workerEndCommitResult{}
@@ -184,11 +177,13 @@ func (d *Daemon) saveWorkerChanges(w *worker, subject, reason string, unfinished
 			return workerEndCommitResult{Failed: "worktree is not on worker branch"}
 		}
 	}
-	dirty, err := hasWorkLeftovers(ctx, dir)
+	// With trackedOnly, untracked files are not leftovers: a worktree that has
+	// only those is clean here, before the merge check and staging.
+	changes, err := workLeftovers(ctx, dir, trackedOnly)
 	if err != nil {
 		return workerEndCommitResult{Failed: err.Error()}
 	}
-	if !dirty {
+	if len(changes) == 0 {
 		return workerEndCommitResult{}
 	}
 	// A commit now would drop the merge parents (or the rest of a rebase), so
@@ -200,7 +195,7 @@ func (d *Daemon) saveWorkerChanges(w *worker, subject, reason string, unfinished
 		d.Logf("worker.unfinished_left worker=%s reason=%s path=%s (a git merge, rebase, cherry-pick or revert is in progress)", id, reason, dir)
 		return workerEndCommitResult{Skipped: "git operation in progress"}
 	}
-	excluded, err := stageWorkerLeftovers(ctx, dir, trackedOnly)
+	excluded, err := stageWorkerLeftovers(ctx, dir, changes)
 	d.wmu.Lock()
 	w.excludedLeftovers = excluded
 	d.wmu.Unlock()
