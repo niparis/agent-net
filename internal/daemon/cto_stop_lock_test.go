@@ -27,11 +27,13 @@ type hungClaudeStop struct {
 	finished string
 	release  string
 	gate     string
+	finish   string
 	// releaseFile keeps the write end of the release pipe open. The fake opens
 	// its read end before announcing entry, so closing this file releases it
 	// even if the test process dies.
 	releaseFile *os.File
 	gateFile    *os.File
+	finishFile  *os.File
 	processes   string
 	stops       string
 }
@@ -62,6 +64,7 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 		finished:  filepath.Join(base, "finished"),
 		release:   filepath.Join(base, "release"),
 		gate:      filepath.Join(base, "gate"),
+		finish:    filepath.Join(base, "finish"),
 		processes: filepath.Join(base, "processes.log"),
 		stops:     filepath.Join(base, "stops.log"),
 	}
@@ -77,6 +80,10 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 	if err := syscall.Mkfifo(f.gate, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// The finish gate holds the fake alive until cleanup has observed its exit.
+	if err := syscall.Mkfifo(f.finish, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	releaseFile, err := os.OpenFile(f.release, os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +94,12 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 		t.Fatal(err)
 	}
 	f.gateFile = gateFile
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = stop ]; then\n  echo \"$$\" >> %q\n  echo \"$2\" >> %q\n  exec 3< %q\n  exec 4< %q\n  touch %q\n  read -r _ <&4\n  touch %q\n  cat <&3 >/dev/null\n  echo \"$$\" >> %q\nfi\n", f.processes, f.stops, f.release, f.gate, f.entered, f.cat, f.finished)
+	finishFile, err := os.OpenFile(f.finish, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.finishFile = finishFile
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = stop ]; then\n  echo \"$$\" >> %q\n  echo \"$2\" >> %q\n  exec 3< %q\n  exec 4< %q\n  exec 5< %q\n  touch %q\n  read -r _ <&4\n  touch %q\n  cat <&3 >/dev/null\n  read -r _ <&5\n  echo \"$$\" >> %q\nfi\n", f.processes, f.stops, f.release, f.gate, f.finish, f.entered, f.cat, f.finished)
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -148,22 +160,14 @@ func (f *hungClaudeStop) waitStopEntered(t *testing.T) {
 
 func (f *hungClaudeStop) waitStopFinished(t *testing.T) {
 	t.Helper()
+	if f.finishFile != nil {
+		_, _ = f.finishFile.Write([]byte("release\n"))
+		_ = f.finishFile.Close()
+		f.finishFile = nil
+	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		started, _ := os.ReadFile(f.processes)
-		finished, _ := os.ReadFile(f.finished)
-		finishedPIDs := map[string]bool{}
-		for _, pid := range strings.Fields(string(finished)) {
-			finishedPIDs[pid] = true
-		}
-		allFinished := true
-		for _, pid := range strings.Fields(string(started)) {
-			if !finishedPIDs[pid] {
-				allFinished = false
-				break
-			}
-		}
-		if allFinished {
+		if f.stopProcessesFinished() {
 			return
 		}
 		if time.Now().After(deadline) {
@@ -172,6 +176,21 @@ func (f *hungClaudeStop) waitStopFinished(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func (f *hungClaudeStop) stopProcessesFinished() bool {
+	started, _ := os.ReadFile(f.processes)
+	finished, _ := os.ReadFile(f.finished)
+	finishedPIDs := map[string]bool{}
+	for _, pid := range strings.Fields(string(finished)) {
+		finishedPIDs[pid] = true
+	}
+	for _, pid := range strings.Fields(string(started)) {
+		if !finishedPIDs[pid] {
+			return false
+		}
+	}
+	return true
 }
 
 // releaseStop lets the hung `claude stop` answer, as a wedged service that
@@ -222,10 +241,11 @@ func (f *hungClaudeStop) assertNoStopProcess(t *testing.T) {
 			for {
 				remaining := left()
 				if len(remaining) == 0 {
+					t.Errorf("processes still ran a fake from the test folder: %v", pids)
 					return
 				}
 				if time.Now().After(reapDeadline) {
-					t.Errorf("processes survived SIGKILL from the test folder: %v", remaining)
+					t.Errorf("processes still ran a fake from the test folder after SIGKILL: %v (still alive: %v)", pids, remaining)
 					return
 				}
 				time.Sleep(10 * time.Millisecond)
@@ -306,64 +326,14 @@ func TestHungClaudeStopCanReleaseBeforeCatStarts(t *testing.T) {
 		_, err := os.Stat(f.cat)
 		return err == nil
 	})
+	if f.stopProcessesFinished() {
+		t.Fatal("the fake stop ended before the finish barrier was released")
+	}
 	f.waitStopFinished(t)
+	if !f.stopProcessesFinished() {
+		t.Fatal("the fake stop remained after the finish barrier was released")
+	}
 	f.assertNoStopProcess(t)
-}
-
-func TestHungClaudeStopCleanupReapsResidualProcess(t *testing.T) {
-	f := newHungClaudeStop(t)
-	hold := filepath.Join(f.base, "hold")
-	if err := os.WriteFile(hold, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("sleep", "60")
-	cmd.Args = []string{hold, "60"}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	reaped := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(reaped) }()
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		<-reaped
-	})
-	isReaped := func() bool {
-		select {
-		case <-reaped:
-			return true
-		default:
-			return false
-		}
-	}
-	oldList, oldArgs := processList, processArgs
-	processList = func() []int {
-		if isReaped() {
-			return nil
-		}
-		return []int{cmd.Process.Pid}
-	}
-	processArgs = func(pid int) []string {
-		if pid == cmd.Process.Pid && !isReaped() {
-			return []string{hold}
-		}
-		return oldArgs(pid)
-	}
-	t.Cleanup(func() { processList, processArgs = oldList, oldArgs })
-	eventually(t, "a process using the fake folder", func() bool {
-		for _, arg := range processArgs(cmd.Process.Pid) {
-			if arg == hold {
-				return true
-			}
-		}
-		return false
-	})
-	f.releaseStop()
-	f.assertNoStopProcess(t)
-	select {
-	case <-reaped:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the residual process was not reaped")
-	}
 }
 
 func TestCTOHandoverDoesNotWaitForAHungClaudeStop(t *testing.T) {
