@@ -168,7 +168,7 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		if err := decodeCTOArgs(name, raw, &q, "changes"); err != nil {
 			return nil, err
 		}
-		q.By = ctoActor(ctx)
+		q.By = ctoSettingsActor(ctx)
 		if q.By == "" {
 			return nil, errors.New("settings write requires a CTO actor")
 		}
@@ -178,7 +178,7 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		if err := decodeCTOArgs(name, raw, &q, "revision"); err != nil {
 			return nil, err
 		}
-		q.By = ctoActor(ctx)
+		q.By = ctoSettingsActor(ctx)
 		if q.By == "" {
 			return nil, errors.New("settings undo requires a CTO actor")
 		}

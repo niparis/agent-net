@@ -820,6 +820,10 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			return nil, true, errors.New("bad settings undo")
 		}
 		q.By = "owner"
+		// The CTO's operator_undo lands here too; it is not the owner.
+		if ctoActor(ctx) != "" {
+			q.By = ctoSettingsActor(ctx)
+		}
 		res, err = d.call(ctx, "settings.undo", q)
 	case protocol.OpNudgeUndo:
 		var q protocol.NudgeUndoArgs

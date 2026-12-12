@@ -803,12 +803,14 @@ mkdir "$shm_root"
 busy_root=$work/busy
 mkdir "$busy_root"
 : >"$busy_root/agent-net-gotmp"
+disk_gotmp=$work/disk-gotmp
 gotmp_for() {
   env -i PATH="$statbin:/usr/bin:/bin" GOTMP_SHM_ROOT="$2" FAKE_STAT_OUT="$1" FAKE_STAT_FAIL="${3:-}" \
+    GOTMP_DISK_DIR="${4:-$disk_gotmp}" TMPDIR="$work/caller" \
     sh -c '. "$1"; gotmp_default' sh "$root/scripts/gotmpdir.sh"
 }
 for tc in "tmpfs 4096 2097152|$shm_root/agent-net-gotmp|8 GiB tmpfs" "tmpfs 4096 1048576|$shm_root/agent-net-gotmp|exactly 4 GiB tmpfs" \
-  "tmpfs 4096 1048575|/tmp/agent-net-gotmp|just under 4 GiB tmpfs" "ext4 4096 2097152|/tmp/agent-net-gotmp|8 GiB disk"; do
+  "tmpfs 4096 1048575|$disk_gotmp|just under 4 GiB tmpfs" "ext4 4096 2097152|$disk_gotmp|8 GiB disk"; do
   out=${tc%%|*}
   rest=${tc#*|}
   want=${rest%%|*}
@@ -818,9 +820,13 @@ for tc in "tmpfs 4096 2097152|$shm_root/agent-net-gotmp|8 GiB tmpfs" "tmpfs 4096
 done
 [ -d "$shm_root/agent-net-gotmp" ] || fail "the RAM folder was not made"
 got=$(gotmp_for "tmpfs 4096 2097152" "$busy_root") || fail "gotmp_default failed when the RAM folder cannot be made"
-[ "$got" = /tmp/agent-net-gotmp ] || fail "Go temp folder when the RAM folder cannot be made is $got, want /tmp/agent-net-gotmp"
+[ "$got" = "$disk_gotmp" ] || fail "Go temp folder when the RAM folder cannot be made is $got, want $disk_gotmp"
 got=$(gotmp_for "" "$shm_root" 1) || fail "gotmp_default failed when stat fails"
-[ "$got" = /tmp/agent-net-gotmp ] || fail "Go temp folder when stat fails is $got, want /tmp/agent-net-gotmp"
+[ "$got" = "$disk_gotmp" ] || fail "Go temp folder when stat fails is $got, want $disk_gotmp"
+# A worker's sandbox lets it write TMPDIR and not the disk folder.
+: >"$work/blocked"
+got=$(gotmp_for "" "$shm_root" 1 "$work/blocked/gotmp") || fail "gotmp_default failed when no folder can be made"
+[ "$got" = "$work/caller" ] || fail "Go temp folder when the disk folder cannot be written is $got, want TMPDIR"
 
 # The TMPDIR rule (tmp_default) uses the same room test as the Go temp folder,
 # and prints nothing when the RAM folder is not usable.

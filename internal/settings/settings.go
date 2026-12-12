@@ -346,7 +346,10 @@ func (d Definition) yamlValue(n *yaml.Node) (json.RawMessage, error) {
 	return d.Codec(b)
 }
 
-var slotRE = regexp.MustCompile(`\{\{([^{}]+)\}\}`)
+var (
+	slotRE     = regexp.MustCompile(`\{\{([^{}]+)\}\}`)
+	envEntryRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+)
 
 func (d Definition) Codec(raw json.RawMessage) (json.RawMessage, error) {
 	return d.codec(raw, false)
@@ -488,6 +491,9 @@ func (d Definition) codec(raw json.RawMessage, expected bool) (json.RawMessage, 
 			}
 			if d.Key == "delivery.pipeline.review.requires" && !contains([]string{"accept", "test"}, x) {
 				return nil, fmt.Errorf("unknown review requirement %q", x)
+			}
+			if d.Key == "workers.env" && !envEntryRE.MatchString(x) {
+				return nil, fmt.Errorf("workers.env items are NAME=value, not %q", x)
 			}
 			if seen[x] {
 				return nil, fmt.Errorf("duplicate set item")

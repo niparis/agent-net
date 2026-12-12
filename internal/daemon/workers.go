@@ -75,17 +75,17 @@ type WorkerSettings struct {
 	Cleanup time.Duration
 	// DeleteSessions controls harness data deletion at record expiry. Nil means on.
 	DeleteSessions *bool
-	// CacheMaxAge trims the shared worker Go build cache. Default 24 h.
+	// CacheMaxAge removes a folder of the workers' cache home that was not
+	// written for this long. Default 24 h.
 	// 0 turns it off.
 	CacheMaxAge time.Duration
-	// CacheMaxBytes caps the combined size of the worker Go build cache and
-	// the owner's ~/.cache/go-build. Default 15 GiB. Zero or negative turns
-	// the size trim off.
+	// CacheMaxBytes caps the size of the workers' cache home. Default 15 GiB.
+	// Zero or negative turns the size trim off.
 	CacheMaxBytes int64
-	// CacheLowBytes is the size the caches are trimmed down to when they are
-	// over the cap. Default 10 GiB.
+	// CacheLowBytes is the size the cache is trimmed down to when it is over
+	// the cap. Default 10 GiB.
 	CacheLowBytes int64
-	// TmpMaxAge removes old subfolders from the worker test temp dir. Default 6 h.
+	// TmpMaxAge removes old entries from the workers' temp folders. Default 6 h.
 	// 0 turns it off.
 	TmpMaxAge time.Duration
 	// OSSandbox lists the projects that have the OS sandbox on by name
@@ -281,8 +281,6 @@ type worker struct {
 	// portBase is the first port of the range this worker owns (WORKER_PORT_BASE),
 	// 0 until the first process of the worker starts. Guarded by Daemon.wmu.
 	portBase int
-	// toolchainDirs are the extra writable folders passed to agy.
-	toolchainDirs []string
 	// apiBase and apiPass reach the harness's own server, for its statistics.
 	// They are kept in memory only.
 	apiBase, apiPass        string
@@ -937,11 +935,11 @@ func (d *Daemon) finishWorkerStart(ctx context.Context, l protocol.WorkerLaunch,
 		return protocol.WorkerLaunched{}, err
 	}
 	d.wmu.Lock()
-	sid, wt, br, toolchains := w.sessionID, w.worktree, w.branch, strings.Join(w.toolchainDirs, ", ")
+	sid, wt, br := w.sessionID, w.worktree, w.branch
 	d.wmu.Unlock()
 	d.recordWorkerAssessment(w, l.Assessment)
-	d.Logf("worker.started worker=%s session=%s project=%s path=%s harness=%s model=%s owner=%s pid=%d worktree=%s branch=%s toolchains=%q",
-		w.id, sid, w.project, w.path, w.harness, w.model, w.owner, w.pid, wt, br, toolchains)
+	d.Logf("worker.started worker=%s session=%s project=%s path=%s harness=%s model=%s owner=%s pid=%d worktree=%s branch=%s",
+		w.id, sid, w.project, w.path, w.harness, w.model, w.owner, w.pid, wt, br)
 	return protocol.WorkerLaunched{SessionID: sid, WorkerID: w.id, Worktree: wt, Branch: br, ProjectRules: rules, OSSandbox: w.osSandbox}, nil
 }
 

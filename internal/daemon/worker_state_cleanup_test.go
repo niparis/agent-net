@@ -29,12 +29,12 @@ func newStateCleanupDaemon(t *testing.T) (*Daemon, *state, string) {
 // worker can rebuild, and the files a resume or a later look needs.
 func writeWorkerState(t *testing.T, dir string) {
 	t.Helper()
-	for _, sub := range []string{"tmp/agent-net-gocache/aa", "tmp/opencode", "cache/uv", "data", "state"} {
+	for _, sub := range []string{"tmp/build/aa", "tmp/opencode", "cache/uv", "data", "state"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, file := range []string{"tmp/agent-net-gocache/aa/entry", "tmp/opencode/log", "cache/uv/entry"} {
+	for _, file := range []string{"tmp/build/aa/entry", "tmp/opencode/log", "cache/uv/entry"} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte("build state"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -120,30 +120,5 @@ func TestWorkerStateSweepCleansOnlyEndedWorkers(t *testing.T) {
 		if _, err := os.Stat(kept); err != nil {
 			t.Errorf("%s was removed: %v", kept, err)
 		}
-	}
-}
-
-func TestCacheSizeCapCountsPerWorkerGoCache(t *testing.T) {
-	isolateDaemonCaches(t)
-	now := time.Now()
-	d, _, root := newStateCleanupDaemon(t)
-	shared := t.TempDir()
-	d.cfg.WorkerGoCache = shared
-	d.cfg.HomeDir = os.Getenv("HOME")
-	writeGoCacheMarkers(t, shared)
-	sharedNew := writeCacheEntry(t, shared, filepath.Join("aa", "new"), 1024, now.Add(-time.Hour))
-	perWorker := filepath.Join(root, "workers", "w_sandboxed", "tmp", "agent-net-gocache")
-	writeGoCacheMarkers(t, perWorker)
-	perWorkerOld := writeCacheEntry(t, perWorker, filepath.Join("bb", "old"), 1024, now.Add(-20*time.Hour))
-
-	freed := d.trimCache(0, 1500, 1200)
-	if freed.Worker != 1024 || freed.Owner != 0 {
-		t.Fatalf("freed worker=%d owner=%d, want worker=1024 owner=0", freed.Worker, freed.Owner)
-	}
-	if _, err := os.Stat(perWorkerOld); !os.IsNotExist(err) {
-		t.Errorf("old per-worker cache entry was not trimmed: %v", err)
-	}
-	if _, err := os.Stat(sharedNew); err != nil {
-		t.Errorf("new shared cache entry was trimmed: %v", err)
 	}
 }

@@ -84,15 +84,15 @@ To add a lesson, write a section with the four parts used below (Rule, What happ
 
 **Where.** Rule B4, the sleep check in `tools/rulecheck`, and the polling helpers in the test packages.
 
-## Use a separate Go build cache
+## Leave a worker's cache and temp folders as they are
 
-**Rule.** Use a separate Go build cache for agent test runs, and keep Go test temp files in RAM where you can.
+**Rule.** In a worker, keep the `XDG_CACHE_HOME` and `TMPDIR` that agent-net set, and do not point a build at another cache folder. In a test script, take the Go folders from `scripts/gotmpdir.sh`.
 
 **What happened.** The shared cache grew to 26 GB. Moving test temp files to `/dev/shm` cut quiet-time SSD writes about 8 times.
 
-**How to apply.** Set `GOCACHE=/tmp/agent-net-gocache`, shared by all workers, and never create another cache folder. Leave `GOTMPDIR` as agent-net sets it, so build folders of interrupted runs stay in one place that the daemon clears. On Linux, a test that writes large temp files can use `/dev/shm`. A temporary home reuses the shared `GOMODCACHE` and is removed on exit, and each script removes every temporary folder it makes unless it hands the folder back as its result and marks that line `# result, kept` (`scripts/check-temp-cleanup.sh` checks this).
+**How to apply.** Never create another cache folder: the disk fills up. Temp files stay in the worker's `TMPDIR`, which the daemon clears. On Linux, a test that writes large temp files can use `/dev/shm`. A temporary home reuses the shared `GOMODCACHE` and is removed on exit, and each script removes every temporary folder it makes unless it hands the folder back as its result and marks that line `# result, kept` (`scripts/check-temp-cleanup.sh` checks this).
 
-**Where.** The build notes in the worker brief and the Go environment that agent-net gives each worker.
+**Where.** The worker folders of [decision 0211](decisions/0211-worker-folders-are-generic.md) and `scripts/gotmpdir.sh`.
 
 ## Check adapter fixes on the real program
 

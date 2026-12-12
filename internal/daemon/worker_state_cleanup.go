@@ -19,10 +19,9 @@ func (d *Daemon) workerStateRoot() string {
 }
 
 // workerBuildStateDirs are the folders under a worker folder that hold build
-// state: the private TMPDIR that the OS sandbox also gives the worker's package
-// and Go caches (its GOCACHE is /tmp/agent-net-gocache inside that sandbox),
-// and the package caches of a worker without the sandbox. A resume makes them
-// again when it starts the harness.
+// state: the private TMPDIR of a worker in the OS sandbox, which a resume makes
+// again when it starts the harness, and the package caches that a worker of an
+// earlier release kept in cache.
 func workerBuildStateDirs(dir string) []string {
 	return []string{filepath.Join(dir, "tmp"), filepath.Join(dir, "cache")}
 }
@@ -147,25 +146,4 @@ func (d *Daemon) cleanEndedWorkerState(now time.Time) uint64 {
 		d.Logf("worker.state.sweep folders=%d bytes_freed=%d", folders, freed)
 	}
 	return freed
-}
-
-// workerPerWorkerGoCacheDirs lists the Go build caches that workers in the OS
-// sandbox make in their private /tmp. They are part of the worker Go cache cap,
-// not a second, uncapped cache.
-func (d *Daemon) workerPerWorkerGoCacheDirs() []string {
-	entries, err := os.ReadDir(d.workerStateRoot())
-	if err != nil {
-		return nil
-	}
-	var dirs []string
-	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "w_") {
-			continue
-		}
-		dir := filepath.Join(d.workerStateRoot(), entry.Name(), "tmp", "agent-net-gocache")
-		if isGoCacheDir(dir) {
-			dirs = append(dirs, dir)
-		}
-	}
-	return dirs
 }

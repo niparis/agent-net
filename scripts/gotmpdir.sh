@@ -1,11 +1,12 @@
 # scripts/gotmpdir.sh: the temp folders for a script's go commands. Source it; it
-# defines gotmp_default, tmp_default and macos_tmp and prints nothing on its own.
+# defines gotmp_default, gotmp_export, tmp_default and macos_tmp and prints
+# nothing on its own.
 #
 # Go writes build and test binaries to GOTMPDIR and deletes them after each run,
 # and the tests write their own temp files to TMPDIR. On Linux a tmpfs in RAM
-# takes those writes when /dev/shm has room. The rule is the daemon's
-# (internal/daemon/gotmp.go): a folder under /dev/shm when /dev/shm is a tmpfs
-# with at least 4 GiB free for a user other than root.
+# takes those writes when /dev/shm has room. The rule is the one the daemon uses
+# for a worker's TMPDIR (internal/daemon/worker_tmp.go): a folder under /dev/shm
+# when /dev/shm is a tmpfs with at least 4 GiB free for a user other than root.
 #
 # A sandbox can hide the host's /dev/shm folder, or make /dev/shm read-only, so
 # a RAM folder is used only when it can be made and written here. GOTMP_SHM_ROOT
@@ -35,9 +36,27 @@ gotmp_ram_folder() {
 }
 
 # gotmp_default prints the Go temp folder: the RAM folder when it is usable, else
-# /tmp/agent-net-gotmp.
+# /tmp/agent-net-gotmp, else TMPDIR. A worker's sandbox lets it write its TMPDIR
+# and not /tmp/agent-net-gotmp. GOTMP_DISK_DIR replaces the disk folder in tests.
 gotmp_default() {
-	gotmp_ram_folder agent-net-gotmp || printf '%s\n' /tmp/agent-net-gotmp
+	gotmp_ram_folder agent-net-gotmp && return 0
+	gotmp_disk=${GOTMP_DISK_DIR:-/tmp/agent-net-gotmp}
+	# Writing is the only test a sandbox answers truly.
+	if mkdir -p "$gotmp_disk" 2>/dev/null && ( : >"$gotmp_disk/.probe.$$" ) 2>/dev/null; then
+		rm -f "$gotmp_disk/.probe.$$"
+		printf '%s\n' "$gotmp_disk"
+		return 0
+	fi
+	printf '%s\n' "${TMPDIR:-/tmp}"
+}
+
+# gotmp_export sets GOCACHE and GOTMPDIR for a proof script. GOCACHE is named
+# before the script moves HOME, so its go commands keep the warm cache.
+gotmp_export() {
+	GOCACHE=${GOCACHE:-$(go env GOCACHE)}
+	GOTMPDIR=${GOTMPDIR:-$(gotmp_default)}
+	export GOCACHE GOTMPDIR
+	mkdir -p "$GOTMPDIR"
 }
 
 # tmp_default prints the RAM folder for TMPDIR, and fails when there is none, so

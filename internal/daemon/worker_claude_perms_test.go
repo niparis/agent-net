@@ -1,12 +1,10 @@
 package daemon
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -78,7 +76,7 @@ func TestClaudeWorkerLaunchRestrictsWritesToItsWorktree(t *testing.T) {
 		t.Fatalf("the sandbox carries no filesystem rules: %v", sandbox)
 	}
 	writes := stringList(t, files["allowWrite"], "sandbox.filesystem.allowWrite")
-	for _, want := range []string{res.Worktree, c.d.workerGoCacheDir(), c.d.workerSandboxGoTmpDir()} {
+	for _, want := range []string{res.Worktree, c.d.workerCacheHome(), c.d.namedWorkerTmp()} {
 		if !hasString(writes, want) {
 			t.Errorf("the worker cannot write %s: %v", want, writes)
 		}
@@ -90,20 +88,11 @@ func TestClaudeWorkerLaunchRestrictsWritesToItsWorktree(t *testing.T) {
 
 // A Claude worker's Bash sandbox keeps one rule (decision 0197): it writes its
 // worktree, the repository's git folder (so commit, switch -c and worktree add
-// work) but not its config and hooks, its caches and the Go module cache, and
+// work) but not its config and hooks, its cache and temp folders, and
 // nothing else; every unix socket and local port stay open.
 func TestClaudeWorkerSandboxFollowsTheWriteFence(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	c := startClaudeNode(t, g, shortSet)
-	base := t.TempDir()
-	modCache := filepath.Join(base, "modules")
-	script := "#!/bin/sh\ncase \"$*\" in\n'env GOMODCACHE') echo \"$FAKE_GO_CACHE\";;\n*) exit 1;;\nesac\n"
-	if err := os.WriteFile(filepath.Join(base, "go"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("FAKE_GO_CACHE", modCache)
-	c.d.cfg.HarnessSearch = &harnesses.Options{PATH: base, Dirs: []string{}, Home: t.TempDir(),
-		LoginShellPATH: func(context.Context) string { return "" }}
 	repo := newRepo(t, "shop")
 	c.register(t, repo)
 
@@ -113,7 +102,7 @@ func TestClaudeWorkerSandboxFollowsTheWriteFence(t *testing.T) {
 
 	sandbox := rec.Settings["sandbox"].(map[string]any)
 	writes := stringList(t, sandbox["filesystem"].(map[string]any)["allowWrite"], "sandbox.filesystem.allowWrite")
-	for _, want := range []string{res.Worktree, filepath.Join(repo, ".git"), modCache, c.d.workerGoCacheDir()} {
+	for _, want := range []string{res.Worktree, filepath.Join(repo, ".git"), c.d.workerCacheHome(), c.d.namedWorkerTmp()} {
 		if !hasString(writes, want) {
 			t.Errorf("the worker cannot write %s: %v", want, writes)
 		}

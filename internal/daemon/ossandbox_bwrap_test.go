@@ -229,7 +229,7 @@ func TestOSSandboxAgyWorkerEndToEnd(t *testing.T) {
 	set.StartTimeout = scaled(30 * time.Second)
 	w := startWorkerNodeWithDetect(t, g, set, agyInventory, func(c *Config) {
 		c.HarnessPaths = map[string]string{"agy": bin}
-		c.WorkerGoTmp = filepath.Join(t.TempDir(), "gotmp")
+		c.WorkerTmp = filepath.Join(t.TempDir(), "tmp")
 	})
 	w.register(t, newRepo(t, "shop"))
 	// The daemon finds agy's folders in the home folder when the worker starts.

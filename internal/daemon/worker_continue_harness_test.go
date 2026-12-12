@@ -35,7 +35,7 @@ func startMixedNode(t *testing.T) (*workerNode, *testGateway, string) {
 		c.ClaudeSessionsDir = sessions
 		c.Adapters = append(c.Adapters, &fsClaudeAdapter{dir: sessions})
 		c.HarnessPaths = map[string]string{"claude": os.Args[0], "codex": os.Args[0], "agy": agy}
-		c.WorkerGoTmp = filepath.Join(dir, "gotmp")
+		c.WorkerTmp = filepath.Join(dir, "tmp")
 	})
 	repo := newRepo(t, "shop")
 	w.register(t, repo)

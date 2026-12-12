@@ -522,7 +522,7 @@ func startAgyNode(t *testing.T, set WorkerSettings, opts ...func(*Config)) (*wor
 	g := startGateway(t, t.TempDir(), "")
 	w := startWorkerNodeWithDetect(t, g, set, agyInventory, func(c *Config) {
 		c.HarnessPaths = map[string]string{"agy": bin}
-		c.WorkerGoTmp = filepath.Join(dir, "gotmp")
+		c.WorkerTmp = filepath.Join(dir, "tmp")
 		for _, opt := range opts {
 			opt(c)
 		}
@@ -1034,16 +1034,16 @@ func TestAgyWorkerGitDirsInLinkedWorktree(t *testing.T) {
 	}
 }
 
-// agy's terminal sandbox writes only in the working folder and /tmp, so the Go
-// temp folder a worker's go command uses must be an added folder too.
-func TestAgyWorkerGoTmpIsAnAddDir(t *testing.T) {
+// agy's terminal sandbox writes only in the working folder and /tmp, so the
+// workers' temp folder must be an added folder too.
+func TestAgyWorkerTmpIsAnAddDir(t *testing.T) {
 	t.Parallel()
 	w, dir, _ := startAgyNode(t, shortSet)
 	w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "agy", Model: "gemini-3.8-flash-low", Task: "FAKE:handback"})
 	w.waitNotice(t, 1)
 	r := agyRecords(dir)[0]
-	if want := filepath.Join(dir, "gotmp"); !strings.Contains("\n"+strings.Join(addDirs(r.Args), "\n")+"\n", "\n"+want+"\n") {
-		t.Fatalf("Go temp folder %s missing from --add-dir: %v", want, addDirs(r.Args))
+	if want := filepath.Join(dir, "tmp"); !strings.Contains("\n"+strings.Join(addDirs(r.Args), "\n")+"\n", "\n"+want+"\n") {
+		t.Fatalf("temp folder %s missing from --add-dir: %v", want, addDirs(r.Args))
 	}
 }
 

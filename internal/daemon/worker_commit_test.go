@@ -21,8 +21,8 @@ import (
 func commitTestDaemon(t *testing.T) *Daemon {
 	t.Helper()
 	stateDir := t.TempDir()
-	// The Go temp folder is set, so a test never makes the real one under /tmp or /dev/shm.
-	return &Daemon{cfg: Config{StateDir: stateDir, WorkerGoTmp: filepath.Join(stateDir, "gotmp")}, log: log.New(io.Discard, "", 0)}
+	// The temp folder is set, so a test never makes the real one under /tmp or /dev/shm.
+	return &Daemon{cfg: Config{StateDir: stateDir, WorkerTmp: filepath.Join(stateDir, "tmp")}, log: log.New(io.Discard, "", 0)}
 }
 
 // commitTestWorker makes a worktree for a worker with a full identity.

@@ -1,7 +1,7 @@
 # 0051 - Expose toolchains to Antigravity workers
 
 **Date:** 2026-11-03
-**Status:** Accepted by the owner.
+**Status:** Accepted by the owner. Replaced by [0211](0211-worker-folders-are-generic.md) on 2026-12-12.
 **Context:** [0049](0049-antigravity-harness.md).
 
 ## Problem

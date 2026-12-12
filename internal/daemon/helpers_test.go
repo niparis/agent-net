@@ -337,17 +337,13 @@ func shortDir(t *testing.T) string {
 	return testsock.Dir(t)
 }
 
-// isolateDaemonCaches keeps a test daemon away from the real Go and uv caches.
-// The real worker cache is /tmp/agent-net-gocache, which is under the temp
-// folder, so the cache variables always get fresh test folders. HOME is kept
-// only when the test already chose one under its own temp root.
+// isolateDaemonCaches keeps a test daemon away from the real caches and temp
+// folders. HOME is kept only when the test already chose one under its own temp
+// root.
 func isolateDaemonCaches(t *testing.T) {
 	t.Helper()
-	goCache := t.TempDir()
-	t.Setenv("AGENT_NET_GOCACHE", goCache)
-	t.Setenv("GOCACHE", goCache)
-	t.Setenv("AGENT_NET_GOTMPDIR", t.TempDir())
-	t.Setenv("UV_CACHE_DIR", t.TempDir())
+	t.Setenv("AGENT_NET_WORKER_CACHE", t.TempDir())
+	t.Setenv("AGENT_NET_WORKER_TMPDIR", t.TempDir())
 	root := filepath.Dir(t.TempDir())
 	if home := os.Getenv("HOME"); pathWithin(root, home) {
 		t.Setenv("HOME", home)
@@ -399,27 +395,15 @@ func TestTestTempFolderAcceptsTMPDIRAndGOTMPDIR(t *testing.T) {
 func TestDaemonTestCacheEnvironmentIsolated(t *testing.T) {
 	root := filepath.Dir(t.TempDir())
 	outside := filepath.Join(string(filepath.Separator), "agent-net-test-not-a-cache")
-	t.Setenv("AGENT_NET_GOCACHE", "/tmp/agent-net-gocache")
-	t.Setenv("GOCACHE", "/tmp/agent-net-gocache")
-	t.Setenv("AGENT_NET_GOTMPDIR", "/tmp/agent-net-gotmp")
-	t.Setenv("HOME", outside)
-	t.Setenv("UV_CACHE_DIR", outside)
+	for _, key := range []string{"AGENT_NET_WORKER_CACHE", "AGENT_NET_WORKER_TMPDIR", "HOME"} {
+		t.Setenv(key, outside)
+	}
 
 	isolateDaemonCaches(t)
-	for _, key := range []string{"AGENT_NET_GOCACHE", "GOCACHE", "AGENT_NET_GOTMPDIR", "UV_CACHE_DIR"} {
-		value := os.Getenv(key)
-		if value == "/tmp/agent-net-gocache" || value == "/tmp/agent-net-gotmp" {
-			t.Errorf("%s kept the real worker cache %q", key, value)
-		}
-		if !pathWithin(root, value) {
+	for _, key := range []string{"AGENT_NET_WORKER_CACHE", "AGENT_NET_WORKER_TMPDIR", "HOME"} {
+		if value := os.Getenv(key); !pathWithin(root, value) {
 			t.Errorf("%s = %q, want a fresh folder under %s", key, value, root)
 		}
-	}
-	if cache, goCache := os.Getenv("AGENT_NET_GOCACHE"), os.Getenv("GOCACHE"); cache != goCache {
-		t.Errorf("GOCACHE = %q, want the same folder as AGENT_NET_GOCACHE %q", goCache, cache)
-	}
-	if home := os.Getenv("HOME"); !pathWithin(root, home) {
-		t.Errorf("HOME = %q, want a folder under the test root %s", home, root)
 	}
 
 	// A HOME the test chose under its own root is kept.
@@ -466,10 +450,10 @@ func startNode(t *testing.T, g *testGateway, o nodeOpts) *node {
 	}
 	cfg := Config{testStopCTOOnExit: true, testNoDeliveryConfirm: true, testNoDifficulty: true, testOpenSelection: true, GatewayURL: nc.GatewayURL, NodeID: nc.NodeID, Token: nc.Token, CAPEM: ca,
 		NodeConfigDir: cfgDir, Hostname: "host-" + nc.NodeID, StateDir: seededStateDir(t), SocketPath: sock,
-		HomeDir:       t.TempDir(),
-		WorkerGoCache: t.TempDir(),
-		WorkerGoTmp:   t.TempDir(),
-		EnterSSH:      nc.EnterSSHEnabled(), EnterSSHHosts: nc.EnterSSHHosts,
+		HomeDir:     t.TempDir(),
+		WorkerCache: t.TempDir(),
+		WorkerTmp:   t.TempDir(),
+		EnterSSH:    nc.EnterSSHEnabled(), EnterSSHHosts: nc.EnterSSHHosts,
 		ClaudeSessionsDir: o.claudeDir, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
 		ClaudeDiscoveryGrace: 100 * time.Millisecond, PluginAckTimeout: 500 * time.Millisecond, Logger: logger,
 		// The helper sessions live in the test's own temporary folders. A

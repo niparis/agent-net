@@ -8,9 +8,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=C TZ=UTC
-export GOCACHE="${GOCACHE:-/tmp/agent-net-gocache}"
-export GOTMPDIR=/tmp/agent-net-gotmp
-mkdir -p "$GOTMPDIR"
+# shellcheck source=scripts/gotmpdir.sh
+. scripts/gotmpdir.sh
+gotmp_export
 export AGENT_NET_PROOF_BUILD
 AGENT_NET_PROOF_BUILD="$(git rev-parse HEAD)"
 out="${1:-$(mktemp -d "${TMPDIR:-/tmp}/agent-net-solo-repo-lead-proof.XXXXXX")}"  # result, kept
