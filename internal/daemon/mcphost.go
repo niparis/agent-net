@@ -515,7 +515,11 @@ func connectMCP(ctx context.Context, d *Daemon, spec protocol.MCPServer, stderr 
 		if d != nil && d.mcp != nil {
 			dir = d.mcp.pidDir()
 		}
-		tr = &recordingTransport{inner: &mcp.CommandTransport{Command: cmd}, started: func(pid int) {
+		var terminate time.Duration
+		if d != nil {
+			terminate = d.cfg.testMCPTerminate
+		}
+		tr = &recordingTransport{inner: &mcp.CommandTransport{Command: cmd, TerminateDuration: terminate}, started: func(pid int) {
 			c.pgid = pid
 			if dir != "" {
 				writeMCPPidRecord(dir, pid)

@@ -106,4 +106,15 @@ func TestQueuedWorkerTaskArrivesOnRunningWorker(t *testing.T) {
 		}
 		return false
 	})
+	// The daemon sends this notice after its task send returns. A stop before
+	// that cuts the send, which then waits queuedStartWait for the link, since
+	// nothing cancels this test's context.
+	eventually(t, "owner is told the worker started", func() bool {
+		for _, m := range ownerNode.messagesOf(t, ownerID) {
+			if m.Type == protocol.TypeNotification && strings.Contains(m.Body, "status: started") {
+				return true
+			}
+		}
+		return false
+	})
 }
