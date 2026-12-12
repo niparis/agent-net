@@ -938,7 +938,7 @@ func TestCTOBriefProjectResearchAndCharters(t *testing.T) {
 	for _, want := range []string{
 		"To learn about a project, find it with the `agent_projects_find` and `agent_sessions_find` tools (machine, folder, live sessions).",
 		"You have your harness's built-in tools, as a coding session has. For work inside a project, send its live session a request and use its answer.",
-		"Write a project's charter yourself with `graph_change` charter_set, following the charter guide, then show the owner the result as a diff.",
+		"For a charter, ask the project's lead for the text in a message, following the charter guide; apply it with `graph_change` charter_set and show the owner the diff.",
 	} {
 		if !strings.Contains(ctoBrief, want) {
 			t.Errorf("CTO brief missing %q", want)
