@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -232,65 +231,19 @@ func (d *Daemon) wakeOpenCode(ctx context.Context, a protocol.AgentView) error {
 	return d.waitWokenSession(ctx, "opencode", a)
 }
 
-// wakeAgy resumes the conversation as a session resume does. agy has no server
-// or background mode, so it runs in a pane of agent-net's herdr, never the
-// owner's (decision 0154). A conversation that a live process holds is never
-// started a second time, even when the gateway shows it offline.
+// wakeAgy resumes the conversation the way a session resume does, so it has the
+// same checks: no subagent is resumed alone, and no second agy starts on a
+// conversation that a live agy runs (agyRunning). agy has no server or
+// background mode, so a start runs in a pane of agent-net's herdr, never the
+// owner's (decision 0154).
 func (d *Daemon) wakeAgy(ctx context.Context, a protocol.AgentView) error {
-	// A recorded live process means "offline" is wrong, whatever its command
-	// line says: register it again, and messages are typed into it as usual.
-	pid, err := d.agyRecordedLive(a.NativeID)
-	if err != nil {
-		return err
-	}
-	if pid != 0 {
-		if ad, ok := d.adapters["agy"].(*agyAdapter); ok {
-			ad.wake()
-		}
-		if err := d.waitWokenSession(ctx, "agy", a); err != nil {
-			return fmt.Errorf("agy process %d runs this conversation, so no second one is started: %w", pid, err)
-		}
-		return nil
-	}
-	// The command line names the conversation. Its folder is not compared:
-	// reading it can time out on a loaded Mac, which would start a second copy.
-	if slices.ContainsFunc(processList(), func(pid int) bool {
-		return agyProcess(pid) && agyArgsConversation(processArgs(pid), a.NativeID)
-	}) {
-		return errors.New("an agy process already runs this conversation")
-	}
-	if _, err := d.launchOwnerAgy(d.resumeRecord(a), startFirstMessage{}, a.NativeID, "", "", false, d.agyTrusted(a.NativeID)); err != nil {
+	res, err := d.resumeAgent(ctx, a, "", "", false)
+	// Attached: a live agy holds the conversation and discovery registers it
+	// again. The gateway checks that it comes online.
+	if err != nil || res.Attached {
 		return err
 	}
 	return d.waitWokenSession(ctx, "agy", a)
-}
-
-// agyRecordedLive is the live agy process that the daemon's record names for
-// the conversation, or 0. A record that only the state database still has is
-// put back in memory.
-func (d *Daemon) agyRecordedLive(native string) (int, error) {
-	d.mu.Lock()
-	e := d.agyEvents[native]
-	d.mu.Unlock()
-	if e.Started && agyMainLive(e.PID, e.ProcessStart) {
-		return e.PID, nil
-	}
-	rows, err := d.st.agyMains()
-	if err != nil {
-		return 0, err
-	}
-	for _, r := range rows {
-		if r.ConversationID == native && agyMainLive(r.PID, r.ProcessStart) {
-			d.mu.Lock()
-			if d.agyEvents == nil {
-				d.agyEvents = make(map[string]antigravityEvent)
-			}
-			d.agyEvents[native] = r.event()
-			d.mu.Unlock()
-			return r.PID, nil
-		}
-	}
-	return 0, nil
 }
 
 // waitWokenSession waits until discovery has registered the resumed session

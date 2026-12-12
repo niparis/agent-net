@@ -1352,10 +1352,9 @@ message rules. A peer can cause work and model usage in a retired session by
 sending it a message. Workers are refused.
 A delivery step, and no plain message, can also wake an offline Antigravity
 session. The daemon then starts `agy --conversation <id>` in a pane of
-agent-net's herdr, with the same one-run settings and folder trust as a resume,
-and only when no live agy process holds that conversation, by the daemon's
-record of its last hook or by an agy command line. A recorded live process is
-registered again instead.
+agent-net's herdr, with the same one-run settings, folder trust and checks as a
+resume: it starts nothing when a live agy already runs the conversation, and it
+refuses a subagent conversation.
 An agent-net stop is serialized with the check and launch.
 The owner accepts that a stop made directly in Claude between the check and
 the resume may be undone by the wake; the owner can stop the session again.

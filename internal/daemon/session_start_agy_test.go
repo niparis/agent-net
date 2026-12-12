@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -1120,61 +1119,44 @@ func TestSessionResumeAgyOpensTheRunningProcess(t *testing.T) {
 }
 
 // A delivery step wakes an offline agy lead: the daemon resumes the
-// conversation in a pane of agent-net's herdr, and never a second copy of it.
+// conversation in a pane of agent-net's herdr.
 func TestWakeResumesAnOfflineAgyConversation(t *testing.T) {
 	rg := newResumedAgyRig(t, scaled(8*time.Second))
-	pid := rg.runAgy(t, rg.repo)
-	rg.paneRuns(t, pid)
+	// The only agy is the one in the pane that the wake opens.
+	old := processList
+	processList = func() []int { return nil }
+	t.Cleanup(func() { processList = old })
+	rg.paneRuns(t, rg.runAgy(t, rg.repo))
 	wake := func(autonomy bool) error {
 		return rg.n.d.wakeSession(context.Background(), rg.id, "", autonomy)
 	}
 	if err := wake(false); err == nil || !strings.Contains(err.Error(), "autonomy") {
 		t.Fatalf("wake without autonomy: %v", err)
 	}
-	if err := wake(true); err == nil || !strings.Contains(err.Error(), "already runs") {
-		t.Fatalf("wake of a conversation that agy already runs: %v", err)
-	}
-	// A record of an earlier run of that PID does not count.
-	if err := rg.n.d.st.saveAgyMain(agyMainRow{ConversationID: rg.native, PID: pid, ProcessStart: "an earlier run"}); err != nil {
-		t.Fatal(err)
-	}
-	// The only agy is now the one in the pane that the wake opens.
-	old := processList
-	processList = func() []int { return nil }
-	t.Cleanup(func() { processList = old })
+	requireNoHerdrCalls(t, rg.log)
 	if err := wake(true); err != nil {
 		t.Fatalf("wake: %v", err)
 	}
-	requireHerdrOpened(t, rg.log, "shop", "--conversation", rg.native)
+	// The registered session below proves which conversation the pane runs: the
+	// launch arguments are in a file that is gone after a minute.
+	requireHerdrOpened(t, rg.log, "shop")
 	if got := rg.n.d.SessionID("agy", rg.native); got != rg.id {
 		t.Fatalf("session ID after the wake = %q, want %q", got, rg.id)
 	}
 }
 
-// An agy opened with no conversation in its arguments, and the conversation
-// picked inside it, shows only in the daemon's record of its last hook. While
-// that process lives, "offline" is wrong: the wake brings the session back and
-// starts no second agy.
-func TestWakeBringsBackARecordedLiveAgyAndStartsNoSecondOne(t *testing.T) {
+// An agy opened with no conversation in its arguments shows only in the
+// daemon's record of its hooks. While that process lives, "offline" is wrong,
+// and a wake starts no second agy.
+func TestWakeStartsNoSecondAgyForARecordedLiveOne(t *testing.T) {
 	rg := newResumedAgyRig(t, scaled(8*time.Second))
 	pid := fakeInteractiveAgy(t, rg.repo, nil).Process.Pid
-	if err := rg.n.d.st.saveAgyMain(agyMainRow{ConversationID: rg.native, PID: pid, ProcessStart: agyProcessStart(pid),
-		WorkspacePaths: []string{rg.repo}, At: time.Now(), Event: "Stop", FullyIdle: true}); err != nil {
-		t.Fatal(err)
-	}
-	// Bounded, so a wake that starts an agy fails here and does not wait for it.
-	ctx, cancel := context.WithTimeout(context.Background(), scaled(20*time.Second))
-	defer cancel()
-	if err := rg.n.d.wakeSession(ctx, rg.id, "", true); err != nil {
+	rg.n.d.mu.Lock()
+	rg.n.d.agyEvents = map[string]antigravityEvent{rg.native: {ConversationID: rg.native, WorkspacePaths: []string{rg.repo},
+		Time: time.Now(), Started: true, PID: pid, ProcessStart: agyProcessStart(pid), Event: "Stop", FullyIdle: true}}
+	rg.n.d.mu.Unlock()
+	if err := rg.n.d.wakeSession(context.Background(), rg.id, "", true); err != nil {
 		t.Fatalf("wake: %v", err)
 	}
-	if calls, err := os.ReadFile(rg.log); err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	} else if strings.Contains(string(calls), "pane run") {
-		t.Fatalf("the wake started a second agy: %s", calls)
-	}
-	eventually(t, "the recorded session is online under its own ID", func() bool {
-		a, err := rg.n.d.agentView(ctx, rg.id)
-		return err == nil && a.Online && rg.n.d.SessionID("agy", rg.native) == rg.id
-	})
+	requireNoHerdrCalls(t, rg.log)
 }
