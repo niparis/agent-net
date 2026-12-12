@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +16,7 @@ import (
 
 func TestAntigravityHook(t *testing.T) {
 	testsock.Skip(t)
-	socket := filepath.Join(t.TempDir(), "socket")
+	socket := testsock.Path(t, "socket")
 	var out bytes.Buffer
 	start := time.Now()
 	runAntigravityHook([]string{"antigravity", "Stop"}, strings.NewReader(`{"conversationId":"one"}`), &out, socket)

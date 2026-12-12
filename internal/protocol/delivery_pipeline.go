@@ -185,6 +185,7 @@ const (
 	FieldIndependent  = "independent"   // set by agent-net, never by the reporter
 	FieldRun          = "run"           // the command run, or a CI run link
 	FieldTestedCommit = "tested_commit" // test: the commit the CI run tested (the train tip)
+	FieldFailingTest  = "failing_test"  // test fail: the suites that failed, separated by semicolons
 	FieldMergedCommit = "merged_commit" // merge: the merged commit on the target branch
 	FieldTag          = "tag"           // release: the tag
 	FieldTarget       = "target"        // deploy: where it was deployed

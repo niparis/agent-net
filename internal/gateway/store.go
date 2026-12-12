@@ -88,6 +88,10 @@ type Store struct {
 	// logf writes a structured log line; the gateway sets it. Never pass a
 	// message body to it.
 	logf func(event string, kv ...any)
+	// machineFacts are the live machine facts a test step task shows, read
+	// from the daemon's usage report. The gateway sets it; nil in a Store
+	// with no gateway.
+	machineFacts func(c protocol.Change, session string) string
 	// treeLog keeps the last tree.violation text per cause, so the minute
 	// self-check logs an unchanged cause once.
 	treeLog seenLog
@@ -150,6 +154,23 @@ var baselineSchema string
 var migrations = []string{
 	// 262: when the machine of an offline lead session found its folder gone.
 	`ALTER TABLE sessions ADD COLUMN folder_gone_at INTEGER NOT NULL DEFAULT 0`,
+	// 263: the suites that agent-net test-run finished, tied to a change.
+	`CREATE TABLE delivery_test_runs (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,
+ id TEXT NOT NULL UNIQUE,
+ change_id TEXT NOT NULL,
+ revision INTEGER NOT NULL,
+ session TEXT NOT NULL,
+ command TEXT NOT NULL,
+ cwd TEXT NOT NULL DEFAULT '',
+ head_commit TEXT NOT NULL DEFAULT '',
+ exit_code INTEGER NOT NULL,
+ duration_ms INTEGER NOT NULL,
+ started_at INTEGER NOT NULL,
+ at INTEGER NOT NULL
+);
+CREATE INDEX delivery_test_runs_change ON delivery_test_runs(change_id, revision, seq);
+CREATE INDEX delivery_test_runs_head ON delivery_test_runs(head_commit, exit_code)`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The

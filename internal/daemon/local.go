@@ -1252,7 +1252,7 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 	if client == "cli" && !readOnly[method] && !strings.HasPrefix(method, "mcp_") &&
 		method != "project_add" && method != "project_remove" &&
 		method != protocol.OpSend && method != protocol.OpWorkerStart && method != protocol.OpWorkerStop &&
-		method != protocol.OpWorkerDefect && method != protocol.OpTestSlot &&
+		method != protocol.OpWorkerDefect && method != protocol.OpTestSlot && method != protocol.OpTestRun &&
 		method != protocol.OpWorkerProfiles && method != protocol.OpWorkerProfileAdd && method != protocol.OpWorkerProfileRemove {
 		return nil, fmt.Errorf("method %q is not available to cli clients", method)
 	}
@@ -1267,6 +1267,16 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 			return nil, errors.New("bad test_slot params")
 		}
 		return d.acquireTestSlot(lc, p.Cwd), nil
+
+	case protocol.OpTestRun:
+		if client != "cli" {
+			return nil, errors.New("test runs are recorded for command-line clients")
+		}
+		var p protocol.TestRun
+		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &p) != nil {
+			return nil, errors.New("bad test_run params")
+		}
+		return nil, d.recordTestRun(ctx, lc, p)
 
 	case "info":
 		return protocol.OperatorInfo{Connected: d.Connected(), NodeID: d.cfg.NodeID, Hostname: d.hostName(),

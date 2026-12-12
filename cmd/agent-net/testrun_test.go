@@ -68,6 +68,15 @@ func TestHelperPrintEnvironment(t *testing.T) {
 	}
 }
 
+func TestTestRunRecordCarriesWhatRan(t *testing.T) {
+	started := time.Unix(1000, 0)
+	rec := testRunRecord([]string{"suite-one", "--check", "two words"}, "/work", 3, started, 1500*time.Millisecond)
+	if rec.Command != "suite-one --check two words" || rec.Cwd != "/work" || rec.ExitCode != 3 ||
+		rec.DurationMS != 1500 || rec.StartedAt != 1000 {
+		t.Fatalf("record = %+v", rec)
+	}
+}
+
 // The suite's core count is a printed fact, not a variable agent-net injects.
 func TestTestRunPrintsTheCoreBudget(t *testing.T) {
 	sock := filepath.Join(t.TempDir(), "daemon.sock")

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"time"
 
@@ -83,9 +84,14 @@ func cmdTestRun(ctx context.Context, args []string) error {
 		wait = 90 * time.Minute
 	}
 	fmt.Fprintf(os.Stderr, "test-run: you may use %d cores on %s, timeout %s\n", slot.Parallel, slot.Hostname, wait)
+	started := time.Now()
 	code, err := runTestCommand(ctx, argv, wait, os.Stdout, os.Stderr)
 	if err != nil {
 		return fmt.Errorf("cannot run %s: %w", argv[0], err)
+	}
+	record := testRunRecord(argv, cwd, code, started, time.Since(started))
+	if _, err := cl.Call(ctx, protocol.OpTestRun, record); err != nil {
+		fmt.Fprintf(os.Stderr, "test-run: the run was not recorded: %v\n", err)
 	}
 	if code == testRunTimeoutExit {
 		fmt.Fprintf(os.Stderr, "test-run: killed the process group after %s\n", wait)
@@ -94,6 +100,12 @@ func cmdTestRun(ctx context.Context, args []string) error {
 		return exitCodeError{code: code}
 	}
 	return nil
+}
+
+// testRunRecord is what test-run sends to the daemon after a suite ends.
+func testRunRecord(argv []string, cwd string, code int, started time.Time, elapsed time.Duration) protocol.TestRun {
+	return protocol.TestRun{Command: strings.Join(argv, " "), Cwd: cwd, ExitCode: code,
+		DurationMS: elapsed.Milliseconds(), StartedAt: started.Unix()}
 }
 
 // runTestCommand runs argv in its own process group, with the caller's
