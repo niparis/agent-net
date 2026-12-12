@@ -73,6 +73,48 @@ func TestQuestionBoxQuestionTextIsNotTheOwnersWords(t *testing.T) {
 	}
 }
 
+// An option's label is the agent's text. Picking it counts for the whole label
+// only, never for words inside it.
+func TestQuestionBoxPickedLabelCountsOnlyWhole(t *testing.T) {
+	r := newQueuedRig(t)
+	r.claudeSession("c1", "s_c1")
+	r.asked(t, "c1", "toolu_1", askedOptions(false, "No, do not delete the branch", "Yes, delete the branch"))
+	r.answered(t, "c1", "toolu_1", map[string]any{"answers": map[string]any{deleteQuestion: "No, do not delete the branch"}})
+	refuseOwnerWords(t, r.d, "s_other", "delete the branch")
+	wantRigWords(t, r, "no, do not  delete the branch")
+}
+
+// With several picks, the answer is one comma-separated line. Each label in it
+// counts whole only, and what he typed himself still counts in part.
+func TestQuestionBoxSeveralPickedLabelsCountOnlyWhole(t *testing.T) {
+	r := newQueuedRig(t)
+	r.claudeSession("c1", "s_c1")
+	r.asked(t, "c1", "toolu_1", askedOptions(true, "Yes, delete the branch", "Prune the remote", "Drop the tag"))
+	r.answered(t, "c1", "toolu_1", map[string]any{"answers": map[string]any{deleteQuestion: "Yes, delete the branch, Prune the remote, after the release ships"}})
+	for _, quote := range []string{"delete the branch", "the branch, Prune"} {
+		refuseOwnerWords(t, r.d, "s_other", quote)
+	}
+	for _, quote := range []string{"Yes, delete the branch", "Prune the remote", "the release ships"} {
+		wantRigWords(t, r, quote)
+	}
+}
+
+// askedOptions is the tool input of a box with these option labels.
+func askedOptions(multi bool, labels ...string) map[string]any {
+	options := []any{}
+	for _, label := range labels {
+		options = append(options, map[string]any{"label": label})
+	}
+	return map[string]any{"questions": []any{map[string]any{"question": deleteQuestion, "header": "Cleanup", "multiSelect": multi, "options": options}}}
+}
+
+func wantRigWords(t *testing.T, r *queuedRig, quote string) {
+	t.Helper()
+	if src, ok, err := r.d.checkOwnerWords(t.Context(), "s_other", quote); err != nil || !ok || src.session != "s_c1" {
+		t.Fatalf("%q does not count: %+v %v %v", quote, src, ok, err)
+	}
+}
+
 // Only a box a person answered gives words.
 func TestQuestionBoxWithoutAPersonGivesNoWords(t *testing.T) {
 	r := newQueuedRig(t)

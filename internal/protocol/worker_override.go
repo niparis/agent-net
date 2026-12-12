@@ -95,6 +95,17 @@ func OwnerWordsMatch(quote string, prompts []string) bool {
 	return false
 }
 
+// OwnerRecordMatch is the one check of a quote against one kept record of the
+// owner's words. An exact record is the label of an option he picked: the agent
+// wrote it, so only the whole label counts, or "do not delete it" would hold
+// "delete it". Any other record is his own text, and a part of it counts.
+func OwnerRecordMatch(quote, text string, exact bool) bool {
+	if !exact {
+		return OwnerWordsMatch(quote, []string{text})
+	}
+	return OwnerWordsQuoteFits(quote) && NormalizeOwnerWords(quote) == NormalizeOwnerWords(text)
+}
+
 // DifficultyLevels is the tier order, weakest first.
 var DifficultyLevels = []string{"trivial", "simple", "normal", "hard", "very_complex"}
 

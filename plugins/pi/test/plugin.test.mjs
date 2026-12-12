@@ -164,25 +164,16 @@ function pushText(params) {
   conn.write(JSON.stringify({ method: "session_text", params }) + "\n");
 }
 
-await test("only what a person types in Pi is sent as the owner's words", async () => {
+await test("only interactive input counts as owner use", async () => {
   const p = makePi();
   extension(p.api);
   await p.fire("session_start", { type: "session_start", reason: "startup" }, sessionCtx());
   await until("Pi connection", () => hellos.length > 0);
-  const sent = () => requests.filter((r) => r.method === "owner_prompt").map((r) => r.params.text);
-  const before = sent().length;
-  const input = (source, text, ctx = sessionCtx()) => p.fire("input", { type: "input", source, text }, ctx);
-  await input("extension", "from an extension");
-  await input("rpc", "from a program");
-  // Pi says "interactive" for the prompt of a print run too: a program wrote it.
-  await input("interactive", "from a print run", sessionCtx({ mode: "print" }));
-  process.env.AGENT_NET_WORKER = "w_pi";
-  await input("interactive", "from a worker");
-  delete process.env.AGENT_NET_WORKER;
-  await input("interactive", "merge it tonight");
-  await until("interactive owner prompt", () => sent().length > before);
-  const got = sent().slice(before);
-  if (JSON.stringify(got) !== JSON.stringify(["merge it tonight"])) throw new Error("sent " + JSON.stringify(got));
+  const before = requests.filter((r) => r.method === "owner_prompt").length;
+  for (const source of ["extension", "rpc", "interactive"]) await p.fire("input", { type: "input", source, text: "hello" });
+  await until("interactive owner prompt", () => requests.filter((r) => r.method === "owner_prompt").length > before);
+  const after = requests.filter((r) => r.method === "owner_prompt").length;
+  if (after !== before + 1) throw new Error(`expected one interactive use, got ${after - before}`);
   await p.fire("session_shutdown", { type: "session_shutdown" });
 });
 

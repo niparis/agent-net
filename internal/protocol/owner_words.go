@@ -59,11 +59,12 @@ type OwnerWordsCheck struct {
 }
 
 // OwnerWordsKeep is FrameOwnerWordsKeep. At is the time he typed it, in Unix
-// nanoseconds.
+// nanoseconds. Exact marks a text a quote must match whole (OwnerRecordMatch).
 type OwnerWordsKeep struct {
 	Session string `json:"session_id"`
 	Text    string `json:"text"`
 	At      int64  `json:"at"`
+	Exact   bool   `json:"exact,omitempty"`
 }
 
 // OwnerWordsFind is FrameOwnerWordsFind. Caller is the session that asks; the
@@ -75,7 +76,7 @@ type OwnerWordsFind struct {
 
 // OwnerWordsFound is the answer to FrameOwnerWordsFind: the session of the
 // latest prompt that holds the quote and when he typed it, in Unix nanoseconds.
-// For OwnerWordsSourceMessage the session is the caller the owner sent it to.
+// For OwnerWordsSourceMessage the session is the one the owner sent it to.
 type OwnerWordsFound struct {
 	Found   bool   `json:"found"`
 	Session string `json:"session_id,omitempty"`

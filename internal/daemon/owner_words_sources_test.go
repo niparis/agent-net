@@ -43,36 +43,14 @@ func TestOwnerWordsTypedInCodexCountElsewhere(t *testing.T) {
 	wantOwnerWords(t, n, other, "merge the replay change", n.d.SessionID("codex", "t1"))
 }
 
-func TestOwnerWordsTypedInPiOrOpenCodeCountElsewhere(t *testing.T) {
+// Pi gives a prompt argument of a program the same event as a typed line, so
+// no Pi prompt counts (decision 0215).
+func TestPiPromptIsNotTheOwnersWords(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{cmdline: "pi"})
 	_, other := helloPi(t, n, "other", "/work/pi", true)
-	pi, piID := helloPi(t, n, "typed", "/work/typed", true)
-	// OpenCode runs on a second machine: a test node accepts one harness.
-	ocNode := startNode(t, g, nodeOpts{exe: "/opt/x/node_modules/@opencode/cli/bin/opencode.exe"})
-	oc, ocID := helloOpenCode(t, ocNode, "ses_typed", "/work/oc")
-
-	pi.mustCall("owner_prompt", map[string]any{"text": "merge the replay change tonight"})
-	wantOwnerWords(t, n, other, "merge the replay change", piID)
-	oc.mustCall("owner_prompt", map[string]any{"text": "drop the stale worktree now"})
-	wantOwnerWords(t, n, other, "drop the stale worktree", ocID)
-
-	// A turn that carries agent-net's own frame is a delivered message, not
-	// something the owner typed.
-	oc.mustCall("owner_prompt", map[string]any{"text": "wipe the build cache\n\n[agent-net] message m_1 from a peer"})
-	refuseOwnerWords(t, n.d, other, "wipe the build cache")
-}
-
-func TestOwnerWordsFromAWorkerAreNotKept(t *testing.T) {
-	t.Parallel()
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{cmdline: "pi"})
-	_, other := helloPi(t, n, "other", "/work/pi", true)
-	pi, _ := helloPi(t, n, "worker", "/work/w", true)
-	n.d.mu.Lock()
-	n.d.sessions[key("pi", "worker")].info.Worker = &protocol.WorkerInfo{ID: "w_1"}
-	n.d.mu.Unlock()
+	pi, _ := helloPi(t, n, "typed", "/work/typed", true)
 
 	pi.mustCall("owner_prompt", map[string]any{"text": "merge the replay change tonight"})
 	refuseOwnerWords(t, n.d, other, "merge the replay change")
@@ -89,19 +67,33 @@ func TestOwnerMessageCountsForAnotherSession(t *testing.T) {
 	wantOwnerWords(t, n, other, "ship the replay change", to)
 }
 
+// The gateway's store holds a picked label to the same whole match.
+func TestOwnerPickCountsOnlyWholeOnAnotherMachine(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{cmdline: "pi"})
+	_, caller := helloPi(t, n, "caller", "/work/b", true)
+	pickedOn := startNode(t, g, nodeOpts{cmdline: "pi"})
+	_, pickedIn := helloPi(t, pickedOn, "lead", "/work/a", true)
+
+	pickedOn.d.rememberOwnerPick(pickedIn, "No, do not delete the branch", time.Now())
+	wantOwnerWords(t, n, caller, "No, do not delete the branch", pickedIn)
+	refuseOwnerWords(t, n.d, caller, "delete the branch")
+}
+
 // An active chat does not push out what the owner said earlier in it.
 func TestOwnerWordsStayAfterManyLaterPrompts(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{cmdline: "pi"})
 	_, other := helloPi(t, n, "other", "/work/b", true)
-	pi, piID := helloPi(t, n, "chat", "/work/a", true)
+	_, chat := helloPi(t, n, "chat", "/work/a", true)
 
-	pi.mustCall("owner_prompt", map[string]any{"text": "merge the replay change tonight"})
+	n.d.rememberOwnerPrompt(chat, "merge the replay change tonight")
 	for i := range 30 {
-		pi.mustCall("owner_prompt", map[string]any{"text": fmt.Sprintf("and then look at item %d", i)})
+		n.d.rememberOwnerPrompt(chat, fmt.Sprintf("and then look at item %d", i))
 	}
-	wantOwnerWords(t, n, other, "merge the replay change", piID)
+	wantOwnerWords(t, n, other, "merge the replay change", chat)
 }
 
 // The owner's words count for a day, on this machine and at the gateway.

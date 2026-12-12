@@ -1446,35 +1446,14 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		return nil, nil
 
 	case "owner_prompt":
-		var harness string
-		var worker bool
-		if ls != nil && ls.conn == lc {
-			info := d.infoOf(ls)
-			harness, worker = info.Harness, info.Worker != nil
-		}
-		if harness != "pi" && harness != "opencode" {
-			return nil, errors.New("only a bound Pi or OpenCode plugin reports owner input")
+		if ls == nil || ls.conn != lc || d.infoOf(ls).Harness != "pi" {
+			return nil, errors.New("only a bound Pi plugin reports owner input")
 		}
 		sid := d.currentSessionID(ls)
-		if sid == "" || worker {
+		if sid == "" {
 			return nil, nil
 		}
-		var p struct {
-			Text string `json:"text"`
-		}
-		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
-			return nil, errors.New("bad owner_prompt")
-		}
-		if !isHumanClaudePrompt(p.Text) || strings.Contains(p.Text, "[agent-net]") {
-			// An older Pi plugin sends no text: the use still counts. OpenCode
-			// reports from a hook that every prompt passes, so a framed one
-			// there is a delivered message, not the owner.
-			if harness == "opencode" {
-				return nil, nil
-			}
-			p.Text = ""
-		}
-		d.ownerTyped(ctx, ls, sid, p.Text)
+		d.ownerTyped(ctx, ls, sid, "")
 		return nil, nil
 
 	case "harness_activity":

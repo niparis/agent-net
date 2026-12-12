@@ -21,8 +21,9 @@ type ownerWords struct {
 }
 
 type ownerWordsEntry struct {
-	at   int64
-	text string
+	at    int64
+	text  string
+	exact bool
 }
 
 // dropExpired removes the entries older than since. Callers hold mu.
@@ -45,8 +46,9 @@ func (o *ownerWords) dropExpired(since int64) {
 // KeepOwnerWords keeps a prompt the owner typed in a session. The machine has
 // already removed pasted blocks and the turns a harness injects; an injected
 // turn that still reaches here is dropped. Words older than the window are
-// not kept, and keeping new ones drops the expired entries.
-func (s *Store) KeepOwnerWords(session, text string, at time.Time) error {
+// not kept, and keeping new ones drops the expired entries. exact is as in
+// protocol.OwnerWordsKeep.
+func (s *Store) KeepOwnerWords(session, text string, at time.Time, exact bool) error {
 	text = strings.TrimSpace(text)
 	if session == "" || text == "" || protocol.InjectedClaudePrompt(text) {
 		return nil
@@ -73,12 +75,12 @@ func (s *Store) KeepOwnerWords(session, text string, at time.Time) error {
 	// A machine sends its words again when it reconnects: a prompt is kept
 	// once, at its latest time.
 	for i, e := range list {
-		if e.text == text {
+		if e.text == text && e.exact == exact {
 			list[i].at = max(e.at, at.UnixNano())
 			return nil
 		}
 	}
-	list = append(list, ownerWordsEntry{at: at.UnixNano(), text: text})
+	list = append(list, ownerWordsEntry{at: at.UnixNano(), text: text, exact: exact})
 	if len(list) > protocol.MaxOwnerWordsPerSession {
 		list = append([]ownerWordsEntry(nil), list[len(list)-protocol.MaxOwnerWordsPerSession:]...)
 	}
@@ -113,7 +115,7 @@ func (s *Store) findKeptOwnerWords(quote string, since int64) protocol.OwnerWord
 	var best protocol.OwnerWordsFound
 	for session, list := range o.by {
 		for _, e := range list {
-			if e.at > best.At && protocol.OwnerWordsMatch(quote, []string{e.text}) {
+			if e.at > best.At && protocol.OwnerRecordMatch(quote, e.text, e.exact) {
 				best = protocol.OwnerWordsFound{Found: true, Session: session, At: e.at}
 			}
 		}

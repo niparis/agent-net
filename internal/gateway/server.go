@@ -2512,7 +2512,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if !ok || a.NodeID != nc.id {
 			return nil, reject("session does not belong to this node")
 		}
-		return map[string]bool{"ok": true}, st.KeepOwnerWords(p.Session, p.Text, time.Unix(0, p.At))
+		return map[string]bool{"ok": true}, st.KeepOwnerWords(p.Session, p.Text, time.Unix(0, p.At), p.Exact)
 
 	case protocol.FrameOwnerWordsFind:
 		var p protocol.OwnerWordsFind

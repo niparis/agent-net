@@ -189,7 +189,11 @@ func (d *Daemon) sweepQueuedOwnerPrompts(session string) (fresh []queuedLine, pr
 	d.ownerPrompts.sweepMu.Unlock()
 	d.rebuildTypedPrompts(session, native, typed)
 	for _, a := range answers {
-		d.rememberOwnerPromptAt(session, a.text, a.at)
+		if a.exact {
+			d.rememberOwnerPick(session, a.text, a.at)
+		} else {
+			d.rememberOwnerPromptAt(session, a.text, a.at)
+		}
 	}
 	for _, q := range fresh {
 		if q.owner {

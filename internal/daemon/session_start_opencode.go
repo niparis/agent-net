@@ -288,7 +288,7 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 				return
 			}
 			api := openCodeWorkerAPI(cctx, service.URL, service.Password)
-			_, status, err := api(opencodeapi.Prompt.Method(), promptPath, openCodePrompt(message), "x-opencode-directory", directory)
+			_, status, err := api(opencodeapi.Prompt.Method(), promptPath, map[string]string{"text": message, "delivery": "queue"}, "x-opencode-directory", directory)
 			if err != nil {
 				startErr = errors.New("could not send the first message to OpenCode")
 			} else if status < 200 || status >= 300 {

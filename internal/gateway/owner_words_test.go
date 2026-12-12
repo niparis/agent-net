@@ -15,10 +15,10 @@ func TestOwnerWordsFoundInAnySessionWithinTheWindow(t *testing.T) {
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	typed := c.now().Add(-time.Hour)
-	if err := s.KeepOwnerWords(a, "fix the login page", typed); err != nil {
+	if err := s.KeepOwnerWords(a, "fix the login page", typed, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.KeepOwnerWords(b, "Start a  Codex\nworker on M2Max for uadd3", typed); err != nil {
+	if err := s.KeepOwnerWords(b, "Start a  Codex\nworker on M2Max for uadd3", typed, false); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.FindOwnerWords("codex worker on m2max")
@@ -54,7 +54,7 @@ func TestOwnerWordsFoundInAnySessionWithinTheWindow(t *testing.T) {
 		t.Fatalf("%d sessions still hold expired words", kept)
 	}
 	// Words that were already older than the window are not kept at all.
-	if err := s.KeepOwnerWords(a, "use a codex worker for this", c.now().Add(-25*time.Hour)); err != nil {
+	if err := s.KeepOwnerWords(a, "use a codex worker for this", c.now().Add(-25*time.Hour), false); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.FindOwnerWords("use a codex worker"); got.Found {
@@ -127,7 +127,7 @@ func TestOwnerWordsDropInjectedTurns(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)
 	a, _ := twoSessions(t, s)
-	if err := s.KeepOwnerWords(a, "<task-notification>use a codex worker for this</task-notification>", c.now()); err != nil {
+	if err := s.KeepOwnerWords(a, "<task-notification>use a codex worker for this</task-notification>", c.now(), false); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.FindOwnerWords("use a codex worker"); got.Found {
@@ -142,11 +142,11 @@ func TestOwnerWordsKeptAgainAreKeptOnce(t *testing.T) {
 	s, c := newTestStore(t)
 	a, _ := twoSessions(t, s)
 	typed := c.now().Add(-time.Hour)
-	if err := s.KeepOwnerWords(a, "i want to try running it on m2max", typed); err != nil {
+	if err := s.KeepOwnerWords(a, "i want to try running it on m2max", typed, false); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < protocol.MaxOwnerWordsPerSession; i++ {
-		if err := s.KeepOwnerWords(a, "fix the login page", typed.Add(time.Duration(i)*time.Second)); err != nil {
+		if err := s.KeepOwnerWords(a, "fix the login page", typed.Add(time.Duration(i)*time.Second), false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -163,11 +163,11 @@ func TestOwnerWordsStayAfterManyLaterPrompts(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)
 	a, _ := twoSessions(t, s)
-	if err := s.KeepOwnerWords(a, "merge the replay change tonight", c.now()); err != nil {
+	if err := s.KeepOwnerWords(a, "merge the replay change tonight", c.now(), false); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 30 {
-		if err := s.KeepOwnerWords(a, fmt.Sprintf("and then look at item %d", i), c.now()); err != nil {
+		if err := s.KeepOwnerWords(a, fmt.Sprintf("and then look at item %d", i), c.now(), false); err != nil {
 			t.Fatal(err)
 		}
 	}

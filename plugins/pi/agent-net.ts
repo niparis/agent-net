@@ -193,13 +193,6 @@ function modeOf(piMode: string | undefined): "foreground" | "background" | undef
   return undefined;
 }
 
-// A longer line would break the daemon socket. The daemon cuts the words, after
-// it removed pasted blocks, so nothing is cut here: longer text is not sent.
-const MAX_OWNER_TEXT = 512 * 1024;
-function ownerText(text: unknown): string {
-  return typeof text === "string" && text.length <= MAX_OWNER_TEXT ? text : "";
-}
-
 /** The model as "provider/id", or undefined when there is none. */
 function modelName(m: { provider?: string; id?: string } | undefined): string | undefined {
   if (!m?.id) return undefined;
@@ -506,11 +499,8 @@ export default function (pi: ExtensionAPI) {
   }
 
   // Interactive input is the terminal user; RPC and extension input may be injected.
-  // Pi says "interactive" for the prompt of a print or JSON run too, which a
-  // program wrote, and a worker's input is its brief.
-  pi.on("input", async (event, ctx) => {
-    if (event.source !== "interactive" || modeOf(ctx?.mode) === "background" || isWorker()) return;
-    void request("owner_prompt", { text: ownerText(event.text) }).catch(() => {});
+  pi.on("input", async (event) => {
+    if (event.source === "interactive") void request("owner_prompt", {}).catch(() => {});
   });
 
   pi.on("message_start", async (event) => {
