@@ -190,6 +190,12 @@ func run(ctx context.Context, argv []string, stderr io.Writer) int {
 		err = cmdScores(ctx, args)
 	case "playbook":
 		err = cmdPlaybook(ctx, args)
+	case "hint": // hidden no-op: setup.RemoveHintHook takes the old hook out
+		// Old Claude settings still run `agent-net hint` on Bash. It stays
+		// only until no machine has the old hook. A home-manager settings
+		// file that links into the read-only /nix/store cannot be rewritten
+		// until the owner rebuilds, so the hook must not exit 2.
+		_, _ = io.Copy(io.Discard, os.Stdin)
 	case "policy-hook": // hidden: the Claude Code charter hook (decision 0014)
 		err = cmdPolicyHook(ctx, args)
 	case "needs-hook": // hidden: the Claude Code "needs you" hook (decision 0016)
