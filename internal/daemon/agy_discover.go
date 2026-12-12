@@ -434,6 +434,6 @@ func (d *Daemon) agyTakesOver(e antigravityEvent, pid int, paths []string) bool 
 		paths = e.WorkspacePaths
 	}
 	root := agyAncestor(pid)
-	return root != 0 && !agyHeadless(processArgs(root)) && agyWorkspace(root, paths) != "" &&
+	return root != 0 && !agyHeadless(processArgs(root)) && !agyRefusesFolder(root, paths) &&
 		d.workerForPeer(root) == nil && !d.agyWorkerConversation(e.ConversationID)
 }

@@ -34,7 +34,7 @@ func testAgyProcesses() []int {
 }
 
 // awayFor runs one pass while the folder of dir's processes reads as another
-// one, as a folder read that fails on a busy machine does.
+// one, so the pass skips them though they still run.
 func awayFor(t *testing.T, dir string, pass func()) {
 	t.Helper()
 	if err := os.Rename(dir, dir+".away"); err != nil {
@@ -264,6 +264,21 @@ func TestAgyTwoProcessesOnOneConversation(t *testing.T) {
 		v := view()
 		return v.Online && v.PID == first && v.Warning == ""
 	})
+}
+
+// The owner opens a conversation in a second agy whose folder read fails. A
+// failed read refuses nothing, so its hook still takes the conversation over.
+func TestAgySecondProcessTakesOverWhenItsFolderReadFails(t *testing.T) {
+	d, _ := newOfflineDaemon(t)
+	cwd := agySubdir(t)
+	first := fakeInteractiveAgy(t, cwd, nil)
+	second := fakeInteractiveAgy(t, cwd, nil)
+	sendAgyHook(t, d, first.Process.Pid, cwd, "SessionStart")
+	setAgyFolderRead(t, func(int) string { return "" })
+	sendAgyHook(t, d, second.Process.Pid, cwd, "Stop")
+	if pid := agyEventPID(d, "main"); pid != second.Process.Pid {
+		t.Fatalf("recorded process %d, want the second one %d", pid, second.Process.Pid)
+	}
 }
 
 // The discovery pass can see a resumed agy before the resume does. The resume
