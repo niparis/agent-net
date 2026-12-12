@@ -146,9 +146,22 @@ func startRecordedFakeAgy(t *testing.T) (n *node, a *agyAdapter, pid int, cwd st
 // the test ends.
 func setAgyFolderRead(t *testing.T, read func(pid int) string) {
 	t.Helper()
-	old := agyFolderRead
-	agyFolderRead = read
-	t.Cleanup(func() { agyFolderRead = old })
+	agyFolderSeam.Store(&read)
+	t.Cleanup(func() { agyFolderSeam.Store(nil) })
+}
+
+// setAgyProcess makes the process list show only pid, with the command line args.
+func setAgyProcess(t *testing.T, pid int, args ...string) {
+	t.Helper()
+	oldList, oldArgs := processList, processArgs
+	processList = func() []int { return []int{pid} }
+	processArgs = func(p int) []string {
+		if p == pid {
+			return args
+		}
+		return nil
+	}
+	t.Cleanup(func() { processList, processArgs = oldList, oldArgs })
 }
 
 // A live agy stays discovered when its folder read fails. lsof can take longer

@@ -576,10 +576,12 @@ func (d *Daemon) agyInPane(pane herdrOpenedPane, native string) int {
 
 // agyByConversation is the agy process of this machine that runs
 // --conversation native in dir, or 0. It is the way to a resumed agy whose pane
-// herdr does not show.
+// herdr does not show. Its command line names the conversation. A folder read
+// that fails refuses no process, so only a read that places the agy elsewhere
+// does.
 func agyByConversation(native, dir string) int {
 	for _, pid := range processList() {
-		if agyProcess(pid) && agyArgsConversation(processArgs(pid), native) && agyWorkspace(pid, []string{dir}) != "" {
+		if agyProcess(pid) && agyArgsConversation(processArgs(pid), native) && !agyRefusesFolder(pid, []string{dir}) {
 			return pid
 		}
 	}

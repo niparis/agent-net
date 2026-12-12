@@ -128,3 +128,40 @@ func TestSessionStopFindByFolderNeedsOneCandidate(t *testing.T) {
 	}
 	eventually(t, "first ended", func() bool { _, live := procToken(a); return !live })
 }
+
+// The stop finder fits an agy to the session's folder by a read that works. An
+// agy that a working read places elsewhere is not the session's process, even
+// when it is the registered one.
+func TestSessionStopFolderRefusesRegisteredAgyRunningElsewhere(t *testing.T) {
+	cwd := t.TempDir()
+	pid := fakeInteractiveAgy(t, cwd, nil).Process.Pid
+	setAgyFolderRead(t, func(int) string { return "/elsewhere" })
+	info := protocol.SessionInfo{Harness: "agy", Cwd: cwd, PID: pid}
+	if m := sessionProcessMatch(info, pid); m != 0 {
+		t.Fatalf("match = %d, want 0 for an agy that a working read places elsewhere", m)
+	}
+}
+
+// The stop finder fits an agy to the session's folder. When the folder read
+// fails, the registered agy keeps the session's folder, as discovery does.
+func TestSessionStopFolderKeepsRegisteredAgyWhoseFolderReadFails(t *testing.T) {
+	cwd := t.TempDir()
+	pid := fakeInteractiveAgy(t, cwd, nil).Process.Pid
+	setAgyFolderRead(t, func(int) string { return "" })
+	info := protocol.SessionInfo{Harness: "agy", Cwd: cwd, PID: pid}
+	if m := sessionProcessMatch(info, pid); m != 1 {
+		t.Fatalf("match = %d, want 1 for the registered agy", m)
+	}
+}
+
+// An agy that is not the session's registered process has no folder to fit
+// when its read fails, so the stop finder does not take it.
+func TestSessionStopFolderRefusesUnregisteredAgyWhoseFolderReadFails(t *testing.T) {
+	cwd := t.TempDir()
+	pid := fakeInteractiveAgy(t, cwd, nil).Process.Pid
+	setAgyFolderRead(t, func(int) string { return "" })
+	info := protocol.SessionInfo{Harness: "agy", Cwd: cwd}
+	if m := sessionProcessMatch(info, pid); m != 0 {
+		t.Fatalf("match = %d, want 0 for an agy that is not registered", m)
+	}
+}

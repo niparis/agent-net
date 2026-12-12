@@ -227,11 +227,19 @@ func agyAncestor(pid int) int {
 	return 0
 }
 
+// agyFolderSeam replaces the folder read for tests. It is atomic because the
+// adapter's goroutine reads the folder while a test swaps the seam.
+var agyFolderSeam atomic.Pointer[func(pid int) string]
+
 // agyFolderRead reads the folder an agy process runs in. On a Mac that is lsof,
 // which can take longer than its limit under load, so an empty read means the
-// folder is unknown, not that the process runs nowhere. A test replaces it to
-// make a read fail.
-var agyFolderRead = agyProcessCwd
+// folder is unknown, not that the process runs nowhere.
+func agyFolderRead(pid int) string {
+	if read := agyFolderSeam.Load(); read != nil {
+		return (*read)(pid)
+	}
+	return agyProcessCwd(pid)
+}
 
 // agyEventFolder is the folder a recorded agy process runs in, or why it has
 // none. A read that works must be one of the hook's workspace paths. A read that
@@ -296,11 +304,6 @@ func agyInWorkspaces(read string, paths []string) string {
 		}
 	}
 	return ""
-}
-
-// agyWorkspace is the folder of pid when it is one of paths, or "".
-func agyWorkspace(pid int, paths []string) string {
-	return agyInWorkspaces(agyFolderRead(pid), paths)
 }
 
 // agyRefusesFolder says whether a process runs in a folder that none of paths
