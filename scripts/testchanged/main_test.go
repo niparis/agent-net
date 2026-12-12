@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/niparis/agent-net/internal/testpty"
 	"github.com/niparis/agent-net/internal/testsock"
 )
 
@@ -187,5 +188,14 @@ func TestProbeUnixSocketWorksWhenAllowed(t *testing.T) {
 	testsock.Skip(t)
 	if err := probeUnixSocket(); err != nil {
 		t.Fatalf("probeUnixSocket() = %v, want nil", err)
+	}
+}
+
+// The pty probe must say "works" on a machine that allows openpty. In a
+// sandbox that refuses it, the script handles that case, so skip the probe.
+func TestProbePTYWorksWhenAllowed(t *testing.T) {
+	testpty.Skip(t)
+	if err := probePTY(); err != nil {
+		t.Fatalf("probePTY() = %v, want nil", err)
 	}
 }

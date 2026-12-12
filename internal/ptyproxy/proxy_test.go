@@ -16,6 +16,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 	"github.com/creack/pty"
+	"github.com/niparis/agent-net/internal/testpty"
 )
 
 func TestProxy(t *testing.T) {
@@ -582,9 +583,10 @@ type barRun struct {
 // terminal of the person running the tests.
 func startBarProxy(t *testing.T, rows, cols int, name, mode string) *barRun {
 	t.Helper()
+	testpty.Skip(t)
 	master, tty, err := pty.Open()
 	if err != nil {
-		t.Skipf("no pty: %v", err)
+		t.Fatal(err)
 	}
 	if err := pty.Setsize(master, &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)}); err != nil {
 		t.Fatal(err)

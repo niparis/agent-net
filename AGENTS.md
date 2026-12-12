@@ -19,6 +19,7 @@ scripts/test-changed.sh
 - **Entering or opening sessions** changed (`internal/daemon/enter.go`, `herdr*.go`, the TUI's enter path): keep [decision 0046](docs/decisions/0046-open-sessions-in-herdr.md), never fall back to `ssh` while a local herdr exists, and run `internal/daemon/enter_herdr_test.go`.
 - `install.sh` changed: `sh -n install.sh`.
 - If the sandbox blocks unix sockets, socket tests skip themselves and CI runs them. A new test helper that opens a unix socket calls `testsock.Skip(t)`.
+- If the sandbox refuses openpty, pty tests skip themselves and CI runs them. A test that opens a pty calls `testpty.Skip(t)`.
 
 ## Rules
 

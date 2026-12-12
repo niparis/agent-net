@@ -63,6 +63,13 @@
 # sandbox nothing changes. TEST_CHANGED_UNIX_SOCKETS=ok|blocked replaces the
 # probe, for scripts/test-changed-test.sh.
 #
+# Openpty: a sandbox can refuse to open a pty, and then every terminal test
+# fails with "operation not permitted". The script probes once, and when
+# openpty is refused it sets AGENT_NET_NO_PTY=1 so those tests skip themselves
+# (internal/testpty), and its summary counts them. The merge queue's CI runs
+# them. Outside such a sandbox nothing changes. TEST_CHANGED_PTY=ok|blocked
+# replaces the probe, for scripts/test-changed-test.sh.
+#
 # On macOS the run sets TMPDIR to /private/tmp when the caller set none or a long
 # one (macos_tmp in scripts/gotmpdir.sh). The default /var/folders path makes a
 # unix socket path longer than the 104-byte limit.
@@ -247,6 +254,23 @@ case $unix_sockets in
 esac
 if [ "$unix_sockets" = blocked ]; then
   printf 'unix sockets are blocked in this sandbox: tests that need them skip themselves; the merge queue CI runs them (decision 0164)\n'
+fi
+
+# One probe tells whether this sandbox refuses openpty. The tests that need a
+# pty call testpty.Skip, which skips only when AGENT_NET_NO_PTY is 1.
+openpty=${TEST_CHANGED_PTY:-}
+case $openpty in
+  ok|blocked) ;;
+  *)
+    if "$helper" pty >/dev/null 2>&1; then
+      openpty=ok
+    else
+      openpty=blocked
+    fi
+    ;;
+esac
+if [ "$openpty" = blocked ]; then
+  printf 'openpty is refused in this sandbox: tests that need a pty skip themselves; the merge queue CI runs them (decision 0164)\n'
 fi
 
 # base_go_file writes the file's base version to $work/base.go. It returns 1
@@ -800,6 +824,10 @@ go_test() {
     export AGENT_NET_NO_UNIX_SOCKETS=1
     export AGENT_NET_NO_UNIX_SOCKETS_LOG="$run_root/skipped-sockets"
   fi
+  if [ "$openpty" = blocked ]; then
+    export AGENT_NET_NO_PTY=1
+    export AGENT_NET_NO_PTY_LOG="$run_root/skipped-pty"
+  fi
   if [ "$have_runner" = 1 ]; then
     agent-net test-run -- go test "$@"
   else
@@ -868,6 +896,18 @@ if [ "$unix_sockets" = blocked ]; then
   sort -u "$work/skipped-sockets" -o "$work/skipped-sockets"
   printf 'unix sockets are blocked in this sandbox: %s socket tests skipped; the merge queue CI runs them (decision 0164)\n' "$(grep -c . "$work/skipped-sockets" | tr -d ' ')"
   sed 's/^/  skipped: /' "$work/skipped-sockets"
+fi
+
+# The skipped pty tests, counted the same way.
+if [ "$openpty" = blocked ]; then
+  : >"$work/skipped-pty"
+  for log in "$work"/run-*/skipped-pty; do
+    [ -f "$log" ] || continue
+    sed "s|^|$(cat "$(dirname "$log")/pkg") |" "$log" >>"$work/skipped-pty"
+  done
+  sort -u "$work/skipped-pty" -o "$work/skipped-pty"
+  printf 'openpty is refused in this sandbox: %s pty tests skipped; the merge queue CI runs them (decision 0164)\n' "$(grep -c . "$work/skipped-pty" | tr -d ' ')"
+  sed 's/^/  skipped: /' "$work/skipped-pty"
 fi
 
 # The summary is the last thing printed, so the tail of the output that the
