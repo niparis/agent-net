@@ -3,6 +3,7 @@ package daemon
 import (
 	"database/sql"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"testing"
 
@@ -12,12 +13,13 @@ import (
 // agySubagentRig is a node with one fake agy process and an agy summaries
 // database that the test fills, as agy does after the hooks arrive.
 type agySubagentRig struct {
-	g   *testGateway
-	n   *node
-	a   *agyAdapter
-	cmd *exec.Cmd
-	cwd string
-	db  *sql.DB
+	g    *testGateway
+	n    *node
+	a    *agyAdapter
+	cmd  *exec.Cmd
+	cwd  string
+	db   *sql.DB
+	path string
 }
 
 func startAgySubagentRig(t *testing.T) *agySubagentRig {
@@ -26,7 +28,7 @@ func startAgySubagentRig(t *testing.T) *agySubagentRig {
 	summaryPath := fakeAgySummaries(t)
 	n := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.AgySummaries = summaryPath }})
 	cwd := t.TempDir()
-	r := &agySubagentRig{g: g, n: n, a: n.d.adapters["agy"].(*agyAdapter), cwd: cwd, cmd: fakeInteractiveAgy(t, cwd, nil)}
+	r := &agySubagentRig{g: g, n: n, a: n.d.adapters["agy"].(*agyAdapter), cwd: cwd, cmd: fakeInteractiveAgy(t, cwd, nil), path: summaryPath}
 	db, err := sql.Open("sqlite", summaryPath)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +44,13 @@ func startAgySubagentRig(t *testing.T) *agySubagentRig {
 
 func (r *agySubagentRig) hook(t *testing.T, id, event string) {
 	t.Helper()
-	raw, _ := json.Marshal(map[string]any{"conversationId": id, "event": event, "workspacePaths": []string{r.cwd}})
+	r.hookIdle(t, id, event, false)
+}
+
+// hookIdle is hook with agy's fullyIdle flag.
+func (r *agySubagentRig) hookIdle(t *testing.T, id, event string, idle bool) {
+	t.Helper()
+	raw, _ := json.Marshal(map[string]any{"conversationId": id, "event": event, "workspacePaths": []string{r.cwd}, "fullyIdle": idle})
 	if _, err := r.n.d.antigravityHook(raw, r.cmd.Process.Pid); err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +61,15 @@ func (r *agySubagentRig) hook(t *testing.T, id, event string) {
 func (r *agySubagentRig) row(t *testing.T, id, parent string, depth int) {
 	t.Helper()
 	if _, err := r.db.Exec(`INSERT OR REPLACE INTO conversation_summaries(conversation_id,title,parent_conversation_id,nesting_depth) VALUES (?,?,?,?)`, id, "", parent, depth); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// breakSummaries makes agy's summaries database unreadable, as a read that
+// fails while agy writes it.
+func (r *agySubagentRig) breakSummaries(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(r.path, []byte("not a database"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -168,5 +185,64 @@ func TestAgySubagentRegisteredBeforeItsParentIsTakenBack(t *testing.T) {
 	r.pass()
 	if r.registered("child") {
 		t.Fatal("the subagent came back")
+	}
+}
+
+// agy's summaries database can fail to read while agy writes it. A subagent
+// that an earlier read named stays a subagent: it is not registered, and it
+// does not take the process of its parent, whose session stays the lead's.
+func TestAgyFailedSummaryReadKeepsAKnownSubagentAway(t *testing.T) {
+	r := startAgySubagentRig(t)
+	r.row(t, "parent", "", 0)
+	r.row(t, "child", "parent", 1)
+	r.hook(t, "parent", "SessionStart")
+	r.hook(t, "child", "SessionStart")
+	r.pass()
+	sid := ""
+	eventually(t, "the parent is registered", func() bool {
+		r.a.refresh()
+		sid = r.n.d.SessionID("agy", "parent")
+		return sid != ""
+	})
+	// The parent rests and its subagent hooks later from the same process:
+	// were the subagent taken for a main conversation, it would show in the
+	// pane and replace the parent.
+	r.hookIdle(t, "parent", "Stop", true)
+	r.hook(t, "child", "PreInvocation")
+	r.breakSummaries(t)
+	r.pass()
+	r.pass()
+	if r.registered("child") {
+		t.Fatal("a failed summaries read registered a known subagent")
+	}
+	if !r.a.has("parent", r.cmd.Process.Pid) {
+		t.Fatal("the parent left the process to its subagent")
+	}
+	if v := r.view(t, sid); v.ReplacedBy != "" || !v.Online {
+		t.Fatalf("the parent's session was replaced or went offline: %+v", v)
+	}
+}
+
+// A take-over noted while a subagent passed for a main conversation is not
+// carried out once agy's data names it a subagent: a subagent never replaces
+// a session, least of all its parent's.
+func TestAgyQueuedTakeOverByASubagentNeverRuns(t *testing.T) {
+	r := startAgySubagentRig(t)
+	r.row(t, "parent", "", 0)
+	r.hook(t, "parent", "SessionStart")
+	r.hook(t, "child", "SessionStart")
+	sid := ""
+	eventually(t, "both conversations are registered", func() bool {
+		r.pass()
+		sid = r.n.d.SessionID("agy", "parent")
+		return sid != "" && r.registered("child")
+	})
+	r.a.mu.Lock()
+	r.a.moves["parent"] = &agyMove{newNative: "child"}
+	r.a.subagents["child"] = &agyMove{done: true}
+	r.a.mu.Unlock()
+	r.a.moveReplaced()
+	if v := r.view(t, sid); v.ReplacedBy != "" {
+		t.Fatalf("the subagent replaced its parent: %+v", v)
 	}
 }

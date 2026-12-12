@@ -249,3 +249,52 @@ func TestReplacerOfLeadAndMemberEndsInTheLeadAgentInEitherOrder(t *testing.T) {
 		}
 	}
 }
+
+// The live incident: the daemon wrongly replaced the uadd3 lead with one of its
+// subagents, and the CTO moved the work back. The replace back must leave the
+// lead a live session again: not marked replaced, the lead seat back, and its
+// next report from the running process brings it online.
+func TestReplaceBackRestoresTheFirstSession(t *testing.T) {
+	t.Parallel()
+	r, lead, _ := uadd3Rig(t)
+	if err := r.s.SetSessionOffline(r.node, lead); err != nil {
+		t.Fatal(err)
+	}
+	wrong := r.register("uadd3-subagent", protocol.SessionInfo{Harness: "agy", NativeID: "uadd3-subagent", Status: "idle",
+		Repo: protocol.RepoInfo{Root: "/w/uadd3", Project: "uadd3"}})
+	if moved, err := r.s.ReplaceSession(r.node, lead, wrong); err != nil || !moved {
+		t.Fatalf("wrong replace: moved=%v err=%v", moved, err)
+	}
+	if err := r.s.SetSessionOffline(r.node, wrong); err != nil {
+		t.Fatal(err)
+	}
+	// The wrong session was a subagent: its release left the seat empty.
+	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=NULL WHERE id='uadd3'`); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := r.s.ReplaceSessionForOwner(wrong, lead, "cto"); err != nil || !res.Moved {
+		t.Fatalf("replace back: %+v %v", res, err)
+	}
+	var replacedBy, status string
+	if err := r.s.db.QueryRow(`SELECT replaced_by,status FROM sessions WHERE id=?`, lead).Scan(&replacedBy, &status); err != nil {
+		t.Fatal(err)
+	}
+	if replacedBy != "" || status == "replaced" {
+		t.Fatalf("the lead is still marked replaced: replaced_by=%q status=%q", replacedBy, status)
+	}
+	// A submit whose tools are still bound to the wrong session records the
+	// session it resolves to.
+	if live, _, err := liveSession(r.s.db, wrong); err != nil || live != lead {
+		t.Fatalf("the wrong session resolves to %q (%v), want the lead %q", live, err, lead)
+	}
+	if id, err := r.s.UpsertSession(r.node, protocol.SessionInfo{Harness: "agy", NativeID: "uadd3-lead", Status: "idle",
+		Repo: protocol.RepoInfo{Root: "/w/uadd3", Project: "uadd3"}}); err != nil || id != lead {
+		t.Fatalf("report of the live lead: id=%q err=%v", id, err)
+	}
+	if v, ok, err := r.s.Agent(lead); err != nil || !ok || !v.Online {
+		t.Fatalf("the live lead's report did not bring it online: %+v %v", v, err)
+	}
+	if got := agentLeadSession(t, r.s, "uadd3"); got != lead {
+		t.Fatalf("agents.lead_session = %q, want the lead %q", got, lead)
+	}
+}

@@ -58,6 +58,10 @@ type agyAdapter struct {
 	// subagents are the registered conversations agy's data later named as
 	// subagents, and their release at the gateway. Guarded by mu.
 	subagents map[string]*agyMove
+	// rows is the last summaries read that worked. agy writes its summaries
+	// database all the time, and a read can fail meanwhile; a failed read
+	// must not forget which conversations are subagents. Guarded by mu.
+	rows map[string]agySummary
 }
 
 // agyMove is one conversation another conversation took the process of.
@@ -248,20 +252,41 @@ func (a *agyAdapter) has(id string, pid int) bool {
 	return ok && p.PID == pid
 }
 
-// summariesData tolerates databases from different agy versions with missing
-// optional columns. It never creates a database or changes agy's files.
-func (a *agyAdapter) summariesData() map[string]agySummary {
-	result := map[string]agySummary{}
+// summariesData is agy's summary rows. When a read fails it is the last read
+// that worked, and fresh is false.
+func (a *agyAdapter) summariesData() (rows map[string]agySummary, fresh bool) {
+	rows, ok := a.readSummaries()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if ok {
+		a.rows = rows
+		return rows, true
+	}
+	return a.rows, false
+}
+
+// summaryOf is agy's summary row of one conversation.
+func (a *agyAdapter) summaryOf(id string) agySummary {
+	rows, _ := a.summariesData()
+	return rows[id]
+}
+
+// readSummaries tolerates databases from different agy versions with missing
+// optional columns. It never creates a database or changes agy's files. ok is
+// false when the database is there but could not be read; no database at all
+// is a read of no rows.
+func (a *agyAdapter) readSummaries() (result map[string]agySummary, ok bool) {
+	result = map[string]agySummary{}
 	if a.summaries == "" {
-		return result
+		return result, true
 	}
 	if _, err := os.Stat(a.summaries); err != nil {
-		return result
+		return result, true
 	}
 	u := url.URL{Scheme: "file", Path: a.summaries}
 	db, err := sql.Open("sqlite", u.String()+"?mode=ro&_pragma=busy_timeout(100)")
 	if err != nil {
-		return result
+		return result, false
 	}
 	defer db.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
@@ -269,7 +294,7 @@ func (a *agyAdapter) summariesData() map[string]agySummary {
 	columns := map[string]bool{}
 	rows, err := db.QueryContext(ctx, `PRAGMA table_info(conversation_summaries)`)
 	if err != nil {
-		return result
+		return result, false
 	}
 	for rows.Next() {
 		var n, notnull, pk int
@@ -279,9 +304,13 @@ func (a *agyAdapter) summariesData() map[string]agySummary {
 			columns[name] = true
 		}
 	}
+	if rows.Err() != nil {
+		rows.Close()
+		return result, false
+	}
 	rows.Close()
 	if !columns["conversation_id"] {
-		return result
+		return result, false
 	}
 	title, parent, depth := "''", "''", "0"
 	if columns["nesting_depth"] {
@@ -295,7 +324,7 @@ func (a *agyAdapter) summariesData() map[string]agySummary {
 	}
 	rows, err = db.QueryContext(ctx, `SELECT conversation_id, `+title+`, `+parent+`, `+depth+` FROM conversation_summaries`)
 	if err != nil {
-		return result
+		return result, false
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -305,7 +334,10 @@ func (a *agyAdapter) summariesData() map[string]agySummary {
 			result[id] = s
 		}
 	}
-	return result
+	if rows.Err() != nil {
+		return result, false
+	}
+	return result, true
 }
 
 // agySummary is the part of agy's summary row that discovery reads. agy marks a
@@ -353,7 +385,7 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 		events[k] = v
 	}
 	d.mu.Unlock()
-	summaries := a.summariesData()
+	summaries, fresh := a.summariesData()
 	now := a.now()
 	var infos []protocol.SessionInfo
 	for id, e := range events {
@@ -362,7 +394,7 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 		if sum.subagent() {
 			a.noteSubagent(id)
 		}
-		if skip != "" || a.waitForRow(id, haveRow, now) {
+		if skip != "" || a.waitForRow(id, haveRow, fresh, now) {
 			continue
 		}
 		// A pane agent-net opened for a start carries that start's ID. Claim
@@ -429,11 +461,16 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 // wait before it registers (agySummaryWait). One that registered before, or
 // whose row exists, does not wait; nor does any when no summaries database is
 // set. The timer wakes the discovery when the wait ends, so a main
-// conversation without a row is not left for the next tick.
-func (a *agyAdapter) waitForRow(id string, haveRow bool, now time.Time) bool {
+// conversation without a row is not left for the next tick. When the read
+// failed (fresh is false), a missing row says nothing, so a new conversation
+// waits for a read that works.
+func (a *agyAdapter) waitForRow(id string, haveRow, fresh bool, now time.Time) bool {
 	if _, saved := a.saved[id]; haveRow || saved || a.summaries == "" {
 		delete(a.noRow, id)
 		return false
+	}
+	if !fresh {
+		return true
 	}
 	since, seen := a.noRow[id]
 	if !seen {
@@ -637,6 +674,14 @@ func (a *agyAdapter) moveReplaced() {
 	a.mu.Lock()
 	for old, mv := range a.moves {
 		if mv.done || mv.busy {
+			continue
+		}
+		// The move may have been noted while the subagent passed for a main
+		// conversation. A subagent runs inside a working conversation and
+		// never takes its place.
+		if a.subagents[mv.newNative] != nil {
+			mv.done = true
+			a.d.Logf("agy: conversation %s is a subagent; it does not replace conversation %s", mv.newNative, old)
 			continue
 		}
 		if sid := a.d.SessionID("agy", mv.newNative); sid != "" {

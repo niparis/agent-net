@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -435,7 +436,8 @@ func TestSessionResumeAgyRunsConversation(t *testing.T) {
 
 // startAgyBound starts agy in repo, with or without the yes to its folder, and
 // binds the start to the conversation conv the way the SessionStart hook of its
-// pane does. It returns the session ID.
+// pane does. Then agy ends, as when the owner closes it, so a resume has a
+// conversation that no process runs. It returns the session ID.
 func startAgyBound(t *testing.T, n *workerNode, repo string, trust bool, conv string) string {
 	t.Helper()
 	var r protocol.StartedSession
@@ -451,6 +453,8 @@ func startAgyBound(t *testing.T, n *workerNode, repo string, trust bool, conv st
 		}
 		return r.Status == "started" && r.NativeID == conv && r.SessionID != ""
 	})
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
 	return r.SessionID
 }
 
@@ -508,11 +512,19 @@ func TestCTORestartAgyTrustsFolderWhenTheStartDidNot(t *testing.T) {
 	}
 
 	args := json.RawMessage(`{"action":"restart","session_id":"` + id + `","trust":true,"reason":"test"}`)
-	if _, err := n.d.runCTOTool(context.Background(), "session_change", args); err != nil {
+	done := make(chan error, 1)
+	go func() {
+		_, err := n.d.runCTOTool(context.Background(), "session_change", args)
+		done <- err
+	}()
+	eventually(t, "the restart opens its conversation", func() bool {
+		return strings.Contains(herdrLaunch(t, log), "--conversation conv-restart")
+	})
+	// The agy the pane runs.
+	cmd := fakeInteractiveAgy(t, repo, nil)
+	agyHookFrom(t, n, cmd.Process.Pid, repo, "conv-restart", "SessionStart", "")
+	if err := <-done; err != nil {
 		t.Fatal(err)
-	}
-	if calls := herdrLaunch(t, log); !strings.Contains(calls, "--conversation conv-restart") {
-		t.Fatalf("the restart does not open its conversation: %s", calls)
 	}
 	if settings := agySettingsOf(t, n.d.cfg.StateDir, "conv-restart"); !strings.Contains(settings, `"trustedWorkspaces":["`+repo+`"]`) {
 		t.Fatalf("the restart does not trust the folder: %s", settings)
@@ -973,11 +985,15 @@ func (rg *resumedAgyRig) paneRuns(t *testing.T, pid int) {
 	}
 }
 
-// resume resumes the session and waits until the start has ended.
-func (rg *resumedAgyRig) resume(t *testing.T) sessionStartTestResult {
+// resume resumes the session and waits until the start has ended. launched
+// runs once the resume has opened its pane, and starts what the pane runs: an
+// agy that ran before the resume is a running conversation, which a resume
+// does not start again.
+func (rg *resumedAgyRig) resume(t *testing.T, launched func()) sessionStartTestResult {
 	t.Helper()
 	var r sessionStartTestResult
 	mustJSON(t, rg.n.cli.mustCall("session_resume", map[string]string{"session_id": rg.id}), &r)
+	launched()
 	eventually(t, "the agy resume ends", func() bool {
 		mustJSON(t, rg.n.cli.mustCall("session_start_get", map[string]string{"id": r.ID}), &r)
 		return r.Status == "started" || r.Status == "failed"
@@ -990,8 +1006,7 @@ func (rg *resumedAgyRig) resume(t *testing.T) sessionStartTestResult {
 // the session ID, with no hook at all.
 func TestSessionResumeAgyRegistersWithoutAHook(t *testing.T) {
 	rg := newResumedAgyRig(t, scaled(8*time.Second))
-	rg.paneRuns(t, rg.runAgy(t, rg.repo))
-	r := rg.resume(t)
+	r := rg.resume(t, func() { rg.paneRuns(t, rg.runAgy(t, rg.repo)) })
 	if r.Status != "started" || r.SessionID != rg.id {
 		t.Fatalf("the resume did not register the session: %+v", r)
 	}
@@ -1001,11 +1016,12 @@ func TestSessionResumeAgyRegistersWithoutAHook(t *testing.T) {
 // not list is still found by its command line.
 func TestSessionResumeAgyFindsAnAgyThatHerdrDoesNotList(t *testing.T) {
 	rg := newResumedAgyRig(t, scaled(8*time.Second))
-	pid := rg.runAgy(t, rg.repo)
-	oldList := processList
-	processList = func() []int { return []int{pid} }
-	t.Cleanup(func() { processList = oldList })
-	r := rg.resume(t)
+	r := rg.resume(t, func() {
+		pid := rg.runAgy(t, rg.repo)
+		oldList := processList
+		processList = func() []int { return []int{pid} }
+		t.Cleanup(func() { processList = oldList })
+	})
 	if r.Status != "started" || r.SessionID != rg.id {
 		t.Fatalf("the resume did not register the session: %+v", r)
 	}
@@ -1015,8 +1031,7 @@ func TestSessionResumeAgyFindsAnAgyThatHerdrDoesNotList(t *testing.T) {
 // is the session wherever its folder is.
 func TestSessionResumeAgyRegistersAnAgyInAnotherFolder(t *testing.T) {
 	rg := newResumedAgyRig(t, scaled(8*time.Second))
-	rg.paneRuns(t, rg.runAgy(t, t.TempDir()))
-	r := rg.resume(t)
+	r := rg.resume(t, func() { rg.paneRuns(t, rg.runAgy(t, t.TempDir())) })
 	if r.Status != "started" || r.SessionID != rg.id {
 		t.Fatalf("the resume did not register the session: %+v", r)
 	}
@@ -1028,8 +1043,77 @@ func TestSessionResumeAgyFailureNamesTheMissingStep(t *testing.T) {
 	oldList := processList
 	processList = func() []int { return nil }
 	t.Cleanup(func() { processList = oldList })
-	r := rg.resume(t)
+	r := rg.resume(t, func() {})
 	if r.Status != "failed" || !strings.Contains(r.Error, "no agy process that runs this conversation was found") {
 		t.Fatalf("the failure does not name the missing step: %+v", r)
+	}
+}
+
+// A subagent runs inside its parent's agy, or in a process its parent runs.
+// Resume never starts one as a top-level session of its own.
+func TestSessionResumeAgyRefusesASubagentConversation(t *testing.T) {
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	summaries := fakeAgySummaries(t)
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.AgySummaries = summaries
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	native := "7d80ed73-2222-4333-8444-555555555555"
+	db, err := sql.Open("sqlite", summaries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO conversation_summaries(conversation_id,title,parent_conversation_id) VALUES (?,'','lead-conversation')`, native); err != nil {
+		t.Fatal(err)
+	}
+	id, err := g.gw.Store().UpsertSession(n.d.cfg.NodeID, protocol.SessionInfo{Harness: "agy", NativeID: native, Cwd: repo, Name: "shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.gw.Store().SetSessionOffline(n.d.cfg.NodeID, id); err != nil {
+		t.Fatal(err)
+	}
+	_, err = n.cli.call("session_resume", map[string]string{"session_id": id})
+	if err == nil || !strings.Contains(err.Error(), "parent conversation lead-conversation") {
+		t.Fatalf("resume of a subagent conversation: %v", err)
+	}
+	requireNoHerdrCalls(t, log)
+}
+
+// The gateway can show a session offline while its agy still runs, as after
+// a wrong replace. Resume then starts no second agy on the conversation: it
+// opens the process the daemon has on record for it.
+func TestSessionResumeAgyOpensTheRunningProcess(t *testing.T) {
+	r := startAgyInHerdr(t, true)
+	r.f.panes(t, `{"pane_id":"w1:p1","terminal_id":"term_1"}`)
+	r.hook(t, "SessionStart", false)
+	r.hook(t, "Stop", true)
+	sid := ""
+	eventually(t, "the session is registered", func() bool {
+		r.adapter().refresh()
+		sid = r.n.d.SessionID("agy", "main")
+		return sid != ""
+	})
+	other, err := r.g.gw.Store().UpsertSession(r.n.d.cfg.NodeID, protocol.SessionInfo{Harness: "agy", NativeID: "other", Cwd: r.cwd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := r.g.gw.Store().ReplaceSession(r.n.d.cfg.NodeID, sid, other); err != nil || !moved {
+		t.Fatalf("wrong replace: %v %v", moved, err)
+	}
+	res, err := r.n.d.sessionResume(context.Background(), protocol.SessionResumeRequest{SessionID: sid})
+	if err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	if res.Status != "started" || !res.Attached || res.SessionID != sid {
+		t.Fatalf("resume started something or lost the session: %+v", res)
+	}
+	if res.EnterPlan == nil || !slices.Contains(res.EnterPlan.Argv, "term_1") {
+		t.Fatalf("resume does not open the running agy's pane: %+v", res.EnterPlan)
 	}
 }
