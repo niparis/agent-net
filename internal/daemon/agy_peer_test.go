@@ -54,7 +54,7 @@ func TestAgyPeerDiscoveryAndHooks(t *testing.T) {
 	cwd := t.TempDir()
 	cmd := fakeInteractiveAgy(t, cwd, nil)
 	a := n.d.adapters["agy"].(*agyAdapter)
-	db, err := sql.Open("sqlite", a.summaries)
+	db, err := openAgySummaryWriter(a.summaries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,6 +332,10 @@ func fakeAgySummaries(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func openAgySummaryWriter(path string) (*sql.DB, error) {
+	return sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)")
 }
 
 // agyHerdrRig is an agy session "main" in pane w1:p1 of a fake herdr. When own
