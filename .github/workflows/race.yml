@@ -101,10 +101,10 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-cache-race-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
-            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
-            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
+            go-cache-race-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
+            go-cache-race-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
       # scripts/test.sh enables -race by default. Keep the per-shard JSON
       # output as an artifact so scripts/test-timings.py can inspect -race
       # timings when needed.
@@ -153,10 +153,10 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-cache-race-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
-            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
-            go-race-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
+            go-cache-race-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}-
+            go-cache-race-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
       # The runner has no git identity. Keep it that way so a test that forgets
       # to set one fails here as it does on a fresh machine, not only in CI's
       # other jobs (scripts/test.sh sets the same environment).
