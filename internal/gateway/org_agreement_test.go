@@ -136,11 +136,7 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 		if _, ok, err := ctoMayAskQ(s.db, id); err != nil || ok != (lead == r.cto || id == chief) {
 			t.Errorf("%s: CTO send gate ok=%v %v", name, ok, err)
 		}
-		// The hint hook and owner-question routing read the same lookup.
-		tl, err := s.TeamLeadFor(id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		// Owner-question routing and held waits read the same lookup.
 		_, _, askLead, asks, err := s.askerTeam(id)
 		if err != nil {
 			t.Fatal(err)
@@ -150,11 +146,11 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 			t.Fatal(err)
 		}
 		if member(id) {
-			if tl.LeadSession != lead || !asks || askLead != lead || len(waits) != 1 || waits[0].pinned != lead {
-				t.Errorf("%s: hint %q, asks %v %q, waits %+v; want %q", name, tl.LeadSession, asks, askLead, waits, lead)
+			if !asks || askLead != lead || len(waits) != 1 || waits[0].pinned != lead {
+				t.Errorf("%s: asks %v %q, waits %+v; want %q", name, asks, askLead, waits, lead)
 			}
-		} else if tl.LeadSession != "" || asks || len(waits) != 0 {
-			t.Errorf("%s: not a member, but hint %q, asks %v, waits %+v", name, tl.LeadSession, asks, waits)
+		} else if asks || len(waits) != 0 {
+			t.Errorf("%s: not a member, but asks %v, waits %+v", name, asks, waits)
 		}
 		if lead != "" {
 			if _, ok, err := orderAbove(s.db, lead, id, s.now()); err != nil || !ok {

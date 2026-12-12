@@ -317,7 +317,7 @@ func TestCTOMachineRenameInboxUndo(t *testing.T) {
 func TestCTOScoreAndIntegrationsInboxUndo(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	oldIntegrations := protocol.Integrations{HintHook: true}
+	oldIntegrations := protocol.Integrations{PolicyHook: true}
 	if err := g.gw.Store().SetIntegrations(oldIntegrations); err != nil {
 		t.Fatal(err)
 	}

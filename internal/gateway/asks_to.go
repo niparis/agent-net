@@ -88,16 +88,3 @@ func (s *Store) leadAskSession(leadAgent string) (id, name string, err error) {
 	}
 	return id, name, err
 }
-
-// TeamLeadFor returns the lead of a member session. It is the read behind
-// query.team_lead: the Claude Code hint hook uses it to name the lead when a
-// merge or another blocked step was denied. An empty result means the session
-// is not a member: its lead is the CTO, or it has none.
-func (s *Store) TeamLeadFor(session string) (protocol.TeamLeadResult, error) {
-	var out protocol.TeamLeadResult
-	t, ok, err := s.memberTeamOf(session)
-	if err != nil || !ok {
-		return out, err
-	}
-	return protocol.TeamLeadResult{Team: t.name, Lead: sessionLabel(s.db, t.leadSession), LeadSession: t.leadSession, LeadMerges: true, AsksToLead: true}, nil
-}

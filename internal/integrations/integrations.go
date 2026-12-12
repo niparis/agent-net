@@ -25,7 +25,6 @@ type Answers = protocol.Integrations
 const (
 	PeerMessages = protocol.IntegrationPeerMessages
 	CodexTools   = protocol.IntegrationCodexTools
-	HintHook     = protocol.IntegrationHintHook
 	PolicyHook   = protocol.IntegrationPolicyHook
 	NeedsHook    = protocol.IntegrationNeedsHook
 	WorkersMod   = protocol.IntegrationWorkersMod

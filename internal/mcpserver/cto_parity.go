@@ -112,7 +112,7 @@ var ctoConcreteTools = func() map[string]ctoToolDef {
 	add("owner_operation", "Run an owner op.", map[string]ctoField{"method": en("Method.", strings.Fields(protocol.CTOOperatorReads+" "+protocol.CTOOperatorChanges)...), "arguments": obj("Arguments.")})
 	add("settings_values_write", "Write setting values.", map[string]ctoField{"changes": settingsChangesField(), "reason": s("Reason.")})
 	add("settings_values_undo", "Undo a settings revision.", map[string]ctoField{"revision": n("Revision.")})
-	add("integrations_set", "Set integrations.", map[string]ctoField{"peer_messages": b("Messages."), "codex_tools": b("Codex."), "hint_hook": b("Hints."), "policy_hook": b("Policy."), "needs_hook": b("Needs you."), "workers_mod": b("Workers."), "quota_axi": b("Quotas.")})
+	add("integrations_set", "Set integrations.", map[string]ctoField{"peer_messages": b("Messages."), "codex_tools": b("Codex."), "policy_hook": b("Policy."), "needs_hook": b("Needs you."), "workers_mod": b("Workers."), "quota_axi": b("Quotas.")})
 	add("notification_settings", "Set notifications.", map[string]ctoField{"disabled": b("Off if true.")})
 	add("cto_settings", "Set CTO settings.", map[string]ctoField{"title": s("Name on screens."), "harness": en("Harness.", protocol.CTOHarnesses...), "model": model})
 	add("protected_providers_set", "Set protected providers.", map[string]ctoField{"protected_providers": arr("Provider IDs."), "reason": s("Reason.")})

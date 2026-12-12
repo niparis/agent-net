@@ -21,19 +21,7 @@ func TestNeutralizeMarkers(t *testing.T) {
 	}
 }
 
-func TestHintTextAndAuthorityNote(t *testing.T) {
-	if HintText(nil) != "" {
-		t.Error("text without suggestions")
-	}
-	got := HintText([]HintSuggestion{{SessionID: "s_1", Name: "cogforge", Hostname: "box", Why: `project name "cogforge"`}})
-	for _, want := range []string{"cogforge", "s_1", "box", "agent_message_send", "before more debugging"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("%q missing %q", got, want)
-		}
-	}
-	if strings.Contains(got, "\n") || strings.Contains(got, "\u2014") {
-		t.Errorf("hint must be one line without em dash: %q", got)
-	}
+func TestAuthorityNote(t *testing.T) {
 	if AuthorityNote(true, true) != TrustNote || AuthorityNote(false, true) != NoAuthorityNote || AuthorityNote(false, false) != PeerCheckNote {
 		t.Error("AuthorityNote")
 	}

@@ -13,7 +13,7 @@ func spaceKey() tea.KeyPressMsg { return tea.KeyPressMsg{Text: " ", Code: []rune
 
 func TestIntegrationsFormTogglesAndSavesForTheNetwork(t *testing.T) {
 	m, src := workerModel(120, 40)
-	src.intg = protocol.Integrations{HintHook: true}
+	src.intg = protocol.Integrations{PolicyHook: true}
 	src.intgSet = true
 
 	m, cmd := openSessionSetting(m, 2)
@@ -22,13 +22,13 @@ func TestIntegrationsFormTogglesAndSavesForTheNetwork(t *testing.T) {
 	}
 	m = send(m, cmd())
 	screen := strings.Join(lines(m.testView()), "\n")
-	for _, want := range []string{"Integrations (all machines)", "[x] Claude: hint which session to ask after an error", "[ ] Claude: accept messages from your other agents"} {
+	for _, want := range []string{"Integrations (all machines)", "[x] Claude: add your node's charter to each prompt", "[ ] Claude: accept messages from your other agents"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("form lacks %q:\n%s", want, screen)
 		}
 	}
 
-	// Turn all-on on, and the hint hook off.
+	// Turn the first row on, and the policy hook off.
 	m, _ = press(m, spaceKey())
 	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyDown})
@@ -49,7 +49,7 @@ func TestIntegrationsFormTogglesAndSavesForTheNetwork(t *testing.T) {
 		t.Fatalf("saved %d times", len(src.intgSaved))
 	}
 	got := src.intgSaved[0]
-	if !got.PeerMessages || got.HintHook {
+	if !got.PeerMessages || got.PolicyHook {
 		t.Errorf("saved %+v", got)
 	}
 	if !strings.Contains(m.notice.text, "within a minute") {

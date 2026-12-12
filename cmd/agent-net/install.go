@@ -28,8 +28,6 @@ func cmdSetup(ctx context.Context, args []string) error {
 	noAccept := fs.Bool("no-accept-peer-messages", false, "do not set crossSessionInbound and do not ask")
 	acceptCodex := fs.Bool("accept-codex-tools", false, "let Codex call the agent-net tools without asking (sets default_tools_approval_mode for agent-net's own server)")
 	noAcceptCodex := fs.Bool("no-accept-codex-tools", false, "register the Codex server without that setting and do not ask")
-	hintHook := fs.Bool("claude-hint-hook", false, "add the Claude Code hook that suggests which session to ask after a failed tool call (only if not asked before)")
-	noHintHook := fs.Bool("no-claude-hint-hook", false, "do not add that hook and do not ask")
 	policyHook := fs.Bool("claude-policy-hook", false, "add the Claude Code hook that adds the charter of the session's node as context (only if not asked before)")
 	noPolicyHook := fs.Bool("no-claude-policy-hook", false, "do not add that hook and do not ask")
 	needsHook := fs.Bool("claude-needs-hook", false, `add the Claude Code hooks that show a waiting session under "Needs you" in the TUI (only if not asked before)`)
@@ -52,9 +50,6 @@ func cmdSetup(ctx context.Context, args []string) error {
 	}
 	if *acceptCodex && *noAcceptCodex {
 		return errors.New("--accept-codex-tools and --no-accept-codex-tools cannot be used together")
-	}
-	if *hintHook && *noHintHook {
-		return errors.New("--claude-hint-hook and --no-claude-hint-hook cannot be used together")
 	}
 	if *policyHook && *noPolicyHook {
 		return errors.New("--claude-policy-hook and --no-claude-policy-hook cannot be used together")
@@ -92,12 +87,6 @@ func cmdSetup(ctx context.Context, args []string) error {
 	} else if *noAcceptCodex {
 		codex = setup.CodexToolsNo
 	}
-	hint := ""
-	if *hintHook {
-		hint = setup.HintHookYes
-	} else if *noHintHook {
-		hint = setup.HintHookNo
-	}
 	workers := ""
 	if *workersMod {
 		workers = setup.WorkersModYes
@@ -119,7 +108,7 @@ func cmdSetup(ctx context.Context, args []string) error {
 	} else if *noAccept {
 		peer = setup.PeerMessagesNo
 	}
-	return setup.Setup(ctx, setup.Options{QuotaOnly: *quotaOnly, All: allAnswer, PeerMessages: peer, CodexTools: codex, HintHook: hint, PolicyHook: policy, NeedsHook: needs, WorkersMod: workers, QuotaAXI: quota, Join: *join, Gateway: *gw, NoService: *noService, NoAutoUpgrade: *noAuto, AutoUpgrade: *auto, NoLaunch: *noLaunch, Launch: *launch, Data: *data, Dist: *dist, Port: *port,
+	return setup.Setup(ctx, setup.Options{QuotaOnly: *quotaOnly, All: allAnswer, PeerMessages: peer, CodexTools: codex, PolicyHook: policy, NeedsHook: needs, WorkersMod: workers, QuotaAXI: quota, Join: *join, Gateway: *gw, NoService: *noService, NoAutoUpgrade: *noAuto, AutoUpgrade: *auto, NoLaunch: *noLaunch, Launch: *launch, Data: *data, Dist: *dist, Port: *port,
 		TailscaleName: *tsName, TailscaleAuthKeyFile: *tsKeyFile, TailscaleMachine: *tsMachine, NoHerdr: *noHerdr})
 }
 

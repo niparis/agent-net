@@ -8,7 +8,6 @@ package protocol
 const (
 	IntegrationPeerMessages   = "claude_peer_messages"
 	IntegrationCodexTools     = "codex_tools"
-	IntegrationHintHook       = "claude_hint_hook"
 	IntegrationPolicyHook     = "claude_policy_hook"
 	IntegrationNeedsHook      = "claude_needs_hook"
 	IntegrationWorkersMod     = "claude_workers_mod"
@@ -29,7 +28,6 @@ func IntegrationSpecs() []IntegrationSpec {
 	return []IntegrationSpec{
 		{IntegrationPeerMessages, "Claude: accept messages from your other agents"},
 		{IntegrationCodexTools, "Codex: call agent-net tools without asking"},
-		{IntegrationHintHook, "Claude: hint which session to ask after an error"},
 		{IntegrationPolicyHook, "Claude: add your node's charter to each prompt"},
 		{IntegrationNeedsHook, `Claude: show "Needs you" in the TUI`},
 		{IntegrationWorkersMod, "Claude: show your workers above the prompt"},
@@ -42,7 +40,6 @@ func IntegrationSpecs() []IntegrationSpec {
 type Integrations struct {
 	PeerMessages bool `json:"peer_messages"`
 	CodexTools   bool `json:"codex_tools"`
-	HintHook     bool `json:"hint_hook"`
 	PolicyHook   bool `json:"policy_hook"`
 	NeedsHook    bool `json:"needs_hook"`
 	WorkersMod   bool `json:"workers_mod"`
@@ -58,8 +55,6 @@ func (i Integrations) Get(id string) bool {
 		return i.PeerMessages
 	case IntegrationCodexTools:
 		return i.CodexTools
-	case IntegrationHintHook:
-		return i.HintHook
 	case IntegrationPolicyHook:
 		return i.PolicyHook
 	case IntegrationNeedsHook:
@@ -81,8 +76,6 @@ func (i *Integrations) Set(id string, on bool) {
 		i.PeerMessages = on
 	case IntegrationCodexTools:
 		i.CodexTools = on
-	case IntegrationHintHook:
-		i.HintHook = on
 	case IntegrationPolicyHook:
 		i.PolicyHook = on
 	case IntegrationNeedsHook:

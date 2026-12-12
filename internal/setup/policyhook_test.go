@@ -73,7 +73,7 @@ func TestPolicyHookWithoutTerminalAndFlags(t *testing.T) {
 	}
 }
 
-func TestPolicyAndHintHooksLiveSideBySideAndUninstallRemovesOnlyOurs(t *testing.T) {
+func TestPolicyHookUninstallRemovesOnlyOurs(t *testing.T) {
 	f := newFixture(t)
 	fakeClaude(t, f.home)
 	claudeHome := filepath.Join(f.home, ".claude")
@@ -88,10 +88,9 @@ func TestPolicyAndHintHooksLiveSideBySideAndUninstallRemovesOnlyOurs(t *testing.
   }
 }
 `)
-	runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, HintHook: HintHookYes, PolicyHook: PolicyHookYes, NeedsHook: NeedsHookNo})
+	runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, PolicyHook: PolicyHookYes, NeedsHook: NeedsHookNo})
 	h := hooksOfFile(t, f)
-	if len(h["UserPromptSubmit"]) != 2 || h["UserPromptSubmit"][0].Hooks[0].Command != "/usr/bin/my-prompt-hook" ||
-		len(h["PostToolUseFailure"]) != 1 {
+	if len(h["UserPromptSubmit"]) != 2 || h["UserPromptSubmit"][0].Hooks[0].Command != "/usr/bin/my-prompt-hook" {
 		t.Fatalf("hooks after setup: %+v", h)
 	}
 	// A subagent file the daemon wrote, and one the owner wrote.
@@ -197,18 +196,14 @@ func TestApplyIntegrationsUpdatesThePolicyHookOfAnOlderVersion(t *testing.T) {
 	}
 }
 
-func TestIsPolicyCommandIsNotTheHintCommand(t *testing.T) {
+func TestIsPolicyCommand(t *testing.T) {
 	for cmd, want := range map[string]bool{
 		"/opt/x/agent-net policy-hook":              true,
 		`"/Users/me/My Apps/agent-net" policy-hook`: true,
 		"/usr/bin/other policy-hook":                false,
-		"/opt/x/agent-net hint":                     false,
 	} {
 		if isPolicyCommand(cmd) != want {
 			t.Errorf("isPolicyCommand(%q) = %v", cmd, !want)
 		}
-	}
-	if isHintCommand("/opt/x/agent-net policy-hook") {
-		t.Error("the hint matcher took the policy hook")
 	}
 }

@@ -53,7 +53,7 @@ Steps that do not apply say `skipped (reason)`. Setup:
 - joins the gateway (skipped if this machine already joined the same gateway),
 - writes and starts the daemon service (systemd user unit on Linux, launchd agent on macOS),
 - registers the MCP server with Claude Code (`claude mcp add -s user agent-net`) if `claude` is found,
-- asks one question for the seven integrations, or applies the answers your network already has (see [Integrations](#integrations)),
+- asks one question for the six integrations, or applies the answers your network already has (see [Integrations](#integrations)),
 - checks for herdr and installs it with its official installer when it is missing, unless `--no-herdr` is given (see [Herdr](#herdr)),
 - asks for the CTO title on the first machine only (see [CTO title](#cto-title)),
 - registers the MCP server `agent-net` (`agent-net mcp --codex`) in `~/.codex/config.toml` if Codex is found (see [codex.md](codex.md)),
@@ -85,13 +85,12 @@ If herdr is missing, setup runs herdr's official installer, `curl -fsSL https://
 
 ### Integrations
 
-Setup asks one short question for the seven integrations:
+Setup asks one short question for the six integrations:
 
 ```
 Connect your agents fully? Recommended:
   - Claude: accept messages from your other agents
   - Codex: call agent-net tools without asking
-  - Claude: hint which session to ask after an error
   - Claude: add your node's charter to each prompt
   - Claude: show "Needs you" in the TUI
   - Claude: show your workers above the prompt
@@ -100,17 +99,15 @@ Details: docs/setup.md#integrations
 Turn all on? [Y/n/c]
 ```
 
-Enter or `y` turns all seven on. `n` turns all seven off. `c` asks one line per item, `<item>? [Y/n]`. `--all` and `--none` answer without a question. The per-item flags below override one item and are a local answer for this machine.
+Enter or `y` turns all six on. `n` turns all six off. `c` asks one line per item, `<item>? [Y/n]`. `--all` and `--none` answer without a question. The per-item flags below override one item and are a local answer for this machine.
 
-The first machine that answers stores the answers on the gateway as your network settings. Setup on any other machine applies them without asking and prints `integrations: 7 of 7 on (your network settings)`. A new or upgraded machine gets them with no step: its daemon applies them at start. A change made in the TUI reaches every machine at its next daemon start, or within a minute. In Settings (tab 5), Enter on the integrations row opens "Integrations (all machines)": space toggles an item, Enter saves for every machine, Esc cancels.
+The first machine that answers stores the answers on the gateway as your network settings. Setup on any other machine applies them without asking and prints `integrations: 6 of 6 on (your network settings)`. A new or upgraded machine gets them with no step: its daemon applies them at start. A change made in the TUI reaches every machine at its next daemon start, or within a minute. In Settings (tab 5), Enter on the integrations row opens "Integrations (all machines)": space toggles an item, Enter saves for every machine, Esc cancels.
 
 Each item, what it changes, and how to turn it off:
 
 **Claude: accept messages from your other agents.** Claude Code holds a message from another session for review when the sender's permission mode differs from yours. Accepting delivers messages from any agent on your network without review, even from a session in a looser mode. A peer message still never counts as your approval. It sets `"crossSessionInbound": "accept"` in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`) and changes no other key. An existing value is never changed. The daemon checks the live value at start and when a Claude session starts; a managed file that lost the key is reported, and the daemon writes nothing. `--accept-peer-messages` and `--no-accept-peer-messages` are the per-item flags. Uninstall removes the key only if agent-net set it and it is still `"accept"`.
 
 **Codex: call agent-net tools without asking.** Codex asks before it calls an MCP tool, and refuses the call when its approval policy is "never". agent-net writes `default_tools_approval_mode = "approve"` for its own server only, in the marked block in `~/.codex/config.toml`, so Codex calls the agent-net tools (list, send, reply, start workers) without asking. Messages from other agents still never count as your approval. `--accept-codex-tools` and `--no-accept-codex-tools` are the per-item flags. Turning it off removes only the approval line and keeps the server. Uninstall removes the block.
-
-**Claude: hint which session to ask after an error.** Setup adds a Claude Code hook, `agent-net hint`, to `~/.claude/settings.json`. After a failed tool call it checks the error text on this machine against your other online sessions (project, repository, folder, host). If one of them may own the failing service, Claude gets one line telling it to ask that session. Words that are only shared in general, such as "worktree" or "model", never name a session. No model is called. It adds `PostToolUseFailure` and `PostToolUse` with matcher `Bash`, each with a 2 second timeout, keeps every other hook, and keeps exactly one copy of each of its hooks when setup runs again. `--claude-hint-hook` and `--no-claude-hint-hook` are the per-item flags. Uninstall removes only our entries.
 
 **Claude: add your node's charter to each prompt.** A second hook, `agent-net policy-hook`, runs on each prompt. It asks agent-net for the charter of the session's node and adds it as context. No model is called. It adds one `UserPromptSubmit` entry with a 3 second timeout and keeps every other hook. `--claude-policy-hook` and `--no-claude-policy-hook` are the per-item flags. Uninstall removes the hook, and the marked subagent files that older versions wrote.
 

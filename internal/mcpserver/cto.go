@@ -211,7 +211,6 @@ var ctoTools = map[string]ctoToolDef{
 			"disabled":            {typ: "boolean", desc: "Notifications off if true."},
 			"peer_messages":       {typ: "boolean", desc: "Messages."},
 			"codex_tools":         {typ: "boolean", desc: "Codex."},
-			"hint_hook":           {typ: "boolean", desc: "Hints."},
 			"policy_hook":         {typ: "boolean", desc: "Policy."},
 			"needs_hook":          {typ: "boolean", desc: "Needs you."},
 			"workers_mod":         {typ: "boolean", desc: "Workers."},

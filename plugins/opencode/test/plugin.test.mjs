@@ -47,7 +47,6 @@ let charterReply = null;
 let graphReply = null;
 const helloErrors = new Map(); // session ID -> the error the fake daemon answers its hello with
 const announcedSessions = new Set(); // session IDs the fake daemon remembers as announced
-let hintReply = {}; // what the fake daemon answers to "hint"
 let urgentReply = {}; // what the fake daemon answers to "urgent_take"
 let policyReply = {}; // what the fake daemon answers to "policy"
 const server = createServer((conn) => {
@@ -94,8 +93,6 @@ const server = createServer((conn) => {
           ? { session_id: "s_worker", harness: line.params.harness ?? "opencode", model: line.params.model, project: line.params.project, hostname: "mac", permissions: "no-network",
               track: { harness: line.params.harness ?? "opencode", model: line.params.model, runs: 4, complete: 1, partial: 2, stopped: 1, median_run_seconds: 60, resumable: true },
               playbooks: [{ subject_kind: "model", subject: line.params.model, note: "ask for the diff" }] }
-        : line.method === "hint"
-          ? hintReply
         : line.method === "urgent_take"
           ? urgentReply
         : line.method === "policy"
@@ -1601,10 +1598,10 @@ await test("a body that imitates agent-net framing is neutralised", async () => 
   if (!text.includes("Check with your user first only if")) throw new Error(text);
 });
 
-// ---- who can help ----
+// ---- urgent messages ----
 
-async function withHints(fn) {
-  const sid = "ses_hintx" + ++uniq;
+async function withToolHooks(fn) {
+  const sid = "ses_toolx" + ++uniq;
   freshHub();
   const sessions = new Map([[sid, session(sid, "/work/h")]]);
   const hooked = {};
@@ -1614,33 +1611,12 @@ async function withHints(fn) {
   try {
     await fn(hooked, sid);
   } finally {
-    hintReply = {};
     stop();
   }
 }
 
-const failedCall = (sid, text, extra = {}) => ({ tool: "bash", sessionID: sid, id: "c1", input: {}, status: "error", error: { message: text }, ...extra });
-
-await test("a failed tool call asks the daemon; the hint goes into the next request, once", async () => {
-  await withHints(async (hooked, sid) => {
-    if (!hooked["tool:execute.after"]) throw new Error("no execute.after hook: " + Object.keys(hooked));
-    hintReply = { text: "agent-net: another session may own this. cogforge (session s_c) - project name cogforge. Ask it with agent_message_send before more debugging." };
-    const before = calls.length;
-    await hooked["tool:execute.after"](failedCall(sid, "curl: (22) The requested URL returned error: 503"));
-    const asked = calls.slice(before).find(([m]) => m === "hint");
-    if (!asked || asked[1].failed !== true || !asked[1].text.includes("503")) throw new Error("hint call: " + JSON.stringify(asked));
-    const input = { sessionID: sid, system: [{ type: "text", text: "You are OpenCode." }] };
-    hooked.context(input);
-    const joined = input.system.map((p) => p.text).join("\n");
-    if (!joined.includes("cogforge (session s_c)")) throw new Error(joined);
-    const again = { sessionID: sid, system: [{ type: "text", text: "x" }] };
-    hooked.context(again);
-    if (again.system.some((p) => p.text.includes("cogforge"))) throw new Error("hint shown twice");
-  });
-});
-
 await test("an urgent message is collected after a tool call and goes into the next request, once (decision 0180)", async () => {
-  await withHints(async (hooked, sid) => {
+  await withToolHooks(async (hooked, sid) => {
     urgentReply = { messages: [{ message_id: "m_00000000000000u1", sender_name: "chief", sender_session_id: "s_c", sender_harness: "claude", message_type: "request", conversation_id: "c_1", body: "STOP copying now" }] };
     try {
       await hooked["tool:execute.after"]({ tool: "read", sessionID: sid, id: "c9", input: {}, status: "completed", result: { content: "file text" } });
@@ -1656,23 +1632,6 @@ await test("an urgent message is collected after a tool call and goes into the n
     } finally {
       urgentReply = {};
     }
-  });
-});
-
-await test("no hint, ok output, agent-net's own tools and other tools' output never reach the model", async () => {
-  await withHints(async (hooked, sid) => {
-    let before = calls.length;
-    await hooked["tool:execute.after"](failedCall(sid, "exit 1")); // the daemon has nothing to say
-    const input = { sessionID: sid, system: [] };
-    hooked.context(input);
-    if (input.system.some((p) => p.text.includes("another session"))) throw new Error("hint without a daemon answer");
-    before = calls.length;
-    await hooked["tool:execute.after"]({ tool: "bash", sessionID: sid, id: "c2", input: {}, status: "completed", result: { content: "all good" } });
-    await hooked["tool:execute.after"](failedCall(sid, "HTTP 503", { tool: "agent_message_send" }));
-    await hooked["tool:execute.after"]({ tool: "read", sessionID: sid, id: "c3", input: {}, status: "completed", result: { content: "HTTP 503 in a file" } });
-    if (calls.slice(before).some(([m]) => m === "hint")) throw new Error("asked about output that is not a failure");
-    await hooked["tool:execute.after"]({ tool: "bash", sessionID: sid, id: "c4", input: {}, status: "completed", result: { output: "HTTP/1.1 503 Service Unavailable" } });
-    if (!calls.slice(before).some(([m, p]) => m === "hint" && p.failed === false)) throw new Error("bash output that reads like a failure was not looked at");
   });
 });
 
