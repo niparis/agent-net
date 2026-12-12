@@ -277,13 +277,11 @@ func (d *Daemon) mcpHelloResult(ls *localSession, harness, toolsVersion string) 
 		shown, old = protocol.ToolsUnknown, true
 	}
 	d.mu.Lock()
-	announced := d.announcedSessions[key(harness, ls.info.NativeID)]
+	native := ls.info.NativeID
 	changed := ls.info.ToolsVersion != shown || ls.info.ToolsOld != old
 	ls.info.ToolsVersion, ls.info.ToolsOld = shown, old
 	d.mu.Unlock()
-	if announced {
-		res["announced"] = true
-	}
+	d.helloAnnounced(res, harness, native)
 	if changed {
 		d.wg.Add(1)
 		go func() {

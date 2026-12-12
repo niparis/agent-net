@@ -1490,6 +1490,15 @@ func (d *Daemon) hasAnnounced(harness, native string) bool {
 	return d.announcedSessions[key(harness, native)]
 }
 
+// helloAnnounced puts "announced" into a hello answer when the session announced
+// a task. It is the only place that writes that key. A plugin or an MCP process
+// keeps the flag in memory, and a reload loses it, so every hello says it.
+func (d *Daemon) helloAnnounced(res map[string]any, harness, native string) {
+	if d.hasAnnounced(harness, native) {
+		res["announced"] = true
+	}
+}
+
 // saveActivity keeps a session's real activity time across a daemon restart.
 func (d *Daemon) saveActivity(harness, native string, at time.Time) {
 	if d.st == nil || at.IsZero() {

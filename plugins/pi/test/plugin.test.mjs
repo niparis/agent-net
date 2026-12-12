@@ -458,6 +458,24 @@ await test("tool results end with the reminder until the session has announced",
   await p.fire("session_shutdown", {});
 });
 
+// A plugin reload loses the instance's flag. The daemon remembers the announce
+// and says so in its answer to hello, so the reminder must not come back.
+await test("a session the daemon remembers as announced gets no reminder after a reload", async () => {
+  replies.hello = { announced: true };
+  const p = makePi();
+  try {
+    extension(p.api);
+    const n = hellos.length;
+    await p.fire("session_start", { type: "session_start", reason: "startup" }, sessionCtx());
+    await until("hello", () => hellos.length === n + 1);
+    const text = (await p.tools.get("agent_sessions_find").execute("id", {})).content[0].text;
+    if (text.includes("Reminder")) throw new Error("reminder after the daemon said the session announced: " + JSON.stringify(text));
+  } finally {
+    delete replies.hello;
+    await p.fire("session_shutdown", {});
+  }
+});
+
 await test("agent_sessions_find shows public charter fields for a list and one session", async () => {
   const p = makePi();
   extension(p.api);

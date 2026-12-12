@@ -117,7 +117,7 @@ func TestAnnouncedSessionHasNoReminderAfterRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		st, ct := mcp.NewInMemoryTransports()
-		ss, err := newServer(d.Call, "v-test", Instructions, d.announced).Connect(ctx, st, nil)
+		ss, err := newServer(d.Call, "v-test", Instructions, d.flag).Connect(ctx, st, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,9 +151,13 @@ func TestAnnouncedSessionHasNoReminderAfterRestart(t *testing.T) {
 func TestReminderIsPerThread(t *testing.T) {
 	t.Setenv("AGENT_NET_WORKER", "")
 	ctx := context.Background()
-	srv := newServer(func(context.Context, string, any) (json.RawMessage, error) {
-		return json.RawMessage(`{}`), nil
-	}, "", Instructions, newAnnounceState())
+	socket := testsock.Path(t, "d.sock")
+	fake := newSilentDaemon(t, socket)
+	fake.answerNow()
+	rt := &threadRouter{socket: socket, harness: "codex", failures: &failureLog{}, perThread: map[string]*Daemon{}}
+	rt.root = rt.newDaemon("")
+	t.Cleanup(rt.Close)
+	srv := newServer(rt.Call, "", Instructions, rt.flag)
 	srv.AddReceivingMiddleware(metadataThread("threadId"))
 	st, ct := mcp.NewInMemoryTransports()
 	ss, err := srv.Connect(ctx, st, nil)

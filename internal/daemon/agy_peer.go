@@ -1714,9 +1714,7 @@ func (lc *localConn) helloInteractiveAgy(p helloParams, pid int) (any, error) {
 		return d.mcpHelloResult(ls, "agy", p.Version), nil
 	}
 	res := map[string]any{"node_id": d.cfg.NodeID, "version": d.helloVersion()}
-	if d.hasAnnounced("agy", p.NativeID) {
-		res["announced"] = true
-	}
+	d.helloAnnounced(res, "agy", p.NativeID)
 	return res, nil
 }
 func (lc *localConn) bindInteractiveAgy() bool {

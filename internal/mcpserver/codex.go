@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -39,13 +40,13 @@ func runThreaded(ctx context.Context, socket string, opts Options, harness, meta
 	go conn.readLoop()
 	cwd, _ := os.Getwd()
 	rt := &threadRouter{socket: socket, cwd: cwd, version: opts.Version, harness: harness, logf: logf,
-		failures: &failureLog{}, perThread: map[string]*Daemon{}, announced: newAnnounceState()}
+		failures: &failureLog{}, perThread: map[string]*Daemon{}}
 	rt.root = rt.newDaemon("")
 	defer rt.Close()
 	sw := newSwitcher(opts, conn, logf)
 	rt.root.conn(ctx)
 	// This connection has no thread, so its instructions carry the global level.
-	srv := newServer(rt.Call, opts.Version, StartInstructions(ctx, rt.root.Call), rt.announced, rt.takeNote)
+	srv := newServer(rt.Call, opts.Version, StartInstructions(ctx, rt.root.Call), rt.flag, rt.takeNote)
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
 	go sw.watch(watchCtx)
@@ -93,7 +94,6 @@ type threadRouter struct {
 	logf                          func(format string, a ...any)
 	failures                      *failureLog // shared by the root and the thread connections
 	root                          *Daemon     // no thread
-	announced                     *announceState
 
 	mu        sync.Mutex
 	perThread map[string]*Daemon
@@ -108,23 +108,31 @@ func (r *threadRouter) newDaemon(thread string) *Daemon {
 	d := NewDaemon(r.socket, hello)
 	d.Logf = r.logf
 	d.failures = r.failures
-	d.announced = r.announced
-	d.thread = thread
+	return d
+}
+
+// daemonFor is the connection of a thread, made on first use. "" is the root.
+func (r *threadRouter) daemonFor(thread string) *Daemon {
+	if thread == "" {
+		return r.root
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.perThread[thread]
+	if d == nil {
+		d = r.newDaemon(thread)
+		r.perThread[thread] = d
+	}
 	return d
 }
 
 func (r *threadRouter) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	if id, _ := ctx.Value(threadKey{}).(string); id != "" {
-		r.mu.Lock()
-		d := r.perThread[id]
-		if d == nil {
-			d = r.newDaemon(id)
-			r.perThread[id] = d
-		}
-		r.mu.Unlock()
-		return d.Call(ctx, method, params)
-	}
-	return r.root.Call(ctx, method, params)
+	return r.daemonFor(threadOf(ctx)).Call(ctx, method, params)
+}
+
+// flag is the announce flag of the thread the call belongs to.
+func (r *threadRouter) flag(ctx context.Context) *atomic.Bool {
+	return &r.daemonFor(threadOf(ctx)).announced
 }
 
 func (r *threadRouter) Close() {

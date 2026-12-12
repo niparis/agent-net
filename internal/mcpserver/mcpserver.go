@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -108,19 +109,18 @@ type announceIn struct {
 // New builds the server. Each tool forwards to the daemon.
 // version is the agent-net version reported to the MCP client ("dev" when empty).
 func New(call Caller, version string, note ...func(ctx context.Context) string) *mcp.Server {
-	return newServer(call, version, startInstructions(), newAnnounceState(), note...)
+	return newServer(call, version, startInstructions(), ownFlag(), note...)
 }
 
 // NewWithInstructions is New with the instructions the client reads at session
 // start (see StartInstructions).
 func NewWithInstructions(call Caller, version, instructions string, note ...func(ctx context.Context) string) *mcp.Server {
-	return newServer(call, version, instructions, newAnnounceState(), note...)
+	return newServer(call, version, instructions, ownFlag(), note...)
 }
 
-// newServer is NewWithInstructions with the announce state shared with the
-// daemon connections. A server that serves one session passes one state; a
-// server that serves several threads keys it by thread.
-func newServer(call Caller, version, instructions string, announced *announceState, note ...func(ctx context.Context) string) *mcp.Server {
+// newServer is NewWithInstructions with the announce flag of each call's
+// session (see flagOf).
+func newServer(call Caller, version, instructions string, announced flagOf, note ...func(ctx context.Context) string) *mcp.Server {
 	if version == "" {
 		version = "dev"
 	}
@@ -191,30 +191,16 @@ func staleToolsNote(take func(ctx context.Context) string) mcp.Middleware {
 	}
 }
 
-// announceState says which sessions of this MCP server have announced. The
-// daemon keeps the same answer for each native session, and every hello carries
-// it, so a process that switches to a new binary or redials after a daemon
-// restart does not make an announced session look new. The key is the thread
-// of a server that serves several (Codex, agy), and "" for one session.
-type announceState struct {
-	mu        sync.Mutex
-	announced map[string]bool
-}
+// flagOf gives the announce flag of the session that a call belongs to. A
+// server with one session gets the flag of its Daemon; a server that serves
+// several threads gets the flag of the thread in the call's context.
+type flagOf func(ctx context.Context) *atomic.Bool
 
-func newAnnounceState() *announceState {
-	return &announceState{announced: map[string]bool{}}
-}
-
-func (a *announceState) set(thread string) {
-	a.mu.Lock()
-	a.announced[thread] = true
-	a.mu.Unlock()
-}
-
-func (a *announceState) has(thread string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.announced[thread]
+// ownFlag is the flag of a server whose calls all belong to one session that
+// has no Daemon of its own.
+func ownFlag() flagOf {
+	var f atomic.Bool
+	return func(context.Context) *atomic.Bool { return &f }
 }
 
 // threadOf is the thread of the call in a server that serves several sessions.
@@ -227,7 +213,7 @@ func threadOf(ctx context.Context) string {
 // agent_announce with success, it adds the reminder line to the end of every
 // agent-net tool result, errors included. Tools of registered MCP servers
 // (named <server>__<tool>) are not touched.
-func announceReminder(announced *announceState) mcp.Middleware {
+func announceReminder(announced flagOf) mcp.Middleware {
 	// A worker has no announce tool, so the reminder would never go away.
 	if callerRole() == toolcatalog.RoleWorker {
 		return func(next mcp.MethodHandler) mcp.MethodHandler { return next }
@@ -250,10 +236,10 @@ func announceReminder(announced *announceState) mcp.Middleware {
 				}
 			}
 			if call.Params.Name == "agent_announce" && !out.IsError {
-				announced.set(threadOf(ctx))
+				announced(ctx).Store(true)
 				return res, err
 			}
-			if !announced.has(threadOf(ctx)) {
+			if !announced(ctx).Load() {
 				out.Content = append(out.Content, &mcp.TextContent{Text: AnnounceReminder})
 			}
 			return res, err
@@ -295,10 +281,10 @@ type Daemon struct {
 	hello  map[string]any
 	mu     sync.Mutex
 	cl     *client.Client
-	// announced is the state of the MCP server this connection serves. A hello
-	// that says the session announced sets it under thread.
-	announced *announceState
-	thread    string
+	// announced says the session announced its task. The daemon keeps that for
+	// each native session and says so in every hello, so a process that switches
+	// to a new binary or redials after a daemon restart does not look new.
+	announced atomic.Bool
 	// Changed gets a signal when the daemon says the MCP registry changed.
 	Changed chan struct{}
 	// OnHello, if set, gets the daemon's agent-net version after every
@@ -392,9 +378,11 @@ func (d *staleNote) takeNote() string {
 }
 
 func NewDaemon(socket string, hello map[string]any) *Daemon {
-	return &Daemon{socket: socket, hello: hello, Changed: make(chan struct{}, 1), failures: &failureLog{},
-		announced: newAnnounceState()}
+	return &Daemon{socket: socket, hello: hello, Changed: make(chan struct{}, 1), failures: &failureLog{}}
 }
+
+// flag is the announce flag of this Daemon's session, for a server with one session.
+func (d *Daemon) flag(context.Context) *atomic.Bool { return &d.announced }
 
 func (d *Daemon) Close() {
 	d.mu.Lock()
@@ -445,8 +433,8 @@ func (d *Daemon) conn(ctx context.Context) (*client.Client, error) {
 		// The daemon remembers the announce. A new process (after an upgrade
 		// switch, a reconnect or a daemon restart) learns it here, so the
 		// reminder stays gone for a session that announced.
-		if hr.Announced && d.announced != nil {
-			d.announced.set(d.thread)
+		if hr.Announced {
+			d.announced.Store(true)
 		}
 		mine, _ := d.hello["version"].(string)
 		d.observeVersion(mine, hr.Version)
@@ -457,11 +445,7 @@ func (d *Daemon) conn(ctx context.Context) (*client.Client, error) {
 		}
 	}
 	if d.OnHello != nil {
-		var r struct {
-			Version string `json:"version"`
-		}
-		json.Unmarshal(res, &r)
-		d.OnHello(r.Version)
+		d.OnHello(hr.Version)
 	}
 	return cl, nil
 }
@@ -578,7 +562,7 @@ func startupServer(ctx context.Context, d *Daemon, version string, note func(con
 	defer cancel()
 	// Connect now if the daemon is up; if not, the first tool call tries again.
 	d.conn(sctx)
-	srv := newServer(d.Call, version, StartInstructions(sctx, d.Call), d.announced, note)
+	srv := newServer(d.Call, version, StartInstructions(sctx, d.Call), d.flag, note)
 	// Registered MCP servers' tools follow the registry while this runs.
 	dyn := NewDynamic(srv, d.Call)
 	// Load them before serving, so the first tools/list already has them.
