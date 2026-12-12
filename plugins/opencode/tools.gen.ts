@@ -1324,7 +1324,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_owner_words_find",
-    "description": "Only for repo leads, the chief of staff and the CTO: say whether the owner typed a quote of 8 to 300 characters in the last 3 hours, and where and when, never the text.",
+    "description": "Only for repo leads, the chief of staff and the CTO: say whether the owner typed a quote of 8 to 300 characters in the last 24 hours, and where and when, never the text.",
     "inputSchema": {
       "type": "object",
       "properties": {

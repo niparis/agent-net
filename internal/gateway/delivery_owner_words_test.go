@@ -59,7 +59,7 @@ func TestStepReportRefusesWorkerOwnerWords(t *testing.T) {
 	t.Parallel()
 	r, q := ownerApprovalRig(t, "ask")
 	r.ownerTypes(r.caller, q.OwnerWords)
-	if found, err := r.s.FindOwnerWordsFor(q.OwnerWords, r.worker); err != nil || !found.Found {
+	if found, err := r.s.FindOwnerWords(q.OwnerWords); err != nil || !found.Found {
 		t.Fatalf("test quote was not found: %+v, %v", found, err)
 	}
 	q.SessionID = r.worker
