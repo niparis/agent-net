@@ -1,5 +1,7 @@
 # Ask and wait lifecycle
 
+Superseded in part: decision [0196](../decisions/0196-remove-the-desk.md) (2026-11-26) removed the Desk and its ask table (`inbox_items`). An ask is now a message to the chief of staff. Read the ask states below as the design of 2026-11.
+
 This page is the state chart of an ask and of a session wait. It is the spec
 that two property tests check. It describes what the code does today and
 the rules it must keep. It does not add a rule.

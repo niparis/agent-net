@@ -1,8 +1,11 @@
 # Owner front door: build plan
 
-Status: built. The chief of staff, the Desk and the CTO intake are live
-(decisions 0150 to 0152). Each step was one change, built by a worker, accepted
-by the agent-net lead and merged by the merger.
+Status: built, then superseded in part. The chief of staff and the CTO intake
+were built (decisions 0150 to 0152). Each step was one change, built by a
+worker, accepted by the agent-net lead and merged by the merger. The Desk was
+removed by decision [0196](../decisions/0196-remove-the-desk.md) (2026-11-26).
+What needs the owner now goes to the chief of staff as a message, so the Desk
+steps below no longer apply. They stay as the record of the build.
 
 Decisions: [0150](../decisions/0150-owner-front-door.md) (roles, Desk,
 answers, safety net, measures), [0151](../decisions/0151-cto-or-chief-confirms-picker-overrides.md)

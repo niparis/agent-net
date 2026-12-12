@@ -131,7 +131,7 @@ Caller ratings (1 to 5) are stored with the run's facts and shown on the Quality
 
 ## What the owner sees
 
-The Needs you section of the Desk holds the approvals and decisions that the pipeline sends to the owner. Each of those is an Inbox item, and answering it records the owner's evidence. A change's steps and what is waiting are on the Changes screen and in `agent_changes_find`.
+Approvals and decisions that the pipeline needs from the owner go to the chief of staff as messages. The chief asks him. His answer, quoted to the CTO, records the owner's evidence. A change's steps and what is waiting are on the Changes screen and in `agent_changes_find`.
 
 The owner can also report a verify step himself, on a merged change. The gateway takes that as a direct owner report.
 
@@ -186,7 +186,7 @@ Change `ch_01128b1ba413e8aa` made the skill suggester ignore common words. It wa
 
 Three things happened next, all from the record.
 
-- The failed verify was filed as a defect on the worker, at severity 2. The gateway read severity from the report's `severity` field. The Desk log got a line for it.
+- The failed verify was filed as a defect on the worker, at severity 2. The gateway read severity from the report's `severity` field. The gateway wrote a log line for it.
 - The change stayed in state `merged`, not `done`. Verify is the last step, and it failed.
 - The fix is a new change, `ch_afd4fb1773bb1d9c`, submitted with `fixes=ch_01128b1ba413e8aa`. The fix rule above counts it once against the old change.
 
