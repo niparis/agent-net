@@ -150,40 +150,59 @@ func TestMergerCTORecipe(t *testing.T) {
 	}
 }
 
-func TestMergerFirstMessageContracts(t *testing.T) {
-	for _, rule := range []string{"Each step task includes its contract: follow it.", "Never force-push", "Never use the owner's checkout", "Never commit build outputs, binaries or secrets", "Report every step"} {
+// The merger owns the queue and the suite. A broken or flaky test on the
+// default branch, and a slow suite, are its work, done through normal changes.
+func TestMergerFirstMessageOwnsTheSuite(t *testing.T) {
+	for _, rule := range []string{
+		"getting ready changes tested and merged, fast and safe",
+		"broken or flaky test is yours to fix",
+		"slow suite is yours to make faster",
+		"through a worker and a normal reviewed change",
+		"A change's own failing test goes back to that change's author",
+		"never write features to make a test pass",
+	} {
 		if !strings.Contains(MergerFirstMessage, rule) {
 			t.Errorf("missing %q", rule)
 		}
 	}
-	for _, rule := range []string{"For release, follow", "renumber mechanically", "resolves the conflict in its own merge worktree", "merge-<change id>"} {
-		if strings.Contains(MergerFirstMessage, rule) {
-			t.Errorf("private step rule %q", rule)
-		}
-	}
 }
 
-func TestMergerFirstMessageBatchRules(t *testing.T) {
-	for _, rule := range []string{"merge-batch-<n>", "git diff --name-only", "--no-ff", "batch tip", "fields.tested_commit", "change head", "one at a time", "sensitive paths", "depend on each other", "CI link"} {
-		if !strings.Contains(MergerFirstMessage, rule) {
-			t.Errorf("missing batch rule %q", rule)
-		}
-	}
-}
-
-// The merger prompt carries the train rule, including the local bisect before
-// any re-push. It stays out of the shared guidance block.
-func TestMergerFirstMessageMergeTrain(t *testing.T) {
+// The brief states what the merger owns and the safety lines. It does not
+// stack procedure the model can work out from the step contracts and the tools.
+func TestMergerFirstMessageIsShortAndSafetyOnly(t *testing.T) {
 	for _, rule := range []string{
-		"train mode",
-		"test each change locally with the targeted packages",
-		"Run CI once on the train tip",
-		"Cite that one run for every change in the train",
-		"bisect locally to find the culprit before you re-push",
+		"Never force-push, retag or delete tags",
+		"Push only a tested tip",
+		"Never use the owner's checkout or another session's worktree",
+		"Never commit build outputs, binaries or secrets",
+		"hashes read from git",
+		"chief of staff",
 	} {
 		if !strings.Contains(MergerFirstMessage, rule) {
-			t.Errorf("missing train rule %q", rule)
+			t.Errorf("missing safety line %q", rule)
 		}
+	}
+	for _, rule := range []string{
+		"Claim test and merge step tasks",
+		"Each step task includes its contract",
+		"merge-batch-<n>",
+		"--no-ff",
+		"fields.tested_commit",
+		"train mode",
+		"bisect locally",
+		"After-merge steps still require evidence",
+		"Never sit idle",
+		"A rejected or failed tool call",
+		"You stop only when the owner says stop",
+		"Ask the caller when a change is unclear",
+		"Keep ordered files the project defines",
+	} {
+		if strings.Contains(MergerFirstMessage, rule) {
+			t.Errorf("procedure rule %q stayed", rule)
+		}
+	}
+	if words := len(strings.Fields(MergerFirstMessage)); words > 250 {
+		t.Errorf("merger brief is %d words; keep the rules it can work out out of it", words)
 	}
 }
 

@@ -3494,7 +3494,10 @@ new merger. Completed evidence is preserved. The registration is stored in the
 
 The merger reads the project's own instructions and build files, tests the
 changed parts, reads CI results where available, and merges in its own merge
-worktree. When the project has CI, it pushes the merged commit to a CI
+worktree. It owns the default branch's tests: a broken or flaky test there, and
+a slow suite, are its to fix through workers and normal reviewed changes. A
+change's own failing test goes back to that change's author. When the project
+has CI, it pushes the merged commit to a CI
 branch, for example `merge-<change id>`, and waits for CI to pass on that exact
 commit. If no CI run appears for the CI branch within the project's usual
 time, it reports fail and pushes nothing to the default branch. Once CI passes,
