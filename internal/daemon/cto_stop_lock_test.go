@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -20,9 +21,14 @@ type hungClaudeStop struct {
 	d       *Daemon
 	child   *exec.Cmd
 	reaped  chan struct{}
+	base    string
 	entered string
 	release string
-	stops   string
+	// releaseFile keeps the write end of the release pipe open. The fake reads
+	// the pipe, so it ends when this file closes: on release, and if the test
+	// process dies and the kernel closes every descriptor it held.
+	releaseFile *os.File
+	stops       string
 }
 
 func newHungClaudeStop(t *testing.T) *hungClaudeStop {
@@ -45,6 +51,7 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 	f := &hungClaudeStop{
 		d:       d,
 		reaped:  make(chan struct{}),
+		base:    base,
 		entered: filepath.Join(base, "entered"),
 		release: filepath.Join(base, "release"),
 		stops:   filepath.Join(base, "stops.log"),
@@ -53,7 +60,19 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = stop ]; then\n  echo \"$2\" >> %q\n  touch %q\n  while [ ! -f %q ]; do sleep 0.05; done\nfi\n", f.stops, f.entered, f.release)
+	// The stop reads a pipe and gets EOF when the test closes its write end.
+	// A release file had a race: the folder removal could delete it before the
+	// fake looked again, and the fake then looped forever. A pipe also ends the
+	// fake when a killed test process leaves no writer.
+	if err := syscall.Mkfifo(f.release, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	releaseFile, err := os.OpenFile(f.release, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.releaseFile = releaseFile
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = stop ]; then\n  echo \"$2\" >> %q\n  touch %q\n  cat %q >/dev/null\nfi\n", f.stops, f.entered, f.release)
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -64,13 +83,16 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 		t.Fatal(err)
 	}
 	go func() { _ = f.child.Wait(); close(f.reaped) }()
-	// Cleanups run last first: the hung stop is released before anything else
-	// is torn down.
+	// Cleanups run last first. The fake is released and checked gone before the
+	// folder that holds its script is removed.
+	t.Cleanup(func() {
+		f.releaseStop()
+		f.assertNoStopProcess(t)
+	})
 	t.Cleanup(func() {
 		_ = f.child.Process.Kill()
 		<-f.reaped
 	})
-	t.Cleanup(func() { _ = os.WriteFile(f.release, nil, 0o600) })
 	token, alive := procToken(f.child.Process.Pid)
 	if !alive {
 		t.Fatal("the fake Claude job is not alive")
@@ -106,6 +128,52 @@ func (f *hungClaudeStop) waitStopEntered(t *testing.T) {
 		_, err := os.Stat(f.entered)
 		return err == nil
 	})
+}
+
+// releaseStop lets the hung `claude stop` answer, as a wedged service that
+// recovers does. Closing the only write end also ends the fake if the test
+// process is killed.
+func (f *hungClaudeStop) releaseStop() {
+	if f.releaseFile != nil {
+		_ = f.releaseFile.Close()
+		f.releaseFile = nil
+	}
+}
+
+// assertNoStopProcess fails the test when its hung `claude stop` or a process
+// it started is still alive. Cleanup runs before the test folder is removed.
+func (f *hungClaudeStop) assertNoStopProcess(t *testing.T) {
+	t.Helper()
+	left := func() []int {
+		var pids []int
+		for _, pid := range processList() {
+			if pid <= 1 || pid == os.Getpid() {
+				continue
+			}
+			for _, a := range processArgs(pid) {
+				if a == f.base || strings.HasPrefix(a, f.base+string(filepath.Separator)) {
+					pids = append(pids, pid)
+					break
+				}
+			}
+		}
+		return pids
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		pids := left()
+		if len(pids) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			for _, pid := range pids {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+			t.Errorf("processes still run a fake from the test folder after it ended: %v", pids)
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // crashStopHangs ends the job's process, so the crash monitor stops the CTO,
@@ -203,9 +271,7 @@ func TestCTOStopDuringSlowStopLeavesNoHalfStoppedRun(t *testing.T) {
 			t.Error("presence says the CTO runs while the owner stops it")
 		}
 	})
-	if err := os.WriteFile(f.release, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	f.releaseStop()
 	<-stopped
 	f.assertStopped(t)
 }
@@ -226,9 +292,7 @@ func TestCTOStopDuringSlowResetLeavesNoHalfStoppedRun(t *testing.T) {
 			t.Error("an adoption bound the job that the reset is ending")
 		}
 	})
-	if err := os.WriteFile(f.release, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	f.releaseStop()
 	if err := <-reset; err != nil {
 		t.Fatal(err)
 	}

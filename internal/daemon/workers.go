@@ -1258,6 +1258,14 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 		d.st.deleteWorker(id)
 	}
 	d.wmu.Unlock()
+	// The private OpenCode server dies with the process group, but a view of
+	// its session lives under agent-net's herdr server, outside that group.
+	// Only OpenCode leaves such a view; stop already cleans every harness.
+	if harness == "opencode" {
+		if n := d.killWorkerLeftoverProcesses(row); n > 0 {
+			d.Logf("worker.end_processes worker=%s session=%s harness=%s ended=%d", id, sid, harness, n)
+		}
+	}
 	endStatus, endNote := d.endFacts(w, reason)
 	d.rememberEnded(w, endStatus, endNote, time.Now())
 	ran := time.Since(started)
