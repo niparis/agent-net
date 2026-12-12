@@ -155,6 +155,9 @@ var migrations = []string{
 DROP INDEX IF EXISTS nudge_repo_sessions_limited;
 DROP TABLE IF EXISTS nudge_fires;
 DROP TABLE IF EXISTS nudge_pauses`,
+	// 264: finds the stored owner ask of a delivery step by its key alone, on
+	// every gateway start, without scanning the messages.
+	`CREATE INDEX messages_step_ask ON messages (idem_key) WHERE idem_key GLOB 'owner_item:step:*'`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The

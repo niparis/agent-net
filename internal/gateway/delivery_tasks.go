@@ -1929,6 +1929,15 @@ func (s *Store) queueOwnerApproval(tx *sql.Tx, c protocol.Change, ref protocol.S
 	if ref.AfterMerge {
 		commit = c.MergedCommit
 	}
+	about := "step:" + stepAboutID(c.ID, c.Revision, ref, commit)
+	// Every gateway start queues the open steps again. The about ID names the
+	// step, revision and commit, so an ask stored for it stands, whichever
+	// caller session sent it and however that release worded it.
+	var asked bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages WHERE idem_key GLOB 'owner_item:step:*' AND idem_key>=? AND idem_key<?)`,
+		ownerItemKeyPrefix+about+":", ownerItemKeyPrefix+about+";").Scan(&asked); err != nil || asked {
+		return err
+	}
 	args := map[string]any{
 		"change": c.ID, "step": ref.Step, "commit": commit,
 		"result": protocol.StepResultPass, "owner_words": "<quote the owner's words>",
@@ -1947,7 +1956,7 @@ func (s *Store) queueOwnerApproval(tx *sql.Tx, c protocol.Change, ref protocol.S
 	}
 	body := fmt.Sprintf("Approve %s for change %s, project %s, branch %s, commit %s\n%s",
 		strings.TrimPrefix(ref.String(), "approve for "), c.ID, c.Project, c.Branch, commit, how)
-	_, _, err := s.sendToChief(tx, c.Caller, "step:"+stepAboutID(c.ID, c.Revision, ref, commit), body)
+	_, _, err := s.sendToChief(tx, c.Caller, about, body)
 	return err
 }
 
