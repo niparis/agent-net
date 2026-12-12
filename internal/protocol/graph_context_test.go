@@ -143,3 +143,41 @@ func TestRelationText(t *testing.T) {
 		}
 	}
 }
+
+// Delivery steps are grouped by who holds them: one sentence per owner of a
+// project and one per target of a node, in edge order, and the approvals come
+// after the grouped sentences.
+func TestDeliveryStepsGroupByOwnerAndTargetInEdgeOrder(t *testing.T) {
+	g := Graph{
+		Nodes: []Node{{Name: "app", Kind: "component"}, {Name: "other", Kind: "component"}, {Name: "merger", Kind: "architect"}, {Name: "runner", Kind: "component"}},
+		Edges: []Edge{
+			{From: "merger", To: "app", Kind: "reviews"},
+			{From: "merger", To: "other", Kind: "tests"},
+			{From: "merger", To: "app", Kind: "merges"},
+			{From: "merger", To: "app", Kind: "approves"},
+			{From: "runner", To: "app", Kind: "tests_after_merge"},
+		},
+	}
+	label := func(kind string) string { return DeliveryEdgeRef(kind).String() }
+	approve := label("approves")
+	assertInOrder(t, NodeContext(g, "merger"),
+		"You own "+joinAnd([]string{label("reviews"), label("merges")})+" for app.",
+		"You own "+label("tests")+" for other.",
+		"You are assigned "+approve+" for app, subject to its approval rule.")
+	assertInOrder(t, NodeContext(g, "app"),
+		"merger owns "+joinAnd([]string{label("reviews"), label("merges")})+" for your project.",
+		"runner owns "+label("tests_after_merge")+" for your project.",
+		"merger is assigned "+approve+" for your project, subject to the approval rule.")
+}
+
+func assertInOrder(t *testing.T, text string, wants ...string) {
+	t.Helper()
+	at := 0
+	for _, want := range wants {
+		i := strings.Index(text[at:], want)
+		if i < 0 {
+			t.Fatalf("want %q after the earlier lines, in:\n%s", want, text)
+		}
+		at += i + len(want)
+	}
+}

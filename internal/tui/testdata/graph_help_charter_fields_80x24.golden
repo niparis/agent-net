@@ -1,0 +1,24 @@
+Keys · Graph ───────────────────────────────────────────────────────────────────
+  more above
+  maturity         sets the default rules; the only charter field with an
+                   enforced effect
+  accepts          your agent reads it every turn, and a worker's brief. A
+                   worker for a connected node gets only the first 40
+                   characters.
+  refuses          same as accepts
+  escalate         your agent reads it every turn, and a worker's brief
+  purpose          your agent reads it every turn, and a worker's brief
+  maturity_note    explains the repo enum
+  rules            free text at every level; read by agents
+  sources          the level and scope of each effective field
+  feature_requests your agent reads it every turn, and a worker's brief
+
+ Global keys
+  1-5                    switch tabs: Sessions, Graph, Quotas, Messages,
+                         Settings
+  enter                  go into the selected thing
+  arrows, j/k            move
+  esc                    back; first clears a filter you typed
+  /                      filter or search
+  more below
+up/down scroll  ? all screens  esc close

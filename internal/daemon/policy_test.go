@@ -1,10 +1,12 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -86,5 +88,34 @@ func TestPolicyAgentCharterInTheOneCharterLine(t *testing.T) {
 	got := askPolicy(t, client, protocol.PolicyRequest{})
 	if !strings.Contains(got.Charter, "Charter: purpose: agent goal | accepts: repo boundary") || strings.Count(got.Charter, "agent goal") != 1 || strings.Contains(got.Charter, "Your agent charter") {
 		t.Fatalf("charter: %q", got.Charter)
+	}
+}
+
+// A session start that a turn has just answered reuses that answer: the gateway
+// is read once, not again for the charter text.
+func TestCharterTextReusesTheAnswerOfARecentTurn(t *testing.T) {
+	var reads []string
+	d := &Daemon{cfg: Config{testGatewayCall: func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+		switch typ {
+		case "policy.get":
+			reads = append(reads, typ)
+			return json.RawMessage(`{"project":"demo","charter":"agent line"}`), true, nil
+		case "context.get":
+			reads = append(reads, typ)
+			return json.RawMessage(`{"charter":"node line","notes":"notes line"}`), true, nil
+		}
+		return nil, false, nil
+	}}}
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	d.policy.now = func() time.Time { return now }
+	ctx := context.Background()
+	ls := &localSession{sessionID: "s_turn", info: protocol.SessionInfo{Harness: "codex"}}
+	d.policyOf(ctx, "s_turn")
+	reads = nil
+	if got, want := d.charterTextFor(ctx, ls), "node line\nagent line\nnotes line"; got != want {
+		t.Fatalf("charter text:\n%s\nwant:\n%s", got, want)
+	}
+	if len(reads) != 0 {
+		t.Fatalf("the session start read the gateway again: %v", reads)
 	}
 }
