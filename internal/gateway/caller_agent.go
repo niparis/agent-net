@@ -228,7 +228,7 @@ func callerStepRefusal(q deliveryQuerier, c protocol.Change, ref protocol.StepRe
 	if holder == submittingCallerSQL {
 		return reject("%s is owned by the caller", ref)
 	}
-	return reject("%s of a merger's change is owned by the merger's lead. With no live lead, the merger names a reviewer with agent_step_claim", ref)
+	return reject("%s of a merger's change is owned by the merger's lead", ref)
 }
 
 // waitingCallerTask is one unclaimed caller step that has no live owner.
@@ -352,7 +352,7 @@ func (g *Gateway) wakeCallerAgent(ctx context.Context, key string, tasks []waiti
 	}
 	var target string
 	err := g.store.db.QueryRow(`SELECT s.id FROM sessions s JOIN delivery_changes c ON c.id=?
-		WHERE s.online=0 AND s.worker='' AND s.harness IN ('claude','codex','opencode') AND s.archived_at=0 AND s.replaced_by=''
+		WHERE s.online=0 AND s.worker='' AND s.harness IN ('claude','codex','opencode','agy') AND s.archived_at=0 AND s.replaced_by=''
 		AND s.wake_failed_at=0
 		AND (s.id=? OR (s.agent_id=? AND NOT `+ownsOtherStepSQL("s")+`))
 		ORDER BY CASE WHEN s.id=? THEN 0 ELSE 1 END,s.last_seen DESC,s.id LIMIT 1`,

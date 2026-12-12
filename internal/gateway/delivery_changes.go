@@ -1193,14 +1193,14 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 			continue
 		}
 		var online int
-		var byParent bool
+		var byParent, noLead bool
 		if st.Owner.Kind == protocol.OwnerMerger {
 			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos pm JOIN sessions s ON s.id=pm.merger_session WHERE pm.id=? AND s.online=1)`, c.Project).Scan(&online)
 		} else if st.Owner.Kind == protocol.OwnerCaller {
 			var holder callerSQL
 			if holder, err = changeCallerSQL(s.db, c.ID, st.Step); err == nil {
 				byParent = holder != submittingCallerSQL
-				err = s.db.QueryRow(`SELECT `+holder.ownerLive()+` FROM delivery_changes c WHERE c.id=?`, c.ID).Scan(&online)
+				err = s.db.QueryRow(`SELECT `+holder.ownerLive()+`, `+string(holder)+`='' FROM delivery_changes c WHERE c.id=?`, c.ID).Scan(&online, &noLead)
 			}
 		} else {
 			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s
@@ -1221,7 +1221,11 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 					owner = "lead"
 				}
 			}
-			st.Note = deliveryStatusNote(st.Note, "waiting for "+owner+" (offline)")
+			waiting := "waiting for " + owner + " (offline)"
+			if noLead {
+				waiting = "the merger has no project lead"
+			}
+			st.Note = deliveryStatusNote(st.Note, waiting)
 		}
 	}
 	for i := range v.Steps {
