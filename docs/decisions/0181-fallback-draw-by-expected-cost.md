@@ -49,5 +49,5 @@ qualifies, the rotation and the cost pick are exactly as before.
 - The fallback no longer uses the cell score as a weight. In a fallback no cell
   has three tasks, so the score is a guess from the benchmark. Rework enters the
   cost through the clean share.
-- The replay tool (`tools/pickerreplay`, flag `-fallback`) reads the recorded
-  fallback picks and shows how the draw would have changed.
+- The replay tool (`tools/pickerreplay`, flag `-fallback`, since removed) read
+  the recorded fallback picks and showed how the draw would have changed.

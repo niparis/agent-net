@@ -453,7 +453,7 @@ One row per candidate (worker, model and effort) of every automatic worker pick,
 - **Columns:** `run_id`, `pos`, `name`, `harness`, `provider`, `model`, `effort`, `rule`, `bucket_lo`, `bucket_hi`, `fallback`, `cell_score`, `cell_low`, `cell_high`, `cell_n`, `is_allowed`, `is_qualified`, `is_prior`, `is_best`, `is_chosen`, `is_winner`, `left_out_reason`, `cost_known`, `cost_recorded`, `price_unknown`, `cost_per_run`, `p_clean`, `rescue_cost`, `expected_cost`, `pace_room`, `pace_factor`, `adjusted_cost`, `weight`, `probability`, `skipped_reason`, `explore`, `explore_credit_before`, `explore_credit_after`, `margin`
 - **Rows on 2026-11-22:** 6474
 - **Written by:** `gateway/worker_assessment.go`
-- **Read by:** `tools/pickerreplay`, `research/picker-ml`, `gateway/pick_quota.go` (names and reasons for `quota_read`)
+- **Read by:** `research/picker-ml`, `gateway/pick_quota.go` (names and reasons for `quota_read`)
 - **Shown in:** Not shown on a screen or in a tool. The gateway uses it itself
 - **Kept:** Forever.
 

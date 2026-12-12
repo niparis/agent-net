@@ -486,7 +486,7 @@ Worker runs, their quality and cost, and the data the picker reads.
 
 - **Holds:** One row per candidate (worker, model and effort) of every automatic worker pick, with the prices, scores and weights the picker read and why it was chosen or left out.
 - **Written by:** `gateway/worker_assessment.go`
-- **Read by:** `tools/pickerreplay`, `research/picker-ml`
+- **Read by:** `research/picker-ml`
 - **Shown in:** Not shown on a screen or in a tool. The gateway uses it itself.
 - **Kept:** Forever.
 

@@ -27,4 +27,4 @@ One migration copies each fact and drops nine tables.
 
 - The Workers log shows tokens and cost per run. A session that was continued shows them on its latest run only, where it showed the session's total on every run before.
 - A rating whose run is gone (the run was never recorded, or was pruned) no longer feeds the quality fit, because it has no run to read its model from.
-- `tools/pickerreplay` and `research/picker-ml` read `worker_runs.usage_*` and `worker_defects.blame` from a database file.
+- `research/picker-ml` reads `worker_runs.usage_*` and `worker_defects.blame` from a database file.

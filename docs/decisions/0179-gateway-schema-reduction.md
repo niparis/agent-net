@@ -62,7 +62,7 @@ After the double-write fix has merged:
 
 ### What stays, on purpose
 
-- `pick_candidates` has no reader in the gateway. `tools/pickerreplay` and `research/picker-ml` read it from the file.
+- `pick_candidates` has no reader in the gateway. `research/picker-ml` reads it from the file.
 - `skill_archive_latest` is a pointer and not the highest version.
 - `project_bar_next` is a counter that stops a deleted rule number from being used again.
 - `setting_revision` and `table_versions` are one-row tables read in transactions or moved by triggers.

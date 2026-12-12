@@ -408,7 +408,8 @@ The model's picks for this task:
 4. **Option A.** Keep Part 1. Do not tune alpha for Part 2 on this data: the
    quality gaps it multiplies do not hold up out of time.
 5. **Cost.** A pooled log-normal cost model is a candidate for the cost side
-   of the rule. Replay it with `tools/pickerreplay` before any change.
+   of the rule. Replay it before any change. The replay tool that did this,
+   `tools/pickerreplay`, was removed, so a new replay needs new code.
 6. **Today's p_clean is badly calibrated.** It is worse than a constant on the
    test tasks. Any rule that leans on `(1 - p) x rescue` inherits that error.
    A D-band clean rate would be more accurate today.

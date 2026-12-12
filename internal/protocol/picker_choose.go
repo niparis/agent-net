@@ -142,7 +142,14 @@ func (e *pickerEntry) adjusted() float64 {
 	return e.expected / quotaPaceFactor(e.room, e.measured)
 }
 
-// expectedCosts fills the cost terms of the entries. A run's cost already
+// PickerCost is one candidate's inputs and computed cost terms.
+type PickerCost struct {
+	Key, Name                         string
+	Cost, Pass, Rescue, Expected      float64
+	CostKnown, Recorded, PriceUnknown bool
+}
+
+// PickerExpectedCosts fills the cost terms of the entries. A run's cost already
 // holds its fix rounds, so p counts only the tasks that ended clean (complete,
 // no failed accept, review or test step, no defect found later) and the
 // score's quarter per fix round is not used a second time. p is shrunk to the
@@ -151,21 +158,7 @@ func (e *pickerEntry) adjusted() float64 {
 // the bucket, the ladder being ordered by price per token; the dearest model's
 // rescue is itself. An entry with no cost data takes the mean of the others, or
 // 1 when none has any, so the ranking then follows p.
-// PickerCost is one candidate's inputs and computed cost terms.
-type PickerCost struct {
-	Key, Name                                     string
-	Quality                                       float64
-	Cost, Pass, Rescue, Expected, Rank            float64
-	CostKnown, Recorded, PriceUnknown, MeetsFloor bool
-}
-
-// PickerCostOptions select the cost replay policy and its weights.
-type PickerCostOptions struct {
-	Alpha, BestQuality, CleanFloor float64
-}
-
-// PickerExpectedCosts calculates the live picker cost terms in roster order.
-func PickerExpectedCosts(entries []*PickerCost, table *PickerTable, bucket int, prices *PriceBook, set PickerSettings, options PickerCostOptions) {
+func PickerExpectedCosts(entries []*PickerCost, table *PickerTable, bucket int, prices *PriceBook, set PickerSettings) {
 	var sum float64
 	var known int
 	rank := make(map[*PickerCost]float64, len(entries))
@@ -216,17 +209,15 @@ func PickerExpectedCosts(entries []*PickerCost, table *PickerTable, bucket int, 
 			e.Pass = c.Lo
 		}
 		e.Expected = e.Cost + float64((1-e.Pass)*e.Rescue)
-		e.Rank = e.Expected * math.Exp(options.Alpha*(options.BestQuality-e.Quality))
-		e.MeetsFloor = e.Pass >= options.CleanFloor
 	}
 }
 
 func expectedCosts(entries []*pickerEntry, table *PickerTable, bucket int, prices *PriceBook, set PickerSettings) {
 	costs := make([]*PickerCost, len(entries))
 	for i, e := range entries {
-		costs[i] = &PickerCost{Key: e.key, Name: e.name, Quality: e.cell.Score}
+		costs[i] = &PickerCost{Key: e.key, Name: e.name}
 	}
-	PickerExpectedCosts(costs, table, bucket, prices, set, PickerCostOptions{})
+	PickerExpectedCosts(costs, table, bucket, prices, set)
 	for i, e := range entries {
 		c := costs[i]
 		e.cost, e.pass, e.rescue, e.expected = c.Cost, c.Pass, c.Rescue, c.Expected

@@ -119,7 +119,7 @@ Columns: W = statements that write, R = statements that read, both in production
 | `outcome_overrules` | Outcomes the owner overruled | 2 | 3 | 1: store_outcome.go:85 | 1: store.go:4683 | **keep** |
 | `owner_settings` | Key-value store: owner settings and one-time markers | 3 | 23 | 34: cto_settings.go:47, cto_settings.go:90 (+1 in migrations) | 57: cto_settings.go:23, cto_settings.go:54 (+1 in migrations) | **keep**. 12 of 23 rows are markers; they move to gateway_state |
 | `permission_proposals` | Permission changes proposed by agents | 15 | 23 | 7: permissions.go:216, permissions.go:552 | 6: permissions.go:420, permissions.go:475 | **keep** |
-| `pick_candidates` | Every candidate of every automatic worker pick | 39 | 3716 | 1: worker_assessment.go:83 | 0 | **keep**. no reader in the gateway; read by tools/pickerreplay and research/picker-ml |
+| `pick_candidates` | Every candidate of every automatic worker pick | 39 | 3716 | 1: worker_assessment.go:83 | 0 | **keep**. no reader in the gateway; read by research/picker-ml |
 | `playbook` | Notes about models and harnesses | 11 | 15 | 4: track.go:352, track.go:360 (+3 in migrations) | 3: track.go:379, track.go:390 | **keep** |
 | `playbook_notes` | Old model notes, replaced by playbook | 4 | 0 | 0 | 0 (+1 in migrations) | **drop**. 0 rows; read only by migration (store.go:292); still named in topic_events.go:15 |
 | `profiles` | What each session announced (task, expertise) | 9 | 85 | 9: store_record.go:477, session_replace.go:206 (+2 in migrations) | 67: session_stall.go:59, store_inbox.go:754 (+4 in migrations) | **keep** |
@@ -209,7 +209,7 @@ Columns: W = statements that write, R = statements that read, both in production
 | `agent_charter_history` | 53 | One writer (`store_agent_charter.go:51`). No reader outside a migration. `graph_history` holds the same 53 changes. |
 | `node_scopes_history` | 12 | One writer (`node_scopes.go:168`). No reader. `graph_history` holds the same 12 changes. |
 
-`pick_candidates` (3716 rows, 39 columns) has no reader in the gateway, but it is not dead. `tools/pickerreplay/data.go:492` and `research/picker-ml/picker_ml/study.py:218` read it from the file, and `docs/reference.md:2775` documents it.
+`pick_candidates` (3716 rows, 39 columns) has no reader in the gateway, but it is not dead. `research/picker-ml/picker_ml/study.py:218` reads it from the file, and `docs/reference.md:2775` documents it.
 
 `retired_session_wakes` looks write-only but is read through its upsert: the `WHERE` of the `ON CONFLICT` clause is the back-off check (`session_wake.go:32-34`).
 
@@ -315,7 +315,7 @@ Without the `graph_nodes` step, which carries the most risk, the result is 119 t
 4. **Older daemons.** Daemons do not read tables. They call gateway operations, and only `internal/gateway` opens the file. A merge is safe for them as long as each operation returns the same result. No wire type changes in this plan.
 5. **Connected apps.** Apps also go through gateway operations. `apps`, `app_tokens`, `app_refresh_budget` and the `oauth_*` tables keep their shape, except the two rate-limit tables.
 6. **Topic lists and the read cache.** Screens refresh from lists of table names (`topic_events.go:14-23`, `nodesTables` at `nodes.go:148`, `calibrationTables`, `workerLogTables`, `learnedListTables`, `graphTables`). A merged table must be replaced in these lists in the same change, or a screen stops refreshing. For `nodes` there is a second effect: a health or inventory report would move the `nodes` stamp, and the Projects and Usage topics read `nodes`. Those lists must use column keys (`nodes.hostname` and so on), which `internal/sqlitecache` supports.
-7. **Direct readers of the file.** `tools/pickerreplay` reads `owner_settings`, `model_prices`, `pick_candidates` and the worker tables. `research/picker-ml` reads `pick_candidates` and `worker_assessments`. None of the tables they read change shape here. `worker_profiles` and `worker_rotation` stay in `owner_settings`.
+7. **Direct readers of the file.** `research/picker-ml` reads `pick_candidates` and `worker_assessments`. The replay tool that read `owner_settings`, `model_prices` and the worker tables was removed with `tools/pickerreplay`. None of the tables they read change shape here. `worker_profiles` and `worker_rotation` stay in `owner_settings`.
 8. **Triggers.** Six triggers name `graph_nodes` (two are on it, four on `projects` and `sessions` test it). They must be rewritten in the migration that removes it. No other removed table has a trigger.
 9. **`inventory_reports` is large.** 1.3 MB for 2 machines. As a column of `nodes` it must be the last column, and no `SELECT *` may read `nodes`.
 10. **`delivery_step_inbox` without a task row.** Before the fold, check that every inbox row has a task row with the same key. The migration must fail loudly if one does not.
