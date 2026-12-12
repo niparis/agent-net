@@ -1111,22 +1111,6 @@ Read settings owner read through the owner operation.
 - **Writes:** `repos`
 - **Gateway operations:** `settings.history`, `settings.snapshot`, `settings.target`
 
-### `cto_op:sign_in_list`
-
-Read sign in list through the owner operation.
-
-- **Reads:** `delivery_changes`, `sessions` (plus the common reads)
-- **Writes:** none found
-- **Gateway operations:** `sign_in.list`
-
-### `cto_op:sign_in_raise`
-
-Run the owner operation sign_in_raise.
-
-- **Reads:** `node_scopes`, `nodes`, `sessions`, `repos`, `agents`
-- **Writes:** `messages`, `setting_values`
-- **Gateway operations:** `sign_in.raise`
-
 ### `cto_op:step_report`
 
 Report pass, fail or needs_owner for the accept or review step that a change's caller named you to report. Name the full head commit you checked. Refused when the caller did not name you for that step.

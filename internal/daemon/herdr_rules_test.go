@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -115,21 +114,5 @@ func TestRemoteViewHostsInAgentNetHerdr(t *testing.T) {
 	requireHerdrRules(t, remoteLog)
 	if !hasOwnHerdrCall(t, remoteLog, "pane run w1:p1") {
 		t.Fatalf("the remote view is not in agent-net's herdr: %v", herdrCalls(t, remoteLog))
-	}
-}
-
-// A sign-in asked from another machine is hosted in agent-net's herdr, and
-// the answer names that herdr session for herdr --remote.
-func TestSignInPrepareHostsInAgentNetHerdr(t *testing.T) {
-	_, log := fakeOpenHerdr(t)
-	d := watchedDaemon(t, Config{NodeID: "n_mac", Hostname: "mac"})
-	raw, _ := json.Marshal(protocol.SignInPrepare{Provider: "alibaba"})
-	res, err := d.signInPrepare(raw)
-	if err != nil || !res.Opened || res.Session != "agent-net" {
-		t.Fatalf("prepare %+v, error %v", res, err)
-	}
-	requireHerdrRules(t, log)
-	if !hasOwnHerdrCall(t, log, "pane run w1:p1") {
-		t.Fatalf("the sign-in is not in agent-net's herdr: %v", herdrCalls(t, log))
 	}
 }

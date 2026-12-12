@@ -2726,12 +2726,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		g.logLine(typ, "app", p.ID, "grant", safeAppLog(p.Grant))
 		return nil, nil
 
-	case "sign_in.raise":
-		return g.signInRaise(ctx, nc, raw)
-
-	case "sign_in.close":
-		return map[string]bool{"ok": true}, g.signInClose(nc, raw)
-
 	case protocol.FrameClientError:
 		return g.handleClientError(raw)
 

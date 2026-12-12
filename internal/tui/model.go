@@ -1005,14 +1005,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
-
-	case signInCompleteMsg:
-		if msg.err != nil {
-			m.fail("Sign-in could not finish: " + sanitize(msg.err.Error()))
-		} else {
-			m.say("Sign-in finished. Checking quota.")
-		}
-		return m, nil
 	case onboardingMsg:
 		if msg.revision != m.onboardingRevision {
 			return m, nil

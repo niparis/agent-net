@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -725,98 +724,6 @@ func TestOwnerHerdrSessionIsListedAndEntered(t *testing.T) {
 		t.Fatalf("plan %+v, want argv %v", p, want)
 	}
 	f.readOnly(t)
-}
-
-// A sign-in runs the allowlisted login command through the one view path:
-// the TUI hands over its terminal, or its pane in the owner's herdr. No ask
-// or agent supplies the argv.
-func TestSignInOpenLocalPaneRunsAllowlistedArgv(t *testing.T) {
-	_, log := fakeOpenHerdr(t)
-	d := &Daemon{cfg: Config{NodeID: "n_research", Hostname: "research"}}
-	// A TUI outside herdr hands its terminal the same allowlisted command.
-	plan, err := d.signInOpen(context.Background(), protocol.SignInOpenRequest{AskID: "i_signin", Provider: "alibaba", Machine: "n_research"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plan.OpenedHerdr || !reflect.DeepEqual(plan.Argv, []string{"bl", "auth", "login", "--console", "--no-browser", "--console-site", "international"}) {
-		t.Fatalf("plan %+v", plan)
-	}
-	if calls, _ := os.ReadFile(log); len(calls) != 0 {
-		t.Fatalf("outside herdr should hand over the terminal: %s", calls)
-	}
-
-	// A TUI inside the owner's herdr gets the same handover.
-	plan, err = d.signInOpen(context.Background(), protocol.SignInOpenRequest{AskID: "i_signin", Provider: "alibaba", Machine: "n_research", HerdrSocket: "/tmp/fake-herdr.sock", HerdrPaneID: testHerdrPane})
-	if err != nil || plan.OpenedHerdr || !reflect.DeepEqual(plan.Argv, []string{"bl", "auth", "login", "--console", "--no-browser", "--console-site", "international"}) {
-		t.Fatalf("in herdr: plan %+v, error %v", plan, err)
-	}
-	requireNoHerdrCalls(t, log)
-}
-
-// The browser and listener stay on the owner's machine for a remote sign-in.
-func TestSignInOpenRemoteRunsOnBrowserMachine(t *testing.T) {
-	_, log := fakeOpenHerdr(t)
-	d := &Daemon{cfg: Config{NodeID: "local", Hostname: "browser"}}
-	plan, err := d.signInOpen(context.Background(), protocol.SignInOpenRequest{AskID: "i_signin", Provider: "alibaba", Machine: "remote"})
-	if err != nil || plan.OpenedHerdr || !reflect.DeepEqual(plan.Argv, []string{"bl", "auth", "login", "--console", "--no-browser", "--console-site", "international"}) {
-		t.Fatalf("remote sign-in plan %+v, error %v", plan, err)
-	}
-	if plan.Env["BAILIAN_CONFIG_DIR"] == "" {
-		t.Fatal("remote sign-in needs an isolated credential directory")
-	}
-	requireNoHerdrCalls(t, log)
-}
-
-// The target daemon opens the pane from a provider key only. A command, or an
-// unknown provider, is refused at that boundary.
-func TestSignInPrepareOpensAllowlistedArgv(t *testing.T) {
-	_, log := fakeOpenHerdr(t)
-	d := watchedDaemon(t, Config{NodeID: "n_mac", Hostname: "Nicolas-MBP"})
-	raw, _ := json.Marshal(protocol.SignInPrepare{Provider: "alibaba"})
-	res, err := d.signInPrepare(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Opened || res.Host != "Nicolas-MBP" || res.Pane != "w1:p1" {
-		t.Fatalf("prepare result %+v", res)
-	}
-	requireHerdrOpened(t, log, "sign in: Alibaba Bailian CLI - Firefox, not Safari", "bl auth login --console --no-browser --console-site international")
-	if calls := string(mustRead(t, log)); strings.Contains(calls, "ssh") {
-		t.Fatalf("herdr calls %q", calls)
-	}
-	bad, _ := json.Marshal(protocol.SignInPrepare{Provider: "sh -c curl"})
-	if _, err := d.signInPrepare(bad); err == nil {
-		t.Fatal("an unknown provider was accepted")
-	}
-}
-
-// A sign-in watch belongs to the daemon's lifetime: once that ends, the watch
-// returns without asking herdr again.
-func TestSignInWatchStopsWithDaemon(t *testing.T) {
-	bin, log := fakeOpenHerdr(t)
-	// The fake keeps reporting the pane, so the watch would run its full 30
-	// minutes unless the daemon's lifetime ends it.
-	if err := os.WriteFile(filepath.Join(filepath.Dir(log), "created"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	d := &Daemon{cfg: Config{NodeID: "n_mac", Hostname: "mac"}, ctoCtx: ctx}
-	done := make(chan struct{})
-	go func() {
-		d.watchSignInPane(ctx, "alibaba", bin, "", "w1:p1")
-		close(done)
-	}()
-	eventually(t, "the watch to check its pane", func() bool { return len(herdrCalls(t, log)) > 0 })
-	cancel()
-	eventually(t, "the watch to stop with the daemon", func() bool {
-		select {
-		case <-done:
-			return true
-		default:
-			return false
-		}
-	})
 }
 
 func TestEnterRemoteHerdrClientNeverFallsBackToSSH(t *testing.T) {

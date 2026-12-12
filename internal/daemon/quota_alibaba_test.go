@@ -170,7 +170,7 @@ func TestRefreshQuotaReadsAlibabaFromBL(t *testing.T) {
 	}
 }
 
-func TestRefreshQuotaKeepsBLsSignInErrorSoTheAskOpens(t *testing.T) {
+func TestRefreshQuotaKeepsBLsErrorText(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	useFakeBL(t)
 	dir := t.TempDir()
@@ -188,12 +188,9 @@ func TestRefreshQuotaKeepsBLsSignInErrorSoTheAskOpens(t *testing.T) {
 	if len(alibaba.Windows) != 0 || !strings.Contains(alibaba.Error, "no console access token found") {
 		t.Fatalf("alibaba row: %+v", alibaba)
 	}
-	if !protocol.SignInNeeded("alibaba", alibaba.Error) {
-		t.Errorf("the sign-in ask would not open for %q", alibaba.Error)
-	}
 }
 
-func TestRefreshQuotaReportsNetworkFailureWithoutSignInAsk(t *testing.T) {
+func TestRefreshQuotaReportsNetworkFailure(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	useFakeBL(t)
 	dir := t.TempDir()
@@ -211,9 +208,6 @@ func TestRefreshQuotaReportsNetworkFailureWithoutSignInAsk(t *testing.T) {
 	alibaba, _ := q.Provider("alibaba")
 	if len(alibaba.Windows) != 0 || !strings.Contains(strings.ToLower(alibaba.Error), "network") {
 		t.Fatalf("alibaba row does not explain network failure: %+v", alibaba)
-	}
-	if protocol.SignInNeeded("alibaba", alibaba.Error) {
-		t.Fatalf("network failure opened a sign-in ask: %q", alibaba.Error)
 	}
 }
 

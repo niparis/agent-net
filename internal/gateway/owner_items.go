@@ -13,9 +13,9 @@ import (
 )
 
 // Decision 0196: the owner has no Desk. The few gateway events that genuinely
-// need the owner's attention (held messages, @owner delivery steps, sign-in
-// requests and permission proposals) send one plain message to the chief of
-// staff (or log when there is no chief).
+// need the owner's attention (held messages, @owner delivery steps and
+// permission proposals) send one plain message to the chief of staff (or log
+// when there is no chief).
 
 // askDB is what both *sql.DB and *sql.Tx offer.
 type askDB interface {
