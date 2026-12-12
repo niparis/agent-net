@@ -18,10 +18,11 @@ import (
 // With AGENT_NET_PROOF_DIR set, the frames are written there
 // (scripts/agy-held-proof.sh).
 func TestAgyHeldProofScenario(t *testing.T) {
-	messages := map[string]protocol.Message{"m_wait": {ID: "m_wait", Body: "please review the change"}}
+	sent := protocol.Message{ID: "m_wait", Body: "please review the change", ConversationID: "c_review", CreatedAt: t0.Add(-2 * time.Minute)}
+	messages := map[string]protocol.Message{sent.ID: sent}
 	for _, step := range []struct{ file, action, detail string }{
 		{"1-draft", "send a message to an idle agy session while its input box holds a draft", "waiting: the input box shows a draft"},
-		{"2-unreadable", "the same, with work in the background and no input box on the screen", "waiting: no input box on the screen"},
+		{"2-no-box", "the same, with work in the background and no input box on the screen", "waiting: no input box on the screen"},
 		{"3-typed", "the input box is empty again", "typed into herdr; waiting for the turn to start"},
 	} {
 		events := []protocol.FeedEvent{ev(1, -2*time.Minute, "msg.dispatched", "m_wait", "s_0000000000000002", "s_0000000000000001", "request", func(e *protocol.FeedEvent) {
@@ -36,7 +37,7 @@ func TestAgyHeldProofScenario(t *testing.T) {
 			m = refresh(m, src)
 			m.tab = messagesTab
 			m.feedCur = m.feedLastVisible()
-			m.open = &openMsg{id: "m_wait", loading: true}
+			m.open = &openMsg{id: sent.ID, msg: sent}
 			frame := ansi.Strip(strings.Join(m.messageView(w, 8), "\n"))
 			if !strings.Contains(frame, step.detail) {
 				t.Fatalf("%dx%d: %q missing:\n%s", w, h, step.detail, frame)
