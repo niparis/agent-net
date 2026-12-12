@@ -1429,11 +1429,16 @@ func (d *Daemon) onOperatorFrame(ctx context.Context, l *link, typ, id string, r
 		var q protocol.EnterRequest
 		if json.Unmarshal(raw, &q) != nil || q.SessionID == "" {
 			err = errors.New("bad node.session_enter")
-		} else if handled, plan, ctoErr := d.ctoEnterQuery(ctx, q, true); handled {
-			data, err = plan, ctoErr
 		} else {
-			q.HerdrSocket, q.HerdrPaneID = "", "" // the asker's terminal means nothing here
-			data, err = d.localEnter(ctx, q, true)
+			var plan protocol.EnterPlan
+			if handled, p, ctoErr := d.ctoEnterQuery(ctx, q, true); handled {
+				plan, err = p, ctoErr
+			} else {
+				q.HerdrSocket, q.HerdrPaneID = "", "" // the asker's terminal means nothing here
+				plan, err = d.localEnter(ctx, q, true)
+			}
+			// The asker logs in over ssh with this machine's user, not its own.
+			data = d.withLoginUser(plan)
 		}
 	case protocol.FrameSignInPrepare:
 		// The gateway sends this only after the owner clicked the ask. It names

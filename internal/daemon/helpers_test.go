@@ -709,3 +709,13 @@ func TestClaudeDiscoveryGrace(t *testing.T) {
 		})
 	}
 }
+
+// remoteTarget is the ssh target of a session on host in these tests. The
+// machine that holds it sends its login user, which is this process's user
+// because both test nodes run in this process.
+func remoteTarget(host string) string {
+	if u := loginUserName(); u != "" {
+		return u + "@" + host
+	}
+	return host
+}

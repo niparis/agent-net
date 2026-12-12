@@ -351,7 +351,7 @@ func TestEnterRemoteStartedWorkerUsesHerdrClient(t *testing.T) {
 	}
 	waitSessionOnGateway(t, local.node, r.SessionID)
 	p := enterOfHerdr(t, local.node, r.SessionID, fakeHerdrSocket(localLog))
-	if want := []string{localBin, "--remote", remote.d.hostName(), "--session", "agent-net"}; !reflect.DeepEqual(p.Argv, want) {
+	if want := []string{localBin, "--remote", remoteTarget(remote.d.hostName()), "--session", "agent-net"}; !reflect.DeepEqual(p.Argv, want) {
 		t.Fatalf("remote worker plan %+v, want argv %v", p, want)
 	}
 	agent := remote.agentOf(t, r.SessionID)
@@ -546,7 +546,7 @@ func TestEnterRemoteViewReusesAgentNetTab(t *testing.T) {
 		a, err := local.d.agentView(context.Background(), id)
 		return err == nil && a.SessionID == id
 	})
-	want := []string{localBin, "--remote", remote.cfg.Hostname, "--session", "agent-net"}
+	want := []string{localBin, "--remote", remoteTarget(remote.cfg.Hostname), "--session", "agent-net"}
 	for i := 0; i < 2; i++ {
 		if p := enterOfHerdr(t, local, id, fakeHerdrSocket(localLog)); !reflect.DeepEqual(p.Argv, want) {
 			t.Fatalf("plan %d %+v, want argv %v", i, p, want)
@@ -573,7 +573,7 @@ func TestSessionStartHerdrRemoteCodex(t *testing.T) {
 	var r protocol.StartedSession
 	q := inHerdrStart(protocol.SessionStartRequest{Project: "garden", Harness: "codex", NodeID: remote.d.NodeID()}, fakeHerdrSocket(localLog))
 	mustJSON(t, local.cli.mustCall("session_start", q), &r)
-	if want := []string{localBin, "--remote", remote.d.cfg.Hostname, "--session", "agent-net"}; r.EnterPlan == nil || !reflect.DeepEqual(r.EnterPlan.Argv, want) {
+	if want := []string{localBin, "--remote", remoteTarget(remote.d.cfg.Hostname), "--session", "agent-net"}; r.EnterPlan == nil || !reflect.DeepEqual(r.EnterPlan.Argv, want) {
 		t.Fatalf("remote start %+v, want argv %v", r.EnterPlan, want)
 	}
 	// A Codex thread has no name of its own, so the tab carries its ID, as when
@@ -875,7 +875,7 @@ func TestEnterHerdrRemotePrivateWorkerKeepsCredentialsLocal(t *testing.T) {
 	local := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.HarnessPaths = map[string]string{"herdr": localBin} }})
 	waitSessionOnGateway(t, local, id)
 	p := enterOfHerdr(t, local, id, fakeHerdrSocket(localLog))
-	if want := []string{localBin, "--remote", remote.cfg.Hostname, "--session", "agent-net"}; !reflect.DeepEqual(p.Argv, want) {
+	if want := []string{localBin, "--remote", remoteTarget(remote.cfg.Hostname), "--session", "agent-net"}; !reflect.DeepEqual(p.Argv, want) {
 		t.Fatalf("plan %+v, want argv %v", p, want)
 	}
 	requireHerdrRemoteEnv(t, p)
@@ -909,7 +909,7 @@ func TestEnterHerdrRemotePrivateCodexKeepsTokenLocal(t *testing.T) {
 	local := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.HarnessPaths = map[string]string{"herdr": localBin} }})
 	waitSessionOnGateway(t, local, id)
 	p := enterOfHerdr(t, local, id, fakeHerdrSocket(localLog))
-	if want := []string{localBin, "--remote", remote.cfg.Hostname, "--session", "agent-net"}; !reflect.DeepEqual(p.Argv, want) {
+	if want := []string{localBin, "--remote", remoteTarget(remote.cfg.Hostname), "--session", "agent-net"}; !reflect.DeepEqual(p.Argv, want) {
 		t.Fatalf("plan %+v, want argv %v", p, want)
 	}
 	requireHerdrRemoteEnv(t, p)

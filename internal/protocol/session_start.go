@@ -237,11 +237,16 @@ type StartedSession struct {
 	Status     string `json:"status"` // starting, started, failed
 	NodeID     string `json:"node_id"`
 	Hostname   string `json:"hostname,omitempty"`
-	Harness    string `json:"harness"`
-	Project    string `json:"project"`
-	Path       string `json:"path"`
-	Branch     string `json:"branch,omitempty"`
-	Model      string `json:"model,omitempty"`
+	// User is the login name of the machine that holds the session, when the
+	// start crosses to another machine. The asking machine uses it in the ssh
+	// target of the result line, also when the start has no enter plan. An
+	// older daemon sends none.
+	User    string `json:"user,omitempty"`
+	Harness string `json:"harness"`
+	Project string `json:"project"`
+	Path    string `json:"path"`
+	Branch  string `json:"branch,omitempty"`
+	Model   string `json:"model,omitempty"`
 	// EnterNote says how Enter reaches a session on another machine, for the
 	// result line after a start with a first message. Empty on this machine.
 	EnterNote string `json:"enter_note,omitempty"`

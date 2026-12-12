@@ -521,7 +521,7 @@ func TestEnterRemoteHerdrUsesLocalClient(t *testing.T) {
 	waitSessionOnGateway(t, local, id)
 
 	p := enterOfHerdr(t, local, id, fakeHerdrSocket(localLog))
-	if want := []string{localHerdr, "--remote", remote.cfg.Hostname}; p.OpenedHerdr || !reflect.DeepEqual(p.Argv, want) || p.Dir != "" || p.Host != remote.cfg.Hostname || !strings.Contains(p.Note, "w1:pB") {
+	if want := []string{localHerdr, "--remote", remoteTarget(remote.cfg.Hostname)}; p.OpenedHerdr || !reflect.DeepEqual(p.Argv, want) || p.Dir != "" || p.Host != remote.cfg.Hostname || !strings.Contains(p.Note, "w1:pB") {
 		t.Fatalf("plan %+v, want argv %v", p, want)
 	}
 	requireHerdrRemoteEnv(t, p)
@@ -573,7 +573,7 @@ func TestEnterRemoteCTOUsesHerdrRemoteClient(t *testing.T) {
 
 	// A TUI in a plain terminal runs the remote client itself.
 	p := enterOf(t, local, ctoID, "")
-	if want := []string{localBin, "--remote", remote.cfg.Hostname, "--session", "agent-net"}; !reflect.DeepEqual(p.Argv, want) {
+	if want := []string{localBin, "--remote", remoteTarget(remote.cfg.Hostname), "--session", "agent-net"}; !reflect.DeepEqual(p.Argv, want) {
 		t.Fatalf("argv %v, want %v (plan %+v)", p.Argv, want, p)
 	}
 	if p.OpenedHerdr {
@@ -613,7 +613,7 @@ func TestEnterRemoteHerdrFromPlainTerminalUsesLocalClient(t *testing.T) {
 	waitSessionOnGateway(t, local, id)
 
 	p := enterOf(t, local, id, "")
-	if want := []string{localHerdr, "--remote", remote.cfg.Hostname}; !reflect.DeepEqual(p.Argv, want) {
+	if want := []string{localHerdr, "--remote", remoteTarget(remote.cfg.Hostname)}; !reflect.DeepEqual(p.Argv, want) {
 		t.Fatalf("argv %v, want %v (plan %+v)", p.Argv, want, p)
 	}
 	if p.OpenedHerdr {
@@ -636,7 +636,7 @@ func TestEnterRemoteHerdrWithoutLocalClientKeepsSSH(t *testing.T) {
 	if err != nil || len(localEnter.Argv) == 0 {
 		t.Fatalf("remote plan %+v err %v", localEnter, err)
 	}
-	want := []string{"ssh", "-t", "-o", "ConnectTimeout=5", "--", remote.cfg.Hostname, remoteCommand(localEnter.Dir, localEnter.Argv)}
+	want := []string{"ssh", "-t", "-o", "ConnectTimeout=5", "--", remoteTarget(remote.cfg.Hostname), remoteCommand(localEnter.Dir, localEnter.Argv)}
 	p := enterOf(t, local, id, "")
 	if !reflect.DeepEqual(p.Argv, want) {
 		t.Fatalf("argv %v, want %v", p.Argv, want)
@@ -828,6 +828,57 @@ func TestEnterRemoteHerdrClientNeverFallsBackToSSH(t *testing.T) {
 	}
 }
 
+// Enter on another machine logs in as the user of that machine, not as the
+// local user: the two machines may name their users differently. The machine
+// that holds the session sends its login name. An enter_ssh_hosts entry still
+// wins, a name that is not a safe login name is dropped, and an older daemon
+// that sends none keeps the target it sent before.
+func TestEnterRemoteUsesTheOtherMachinesUser(t *testing.T) {
+	bin, _ := fakeOpenHerdr(t)
+	plan := protocol.EnterPlan{Host: "m2max", User: "nicolas", HerdrPane: "w1:p1", Argv: []string{"claude", "attach", "job"}}
+	d := &Daemon{cfg: Config{EnterSSH: true, HarnessPaths: map[string]string{"herdr": bin}}}
+	if p := d.wrapRemoteEnter("m2max", plan); !reflect.DeepEqual(p.Argv, []string{bin, "--remote", "nicolas@m2max"}) {
+		t.Fatalf("herdr argv %v", p.Argv)
+	}
+	if note := d.remoteEnterNote("m2max", "nicolas"); !strings.Contains(note, "herdr on nicolas@m2max") {
+		t.Fatalf("herdr note %q", note)
+	}
+
+	// No local herdr: ssh logs in as the other machine's user too.
+	withoutLocalHerdr(t)
+	sshDaemon := func(hosts map[string]string) *Daemon {
+		return &Daemon{cfg: Config{EnterSSH: true, EnterSSHHosts: hosts, HarnessSearch: testHarnessSearch(t)}}
+	}
+	d = sshDaemon(nil)
+	if p := d.wrapRemoteEnter("m2max", plan); len(p.Argv) < 6 || p.Argv[5] != "nicolas@m2max" {
+		t.Fatalf("ssh argv %v", p.Argv)
+	}
+	if note := d.remoteEnterNote("m2max", "nicolas"); !strings.Contains(note, "ssh to nicolas@m2max") {
+		t.Fatalf("ssh note %q", note)
+	}
+
+	// The owner's enter_ssh_hosts entry wins over the other machine's user.
+	d = sshDaemon(map[string]string{"m2max": "me@box"})
+	if p := d.wrapRemoteEnter("m2max", plan); len(p.Argv) < 6 || p.Argv[5] != "me@box" {
+		t.Fatalf("alias argv %v", p.Argv)
+	}
+	if note := d.remoteEnterNote("m2max", "nicolas"); !strings.Contains(note, "ssh to me@box") {
+		t.Fatalf("alias note %q", note)
+	}
+
+	// An unsafe name is dropped. A host that already names a user keeps it.
+	for _, user := range []string{"", "-oProxyCommand=x", "a b", "a@b", "a:b", "x;y"} {
+		d = sshDaemon(nil)
+		if p := d.wrapRemoteEnter("m2max", protocol.EnterPlan{Host: "m2max", User: user, Argv: []string{"true"}}); len(p.Argv) < 6 || p.Argv[5] != "m2max" {
+			t.Fatalf("user %q: argv %v", user, p.Argv)
+		}
+	}
+	d = sshDaemon(nil)
+	if p := d.wrapRemoteEnter("me@m2max", plan); len(p.Argv) < 6 || p.Argv[5] != "me@m2max" {
+		t.Fatalf("host with a user: argv %v", p.Argv)
+	}
+}
+
 // A remote open runs herdr's client in a session folder of its own. herdr keeps
 // a client's log and sockets under <XDG_CONFIG_HOME>/herdr/sessions/<name>, so
 // a client for the remote "agent-net" session would otherwise share the local
@@ -998,7 +1049,7 @@ func TestEnterRemoteAgyRunningInHerdrPaneUsesLocalClient(t *testing.T) {
 	waitSessionOnGateway(t, local, id)
 
 	p := enterOfHerdr(t, local, id, fakeHerdrSocket(localLog))
-	if want := []string{localHerdr, "--remote", remote.cfg.Hostname}; p.OpenedHerdr || !reflect.DeepEqual(p.Argv, want) || !strings.Contains(p.Note, "w1:pB") {
+	if want := []string{localHerdr, "--remote", remoteTarget(remote.cfg.Hostname)}; p.OpenedHerdr || !reflect.DeepEqual(p.Argv, want) || !strings.Contains(p.Note, "w1:pB") {
 		t.Fatalf("plan %+v, want argv %v", p, want)
 	}
 	requireHerdrRemoteEnv(t, p)

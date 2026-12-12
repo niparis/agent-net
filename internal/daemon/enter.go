@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -65,10 +66,16 @@ func (d *Daemon) enterPlan(ctx context.Context, q protocol.EnterRequest) (protoc
 // wrapRemoteEnter turns the other machine's local plan into the command this
 // terminal runs: ssh, or herdr's remote client, or a note with the command.
 // The other machine's words are shown here, so control codes are removed.
-func (d *Daemon) wrapRemoteEnter(host string, plan protocol.EnterPlan) protocol.EnterPlan {
+func (d *Daemon) wrapRemoteEnter(host string, plan protocol.EnterPlan) (out protocol.EnterPlan) {
 	plan.Note = cleanLine(plan.Note)
 	plan.Host, plan.Env = cleanLine(plan.Host), nil // a secret never crosses the gateway; ignore one
 	plan.HerdrPane = cleanLine(plan.HerdrPane)
+	plan.User = cleanLine(plan.User)
+	if !sshUserOK(plan.User) {
+		plan.User = ""
+	}
+	// Keep the user on every answer, so the start note says the same target.
+	defer func() { out.User = plan.User }()
 	if !herdrSessionRe.MatchString(plan.HerdrSession) {
 		plan.HerdrSession = ""
 	}
@@ -84,10 +91,7 @@ func (d *Daemon) wrapRemoteEnter(host string, plan protocol.EnterPlan) protocol.
 	if !d.cfg.EnterSSH {
 		return protocol.EnterPlan{Host: host, Note: fallback + "   (enter_ssh is off in node.json)"}
 	}
-	target := host
-	if t := d.cfg.EnterSSHHosts[host]; t != "" {
-		target = t
-	}
+	target := d.sshTarget(host, plan.User)
 	if !sshTargetOK(target) {
 		return protocol.EnterPlan{Host: host, Note: fallback + "   (enter_ssh_hosts gives a bad ssh target)"}
 	}
@@ -110,15 +114,12 @@ func (d *Daemon) wrapRemoteEnter(host string, plan protocol.EnterPlan) protocol.
 
 // remoteEnterNote is the result-line sentence after a start with a first
 // message on another machine: Enter reaches it, and how.
-func (d *Daemon) remoteEnterNote(host string) string {
+func (d *Daemon) remoteEnterNote(host, user string) string {
 	where := firstNonEmpty(host, "the other machine")
 	if !d.cfg.EnterSSH {
 		return "Enter shows the command to run on " + where + " (enter_ssh is off in node.json)."
 	}
-	target := host
-	if t := d.cfg.EnterSSHHosts[host]; t != "" {
-		target = t
-	}
+	target := d.sshTarget(host, user)
 	if !sshTargetOK(target) {
 		return "Enter shows the command to run on " + where + " (enter_ssh_hosts gives a bad ssh target)."
 	}
@@ -151,6 +152,47 @@ var sshTargetRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:-]*$`)
 // sshTargetOK keeps a target that could be read as an ssh option, or that has
 // spaces or shell characters, out of the command.
 func sshTargetOK(s string) bool { return len(s) <= 253 && sshTargetRe.MatchString(s) }
+
+// sshUserRe is a plain POSIX login name. It has no @ or :, so a name cannot
+// move a part of the target around, and it cannot start an ssh option.
+var sshUserRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
+
+// sshUserOK keeps a login name that is not plain out of an ssh target.
+func sshUserOK(s string) bool { return sshUserRe.MatchString(s) }
+
+// loginUserName is this machine's login name, or "" when it has none or one
+// that is not a safe ssh user name.
+func loginUserName() string {
+	u, err := user.Current()
+	if err != nil || !sshUserOK(u.Username) {
+		return ""
+	}
+	return u.Username
+}
+
+// sshTarget is the target ssh and herdr --remote get for a machine. The
+// owner's enter_ssh_hosts entry wins. Else the other machine's login user goes
+// in front of its name: ssh otherwise logs in with the local user name, which
+// need not exist there. An older daemon sends no user, and a name that is not
+// a safe login name is ignored.
+func (d *Daemon) sshTarget(host, user string) string {
+	if t := d.cfg.EnterSSHHosts[host]; t != "" {
+		return t
+	}
+	if sshUserOK(user) && !strings.Contains(host, "@") {
+		return user + "@" + host
+	}
+	return host
+}
+
+// withLoginUser names this machine's login user in a plan that another machine
+// uses to open the session over ssh.
+func (d *Daemon) withLoginUser(plan protocol.EnterPlan) protocol.EnterPlan {
+	if plan.User == "" {
+		plan.User = loginUserName()
+	}
+	return plan
+}
 
 // shellQuote quotes s for a POSIX shell.
 func shellQuote(s string) string {

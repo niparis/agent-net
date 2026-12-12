@@ -56,7 +56,7 @@ With `ssh -t ... herdr agent attach <pane>`, the session on the other machine re
 
 Press `e` from a machine that has herdr installed, on `PATH` or in `~/.local/bin/herdr`. agent-net then runs `herdr --remote <ssh-target>`, and herdr carries the clipboard and image paste between the machines. The note names the machine and the pane, because the client can open on another tab. Use `ctrl+b q` to detach.
 
-If the plan still uses ssh, the daemon did not find a herdr binary on this machine. Install herdr, or put it in `~/.local/bin`, and run `agent-net restart`. The ssh target is the machine's name or its entry in `enter_ssh_hosts`, the same as for the ssh plan.
+If the plan still uses ssh, the daemon did not find a herdr binary on this machine. Install herdr, or put it in `~/.local/bin`, and run `agent-net restart`. The ssh target is the other machine's login user and name (`user@host`), or its entry in `enter_ssh_hosts`, the same as for the ssh plan.
 
 ## `curl ... | sh` of an invite line printed nothing and exited 0
 

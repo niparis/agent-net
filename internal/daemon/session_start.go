@@ -520,6 +520,12 @@ func (d *Daemon) remoteStartResult(ctx context.Context, res protocol.StartedSess
 		return res
 	}
 	res.Hostname = firstNonEmpty(res.Hostname, res.NodeID)
+	// The login user of the machine that holds the session, for the ssh target
+	// in the note. Older daemons send none. A plan may carry it too.
+	remoteUser := res.User
+	if res.EnterPlan != nil {
+		remoteUser = firstNonEmpty(remoteUser, res.EnterPlan.User)
+	}
 	if res.SessionID != "" && d.herdrBinary("") != "" && (res.EnterPlan == nil || !res.EnterPlan.OpenedHerdr) {
 		if plan, err := d.enterPlan(ctx, protocol.EnterRequest{SessionID: res.SessionID, HerdrSocket: socket, HerdrPaneID: pane}); err == nil && (plan.OpenedHerdr || len(plan.Argv) > 0) {
 			res.EnterPlan = &plan
@@ -536,7 +542,7 @@ func (d *Daemon) remoteStartResult(ctx context.Context, res protocol.StartedSess
 		plan := d.viewPlan("", res.Project, false, d.wrapRemoteEnter(res.Hostname, *res.EnterPlan))
 		res.EnterPlan = &plan
 	}
-	res.EnterNote = d.remoteEnterNote(res.Hostname)
+	res.EnterNote = d.remoteEnterNote(res.Hostname, remoteUser)
 	if d.herdrBinary("") == "" {
 		res.EnterNote += " " + herdrInstallNote
 	}

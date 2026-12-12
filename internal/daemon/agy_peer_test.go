@@ -871,7 +871,7 @@ func TestAgyPeerEnterHerdrCases(t *testing.T) {
 	local := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.HarnessPaths = map[string]string{"herdr": herdr} }})
 	waitSessionOnGateway(t, local, id)
 	p = enterOf(t, local, id, "")
-	if !reflect.DeepEqual(p.Argv, []string{herdr, "--remote", n.cfg.Hostname, "--session", "agent-net"}) {
+	if !reflect.DeepEqual(p.Argv, []string{herdr, "--remote", remoteTarget(n.cfg.Hostname), "--session", "agent-net"}) {
 		t.Fatalf("remote: %+v", p)
 	}
 }

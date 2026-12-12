@@ -245,6 +245,11 @@ type EnterPlan struct {
 	Env map[string]string `json:"env,omitempty"`
 	// Host is the machine that holds the session.
 	Host string `json:"host,omitempty"`
+	// User is the login name of the machine that holds the session, when its
+	// daemon sends one. The asking machine puts it in the ssh target
+	// (user@host) unless enter_ssh_hosts names the host. An older daemon sends
+	// none. The asking machine ignores a name that is not a safe login name.
+	User string `json:"user,omitempty"`
 	// Note is one line for the owner: what the plan does, or why there is none.
 	Note string `json:"note,omitempty"`
 	// Fallback is the manual way to enter the session on its own machine, such

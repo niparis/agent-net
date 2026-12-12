@@ -263,7 +263,7 @@ func TestSessionStartRelaysCodexThroughSSH(t *testing.T) {
 	if th == nil || th.Model != "model-x" {
 		t.Fatalf("thread on the other machine: %+v, want model-x", th)
 	}
-	if r.EnterNote == "" || !strings.Contains(r.EnterNote, "ssh") {
+	if r.EnterNote == "" || !strings.Contains(r.EnterNote, "ssh to "+remoteTarget(b.d.hostName())) {
 		t.Fatalf("enter note: %q", r.EnterNote)
 	}
 }
