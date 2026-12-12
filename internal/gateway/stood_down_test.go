@@ -59,7 +59,7 @@ func TestStoppedSessionIsNotWokenByANotificationUntilStartedAgain(t *testing.T) 
 	if started || wasWoken(t, p.s, id) {
 		t.Fatal("a notification woke a session the owner stopped")
 	}
-	if reason := p.g.waitingReason(mustAgent(t, p.s, id), m, false); !strings.Contains(reason, "the owner or the CTO stopped it") {
+	if reason := p.g.waitingReason(mustAgent(t, p.s, id), m); !strings.Contains(reason, "the owner or the CTO stopped it") {
 		t.Fatalf("waiting reason = %q, want that the owner or the CTO stopped it", reason)
 	}
 
@@ -74,32 +74,38 @@ func TestStoppedSessionIsNotWokenByANotificationUntilStartedAgain(t *testing.T) 
 	p.expectWake(t, id)
 }
 
+// ownerOrCTOSender registers a sender of the given kind on the probe's node
+// and returns its session ID.
+func ownerOrCTOSender(t *testing.T, p *wakeProbe, who string) string {
+	t.Helper()
+	switch who {
+	case "owner":
+		id, err := p.s.UpsertSession(p.node, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	case "cto":
+		id, err := p.s.RegisterCTOSession(p.node)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	t.Fatalf("unknown sender %q", who)
+	return ""
+}
+
 // A request from the owner or the CTO to a stopped session wakes it, the way a
 // resume does. The message stays addressed to that session: it is not moved to
 // the lead. This is the owner's ping from the TUI.
 func TestOwnerOrCTORequestToAStoppedSessionWakesIt(t *testing.T) {
-	senders := map[string]func(*testing.T, *wakeProbe) string{
-		"owner": func(t *testing.T, p *wakeProbe) string {
-			id, err := p.s.UpsertSession(p.node, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID})
-			if err != nil {
-				t.Fatal(err)
-			}
-			return id
-		},
-		"cto": func(t *testing.T, p *wakeProbe) string {
-			id, err := p.s.RegisterCTOSession(p.node)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return id
-		},
-	}
-	for who, sender := range senders {
+	for _, who := range []string{"owner", "cto"} {
 		for _, harness := range []string{"opencode", "claude"} {
 			t.Run(who+"/"+harness, func(t *testing.T) {
 				p := newWakeProbe(t)
 				id := p.offline(t, harness, protocol.ModeBackground, protocol.AutonomyOff)
-				from := sender(t, p)
+				from := ownerOrCTOSender(t, p, who)
 				markStopped(t, p.g, p.node, id)
 
 				m, started := p.sendTypedFrom(t, from, id, protocol.TypeRequest)
@@ -115,6 +121,34 @@ func TestOwnerOrCTORequestToAStoppedSessionWakesIt(t *testing.T) {
 	}
 }
 
+// Mail from the owner or the CTO that was queued before a stop is not a reason
+// to start the stopped session when its machine reconnects. Only a request
+// sent after the stop lifts it, and that is decided at send time.
+func TestOwnerOrCTOMailQueuedBeforeAStopDoesNotWakeOnReconnect(t *testing.T) {
+	for _, who := range []string{"owner", "cto"} {
+		t.Run(who, func(t *testing.T) {
+			p := newWakeProbe(t)
+			id := p.offline(t, "opencode", protocol.ModeBackground, protocol.AutonomyOff)
+			from := ownerOrCTOSender(t, p, who)
+			m, _, err := p.s.StoreMessage(protocol.MsgSend{Sender: from, Recipient: id, Type: protocol.TypeRequest, Body: "hi", IdempotencyKey: "queued-" + who})
+			if err != nil {
+				t.Fatal(err)
+			}
+			markStopped(t, p.g, p.node, id)
+			if wasWoken(t, p.s, id) {
+				t.Fatalf("stopping the session woke it for the queued request %s", m.ID)
+			}
+			p.g.wakePending(context.Background(), p.node)
+			if wasWoken(t, p.s, id) {
+				t.Fatal("reconnecting woke the stopped session for mail queued before the stop")
+			}
+			if got, _, _ := p.s.Message(m.ID); got.State != protocol.StateStored {
+				t.Fatalf("message state = %s, want it still queued", got.State)
+			}
+		})
+	}
+}
+
 // A peer's request does not bring back a session the owner or the CTO
 // stopped: the stopped sessions keep coming back otherwise. It takes the path of
 // any message to a stopped session: it moves on, or waits.
@@ -123,14 +157,10 @@ func TestPeerRequestToAStoppedSessionDoesNotWakeIt(t *testing.T) {
 	id := p.offline(t, "opencode", protocol.ModeBackground, protocol.AutonomyOff)
 	markStopped(t, p.g, p.node, id)
 
-	m, started := p.sendTyped(t, id, protocol.TypeRequest)
-	if started || wasWoken(t, p.s, id) {
+	if _, started := p.sendTyped(t, id, protocol.TypeRequest); started || wasWoken(t, p.s, id) {
 		t.Fatal("a peer's request woke a session the owner stopped")
 	}
 	p.expectNoWake(t)
-	if p.g.store.wakesStopped(m) {
-		t.Fatal("wakesStopped is true for a peer's request")
-	}
 }
 
 // A message that waited when the owner stopped the session moves on and does
@@ -185,7 +215,7 @@ func TestArchivedSessionIsNeverWoken(t *testing.T) {
 	if _, started := p.sendMessage(t, id); started {
 		t.Fatal("a message woke an archived session")
 	}
-	if p.g.wakeSessionAs(context.Background(), view, false, false, false) {
+	if p.g.wakeSessionAs(context.Background(), view, false, false) {
 		t.Fatal("a step wake woke an archived session")
 	}
 	if wasWoken(t, p.s, id) {

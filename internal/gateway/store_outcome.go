@@ -81,6 +81,11 @@ func (s *Store) ResolveOutcome(replyID, owner, action string, validate ...bool) 
 	if err != nil {
 		return result, err
 	}
+	// An overruled request is the owner's deliberate request, so it lifts a
+	// stop the way a request from the TUI does.
+	if err = clearStoppedTx(tx, result, true); err != nil {
+		return result, err
+	}
 	overruled := 0
 	overruleMsg := ""
 	if action == "overrule" {

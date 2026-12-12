@@ -1857,18 +1857,27 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 		}
 		return first, false, nil
 	}
-	var n int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM sessions WHERE id = ?`, p.Sender).Scan(&n); err != nil || n == 0 {
+	var senderHarness string
+	err = tx.QueryRow(`SELECT harness FROM sessions WHERE id = ?`, p.Sender).Scan(&senderHarness)
+	if errors.Is(err, sql.ErrNoRows) {
 		return msg, false, reject("unknown sender session %q", p.Sender)
 	}
+	if err != nil {
+		return msg, false, err
+	}
+	var ctoID string
+	err = tx.QueryRow(`SELECT COALESCE((SELECT value FROM gateway_state WHERE key = 'cto_session'), '')`).Scan(&ctoID)
+	if err != nil {
+		return msg, false, err
+	}
 	if p.FromCTO {
-		var registered string
-		if err := tx.QueryRow(`SELECT value FROM gateway_state WHERE key = 'cto_session'`).Scan(&registered); err != nil || registered != p.Sender {
+		if ctoID != p.Sender {
 			return msg, false, reject("CTO sender requires the registered CTO session")
 		}
 	} else if p.OwnerApproved {
 		return msg, false, reject("owner approval requires the CTO session")
 	}
+	ownerOrCTO := p.FromCTO || senderHarness == protocol.OwnerHarness || (ctoID != "" && p.Sender == ctoID)
 	// A role address names the session pinned for the role (role_address.go).
 	roleAddress := ""
 	if id, isRole, err := resolveRoleAddress(tx, p.Recipient); err != nil {
@@ -2045,6 +2054,12 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 	default:
 		return msg, false, reject("unknown message_type %q", m.Type)
 	}
+	// The wake decision is made here, at send time. A stopped session stays
+	// stopped for mail that was queued before the stop, so a reconnect cannot
+	// wake it. A deliberate request from the owner or the CTO lifts the stop.
+	if err := clearStoppedTx(tx, m, ownerOrCTO); err != nil {
+		return msg, false, err
+	}
 	if route != nil && p.LeadAddress != "" {
 		if err = validateLeadAddress(tx, p.LeadAddress, m.To, s.now()); err != nil {
 			return msg, false, err
@@ -2082,11 +2097,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 	}
 	// Apply this after lead and legacy routing, against the actual recipient.
 	// A reply remains permitted throughout a CTO-started conversation.
-	var ctoID string
-	err = tx.QueryRow(`SELECT value FROM gateway_state WHERE key='cto_session'`).Scan(&ctoID)
-	if err != nil && err != sql.ErrNoRows {
-		return msg, false, err
-	}
 	leadRequest := false
 	leadAgent := ""
 	if m.To == ctoID && ctoID != "" {
@@ -2170,6 +2180,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 	if m.Hop > protocol.MaxHop {
 		return msg, false, reject("hop limit exceeded (%d)", protocol.MaxHop)
 	}
+	var n int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM messages WHERE conversation_id = ?`, m.ConversationID).Scan(&n); err != nil {
 		return msg, false, err
 	}

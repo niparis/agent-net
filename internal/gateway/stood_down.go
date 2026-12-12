@@ -73,51 +73,22 @@ func (s *Store) MarkSessionStopped(nodeID, session string) error {
 // WakeBlocked tells whether nothing may wake the session: it is archived, or
 // stood down. A lookup error blocks the wake.
 func (s *Store) WakeBlocked(session string) bool {
-	return s.wakeBlocked(session, false)
-}
-
-// wakeBlocked is WakeBlocked, except that a session stopped by the owner or
-// the CTO stays open to a wake when stoppedOK says the wake is for a message
-// sent on purpose (see wakesStopped). An archived session and one whose role
-// moved are blocked either way.
-func (s *Store) wakeBlocked(session string, stoppedOK bool) bool {
 	var blocked bool
-	err := s.db.QueryRow(`SELECT archived_at<>0 OR (stood_down<>'' AND NOT (?1 AND stood_down=?2)) FROM sessions WHERE id=?3`,
-		stoppedOK, stoodDownStopped, session).Scan(&blocked)
+	err := s.db.QueryRow(`SELECT archived_at<>0 OR stood_down<>'' FROM sessions WHERE id=?`, session).Scan(&blocked)
 	return err != nil || blocked
 }
 
-// wakesStopped tells whether m is a message sent on purpose to a session the
-// owner or the CTO stopped: a request from the owner (an owner session such as
-// the TUI) or from the CTO session. It wakes the session the way a resume
-// does, and it is not moved to another session. A request from a peer does
-// not: a peer must not bring back a session the owner or the CTO stopped, so
-// it takes the path of any other message (see stoodDownTarget). A
-// notification, a reply, a loop tick and a step task are not sent on purpose
-// in this sense: they leave a stopped session asleep. A lookup error is false.
-func (s *Store) wakesStopped(m protocol.Message) bool {
-	if m.Type != protocol.TypeRequest || m.From == agentNetSender {
-		return false
+// clearStoppedTx lifts a stop when the owner or the CTO sends the session a
+// deliberate request. The decision is made at send time: mail queued before
+// the stop leaves the mark, so a reconnect cannot wake the session for it, and
+// a request from anyone else leaves it too. An archived session keeps its
+// mark, since nothing wakes it.
+func clearStoppedTx(q execer, m protocol.Message, fromOwnerOrCTO bool) error {
+	if !fromOwnerOrCTO || m.Type != protocol.TypeRequest {
+		return nil
 	}
-	if !m.FromCTO && !s.sentByOwnerOrCTO(m.From) {
-		return false
-	}
-	d, ok, err := readStoodDown(s.db, m.To)
-	return err == nil && ok && d.why == stoodDownStopped && !d.archived && !d.online
-}
-
-// sentByOwnerOrCTO tells whether the session is an owner session or the CTO
-// session. A lookup error is false.
-func (s *Store) sentByOwnerOrCTO(session string) bool {
-	if session == "" {
-		return false
-	}
-	if cto := s.ctoSessionID(); cto != "" && session == cto {
-		return true
-	}
-	var harness string
-	err := s.db.QueryRow(`SELECT harness FROM sessions WHERE id=?`, session).Scan(&harness)
-	return err == nil && protocol.IsOwner(harness)
+	_, err := q.Exec(`UPDATE sessions SET stood_down='', stood_down_for='' WHERE id=? AND stood_down=? AND archived_at=0`, m.To, stoodDownStopped)
+	return err
 }
 
 // stoodDown reads why a session was stood down and who took over its work.
@@ -334,6 +305,6 @@ func (g *Gateway) dispatchWaitingFor(ctx context.Context, session string) {
 	for _, m := range pending {
 		// These messages were sent before the stop. The owner stopped the
 		// session knowing they wait, so they move on and do not wake it.
-		g.dispatchMessage(ctx, m, true)
+		g.dispatch(ctx, m)
 	}
 }
