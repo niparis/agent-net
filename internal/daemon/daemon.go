@@ -1018,6 +1018,16 @@ type sessionRemoval struct {
 	key    string
 }
 
+// lostSession is a local session that discovery no longer sees. Its last known
+// fields are kept so the loss can be explained after the registry dropped it.
+type lostSession struct {
+	key          string
+	info         protocol.SessionInfo
+	sessionID    string
+	stopToken    string
+	ownerStopped bool
+}
+
 func (d *Daemon) SetSessions(harness string, infos []protocol.SessionInfo) {
 	if harness == "claude" {
 		d.claudeStartMu.Lock()
@@ -1089,6 +1099,7 @@ func (d *Daemon) SetSessions(harness string, infos []protocol.SessionInfo) {
 	seen := map[string]bool{}
 	var changed []*localSession
 	var gone []sessionRemoval
+	var lost []lostSession
 	var updates []activityUpdate
 	newClaude := false
 	for _, in := range infos {
@@ -1206,12 +1217,28 @@ func (d *Daemon) SetSessions(harness string, infos []protocol.SessionInfo) {
 	for k, ls := range d.sessions {
 		if ls.info.Harness == harness && !ls.plugin() && !ls.owned && !seen[k] {
 			delete(d.sessions, k)
+			lost = append(lost, lostSession{key: k, info: ls.info, sessionID: ls.sessionID, stopToken: ls.stopToken, ownerStopped: ls.ownerStopped})
 			if ls.sessionID != "" {
 				gone = append(gone, sessionRemoval{key: k, remove: protocol.SessionRemove{SessionID: ls.sessionID, Lost: !ls.ownerStopped && ls.info.Worker == nil && ls.info.Status == "busy"}})
 			}
 		}
 	}
 	d.mu.Unlock()
+	// A lasting Claude background session can leave discovery without this
+	// daemon stopping it. Say what can still be seen, once per loss, and put
+	// the short reason on the removal so the session event carries it. The
+	// reads touch files and the process table, so they run outside the lock.
+	reasons := map[string]string{}
+	for _, l := range lost {
+		// A session the owner or the CTO stopped through agent-net has a known
+		// cause: it is not an unexplained loss.
+		if l.ownerStopped {
+			continue
+		}
+		if reason := d.claudeSessionGone(l.info, l.sessionID, l.stopToken); reason != "" {
+			reasons[l.key] = reason
+		}
+	}
 	if newClaude {
 		// A settings file replaced while the daemon ran can be noticed at the
 		// next session start, without waiting for the next integrations pass.
@@ -1231,11 +1258,14 @@ func (d *Daemon) SetSessions(harness string, infos []protocol.SessionInfo) {
 	for _, ls := range changed {
 		d.pushSessionChanged(ls)
 	}
-	for _, g := range gone {
+	for i := range gone {
+		if r := reasons[gone[i].key]; r != "" {
+			gone[i].remove.Reason = r
+		}
 		// A resumed worker may replace a native session while retaining its
 		// gateway ID. Do not take that newly registered session offline.
-		if d.sessionByID(g.remove.SessionID) == nil {
-			d.removeSession(g.remove, g.key)
+		if d.sessionByID(gone[i].remove.SessionID) == nil {
+			d.removeSession(gone[i].remove, gone[i].key)
 		}
 	}
 }

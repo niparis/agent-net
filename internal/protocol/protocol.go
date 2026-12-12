@@ -654,6 +654,10 @@ type (
 		// subagent of another one. It was registered as a main session before
 		// that was known: the gateway archives it and releases any lead seat.
 		Subagent bool `json:"subagent,omitempty"`
+		// Reason says why the daemon took the session offline when it did not
+		// stop it. The gateway keeps it as the session.lost event, so a reader
+		// can say what happened. Empty for every ordinary removal.
+		Reason string `json:"reason,omitempty"`
 	}
 	ProfileAnnounce struct {
 		SessionID string `json:"session_id"`

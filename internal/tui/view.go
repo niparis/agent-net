@@ -610,6 +610,12 @@ func (m Model) infoText(it *feedItem) string {
 		return "machine " + sanitize(it.Detail) + " joined"
 	case "session.connected", "session.disconnected":
 		return m.conversationName(it.Session) + " " + strings.TrimPrefix(it.Kind, "session.")
+	case "session.lost":
+		reason := detailReason(it.Detail)
+		if reason == "" {
+			return m.conversationName(it.Session) + " went offline"
+		}
+		return m.conversationName(it.Session) + " went offline: " + sanitize(reason)
 	case "session.new":
 		d := parseDetail(it.Detail)
 		return fmt.Sprintf("new session %s (%s) on %s", sanitize(dashIfEmpty(d["name"])), sanitize(dashIfEmpty(d["harness"])), sanitize(host))

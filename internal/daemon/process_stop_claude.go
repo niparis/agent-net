@@ -44,6 +44,9 @@ type claudeWorker struct {
 	SessionID     string `json:"sessionId"`
 	ReplProcStart string `json:"replProcStart"`
 	CWD           string `json:"cwd"`
+	// CliVersion is the Claude Code version the supervisor started for this
+	// session. A session that goes away keeps the version it ran.
+	CliVersion string `json:"cliVersion"`
 }
 
 // claudeOwner names the session that a roster process belongs to.

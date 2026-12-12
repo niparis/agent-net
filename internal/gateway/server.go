@@ -1715,9 +1715,20 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, st.ArchiveSubagentSession(nc.id, p.SessionID)
 		}
 		if p.Lost {
-			return nil, st.SetSessionLost(nc.id, p.SessionID)
+			if err := st.SetSessionLost(nc.id, p.SessionID); err != nil {
+				return nil, err
+			}
+		} else if err := st.SetSessionOffline(nc.id, p.SessionID); err != nil {
+			return nil, err
 		}
-		return nil, st.SetSessionOffline(nc.id, p.SessionID)
+		// A daemon that did not stop the session says what it saw. Keep it as
+		// the session event, so the owner and the CTO can read why it went
+		// offline, and in the gateway log, which agent_machine_log reads.
+		if p.Reason != "" {
+			st.Event("session.lost", nc.id, p.SessionID, "", "reason="+strconv.Quote(p.Reason))
+			g.logLine("session.lost", "node", nc.id, "host", st.hostname(nc.id), "session", p.SessionID, "reason", p.Reason)
+		}
+		return struct{}{}, nil
 
 	case protocol.FrameSessionStopped:
 		p, err := decode[protocol.SessionRemove](raw)
