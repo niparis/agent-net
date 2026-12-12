@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -1077,7 +1076,7 @@ func TestSessionResumeAgyRefusesASubagentConversation(t *testing.T) {
 	repo := newRepo(t, "shop")
 	n.register(t, repo)
 	native := "7d80ed73-2222-4333-8444-555555555555"
-	db, err := sql.Open("sqlite", summaries)
+	db, err := openAgySummaryWriter(summaries)
 	if err != nil {
 		t.Fatal(err)
 	}

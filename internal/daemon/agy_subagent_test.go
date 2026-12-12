@@ -29,7 +29,7 @@ func startAgySubagentRig(t *testing.T) *agySubagentRig {
 	n := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.AgySummaries = summaryPath }})
 	cwd := t.TempDir()
 	r := &agySubagentRig{g: g, n: n, a: n.d.adapters["agy"].(*agyAdapter), cwd: cwd, cmd: fakeInteractiveAgy(t, cwd, nil), path: summaryPath}
-	db, err := sql.Open("sqlite", summaryPath)
+	db, err := openAgySummaryWriter(summaryPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,6 +40,17 @@ func startAgySubagentRig(t *testing.T) *agySubagentRig {
 	}
 	r.db = db
 	return r
+}
+
+func TestAgySubagentRigSummaryWriterWaitsForLocks(t *testing.T) {
+	r := startAgySubagentRig(t)
+	var timeout int
+	if err := r.db.QueryRow(`PRAGMA busy_timeout`).Scan(&timeout); err != nil {
+		t.Fatal(err)
+	}
+	if timeout < 5000 {
+		t.Fatalf("summary writer busy timeout = %d ms, want at least 5000 ms", timeout)
+	}
 }
 
 func (r *agySubagentRig) hook(t *testing.T, id, event string) {
