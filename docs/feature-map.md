@@ -56,20 +56,16 @@ Key `2` opens it.
 
 ### Panels
 
-- `Graph · all teams` (or Graph · team NAME when one team is shown)
 - `Legend`
 - `PLACE`, in Agent card
 - `Charter`, in Agent card
 - `Project rules`, in Agent card
 - `Loop`, in Agent card
 - `Rules`, in Agent card
-- `Members`, in Agent card
-- `Team rules`, in Agent card
 - `Locations`, in Agent card
 - `Live sessions`, in Agent card
 - `Edges`, in Agent card
 - `Last changes`, in Agent card
-- `Teams`, in Teams
 
 ### Keys
 
@@ -78,8 +74,8 @@ Key `2` opens it.
 | keys | what it does |
 |---|---|
 | d | show or hide dormant nodes |
-| f | focus on a node and its neighbours, or zoom into a team |
-| esc | go back one focus or team level |
+| f | focus on a node and its neighbours |
+| esc | go back one focus level |
 | x | archive the selected dormant repo and tombstone its agent after confirmation |
 | X | on the dormant chip, confirm removal of every dormant node |
 | / | find a node; enter selects the first match |
@@ -90,8 +86,6 @@ Key `2` opens it.
 | n | start a session in this project |
 | enter | open the selected agent card |
 | m | toggle all message and owner lines |
-| t | show all nodes, then each active team in turn |
-| T | create, rename, fill or archive a team |
 | e | charter |
 | E | global charter |
 
@@ -179,7 +173,6 @@ Key `4` opens it.
 | f | report a defect found later on the selected worker conversation |
 | tab/shift+tab | sub tab |
 | p | filter the threads by project |
-| t | filter the threads by team |
 | o | name the thread's change or ask links |
 | e | expand or collapse the selected worker run |
 | l | filter |
@@ -322,25 +315,6 @@ These open over any tab. Each has its own keys.
 | left/right | change the choice |
 | space | toggle |
 
-### Teams
-
-| keys | what it does |
-|---|---|
-| q | quit |
-| up/down, j/k | select |
-| enter | filter the Graph to this team |
-| c | make a team with a name and purpose |
-| r | change the team's display name |
-| p | change the team's purpose |
-| a | archive a team with no members |
-| space | add or remove the selected repo or agent |
-| m | move the team to the next authority mode: absolute, charter first, negotiate |
-| h | change what the owner holds back from the team |
-| H | change what the owner holds back from the selected repo |
-| u | put back the last mode or held back change |
-| ? | help |
-| esc | back |
-
 ### Session finder
 
 | keys | what it does |
@@ -380,10 +354,10 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `agent_messages_find` | agent, worker, cto, bot | Find messages by conversation, peer, direction or time, or read one message's full body and delivery state by message or id. | - |
 | `agent_note_write` | agent, worker, cto | Save a note that outlives this session, for your agent or project: name, one-line description, body. The same name in the same scope updates it. The answer lists up to 3 similar notes: merge instead of adding. One fact per note. Owner-wide notes are for the owner and the CTO. | - |
 | `agent_notes_find` | agent, worker, cto | Read notes with their bodies. Your start text lists only titles, the most used first. Give text to search names, descriptions and bodies, scope to narrow, id, ids or name to find specific notes, stale to list notes nobody used for 30 days. | - |
-| `agent_nudge_pause` | agent | Chief of staff only: preview or pause one automatic nudge kind for a team or agent. Preview lists sessions and the last 24h message count, without writes. Apply logs an owner-undoable pause. Real messages and first step notices are unaffected. | - |
+| `agent_nudge_pause` | agent | Chief of staff only: preview or pause one automatic nudge kind for an agent. Preview lists sessions and the last 24h message count, without writes. Apply logs an owner-undoable pause. Real messages and first step notices are unaffected. | - |
 | `agent_nudge_pauses_find` | agent | Chief of staff only: list nudge pauses, including when and why ended pauses ended. | - |
 | `agent_nudge_resume` | agent | Chief of staff only: end a nudge pause by id. Logs an owner-undoable resume. No backlog is sent. | - |
-| `agent_nudge_stats` | agent | Read the automatic nudge firing log: fires, followed and useful rate per kind by agent and by team, over the last 24 hours by default. A nudge counts as followed when a tool call, announce, step evidence or a message that is not an ack comes from its recipient within 30 minutes. | - |
+| `agent_nudge_stats` | agent | Read the automatic nudge firing log: fires, followed and useful rate per kind by agent, over the last 24 hours by default. A nudge counts as followed when a tool call, announce, step evidence or a message that is not an ack comes from its recipient within 30 minutes. | - |
 | `agent_owner_judgment_record` | agent, cto | Chief of staff and CTO only: record, in the same turn, a decision the owner made in your chat. area and action make it a standing rule. | - |
 | `agent_owner_judgments_find` | agent, worker, cto | Search the owner's past decisions, standing orders, rules, answers and corrections by text, id or ids. Ranked for a query, else newest first. marks: true returns only the owner's marks with their asks; offset pages. Agent notes show only with kind feedback, fact or reference (see agent_notes_find to read yours). | - |
 | `agent_owner_words_find` | agent, worker, cto | Say whether the owner typed a quote of 8 to 300 characters in the last 3 hours, and where and when, never the text. | - |
@@ -410,7 +384,7 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `cto_placement_memory` | cto | Read or save placement answers explicitly given by the owner. | `read`, `save` |
 | `cto_standing_orders` | cto | List, save, update, remove, search or read history of standing orders. | `save`, `read`, `list`, `remove`, `search`, `history`, `update` |
 | `cto_ui_show` | cto | Show the owner a TUI tab with an item selected, or a short notice. Fails with no TUI open when no local TUI is connected. | - |
-| `graph_change` | cto | Change the graph or undo. Lifecycle removal (node_remove, agent_tombstone, repo_archive) is a rare op in cto_op and runs only with the owner's words in owner_words; other actions apply at once. | `charter_set`, `node_add`, `node_remove`, `edge_set`, `edge_remove`, `settings_set`, `undo`, `repo_create`, `repo_archive`, `agent_create`, `agent_tombstone`, `team_create`, `team_rename`, `team_purpose`, `team_charter`, `team_archive`, `team_member_add`, `team_member_remove`, `lead_set`, `scope_set`, `scope_remove` |
+| `graph_change` | cto | Change the graph or undo. Lifecycle removal (node_remove, agent_tombstone, repo_archive) is a rare op in cto_op and runs only with the owner's words in owner_words; other actions apply at once. | `charter_set`, `node_add`, `node_remove`, `edge_set`, `edge_remove`, `settings_set`, `undo`, `repo_create`, `repo_archive`, `agent_create`, `agent_tombstone`, `lead_set`, `scope_set`, `scope_remove` |
 | `mcp_call` | cto | Call a tool on a shared MCP server at once. Credentials never appear in the call. | - |
 | `mcp_change` | cto | Manage shared MCP servers and connected apps. apps_list lists IDs; app_grant/ungrant take id and grant; app_rename takes id and name; app_revoke invalidates credentials. public_status/on/off control internet access. | `add`, `remove`, `test`, `enable`, `apps_list`, `app_grant`, `app_ungrant`, `app_rename`, `app_revoke`, `public_status`, `public_on`, `public_off`, `app_ask` |
 | `project_change` | cto | Add, remove, rename or create a project at once. | `add`, `remove`, `display`, `create` |
@@ -419,5 +393,5 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `sessions_archive` | cto | Archive offline sessions. Records can be restored by the owner. | - |
 | `settings_change` | cto | Change settings values or undo a revision at once. Machine removal, token rotation, process stop and the owner operations are rare ops in cto_op. | - |
 | `skill_archive` | cto | The skill archive: list (latest version and candidates), read a version (SKILL.md and the file list; file and offset read one page of a file; after pages the list), add from a machine folder or Git URL, promote, remove, undo, or intake every enrolled machine's skills (the answer lists each skill not stored). An intake copy of a name with a version is a candidate; promote chooses. A removal stays out of intake until an explicit add. Sessions get their node's skills at start. | `list`, `read`, `add`, `add_git`, `remove`, `undo`, `intake`, `promote` |
-| `skills` | cto | Skills on graph nodes: set the add, remove and pin lists of a global, team, repo or agent node with undo, read each node's effective list, or undo a set. The CTO sets skills when the owner asks; agent-net never starts it. | `set`, `effective`, `undo` |
+| `skills` | cto | Skills on graph nodes: set the add, remove and pin lists of a global, repo or agent node with undo, read each node's effective list, or undo a set. The CTO sets skills when the owner asks; agent-net never starts it. | `set`, `effective`, `undo` |
 | `worker_change` | cto | Start or stop a worker with a complete brief. | `start`, `stop` |

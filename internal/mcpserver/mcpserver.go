@@ -57,7 +57,7 @@ var charterTextBudget = 1500 * time.Millisecond
 
 // StartInstructions are the MCP server instructions for a session that is
 // starting: the fixed text, then the charter text of the session (the global
-// level, its team, repo and agent) when the daemon can resolve it. Every
+// level, its repo and agent) when the daemon can resolve it. Every
 // harness reads the server instructions once at session start, so this is how
 // a rule the owner set once reaches harnesses with no per-turn hook. Any
 // failure gives the fixed text.

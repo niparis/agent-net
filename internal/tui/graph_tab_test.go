@@ -201,11 +201,11 @@ func TestGraphHintsDropInPriorityOrder(t *testing.T) {
 		width           int
 		present, absent []string
 	}{
-		{80, []string{"f focus/zoom", "d dormant", "esc back", "x/X remove", "? help", "t team: all"}, []string{"0 fit", "o orbit", "t tools", "space pause"}},
+		{80, []string{"f focus/zoom", "d dormant", "esc back", "x/X remove", "? help"}, []string{"0 fit", "o orbit", "t tools", "space pause"}},
 		{60, []string{"f focus/zoom", "d dormant", "esc back", "x/X remove", "? help"}, []string{"enter card", "0 fit", "o orbit", "t tools"}},
 		{40, []string{"f focus/zoom", "d dormant", "? help"}, []string{"+/- zoom", "enter card", "0 fit", "o orbit", "t tools"}},
 	} {
-		line := graphHintLine("all", tc.width)
+		line := graphHintLine(tc.width)
 		if ansi.StringWidth(line) > tc.width || strings.Contains(line, "…") || !strings.HasSuffix(line, "? help") {
 			t.Fatalf("width %d: %q", tc.width, line)
 		}

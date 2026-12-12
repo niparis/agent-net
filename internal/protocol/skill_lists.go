@@ -2,7 +2,7 @@ package protocol
 
 // Skill lists on graph nodes (decision 0169, task 3). A node carries add and
 // remove lists; the effective list is the merge along its tree path.
-var SkillLevels = []string{"global", "team", "repo", "agent"}
+var SkillLevels = []string{"global", "repo", "agent"}
 
 // The node skill list frames. The daemon checks the caller and the gateway
 // records the actor, like the skill archive frames.

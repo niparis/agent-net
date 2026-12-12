@@ -137,11 +137,11 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 			t.Errorf("%s: CTO send gate ok=%v %v", name, ok, err)
 		}
 		// The hint hook and owner-question routing read the same lookup.
-		tl, err := s.TeamLeadFor(id)
+		tl, err := s.SessionLeadFor(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _, askLead, asks, err := s.askerTeam(id)
+		_, _, askLead, asks, err := s.askerLead(id)
 		if err != nil {
 			t.Fatal(err)
 		}

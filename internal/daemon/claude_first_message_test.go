@@ -338,7 +338,7 @@ func assertGatewayOwnerEffects(t *testing.T, g *testGateway, sid, text string, w
 	}
 }
 
-// openQuestionItem opens a question of the session to its team lead, the way
+// openQuestionItem opens a question of the session to its lead, the way
 // checkFirstMessage runs the hook for the first message of a start and checks
 // every owner effect.
 func checkFirstMessage(t *testing.T, g *testGateway, c *claudeNode, r protocol.StartedSession, text string, wantOwner bool) {

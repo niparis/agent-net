@@ -23,7 +23,6 @@ var NudgeKinds = []string{"idle_check", "autonomy_continue", "reply_reminder", "
 
 type NudgePauseArgs struct {
 	Kind   string `json:"kind"`
-	Team   string `json:"team,omitempty"`
 	Agent  string `json:"agent,omitempty"`
 	Until  string `json:"until,omitempty"`
 	Reason string `json:"reason,omitempty"`
@@ -41,8 +40,8 @@ func (a NudgePauseArgs) Validate() error {
 	if !valid {
 		return fmt.Errorf("unknown nudge kind %q", a.Kind)
 	}
-	if (a.Team == "") == (a.Agent == "") {
-		return fmt.Errorf("exactly one of team or agent is required")
+	if a.Agent == "" {
+		return fmt.Errorf("agent is required")
 	}
 	if a.Mode != "preview" && a.Mode != "apply" {
 		return fmt.Errorf("mode must be preview or apply")
@@ -80,7 +79,6 @@ type NudgeSession struct {
 type NudgePause struct {
 	ID        string `json:"id"`
 	Kind      string `json:"kind"`
-	Team      string `json:"team,omitempty"`
 	Agent     string `json:"agent,omitempty"`
 	Until     string `json:"until,omitempty"`
 	Reason    string `json:"reason,omitempty"`
@@ -97,12 +95,11 @@ type NudgeResult struct {
 }
 
 // NudgeStatsArgs is the chief's read of the nudge firing log. Since is an
-// RFC3339 time; the default window is the last 24 hours. Kind, team and agent
-// are optional filters. An empty team or agent means all.
+// RFC3339 time; the default window is the last 24 hours. Kind and agent are
+// optional filters. An empty agent means all.
 type NudgeStatsArgs struct {
 	Since string `json:"since,omitempty"`
 	Kind  string `json:"kind,omitempty"`
-	Team  string `json:"team,omitempty"`
 	Agent string `json:"agent,omitempty"`
 }
 
@@ -119,9 +116,6 @@ func (a NudgeStatsArgs) Validate() error {
 			return fmt.Errorf("unknown nudge kind %q", a.Kind)
 		}
 	}
-	if a.Team != "" && a.Agent != "" {
-		return fmt.Errorf("give at most one of team or agent")
-	}
 	if a.Since != "" {
 		if _, err := time.Parse(time.RFC3339, a.Since); err != nil {
 			return fmt.Errorf("since must be an RFC 3339 time")
@@ -130,14 +124,12 @@ func (a NudgeStatsArgs) Validate() error {
 	return nil
 }
 
-// NudgeStat is one kind by one agent, or one kind by one team. UsefulRate is
+// NudgeStat is one kind by one agent. UsefulRate is
 // followed divided by fires, rounded to four places.
 type NudgeStat struct {
 	Kind       string  `json:"kind"`
 	Agent      string  `json:"agent,omitempty"`
 	AgentName  string  `json:"agent_name,omitempty"`
-	Team       string  `json:"team,omitempty"`
-	TeamName   string  `json:"team_name,omitempty"`
 	Fires      int     `json:"fires"`
 	Followed   int     `json:"followed"`
 	UsefulRate float64 `json:"useful_rate"`
@@ -149,7 +141,6 @@ type NudgeStatsResult struct {
 	Followed   int         `json:"followed"`
 	UsefulRate float64     `json:"useful_rate"`
 	Kinds      []NudgeStat `json:"kinds"`
-	Teams      []NudgeStat `json:"teams"`
 	Note       string      `json:"note,omitempty"`
 }
 

@@ -33,7 +33,6 @@ const (
 	contextQualityDetails keyContext = "Quality details"
 	contextGraph          keyContext = "Graph"
 	contextGraphFind      keyContext = "Graph find"
-	contextTeams          keyContext = "Teams"
 	contextCard           keyContext = "agent card"
 	contextCTO            keyContext = "CTO box"
 	contextHelp           keyContext = "help"
@@ -45,7 +44,7 @@ const (
 var allKeyContexts = []keyContext{
 	contextGlobal, contextWorkersLog, contextSessions,
 	contextMessages, contextBody,
-	contextSettings, contextApps, contextQuotas, contextQualityDetails, contextGraph, contextGraphFind, contextCard, contextTeams,
+	contextSettings, contextApps, contextQuotas, contextQualityDetails, contextGraph, contextGraphFind, contextCard,
 	contextCTO, contextHelp, contextConfirm, contextForm, contextFinder,
 }
 
@@ -166,7 +165,6 @@ var keyBindings = []keyBinding{
 	bind(contextMessages, "tab", "next message subtab", "sub tab", 0),
 	bind(contextMessages, "shift+tab", "previous message subtab", "sub tab", 0),
 	withHelp(bind(contextMessages, "p", "thread project", "project", -1), "filter the threads by project"),
-	withHelp(bind(contextMessages, "t", "thread team", "team", -1), "filter the threads by team"),
 	withHelp(bind(contextMessages, "o", "open thread link", "link", -1), "name the thread's change or ask links"),
 	withHelp(bind(contextMessages, "e", "expand worker", "expand", -1), "expand or collapse the selected worker run"),
 	bind(contextMessages, "l", "cycle message filter", "filter", -1),
@@ -231,8 +229,8 @@ var keyBindings = []keyBinding{
 	bind(contextQualityDetails, "R", "refresh", "refresh", 1),
 	bind(contextQuotas, "?", "help", "help", 2),
 	withHelp(bind(contextGraph, "d", "dormant", "dormant", 0), "show or hide dormant nodes"),
-	withHelp(bind(contextGraph, "f", "focus", "focus / team zoom", 0), "focus on a node and its neighbours, or zoom into a team"),
-	withLocal(withHelp(bind(contextGraph, "esc", "back", "back", 0), "go back one focus or team level")),
+	withHelp(bind(contextGraph, "f", "focus", "focus", 0), "focus on a node and its neighbours"),
+	withLocal(withHelp(bind(contextGraph, "esc", "back", "back", 0), "go back one focus level")),
 	withHelp(bind(contextGraph, "x", "remove dormant", "remove dormant", -1), "archive the selected dormant repo and tombstone its agent after confirmation"),
 	withHelp(bind(contextGraph, "X", "remove all dormant", "remove all dormant", -1), "on the dormant chip, confirm removal of every dormant node"),
 	bind(contextGraph, "q", actQuit, "quit", 0),
@@ -253,8 +251,6 @@ var keyBindings = []keyBinding{
 	withHelp(bind(contextGraph, "n", "new session", "new", -1), "start a session in this project"),
 	withLocal(withHelp(bind(contextGraph, "enter", "open card", "card", -1), "open the selected agent card")),
 	withHelp(bind(contextGraph, "m", "show all traffic", "traffic", 1), "toggle all message and owner lines"),
-	withHelp(bind(contextGraph, "t", "next team", "team", 0), "show all nodes, then each active team in turn"),
-	withHelp(bind(contextGraph, "T", "manage teams", "teams", 2), "create, rename, fill or archive a team"),
 	bind(contextGraph, "e", "edit charter", "charter", -1),
 	bind(contextGraph, "E", "global charter", "global charter", -1),
 	bind(contextGraph, "R", "refresh", "refresh", -1),
@@ -302,21 +298,6 @@ var keyBindings = []keyBinding{
 	{contextHelp, []string{"end", "G"}, actLast, "last line", "", false, 0},
 	bind(contextConfirm, "enter|y|Y", "yes", "yes", 1),
 	bind(contextConfirm, "esc|n|N", "no", "no", 1),
-	bind(contextTeams, "q", actQuit, "quit", 0),
-	bind(contextTeams, "up|k", actUp, "select", 1),
-	bind(contextTeams, "down|j", actDown, "select", 1),
-	withHelp(bind(contextTeams, "enter", "show team", "show", 1), "filter the Graph to this team"),
-	withHelp(bind(contextTeams, "c", "create team", "create", 1), "make a team with a name and purpose"),
-	withHelp(bind(contextTeams, "r", "rename team", "rename", 1), "change the team's display name"),
-	withHelp(bind(contextTeams, "p", "edit purpose", "purpose", 1), "change the team's purpose"),
-	withHelp(bind(contextTeams, "a", "archive team", "archive", 2), "archive a team with no members"),
-	withHelp(bind(contextTeams, "space", "member", "add/remove", 3), "add or remove the selected repo or agent"),
-	withHelp(bind(contextTeams, "m", "authority mode", "mode", 2), "move the team to the next authority mode: absolute, charter first, negotiate"),
-	withHelp(bind(contextTeams, "h", "edit held back", "held back", 2), "change what the owner holds back from the team"),
-	withHelp(bind(contextTeams, "H", "repo held back", "repo held back", 3), "change what the owner holds back from the selected repo"),
-	withHelp(bind(contextTeams, "u", "undo team setting", "undo", 2), "put back the last mode or held back change"),
-	bind(contextTeams, "?", "help", "help", 0),
-	bind(contextTeams, "esc", "back", "back", 0),
 	bind(contextForm, "enter", "submit", "submit or next field", 1),
 	bind(contextForm, "esc", "cancel", "cancel", 1),
 	withHelp(bind(contextForm, "tab", "tab field", "next field", 1), "move to the next field"),

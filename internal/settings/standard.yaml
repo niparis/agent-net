@@ -181,7 +181,7 @@ settings:
     kind: advice
     type: duration
     min: "0s"
-    levels: [network, team, repo]
+    levels: [network, repo]
     default: "15m"
     live: true
   - key: messages.owed_reply_ask_after
@@ -189,7 +189,7 @@ settings:
     kind: advice
     type: duration
     min: "0s"
-    levels: [network, team, repo]
+    levels: [network, repo]
     default: "10m"
     live: true
   - key: messages.owed_reply_progress_grace
@@ -197,7 +197,7 @@ settings:
     kind: advice
     type: duration
     min: "0s"
-    levels: [network, team, repo]
+    levels: [network, repo]
     default: "2h"
     live: true
   - key: cto.requests_per_hour
@@ -512,7 +512,7 @@ settings:
     type: int
     min: 1
     max: 100
-    levels: [network, team, repo, agent]
+    levels: [network, repo, agent]
     default: 80
     live: true
   - key: sessions.cache_window_seconds

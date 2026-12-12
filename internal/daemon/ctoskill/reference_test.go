@@ -83,7 +83,7 @@ func TestSkillNamesRealSettings(t *testing.T) {
 	}
 	for _, want := range []string{
 		"## What matters: guide on tier 1, default the rest",
-		"16. **Auto compaction**",
+		"15. **Auto compaction**",
 		"sessions.idle_compaction",
 		"sessions.idle_compaction_min_tokens",
 		"sessions.stall_timeout",

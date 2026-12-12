@@ -25,7 +25,7 @@ func TestCompactionSettingsDefaults(t *testing.T) {
 		}
 	}
 	d, _ := DefinitionFor("sessions.compaction_threshold_percent")
-	for _, level := range []string{"network", "team", "repo", "agent"} {
+	for _, level := range []string{"network", "repo", "agent"} {
 		found := false
 		for _, l := range d.Levels {
 			found = found || l == level
@@ -39,16 +39,14 @@ func TestCompactionSettingsDefaults(t *testing.T) {
 	}
 }
 
-func TestCompactionThresholdTeamAndAgentOverride(t *testing.T) {
+func TestCompactionThresholdRepoAndAgentOverride(t *testing.T) {
 	s := Snapshot{
 		Values: []Value{
 			{Key: "sessions.compaction_threshold_percent", Level: "network", Scope: "network", Value: json.RawMessage("70")},
-			{Key: "sessions.compaction_threshold_percent", Level: "team", Scope: "forge", Value: json.RawMessage("60")},
 			{Key: "sessions.compaction_threshold_percent", Level: "repo", Scope: "shop", Value: json.RawMessage("55")},
 			{Key: "sessions.compaction_threshold_percent", Level: "agent", Scope: "reviewer", Value: json.RawMessage("50")},
 		},
 		RepoAgents: map[string]string{"shop": "reviewer"},
-		RepoTeams:  map[string]string{"shop": "forge"},
 	}
 	for _, tc := range []struct {
 		name  string
@@ -56,10 +54,9 @@ func TestCompactionThresholdTeamAndAgentOverride(t *testing.T) {
 		want  int
 	}{
 		{"network", Where{}, 70},
-		{"team", Where{Team: "forge"}, 60},
 		{"repo", Where{Repo: "shop", Agent: "other"}, 55},
 		{"agent", Where{Agent: "reviewer"}, 50},
-		{"repo derives its team and agent", Where{Repo: "shop"}, 50},
+		{"repo derives its agent", Where{Repo: "shop"}, 50},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := s.Int("sessions.compaction_threshold_percent", tc.where); got != tc.want {

@@ -112,7 +112,7 @@ func (s *Store) resolveContext(session, callerOverride string, isRun bool) (reso
 		return c, nil
 	}
 
-	c.AgentCharter, err = s.EffectiveCharter(c.Repo, c.Agent, "")
+	c.AgentCharter, err = s.EffectiveCharter(c.Repo, c.Agent)
 	return c, err
 }
 

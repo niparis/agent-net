@@ -109,13 +109,13 @@ func TestCharterDraftAskNamesOnlyMissingFields(t *testing.T) {
 
 func TestCharterDraftStaysSuggestionUntilAccepted(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	sid := draftSession(t, s, "demo")
 	res, err := s.SubmitCharterDraft(sid, protocol.CharterDraftRequest{Level: "repo", Attr: "purpose", Value: "Shared demo repo"}, "h1")
 	if err != nil || res.ID == 0 || res.Status != "pending" {
 		t.Fatalf("submit: %+v %v", res, err)
 	}
-	if c, _ := s.EffectiveCharter("demo", "demo", ""); c.Purpose != "" {
+	if c, _ := s.EffectiveCharter("demo", "demo"); c.Purpose != "" {
 		t.Fatalf("draft took effect: %+v", c)
 	}
 	drafts, err := s.PendingCharterDrafts()
@@ -126,7 +126,7 @@ func TestCharterDraftStaysSuggestionUntilAccepted(t *testing.T) {
 
 func TestCharterDraftSubmitValidation(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	sid := draftSession(t, s, "demo")
 	for name, q := range map[string]protocol.CharterDraftRequest{
 		"unknown level":      {Level: "global", Attr: "rules", Value: "x"},
@@ -134,7 +134,6 @@ func TestCharterDraftSubmitValidation(t *testing.T) {
 		"bad maturity":       {Level: "repo", Attr: "maturity", Value: "unknown"},
 		"too long":           {Level: "repo", Attr: "purpose", Value: strings.Repeat("x", protocol.CharterValueMaxBytes+1)},
 		"empty":              {Level: "repo", Attr: "purpose", Value: "  "},
-		"not a team lead":    {Level: "team", Attr: "purpose", Value: "x"},
 	} {
 		if _, err := s.SubmitCharterDraft(sid, q, "h1"); err == nil {
 			t.Fatalf("%s accepted", name)
@@ -151,7 +150,7 @@ func TestCharterDraftSubmitValidation(t *testing.T) {
 
 func TestCharterDraftAcceptWritesAtItsLevelWithSource(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	sid := draftSession(t, s, "demo")
 	submit := func(level, attr, value string) int64 {
 		res, err := s.SubmitCharterDraft(sid, protocol.CharterDraftRequest{Level: level, Attr: attr, Value: value}, "h1")
@@ -172,7 +171,7 @@ func TestCharterDraftAcceptWritesAtItsLevelWithSource(t *testing.T) {
 	if err := s.DecideCharterDraft(agentID, "accept", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.EffectiveCharter("demo", "demo", "")
+	c, err := s.EffectiveCharter("demo", "demo")
 	if err != nil || c.Purpose != "Shared demo repo" || c.Maturity != "growing" || c.Accepts != "Bug fixes in demo" {
 		t.Fatalf("effective: %+v %v", c, err)
 	}
@@ -194,7 +193,7 @@ func TestCharterDraftAcceptWritesAtItsLevelWithSource(t *testing.T) {
 
 func TestCharterDraftRejectKeepsFieldEmptyAndIsNotResubmitted(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	sid := draftSession(t, s, "demo")
 	q := protocol.CharterDraftRequest{Level: "agent", Attr: "refuses", Value: "Never deploy"}
 	res, err := s.SubmitCharterDraft(sid, q, "h1")
@@ -204,7 +203,7 @@ func TestCharterDraftRejectKeepsFieldEmptyAndIsNotResubmitted(t *testing.T) {
 	if err = s.DecideCharterDraft(res.ID, "reject", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := s.EffectiveCharter("demo", "demo", ""); c.Refuses != "" {
+	if c, _ := s.EffectiveCharter("demo", "demo"); c.Refuses != "" {
 		t.Fatalf("rejected draft took effect: %+v", c)
 	}
 	again, err := s.SubmitCharterDraft(sid, q, "h2")
@@ -218,7 +217,7 @@ func TestCharterDraftRejectKeepsFieldEmptyAndIsNotResubmitted(t *testing.T) {
 
 func TestCharterDraftSupersededWhenFieldGetsAValue(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	sid := draftSession(t, s, "demo")
 	if _, err := s.SubmitCharterDraft(sid, protocol.CharterDraftRequest{Level: "repo", Attr: "purpose", Value: "Draft"}, "h1"); err != nil {
 		t.Fatal(err)
@@ -229,36 +228,16 @@ func TestCharterDraftSupersededWhenFieldGetsAValue(t *testing.T) {
 	if left, err := s.PendingCharterDrafts(); err != nil || len(left) != 0 {
 		t.Fatalf("pending after owner write: %+v %v", left, err)
 	}
-	if c, _ := s.EffectiveCharter("demo", "demo", ""); c.Purpose != "Owner wrote this" {
+	if c, _ := s.EffectiveCharter("demo", "demo"); c.Purpose != "Owner wrote this" {
 		t.Fatalf("owner value lost: %+v", c)
 	}
 }
 
-// A team is a label with no lead (decision 0205): the owner agent of the team
-// is never asked to draft its charter, and a team draft is refused.
-func TestNobodyDraftsATeamCharter(t *testing.T) {
-	t.Parallel()
-	s := teamStore(t)
-	owner := protocol.GraphRef{Kind: "agent", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &owner})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &protocol.GraphRef{Kind: "repo", ID: "other"}})
-	if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "repo", Node: "other", Attr: "purpose", Value: "Other repo"}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	lead := draftSession(t, s, "demo")
-	if text := mustAsk(t, s, lead, "h1"); strings.Contains(text, "team") {
-		t.Fatalf("the team's owner was asked to draft:\n%s", text)
-	}
-	if _, err := s.SubmitCharterDraft(lead, protocol.CharterDraftRequest{Level: "team", Attr: "purpose", Value: "x"}, ""); err == nil {
-		t.Fatal("a team draft was accepted")
-	}
-}
-
-// draftFolderStore is teamStore with each repo's folder recorded on the node,
+// draftFolderStore is typedStore with each repo's folder recorded on the node,
 // as `agent-net projects add` does. The repo's sessions work in that folder.
 func draftFolderStore(t *testing.T) *Store {
 	t.Helper()
-	s := teamStore(t)
+	s := typedStore(t)
 	if _, err := s.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at) SELECT node_id,cwd,repo_project,0,0 FROM sessions WHERE repo_project<>'' AND cwd<>''`); err != nil {
 		t.Fatal(err)
 	}

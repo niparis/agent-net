@@ -60,7 +60,7 @@ func agentLeadSession(t *testing.T, s *Store, agent string) string {
 // lead session copy with it.
 func TestRepoLeadChangeMovesRepoAgents(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	demoSession := sessionID(t, s, "n-demo")
 	leadSessionID := agentSession(t, s, "demo", "lead2")
 	agentSession(t, s, "demo", "visitor")
@@ -174,14 +174,12 @@ func TestMergerRestoreRebindsItsAgent(t *testing.T) {
 }
 
 // liveLeadFixture replays the live gateway before the fix: Repo demo is owned
-// by Agent demo and sits in Team alpha, led by lead2. A lead write from an
+// by Agent demo and led by lead2. A lead write from an
 // older release stored the Repo lead but left demo's edge at cto.
 func liveLeadFixture(t *testing.T) (*Store, string) {
 	t.Helper()
-	s := teamStore(t)
+	s := typedStore(t)
 	lead := agentSession(t, s, "demo", "lead2")
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &protocol.GraphRef{Kind: "agent", ID: "lead2"}})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
 	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id='lead2' WHERE id='demo'`); err != nil {
 		t.Fatal(err)
 	}
@@ -196,8 +194,7 @@ func liveLeadFixture(t *testing.T) (*Store, string) {
 	return s, lead
 }
 
-// The live case: Repo demo, owned by Agent demo, is in Team alpha, led by
-// lead2. Setting the Repo lead to lead2 must move demo, the Repo's own Agent,
+// The live case: Repo demo is owned by Agent demo. Setting the Repo lead to lead2 must move demo, the Repo's own Agent,
 // not only the lead that was set.
 func TestRepoLeadChangeMovesTheRepoOwnerAgent(t *testing.T) {
 	t.Parallel()

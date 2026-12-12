@@ -49,18 +49,10 @@ var ctoOperatorRequests = map[string]func() any{
 }
 
 // ctoOperatorTranslatedTools are operator-backed tools whose schema fields are
-// not the request struct's fields: the daemon rewrites them first (a team name
-// into a TeamWrite ID, trust into trust_claude, and so on). Their own routing
+// not the request struct's fields: the daemon rewrites them first (trust into
+// trust_claude, and so on). Their own routing
 // test covers the rewrite.
 var ctoOperatorTranslatedTools = map[string]string{
-	"team_create":           "resolved into TeamWrite",
-	"team_rename":           "resolved into TeamWrite",
-	"team_purpose":          "resolved into TeamWrite",
-	"team_charter":          "resolved into TeamWrite",
-	"team_archive":          "resolved into TeamWrite",
-	"team_member_add":       "resolved into TeamWrite",
-	"team_member_remove":    "resolved into TeamWrite",
-	"team_settings_set":     "resolved into TeamWrite",
 	"session_start":         "trust becomes trust_claude",
 	"session_resume":        "trust becomes trust_folder",
 	"session_restart":       "trust becomes trust_folder",

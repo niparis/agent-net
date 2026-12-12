@@ -9,14 +9,14 @@ import (
 )
 
 type fireRow struct {
-	kind, recipient, agent, team, messageID string
-	firedAt, followedAt                     int64
-	followedKind                            string
+	kind, recipient, agent, messageID string
+	firedAt, followedAt               int64
+	followedKind                      string
 }
 
 func nudgeFires(t *testing.T, s *Store) []fireRow {
 	t.Helper()
-	rows, err := s.db.Query(`SELECT kind,recipient,agent_id,team_id,message_id,fired_at,followed_at,followed_kind
+	rows, err := s.db.Query(`SELECT kind,recipient,agent_id,message_id,fired_at,followed_at,followed_kind
  FROM nudge_fires ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +25,7 @@ func nudgeFires(t *testing.T, s *Store) []fireRow {
 	var out []fireRow
 	for rows.Next() {
 		var r fireRow
-		if err := rows.Scan(&r.kind, &r.recipient, &r.agent, &r.team, &r.messageID, &r.firedAt, &r.followedAt, &r.followedKind); err != nil {
+		if err := rows.Scan(&r.kind, &r.recipient, &r.agent, &r.messageID, &r.firedAt, &r.followedAt, &r.followedKind); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, r)
@@ -197,7 +197,7 @@ func TestNudgeFireRecordedForEveryKind(t *testing.T) {
 	})
 
 	t.Run("member_blocked", func(t *testing.T) {
-		s, _, member, lead := leadTeamRig(t)
+		s, _, member, lead := leadMemberRig(t)
 		announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
 		notices := blockedNotices(t, s)
 		if len(notices) != 1 {
@@ -307,26 +307,20 @@ func TestNudgeReplyAfterWindowDoesNotCount(t *testing.T) {
 	}
 }
 
-func TestNudgeStatsAggregatePerKindAgentAndTeam(t *testing.T) {
+func TestNudgeStatsAggregatePerKindAndAgent(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)
 	a, b := twoSessions(t, s)
 	carol := thirdSession(t, s)
-	for _, x := range []struct{ session, agent, team string }{
-		{a, "agent-a", "team-1"},
-		{b, "agent-b", "team-1"},
-		{carol, "agent-c", "team-2"},
+	for _, x := range []struct{ session, agent string }{
+		{a, "agent-a"},
+		{b, "agent-b"},
+		{carol, "agent-c"},
 	} {
 		if _, err := s.db.Exec(`INSERT OR IGNORE INTO agents(id,display_name,created_at,updated_at) VALUES(?,?,0,0)`, x.agent, x.agent+" name"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.db.Exec(`UPDATE sessions SET agent_id=? WHERE id=?`, x.agent, x.session); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.db.Exec(`INSERT OR IGNORE INTO teams(id,name,created_at,updated_at) VALUES(?,?,0,0)`, x.team, x.team); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.db.Exec(`UPDATE agents SET team_id=? WHERE id=?`, x.team, x.agent); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -340,8 +334,8 @@ func TestNudgeStatsAggregatePerKindAgentAndTeam(t *testing.T) {
 		{"idle_check", a, "m3", true},
 		{"reply_reminder", a, "m4", false},
 	} {
-		if _, err := s.db.Exec(`INSERT INTO nudge_fires(kind,recipient,agent_id,team_id,message_id,fired_at,followed_at,followed_kind)
- SELECT ?,id,COALESCE(agent_id,''),COALESCE((SELECT a.team_id FROM agents a WHERE a.id=sessions.agent_id),''),?,?,?,?
+		if _, err := s.db.Exec(`INSERT INTO nudge_fires(kind,recipient,agent_id,message_id,fired_at,followed_at,followed_kind)
+ SELECT ?,id,COALESCE(agent_id,''),?,?,?,?
  FROM sessions WHERE id=?`, x.kind, x.message, at, map[bool]int64{true: at + int64(time.Minute), false: 0}[x.followed], map[bool]string{true: "tool_call", false: ""}[x.followed], x.recipient); err != nil {
 			t.Fatal(err)
 		}
@@ -370,22 +364,6 @@ func TestNudgeStatsAggregatePerKindAgentAndTeam(t *testing.T) {
 	}
 	if len(wantAgent) != 0 {
 		t.Errorf("missing agent rows: %v in %+v", wantAgent, out.Kinds)
-	}
-	wantTeam := map[string][2]int{
-		"idle_check/team-1":     {3, 2},
-		"reply_reminder/team-1": {1, 0},
-	}
-	for _, row := range out.Teams {
-		key := row.Kind + "/" + row.Team
-		if want, ok := wantTeam[key]; ok {
-			if row.Fires != want[0] || row.Followed != want[1] {
-				t.Errorf("%s = %d/%d, want %d/%d", key, row.Followed, row.Fires, want[1], want[0])
-			}
-			delete(wantTeam, key)
-		}
-	}
-	if len(wantTeam) != 0 {
-		t.Errorf("missing team rows: %v in %+v", wantTeam, out.Teams)
 	}
 }
 

@@ -54,9 +54,6 @@
             "kind": {
               "type": "string"
             },
-            "team": {
-              "type": "string"
-            },
             "agent": {
               "type": "string"
             },

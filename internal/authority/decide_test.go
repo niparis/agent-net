@@ -74,10 +74,10 @@ func TestAllowEveryRow(t *testing.T) {
 	}
 }
 
-func TestAllowTeamAndAgentAreasUseResolvedRepos(t *testing.T) {
+func TestAllowAgentAreasUseResolvedRepos(t *testing.T) {
 	h := Held{
-		Scopes: []protocol.Scope{{Kind: "merge", Over: "team:core"}, {Kind: "release", Over: "agent:builder"}},
-		Repos:  map[string][]string{"team:core": {"demo"}, "agent:builder": {"tools"}},
+		Scopes: []protocol.Scope{{Kind: "merge", Over: "agent:core"}, {Kind: "release", Over: "agent:builder"}},
+		Repos:  map[string][]string{"agent:core": {"demo"}, "agent:builder": {"tools"}},
 	}
 	for _, c := range []struct {
 		cmd, repo string
@@ -178,9 +178,9 @@ func TestOwnerActionList(t *testing.T) {
 func TestText(t *testing.T) {
 	scopes := []protocol.Scope{
 		{Kind: "merge", Over: "repo:agent-net"}, {Kind: "release", Over: "repo:agent-net"},
-		{Kind: "admin", Over: "all"}, {Kind: "review", Over: "team:core"},
+		{Kind: "admin", Over: "all"}, {Kind: "review", Over: "agent:core"},
 	}
-	want := "Delegated authority: you may run admin tools everywhere; you may merge and release in agent-net; you may review and accept changes in team core."
+	want := "Delegated authority: you may review and accept changes for agent core; you may run admin tools everywhere; you may merge and release in agent-net."
 	if got := Text(scopes); got != want {
 		t.Fatalf("Text =\n%s\nwant\n%s", got, want)
 	}
@@ -201,7 +201,7 @@ func TestAdminNeverAllowsAnOwnerOnlyOp(t *testing.T) {
 }
 
 func TestHolds(t *testing.T) {
-	h := Held{Scopes: []protocol.Scope{{Kind: "admin", Over: "repo:demo"}, {Kind: "permissions", Over: "team:core"}}, Repos: map[string][]string{"team:core": {"tools"}}}
+	h := Held{Scopes: []protocol.Scope{{Kind: "admin", Over: "repo:demo"}, {Kind: "permissions", Over: "agent:core"}}, Repos: map[string][]string{"agent:core": {"tools"}}}
 	for _, c := range []struct {
 		kind, repo string
 		want       bool

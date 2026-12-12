@@ -104,9 +104,6 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 		repos = append(repos, projectOfSession(a))
 		ids = append(ids, a.AgentID)
 	}
-	if err := charters.preloadTeams(); err != nil {
-		return err
-	}
 	if err := charters.preloadRepos(repos); err != nil {
 		return err
 	}
@@ -117,7 +114,7 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 		a := &agents[i]
 		project := projectOfSession(*a)
 		c := byNode[project]
-		effective, err := charters.resolve(project, a.AgentID, "")
+		effective, err := charters.resolve(project, a.AgentID)
 		if err != nil {
 			return err
 		}

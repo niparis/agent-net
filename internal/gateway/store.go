@@ -150,6 +150,29 @@ var baselineSchema string
 var migrations = []string{
 	// 262: when the machine of an offline lead session found its folder gone.
 	`ALTER TABLE sessions ADD COLUMN folder_gone_at INTEGER NOT NULL DEFAULT 0`,
+	// 263: Teams are gone; the three-level pyramid covers them (decision 0205).
+	// The bot triggers are made again because they named agents.team_id.
+	`DROP TRIGGER team_owner_delete;
+DROP TRIGGER team_owner_tombstone;
+DROP TRIGGER bot_agent_revoke;
+DROP TRIGGER bot_names_revoke;
+CREATE TRIGGER bot_agent_revoke AFTER UPDATE OF revoked_at ON apps WHEN NEW.kind='bot' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL BEGIN
+ UPDATE agents SET tombstone=CASE WHEN role='bot' THEN 1 ELSE tombstone END, updated_at=CASE WHEN role='bot' THEN NEW.revoked_at ELSE updated_at END WHERE id=NEW.id;
+END;
+CREATE TRIGGER bot_names_revoke AFTER UPDATE OF revoked_at ON apps WHEN NEW.kind='bot' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL BEGIN
+ UPDATE agents SET tombstone=1, updated_at=NEW.revoked_at WHERE role='bot' AND substr(id,1,length(NEW.id)+1)=NEW.id||'/';
+END;
+DELETE FROM charter_values WHERE level='team';
+DELETE FROM setting_values WHERE level='team';
+DELETE FROM skill_node_lists WHERE level='team';
+DELETE FROM node_scopes WHERE over_ref GLOB 'team:*';
+UPDATE nudge_pauses SET ended_at=CAST(unixepoch('subsec')*1000 AS INTEGER)*1000000, ended_by='teams_removed' WHERE team_id<>'' AND ended_at=0;
+DROP INDEX agents_team;
+DROP INDEX repos_team;
+ALTER TABLE agents DROP COLUMN team_id;
+ALTER TABLE repos DROP COLUMN team_id;
+ALTER TABLE repos DROP COLUMN held_back;
+DROP TABLE teams`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
@@ -1281,7 +1304,7 @@ func (s *Store) Announce(nodeID string, p protocol.ProfileAnnounce) (protocol.Pr
 }
 
 // AnnounceNotify is Announce for the gateway's request handler. It also
-// returns the message that tells a team lead its member is blocked or waiting,
+// returns the message that tells a lead its member is blocked or waiting,
 // when this announce caused one (decision 0111). The message is stored; the
 // caller dispatches it.
 func (s *Store) AnnounceNotify(nodeID string, p protocol.ProfileAnnounce) (protocol.Profile, *protocol.Message, error) {
@@ -1380,7 +1403,7 @@ var agentSelectTemplate = `SELECT s.id, s.node_id, COALESCE(n.hostname, '-'), s.
 // agentListTables are the tables agentListSelect and its joins read, with the
 // piChildSQL filter. Keep it equal to those queries (see readThrough).
 var agentListTables = []string{"sessions", "nodes.id", "nodes.hostname", "apps",
-	"worker_assessments", "agents", "node_scopes", "repos", "teams", "setting_values",
+	"worker_assessments", "agents", "node_scopes", "repos", "setting_values",
 	"messages", "gateway_state"}
 
 const (

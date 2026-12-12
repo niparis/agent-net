@@ -101,10 +101,23 @@ func (m Model) leadPickerKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			ctx, cancel := context.WithTimeout(context.Background(), Timeout)
 			defer cancel()
 			_, err := src.Call(ctx, protocol.OpLeadSet, q)
-			return teamWriteMsg{done: "Lead saved.", err: err}
+			return leadSavedMsg{err: err}
 		}
 	}
 	return m, nil
+}
+
+type leadSavedMsg struct{ err error }
+
+func (m Model) onLeadSaved(r leadSavedMsg) (Model, tea.Cmd) {
+	if r.err != nil {
+		m.failErr(r.err, explain(r.err))
+	} else {
+		m.say("Lead saved.")
+	}
+	// Refresh even after a refusal, so a stale lead is ready for the next try.
+	m.mp.loading = true
+	return m, m.mapCmd()
 }
 func (m Model) leadPickerView(w, rows int) []string {
 	p := m.leadPicker

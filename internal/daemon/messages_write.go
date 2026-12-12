@@ -17,7 +17,6 @@ import (
 // the tool catalog describes.
 
 type messageSet struct {
-	Team       string   `json:"team"`
 	Machine    string   `json:"machine"`
 	Project    string   `json:"project"`
 	Harness    string   `json:"harness"`
@@ -38,8 +37,7 @@ type messageReceipt struct {
 }
 
 type messageReceipts struct {
-	Sent   []messageReceipt   `json:"sent"`
-	Missed []missedTeamMember `json:"missed,omitempty"`
+	Sent []messageReceipt `json:"sent"`
 }
 
 func (d *Daemon) localSend(ctx context.Context, lc *localConn, raw json.RawMessage) (any, error) {
@@ -96,7 +94,7 @@ func (d *Daemon) localSend(ctx context.Context, lc *localConn, raw json.RawMessa
 		return nil, err
 	}
 	address := ""
-	if strings.HasPrefix(p.To, "repo:") || strings.HasPrefix(p.To, "team:") {
+	if strings.HasPrefix(p.To, "repo:") {
 		address = p.To
 	}
 	data, err := d.send(ctx, protocol.MsgSend{Sender: sid, Recipient: to, Type: kind, LeadAddress: address,
@@ -190,8 +188,8 @@ func (d *Daemon) sendSet(ctx context.Context, sid string, set *messageSet, body,
 	if !d.maySendGroup(ctx, sid) {
 		return nil, errors.New("group messages are for the CTO only; send to one session with to")
 	}
-	if strings.TrimSpace(set.Team) == "" && strings.TrimSpace(set.Machine) == "" && strings.TrimSpace(set.Project) == "" && strings.TrimSpace(set.Harness) == "" {
-		return nil, errors.New(`to_set needs a nonempty team, machine, project or harness filter; example: {"to_set":{"harness":"claude"},"body":"Please review."}`)
+	if strings.TrimSpace(set.Machine) == "" && strings.TrimSpace(set.Project) == "" && strings.TrimSpace(set.Harness) == "" {
+		return nil, errors.New(`to_set needs a nonempty machine, project or harness filter; example: {"to_set":{"harness":"claude"},"body":"Please review."}`)
 	}
 	kinds, err := messageKinds(set.Kind)
 	if err != nil {
@@ -200,9 +198,6 @@ func (d *Daemon) sendSet(ctx context.Context, sid string, set *messageSet, body,
 	online := true
 	if set.OnlineOnly != nil {
 		online = *set.OnlineOnly
-	}
-	if set.Team != "" {
-		online = true
 	}
 	raw, err := d.call(ctx, "query.agents", protocol.QueryAgents{OnlineOnly: online})
 	if err != nil {
@@ -215,27 +210,12 @@ func (d *Daemon) sendSet(ctx context.Context, sid string, set *messageSet, body,
 		return nil, err
 	}
 	out := messageReceipts{Sent: []messageReceipt{}}
-	var teamIDs map[string]bool
-	if strings.TrimSpace(set.Team) != "" {
-		raw, err := d.call(ctx, "graph.read", protocol.GraphRead{Typed: true})
-		if err != nil {
-			return nil, err
-		}
-		var graph protocol.GraphGot
-		if err := json.Unmarshal(raw, &graph); err != nil {
-			return nil, err
-		}
-		teamIDs, out.Missed, err = teamRecipients(graph.Graph, set.Team, page.Agents)
-		if err != nil {
-			return nil, err
-		}
-	}
 	if key == "" {
 		key = protocol.NewID("k")
 	}
 	seen := map[string]bool{}
 	for _, a := range page.Agents {
-		if a.SessionID == "" || a.SessionID == sid || seen[a.SessionID] || (teamIDs != nil && !teamIDs[a.SessionID]) || !matchesMessageSet(a, set, kinds) {
+		if a.SessionID == "" || a.SessionID == sid || seen[a.SessionID] || !matchesMessageSet(a, set, kinds) {
 			continue
 		}
 		seen[a.SessionID] = true

@@ -104,7 +104,7 @@ An agent hands in a change, the delivery steps open one after another, each step
 11. `delivery_evidence` (writes): The result (pass, fail or needs owner), the commit, the fields and who did the work are stored as evidence. Evidence is never edited, a newer report just wins.
 12. `delivery_step_tasks` (writes): The gateway reads all evidence, finds which steps are now ready, and opens the next task (review, test, approve, merge, release, verify in turn).
 13. `repos` (reads): For a step owned by the merger, the gateway reads the merger session and machine of the repo, and only that session may claim the step.
-14. `delivery_step_tasks` (writes): For an approve step set to delegated, the repo lead and the team lead (found from the repo and team tables) are listed in the task as the agents allowed to approve. The caller is never its own approver.
+14. `delivery_step_tasks` (writes): For an approve step set to delegated, the repo lead is listed in the task as the agents allowed to approve. The caller is never its own approver.
 15. `messages` (writes): For an approve step that needs the owner's written approval, a notice is sent to the chief of staff session.
 16. `delivery_changes` (writes): A passing merge report moves the change to merged and stores the merged commit. When every step after merge has passed, the state becomes done (a close report makes it stopped).
 
@@ -114,10 +114,10 @@ A charter attribute or a setting is written with a new revision and a history ro
 
 1. `repos` (reads): For a repo charter, the gateway checks the repo exists and is not archived (for an agent charter it checks the agents table the same way).
 2. `charter_values` (reads): It reads the current value of this attribute, so an unchanged value writes nothing.
-3. `charter_values` (writes): The new value is stored for the level (global, team, repo or agent), the scope and the attribute, with time and author. An empty value deletes the row.
+3. `charter_values` (writes): The new value is stored for the level (global, repo or agent), the scope and the attribute, with time and author. An empty value deletes the row.
 4. `graph_history` (writes): A history row keeps the old value, the new value, the author and the time. Its id is the revision that graph undo and charter history use.
-5. `charter_values` (reads): After the commit every daemon is told to drop its cached charter. The next reader resolves the charter from global, team, repo and agent values, in that order.
-6. `repos` (reads): For a CTO settings change that names a repo, team or agent by name, the gateway turns the name into an id and reads the lasting `settings_token` of that target (it creates the token on first use). The same holds for `agents` and `teams`; the network token is in `gateway_state`.
+5. `charter_values` (reads): After the commit every daemon is told to drop its cached charter. The next reader resolves the charter from global, repo and agent values, in that order.
+6. `repos` (reads): For a CTO settings change that names a repo or agent by name, the gateway turns the name into an id and reads the lasting `settings_token` of that target (it creates the token on first use). The same holds for `agents`; the network token is in `gateway_state`.
 7. `setting_history` (reads): The setting write starts by reading the current settings revision number, which is the newest revision of the history.
 8. `setting_values` (reads): It reads all current values. The write is refused if the value the caller expected is no longer the stored one.
 9. `setting_history` (writes): The settings revision goes up by one. One write, even with many changes, is one revision.
@@ -156,7 +156,7 @@ Agent sessions, with their checks and wake-ups.
 
 - **Holds:** One row per agent session (a coding agent running on a machine, a worker, the CTO or the chief): name, folder, repo, status, online state, model, worker data and archive and pin marks. It also holds the owner's last typed prompt to the session (`owner_prompt`, with its time `owner_prompt_at`), what the session announced (`announced_project`, `capabilities`, `task`, `task_started`, `expertise`, `announced_at`), the idle check state (the `check_` columns), and the automatic wake state (the `wake_` columns: the day's count, the no-progress streak, the last refused wake and the last wake attempt). `name_fixed` is 1 when the owner or the merger set the name, so a new report keeps it. A session's project is its detected repo (`repo_project`), else its announced project. A rate offer made before the session's first run is recorded waits here (`rate_offered_at`, `rate_asked`) and moves to the run.
 - **Written by:** `gateway/apps.go`, `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/busy_hold.go`, `gateway/chief.go`, `gateway/cto_session.go`, `gateway/machine_tokens.go`, `gateway/merger.go`, `gateway/org_tree.go` and others
-- **Read by:** `gateway/ask_holder.go`, `gateway/ask_intake.go`, `gateway/asks.go`, `gateway/asks_to.go`, `gateway/authority.go`, `gateway/automatic_message.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go` and others
+- **Read by:** `gateway/ask_holder.go`, `gateway/ask_intake.go`, `gateway/asks.go`, `gateway/ask_lead.go`, `gateway/authority.go`, `gateway/automatic_message.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go` and others
 - **Shown in:** TUI, Sessions; TUI, Graph; tool `agent_announce`; tool `agent_sessions_find`; CTO op `session_change`; CTO op `sessions_archive`
 - **Kept:** Offline sessions are archived after 7 days and kept; an un-archived offline session unused for 30 days is deleted by the hourly prune; cleaned workers are deleted on request. The owner prompt is cleared at the session's first send, and after 10 minutes at most (hourly prune).
 
@@ -200,7 +200,7 @@ Messages between sessions, their delivery records, and automatic nudges.
 
 ### nudge_fires
 
-- **Holds:** One row per automatic nudge sent to an agent: its kind, recipient, team and message, when it fired and whether and how work followed within 30 minutes.
+- **Holds:** One row per automatic nudge sent to an agent: its kind, recipient and message, when it fired and whether and how work followed within 30 minutes.
 - **Written by:** `gateway/nudge_fires.go`
 - **Read by:** `gateway/nudge_fires.go`
 - **Shown in:** tool `agent_nudge_stats`
@@ -208,7 +208,7 @@ Messages between sessions, their delivery records, and automatic nudges.
 
 ### nudge_pauses
 
-- **Holds:** One row per pause of automatic nudges for a team or an agent: kind, until when, reason, who paused and ended it, and how to undo it.
+- **Holds:** One row per pause of automatic nudges for an agent: kind, until when, reason, who paused and ended it, and how to undo it.
 - **Written by:** `gateway/nudge_pause.go`
 - **Read by:** `gateway/nudge_pause.go`
 - **Shown in:** tool `agent_nudge_pause`; tool `agent_nudge_resume`; tool `agent_nudge_pauses_find`
@@ -304,9 +304,9 @@ Owner settings and their history.
 
 ### agents
 
-- **Holds:** One agent of the org tree: a named role (coding agent, bot, lead) with its team (`team_id`), its pinned lead session (`lead_session`), a `lead_level` column that is no longer read or written (decision 0205), a tombstone flag when it is retired, and its settings token. `agents.lead_session` and `agents.lead_level` are the single source for an agent's lead session and explicit lead-level grant.
+- **Holds:** One agent of the org tree: a named role (coding agent, bot, lead) with its pinned lead session (`lead_session`), a `lead_level` column that is no longer read or written (decision 0205), a tombstone flag when it is retired, and its settings token. `agents.lead_session` and `agents.lead_level` are the single source for an agent's lead session and explicit lead-level grant.
 - **Written by:** `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/graph_lifecycle.go`, `gateway/lead_session.go`, `gateway/leads_max.go`, `gateway/org_tree.go`, `gateway/session_replace.go`, `gateway/store.go` and others
-- **Read by:** `gateway/agent_scopes.go`, `gateway/asks_to.go`, `gateway/authority.go`, `gateway/bot_agent.go`, `gateway/caller_agent.go`, `gateway/charter_drafts.go`, `gateway/cto_lead.go`, `gateway/friction.go`, `gateway/graph_lifecycle.go` and others
+- **Read by:** `gateway/agent_scopes.go`, `gateway/ask_lead.go`, `gateway/authority.go`, `gateway/bot_agent.go`, `gateway/caller_agent.go`, `gateway/charter_drafts.go`, `gateway/cto_lead.go`, `gateway/friction.go`, `gateway/graph_lifecycle.go` and others
 - **Shown in:** TUI, Graph; tool `agent_graph_read`; CTO op `agent_create`; CTO op `agent_tombstone`; CTO op `lead_set`
 - **Kept:** Forever (a retired agent is only flagged as tombstoned).
 
@@ -320,7 +320,7 @@ Owner settings and their history.
 
 ### charter_values
 
-- **Holds:** One charter setting (a rule or text) for a level (global, team, agent or repo), a scope and an attribute, with who set it and when.
+- **Holds:** One charter setting (a rule or text) for a level (global, agent or repo), a scope and an attribute, with who set it and when.
 - **Written by:** `gateway/charter_levels.go`, `gateway/charter_store.go`, `gateway/graph_cutover_auto.go`, `gateway/store_graph.go`
 - **Read by:** `gateway/agent_charter.go`, `gateway/charter_levels.go`, `gateway/charter_resolver.go`, `gateway/charter_store.go`, `gateway/chief.go`, `gateway/cto_graph.go`, `gateway/graph_refs.go`, `gateway/graph_view.go` and others
 - **Shown in:** TUI, Graph; tool `agent_graph_read`; tool `agent_charter_draft`; CTO op `charter_set`; CTO op `charter_history`
@@ -328,7 +328,7 @@ Owner settings and their history.
 
 ### graph_edges
 
-- **Holds:** One typed link between two nodes of the org tree (`depends`, `deploys`, or a `/delivery/*` step owner), with its mode and rule. `reports_to` is computed on read from leadership and team membership. Only an explicit move by the CTO or the owner (`edge_set`) is stored here, and it wins over the computed parent.
+- **Holds:** One typed link between two nodes of the org tree (`depends`, `deploys`, or a `/delivery/*` step owner), with its mode and rule. `reports_to` is computed on read from leadership. Only an explicit move by the CTO or the owner (`edge_set`) is stored here, and it wins over the computed parent.
 - **Written by:** `gateway/held.go`, `gateway/merger.go`, `gateway/merger_restore.go`, `gateway/settings.go`, `gateway/store_graph.go`
 - **Read by:** `gateway/cto_graph.go`, `gateway/graph_lifecycle.go`, `gateway/graph_refs.go`, `gateway/graph_view.go`, `gateway/graphread.go`, `gateway/held.go`, `gateway/merger.go` and others
 - **Shown in:** TUI, Graph; tool `agent_graph_read`; CTO op `edge_set`; CTO op `edge_remove`; CTO op `merger_set`
@@ -336,10 +336,10 @@ Owner settings and their history.
 
 ### graph_history
 
-- **Holds:** One recorded change to the org tree (charter value, link, lifecycle or team change) with old and new value, who made it and when. Undo and the history views read it.
+- **Holds:** One recorded change to the org tree (charter value, link, or lifecycle change) with old and new value, who made it and when. Undo and the history views read it.
 - **Written by:** `gateway/graph_cutover_auto.go`, `gateway/graph_lifecycle.go`, `gateway/leads_max.go`, `gateway/store_graph.go`
-- **Read by:** `gateway/charter_drafts.go`, `gateway/cto_graph.go`, `gateway/graph_refs.go`, `gateway/graph_view.go`, `gateway/store_graph.go`, `gateway/teams.go`
-- **Shown in:** TUI, Graph; CTO op `graph_undo`; CTO op `charter_history`; CTO op `edge_history`; CTO op `team_history`
+- **Read by:** `gateway/charter_drafts.go`, `gateway/cto_graph.go`, `gateway/graph_refs.go`, `gateway/graph_view.go`, `gateway/store_graph.go`
+- **Shown in:** TUI, Graph; CTO op `graph_undo`; CTO op `charter_history`; CTO op `edge_history`
 - **Kept:** Forever.
 
 ### graph_outcomes
@@ -352,7 +352,7 @@ Owner settings and their history.
 
 ### member_blocked_notices
 
-- **Holds:** A fingerprint of the last 'blocked' or 'waiting' announce that was told to a team lead, one per session, so the lead is not told twice.
+- **Holds:** A fingerprint of the last 'blocked' or 'waiting' announce that was told to a lead, one per session, so the lead is not told twice.
 - **Written by:** `gateway/member_blocked.go`, `gateway/member_loop.go`
 - **Read by:** `gateway/member_blocked.go`, `gateway/member_loop.go`
 - **Shown in:** Not shown on a screen or in a tool. The gateway uses it itself.
@@ -376,19 +376,11 @@ Owner settings and their history.
 
 ### repos
 
-- **Holds:** One repo (project) node of the org tree, with its display name, its single lead agent (`lead_agent_id`), its team (`team_id`), flags for archived and held back, and its settings token. `repos.lead_agent_id` is the single source for a repo's lead. It also holds the number the next bar rule will get (`bar_next`, so numbers are never reused), the count of failed merge-queue test runs in a row and the last run (`train_fails`, `train_last_run`), and the merger's machine and session (`merger_node`, `merger_session`). A repo has one merger.
+- **Holds:** One repo (project) node of the org tree, with its display name, its single lead agent (`lead_agent_id`), a flag for archived, and its settings token. `repos.lead_agent_id` is the single source for a repo's lead. It also holds the number the next bar rule will get (`bar_next`, so numbers are never reused), the count of failed merge-queue test runs in a row and the last run (`train_fails`, `train_last_run`), and the merger's machine and session (`merger_node`, `merger_session`). A repo has one merger.
 - **Written by:** `gateway/authority.go`, `gateway/graph_lifecycle.go`, `gateway/intake_feeds.go`, `gateway/leads_max.go`, `gateway/merger.go`, `gateway/merger_restore.go`, `gateway/project_display.go`, `gateway/session_replace.go`, `gateway/store.go` and others
 - **Read by:** `gateway/authority.go`, `gateway/charter_levels.go`, `gateway/graph_lifecycle.go`, `gateway/graph_refs.go`, `gateway/intake.go`, `gateway/lead_session.go`, `gateway/leads_max.go`, `gateway/node_scopes.go`, `gateway/org_read.go` and others
 - **Shown in:** TUI, Graph; TUI; TUI, Sessions; tool `agent_graph_read`; CTO op `repo_create`; CTO op `repo_archive`; CTO op `lead_set`; CTO op `project_display_set`; CTO op `merger_set`; CTO op `merger_get`; CTO op `merger_restore`
 - **Kept:** Forever (an archived repo is only flagged). A merger is cleared when it is stopped, replaced, or its session is deleted.
-
-### teams
-
-- **Holds:** One team: a name, purpose, single team lead (`owner_agent_id`), authority mode, held-back text, where asks go, whether the lead merges, and its settings token. `teams.owner_agent_id` is the single source for a team's lead.
-- **Written by:** `gateway/leads_max.go`, `gateway/store_graph.go`, `gateway/teams.go`
-- **Read by:** `gateway/asks_to.go`, `gateway/authority.go`, `gateway/charter_drafts.go`, `gateway/charter_levels.go`, `gateway/charter_resolver.go`, `gateway/cto_lead.go`, `gateway/desk_rules.go`, `gateway/lead_route.go`, `gateway/lead_session.go` and others
-- **Shown in:** TUI, Graph; CTO op `team_create`; CTO op `team_settings_set`; CTO op `team_history`; tool `agent_graph_read`
-- **Kept:** Forever (an archived team is only marked inactive).
 
 ## Learning
 

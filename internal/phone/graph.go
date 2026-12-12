@@ -14,7 +14,7 @@ import (
 )
 
 // The Graph screen is a server-rendered SVG of the same read the TUI Graph tab
-// uses: OpGraphView with places and the team records. It is read only.
+// uses: OpGraphView with places. It is read only.
 
 const (
 	graphCellW  = 190
@@ -51,23 +51,22 @@ type graphEdgeView struct {
 
 type graphDetailView struct {
 	Name, State, StateClass, Harness, Model, Place, Machine, Steps, Purpose string
-	Members                                                                 []string
 }
 
 type graphView struct {
-	Err                            string
-	Boxes                          []graphBoxView
-	Staff                          []*graphNodeView
-	Edges                          []graphEdgeView
-	Detail                         *graphDetailView
-	Width, Height                  int
-	TeamCount, NodeCount, Messages int
-	TeamLabel, NodeLabel           string
-	MessagesLabel                  string
+	Err                 string
+	Boxes               []graphBoxView
+	Staff               []*graphNodeView
+	Edges               []graphEdgeView
+	Detail              *graphDetailView
+	Width, Height       int
+	NodeCount, Messages int
+	NodeLabel           string
+	MessagesLabel       string
 }
 
 // graphKey is the key a graph selection uses. A repo keeps its name; agent
-// and team keys carry their kind so two records cannot collide.
+// keys carry their kind so two records cannot collide.
 func graphKey(ref *protocol.GraphRef) string {
 	if ref == nil {
 		return ""
@@ -75,8 +74,6 @@ func graphKey(ref *protocol.GraphRef) string {
 	switch ref.Kind {
 	case "repo":
 		return ref.ID
-	case "agent", "team":
-		return ref.Kind + ":" + ref.ID
 	}
 	return ref.Kind + ":" + ref.ID
 }
@@ -228,44 +225,6 @@ func (a *app) graph(ctx context.Context, snap operator.Snapshot, selected string
 		keyByName[n.Name] = key
 		keyByRefID[n.Ref.ID] = key
 	}
-	// A team is a member_of edge, or the record's place when an older gateway
-	// sends no edge. Member keys are stable, names are only a fallback.
-	teamOf := map[string]string{}
-	for _, e := range g.Edges {
-		if e.Kind != "member_of" || e.FromRef == nil || e.ToRef == nil || e.ToRef.Kind != "team" {
-			continue
-		}
-		teamOf[graphKey(e.FromRef)] = graphKey(e.ToRef)
-	}
-	for key, n := range byKey {
-		if n.Place != nil && n.Place.Team != "" {
-			if teamKey, ok := keyByName[n.Place.Team]; ok && strings.HasPrefix(teamKey, "team:") {
-				if _, set := teamOf[key]; !set {
-					teamOf[key] = teamKey
-				}
-			}
-		}
-	}
-
-	// Teams, sorted by name.
-	var teams []protocol.Node
-	for _, n := range g.Nodes {
-		if n.Ref == nil || n.Ref.Kind != "team" {
-			continue
-		}
-		if n.Active != nil && !*n.Active {
-			continue
-		}
-		teams = append(teams, n)
-	}
-	sort.SliceStable(teams, func(i, j int) bool { return teams[i].Name < teams[j].Name })
-	teamKeys := map[string]bool{}
-	for _, t := range teams {
-		teamKeys[graphKey(t.Ref)] = true
-	}
-
-	members := map[string][]*graphNodeView{}
-	teamState := map[string]string{}
 	var loose []*graphNodeView
 	var ctoNode *protocol.Node
 	for _, n := range g.Nodes {
@@ -276,9 +235,6 @@ func (a *app) graph(ctx context.Context, snap operator.Snapshot, selected string
 			}
 			continue
 		}
-		if n.Ref.Kind == "team" {
-			continue
-		}
 		if n.Kind == "cto" || n.Name == protocol.CTONodeName {
 			copy := n
 			ctoNode = &copy
@@ -286,17 +242,7 @@ func (a *app) graph(ctx context.Context, snap operator.Snapshot, selected string
 		}
 		key := graphKey(n.Ref)
 		state := graphNodeState(n, snap)
-		node := graphNodeViewFor(n, key, state, key == selected)
-		teamKey := teamOf[key]
-		if teamKey == "" || !teamKeys[teamKey] {
-			loose = append(loose, node)
-			continue
-		}
-		members[teamKey] = append(members[teamKey], node)
-		teamState[teamKey] = graphBetterState(teamState[teamKey], state)
-	}
-	for key := range members {
-		sort.SliceStable(members[key], func(i, j int) bool { return members[key][i].Name < members[key][j].Name })
+		loose = append(loose, graphNodeViewFor(n, key, state, key == selected))
 	}
 	sort.SliceStable(loose, func(i, j int) bool { return loose[i].Name < loose[j].Name })
 
@@ -338,38 +284,8 @@ func (a *app) graph(ctx context.Context, snap operator.Snapshot, selected string
 	}
 	v.Staff = append(v.Staff, &graphNodeView{Key: "chief", Name: "chief of staff", Sub: chiefState, Class: graphStateClass(chiefState), Selected: selected == "chief"})
 
-	for _, t := range teams {
-		key := graphKey(t.Ref)
-		state := teamState[key]
-		if state == "" {
-			state = "offline"
-		}
-		title := "team " + t.Name
-		lead := ""
-		mode := ""
-		if t.Place != nil {
-			lead, mode = t.Place.TeamLead, t.Place.Mode
-		}
-		if lead == "" && t.Lead != nil {
-			if n, ok := byKey[graphKey(t.Lead)]; ok {
-				lead = n.Name
-			}
-		}
-		if mode == "" {
-			mode = t.AuthorityMode
-		}
-		parts := []string{}
-		if lead != "" {
-			parts = append(parts, "lead "+lead)
-		}
-		if mode != "" {
-			parts = append(parts, protocol.AuthorityModeLabel(mode))
-		}
-		v.Boxes = append(v.Boxes, graphBoxView{Title: graphClip(title, 26), Sub: graphClip(strings.Join(parts, " · "), 32), Nodes: members[key]})
-		v.TeamCount++
-	}
 	if len(loose) > 0 {
-		v.Boxes = append(v.Boxes, graphBoxView{Title: "answers to you", Sub: "no team", Nodes: loose})
+		v.Boxes = append(v.Boxes, graphBoxView{Title: "answers to you", Nodes: loose})
 	}
 
 	layoutGraph(v)
@@ -377,7 +293,7 @@ func (a *app) graph(ctx context.Context, snap operator.Snapshot, selected string
 	for _, b := range v.Boxes {
 		v.NodeCount += len(b.Nodes)
 	}
-	v.TeamLabel, v.NodeLabel = plural(v.TeamCount, "team"), plural(v.NodeCount, "node")
+	v.NodeLabel = plural(v.NodeCount, "node")
 
 	// Depends edges are solid. They are drawn only when both ends are visible.
 	pos := map[string][2]int{}
@@ -496,11 +412,11 @@ func (a *app) graph(ctx context.Context, snap operator.Snapshot, selected string
 		v.Edges = append(v.Edges, graphEdge(p.a, p.b, pos, true, plural(counts[p], "message")+" in the last hour"))
 	}
 
-	v.Detail = graphDetail(g, snap, selected, byKey, members, teamState, chief, ctoState, chiefState)
+	v.Detail = graphDetail(g, snap, selected, byKey, chief, ctoState, chiefState)
 	return v
 }
 
-// layoutGraph places the staff row, team boxes and loose box. Every member
+// layoutGraph places the staff row and the boxes. Every node
 // gets its own cell, so labels never overlap; a wide graph scrolls inside its
 // own box on a phone.
 func layoutGraph(v *graphView) {
@@ -574,7 +490,7 @@ func graphEdge(from, to string, pos map[string][2]int, message bool, aria string
 // come from the graph; the harness, model, machine and charter come from the
 // session that holds the record when it is online.
 func graphDetail(g protocol.GraphView, snap operator.Snapshot, selected string,
-	byKey map[string]protocol.Node, members map[string][]*graphNodeView, teamState map[string]string,
+	byKey map[string]protocol.Node,
 	chief protocol.ChiefStatus, ctoState, chiefState string) *graphDetailView {
 	d := &graphDetailView{}
 	switch selected {
@@ -609,42 +525,22 @@ func graphDetail(g protocol.GraphView, snap operator.Snapshot, selected string,
 	}
 	d.Name = firstNonEmpty(n.Name, selected)
 	state := graphNodeState(n, snap)
-	if n.Ref != nil && n.Ref.Kind == "team" {
-		if s := teamState[selected]; s != "" {
-			state = s
-		}
-		d.Members = nil
-		for _, member := range members[selected] {
-			d.Members = append(d.Members, member.Name)
-		}
-	} else {
-		agents := graphAgentsFor(n, snap)
-		if len(agents) > 0 {
-			d.Harness, d.Model = agents[0].Harness, agents[0].Model
-		}
-		if n.Ref != nil && (n.Ref.Kind == "repo" || n.Ref.Kind == "agent") {
-			d.Steps = graphStepOwners(n, g.Edges)
-			if n.Ref.Kind == "agent" && d.Steps == "not set" && len(agents) > 0 {
-				if project := firstNonEmpty(agents[0].Repo.Project, agents[0].Profile.Project); project != "" {
-					if repo, ok := byKey[project]; ok && repo.Ref != nil && repo.Ref.Kind == "repo" {
-						d.Steps = graphStepOwners(repo, g.Edges)
-					}
+	agents := graphAgentsFor(n, snap)
+	if len(agents) > 0 {
+		d.Harness, d.Model = agents[0].Harness, agents[0].Model
+	}
+	if n.Ref != nil && (n.Ref.Kind == "repo" || n.Ref.Kind == "agent") {
+		d.Steps = graphStepOwners(n, g.Edges)
+		if n.Ref.Kind == "agent" && d.Steps == "not set" && len(agents) > 0 {
+			if project := firstNonEmpty(agents[0].Repo.Project, agents[0].Profile.Project); project != "" {
+				if repo, ok := byKey[project]; ok && repo.Ref != nil && repo.Ref.Kind == "repo" {
+					d.Steps = graphStepOwners(repo, g.Edges)
 				}
 			}
 		}
 	}
 	d.State, d.StateClass = graphStateLabel(state), graphStateClass(state)
-	if n.Place != nil && n.Place.Team != "" {
-		d.Place = "team " + n.Place.Team
-		if n.Place.TeamLead != "" {
-			d.Place += " · lead " + n.Place.TeamLead
-		}
-		if n.Place.Mode != "" {
-			d.Place += " · " + protocol.AuthorityModeLabel(n.Place.Mode)
-		}
-	} else {
-		d.Place = "answers to you"
-	}
+	d.Place = "answers to you"
 	machines := map[string]bool{}
 	for _, loc := range n.Locations {
 		if loc.Machine != "" {
@@ -654,24 +550,6 @@ func graphDetail(g protocol.GraphView, snap operator.Snapshot, selected string,
 	for _, a := range graphAgentsFor(n, snap) {
 		if a.Hostname != "" {
 			machines[a.Hostname] = true
-		}
-	}
-	if n.Ref != nil && n.Ref.Kind == "team" {
-		for _, member := range members[selected] {
-			mn, ok := byKey[member.Key]
-			if !ok {
-				continue
-			}
-			for _, loc := range mn.Locations {
-				if loc.Machine != "" {
-					machines[loc.Machine] = true
-				}
-			}
-			for _, a := range graphAgentsFor(mn, snap) {
-				if a.Hostname != "" {
-					machines[a.Hostname] = true
-				}
-			}
 		}
 	}
 	var names []string

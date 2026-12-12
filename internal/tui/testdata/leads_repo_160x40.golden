@@ -1,4 +1,4 @@
-1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 5 nodes, 4 edges                                                                             updated 14:05
+1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 3 nodes, 2 edges                                                                             updated 14:05
 cogforge  autonomy: off  repo
 agent: api-architect
 owner: api-architect
@@ -7,14 +7,11 @@ no purpose set
 agents 4/3 · over max
 accept, test, review, merge, release, verify: caller
 
-IN 1                                                          OUT 2
+IN 1                                                          OUT 1
 api-architect ──▶ deploys                                     ──▶ shop depends
-                                                              ──▶ Alpha member_of
 Card ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 PLACE ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-team       Alpha   mode charter first
 repo lead  ★ cogforge
-held back  deploy to production (from team)
 
 Charter ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 no charter set
@@ -26,6 +23,9 @@ judge_consumers    charter                default
 deploy_rule        brief                  default
 autonomy           off                    default
 work_mode          on_request             default
+
+
+
 
 
 

@@ -126,12 +126,12 @@ func Load(data []byte) (*Recipe, error) {
 		}
 		seen := map[string]bool{}
 		for _, l := range d.Levels {
-			if seen[l] || !contains([]string{"network", "team", "repo", "agent", "session", "run"}, l) {
+			if seen[l] || !contains([]string{"network", "repo", "agent", "session", "run"}, l) {
 				return nil, fmt.Errorf("%s: invalid level", d.Key)
 			}
 			seen[l] = true
 		}
-		nodeOnly := (seen["repo"] || seen["agent"]) && !seen["team"] && !seen["session"] && !seen["run"]
+		nodeOnly := (seen["repo"] || seen["agent"]) && !seen["session"] && !seen["run"]
 		if !seen["network"] && !nodeOnly {
 			return nil, fmt.Errorf("%s: network, repo or agent level required", d.Key)
 		}
@@ -652,16 +652,13 @@ type Snapshot struct {
 	Recipe                  string               `json:"recipe"`
 	Values                  []Value              `json:"values"`
 	Maturity                map[string]string    `json:"maturity"`
-	// RepoAgents, RepoTeams and AgentTeams let a reader find the team and
+	// RepoAgents lets a reader find the
 	// agent levels that apply to a repo without asking the gateway.
 	RepoAgents map[string]string `json:"repo_agents,omitempty"`
-	RepoTeams  map[string]string `json:"repo_teams,omitempty"`
-	AgentTeams map[string]string `json:"agent_teams,omitempty"`
 }
 type Host struct{ RAMBytes int64 }
 type Where struct {
 	Repo         string
-	Team         string
 	Agent        string
 	Session, Run map[string]json.RawMessage
 	Host         Host
@@ -772,20 +769,9 @@ func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
 			log.Printf("settings: ignoring invalid %s at network: %v", key, err)
 		}
 	}
-	agent, team := w.Agent, w.Team
+	agent := w.Agent
 	if agent == "" && w.Repo != "" {
 		agent = s.RepoAgents[w.Repo]
-	}
-	if team == "" && w.Repo != "" {
-		team = s.RepoTeams[w.Repo]
-	}
-	if team == "" && agent != "" {
-		team = s.AgentTeams[agent]
-	}
-	if team != "" && contains(d.Levels, "team") {
-		if v := find("team", team); v != nil {
-			apply(v, "team "+team, "team", team, "")
-		}
 	}
 	if w.Repo != "" && contains(d.Levels, "repo") {
 		v := find("repo", w.Repo)

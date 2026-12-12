@@ -11,7 +11,7 @@ import (
 // routing and the graph agree on that instead of the graph naming the owner.
 func TestClearedRepoLeadIsNotTheRepoOwner(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var node, outsider string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestPlaceTextNamesTheTreeParent(t *testing.T) {
 // are not above a member.
 func TestAuthorityStaysWithTheDirectLead(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var lead, node, other string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestAuthorityStaysWithTheDirectLead(t *testing.T) {
 // routing, place text and the graph all name the explicit lead Agent.
 func TestOneRepoLeadRuleNamesTheRepoLeadsAgent(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {
 		t.Fatal(err)

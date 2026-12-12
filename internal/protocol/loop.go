@@ -97,7 +97,7 @@ func LoopEvery(settings map[string]string) time.Duration {
 type LoopPrompt struct {
 	// Changes is the "Since ..." line: what changed since the last tick.
 	Changes string
-	// Members is the "Members:" part: the lines about team members that are
+	// Members is the "Members:" part: the lines about members that are
 	// blocked or waiting and the workers they started. Empty when there is
 	// nothing to say.
 	Members string

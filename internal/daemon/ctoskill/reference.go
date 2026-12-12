@@ -77,21 +77,9 @@ func Reference() string {
 	}
 	w("\n")
 
-	w("## Team\n\n")
-	w("A team groups repos and agents that share a purpose or rules. It is a label: it leads nobody and routes nothing (decision 0205). Create it with `team_create` and add members with `team_member_add`. `team_charter` sets purpose, refuses, escalate, rules, asks_to, work_mode, lead_merges, mode and held_back; `team_settings_set` sets asks_to, lead_merges and the team-level node settings.\n\n")
-	w("| setting | values | default | meaning |\n|---|---|---|---|\n")
-	w("| work_mode | %s, %s | %s | Who writes code. |\n", protocol.WorkModeOnRequest, protocol.WorkModeWorkersCode, protocol.WorkModeOnRequest)
-	w("| asks_to | %s, %s | %s | A label only; owner questions follow the tree (decision 0205). |\n", protocol.AsksToOwner, protocol.AsksToLead, protocol.AsksToOwner)
-	w("| lead_merges | %s, %s | %s | A label only; the repo lead and the merger merge (decision 0205). |\n", protocol.LeadMergesOn, protocol.LeadMergesOff, protocol.LeadMergesOff)
-	w("| mode | %s | %s | How an order from the lead binds a member. %s. |\n", strings.Join(protocol.AuthorityModes, ", "), protocol.DefaultAuthorityMode, authorityModes())
-	w("| held_back | free text | empty | What this team may not do. |\n\n")
-	w("`held_back` narrows authority; rules text never grants it. These never delegate: %s.\n\n", protocol.AlwaysHeldBack)
-
-	w("A team's charter fields are inherited by its members: a field of the same name on a repo or agent replaces the team's. Put a team-wide rule in `rules`, not in `purpose`, because a repo purpose replaces the team purpose.\n\n")
-
 	w("## Leads and the tree\n\n")
-	w("The repo lead is the repo's owner agent unless `lead_set` names another. `lead_session` pins one session. A message from outside to a non-lead session is redirected to a live session of the lead agent; `repo:X` addresses the lead. A `team:X` address is refused: a team has no lead.\n\n")
-	w("The org tree is a three-level pyramid, computed from the Repo leads (decision 0205): the CTO and the chief of staff under `%s`, each Repo lead under the CTO, and every other session of a Repo under its lead. A worker sits under the session that started it. A session whose lead is the CTO, and the chief, may start a request with the CTO. Teams and `reports_to` edges are labels only. `started_by` says `agent-net` or `owner`.\n\n", protocol.OrgRoot)
+	w("The repo lead is the repo's owner agent unless `lead_set` names another. `lead_session` pins one session. A message from outside to a non-lead session is redirected to a live session of the lead agent; `repo:X` addresses the lead.\n\n")
+	w("The org tree is a three-level pyramid, computed from the Repo leads (decision 0205): the CTO and the chief of staff under `%s`, each Repo lead under the CTO, and every other session of a Repo under its lead. A worker sits under the session that started it. A session whose lead is the CTO, and the chief, may start a request with the CTO. `reports_to` edges are labels only. `started_by` says `agent-net` or `owner`.\n\n", protocol.OrgRoot)
 
 	w("## Delegation and workers\n\n")
 	w("The permission level of workers started in a project is the repo setting `workers.sandbox_level`: %s.\n\n", strings.Join(protocol.WorkersLevels, ", "))
@@ -119,7 +107,7 @@ func Reference() string {
 	w("`harness_updates` is also an integration. Its saved field is inverted (`harness_updates_off`), so an older saved answer defaults to on.\n\n")
 
 	w("## Skills\n\n")
-	w("`skill_archive` stores skill versions (add from a machine folder or a Git URL, list, read, remove, undo, intake, promote). `skills` actions: set, effective, undo. It stores inherited skill lists on global, team, repo and agent nodes, and a session gets the skills of its node in its own folder when it starts. The CTO sets skills when the owner asks. `mcp_change` covers shared MCP servers; every registered server is global.\n\n")
+	w("`skill_archive` stores skill versions (add from a machine folder or a Git URL, list, read, remove, undo, intake, promote). `skills` actions: set, effective, undo. It stores inherited skill lists on global, repo and agent nodes, and a session gets the skills of its node in its own folder when it starts. The CTO sets skills when the owner asks. `mcp_change` covers shared MCP servers; every registered server is global.\n\n")
 
 	w("## Notes\n\n")
 	w("Scopes: %s. Kinds an agent writes: %s. The owner rule kind is written only by the owner. Limits: %d notes per find, %d of its own note names in a session's start text, %d similar notes on a write, and a note is stale after %d days. Nothing is deleted by age. Write with `agent_note_write` and read with `agent_notes_find`.\n\n", codeList([]string{protocol.NoteScopeAgent, protocol.NoteScopeProject, protocol.NoteScopeOwner}), codeList([]string{protocol.StandingKindFeedback, protocol.StandingKindFact, protocol.StandingKindReference}), protocol.NotesFindMax, protocol.NotesIndexMax, protocol.NotesSimilarMax, protocol.NotesStaleDays)
@@ -149,7 +137,7 @@ func Reference() string {
 	w("A deploy step runs only when the deploy rule is not `brief`; with `brief` the caller deploys as briefed. Step reminders wait `%s` and a stuck step is reported after `%s`.\n\n", settingDefault("delivery.step_reminder"), settingDefault("delivery.step_stuck"))
 
 	w("## Edges\n\n")
-	w("Stored kinds for `edge_set`: %s. A `depends` edge goes from consumer to provider, and `*` is allowed as the consumer. A `deploys` edge goes from deployer to app. The delivery kinds go from the step owner node to the repo. `%s` is refused: the org tree follows Repo leads (decision 0205). `member_of` is team membership, a label only, and is not set with `edge_set`.\n\n", strings.Join(protocol.EdgeKinds, ", "), protocol.EdgeReportsTo)
+	w("Stored kinds for `edge_set`: %s. A `depends` edge goes from consumer to provider, and `*` is allowed as the consumer. A `deploys` edge goes from deployer to app. The delivery kinds go from the step owner node to the repo. `%s` is refused: the org tree follows Repo leads (decision 0205).\n\n", strings.Join(protocol.EdgeKinds, ", "), protocol.EdgeReportsTo)
 	w("Rules: %s.\n\n", protocol.EdgeRulesText())
 
 	w("## Scopes\n\n")
@@ -177,7 +165,7 @@ func Reference() string {
 	w("| field | levels | size and meaning |\n|---|---|---|\n")
 	for _, guide := range protocol.CharterGuide() {
 		var levels []string
-		for _, level := range []string{"global", "repo", "team", "agent"} {
+		for _, level := range []string{"global", "repo", "agent"} {
 			if protocol.CharterAttributeAtLevel(level, guide.Name) {
 				levels = append(levels, level)
 			}
@@ -192,7 +180,7 @@ func Reference() string {
 	w("- `cto_op` method `delivery_owner_answer` completes an @owner delivery step or an owner merge approval on the owner's words. `loop_resume` restarts a paused loop by its node id on his words. `sign_in_open` opens an allowlisted CLI login on a named machine on his words.\n")
 	w("- `session_change` action `trust` for a folder, and `mcp_servers` to approve or disable a folder's `.mcp.json` servers. Shared MCP servers use `mcp_change`.\n")
 	w("- `bar_edit` adds, edits or removes a project's bar rules; one rule is one line of at most %d characters.\n", protocol.MaxBarRuleLen)
-	w("- `agent_owner_judgment_record` stores a standing rule: text, area (`network`, `repo:X` or `team:X`) and action. Both must match for the rule to apply.\n")
+	w("- `agent_owner_judgment_record` stores a standing rule: text, area (`network` or `repo:X`) and action. Both must match for the rule to apply.\n")
 	w("- Role models are settings: `cto.models`, `chief.model` and `merger.models`. Each is an ordered list of candidates, one per line as harness, provider, model and effort; the first one that can run now is used.\n")
 	w("- Owner sessions use harness `claude` by default; `opencode`, `codex`, `pi` and `agy` are also supported. An empty model leaves the choice to the harness, and agent-net sets no default owner-session model.\n")
 	w("- Placement: `projects_layout` scans the owner's home folder for git repos and worktrees, within a bounded depth and count, and caches the result. `cto_placement_memory` saves the owner's placement answers.\n\n")
@@ -384,14 +372,6 @@ func maturityValue(d protocol.MaturityDefaults, name string) string {
 		return d.DeployRule
 	}
 	return ""
-}
-
-func authorityModes() string {
-	parts := make([]string, 0, len(protocol.AuthorityModes))
-	for _, mode := range protocol.AuthorityModes {
-		parts = append(parts, "`"+mode+"`: "+protocol.AuthorityModeMeaning(mode))
-	}
-	return strings.Join(parts, "; ")
 }
 
 func scopeOvers() string {

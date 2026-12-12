@@ -235,7 +235,7 @@ func (s *Store) resolveSessionName(name string) (string, error) {
 	return id, err
 }
 
-// ResolveLeadAddress resolves a Repo or Team name or ID, a role address, or an
+// ResolveLeadAddress resolves a Repo name or ID, a role address, or an
 // exact session name, to the session that gets the message. A live session comes
 // first. When the lead or agent has no live session, the newest one is returned
 // so the caller stores and queues the message exactly as for a session-ID send.
@@ -256,9 +256,6 @@ func (s *Store) ResolveLeadAddress(address string) (string, error) {
 			return id, nil
 		}
 		return s.resolveSessionName(address)
-	}
-	if kind == "team" {
-		return "", reject(teamAddressRefusal)
 	}
 	if name == "" || kind != "repo" {
 		return "", reject("use repo:<name>")
@@ -295,10 +292,6 @@ func limitedNote(tx *sql.Tx, recipient string, now time.Time) (string, error) {
 	}
 	return fmt.Sprintf("%s hit its %s; it can answer after %s UTC", name, protocol.LimitKind(reason), time.Unix(until, 0).UTC().Format("15:04")), nil
 }
-
-// teamAddressRefusal answers a team: address. A Team is a label (decision
-// 0205): it has no lead to send to.
-const teamAddressRefusal = "a team has no lead to send to (decision 0205); send to repo:<name> for a Repo's lead, or to a session"
 
 // leadsTheLeadQ says whether session is the lead of the Agent's lead session
 // (decision 0205: for a Repo's lead, that is the CTO session).

@@ -14,7 +14,7 @@ type charterValue struct {
 	value string
 }
 
-// charterResolver applies the global -> Team -> Repo -> Agent precedence from
+// charterResolver applies the global -> Repo -> Agent precedence from
 // values held in memory. A single read loads only what one row needs; a list
 // preloads the same maps once for every row. Both paths call resolve, so the
 // precedence and the refuses union live in one place.
@@ -24,15 +24,6 @@ type charterResolver struct {
 	global       []charterValue
 	globalLoaded bool
 
-	memberships       map[string]string // member kind and id -> active Team
-	membershipsLoaded bool
-
-	purposes       map[string]string
-	purposesLoaded bool
-
-	teamValues      map[string][]charterValue
-	teamValuesReady bool // whole level read: a missing key is empty
-
 	repoValues      map[string][]charterValue
 	repoValuesReady bool
 
@@ -41,22 +32,16 @@ type charterResolver struct {
 }
 
 // charterTables are the tables the resolver reads: the charter values of each
-// level, the teams a node belongs to, and the repo and agent charters. Keep it
-// equal to the queries in this file (see readThrough).
-var charterTables = []string{"charter_values", "teams", "agents.team_id", "repos.team_id"}
+// level. Keep it equal to the queries in this file (see readThrough).
+var charterTables = []string{"charter_values"}
 
 func (s *Store) newCharterResolver() *charterResolver {
 	return &charterResolver{
 		store:       s,
-		memberships: map[string]string{},
-		purposes:    map[string]string{},
-		teamValues:  map[string][]charterValue{},
 		repoValues:  map[string][]charterValue{},
 		agentValues: map[string][]charterValue{},
 	}
 }
-
-func memberKey(kind, id string) string { return kind + "\x00" + id }
 
 func (r *charterResolver) globalCharter() ([]charterValue, error) {
 	if r.globalLoaded {
@@ -79,68 +64,6 @@ func (r *charterResolver) globalCharter() ([]charterValue, error) {
 	}
 	r.globalLoaded = true
 	return r.global, nil
-}
-
-func (r *charterResolver) loadMemberships() error {
-	if r.membershipsLoaded {
-		return nil
-	}
-	rows, err := r.store.db.Query(`SELECT 'agent',a.id,a.team_id FROM agents a JOIN teams t ON t.id=a.team_id AND t.active=1
-		UNION ALL SELECT 'repo',rp.id,rp.team_id FROM repos rp JOIN teams t ON t.id=rp.team_id AND t.active=1`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var kind, id, team string
-		if err := rows.Scan(&kind, &id, &team); err != nil {
-			return err
-		}
-		r.memberships[memberKey(kind, id)] = team
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	r.membershipsLoaded = true
-	return nil
-}
-
-func (r *charterResolver) memberTeam(kind, id string) (string, error) {
-	if err := r.loadMemberships(); err != nil {
-		return "", err
-	}
-	return r.memberships[memberKey(kind, id)], nil
-}
-
-func (r *charterResolver) teamPurpose(team string) (string, error) {
-	if r.purposesLoaded {
-		purpose, ok := r.purposes[team]
-		if !ok {
-			return "", sql.ErrNoRows
-		}
-		return purpose, nil
-	}
-	var purpose string
-	if err := r.store.db.QueryRow(`SELECT purpose FROM teams WHERE id=? AND active=1`, team).Scan(&purpose); err != nil {
-		return "", err
-	}
-	r.purposes[team] = purpose
-	return purpose, nil
-}
-
-func (r *charterResolver) teamCharter(team string) ([]charterValue, error) {
-	if values, ok := r.teamValues[team]; ok {
-		return values, nil
-	}
-	if r.teamValuesReady {
-		return nil, nil
-	}
-	values, err := r.scanValues(`SELECT attr,value FROM charter_values WHERE level='team' AND scope=? ORDER BY attr`, team)
-	if err != nil {
-		return nil, err
-	}
-	r.teamValues[team] = values
-	return values, nil
 }
 
 func (r *charterResolver) repoCharter(repo string) ([]charterValue, error) {
@@ -191,50 +114,6 @@ func (r *charterResolver) scanValues(query string, args ...any) ([]charterValue,
 		return nil, err
 	}
 	return values, nil
-}
-
-// preloadTeams reads every active Team, its purpose, its memberships and its
-// level values once, for a batch of rows.
-func (r *charterResolver) preloadTeams() error {
-	rows, err := r.store.db.Query(`SELECT id,purpose FROM teams WHERE active=1`)
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var id, purpose string
-		if err := rows.Scan(&id, &purpose); err != nil {
-			rows.Close()
-			return err
-		}
-		r.purposes[id] = purpose
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
-	r.purposesLoaded = true
-	if err := r.loadMemberships(); err != nil {
-		return err
-	}
-	rows, err = r.store.db.Query(`SELECT scope,attr,value FROM charter_values WHERE level='team' ORDER BY scope,attr`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var scope string
-		var v charterValue
-		if err := rows.Scan(&scope, &v.attr, &v.value); err != nil {
-			return err
-		}
-		r.teamValues[scope] = append(r.teamValues[scope], v)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	r.teamValuesReady = true
-	return nil
 }
 
 // preloadRepos reads the given Repos' charters in one query.
@@ -311,14 +190,14 @@ func queryIn(db interface {
 	return db.Query(strings.Replace(format, "%s", placeholders, 1), args...)
 }
 
-// resolve applies the stored levels to one Repo, Agent and Team context.
-func (r *charterResolver) resolve(repo, agent, team string) (protocol.Charter, error) {
+// resolve applies the stored levels to one Repo and Agent context.
+func (r *charterResolver) resolve(repo, agent string) (protocol.Charter, error) {
 	var c protocol.Charter
 	sources := protocol.CharterSources{}
-	// refuses and rules are united across levels by item, so a rule set at the
-	// team still reaches a member whose repo or agent has rules of its own.
+	// refuses and rules are united across levels by item, so a rule set at a
+	// higher level still reaches a member whose repo or agent has rules of its own.
 	// Items are split the same way every reader splits them, each shows once,
-	// and the lower level comes after the higher one (team before repo).
+	// and the lower level comes after the higher one (global before repo).
 	united := map[string]map[string]bool{"refuses": {}, "rules": {}}
 	apply := func(level, scope, attr, value string) error {
 		if value == "" {
@@ -367,61 +246,6 @@ func (r *charterResolver) resolve(repo, agent, team string) (protocol.Charter, e
 	}
 	if err = applyAll("global", "", global); err != nil {
 		return c, err
-	}
-	if team == "" {
-		// Repo membership takes precedence over direct Agent membership in a Repo context.
-		kind, id := "agent", agent
-		if repo != "" {
-			kind, id = "repo", repo
-		}
-		team, err = r.memberTeam(kind, id)
-		if err != nil {
-			return c, err
-		}
-		if team == "" && agent != "" && repo != "" {
-			team, err = r.memberTeam("agent", agent)
-			if err != nil {
-				return c, err
-			}
-		}
-	}
-	if team != "" {
-		purpose, err := r.teamPurpose(team)
-		if err != nil {
-			return c, err
-		}
-		if err = apply("team", team, "purpose", purpose); err != nil {
-			return c, err
-		}
-		values, err := r.teamCharter(team)
-		if err != nil {
-			return c, err
-		}
-		if err = applyAll("team", team, values); err != nil {
-			return c, err
-		}
-	}
-	// A directly assigned Agent Team retains its safety refusals and its rules
-	// even when the current Repo belongs to a different Team.
-	if agent != "" {
-		ownTeam, err := r.memberTeam("agent", agent)
-		if err != nil {
-			return c, err
-		}
-		if ownTeam != "" && ownTeam != team {
-			values, err := r.teamCharter(ownTeam)
-			if err != nil {
-				return c, err
-			}
-			for _, v := range values {
-				if v.attr != "refuses" && v.attr != "rules" {
-					continue
-				}
-				if err = apply("team", ownTeam, v.attr, v.value); err != nil {
-					return c, err
-				}
-			}
-		}
 	}
 	if repo != "" {
 		values, err := r.repoCharter(repo)

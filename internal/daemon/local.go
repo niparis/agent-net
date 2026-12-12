@@ -1226,8 +1226,8 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 	if method == protocol.MethodHint {
 		return lc.hintCall(ctx, client, ls, raw)
 	}
-	if method == protocol.MethodTeamLead {
-		return lc.teamLeadCall(ctx, client, ls, raw)
+	if method == protocol.MethodSessionLead {
+		return lc.sessionLeadCall(ctx, client, ls, raw)
 	}
 	if method == protocol.MethodToolDecide {
 		return lc.toolDecideCall(ctx, client, ls, raw)

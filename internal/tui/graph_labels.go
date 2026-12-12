@@ -60,7 +60,7 @@ func (m Model) graphName(key string) string {
 	return m.projectName(key)
 }
 
-// agentDisplayName is the readable name the Sessions tab and the team card use
+// agentDisplayName is the readable name the Sessions tab use
 // for an agent: its project display name, then the agent name, then the
 // session's title or project. It never falls back to an ID.
 func (m Model) agentDisplayName(a protocol.AgentView) string {

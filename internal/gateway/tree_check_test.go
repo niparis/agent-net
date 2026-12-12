@@ -192,7 +192,7 @@ func seedTreeCheckStore(b *testing.B, s *Store, n int) {
 		repo := fmt.Sprintf("p%02d", p)
 		exec(`INSERT INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_session) VALUES (?,?,'',0,0,0,?)`, repo, repo, repo+"-s0")
 		exec(`INSERT INTO agents (id,display_name,role,created_at,updated_at,tombstone) VALUES (?,?,'',0,0,0)`, repo+"-agent", repo+"-agent")
-		exec(`INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,team_id,merger_session) VALUES (?,?,0,0,0,?,'','')`, repo, repo, repo)
+		exec(`INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,merger_session) VALUES (?,?,0,0,0,?,'')`, repo, repo, repo)
 	}
 	for i := 0; i < n; i++ {
 		p := i % projects

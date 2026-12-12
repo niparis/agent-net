@@ -40,14 +40,14 @@ func TestStandingOrdersStore(t *testing.T) {
 func TestStandingSearchHistory(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	a, err := s.SaveStandingOrder(protocol.StandingOrdersRequest{Text: "workers coordinate workers", Tags: []string{"teams"}})
+	a, err := s.SaveStandingOrder(protocol.StandingOrdersRequest{Text: "workers coordinate workers", Tags: []string{"fleet"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.SaveStandingOrder(protocol.StandingOrdersRequest{Text: "workers with a long unrelated instruction about disk space and other topics", Tags: []string{"disk"}}); err != nil {
 		t.Fatal(err)
 	}
-	hits, err := s.SearchStandingOrders(protocol.StandingOrdersRequest{Query: "workers", Tag: "teams"})
+	hits, err := s.SearchStandingOrders(protocol.StandingOrdersRequest{Query: "workers", Tag: "fleet"})
 	if err != nil || len(hits) != 1 || hits[0].ID != a.ID || hits[0].Snippet == "" {
 		t.Fatalf("%+v %v", hits, err)
 	}

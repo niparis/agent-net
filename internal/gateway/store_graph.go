@@ -298,7 +298,7 @@ func (s *Store) SetNodeSetting(node, setting, value, actor string, validate ...b
 		value = strings.ToLower(value)
 	}
 	if setting == protocol.SettingWorkMode {
-		// Work mode is a charter attribute, so a team and an agent can carry it
+		// Work mode is a charter attribute, so an agent can carry it
 		// too. This name is the repo level door for node_settings_set.
 		if err := protocol.ValidateWorkMode(value); err != nil {
 			return reject("%v", err)
@@ -403,17 +403,6 @@ func (s *Store) NodeSettings(node string) (protocol.NodeSettingsResult, error) {
 		}
 	}
 	if !found {
-		// A Team is a node of the typed graph only. Its lead_merges grant is the
-		// one setting node_settings_get shows for a Team.
-		var leadMerges string
-		err := s.db.QueryRow(`SELECT lead_merges FROM teams WHERE active=1 AND (id=? OR name=?) ORDER BY id LIMIT 1`, node, node).Scan(&leadMerges)
-		if err == nil {
-			out.LeadMerges = protocol.NormalLeadMerges(leadMerges)
-			return out, nil
-		}
-		if err != sql.ErrNoRows {
-			return out, err
-		}
 		var agentExists bool
 		err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, node).Scan(&agentExists)
 		if err != nil {
@@ -644,8 +633,7 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 		var current sql.NullString
 		var lead any
 		if old != "" {
-			ref := protocol.GraphRef{Kind: "agent", ID: old}
-			if err = liveTeamMember(tx, ref); err != nil {
+			if err = liveAgentTx(tx, old); err != nil {
 				return err
 			}
 			if err = refuseBotLead(tx, old); err != nil {
@@ -663,15 +651,6 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 				return reject("lead changed since that history entry")
 			}
 			_, err = tx.Exec(`UPDATE repos SET lead_agent_id=? WHERE id=?`, storedLead(lead), node)
-		case "team":
-			err = tx.QueryRow(`SELECT owner_agent_id FROM teams WHERE id=? AND active=1`, node).Scan(&current)
-			if err != nil {
-				return err
-			}
-			if current.String != value {
-				return reject("lead changed since that history entry")
-			}
-			_, err = tx.Exec(`UPDATE teams SET owner_agent_id=?,updated_at=? WHERE id=?`, lead, now, node)
 		default:
 			return reject("invalid lead history")
 		}
@@ -679,97 +658,6 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 			return err
 		}
 		if _, err = tx.Exec(`INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor,target_kind) VALUES('lead',?,'lead',?,?,?,?,?)`, node, value, old, now, actor, targetKind); err != nil {
-			return err
-		}
-		if len(validate) > 0 && validate[0] {
-			return nil
-		}
-		return tx.Commit()
-	case "team", "team_undo":
-		nextValue := old
-		if strings.HasPrefix(attr, "membership:") {
-			parts := strings.SplitN(attr, ":", 3)
-			if len(parts) != 3 {
-				return reject("bad Team history")
-			}
-			ref := protocol.GraphRef{Kind: parts[1], ID: parts[2]}
-			if _, err = writeTeamMember(tx, protocol.TeamWrite{Action: "membership", ID: old, Member: &ref, ExpectTeam: value}); err != nil {
-				return err
-			}
-		} else {
-			var current, after, before protocol.Team
-			current, err = scanTeam(tx.QueryRow(`SELECT `+teamColumns+` FROM teams WHERE id=?`, node))
-			if err != nil {
-				return err
-			}
-			if err = json.Unmarshal([]byte(value), &after); err != nil {
-				return err
-			}
-			// Snapshots from before authority fields carry neither key: those
-			// fields are then neither compared nor restored.
-			afterKeys, beforeKeys := snapshotKeys(value), snapshotKeys(old)
-			if current.Name != after.Name || current.Active != after.Active || current.Purpose != after.Purpose ||
-				(afterKeys["authority_mode"] && current.AuthorityMode != after.AuthorityMode) || (afterKeys["held_back"] && current.HeldBack != after.HeldBack) || (afterKeys["asks_to"] && current.AsksTo != after.AsksTo) {
-				return reject("Team changed since that history entry")
-			}
-			if old == "" {
-				var count int
-				if err = tx.QueryRow(`SELECT (SELECT COUNT(*) FROM agents WHERE team_id=?) + (SELECT COUNT(*) FROM repos WHERE team_id=?)`, node, node).Scan(&count); err != nil {
-					return err
-				}
-				if count != 0 {
-					return reject("remove or move Team members before archiving")
-				}
-				before = after
-				before.Active = false
-			} else if err = json.Unmarshal([]byte(old), &before); err != nil {
-				return err
-			}
-			if !beforeKeys["authority_mode"] {
-				before.AuthorityMode = current.AuthorityMode
-			}
-			if !beforeKeys["held_back"] {
-				before.HeldBack = current.HeldBack
-			}
-			if !beforeKeys["asks_to"] {
-				before.AsksTo = current.AsksTo
-			}
-			if _, err = tx.Exec(`UPDATE teams SET name=?,purpose=?,active=?,authority_mode=?,held_back=?,asks_to=?,updated_at=? WHERE id=?`, before.Name, before.Purpose, before.Active, before.AuthorityMode, before.HeldBack, before.AsksTo, now, node); err != nil {
-				return err
-			}
-			current, err = scanTeam(tx.QueryRow(`SELECT `+teamColumns+` FROM teams WHERE id=?`, node))
-			if err != nil {
-				return err
-			}
-			b, err := json.Marshal(current)
-			if err != nil {
-				return err
-			}
-			nextValue = string(b)
-		}
-		if err = graphRecord(tx, "team_undo", node, attr, value, nextValue, actor, now); err != nil {
-			return err
-		}
-		if len(validate) > 0 && validate[0] {
-			return nil
-		}
-		return tx.Commit()
-	case "repo_held_back":
-		if !actorAllowed(actor, "rule") {
-			return reject("only the owner or CTO may undo held back text")
-		}
-		current, err := repoHeldBack(tx, node)
-		if err != nil {
-			return err
-		}
-		if current != value {
-			return reject("held back text changed since that history entry")
-		}
-		_, err = tx.Exec(`UPDATE repos SET held_back=? WHERE id=?`, old, node)
-		if err != nil {
-			return err
-		}
-		if err = graphRecord(tx, "repo_held_back", node, attr, value, old, actor, now); err != nil {
 			return err
 		}
 		if len(validate) > 0 && validate[0] {

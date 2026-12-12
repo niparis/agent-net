@@ -20,11 +20,8 @@ func declutterFixture() protocol.GraphView {
 		{Name: "api", Ref: ref("repo", "api")},
 		{Name: "review", Ref: ref("agent", "review")},
 		{Name: "tmp.demo", Ref: ref("repo", "tmp")},
-		{Name: "forge", Ref: ref("team", "forge"), Lead: ref("agent", "builder")},
 	}, Edges: []protocol.Edge{
 		{FromRef: ref("agent", "builder"), ToRef: ref("repo", "shop"), Kind: "accepts"},
-		{FromRef: ref("repo", "shop"), ToRef: ref("team", "forge"), Kind: "member_of"},
-		{FromRef: ref("agent", "builder"), ToRef: ref("team", "forge"), Kind: "member_of"},
 		{FromRef: ref("repo", "shop"), ToRef: ref("repo", "api"), Kind: "depends"},
 	}}
 }
@@ -66,16 +63,11 @@ func TestGraphDeclutterDormant(t *testing.T) {
 		t.Fatal("d did not show dormant nodes")
 	}
 }
-func TestGraphDeclutterFocusAndTeamZoom(t *testing.T) {
+func TestGraphDeclutterFocus(t *testing.T) {
 	m := mapModel(120, 34, declutterFixture())
 	m.applyMap(mapMsg{view: declutterFixture(), at: t0})
 	m.tab = graphTab
 	m = keys(m, "d")
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: graphRefKey(&protocol.GraphRef{Kind: "team", ID: "forge"})})
-	m = keys(m, "f")
-	if m.teamFilter != "forge" || !m.mp.outside["api"] {
-		t.Fatal("team zoom missing outside neighbour")
-	}
 	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "api"})
 	m = keys(m, "f")
 	if m.mp.focusNode != "api" {
@@ -87,12 +79,8 @@ func TestGraphDeclutterFocusAndTeamZoom(t *testing.T) {
 		}
 	}
 	m = keys(m, "esc")
-	if m.teamFilter != "forge" || m.mp.focusNode != "" {
-		t.Fatal("first escape lost team level")
-	}
-	m = keys(m, "esc")
-	if m.teamFilter != "" {
-		t.Fatal("second escape did not return overview")
+	if m.mp.focusNode != "" {
+		t.Fatal("escape did not return to the overview")
 	}
 }
 func TestGraphDeclutterEverything(t *testing.T) {
@@ -246,18 +234,8 @@ func declutterScreenModel(w, h int) Model {
 	v := protocol.GraphView{}
 	ref := func(k, id string) *protocol.GraphRef { return &protocol.GraphRef{Kind: k, ID: id} }
 	names := []string{"shop", "api", "checkout", "accounts", "billing", "search", "catalog", "gateway", "storage", "events", "metrics", "docs", "desktop", "mobile", "tools", "deploy", "website", "support"}
-	for _, team := range []string{"forge", "platform"} {
-		v.Nodes = append(v.Nodes, protocol.Node{Name: team, Ref: ref("team", team), Lead: ref("agent", names[0]+"-agent")})
-	}
-	for i, name := range names {
+	for _, name := range names {
 		v.Nodes = append(v.Nodes, protocol.Node{Name: name, Ref: ref("repo", name), Owner: ref("agent", name+"-agent"), Charter: protocol.Charter{Purpose: "Build and maintain " + name + "."}}, protocol.Node{Name: name, Ref: ref("agent", name+"-agent"), Charter: protocol.Charter{Purpose: "Own changes and review delivery."}})
-		if i < 8 {
-			team := "forge"
-			if i >= 3 {
-				team = "platform"
-			}
-			v.Edges = append(v.Edges, protocol.Edge{FromRef: ref("repo", name), ToRef: ref("team", team), Kind: "member_of"})
-		}
 		v.Edges = append(v.Edges, protocol.Edge{FromRef: ref("agent", "standards"), ToRef: ref("repo", name), Kind: "depends", Mode: "auto"})
 	}
 	v.Nodes = append(v.Nodes, protocol.Node{Name: "standards", Ref: ref("agent", "standards")}, protocol.Node{Name: "review", Ref: ref("agent", "review")})
@@ -294,15 +272,12 @@ func declutterScreenModel(w, h int) Model {
 }
 func TestGraphDeclutterGoldens(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 34}} {
-		for _, view := range []string{"overview", "dormant", "focus", "team_zoom"} {
+		for _, view := range []string{"overview", "dormant", "focus"} {
 			m := declutterScreenModel(size[0], size[1])
 			switch view {
 			case "dormant":
 				m = keys(m, "d")
 			case "focus":
-				m = keys(m, "f")
-			case "team_zoom":
-				m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "team\x00forge"})
 				m = keys(m, "f")
 			}
 			plain := ansi.Strip(m.testView())
@@ -310,7 +285,7 @@ func TestGraphDeclutterGoldens(t *testing.T) {
 				t.Fatal("kind prefix returned")
 			}
 			if view == "overview" {
-				for _, want := range []string{"forge", "★ shop", "platform", "unassigned", "4 dormant · d to show"} {
+				for _, want := range []string{"shop", "4 dormant · d to show"} {
 					if !strings.Contains(plain, want) {
 						t.Errorf("%s missing in overview:\n%s", want, plain)
 					}
@@ -345,14 +320,6 @@ func TestGraphFindRespectsFocusedView(t *testing.T) {
 	}
 }
 
-func TestGraphTeamCycleLeavesNodeFocus(t *testing.T) {
-	m := declutterScreenModel(120, 34)
-	m = keys(m, "f", "t")
-	if m.mp.focusNode != "" || m.teamFilter != "forge" {
-		t.Fatal("team cycle retained node focus")
-	}
-}
-
 func TestGraphFocusKeepsLiveNeighboursAndCollapsedLinks(t *testing.T) {
 	m := declutterScreenModel(120, 34)
 	m = keys(m, "f")
@@ -366,12 +333,6 @@ func TestGraphFocusKeepsLiveNeighboursAndCollapsedLinks(t *testing.T) {
 	}
 	if _, ok := found["agent\x00standards"]; !ok {
 		t.Fatal("collapsed default link lost its direct neighbour")
-	}
-	m = keys(m, "esc")
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "team\x00forge"})
-	m = keys(m, "f")
-	if !m.mp.outside["agent\x00standards"] {
-		t.Fatal("team zoom lost outside default-link neighbour")
 	}
 }
 

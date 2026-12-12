@@ -11,7 +11,7 @@ import (
 
 func TestLeadRouteOutsideAndCrew(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var lead, outsider, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestLeadRouteOutsideAndCrew(t *testing.T) {
 
 func TestLeadRouteWorkerCallerAndNoLead(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var caller, node, outsider string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&caller, &node); err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func TestLeadRouteWorkerCallerAndNoLead(t *testing.T) {
 
 func TestLeadRouteIdempotentReceipt(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var lead, node, outsider string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestLeadRouteIdempotentReceipt(t *testing.T) {
 // The same holds for a Repo lead.
 func TestRepoLeadRouteReplyReachesParentSender(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var lead, outsider, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
 		t.Fatal(err)
@@ -180,44 +180,13 @@ func TestRepoLeadRouteReplyReachesParentSender(t *testing.T) {
 	}
 }
 
-// Repo lead before Team lead. A message to a Repo's own lead session from
-// outside stays with that session, even when another agent leads the Team the
-// Repo belongs to.
-func TestRepoLeadSessionKeepsItsMessageUnderOtherTeamLead(t *testing.T) {
+// A session in a Repo that has a Repo lead goes to that lead when the sender
+// is outside the Repo.
+func TestNonLeadRepoSessionGoesToRepoLead(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
-	var repoLead, teamLead string
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&repoLead); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&teamLead); err != nil {
-		t.Fatal(err)
-	}
-	ids, _ := graphSessions(t, s, "outside")
-	outsider := ids["outside"]
-	teamAgent := protocol.GraphRef{Kind: "agent", ID: "other"}
-	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &teamAgent})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
-	if got, err := s.ResolveLeadAddress("repo:demo"); err != nil || got != repoLead {
-		t.Fatalf("repo lead of demo is %s, want %s: %v", got, repoLead, err)
-	}
-	m, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: repoLead, Body: "hello"})
-	if err != nil || m.To != repoLead || note != "" {
-		t.Fatalf("repo lead message went to %s instead of %s (team lead %s, note %q): %v", m.To, repoLead, teamLead, note, err)
-	}
-}
-
-// A session in a Repo that has a Repo lead goes to that lead, not to the Team
-// lead, when the sender is outside the Repo.
-func TestNonLeadRepoSessionGoesToRepoLeadNotTeamLead(t *testing.T) {
-	t.Parallel()
-	s := teamStore(t)
-	var repoLead, node, teamLead string
+	s := typedStore(t)
+	var repoLead, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&repoLead, &node); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&teamLead); err != nil {
 		t.Fatal(err)
 	}
 	ids, _ := graphSessions(t, s, "outside")
@@ -232,31 +201,21 @@ func TestNonLeadRepoSessionGoesToRepoLeadNotTeamLead(t *testing.T) {
 	if _, err = s.db.Exec(`UPDATE sessions SET agent_id='helper',name='Helper' WHERE id=?`, target); err != nil {
 		t.Fatal(err)
 	}
-	teamAgent := protocol.GraphRef{Kind: "agent", ID: "other"}
-	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &teamAgent})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
 	m, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: target, Body: "hello"})
-	if err != nil || m.To != repoLead || !strings.Contains(note, "lead of demo") || strings.Contains(note, "lead of Alpha") {
-		t.Fatalf("non-lead repo session went to %s instead of repo lead %s (team lead %s, note %q): %v", m.To, repoLead, teamLead, note, err)
+	if err != nil || m.To != repoLead || !strings.Contains(note, "lead of demo") {
+		t.Fatalf("non-lead repo session went to %s instead of repo lead %s (note %q): %v", m.To, repoLead, note, err)
 	}
 }
 
 func TestLeadAddressResolution(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var demo string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&demo); err != nil {
 		t.Fatal(err)
 	}
-	agent := protocol.GraphRef{Kind: "agent", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &agent})
 	if got, err := s.ResolveLeadAddress("repo:demo"); err != nil || got != demo {
 		t.Fatalf("repo:demo: %s %v", got, err)
-	}
-	// A Team is a label (decision 0205): it has no lead to send to.
-	if got, err := s.ResolveLeadAddress("team:Alpha"); err == nil || !strings.Contains(err.Error(), "repo:<name>") {
-		t.Fatalf("team:Alpha: %s %v", got, err)
 	}
 	if _, err := s.db.Exec(`UPDATE sessions SET online=0 WHERE id=?`, demo); err != nil {
 		t.Fatal(err)
@@ -439,25 +398,21 @@ func TestLeadAddressNameWithoutSessionErrors(t *testing.T) {
 
 func TestLeadExplicitRepoAddressStaysWithRepoLead(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
-	var repoLead, teamLead string
+	s := typedStore(t)
+	var repoLead, peer string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&repoLead); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&teamLead); err != nil {
+	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&peer); err != nil {
 		t.Fatal(err)
 	}
 	ids, _ := graphSessions(t, s, "outside")
 	outsider := ids["outside"]
-	teamAgent := protocol.GraphRef{Kind: "agent", ID: "other"}
-	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &teamAgent})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
 	m, _, _, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: repoLead, LeadAddress: "repo:demo", Body: "hello"})
 	if err != nil || m.To != repoLead {
-		t.Fatalf("repo address routed to %s instead of %s (team %s): %v", m.To, repoLead, teamLead, err)
+		t.Fatalf("repo address routed to %s instead of %s : %v", m.To, repoLead, err)
 	}
-	if _, _, _, err = s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: teamLead, LeadAddress: "repo:demo", Body: "forged"}); err == nil {
+	if _, _, _, err = s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: peer, LeadAddress: "repo:demo", Body: "forged"}); err == nil {
 		t.Fatal("forged lead address accepted")
 	}
 }
@@ -489,7 +444,7 @@ func mergerOfLead(t *testing.T, s *Store, node, lead, native string) string {
 // offline here, so the request waits for it instead.
 func TestLeadRouteNeverGoesToTheMerger(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var lead, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
 		t.Fatal(err)
@@ -532,7 +487,7 @@ func TestLeadRouteNeverGoesToTheMerger(t *testing.T) {
 // merger's, live or waiting.
 func TestLeadAskSessionIsNeverTheMerger(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var lead, node, agent string
 	if err := s.db.QueryRow(`SELECT id,node_id,agent_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node, &agent); err != nil {
 		t.Fatal(err)

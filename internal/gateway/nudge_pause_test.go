@@ -78,17 +78,11 @@ func nudgeStepRig(t *testing.T) (*deliveryRig, string) {
 		t.Fatal(err)
 	}
 	nudgeAgent(t, r.s, r.caller, "step-agent")
-	if _, err := r.s.db.Exec(`INSERT INTO teams(id,name,created_at,updated_at) VALUES('forge','Forge',0,0)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.s.db.Exec(`UPDATE agents SET team_id='forge' WHERE id='step-agent'`); err != nil {
-		t.Fatal(err)
-	}
-	id := nudgeApply(t, r.s, r.sonnet, map[string]any{"kind": "step_reminder", "team": "Forge"})
+	id := nudgeApply(t, r.s, r.sonnet, map[string]any{"kind": "step_reminder", "agent": "step-agent"})
 	r.submit(r.a, r.workerSubmit("feature/nudge", commitA))
 	return r, id
 }
-func TestNudgePauseTeamStepReminder(t *testing.T) {
+func TestNudgePauseAgentStepReminder(t *testing.T) {
 	r, _ := nudgeStepRig(t)
 	r.g.dispatchStepTasks(context.Background())
 	if bodies := taskBodies(t, r); len(bodies) != 1 || !strings.HasPrefix(bodies[0], "[agent-net step task]\n") {
@@ -333,7 +327,7 @@ func TestNudgeStepExpiredReminderStillPaused(t *testing.T) {
 	if len(taskBodies(t, r)) != 2 {
 		t.Fatal("missing reminder before pause")
 	}
-	nudgeApply(t, r.s, r.sonnet, map[string]any{"kind": "step_reminder", "team": "Forge"})
+	nudgeApply(t, r.s, r.sonnet, map[string]any{"kind": "step_reminder", "agent": "step-agent"})
 	r.g.dispatchStepTasks(context.Background())
 	if bodies := taskBodies(t, r); len(bodies) != 2 {
 		t.Fatalf("expired reminder resent as first notice: %v", bodies)

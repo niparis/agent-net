@@ -25,10 +25,10 @@ var ScopeKinds = []string{ScopeAsks, ScopeAdmin, ScopeMerge, ScopeRelease, Scope
 const ScopeOverAll = "all"
 
 // ScopeOverKinds are the target kinds an over may name.
-var ScopeOverKinds = []string{ScopeOverAll, "team", "repo", "agent"}
+var ScopeOverKinds = []string{ScopeOverAll, "repo", "agent"}
 
 // Scope is one stored scope of a node (an Agent ID). Over is all, or
-// team:<id>, repo:<id> or agent:<id>. Note is shown only.
+// repo:<id> or agent:<id>. Note is shown only.
 type Scope struct {
 	Node  string `json:"node"`
 	Kind  string `json:"kind"`
@@ -58,7 +58,7 @@ func ValidScopeKind(kind string) bool {
 	return false
 }
 
-// ParseScopeOver splits over into its target kind (all, team, repo or agent)
+// ParseScopeOver splits over into its target kind (all, repo or agent)
 // and ID. The ID is empty for all.
 func ParseScopeOver(over string) (string, string, error) {
 	if over == ScopeOverAll {
@@ -66,11 +66,11 @@ func ParseScopeOver(over string) (string, string, error) {
 	}
 	kind, id, ok := strings.Cut(over, ":")
 	if !ok || strings.TrimSpace(id) == "" || id != strings.TrimSpace(id) {
-		return "", "", fmt.Errorf("over must be all, team:<name>, repo:<name> or agent:<name>")
+		return "", "", fmt.Errorf("over must be all, repo:<name> or agent:<name>")
 	}
 	switch kind {
-	case "team", "repo", "agent":
+	case "repo", "agent":
 		return kind, id, nil
 	}
-	return "", "", fmt.Errorf("over must be all, team:<name>, repo:<name> or agent:<name>")
+	return "", "", fmt.Errorf("over must be all, repo:<name> or agent:<name>")
 }

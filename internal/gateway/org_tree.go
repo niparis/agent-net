@@ -16,7 +16,7 @@ import (
 //   - any other Agent sits under the lead of the Repo it works in, or under
 //     the CTO when it works in no Repo with a lead.
 //
-// Teams and stored reports_to edges place nobody: they are labels.
+// Stored reports_to edges place nobody: they are labels.
 
 // agentParentsQ computes the parent of every live Agent.
 func agentParentsQ(q leadDB) (map[string]string, error) {
@@ -187,7 +187,7 @@ func (s *Store) StoredEdge(e protocol.Edge) (protocol.Edge, error) {
 	return e, nil
 }
 
-// StoredLead reads the lead of a Repo or Team, or an Agent's own row, back as
+// StoredLead reads the lead of a Repo, or an Agent's own row, back as
 // stored: the lead Agent and its lead session.
 func (s *Store) StoredLead(ref protocol.GraphRef) (protocol.LeadSetResult, error) {
 	out := protocol.LeadSetResult{OK: true, Ref: ref}
@@ -197,8 +197,6 @@ func (s *Store) StoredLead(ref protocol.GraphRef) (protocol.LeadSetResult, error
 	case "repo":
 		err = s.db.QueryRow(`SELECT `+repoTopAgentExpr+`,
 			(SELECT a.lead_session FROM agents a WHERE a.id=`+repoTopAgentExpr+`) FROM repos WHERE id=?`, ref.ID).Scan(&agent, &session)
-	case "team":
-		err = s.db.QueryRow(`SELECT t.owner_agent_id,a.lead_session FROM teams t LEFT JOIN agents a ON a.id=t.owner_agent_id WHERE t.id=?`, ref.ID).Scan(&agent, &session)
 	default:
 		err = s.db.QueryRow(`SELECT id,lead_session FROM agents WHERE id=?`, ref.ID).Scan(&agent, &session)
 	}
@@ -330,8 +328,7 @@ func (s *Store) GraphForRoot(ref *protocol.GraphRef, root string) (protocol.Grap
 // sessionOrgLines are the two org lines of agent_session_get. The session
 // reports to its parent in the Sessions tree (decision 0193), named by that
 // session's Agent; a root names its Agent's parent in the org tree.
-// Every scope another Agent holds over the session's Agent, Repo, one of
-// their Teams, or all, is someone it also answers to.
+// Every scope another Agent holds over the session's Agent, Repo, or all, is someone it also answers to.
 func (s *Store) sessionOrgLines(a protocol.AgentView) (reportsTo, also string, err error) {
 	agent, repo := a.AgentID, a.RepoContext
 	switch {
@@ -352,9 +349,7 @@ func (s *Store) sessionOrgLines(a protocol.AgentView) (reportsTo, also string, e
 		reportsTo = a.ReportsTo
 	}
 	rows, err := s.db.Query(`SELECT ns.node, ns.kind FROM node_scopes ns WHERE ns.node<>?1 AND (ns.over_ref='all'
-		OR ns.over_ref='agent:'||?1 OR ns.over_ref='repo:'||?2
-		OR EXISTS(SELECT 1 FROM teams t WHERE t.active=1 AND ns.over_ref='team:'||t.id
-			AND ((?1<>'' AND EXISTS(SELECT 1 FROM agents ag WHERE ag.id=?1 AND ag.team_id=t.id)) OR (?2<>'' AND EXISTS(SELECT 1 FROM repos rp WHERE rp.id=?2 AND rp.team_id=t.id)))))
+		OR ns.over_ref='agent:'||?1 OR ns.over_ref='repo:'||?2)
 		ORDER BY ns.node, ns.kind`, agent, repo)
 	if err != nil {
 		return "", "", err

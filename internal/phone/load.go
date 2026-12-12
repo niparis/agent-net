@@ -27,7 +27,7 @@ type screenInfo struct {
 var screens = []screenInfo{
 	{ID: "sessions", Name: "Sessions", Path: "/sessions", Key: "1", Sub: "Every agent session on every machine", Ready: true,
 		Icon: `<rect x="2" y="2.5" width="12" height="4" rx="1"/><rect x="2" y="9.5" width="12" height="4" rx="1"/>`},
-	{ID: "graph", Name: "Graph", Path: "/graph", Key: "2", Sub: "Teams, leads and who talks to whom",
+	{ID: "graph", Name: "Graph", Path: "/graph", Key: "2", Sub: "Leads and who talks to whom",
 		Icon: `<circle cx="4" cy="4" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="7" cy="12" r="2"/><path d="M5.6 5 6.5 10M6 4.3l4 .5M10.6 6.4 8.4 10.6"/>`},
 	{ID: "changes", Name: "Changes", Path: "/changes", Key: "3", Sub: "Worker changes on their way from brief to verified",
 		Icon: `<circle cx="4" cy="4" r="1.8"/><circle cx="4" cy="12" r="1.8"/><circle cx="12" cy="8" r="1.8"/><path d="M4 5.8v4.4M5.6 4.6c4 0 4.6 1.4 4.6 3.4"/>`},
@@ -544,28 +544,6 @@ func (a *app) sessionDetail(ctx context.Context, ag protocol.AgentView, now time
 		Project: sessionProject(ag), Model: sessionModel(ag), Charter: ag.Charter.Purpose}
 	d.Status = map[string]string{"you": "needs you", "busy": "busy", "idle": "idle", "off": "offline"}[d.Class]
 	d.Place = sessionPlace(ag, names)
-	if ag.AgentID != "" {
-		if raw, err := a.read(ctx, protocol.OpGraphView, protocol.QueryGraph{Places: true, All: true}); err == nil {
-			var g protocol.GraphView
-			if json.Unmarshal(raw, &g) == nil {
-				for _, n := range g.Nodes {
-					if n.Ref != nil && n.Ref.Kind == "agent" && n.Ref.ID == ag.AgentID && n.Place != nil && n.Place.Team != "" {
-						d.Place += " · team " + n.Place.Team
-						if n.Place.TeamLead != "" {
-							if n.Place.TeamLead == d.Name {
-								d.Place += " · lead"
-							} else {
-								d.Place += " · lead " + n.Place.TeamLead
-							}
-						}
-						if n.Place.Mode != "" {
-							d.Place += " · " + strings.ReplaceAll(n.Place.Mode, "_", " ")
-						}
-					}
-				}
-			}
-		}
-	}
 	if raw, err := a.read(ctx, protocol.OpConversations, protocol.QueryConversations{Limit: 50}); err == nil {
 		var page protocol.ConversationPage
 		if json.Unmarshal(raw, &page) == nil {

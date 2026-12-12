@@ -24,25 +24,21 @@ type mapMsg struct {
 
 // mapState holds shared network data and the selected card state.
 type mapState struct {
-	merged         map[string]protocol.Node
-	aliases        map[string]string
-	dormant        map[string]bool
-	removed        map[string]bool
-	everything     map[string]string
-	outside        map[string]bool
-	teamInside     bool
-	teamCardScroll int
-	showDormant    bool
-	focusNode      string
-	levels         []graphLevel
-	removal        *graphRemoval
-	labels         map[string]string
-	nodes          []protocol.Node
-	edges          []protocol.Edge
-	changes        []protocol.CharterChange
+	merged      map[string]protocol.Node
+	aliases     map[string]string
+	dormant     map[string]bool
+	removed     map[string]bool
+	everything  map[string]string
+	showDormant bool
+	focusNode   string
+	levels      []graphLevel
+	removal     *graphRemoval
+	labels      map[string]string
+	nodes       []protocol.Node
+	edges       []protocol.Edge
+	changes     []protocol.CharterChange
 	// full retains the typed read. nodes and edges retain the merged card data.
 	full             protocol.GraphView
-	teams            []teamEntry
 	at               time.Time
 	loaded           bool
 	topicVersions    map[string]uint64
@@ -84,15 +80,9 @@ func (m *Model) applyMap(r mapMsg) {
 		return
 	}
 	m.mp.full = m.prepareGraph(r.view)
-	m.mp.teams = teamsOf(r.view)
-	if m.teamFilter != "" {
-		if _, ok := m.teamByID(m.teamFilter); !ok {
-			m.teamFilter = ""
-		}
-	}
 	m.mp.changes = m.mp.full.Changes
 	m.mp.at, m.mp.loaded, m.mp.err, m.mp.topicVersions = r.at, true, "", r.topicVersions
-	m.applyTeamView(false)
+	m.applyGraphView(false)
 	if m.mp.pendingSelection != "" {
 		name := m.mp.selected
 		if m.mp.pendingSelection != "" {

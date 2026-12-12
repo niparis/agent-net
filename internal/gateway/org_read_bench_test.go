@@ -13,7 +13,7 @@ import (
 // every fifth Agent.
 func orgReadFixture(tb testing.TB) *Store {
 	tb.Helper()
-	s := teamStore(tb)
+	s := typedStore(tb)
 	var projects []string
 	for a := 0; a < 50; a++ {
 		projects = append(projects, fmt.Sprintf("p%02d", a))

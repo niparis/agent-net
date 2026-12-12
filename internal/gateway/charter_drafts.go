@@ -13,7 +13,7 @@ import (
 )
 
 // Charter drafts (decision 0088). agent-net never writes a charter from a
-// model call of its own. When a repo, agent or team has no value for a field,
+// model call of its own. When a repo or agent has no value for a field,
 // the live session that knows it is asked once per version of AGENTS.md. The
 // session answers with agent_charter_draft. A draft is a suggestion until the
 // owner or the CTO accepts it; accept writes it with the normal charter write.
@@ -21,7 +21,7 @@ import (
 var draftRepoFields = []string{"purpose", "maturity", "refuses"}
 var draftAgentFields = []string{"accepts", "refuses", "escalate", "feature_requests", "rules"}
 
-// draftAskedKept is how many AGENTS.md versions a repo, agent or team keeps on
+// draftAskedKept is how many AGENTS.md versions a repo or agent keeps on
 // record as already asked about.
 const draftAskedKept = 8
 
@@ -36,10 +36,6 @@ func draftOwnValue(q draftQuerier, level, scope, attr string) (string, error) {
 	var err error
 	switch {
 	case level == "repo" || level == "agent":
-		value, err = charterValueTx(q, level, scope, attr)
-	case level == "team" && attr == "purpose":
-		err = q.QueryRow(`SELECT purpose FROM teams WHERE id=? AND active=1`, scope).Scan(&value)
-	case level == "team":
 		value, err = charterValueTx(q, level, scope, attr)
 	default:
 		return "", reject("invalid charter level")
@@ -142,7 +138,7 @@ func (s *Store) draftSessionAllowed(session string) (bool, error) {
 // CharterDraftAsk returns the one-time text that asks a live session to draft
 // the charter fields that are still empty, or "" when nothing is due. hash
 // identifies the session's AGENTS.md. The repo and the agent are asked once per
-// hash; a team lead is asked once per set of member charters.
+// hash.
 func (s *Store) CharterDraftAsk(session, hash string) (string, error) {
 	c, err := s.resolveSessionContext(session)
 	if err != nil {
@@ -331,8 +327,6 @@ func (s *Store) draftName(level, scope string) string {
 	switch level {
 	case "agent":
 		_ = s.db.QueryRow(`SELECT display_name FROM agents WHERE id=?`, scope).Scan(&name)
-	case "team":
-		_ = s.db.QueryRow(`SELECT name FROM teams WHERE id=?`, scope).Scan(&name)
 	}
 	if name == "" {
 		name = scope

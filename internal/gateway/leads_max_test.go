@@ -9,7 +9,7 @@ import (
 
 func TestMaxAgentsSettingAndCount(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	change := SettingsChange{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`1`)}
 	if _, err := s.WriteSettings([]SettingsChange{change}, "owner", "limit"); err != nil {
 		t.Fatal(err)
@@ -34,20 +34,18 @@ func TestMaxAgentsSettingAndCount(t *testing.T) {
 	}
 }
 
-func TestLeadSetRepoAndTeam(t *testing.T) {
+func TestLeadSetRepo(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	team := protocol.GraphRef{Kind: "team", ID: "alpha"}
 	other := protocol.GraphRef{Kind: "agent", ID: "other"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha"})
 	if err := s.SetLead(protocol.LeadSetRequest{Ref: repo, Lead: &other}, "owner", false); err == nil {
 		t.Fatal("unrelated repo agent accepted")
 	}
 	if _, err := s.db.Exec(`UPDATE sessions SET agent_id='other' WHERE repo_id='demo'`); err != nil {
 		t.Fatal(err)
 	}
-	for _, ref := range []protocol.GraphRef{repo, team} {
+	for _, ref := range []protocol.GraphRef{repo} {
 		if err := s.SetLead(protocol.LeadSetRequest{Ref: ref, Lead: &other}, "owner", false); err != nil {
 			t.Fatalf("set %s: %v", ref.Kind, err)
 		}
@@ -71,7 +69,7 @@ func TestLeadSetRepoAndTeam(t *testing.T) {
 
 func TestLeadAndMaxSessionViews(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var sid string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&sid); err != nil {
 		t.Fatal(err)
@@ -81,9 +79,7 @@ func TestLeadAndMaxSessionViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	lead := protocol.GraphRef{Kind: "agent", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &lead})
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
 	a, ok, err := s.Agent(sid)
 	if err != nil || !ok || !a.RepoLead || !a.RepoLeadExplicit || a.RepoMaxAgents != 3 || a.RepoAgentCount != 1 {
 		t.Fatalf("session: %+v %v", a, err)
@@ -99,7 +95,7 @@ func TestLeadAndMaxSessionViews(t *testing.T) {
 
 func TestLeadAgentCannotBeTombstoned(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	if err := s.AddArchitect("helper", "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +114,7 @@ func TestLeadAgentCannotBeTombstoned(t *testing.T) {
 
 func TestSessionLeadSetRepo(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var sid string
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&sid); err != nil {
 		t.Fatal(err)
@@ -136,7 +132,7 @@ func TestSessionLeadSetRepo(t *testing.T) {
 
 func TestSessionLeadRoutingAndViews(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var first, node, outsider string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&first, &node); err != nil {
 		t.Fatal(err)

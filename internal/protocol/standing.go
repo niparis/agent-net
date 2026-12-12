@@ -93,7 +93,7 @@ type StandingOrder struct {
 	Area      string   `json:"area,omitempty"`
 	Ref       string   `json:"ref,omitempty"`
 	// Action and Category are the scope of a rule (decision 0150): Area is
-	// network, repo:<name> or team:<name>, and the rule applies only when both
+	// network or repo:<name>, and the rule applies only when both
 	// area and action match exactly.
 	Action   string `json:"action,omitempty"`
 	Category string `json:"category,omitempty"`
@@ -124,7 +124,7 @@ type JudgmentAddRequest struct {
 	Area string `json:"area,omitempty"`
 	Ref  string `json:"ref,omitempty"`
 	// Action and Category scope a rule (decision 0150); Area is then network,
-	// repo:<name> or team:<name>.
+	// repo:<name>.
 	Action   string `json:"action,omitempty"`
 	Category string `json:"category,omitempty"`
 	// Source says who recorded it; empty means the owner.
@@ -255,7 +255,7 @@ func ValidItemCategory(c string) bool {
 }
 
 // OwnerOnlyCategory says whether c is one of the owner's own calls: money,
-// secrets, security and client-facing. A rule in one names a repo or a team.
+// secrets, security and client-facing. A rule in one names a repo.
 func OwnerOnlyCategory(c string) bool {
 	switch c {
 	case CategoryMoney, CategorySecrets, CategorySecurity, CategoryClientFacing:
@@ -264,10 +264,9 @@ func OwnerOnlyCategory(c string) bool {
 	return false
 }
 
-// A rule area is a repo, a team or the whole network.
+// A rule area is a repo or the whole network.
 const (
 	RuleAreaRepo    = "repo:"
-	RuleAreaTeam    = "team:"
 	RuleAreaNetwork = "network"
 )
 
@@ -301,9 +300,8 @@ func (r RuleScope) Validate() error {
 	switch {
 	case r.Area == RuleAreaNetwork:
 	case strings.HasPrefix(r.Area, RuleAreaRepo) && len(r.Area) > len(RuleAreaRepo):
-	case strings.HasPrefix(r.Area, RuleAreaTeam) && len(r.Area) > len(RuleAreaTeam):
 	default:
-		return errors.New(`scope area must be "network", "repo:<name>" or "team:<name>"`)
+		return errors.New(`scope area must be "network" or "repo:<name>"`)
 	}
 	if r.Action == "" {
 		return errors.New("scope action is required: what the rule allows, for example merge")
@@ -312,14 +310,14 @@ func (r RuleScope) Validate() error {
 		return errors.New("scope category must be normal, security, outage, money, secrets or client_facing")
 	}
 	if r.Area == RuleAreaNetwork && OwnerOnlyCategory(r.Category) {
-		return errors.New("scope area: a " + r.Category + " rule names a repo or a team, never the network")
+		return errors.New("scope area: a " + r.Category + " rule names a repo, never the network")
 	}
 	return nil
 }
 
-// Matches says whether the rule holds for an item in repo and team doing
+// Matches says whether the rule holds for an item in repo doing
 // action. Both parts must match exactly.
-func (r RuleScope) Matches(repo, team, action string) bool {
+func (r RuleScope) Matches(repo, action string) bool {
 	r = r.Normalize()
 	if r.Action == "" || r.Action != NormalizeRuleAction(action) {
 		return false
@@ -329,8 +327,6 @@ func (r RuleScope) Matches(repo, team, action string) bool {
 		return true
 	case strings.HasPrefix(r.Area, RuleAreaRepo):
 		return repo != "" && r.Area == RuleAreaRepo+repo
-	case strings.HasPrefix(r.Area, RuleAreaTeam):
-		return team != "" && r.Area == RuleAreaTeam+team
 	}
 	return false
 }

@@ -1092,30 +1092,3 @@ func TestDeliveryDelegateIsALeadAboveTheRepo(t *testing.T) {
 		})
 	}
 }
-
-// The lead of the repo's team is above the repo too.
-func TestDeliveryDelegateIsTheTeamLead(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"delegated"`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.AddArchitect("boss", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.s.db.Exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('graph_ref_gate','1',0)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.loadGraphRefs(); err != nil {
-		t.Fatal(err)
-	}
-	owner, repo := protocol.GraphRef{Kind: "agent", ID: "boss"}, protocol.GraphRef{Kind: "repo", ID: "demo"}
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "create", ID: "crew", Name: "Crew", Owner: &owner})
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "membership", ID: "crew", Member: &repo})
-	sid := agentSessionOn(t, r, r.b, "boss")
-	id := r.submit(r.a, r.workerSubmit("feature/team-lead", commitA)).Change.Change.ID
-	claim := protocol.StepClaimRequest{SessionID: sid, ChangeID: id, StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Commit: commitA}
-	if _, err := deliveryCall[protocol.StepClaimResult](r, r.b, "step.claim", claim); err != nil {
-		t.Fatalf("team lead claim: %v", err)
-	}
-}

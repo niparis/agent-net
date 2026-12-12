@@ -1,38 +1,19 @@
 package gateway
 
 import (
-	"strings"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // The Graph carries each record's place (decision 0089) so the owner's card
-// reads the same Team, lead and held back data as the turn text. A graph read
+// reads the same lead data as the turn text. A graph read
 // builds the place index once, in a handful of set-based queries, then joins in
 // Go. It never runs a query per node.
 
-// heldBackParts splits free text into the items the owner named.
-func heldBackParts(text string) []string {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	var out []string
-	for _, part := range strings.FieldsFunc(text, func(r rune) bool { return r == ';' || r == '\n' }) {
-		if part = strings.Join(strings.Fields(part), " "); part != "" {
-			out = append(out, part)
-		}
-	}
-	return out
-}
-
-type placeTeam struct {
-	name, mode, held, owner string
-}
-
 type placeIndex struct {
-	teams         map[string]placeTeam
 	repoName      map[string]string
 	repoLeadAgent map[string]string
-	repoHeld      map[string]string
 	agentName     map[string]string
 	agentLead     map[string]string
 	agentParent   map[string]string
@@ -45,10 +26,8 @@ type placeIndex struct {
 // placeText reads one session at a time.
 func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord, now time.Time) (*placeIndex, error) {
 	idx := &placeIndex{
-		teams:         map[string]placeTeam{},
 		repoName:      map[string]string{},
 		repoLeadAgent: map[string]string{},
-		repoHeld:      map[string]string{},
 		agentName:     map[string]string{},
 		agentLead:     map[string]string{},
 		agentParent:   map[string]string{},
@@ -79,44 +58,7 @@ func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord, now ti
 		return nil, err
 	}
 
-	rows, err := s.db.Query(`SELECT id,name,authority_mode,held_back,COALESCE(owner_agent_id,'') FROM teams WHERE active=1 ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var id string
-		var t placeTeam
-		if err := rows.Scan(&id, &t.name, &t.mode, &t.held, &t.owner); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		idx.teams[id] = t
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-
-	rows, err = s.db.Query(`SELECT id,held_back FROM repos WHERE held_back<>''`)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var repo, held string
-		if err := rows.Scan(&repo, &held); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		idx.repoHeld[repo] = held
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-
-	rows, err = s.db.Query(`SELECT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,''),s.online,s.worker,s.harness,COALESCE(s.limited_until,0),s.last_seen,
+	rows, err := s.db.Query(`SELECT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,''),s.online,s.worker,s.harness,COALESCE(s.limited_until,0),s.last_seen,
 		COALESCE(NULLIF(s.name,''),NULLIF(s.title,''),NULLIF(s.repo_project,''),s.announced_project)
 		FROM sessions s
 		ORDER BY s.last_seen DESC,s.id`)
@@ -196,17 +138,6 @@ func (idx *placeIndex) repoForAgent(agent string) string {
 func (idx *placeIndex) place(ref protocol.GraphRef, repo, agent string) (protocol.NodePlace, bool) {
 	p := protocol.NodePlace{}
 	switch ref.Kind {
-	case "team":
-		t, ok := idx.teams[ref.ID]
-		if !ok {
-			return p, false
-		}
-		p.Team, p.Mode = t.name, protocol.NormalAuthorityMode(t.mode)
-		p.TeamLead = idx.leadName(t.owner)
-		for _, item := range heldBackParts(t.held) {
-			p.HeldBack = append(p.HeldBack, protocol.PlaceHeldBack{Text: item, From: "team"})
-		}
-		return p, true
 	case "repo":
 		repo = ref.ID
 	case "agent":
@@ -221,16 +152,11 @@ func (idx *placeIndex) place(ref protocol.GraphRef, repo, agent string) (protoco
 		p.Repo = idx.repoName[repo]
 		p.RepoLead = idx.leadName(idx.repoLeadAgent[repo])
 	}
-	if repo != "" {
-		for _, item := range heldBackParts(idx.repoHeld[repo]) {
-			p.HeldBack = append(p.HeldBack, protocol.PlaceHeldBack{Text: item, From: "repo"})
-		}
-	}
 	if ref.Kind == "agent" {
 		p.ReportsTo = idx.parentLabel(agent)
 	} else {
-		// A Team is a label (decision 0205): a Repo's work reports to its
-		// lead, and the lead to the CTO.
+		// A Repo's work reports to its lead, and the lead to the CTO (decision
+		// 0205).
 		switch {
 		case p.RepoLead != "" && p.RepoLead != agent && p.RepoLead != ref.ID:
 			p.ReportsTo = "the repo lead " + p.RepoLead

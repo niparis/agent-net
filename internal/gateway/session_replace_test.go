@@ -319,11 +319,11 @@ func TestReplaceSessionFailureMovesNothing(t *testing.T) {
 }
 
 // Replacing an online lead session (for example a Pi session that is still
-// running) moves the name, repo_lead and team_lead to the new session and keeps
+// running) moves the name and repo_lead to the new session and keeps
 // the old session offline, unnamed and unroutable even if it reports again.
 func TestReplaceOnlineLeadSessionMovesNameAndLeadRole(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var old, node, harness, native string
 	if err := s.db.QueryRow(`SELECT id,node_id,harness,native_id FROM sessions WHERE repo_id='demo'`).Scan(&old, &node, &harness, &native); err != nil {
 		t.Fatal(err)
@@ -332,10 +332,6 @@ func TestReplaceOnlineLeadSessionMovesNameAndLeadRole(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&outsider); err != nil {
 		t.Fatal(err)
 	}
-	owner := protocol.GraphRef{Kind: "agent", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Purpose: "Shared work", Owner: &owner})
-	teamWrite(t, s, protocol.TeamWrite{Action: "asks_to", ID: "alpha", AsksTo: protocol.AsksToLead})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
 	if err := s.AddArchitect("helper", "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -393,9 +389,9 @@ func TestReplaceOnlineLeadSessionMovesNameAndLeadRole(t *testing.T) {
 			t.Fatalf("ResolveLeadAddress(%q) = %q (%v), want %q", addr, got, err, fresh)
 		}
 	}
-	tl, err := s.TeamLeadFor(member)
+	tl, err := s.SessionLeadFor(member)
 	if err != nil || tl.LeadSession != fresh {
-		t.Fatalf("TeamLeadFor(%s) = %+v (%v), want %q", member, tl, err, fresh)
+		t.Fatalf("SessionLeadFor(%s) = %+v (%v), want %q", member, tl, err, fresh)
 	}
 	msg, _, _, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: member, Body: "question"})
 	if err != nil || msg.To != fresh {

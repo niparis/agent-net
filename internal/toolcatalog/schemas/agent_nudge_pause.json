@@ -18,10 +18,6 @@
           "redirect_reminder"
         ]
       },
-      "team": {
-        "type": "string",
-        "description": "Team name. Give exactly one of team or agent."
-      },
       "agent": {
         "type": "string",
         "description": "Agent name or id. All its sessions are covered."
@@ -88,9 +84,6 @@
               "type": "string"
             },
             "kind": {
-              "type": "string"
-            },
-            "team": {
               "type": "string"
             },
             "agent": {

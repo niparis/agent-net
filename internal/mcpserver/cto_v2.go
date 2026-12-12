@@ -53,8 +53,7 @@ func ValidateCTOActionSchema(tool string, raw json.RawMessage) error {
 				"edge_set": "edge_set", "edge_remove": "edge_remove", "settings_set": "node_settings_set",
 				"undo": "graph_undo", "repo_create": "repo_create", "repo_archive": "repo_archive",
 				"agent_create": "agent_create", "agent_tombstone": "agent_tombstone",
-				"lead_set": "lead_set", "team_create": "team_create", "team_rename": "team_rename", "team_purpose": "team_purpose", "team_charter": "team_charter", "team_archive": "team_archive",
-				"team_member_add": "team_member_add", "team_member_remove": "team_member_remove",
+				"lead_set":  "lead_set",
 				"scope_set": "scope_set", "scope_remove": "scope_remove",
 			}[action],
 			"session_change": map[string]string{"rename": "session_rename", "replace": "session_replace", "trust": "session_trust", "mcp_servers": "folder_mcp", "session_start": "session_start", "merger_start": "merger_start", "merger_stop": "merger_stop", "stop": "session_stop", "resume": "session_resume", "restart": "session_restart"}[action],
@@ -63,9 +62,6 @@ func ValidateCTOActionSchema(tool string, raw json.RawMessage) error {
 	}
 	if concrete == "" {
 		return fmt.Errorf("unknown %s action %q; example: %s", tool, action, actionExample(tool))
-	}
-	if concrete == "node_settings_set" && ctoTeamSettingsTarget(tool, action, args) {
-		concrete = "team_settings_set"
 	}
 	fields := ctoConcreteTools[concrete].fields
 	allowed := map[string]bool{selector: true}
@@ -109,16 +105,6 @@ func ValidateCTOActionSchema(tool string, raw json.RawMessage) error {
 	return nil
 }
 
-// ctoTeamSettingsTarget reports whether settings_set names a Team ref.
-func ctoTeamSettingsTarget(tool, action string, args map[string]any) bool {
-	if tool != "graph_change" || action != "settings_set" {
-		return false
-	}
-	ref, _ := args["ref"].(map[string]any)
-	kind, _ := ref["kind"].(string)
-	return kind == "team"
-}
-
 func stringValue(v any) string { s, _ := v.(string); return s }
 
 func actionExample(tool string) string {
@@ -154,21 +140,6 @@ func validateCTOActionRequired(tool, action string, args map[string]any) error {
 			required = []string{"ref"}
 		case "scope_set", "scope_remove":
 			required = []string{"node", "kind", "to"}
-		case "team_create":
-			required = []string{"name"}
-		case "team_rename":
-			required = []string{"team", "name"}
-		case "team_charter":
-			required = []string{"team", "attr", "value"}
-		case "team_purpose":
-			required = []string{"team", "purpose"}
-		case "team_archive":
-			required = []string{"team"}
-		case "team_member_add", "team_member_remove":
-			if args["member"] == nil && args["ref"] == nil {
-				return fmt.Errorf("%s needs member or ref; example: %s", action, example)
-			}
-			required = []string{"team"}
 		}
 	case "session_change":
 		if action == "merger_start" || action == "merger_stop" {
@@ -269,20 +240,6 @@ func actionExampleFor(tool, action string) string {
 			return `{"action":"scope_set","node":"agent-id","kind":"merge","to":"repo:repo-name","value":"note"}`
 		case "scope_remove":
 			return `{"action":"scope_remove","node":"agent-id","kind":"merge","to":"repo:repo-name"}`
-		case "team_create":
-			return `{"action":"team_create","name":"team-name"}`
-		case "team_rename":
-			return `{"action":"team_rename","team":"team-name","name":"new-name"}`
-		case "team_charter":
-			return `{"action":"team_charter","team":"team-name","attr":"rules","value":"plain English"}`
-		case "team_purpose":
-			return `{"action":"team_purpose","team":"team-name","purpose":"new purpose"}`
-		case "team_archive":
-			return `{"action":"team_archive","team":"team-name"}`
-		case "team_member_add":
-			return `{"action":"team_member_add","team":"team-name","member":{"kind":"agent","id":"agent-id"}}`
-		case "team_member_remove":
-			return `{"action":"team_member_remove","team":"team-name","member":{"kind":"agent","id":"agent-id"}}`
 		}
 	case "answer":
 		switch action {

@@ -17,7 +17,7 @@ import (
 // admin and permissions over all.
 func orgReadRig(t *testing.T) (*Store, map[string]string) {
 	t.Helper()
-	s := teamStore(t)
+	s := typedStore(t)
 	ids, node := graphSessions(t, s, "lead", "member", "chief")
 	for native, project := range map[string]string{"lead-2": "lead", "member-2": "member"} {
 		id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: native, Repo: protocol.RepoInfo{Root: "/w/" + project, Project: project}})

@@ -460,7 +460,6 @@ export const TOOL_CATALOG = [
               "enum": [
                 "repo",
                 "agent",
-                "team",
                 "special"
               ]
             },
@@ -981,15 +980,11 @@ export const TOOL_CATALOG = [
             "online_only": {
               "type": "boolean",
               "default": true
-            },
-            "team": {
-              "type": "string",
-              "description": "Team name or ID. Only online team members receive the message."
             }
           },
           "required": [],
           "additionalProperties": false,
-          "description": "CTO only: a group of recipients. Team, machine, project or harness is required."
+          "description": "CTO only: a group of recipients. Machine, project or harness is required."
         },
         "body": {
           "type": "string",
@@ -1256,7 +1251,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_nudge_pause",
-    "description": "Chief of staff only: preview or pause one automatic nudge kind for a team or agent. Preview lists sessions and the last 24h message count, without writes. Apply logs an owner-undoable pause. Real messages and first step notices are unaffected.",
+    "description": "Chief of staff only: preview or pause one automatic nudge kind for an agent. Preview lists sessions and the last 24h message count, without writes. Apply logs an owner-undoable pause. Real messages and first step notices are unaffected.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1275,10 +1270,6 @@ export const TOOL_CATALOG = [
             "member_blocked",
             "redirect_reminder"
           ]
-        },
-        "team": {
-          "type": "string",
-          "description": "Team name. Give exactly one of team or agent."
         },
         "agent": {
           "type": "string",
@@ -1349,7 +1340,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_nudge_stats",
-    "description": "Read the automatic nudge firing log: fires, followed and useful rate per kind by agent and by team, over the last 24 hours by default. A nudge counts as followed when a tool call, announce, step evidence or a message that is not an ack comes from its recipient within 30 minutes.",
+    "description": "Read the automatic nudge firing log: fires, followed and useful rate per kind by agent, over the last 24 hours by default. A nudge counts as followed when a tool call, announce, step evidence or a message that is not an ack comes from its recipient within 30 minutes.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1373,10 +1364,6 @@ export const TOOL_CATALOG = [
             "member_blocked",
             "redirect_reminder"
           ]
-        },
-        "team": {
-          "type": "string",
-          "description": "Team name or id."
         },
         "agent": {
           "type": "string",
@@ -1404,7 +1391,7 @@ export const TOOL_CATALOG = [
         },
         "area": {
           "type": "string",
-          "description": "Rule area: network, repo:\u003cname\u003e or team:\u003cname\u003e. Empty for a one-time decision."
+          "description": "Rule area: network or repo:\u003cname\u003e. Empty for a one-time decision."
         },
         "action": {
           "type": "string",
@@ -1420,7 +1407,7 @@ export const TOOL_CATALOG = [
             "secrets",
             "client_facing"
           ],
-          "description": "An owner-only category names a repo or team, never the network."
+          "description": "An owner-only category names a repo, never the network."
         }
       },
       "required": [
@@ -1457,7 +1444,7 @@ export const TOOL_CATALOG = [
         },
         "area": {
           "type": "string",
-          "description": "Optional project, repo or team name to filter by."
+          "description": "Optional project or repo name to filter by."
         },
         "kind": {
           "type": "string",

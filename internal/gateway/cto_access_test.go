@@ -122,29 +122,8 @@ func TestCTONodeSettingGraphUndo(t *testing.T) {
 	}
 }
 
-func TestCTOLeadGraphUndo(t *testing.T) {
-	s := teamStore(t)
-	team := protocol.GraphRef{Kind: "team", ID: "alpha"}
-	a := protocol.GraphRef{Kind: "agent", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha"})
-	if err := s.SetLead(protocol.LeadSetRequest{Ref: team, Lead: &a}, "cto", false); err != nil {
-		t.Fatal(err)
-	}
-	history, err := s.CTOGraphHistory(0)
-	if err != nil || len(history) != 1 {
-		t.Fatalf("history %+v %v", history, err)
-	}
-	if err = s.GraphUndo(history[0].ID, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	graph, err := s.GraphForRef(&team)
-	if err != nil || graph.Nodes[0].Lead != nil {
-		t.Fatalf("lead not undone: %+v %v", graph, err)
-	}
-}
-
 func TestCTORepoLeadUndoRestoresThePreviousLead(t *testing.T) {
-	s := teamStore(t)
+	s := typedStore(t)
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
 	other := protocol.GraphRef{Kind: "agent", ID: "other"}
 	if _, err := s.db.Exec(`UPDATE sessions SET agent_id='other' WHERE repo_id='demo'`); err != nil {
@@ -205,35 +184,6 @@ func TestCTONodeSettingUndoCanBeUndone(t *testing.T) {
 	raw, _ := json.Marshal(settings)
 	if err != nil || !strings.Contains(string(raw), `"deploy_rule":"owner"`) {
 		t.Fatalf("redo: %s %v", raw, err)
-	}
-}
-
-func TestCTOTeamCreationUndoCanBeUndone(t *testing.T) {
-	s := teamStore(t)
-	if err := s.WriteTeam(protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha"}, "cto"); err != nil {
-		t.Fatal(err)
-	}
-	history, err := s.CTOGraphHistory(0)
-	if err != nil || len(history) != 1 {
-		t.Fatal(history, err)
-	}
-	if err = s.GraphUndo(history[0].ID, "cto"); err != nil {
-		t.Fatal(err)
-	}
-	teamHistory, err := s.TeamHistory("alpha", 10)
-	if err != nil || len(teamHistory) != 2 {
-		t.Fatalf("team audit: %+v %v", teamHistory, err)
-	}
-	history, err = s.CTOGraphHistory(0)
-	if err != nil || len(history) != 2 {
-		t.Fatal(history, err)
-	}
-	if err = s.GraphUndo(history[1].ID, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	teams, err := s.Teams()
-	if err != nil || len(teams) != 1 || !teams[0].Active {
-		t.Fatalf("redo: %+v %v", teams, err)
 	}
 }
 

@@ -89,17 +89,14 @@ func TestCTOMemberRequestRefused(t *testing.T) {
 	}
 }
 
-// The lead of a Repo in a Team still reports to the CTO: a Team places nobody.
-func TestCTORepoLeadInATeamAndChiefAllowed(t *testing.T) {
+// The lead of a Repo and the chief of staff may write to the CTO.
+func TestCTORepoLeadAndChiefAllowed(t *testing.T) {
 	t.Parallel()
-	t.Run("repo lead in a team", func(t *testing.T) {
-		s, _, cto, alice, bob := ctoLeadFixture(t)
+	t.Run("repo lead", func(t *testing.T) {
+		s, _, cto, alice, _ := ctoLeadFixture(t)
 		putInRepo(t, s, alice, "lead-agent", "demo")
-		setAgentFor(t, s, bob, "team-lead")
-		mustExec(t, s, `INSERT INTO teams(id,name,owner_agent_id,active,created_at,updated_at) VALUES('t1','Crew','team-lead',1,0,0)`)
-		mustExec(t, s, `UPDATE repos SET team_id='t1' WHERE id='demo'`)
 		if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "question", Type: protocol.TypeRequest}); err != nil {
-			t.Fatalf("repo lead in a team refused: %v", err)
+			t.Fatalf("repo lead refused: %v", err)
 		}
 	})
 	t.Run("chief of staff", func(t *testing.T) {

@@ -1927,9 +1927,8 @@ func (s *Store) queueDelegateTask(tx *sql.Tx, c protocol.Change, ref protocol.St
 }
 
 // delegateAgents lists the agents above the change's repo in the tree: the
-// repo lead and the lead of the repo's team. Each holds merge unless the owner
-// holds it back, and each is written as "agent:<id>". The caller is never its
-// own approver (decision 0089).
+// repo lead, written as "agent:<id>". The caller is never its own approver
+// (decision 0089).
 func delegateAgents(tx *sql.Tx, c protocol.Change) ([]string, error) {
 	var caller string
 	if err := tx.QueryRow(`SELECT COALESCE(agent_id,'') FROM sessions WHERE id=?`, c.Caller).Scan(&caller); err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -1952,13 +1951,6 @@ func delegateAgents(tx *sql.Tx, c protocol.Change) ([]string, error) {
 		return nil, err
 	}
 	add(lead)
-	_, _, _, _, owner, err := repoTeam(tx, c.Project)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	if err == nil && owner.Valid {
-		add(owner.String)
-	}
 	return out, nil
 }
 

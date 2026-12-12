@@ -44,7 +44,7 @@ func lastHistoryID(t *testing.T, s *Store) (id int64, rows int) {
 // refused with the way to change a lead, and leaves the tree as it was.
 func TestReportsToEdgeRefused(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	before := reportsTo(t, s, "demo")
 	err := s.SetEdge(reportsEdge("demo", "other"), "owner")
 	if err == nil || !strings.Contains(err.Error(), "lead_set") {
@@ -58,7 +58,7 @@ func TestReportsToEdgeRefused(t *testing.T) {
 // One Agent with three sessions, one of them its lead session: the homelab
 // pattern. lead_set stores the session on the Agent and answers the row.
 func TestLeadSetStoresTheAgentLeadSession(t *testing.T) {
-	s := teamStore(t)
+	s := typedStore(t)
 	_, node := graphSessions(t, s)
 	var ids []string
 	for _, native := range []string{"h1", "h2", "h3"} {
@@ -93,7 +93,7 @@ func TestLeadSetStoresTheAgentLeadSession(t *testing.T) {
 // mergerRig registers a merger the way merger_start does.
 func mergerRig(t *testing.T) (*Store, string) {
 	t.Helper()
-	s := teamStore(t)
+	s := typedStore(t)
 	var node, session string
 	if err := s.db.QueryRow(`SELECT node_id,id FROM sessions WHERE native_id='n-demo'`).Scan(&node, &session); err != nil {
 		t.Fatal(err)

@@ -30,5 +30,5 @@
   accept, test, review, merge, release, verify: caller
 
 
-  f focus/zoom  d dormant  esc back  x/X remove  t team: all  ? help
+  f focus/zoom  d dormant  esc back  x/X remove  left/right select  ? help
 1-5 tabs  c CTO  ? help  q quit

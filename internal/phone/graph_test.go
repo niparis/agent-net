@@ -59,23 +59,17 @@ func (f *richOperator) Call(ctx context.Context, method string, params any) (jso
 }
 
 func richGraphView() protocol.GraphView {
-	team := richRef("team", "forge-team")
 	busy, wait, idle := richRef("agent", "a_busy"), richRef("agent", "a_wait"), richRef("agent", "a_idle")
 	other := richRef("repo", "proj-other")
-	place := &protocol.NodePlace{Team: "forge-team", TeamLead: "lead-agent", Mode: "charter_first"}
 	return protocol.GraphView{
 		Nodes: []protocol.Node{
-			{Ref: team, Name: "forge-team", Kind: "team", Lead: richRef("agent", "a_lead"), AuthorityMode: "charter_first", Active: richBool(true),
-				Charter: protocol.Charter{Purpose: "Builds the forge."}, Place: place},
-			{Ref: busy, Name: "busy-agent", Kind: "agent", Place: place},
-			{Ref: wait, Name: "waiting-agent", Kind: "agent", Place: place},
+			{Ref: busy, Name: "busy-agent", Kind: "agent"},
+			{Ref: wait, Name: "waiting-agent", Kind: "agent"},
 			{Ref: idle, Name: "idle-agent", Kind: "agent"},
 			{Ref: other, Name: "other-project", Kind: "repo"},
 			{Name: protocol.CTONodeName, Kind: "cto"},
 		},
 		Edges: []protocol.Edge{
-			{FromRef: busy, ToRef: team, From: "a_busy", To: "forge-team", Kind: "member_of"},
-			{FromRef: wait, ToRef: team, From: "a_wait", To: "forge-team", Kind: "member_of"},
 			{FromRef: busy, ToRef: other, From: "a_busy", To: "proj-other", Kind: "depends", Rule: "normal"},
 			{From: "/delivery/caller", FromRef: richRef("special", "/delivery/caller"), To: "busy-agent", ToRef: busy, Kind: "accepts"},
 			{From: "merger-node", To: "busy-agent", ToRef: busy, Kind: "tests"},
@@ -93,14 +87,14 @@ func richPage(t *testing.T, path string) string {
 	return w.Body.String()
 }
 
-func TestGraphRendersTeamsNodesBothEdgesAndLegend(t *testing.T) {
+func TestGraphRendersNodesBothEdgesAndLegend(t *testing.T) {
 	body := richPage(t, "/graph")
 	mustContain(t, "graph", body,
-		"<svg", `class="team"`, "team forge-team", "lead lead-agent", "charter first",
+		"<svg", `class="group"`,
 		"busy-agent", "waiting-agent", "other-project", "answers to you",
 		"owner", "CTO", "chief of staff", "?s=agent%3aa_busy",
 		`class="edge dep"`, `class="edge msg"`, "depends on", "message in the last hour")
-	// The staff sits above the team boxes, and the state is on each node.
+	// The staff sits above the node box, and the state is on each node.
 	mustContain(t, "staff", body, `class="node you"`, `class="node busy"`, `class="node off"`)
 	mustNotContain(t, "graph", body, "n_secretnode", "Edit place", "<form", "<textarea")
 }
@@ -115,11 +109,8 @@ func TestGraphSelectionFillsTheDetailCard(t *testing.T) {
 	}
 	detail := body[i:]
 	mustContain(t, "detail", detail,
-		"busy-agent", "busy", "codex", "gpt-6.1", "team forge-team", "lead lead-agent", "charter first",
+		"busy-agent", "busy", "codex", "gpt-6.1", "answers to you",
 		"alpha-box", "test: merger-node", "accept: caller", "Charter purpose of the busy agent.")
-	// A node that is not in a team says where it reports.
-	loose := richPage(t, "/graph?s=proj-other")
-	mustContain(t, "loose detail", loose, "other-project", "answers to you")
 }
 
 func indexOf(s, sub string) int {
@@ -154,7 +145,7 @@ func TestGraphReRendersOnEvents(t *testing.T) {
 	w := &twoFlushes{ResponseRecorder: httptest.NewRecorder(), cancel: cancel, count: 1}
 	New(newRichOperator()).ServeHTTP(w, httptest.NewRequest("GET", "/events?screen=graph&s=agent:a_busy", nil).WithContext(ctx))
 	cancel()
-	mustContain(t, "/events?screen=graph", w.Body.String(), "event: update", "busy-agent", "team forge-team", `id="detail"`, `hx-swap-oob`)
+	mustContain(t, "/events?screen=graph", w.Body.String(), "event: update", "busy-agent", `id="detail"`, `hx-swap-oob`)
 }
 
 func TestGraphLoadsOnlyWhatItShows(t *testing.T) {
@@ -179,7 +170,7 @@ func TestGraphLayoutKeepsBoxesAndCellsApart(t *testing.T) {
 	v := &graphView{
 		Staff: []*graphNodeView{{Key: "owner"}, {Key: "cto"}, {Key: "chief"}},
 		Boxes: []graphBoxView{
-			{Title: "team a", Nodes: []*graphNodeView{{Key: "a1"}, {Key: "a2"}, {Key: "a3"}}},
+			{Title: "first box", Nodes: []*graphNodeView{{Key: "a1"}, {Key: "a2"}, {Key: "a3"}}},
 			{Title: "answers to you", Nodes: []*graphNodeView{{Key: "b1"}, {Key: "b2"}}},
 		},
 	}
@@ -232,12 +223,12 @@ func TestGraphTextHasAHaloAndTheTitlesPaintOverEdges(t *testing.T) {
 	}
 	mustContain(t, "graph halo", string(css),
 		"paint-order: stroke", "stroke-width: 4px", "stroke-linejoin: round",
-		"stroke: var(--panel)", ".graph .team text, .graph .boxnodes text { stroke: var(--sunk); }")
+		"stroke: var(--panel)", ".graph .group text, .graph .boxnodes text { stroke: var(--sunk); }")
 	body := richPage(t, "/graph")
 	edge := strings.Index(body, `class="edge dep"`)
-	title := strings.Index(body, ">team forge-team<")
+	title := strings.Index(body, ">answers to you<")
 	if edge < 0 || title < 0 || title < edge {
-		t.Fatalf("the team title must paint after the edges: edge %d title %d", edge, title)
+		t.Fatalf("the box title must paint after the edges: edge %d title %d", edge, title)
 	}
 	mustContain(t, "box nodes", body, `<g class="boxnodes">`)
 }

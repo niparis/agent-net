@@ -1331,8 +1331,8 @@ func (d *Daemon) IsWorkerSession(harness, nativeID string) bool {
 	return ls != nil && ls.info.Worker != nil
 }
 
-// SettingsWhere gives the repo, team and agent that apply to a session. The
-// snapshot derives the team and agent from the repo.
+// SettingsWhere gives the repo and agent that apply to a session. The
+// snapshot derives the agent from the repo.
 func (d *Daemon) SettingsWhere(harness, nativeID string) settings.Where {
 	d.mu.Lock()
 	defer d.mu.Unlock()

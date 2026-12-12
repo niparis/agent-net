@@ -34,7 +34,7 @@ func TestGraphRefsGateAndLegacyCompatibility(t *testing.T) {
 	if _, err := g.handle(context.Background(), nc, "session.sync", []byte(`{}`)); err != nil {
 		t.Fatalf("old session sync after cutover: %v", err)
 	}
-	for _, frame := range []string{"graph.get", "graph.read", "query.graph", "team.write", "charter.set", "edge.set", "node.add", "repo.create", "agent.tombstone", "cto.graph_history"} {
+	for _, frame := range []string{"graph.get", "graph.read", "query.graph", "charter.set", "edge.set", "node.add", "repo.create", "agent.tombstone", "cto.graph_history"} {
 		if err := s.graphFrameAllowed(nc, frame); err == nil {
 			t.Errorf("old connection allowed %s", frame)
 		}

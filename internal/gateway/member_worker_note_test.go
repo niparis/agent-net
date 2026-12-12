@@ -14,7 +14,7 @@ import (
 
 func TestTaskLineNamingAnEndedWorkerGetsANote(t *testing.T) {
 	t.Parallel()
-	s, c, member, _ := leadTeamRig(t)
+	s, c, member, _ := leadMemberRig(t)
 	c.set(time.Date(2026, 11, 9, 1, 30, 0, 0, time.UTC))
 	ended := memberWorker(t, s, member, "", time.Date(2026, 11, 9, 1, 7, 0, 0, time.UTC))
 	task := "T2b worker " + ended + " running, PR #130 next"
@@ -58,7 +58,7 @@ func TestTaskLineNamingAnEndedWorkerGetsANote(t *testing.T) {
 
 func TestTaskLineNamingARunningWorkerHasNoNote(t *testing.T) {
 	t.Parallel()
-	s, _, member, _ := leadTeamRig(t)
+	s, _, member, _ := leadMemberRig(t)
 	node, _ := s.SessionNode(member)
 	running, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "codex", NativeID: "w-run", Worker: &protocol.WorkerInfo{ID: "w_run", Owner: member}})
 	if err != nil {

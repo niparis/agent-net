@@ -7,77 +7,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func teamField(t *testing.T, s *Store, id string) protocol.Team {
-	t.Helper()
-	teams, err := s.Teams()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, x := range teams {
-		if x.ID == id {
-			return x
-		}
-	}
-	t.Fatalf("no team %s", id)
-	return protocol.Team{}
-}
-
-// A new team is charter first with nothing held back. The owner changes both,
-// and each change is recorded and can be undone.
-func TestTeamAuthorityModeAndHeldBack(t *testing.T) {
-	t.Parallel()
-	r := newPlaceRig(t)
-	got := teamField(t, r.s, "alpha")
-	if got.AuthorityMode != protocol.AuthorityCharterFirst || got.HeldBack != "" {
-		t.Fatalf("defaults: %+v", got)
-	}
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "mode", ID: "alpha", Mode: protocol.AuthorityAbsolute})
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "held_back", ID: "alpha", HeldBack: "deploy to production"})
-	got = teamField(t, r.s, "alpha")
-	if got.AuthorityMode != "absolute" || got.HeldBack != "deploy to production" {
-		t.Fatalf("after write: %+v", got)
-	}
-	if err := r.s.WriteTeam(protocol.TeamWrite{Action: "mode", ID: "alpha", Mode: "boss"}, "owner"); err == nil {
-		t.Fatal("unknown mode accepted")
-	}
-	if err := r.s.WriteTeam(protocol.TeamWrite{Action: "held_back", ID: "alpha", HeldBack: "x\x00y"}, "owner"); err == nil {
-		t.Fatal("control characters accepted")
-	}
-	if err := r.s.WriteTeam(protocol.TeamWrite{Action: "mode", ID: "alpha", Mode: "negotiate"}, "agent"); err == nil {
-		t.Fatal("an agent changed a team mode")
-	}
-	h, err := r.s.TeamHistory("alpha", 10)
-	if err != nil || h[0].Action != "held_back" || h[1].Action != "mode" {
-		t.Fatalf("history: %+v %v", h, err)
-	}
-	// Undo reverses both, newest first.
-	if err = r.s.WriteTeam(protocol.TeamWrite{Action: "mode", ID: "alpha", Mode: "negotiate"}, "cto"); err != nil {
-		t.Fatal(err)
-	}
-	if err = r.s.GraphUndo(0, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	got = teamField(t, r.s, "alpha")
-	if got.AuthorityMode != "absolute" || got.HeldBack != "deploy to production" {
-		t.Fatalf("after undo: %+v", got)
-	}
-}
-
-func TestRepoHeldBack(t *testing.T) {
-	t.Parallel()
-	r := newPlaceRig(t)
-	if got, err := r.s.RepoHeldBack("demo"); err != nil || got != "" {
-		t.Fatalf("default: %q %v", got, err)
-	}
-	teamWrite(t, r.s, protocol.TeamWrite{Action: "repo_held_back", ID: "demo", HeldBack: "force pushes"})
-	if got, err := r.s.RepoHeldBack("demo"); err != nil || got != "force pushes" {
-		t.Fatalf("after write: %q %v", got, err)
-	}
-	if err := r.s.WriteTeam(protocol.TeamWrite{Action: "repo_held_back", ID: "nowhere", HeldBack: "x"}, "owner"); err == nil {
-		t.Fatal("unknown repo accepted")
-	}
-}
-
 func sendFlag(t *testing.T, s *Store, from, to, body string, order bool) (protocol.Message, string) {
 	t.Helper()
 	m, _, route, err := s.StoreLeadMessage(protocol.MsgSend{Sender: from, Recipient: to, Body: body, Order: order})
@@ -88,8 +17,8 @@ func sendFlag(t *testing.T, s *Store, from, to, body string, order bool) (protoc
 }
 
 // The lead is above its member: the order flag is kept, and the delivered
-// note names the lead, the Repo and the mode, and what the mode means.
-func TestOrderFromLeadIsLabelledWithMode(t *testing.T) {
+// note names the lead and the Repo, and what an order means.
+func TestOrderFromLeadIsLabelled(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
 	m, route := sendFlag(t, r.s, r.lead, r.member, "ship the migration", true)
@@ -101,7 +30,7 @@ func TestOrderFromLeadIsLabelledWithMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"order from your lead forge-lead (repo demo, mode charter first)",
+		"order from your lead forge-lead (repo demo)",
 		"Carry it out unless your charter refuses it.",
 		"quote the charter line",
 		"the owner",
@@ -177,7 +106,7 @@ func TestReplyFromAboveIsAdvice(t *testing.T) {
 // A repo lead is above the other agents that work in its repo.
 func TestOrderFromRepoLead(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var lead, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
 		t.Fatal(err)
@@ -200,26 +129,15 @@ func TestOrderFromRepoLead(t *testing.T) {
 		t.Fatalf("repo lead order dropped: %q", route)
 	}
 	note, err := s.authorityNote(m)
-	if err != nil || !strings.Contains(note, "order from your lead demo-lead (repo demo, mode charter first)") {
+	if err != nil || !strings.Contains(note, "order from your lead demo-lead (repo demo)") {
 		t.Fatalf("note %q %v", note, err)
-	}
-}
-
-func TestMigrationAddsAuthorityColumnsOnce(t *testing.T) {
-	t.Parallel()
-	s := teamStore(t)
-	for _, c := range []struct{ table, col string }{{"teams", "authority_mode"}, {"teams", "held_back"}, {"messages", "is_order"}, {"repos", "held_back"}} {
-		var n int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, c.table, c.col).Scan(&n); err != nil || n != 1 {
-			t.Fatalf("%s.%s: %d %v", c.table, c.col, n, err)
-		}
 	}
 }
 
 // governs is gone: no edge, no mode, no tool, no group right, no guidance.
 func TestGovernsIsGone(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	for _, e := range []protocol.Edge{
 		{From: "demo", To: "other", Kind: "governs", Mode: "owner"},
 		{From: "demo", To: "other", Kind: "depends", Mode: "owner"},

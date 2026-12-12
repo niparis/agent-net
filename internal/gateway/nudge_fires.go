@@ -19,9 +19,8 @@ const nudgeFollowWindow = 30 * time.Minute
 // in the nudge's own transaction. A batched envelope has one row per original
 // nudge message, because each part passed through its builder.
 func recordNudgeFire(q askDB, kind, recipient, messageID string, at time.Time) error {
-	_, err := q.Exec(`INSERT OR IGNORE INTO nudge_fires(kind,recipient,agent_id,team_id,message_id,fired_at)
+	_, err := q.Exec(`INSERT OR IGNORE INTO nudge_fires(kind,recipient,agent_id,message_id,fired_at)
  SELECT ?,s.id,COALESCE(s.agent_id,''),
-  COALESCE((SELECT t.id FROM teams t WHERE t.active=1 AND (t.id=(SELECT a.team_id FROM agents a WHERE a.id=s.agent_id) OR t.id=(SELECT r.team_id FROM repos r WHERE r.id=s.repo_id)) ORDER BY t.id LIMIT 1),''),
   ?,?
  FROM sessions s WHERE s.id=?`, kind, messageID, at.UnixNano(), recipient)
 	return err
@@ -110,10 +109,10 @@ func (s *Store) markNudgeFollows(since time.Time) error {
 	return tx.Commit()
 }
 
-// nudgeRate is fires and follows for one kind and one agent or team.
+// nudgeRate is fires and follows for one kind and one agent.
 type nudgeRate struct {
-	kind, agent, team string
-	fires, followed   int
+	kind, agent     string
+	fires, followed int
 }
 
 func (s *Store) nudgeStats(since time.Time, args protocol.NudgeStatsArgs) (protocol.NudgeStatsResult, error) {
@@ -122,7 +121,7 @@ func (s *Store) nudgeStats(since time.Time, args protocol.NudgeStatsArgs) (proto
 		return out, err
 	}
 	now := s.now()
-	query := `SELECT kind,agent_id,team_id,COUNT(*),COALESCE(SUM(CASE WHEN followed_at>0 THEN 1 ELSE 0 END),0)
+	query := `SELECT kind,agent_id,COUNT(*),COALESCE(SUM(CASE WHEN followed_at>0 THEN 1 ELSE 0 END),0)
  FROM nudge_fires WHERE fired_at>=? AND fired_at<=?`
 	params := []any{since.UnixNano(), now.UnixNano()}
 	if args.Kind != "" {
@@ -133,11 +132,7 @@ func (s *Store) nudgeStats(since time.Time, args protocol.NudgeStatsArgs) (proto
 		query += ` AND agent_id IN (SELECT id FROM agents WHERE id=? OR display_name=?)`
 		params = append(params, args.Agent, args.Agent)
 	}
-	if args.Team != "" {
-		query += ` AND team_id IN (SELECT id FROM teams WHERE id=? OR name=?)`
-		params = append(params, args.Team, args.Team)
-	}
-	query += ` GROUP BY kind,agent_id,team_id`
+	query += ` GROUP BY kind,agent_id`
 	rows, err := s.db.Query(query, params...)
 	if err != nil {
 		return out, err
@@ -145,7 +140,7 @@ func (s *Store) nudgeStats(since time.Time, args protocol.NudgeStatsArgs) (proto
 	var raw []nudgeRate
 	for rows.Next() {
 		var r nudgeRate
-		if err := rows.Scan(&r.kind, &r.agent, &r.team, &r.fires, &r.followed); err != nil {
+		if err := rows.Scan(&r.kind, &r.agent, &r.fires, &r.followed); err != nil {
 			rows.Close()
 			return out, err
 		}
@@ -156,12 +151,11 @@ func (s *Store) nudgeStats(since time.Time, args protocol.NudgeStatsArgs) (proto
 	if err != nil {
 		return out, err
 	}
-	agentNames, teamNames, err := s.nudgeNames()
+	agentNames, err := s.nudgeNames()
 	if err != nil {
 		return out, err
 	}
 	byAgent := map[string]*nudgeRate{}
-	byTeam := map[string]*nudgeRate{}
 	for _, r := range raw {
 		key := r.kind + "\x00" + r.agent
 		if byAgent[key] == nil {
@@ -169,27 +163,14 @@ func (s *Store) nudgeStats(since time.Time, args protocol.NudgeStatsArgs) (proto
 		}
 		byAgent[key].fires += r.fires
 		byAgent[key].followed += r.followed
-		key = r.kind + "\x00" + r.team
-		if byTeam[key] == nil {
-			byTeam[key] = &nudgeRate{kind: r.kind, team: r.team}
-		}
-		byTeam[key].fires += r.fires
-		byTeam[key].followed += r.followed
 	}
-	fill := func(m map[string]*nudgeRate, team bool) []protocol.NudgeStat {
+	fill := func(m map[string]*nudgeRate) []protocol.NudgeStat {
 		rows := make([]protocol.NudgeStat, 0, len(m))
 		for _, r := range m {
 			row := protocol.NudgeStat{Kind: r.kind, Fires: r.fires, Followed: r.followed, UsefulRate: usefulRate(r.fires, r.followed)}
-			if team {
-				row.Team, row.TeamName = r.team, teamNames[r.team]
-				if row.TeamName == "" {
-					row.TeamName = "(no team)"
-				}
-			} else {
-				row.Agent, row.AgentName = r.agent, agentNames[r.agent]
-				if row.AgentName == "" {
-					row.AgentName = "(no agent)"
-				}
+			row.Agent, row.AgentName = r.agent, agentNames[r.agent]
+			if row.AgentName == "" {
+				row.AgentName = "(no agent)"
 			}
 			rows = append(rows, row)
 		}
@@ -200,12 +181,11 @@ func (s *Store) nudgeStats(since time.Time, args protocol.NudgeStatsArgs) (proto
 			if rows[i].Kind != rows[j].Kind {
 				return rows[i].Kind < rows[j].Kind
 			}
-			return rows[i].Agent+rows[i].Team < rows[j].Agent+rows[j].Team
+			return rows[i].Agent < rows[j].Agent
 		})
 		return rows
 	}
-	out.Kinds = fill(byAgent, false)
-	out.Teams = fill(byTeam, true)
+	out.Kinds = fill(byAgent)
 	for _, row := range out.Kinds {
 		out.Fires += row.Fires
 		out.Followed += row.Followed
@@ -221,48 +201,31 @@ func usefulRate(fires, followed int) float64 {
 	return math.Round(float64(followed)*10000/float64(fires)) / 10000
 }
 
-func (s *Store) nudgeNames() (agents, teams map[string]string, err error) {
-	agents, teams = map[string]string{}, map[string]string{}
+func (s *Store) nudgeNames() (map[string]string, error) {
+	agents := map[string]string{}
 	rows, err := s.db.Query(`SELECT id,COALESCE(NULLIF(display_name,''),id) FROM agents`)
 	if err != nil {
-		return nil, nil, err
-	}
-	for rows.Next() {
-		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
-			rows.Close()
-			return nil, nil, err
-		}
-		agents[id] = name
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, nil, err
-	}
-	rows, err = s.db.Query(`SELECT id,COALESCE(NULLIF(name,''),id) FROM teams`)
-	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id, name string
 		if err := rows.Scan(&id, &name); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		teams[id] = name
+		agents[id] = name
 	}
-	return agents, teams, rows.Err()
+	return agents, rows.Err()
 }
 
 // nudgeUseful returns the stored useful rate for one kind and target. It is
 // used by the pause preview, which writes nothing and therefore does not run
 // the lazy pass.
-func (s *Store) nudgeUseful(kind, agent, team string, since time.Time) (fires, followed int, err error) {
+func (s *Store) nudgeUseful(kind, agent string, since time.Time) (fires, followed int, err error) {
 	err = s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(CASE WHEN followed_at>0 THEN 1 ELSE 0 END),0)
  FROM nudge_fires WHERE fired_at>=? AND kind=?
- AND ((?<>'' AND agent_id=?) OR (?<>'' AND team_id=?))`,
-		since.UnixNano(), kind, agent, agent, team, team).Scan(&fires, &followed)
+ AND agent_id=?`,
+		since.UnixNano(), kind, agent).Scan(&fires, &followed)
 	return fires, followed, err
 }
 

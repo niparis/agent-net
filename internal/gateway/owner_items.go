@@ -76,7 +76,7 @@ func (s *Store) sendToChief(db askDB, from, ref, body string) (protocol.Message,
 }
 
 // sendToLeadOrChief sends one idempotent agent-net notification to the online
-// repo or team lead of project when one exists (and is not excludeSession),
+// repo lead of project when one exists (and is not excludeSession),
 // otherwise falls back to chief_session via sendToChief (skipping if the chief
 // itself is excludeSession).
 func (s *Store) sendToLeadOrChief(db askDB, project, excludeSession, ref, body string) (protocol.Message, bool, error) {
@@ -106,24 +106,13 @@ func (s *Store) sendToLeadOrChief(db askDB, project, excludeSession, ref, body s
 }
 
 // onlineProjectLeadSession returns the online pinned lead session for project's
-// repo lead, or else its team's lead.
+// repo lead.
 func onlineProjectLeadSession(db askDB, project string) (string, error) {
 	var id string
 	err := db.QueryRow(`SELECT s.id FROM repos r
 		JOIN agents a ON a.id=r.lead_agent_id
 		JOIN sessions s ON s.id=a.lead_session
 		WHERE r.id=? AND a.tombstone=0 AND s.online=1 AND s.archived_at=0 AND s.worker='' LIMIT 1`, project).Scan(&id)
-	if err == nil && id != "" {
-		return id, nil
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	err = db.QueryRow(`SELECT s.id FROM repos r
-		JOIN teams t ON t.id=r.team_id
-		JOIN agents a ON a.id=t.owner_agent_id
-		JOIN sessions s ON s.id=a.lead_session
-		WHERE r.id=? AND t.active=1 AND a.tombstone=0 AND s.online=1 AND s.archived_at=0 AND s.worker='' LIMIT 1`, project).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

@@ -19,7 +19,7 @@ type placeRig struct {
 
 func newPlaceRig(t *testing.T) placeRig {
 	t.Helper()
-	s := teamStore(t)
+	s := typedStore(t)
 	r := placeRig{s: s}
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&r.lead); err != nil {
 		t.Fatal(err)
@@ -32,11 +32,6 @@ func newPlaceRig(t *testing.T) placeRig {
 	if _, err := s.db.Exec(`UPDATE sessions SET name='forge-lead' WHERE id=?`, r.lead); err != nil {
 		t.Fatal(err)
 	}
-	// A Team is a label: it places nobody.
-	agent := protocol.GraphRef{Kind: "agent", ID: "other"}
-	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Purpose: "Build the forge.", Owner: &agent})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
 	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id='other' WHERE id='demo'`); err != nil {
 		t.Fatal(err)
 	}
@@ -76,28 +71,6 @@ func TestPlaceTextMember(t *testing.T) {
 	want := "[agent-net] Your lead: forge-lead. Owner questions go to forge-lead."
 	if got != want {
 		t.Fatalf("member place:\n%s\nwant:\n%s", got, want)
-	}
-}
-
-// A Team changes nothing: archiving it leaves every place as it was.
-func TestPlaceTextIgnoresTeams(t *testing.T) {
-	t.Parallel()
-	r := newPlaceRig(t)
-	before := map[string]string{}
-	for _, id := range []string{r.lead, r.member, r.outside} {
-		got, err := r.s.placeText(id)
-		if err != nil || got == "" {
-			t.Fatalf("place of %s: %q %v", id, got, err)
-		}
-		before[id] = got
-	}
-	if _, err := r.s.db.Exec(`UPDATE teams SET active=0 WHERE id='alpha'`); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{r.lead, r.member, r.outside} {
-		if got, err := r.s.placeText(id); err != nil || got != before[id] {
-			t.Fatalf("archived team moved %s: %q %v", id, got, err)
-		}
 	}
 }
 

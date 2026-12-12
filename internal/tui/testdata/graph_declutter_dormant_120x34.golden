@@ -1,34 +1,34 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 2 busy                                updated 14:05:00
-   Graph · all teams
-    owner   CTO idle   chief of staff · not set up
-  ╭─ forge ────────────────────────╮      ╭─ platform ─────────────────────╮      ╭─ unassigned ───────────────────╮
-  │     ★ shop · charter 1st       │ ⢀⣀3  │     ★ shop · charter 1st       │      │     answers to owner           │
-  │     3 projects · 3 sessions    │⠖⠉ ⠈⠙⢆│     5 projects · 5 sessions    │      │     14 projects · 8 sessions   │
-  │ (●) needs you                  │      │  ●  1 busy                     │⣄  1⢀⡔│  ○  idle                       │
-  │                                │      │                                │↖⠙⠒⠚⠉ │                                │
-  │                                │      │                                │      │                                │
-  ╰────────────────────────────────╯      ╰────────────────────────────────╯      ╰────────────────────────────────╯
 
 
+                                  support ●       → all projects · auto         ● tools
+
+                   ○ tmp                                    ○ standards
+                                                                                                       ● events
 
 
+                                       ● checkout                                ● billing
+    ● website                         ⡔⠁                                         ↗                           mobile ●
+                                    ⢠● gateway                                  ● api
+                                   ↙⠃                                           ⡇
+                                   ● docs                                     (●) shop
+    ● metrics                                                                 ● accounts
+                                                                                                             review ○
 
 
+                                       ● desktop
+           ○ tmp.demo                                         ○ retired                             ⢀● storage
+                                                                                              ● deploy
 
+                           ● search
 
-
-
-
-
-
-
-
-   4 dormant · d to hide
+                                                 ○ agent-net-scratch-test ● catalog
+    ○ 4 dormant · d to hide
   no messages yet
   needs you: highlighted · busy: bright · idle: normal · offline: dim
-  selected: forge · team · 0 edges
+  selected: shop · repo · 2 edges
   accept, test, review, merge, release, verify: caller
 
 
-  f focus/zoom  d dormant  esc back  x/X remove  t team: all  left/right select  ? help
+  f focus/zoom  d dormant  esc back  x/X remove  left/right select  ? help
 1-5 tabs  c CTO  ? help  q quit

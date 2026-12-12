@@ -5,7 +5,7 @@ import (
 )
 
 // Work mode (decision 0098). It says who writes code in a session. It is a
-// charter attribute, so it inherits global -> team -> repo -> agent and the
+// charter attribute, so it inherits global -> repo -> agent and the
 // most specific level wins. Unset means on_request.
 const (
 	// AttrWorkMode is the charter attribute name; SettingWorkMode is the same
@@ -29,7 +29,7 @@ func ValidateWorkMode(value string) error {
 	return fmt.Errorf("work_mode must be %s or %s", WorkModeWorkersCode, WorkModeOnRequest)
 }
 
-// WorkModeSourceText names the level a work mode came from: "team forge".
+// WorkModeSourceText names the level a work mode came from: "repo forge".
 func WorkModeSourceText(src CharterSource) string {
 	if src.Level == "global" || src.Scope == "" {
 		return src.Level

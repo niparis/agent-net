@@ -78,7 +78,7 @@ func settingsRevision(q rower) (rev int64, err error) {
 // settingsTables are the tables settingsSnapshotTx reads. Keep it equal to the
 // queries there (see readThrough).
 var settingsTables = []string{"setting_history", "setting_values", "charter_values", "graph_edges",
-	"repos.id", "repos.lead_agent_id", "repos.team_id", "teams", "agents.id", "agents.team_id"}
+	"repos.id", "repos.lead_agent_id", "agents.id"}
 
 // SettingsSnapshot reads all settings. The read is kept until one of
 // settingsTables is written, and each caller gets a copy.
@@ -160,9 +160,9 @@ func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 	if err != nil {
 		return out, err
 	}
-	// A reader on a machine has no graph: carry the repo's agent and team so
-	// the team and agent levels resolve without a round trip.
-	out.RepoAgents, out.RepoTeams, out.AgentTeams = map[string]string{}, map[string]string{}, map[string]string{}
+	// A reader on a machine has no graph: carry the repo's agent so the agent
+	// level resolves without a round trip.
+	out.RepoAgents = map[string]string{}
 	repoLeadQ := `SELECT id, COALESCE(lead_agent_id,'') FROM repos WHERE COALESCE(lead_agent_id,'')<>'' ORDER BY id`
 	if !s.repoFolded.Load() {
 		rs, err := repoSchemaOf(tx)
@@ -182,52 +182,6 @@ func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 			return out, err
 		}
 		out.RepoAgents[repo] = agent
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return out, err
-	}
-	repoTeamQ := `SELECT r.id, r.team_id FROM repos r JOIN teams t ON t.id=r.team_id WHERE t.active=1 AND r.team_id<>'' ORDER BY r.id, r.team_id`
-	agentTeamQ := `SELECT a.id, a.team_id FROM agents a JOIN teams t ON t.id=a.team_id WHERE t.active=1 AND a.team_id<>'' ORDER BY a.id, a.team_id`
-	if !s.repoFolded.Load() {
-		hasTM, err := hasTable(tx, "team_members")
-		if err != nil {
-			return out, err
-		}
-		if hasTM {
-			repoTeamQ = `SELECT tm.member_id, tm.team_id FROM team_members tm JOIN teams t ON t.id=tm.team_id WHERE t.active=1 AND tm.member_kind='repo' ORDER BY tm.member_id, tm.team_id`
-			agentTeamQ = `SELECT tm.member_id, tm.team_id FROM team_members tm JOIN teams t ON t.id=tm.team_id WHERE t.active=1 AND tm.member_kind='agent' ORDER BY tm.member_id, tm.team_id`
-		}
-	}
-	rows, err = tx.Query(repoTeamQ)
-	if err != nil {
-		return out, err
-	}
-	for rows.Next() {
-		var member, team string
-		if err = rows.Scan(&member, &team); err != nil {
-			rows.Close()
-			return out, err
-		}
-		out.RepoTeams[member] = team
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return out, err
-	}
-	rows, err = tx.Query(agentTeamQ)
-	if err != nil {
-		return out, err
-	}
-	for rows.Next() {
-		var member, team string
-		if err = rows.Scan(&member, &team); err != nil {
-			rows.Close()
-			return out, err
-		}
-		out.AgentTeams[member] = team
 	}
 	err = rows.Err()
 	rows.Close()
@@ -396,17 +350,8 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor, rea
 		if !actorAllowed(actor, d.Kind) {
 			return result, reject("%s cannot change %s", actor, d.Kind)
 		}
-		if c.Item != "" || (c.Level != "network" && c.Level != "team" && c.Level != "repo" && c.Level != "agent") || !hasLevel(d.Levels, c.Level) || (c.Level == "network" && c.Scope != "network") || (c.Level != "network" && c.Scope == "") {
+		if c.Item != "" || (c.Level != "network" && c.Level != "repo" && c.Level != "agent") || !hasLevel(d.Levels, c.Level) || (c.Level == "network" && c.Scope != "network") || (c.Level != "network" && c.Scope == "") {
 			return result, reject("invalid setting address")
-		}
-		if c.Level == "team" {
-			var exists int
-			if err := tx.QueryRow(`SELECT COUNT(*) FROM teams WHERE id=? AND active=1`, c.Scope).Scan(&exists); err != nil {
-				return result, err
-			}
-			if exists == 0 {
-				return result, reject("unknown team %s", c.Scope)
-			}
 		}
 		if c.Level == "agent" {
 			var exists int

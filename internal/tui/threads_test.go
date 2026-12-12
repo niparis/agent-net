@@ -296,7 +296,7 @@ func TestStoredPairRowShowsTheBurstFlag(t *testing.T) {
 	}
 }
 
-func TestThreadProjectTeamFilterAndSearch(t *testing.T) {
+func TestThreadProjectFilterAndSearch(t *testing.T) {
 	const a, b, c, d = "s_a", "s_b", "s_c", "s_d"
 	m := newModel(120, 34)
 	m.tab, m.focus = messagesTab, focusFeed
@@ -312,10 +312,6 @@ func TestThreadProjectTeamFilterAndSearch(t *testing.T) {
 		}),
 		agent(d, "n", "Mac", "pi", "shop-peer", func(a *protocol.AgentView) { a.Repo.Project = "shop" }),
 	)
-	m.snap.Edges = []protocol.Edge{
-		{From: "lead", To: "tenebrae", Kind: "member_of", FromRef: &protocol.GraphRef{Kind: "agent", ID: "agent_a"}, ToRef: &protocol.GraphRef{Kind: "team", ID: "tenebrae"}},
-		{From: "shop-lead", To: "shop-team", Kind: "member_of", FromRef: &protocol.GraphRef{Kind: "agent", ID: "agent_c"}, ToRef: &protocol.GraphRef{Kind: "team", ID: "shop-team"}},
-	}
 	threadFeed(&m,
 		ev(1, -3*time.Minute, "msg.stored", "one", a, b, "request", func(e *protocol.FeedEvent) { e.ConversationID = "one" }),
 		ev(2, -2*time.Minute, "msg.stored", "two", c, d, "request", func(e *protocol.FeedEvent) { e.ConversationID = "two" }),
@@ -329,12 +325,6 @@ func TestThreadProjectTeamFilterAndSearch(t *testing.T) {
 		t.Fatalf("project filter: %+v", rows)
 	}
 	m.threadProject = ""
-	m.threadTeam = "tenebrae"
-	rows = m.messageConversations()
-	if len(rows) != 1 || rows[0].from != a || rows[0].to != b {
-		t.Fatalf("team filter: %+v", rows)
-	}
-	m.threadTeam = ""
 	m.filter = "restock"
 	rows = m.messageConversations()
 	if len(rows) != 1 || rows[0].from != c || rows[0].to != d {

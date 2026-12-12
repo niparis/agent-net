@@ -46,7 +46,7 @@ type compactWorkerHost interface {
 	IsWorkerSession(harness, nativeID string) bool
 }
 
-// compactWhereHost gives the repo, team and agent that apply to a session,
+// compactWhereHost gives the repo and agent that apply to a session,
 // so settings resolve at every level.
 type compactWhereHost interface {
 	SettingsWhere(harness, nativeID string) settings.Where

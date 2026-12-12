@@ -30,5 +30,5 @@
   accept, review, release, verify: caller
   test, merge: project-03 merger (online)
 
-  f focus/zoom  d dormant  esc back  x/X remove  t team: all  ? help
+  f focus/zoom  d dormant  esc back  x/X remove  left/right select  ? help
 1-5 tabs  c CTO  ? help  q quit

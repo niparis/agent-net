@@ -258,7 +258,7 @@ func (d *Daemon) executeImmediateCTOTool(ctx context.Context, name string, raw j
 		return nil, err
 	}
 	text := "CTO applied " + strings.ReplaceAll(concrete, "_", " ")
-	for _, key := range []string{"team", "name", "node", "project", "path", "session", "session_id", "old_session", "server", "node_id"} {
+	for _, key := range []string{"name", "node", "project", "path", "session", "session_id", "old_session", "server", "node_id"} {
 		var value string
 		if json.Unmarshal(fields[key], &value) == nil && strings.TrimSpace(value) != "" {
 			text += " " + cleanLine(value)

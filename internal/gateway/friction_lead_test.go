@@ -11,9 +11,9 @@ import (
 // reports. Any other session is refused and writes nothing.
 func TestFrictionMarkByLeadSessionOnly(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	leads, _ := graphSessions(t, s, "demo", "other")
-	// teamStore already made a demo session; this second one joins as a member
+	// typedStore already made a demo session; this second one joins as a member
 	// (decision 0193 I2), so it is named for the demo Agent before the pin.
 	if _, err := s.db.Exec(`UPDATE sessions SET agent_id='demo' WHERE id=?`, leads["demo"]); err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestFrictionMarkByLeadSessionOnly(t *testing.T) {
 // names its session as the lead of an Agent.
 func TestFrictionMarkRefusesWorkerSession(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	leads, _ := graphSessions(t, s, "demo")
 	if _, err := s.db.Exec(`UPDATE sessions SET worker='a_worker' WHERE id=?`, leads["demo"]); err != nil {
 		t.Fatal(err)

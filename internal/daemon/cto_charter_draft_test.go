@@ -138,14 +138,14 @@ func TestCTOReadsAndDecidesCharterDrafts(t *testing.T) {
 	if applied["status"] != "accepted" || applied["decided_by"] != "cto" || applied["decided_at"] == nil || applied["history_id"] == nil {
 		t.Fatalf("apply result is not the stored row: %v", applied)
 	}
-	if c, _ := g.gw.Store().EffectiveCharter("demo", "demo", ""); c.Purpose != "A small demo repo" {
+	if c, _ := g.gw.Store().EffectiveCharter("demo", "demo"); c.Purpose != "A small demo repo" {
 		t.Fatalf("purpose %q", c.Purpose)
 	}
 	rejected := decide(refuses.ID, "reject")
 	if rejected["status"] != "rejected" || rejected["decided_by"] != "cto" || rejected["history_id"] != nil {
 		t.Fatalf("reject result: %v", rejected)
 	}
-	if c, _ := g.gw.Store().EffectiveCharter("demo", "demo", ""); strings.Contains(c.Refuses, "live trading") {
+	if c, _ := g.gw.Store().EffectiveCharter("demo", "demo"); strings.Contains(c.Refuses, "live trading") {
 		t.Fatalf("a rejected draft was written: %q", c.Refuses)
 	}
 	if left := ctoDraftRows(t, n); len(left) != 0 {
@@ -157,7 +157,7 @@ func TestCTOReadsAndDecidesCharterDrafts(t *testing.T) {
 	if _, err := n.d.runCTOTool(ctx, "graph_change", undo); err != nil {
 		t.Fatalf("graph_undo: %v", err)
 	}
-	if c, _ := g.gw.Store().EffectiveCharter("demo", "demo", ""); c.Purpose == "A small demo repo" {
+	if c, _ := g.gw.Store().EffectiveCharter("demo", "demo"); c.Purpose == "A small demo repo" {
 		t.Fatalf("undo left the purpose %q", c.Purpose)
 	}
 }

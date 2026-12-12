@@ -11,7 +11,7 @@ import (
 // second read (decision 0166, decision 0160).
 func TestAgentsCarryScopesAndLeadSession(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	leads, _ := graphSessions(t, s, "demo", "other")
 	if _, err := s.db.Exec(`UPDATE agents SET lead_session=? WHERE id=?`, leads["demo"], "demo"); err != nil {
 		t.Fatal(err)

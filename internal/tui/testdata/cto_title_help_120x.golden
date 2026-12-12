@@ -36,8 +36,8 @@
 
  Graph
   d                      show or hide dormant nodes
-  f                      focus on a node and its neighbours, or zoom into a team
-  esc                    go back one focus or team level
+  f                      focus on a node and its neighbours
+  esc                    go back one focus level
   x                      archive the selected dormant repo and tombstone its agent after confirmation
   X                      on the dormant chip, confirm removal of every dormant node
   /                      find a node; enter selects the first match
@@ -48,8 +48,6 @@
   n                      start a session in this project
   enter                  open the selected agent card
   m                      toggle all message and owner lines
-  t                      show all nodes, then each active team in turn
-  T                      create, rename, fill or archive a team
   e                      charter
   E                      global charter
 
@@ -74,7 +72,6 @@
   ctrl+u/d, pgup/pgdn    scroll the card: charter, rules and drafts
 
   live state             needs you: highlighted; busy: bright; idle: normal; offline: dim
-  ★                      the team's owner, a label that leads nobody; each box lists the team members
   dormant                no online session or activity in 30 days, archived, or a temporary name
 Legend ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   Edges
@@ -120,7 +117,6 @@ Legend ────────────────────────�
   f                      report a defect found later on the selected worker conversation
   tab/shift+tab          sub tab
   p                      filter the threads by project
-  t                      filter the threads by team
   o                      name the thread's change or ask links
   e                      expand or collapse the selected worker run
   l                      filter
@@ -132,7 +128,7 @@ Legend ────────────────────────�
   marks                  you→ owner · ~ waiting · ✓ answered · gw N held · ! held by Claude or blocked · ⚡ burst
   burst                  20 or more messages in one hour and more than 3 times the thread's median hourly count
   links                  PR, ch_ and ask i_ lines show above the conversation; o names them
-  p / t                  filter by project or team; / searches the text; esc clears the filters
+  p                      filter by project; / searches the text; esc clears the filters
 
  Settings
   tab, ]                 jump to the next section
@@ -207,22 +203,6 @@ Legend ────────────────────────�
   shift+tab, up          previous field
   left/right             change the choice
   space                  toggle
-
- Teams
-  q                      quit
-  up/down, j/k           select
-  enter                  filter the Graph to this team
-  c                      make a team with a name and purpose
-  r                      change the team's display name
-  p                      change the team's purpose
-  a                      archive a team with no members
-  space                  add or remove the selected repo or agent
-  m                      move the team to the next authority mode: absolute, charter first, negotiate
-  h                      change what the owner holds back from the team
-  H                      change what the owner holds back from the selected repo
-  u                      put back the last mode or held back change
-  ?                      help
-  esc                    back
 
  Session finder
   enter                  open

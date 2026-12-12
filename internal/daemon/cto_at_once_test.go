@@ -17,7 +17,6 @@ func TestCTOAtOnceRouting(t *testing.T) {
 		name, args string
 		needWords  bool
 	}{
-		{"graph_change", `{"action":"team_create"}`, false},
 		{"graph_change", `{"action":"edge_set","mode":"auto"}`, false},
 		{"graph_change", `{"action":"settings_set","setting":"deploy_rule"}`, false},
 		{"settings_change", `{"area":"protected_providers"}`, false},
@@ -39,49 +38,6 @@ func TestCTOAtOnceRouting(t *testing.T) {
 				t.Fatalf("refused=%v ran=%v err=%v", refused, ran, err)
 			}
 		})
-	}
-}
-
-func TestCTOAtOnceGraphInbox(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, shortSet, nil)
-	if _, err := w.d.call(context.Background(), "hello", map[string]any{"hostname": "fixture", "version": "v0.4.145", "graph_refs": true}); err != nil {
-		t.Fatal(err)
-	}
-	waitGraphCutover(t, g)
-	if err := w.d.registerCTOSession(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	res, err := w.d.runCTOToolRaw(context.Background(), "graph_change", json.RawMessage(`{"action":"team_create","name":"alpha","purpose":"Shared work"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertCTOImmediate(t, res)
-	teams, err := g.gw.Store().Teams()
-	if err != nil || len(teams) != 1 || !teams[0].Active || teams[0].Name != "alpha" {
-		t.Fatalf("team create: %+v %v", teams, err)
-	}
-}
-
-func TestCTOTeamPurposeInboxUndo(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, shortSet, nil)
-	if _, err := w.d.call(context.Background(), "hello", map[string]any{"hostname": "fixture", "version": "v0.4.145", "graph_refs": true}); err != nil {
-		t.Fatal(err)
-	}
-	waitGraphCutover(t, g)
-	w.cli.mustCall("team_write", map[string]any{"action": "create", "team_id": "forge", "name": "forge", "purpose": "Old purpose"})
-	if err := w.d.registerCTOSession(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	res, err := w.d.runCTOToolRaw(context.Background(), "graph_change", json.RawMessage(`{"action":"team_purpose","team":"forge","purpose":"New purpose","reason":"finget and tenebrae joined"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertCTOImmediate(t, res)
-	teams, err := g.gw.Store().Teams()
-	if err != nil || len(teams) != 1 || teams[0].Purpose != "New purpose" {
-		t.Fatalf("purpose: %+v %v", teams, err)
 	}
 }
 

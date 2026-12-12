@@ -50,7 +50,7 @@
 
 ---
 
-agent-net turns the Claude Code, Codex, OpenCode, Pi and Antigravity sessions on your laptop and your servers into one swarm. Each session owns a project. Leads answer for their teams. Workers take single tasks on the cheapest model that fits. Everyone follows the rules you write, and anything that needs you lands on one Desk.
+agent-net turns the Claude Code, Codex, OpenCode, Pi and Antigravity sessions on your laptop and your servers into one swarm. Each session owns a project. Leads answer for their projects. Workers take single tasks on the cheapest model that fits. Everyone follows the rules you write, and anything that needs you lands on one Desk.
 
 It pays off when you run agents on many repositories, in more than one harness or on more than one machine. With one or two repositories and one agent, you do not need it.
 
@@ -123,12 +123,12 @@ The Quality sub-tab (TUI tab 3, then Tab twice) shows the picker as it decides: 
 
 For the full model-selection deep dive, read [how agent-net chooses a model](docs/model-choice.md).
 
-### Level 3. Rules, so many agents stay a team
+### Level 3. Rules, so many agents stay in order
 
 More agents need structure, not more prompting.
 
 - A **charter** is a few lines per project: what it does, what it accepts, what it refuses, and when it must ask you. *"homelab-agent refuses to touch the encryption key."*
-- A **team** groups projects that belong together, with one session as its **lead**. Members ask the lead first, not you. *"The forge team's lead may merge its members' work."*
+- A project has one session as its **lead**. The project's other sessions ask the lead first, not you.
 - **Rules between projects** say who may ask whom, and whether a request runs, waits for you or is refused.
 - **Shared skills and MCP servers.** With many repositories, skills end up copied everywhere, duplicated and out of date. Skills go into a versioned archive in the gateway, from a folder on any machine, from a Git URL or from a session that wrote one. Each add and remove is logged and can be undone. Ask the CTO to set which skills each project gets, and a session gets its project's skills when it starts. A shared MCP server runs on one machine, and its tools reach every session in the harnesses that read the shared tool list.
 - **Steps** carry every change through accept, test, merge, release and verify, with a review for riskier changes. Each step has an owner, and the evidence is recorded. Start a merger session and it owns tests and merges for the project; until then the caller owns them. CI on the merge queue is the single test gate. How each change leaves evidence: [docs/evidence.md](docs/evidence.md).
@@ -187,7 +187,7 @@ agent-net works the day you install it. A CTO, a picker, delivery steps and a De
 | The CTO | Its harness and model, its title, and its standing orders |
 | The chief of staff | Which session plays the part, its model, and its charter |
 | Charters | What each project does, accepts and refuses, and when it must ask you |
-| Teams and leads | Who leads which projects, and whether members ask the lead or you |
+| Leads | Which session leads each project |
 | Rules between projects | Who may ask whom, and whether requests run, wait for you or are refused |
 | Delivery steps | Who accepts, reviews, tests, merges, releases and verifies, per project |
 | Worker choice | Registered models, protected subscriptions, level floors, playbook notes |
@@ -296,7 +296,7 @@ To remove agent-net from a machine: `agent-net uninstall` (add `--purge` to dele
 - **Tool summaries.** A cheap model turns a worker's tool calls into a few plain sentences as it works, shown in the workers panel and the web console, with the raw calls one step away.
 - **The web console, next steps.** The Desk, sessions, changes, messages, graph, workers and the CTO panel are live in a browser and on the phone. Next: load only what each screen shows, and push changes instead of refreshing.
 - **Skills chosen per worker.** Sessions already get their node's skills at start ([decision 0169](docs/decisions/0169-skill-archive.md)). Next: choose each worker's skills and MCP servers from its brief and its project, instead of giving every worker the same set.
-- **A modular agent-net:** agent-net keeps the mechanisms, and a way of working (who does what, how work is tested and merged, what agents are told) becomes data at network, team, repo or agent level, which the CTO can propose to change. Plan: [docs/archive/modularity.md](docs/archive/modularity.md).
+- **A modular agent-net:** agent-net keeps the mechanisms, and a way of working (who does what, how work is tested and merged, what agents are told) becomes data at network, repo or agent level, which the CTO can propose to change. Plan: [docs/archive/modularity.md](docs/archive/modularity.md).
 - **Its own Tailscale name for agent-net as the default.** It is built and off by default: `agent-net setup --gateway --apps-tailscale-name agent-net` gives connected apps their own Tailscale node, so they do not share a host name with other services ([decision 0058](docs/decisions/0058-own-tailscale-name.md)). Next: make it the default once it is tested.
 - **OAuth logins for registry MCP servers.** Resources and prompts already pass through; a server that needs an OAuth login cannot be added yet. What it needs: [docs/mcp-registry.md](docs/mcp-registry.md#oauth-logins-not-built).
 

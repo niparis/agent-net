@@ -35,18 +35,6 @@ func (m Model) hints() []hint {
 			toggle.label = "this screen"
 		}
 		return []hint{bindingPairHint(contextHelp, actUp, actDown), toggle, bindingHint(contextHelp, actClose)}
-	case m.mode == modeTeams:
-		return []hint{
-			bindingPairHint(contextTeams, actUp, actDown),
-			bindingHint(contextTeams, "show team"),
-			bindingHint(contextTeams, "create team"),
-			bindingHint(contextTeams, "rename team"),
-			bindingHint(contextTeams, "edit purpose"),
-			bindingHint(contextTeams, "archive team"),
-			bindingHint(contextTeams, "member"),
-			bindingHint(contextTeams, "back"),
-			bindingHint(contextTeams, "help"),
-		}
 	case m.mode == modeApps:
 		switch m.apps.stage {
 		case "url":
@@ -194,8 +182,6 @@ func (m Model) helpLine(w int) string {
 		return sDim.Render(clip("up/down select · enter save · esc cancel", w))
 	case modeCharterForm:
 		return sDim.Render(clip("tab/up/down field · enter saves field · empty inherits · esc returns", w))
-	case modeTeamForm:
-		return sDim.Render(clip("up/down field · enter saves or moves on · esc cancels", w))
 	case modeQuotaConfirm:
 		target := sanitize(m.quotaConfirm)
 		if m.quotaConfirmDisplay != "" && !strings.EqualFold(m.quotaConfirmDisplay, m.quotaConfirm) {
@@ -338,7 +324,7 @@ func (m Model) helpSectionContent(section helpSection, w int) []string {
 		out = append(out, m.helpRow("marks", "you→ owner · ~ waiting · ✓ answered · gw N held · ! held by Claude or blocked · ⚡ burst", w)...)
 		out = append(out, m.helpRow("burst", "20 or more messages in one hour and more than 3 times the thread's median hourly count", w)...)
 		out = append(out, m.helpRow("links", "PR, ch_ and ask i_ lines show above the conversation; o names them", w)...)
-		out = append(out, m.helpRow("p / t", "filter by project or team; / searches the text; esc clears the filters", w)...)
+		out = append(out, m.helpRow("p", "filter by project; / searches the text; esc clears the filters", w)...)
 	}
 	if section.title == "Sessions" {
 		out = append(out, m.helpRow("◐", "a lasting session runs in the background: no terminal or herdr window is attached", w)...)
@@ -348,7 +334,6 @@ func (m Model) helpSectionContent(section helpSection, w int) []string {
 	if section.title == "Graph" {
 		out = append(out, "")
 		out = append(out, m.helpRow("live state", "needs you: highlighted; busy: bright; idle: normal; offline: dim", w)...)
-		out = append(out, m.helpRow("★", "the team's owner, a label that leads nobody; each box lists the team members", w)...)
 		out = append(out, m.helpRow("dormant", "no online session or activity in 30 days, archived, or a temporary name", w)...)
 		out = append(out, mapLegendLines(w)...)
 	}
@@ -366,8 +351,6 @@ func (m Model) currentHelpSection() helpSection {
 	switch {
 	case m.mode == modeApps:
 		return m.helpContextSection(contextApps)
-	case m.mode == modeTeams:
-		return m.helpContextSection(contextTeams)
 	case m.mode == modeConfirm, m.mode == modeQuotaConfirm, m.mode == modeTrust:
 		return m.helpContextSection(contextConfirm)
 	case m.mode != modeNormal:
@@ -422,7 +405,7 @@ func (m Model) helpTabSections() []helpSection {
 func (m Model) overlayContexts() []keyContext {
 	return []keyContext{
 		contextBody, contextApps, contextQualityDetails,
-		contextCTO, contextHelp, contextConfirm, contextForm, contextTeams, contextFinder,
+		contextCTO, contextHelp, contextConfirm, contextForm, contextFinder,
 	}
 }
 
@@ -459,8 +442,6 @@ func (m Model) helpSubsectionTitle(context keyContext) string {
 		return "Confirmations"
 	case contextForm:
 		return "Forms"
-	case contextTeams:
-		return "Teams"
 	case contextFinder:
 		return "Session finder"
 	}

@@ -146,7 +146,7 @@ const (
 // an architect): one of its sessions does the work, never a worker.
 // OwnerPerson is the owner of the network: the step becomes an Inbox item.
 // OwnerDelegate and OwnerNone are only for approve: delegate is anyone above
-// the node in the tree who holds merge (its repo lead and team lead), or the
+// the node in the tree who holds merge (its repo lead), or the
 // owner, resolved when the step starts; none leaves the approval out.
 const (
 	OwnerMerger   = "merger"

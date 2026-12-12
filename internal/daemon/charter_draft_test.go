@@ -66,7 +66,7 @@ func TestCharterDraftRequestDraftAndAccept(t *testing.T) {
 	}
 	client.mustCall(protocol.OpCharterDraft, protocol.CharterDraftRequest{Level: "agent", Attr: "accepts", Value: "Fixes in demo"})
 	// Nothing is set until the owner decides.
-	if c, _ := g.gw.Store().EffectiveCharter("demo", "demo", ""); c.Purpose != "" || c.Accepts != "" {
+	if c, _ := g.gw.Store().EffectiveCharter("demo", "demo"); c.Purpose != "" || c.Accepts != "" {
 		t.Fatalf("draft took effect: %+v", c)
 	}
 	drafts, err := g.gw.Store().PendingCharterDrafts()
@@ -89,7 +89,7 @@ func TestCharterDraftRequestDraftAndAccept(t *testing.T) {
 		t.Fatalf("drafts list lacks the draft: %+v", list)
 	}
 	cli.mustCall(protocol.OpDraftAnswer, protocol.DraftAnswerRequest{DraftID: res.ID, Action: "accept"})
-	if c, _ := g.gw.Store().EffectiveCharter("demo", "demo", ""); c.Purpose != "A small test repo" {
+	if c, _ := g.gw.Store().EffectiveCharter("demo", "demo"); c.Purpose != "A small test repo" {
 		t.Fatalf("accepted draft: %+v", c)
 	}
 

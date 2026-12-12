@@ -58,8 +58,6 @@ func where(over string) string {
 	switch kind {
 	case protocol.ScopeOverAll:
 		return "everywhere"
-	case "team":
-		return "in team " + id
 	case "agent":
 		return "for agent " + id
 	}

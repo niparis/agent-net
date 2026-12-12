@@ -13,8 +13,7 @@ func TestNudgeStatsCatalog(t *testing.T) {
 	cs := connect(t, func(_ context.Context, method string, params any) (json.RawMessage, error) {
 		called = method
 		return json.Marshal(protocol.NudgeStatsResult{Since: "2026-11-11T00:00:00Z", Fires: 1, Followed: 1, UsefulRate: 1,
-			Kinds: []protocol.NudgeStat{{Kind: "idle_check", Agent: "a", AgentName: "agent", Fires: 1, Followed: 1, UsefulRate: 1}},
-			Teams: []protocol.NudgeStat{{Kind: "idle_check", Team: "t", TeamName: "team", Fires: 1, Followed: 1, UsefulRate: 1}}})
+			Kinds: []protocol.NudgeStat{{Kind: "idle_check", Agent: "a", AgentName: "agent", Fires: 1, Followed: 1, UsefulRate: 1}}})
 	})
 	res := deliveryCall(t, cs, "agent_nudge_stats", `{}`)
 	if res.IsError || called != protocol.OpNudgeStats {

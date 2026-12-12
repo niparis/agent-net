@@ -162,7 +162,7 @@ func (m Model) graphScene(state graphview.State, size graphview.Size) graphview.
 				n.Kind = node.Ref.Kind
 			}
 			n.Role = m.graphLiveRole(node)
-			if m.mp.dormant[n.Name] || m.mp.outside[n.Name] {
+			if m.mp.dormant[n.Name] {
 				n.Role = "offline"
 			}
 		}
@@ -170,13 +170,6 @@ func (m Model) graphScene(state graphview.State, size graphview.Size) graphview.
 			n.Wildcard = true
 			n.WildcardLabel = mark
 		}
-	}
-	if teamScene, ok := m.teamGraphScene(scene, size); ok {
-		return teamScene
-	}
-	scene.Groups = m.graphGroups(scene)
-	if len(scene.Groups) > 0 {
-		scene = graphview.ArrangeGroups(scene, size)
 	}
 	return scene
 }
@@ -339,17 +332,6 @@ func (m Model) graphKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if k.String() == "tab" && m.teamFilter != "" {
-		return m.cycleTeamFilter()
-	}
-	if m.mp.teamInside && (k.String() == "pgup" || k.String() == "pgdown") {
-		if k.String() == "pgup" {
-			m.mp.teamCardScroll = max(0, m.mp.teamCardScroll-8)
-		} else {
-			m.mp.teamCardScroll += 8
-		}
-		return m, nil
-	}
 	key := keyAction(contextGraph, k.String())
 	if key == "help" {
 		m.openHelp()
@@ -376,22 +358,12 @@ func (m Model) graphKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "focus":
-		if m.teamFilter != "" && m.mp.focusNode == "" && !m.mp.teamInside && !m.mp.outside[m.graphState.Graph.Selected()] {
-			m.mp.teamInside = true
-			m.applyTeamView(true)
-			return m, nil
-		}
 		return m.graphFocus()
 	case "back":
-		if m.mp.teamInside {
-			m.mp.teamInside = false
-			m.applyTeamView(true)
-			return m, nil
-		}
 		return m.graphBack()
 	case "dormant":
 		m.mp.showDormant = !m.mp.showDormant
-		m.applyTeamView(true)
+		m.applyGraphView(true)
 		return m, nil
 	case "remove dormant":
 		return m.startGraphRemoval(false)
@@ -419,7 +391,7 @@ func (m Model) graphKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			d.DY = 1
 		}
 		scene := m.graphScene(m.graphState, graphview.Size{Width: w, Height: h})
-		if scene.TeamCanvas || len(scene.Groups) > 0 || len(m.mp.dormant) > 0 {
+		if len(m.mp.dormant) > 0 {
 			current := m.graphState.Graph.Selected()
 			var from graphview.Point
 			for _, n := range scene.Nodes {
@@ -473,45 +445,12 @@ func (m Model) graphKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "open card":
 		name := m.graphState.Graph.Selected()
-		if m.teamFilter == "" {
-			if team := m.graphTeamOf(name); team != "" && team != name {
-				m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: team})
-				return m.graphFocus()
-			}
-		}
-		if m.teamFilter != "" && m.mp.teamInside {
-			if n, ok := m.mapNode(name); ok && n.Ref != nil && n.Ref.Kind == "team" {
-				if n.Ref.ID == m.teamFilter {
-					m.mp.selected = name
-					m.mapOn = true
-					return m, nil
-				}
-				m.setTeamFilter(n.Ref.ID)
-				return m, nil
-			}
-			if name == unassignedTeam {
-				m.setTeamFilter(unassignedTeam)
-				return m, nil
-			}
-		}
 		if name == dormantChip {
 			m.mp.showDormant = !m.mp.showDormant
-			m.applyTeamView(true)
-			return m, nil
-		}
-		if name == unassignedTeam {
-			return m.graphFocus()
-		}
-		if n, ok := m.mapNode(name); ok && n.Ref != nil && n.Ref.Kind == "team" {
-			m.mp.selected = name
-			m.mapOn = true
+			m.applyGraphView(true)
 			return m, nil
 		}
 		action = graphview.OpenSelected{}
-	case "next team":
-		return m.cycleTeamFilter()
-	case "manage teams":
-		return m.startTeamMenu()
 	case "refresh":
 		return m.startGraph()
 	}
@@ -591,7 +530,7 @@ func (m Model) graphView(w, h int) []string {
 		for _, line := range m.graphOwnerLines(w) {
 			out = append(out, sDim.Render(clip("  "+line, w)))
 		}
-		out = append(out, sDim.Render(graphHintLine(m.teamFilterName(), w)))
+		out = append(out, sDim.Render(graphHintLine(w)))
 	}
 
 	return out
@@ -680,14 +619,10 @@ func (m Model) graphTalkCmd() tea.Cmd {
 
 // graphHintLine drops whole table hints, starting with the least important.
 // Focus, dormant and back stay visible before less-used navigation.
-func graphHintLine(team string, w int) string {
-	if ansi.StringWidth(team) > 24 {
-		team = ansi.Truncate(team, 24, "…")
-	}
-	teamHint := hint{key: "t", label: "team: " + team, prio: 1}
+func graphHintLine(w int) string {
 	direction := bindingPairHint(contextGraph, "select left", "select right")
 	direction.label, direction.prio = "select", 2
-	hs := []hint{{key: "f", label: "focus/zoom", prio: 0}, {key: "d", label: "dormant", prio: 0}, {key: "esc", label: "back", prio: 0}, {key: "x/X", label: "remove", prio: 1}, teamHint, direction, {key: "?", label: "help", prio: -1}}
+	hs := []hint{{key: "f", label: "focus/zoom", prio: 0}, {key: "d", label: "dormant", prio: 0}, {key: "esc", label: "back", prio: 0}, {key: "x/X", label: "remove", prio: 1}, direction, {key: "?", label: "help", prio: -1}}
 
 	text := func() string {
 		parts := make([]string, 0, len(hs))

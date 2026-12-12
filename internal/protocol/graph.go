@@ -17,25 +17,13 @@ type CharterSource struct {
 }
 type CharterSources map[string][]CharterSource
 
-// PlaceHeldBack is one thing the owner holds back, and the level that set it
-// ("team" or "repo"). The always held back list is not stored here.
-type PlaceHeldBack struct {
-	Text string `json:"text"`
-	From string `json:"from"`
-}
-
-// NodePlace is where one record sits in the authority tree (decision 0089):
-// its team and live lead, the team's mode, the repo lead it reports to and
-// what the owner holds back. The gateway builds it from the same Team and Repo
-// data as the turn text, so the card and the turn text agree.
+// NodePlace is where one record sits in the tree (decision 0205): its Repo and
+// the leads above it. The gateway builds it from the same data as the turn
+// text, so the card and the turn text agree.
 type NodePlace struct {
-	Team      string          `json:"team,omitempty"`
-	TeamLead  string          `json:"team_lead,omitempty"`
-	Mode      string          `json:"mode,omitempty"`
-	Repo      string          `json:"repo,omitempty"`
-	RepoLead  string          `json:"repo_lead,omitempty"`
-	ReportsTo string          `json:"reports_to,omitempty"`
-	HeldBack  []PlaceHeldBack `json:"held_back,omitempty"`
+	Repo      string `json:"repo,omitempty"`
+	RepoLead  string `json:"repo_lead,omitempty"`
+	ReportsTo string `json:"reports_to,omitempty"`
 }
 
 // Charter contains the fixed, independently versioned attributes of a node.
@@ -95,15 +83,6 @@ type Node struct {
 	Role       string    `json:"role,omitempty"`
 	// Bot is set on the agent node of a connected bot app (role "bot").
 	Bot *NodeBot `json:"bot,omitempty"`
-	// AuthorityMode (a team) and HeldBack (a team or a repo) are the owner's
-	// authority settings (decision 0089).
-	AuthorityMode string `json:"authority_mode,omitempty"`
-	HeldBack      string `json:"held_back,omitempty"`
-	// AsksTo (a team) says where its members' questions for the owner go:
-	// owner or lead (decision 0100).
-	AsksTo string `json:"asks_to,omitempty"`
-	// LeadMerges (a team) is the owner's lead_merges grant: on or off.
-	LeadMerges string `json:"lead_merges,omitempty"`
 	// Place is the record's position in the authority tree, built by the
 	// gateway from the same data as the turn text (decision 0089).
 	Place     *NodePlace `json:"place,omitempty"`
@@ -356,13 +335,11 @@ type EdgeChange struct {
 // repo-local work fields so older clients can edit an existing charter.
 func CharterAttributeAtLevel(level, attr string) bool {
 	if attr == "rules" || attr == "refuses" || attr == "work_mode" {
-		return level == "global" || level == "team" || level == "repo" || level == "agent"
+		return level == "global" || level == "repo" || level == "agent"
 	}
 	switch level {
 	case "repo":
 		return attr == "purpose" || attr == "maturity" || attr == "maturity_note"
-	case "team":
-		return attr == "purpose" || attr == "escalate" || attr == "asks_to" || attr == "lead_merges"
 	case "agent":
 		return attr == "accepts" || attr == "escalate" || attr == "feature_requests"
 	}

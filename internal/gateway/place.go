@@ -121,11 +121,6 @@ func (s *Store) placeText(session string) (string, error) {
 		name := sessionLabel(s.db, lead)
 		lines = append(lines, "Your lead: "+name+". Owner questions go to "+name+".")
 	}
-	if held, err := repoHeldBack(s.db, repo); err != nil {
-		return "", err
-	} else if h := joinHeldBack(held); h != "" {
-		lines = append(lines, "Held back from your repo: "+protocol.NeutralizeMarkers(h)+".")
-	}
 	return placePrefix + strings.Join(lines, " "), nil
 }
 
@@ -194,7 +189,7 @@ func (s *Store) contextText(session string) (string, error) {
 }
 
 // withAgentCharter gives the session's node the charter its Agent resolves
-// to. The Agent's charter is the whole chain (global, team, repo, agent), so it
+// to. The Agent's charter is the whole chain (global, repo, agent), so it
 // holds the node's own values and the Agent's on top: the session reads one
 // charter line, not the node's and then the Agent's again.
 func withAgentCharter(g protocol.Graph, project string, agent protocol.Charter) protocol.Graph {

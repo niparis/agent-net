@@ -113,7 +113,6 @@ type Model struct {
 	hideWorkerThreads bool
 	messageSubtab     messageSubtab
 	threadProject     string
-	threadTeam        string
 	threadExpanded    map[string]bool
 
 	// What the daemon last told us. It stays on screen when a refresh fails.
@@ -261,14 +260,8 @@ type Model struct {
 	top map[string]*topEntry
 	// mapOn shows the read-only graph map instead of the session list, and mp
 	// is its data (map.go).
-	mapOn bool
-	mp    mapState
-	// teamFilter is the team ID the Graph shows, or "" for all. teamIndex and
-	// teamForm drive the Team list on the Graph tab (teams.go).
-	teamFilter  string
-	teamIndex   int
-	teamForm    teamForm
-	teamUndo    *teamUndoStep
+	mapOn       bool
+	mp          mapState
 	charterForm charterForm
 	// help shows the key overlay; expand gives the detail pane the room of
 	// the message feed.
@@ -1185,8 +1178,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.mode = modeNormal
 		m.say("Charter field saved.")
 		return m, m.mapCmd()
-	case teamWriteMsg:
-		return m.onTeamWrite(msg)
+	case leadSavedMsg:
+		return m.onLeadSaved(msg)
 	case actionMsg:
 		next, cmd := m.onAction(msg)
 		if msg.err == nil && msg.onboarding != "" {
@@ -1320,7 +1313,7 @@ func (m *Model) applyFetch(r fetchedMsg) {
 	m.snap, m.haveData, m.lastOK = r.snap, true, r.at
 	m.prunePendingStops()
 	if m.mp.loaded {
-		m.applyTeamView(false)
+		m.applyGraphView(false)
 	}
 	m.applyTimeZone()
 	m.updateSessionOrder(r.events)
@@ -1497,12 +1490,8 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.integrationsKey(k)
 	case modeLeadPicker:
 		return m.leadPickerKey(k)
-	case modeTeams:
-		return m.teamMenuKey(k)
 	case modeCharterForm:
 		return m.charterFormKey(k)
-	case modeTeamForm:
-		return m.teamFormKey(k)
 	case modeApps:
 		next, cmd := m.appsKey(k)
 		updated := next.(Model)
@@ -1824,10 +1813,6 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.tab == messagesTab {
 			return m.cycleThreadProject()
 		}
-	case "thread team":
-		if m.tab == messagesTab {
-			return m.cycleThreadTeam()
-		}
 	case "open thread link":
 		if m.tab == messagesTab {
 			return m.threadLinkJump()
@@ -1884,8 +1869,8 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.ensureSelection()
 			m.fixScroll()
 		}
-		if m.tab == messagesTab && (m.threadProject != "" || m.threadTeam != "") {
-			m.threadProject, m.threadTeam = "", ""
+		if m.tab == messagesTab && m.threadProject != "" {
+			m.threadProject = ""
 			if m.convLoaded {
 				m.rebuildConversations()
 			}

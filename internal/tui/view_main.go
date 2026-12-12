@@ -193,15 +193,9 @@ func (m Model) renderView() string {
 		case m.mode == modeLeadPicker:
 			out = append(out, m.titleLine(w))
 			out = append(out, m.leadPickerView(w, contentHeight-1)...)
-		case m.mode == modeTeams:
-			out = append(out, m.titleLine(w))
-			out = append(out, m.teamsView(w, contentHeight-1)...)
 		case m.mode == modeCharterForm:
 			out = append(out, m.titleLine(w))
 			out = append(out, m.charterFormView(w, contentHeight-1)...)
-		case m.mode == modeTeamForm:
-			out = append(out, m.titleLine(w))
-			out = append(out, m.teamFormView(w, contentHeight-1)...)
 		case m.mapOn:
 			out = append(out, m.titleLine(w))
 			out = append(out, m.mapView(w, contentHeight-1)...)
@@ -2025,12 +2019,11 @@ func (m Model) messageLegend() string {
 // search key.
 func (m Model) messageFilterLine() string {
 	project := firstNonEmpty(m.threadProject, "all")
-	team := firstNonEmpty(m.threadTeam, "all")
 	search := " / search"
 	if m.uiFilter != "" || m.filter != "" {
 		search = " / " + firstNonEmpty(m.uiFilter, m.filter)
 	}
-	return "p: " + project + " · t: " + team + search
+	return "p: " + project + search
 }
 
 // messageFooter is the list's last line: the row count and, in the System

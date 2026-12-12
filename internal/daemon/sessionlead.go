@@ -8,14 +8,14 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// teamLeadCall serves MethodTeamLead. A session asks for the lead of its own
-// team, so the Claude Code hint hook can send a denied step there. It is a
+// sessionLeadCall serves MethodSessionLead. A session asks for its own lead,
+// so the Claude Code hint hook can send a denied step there. It is a
 // read: it changes nothing. A plugin or MCP client is bound to its session; the
 // command line names the harness and native ID of the session it runs for.
-func (lc *localConn) teamLeadCall(ctx context.Context, client string, ls *localSession, raw json.RawMessage) (any, error) {
-	var p protocol.TeamLeadRequest
+func (lc *localConn) sessionLeadCall(ctx context.Context, client string, ls *localSession, raw json.RawMessage) (any, error) {
+	var p protocol.SessionLeadRequest
 	if json.Unmarshal(raw, &p) != nil {
-		return nil, errors.New("bad team_lead params")
+		return nil, errors.New("bad session_lead params")
 	}
 	d := lc.d
 	if client == "cli" {
@@ -23,20 +23,20 @@ func (lc *localConn) teamLeadCall(ctx context.Context, client string, ls *localS
 		ls = d.sessions[key(p.Harness, p.NativeID)]
 		d.mu.Unlock()
 		if ls == nil || p.NativeID == "" {
-			return protocol.TeamLeadResult{}, nil // not a session of this daemon: silent
+			return protocol.SessionLeadResult{}, nil // not a session of this daemon: silent
 		}
 	} else if ls == nil {
 		return nil, errors.New("this method needs a bound session")
 	}
 	sid := d.currentSessionID(ls)
 	if sid == "" {
-		return protocol.TeamLeadResult{}, nil
+		return protocol.SessionLeadResult{}, nil
 	}
-	data, err := d.call(ctx, "query.team_lead", protocol.QueryTeamLead{SessionID: sid})
+	data, err := d.call(ctx, "query.session_lead", protocol.QuerySessionLead{SessionID: sid})
 	if err != nil {
-		return protocol.TeamLeadResult{}, err
+		return protocol.SessionLeadResult{}, err
 	}
-	var res protocol.TeamLeadResult
+	var res protocol.SessionLeadResult
 	err = json.Unmarshal(data, &res)
 	return res, err
 }

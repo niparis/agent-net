@@ -11,7 +11,7 @@ import (
 
 func TestMaxSessionStartReservationAndSuggestion(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestMaxSessionStartReservationAndSuggestion(t *testing.T) {
 
 func TestMaxConcurrentSessionStarts(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestMaxAgentsSettingIsRepoOnly(t *testing.T) {
 	if !ok || len(def.Levels) != 1 || def.Levels[0] != "repo" {
 		t.Fatalf("setting levels: %+v", def.Levels)
 	}
-	s := teamStore(t)
+	s := typedStore(t)
 	if _, err := s.WriteSettings([]SettingsChange{{Key: "max_agents", Level: "network", Scope: "network", Value: json.RawMessage(`3`)}}, "owner", "invalid"); err == nil {
 		t.Fatal("network maximum accepted")
 	}
@@ -102,7 +102,7 @@ func TestMaxAgentsSettingIsRepoOnly(t *testing.T) {
 
 func TestMaxReservationTracksRegisteredSession(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func TestMaxCountExcludesWorkerMergerAndCTO(t *testing.T) {
 
 func TestLeadSessionReadExposesCapacity(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	_, err := s.WriteSettings([]SettingsChange{{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`3`)}}, "owner", "limit")
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestLeadSessionReadExposesCapacity(t *testing.T) {
 
 func TestMaxUnboundReservationConsumedByNewSession(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='demo'`).Scan(&node); err != nil {
 		t.Fatal(err)

@@ -30,7 +30,7 @@ var requestParams = []any{
 	QueryProjects{},
 	QueryMessage{},
 	QueryConversations{},
-	QueryTeamLead{},
+	QuerySessionLead{},
 	MCPCall{},
 	MCPSync{},
 	OwnerSendRequest{},

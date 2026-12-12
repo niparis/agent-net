@@ -2,8 +2,8 @@ package ctoskill
 
 import "strings"
 
-// Setup tiers say how much a setting matters when the owner sets up a repo,
-// session or team.
+// Setup tiers say how much a setting matters when the owner sets up a repo
+// or session.
 const (
 	// TierOwner is decided with the owner: a wrong value changes who does what.
 	TierOwner = 1

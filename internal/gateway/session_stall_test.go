@@ -32,7 +32,7 @@ func TestSessionStallPendingAndWorkers(t *testing.T) {
 }
 
 // A stall marks the session, logs session.stalled, and sends one idempotent
-// notice to the session's repo/team lead if online, else to the chief of staff
+// notice to the session's repo lead if online, else to the chief of staff
 // (decision 0196).
 func TestSessionStallNotifiesLeadOrChiefOnce(t *testing.T) {
 	t.Parallel()

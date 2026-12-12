@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"database/sql"
-	"strings"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -51,7 +50,7 @@ func (s *Store) setLevelCharter(q protocol.CharterSetRequest, actor string, vali
 	if level == "agent" {
 		return s.SetRefCharter(protocol.GraphRef{Kind: "agent", ID: scope}, q.Attr, q.Value, actor, validate)
 	}
-	if level != "global" && level != "team" {
+	if level != "global" {
 		return reject("invalid charter level")
 	}
 	// Work mode is advice: the CTO sets it without a proposal.
@@ -62,32 +61,6 @@ func (s *Store) setLevelCharter(q protocol.CharterSetRequest, actor string, vali
 	if !actorAllowed(actor, kind) {
 		return reject("only the owner or CTO may change inherited charters")
 	}
-	// asks_to is a Team setting with its own column, not a charter text. The
-	// CTO sets it here like the Team purpose; an empty value means the default.
-	if level == "team" && q.Attr == "asks_to" {
-		value := strings.TrimSpace(q.Value)
-		if value == "" {
-			value = protocol.AsksToOwner
-		}
-		tw := protocol.TeamWrite{Action: "asks_to", ID: scope, AsksTo: value}
-		if validate {
-			return s.ValidateTeam(tw, actor)
-		}
-		return s.WriteTeam(tw, actor)
-	}
-	// lead_merges is the owner's grant that the team lead merges its members'
-	// work. Like asks_to it is a Team column; an empty value means off.
-	if level == "team" && q.Attr == "lead_merges" {
-		value := strings.TrimSpace(q.Value)
-		if value == "" {
-			value = protocol.LeadMergesOff
-		}
-		tw := protocol.TeamWrite{Action: "lead_merges", ID: scope, LeadMerges: value}
-		if validate {
-			return s.ValidateTeam(tw, actor)
-		}
-		return s.WriteTeam(tw, actor)
-	}
 	value, err := protocol.CleanCharterValue(q.Attr, q.Value)
 	if err != nil {
 		return reject("%v", err)
@@ -95,31 +68,12 @@ func (s *Store) setLevelCharter(q protocol.CharterSetRequest, actor string, vali
 	if q.Attr != "purpose" && q.Attr != "refuses" && q.Attr != "rules" && q.Attr != "escalate" && q.Attr != protocol.AttrWorkMode {
 		return reject("attribute is not allowed at %s level", level)
 	}
-	if level == "global" {
-		scope = ""
-	}
-	// Purpose stays in the existing Team column, so old tools and undo keep working.
-	if level == "team" && q.Attr == "purpose" {
-		tw := protocol.TeamWrite{Action: "purpose", ID: scope, Purpose: value}
-		if validate {
-			return s.ValidateTeam(tw, actor)
-		}
-		return s.WriteTeam(tw, actor)
-	}
+	scope = ""
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if level == "team" {
-		var live bool
-		if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM teams WHERE id=? AND active=1)`, scope).Scan(&live); err != nil {
-			return err
-		}
-		if !live {
-			return reject("unknown active team")
-		}
-	}
 	var old string
 	err = tx.QueryRow(`SELECT value FROM charter_values WHERE level=? AND scope=? AND attr=?`, level, scope, q.Attr).Scan(&old)
 	if err != nil && err != sql.ErrNoRows {
@@ -146,11 +100,10 @@ func (s *Store) setLevelCharter(q protocol.CharterSetRequest, actor string, vali
 	return tx.Commit()
 }
 
-// EffectiveCharter resolves global -> Team -> Repo -> Agent. An Agent may
-// work in multiple Repos; the caller supplies its current Repo explicitly.
-// With no Repo context, only the Agent's direct Team applies.
-func (s *Store) EffectiveCharter(repo, agent, team string) (protocol.Charter, error) {
-	return s.newCharterResolver().resolve(repo, agent, team)
+// EffectiveCharter resolves global -> Repo -> Agent. An Agent may work in
+// multiple Repos; the caller supplies its current Repo explicitly.
+func (s *Store) EffectiveCharter(repo, agent string) (protocol.Charter, error) {
+	return s.newCharterResolver().resolve(repo, agent)
 }
 
 func (s *Store) applyEffectiveCharters(g *protocol.Graph) error {
@@ -159,7 +112,7 @@ func (s *Store) applyEffectiveCharters(g *protocol.Graph) error {
 		if n.Active != nil && !*n.Active {
 			continue
 		}
-		repo, agent, team := "", "", ""
+		repo, agent := "", ""
 		if n.Ref != nil {
 			switch n.Ref.Kind {
 			case "repo":
@@ -170,8 +123,6 @@ func (s *Store) applyEffectiveCharters(g *protocol.Graph) error {
 				if err := s.db.QueryRow(`SELECT CASE WHEN count(*)=1 THEN min(id) ELSE '' END FROM repos WHERE lead_agent_id=? AND archived=0`, agent).Scan(&repo); err != nil {
 					return err
 				}
-			case "team":
-				team = n.Ref.ID
 			default:
 				continue
 			}
@@ -180,7 +131,7 @@ func (s *Store) applyEffectiveCharters(g *protocol.Graph) error {
 		} else {
 			repo = n.Name
 		}
-		c, err := s.EffectiveCharter(repo, agent, team)
+		c, err := s.EffectiveCharter(repo, agent)
 		if err != nil {
 			return err
 		}

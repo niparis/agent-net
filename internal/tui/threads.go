@@ -323,51 +323,15 @@ func (m Model) sessionProject(id string) string {
 	return ""
 }
 
-// sessionTeam is the team a session belongs to, from the graph edges the
-// snapshot already holds.
-func (m Model) sessionTeam(id string) string {
-	a, ok := m.agentByID(id)
-	if !ok {
-		return ""
-	}
-	for _, e := range m.snap.Edges {
-		if e.Kind != "member_of" || e.ToRef == nil || e.ToRef.Kind != "team" {
-			continue
-		}
-		if e.FromRef == nil {
-			continue
-		}
-		if e.FromRef.Kind == "agent" && (e.FromRef.ID == a.AgentID || e.FromRef.ID == a.SessionID || e.FromRef.ID == a.Profile.Name) {
-			return e.ToRef.ID
-		}
-		if e.FromRef.Kind == "repo" && e.FromRef.ID == firstNonEmpty(a.Repo.Project, a.Profile.Project) {
-			return e.ToRef.ID
-		}
-	}
-	return ""
-}
-
-// threadMatchesProject and threadMatchesTeam apply the two filters. A thread
-// matches when either party does; an ended session with no project or team
-// stays out of a named filter and in the all view.
+// threadMatchesProject applies the project filter. A thread matches when either
+// party does; an ended session with no project stays out of a named filter and
+// in the all view.
 func (m Model) threadMatchesProject(c messageConversation) bool {
 	if m.threadProject == "" {
 		return true
 	}
 	for _, id := range []string{c.from, c.to} {
 		if m.sessionProject(id) == m.threadProject {
-			return true
-		}
-	}
-	return false
-}
-
-func (m Model) threadMatchesTeam(c messageConversation) bool {
-	if m.threadTeam == "" {
-		return true
-	}
-	for _, id := range []string{c.from, c.to} {
-		if m.sessionTeam(id) == m.threadTeam {
 			return true
 		}
 	}
@@ -395,8 +359,8 @@ func (m Model) threadMatchesText(c messageConversation) bool {
 	return strings.Contains(strings.ToLower(b.String()), needle)
 }
 
-// visibleConversations applies the active sub-tab, the project and team
-// filters, the text search, and the sort. Grouping runs on rows the screen
+// visibleConversations applies the active sub-tab, the project
+// filter, the text search, and the sort. Grouping runs on rows the screen
 // already holds: no gateway call is made here.
 func (m Model) visibleConversations(rows []messageConversation) []messageConversation {
 	out := make([]messageConversation, 0, len(rows))
@@ -404,7 +368,7 @@ func (m Model) visibleConversations(rows []messageConversation) []messageConvers
 		if m.threadTab(r) != m.messageSubtab {
 			continue
 		}
-		if !m.threadMatchesProject(r) || !m.threadMatchesTeam(r) || !m.threadMatchesText(r) {
+		if !m.threadMatchesProject(r) || !m.threadMatchesText(r) {
 			continue
 		}
 		out = append(out, r)

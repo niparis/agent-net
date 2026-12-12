@@ -62,7 +62,7 @@ func effective(t *testing.T, s *Store, level, scope string) []protocol.Effective
 	return nodes[0].Skills
 }
 
-func TestSkillListsInheritGlobalTeamRepoAgent(t *testing.T) {
+func TestSkillListsInheritGlobalRepoAgent(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	seedArchiveSkill(t, s, "alpha", 1, 10, "Alpha skill.", "a")

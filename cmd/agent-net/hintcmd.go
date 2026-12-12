@@ -150,7 +150,7 @@ func shellCommandWord(raw string) (word string, ended bool) {
 
 // leadHintLine is the context for a blocked step of a member session: the
 // step belongs to its lead (decision 0205).
-func leadHintLine(res protocol.TeamLeadResult, command string) string {
+func leadHintLine(res protocol.SessionLeadResult, command string) string {
 	return fmt.Sprintf("agent-net: merges and other blocked steps belong to your lead %s (%s). If this session cannot run it, hand the change over (the PR link and your review) with agent_message_send to your lead, not to the owner.", res.Lead, res.LeadSession)
 }
 
@@ -179,7 +179,7 @@ func writeHookContext(stdout io.Writer, event, text string) {
 // problem it prints nothing and exits 0, so it can not disturb the session.
 func runHint(ctx context.Context, stdin io.Reader, stdout io.Writer,
 	ask func(ctx context.Context, req protocol.HintRequest) (protocol.HintResult, error),
-	lead func(ctx context.Context, req protocol.TeamLeadRequest) (protocol.TeamLeadResult, error)) {
+	lead func(ctx context.Context, req protocol.SessionLeadRequest) (protocol.SessionLeadResult, error)) {
 	raw, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
 	if err != nil {
 		return
@@ -194,7 +194,7 @@ func runHint(ctx context.Context, stdin io.Reader, stdout io.Writer,
 		}
 		ctx, cancel := context.WithTimeout(ctx, hintBudget)
 		defer cancel()
-		res, err := lead(ctx, protocol.TeamLeadRequest{Harness: "claude", NativeID: in.SessionID})
+		res, err := lead(ctx, protocol.SessionLeadRequest{Harness: "claude", NativeID: in.SessionID})
 		if err == nil && res.Lead != "" && res.LeadSession != "" {
 			if line := leadHintLine(res, in.ToolInput.Command); line != "" {
 				writeHookContext(stdout, in.EventName, line)
@@ -246,14 +246,14 @@ func cmdHint(ctx context.Context, _ []string) error {
 		}
 		err = json.Unmarshal(raw, &res)
 		return res, err
-	}, func(ctx context.Context, req protocol.TeamLeadRequest) (protocol.TeamLeadResult, error) {
-		var res protocol.TeamLeadResult
+	}, func(ctx context.Context, req protocol.SessionLeadRequest) (protocol.SessionLeadResult, error) {
+		var res protocol.SessionLeadResult
 		cl, err := dialCLI(ctx)
 		if err != nil {
 			return res, err
 		}
 		defer cl.Close()
-		raw, err := cl.Call(ctx, protocol.MethodTeamLead, req)
+		raw, err := cl.Call(ctx, protocol.MethodSessionLead, req)
 		if err != nil {
 			return res, err
 		}

@@ -8,21 +8,16 @@ package tui
 const (
 	panelMachines        = "Machines"
 	panelSelectedSession = "Selected session"
-	panelGraphAllTeams   = "Graph · all teams"
-	panelGraphTeam       = "Graph · team " // followed by the team's name
 	panelLegend          = "Legend"
 	panelPlace           = "PLACE"
 	panelCharter         = "Charter"
 	panelProjectRules    = "Project rules"
 	panelLoop            = "Loop"
 	panelRules           = "Rules"
-	panelMembers         = "Members"
-	panelTeamRules       = "Team rules"
 	panelLocations       = "Locations"
 	panelLiveSessions    = "Live sessions"
 	panelEdges           = "Edges"
 	panelLastChanges     = "Last changes"
-	panelTeams           = "Teams"
 	panelSubscriptions   = "Subscriptions"
 	panelFriction        = "Friction"
 	panelWorkers         = "Workers"
@@ -62,20 +57,16 @@ var panelTable = []panelSpec{
 	{tab: sessionsTab, title: panelMachines},
 	{tab: sessionsTab, title: panelSelectedSession, note: "in the expanded view"},
 
-	{tab: graphTab, title: panelGraphAllTeams, note: "or " + panelGraphTeam + "NAME when one team is shown"},
 	{tab: graphTab, title: panelLegend},
 	{tab: graphTab, view: contextCard, title: panelPlace},
 	{tab: graphTab, view: contextCard, title: panelCharter},
 	{tab: graphTab, view: contextCard, title: panelProjectRules},
 	{tab: graphTab, view: contextCard, title: panelLoop},
 	{tab: graphTab, view: contextCard, title: panelRules},
-	{tab: graphTab, view: contextCard, title: panelMembers},
-	{tab: graphTab, view: contextCard, title: panelTeamRules},
 	{tab: graphTab, view: contextCard, title: panelLocations},
 	{tab: graphTab, view: contextCard, title: panelLiveSessions},
 	{tab: graphTab, view: contextCard, title: panelEdges},
 	{tab: graphTab, view: contextCard, title: panelLastChanges},
-	{tab: graphTab, view: contextTeams, title: panelTeams},
 
 	{tab: quotasTab, title: panelSubscriptions},
 	{tab: quotasTab, title: panelFriction},

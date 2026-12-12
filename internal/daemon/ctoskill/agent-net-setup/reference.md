@@ -42,27 +42,11 @@ A stored value may carry an explanation after ` - ` when it is read. `charter_se
 | workers.auto_continue_max | 2 | Maximum automatic continues after early worker stops. |
 | sessions.compaction_threshold_percent | 80 | Compact a persistent non-worker session when its context fill reaches this percent. Claude, OpenCode (including the CTO), Codex and pi support compaction. A harness with no compaction command is reported on its session row. |
 
-## Team
-
-A team groups repos and agents that share a purpose or rules. It is a label: it leads nobody and routes nothing (decision 0205). Create it with `team_create` and add members with `team_member_add`. `team_charter` sets purpose, refuses, escalate, rules, asks_to, work_mode, lead_merges, mode and held_back; `team_settings_set` sets asks_to, lead_merges and the team-level node settings.
-
-| setting | values | default | meaning |
-|---|---|---|---|
-| work_mode | on_request, workers_code | on_request | Who writes code. |
-| asks_to | owner, lead | owner | A label only; owner questions follow the tree (decision 0205). |
-| lead_merges | on, off | off | A label only; the repo lead and the merger merge (decision 0205). |
-| mode | absolute, charter_first, negotiate | charter_first | How an order from the lead binds a member. `absolute`: an order is carried out like the owner's instruction; the member's charter does not override it; `charter_first`: an order is carried out unless the member's charter refuses it; then it goes up one level; `negotiate`: the member may push back with a reason and a counter-proposal; the lead accepts, changes or overrules. |
-| held_back | free text | empty | What this team may not do. |
-
-`held_back` narrows authority; rules text never grants it. These never delegate: deleting data, spending money, and using or sharing secrets that can spend money.
-
-A team's charter fields are inherited by its members: a field of the same name on a repo or agent replaces the team's. Put a team-wide rule in `rules`, not in `purpose`, because a repo purpose replaces the team purpose.
-
 ## Leads and the tree
 
-The repo lead is the repo's owner agent unless `lead_set` names another. `lead_session` pins one session. A message from outside to a non-lead session is redirected to a live session of the lead agent; `repo:X` addresses the lead. A `team:X` address is refused: a team has no lead.
+The repo lead is the repo's owner agent unless `lead_set` names another. `lead_session` pins one session. A message from outside to a non-lead session is redirected to a live session of the lead agent; `repo:X` addresses the lead.
 
-The org tree is a three-level pyramid, computed from the Repo leads (decision 0205): the CTO and the chief of staff under `owner`, each Repo lead under the CTO, and every other session of a Repo under its lead. A worker sits under the session that started it. A session whose lead is the CTO, and the chief, may start a request with the CTO. Teams and `reports_to` edges are labels only. `started_by` says `agent-net` or `owner`.
+The org tree is a three-level pyramid, computed from the Repo leads (decision 0205): the CTO and the chief of staff under `owner`, each Repo lead under the CTO, and every other session of a Repo under its lead. A worker sits under the session that started it. A session whose lead is the CTO, and the chief, may start a request with the CTO. `reports_to` edges are labels only. `started_by` says `agent-net` or `owner`.
 
 ## Delegation and workers
 
@@ -104,7 +88,7 @@ Desktop notifications are one owner preference per machine: `notification_settin
 
 ## Skills
 
-`skill_archive` stores skill versions (add from a machine folder or a Git URL, list, read, remove, undo, intake, promote). `skills` actions: set, effective, undo. It stores inherited skill lists on global, team, repo and agent nodes, and a session gets the skills of its node in its own folder when it starts. The CTO sets skills when the owner asks. `mcp_change` covers shared MCP servers; every registered server is global.
+`skill_archive` stores skill versions (add from a machine folder or a Git URL, list, read, remove, undo, intake, promote). `skills` actions: set, effective, undo. It stores inherited skill lists on global, repo and agent nodes, and a session gets the skills of its node in its own folder when it starts. The CTO sets skills when the owner asks. `mcp_change` covers shared MCP servers; every registered server is global.
 
 ## Notes
 
@@ -137,7 +121,7 @@ A deploy step runs only when the deploy rule is not `brief`; with `brief` the ca
 
 ## Edges
 
-Stored kinds for `edge_set`: depends, deploys, accepts, reviews, tests, tests_after_merge, approves, approves_deploy, merges, releases, delivery_deploys, verifies, reports_to. A `depends` edge goes from consumer to provider, and `*` is allowed as the consumer. A `deploys` edge goes from deployer to app. The delivery kinds go from the step owner node to the repo. `reports_to` is refused: the org tree follows Repo leads (decision 0205). `member_of` is team membership, a label only, and is not set with `edge_set`.
+Stored kinds for `edge_set`: depends, deploys, accepts, reviews, tests, tests_after_merge, approves, approves_deploy, merges, releases, delivery_deploys, verifies, reports_to. A `depends` edge goes from consumer to provider, and `*` is allowed as the consumer. A `deploys` edge goes from deployer to app. The delivery kinds go from the step owner node to the repo. `reports_to` is refused: the org tree follows Repo leads (decision 0205).
 
 Rules: normal delivers with ordinary peer guidance; auto delivers with peer trust; ask holds for the owner; never refuses.
 
@@ -145,7 +129,7 @@ Rules: normal delivers with ordinary peer guidance; auto delivers with peer trus
 
 A scope is authority the owner delegates to a role node. `scope_set` takes an agent in `node`, a kind, an over target and an optional note (`value` through `graph_change`). Since decision 0166 a session whose role holds the scope may do that action without asking the owner. A scope never covers deleting data, spending money or using secrets.
 
-Kinds: asks, admin, merge, release, deploy, review, permissions. Over: `all`, `team:X`, `repo:X`, `agent:X`.
+Kinds: asks, admin, merge, release, deploy, review, permissions. Over: `all`, `repo:X`, `agent:X`.
 
 ### review - review and accept changes
 
@@ -179,15 +163,15 @@ The answer from the scope check is allow or no decision, never block: a call out
 
 | field | levels | size and meaning |
 |---|---|---|
-| purpose | repo, team | one sentence, up to 160 characters. What the project is. |
+| purpose | repo | one sentence, up to 160 characters. What the project is. |
 | maturity | repo | one line. Repo enum: experimental, early, growing, mature or critical. |
 | accepts | agent | at most 6 items, short phrases separated by semicolons or newlines. What work this project's agent takes on when other agents ask. |
-| refuses | global, repo, team, agent | at most 6 items, short phrases separated by semicolons or newlines. What work the agent declines and where to redirect it. |
+| refuses | global, repo, agent | at most 6 items, short phrases separated by semicolons or newlines. What work the agent declines and where to redirect it. |
 | feature_requests | agent | names and pointers. How an agent should raise an idea for new work. |
-| escalate | team, agent | at most 6 items, short phrases separated by semicolons or newlines. What the agent must bring to the owner or its architect. |
+| escalate | agent | at most 6 items, short phrases separated by semicolons or newlines. What the agent must bring to the owner or its architect. |
 | maturity_note | repo | one line. Optional one-line explanation of repo maturity. |
-| rules | global, repo, team, agent | short free text. Taste and house rules, at any level. The code never interprets them. |
-| work_mode | global, repo, team, agent | one value. Who writes code: workers_code (the session designs and reviews, agent-net workers write all code, no owner ask per task) or on_request (the default: hand a task to a worker only when the owner asks). |
+| rules | global, repo, agent | short free text. Taste and house rules, at any level. The code never interprets them. |
+| work_mode | global, repo, agent | one value. Who writes code: workers_code (the session designs and reviews, agent-net workers write all code, no owner ask per task) or on_request (the default: hand a task to a worker only when the owner asks). |
 
 A value holds at most 2048 bytes. Budget about 1200 characters for the whole charter because the project's agent reads it every turn. Neighbours see only the first 40 characters of `accepts` and `refuses`, so put the main item first. `purpose` is one sentence up to 160 characters. `accepts`, `refuses` and `escalate` hold at most 6 items. A value that looks like an IP address, a token or an absolute path gets a warning; never put secrets in a charter. Put detail in the project's AGENTS.md.
 
@@ -197,7 +181,7 @@ A value holds at most 2048 bytes. Budget about 1200 characters for the whole cha
 - `cto_op` method `delivery_owner_answer` completes an @owner delivery step or an owner merge approval on the owner's words. `loop_resume` restarts a paused loop by its node id on his words. `sign_in_open` opens an allowlisted CLI login on a named machine on his words.
 - `session_change` action `trust` for a folder, and `mcp_servers` to approve or disable a folder's `.mcp.json` servers. Shared MCP servers use `mcp_change`.
 - `bar_edit` adds, edits or removes a project's bar rules; one rule is one line of at most 400 characters.
-- `agent_owner_judgment_record` stores a standing rule: text, area (`network`, `repo:X` or `team:X`) and action. Both must match for the rule to apply.
+- `agent_owner_judgment_record` stores a standing rule: text, area (`network` or `repo:X`) and action. Both must match for the rule to apply.
 - Role models are settings: `cto.models`, `chief.model` and `merger.models`. Each is an ordered list of candidates, one per line as harness, provider, model and effort; the first one that can run now is used.
 - Owner sessions use harness `claude` by default; `opencode`, `codex`, `pi` and `agy` are also supported. An empty model leaves the choice to the harness, and agent-net sets no default owner-session model.
 - Placement: `projects_layout` scans the owner's home folder for git repos and worktrees, within a bounded depth and count, and caches the result. `cto_placement_memory` saves the owner's placement answers.
@@ -208,7 +192,7 @@ Compaction applies to persistent sessions, not workers. The threshold is a perce
 
 | key | levels | default | meaning |
 |---|---|---|---|
-| `sessions.compaction_threshold_percent` | network, team, repo, agent | 80 | Compact a persistent non-worker session when its context fill reaches this percent. Claude, OpenCode (including the CTO), Codex and pi support compaction. A harness with no compaction command is reported on its session row. |
+| `sessions.compaction_threshold_percent` | network, repo, agent | 80 | Compact a persistent non-worker session when its context fill reaches this percent. Claude, OpenCode (including the CTO), Codex and pi support compaction. A harness with no compaction command is reported on its session row. |
 | `sessions.idle_compaction` | network | true | Enable the idle trigger for persistent sessions. It is separate from the fill trigger. |
 | `sessions.idle_compaction_min_tokens` | network | 200000 | Skip the idle trigger for a session smaller than this many context tokens. It does not affect the fill trigger or the CTO. |
 | `sessions.cache_window_seconds` | network | {anthropic: 3600, default: 300} | Prompt cache lifetime per provider in seconds, as a JSON object such as {"anthropic":3600}; the idle trigger fires one tenth of the window before the cache expires. Defaults are anthropic 3600 for Claude Code and 300 for every other provider. |
@@ -356,9 +340,9 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | key | levels | default | values or range | tier | description |
 |---|---|---|---|---|---|
 | `messages.inbox_limit` | network, repo, agent | 5 | min 0, max 100 | 3 | How many undelivered messages may wait at the gateway for one session; zero means no limit. Owner and CTO-as-owner messages skip it. |
-| `messages.owed_reply_nudge_after` | network, team, repo | 15m | min 0s | 3 | How long an idle recipient may owe an open request or order before receiving an automatic reminder nudge. |
-| `messages.owed_reply_ask_after` | network, team, repo | 10m | min 0s | 3 | How long after the reminder nudge an unanswered request or order waits before raising an ask to the chief of staff. |
-| `messages.owed_reply_progress_grace` | network, team, repo | 2h | min 0s | 3 | How long a progress reply without follow_up_at holds off the owed-reply reminder and ask for its request, counted from that reply. Zero turns the hold off. A progress reply with follow_up_at holds until that time instead. |
+| `messages.owed_reply_nudge_after` | network, repo | 15m | min 0s | 3 | How long an idle recipient may owe an open request or order before receiving an automatic reminder nudge. |
+| `messages.owed_reply_ask_after` | network, repo | 10m | min 0s | 3 | How long after the reminder nudge an unanswered request or order waits before raising an ask to the chief of staff. |
+| `messages.owed_reply_progress_grace` | network, repo | 2h | min 0s | 3 | How long a progress reply without follow_up_at holds off the owed-reply reminder and ask for its request, counted from that reply. Zero turns the hold off. A progress reply with follow_up_at holds until that time instead. |
 
 ### `picker.*`
 
@@ -377,7 +361,7 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 
 | key | levels | default | values or range | tier | description |
 |---|---|---|---|---|---|
-| `sessions.compaction_threshold_percent` | network, team, repo, agent | 80 | min 1, max 100 | 3 | Compact a persistent non-worker session when its context fill reaches this percent. Claude, OpenCode (including the CTO), Codex and pi support compaction. A harness with no compaction command is reported on its session row. |
+| `sessions.compaction_threshold_percent` | network, repo, agent | 80 | min 1, max 100 | 3 | Compact a persistent non-worker session when its context fill reaches this percent. Claude, OpenCode (including the CTO), Codex and pi support compaction. A harness with no compaction command is reported on its session row. |
 | `sessions.cache_window_seconds` | network | {anthropic: 3600, default: 300} | - | 3 | Prompt cache lifetime per provider in seconds, as a JSON object such as {"anthropic":3600}; the idle trigger fires one tenth of the window before the cache expires. Defaults are anthropic 3600 for Claude Code and 300 for every other provider. |
 | `sessions.idle_compaction` | network | true | - | 3 | Enable the idle trigger for persistent sessions. It is separate from the fill trigger. |
 | `sessions.idle_compaction_min_tokens` | network | 200000 | - | 3 | Skip the idle trigger for a session smaller than this many context tokens. It does not affect the fill trigger or the CTO. |

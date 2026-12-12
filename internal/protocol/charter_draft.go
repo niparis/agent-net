@@ -26,8 +26,7 @@ func CharterDraftAllowed(level, attr string) bool {
 }
 
 // CharterDraftRequest is agent_charter_draft: one proposed value. The scope is
-// never a parameter: it is the caller's own repo or agent. A team is a label
-// with no lead (decision 0205), so nobody drafts for one.
+// never a parameter: it is the caller's own repo or agent.
 type CharterDraftRequest struct {
 	Level string `json:"level"`
 	Attr  string `json:"attr"`

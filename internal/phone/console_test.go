@@ -114,7 +114,7 @@ func (f *consoleOperator) Call(ctx context.Context, method string, params any) (
 		return json.Marshal(protocol.UsageResult{Gateway: &protocol.UsageAnswer{Nodes: []protocol.UsageNode{{NodeID: "n_secretnode1", Hostname: "alpha-box", AgeSeconds: 3,
 			Usage: protocol.UsageReport{Machine: protocol.MachineUsage{Cores: 8, CPU: 34, MemUsed: 8 << 30, MemTotal: 16 << 30, Samples: 5}}}}}})
 	case protocol.OpGraphView:
-		return json.Marshal(protocol.GraphView{Nodes: []protocol.Node{{Ref: &protocol.GraphRef{Kind: "agent", ID: "a_busy"}, Name: "busy-agent", Place: &protocol.NodePlace{Team: "forge-team", TeamLead: "lead-agent"}}}})
+		return json.Marshal(protocol.GraphView{Nodes: []protocol.Node{{Ref: &protocol.GraphRef{Kind: "agent", ID: "a_busy"}, Name: "busy-agent"}}})
 	case protocol.OpConversations:
 		return json.Marshal(protocol.ConversationPage{Total: 6, Conversations: []protocol.ConversationView{
 			{ID: "c_1", From: "s_busy", To: "s_wait", FromName: "busy-agent", ToName: "waiting-agent", Count: 3, LastLine: "recent conversation line", At: now},
@@ -244,7 +244,7 @@ func TestSessionsGroupsByStateAndShowsDetail(t *testing.T) {
 	// Machines strip.
 	mustContain(t, "machines", body, "alpha-box", "v0.5.0", "34%", "8.0/16.0G", "beta-box", "offline")
 	// Detail of the selected session.
-	mustContain(t, "detail", body, "task of busy", "proj-busy", "codex", "gpt-6.1", "forge-team", "lead-agent", "Charter purpose of the busy agent.", "recent conversation line", "Open from the TUI")
+	mustContain(t, "detail", body, "task of busy", "proj-busy", "codex", "gpt-6.1", "Charter purpose of the busy agent.", "recent conversation line", "Open from the TUI")
 	mustNotContain(t, "detail", body, "unrelated line", "Open in herdr")
 	// No node IDs on the page.
 	mustNotContain(t, "ids", body, "n_secretnode")

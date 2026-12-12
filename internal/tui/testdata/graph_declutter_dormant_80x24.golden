@@ -1,24 +1,24 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 2 busy  14:05:00
-   Graph · all teams
-    owner   CTO idle   chief of staff · not set up
-  ╭─ forge ───────────────────────────╮  ╭─ platform ────────────────────────╮
-  │     ★ shop · charter 1st          │  │     ★ shop · charter 1st          │
-  │     3 projects · 3 sessions       │  │     5 projects · 5 sessions       │
-  │ (●) needs you                     │⠤3│  ●  1 busy                        │
-  │                                   │ ↗│                                   │
-  ╰───────────────────────────────────╯  ╰───────────────────────────────────╯
-                                        1 ⣀⣀⣀⡠⠤⠤⠔⠒⠊⠉⠉⠁
-  ╭─ unassigned ──────────────────────╮⠉⠉⠉
-  │     answers to owner              │
-  │     14 projects · 8 sessions      │
-  │  ○  idle                          │
-  │                                   │
-  ╰───────────────────────────────────╯
 
-   4 dormant · d to hide
+                              → all projects · auto
+                             ● support               ● tools
+              ○ tmp                     ○ standards
+                                                                   ● events
+
+    ● website             ⡠● checkout                 ● billing      mobile ●
+                        ⢀● gateway                   ● api
+                        ● docs                     (●) shop
+    ● metrics                                      ● accounts        review ○
+
+         ○ tmp.demo       ● desktop
+                                         ○ retired             ⢀⣀⡠● storage
+                                                              ● deploy
+                   ● search
+          agent-net-scratch-test ○               ● catalog
+   ○ 4 dormant · d to hide
   needs you: highlighted · busy: bright · offline: dim
-  selected: forge · team · 0 edges
+  selected: shop · repo · 2 edges
   accept, test, review, merge, release, verify: caller
 
-  f focus/zoom  d dormant  esc back  x/X remove  t team: all  ? help
+  f focus/zoom  d dormant  esc back  x/X remove  left/right select  ? help
 1-5 tabs  c CTO  ? help  q quit

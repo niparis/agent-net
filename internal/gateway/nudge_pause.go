@@ -10,14 +10,13 @@ import (
 
 const nudgePausedSQL = `SELECT EXISTS(SELECT 1 FROM nudge_pauses p JOIN sessions dst ON dst.id=?
  WHERE p.ended_at=0 AND p.kind=?
- AND (p.agent_id=dst.agent_id AND p.agent_id<>'' OR p.team_id<>'' AND (p.team_id=(SELECT a.team_id FROM agents a WHERE a.id=dst.agent_id) OR p.team_id=(SELECT r.team_id FROM repos r WHERE r.id=dst.repo_id)))
+ AND p.agent_id=dst.agent_id AND p.agent_id<>''
  AND (p.until_at=0 OR p.until_at>?)
  AND (p.provider_reset=0 OR EXISTS(SELECT 1 FROM sessions lim WHERE lim.limited_until>?
- AND (lim.agent_id IN (SELECT p.agent_id WHERE p.agent_id<>'' UNION SELECT id FROM agents WHERE team_id=p.team_id AND p.team_id<>'')
- OR lim.repo_id IN (SELECT id FROM repos WHERE team_id=p.team_id AND p.team_id<>'')) AND lim.limited_until>?)))`
+ AND lim.agent_id=p.agent_id AND p.agent_id<>'' AND lim.limited_until>?)))`
 
 // One indexed lookup per candidate, before its message or bookkeeping exists.
-// Scope follows agent identity and current team membership, across machines.
+// Scope follows agent identity, across machines.
 // Expiry predicates also apply between maintenance ticks.
 func (s *Store) nudgePaused(q askDB, kind, recipient string) (bool, error) {
 	var paused bool
@@ -34,9 +33,7 @@ func (s *Store) expireNudgePauses(q askDB) error {
  ended_by=CASE WHEN until_at>0 AND until_at<=? THEN CASE WHEN provider_reset=1 THEN 'provider_reset_cap' ELSE 'expired' END ELSE 'provider_reset' END
  WHERE ended_at=0 AND ((until_at>0 AND until_at<=?) OR (provider_reset=1 AND NOT EXISTS
  (SELECT 1 FROM sessions lim WHERE lim.limited_until>? AND
- (lim.agent_id IN (SELECT nudge_pauses.agent_id WHERE nudge_pauses.agent_id<>'' UNION
- SELECT id FROM agents WHERE team_id=nudge_pauses.team_id AND nudge_pauses.team_id<>'')
- OR lim.repo_id IN (SELECT id FROM repos WHERE team_id=nudge_pauses.team_id AND nudge_pauses.team_id<>'')) AND lim.limited_until>?)))`, now.UnixNano(), now.UnixNano(), now.UnixNano(), now.UnixNano(), now.Unix(), now.Unix())
+ lim.agent_id=nudge_pauses.agent_id AND nudge_pauses.agent_id<>'' AND lim.limited_until>?)))`, now.UnixNano(), now.UnixNano(), now.UnixNano(), now.UnixNano(), now.Unix(), now.Unix())
 	return err
 }
 func nudgeChief(q askDB, node, session string) error {
@@ -56,35 +53,27 @@ func nudgeChief(q askDB, node, session string) error {
 	}
 	return nil
 }
-func nudgeTarget(q askDB, a protocol.NudgePauseArgs) (team, agent string, err error) {
-	var rows *sql.Rows
-	if a.Team != "" {
-		rows, err = q.Query(`SELECT id FROM teams WHERE active=1 AND (id=? OR name=?)`, a.Team, a.Team)
-	} else {
-		rows, err = q.Query(`SELECT id FROM agents WHERE tombstone=0 AND (id=? OR display_name=?)`, a.Agent, a.Agent)
-	}
+func nudgeTarget(q askDB, a protocol.NudgePauseArgs) (string, error) {
+	rows, err := q.Query(`SELECT id FROM agents WHERE tombstone=0 AND (id=? OR display_name=?)`, a.Agent, a.Agent)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err = rows.Scan(&id); err != nil {
-			return "", "", err
+			return "", err
 		}
 		ids = append(ids, id)
 	}
 	if err = rows.Err(); err != nil {
-		return "", "", err
+		return "", err
 	}
 	if len(ids) != 1 {
-		return "", "", reject("target must resolve to exactly one active team or agent (found %d)", len(ids))
+		return "", reject("target must resolve to exactly one active agent (found %d)", len(ids))
 	}
-	if a.Team != "" {
-		return ids[0], "", nil
-	}
-	return "", ids[0], nil
+	return ids[0], nil
 }
 
 var nudgePrefixes = map[string]string{
@@ -114,12 +103,12 @@ func (s *Store) PauseNudge(node string, r protocol.NudgePauseRequest) (protocol.
 	if err = nudgeChief(tx, node, r.SessionID); err != nil {
 		return out, err
 	}
-	team, agent, err := nudgeTarget(tx, r.NudgePauseArgs)
+	agent, err := nudgeTarget(tx, r.NudgePauseArgs)
 	if err != nil {
 		return out, err
 	}
-	scope := `s.agent_id=? AND ?<>'' OR EXISTS(SELECT 1 FROM teams t WHERE t.id=? AND (t.id=(SELECT a.team_id FROM agents a WHERE a.id=s.agent_id) OR t.id=(SELECT rp.team_id FROM repos rp WHERE rp.id=s.repo_id)))`
-	rows, err := tx.Query(`SELECT s.id,COALESCE(NULLIF(s.name,''),s.id) FROM sessions s WHERE `+scope+` ORDER BY s.id`, agent, agent, team)
+	scope := `s.agent_id=?`
+	rows, err := tx.Query(`SELECT s.id,COALESCE(NULLIF(s.name,''),s.id) FROM sessions s WHERE `+scope+` ORDER BY s.id`, agent)
 	if err != nil {
 		return out, err
 	}
@@ -138,13 +127,13 @@ func (s *Store) PauseNudge(node string, r protocol.NudgePauseRequest) (protocol.
 		return out, err
 	}
 	match, args := nudgeMessageMatch(r.Kind)
-	params := []any{s.now().Add(-24 * time.Hour).UnixNano(), s.now().UnixNano(), agent, agent, team}
+	params := []any{s.now().Add(-24 * time.Hour).UnixNano(), s.now().UnixNano(), agent}
 	params = append(params, args...)
 	err = tx.QueryRow(`SELECT COUNT(*) FROM messages m JOIN sessions s ON s.id=m.recipient WHERE m.sender='agent-net' AND m.created_at>=? AND m.created_at<=? AND (`+scope+`) AND `+match, params...).Scan(&out.Messages24h)
 	if err != nil {
 		return out, err
 	}
-	fires, followed, err := s.nudgeUseful(r.Kind, agent, team, s.now().Add(-24*time.Hour))
+	fires, followed, err := s.nudgeUseful(r.Kind, agent, s.now().Add(-24*time.Hour))
 	if err != nil {
 		return out, err
 	}
@@ -168,14 +157,14 @@ func (s *Store) PauseNudge(node string, r protocol.NudgePauseRequest) (protocol.
 	}
 	out.ID = protocol.NewID("np")
 	receipt := protocol.NewID("nu")
-	_, err = tx.Exec(`INSERT INTO nudge_pauses(id,kind,team_id,agent_id,until_at,provider_reset,reason,created_at,created_by,receipt,undo_action) VALUES(?,?,?,?,?,?,?,?,?,?,'pause')`, out.ID, r.Kind, team, agent, until, boolInt(reset), r.Reason, s.now().UnixNano(), r.SessionID, receipt)
+	_, err = tx.Exec(`INSERT INTO nudge_pauses(id,kind,agent_id,until_at,provider_reset,reason,created_at,created_by,receipt,undo_action) VALUES(?,?,?,?,?,?,?,?,?,'pause')`, out.ID, r.Kind, agent, until, boolInt(reset), r.Reason, s.now().UnixNano(), r.SessionID, receipt)
 	if err != nil {
 		return out, err
 	}
-	p := protocol.NudgePause{ID: out.ID, Kind: r.Kind, Team: team, Agent: agent, Until: r.Until, Reason: r.Reason}
+	p := protocol.NudgePause{ID: out.ID, Kind: r.Kind, Agent: agent, Until: r.Until, Reason: r.Reason}
 	// A nudge already waiting in the delivery queue must not outlive a pause.
 	// Its old bookkeeping remains intact; resume never replays it.
-	cancelArgs := []any{agent, agent, team}
+	cancelArgs := []any{agent}
 	cancelArgs = append(cancelArgs, args...)
 	if _, err = tx.Exec(`UPDATE messages AS m SET state='expired' WHERE m.sender='agent-net'
  AND m.state IN ('stored','dispatched','failed','held') AND m.recipient IN (SELECT s.id FROM sessions s WHERE `+scope+`) AND `+match, cancelArgs...); err != nil {
@@ -188,9 +177,6 @@ func (s *Store) PauseNudge(node string, r protocol.NudgePauseRequest) (protocol.
 }
 func (s *Store) logNudge(_ *sql.Tx, p protocol.NudgePause, action, receipt string) error {
 	target := "agent " + p.Agent
-	if p.Team != "" {
-		target = "team " + p.Team
-	}
 	until := p.Until
 	if until == "" {
 		until = "no expiry"
@@ -203,7 +189,7 @@ func readNudge(q askDB, id string) (protocol.NudgePause, string, string, error) 
 	var until int64
 	var reset bool
 	var receipt, action string
-	err := q.QueryRow(`SELECT id,kind,team_id,agent_id,until_at,provider_reset,reason,created_at,ended_at,ended_by,receipt,undo_action FROM nudge_pauses WHERE id=?`, id).Scan(&p.ID, &p.Kind, &p.Team, &p.Agent, &until, &reset, &p.Reason, &p.CreatedAt, &p.EndedAt, &p.EndedBy, &receipt, &action)
+	err := q.QueryRow(`SELECT id,kind,agent_id,until_at,provider_reset,reason,created_at,ended_at,ended_by,receipt,undo_action FROM nudge_pauses WHERE id=?`, id).Scan(&p.ID, &p.Kind, &p.Agent, &until, &reset, &p.Reason, &p.CreatedAt, &p.EndedAt, &p.EndedBy, &receipt, &action)
 	if reset {
 		p.Until = "provider_reset"
 	} else if until != 0 {
@@ -348,7 +334,7 @@ func queuedNudgeKind(m protocol.Message) string {
 	return ""
 }
 
-// Re-check at delivery as membership or pauses may change after creation.
+// Re-check at delivery as pauses may change after creation.
 // Discard suppressed messages rather than retaining a backlog for resume.
 func (s *Store) allowNudgeDelivery(m protocol.Message) (bool, error) {
 	kind := queuedNudgeKind(m)

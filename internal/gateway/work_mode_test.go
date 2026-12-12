@@ -9,7 +9,7 @@ import (
 
 func workModeOf(t *testing.T, s *Store, repo, agent string) (string, string) {
 	t.Helper()
-	c, err := s.EffectiveCharter(repo, agent, "")
+	c, err := s.EffectiveCharter(repo, agent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,9 +24,7 @@ func workModeOf(t *testing.T, s *Store, repo, agent string) (string, string) {
 
 func TestWorkModeInheritsMostSpecificLevelWins(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "forge", Name: "Forge", Purpose: "Team purpose"})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "forge", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
+	s := typedStore(t)
 	if mode, _ := workModeOf(t, s, "demo", "demo"); mode != "" {
 		t.Fatalf("default is not empty: %q", mode)
 	}
@@ -39,10 +37,6 @@ func TestWorkModeInheritsMostSpecificLevelWins(t *testing.T) {
 	set("global", "", "on_request")
 	if mode, where := workModeOf(t, s, "demo", "demo"); mode != "on_request" || where != "global" {
 		t.Fatalf("global: %q %q", mode, where)
-	}
-	set("team", "forge", "workers_code")
-	if mode, where := workModeOf(t, s, "demo", "demo"); mode != "workers_code" || where != "team forge" {
-		t.Fatalf("team: %q %q", mode, where)
 	}
 	set("repo", "demo", "on_request")
 	if mode, where := workModeOf(t, s, "demo", "demo"); mode != "on_request" || where != "repo demo" {
@@ -60,7 +54,7 @@ func TestWorkModeInheritsMostSpecificLevelWins(t *testing.T) {
 
 func TestWorkModeRejectsBadValue(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "work_mode", Value: "always"}, "owner", false); err == nil {
 		t.Fatal("accepted a bad value")
 	}
@@ -71,8 +65,7 @@ func TestWorkModeRejectsBadValue(t *testing.T) {
 
 func TestWorkModeCTOSetsWithoutAProposal(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "forge", Name: "Forge", Purpose: "Team purpose"})
+	s := typedStore(t)
 	for tool, raw := range map[string]string{
 		"node_settings_set": `{"node":"demo","setting":"work_mode","value":"workers_code"}`,
 	} {
@@ -81,10 +74,6 @@ func TestWorkModeCTOSetsWithoutAProposal(t *testing.T) {
 			t.Fatalf("%s class %q %v", tool, class, err)
 		}
 	}
-	// The CTO's own actor may write the team level and the repo level.
-	if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "team", Node: "forge", Attr: "work_mode", Value: "workers_code"}, "CTO (minor)", false); err != nil {
-		t.Fatalf("team write by CTO: %v", err)
-	}
 	if err := s.SetNodeSetting("demo", "work_mode", "workers_code", "CTO (minor)"); err != nil {
 		t.Fatalf("node_settings_set by CTO: %v", err)
 	}
@@ -92,7 +81,7 @@ func TestWorkModeCTOSetsWithoutAProposal(t *testing.T) {
 		t.Fatalf("after node_settings_set: %q %q", mode, where)
 	}
 	// Another inherited attribute still needs the owner.
-	if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "team", Node: "forge", Attr: "rules", Value: "x"}, "CTO (minor)", false); err == nil {
-		t.Fatal("rules at team level no longer needs the owner")
+	if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "x"}, "CTO (minor)", false); err == nil {
+		t.Fatal("global rules no longer need the owner")
 	}
 }

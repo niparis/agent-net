@@ -129,13 +129,13 @@ func TestStandingOrdersSearchUpdateHistoryTool(t *testing.T) {
 	if err := n.d.registerCTOSession(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	saved := standingCall(t, n.d, map[string]any{"action": "save", "text": "coordinate workers", "tags": []string{"teams"}, "pinned": true})
+	saved := standingCall(t, n.d, map[string]any{"action": "save", "text": "coordinate workers", "tags": []string{"fleet"}, "pinned": true})
 	id := saved.Order.ID
-	found := standingCall(t, n.d, map[string]any{"action": "search", "query": "workers", "tag": "teams"})
+	found := standingCall(t, n.d, map[string]any{"action": "search", "query": "workers", "tag": "fleet"})
 	if len(found.Orders) != 1 || found.Orders[0].Snippet == "" {
 		t.Fatalf("%+v", found)
 	}
-	updated := standingCall(t, n.d, map[string]any{"action": "update", "order_id": id, "text": "coordinate teams", "pinned": false, "tags": []string{}})
+	updated := standingCall(t, n.d, map[string]any{"action": "update", "order_id": id, "text": "coordinate leads", "pinned": false, "tags": []string{}})
 	if updated.Order.Pinned || len(updated.Order.Tags) != 0 {
 		t.Fatalf("%+v", updated)
 	}

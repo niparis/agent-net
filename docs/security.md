@@ -216,7 +216,7 @@ results private unless the owner asks it to share them.
 
 New mutation powers include session pinning, stop/resume, archive/restore and
 agent binding; hidden-session, timezone, onboarding, worker-floor and
-difficulty preferences; Team authority modes and held back text, delivery-owner
+difficulty preferences; delivery-owner
 assignments and merger set/clear; tool copy/import/export, accepted versions and
 MCP coverage plans/apply/undo; gateway backups, charter draft answers,
 delivery reports and defect reports; app refusal and public URL changes.
@@ -293,7 +293,7 @@ uses the owner-only body relay. The CTO uses those same checks on ordinary agent
 playbook notes in `agent_machines_find` remain public; the owner-only full playbook
 view is available through the private operator route. No ordinary agent read is widened.
 
-**Team delivery.** Only the CTO can send to a group. A team selector uses typed membership and repo owner links to select online sessions. It grants no authority. Team recipients are resolved when the message is sent, so a member removed at that same moment can still receive that one message. An enrolled machine and the gateway remain trusted to report the graph and session identities.
+**Group delivery.** Only the CTO can send to a group. The gateway selects online sessions by project, machine or harness. It grants no authority. Recipients are resolved when the message is sent, so a session that leaves at that same moment can still receive that one message. An enrolled machine and the gateway remain trusted to report session identities.
 
 **Project layout read.** The CTO read tool `projects_layout` scans disk under the home folder on online machines to report repository root locations, group folders, and origin remotes. The CTO can read folder names and remotes under the home folder on every machine. It is read-only: it does not register projects, execute scripts, or change files. It drops worktrees, caches, dependency folders, hidden folders, and temp folders, and is bounded by depth (at most 4 levels under home), result caps, and a 15-second timeout. Results are cached per machine for 10 minutes.
 
@@ -987,7 +987,7 @@ gateway does not scan skill contents for secrets.
 
 ### Skill lists on nodes
 
-Decision 0169 task 3 stores an add and remove list on global, team, repo and
+Decision 0169 task 3 stores an add and remove list on global, repo and
 agent nodes. Only the owner and the CTO reach it, through the `skills` tool or
 the owner's undo in the TUI; the gateway records the actor on every set and
 undo.
@@ -1216,7 +1216,7 @@ Claude Code permission rules and folder trust are granted only on the owner's ow
 
 `agent_bar_edit` is refused for the command line and for every worker, including a worker of the project's lead. The gateway checks the caller: only a session that is the lead of the project (an agent session of the lead agent, or the pinned lead session), the owner session or the CTO may change a bar. The CTO's `cto_op` method `bar_edit` runs as the owner session, and an agent session cannot reach that method. A lead may change its own project only. A rule is one line of at most 400 characters, and a call applies in one transaction. Rule text goes into worker briefs and review tasks with agent-net markers neutralized. There is no limit on the number of rules. See [decision 0147](decisions/0147-project-bar.md).
 
-`agent_charter_draft` is open to agent sessions and refused for the command line. It writes no charter. A draft is stored as pending, at most 2 KiB after cleaning, for the caller's own repo, its own agent or a team it leads (the scope is never read from the request). Only the owner, or the CTO through the gateway call, accepts it, and accept uses the normal charter write. A pending draft is not part of any effective charter and grants or removes no authority. The one-time request to draft is added to a session's own per-turn text; workers, the owner, the CTO and bots are never asked.
+`agent_charter_draft` is open to agent sessions and refused for the command line. It writes no charter. A draft is stored as pending, at most 2 KiB after cleaning, for the caller's own repo or its own agent (the scope is never read from the request). Only the owner, or the CTO through the gateway call, accepts it, and accept uses the normal charter write. A pending draft is not part of any effective charter and grants or removes no authority. The one-time request to draft is added to a session's own per-turn text; workers, the owner, the CTO and bots are never asked.
 
 The local method `charter_text` and the gateway frame `charter.global` give a session the charter text that every session already gets on each turn, plus the global level for a connection that has no session yet. They write nothing and are refused for the command line. The `agent-net mcp` server puts the text into its instructions at start, cut to 2000 characters. The gateway frame `charter.changed` carries no data: it only tells a daemon to read the charter again. Charters and rules are public to agents ([decision 0106](decisions/0106-owner-rules-reach-every-session.md)); nothing private is added.
 
@@ -1596,7 +1596,7 @@ with the app, server and tool, never the arguments.
 **A bot is an agent node** ([decision 0092](decisions/0092-bots-as-agents.md)).
 The node gives a bot no permission: its grants and app limits are the only
 things that bind it, and a bot reads its charter only if its own instructions
-tell it to. A bot can join a Team but can never be a Team or Repo lead, so it
+tell it to. A bot can never be a Repo lead, so it
 holds no routing or approval authority over other agents. A message from a bot
 routes as before, because the node adds no routing identity. The Graph read
 that every enrolled machine can make now shows a bot's name, client name, when
@@ -1770,14 +1770,6 @@ Existing sessions and workers are unaffected. Remote selections require `session
 destination's current hello. Old daemons and starts without a selection keep
 the existing Repo-owner default.
 
-Team writes and Team history reads require the owner operator channel and an
-online owner session on the calling daemon's machine. Team writes also require
-the typed Graph cutover. Team ownership and membership grant no authority,
-message trust, settings inheritance or delivery assignment. The gateway checks
-membership kinds, live Agent endpoints, active Teams and expected old membership
-in the write transaction. An owning Agent cannot be deleted or tombstoned while
-any Team retains its owner reference, including archived Teams.
-
 Session archive and restore are owner-only operations. Ordinary agent
 connections cannot call them. The CTO can archive at once and the owner can
 restore archived sessions. The gateway checks owner
@@ -1804,24 +1796,24 @@ Automatic archival changes visibility, not historical records, and the owner can
 Worker retention cleanup deletes harness data only for ended worker records. Live workers are excluded. Codex deletion uses the recorded thread UUID and never a session name or a project-wide delete. OpenCode deletion runs against the worker's private data directory, never the owner's shared database. Configuration and owner authentication files are not removed. Safety refusals never expire. The retry and timing rules are in [reference.md](reference.md#owner-session-use-and-pins).
 
 
-Repo and Team leads affect message routing, not trust or approval. Only the
+Repo leads affect message routing, not trust or approval. Only the
 owner or CTO can set a lead. The gateway checks request
 rules against the actual redirected recipient. Owner and CTO messages and a
-worker's messages to its caller are not redirected. For an explicit Repo or
-Team address, the gateway verifies that the recipient is still that lead before
+worker's messages to its caller are not redirected. For an explicit Repo
+address, the gateway verifies that the recipient is still that lead before
 delivering. The gateway admits agent-net session starts against the Repo's `max_agents` setting and reserves
 places for concurrent starts. Terminal sessions and late registrations are
 never refused; they can put a Repo over its configured max.
 
 A hand-off (`agent_message_handoff`) is the one message whose stored sender is not the session that called the tool. It keeps the sender of the message being passed on, so the member's reply reaches the asker. The gateway makes it only for the recipient of that message, records the lead in the message's `handed_off_by` field and in a `msg.handoff` event, and sets no flag a sender could set on a normal send. A handed-off request is checked against the request rule from the asker to the member, as a normal request is: `ask` holds it for the owner, `never` refuses it.
 
-**Orders, authority mode and held back (decision 0089).** An order is a message the sender flagged with `order` on `agent_message_send`. The gateway keeps the flag only when it checks the tree and finds the sender above the recipient: a team lead is above every repo, repo lead and agent of its team, and a repo lead is above the other agents that work in its repo. From anyone else, from a reply, or from a bot, the flag is dropped, the message is stored as a request, and the sender's receipt says so. The gateway stores the checked result as `is_order` and writes the order note on every delivery from the live tree, outside the body, so a body cannot supply it, and a lead that has since left the tree loses its label. A reply from a session above the recipient carries the advice note, which says it does not bind. The note names the lead, the team or repo and the team's authority mode, says what the mode means, and always says that deleting data, spending money, and using or sharing secrets that can spend money stay with the owner. The owner changes a team's mode and held back text and a repo's held back text from the Teams list. The CTO sets the same Team fields with `graph_change` `team_charter`, `attr: mode` or `attr: held_back`, at once as an owner action under the private owner operations above; graph undo restores the earlier value. The held back text is free text for agents to read. No code reads it as a grant or a limit, and `rules` text never grants or removes authority. Delivery approvals for `delegated` merges go to the repo lead and the lead of the repo's team, never to the agent that made the change.
+**Orders (decision 0089).** An order is a message the sender flagged with `order` on `agent_message_send`. The gateway keeps the flag only when it checks the tree and finds the sender above the recipient: a repo's lead is above the other sessions of that repo. From anyone else, from a reply, or from a bot, the flag is dropped, the message is stored as a request, and the sender's receipt says so. The gateway stores the checked result as `is_order` and writes the order note on every delivery from the live tree, outside the body, so a body cannot supply it, and a lead that has since left the tree loses its label. A reply from a session above the recipient carries the advice note, which says it does not bind. The note names the lead and the repo, says that the order is carried out unless the recipient's charter refuses it, and always says that deleting data, spending money, and using or sharing secrets that can spend money stay with the owner. `rules` text never grants or removes authority. Delivery approvals for `delegated` merges go to the repo lead, never to the agent that made the change.
 
 Idle Claude compaction types `/compact` only into an idle background session that no open client is viewing. It stops only its own attach client, never the background process. The rules are in [reference.md](reference.md#auto-compaction-of-persistent-sessions) and [decision 0078](decisions/0078-idle-compaction-for-background-sessions.md).
 
 ## Inherited charter values
 
-Global and Team charter writes use the existing owner/CTO rule gate. Repo and
+Global charter writes use the existing owner/CTO rule gate. Repo and
 Agent charter writes retain their existing gates. Reading an effective charter
 is public and includes the source of each field. All inherited refuses remain
 visible even when an Agent has its own refusal. Free-text rules grant no tool

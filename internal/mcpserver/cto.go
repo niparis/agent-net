@@ -43,12 +43,6 @@ var ctoCharterAttrs = func() []string {
 	return attrs
 }()
 
-// ctoGraphAttrs are the attributes graph_change accepts: the charter fields,
-// asks_to, a Team setting that team_charter writes (decision 0100),
-// lead_merges, the owner's Team grant that the lead merges its members' work,
-// and the Team mode and held back text (decision 0089).
-var ctoGraphAttrs = append(append([]string{}, ctoCharterAttrs...), "asks_to", "lead_merges", "mode", "held_back")
-
 var ctoEdgeKinds = append([]string(nil), protocol.EdgeKinds...)
 
 func settingsChangesField() ctoField {
@@ -56,38 +50,6 @@ func settingsChangesField() ctoField {
 }
 
 var ctoNodeSettings = []string{"tests_before_merge", "merge_authority", "worker_sandbox", "judge_consumers", "deploy_rule", "autonomy", "loop_every", "loop_prompt", "loop_mode", "loop_plan", "work_mode", "wake_on_message"}
-
-// ctoGraphSettings are the settings graph_change settings_set accepts. asks_to
-// is a Team setting and has no node form.
-var ctoGraphSettings = append(append([]string{}, ctoNodeSettings...), "asks_to")
-
-// ctoTeamSettings are the settings settings_set accepts for a Team target:
-// asks_to, lead_merges and every node setting that is also a charter attribute
-// at Team level.
-var ctoTeamSettings = func() []string {
-	out := []string{"asks_to", "lead_merges"}
-	for _, setting := range ctoNodeSettings {
-		if protocol.CharterAttributeAtLevel("team", setting) {
-			out = append(out, setting)
-		}
-	}
-	return out
-}()
-
-// CTOTeamSettings returns the Team settings that settings_set accepts.
-func CTOTeamSettings() []string {
-	return append([]string(nil), ctoTeamSettings...)
-}
-
-// IsCTOTeamSetting reports whether settings_set accepts name for a Team target.
-func IsCTOTeamSetting(name string) bool {
-	for _, setting := range ctoTeamSettings {
-		if setting == name {
-			return true
-		}
-	}
-	return false
-}
 
 // ctoRoutingField is the field that selects the concrete operation of a merged
 // tool. The daemon keeps the authoritative action table.
@@ -113,15 +75,12 @@ var ctoTools = map[string]ctoToolDef{
 	"graph_change": {
 		desc: "Change the graph: charters, edges and typed repo or agent lifecycle. Node removal, agent tombstone and repo archive require owner approval; other changes apply at once.",
 		fields: map[string]ctoField{
-			"action":  {typ: "string", enum: []string{"charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "settings_set", "undo", "repo_create", "repo_archive", "agent_create", "agent_tombstone", "team_create", "team_rename", "team_purpose", "team_charter", "team_archive", "team_member_add", "team_member_remove", "lead_set", "scope_set", "scope_remove"}},
+			"action":  {typ: "string", enum: []string{"charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "settings_set", "undo", "repo_create", "repo_archive", "agent_create", "agent_tombstone", "lead_set", "scope_set", "scope_remove"}},
 			"ref":     {typ: "graph_ref", desc: "Typed target."},
 			"lead":    {typ: "graph_ref", desc: "Agent lead; omit to clear."},
-			"member":  {typ: "graph_ref", desc: "Member ref (agent or repo)."},
-			"team":    {typ: "string", desc: "Team name or ID."},
-			"purpose": {typ: "string", desc: "Team purpose."},
 			"node":    {typ: "string", desc: "Node."},
-			"attr":    {typ: "string", desc: "Attribute. asks_to: owner or lead; work_mode: workers_code or on_request; mode: absolute, charter_first or negotiate; held_back: free text for the Team.", enum: ctoGraphAttrs},
-			"level":   {typ: "string", desc: "Charter level; defaults to repo or ref kind.", enum: []string{"global", "team", "repo", "agent"}},
+			"attr":    {typ: "string", desc: "Attribute. work_mode: workers_code or on_request.", enum: ctoCharterAttrs},
+			"level":   {typ: "string", desc: "Charter level; defaults to repo or ref kind.", enum: []string{"global", "repo", "agent"}},
 			"value":   {typ: "string", desc: "Value; empty clears."},
 			"name":    {typ: "string", desc: "Display name."},
 			"role":    {typ: "string", desc: "Agent role; optional."},
@@ -130,7 +89,7 @@ var ctoTools = map[string]ctoToolDef{
 			"kind":    {typ: "string", desc: "Dependency, deploy or delivery owner edge.", enum: append(append([]string{}, ctoEdgeKinds...), protocol.ScopeKinds...)},
 			"rule":    {typ: "string", desc: "Deliver, own, hold, refuse.", enum: protocol.EdgeRules},
 			"id":      {typ: "integer", desc: "History ID; omit for latest."},
-			"setting": {typ: "string", desc: "Node setting, or team asks_to or work_mode.", enum: ctoGraphSettings},
+			"setting": {typ: "string", desc: "Node setting.", enum: ctoNodeSettings},
 		},
 	},
 	"session_change": {
@@ -369,9 +328,6 @@ func ctoSchema(name string, spec ctoToolDef) map[string]any {
 		prop := map[string]any{"type": f.typ}
 		if f.typ == "graph_ref" || f.typ == "graph_endpoint" {
 			ref := map[string]any{"type": "object", "properties": map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"repo", "agent", "special"}}, "id": map[string]any{"type": "string", "minLength": 1}}, "required": []string{"kind", "id"}, "additionalProperties": false}
-			if name == "agent_graph_read" || name == "graph_change" || name == "lead_set" || name == "team_settings_set" {
-				ref["properties"].(map[string]any)["kind"].(map[string]any)["enum"] = []string{"repo", "agent", "team", "special"}
-			}
 			if k == "lead" && (name == "lead_set" || name == "graph_change") {
 				ref["properties"].(map[string]any)["kind"].(map[string]any)["enum"] = []string{"agent", "session"}
 			}

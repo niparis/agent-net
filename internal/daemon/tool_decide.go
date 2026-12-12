@@ -64,7 +64,7 @@ func (d *Daemon) scopesOf(ctx context.Context, sid string) (authority.Held, bool
 	return held, true
 }
 
-// toolDecideCall serves MethodToolDecide. Like team_lead, a plugin or MCP client
+// toolDecideCall serves MethodToolDecide. Like session_lead, a plugin or MCP client
 // is bound to its session and the command line names the harness and native
 // ID. A call from a session the daemon does not know is silent.
 func (lc *localConn) toolDecideCall(ctx context.Context, client string, ls *localSession, raw json.RawMessage) (any, error) {

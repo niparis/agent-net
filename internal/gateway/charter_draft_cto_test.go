@@ -42,7 +42,7 @@ func draftIDOf(t *testing.T, s *Store, level, attr string) int64 {
 
 func TestCharterDraftReadByID(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	sevenFieldDrafts(t, s, draftSession(t, s, "demo"))
 	id := draftIDOf(t, s, "repo", "refuses")
 	d, err := s.CharterDraftByID(id)
@@ -59,7 +59,7 @@ func TestCharterDraftReadByID(t *testing.T) {
 
 func TestCtoAcceptsADraftAndUndoesIt(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	sevenFieldDrafts(t, s, draftSession(t, s, "demo"))
 	id := draftIDOf(t, s, "repo", "purpose")
 	row, err := s.DecideCharterDraftRow(id, "accept", "cto")
@@ -82,7 +82,7 @@ func TestCtoAcceptsADraftAndUndoesIt(t *testing.T) {
 
 func TestCtoRejectsADraftWithoutWriting(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	sevenFieldDrafts(t, s, draftSession(t, s, "demo"))
 	id := draftIDOf(t, s, "agent", "refuses")
 	row, err := s.DecideCharterDraftRow(id, "reject", "cto")
