@@ -85,6 +85,48 @@ exit 1
 	return nil
 }
 
+// refreshGatewayPriority adds the priority settings to a gateway service that
+// an older setup wrote. A setting the file already has is the owner's choice
+// and stays. systemd applies the new weights at the reload. launchd and Nice=
+// take effect at the next start of the gateway, which is not forced here.
+func refreshGatewayPriority(platform, path string, nice int) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil // no file: this machine runs no gateway service
+	}
+	text := string(raw)
+	changed := false
+	switch platform {
+	case "linux":
+		for _, line := range gatewayPriorityLines(nice) {
+			key, _, _ := strings.Cut(line, "=")
+			if strings.Contains(text, "\n"+key+"=") || !strings.Contains(text, "\nExecStart=") {
+				continue
+			}
+			text = strings.Replace(text, "\nExecStart=", "\n"+line+"\nExecStart=", 1)
+			changed = true
+		}
+	case "darwin":
+		const end = "</dict>\n</plist>"
+		if !strings.Contains(text, "<key>ProcessType</key>") && strings.Contains(text, end) {
+			text = strings.Replace(text, end, launchdInteractive+end, 1)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		return err
+	}
+	if platform == "linux" {
+		if out, err := runCmd("", "systemctl", "--user", "daemon-reload"); err != nil {
+			return fmt.Errorf("systemctl --user daemon-reload: %s", firstLine(out, err))
+		}
+	}
+	return nil
+}
+
 // servicePATH reads the stored PATH rather than the current login settings:
 // setup preserves explicit settings in existing service files.
 func servicePATH(raw []byte, plist bool) string {

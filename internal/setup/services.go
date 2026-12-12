@@ -17,6 +17,8 @@ import (
 type Service struct {
 	Name string   // "daemon" or "gateway"
 	Args []string // arguments after the binary path
+	// Nice is the systemd Nice= of the unit, or 0 for none.
+	Nice int
 }
 
 // UnitName is the systemd unit file name.
@@ -45,17 +47,18 @@ func SystemdUnit(s Service, exe string) string {
 	for _, a := range s.Args {
 		cmd = append(cmd, systemdQuote(a))
 	}
-	after, restart, kill := "", "always", ""
+	after, restart, settings := "", "always", ""
 	switch s.Name {
 	case "daemon":
 		after = "After=agent-net-gateway.service\n"
 		// Workers are children of the daemon and must outlive it: a restart
 		// (an upgrade) keeps them, and the next daemon adopts them. The
 		// default, control-group, would kill them with the daemon.
-		kill = killModeLine + "\n"
+		settings = killModeLine + "\n"
 	case "gateway":
 		after = "After=network-online.target\n"
 		restart = "on-failure"
+		settings = strings.Join(gatewayPriorityLines(s.Nice), "\n") + "\n"
 	}
 	var environment strings.Builder
 	if s.Name == "daemon" {
@@ -73,10 +76,27 @@ RestartSec=2
 
 [Install]
 WantedBy=default.target
-`, s.Name, after, strings.Join(cmd, " "), kill+environment.String(), restart)
+`, s.Name, after, strings.Join(cmd, " "), settings+environment.String(), restart)
 }
 
 const killModeLine = "KillMode=process"
+
+// gatewayNice is the Nice= of the gateway where the user may lower it.
+const gatewayNice = -10
+
+// gatewayPriorityLines gives the gateway the most CPU and disk time the user's
+// systemd can: every session waits on it (decision 0210).
+func gatewayPriorityLines(nice int) []string {
+	lines := []string{"CPUWeight=10000", "IOWeight=10000"}
+	if nice != 0 {
+		lines = append(lines, fmt.Sprintf("Nice=%d", nice))
+	}
+	return lines
+}
+
+// launchdInteractive takes the gateway out of the CPU and disk limits launchd
+// puts on a job by default.
+const launchdInteractive = "  <key>ProcessType</key>\n  <string>Interactive</string>\n"
 
 // EnsureWorkersSurviveUnit adds KillMode=process to the daemon unit that an
 // older setup wrote, so the next restart keeps the workers. It only edits the
@@ -108,11 +128,14 @@ func LaunchdPlist(s Service, exe, home string) string {
 		fmt.Fprintf(&args, "    <string>%s</string>\n", xmlEscape(a))
 	}
 	log := xmlEscape(home + "/Library/Logs/" + s.LogName())
-	// launchd kills what is left in the job's process group when the job
-	// exits. Workers must outlive the daemon, so the daemon job abandons it.
-	abandon := ""
-	if s.Name == "daemon" {
-		abandon = "  <key>AbandonProcessGroup</key>\n  <true/>\n"
+	extra := ""
+	switch s.Name {
+	case "gateway":
+		extra = launchdInteractive
+	case "daemon":
+		// launchd kills what is left in the job's process group when the job
+		// exits. Workers must outlive the daemon, so the daemon job abandons it.
+		extra = "  <key>AbandonProcessGroup</key>\n  <true/>\n"
 	}
 	var environment strings.Builder
 	if s.Name == "daemon" {
@@ -144,7 +167,7 @@ func LaunchdPlist(s Service, exe, home string) string {
   <string>%s</string>
 </dict>
 </plist>
-`, s.Label(), args.String(), abandon+environment.String(), log, log)
+`, s.Label(), args.String(), extra+environment.String(), log, log)
 }
 
 // daemonEnvironment captures the login settings once for each service file.
