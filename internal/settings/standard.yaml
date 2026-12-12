@@ -593,6 +593,7 @@ settings:
     type: set
     levels: [network, repo]
     default: []
+    visibility: owner
     live: true
   - key: workers.idle_timeout
     rows: [54]

@@ -707,7 +707,7 @@ Two trade-offs come with the caches ([decision 0211](decisions/0211-worker-folde
 - **Workers share one cache home.** A worker could change an entry that a later worker builds with. That worker runs in the same fence.
 - **A Mac worker can write `~/Library/Caches`.** That holds the caches of your own programs, build caches among them. A worker could change an entry that your own unsandboxed build or program later uses, and so run code outside the fence. Do not run workers you do not trust on a Mac you work on.
 
-The `workers.env` setting adds variables to the worker's harness process, which for Claude and Codex runs outside the shell sandbox. You and the CTO can change it, and whoever changes it can run code on the machine of a worker.
+The `workers.env` setting adds variables to the worker's harness process, which for Claude and Codex runs outside the shell sandbox. Whoever changes it can run code on the machine of a worker. So only you can set it, and the CTO only by quoting your words in `owner_words`.
 
 What enforces it:
 

@@ -21,6 +21,16 @@ func ctoActor(ctx context.Context) string {
 	return s
 }
 
+// ctoSettingsActor is who a CTO settings change acts as. Words the owner typed
+// make it the owner's change, which an owner-only setting needs.
+func ctoSettingsActor(ctx context.Context) string {
+	actor := ctoActor(ctx)
+	if actor != "" && verifiedWords(ctx) != "" {
+		return protocol.CTOOwnerWordsActor
+	}
+	return actor
+}
+
 // ctoProjectRemove translates the CTO's machine field to the registry API.
 // The preview and the removal use the same request.
 func ctoProjectRemove(raw json.RawMessage) (protocol.ProjectRemove, error) {

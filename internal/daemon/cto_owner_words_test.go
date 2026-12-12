@@ -308,3 +308,39 @@ func TestClaudePromptHookAfterSwitch(t *testing.T) {
 		t.Fatal("hook did not follow the switch")
 	}
 }
+
+// The CTO writes and undoes an owner-only setting only with the owner's words.
+func TestCTOOwnerOnlySettingNeedsOwnerWords(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{})
+	words := "set the cargo home for workers"
+	ctoOwnerSays(t, n.d, words)
+	run := func(args map[string]any) (any, error) {
+		raw, _ := json.Marshal(args)
+		return n.d.runCTOToolRaw(context.Background(), "settings_change", raw)
+	}
+	write := map[string]any{"area": "values_write", "reason": "test", "changes": []map[string]any{{"key": "workers.env", "level": "network", "scope": "network", "value": []string{"CARGO_HOME=$XDG_CACHE_HOME/cargo"}}}}
+	if _, err := run(write); err == nil || !strings.Contains(err.Error(), "owner_words") {
+		t.Fatalf("write without words: %v", err)
+	}
+	write["owner_words"] = words
+	if _, err := run(write); err != nil {
+		t.Fatalf("write on the owner's words: %v", err)
+	}
+	snapshot, err := g.gw.Store().SettingsSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	undo := map[string]any{"area": "values_undo", "revision": snapshot.Revision}
+	if _, err := run(undo); err == nil || !strings.Contains(err.Error(), "owner_words") {
+		t.Fatalf("undo without words: %v", err)
+	}
+	operator := map[string]any{"area": "operator", "method": "operator_undo", "arguments": map[string]any{"operations": []map[string]any{{"method": "settings_undo", "arguments": map[string]any{"revision": snapshot.Revision}}}}}
+	if _, err := run(operator); err == nil || !strings.Contains(err.Error(), "owner_words") {
+		t.Fatalf("operator undo without words: %v", err)
+	}
+	undo["owner_words"] = words
+	if _, err := run(undo); err != nil {
+		t.Fatalf("undo on the owner's words: %v", err)
+	}
+}
