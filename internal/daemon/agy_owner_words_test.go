@@ -59,12 +59,7 @@ func startAgyOwnerRigCfg(t *testing.T, logs *syncBuffer) *agyOwnerRig {
 	r.hook(t, "SessionStart", false)
 	r.hook(t, "Stop", true)
 	r.adapter().refresh()
-	r.n.d.mu.Lock()
-	r.sid = r.n.d.sessions[key("agy", "main")].sessionID
-	r.n.d.mu.Unlock()
-	if r.sid == "" {
-		t.Fatal("agy session has no ID")
-	}
+	waitAgySession(t, r)
 	return r
 }
 
@@ -77,13 +72,25 @@ func startAgyRealGatewayRig(t *testing.T) *agyOwnerRig {
 	r.hook(t, "SessionStart", false)
 	r.hook(t, "Stop", true)
 	r.adapter().refresh()
-	r.n.d.mu.Lock()
-	r.sid = r.n.d.sessions[key("agy", "main")].sessionID
-	r.n.d.mu.Unlock()
-	if r.sid == "" {
-		t.Fatal("agy session has no ID")
-	}
+	waitAgySession(t, r)
 	return r
+}
+
+// waitAgySession waits until the discovery pass has registered the session.
+// A pass can still be in flight and replace the session list, so a direct read
+// after refresh can find no session at all.
+func waitAgySession(t *testing.T, r *agyOwnerRig) {
+	t.Helper()
+	eventually(t, "the agy session is known", func() bool {
+		r.n.d.mu.Lock()
+		ls := r.n.d.sessions[key("agy", "main")]
+		r.sid = ""
+		if ls != nil {
+			r.sid = ls.sessionID
+		}
+		r.n.d.mu.Unlock()
+		return r.sid != ""
+	})
 }
 
 // typedHook is an agy hook that carries lastUserInput, as agy sends it.
@@ -269,6 +276,9 @@ func TestAgyOwnerWordsFoundFromAnotherNodeAndAfterAGatewayRestart(t *testing.T) 
 func TestAgyDroppedOwnerInputLogsAReasonOnce(t *testing.T) {
 	logs := &syncBuffer{}
 	r := startAgyOwnerRigCfg(t, logs)
+	// A discovery pass can still be in flight and replace the session list.
+	// Wait until the session is known before a hook can reach it.
+	waitAgySession(t, r)
 	r.n.d.wmu.Lock()
 	r.n.d.workers["w_test"] = &worker{id: "w_test", harness: "agy", nativeID: "main"}
 	r.n.d.wmu.Unlock()
