@@ -440,8 +440,8 @@ func (s *state) setMCPRestarted(native string, at time.Time) error {
 	return err
 }
 
-// setMCPRepairPosted records the one Desk item, so a daemon restart does not
-// raise it again.
+// setMCPRepairPosted records that the one notice was logged, so a daemon
+// restart does not log it again.
 func (s *state) setMCPRepairPosted(native string, at time.Time) error {
 	_, err := s.db.Exec(`INSERT INTO mcp_repair(native,posted_at) VALUES(?,?) ON CONFLICT(native) DO UPDATE SET posted_at=excluded.posted_at`, native, at.Unix())
 	return err

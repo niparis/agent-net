@@ -97,7 +97,7 @@ type Config struct {
 	MCPLinkGrace time.Duration
 	// testMCPRepairAfter shortens how long a Claude session may go without an
 	// MCP hello before the daemon restarts it, and how long it then waits for
-	// a hello before raising the one Desk item.
+	// a hello before logging one notice.
 	testMCPRepairAfter time.Duration
 	// testMCPRestart replaces the stop and resume of a session, so a test can
 	// count attempts and make one fail.
@@ -672,13 +672,13 @@ type Daemon struct {
 	// mcpHello is when the MCP server of each Claude session first said hello.
 	// A Claude worker waits for it before it gets its task.
 	mcpHello map[string]time.Time
-	// mcpRepair tracks the one restart and the one Desk item for a Claude
+	// mcpRepair tracks the one restart and the one log notice for a Claude
 	// session whose MCP server never said hello. pendingMCPRepairs and
-	// pendingMCPDesk hold work waiting for the discovery lock to be released.
+	// pendingMCPLogs hold work waiting for the discovery lock to be released.
 	// All are protected by d.mu.
 	mcpRepair         map[string]*mcpRepairState
 	pendingMCPRepairs []mcpRepairRequest
-	pendingMCPDesk    []mcpRepairLog
+	pendingMCPLogs    []mcpRepairLog
 
 	repo *repoinfo.Resolver
 
@@ -1248,7 +1248,7 @@ func (d *Daemon) SetSessions(harness string, infos []protocol.SessionInfo) {
 		d.goBackground(func() { d.checkClaudePeerMessages(ctx) })
 	}
 	d.startMCPRepairs()
-	d.sendMCPDesk()
+	d.sendMCPLogs()
 	for _, u := range updates {
 		d.saveActivity(u.harness, u.native, u.at)
 	}

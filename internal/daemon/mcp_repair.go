@@ -5,8 +5,8 @@ package daemon
 // does not retry an MCP server that failed to start, and the daemon cannot make
 // it reconnect. So the daemon restarts the session once, using the owner's own
 // stop and resume path, while it is idle. Only if that restart fails, or the
-// restarted session still has no MCP hello after the same wait, the owner gets
-// one Desk item. Nothing here asks the owner to take a manual step first.
+// restarted session still has no MCP hello after the same wait, the daemon logs
+// one notice. Nothing here asks the owner to take a manual step.
 
 import (
 	"context"
@@ -22,8 +22,8 @@ const (
 	mcpRepairAfterDefault = 5 * time.Minute
 	// mcpRepairTimeout bounds one stop and resume.
 	mcpRepairTimeout = 2 * time.Minute
-	// mcpDeskRetry is how soon a failed ask.open is tried again.
-	mcpDeskRetry = time.Minute
+	// mcpLogRetry is the least time between two notices for one session.
+	mcpLogRetry = time.Minute
 )
 
 // mcpRepairState is the one restart and the one report of a session.
@@ -32,7 +32,7 @@ type mcpRepairState struct {
 	restarting  bool      // the attempt is running now
 	failed      bool      // the attempt failed; report now
 	lastError   string
-	posted      bool      // the gateway accepted the Desk item
+	posted      bool      // the notice was logged
 	lastPost    time.Time // when the item was last queued
 }
 
@@ -60,7 +60,7 @@ func (d *Daemon) mcpRepairAfter() time.Duration {
 
 // noteMCPRepairLocked is called from session discovery for a Claude session
 // that has no MCP link. It restarts the session once, and only an idle one, so
-// a turn is never cut. The caller holds d.mu; startMCPRepairs and sendMCPDesk
+// a turn is never cut. The caller holds d.mu; startMCPRepairs and sendMCPLogs
 // do the work after the lock is released. A repeated poll adds nothing.
 func (d *Daemon) noteMCPRepairLocked(in protocol.SessionInfo, sessionID string, since, now time.Time) {
 	if now.Sub(since) < d.mcpRepairAfter() {
@@ -94,11 +94,11 @@ func (d *Daemon) noteMCPRepairLocked(in protocol.SessionInfo, sessionID string, 
 	// The one restart happened. A failure is reported at once; otherwise wait
 	// for the session's MCP hello and report only if it does not come.
 	if repair.failed {
-		d.queueMCPDeskLocked(repair, in.NativeID, name, repair.lastError, now)
+		d.queueMCPLogLocked(repair, in.NativeID, name, repair.lastError, now)
 		return
 	}
 	if now.Sub(repair.restartedAt) >= d.mcpRepairAfter() {
-		d.queueMCPDeskLocked(repair, in.NativeID, name, "", now)
+		d.queueMCPLogLocked(repair, in.NativeID, name, "", now)
 	}
 }
 
@@ -195,15 +195,15 @@ func (d *Daemon) mcpRepairFailed(req mcpRepairRequest, err error) {
 	repair.restarting = false
 	repair.failed = true
 	repair.lastError = err.Error()
-	d.queueMCPDeskLocked(repair, req.native, req.name, repair.lastError, time.Now())
+	d.queueMCPLogLocked(repair, req.native, req.name, repair.lastError, time.Now())
 	d.mu.Unlock()
-	d.sendMCPDesk()
+	d.sendMCPLogs()
 }
 
-// queueMCPDeskLocked queues one log notice for a session whose MCP server
+// queueMCPLogLocked queues one log notice for a session whose MCP server
 // stayed disconnected after a restart.
-func (d *Daemon) queueMCPDeskLocked(repair *mcpRepairState, native, name, detail string, now time.Time) {
-	if repair.posted || now.Before(repair.lastPost.Add(mcpDeskRetry)) {
+func (d *Daemon) queueMCPLogLocked(repair *mcpRepairState, native, name, detail string, now time.Time) {
+	if repair.posted || now.Before(repair.lastPost.Add(mcpLogRetry)) {
 		return
 	}
 	repair.lastPost = now
@@ -211,14 +211,14 @@ func (d *Daemon) queueMCPDeskLocked(repair *mcpRepairState, native, name, detail
 	if detail != "" {
 		text += " " + detail
 	}
-	d.pendingMCPDesk = append(d.pendingMCPDesk, mcpRepairLog{native: native, text: text})
+	d.pendingMCPLogs = append(d.pendingMCPLogs, mcpRepairLog{native: native, text: text})
 }
 
-// sendMCPDesk logs the notices queued under d.mu, outside the discovery lock.
-func (d *Daemon) sendMCPDesk() {
+// sendMCPLogs logs the notices queued under d.mu, outside the discovery lock.
+func (d *Daemon) sendMCPLogs() {
 	d.mu.Lock()
-	pending := d.pendingMCPDesk
-	d.pendingMCPDesk = nil
+	pending := d.pendingMCPLogs
+	d.pendingMCPLogs = nil
 	d.mu.Unlock()
 	for _, p := range pending {
 		p := p

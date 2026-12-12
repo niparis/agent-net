@@ -408,16 +408,14 @@ func callerWakeBody(tasks []waitingCallerTask, now time.Time) string {
 }
 
 // waitingWorkAfter is how long finished work may wait with no live owner
-// before the Desk shows a line for its project.
+// before the gateway logs a line for its project.
 const waitingWorkAfter = 24 * time.Hour
 
 const waitingWorkRef = "waiting-work:"
 
-// syncWaitingWorkAsks keeps one Desk line per project for finished changes that
-// wait with no live owner, and closes it when the count reaches zero. The
-// line is updated in place. A line the owner dismissed stays quiet for a day.
-// The log line is written when a project's text starts or changes, not on
-// every read that still finds the same wait.
+// syncWaitingWorkAsks logs one line per project for finished changes that wait
+// with no live owner. The log line is written when a project's text starts or
+// changes, not on every read that still finds the same wait.
 func (g *Gateway) syncWaitingWorkAsks() {
 	s := g.store
 	now := s.now()

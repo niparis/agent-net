@@ -11,14 +11,14 @@ import (
 // The self-check of decision 0193. The writes keep rules I1 to I4 in their own
 // transactions (lead_session.go). Once a minute this check looks for a
 // violation that slipped past them, with one query per rule. It only reports:
-// one log line and one Desk item for the agent-net lead per cause. It never
+// one log line per cause. It never
 // repairs data, because a repair here would hide the write that broke the rule.
 
 // treeCheckEvery is how often the self-check runs.
 const treeCheckEvery = time.Minute
 
-// treeCheckRefPrefix starts the source key of a self-check Desk item:
-// tree:<rule>:<agent or session id>. The key is what keeps one open item per
+// treeCheckRefPrefix starts the log key of a self-check violation:
+// tree:<rule>:<agent or session id>. The key is what keeps one log line per
 // cause.
 const treeCheckRefPrefix = "tree:"
 
@@ -30,7 +30,7 @@ type treeViolation struct {
 
 func (v treeViolation) ref() string { return treeCheckRefPrefix + v.rule + ":" + v.id }
 
-// treeSessionName is how a Desk line names a session, on sessions alias x.
+// treeSessionName is how a log line names a session, on sessions alias x.
 func treeSessionName(x string) string {
 	return `COALESCE(NULLIF(` + x + `.name,''),` + x + `.id)`
 }
@@ -40,7 +40,7 @@ func treeSessionName(x string) string {
 var treeLiveCandidate = leadCandidateOfSQL("a.id") + ` AND s.online=1 AND s.stood_down=''`
 
 // treeCheckQueries holds one query per rule. Each returns the kind and id of
-// the subject and the Desk line. I4 takes its retention cutoff as arguments.
+// the subject and the log line. I4 takes its retention cutoff as arguments.
 var treeCheckQueries = []struct{ rule, sql string }{
 	// I1: an Agent that leads something and has a live session has a live
 	// lead session; an Agent that leads nothing has none. A lead session
@@ -122,7 +122,7 @@ func (s *Store) treeViolations(now time.Time) ([]treeViolation, error) {
 
 // checkTree is one pass of the self-check. Each cause is logged with
 // event=tree.violation when it appears or its text changes, and once per
-// cause while it lasts (decision 0196: no Desk item).
+// cause while it lasts (decision 0196).
 func (s *Store) checkTree() ([]treeViolation, error) {
 	found, err := s.treeViolations(s.now())
 	if err != nil {

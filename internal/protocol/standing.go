@@ -132,8 +132,8 @@ type JudgmentAddRequest struct {
 }
 
 // JudgmentsFindRequest is the agent read tool agent_owner_judgments_find request.
-// Marks keeps only the owner's Desk marks (kind correction, area chief), with
-// the ask and the chief's disposition on each row. Offset continues a page.
+// Marks keeps only the owner's corrections to the chief (kind correction, area
+// chief). Offset continues a page.
 type JudgmentsFindRequest struct {
 	JudgmentID string   `json:"judgment_id,omitempty"`
 	IDs        []string `json:"ids,omitempty"`

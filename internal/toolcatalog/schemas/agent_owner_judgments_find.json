@@ -36,7 +36,7 @@
       },
       "marks": {
         "type": "boolean",
-        "description": "Only the owner's Desk marks (didn't need me, should have asked me), each with its ask, the whole question and the chief's disposition."
+        "description": "Only the owner's corrections to the chief of staff (kind correction, area chief)."
       },
       "limit": {
         "type": "integer",

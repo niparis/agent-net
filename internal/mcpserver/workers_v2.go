@@ -79,8 +79,7 @@ func redesignedCall(ctx context.Context, call Caller, name string, a map[string]
 		if line, ok := m["owner_line"].(string); ok && line != "" {
 			out["owner_line"] = line
 		}
-		// How a start with selection fields went ahead: the owner's words, or
-		// held for his answer.
+		// How a start with selection fields went ahead: the owner's words.
 		if path, ok := m["selection_path"].(string); ok && path != "" {
 			out["selection_path"] = path
 		}

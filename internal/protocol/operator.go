@@ -472,9 +472,8 @@ type WorkerStartResult struct {
 	// and the judge's difficulty. Empty for a continued worker.
 	OwnerLine string `json:"owner_line,omitempty"`
 	// SelectionPath says how a start that set selection fields went ahead:
-	// SelectionOwnerWords (the owner's own words were found in his prompts) or
-	// SelectionHeld (the start waits for the owner's answer on the Desk). Empty
-	// when the caller set no selection field.
+	// SelectionOwnerWords (the owner's own words were found). Empty when the
+	// caller set no selection field: without those words the start is refused.
 	SelectionPath string `json:"selection_path,omitempty"`
 	// Worktree and Branch are set when the worker got its own worktree.
 	Worktree string `json:"worktree,omitempty"`

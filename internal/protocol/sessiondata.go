@@ -310,7 +310,8 @@ type TextPage struct {
 // every session. Offline sessions are kept for 30 days, so the total of
 // sessions is mostly old ones; Offline24h is the number that matters.
 type SessionCounts struct {
-	// ConsoleAsks counts the open asks shown to the owner on the Desk.
+	// ConsoleAsks counted open asks to the owner. There are none to count since
+	// decision 0196.
 	ConsoleAsks int `json:"console_asks"`
 	// ConsoleSessions matches the unfiltered agent list, excluding owners.
 	ConsoleSessions              int `json:"console_sessions"`

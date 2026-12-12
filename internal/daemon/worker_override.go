@@ -28,7 +28,8 @@ const (
 // hours. It lives in memory only and is never logged: the daemon learns the
 // text from the Claude Code prompt hook (policyCall), and after a restart from
 // the Claude transcripts (sweepQueuedOwnerPrompts). A harness without those has
-// none, so its starts go through the Desk ask.
+// none here: only words he typed elsewhere or sent in person count for
+// its starts.
 type ownerPrompts struct {
 	mu sync.Mutex
 	by map[string][]ownerPrompt

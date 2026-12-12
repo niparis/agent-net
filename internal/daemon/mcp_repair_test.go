@@ -107,7 +107,7 @@ func TestClaudeSessionWithoutMCPHelloIsRestartedOnce(t *testing.T) {
 }
 
 // A restart that fails logs one notice at once and is not tried again.
-func TestFailedMCPRestartRaisesOneDeskAsk(t *testing.T) {
+func TestFailedMCPRestartLogsOneNotice(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	const after = 100 * time.Millisecond

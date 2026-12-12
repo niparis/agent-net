@@ -219,7 +219,7 @@ func cpuSeconds() float64 {
 //	AGENT_NET_MEASURE_DB=/path/to/gw.db AGENT_NET_MEASURE_SECONDS=60 \
 //	  go test -tags measure ./internal/gateway -run TestMeasureTUIPolling$ -v -count=1 -timeout 10m
 //
-// AGENT_NET_MEASURE_TAB is the key of the tab ("1" Sessions, "7" Desk). The
+// AGENT_NET_MEASURE_TAB is the key of the tab ("1" Sessions, "4" Messages). The
 // churn is AGENT_NET_MEASURE_HEARTBEATS and AGENT_NET_MEASURE_EVENTS per second.
 func TestMeasureTUIPolling(t *testing.T) {
 	testsock.Skip(t)

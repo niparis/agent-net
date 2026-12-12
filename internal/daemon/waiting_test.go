@@ -253,7 +253,7 @@ func TestWorkerWaitingNotice(t *testing.T) {
 
 // The hourly done-check answer "blocked on ..." repeats the wait the session
 // already has. It must not clear it: the next report of the same wait would
-// then look new and raise another Desk row every hour.
+// then look new and be raised again every hour.
 func TestBlockedAnnounceKeepsTheWaitItAnswers(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")

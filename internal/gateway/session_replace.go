@@ -367,7 +367,7 @@ func moveStepNotices(tx *sql.Tx, oldID, newID string) (int64, error) {
 // ReplaceSessionForOwner is the owner's repair for a restart that already
 // orphaned a session. It uses the same move as the automatic restart path, and
 // the old session's own node, so the owner or the CTO may ask from any
-// machine. It writes one Desk line saying who moved the work and where.
+// machine. It logs who moved the work and where.
 func (s *Store) ReplaceSessionForOwner(oldSessionID, newSessionID, actor string) (protocol.SessionReplaceResult, error) {
 	res := protocol.SessionReplaceResult{OldSession: oldSessionID, NewSession: newSessionID}
 	old, ok, err := s.Agent(oldSessionID)
