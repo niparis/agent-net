@@ -1,0 +1,7 @@
+daemon service        failed (systemctl --user start: exit 1)
+
+Setup did not finish: daemon service failed.
+
+Do this first
+! See why: tail -n 100 ~/Library/Logs/agent-net-daemon.log
+  Then run agent-net setup again.
