@@ -161,6 +161,13 @@ DROP TABLE IF EXISTS nudge_pauses`,
 // gateway runs a few hundred different statements.
 const stmtCacheSize = 1024
 
+// connPragmas is added to the DSN of every connection, the writer and each read
+// connection, because both settings are per connection. SQLite's default page
+// cache is 2 MB, far smaller than the database, so most page reads miss it. A
+// negative cache_size is in KiB: this allows 64 MB per connection. temp_store
+// keeps the temporary b-trees of sorts in memory too.
+const connPragmas = "&_pragma=cache_size(-65536)&_pragma=temp_store(memory)"
+
 // freshDatabaseSeed is nil in every release. The gateway tests set it so a new
 // database file starts as a copy of one template that was migrated once per
 // process: every ALTER TABLE makes SQLite parse the whole schema again, which
@@ -210,7 +217,7 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 			return nil, err
 		}
 	}
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)" + connPragmas
 	// The connection keeps the prepared statements of its recent SQL texts, so
 	// the gateway does not parse the same statements again on every call.
 	connector, err := sqlitecache.New(dsn, stmtCacheSize)
