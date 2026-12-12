@@ -30,4 +30,9 @@ run "continue while its machine is full, then it frees" TestGatewayQueueContinue
 run "stop a gateway queued start" TestGatewayQueueStopRemovesStart
 run "worker end wakes a waiting gateway start" TestGatewayQueueWorkerEndWakesQueue
 run "admission race preserves queue order" TestGatewayQueueAdmissionRaceKeepsFIFO
+run "continue on full h1 leaves h2 available for a new start" TestGatewayQueuePinnedContinueDoesNotBlockFreeMachine
+run "drain skips a project pinned to a full machine" TestGatewayQueueDrainSkipsBlockedProject
+run "queue timeout uses the project's setting" TestGatewayQueueTimeoutUsesExistingSetting
+run "offline owner grace uses the project's setting" TestGatewayQueueOwnerGraceUsesExistingSetting
+run "empty usage report does not wake the queue" TestGatewayQueueEmptyReportSkipsWake
 printf '\nerrors seen: none\n'

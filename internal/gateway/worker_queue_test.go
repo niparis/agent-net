@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -160,4 +161,145 @@ func TestGatewayQueueWorkerEndWakesQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	queuePlaced(t, f, "h2")
+}
+
+func TestGatewayQueuePinnedContinueDoesNotBlockFreeMachine(t *testing.T) {
+	f := newGatewayQueueFixture(t)
+	old, err := f.s.UpsertSession(f.nodeA, protocol.SessionInfo{Harness: "claude", NativeID: "pinned", Model: "claude-opus-5-5", Worker: &protocol.WorkerInfo{Owner: f.a, Project: "shop"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomCap})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.5})
+	p := queueRequest(f)
+	p.Continue = old
+	queueStart(t, f, p)
+	if _, err := f.s.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at) VALUES(?,?,?,0,0)`, f.nodeB, "/repo/other", "other"); err != nil {
+		t.Fatal(err)
+	}
+	p = queueRequest(f)
+	p.Project = "other"
+	a, err := f.g.workerStart(t.Context(), &nodeConn{id: f.nodeA}, p)
+	if err != nil || a.Queued || a.NodeID != f.nodeB {
+		t.Fatalf("free h2 blocked by continue on full h1: %+v %v", a, err)
+	}
+	t.Log("frame: h1 continue queued; new worker started on h2")
+}
+
+func TestGatewayQueueDrainSkipsBlockedProject(t *testing.T) {
+	f := newGatewayQueueFixture(t)
+	p := queueRequest(f)
+	p.Machine = "h1"
+	queueStart(t, f, p)
+	p.Machine = "h2"
+	queueStart(t, f, p)
+	queueReport(t, f, f.nodeB, protocol.RoomOK)
+	queuePlaced(t, f, "h2")
+	var n int
+	if err := f.s.db.QueryRow(`SELECT COUNT(*) FROM gateway_worker_queue`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("blocked row lost: %d %v", n, err)
+	}
+}
+
+func queueExpirySetting(t *testing.T, f *startsFixture, key, value string) {
+	t.Helper()
+	if _, err := f.s.WriteSettings([]SettingsChange{{Key: key, Level: "repo", Scope: "shop", Value: settingValue(value)}}, "owner", "queue test"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertQueueDropped(t *testing.T, f *startsFixture, id, reason string) {
+	t.Helper()
+	var n int
+	if err := f.s.db.QueryRow(`SELECT COUNT(*) FROM gateway_worker_queue WHERE id=?`, id).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("waiting start was not dropped: %d %v", n, err)
+	}
+	var body string
+	if err := f.s.db.QueryRow(`SELECT body FROM messages WHERE recipient=? AND sender='agent-net' AND body LIKE '%status: not started%' ORDER BY rowid DESC LIMIT 1`, f.a).Scan(&body); err != nil || !strings.Contains(body, reason) {
+		t.Fatalf("drop notice: %q %v", body, err)
+	}
+	t.Logf("frame: %s", body)
+}
+
+func TestGatewayQueueTimeoutUsesExistingSetting(t *testing.T) {
+	f := newGatewayQueueFixture(t)
+	queueExpirySetting(t, f, "workers.queue_timeout", `"1m"`)
+	p := queueRequest(f)
+	p.Project = "/repo/shop"
+	a := queueStart(t, f, p)
+	f.clock.advance(time.Minute)
+	queueReport(t, f, f.nodeB, protocol.RoomCap)
+	f.g.bgWG.Wait()
+	assertQueueDropped(t, f, a.QueueID, "it waited 1m0s in the queue")
+}
+
+func TestGatewayQueueOwnerGraceUsesExistingSetting(t *testing.T) {
+	f := newGatewayQueueFixture(t)
+	queueExpirySetting(t, f, "workers.caller_gone_grace", `"1m"`)
+	a := queueStart(t, f, queueRequest(f))
+	if err := f.s.SetSessionOffline(f.nodeA, f.a); err != nil {
+		t.Fatal(err)
+	}
+	queueReport(t, f, f.nodeB, protocol.RoomCap)
+	f.g.bgWG.Wait()
+	var n int
+	if err := f.s.db.QueryRow(`SELECT COUNT(*) FROM gateway_worker_queue WHERE id=?`, a.QueueID).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("owner grace was skipped: %d %v", n, err)
+	}
+	f.clock.advance(time.Minute)
+	queueReport(t, f, f.nodeB, protocol.RoomCap)
+	f.g.bgWG.Wait()
+	assertQueueDropped(t, f, a.QueueID, "its owner ended or stayed offline while the start waited in the queue")
+}
+
+func TestGatewayQueueEmptyReportSkipsWake(t *testing.T) {
+	f := newGatewayQueueFixture(t)
+	began := time.Now()
+	queueReport(t, f, f.nodeB, protocol.RoomOK)
+	f.g.bgWG.Wait()
+	t.Logf("empty queue usage report elapsed: %s", time.Since(began))
+	if n := f.g.workerQueueVersion.Load(); n != 0 {
+		t.Fatalf("empty queue was woken %d times", n)
+	}
+}
+
+func TestGatewayQueueCountSurvivesRestart(t *testing.T) {
+	opts := Options{DataDir: seededDataDir(t)}
+	g, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { g.Close() })
+	p := protocol.WorkerStartFrame{Owner: "caller", WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test"}}
+	a, err := g.enqueueWorker(t.Context(), &nodeConn{id: "node"}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := g.workerQueueCount.Load(); n != 1 {
+		t.Fatalf("inserted count=%d", n)
+	}
+	if err := g.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { reopened.Close() })
+	if n := reopened.workerQueueCount.Load(); n != 1 {
+		t.Fatalf("restored count=%d", n)
+	}
+	if removed, err := reopened.deleteGatewayQueuedStart(a.QueueID); err != nil || !removed {
+		t.Fatalf("remove: %v %v", removed, err)
+	}
+	if removed, err := reopened.deleteGatewayQueuedStart(a.QueueID); err != nil || removed {
+		t.Fatalf("duplicate remove: %v %v", removed, err)
+	}
+	if n := reopened.workerQueueCount.Load(); n != 0 {
+		t.Fatalf("removed count=%d", n)
+	}
+	reopened.wakeWorkerQueue()
+	if n := reopened.workerQueueVersion.Load(); n != 0 {
+		t.Fatalf("empty restored queue woke %d times", n)
+	}
 }

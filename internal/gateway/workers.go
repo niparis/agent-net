@@ -590,6 +590,15 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 		}
 		return nil
 	}
+	if !p.Precheck && !(len(validate) > 0 && validate[0]) {
+		cands, err = g.workerQueueCandidates(ctx, cands, nodeByID)
+		if err != nil {
+			return none, err
+		}
+		if len(cands) == 0 {
+			return g.enqueueWorker(ctx, nc, queuedRequest)
+		}
+	}
 	nodes := map[string]bool{}
 	for _, v := range cands {
 		nodes[v.NodeID] = true
@@ -1556,13 +1565,6 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 	if target == nil {
 		return none, reject("machine %s is offline, so worker %s cannot be continued", old.Hostname, old.SessionID)
 	}
-	if !(len(validate) > 0 && validate[0]) {
-		if wait, err := g.shouldQueueWorker(ctx, []protocol.ProjectView{{NodeID: old.NodeID}}); err != nil {
-			return none, err
-		} else if wait {
-			return g.enqueueWorker(ctx, nc, p)
-		}
-	}
 	// A continued worker starts a process too: its model resolution and its
 	// pay-per-use note read the same owner-wide quotas as a new start.
 	quotas := g.ownerQuotas(old.NodeID)
@@ -1602,6 +1604,26 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 	}
 	if node == nil {
 		return none, reject("machine %s is offline, so worker %s cannot be continued", old.Hostname, old.SessionID)
+	}
+	p.Project = old.Worker.Project
+	if !(len(validate) > 0 && validate[0]) {
+		cands, err := g.workerQueueCandidates(ctx, []protocol.ProjectView{{NodeID: old.NodeID}}, func(id string) *protocol.NodeView {
+			if id == node.NodeID {
+				return node
+			}
+			return nil
+		})
+		if err != nil {
+			return none, err
+		}
+		if len(cands) == 0 {
+			return g.enqueueWorker(ctx, nc, p)
+		}
+		if wait, err := g.shouldQueueWorker(ctx, cands); err != nil {
+			return none, err
+		} else if wait {
+			return g.enqueueWorker(ctx, nc, p)
+		}
 	}
 	if p.Model != "" {
 		for j := range node.Harnesses {

@@ -1876,3 +1876,8 @@ without a question and uninstall removes it.
 
 Scopes also lift three agent-net holds and answer Codex and OpenCode permission requests. Folder trust, whole-tool rules and never-list commands always stay with the owner. The OpenCode reply is `once` only. The table, the holds and the wiring are in [reference.md](reference.md#delegated-authority).
 
+
+Gateway worker waits use the existing `workers.queue_timeout` (2 hours) and
+`workers.caller_gone_grace` (10 minutes) settings, including repo overrides.
+Expired waits are removed and report that the worker did not start. Cancelling
+a wait still requires its owner or the person at a command line.

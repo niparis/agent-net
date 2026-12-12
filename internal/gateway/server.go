@@ -139,6 +139,7 @@ type Gateway struct {
 
 	// usage holds the newest CPU and memory report of each node (usage.go).
 	usage              usageTable
+	workerQueueCount   atomic.Int64
 	workerQueueRunning atomic.Bool
 	workerQueueVersion atomic.Uint64
 
@@ -381,6 +382,10 @@ func New(opts Options) (*Gateway, error) {
 		stepBatches: make(map[string]*stepTaskBatch), lastReportBySession: make(map[string]time.Time),
 		stepTaskQuietWindow: opts.StepTaskQuietWindow, stepTaskRecentWindow: opts.StepTaskRecentWindow, stepTaskBatchCap: opts.StepTaskBatchCap,
 		freeze: newFreezeTracker(opts), freezeStop: make(chan struct{})}
+	if err := g.initWorkerQueueCount(); err != nil {
+		store.Close()
+		return nil, err
+	}
 	store.connector.SetWriterHooks(g.freeze.acquireWriter, g.freeze.releaseWriter)
 	g.startFreezeMonitor()
 	store.settingsHook = func() { g.goBackground(g.settingsChanged) }
@@ -495,6 +500,7 @@ func (g *Gateway) RunExpiry(ctx context.Context) {
 		case <-t.C:
 			func() {
 				defer g.startLoop("expiry")()
+				g.wakeWorkerQueue()
 				g.logStepDispatchCount()
 				g.refreshLeadQuota()
 				g.retryPublicConsent(ctx)
