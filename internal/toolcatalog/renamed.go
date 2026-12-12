@@ -25,7 +25,6 @@ var renamed = map[string][]string{
 	"agent_worker_profiles":  {"agent_worker_profiles_find"},
 	"agent_start":            {"agent_worker_start"},
 	"agent_stop":             {"agent_worker_stop"},
-	"agent_rate":             {"agent_worker_rate"},
 	"agent_ask_owner":        {"agent_message_send"},
 	"agent_request_approval": {"agent_message_send"},
 	"agent_propose_idea":     {"agent_message_send"},

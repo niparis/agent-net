@@ -141,22 +141,6 @@ func TestWorkerBriefsTellWorkersToSetComplete(t *testing.T) {
 	}
 }
 
-func TestPlaybookNoteIsBoundedAndClean(t *testing.T) {
-	model, harness, note, err := CleanPlaybook(" deepseek-v4.1-flash ", " opencode ", "prefers a checklist\nsecond line\x00")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if model != "deepseek-v4.1-flash" || harness != "opencode" || strings.ContainsRune(note, 0) || !strings.Contains(note, "\n") {
-		t.Errorf("cleaned: %q %q %q", model, harness, note)
-	}
-	if _, _, _, err := CleanPlaybook("m", "", strings.Repeat("x", PlaybookNoteMaxBytes+1)); err == nil {
-		t.Error("an oversized note was accepted")
-	}
-	if _, _, _, err := CleanPlaybook("", "", "text"); err == nil {
-		t.Error("an empty model was accepted")
-	}
-}
-
 func TestTrackMedianAndShortDuration(t *testing.T) {
 	if got := shortDuration(0); got != "0 s" {
 		t.Errorf("zero: %q", got)

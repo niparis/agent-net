@@ -1308,17 +1308,6 @@ func (s *Store) storeStepTaskMessages(targets []nodeTaskTarget) (protocol.Messag
 	return s.storeStepTaskMessagesInternal(targets, false)
 }
 
-// stepSignalBlock is the step task's quality-signal block, one line per
-// signal, or "" when the revision has none. It shows the same lines as the
-// TUI: strength and evidence, never a reason to block.
-func (s *Store) stepSignalBlock(id string, revision int) (string, error) {
-	signals, err := changeSignals(s.db, id, revision)
-	if err != nil || len(signals) == 0 {
-		return "", err
-	}
-	return "quality signals:\n" + strings.Join(protocol.SignalLines(signals), "\n"), nil
-}
-
 func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBatch bool) (protocol.Message, error) {
 	type notice struct {
 		targets    []nodeTaskTarget
@@ -1494,7 +1483,6 @@ func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBat
 			if t.isReminder {
 				line += " | " + readyNote
 			}
-			stLine := s.changeStruggleLine(c, []protocol.StepRef{t.ref})
 			var body string
 			if !isBatch {
 				encoded, err := json.Marshal(d.evidence)
@@ -1509,11 +1497,7 @@ func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBat
 				if stat == "" {
 					stat = "not available"
 				}
-				signalText, err := s.stepSignalBlock(c.ID, t.revision)
-				signalText = c.Origin.Visual().Lines() + signalText
-				if err != nil {
-					return protocol.Message{}, err
-				}
+				signalText := c.Origin.Visual().Lines()
 				if signalText != "" {
 					stat += "\n" + signalText
 				}
@@ -1536,10 +1520,6 @@ func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBat
 			line += waitNote
 			if doneLine := changeDoneLine(c, []protocol.StepRef{t.ref}); doneLine != "" {
 				line += doneLine
-			}
-			if stLine != "" {
-				body += "\n" + stLine
-				line += " | " + stLine
 			}
 			if !isBatch {
 				body += "\n" + protocol.FrictionReportLine
@@ -1579,11 +1559,7 @@ func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBat
 		if stat == "" {
 			stat = "not available"
 		}
-		signalText, err := s.stepSignalBlock(c.ID, t.revision)
-		signalText = c.Origin.Visual().Lines() + signalText
-		if err != nil {
-			return protocol.Message{}, err
-		}
+		signalText := c.Origin.Visual().Lines()
 		if signalText != "" {
 			stat += "\n" + signalText
 		}
@@ -1619,10 +1595,6 @@ func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBat
 		line += waitNote
 		if doneLine := changeDoneLine(c, run); doneLine != "" {
 			line += doneLine
-		}
-		if stLine := s.changeStruggleLine(c, run); stLine != "" {
-			body += "\n" + stLine
-			line += " | " + stLine
 		}
 		body += "\n" + protocol.FrictionReportLine
 		line += "\n" + s.stepContracts(c.Project, run) + "\n" + protocol.FrictionReportLine
@@ -2008,48 +1980,6 @@ func stepChecksDone(refs []protocol.StepRef) bool {
 		}
 	}
 	return false
-}
-
-// changeStruggleLine is the struggle line the caller's accept task carries.
-// The hand-back carries the counts in the change origin; a run row is the
-// fallback for a change recorded before this field existed. It is empty for
-// every other step, for a clean run and for a harness with no trace.
-func (s *Store) changeStruggleLine(c protocol.Change, refs []protocol.StepRef) string {
-	accept := false
-	for _, ref := range refs {
-		if ref.Step == protocol.StepAccept {
-			accept = true
-			break
-		}
-	}
-	if !accept {
-		return ""
-	}
-	return protocol.StruggleLine(s.changeStruggle(c))
-}
-
-// changeStruggle returns the run's sign count for a change, or nil.
-func (s *Store) changeStruggle(c protocol.Change) *protocol.Struggle {
-	if c.Origin.Struggle != nil {
-		return c.Origin.Struggle
-	}
-	if c.Origin.SessionID == "" {
-		return nil
-	}
-	var st protocol.Struggle
-	var top string
-	var capped int
-	err := s.db.QueryRow(`SELECT struggle_failed, struggle_repeats, struggle_retries, struggle_exploration, struggle_env, struggle_top, struggle_trace, struggle_capped
-		FROM worker_runs WHERE session_id=? ORDER BY id DESC LIMIT 1`, c.Origin.SessionID).Scan(
-		&st.Failed, &st.Repeats, &st.Retries, &st.Exploration, &st.EnvErrors, &top, &st.Trace, &capped)
-	if err != nil {
-		return nil
-	}
-	if top != "" {
-		st.Top = strings.Split(top, "; ")
-	}
-	st.Capped = capped != 0
-	return &st
 }
 
 // stepTaskQueued reports whether a task row already exists for ref on this

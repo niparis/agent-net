@@ -55,6 +55,7 @@ These files record how the project was planned and built. They are kept for cont
 - [0204](decisions/0204-learned-task-needs.md): done 2026-12-01. The browser routing rules are deleted: the picker no longer guesses what a task needs or what a harness can do with a browser, and every harness stays a candidate.
 - [0202](decisions/0202-v06-schema-baseline.md): built 2026-11-28. v0.6 makes a new gateway database from one baseline, `schema.sql`, the exact version 261 schema, and refuses a database older than v0.5.185.
 - [0215](decisions/0215-owner-words-sources-and-window.md): the owner's words also count from Codex, from the question box and from his messages to any session, for 24 hours.
+- [0217](decisions/0217-remove-playbooks-struggle-signals-and-ratings.md): the playbook, the struggle signs, the quality signals and the worker ratings are removed. Migration 265 drops the playbook and ratings tables.
 - [0213](decisions/0213-owner-words-count-from-any-session.md): the owner's words count at every gate from any session, and an approval step takes them from any session that is not a worker.
 - [0212](decisions/0212-remove-nudge-pauses-and-firing-log.md): the chief of staff nudge pauses and the nudge firing log are removed; idle check stays. Migration 263 drops their two tables.
 - [0208](decisions/0208-merger-changes-are-accepted-by-its-lead.md): the lead of a project, the merger's parent, accepts and reviews the changes of the workers a merger starts.

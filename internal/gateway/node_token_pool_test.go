@@ -4,8 +4,6 @@ import (
 	"context"
 	"testing"
 	"time"
-
-	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // Every HTTP request of a daemon (the CTO settings, the protected providers,
@@ -114,34 +112,5 @@ func TestNodesInfoDoesNotWaitForTheWriterConnection(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("NodesInfo waited for the writer connection")
-	}
-}
-
-// A stale automatic note is still hidden once it is old enough, and a pinned
-// or fresh note stays.
-func TestPlaybookNotesStillHideStaleAutoNotes(t *testing.T) {
-	t.Parallel()
-	s, clk := newTestStore(t)
-	insert := func(subject string, source string, pinned int, updated time.Time) {
-		t.Helper()
-		if _, err := s.db.Exec(`INSERT INTO playbook (subject_kind, subject, harness, note, source, support, track_line, pinned, stale, created_at, updated_at)
-			VALUES ('model', ?, 'claude', 'n', ?, 0, '', ?, 0, ?, ?)`, subject, source, pinned, updated.Unix(), updated.Unix()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	old := clk.now().Add(-100 * 24 * time.Hour)
-	insert("old-auto", protocol.PlaybookSourceAuto, 0, old)
-	insert("old-pinned", protocol.PlaybookSourceAuto, 1, old)
-	insert("fresh-auto", protocol.PlaybookSourceAuto, 0, clk.now())
-	notes, err := s.PlaybookNotes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]bool{}
-	for _, n := range notes {
-		got[n.Subject] = true
-	}
-	if got["old-auto"] || !got["old-pinned"] || !got["fresh-auto"] {
-		t.Fatalf("notes shown: %v", got)
 	}
 }

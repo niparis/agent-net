@@ -14,7 +14,7 @@ import (
 
 // Defects that agent-net records by itself (decision 0103). The gateway knows
 // each change's origin worker, so it does not wait for an agent to remember
-// agent_worker_rate defect_found_later:
+// a defect found later:
 //
 //   - a failed verify after merge: severity 3, or fields.severity of the report;
 //   - a failed test before merge: severity 1, once per revision, never for a

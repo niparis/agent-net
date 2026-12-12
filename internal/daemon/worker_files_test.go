@@ -85,19 +85,6 @@ func TestWorkerHandbackFilesAcrossNodes(t *testing.T) {
 		}
 		return false
 	})
-	eventually(t, "blocked worker proof report reaches weekly count", func() bool {
-		rows, err := g.gw.Store().ScoresWeekly()
-		if err != nil {
-			return false
-		}
-		n := 0
-		for _, row := range rows {
-			for _, count := range row.ProofUnavailable {
-				n += count
-			}
-		}
-		return n == 1
-	})
 	if got := string(mustReadFile(t, dest)); got != "worker result\n" {
 		t.Fatalf("file contents = %q", got)
 	}

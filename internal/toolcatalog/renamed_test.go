@@ -53,7 +53,6 @@ func TestRenamedErrorIsOneLine(t *testing.T) {
 		"agent_list":         "agent_list was renamed to agent_sessions_find.",
 		"agent_graph":        "agent_graph was renamed to agent_graph_read.",
 		"workers":            "workers was renamed to agent_workers_find.",
-		"agent_rate":         "agent_rate was renamed to agent_worker_rate.",
 		"agent_nodes":        "agent_nodes was renamed to agent_machines_find or agent_machine_get.",
 		"ask_owner":          "ask_owner was renamed to agent_message_send.",
 		"graph":              "graph was renamed to agent_graph_read.",

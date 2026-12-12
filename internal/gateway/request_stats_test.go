@@ -191,7 +191,7 @@ func TestMachineGetShowsRequestCounters(t *testing.T) {
 	if u := statFor(t, out.Requests.Last10Min, "query.agents", "unknown"); u.Calls != 1 {
 		t.Fatalf("unknown row = %+v", u)
 	}
-	cat, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: "box", Include: []string{"playbook"}})
+	cat, err := g.MachineGet(context.Background(), protocol.MachineGetRequest{Machine: "box", Include: []string{"track_record"}})
 	if err != nil || cat.Requests != nil {
 		t.Fatalf("category call: err=%v requests=%+v", err, cat.Requests)
 	}

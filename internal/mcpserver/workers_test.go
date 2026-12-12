@@ -48,10 +48,6 @@ func TestWorkerToolsForwardToDaemon(t *testing.T) {
 				return p["project"] == "shop" && p["model"] == "a/b" && (p["harness"] == "" || p["harness"] == nil) && p["owner_words"] == "use a/b for this"
 			}},
 		{"agent_worker_stop", "worker_stop", map[string]any{"worker": "s_w1"}, func(p map[string]any) bool { return p["session"] == "s_w1" }},
-		{"agent_worker_rate", "agent_rate", map[string]any{"worker": "s_w1", "kind": "rating", "score": 4, "note": "the diff was right"},
-			func(p map[string]any) bool {
-				return p["worker"] == "s_w1" && p["score"] == float64(4) && p["note"] == "the diff was right"
-			}},
 	} {
 		n := len(calls)
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: c.tool, Arguments: c.args})

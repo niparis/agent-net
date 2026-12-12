@@ -285,12 +285,11 @@ If no candidate can run, the start is refused before any model is called. The
 refusal names the first three skip reasons and a count of the rest.
 
 A worker start returns the track record for the chosen model and harness on
-that machine, and the playbook notes that match the model, harness, project and
-machine.
+that machine.
 
 Where: `internal/gateway/workers.go` (the launch loop, `workerRecheck`),
 `internal/gateway/choose.go` (`Choose`, `Next`), `internal/gateway/track.go`
-(`choiceNotes`).
+(`trackNotes`).
 
 ## Reading the note
 
@@ -334,17 +333,12 @@ Every candidate the gate skipped gets its own clause, `skipped <candidate>:
 - **Finished worker runs** are recorded with their outcome, fix rounds, failed
   steps, defects, and whether the work merged. A run that was stopped, or ended
   on infrastructure, does not count.
-- **Defects** count when you file them by hand, or when agent-net records one by
+- **Defects** count when the owner files them, or when agent-net records one by
   itself. It records a failed verify after merge, a failed test before merge
   (not a flake), and a fix of a shipped change. A failed merger test step counts
   once.
-- **Caller ratings** are stored with each run. The picker does not read them.
-  The ratings code says so, and a test pins the rule.
 - **Brief defects** (a caller finding that its own brief was poor) are kept apart.
   They never enter the picker.
-- **Playbook notes** are written per model, harness, project and machine. Agent
-  findings can promote a note when enough findings support it, or when the
-  track record is clearly bad. A note you wrote or pinned is never changed.
 - **Prices** come from OpenRouter's public model list, which needs no key. The
   gateway fetches it once a day and keeps the last good copy. A failed fetch
   keeps the old prices. A model whose name does not match a listed price takes
@@ -352,7 +346,7 @@ Every candidate the gate skipped gets its own clause, `skipped <candidate>:
 
 Where: `internal/gateway/picker.go` (`pickerTaskRecords`, `pickerTasksFrom`),
 `internal/gateway/ratings.go`, `internal/gateway/defect_auto.go`,
-`internal/gateway/learn.go` (`evaluatePlaybook`), `internal/gateway/prices.go`,
+`internal/gateway/prices.go`,
 decisions [0103](decisions/0103-agent-net-records-late-defects.md) and
 [0105](decisions/0105-worker-picker-learns-from-results.md).
 
@@ -373,8 +367,6 @@ decisions [0103](decisions/0103-agent-net-records-late-defects.md) and
   (0.9), `picker.k` (5), `picker.bucket_width`, `picker.uncertain_n` and
   `picker.uncertain_boost`, and `picker.weaker_bias`. The switch from decision
   0173 in code and off is `picker.ceiling_rule`.
-- **Playbook notes.** Write a note for a model, harness, project or machine, and
-  pin it so that no later finding changes it.
 - **Pause a model.** Give it a score of 0 in the model scores. No automatic
   start, role list, continue, resume or automatic continue uses it, and the
   note says "paused by the owner". A model with no score is not paused

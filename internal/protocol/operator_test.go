@@ -166,16 +166,14 @@ func TestFormatWorkerNotice(t *testing.T) {
 	n := WorkerNotice{Status: StatusDone, Session: "s_1", Harness: "opencode", Model: "a/b", Project: "shop", Host: "mac", Title: "Fix the parser",
 		RunTime: 3*time.Minute + 12*time.Second + 400*time.Millisecond, Tokens: "10 in, 5 out", Cost: "0.0100",
 		APICost: "$0.43 at API prices", AutoContinue: 2,
-		Struggle: &Struggle{Trace: "trace", Failed: 3, Repeats: 1, Top: []string{"go test ./..."}},
 		Worktree: "/w", Branch: "agent-net/w_1", Head: "abc1234", Change: "ch_1",
-		RateAsk: true, Difficulty: "normal",
-		DiffStat: " x.go | 2 ++\n 1 file changed, 2 insertions(+)"}
+		Difficulty: "normal",
+		DiffStat:   " x.go | 2 ++\n 1 file changed, 2 insertions(+)"}
 	out := FormatWorkerNotice(n, "  the report  ")
 	want := "[agent-net worker notice]\nstatus: done\nworker: s_1 (opencode, a/b), project shop on mac · Fix the parser\npermissions: sandboxed (writes only in its worktree, network on) (no OS sandbox: turned off for this project in node.json)\nrun time: 3m12s\n" +
 		"tokens: 10 in, 5 out\ncost: 0.0100, $0.43 at API prices\nauto-continues: 2\n" +
-		"struggle: 3 failed tool calls, 1 repeats; top: go test ./...\n" +
 		"worktree: /w (branch agent-net/w_1)\nhead: abc1234\nchange: ch_1\nchanges (git diff --stat):\n x.go | 2 ++\n 1 file changed, 2 insertions(+)\n" +
-		"rate worker s_1 (a/b, normal, 3m0s) with agent_worker_rate: 1 to 5 for the result, and one line on why\n\n" +
+		"\n" +
 		ReportMarker + "\nthe report\n\n" + ChecklistMarker + " Before you tell your user it is done: read the diff in /w, follow the accept contract, then report what you checked. The test step owns test suites. Merge only if your user asked."
 	if out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
@@ -202,14 +200,6 @@ func TestFormatWorkerNotice(t *testing.T) {
 	}
 	if !ValidHandbackStatus("done") || !ValidHandbackStatus("blocked") || ValidHandbackStatus("timed out") {
 		t.Error("ValidHandbackStatus")
-	}
-}
-
-func TestOperatorMethodsExcludeAgentOnlyCalls(t *testing.T) {
-	for _, method := range OperatorMethods {
-		if method == OpRate {
-			t.Errorf("agent-only method %s is listed as an operator method", method)
-		}
 	}
 }
 

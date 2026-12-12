@@ -483,21 +483,6 @@ func (claudeLauncher) stats(ctx context.Context, d *Daemon, w *worker) workerSta
 	return claudeTranscriptStats(d.claudeProjectsDir(), w.nativeID)
 }
 
-// struggle reads the session transcript once and counts the run's struggle
-// signs (decision 0133). Claude Code writes every tool call and its result
-// there.
-func (claudeLauncher) struggle(_ context.Context, d *Daemon, w *worker) protocol.Struggle {
-	if w.nativeID == "" {
-		return protocol.Struggle{Trace: protocol.StruggleNoTrace}
-	}
-	projectsDir := d.claudeProjectsDir()
-	path := ClaudeTranscriptPath(projectsDir, w.nativeID, w.path)
-	if path == "" {
-		return protocol.Struggle{Trace: protocol.StruggleNoTrace}
-	}
-	return readClaudeStruggle(path)
-}
-
 // claudeProjectsDir is where Claude Code keeps the transcripts of its sessions.
 func (d *Daemon) claudeProjectsDir() string {
 	return filepath.Join(filepath.Dir(d.cfg.ClaudeSessionsDir), "projects")

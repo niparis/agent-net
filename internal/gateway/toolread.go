@@ -572,7 +572,6 @@ func (g *Gateway) FindMachines(p protocol.MachinesFindRequest) (protocol.Machine
 			Models:      res.Models,
 			Quotas:      res.Quotas,
 			TrackRecord: res.TrackRecord,
-			Playbook:    res.Playbook,
 		}, nil
 	}
 	online, err := checkOnline(p.Online, "any")
@@ -629,9 +628,9 @@ func (g *Gateway) MachineGet(ctx context.Context, p protocol.MachineGetRequest) 
 	if len(p.Include) == 1 {
 		category = p.Include[0]
 		switch category {
-		case "models", "quotas", "track_record", "playbook", "processes":
+		case "models", "quotas", "track_record", "processes":
 		default:
-			return protocol.MachineGetResult{}, fmt.Errorf("include must be processes, models, quotas, track_record or playbook. Example: {\"include\":[\"track_record\"]}")
+			return protocol.MachineGetResult{}, fmt.Errorf("include must be processes, models, quotas or track_record. Example: {\"include\":[\"track_record\"]}")
 		}
 	}
 	nodes, err := g.nodesWithState()
@@ -814,60 +813,8 @@ func (g *Gateway) MachineGet(ctx context.Context, p protocol.MachineGetRequest) 
 		page.Note = pageNote(len(page.Items), total, next)
 		out.TrackRecord = page
 
-	case "playbook":
-		notes, err := g.store.PlaybookNotes()
-		if err != nil {
-			return protocol.MachineGetResult{}, err
-		}
-		models := map[string]bool{}
-		harnesses := map[string]bool{}
-		for _, h := range node.Harnesses {
-			harnesses[h.Name] = true
-			for _, id := range h.Models {
-				models[id] = true
-			}
-		}
-		var rows []protocol.MachinePlaybookRow
-		for _, n := range notes {
-			if !playbookApplies(n, node, harnesses, models, p.Harness, p.ModelFilter) {
-				continue
-			}
-			rows = append(rows, protocol.MachinePlaybookRow{Subject: n.Subject, Note: n.Note})
-		}
-		sort.SliceStable(rows, func(i, j int) bool {
-			if rows[i].Subject != rows[j].Subject {
-				return rows[i].Subject < rows[j].Subject
-			}
-			return rows[i].Note < rows[j].Note
-		})
-		total := len(rows)
-		start, end, next := paging.page(total)
-		page := &protocol.MachinePlaybookPage{Items: []protocol.MachinePlaybookRow{}, Total: total, NextCursor: next}
-		page.Items = append(page.Items, rows[start:end]...)
-		page.Note = pageNote(len(page.Items), total, next)
-		out.Playbook = page
 	}
 	return out, nil
-}
-
-func playbookApplies(n protocol.PlaybookNote, node protocol.NodeView, harnesses, models map[string]bool, harness, modelFilter string) bool {
-	if harness != "" && n.Harness != "" && !strings.EqualFold(n.Harness, harness) {
-		return false
-	}
-	if modelFilter != "" && !strings.Contains(strings.ToLower(n.Subject), strings.ToLower(modelFilter)) {
-		return false
-	}
-	switch n.SubjectKind {
-	case protocol.SubjectMachine:
-		return equalFoldAny(n.Subject, node.NodeID, node.Hostname)
-	case protocol.SubjectModel:
-		return models[n.Subject]
-	case protocol.SubjectModelHarness:
-		return models[n.Subject] && harnesses[n.Harness]
-	case protocol.SubjectHarness:
-		return harnesses[n.Subject]
-	}
-	return false
 }
 
 // FindProjects answers agent_projects_find.

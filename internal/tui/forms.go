@@ -334,8 +334,7 @@ func (m Model) confirmKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // ---- defect found later ----
 
 // startDefect opens the one-line note for a defect found later on the selected
-// worker conversation. The owner files it through the owner path; the worker's
-// caller can do the same with agent_worker_rate kind defect_found_later.
+// worker conversation. The owner files it through the owner path.
 func (m Model) startDefect() (Model, tea.Cmd) {
 	if m.tab != messagesTab {
 		return m, nil

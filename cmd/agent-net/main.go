@@ -71,8 +71,6 @@ const usage = `usage: agent-net <command>
   edge       set or remove an edge
   send       send a message as yourself: agent-net send <session or name> <message...>
   scores     model scores and worker providers: scores providers [provider ...|--default]
-  playbook   the owner's notes about a model: playbook set <model> [--harness H] [--pin] <text>,
-             playbook get <model> [--harness H], playbook pin|unpin <model> [--harness H]
   version    print the version of this binary
 `
 
@@ -186,8 +184,6 @@ func run(ctx context.Context, argv []string, stderr io.Writer) int {
 		err = cmdSend(ctx, args)
 	case "scores":
 		err = cmdScores(ctx, args)
-	case "playbook":
-		err = cmdPlaybook(ctx, args)
 	case "hint": // hidden no-op: setup.RemoveHintHook takes the old hook out
 		// Old Claude settings still run `agent-net hint` on Bash. It stays
 		// only until no machine has the old hook. A home-manager settings

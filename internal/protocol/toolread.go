@@ -231,19 +231,18 @@ type HarnessRow struct {
 
 // MachinesPage answers agent_machines_find.
 type MachinesPage struct {
-	Items       []MachineRow         `json:"items"`
-	Total       int                  `json:"total"`
-	NextCursor  string               `json:"next_cursor,omitempty"`
-	Note        string               `json:"note,omitempty"`
-	Machine     *MachineRow          `json:"machine,omitempty"`
-	Health      *MachineHealth       `json:"health,omitempty"`
-	Usage       *MachineUsageNow     `json:"usage,omitempty"`
-	Requests    *GatewayRequests     `json:"requests,omitempty"`
-	Processes   *MachineProcessPage  `json:"processes,omitempty"`
-	Models      *MachineModelPage    `json:"models,omitempty"`
-	Quotas      *MachineQuotaPage    `json:"quotas,omitempty"`
-	TrackRecord *MachineTrackPage    `json:"track_record,omitempty"`
-	Playbook    *MachinePlaybookPage `json:"playbook,omitempty"`
+	Items       []MachineRow        `json:"items"`
+	Total       int                 `json:"total"`
+	NextCursor  string              `json:"next_cursor,omitempty"`
+	Note        string              `json:"note,omitempty"`
+	Machine     *MachineRow         `json:"machine,omitempty"`
+	Health      *MachineHealth      `json:"health,omitempty"`
+	Usage       *MachineUsageNow    `json:"usage,omitempty"`
+	Requests    *GatewayRequests    `json:"requests,omitempty"`
+	Processes   *MachineProcessPage `json:"processes,omitempty"`
+	Models      *MachineModelPage   `json:"models,omitempty"`
+	Quotas      *MachineQuotaPage   `json:"quotas,omitempty"`
+	TrackRecord *MachineTrackPage   `json:"track_record,omitempty"`
 }
 
 // MachineModelRow is one model in the models category of agent_machine_get.
@@ -300,20 +299,6 @@ type MachineTrackPage struct {
 	Total      int               `json:"total"`
 	NextCursor string            `json:"next_cursor,omitempty"`
 	Note       string            `json:"note,omitempty"`
-}
-
-// MachinePlaybookRow is one playbook note of a machine.
-type MachinePlaybookRow struct {
-	Subject string `json:"subject"`
-	Note    string `json:"note"`
-}
-
-// MachinePlaybookPage pages the playbook category.
-type MachinePlaybookPage struct {
-	Items      []MachinePlaybookRow `json:"items"`
-	Total      int                  `json:"total"`
-	NextCursor string               `json:"next_cursor,omitempty"`
-	Note       string               `json:"note,omitempty"`
 }
 
 // MachineHealth is the daemon's most recent diagnostic report. Disk space may
@@ -391,11 +376,10 @@ type MachineGetResult struct {
 	Usage *MachineUsageNow `json:"usage,omitempty"`
 	// Requests is set with Usage. It is the gateway's own request counters,
 	// not the machine's.
-	Requests    *GatewayRequests     `json:"requests,omitempty"`
-	Models      *MachineModelPage    `json:"models,omitempty"`
-	Quotas      *MachineQuotaPage    `json:"quotas,omitempty"`
-	TrackRecord *MachineTrackPage    `json:"track_record,omitempty"`
-	Playbook    *MachinePlaybookPage `json:"playbook,omitempty"`
+	Requests    *GatewayRequests  `json:"requests,omitempty"`
+	Models      *MachineModelPage `json:"models,omitempty"`
+	Quotas      *MachineQuotaPage `json:"quotas,omitempty"`
+	TrackRecord *MachineTrackPage `json:"track_record,omitempty"`
 }
 
 // ProjectRow is one row of agent_projects_find. Remote and DefaultBranch are

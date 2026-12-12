@@ -10,130 +10,11 @@ import (
 	"github.com/niparis/agent-net/internal/redact"
 )
 
-// The caller's rating of a finished worker (difficulty calibration, part 4).
-// A rating is kept with the run's facts, never with the task text beyond the
-// caller's own one-line note. Part 4 is read only: nothing here is used by
-// ChooseWorkerModel.
+// A defect found after a worker's hand-back (difficulty calibration, part 4).
+// It is kept with the run's facts, never with the task text beyond the
+// caller's own one-line note.
 
 const ratingDifficultyDefault = "normal"
-
-// OfferRate decides whether the caller should be asked to rate a worker whose
-// end notice is about to go out, and records the offer once per worker. It
-// asks for every RateEvery-th finished worker of a caller, and for the first
-// RateFirstTasks finished tasks of a model and effort that has fewer than
-// RateLittleRatings ratings.
-func (s *Store) OfferRate(sessionID string) (protocol.RateOfferResult, error) {
-	out := protocol.RateOfferResult{SessionID: sessionID}
-	if strings.TrimSpace(sessionID) == "" {
-		return out, nil
-	}
-	var harness, model, raw string
-	err := s.db.QueryRow(`SELECT harness, model, worker FROM sessions WHERE id = ?`, sessionID).Scan(&harness, &model, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return out, nil
-	}
-	if err != nil {
-		return out, err
-	}
-	var w protocol.WorkerInfo
-	json.Unmarshal([]byte(raw), &w)
-	caller := strings.TrimSpace(w.Owner)
-	if caller == "" {
-		return out, nil
-	}
-	difficulty := firstNonEmpty(w.DifficultyAsked, w.DifficultyUsed, ratingDifficultyDefault)
-	base, effort := protocol.SplitModelLevel(model)
-	out.Model, out.Effort, out.Harness, out.Difficulty = base, effort, harness, difficulty
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
-
-	// An offer sits on the session's first run, or on the session while no run
-	// is recorded yet (RecordWorkerRun moves it).
-	var asked int
-	err = tx.QueryRow(`SELECT rate_asked FROM worker_runs WHERE session_id = ?1 AND offered_at > 0
-		UNION ALL SELECT rate_asked FROM sessions WHERE id = ?1 AND rate_offered_at > 0 LIMIT 1`, sessionID).Scan(&asked)
-	if err == nil {
-		out.Ask = asked == 1
-		return out, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return out, err
-	}
-
-	var finishedForCaller int
-	if err := tx.QueryRow(offersSQL+`SELECT COUNT(*) FROM offers WHERE caller = ?`, caller).Scan(&finishedForCaller); err != nil {
-		return out, err
-	}
-	ordinal := finishedForCaller + 1
-	ratings, err := countOfModelLevel(tx, `SELECT r.model, COUNT(*) FROM worker_ratings w JOIN worker_runs r ON r.id = w.run_id
-		WHERE r.model = ?1 OR r.model LIKE ?1 || ':%' GROUP BY r.model`, base, effort)
-	if err != nil {
-		return out, err
-	}
-	askedForModel, err := countOfModelLevel(tx, offersSQL+`SELECT model, COUNT(*) FROM offers
-		WHERE asked = 1 AND (model = ?1 OR model LIKE ?1 || ':%') GROUP BY model`, base, effort)
-	if err != nil {
-		return out, err
-	}
-	out.Ask = ordinal%protocol.RateEvery == 0 ||
-		(ratings < protocol.RateLittleRatings && askedForModel < protocol.RateFirstTasks)
-	askedInt := 0
-	if out.Ask {
-		askedInt = 1
-	}
-	at := s.now().Unix()
-	res, err := tx.Exec(`UPDATE worker_runs SET offered_at = ?, rate_asked = ? WHERE id = (SELECT MIN(id) FROM worker_runs WHERE session_id = ?)`, at, askedInt, sessionID)
-	if err != nil {
-		return out, err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		if _, err := tx.Exec(`UPDATE sessions SET rate_offered_at = ?, rate_asked = ? WHERE id = ?`, at, askedInt, sessionID); err != nil {
-			return out, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-// countOfModelLevel sums the counts of a "model, count" query over the models
-// that are this model and effort. A run keeps its model with the effort suffix
-// ("m:high"), the worker's session without it, so the two are compared split.
-func countOfModelLevel(q deliveryQuerier, query, base, effort string) (int, error) {
-	rows, err := q.Query(query, base)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	total := 0
-	for rows.Next() {
-		var model string
-		var n int
-		if err := rows.Scan(&model, &n); err != nil {
-			return 0, err
-		}
-		if b, e := protocol.SplitModelLevel(model); b == base && e == effort {
-			total += n
-		}
-	}
-	return total, rows.Err()
-}
-
-// offersSQL lists the rate offers made so far: one per worker session, with its
-// caller and model. An offer is on the session's first run, or on its session
-// while no run is recorded. The model is the session's, which is the one
-// OfferRate looks up, so an offer is counted for the model it was made for even
-// when the run later reports its model in another form.
-const offersSQL = `WITH offers(caller, model, asked) AS (
-	SELECT COALESCE(NULLIF(r.caller_session_id, ''), r.caller), COALESCE((SELECT x.model FROM sessions x WHERE x.id = r.session_id), r.model), r.rate_asked
-	FROM worker_runs r WHERE r.offered_at > 0
-	UNION ALL SELECT json_extract(CASE WHEN json_valid(worker) THEN worker ELSE '{}' END, '$.owner'), model, rate_asked FROM sessions s
-	WHERE rate_offered_at > 0 AND NOT EXISTS (SELECT 1 FROM worker_runs r WHERE r.session_id = s.id AND r.offered_at > 0)) `
 
 type ratingFacts struct {
 	runID      int64
@@ -210,15 +91,11 @@ func workerRatingFactsOn(q deliveryQuerier, sessionID string) (ratingFacts, bool
 	return f, true, nil
 }
 
-// AddRating stores one caller's rating of a finished worker, or one defect
-// reported after its hand-back. A rating is accepted once per worker; every
-// defect report is accepted and counts again. Both come only from the session
-// that started the worker, or from the owner. The note is cut to one line and
-// secrets are masked.
+// AddRating stores one defect reported after a worker's hand-back. Every
+// report is accepted and counts again. It comes only from the owner. The note
+// is cut to one line and secrets are masked.
 func (s *Store) AddRating(f protocol.RateFrame) (protocol.RateResult, error) {
 	switch strings.TrimSpace(f.Kind) {
-	case "", protocol.RateKindRating:
-		return s.addRating(f)
 	case protocol.RateKindDefectLater:
 		return s.addDefect(f)
 	case protocol.RateKindBriefDefect:
@@ -226,49 +103,6 @@ func (s *Store) AddRating(f protocol.RateFrame) (protocol.RateResult, error) {
 	default:
 		return protocol.RateResult{}, reject("unknown rating kind %q", f.Kind)
 	}
-}
-
-// addRating stores the satisfaction score.
-func (s *Store) addRating(f protocol.RateFrame) (protocol.RateResult, error) {
-	worker := strings.TrimSpace(f.Worker)
-	rater := strings.TrimSpace(f.Rater)
-	if worker == "" || rater == "" {
-		return protocol.RateResult{}, reject("a rating needs a worker session and the session that gives it")
-	}
-	if !protocol.ValidRateScore(f.Score) {
-		return protocol.RateResult{}, reject("score must be 1 to 5, not %d", f.Score)
-	}
-	facts, ok, err := s.workerRatingFacts(worker)
-	if err != nil {
-		return protocol.RateResult{}, err
-	}
-	if !ok {
-		return protocol.RateResult{Worker: worker, Score: f.Score,
-			Reason: "no finished worker with that session ID"}, nil
-	}
-	if facts.caller != rater {
-		return protocol.RateResult{Worker: worker, Score: f.Score,
-			Reason: "that worker was not started by this session"}, nil
-	}
-	note := redact.Secrets(protocol.CleanRateNote(f.Note))
-	var raterModel string
-	s.db.QueryRow(`SELECT model FROM sessions WHERE id = ?`, rater).Scan(&raterModel)
-	at := s.now().Unix()
-	res, err := s.db.Exec(`INSERT OR IGNORE INTO worker_ratings (run_id, session_id, caller, rater_model, score, note, at)
-		VALUES (?,?,?,?,?,?,?)`, facts.runID, worker, rater, raterModel, f.Score, note, at)
-	if err != nil {
-		return protocol.RateResult{}, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return protocol.RateResult{}, err
-	}
-	if n == 0 {
-		return protocol.RateResult{Worker: worker, Score: f.Score,
-			Reason: "this worker already has a rating"}, nil
-	}
-	return protocol.RateResult{Accepted: true, Worker: worker, Kind: protocol.RateKindRating, Score: f.Score,
-		Model: facts.model, Harness: facts.harness, Effort: facts.effort, Difficulty: facts.difficulty, At: at}, nil
 }
 
 // addDefect stores one defect found after the worker's hand-back. There is no

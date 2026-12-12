@@ -33,10 +33,6 @@ func workerStopCall(ctx context.Context, run func(context.Context, string, any) 
 	return opResult(run(ctx, protocol.OpWorkerStop, protocol.WorkerStopRequest{Session: session}))
 }
 
-func rateCall(ctx context.Context, run func(context.Context, string, any) (any, error), in protocol.RateRequest) (map[string]any, error) {
-	return opResult(run(ctx, protocol.OpRate, in))
-}
-
 func handbackCall(ctx context.Context, run func(context.Context, string, any) (any, error), in protocol.WorkerHandbackRequest) (map[string]any, error) {
 	return opResult(run(ctx, protocol.OpWorkerHandback, in))
 }

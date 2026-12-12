@@ -67,18 +67,17 @@ func TestBenchFoldWritePaths(t *testing.T) {
 	report("messages insert, no files", testing.Benchmark(msgStore(false)))
 	report("messages insert, 2 files", testing.Benchmark(msgStore(true)))
 
-	// One submit writes the revision row and then the diff stat, the signals
-	// and the hand-back check of that revision. A resubmit with a new head
+	// One submit writes the revision row and then the diff stat and the
+	// hand-back check of that revision. A resubmit with a new head
 	// does it again on a new revision of the same change.
 	submit := func(stat string, resubmit bool) func(b *testing.B) {
 		return func(b *testing.B) {
 			s, _ := newTestStore(t)
 			r := deliveryRigOn(t, s)
-			signals := []protocol.QualitySignal{{Code: "tests_added", Strength: "strong", Evidence: "adds a test for the new behaviour"}}
 			check := &protocol.HandbackCheck{Status: "passed", ExitCode: 0, DurationMS: 1200, OutputTail: strings.Repeat("ok  \tpackage\t0.5s\n", 20)}
 			do := func(branch string, n int) {
 				q := r.workerSubmit(branch, fmt.Sprintf("%040x", n))
-				q.DiffStat, q.Signals, q.HandbackCheck = stat, signals, check
+				q.DiffStat, q.HandbackCheck = stat, check
 				if _, err := deliveryCall[protocol.ChangeSubmitResult](r, r.a, protocol.FrameChangeSubmit, q); err != nil {
 					t.Fatalf("bench: %v", err)
 				}

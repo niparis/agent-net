@@ -78,7 +78,7 @@ func TestToolsForwardToDaemon(t *testing.T) {
 		"agent_message_send", "agent_message_reply", "agent_message_handoff",
 		"agent_projects_find", "agent_project_add",
 		"agent_worker_start", "agent_worker_stop",
-		"agent_worker_rate", "agent_worker_profiles_find", "agent_worker_profile_add", "agent_worker_profile_remove"}
+		"agent_worker_profiles_find", "agent_worker_profile_add", "agent_worker_profile_remove"}
 	for _, name := range want {
 		if !have[name] {
 			t.Errorf("tool %s is not listed", name)

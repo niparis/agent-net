@@ -158,6 +158,10 @@ DROP TABLE IF EXISTS nudge_pauses`,
 	// 264: finds the stored owner ask of a delivery step by its key alone, on
 	// every gateway start, without scanning the messages.
 	`CREATE INDEX messages_step_ask ON messages (idem_key) WHERE idem_key GLOB 'owner_item:step:*'`,
+	// 265: drops the playbook and the write-only worker ratings. Nothing reads
+	// them.
+	`DROP TABLE IF EXISTS playbook;
+DROP TABLE IF EXISTS worker_ratings`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The

@@ -26,7 +26,7 @@ func TestWorkerEarlyQuitTrackAndPicker(t *testing.T) {
 	if err != nil || !ok || tr.EarlyQuits != 1 || tr.Partial != 1 {
 		t.Fatalf("track: %+v %v", tr, err)
 	}
-	sub, ok, err := s.TrackSubject(protocol.SubjectModel, "model", 0)
+	sub, ok, err := s.TrackRecord(node, "codex", "model", 0)
 	if err != nil || !ok || sub.EarlyQuits != 1 {
 		t.Fatalf("subject: %+v %v", sub, err)
 	}

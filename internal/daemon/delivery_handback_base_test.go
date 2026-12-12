@@ -152,11 +152,6 @@ func TestHandbackDiffIgnoresCommitsFromANewerMain(t *testing.T) {
 	if strings.Contains(q.DiffStat, "other.txt") || !strings.Contains(q.DiffStat, "fix_test.go") {
 		t.Errorf("diff stat counts the newer main:\n%s", q.DiffStat)
 	}
-	for _, s := range q.Signals {
-		if s.Code == protocol.SignalTestTiming || s.Code == protocol.SignalOutOfProportion {
-			t.Errorf("signal %s comes from another change: %s", s.Code, s.Evidence)
-		}
-	}
 	// The notice's "changes (git diff --stat)" reads the same base.
 	if stat, _ := n.d.worktreeFacts(w); strings.Contains(stat, "other.txt") || !strings.Contains(stat, "fix_test.go") {
 		t.Errorf("the notice's diff stat counts the newer main:\n%s", stat)

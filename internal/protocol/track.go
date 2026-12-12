@@ -5,13 +5,11 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode"
 )
 
-// The model track record and the playbook (decision 0022, step 5b). The
-// gateway counts the runs its machines report, per harness and model, and the
-// owner can write a note about a model. Both are shown where a model is
-// chosen: in agent_machines_find and in the agent_worker_start result.
+// The model track record (decision 0022, step 5b). The gateway counts the
+// runs its machines report, per harness and model. The record is shown where a
+// model is chosen: in agent_machines_find and in the agent_worker_start result.
 
 // TrackRecordDays is the read window of the track record and the calibration.
 // The gateway keeps worker runs for ever by default; this only limits which
@@ -42,12 +40,11 @@ type WorkerEvidence struct {
 
 // WorkerRun is one ended worker as the gateway counts it.
 type WorkerRun struct {
-	ProofUnavailable string          `json:"proof_unavailable,omitempty"`
-	RunGeneration    int             `json:"run_generation,omitempty"`
-	Complete         *bool           `json:"complete,omitempty"`
-	Evidence         *WorkerEvidence `json:"evidence,omitempty"`
-	NodeID           string          `json:"node_id"`
-	SessionID        string          `json:"session_id,omitempty"`
+	RunGeneration int             `json:"run_generation,omitempty"`
+	Complete      *bool           `json:"complete,omitempty"`
+	Evidence      *WorkerEvidence `json:"evidence,omitempty"`
+	NodeID        string          `json:"node_id"`
+	SessionID     string          `json:"session_id,omitempty"`
 	// TaskID is the root session for a continued worker, or empty for a root.
 	TaskID  string `json:"task_id,omitempty"`
 	Harness string `json:"harness"`
@@ -76,9 +73,6 @@ type WorkerRun struct {
 	Difficulty      string   `json:"difficulty,omitempty"`
 	DifficultyUsed  string   `json:"difficulty_used,omitempty"`
 	Touches         []string `json:"touches,omitempty"`
-	// Struggle counts the signs that this run fought its environment or its
-	// instructions, from the run's own tool record (decision 0133).
-	Struggle *Struggle `json:"struggle,omitempty"`
 	// Cause is the recorded reason for a failure or for rework after the run:
 	// one of the Cause constants (decision 0145). Empty is an older machine.
 	Cause string `json:"cause,omitempty"`
@@ -247,142 +241,4 @@ func shortDuration(d time.Duration) string {
 		return fmt.Sprintf("%d min", int((d+30*time.Second)/time.Minute))
 	}
 	return fmt.Sprintf("%d s", int((d+500*time.Millisecond)/time.Second))
-}
-
-// PlaybookNoteMaxBytes is the longest playbook note the owner may write.
-const PlaybookNoteMaxBytes = 1024
-
-// PlaybookSubjectMaxBytes is the longest subject of a playbook note.
-const PlaybookSubjectMaxBytes = 200
-
-// Subject kinds of a playbook note.
-const (
-	SubjectModel        = "model"
-	SubjectHarness      = "harness"
-	SubjectModelHarness = "model_harness"
-	SubjectProject      = "project"
-	SubjectMCP          = "mcp"
-	SubjectMachine      = "machine"
-)
-
-// ParseModelHarness reads a model_harness subject: "model@harness".
-func ParseModelHarness(subject string) (model, harness string, ok bool) {
-	i := strings.LastIndex(subject, "@")
-	if i <= 0 || i == len(subject)-1 {
-		return "", "", false
-	}
-	model, harness = strings.TrimSpace(subject[:i]), strings.TrimSpace(subject[i+1:])
-	if model == "" || harness == "" || hasControl(model) || hasControl(harness) {
-		return "", "", false
-	}
-	return model, harness, true
-}
-
-func hasControl(s string) bool {
-	for _, r := range s {
-		if unicode.IsControl(r) {
-			return true
-		}
-	}
-	return false
-}
-
-// PlaybookStaleDays is how many days an unpinned automatic playbook note stays
-// visible after its last update.
-const PlaybookStaleDays = 60
-
-// How a playbook note was made. Automatic notes are no longer made: the old
-// pinned ones keep their source.
-const (
-	PlaybookSourceAuto  = "auto"
-	PlaybookSourceOwner = "owner"
-	PlaybookSourceCTO   = "cto"
-)
-
-// PlaybookNote is one note of the playbook. A model note has SubjectKind model
-// (or model_harness, with Harness); a harness, project, mcp or machine note
-// names its subject directly. An old automatic note carries its support count
-// and the track record line behind it.
-type PlaybookNote struct {
-	SubjectKind string `json:"subject_kind"`
-	Subject     string `json:"subject"`
-	Harness     string `json:"harness,omitempty"`
-	Note        string `json:"note"`
-	Source      string `json:"source,omitempty"`
-	Support     int    `json:"support,omitempty"`
-	TrackLine   string `json:"track_line,omitempty"`
-	Pinned      bool   `json:"pinned,omitempty"`
-	CreatedAt   int64  `json:"created_at,omitempty"`
-	UpdatedAt   int64  `json:"updated_at,omitempty"`
-}
-
-// PlaybookSetRequest is OpPlaybookSet. An empty note removes the entry.
-// Pin, when set, also pins (or unpins) the note.
-type PlaybookSetRequest struct {
-	Model   string `json:"model"`
-	Harness string `json:"harness,omitempty"`
-	Note    string `json:"note"`
-	Pin     *bool  `json:"pin,omitempty"`
-}
-
-// PlaybookGetRequest is OpPlaybookGet.
-type PlaybookGetRequest struct {
-	Model   string `json:"model"`
-	Harness string `json:"harness,omitempty"`
-}
-
-// PlaybookGetResult answers OpPlaybookGet. No note means nothing is stored.
-type PlaybookGetResult struct {
-	Note *PlaybookNote `json:"note,omitempty"`
-}
-
-// CleanPlaybook trims and checks the key and the note. The note keeps its
-// newlines, loses control characters, and is at most PlaybookNoteMaxBytes.
-func CleanPlaybook(model, harness, note string) (string, string, string, error) {
-	model = strings.TrimSpace(model)
-	harness = strings.TrimSpace(harness)
-	if model == "" {
-		return "", "", "", fmt.Errorf("a playbook note needs a model")
-	}
-	if len(model) > PlaybookSubjectMaxBytes || len(harness) > 40 {
-		return "", "", "", fmt.Errorf("the model or harness name is too long")
-	}
-	for _, s := range []string{model, harness} {
-		if hasControl(s) {
-			return "", "", "", fmt.Errorf("the model and harness names have no control characters")
-		}
-	}
-	note = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
-			return -1
-		}
-		return r
-	}, note)
-	note = strings.TrimSpace(note)
-	if len(note) > PlaybookNoteMaxBytes {
-		return "", "", "", fmt.Errorf("a playbook note is at most %d bytes", PlaybookNoteMaxBytes)
-	}
-	return model, harness, note, nil
-}
-
-// Line writes the playbook note for a start result or a machine list.
-func (p *PlaybookNote) Line() string {
-	if p == nil || strings.TrimSpace(p.Note) == "" {
-		return ""
-	}
-	head := "playbook"
-	if p.Subject != "" {
-		head += " [" + p.Subject
-		if p.Harness != "" {
-			head += " · " + p.Harness
-		}
-		head += "]"
-	}
-	if p.Support > 0 {
-		head += fmt.Sprintf(" %d findings", p.Support)
-	}
-	if p.Pinned {
-		head += ", pinned"
-	}
-	return head + ": " + strings.TrimSpace(p.Note)
 }

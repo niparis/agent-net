@@ -179,14 +179,9 @@ func (g *Gateway) NodesInfo() (protocol.NodesInfo, error) {
 			return protocol.NodesInfo{}, err
 		}
 	}
-	notes, err := g.store.PlaybookNotes()
-	if err != nil {
-		return protocol.NodesInfo{}, err
-	}
 	return protocol.NodesInfo{
 		GatewayVersion:  g.opts.Version,
 		Nodes:           nodes,
-		Playbook:        notes,
 		GatewayWarnings: g.ExposureWarnings(),
 	}, nil
 }

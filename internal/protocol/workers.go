@@ -162,10 +162,9 @@ type WorkerContinued struct {
 	Model   string `json:"model,omitempty"`
 	// Title is the new worker's short title.
 	Title string `json:"title,omitempty"`
-	// Track and Playbooks are the gateway's record and the fresh notes for the
-	// chosen harness and model (decision 0022).
-	Track     *TrackRecord   `json:"track,omitempty"`
-	Playbooks []PlaybookNote `json:"playbooks,omitempty"`
+	// Track is the gateway's record for the chosen harness and model
+	// (decision 0022).
+	Track *TrackRecord `json:"track,omitempty"`
 	// Assessment is the judge result this run was started with.
 	Assessment *WorkerAssessment `json:"assessment,omitempty"`
 }
@@ -341,9 +340,6 @@ type WorkerInfo struct {
 	DifficultyAsked string   `json:"difficulty_asked,omitempty"`
 	DifficultyUsed  string   `json:"difficulty_used,omitempty"`
 	Touches         []string `json:"touches,omitempty"`
-	// Struggle is the sign count of the worker's latest run, computed at its
-	// end from the run's own tool record (decision 0133).
-	Struggle *Struggle `json:"struggle,omitempty"`
 	// Cause is the recorded reason for the latest run's failure or rework,
 	// one of the Cause constants (decision 0145). Empty when none is known.
 	Cause     string   `json:"cause,omitempty"`
@@ -467,10 +463,9 @@ type (
 		// OSSandbox is the OS wrapper the worker runs in ("bubblewrap"), or ""
 		// when it runs without one.
 		OSSandbox string `json:"os_sandbox,omitempty"`
-		// Track and Playbooks are the gateway's record for the chosen harness
-		// and model, and the fresh notes about it (decision 0022).
-		Track     *TrackRecord   `json:"track,omitempty"`
-		Playbooks []PlaybookNote `json:"playbooks,omitempty"`
+		// Track is the gateway's record for the chosen harness and model
+		// (decision 0022).
+		Track *TrackRecord `json:"track,omitempty"`
 		// BriefFlags are the advisory notes of the brief lint. They never refuse
 		// a start.
 		BriefFlags []BriefFlag `json:"brief_flags,omitempty"`
@@ -680,14 +675,13 @@ type (
 	}
 	// WorkerStopped is "worker.stopped", machine to gateway.
 	WorkerStopped struct {
-		ProofUnavailable string          `json:"proof_unavailable,omitempty"`
-		RunGeneration    int             `json:"run_generation,omitempty"`
-		Evidence         *WorkerEvidence `json:"evidence,omitempty"`
-		SessionID        string          `json:"session_id"`
-		WorkerID         string          `json:"worker_id"`
-		Project          string          `json:"project"`
-		Harness          string          `json:"harness"`
-		Reason           string          `json:"reason"`
+		RunGeneration int             `json:"run_generation,omitempty"`
+		Evidence      *WorkerEvidence `json:"evidence,omitempty"`
+		SessionID     string          `json:"session_id"`
+		WorkerID      string          `json:"worker_id"`
+		Project       string          `json:"project"`
+		Harness       string          `json:"harness"`
+		Reason        string          `json:"reason"`
 		// Failure is the cleaned error text of the run: a failed model call, or
 		// the report of a failed hand-back (a failed Codex turn reports its
 		// provider error there). It is used to remember provider auth and quota
@@ -725,9 +719,6 @@ type (
 		DifficultyAsked string   `json:"difficulty_asked,omitempty"`
 		DifficultyUsed  string   `json:"difficulty_used,omitempty"`
 		Touches         []string `json:"touches,omitempty"`
-		// Struggle counts the signs that this run fought its environment or
-		// its instructions, from the run's own tool record (decision 0133).
-		Struggle *Struggle `json:"struggle,omitempty"`
 	}
 )
 
@@ -1288,14 +1279,6 @@ type WorkerNotice struct {
 	// Difficulty is the level the caller asked for, or the one the chooser
 	// used. It is empty from an older machine.
 	Difficulty string
-	// RateAsk adds the one-line satisfaction ask to the notice (difficulty
-	// calibration, part 4).
-	RateAsk bool
-
-	// Struggle counts what the run's own tool record showed (decision 0133).
-	// Empty for a run with no trace or a harness the daemon cannot read.
-	Struggle *Struggle
-
 	// OSSandbox is the OS wrapper the worker ran in ("bubblewrap"), or "".
 	OSSandbox string
 
@@ -1390,9 +1373,6 @@ func FormatWorkerNoticeWithSettings(n WorkerNotice, report string, snap settings
 	if n.FrictionDropped > 0 {
 		b.WriteString(frictionDroppedLine(n.FrictionDropped) + "\n")
 	}
-	if line := StruggleLine(n.Struggle); line != "" {
-		b.WriteString(line + "\n")
-	}
 	if n.Worktree != "" {
 		b.WriteString("worktree: " + n.Worktree + " (branch " + n.Branch + ")\n")
 		if n.Head != "" {
@@ -1429,9 +1409,6 @@ func FormatWorkerNoticeWithSettings(n WorkerNotice, report string, snap settings
 		}
 	}
 	b.WriteString(n.VisualEvidence.Lines())
-	if n.RateAsk {
-		b.WriteString(FormatRateAsk(n.Session, n.Model, n.Difficulty, n.RunTime) + "\n")
-	}
 	if strings.TrimSpace(report) != "" {
 		b.WriteString("\n" + ReportMarker + "\n" + strings.TrimSpace(report) + "\n")
 	}

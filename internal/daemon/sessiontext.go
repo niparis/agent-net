@@ -58,7 +58,6 @@ var operatorMethods = map[string]bool{
 	protocol.OpLeadSet: true, protocol.OpTeamWrite: true, protocol.OpTeamHistory: true, protocol.OpGraphGet: true, protocol.OpCharterSet: true, protocol.OpCharterHistory: true, protocol.OpNodeAdd: true, protocol.OpNodeRemove: true, protocol.OpEdgeSet: true, protocol.OpEdgeRemove: true, protocol.OpEdgeHistory: true, protocol.OpDeliveryOwnerSet: true, protocol.OpMergerSet: true, protocol.OpGraphUndo: true, protocol.OpRepoCreate: true, protocol.OpRepoArchive: true, protocol.OpAgentCreate: true, protocol.OpAgentTombstone: true, protocol.OpScopeSet: true, protocol.OpScopeRemove: true,
 	protocol.OpNodeSettingsGet: true, protocol.OpNodeSettingsSet: true,
 	"settings_write": true, "settings_undo": true, "settings_owner_read": true, protocol.OpChangesOwnerFind: true, protocol.OpChangesOwnerReport: true,
-	protocol.OpPlaybookGet: true, protocol.OpPlaybookSet: true,
 	protocol.OpPermissionApply: true,
 	protocol.OpFrictionFind:    true,
 	protocol.OpFrictionMark:    true,
@@ -896,33 +895,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			if method == protocol.OpGraphUndo && q.CTOChat {
 				err = d.recordCTOAction(fmt.Sprintf("undid graph change #%d", q.ID))
 			}
-		}
-	case protocol.OpPlaybookGet:
-		// The note goes into every start result for that model: only the
-		// owner at the keyboard writes or reads it (decision 0022). A read
-		// sends the get request alone; the gateway refuses a set-only field
-		// such as note here.
-		var q protocol.PlaybookGetRequest
-		if err := json.Unmarshal(raw, &q); err != nil || strings.TrimSpace(q.Model) == "" {
-			return nil, true, errors.New(method + " needs model")
-		}
-		var data json.RawMessage
-		if data, err = d.call(ctx, "playbook.get", q); err == nil {
-			res = data
-			d.Logf("playbook.get model=%s harness=%s", q.Model, q.Harness)
-		}
-	case protocol.OpPlaybookSet:
-		var q protocol.PlaybookSetRequest
-		if err := decodeCTOArgs(method, raw, &q, "model", "note"); err != nil {
-			return nil, true, err
-		}
-		if strings.TrimSpace(q.Model) == "" {
-			return nil, true, errors.New(method + " needs model")
-		}
-		var data json.RawMessage
-		if data, err = d.call(ctx, "playbook.set", q); err == nil {
-			res = data
-			d.Logf("playbook.set model=%s harness=%s", q.Model, q.Harness)
 		}
 	case protocol.OpCTOGraphHistory:
 		var p struct {

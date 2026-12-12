@@ -106,17 +106,6 @@ func TestCTOWriteActionsRefuseUnknownArguments(t *testing.T) {
 		}
 		return got.Name
 	}
-	readPlaybook := func(t *testing.T, cli *localClient) string {
-		t.Helper()
-		var got protocol.PlaybookGetResult
-		if err := json.Unmarshal(cli.mustCall("playbook_get", protocol.PlaybookGetRequest{Model: "fixture", Harness: "pi"}), &got); err != nil {
-			t.Fatal(err)
-		}
-		if got.Note == nil {
-			return "none"
-		}
-		return got.Note.Note
-	}
 
 	setters := []ctoSetter{
 		{
@@ -174,17 +163,6 @@ func TestCTOWriteActionsRefuseUnknownArguments(t *testing.T) {
 			right:   `{"name":"America/New_York"}`,
 			cleared: `{"name":""}`,
 			wrong:   `{"name":12}`,
-		},
-		{
-			name: "playbook_set", undo: protocol.OpPlaybookSet,
-			route: settingsAreaRoute("playbook"),
-			baseline: func(t *testing.T, cli *localClient) {
-				cli.mustCall(protocol.OpPlaybookSet, protocol.PlaybookSetRequest{Model: "fixture", Harness: "pi", Note: "keep me"})
-			},
-			read:    readPlaybook,
-			right:   `{"model":"fixture","harness":"pi","note":"new note"}`,
-			cleared: `{"model":"fixture","harness":"pi","note":""}`,
-			wrong:   `{"model":"fixture","harness":"pi","note":12}`,
 		},
 	}
 
