@@ -395,13 +395,12 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 	// launch settings too, so the start does not depend on the settings file.
 	// Mouse tracking comes from the user's Claude settings, which the daemon
 	// owns (decision 0128); a launch carries no copy of it.
-	settings := ""
 	if p.Chief {
 		name = "chief of staff"
 	}
 	in := claudeStartInput{
 		Name:          name,
-		Settings:      claudeSettingsWithMCPAnswers(settings, r.Path),
+		Settings:      claudeSettingsWithMCPAnswers("", r.Path),
 		Model:         p.Model,
 		MCPProfile:    toolcatalog.Role(r.MCPProfile),
 		AutoMemoryOff: r.AutoMemoryOff,
@@ -726,7 +725,6 @@ func (d *Daemon) moveToBackground(ctx context.Context, a protocol.AgentView, soc
 // so a wake and session_change resume open the same way. model is the model
 // the spec names, empty when Claude keeps its own choice.
 func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, model string) {
-	settings := ""
 	role := a.Type == "merger" || a.Harness == "cto" || (a.SessionID != "" && a.SessionID == d.ctoSessionID())
 	// A resumed chief keeps what its start had: no harness memory. Its start
 	// turns auto memory off the same way, through its roleSpec.
@@ -740,7 +738,7 @@ func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, 
 	if role {
 		model = firstNonEmpty(a.RequestedModel, a.Model)
 	}
-	spec = d.claudeStartSpec(context.Background(), claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers(settings, a.Cwd), Skills: skillNode{Session: a.SessionID}, AutoMemoryOff: chief, FullPower: chief})
+	spec = d.claudeStartSpec(context.Background(), claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers("", a.Cwd), Skills: skillNode{Session: a.SessionID}, AutoMemoryOff: chief, FullPower: chief})
 	return spec, model
 }
 
