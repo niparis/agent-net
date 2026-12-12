@@ -46,13 +46,6 @@ const CharterChangedNotice = "[agent-net] The charter changed since it was last 
 // session. The answer is PolicyGot.
 type PolicyGet struct {
 	SessionID string `json:"session_id"`
-	// AgentsHash is the hash of the session's AGENTS.md, read by the daemon on
-	// the session's machine. Only the per-turn path sends it; the gateway uses
-	// it to ask for a charter draft once per version of the file (decision 0088).
-	AgentsHash string `json:"agents_hash,omitempty"`
-	// Turn says the answer is for a model turn, so it may carry the one-time
-	// charter draft request. Other callers of policy.get leave it false.
-	Turn bool `json:"turn,omitempty"`
 }
 
 // PolicyGot answers "policy.get".
@@ -68,9 +61,6 @@ type PolicyGot struct {
 	// is kept apart from Charter, which is hashed to decide when to send it
 	// again. Empty when the session has no notes.
 	Notes string `json:"notes,omitempty"`
-	// DraftRequest is the one-time request to draft the charter from AGENTS.md
-	// (decision 0088). It is set once, for a turn, and is never cached.
-	DraftRequest string `json:"draft_request,omitempty"`
 	// Scopes are the scopes of the role node the session speaks for (a worker
 	// speaks for its caller's node). ScopeRepos maps a team: or agent: over
 	// value to the repos it covers. The daemon answers tool_decide from them

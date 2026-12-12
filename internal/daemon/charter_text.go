@@ -42,8 +42,7 @@ func (lc *localConn) charterTextCall(ctx context.Context, client string, ls *loc
 
 // charterTextFor is the charter text for a session: its node and its agent. A
 // connection with no session, or a session the gateway has not registered yet,
-// gets the global level alone. It never asks for the one-time charter draft
-// request, which belongs to a model turn.
+// gets the global level alone.
 func (d *Daemon) charterTextFor(ctx context.Context, ls *localSession) string {
 	if ls != nil && charterEveryTurn(ls.info.Harness) {
 		return ""

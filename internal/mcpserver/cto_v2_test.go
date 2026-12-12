@@ -146,14 +146,14 @@ func TestCTOV2OutputsMatchCatalogSchemas(t *testing.T) {
 	}
 }
 
-func TestCTOProposalsFindOwnerItemsOutput(t *testing.T) {
+func TestCTOOwnerItemsFindOutput(t *testing.T) {
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
 	srv := NewCTO(func(_ context.Context, method string, _ any) (json.RawMessage, error) {
 		if method != "cto_owner_items_find" {
 			return json.RawMessage(`{}`), nil
 		}
-		return json.RawMessage(`{"items":[{"id":"i_1","tool":"answer","action":"accept","status":"open","reason":"Charter draft","created":"2026-01-01T00:00:00Z","kind":"draft","from":"charter draft","summary":"Charter draft","options":["accept","reject"],"answer":"answer {\"kind\":\"inbox\",\"id\":\"i_1\",\"answer\":\"accept\"}"}],"total":1}`), nil
+		return json.RawMessage(`{"items":[{"id":"m_1","tool":"answer","action":"a","status":"open","reason":"Held request from worker","created":"2026-01-01T00:00:00Z","kind":"held","from":"worker","summary":"Held request from worker","options":["approve","refuse"],"answer":"answer {\"kind\":\"held\",\"message_id\":\"m_1\",\"action\":\"a\"}"}],"total":1}`), nil
 	}, "test")
 	ss, err := srv.Connect(ctx, st, nil)
 	if err != nil {
@@ -180,7 +180,7 @@ func TestCTOOwnerItemsFindFillsMissingFields(t *testing.T) {
 		if method != "cto_owner_items_find" {
 			return json.RawMessage(`{}`), nil
 		}
-		return json.RawMessage(`{"items":[{"id":"pp_1","tool":"cto_op","status":"pending"},{"id":"cd_2","tool":"cto_op","action":"learned_answer","status":"pending","reason":"why","created":"2026-01-01T00:00:00Z"}],"total":2}`), nil
+		return json.RawMessage(`{"items":[{"id":"m_1","tool":"cto_op","status":"pending"},{"id":"m_2","tool":"cto_op","action":"held_answer","status":"pending","reason":"why","created":"2026-01-01T00:00:00Z"}],"total":2}`), nil
 	}, "test")
 	ss, err := srv.Connect(ctx, st, nil)
 	if err != nil {

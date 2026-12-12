@@ -54,7 +54,6 @@ var requestParams = []any{
 	GraphNodeRequest{},
 	GraphUndoFrame{},
 	CharterSetRequest{},
-	CharterDraftFrame{},
 	RateFrame{},
 	PermissionTrustAsk{},
 	PermissionApplyFrame{},

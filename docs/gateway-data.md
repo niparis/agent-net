@@ -306,24 +306,24 @@ Owner settings and their history.
 
 - **Holds:** One agent of the org tree: a named role (coding agent, bot, lead) with its team (`team_id`), its pinned lead session (`lead_session`), a `lead_level` column that is no longer read or written (decision 0205), a tombstone flag when it is retired, and its settings token. `agents.lead_session` and `agents.lead_level` are the single source for an agent's lead session and explicit lead-level grant.
 - **Written by:** `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/graph_lifecycle.go`, `gateway/lead_session.go`, `gateway/leads_max.go`, `gateway/org_tree.go`, `gateway/session_replace.go`, `gateway/store.go` and others
-- **Read by:** `gateway/agent_scopes.go`, `gateway/asks_to.go`, `gateway/authority.go`, `gateway/bot_agent.go`, `gateway/caller_agent.go`, `gateway/charter_drafts.go`, `gateway/cto_lead.go`, `gateway/friction.go`, `gateway/graph_lifecycle.go` and others
+- **Read by:** `gateway/agent_scopes.go`, `gateway/asks_to.go`, `gateway/authority.go`, `gateway/bot_agent.go`, `gateway/caller_agent.go`, `gateway/cto_lead.go`, `gateway/friction.go`, `gateway/graph_lifecycle.go` and others
 - **Shown in:** TUI, Graph; tool `agent_graph_read`; CTO op `agent_create`; CTO op `agent_tombstone`; CTO op `lead_set`
 - **Kept:** Forever (a retired agent is only flagged as tombstoned).
 
 ### charter_drafts
 
-- **Holds:** One charter value that a session drafted from the project AGENTS.md (`pending`, `accepted`, `rejected`, `superseded`), or an `asked` marker (`status='asked'`, `source_hash`, `asked_at`) so a session is not asked twice for the same source text.
-- **Written by:** `gateway/charter_drafts.go`
-- **Read by:** `gateway/charter_drafts.go`, `gateway/chief.go`, `gateway/store_inbox.go`
-- **Shown in:** TUI, Graph; TUI; tool `agent_charter_draft`; CTO op `needs_you`
-- **Kept:** Forever (the status changes to accepted or rejected, the row stays; the `asked` row is replaced when the source text changes).
+- **Holds:** Rows from the removed charter draft flow: drafted charter values and the `asked` markers of that flow. Nothing writes or reads them now.
+- **Written by:** nothing.
+- **Read by:** nothing.
+- **Shown in:** nothing.
+- **Kept:** As they are. The table is not dropped: migrations are append-only, and a later one may drop it.
 
 ### charter_values
 
 - **Holds:** One charter setting (a rule or text) for a level (global, team, agent or repo), a scope and an attribute, with who set it and when.
 - **Written by:** `gateway/charter_levels.go`, `gateway/charter_store.go`, `gateway/graph_cutover_auto.go`, `gateway/store_graph.go`
 - **Read by:** `gateway/agent_charter.go`, `gateway/charter_levels.go`, `gateway/charter_resolver.go`, `gateway/charter_store.go`, `gateway/chief.go`, `gateway/cto_graph.go`, `gateway/graph_refs.go`, `gateway/graph_view.go` and others
-- **Shown in:** TUI, Graph; tool `agent_graph_read`; tool `agent_charter_draft`; CTO op `charter_set`; CTO op `charter_history`
+- **Shown in:** TUI, Graph; tool `agent_graph_read`; CTO op `charter_set`; CTO op `charter_history`
 - **Kept:** Until the value is cleared, undone, or its repo is removed.
 
 ### graph_edges
@@ -338,7 +338,7 @@ Owner settings and their history.
 
 - **Holds:** One recorded change to the org tree (charter value, link, lifecycle or team change) with old and new value, who made it and when. Undo and the history views read it.
 - **Written by:** `gateway/graph_cutover_auto.go`, `gateway/graph_lifecycle.go`, `gateway/leads_max.go`, `gateway/store_graph.go`
-- **Read by:** `gateway/charter_drafts.go`, `gateway/cto_graph.go`, `gateway/graph_refs.go`, `gateway/graph_view.go`, `gateway/store_graph.go`, `gateway/teams.go`
+- **Read by:** `gateway/cto_graph.go`, `gateway/graph_refs.go`, `gateway/graph_view.go`, `gateway/store_graph.go`, `gateway/teams.go`
 - **Shown in:** TUI, Graph; CTO op `graph_undo`; CTO op `charter_history`; CTO op `edge_history`; CTO op `team_history`
 - **Kept:** Forever.
 
@@ -386,7 +386,7 @@ Owner settings and their history.
 
 - **Holds:** One team: a name, purpose, single team lead (`owner_agent_id`), authority mode, held-back text, where asks go, whether the lead merges, and its settings token. `teams.owner_agent_id` is the single source for a team's lead.
 - **Written by:** `gateway/leads_max.go`, `gateway/store_graph.go`, `gateway/teams.go`
-- **Read by:** `gateway/asks_to.go`, `gateway/authority.go`, `gateway/charter_drafts.go`, `gateway/charter_levels.go`, `gateway/charter_resolver.go`, `gateway/cto_lead.go`, `gateway/desk_rules.go`, `gateway/lead_route.go`, `gateway/lead_session.go` and others
+- **Read by:** `gateway/asks_to.go`, `gateway/authority.go`, `gateway/charter_levels.go`, `gateway/charter_resolver.go`, `gateway/cto_lead.go`, `gateway/desk_rules.go`, `gateway/lead_route.go`, `gateway/lead_session.go` and others
 - **Shown in:** TUI, Graph; CTO op `team_create`; CTO op `team_settings_set`; CTO op `team_history`; tool `agent_graph_read`
 - **Kept:** Forever (an archived team is only marked inactive).
 

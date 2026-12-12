@@ -170,7 +170,7 @@ Kinds: asks, admin, merge, release, deploy, review, permissions. Over: `all`, `t
 
 ### admin - run admin tools
 
-- Tools: `agent_bar_edit`, `agent_charter_draft`, `agent_project_add`, `agent_worker_profile_add`, `agent_worker_profile_remove`
+- Tools: `agent_bar_edit`, `agent_project_add`, `agent_worker_profile_add`, `agent_worker_profile_remove`
 - cto_op: any method except the owner-only actions
 
 The answer from the scope check is allow or no decision, never block: a call outside every scope falls back to the harness's own permission prompt. The Claude hook, Codex command approvals and OpenCode permission prompts answer through `tool_decide`. Pi has no permission prompt; it only reads the Delegated authority line.

@@ -2,12 +2,17 @@ package gateway
 
 import "database/sql"
 
+// rowQuerier is a store or a transaction.
+type rowQuerier interface {
+	QueryRow(string, ...any) *sql.Row
+}
+
 // The three old charter stores had the same shape. Repo values use level
 // "repo" and the repo name as scope; agent values use level "agent" and the
 // agent id. Every charter read and write goes through these four helpers.
 
 // charterValueTx returns the stored value, or sql.ErrNoRows.
-func charterValueTx(q draftQuerier, level, scope, attr string) (string, error) {
+func charterValueTx(q rowQuerier, level, scope, attr string) (string, error) {
 	var value string
 	err := q.QueryRow(`SELECT value FROM charter_values WHERE level=? AND scope=? AND attr=?`, level, scope, attr).Scan(&value)
 	return value, err

@@ -37,7 +37,6 @@ func reject(format string, args ...any) error { return Rejection(fmt.Sprintf(for
 // Store is the gateway's SQLite database.
 type Store struct {
 	upsertSeen     sync.Map // session report key -> sessionSeen, see session_upsert_skip.go
-	draftSkips     sync.Map // session and repo -> why a charter draft was last not asked
 	graphRefsOn    atomic.Bool
 	settingsHookMu sync.RWMutex
 	settingsHook   func()

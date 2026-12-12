@@ -176,18 +176,6 @@ func (d *Daemon) executeCTOOperator(ctx context.Context, raw json.RawMessage) (a
 			if len(ids) > 0 {
 				plan = append(plan, undoCall("sessions_archive", protocol.SessionsArchiveRequest{IDs: ids, Restore: !q.Restore}))
 			}
-		case protocol.OpDraftAnswer:
-			var request protocol.DraftAnswerRequest
-			if json.Unmarshal(p.Arguments, &request) == nil && request.Action == "accept" {
-				// The answer is the stored row, and it names the graph entry
-				// the accept wrote.
-				var row struct {
-					HistoryID int64 `json:"history_id"`
-				}
-				if json.Unmarshal(data, &row) == nil && row.HistoryID != 0 {
-					plan = append(plan, undoCall("graph_undo", protocol.GraphUndoRequest{ID: row.HistoryID}))
-				}
-			}
 		}
 		return plan, nil
 	}, d.recordCTOAction, func(text string, options []string) error {

@@ -59,7 +59,6 @@ func TestCTOOpsHavePurposeSchemaExampleAndGate(t *testing.T) {
 	for name, want := range map[string]string{
 		"gateway_backup":  "direct",
 		"charter_history": "direct",
-		"drafts_list":     "direct",
 		"step_report":     "direct",
 	} {
 		op, ok := mcpserver.CTOOpByName(name)
@@ -86,7 +85,7 @@ func TestCTOOpsListGroupsAndFilter(t *testing.T) {
 			seen[op.Name] = true
 		}
 	}
-	for _, name := range []string{"gateway_backup", "charter_history", "drafts_list", "step_report", "chief_set", "permission_apply"} {
+	for _, name := range []string{"gateway_backup", "charter_history", "step_report", "chief_set", "permission_apply"} {
 		if !seen[name] {
 			t.Errorf("op list misses %s", name)
 		}

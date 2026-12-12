@@ -109,17 +109,9 @@ const (
 	OpPlaybookGet = "playbook_get" // takes PlaybookGetRequest, answers PlaybookGetResult
 	OpPlaybookSet = "playbook_set" // takes PlaybookSetRequest, answers PlaybookGetResult
 
-	// OpCharterDraft proposes one charter value drafted from AGENTS.md
-	// (decision 0088). Open to agent sessions, not to the command line.
-	OpCharterDraft = "agent_charter_draft" // takes CharterDraftRequest, answers CharterDraftResult
 	// OpBarEdit adds, edits or removes rules of a project's bar.
 	OpBarEdit = "agent_bar_edit" // takes BarEditRequest, answers BarEditResult
 
-	// OpDraftsList lists the pending charter drafts for the owner.
-	OpDraftsList = "drafts_list" // answers []CharterDraft
-	// OpDraftAnswer accepts or rejects one pending charter draft. Owner only,
-	// and the CTO through its process-checked operator path.
-	OpDraftAnswer = "draft_answer" // takes DraftAnswerRequest, answers CharterDraft
 	// OpPermissionApply applies permission rules or folder trust on the
 	// owner's quoted words. Owner only, and the CTO through its
 	// process-checked operator path.

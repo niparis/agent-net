@@ -15,7 +15,7 @@ import (
 
 // BenchmarkRealPoolLatency measures how long reads wait while a writer runs,
 // on a copy of the real database (AGENT_NET_BENCH_DB, see benchRealGateway).
-// Four reader goroutines cycle through query.agents, charter.drafts and graph.get
+// Four reader goroutines cycle through query.agents and graph.get
 // as the TUI and the CTO do; one writer reports session.upsert all the time.
 // Each call is timed on the wall clock, because the live problem was waiting,
 // not CPU. It reports the median and the 95th percentile of each call.
@@ -42,21 +42,10 @@ func BenchmarkRealPoolLatency(b *testing.B) {
 	if os.Getenv("AGENT_NET_BENCH_NOCACHE") != "" {
 		g.store.connector = nil
 	}
-	node, agents, infos := benchOnlineNode(b, g)
+	node, _, infos := benchOnlineNode(b, g)
 	nc := &nodeConn{id: node}
 	nc.graphRefs.Store(true)
 	nc.sessionAgents.Store(true)
-
-	// charter.drafts needs the owner's session.
-	ownerNC, ownerID := nc, agents[0].SessionID
-	if all, err := g.store.Agents(protocol.QueryAgents{OnlineOnly: true}); err == nil {
-		for _, a := range all {
-			if a.Harness == protocol.OwnerHarness {
-				ownerNC, ownerID = &nodeConn{id: a.NodeID}, a.SessionID
-				break
-			}
-		}
-	}
 
 	seconds := benchEnvInt("AGENT_NET_BENCH_SECONDS", 8)
 	readers := benchEnvInt("AGENT_NET_BENCH_READERS", 4)
@@ -76,11 +65,6 @@ func BenchmarkRealPoolLatency(b *testing.B) {
 		run  func() error
 	}{
 		{"query.agents", func() error { return call("query.agents", protocol.QueryAgents{}) }},
-		{"charter.drafts", func() error {
-			g.validToolOwner(ownerNC, ownerID)
-			_, err := g.store.PendingCharterDrafts()
-			return err
-		}},
 		{"graph.get", func() error { return call("graph.get", protocol.QueryGraph{}) }},
 	}
 

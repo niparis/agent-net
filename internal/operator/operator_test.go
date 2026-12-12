@@ -237,7 +237,7 @@ func TestSnapshotSlowBestEffort(t *testing.T) {
 		switch method {
 		case protocol.OpInfo:
 			return protocol.OperatorInfo{Connected: true}, ""
-		case protocol.OpWorkerLog, protocol.OpWorkerProfiles, protocol.OpScoresGet, protocol.OpDraftsList:
+		case protocol.OpWorkerLog, protocol.OpWorkerProfiles, protocol.OpScoresGet:
 			return []any{}, ""
 		case protocol.OpNodes:
 			<-release
