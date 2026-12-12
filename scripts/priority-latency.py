@@ -7,7 +7,9 @@ the same child under `agent-net test-run` (lowest priority).
 
 Everything is throwaway: a build, a gateway and one daemon in a temp folder.
 The real agent-net is not touched. A gateway here is not a service, so the
-settings of the service files are not measured, only those of the child.
+settings of the service files are not measured. The user's systemd is hidden
+from the rig, so on Linux the slice is not measured either: nice and the I/O
+class are.
 
     scripts/priority-latency.py [--rounds 3] [--calls 30] [--procs CORES]
 """
@@ -20,21 +22,26 @@ p.add_argument("--procs", type=int, default=os.cpu_count())
 a = p.parse_args()
 
 repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-tmp = tempfile.mkdtemp(prefix="anet-prio.", dir="/tmp")
+tmp = tempfile.mkdtemp(prefix="anp.")
 binary = os.path.join(tmp, "agent-net")
 env = dict(os.environ, HOME=tmp, AGENT_NET_NO_SERVICE="1",
            AGENT_NET_CONFIG_DIR=f"{tmp}/cfg", AGENT_NET_STATE_DIR=f"{tmp}/state",
            AGENT_NET_SOCKET=f"{tmp}/d.sock", AGENT_NET_GATEWAY_DATA=f"{tmp}/gw",
            AGENT_NET_CLAUDE_SESSIONS_DIR=f"{tmp}/empty")
+env.pop("DBUS_SESSION_BUS_ADDRESS", None)
+env["XDG_RUNTIME_DIR"] = tmp
 services = []
-failed = False
+failed = keep = False
 
 
 def wait_for(what, ok, limit=60):
     deadline = time.monotonic() + limit
     while not ok():
         if time.monotonic() > deadline:
-            raise SystemExit(f"timed out waiting for {what}; logs are in {tmp}")
+            global keep
+            keep = True
+            said = open(f"{tmp}/test-run.log").read()[-500:] if os.path.exists(f"{tmp}/test-run.log") else ""
+            raise SystemExit(f"timed out waiting for {what}; logs are in {tmp}\n{said}")
         time.sleep(0.1)
 
 
@@ -127,5 +134,6 @@ finally:
         proc.terminate()
     for proc in services:
         proc.wait(timeout=30)
-    shutil.rmtree(tmp, ignore_errors=True)
+    if not keep:
+        shutil.rmtree(tmp, ignore_errors=True)
 sys.exit(1 if failed else 0)

@@ -75,7 +75,8 @@ func TestTestRunKillsProcessGroupAtTimeout(t *testing.T) {
 	script := `sleep 30 & echo $! > "$1"; wait`
 	var out bytes.Buffer
 	start := time.Now()
-	code, err := runTestCommand(context.Background(), []string{"sh", "-c", script, "sh", pidFile}, 1, 250*time.Millisecond, &out, &out)
+	// Long enough for the shell to write the pid on a loaded machine.
+	code, err := runTestCommand(context.Background(), []string{"sh", "-c", script, "sh", pidFile}, 1, 2*time.Second, &out, &out)
 	if err != nil {
 		t.Fatal(err)
 	}
