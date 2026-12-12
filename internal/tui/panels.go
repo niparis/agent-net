@@ -41,7 +41,6 @@ const (
 	panelTips            = "Tips"
 	panelStanding        = "Standing orders and notes"
 	panelWorkingRules    = "Working rules and guidance"
-	panelNudges          = "Nudges"
 	panelNeedsYou        = "Needs you"
 	panelInboxDetail     = "Inbox detail"
 	panelLog             = "Log"
@@ -97,5 +96,4 @@ var panelTable = []panelSpec{
 	{tab: settingsTab, title: panelTips},
 	{tab: settingsTab, title: panelStanding},
 	{tab: settingsTab, title: panelWorkingRules},
-	{tab: settingsTab, title: panelNudges},
 }

@@ -3710,7 +3710,7 @@ session at all is refused. Typed Graph reads expose `lead`, `max_agents`, `agent
 
 A routed request carries the redirect note and then one line for the lead: `You lead <scope>: answer this or hand it off to <original target> with agent_message_handoff.` Only the session that is the lead gets that line. When the pinned lead waits for its user and a live session of the lead takes the request instead, the line says the lead session is waiting. The sender's receipt keeps the short note only.
 
-A redirected request that still has no reply after the reply reminder's grace sends its sender one notice from agent-net, and the chief of staff one when the owner approved the request. It is the `redirect_reminder` nudge, so the chief can pause it, and it uses the same grace and window as the reply reminder, with no separate interval.
+A redirected request that still has no reply after the reply reminder's grace sends its sender one notice from agent-net, and the chief of staff one when the owner approved the request. It is the `redirect_reminder` nudge, and it uses the same grace and window as the reply reminder, with no separate interval.
 
 **Handing off.** `agent_message_handoff(message_id, to_session, note)` passes a request or notification you received to another session (ID or exact name). The new message keeps the original sender and conversation, so the member's reply goes to the asker and not to the lead. The body starts with a line that names the lead, then the lead's optional note, then the original text without the redirect note. Your copy of the request counts as answered. When the member replies, the gateway stores a copy of the reply for the lead as a notification from the member. A reply cannot be handed off. The result is a message receipt.
 
@@ -4067,52 +4067,7 @@ At session start `context.get` answers the charter text in `charter` and the not
 
 The owner judgments view lists notes when `agent_owner_judgments_find` has `kind` `feedback`, `fact` or `reference`, or `stale: true`; rows then carry `scope`, `scope_ref`, `name`, `description`, `uses`, `used_at` and `stale`. Without these, notes are not returned as judgments. In the TUI, Settings, "Standing orders and notes" lists each note with kind, name, description and scope, and marks stale ones; `x` deletes one and `u` puts it back (`standing_orders` with `action` `list` also answers `notes`).
 
-### Chief of staff nudge pauses
-
-Only the registered chief session can use these tools. The chief can apply a
-pause without asking the owner. Every apply and resume appears in the log
-with Undo. The owner can undo a pause to end it, or undo a resume to restore it
-with its original expiry.
-
-- `agent_nudge_pause {kind, team | agent, until?, reason?, mode}`: give exactly
-  one team name or agent name/id. `mode: "preview"` lists target session names
-  and the count of this kind's messages to them in the last 24 hours, without
-  writing anything. `mode: "apply"` stores the pause and returns its `id`.
-- `agent_nudge_resume {id}`: end a pause now. This sends no messages.
-- `agent_nudge_pauses_find {}`: list active and ended pauses, including
-  `ended_at` and `ended_by` for ended ones. Times are Unix nanoseconds.
-
-`until` may be an RFC3339 time, such as `2026-11-18T00:00:00Z`, or
-`"provider_reset"`. Provider reset ends when none of the target's sessions has
-`limited_until` in the future, with a seven-day safety expiry. Omit `until` for
-no expiry. An agent pause covers all its sessions; a team pause covers all
-sessions of its current agent members and sessions in member repos.
-
-| Kind | Automatic message paused |
-| --- | --- |
-| `idle_check` | Is your task done? |
-| `autonomy_continue` | You said you have work left; carry on |
-| `reply_reminder` | A peer is waiting for your answer |
-| `loop_tick` | The repo lead's standing loop prompt |
-| `step_reminder` | A ready step task reminder, including batched reminders |
-| `stuck_step` | A step has waited without being claimed |
-| `undelivered` | Your message was not delivered or may not have arrived |
-| `waiting_notice` | The recipient is waiting for its user's answer |
-| `wake_failed` | The recipient is offline and could not be woken |
-| `member_blocked` | A member is blocked or waiting, sent to its lead |
-| `redirect_reminder` | A redirected or handed-off request still has no reply |
-| `owed_reply` | You still owe a final reply to an open request or order |
-
-The target is the recipient of the automatic message. Pauses suppress message
-creation and leave each mechanism's bookkeeping unchanged. Nothing accumulates
-for delivery on resume; the next due check uses the normal rules. First step
-task notices, step results, owner messages, peer requests and replies, worker
-notices, and the chief's own brief wake and ask batches are unaffected. Current
-mechanisms and defaults remain unchanged unless the chief applies a pause.
-
-Applying a pause also expires matching nudges already queued at the gateway.
-Delivery rechecks pauses before sending or waking a session, so a saved queue
-snapshot cannot replay an expired nudge after resume.
+### Automatic nudges
 
 An `agent_announce` answers the idle check for the session's current work. The
 check records its time and a fingerprint of the task, waiting field, owed
@@ -4137,35 +4092,9 @@ again at its former due time. Verify reminders also record the covered due
 slot to preserve the 30m, 2h, 8h, 24h, then daily backoff. Cadences, settings
 and defaults do not change. Steps waiting on an event remain ineligible.
 
-A pause on one part of a queued nudge envelope removes only that part. Other
-eligible parts still arrive. Paused nudges cannot trigger the one-hour
-lookahead. Session-start failure notifications keep the complete actionable
+Session-start failure notifications keep the complete actionable
 error text, including MCP server details, and use the agent-net sender even
 when the requesting session is the CTO.
-
-### Nudge firing log
-
-Every automatic nudge in the table above writes one row to `nudge_fires` with
-its kind, recipient session, the session's agent and team at fire time, message
-id and time. A batched envelope has one row per original nudge message.
-
-A nudge counts as followed when the first of these comes from the recipient
-within 30 minutes after it fired: an agent-net tool call, an announce, step
-evidence, or a message that is not an ack. The 30 minute window is a code
-constant, not a setting. A tool call marks matching rows at once; the other
-signals are marked when the stats are read, using indexed lookups rather than a
-message scan.
-
-`agent_nudge_stats {since?, kind?, team?, agent?}` returns fires, followed and
-the useful rate per kind by agent and per kind by team, most fires first. The
-window defaults to the last 24 hours; `since` is an RFC3339 time. The chief has
-the tool through the normal agent role. The CTO tool list is at its schema
-budget, so the CTO reads the same numbers in the TUI.
-
-The TUI Settings tab has a Nudges section with the total and the five kinds
-with the most fires. `agent_nudge_pause` in preview mode also returns a
-`useful_line`, for example `useful 2 of 14 in 24h`; preview still writes
-nothing. No nudge behaviour, default or setting changes.
 
 
 ### Visual proof from workers

@@ -142,30 +142,6 @@ One row per message between sessions, the owner and bots: sender, recipient, typ
 - **Shown in:** TUI, Messages, tool `agent_message_send`, tool `agent_message_reply`, tool `agent_messages_find`, tool `agent_message_get`, tool `agent_message_withdraw`, tool `agent_message_handoff`
 - **Kept:** Forever by default (the gateway flag --keep-messages is 0); when set, older rows go on the hourly prune except bot mail not yet read and rows behind open reject or escalate outcomes. The owner prompt on a message is cleared after 90 days (hourly prune).
 
-### `nudge_fires`
-
-One row per automatic nudge sent to an agent: its kind, recipient, team and message, when it fired and whether and how work followed within 30 minutes.
-
-- **Columns:** `id`, `kind`, `recipient`, `agent_id`, `team_id`, `message_id`, `fired_at`, `followed_at`, `followed_kind`, `checked_at`
-- **Rows on 2026-11-22:** 975
-- **Written by:** `gateway/nudge_fires.go:TouchNudgeWork`, `gateway/nudge_fires.go:markNudgeFollows`, `gateway/nudge_fires.go:recordNudgeFire`
-- **Read by:** `gateway/nudge_fires.go:markNudgeFollows`, `gateway/nudge_fires.go:nudgeStats`, `gateway/nudge_fires.go:nudgeUseful`
-- **Shown in:** tool: agent_nudge_stats
-- **Kept:** for ever; no code deletes it
-- **Note:** Area changed from sessions to messages: each row points to a message.
-
-### `nudge_pauses`
-
-One row per pause of automatic nudges for a team or an agent: kind, until when, reason, who paused and ended it, and how to undo it.
-
-- **Columns:** `id`, `kind`, `team_id`, `agent_id`, `until_at`, `provider_reset`, `reason`, `created_at`, `created_by`, `ended_at`, `ended_by`, `receipt`, `undo_action`
-- **Rows on 2026-11-22:** 2
-- **Written by:** `gateway/nudge_pause.go:PauseNudge`, `gateway/nudge_pause.go:ResumeNudge`, `gateway/nudge_pause.go:expireNudgePauses`, `gateway/nudge_pause.go:undoNudge`
-- **Read by:** `gateway/nudge_pause.go:(package level)`, `gateway/nudge_pause.go:FindNudgePauses`, `gateway/nudge_pause.go:readNudge`
-- **Shown in:** tool: agent_nudge_pause, tool: agent_nudge_resume, tool: agent_nudge_pauses_find
-- **Kept:** for ever; ended pauses are kept on purpose
-- **Note:** Area changed from sessions to messages (nudges are automatic messages). expireNudgePauses only marks rows ended; the comment says ended rows are preserved.
-
 ## Organization
 
 ### `agent_loops`
@@ -590,7 +566,7 @@ One row per report on a delivery step (accept, review, test, merge, release or v
 - **Columns:** `seq`, `change_id`, `revision`, `step`, `for_step`, `after_merge`, `result`, `commit_hash`, `fields`, `by_session`, `reported_by`, `by_model`, `by_model_family`, `note`, `at`
 - **Rows on 2026-11-22:** 6539
 - **Written by:** `gateway/delivery_changes.go:insertEvidence`
-- **Read by:** `gateway/delivery_changes.go:changeEvidence`, `gateway/delivery_changes.go:reopenOwnReport`, `gateway/delivery_tasks.go:checkNodeTask`, `gateway/delivery_waiting.go:(package level)`, `gateway/follow_ups.go:eventHappened`, `gateway/member_loop.go:memberWorkerLines`, `gateway/nudge_fires.go:markNudgeFollows`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/scores_weekly.go:ScoresWeeklyAt`
+- **Read by:** `gateway/delivery_changes.go:changeEvidence`, `gateway/delivery_changes.go:reopenOwnReport`, `gateway/delivery_tasks.go:checkNodeTask`, `gateway/delivery_waiting.go:(package level)`, `gateway/follow_ups.go:eventHappened`, `gateway/member_loop.go:memberWorkerLines`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/scores_weekly.go:ScoresWeeklyAt`
 - **Shown in:** TUI (Evidence panel), tool: agent_step_report, tool: agent_changes_find
 - **Kept:** for ever, the database refuses to update or delete these rows
 - **Note:** Append-only: triggers abort UPDATE and DELETE.

@@ -26,7 +26,7 @@ session_agent_list integrations_get hidden_get onboarding_get timezone_get
 protected_providers_get worker_floors_get worker_providers_get difficulty_get scores_get scores_weekly
 worker_rotation_get difficulty_judge_pick cto_events cto_graph_history held_list team_history
 graph_get charter_history edge_history node_settings_get settings_owner_read changes_owner_find playbook_get picker_get
-nudge_stats friction_find`
+friction_find`
 
 const CTOOperatorChanges = `operator_undo sessions_archive cto_enter cto_send session_enter apps.public.restore session_pin apps.refuse apps.public.url gateway_backup
 session_stop session_resume session_agent_set notes_copy notes_uncopy draft_answer hidden_set onboarding_set timezone_set

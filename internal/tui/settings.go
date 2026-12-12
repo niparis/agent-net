@@ -148,35 +148,7 @@ func (m Model) settingsItems() []settingsItem {
 		}
 		items = append(items, settingsItem{7, "setting-value", i, label})
 	}
-	items = append(items, m.nudgeStatItems()...)
 	return items
-}
-
-// nudgeStatItems is the small Settings table of automatic nudge usefulness.
-// It is sorted by most fires and capped, so a busy network does not push the
-// working rules off the screen.
-const nudgeStatRows = 5
-
-func (m Model) nudgeStatItems() []settingsItem {
-	total := "Nudges (24h): not read yet"
-	if m.nudgeStatsErr != nil {
-		total = "Nudges (24h): unavailable"
-	} else if m.nudgeStats.Since != "" {
-		total = fmt.Sprintf("Nudges (24h): useful %d of %d (%s)", m.nudgeStats.Followed, m.nudgeStats.Fires, nudgePercent(m.nudgeStats.UsefulRate))
-	}
-	items := []settingsItem{{8, "nudge", 0, total}}
-	for i, row := range m.nudgeStats.Kinds {
-		if i >= nudgeStatRows {
-			break
-		}
-		items = append(items, settingsItem{8, "nudge-row", i, fmt.Sprintf("  %-18s %-16s %d/%d  %s",
-			cellDots(row.Kind, 18), cellDots(row.AgentName, 16), row.Followed, row.Fires, nudgePercent(row.UsefulRate))})
-	}
-	return items
-}
-
-func nudgePercent(rate float64) string {
-	return fmt.Sprintf("%.0f%%", rate*100)
 }
 
 func (m Model) settingsKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -203,7 +175,7 @@ func (m Model) settingsKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if keyAction(contextSettings, k.String()) == "previous section" {
 			step = -1
 		}
-		section := (item.section + step + 9) % 9
+		section := (item.section + step + settingsSections) % settingsSections
 		if i, ok := settingsSection(items, section); ok {
 			m.settingsRow = i
 		}
@@ -345,6 +317,10 @@ func keyRunesForSettings(s string) tea.KeyPressMsg {
 func settingsSelectable(item settingsItem) bool {
 	return item.kind != "public-phone" && item.kind != "public-bots"
 }
+
+// settingsSections is how many sections the Settings tab has. Tab wraps
+// around them.
+const settingsSections = 8
 
 // settingsSection finds the first selectable row of a section.
 func settingsSection(items []settingsItem, section int) (int, bool) {
@@ -508,8 +484,8 @@ func (m Model) settingsView(w, h int) []string {
 	case modeApps:
 		return append(out, m.appsView(w, max(h-1, 1))...)
 	}
-	names := []string{panelConnectedApps, panelIntegrations, panelMachines, panelTimeZone, panelNotifications, panelTips, panelStanding, panelWorkingRules, panelNudges}
-	descriptions := []string{"Control internet access and the apps connected to your network.", "Choose integrations for every machine in your network.", "The name every machine in your network shows for each machine.", "The clock every time on this screen uses, wherever you run it.", "Choose whether this machine shows desktop notifications.", "Show or restart the onboarding tips.", "Your lasting instructions to the CTO, and the notes agents keep.", "Change network values and review their history.", "Automatic nudges in the last 24 hours, by kind and agent, most fires first."}
+	names := []string{panelConnectedApps, panelIntegrations, panelMachines, panelTimeZone, panelNotifications, panelTips, panelStanding, panelWorkingRules}
+	descriptions := []string{"Control internet access and the apps connected to your network.", "Choose integrations for every machine in your network.", "The name every machine in your network shows for each machine.", "The clock every time on this screen uses, wherever you run it.", "Choose whether this machine shows desktop notifications.", "Show or restart the onboarding tips.", "Your lasting instructions to the CTO, and the notes agents keep.", "Change network values and review their history."}
 	items := m.settingsItems()
 	selected := min(max(m.settingsRow, 0), len(items)-1)
 	if !settingsSelectable(items[selected]) {
@@ -645,34 +621,6 @@ func settingSource(v protocol.SettingView) string {
 		}
 	}
 	return v.Source
-}
-
-type nudgeStatsMsg struct {
-	stats protocol.NudgeStatsResult
-	err   error
-}
-
-// loadNudgeStats reads the automatic nudge firing log for the Settings table.
-// It is read when the tab opens, not on every refresh: the lazy follow pass
-// writes only the rows that just crossed their window.
-func (m Model) loadNudgeStats() tea.Cmd {
-	src, ok := m.src.(localCaller)
-	return func() tea.Msg {
-		if !ok {
-			return nudgeStatsMsg{err: fmt.Errorf("unavailable")}
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), Timeout)
-		defer cancel()
-		raw, err := src.Call(ctx, protocol.OpNudgeStats, protocol.NudgeStatsArgs{})
-		if err != nil {
-			return nudgeStatsMsg{err: err}
-		}
-		var stats protocol.NudgeStatsResult
-		if err = json.Unmarshal(raw, &stats); err != nil {
-			return nudgeStatsMsg{err: err}
-		}
-		return nudgeStatsMsg{stats: stats}
-	}
 }
 
 func (m Model) loadSettingValues() tea.Cmd {

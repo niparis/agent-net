@@ -60,8 +60,6 @@ var operatorMethods = map[string]bool{
 	"settings_write": true, "settings_undo": true, "settings_owner_read": true, protocol.OpChangesOwnerFind: true, protocol.OpChangesOwnerReport: true,
 	protocol.OpPlaybookGet: true, protocol.OpPlaybookSet: true,
 	protocol.OpPermissionApply: true,
-	protocol.OpNudgeUndo:       true,
-	protocol.OpNudgeStats:      true,
 	protocol.OpFrictionFind:    true,
 	protocol.OpFrictionMark:    true,
 }
@@ -416,15 +414,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			protocol.ChiefSetRequest
 			By string `json:"by"`
 		}{p, operatorActor(ctx)})
-	case protocol.OpNudgeStats:
-		var p protocol.NudgeStatsArgs
-		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &p) != nil {
-			return nil, true, errors.New("bad nudge_stats request")
-		}
-		if err = p.Validate(); err != nil {
-			return nil, true, err
-		}
-		res, err = d.call(ctx, protocol.FrameNudgeStats, p)
 	case protocol.OpFrictionFind:
 		var p protocol.FrictionQuery
 		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &p) != nil {
@@ -825,12 +814,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			q.By = ctoSettingsActor(ctx)
 		}
 		res, err = d.call(ctx, "settings.undo", q)
-	case protocol.OpNudgeUndo:
-		var q protocol.NudgeUndoArgs
-		if json.Unmarshal(raw, &q) != nil || q.Pause() == "" || q.Receipt == "" {
-			return nil, true, errors.New("nudge_undo needs id and receipt")
-		}
-		res, err = d.call(ctx, protocol.FrameNudgeUndo, protocol.NudgeUndoRequest{PauseID: q.Pause(), Receipt: q.Receipt, Owner: d.ownerSessionID()})
 	case protocol.OpPermissionApply:
 		// Strict: a field the op does not have is refused by name, so a call
 		// can only grant what it names. The gateway requires owner_words.

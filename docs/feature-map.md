@@ -201,7 +201,6 @@ Key `5` opens it.
 - `Tips`
 - `Standing orders and notes`
 - `Working rules and guidance`
-- `Nudges`
 
 ### Keys
 
@@ -380,10 +379,6 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `agent_messages_find` | agent, worker, cto, bot | Find messages by conversation, peer, direction or time, or read one message's full body and delivery state by message or id. | - |
 | `agent_note_write` | agent, worker, cto | Save a note that outlives this session, for your agent or project: name, one-line description, body. The same name in the same scope updates it. The answer lists up to 3 similar notes: merge instead of adding. One fact per note. Owner-wide notes are for the owner and the CTO. | - |
 | `agent_notes_find` | agent, worker, cto | Read notes with their bodies. Your start text lists only titles, the most used first. Give text to search names, descriptions and bodies, scope to narrow, id, ids or name to find specific notes, stale to list notes nobody used for 30 days. | - |
-| `agent_nudge_pause` | agent | Chief of staff only: preview or pause one automatic nudge kind for a team or agent. Preview lists sessions and the last 24h message count, without writes. Apply logs an owner-undoable pause. Real messages and first step notices are unaffected. | - |
-| `agent_nudge_pauses_find` | agent | Chief of staff only: list nudge pauses, including when and why ended pauses ended. | - |
-| `agent_nudge_resume` | agent | Chief of staff only: end a nudge pause by id. Logs an owner-undoable resume. No backlog is sent. | - |
-| `agent_nudge_stats` | agent | Read the automatic nudge firing log: fires, followed and useful rate per kind by agent and by team, over the last 24 hours by default. A nudge counts as followed when a tool call, announce, step evidence or a message that is not an ack comes from its recipient within 30 minutes. | - |
 | `agent_owner_judgment_record` | agent, cto | Chief of staff and CTO only: record, in the same turn, a decision the owner made in your chat. area and action make it a standing rule. | - |
 | `agent_owner_judgments_find` | agent, worker, cto | Search the owner's past decisions, standing orders, rules, answers and corrections by text, id or ids. Ranked for a query, else newest first. marks: true returns only the owner's marks with their asks; offset pages. Agent notes show only with kind feedback, fact or reference (see agent_notes_find to read yours). | - |
 | `agent_owner_words_find` | agent, worker, cto | Say whether the owner typed a quote of 8 to 300 characters in the last 3 hours, and where and when, never the text. | - |

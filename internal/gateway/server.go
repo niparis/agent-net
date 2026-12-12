@@ -493,9 +493,6 @@ func (g *Gateway) RunExpiry(ctx context.Context) {
 		case <-t.C:
 			func() {
 				defer g.startLoop("expiry")()
-				if err := g.store.expireNudgePauses(g.store.db); err != nil {
-					g.logLine("error", "where", "nudge pause expiry", "err", err)
-				}
 				g.logStepDispatchCount()
 				g.refreshLeadQuota()
 				g.retryPublicConsent(ctx)
@@ -1940,13 +1937,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		g.raiseTrustAsk(p.Session, nc.id, st.hostname(nc.id), p.Path, p.Project, p.Owner, p.MCPServers)
 		return map[string]bool{"raised": true}, nil
 
-	case protocol.FrameNudgeUndo:
-		var p protocol.NudgeUndoRequest
-		if json.Unmarshal(raw, &p) != nil || !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		return st.undoNudge(protocol.NudgeUndoArgs{PauseID: p.PauseID, Receipt: p.Receipt})
-
 	case protocol.FramePermissionOwnerApply:
 		// The owner's operator path, or the CTO's process-checked one, on the
 		// owner's quoted words. The daemon sends it only from
@@ -3347,9 +3337,6 @@ func (g *Gateway) sendDeliver(ctx context.Context, nodeID string, m protocol.Mes
 // recipient's own daemon, so no connection is needed and the busy hold is
 // already cleared.
 func (g *Gateway) prepareDelivery(ctx context.Context, nodeID string, m protocol.Message, released, inline bool) (protocol.Message, *nodeConn, bool) {
-	if allowed, err := g.store.allowNudgeDelivery(m); err != nil || !allowed {
-		return m, nil, false
-	}
 	var current bool
 	var err error
 	m, current, err = g.store.currentNudge(m)

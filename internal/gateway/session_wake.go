@@ -115,9 +115,6 @@ func (g *Gateway) wakeReceiptNote(m protocol.Message, route string, started bool
 // reports whether it started a wake of the session. onPurpose says m is a
 // request sent on purpose to a stopped session, which the stop does not block.
 func (g *Gateway) wakeForMessage(ctx context.Context, a protocol.AgentView, m protocol.Message, onPurpose bool) bool {
-	if allowed, err := g.store.allowNudgeDelivery(m); err != nil || !allowed {
-		return false
-	}
 	if !wakeHarness(a.Harness) || a.Worker != nil || a.Online || m.State != protocol.StateStored || !m.ExpiresAt.After(g.store.now()) {
 		return false
 	}

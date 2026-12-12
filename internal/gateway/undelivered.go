@@ -57,11 +57,6 @@ func (s *Store) undeliveredNotice(tx *sql.Tx, m protocol.Message, reason string,
 	if ended != 0 && !waiting {
 		return none, false, nil
 	}
-	if paused, err := s.nudgePaused(tx, "undelivered", m.From); err != nil {
-		return none, false, err
-	} else if paused {
-		return none, false, nil
-	}
 	var name string
 	if err = tx.QueryRow(`SELECT COALESCE((SELECT NULLIF(name,'') FROM sessions WHERE id=?),?)`, m.To, m.To).Scan(&name); err != nil {
 		return none, false, err
@@ -89,9 +84,6 @@ func (s *Store) undeliveredNotice(tx *sql.Tx, m protocol.Message, reason string,
 		return none, false, err
 	}
 	if c, err := res.RowsAffected(); err != nil || c == 0 {
-		return none, false, err
-	}
-	if err := recordNudgeFire(tx, "undelivered", n.To, n.ID, n.CreatedAt); err != nil {
 		return none, false, err
 	}
 	s.event(tx, "msg.stored", "", n.From, n.ID, "type=notification by=agent-net undelivered="+m.ID)

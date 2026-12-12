@@ -54,20 +54,6 @@ func chiefSession(q askDB) (string, error) {
 	return id, err
 }
 
-// liveChief is the chief session when it is registered, online and not
-// archived. Otherwise it is "".
-func liveChief(q askDB) (string, error) {
-	id, err := chiefSession(q)
-	if err != nil || id == "" {
-		return "", err
-	}
-	var n int
-	if err := q.QueryRow(`SELECT COUNT(*) FROM sessions WHERE id=? AND online=1 AND archived_at=0`, id).Scan(&n); err != nil || n == 0 {
-		return "", err
-	}
-	return id, nil
-}
-
 // SetChief changes the chief of staff, and only what the request names: the
 // session, an explicit clear, or the chief's model. Only the owner or the CTO
 // may do it. A clear removes the role. The model is checked before anything is

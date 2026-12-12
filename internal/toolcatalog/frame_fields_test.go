@@ -17,7 +17,6 @@ import (
 // mapped in daemonFields.
 var nestedFrameArgs = map[string][]string{
 	"agent_message_send":         {"type"},
-	"agent_nudge_resume":         {"id"},
 	"agent_worker_profiles_find": {"id"},
 }
 

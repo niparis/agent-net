@@ -118,15 +118,9 @@ func (s *Store) redirectReminders(tx *sql.Tx) ([]protocol.Message, error) {
 	return out, nil
 }
 
-// storeRedirectReminder writes one notice unless its request changed or the
-// recipient's nudge is paused.
+// storeRedirectReminder writes one notice unless its request changed.
 func (s *Store) storeRedirectReminder(tx *sql.Tx, conv, request, to, body, key string) (protocol.Message, bool, error) {
 	var none protocol.Message
-	if paused, err := s.nudgePaused(tx, redirectReminderKind, to); err != nil {
-		return none, false, err
-	} else if paused {
-		return none, false, nil
-	}
 	now := s.now()
 	m := protocol.Message{ID: protocol.NewID("m"), ConversationID: conv, ParentID: request,
 		From: "agent-net", FromName: "agent-net", FromHarness: "agent-net", To: to, Type: protocol.TypeNotification,
@@ -139,9 +133,6 @@ func (s *Store) storeRedirectReminder(tx *sql.Tx, conv, request, to, body, key s
 	}
 	n, err := res.RowsAffected()
 	if err != nil || n == 0 {
-		return none, false, err
-	}
-	if err := recordNudgeFire(tx, redirectReminderKind, m.To, m.ID, m.CreatedAt); err != nil {
 		return none, false, err
 	}
 	s.event(tx, "msg.stored", "", m.From, m.ID, "type=notification by=agent-net redirect="+request)

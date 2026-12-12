@@ -263,11 +263,6 @@ func (s *Store) checkIdle() ([]protocol.Message, error) {
 		if count >= idleCheckDailyCap {
 			continue
 		}
-		if paused, err := s.nudgePaused(s.db, "idle_check", a.SessionID); err != nil {
-			return nil, err
-		} else if paused {
-			continue
-		}
 		m, err := s.storeCheck(a, today, count+1, st.more, now)
 		if err != nil {
 			return nil, err
@@ -328,9 +323,6 @@ func (s *Store) storeCheck(a protocol.AgentView, day string, count, more int, no
 	if _, err = tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
 		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
 		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
-		return protocol.Message{}, err
-	}
-	if err = recordNudgeFire(tx, "idle_check", m.To, m.ID, m.CreatedAt); err != nil {
 		return protocol.Message{}, err
 	}
 	if _, err = tx.Exec(`UPDATE sessions SET check_active=?,check_waiting=1,check_more=?,check_day=?,check_day_count=?,check_task_hash=? WHERE id=?`,
@@ -463,11 +455,7 @@ func (s *Store) answerCheck(sessionID, task string, reported *protocol.Waiting) 
 			wakeCount = 0
 		}
 		wake, stopRow, fallbackRow := false, false, false
-		paused, err := s.nudgePaused(s.db, "autonomy_continue", sessionID)
-		if err != nil {
-			return err
-		}
-		if autonomy == protocol.AutonomyWake && online && !paused {
+		if autonomy == protocol.AutonomyWake && online {
 			// Progress since the last wake resets the no-progress streak.
 			if wakeStreak > 0 && (open != st.wakeOpen || msgs != st.wakeMsgs) {
 				wakeStreak = 0
@@ -507,9 +495,6 @@ func (s *Store) answerCheck(sessionID, task string, reported *protocol.Waiting) 
 				m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
 				return err
 			}
-			if err = recordNudgeFire(tx, "autonomy_continue", m.To, m.ID, m.CreatedAt); err != nil {
-				return err
-			}
 			s.event(tx, "msg.stored", "", m.From, m.ID, "type=notification by=agent-net wake")
 		}
 		wakeOpen, wakeMsgs := st.wakeOpen, st.wakeMsgs
@@ -528,7 +513,7 @@ func (s *Store) answerCheck(sessionID, task string, reported *protocol.Waiting) 
 			active, streak, open, msgs, moreHash, sessionID); err != nil {
 			return err
 		}
-		if !paused && (wake || st.wakeDay != "") {
+		if wake || st.wakeDay != "" {
 			if _, err = tx.Exec(`UPDATE sessions SET wake_day=?,wake_day_count=?,wake_streak=?,wake_open=?,wake_msgs=? WHERE id=?`,
 				wakeDay, wakeCount, wakeStreak, wakeOpen, wakeMsgs, sessionID); err != nil {
 				return err

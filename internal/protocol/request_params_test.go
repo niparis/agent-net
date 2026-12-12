@@ -9,14 +9,7 @@ import (
 // requestParams are the structs the daemon and the gateway send as request
 // parameters. Each one must survive EncodeRequestVia: a top-level id or type
 // would be silently replaced by the frame's own field.
-//
-// This is the regression test for nudge.resume and nudge.undo, which shipped
-// with an id parameter and failed on every call.
 var requestParams = []any{
-	NudgePauseRequest{},
-	NudgeResumeRequest{},
-	NudgeUndoRequest{},
-	NudgePausesFindRequest{},
 	ChangeSubmitRequest{},
 	ChangeGetRequest{},
 	ChangeListRequest{},
