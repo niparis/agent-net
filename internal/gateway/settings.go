@@ -396,7 +396,7 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor, rea
 		if !actorAllowed(actor, d.Kind) {
 			return result, reject("%s cannot change %s", actor, d.Kind)
 		}
-		if d.Visibility == "owner" && actor != "owner" && actor != protocol.CTOOwnerWordsActor {
+		if d.OwnerOnly() && actor != "owner" && actor != protocol.CTOOwnerWordsActor {
 			return result, reject("only the owner can change %s. The CTO quotes the owner in owner_words", c.Key)
 		}
 		if c.Item != "" || (c.Level != "network" && c.Level != "team" && c.Level != "repo" && c.Level != "agent") || !hasLevel(d.Levels, c.Level) || (c.Level == "network" && c.Scope != "network") || (c.Level != "network" && c.Scope == "") {
