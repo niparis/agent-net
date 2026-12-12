@@ -242,6 +242,7 @@ func (r *runner) removeQuotaAXI() {
 
 func (r *runner) removeOpenCodePlugin() {
 	removeGeneratedCatalog(r, "opencode tool catalog", agentfiles.OpencodeToolsPath())
+	removeGeneratedCatalog(r, "opencode old tool catalog", agentfiles.OpencodeLegacyToolsPath())
 	path := agentfiles.OpencodePluginPath()
 	st, err := os.Lstat(path)
 	switch {

@@ -12,16 +12,18 @@ Connects OpenCode v2 sessions to the local agent-net daemon. OpenCode sessions c
 
 ## Install
 
-`agent-net setup` writes the plugin to `~/.config/opencode/plugins/agent-net.ts` (or `$XDG_CONFIG_HOME/opencode/plugins/`) when that directory exists. OpenCode loads every file in `plugins/` by itself. OpenCode 2.2 hot-loads it within seconds. If the tools are missing in a session, restart the service when no session is busy:
+`agent-net setup` writes the plugin to `~/.config/opencode/plugins/agent-net.ts` (or `$XDG_CONFIG_HOME/opencode/plugins/`) when that directory exists, and the generated catalog to `~/.config/opencode/agent-net/tools.gen.ts` beside it. The catalog is not in `plugins/`: OpenCode loads every file there as a plugin, and the catalog exports no plugin, so OpenCode fails the whole plugin load. OpenCode loads every file in `plugins/` by itself. OpenCode 2.2 hot-loads it within seconds. If the tools are missing in a session, restart the service when no session is busy:
 
 ```sh
 opencode service restart
 ```
 
-To develop it, link the file instead (setup leaves a symlink alone):
+To develop it, link both files where setup writes them (setup leaves a symlink alone when it already holds the current file):
 
 ```sh
+mkdir -p ~/.config/opencode/agent-net
 ln -s "$PWD/plugins/opencode/agent-net.ts" ~/.config/opencode/plugins/agent-net.ts
+ln -s "$PWD/plugins/opencode/tools.gen.ts" ~/.config/opencode/agent-net/tools.gen.ts
 ```
 
 ## Socket path

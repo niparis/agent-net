@@ -28,15 +28,21 @@ func TestOpenCodeRealDaemonRestart(t *testing.T) {
 		t.Setenv(k, "")
 	}
 	config := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "opencode", "plugins")
-	if err := os.MkdirAll(config, 0700); err != nil {
-		t.Fatal(err)
+	catalog := filepath.Join(filepath.Dir(config), "agent-net")
+	for _, dir := range []string{config, catalog} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for _, name := range []string{"agent-net.ts", "tools.gen.ts"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", "plugins", "opencode", name))
+	for _, f := range []struct{ name, dir string }{
+		{"agent-net.ts", config},
+		{"tools.gen.ts", catalog},
+	} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "plugins", "opencode", f.name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = os.WriteFile(filepath.Join(config, name), data, 0600); err != nil {
+		if err = os.WriteFile(filepath.Join(f.dir, f.name), data, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -125,6 +131,14 @@ func TestOpenCodeRealDaemonRestart(t *testing.T) {
 		ls := n.d.sessions[key("opencode", id)]
 		return ls != nil && ls.sessionID != ""
 	})
+	// A file in plugins/ that is not a plugin makes OpenCode fail the load and
+	// the agent-net plugin never runs. The registered session proves the plugin
+	// ran; this also names the failure when OpenCode logged it anyway.
+	for _, line := range openCodeLogErrors(os.Getenv("XDG_DATA_HOME")) {
+		if strings.Contains(line, "failed to load plugin") {
+			t.Fatalf("OpenCode failed to load a plugin: %s", line)
+		}
+	}
 	n.d.mu.Lock()
 	sid := n.d.sessions[key("opencode", id)].sessionID
 	n.d.mu.Unlock()

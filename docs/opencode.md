@@ -1,6 +1,6 @@
 # OpenCode
 
-OpenCode v2 sessions join the network through a plugin, `plugins/opencode/agent-net.ts`.
+OpenCode v2 sessions join the network through a plugin, `plugins/opencode/agent-net.ts`, with its generated catalog at `~/.config/opencode/agent-net/tools.gen.ts`.
 
 ## How it works
 
@@ -43,8 +43,9 @@ Run everything in isolation, so the real OpenCode service and the real agent-net
 
    ```sh
    export XDG_CONFIG_HOME=$T/cfg XDG_DATA_HOME=$T/data XDG_STATE_HOME=$T/state XDG_CACHE_HOME=$T/cache
-   mkdir -p $T/cfg/opencode/plugins
+   mkdir -p $T/cfg/opencode/plugins $T/cfg/opencode/agent-net
    cp plugins/opencode/agent-net.ts $T/cfg/opencode/plugins/
+   cp plugins/opencode/tools.gen.ts $T/cfg/opencode/agent-net/
    opencode service set port 49377
    opencode service start        # inherits AGENT_NET_SOCKET
    ```

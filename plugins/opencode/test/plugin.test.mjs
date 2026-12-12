@@ -2,7 +2,7 @@
 // Usage: node plugin.test.mjs <path to agent-net.ts> <dir with typescript installed>
 // Run it through plugins/opencode/test.sh.
 import { createServer } from "node:net";
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -14,17 +14,25 @@ const ts = createRequire(join(tsDir, "x.js"))("typescript");
 const dir = mkdtempSync(join(tmpdir(), "ocplugin-"));
 process.env.AGENT_NET_SOCKET = join(dir, "d.sock");
 
+// Lay the files out as setup writes them: the plugin in opencode/plugins/, the
+// generated catalog in opencode/agent-net/ beside it. OpenCode would load any
+// other file in plugins/ as a plugin of its own.
+const opencode = join(dir, "opencode");
+mkdirSync(join(opencode, "plugins"), { recursive: true });
+mkdirSync(join(opencode, "agent-net"), { recursive: true });
+writeFileSync(join(opencode, "package.json"), '{"type":"module"}');
+
 // Transpile the plugin (types are erased, so no OpenCode packages are needed).
 const js = ts.transpileModule(readFileSync(pluginPath, "utf8"), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const jsPath = join(dir, "agent-net.mjs");
+const jsPath = join(opencode, "plugins", "agent-net.mjs");
 writeFileSync(jsPath, js);
 const generatedPath = join(dirname(pluginPath), "tools.gen.ts");
 const generated = ts.transpileModule(readFileSync(generatedPath, "utf8"), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-writeFileSync(join(dir, "tools.gen.js"), generated);
+writeFileSync(join(opencode, "agent-net", "tools.gen.js"), generated);
 const plugin = (await import(pathToFileURL(jsPath).href)).default;
 
 // Fake daemon: records the session IDs that said hello.

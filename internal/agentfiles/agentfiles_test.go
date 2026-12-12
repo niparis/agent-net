@@ -284,6 +284,36 @@ func TestSyncLeavesForeignSymlinksAlone(t *testing.T) {
 	}
 }
 
+// OpenCode loads every file in its plugins folder as a plugin, and the
+// generated catalog exports no plugin. A catalog there makes OpenCode fail the
+// whole load, so the plugin never runs.
+func TestOpencodePluginsFolderHoldsOnlyPlugins(t *testing.T) {
+	fakeHome(t)
+	mkdirs(t, OpencodeDir())
+	for _, r := range Sync() {
+		if r.Err != nil {
+			t.Fatalf("%s: %v", r.Name, r.Err)
+		}
+	}
+	entries, err := os.ReadDir(filepath.Dir(OpencodePluginPath()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if len(names) != 1 || names[0] != "agent-net.ts" {
+		t.Fatalf("OpenCode's plugins folder holds %v, want only agent-net.ts", names)
+	}
+	if _, err := os.Stat(OpencodeToolsPath()); err != nil {
+		t.Fatalf("catalog not written: %v", err)
+	}
+	if strings.HasPrefix(OpencodeToolsPath(), filepath.Dir(OpencodePluginPath())+string(filepath.Separator)) {
+		t.Fatalf("catalog %s is inside OpenCode's plugins folder", OpencodeToolsPath())
+	}
+}
+
 // Only the harnesses that exist get files, and a guidance file that is not
 // there yet is created only when its folder exists.
 func TestSyncOnlyDetectedHarnesses(t *testing.T) {
@@ -318,7 +348,7 @@ func TestSyncAndLog(t *testing.T) {
 		"agent files: pi extension updated: ~/.pi/agent/extensions/agent-net/index.ts",
 		"agent files: pi tool catalog created: ~/.pi/agent/extensions/agent-net/tools.gen.ts",
 		"agent files: opencode plugin left alone (symlink): ~/.config/opencode/plugins/agent-net.ts",
-		"agent files: opencode tool catalog created: ~/.config/opencode/plugins/tools.gen.ts",
+		"agent files: opencode tool catalog created: ~/.config/opencode/agent-net/tools.gen.ts",
 		"agent files: agent guidance created: ~/.pi/agent/AGENTS.md",
 		"agent files: opencode guidance created: ~/.config/opencode/AGENTS.md",
 	}
@@ -419,6 +449,45 @@ func TestSyncGuidanceSeparateFiles(t *testing.T) {
 		if got, want := read(t, f.Path), "before\n"+guidance.Block(f.Variant)+"after\n"; got != want {
 			t.Errorf("%s: got %q, want %q", f.Name, got, want)
 		}
+	}
+}
+
+// The old catalog in OpenCode's plugins folder is removed, but only while it is
+// agent-net's generated file.
+func TestOpencodeCatalogMovesOutOfPlugins(t *testing.T) {
+	fakeHome(t)
+	mkdirs(t, filepath.Dir(OpencodePluginPath()))
+	write(t, OpencodeLegacyToolsPath(), string(opencode.Tools))
+	for _, r := range Sync() {
+		if r.Err != nil {
+			t.Fatalf("%s: %v", r.Name, r.Err)
+		}
+	}
+	if _, err := os.Lstat(OpencodeLegacyToolsPath()); !os.IsNotExist(err) {
+		t.Fatalf("old catalog still in plugins: %v", err)
+	}
+	if got, want := read(t, OpencodeToolsPath()), string(opencode.Tools); got != want {
+		t.Error("catalog is not the embedded one")
+	}
+}
+
+// A file the owner wrote at the old catalog path is kept: setup removes only
+// files that carry agent-net's generated marker.
+func TestOpencodeCatalogKeepsForeignFile(t *testing.T) {
+	fakeHome(t)
+	mkdirs(t, filepath.Dir(OpencodePluginPath()))
+	mine := "// my own catalog\n"
+	write(t, OpencodeLegacyToolsPath(), mine)
+	for _, r := range Sync() {
+		if r.Err != nil {
+			t.Fatalf("%s: %v", r.Name, r.Err)
+		}
+	}
+	if got := read(t, OpencodeLegacyToolsPath()); got != mine {
+		t.Fatalf("foreign file changed to %q", got)
+	}
+	if got, want := read(t, OpencodeToolsPath()), string(opencode.Tools); got != want {
+		t.Error("catalog is not the embedded one")
 	}
 }
 
