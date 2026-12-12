@@ -90,8 +90,11 @@ func keepUnsentFirstMessage(r *protocol.StartedSession, m startFirstMessage) {
 // sendRelayedFirstMessage sends the first message of a start that another
 // machine runs, once that machine has registered the session. That machine
 // cannot send as a session of this one, so the message stays here with its
-// writer, as a worker's task does (decision 0018).
-func (d *Daemon) sendRelayedFirstMessage(id, node string, m startFirstMessage) {
+// writer, as a worker's task does (decision 0018). start is the answer the
+// relay already gave. A harness that answers "started" needs no poll: Codex
+// creates its thread before it answers and keeps no start record to ask about.
+func (d *Daemon) sendRelayedFirstMessage(start protocol.StartedSession, node string, m startFirstMessage) {
+	id := start.ID
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
@@ -101,11 +104,16 @@ func (d *Daemon) sendRelayedFirstMessage(id, node string, m startFirstMessage) {
 		defer cancel()
 		ticker := time.NewTicker(150 * time.Millisecond)
 		defer ticker.Stop()
-		var r protocol.StartedSession
-		var err error
+		r, err := start, error(nil)
 		for {
+			if r.Status != "starting" {
+				break
+			}
 			r, err = d.relayedStartGet(ctx, id, node)
-			if err == nil && r.Status != "starting" {
+			if err != nil {
+				break
+			}
+			if r.Status != "starting" {
 				break
 			}
 			select {

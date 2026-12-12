@@ -66,6 +66,42 @@ func TestCTOFirstMessageOnCodexComesFromTheCTO(t *testing.T) {
 	requireOnlyMessageFrom(t, g, n.d.NodeID(), r.SessionID, ctoFirstMessage, cto)
 }
 
+// The machine the gateway shows for a node is not always the host name the
+// node reports. A CTO start that names this machine by the shown name must run
+// here: relayed through the gateway to itself, the Codex start keeps no record
+// to poll, so its first message is never sent and the thread has no turn.
+func TestCTOFirstMessageOnCodexNamesThisMachineByItsShownName(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	f := startFakeShared(t)
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = fakeBin(t, "codex")
+		c.CodexHome = f.home
+		c.CodexInterval = 20 * time.Millisecond
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	var renamed protocol.NodeRenameResult
+	mustJSON(t, n.cli.mustCall("node_rename", protocol.NodeRenameRequest{NodeID: n.d.NodeID(), Name: "shown-name"}), &renamed)
+	if n.d.hostName() != "shown-name" {
+		t.Fatalf("the daemon knows its name as %q, want shown-name", n.d.hostName())
+	}
+	cto := registerCTO(t, n.d)
+	r, err := n.d.sessionStart(context.Background(), protocol.SessionStartRequest{Project: repo, Harness: "codex",
+		NodeID: "shown-name", CTOProposal: true, FirstMessage: ctoFirstMessage})
+	if err != nil || r.Status != "started" || r.SessionID == "" {
+		t.Fatalf("start: %+v %v", r, err)
+	}
+	requireOnlyMessageFrom(t, g, n.d.NodeID(), r.SessionID, ctoFirstMessage, cto)
+	eventually(t, "the first message reaches the Codex thread", func() bool {
+		for _, q := range f.queue() {
+			if q.Thread == r.NativeID && strings.Contains(q.Text, ctoFirstMessage) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 func TestCTOFirstMessageOnPiComesFromTheCTO(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startWorkerNode(t, g, shortSet, func(c *Config) { c.HarnessPaths = map[string]string{"pi": "/fake/pi"} })
@@ -117,6 +153,37 @@ func TestCTOFirstMessageOfARelayedStartComesFromTheCTO(t *testing.T) {
 		t.Fatalf("first message: %+v, want it from the CTO %s", push, cto)
 	}
 	requireOnlyMessageFrom(t, g, b.d.NodeID(), sid, ctoFirstMessage, cto)
+}
+
+// Codex answers a start with the created thread, so the machine that keeps the
+// first message can send it at once. Polling a start record would wait for a
+// record Codex never keeps, and the message would never go out.
+func TestCTOFirstMessageOfARelayedCodexStartIsSent(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	f := startFakeShared(t)
+	a := startWorkerNode(t, g, shortSet, nil)
+	b := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = fakeBin(t, "codex")
+		c.CodexHome = f.home
+		c.CodexInterval = 20 * time.Millisecond
+	})
+	repo := newRepo(t, "remote-repo")
+	b.register(t, repo)
+	cto := registerCTO(t, a.d)
+	r, err := a.d.sessionStart(context.Background(), protocol.SessionStartRequest{Project: repo, NodeID: b.d.NodeID(),
+		Harness: "codex", CTOProposal: true, FirstMessage: ctoFirstMessage})
+	if err != nil || r.Status != "started" || r.SessionID == "" {
+		t.Fatalf("start: %+v %v", r, err)
+	}
+	requireOnlyMessageFrom(t, g, b.d.NodeID(), r.SessionID, ctoFirstMessage, cto)
+	eventually(t, "the first message reaches the Codex thread", func() bool {
+		for _, q := range f.queue() {
+			if q.Thread == r.NativeID && strings.Contains(q.Text, ctoFirstMessage) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // A machine that runs an older agent-net relays a first message without its

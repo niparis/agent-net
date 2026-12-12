@@ -96,7 +96,7 @@ func (d *Daemon) agentView(ctx context.Context, id string) (protocol.AgentView, 
 // sessionStartMachine picks the machine that runs the start. Empty means this
 // machine. An explicit NodeID is trusted; the target checks the project.
 func (d *Daemon) sessionStartMachine(ctx context.Context, p protocol.SessionStartRequest) (string, error) {
-	if p.NodeID != "" && p.NodeID != d.cfg.NodeID && !strings.EqualFold(p.NodeID, d.cfg.Hostname) {
+	if p.NodeID != "" && !d.namesThisMachine(p.NodeID) {
 		return p.NodeID, nil
 	}
 	if p.Path != "" {
@@ -137,6 +137,15 @@ func (d *Daemon) sessionStartMachine(ctx context.Context, p protocol.SessionStar
 		}
 	}
 	return "", errors.New("project is on more than one machine: use name@machine")
+}
+
+// namesThisMachine says a machine name names this machine. A start may name the
+// node ID, the host name the daemon reports, or the name the gateway shows,
+// which the owner may have set and which the CTO's tools use. A start that
+// names this machine must run here: relayed through the gateway to itself, a
+// Codex start keeps no record for its first message to wait on.
+func (d *Daemon) namesThisMachine(name string) bool {
+	return name == d.cfg.NodeID || strings.EqualFold(name, d.cfg.Hostname) || strings.EqualFold(name, d.hostName())
 }
 
 func validateCloneStart(p protocol.SessionStartRequest) error {
@@ -461,7 +470,7 @@ func (d *Daemon) relaySessionStart(ctx context.Context, p protocol.SessionStartR
 	}
 	d.rememberRelayedStart(res.ID, firstNonEmpty(res.NodeID, target), socket, pane)
 	if later.Text != "" && (res.Status == "starting" || res.Status == "started") {
-		d.sendRelayedFirstMessage(res.ID, firstNonEmpty(res.NodeID, target), later)
+		d.sendRelayedFirstMessage(res, firstNonEmpty(res.NodeID, target), later)
 	}
 	res = d.remoteStartResult(ctx, res, socket, pane)
 	remoteOwner, _ := ctx.Value(ctoRelayedStartKey{}).(bool)
