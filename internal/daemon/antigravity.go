@@ -168,7 +168,7 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 			paths = current.WorkspacePaths
 		}
 		root := agyAncestor(pid)
-		if root == 0 || agyWorkspace(root, paths) == "" || d.workerForPeer(root) != nil || d.agyWorkerConversation(e.ConversationID) {
+		if root == 0 || agyRefusesFolder(root, paths) || d.workerForPeer(root) != nil || d.agyWorkerConversation(e.ConversationID) {
 			root = 0
 		}
 		d.mu.Lock()

@@ -189,8 +189,9 @@ func (d *Daemon) agyEventSkip(id string, e antigravityEvent, sum agySummary) (cw
 	case e.ProcessStart == "" || agyProcessStart(e.PID) != e.ProcessStart:
 		return "", fmt.Sprintf("process %d is not the one recorded", e.PID)
 	}
-	if cwd = agyWorkspace(e.PID, e.WorkspacePaths); cwd == "" {
-		return "", fmt.Sprintf("process %d runs in %q, which is none of %q", e.PID, agyProcessCwd(e.PID), e.WorkspacePaths)
+	var why string
+	if cwd, why = d.agyEventFolder(id, e); why != "" {
+		return "", why
 	}
 	switch {
 	case d.agyWorkerConversation(id) || d.workerForPeer(e.PID) != nil:
@@ -225,25 +226,88 @@ func agyAncestor(pid int) int {
 	}
 	return 0
 }
-func agyWorkspace(pid int, paths []string) string {
-	cwd := agyProcessCwd(pid)
+
+// agyFolderRead reads the folder an agy process runs in. On a Mac that is lsof,
+// which can take longer than its limit under load, so an empty read means the
+// folder is unknown, not that the process runs nowhere. A test replaces it to
+// make a read fail.
+var agyFolderRead = agyProcessCwd
+
+// agyEventFolder is the folder a recorded agy process runs in, or why it has
+// none. A read that works must be one of the hook's workspace paths. A read that
+// fails says nothing about the folder, so the folder the session already has
+// stands, or else the hook's first absolute path, until a read works.
+func (d *Daemon) agyEventFolder(id string, e antigravityEvent) (cwd, why string) {
+	if read := agyFolderRead(e.PID); read != "" {
+		if cwd = agyInWorkspaces(read, e.WorkspacePaths); cwd == "" {
+			return "", fmt.Sprintf("process %d runs in %q, which is none of %q", e.PID, read, e.WorkspacePaths)
+		}
+		return cwd, ""
+	}
+	if cwd = d.agyKeptFolder(id, e.PID); cwd == "" {
+		cwd = agyHookFolder(e.WorkspacePaths)
+	}
 	if cwd == "" {
+		return "", fmt.Sprintf("process %d has no readable folder, and its hooks name none", e.PID)
+	}
+	return cwd, ""
+}
+
+// agyKeptFolder is the folder the registered session of conversation id has,
+// when that session is the process pid.
+func (d *Daemon) agyKeptFolder(id string, pid int) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if ls := d.sessions[key("agy", id)]; ls != nil && ls.info.PID == pid {
+		return ls.info.Cwd
+	}
+	return ""
+}
+
+// agyHookFolder is the first absolute workspace path a hook named.
+func agyHookFolder(paths []string) string {
+	for _, p := range paths {
+		if filepath.IsAbs(p) {
+			return agyResolvedFolder(p)
+		}
+	}
+	return ""
+}
+
+// agyResolvedFolder is a workspace path the way a process folder reads it: clean,
+// with symlinks resolved when the path exists.
+func agyResolvedFolder(p string) string {
+	clean := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return resolved
+	}
+	return clean
+}
+
+// agyInWorkspaces is the folder read, cleaned, when it is one of paths, or "".
+func agyInWorkspaces(read string, paths []string) string {
+	if read == "" {
 		return ""
 	}
-	cwd = filepath.Clean(cwd)
+	cwd := filepath.Clean(read)
 	for _, p := range paths {
-		if !filepath.IsAbs(p) {
-			continue
-		}
-		clean := filepath.Clean(p)
-		if resolved, err := filepath.EvalSymlinks(clean); err == nil {
-			clean = resolved
-		}
-		if clean == cwd {
+		if filepath.IsAbs(p) && agyResolvedFolder(p) == cwd {
 			return cwd
 		}
 	}
 	return ""
+}
+
+// agyWorkspace is the folder of pid when it is one of paths, or "".
+func agyWorkspace(pid int, paths []string) string {
+	return agyInWorkspaces(agyFolderRead(pid), paths)
+}
+
+// agyRefusesFolder says whether a process runs in a folder that none of paths
+// names. A read that fails refuses nothing: see agyEventFolder.
+func agyRefusesFolder(pid int, paths []string) bool {
+	read := agyFolderRead(pid)
+	return read != "" && agyInWorkspaces(read, paths) == ""
 }
 func (a *agyAdapter) has(id string, pid int) bool {
 	a.mu.Lock()

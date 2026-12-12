@@ -119,6 +119,99 @@ func TestAgyPeerDiscoveryAndHooks(t *testing.T) {
 	}
 }
 
+// startRecordedFakeAgy is a live fake agy whose SessionStart hook the daemon
+// has recorded, as it is for a real agy. Its folder is the test's cwd. The
+// folder read works while the hook is recorded, so the test controls when a
+// read fails: lsof on a loaded Mac must not decide whether the hook records.
+func startRecordedFakeAgy(t *testing.T) (n *node, a *agyAdapter, pid int, cwd string) {
+	t.Helper()
+	g := startGateway(t, t.TempDir(), "")
+	n = startNode(t, g, nodeOpts{})
+	cwd = t.TempDir()
+	cmd := fakeInteractiveAgy(t, cwd, nil)
+	real, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setAgyFolderRead(t, func(int) string { return real })
+	a = n.d.adapters["agy"].(*agyAdapter)
+	raw, _ := json.Marshal(map[string]any{"conversationId": "main", "event": "SessionStart", "workspacePaths": []string{cwd}})
+	if _, err := n.d.antigravityHook(raw, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	return n, a, cmd.Process.Pid, cwd
+}
+
+// setAgyFolderRead makes the discovery read every agy folder with read, until
+// the test ends.
+func setAgyFolderRead(t *testing.T, read func(pid int) string) {
+	t.Helper()
+	old := agyFolderRead
+	agyFolderRead = read
+	t.Cleanup(func() { agyFolderRead = old })
+}
+
+// A live agy stays discovered when its folder read fails. lsof can take longer
+// than its limit on a loaded Mac, and an empty read used to drop the session.
+func TestAgyPeerKeepsLiveSessionWhenFolderReadFails(t *testing.T) {
+	n, a, pid, _ := startRecordedFakeAgy(t)
+	a.refresh()
+	if !a.has("main", pid) {
+		t.Fatal("live agy not discovered before the read fails")
+	}
+	n.d.mu.Lock()
+	before := n.d.sessions[key("agy", "main")].info.Cwd
+	n.d.mu.Unlock()
+	setAgyFolderRead(t, func(int) string { return "" })
+	a.refresh()
+	if !a.has("main", pid) {
+		t.Fatal("a failed folder read dropped a live agy from discovery")
+	}
+	n.d.mu.Lock()
+	after := n.d.sessions[key("agy", "main")].info.Cwd
+	n.d.mu.Unlock()
+	if after != before {
+		t.Fatalf("failed read changed the folder: %q, was %q", after, before)
+	}
+}
+
+// A live agy whose folder cannot be read yet is registered with the folder its
+// hook names, so a read that fails from the first pass still discovers it.
+func TestAgyPeerRegistersLiveSessionFromItsHookFolderWhenReadFails(t *testing.T) {
+	n, a, pid, cwd := startRecordedFakeAgy(t)
+	setAgyFolderRead(t, func(int) string { return "" })
+	a.refresh()
+	if !a.has("main", pid) {
+		t.Fatal("a failed folder read on the first pass dropped a live agy")
+	}
+	want, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.d.mu.Lock()
+	got := n.d.sessions[key("agy", "main")].info.Cwd
+	n.d.mu.Unlock()
+	if got != want {
+		t.Fatalf("folder = %q, want the hook's %q", got, want)
+	}
+}
+
+// A live agy that really runs in a folder none of its hook's paths names stays
+// out of discovery: a read that works is still a mismatch.
+func TestAgyPeerDropsLiveSessionRunningOutsideItsHookFolder(t *testing.T) {
+	_, a, pid, _ := startRecordedFakeAgy(t)
+	a.refresh()
+	if !a.has("main", pid) {
+		t.Fatal("live agy not discovered before its folder is read elsewhere")
+	}
+	elsewhere := t.TempDir()
+	setAgyFolderRead(t, func(int) string { return elsewhere })
+	a.refresh()
+	if a.has("main", pid) {
+		t.Fatal("agy that runs outside its hook's folder was discovered")
+	}
+}
+
 func TestAgyPeerMCPBinding(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
