@@ -34,6 +34,7 @@ type agyAdapter struct {
 	peers     map[string]protocol.SessionInfo
 	pending   map[string][]protocol.Message
 	saved     map[string]agyMainRow // rows in the state database; guarded by refreshMu
+	starts    map[string]string     // start records written; guarded by refreshMu
 	owner     agyOwnerInputs
 	// typed are the messages typed into an idle pane, per conversation, whose
 	// turn no hook has shown yet. Guarded by mu.
@@ -134,7 +135,7 @@ const (
 type agyHold struct{ why, note string }
 
 func newAgyAdapter(d *Daemon) *agyAdapter {
-	a := &agyAdapter{d: d, summaries: d.cfg.AgySummaries, kick: make(chan struct{}, 1), peers: map[string]protocol.SessionInfo{}, pending: map[string][]protocol.Message{}, saved: map[string]agyMainRow{},
+	a := &agyAdapter{d: d, summaries: d.cfg.AgySummaries, kick: make(chan struct{}, 1), peers: map[string]protocol.SessionInfo{}, pending: map[string][]protocol.Message{}, saved: map[string]agyMainRow{}, starts: map[string]string{},
 		typed: map[string][]agyTypedMsg{}, held: map[string]string{}, moves: map[string]*agyMove{}, noRow: map[string]time.Time{}, subagents: map[string]*agyMove{}}
 	// loadAgyMains ran first: every event now is a row of the state database.
 	d.mu.Lock()
@@ -202,8 +203,10 @@ func (d *Daemon) agyEventSkip(id string, e antigravityEvent, sum agySummary) (cw
 	return cwd, ""
 }
 
-func agyProcess(pid int) bool {
-	args := processArgs(pid)
+func agyProcess(pid int) bool { return agyArgs(processArgs(pid)) }
+
+// agyArgs says whether a command line is agy's.
+func agyArgs(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
@@ -446,13 +449,9 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	a.refreshMu.Lock()
 	defer a.refreshMu.Unlock()
 	d := a.d
-	d.mu.Lock()
-	events := make(map[string]antigravityEvent, len(d.agyEvents))
-	for k, v := range d.agyEvents {
-		events[k] = v
-	}
-	d.mu.Unlock()
 	summaries, fresh := a.summariesData()
+	a.recoverAgy(summaries)
+	events := a.events()
 	now := a.now()
 	var infos []protocol.SessionInfo
 	for id, e := range events {
@@ -491,7 +490,12 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 		}
 	}
 	sort.Slice(infos, func(i, j int) bool { return infos[i].NativeID < infos[j].NativeID })
-	infos, replaced := agyCurrentConversations(infos, events, now)
+	shown := d.agyShown(summaries)
+	infos, replaced := agyCurrentConversations(infos, events, shown, now)
+	for i := range infos {
+		infos[i].Warning = a.warnHolders(infos[i].NativeID, infos[i].PID, shown)
+	}
+	a.noteStarts(shown, a.noRow)
 	agyMarkReplaces(infos, replaced, events)
 	// The mode follows the herdr window within this same pass, so attaching
 	// or detaching a window is visible before the next tick.
@@ -508,7 +512,9 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	for _, id := range unmoved {
 		registered[id] = true
 	}
-	a.saveAgyMains(events, registered)
+	a.saveAgyMains(events, registered, func(id string) bool {
+		return replaced[id] != "" || summaries[id].subagent() || d.agyWorkerConversation(id)
+	})
 	a.mu.Lock()
 	a.peers = peers
 	for _, info := range infos {
@@ -638,23 +644,27 @@ func agyAtRest(e antigravityEvent) bool {
 // A subagent can hook from the process of a working conversation, so an older
 // conversation that does not rest is dropped only when the newer one has
 // rested for agyInterruptedSettle.
-func agyCurrentConversations(infos []protocol.SessionInfo, events map[string]antigravityEvent, now time.Time) (current []protocol.SessionInfo, replaced map[string]string) {
-	type process struct {
-		pid   int
-		start string
-	}
-	shows := map[process]string{}
+func agyCurrentConversations(infos []protocol.SessionInfo, events map[string]antigravityEvent, shown map[agyProc]agyShownConv, now time.Time) (current []protocol.SessionInfo, replaced map[string]string) {
+	shows := map[agyProc]string{}
+	listed := map[string]bool{}
 	for _, info := range infos {
+		listed[info.NativeID] = true
 		e := events[info.NativeID]
-		p := process{e.PID, e.ProcessStart}
-		if cur, ok := shows[p]; !ok || e.Time.After(events[cur].Time) {
-			shows[p] = info.NativeID
+		if cur, ok := shows[e.proc()]; !ok || e.Time.After(events[cur].Time) {
+			shows[e.proc()] = info.NativeID
+		}
+	}
+	// A conversation another process holds too is recorded at that process. The
+	// first one still shows it, and what it showed before stays replaced.
+	for p, c := range shown {
+		if cur, ok := shows[p]; ok && listed[c.id] && c.at.After(events[cur].Time) {
+			shows[p] = c.id
 		}
 	}
 	replaced = map[string]string{}
 	for _, info := range infos {
 		e := events[info.NativeID]
-		newest := shows[process{e.PID, e.ProcessStart}]
+		newest := shows[e.proc()]
 		n := events[newest]
 		rested := n.Time
 		if n.Claimed.After(rested) {
@@ -1613,8 +1623,13 @@ func (a *agyAdapter) takeHook(e antigravityEvent, pid int) *agyHookReply {
 	if e.Event != "Stop" && e.Event != "PreInvocation" {
 		return &agyHookReply{value: map[string]any{}}
 	}
-	peer, ok := a.peers[e.ConversationID]
-	if !ok || !pidChain(pid)[peer.PID] || a.d.agyWorkerConversation(e.ConversationID) {
+	// The recorded process, not the last pass's: the owner may have just gone
+	// to another process that holds the conversation.
+	a.d.mu.Lock()
+	recorded := a.d.agyEvents[e.ConversationID].PID
+	a.d.mu.Unlock()
+	_, ok := a.peers[e.ConversationID]
+	if !ok || !pidChain(pid)[recorded] || a.d.agyWorkerConversation(e.ConversationID) {
 		return &agyHookReply{value: map[string]any{}}
 	}
 	// A PreInvocation is the turn a typed message started: agy took the text.

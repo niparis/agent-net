@@ -177,6 +177,11 @@ func (m Model) detailLeft(a protocol.AgentView, w, n int) (string, []string) {
 			out = append(out, sBusy.Render(l))
 		}
 	}
+	if a.Warning != "" && a.Online {
+		for _, l := range wrap(sanitize(a.Warning), w-2) {
+			out = append(out, sBusy.Render("  "+l))
+		}
+	}
 	if a.TurnError != "" && a.Online {
 		// The whole cause, wrapped: the row of the list shows only its start.
 		line := "  turn failed"

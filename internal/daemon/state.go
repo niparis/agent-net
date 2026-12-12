@@ -373,6 +373,10 @@ CREATE TABLE IF NOT EXISTS workers (
 		db.Close()
 		return nil, err
 	}
+	if _, err := db.Exec(agyStartsSchema); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err := db.Exec(agyTypedSchema); err != nil {
 		db.Close()
 		return nil, err

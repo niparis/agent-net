@@ -2094,6 +2094,9 @@ func sliceFrom(lines []string, height, start int) []string {
 func (m Model) sessionTaskText(a protocol.AgentView) string {
 	// The last turn failed and none has succeeded since: the provider refused
 	// it or it could not run. The cause stays until a turn succeeds.
+	if a.Warning != "" && a.Online {
+		return a.Warning
+	}
 	if a.TurnError != "" && a.Online {
 		return "turn failed: " + a.TurnError
 	}

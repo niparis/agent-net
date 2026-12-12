@@ -237,6 +237,9 @@ func sessionRow(a protocol.AgentView, full bool, now time.Time, name func(string
 	if a.ToolsDisconnected() {
 		row.Tools = protocol.ToolsDisconnected
 	}
+	if a.Online {
+		row.Warning = a.Warning
+	}
 	if a.TaskStarted > 0 {
 		started := rfc3339(a.TaskStarted)
 		row.TaskStarted = &started

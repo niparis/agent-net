@@ -208,7 +208,14 @@ func TestAgyBusySessionStaysBusyAcrossRestart(t *testing.T) {
 // agy --conversation <native>, that reads its standard input.
 func fakeResumedAgy(t *testing.T, cwd, native string, env []string) *exec.Cmd {
 	t.Helper()
-	cmd := exec.Command("bash", "-c", `exec -a agy /bin/sh -c 'cat; :' "$@"`, "bash", "--conversation", native)
+	return fakeArgsAgy(t, cwd, env, "--conversation", native)
+}
+
+// fakeArgsAgy runs a process named agy whose command line carries args, that
+// reads its standard input.
+func fakeArgsAgy(t *testing.T, cwd string, env []string, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command("bash", append([]string{"-c", `exec -a agy /bin/sh -c 'cat; :' "$@"`, "bash"}, args...)...)
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), env...)
 	in, err := cmd.StdinPipe()
@@ -219,7 +226,7 @@ func fakeResumedAgy(t *testing.T, cwd, native string, env []string) *exec.Cmd {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { in.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	eventually(t, "fake resumed agy process", func() bool { args := osProcessArgs(cmd.Process.Pid); return len(args) > 0 && args[0] == "agy" })
+	eventually(t, "fake agy process", func() bool { args := osProcessArgs(cmd.Process.Pid); return len(args) > 0 && args[0] == "agy" })
 	return cmd
 }
 

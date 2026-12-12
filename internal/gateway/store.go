@@ -155,6 +155,8 @@ var migrations = []string{
 DROP INDEX IF EXISTS nudge_repo_sessions_limited;
 DROP TABLE IF EXISTS nudge_fires;
 DROP TABLE IF EXISTS nudge_pauses`,
+	// What the session's daemon warns its owner about.
+	`ALTER TABLE sessions ADD COLUMN warning TEXT NOT NULL DEFAULT ''`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
@@ -643,8 +645,8 @@ func (s *Store) upsertSession(q interface {
 	}
 	_, err = q.Exec(`INSERT INTO sessions (id, node_id, harness, native_id, name, title, cwd, pid, status, delivery, last_seen, last_active, online,
 		repo_root, repo_project, repo_remote, repo_branch, repo_worktree, mode, model, worker, worker_title, repo_description, worker_started,
-tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harness_activity, idle_compacted_at, last_compacted_reason, limited_until, limited_reason, turn_error, turn_error_at, requested_model)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harness_activity, idle_compacted_at, last_compacted_reason, limited_until, limited_reason, turn_error, turn_error_at, requested_model, warning)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT (node_id, harness, native_id) DO UPDATE SET
 		name=excluded.name, title=excluded.title, cwd=excluded.cwd, pid=excluded.pid,
 		-- A worker whose run is over stays ended. A late session sync from its
@@ -671,7 +673,7 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 		no_project=excluded.no_project, idle_compacted_at=excluded.idle_compacted_at,
 		last_compacted_reason=excluded.last_compacted_reason,
 		limited_until=excluded.limited_until, limited_reason=excluded.limited_reason,
-		turn_error=excluded.turn_error, turn_error_at=excluded.turn_error_at,
+		turn_error=excluded.turn_error, turn_error_at=excluded.turn_error_at, warning=excluded.warning,
 		-- The daemon knows the model it asked for only while the start it
 		-- launched is in memory. A report without one keeps the stored ask.
 		requested_model=CASE WHEN excluded.requested_model<>'' THEN excluded.requested_model ELSE sessions.requested_model END,
@@ -689,7 +691,8 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 		graphExclusion(in.GraphExcluded, in.GraphChecked), boolInt(in.NoProject),
 		max(in.HarnessActivity*int64(time.Second), busyInitialActivity(in.Status, now)),
 		in.LastCompactedAt, in.LastCompactedReason, in.LimitedUntil, protocol.CleanModel(in.LimitedReason),
-		protocol.CleanWaitingText(in.TurnError), in.TurnErrorAt, protocol.CleanModel(in.RequestedModel), in.HarnessActivity*int64(time.Second))
+		protocol.CleanWaitingText(in.TurnError), in.TurnErrorAt, protocol.CleanModel(in.RequestedModel),
+		protocol.CleanWaitingText(in.Warning), in.HarnessActivity*int64(time.Second))
 	if err != nil {
 		return "", false, err
 	}
@@ -1379,7 +1382,7 @@ var agentSelectTemplate = `SELECT s.id, s.node_id, COALESCE(n.hostname, '-'), s.
  @STALL@
  @HELD@
  @INSESSION@
- s.limited_until, s.limited_reason, s.turn_error, s.turn_error_at, s.replaced_by, s.busy_since, s.requested_model
+ s.limited_until, s.limited_reason, s.turn_error, s.turn_error_at, s.replaced_by, s.busy_since, s.requested_model, s.warning
 	FROM sessions s LEFT JOIN nodes n ON n.id = s.node_id@JOINS@`
 
 // agentListTables are the tables agentListSelect and its joins read, with the
@@ -1427,7 +1430,7 @@ func scanAgent(sc interface{ Scan(...any) error }) (protocol.AgentView, error) {
 		&a.Profile.Name, &a.Profile.Function, &a.Profile.Project, &caps, &a.Profile.Task,
 		&a.Repo.Root, &a.Repo.Project, &a.Repo.Remote, &a.Repo.Branch, &a.Repo.Worktree, &a.Mode, &a.Model, &a.PID, &worker, &a.Repo.Description,
 		&trust, &a.Profile.Expertise, &a.Title, &created, &a.ToolsVersion, &toolsOld, &waiting, &a.ProjectDisplayName,
-		&a.Type, &a.TaskStarted, &assessment, &a.RepoContext, &a.AgentID, &a.AgentName, &a.ReportsTo, &a.RepoLead, &a.RepoLeadExplicit, &a.RepoMaxAgents, &a.RepoAgentCount, &a.OwnerUsedAt, &a.OwnerUses, &a.PinnedAt, &a.LastCompactedAt, &a.LastCompactedReason, &a.StalledSince, &a.GatewayHeld, &a.InSession, &a.LimitedUntil, &a.LimitedReason, &a.TurnError, &a.TurnErrorAt, &a.ReplacedBy, &a.BusySince, &a.RequestedModel)
+		&a.Type, &a.TaskStarted, &assessment, &a.RepoContext, &a.AgentID, &a.AgentName, &a.ReportsTo, &a.RepoLead, &a.RepoLeadExplicit, &a.RepoMaxAgents, &a.RepoAgentCount, &a.OwnerUsedAt, &a.OwnerUses, &a.PinnedAt, &a.LastCompactedAt, &a.LastCompactedReason, &a.StalledSince, &a.GatewayHeld, &a.InSession, &a.LimitedUntil, &a.LimitedReason, &a.TurnError, &a.TurnErrorAt, &a.ReplacedBy, &a.BusySince, &a.RequestedModel, &a.Warning)
 	if err != nil {
 		return a, err
 	}
