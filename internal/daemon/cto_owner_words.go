@@ -64,10 +64,11 @@ func (d *Daemon) verifyCTOOwnerWords(words string) (string, error) {
 }
 
 // ctoWordsTools are the merged change tools that take owner_words next to
-// reason.
+// reason. cto_op takes them for the op it runs, which may be an owner-value
+// change such as worker_floors_set.
 var ctoWordsTools = map[string]bool{
 	"graph_change": true, "session_change": true, "settings_change": true,
-	"mcp_change": true, "project_change": true,
+	"mcp_change": true, "project_change": true, "cto_op": true,
 }
 
 // withCTOOwnerWords takes owner_words out of a change call and puts the

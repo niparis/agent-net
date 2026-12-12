@@ -20,7 +20,7 @@ func TestCTOAtOnceRouting(t *testing.T) {
 		{"graph_change", `{"action":"team_create"}`, false},
 		{"graph_change", `{"action":"edge_set","mode":"auto"}`, false},
 		{"graph_change", `{"action":"settings_set","setting":"deploy_rule"}`, false},
-		{"settings_change", `{"area":"protected_providers"}`, false},
+		{"settings_change", `{"area":"protected_providers"}`, true},
 		{"mcp_change", `{"action":"add"}`, false},
 		{"session_change", `{"action":"rename"}`, false},
 		{"sessions_archive", `{}`, false},
@@ -140,6 +140,8 @@ func TestCTOAtOnceActionsLeaveInbox(t *testing.T) {
 	if err := n.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}
+	words := "set the protected providers"
+	ctoOwnerSays(t, n.d, "please "+words)
 	offline, err := g.gw.Store().UpsertSession(n.cfg.NodeID, protocol.SessionInfo{Harness: "pi", NativeID: "offline", Cwd: "/tmp/offline"})
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +158,7 @@ func TestCTOAtOnceActionsLeaveInbox(t *testing.T) {
 	}{
 		{"graph_change", map[string]any{"action": "edge_set", "from": "first", "to": "second", "kind": "depends", "rule": "auto"}, "graph_undo"},
 		{"graph_change", map[string]any{"action": "settings_set", "node": "first", "setting": "deploy_rule", "value": "owner"}, "graph_undo"},
-		{"settings_change", map[string]any{"area": "protected_providers", "protected_providers": []string{"fixture"}, "reason": "test"}, "protected_providers_set"},
+		{"settings_change", map[string]any{"area": "protected_providers", "protected_providers": []string{"fixture"}, "reason": "test", "owner_words": words}, "protected_providers_set"},
 		{"mcp_change", map[string]any{"action": "add", "server": server}, "mcp_remove"},
 		{"mcp_change", map[string]any{"action": "enable", "name": "cto-test", "enabled": false}, "mcp_enable"},
 		{"session_change", map[string]any{"action": "rename", "session_id": sid, "name": "renamed"}, "session_rename"},
@@ -224,10 +226,12 @@ func TestCTOProfileChangeUndoPreservesExisting(t *testing.T) {
 	if err := w.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "review", Harness: "opencode", Model: "fake/m1", Effort: "low", AddedBy: w.ownerID()}); err != nil {
+	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "review", Harness: "opencode", Model: "fake/m1", Effort: "low", AddedBy: w.ownerID()}, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	args := json.RawMessage(`{"area":"worker_profile_add","name":"review","harness":"opencode","model":"fake/m1","effort":"high"}`)
+	words := "switch review to high effort"
+	ctoOwnerSays(t, w.d, "please "+words)
+	args := json.RawMessage(`{"area":"worker_profile_add","name":"review","harness":"opencode","model":"fake/m1","effort":"high","owner_words":"` + words + `"}`)
 	if _, err := w.d.runCTOToolRaw(ctx, "settings_change", args); err != nil {
 		t.Fatal(err)
 	}
@@ -237,16 +241,19 @@ func TestCTOProfileChangeUndoPreservesExisting(t *testing.T) {
 	}
 }
 
-// The CTO's direct tools for protected providers and worker profiles change
-// what settings_change does, record one action line, and update the gateway.
-func TestCTODirectSettingsToolsLeaveInboxUndo(t *testing.T) {
+// The CTO's direct agent tools cannot carry the owner's words, so a CTO call
+// is refused. The merged settings_change path is the CTO's way to change these
+// owner values, and it records one action line.
+func TestCTODirectSettingsToolsNeedOwnerWords(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	w := startWorkerNode(t, g, shortSet, nil)
 	ctx := context.Background()
 	if err := w.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "review", Harness: "opencode", Model: "fake/m1", Effort: "low", AddedBy: w.ownerID()}); err != nil {
+	words := "change the worker settings"
+	ctoOwnerSays(t, w.d, "please "+words)
+	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "review", Harness: "opencode", Model: "fake/m1", Effort: "low", AddedBy: w.ownerID()}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	w.cli.mustCall(protocol.OpProtectedProvidersSet, protocol.ProtectedProviders{Providers: []string{"old"}, Reason: "before"})
@@ -264,28 +271,44 @@ func TestCTODirectSettingsToolsLeaveInboxUndo(t *testing.T) {
 		}
 		return profiles[0]
 	}
+	protected := func() bool {
+		var info protocol.ProtectedProviders
+		_ = json.Unmarshal(w.cli.mustCall(protocol.OpProtectedProvidersGet, nil), &info)
+		return len(info.Providers) == 1 && info.Providers[0] == "fixture"
+	}
 	for _, tc := range []struct {
-		tool, args string
-		applied    func() bool
+		tool, direct, change string
+		applied              func() bool
 	}{
 		{"agent_protected_providers_set", `{"protected_providers":["fixture"],"reason":"test"}`,
-			func() bool {
-				var info protocol.ProtectedProviders
-				_ = json.Unmarshal(w.cli.mustCall(protocol.OpProtectedProvidersGet, nil), &info)
-				return len(info.Providers) == 1 && info.Providers[0] == "fixture"
-			}},
+			`{"area":"protected_providers","protected_providers":["fixture"],"reason":"test"}`, protected},
 		{"agent_worker_profile_add", `{"name":"review","harness":"opencode","model":"fake/m1","effort":"high"}`,
-			func() bool { return profile().Effort == "high" }},
+			`{"area":"worker_profile_add","name":"review","harness":"opencode","model":"fake/m1","effort":"high"}`, func() bool { return profile().Effort == "high" }},
 		{"agent_worker_profile_remove", `{"name":"review"}`,
-			func() bool { profiles, err := g.gw.Store().WorkerProfiles(); return err == nil && len(profiles) == 0 }},
+			`{"area":"worker_profile_remove","name":"review"}`, func() bool { profiles, err := g.gw.Store().WorkerProfiles(); return err == nil && len(profiles) == 0 }},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {
+			if _, err := w.d.runCTOTool(ctx, tc.tool, json.RawMessage(tc.direct)); err == nil || !strings.Contains(err.Error(), "owner") {
+				t.Fatalf("direct tool without the owner's words: err=%v, want a refusal naming the owner", err)
+			}
+			if tc.applied() {
+				t.Fatal("the refused direct tool changed the value")
+			}
 			beforeActions := actions()
-			if _, err := w.d.runCTOTool(ctx, tc.tool, json.RawMessage(tc.args)); err != nil {
+			var args map[string]any
+			if err := json.Unmarshal([]byte(tc.change), &args); err != nil {
+				t.Fatal(err)
+			}
+			args["owner_words"] = words
+			raw, err := json.Marshal(args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.d.runCTOTool(ctx, "settings_change", raw); err != nil {
 				t.Fatal(err)
 			}
 			if !tc.applied() {
-				t.Fatal("the change was not applied as before")
+				t.Fatal("the merged change with the owner's words was not applied")
 			}
 			if n := actions() - beforeActions; n != 1 {
 				t.Fatalf("%d action lines, want 1", n)
@@ -318,7 +341,7 @@ func TestCTOScoreAndIntegrationsInboxUndo(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
 	oldIntegrations := protocol.Integrations{HintHook: true}
-	if err := g.gw.Store().SetIntegrations(oldIntegrations); err != nil {
+	if err := g.gw.Store().SetIntegrations(oldIntegrations, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	n := startNode(t, g, nodeOpts{cfg: func(c *Config) {
@@ -331,11 +354,13 @@ func TestCTOScoreAndIntegrationsInboxUndo(t *testing.T) {
 	if err := n.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}
+	words := "raise the score and turn on peer messages"
+	ctoOwnerSays(t, n.d, "please "+words)
 	for _, tc := range []struct {
 		area, args string
 	}{
-		{"score", `{"area":"score","model":"fixture","score":80}`},
-		{"integrations", `{"area":"integrations","peer_messages":true}`},
+		{"score", `{"area":"score","model":"fixture","score":80,"owner_words":"` + words + `"}`},
+		{"integrations", `{"area":"integrations","peer_messages":true,"owner_words":"` + words + `"}`},
 	} {
 		t.Run(tc.area, func(t *testing.T) {
 			if _, err := n.d.runCTOToolRaw(ctx, "settings_change", json.RawMessage(tc.args)); err != nil {
@@ -350,6 +375,166 @@ func TestCTOScoreAndIntegrationsInboxUndo(t *testing.T) {
 	var integrations protocol.IntegrationsResult
 	if err := json.Unmarshal(cli.mustCall(protocol.OpIntegrationsGet, nil), &integrations); err != nil || !integrations.Integrations.PeerMessages {
 		t.Fatalf("integrations not updated: %+v %v", integrations, err)
+	}
+}
+
+// The CTO's dedicated settings actions store owner values, so each takes the
+// owner or the owner's verified words, like the settings path does. Without
+// them nothing changes; with a verified quote it applies.
+func TestCTOOwnerValueActionsNeedOwnerWords(t *testing.T) {
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{cfg: func(c *Config) {
+		c.ApplyIntegrations = func(protocol.Integrations, func(string, ...any)) error { return nil }
+	}})
+	cli := cliClient(t, n)
+	ctx := context.Background()
+	words := "change my worker settings"
+	ctoOwnerSays(t, n.d, "please "+words)
+
+	type action struct {
+		name  string
+		area  string
+		args  map[string]any
+		read  func() string
+		after string
+	}
+	score := func() string {
+		var scores []protocol.ModelScore
+		if err := json.Unmarshal(cli.mustCall(protocol.OpScoresGet, nil), &scores); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range scores {
+			if s.Match == "fixture" {
+				return fmt.Sprint(s.Score)
+			}
+		}
+		return "default"
+	}
+	actions := []action{
+		{"protected providers", "protected_providers", map[string]any{"protected_providers": []string{"fixture"}},
+			func() string {
+				var got protocol.ProtectedProviders
+				if err := json.Unmarshal(cli.mustCall(protocol.OpProtectedProvidersGet, nil), &got); err != nil {
+					t.Fatal(err)
+				}
+				return fmt.Sprint(got.Providers)
+			}, "[fixture]"},
+		{"worker providers", "worker_providers", map[string]any{"providers": []string{"fixture"}},
+			func() string {
+				var got protocol.WorkerProviders
+				if err := json.Unmarshal(cli.mustCall(protocol.OpWorkerProvidersGet, nil), &got); err != nil {
+					t.Fatal(err)
+				}
+				return fmt.Sprint(got.Providers)
+			}, "[fixture]"},
+		{"model scores", "score", map[string]any{"model": "fixture", "score": 80},
+			score, "80"},
+		{"integrations", "integrations", map[string]any{"peer_messages": true},
+			func() string {
+				var got protocol.IntegrationsResult
+				if err := json.Unmarshal(cli.mustCall(protocol.OpIntegrationsGet, nil), &got); err != nil {
+					t.Fatal(err)
+				}
+				return fmt.Sprint(got.Integrations.PeerMessages)
+			}, "true"},
+		{"cto title", "cto", map[string]any{"title": "Atlas"},
+			func() string {
+				var got protocol.CTOSettings
+				if err := json.Unmarshal(cli.mustCall(protocol.OpCTOSettings, nil), &got); err != nil {
+					t.Fatal(err)
+				}
+				return got.Title
+			}, "Atlas"},
+		{"worker floors", "operator", map[string]any{"method": "worker_floors_set", "arguments": map[string]any{"floors": map[string]int{"fixture": 30}}},
+			func() string {
+				var got protocol.WorkerFloors
+				if err := json.Unmarshal(cli.mustCall(protocol.OpWorkerFloorsGet, nil), &got); err != nil {
+					t.Fatal(err)
+				}
+				return fmt.Sprint(got.Floors)
+			}, "map[fixture:30]"},
+		{"time zone", "operator", map[string]any{"method": "timezone_set", "arguments": map[string]any{"name": "Europe/Paris"}},
+			func() string {
+				var got protocol.TimeZoneSettings
+				if err := json.Unmarshal(cli.mustCall(protocol.OpTimeZoneGet, nil), &got); err != nil {
+					t.Fatal(err)
+				}
+				return got.Name
+			}, "Europe/Paris"},
+	}
+	for _, a := range actions {
+		t.Run(a.name, func(t *testing.T) {
+			before := a.read()
+			args := map[string]any{"area": a.area}
+			for k, v := range a.args {
+				args[k] = v
+			}
+			raw, err := json.Marshal(args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := n.d.runCTOToolRaw(ctx, "settings_change", raw); err == nil || !strings.Contains(err.Error(), "owner") {
+				t.Fatalf("without the owner's words: err=%v, want a refusal naming the owner", err)
+			}
+			if got := a.read(); got != before {
+				t.Fatalf("refused write changed the value: %s -> %s", before, got)
+			}
+			args["owner_words"] = words
+			raw, err = json.Marshal(args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := n.d.runCTOToolRaw(ctx, "settings_change", raw); err != nil {
+				t.Fatalf("with the owner's words: %v", err)
+			}
+			if got := a.read(); got != a.after {
+				t.Fatalf("with the owner's words: got %s, want %s", got, a.after)
+			}
+		})
+	}
+}
+
+// A rare owner-value operation through cto_op takes the owner's words at the
+// top level. Without them it is refused before the operation runs.
+func TestCTOOpOwnerValueTakesOwnerWords(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{})
+	cli := cliClient(t, n)
+	ctx := context.Background()
+	words := "give workers 30 percent of the quota"
+	ctoOwnerSays(t, n.d, "please "+words)
+	floors := func() string {
+		var got protocol.WorkerFloors
+		if err := json.Unmarshal(cli.mustCall(protocol.OpWorkerFloorsGet, nil), &got); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(got.Floors)
+	}
+	call := func(withWords bool) error {
+		args := map[string]any{"method": "worker_floors_set", "args": map[string]any{"floors": map[string]int{"fixture": 30}}}
+		if withWords {
+			args["owner_words"] = words
+		}
+		raw, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = n.d.runCTOToolRaw(ctx, "cto_op", raw)
+		return err
+	}
+	before := floors()
+	if err := call(false); err == nil || !strings.Contains(err.Error(), "owner") {
+		t.Fatalf("without the owner's words: err=%v, want a refusal naming the owner", err)
+	}
+	if got := floors(); got != before {
+		t.Fatalf("refused op changed the floors: %s -> %s", before, got)
+	}
+	if err := call(true); err != nil {
+		t.Fatalf("with the owner's words: %v", err)
+	}
+	if got := floors(); got != "map[fixture:30]" {
+		t.Fatalf("with the owner's words: got %s", got)
 	}
 }
 

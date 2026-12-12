@@ -78,7 +78,7 @@ func TestWorkerProfileRoster(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	p := protocol.WorkerProfile{Name: "opencode fake/m1", Harness: "opencode", Model: "fake/m1", AddedBy: "s_test", AddedAt: 123}
-	if err := s.AddWorkerProfile(p); err != nil {
+	if err := s.AddWorkerProfile(p, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	profiles, err := s.WorkerProfiles()
@@ -87,14 +87,14 @@ func TestWorkerProfileRoster(t *testing.T) {
 	}
 	replacement := p
 	replacement.Model = "fake/m2"
-	if err := s.AddWorkerProfile(replacement); err != nil {
+	if err := s.AddWorkerProfile(replacement, "owner"); err != nil {
 		t.Fatalf("replace: %v", err)
 	}
 	profiles, err = s.WorkerProfiles()
 	if err != nil || len(profiles) != 1 || profiles[0].Model != "fake/m2" {
 		t.Fatalf("after replacement %+v %v", profiles, err)
 	}
-	if err := s.RemoveWorkerProfile(p.Name); err != nil {
+	if err := s.RemoveWorkerProfile(p.Name, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	profiles, err = s.WorkerProfiles()
@@ -144,7 +144,7 @@ func TestWorkerProfileAvailabilitySignedOut(t *testing.T) {
 // saveWorkerProfiles replaces the stored roster. Tests seed rosters with it;
 // the product edits the roster through editWorkerProfiles.
 func (s *Store) saveWorkerProfiles(profiles []protocol.WorkerProfile) error {
-	return s.editWorkerProfiles(func([]protocol.WorkerProfile) ([]protocol.WorkerProfile, error) {
+	return s.editWorkerProfiles("owner", func([]protocol.WorkerProfile) ([]protocol.WorkerProfile, error) {
 		return profiles, nil
 	})
 }

@@ -34,6 +34,9 @@ func (d *Daemon) timeZoneSettings(ctx context.Context, change *protocol.TimeZone
 		return protocol.TimeZoneSettings{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if change != nil {
+		ownerWriteHeader(req, ctx)
+	}
 	hc := c.HTTP
 	if hc == nil {
 		hc = http.DefaultClient

@@ -14,10 +14,10 @@ func TestCTOReadsWorkerProfiles(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	w := startWorkerNode(t, g, shortSet, nil)
-	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "terra", Harness: "codex", Model: "gpt-6.1-terra:high", AddedBy: w.ownerID()}); err != nil {
+	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "terra", Harness: "codex", Model: "gpt-6.1-terra:high", AddedBy: w.ownerID()}, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "unknown", Harness: "codex", Model: "unscored-model", AddedBy: w.ownerID()}); err != nil {
+	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "unknown", Harness: "codex", Model: "unscored-model", AddedBy: w.ownerID()}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range []string{`{}`, `{"detail":"concise"}`} {

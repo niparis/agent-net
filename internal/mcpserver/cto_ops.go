@@ -306,8 +306,9 @@ func ctoOpTools() []*mcp.Tool {
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"method": map[string]any{"type": "string", "description": "Op name from cto_ops_list."},
-					"args":   map[string]any{"type": "object", "description": "Arguments of that operation; the schema shows the fields."},
+					"method":      map[string]any{"type": "string", "description": "Op name from cto_ops_list."},
+					"args":        map[string]any{"type": "object", "description": "Arguments of that operation; the schema shows the fields."},
+					"owner_words": ownerWordsProperty,
 				},
 				"required": []string{"method"},
 			},

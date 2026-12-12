@@ -45,7 +45,7 @@ func TestWorkerProfileNameStartAndModelNote(t *testing.T) {
 	w := startWorkerNode(t, g, shortSet, nil)
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
-	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "Test Profile", Harness: "opencode", Model: "fake/m1", Effort: "medium"}); err != nil {
+	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "Test Profile", Harness: "opencode", Model: "fake/m1", Effort: "medium"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Model: "tEST pROFILE", Task: "FAKE:ignore test"})

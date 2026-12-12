@@ -21,7 +21,7 @@ func TestCTOCatalogReadsUseTheAgentReadContract(t *testing.T) {
 		{Name: "beta", Harness: "codex", Model: "unscored-model"},
 	} {
 		p.AddedBy = w.ownerID()
-		if err := g.gw.Store().AddWorkerProfile(p); err != nil {
+		if err := g.gw.Store().AddWorkerProfile(p, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}

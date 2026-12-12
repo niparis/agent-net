@@ -25,8 +25,8 @@ func (s *Store) Integrations() (protocol.Integrations, bool, error) {
 }
 
 // SetIntegrations stores the owner's answers for every machine.
-func (s *Store) SetIntegrations(in protocol.Integrations) error {
-	return s.setOwner(integrationsKey, in)
+func (s *Store) SetIntegrations(in protocol.Integrations, actor string) error {
+	return s.setOwner(integrationsKey, in, actor)
 }
 
 // nodeAuthed returns the node ID of the caller of an HTTP route that uses a
@@ -57,7 +57,7 @@ func (g *Gateway) handleIntegrationsSet(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if err := g.store.SetIntegrations(in); err != nil {
+	if err := g.store.SetIntegrations(in, ownerWriteActor(r)); err != nil {
 		writeJSON(w, nil, err)
 		return
 	}

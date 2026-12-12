@@ -281,7 +281,7 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		}
 		return out, true, nil
 	case "worker_floors_reset":
-		result, err := d.call(ctx, "owner.worker_floors.reset", map[string]string{"owner": d.ownerSessionID()})
+		result, err := d.call(ctx, "owner.worker_floors.reset", map[string]string{"owner": d.ownerSessionID(), "by": ownerValuesActor(ctx)})
 		return result, true, err
 	case "operator_undo":
 		result, err := lc.operatorUndo(ctx, raw)

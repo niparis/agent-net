@@ -12,7 +12,7 @@ import (
 func TestIntegrationsOwnerGateAndNetworkApply(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	if err := g.gw.Store().SetIntegrations(protocol.Integrations{HintHook: true, NeedsHook: true}); err != nil {
+	if err := g.gw.Store().SetIntegrations(protocol.Integrations{HintHook: true, NeedsHook: true}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	applied := make(chan protocol.Integrations, 8)

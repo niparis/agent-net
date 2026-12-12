@@ -66,7 +66,7 @@ func editWorkerRoster(s *Store, n int) error {
 		go func(w int) {
 			var err error
 			for i := w; i < n && err == nil; i += 2 {
-				err = s.AddWorkerProfile(protocol.WorkerProfile{Name: name(i), Harness: "opencode", Model: fmt.Sprintf("fake/m%d", i), AddedBy: "s_test", AddedAt: 123})
+				err = s.AddWorkerProfile(protocol.WorkerProfile{Name: name(i), Harness: "opencode", Model: fmt.Sprintf("fake/m%d", i), AddedBy: "s_test", AddedAt: 123}, "owner")
 			}
 			errs <- err
 		}(w)
@@ -84,7 +84,7 @@ func editWorkerRoster(s *Store, n int) error {
 		return fmt.Errorf("roster has %d profiles after two writers added %d", len(profiles), n)
 	}
 	for i := 0; i < n; i++ {
-		if err := s.RemoveWorkerProfile(name(i)); err != nil {
+		if err := s.RemoveWorkerProfile(name(i), "owner"); err != nil {
 			return err
 		}
 	}

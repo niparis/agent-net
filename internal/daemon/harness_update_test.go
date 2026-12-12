@@ -285,7 +285,7 @@ func TestProbeFailureResult(t *testing.T) {
 func TestHarnessUpdateNetworkSettingsPropagation(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	if err := g.gw.Store().SetIntegrations(protocol.Integrations{}); err != nil {
+	if err := g.gw.Store().SetIntegrations(protocol.Integrations{}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	n := startNode(t, g, nodeOpts{detect: func(context.Context) []protocol.HarnessInfo { return nil }, cfg: func(c *Config) {

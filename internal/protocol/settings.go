@@ -2,6 +2,11 @@ package protocol
 
 import "encoding/json"
 
+// OwnerActorHeader says who an owner-value write acts as, from the daemon to
+// the gateway. The daemon sets it after its local owner checks; a request
+// without it is the owner's own path.
+const OwnerActorHeader = "X-Agent-Net-Actor"
+
 // SettingsChange describes one explicitly stored value. A nil Expect means no row.
 type SettingsChange struct {
 	Key    string          `json:"key"`

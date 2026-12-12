@@ -22,7 +22,7 @@ func TestDifficultyJudgePickerUsesTheFixedListAndProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []protocol.WorkerProfile{{Name: "claude", Harness: "claude", Model: "claude-test"}, {Name: "gemini", Harness: "pi", Model: "google/gemini-test"}} {
-		if err := s.AddWorkerProfile(p); err != nil {
+		if err := s.AddWorkerProfile(p, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -98,7 +98,7 @@ func TestDifficultyJudgePickerChecksMachineAvailabilityAndLevel(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []protocol.WorkerProfile{{Name: "signed-out", Harness: "claude", Model: "claude-test"}, {Name: "stale", Harness: "agy", Model: "gemini-test"}} {
-		if err := s.AddWorkerProfile(p); err != nil {
+		if err := s.AddWorkerProfile(p, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}

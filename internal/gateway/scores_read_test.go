@@ -41,7 +41,7 @@ func TestWorkerProfileListIncludesModelScore(t *testing.T) {
 	if _, err := s.SetNodeHarnesses(node, []protocol.HarnessInfo{{Name: "claude", SignedIn: "yes", Models: []string{"claude-haiku-5-5"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddWorkerProfile(protocol.WorkerProfile{Name: "haiku high", Harness: "claude", Model: "claude-haiku-5-5", Effort: "high"}); err != nil {
+	if err := s.AddWorkerProfile(protocol.WorkerProfile{Name: "haiku high", Harness: "claude", Model: "claude-haiku-5-5", Effort: "high"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	g := &Gateway{store: s, conns: map[string]*nodeConn{node: {id: node}}}

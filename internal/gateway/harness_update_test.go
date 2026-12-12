@@ -32,7 +32,7 @@ func TestHarnessUpdateInventoryAndSettingsStored(t *testing.T) {
 	if len(nodes) != 1 || len(nodes[0].Harnesses) != 1 || nodes[0].Harnesses[0].Update == nil || nodes[0].Harnesses[0].Update.After != "2" {
 		t.Fatalf("inventory: %+v", nodes)
 	}
-	if err := gw.Store().SetIntegrations(protocol.Integrations{HarnessUpdatesOff: true}); err != nil {
+	if err := gw.Store().SetIntegrations(protocol.Integrations{HarnessUpdatesOff: true}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	settings, set, err := gw.Store().Integrations()

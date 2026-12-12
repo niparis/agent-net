@@ -1178,7 +1178,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if json.Unmarshal(raw, &p) != nil || !g.validToolOwner(nc, p.Owner) {
 			return nil, reject("owner authority required")
 		}
-		err := st.setOwner(workerFloorsKey, nil)
+		err := st.setOwner(workerFloorsKey, nil, graphActor(raw))
 		if err == nil {
 			st.Event("worker_floors.reset", nc.id, p.Owner, "", "")
 		}
@@ -2760,7 +2760,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		return map[string]any{"messages": msgs}, nil
 
 	case "apps.public.status", "apps.public.on", "apps.public.off", "apps.public.url", "apps.public.restore":
-		return g.publicOperation(ctx, typ, raw)
+		return g.publicOperation(withOwnerActor(ctx, graphActor(raw)), typ, raw)
 	case "apps.list":
 		apps, err := st.ListApps()
 		return map[string]any{"apps": apps}, err

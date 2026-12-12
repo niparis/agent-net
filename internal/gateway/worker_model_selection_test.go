@@ -45,7 +45,7 @@ func TestWorkerModelProfileName(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s, logger: log.New(io.Discard, "", 0)}
-	if err := s.AddWorkerProfile(protocol.WorkerProfile{Name: "Sol Codex", Harness: "codex", Model: "gpt-6.1-sol", Effort: "medium"}); err != nil {
+	if err := s.AddWorkerProfile(protocol.WorkerProfile{Name: "Sol Codex", Harness: "codex", Model: "gpt-6.1-sol", Effort: "medium"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	n := &protocol.NodeView{NodeID: "test", Hostname: "host", Harnesses: []protocol.HarnessInfo{{Name: "opencode", Models: []string{"openai/gpt-6.1-sol"}}, {Name: "codex", Models: []string{"gpt-6.1-sol"}}}}
@@ -110,7 +110,7 @@ func TestWorkerProfileListOnlineAvailability(t *testing.T) {
 	if _, err := s.SetNodeHarnesses(node, []protocol.HarnessInfo{{Name: "codex", SignedIn: "yes", Models: []string{"gpt-6.1-sol"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddWorkerProfile(protocol.WorkerProfile{Name: "sol", Harness: "codex", Model: "gpt-6.1-sol"}); err != nil {
+	if err := s.AddWorkerProfile(protocol.WorkerProfile{Name: "sol", Harness: "codex", Model: "gpt-6.1-sol"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	g := &Gateway{store: s, conns: map[string]*nodeConn{node: {id: node}}}
@@ -162,7 +162,7 @@ func TestWorkerModelProfileEffortOverride(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s, logger: log.New(io.Discard, "", 0)}
-	if err := s.AddWorkerProfile(protocol.WorkerProfile{Name: "Sol Codex", Harness: "codex", Model: "gpt-6.1-sol", Effort: "medium"}); err != nil {
+	if err := s.AddWorkerProfile(protocol.WorkerProfile{Name: "Sol Codex", Harness: "codex", Model: "gpt-6.1-sol", Effort: "medium"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	n := &protocol.NodeView{NodeID: "test", Hostname: "host", Harnesses: []protocol.HarnessInfo{{Name: "codex", Models: []string{"gpt-6.1-sol"}}}}

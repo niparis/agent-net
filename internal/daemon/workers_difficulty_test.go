@@ -45,7 +45,7 @@ func TestWorkerAutomaticProfileResolvesProviderPerMachine(t *testing.T) {
 	research.register(t, repo)
 	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{
 		Name: "terra pi", Harness: "pi", Model: "openai-codex/gpt-6.1-terra", AddedBy: research.ownerID(),
-	}); err != nil {
+	}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	score := 42.3
@@ -80,7 +80,7 @@ func TestWorkerAutomaticLeavesOutProfileMissingFromTheMachineList(t *testing.T) 
 	w.register(t, newRepo(t, "shop"))
 	for _, p := range []protocol.WorkerProfile{{Name: "terra pi", Harness: "opencode", Model: "fake/deleted"}, {Name: "listed", Harness: "opencode", Model: "fake/m1"}} {
 		p.AddedBy = w.ownerID()
-		if err := g.gw.Store().AddWorkerProfile(p); err != nil {
+		if err := g.gw.Store().AddWorkerProfile(p, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -289,7 +289,7 @@ func TestWorkerStartCellRuleUsesTheBenchmarkWhereThereIsNoRecord(t *testing.T) {
 	// model against the machines' live lists, which turns this picker test
 	// into a gateway round trip it does not assert on. Other picker tests add
 	// the profile to the store the same way.
-	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "strong", Harness: "opencode", Model: "fake/m1", AddedBy: w.ownerID()}); err != nil {
+	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "strong", Harness: "opencode", Model: "fake/m1", AddedBy: w.ownerID()}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	res, err := w.start(protocol.WorkerStartRequest{Project: "shop", Task: "x"})
@@ -302,7 +302,7 @@ func TestWorkerStartCellRuleUsesTheBenchmarkWhereThereIsNoRecord(t *testing.T) {
 	}
 	score = 32.5
 	w.cli.mustCall(protocol.OpScoresSet, protocol.ScoreSetRequest{Model: "fake/m2", Score: &score})
-	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "adequate", Harness: "opencode", Model: "fake/m2", AddedBy: w.ownerID()}); err != nil {
+	if err := g.gw.Store().AddWorkerProfile(protocol.WorkerProfile{Name: "adequate", Harness: "opencode", Model: "fake/m2", AddedBy: w.ownerID()}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	// With a weaker adequate model on the roster, an untried strong model is

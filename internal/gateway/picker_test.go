@@ -336,7 +336,7 @@ func TestPickerAnalysisIsTheReadAPI(t *testing.T) {
 		{Name: "sol low", Harness: "codex", Model: "gpt-6.1-sol", Effort: "low"},
 		{Name: "fresh", Harness: "codex", Model: "gpt-6.1-terra", Effort: "high"},
 	} {
-		if err := s.AddWorkerProfile(p); err != nil {
+		if err := s.AddWorkerProfile(p, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}

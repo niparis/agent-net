@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -29,6 +30,23 @@ func ctoSettingsActor(ctx context.Context) string {
 		return protocol.CTOOwnerWordsActor
 	}
 	return actor
+}
+
+// ownerValuesActor is who an owner-value write acts as: the owner on his own
+// path, the CTO on a CTO change, and CTOOwnerWordsActor when the CTO quotes
+// the owner. Every owner.* write carries it to the gateway, whose OwnerOnly
+// check refuses a CTO change without the owner's words.
+func ownerValuesActor(ctx context.Context) string {
+	if actor := ctoSettingsActor(ctx); actor != "" {
+		return actor
+	}
+	return "owner"
+}
+
+// ownerWriteHeader marks a daemon HTTP write with who it acts as, for the
+// gateway's OwnerOnly check.
+func ownerWriteHeader(req *http.Request, ctx context.Context) {
+	req.Header.Set(protocol.OwnerActorHeader, ownerValuesActor(ctx))
 }
 
 // ctoProjectRemove translates the CTO's machine field to the registry API.

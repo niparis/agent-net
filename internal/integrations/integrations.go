@@ -153,6 +153,9 @@ type Client struct {
 	URL   string
 	Token string
 	HTTP  *http.Client
+	// Actor is who an owner-value write acts as. Empty means the owner, which
+	// is the setup path.
+	Actor string
 }
 
 func (c Client) do(ctx context.Context, method string, in, out any) error {
@@ -169,6 +172,9 @@ func (c Client) do(ctx context.Context, method string, in, out any) error {
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
+		if c.Actor != "" {
+			req.Header.Set(protocol.OwnerActorHeader, c.Actor)
+		}
 	}
 	hc := c.HTTP
 	if hc == nil {

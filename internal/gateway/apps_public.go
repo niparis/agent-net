@@ -34,14 +34,31 @@ func (g *Gateway) setPublicBase(base string) {
 	g.publicURL = base
 	g.publicURLMu.Unlock()
 }
+
+// ownerActorKey carries who an owner-value write in this request acts as.
+// publicOperation sets it from the authenticated daemon's frame; every other
+// caller is the owner's own path.
+type ownerActorKey struct{}
+
+func withOwnerActor(ctx context.Context, actor string) context.Context {
+	return context.WithValue(ctx, ownerActorKey{}, actor)
+}
+
+func ownerActor(ctx context.Context) string {
+	if actor, _ := ctx.Value(ownerActorKey{}).(string); actor != "" {
+		return actor
+	}
+	return "owner"
+}
+
 func (g *Gateway) publicRunner() funnel.Runner {
 	if g.opts.FunnelRunner != nil {
 		return g.opts.FunnelRunner
 	}
 	return funnel.ExecRunner{}
 }
-func (g *Gateway) savePublic() error {
-	return g.store.setOwner(publicKey, g.public)
+func (g *Gateway) savePublic(ctx context.Context) error {
+	return g.store.setOwner(publicKey, g.public, ownerActor(ctx))
 }
 func (g *Gateway) restorePublic() error {
 	g.loadTailscaleChoice()
@@ -174,7 +191,7 @@ func (g *Gateway) enablePublic(ctx context.Context, pasted string, restore bool)
 		}
 	}
 	g.public = protocol.AppsPublicStatus{On: true, URL: base, Port: port}
-	return g.savePublic()
+	return g.savePublic(ctx)
 }
 func (g *Gateway) disablePublic(ctx context.Context) error {
 	// Make off durable and close the listener even if Funnel is unavailable.
@@ -182,7 +199,7 @@ func (g *Gateway) disablePublic(ctx context.Context) error {
 	g.closeTailscaleNode()
 	g.public.On = false
 	g.public.Error = ""
-	saveErr := g.savePublic()
+	saveErr := g.savePublic(ctx)
 	_, cleanErr := funnel.Cleanup(ctx, g.publicRunner(), g.opts.DataDir)
 	return errors.Join(saveErr, cleanErr)
 }
@@ -199,7 +216,7 @@ func (g *Gateway) publicStatus(ctx context.Context) publicStatus {
 			g.public.Error = g.ownerFunnelError(err).Error()
 		} else if g.public.Error != "" {
 			g.public.Error = ""
-			_ = g.savePublic()
+			_ = g.savePublic(ctx)
 		}
 	}
 	routes := []funnel.Route{}
@@ -244,7 +261,7 @@ func (g *Gateway) publicOperation(ctx context.Context, op string, raw []byte) (a
 			if before.On {
 				err = g.enablePublic(ctx, "", true)
 			} else {
-				err = g.savePublic()
+				err = g.savePublic(ctx)
 			}
 		}
 	case "apps.public.on":
@@ -403,7 +420,7 @@ func (g *Gateway) enableNodePublic(ctx context.Context) error {
 	g.tsServer = srv
 	go func() { _ = srv.Serve(ln) }()
 	g.public = protocol.AppsPublicStatus{On: true, URL: base, Node: g.tsChoice.Name}
-	return g.savePublic()
+	return g.savePublic(ctx)
 }
 
 func (g *Gateway) closeTailscaleNode() {
