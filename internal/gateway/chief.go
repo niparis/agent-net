@@ -54,6 +54,20 @@ func chiefSession(q askDB) (string, error) {
 	return id, err
 }
 
+// topSession is the chief of staff, else the CTO, else "": who hears of work
+// that no lead holds.
+func topSession(q askDB) (string, error) {
+	if id, err := chiefSession(q); err != nil || id != "" {
+		return id, err
+	}
+	var id string
+	err := q.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, ctoSessionKey).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
 // liveChief is the chief session when it is registered, online and not
 // archived. Otherwise it is "".
 func liveChief(q askDB) (string, error) {

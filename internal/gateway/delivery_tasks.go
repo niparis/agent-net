@@ -1014,8 +1014,13 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 		g.logLine("error", "where", "stuck step holders", "err", err)
 		return
 	}
-	// With no holder the caller hears of it, so a merger can name a reviewer.
-	rows, err := g.store.db.Query(`SELECT t.change_id, t.revision, t.step, t.for_step, t.after_merge, t.owner_node, t.created_at, COALESCE(`+holder.liveSession()+`,NULLIF(`+string(holder)+`,''),c.caller), c.title
+	// A merger's step with no holder goes to the top, never back to the merger.
+	top, err := topSession(g.store.db)
+	if err != nil {
+		g.logLine("error", "where", "stuck step top session", "err", err)
+		return
+	}
+	rows, err := g.store.db.Query(`SELECT t.change_id, t.revision, t.step, t.for_step, t.after_merge, t.owner_node, t.created_at, COALESCE(`+holder.liveSession()+`,NULLIF(`+string(holder)+`,''),?), `+string(holder)+`='', c.title
 		FROM delivery_step_tasks t
 		JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
 		WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by='' AND (t.step<>'verify' OR t.after_merge=0 OR t.stuck_notified=0)
@@ -1025,7 +1030,7 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 		AND EXISTS (SELECT 1 FROM sessions WHERE id=c.caller)
 		AND NOT EXISTS (
 			SELECT 1 FROM messages WHERE sender='agent-net' AND idem_key='delivery:stuck:' || t.change_id || ':' || t.revision || ':' || t.step || ':' || t.for_step || ':' || t.after_merge
-		)`, cutoff)
+		)`, top, cutoff)
 	if err != nil {
 		g.logLine("error", "where", "stuck step tasks query", "err", err)
 		return
@@ -1036,14 +1041,15 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 		ref         protocol.StepRef
 		owner       string
 		createdAt   int64
-		caller      string
+		to          string
+		noLead      bool
 		changeTitle string
 	}
 	var items []stuckItem
 	for rows.Next() {
 		var it stuckItem
 		var after int
-		if err := rows.Scan(&it.changeID, &it.revision, &it.ref.Step, &it.ref.For, &after, &it.owner, &it.createdAt, &it.caller, &it.changeTitle); err != nil {
+		if err := rows.Scan(&it.changeID, &it.revision, &it.ref.Step, &it.ref.For, &after, &it.owner, &it.createdAt, &it.to, &it.noLead, &it.changeTitle); err != nil {
 			break
 		}
 		it.ref.AfterMerge = after != 0
@@ -1059,13 +1065,17 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 	}
 
 	for _, it := range items {
-		if paused, err := g.store.nudgePaused(g.store.db, "stuck_step", it.caller); err != nil {
+		// No chief and no CTO yet: a later pass sends it.
+		if it.to == "" {
+			continue
+		}
+		if paused, err := g.store.nudgePaused(g.store.db, "stuck_step", it.to); err != nil {
 			g.logLine("error", "where", "stuck step pause", "err", err)
 			continue
 		} else if paused {
 			continue
 		}
-		if dueSessions != nil && !dueSessions[it.caller] {
+		if dueSessions != nil && !dueSessions[it.to] {
 			continue
 		}
 		idemKey := fmt.Sprintf("delivery:stuck:%s:%d:%s:%s:%d", it.changeID, it.revision, it.ref.Step, it.ref.For, boolInt(it.ref.AfterMerge))
@@ -1079,6 +1089,10 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 		}
 		body := fmt.Sprintf("%s%s has waited %s for %s; nobody claimed it.",
 			prefix, it.ref.String(), ageStr, displayOwner)
+		if it.noLead {
+			body = fmt.Sprintf("%s%s has waited %s. The merger that started this change has no project lead above it, so nobody can report the step. Name a lead for the project.",
+				prefix, it.ref.String(), ageStr)
+		}
 
 		m := protocol.Message{
 			ID:             protocol.NewID("m"),
@@ -1086,7 +1100,7 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 			From:           "agent-net",
 			FromName:       "agent-net",
 			FromHarness:    "agent-net",
-			To:             it.caller,
+			To:             it.to,
 			Type:           protocol.TypeNotification,
 			Body:           body,
 			IdempotencyKey: idemKey,
@@ -1143,7 +1157,7 @@ func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int6
 	rows, err := g.store.db.Query(`SELECT DISTINCT s.id,
   `+sessionNoticeSQL+` IS NOT NULL,t.change_id,t.owner_node,t.created_at,t.urgent
   FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-  JOIN sessions s ON s.online=0 AND s.harness IN ('claude','codex','opencode') AND s.worker=''
+  JOIN sessions s ON s.online=0 AND s.harness IN ('claude','codex','opencode','agy') AND s.worker=''
   WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by=''
   AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
   AND ((t.owner_node=? AND s.id=`+string(holder)+` AND NOT `+holder.ownerLive()+`) OR (t.owner_node=? AND `+mergerSessionSQL("s")+`))
@@ -2323,15 +2337,8 @@ func nameStepReviewer(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, machin
 	if err != nil {
 		return err
 	}
-	// A merger has handed this step to its parent. With no live parent it
-	// still names who reports it, so the step never waits for nobody.
-	if !acts && byParent && q.SessionID == c.Caller {
-		var live bool
-		if err := tx.QueryRow(`SELECT `+holder.ownerLive()+` FROM delivery_changes c WHERE c.id=?`, c.ID).Scan(&live); err != nil {
-			return err
-		}
-		acts = !live
-	}
+	// A merger's step is its parent's to report or hand on: the merger names
+	// nobody, so it never chooses who judges the change it merges.
 	if !acts && byParent {
 		return callerStepRefusal(tx, c, q.StepRef)
 	}

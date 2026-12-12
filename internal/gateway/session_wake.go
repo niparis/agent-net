@@ -54,6 +54,27 @@ func (s *Store) claimWake(session string) (bool, error) {
 // harness at all. Pi cannot: its rpc mode does not open an existing session.
 func wakeHarness(h string) bool { return protocol.WakeHarness(h) }
 
+// stepWakeHarness tells whether delivery step work can wake an offline session
+// of this harness. It adds Antigravity to wakeHarness: agy resumes only in a
+// pane of agent-net's herdr, so a plain message does not ask for that, but a
+// step must not wait for a lead that runs on it (decision 0208).
+func stepWakeHarness(h string) bool { return wakeHarness(h) || h == "agy" }
+
+// isStepMessage tells whether the reserved sender's message is about delivery
+// steps that wait for its recipient: a step task, a stuck notice or the list of
+// waiting steps.
+func isStepMessage(m protocol.Message) bool {
+	if m.From != "agent-net" {
+		return false
+	}
+	for _, prefix := range []string{"step_", "delivery:stuck:", "delivery:agentwake:"} {
+		if strings.HasPrefix(m.IdempotencyKey, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // roleSession tells whether a session holds a role other agents rely on: the
 // chief of staff or a project's merger. It is woken whatever its agent's wake
 // and autonomy settings say, because those settings are made for coding
@@ -118,7 +139,8 @@ func (g *Gateway) wakeForMessage(ctx context.Context, a protocol.AgentView, m pr
 	if allowed, err := g.store.allowNudgeDelivery(m); err != nil || !allowed {
 		return false
 	}
-	if !wakeHarness(a.Harness) || a.Worker != nil || a.Online || m.State != protocol.StateStored || !m.ExpiresAt.After(g.store.now()) {
+	harness := wakeHarness(a.Harness) || (stepWakeHarness(a.Harness) && isStepMessage(m))
+	if !harness || a.Worker != nil || a.Online || m.State != protocol.StateStored || !m.ExpiresAt.After(g.store.now()) {
 		return false
 	}
 	if m.From == "agent-net" && len(m.IdempotencyKey) >= 5 && m.IdempotencyKey[:5] == "step_" {
@@ -244,7 +266,7 @@ func (g *Gateway) wakeSessionAs(ctx context.Context, a protocol.AgentView, loop,
 	// A replaced session was stopped on purpose: its work and its messages
 	// belong to the session that replaced it. An archived or stood-down
 	// session is never woken either (see stood_down.go).
-	if !wakeHarness(a.Harness) || a.Worker != nil || a.Online || a.ReplacedBy != "" || g.store.wakeBlocked(a.SessionID, onPurpose) {
+	if !stepWakeHarness(a.Harness) || a.Worker != nil || a.Online || a.ReplacedBy != "" || g.store.wakeBlocked(a.SessionID, onPurpose) {
 		return false
 	}
 	// A role session is woken whatever the autonomy setting. The frame carries
@@ -349,7 +371,7 @@ func (g *Gateway) wakeInFlight(session string) bool {
 // new message asks (see wakeFailed).
 func (g *Gateway) wakePending(ctx context.Context, node string) {
 	rows, err := g.store.db.Query(msgSelect+` JOIN sessions r ON r.id=m.recipient
- WHERE r.node_id=? AND r.online=0 AND r.harness IN ('claude','codex','opencode') AND r.worker=''
+ WHERE r.node_id=? AND r.online=0 AND r.harness IN ('claude','codex','opencode','agy') AND r.worker=''
  AND r.wake_failed_at=0
  AND m.state='stored' AND m.expires_at>? ORDER BY m.created_at,m.rowid`, node, g.store.now().UnixNano())
 	if err != nil {

@@ -1117,3 +1117,31 @@ func TestSessionResumeAgyOpensTheRunningProcess(t *testing.T) {
 		t.Fatalf("resume does not open the running agy's pane: %+v", res.EnterPlan)
 	}
 }
+
+// A delivery step wakes an offline agy lead: the daemon resumes the
+// conversation in a pane of agent-net's herdr, and never a second copy of it.
+func TestWakeResumesAnOfflineAgyConversation(t *testing.T) {
+	rg := newResumedAgyRig(t, scaled(8*time.Second))
+	pid := rg.runAgy(t, rg.repo)
+	rg.paneRuns(t, pid)
+	wake := func(autonomy bool) error {
+		return rg.n.d.wakeSession(context.Background(), rg.id, "", autonomy)
+	}
+	if err := wake(false); err == nil || !strings.Contains(err.Error(), "autonomy") {
+		t.Fatalf("wake without autonomy: %v", err)
+	}
+	if err := wake(true); err == nil || !strings.Contains(err.Error(), "already runs") {
+		t.Fatalf("wake of a conversation that agy already runs: %v", err)
+	}
+	// The only agy is now the one in the pane that the wake opens.
+	old := processList
+	processList = func() []int { return nil }
+	t.Cleanup(func() { processList = old })
+	if err := wake(true); err != nil {
+		t.Fatalf("wake: %v", err)
+	}
+	requireHerdrOpened(t, rg.log, "shop", "--conversation", rg.native)
+	if got := rg.n.d.SessionID("agy", rg.native); got != rg.id {
+		t.Fatalf("session ID after the wake = %q, want %q", got, rg.id)
+	}
+}
