@@ -105,7 +105,8 @@ func hostForkingServer(t *testing.T, stubborn bool) (*node, string) {
 		t.Setenv(stubbornEnv, "1")
 	}
 	g := startGateway(t, t.TempDir(), "")
-	a := startNode(t, g, nodeOpts{cmdline: "pi"})
+	// A stubborn server sits out both waits, so keep them short.
+	a := startNode(t, g, nodeOpts{cmdline: "pi", cfg: func(c *Config) { c.testMCPTerminate = 200 * time.Millisecond }})
 	cli := cliClient(t, a)
 	srv := stdioSpec("forker", forkFileEnv, stubbornEnv)
 	cli.mustCall("mcp_add", protocol.MCPAdd{Server: srv})
