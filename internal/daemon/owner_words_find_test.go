@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -126,5 +127,27 @@ func TestOwnerWordsFindErrorsWhenTheGatewayCannotBeAsked(t *testing.T) {
 	})
 	if res, err := pi.call(protocol.MethodOwnerWordsFind, map[string]string{"quote": "codex worker on m2max"}); err == nil {
 		t.Fatalf("a gateway failure was answered as a quote not typed: %s", res)
+	}
+}
+
+// Each check leaves one log line with the caller session, the quote's length
+// in characters and whether it was found. The quote itself never reaches the
+// log, so a caller that probes for the owner's words leaves no copy of them.
+func TestOwnerWordsFindLogsOneLineWithoutTheQuote(t *testing.T) {
+	_, w, pi, piID := overrideNode(t)
+	const typed = "fix the login page first"
+	ctoOwnerSays(t, w.d, typed)
+
+	askOwnerWords(t, pi, typed)
+	logs := w.logs.String()
+	if n := strings.Count(logs, "owner_words_find session="); n != 1 {
+		t.Fatalf("%d owner_words_find log lines, want 1:\n%s", n, logs)
+	}
+	want := fmt.Sprintf("owner_words_find session=%s quote_chars=%d found=true", piID, len([]rune(typed)))
+	if !strings.Contains(logs, want) {
+		t.Fatalf("log has no %q:\n%s", want, logs)
+	}
+	if strings.Contains(logs, typed) {
+		t.Fatalf("the log carries the quote:\n%s", logs)
 	}
 }

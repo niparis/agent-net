@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -32,6 +33,15 @@ func (lc *localConn) dispatchOwnerWords(ctx context.Context, client, method stri
 // what a start would accept. It names where and when, and never the text.
 // It changes nothing: the owner's words only count here, they grant nothing.
 func (d *Daemon) ownerWordsCheck(ctx context.Context, caller, quote string) (protocol.OwnerWordsCheck, error) {
+	out, err := d.ownerWordsAnswer(ctx, caller, quote)
+	// One line per call. The quote is never logged, only its length: a caller
+	// that probes for the owner's words must leave no copy of them here.
+	d.Logf("owner_words_find session=%s quote_chars=%d found=%t", caller, utf8.RuneCountInString(quote), out.Found)
+	return out, err
+}
+
+// ownerWordsAnswer is the answer of ownerWordsCheck, without the log line.
+func (d *Daemon) ownerWordsAnswer(ctx context.Context, caller, quote string) (protocol.OwnerWordsCheck, error) {
 	src, ok, err := d.checkOwnerWords(ctx, caller, quote)
 	if err != nil || !ok {
 		return protocol.OwnerWordsCheck{}, err
