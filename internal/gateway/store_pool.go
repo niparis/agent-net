@@ -109,7 +109,7 @@ func (s *Store) openReadPool() error {
 	// connection that the driver opens another way. WAL is already on: the
 	// writer set it, and it is a property of the file. The wait for a busy file
 	// is the writer's.
-	dsn := "file:" + s.path + "?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)"
+	dsn := "file:" + s.path + "?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)" + connPragmas
 	rc, err := s.connector.NewReader(dsn, stmtCacheSize)
 	if err != nil {
 		return fmt.Errorf("read pool: %w", err)
