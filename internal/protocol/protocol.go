@@ -658,6 +658,9 @@ type (
 		// stop it. The gateway keeps it as the session.lost event, so a reader
 		// can say what happened. Empty for every ordinary removal.
 		Reason string `json:"reason,omitempty"`
+		// Gone says the process of a lasting session ended and agent-net did
+		// not stop it, so the gateway may resume it.
+		Gone bool `json:"gone,omitempty"`
 	}
 	ProfileAnnounce struct {
 		SessionID string `json:"session_id"`

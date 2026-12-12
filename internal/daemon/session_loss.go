@@ -18,9 +18,11 @@ import (
 // a session can go with it. When a session like that goes from online to gone,
 // the daemon writes one log line with every fact it can still see, and sends a
 // short reason to the gateway so the session event says why it went offline.
+// When the process is gone the gateway also resumes the session while its lead
+// is online: Claude Code itself ends an idle background session's process.
 //
 // The reads happen once, at the moment of loss, on top of what discovery
-// already read. Nothing is restarted.
+// already read.
 
 // claudeLostSessionFile is the part of a session file that explains a loss.
 type claudeLostSessionFile struct {
@@ -32,12 +34,12 @@ type claudeLostSessionFile struct {
 }
 
 // claudeSessionGone writes the loss line for a lasting Claude background
-// session and returns the short reason for the gateway. It returns "" for any
-// other session. The caller must not hold d.mu: these reads touch files and
-// the process table.
-func (d *Daemon) claudeSessionGone(info protocol.SessionInfo, sessionID, stopToken string) string {
+// session and returns the short reason for the gateway, and whether its process
+// is gone. It returns "" and false for any other session. The caller must not
+// hold d.mu: these reads touch files and the process table.
+func (d *Daemon) claudeSessionGone(info protocol.SessionInfo, sessionID, stopToken string) (string, bool) {
 	if info.Harness != "claude" || info.Worker != nil || info.Mode != protocol.ModeBackground {
-		return ""
+		return "", false
 	}
 	process := "gone"
 	if token, alive := procToken(info.PID); alive {
@@ -110,7 +112,7 @@ func (d *Daemon) claudeSessionGone(info protocol.SessionInfo, sessionID, stopTok
 		sessionID, info.NativeID, info.Name, info.PID, process, exit,
 		file, sf.Status, sf.Kind, sf.Version, job, jobState,
 		service, servicePID, serviceStarted, rosterUpdated, version, reason)
-	return reason
+	return reason, process != "alive"
 }
 
 // claudeLossReason is the short plain sentence a reader gets on the session.

@@ -1715,6 +1715,9 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			st.Event("session.lost", nc.id, p.SessionID, "", "reason="+strconv.Quote(p.Reason))
 			g.logLine("session.lost", "node", nc.id, "host", st.hostname(nc.id), "session", p.SessionID, "reason", p.Reason)
 		}
+		if p.Gone {
+			g.resumeGone(ctx, nc.id, p.SessionID)
+		}
 		return struct{}{}, nil
 
 	case protocol.FrameSessionStopped:
