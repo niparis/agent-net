@@ -54,6 +54,7 @@ These files record how the project was planned and built. They are kept for cont
 - [0203](decisions/0203-composable-role-sessions.md): approved 2026-11-29, built. CTO and chief of staff declare a composable `roleSpec` that differs only in MCP profile, initial prompt, skills, folder, model list and gateway pin. The chief and the CTO's Claude, Codex and OpenCode runtimes run on the shared engine, and the CTO's harness switch and harness pick use it. The end-to-end checks and dead-code removal are done.
 - [0204](decisions/0204-learned-task-needs.md): done 2026-12-01. The browser routing rules are deleted: the picker no longer guesses what a task needs or what a harness can do with a browser, and every harness stays a candidate.
 - [0202](decisions/0202-v06-schema-baseline.md): built 2026-11-28. v0.6 makes a new gateway database from one baseline, `schema.sql`, the exact version 261 schema, and refuses a database older than v0.5.185.
+- [0208](decisions/0208-merger-changes-are-accepted-by-its-lead.md): the lead of a project, the merger's parent, accepts and reviews the changes of the workers a merger starts.
 - [0175](decisions/0175-friction-status.md): each friction report has a read state (new, read, triaged, fixed, wontfix, infra) with a history; the owner and the CTO set it with `friction_mark`, groups of duplicate reports close together, and `friction_find` pages with a cursor.
 - [0174](decisions/0174-sign-in-on-the-browser-machine.md): sign in on the browser machine.
 - [0173](decisions/0173-picker-quality.md): picker quality, proposed, settings off.

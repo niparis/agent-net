@@ -718,7 +718,7 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 						return protocol.StepReportResult{}, err
 					}
 					if !acts {
-						return protocol.StepReportResult{}, reject("%s is owned by the caller", q.StepRef)
+						return protocol.StepReportResult{}, callerStepRefusal(tx, c, q.StepRef)
 					}
 				}
 			case protocol.OwnerPerson:
@@ -1193,10 +1193,15 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 			continue
 		}
 		var online int
+		var byParent bool
 		if st.Owner.Kind == protocol.OwnerMerger {
 			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos pm JOIN sessions s ON s.id=pm.merger_session WHERE pm.id=? AND s.online=1)`, c.Project).Scan(&online)
 		} else if st.Owner.Kind == protocol.OwnerCaller {
-			err = s.db.QueryRow(`SELECT `+callerOwnerLiveSQL+` FROM delivery_changes c WHERE c.id=?`, c.ID).Scan(&online)
+			var holder callerSQL
+			if holder, err = changeCallerSQL(s.db, c.ID, st.Step); err == nil {
+				byParent = holder != submittingCallerSQL
+				err = s.db.QueryRow(`SELECT `+holder.ownerLive()+` FROM delivery_changes c WHERE c.id=?`, c.ID).Scan(&online)
+			}
 		} else {
 			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s
 				WHERE s.online=1 AND s.worker='' AND s.harness NOT IN ('owner','bot','cto')
@@ -1212,6 +1217,9 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 			}
 			if st.Owner.Kind == protocol.OwnerCaller {
 				owner = "caller"
+				if byParent {
+					owner = "lead"
+				}
 			}
 			st.Note = deliveryStatusNote(st.Note, "waiting for "+owner+" (offline)")
 		}
