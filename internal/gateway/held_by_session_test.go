@@ -154,8 +154,8 @@ func TestHeldMessageExpiresWithTheReason(t *testing.T) {
 }
 
 // A held request that the session reads and answers closes like a delivered
-// one: a reply, an ack and a handoff all move it out of the held state.
-func TestHeldRequestClosesOnReplyAckAndHandoff(t *testing.T) {
+// one: a reply and an ack both move it out of the held state.
+func TestHeldRequestClosesOnReplyAndAck(t *testing.T) {
 	t.Parallel()
 	t.Run("reply", func(t *testing.T) {
 		s, _ := newTestStore(t)
@@ -179,25 +179,6 @@ func TestHeldRequestClosesOnReplyAckAndHandoff(t *testing.T) {
 		}
 		if got, _, _ := s.Message(req.ID); got.State != protocol.StateAcknowledged {
 			t.Fatalf("held request after ack = %+v", got)
-		}
-	})
-	t.Run("handoff", func(t *testing.T) {
-		s, _ := newTestStore(t)
-		a, b := twoSessions(t, s)
-		req := heldRequest(t, s, a, b, "handoff")
-		n3, _, err := s.CreateNode("h3", "linux")
-		if err != nil {
-			t.Fatal(err)
-		}
-		carol, err := s.UpsertSession(n3, protocol.SessionInfo{Harness: "pi", NativeID: "nc", Name: "carol"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.StoreHandoff(protocol.MsgHandoff{Sender: b, MessageID: req.ID, Recipient: carol}); err != nil {
-			t.Fatal(err)
-		}
-		if got, _, _ := s.Message(req.ID); got.State != protocol.StateReplied {
-			t.Fatalf("held request after handoff = %+v", got)
 		}
 	})
 }

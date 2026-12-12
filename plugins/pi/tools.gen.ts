@@ -841,39 +841,6 @@ export const TOOL_CATALOG = [
     }
   },
   {
-    "name": "agent_message_handoff",
-    "description": "Hand a request you received as a repo lead to a member. The member gets the original message with the original sender kept, answers the asker directly, and you get a copy of the reply. Use it when the request is the member's to answer; otherwise answer it yourself with agent_message_reply.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "message_id": {
-          "type": "string",
-          "description": "ID of the message you received and are handing off."
-        },
-        "to_session": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Session ID or exact name of the member who should answer."
-        },
-        "note": {
-          "type": "string",
-          "maxLength": 65536,
-          "description": "Optional note for the member, shown before the original message."
-        }
-      },
-      "required": [
-        "message_id",
-        "to_session"
-      ],
-      "additionalProperties": false
-    },
-    "roles": [
-      "agent"
-    ],
-    "method": "handoff",
-    "daemon_fields": {}
-  },
-  {
     "name": "agent_message_reply",
     "description": "Reply to a message you received, with an outcome on requests: accept, reject (reason), redirect (reason, redirect_to), escalate (recommendation). ack: true closes a request with no answer; progress: true leaves it open.",
     "inputSchema": {

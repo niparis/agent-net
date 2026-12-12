@@ -2951,12 +2951,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			m = cur
 		}
 		m = st.queueStatusFor(m)
-		// A reply to a handed-off request also stores the lead's copy.
-		if created && m.Type == protocol.TypeReply {
-			if cp, ok, _ := st.HandoffCopy(m.ID); ok {
-				g.dispatch(ctx, cp)
-			}
-		}
 		return map[string]any{"message": m, "routing": g.wakeReceiptNote(m, route, started), "queue": queueStatusLine(m)}, nil
 
 	case "msg.withdraw":
@@ -2983,34 +2977,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if err != nil {
 			g.logLine("msg.refused", "node", nc.id, "from", p.Sender, "reason", err.Error())
 			return nil, err
-		}
-		return map[string]any{"message": m}, nil
-
-	case "msg.handoff":
-		p, err := decode[protocol.MsgHandoff](raw)
-		if err != nil {
-			return nil, reject("bad msg.handoff")
-		}
-		owner, err := st.SessionNode(p.Sender)
-		if err != nil {
-			return nil, err
-		}
-		if owner != nc.id {
-			return nil, reject("sender session %q does not belong to this node", p.Sender)
-		}
-		m, err := st.StoreHandoff(p)
-		if err != nil {
-			var rj Rejection
-			if errors.As(err, &rj) {
-				st.Event("msg.refused", nc.id, p.Sender, "", err.Error())
-			}
-			return nil, err
-		}
-		if m.State == protocol.StateStored {
-			g.dispatch(ctx, m)
-		}
-		if cur, ok, _ := st.Message(m.ID); ok {
-			m = cur
 		}
 		return map[string]any{"message": m}, nil
 

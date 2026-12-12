@@ -60,7 +60,6 @@ var requestParams = []any{
 	PermissionApplyFrame{},
 	MsgSend{},
 	MsgWithdraw{},
-	MsgHandoff{},
 	SessionUpsert{},
 	SessionSync{},
 	SessionRemove{},

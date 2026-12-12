@@ -15,7 +15,7 @@ import (
 // table instead.
 var agentToolMethods = func() map[string]bool {
 	out := toolcatalog.ToolMethods()
-	for _, method := range []string{"send", "reply", "withdraw", "handoff"} {
+	for _, method := range []string{"send", "reply", "withdraw"} {
 		delete(out, method)
 	}
 	return out

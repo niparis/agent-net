@@ -2265,18 +2265,11 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 				return msg, false, err
 			}
 		} else if !p.Progress {
-			if err := s.storeHandoffCopy(tx, m.ParentID, m); err != nil {
-				return msg, false, err
-			}
 			if _, err := tx.Exec(`UPDATE messages SET state = ? WHERE id = ? AND state IN (?,?,?,?)`,
 				protocol.StateReplied, m.ParentID, protocol.StateStored, protocol.StateDispatched, protocol.StateDelivered, protocol.StateHeldBySession); err != nil {
 				return msg, false, err
 			}
 			if _, err := tx.Exec(`DELETE FROM delivery_retries WHERE message_id=? AND EXISTS (SELECT 1 FROM messages WHERE id=? AND state='replied')`, m.ParentID, m.ParentID); err != nil {
-				return msg, false, err
-			}
-		} else {
-			if err := s.storeHandoffCopy(tx, m.ParentID, m); err != nil {
 				return msg, false, err
 			}
 		}
@@ -2292,18 +2285,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 		}
 	}
 	if threaded && (m.Type == protocol.TypeReply || m.Type == "" || m.Type == "message") && !p.Progress {
-		// A reply to a handed-off request also goes to the lead as a copy.
-		var handed string
-		err := tx.QueryRow(`SELECT id FROM messages WHERE conversation_id=? AND sender=? AND recipient=? AND type=? AND handed_off_by<>'' ORDER BY rowid DESC LIMIT 1`,
-			m.ConversationID, m.To, m.From, protocol.TypeRequest).Scan(&handed)
-		if err != nil && err != sql.ErrNoRows {
-			return msg, false, err
-		}
-		if handed != "" {
-			if err := s.storeHandoffCopy(tx, handed, m); err != nil {
-				return msg, false, err
-			}
-		}
 		// A reply to the conversation answers every open request there from
 		// its recipient, as the reminder check already counts it.
 		if _, err := tx.Exec(`UPDATE messages SET state = ? WHERE conversation_id = ? AND sender = ? AND recipient = ? AND (type = ? OR is_order = 1) AND state IN (?,?,?,?)`,

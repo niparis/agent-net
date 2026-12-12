@@ -5,7 +5,7 @@ import "testing"
 // An ack must not count as work, so the message tools are not tool calls for
 // the nudge firing log. The message table decides a non-ack message instead.
 func TestToolTouchExcludesMessageTools(t *testing.T) {
-	for _, method := range []string{"send", "reply", "withdraw", "handoff"} {
+	for _, method := range []string{"send", "reply", "withdraw"} {
 		if agentToolMethods[method] {
 			t.Errorf("%s is counted as a tool call", method)
 		}

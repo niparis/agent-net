@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"database/sql"
-	"fmt"
 	"sort"
 	"strings"
 
@@ -211,23 +210,6 @@ func withAgentCharter(g protocol.Graph, project string, agent protocol.Charter) 
 	return g
 }
 
-// handoffNotice is the first line of a handed-off message.
-func handoffNotice(lead, leadID string) string {
-	return fmt.Sprintf("[agent-net] Handed off to you by %s (session %s): this request was first sent to the lead. Your reply goes to the asker directly, and the lead gets a copy.", lead, leadID)
-}
-
-// stripRoutingNote drops the lines lead routing put before a message body.
-func stripRoutingNote(body string) string {
-	if !strings.HasPrefix(body, "Redirected to ") {
-		return body
-	}
-	_, rest, _ := strings.Cut(body, "\n")
-	if strings.HasPrefix(rest, "You lead ") {
-		_, rest, _ = strings.Cut(rest, "\n")
-	}
-	return rest
-}
-
 // sessionLabel is the name a session goes by in text, or its ID.
 func sessionLabel(q interface{ QueryRow(string, ...any) *sql.Row }, id string) string {
 	var name string
@@ -235,150 +217,6 @@ func sessionLabel(q interface{ QueryRow(string, ...any) *sql.Row }, id string) s
 		return id
 	}
 	return name
-}
-
-// handoffCopyKey is the idempotency key of the lead's copy of a reply, so the
-// gateway can find the copy it stored for a reply.
-func handoffCopyKey(replyID string) string { return "handoff_copy_" + replyID }
-
-// StoreHandoff passes a message its recipient received to another session. The
-// new message keeps the original sender and conversation, so the new
-// recipient's reply goes straight to the asker. The lead's own copy counts as
-// answered.
-func (s *Store) StoreHandoff(p protocol.MsgHandoff) (protocol.Message, error) {
-	var none protocol.Message
-	if p.MessageID == "" || p.Recipient == "" {
-		return none, reject("hand-off needs a message and a session")
-	}
-	if p.Sender == p.Recipient {
-		return none, reject("cannot hand a message off to yourself")
-	}
-	if len(p.Note) > protocol.MaxBodyBytes {
-		return none, reject("note is %d bytes, the limit is %d", len(p.Note), protocol.MaxBodyBytes)
-	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return none, err
-	}
-	defer tx.Rollback()
-	key := "handoff_" + p.Sender + "_" + p.MessageID + "_" + p.Recipient
-	if p.IdempotencyKey != "" {
-		key += "_" + p.IdempotencyKey
-	}
-	orig, ok, err := s.message(tx, "m.id = ?", p.MessageID)
-	if err != nil {
-		return none, err
-	}
-	if !ok {
-		return none, reject("unknown message %q", p.MessageID)
-	}
-	if first, ok, err := s.message(tx, "m.sender = ? AND m.idem_key = ?", orig.From, key); err != nil {
-		return none, err
-	} else if ok {
-		return first, nil
-	}
-	if orig.To != p.Sender {
-		return none, reject("message %s was not sent to you", p.MessageID)
-	}
-	if orig.Type == protocol.TypeReply {
-		return none, reject("%s is a reply; hand off a request or a notification", p.MessageID)
-	}
-	if orig.From == p.Recipient {
-		return none, reject("%s came from that session; reply to it instead", p.MessageID)
-	}
-	var n int
-	if err = tx.QueryRow(`SELECT COUNT(*) FROM sessions WHERE id = ?`, p.Recipient).Scan(&n); err != nil || n == 0 {
-		return none, reject("unknown session %q", p.Recipient)
-	}
-	if !s.allow(p.Sender) {
-		return none, reject("rate limit: at most %d messages per minute per session", protocol.RatePerMinute)
-	}
-	lead := sessionLabel(tx, p.Sender)
-	body := handoffNotice(lead, p.Sender)
-	if note := strings.TrimSpace(p.Note); note != "" {
-		body += "\nNote from the lead: " + note
-	}
-	body += "\n\n" + stripRoutingNote(orig.Body)
-	now := s.now()
-	m := protocol.Message{
-		ID: protocol.NewID("m"), ConversationID: orig.ConversationID, From: orig.From, To: p.Recipient, Type: orig.Type,
-		Body: body, Hop: orig.Hop + 1, IdempotencyKey: key, CreatedAt: now.UTC(), ExpiresAt: now.Add(protocol.DefaultTTL).UTC(),
-		State: protocol.StateStored,
-	}
-	// The request rule from the asker to the member applies as it does to a
-	// request sent straight to the member.
-	if m.Type == protocol.TypeRequest {
-		rule, err := requestRuleTx(tx, m.From, m.To)
-		if err != nil {
-			return none, err
-		}
-		if rule == "never" {
-			return none, reject("refused by your user's rule")
-		}
-		if rule == "ask" {
-			m.State = protocol.StateHeld
-		}
-	}
-	workerTask := false
-	if _, err = tx.Exec(`INSERT INTO messages (id, conversation_id, parent_id, sender, recipient, type, body, hop,
-		idem_key, created_at, expires_at, state, sender_cto, owner_approved, worker_task, handed_off_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		m.ID, m.ConversationID, "", m.From, m.To, m.Type, m.Body, m.Hop,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State, false, false, workerTask, p.Sender); err != nil {
-		return none, err
-	}
-	if m.State == protocol.StateHeld {
-		body := fmt.Sprintf("Held message %s from %s to %s needs owner approval:\n%s\nIf the owner agrees, the CTO answers it with held_answer, message_id %s, action a to deliver or r to refuse.",
-			m.ID, sessionLabel(tx, m.From), sessionLabel(tx, m.To), askFirstLine(m.Body, 400), m.ID)
-		if _, _, err := s.sendToChief(tx, m.From, "held:"+m.ID, body); err != nil {
-			return none, err
-		}
-	}
-	if _, err = tx.Exec(`UPDATE messages SET state = ? WHERE id = ? AND state IN (?,?,?,?)`,
-		protocol.StateReplied, orig.ID, protocol.StateStored, protocol.StateDispatched, protocol.StateDelivered, protocol.StateHeldBySession); err != nil {
-		return none, err
-	}
-	if _, err = tx.Exec(`DELETE FROM delivery_retries WHERE message_id=? AND EXISTS (SELECT 1 FROM messages WHERE id=? AND state='replied')`, orig.ID, orig.ID); err != nil {
-		return none, err
-	}
-	s.event(tx, "msg.handoff", "", p.Sender, m.ID, strings.TrimPrefix(pairs("from", orig.ID, "to", m.To, "bytes", len(m.Body)), " "))
-	if err = tx.Commit(); err != nil {
-		return none, err
-	}
-	s.logMessage(m)
-	out, _, err := s.Message(m.ID)
-	return out, err
-}
-
-// storeHandoffCopy stores the lead's copy of a reply to a handed-off message,
-// in the transaction that stores the reply. It does nothing for other replies.
-func (s *Store) storeHandoffCopy(tx *sql.Tx, parentID string, reply protocol.Message) error {
-	var lead string
-	if err := tx.QueryRow(`SELECT handed_off_by FROM messages WHERE id=?`, parentID).Scan(&lead); err != nil || lead == "" {
-		if err == sql.ErrNoRows {
-			return nil
-		}
-		return err
-	}
-	body := fmt.Sprintf("[agent-net] Copy of %s's reply to %s, on the request you handed off (message %s). This is for your information; the asker already has it.\n\n%s",
-		sessionLabel(tx, reply.From), sessionLabel(tx, reply.To), parentID, reply.Body)
-	now := s.now()
-	_, err := tx.Exec(`INSERT INTO messages (id, conversation_id, parent_id, sender, recipient, type, body, hop,
-		idem_key, created_at, expires_at, state, sender_cto, owner_approved, worker_task, handed_off_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		protocol.NewID("m"), reply.ConversationID, "", reply.From, lead, protocol.TypeNotification, body, reply.Hop+1,
-		handoffCopyKey(reply.ID), now.UnixNano(), now.Add(protocol.DefaultTTL).UnixNano(), protocol.StateStored, false, false, false, "")
-	return err
-}
-
-// HandoffCopy returns the lead's copy of a reply, if the gateway stored one.
-func (s *Store) HandoffCopy(replyID string) (protocol.Message, bool, error) {
-	var sender string
-	if err := s.db.QueryRow(`SELECT sender FROM messages WHERE id=?`, replyID).Scan(&sender); err != nil {
-		if err == sql.ErrNoRows {
-			return protocol.Message{}, false, nil
-		}
-		return protocol.Message{}, false, err
-	}
-	return s.message(s.db, "m.sender = ? AND m.idem_key = ?", sender, handoffCopyKey(replyID))
 }
 
 // isPinnedLeadQ says whether session is the Agent's pinned lead session.

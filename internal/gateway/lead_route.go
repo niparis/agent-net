@@ -135,15 +135,8 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 			where += ", busy " + busy
 		}
 		note := fmt.Sprintf("Redirected to %s (lead of %s); originally sent to %s.", pick.name, where, targetName)
-		// The sender's receipt keeps the short note. The lead's copy also says
-		// what to do with the request. A fallback session is not the pinned
-		// lead, so it is not told that it leads the scope.
-		line := fmt.Sprintf("You lead %s: answer this or hand it off to %s with agent_message_handoff.", scope, targetName)
-		if pick.fallback {
-			line = fmt.Sprintf("The lead session is waiting for its user. Answer this or hand it off to %s with agent_message_handoff.", targetName)
-		}
 		m.To = pick.id
-		m.Body = note + "\n" + line + "\n" + m.Body
+		m.Body = note + "\n" + m.Body
 		return note, true, nil
 	}
 	if repo != "" && senderRepo != repo && repoLead != "" {
