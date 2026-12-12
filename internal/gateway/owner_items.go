@@ -186,9 +186,18 @@ func (g *Gateway) dispatchChiefNotices(ctx context.Context) {
 // ctoOpCallText is the exact CTO call a chief notice or log line names:
 // cto_op with the method and its arguments.
 func ctoOpCallText(method string, args map[string]any) string {
-	raw, _ := json.Marshal(struct {
+	return "cto_op " + callArgsText(struct {
 		Method string         `json:"method"`
 		Args   map[string]any `json:"args"`
 	}{method, args})
-	return "cto_op " + string(raw)
+}
+
+// callArgsText is the JSON of a call an agent is asked to make. It leaves <, >
+// and & as typed: the reader is an agent, not a web page.
+func callArgsText(v any) string {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+	return strings.TrimSuffix(b.String(), "\n")
 }

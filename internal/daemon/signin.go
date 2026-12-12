@@ -385,9 +385,9 @@ func (d *Daemon) ctoSignInOpen(ctx context.Context, q protocol.SignInOpenRequest
 	q.Provider = info.Provider
 	words := strings.TrimSpace(q.OwnerWords)
 	if words == "" {
-		return protocol.SignInPrepareResult{}, errors.New("owner_words is required: quote the owner's instruction from this chat")
+		return protocol.SignInPrepareResult{}, errors.New("owner_words is required: quote what the owner typed")
 	}
-	verified, err := d.verifyCTOOwnerWords(words)
+	verified, err := d.claimedOwnerWords(ctx, words)
 	if err != nil {
 		return protocol.SignInPrepareResult{}, err
 	}

@@ -240,7 +240,7 @@ func (g *Gateway) ownerApplyPermission(ctx context.Context, frame protocol.Permi
 	req := frame.Request
 	words := strings.TrimSpace(req.OwnerWords)
 	if words == "" {
-		return protocol.PermissionGrant{}, reject("owner_words is required: quote the owner's instruction from this chat")
+		return protocol.PermissionGrant{}, reject("owner_words is required: quote what the owner typed")
 	}
 	if !frame.WordsVerified {
 		return protocol.PermissionGrant{}, reject("owner_words were not verified: the owner must have typed them")

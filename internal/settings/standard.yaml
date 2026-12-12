@@ -289,7 +289,7 @@ settings:
     kind: rule
     type: text
     levels: [network]
-    default: "merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your lead approves in a message from them"
+    default: "merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words"
     live: true
   - key: delivery.merge_text_ask
     rows: [128]
@@ -297,7 +297,7 @@ settings:
     kind: rule
     type: text
     levels: [network]
-    default: "merge always needs the owner's written approval for the exact action (ask the chief of staff with a request through agent_message_send, or put the action and your recommendation in a Codex worker report)"
+    default: "merge always needs the owner's written approval for the exact action (ask the chief of staff with a request through agent_message_send, or put the action and your recommendation in a Codex worker report); record an approval the owner typed in any session with agent_step_report and owner_words"
     live: true
   - key: delivery.deploy_text_brief
     rows: [132]

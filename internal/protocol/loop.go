@@ -46,7 +46,7 @@ const FrameLoopResume = "loop.resume"
 // LoopResumeRequest is cto_op loop_resume. Node is the loop's id.
 type LoopResumeRequest struct {
 	Node       string `json:"node" jsonschema:"the loop id, which is the node name"`
-	OwnerWords string `json:"owner_words" jsonschema:"a short quote of the owner's instruction in this chat"`
+	OwnerWords string `json:"owner_words" jsonschema:"a short quote of what the owner typed, in any session"`
 }
 
 // LoopResumeFrame carries the daemon's checked owner words to the gateway.

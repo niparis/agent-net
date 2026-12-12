@@ -274,7 +274,7 @@ func init() {
 	})
 }
 
-// ownerWordsProperty is the quote of what the owner typed in the CTO chat. The
+// ownerWordsProperty is the quote of what the owner typed. The
 // daemon checks it against his prompts: a verified quote makes the change run
 // at once, with no stored ask (decision 0165).
 var ownerWordsProperty = map[string]any{"type": "string", "description": "Owner's exact words asking for this"}

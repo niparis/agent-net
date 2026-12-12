@@ -159,8 +159,8 @@ type SignInOpenRequest struct {
 	Machine string `json:"machine,omitempty" jsonschema:"the machine to open the login on, by node ID or hostname"`
 	// Provider is one key of the fixed allowlist in protocol/signin.go.
 	Provider string `json:"provider,omitempty" jsonschema:"the allowlisted CLI, such as alibaba"`
-	// OwnerWords is the CTO's quote of the owner's instruction in the chat.
-	OwnerWords string   `json:"owner_words,omitempty" jsonschema:"a short quote of the owner's instruction in this chat"`
+	// OwnerWords is the CTO's quote of what the owner typed.
+	OwnerWords string   `json:"owner_words,omitempty" jsonschema:"a short quote of what the owner typed, in any session"`
 	Command    []string `json:"command,omitempty"`
 }
 
@@ -170,7 +170,7 @@ type SignInOpenRequest struct {
 const FrameSignInOpen = "signin.owner_open"
 
 // SignInOpenFrame is FrameSignInOpen. Owner is the owner session the gateway
-// checks, and WordsVerified says the daemon found the quote in the CTO chat.
+// checks, and WordsVerified says the daemon found the quote in what the owner typed.
 type SignInOpenFrame struct {
 	Request       SignInOpenRequest `json:"request"`
 	Owner         string            `json:"owner"`

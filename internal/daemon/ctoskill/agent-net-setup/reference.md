@@ -192,7 +192,7 @@ A value holds at most 2048 bytes. Budget about 1200 characters for the whole cha
 ## Permissions, tools and the rest
 
 - `cto_op` method `permission_apply` grants Claude Code permission rules or folder trust with the owner's words in `owner_words`. An agent that needs a permission asks the chief of staff or the CTO with a message; nothing is stored for later.
-- `cto_op` method `delivery_owner_answer` completes an @owner delivery step or an owner merge approval on the owner's words. `loop_resume` restarts a paused loop by its node id on his words. `sign_in_open` opens an allowlisted CLI login on a named machine on his words.
+- `agent_step_report` with the owner's words in `owner_words` passes or fails an approval step the owner or a delegate decides, from any session that is not a worker. `cto_op` method `delivery_owner_answer` completes the other @owner delivery steps on the owner's words. `loop_resume` restarts a paused loop by its node id on his words. `sign_in_open` opens an allowlisted CLI login on a named machine on his words.
 - `session_change` action `trust` for a folder, and `mcp_servers` to approve or disable a folder's `.mcp.json` servers. Shared MCP servers use `mcp_change`.
 - `bar_edit` adds, edits or removes a project's bar rules; one rule is one line of at most 400 characters.
 - `agent_owner_judgment_record` stores a standing rule: text, area (`network`, `repo:X` or `team:X`) and action. Both must match for the rule to apply.
@@ -268,8 +268,8 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | `delivery.test_text_suite_new_tests` | network | run the suite and add tests for new behavior | - | 3 | Suite and new tests text. |
 | `delivery.test_text_suite_new_tests_review` | network | run the suite, add tests for new behavior and get a review | - | 3 | Suite and review text. |
 | `delivery.merge_text_full` | network | merge and push to the default branch | - | 3 | Full merge authority text. |
-| `delivery.merge_text_delegated` | network | merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your lead approves in a message from them | - | 3 | Delegated merge authority text. |
-| `delivery.merge_text_ask` | network | merge always needs the owner's written approval for the exact action (ask the chief of staff with a request through agent_message_send, or put the action and your recommendation in a Codex worker report) | - | 3 | Owner merge approval text. |
+| `delivery.merge_text_delegated` | network | merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words | - | 3 | Delegated merge authority text. |
+| `delivery.merge_text_ask` | network | merge always needs the owner's written approval for the exact action (ask the chief of staff with a request through agent_message_send, or put the action and your recommendation in a Codex worker report); record an approval the owner typed in any session with agent_step_report and owner_words | - | 3 | Owner merge approval text. |
 | `delivery.deploy_text_brief` | network | deploy as the brief says | - | 3 | Brief deployment text. |
 | `delivery.deploy_text_ask` | network | ask before deploying | - | 3 | Deployment approval text. |
 | `delivery.deploy_text_owner` | network | ask the owner before deploying (ask the chief of staff for written approval of the exact action with a request through agent_message_send, or put it and your recommendation in a Codex worker report) | - | 3 | Owner deployment approval text. |

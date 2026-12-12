@@ -539,7 +539,7 @@ func (s *Store) ResumeLoopOnOwnerWords(frame protocol.LoopResumeFrame) (protocol
 	}
 	words := strings.TrimSpace(frame.OwnerWords)
 	if words == "" {
-		return protocol.LoopResumeResult{}, reject("owner_words is required: quote the owner's instruction from this chat")
+		return protocol.LoopResumeResult{}, reject("owner_words is required: quote what the owner typed")
 	}
 	if !frame.WordsVerified {
 		return protocol.LoopResumeResult{}, reject("owner_words were not verified: the owner must have typed them")

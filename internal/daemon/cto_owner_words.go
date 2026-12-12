@@ -8,11 +8,10 @@ import (
 	"time"
 )
 
-// The owner's words to the CTO are his approval (decision 0165). When the CTO
-// quotes them in owner_words, the daemon checks the quote against what the
-// owner typed in the CTO chat in the last ownerPromptWindow. A quote that is
-// there is verified: the change runs at once. A quote that is not there is
-// refused. A call with no words goes the old way.
+// The owner's words are his approval (decisions 0165 and 0213), in whichever
+// session he typed them. A quote that is there is verified: the change runs at
+// once. A quote that is not there is refused. A call with no words goes the old
+// way.
 
 type verifiedWordsKey struct{}
 
@@ -50,17 +49,22 @@ func (d *Daemon) isClaudeCTONative(native string) bool {
 	return d.claudeCTO.sessionID() == native
 }
 
-// verifyCTOOwnerWords returns the quote when the owner typed it in the CTO
-// chat, and an error with one line when he did not.
-func (d *Daemon) verifyCTOOwnerWords(words string) (string, error) {
+// claimedOwnerWords returns the quote when the owner typed it in any session
+// (checkOwnerWords), and an error with one line when he did not. An empty
+// quote claims nothing.
+func (d *Daemon) claimedOwnerWords(ctx context.Context, words string) (string, error) {
 	words = strings.TrimSpace(words)
 	if words == "" {
 		return "", nil
 	}
-	if sid := d.ctoSessionID(); sid != "" && d.ownerWordsMatch(sid, words) {
-		return words, nil
+	_, ok, err := d.checkOwnerWords(ctx, d.ctoSessionID(), words)
+	if err != nil {
+		return "", fmt.Errorf("owner_words %q was not found on this machine and the gateway could not be asked about the others, so nothing was applied: %w", words, err)
 	}
-	return "", fmt.Errorf("owner_words %q was not found in what the owner typed in this chat in the last %d hours, so nothing was applied. Quote his exact words, or leave owner_words out", words, int(ownerPromptWindow.Hours()))
+	if !ok {
+		return "", fmt.Errorf("owner_words %q was not found in what the owner typed in any session in the last %d hours, so nothing was applied. Quote his exact words, or leave owner_words out", words, int(ownerPromptWindow.Hours()))
+	}
+	return words, nil
 }
 
 // ctoWordsTools are the merged change tools that take owner_words next to
@@ -94,7 +98,7 @@ func (d *Daemon) withCTOOwnerWords(ctx context.Context, name string, raw json.Ra
 	if err != nil {
 		return ctx, nil, err
 	}
-	verified, err := d.verifyCTOOwnerWords(words)
+	verified, err := d.claimedOwnerWords(ctx, words)
 	if err != nil {
 		return ctx, nil, err
 	}

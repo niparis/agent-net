@@ -558,10 +558,12 @@ func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (pr
 
 // ReportStep stores step.report from machine. The reporting session must be
 // on machine; done_by must be a worker it started or the person directly
-// approving a delegated step. The gateway fills the
-// revision, who did the work with its model, and the independent field, then
-// checks the evidence with Pipeline.Accepts. A merge pass marks the change
-// merged, and done once every step after merge has passed; a close stops it.
+// approving a delegated step. With owner_words it records the owner's approval
+// of an approval step, after finding the quote in its own record. The gateway
+// fills the revision, who did the work with its model, and the independent
+// field, then checks the evidence with Pipeline.Accepts. A merge pass marks the
+// change merged, and done once every step after merge has passed; a close stops
+// it.
 // Stored evidence never changes: a merger's pass that confirms a merge the
 // daemon saw from git is a newer report, and the pipeline reads that one.
 func (s *Store) ReportStep(machine string, q protocol.StepReportRequest) (protocol.StepReportResult, error) {
@@ -573,7 +575,7 @@ func (s *Store) ReportStep(machine string, q protocol.StepReportRequest) (protoc
 // stored ask (decision 0196). The quote is checked by the daemon.
 func (s *Store) ReportOwnerStep(machine string, q protocol.StepReportRequest, ownerWords string) (protocol.StepReportResult, error) {
 	if strings.TrimSpace(ownerWords) == "" {
-		return protocol.StepReportResult{}, reject("owner_words is required: quote the owner's instruction from this chat")
+		return protocol.StepReportResult{}, reject("owner_words is required: quote what the owner typed")
 	}
 	return s.reportStep(machine, q, true)
 }
@@ -591,6 +593,17 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 	}
 	if !ok || reporter.node != machine {
 		return protocol.StepReportResult{}, reject("session %q is not on this machine", q.SessionID)
+	}
+	wordsTypedIn := ""
+	if q.OwnerWords != "" {
+		found, err := s.FindOwnerWordsFor(q.OwnerWords, q.SessionID)
+		if err != nil {
+			return protocol.StepReportResult{}, err
+		}
+		if !found.Found {
+			return protocol.StepReportResult{}, reject("owner_words were not found in what the owner typed in any session in the last %d hours, so nothing was recorded: quote his exact words", int(protocol.OwnerWordsWindow.Hours()))
+		}
+		wordsTypedIn, q.DoneBy, ownerWordsApproval = found.Session, protocol.EvidenceByOwner, true
 	}
 	by, doer, reportedBy := q.SessionID, reporter, ""
 	if q.Result == protocol.StepResultClose && q.DoneBy != "" {
@@ -646,9 +659,9 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 	// from the TUI and reports pass or fail as themselves, without being the
 	// caller or the step's owner.
 	ownerVerify := directOwner && reporter.harness == "owner" && c.State == protocol.ChangeMerged && q.StepRef == (protocol.StepRef{Step: protocol.StepVerify, AfterMerge: true})
-	// The CTO completes an @owner step on the owner's quoted words (decision
-	// 0196). The daemon has already matched the quote; here it stands where
-	// the owner's written approval stood.
+	// The owner's quoted words stand where his written approval stood: matched
+	// above for a step report (decision 0213), and by the daemon for
+	// delivery_owner_answer (decision 0196).
 	ownerWordsApproval = ownerWordsApproval && directOwner
 	if !closeAnyStep {
 		if !ownerWordsApproval {
@@ -693,6 +706,9 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 	}
 	family := doer.family()
 	fields[protocol.FieldIndependent] = protocol.IndependenceOf(c.Origin, by, family)
+	if wordsTypedIn != "" {
+		fields[protocol.FieldOwnerWordsSession] = wordsTypedIn
+	}
 	e := protocol.Evidence{ChangeID: c.ID, Revision: c.Revision, StepRef: q.StepRef, Result: q.Result, Commit: q.Commit, Fields: fields,
 		By: by, ReportedBy: reportedBy, ByModel: doer.model, ByModelFamily: family, Note: q.Note, At: now}
 	// The daemon may have recorded this merge from git already. A merge pass
@@ -735,17 +751,16 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 				return protocol.StepReportResult{}, err
 			}
 		}
-		ownerPerson := false
-		if step, ok := p.Find(q.StepRef); ok && step.Owner.Kind == protocol.OwnerPerson {
-			ownerPerson = true
-		}
 		switch {
 		case ownerVerify:
 			// The owner check is reported on its own, not claimed as a task.
 			found = false
-		case ownerWordsApproval && ownerPerson:
-			// The owner's quoted words are the approval: queuing made no task.
+		case ownerWordsApproval:
+			// The owner's words are the approval. An @owner step has no task;
+			// whoever held a delegated one has nothing left to do.
 			found = true
+			err = endStepTasks(tx, `t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?`,
+				c.ID, c.Revision, q.Step, q.For, boolInt(q.AfterMerge))
 		case directOwner:
 			found, err = claimDirectOwnerApproval(tx, c, q.StepRef, q.SessionID, machine)
 		default:

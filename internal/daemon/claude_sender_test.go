@@ -355,7 +355,7 @@ func TestCTOPaneLateEntryKeepsOnlyTheOwnerWords(t *testing.T) {
 				PromptID: promptID, TranscriptPath: transcript,
 			})
 			n.d.claudeChecks.Wait()
-			if _, err := n.d.verifyCTOOwnerWords(text); err == nil {
+			if _, err := n.d.claimedOwnerWords(context.Background(), text); err == nil {
 				t.Fatal("the words were kept before the transcript entry appeared")
 			}
 			if tc.entry {
@@ -363,7 +363,7 @@ func TestCTOPaneLateEntryKeepsOnlyTheOwnerWords(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got, err := n.d.verifyCTOOwnerWords(text)
+			got, err := n.d.claimedOwnerWords(context.Background(), text)
 			if !tc.want {
 				if err == nil {
 					t.Fatalf("words the owner did not type verified: %q", got)

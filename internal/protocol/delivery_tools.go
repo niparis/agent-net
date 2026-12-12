@@ -51,6 +51,9 @@ type StepReportArgs struct {
 	DoneBy string            `json:"done_by,omitempty"`
 	Note   string            `json:"note,omitempty"`
 	Until  string            `json:"until,omitempty"`
+	// OwnerWords records the owner's approval of an approval step (decision
+	// 0213).
+	OwnerWords string `json:"owner_words,omitempty" jsonschema:"only for an approval step: a short quote of what the owner typed to approve it, in any session"`
 	// Friction lists what slowed this step down (decision 0170).
 	Friction []FrictionEntry `json:"friction,omitempty"`
 	// Reports is the batch form: several steps reported in one call, each a
@@ -68,13 +71,15 @@ type StepReportItem struct {
 	DoneBy string            `json:"done_by,omitempty"`
 	Note   string            `json:"note,omitempty"`
 	Until  string            `json:"until,omitempty"`
+	// OwnerWords is StepReportArgs.OwnerWords.
+	OwnerWords string `json:"owner_words,omitempty" jsonschema:"only for an approval step: a short quote of what the owner typed to approve it, in any session"`
 	// Friction lists what slowed this step down (decision 0170).
 	Friction []FrictionEntry `json:"friction,omitempty"`
 }
 
 // Single is the item as the arguments of a single report.
 func (i StepReportItem) Single() StepReportArgs {
-	return StepReportArgs{Change: i.Change, StepRef: i.StepRef, Result: i.Result, Commit: i.Commit, Fields: i.Fields, DoneBy: i.DoneBy, Note: i.Note, Until: i.Until, Friction: i.Friction}
+	return StepReportArgs{Change: i.Change, StepRef: i.StepRef, Result: i.Result, Commit: i.Commit, Fields: i.Fields, DoneBy: i.DoneBy, Note: i.Note, Until: i.Until, OwnerWords: i.OwnerWords, Friction: i.Friction}
 }
 
 // IsBatch says the call uses the batch form. A call that sets both the batch
@@ -83,7 +88,7 @@ func (a StepReportArgs) IsBatch() (bool, error) {
 	if len(a.Reports) == 0 {
 		return false, nil
 	}
-	if a.Change != "" || a.Step != "" || a.Result != "" || a.Commit != "" || a.For != "" || a.AfterMerge || a.DoneBy != "" || a.Note != "" || a.Until != "" || len(a.Fields) > 0 || len(a.Friction) > 0 {
+	if a.Change != "" || a.Step != "" || a.Result != "" || a.Commit != "" || a.For != "" || a.AfterMerge || a.DoneBy != "" || a.Note != "" || a.Until != "" || a.OwnerWords != "" || len(a.Fields) > 0 || len(a.Friction) > 0 {
 		return false, errors.New("send either one report (change, step, result, commit) or reports, not both")
 	}
 	return true, nil
@@ -114,12 +119,12 @@ type DeliveryOwnerAnswerRequest struct {
 	Commit     string            `json:"commit" jsonschema:"the full commit hash the owner approved"`
 	Fields     map[string]string `json:"fields,omitempty" jsonschema:"evidence fields for the step, such as the merge commit"`
 	Note       string            `json:"note,omitempty" jsonschema:"a short note from the owner's answer"`
-	OwnerWords string            `json:"owner_words" jsonschema:"a short quote of the owner's instruction in this chat"`
+	OwnerWords string            `json:"owner_words" jsonschema:"a short quote of what the owner typed, in any session"`
 }
 
 // DeliveryOwnerAnswerFrame is FrameDeliveryOwnerAnswer. Owner is the owner
 // session the gateway checks, Session is the CTO session that reported, and
-// WordsVerified says the daemon found the quote in the CTO chat.
+// WordsVerified says the daemon found the quote in what the owner typed.
 type DeliveryOwnerAnswerFrame struct {
 	Request       DeliveryOwnerAnswerRequest `json:"request"`
 	Owner         string                     `json:"owner"`
@@ -143,7 +148,7 @@ func (a DeliveryOwnerAnswerRequest) Validate() error {
 		return errors.New("commit must be the full hash of the exact commit the owner approved")
 	}
 	if strings.TrimSpace(a.OwnerWords) == "" {
-		return errors.New("owner_words is required: quote the owner's instruction from this chat")
+		return errors.New("owner_words is required: quote what the owner typed")
 	}
 	if len(a.Note) > MaxEvidenceNoteBytes {
 		return fmt.Errorf("note is longer than %d bytes", MaxEvidenceNoteBytes)
