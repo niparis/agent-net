@@ -472,12 +472,6 @@ func (g *Gateway) workerCandidates(callerNode string, p protocol.WorkerStartFram
 	if filepath.IsAbs(p.Project) {
 		return byPath(p.Project, "")
 	}
-	if p.CallerProject && p.CallerPath != "" {
-		out, err := byPath(p.CallerPath, callerNode)
-		if err != nil || len(out) > 0 {
-			return out, err
-		}
-	}
 	projects, err := g.store.Projects(p.Project)
 	if err != nil {
 		return nil, err
@@ -596,44 +590,6 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 	nodes := map[string]bool{}
 	for _, v := range cands {
 		nodes[v.NodeID] = true
-	}
-	if len(nodes) > 1 && p.CallerProject {
-		// The project came from the caller's own session: use the machine
-		// that holds it and has the harness. The caller's own machine wins.
-		hasHarness := func(id string) bool {
-			n := nodeByID(id)
-			if n == nil || !n.Online || n.Launch == nil || !*n.Launch {
-				return false
-			}
-			for _, h := range n.Harnesses {
-				if h.Name == p.Harness {
-					return true
-				}
-			}
-			return false
-		}
-		var keep []protocol.ProjectView
-		for _, v := range cands {
-			if hasHarness(v.NodeID) {
-				keep = append(keep, v)
-			}
-		}
-		own := keep[:0:0]
-		for _, v := range keep {
-			if v.NodeID == nc.id {
-				own = append(own, v)
-			}
-		}
-		if len(own) > 0 {
-			keep = own
-		}
-		if len(keep) > 0 {
-			cands = keep
-			nodes = map[string]bool{}
-			for _, v := range cands {
-				nodes[v.NodeID] = true
-			}
-		}
 	}
 	var machineNote string
 	loadReportsMissing := false

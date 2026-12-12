@@ -83,6 +83,21 @@ func reportRoom(t *testing.T, f *startsFixture, node string, load protocol.Worke
 	f.g.usage.set(node, f.clock.now(), protocol.UsageReport{Workers: &load})
 }
 
+func TestCallerProjectStartUsesMachineWithRoom(t *testing.T) {
+	f := newTwoMachineChoice(t)
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomCap, Headroom: 0})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.6})
+	ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal", CallerProject: true, CallerPath: "/repo/shop",
+		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ans.NodeID != f.nodeB {
+		t.Fatalf("start landed on %s, want the machine with room", ans.Hostname)
+	}
+	t.Logf("frame: status=started machine=%s project=%s", ans.Hostname, ans.Project)
+}
+
 // An automatic start names no harness. It goes to the machine with the fewest
 // workers, even when the other one has more free memory and CPU (decision 0018).
 func TestAutomaticStartPicksTheMachineWithFewestWorkers(t *testing.T) {
