@@ -32,7 +32,8 @@ func (d *Daemon) sessionOwnerRelay(ctx context.Context, typ string, raw []byte) 
 		p.CTOProposal = true
 		p.TrustClaude = false
 		p.FirstMessageByOwner = false
-		ctx = context.WithValue(ctx, ctoRelayedStartKey{}, true)
+		// The frame carries no actor; only the CTO proposes.
+		ctx = context.WithValue(context.WithValue(ctx, ctoActorKey{}, "cto"), ctoRelayedStartKey{}, true)
 		return d.sessionStartLocal(ctx, p.SessionStartRequest)
 	case protocol.FrameSessionOwnerStart:
 		if p.Remote != "" {

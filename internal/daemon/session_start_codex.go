@@ -112,8 +112,7 @@ func (d *Daemon) prepareOwnerCodexThread(ctx context.Context, r protocol.Started
 		r.SessionID = d.SessionID("codex", r.NativeID)
 		if r.SessionID != "" {
 			d.noteRequestedModel("codex", r.NativeID, r.Model)
-			d.applyStartName(ctx, &r)
-			return r, d.checkStartAgent(ctx, r)
+			return r, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -242,6 +241,9 @@ func (d *Daemon) launchOwnerCodex(ctx context.Context, r protocol.StartedSession
 	}
 	r, err = d.prepareOwnerCodex(ctx, r)
 	if err != nil {
+		return r, err
+	}
+	if err := d.startRegistered(ctx, &r); err != nil {
 		return r, err
 	}
 	if err := d.sendFirstMessage(ctx, r.SessionID, first); err != nil {

@@ -273,6 +273,8 @@ type StartedSession struct {
 	// Requester is the session that asked for the start and is told when it
 	// fails. It is local bookkeeping and is not sent anywhere.
 	Requester string `json:"-"`
+	// Actor is the CTO actor of the start, empty for the owner. Local only.
+	Actor string `json:"-"`
 	// UnsentFirstMessage is the first message of a start that could not send
 	// it from its writer. agent-net never sends it as the owner instead, so
 	// the text stays here for whoever asked for the start.

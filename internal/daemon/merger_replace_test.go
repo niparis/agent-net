@@ -3,11 +3,13 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -136,6 +138,66 @@ func assertMergerEnded(t *testing.T, g *testGateway, m mergerFixture) {
 	eventually(t, "the suite frees the machine's test slot", func() bool { return !testSlotHeld(m.target.d) })
 	if got := testStepState(t, g, m.change); got != protocol.StepStateReady {
 		t.Fatalf("the test step the merger claimed is %q, want ready", got)
+	}
+}
+
+// A Codex merger takes the role as a Claude one does: it ends the Claude merger
+// it replaces, and the graph records the CTO who asked.
+func TestCodexMergerStartEndsTheClaudeMergerItReplaces(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	g := startGateway(t, t.TempDir(), "")
+	shared := startFakeShared(t)
+	bins := fakeBin(t, "codex")
+	node := startClaudeNodeWith(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths["codex"] = bins["codex"]
+		c.CodexHome = shared.home
+		c.CodexInterval = 20 * time.Millisecond
+	})
+	// The CTO's session writes the first message.
+	if err := node.d.registerCTOSession(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	old := startMergerByCTO(t, g, node, node)
+	before, err := g.gw.Store().EdgeHistory("garden", 1)
+	if err != nil || len(before) != 1 {
+		t.Fatalf("edge history: %+v %v", before, err)
+	}
+
+	args, _ := json.Marshal(map[string]any{"action": "merger_start", "project": "garden", "node_id": node.d.NodeID(), "harness": "codex", "model": "gpt-fake"})
+	next := ctoStartNow(t, node.d, "session_change", args)
+	if next.Status != "started" {
+		t.Fatalf("start=%+v", next)
+	}
+	assertMergerEnded(t, g, old)
+	if a, ok, err := g.gw.Store().Agent(next.SessionID); err != nil || !ok || a.Harness != "codex" || a.Type != "merger" {
+		t.Fatalf("the Codex session is not the merger: %+v ok=%v err=%v", a, ok, err)
+	}
+	after, err := g.gw.Store().EdgeHistory("garden", 1)
+	if err != nil || len(after) != 1 || after[0].ID == before[0].ID || after[0].By != "cto" {
+		t.Fatalf("the role change is recorded as %+v %v, want by cto", after, err)
+	}
+}
+
+// merger_stop says when it cannot tell whether the old merger still runs. It
+// used to answer ok.
+func TestMergerStopReportsAnOldMergerItCannotRead(t *testing.T) {
+	var asked []protocol.RolePickRequest
+	d := mergerPickDaemon(t, &asked)
+	projects := d.cfg.testGatewayCall
+	unread := errors.New("gateway is gone")
+	d.cfg.testGatewayCall = func(ctx context.Context, typ string, params any) (json.RawMessage, bool, error) {
+		switch typ {
+		case "merger.set":
+			return json.RawMessage(`{"ok":true,"previous_session":"s_old"}`), true, nil
+		case "query.agent":
+			return nil, true, unread
+		}
+		return projects(ctx, typ, params)
+	}
+	ctx := context.WithValue(context.Background(), ctoActorKey{}, "cto")
+	_, err := d.executeCTOAction(ctx, "merger_stop", json.RawMessage(`{"project":"garden"}`))
+	if !errors.Is(err, unread) || !strings.Contains(err.Error(), "s_old") {
+		t.Fatalf("err = %v, want the read error and the old session", err)
 	}
 }
 

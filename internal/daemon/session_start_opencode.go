@@ -317,8 +317,7 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 		}
 		if startErr == nil {
 			d.noteRequestedModel("opencode", r.NativeID, r.Model)
-			d.applyStartName(cctx, &r)
-			startErr = d.checkStartAgent(cctx, r)
+			startErr = d.startRegistered(cctx, &r)
 		}
 		if startErr == nil && r.AgentID != "" {
 			sendFirst()

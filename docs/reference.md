@@ -3528,8 +3528,9 @@ on the machine that runs it, and kills any suite that session started through
 `agent-net test-run`. It leaves the accept owner unchanged. The Claude
 conversation stays available. `session_change` action `merger_start` for a
 project that already has a merger ends the old merger the same way, so a
-project never has two mergers working one queue. If the old session cannot be
-stopped, the role has still moved and the answer says which session to stop.
+project never has two mergers working one queue, whatever harness either one
+runs. If the old session cannot be read or stopped, the role has still moved:
+`merger_stop` answers with the session to stop, and `merger_start` logs it.
 The owner can also register an existing project Claude session with
 `agent-net merger set <project> <node-id> <session-id>`, or clear that record
 with `agent-net merger clear <project> <node-id>`. Registering an existing
