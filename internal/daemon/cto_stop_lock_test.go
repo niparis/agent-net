@@ -23,11 +23,14 @@ type hungClaudeStop struct {
 	reaped  chan struct{}
 	base    string
 	entered string
+	cat     string
 	release string
-	// releaseFile keeps the write end of the release pipe open. The fake reads
-	// the pipe, so it ends when this file closes: on release, and if the test
-	// process dies and the kernel closes every descriptor it held.
+	gate    string
+	// releaseFile keeps the write end of the release pipe open. The fake opens
+	// its read end before announcing entry, so closing this file releases it
+	// even if the test process dies.
 	releaseFile *os.File
+	gateFile    *os.File
 	stops       string
 }
 
@@ -53,7 +56,9 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 		reaped:  make(chan struct{}),
 		base:    base,
 		entered: filepath.Join(base, "entered"),
+		cat:     filepath.Join(base, "cat-started"),
 		release: filepath.Join(base, "release"),
+		gate:    filepath.Join(base, "gate"),
 		stops:   filepath.Join(base, "stops.log"),
 	}
 	bin := filepath.Join(base, "bin", "claude")
@@ -61,10 +66,11 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 		t.Fatal(err)
 	}
 	// The stop reads a pipe and gets EOF when the test closes its write end.
-	// A release file had a race: the folder removal could delete it before the
-	// fake looked again, and the fake then looped forever. A pipe also ends the
-	// fake when a killed test process leaves no writer.
 	if err := syscall.Mkfifo(f.release, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The gate lets the test close release before the fake reaches cat.
+	if err := syscall.Mkfifo(f.gate, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	releaseFile, err := os.OpenFile(f.release, os.O_RDWR, 0)
@@ -72,7 +78,12 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 		t.Fatal(err)
 	}
 	f.releaseFile = releaseFile
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = stop ]; then\n  echo \"$2\" >> %q\n  touch %q\n  cat %q >/dev/null\nfi\n", f.stops, f.entered, f.release)
+	gateFile, err := os.OpenFile(f.gate, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.gateFile = gateFile
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = stop ]; then\n  echo \"$2\" >> %q\n  exec 3< %q\n  exec 4< %q\n  touch %q\n  read -r _ <&4\n  touch %q\n  cat <&3 >/dev/null\nfi\n", f.stops, f.release, f.gate, f.entered, f.cat)
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +148,11 @@ func (f *hungClaudeStop) releaseStop() {
 	if f.releaseFile != nil {
 		_ = f.releaseFile.Close()
 		f.releaseFile = nil
+	}
+	if f.gateFile != nil {
+		_, _ = f.gateFile.Write([]byte("release\n"))
+		_ = f.gateFile.Close()
+		f.gateFile = nil
 	}
 }
 
@@ -237,6 +253,17 @@ func TestCTOResetDoesNotWaitForAHungClaudeStop(t *testing.T) {
 			t.Error(err)
 		}
 	})
+}
+
+func TestHungClaudeStopCanReleaseBeforeCatStarts(t *testing.T) {
+	f := newHungClaudeStop(t)
+	f.crashStopHangs(t)
+	f.releaseStop()
+	eventually(t, "fake stop reaches cat after release", func() bool {
+		_, err := os.Stat(f.cat)
+		return err == nil
+	})
+	f.assertNoStopProcess(t)
 }
 
 func TestCTOHandoverDoesNotWaitForAHungClaudeStop(t *testing.T) {
