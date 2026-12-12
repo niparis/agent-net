@@ -3,6 +3,7 @@
 **Date:** 2026-10-30
 **Status:** Built on a worktree branch. The owner approved the design; proposed until the owner has read this file.
 **Updated:** the fixed 60 second gap became `workers.start_gap` (default 6 seconds), and admission now adds the expected cost of the workers that started in the last 5 minutes.
+**Updated 2026-12-12:** the CPU target also applies to the load average. A Mac with 8 cores and a load of 245 kept admitting workers, because its CPU percent (summed from live processes, so builds' short processes are missed) stayed under the target.
 **Context:** A machine accepted at most 4 workers, whatever it was doing. Four idle workers use little; four heavy ones can stall the machine. A refused start also made the caller retry by hand. The owner wants a start to depend on how loaded the machine is, and to wait instead of failing.
 
 Base: [0002](0002-workers.md) (workers and their limits), [0007](0007-usage-and-session-text.md) (the CPU and memory sampler), [0008](0008-operator-interface-and-worker-build.md) (notices).
@@ -10,13 +11,14 @@ Base: [0002](0002-workers.md) (workers and their limits), [0007](0007-usage-and-
 ## Decision
 
 1. **Averages.** The daemon already samples the machine every 5 seconds (decision 0007). It now also gives the average over the last 1 minute and the last 5 minutes of:
-   - whole-machine CPU busy percent (from `/proc/stat` on Linux; on macOS from the sum of process CPU times). This is not the load average;
+   - whole-machine CPU busy percent (from `/proc/stat` on Linux; on macOS from the sum of process CPU times). This is not the load average, which admission reads too (the kernel's 5-minute figure);
    - available memory: total RAM minus memory in use. On Linux "in use" is `MemTotal - MemAvailable`, so available is `MemAvailable`. On macOS the sampler counts app + wired + compressed memory (like Activity Monitor), so the file cache is counted as available. The macOS memory pressure level is not read.
 2. **The cost of a worker is learned.** When a worker ends, the daemon stores the average and peak CPU and memory (RSS) of its process tree, per harness and model, in `daemon.db`. It keeps the last 20 per harness and model. The expected cost of a new worker is: memory = median of the average RSS, capped at 25 percent of the machine's RAM; CPU = median of the average CPU. The peak is stored for display but not used: workers do not peak at the same time, and one burst (a `go test -race` run) must not block every start. With fewer than 2 workers in the history it is 600 MB and one core. A run shorter than 10 seconds, or one the sampler did not measure, is not stored.
 3. **Admission.** A worker starts only when all of these hold. The first rule that fails gives the reason. Before the rules are applied, the expected cost (RAM and CPU) of every worker that started in the last 5 minutes is added to the projected load: the 5-minute average cannot show a worker yet, so its own cost stands in for it.
    - **Cap:** fewer than `max` workers run (default 12). This is a safety net, not the main rule. The old default was 4; `max` is still configurable.
    - **Memory:** 5-minute available memory, minus the expected RAM of the worker, minus the RAM of the workers that started in the last 5 minutes, minus the reserve, is above zero. The reserve is the larger of 1.5 GB and 10 percent of RAM (`mem_reserve` overrides it).
    - **CPU:** the 5-minute CPU average is below `cpu_target` (default 75) and the 1-minute average is below 95. The expected CPU of the workers that started in the last 5 minutes is added to both (a worker's cost is in cores; on an 8-core machine one core adds 12.5 percent).
+   - **Load:** the 5-minute load average, plus the cores of those same workers, is below `cpu_target` percent of the cores (6 on an 8-core machine at 75). It is the same target in the same unit, cores in use. The CPU percent stops at 100 and can miss short processes; the load average shows the processes that wait.
    - **Gap:** at least `start_gap` since the last worker that ran was let through on this machine (default 6 seconds; `"0s"` turns it off). A start that failed, or a worker that ended within 30 seconds, did not add load the averages could see, so it does not hold the gap. The gap is short because the projected load above already accounts for a worker that has just started.
    - Running workers are never stopped because of load.
    - Without a sampler (an unsupported system) only the cap applies. With a sampler, a start waits ("still being measured") until it has two CPU samples.

@@ -38,6 +38,9 @@ func TestAdmitRules(t *testing.T) {
 		{name: "room", ok: true, room: protocol.RoomOK, last: long},
 		{name: "hard cap", running: 12, ok: false, room: protocol.RoomCap, reason: "12 workers", last: long},
 		{name: "cap is configurable", running: 2, set: func(s *WorkerSettings) { s.Max = 2 }, ok: false, room: protocol.RoomCap, last: long},
+		// 75 percent of 8 cores is a load of 6.
+		{name: "load below the CPU target", mut: func(l *MachineLoad) { l.Load5 = 5.9 }, ok: true, room: protocol.RoomOK, last: long},
+		{name: "load at the CPU target", mut: func(l *MachineLoad) { l.Load5 = 6 }, ok: false, room: protocol.RoomCPU, reason: "load 5-min average 6.0 on 8 cores", last: long},
 		{name: "memory short", mut: func(l *MachineLoad) { l.Avail5 = 2 << 30 }, ok: false, room: protocol.RoomMem, reason: "memory 5-min average available", last: long},
 		// 16 GB: the reserve is 10 percent = 1.6 GB (above 1.5 GB); 600 MB + 1.6 GB = 2.2 GB needed.
 		{name: "memory just enough", mut: func(l *MachineLoad) { l.Avail5 = 2.3 * (1 << 30) }, ok: true, room: protocol.RoomOK, last: long},
@@ -104,10 +107,43 @@ func TestAdmitCountsPendingWorkers(t *testing.T) {
 	if got := admit(set, hot, cost, cores, 0, long, now); got.OK || got.Room != protocol.RoomCPU {
 		t.Errorf("four pending cores on a 70 percent machine: %+v", got)
 	}
+	// They count against the load average too: 4.5 plus 2 cores is above 6.
+	queued := roomyLoad()
+	queued.Load5 = 4.5
+	two := []WorkerCost{{Cores: 2, RAM: 100 << 20, Learned: true}}
+	if got := admit(set, queued, cost, two, 0, long, now); got.OK || !strings.Contains(got.Reason, "plus 2.0 cores of workers") {
+		t.Errorf("two pending cores on a load of 4.5: %+v", got)
+	}
 	// The same workers on an idle machine fit.
 	cool := roomyLoad()
 	if got := admit(set, cool, cost, cores, 0, long, now); !got.OK {
 		t.Errorf("four pending cores on an idle machine: %+v", got)
+	}
+}
+
+// The figures of a Mac under stress: the CPU percent misses the short
+// processes of builds, so it read under the target while the run queue was 30
+// times the cores.
+func TestAdmissionRefusesAMachineWithARunQueueAboveItsCores(t *testing.T) {
+	var snaps []usage.Snapshot
+	for i := 1; i <= 3; i++ {
+		snaps = append(snaps, usage.Snapshot{At: time.Unix(int64(i)*5, 0), M: usage.Machine{
+			Cores: 8, CPUBusy: float64(i) * 60, CPUTotal: float64(i) * 100,
+			MemTotal: 32 << 30, MemUsed: 22 << 30, Load: [3]float64{252.95, 245.5, 244.53}}})
+	}
+	s := usage.NewWith(&scriptReader{snaps: snaps}, time.Hour, 5*time.Minute, nil)
+	for range snaps {
+		s.Sample(context.Background())
+	}
+	now := time.Now()
+	got := admit(WorkerSettings{}.filled(), loadFromSampler(s), defaultWorkerCost(), nil, 7, now.Add(-time.Hour), now)
+	want := "load 5-min average 245.5 on 8 cores (CPU target 75% allows 6.0)"
+	if got.OK || got.Room != protocol.RoomCPU || got.Reason != want {
+		t.Fatalf("admission: %+v, want refused: %s", got, want)
+	}
+	// The gateway reads a headroom of -1 as "this machine cannot say".
+	if got.Headroom != -0.25 {
+		t.Errorf("headroom %v, want -0.25: no free CPU, still a known figure", got.Headroom)
 	}
 }
 
@@ -660,6 +696,28 @@ func TestAdmissionCountsWorkersStartedInTheLastFiveMinutes(t *testing.T) {
 	if wl := w.d.workerLoad(); wl.Room != protocol.RoomOK {
 		t.Fatalf("a long-running worker is still counted as pending: %+v", wl)
 	}
+}
+
+// Scenario: a start on a machine with a long run queue waits and says why,
+// then goes once the queue is short. Run with -v to see what the caller sees.
+func TestStartWaitsForTheRunQueueToShrink(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	stressed := roomyLoad()
+	stressed.Load5 = 245.5
+	fl := &fakeLoad{l: stressed}
+	w := startWorkerNode(t, g, queueSet, withLoad(fl))
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	pi, _ := helloPi(t, w.node, "caller", "/work/caller", true)
+	r := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
+	t.Logf("step 1, start at load 245.5: status %s, %s", r.Status, r.QueueReason)
+	if r.Status != "queued" || !strings.HasSuffix(r.QueueReason, ": load 5-min average 245.5 on 8 cores (CPU target 75% allows 6.0)") {
+		t.Fatalf("start: %+v", r)
+	}
+	fl.set(roomyLoad())
+	eventually(t, "the queued start goes", func() bool { return w.d.workerCount() == 1 })
+	t.Logf("step 2, the load is short again: %d worker runs", w.d.workerCount())
 }
 
 // The gap: a start within the gap of the last one waits, then goes. The gap is

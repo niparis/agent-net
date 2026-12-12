@@ -70,11 +70,11 @@ type NodeWorkers struct {
 	MaxAge     string `json:"max_age,omitempty"`
 	OwnerGrace string `json:"owner_grace,omitempty"`
 	// CPUTarget is the 5-minute CPU busy percent above which no worker starts
-	// (default 75). MemReserve is the memory that stays free, such as "2GB"
-	// (default: the larger of 1.5GB and 10 percent of RAM). QueueTimeout is how
-	// long a start may wait in the queue (default 2h). StartGap is the least
-	// time between two worker starts (default 6s; "0s" or a negative duration
-	// turns it off).
+	// (default 75); the 5-minute load average is held to it too. MemReserve is
+	// the memory that stays free, such as "2GB" (default: the larger of 1.5GB
+	// and 10 percent of RAM). QueueTimeout is how long a start may wait in the
+	// queue (default 2h). StartGap is the least time between two worker starts
+	// (default 6s; "0s" or a negative duration turns it off).
 	CPUTarget              float64 `json:"cpu_target,omitempty"`
 	MemReserve             string  `json:"mem_reserve,omitempty"`
 	QueueTimeout           string  `json:"queue_timeout,omitempty"`

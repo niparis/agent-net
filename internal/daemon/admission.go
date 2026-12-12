@@ -25,6 +25,9 @@ type MachineLoad struct {
 	// CPU1 and CPU5 are the whole-machine CPU busy percent (0-100), averaged
 	// over the last 1 and 5 minutes. They are not the load average.
 	CPU1, CPU5 float64
+	// Load5 is the 5-minute load average: how many cores the running and
+	// waiting processes want. 0 when unknown.
+	Load5 float64
 	// Avail5 is the memory available for a new process, averaged over 5
 	// minutes, in bytes. Total is the machine's RAM.
 	Avail5 float64
@@ -62,7 +65,7 @@ func loadFromSampler(s *usage.Sampler) MachineLoad {
 		return MachineLoad{Known: true}
 	}
 	a1 := s.Averages(time.Minute)
-	l := MachineLoad{Known: true, Cores: a5.Cores, CPU5: a5.CPU, CPU1: a1.CPU, Total: a5.MemTotal, Samples: a5.Samples}
+	l := MachineLoad{Known: true, Cores: a5.Cores, CPU5: a5.CPU, CPU1: a1.CPU, Load5: a5.Load5, Total: a5.MemTotal, Samples: a5.Samples}
 	if a1.Samples == 0 {
 		l.CPU1 = a5.CPU
 	}
@@ -129,16 +132,21 @@ func admitWithHot(set WorkerSettings, load MachineLoad, cost WorkerCost, pending
 		pendingCores += c.Cores
 	}
 	cpu5, cpu1 := load.CPU5, load.CPU1
+	// The CPU percent stops at 100 and can miss short processes, so the load
+	// average, as a percent of the cores, is held to the same target.
+	var queue float64
 	if load.Cores > 0 {
 		// A worker's cost is in cores; the machine's figures are percent.
 		share := pendingCores / float64(load.Cores) * 100
 		cpu5 += share
 		cpu1 += share
+		queue = load.Load5/float64(load.Cores)*100 + share
 	}
 	if load.Known && load.Total > 0 {
 		reserve := memReserve(set, load.Total)
 		memFree := load.Avail5 - float64(cost.RAM) - float64(pendingRAM) - reserve
-		cpuFree := set.CPUTarget - cpu5
+		// Capped at 100 so headroom stays above -1, which means unknown.
+		cpuFree := set.CPUTarget - max(cpu5, min(queue, 100))
 		d.Headroom = min(memFree/float64(load.Total), cpuFree/100)
 	}
 	no := func(room, format string, a ...any) Decision {
@@ -169,6 +177,14 @@ func admitWithHot(set WorkerSettings, load MachineLoad, cost WorkerCost, pending
 		if pendingCores > 0 {
 			why = fmt.Sprintf("CPU 5-min average %.0f%% (target %.0f%%, with %.0f%% from workers that started in the last %s)",
 				cpu5, set.CPUTarget, cpu5-load.CPU5, pendingLoadWindow)
+		}
+		return no(protocol.RoomCPU, "%s", why)
+	}
+	if queue >= set.CPUTarget {
+		why := fmt.Sprintf("load 5-min average %.1f on %d cores (CPU target %.0f%% allows %.1f)",
+			load.Load5, load.Cores, set.CPUTarget, set.CPUTarget/100*float64(load.Cores))
+		if pendingCores > 0 {
+			why += fmt.Sprintf(", plus %.1f cores of workers that started in the last %s", pendingCores, pendingLoadWindow)
 		}
 		return no(protocol.RoomCPU, "%s", why)
 	}

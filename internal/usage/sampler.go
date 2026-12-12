@@ -412,7 +412,10 @@ func (s *Sampler) Machine() (MachineStat, bool) {
 // samples as Machine. CPU is whole-machine busy percent (0-100), MemUsed is in
 // bytes. Samples counts the CPU samples inside d; MemSamples the memory ones.
 type Averages struct {
-	CPU        float64
+	CPU float64
+	// Load5 is the kernel's 5-minute load average, already an average, so it
+	// does not depend on d.
+	Load5      float64
 	MemUsed    float64
 	MemTotal   uint64
 	Cores      int
@@ -432,7 +435,7 @@ func (s *Sampler) Averages(d time.Duration) Averages {
 	var a Averages
 	a.CPU, a.Samples = s.cpu.avgSince(cut)
 	a.MemUsed, a.MemSamples = s.mem.avgSince(cut)
-	a.MemTotal, a.Cores = s.machine.MemTotal, s.machine.Cores
+	a.MemTotal, a.Cores, a.Load5 = s.machine.MemTotal, s.machine.Cores, s.machine.Load[1]
 	return a
 }
 
