@@ -75,7 +75,11 @@ shard_index=
 shard_count=
 check_only=0
 json_output=
-race_flag=(-race)
+# checkptr off in modernc.org only. -race turns it on everywhere, and in the
+# SQLite code transpiled from C it was about half the CPU time of a race run.
+# Race detection stays on in every package. .github/workflows/race.yml and
+# warm-cache.yml build with the same flags, so they share cached objects.
+race_flag=(-race '-gcflags=modernc.org/...=-d=checkptr=0')
 go_test_args=()
 
 while (($#)); do

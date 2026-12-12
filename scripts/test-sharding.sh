@@ -16,9 +16,9 @@ if [[ $1 == list ]]; then
 fi
 if [[ $1 == test ]]; then
   shift
-  if [[ ${1:-} == -race ]]; then
+  while [[ ${1:-} == -race || ${1:-} == -gcflags=* ]]; do
     shift
-  fi
+  done
   if [[ ${1:-} == -list && ${2:-} == '.*' ]]; then
     case "${3:-}" in
       github.com/niparis/agent-net/internal/daemon|github.com/niparis/agent-net/internal/gateway|github.com/niparis/agent-net/internal/setup|github.com/niparis/agent-net/internal/tui|github.com/niparis/agent-net/cmd/agent-net) ;;
@@ -68,7 +68,7 @@ bash "$script" --shards 2 >"$work/run-output"
 for package in internal/daemon internal/gateway internal/setup internal/tui cmd/agent-net; do
   [[ $(grep -Fc " github.com/niparis/agent-net/$package" "$work/runs") == 2 ]]
 done
-grep -Fx 'test -race -count=1 github.com/niparis/agent-net/internal/protocol' "$work/runs"
+grep -Fx 'test -race -gcflags=modernc.org/...=-d=checkptr=0 -count=1 github.com/niparis/agent-net/internal/protocol' "$work/runs"
 
 # Two expensive tests in the same old round-robin bucket must be separated.
 # A stale timing must not enter the plan, and untimed tests must still run.
@@ -123,14 +123,14 @@ fi
 bash "$script" --package setup --shard-index 0 --shard-count 1 >"$work/single-output"
 [[ ! -s $work/log ]]
 [[ $(wc -l <"$work/runs") -eq 1 ]]
-grep -Fx 'test -race -count=1 github.com/niparis/agent-net/internal/setup' "$work/runs"
+grep -Fx 'test -race -gcflags=modernc.org/...=-d=checkptr=0 -count=1 github.com/niparis/agent-net/internal/setup' "$work/runs"
 
 : >"$work/log"
 : >"$work/runs"
 bash "$script" --package setup --shard-index 0 --shard-count 1 --json-output "$work/single.json" >"$work/single-json-output"
 [[ ! -s $work/log ]]
 [[ $(wc -l <"$work/runs") -eq 1 ]]
-grep -Fx 'test -race -count=1 -json github.com/niparis/agent-net/internal/setup' "$work/runs"
+grep -Fx 'test -race -gcflags=modernc.org/...=-d=checkptr=0 -count=1 -json github.com/niparis/agent-net/internal/setup' "$work/runs"
 [[ $(grep -c '"Action":"output"' "$work/single.json") == 1 ]]
 
 # --check-only still runs the planner for a single-shard indexed check.
@@ -149,8 +149,8 @@ bash "$script" --package daemon --shard-index 0 --shard-count 2 --no-race >"$wor
 grep -Fx 'test -list .* github.com/niparis/agent-net/internal/daemon' "$work/list-cmds"
 [[ $(wc -l <"$work/runs") -eq 1 ]]
 grep -Fq 'test -count=1 -run ' "$work/runs"
-! grep -Fq -- '-race' "$work/list-cmds"
-! grep -Fq -- '-race' "$work/runs"
+! grep -Eq -- '-race|-gcflags' "$work/list-cmds"
+! grep -Eq -- '-race|-gcflags' "$work/runs"
 
 : >"$work/log"
 : >"$work/list-cmds"
@@ -166,5 +166,5 @@ grep -Fx 'test -count=1 github.com/niparis/agent-net/internal/setup' "$work/runs
 bash "$script" --shards 2 --no-race >"$work/no-race-all-output"
 [[ $(wc -l <"$work/runs") -eq 11 ]]
 grep -Fx 'test -count=1 github.com/niparis/agent-net/internal/protocol' "$work/runs"
-! grep -Fq -- '-race' "$work/list-cmds"
-! grep -Fq -- '-race' "$work/runs"
+! grep -Eq -- '-race|-gcflags' "$work/list-cmds"
+! grep -Eq -- '-race|-gcflags' "$work/runs"
