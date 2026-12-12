@@ -644,6 +644,8 @@ The delivery pipeline (decision [0057](decisions/0057-delivery-pipeline.md)) rec
 
 A step the caller owns belongs to the caller's agent (decision [0148](decisions/0148-caller-steps-belong-to-the-callers-agent.md)). Any live session of that agent, on the reporting machine, may claim and report it; a session of another agent may not. The repo's lead may act on those steps only after the gateway offered them: no session of the agent was live when a step waited past `delivery.step_stuck`, and the agent could not be woken or did not come online within the wake window. The offer ends when a session of the agent is live again. A session that holds a claim may always report it.
 
+A merger does not accept or review its own change (decision [0208](decisions/0208-merger-changes-are-accepted-by-its-lead.md)). For those two steps of a change whose caller is a merger session, the lead session of the project stands where the caller stands. The merger may name a reviewer only when no session holding the step is live, and never itself or a session of its own agent. Test, merge and release stay with their owners.
+
 Review is required for hard or very_complex changes, a judge risk of at least
 4 (or a lower configured threshold), or sensitive paths in the daemon's diff.
 Sensitive paths include migrations, authority and token files, security files,

@@ -754,13 +754,18 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 	if candidateCutoff != 0 {
 		candidateCutoff += int64(nudgeLookahead)
 	}
+	holder, err := callerSQLFor(g.store.db, "t.step", "")
+	if err != nil {
+		g.logLine("error", "where", "step task holders", "err", err)
+		return
+	}
 	rows, err := g.store.db.Query(`SELECT t.change_id,t.revision,t.step,t.for_step,t.after_merge,t.owner_node,s.id,t.urgent,t.created_at,
 		EXISTS(SELECT 1 FROM messages m WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired'),
 		`+sessionNoticeSQL+` IS NOT NULL
 		FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
 		JOIN sessions s ON s.online=1 AND s.worker=''
 		WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by='' AND c.state IN ('open','merged')
-		AND ((t.owner_node='/merger' AND `+mergerSessionSQL("s")+`) OR (t.owner_node=? AND s.id=`+offeredCallerSessionSQL+`) OR `+sessionRepoSQL+`=t.owner_node OR
+		AND ((t.owner_node='/merger' AND `+mergerSessionSQL("s")+`) OR (t.owner_node=? AND s.id=`+holder.offeredSession()+`) OR `+sessionRepoSQL+`=t.owner_node OR
 		 (t.owner_node=? AND EXISTS(SELECT 1 FROM json_each(t.delegates) a WHERE a.value=`+sessionRepoSQL+` OR a.value='agent:'||COALESCE(s.agent_id,''))))
 		AND s.harness NOT IN ('owner','bot','cto')
         AND ((t.step='verify' AND t.after_merge=1 AND ?<>0) OR NOT EXISTS (SELECT 1 FROM messages m
@@ -1004,7 +1009,13 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 	if dueSessions != nil {
 		cutoff += int64(nudgeLookahead / time.Second)
 	}
-	rows, err := g.store.db.Query(`SELECT t.change_id, t.revision, t.step, t.for_step, t.after_merge, t.owner_node, t.created_at, COALESCE(`+liveCallerSessionSQL+`,c.caller), c.title
+	holder, err := callerSQLFor(g.store.db, "t.step", "")
+	if err != nil {
+		g.logLine("error", "where", "stuck step holders", "err", err)
+		return
+	}
+	// With no holder the caller hears of it, so a merger can name a reviewer.
+	rows, err := g.store.db.Query(`SELECT t.change_id, t.revision, t.step, t.for_step, t.after_merge, t.owner_node, t.created_at, COALESCE(`+holder.liveSession()+`,NULLIF(`+string(holder)+`,''),c.caller), c.title
 		FROM delivery_step_tasks t
 		JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
 		WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by='' AND (t.step<>'verify' OR t.after_merge=0 OR t.stuck_notified=0)
@@ -1124,13 +1135,18 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 // tasks wait for an online session. No notice is created until discovery brings
 // a session online, preserving batching across its accumulated ready tasks.
 func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int64) {
+	holder, err := callerSQLFor(g.store.db, "t.step", "")
+	if err != nil {
+		g.logLine("error", "where", "offline step holders", "err", err)
+		return
+	}
 	rows, err := g.store.db.Query(`SELECT DISTINCT s.id,
   `+sessionNoticeSQL+` IS NOT NULL,t.change_id,t.owner_node,t.created_at,t.urgent
   FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
   JOIN sessions s ON s.online=0 AND s.harness IN ('claude','codex','opencode') AND s.worker=''
   WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by=''
   AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
-  AND ((t.owner_node=? AND s.id=c.caller AND NOT `+callerOwnerLiveSQL+`) OR (t.owner_node=? AND `+mergerSessionSQL("s")+`))
+  AND ((t.owner_node=? AND s.id=`+string(holder)+` AND NOT `+holder.ownerLive()+`) OR (t.owner_node=? AND `+mergerSessionSQL("s")+`))
   AND NOT EXISTS (SELECT 1 FROM messages m
    WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?))`, callerTaskOwner, mergerTaskOwner, reminderCutoff, reminderCutoff)
 	if err != nil {
@@ -2298,9 +2314,26 @@ func nameStepReviewer(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, machin
 	if err != nil {
 		return err
 	}
+	holder, err := changeCallerSQL(tx, c.ID, q.Step)
+	if err != nil {
+		return err
+	}
+	byParent := holder != submittingCallerSQL
 	acts, err := sessionActsForCaller(tx, c, q.StepRef, q.SessionID)
 	if err != nil {
 		return err
+	}
+	// A merger has handed this step to its parent. With no live parent it
+	// still names who reports it, so the step never waits for nobody.
+	if !acts && byParent && q.SessionID == c.Caller {
+		var live bool
+		if err := tx.QueryRow(`SELECT `+holder.ownerLive()+` FROM delivery_changes c WHERE c.id=?`, c.ID).Scan(&live); err != nil {
+			return err
+		}
+		acts = !live
+	}
+	if !acts && byParent {
+		return callerStepRefusal(tx, c, q.StepRef)
 	}
 	if !acts {
 		return reject("%s is owned by the caller: only the caller names its reviewer", q.StepRef)
@@ -2319,6 +2352,14 @@ func nameStepReviewer(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, machin
 	same, err := sessionActsForCaller(tx, c, q.StepRef, q.Reviewer)
 	if err != nil {
 		return err
+	}
+	// The merger and its agent's sessions do not act on the step, and still may
+	// not be named.
+	if byParent && !same {
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions r, sessions m WHERE r.id=? AND m.id=?
+			AND (r.id=m.id OR (m.agent_id<>'' AND r.agent_id=m.agent_id)))`, q.Reviewer, c.Caller).Scan(&same); err != nil {
+			return err
+		}
 	}
 	if same {
 		return reject("reviewer %s acts for the caller of %s: name a session of another agent, so the caller does not pass its own change", q.Reviewer, c.ID)
