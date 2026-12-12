@@ -470,6 +470,14 @@ Changes, steps and merger work, from accept to release.
 - **Shown in:** tool `agent_step_claim`; tool `agent_step_report`; TUI (Steps and evidence panel)
 - **Kept:** Until the step is reported, closed, retired or its change ends. A done step keeps no task: its row in `delivery_evidence` is the record.
 
+### delivery_test_runs
+
+- **Holds:** One row per suite that `agent-net test-run` finished while the session held a claim on a test step of a change. It keeps the change and its revision, the session, the command line with common secrets masked, the folder, the HEAD commit, the exit code, the duration and the start time. A killed suite keeps 128 plus the signal number. A negative exit code is stored as 1. No suite output is stored.
+- **Written by:** `gateway/delivery_test_runs.go`
+- **Read by:** `gateway/task_facts.go`
+- **Shown in:** the test step task message, sent to the session that claimed the step
+- **Kept:** Until someone deletes them. No code removes them.
+
 ### project_bar_rules
 
 - **Holds:** One row per numbered rule in a project's bar: the short quality rules that workers and reviewers check diffs against.
