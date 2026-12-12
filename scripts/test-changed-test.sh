@@ -11,6 +11,11 @@ set -eu
 TEST_CHANGED_OS=Linux
 export TEST_CHANGED_OS
 
+# The cases run as if openpty works unless one sets TEST_CHANGED_PTY itself,
+# so a case never depends on the sandbox it runs in.
+TEST_CHANGED_PTY=ok
+export TEST_CHANGED_PTY
+
 root=$(cd "$(dirname "$0")/.." && pwd)
 script=$root/scripts/test-changed.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/test-changed-test.XXXXXX")
@@ -44,9 +49,14 @@ cat >"$work/bin/go" <<'GO'
 printf '%s\n' "$*" >>"$FAKE_GO_LOG"
 if [ "$1" = test ]; then
   printf '%s\n' "${AGENT_NET_NO_UNIX_SOCKETS:-unset}" >>"${FAKE_GO_ENV_LOG:-/dev/null}"
+  printf '%s\n' "${AGENT_NET_NO_PTY:-unset}" >>"${FAKE_GO_PTY_ENV_LOG:-/dev/null}"
   # A test that needs a unix socket logs its name when it skips itself.
   for name in ${FAKE_GO_SKIP:-}; do
     [ -z "${AGENT_NET_NO_UNIX_SOCKETS_LOG:-}" ] || printf '%s\n' "$name" >>"$AGENT_NET_NO_UNIX_SOCKETS_LOG"
+  done
+  # A test that needs a pty logs its name the same way.
+  for name in ${FAKE_GO_PTY_SKIP:-}; do
+    [ -z "${AGENT_NET_NO_PTY_LOG:-}" ] || printf '%s\n' "$name" >>"$AGENT_NET_NO_PTY_LOG"
   done
 fi
 [ -z "${FAKE_GO_TMP_LOG:-}" ] || printf 'TMPDIR=%s GOTMPDIR=%s\n' "${TMPDIR-unset}" "${GOTMPDIR-unset}" >>"$FAKE_GO_TMP_LOG"
@@ -775,6 +785,31 @@ FAKE_GO_PANIC=1 FAKE_GO_SKIP=TestSockA TEST_CHANGED_UNIX_SOCKETS=blocked run_che
 [ "$status" != 0 ] || fail "sockets blocked: a failing run exited 0"
 [ "$(tail -n 1 "$work/out")" != "${work}" ] && grep -q 'FAIL \[' "$work/out" || fail "sockets blocked: the failure is missing: $(cat "$work/out")"
 
+# Openptys work the same way: when the probe says openpty is refused, the
+# script sets the skip variable for go test, counts the tests that skipped, and
+# still exits 0. TEST_CHANGED_PTY stands in for the probe.
+reset_tree
+change_production
+: >"$work/pty-env.log"
+FAKE_GO_PTY_ENV_LOG="$work/pty-env.log" TEST_CHANGED_PTY=ok run_check
+[ "$status" = 0 ] || fail "pty ok: exited $status: $(cat "$work/out")"
+grep -q 'openpty is refused' "$work/out" && fail "pty ok: the script reported a refused openpty"
+grep -qx unset "$work/pty-env.log" || fail "pty ok: go test saw the skip variable: $(cat "$work/pty-env.log")"
+
+: >"$work/pty-env.log"
+FAKE_GO_PTY_ENV_LOG="$work/pty-env.log" FAKE_GO_PTY_SKIP="TestPtyA TestPtyB" TEST_CHANGED_PTY=blocked run_check
+[ "$status" = 0 ] || fail "pty blocked: skipped tests changed the exit code to $status: $(cat "$work/out")"
+grep -qx 1 "$work/pty-env.log" || fail "pty blocked: go test did not get the skip variable: $(cat "$work/pty-env.log")"
+grep -qx unset "$work/pty-env.log" && fail "pty blocked: a go test run had no skip variable"
+grep -Eq 'openpty is refused in this sandbox: [0-9]+ pty tests skipped; the merge queue CI runs them \(decision 0164\)' "$work/out" ||
+  fail "pty blocked: no summary line: $(cat "$work/out")"
+grep -q 'skipped: ./internal/fake TestPtyA' "$work/out" || fail "pty blocked: the skipped tests are not listed: $(cat "$work/out")"
+
+# A real failure is still a failure when openpty is refused.
+FAKE_GO_PANIC=1 FAKE_GO_PTY_SKIP=TestPtyA TEST_CHANGED_PTY=blocked run_check
+[ "$status" != 0 ] || fail "pty blocked: a failing run exited 0"
+grep -q 'FAIL \[' "$work/out" || fail "pty blocked: the failure is missing: $(cat "$work/out")"
+
 # Without the override the script runs the real probe, and its answer matches
 # the helper run by hand.
 if (cd "$root" && "$real_go" run ./scripts/testchanged unix-socket >/dev/null 2>&1); then
@@ -786,6 +821,19 @@ run_check
 got=0
 grep -q 'unix sockets are blocked' "$work/out" && got=1
 [ "$got" = "$want" ] || fail "the real probe disagrees with the helper (blocked line: $got, helper blocked: $want)"
+
+# The same for the pty probe. Unset the case default first, so the script runs
+# its own probe.
+unset TEST_CHANGED_PTY
+if (cd "$root" && "$real_go" run ./scripts/testchanged pty >/dev/null 2>&1); then
+  want=0
+else
+  want=1
+fi
+run_check
+got=0
+grep -q 'openpty is refused' "$work/out" && got=1
+[ "$got" = "$want" ] || fail "the real pty probe disagrees with the helper (refused line: $got, helper refused: $want)"
 
 # The Go temp folder rule (scripts/gotmpdir.sh) reads a fake stat and a fake
 # /dev/shm root in the temp folder, so the real /dev/shm is never touched.

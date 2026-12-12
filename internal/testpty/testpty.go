@@ -3,30 +3,48 @@
 package testpty
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"testing"
-
-	"github.com/creack/pty"
 )
 
-// Skip skips the test when openpty is refused with a permission error. Any
-// other result lets the test run, so a real pty failure still fails it.
+// LogEnv names a file that gets one line per skipped test. The script counts
+// the lines, so a skip is never silent. It is optional.
+const LogEnv = "AGENT_NET_NO_PTY_LOG"
+
+// Env is set to 1 by scripts/test-changed.sh when its probe found that this
+// sandbox refuses openpty.
+const Env = "AGENT_NET_NO_PTY"
+
+// Reason is the skip message, and the text the script counts.
+const Reason = "openpty is refused in this sandbox; the merge queue CI runs this test (decision 0164)"
+
+// Skip skips the test when Env is 1. Without Env it does nothing, so a real
+// openpty failure on a normal machine, and on CI, still fails the test.
 func Skip(t testing.TB) {
 	t.Helper()
-	skip(t, pty.Open)
+	skip(t)
 }
 
-func skip(t testing.TB, open func() (*os.File, *os.File, error)) {
+// skipTB is the part of testing.TB that skip uses, so a unit test can record
+// the skip without skipping.
+type skipTB interface {
+	Helper()
+	Name() string
+	Skip(args ...any)
+}
+
+func skip(t skipTB) {
 	t.Helper()
-	master, tty, err := open()
-	if err == nil {
-		master.Close()
-		tty.Close()
+	if os.Getenv(Env) != "1" {
 		return
 	}
-	if errors.Is(err, fs.ErrPermission) {
-		t.Skipf("openpty is refused in this sandbox (%v); the merge queue CI runs this test (decision 0164)", err)
+	if path := os.Getenv(LogEnv); path != "" {
+		// One short append per skip is atomic, so parallel tests and several
+		// test binaries can share the file. A log error must not fail the test.
+		if f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+			f.WriteString(t.Name() + "\n")
+			f.Close()
+		}
 	}
+	t.Skip(Reason)
 }

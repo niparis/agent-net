@@ -17,6 +17,8 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+
+	"github.com/creack/pty"
 )
 
 var (
@@ -74,6 +76,16 @@ func main() {
 			fmt.Fprintln(os.Stderr, "testchanged: unix sockets are blocked:", err)
 			os.Exit(1)
 		}
+	case "pty":
+		// Exit 0 when this process can open a pty, 1 when it cannot. The
+		// script runs it once, to learn whether a sandbox refuses openpty.
+		if len(os.Args) != 2 {
+			usage()
+		}
+		if err = probePTY(); err != nil {
+			fmt.Fprintln(os.Stderr, "testchanged: openpty is refused:", err)
+			os.Exit(1)
+		}
 	default:
 		usage()
 	}
@@ -94,8 +106,19 @@ func probeUnixSocket() error {
 	return ln.Close()
 }
 
+// probePTY opens and closes one pty, the way the terminal tests do.
+func probePTY() error {
+	master, tty, err := pty.Open()
+	if err != nil {
+		return err
+	}
+	master.Close()
+	tty.Close()
+	return nil
+}
+
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: testchanged comments-only BASE NEW | changed-tests BASE NEW | names FILE | unix-socket")
+	fmt.Fprintln(os.Stderr, "usage: testchanged comments-only BASE NEW | changed-tests BASE NEW | names FILE | unix-socket | pty")
 	os.Exit(2)
 }
 
