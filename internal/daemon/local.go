@@ -1276,7 +1276,7 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &p) != nil {
 			return nil, errors.New("bad test_run params")
 		}
-		return nil, d.recordTestRun(ctx, lc, p)
+		return d.recordTestRun(ctx, lc, p)
 
 	case "info":
 		return protocol.OperatorInfo{Connected: d.Connected(), NodeID: d.cfg.NodeID, Hostname: d.hostName(),

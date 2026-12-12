@@ -19,23 +19,24 @@ func (g *Gateway) handleTestRun(nc *nodeConn, typ string, raw []byte) (data any,
 	if err != nil || rec.SessionID == "" || rec.Command == "" {
 		return nil, true, reject("bad node.test_run")
 	}
-	if err := g.store.RecordTestRun(nc.id, rec); err != nil {
+	result, err := g.store.RecordTestRun(nc.id, rec)
+	if err != nil {
 		return nil, true, err
 	}
-	return nil, true, nil
+	return result, true, nil
 }
 
 // RecordTestRun stores a run with the change whose test step the session has
 // claimed. A session of another machine, or one with no test claim, records
-// nothing.
-func (s *Store) RecordTestRun(machine string, rec protocol.TestRun) error {
+// nothing and says so in the result.
+func (s *Store) RecordTestRun(machine string, rec protocol.TestRun) (protocol.TestRunResult, error) {
 	var node string
 	err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, rec.SessionID).Scan(&node)
 	if errors.Is(err, sql.ErrNoRows) || node != machine {
-		return nil
+		return protocol.TestRunResult{Note: "not recorded: session is not on this machine"}, nil
 	}
 	if err != nil {
-		return err
+		return protocol.TestRunResult{}, err
 	}
 	var change string
 	var revision int
@@ -45,10 +46,10 @@ func (s *Store) RecordTestRun(machine string, rec protocol.TestRun) error {
 		ORDER BY CASE WHEN c.head_commit=? THEN 0 ELSE 1 END, t.created_at DESC, c.seq DESC LIMIT 1`,
 		rec.SessionID, protocol.StepTest, protocol.ChangeOpen, rec.HeadCommit).Scan(&change, &revision)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return protocol.TestRunResult{Note: protocol.TestRunNotClaimed}, nil
 	}
 	if err != nil {
-		return err
+		return protocol.TestRunResult{}, err
 	}
 	id := rec.RunID
 	if id == "" {
@@ -63,13 +64,20 @@ func (s *Store) RecordTestRun(machine string, rec protocol.TestRun) error {
 	if started <= 0 {
 		started = now
 	}
+	exit := rec.ExitCode
+	if exit < 0 {
+		exit = 1
+	}
 	_, err = s.db.Exec(`INSERT OR IGNORE INTO delivery_test_runs
 		(id,change_id,revision,session,command,cwd,head_commit,exit_code,duration_ms,started_at,at)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		clip(id, 80), change, revision, rec.SessionID,
 		cleanTestRunText(rec.Command, 4096), cleanTestRunText(rec.Cwd, 1024), head,
-		max(rec.ExitCode, 0), max(rec.DurationMS, 0), started, now)
-	return err
+		exit, max(rec.DurationMS, 0), started, now)
+	if err != nil {
+		return protocol.TestRunResult{}, err
+	}
+	return protocol.TestRunResult{Recorded: true}, nil
 }
 
 // cleanTestRunText makes one bounded line of a recorded command or folder. It

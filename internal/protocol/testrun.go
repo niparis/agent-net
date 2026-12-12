@@ -14,6 +14,17 @@ const OpTestRun = "test_run"
 // FrameNodeTestRun is the daemon's report of one finished suite to the gateway.
 const FrameNodeTestRun = "node.test_run"
 
+// TestRunNotClaimed is the gateway's answer when a run cannot be tied to a
+// change because the session holds no claimed test step.
+const TestRunNotClaimed = "not recorded: no claimed test step"
+
+// TestRunResult answers a recorded run. Recorded is false when the gateway
+// kept nothing, and Note says why in one short line.
+type TestRunResult struct {
+	Recorded bool   `json:"recorded"`
+	Note     string `json:"note,omitempty"`
+}
+
 // TestRun is one suite that agent-net test-run started: what it ran, where,
 // the HEAD commit, how it ended, and who ran it. It holds no output. The
 // gateway stores it with the change whose test step the session claims.
