@@ -230,26 +230,44 @@ func (d *Daemon) localOwnerWords(quote, session string) (ownerWordsSource, bool)
 // caller's session, then in any session of this machine, then in the gateway's
 // store of every machine.
 func (d *Daemon) findOwnerWords(ctx context.Context, caller, quote string) (ownerWordsSource, bool) {
-	if src, ok := d.localOwnerWords(quote, caller); ok {
-		return src, true
-	}
-	if src, ok := d.localOwnerWords(quote, ""); ok {
-		return src, true
-	}
-	data, err := d.call(ctx, protocol.FrameOwnerWordsFind, protocol.OwnerWordsFind{Quote: quote, Caller: caller})
+	src, ok, err := d.checkOwnerWords(ctx, caller, quote)
 	if err != nil {
 		d.Logf("owner words: the gateway could not look up the quote: %v", err)
 		return ownerWordsSource{}, false
 	}
+	return src, ok
+}
+
+// checkOwnerWords is findOwnerWords with the gateway error kept. A caller that
+// reports "not typed" must know the gateway could not be asked, because the
+// owner may have typed the words on another machine. A quote outside the
+// length limits is not looked up anywhere.
+func (d *Daemon) checkOwnerWords(ctx context.Context, caller, quote string) (ownerWordsSource, bool, error) {
+	if !protocol.OwnerWordsQuoteFits(quote) {
+		return ownerWordsSource{}, false, nil
+	}
+	if src, ok := d.localOwnerWords(quote, caller); ok {
+		return src, true, nil
+	}
+	if src, ok := d.localOwnerWords(quote, ""); ok {
+		return src, true, nil
+	}
+	data, err := d.call(ctx, protocol.FrameOwnerWordsFind, protocol.OwnerWordsFind{Quote: quote, Caller: caller})
+	if err != nil {
+		return ownerWordsSource{}, false, err
+	}
 	var found protocol.OwnerWordsFound
-	if json.Unmarshal(data, &found) != nil || !found.Found || found.Session == "" {
-		return ownerWordsSource{}, false
+	if err := json.Unmarshal(data, &found); err != nil {
+		return ownerWordsSource{}, false, err
+	}
+	if !found.Found || found.Session == "" {
+		return ownerWordsSource{}, false, nil
 	}
 	at := time.Unix(0, found.At)
 	if d.ownerPromptNow().Sub(at) > ownerPromptWindow {
-		return ownerWordsSource{}, false
+		return ownerWordsSource{}, false, nil
 	}
-	return ownerWordsSource{session: found.Session, at: at, message: found.Source == protocol.OwnerWordsSourceMessage}, true
+	return ownerWordsSource{session: found.Session, at: at, message: found.Source == protocol.OwnerWordsSourceMessage}, true, nil
 }
 
 // checkOverride decides what a start with selection fields needs. It clears

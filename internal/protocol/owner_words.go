@@ -29,6 +29,29 @@ const (
 	FrameOwnerWordsFind = "owner.words_find"
 )
 
+// MethodOwnerWordsFind is the daemon method behind agent_owner_words_find: a
+// session asks whether the owner typed a quote. Params OwnerWordsCheckArgs,
+// answer OwnerWordsCheck. It reads and changes nothing.
+const MethodOwnerWordsFind = "owner_words_find"
+
+// OwnerWordsCheckArgs is the input of agent_owner_words_find.
+type OwnerWordsCheckArgs struct {
+	Quote string `json:"quote"`
+}
+
+// OwnerWordsCheck is the answer of agent_owner_words_find. It says where and
+// when the owner typed the quote. It never carries his text. Source is
+// "typed" for a prompt he typed in that session, and "message" for an
+// in-person message he sent to the caller. Every field is empty when the quote
+// is not found.
+type OwnerWordsCheck struct {
+	Found       bool   `json:"found"`
+	SessionID   string `json:"session_id"`
+	SessionName string `json:"session_name"`
+	At          string `json:"at"`
+	Source      string `json:"source"`
+}
+
 // OwnerWordsKeep is FrameOwnerWordsKeep. At is the time he typed it, in Unix
 // nanoseconds.
 type OwnerWordsKeep struct {

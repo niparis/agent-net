@@ -1507,6 +1507,29 @@ export const TOOL_CATALOG = [
     }
   },
   {
+    "name": "agent_owner_words_find",
+    "description": "Say whether the owner typed a quote of 8 to 300 characters in the last 3 hours, and where and when, never the text.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "quote": {
+          "type": "string",
+          "description": "The owner's words, quoted exactly as he typed them. 8 to 300 characters; case and white space are ignored."
+        }
+      },
+      "required": [
+        "quote"
+      ],
+      "additionalProperties": false
+    },
+    "roles": [
+      "agent",
+      "worker"
+    ],
+    "method": "owner_words_find",
+    "daemon_fields": {}
+  },
+  {
     "name": "agent_project_add",
     "description": "Register project folders on this machine, or scan a folder for repositories (use dry_run first). Only when the owner asked.",
     "inputSchema": {

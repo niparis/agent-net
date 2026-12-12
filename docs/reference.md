@@ -501,6 +501,7 @@ names are `overview`, `sessions`, `session`, `proposals`, `feed`, `messages`,
 |---|---|
 | `agent_sessions_find` | Sessions and one session's full profile by id or session |
 | `agent_owner_judgments_find` | The owner's judgments (orders, rules, answers, corrections) by text, id or ids |
+| `agent_owner_words_find` | Whether the owner typed a quote in the last 3 hours, and where and when (see Owner words check). Never the text. |
 | `agent_notes_find`, `agent_note_write` | The CTO's notes (agent `cto`) and the owner-wide ones, as for an agent (see Gateway notes) |
 | `agent_machines_find` | Machines, and one machine's details by id or machine (health, load, processes, models, quotas, track record, playbook) |
 | `agent_machine_log` | Redacted daemon or gateway log on one online machine |
@@ -4011,6 +4012,10 @@ precede the first owner message, depending on the harness. Only orders and rules
 load. Up to 4096 bytes of order text load as before. Above that budget, pinned orders always load, then
 the newest orders that fit. Pins may exceed the budget. Omitted orders add:
 "N more standing orders: search them with cto_standing_orders search".
+
+### Owner words check
+
+`agent_owner_words_find {quote}` (daemon method `owner_words_find`) is in the catalog for agents, workers and the CTO. The quote is 8 to 300 characters. It answers `{found, session_id, session_name, at, source}`: where and when the owner typed the quote, or when he sent it to the caller in person (`source` is `message`; a prompt he typed is `typed`). It looks the way a start's `owner_words` looks: the last 3 hours, ignoring case and white space, in the caller's session, then on the machine, then in the gateway's store. It only reads. It never returns the text, and a lookup that fails is an error, not a `found: false`. What it reveals is in [security](security.md#sending-as-the-owner-and-who-may-start-workers).
 
 ### Gateway notes
 

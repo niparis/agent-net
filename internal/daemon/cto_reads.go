@@ -22,12 +22,14 @@ var ctoReadSources = map[string]string{
 	"agent_graph_read":    mcpserver.ReadGraph, "agent_settings_read": "settings_read", "agent_mcp_servers_find": protocol.MethodMCPServersFind,
 	"agent_worker_profiles_find": mcpserver.ReadWorkerProfiles, "agent_owner_judgments_find": "judgments_find", "projects_layout": "projects_layout",
 	"agent_protected_providers_get": protocol.OpProtectedProvidersGet,
+	"agent_owner_words_find":        protocol.MethodOwnerWordsFind,
 }
 
 // ctoDispatchReads are the catalog reads that are one ordinary daemon method.
 var ctoDispatchReads = map[string]string{
 	"agent_sessions_find": "sessions_find", "agent_machines_find": "machines_find", "agent_machine_log": "machine_log",
 	"agent_projects_find": "projects_find", "agent_owner_judgments_find": "judgments_find", "projects_layout": "projects_layout",
+	"agent_owner_words_find": protocol.MethodOwnerWordsFind,
 }
 
 // ctoSharedReads are the catalog reads that filter and page. They run the
@@ -118,7 +120,7 @@ func (d *Daemon) ctoReadConn() *localConn {
 
 func (d *Daemon) readCTOTool(ctx context.Context, name string, raw json.RawMessage) (any, error) {
 	switch name {
-	case "agent_sessions_find", "agent_machines_find", "agent_machine_log", "agent_projects_find", "agent_workers_find", "agent_messages_find", "agent_graph_read", "agent_settings_read", "agent_mcp_servers_find", "agent_worker_profiles_find", "agent_owner_judgments_find", "projects_layout", "agent_protected_providers_get":
+	case "agent_sessions_find", "agent_machines_find", "agent_machine_log", "agent_projects_find", "agent_workers_find", "agent_messages_find", "agent_graph_read", "agent_settings_read", "agent_mcp_servers_find", "agent_worker_profiles_find", "agent_owner_judgments_find", "agent_owner_words_find", "projects_layout", "agent_protected_providers_get":
 		return d.readCTOCatalogTool(ctx, name, raw)
 	case "cto_owner_items_find":
 		var q struct {
