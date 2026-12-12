@@ -137,7 +137,7 @@ func TestOwnerWordsFindRefusesWorkersAndPlainSessions(t *testing.T) {
 			return worker.dispatch(context.Background(), protocol.MethodOwnerWordsFind, json.RawMessage(`{"quote":"`+typed+`"}`))
 		},
 	} {
-		if res, err := ask(); err == nil || !strings.Contains(err.Error(), "repo lead") {
+		if res, err := ask(); err == nil || !strings.Contains(err.Error(), "repo leads and the CTO") {
 			t.Errorf("%s was not refused: %v %s", who, err, res)
 		}
 	}

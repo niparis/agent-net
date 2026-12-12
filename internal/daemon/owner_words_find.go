@@ -26,7 +26,7 @@ func (d *Daemon) mayFindOwnerWords(ctx context.Context, caller string) error {
 		return err
 	}
 	if !got.Session.RepoLead {
-		return errors.New("agent_owner_words_find is only for a repo lead and the chief of staff")
+		return errors.New("agent_owner_words_find is only for repo leads and the CTO")
 	}
 	return nil
 }
