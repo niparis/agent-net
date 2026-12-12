@@ -1361,20 +1361,23 @@ func (s *Store) insertTrainTipPostMergeTest(tx *sql.Tx, c protocol.Change, p pro
 		return nil
 	}
 	// The current change's row is not written yet, so it joins as its own row.
+	// A change with any after-merge test on its merged commit keeps it, pass or
+	// fail, and only its current revision's runs can credit it: an older run
+	// tested older code.
 	rows, err := tx.Query(`WITH mc(id, project, revision, merged_commit) AS (
 			SELECT id, project, revision, merged_commit FROM delivery_changes WHERE project=?
 			UNION ALL SELECT ?, ?, ?, ?)
 		SELECT mc.id FROM mc WHERE mc.merged_commit<>''
-		AND NOT EXISTS (SELECT 1 FROM delivery_evidence x WHERE x.change_id=mc.id AND x.step=? AND x.after_merge=1 AND x.commit_hash=mc.merged_commit AND x.result=?)
-		AND EXISTS (SELECT 1 FROM delivery_evidence e WHERE e.change_id=mc.id AND e.step=? AND e.after_merge=0 AND e.result=?
+		AND NOT EXISTS (SELECT 1 FROM delivery_evidence x WHERE x.change_id=mc.id AND x.step=? AND x.after_merge=1 AND x.commit_hash=mc.merged_commit)
+		AND EXISTS (SELECT 1 FROM delivery_evidence e WHERE e.change_id=mc.id AND e.revision=mc.revision AND e.step=? AND e.after_merge=0 AND e.result=?
 			AND json_extract(e.fields,'$.suite')=?
 			AND (COALESCE(NULLIF(json_extract(e.fields,'$.tested_commit'),''),e.commit_hash)=mc.merged_commit OR EXISTS (
-				SELECT 1 FROM mc d JOIN delivery_evidence de ON de.change_id=d.id
+				SELECT 1 FROM mc d JOIN delivery_evidence de ON de.change_id=d.id AND de.revision=d.revision
 				WHERE d.project=mc.project AND d.merged_commit=COALESCE(NULLIF(json_extract(e.fields,'$.tested_commit'),''),e.commit_hash)
 				AND de.step=? AND de.after_merge=0 AND de.result=? AND json_extract(de.fields,'$.suite')=?
 				AND COALESCE(NULLIF(json_extract(de.fields,'$.tested_commit'),''),de.commit_hash)=d.merged_commit)))`,
 		c.Project, c.ID, c.Project, c.Revision, merged,
-		protocol.StepTest, protocol.StepResultPass,
+		protocol.StepTest,
 		protocol.StepTest, protocol.StepResultPass, protocol.SuiteFull,
 		protocol.StepTest, protocol.StepResultPass, protocol.SuiteFull)
 	if err != nil {
