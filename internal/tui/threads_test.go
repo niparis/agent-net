@@ -173,7 +173,7 @@ func TestSystemKindClassifier(t *testing.T) {
 		{"worker not started", "agent-net", "[agent-net worker notice]\nstatus: not started\nnote: the machine said no.", systemWorkerNotStarted, true},
 		{"step result", "agent-net", "[agent-net step result]\nchange: ch_12345678\nstep: test\nresult: pass", systemStepResult, true},
 		{"step closed", "agent-net", "[agent-net step closed]\nchange: ch_12345678", systemStepClosed, true},
-		{"member blocked", "agent-net", "[agent-net] team: tenebrae (s_x) is blocked or waiting, since 10:00.", systemMemberBlocked, true},
+		{"member blocked", "agent-net", "[agent-net] Repo demo: tenebrae (s_x) is blocked or waiting, since 10:00.", systemMemberBlocked, true},
 		{"native MCP removed", "owner", "agent-net: the MCP server \"foo\" moved to agent-net; restart this session to drop the old copy.", systemNativeMCPRemoved, true},
 		{"other notice", "agent-net", "[agent-net] a notice the table does not know yet", systemOther, true},
 		{"normal agent message", "s_agent", "blocked on the deploy", systemOther, false},
