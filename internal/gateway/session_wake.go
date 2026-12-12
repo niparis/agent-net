@@ -112,9 +112,8 @@ func (g *Gateway) wakeReceiptNote(m protocol.Message, route string, started bool
 }
 
 // wakeForMessage wakes an offline session for m when the wake rules allow it. It
-// reports whether it started a wake of the session. onPurpose says m is a
-// request sent on purpose to a stopped session, which the stop does not block.
-func (g *Gateway) wakeForMessage(ctx context.Context, a protocol.AgentView, m protocol.Message, onPurpose bool) bool {
+// reports whether it started a wake of the session.
+func (g *Gateway) wakeForMessage(ctx context.Context, a protocol.AgentView, m protocol.Message) bool {
 	if !wakeHarness(a.Harness) || a.Worker != nil || a.Online || m.State != protocol.StateStored || !m.ExpiresAt.After(g.store.now()) {
 		return false
 	}
@@ -130,7 +129,7 @@ func (g *Gateway) wakeForMessage(ctx context.Context, a protocol.AgentView, m pr
 		return false
 	}
 	fromMessage := g.wakeAllowed(a, isLoopMessage(m) || g.autonomyWake(a))
-	return g.wakeSessionAs(ctx, a, isLoopMessage(m), fromMessage, onPurpose)
+	return g.wakeSessionAs(ctx, a, isLoopMessage(m), fromMessage)
 }
 
 // waitingReason says why an offline recipient will not be woken for a queued
@@ -138,11 +137,11 @@ func (g *Gateway) wakeForMessage(ctx context.Context, a protocol.AgentView, m pr
 // wake is under way or can still start (the machine is away, or a wake ran
 // moments ago), because the message then waits for a reason the sender need
 // not act on.
-func (g *Gateway) waitingReason(a protocol.AgentView, m protocol.Message, onPurpose bool) string {
+func (g *Gateway) waitingReason(a protocol.AgentView, m protocol.Message) string {
 	if a.Online || m.State != protocol.StateStored || !m.ExpiresAt.After(g.store.now()) {
 		return ""
 	}
-	if d, ok, err := readStoodDown(g.store.db, a.SessionID); err == nil && ok && a.Worker == nil && d.reason() != "" && !onPurpose {
+	if d, ok, err := readStoodDown(g.store.db, a.SessionID); err == nil && ok && a.Worker == nil && d.reason() != "" {
 		return "it is offline and is not woken, because " + d.reason() + ", and no other session could take the message. It is delivered when the session starts again"
 	}
 	switch {
@@ -164,8 +163,8 @@ func (g *Gateway) waitingReason(a protocol.AgentView, m protocol.Message, onPurp
 }
 
 // tellWaiting gives the sender of m the early notice when waitingReason has one.
-func (g *Gateway) tellWaiting(ctx context.Context, a protocol.AgentView, m protocol.Message, onPurpose bool) {
-	reason := g.waitingReason(a, m, onPurpose)
+func (g *Gateway) tellWaiting(ctx context.Context, a protocol.AgentView, m protocol.Message) {
+	reason := g.waitingReason(a, m)
 	if reason == "" {
 		return
 	}
@@ -228,20 +227,18 @@ func isLoopMessage(m protocol.Message) bool {
 // other wake does: an interactive Claude session, Codex and OpenCode. The
 // receiving daemon makes the final safety checks.
 func (g *Gateway) wakeSession(ctx context.Context, a protocol.AgentView) {
-	g.wakeSessionAs(ctx, a, false, false, false)
+	g.wakeSessionAs(ctx, a, false, false)
 }
 
 // wakeSessionAs is wakeSession. loop says the wake is a standing loop tick,
 // which does not need the autonomy rule. fromMessage says the wake was
 // permitted by wakeForMessage (e.g. by wake_on_message). It reports whether it
 // started a wake: the claim is taken and the call to the machine is under way.
-// onPurpose says the wake is for a request sent on purpose to a session the
-// owner or the CTO stopped (wakesStopped): that stop does not block it.
-func (g *Gateway) wakeSessionAs(ctx context.Context, a protocol.AgentView, loop, fromMessage, onPurpose bool) bool {
+func (g *Gateway) wakeSessionAs(ctx context.Context, a protocol.AgentView, loop, fromMessage bool) bool {
 	// A replaced session was stopped on purpose: its work and its messages
 	// belong to the session that replaced it. An archived or stood-down
 	// session is never woken either (see stood_down.go).
-	if !wakeHarness(a.Harness) || a.Worker != nil || a.Online || a.ReplacedBy != "" || g.store.wakeBlocked(a.SessionID, onPurpose) {
+	if !wakeHarness(a.Harness) || a.Worker != nil || a.Online || a.ReplacedBy != "" || g.store.WakeBlocked(a.SessionID) {
 		return false
 	}
 	// A role session is woken whatever the autonomy setting. The frame carries
