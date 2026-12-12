@@ -91,28 +91,6 @@ func TestPolicyAgentCharterInTheOneCharterLine(t *testing.T) {
 	}
 }
 
-// Setup rewrites the hook state file. A rewrite must show at once, even when the
-// new text has the same size: only the modification time tells the two apart.
-func TestPolicyHookStateIsReadAgainAfterSetupRewritesIt(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	path := PolicyHookStatePath()
-	first := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	os.WriteFile(path, []byte(`{"installed":true }`), 0o600)
-	os.Chtimes(path, first, first)
-	if !policyHookInstalled() {
-		t.Fatal("not seen")
-	}
-	os.WriteFile(path, []byte(`{"installed":false}`), 0o600)
-	os.Chtimes(path, first.Add(time.Minute), first.Add(time.Minute))
-	if policyHookInstalled() {
-		t.Fatal("the rewrite did not show")
-	}
-	os.Remove(path)
-	if policyHookInstalled() {
-		t.Fatal("a removed state file still counts as installed")
-	}
-}
-
 // A session start that a turn has just answered reuses that answer: the gateway
 // is read once, not again for the charter text.
 func TestCharterTextReusesTheAnswerOfARecentTurn(t *testing.T) {

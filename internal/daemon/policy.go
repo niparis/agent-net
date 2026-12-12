@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -100,37 +99,9 @@ func (d *Daemon) policyOf(ctx context.Context, sid string) (protocol.PolicyGot, 
 // Claude Code policy hook (internal/setup/policyhook.go writes it).
 func PolicyHookStatePath() string { return filepath.Join(ConfigDir(), "claude-policy-hook.json") }
 
-// policyHookSeen is the last read of the hook state file, with the file's stat
-// at that read. Setup writes the file only when the owner changes the hook, so a
-// check parses it again only when the path, size or modification time differs.
-var policyHookSeen atomic.Pointer[policyHookRead]
-
-type policyHookRead struct {
-	path      string
-	size      int64
-	modTime   int64
-	installed bool
-}
-
 // policyHookInstalled tells whether setup added the Claude Code policy hook.
 func policyHookInstalled() bool {
-	path := PolicyHookStatePath()
-	fi, err := os.Stat(path)
-	if err != nil {
-		return false
-	}
-	if r := policyHookSeen.Load(); r != nil && r.path == path && r.size == fi.Size() && r.modTime == fi.ModTime().UnixNano() {
-		return r.installed
-	}
-	// A write between the stat and the read leaves an older stat in the cache, so
-	// the next check reads the file again.
-	r := &policyHookRead{path, fi.Size(), fi.ModTime().UnixNano(), readPolicyHookState(path)}
-	policyHookSeen.Store(r)
-	return r.installed
-}
-
-func readPolicyHookState(path string) bool {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(PolicyHookStatePath())
 	if err != nil {
 		return false
 	}
