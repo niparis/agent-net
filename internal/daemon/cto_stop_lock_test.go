@@ -18,19 +18,21 @@ import (
 // `claude stop` does not answer until the test releases it, as a wedged Claude
 // service does.
 type hungClaudeStop struct {
-	d       *Daemon
-	child   *exec.Cmd
-	reaped  chan struct{}
-	base    string
-	entered string
-	cat     string
-	release string
-	gate    string
+	d        *Daemon
+	child    *exec.Cmd
+	reaped   chan struct{}
+	base     string
+	entered  string
+	cat      string
+	finished string
+	release  string
+	gate     string
 	// releaseFile keeps the write end of the release pipe open. The fake opens
 	// its read end before announcing entry, so closing this file releases it
 	// even if the test process dies.
 	releaseFile *os.File
 	gateFile    *os.File
+	processes   string
 	stops       string
 }
 
@@ -52,14 +54,16 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 	t.Cleanup(cancel)
 	d.ctoCtx = ctx
 	f := &hungClaudeStop{
-		d:       d,
-		reaped:  make(chan struct{}),
-		base:    base,
-		entered: filepath.Join(base, "entered"),
-		cat:     filepath.Join(base, "cat-started"),
-		release: filepath.Join(base, "release"),
-		gate:    filepath.Join(base, "gate"),
-		stops:   filepath.Join(base, "stops.log"),
+		d:         d,
+		reaped:    make(chan struct{}),
+		base:      base,
+		entered:   filepath.Join(base, "entered"),
+		cat:       filepath.Join(base, "cat-started"),
+		finished:  filepath.Join(base, "finished"),
+		release:   filepath.Join(base, "release"),
+		gate:      filepath.Join(base, "gate"),
+		processes: filepath.Join(base, "processes.log"),
+		stops:     filepath.Join(base, "stops.log"),
 	}
 	bin := filepath.Join(base, "bin", "claude")
 	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
@@ -83,7 +87,7 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 		t.Fatal(err)
 	}
 	f.gateFile = gateFile
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = stop ]; then\n  echo \"$2\" >> %q\n  exec 3< %q\n  exec 4< %q\n  touch %q\n  read -r _ <&4\n  touch %q\n  cat <&3 >/dev/null\nfi\n", f.stops, f.release, f.gate, f.entered, f.cat)
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = stop ]; then\n  echo \"$$\" >> %q\n  echo \"$2\" >> %q\n  exec 3< %q\n  exec 4< %q\n  touch %q\n  read -r _ <&4\n  touch %q\n  cat <&3 >/dev/null\n  echo \"$$\" >> %q\nfi\n", f.processes, f.stops, f.release, f.gate, f.entered, f.cat, f.finished)
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -98,6 +102,7 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 	// folder that holds its script is removed.
 	t.Cleanup(func() {
 		f.releaseStop()
+		f.waitStopFinished(t)
 		f.assertNoStopProcess(t)
 	})
 	t.Cleanup(func() {
@@ -139,6 +144,34 @@ func (f *hungClaudeStop) waitStopEntered(t *testing.T) {
 		_, err := os.Stat(f.entered)
 		return err == nil
 	})
+}
+
+func (f *hungClaudeStop) waitStopFinished(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		started, _ := os.ReadFile(f.processes)
+		finished, _ := os.ReadFile(f.finished)
+		finishedPIDs := map[string]bool{}
+		for _, pid := range strings.Fields(string(finished)) {
+			finishedPIDs[pid] = true
+		}
+		allFinished := true
+		for _, pid := range strings.Fields(string(started)) {
+			if !finishedPIDs[pid] {
+				allFinished = false
+				break
+			}
+		}
+		if allFinished {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Error("the fake claude stop did not finish after release")
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // releaseStop lets the hung `claude stop` answer, as a wedged service that
@@ -185,7 +218,18 @@ func (f *hungClaudeStop) assertNoStopProcess(t *testing.T) {
 			for _, pid := range pids {
 				_ = syscall.Kill(pid, syscall.SIGKILL)
 			}
-			t.Errorf("processes still run a fake from the test folder after it ended: %v", pids)
+			reapDeadline := time.Now().Add(2 * time.Second)
+			for {
+				remaining := left()
+				if len(remaining) == 0 {
+					break
+				}
+				if time.Now().After(reapDeadline) {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			t.Errorf("processes still ran a fake from the test folder after SIGKILL: %v (still alive: %v)", pids, left())
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -263,6 +307,7 @@ func TestHungClaudeStopCanReleaseBeforeCatStarts(t *testing.T) {
 		_, err := os.Stat(f.cat)
 		return err == nil
 	})
+	f.waitStopFinished(t)
 	f.assertNoStopProcess(t)
 }
 
