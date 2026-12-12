@@ -162,11 +162,49 @@ END;
 CREATE TRIGGER bot_names_revoke AFTER UPDATE OF revoked_at ON apps WHEN NEW.kind='bot' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL BEGIN
  UPDATE agents SET tombstone=1, updated_at=NEW.revoked_at WHERE role='bot' AND substr(id,1,length(NEW.id)+1)=NEW.id||'/';
 END;
+-- Team rows go down to the repos of each active team before they are deleted,
+-- so the repos keep what the team gave them. Rules and refuses join across
+-- levels, so the team's text goes in front of a repo's own text.
+INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
+ SELECT 'repo',r.id,v.attr,v.value,v.updated_at,v.updated_by
+ FROM charter_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN repos r ON r.team_id=t.id
+ WHERE v.level='team' AND v.attr IN ('rules','refuses') AND v.value<>''
+ ON CONFLICT(level,scope,attr) DO UPDATE SET value=CASE WHEN charter_values.value='' THEN excluded.value ELSE excluded.value||'; '||charter_values.value END,updated_at=excluded.updated_at,updated_by=excluded.updated_by;
+-- Any other attribute is replaced at its own level, so a repo's own value wins.
+INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
+ SELECT 'repo',r.id,v.attr,v.value,v.updated_at,v.updated_by
+ FROM charter_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN repos r ON r.team_id=t.id
+ WHERE v.level='team' AND v.attr NOT IN ('rules','refuses') AND v.value<>''
+ ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by WHERE charter_values.value='';
+-- The team's own purpose is the purpose of each repo that has none. It runs after
+-- the team's charter, so a purpose the team set in the charter wins.
+INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
+ SELECT 'repo',r.id,'purpose',t.purpose,t.updated_at,'teams_removed'
+ FROM teams t JOIN repos r ON r.team_id=t.id
+ WHERE t.active=1 AND t.purpose<>''
+ ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by WHERE charter_values.value='';
+-- A repo keeps its own setting and skill entry for a key or name; the team's fill the rest.
+INSERT INTO setting_values(key,level,scope,item,value,revision)
+ SELECT v.key,'repo',r.id,v.item,v.value,v.revision
+ FROM setting_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN repos r ON r.team_id=t.id
+ WHERE v.level='team'
+ ON CONFLICT(key,level,scope,item) DO NOTHING;
+INSERT INTO skill_node_lists(level,scope,name,action,pin,added_by,added_at)
+ SELECT 'repo',r.id,v.name,v.action,v.pin,v.added_by,v.added_at
+ FROM skill_node_lists v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN repos r ON r.team_id=t.id
+ WHERE v.level='team'
+ ON CONFLICT(level,scope,name) DO NOTHING;
+-- A team scope covered the repos of the team and the repos its agents lead. Each
+-- of those repos gets the same scope, and a repo scope it already has keeps its note.
+INSERT INTO node_scopes(node,kind,over_ref,note,set_by,set_at)
+ SELECT ns.node,ns.kind,'repo:'||r.id,ns.note,ns.set_by,ns.set_at
+ FROM node_scopes ns JOIN repos r ON r.team_id=substr(ns.over_ref,6) OR r.lead_agent_id IN (SELECT a.id FROM agents a WHERE a.team_id=substr(ns.over_ref,6))
+ WHERE ns.over_ref GLOB 'team:?*'
+ ON CONFLICT(node,kind,over_ref) DO NOTHING;
 DELETE FROM charter_values WHERE level='team';
 DELETE FROM setting_values WHERE level='team';
 DELETE FROM skill_node_lists WHERE level='team';
 DELETE FROM node_scopes WHERE over_ref GLOB 'team:*';
-UPDATE nudge_pauses SET ended_at=CAST(unixepoch('subsec')*1000 AS INTEGER)*1000000, ended_by='teams_removed' WHERE team_id<>'' AND ended_at=0;
 DROP INDEX agents_team;
 DROP INDEX repos_team;
 ALTER TABLE agents DROP COLUMN team_id;
