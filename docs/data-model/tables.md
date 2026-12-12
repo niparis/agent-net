@@ -31,7 +31,7 @@ One row per machine or invite in the network: its name, system, hashed access to
 - **Columns:** `id`, `hostname`, `os`, `token_hash`, `created_at`, `version`, `seen_at`, `harnesses`, `harnesses_at`, `launch`, `reported_hostname`, `display_name`, `removed`, `pending_token_hash`, `health_report`, `health_reported_at`, `tailscale_ip`, `tailscale_updated_at`, `time_zone`, `time_zone_updated_at`, `silence_dropped_at`, `silence_asleep_from`, `silence_asleep_to`, `silence_silent_at`, `graph_refs_supported`, `state`, `code_hash`, `expires_at`, `used_at`
 - **Rows on 2026-11-22:** 4
 - **Written by:** `gateway/graph_refs.go`, `gateway/machine_tokens.go`, `gateway/nodes.go`, `gateway/nodes_sleep.go`, `gateway/store.go`
-- **Read by:** `gateway/apps_public.go`, `gateway/ask_intake.go`, `gateway/delivery_changes.go`, `gateway/graph_refs.go`, `gateway/lead_route.go`, `gateway/machine_tokens.go`, `gateway/mcp_store.go`, `gateway/nodes.go`, `and others`
+- **Read by:** `gateway/apps_public.go`, `gateway/delivery_changes.go`, `gateway/graph_refs.go`, `gateway/lead_route.go`, `gateway/machine_tokens.go`, `gateway/mcp_store.go`, `gateway/nodes.go`, `and others`
 - **Shown in:** TUI, Sessions, TUI, Quotas, tool `agent_machines_find`, tool `agent_machine_get`, CTO op `machine_remove`, CTO op `machine_rotate`
 - **Kept:** Forever; a removed machine is only marked removed and its token wiped.
 
@@ -89,7 +89,7 @@ One row per agent session (a coding agent running on a machine, a worker, the CT
 - **Columns:** `id`, `node_id`, `harness`, `native_id`, `name`, `cwd`, `pid`, `status`, `delivery`, `last_seen`, `online`, `repo_root`, `repo_project`, `repo_remote`, `repo_branch`, `repo_worktree`, `mode`, `model`, `worker`, `repo_description`, `peer_trust`, `worker_started`, `tools_version`, `tools_old`, `created_at`, `waiting`, `title`, `graph_excluded`, `last_active`, `no_project`, `worker_title`, `worker_run_active`, `agent_id`, `repo_id`, `worker_run_generation`, `harness_activity`, `harness_lost`, `archived_at`, `owner_used_at`, `owner_uses`, `pinned_at`, `closed_at`, `idle_compacted_at`, `limited_until`, `limited_reason`, `worker_retained`, `busy_since`, `replaced_by`, `last_compacted_reason`, `owner_typed_at`, `started_by`, `turn_error`, `turn_error_at`, `owner_prompt`, `owner_prompt_at`, `function`, `capabilities`, `task`, `expertise`, `task_started`, `announced_at`, `name_fixed`, `announced_project`, `check_active`, `check_waiting`, `check_more`, `check_open`, `check_msgs`, `check_day`, `check_day_count`, `check_task_hash`, `check_announced_at`, `check_fingerprint`, `wake_day`, `wake_day_count`, `wake_streak`, `wake_open`, `wake_msgs`, `wake_failed_at`, `wake_failed_reason`, `wake_attempted_at`, `rate_offered_at`, `rate_asked`
 - **Rows on 2026-11-22:** 789
 - **Written by:** `gateway/apps.go`, `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/busy_hold.go`, `gateway/chief.go`, `gateway/cto_session.go`, `gateway/machine_tokens.go`, `gateway/merger.go`, `gateway/org_tree.go`, `and others`
-- **Read by:** `gateway/ask_holder.go`, `gateway/ask_intake.go`, `gateway/asks.go`, `gateway/asks_to.go`, `gateway/authority.go`, `gateway/automatic_message.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go`, `and others`
+- **Read by:** `gateway/asks_to.go`, `gateway/authority.go`, `gateway/automatic_message.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go`, `and others`
 - **Shown in:** TUI, Sessions, TUI, Graph, tool `agent_sessions_find`, tool `agent_session_get`, CTO op `session_change`, CTO op `sessions_archive`
 - **Kept:** Offline sessions are archived after 7 days and kept; an un-archived offline session unused for 30 days is deleted by the hourly prune; cleaned workers are deleted on request. The owner prompt is cleared at the session's first send, and after 10 minutes at most (hourly prune).
 - **Note:** Also holds the rate offer state (rate_offered_at, rate_asked) and the owner prompt (owner_prompt, owner_prompt_at). The delegation column is removed with the delegation policy.
@@ -113,11 +113,11 @@ One row per message that is waiting to be delivered again, with the number of at
 
 - **Columns:** `message_id`, `attempts`, `next_at`
 - **Rows on 2026-11-22:** 0
-- **Written by:** `gateway/place.go:StoreHandoff`, `gateway/store.go:ApplyDeliveryReport`, `gateway/store.go:expireMessage`, `gateway/store.go:storeMessage`, `gateway/withdraw.go:removeFromBatch`, `gateway/withdraw.go:withdrawOne`
+- **Written by:** `gateway/store.go:ApplyDeliveryReport`, `gateway/store.go:expireMessage`, `gateway/store.go:storeMessage`, `gateway/withdraw.go:removeFromBatch`, `gateway/withdraw.go:withdrawOne`
 - **Read by:** `gateway/retry.go:RunRetries`, `gateway/server.go:sendDeliverWith`, `gateway/session_stall.go:checkSessionStalls`, `gateway/store.go:ApplyDeliveryReport`, `gateway/store.go:Expire`, `gateway/store.go:agentsBaseOwned`, `gateway/store.go:expireMessage`, `gateway/store.go:upsertSession`
 - **Shown in:** not shown to the owner
 - **Kept:** until the message is delivered, answered, expired or withdrawn
-- **Note:** Area corrected from delivery: it is about message delivery, not the delivery pipeline. Rows are also deleted in storeMessage, expireMessage, withdrawOne, StoreHandoff and removeFromBatch.
+- **Note:** Area corrected from delivery: it is about message delivery, not the delivery pipeline. Rows are also deleted in storeMessage, expireMessage, withdrawOne and removeFromBatch.
 
 ### `events` (core)
 
@@ -138,8 +138,8 @@ One row per message between sessions, the owner and bots: sender, recipient, typ
 - **Columns:** `id`, `conversation_id`, `parent_id`, `sender`, `recipient`, `type`, `body`, `hop`, `idem_key`, `created_at`, `expires_at`, `state`, `sender_cto`, `owner_approved`, `approval_note`, `reminded`, `worker_task`, `handed_off_by`, `is_order`, `urgent`, `held_for_busy`, `held_at`, `batch_id`, `batch_json`, `withdrawn_at`, `pair_gid`, `worker_lifecycle`, `blocked`, `worker_side`, `hold_kind`, `hold_until`, `files`, `progress`, `progress_until`, `owner_prompt`
 - **Rows on 2026-11-22:** 23880
 - **Written by:** `gateway/agentnet_reply.go`, `gateway/automatic_message.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go`, `gateway/caller_agent.go`, `gateway/check.go`, `gateway/chief.go`, `gateway/cto_lead.go`, `gateway/delivery_reconcile.go`, `gateway/delivery_tasks.go`, `and others`
-- **Read by:** `gateway/ask_holder.go`, `gateway/asks.go`, `gateway/brief_check.go`, `gateway/busy_hold.go`, `gateway/check.go`, `gateway/cto_lead.go`, `gateway/delivery_tasks.go`, `gateway/follow_ups.go`, `gateway/graph_talk.go`, `gateway/held.go`, `and others`
-- **Shown in:** TUI, Messages, tool `agent_message_send`, tool `agent_message_reply`, tool `agent_messages_find`, tool `agent_message_get`, tool `agent_message_withdraw`, tool `agent_message_handoff`
+- **Read by:** `gateway/brief_check.go`, `gateway/busy_hold.go`, `gateway/check.go`, `gateway/cto_lead.go`, `gateway/delivery_tasks.go`, `gateway/graph_talk.go`, `gateway/held.go`, `and others`
+- **Shown in:** TUI, Messages, tool `agent_message_send`, tool `agent_message_reply`, tool `agent_messages_find`, tool `agent_message_get`, tool `agent_message_withdraw`
 - **Kept:** Forever by default (the gateway flag --keep-messages is 0); when set, older rows go on the hourly prune except bot mail not yet read and rows behind open reject or escalate outcomes. The owner prompt on a message is cleared after 90 days (hourly prune).
 
 ## Organization
@@ -174,7 +174,7 @@ One charter value that a session drafted from the project AGENTS.md (`pending`, 
 - **Columns:** `id`, `level`, `scope`, `attr`, `value`, `source`, `source_hash`, `status`, `drafted_by`, `created_at`, `decided_at`, `decided_by`, `asked_at`
 - **Rows on 2026-11-22:** 112
 - **Written by:** `gateway/charter_drafts.go`
-- **Read by:** `gateway/charter_drafts.go`, `gateway/chief.go`, `gateway/store_inbox.go`
+- **Read by:** `gateway/charter_drafts.go`, `gateway/chief.go`
 - **Shown in:** TUI, Graph, tool `agent_charter_draft`, CTO op `needs_you`
 - **Kept:** Forever (the status changes to accepted or rejected, the row stays; the `asked` row is replaced when the source text changes).
 
@@ -220,8 +220,8 @@ How one request between two nodes ended: a reply with an outcome (accept, reject
 
 - **Columns:** `source`, `target`, `message_id`, `reply_id`, `outcome`, `reason`, `redirect_to`, `recommendation`, `at`, `resolution`, `overruled`, `overrule_message_id`
 - **Rows on 2026-11-22:** 874
-- **Written by:** `gateway/asks.go`, `gateway/store.go`, `gateway/store_inbox.go`, `gateway/store_outcome.go`
-- **Read by:** `gateway/asks.go`, `gateway/bot_tools.go`, `gateway/learned.go`, `gateway/owner_answers.go`, `gateway/signal.go`, `gateway/store.go`, `gateway/store_outcome.go`, `gateway/store_record.go`
+- **Written by:** `gateway/store.go`, `gateway/store_outcome.go`
+- **Read by:** `gateway/bot_tools.go`, `gateway/learned.go`, `gateway/owner_answers.go`, `gateway/signal.go`, `gateway/store.go`, `gateway/store_outcome.go`, `gateway/store_record.go`
 - **Shown in:** TUI, tool `agent_message_reply`, CTO op `outcome_inbox`, CTO op `outcome_overrule`
 - **Kept:** Forever (messages are kept forever by default, so their outcomes are too).
 
@@ -241,11 +241,11 @@ One row per permission the owner gave to a role in the org graph: a kind of acti
 
 One permission change an agent proposed (rules, targets, reason) with its status, who decided and the result.
 
-- **Columns:** `id`, `kind`, `rules`, `targets`, `reason`, `proposed_by`, `proposed_name`, `status`, `created_at`, `decided_at`, `decided_by`, `results`, `desk_log_id`, `dedupe_key`, `owner_words`
+- **Columns:** `id`, `kind`, `rules`, `targets`, `reason`, `proposed_by`, `proposed_name`, `status`, `created_at`, `decided_at`, `decided_by`, `results`, `dedupe_key`, `owner_words`
 - **Rows on 2026-11-22:** 29
 - **Written by:** `gateway/permissions.go:ApprovePermissionOnOwnerWords`, `gateway/permissions.go:MarkPermissionUndone`, `gateway/permissions.go:RecordPermissionResult`, `gateway/permissions.go:answerPermissionAsk`, `gateway/permissions.go:insertPermissionRow`, `gateway/permissions.go:rejectPermissionTx`
 - **Read by:** `gateway/permissions.go:ApprovePermissionOnOwnerWords`, `gateway/permissions.go:MarkPermissionUndone`, `gateway/permissions.go:PermissionProposal`, `gateway/permissions.go:RaiseTrustAsk`, `gateway/permissions.go:RecordPermissionResult`, `gateway/permissions.go:answerPermissionAsk`
-- **Shown in:** TUI: tool: agent_permission_propose, CTO: cto_proposals_find, CTO: proposal_ask
+- **Shown in:** TUI: tool: agent_permission_propose, CTO: cto_proposals_find
 - **Kept:** for ever
 - **Note:** No DELETE found.
 
@@ -267,7 +267,7 @@ One repo (project) node of the org tree, with its display name, its single lead 
 - **Columns:** `id`, `display_name`, `created_at`, `updated_at`, `archived`, `held_back`, `lead_agent_id`, `settings_token`, `bar_next`, `train_fails`, `train_last_run`, `merger_node`, `merger_session`, `team_id`
 - **Rows on 2026-11-22:** 45
 - **Written by:** `gateway/authority.go`, `gateway/graph_lifecycle.go`, `gateway/leads_max.go`, `gateway/project_display.go`, `gateway/store.go`, `gateway/store_graph.go`
-- **Read by:** `gateway/authority.go`, `gateway/charter_levels.go`, `gateway/graph_lifecycle.go`, `gateway/graph_refs.go`, `gateway/intake.go`, `gateway/lead_session.go`, `gateway/leads_max.go`, `gateway/node_scopes.go`, `gateway/org_read.go`, `and others`
+- **Read by:** `gateway/authority.go`, `gateway/charter_levels.go`, `gateway/graph_lifecycle.go`, `gateway/graph_refs.go`, `gateway/lead_session.go`, `gateway/leads_max.go`, `gateway/node_scopes.go`, `gateway/org_read.go`, `and others`
 - **Shown in:** TUI, Graph, TUI, Sessions, tool `agent_graph_read`, CTO op `repo_create`, CTO op `repo_archive`, CTO op `lead_set`, CTO op `project_display_set`
 - **Kept:** Forever (an archived repo is only flagged).
 - **Note:** Also holds, after the delivery rework, the merger of the repo (merger_node, merger_session), the next bar number and the merge train fail count; and, after the settings rework, its settings token.
@@ -301,56 +301,11 @@ One team: a name, purpose, owner, authority mode, held-back text, where asks go,
 - **Columns:** `id`, `name`, `purpose`, `owner_agent_id`, `active`, `created_at`, `updated_at`, `authority_mode`, `held_back`, `asks_to`, `lead_merges`, `settings_token`
 - **Rows on 2026-11-22:** 4
 - **Written by:** `gateway/leads_max.go`, `gateway/store_graph.go`, `gateway/teams.go`
-- **Read by:** `gateway/asks_to.go`, `gateway/authority.go`, `gateway/charter_drafts.go`, `gateway/charter_levels.go`, `gateway/charter_resolver.go`, `gateway/cto_lead.go`, `gateway/desk_rules.go`, `gateway/lead_route.go`, `gateway/lead_session.go`, `and others`
+- **Read by:** `gateway/asks_to.go`, `gateway/authority.go`, `gateway/charter_drafts.go`, `gateway/charter_levels.go`, `gateway/charter_resolver.go`, `gateway/cto_lead.go`, `gateway/lead_route.go`, `gateway/lead_session.go`, `and others`
 - **Shown in:** TUI, Graph, CTO op `team_create`, CTO op `team_settings_set`, CTO op `team_history`, tool `agent_graph_read`
 - **Kept:** Forever (an archived team is only marked inactive).
 
 ## Owner
-
-### `ask_sorts`
-
-One sort decision the chief of staff made on an ask (answer, route, merge, close), with what it replaced so it can be undone.
-
-- **Columns:** `id`, `ask_id`, `at`, `sorter`, `result`, `into_id`, `to_id`, `reason`, `priority`, `why_you`, `prev_next`, `prev_status`, `prev_answer`, `prev_answered_at`, `rule_id`, `owner_message`
-- **Rows on 2026-11-22:** 1637
-- **Written by:** `gateway/chief.go:SortAskWith`, `gateway/chief.go:commitSort`, `gateway/chief.go:reopenOrMoveMergedAsks`
-- **Read by:** `gateway/asks.go:closeWaitingAsk`, `gateway/chief.go:AskSortHistory`, `gateway/chief.go:adoptChiefAsks`, `gateway/chief.go:askSortStats`, `gateway/chief.go:chiefMaySort`, `gateway/chief.go:reopenOrMoveMergedAsks`, `gateway/chief.go:replacementCheck`, `gateway/chief.go:undoAsk`, `gateway/chief_health.go:chiefSilent`, `gateway/chief_stuck.go:stuckItems`, `gateway/standing.go:askDisposition`
-- **Shown in:** tool: agent_ask_sort, CTO: ask_history, CTO: ask_undo
-- **Kept:** for ever
-
-### `desk_log`
-
-One log line about something that happened in the gateway (an ask sorted, a permission applied), with what undoes it.
-
-- **Columns:** `id`, `at`, `source`, `about_kind`, `about_id`, `text`, `detail`, `options`
-- **Rows on 2026-11-22:** 2184
-- **Written by:** `gateway/asks.go`, `gateway/permissions.go`, `gateway/store.go`
-- **Read by:** `gateway/asks.go`, `gateway/permissions.go`, `gateway/server.go`, `gateway/store.go`
-- **Shown in:** tool `agent_ask_sort`, CTO op `desk_log`
-- **Kept:** The newest 2000 lines, trimmed on every 200th insert.
-
-### `follow_ups`
-
-One row per follow-up check set by a message sender or the chief: the event expected (reply, change, conversation, session), who waits, the due time and whether it is pending, met or raised.
-
-- **Columns:** `id`, `event`, `set_by`, `waiter`, `message_id`, `ask_id`, `conversation_id`, `recipient`, `change_id`, `watch_session`, `summary`, `created_at`, `due_at`, `status`
-- **Rows on 2026-11-22:** 88
-- **Written by:** `gateway/follow_ups.go:checkFollowUps`, `gateway/follow_ups.go:insert`
-- **Read by:** `gateway/follow_ups.go:checkFollowUps`
-- **Shown in:** tool: agent_message_send, tool: agent_ask_sort, TUI
-- **Kept:** for ever; status moves from pending to met or raised, rows are not deleted
-- **Note:** Area changed from messages to desk: when due and unmet, the minute tick raises one ask to the chief. Shown in the TUI only as that raised ask.
-
-### `inbox_items` (core)
-
-One ask or CTO problem: a question, approval (including delivery step approvals via `about_kind='step'`), or deduplicated CTO intake alert (`owner='cto'`, with `dedupe_key`, `count`, `first_seen`, `last_seen`, `severity`), with its single `status`, answer, priority and who sorted or routed it.
-
-- **Columns:** `id`, `kind`, `session_id`, `node`, `text`, `recommendation`, `message_id`, `conversation_id`, `created_at`, `status`, `answer`, `answered_at`, `options`, `asker_name`, `change_title`, `from_kind`, `source_ref`, `about_kind`, `about_id`, `next_who`, `why_you`, `detail`, `priority`, `chief_sent_at`, `chief_at`, `route_fixed`, `owner`, `category`, `override_facts`, `dedupe_key`, `count`, `first_seen`, `last_seen`, `severity`
-- **Rows on 2026-11-22:** 2770
-- **Written by:** `gateway/agentnet_reply.go`, `gateway/apps_public_asks.go`, `gateway/asks.go`, `gateway/asks_to.go`, `gateway/brief.go`, `gateway/check.go`, `gateway/chief.go`, `gateway/chief_health.go`, `gateway/chief_stuck.go`, `gateway/delivery_approval.go`, `gateway/delivery_tasks.go`, `gateway/intake.go`, `and others`
-- **Read by:** `gateway/agentnet_reply.go`, `gateway/apps_asks.go`, `gateway/apps_public_asks.go`, `gateway/ask_intake.go`, `gateway/asks.go`, `gateway/brief.go`, `gateway/caller_agent.go`, `gateway/check.go`, `gateway/chief.go`, `gateway/chief_health.go`, `gateway/intake.go`, `and others`
-- **Shown in:** tool `agent_ask_intake`, tool `agent_ask_sort`, CTO op `inbox_list`, CTO op `inbox_answer`, CTO op `cto_intake_find`
-- **Kept:** Forever (answered and closed rows stay).
 
 ### `learned_suggestions`
 
@@ -359,7 +314,7 @@ One suggestion the system learned from message traffic: a change to a charter fi
 - **Columns:** `id`, `node`, `field`, `edge_kind`, `kind`, `phrase`, `evidence`, `status`, `severity`, `created_at`, `ready_at`, `decided_at`, `origin`, `history_id`, `raw_phrase`, `learned_seen`
 - **Rows on 2026-11-22:** 50
 - **Written by:** `gateway/learned.go`, `gateway/learned_apply.go`, `gateway/learned_owner.go`, `gateway/store_graph.go`
-- **Read by:** `gateway/asks.go`, `gateway/chief.go`, `gateway/learned.go`, `gateway/learned_apply.go`, `gateway/learned_owner.go`, `gateway/store_inbox.go`
+- **Read by:** `gateway/chief.go`, `gateway/learned.go`, `gateway/learned_apply.go`, `gateway/learned_owner.go`
 - **Shown in:** TUI, TUI, Graph, CTO op `learned_list`, CTO op `learned_answer`, CTO op `learned_view`
 - **Kept:** Forever (status changes, rows stay).
 
@@ -382,7 +337,7 @@ One lasting text kept by the gateway: an owner standing order or rule, an owner 
 - **Columns:** `id`, `text`, `saved_at`, `source`, `tags`, `pinned`, `updated_at`, `kind`, `area`, `ref`, `action`, `category`, `scope`, `scope_ref`, `name`, `description`, `used_at`, `uses`, `voided_at`, `void_reason`
 - **Rows on 2026-11-22:** 226
 - **Written by:** `gateway/chief.go:AskSortHistory`, `gateway/notes.go:findNotes`, `gateway/notes.go:writeNote`, `gateway/notes_copy.go:UncopyNotes`, `gateway/notes_copy.go:copyAgentNotesQ`, `gateway/owner_answers.go:upsertAnswerJudgment`, `gateway/standing.go:RemoveStandingOrder`, `gateway/standing.go:SaveStandingOrder`, `gateway/standing.go:addJudgment`, `gateway/store.go:messagesThreadTriggersSQL`
-- **Read by:** `gateway/brief.go:briefFacts`, `gateway/chief.go:AskSortHistory`, `gateway/desk_rules.go:ruleApplies`, `gateway/node_scopes.go:seedNodeScopesTx`, `gateway/notes.go:visibleNotes`, `gateway/notes.go:writeNote`, `gateway/notes_copy.go:copyAgentNotesQ`, `gateway/owner_answers.go:upsertAnswerJudgment`, `gateway/standing.go:FindJudgments`, `gateway/standing.go:MarksStored`, `gateway/standing.go:RemoveStandingOrder`, `gateway/standing.go:SearchStandingOrders`, `gateway/standing.go:StandingNotes`, `gateway/standing.go:StandingOrders`, `gateway/standing.go:UpdateStandingOrder`, `gateway/store.go:messagesThreadTriggersSQL`
+- **Read by:** `gateway/brief.go:briefFacts`, `gateway/chief.go:AskSortHistory`, `gateway/node_scopes.go:seedNodeScopesTx`, `gateway/notes.go:visibleNotes`, `gateway/notes.go:writeNote`, `gateway/notes_copy.go:copyAgentNotesQ`, `gateway/owner_answers.go:upsertAnswerJudgment`, `gateway/standing.go:FindJudgments`, `gateway/standing.go:MarksStored`, `gateway/standing.go:RemoveStandingOrder`, `gateway/standing.go:SearchStandingOrders`, `gateway/standing.go:StandingNotes`, `gateway/standing.go:StandingOrders`, `gateway/standing.go:UpdateStandingOrder`, `gateway/store.go:messagesThreadTriggersSQL`
 - **Shown in:** TUI: Settings, tool: agent_note_write, tool: agent_notes_find, tool: agent_owner_judgment_record, tool: agent_owner_judgments_find, CTO: cto_standing_orders
 - **Kept:** until the owner or the note writer removes it
 - **Note:** Area corrected from desk to learning. Audit text updated: also holds named notes (scope agent, project, owner) and judgments. Notes copies are undone by UncopyNotes.
@@ -530,7 +485,7 @@ One row per worker run: which machine, harness and model, how it ended, how long
 - **Columns:** `id`, `node_id`, `session_id`, `harness`, `model`, `outcome`, `started_at`, `ended_at`, `run_seconds`, `continue_count`, `fix_count`, `caller`, `difficulty`, `counters_known`, `touches`, `difficulty_used`, `auto_continue_count`, `task_id`, `midrun_count`, `caller_session_id`, `caller_agent_id`, `files_changed`, `lines_changed`, `worker_complete`, `early_quit`, `struggle_failed`, `struggle_repeats`, `struggle_retries`, `struggle_exploration`, `struggle_env`, `struggle_top`, `struggle_trace`, `struggle_capped`, `cause`, `usage_in`, `usage_out`, `usage_reasoning`, `usage_cache_read`, `usage_cache_write`, `cost_usd`, `run_generation`, `proof_unavailable`, `offered_at`, `rate_asked`
 - **Rows on 2026-11-22:** 2637
 - **Written by:** `gateway/ratings.go`, `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/track.go`, `gateway/worker_cause.go`
-- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/intake_feeds.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/quota_burn.go`, `gateway/ratings.go`, `gateway/runs_snapshot.go`, `and others`
+- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/quota_burn.go`, `gateway/ratings.go`, `gateway/runs_snapshot.go`, `and others`
 - **Shown in:** TUI, Quotas (Workers log), tool `agent_workers_find`
 - **Kept:** Forever by default; the gateway flag keep-worker-runs can prune runs older than a set time.
 
@@ -555,7 +510,7 @@ One row per change (a branch of work) that a worker or session has submitted for
 - **Columns:** `seq`, `id`, `project`, `machine`, `branch`, `target_branch`, `base_commit`, `head_commit`, `uncommitted`, `revision`, `origin`, `caller`, `title`, `difficulty`, `state`, `merged_commit`, `created_at`, `updated_at`, `risk`, `sensitive_path`, `done`
 - **Rows on 2026-11-22:** 1203
 - **Written by:** `gateway/delivery_changes.go:writeChange`, `gateway/session_replace.go:ReplaceSession`
-- **Read by:** `gateway/asks.go:DeskLog`, `gateway/asks.go:reconcileChangeAsks`, `gateway/brief_check.go:openChangeBriefs`, `gateway/caller_agent.go:sessionActsForCaller`, `gateway/caller_agent.go:unownedCallerTasks`, `gateway/caller_agent.go:wakeCallerAgent`, `gateway/delivery_approval.go:answerDeliveryApproval`, `gateway/delivery_changes.go:ListChanges`, `gateway/delivery_changes.go:changeView`, `gateway/delivery_changes.go:queryChange`, `gateway/delivery_reconcile.go:repairExternalDone`, `gateway/delivery_tasks.go:backfillDeliveryTasks`, `gateway/delivery_tasks.go:checkStuckStepTasks`, `gateway/delivery_tasks.go:dispatchStepTasks`, `gateway/delivery_tasks.go:holds`, `gateway/delivery_tasks.go:retireObsoleteStepTasks`, `gateway/delivery_tasks.go:retireStepMessages`, `gateway/delivery_tasks.go:retireUnlinkedStepMessages`, `gateway/delivery_tasks.go:stepMessageCurrent`, `gateway/delivery_tasks.go:stepTaskDeliverable`, `gateway/delivery_tasks.go:storeStepTaskMessagesInternal`, `gateway/delivery_tasks.go:wakeOfflineStepOwners`, `gateway/desk_rules.go:askRepoTeam`, `gateway/follow_ups.go:eventHappened`, `gateway/follow_ups.go:recordSortFollowUp`, `gateway/graph_lifecycle.go:lifecycleReferences`, `gateway/member_loop.go:memberWorkerLines`, `gateway/merger.go:mergerLifecycleMigration`, `gateway/merger.go:resetConfiguredMergerTasks`, `gateway/merger.go:resetStoppedMergerTasks`, `gateway/nudge_batch.go:dueNudgeSessions`, `gateway/owed_replies.go:initOwedRepliesLiveSince`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/session_replace.go:ReplaceSession`, `gateway/session_replace.go:moveStepNotices`, `gateway/session_stall.go:announcedDone`, `gateway/store.go:messagesThreadTriggersSQL`, `gateway/store_graph.go:SetDeliveryOwner`, `gateway/store_inbox.go:askArea`, `gateway/store_inbox.go:inboxRead`, `gateway/worker_hints.go:RecentWorkerChanges`
+- **Read by:** `gateway/brief_check.go:openChangeBriefs`, `gateway/caller_agent.go:sessionActsForCaller`, `gateway/caller_agent.go:unownedCallerTasks`, `gateway/caller_agent.go:wakeCallerAgent`, `gateway/delivery_approval.go:answerDeliveryApproval`, `gateway/delivery_changes.go:ListChanges`, `gateway/delivery_changes.go:changeView`, `gateway/delivery_changes.go:queryChange`, `gateway/delivery_reconcile.go:repairExternalDone`, `gateway/delivery_tasks.go:backfillDeliveryTasks`, `gateway/delivery_tasks.go:checkStuckStepTasks`, `gateway/delivery_tasks.go:dispatchStepTasks`, `gateway/delivery_tasks.go:holds`, `gateway/delivery_tasks.go:retireObsoleteStepTasks`, `gateway/delivery_tasks.go:retireStepMessages`, `gateway/delivery_tasks.go:retireUnlinkedStepMessages`, `gateway/delivery_tasks.go:stepMessageCurrent`, `gateway/delivery_tasks.go:stepTaskDeliverable`, `gateway/delivery_tasks.go:storeStepTaskMessagesInternal`, `gateway/delivery_tasks.go:wakeOfflineStepOwners`, `gateway/graph_lifecycle.go:lifecycleReferences`, `gateway/member_loop.go:memberWorkerLines`, `gateway/merger.go:mergerLifecycleMigration`, `gateway/merger.go:resetConfiguredMergerTasks`, `gateway/merger.go:resetStoppedMergerTasks`, `gateway/nudge_batch.go:dueNudgeSessions`, `gateway/owed_replies.go:initOwedRepliesLiveSince`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/session_replace.go:ReplaceSession`, `gateway/session_replace.go:moveStepNotices`, `gateway/session_stall.go:announcedDone`, `gateway/store.go:messagesThreadTriggersSQL`, `gateway/store_graph.go:SetDeliveryOwner`, `gateway/worker_hints.go:RecentWorkerChanges`
 - **Shown in:** TUI (Delivery and Change panels), tool: agent_changes_find, tool: agent_change_submit
 - **Kept:** for ever
 
@@ -566,7 +521,7 @@ One row per report on a delivery step (accept, review, test, merge, release or v
 - **Columns:** `seq`, `change_id`, `revision`, `step`, `for_step`, `after_merge`, `result`, `commit_hash`, `fields`, `by_session`, `reported_by`, `by_model`, `by_model_family`, `note`, `at`
 - **Rows on 2026-11-22:** 6539
 - **Written by:** `gateway/delivery_changes.go:insertEvidence`
-- **Read by:** `gateway/delivery_changes.go:changeEvidence`, `gateway/delivery_changes.go:reopenOwnReport`, `gateway/delivery_tasks.go:checkNodeTask`, `gateway/delivery_waiting.go:(package level)`, `gateway/follow_ups.go:eventHappened`, `gateway/member_loop.go:memberWorkerLines`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/scores_weekly.go:ScoresWeeklyAt`
+- **Read by:** `gateway/delivery_changes.go:changeEvidence`, `gateway/delivery_changes.go:reopenOwnReport`, `gateway/delivery_tasks.go:checkNodeTask`, `gateway/delivery_waiting.go:(package level)`, `gateway/member_loop.go:memberWorkerLines`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/scores_weekly.go:ScoresWeeklyAt`
 - **Shown in:** TUI (Evidence panel), tool: agent_step_report, tool: agent_changes_find
 - **Kept:** for ever, the database refuses to update or delete these rows
 - **Note:** Append-only: triggers abort UPDATE and DELETE.

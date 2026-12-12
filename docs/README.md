@@ -68,7 +68,7 @@ These files record how the project was planned and built. They are kept for cont
 - [0168](decisions/0168-every-tui-error-is-logged.md): every TUI error logged.
 - [0167](decisions/0167-enter-takes-over-a-stale-herdr-attach.md): Enter takes over a stale herdr attach.
 - [0166](decisions/0166-delegated-authority-table.md): the owner delegates authority by scope; one never list, one scope table, a `tool_decide` method that answers allow or no decision, and a Claude hook and charter text built from it.
-- [0165](decisions/0165-cto-owner-words-are-approval.md): what the owner asks the CTO for is already approved; the CTO quotes his words in `owner_words`, the daemon checks them against what he typed, and the change runs at once with no Desk item.
+- [0165](decisions/0165-cto-owner-words-are-approval.md): what the owner asks the CTO for is already approved; the CTO quotes his words in `owner_words`, the daemon checks them against what he typed, and the change runs at once, with nothing sent to you.
 - [0164](decisions/0164-merge-queue-is-the-single-test-gate.md): the merge queue's CI is the single test gate; the daemon hand-back check is removed, workers run changed tests plus a small contract set, worktrees start from origin's default branch, and the tested train tip records its own post-merge test.
 - [0163](decisions/0163-split-decisions-are-defects.md): proposed: find and fix decisions made in two places, with instructions to leads, workers and reviewers and one investigation a week per project; no register, no CI check.
 - [0162](decisions/0162-one-model-choice-path.md): one path chooses every model: rankers, modifiers and a gate with locked and optional checks; a policy table per caller; only the gate can grant a launch.
@@ -104,7 +104,7 @@ These files record how the project was planned and built. They are kept for cont
 - [0018](decisions/0018-admit-workers-by-machine-load.md): workers start by recent CPU and memory load, with a queue and a choice of machine by headroom.
 - [0019](decisions/0019-opencode-worker-logins.md): OpenCode workers get a private data folder and a copy of all the owner's OpenCode logins; the OAuth sign-out risk and when to revisit.
 - [0006](decisions/0006-phone-app.md): phone app, planned: same data and actions as the TUI, through one shared operator interface.
-- [0122](decisions/0122-web-console.md): the web console replaces the phone app: Desk and Sessions first, read and answer only. The design mockup is [design/web-console-mockup.html](design/web-console-mockup.html).
-- [0141](decisions/0141-picker-override-needs-a-human.md): an agent cannot override the worker picker without a human: the owner's words or his confirmation on the Desk.
+- [0122](decisions/0122-web-console.md): the web console replaces the phone app: Sessions first, read and answer only. The design mockup is [design/web-console-mockup.html](design/web-console-mockup.html).
+- [0141](decisions/0141-picker-override-needs-a-human.md): an agent cannot override the worker picker without a human: the owner's words, quoted in the start as `owner_words`.
 - [0166](decisions/0166-delegated-authority-table.md): the owner delegates authority by scope; one never list, one scope table, a `tool_decide` method that answers allow or no decision, and a Claude hook and charter text built from it.
 - [archive/step2-design.md](archive/step2-design.md): protocol and message design for the gateway, daemon and Claude and Pi adapters. Still a good description of the wire protocol.

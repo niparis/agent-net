@@ -386,12 +386,10 @@ decisions [0103](decisions/0103-agent-net-records-late-defects.md) and
 ## What agents may not do
 
 - **Choose the model.** An agent cannot set harness, provider, model, effort,
-  `not_family` or machine on a worker start, unless one of two things holds. The
-  first is owner words: a quote that appears in what you typed in that session
-  in the last three hours. The second is a reason. A reason holds the start
-  until the Desk answers it. The chief of staff answers first, the CTO may
-  answer too, and with no chief the owner answers. The answers are `confirm`,
-  `picker` or `dismiss`. Without a match or a reason, the start is refused.
+  `not_family` or machine on a worker start unless the owner's words back it: a
+  quote (`owner_words`) that appears in what he typed in any session in the last
+  three hours. Without a match the start is refused with one line that tells the
+  agent to ask the chief of staff. Nothing is held and no ask is filed.
 - **Exception.** A caller whose role node holds admin scope over the project
   has the choice delegated (decision 0166). Its start goes ahead without owner
   words.

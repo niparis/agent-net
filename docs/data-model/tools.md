@@ -16,24 +16,8 @@ Most tools first resolve the caller, its repo and the effective settings and org
 REQUIRED: set your current task (one short line) and expertise; fill expertise once. Read AGENTS.md. Call it at the start of every session and whenever your task changes.
 
 - **Reads:** `agents`, `messages`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `model_failures`, `node_scopes`, `nodes`, `graph_outcomes`, `repos`, `worker_starts` (plus the common reads)
-- **Writes:** `agent_loops`, `ask_sorts`, `gateway_state`, `delivery_step_tasks`, `desk_log`, `events`, `inbox_items`, `member_blocked_notices`, `messages`, `setting_values`, `permission_proposals`, `sessions`
+- **Writes:** `agent_loops`, `gateway_state`, `delivery_step_tasks`, `events`, `member_blocked_notices`, `messages`, `setting_values`, `permission_proposals`, `sessions`
 - **Gateway operations:** `profile.announce`, `session.upsert`
-
-### `agent_ask_intake`
-
-Chief of staff only: list sessions whose last turn may wait for the owner, read that turn with the preceding input (labelled owner, peer, agent_net or unknown) and secrets masked, or import it as one
-
-- **Reads:** `agents`, `ask_sorts`, `model_failures`, `node_scopes`, `nodes`, `sessions` (plus the common reads)
-- **Writes:** `inbox_items`, `messages`, `setting_values`
-- **Gateway operations:** `ask.intake`
-
-### `agent_ask_sort`
-
-Chief of staff: sort waiting asks (close, merge, send, owner), withdraw an ask the asker took back or a newer ask replaces, undo its own newest sort, list asks and sort counts, or read an ask with det
-
-- **Reads:** `agents`, `charter_drafts`, `messages`, `deliveries`, `delivery_changes`, `delivery_retries`, `inbox_items`, `delivery_step_tasks`, `learned_suggestions`, `model_failures`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `standing_orders`, `worker_starts` (plus the common reads)
-- **Writes:** `desk_log`, `ask_sorts`, `delivery_step_tasks`, `events`, `follow_ups`, `inbox_items`, `messages`, `setting_values`, `permission_proposals`, `sessions`
-- **Gateway operations:** `ask.sort`
 
 ### `agent_bar_edit`
 
@@ -48,14 +32,14 @@ Add, edit or remove the project rules that workers and reviewers check diffs aga
 Submit work done outside a worker as a change, so agent-net moves it through the project's delivery steps. A worker's complete hand-back submits its change by itself. A new head commit on the same cha
 
 - **Reads:** `agents`, `delivery_evidence`, `delivery_step_tasks`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `repos`, `gateway_state`, `worker_ratings`, `worker_starts`, `worker_runs` (plus the common reads)
-- **Writes:** `ask_sorts`, `charter_drafts`, `delivery_changes`, `delivery_revisions`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `messages`, `setting_values`, `sessions`, `worker_defects`
+- **Writes:** `charter_drafts`, `delivery_changes`, `delivery_revisions`, `delivery_step_tasks`, `messages`, `setting_values`, `sessions`, `worker_defects`
 - **Gateway operations:** `change.get`, `change.submit`, `policy.get`, `query.projects`
 
 ### `agent_changes_find`
 
 Find delivery changes: their revision, the step each is in, who owns it and the evidence so far. Give change to read one change in full with its revisions and evidence.
 
-- **Reads:** `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `inbox_items`, `sessions`, `repos` (plus the common reads)
+- **Reads:** `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `sessions`, `repos` (plus the common reads)
 - **Writes:** none found
 - **Gateway operations:** `change.get`, `change.list`
 
@@ -64,7 +48,7 @@ Find delivery changes: their revision, the step each is in, who owns it and the 
 Propose one charter value drafted from AGENTS.md, only when agent-net asked you to. The owner accepts or rejects it; nothing changes before that.
 
 - **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `worker_starts` (plus the common reads)
-- **Writes:** `ask_sorts`, `charter_drafts`, `messages`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `inbox_items`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`
+- **Writes:** `charter_drafts`, `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`
 - **Gateway operations:** `charter.draft`
 
 ### `agent_file_send`
@@ -72,7 +56,7 @@ Propose one charter value drafted from AGENTS.md, only when agent-net asked you 
 Send files from this session to one peer with a note. Paths must be absolute and within the session project, worktree or /tmp. Workers send files with agent_handback.
 
 - **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_defects`, `worker_ratings` (plus the common reads)
-- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `transfers`, `worker_starts`
+- **Writes:** `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `transfers`, `worker_starts`
 - **Gateway operations:** `lead.resolve`, `msg.send`, `xfer.begin`, `xfer.part`, `xfer.finish`, `xfer.status`
 
 ### `agent_friction_mark`
@@ -96,7 +80,7 @@ Read the graph: nodes with charters and rules, and their edges. Give node for on
 Workers only: end your task with your report and status. This is how the caller gets your result.
 
 - **Reads:** `agents`, `deliveries`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_changes`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `desk_log`, `events`, `follow_ups`, `friction`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `worker_defects`, `worker_runs`, `worker_starts`
+- **Writes:** `messages`, `delivery_changes`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `events`, `friction`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `worker_defects`, `worker_runs`, `worker_starts`
 - **Gateway operations:** `msg.send`, `change.submit`, `change.list`, `change.get`, `friction.report`, `worker.cost`, `rate.offer`, `delivery.needs_push`, `query.projects`, `query.agent`
 
 ### `agent_learn`
@@ -134,7 +118,7 @@ List machines with online state and versions. Use agent_machine_get for one mach
 
 List the shared MCP servers, their health and tools, and whether you may use them. Read-only.
 
-- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `inbox_items`, `mcp_servers`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
+- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `mcp_servers`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
 - **Writes:** `events`, `setting_values`
 - **Gateway operations:** `mcp.list`, `worker.profile.list`
 
@@ -150,40 +134,32 @@ Test that a shared MCP server answers. Does not change it.
 
 Read one message's full body, delivery state and outcome. Long bodies come in chunks: follow next_body_cursor until it is absent. Attachments are in files: pass file to read one as text, then follow n
 
-- **Reads:** `agents`, `apps`, `charter_drafts`, `messages`, `deliveries`, `delivery_retries`, `gateway_state`, `learned_suggestions`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `inbox_items`, `worker_ratings`, `worker_starts`, `worker_runs` (plus the common reads)
-- **Writes:** `desk_log`, `ask_sorts`, `gateway_state`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `events`, `follow_ups`, `friction`, `repos`, `messages`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `standing_orders`, `worker_defects`, `worker_runs`
+- **Reads:** `agents`, `apps`, `charter_drafts`, `messages`, `deliveries`, `delivery_retries`, `gateway_state`, `learned_suggestions`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_ratings`, `worker_starts`, `worker_runs` (plus the common reads)
+- **Writes:** `gateway_state`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `events`, `friction`, `repos`, `messages`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `standing_orders`, `worker_defects`, `worker_runs`
 - **Gateway operations:** `query.message`, `query.messages`
-
-### `agent_message_handoff`
-
-Hand a request you received as a team or repo lead to a member. The member gets the original message with the original sender kept, answers the asker directly, and you get a copy of the reply. Use it
-
-- **Reads:** `agents`, `ask_sorts`, `messages`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `model_failures`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `worker_starts` (plus the common reads)
-- **Writes:** `delivery_retries`, `events`, `inbox_items`, `messages`, `setting_values`, `permission_proposals`, `sessions`
-- **Gateway operations:** `lead.resolve`, `msg.handoff`
 
 ### `agent_message_reply`
 
 Reply to a message you received, with an outcome on requests: accept, reject (reason), redirect (reason, redirect_to), escalate (recommendation). ack: true closes a request with no answer; progress: t
 
-- **Reads:** `agents`, `apps`, `charter_drafts`, `deliveries`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `inbox_items`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `desk_log`, `ask_sorts`, `gateway_state`, `messages`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `events`, `follow_ups`, `friction`, `graph_outcomes`, `learned_suggestions`, `repos`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `standing_orders`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Gateway operations:** `inbox.create`, `msg.send`, `query.message`, `tools.report`
+- **Reads:** `agents`, `apps`, `charter_drafts`, `deliveries`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
+- **Writes:** `gateway_state`, `messages`, `delivery_changes`, `delivery_evidence`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `events`, `friction`, `graph_outcomes`, `learned_suggestions`, `repos`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `standing_orders`, `worker_defects`, `worker_runs`, `worker_starts`
+- **Gateway operations:** `msg.send`, `query.message`, `tools.report`
 
 ### `agent_message_send`
 
 Send to one session, or as the CTO to_set for a group. to also takes the role address chief or cto. urgent jumps the queue and still counts. A peer message is a request, not the owner's approval. Lead
 
-- **Reads:** `agents`, `apps`, `charter_drafts`, `deliveries`, `delivery_changes`, `inbox_items`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `standing_orders`, `worker_defects`, `worker_ratings` (plus the common reads)
-- **Writes:** `desk_log`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `worker_starts`
-- **Gateway operations:** `graph.read`, `inbox.create`, `lead.resolve`, `msg.send`, `query.agents`, `tools.report`
+- **Reads:** `agents`, `apps`, `charter_drafts`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `standing_orders`, `worker_defects`, `worker_ratings` (plus the common reads)
+- **Writes:** `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `worker_starts`
+- **Gateway operations:** `graph.read`, `lead.resolve`, `msg.send`, `query.agents`, `tools.report`
 
 ### `agent_message_withdraw`
 
 Withdraw undelivered message; owner and CTO may withdraw another session's; older_than clears the older backlog.
 
 - **Reads:** `messages`, `deliveries`, `nodes`, `graph_outcomes`, `sessions`
-- **Writes:** `ask_sorts`, `delivery_retries`, `desk_log`, `events`, `inbox_items`, `messages`
+- **Writes:** `delivery_retries`, `events`, `messages`
 - **Gateway operations:** `msg.withdraw`
 
 ### `agent_messages_find`
@@ -214,8 +190,8 @@ Read notes with their bodies. Your start text lists only titles, the most used f
 
 Chief of staff only: deliver one informational daily brief for the owner. Give body (at most 15 lines) and the owner-local date as YYYY-MM-DD; the same date replaces it. Call with no body for th
 
-- **Reads:** `agents`, `ask_sorts`, `inbox_items`, `gateway_state`, `model_failures`, `node_scopes`, `nodes`, `sessions`, `standing_orders`, `worker_starts` (plus the common reads)
-- **Writes:** `inbox_items`, `messages`, `setting_values`, `sessions`
+- **Reads:** `agents`, `gateway_state`, `model_failures`, `node_scopes`, `nodes`, `sessions`, `standing_orders`, `worker_starts` (plus the common reads)
+- **Writes:** `messages`, `setting_values`, `sessions`
 - **Gateway operations:** `brief.put`, `brief.status`
 
 ### `agent_owner_judgment_record`
@@ -223,14 +199,14 @@ Chief of staff only: deliver one informational daily brief for the owner. Give b
 Chief of staff and CTO only: record, in the same turn, a decision the owner made in your chat. area and action make it a standing rule.
 
 - **Reads:** `setting_values`, `sessions`
-- **Writes:** `desk_log`, `standing_orders`
+- **Writes:** `standing_orders`
 - **Gateway operations:** `judgment.record`
 
 ### `agent_owner_judgments_find`
 
 Search the owner's past decisions, standing orders, rules, answers and corrections. Ranked for a query, else newest first. marks: true returns only the owner's marks with their asks; offset pages. Agent
 
-- **Reads:** `ask_sorts`, `inbox_items`, `sessions`, `standing_orders`, `standing_orders_fts`
+- **Reads:** `sessions`, `standing_orders`, `standing_orders_fts`
 - **Writes:** none found
 - **Gateway operations:** `judgment.find`
 
@@ -238,15 +214,15 @@ Search the owner's past decisions, standing orders, rules, answers and correctio
 
 Propose Claude Code permission rules or folder trust for the owner to approve.
 
-- **Reads:** `agents`, `ask_sorts`, `node_scopes`, `nodes`, `sessions`, `projects`, `repos`
-- **Writes:** `desk_log`, `inbox_items`, `messages`, `setting_values`, `permission_proposals`
+- **Reads:** `agents`, `node_scopes`, `nodes`, `sessions`, `projects`, `repos`
+- **Writes:** `messages`, `setting_values`, `permission_proposals`
 - **Gateway operations:** `permission.propose`
 
 ### `agent_project_add`
 
 Register project folders on this machine, or scan a folder for repositories (use dry_run first). Only when the owner asked.
 
-- **Reads:** `agents`, `inbox_items`, `messages`, `model_failures`, `nodes`, `setting_values`, `repos` (plus the common reads)
+- **Reads:** `agents`, `messages`, `model_failures`, `nodes`, `setting_values`, `repos` (plus the common reads)
 - **Writes:** `events`, `graph_edges`, `projects`
 - **Gateway operations:** `cto.proposal.validate`, `project.add`, `project.change`, `project.remove`
 
@@ -278,7 +254,7 @@ Find registered projects and the machines and folders that hold them. Use agent_
 
 Read one session's profile: folder, branch, charter, rules, delegation, worker facts. Use agent_sessions_find when the ID or name is unknown.
 
-- **Reads:** `agents`, `inbox_items`, `messages`, `model_failures`, `node_scopes`, `nodes`, `sessions` (plus the common reads)
+- **Reads:** `agents`, `messages`, `model_failures`, `node_scopes`, `nodes`, `sessions` (plus the common reads)
 - **Writes:** none found
 - **Gateway operations:** `query.session_get`
 
@@ -311,14 +287,14 @@ Claim a ready node-owned delivery step before starting it. The first eligible se
 Report a delivery step you own: pass, fail with findings, needs_owner, or close without merge (the caller may close at any step, with a note). Name the exact commit you checked. Send reports for sever
 
 - **Reads:** `agents`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `repos`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `ask_sorts`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `desk_log`, `friction`, `repos`, `messages`, `setting_values`, `worker_defects`, `worker_runs`
+- **Writes:** `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `friction`, `repos`, `messages`, `setting_values`, `worker_defects`, `worker_runs`
 - **Gateway operations:** `change.get`, `query.agent`, `query.projects`, `step.report`
 
 ### `agent_worker_profile_add`
 
 
 
-- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `inbox_items`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
+- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
 - **Writes:** `events`, `setting_values`
 - **Gateway operations:** `worker.profile.add`
 
@@ -326,7 +302,7 @@ Report a delivery step you own: pass, fail with findings, needs_owner, or close 
 
 
 
-- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `inbox_items`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
+- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
 - **Writes:** `events`, `setting_values`
 - **Gateway operations:** `worker.profile.remove`
 
@@ -334,7 +310,7 @@ Report a delivery step you own: pass, fail with findings, needs_owner, or close 
 
 List worker profiles: harness, model, effort and the machines that can run them. Read before choosing a worker model.
 
-- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `inbox_items`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
+- **Reads:** `charter_values`, `delivery_changes`, `delivery_evidence`, `graph_edges`, `messages`, `model_failures`, `model_prices`, `nodes`, `sessions`, `repos`, `setting_values`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`, `worker_runs`
 - **Writes:** `events`, `setting_values`
 - **Gateway operations:** `worker.profile.add`, `worker.profile.list`, `worker.profile.remove`
 
@@ -351,14 +327,14 @@ Rate a worker 1 to 5, or report a defect found later with severity 1 to 4. brief
 Start or continue a worker with a structured brief. Only if the owner or work mode asks. problem and done required; evidence, hypothesis, scope optional; task: extra notes. Refused only for a file a r
 
 - **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `ask_sorts`, `charter_drafts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Writes:** `charter_drafts`, `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `cto.proposal.validate`, `lead.resolve`, `msg.send`, `policy.get`, `session.remove`, `tools.report`, `worker.override_ask`, `worker.precheck`, `worker.start`
 
 ### `agent_worker_stop`
 
 Stop a worker you started, or cancel a queued start. Its worktree is kept.
 
-- **Reads:** `inbox_items`, `messages`, `model_failures`, `nodes` (plus the common reads)
+- **Reads:** `messages`, `model_failures`, `nodes` (plus the common reads)
 - **Writes:** `events`, `sessions`, `worker_starts`
 - **Gateway operations:** `worker.stop`
 
@@ -366,7 +342,7 @@ Stop a worker you started, or cancel a queued start. Its worktree is kept.
 
 Find workers with their caller, model, difficulty, state and run time. detail full adds the start time, the struggle counts and the recorded cause of the latest run's failure or rework. Defaults to ru
 
-- **Reads:** `agents`, `inbox_items`, `messages`, `model_failures`, `node_scopes`, `nodes`, `sessions` (plus the common reads)
+- **Reads:** `agents`, `messages`, `model_failures`, `node_scopes`, `nodes`, `sessions` (plus the common reads)
 - **Writes:** none found
 - **Gateway operations:** `query.agents`, `query.agent`
 
@@ -374,11 +350,11 @@ Find workers with their caller, model, difficulty, state and run time. detail fu
 
 ### `answer`
 
-Apply the owner's answer to a held request, an inbox item or a contested outcome (let stand or overrule).
+Apply the owner's answer to a held request or a contested outcome (let stand or overrule).
 
-- **Reads:** `agents`, `deliveries`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `apps`, `sessions`, `project_bar_rules`, `repos`, `projects`, `inbox_items`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Writes:** `agent_loops`, `apps`, `ask_sorts`, `gateway_state`, `charter_drafts`, `messages`, `charter_values`, `delivery_changes`, `delivery_evidence`, `delivery_retries`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `events`, `follow_ups`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `repos`, `sessions`, `setting_history`, `standing_orders`, `agents`, `teams`
-- **Gateway operations:** `held.answer`, `inbox.answer`, `outcome.resolve`
+- **Reads:** `agents`, `deliveries`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `apps`, `sessions`, `project_bar_rules`, `repos`, `projects`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
+- **Writes:** `agent_loops`, `apps`, `gateway_state`, `charter_drafts`, `messages`, `charter_values`, `delivery_changes`, `delivery_evidence`, `delivery_retries`, `delivery_step_tasks`, `events`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `repos`, `sessions`, `setting_history`, `standing_orders`, `agents`, `teams`
+- **Gateway operations:** `held.answer`, `outcome.resolve`
 
 ### `cto_dialog_answer`
 
@@ -387,14 +363,6 @@ Apply the owner's answer to a held request, an inbox item or a contested outcome
 - **Reads:** none found
 - **Writes:** none found
 - **Gateway operations:** `cto.proposal.validate`
-
-### `cto_intake_find`
-
-Open system-health alerts of the CTO intake queue, newest first. Read it at the start of each owner conversation.
-
-- **Reads:** `inbox_items`
-- **Writes:** none found
-- **Gateway operations:** `cto.intake`
 
 ### `cto_new`
 
@@ -415,7 +383,7 @@ Start a new CTO conversation. The timeline and proposals stay.
 
 Deactivate a typed agent identity; owner approval, or at once with his words in owner_words.
 
-- **Reads:** `delivery_changes`, `delivery_step_tasks`, `inbox_items`, `messages`, `model_failures`, `nodes`, `repos`, `worker_starts` (plus the common reads)
+- **Reads:** `delivery_changes`, `delivery_step_tasks`, `messages`, `model_failures`, `nodes`, `repos`, `worker_starts` (plus the common reads)
 - **Writes:** `agents`, `graph_history`, `repos`
 - **Gateway operations:** `agent.tombstone`
 
@@ -440,7 +408,7 @@ Rename an active app.
 Revoke an app and its credentials; cannot be undone.
 
 - **Reads:** `sessions`
-- **Writes:** `app_tokens`, `apps`, `ask_sorts`, `desk_log`, `inbox_items`, `oauth_pending`, `setting_values`
+- **Writes:** `app_tokens`, `apps`, `oauth_pending`, `setting_values`
 - **Gateway operations:** `apps.revoke`
 
 ### `cto_op:app_ungrant`
@@ -464,7 +432,7 @@ Read apps pending through the owner operation.
 Run the owner operation apps.public.restore.
 
 - **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Writes:** `agents`, `app_tokens`, `apps`, `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `apps.public.restore`, `apps.public.status`
 
 ### `cto_op:apps.public.url`
@@ -472,7 +440,7 @@ Run the owner operation apps.public.restore.
 Run the owner operation apps.public.url.
 
 - **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Writes:** `agents`, `app_tokens`, `apps`, `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `apps.public.restore`, `apps.public.status`, `apps.public.url`
 
 ### `cto_op:apps.refuse`
@@ -480,7 +448,7 @@ Run the owner operation apps.public.url.
 Run the owner operation apps.refuse.
 
 - **Reads:** `sessions`
-- **Writes:** `app_tokens`, `apps`, `ask_sorts`, `desk_log`, `inbox_items`, `oauth_pending`, `setting_values`
+- **Writes:** `app_tokens`, `apps`, `oauth_pending`, `setting_values`
 - **Gateway operations:** `apps.refuse`
 
 ### `cto_op:apps_list`
@@ -490,38 +458,6 @@ List connected apps and their IDs.
 - **Reads:** `apps`, `sessions`
 - **Writes:** none found
 - **Gateway operations:** `apps.list`
-
-### `cto_op:ask_history`
-
-Read ask history through the owner operation.
-
-- **Reads:** `ask_sorts`
-- **Writes:** none found
-- **Gateway operations:** `ask.history`
-
-### `cto_op:ask_mark`
-
-Run the owner operation ask_mark.
-
-- **Reads:** `inbox_items`
-- **Writes:** `desk_log`, `standing_orders`
-- **Gateway operations:** `ask.mark`
-
-### `cto_op:ask_undo`
-
-Run the owner operation ask_undo.
-
-- **Reads:** none found
-- **Writes:** `ask_sorts`, `desk_log`, `inbox_items`
-- **Gateway operations:** `ask.undo`
-
-### `cto_op:asks_list`
-
-Read asks list through the owner operation.
-
-- **Reads:** `delivery_changes`, `inbox_items`, `sessions` (plus the common reads)
-- **Writes:** none found
-- **Gateway operations:** `asks.list`
 
 ### `cto_op:bar_edit`
 
@@ -535,7 +471,7 @@ Add, edit or remove the short rules that workers and reviewers check a project's
 
 Read changes owner find through the owner operation.
 
-- **Reads:** `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `inbox_items`, `sessions`, `repos` (plus the common reads)
+- **Reads:** `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `sessions`, `repos` (plus the common reads)
 - **Writes:** none found
 - **Gateway operations:** `change.get`, `change.list`
 
@@ -544,7 +480,7 @@ Read changes owner find through the owner operation.
 Run the owner operation changes_owner_report.
 
 - **Reads:** `agents`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `repos`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `ask_sorts`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `desk_log`, `friction`, `repos`, `messages`, `setting_values`, `worker_defects`, `worker_runs`
+- **Writes:** `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `friction`, `repos`, `messages`, `setting_values`, `worker_defects`, `worker_runs`
 - **Gateway operations:** `change.get`, `step.report`
 
 ### `cto_op:charter_history`
@@ -559,7 +495,7 @@ Read charter history through the owner operation.
 
 Read chief get through the owner operation.
 
-- **Reads:** `ask_sorts`, `charter_values`, `graph_edges`, `inbox_items`, `sessions`, `repos`, `setting_values`, `agents`, `teams`, `worker_assessments`, `worker_runs`
+- **Reads:** `charter_values`, `graph_edges`, `sessions`, `repos`, `setting_values`, `agents`, `teams`, `worker_assessments`, `worker_runs`
 - **Writes:** `setting_values`
 - **Gateway operations:** `chief.get`
 
@@ -567,8 +503,8 @@ Read chief get through the owner operation.
 
 Run the owner operation chief_set.
 
-- **Reads:** `agent_loops`, `agents`, `ask_sorts`, `charter_values`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `project_bar_rules`, `projects`, `repos`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`
-- **Writes:** `delivery_step_tasks`, `inbox_items`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `sessions`, `setting_history`
+- **Reads:** `agent_loops`, `agents`, `charter_values`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `project_bar_rules`, `projects`, `repos`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`
+- **Writes:** `delivery_step_tasks`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `sessions`, `setting_history`
 - **Gateway operations:** `chief.set`
 
 ### `cto_op:conversation_messages`
@@ -591,7 +527,7 @@ Read conversations through the owner operation.
 
 Read counts through the owner operation.
 
-- **Reads:** `apps`, `inbox_items`, `messages`, `nodes`, `sessions`
+- **Reads:** `apps`, `messages`, `nodes`, `sessions`
 - **Writes:** none found
 - **Gateway operations:** `query.counts`
 
@@ -599,7 +535,7 @@ Read counts through the owner operation.
 
 Run the owner operation cto_enter.
 
-- **Reads:** `inbox_items`, `messages`, `model_failures`, `nodes` (plus the common reads)
+- **Reads:** `messages`, `model_failures`, `nodes` (plus the common reads)
 - **Writes:** none found
 - **Gateway operations:** `owner.ui.request`
 
@@ -607,9 +543,9 @@ Run the owner operation cto_enter.
 
 Read cto events through the owner operation.
 
-- **Reads:** `agent_loops`, `agents`, `charter_drafts`, `charter_values`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `standing_orders`, `inbox_items`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Writes:** `desk_log`, `ask_sorts`, `gateway_state`, `messages`, `delivery_retries`, `delivery_step_tasks`, `inbox_items`, `events`, `follow_ups`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`, `setting_history`
-- **Gateway operations:** `inbox.create`, `settings.snapshot`, `settings.write`
+- **Reads:** `agent_loops`, `agents`, `charter_drafts`, `charter_values`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `standing_orders`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
+- **Writes:** `gateway_state`, `messages`, `delivery_retries`, `delivery_step_tasks`, `events`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`, `setting_history`
+- **Gateway operations:** `settings.snapshot`, `settings.write`
 
 ### `cto_op:cto_graph_history`
 
@@ -624,7 +560,7 @@ Read cto graph history through the owner operation.
 Run the owner operation cto_send.
 
 - **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `repos`, `quota_blocks`, `worker_defects`, `worker_ratings` (plus the common reads)
-- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `worker_starts`
+- **Writes:** `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `worker_starts`
 - **Gateway operations:** `cto.session.register`, `msg.send`, `tools.report`
 
 ### `cto_op:delivery_owner_set`
@@ -632,16 +568,8 @@ Run the owner operation cto_send.
 Run the owner operation delivery_owner_set.
 
 - **Reads:** `agent_loops`, `agents`, `messages`, `charter_values`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_retries`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `setting_values`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Writes:** `ask_sorts`, `gateway_state`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `events`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `permission_proposals`, `sessions`
+- **Writes:** `gateway_state`, `delivery_step_tasks`, `events`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `permission_proposals`, `sessions`
 - **Gateway operations:** `delivery.owner.set`
-
-### `cto_op:desk_log`
-
-Read desk log through the owner operation.
-
-- **Reads:** `desk_log`
-- **Writes:** none found
-- **Gateway operations:** `desk.log`
 
 ### `cto_op:difficulty_get`
 
@@ -755,14 +683,6 @@ Run the owner operation hidden_set.
 - **Writes:** `events`, `setting_values`
 - **Gateway operations:** `hidden.set`
 
-### `cto_op:inbox_list`
-
-Read inbox list through the owner operation.
-
-- **Reads:** `delivery_changes`, `inbox_items`, `nodes`, `sessions` (plus the common reads)
-- **Writes:** none found
-- **Gateway operations:** `inbox.list`
-
 ### `cto_op:info`
 
 Read info through the owner operation.
@@ -799,7 +719,7 @@ Read inventory scan through the owner operation.
 Decide a learned suggestion (suggestion_id, action accept or reject), or a charter draft with suggestion_id as minus its draft number. Read drafts with cto_proposals_find kind draft. Accept on a draft writes the value and returns the stored row with history_id; undo it with graph_change action undo on that id. Reject writes nothing.
 
 - **Reads:** `agent_loops`, `agents`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `setting_values`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Writes:** `ask_sorts`, `charter_drafts`, `messages`, `charter_values`, `delivery_retries`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `events`, `follow_ups`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `repos`, `sessions`, `agents`, `teams`
+- **Writes:** `charter_drafts`, `messages`, `charter_values`, `delivery_retries`, `delivery_step_tasks`, `events`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `repos`, `sessions`, `agents`, `teams`
 - **Gateway operations:** `learned.answer`
 
 ### `cto_op:learned_list`
@@ -807,7 +727,7 @@ Decide a learned suggestion (suggestion_id, action accept or reject), or a chart
 Read learned list through the owner operation.
 
 - **Reads:** `agent_loops`, `agents`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `setting_values`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Writes:** `ask_sorts`, `charter_drafts`, `messages`, `charter_values`, `delivery_retries`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `events`, `follow_ups`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `repos`, `sessions`, `agents`, `teams`
+- **Writes:** `charter_drafts`, `messages`, `charter_values`, `delivery_retries`, `delivery_step_tasks`, `events`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `repos`, `sessions`, `agents`, `teams`
 - **Gateway operations:** `learned.list`
 
 ### `cto_op:learned_view`
@@ -815,7 +735,7 @@ Read learned list through the owner operation.
 Read learned view through the owner operation.
 
 - **Reads:** `agent_loops`, `agents`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `setting_values`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Writes:** `ask_sorts`, `charter_drafts`, `messages`, `charter_values`, `delivery_retries`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `events`, `follow_ups`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `repos`, `sessions`, `agents`, `teams`
+- **Writes:** `charter_drafts`, `messages`, `charter_values`, `delivery_retries`, `delivery_step_tasks`, `events`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `repos`, `sessions`, `agents`, `teams`
 - **Gateway operations:** `learned.view`
 
 ### `cto_op:list`
@@ -823,14 +743,14 @@ Read learned view through the owner operation.
 Read list through the owner operation.
 
 - **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `standing_order_history`, `standing_orders_fts`, `worker_defects`, `worker_ratings` (plus the common reads)
-- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `standing_orders`, `worker_starts`
+- **Writes:** `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `standing_orders`, `worker_starts`
 - **Gateway operations:** `msg.send`, `query.agents`, `standing.list`, `tools.report`
 
 ### `cto_op:machine_remove`
 
 Remove a machine and revoke its token; owner approval, or at once with his words in owner_words.
 
-- **Reads:** `inbox_items`, `messages`, `model_failures` (plus the common reads)
+- **Reads:** `messages`, `model_failures` (plus the common reads)
 - **Writes:** `events`, `nodes`, `sessions`
 - **Gateway operations:** `machine.remove`
 
@@ -838,7 +758,7 @@ Remove a machine and revoke its token; owner approval, or at once with his words
 
 Rotate an online machine token; owner approval, or at once with his words in owner_words.
 
-- **Reads:** `inbox_items`, `messages`, `model_failures` (plus the common reads)
+- **Reads:** `messages`, `model_failures` (plus the common reads)
 - **Writes:** `events`, `nodes`, `sessions`
 - **Gateway operations:** `machine.rotate`
 
@@ -867,7 +787,7 @@ Run the owner operation mcp_coverage_undo.
 
 Read merger get through the owner operation.
 
-- **Reads:** `inbox_items`, `messages`, `model_failures`, `nodes`, `repos` (plus the common reads)
+- **Reads:** `messages`, `model_failures`, `nodes`, `repos` (plus the common reads)
 - **Writes:** none found
 - **Gateway operations:** `merger.get`
 
@@ -876,7 +796,7 @@ Read merger get through the owner operation.
 Run the owner operation merger_restore.
 
 - **Reads:** `messages`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_retries`, `delivery_revisions`, `model_failures`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `worker_starts` (plus the common reads)
-- **Writes:** `agents`, `ask_sorts`, `gateway_state`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `events`, `graph_edges`, `messages`, `setting_values`, `permission_proposals`, `repos`, `sessions`
+- **Writes:** `agents`, `gateway_state`, `delivery_step_tasks`, `events`, `graph_edges`, `messages`, `setting_values`, `permission_proposals`, `repos`, `sessions`
 - **Gateway operations:** `merger.restore`, `query.agent`
 
 ### `cto_op:merger_set`
@@ -884,15 +804,15 @@ Run the owner operation merger_restore.
 Run the owner operation merger_set.
 
 - **Reads:** `agent_loops`, `messages`, `charter_values`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_retries`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `project_bar_rules`, `projects`, `repos`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Writes:** `agents`, `ask_sorts`, `gateway_state`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `events`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `permission_proposals`, `sessions`, `repos`, `setting_history`
+- **Writes:** `agents`, `gateway_state`, `delivery_step_tasks`, `events`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `permission_proposals`, `sessions`, `repos`, `setting_history`
 - **Gateway operations:** `merger.set`, `query.agent`
 
 ### `cto_op:message_status`
 
 Read message status through the owner operation.
 
-- **Reads:** `agents`, `apps`, `charter_drafts`, `messages`, `deliveries`, `delivery_retries`, `gateway_state`, `learned_suggestions`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `inbox_items`, `worker_ratings`, `worker_starts`, `worker_runs` (plus the common reads)
-- **Writes:** `desk_log`, `ask_sorts`, `gateway_state`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `events`, `follow_ups`, `friction`, `repos`, `messages`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `standing_orders`, `worker_defects`, `worker_runs`
+- **Reads:** `agents`, `apps`, `charter_drafts`, `messages`, `deliveries`, `delivery_retries`, `gateway_state`, `learned_suggestions`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_ratings`, `worker_starts`, `worker_runs` (plus the common reads)
+- **Writes:** `gateway_state`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `events`, `friction`, `repos`, `messages`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `standing_orders`, `worker_defects`, `worker_runs`
 - **Gateway operations:** `query.message`, `func:relayMessageBody`
 
 ### `cto_op:node_remove`
@@ -956,7 +876,7 @@ Run the owner operation onboarding_set.
 Run the owner operation operator_undo.
 
 - **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Writes:** `agents`, `app_tokens`, `apps`, `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `apps.public.restore`
 
 ### `cto_op:outcome_inbox`
@@ -972,15 +892,15 @@ Read outcome inbox through the owner operation.
 When the owner tells you in this chat to grant a Claude Code permission rule or folder trust, apply it now with his words quoted in owner_words; do not propose it for later. Give rules and targets (registered repo names) as agent_permission_propose takes them, kind trust with machine and folders, or id alone to approve a pp_ proposal that waits. Returns the stored record: each target's status, the rules added and the file written. Undo with permission_undo.
 
 - **Reads:** `messages`, `model_failures`, `nodes`, `sessions` (plus the common reads)
-- **Writes:** `desk_log`, `inbox_items`, `permission_proposals`
+- **Writes:** `permission_proposals`
 - **Gateway operations:** `permission.owner_apply`
 
 ### `cto_op:permission_undo`
 
 Remove exactly the rules or trust one permission approval added, by its pp_ id.
 
-- **Reads:** `inbox_items`, `messages`, `model_failures`, `nodes` (plus the common reads)
-- **Writes:** `desk_log`, `permission_proposals`
+- **Reads:** `messages`, `model_failures`, `nodes` (plus the common reads)
+- **Writes:** `permission_proposals`
 - **Gateway operations:** `permission.undo`
 
 ### `cto_op:picker_get`
@@ -1003,7 +923,7 @@ Read playbook get through the owner operation.
 
 Stop processes on a machine: TERM then KILL; no undo.
 
-- **Reads:** `inbox_items`, `messages`, `model_failures`, `nodes` (plus the common reads)
+- **Reads:** `messages`, `model_failures`, `nodes` (plus the common reads)
 - **Writes:** `events`
 - **Gateway operations:** `session.stop_process`
 
@@ -1036,7 +956,7 @@ Read protected providers get through the owner operation.
 Turn internet access off for connected apps.
 
 - **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Writes:** `agents`, `app_tokens`, `apps`, `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `apps.public.off`
 
 ### `cto_op:public_on`
@@ -1044,7 +964,7 @@ Turn internet access off for connected apps.
 Turn internet access on for connected apps.
 
 - **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Writes:** `agents`, `app_tokens`, `apps`, `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `apps.public.on`
 
 ### `cto_op:public_status`
@@ -1052,7 +972,7 @@ Turn internet access on for connected apps.
 Read internet access for connected apps.
 
 - **Reads:** `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `mcp_servers`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Writes:** `agents`, `app_tokens`, `apps`, `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `apps.public.status`
 
 ### `cto_op:quality_get`
@@ -1075,7 +995,7 @@ Run the owner operation quality_set.
 
 Deactivate a typed repo identity; owner approval, or at once with his words in owner_words.
 
-- **Reads:** `delivery_changes`, `delivery_step_tasks`, `inbox_items`, `messages`, `model_failures`, `nodes`, `repos`, `worker_starts` (plus the common reads)
+- **Reads:** `delivery_changes`, `delivery_step_tasks`, `messages`, `model_failures`, `nodes`, `repos`, `worker_starts` (plus the common reads)
 - **Writes:** `agents`, `graph_history`, `repos`
 - **Gateway operations:** `repo.archive`
 
@@ -1107,23 +1027,23 @@ Read session agent list through the owner operation.
 
 Move a lasting agent session to another agent node (session_id, agent). Notes belong to the agent node, so the moved session stops seeing the old agent's notes. Set copy_notes true to copy the old agent's agent-scope notes to the new agent first: it keeps the new agent's own notes of the same name and leaves the old agent's notes in place. Undo moves the session back and removes only the notes the call copied.
 
-- **Reads:** `ask_sorts`, `gateway_state`, `model_failures`, `node_scopes`, `nodes`, `sessions`, `repos` (plus the common reads)
-- **Writes:** `agents`, `inbox_items`, `messages`, `setting_values`, `sessions`, `standing_orders`
+- **Reads:** `gateway_state`, `model_failures`, `node_scopes`, `nodes`, `sessions`, `repos` (plus the common reads)
+- **Writes:** `agents`, `messages`, `setting_values`, `sessions`, `standing_orders`
 - **Gateway operations:** `query.agent`, `session.agent.set`
 
 ### `cto_op:session_enter`
 
 Run the owner operation session_enter.
 
-- **Reads:** `agents`, `delivery_changes`, `inbox_items`, `messages`, `model_failures`, `node_scopes`, `nodes`, `sessions` (plus the common reads)
-- **Writes:** `ask_sorts`, `desk_log`, `inbox_items`, `sessions`, `standing_orders`
+- **Reads:** `agents`, `delivery_changes`, `messages`, `model_failures`, `node_scopes`, `nodes`, `sessions` (plus the common reads)
+- **Writes:** `sessions`, `standing_orders`
 - **Gateway operations:** `owner.ui.request`, `query.agent`, `query.agents`, `query.session_enter`, `session.owner_use`, `session.remove`
 
 ### `cto_op:session_pin`
 
 Run the owner operation session_pin.
 
-- **Reads:** `inbox_items`, `messages`, `model_failures`, `nodes` (plus the common reads)
+- **Reads:** `messages`, `model_failures`, `nodes` (plus the common reads)
 - **Writes:** `sessions`
 - **Gateway operations:** `query.agent`, `session.pin`
 
@@ -1132,7 +1052,7 @@ Run the owner operation session_pin.
 Move an old session's work to the session that replaced it.
 
 - **Reads:** `model_failures`, `nodes` (plus the common reads)
-- **Writes:** `agents`, `delivery_changes`, `delivery_step_tasks`, `desk_log`, `inbox_items`, `messages`, `sessions`, `repos`, `worker_runs`, `worker_starts`
+- **Writes:** `agents`, `delivery_changes`, `delivery_step_tasks`, `messages`, `sessions`, `repos`, `worker_runs`, `worker_starts`
 - **Gateway operations:** `session.owner_replace`
 
 ### `cto_op:session_resume`
@@ -1140,23 +1060,23 @@ Move an old session's work to the session that replaced it.
 Run the owner operation session_resume.
 
 - **Reads:** `agent_loops`, `messages`, `charter_values`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_retries`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `project_bar_rules`, `repos`, `projects`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Writes:** `agents`, `ask_sorts`, `gateway_state`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `events`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `permission_proposals`, `sessions`, `repos`, `setting_history`, `standing_orders`
+- **Writes:** `agents`, `gateway_state`, `delivery_step_tasks`, `events`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `permission_proposals`, `sessions`, `repos`, `setting_history`, `standing_orders`
 - **Gateway operations:** `merger.set`, `query.agent`, `session.owner_use`, `session.resume`
 
 ### `cto_op:session_start_get`
 
 Read session start get through the owner operation.
 
-- **Reads:** `ask_sorts`, `model_failures`, `node_scopes`, `nodes`, `sessions`, `repos` (plus the common reads)
-- **Writes:** `events`, `inbox_items`, `messages`, `setting_values`, `permission_proposals`
+- **Reads:** `model_failures`, `node_scopes`, `nodes`, `sessions`, `repos` (plus the common reads)
+- **Writes:** `events`, `messages`, `setting_values`, `permission_proposals`
 - **Gateway operations:** `query.session_enter`, `session.get`
 
 ### `cto_op:session_stop`
 
 Run the owner operation session_stop.
 
-- **Reads:** `ask_sorts`, `model_failures`, `node_scopes`, `nodes`, `sessions`, `repos` (plus the common reads)
-- **Writes:** `events`, `inbox_items`, `messages`, `setting_values`, `permission_proposals`, `sessions`
+- **Reads:** `model_failures`, `node_scopes`, `nodes`, `sessions`, `repos` (plus the common reads)
+- **Writes:** `events`, `messages`, `setting_values`, `permission_proposals`, `sessions`
 - **Gateway operations:** `query.agent`, `session.remove`, `session.stop`
 
 ### `cto_op:session_text`
@@ -1171,16 +1091,16 @@ Read session text through the owner operation.
 
 Run the owner operation sessions_archive.
 
-- **Reads:** `ask_sorts`, `model_failures`, `node_scopes`, `nodes`, `sessions`, `repos` (plus the common reads)
-- **Writes:** `agents`, `inbox_items`, `messages`, `setting_values`, `sessions`
+- **Reads:** `model_failures`, `node_scopes`, `nodes`, `sessions`, `repos` (plus the common reads)
+- **Writes:** `agents`, `messages`, `setting_values`, `sessions`
 - **Gateway operations:** `sessions.archive`, `sessions.archived`
 
 ### `cto_op:sessions_archived`
 
 Read sessions archived through the owner operation.
 
-- **Reads:** `ask_sorts`, `model_failures`, `node_scopes`, `nodes`, `sessions`, `repos` (plus the common reads)
-- **Writes:** `agents`, `inbox_items`, `messages`, `setting_values`, `sessions`
+- **Reads:** `model_failures`, `node_scopes`, `nodes`, `sessions`, `repos` (plus the common reads)
+- **Writes:** `agents`, `messages`, `setting_values`, `sessions`
 - **Gateway operations:** `sessions.archive`, `sessions.archived`
 
 ### `cto_op:settings_owner_read`
@@ -1195,7 +1115,7 @@ Read settings owner read through the owner operation.
 
 Read sign in list through the owner operation.
 
-- **Reads:** `delivery_changes`, `inbox_items`, `sessions` (plus the common reads)
+- **Reads:** `delivery_changes`, `sessions` (plus the common reads)
 - **Writes:** none found
 - **Gateway operations:** `sign_in.list`
 
@@ -1203,8 +1123,8 @@ Read sign in list through the owner operation.
 
 Run the owner operation sign_in_raise.
 
-- **Reads:** `ask_sorts`, `node_scopes`, `nodes`, `sessions`, `repos`, `agents`
-- **Writes:** `inbox_items`, `messages`, `setting_values`
+- **Reads:** `node_scopes`, `nodes`, `sessions`, `repos`, `agents`
+- **Writes:** `messages`, `setting_values`
 - **Gateway operations:** `sign_in.raise`
 
 ### `cto_op:step_report`
@@ -1212,23 +1132,23 @@ Run the owner operation sign_in_raise.
 Report pass, fail or needs_owner for the accept or review step that a change's caller named you to report. Name the full head commit you checked. Refused when the caller did not name you for that step.
 
 - **Reads:** `agents`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `repos`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `ask_sorts`, `inbox_items`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `desk_log`, `friction`, `repos`, `messages`, `setting_values`, `worker_defects`, `worker_runs`
+- **Writes:** `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `friction`, `repos`, `messages`, `setting_values`, `worker_defects`, `worker_runs`
 - **Gateway operations:** `step.report`, `change.get`
 
 ### `cto_op:team_history`
 
 Read team history through the owner operation.
 
-- **Reads:** `agent_loops`, `agents`, `ask_sorts`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `setting_values`, `worker_assessments`, `worker_defects`, `worker_runs`
-- **Writes:** `charter_values`, `delivery_step_tasks`, `inbox_items`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `repos`, `agents`, `teams`
+- **Reads:** `agent_loops`, `agents`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `setting_values`, `worker_assessments`, `worker_defects`, `worker_runs`
+- **Writes:** `charter_values`, `delivery_step_tasks`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `repos`, `agents`, `teams`
 - **Gateway operations:** `team.history`
 
 ### `cto_op:team_write`
 
 Run the owner operation team_write.
 
-- **Reads:** `agent_loops`, `agents`, `ask_sorts`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `setting_values`, `worker_assessments`, `worker_defects`, `worker_runs`
-- **Writes:** `charter_values`, `delivery_step_tasks`, `inbox_items`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `repos`, `agents`, `teams`
+- **Reads:** `agent_loops`, `agents`, `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `setting_values`, `worker_assessments`, `worker_defects`, `worker_runs`
+- **Writes:** `charter_values`, `delivery_step_tasks`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `repos`, `agents`, `teams`
 - **Gateway operations:** `team.write`
 
 ### `cto_op:timezone_get`
@@ -1283,7 +1203,7 @@ Read worker floors get through the owner operation.
 
 Run the owner operation worker_floors_reset.
 
-- **Reads:** `inbox_items`, `messages`, `model_failures`, `nodes` (plus the common reads)
+- **Reads:** `messages`, `model_failures`, `nodes` (plus the common reads)
 - **Writes:** `events`, `setting_values`
 - **Gateway operations:** `owner.worker_floors.reset`
 
@@ -1345,7 +1265,7 @@ Read or save placement answers explicitly given by the owner.
 
 Find proposals, or all pending owner items, each with its answer call.
 
-- **Reads:** `agents`, `delivery_changes`, `inbox_items`, `messages`, `model_failures`, `nodes`, `permission_proposals`, `sessions` (plus the common reads)
+- **Reads:** `agents`, `delivery_changes`, `messages`, `model_failures`, `nodes`, `permission_proposals`, `sessions` (plus the common reads)
 - **Writes:** `charter_drafts`
 - **Gateway operations:** `asks.list`, `permission.get`, `charter.drafts`
 
@@ -1353,7 +1273,7 @@ Find proposals, or all pending owner items, each with its answer call.
 
 
 
-- **Reads:** `inbox_items`, `messages`, `model_failures`, `nodes` (plus the common reads)
+- **Reads:** `messages`, `model_failures`, `nodes` (plus the common reads)
 - **Writes:** `setting_values`, `sessions`
 - **Gateway operations:** `cto.session.register`
 
@@ -1369,9 +1289,9 @@ Find proposals, or all pending owner items, each with its answer call.
 
 List, save, update, remove, search or read history of standing orders.
 
-- **Reads:** `agent_loops`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `nodes`, `graph_outcomes`, `project_bar_rules`, `projects`, `standing_order_history`, `standing_orders_fts`, `inbox_items`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Writes:** `agents`, `desk_log`, `ask_sorts`, `gateway_state`, `charter_drafts`, `messages`, `charter_values`, `delivery_retries`, `delivery_step_tasks`, `inbox_items`, `events`, `follow_ups`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `node_scopes`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `repos`, `setting_history`, `standing_orders`, `teams`
-- **Gateway operations:** `standing.list`, `standing.save`, `standing.update`, `standing.remove`, `standing.search`, `standing.history`, `inbox.create`
+- **Reads:** `agent_loops`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `nodes`, `graph_outcomes`, `project_bar_rules`, `projects`, `standing_order_history`, `standing_orders_fts`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
+- **Writes:** `agents`, `gateway_state`, `charter_drafts`, `messages`, `charter_values`, `delivery_retries`, `delivery_step_tasks`, `events`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `node_scopes`, `setting_values`, `permission_proposals`, `playbook`, `sessions`, `repos`, `setting_history`, `standing_orders`, `teams`
+- **Gateway operations:** `standing.list`, `standing.save`, `standing.update`, `standing.remove`, `standing.search`, `standing.history`
 
 ### `cto_tool`
 
@@ -1392,14 +1312,14 @@ Show the owner a TUI tab with an item selected, or a short notice. Fails with no
 Change the graph or undo. Lifecycle removal (node_remove, agent_tombstone, repo_archive) is a rare op in cto_op and needs owner approval; other actions apply at once.
 
 - **Reads:** `agent_loops`, `messages`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_retries`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `nodes`, `graph_outcomes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Writes:** `agents`, `ask_sorts`, `gateway_state`, `charter_values`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `events`, `graph_edges`, `graph_history`, `messages`, `node_scopes`, `setting_values`, `permission_proposals`, `repos`, `sessions`, `setting_history`, `teams`
+- **Writes:** `agents`, `gateway_state`, `charter_values`, `delivery_step_tasks`, `events`, `graph_edges`, `graph_history`, `messages`, `node_scopes`, `setting_values`, `permission_proposals`, `repos`, `sessions`, `setting_history`, `teams`
 - **Gateway operations:** `charter.set`, `node.add`, `node.remove`, `edge.set`, `edge.remove`, `node.settings.set`, `graph.undo`, `repo.create`, `repo.archive`, `agent.create`, `agent.tombstone`, `lead.set`, `team.write`, `scope.set`, `scope.remove`
 
 ### `mcp_call`
 
 Call a tool on a shared MCP server at once. Credentials never appear in the call.
 
-- **Reads:** `inbox_items`, `mcp_servers`, `messages`, `model_failures`, `nodes`, `sessions` (plus the common reads)
+- **Reads:** `mcp_servers`, `messages`, `model_failures`, `nodes`, `sessions` (plus the common reads)
 - **Writes:** `events`
 - **Gateway operations:** `mcp.call`
 
@@ -1407,16 +1327,16 @@ Call a tool on a shared MCP server at once. Credentials never appear in the call
 
 Manage shared MCP servers and connected apps. apps_list lists IDs; app_grant/ungrant take id and grant; app_rename takes id and name; app_revoke invalidates credentials. public_status/on/off control i
 
-- **Reads:** `charter_drafts`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `inbox_items`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `agents`, `app_tokens`, `apps`, `desk_log`, `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `mcp_servers`, `oauth_attempts`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `standing_orders`, `worker_assessments`, `worker_defects`, `worker_starts`
-- **Gateway operations:** `mcp.add`, `mcp.remove`, `mcp.test`, `mcp.enable`, `apps.ask`, `inbox.create`, `apps.list`, `apps.grant`, `apps.ungrant`, `apps.rename`, `apps.revoke`, `apps.public.status`, `apps.public.on`, `apps.public.off`
+- **Reads:** `charter_drafts`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `setting_history`, `worker_defects`, `worker_ratings`, `worker_runs` (plus the common reads)
+- **Writes:** `agents`, `app_tokens`, `apps`, `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `mcp_servers`, `oauth_attempts`, `oauth_pending`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `repos`, `standing_orders`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Gateway operations:** `mcp.add`, `mcp.remove`, `mcp.test`, `mcp.enable`, `apps.ask`, `apps.list`, `apps.grant`, `apps.ungrant`, `apps.rename`, `apps.revoke`, `apps.public.status`, `apps.public.on`, `apps.public.off`
 
 ### `project_change`
 
 Add, remove, rename or create a project at once.
 
-- **Reads:** `agent_loops`, `agents`, `ask_sorts`, `charter_values`, `model_failures`, `node_scopes`, `nodes`, `sessions`, `project_bar_rules`, `repos`, `setting_values`, `teams`, `worker_assessments`, `worker_runs`
-- **Writes:** `events`, `graph_edges`, `inbox_items`, `messages`, `setting_values`, `permission_proposals`, `repos`, `projects`, `sessions`
+- **Reads:** `agent_loops`, `agents`, `charter_values`, `model_failures`, `node_scopes`, `nodes`, `sessions`, `project_bar_rules`, `repos`, `setting_values`, `teams`, `worker_assessments`, `worker_runs`
+- **Writes:** `events`, `graph_edges`, `messages`, `setting_values`, `permission_proposals`, `repos`, `projects`, `sessions`
 - **Gateway operations:** `project.add`, `project.remove`, `project.display.set`, `project.display.get`, `session.proposal_start`, `session.proposal_clone`, `session.repo.reserve`, `session.agent.reserve`, `query.projects`
 
 ### `projects_layout`
@@ -1427,28 +1347,20 @@ Read-only project layout of online machines: roots, groups, remotes and newest c
 - **Writes:** none found
 - **Gateway operations:** `query.projects_layout`
 
-### `proposal_ask`
-
-Open the approval dialog in the chat for an open proposal that is already waiting.
-
-- **Reads:** `inbox_items`, `messages`, `model_failures`, `nodes`, `permission_proposals` (plus the common reads)
-- **Writes:** none found
-- **Gateway operations:** `permission.get`
-
 ### `session_change`
 
 Change a session: rename, replace, trust, policy, start, stop, resume, restart, or merger start or stop.
 
 - **Reads:** `agent_loops`, `messages`, `charter_values`, `deliveries`, `delivery_evidence`, `delivery_retries`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `project_bar_rules`, `repos`, `projects`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`
-- **Writes:** `agents`, `ask_sorts`, `gateway_state`, `delivery_changes`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `events`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `permission_proposals`, `sessions`, `repos`, `setting_history`, `worker_runs`, `worker_starts`
+- **Writes:** `agents`, `gateway_state`, `delivery_changes`, `delivery_step_tasks`, `events`, `graph_edges`, `graph_history`, `messages`, `setting_values`, `permission_proposals`, `sessions`, `repos`, `setting_history`, `worker_runs`, `worker_starts`
 - **Gateway operations:** `session.rename`, `session.owner_replace`, `session.trust`, `session.mcp_servers`, `session.policy`, `session.start`, `session.proposal_start`, `session.proposal_clone`, `session.resume`, `session.stop`, `session.get`, `session.remove`, `merger.set`, `session.agent.reserve`, `session.agent.status`, `session.start.failed`, `session.repo.reserve`, `query.projects`, `query.agent`
 
 ### `sessions_archive`
 
 Archive offline sessions. Records can be restored by the owner.
 
-- **Reads:** `ask_sorts`, `model_failures`, `node_scopes`, `nodes`, `sessions`, `repos` (plus the common reads)
-- **Writes:** `agents`, `inbox_items`, `messages`, `setting_values`, `sessions`
+- **Reads:** `model_failures`, `node_scopes`, `nodes`, `sessions`, `repos` (plus the common reads)
+- **Writes:** `agents`, `messages`, `setting_values`, `sessions`
 - **Gateway operations:** `sessions.archive`, `sessions.archived`
 
 ### `settings_change`
@@ -1456,7 +1368,7 @@ Archive offline sessions. Records can be restored by the owner.
 Change settings values or undo a revision at once. Machine removal, token rotation, process stop and the owner operations are rare ops in cto_op.
 
 - **Reads:** `agent_loops`, `charter_values`, `deliveries`, `delivery_evidence`, `model_failures`, `model_prices`, `oauth_pending`, `graph_outcomes`, `sessions`, `project_bar_rules`, `repos`, `projects`, `gateway_state`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_ratings`
-- **Writes:** `agents`, `app_tokens`, `ask_sorts`, `gateway_state`, `charter_drafts`, `messages`, `delivery_changes`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `inbox_items`, `desk_log`, `nodes`, `events`, `follow_ups`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `node_scopes`, `setting_values`, `permission_proposals`, `playbook`, `repos`, `schema_version`, `sessions`, `setting_history`, `standing_orders`, `worker_runs`, `worker_starts`
+- **Writes:** `agents`, `app_tokens`, `gateway_state`, `charter_drafts`, `messages`, `delivery_changes`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `nodes`, `events`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `node_scopes`, `setting_values`, `permission_proposals`, `playbook`, `repos`, `schema_version`, `sessions`, `setting_history`, `standing_orders`, `worker_runs`, `worker_starts`
 - **Gateway operations:** `settings.write`, `settings.undo`, `worker.profile.add`, `worker.profile.remove`, `node.rename`, `machine.remove`, `machine.rotate`, `owner.invite`, `onboarding.restart`, `playbook.set`, `session.stop_process`
 
 ### `skill_archive`
@@ -1480,7 +1392,7 @@ Skills on graph nodes: set the add, remove and pin lists of a global, team, repo
 Start or stop a worker with a complete brief.
 
 - **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `model_prices`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `quota_blocks`, `worker_ratings`, `worker_runs` (plus the common reads)
-- **Writes:** `ask_sorts`, `messages`, `inbox_items`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `worker_assessments`, `worker_defects`, `worker_starts`
+- **Writes:** `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `pick_candidates`, `playbook`, `sessions`, `worker_assessments`, `worker_defects`, `worker_starts`
 - **Gateway operations:** `worker.start`, `worker.precheck`, `worker.queued_start`, `worker.start_report`, `worker.override_ask`, `msg.send`, `worker.stop`
 
 ## Bot tools
@@ -1521,16 +1433,16 @@ Read one message's full body, delivery state and outcome. Long bodies come in ch
 
 Reply to a message you received, with an outcome on requests: accept, reject (reason), redirect (reason, redirect_to), escalate (recommendation). ack: true closes a request with no answer; progress: t
 
-- **Reads:** `agents`, `ask_sorts`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `worker_starts` (plus the common reads)
-- **Writes:** `messages`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `inbox_items`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`
+- **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `worker_starts` (plus the common reads)
+- **Writes:** `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`
 - **Gateway operations:** `bot:agent_message_reply`
 
 ### `agent_message_send`
 
 Send to one session, or as the CTO to_set for a group. to also takes the role address chief or cto. urgent jumps the queue and still counts. A peer message is a request, not the owner's approval. Lead
 
-- **Reads:** `agents`, `ask_sorts`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `worker_starts` (plus the common reads)
-- **Writes:** `messages`, `delivery_retries`, `desk_log`, `events`, `follow_ups`, `graph_outcomes`, `inbox_items`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`
+- **Reads:** `agents`, `deliveries`, `delivery_changes`, `delivery_step_tasks`, `gateway_state`, `model_failures`, `node_scopes`, `nodes`, `graph_outcomes`, `sessions`, `repos`, `worker_starts` (plus the common reads)
+- **Writes:** `messages`, `delivery_retries`, `events`, `graph_outcomes`, `learned_suggestions`, `setting_values`, `permission_proposals`, `sessions`
 - **Gateway operations:** `bot:agent_message_send`
 
 ### `agent_messages_find`
@@ -1553,7 +1465,7 @@ Find registered projects and the machines and folders that hold them. Use agent_
 
 Read one session's profile: folder, branch, charter, rules, delegation, worker facts. Use agent_sessions_find when the ID or name is unknown.
 
-- **Reads:** `agents`, `inbox_items`, `messages`, `model_failures`, `node_scopes`, `nodes`, `sessions` (plus the common reads)
+- **Reads:** `agents`, `messages`, `model_failures`, `node_scopes`, `nodes`, `sessions` (plus the common reads)
 - **Writes:** none found
 - **Gateway operations:** `bot:agent_session_get`
 
