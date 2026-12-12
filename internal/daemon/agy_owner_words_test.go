@@ -97,6 +97,32 @@ func (r *agyOwnerRig) typedHook(t *testing.T, event, input string) map[string]an
 	return out
 }
 
+// workerMain makes conversation "main" a worker conversation, as a started agy
+// worker is, and runs a discovery pass while the worker holds it. The worker
+// owns its session, as registerWorkerSession makes it, so discovery keeps the
+// session while it refuses to register the conversation itself.
+func (r *agyOwnerRig) workerMain(t *testing.T) {
+	t.Helper()
+	r.n.d.wmu.Lock()
+	r.n.d.workers["w_test"] = &worker{id: "w_test", harness: "agy", nativeID: "main"}
+	r.n.d.wmu.Unlock()
+	r.n.d.mu.Lock()
+	if ls := r.n.d.sessions[key("agy", "main")]; ls != nil {
+		ls.owned = true
+	}
+	r.n.d.mu.Unlock()
+	r.adapter().refresh()
+}
+
+// endWorkerMain ends the worker conversation and runs a discovery pass with the
+// worker gone.
+func (r *agyOwnerRig) endWorkerMain() {
+	r.n.d.wmu.Lock()
+	delete(r.n.d.workers, "w_test")
+	r.n.d.wmu.Unlock()
+	r.adapter().refresh()
+}
+
 func (r *agyOwnerRig) counts() (kept, uses int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -201,9 +227,7 @@ func TestAgyAgentNetTextIsNeverOwnerWords(t *testing.T) {
 // A worker conversation is run by agent-net: nothing in it is the owner's.
 func TestAgyWorkerConversationRecordsNoOwnerWords(t *testing.T) {
 	r := startAgyOwnerRig(t)
-	r.n.d.wmu.Lock()
-	r.n.d.workers["w_test"] = &worker{id: "w_test", harness: "agy", nativeID: "main"}
-	r.n.d.wmu.Unlock()
+	r.workerMain(t)
 	r.typedHook(t, "PreInvocation", "the brief for the worker")
 	if r.n.d.ownerWordsMatch(r.sid, "the brief for the worker") {
 		t.Fatal("a worker's input counts as owner words")
@@ -269,9 +293,7 @@ func TestAgyOwnerWordsFoundFromAnotherNodeAndAfterAGatewayRestart(t *testing.T) 
 func TestAgyDroppedOwnerInputLogsAReasonOnce(t *testing.T) {
 	logs := &syncBuffer{}
 	r := startAgyOwnerRigCfg(t, logs)
-	r.n.d.wmu.Lock()
-	r.n.d.workers["w_test"] = &worker{id: "w_test", harness: "agy", nativeID: "main"}
-	r.n.d.wmu.Unlock()
+	r.workerMain(t)
 
 	const (
 		workerInput   = "the brief for the worker must not be logged 7c1f"
@@ -283,9 +305,7 @@ func TestAgyDroppedOwnerInputLogsAReasonOnce(t *testing.T) {
 		r.typedHook(t, "PreInvocation", input)
 	}
 	// Outside a worker, the same injected turn is dropped as not human.
-	r.n.d.wmu.Lock()
-	delete(r.n.d.workers, "w_test")
-	r.n.d.wmu.Unlock()
+	r.endWorkerMain()
 	r.typedHook(t, "PreInvocation", injectedInput)
 	r.typedHook(t, "PreInvocation", injectedInput)
 

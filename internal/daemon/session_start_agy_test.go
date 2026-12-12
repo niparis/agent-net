@@ -959,20 +959,39 @@ func newResumedAgyRig(t *testing.T, timeout time.Duration) *resumedAgyRig {
 	return &resumedAgyRig{n: n, log: log, repo: repo, native: native, id: id}
 }
 
-// runAgy starts a fake agy in dir whose command line names the conversation, as
-// the one agent-net typed into the pane.
+// runAgy starts a fake agy in dir whose own command line names the conversation,
+// as the one agent-net typed into the pane. The daemon reads the real process
+// table, so it sees the line without a package variable being replaced while its
+// goroutines run.
 func (rg *resumedAgyRig) runAgy(t *testing.T, dir string) int {
 	t.Helper()
-	pid := fakeInteractiveAgy(t, dir, nil).Process.Pid
-	realArgs := processArgs
-	processArgs = func(p int) []string {
-		if p == pid {
-			return []string{"agy", "--settings", "/x/settings.json", "--conversation", rg.native}
-		}
-		return realArgs(p)
+	// bash sets argv[0] to agy and keeps the rest of the line, then runs cat,
+	// which waits on the pipe until the test ends. The extra ":" stops bash from
+	// replacing itself with cat, which would drop the arguments.
+	cmd := exec.Command("bash", "-c", "exec -a agy /bin/bash -c 'cat; :' --settings /x/settings.json --conversation "+shellQuote(rg.native))
+	cmd.Dir = dir
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { processArgs = realArgs })
-	return pid
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = in.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	eventually(t, "the fake agy runs the conversation", func() bool {
+		args := osProcessArgs(cmd.Process.Pid)
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == "--conversation" && args[i+1] == rg.native {
+				return true
+			}
+		}
+		return false
+	})
+	return cmd.Process.Pid
 }
 
 // paneRuns makes the fake herdr list pid as the foreground process of every
@@ -1016,12 +1035,7 @@ func TestSessionResumeAgyRegistersWithoutAHook(t *testing.T) {
 // not list is still found by its command line.
 func TestSessionResumeAgyFindsAnAgyThatHerdrDoesNotList(t *testing.T) {
 	rg := newResumedAgyRig(t, scaled(8*time.Second))
-	r := rg.resume(t, func() {
-		pid := rg.runAgy(t, rg.repo)
-		oldList := processList
-		processList = func() []int { return []int{pid} }
-		t.Cleanup(func() { processList = oldList })
-	})
+	r := rg.resume(t, func() { rg.runAgy(t, rg.repo) })
 	if r.Status != "started" || r.SessionID != rg.id {
 		t.Fatalf("the resume did not register the session: %+v", r)
 	}
