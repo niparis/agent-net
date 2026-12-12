@@ -1324,7 +1324,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_owner_words_find",
-    "description": "Say whether the owner typed a quote of 8 to 300 characters in the last 3 hours, and where and when, never the text.",
+    "description": "Repo leads and the chief of staff only: say whether the owner typed a quote of 8 to 300 characters in the last 3 hours, and where and when, never the text.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1339,8 +1339,7 @@ export const TOOL_CATALOG = [
       "additionalProperties": false
     },
     "roles": [
-      "agent",
-      "worker"
+      "agent"
     ],
     "method": "owner_words_find",
     "daemon_fields": {}

@@ -10,22 +10,25 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// dispatchOwnerWords serves agent_owner_words_find. ok is false for other
-// methods.
-func (lc *localConn) dispatchOwnerWords(ctx context.Context, client, method string, raw json.RawMessage) (res any, ok bool, err error) {
-	if method != protocol.MethodOwnerWordsFind {
-		return nil, false, nil
+// mayFindOwnerWords lets only the CTO and a repo lead ask. The match is a
+// substring match, so any other caller could rebuild the owner's private
+// prompts by probing.
+func (d *Daemon) mayFindOwnerWords(ctx context.Context, caller string) error {
+	if caller == d.ctoReadConn().ls.sessionID {
+		return nil
 	}
-	var p protocol.OwnerWordsCheckArgs
-	if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &p) != nil {
-		return nil, true, errors.New("bad agent_owner_words_find params")
-	}
-	sid, _, err := lc.callerSession(client, method)
+	data, err := d.call(ctx, "query.session_get", protocol.SessionGetRequest{Session: caller, Caller: caller})
 	if err != nil {
-		return nil, true, err
+		return err
 	}
-	res, err = lc.d.ownerWordsCheck(ctx, sid, p.Quote)
-	return res, true, err
+	var got protocol.SessionGetResult
+	if err := json.Unmarshal(data, &got); err != nil {
+		return err
+	}
+	if !got.Session.RepoLead {
+		return errors.New("agent_owner_words_find is only for a repo lead and the chief of staff")
+	}
+	return nil
 }
 
 // ownerWordsCheck asks whether the owner typed the quote, for the caller's

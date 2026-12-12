@@ -377,7 +377,7 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `agent_notes_find` | agent, worker, cto | Read notes with their bodies. Your start text lists only titles, the most used first. Give text to search names, descriptions and bodies, scope to narrow, id, ids or name to find specific notes, stale to list notes nobody used for 30 days. | - |
 | `agent_owner_judgment_record` | agent, cto | Chief of staff and CTO only: record, in the same turn, a decision the owner made in your chat. area and action make it a standing rule. | - |
 | `agent_owner_judgments_find` | agent, worker, cto | Search the owner's past decisions, standing orders, rules, answers and corrections by text, id or ids. Ranked for a query, else newest first. marks: true returns only the owner's marks with their asks; offset pages. Agent notes show only with kind feedback, fact or reference (see agent_notes_find to read yours). | - |
-| `agent_owner_words_find` | agent, worker, cto | Say whether the owner typed a quote of 8 to 300 characters in the last 3 hours, and where and when, never the text. | - |
+| `agent_owner_words_find` | agent, cto | Repo leads and the chief of staff only: say whether the owner typed a quote of 8 to 300 characters in the last 3 hours, and where and when, never the text. | - |
 | `agent_project_add` | agent | Register project folders on this machine, or scan a folder for repositories (use dry_run first). Only when the owner asked. | - |
 | `agent_projects_find` | agent, worker, cto, bot | Find registered projects and the machines and folders that hold them. Use agent_sessions_find for their sessions. | - |
 | `agent_protected_providers_get` | cto | Read protected providers. Owner only. | - |

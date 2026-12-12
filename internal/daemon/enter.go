@@ -66,7 +66,7 @@ func (d *Daemon) enterPlan(ctx context.Context, q protocol.EnterRequest) (protoc
 // wrapRemoteEnter turns the other machine's local plan into the command this
 // terminal runs: ssh, or herdr's remote client, or a note with the command.
 // The other machine's words are shown here, so control codes are removed.
-func (d *Daemon) wrapRemoteEnter(host string, plan protocol.EnterPlan) (out protocol.EnterPlan) {
+func (d *Daemon) wrapRemoteEnter(host string, plan protocol.EnterPlan) protocol.EnterPlan {
 	plan.Note = cleanLine(plan.Note)
 	plan.Host, plan.Env = cleanLine(plan.Host), nil // a secret never crosses the gateway; ignore one
 	plan.HerdrPane = cleanLine(plan.HerdrPane)
@@ -74,8 +74,14 @@ func (d *Daemon) wrapRemoteEnter(host string, plan protocol.EnterPlan) (out prot
 	if !sshUserOK(plan.User) {
 		plan.User = ""
 	}
+	out := d.remoteEnterCommand(host, plan)
 	// Keep the user on every answer, so the start note says the same target.
-	defer func() { out.User = plan.User }()
+	out.User = plan.User
+	return out
+}
+
+// remoteEnterCommand picks the command for a plan that wrapRemoteEnter cleaned.
+func (d *Daemon) remoteEnterCommand(host string, plan protocol.EnterPlan) protocol.EnterPlan {
 	if !herdrSessionRe.MatchString(plan.HerdrSession) {
 		plan.HerdrSession = ""
 	}
