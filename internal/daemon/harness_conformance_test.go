@@ -1,0 +1,583 @@
+package daemon
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/testsock"
+)
+
+// One conformance suite for every harness adapter. Each behaviour the CTO
+// named is one test, and every harness is a subtest of it, so a failure names
+// the harness and the behaviour. A harness that has no such behaviour says so
+// with t.Skip and a one-line reason. A behaviour that fails today because the
+// code has a real gap is skipped as a known gap, so CI stays green and the
+// skips are the work list for step 1b.
+//
+// The suite starts real owner sessions through session_start, sends first
+// messages, resumes, wakes, ends harness processes, and asks the gateway what
+// it sees. It reuses the fakes in this package and touches only temp folders.
+
+const (
+	confFirstMessage = "Inspect this project and report."
+	confWakeMessage  = "Wake up and report."
+)
+
+// confHarness is one harness in the suite.
+type confHarness struct {
+	name  string
+	setup func(t *testing.T) *confFixture
+}
+
+// confFixture is one running daemon and gateway for one harness.
+type confFixture struct {
+	harness  string
+	g        *testGateway
+	n        *workerNode
+	claude   *claudeNode
+	sessions string
+	shared   *fakeShared
+	opencode *confOpenCode
+	repo     string
+	herdrLog string
+	bins     map[string]string
+}
+
+// confSession is one started or seeded session.
+type confSession struct {
+	id, native string
+	push       protocol.Message
+	client     *localClient
+	cmd        *exec.Cmd
+}
+
+func conformanceHarnesses() []confHarness {
+	return []confHarness{
+		{"claude", func(t *testing.T) *confFixture { return newConfFixture(t, "claude") }},
+		{"codex", func(t *testing.T) *confFixture { return newConfFixture(t, "codex") }},
+		{"opencode", func(t *testing.T) *confFixture { return newConfFixture(t, "opencode") }},
+		{"pi", func(t *testing.T) *confFixture { return newConfFixture(t, "pi") }},
+		{"agy", func(t *testing.T) *confFixture { return newConfFixture(t, "agy") }},
+	}
+}
+
+func newConfFixture(t *testing.T, harness string) *confFixture {
+	t.Helper()
+	f := &confFixture{harness: harness, g: startGateway(t, t.TempDir(), "")}
+	switch harness {
+	case "claude":
+		f.claude = startClaudeNode(t, f.g, shortSet)
+		f.n = f.claude.workerNode
+		f.sessions = f.claude.sessions
+		t.Setenv(envFakeClaudeTranscribe, "1")
+	case "codex":
+		f.shared = startFakeShared(t)
+		f.bins = fakeBin(t, "codex")
+		f.n = startWorkerNode(t, f.g, shortSet, func(c *Config) {
+			c.HarnessPaths = f.bins
+			c.CodexHome = f.shared.home
+			c.CodexInterval = 20 * time.Millisecond
+		})
+	case "opencode":
+		state := t.TempDir()
+		t.Setenv("XDG_STATE_HOME", state)
+		f.bins = fakeBin(t, "opencode")
+		f.n = startWorkerNode(t, f.g, shortSet, func(c *Config) { c.HarnessPaths = f.bins })
+		f.opencode = newConfOpenCode(t, f.n)
+		writeOwnerOpenCodeService(t, state, f.opencode.server.URL)
+	case "pi":
+		_, f.herdrLog = fakeOpenHerdr(t)
+		f.bins = fakeBin(t, "pi")
+		f.n = startWorkerNode(t, f.g, shortSet, func(c *Config) { c.HarnessPaths = f.bins })
+	case "agy":
+		_, f.herdrLog = fakeOpenHerdr(t)
+		f.bins = fakeBin(t, "agy")
+		f.n = startWorkerNode(t, f.g, shortSet, func(c *Config) {
+			c.HarnessPaths = f.bins
+			c.AgySummaries = fakeAgySummaries(t)
+		})
+	}
+	f.repo = newRepo(t, "shop")
+	f.n.register(t, f.repo)
+	if harness == "claude" {
+		trustClaudeFolder(t, f.repo)
+	}
+	return f
+}
+
+// confStart starts an owner session in the fixture's repo. first is its first
+// message, or empty. It waits until the gateway holds the session.
+func confStart(t *testing.T, f *confFixture, first string) confSession {
+	t.Helper()
+	req := protocol.SessionStartRequest{Project: f.repo, Harness: f.harness, FirstMessage: first, FirstMessageByOwner: first != ""}
+	var r protocol.StartedSession
+	mustJSON(t, f.n.cli.mustCall("session_start", req), &r)
+	if r.ID == "" {
+		t.Fatal("session_start answered with no start ID")
+	}
+	s := confSession{id: r.SessionID, native: r.NativeID}
+	switch f.harness {
+	case "claude":
+		t.Cleanup(func() { killFakeClaude(t, f.repo) })
+	case "pi":
+		s.client, s.id = helloPi(t, f.n.node, r.NativeID, f.repo, true)
+		if first != "" {
+			s.push = s.client.nextPush()
+		}
+	case "agy":
+		cmd := fakeInteractiveAgy(t, f.repo, []string{AgyStartEnv + "=" + r.ID})
+		s.cmd = cmd
+		agyHookFrom(t, f.n, cmd.Process.Pid, f.repo, "conv-conformance", "SessionStart", r.ID)
+	}
+	if r.Status != "started" || r.SessionID == "" {
+		r = waitConfStart(t, f, r.ID)
+	}
+	s.id, s.native = r.SessionID, r.NativeID
+	if s.id == "" {
+		t.Fatalf("%s start gave no session ID: %+v", f.harness, r)
+	}
+	if f.harness == "opencode" {
+		s.client = f.opencode.client()
+	}
+	confWaitOnline(t, f, s.id)
+	return s
+}
+
+// waitConfStart waits for the start to finish and returns its record.
+func waitConfStart(t *testing.T, f *confFixture, startID string) protocol.StartedSession {
+	t.Helper()
+	var r protocol.StartedSession
+	eventually(t, "the "+f.harness+" start finishes", func() bool {
+		mustJSON(t, f.n.cli.mustCall("session_start_get", protocol.SessionStartQuery{ID: startID}), &r)
+		if r.Status == "failed" {
+			t.Fatalf("%s start failed: %+v", f.harness, r)
+		}
+		return r.Status == "started" && r.SessionID != ""
+	})
+	return r
+}
+
+func confOnline(t *testing.T, f *confFixture, sessionID string) bool {
+	t.Helper()
+	a, ok, err := f.g.gw.Store().Agent(sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ok && a.Online
+}
+
+func confWaitOnline(t *testing.T, f *confFixture, sessionID string) {
+	t.Helper()
+	eventually(t, "the "+f.harness+" session is online", func() bool { return confOnline(t, f, sessionID) })
+}
+
+func confWaitOffline(t *testing.T, f *confFixture, sessionID string) {
+	t.Helper()
+	eventually(t, "the "+f.harness+" session is offline", func() bool { return !confOnline(t, f, sessionID) })
+}
+
+// confEndProcess ends the harness process without agent-net stopping it.
+func confEndProcess(t *testing.T, f *confFixture, s confSession) {
+	t.Helper()
+	switch f.harness {
+	case "claude":
+		killFakeClaude(t, f.repo)
+	case "codex":
+		// The app server belongs to Codex, not to agent-net. Its thread
+		// disappearing is the session ending without an agent-net stop.
+		f.shared.remove(s.native)
+	case "opencode", "pi":
+		if s.client == nil {
+			t.Fatal("the plugin connection is missing")
+		}
+		_ = s.client.c.Close()
+	case "agy":
+		if s.cmd == nil || s.cmd.Process == nil {
+			t.Fatal("the agy process is missing")
+		}
+		_ = s.cmd.Process.Kill()
+		_ = s.cmd.Wait()
+		f.n.d.adapters["agy"].(*agyAdapter).refresh()
+	}
+}
+
+// TestHarnessConformanceStart checks that every harness starts a lasting
+// owner session that the gateway shows online.
+func TestHarnessConformanceStart(t *testing.T) {
+	testsock.Skip(t)
+	for _, h := range conformanceHarnesses() {
+		h := h
+		t.Run(h.name, func(t *testing.T) {
+			f := h.setup(t)
+			s := confStart(t, f, "")
+			a, ok, err := f.g.gw.Store().Agent(s.id)
+			if err != nil || !ok {
+				t.Fatalf("the started session is not at the gateway: %v %v", ok, err)
+			}
+			if a.Worker != nil || a.Harness != h.name || a.NativeID != s.native {
+				t.Fatalf("the started session is not a lasting %s session: %+v", h.name, a)
+			}
+			if !a.Online {
+				t.Fatalf("the started session is offline: %+v", a)
+			}
+		})
+	}
+}
+
+// TestHarnessConformanceFirstMessage checks that the first message of a start
+// reaches the session at birth, in every harness.
+func TestHarnessConformanceFirstMessage(t *testing.T) {
+	testsock.Skip(t)
+	for _, h := range conformanceHarnesses() {
+		h := h
+		t.Run(h.name, func(t *testing.T) {
+			f := h.setup(t)
+			s := confStart(t, f, confFirstMessage)
+			switch h.name {
+			case "claude":
+				// Claude records a command line prompt as typed by a human. The
+				// fake writes the same user turn.
+				path := filepath.Join(filepath.Dir(f.sessions), "projects", ClaudeTranscriptDir(f.repo), s.native+".jsonl")
+				eventually(t, "the first message is in the Claude transcript", func() bool {
+					raw, err := os.ReadFile(path)
+					return err == nil && strings.Contains(string(raw), confFirstMessage)
+				})
+			case "codex":
+				eventually(t, "the first message is queued on the Codex thread", func() bool {
+					for _, q := range f.shared.queue() {
+						if q.Thread == s.native && strings.Contains(q.Text, confFirstMessage) {
+							return true
+						}
+					}
+					return false
+				})
+			case "opencode":
+				eventually(t, "the first message reaches the OpenCode session", func() bool {
+					return f.opencode.hasPrompt(confFirstMessage)
+				})
+			case "pi":
+				if s.push.Body != confFirstMessage {
+					t.Fatalf("the first message to the Pi session is %q, want %q", s.push.Body, confFirstMessage)
+				}
+			case "agy":
+				requireAgyPrompt(t, f.herdrLog, f.bins["agy"], confFirstMessage)
+			}
+		})
+	}
+}
+
+// TestHarnessConformanceResume checks that an offline lasting session comes
+// back on its own conversation, in every harness.
+func TestHarnessConformanceResume(t *testing.T) {
+	testsock.Skip(t)
+	for _, h := range conformanceHarnesses() {
+		h := h
+		t.Run(h.name, func(t *testing.T) {
+			f := h.setup(t)
+			s := confSeedOffline(t, f)
+			confResume(t, f, s)
+		})
+	}
+}
+
+// confSeedOffline puts an offline lasting session of the fixture's harness in
+// the gateway.
+func confSeedOffline(t *testing.T, f *confFixture) confSession {
+	t.Helper()
+	native := "conf-" + f.harness + "-resume"
+	if f.harness == "claude" {
+		native = "44444444-0000-4000-8000-000000000000"
+		seedClaudeSessionFile(t, f.sessions, fakeClaudeProcess(t), native, f.repo, "exited")
+	} else {
+		id, err := f.g.gw.Store().UpsertSession(f.n.d.NodeID(), protocol.SessionInfo{Harness: f.harness, NativeID: native, Cwd: f.repo, Name: "shop"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.g.gw.Store().SetSessionOffline(f.n.d.NodeID(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var id string
+	eventually(t, "the offline session is at the gateway", func() bool {
+		list, err := f.g.gw.Store().Agents(protocol.QueryAgents{Harness: f.harness})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range list {
+			if a.NativeID == native {
+				id = a.SessionID
+				return !a.Online
+			}
+		}
+		return false
+	})
+	return confSession{id: id, native: native}
+}
+
+// confResume resumes an offline session through session_resume and checks it
+// is online again on the same native conversation.
+func confResume(t *testing.T, f *confFixture, s confSession) {
+	t.Helper()
+	var r protocol.StartedSession
+	raw, err := f.n.cli.call("session_resume", map[string]string{"session_id": s.id})
+	if err != nil {
+		t.Fatalf("%s resume: %v", f.harness, err)
+	}
+	mustJSON(t, raw, &r)
+	switch f.harness {
+	case "claude":
+		t.Cleanup(func() { killFakeClaude(t, f.repo) })
+	case "opencode":
+		helloOpenCode(t, f.n.node, s.native, f.repo)
+	case "pi":
+		helloPi(t, f.n.node, s.native, f.repo, true)
+	case "agy":
+		cmd := fakeInteractiveAgy(t, f.repo, nil)
+		agyHookFrom(t, f.n, cmd.Process.Pid, f.repo, s.native, "SessionStart", "")
+	}
+	if r.Status != "started" || r.SessionID == "" {
+		r = waitConfStart(t, f, r.ID)
+	}
+	if r.NativeID != s.native || r.SessionID != s.id {
+		t.Fatalf("%s resumed %s/%s, want %s/%s", f.harness, r.SessionID, r.NativeID, s.id, s.native)
+	}
+	confWaitOnline(t, f, s.id)
+}
+
+// TestHarnessConformanceWake checks that a message wakes an offline lasting
+// session on the harnesses agent-net can wake.
+func TestHarnessConformanceWake(t *testing.T) {
+	testsock.Skip(t)
+	t.Run("claude", func(t *testing.T) {
+		r := newWakeRig(t, "done")
+		r.send(t, confWakeMessage)
+		eventually(t, "the Claude session takes the message", func() bool {
+			return len(r.c.adapter.deliveredTo(r.id)) == 1
+		})
+		confWaitOnline(t, &confFixture{harness: "claude", g: r.g}, r.id)
+	})
+	t.Run("codex", func(t *testing.T) {
+		g := startGateway(t, t.TempDir(), "")
+		f := startFakeShared(t)
+		n := codexNode(t, g, f)
+		sender, _ := helloPi(t, n, "np", "/work/pi", true)
+		id, _ := offlineOwnerSession(t, g, n, "codex", "conf-codex-wake", protocol.AutonomyWake)
+		sendResult(t, sender.mustCall("send", map[string]any{"to": id, "body": confWakeMessage}))
+		eventually(t, "the Codex thread is resumed", func() bool {
+			for _, q := range f.queue() {
+				if q.Thread == "conf-codex-wake" && strings.Contains(q.Text, confWakeMessage) {
+					return true
+				}
+			}
+			return false
+		})
+		eventually(t, "the Codex session is online", func() bool {
+			a, _, err := g.gw.Store().Agent(id)
+			return err == nil && a.Online
+		})
+	})
+	t.Run("opencode", func(t *testing.T) {
+		n, sender, id, _, _ := openCodeWakeRig(t, protocol.AutonomyWake)
+		sendResult(t, sender.mustCall("send", map[string]any{"to": id, "body": confWakeMessage}))
+		eventually(t, "the OpenCode session is online", func() bool {
+			a := n.agentOf(t, id)
+			return a != nil && a.Online
+		})
+	})
+	t.Run("pi", func(t *testing.T) {
+		t.Skip("not applicable: Pi cannot be woken (protocol.WakeHarness is false), so a message waits")
+	})
+	t.Run("agy", func(t *testing.T) {
+		t.Skip("not applicable: agy cannot be woken (protocol.WakeHarness is false), so a message waits")
+	})
+}
+
+// TestHarnessConformanceGone checks that a harness process that ends without
+// agent-net stopping it takes its session offline.
+func TestHarnessConformanceGone(t *testing.T) {
+	testsock.Skip(t)
+	for _, h := range conformanceHarnesses() {
+		h := h
+		t.Run(h.name, func(t *testing.T) {
+			f := h.setup(t)
+			s := confStart(t, f, "")
+			confEndProcess(t, f, s)
+			confWaitOffline(t, f, s.id)
+		})
+	}
+}
+
+// TestHarnessConformanceSubagent checks that a subagent conversation never
+// replaces its main session on the harnesses that report subagents.
+func TestHarnessConformanceSubagent(t *testing.T) {
+	testsock.Skip(t)
+	t.Run("codex", func(t *testing.T) {
+		g := startGateway(t, t.TempDir(), "")
+		f := startFakeShared(t)
+		f.set(fakeThread{ID: "conf-parent", Cwd: "/work/shop", Status: "idle", Source: "cli"})
+		n := codexNode(t, g, f)
+		cli := cliClient(t, n)
+		var mainID string
+		eventually(t, "the main thread is a session", func() bool {
+			a, ok := codexAgents(t, cli)["/work/shop"]
+			mainID = a.SessionID
+			return ok && mainID != ""
+		})
+		f.mu.Lock()
+		reads := f.reads
+		f.mu.Unlock()
+		f.set(fakeThread{ID: "conf-child", Cwd: "/work/shop", Status: "idle", Source: "cli", Parent: "conf-parent"})
+		eventually(t, "discovery runs after the subagent appears", func() bool {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.reads > reads
+		})
+		if got := n.d.SessionID("codex", "conf-child"); got != "" {
+			t.Fatalf("the Codex subagent registered as session %s", got)
+		}
+		a, _, err := g.gw.Store().Agent(mainID)
+		if err != nil || !a.Online {
+			t.Fatalf("the main Codex session is not online: %+v %v", a, err)
+		}
+	})
+	t.Run("agy", func(t *testing.T) {
+		r := startAgySubagentRig(t)
+		r.row(t, "conf-parent", "", 0)
+		r.hook(t, "conf-parent", "SessionStart")
+		r.a.refresh()
+		if !r.a.has("conf-parent", r.cmd.Process.Pid) {
+			t.Fatal("the main agy conversation was not registered")
+		}
+		r.row(t, "conf-child", "conf-parent", 1)
+		r.hook(t, "conf-child", "SessionStart")
+		r.pass()
+		r.pass()
+		if r.a.has("conf-child", r.cmd.Process.Pid) || r.registered("conf-child") {
+			t.Fatal("the agy subagent was registered as a main session")
+		}
+		if !r.a.has("conf-parent", r.cmd.Process.Pid) {
+			t.Fatal("the main agy conversation was replaced by its subagent")
+		}
+	})
+	t.Run("claude", func(t *testing.T) {
+		t.Skip("not applicable: Claude Code subagents are not agent-net sessions")
+	})
+	t.Run("opencode", func(t *testing.T) {
+		t.Skip("not applicable: the OpenCode plugin never registers a child session, so the daemon has no subagent to filter")
+	})
+	t.Run("pi", func(t *testing.T) {
+		t.Skip("not applicable: Pi has no subagent session that registers with agent-net")
+	})
+}
+
+// TestHarnessConformancePermanentRestart checks that a lasting session whose
+// process ends comes back while its lead is online. The owner's rule: "since
+// it is a permanent session, as long as its lead does not sleep it should
+// show".
+func TestHarnessConformancePermanentRestart(t *testing.T) {
+	t.Run("claude", func(t *testing.T) {
+		t.Skip("known gap: ch_3fc10361fc3972cd adds the gateway's resumeGone for a lost Claude session and is not merged")
+	})
+	t.Run("codex", func(t *testing.T) {
+		t.Skip("known gap: a Codex thread that ends is not reported Gone, so the gateway has no restart path")
+	})
+	t.Run("opencode", func(t *testing.T) {
+		t.Skip("known gap: an OpenCode session that ends is not reported Gone, so the gateway has no restart path")
+	})
+	t.Run("pi", func(t *testing.T) {
+		t.Skip("not applicable: Pi cannot be woken, so agent-net cannot restart it")
+	})
+	t.Run("agy", func(t *testing.T) {
+		t.Skip("not applicable: agy cannot be woken, so agent-net cannot restart it")
+	})
+}
+
+// confOpenCode is the owner's OpenCode service for one start: it creates a
+// session, lets the plugin register it under the given daemon, and records the
+// prompts it receives. It is the small part of OpenCode 2.3 that a start uses.
+type confOpenCode struct {
+	server *httptest.Server
+	n      *node
+
+	mu      sync.Mutex
+	next    int
+	prompts []string
+	plugin  *localClient
+}
+
+func newConfOpenCode(t *testing.T, n *workerNode) *confOpenCode {
+	t.Helper()
+	c := &confOpenCode{n: n.node}
+	c.server = httptest.NewServer(http.HandlerFunc(c.serve))
+	t.Cleanup(c.server.Close)
+	return c
+}
+
+func (c *confOpenCode) hasPrompt(text string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, p := range c.prompts {
+		if strings.Contains(p, text) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *confOpenCode) client() *localClient {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.plugin
+}
+
+func (c *confOpenCode) serve(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := r.BasicAuth(); !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	switch {
+	case r.URL.Path == "/openapi.json":
+		http.NotFound(w, r)
+	case r.URL.Path == "/api/location":
+		fmt.Fprint(w, `{"data":{}}`)
+	case r.URL.Path == "/api/session/active":
+		fmt.Fprint(w, `{"data":[]}`)
+	case r.Method == "POST" && r.URL.Path == "/api/session":
+		var body struct {
+			Location struct{ Directory string }
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		c.mu.Lock()
+		c.next++
+		native := fmt.Sprintf("ses_conf_%d", c.next)
+		c.mu.Unlock()
+		dir := body.Location.Directory
+		lc, _ := helloOpenCode(c.n.t, c.n, native, dir)
+		c.mu.Lock()
+		c.plugin = lc
+		c.mu.Unlock()
+		fmt.Fprintf(w, `{"data":{"id":%q,"location":{"directory":%q}}}`, native, dir)
+	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/prompt"):
+		var body struct{ Text string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		c.mu.Lock()
+		c.prompts = append(c.prompts, body.Text)
+		c.mu.Unlock()
+		fmt.Fprint(w, `{"data":{}}`)
+	case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/api/session/"):
+		native := strings.TrimPrefix(r.URL.Path, "/api/session/")
+		fmt.Fprintf(w, `{"data":{"id":%q}}`, native)
+	default:
+		http.NotFound(w, r)
+	}
+}
