@@ -96,6 +96,9 @@ func TestClaudeBackgroundSessionGoneLogsOnce(t *testing.T) {
 		t.Errorf("the loss line makes up an exit status the file does not name:\n%s", line)
 	}
 	eventually(t, "the session removal", func() bool { return len(removals.all()) == 1 })
+	if !removals.all()[0].Gone {
+		t.Error("the removal does not say the process is gone")
+	}
 	reason := removals.all()[0].Reason
 	for _, want := range []string{"process gone", "session file present", "job done", "background service running", "Claude Code 2.1.345"} {
 		if !strings.Contains(reason, want) {
@@ -192,6 +195,14 @@ func TestClaudeLostSessionKeepsItsOwnVersionAndExit(t *testing.T) {
 	eventually(t, "the session removal", func() bool { return len(removals.all()) == 1 })
 	if reason := removals.all()[0].Reason; !strings.Contains(reason, "Claude Code 2.1.345") {
 		t.Errorf("the removal reason names another version: %q", reason)
+	}
+
+	// A session can leave discovery while its process lives, as on /clear. It
+	// must not be resumed beside that process.
+	d.SetSessions("claude", nil)
+	eventually(t, "the second removal", func() bool { return len(removals.all()) == 2 })
+	if removals.all()[1].Gone {
+		t.Error("a session with a live process is reported gone")
 	}
 }
 

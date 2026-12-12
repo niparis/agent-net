@@ -222,6 +222,24 @@ func isLoopMessage(m protocol.Message) bool {
 	return m.From == "agent-net" && strings.HasPrefix(m.IdempotencyKey, "loop:")
 }
 
+// resumeGone wakes a lasting session whose process ended without agent-net
+// stopping it, while its lead is online: it should show as long as its lead
+// does. wakeSession leaves out workers and stood-down sessions.
+func (g *Gateway) resumeGone(ctx context.Context, node, session string) {
+	lead, err := sessionLeadQ(g.store.db, session)
+	if err != nil {
+		g.logLine("error", "where", "resume gone session", "session", session, "err", err)
+		return
+	}
+	l, ok, err := g.store.Agent(lead)
+	if err != nil || !ok || !l.Online {
+		return
+	}
+	if a, ok, err := g.store.Agent(session); err == nil && ok && a.NodeID == node {
+		g.wakeSession(ctx, a)
+	}
+}
+
 // wakeSession is shared by queued step messages and explicitly assigned ready
 // step tasks. The Claude background wake does not depend on autonomy. Every
 // other wake does: an interactive Claude session, Codex and OpenCode. The

@@ -3121,7 +3121,9 @@ Codex rows keep their existing enter plans, wrapped in the remote plan when the
 row is on another machine. Other offline harnesses are refused.
 
 A message to an offline Claude background session also asks its machine to
-resume it. This holds whatever the agent's autonomy is. A ready unclaimed delivery step assigned to the merger or caller
+resume it. This holds whatever the agent's autonomy is. The same happens with no
+message when its process ends without agent-net stopping it (Claude Code does
+this to an idle session) while its lead is online; workers are left alone. A ready unclaimed delivery step assigned to the merger or caller
 asks that specific session's machine to resume it. Node-owned steps wait for an
 online session. Step notifications are queued after the session is online, so
 its backlog is sent in one batch. The machine checks the output of
