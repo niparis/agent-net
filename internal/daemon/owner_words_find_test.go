@@ -114,6 +114,51 @@ func TestOwnerWordsFindForTheCTONamesItsChat(t *testing.T) {
 	}
 }
 
+// Only repo leads, the chief of staff and the CTO may ask: anyone else could rebuild the owner's
+// prompts by probing substrings. The first session in a repo is its lead, so a
+// second one is a plain session. A lead's start on owner_words is not this
+// tool, and neither is a plain session's.
+func TestOwnerWordsFindRefusesWorkersAndPlainSessions(t *testing.T) {
+	_, w, pi, piID := overrideNode(t)
+	const typed = "fix the login page first"
+	ctoOwnerSays(t, w.d, typed)
+	if a, raw := askOwnerWords(t, pi, typed); !a.Found {
+		t.Fatalf("the repo lead was not answered: %s", raw)
+	}
+	member, _ := helloPi(t, w.node, "member", w.d.sessionByID(piID).info.Repo.Root, true)
+	started := overrideStartOnWords(t, pi, typed)
+	worker := &localConn{d: w.d, client: "mcp", ls: &localSession{sessionID: started.SessionID}}
+
+	for who, ask := range map[string]func() (any, error){
+		"a plain session": func() (any, error) {
+			return member.call(protocol.MethodOwnerWordsFind, map[string]string{"quote": typed})
+		},
+		"a worker": func() (any, error) {
+			return worker.dispatch(context.Background(), protocol.MethodOwnerWordsFind, json.RawMessage(`{"quote":"`+typed+`"}`))
+		},
+	} {
+		if res, err := ask(); err == nil || !strings.Contains(err.Error(), "repo leads, the chief of staff and the CTO") {
+			t.Errorf("%s was not refused: %v %s", who, err, res)
+		}
+	}
+}
+
+// The chief of staff is often not a repo lead, and checking the owner's words
+// is the chief's job.
+func TestOwnerWordsFindAnswersTheChief(t *testing.T) {
+	g, w, _, piID := overrideNode(t)
+	const typed = "fix the login page first"
+	ctoOwnerSays(t, w.d, typed)
+	chief, chiefID := helloPi(t, w.node, "chief", w.d.sessionByID(piID).info.Repo.Root, true)
+	if err := g.gw.Store().SetChief(protocol.ChiefSetRequest{SessionID: chiefID}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+
+	if a, raw := askOwnerWords(t, chief, typed); !a.Found {
+		t.Fatalf("the chief was not answered: %s", raw)
+	}
+}
+
 // The gateway cannot be asked. That is an error, not "not typed": the owner
 // may have typed the words on another machine.
 func TestOwnerWordsFindErrorsWhenTheGatewayCannotBeAsked(t *testing.T) {

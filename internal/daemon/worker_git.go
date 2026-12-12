@@ -153,35 +153,36 @@ func isGitWorktree(ctx context.Context, dir string) bool {
 // the fetched origin tip, so a stale local default branch never holds a worker
 // back. Any other base is the local commit it names.
 func (d *Daemon) workerStartBase(ctx context.Context, main, name, localBase string) string {
-	if name == "" || name == cleanupDefaultBranch(ctx, main, "") {
-		return d.freshUpstreamBase(ctx, main, localBase)
+	target := cleanupDefaultBranch(ctx, main, "")
+	if name != "" && name != target {
+		return localBase
 	}
-	return localBase
+	return d.freshUpstreamBase(ctx, main, target, name, localBase)
 }
 
 // worktreeFetchTimeout bounds the fetch that looks for a newer upstream tip.
 const worktreeFetchTimeout = 10 * time.Second
 
 // freshUpstreamBase returns the commit a new worktree should start from when
-// the owner asked for no base. Work often lands on the remote default branch (a
-// merged pull request or a merge queue) while a local branch stays behind. So
-// it fetches origin's default branch and returns that tip, except for one case:
-// the checkout is the default branch and holds every commit of origin's tip
-// plus its own. Those unpushed commits are the owner's own work on the default
-// branch, so the worker starts from local HEAD and gets them. A checkout on
-// another branch, a detached HEAD or a diverged default branch starts from the
-// tip, because its commits would otherwise come with the worker's work and
-// show up as unrelated files. A missing origin or a failed fetch starts from
-// local HEAD. It never moves the owner's checkout or any local branch: a fetch
-// only updates refs/remotes.
-func (d *Daemon) freshUpstreamBase(ctx context.Context, main, localHead string) string {
+// the owner asked for no base or named target, the default branch. localHead is
+// the tip of branch name, or HEAD when name is "". Work often lands on the
+// remote default branch (a merged pull request or a merge queue) while a local
+// branch stays behind. So it fetches origin's default branch and returns that
+// tip, except for one case: localHead is the default branch's and holds every
+// commit of origin's tip plus its own. Those unpushed commits are the owner's
+// own work on the default branch, so the worker starts from localHead and gets
+// them. Another branch, a detached HEAD or a diverged default branch starts
+// from the tip, because its commits would otherwise come with the worker's work
+// and show up as unrelated files. A missing origin or a failed fetch starts
+// from localHead. It never moves the owner's checkout or any local branch: a
+// fetch only updates refs/remotes.
+func (d *Daemon) freshUpstreamBase(ctx context.Context, main, target, name, localHead string) string {
 	keep := func(why string) string {
 		if d.log != nil {
 			d.log.Printf("worktree base: starting from local HEAD %s in %s: %s", shortCommit(localHead), main, why)
 		}
 		return localHead
 	}
-	target := cleanupDefaultBranch(ctx, main, "")
 	if target == "" {
 		return keep("there is no origin default branch, local main or local master")
 	}
@@ -204,7 +205,10 @@ func (d *Daemon) freshUpstreamBase(ctx context.Context, main, localHead string) 
 		}
 		return tip
 	}
-	branch, _ := gitOut(ctx, main, "symbolic-ref", "--quiet", "--short", "HEAD")
+	branch := name
+	if branch == "" {
+		branch, _ = gitOut(ctx, main, "symbolic-ref", "--quiet", "--short", "HEAD")
+	}
 	if branch == target {
 		if _, err := gitOut(ctx, main, "merge-base", "--is-ancestor", tip, localHead); err == nil {
 			if d.log != nil {

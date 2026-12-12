@@ -75,6 +75,21 @@ func (lc *localConn) dispatchToolRead(ctx context.Context, client, method string
 		}
 		return lc.forwardToolRead(ctx, "query.machine_log", p)
 
+	case protocol.MethodOwnerWordsFind:
+		var p protocol.OwnerWordsCheckArgs
+		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
+			return nil, true, errBadToolRead(method)
+		}
+		sid, err := lc.boundID()
+		if err == nil {
+			err = lc.d.mayFindOwnerWords(ctx, sid)
+		}
+		if err != nil {
+			return nil, true, err
+		}
+		res, err := lc.d.ownerWordsCheck(ctx, sid, p.Quote)
+		return res, true, err
+
 	case "projects_find":
 		var p protocol.ProjectsFindRequest
 		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {

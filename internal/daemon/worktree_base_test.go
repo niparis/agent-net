@@ -5,6 +5,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -184,6 +185,51 @@ func TestWorktreeBaseRequestedDefaultBranchStartsAtUpstreamTip(t *testing.T) {
 	}
 	if got := baseTestHead(t, repo); got != localBefore {
 		t.Fatalf("local main moved to %s, was %s", got, localBefore)
+	}
+}
+
+// A named default branch with unpushed commits reaches the worker even when the
+// checkout is on another branch, and the default branch is looked up once.
+func TestWorktreeBaseRequestedDefaultBranchKeepsUnpushedCommit(t *testing.T) {
+	repo, _, _ := baseTestRepo(t)
+	local := baseTestCommit(t, repo, "unpushed.txt")
+	gitIn(t, repo, "checkout", "-q", "-b", "topic")
+	baseTestCommit(t, repo, "topic.txt")
+	calls := recordGitCalls(t)
+
+	d, w, _ := baseTestWorker(t, repo)
+	if err := d.createWorktree(context.Background(), w, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := baseTestHead(t, w.worktree); got != local || w.base != local {
+		t.Fatalf("worktree starts at %s, base %s, want the unpushed main %s", got, w.base, local)
+	}
+	if n := strings.Count(calls(), "symbolic-ref -q refs/remotes/origin/HEAD"); n != 1 {
+		t.Fatalf("the default branch was looked up %d times, want 1", n)
+	}
+}
+
+// recordGitCalls puts a git that logs its arguments first on PATH and returns
+// what it logged so far.
+func recordGitCalls(t *testing.T) func() string {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	logFile := filepath.Join(dir, "calls")
+	script := "#!/bin/sh\necho \"$*\" >> '" + logFile + "'\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() string {
+		out, err := os.ReadFile(logFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
 	}
 }
 

@@ -25,26 +25,15 @@ var ctoReadSources = map[string]string{
 	"agent_owner_words_find":        protocol.MethodOwnerWordsFind,
 }
 
-// ctoDispatchReads are the catalog reads that are one ordinary daemon method.
-var ctoDispatchReads = map[string]string{
-	"agent_sessions_find": "sessions_find", "agent_machines_find": "machines_find", "agent_machine_log": "machine_log",
-	"agent_projects_find": "projects_find", "agent_owner_judgments_find": "judgments_find", "projects_layout": "projects_layout",
-	"agent_owner_words_find": protocol.MethodOwnerWordsFind,
-}
-
-// ctoSharedReads are the catalog reads that filter and page. They run the
-// ordinary agent's code (decision 0176), so the CTO gets the agent's rows and
-// cursors.
-var ctoSharedReads = map[string]string{
-	"agent_workers_find": protocol.MethodWorkersFind, "agent_messages_find": protocol.MethodMessagesFind,
-	"agent_mcp_servers_find": protocol.MethodMCPServersFind, "agent_graph_read": mcpserver.ReadGraph,
-	"agent_worker_profiles_find": mcpserver.ReadWorkerProfiles,
+// ctoSharedReads are the reads of ctoReadSources that filter and page. They run
+// the ordinary agent's code (decision 0176), so the CTO gets the agent's rows
+// and cursors. The others are one ordinary daemon method.
+var ctoSharedReads = map[string]bool{
+	"agent_workers_find": true, "agent_messages_find": true, "agent_mcp_servers_find": true,
+	"agent_graph_read": true, "agent_worker_profiles_find": true,
 }
 
 func (d *Daemon) readCTOCatalogTool(ctx context.Context, name string, raw json.RawMessage) (any, error) {
-	if method := ctoDispatchReads[name]; method != "" {
-		return d.ctoReadConn().dispatch(ctx, method, raw)
-	}
 	switch name {
 	case "agent_protected_providers_get":
 		return d.protectedProviders(ctx, nil)
@@ -66,10 +55,14 @@ func (d *Daemon) readCTOCatalogTool(ctx context.Context, name string, raw json.R
 		// The CTO's default is every worker, not the ones it started.
 		raw = ctoDefaultArg(raw, "started_by", "anyone")
 	}
-	if method := ctoSharedReads[name]; method != "" {
+	method, ok := ctoReadSources[name]
+	switch {
+	case !ok:
+		return nil, errors.New("CTO read has no ordinary-agent source")
+	case ctoSharedReads[name]:
 		return d.ctoReadConn().serveRead(ctx, method, raw)
 	}
-	return nil, errors.New("CTO read has no ordinary-agent source")
+	return d.ctoReadConn().dispatch(ctx, method, raw)
 }
 
 // ctoGraphGuide answers agent_graph_read view guide: the CTO's guide to
@@ -119,29 +112,26 @@ func (d *Daemon) ctoReadConn() *localConn {
 }
 
 func (d *Daemon) readCTOTool(ctx context.Context, name string, raw json.RawMessage) (any, error) {
-	switch name {
-	case "agent_sessions_find", "agent_machines_find", "agent_machine_log", "agent_projects_find", "agent_workers_find", "agent_messages_find", "agent_graph_read", "agent_settings_read", "agent_mcp_servers_find", "agent_worker_profiles_find", "agent_owner_judgments_find", "agent_owner_words_find", "projects_layout", "agent_protected_providers_get":
+	if name != "cto_owner_items_find" {
 		return d.readCTOCatalogTool(ctx, name, raw)
-	case "cto_owner_items_find":
-		var q struct {
-			Kind   string `json:"kind"`
-			Limit  int    `json:"limit"`
-			Offset int    `json:"offset"`
-		}
-		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &q) != nil {
-			return nil, errors.New("bad cto_owner_items_find arguments")
-		}
-		kind, err := ctoOwnerKindFilter(q.Kind)
-		if err != nil {
-			return nil, err
-		}
-		rows, err := d.ctoOwnerItemRows(ctx, kind)
-		if err != nil {
-			return nil, err
-		}
-		return ctoOffsetPage(rows, q.Limit, q.Offset), nil
 	}
-	return nil, errors.New("CTO read has no ordinary-agent source")
+	var q struct {
+		Kind   string `json:"kind"`
+		Limit  int    `json:"limit"`
+		Offset int    `json:"offset"`
+	}
+	if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &q) != nil {
+		return nil, errors.New("bad cto_owner_items_find arguments")
+	}
+	kind, err := ctoOwnerKindFilter(q.Kind)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.ctoOwnerItemRows(ctx, kind)
+	if err != nil {
+		return nil, err
+	}
+	return ctoOffsetPage(rows, q.Limit, q.Offset), nil
 }
 
 type ctoList[T any] struct {
