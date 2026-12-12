@@ -393,10 +393,6 @@ func TestReplaceOnlineLeadSessionMovesNameAndLeadRole(t *testing.T) {
 			t.Fatalf("ResolveLeadAddress(%q) = %q (%v), want %q", addr, got, err, fresh)
 		}
 	}
-	tl, err := s.TeamLeadFor(member)
-	if err != nil || tl.LeadSession != fresh {
-		t.Fatalf("TeamLeadFor(%s) = %+v (%v), want %q", member, tl, err, fresh)
-	}
 	msg, _, _, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: member, Body: "question"})
 	if err != nil || msg.To != fresh {
 		t.Fatalf("StoreLeadMessage routed to %q (%v), want %q", msg.To, err, fresh)

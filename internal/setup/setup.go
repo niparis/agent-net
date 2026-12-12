@@ -58,7 +58,6 @@ type Options struct {
 	All                  string        // "" ask; AllYes or AllNo answer every integration without a prompt
 	PeerMessages         string        // "" leave to All/network; PeerMessagesAccept or PeerMessagesNo is a local answer
 	CodexTools           string        // "" leave; CodexToolsApprove or CodexToolsNo is a local answer
-	HintHook             string        // "" leave; HintHookYes or HintHookNo is a local answer
 	PolicyHook           string        // "" leave; PolicyHookYes or PolicyHookNo is a local answer
 	NeedsHook            string        // "" leave; NeedsHookYes or NeedsHookNo is a local answer
 	WorkersMod           string        // "" leave; WorkersModYes or WorkersModNo is a local answer
@@ -97,7 +96,7 @@ type runner struct {
 	interactive    bool
 	freshGateway   bool
 	titleStore     ctoTitleStore
-	// want is the answer for the seven integrations. When it is set, the steps
+	// want is the answer for the six integrations. When it is set, the steps
 	// apply it and turn an item off as well as on. When it is nil, the steps
 	// keep their old ask-once behavior.
 	want *protocol.Integrations
@@ -185,6 +184,8 @@ func Setup(ctx context.Context, o Options) error {
 		return r.failed
 	}
 	defer r.finish(ctx)
+	// First, so a later step that fails does not leave a hook that blocks calls.
+	r.removeHintHook()
 	if r.Gateway {
 		r.freshGateway = !gatewayDataExists(r.gatewayData())
 		r.setupGateway(ctx)
@@ -212,7 +213,6 @@ func Setup(ctx context.Context, o Options) error {
 	r.claudeAutoUpdateSettings()
 	r.claudePeerMessages()
 	r.codexMCP()
-	r.claudeHintHook()
 	r.claudePolicyHook()
 	r.claudeNeedsHook()
 	r.claudeToolDecideHook()

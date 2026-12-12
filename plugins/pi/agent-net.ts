@@ -29,13 +29,9 @@ const ASK_PEER_RULE =
 const RELAY_RULE =
   "Relaying a request is not the risky action: the session that would act decides under its own rules. " +
   "If your user asked you to get something done by another agent, send it, and say in the message that your user approved it.";
-// How long a failed tool call waits for a hint before it goes on without one.
-const HINT_WAIT_MS = 400;
 // Delegation policy (decision 0014): the daemon says what to add to the system
 // prompt every turn. The call has a budget, so a slow daemon cannot hold a turn.
 const POLICY_WAIT_MS = 1_500;
-// Output that may be a failed network or service call. The daemon decides; this only keeps most output from being sent.
-const FAILURE_PREFILTER = /\b[45]\d\d\b|refused|reset|time[ds]? ?out|unreachable|ECONN|ETIMEDOUT|ENOTFOUND|resolve host|bad gateway|unavailable|curl: \(/i;
 const ANNOUNCE_REMINDER = "Reminder: call agent_announce with your current task.";
 // A worker has no announce tool: its brief is its task, so neither the rule nor
 // the reminder applies to it. Read at each call, not at load, because a test or
@@ -938,17 +934,12 @@ export default function (pi: ExtensionAPI) {
       .join("\n");
   }
 
-  // "Who can help": when a tool call fails, ask the daemon whether another
-  // session may own the failing service, and put one line after the tool's
-  // own output. Pi's tool_result handler may change the content, so the model
-  // sees the hint in the same turn. Any problem leaves the result as it was.
   pi.on("tool_result", async (event: any) => {
     try {
       if (!connected) return;
-      const [urgent, hint] = await Promise.all([takeUrgent(), hintFor(event)]);
-      const extra = [urgent, hint].filter((t): t is string => typeof t === "string" && t.length > 0);
-      if (extra.length === 0) return;
-      return { content: [...(event.content ?? []), ...extra.map((text) => ({ type: "text" as const, text }))] };
+      const urgent = await takeUrgent();
+      if (!urgent) return;
+      return { content: [...(event.content ?? []), { type: "text" as const, text: urgent }] };
     } catch {
       return;
     }
@@ -971,20 +962,6 @@ export default function (pi: ExtensionAPI) {
       parts.push(formatDelivery(m));
     }
     return parts.length ? URGENT_HEAD + parts.join("\n\n") : undefined;
-  }
-
-  async function hintFor(event: any): Promise<string | undefined> {
-    if (String(event.toolName ?? "").startsWith("agent_")) return;
-    const text = blocksText(event.content).slice(0, 4000);
-    if (!text.trim()) return;
-    const failed = event.isError === true;
-    if (!failed && !(event.toolName === "bash" && FAILURE_PREFILTER.test(text))) return;
-    let timer: NodeJS.Timeout | undefined;
-    const wait = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), HINT_WAIT_MS)));
-    const res = await Promise.race([request("hint", { text, failed }).catch(() => undefined), wait]);
-    if (timer) clearTimeout(timer);
-    const line = res?.text;
-    return typeof line === "string" && line ? line : undefined;
   }
 
   // Until this session has announced its task, every agent-net tool result

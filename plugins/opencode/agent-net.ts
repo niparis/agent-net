@@ -958,8 +958,6 @@ const ASK_PEER_RULE =
 const RELAY_RULE =
   "Relaying a request is not the risky action: the session that would act decides under its own rules. " +
   "If your user asked you to get something done by another agent, send it, and say in the message that your user approved it.";
-// How long a failed tool call waits for a hint before it goes on without one.
-const HINT_WAIT_MS = 400;
 // Delegation policy (decision 0014). The daemon answers a "policy" call with
 // the text to add to the system prompt, the native coder subagent to define and
 // the main model. The call has a budget, so a slow daemon cannot hold a turn.
@@ -989,27 +987,7 @@ function modelRef(name: string | undefined): { providerID: string; id: string } 
   if (i <= 0 || i === name!.length - 1) return undefined;
   return { providerID: name!.slice(0, i), id: name!.slice(i + 1) };
 }
-// Output that may be a failed network or service call. The daemon decides; this only keeps most output from being sent.
-const FAILURE_PREFILTER = /\b[45]\d\d\b|refused|reset|time[ds]? ?out|unreachable|ECONN|ETIMEDOUT|ENOTFOUND|resolve host|bad gateway|unavailable|curl: \(/i;
 
-/** The text of a tool result or error, cut to what the daemon looks at. */
-function resultText(r: any): string {
-  const parts: string[] = [];
-  if (typeof r === "string") parts.push(r);
-  else if (r && typeof r === "object") {
-    if (typeof r.message === "string") parts.push(r.message);
-    const c = r.content;
-    if (typeof c === "string") parts.push(c);
-    else if (Array.isArray(c)) for (const b of c) if (typeof b?.text === "string") parts.push(b.text);
-    if (typeof r.output === "string") parts.push(r.output);
-    else if (r.output && typeof r.output === "object") {
-      try {
-        parts.push(JSON.stringify(r.output));
-      } catch {}
-    }
-  }
-  return parts.join("\n").slice(0, 4000);
-}
 const ANNOUNCE_REMINDER = "Reminder: call agent_announce with your current task.";
 // A worker has no announce tool: its brief is its task, so neither the rule nor
 // the reminder applies to it. Read at each call, because a harness may set the
@@ -1600,14 +1578,11 @@ export default {
     // Put the announce rule into the system prompt of every model request.
     // The hook gets the request's system parts to change; the check keeps the
     // rule from being added twice to the same request.
-    // "Who can help": a hint found for a failed tool call waits here, per root
-    // session, and goes into the system prompt of the next model request of
-    // that session (OpenCode has no hook that adds text to a tool result).
-    const pendingHints = new Map<string, string>();
-    // An urgent message collected after a tool call (decision 0180) waits here
-    // the same way, per root session, and goes into the next model request
-    // ahead of the hint. The daemon marks it delivered when it hands it over, so
-    // the plugin keeps the IDs it has shown and never shows one twice.
+    // An urgent message collected after a tool call (decision 0180) waits
+    // here, per root session, and goes into the next model request of that
+    // session (OpenCode has no hook that adds text to a tool result). The
+    // daemon marks it delivered when it hands it over, so the plugin keeps the
+    // IDs it has shown and never shows one twice.
     const pendingUrgent = new Map<string, string>();
     const urgentShown = new Set<string>();
 
@@ -1683,11 +1658,6 @@ export default {
             pendingUrgent.delete(h.rootOf.get(sid) ?? sid);
             input.system.push({ type: "text", text: urgent });
           }
-          const hint = sid ? pendingHints.get(h.rootOf.get(sid) ?? sid) : undefined;
-          if (hint) {
-            pendingHints.delete(h.rootOf.get(sid) ?? sid);
-            input.system.push({ type: "text", text: hint });
-          }
           if (!isWorker() && !input.system.some((part: any) => part.text.includes(ANNOUNCE_RULE))) {
             input.system.push({ type: "text", text: `agent-net: ${ANNOUNCE_RULE}` });
           }
@@ -1752,28 +1722,14 @@ export default {
       void (ctx.tool as any)
         .hook?.("execute.after", async (input: any) => {
           try {
-            const tool = String(input.tool ?? "");
             if (input.sessionID) await collectUrgent(String(input.sessionID));
-            if (tool.startsWith("agent_") || !input.sessionID) return;
-            const failed = input.status === "error";
-            const text = resultText(failed ? input.error : input.result);
-            if (!text.trim()) return;
-            if (!failed && !(tool === "bash" && FAILURE_PREFILTER.test(text))) return;
-            const sid = String(input.sessionID);
-            const link = h.links.get(h.rootOf.get(sid) ?? sid)?.link;
-            if (!link) return;
-            let timer: NodeJS.Timeout | undefined;
-            const wait = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), HINT_WAIT_MS)));
-            const res = await Promise.race([link.request("hint", { text, failed }).catch(() => undefined), wait]);
-            if (timer) clearTimeout(timer);
-            if (typeof res?.text === "string" && res.text) pendingHints.set(h.rootOf.get(sid) ?? sid, res.text);
           } catch {
-            // A hint is a convenience; the tool result stays as it is.
+            // The tool result stays as it is.
           }
         })
         ?.catch?.(() => {});
     } catch {
-      // An OpenCode without this hook gets no hints.
+      // An OpenCode without this hook gets urgent messages at the turn end.
     }
 
     // Sessions that have announced their task. Until then, every agent-net

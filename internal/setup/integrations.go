@@ -36,7 +36,6 @@ func ApplyIntegrations(net protocol.Integrations, logf func(format string, args 
 	r.want = &want
 	r.claudePeerMessages()
 	r.codexMCP()
-	r.claudeHintHook()
 	r.claudePolicyHook()
 	r.claudeNeedsHook()
 	r.claudeToolDecideHook()
@@ -88,7 +87,7 @@ const (
 
 const integrationsStepName = "integrations:"
 
-// chooseIntegrations decides the seven integrations for this machine. The
+// chooseIntegrations decides the six integrations for this machine. The
 // network answers win and are applied without a question. A machine without
 // network answers asks one short question and stores the answer for every
 // machine. A per-item flag is a local answer for this machine and wins over the
@@ -178,7 +177,6 @@ func (r *runner) currentIntegrations() protocol.Integrations {
 				in.PeerMessages = true
 			}
 		}
-		in.HintHook = loadHintState().Installed
 		in.PolicyHook = loadPolicyState().Installed
 		in.NeedsHook = loadNeedsState().Installed
 		in.WorkersMod = loadWorkersModState().Installed || agentfiles.ClaudeWorkersLiveInstalled()
@@ -204,8 +202,6 @@ func (r *runner) itemFlag(id string) string {
 		yes, no = r.PeerMessages == PeerMessagesAccept, r.PeerMessages == PeerMessagesNo
 	case integrations.CodexTools:
 		yes, no = r.CodexTools == CodexToolsApprove, r.CodexTools == CodexToolsNo
-	case integrations.HintHook:
-		yes, no = r.HintHook == HintHookYes, r.HintHook == HintHookNo
 	case integrations.PolicyHook:
 		yes, no = r.PolicyHook == PolicyHookYes, r.PolicyHook == PolicyHookNo
 	case integrations.NeedsHook:

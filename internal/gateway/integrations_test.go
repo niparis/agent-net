@@ -54,7 +54,7 @@ func TestIntegrationsStoreAndRoutes(t *testing.T) {
 		t.Fatal("a fresh gateway has answers")
 	}
 
-	answers := protocol.Integrations{HintHook: true, NeedsHook: true}
+	answers := protocol.Integrations{NeedsHook: true}
 	body, _ := json.Marshal(answers)
 	req = httptest.NewRequest("PUT", "/v1/integrations", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+token)

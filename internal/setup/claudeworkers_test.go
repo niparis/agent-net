@@ -118,12 +118,12 @@ func TestClaudeWorkersModWithoutATerminal(t *testing.T) {
 func TestClaudeWorkersModUpgradeRefreshesAndAsksForReload(t *testing.T) {
 	f := newFixture(t)
 	fakeClaude(t, f.home)
-	runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, HintHook: HintHookNo, PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes})
+	runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes})
 	register := filepath.Join(agentfiles.ClaudeWorkersPluginDir(), "hooks", "register.tsx")
 	if err := os.WriteFile(register, []byte("old mod"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out := runAskingAll(t, Options{PeerMessages: PeerMessagesNo, HintHook: HintHookNo, PolicyHook: PolicyHookNo})
+	out := runAskingAll(t, Options{PeerMessages: PeerMessagesNo, PolicyHook: PolicyHookNo})
 	for _, want := range []string{"claude workers mod updated (plugin agent-net-workers in the Claude skills folder)", "hint: open Claude Code sessions: run /reload-plugins or restart them to load the new panel"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lacks %q:\n%s", want, out)
@@ -141,7 +141,7 @@ func TestClaudeWorkersModUpgradeRefreshesAndAsksForReload(t *testing.T) {
 func TestClaudeWorkersModUpdatesWhenOnlyPluginVersionIsStale(t *testing.T) {
 	f := newFixture(t)
 	fakeClaude(t, f.home)
-	options := Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, HintHook: HintHookNo, PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes}
+	options := Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes}
 	runAskingAll(t, options)
 
 	manifestPath := filepath.Join(agentfiles.ClaudeWorkersPluginDir(), ".claude-plugin", "plugin.json")
@@ -226,7 +226,7 @@ func TestClaudeWorkersModLeavesAForeignSkillsEntry(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(foreign, "theirs.txt"), []byte("keep"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out := runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, HintHook: HintHookNo, PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes})
+	out := runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes})
 	if !strings.Contains(out, "claude workers mod off (a foreign entry has the name)") {
 		t.Errorf("output:\n%s", out)
 	}
@@ -240,7 +240,7 @@ func TestClaudeWorkersModLeavesAForeignSkillsEntry(t *testing.T) {
 func TestClaudeWorkersModKeepsAUserDisable(t *testing.T) {
 	f := newFixture(t)
 	fakeClaude(t, f.home)
-	runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, HintHook: HintHookNo, PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes})
+	runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes})
 	settings := filepath.Join(f.home, ".claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
 		t.Fatal(err)
@@ -267,7 +267,7 @@ func TestClaudeWorkersModKeepsAUserDisable(t *testing.T) {
 func TestUninstallRemovesTheClaudeWorkersMod(t *testing.T) {
 	f := newFixture(t)
 	fakeClaude(t, f.home)
-	runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, HintHook: HintHookNo, PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes})
+	runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes})
 	notice := filepath.Join(filepath.Dir(workersModStatePath()), "claude-workers-notice.json")
 	migrate := filepath.Join(filepath.Dir(workersModStatePath()), "claude-workers-migrate.json")
 	for _, path := range []string{notice, migrate} {
@@ -359,7 +359,7 @@ func TestSetupMovesTheOldMarketplaceCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := fakeClaudeWithPlugins(t, f.home, settings)
-	out := runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, HintHook: HintHookNo, PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes})
+	out := runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes})
 	if !strings.Contains(out, "claude workers mod on (plugin agent-net-workers in the Claude skills folder)") {
 		t.Errorf("output:\n%s", out)
 	}
@@ -404,7 +404,7 @@ func TestClaudeWorkersModCLIFailureIsAStepResult(t *testing.T) {
 
 	var out bytes.Buffer
 	err := Setup(context.Background(), Options{
-		Join: f.newJoin(t), PeerMessages: PeerMessagesNo, HintHook: HintHookNo,
+		Join: f.newJoin(t), PeerMessages: PeerMessagesNo,
 		PolicyHook: PolicyHookNo, WorkersMod: WorkersModYes, Out: &out, Exe: "/opt/test/agent-net",
 	})
 	if err != nil {

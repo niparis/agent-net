@@ -41,7 +41,7 @@ var version = "dev"
 const usage = `usage: agent-net <command>
 
   gateway    run the gateway server
-  setup      set this machine up: --join S, --gateway, --no-service, --[no-]auto-upgrade, --all, --none, --[no-]accept-peer-messages, --[no-]accept-codex-tools, --[no-]claude-hint-hook, --[no-]claude-policy-hook, --[no-]claude-needs-hook, --[no-]claude-workers-mod, --quota, --[no-]quota-axi
+  setup      set this machine up: --join S, --gateway, --no-service, --[no-]auto-upgrade, --all, --none, --[no-]accept-peer-messages, --[no-]accept-codex-tools, --[no-]claude-policy-hook, --[no-]claude-needs-hook, --[no-]claude-workers-mod, --quota, --[no-]quota-axi
   invite     print the one-line installer for a new machine (run on the gateway host)
   uninstall  remove services and integrations (--purge also removes credentials)
   enroll     print a one-time join string (run on the gateway host)
@@ -190,8 +190,6 @@ func run(ctx context.Context, argv []string, stderr io.Writer) int {
 		err = cmdScores(ctx, args)
 	case "playbook":
 		err = cmdPlaybook(ctx, args)
-	case "hint": // hidden: the Claude Code hook (decision 0013)
-		err = cmdHint(ctx, args)
 	case "policy-hook": // hidden: the Claude Code charter hook (decision 0014)
 		err = cmdPolicyHook(ctx, args)
 	case "needs-hook": // hidden: the Claude Code "needs you" hook (decision 0016)
@@ -403,6 +401,7 @@ func cmdDaemon(ctx context.Context, args []string) error {
 		return err
 	}
 	setup.RefreshDaemonUnit()
+	setup.RemoveHintHook(logger.Printf)
 	if err := d.Start(ctx); err != nil {
 		return err
 	}

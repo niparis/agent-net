@@ -94,7 +94,6 @@ Desktop notifications are one owner preference per machine: `notification_settin
 |---|---|
 | `claude_peer_messages` | Claude: accept messages from your other agents |
 | `codex_tools` | Codex: call agent-net tools without asking |
-| `claude_hint_hook` | Claude: hint which session to ask after an error |
 | `claude_policy_hook` | Claude: add your node's charter to each prompt |
 | `claude_needs_hook` | Claude: show "Needs you" in the TUI |
 | `claude_workers_mod` | Claude: show your workers above the prompt |

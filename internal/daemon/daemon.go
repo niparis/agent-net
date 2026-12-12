@@ -598,8 +598,6 @@ type Daemon struct {
 	usage usageState
 	// quota holds the newest quota-axi reading (quota.go).
 	quota quotaState
-	// hints holds the rate limits and the session cache of hints (hint.go).
-	hints hintState
 	// policy caches the per-turn context of each session (policy.go).
 	policy policyState
 	// charterSends keeps the charter block of each Claude Code session from

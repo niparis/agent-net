@@ -97,6 +97,14 @@ func runPolicyHook(ctx context.Context, stdin io.Reader, stdout io.Writer,
 	stdout.Write(append(b, '\n'))
 }
 
+// hookOutput is what a Claude Code hook prints to add context.
+type hookOutput struct {
+	HookSpecificOutput struct {
+		HookEventName     string `json:"hookEventName"`
+		AdditionalContext string `json:"additionalContext"`
+	} `json:"hookSpecificOutput"`
+}
+
 // runStopHook reports the turn's final text, so a question to the owner in it
 // follows the route to the chief (decision 0150). It prints nothing: the turn
 // ends with the question in the chat.

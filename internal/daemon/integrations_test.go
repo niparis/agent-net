@@ -12,7 +12,7 @@ import (
 func TestIntegrationsOwnerGateAndNetworkApply(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	if err := g.gw.Store().SetIntegrations(protocol.Integrations{HintHook: true, NeedsHook: true}); err != nil {
+	if err := g.gw.Store().SetIntegrations(protocol.Integrations{PolicyHook: true, NeedsHook: true}); err != nil {
 		t.Fatal(err)
 	}
 	applied := make(chan protocol.Integrations, 8)
@@ -27,7 +27,7 @@ func TestIntegrationsOwnerGateAndNetworkApply(t *testing.T) {
 	// The daemon applies the network answers at start, without a setup run.
 	select {
 	case got := <-applied:
-		if got != (protocol.Integrations{HintHook: true, NeedsHook: true}) {
+		if got != (protocol.Integrations{PolicyHook: true, NeedsHook: true}) {
 			t.Fatalf("applied %+v", got)
 		}
 	case <-time.After(scaled(5 * time.Second)):

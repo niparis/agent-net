@@ -11,7 +11,7 @@ import (
 // The Sessions tree is computed by one rule (decision 0205). sessionParent is
 // the only code that places a session, and a session's parent is its lead:
 // the session view carries it as Parent, sessionLeadQ returns it, and the TUI,
-// routing, the CTO send gate, the place text and the hint hook all read it.
+// routing, the CTO send gate and the place text all read it.
 
 // placeGraph is what the rule reads.
 type placeGraph struct {

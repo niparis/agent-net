@@ -35,14 +35,14 @@ func TestSetupOneQuestionAllOn(t *testing.T) {
 		"Quota: read your subscription quotas with quota-axi",
 		"Details: docs/setup.md#integrations",
 		"Turn all on? [Y/n/c]",
-		"integrations: 7 of 7 on",
+		"integrations: 6 of 6 on",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
 	got, ok, err := f.gw.Store().Integrations()
-	if err != nil || !ok || got.CountOn() != 7 {
+	if err != nil || !ok || got.CountOn() != 6 {
 		t.Fatalf("network answers: %+v ok=%v err=%v", got, ok, err)
 	}
 	// The one question replaces the old questions.
@@ -79,7 +79,7 @@ func TestSetupOneQuestionNone(t *testing.T) {
 	fakeClaude(t, f.home)
 	answer(t, "n\n")
 	out := runAskingAll(t, Options{Join: f.newJoin(t)})
-	if !strings.Contains(out, "integrations: 0 of 7 on") {
+	if !strings.Contains(out, "integrations: 0 of 6 on") {
 		t.Errorf("output:\n%s", out)
 	}
 	got, ok, err := f.gw.Store().Integrations()
@@ -92,7 +92,7 @@ func TestSetupOneQuestionCustom(t *testing.T) {
 	f := newFixture(t)
 	fakeClaude(t, f.home)
 	// c, then yes, no, yes, no, yes, no.
-	answer(t, "c\ny\nn\ny\nn\ny\nn\ny\n")
+	answer(t, "c\ny\nn\ny\nn\ny\nn\n")
 	out := runAskingAll(t, Options{Join: f.newJoin(t)})
 	if !strings.Contains(out, "Claude: show your workers above the prompt? [Y/n]") {
 		t.Errorf("custom question lines missing:\n%s", out)
@@ -117,7 +117,7 @@ func TestSetupIntegrationFlagsSkipTheQuestion(t *testing.T) {
 	if strings.Contains(out, "Turn all on?") {
 		t.Errorf("--none still asked:\n%s", out)
 	}
-	if !strings.Contains(out, "integrations: 0 of 7 on") {
+	if !strings.Contains(out, "integrations: 0 of 6 on") {
 		t.Errorf("output:\n%s", out)
 	}
 	if _, ok, _ := f.gw.Store().Integrations(); !ok {
@@ -133,10 +133,10 @@ func TestSetupUsesNetworkAnswersWithoutAsking(t *testing.T) {
 	if strings.Contains(out, "Turn all on?") {
 		t.Errorf("asked although the network has answers:\n%s", out)
 	}
-	if !strings.Contains(out, "integrations: 7 of 7 on (your network settings)") {
+	if !strings.Contains(out, "integrations: 6 of 6 on (your network settings)") {
 		t.Errorf("output:\n%s", out)
 	}
-	if !strings.Contains(out, "claude hint hook on") {
+	if !strings.Contains(out, "claude policy hook on") {
 		t.Errorf("network answer not applied:\n%s", out)
 	}
 }
@@ -144,9 +144,9 @@ func TestSetupUsesNetworkAnswersWithoutAsking(t *testing.T) {
 func TestSetupWithoutAnswersKeepsWhatIsInstalled(t *testing.T) {
 	f := newFixture(t)
 	fakeClaude(t, f.home)
-	runAskingAll(t, Options{Join: f.newJoin(t), HintHook: HintHookYes})
+	runAskingAll(t, Options{Join: f.newJoin(t), PolicyHook: PolicyHookYes})
 	before := readSettingsFile(t, f)
-	if !strings.Contains(before, " hint") {
+	if !strings.Contains(before, "policy-hook") {
 		t.Fatalf("setup did not install the hook:\n%s", before)
 	}
 	// An upgrade: no terminal, no network answers, no flags.
@@ -163,7 +163,7 @@ func TestApplyIntegrationsKeepsTheLocalOptOut(t *testing.T) {
 	f := newFixture(t)
 	fakeClaude(t, f.home)
 	var local integrations.Local
-	local.Set(integrations.HintHook, false)
+	local.Set(integrations.PolicyHook, false)
 	if err := integrations.SaveLocal(filepath.Join(f.home, "cfg"), local); err != nil {
 		t.Fatal(err)
 	}
@@ -171,11 +171,11 @@ func TestApplyIntegrationsKeepsTheLocalOptOut(t *testing.T) {
 		t.Fatalf("apply: %v", err)
 	}
 	got := readSettingsFile(t, f)
-	if strings.Contains(got, " hint\"") || !strings.Contains(got, "needs-hook\"") {
+	if strings.Contains(got, "policy-hook\"") || !strings.Contains(got, "needs-hook\"") {
 		t.Errorf("settings after apply:\n%s", got)
 	}
 	applied, ok := integrations.LoadApplied(filepath.Join(f.home, "cfg"))
-	if !ok || applied.HintHook || !applied.NeedsHook {
+	if !ok || applied.PolicyHook || !applied.NeedsHook {
 		t.Errorf("applied record: %+v ok=%v", applied, ok)
 	}
 	// The same answers again change nothing, even when the file was edited.
@@ -192,21 +192,21 @@ func TestSetupLocalOptOutWinsOverNetwork(t *testing.T) {
 	f := newFixture(t)
 	fakeClaude(t, f.home)
 	setNetworkIntegrations(t, f, true)
-	out := runAskingAll(t, Options{Join: f.newJoin(t), HintHook: HintHookNo})
-	if !strings.Contains(out, "claude hint hook off") {
+	out := runAskingAll(t, Options{Join: f.newJoin(t), PolicyHook: PolicyHookNo})
+	if !strings.Contains(out, "claude policy hook off") {
 		t.Errorf("opt out not applied:\n%s", out)
 	}
 	local := integrations.LoadLocal(filepath.Join(f.home, "cfg"))
-	if on, ok := local.Get(integrations.HintHook); !ok || on {
+	if on, ok := local.Get(integrations.PolicyHook); !ok || on {
 		t.Fatalf("local override: %+v", local)
 	}
 	// A later run without the flag keeps the local opt-out.
 	out = runAskingAll(t, Options{Join: f.newJoin(t)})
-	if !strings.Contains(out, "claude hint hook off") {
+	if !strings.Contains(out, "claude policy hook off") {
 		t.Errorf("local opt out lost:\n%s", out)
 	}
-	if b, _ := os.ReadFile(filepath.Join(f.home, ".claude", "settings.json")); strings.Contains(string(b), "agent-net hint") {
-		t.Errorf("hint hook installed despite the local opt out:\n%s", b)
+	if b, _ := os.ReadFile(filepath.Join(f.home, ".claude", "settings.json")); strings.Contains(string(b), "policy-hook") {
+		t.Errorf("policy hook installed despite the local opt out:\n%s", b)
 	}
 }
 

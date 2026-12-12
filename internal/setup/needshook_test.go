@@ -30,7 +30,7 @@ func TestNeedsHookIsAddedWithTheOneQuestion(t *testing.T) {
 		{"PostToolUseFailure", "AskUserQuestion|ExitPlanMode"},
 	}
 	for _, w := range want {
-		// Other hooks of agent-net may share an event (the hint hook uses
+		// Other hooks of agent-net may share an event (the urgent hook uses
 		// PostToolUse too): look only at the needs hook's groups.
 		groups := withCommand(h[w.event], " needs-hook")
 		if len(groups) != 1 || groups[0].Matcher != w.matcher || len(groups[0].Hooks) != 1 ||
@@ -102,7 +102,7 @@ func TestNeedsHookUninstallRemovesOnlyOurs(t *testing.T) {
   }
 }
 `)
-	runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, HintHook: HintHookNo, PolicyHook: PolicyHookNo, NeedsHook: NeedsHookYes})
+	runAskingAll(t, Options{Join: f.newJoin(t), PeerMessages: PeerMessagesNo, PolicyHook: PolicyHookNo, NeedsHook: NeedsHookYes})
 	if len(hooksOfFile(t, f)["PermissionRequest"]) != 2 {
 		t.Fatalf("hooks after setup: %+v", hooksOfFile(t, f))
 	}

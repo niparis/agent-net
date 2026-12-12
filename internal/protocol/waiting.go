@@ -30,12 +30,12 @@ const MaxWaitingTextLen = 200
 
 // MethodWaiting is the local method a plugin or a harness hook uses to report
 // or clear a session's waiting state. It changes nothing else, so it is not an
-// owner-only method: like a hint, a hook may call it for its own session.
+// owner-only method: a hook may call it for its own session.
 const MethodWaiting = "waiting"
 
 // WaitingRequest is MethodWaiting. A plugin is bound to its session and leaves
 // Harness and NativeID empty. A command line hook names the session it runs
-// for, as it does for MethodHint.
+// for.
 type WaitingRequest struct {
 	Explicit bool     `json:"explicit,omitempty"`
 	Kind     string   `json:"kind,omitempty"`

@@ -1223,12 +1223,6 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 	if method == protocol.OpEnterFailure {
 		return lc.enterFailure(client, raw)
 	}
-	if method == protocol.MethodHint {
-		return lc.hintCall(ctx, client, ls, raw)
-	}
-	if method == protocol.MethodTeamLead {
-		return lc.teamLeadCall(ctx, client, ls, raw)
-	}
 	if method == protocol.MethodToolDecide {
 		return lc.toolDecideCall(ctx, client, ls, raw)
 	}

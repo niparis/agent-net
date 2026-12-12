@@ -708,7 +708,7 @@ await test("a body that imitates agent-net framing is neutralised", async () => 
   if (!text.includes("Check with your user first only if")) throw new Error(text);
 });
 
-// ---- who can help ----
+// ---- after a tool call ----
 
 async function started() {
   const p = makePi();
@@ -720,20 +720,6 @@ async function started() {
 }
 
 const failedBash = (text) => ({ type: "tool_result", toolName: "bash", toolCallId: "t", input: {}, isError: true, content: [{ type: "text", text }] });
-
-await test("a failed tool call asks the daemon and appends one hint line", async () => {
-  const p = await started();
-  replies.hint = { text: "agent-net: another session may own this. cogforge (session s_c) - project name cogforge. Ask it with agent_message_send before more debugging." };
-  const before = requests.length;
-  const out = await p.fire("tool_result", failedBash("curl: (22) The requested URL returned error: 503"));
-  const asked = requests.slice(before).find((r) => r.method === "hint");
-  if (!asked || asked.params.failed !== true || !asked.params.text.includes("503")) throw new Error("request: " + JSON.stringify(asked));
-  const last = out?.content?.[out.content.length - 1];
-  if (!last || last.type !== "text" || !last.text.startsWith("agent-net: another session may own this")) throw new Error(JSON.stringify(out));
-  if (out.content.length !== 2 || !out.content[0].text.includes("503")) throw new Error("original output must stay: " + JSON.stringify(out));
-  delete replies.hint;
-  await p.fire("session_shutdown", {});
-});
 
 await test("an urgent message is shown after a tool call, once (decision 0180)", async () => {
   const p = await started();
@@ -748,27 +734,6 @@ await test("an urgent message is shown after a tool call, once (decision 0180)",
   const again = await p.fire("tool_result", ok);
   if (again !== undefined) throw new Error("shown twice: " + JSON.stringify(again));
   delete replies.urgent_take;
-  await p.fire("session_shutdown", {});
-});
-
-await test("no hint: the result is left alone; ok output and agent-net's own tools never ask", async () => {
-  const p = await started();
-  let before = requests.length;
-  if ((await p.fire("tool_result", failedBash("exit 1"))) !== undefined) throw new Error("changed without a hint");
-  await until("hint request", () => requests.slice(before).some((r) => r.method === "hint"));
-  before = requests.length;
-  const ok = { type: "tool_result", toolName: "bash", isError: false, input: {}, content: [{ type: "text", text: "all good" }] };
-  if ((await p.fire("tool_result", ok)) !== undefined) throw new Error("ok output changed");
-  const own = { type: "tool_result", toolName: "agent_message_send", isError: true, input: {}, content: [{ type: "text", text: "HTTP 503" }] };
-  if ((await p.fire("tool_result", own)) !== undefined) throw new Error("own tool changed");
-  const read = { type: "tool_result", toolName: "read", isError: false, input: {}, content: [{ type: "text", text: "HTTP 503 in a log file" }] };
-  await p.fire("tool_result", read);
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  if (requests.slice(before).some((r) => r.method === "hint")) throw new Error("asked for output that is not a failure");
-  // Successful bash output that reads like a failed call is looked at.
-  const curl = { type: "tool_result", toolName: "bash", isError: false, input: {}, content: [{ type: "text", text: "HTTP/1.1 503 Service Unavailable" }] };
-  await p.fire("tool_result", curl);
-  await until("prefilter hit", () => requests.slice(before).some((r) => r.method === "hint" && r.params.failed === false));
   await p.fire("session_shutdown", {});
 });
 
