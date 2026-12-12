@@ -122,9 +122,9 @@ func (d *Daemon) loadAgyMains() error {
 }
 
 // saveAgyMains saves the rows of the registered sessions. A pass can skip a
-// live agy for a while, when a folder read fails for one, so a saved row goes
-// only when its process ended or left says it is no main session any more.
-// Only changes are written. It runs in refresh, outside the daemon locks.
+// live agy for a while, so a saved row goes only when its process ended or left
+// says it is no main session any more. Only changes are written. It runs in
+// refresh, outside the daemon locks.
 func (a *agyAdapter) saveAgyMains(events map[string]antigravityEvent, registered map[string]bool, left func(string) bool) {
 	st := a.d.st
 	if st == nil {
