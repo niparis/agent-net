@@ -64,7 +64,7 @@ func workerWorktreeRetained(r *workerRow) bool {
 func (d *Daemon) continueBranch(ctx context.Context, path string, r *workerRow, old *worker, subject string, unfinished bool) (string, error) {
 	d.resumeMu.Lock()
 	defer d.resumeMu.Unlock()
-	d.saveWorkerChanges(old, subject, r.EndedReason, unfinished, false)
+	d.saveWorkerChanges(old, subject, r.EndedReason, unfinished)
 	if err := restoreWorkerBranch(ctx, path, r); err != nil {
 		return "", err
 	}
@@ -310,6 +310,9 @@ func (d *Daemon) continueWorker(ctx context.Context, p protocol.WorkerContinue) 
 		}
 		old := &worker{id: r.ID, worktree: r.Worktree, branch: r.Branch, harness: r.Harness, model: r.Model, sessionID: r.SessionID,
 			owner: r.Owner, ownerName: r.OwnerName, difficultyAsked: r.DifficultyAsked, difficultyUsed: r.DifficultyUsed}
+		// A complete hand-back recorded a head. Leftover untracked files stay
+		// in the worktree, so the continue does not move that branch past it.
+		old.keepUntracked = r.DoneStatus == protocol.StatusDone && !r.DonePartial
 		base, err := d.continueBranch(ctx, path, r, old, subject, !complete)
 		if err != nil {
 			return none, err

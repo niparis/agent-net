@@ -267,6 +267,10 @@ type worker struct {
 	// revert in progress, so the daemon did not commit it.
 	leftAsIs          bool
 	excludedLeftovers string
+	// keepUntracked is true once a complete hand-back records a head: every
+	// later save of this worker then leaves untracked files in the worktree,
+	// because a commit of them would move the branch past that head.
+	keepUntracked bool
 	// changeID is the delivery change of the worker's work: the one its last
 	// complete hand-back recorded, or the one a continue carried over.
 	changeID string
@@ -1200,7 +1204,7 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 		d.Logf("worker %s: remove idle notice: %v", w.id, err)
 	}
 	sid, harness, project, id, dir, started := w.sessionID, w.harness, w.project, w.id, w.dir, w.startedAt
-	done, donePartial := w.doneStatus != "", w.donePartial
+	done := w.doneStatus != ""
 	d.wmu.Unlock()
 	// A hand-back ends the worker with its session kept, and so does any end
 	// that races the hand-back's own end, except a stop: a stop is final.
@@ -1268,7 +1272,7 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 			if harness == "agy" {
 				result = d.saveAgyWorkerEnd(w, reason)
 			} else {
-				result = d.saveWorkerEndCommit(w, reason, done && !donePartial)
+				result = d.saveWorkerEndWIP(w, reason)
 			}
 			unlock()
 		}
@@ -2005,8 +2009,11 @@ func (d *Daemon) adoptWorkers() {
 			startedAt: r.StartedAt, lastActive: time.Now(), ready: make(chan struct{}),
 			dir: filepath.Join(d.cfg.StateDir, "workers", r.ID), mainPath: r.MainPath, worktree: r.Worktree,
 			branch: r.Branch, base: r.Base, taskMsg: r.TaskMsg, taskText: r.TaskText, title: r.Title, doneStatus: r.DoneStatus, donePartial: r.DonePartial, ref: r.Ref,
-			taskFull:    r.TaskFull,
-			permissions: protocol.WorkerPermissionsOrDefault(r.Permissions), continueCount: r.Continue, fixCount: r.Fix,
+			// A complete hand-back recorded a head, so its later saves keep
+			// untracked files out, as they did before the daemon restarted.
+			keepUntracked: r.DoneStatus == protocol.StatusDone && !r.DonePartial,
+			taskFull:      r.TaskFull,
+			permissions:   protocol.WorkerPermissionsOrDefault(r.Permissions), continueCount: r.Continue, fixCount: r.Fix,
 			continueRun: r.ContinueRun, fixRun: r.FixRun, pendingHandback: r.PendingHandback, pendingPartial: r.PendingPartial,
 			taskID: r.TaskID, midrunCount: r.MidrunCount, midrunRun: r.MidrunRun, noticeSinceRequest: r.NoticeSinceRequest, midrunSeen: r.MidrunSeen,
 			autoContinue: r.AutoContinue, autoContinueCount: r.AutoContinueCount, autoContinueRun: r.AutoContinueRun,

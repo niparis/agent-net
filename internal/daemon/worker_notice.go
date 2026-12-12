@@ -588,16 +588,18 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 // in the notice). It returns the short hash of the commit it made, or "".
 func (d *Daemon) commitAtHandback(w *worker, req protocol.WorkerHandbackRequest) string {
 	complete := req.Status == protocol.StatusDone && req.IsComplete()
-	// The merge line is about this hand-back, not an earlier one.
+	// The merge line is about this hand-back, not an earlier one, and the
+	// untracked decision is made again by this hand-back.
 	d.wmu.Lock()
 	w.leftAsIs = false
+	w.keepUntracked = false
 	d.wmu.Unlock()
 	if !complete && w.harness != "agy" {
 		return ""
 	}
 	d.wmu.Lock()
 	subject := strings.TrimSpace(strings.SplitN(w.title, "\n", 2)[0])
-	dir, base := w.worktree, w.base
+	dir, base, branch := w.worktree, w.base, w.branch
 	d.wmu.Unlock()
 	if subject == "" {
 		subject = strings.TrimSpace(strings.SplitN(req.Report, "\n", 2)[0])
@@ -606,9 +608,25 @@ func (d *Daemon) commitAtHandback(w *worker, req protocol.WorkerHandbackRequest)
 	// so the daemon must not put a commit of untracked files on top of it.
 	// Godot writes a .uid next to every resource, and such files stay in the
 	// worktree. Tracked changes are still saved, because nothing written by
-	// hand may be lost.
-	keepUntracked := complete && dir != "" && handbackNamesHead(context.Background(), dir, base, req.Report)
-	result := d.saveWorkerChanges(w, subject, "handback", !complete, keepUntracked)
+	// hand may be lost. pickHandbackHead is the one place that decides which
+	// head a hand-back records.
+	named := false
+	if complete && dir != "" && protocol.ValidCommit(base) && reportCommitPattern.MatchString(req.Report) {
+		if head, err := gitOut(context.Background(), dir, "rev-parse", "HEAD"); err == nil {
+			if pick, err := pickHandbackHead(context.Background(), dir, branch, base, req.Report); err == nil && pick.claimed == "named" && pick.head == head {
+				named = true
+			}
+		}
+	}
+	d.wmu.Lock()
+	w.keepUntracked = named
+	d.wmu.Unlock()
+	result := d.saveWorkerChanges(w, subject, "handback", !complete)
+	// Once the hand-back is complete its head is the record, so every later
+	// save of this worker keeps untracked files out too.
+	d.wmu.Lock()
+	w.keepUntracked = complete
+	d.wmu.Unlock()
 	if !complete {
 		return ""
 	}

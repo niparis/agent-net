@@ -118,8 +118,8 @@ func TestWorkerEndCommitAfterHandbackSavesTrackedOnly(t *testing.T) {
 	before := gitOutT(t, repo, "rev-parse", "HEAD")
 	writeFiles(t, repo, map[string]string{"tracked.txt": "edited\n", "sprite.uid": "uid://c0ffee\n"})
 	d := commitTestDaemon(t)
-	w := &worker{id: "w_end", worktree: repo, branch: gitOutT(t, repo, "branch", "--show-current")}
-	got := d.saveWorkerEndCommit(w, "handback", true)
+	w := &worker{id: "w_end", worktree: repo, branch: gitOutT(t, repo, "branch", "--show-current"), keepUntracked: true}
+	got := d.saveWorkerEndWIP(w, "handback")
 	if got.Failed != "" || got.SHA == "" || got.Files != 1 {
 		t.Fatalf("unexpected commit result: %+v", got)
 	}
@@ -141,8 +141,8 @@ func TestWorkerEndCommitAfterHandbackLeavesUntrackedOnlyAlone(t *testing.T) {
 	before := gitOutT(t, repo, "rev-parse", "HEAD")
 	writeFiles(t, repo, map[string]string{"sprite.uid": "uid://c0ffee\n"})
 	d := commitTestDaemon(t)
-	w := &worker{id: "w_end", worktree: repo, branch: gitOutT(t, repo, "branch", "--show-current")}
-	got := d.saveWorkerEndCommit(w, "handback", true)
+	w := &worker{id: "w_end", worktree: repo, branch: gitOutT(t, repo, "branch", "--show-current"), keepUntracked: true}
+	got := d.saveWorkerEndWIP(w, "handback")
 	if got.Failed != "" || got.SHA != "" || got.Files != 0 || got.Skipped != "" {
 		t.Fatalf("unexpected commit result: %+v", got)
 	}
