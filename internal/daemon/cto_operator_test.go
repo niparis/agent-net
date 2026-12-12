@@ -70,15 +70,21 @@ func TestCTOOperatorSettingsUndo(t *testing.T) {
 	for _, tc := range []struct {
 		method, get string
 		args        any
+		ownerWords  string
 	}{
-		{"hidden_set", "hidden_get", map[string]any{"sessions": []string{"fixture"}}},
-		{"timezone_set", "timezone_get", map[string]any{"name": "Europe/Paris"}},
-		{"difficulty_set", "difficulty_get", map[string]any{"hard": 77}},
-		{"onboarding_set", "onboarding_get", map[string]any{"step": "see", "state": "done"}},
-		{"worker_floors_set", "worker_floors_get", map[string]any{"floors": map[string]float64{"anthropic": 20}}},
+		{"hidden_set", "hidden_get", map[string]any{"sessions": []string{"fixture"}}, ""},
+		{"timezone_set", "timezone_get", map[string]any{"name": "Europe/Paris"}, "set my time zone"},
+		{"difficulty_set", "difficulty_get", map[string]any{"hard": 77}, "set my difficulty levels"},
+		{"onboarding_set", "onboarding_get", map[string]any{"step": "see", "state": "done"}, ""},
+		{"worker_floors_set", "worker_floors_get", map[string]any{"floors": map[string]float64{"anthropic": 20}}, "set my worker floors"},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
-			raw, _ := json.Marshal(map[string]any{"area": "operator", "method": tc.method, "arguments": tc.args})
+			call := map[string]any{"area": "operator", "method": tc.method, "arguments": tc.args}
+			if tc.ownerWords != "" {
+				ctoOwnerSays(t, n.d, "please "+tc.ownerWords)
+				call["owner_words"] = tc.ownerWords
+			}
+			raw, _ := json.Marshal(call)
 			if _, err := n.d.runCTOTool(ctx, "settings_change", raw); err != nil {
 				t.Fatal(err)
 			}
