@@ -993,7 +993,7 @@ func (d *Daemon) spawnWorkerIO(w *worker, bin string, args []string, env []strin
 			return werr
 		}
 	}
-	// Workers run below the gateway and the daemon (decision 0208).
+	// Workers run below the gateway and the daemon (decision 0209).
 	bin, args = lowprio.Argv(bin, args)
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = w.path

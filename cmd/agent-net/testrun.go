@@ -14,15 +14,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/niparis/agent-net/internal/lowprio"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // test-run runs one local test suite through the machine's admission. The
 // merger uses it for every suite: the daemon grants one suite at a time per
 // machine, and the suite gets the free cores as parallelism and the wall-clock
-// timeout from merger.test_timeout. The suite runs at the lowest priority, like
-// the workers, so the gateway and the daemon stay quick (decision 0208).
+// timeout from merger.test_timeout. The suite runs at normal priority.
 
 // testRunTimeoutExit is the exit code when the timeout killed the suite.
 const testRunTimeoutExit = 124
@@ -125,16 +123,14 @@ func testRunEnv(parallel int) []string {
 	return append(env, "GOMAXPROCS="+n, "GOFLAGS="+flags)
 }
 
-// runTestCommand runs argv in its own process group at the lowest priority,
-// with the suite's environment, and kills the whole group at the timeout.
+// runTestCommand runs argv in its own process group, with the suite's
+// environment, and kills the whole group at the timeout.
 // It returns the command's exit code, or testRunTimeoutExit when the timeout
 // fired. An error means the command could not be started.
 func runTestCommand(parent context.Context, argv []string, parallel int, timeout time.Duration, stdout, stderr io.Writer) (int, error) {
-	// Before the clock: the first call asks the machine what it can do.
-	bin, args := lowprio.Argv(argv[0], argv[1:])
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = testRunEnv(parallel)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
@@ -152,7 +148,6 @@ func runTestCommand(parent context.Context, argv []string, parallel int, timeout
 	if err := cmd.Start(); err != nil {
 		return 1, err
 	}
-	lowprio.Lower(cmd.Process.Pid)
 
 	err := cmd.Wait()
 	if err == nil {

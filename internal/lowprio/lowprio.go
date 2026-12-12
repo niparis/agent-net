@@ -1,6 +1,6 @@
-// Package lowprio puts the heavy work agent-net starts (worker process trees,
-// test suites) below everything else on the machine, so that the gateway and
-// the daemon answer first. Every step is best effort: a machine that cannot
+// Package lowprio puts the heavy work agent-net starts (worker process trees)
+// below everything else on the machine, so that the gateway and the daemon
+// answer first. Every step is best effort: a machine that cannot
 // take one still runs the work.
 package lowprio
 

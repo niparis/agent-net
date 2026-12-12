@@ -6,15 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/niparis/agent-net/internal/lowprio"
 )
 
 func envValue(env []string, key string) (string, bool) {
@@ -75,8 +72,7 @@ func TestTestRunKillsProcessGroupAtTimeout(t *testing.T) {
 	script := `sleep 30 & echo $! > "$1"; wait`
 	var out bytes.Buffer
 	start := time.Now()
-	// Long enough for the shell to write the pid on a loaded machine.
-	code, err := runTestCommand(context.Background(), []string{"sh", "-c", script, "sh", pidFile}, 1, 2*time.Second, &out, &out)
+	code, err := runTestCommand(context.Background(), []string{"sh", "-c", script, "sh", pidFile}, 1, 250*time.Millisecond, &out, &out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,12 +101,15 @@ func TestTestRunKillsProcessGroupAtTimeout(t *testing.T) {
 	}
 }
 
-// A suite is heavy work next to the gateway and the daemon, so it and what it
-// starts run at the lowest priority. The child is this test binary, which
-// waits until it sees that priority and then starts a child of its own.
-func TestTestRunChildRunsAtLowestPriority(t *testing.T) {
-	lowprio.SkipIfDenied(t)
-	t.Setenv("AGENT_NET_NICE_HELPER", "suite")
+// The suite must run at the priority of the test runner, so a merger's suite
+// is not starved behind the workers on the machine. The child is this test
+// binary, which prints its own priority when the helper variable is set.
+func TestTestRunKeepsNormalPriority(t *testing.T) {
+	t.Setenv("AGENT_NET_NICE_HELPER", "1")
+	own, err := syscall.Getpriority(syscall.PRIO_PROCESS, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var out bytes.Buffer
 	code, err := runTestCommand(context.Background(), []string{os.Args[0], "-test.run=^TestHelperPrintPriority$"}, 1, time.Minute, &out, &out)
 	if err != nil {
@@ -119,31 +118,16 @@ func TestTestRunChildRunsAtLowestPriority(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("helper exit code %d; output %s", code, out.String())
 	}
-	for _, want := range []string{"PRIORITY=suite:19 ", "PRIORITY=child:19 "} {
-		if !strings.Contains(out.String(), want) {
-			t.Fatalf("suite output %q, want %q", out.String(), want)
-		}
+	if want := fmt.Sprintf("PRIORITY=%d ", own); !strings.Contains(out.String(), want) {
+		t.Fatalf("suite output %q, want %q: the suite must keep the runner's priority", out.String(), want)
 	}
 }
 
-// TestHelperPrintPriority is the child of TestTestRunChildRunsAtLowestPriority.
+// TestHelperPrintPriority is the child of TestTestRunKeepsNormalPriority.
 func TestHelperPrintPriority(t *testing.T) {
-	role := os.Getenv("AGENT_NET_NICE_HELPER")
-	if role == "" {
-		t.Skip("runs only as the child of TestTestRunChildRunsAtLowestPriority")
+	if os.Getenv("AGENT_NET_NICE_HELPER") != "1" {
+		t.Skip("runs only as the child of TestTestRunKeepsNormalPriority")
 	}
-	prio, err := lowprio.NiceOf(0)
-	// The parent lowers the suite right after its start.
-	for deadline := time.Now().Add(2 * time.Second); err == nil && prio != 19 && time.Now().Before(deadline); prio, err = lowprio.NiceOf(0) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	fmt.Printf("PRIORITY=%s:%d err=%v\n", role, prio, err)
-	if role == "suite" {
-		child := exec.Command(os.Args[0], "-test.run=^TestHelperPrintPriority$")
-		child.Env = append(os.Environ(), "AGENT_NET_NICE_HELPER=child")
-		child.Stdout = os.Stdout
-		if err := child.Run(); err != nil {
-			t.Fatal(err)
-		}
-	}
+	prio, err := syscall.Getpriority(syscall.PRIO_PROCESS, 0)
+	fmt.Printf("PRIORITY=%d err=%v\n", prio, err)
 }

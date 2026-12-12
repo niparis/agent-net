@@ -2,18 +2,18 @@
 """Times a gateway call while a CPU- and disk-heavy child runs next to the gateway.
 
 Three states, taken in turns so that other load on the machine falls on all of
-them: no child, a child at nice 5 (how workers ran before decision 0208), and
-the same child under `agent-net test-run` (lowest priority).
+them: no child, a child at nice 5 (how workers ran before decision 0209), and
+the same child at the priority a worker gets now (nice 19, lowest disk priority).
 
 Everything is throwaway: a build, a gateway and one daemon in a temp folder.
 The real agent-net is not touched. A gateway here is not a service, so the
-settings of the service files are not measured. The user's systemd is hidden
-from the rig, so on Linux the slice is not measured either: nice and the I/O
-class are.
+settings of the service files are not measured. The child is started with the
+same priority tools a worker gets, not by the daemon, so on Linux the slice is
+not measured either: nice and the I/O class are.
 
     scripts/priority-latency.py [--rounds 3] [--calls 30] [--procs CORES]
 """
-import argparse, json, os, shutil, signal, socket, statistics, subprocess, sys, tempfile, time
+import argparse, os, shutil, signal, socket, statistics, subprocess, sys, tempfile, time
 
 p = argparse.ArgumentParser()
 p.add_argument("--rounds", type=int, default=3)
@@ -40,8 +40,7 @@ def wait_for(what, ok, limit=60):
         if time.monotonic() > deadline:
             global keep
             keep = True
-            said = open(f"{tmp}/test-run.log").read()[-500:] if os.path.exists(f"{tmp}/test-run.log") else ""
-            raise SystemExit(f"timed out waiting for {what}; logs are in {tmp}\n{said}")
+            raise SystemExit(f"timed out waiting for {what}; logs are in {tmp}")
         time.sleep(0.1)
 
 
@@ -60,12 +59,16 @@ def call_ms():
     return (time.monotonic() - start) * 1000
 
 
-# The child: CPU spinners and one disk writer. After a second, when test-run
-# has lowered it, it reports its own priority.
+# What internal/lowprio gives a worker, as commands.
+LOWEST = ["nice", "-n", "19"] + (
+    ["/usr/sbin/taskpolicy", "-d", "throttle"] if sys.platform == "darwin" else
+    ["ionice", "-c", "3"] if shutil.which("ionice") else [])
+
+# The child: CPU spinners and one disk writer. It reports its own priority.
 child_script = (
     f"cd {tmp}; i=0; while [ $i -lt {a.procs} ]; do yes >/dev/null & i=$((i+1)); done; "
     "while :; do dd if=/dev/zero of=disk bs=1048576 count=256 2>/dev/null; sync; done & "
-    "sleep 1; python3 -c 'import os;print(os.getpriority(os.PRIO_PROCESS,0))' > nice.tmp; mv nice.tmp ready; wait")
+    "python3 -c 'import os;print(os.getpriority(os.PRIO_PROCESS,0))' > nice.tmp; mv nice.tmp ready; wait")
 
 
 def measure(state):
@@ -73,11 +76,9 @@ def measure(state):
     child = None
     if os.path.exists(ready):
         os.remove(ready)
-    if state == "nice 5 child":
-        child = subprocess.Popen(["nice", "-n", "5", "sh", "-c", child_script], env=env, start_new_session=True)
-    elif state == "test-run child":
-        child = subprocess.Popen([binary, "test-run", "--timeout", "10m", "--", "sh", "-c", child_script],
-                                 env=env, stdout=subprocess.DEVNULL, stderr=open(f"{tmp}/test-run.log", "a"))
+    prefix = {"nice 5 child": ["nice", "-n", "5"], "lowest child": LOWEST}.get(state)
+    if prefix:
+        child = subprocess.Popen([*prefix, "sh", "-c", child_script], env=env, start_new_session=True)
     nice = "-"
     try:
         if child:
@@ -86,10 +87,7 @@ def measure(state):
         return nice, [call_ms() for _ in range(a.calls)]
     finally:
         if child:
-            if state == "nice 5 child":
-                os.killpg(child.pid, signal.SIGKILL)
-            else:
-                child.send_signal(signal.SIGTERM)  # test-run kills its group
+            os.killpg(child.pid, signal.SIGKILL)
             child.wait(timeout=60)
 
 
@@ -105,15 +103,10 @@ try:
     wait_for("the gateway", lambda: "listening" in open(f"{tmp}/gateway.log").read())
     join = agent_net("enroll", "--data", f"{tmp}/gw", "--host", "127.0.0.1", "--port", str(port)).strip()
     agent_net("join", join)
-    # The suite must be admitted whatever else the machine is doing.
-    node = f"{tmp}/cfg/node.json"
-    cfg = json.load(open(node)) if os.path.exists(node) else {}
-    cfg["workers"] = {"cpu_target": 100, "cpu_hot": 100, "mem_reserve": "1MB"}
-    json.dump(cfg, open(node, "w"))
     serve("daemon", "daemon")
     wait_for("the daemon", lambda: subprocess.run([binary, "nodes"], env=env, capture_output=True).returncode == 0)
 
-    states = ["no child", "nice 5 child", "test-run child"]
+    states = ["no child", "nice 5 child", "lowest child"]
     samples, nices = {s: [] for s in states}, {}
     print(f"cores={os.cpu_count()} child_spinners={a.procs} calls={a.calls} rounds={a.rounds}")
     for r in range(a.rounds):
@@ -122,7 +115,7 @@ try:
             samples[state] += got
         print(f"round {r + 1}: load {os.getloadavg()[0]:.0f}  " +
               "  ".join(f"{s}: median {statistics.median(samples[s][-a.calls:]):.0f} ms" for s in states))
-    if nices["test-run child"] != "19":
+    if nices["lowest child"] != "19":
         print("WARNING: this shell may not change a priority (a sandbox?), so the child was not lowered")
         failed = True
     print(f"\n{'state':16} {'nice':>4} {'median':>8} {'p90':>8} {'max':>8}   (ms, `agent-net nodes`)")

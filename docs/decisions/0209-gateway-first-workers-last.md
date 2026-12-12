@@ -1,4 +1,4 @@
-# 0208 - The gateway runs first, workers and test suites last
+# 0209 - The gateway runs first, workers last
 
 **Status:** Built
 
@@ -9,7 +9,7 @@ The owner asked to give the gateway max priority. The gateway machine also runs 
 ## What we do
 
 - The gateway service asks for the highest CPU and disk priority a user service can get.
-- Every worker process tree and every `test-run` suite runs at the lowest.
+- Every worker process tree runs at the lowest.
 - Each step is a capability check. No version gate, and nothing needs root.
 - It does not matter what the work is. There is no rule for a language or a tool.
 
@@ -17,8 +17,8 @@ The settings are in [reference: priority](../reference.md#priority).
 
 On Linux a nice value only ranks processes inside one cgroup. The gateway has its own service cgroup, so nice alone would not rank it against the workers. That is why the gateway has a weight and the work has a slice.
 
-`test-run` had stopped lowering its suites, so that a merger's suite was not starved behind the workers. Both are now at the same lowest priority, so the suite is still not behind the workers.
+`test-run` suites keep the priority of the merger session that runs them. The merger owns test speed, and workers at the lowest priority are already behind its suites.
 
 ## Not done
 
-Admission, the test slot and the CPU target are unchanged.
+Admission, the test slot and the CPU target are unchanged. A merger's suite is not lowered. Against it the gateway has only its own higher priority.
