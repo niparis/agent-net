@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -71,40 +70,5 @@ func TestCTOPollAsksItsReadsTogether(t *testing.T) {
 	}
 	if msg.err != nil {
 		t.Fatalf("poll failed: %v", msg.err)
-	}
-}
-
-// The Desk loads active, done and stopped changes. The three reads are
-// independent, so the Desk does not wait for one before it asks the next: with
-// one 5 s deadline for all, a slow first read left nothing for the others and
-// the list never loaded.
-func TestChangesStatesAreReadTogether(t *testing.T) {
-	var mu sync.Mutex
-	asked := map[string]bool{}
-	allAsked := make(chan struct{})
-	call := func(ctx context.Context, method string, params any) (json.RawMessage, error) {
-		args, _ := params.(protocol.ChangesFindArgs)
-		mu.Lock()
-		asked[args.State] = true
-		if len(asked) == 3 {
-			select {
-			case <-allAsked:
-			default:
-				close(allAsked)
-			}
-		}
-		mu.Unlock()
-		if args.State == protocol.ChangeListActive {
-			select {
-			case <-allAsked:
-			case <-time.After(1500 * time.Millisecond):
-				return nil, errors.New("the active read waited for the other states: they were asked one after the other")
-			}
-		}
-		return json.RawMessage(`{"items":[]}`), nil
-	}
-	src := newGatewayDelivery(call)
-	if _, err := src.Changes(context.Background(), ""); err != nil {
-		t.Fatal(err)
 	}
 }

@@ -62,14 +62,14 @@ func newChangesGateway() *changesGateway {
 
 // The changes topic moves with every message, but the list does not. A page
 // the gateway says is the same is not read again, nor are the pages after it,
-// and the view still gets every row.
+// and the view still gets every active row.
 func TestChangesDoNotRereadPagesTheGatewayCallsUnchanged(t *testing.T) {
 	gw := newChangesGateway()
 	now := time.Unix(1000, 0)
 	src := newGatewayDelivery(gw.call)
 	src.SetFullRead(true)
 	first, err := src.Changes(context.Background(), "")
-	if err != nil || len(first) != 4 {
+	if err != nil || len(first) != 3 {
 		t.Fatalf("first read: %d rows, %v", len(first), err)
 	}
 	asksAfterFirst, laterAfterFirst := gw.asks, gw.laterAsk
@@ -79,28 +79,27 @@ func TestChangesDoNotRereadPagesTheGatewayCallsUnchanged(t *testing.T) {
 	src.SetFullRead(false)
 	now = now.Add(5 * time.Second)
 	second, err := src.Changes(context.Background(), "")
-	if err != nil || len(second) != 4 {
+	if err != nil || len(second) != 3 {
 		t.Fatalf("second read: %d rows, %v", len(second), err)
 	}
-	if got := gw.asks - asksAfterFirst; got != 3 {
-		t.Fatalf("an unchanged list took %d asks, want the 3 first pages only", got)
+	if got := gw.asks - asksAfterFirst; got != 1 {
+		t.Fatalf("an unchanged list took %d asks, want the first page only", got)
 	}
 	if gw.laterAsk != laterAfterFirst {
 		t.Fatal("an unchanged list read its later pages again")
 	}
-	// A change on the first page of one state reads that state again, with its
-	// later pages, and leaves the others alone.
+	// A change on the first page reads the list again, with its later pages.
 	gw.mu.Lock()
 	gw.etags[protocol.ChangeListActive] = "a2"
 	gw.pages[protocol.ChangeListActive][0][0] = changeRow("c9")
 	gw.mu.Unlock()
 	before, laterBefore := gw.asks, gw.laterAsk
 	third, err := src.Changes(context.Background(), "")
-	if err != nil || len(third) != 4 || third[0].ID != "c9" {
+	if err != nil || len(third) != 3 || third[0].ID != "c9" {
 		t.Fatalf("third read: %+v %v", third, err)
 	}
-	if gw.asks-before != 4 || gw.laterAsk-laterBefore != 1 {
-		t.Fatalf("a changed state took %d asks and %d later pages, want 4 and 1", gw.asks-before, gw.laterAsk-laterBefore)
+	if gw.asks-before != 2 || gw.laterAsk-laterBefore != 1 {
+		t.Fatalf("a changed list took %d asks and %d later pages, want 2 and 1", gw.asks-before, gw.laterAsk-laterBefore)
 	}
 	// The safety read asks for every page again.
 	src.SetFullRead(true)
@@ -108,8 +107,8 @@ func TestChangesDoNotRereadPagesTheGatewayCallsUnchanged(t *testing.T) {
 	if _, err := src.Changes(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
-	if gw.asks-before != 4 {
-		t.Fatalf("a full read took %d asks, want 4", gw.asks-before)
+	if gw.asks-before != 2 {
+		t.Fatalf("a full read took %d asks, want 2", gw.asks-before)
 	}
 }
 

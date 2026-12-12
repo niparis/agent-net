@@ -454,6 +454,9 @@ type Daemon struct {
 	agyEvents           map[string]antigravityEvent // guarded by mu
 	agyStarts           map[string]*agyStartWait    // start ID -> the pane waiting for its conversation, guarded by mu
 	ctoGraph            ctoGraphWindow
+	ctoSettingsMigrated atomic.Bool
+	ctoOnNode           ctoNodeCache
+	workersReads        workersViewCache
 	operatorReads       operatorReadCache
 	startedSessions     map[string]protocol.StartedSession // guarded by mu
 	startedRelays       map[string]string                  // start ID -> machine, guarded by mu

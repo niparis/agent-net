@@ -85,7 +85,34 @@ func (d *Daemon) modelsForHarness(ctx context.Context, name string) ([]string, b
 	return models, false, nil
 }
 
+// readHarnessModels is the live model list of one harness, kept for
+// ModelListTTL so a settings read does not start a harness process every time.
+// The cache lives here, not only in modelsForHarness, because the settings and
+// role readers call it directly.
 func (d *Daemon) readHarnessModels(ctx context.Context, name string) ([]string, error) {
+	d.modelMu.Lock()
+	if e, ok := d.modelCache[name]; ok && time.Since(e.fetched) < ModelListTTL {
+		models := append([]string(nil), e.models...)
+		d.modelMu.Unlock()
+		return models, nil
+	}
+	d.modelMu.Unlock()
+	models, err := d.readHarnessModelsLive(ctx, name)
+	if err != nil || len(models) == 0 {
+		// An empty or failed read is never kept: a login or quota that was
+		// just fixed is seen on the next call.
+		return models, err
+	}
+	d.modelMu.Lock()
+	if d.modelCache == nil {
+		d.modelCache = map[string]modelCacheEntry{}
+	}
+	d.modelCache[name] = modelCacheEntry{models: append([]string(nil), models...), fetched: time.Now()}
+	d.modelMu.Unlock()
+	return models, nil
+}
+
+func (d *Daemon) readHarnessModelsLive(ctx context.Context, name string) ([]string, error) {
 	if d.cfg.ListModels != nil {
 		return d.cfg.ListModels(ctx, name)
 	}

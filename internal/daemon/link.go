@@ -440,6 +440,15 @@ func (d *Daemon) runLink(ctx context.Context) (up bool, err error) {
 	}
 	d.mu.Unlock()
 	d.Logf("connected to gateway")
+	// Keep the topic versions current for the daemon's own caches, even when
+	// no TUI is open. It is one call per link.
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		if err := d.topics.watch(rctx, l); err != nil && rctx.Err() == nil {
+			d.Logf("topic watch: %v", err)
+		}
+	}()
 	d.startCTOAfterRestart()
 	for _, rm := range left {
 		if d.sessionByID(rm.remove.SessionID) == nil {
