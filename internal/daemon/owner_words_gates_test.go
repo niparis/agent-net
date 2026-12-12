@@ -86,7 +86,7 @@ func TestStepReportSendsTheOwnerWordsAheadOfTheReport(t *testing.T) {
 	r := newApprovalRig(t)
 	words := "yes, merge the login fix now"
 	now := r.n.d.ownerPromptNow()
-	r.n.d.keepOwnerPrompt(r.chiefID, words, now, now)
+	r.n.d.keepOwnerPrompt(r.chiefID, ownerPrompt{at: now, text: words}, now)
 	if err := r.approve(r.local, words); err != nil {
 		t.Fatalf("approval with words only this machine has: %v", err)
 	}

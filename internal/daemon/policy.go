@@ -160,7 +160,6 @@ func (lc *localConn) policyCall(ctx context.Context, client string, ls *localSes
 		d.whenClaudeOwnerPrompt(ctx, p, func(ctx context.Context, owner bool) {
 			text := ""
 			if owner {
-				d.rememberOwnerPrompt(sid, p.Prompt)
 				if segments := protocol.OwnerTypedSegments(p.Prompt); len(segments) > 0 {
 					_, _ = d.call(ctx, "signal.prompt", map[string]string{"session_id": sid, "prompt": strings.Join(segments, " ")})
 				}
@@ -249,12 +248,19 @@ func (d *Daemon) recordOwnerOpen(ctx context.Context, id string) {
 }
 
 // ownerTyped is the owner's own prompt in a session (a typed line, not a peer
-// message). Whatever the session waited for is answered or overtaken: the
-// wait ends here, whichever harness reported it, and the gateway closes the
-// session's open question and approval items. text is what he typed, when the
-// harness reports it: the gateway keeps it as his answer. A pasted block is
-// removed first, so agent text he pasted never becomes his answer.
+// message), whichever harness reported it. text is what he typed, when the
+// harness reports it: it is kept as his words, and it answers the session.
 func (d *Daemon) ownerTyped(ctx context.Context, ls *localSession, sid, text string) {
+	d.rememberOwnerPrompt(sid, text)
+	d.ownerAnswered(ctx, ls, sid, text)
+}
+
+// ownerAnswered is ownerTyped for words that are already kept. Whatever the
+// session waited for is answered or overtaken: the wait ends here, and the
+// gateway closes the session's open question and approval items and keeps text
+// as his answer. A pasted block is removed first, so agent text he pasted never
+// becomes his answer.
+func (d *Daemon) ownerAnswered(ctx context.Context, ls *localSession, sid, text string) {
 	d.setWaiting(ls, nil)
 	_, _ = d.call(ctx, "session.owner_use", map[string]any{"session_id": sid, "prompt": true,
 		"text": strings.Join(protocol.OwnerTypedSegments(text), " ")})

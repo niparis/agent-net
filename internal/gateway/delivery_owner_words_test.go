@@ -24,7 +24,7 @@ func ownerApprovalRig(t *testing.T, rule string) (*deliveryRig, protocol.StepRep
 
 func (r *deliveryRig) ownerTypes(session, text string) {
 	r.t.Helper()
-	if err := r.s.KeepOwnerWords(session, text, r.s.now()); err != nil {
+	if err := r.s.KeepOwnerWords(session, text, r.s.now(), false); err != nil {
 		r.t.Fatal(err)
 	}
 }

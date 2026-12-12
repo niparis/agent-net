@@ -60,7 +60,7 @@ func TestOwnerWordsFindNamesWhereAndWhenHeTyped(t *testing.T) {
 	}
 	at, err := time.Parse(time.RFC3339, a.At)
 	if err != nil || time.Since(at) < 0 || time.Since(at) > protocol.OwnerWordsWindow {
-		t.Fatalf("at %q is not a time in the last 3 hours: %v", a.At, err)
+		t.Fatalf("at %q is not a time in the window: %v", a.At, err)
 	}
 	if strings.Contains(raw, "please start") {
 		t.Fatalf("the answer carries the owner's text: %s", raw)

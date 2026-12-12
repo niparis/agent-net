@@ -1,18 +1,12 @@
 package gateway
 
 import (
+	"database/sql"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
-)
-
-// maxOwnerWordsPerSession and maxOwnerWordsBytes bound the store, the same
-// bounds a machine keeps in memory.
-const (
-	maxOwnerWordsPerSession = 20
-	maxOwnerWordsBytes      = 16 * 1024
 )
 
 // ownerWords keeps what the owner typed in each session for
@@ -27,8 +21,9 @@ type ownerWords struct {
 }
 
 type ownerWordsEntry struct {
-	at   int64
-	text string
+	at    int64
+	text  string
+	exact bool
 }
 
 // dropExpired removes the entries older than since. Callers hold mu.
@@ -51,14 +46,15 @@ func (o *ownerWords) dropExpired(since int64) {
 // KeepOwnerWords keeps a prompt the owner typed in a session. The machine has
 // already removed pasted blocks and the turns a harness injects; an injected
 // turn that still reaches here is dropped. Words older than the window are
-// not kept, and keeping new ones drops the expired entries.
-func (s *Store) KeepOwnerWords(session, text string, at time.Time) error {
+// not kept, and keeping new ones drops the expired entries. exact is as in
+// protocol.OwnerWordsKeep.
+func (s *Store) KeepOwnerWords(session, text string, at time.Time, exact bool) error {
 	text = strings.TrimSpace(text)
 	if session == "" || text == "" || protocol.InjectedClaudePrompt(text) {
 		return nil
 	}
-	if len(text) > maxOwnerWordsBytes {
-		text = strings.ToValidUTF8(text[:maxOwnerWordsBytes], "")
+	if len(text) > protocol.MaxOwnerWordsBytes {
+		text = strings.ToValidUTF8(text[:protocol.MaxOwnerWordsBytes], "")
 	}
 	now := s.now()
 	if at.IsZero() || at.After(now) {
@@ -79,37 +75,27 @@ func (s *Store) KeepOwnerWords(session, text string, at time.Time) error {
 	// A machine sends its words again when it reconnects: a prompt is kept
 	// once, at its latest time.
 	for i, e := range list {
-		if e.text == text {
+		if e.text == text && e.exact == exact {
 			list[i].at = max(e.at, at.UnixNano())
 			return nil
 		}
 	}
-	list = append(list, ownerWordsEntry{at: at.UnixNano(), text: text})
-	if len(list) > maxOwnerWordsPerSession {
-		list = append([]ownerWordsEntry(nil), list[len(list)-maxOwnerWordsPerSession:]...)
+	list = append(list, ownerWordsEntry{at: at.UnixNano(), text: text, exact: exact})
+	if len(list) > protocol.MaxOwnerWordsPerSession {
+		list = append([]ownerWordsEntry(nil), list[len(list)-protocol.MaxOwnerWordsPerSession:]...)
 	}
 	o.by[session] = list
 	return nil
 }
 
-// FindOwnerWords finds the quote in what the owner typed in any session in
-// the last window, ignoring case and white space. It names the latest prompt
-// that holds it, and never returns the text.
+// FindOwnerWords finds the quote in what the owner typed in any session, or in
+// a message he sent in person, in the last window, ignoring case and white
+// space. It names the latest one that holds it, by the session he typed in or
+// sent to, and never returns the text.
 func (s *Store) FindOwnerWords(quote string) (protocol.OwnerWordsFound, error) {
-	return s.FindOwnerWordsFor(quote, "")
-}
-
-// FindOwnerWordsFor is FindOwnerWords, and also looks in the messages the
-// owner sent in person to caller. Only the session he sent a message to may
-// quote it. A message from any other sender does not count, whatever its body
-// says. The returned session is the prompt's, or the caller's for a message.
-func (s *Store) FindOwnerWordsFor(quote, caller string) (protocol.OwnerWordsFound, error) {
 	since := s.now().Add(-protocol.OwnerWordsWindow).UnixNano()
 	best := s.findKeptOwnerWords(quote, since)
-	if caller == "" {
-		return best, nil
-	}
-	fromMessage, err := s.findOwnerMessageWords(quote, caller, since)
+	fromMessage, err := s.findOwnerMessageWords(quote, since)
 	if err != nil {
 		return best, err
 	}
@@ -129,7 +115,7 @@ func (s *Store) findKeptOwnerWords(quote string, since int64) protocol.OwnerWord
 	var best protocol.OwnerWordsFound
 	for session, list := range o.by {
 		for _, e := range list {
-			if e.at > best.At && protocol.OwnerWordsMatch(quote, []string{e.text}) {
+			if e.at > best.At && protocol.OwnerRecordMatch(quote, e.text, e.exact) {
 				best = protocol.OwnerWordsFound{Found: true, Session: session, At: e.at}
 			}
 		}
@@ -137,34 +123,45 @@ func (s *Store) findKeptOwnerWords(quote string, since int64) protocol.OwnerWord
 	return best
 }
 
-// findOwnerMessageWords looks in the stored messages the owner sent to caller
-// in the window. The sender's harness comes from the session record, never
-// from the message body, so only the owner's in-person send counts.
-func (s *Store) findOwnerMessageWords(quote, caller string, since int64) (protocol.OwnerWordsFound, error) {
+// findOwnerMessageWords looks in the stored messages the owner sent in the
+// window. The sender's harness comes from the session record, never from the
+// message body, so only a send as the owner counts. Some of those are not words
+// the owner typed: a worker's brief, a notice (both kinds of agent-net text),
+// and his overrule or let stand of an agent's answer, which repeats the agent's
+// request.
+func (s *Store) findOwnerMessageWords(quote string, since int64) (protocol.OwnerWordsFound, error) {
 	owners, err := s.ownerSessionIDs()
 	if err != nil {
 		return protocol.OwnerWordsFound{}, err
 	}
 	var best protocol.OwnerWordsFound
 	for _, owner := range owners {
-		rows, err := s.db.Query(`SELECT body, created_at FROM messages
-			WHERE sender=? AND recipient=? AND created_at>=? AND state<>?`,
-			owner, caller, since, protocol.StateWithdrawn)
+		rows, err := s.db.Query(`SELECT recipient, type, parent_id, body, worker_task, created_at FROM messages m
+			WHERE sender=? AND created_at>=? AND state<>? AND type<>? AND idem_key NOT LIKE ?
+			AND NOT EXISTS (SELECT 1 FROM graph_outcomes go WHERE go.overrule_message_id=m.id)`,
+			owner, since, protocol.StateWithdrawn, protocol.TypeNotification, ownerItemKeyPrefix+"%")
 		if err != nil {
 			return best, err
 		}
 		for rows.Next() {
-			var body string
+			var m protocol.Message
+			var workerTask sql.NullBool
 			var at int64
-			if err := rows.Scan(&body, &at); err != nil {
+			if err := rows.Scan(&m.To, &m.Type, &m.ParentID, &m.Body, &workerTask, &at); err != nil {
 				rows.Close()
 				return best, err
 			}
+			if workerTask.Valid {
+				m.WorkerTask = &workerTask.Bool
+			}
+			if at <= best.At || protocol.IsWorkerTask(m) {
+				continue
+			}
 			// The same trimming as a prompt he typed: a pasted block, or a
 			// block a harness injected, is not his own words.
-			text := strings.Join(protocol.OwnerTypedSegments(body), protocol.OwnerTypedSeparator)
-			if at > best.At && protocol.OwnerWordsMatch(quote, []string{text}) {
-				best = protocol.OwnerWordsFound{Found: true, Session: caller, At: at, Source: protocol.OwnerWordsSourceMessage}
+			text := strings.Join(protocol.OwnerTypedSegments(m.Body), protocol.OwnerTypedSeparator)
+			if protocol.OwnerWordsMatch(quote, []string{text}) {
+				best = protocol.OwnerWordsFound{Found: true, Session: m.To, At: at, Source: protocol.OwnerWordsSourceMessage}
 			}
 		}
 		err = rows.Err()

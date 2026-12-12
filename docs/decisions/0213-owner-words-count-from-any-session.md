@@ -14,7 +14,7 @@ There were two checks of the owner's words. A worker start looked in every sessi
 
 ## What we do
 
-- There is one check. It is the one a worker start runs: the caller's session, then every session of its machine, then the gateway's store of what the owner typed on every machine, and in-person messages to the caller.
+- There is one check. It is the one a worker start runs: the caller's session, then every session of its machine, then the gateway's store of what the owner typed on every machine, and every message the owner sent in person, to any session (decision [0215](0215-owner-words-sources-and-window.md)).
 - Every gate that took the CTO's `owner_words` uses it. The second check is removed. This replaces the "typed in the CTO chat" rule of decision [0165](0165-cto-owner-words-are-approval.md). The rest of 0165 stands.
 - `agent_step_report` takes `owner_words` on an approval step that the owner or a delegate decides. Any session that is not a worker may report it. The gateway looks the quote up in its own record. The evidence says `by` owner, `reported_by` the session, and `owner_words_session` where the words were typed. The words are not stored.
 - A review, a test or a merge never takes `owner_words`.

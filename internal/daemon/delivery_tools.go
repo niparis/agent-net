@@ -551,7 +551,7 @@ func (d *Daemon) shareOwnerWords(ctx context.Context, caller, words string) {
 	if !ok {
 		return
 	}
-	if _, err := d.call(ctx, protocol.FrameOwnerWordsKeep, protocol.OwnerWordsKeep{Session: src.session, Text: src.text, At: src.at.UnixNano()}); err != nil {
+	if _, err := d.call(ctx, protocol.FrameOwnerWordsKeep, src.prompt.frame(src.session)); err != nil {
 		d.Logf("owner words: not sent ahead of the step report: %v", err)
 	}
 }

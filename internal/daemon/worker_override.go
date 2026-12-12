@@ -13,23 +13,21 @@ import (
 // A caller cannot override agent-net's worker picker without a human
 // confirming it. An agent's start that sets a selection field (harness, model,
 // provider, effort, not_family, machine) goes ahead only with the owner's own
-// words: a prompt he typed, or a message he sent in person to the caller.
+// words: a prompt he typed, an answer he gave, or a message he sent in person.
 // See protocol/worker_override.go.
 
-const (
-	// ownerPromptWindow is how long a prompt of the owner counts as his words.
-	ownerPromptWindow = protocol.OwnerWordsWindow
-	// maxOwnerPromptsPerSession and maxOwnerPromptBytes bound the memory used.
-	maxOwnerPromptsPerSession = 20
-	maxOwnerPromptBytes       = 16 * 1024
-)
+// ownerPromptWindow is how long a prompt of the owner counts as his words.
+const ownerPromptWindow = protocol.OwnerWordsWindow
 
-// ownerPrompts keeps what the owner typed in each session, for the last few
-// hours. It lives in memory only and is never logged: the daemon learns the
-// text from the Claude Code prompt hook (policyCall), and after a restart from
-// the Claude transcripts (sweepQueuedOwnerPrompts). A harness without those has
-// none here: only words he typed elsewhere or sent in person count for
-// its starts.
+// ownerPrompts keeps what the owner typed in each session, for the last
+// ownerPromptWindow. It lives in memory only and is never logged. The sources
+// are: the Claude Code prompt hook (policyCall); the Claude transcripts, for
+// lines queued during a turn, for his answers in the question box, and after a
+// restart (sweepQueuedOwnerPrompts); and a typed prompt in Codex
+// (onUserMessage) and agy (note). Pi and OpenCode give none: neither tells his
+// typing from a program's prompt (decision 0215).
+// A worker's session is never recorded. His messages from the TUI and the
+// command line are not here: the gateway finds them in its store.
 type ownerPrompts struct {
 	mu sync.Mutex
 	by map[string][]ownerPrompt
@@ -43,11 +41,16 @@ type ownerPrompts struct {
 	// taken yet. Any sweep may read a line first (the link-up refill, a quote
 	// check), so the Stop hook cannot rely on its own sweep to find it.
 	stopQueued map[string]queuedLine
+	// asked holds the IDs of the question box calls a sweep read that have no
+	// result yet (claude_question_answers.go). sweepMu guards it.
+	asked map[string][]askedQuestion
 }
 
 type ownerPrompt struct {
 	at   time.Time
 	text string
+	// exact is set for the label of an option he picked (protocol.OwnerRecordMatch).
+	exact bool
 }
 
 func (d *Daemon) ownerPromptNow() time.Time {
@@ -74,8 +77,8 @@ func ownerWordsText(text string) (string, bool) {
 		return "", false
 	}
 	text = strings.Join(segments, protocol.OwnerTypedSeparator)
-	if len(text) > maxOwnerPromptBytes {
-		text = strings.ToValidUTF8(text[:maxOwnerPromptBytes], "")
+	if len(text) > protocol.MaxOwnerWordsBytes {
+		text = strings.ToValidUTF8(text[:protocol.MaxOwnerWordsBytes], "")
 	}
 	return text, true
 }
@@ -85,18 +88,32 @@ func ownerWordsText(text string) (string, bool) {
 // pasted is removed here, so every store of the owner's words holds only what
 // he typed.
 func (d *Daemon) rememberOwnerPromptAt(session, text string, at time.Time) {
-	if session == "" {
-		return
+	if text, ok := ownerWordsText(text); ok {
+		d.keepOwnerWords(session, ownerPrompt{at: at, text: text})
 	}
-	text, ok := ownerWordsText(text)
-	if !ok {
+}
+
+// rememberOwnerPick keeps the label of an option the owner picked. It stays
+// whole: only the whole label counts, so nothing is cut out of it, and one over
+// the store's limit is dropped rather than cut.
+func (d *Daemon) rememberOwnerPick(session, label string, at time.Time) {
+	if label = strings.TrimSpace(label); len(label) <= protocol.MaxOwnerWordsBytes {
+		d.keepOwnerWords(session, ownerPrompt{at: at, text: label, exact: true})
+	}
+}
+
+// keepOwnerWords keeps one record of the owner's words, here and at the
+// gateway. A worker's turns are a brief and agent messages, so nothing of a
+// worker's session is kept.
+func (d *Daemon) keepOwnerWords(session string, p ownerPrompt) {
+	if session == "" || p.text == "" || d.workerBySession(session) != nil {
 		return
 	}
 	now := d.ownerPromptNow()
-	if now.Sub(at) > ownerPromptWindow {
+	if now.Sub(p.at) > ownerPromptWindow {
 		return
 	}
-	d.keepOwnerPrompt(session, text, at, now)
+	d.keepOwnerPrompt(session, p, now)
 	// The gateway keeps the words too, so a quote counts on every machine.
 	// The call runs outside every lock: this runs under the sweep's lock. A
 	// daemon that has not started has no gateway link.
@@ -106,13 +123,17 @@ func (d *Daemon) rememberOwnerPromptAt(session, text string, at time.Time) {
 	d.goBackground(func() {
 		ctx, cancel := context.WithTimeout(d.ctoCtx, 30*time.Second)
 		defer cancel()
-		if _, err := d.call(ctx, protocol.FrameOwnerWordsKeep, protocol.OwnerWordsKeep{Session: session, Text: text, At: at.UnixNano()}); err != nil {
+		if _, err := d.call(ctx, protocol.FrameOwnerWordsKeep, p.frame(session)); err != nil {
 			d.Logf("owner words: not kept at the gateway: %v", err)
 		}
 	})
 }
 
-func (d *Daemon) keepOwnerPrompt(session, text string, at, now time.Time) {
+func (p ownerPrompt) frame(session string) protocol.OwnerWordsKeep {
+	return protocol.OwnerWordsKeep{Session: session, Text: p.text, At: p.at.UnixNano(), Exact: p.exact}
+}
+
+func (d *Daemon) keepOwnerPrompt(session string, q ownerPrompt, now time.Time) {
 	d.ownerPrompts.mu.Lock()
 	defer d.ownerPrompts.mu.Unlock()
 	if d.ownerPrompts.by == nil {
@@ -129,16 +150,16 @@ func (d *Daemon) keepOwnerPrompt(session, text string, at, now time.Time) {
 	// The hook and a transcript read can both keep one prompt: it is kept
 	// once, at its latest time.
 	for i, p := range list {
-		if p.text == text {
-			if at.After(p.at) {
-				list[i].at = at
+		if p.text == q.text && p.exact == q.exact {
+			if q.at.After(p.at) {
+				list[i].at = q.at
 			}
 			return
 		}
 	}
-	list = append(list, ownerPrompt{at: at, text: text})
-	if len(list) > maxOwnerPromptsPerSession {
-		list = list[len(list)-maxOwnerPromptsPerSession:]
+	list = append(list, q)
+	if len(list) > protocol.MaxOwnerWordsPerSession {
+		list = list[len(list)-protocol.MaxOwnerWordsPerSession:]
 	}
 	d.ownerPrompts.by[session] = list
 }
@@ -154,7 +175,7 @@ func (d *Daemon) refillOwnerWords(ctx context.Context) {
 	d.ownerPrompts.mu.Lock()
 	for session, list := range d.ownerPrompts.by {
 		for _, p := range freshPrompts(list, now) {
-			keep = append(keep, protocol.OwnerWordsKeep{Session: session, Text: p.text, At: p.at.UnixNano()})
+			keep = append(keep, p.frame(session))
 		}
 	}
 	d.ownerPrompts.mu.Unlock()
@@ -182,8 +203,8 @@ type ownerWordsSource struct {
 	session string
 	at      time.Time
 	message bool
-	// text is the prompt, set only when this machine holds it.
-	text string
+	// prompt is the record, set only when this machine holds it.
+	prompt ownerPrompt
 }
 
 // localOwnerWords finds the quote in the prompts this machine keeps: in the
@@ -210,8 +231,8 @@ func (d *Daemon) localOwnerWords(quote, session string) (ownerWordsSource, bool)
 			continue
 		}
 		for _, p := range freshPrompts(list, now) {
-			if (!found || p.at.After(best.at)) && protocol.OwnerWordsMatch(quote, []string{p.text}) {
-				best, found = ownerWordsSource{session: id, at: p.at, text: p.text}, true
+			if (!found || p.at.After(best.at)) && protocol.OwnerRecordMatch(quote, p.text, p.exact) {
+				best, found = ownerWordsSource{session: id, at: p.at, prompt: p}, true
 			}
 		}
 	}
@@ -219,7 +240,7 @@ func (d *Daemon) localOwnerWords(quote, session string) (ownerWordsSource, bool)
 }
 
 // findOwnerWords finds the quote in what the owner typed, or in a message he
-// sent in person to the caller, in the last ownerPromptWindow: first in the
+// sent in person, in the last ownerPromptWindow: first in the
 // caller's session, then in any session of this machine, then in the gateway's
 // store of every machine.
 func (d *Daemon) findOwnerWords(ctx context.Context, caller, quote string) (ownerWordsSource, bool) {

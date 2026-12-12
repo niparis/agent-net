@@ -7,15 +7,21 @@ import "time"
 // on the caller's machine, and then in the gateway's store of what he typed on
 // every machine. Only text he typed himself is kept: pasted blocks, injected
 // turns and scheduled prompts are dropped before the words leave the machine.
-// A message the owner sent in person to the caller counts too: its body is
-// kept for the session he sent it to, and never for another session.
+// A message the owner sent in person counts too, for every session.
 
 // OwnerWordsWindow is how long a prompt the owner typed, or an in-person
 // message he sent, counts as his words.
-const OwnerWordsWindow = 3 * time.Hour
+const OwnerWordsWindow = 24 * time.Hour
+
+// MaxOwnerWordsPerSession and MaxOwnerWordsBytes bound the memory one session's
+// words can take, on a machine and at the gateway: 8 MB at the worst.
+const (
+	MaxOwnerWordsPerSession = 500
+	MaxOwnerWordsBytes      = 16 * 1024
+)
 
 // OwnerWordsSourceMessage names words found in a message the owner sent in
-// person to the caller. An empty source is a prompt he typed.
+// person. An empty source is a prompt he typed or an answer he gave.
 const OwnerWordsSourceMessage = "message"
 
 // Frames of the gateway's store of the owner's words.
@@ -42,8 +48,8 @@ type OwnerWordsCheckArgs struct {
 // OwnerWordsCheck is the answer of agent_owner_words_find. It says where and
 // when the owner typed the quote. It never carries his text. Source is
 // "typed" for a prompt he typed in that session, and "message" for an
-// in-person message he sent to the caller. Every field is empty when the quote
-// is not found.
+// in-person message he sent to it. Every field is empty when the quote is not
+// found.
 type OwnerWordsCheck struct {
 	Found       bool   `json:"found"`
 	SessionID   string `json:"session_id"`
@@ -53,16 +59,16 @@ type OwnerWordsCheck struct {
 }
 
 // OwnerWordsKeep is FrameOwnerWordsKeep. At is the time he typed it, in Unix
-// nanoseconds.
+// nanoseconds. Exact marks a text a quote must match whole (OwnerRecordMatch).
 type OwnerWordsKeep struct {
 	Session string `json:"session_id"`
 	Text    string `json:"text"`
 	At      int64  `json:"at"`
+	Exact   bool   `json:"exact,omitempty"`
 }
 
-// OwnerWordsFind is FrameOwnerWordsFind. Caller, when set, lets the gateway
-// look in the in-person messages the owner sent to that session as well as in
-// the prompts he typed.
+// OwnerWordsFind is FrameOwnerWordsFind. Caller is the session that asks; the
+// gateway looks in every session's prompts and messages whoever asks.
 type OwnerWordsFind struct {
 	Quote  string `json:"quote"`
 	Caller string `json:"caller,omitempty"`
@@ -70,7 +76,7 @@ type OwnerWordsFind struct {
 
 // OwnerWordsFound is the answer to FrameOwnerWordsFind: the session of the
 // latest prompt that holds the quote and when he typed it, in Unix nanoseconds.
-// For OwnerWordsSourceMessage the session is the caller the owner sent it to.
+// For OwnerWordsSourceMessage the session is the one the owner sent it to.
 type OwnerWordsFound struct {
 	Found   bool   `json:"found"`
 	Session string `json:"session_id,omitempty"`
@@ -89,7 +95,7 @@ func OwnerWordsReceipt(session string, at time.Time) string {
 }
 
 // OwnerWordsMessageReceipt is the line for a quote found in a message the
-// owner sent in person to the caller.
+// owner sent in person.
 func OwnerWordsMessageReceipt(session string, at time.Time) string {
 	session = NeutralizeMarkers(oneLine(session, 80))
 	if session == "" {

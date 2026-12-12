@@ -2286,7 +2286,7 @@ export const TOOL_CATALOG = [
         "owner_words": {
           "type": "string",
           "maxLength": 300,
-          "description": "A short quote of your owner's own request that names harness, model, provider, effort, family or machine, for example \"use a codex worker for this\". agent-net checks he typed it in a session, or sent it to you in person, in the last 3 hours. If not, the start is refused: ask the chief of staff, then start again quoting what he typed."
+          "description": "A short quote of your owner's own request that names harness, model, provider, effort, family or machine, for example \"use a codex worker for this\". agent-net checks he typed it in a session, or sent it in person, in the last 24 hours. If not, the start is refused: ask the chief of staff, then start again quoting what he typed."
         },
         "reason": {
           "type": "string",

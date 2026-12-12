@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -148,9 +149,21 @@ func (d *Daemon) sweepQueuedOwnerPrompts(session string) (fresh []queuedLine, pr
 	path := matches[0]
 	now := d.ownerPromptNow()
 	var typed []typedTurn
+	var answers []questionAnswer
 	d.ownerPrompts.sweepMu.Lock()
 	off, primed := d.ownerPrompts.scanned[path]
-	buf, end, err := readTranscriptFrom(path, off, primed, now.Add(-ownerPromptWindow))
+	end, err := readTranscriptFrom(path, off, primed, now.Add(-ownerPromptWindow), func(line []byte) {
+		if text, at, owner, ok := queuedOwnerText(line); ok && now.Sub(at) <= ownerPromptWindow {
+			fresh = append(fresh, queuedLine{text: text, owner: owner, at: at})
+			return
+		}
+		answers = append(answers, d.ownerPrompts.questionAnswers(line)...)
+		if !primed {
+			if t, ok := typedUserTurn(line); ok && now.Sub(t.at) <= ownerPromptWindow {
+				typed = append(typed, t)
+			}
+		}
+	})
 	if err != nil {
 		d.ownerPrompts.sweepMu.Unlock()
 		return nil, primed
@@ -159,17 +172,6 @@ func (d *Daemon) sweepQueuedOwnerPrompts(session string) (fresh []queuedLine, pr
 		d.ownerPrompts.scanned = map[string]int64{}
 	}
 	d.ownerPrompts.scanned[path] = end
-	for _, line := range bytes.Split(buf, []byte{'\n'}) {
-		if text, at, owner, ok := queuedOwnerText(line); ok && now.Sub(at) <= ownerPromptWindow {
-			fresh = append(fresh, queuedLine{text: text, owner: owner, at: at})
-			continue
-		}
-		if !primed {
-			if t, ok := typedUserTurn(line); ok && now.Sub(t.at) <= ownerPromptWindow {
-				typed = append(typed, t)
-			}
-		}
-	}
 	// Any sweep may be the one that reads a line, and the Stop hook must still
 	// see it. So a sweep leaves its last line for the Stop hook to take. A
 	// line found by the first read of a transcript is old text, not news, and
@@ -186,6 +188,13 @@ func (d *Daemon) sweepQueuedOwnerPrompts(session string) (fresh []queuedLine, pr
 	// first message check may write daemon.db.
 	d.ownerPrompts.sweepMu.Unlock()
 	d.rebuildTypedPrompts(session, native, typed)
+	for _, a := range answers {
+		if a.exact {
+			d.rememberOwnerPick(session, a.text, a.at)
+		} else {
+			d.rememberOwnerPromptAt(session, a.text, a.at)
+		}
+	}
 	for _, q := range fresh {
 		if q.owner {
 			d.rememberOwnerPromptAt(session, q.text, q.at)
@@ -266,20 +275,21 @@ func (d *Daemon) rebuildTypedPrompts(session, native string, typed []typedTurn) 
 	}
 }
 
-// readTranscriptFrom returns the whole lines of a transcript after offset and
-// the offset to continue from. A line still being written stays for the next
-// read. An unread transcript starts far enough back to hold the entries
+// readTranscriptFrom gives line each whole line of a transcript after offset,
+// and returns the offset to continue from. A line still being written stays for
+// the next read. An unread transcript starts far enough back to hold the entries
 // written since since (transcriptWindowStart), and one that shrank starts
-// again from its first byte.
-func readTranscriptFrom(path string, offset int64, primed bool, since time.Time) ([]byte, int64, error) {
+// again from its first byte. One line is in memory at a time: a busy session
+// writes hundreds of megabytes in the window.
+func readTranscriptFrom(path string, offset int64, primed bool, since time.Time, line func([]byte)) (int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 	size := fi.Size()
 	switch {
@@ -288,12 +298,18 @@ func readTranscriptFrom(path string, offset int64, primed bool, since time.Time)
 	case offset > size:
 		offset = 0
 	}
-	buf := make([]byte, size-offset)
-	if _, err := f.ReadAt(buf, offset); err != nil && err != io.EOF {
-		return nil, 0, err
+	r := bufio.NewReaderSize(io.NewSectionReader(f, offset, size-offset), 64<<10)
+	for {
+		b, err := r.ReadBytes('\n')
+		if err == io.EOF {
+			return offset, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		offset += int64(len(b))
+		line(b[:len(b)-1])
 	}
-	cut := bytes.LastIndexByte(buf, '\n') + 1
-	return buf[:cut], offset + int64(cut), nil
 }
 
 // transcriptProbe is how much is read at each step back to find a timestamp.
@@ -356,7 +372,9 @@ func (d *Daemon) ownerTypedWhileBusy(ctx context.Context, ls *localSession, sid 
 	if last.owner {
 		text = last.text
 	}
-	d.ownerTyped(ctx, ls, sid, text)
+	// The sweep kept the words at the time he typed them. Keeping them again
+	// here would make them look newer.
+	d.ownerAnswered(ctx, ls, sid, text)
 }
 
 // takeQueuedForStop returns the queued line that sweeps recorded for the session
