@@ -105,6 +105,7 @@ type WorkerResumeResult struct {
 // WorkerContinue is "worker.continue", gateway to the machine: start a new
 // worker from an ended one. Only the owner of the old worker may ask.
 type WorkerContinue struct {
+	NoQueue bool `json:"no_queue,omitempty"`
 	// StartRef is the reference the gateway tracks this start under (see WorkerLaunch).
 	StartRef string   `json:"start_ref,omitempty"`
 	Touches  []string `json:"touches,omitempty"`
@@ -476,6 +477,8 @@ type (
 	}
 	// WorkerLaunch is "worker.launch", gateway to the machine.
 	WorkerLaunch struct {
+		// NoQueue leaves admission waiting to the gateway.
+		NoQueue bool `json:"no_queue,omitempty"`
 		// StartRef is the reference the gateway tracks this start under. A
 		// queued start uses it as its queue ID, and a machine names it when it
 		// reports that the start never became a worker.
@@ -546,6 +549,7 @@ type (
 	// WorkerLaunched answers "worker.launch". When the machine queued the
 	// start, Queued is true and SessionID is empty.
 	WorkerLaunched struct {
+		NoRoom    bool   `json:"no_room,omitempty"`
 		Starting  bool   `json:"starting,omitempty"`
 		SessionID string `json:"session_id"`
 		WorkerID  string `json:"worker_id"`

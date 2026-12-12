@@ -327,6 +327,7 @@ func (g *Gateway) handleWorker(ctx context.Context, nc *nodeConn, typ string, ra
 		if err := g.store.RecordWorkerRun(run); err != nil {
 			return nil, err
 		}
+		g.wakeWorkerQueue()
 		// The pick that chose this run's model keeps what the run used and its
 		// provider's windows at the end (decision 0191).
 		g.recordPickRunEnd(nc.id, run)
@@ -503,6 +504,7 @@ func (g *Gateway) workerCandidates(p protocol.WorkerStartFrame) ([]protocol.Proj
 func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.WorkerStartFrame, validate ...bool) (protocol.WorkerStartAnswer, error) {
 	var none protocol.WorkerStartAnswer
 	began := time.Now()
+	queuedRequest := p
 	p.Project, p.Harness = strings.TrimSpace(p.Project), strings.TrimSpace(p.Harness)
 	p.Model, p.Machine = protocol.CleanModel(p.Model), strings.TrimSpace(p.Machine)
 	selection := protocol.ParseModelSelection(p.Harness, p.Provider, p.Model, p.Effort)
@@ -593,57 +595,14 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 		nodes[v.NodeID] = true
 	}
 	var machineNote string
-	loadReportsMissing := false
 	if len(nodes) > 1 {
-		// Several machines can run it: the one with the most room wins, when
-		// every one of them reports its room (decision 0018).
+		// Only fresh reports can place a start. The rest wait for a report.
 		keep, note, missing := g.mostHeadroom(cands, nodeByID, p.Harness)
+		if len(keep) == 0 && missing && !p.Precheck && !(len(validate) > 0 && validate[0]) {
+			return g.enqueueWorker(ctx, nc, p)
+		}
 		if len(keep) > 0 {
 			cands, machineNote = keep, note
-			nodes = map[string]bool{}
-			for _, v := range cands {
-				nodes[v.NodeID] = true
-			}
-		}
-		loadReportsMissing = missing
-	}
-	if len(nodes) > 1 {
-		// No machine can say how much room it has: keep the old rule. Prefer a
-		// live launcher with the requested harness, then the caller's own
-		// machine. Keep all folders on the chosen node for the path check.
-		rank := func(v protocol.ProjectView) int {
-			n := nodeByID(v.NodeID)
-			score := 0
-			if n != nil && n.Online && n.Launch != nil && *n.Launch {
-				score = 2
-				for _, h := range n.Harnesses {
-					if p.Harness == "" || h.Name == p.Harness {
-						score = 4
-						break
-					}
-				}
-			}
-			if v.NodeID == nc.id {
-				score++
-			}
-			return score
-		}
-		sort.SliceStable(cands, func(i, j int) bool {
-			if a, b := rank(cands[i]), rank(cands[j]); a != b {
-				return a > b
-			}
-			return cands[i].NodeID < cands[j].NodeID
-		})
-		chosen := cands[0]
-		var keep []protocol.ProjectView
-		for _, v := range cands {
-			if v.NodeID == chosen.NodeID {
-				keep = append(keep, v)
-			}
-		}
-		cands = keep
-		if loadReportsMissing {
-			machineNote = "picked " + chosen.Hostname + ": automatic choice without complete load reports"
 		}
 	}
 	// One machine. Prefer the registered folder when seen folders also exist.
@@ -960,6 +919,11 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 		return protocol.WorkerStartAnswer{NodeID: pick.NodeID, Hostname: pick.Hostname, Project: pick.Name, Path: pick.Path,
 			Harness: p.Harness, Model: p.Model, Provider: p.Provider, Effort: p.Effort, ModelNote: modelNote, Why: choice.Why, BriefFlags: briefFlags}, nil
 	}
+	if wait, err := g.shouldQueueWorker(ctx, cands); err != nil {
+		return none, err
+	} else if wait {
+		return g.enqueueWorker(ctx, nc, queuedRequest)
+	}
 	cctx, cancel := context.WithTimeout(ctx, launchWait)
 	defer cancel()
 	// The gateway tracks the start before the machine begins it, so a report
@@ -983,7 +947,7 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 	launchBegan := time.Now()
 	var raw []byte
 	for {
-		raw, err = launchWorker(cctx, target, granted, protocol.WorkerLaunch{StartRef: startRef, Project: pick.Name, Path: pick.Path,
+		raw, err = launchWorker(cctx, target, granted, protocol.WorkerLaunch{NoQueue: true, StartRef: startRef, Project: pick.Name, Path: pick.Path,
 			Harness: p.Harness, Model: p.Model, Provider: p.Provider, Effort: p.Effort, Owner: p.Owner, OwnerName: g.store.displayName(p.Owner), Task: p.BriefText(), Title: p.Title, Isolation: p.Isolation, Base: p.Base, Permissions: perms, FromCTO: p.FromCTO, Automatic: automatic,
 			DifficultyAsked: difficultyAsked, DifficultyUsed: difficultyUsed, Assessment: launchAssessment, AutoContinue: p.AutoContinue, MCPServers: p.MCPServers, Fixes: p.Fixes,
 			Why: choice.Why, NotFamily: p.NotFamily})
@@ -1026,6 +990,10 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 	}
 	phases := fmt.Sprintf("picker=%d launch=%d", pickerMS, time.Since(launchBegan).Milliseconds())
 	launched, err := decode[protocol.WorkerLaunched](raw)
+	if err == nil && launched.NoRoom {
+		g.abandon(pick.NodeID, startRef)
+		return g.enqueueWorker(ctx, nc, queuedRequest)
+	}
 	if err == nil && launched.SessionID != "" {
 		if serr := g.store.startSession(pick.NodeID, startRef, launched.SessionID); serr != nil {
 			g.logLine("error", "where", "start session", "err", serr)
@@ -1588,6 +1556,13 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 	if target == nil {
 		return none, reject("machine %s is offline, so worker %s cannot be continued", old.Hostname, old.SessionID)
 	}
+	if !(len(validate) > 0 && validate[0]) {
+		if wait, err := g.shouldQueueWorker(ctx, []protocol.ProjectView{{NodeID: old.NodeID}}); err != nil {
+			return none, err
+		} else if wait {
+			return g.enqueueWorker(ctx, nc, p)
+		}
+	}
 	// A continued worker starts a process too: its model resolution and its
 	// pay-per-use note read the same owner-wide quotas as a new start.
 	quotas := g.ownerQuotas(old.NodeID)
@@ -1722,7 +1697,7 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 	if err := g.store.trackWorkerStart(startRef, old.NodeID, p.Owner, old.Worker.Project, p.Harness, old.Worker.Permissions, done); err != nil {
 		return none, err
 	}
-	raw, err := target.call(cctx, "worker.continue", protocol.WorkerContinue{StartRef: startRef, Session: old.SessionID, Requester: p.Owner, FromCTO: p.FromCTO, TaskID: taskID,
+	raw, err := target.call(cctx, "worker.continue", protocol.WorkerContinue{NoQueue: true, StartRef: startRef, Session: old.SessionID, Requester: p.Owner, FromCTO: p.FromCTO, TaskID: taskID,
 		Harness: p.Harness, Model: p.Model, Task: p.BriefText(), Title: p.Title, Brief: continueBrief(p),
 		Assessment: assessment, TaskJudged: taskJudged})
 	if err != nil {
@@ -1734,6 +1709,10 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 		return none, reject("machine %s refused the worker: %v", old.Hostname, err)
 	}
 	c, err := decode[protocol.WorkerContinued](raw)
+	if err == nil && c.NoRoom {
+		g.abandon(old.NodeID, startRef)
+		return g.enqueueWorker(ctx, nc, p)
+	}
 	if err == nil && c.SessionID != "" {
 		if serr := g.store.startSession(old.NodeID, startRef, c.SessionID); serr != nil {
 			g.logLine("error", "where", "start session", "err", serr)
@@ -1797,7 +1776,7 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 // that has one is a candidate; a named harness keeps only the machines that
 // have it. A machine without a fresh load report is left out: it cannot say
 // how much room it has. missing says no machine that could run it has a fresh
-// report, so the old rule has to choose. The note says why the machine won.
+// report, so the start waits at the gateway. The note says why the machine won.
 func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(string) *protocol.NodeView, harness string) (keep []protocol.ProjectView, note string, missing bool) {
 	have := g.usage.all()
 	now := g.store.now()
@@ -1808,7 +1787,6 @@ func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(strin
 	}
 	var ok []scored
 	seen := map[string]bool{}
-	eligible := 0
 	for _, v := range cands {
 		if seen[v.NodeID] {
 			continue
@@ -1830,7 +1808,6 @@ func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(strin
 			continue
 		}
 		seen[v.NodeID] = true
-		eligible++
 		e, fresh := have[v.NodeID]
 		if !fresh || now.Sub(e.at) > protocol.UsageStaleSeconds*time.Second || e.rep.Workers == nil || e.rep.Workers.Headroom < -0.999 {
 			missing = true
@@ -1839,12 +1816,8 @@ func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(strin
 		ok = append(ok, scored{v, *e.rep.Workers, e.handed})
 	}
 	if len(ok) == 0 {
-		// No machine can say: the old rule chooses, as it did before.
+		// No machine can say, so the start waits for a report.
 		return nil, "", missing
-	}
-	if eligible == 1 {
-		// One machine can run it, so there is nothing to choose.
-		return nil, "", false
 	}
 	// workers counts what the machine will run: running, queued, and handed out.
 	workers := func(s scored) int { return s.load.Running + s.load.Queued + s.handed }
@@ -1965,6 +1938,9 @@ func (g *Gateway) relayQueuedTask(ctx context.Context, nc *nodeConn, p protocol.
 // start. The gateway does not know which one holds it: the one that does
 // answers, and it checks that the requester is the owner of the start.
 func (g *Gateway) cancelQueuedStart(ctx context.Context, req protocol.AgentView, p protocol.WorkerStopFrame, validate ...bool) (map[string]any, error) {
+	if out, found, err := g.cancelGatewayQueuedStart(req, p, validate...); found || err != nil {
+		return out, err
+	}
 	g.mu.Lock()
 	var targets []*nodeConn
 	for _, c := range g.conns {

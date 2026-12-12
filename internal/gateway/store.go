@@ -155,6 +155,11 @@ var migrations = []string{
 DROP INDEX IF EXISTS nudge_repo_sessions_limited;
 DROP TABLE IF EXISTS nudge_fires;
 DROP TABLE IF EXISTS nudge_pauses`,
+	// 264: starts wait for room across all registered machines.
+	`CREATE TABLE gateway_worker_queue (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, caller TEXT NOT NULL, owner TEXT NOT NULL,
+ request TEXT NOT NULL, created_at INTEGER NOT NULL
+)`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The

@@ -31,14 +31,16 @@ func (d *Daemon) admitOrQueue(l protocol.WorkerLaunch) *protocol.WorkerLaunched 
 		d.reserveWorkerBaseLocked(l.Base)
 		return nil
 	}
-	q := queuedFromLaunch(l, queueIDFor(l))
-	if err := d.st.addQueued(q); err != nil {
-		// Without a queue the old behaviour is the safe one: refuse.
-		return &protocol.WorkerLaunched{Reason: "cannot queue: " + err.Error()}
-	}
 	why := dec.Reason
 	if dec.OK {
 		why = fmt.Sprintf("%d start(s) are waiting ahead of it", ahead)
+	}
+	if l.NoQueue {
+		return &protocol.WorkerLaunched{NoRoom: true, Reason: why}
+	}
+	q := queuedFromLaunch(l, queueIDFor(l))
+	if err := d.st.addQueued(q); err != nil {
+		return &protocol.WorkerLaunched{Reason: "cannot queue: " + err.Error()}
 	}
 	reason := fmt.Sprintf("queued #%d on %s: %s", ahead+1, d.hostName(), why)
 	d.Logf("worker.queued queue=%s position=%d project=%s harness=%s owner=%s room=%s reason=%q",

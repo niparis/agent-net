@@ -15,7 +15,7 @@ import (
 // newTwoMachineChoice is the startsFixture with project "shop" on both
 // machines, both accepting workers with the same harnesses, and a worker
 // profile the picker can choose on either. The owner session a lives on nodeA.
-func newTwoMachineChoice(t *testing.T) *startsFixture {
+func newTwoMachineChoice(t *testing.T, launchReply ...func(protocol.WorkerLaunch) protocol.WorkerLaunched) *startsFixture {
 	t.Helper()
 	f := newStartsFixture(t)
 	f.g.opts.TestNoBriefChecks = true
@@ -38,7 +38,7 @@ func newTwoMachineChoice(t *testing.T) *startsFixture {
 			t.Fatal(err)
 		}
 		client, received := connectTestNode(t, f.g, node)
-		serveLaunches(t, client, received)
+		serveLaunches(t, f.g, node, client, received, launchReply...)
 	}
 	if err := f.s.saveWorkerProfiles([]protocol.WorkerProfile{
 		{Name: "opus", Harness: "claude", Model: "claude-opus-5-5", Effort: "high"},
@@ -55,7 +55,7 @@ func newTwoMachineChoice(t *testing.T) *startsFixture {
 
 // serveLaunches answers the gateway's worker.launch for a node with a running
 // worker, so a start completes without a harness process.
-func serveLaunches(t *testing.T, client *websocket.Conn, received <-chan []byte) {
+func serveLaunches(t *testing.T, g *Gateway, node string, client *websocket.Conn, received <-chan []byte, launchReply ...func(protocol.WorkerLaunch) protocol.WorkerLaunched) {
 	t.Helper()
 	ctx := t.Context()
 	go func() {
@@ -65,10 +65,52 @@ func serveLaunches(t *testing.T, client *websocket.Conn, received <-chan []byte)
 				return
 			case raw := <-received:
 				var h protocol.Header
-				if json.Unmarshal(raw, &h) != nil || h.ID == "" || h.Type != "worker.launch" {
+				if json.Unmarshal(raw, &h) != nil || h.ID == "" {
 					continue
 				}
-				res, err := protocol.EncodeResult(h.ID, protocol.WorkerLaunched{SessionID: fmt.Sprintf("s_room_%d", n)}, nil)
+				var answer any
+				var replyErr error
+				var launch protocol.WorkerLaunch
+				switch h.Type {
+				case "worker.launch":
+					_ = json.Unmarshal(raw, &launch)
+					answer = protocol.WorkerLaunched{SessionID: fmt.Sprintf("s_room_%d", n)}
+					if len(launchReply) > 0 {
+						_ = json.Unmarshal(raw, &launch)
+						answer = launchReply[0](launch)
+					}
+				case "worker.continue":
+					var c protocol.WorkerContinue
+					_ = json.Unmarshal(raw, &c)
+					launch = protocol.WorkerLaunch{StartRef: c.StartRef, Owner: c.Requester, Harness: "claude", Model: "claude-opus-5-5", Project: "shop"}
+					answer = protocol.WorkerContinued{WorkerLaunched: protocol.WorkerLaunched{SessionID: fmt.Sprintf("s_room_%d", n), Task: "continued task"}, Project: "shop", Harness: "claude", Model: "claude-opus-5-5"}
+				case "worker.task":
+					var p protocol.WorkerQueuedStart
+					_ = json.Unmarshal(raw, &p)
+					_, _, replyErr = g.store.StoreMessage(protocol.MsgSend{Sender: p.Owner, Recipient: p.SessionID, Body: p.Task, Type: protocol.TypeRequest, WorkerTask: true, WorkerTaskRef: p.Ref})
+					answer = struct{}{}
+				default:
+					continue
+				}
+				var launched *protocol.WorkerLaunched
+				switch v := answer.(type) {
+				case protocol.WorkerLaunched:
+					launched = &v
+				case protocol.WorkerContinued:
+					launched = &v.WorkerLaunched
+				}
+				if launched != nil && launched.SessionID != "" {
+					id, e := g.store.UpsertSession(node, protocol.SessionInfo{Harness: launch.Harness, NativeID: launch.StartRef, Model: launch.Model, Worker: &protocol.WorkerInfo{Owner: launch.Owner, Project: launch.Project}})
+					replyErr = e
+					launched.SessionID = id
+					if c, ok := answer.(protocol.WorkerContinued); ok {
+						c.WorkerLaunched = *launched
+						answer = c
+					} else {
+						answer = *launched
+					}
+				}
+				res, err := protocol.EncodeResult(h.ID, answer, replyErr)
 				if err == nil {
 					_ = client.Write(ctx, websocket.MessageText, res)
 				}
@@ -87,6 +129,14 @@ func TestCallerProjectStartUsesMachineWithRoom(t *testing.T) {
 	f := newTwoMachineChoice(t)
 	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomCap, Headroom: 0})
 	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.6})
+	raw, _ := json.Marshal(protocol.UsageReport{Workers: &protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.6}})
+	began := time.Now()
+	if _, _, err := f.g.handleUsage(&nodeConn{id: f.nodeB}, "node.usage", raw); err != nil {
+		t.Fatal(err)
+	}
+	f.g.bgWG.Wait()
+	t.Logf("usage report elapsed: %s", time.Since(began))
+	began = time.Now()
 	ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal", CallerProject: true, CallerPath: "/repo/shop",
 		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
 	if err != nil {
@@ -95,6 +145,7 @@ func TestCallerProjectStartUsesMachineWithRoom(t *testing.T) {
 	if ans.NodeID != f.nodeB {
 		t.Fatalf("start landed on %s, want the machine with room", ans.Hostname)
 	}
+	t.Logf("placement elapsed: %s", time.Since(began))
 	t.Logf("frame: status=started machine=%s project=%s", ans.Hostname, ans.Project)
 }
 
@@ -178,42 +229,6 @@ func TestStartSkipsMachineWithoutAFreshLoadReport(t *testing.T) {
 	t.Logf("frame: status=started machine=%s project=%s note=%q", ans.Hostname, ans.Project, ans.MachineNote)
 }
 
-// When no machine has a fresh load report, the old rule still chooses, and the
-// note says the reports are missing. That case alone keeps the fallback.
-func TestMachineChoiceNoteNamesMissingReportsOnly(t *testing.T) {
-	f := newTwoMachineChoice(t)
-
-	ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal",
-		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
-	if err != nil {
-		t.Fatalf("workerStart with no reports: %v", err)
-	}
-	if ans.NodeID != f.nodeA {
-		t.Fatalf("start landed on %s, want the caller's machine from the old rule (note %q)", ans.Hostname, ans.MachineNote)
-	}
-	if !strings.Contains(ans.MachineNote, "without complete load reports") {
-		t.Fatalf("machine_note %q does not say the load reports are missing", ans.MachineNote)
-	}
-	t.Logf("frame: status=started machine=%s project=%s note=%q", ans.Hostname, ans.Project, ans.MachineNote)
-
-	// Fresh reports again: the machine with room wins, and the note must not
-	// claim a report is missing.
-	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.08})
-	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.62})
-	ans, err = f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal",
-		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
-	if err != nil {
-		t.Fatalf("workerStart with complete reports: %v", err)
-	}
-	if ans.NodeID != f.nodeB {
-		t.Fatalf("start landed on %s, want the machine with more room (note %q)", ans.Hostname, ans.MachineNote)
-	}
-	if strings.Contains(ans.MachineNote, "without complete load reports") {
-		t.Fatalf("machine_note %q claims a report is missing, but both machines reported", ans.MachineNote)
-	}
-	t.Logf("frame: status=started machine=%s project=%s note=%q", ans.Hostname, ans.Project, ans.MachineNote)
-}
-
 // unregisterShop removes the registration of project shop on one machine, so
 // that machine only has the folders its sessions used.
 func unregisterShop(t *testing.T, f *startsFixture, node string) {
@@ -259,6 +274,7 @@ func TestSeenOnlyProjectStillStartsFromItsSeenFolder(t *testing.T) {
 	unregisterShop(t, f, f.nodeA)
 	unregisterShop(t, f, f.nodeB)
 	seeFolder(t, f, f.nodeB, "/seen/shop")
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.6})
 
 	ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal",
 		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})

@@ -767,7 +767,7 @@ func (d *Daemon) startWorker(ctx context.Context, l protocol.WorkerLaunch) (out 
 	}
 	// No room now: the start waits in the queue (decision 0018).
 	if q := d.admitOrQueue(l); q != nil {
-		if !q.Queued {
+		if !q.Queued && !q.NoRoom {
 			return refuse("%s", q.Reason)
 		}
 		return *q, nil

@@ -138,7 +138,9 @@ type Gateway struct {
 	adminToken string
 
 	// usage holds the newest CPU and memory report of each node (usage.go).
-	usage usageTable
+	usage              usageTable
+	workerQueueRunning atomic.Bool
+	workerQueueVersion atomic.Uint64
 
 	// reqs counts the request frames by method and origin (request_stats.go).
 	// It is nil in a Gateway not made by New.

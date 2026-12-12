@@ -67,12 +67,12 @@ func TestMostHeadroomPicksTheRoomiestMachine(t *testing.T) {
 	if keep, _, missing := g.mostHeadroom(cands, byID, "opencode"); keep != nil || !missing {
 		t.Errorf("chose with no machine that can say: %+v missing %v", keep, missing)
 	}
-	// A machine without the harness is not a candidate; one machine left is not a choice.
+	// A machine without the harness is not a candidate.
 	report("n_a", protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.10})
 	report("n_b", protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.5})
 	nodes["n_b"].Harnesses = nil
-	if keep, _, missing := g.mostHeadroom(cands, byID, "opencode"); keep != nil || missing {
-		t.Errorf("one capable machine is not a choice: %+v missing %v", keep, missing)
+	if keep, _, missing := g.mostHeadroom(cands, byID, "opencode"); len(keep) != 1 || keep[0].Hostname != "alpha" || missing {
+		t.Errorf("only capable machine was not picked: %+v missing %v", keep, missing)
 	}
 }
 

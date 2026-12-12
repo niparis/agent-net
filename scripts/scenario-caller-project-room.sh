@@ -3,6 +3,7 @@
 # a temp setup and prints the answer the caller sees: the machine and its note.
 # Wait on the test result, never a pause.
 set -eu
+export LC_ALL=C LANG=C TZ=UTC
 cd "$(dirname "$0")/.."
 go_cmd=$(command -v go || printf '%s/.local/go/bin/go' "$HOME")
 GOMODCACHE=$($go_cmd env GOMODCACHE)
@@ -23,5 +24,10 @@ run() {
 }
 run "start for the caller project while h1 is full and h2 has room" TestCallerProjectStartUsesMachineWithRoom
 run "start while h1 has only a stale load report and h2 has room" TestStartSkipsMachineWithoutAFreshLoadReport
-run "start while no machine has a fresh load report" TestMachineChoiceNoteNamesMissingReportsOnly
+run "start while no machine has a fresh load report, then report room" TestGatewayQueueWaitsForFreshReport
+run "start while both machines are full, then h2 frees" TestGatewayQueueUsesFirstMachineToFree
+run "continue while its machine is full, then it frees" TestGatewayQueueContinueStaysOnItsMachine
+run "stop a gateway queued start" TestGatewayQueueStopRemovesStart
+run "worker end wakes a waiting gateway start" TestGatewayQueueWorkerEndWakesQueue
+run "admission race preserves queue order" TestGatewayQueueAdmissionRaceKeepsFIFO
 printf '\nerrors seen: none\n'

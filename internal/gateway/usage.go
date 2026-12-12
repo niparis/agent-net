@@ -277,6 +277,7 @@ func (g *Gateway) handleUsage(nc *nodeConn, typ string, raw []byte) (data any, o
 		}
 		rep = cleanUsage(rep)
 		g.usage.set(nc.id, g.store.now(), rep)
+		g.wakeWorkerQueue()
 		return nil, true, nil
 
 	case "query.usage":
