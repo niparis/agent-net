@@ -367,13 +367,12 @@ type (
 		// the sending node.
 		Owner string `json:"owner_session"`
 		// CallerProject is true when the caller's daemon filled the project
-		// from the caller's own session. If the project is on several
-		// machines, the gateway then prefers the caller's machine, or the one
-		// machine that has the harness.
+		// from the caller's own session. The gateway no longer prefers the
+		// caller's machine: a project on several machines follows the room
+		// rule like any other start (decision 0018, amended).
 		CallerProject bool `json:"caller_project,omitempty"`
 		// CallerPath is the main working tree of the caller's own folder,
-		// set with CallerProject. The gateway matches it exactly on the
-		// caller's machine before it falls back to the name.
+		// set with CallerProject. The gateway no longer uses it for placement.
 		CallerPath string `json:"caller_path,omitempty"`
 		// Assessment is the difficulty judge's result for this brief, made
 		// before the gateway chooses a model. Its label is the level. The
