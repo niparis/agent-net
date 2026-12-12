@@ -108,7 +108,7 @@ func TestRemoteViewHostsInAgentNetHerdr(t *testing.T) {
 	})
 	waitSessionOnGateway(t, local, id)
 	p := enterOfHerdr(t, local, id, fakeHerdrSocket(localLog))
-	if want := []string{localBin, "--remote", remote.cfg.Hostname, "--session", "agent-net"}; p.OpenedHerdr || !reflect.DeepEqual(p.Argv, want) {
+	if want := []string{localBin, "--remote", remoteTarget(remote.cfg.Hostname), "--session", "agent-net"}; p.OpenedHerdr || !reflect.DeepEqual(p.Argv, want) {
 		t.Fatalf("plan %+v, want argv %v", p, want)
 	}
 	requireHerdrRules(t, localLog)

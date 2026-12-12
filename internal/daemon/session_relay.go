@@ -33,20 +33,39 @@ func (d *Daemon) sessionOwnerRelay(ctx context.Context, typ string, raw []byte) 
 		p.TrustClaude = false
 		p.FirstMessageByOwner = false
 		ctx = context.WithValue(ctx, ctoRelayedStartKey{}, true)
-		return d.sessionStartLocal(ctx, p.SessionStartRequest)
+		return d.relayedStartPlan(d.sessionStartLocal(ctx, p.SessionStartRequest))
 	case protocol.FrameSessionOwnerStart:
 		if p.Remote != "" {
 			return nil, errors.New("clone relay requires a supported clone frame")
 		}
-		return d.sessionStartLocal(ctx, p.SessionStartRequest)
+		return d.relayedStartPlan(d.sessionStartLocal(ctx, p.SessionStartRequest))
 	case protocol.FrameSessionOwnerResume:
-		return d.sessionResumeLocal(ctx, p.SessionID, p.TrustFolder)
+		return d.relayedStartPlan(d.sessionResumeLocal(ctx, p.SessionID, p.TrustFolder))
 	case protocol.FrameSessionOwnerStop:
 		return d.sessionStopLocal(ctx, p.SessionID)
 	case protocol.FrameSessionOwnerGet:
-		return d.sessionStartGetLocal(p.StartID)
+		return d.relayedStartPlan(d.sessionStartGetLocal(p.StartID))
 	}
 	return nil, errors.New("unknown session relay")
+}
+
+// relayedStartPlan names this machine's login user in a start answer that
+// another machine wraps for Enter. It is the user that machine's ssh logs in
+// as, and it may differ from the asking machine's user. The user goes on the
+// start itself too, because a start with no plan (Codex) still gets a result
+// line that names the ssh target.
+func (d *Daemon) relayedStartPlan(res protocol.StartedSession, err error) (protocol.StartedSession, error) {
+	if err != nil {
+		return res, err
+	}
+	user := loginUserName()
+	res.User = user
+	if res.EnterPlan != nil {
+		plan := *res.EnterPlan
+		plan.User = firstNonEmpty(plan.User, user)
+		res.EnterPlan = &plan
+	}
+	return res, nil
 }
 
 func (d *Daemon) onSessionOwnerFrame(ctx context.Context, l *link, h protocol.Header, raw []byte) {

@@ -16,7 +16,7 @@ func remoteStartedSession() protocol.StartedSession {
 	return protocol.StartedSession{
 		ID: "start_remote", Status: "started", NodeID: "n_vm", Hostname: "build-vm",
 		Harness: "pi", Project: "agent-net", Path: "/srv/agent-net", SessionID: "s_owner_remote",
-		EnterNote: "Enter opens it through ssh to build-vm.", StartedAt: t0.Unix(),
+		EnterNote: "Enter opens it through ssh to me@build-vm.", StartedAt: t0.Unix(),
 	}
 }
 
@@ -41,7 +41,7 @@ func TestNewSessionFormAcceptsAProjectOnAnotherMachine(t *testing.T) {
 	}
 
 	src.sessionStart = remoteStartedSession()
-	src.enterPlan = protocol.EnterPlan{Argv: []string{"ssh", "-t", "--", "build-vm", "pi"}, Dir: "/srv/agent-net"}
+	src.enterPlan = protocol.EnterPlan{Argv: []string{"ssh", "-t", "--", "me@build-vm", "pi"}, Dir: "/srv/agent-net"}
 	got, dir, _, _ := captureName(&m, "agent-net (build-vm)")
 	m, cmd := press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
@@ -81,7 +81,7 @@ func TestNewSessionRemoteStartNotesSSH(t *testing.T) {
 	if len(src.enters) != 0 {
 		t.Fatalf("a start with a first message entered the session: %+v", src.enters)
 	}
-	want := "started agent-net (pi) on build-vm: first message sent. Enter opens it through ssh to build-vm."
+	want := "started agent-net (pi) on build-vm: first message sent. Enter opens it through ssh to me@build-vm."
 	if !strings.Contains(m.notice.text, want) {
 		t.Fatalf("result line %q, want %q", m.notice.text, want)
 	}

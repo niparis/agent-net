@@ -31,4 +31,4 @@
 │                                                                                                                      │
 │ c: open the CTO                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  started agent-net (pi) on build-vm: first message sent. Enter opens it through ssh to build-vm.
+  started agent-net (pi) on build-vm: first message sent. Enter opens it through ssh to me@build-vm.

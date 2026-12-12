@@ -244,7 +244,7 @@ func TestEnterOnAnotherMachineUsesSSHByDefault(t *testing.T) {
 		return p != nil && p.Note != ""
 	})
 	p := enterOf(t, local, id, "")
-	if want := []string{"ssh", "-t", "-o", "ConnectTimeout=5", "--", host, cmdline}; !reflect.DeepEqual(p.Argv, want) || p.Dir != "" {
+	if want := []string{"ssh", "-t", "-o", "ConnectTimeout=5", "--", remoteTarget(host), cmdline}; !reflect.DeepEqual(p.Argv, want) || p.Dir != "" {
 		t.Fatalf("default: %+v", p)
 	}
 	if p.Fallback != fallback {
