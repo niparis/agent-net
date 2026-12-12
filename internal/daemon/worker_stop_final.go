@@ -117,18 +117,19 @@ func (d *Daemon) stopWorkerSession(k protocol.WorkerKill, validate ...bool) erro
 			d.Logf("worker %s: save stop: %v", row.ID, err)
 		}
 	}
-	if n := d.killStoppedSessionProcesses(row); n > 0 {
+	if n := d.killWorkerLeftoverProcesses(row); n > 0 {
 		d.Logf("worker.stop_processes session=%s harness=%s ended=%d", sessionID, row.Harness, n)
 	}
 	return nil
 }
 
-// killStoppedSessionProcesses ends the processes left from a stopped worker's
-// session: a view of its conversation (agy --conversation <id>) or a program
-// still running in its worktree. Only processes of this user that this daemon
-// or agent-net's own herdr server started are touched; a live worker's
-// process is never one of them. It returns how many it ended.
-func (d *Daemon) killStoppedSessionProcesses(row workerRow) int {
+// killWorkerLeftoverProcesses ends the processes left from an ended worker's
+// session: a view of its conversation (agy --conversation <id>, an opencode
+// --server --session <id>), or a program still running in its worktree. Only
+// processes of this user that this daemon or agent-net's own herdr server
+// started are touched; a live worker's process is never one of them. It returns
+// how many it ended.
+func (d *Daemon) killWorkerLeftoverProcesses(row workerRow) int {
 	self, uid := os.Getpid(), os.Getuid()
 	worktree := ""
 	if row.Worktree != "" {

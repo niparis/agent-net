@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -173,6 +174,25 @@ func TestStopEndsAViewUnderAgentNetsHerdrServer(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A worker's OpenCode view runs under agent-net's herdr server, outside the
+// worker's process group. When the worker ends after a hand-back, the view and
+// the processes in its worktree end with it.
+func TestWorkerEndEndsTheOpenCodeViewInItsWorktree(t *testing.T) {
+	d, _, _ := newStateCleanupDaemon(t)
+	worktree := t.TempDir()
+	native := "ses_end_view"
+	w := &worker{id: "w_end_view", harness: "opencode", nativeID: native, worktree: worktree, startedAt: time.Now(), ready: make(chan struct{})}
+	d.workers[w.id] = w
+
+	_, view := startLeftover(t, worktree, nil, "sh", "-c", "read x", "--", "--server", "http://127.0.0.1:1", "--session", native)
+	_, child := startLeftover(t, worktree, nil, "sleep", "300")
+
+	d.endWorker(w, protocol.StopHandback)
+	eventually(t, "the view and the child in its worktree end with the worker", func() bool {
+		return closed(view) && closed(child)
+	})
 }
 
 // The M2Max case: an agy worker has ended, so the daemon no longer runs it,
