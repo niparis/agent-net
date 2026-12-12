@@ -83,6 +83,56 @@ func reportRoom(t *testing.T, f *startsFixture, node string, load protocol.Worke
 	f.g.usage.set(node, f.clock.now(), protocol.UsageReport{Workers: &load})
 }
 
+func TestCallerProjectStartUsesMachineWithRoom(t *testing.T) {
+	f := newTwoMachineChoice(t)
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomCap, Headroom: 0})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.6})
+	ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal", CallerProject: true, CallerPath: "/repo/shop",
+		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ans.NodeID != f.nodeB {
+		t.Fatalf("start landed on %s, want the machine with room", ans.Hostname)
+	}
+	t.Logf("frame: status=started machine=%s project=%s", ans.Hostname, ans.Project)
+}
+
+// The caller's exact folder decides the folder on the caller's machine, but
+// never the machine: the room rule picks the machine (decision 0018, amended).
+func TestCallerProjectFolderFollowsTheChosenMachine(t *testing.T) {
+	f := newTwoMachineChoice(t)
+	const own = "/repo/shop-own"
+	seeFolder(t, f, f.nodeA, own)
+	start := func() protocol.WorkerStartAnswer {
+		t.Helper()
+		ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal", CallerProject: true, CallerPath: own,
+			WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ans
+	}
+
+	// The caller's machine has room: its exact folder wins over /repo/shop.
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.6})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomCap, Headroom: 0})
+	ans := start()
+	if ans.NodeID != f.nodeA || ans.Path != own {
+		t.Fatalf("start landed on %s at %s, want the caller's folder %s on its machine", ans.Hostname, ans.Path, own)
+	}
+	t.Logf("frame: status=started machine=%s path=%s", ans.Hostname, ans.Path)
+
+	// The caller's machine is full: the worker goes to the other machine.
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomCap, Headroom: 0})
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.6})
+	ans = start()
+	if ans.NodeID != f.nodeB || ans.Path != "/repo/shop" {
+		t.Fatalf("start landed on %s at %s, want the other machine at /repo/shop", ans.Hostname, ans.Path)
+	}
+	t.Logf("frame: status=started machine=%s path=%s", ans.Hostname, ans.Path)
+}
+
 // An automatic start names no harness. It goes to the machine with the fewest
 // workers, even when the other one has more free memory and CPU (decision 0018).
 func TestAutomaticStartPicksTheMachineWithFewestWorkers(t *testing.T) {
@@ -143,37 +193,60 @@ func TestNamedHarnessStartPicksTheRoomiestMachine(t *testing.T) {
 	}
 }
 
-// The fallback note may say the load reports are incomplete only when one is
-// really missing or stale. With complete reports it must not claim they are.
+// A machine without a fresh load report is left out. The machine that has room
+// still takes the start, so a stale or missing report never pins the start to
+// the caller's own machine.
+func TestStartSkipsMachineWithoutAFreshLoadReport(t *testing.T) {
+	f := newTwoMachineChoice(t)
+	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.6})
+	stale := f.clock.now().Add(-time.Duration(protocol.UsageStaleSeconds+1) * time.Second)
+	f.g.usage.set(f.nodeA, stale, protocol.UsageReport{Workers: &protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.05}})
+
+	ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal", CallerProject: true, CallerPath: "/repo/shop",
+		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
+	if err != nil {
+		t.Fatalf("workerStart with one stale report: %v", err)
+	}
+	if ans.NodeID != f.nodeB {
+		t.Fatalf("start landed on %s, want the machine with a fresh report (note %q)", ans.Hostname, ans.MachineNote)
+	}
+	t.Logf("frame: status=started machine=%s project=%s note=%q", ans.Hostname, ans.Project, ans.MachineNote)
+}
+
+// When no machine has a fresh load report, the old rule still chooses, and the
+// note says the reports are missing. That case alone keeps the fallback.
 func TestMachineChoiceNoteNamesMissingReportsOnly(t *testing.T) {
 	f := newTwoMachineChoice(t)
-	stale := f.clock.now().Add(-time.Duration(protocol.UsageStaleSeconds+1) * time.Second)
-	f.g.usage.set(f.nodeB, stale, protocol.UsageReport{Workers: &protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.62}})
-	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.08})
 
 	ans, err := f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal",
 		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
 	if err != nil {
-		t.Fatalf("workerStart with a stale report: %v", err)
+		t.Fatalf("workerStart with no reports: %v", err)
+	}
+	if ans.NodeID != f.nodeA {
+		t.Fatalf("start landed on %s, want the caller's machine from the old rule (note %q)", ans.Hostname, ans.MachineNote)
 	}
 	if !strings.Contains(ans.MachineNote, "without complete load reports") {
-		t.Fatalf("machine_note %q does not say a load report is missing", ans.MachineNote)
+		t.Fatalf("machine_note %q does not say the load reports are missing", ans.MachineNote)
 	}
+	t.Logf("frame: status=started machine=%s project=%s note=%q", ans.Hostname, ans.Project, ans.MachineNote)
 
-	// Fresh reports again, but only nodeA can run the named harness, so there
-	// is no room rule to apply and no report is missing.
+	// Fresh reports again: the machine with room wins, and the note must not
+	// claim a report is missing.
+	reportRoom(t, f, f.nodeA, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.08})
 	reportRoom(t, f, f.nodeB, protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.62})
-	if _, err := f.s.SetNodeHarnesses(f.nodeB, []protocol.HarnessInfo{{Name: "opencode", Models: []string{"deepseek/deepseek-v4.1-flash"}}}); err != nil {
-		t.Fatal(err)
-	}
 	ans, err = f.g.workerStart(context.Background(), &nodeConn{id: f.nodeA}, protocol.WorkerStartFrame{Owner: f.a, Level: "normal",
-		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Harness: "claude", Model: "auto"}})
+		WorkerStartRequest: protocol.WorkerStartRequest{Project: "shop", Task: "test", Model: "auto"}})
 	if err != nil {
-		t.Fatalf("workerStart with one capable machine: %v", err)
+		t.Fatalf("workerStart with complete reports: %v", err)
+	}
+	if ans.NodeID != f.nodeB {
+		t.Fatalf("start landed on %s, want the machine with more room (note %q)", ans.Hostname, ans.MachineNote)
 	}
 	if strings.Contains(ans.MachineNote, "without complete load reports") {
 		t.Fatalf("machine_note %q claims a report is missing, but both machines reported", ans.MachineNote)
 	}
+	t.Logf("frame: status=started machine=%s project=%s note=%q", ans.Hostname, ans.Project, ans.MachineNote)
 }
 
 // unregisterShop removes the registration of project shop on one machine, so

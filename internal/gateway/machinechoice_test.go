@@ -49,17 +49,26 @@ func TestMostHeadroomPicksTheRoomiestMachine(t *testing.T) {
 	}
 	report("n_b", protocol.WorkerLoad{Running: 1, Queued: 0, Room: protocol.RoomOK, Headroom: 0.40})
 
-	// A machine that does not report (an older agent-net) leaves the old rule.
+	// A machine that does not report (an older agent-net) is left out, and the
+	// machine that can say is chosen.
 	delete(g.usage.m, "n_b")
-	if keep, _, missing := g.mostHeadroom(cands, byID, "opencode"); keep != nil || !missing {
-		t.Errorf("chose with a machine that cannot say: %+v missing %v", keep, missing)
+	keep, note, missing := g.mostHeadroom(cands, byID, "opencode")
+	if missing || len(keep) != 1 || keep[0].Hostname != "alpha" || !strings.Contains(note, "fresh load report") {
+		t.Errorf("chose with one machine that cannot say: %+v note %q missing %v", keep, note, missing)
 	}
-	// A machine that has no headroom figure does the same.
+	// A machine that has no headroom figure is left out too.
 	report("n_b", protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: -1})
-	if keep, _, missing := g.mostHeadroom(cands, byID, "opencode"); keep != nil || !missing {
+	keep, _, missing = g.mostHeadroom(cands, byID, "opencode")
+	if missing || len(keep) != 1 || keep[0].Hostname != "alpha" {
 		t.Errorf("chose with an unknown headroom: %+v missing %v", keep, missing)
 	}
+	// When no machine can say, the old rule stays.
+	delete(g.usage.m, "n_a")
+	if keep, _, missing := g.mostHeadroom(cands, byID, "opencode"); keep != nil || !missing {
+		t.Errorf("chose with no machine that can say: %+v missing %v", keep, missing)
+	}
 	// A machine without the harness is not a candidate; one machine left is not a choice.
+	report("n_a", protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.10})
 	report("n_b", protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.5})
 	nodes["n_b"].Harnesses = nil
 	if keep, _, missing := g.mostHeadroom(cands, byID, "opencode"); keep != nil || missing {

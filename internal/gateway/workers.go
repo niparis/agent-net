@@ -437,46 +437,59 @@ func (g *Gateway) workerRefused(nc *nodeConn, owner string, p protocol.WorkerSta
 		"project", p.Project, "harness", p.Harness, "model", p.Model, "reason", reason)
 }
 
+// projectsAtPath returns the project rows at exactly path on one machine, or
+// on every machine when node is empty. A linked worktree of a known project
+// matches its main tree.
+func (g *Gateway) projectsAtPath(path, node string) ([]protocol.ProjectView, error) {
+	all, err := g.store.Projects("")
+	if err != nil {
+		return nil, err
+	}
+	path = filepath.Clean(path)
+	var out []protocol.ProjectView
+	for _, v := range all {
+		if node != "" && v.NodeID != node {
+			continue
+		}
+		hit := v.Path == path
+		for _, w := range v.Worktrees {
+			hit = hit || w == path
+		}
+		if hit {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
 // workerCandidates finds the project rows a start request can mean.
 // An absolute path matches the main tree or a listed worktree of a known
-// project. The caller's own folder (CallerPath) comes first, on the caller's
-// machine. Else the name rule applies, and on each machine a registered
+// project. Else the name rule applies, and on each machine a registered
 // folder wins over seen-only folders of the same name. For a project given by
 // name with no machine named, a registration on any machine drops every
 // seen-only folder of that name, so it never starts from a folder only seen.
-func (g *Gateway) workerCandidates(callerNode string, p protocol.WorkerStartFrame) ([]protocol.ProjectView, error) {
+// The caller's own folder (CallerPath) does not decide the machine: the room
+// rule does, like any other start (decision 0018, amended). On the machine
+// placement picks, it does decide the folder when that is the caller's machine.
+func (g *Gateway) workerCandidates(p protocol.WorkerStartFrame) ([]protocol.ProjectView, error) {
 	onMachine := func(v protocol.ProjectView) bool {
 		return p.Machine == "" || strings.EqualFold(v.Hostname, p.Machine) || v.NodeID == p.Machine
 	}
 	byPath := func(path, node string) ([]protocol.ProjectView, error) {
-		all, err := g.store.Projects("")
+		out, err := g.projectsAtPath(path, node)
 		if err != nil {
 			return nil, err
 		}
-		path = filepath.Clean(path)
-		var out []protocol.ProjectView
-		for _, v := range all {
-			if (node != "" && v.NodeID != node) || !onMachine(v) {
-				continue
-			}
-			hit := v.Path == path
-			for _, w := range v.Worktrees {
-				hit = hit || w == path
-			}
-			if hit {
-				out = append(out, v)
+		keep := out[:0]
+		for _, v := range out {
+			if onMachine(v) {
+				keep = append(keep, v)
 			}
 		}
-		return out, nil
+		return keep, nil
 	}
 	if filepath.IsAbs(p.Project) {
 		return byPath(p.Project, "")
-	}
-	if p.CallerProject && p.CallerPath != "" {
-		out, err := byPath(p.CallerPath, callerNode)
-		if err != nil || len(out) > 0 {
-			return out, err
-		}
 	}
 	projects, err := g.store.Projects(p.Project)
 	if err != nil {
@@ -566,7 +579,7 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 	}
 
 	// Which machine and folder.
-	cands, err := g.workerCandidates(nc.id, p)
+	cands, err := g.workerCandidates(p)
 	if err != nil {
 		return none, err
 	}
@@ -597,44 +610,6 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 	for _, v := range cands {
 		nodes[v.NodeID] = true
 	}
-	if len(nodes) > 1 && p.CallerProject {
-		// The project came from the caller's own session: use the machine
-		// that holds it and has the harness. The caller's own machine wins.
-		hasHarness := func(id string) bool {
-			n := nodeByID(id)
-			if n == nil || !n.Online || n.Launch == nil || !*n.Launch {
-				return false
-			}
-			for _, h := range n.Harnesses {
-				if h.Name == p.Harness {
-					return true
-				}
-			}
-			return false
-		}
-		var keep []protocol.ProjectView
-		for _, v := range cands {
-			if hasHarness(v.NodeID) {
-				keep = append(keep, v)
-			}
-		}
-		own := keep[:0:0]
-		for _, v := range keep {
-			if v.NodeID == nc.id {
-				own = append(own, v)
-			}
-		}
-		if len(own) > 0 {
-			keep = own
-		}
-		if len(keep) > 0 {
-			cands = keep
-			nodes = map[string]bool{}
-			for _, v := range cands {
-				nodes[v.NodeID] = true
-			}
-		}
-	}
 	var machineNote string
 	loadReportsMissing := false
 	if len(nodes) > 1 {
@@ -651,9 +626,9 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 		loadReportsMissing = missing
 	}
 	if len(nodes) > 1 {
-		// Missing load reports must not make the caller choose a machine.
-		// Prefer a live launcher with the requested harness, then the caller's
-		// own machine. Keep all folders on the chosen node for the path check.
+		// No machine can say how much room it has: keep the old rule. Prefer a
+		// live launcher with the requested harness, then the caller's own
+		// machine. Keep all folders on the chosen node for the path check.
 		rank := func(v protocol.ProjectView) int {
 			n := nodeByID(v.NodeID)
 			score := 0
@@ -687,6 +662,18 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 		cands = keep
 		if loadReportsMissing {
 			machineNote = "picked " + chosen.Hostname + ": automatic choice without complete load reports"
+		}
+	}
+	// The caller's own folder chooses the folder, not the machine: when
+	// placement picked the caller's machine, its exact folder wins over other
+	// folders of the same project there (W17).
+	if p.CallerProject && p.CallerPath != "" && cands[0].NodeID == nc.id {
+		own, err := g.projectsAtPath(p.CallerPath, nc.id)
+		if err != nil {
+			return none, err
+		}
+		if len(own) > 0 {
+			cands = own
 		}
 	}
 	// One machine. Prefer the registered folder when seen folders also exist.
@@ -1838,9 +1825,9 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 // report, plus the starts the gateway handed it since. Free headroom breaks a
 // tie. A start that names no harness may run any harness, so every launcher
 // that has one is a candidate; a named harness keeps only the machines that
-// have it. It returns nothing unless at least two machines can run the work
-// now. missing says a machine that could run it has no fresh load report, so
-// the old rule has to choose. The note says why the machine won.
+// have it. A machine without a fresh load report is left out: it cannot say
+// how much room it has. missing says no machine that could run it has a fresh
+// report, so the old rule has to choose. The note says why the machine won.
 func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(string) *protocol.NodeView, harness string) (keep []protocol.ProjectView, note string, missing bool) {
 	have := g.usage.all()
 	now := g.store.now()
@@ -1851,6 +1838,7 @@ func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(strin
 	}
 	var ok []scored
 	seen := map[string]bool{}
+	eligible := 0
 	for _, v := range cands {
 		if seen[v.NodeID] {
 			continue
@@ -1872,13 +1860,20 @@ func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(strin
 			continue
 		}
 		seen[v.NodeID] = true
+		eligible++
 		e, fresh := have[v.NodeID]
 		if !fresh || now.Sub(e.at) > protocol.UsageStaleSeconds*time.Second || e.rep.Workers == nil || e.rep.Workers.Headroom < -0.999 {
-			return nil, "", true // one machine cannot say: keep the old rule
+			missing = true
+			continue
 		}
 		ok = append(ok, scored{v, *e.rep.Workers, e.handed})
 	}
-	if len(ok) < 2 {
+	if len(ok) == 0 {
+		// No machine can say: the old rule chooses, as it did before.
+		return nil, "", missing
+	}
+	if eligible == 1 {
+		// One machine can run it, so there is nothing to choose.
 		return nil, "", false
 	}
 	// workers counts what the machine will run: running, queued, and handed out.
@@ -1894,6 +1889,9 @@ func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(strin
 		return a.load.Headroom > b.load.Headroom
 	})
 	best := ok[0]
+	if len(ok) == 1 {
+		return []protocol.ProjectView{best.view}, fmt.Sprintf("picked %s: only machine with a fresh load report", best.view.Hostname), false
+	}
 	parts := []string{machineWorkers(best.view.Hostname, best.load, best.handed)}
 	for _, o := range ok[1:] {
 		parts = append(parts, machineWorkers(o.view.Hostname, o.load, o.handed))
