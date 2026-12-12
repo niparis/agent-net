@@ -109,6 +109,9 @@ type Config struct {
 	// testResumeWait replaces resumeAnswerWait, how long a worker.resume
 	// from the gateway may take before this daemon answers.
 	testResumeWait time.Duration
+	// testMCPTerminate shortens how long a stop waits for a hosted stdio MCP
+	// server before it signals and then kills it. 0 keeps the SDK's 5s.
+	testMCPTerminate time.Duration
 	// testQueuedTaskTimeout shortens the queued task relay deadline in tests.
 	testQueuedTaskTimeout time.Duration
 	// testCleanupFetch replaces cleanupFetchDefault in cleanupProjects, so a
