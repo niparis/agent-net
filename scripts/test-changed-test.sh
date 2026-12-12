@@ -470,13 +470,13 @@ case $(grep '^test .*\./internal/tui$' "$work/go.log") in
   ''|*-run*) fail "a text change did not run the whole tui package: $(cat "$work/go.log")" ;;
 esac
 
-# A nested replay module must not be passed to root-module checks.
+# A nested rule checker module must not be passed to root-module checks.
 reset_tree
-mkdir -p tools/pickerreplay
-printf 'package main\n' >tools/pickerreplay/main.go
+mkdir -p tools/rulecheck
+printf 'package main\n' >tools/rulecheck/main.go
 run_check
-if grep -q 'vet .*tools/pickerreplay' "$work/go.log" || grep -q 'rulecheck args:.*tools/pickerreplay' "$work/out"; then
-  fail "nested replay module was passed to a root-module check"
+if grep -q 'vet .*tools/rulecheck' "$work/go.log" || grep -q 'rulecheck args:.*tools/rulecheck' "$work/out"; then
+  fail "nested rulecheck module was passed to a root-module check"
 fi
 
 # run_line prints the go test line that ran the named -run pattern, if any.

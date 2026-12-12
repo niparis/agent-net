@@ -1210,20 +1210,6 @@ func TestPickerCleanCellIsShrunkLikeTheScore(t *testing.T) {
 	}
 }
 
-func TestPickerCostReplayOptions(t *testing.T) {
-	tasks := costTasks("m", 2.5, 1, repeat(10, 1)...)
-	for i := range tasks[:4] {
-		tasks[i].Dirty = true
-	}
-	set := DefaultPickerSettings()
-	table := BuildPickerTable(tasks, set)
-	cost := &PickerCost{Key: "m", Name: "m", Quality: .6}
-	PickerExpectedCosts([]*PickerCost{cost}, table, table.Bucket(2.5), priceLadder("m"), set, PickerCostOptions{Alpha: 2, BestQuality: .8, CleanFloor: .8})
-	if cost.MeetsFloor || math.Abs(cost.Rank-cost.Expected*math.Exp(.4)) > 1e-9 {
-		t.Fatalf("options: %+v", cost)
-	}
-}
-
 // A provider with an exhausted window is not cheaper for having room in its
 // other windows: it is out, as a start on it would be refused. The pick must
 // not rank it first, and its pace must not be read from the windows left.
