@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/settings"
 )
 
 // Page sizes of change.list.
@@ -266,17 +265,11 @@ func (s *Store) mergerOnOtherMachine(project, machine string) (bool, error) {
 
 // deliveryPipeline resolves the ordered delivery settings and overlays graph
 // assignments. A project with no graph node gets the network values.
-// trainMode says whether the project's merger tests one train tip for many
-// changes (delivery.ci_mode train).
-func (s *Store) trainMode(project string) bool {
-	snap, err := s.SettingsSnapshot()
-	return err == nil && snap.String("delivery.ci_mode", settings.Where{Repo: project}) == "train"
-}
 
 const mergeQueueFailRuns = 3
 
-// trainRunNoticeTx tracks consecutive failed test runs on a project's train
-// tip. Every change in a train cites the same run, so a run counts once. A
+// trainRunNoticeTx tracks consecutive failed test runs on a project's merge
+// queue. Every change in a batch cites the same run, so a run counts once. A
 // known flake does not count, and a pass resets the counter. At
 // mergeQueueFailRuns consecutive failures, it sends one idempotent notice to
 // the project's online lead (or chief fallback).
@@ -314,7 +307,7 @@ func (s *Store) trainRunNoticeTx(tx askDB, project string, e protocol.Evidence, 
 	if run == "" {
 		ref = fmt.Sprintf("merge_queue:%s:%d", project, fails)
 	}
-	body := fmt.Sprintf("The %s merge queue failed %d test runs in a row on its train tip (last run: %s).", project, fails, run)
+	body := fmt.Sprintf("The %s merge queue failed %d test runs in a row (last run: %s).", project, fails, run)
 	_, _, err = s.sendToLeadOrChief(tx, project, "", ref, body)
 	return err
 }
@@ -669,7 +662,6 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 		return protocol.StepReportResult{}, err
 	}
 	now := s.now().Unix()
-	train := s.trainMode(c.Project)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return protocol.StepReportResult{}, err
@@ -826,12 +818,12 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 			return protocol.StepReportResult{}, err
 		}
 	}
-	if train && e.Step == protocol.StepMerge && e.Result == protocol.StepResultPass {
-		if err := insertTrainTipPostMergeTest(tx, c, p, e, now); err != nil {
+	if e.Step == protocol.StepMerge && e.Result == protocol.StepResultPass {
+		if err := s.insertTrainTipPostMergeTest(tx, c, p, e, now); err != nil {
 			return protocol.StepReportResult{}, err
 		}
 	}
-	if train && e.Step == protocol.StepTest {
+	if e.Step == protocol.StepTest {
 		if err := s.trainRunNoticeTx(tx, c.Project, e, s.now().UTC()); err != nil {
 			return protocol.StepReportResult{}, err
 		}
@@ -1361,64 +1353,94 @@ func insertRevision(tx *sql.Tx, c protocol.Change) error {
 	return err
 }
 
-// insertTrainTipPostMergeTest records the after-merge test of a change whose
-// merged commit is the commit the merge queue's CI tested. In train mode the
-// merger runs CI once on the train tip and cites that run for every change
-// (delivery.ci_mode train), so the change at the tip needs no second CI. The
-// evidence copies the run link and the reporter of the tested tip, and the
-// change's own merged commit is the commit it names. A merge commit the run
-// did not test records nothing, and so does a project without an after-merge
-// test step.
-func insertTrainTipPostMergeTest(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, merge protocol.Evidence, now int64) error {
+// insertTrainTipPostMergeTest gives each change in a batch the after-merge test from its one run.
+func (s *Store) insertTrainTipPostMergeTest(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, merge protocol.Evidence, now int64) error {
 	merged := merge.Fields[protocol.FieldMergedCommit]
-	if merged == "" {
+	st, ok := p.Find(protocol.StepRef{Step: protocol.StepTest, AfterMerge: true})
+	if merged == "" || !ok || st.Owner.Kind == protocol.OwnerNone {
 		return nil
 	}
-	after := protocol.StepRef{Step: protocol.StepTest, AfterMerge: true}
-	if st, ok := p.Find(after); !ok || st.Owner.Kind == protocol.OwnerNone {
-		return nil
-	}
-	evidence, err := changeEvidence(tx, c.ID)
+	// The current change's row is not written yet, so it joins as its own row.
+	rows, err := tx.Query(`WITH mc(id, project, revision, merged_commit) AS (
+			SELECT id, project, revision, merged_commit FROM delivery_changes WHERE project=?
+			UNION ALL SELECT ?, ?, ?, ?)
+		SELECT mc.id FROM mc WHERE mc.merged_commit<>''
+		AND NOT EXISTS (SELECT 1 FROM delivery_evidence x WHERE x.change_id=mc.id AND x.step=? AND x.after_merge=1 AND x.commit_hash=mc.merged_commit AND x.result=?)
+		AND EXISTS (SELECT 1 FROM delivery_evidence e WHERE e.change_id=mc.id AND e.step=? AND e.after_merge=0 AND e.result=?
+			AND json_extract(e.fields,'$.suite')=?
+			AND (COALESCE(NULLIF(json_extract(e.fields,'$.tested_commit'),''),e.commit_hash)=mc.merged_commit OR EXISTS (
+				SELECT 1 FROM mc d JOIN delivery_evidence de ON de.change_id=d.id
+				WHERE d.project=mc.project AND d.merged_commit=COALESCE(NULLIF(json_extract(e.fields,'$.tested_commit'),''),e.commit_hash)
+				AND de.step=? AND de.after_merge=0 AND de.result=? AND json_extract(de.fields,'$.suite')=?
+				AND COALESCE(NULLIF(json_extract(de.fields,'$.tested_commit'),''),de.commit_hash)=d.merged_commit)))`,
+		c.Project, c.ID, c.Project, c.Revision, merged,
+		protocol.StepTest, protocol.StepResultPass,
+		protocol.StepTest, protocol.StepResultPass, protocol.SuiteFull,
+		protocol.StepTest, protocol.StepResultPass, protocol.SuiteFull)
 	if err != nil {
 		return err
 	}
-	for _, e := range evidence {
-		if e.Revision == c.Revision && e.StepRef == after && e.Commit == merged && e.Result == protocol.StepResultPass {
-			return nil // the post-merge test is already recorded
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
 		}
+		ids = append(ids, id)
 	}
-	var tip *protocol.Evidence
-	for i := range evidence {
-		e := evidence[i]
-		if e.Revision != c.Revision || e.Step != protocol.StepTest || e.AfterMerge || e.Result != protocol.StepResultPass || e.Fields[protocol.FieldSuite] != protocol.SuiteFull {
-			continue
-		}
-		tested := e.Fields[protocol.FieldTestedCommit]
-		if tested == "" {
-			// No named tip: the run tested this commit itself (a fast-forward).
-			tested = e.Commit
-		}
-		if tested == merged {
-			tip = &evidence[i]
-		}
-	}
-	if tip == nil {
-		return nil
-	}
-	fields := map[string]string{protocol.FieldSuite: protocol.SuiteFull}
-	if run := tip.Fields[protocol.FieldRun]; run != "" {
-		fields[protocol.FieldRun] = run
-	}
-	if ind := tip.Fields[protocol.FieldIndependent]; ind != "" {
-		fields[protocol.FieldIndependent] = ind
-	}
-	auto := protocol.Evidence{ChangeID: c.ID, Revision: c.Revision, StepRef: after, Result: protocol.StepResultPass, Commit: merged,
-		Fields: fields, By: tip.By, ReportedBy: tip.ReportedBy, ByModel: tip.ByModel, ByModelFamily: tip.ByModelFamily,
-		Note: "the merge queue's CI ran on this commit, the train tip; the same run is the post-merge test", At: now}
-	if err := auto.Validate(); err != nil {
+	if err := rows.Err(); err != nil {
 		return err
 	}
-	return insertEvidence(tx, auto)
+	rows.Close()
+	for _, id := range ids {
+		ch, ok, err := queryChange(tx, `id = ?`, id)
+		if err != nil || !ok {
+			return err
+		}
+		if id == c.ID {
+			ch.MergedCommit = merged
+		}
+		evidence, err := changeEvidence(tx, id)
+		if err != nil {
+			return err
+		}
+		var test *protocol.Evidence
+		for i := len(evidence) - 1; i >= 0; i-- {
+			e := &evidence[i]
+			if e.Revision == ch.Revision && e.Step == protocol.StepTest && !e.AfterMerge && e.Result == protocol.StepResultPass &&
+				e.Fields[protocol.FieldSuite] == protocol.SuiteFull {
+				test = e
+				break
+			}
+		}
+		if test == nil {
+			continue
+		}
+		fields := map[string]string{protocol.FieldSuite: protocol.SuiteFull}
+		for _, k := range []string{protocol.FieldRun, protocol.FieldIndependent} {
+			if test.Fields[k] != "" {
+				fields[k] = test.Fields[k]
+			}
+		}
+		auto := protocol.Evidence{ChangeID: id, Revision: ch.Revision, StepRef: protocol.StepRef{Step: protocol.StepTest, AfterMerge: true}, Result: protocol.StepResultPass, Commit: ch.MergedCommit,
+			Fields: fields, By: test.By, ReportedBy: test.ReportedBy, ByModel: test.ByModel, ByModelFamily: test.ByModelFamily,
+			Note: "the merge queue's CI ran on the batch tip and this change is in the batch; the same run is the post-merge test", At: now}
+		if err := auto.Validate(); err != nil {
+			return err
+		}
+		if err := insertEvidence(tx, auto); err != nil {
+			return err
+		}
+		ch.State = protocol.ChangeMerged
+		if err := s.queueSteps(tx, ch, p, now); err != nil {
+			return err
+		}
+		if err := retireStepMessages(tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func insertEvidence(tx *sql.Tx, e protocol.Evidence) error {
