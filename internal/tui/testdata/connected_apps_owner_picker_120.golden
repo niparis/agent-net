@@ -13,7 +13,6 @@ Connected apps
       [ ] notes  on nas
   grok-bot          bot        Grok Bot        grok.example          Nov 02        never
     can call: agent-net tools only
-  phone             owner app  iPhone Safari   phone.example         Nov 02        never
 
 Integrations
   Choose integrations for every machine in your network.
@@ -25,6 +24,7 @@ Machines
   Mac                   Mac                   v0.4.0        yes
   build-vm              build-vm              v0.4.0        yes
   old-box               old-box               v0.3.2        no
+
 ╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │                                                                                                                      │
 │                                                                                                                      │

@@ -7,8 +7,7 @@
 //     socket, with a small composed Snapshot for screens that show everything
 //     at once.
 //
-// The terminal screen uses only this package. The phone app will call the same
-// methods through the gateway.
+// The terminal screen uses only this package.
 package operator
 
 import (

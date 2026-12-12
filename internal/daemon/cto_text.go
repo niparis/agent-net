@@ -14,7 +14,7 @@ import (
 )
 
 // The owner's CTO timeline is read through session_text on the CTO session, so
-// the TUI and the phone use the same owner method as for any other session.
+// the TUI uses the same owner method as for any other session.
 // Each entry carries the text the box shows; graph actions carry the
 // cto_action tool name, and a harness failure carries cto_error.
 func (d *Daemon) ctoTextPage(ctx context.Context, q protocol.TextQuery) (protocol.TextPage, error) {

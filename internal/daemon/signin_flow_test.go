@@ -248,21 +248,6 @@ func TestSignInCancelledRemoteAttemptDoesNotTransfer(t *testing.T) {
 	}
 }
 
-func TestSignInWebClickDelegatesToOwnerTUI(t *testing.T) {
-	var relay protocol.OwnerUIRelay
-	d := &Daemon{cfg: Config{NodeID: "web", testGatewayCall: func(_ context.Context, typ string, p any) (json.RawMessage, bool, error) {
-		if typ == "owner.ui.request" {
-			relay = p.(protocol.OwnerUIRelay)
-			return json.RawMessage(`{}`), true, nil
-		}
-		return nil, false, nil
-	}}}
-	plan, err := d.signInOpen(withVia(context.Background(), protocol.ViaPhone), protocol.SignInOpenRequest{AskID: "i_test"})
-	if err != nil || !plan.OpenedHerdr || relay.Request.SignInAskID != "i_test" || len(plan.Argv) != 0 {
-		t.Fatalf("web handoff failed: %+v %v", plan, err)
-	}
-}
-
 // The CTO opens a login on the machine the owner names, on his quoted words,
 // with no stored ask. The login pane opens in that machine's own herdr.
 func TestCTOSignInOpenReachesNamedMachineHerdr(t *testing.T) {

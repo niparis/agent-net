@@ -78,7 +78,6 @@ func TestConnectedAppCanCallLine(t *testing.T) {
 	m.apps.apps = []connectedApp{
 		{ID: "a", Name: "trade", Kind: "bot", Grants: []string{"mcp server tenebrae-library", "mcp server ingest-forge"}},
 		{ID: "b", Name: "grok-bot", Kind: "bot"},
-		{ID: "p", Name: "phone", Kind: "owner_app"},
 	}
 	view := ansi.Strip(strings.Join(m.appsView(120, 30), "\n"))
 	for _, want := range []string{"can call: ingest-forge, tenebrae-library", "can call: agent-net tools only"} {
@@ -90,7 +89,7 @@ func TestConnectedAppCanCallLine(t *testing.T) {
 		t.Errorf("internal grant text shown:\n%s", view)
 	}
 	if strings.Count(view, "can call:") != 2 {
-		t.Errorf("owner app should have no can-call line:\n%s", view)
+		t.Errorf("every bot should have a can-call line:\n%s", view)
 	}
 }
 
@@ -157,7 +156,7 @@ func TestConnectedAppNamesLine(t *testing.T) {
 	m := newModel(120, 34)
 	m.mode = modeApps
 	var apps struct{ Apps []connectedApp }
-	if err := json.Unmarshal([]byte(`{"apps":[{"ID":"a","Name":"Trade","Kind":"bot","Names":["CTO","Shopping"]},{"ID":"b","Name":"grok","Kind":"bot"},{"ID":"p","Name":"phone","Kind":"owner_app"}]}`), &apps); err != nil {
+	if err := json.Unmarshal([]byte(`{"apps":[{"ID":"a","Name":"Trade","Kind":"bot","Names":["CTO","Shopping"]},{"ID":"b","Name":"grok","Kind":"bot"}]}`), &apps); err != nil {
 		t.Fatal(err)
 	}
 	m.apps.apps = apps.Apps

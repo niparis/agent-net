@@ -165,8 +165,6 @@ Places rejected:
 - **A CLI command (`agent-net new`).** The owner acts in the TUI only. A
   command would be a second way to learn. `agent-net start` stays for
   workers and scripts.
-- **The phone.** Its plan mirrors TUI actions and is paused. When it resumes,
-  the same `session_start` method serves it, as `session_enter` does now.
 
 Graph: Enter on a Graph node opens its card, and the Graph card is
 where a project's live sessions are listed. If the owner wants fewer places,

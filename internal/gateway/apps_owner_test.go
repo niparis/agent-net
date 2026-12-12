@@ -27,7 +27,7 @@ func TestConnectedAppsOwnerOperations(t *testing.T) {
 	if _, err := call("apps.pending", map[string]string{"code": code}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := call("apps.approve", map[string]string{"app_id": id, "kind": "bot", "name": "test"}); err != nil {
+	if _, err := call("apps.approve", map[string]string{"app_id": id, "name": "test"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := call("apps.list", struct{}{}); err != nil {

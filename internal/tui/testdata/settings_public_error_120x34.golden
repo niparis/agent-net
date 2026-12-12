@@ -7,7 +7,8 @@ Connected apps
   Use your own tunnel URL
   Add an app
   NAME              KIND       CLIENT          RETURN HOST           CONNECTED     LAST USED
-  phone             owner app  Safari          -                     Jan 01        never
+  trade             bot        Cursor          -                     Jan 01        never
+    can call: agent-net tools only
   helper            bot        Cursor          -                     Jan 01        never
     can call: agent-net tools only
 
@@ -23,8 +24,7 @@ Machines
   old-box               old-box               v0.3.2        no
 
 Time zone
-  The clock every time on this screen uses, wherever you run it.
-  Time zone: auto
+  The clock every time on this screen uses, wherever you run it. (more below)
 ╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │                                                                                                                      │
 │                                                                                                                      │

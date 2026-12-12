@@ -140,8 +140,8 @@ func TestVisualAuditFixes(t *testing.T) {
 		if strings.Contains(view, "https://host.exampl…") {
 			t.Errorf("addresses are truncated on one line:\n%s", view)
 		}
-		if !strings.Contains(view, "phone  https://host.example.ts.net:8443/") || !strings.Contains(view, "bots   https://host.example.ts.net:8443/mcp") {
-			t.Errorf("expected labelled addresses on separate lines:\n%s", view)
+		if !strings.Contains(view, "bots https://host.example.ts.net:8443/mcp") || strings.Contains(view, "phone") {
+			t.Errorf("expected the bots address:\n%s", view)
 		}
 	})
 
@@ -152,7 +152,7 @@ func TestVisualAuditFixes(t *testing.T) {
 		m.apps.public.Port = 8443
 		m.apps.public.URL = "https://example.test:8443"
 		m.apps.public.OtherRoutes = json.RawMessage(`[10000]`)
-		m.apps.apps = []connectedApp{{ID: "a1", Name: "phone", Kind: "owner_app", ClientName: "Safari"}, {ID: "a2", Name: "helper", Kind: "bot", ClientName: "Cursor"}}
+		m.apps.apps = []connectedApp{{ID: "a1", Name: "trade", Kind: "bot", ClientName: "Cursor"}, {ID: "a2", Name: "helper", Kind: "bot", ClientName: "Cursor"}}
 		view := ansi.Strip(m.testView())
 		if !strings.Contains(view, "Machines (more below)") && !strings.Contains(view, "more below") {
 			t.Errorf("expected cue that more content follows Machines section:\n%s", view)

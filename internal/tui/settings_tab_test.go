@@ -66,7 +66,7 @@ func TestSettingsOtherRoutesAndViewIndicators(t *testing.T) {
 	result := appsResult{op: "apps.public.status", raw: json.RawMessage(`{"on":true,"url":"https://example.test","other_routes":[8443,10000]}`)}
 	m, _ = m.onAppsResult(result)
 	view := ansi.Strip(m.testView())
-	if !strings.Contains(view, "8443") || !strings.Contains(strings.Join(strings.Fields(view), " "), "sign-in cookie") {
+	if !strings.Contains(view, "8443") || !strings.Contains(strings.Join(strings.Fields(view), " "), "public route") {
 		t.Errorf("missing other routes warning:\n%s", view)
 	}
 	s := newModel(120, 34)
@@ -207,7 +207,7 @@ func TestSettingsGoldens(t *testing.T) {
 		m.apps.public.Port = 8443
 		m.apps.public.URL = "https://example.test:8443"
 		m.apps.public.OtherRoutes = json.RawMessage(`[10000]`)
-		m.apps.apps = []connectedApp{{ID: "a1", Name: "phone", Kind: "owner_app", ClientName: "Safari"}, {ID: "a2", Name: "helper", Kind: "bot", ClientName: "Cursor"}}
+		m.apps.apps = []connectedApp{{ID: "a1", Name: "trade", Kind: "bot", ClientName: "Cursor"}, {ID: "a2", Name: "helper", Kind: "bot", ClientName: "Cursor"}}
 		golden(t, fmt.Sprintf("settings_%dx%d", w, h), m.testView())
 		m.apps.public = appsPublicStatus{}
 		golden(t, fmt.Sprintf("settings_off_%dx%d", w, h), m.testView())

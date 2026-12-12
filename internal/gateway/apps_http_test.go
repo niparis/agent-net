@@ -380,7 +380,7 @@ func TestAppsAuthenticationAndTools(t *testing.T) {
 	if lookups != 0 {
 		t.Fatalf("malformed tokens caused %d database lookups", lookups)
 	}
-	owner, err := g.store.CreateApp("phone", "owner_app", "", "", nil)
+	owner, err := g.store.CreateApp("legacy app", "owner_app", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,6 +602,19 @@ func TestAppsBotMessageRateLimit(t *testing.T) {
 		}
 		if i == 30 && (!r.IsError || !strings.Contains(r.Content[0].(*mcp.TextContent).Text, "Rate limit: try again in 3600 seconds")) {
 			t.Fatalf("message limit: %+v", r)
+		}
+	}
+}
+
+func TestPhoneConsoleRoutesAreGone(t *testing.T) {
+	t.Parallel()
+	g, _, _, _ := botFixture(t)
+	h := testAppsHandler(g)
+	for _, path := range []string{"/", "/phone/status", "/static/console.css", "/sessions"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", path, w.Code)
 		}
 	}
 }

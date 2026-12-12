@@ -26,14 +26,14 @@ func TestFunctionComesFromAgentsMd(t *testing.T) {
 	}
 	gitIn(t, repo, "init", "-q", "-b", "main")
 	agentsMd := filepath.Join(repo, "AGENTS.md")
-	if err := os.WriteFile(agentsMd, []byte("# Project: Shop API\nA JSON API for the shop, built so the web and phone apps share one backend.\n\nBuilt with: Go.\n"), 0o644); err != nil {
+	if err := os.WriteFile(agentsMd, []byte("# Project: Shop API\nA JSON API for the shop, built so the web and mobile apps share one backend.\n\nBuilt with: Go.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t0 := time.Date(2026, 10, 29, 10, 0, 0, 0, time.UTC)
 	os.Chtimes(agentsMd, t0, t0)
 
 	pi, id := helloPi(t, n, "nb", sub, true)
-	want := "A JSON API for the shop, built so the web and phone apps share one backend"
+	want := "A JSON API for the shop, built so the web and mobile apps share one backend"
 	a := agentByID(t, pi, id)
 	if a.Profile.Function != want || a.Repo.Description != want {
 		t.Fatalf("function %q, repo description %q", a.Profile.Function, a.Repo.Description)

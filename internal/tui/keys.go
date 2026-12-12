@@ -194,7 +194,6 @@ var keyBindings = []keyBinding{
 	bind(contextApps, "g", "grant", "grant", 1),
 	withHelp(bind(contextApps, "enter", "approve", "approve", 1), "approve a pending app; on an app row, rename it (same as n)"),
 	bind(contextApps, "r", "refuse", "refuse", 1),
-	bind(contextApps, "left|right", "kind", "change kind", 1),
 	withHelp(bind(contextApps, "n", "name", "name", 1), "rename the selected app"),
 	withHelp(bind(contextSettings, "up|k", actUp, "row", 1), "move between settings rows"),
 	withHelp(bind(contextSettings, "down|j", actDown, "row", 1), "move between settings rows"),

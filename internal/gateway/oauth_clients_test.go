@@ -40,7 +40,7 @@ func TestRegisteredClientIsNotAnApp(t *testing.T) {
 
 	// Approval replaces the registered row with the app, which keeps its client data.
 	_, pending := oauthPage(t, oauthAuthorize(h, client, nil))
-	if err := s.ApprovePending(pending, "bot", "now an app", c.t); err != nil {
+	if err := s.ApprovePending(pending, "now an app", c.t); err != nil {
 		t.Fatal(err)
 	}
 	apps, err := s.ListApps()
@@ -50,33 +50,5 @@ func TestRegisteredClientIsNotAnApp(t *testing.T) {
 	var rows int
 	if err := s.db.QueryRow(`SELECT count(*) FROM apps WHERE client_id=?`, client).Scan(&rows); err != nil || rows != 1 {
 		t.Errorf("rows for the client after approval: %d %v", rows, err)
-	}
-}
-
-// Each phone pairing is its own app with its own name, and no client row is
-// needed for it.
-func TestPhonePairingsKeepTheirOwnNames(t *testing.T) {
-	t.Parallel()
-	s, c := newTestStore(t)
-	for _, device := range []string{"iPhone", "iPad"} {
-		p, err := s.newPhonePending(device, "src-"+device, c.t)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, err := s.PendingByUserCode(p.UserCode, "src-"+device, c.t); err != nil || got.ClientName != device {
-			t.Fatalf("pending lookup: %+v %v", got, err)
-		}
-		if err := s.ApprovePending(p.ID, "owner_app", "my "+device, c.t); err != nil {
-			t.Fatal(err)
-		}
-	}
-	apps, err := s.ListApps()
-	if err != nil || len(apps) != 2 {
-		t.Fatalf("phone apps: %+v %v", apps, err)
-	}
-	for _, a := range apps {
-		if a.ClientID != "phone" || a.Name != "my "+a.ClientName {
-			t.Errorf("phone app: %+v", a)
-		}
 	}
 }

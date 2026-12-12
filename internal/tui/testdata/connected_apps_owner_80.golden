@@ -9,14 +9,14 @@ Connected apps
     can call: ingest-forge, tenebrae-library
   grok-bot      bot        Grok Bot      grok.example  Nov 02        never
     can call: agent-net tools only
-  phone         owner app  iPhone Safa…  phone.examp…  Nov 02        never
 
 Integrations
   Choose integrations for every machine in your network.
   Configure integrations
 
 Machines
-  The name every machine in your network shows for each machine. (more below)
+  The name every machine in your network shows for each machine.
+  NAME                  HOST NAME             VERSION       ONLINE
 ╭─CTO──────────────────────────────────────────────────────────────────────────╮
 │                                                                              │
 │ c: open the CTO                                                              │

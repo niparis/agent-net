@@ -209,7 +209,7 @@ func TestCTOClaudeWakeAfterHarnessSwitch(t *testing.T) {
 	}
 }
 
-func TestCTOWakeForOwnerPhoneAndBot(t *testing.T) {
+func TestCTOWakeForOwnerAndBot(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	logs := &ctoLogBuffer{}
 	g := startGateway(t, t.TempDir(), "")
@@ -227,13 +227,10 @@ func TestCTOWakeForOwnerPhoneAndBot(t *testing.T) {
 		n.d.stopRoleOpenCode(n.d.ctoOpenCodeServer(), "test")
 		eventually(t, "stopped CTO reachable", func() bool { a, _, _ := g.gw.Store().Agent(id); return a.Online && a.Status == "dormant" })
 	}
-	for _, name := range []string{"owner", "phone"} {
-		stop()
-		body := "from " + name
-		// The phone uses the same owner_send operator method as the TUI.
-		cli.mustCall("owner_send", protocol.OwnerSendRequest{To: id, Body: body})
-		eventually(t, body, func() bool { b, e := os.ReadFile(path); return e == nil && strings.Contains(string(b), body) })
-	}
+	stop()
+	body := "from owner"
+	cli.mustCall("owner_send", protocol.OwnerSendRequest{To: id, Body: body})
+	eventually(t, body, func() bool { b, e := os.ReadFile(path); return e == nil && strings.Contains(string(b), body) })
 	stop()
 	m := protocol.Message{ID: "m_test_bot", To: id, From: "s_test_bot", FromHarness: "bot", FromName: "test bot", Body: "from bot"}
 	result := n.d.deliverTo(context.Background(), &localSession{info: protocol.SessionInfo{Harness: "cto"}}, m)
@@ -248,7 +245,7 @@ func TestCTOWakeForOwnerPhoneAndBot(t *testing.T) {
 	if strings.Count(lines, "cto.wake trigger=bot harness=opencode") != 1 {
 		t.Fatalf("bot wake: %s", lines)
 	}
-	if strings.Count(lines, "cto.wake trigger=owner harness=opencode") != 3 {
-		t.Fatalf("owner and phone wakes: %s", lines)
+	if strings.Count(lines, "cto.wake trigger=owner harness=opencode") != 2 {
+		t.Fatalf("owner wakes: %s", lines)
 	}
 }

@@ -36,9 +36,6 @@ type Options struct {
 	PublicURL string
 	// AppsListen overrides the managed loopback address. Empty uses 127.0.0.1:7422.
 	AppsListen string
-	// PhoneApp is the phone web app, served at "/" on the apps listener.
-	// Nil serves no phone app.
-	PhoneApp http.Handler
 	// FunnelRunner is injectable so tests never execute tailscale.
 	FunnelRunner funnel.Runner
 	// TailscaleNode opens agent-net's own Tailscale node when the owner chose
@@ -95,7 +92,6 @@ type Options struct {
 }
 
 type Gateway struct {
-	phoneTailnet *phoneTailnet
 	// previewMemo keeps the worker-choice preview of each node (NodesInfo).
 	previewMemo previewMemo
 	// relayWait overrides defaultRelayWait, for tests.
@@ -2613,7 +2609,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		var p struct {
 			Owner string `json:"owner"`
 			Code  string `json:"code"`
-			Kind  string `json:"kind"`
 			Name  string `json:"name"`
 			// OwnerWords is set only after the daemon found the quote in what
 			// the owner typed. It is his yes to this consent.
@@ -2629,24 +2624,14 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if err != nil {
 			return nil, err
 		}
-		kind := p.Kind
-		if kind == "" {
-			kind = pending.DefaultKind
-		}
-		if kind != "bot" && kind != "owner_app" {
-			return nil, reject("invalid app kind")
-		}
-		if pending.ClientID == "phone" && kind != "owner_app" {
-			return nil, reject("phone pairing requires owner_app")
-		}
 		name := strings.TrimSpace(p.Name)
 		if name == "" {
 			name = pending.ClientName
 		}
-		if err := st.ApprovePending(pending.ID, kind, name, st.now(), p.Owner); err != nil {
+		if err := st.ApprovePending(pending.ID, name, st.now(), p.Owner); err != nil {
 			return nil, err
 		}
-		return map[string]any{"approved": true, "id": pending.ID, "kind": kind, "name": name}, nil
+		return map[string]any{"approved": true, "id": pending.ID, "kind": "bot", "name": name}, nil
 	case protocol.OpUrgentTake:
 		// The hook of a busy session asks for its urgent held messages
 		// (decision 0180).
@@ -2690,7 +2675,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 	case "apps.approve":
 		var p struct {
 			ID   string `json:"app_id"`
-			Kind string `json:"kind"`
 			Name string `json:"name"`
 		}
 		if json.Unmarshal(raw, &p) != nil {
@@ -2700,10 +2684,10 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if err := st.db.QueryRow(`SELECT id FROM sessions WHERE node_id=? AND harness=? LIMIT 1`, nc.id, protocol.OwnerHarness).Scan(&ownerSession); err != nil {
 			return nil, fmt.Errorf("owner session required for app approval: %w", err)
 		}
-		if err := st.ApprovePending(p.ID, p.Kind, p.Name, st.now(), ownerSession); err != nil {
+		if err := st.ApprovePending(p.ID, p.Name, st.now(), ownerSession); err != nil {
 			return nil, err
 		}
-		g.logLine("apps.approved", "app", p.ID, "kind", p.Kind, "name", safeAppLog(p.Name))
+		g.logLine("apps.approved", "app", p.ID, "kind", "bot", "name", safeAppLog(p.Name))
 		return nil, nil
 
 	case "apps.refuse", "apps.revoke":

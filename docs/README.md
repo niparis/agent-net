@@ -103,8 +103,8 @@ These files record how the project was planned and built. They are kept for cont
 - [0015](decisions/0015-machine-display-name.md): machine display name (the owner names a machine once, from the TUI; every machine shows it).
 - [0018](decisions/0018-admit-workers-by-machine-load.md): workers start by recent CPU and memory load, with a queue and a choice of machine by headroom.
 - [0019](decisions/0019-opencode-worker-logins.md): OpenCode workers get a private data folder and a copy of all the owner's OpenCode logins; the OAuth sign-out risk and when to revisit.
-- [0006](decisions/0006-phone-app.md): phone app, planned: same data and actions as the TUI, through one shared operator interface.
-- [0122](decisions/0122-web-console.md): the web console replaces the phone app: Desk and Sessions first, read and answer only. The design mockup is [design/web-console-mockup.html](design/web-console-mockup.html).
+- [0006](decisions/0006-phone-app.md): phone app, planned: same data and actions as the TUI, through one shared operator interface. Retired by [0214](decisions/0214-remove-the-phone-web-console.md).
+- [0122](decisions/0122-web-console.md): the web console replaces the phone app: Desk and Sessions first, read and answer only. Retired by [0214](decisions/0214-remove-the-phone-web-console.md), which removes the phone console and keeps the bot OAuth MCP path.
 - [0141](decisions/0141-picker-override-needs-a-human.md): an agent cannot override the worker picker without a human: the owner's words or his confirmation on the Desk.
 - [0166](decisions/0166-delegated-authority-table.md): the owner delegates authority by scope; one never list, one scope table, a `tool_decide` method that answers allow or no decision, and a Claude hook and charter text built from it.
 - [archive/step2-design.md](archive/step2-design.md): protocol and message design for the gateway, daemon and Claude and Pi adapters. Still a good description of the wire protocol.

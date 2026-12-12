@@ -67,7 +67,7 @@ func TestConnectedAppsOperatorToGateway(t *testing.T) {
 	}
 	defer db.Close()
 	now := time.Now()
-	_, err = db.Exec(`INSERT INTO apps (id,name,kind,client_id,client_name,redirect_uris,created_at,state) VALUES ('app_c','','owner_app','c','Cursor','["https://client.example/cb"]',?,'registered')`, now.UnixNano())
+	_, err = db.Exec(`INSERT INTO apps (id,name,kind,client_id,client_name,redirect_uris,created_at,state) VALUES ('app_c','','bot','c','Cursor','["https://client.example/cb"]',?,'registered')`, now.UnixNano())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,17 +91,17 @@ func TestConnectedAppsOperatorToGateway(t *testing.T) {
 	if !strings.Contains(string(raw), "client.example") {
 		t.Fatalf("pending %s", raw)
 	}
-	call("apps.approve", map[string]string{"id": "p1", "kind": "owner_app", "name": "phone"})
+	call("apps.approve", map[string]string{"id": "p1", "name": "cli-app"})
 	raw = call("apps.list", struct{}{})
 	var result struct {
 		Apps []struct{ ID, Name, Kind string }
 	}
-	if err = json.Unmarshal(raw, &result); err != nil || len(result.Apps) != 1 || result.Apps[0].Name != "phone" || result.Apps[0].Kind != "owner_app" {
+	if err = json.Unmarshal(raw, &result); err != nil || len(result.Apps) != 1 || result.Apps[0].Name != "cli-app" || result.Apps[0].Kind != "bot" {
 		t.Fatalf("apps %s %v", raw, err)
 	}
-	call("apps.rename", map[string]string{"id": result.Apps[0].ID, "name": "renamed phone"})
+	call("apps.rename", map[string]string{"id": result.Apps[0].ID, "name": "renamed app"})
 	raw = call("apps.list", struct{}{})
-	if err = json.Unmarshal(raw, &result); err != nil || result.Apps[0].Name != "renamed phone" {
+	if err = json.Unmarshal(raw, &result); err != nil || result.Apps[0].Name != "renamed app" {
 		t.Fatalf("renamed apps %s %v", raw, err)
 	}
 	call("apps.revoke", map[string]string{"id": result.Apps[0].ID})

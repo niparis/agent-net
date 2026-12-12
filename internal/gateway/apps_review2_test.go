@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -97,7 +96,7 @@ func TestReviewOAuthOneApprovalOneFamily(t *testing.T) {
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
-	if err := s.ApprovePending(id, "bot", "test", c.t); err != nil {
+	if err := s.ApprovePending(id, "test", c.t); err != nil {
 		t.Fatal(err)
 	}
 	first := oauthRedirectCode(t, oauthStatus(t, h, id))
@@ -123,35 +122,12 @@ func TestReviewOAuthOneApprovalOneFamily(t *testing.T) {
 	}
 }
 
-func TestReviewPhoneTokenPurpose(t *testing.T) {
-	t.Parallel()
-	s, c, h, _ := phoneFixture(t)
-	owner, err := s.CreateApp("oauth owner", "owner_app", "oauth", "owner", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	oauth, err := s.IssueToken(owner.ID, "access", time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if w := phoneRequest(h, "POST", "/action", &http.Cookie{Name: phoneCookieName, Value: oauth}, "https://gateway.example"); w.Code != 401 {
-		t.Fatalf("OAuth token accepted as phone: %d", w.Code)
-	}
-	cookie, _, _ := phonePair(t, s, c, h, "owner_app")
-	if _, _, err := s.phoneAppForToken(cookie.Value, c.t); err != nil {
-		t.Fatalf("phone token rejected: %v", err)
-	}
-	if _, err := s.AppForToken(cookie.Value, "access", c.t); err == nil {
-		t.Fatal("phone token accepted as OAuth bearer")
-	}
-}
-
 func TestReviewRefreshRotationBudgetAndRetention(t *testing.T) {
 	t.Parallel()
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
-	if err := s.ApprovePending(id, "bot", "budget", c.t); err != nil {
+	if err := s.ApprovePending(id, "budget", c.t); err != nil {
 		t.Fatal(err)
 	}
 	code := oauthRedirectCode(t, oauthStatus(t, h, id))
@@ -244,7 +220,7 @@ func TestReviewOAuthLogsClientAddress(t *testing.T) {
 	client := oauthJSON(t, w)["client_id"].(string)
 	q := url.Values{"response_type": {"code"}, "client_id": {client}, "redirect_uri": {oauthCallback}, "code_challenge": {oauthChallenge(oauthVerifier)}, "code_challenge_method": {"S256"}}
 	_, id := oauthPage(t, send("GET", "/oauth/authorize?"+q.Encode(), "", ""))
-	if err := s.ApprovePending(id, "bot", "test", c.t); err != nil {
+	if err := s.ApprovePending(id, "test", c.t); err != nil {
 		t.Fatal(err)
 	}
 	status := oauthJSON(t, send("GET", "/oauth/authorize/status?id="+id, "", ""))
@@ -265,7 +241,7 @@ func TestReviewExpiredOAuthCodeCannotBeReminted(t *testing.T) {
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
-	if err := s.ApprovePending(id, "bot", "expiry", c.t); err != nil {
+	if err := s.ApprovePending(id, "expiry", c.t); err != nil {
 		t.Fatal(err)
 	}
 	oauthRedirectCode(t, oauthStatus(t, h, id))
@@ -335,7 +311,7 @@ func TestReviewLegacyMultipleCodesOneFamily(t *testing.T) {
 	s, c, h := oauthFixture(t)
 	client := oauthRegister(t, h)
 	_, id := oauthPage(t, oauthAuthorize(h, client, nil))
-	if err := s.ApprovePending(id, "bot", "legacy", c.t); err != nil {
+	if err := s.ApprovePending(id, "legacy", c.t); err != nil {
 		t.Fatal(err)
 	}
 	first := oauthRedirectCode(t, oauthStatus(t, h, id))

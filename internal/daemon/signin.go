@@ -182,16 +182,6 @@ func (d *Daemon) syncSignInAsks(ctx context.Context, q *protocol.Quotas) {
 
 // signInOpen runs the listener on the machine where the owner opened the TUI.
 func (d *Daemon) signInOpen(ctx context.Context, q protocol.SignInOpenRequest) (protocol.EnterPlan, error) {
-	if viaFrom(ctx) == protocol.ViaPhone && strings.TrimSpace(q.AskID) != "" {
-		request := protocol.UIRequest{SignInAskID: q.AskID}
-		if !d.showLocalOwnerEnter(request) {
-			_, err := d.call(ctx, "owner.ui.request", protocol.OwnerUIRelay{Owner: d.ownerSessionID(), Request: request})
-			if err != nil {
-				return protocol.EnterPlan{}, err
-			}
-		}
-		return protocol.EnterPlan{OpenedHerdr: true, Note: "Sign-in opened in the owner's TUI."}, nil
-	}
 	info, ok := protocol.SignInProvider(q.Provider)
 	if !ok {
 		return protocol.EnterPlan{}, errors.New("unknown sign-in provider")

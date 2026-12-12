@@ -112,7 +112,7 @@ func TestChoosePort(t *testing.T) {
 		ports map[int]string
 		want  int
 	}{
-		{nil, 443}, {map[int]string{443: "phone"}, 8443}, {map[int]string{443: "phone", 8443: "other"}, 10000}, {map[int]string{443: "", 8443: "", 10000: ""}, 0},
+		{nil, 443}, {map[int]string{443: "web"}, 8443}, {map[int]string{443: "web", 8443: "other"}, 10000}, {map[int]string{443: "", 8443: "", 10000: ""}, 0},
 	} {
 		port, err := ChoosePort(Info{Ports: tt.ports})
 		if port != tt.want || (err != nil) != (tt.want == 0) {

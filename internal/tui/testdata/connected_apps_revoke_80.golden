@@ -7,12 +7,12 @@
 Connected apps ─────────────────────────────────────────────────────────────────
   Reachable from the internet: off
 
-  NAME    KIND       CLIENT         RETURN HOST     CONNECTED  LAST USED
-▸ cursor  bot        Cursor         www.cursor.com  Jan 02     never
+  NAME    KIND  CLIENT  RETURN HOST     CONNECTED  LAST USED
+▸ cursor  bot   Cursor  www.cursor.com  Jan 02     never
     can call: agent-net tools only
-  iphone  owner app  iPhone Safari  phone.example   Jan 02     Feb 03
+  helper  bot   Client  client.example  Jan 02     Feb 03
+    can call: agent-net tools only
   Revoke cursor? Its tokens stop working at once. (y/n)
-
 
 
 

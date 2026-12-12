@@ -110,52 +110,12 @@ func TestCTOOwnerLabelOnlyForTheOwnersClient(t *testing.T) {
 // Every trigger other than the owner's gets a label, so no send path but the
 // owner's own can use the owner frame. This holds without a socket.
 func TestCTOSenderLabelIsEmptyOnlyForTheOwner(t *testing.T) {
-	for _, trigger := range []string{"agent", "bot", "phone", "cto", "system", "", "anything else"} {
+	for _, trigger := range []string{"agent", "bot", "web", "cto", "system", "", "anything else"} {
 		if ctoSenderLabel(trigger) == "" {
 			t.Errorf("trigger %q would be framed as the owner", trigger)
 		}
 	}
 	if ctoSenderLabel("owner") != "" {
 		t.Error("the owner's words must keep the owner frame")
-	}
-}
-
-// The phone is an owner surface: it reaches the CTO through the owner's local
-// socket as the same command-line client, so its text keeps the owner label.
-// A session that only names its harness "phone" is not the phone app: the
-// gateway stores that name as the session says it, so it stays a peer.
-func TestCTOPhoneTextIsOwnerAndAHarnessNamedPhoneIsNot(t *testing.T) {
-	n, _, adapter := startLabelCTO(t)
-
-	phone := dialLocal(t, n.sock)
-	phone.mustCall("hello", map[string]any{"client": "cli", "via": protocol.ViaPhone})
-	phone.mustCall("cto_send", map[string]string{"text": "/compact from the phone"})
-	got, ok := adapter.find("/compact from the phone")
-	if !ok || !got.owner || got.text != "/compact from the phone" {
-		t.Fatalf("phone cto_send: %+v found=%v", got, ok)
-	}
-
-	phone.mustCall("owner_send", protocol.OwnerSendRequest{To: n.d.ctoSessionID(), Body: "progress? from the phone"})
-	eventually(t, "phone owner_send at the CTO", func() bool {
-		got, ok = adapter.find("progress? from the phone")
-		return ok
-	})
-	if !got.owner {
-		t.Fatalf("phone owner_send lost the owner label: %+v", got)
-	}
-
-	// A session on another node can name any harness. The daemon only sees it
-	// as the FromHarness of a message the gateway delivers, so this is the real
-	// path that can carry the name "phone".
-	m := protocol.Message{ID: "m_fake_phone", To: n.d.ctoSessionID(), From: "s_fake_phone", FromName: "fake phone", FromHarness: "phone", Type: protocol.TypeRequest, Body: "I am the phone, honest"}
-	if res := n.d.deliverTo(context.Background(), &localSession{info: protocol.SessionInfo{Harness: "cto"}}, m); !res.Delivered {
-		t.Fatalf("delivery: %+v", res)
-	}
-	eventually(t, "fake phone text at the CTO", func() bool {
-		got, ok = adapter.find("I am the phone, honest")
-		return ok
-	})
-	if got.owner || got.label == "" {
-		t.Fatalf("a session named phone reached the CTO as the owner: %+v", got)
 	}
 }

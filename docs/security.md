@@ -238,9 +238,9 @@ An archive preview has an audit line but no mutation notice or undo. Exports,
 backups, imports, append-only reports and sent messages cannot be undone by
 deleting their artifacts. Stop/resume inverses do not undo a session's work.
 
-**Owner consent.** The CTO may open an app or phone pairing ask with
+**Owner consent.** The CTO may open an app consent ask with
 `mcp_change app_ask`, using a live pending code. The ask includes that code and
-the requested app type/name. The owner approves or refuses pending consents in
+the requested name. The owner approves or refuses pending consents in
 TUI Settings (`apps.pending`, `apps.approve`, `apps.refuse`), or the CTO calls
 `mcp_change` `action: "app_ask"` with verified `owner_words` (browser sign-in
 remains the owner's step). The CTO cannot invoke `apps.approve` through the
@@ -568,8 +568,6 @@ Every other text takes agent-net's labelled frame (`from-name="agent-net"`, with
 When Claude does not start a turn for a delivered message, the daemon sends the same frame once more, with the same label. If it then restarts the CTO's Claude conversation, the message becomes the first prompt, and that prompt is the same frame. So a retry of a peer, bot, CTO or agent-net text keeps `from-name="agent-net"` and its label, and never becomes bare text or the owner's frame. A retry of owner text keeps the owner frame. Every copy carries the message ID, so the check can see the turn the restart took.
 
 The frame starts with `<cross-session-message`, so the prompt hook does not count a retry as the owner's words. The owner's own text was recorded when he sent it. The Codex and OpenCode CTO paths send the labelled text itself on a retry and keep the label the same way.
-
-The paired phone app is an owner surface. It does not send as a session: it connects to the owner's local socket as the same command-line client as the TUI (`client` is `cli`, with `via` set to `phone`), and sends through `cto_send` or `owner_send`. So its text takes the owner label like the TUI's text. The phone cannot be told apart by a harness name: the gateway stores the harness name a session gives, so a session that calls itself `phone` is only a peer and gets the labelled frame. A peer's body stays inside the quoted block, with the wrapper tags and the `[agent-net` marker broken up, so a leading `/` in a peer message never starts a slash command.
 
 ### Accepting peer messages in Claude Code
 
@@ -1137,7 +1135,7 @@ For the owner the two methods cover the whole gateway: `conversations` lists eve
 
 Decision [0007](decisions/0007-usage-and-session-text.md). Two kinds of data are for the owner only.
 
-**The text of a session** (the owner's phone view): prompts, replies, tool calls and results.
+**The text of a session** (the owner's private view): prompts, replies, tool calls and results.
 
 - It crosses the network only when the owner asks for it. The request comes from the owner's local CLI or TUI. The CTO has no session-text tool. For a session on another machine it goes through the gateway, which relays it to the machine that holds the session and relays the answer back. The gateway does not store it, count it or log it, and writes no event for it. The log line for a failed relay says only that it failed.
 - **Agent connections can never call it.** The daemon allows `session_text`, `session_enter`, `usage`, `usage_top` and `counts` only on a connection that said `client: cli` in hello. Claude MCP, Pi and OpenCode connections get an error. The daemon also refuses a CLI whose calling process is a local session's process or a child of one, so an agent that runs `agent-net tui` in its shell tool is stopped. A process that detaches itself from its parent (a double fork) is not caught, and any process of your user can read `~/.claude/projects` directly: this is a barrier against an agent that simply runs the command, not against hostile code of your own user.
@@ -1238,78 +1236,6 @@ An approval is for one exact action. Owner-only actions executed by the CTO (`de
 Rejection and escalation outcomes stay in `graph_outcomes` (read via `query.outcome_inbox`, resolved via `outcome.resolve` / operator `outcome_overrule` / CTO `answer` `kind: "outcome"`), gated by the owner operator check. As with other owner operations, a compromised enrolled machine is within the trust boundary. Maturity guidance tells agents to request approval for an exact merge or critical deploy through the chief, so a message body claiming approval does not stand in for a verified owner decision.
 
 The full CTO UI attaches as a client of the private OpenCode server or Claude background session. CTO tools still run in the CTO process tree and pass the same private-tool process checks.
-
-### Phone owner identity
-
-The phone app uses the public connected apps listener. On Linux, a fresh
-browser reaching it through the machine's Tailscale Serve pairs automatically
-when its `Tailscale-User-Login` matches the user who owns this machine's
-Tailscale node (decision 0123). The gateway reads `tailscale status --json`,
-maps `Self.UserID` through `User` to `LoginName`, and caches a successful read
-for 30 seconds. The command has a 500 ms timeout. A failed read is cached for
-five seconds and uses the code flow; an expired cached identity is never used.
-
-A header alone is never trusted. The gateway matches the request's actual TCP
-peer and listener addresses and ports against `/proc/net/tcp` and
-`/proc/net/tcp6`. The matching established peer socket must have uid 0.
-Forwarded addresses do not participate in this check. The assumption is that
-a local process running as root is trusted as tailscaled; anyone with root on
-the gateway machine already owns it. An agent running as the unprivileged
-owner on the gateway machine can send forged headers to the loopback listener,
-but cannot create the uid-0 peer socket needed for those headers to be trusted.
-This does not inspect root's process file descriptors, which the user-service
-gateway cannot read.
-
-The identity is the owner's Tailscale user, not a device. Every device signed
-in to the tailnet as that user auto-pairs, including machines where AI agents
-run (for example the owner's laptop, or the gateway machine through another
-tailnet path). An agent on such a machine can therefore fetch the console
-through its own tailscaled and receive a full owner cookie. The owner
-accepted this risk on 2026-11-09, in person, choosing this over limiting
-auto-pairing to devices that do not run agent-net. The uid-0 check stops only
-local forgery on the gateway machine.
-
-Tailscale Serve removes client-supplied identity headers before adding the
-verified tailnet identity. Funnel requests receive no user identity headers.
-See `addTailscaleIdentityHeaders` in
-[Tailscale's source](https://github.com/tailscale/tailscale/blob/main/ipn/ipnlocal/serve.go).
-A different login, no identity, a non-root peer, a missing socket, a read error,
-or another OS uses the existing code flow. No agent or tool approves access.
-Auto-pairing creates the same owner-app device cookie, a revocable Connected
-apps entry, and one information-only audit line. A rejected cookie,
-including a revoked device's cookie, does not trigger auto-pairing again.
-Clearing a cookie makes the browser a fresh device; the owner can authenticate
-again through Tailscale.
-
-An unpaired browser outside that rule shows a code that the owner enters in
-the TUI. Phone requests share the OAuth
-pending request cap of 20 and expire after ten minutes. The TUI defaults phone
-requests to owner app; the owner chooses the kind and name. A phone pairing
-approved as a bot cannot receive a phone token.
-
-A successful approval issues a random access token, stored hashed in the
-gateway database and in a Secure, HttpOnly, SameSite=Strict device cookie. Only
-an active phone-purpose owner app token opens the phone. OAuth tokens cannot
-be used as phone cookies, and phone tokens cannot be used as OAuth bearer
-tokens. Existing tokens default to OAuth purpose, so previously paired phones
-must pair again. Revoking the app immediately blocks
-new requests. The token and cookie expire 90 days after issue or renewal; use with less
-than 30 days left extends them to 90 days. Each phone action is logged
-with the app name. POST actions also require an Origin exactly matching the
-configured public URL's scheme and host. The apps listener must be reached
-over HTTPS through a trusted tunnel. Its loopback HTTP port is not a boundary
-against other local users on the gateway host.
-
-The web console on that listener (decision 0122) is read and answer only. The
-gateway lets a paired phone reach only the console screens (`/`, `/sessions`,
-`/graph`, `/changes`, `/messages`), `/session/{id}` (a redirect),
-`/events`, `/action`, the manifest and the static files. The one write route is
-`POST /action`, with the kinds `held`, `outcome`, `inbox`, `mark`, `send`,
-`reply` and `cto_send`. `reply` stays inside a conversation the
-owner can see; `cto_send` queues the owner's words to the CTO, which may act
-within its charter. Any other path is refused with 404, and
-any other kind with 400. No page shows a token, a node ID or a join string, and
-no page loads a script, style or font from another host.
 
 Skill file previews use the owner-only operator gate. The gateway checks the owner session and the current observed skill location; the originating daemon checks that the relative path is in its current manifest and that the file still matches its fingerprint. Previews reject symlinks, non-regular files, invalid UTF-8, NUL bytes and files over 64 KiB. Contents pass through the gateway on request and are not stored by the preview operation. Enrolled daemons remain inside the gateway trust boundary.
 
@@ -1627,8 +1553,7 @@ the gateway runs its own Tailscale node in its process (tsnet) and serves the
 connected-apps handler on that node's Funnel listener, port 443 only. The
 listener takes only Funnel connections, not tailnet ones. The remote address of
 each request is the internet client that Funnel reports; X-Forwarded-For from
-that listener is ignored, as from any peer that is not loopback. The phone
-cookie and the MCP URL are then on a name that no other service shares. The
+that listener is ignored, as from any peer that is not loopback. The MCP URL is then on a name that no other service shares. The
 same body, time, request and session limits apply. The node's state folder,
 `tailscale/` in the gateway data folder, holds the node's private keys: it is
 mode 0700, inside the data folder you back up, and nothing prints it. An auth
@@ -1674,9 +1599,6 @@ Owner decisions, 2026-11-02:
   Code running as the owner's user can escape it or read the gateway database.
   Trust stops at the user account. Every approval is logged and writes a visible
   owner notice.
-- The phone cookie is scoped to the host name, not the port. Other HTTPS
-  services on that host receive it. Anything able to add such a route already
-  runs as the owner. The TUI warns when other routes exist on the host.
 
 Claude Code and Codex sign-in probes run `claude auth status` and `codex login status` with a five second limit. Only the signed-in state and auth method are kept; account details are discarded.
 

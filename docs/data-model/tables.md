@@ -613,20 +613,20 @@ One row per hashed access or refresh token of a connected app, with its type, ex
 
 - **Columns:** `hash`, `app_id`, `type`, `expires_at`, `created_at`, `family_id`, `used_at`, `purpose`
 - **Rows on 2026-11-22:** 68
-- **Written by:** `gateway/apps.go:DeleteExpiredTokens`, `gateway/apps.go:RevokeApp`, `gateway/apps.go:RotateRefresh`, `gateway/apps.go:issueFamilyToken`, `gateway/oauth_store.go:exchangeOAuthCode`, `gateway/phone_auth.go:phoneAppForToken`
-- **Read by:** `gateway/apps.go:DeleteExpiredTokens`, `gateway/apps.go:RotateRefresh`, `gateway/apps.go:appForToken`, `gateway/oauth_store.go:refreshOAuth`, `gateway/phone_auth.go:phoneAppForToken`, `gateway/phone_auth.go:phoneAuth`
+- **Written by:** `gateway/apps.go:DeleteExpiredTokens`, `gateway/apps.go:RevokeApp`, `gateway/apps.go:RotateRefresh`, `gateway/apps.go:issueFamilyToken`, `gateway/oauth_store.go:exchangeOAuthCode`
+- **Read by:** `gateway/apps.go:DeleteExpiredTokens`, `gateway/apps.go:RotateRefresh`, `gateway/apps.go:appForToken`, `gateway/oauth_store.go:refreshOAuth`
 - **Shown in:** not shown to the owner
 - **Kept:** access tokens 1 hour, refresh tokens 90 days, used refresh hashes 90 days; swept every 10 minutes; at most 20 access tokens per app
 - **Note:** Also the source of the refresh-rotation count (rotations of a family in the last 24 hours).
 
 ### `apps`
 
-One row per connected app (phone, bot or other client), and, after the fold, per registered sign-in client waiting for approval: name, kind, OAuth client id and name, redirect addresses, grant and response types, token auth method, source, state, when created, last used and revoked, and what it is granted.
+One row per connected app (a bot or other OAuth client), and, after the fold, per registered sign-in client waiting for approval: name, kind, OAuth client id and name, redirect addresses, grant and response types, token auth method, source, state, when created, last used and revoked, and what it is granted.
 
 - **Columns:** `id`, `name`, `kind`, `client_id`, `client_name`, `redirect_uris`, `created_at`, `last_used_at`, `revoked_at`, `grants`, `state`, `grant_types`, `response_types`, `token_endpoint_auth_method`, `source`
 - **Rows on 2026-11-22:** 2
-- **Written by:** `gateway/apps.go:CreateApp`, `gateway/apps.go:RenameApp`, `gateway/apps.go:RevokeApp`, `gateway/apps.go:SetAppGrant`, `gateway/apps.go:appForToken`, `gateway/oauth_store.go:ApprovePending`, `gateway/phone_tailnet.go:pairPhoneTailnet`
-- **Read by:** `gateway/apps.go:ListApps`, `gateway/apps.go:RotateRefresh`, `gateway/apps.go:SetAppGrant`, `gateway/apps.go:appForToken`, `gateway/apps.go:issueFamilyToken`, `gateway/bot_agent.go:(package level)`, `gateway/bot_agent.go:addBotGraph`, `gateway/bot_mcp_grant.go:AppGrants`, `gateway/bot_names.go:botNames`, `gateway/bot_names.go:touchBotNamed`, `gateway/bot_session.go:touchBot`, `gateway/oauth_store.go:CleanupOAuth`, `gateway/oauth_store.go:newOAuthPending`, `gateway/oauth_store.go:oauthStatus`, `gateway/oauth_store.go:refreshOAuth`, `gateway/oauth_store.go:registerOAuthClient`, `gateway/phone_auth.go:phoneAppForToken`, `gateway/phone_auth.go:phoneAuth`, `gateway/phone_pairing.go:redeemPhonePending`, `gateway/phone_tailnet.go:pairPhoneTailnet`, `gateway/store.go:AnnounceNotify`, `gateway/usage.go:SessionCounts`
+- **Written by:** `gateway/apps.go:CreateApp`, `gateway/apps.go:RenameApp`, `gateway/apps.go:RevokeApp`, `gateway/apps.go:SetAppGrant`, `gateway/apps.go:appForToken`, `gateway/oauth_store.go:ApprovePending`
+- **Read by:** `gateway/apps.go:ListApps`, `gateway/apps.go:RotateRefresh`, `gateway/apps.go:SetAppGrant`, `gateway/apps.go:appForToken`, `gateway/apps.go:issueFamilyToken`, `gateway/bot_agent.go:(package level)`, `gateway/bot_agent.go:addBotGraph`, `gateway/bot_mcp_grant.go:AppGrants`, `gateway/bot_names.go:botNames`, `gateway/bot_names.go:touchBotNamed`, `gateway/bot_session.go:touchBot`, `gateway/oauth_store.go:CleanupOAuth`, `gateway/oauth_store.go:newOAuthPending`, `gateway/oauth_store.go:oauthStatus`, `gateway/oauth_store.go:refreshOAuth`, `gateway/oauth_store.go:registerOAuthClient`, `gateway/store.go:AnnounceNotify`, `gateway/usage.go:SessionCounts`
 - **Shown in:** TUI: Settings, CTO: apps_list, CTO: app_grant, CTO: app_ungrant, CTO: app_rename, CTO: app_revoke
 - **Kept:** for ever; a revoked app is only marked revoked
 - **Note:** Planned by the Apps and sign-in rework, which is still being written. Rows in state registered are not connected apps and are never shown as such.
@@ -667,12 +667,12 @@ One row per hashed one-time authorization code issued after the owner approves a
 
 ### `oauth_pending`
 
-One row per sign-in waiting for the owner to approve (device code or browser): user code, client, requested resource, status and expiry.
+One row per sign-in waiting for the owner to approve: user code, client, requested resource, status and expiry.
 
 - **Columns:** `id`, `user_code`, `client_id`, `redirect_uri`, `code_challenge`, `state`, `resource`, `created_at`, `expires_at`, `status`, `app_id`, `approved_at`, `browser_hash`, `browser_expires_at`, `source`
 - **Rows on 2026-11-22:** 0
-- **Written by:** `gateway/oauth_store.go:ApprovePending`, `gateway/oauth_store.go:CleanupOAuth`, `gateway/oauth_store.go:RefusePending`, `gateway/oauth_store.go:newOAuthPending`, `gateway/oauth_store.go:oauthPendingQuota`, `gateway/oauth_store.go:registerOAuthClient`, `gateway/phone_pairing.go:newPhonePending`, `gateway/phone_pairing.go:redeemPhonePending`
-- **Read by:** `gateway/apps_asks.go:OpenAppConsent`, `gateway/apps_asks.go:reconcileAppConsentAsks`, `gateway/oauth_store.go:ApprovePending`, `gateway/oauth_store.go:CleanupOAuth`, `gateway/oauth_store.go:PendingByUserCode`, `gateway/oauth_store.go:newOAuthPending`, `gateway/oauth_store.go:oauthPendingQuota`, `gateway/oauth_store.go:oauthStatus`, `gateway/phone_pairing.go:newPhonePending`, `gateway/phone_pairing.go:redeemPhonePending`
+- **Written by:** `gateway/oauth_store.go:ApprovePending`, `gateway/oauth_store.go:CleanupOAuth`, `gateway/oauth_store.go:RefusePending`, `gateway/oauth_store.go:newOAuthPending`, `gateway/oauth_store.go:oauthPendingQuota`, `gateway/oauth_store.go:registerOAuthClient`
+- **Read by:** `gateway/apps_asks.go:OpenAppConsent`, `gateway/apps_asks.go:reconcileAppConsentAsks`, `gateway/oauth_store.go:ApprovePending`, `gateway/oauth_store.go:CleanupOAuth`, `gateway/oauth_store.go:PendingByUserCode`, `gateway/oauth_store.go:newOAuthPending`, `gateway/oauth_store.go:oauthPendingQuota`, `gateway/oauth_store.go:oauthStatus`
 - **Shown in:** TUI: Settings
 - **Kept:** 10 minutes, swept every 10 minutes and when a new request starts
 - **Note:** Shown as an app consent ask (OpenAppConsent in gateway/apps_asks.go) and in the Settings Apps screen.

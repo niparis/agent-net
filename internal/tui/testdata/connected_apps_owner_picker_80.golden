@@ -13,10 +13,10 @@ Connected apps
       [ ] notes  on nas
   grok-bot      bot        Grok Bot      grok.example  Nov 02        never
     can call: agent-net tools only
-  phone         owner app  iPhone Safa…  phone.examp…  Nov 02        never
 
 Integrations
-  Choose integrations for every machine in your network. (more below)
+  Choose integrations for every machine in your network.
+  Configure integrations
 ╭─CTO──────────────────────────────────────────────────────────────────────────╮
 │                                                                              │
 │ c: open the CTO                                                              │

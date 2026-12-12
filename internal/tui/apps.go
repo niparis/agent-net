@@ -27,7 +27,7 @@ type connectedApp struct {
 	// Names are the names the bot has acted under (decision 0118).
 	Names []string
 }
-type pendingApp struct{ ID, ClientName, RedirectHost, DefaultKind string }
+type pendingApp struct{ ID, ClientName, RedirectHost string }
 type appsPublicStatus struct {
 	protocol.AppsPublicStatus
 	OtherRoutes json.RawMessage `json:"other_routes"`
@@ -41,10 +41,8 @@ type appsForm struct {
 	stage          string
 	input          textinput.Model
 	pending        pendingApp
-	kind           string
 	err            string
 	loading        bool
-	editingName    bool
 	// The grant picker: the shared MCP servers the selected bot may be given.
 	servers []grantServer
 	pick    int
@@ -182,21 +180,12 @@ func (m Model) onAppsResult(r appsResult) (Model, tea.Cmd) {
 			return m, nil
 		}
 		f.pending = v.Pending
-		f.editingName = false
-		f.kind = "bot"
-		if v.Pending.DefaultKind == "owner_app" {
-			f.kind = "owner_app"
-		}
 		f.stage = "approve"
 		f.input = newTextInput()
-		name := v.Pending.ClientName
-		if f.kind != "owner_app" {
-			name = strings.Join(strings.Fields(strings.ToLower(name)), "-")
-		}
+		name := strings.Join(strings.Fields(strings.ToLower(v.Pending.ClientName)), "-")
 		f.input.SetValue(name)
 		f.input.CursorEnd()
 		f.input.Focus()
-		f.editingName = true
 	default:
 		f.stage = ""
 		f.loading = true
@@ -282,28 +271,9 @@ func (m Model) appsKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			f.err = ""
 			return m, nil
 		}
-		if f.stage == "approve" {
-			switch k.String() {
-			case "up", "down", "tab":
-				f.editingName = !f.editingName
-				return m, nil
-			case "r":
-				if !f.editingName {
-					f.loading = true
-					return m, m.appsCall("apps.refuse", map[string]string{"id": f.pending.ID})
-				}
-			case "left", "right":
-				if f.editingName {
-					break
-				}
-				if f.kind == "bot" {
-					f.kind = "owner_app"
-				} else {
-					f.kind = "bot"
-				}
-				return m, nil
-
-			}
+		if f.stage == "approve" && k.String() == "r" {
+			f.loading = true
+			return m, m.appsCall("apps.refuse", map[string]string{"id": f.pending.ID})
 		}
 		if k.Code == tea.KeyEnter {
 			f.loading = true
@@ -313,10 +283,7 @@ func (m Model) appsKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if f.stage == "code" {
 				return m, m.appsCall("apps.pending", map[string]string{"code": f.input.Value()})
 			}
-			return m, m.appsCall("apps.approve", map[string]string{"id": f.pending.ID, "kind": f.kind, "name": f.input.Value()})
-		}
-		if f.stage == "approve" && !f.editingName {
-			return m, nil
+			return m, m.appsCall("apps.approve", map[string]string{"id": f.pending.ID, "name": f.input.Value()})
 		}
 		var cmd tea.Cmd
 		f.input, cmd = f.input.Update(k)
@@ -400,14 +367,12 @@ func (m Model) appsView(w, rows int) []string {
 	f := m.apps
 	out := []string{section(panelConnectedApps, w)}
 	if f.public.On {
-		phone := strings.TrimRight(f.public.URL, "/") + "/"
 		bots := strings.TrimRight(f.public.URL, "/") + "/mcp"
-		line := "Reachable from the internet: on   phone " + phone + "   bots " + bots
+		line := "Reachable from the internet: on   bots " + bots
 		if ansi.StringWidth(line) <= w-2 {
 			out = append(out, "  "+line)
 		} else {
 			out = append(out, "  Reachable from the internet: on")
-			out = append(out, "    phone  "+phone)
 			out = append(out, "    bots   "+bots)
 		}
 	} else {
@@ -450,35 +415,17 @@ func (m Model) appsView(w, rows int) []string {
 			out = append(out, line)
 		}
 	case "approve":
-		kind := "bot"
-		if f.kind == "owner_app" {
-			kind = "owner app"
-		}
-		name := sanitize(f.input.Value())
-		if f.editingName {
-			in := f.input
-			in.Prompt = ""
-			name = in.View()
-		}
-		kindFocus := "  "
-		nameFocus := "  "
-		if !f.editingName {
-			kindFocus = "▸ "
-		} else {
-			nameFocus = "▸ "
-		}
-		out = append(out, "  Approve this app?", "", "    Client       "+sanitize(f.pending.ClientName), "    Return host  "+sBold.Render(sanitize(f.pending.RedirectHost)), "  "+kindFocus+"Kind         ‹ "+kind+" ›   "+sDim.Render("(left/right: bot or owner app)"), "  "+nameFocus+"Name         "+name, "")
+		in := f.input
+		in.Prompt = ""
+		name := in.View()
+		out = append(out, "  Approve this app?", "", "    Client       "+sanitize(f.pending.ClientName), "    Return host  "+sBold.Render(sanitize(f.pending.RedirectHost)), "  ▸ Name         "+name, "")
 		first := "Approve only if you just pressed connect in this app and the return host is the one you expect."
-		second := "A bot acts under its own name; an owner app acts as you."
+		second := "A bot acts under its own name."
 		for _, line := range wrap(first, w-4) {
 			out = append(out, "  "+sDim.Render(line))
 		}
 		for _, line := range wrap(second, w-4) {
-			if f.kind == "owner_app" {
-				out = append(out, "  "+sBad.Render(line))
-			} else {
-				out = append(out, "  "+sDim.Render(line))
-			}
+			out = append(out, "  "+sDim.Render(line))
 		}
 	default:
 		if len(f.apps) == 0 {
@@ -494,9 +441,6 @@ func (m Model) appsView(w, rows int) []string {
 			}
 			for i, a := range f.apps {
 				kind := a.Kind
-				if kind == "owner_app" {
-					kind = "owner app"
-				}
 				host := "-"
 				if len(a.RedirectURIs) > 0 {
 					if u, e := url.Parse(a.RedirectURIs[0]); e == nil {
@@ -573,7 +517,7 @@ func (m Model) appsView(w, rows int) []string {
 
 // appGrantsLine is the dim line under a bot's row: the shared MCP servers the
 // bot can call, by name. A bot with no grant can call only the agent-net
-// tools. An owner app acts as the owner, so it has no line.
+// tools.
 func appGrantsLine(a connectedApp, w int, indent string) string {
 	if a.Kind != "bot" {
 		return ""

@@ -35,13 +35,6 @@ var _ Operator = (*Client)(nil)
 // until the first call, so a daemon that starts later is found.
 func New(path string) *Client { return &Client{path: path} }
 
-// NewPhone uses the owner channel with a distinct accounting label.
-func NewPhone(path string) *Client {
-	c := &Client{path: path, via: protocol.ViaPhone}
-	c.SetScreen("web")
-	return c
-}
-
 // SetScreen says which tab or view makes the calls from now on. The daemon log
 // and the gateway counters of failed calls show it.
 func (s *Client) SetScreen(name string) {
@@ -277,7 +270,7 @@ type SnapshotOptions struct {
 	// keeps its copy and the gateway sends no rows.
 	IfVersions map[string]uint64
 	// Lite leaves out fields no TUI list screen shows. The screen sets it; the
-	// phone and the command line keep the full rows.
+	// command line keeps the full rows.
 	Lite bool
 }
 

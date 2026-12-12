@@ -11,9 +11,8 @@ import (
 
 // The operator interface: the one set of methods a person uses to look at the
 // network and act on it. The terminal screen (`agent-net tui`) calls these
-// through the local daemon. The phone app will call the same methods through
-// the gateway (decision 0008), so every request and answer is plain JSON with
-// no shape that belongs to one front end.
+// through the local daemon (decision 0008), so every request and answer is
+// plain JSON with no shape that belongs to one front end.
 //
 // A method name is the "method" of a local socket request, and would be the
 // path of an HTTP route. Requests and answers are the types below.

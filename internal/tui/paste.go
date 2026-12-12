@@ -62,7 +62,7 @@ func (m Model) paste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) pasteApps(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	f := &m.apps
-	if f.loading || (f.stage != "rename" && f.stage != "code" && f.stage != "url" && (f.stage != "approve" || !f.editingName)) {
+	if f.loading || (f.stage != "rename" && f.stage != "code" && f.stage != "url" && f.stage != "approve") {
 		return m, nil
 	}
 	var cmd tea.Cmd

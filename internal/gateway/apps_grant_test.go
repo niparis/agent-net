@@ -25,7 +25,7 @@ func grantFixture(t *testing.T) (*Gateway, App, App, *nodeConn) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ownerApp, err := s.CreateApp("phone", "owner_app", "c2", "Client", nil)
+	ownerApp, err := s.CreateApp("legacy app", "owner_app", "c2", "Client", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

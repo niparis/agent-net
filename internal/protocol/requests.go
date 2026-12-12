@@ -12,7 +12,6 @@ const (
 	ViaWorker  = "worker"  // the tools of a worker session
 	ViaCTO     = "cto"     // the CTO session
 	ViaDaemon  = "daemon"  // the daemon's own loops
-	ViaPhone   = "phone"   // the phone app
 	ViaApp     = "app"     // a connected app
 	ViaUnknown = "unknown" // an older daemon, or a tag not in this list
 )
@@ -22,7 +21,7 @@ const (
 // cannot grow the counters.
 func CleanVia(v string) string {
 	switch v {
-	case ViaTUI, ViaCLI, ViaMCP, ViaWorker, ViaCTO, ViaDaemon, ViaPhone, ViaApp:
+	case ViaTUI, ViaCLI, ViaMCP, ViaWorker, ViaCTO, ViaDaemon, ViaApp:
 		return v
 	}
 	return ViaUnknown

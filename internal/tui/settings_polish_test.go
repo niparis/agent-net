@@ -63,9 +63,9 @@ func TestSettingsTunnelRowAvailability(t *testing.T) {
 func TestSettingsColumnsAndSectionSpacing(t *testing.T) {
 	m := newModel(120, 34)
 	m.tab = settingsTab
-	m.apps.apps = []connectedApp{{ID: "a", Name: "phone", Kind: "owner_app", ClientName: "Safari"}}
+	m.apps.apps = []connectedApp{{ID: "a", Name: "helper", Kind: "bot", ClientName: "Cursor"}}
 	view := ansi.Strip(strings.Join(m.settingsView(120, 80), "\n"))
-	if !strings.Contains(view, "owner app  Safari") {
+	if !strings.Contains(view, "helper") || !strings.Contains(view, "bot") || !strings.Contains(view, "Cursor") {
 		t.Errorf("app columns: %s", view)
 	}
 	for _, name := range []string{"Integrations", "Machines", "Notifications", "Tips"} {
@@ -158,15 +158,15 @@ func TestSettingsURLsMoveBelowTheToggleAt80(t *testing.T) {
 	m.tab = settingsTab
 	m.apps.public = appsPublicStatus{AppsPublicStatus: protocol.AppsPublicStatus{On: true, Port: 8443, URL: "https://example.test:8443"}}
 	view := ansi.Strip(strings.Join(m.settingsView(80, 40), "\n"))
-	for _, want := range []string{"Internet access: on\n", "    phone  https://example.test:8443/\n", "    bots   https://example.test:8443/mcp\n"} {
+	for _, want := range []string{"Internet access: on\n", "    bots   https://example.test:8443/mcp\n"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("80 column settings is missing %q:\n%s", want, view)
 		}
 	}
-	if strings.Contains(view, "Internet access: on   phone") {
-		t.Errorf("the URLs are still on the toggle line:\n%s", view)
+	if strings.Contains(view, "Internet access: on   bots") {
+		t.Errorf("the URL is still on the toggle line:\n%s", view)
 	}
-	// Down moves past the two URL rows, so Enter never lands on a note.
+	// Down moves past the URL note, so Enter never lands on a note.
 	m.settingsRow = 0
 	next, _ := m.settingsKey(keyRunesForSettings("down"))
 	m = next.(Model)
@@ -178,7 +178,7 @@ func TestSettingsURLsMoveBelowTheToggleAt80(t *testing.T) {
 	m.tab = settingsTab
 	m.apps.public = appsPublicStatus{AppsPublicStatus: protocol.AppsPublicStatus{On: true, Port: 8443, URL: "https://example.test:8443"}}
 	wide := ansi.Strip(strings.Join(m.settingsView(120, 40), "\n"))
-	if !strings.Contains(wide, "Internet access: on   phone https://example.test:8443/   bots https://example.test:8443/mcp") {
+	if !strings.Contains(wide, "Internet access: on   bots https://example.test:8443/mcp") {
 		t.Errorf("120 column settings changed its inline URLs:\n%s", wide)
 	}
 }
