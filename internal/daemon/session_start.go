@@ -653,6 +653,9 @@ func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, 
 		return d.launchOwnerPi(r, startFirstMessage{}, a.NativeID, socket, pane, false)
 	}
 	if a.Harness == "agy" {
+		if res, done, err := d.agyResumeInPlace(a, r, socket, pane); done {
+			return res, err
+		}
 		return d.launchOwnerAgy(r, startFirstMessage{}, a.NativeID, socket, pane, false, trust || d.agyTrusted(a.NativeID))
 	}
 	bin, err := d.harnessBinary("claude")

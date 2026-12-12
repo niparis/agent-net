@@ -330,6 +330,60 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 	return r, nil
 }
 
+// agyResumeInPlace answers a resume that must start no agy. A subagent
+// conversation runs inside the agy of its parent, or in a process its parent
+// runs, so it is never started as a session of its own. A conversation that a
+// live agy already runs gets no second process: the gateway can show it
+// offline while it runs, as after a wrong replace. The resume opens the
+// process the daemon has on record for it instead, and discovery registers it
+// again. done is false when the resume should start agy.
+func (d *Daemon) agyResumeInPlace(a protocol.AgentView, r protocol.StartedSession, socket, pane string) (res protocol.StartedSession, done bool, err error) {
+	ad, _ := d.adapters["agy"].(*agyAdapter)
+	if ad != nil {
+		if sum := ad.summaryOf(a.NativeID); sum.subagent() {
+			why := "a subagent is not resumed alone: it runs in its parent's agy"
+			if sum.parent != "" {
+				why += " (parent conversation " + sum.parent + ")"
+			}
+			return r, true, errors.New(why)
+		}
+	}
+	pid := d.agyRunning(a.NativeID, a.Cwd)
+	if pid == 0 {
+		return r, false, nil
+	}
+	name := firstNonEmpty(a.Profile.Name, a.Title, a.NativeID)
+	info := protocol.SessionInfo{Harness: "agy", NativeID: a.NativeID, PID: pid, Cwd: a.Cwd, Name: name}
+	plan, ok := d.herdrPlan(info, protocol.EnterRequest{SessionID: a.SessionID, HerdrSocket: socket, HerdrPaneID: pane}, protocol.EnterPlan{Host: d.hostName(), Dir: a.Cwd}, name)
+	if !ok {
+		plan = protocol.EnterPlan{Host: d.hostName(), Note: fmt.Sprintf("%s runs on %s in %s (pid %d), not in herdr. Open it there.", name, d.hostName(), a.Cwd, pid)}
+	}
+	if ad != nil {
+		ad.wake()
+	}
+	r.Status, r.SessionID, r.Attached, r.EnterPlan = "started", a.SessionID, true, &plan
+	d.mu.Lock()
+	if d.startedSessions == nil {
+		d.startedSessions = make(map[string]protocol.StartedSession)
+	}
+	d.startedSessions[r.ID] = r
+	d.mu.Unlock()
+	return r, true, nil
+}
+
+// agyRunning is the live agy process that runs the conversation, or 0. The one
+// its hooks recorded (agy_main_sessions) comes first, so a second process that
+// a resume started on the same conversation is never the one opened.
+func (d *Daemon) agyRunning(native, dir string) int {
+	d.mu.Lock()
+	e := d.agyEvents[native]
+	d.mu.Unlock()
+	if e.Started && agyMainLive(e.PID, e.ProcessStart) {
+		return e.PID
+	}
+	return agyByConversation(native, dir)
+}
+
 // finishAgyStart waits for the conversation of a start, or for a resume, then reports the start started or failed.
 // A start or resume that trusted its folder keeps that for its conversation, so
 // a later resume passes the same setting. A failure to keep it only costs that
@@ -619,7 +673,7 @@ func (d *Daemon) agyNotRegisteredWhy(native string) string {
 	}
 	var sum agySummary
 	if a, ok := d.adapters["agy"].(*agyAdapter); ok {
-		sum = a.summariesData()[native]
+		sum = a.summaryOf(native)
 	}
 	if _, why := d.agyEventSkip(native, e, sum); why != "" {
 		return why

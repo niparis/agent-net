@@ -226,6 +226,13 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	if newWorker != "" {
 		return false, "", reject("a worker does not take over a restarted session")
 	}
+	// A replace back names the live session: one an earlier, wrong replace
+	// marked replaced is live again, so its next report brings it online and
+	// it can take the lead seat below. Left marked, both records would point
+	// at each other and the project would have no lead.
+	if _, err := tx.Exec(`UPDATE sessions SET replaced_by='', status=CASE WHEN status='replaced' THEN 'unknown' ELSE status END WHERE id=? AND replaced_by<>''`, newSessionID); err != nil {
+		return false, "", err
+	}
 	// The conversation takes the old name only when no other live session shows
 	// it. Two live sessions must not share a name, or the holder's next report
 	// renumbers it and the two swap names (decision 0024).
