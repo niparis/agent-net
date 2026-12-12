@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"strings"
 	"sync"
 	"testing"
@@ -42,8 +43,37 @@ func (r *agyOwnerRig) gatewayCall(_ context.Context, typ string, params any) (js
 // goroutine, which reads it.
 func startAgyOwnerRig(t *testing.T) *agyOwnerRig {
 	t.Helper()
+	return startAgyOwnerRigCfg(t, nil)
+}
+
+// startAgyOwnerRigCfg is startAgyOwnerRig with an optional log buffer.
+func startAgyOwnerRigCfg(t *testing.T, logs *syncBuffer) *agyOwnerRig {
+	t.Helper()
 	r := &agyOwnerRig{}
-	r.agyHerdrRig = startAgyInHerdrCfg(t, true, func(c *Config) { c.testGatewayCall = r.gatewayCall })
+	r.agyHerdrRig = startAgyInHerdrCfg(t, true, func(c *Config) {
+		if logs != nil {
+			c.Logger = log.New(logs, "", 0)
+		}
+		c.testGatewayCall = r.gatewayCall
+	})
+	r.hook(t, "SessionStart", false)
+	r.hook(t, "Stop", true)
+	r.adapter().refresh()
+	r.n.d.mu.Lock()
+	r.sid = r.n.d.sessions[key("agy", "main")].sessionID
+	r.n.d.mu.Unlock()
+	if r.sid == "" {
+		t.Fatal("agy session has no ID")
+	}
+	return r
+}
+
+// startAgyRealGatewayRig is an interactive agy session on a real gateway, so
+// the owner-word frames the daemon sends are checked end to end.
+func startAgyRealGatewayRig(t *testing.T) *agyOwnerRig {
+	t.Helper()
+	r := &agyOwnerRig{}
+	r.agyHerdrRig = startAgyInHerdrCfg(t, true, nil)
 	r.hook(t, "SessionStart", false)
 	r.hook(t, "Stop", true)
 	r.adapter().refresh()
@@ -202,5 +232,118 @@ func TestAgyOwnerInputBeforeTheSessionIsKnownIsKept(t *testing.T) {
 	r.n.d.mu.Unlock()
 	if !r.n.d.ownerWordsMatch(sid, "first prompt of the day") {
 		t.Fatal("the first prompt was lost")
+	}
+}
+
+// The owner types in agy. A session on another machine finds the quote in the
+// gateway's store, and finds it again after the gateway restarts and both
+// machines reconnect: the daemon sends its kept words again.
+func TestAgyOwnerWordsFoundFromAnotherNodeAndAfterAGatewayRestart(t *testing.T) {
+	const quote = "merge and tag 103 and 104"
+	r := startAgyRealGatewayRig(t)
+	other := startNode(t, r.g, nodeOpts{cmdline: "pi"})
+	_, otherSID := helloPi(t, other, "lead", newRepo(t, "lab"), true)
+
+	r.typedHook(t, "PreInvocation", quote)
+	eventually(t, "the gateway keeps the agy words", func() bool {
+		found, err := r.g.gw.Store().FindOwnerWords(quote)
+		return err == nil && found.Found && found.Session == r.sid
+	})
+	src, ok := other.d.findOwnerWords(t.Context(), otherSID, "merge and tag 103")
+	if !ok || src.session != r.sid {
+		t.Fatalf("another node did not find the agy words: %+v %v", src, ok)
+	}
+
+	addr, dir := r.g.addr, r.g.dir
+	r.g.stop()
+	r.g = startGateway(t, dir, addr)
+	eventually(t, "another node finds the agy words again after the gateway restart", func() bool {
+		src, ok := other.d.findOwnerWords(t.Context(), otherSID, "merge and tag 103")
+		return ok && src.session == r.sid
+	})
+}
+
+// A dropped agy input leaves one log line with its reason, and never the text,
+// so a lost owner prompt can be told apart from agent-net text. The hooks of
+// one turn report the same input each time: it is one line, not one per hook.
+func TestAgyDroppedOwnerInputLogsAReasonOnce(t *testing.T) {
+	logs := &syncBuffer{}
+	r := startAgyOwnerRigCfg(t, logs)
+	r.n.d.wmu.Lock()
+	r.n.d.workers["w_test"] = &worker{id: "w_test", harness: "agy", nativeID: "main"}
+	r.n.d.wmu.Unlock()
+
+	const (
+		workerInput   = "the brief for the worker must not be logged 7c1f"
+		agentInput    = "[agent-net] a peer wrote this must not be logged 7c1f"
+		injectedInput = "<task-notification>run the tests must not be logged 7c1f</task-notification>"
+	)
+	for _, input := range []string{workerInput, agentInput} {
+		r.typedHook(t, "PreInvocation", input)
+		r.typedHook(t, "PreInvocation", input)
+	}
+	// Outside a worker, the same injected turn is dropped as not human.
+	r.n.d.wmu.Lock()
+	delete(r.n.d.workers, "w_test")
+	r.n.d.wmu.Unlock()
+	r.typedHook(t, "PreInvocation", injectedInput)
+	r.typedHook(t, "PreInvocation", injectedInput)
+
+	logText := logs.String()
+	for _, reason := range []string{"a worker conversation", "agent-net sent it", "not a human prompt"} {
+		if n := strings.Count(logText, reason); n != 1 {
+			t.Fatalf("reason %q logged %d times, want 1:\n%s", reason, n, logText)
+		}
+	}
+	for _, text := range []string{workerInput, agentInput, injectedInput} {
+		if strings.Contains(logText, text) {
+			t.Fatalf("log holds the input text %q:\n%s", text, logText)
+		}
+	}
+}
+
+// The same input dropped twice before its session is known is one log line:
+// the next hook of the turn reports it again, but the reason is logged once.
+func TestAgyDroppedOwnerInputLogsOnce(t *testing.T) {
+	logs := &syncBuffer{}
+	a := &agyAdapter{d: &Daemon{log: log.New(logs, "", 0)}}
+	const input = "same input must not be logged 7c1f"
+	for i := 0; i < 2; i++ {
+		a.noteDroppedInput("main", input, "agent-net sent it")
+	}
+	if n := strings.Count(logs.String(), "agent-net sent it"); n != 1 {
+		t.Fatalf("reason logged %d times, want 1:\n%s", n, logs.String())
+	}
+	if strings.Contains(logs.String(), input) {
+		t.Fatalf("log holds the input text:\n%s", logs.String())
+	}
+}
+
+// A prompt that reaches the daemon before discovery is logged with that reason,
+// and is still kept once the session is known.
+func TestAgyOwnerInputBeforeTheSessionIsKnownIsLogged(t *testing.T) {
+	const input = "first prompt of the day must not be logged 7c1f"
+	logs := &syncBuffer{}
+	r := startAgyInHerdrCfg(t, true, func(c *Config) { c.Logger = log.New(logs, "", 0) })
+	raw, _ := json.Marshal(map[string]any{"conversationId": "main", "event": "SessionStart", "workspacePaths": []string{r.cwd}, "lastUserInput": input})
+	if _, err := r.n.d.antigravityHook(raw, r.cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "the session is not known yet") {
+		t.Fatalf("no reason for the dropped input:\n%s", logs.String())
+	}
+	if strings.Contains(logs.String(), input) {
+		t.Fatalf("log holds the input text:\n%s", logs.String())
+	}
+	r.adapter().refresh()
+	raw, _ = json.Marshal(map[string]any{"conversationId": "main", "event": "PreInvocation", "workspacePaths": []string{r.cwd}, "lastUserInput": input})
+	if _, err := r.n.d.antigravityHook(raw, r.cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	r.n.d.mu.Lock()
+	sid := r.n.d.sessions[key("agy", "main")].sessionID
+	r.n.d.mu.Unlock()
+	if !r.n.d.ownerWordsMatch(sid, input) {
+		t.Fatal("the prompt was lost after the drop was logged")
 	}
 }
