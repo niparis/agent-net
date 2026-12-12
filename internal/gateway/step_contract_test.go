@@ -40,8 +40,18 @@ func TestStepContractCIMode(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	private := s.stepContract("alpha", "test")
-	if !strings.Contains(private, "Run the full changed packages and CI.") {
+	if !strings.Contains(private, "Run the tests the change touches and CI.") {
 		t.Fatalf("private repo contract: %q", private)
+	}
+	// The merger owns the default branch's tests. A failure this change did not
+	// cause is a normal change of its own, not a fail handed to the caller.
+	for _, want := range []string{"broken or flaky test on the default branch", "yours"} {
+		if !strings.Contains(private, want) {
+			t.Errorf("private repo contract lacks %q: %q", want, private)
+		}
+	}
+	if strings.Contains(private, "parallelism") {
+		t.Errorf("private repo contract still says test-run sets parallelism: %q", private)
 	}
 	if _, err := s.WriteSettings([]SettingsChange{{Key: "delivery.ci_mode", Level: "repo", Scope: "beta", Value: settingValue(`"train"`)}}, "cto", "public repo"); err != nil {
 		t.Fatal(err)
@@ -52,10 +62,14 @@ func TestStepContractCIMode(t *testing.T) {
 		"Run CI once on the train tip.",
 		"Cite that one run for every change in the train.",
 		"bisect locally to find the culprit before you re-push",
+		"broken or flaky test on the default branch",
 	} {
 		if !strings.Contains(public, want) {
 			t.Errorf("public repo contract lacks %q: %q", want, public)
 		}
+	}
+	if strings.Contains(public, "parallelism") {
+		t.Errorf("public repo contract still says test-run sets parallelism: %q", public)
 	}
 	if got := s.stepContract("alpha", "test"); got != private {
 		t.Fatalf("per-change repo changed: %q", got)

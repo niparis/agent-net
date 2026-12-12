@@ -1456,8 +1456,10 @@ func noticeChecklist(worktree string) string {
 
 // acceptReportLine tells a caller who owns the accept step what to do. Callers
 // read the checklist as "check the work" and never reported the step, so the
-// line names the change and gives the exact call. It is empty when another
-// node owns accept, or when no change was recorded.
+// line names the change and gives the exact call. A merger is a caller too, but
+// its change is accepted by its lead (decision 0208), so the line never claims
+// that the reader owns it. It is empty when another node owns accept, or when
+// no change was recorded.
 func acceptReportLine(n WorkerNotice, snap settings.Snapshot) string {
 	if !snap.DeliveryPipelineCutover || n.Project == "" || n.Change == "" {
 		return ""
@@ -1469,8 +1471,8 @@ func acceptReportLine(n WorkerNotice, snap settings.Snapshot) string {
 	if accept, ok := p.Find(StepRef{Step: StepAccept}); !ok || accept.Owner.Kind != OwnerCaller {
 		return ""
 	}
-	return "You own the accept step of " + n.Change + ". Report it: agent_step_report change=" + n.Change +
-		" step=accept result=pass commit=<head>, or result=close with a one-line reason if nothing will be merged."
+	return "Report the accept step of " + n.Change + " when it is yours: agent_step_report change=" + n.Change +
+		" step=accept result=pass commit=<head>, or result=close with a one-line reason if nothing will be merged. A merger's change is accepted by its lead or a named reviewer."
 }
 
 // noticeChecklistWithSettings writes the lines of the checklist that a caller
