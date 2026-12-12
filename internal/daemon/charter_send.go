@@ -16,27 +16,20 @@ import (
 // transcript, so the full block is sent once and only again when its text
 // changes or a compaction may have dropped it. The state is per session and
 // lives here, in the daemon, not in the session: the hook process is short.
-// The hash of the last block of a coding session is also kept in daemon.db, so
-// a daemon restart, which every release causes, does not send it again.
+// The charter and notes hashes share one row in daemon.db, so a daemon
+// restart, which every release causes, does not send them again.
 type charterSendState struct {
 	// st and logf are set once at start. A nil st keeps the state in memory.
 	st   *state
 	logf func(format string, args ...any)
 	mu   sync.Mutex
-	// sent is the hash of the last block sent and the compaction generation
-	// it was sent in.
+	// sent is, per session, the charter and notes hashes last sent.
 	sent map[string]charterSent
-	// generation counts the compactions of a session. A change sends the
-	// block again on the next prompt.
-	generation map[string]uint64
-	// notes is, per session, the hash of the notes line it was last sent and
-	// the compaction generation of that send.
-	notes map[string]charterSent
 }
 
 type charterSent struct {
-	hash string
-	gen  uint64
+	charter string
+	notes   string
 }
 
 // charterHash is the hash of the charter text without the change line.
@@ -49,24 +42,13 @@ func charterHash(charter string) string {
 // CTO conversation does not: its start block comes with its launch (seed).
 func persisted(sid string) bool { return !strings.HasPrefix(sid, ctoTurnKeyPrefix) }
 
-// storedHash is the hash a session was last sent, from daemon.db. The read
-// happens outside c.mu: no lock is held across the database.
-func (c *charterSendState) storedHash(sid string) string {
-	if c.st == nil || !persisted(sid) {
-		return ""
-	}
-	hash, err := c.st.charterSentHash(sid)
-	if err != nil && c.logf != nil {
-		c.logf("charter state read for %s failed: %v", sid, err)
-	}
-	return hash
-}
-
-func (c *charterSendState) store(sid, hash string) {
+// save writes the row of a session after a send. It runs outside c.mu: no lock
+// is held across the database.
+func (c *charterSendState) save(sid string, sent charterSent) {
 	if c.st == nil || !persisted(sid) {
 		return
 	}
-	if err := c.st.saveCharterSent(sid, hash); err != nil && c.logf != nil {
+	if err := c.st.saveCharterSent(sid, sent.charter, sent.notes); err != nil && c.logf != nil {
 		c.logf("charter state write for %s failed: %v", sid, err)
 	}
 }
@@ -77,49 +59,31 @@ func (c *charterSendState) store(sid, hash string) {
 func (c *charterSendState) take(sid, charter string) (send, changed bool) {
 	hash := charterHash(charter)
 	c.mu.Lock()
-	_, known := c.sent[sid]
-	c.mu.Unlock()
-	// After a daemon restart the memory is empty: the stored hash stands in
-	// for the block the session already has in its transcript.
-	prev := ""
-	if !known {
-		prev = c.storedHash(sid)
+	prev, have := c.sent[sid]
+	if have && prev.charter == hash {
+		c.mu.Unlock()
+		return false, false
 	}
+	changed = have && prev.charter != ""
+	prev.charter = hash
+	if c.sent == nil {
+		c.sent = map[string]charterSent{}
+	}
+	c.sent[sid] = prev
+	c.mu.Unlock()
+	c.save(sid, prev)
+	return true, changed
+}
+
+// compacted makes the block and the notes line due again for the next prompt.
+// The empty entry also keeps seed from taking that prompt for a launch, and
+// the row is cleared so a restart before the prompt still sends them.
+func (c *charterSendState) compacted(sid string) {
 	c.mu.Lock()
 	if c.sent == nil {
 		c.sent = map[string]charterSent{}
 	}
-	gen := c.generation[sid]
-	st, have := c.sent[sid]
-	if !have && prev != "" {
-		st, have = charterSent{hash: prev, gen: gen}, true
-	}
-	switch {
-	case !have || st.hash != hash:
-		c.sent[sid] = charterSent{hash: hash, gen: gen}
-		send, changed = true, have
-	case st.gen != gen:
-		st.gen = gen
-		c.sent[sid] = st
-		send = true
-	default:
-		c.sent[sid] = st
-	}
-	c.mu.Unlock()
-	if send {
-		c.store(sid, hash)
-	}
-	return send, changed
-}
-
-// compacted starts a new generation for a session, so its next prompt gets
-// the full block again, also when the daemon restarts before that prompt.
-func (c *charterSendState) compacted(sid string) {
-	c.mu.Lock()
-	if c.generation == nil {
-		c.generation = map[string]uint64{}
-	}
-	c.generation[sid]++
+	c.sent[sid] = charterSent{}
 	c.mu.Unlock()
 	if c.st != nil && persisted(sid) {
 		if err := c.st.clearCharterSent(sid); err != nil && c.logf != nil {
@@ -141,7 +105,7 @@ func (lc *localConn) compactionCall(client string, raw json.RawMessage) (any, er
 	}
 	d := lc.d
 	// The CTO's Claude conversation is not in d.sessions. Only its own native
-	// ID starts a new generation for it.
+	// ID resets its block.
 	if d.isClaudeCTONative(p.NativeID) {
 		d.charterSends.compacted(ctoTurnKey(p.NativeID))
 		return struct{}{}, nil
@@ -199,17 +163,17 @@ func ctoTurnKey(native string) string { return ctoTurnKeyPrefix + native }
 func (c *charterSendState) seed(sid, charter, notes string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, have := c.sent[sid]; have || c.generation[sid] != 0 {
+	if _, have := c.sent[sid]; have {
 		return false
+	}
+	sent := charterSent{charter: charterHash(charter)}
+	if notes != "" {
+		sent.notes = charterHash(notes)
 	}
 	if c.sent == nil {
 		c.sent = map[string]charterSent{}
 	}
-	if c.notes == nil {
-		c.notes = map[string]charterSent{}
-	}
-	c.sent[sid] = charterSent{hash: charterHash(charter)}
-	c.notes[sid] = charterSent{hash: charterHash(notes)}
+	c.sent[sid] = sent
 	return true
 }
 
@@ -250,18 +214,23 @@ func (d *Daemon) ctoBlockForTurn(ctx context.Context, native string) string {
 // on the first prompt, after a compaction and when the line changed. It is one
 // short line, so a change sends it whole.
 func (d *Daemon) notesBlockForTurn(sid, index string) string {
+	if index == "" {
+		return ""
+	}
 	c := &d.charterSends
 	hash := charterHash(index)
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.notes == nil {
-		c.notes = map[string]charterSent{}
-	}
-	gen := c.generation[sid]
-	prev, have := c.notes[sid]
-	c.notes[sid] = charterSent{hash: hash, gen: gen}
-	if have && prev.gen == gen && prev.hash == hash {
+	prev, have := c.sent[sid]
+	if have && prev.notes == hash {
+		c.mu.Unlock()
 		return ""
 	}
+	prev.notes = hash
+	if c.sent == nil {
+		c.sent = map[string]charterSent{}
+	}
+	c.sent[sid] = prev
+	c.mu.Unlock()
+	c.save(sid, prev)
 	return index
 }

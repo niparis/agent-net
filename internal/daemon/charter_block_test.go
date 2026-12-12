@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,4 +148,28 @@ func restartClaude(t *testing.T, n *node, nativeID string) {
 	eventually(t, "Claude session registered again", func() bool {
 		return n.adapter.host.SessionID("claude", nativeID) != ""
 	})
+}
+
+// A daemon.db from before the notes hash shared the charter row upgrades in
+// place: the old charter hash stays and the notes hash starts empty.
+func TestCharterSentRowUpgradesWithNotesHash(t *testing.T) {
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "daemon.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE charter_sent (session_id TEXT PRIMARY KEY, hash TEXT NOT NULL);
+INSERT INTO charter_sent VALUES('s_old', 'old-hash')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	st, err := openState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.close()
+	sent, err := st.charterSents()
+	if err != nil || len(sent) != 1 || sent["s_old"].charter != "old-hash" || sent["s_old"].notes != "" {
+		t.Fatalf("old row after upgrade: %+v %v", sent, err)
+	}
 }

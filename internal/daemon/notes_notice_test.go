@@ -67,3 +67,41 @@ func TestClaudeNotesLineOnceThenAgainOnlyOnChange(t *testing.T) {
 		t.Fatalf("after a compaction the charter and the notes line must come again:\n%s", again.Charter)
 	}
 }
+
+// The notes hash is kept with the charter in daemon.db, so a daemon restart
+// does not send an unchanged notes line again.
+func TestClaudeNotesLineSurvivesDaemonRestart(t *testing.T) {
+	t.Parallel()
+	g, n, cli, nativeID := claudeCharterSession(t)
+	n.d.mu.Lock()
+	ls := n.d.sessions[key("claude", nativeID)]
+	n.d.mu.Unlock()
+	sid := n.d.currentSessionID(ls)
+	if _, err := g.gw.Store().WriteNote(sid, protocol.NoteWriteRequest{
+		Name: "deploy-order", Description: "what ships first", Body: "gateway before nodes", Scope: "project"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := claudePrompt(t, cli, nativeID, "first"); !strings.Contains(got.Charter, "Your notes (1)") {
+		t.Fatalf("the first prompt has no notes line:\n%s", got.Charter)
+	}
+	restartClaude(t, n, nativeID)
+	cli = cliClient(t, n)
+	now := time.Now()
+	n.d.policy.now = func() time.Time { return now }
+	if got := claudePrompt(t, cli, nativeID, "after restart"); got.Charter != "" {
+		t.Fatalf("the unchanged notes line was sent again after a restart:\n%s", got.Charter)
+	}
+	if _, err := g.gw.Store().WriteNote(sid, protocol.NoteWriteRequest{
+		Name: "release-flow", Description: "how a release ships", Body: "merger tags", Scope: "project"}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	changed := claudePrompt(t, cli, nativeID, "after change")
+	if !strings.Contains(changed.Charter, "release-flow") {
+		t.Fatalf("a changed notes line was not sent after a restart:\n%s", changed.Charter)
+	}
+	now = now.Add(time.Minute)
+	if got := claudePrompt(t, cli, nativeID, "after change again"); got.Charter != "" {
+		t.Fatalf("the changed notes line was sent twice:\n%s", got.Charter)
+	}
+}
