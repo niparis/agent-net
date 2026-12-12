@@ -28,11 +28,42 @@ func init() {
 
 // agyStartsSchema keeps which conversation each agent-net start shows. The
 // command line of a started agy names only its start.
-const agyStartsSchema = `CREATE TABLE IF NOT EXISTS agy_starts (start_ref TEXT PRIMARY KEY, conversation_id TEXT NOT NULL)`
+const agyStartsSchema = `CREATE TABLE IF NOT EXISTS agy_starts (
+	start_ref TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, pid INTEGER NOT NULL, process_start TEXT NOT NULL)`
 
-func (s *state) saveAgyStart(ref, conversation string) error {
-	_, err := s.db.Exec(`INSERT INTO agy_starts(start_ref,conversation_id) VALUES(?,?)
-ON CONFLICT(start_ref) DO UPDATE SET conversation_id=excluded.conversation_id`, ref, conversation)
+// agyStart is what a start's process shows.
+type agyStart struct {
+	conversation string
+	proc         agyProc
+}
+
+func (s *state) agyStarts() (map[string]agyStart, error) {
+	rows, err := s.db.Query(`SELECT start_ref,conversation_id,pid,process_start FROM agy_starts`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]agyStart{}
+	for rows.Next() {
+		var ref string
+		var r agyStart
+		if err := rows.Scan(&ref, &r.conversation, &r.proc.pid, &r.proc.start); err != nil {
+			return nil, err
+		}
+		out[ref] = r
+	}
+	return out, rows.Err()
+}
+
+func (s *state) saveAgyStart(ref string, r agyStart) error {
+	_, err := s.db.Exec(`INSERT INTO agy_starts(start_ref,conversation_id,pid,process_start) VALUES(?,?,?,?)
+ON CONFLICT(start_ref) DO UPDATE SET conversation_id=excluded.conversation_id, pid=excluded.pid, process_start=excluded.process_start`,
+		ref, r.conversation, r.proc.pid, r.proc.start)
+	return err
+}
+
+func (s *state) dropAgyStart(ref string) error {
+	_, err := s.db.Exec(`DELETE FROM agy_starts WHERE start_ref=?`, ref)
 	return err
 }
 
@@ -291,15 +322,44 @@ func (a *agyAdapter) noteStarts(shown map[agyProc]agyShownConv, wait map[string]
 			continue
 		}
 		ref := a.d.agyStartRef(processArgs(p.pid))
-		if ref == "" || a.starts[ref] == c.id || !p.live() {
+		r := agyStart{c.id, p}
+		if ref == "" || a.starts[ref] == r || !p.live() {
 			continue
 		}
-		if err := a.d.st.saveAgyStart(ref, c.id); err != nil {
+		if err := a.d.st.saveAgyStart(ref, r); err != nil {
 			a.d.Logf("agy: cannot save start %s: %v", ref, err)
 			continue
 		}
-		a.starts[ref] = c.id
+		a.starts[ref] = r
 	}
+}
+
+// dropStarts forgets the start records whose process is gone. One stays while a
+// saved row names its conversation.
+func (a *agyAdapter) dropStarts() {
+	for ref, r := range a.starts {
+		if _, saved := a.saved[r.conversation]; saved || r.proc.live() {
+			continue
+		}
+		if err := a.d.st.dropAgyStart(ref); err != nil {
+			a.d.Logf("agy: cannot forget start %s: %v", ref, err)
+			continue
+		}
+		delete(a.starts, ref)
+	}
+}
+
+// loadStarts reads the start records an earlier daemon left.
+func (a *agyAdapter) loadStarts() {
+	if a.d.st == nil {
+		return
+	}
+	starts, err := a.d.st.agyStarts()
+	if err != nil {
+		a.d.Logf("agy: cannot read start records: %v", err)
+		return
+	}
+	a.starts = starts
 }
 
 // warnHolders tells the owner that two processes hold one conversation, so

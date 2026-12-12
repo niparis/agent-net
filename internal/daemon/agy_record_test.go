@@ -284,3 +284,36 @@ func TestAgyResumeKeepsItsIdleStateWhenDiscoveryCameFirst(t *testing.T) {
 		t.Fatalf("after the resume: %+v", e)
 	}
 }
+
+// A start record goes once its process is gone and no saved row names its
+// conversation.
+func TestAgyStartRecordGoesWithItsProcess(t *testing.T) {
+	d, _ := newOfflineDaemon(t)
+	cwd := t.TempDir()
+	started := fakeArgsAgy(t, cwd, nil, "--settings", agySettingsPath(d.cfg.StateDir, "start_gone"), "-i", "hello")
+	again := fakeArgsAgy(t, cwd, nil, "--conversation", "main")
+	a := d.adapters["agy"].(*agyAdapter)
+	record := func() string {
+		t.Helper()
+		id, err := d.st.agyStartConversation("start_gone")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	sendAgyHook(t, d, started.Process.Pid, cwd, "SessionStart")
+	a.refresh()
+	sendAgyHook(t, d, again.Process.Pid, cwd, "Stop")
+	_ = started.Process.Kill()
+	_ = started.Wait()
+	a.refresh()
+	if record() != "main" {
+		t.Fatal("dropped while a saved row names the conversation")
+	}
+	_ = again.Process.Kill()
+	_ = again.Wait()
+	a.refresh()
+	if id := record(); id != "" {
+		t.Fatalf("record of a gone process: %q", id)
+	}
+}

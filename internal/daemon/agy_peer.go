@@ -34,7 +34,7 @@ type agyAdapter struct {
 	peers     map[string]protocol.SessionInfo
 	pending   map[string][]protocol.Message
 	saved     map[string]agyMainRow // rows in the state database; guarded by refreshMu
-	starts    map[string]string     // start records written; guarded by refreshMu
+	starts    map[string]agyStart   // the start records, by start ref; guarded by refreshMu
 	owner     agyOwnerInputs
 	// typed are the messages typed into an idle pane, per conversation, whose
 	// turn no hook has shown yet. Guarded by mu.
@@ -135,7 +135,7 @@ const (
 type agyHold struct{ why, note string }
 
 func newAgyAdapter(d *Daemon) *agyAdapter {
-	a := &agyAdapter{d: d, summaries: d.cfg.AgySummaries, kick: make(chan struct{}, 1), peers: map[string]protocol.SessionInfo{}, pending: map[string][]protocol.Message{}, saved: map[string]agyMainRow{}, starts: map[string]string{},
+	a := &agyAdapter{d: d, summaries: d.cfg.AgySummaries, kick: make(chan struct{}, 1), peers: map[string]protocol.SessionInfo{}, pending: map[string][]protocol.Message{}, saved: map[string]agyMainRow{}, starts: map[string]agyStart{},
 		typed: map[string][]agyTypedMsg{}, held: map[string]string{}, moves: map[string]*agyMove{}, noRow: map[string]time.Time{}, subagents: map[string]*agyMove{}}
 	// loadAgyMains ran first: every event now is a row of the state database.
 	d.mu.Lock()
@@ -145,6 +145,7 @@ func newAgyAdapter(d *Daemon) *agyAdapter {
 	restored := len(d.agyEvents) > 0
 	d.mu.Unlock()
 	a.loadTyped()
+	a.loadStarts()
 	if restored {
 		a.wake()
 	}
@@ -515,6 +516,7 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	a.saveAgyMains(events, registered, func(id string) bool {
 		return replaced[id] != "" || summaries[id].subagent() || d.agyWorkerConversation(id)
 	})
+	a.dropStarts()
 	a.mu.Lock()
 	a.peers = peers
 	for _, info := range infos {
