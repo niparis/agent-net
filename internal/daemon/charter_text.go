@@ -48,14 +48,12 @@ func (d *Daemon) charterTextFor(ctx context.Context, ls *localSession) string {
 		return ""
 	}
 	if ls != nil {
+		// The turn answer (policyOf) already holds the node charter, the agent's
+		// charter and the notes. A session start reuses it, so the gateway is
+		// read once for both.
 		if sid := d.currentSessionID(ls); sid != "" {
-			cctx, cancel := context.WithTimeout(ctx, policyCallTimeout)
-			raw, err := d.call(cctx, "policy.get", protocol.PolicyGet{SessionID: sid})
-			cancel()
-			var got protocol.PolicyGot
-			if err == nil && json.Unmarshal(raw, &got) == nil {
-				charter, notes := d.sessionContext(ctx, sid, got.Project)
-				if text := joinCharter(joinCharter(charter, got.Charter), notes); text != "" {
+			if got, ok := d.policyOf(ctx, sid); ok {
+				if text := joinCharter(got.Charter, got.Notes); text != "" {
 					return text
 				}
 			}

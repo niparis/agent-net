@@ -87,14 +87,15 @@ Legend ────────────────────────�
   (deploy_rule and merge_authority do)
   Charter fields
   maturity         sets the default rules; the only charter field with an enforced effect
-  accepts          your agent reads it every turn; every neighbour reads the first 40 characters
+  accepts          your agent reads it every turn, and a worker's brief. A worker for a connected node gets only the
+                   first 40 characters.
   refuses          same as accepts
-  escalate         your agent reads it every turn
-  purpose          in a worker's brief
+  escalate         your agent reads it every turn, and a worker's brief
+  purpose          your agent reads it every turn, and a worker's brief
   maturity_note    explains the repo enum
   rules            free text at every level; read by agents
   sources          the level and scope of each effective field
-  feature_requests shown only when another agent looks this node up
+  feature_requests your agent reads it every turn, and a worker's brief
 
  Quotas
   tab, shift+tab         Quotas / Workers log / Quality

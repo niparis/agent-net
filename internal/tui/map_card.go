@@ -390,10 +390,10 @@ func mapLegendEntry(label string, labelW int, text string, style lipgloss.Style,
 }
 
 // mapLegendLines explains the edges and the charter fields. The claims about
-// the charter follow the code: NodeContext sends maturity, accepts, refuses
-// and escalate every turn, NeighborCharters sends 40 characters of accepts and
-// refuses, CharterBrief sends the rest to a worker, and feature_requests is
-// only in the agent view.
+// the charter follow the code: the agent's own turn carries every set field
+// (NodeContextForMember), a worker's brief carries the whole charter
+// (CharterBriefWithSettings), and a worker for a connected node gets only the
+// first NeighborFieldChars of accepts and refuses (NeighborCharters).
 func mapLegendLines(w int) []string {
 	out := []string{section(panelLegend, w)}
 	out = append(out, sBold.Render("  Edges"))
@@ -415,14 +415,14 @@ func mapLegendLines(w int) []string {
 	}
 	out = append(out, sBold.Render("  Charter fields"))
 	out = append(out, mapLegendEntry("maturity", 16, "sets the default rules; the only charter field with an enforced effect", sDim, w)...)
-	out = append(out, mapLegendEntry("accepts", 16, "your agent reads it every turn; every neighbour reads the first 40 characters", sDim, w)...)
+	out = append(out, mapLegendEntry("accepts", 16, fmt.Sprintf("your agent reads it every turn, and a worker's brief. A worker for a connected node gets only the first %d characters.", protocol.NeighborFieldChars), sDim, w)...)
 	out = append(out, mapLegendEntry("refuses", 16, "same as accepts", sDim, w)...)
-	out = append(out, mapLegendEntry("escalate", 16, "your agent reads it every turn", sDim, w)...)
-	out = append(out, mapLegendEntry("purpose", 16, "in a worker's brief", sDim, w)...)
+	out = append(out, mapLegendEntry("escalate", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
+	out = append(out, mapLegendEntry("purpose", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	out = append(out, mapLegendEntry("maturity_note", 16, "explains the repo enum", sDim, w)...)
 	out = append(out, mapLegendEntry("rules", 16, "free text at every level; read by agents", sDim, w)...)
 	out = append(out, mapLegendEntry("sources", 16, "the level and scope of each effective field", sDim, w)...)
-	out = append(out, mapLegendEntry("feature_requests", 16, "shown only when another agent looks this node up", sDim, w)...)
+	out = append(out, mapLegendEntry("feature_requests", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	return out
 }
 

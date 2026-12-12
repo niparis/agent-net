@@ -170,7 +170,7 @@ func TestMapCardLegendLivesInHelp(t *testing.T) {
 		"held in the Inbox", "refused", "specific edge beats", "all projects",
 		"never grants deploy or merge permission", "deploy_rule and merge_authority",
 		"only charter field with an enforced effect", "every turn",
-		"first 40 characters", "another agent looks this node up",
+		"first 40 characters", "your agent reads it every turn, and a worker's brief",
 	} {
 		if !strings.Contains(shown, want) {
 			t.Errorf("help legend lacks %q:\n%s", want, shown)
@@ -266,5 +266,39 @@ func TestGoldenMapCard(t *testing.T) {
 		m := openMap(t, mapModel(size[0], size[1], richGraph()))
 		m.mp.selected = "tenebrae"
 		golden(t, fmt.Sprintf("map_card_%dx%d", size[0], size[1]), m.testView())
+	}
+}
+
+// A neighbour's charter reaches an agent only through a worker's brief, as its
+// first characters (NeighborCharters). The legend must say so, and must not say
+// that every neighbour reads it.
+func TestMapLegendSaysWhoReadsEachCharterField(t *testing.T) {
+	v := strings.Join(strings.Fields(ansi.Strip(strings.Join(mapLegendLines(120), "\n"))), " ")
+	for _, bad := range []string{"every neighbour reads", "only when another agent looks"} {
+		if strings.Contains(v, bad) {
+			t.Fatalf("legend says %q:\n%s", bad, v)
+		}
+	}
+	if !strings.Contains(v, "A worker for a connected node gets only the first 40 characters.") {
+		t.Fatalf("legend does not say what a connected node's worker gets:\n%s", v)
+	}
+}
+
+// The Graph help overlay scrolled to the charter fields of the legend, at the
+// two sizes the owner reads it at.
+func TestMapLegendCharterFieldsFrames(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 34}} {
+		m := keys(graphModel(size[0], size[1]), "?")
+		found := false
+		for i, line := range m.helpContent(size[0]) {
+			if strings.Contains(ansi.Strip(line), "Charter fields") {
+				m.helpScroll, found = i, true
+				break
+			}
+		}
+		if !found {
+			t.Fatal("the help overlay has no charter fields")
+		}
+		golden(t, fmt.Sprintf("graph_help_charter_fields_%dx%d", size[0], size[1]), m.testView())
 	}
 }
