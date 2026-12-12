@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/testsock"
 )
 
 // A suite gets the caller's environment and nothing else. The factory must
@@ -90,7 +91,8 @@ func TestTestRunNotePrintsOnlyARefusal(t *testing.T) {
 
 // The suite's core count is a printed fact, not a variable agent-net injects.
 func TestTestRunPrintsTheCoreBudget(t *testing.T) {
-	sock := filepath.Join(t.TempDir(), "daemon.sock")
+	testsock.Skip(t)
+	sock := testsock.Path(t, "daemon.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +202,7 @@ func TestTestRunSignalKillReturns128PlusSignal(t *testing.T) {
 	t.Setenv("AGENT_NET_TESTRUN_SIGNAL_HELPER", "1")
 	t.Setenv("AGENT_NET_TESTRUN_SIGNAL_PID", pidFile)
 	var out bytes.Buffer
-	code, err := runTestCommand(context.Background(), []string{os.Args[0], "-test.run=^TestHelperSignalWithOpenChild$"}, 1, time.Minute, &out, &out)
+	code, err := runTestCommand(context.Background(), []string{os.Args[0], "-test.run=^TestHelperSignalWithOpenChild$"}, time.Minute, &out, &out)
 	if err != nil {
 		t.Fatal(err)
 	}
