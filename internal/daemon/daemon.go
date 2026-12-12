@@ -819,7 +819,14 @@ func New(cfg Config) (*Daemon, error) {
 		c.Timeout = 0 // the WebSocket lives for hours
 		d.client = c
 	}
-	d.charterSends.st, d.charterSends.logf = st, d.Logf
+	// The sent charter rows are read once, at start. A session without a row
+	// has sent nothing.
+	sent, err := st.charterSents()
+	if err != nil {
+		st.close()
+		return nil, err
+	}
+	d.charterSends = charterSendState{st: st, logf: d.Logf, sent: sent}
 	for _, a := range cfg.Adapters {
 		d.adapters[a.Harness()] = a
 	}

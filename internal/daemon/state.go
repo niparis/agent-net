@@ -64,7 +64,7 @@ DROP TABLE IF EXISTS cto_deliveries;
 CREATE TABLE IF NOT EXISTS cto_proposal_carry (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, action TEXT NOT NULL, args TEXT NOT NULL, reason TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS session_activity (harness TEXT NOT NULL, native_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
 CREATE TABLE IF NOT EXISTS session_announced (harness TEXT NOT NULL, native_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
-CREATE TABLE IF NOT EXISTS charter_sent (session_id TEXT PRIMARY KEY, hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS charter_sent (session_id TEXT PRIMARY KEY, hash TEXT NOT NULL, notes_hash TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS session_owner_stopped (harness TEXT NOT NULL, native_id TEXT NOT NULL, at_ms INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
 CREATE TABLE IF NOT EXISTS cleanup_worktrees (
  worker_id TEXT PRIMARY KEY, project TEXT NOT NULL, path TEXT NOT NULL,
@@ -152,6 +152,19 @@ CREATE TABLE IF NOT EXISTS workers (
 				db.Close()
 				return nil, err
 			}
+		}
+	}
+	// A database from before the notes line shared the charter row gains the
+	// column. An older row keeps "" and so has no notes hash yet.
+	var hasNotesHash int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('charter_sent') WHERE name='notes_hash'`).Scan(&hasNotesHash); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if hasNotesHash == 0 {
+		if _, err := db.Exec(`ALTER TABLE charter_sent ADD COLUMN notes_hash TEXT NOT NULL DEFAULT ''`); err != nil {
+			db.Close()
+			return nil, err
 		}
 	}
 	// harness_ref is what a harness needs to find its worker again: the
@@ -495,21 +508,31 @@ func (s *state) saveSessionAnnounced(harness, native string, at time.Time) error
 	return err
 }
 
-// charterSentHash loads the hash of the last charter block sent to a session,
-// or "" when none was sent or a compaction has dropped it.
-func (s *state) charterSentHash(session string) (string, error) {
-	var hash string
-	err := s.db.QueryRow(`SELECT hash FROM charter_sent WHERE session_id=?`, session).Scan(&hash)
-	if err == sql.ErrNoRows {
-		return "", nil
+// charterSents loads what each session was last sent: the hash of the charter
+// block and of the notes line in the same row.
+func (s *state) charterSents() (map[string]charterSent, error) {
+	rows, err := s.db.Query(`SELECT session_id, hash, notes_hash FROM charter_sent`)
+	if err != nil {
+		return nil, err
 	}
-	return hash, err
+	defer rows.Close()
+	out := map[string]charterSent{}
+	for rows.Next() {
+		var sid string
+		var sent charterSent
+		if err := rows.Scan(&sid, &sent.charter, &sent.notes); err != nil {
+			return nil, err
+		}
+		out[sid] = sent
+	}
+	return out, rows.Err()
 }
 
-// saveCharterSent records the hash of the block just sent to a session.
-func (s *state) saveCharterSent(session, hash string) error {
-	_, err := s.db.Exec(`INSERT INTO charter_sent (session_id, hash) VALUES (?,?)
-		ON CONFLICT (session_id) DO UPDATE SET hash=excluded.hash`, session, hash)
+// saveCharterSent records the block and the notes line last sent to a session.
+func (s *state) saveCharterSent(session, hash, notesHash string) error {
+	_, err := s.db.Exec(`INSERT INTO charter_sent (session_id, hash, notes_hash) VALUES (?,?,?)
+		ON CONFLICT (session_id) DO UPDATE SET hash=excluded.hash, notes_hash=excluded.notes_hash`,
+		session, hash, notesHash)
 	return err
 }
 
