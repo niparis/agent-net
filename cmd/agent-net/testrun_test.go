@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,52 +16,119 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func envValue(env []string, key string) (string, bool) {
-	prefix := key + "="
-	for i := len(env) - 1; i >= 0; i-- {
-		if strings.HasPrefix(env[i], prefix) {
-			return strings.TrimPrefix(env[i], prefix), true
+// A suite gets the caller's environment and nothing else. The factory must
+// not know a project's language or build tool, so it adds no variable.
+func TestTestRunAddsNoEnvironment(t *testing.T) {
+	t.Setenv("AGENT_NET_ENV_PROBE", "kept")
+	var out bytes.Buffer
+	code, err := runTestCommand(context.Background(), []string{os.Args[0], "-test.run=^TestHelperPrintEnvironment$"}, time.Minute, &out, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 0 {
+		t.Fatalf("helper exit code %d; output %s", code, out.String())
+	}
+	child := map[string]string{}
+	for _, line := range strings.Split(out.String(), "\n") {
+		value, ok := strings.CutPrefix(line, "ENV\t")
+		if !ok {
+			continue
+		}
+		key, value, ok := strings.Cut(value, "=")
+		if ok {
+			child[key] = value
 		}
 	}
-	return "", false
+	parent := map[string]string{}
+	for _, e := range os.Environ() {
+		key, value, _ := strings.Cut(e, "=")
+		parent[key] = value
+	}
+	for key, value := range child {
+		if want, ok := parent[key]; !ok || want != value {
+			t.Errorf("the suite has %s=%q, which the caller did not set to that", key, value)
+		}
+	}
+	if child["AGENT_NET_ENV_PROBE"] != "kept" {
+		t.Errorf("the suite lost the caller's AGENT_NET_ENV_PROBE: %v", child)
+	}
 }
 
-func TestTestRunEnvAppendsGoFlags(t *testing.T) {
-	t.Setenv("GOFLAGS", "-count=1")
-	t.Setenv("GOMAXPROCS", "8")
-	env := testRunEnv(5)
-	if got, _ := envValue(env, "GOMAXPROCS"); got != "5" {
-		t.Errorf("GOMAXPROCS = %q, want 5", got)
+// TestHelperPrintEnvironment is the child of TestTestRunAddsNoEnvironment.
+func TestHelperPrintEnvironment(t *testing.T) {
+	if os.Getenv("AGENT_NET_ENV_PROBE") != "kept" {
+		t.Skip("runs only as the child of TestTestRunAddsNoEnvironment")
 	}
-	if got, _ := envValue(env, "GOFLAGS"); got != "-count=1 -p=5" {
-		t.Errorf("GOFLAGS = %q, want the old value with -p=5 appended", got)
+	for _, e := range os.Environ() {
+		fmt.Printf("ENV\t%s\n", e)
 	}
-	for _, key := range []string{"GOMAXPROCS=", "GOFLAGS="} {
-		count := 0
-		for _, e := range env {
-			if strings.HasPrefix(e, key) {
-				count++
+}
+
+// The suite's core count is a printed fact, not a variable agent-net injects.
+func TestTestRunPrintsTheCoreBudget(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "daemon.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go serveFakeTestSlot(ln)
+	t.Setenv("AGENT_NET_SOCKET", sock)
+
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = write
+	t.Cleanup(func() { os.Stderr = old })
+	err = cmdTestRun(context.Background(), []string{"--", "sh", "-c", "exit 0"})
+	os.Stderr = old
+	write.Close()
+	out, _ := io.ReadAll(read)
+	read.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "test-run: you may use 3 cores on box, timeout 1m0s\n"; !strings.Contains(string(out), want) {
+		t.Fatalf("test-run said %q, want %q", out, want)
+	}
+}
+
+func serveFakeTestSlot(ln net.Listener) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			defer c.Close()
+			sc := bufio.NewScanner(c)
+			for sc.Scan() {
+				var req struct {
+					ID     json.RawMessage `json:"id"`
+					Method string          `json:"method"`
+				}
+				if json.Unmarshal(sc.Bytes(), &req) != nil {
+					return
+				}
+				var result any = map[string]any{}
+				if req.Method == protocol.OpTestSlot {
+					result = protocol.TestSlotResult{Admitted: true, Parallel: 3, Hostname: "box", TimeoutSeconds: 60}
+				}
+				line, _ := json.Marshal(map[string]any{"id": req.ID, "result": result})
+				c.Write(append(line, '\n'))
 			}
-		}
-		if count != 1 {
-			t.Errorf("%s appears %d times, want one", key, count)
-		}
-	}
-}
-
-func TestTestRunEnvWithoutOldGoFlags(t *testing.T) {
-	t.Setenv("GOFLAGS", "")
-	os.Unsetenv("GOFLAGS")
-	env := testRunEnv(2)
-	if got, _ := envValue(env, "GOFLAGS"); got != "-p=2" {
-		t.Errorf("GOFLAGS = %q, want -p=2", got)
+		}()
 	}
 }
 
 func TestTestRunReturnsTheCommandExitCode(t *testing.T) {
-	code, err := runTestCommand(context.Background(), []string{"sh", "-c", "exit 7"}, 1, 5*time.Second, &bytes.Buffer{}, &bytes.Buffer{})
+	code, err := runTestCommand(context.Background(), []string{"sh", "-c", "exit 7"}, 5*time.Second, &bytes.Buffer{}, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +143,7 @@ func TestTestRunKillsProcessGroupAtTimeout(t *testing.T) {
 	script := `sleep 30 & echo $! > "$1"; wait`
 	var out bytes.Buffer
 	start := time.Now()
-	code, err := runTestCommand(context.Background(), []string{"sh", "-c", script, "sh", pidFile}, 1, 250*time.Millisecond, &out, &out)
+	code, err := runTestCommand(context.Background(), []string{"sh", "-c", script, "sh", pidFile}, 250*time.Millisecond, &out, &out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +182,7 @@ func TestTestRunKeepsNormalPriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	code, err := runTestCommand(context.Background(), []string{os.Args[0], "-test.run=^TestHelperPrintPriority$"}, 1, time.Minute, &out, &out)
+	code, err := runTestCommand(context.Background(), []string{os.Args[0], "-test.run=^TestHelperPrintPriority$"}, time.Minute, &out, &out)
 	if err != nil {
 		t.Fatal(err)
 	}
