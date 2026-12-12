@@ -2054,12 +2054,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 	default:
 		return msg, false, reject("unknown message_type %q", m.Type)
 	}
-	// The wake decision is made here, at send time. A stopped session stays
-	// stopped for mail that was queued before the stop, so a reconnect cannot
-	// wake it. A deliberate request from the owner or the CTO lifts the stop.
-	if err := clearStoppedTx(tx, m, ownerOrCTO); err != nil {
-		return msg, false, err
-	}
 	if route != nil && p.LeadAddress != "" {
 		if err = validateLeadAddress(tx, p.LeadAddress, m.To, s.now()); err != nil {
 			return msg, false, err
@@ -2221,6 +2215,13 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 			}
 			progressUntil = due.UnixNano()
 		}
+	}
+	// The wake decision is made here, at send time, once routing has settled
+	// the recipient. A stopped session stays stopped for mail that was queued
+	// before the stop, so a reconnect cannot wake it. A deliberate request from
+	// the owner or the CTO lifts the stop.
+	if err := clearStoppedTx(tx, m, ownerOrCTO); err != nil {
+		return msg, false, err
 	}
 	_, err = tx.Exec(`INSERT INTO messages (id, conversation_id, parent_id, sender, recipient, type, body, hop,
 		idem_key, created_at, expires_at, state, sender_cto, owner_approved, worker_task, is_order, urgent, hold_kind, hold_until, files, progress, progress_until) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,

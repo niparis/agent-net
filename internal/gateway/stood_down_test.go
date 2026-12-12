@@ -121,6 +121,49 @@ func TestOwnerOrCTORequestToAStoppedSessionWakesIt(t *testing.T) {
 	}
 }
 
+// A stop is lifted only on the session that gets the request. Lead routing
+// moves a peer's request off a stopped member, which leaves it stopped. It
+// never moves one from the owner or the CTO.
+func TestOnlyTheSessionThatGetsTheRequestHasItsStopLifted(t *testing.T) {
+	for _, who := range []string{"peer", "owner", "cto"} {
+		t.Run(who, func(t *testing.T) {
+			r := newLeadRig(t)
+			from := r.outsider
+			switch who {
+			case "owner":
+				id, err := r.s.UpsertSession(r.node, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				from = id
+			case "cto":
+				id, err := r.s.RegisterCTOSession(r.node)
+				if err != nil {
+					t.Fatal(err)
+				}
+				from = id
+			}
+			if err := r.s.MarkSessionStopped(r.node, r.member1); err != nil {
+				t.Fatal(err)
+			}
+			m, _, _, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: from, Recipient: r.member1, Type: protocol.TypeRequest, Body: "hi"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, stopped := r.member1, false
+			if who == "peer" {
+				want, stopped = r.lead, true
+			}
+			if m.To != want {
+				t.Fatalf("the request went to %s, want %s", m.To, want)
+			}
+			if got := r.s.WakeBlocked(r.member1); got != stopped {
+				t.Fatalf("member stopped = %v, want %v", got, stopped)
+			}
+		})
+	}
+}
+
 // Mail from the owner or the CTO that was queued before a stop is not a reason
 // to start the stopped session when its machine reconnects. Only a request
 // sent after the stop lifts it, and that is decided at send time.
