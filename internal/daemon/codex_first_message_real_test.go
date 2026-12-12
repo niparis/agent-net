@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -51,8 +53,15 @@ requires_openai_auth = false
 		t.Fatal(err)
 	}
 	// The shared app server, in its own process group so it and its children
-	// go away. It creates the control socket the daemon dials.
-	srv := exec.Command(bin, "app-server", "--listen", "unix://")
+	// go away. It listens on a loopback WebSocket; a Unix proxy at the control
+	// socket path lets the daemon dial it as its shared server. The sandbox
+	// here refuses the app server's own Unix listener.
+	port, err := freePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	srv := exec.Command(bin, "app-server", "--listen", "ws://"+addr)
 	srv.Env = append(os.Environ(), "HOME="+home, "CODEX_HOME="+codexHome,
 		"XDG_CONFIG_HOME="+home+"/.config", "XDG_STATE_HOME="+home+"/.state", "XDG_DATA_HOME="+home+"/.data")
 	srv.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -60,6 +69,15 @@ requires_openai_auth = false
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { syscall.Kill(-srv.Process.Pid, syscall.SIGKILL); srv.Wait() })
+	waitFor(t, "the app server listens", 30*time.Second, func() bool {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			return false
+		}
+		c.Close()
+		return true
+	})
+	proxyUnixToTCP(t, codexSocketPath(codexHome), addr)
 	waitFor(t, "the app server accepts a connection", 30*time.Second, func() bool {
 		rpc, err := dialCodexSocket(context.Background(), codexSocketPath(codexHome), "test", nil)
 		if err != nil {
@@ -102,6 +120,45 @@ requires_openai_auth = false
 		return strings.Contains(text, second) && len(answers) > 1
 	})
 	t.Logf("rollout %s holds the second turn; the model answered %d time(s): %q", file, len(answers), answers[1])
+}
+
+// proxyUnixToTCP serves the control socket the daemon dials and forwards its
+// WebSocket bytes to the app server's loopback listener.
+func proxyUnixToTCP(t *testing.T, socket, addr string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			down, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer down.Close()
+				up, err := net.Dial("tcp", addr)
+				if err != nil {
+					return
+				}
+				defer up.Close()
+				done := make(chan struct{})
+				go func() {
+					io.Copy(up, down)
+					up.Close()
+					close(done)
+				}()
+				io.Copy(down, up)
+				down.Close()
+				<-done
+			}()
+		}
+	}()
 }
 
 // waitCodexRollout waits for the thread's rollout file to satisfy done, and
