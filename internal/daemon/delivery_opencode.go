@@ -102,7 +102,7 @@ func (d *Daemon) redeliverOpenCodeCTO(ctx context.Context, current func() bool, 
 		d.Logf("cto.delivery_retry_failed msg=%s detail=%q", msgID, err.Error())
 		return false
 	}
-	raw, err := d.cto.apiTo(ctx, base, pass, opencodeapi.Prompt.Method(), path, map[string]string{"text": text, "delivery": "queue"})
+	raw, err := d.cto.apiTo(ctx, base, pass, opencodeapi.Prompt.Method(), path, openCodePrompt(text))
 	if err != nil {
 		d.Logf("cto.delivery_retry_failed msg=%s detail=%q", msgID, err.Error())
 		return true
@@ -124,6 +124,12 @@ func promptMessageID(raw []byte) string {
 		return ""
 	}
 	return answer.Data.ID
+}
+
+// openCodePrompt is the body of a prompt agent-net sends to OpenCode. The mark
+// keeps the plugin from reporting it as the owner's words.
+func openCodePrompt(text string) map[string]any {
+	return map[string]any{"text": text, "delivery": "queue", "metadata": map[string]bool{"agent_net": true}}
 }
 
 // openCodeNudgeText is the turn a restart sends for a stored prompt that has no
@@ -241,14 +247,14 @@ func (d *Daemon) restartOpenCodeCTOForDelivery(ctx context.Context, id, text, ms
 	case promptUnanswered:
 		// The prompt is stored with no reply. Nudge the conversation to answer it,
 		// rather than sending the full text again.
-		if _, err := d.ctoOpAt(ctx, base, password, version, identity, opencodeapi.Prompt, id, "", map[string]string{"text": openCodeNudgeText, "delivery": "queue"}); err != nil {
+		if _, err := d.ctoOpAt(ctx, base, password, version, identity, opencodeapi.Prompt, id, "", openCodePrompt(openCodeNudgeText)); err != nil {
 			d.Logf("cto.delivery_unconfirmed msg=%s reason=restart_failed detail=%q", msgID, err.Error())
 			return
 		}
 		d.Logf("cto.delivery_nudged msg=%s", msgID)
 		return
 	}
-	if _, err := d.ctoOpAt(ctx, base, password, version, identity, opencodeapi.Prompt, id, "", map[string]string{"text": text, "delivery": "queue"}); err != nil {
+	if _, err := d.ctoOpAt(ctx, base, password, version, identity, opencodeapi.Prompt, id, "", openCodePrompt(text)); err != nil {
 		d.Logf("cto.delivery_unconfirmed msg=%s reason=restart_failed detail=%q", msgID, err.Error())
 	}
 }

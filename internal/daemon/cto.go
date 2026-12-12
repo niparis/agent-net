@@ -454,7 +454,7 @@ func (d *Daemon) openCodeCTOSend(ctx context.Context, text string) (any, error) 
 	}
 	before := d.openCodeSessionContext(ctx, base, password, version, identity, id)
 	var sent []byte
-	sent, err = d.ctoOpAt(ctx, base, password, version, identity, opencodeapi.Prompt, id, "", map[string]string{"text": text, "delivery": "queue"})
+	sent, err = d.ctoOpAt(ctx, base, password, version, identity, opencodeapi.Prompt, id, "", openCodePrompt(text))
 	if err == nil {
 		err = d.touchCTOConversation("opencode")
 	}

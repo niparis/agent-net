@@ -56,13 +56,13 @@ func TestOverrideOwnerWordsTypedOnAnotherMachine(t *testing.T) {
 	wantStartOnWords(t, g, res, w.d.sessionName(context.Background(), leadID))
 }
 
-// Words typed four hours ago on another machine are out of the window, and a
+// Words typed before the window on another machine do not count, and a
 // quote found nowhere does not count: the start is refused (decision 0196).
 func TestOverrideOwnerWordsOldOrNowhereIsRefused(t *testing.T) {
 	g, w, pi, _ := overrideNode(t)
 	other := startNode(t, g, nodeOpts{cmdline: "pi"})
 	_, leadID := helloPi(t, other, "lead", newRepo(t, "lab"), true)
-	other.d.rememberOwnerPromptAt(leadID, "please start a Codex worker on M2Max for this", time.Now().Add(-4*time.Hour))
+	other.d.rememberOwnerPromptAt(leadID, "please start a Codex worker on M2Max for this", time.Now().Add(-ownerPromptWindow-time.Hour))
 	ctoOwnerSays(t, w.d, "fix the login page first")
 	for _, quote := range []string{"codex worker on m2max", "an opus worker on the mac"} {
 		req := overrideRequest()
