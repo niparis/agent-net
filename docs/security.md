@@ -6,7 +6,10 @@ Public settings, effective values, sources and history are readable by agents,
 workers, bots and the CTO. Only personal owner preferences may be marked
 owner-only. Do not put secrets in settings. Ordinary sessions cannot write
 settings. Owner writes and undo pass the daemon owner gate. The private CTO
-may write and undo settings at once. Every change is recorded, and per-address
+may write and undo settings at once, except owner-only ones. Those include the
+internal `owner.*` values. The gateway refuses to write or undo them through the
+settings path unless you do it, or the CTO quotes your words in `owner_words`.
+Every change is recorded, and per-address
 expectations prevent an old write from silently replacing a newer value. Worker
 hand-back, delegation and approval wording may be set at network or repo scope;
 text has no automatic strictness order.

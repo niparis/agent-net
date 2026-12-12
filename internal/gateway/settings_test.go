@@ -621,16 +621,19 @@ func TestWorkerBriefRulesRequireOwner(t *testing.T) {
 	}
 }
 
-// workers.env can run code on a worker's machine, so only the owner, typed or
-// quoted by the CTO, may write it.
-func TestSettingsWorkersEnvIsOwnerOnly(t *testing.T) {
-	for actor, allowed := range map[string]bool{"owner": true, protocol.CTOOwnerWordsActor: true, "cto": false, "CTO (minor)": false, "CTO (owner window)": false, "agent": false} {
-		t.Run(actor, func(t *testing.T) {
-			s, _ := newTestStore(t)
-			_, err := s.WriteSettings([]SettingsChange{{Key: "workers.env", Level: "network", Scope: "network", Value: settingValue(`["A=1"]`)}}, actor, "")
-			if (err == nil) != allowed {
-				t.Fatalf("allowed=%v err=%v", allowed, err)
-			}
-		})
+// Owner-only settings, listed (workers.env can run code on a worker's machine)
+// or internal (the owner.* values), take only the owner, typed or quoted by the
+// CTO.
+func TestSettingsOwnerOnlyNeedsOwner(t *testing.T) {
+	for key, value := range map[string]string{"workers.env": `["A=1"]`, "owner.time_zone": `"Europe/Paris"`} {
+		for actor, allowed := range map[string]bool{"owner": true, protocol.CTOOwnerWordsActor: true, "cto": false, "CTO (minor)": false, "CTO (owner window)": false, "agent": false} {
+			t.Run(key+" "+actor, func(t *testing.T) {
+				s, _ := newTestStore(t)
+				_, err := s.WriteSettings([]SettingsChange{{Key: key, Level: "network", Scope: "network", Value: settingValue(value)}}, actor, "")
+				if (err == nil) != allowed || (actor == "cto" && !strings.Contains(err.Error(), key)) {
+					t.Fatalf("allowed=%v err=%v", allowed, err)
+				}
+			})
+		}
 	}
 }
