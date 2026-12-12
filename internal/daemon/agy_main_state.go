@@ -39,12 +39,6 @@ func agyMainOf(id string, e antigravityEvent) agyMainRow {
 		Event: e.Event, FullyIdle: e.FullyIdle}
 }
 
-// event is the hook event the row keeps, as the daemon holds it in memory.
-func (r agyMainRow) event() antigravityEvent {
-	return antigravityEvent{ConversationID: r.ConversationID, WorkspacePaths: r.WorkspacePaths, Time: r.At,
-		StartRef: r.StartRef, Started: true, PID: r.PID, ProcessStart: r.ProcessStart, Event: r.Event, FullyIdle: r.FullyIdle}
-}
-
 // same compares to the second, as the row is saved. The time counts: after a
 // restart it decides which conversation of a process is in the pane.
 func (r agyMainRow) same(o agyMainRow) bool {
@@ -120,7 +114,8 @@ func (d *Daemon) loadAgyMains() error {
 		if d.agyEvents == nil {
 			d.agyEvents = make(map[string]antigravityEvent)
 		}
-		d.agyEvents[r.ConversationID] = r.event()
+		d.agyEvents[r.ConversationID] = antigravityEvent{ConversationID: r.ConversationID, WorkspacePaths: r.WorkspacePaths, Time: r.At,
+			StartRef: r.StartRef, Started: true, PID: r.PID, ProcessStart: r.ProcessStart, Event: r.Event, FullyIdle: r.FullyIdle}
 		d.mu.Unlock()
 	}
 	return nil
