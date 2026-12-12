@@ -15,3 +15,18 @@ func TestMergerFirstMessageTestRunRule(t *testing.T) {
 		}
 	}
 }
+
+// One test-run call can hold several independent suites at once, and the brief
+// says so: mergers ran Rust and Godot back to back under a slot that offered
+// seven cores. It also says where the job count comes from.
+func TestMergerFirstMessageParallelSuites(t *testing.T) {
+	for _, rule := range []string{
+		"Run independent suites side by side",
+		"AGENT_NET_TEST_JOBS",
+		"one build target folder per toolchain",
+	} {
+		if !strings.Contains(MergerFirstMessage, rule) {
+			t.Errorf("MergerFirstMessage lacks %q", rule)
+		}
+	}
+}

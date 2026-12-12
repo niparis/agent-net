@@ -56,6 +56,54 @@ func TestTestRunEnvWithoutOldGoFlags(t *testing.T) {
 	}
 }
 
+// One call may run several toolchains side by side, so each one gets the
+// slot's job count, not only Go.
+func TestTestRunEnvSetsRunnerJobs(t *testing.T) {
+	keys := []string{"CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "AGENT_NET_TEST_JOBS"}
+	for _, key := range keys {
+		t.Setenv(key, "")
+		os.Unsetenv(key)
+	}
+	env := testRunEnv(7)
+	for _, key := range keys {
+		if got, _ := envValue(env, key); got != "7" {
+			t.Errorf("%s = %q, want 7", key, got)
+		}
+		count := 0
+		for _, e := range env {
+			if strings.HasPrefix(e, key+"=") {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("%s appears %d times, want one", key, count)
+		}
+	}
+}
+
+// A job count the caller set stays: a project may know that a toolchain needs
+// fewer jobs than the slot offers.
+func TestTestRunEnvKeepsCallerRunnerJobs(t *testing.T) {
+	t.Setenv("CARGO_BUILD_JOBS", "3")
+	t.Setenv("RUST_TEST_THREADS", "2")
+	t.Setenv("AGENT_NET_TEST_JOBS", "4")
+	env := testRunEnv(7)
+	for key, want := range map[string]string{"CARGO_BUILD_JOBS": "3", "RUST_TEST_THREADS": "2", "AGENT_NET_TEST_JOBS": "4"} {
+		if got, _ := envValue(env, key); got != want {
+			t.Errorf("%s = %q, want the caller's %q", key, got, want)
+		}
+		count := 0
+		for _, e := range env {
+			if strings.HasPrefix(e, key+"=") {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("%s appears %d times, want one", key, count)
+		}
+	}
+}
+
 func TestTestRunReturnsTheCommandExitCode(t *testing.T) {
 	code, err := runTestCommand(context.Background(), []string{"sh", "-c", "exit 7"}, 1, 5*time.Second, &bytes.Buffer{}, &bytes.Buffer{})
 	if err != nil {

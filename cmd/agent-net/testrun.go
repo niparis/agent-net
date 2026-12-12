@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -98,8 +99,10 @@ func cmdTestRun(ctx context.Context, args []string) error {
 	return nil
 }
 
-// testRunEnv is the suite's environment: GOMAXPROCS and an appended -p in
-// GOFLAGS, leaving any GOFLAGS the caller set in place.
+// testRunEnv is the suite's environment: GOMAXPROCS, an appended -p in
+// GOFLAGS, and the job count for the other toolchains, so one call can run
+// several suites side by side. A job count the caller set for a runner stays:
+// a project may know that its toolchain needs fewer.
 func testRunEnv(parallel int) []string {
 	if parallel < 1 {
 		parallel = 1
@@ -111,16 +114,32 @@ func testRunEnv(parallel int) []string {
 	} else {
 		flags += " -p=" + n
 	}
+	set := map[string]string{"GOMAXPROCS": n, "GOFLAGS": flags}
+	// Each runner names its job count differently.
+	for _, key := range []string{"CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "AGENT_NET_TEST_JOBS"} {
+		if os.Getenv(key) == "" {
+			set[key] = n
+		}
+	}
 	// Replace inherited values instead of adding a second entry: a child's
 	// environment lookup may find the first one.
-	env := make([]string, 0, len(os.Environ())+2)
+	env := make([]string, 0, len(os.Environ())+len(set))
 	for _, e := range os.Environ() {
-		if strings.HasPrefix(e, "GOMAXPROCS=") || strings.HasPrefix(e, "GOFLAGS=") {
+		key, _, _ := strings.Cut(e, "=")
+		if _, ok := set[key]; ok {
 			continue
 		}
 		env = append(env, e)
 	}
-	return append(env, "GOMAXPROCS="+n, "GOFLAGS="+flags)
+	keys := make([]string, 0, len(set))
+	for key := range set {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		env = append(env, key+"="+set[key])
+	}
+	return env
 }
 
 // runTestCommand runs argv in its own process group, with the suite's
