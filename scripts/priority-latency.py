@@ -2,7 +2,7 @@
 """Times a gateway call while a CPU- and disk-heavy child runs next to the gateway.
 
 Three states, taken in turns so that other load on the machine falls on all of
-them: no child, a child at nice 5 (how workers ran before decision 0209), and
+them: no child, a child at nice 5 (how workers ran before decision 0210), and
 the same child at the priority a worker gets now (nice 19, lowest disk priority).
 
 Everything is throwaway: a build, a gateway and one daemon in a temp folder.

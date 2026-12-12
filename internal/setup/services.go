@@ -85,7 +85,7 @@ const killModeLine = "KillMode=process"
 const gatewayNice = -10
 
 // gatewayPriorityLines gives the gateway the most CPU and disk time the user's
-// systemd can: every session waits on it (decision 0209).
+// systemd can: every session waits on it (decision 0210).
 func gatewayPriorityLines(nice int) []string {
 	lines := []string{"CPUWeight=10000", "IOWeight=10000"}
 	if nice != 0 {
