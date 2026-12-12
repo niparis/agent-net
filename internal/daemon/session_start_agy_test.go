@@ -1117,3 +1117,23 @@ func TestSessionResumeAgyOpensTheRunningProcess(t *testing.T) {
 		t.Fatalf("resume does not open the running agy's pane: %+v", res.EnterPlan)
 	}
 }
+
+// The agy that runs a resumed conversation is found by its command line. A
+// folder read that fails under load refuses nothing, so the resume does not
+// start a second agy beside a live one.
+func TestAgyByConversationFindsAgyWhoseFolderReadFails(t *testing.T) {
+	setAgyProcess(t, 4242, "agy", "--conversation", "conv-1")
+	setAgyFolderRead(t, func(int) string { return "" })
+	if got := agyByConversation("conv-1", t.TempDir()); got != 4242 {
+		t.Fatalf("agyByConversation = %d, want the agy whose folder read failed", got)
+	}
+}
+
+// A folder read that works and names another folder still refuses the agy.
+func TestAgyByConversationRefusesAgyRunningElsewhere(t *testing.T) {
+	setAgyProcess(t, 4242, "agy", "--conversation", "conv-1")
+	setAgyFolderRead(t, func(int) string { return "/elsewhere" })
+	if got := agyByConversation("conv-1", t.TempDir()); got != 0 {
+		t.Fatalf("agyByConversation = %d, want 0 for an agy in another folder", got)
+	}
+}

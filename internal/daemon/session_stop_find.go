@@ -57,10 +57,24 @@ func sessionProcessMatch(info protocol.SessionInfo, pid int) int {
 			}
 		}
 	}
-	if info.Cwd != "" && filepath.Clean(agyProcessCwd(pid)) == filepath.Clean(info.Cwd) {
+	if info.Cwd != "" && processFolderFits(info, pid) {
 		return 1
 	}
 	return 0
+}
+
+// processFolderFits says whether pid runs in the session's folder. For an agy a
+// folder read that fails says nothing about the folder, as in agyEventFolder: the
+// registered agy keeps the session's folder, and any other agy does not fit.
+func processFolderFits(info protocol.SessionInfo, pid int) bool {
+	if info.Harness != "agy" {
+		return filepath.Clean(agyProcessCwd(pid)) == filepath.Clean(info.Cwd)
+	}
+	read := agyFolderRead(pid)
+	if read == "" {
+		return info.PID == pid
+	}
+	return filepath.Clean(read) == filepath.Clean(info.Cwd)
 }
 
 // findSessionProcess returns the one live process of this session and its
