@@ -47,12 +47,18 @@ func newQueuedRig(t *testing.T) *queuedRig {
 // queued appends one attachment line to the transcript of a Claude session.
 func (r *queuedRig) queued(t *testing.T, native string, at time.Time, attachment map[string]any) {
 	t.Helper()
+	attachment["type"] = "queued_command"
+	r.entry(t, native, map[string]any{"type": "attachment", "timestamp": at.UTC().Format(time.RFC3339Nano), "attachment": attachment})
+}
+
+// entry appends one entry to the transcript of a Claude session.
+func (r *queuedRig) entry(t *testing.T, native string, entry map[string]any) {
+	t.Helper()
 	dir := filepath.Join(r.projects, "-work-proj")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	attachment["type"] = "queued_command"
-	line, err := json.Marshal(map[string]any{"type": "attachment", "timestamp": at.UTC().Format(time.RFC3339Nano), "attachment": attachment})
+	line, err := json.Marshal(entry)
 	if err != nil {
 		t.Fatal(err)
 	}

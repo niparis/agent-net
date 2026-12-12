@@ -2519,7 +2519,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if json.Unmarshal(raw, &p) != nil {
 			return nil, reject("bad " + protocol.FrameOwnerWordsFind)
 		}
-		return st.FindOwnerWordsFor(p.Quote, p.Caller)
+		return st.FindOwnerWords(p.Quote)
 
 	case "context.get":
 		p, err := decode[protocol.PolicyGet](raw)

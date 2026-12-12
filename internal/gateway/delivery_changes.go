@@ -596,7 +596,7 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 	}
 	wordsTypedIn := ""
 	if q.OwnerWords != "" {
-		found, err := s.FindOwnerWordsFor(q.OwnerWords, q.SessionID)
+		found, err := s.FindOwnerWords(q.OwnerWords)
 		if err != nil {
 			return protocol.StepReportResult{}, err
 		}

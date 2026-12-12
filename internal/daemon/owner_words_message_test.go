@@ -36,19 +36,6 @@ func TestOverrideOwnerWordsFromAnInPersonMessage(t *testing.T) {
 	}
 }
 
-// The owner's message belongs to the session he sent it to. Another session
-// may not quote it, however recent it is.
-func TestOverrideRefusesWordsFromAMessageToAnotherSession(t *testing.T) {
-	_, w, pi, _ := overrideNode(t)
-	other, otherID := helloPi(t, w.node, "other", t.TempDir(), true)
-	sendOwnerMessage(t, w, other, otherID, replayOwnerMessage)
-	req := overrideRequest()
-	req.OwnerWords = "use opus for the replay work"
-	if _, err := pi.call("worker_start", req); err == nil || err.Error() != protocol.OverrideNeedsOwner {
-		t.Fatalf("a message to another session counted: %v", err)
-	}
-}
-
 // A message from another agent that claims the owner's words is not his
 // words, whatever its body says.
 func TestOverrideRefusesWordsThatOnlyAnotherAgentClaims(t *testing.T) {

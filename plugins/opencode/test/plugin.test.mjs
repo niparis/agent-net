@@ -675,6 +675,40 @@ await test("a session that starts working again no longer waits", async () => {
   stop();
 });
 
+await test("only what the owner types in OpenCode is sent as their words", async () => {
+  freshHub();
+  const sessions = new Map([
+    ["ses_typed", session("ses_typed", "/work/typed")],
+    ["ses_child", session("ses_child", "/work/typed", 0, { parentID: "ses_typed" })],
+  ]);
+  let prompt;
+  const prompts = [];
+  const o = makeContext("/work/typed", sessions, { onHook: (name, fn) => { if (name === "prompt") prompt = fn; }, onPrompt: (input) => prompts.push(input) });
+  const stop = await plugin.setup(o.ctx);
+  await until("hello for ses_typed", () => registered("ses_typed"));
+  await until("the prompt hook", () => prompt);
+  const sent = () => calls.filter(([m]) => m === "owner_prompt").map(([, p]) => p.text);
+  const before = sent().length;
+
+  // A peer message the plugin delivers carries a mark that the hook skips.
+  conns.get("ses_typed").write(JSON.stringify({ method: "deliver", params: { message: {
+    message_id: "m_mark", conversation_id: "c_1", sender_session_id: "s_x", sender_name: "peer", message_type: "request", body: "from a peer" } } }) + "\n");
+  await until("the delivery", () => prompts.length === 1);
+  const hook = (sessionID, text, metadata) => prompt({ sessionID, prompt: { text }, metadata });
+  await hook("ses_typed", prompts[0].text, prompts[0].metadata);
+  // A subagent's prompt is written by the model, and a built-in automation's by OpenCode.
+  await hook("ses_child", "from the model");
+  await hook("ses_typed", "from a goal", { source: "goal" });
+  process.env.AGENT_NET_WORKER = "w_oc";
+  await hook("ses_typed", "from a worker");
+  delete process.env.AGENT_NET_WORKER;
+  await hook("ses_typed", "merge it tonight");
+  await until("the owner prompt", () => sent().length > before);
+  const got = sent().slice(before);
+  if (JSON.stringify(got) !== JSON.stringify(["merge it tonight"])) throw new Error("sent " + JSON.stringify(got));
+  stop();
+});
+
 await test("a message to a dormant session is delivered and wakes it", async () => {
   await withDormantAfter(300, async () => {
     freshHub();

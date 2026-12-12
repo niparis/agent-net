@@ -183,7 +183,7 @@ func (d *Daemon) notePendingWords(session string, p protocol.PolicyRequest, hand
 			oldestKey, oldest = k, q.at
 		}
 	}
-	if count >= maxOwnerPromptsPerSession && oldestKey != "" {
+	if count >= protocol.MaxOwnerWordsPerSession && oldestKey != "" {
 		delete(d.pendingWords, oldestKey)
 	}
 	d.pendingWords[session+pendingWordsKeySep+p.PromptID] = pendingOwnerWords{
