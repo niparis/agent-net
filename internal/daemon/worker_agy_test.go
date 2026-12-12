@@ -608,7 +608,14 @@ func TestAgyWorkerLifecycleAndResume(t *testing.T) {
 		t.Fatalf("records: %+v", recs)
 	}
 	r := recs[0]
-	if r.Cwd != res.Worktree || r.PID != r.PGID || r.Worker == "" || r.Socket != w.cfg.SocketPath || r.MCPError != "" {
+	// The fake reports the directory the OS gives it. On macOS that is the
+	// resolved path, because /tmp is a symlink to /private/tmp.
+	cwd, cwdErr := filepath.EvalSymlinks(r.Cwd)
+	worktree, worktreeErr := filepath.EvalSymlinks(res.Worktree)
+	if cwdErr != nil || worktreeErr != nil {
+		t.Fatalf("resolve cwd %q and worktree %q: %v, %v", r.Cwd, res.Worktree, cwdErr, worktreeErr)
+	}
+	if cwd != worktree || r.PID != r.PGID || r.Worker == "" || r.Socket != w.cfg.SocketPath || r.MCPError != "" {
 		t.Fatalf("record: %+v", r)
 	}
 	if len(r.Turns) != 1 || !strings.Contains(r.Turns[0], protocol.WorkerPreamble) {

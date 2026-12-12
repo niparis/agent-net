@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -320,6 +321,11 @@ func TestSetupOnboardingGolden(t *testing.T) {
 				r.finish(ctx)
 				got := out.String()
 				golden := filepath.Join("testdata", "onboarding", name+"-"+mode+".golden")
+				// A failed service step names this platform's log command, so
+				// macOS has its own golden.
+				if name == "failed-run" && runtime.GOOS == "darwin" {
+					golden = filepath.Join("testdata", "onboarding", name+"-darwin-"+mode+".golden")
+				}
 				if os.Getenv("UPDATE_SETUP_GOLDEN") == "1" {
 					if err := os.MkdirAll(filepath.Dir(golden), 0o755); err != nil {
 						t.Fatal(err)
