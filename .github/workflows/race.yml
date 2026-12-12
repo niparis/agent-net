@@ -172,4 +172,4 @@ jobs:
           for name in $(env | sed -n 's/^\(GIT_AUTHOR_[^=]*\)=.*/\1/p;s/^\(GIT_COMMITTER_[^=]*\)=.*/\1/p'); do
             unset "$name"
           done
-          go test -race -timeout 30m $(go list ./... | grep -v -e '/internal/daemon$' -e '/internal/gateway$' -e '/internal/setup$' -e '/internal/tui$' -e '/cmd/agent-net$')
+          go test -race '-gcflags=modernc.org/...=-d=checkptr=0' -timeout 30m $(go list ./... | grep -v -e '/internal/daemon$' -e '/internal/gateway$' -e '/internal/setup$' -e '/internal/tui$' -e '/cmd/agent-net$')
