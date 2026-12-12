@@ -574,8 +574,10 @@ export default function (pi: ExtensionAPI) {
       connected = true;
       // hello must be the first request on the connection.
       request("hello", { ...hello, status, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...contextFields() })
-        .then(() => {
+        .then((answer) => {
           backoff = BACKOFF_START_MS;
+          // A reload loses the flag; the daemon remembers the announce.
+          if (answer?.announced) announced = true;
           void refreshMcpTools();
         })
         .catch(() => s.destroy());
