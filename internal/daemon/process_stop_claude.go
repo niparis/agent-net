@@ -55,18 +55,19 @@ type claudeOwner struct {
 	short, cwd string
 }
 
-// claudeRosterFile is the roster path: $CLAUDE_CONFIG_DIR/daemon/roster.json,
-// else the daemon/ folder beside the sessions folder, else
-// ~/.claude/daemon/roster.json. The same path is used on Linux and macOS.
+// claudeRosterFile is the roster path: the configured override, else the
+// daemon/ folder beside the sessions folder, else
+// $CLAUDE_CONFIG_DIR/daemon/roster.json, else ~/.claude/daemon/roster.json.
+// The same path is used on Linux and macOS.
 func (d *Daemon) claudeRosterFile() string {
 	if d.cfg.claudeRosterPath != "" {
 		return d.cfg.claudeRosterPath
 	}
-	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-		return filepath.Join(dir, "daemon", "roster.json")
-	}
 	if d.cfg.ClaudeSessionsDir != "" {
 		return filepath.Join(filepath.Dir(d.cfg.ClaudeSessionsDir), "daemon", "roster.json")
+	}
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		return filepath.Join(dir, "daemon", "roster.json")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {

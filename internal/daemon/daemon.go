@@ -140,7 +140,8 @@ type Config struct {
 	// and SIGKILL.
 	testProcessStopGrace time.Duration
 	// claudeRosterPath replaces the Claude roster file that a process stop
-	// reads (process_stop_claude.go). Empty uses the user's Claude folder.
+	// reads (process_stop_claude.go). Empty uses the daemon folder beside
+	// ClaudeSessionsDir, then the user's Claude folder.
 	claudeRosterPath string
 	// readClaudeRosterFile replaces the read of that roster file, so a test can
 	// count the reads. Nil uses os.ReadFile.
