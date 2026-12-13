@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -332,28 +331,6 @@ func TestCTOCodexReportsItsModelWhenNoCatalogAnswer(t *testing.T) {
 	if events.Model != "fake-model" {
 		t.Fatalf("timeline model = %q, want fake-model", events.Model)
 	}
-}
-
-// stopCTOWithin runs the owner stop and fails when it does not return within
-// five seconds, then waits until the process with pid is gone.
-func stopCTOWithin(t *testing.T, d *Daemon, pid int) {
-	t.Helper()
-	done := make(chan error, 1)
-	go func() {
-		_, err := d.stopCTOSession(context.Background())
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the owner stop hung on a harness that does not answer")
-	}
-	eventually(t, "the CTO process is gone", func() bool {
-		return syscall.Kill(pid, 0) != nil
-	})
 }
 
 // A message the owner sends to a stopped CTO starts it and clears the stored
