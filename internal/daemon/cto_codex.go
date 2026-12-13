@@ -135,7 +135,7 @@ func (d *Daemon) recordCodexCTOThread(id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err = setCTOConversationExec(tx, d.ctoNowTime(), "codex", id); err != nil {
+	if err = setCTOConversationExec(tx, "codex", id); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(`UPDATE cto_actions SET session_id=? WHERE session_id='' AND harness='codex'`, id); err != nil {
@@ -264,9 +264,7 @@ func (d *Daemon) codexCTOSend(ctx context.Context, text string) (any, error) {
 		c.nmu.Unlock()
 		return nil, fmt.Errorf("codex refused the message: %w", err)
 	}
-	if err := d.touchCTOConversation("codex"); err != nil {
-		return nil, err
-	}
+
 	d.confirmCodexCTODelivery(rpc, thread, msgID, text)
 	return map[string]string{"session_id": thread}, nil
 }

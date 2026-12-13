@@ -525,7 +525,7 @@ func (d *Daemon) runCTOTool(ctx context.Context, name string, raw json.RawMessag
 func (d *Daemon) recordCTOAction(text string) error {
 	// Empty session IDs are the not-yet-started conversation. The selection and
 	// insert are one statement so a concurrent first send cannot lose an action.
-	_, err := d.st.db.Exec(`INSERT INTO cto_actions(session_id,text,at,harness) VALUES(COALESCE((SELECT native_id FROM session_conversations WHERE session_id=`+ctoKeySQL+` AND harness=COALESCE((SELECT active_harness FROM cto WHERE id=1),'opencode')),''),?,?,COALESCE((SELECT active_harness FROM cto WHERE id=1),'opencode'))`, text, time.Now().UnixNano())
+	_, err := d.st.db.Exec(`INSERT INTO cto_actions(session_id,text,at,harness) VALUES(COALESCE(CASE COALESCE((SELECT active_harness FROM cto WHERE id=1),'opencode') WHEN 'claude' THEN (SELECT claude_session_id FROM cto WHERE id=1) WHEN 'codex' THEN (SELECT codex_thread FROM cto WHERE id=1) ELSE (SELECT session_id FROM cto WHERE id=1) END,''),?,?,COALESCE((SELECT active_harness FROM cto WHERE id=1),'opencode'))`, text, time.Now().UnixNano())
 	return err
 }
 

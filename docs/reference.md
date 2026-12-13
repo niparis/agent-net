@@ -347,7 +347,7 @@ Claude has its built-in tools and reads the owner's Claude settings, hooks and
 plugins, as a coding session does ([decision 0157](decisions/0157-cto-full-power-and-own-folders.md)).
 The CTO prompt is added with `--append-system-prompt`, so Claude Code's default
 system prompt, with its built-in tool guidance, stays. The CTO's start text
-(its brief, its charter, the titles of its gateway notes and the handover pointer)
+(its brief, its charter and the titles of its gateway notes)
 is part of that prompt, or of the first message for OpenCode. Claude Code's auto
 memory is off for the CTO (`autoMemoryEnabled: false` in its launch settings):
 its memory is its gateway notes, saved with `agent_note_write` and read with
@@ -363,15 +363,8 @@ Nothing is written into a harness folder. The copies that earlier builds wrote,
 under the daemon state directory, are deleted at the first start. A skill the
 owner takes off the CTO's list stays off (decision 0171).
 
-A switch of harness writes a handover note, named `handover-<UTC time>`, into
-the CTO's gateway notes. It lists the open asks, the messages the CTO owes a
-reply, the workers and changes it started that are not done, the owner's last
-ten messages (sent from the TUI or typed in a Claude CTO's own pane; a peer
-message, a scheduled prompt or a first message that agent-net or the CTO wrote
-is not one), and any busy turn. When the old conversation can answer within 60
-seconds, its answer follows, marked as model output. A switch to a harness whose
-conversation was last used more than 24 hours ago starts a new conversation
-(decision 0171).
+A switch of harness starts the new CTO session fresh with its charter and
+gateway notes. The old conversation is not copied and no note is written.
 
 Every delivered message to a session is checked for a turn (decision 0171). If
 the session is idle and no turn started within 20 seconds, the daemon sends the
@@ -2351,9 +2344,9 @@ and no `AGENT_NET_CTO` mark.
 
 **Harness pick.** When the CTO is not running, a message asks the model gate
 which harness and model may start. `pickRoleHarness` in `role_session.go` then
-moves the role: on a fallback to another harness it saves the old timeline,
-writes the handover note and switches the conversation; when the pick asks for
-a new conversation, it saves the old one and drops it.
+moves the role: a fallback to another harness drops the stored conversation, so
+it starts fresh with its charter and notes; a pick that asks for a new
+conversation drops the stored one too.
 
 ## The chief of staff (decision 0114)
 
@@ -3710,7 +3703,7 @@ standing_orders_fts FTS5 index follows text and tags through triggers.
 standing_order_history records order_id, text, tags, kind, area, ref and changed_at before each
 update or removal.
 
-The CTO's start text carries its charter, the titles of its gateway notes and a pointer to its latest handover note. A Claude CTO gets the current block on its next prompt after a change to the charter, the notes or the pointer. The prompt hook makes one gateway read, `context.get`.
+The CTO's start text carries its charter and the titles of its gateway notes. A Claude CTO gets the current block on its next prompt after a change to the charter or the notes. The prompt hook makes one gateway read, `context.get`.
 
 ### Owner words check
 

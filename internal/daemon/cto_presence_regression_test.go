@@ -138,16 +138,6 @@ func TestCTOClaudeWakeAfterHarnessSwitch(t *testing.T) {
 	}
 	harness = "opencode"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &harness})
-	// The switch asks the old Claude for its handover. The request goes out
-	// after the call returns, so the test reads it before moving back.
-	select {
-	case text := <-adapter.received:
-		if text != ctoHandoverPrompt {
-			t.Fatalf("expected the handover request, got %q", text)
-		}
-	case <-time.After(scaled(10 * time.Second)):
-		t.Fatal("the old Claude was not asked for its handover")
-	}
 	harness = "claude"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &harness})
 	eventually(t, "switched CTO dormant", func() bool { a, _, _ := g.gw.Store().Agent(id); return a.Online && a.Status == "dormant" })
@@ -161,8 +151,8 @@ func TestCTOClaudeWakeAfterHarnessSwitch(t *testing.T) {
 		t.Fatal("message did not wake Claude")
 	}
 	got, err := n.d.claudeCTOSession()
-	if err != nil || got != old {
-		t.Fatalf("Claude conversation changed: %q %v", got, err)
+	if err != nil || got == "" || got == old {
+		t.Fatalf("a switch back to Claude starts it fresh: %q %v, want not %q", got, err, old)
 	}
 	eventually(t, "Claude awake", func() bool { a, _, _ := g.gw.Store().Agent(id); return a.Online && a.Status == "idle" })
 	// The monitor notices a failed background job even if nobody opens the CTO.

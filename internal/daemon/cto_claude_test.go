@@ -11,8 +11,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 	"os"
 	"path/filepath"
-	"reflect"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -212,181 +210,58 @@ func testCTOHarnessConversations(t *testing.T) {
 		c.ClaudeSessionsDir = sessions
 		c.Adapters = append(c.Adapters, &fsClaudeAdapter{dir: sessions})
 		c.HarnessPaths = map[string]string{"claude": os.Args[0], "opencode": os.Args[0]}
-		// The fake Claude never answers a handover, so a switch away from it
-		// waits this long before it goes on (decision 0171).
-		c.testHandoverWait = time.Second
 	}})
 	cli := cliClient(t, n)
 	model, harness := "fake/m1", "opencode"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model, Harness: &harness})
-	var first map[string]string
-	if err := json.Unmarshal(cli.mustCall("cto_send", map[string]string{"text": "open one"}), &first); err != nil {
-		t.Fatal(err)
-	}
+	first := ctoSendID(t, cli, "open one")
 	networkID := n.d.ctoSessionID()
-	if networkID == "" {
-		t.Fatal("CTO has no network identity")
+	if networkID == "" || first == "" {
+		t.Fatalf("CTO has no network identity or conversation: %q %q", networkID, first)
 	}
 	model, harness = "opus", "claude"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model, Harness: &harness})
-	var second map[string]string
-	if err := json.Unmarshal(cli.mustCall("cto_send", map[string]string{"text": "claude one"}), &second); err != nil {
-		t.Fatal(err)
-	}
+	second := ctoSendID(t, cli, "claude one")
 	if n.d.ctoSessionID() != networkID {
 		t.Fatal("harness switch changed CTO network identity")
 	}
-	if first["session_id"] == "" || second["session_id"] == "" || first["session_id"] == second["session_id"] {
-		t.Fatalf("sessions: %v %v", first, second)
+	if second == "" || first == second {
+		t.Fatalf("sessions: %q %q", first, second)
 	}
 	oldRoot := n.d.claudeCTO.root.Load()
 	model, harness = "fake/m1", "opencode"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model, Harness: &harness})
-	// The old Claude is stopped when its handover wait ends, after the call.
-	waitHandoverSettled(t, n.d)
-	if oldRoot == nil || n.d.isCTOPeer(oldRoot.pid) {
-		t.Fatal("previous harness retains CTO access after switch")
+	eventually(t, "the old Claude stopped after the switch", func() bool { return oldRoot == nil || !n.d.isCTOPeer(oldRoot.pid) })
+	again := ctoSendID(t, cli, "open two")
+	if again == first || again == "" {
+		t.Fatalf("a switch starts the target harness fresh, got %q, want not %q", again, first)
 	}
-	var again map[string]string
-	json.Unmarshal(cli.mustCall("cto_send", map[string]string{"text": "open two"}), &again)
-	if again["session_id"] != first["session_id"] {
-		t.Fatalf("OpenCode conversation lost: %v", again)
+	rec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
+	last := rec.Turns[len(rec.Turns)-1]
+	if !strings.Contains(last, ctoCharterHead) || !strings.HasSuffix(last, "open two") {
+		t.Fatalf("the fresh conversation lacks its charter and gateway notes: %q", last)
 	}
-	cli.mustCall("cto_new", nil)
-	json.Unmarshal(cli.mustCall("cto_send", map[string]string{"text": "open fresh"}), &again)
-	if again["session_id"] == first["session_id"] {
-		t.Fatal("new OpenCode conversation reused old id")
+	if next := ctoSendID(t, cli, "open three"); next != again {
+		t.Fatalf("the same harness lost its conversation: %q, want %q", next, again)
 	}
 	model, harness = "opus", "claude"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model, Harness: &harness})
-	json.Unmarshal(cli.mustCall("cto_send", map[string]string{"text": "claude two"}), &again)
-	if again["session_id"] != second["session_id"] {
-		t.Fatalf("Claude conversation lost: %v", again)
+	if third := ctoSendID(t, cli, "claude two"); third == second || third == "" {
+		t.Fatalf("a switch back to Claude starts it fresh, got %q, want not %q", third, second)
 	}
 	n.restart()
 	cli = cliClient(t, n)
-	json.Unmarshal(cli.mustCall("cto_send", map[string]string{"text": "after restart"}), &again)
-	if again["session_id"] != second["session_id"] {
-		t.Fatalf("Claude conversation lost on restart: %v", again)
+	if after := ctoSendID(t, cli, "after restart"); after == "" {
+		t.Fatal("the Claude CTO has no conversation after the daemon restart")
 	}
 	if n.d.ctoSessionID() != networkID {
 		t.Fatal("restart changed CTO network identity")
 	}
 
 	cli.mustCall("cto_new", nil)
-	json.Unmarshal(cli.mustCall("cto_send", map[string]string{"text": "claude fresh"}), &again)
-	if again["session_id"] == second["session_id"] {
-		t.Fatal("new Claude conversation reused old id")
-	}
-}
-
-func TestCTOEventsKeepTimelineAcrossHarnessSwitchesAndRestart(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOEventsKeepTimelineAcrossHarnessSwitchesAndRestart)
-}
-
-func testCTOEventsKeepTimelineAcrossHarnessSwitchesAndRestart(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	sessions, _ := useFakeClaude(t)
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) {
-		c.ClaudeSessionsDir = sessions
-		c.Adapters = append(c.Adapters, &fsClaudeAdapter{dir: sessions})
-		c.HarnessPaths = map[string]string{"claude": os.Args[0], "opencode": os.Args[0]}
-		// The fake Claude never answers a handover, so a switch away from it
-		// waits this long before it goes on (decision 0171).
-		c.testHandoverWait = time.Second
-	}})
-	cli := cliClient(t, n)
-	set := func(harness, model string) {
-		t.Helper()
-		cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &harness, Model: &model})
-	}
-	read := func() protocol.CTOEvents {
-		t.Helper()
-		var out protocol.CTOEvents
-		if err := json.Unmarshal(cli.mustCall("cto_events", map[string]int{"index": 0}), &out); err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
-
-	set("opencode", "fake/m1")
-	cli.mustCall("cto_send", map[string]string{"text": "OpenCode one"})
-	set("claude", "opus")
-	var claude map[string]string
-	if err := json.Unmarshal(cli.mustCall("cto_send", map[string]string{"text": "Claude one"}), &claude); err != nil {
-		t.Fatal(err)
-	}
-	transcriptDir := filepath.Join(filepath.Dir(sessions), "projects", "fake")
-	if err := os.MkdirAll(transcriptDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	claudeAt := time.Now().UTC().Format(time.RFC3339Nano)
-	transcript := `{"type":"user","timestamp":"` + claudeAt + `","message":{"content":"Claude one"}}` + "\n" +
-		`{"type":"assistant","timestamp":"` + claudeAt + `","message":{"content":[{"type":"text","text":"Claude reply"}]}}` + "\n"
-	if err := os.WriteFile(filepath.Join(transcriptDir, claude["session_id"]+".jsonl"), []byte(transcript), 0600); err != nil {
-		t.Fatal(err)
-	}
-	set("opencode", "fake/m1")
-	cli.mustCall("cto_send", map[string]string{"text": "OpenCode two"})
-
-	assertTimeline := func(events protocol.CTOEvents) {
-		t.Helper()
-		type entry struct {
-			at   int64
-			text string
-		}
-		var timeline []entry
-		for _, raw := range events.Messages {
-			var msg struct {
-				Text string `json:"text"`
-				Time struct {
-					Created int64 `json:"created"`
-				} `json:"time"`
-			}
-			if err := json.Unmarshal(raw, &msg); err != nil {
-				t.Fatal(err)
-			}
-			// The order is checked on the owner's text; the start block is checked elsewhere.
-			timeline = append(timeline, entry{at: msg.Time.Created * int64(time.Millisecond), text: ownerTextOf(msg.Text)})
-		}
-		for _, action := range events.Actions {
-			timeline = append(timeline, entry{at: action.At, text: action.Text})
-		}
-		sort.SliceStable(timeline, func(i, j int) bool { return timeline[i].at < timeline[j].at })
-		var got []string
-		for _, item := range timeline {
-			got = append(got, item.text)
-		}
-		joined := strings.Join(got, "\n")
-		want := []string{"OpenCode one", "switched to claude · opus ·", "Claude one", "Claude reply", "switched to opencode · fake/m1 ·", "OpenCode two"}
-		for i := range want {
-			if i >= len(got) || (strings.HasPrefix(want[i], "switched") && !strings.HasPrefix(got[i], want[i])) || (!strings.HasPrefix(want[i], "switched") && got[i] != want[i]) {
-				t.Fatalf("timeline order mismatch: got %q, want %q\nfull=%s", got, want, joined)
-			}
-		}
-		if len(got) != len(want) {
-			t.Fatalf("timeline length = %d, want %d: %s", len(got), len(want), joined)
-		}
-		if len(events.Actions) < 2 {
-			t.Fatalf("switch dividers missing: %+v", events.Actions)
-		}
-		if !strings.HasPrefix(events.Actions[0].Text, "switched to claude · opus ·") || !strings.HasPrefix(events.Actions[1].Text, "switched to opencode · fake/m1 ·") {
-			t.Errorf("switch order: %+v", events.Actions)
-		}
-	}
-
-	beforeRestart := read()
-	assertTimeline(beforeRestart)
-	n.restart()
-	cli = cliClient(t, n)
-	var afterRestart protocol.CTOEvents
-	if err := json.Unmarshal(cli.mustCall("cto_events", map[string]int{"index": 0}), &afterRestart); err != nil {
-		t.Fatal(err)
-	}
-	assertTimeline(afterRestart)
-	if !reflect.DeepEqual(beforeRestart.Messages, afterRestart.Messages) || !reflect.DeepEqual(beforeRestart.Actions, afterRestart.Actions) {
-		t.Fatalf("timeline changed after daemon restart:\nbefore=%+v\nafter=%+v", beforeRestart, afterRestart)
+	fresh := ctoSendID(t, cli, "claude fresh")
+	if fresh == "" {
+		t.Fatal("the new Claude conversation has no id")
 	}
 }
 

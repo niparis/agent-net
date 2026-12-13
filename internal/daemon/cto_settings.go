@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/niparis/agent-net/internal/integrations"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -98,19 +97,9 @@ func (d *Daemon) ctoSettings(ctx context.Context, in protocol.CTOSettingsRequest
 		perHarness.set(harness, models[0].Model)
 	}
 	if switched {
-		// Only a harness that was running can answer the handover. The timeline
-		// read below starts an idle one, so the state is read first.
-		oldRunning := d.ctoHarnessRunning(previousHarness)
-		// The timeline is saved first, so the owner's view is the old one as it
-		// was. The handover comes after: its exchange with the old conversation
-		// is not part of what the owner saw (decision 0171).
-		if err := d.snapshotCTOHarness(ctx, previousHarness); err != nil {
-			return protocol.CTOSettings{}, fmt.Errorf("save CTO history before switching harness: %w", err)
-		}
-		if err := d.ctoHandover(ctx, previousHarness, harness, true, oldRunning); err != nil {
-			return protocol.CTOSettings{}, fmt.Errorf("write the CTO handover before switching harness: %w", err)
-		}
-		if err := d.ctoSwitchConversation(harness); err != nil {
+		// A switch starts the target harness fresh, as any session starts, with
+		// its charter and gateway notes.
+		if err := d.setCTOConversation(harness, ""); err != nil {
 			return protocol.CTOSettings{}, err
 		}
 	}
@@ -129,22 +118,6 @@ func (d *Daemon) ctoSettings(ctx context.Context, in protocol.CTOSettingsRequest
 			if err := d.writeCTOModelsSetting(ctx, models); err != nil {
 				return protocol.CTOSettings{}, fmt.Errorf("record the CTO harness switch in cto.models: %w", err)
 			}
-		}
-	}
-	if switched {
-		model := perHarness.of(harness)
-		if model == "" {
-			model = roleModelForHarness(models, harness)
-		}
-		if model == "" {
-			model = "default"
-		}
-		payload, err := json.Marshal(model)
-		if err != nil {
-			return protocol.CTOSettings{}, err
-		}
-		if _, err := d.st.db.Exec(`INSERT INTO cto_history(harness,kind,at,payload) VALUES(?,'switch',?,?)`, harness, time.Now().UnixNano(), string(payload)); err != nil {
-			return protocol.CTOSettings{}, err
 		}
 	}
 	if in.Model != nil || in.Harness != nil || in.Title != nil || in.Models != nil {

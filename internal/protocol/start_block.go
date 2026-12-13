@@ -11,21 +11,12 @@ const (
 	CallerCharterHeading = "[agent-net] Caller agent charter:"
 	GlobalCharterHeading = "[agent-net] Your effective charter, from agent-net"
 	NotesIndexHeading    = "[agent-net] Your notes ("
-	// HandoverNoteHeading opens the pointer to the latest handover note
-	// (HandoverPointer).
-	HandoverNoteHeading = "Latest handover note: "
 )
 
-// HandoverPointer points a new CTO conversation at the handover note a switch
-// of harness left (decision 0171).
-func HandoverPointer(name string) string {
-	return HandoverNoteHeading + name + ". Read it with agent_notes_find, then its open asks, before anything else."
-}
-
 // StripStartBlock removes the start block from an owner message, leaving what
-// the owner typed. The block is the charter text, then the lines the daemon
-// adds after it (the notes index and the handover pointer), then the blank line that separates it from the text. A message
-// without a block is returned unchanged.
+// the owner typed. The block is the charter text, then the notes index line
+// the daemon adds after it, then the blank line that separates it from the
+// text. A message without a block is returned unchanged.
 func StripStartBlock(text string) string {
 	if !hasStartBlockHeading(text) {
 		return text
@@ -47,7 +38,7 @@ func StripStartBlock(text string) string {
 }
 
 // afterCharter are the headings of the lines the daemon puts after the charter.
-var afterCharter = []string{NotesIndexHeading, HandoverNoteHeading}
+var afterCharter = []string{NotesIndexHeading}
 
 // firstAfterCharter is the index of the first line that opens a line after the
 // charter, or -1 when there is none.

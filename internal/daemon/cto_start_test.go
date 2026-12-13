@@ -37,10 +37,10 @@ func TestCTOStartTextCarriesItsAgentCharter(t *testing.T) {
 	}
 }
 
-// A new CTO conversation reads its charter, the titles of its notes and the
-// pointer to the latest handover note, in that order. There is no standing
-// orders block between them: orders live in charters now.
-func TestCTOStartTextCarriesNotesAndHandover(t *testing.T) {
+// A new CTO conversation reads its charter and the titles of its notes, in
+// that order. There is no standing orders block between them: orders live in
+// charters now.
+func TestCTOStartTextCarriesCharterAndNotes(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startWorkerNode(t, g, shortSet, nil)
 	ctx := context.Background()
@@ -51,20 +51,15 @@ func TestCTOStartTextCarriesNotesAndHandover(t *testing.T) {
 	if _, err := g.gw.Store().WriteNote(n.d.ctoSessionID(), protocol.NoteWriteRequest{Name: "release-habits", Description: "how the owner ships", Body: "ship on green", Scope: "agent"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.d.st.db.Exec(`UPDATE cto SET handover_note=? WHERE id=1`, "handover-2026-12-12"); err != nil {
-		t.Fatal(err)
-	}
-	pointer := protocol.HandoverPointer("handover-2026-12-12")
 	for name, got := range map[string]string{"system prompt": n.d.ctoSystemPrompt(ctx), "first turn": n.d.ctoFirstTurn(ctx, "hello")} {
 		charter := strings.Index(got, "accepts: bug reports from the owner's agents")
 		notes := strings.Index(got, "release-habits")
-		handover := strings.Index(got, pointer)
-		if charter < 0 || notes < 0 || handover < 0 {
-			t.Errorf("%s lacks the charter, the notes or the handover pointer: %q", name, got)
+		if charter < 0 || notes < 0 {
+			t.Errorf("%s lacks the charter or the notes: %q", name, got)
 			continue
 		}
-		if !(charter < notes && notes < handover) {
-			t.Errorf("%s is out of order, want charter, notes, handover: %q", name, got)
+		if charter > notes {
+			t.Errorf("%s is out of order, want charter then notes: %q", name, got)
 		}
 		if strings.Contains(got, "standing orders") {
 			t.Errorf("%s still carries standing orders: %q", name, got)
