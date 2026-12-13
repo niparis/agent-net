@@ -72,9 +72,6 @@ func Rasterize(scene Scene, size Size, metrics PixelMetrics) *image.RGBA {
 	c := &pixelCanvas{img: img, w: float64(width), h: float64(height), level: scene.Level, metrics: metrics, zoom: scene.ZoomRatio}
 	c.background()
 	c.grid(scene.GridOrigin)
-	for _, frame := range scene.Frames {
-		c.teamFrame(frame)
-	}
 
 	selected := -1
 	for i := range scene.Nodes {

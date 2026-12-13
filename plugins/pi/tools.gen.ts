@@ -414,7 +414,6 @@ export const TOOL_CATALOG = [
               "enum": [
                 "repo",
                 "agent",
-                "team",
                 "special"
               ]
             },
@@ -901,15 +900,11 @@ export const TOOL_CATALOG = [
             "online_only": {
               "type": "boolean",
               "default": true
-            },
-            "team": {
-              "type": "string",
-              "description": "Team name or ID. Only online team members receive the message."
             }
           },
           "required": [],
           "additionalProperties": false,
-          "description": "CTO only: a group of recipients. Team, machine, project or harness is required."
+          "description": "CTO only: a group of recipients. Machine, project or harness is required."
         },
         "body": {
           "type": "string",
@@ -1186,7 +1181,7 @@ export const TOOL_CATALOG = [
         },
         "area": {
           "type": "string",
-          "description": "Rule area: network, repo:\u003cname\u003e or team:\u003cname\u003e. Empty for a one-time decision."
+          "description": "Rule area: network or repo:\u003cname\u003e. Empty for a one-time decision."
         },
         "action": {
           "type": "string",
@@ -1202,7 +1197,7 @@ export const TOOL_CATALOG = [
             "secrets",
             "client_facing"
           ],
-          "description": "An owner-only category names a repo or team, never the network."
+          "description": "An owner-only category names a repo, never the network."
         }
       },
       "required": [
@@ -1239,7 +1234,7 @@ export const TOOL_CATALOG = [
         },
         "area": {
           "type": "string",
-          "description": "Optional project, repo or team name to filter by."
+          "description": "Optional project or repo name to filter by."
         },
         "kind": {
           "type": "string",

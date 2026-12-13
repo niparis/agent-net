@@ -23,7 +23,7 @@ var ctoConcreteTools = func() map[string]ctoToolDef {
 	model := s("Empty uses default.")
 	harness := en("Omit for default.", "opencode", "claude", "pi", "codex", "agy")
 
-	add("charter_set", "Set a charter attribute.", map[string]ctoField{"ref": {typ: "graph_ref"}, "level": en("Charter level.", "global", "team", "repo", "agent"), "node": s("Node or scope ID."), "attr": en("Attribute.", ctoCharterAttrs...), "value": s("2 KiB max; empty clears.")})
+	add("charter_set", "Set a charter attribute.", map[string]ctoField{"ref": {typ: "graph_ref"}, "level": en("Charter level.", "global", "repo", "agent"), "node": s("Node or scope ID."), "attr": en("Attribute.", ctoCharterAttrs...), "value": s("2 KiB max; empty clears.")})
 	for _, name := range []string{"repo_create", "agent_create"} {
 		add(name, "Create a typed identity.", map[string]ctoField{"name": s("Display name."), "role": s("Agent role; optional.")})
 	}
@@ -33,7 +33,7 @@ var ctoConcreteTools = func() map[string]ctoToolDef {
 	add("lead_set", "Set a Repo's lead Agent; omit lead to clear.", map[string]ctoField{"ref": {typ: "graph_ref"}, "lead": {typ: "graph_ref"}})
 	// graph_change carries over in to and the note in value, so the CTO schema
 	// gains no fields; the daemon maps them to over and note.
-	scope := map[string]ctoField{"node": s("Agent that holds the scope."), "kind": en("Scope kind.", protocol.ScopeKinds...), "to": s("Over: all, team:<name>, repo:<name> or agent:<name>."), "value": s("Note, shown only.")}
+	scope := map[string]ctoField{"node": s("Agent that holds the scope."), "kind": en("Scope kind.", protocol.ScopeKinds...), "to": s("Over: all, repo:<name> or agent:<name>."), "value": s("Note, shown only.")}
 	add("scope_set", "Store a scope on an Agent, or change its note. A session whose role holds the scope may do that action without asking the owner.", scope)
 	add("scope_remove", "Remove a scope from an Agent.", scope)
 	add("node_add", "Add an architect node.", map[string]ctoField{"name": s("Name.")})
@@ -46,14 +46,6 @@ var ctoConcreteTools = func() map[string]ctoToolDef {
 	add("edge_remove", "Remove a graph edge.", map[string]ctoField{"from": {typ: "graph_endpoint"}, "to": {typ: "graph_endpoint"}, "kind": en("Kind and direction.", ctoEdgeKinds...)})
 	add("graph_undo", "Undo a graph change.", map[string]ctoField{"id": n("ID; omit for latest.")})
 	add("node_settings_set", "Set an override.", map[string]ctoField{"node": s("Node."), "setting": en("Setting.", ctoNodeSettings...), "value": s("Empty clears.")})
-	add("team_create", "Create a team.", map[string]ctoField{"name": s("Team name."), "purpose": s("Team purpose.")})
-	add("team_rename", "Rename a team.", map[string]ctoField{"team": s("Team name or ID."), "name": s("New team name.")})
-	add("team_charter", "Set an inherited Team charter field, or the Team mode or held back text.", map[string]ctoField{"team": s("Team name or ID."), "attr": en("Attribute. asks_to: owner or lead; work_mode: workers_code or on_request; lead_merges: on or off (the owner's grant that the lead merges the team's work); mode: absolute, charter_first or negotiate; held_back: free text.", "purpose", "refuses", "escalate", "rules", "asks_to", "work_mode", "lead_merges", "mode", "held_back"), "value": s("Empty inherits. asks_to defaults to owner; lead_merges defaults to off; mode must be one of the three modes.")})
-	add("team_settings_set", "Set a Team setting.", map[string]ctoField{"ref": {typ: "graph_ref", desc: "Team."}, "setting": en("Setting.", ctoTeamSettings...), "value": s("Empty clears.")})
-	add("team_purpose", "Change a team purpose.", map[string]ctoField{"team": s("Team name or ID."), "purpose": s("Team purpose.")})
-	add("team_archive", "Archive a team.", map[string]ctoField{"team": s("Team name or ID.")})
-	add("team_member_add", "Add a member to a team.", map[string]ctoField{"team": s("Team name or ID."), "member": {typ: "graph_ref", desc: "Member ref (agent or repo)."}, "ref": {typ: "graph_ref", desc: "Member ref (agent or repo)."}})
-	add("team_member_remove", "Remove a member from a team.", map[string]ctoField{"team": s("Team name or ID."), "member": {typ: "graph_ref", desc: "Member ref (agent or repo)."}, "ref": {typ: "graph_ref", desc: "Member ref (agent or repo)."}})
 
 	startFields := map[string]ctoField{"agent_id": s("Lasting Agent; omit for Repo owner. It must exist; create it first with graph_change agent_create."), "name": s("Name of the new session, set as an owner name; omit for the project name."), "project": s("Project."), "path": s("Path."), "node_id": s("Machine."), "harness": harness, "model": model, "folder": en("Folder.", "project", "worktree"), "branch": s("Branch."), "first_message": s("First message."), "create": b("Create."), "trust": b("Trust the folder for Claude Code, or for agy on its command line, then start."), "mcp_servers": en("Approve or disable the .mcp.json servers Claude Code would load in the session folder, then start.", "approve", "disable")}
 	add("session_start", "Start an owner session.", startFields)

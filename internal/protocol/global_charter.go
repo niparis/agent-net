@@ -9,8 +9,8 @@ import (
 // and for the MCP server instructions of a session that is starting.
 //
 // A session whose folder has a node already reads the global level in its
-// effective charter: `refuses` and `rules` join across global, team, repo and
-// agent by item, and `escalate` starts from the global value. The text here is
+// effective charter: `refuses` and `rules` join across global, repo and agent by
+// item, and `escalate` starts from the global value. The text here is
 // only for the cases where there is no node text to carry it.
 
 // GlobalCharter is the part of the global level that governs behavior.
@@ -53,7 +53,7 @@ type GlobalCharterGot struct {
 }
 
 // FrameCharterChanged is the frame the gateway sends to every connected daemon
-// after the owner or the CTO changes a charter value (any level) or a team. A
+// after the owner or the CTO changes a charter value (any level). A
 // daemon drops what it cached of charter text, so the next turn of every
 // session reads the new value without a timer running out first.
 const FrameCharterChanged = "charter.changed"

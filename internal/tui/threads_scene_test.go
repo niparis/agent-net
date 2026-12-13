@@ -65,10 +65,6 @@ func messageScene(t *testing.T, w, h int) Model {
 			a.Worker = &protocol.WorkerInfo{ID: "w_1", Owner: strats, Task: "T8 registration PR #182", StartedAt: t0.Add(-8 * time.Minute).Unix()}
 		}),
 	}
-	snap.Edges = []protocol.Edge{
-		{From: "tenebrae-strats", To: "tenebrae", Kind: "member_of", FromRef: &protocol.GraphRef{Kind: "agent", ID: "agent_strats"}, ToRef: &protocol.GraphRef{Kind: "team", ID: "tenebrae"}},
-		{From: "tenebrae 3", To: "tenebrae", Kind: "member_of", FromRef: &protocol.GraphRef{Kind: "agent", ID: "agent_teneb"}, ToRef: &protocol.GraphRef{Kind: "team", ID: "tenebrae"}},
-	}
 	src := &fakeSource{snap: snap}
 	now := t0
 	src.convFirst = protocol.ConversationPage{Total: 14, Conversations: []protocol.ConversationView{

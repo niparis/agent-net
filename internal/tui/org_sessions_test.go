@@ -124,7 +124,7 @@ func TestOrgDetailGolden(t *testing.T) {
 			if snap.Agents[i].SessionID == childSessionID {
 				snap.Agents[i].Scopes = []protocol.Scope{
 					{Node: "org-research", Kind: protocol.ScopeReview, Over: protocol.ScopeOverAll},
-					{Node: "org-research", Kind: protocol.ScopeMerge, Over: "team:forge"},
+					{Node: "org-research", Kind: protocol.ScopeMerge, Over: "repo:forge"},
 				}
 			}
 		}

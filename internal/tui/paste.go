@@ -17,10 +17,6 @@ func (m Model) paste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	case modeCharterForm:
 		m.charterForm.input, cmd = m.charterForm.input.Update(msg)
 		return m, cmd
-	case modeTeamForm:
-		f := &m.teamForm
-		f.in[f.cur], cmd = f.in[f.cur].Update(msg)
-		return m, cmd
 	case modeDefectNote:
 		m.defect, cmd = m.defect.Update(msg)
 	case modeDefectSeverity:

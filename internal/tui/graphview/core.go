@@ -66,7 +66,7 @@ type Graph struct {
 // selecting it would draw its lines to every project.
 func (g *Graph) firstProject() int {
 	for i, n := range g.Nodes {
-		if n.Name != protocol.CTONodeName && n.Name != protocol.GraphVoiceOwner && n.Kind != "cto" && n.Kind != "team" && n.Kind != "dormant" {
+		if n.Name != protocol.CTONodeName && n.Name != protocol.GraphVoiceOwner && n.Kind != "cto" && n.Kind != "dormant" {
 			return i
 		}
 	}

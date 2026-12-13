@@ -20,5 +20,5 @@
   selected: project-03 · component · 2 edges
   accept, review, merge, release, verify: caller
   test: project-03 merger (offline, tasks wait)
-  f focus/zoom  d dormant  esc back  x/X remove  t team: all  ? help
+  f focus/zoom  d dormant  esc back  x/X remove  left/right select  ? help
 1-5 tabs  c CTO  ? help  q quit

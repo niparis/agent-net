@@ -9,24 +9,14 @@ import (
 )
 
 // The Agents list resolves every row's charter in memory. It must match a
-// single EffectiveCharter call for the same row, with a Repo in a Team other
-// than its Agent's own Team, and with a row that belongs to no Team.
+// single EffectiveCharter call for the same row.
 func TestAgentListChartersMatchEffectiveCharter(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
-	for _, q := range []protocol.TeamWrite{
-		{Action: "create", ID: "alpha", Name: "Alpha", Purpose: "Alpha purpose"},
-		{Action: "create", ID: "beta", Name: "Beta"},
-	} {
-		teamWrite(t, s, q)
-	}
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "beta", Member: &protocol.GraphRef{Kind: "agent", ID: "demo"}})
+	s := typedStore(t)
 	for _, q := range []protocol.CharterSetRequest{
 		{Level: "global", Attr: "rules", Value: "global taste"},
 		{Level: "global", Attr: "refuses", Value: "global secrets"},
-		{Level: "team", Node: "alpha", Attr: "refuses", Value: "no alpha secrets"},
-		{Level: "team", Node: "beta", Attr: "refuses", Value: "no beta secrets"},
+		{Level: "repo", Node: "demo", Attr: "purpose", Value: "Demo purpose"},
 		{Level: "repo", Node: "demo", Attr: "refuses", Value: "production"},
 		{Level: "agent", Node: "demo", Attr: "refuses", Value: "secrets"},
 		{Level: "agent", Node: "demo", Attr: "accepts", Value: "fixes"},
@@ -35,7 +25,7 @@ func TestAgentListChartersMatchEffectiveCharter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Pin the demo session's Agent so both its own Team and its Repo Team apply.
+	// Pin the demo session's Agent so its own charter applies.
 	if _, err := s.db.Exec(`UPDATE sessions SET agent_id='demo' WHERE repo_id='demo'`); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +36,7 @@ func TestAgentListChartersMatchEffectiveCharter(t *testing.T) {
 	seen := map[string]bool{}
 	for _, a := range agents {
 		project := projectOfSession(a)
-		want, err := s.EffectiveCharter(project, a.AgentID, "")
+		want, err := s.EffectiveCharter(project, a.AgentID)
 		if err != nil {
 			t.Fatalf("%s: %v", a.SessionID, err)
 		}
@@ -61,7 +51,7 @@ func TestAgentListChartersMatchEffectiveCharter(t *testing.T) {
 	if !seen["demo"] || !seen["other"] {
 		t.Fatalf("fixture projects missing: %v", seen)
 	}
-	demo, err := s.EffectiveCharter("demo", "demo", "")
+	demo, err := s.EffectiveCharter("demo", "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,33 +59,31 @@ func TestAgentListChartersMatchEffectiveCharter(t *testing.T) {
 	for _, item := range protocol.SplitCharterList(demo.Refuses) {
 		items[item] = true
 	}
-	for _, refusal := range []string{"global secrets", "no alpha secrets", "no beta secrets", "production", "secrets"} {
+	for _, refusal := range []string{"global secrets", "production", "secrets"} {
 		if !items[refusal] {
 			t.Fatalf("demo refuses missing %q: %q", refusal, demo.Refuses)
 		}
 	}
-	if demo.Purpose != "Alpha purpose" || demo.Rules != "global taste" || demo.Accepts != "fixes" {
+	if demo.Purpose != "Demo purpose" || demo.Rules != "global taste" || demo.Accepts != "fixes" {
 		t.Fatalf("demo charter: %+v", demo)
 	}
 }
 
-// A team and a repo each list several refusals. Inheriting joins them into one
+// The global level and a repo each list several refusals. Inheriting joins them into one
 // list, so every reader must see the items separately: the resolver, the graph
 // read and the per-turn text.
 func TestInheritedRefusesBecomeSeparateItems(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "forge", Name: "Forge"})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "forge", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
+	s := typedStore(t)
 	for _, q := range []protocol.CharterSetRequest{
-		{Level: "team", Node: "forge", Attr: "refuses", Value: "a; b"},
+		{Level: "global", Attr: "refuses", Value: "a; b"},
 		{Level: "repo", Node: "demo", Attr: "refuses", Value: "c; d"},
 	} {
 		if err := s.SetLevelCharter(q, "owner", false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	c, err := s.EffectiveCharter("demo", "", "")
+	c, err := s.EffectiveCharter("demo", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,18 +116,16 @@ func TestInheritedRefusesBecomeSeparateItems(t *testing.T) {
 // The same refusal from two levels is one item in the effective charter.
 func TestInheritedRefusesDropDuplicateItems(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "forge", Name: "Forge"})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "forge", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
+	s := typedStore(t)
 	for _, q := range []protocol.CharterSetRequest{
-		{Level: "team", Node: "forge", Attr: "refuses", Value: "a; shared"},
+		{Level: "global", Attr: "refuses", Value: "a; shared"},
 		{Level: "repo", Node: "demo", Attr: "refuses", Value: "shared; d"},
 	} {
 		if err := s.SetLevelCharter(q, "owner", false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	c, err := s.EffectiveCharter("demo", "", "")
+	c, err := s.EffectiveCharter("demo", "")
 	if err != nil {
 		t.Fatal(err)
 	}

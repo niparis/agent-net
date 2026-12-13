@@ -10,7 +10,7 @@ import (
 // A lead write must move both topics, or a screen keeps the old lead.
 func TestRepoLeadWriteRefreshesTheAgentsAndProjectsTopics(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	before := s.topicVersions()
 	if _, err := s.db.Exec(`UPDATE sessions SET agent_id='other' WHERE repo_id='demo'`); err != nil {
 		t.Fatal(err)

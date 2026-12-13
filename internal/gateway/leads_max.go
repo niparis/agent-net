@@ -25,7 +25,7 @@ func (s *Store) RepoAgentLimit(repo string) (protocol.RepoAgentLimit, error) {
 	return out, err
 }
 
-// SetLead changes a typed Repo or Team lead under owner authority. A nil lead
+// SetLead changes a typed Repo lead under owner authority. A nil lead
 // explicitly clears it; an unconfigured Repo defaults to its existing owner.
 // A lead named by its session also stores that session as the Agent's lead
 // session (decision 0160).
@@ -44,8 +44,8 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 	if q.Ref.Kind == "agent" && (q.Lead == nil || q.Lead.Kind != "session") {
 		return reject("an Agent has no lead level (decision 0205): a Repo's lead reports to the CTO. Set who leads a Repo with lead_set ref repo, or pin an Agent's lead session by naming the session in lead")
 	}
-	if q.Ref.Kind != "repo" && q.Ref.Kind != "team" && q.Ref.Kind != "agent" {
-		return reject("lead target must be a Repo, Team or Agent")
+	if q.Ref.Kind != "repo" && q.Ref.Kind != "agent" {
+		return reject("lead target must be a Repo or Agent")
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -81,7 +81,7 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 		default:
 			return reject("lead must be an Agent or session")
 		}
-		if err = liveTeamMember(tx, protocol.GraphRef{Kind: "agent", ID: lead.(string)}); err != nil {
+		if err = liveAgentTx(tx, lead.(string)); err != nil {
 			return err
 		}
 		if err = refuseBotLead(tx, lead.(string)); err != nil {
@@ -110,15 +110,6 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 			}
 		}
 		_, err = tx.Exec(`UPDATE repos SET lead_agent_id=? WHERE id=?`, storedLead(lead), q.Ref.ID)
-	case "team":
-		err = tx.QueryRow(`SELECT owner_agent_id FROM teams WHERE id=? AND active=1`, q.Ref.ID).Scan(&old)
-		if err == sql.ErrNoRows {
-			return reject("unknown or archived Team")
-		}
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(`UPDATE teams SET owner_agent_id=?,updated_at=? WHERE id=?`, lead, now, q.Ref.ID)
 	case "agent":
 		historyAttr = "lead_session"
 		err = tx.QueryRow(`SELECT lead_session FROM agents WHERE id=? AND tombstone=0`, q.Ref.ID).Scan(&old)
@@ -146,7 +137,7 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 	if q.Lead != nil {
 		newLead = lead.(string)
 	}
-	// The Agent that stops leading this Repo or Team loses its lead session
+	// The Agent that stops leading this Repo loses its lead session
 	// once it leads no other one; the pin would name a session from the place
 	// it just left.
 	if q.Ref.Kind != "agent" && old.String != "" && old.String != newLead {
@@ -212,4 +203,20 @@ func (s *Store) memberTakesLeadAgentTx(tx *sql.Tx, ref protocol.GraphRef, sessio
 		return agent, err
 	}
 	return place.String, nil
+}
+
+// liveAgentTx says why an Agent cannot be a lead.
+func liveAgentTx(tx *sql.Tx, id string) error {
+	ref := protocol.GraphRef{Kind: "agent", ID: id}
+	if err := ref.Validate(); err != nil {
+		return err
+	}
+	var exists bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, id).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return reject("unknown or inactive agent endpoint")
+	}
+	return nil
 }

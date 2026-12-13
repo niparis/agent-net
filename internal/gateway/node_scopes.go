@@ -72,8 +72,6 @@ func validateScopeTx(tx *sql.Tx, node, kind, over string) error {
 		return reject("%v", err)
 	}
 	switch target {
-	case "team":
-		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM teams WHERE id=? AND active=1)`, id).Scan(&ok)
 	case "repo":
 		var rs repoSchema
 		if rs, err = repoSchemaOf(tx); err != nil {
@@ -186,11 +184,10 @@ func (s *Store) AllScopes() ([]protocol.Scope, error) {
 	return s.scopes(``)
 }
 
-// ScopesWithRepos returns the scopes of one node and, for each team or agent
-// scope, the repos it covers: the repos of a team (listed as members, or owned
-// by member agents) and the repos an agent owns or leads. The daemon matches a
+// ScopesWithRepos returns the scopes of one node and, for each agent scope, the
+// repos it covers: the repos the agent owns or leads. The daemon matches a
 // folder's repo against them without reading the graph. One indexed query for
-// the scopes, and one more per team or agent scope, which is rare.
+// the scopes, and one more per agent scope, which is rare.
 func (s *Store) ScopesWithRepos(node string) ([]protocol.Scope, map[string][]string, error) {
 	scopes, err := s.NodeScopes(node)
 	if err != nil || len(scopes) == 0 {
@@ -205,10 +202,6 @@ func (s *Store) ScopesWithRepos(node string) ([]protocol.Scope, map[string][]str
 		var query string
 		var args []any
 		switch kind {
-		case "team":
-			query = `SELECT id FROM repos WHERE team_id=?
- UNION SELECT r.id FROM repos r JOIN agents a ON a.id=r.lead_agent_id WHERE a.team_id=?`
-			args = []any{id, id}
 		case "agent":
 			rs, err := s.repoLayout()
 			if err != nil {

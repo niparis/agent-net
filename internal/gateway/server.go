@@ -2019,18 +2019,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		return st.CTOGraphClass(q.Tool, q.Args)
 	case "cto.capabilities":
 		return map[string]bool{"attribution": true, "network_session": true, "graph_authority": true}, nil
-	case "team.write", "team.history":
-		q, err := decodeOperator[protocol.TeamWrite](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !g.validToolOwner(nc, q.OwnerSession) {
-			return nil, reject("owner authority required")
-		}
-		if typ == "team.history" {
-			return st.TeamHistory(q.ID, 1000)
-		}
-		return map[string]bool{"ok": true}, st.WriteTeam(q, graphActor(raw))
 	case "graph.get":
 		p, err := decodeOperator[protocol.QueryGraph](raw)
 		if err != nil {
@@ -2580,7 +2568,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if err != nil {
 			return nil, err
 		}
-		// A blocked or waiting announce tells the team lead (decision 0111).
+		// A blocked or waiting announce tells the lead (decision 0111).
 		// The lead may be on another node.
 		if notice != nil {
 			g.dispatch(ctx, *notice)

@@ -12,7 +12,7 @@ import (
 // the top of the tree.
 func TestSoloRepoLeadReportsToTheCTO(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	demoSession := sessionID(t, s, "n-demo")
 	if err := s.AddArchitect("helper", "owner"); err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestSoloRepoLeadReportsToTheCTO(t *testing.T) {
 // other Repo's lead.
 func TestSoloRepoLeadWhoWorksInAnotherRepoReportsToTheCTO(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE repo_id='other'`).Scan(&node); err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func TestSoloRepoLeadWhoWorksInAnotherRepoReportsToTheCTO(t *testing.T) {
 // the CTO, as the Repo lead's lead, may give that lead orders (decision 0205).
 func TestSoloRepoLeadRoutingAndOrderRightsAreUnchanged(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var lead, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func TestSoloRepoLeadRoutingAndOrderRightsAreUnchanged(t *testing.T) {
 // lead.
 func TestCTOAgentsOtherSessionRoutesToTheSoloRepoLead(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var lead, node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
 		t.Fatal(err)

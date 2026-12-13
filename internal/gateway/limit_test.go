@@ -101,7 +101,7 @@ func TestIdleCheckSkipsLimitedSession(t *testing.T) {
 
 func TestLeadRoutePrefersSessionWithoutLimit(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var lead, outsider, node, agent string
 	if err := s.db.QueryRow(`SELECT id,node_id,agent_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node, &agent); err != nil {
 		t.Fatal(err)

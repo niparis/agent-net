@@ -16,20 +16,19 @@ func setLevel(t *testing.T, s *Store, q protocol.CharterSetRequest) {
 }
 
 // The owner sets a rule once at the global level. The charter joins rules
-// across global, team and repo, so a repo with its own rules text no longer
-// hides it, and the text a session reads every turn carries all three.
-func TestContextTextCarriesGlobalAndTeamRulesThatTheRepoReplaced(t *testing.T) {
+// across global and repo, so a repo with its own rules text no longer
+// hides it, and the text a session reads every turn carries both.
+func TestContextTextCarriesGlobalRulesThatTheRepoReplaced(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
 	setLevel(t, r.s, protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "report late defects with agent_worker_rate"})
-	setLevel(t, r.s, protocol.CharterSetRequest{Level: "team", Node: "alpha", Attr: "rules", Value: "team taste: small commits"})
 	setLevel(t, r.s, protocol.CharterSetRequest{Level: "repo", Node: "demo", Attr: "rules", Value: "repo house rule"})
 
 	got, err := r.s.contextText(r.member)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "rules: report late defects with agent_worker_rate; team taste: small commits; repo house rule"
+	want := "rules: report late defects with agent_worker_rate; repo house rule"
 	if !strings.Contains(got, want) {
 		t.Fatalf("context lacks %q:\n%s", want, got)
 	}
@@ -37,7 +36,7 @@ func TestContextTextCarriesGlobalAndTeamRulesThatTheRepoReplaced(t *testing.T) {
 	if strings.Contains(got, "higher charter levels") || strings.Count(got, "report late defects") != 1 {
 		t.Fatalf("a rule is said twice or in a separate block:\n%s", got)
 	}
-	c, err := r.s.EffectiveCharter("demo", "", "")
+	c, err := r.s.EffectiveCharter("demo", "")
 	if err != nil || !strings.Contains(c.Rules, "report late defects with agent_worker_rate") || !strings.Contains(c.Rules, "repo house rule") {
 		t.Fatalf("effective charter: %+v %v", c, err)
 	}
@@ -48,7 +47,7 @@ func TestContextTextCarriesGlobalAndTeamRulesThatTheRepoReplaced(t *testing.T) {
 // needs the separate text.
 func TestContextTextForASessionWithoutANodeStillHasTheGlobalLevel(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var node string
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions LIMIT 1`).Scan(&node); err != nil {
 		t.Fatal(err)
@@ -77,7 +76,7 @@ func TestContextTextForASessionWithoutANodeStillHasTheGlobalLevel(t *testing.T) 
 // session (a Codex MCP process before any thread calls it).
 func TestGlobalCharterHasOnlyTheGlobalLevel(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	if got, err := s.GlobalCharter(); err != nil || !got.Empty() {
 		t.Fatalf("empty store: %+v %v", got, err)
 	}
@@ -90,7 +89,7 @@ func TestGlobalCharterHasOnlyTheGlobalLevel(t *testing.T) {
 	}
 }
 
-// A charter or team write tells the daemons to drop what they cached, once the
+// A charter write tells the daemons to drop what they cached, once the
 // write is committed. A dry run and a failed write say nothing.
 func TestCharterWritesNotifyTheDaemons(t *testing.T) {
 	t.Parallel()
@@ -107,8 +106,6 @@ func TestCharterWritesNotifyTheDaemons(t *testing.T) {
 	}
 	setLevel(t, r.s, protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "report late defects"})
 	grew("global rule")
-	setLevel(t, r.s, protocol.CharterSetRequest{Level: "team", Node: "alpha", Attr: "rules", Value: "team taste"})
-	grew("team rule")
 	setLevel(t, r.s, protocol.CharterSetRequest{Level: "repo", Node: "demo", Attr: "rules", Value: "repo house rule"})
 	grew("repo rule")
 	if err := r.s.SetCharter("demo", "accepts", "bugs", "owner"); err != nil {

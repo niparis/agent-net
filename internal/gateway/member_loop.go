@@ -11,8 +11,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// The "Members:" part of a lead's loop tick (decision 0111). A lead of a team
-// with asks_to=lead sees which members are blocked or waiting, and which
+// The "Members:" part of a lead's loop tick (decision 0111). A lead sees which members are blocked or waiting, and which
 // workers its members started have ended or still wait for review. It is
 // built from data agent-net already has, for a due tick only.
 
@@ -51,7 +50,7 @@ func (r memberReport) text() string {
 // leadMemberSessions finds the sessions of the members that send their
 // questions to this lead: the sessions that sit under it in the Sessions tree.
 // The lead's own session and workers are not members. Each candidate is
-// checked with memberTeamOf, the lookup that routes the member's asks, so the
+// checked with askLeadOf, the lookup that routes the member's asks, so the
 // two never disagree about who a lead's members are.
 func (s *Store) leadMemberSessions(lead protocol.AgentView) (map[string]bool, error) {
 	if lead.AgentID == "" {
@@ -81,7 +80,7 @@ func (s *Store) leadMemberSessions(lead protocol.AgentView) (map[string]bool, er
 	}
 	out := map[string]bool{}
 	for _, id := range ids {
-		t, ok, err := s.memberTeamOf(id)
+		t, ok, err := s.askLeadOf(id)
 		if err != nil {
 			return nil, err
 		}

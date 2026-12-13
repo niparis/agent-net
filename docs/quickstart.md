@@ -41,20 +41,19 @@ It prints one install line, valid for 10 minutes and one machine. If the gateway
 
 Repeat for each machine. Details: [setup.md](setup.md).
 
-## 4. Set up your projects and teams
+## 4. Set up your projects
 
 Tell the CTO what you work on and how it should be run. These are real first-day asks, lightly edited. Each one sets up something you will not have to manage again:
 
 - *"Start a new project named shop."* **Why:** agent-net only works with projects it knows. A project gets a repo, a place on a machine, and sessions that belong to it.
-- *"Create a new project on the worker VM named shop-api, in the same folder as shop. Also create a team with shop, this new project and the finance project."* **Why:** a team groups the projects that change together, so one lead can coordinate them.
-- *"I want a second team, the homelab team, with all the sessions we have and a lead."* **Why:** a lead is the one agent you talk to for a team or a repo. It plans, starts workers, checks their work and answers for it.
+- *"Create a new project on the worker VM named shop-api, in the same folder as shop."* **Why:** each project gets its own sessions and rules.
 - *"Help me set up a charter and edges for shop."* **Why:** the charter says what the agent does, accepts and refuses. Edges say who may ask whom for what, so agents can work together without asking you.
 - *"Set up the edge between shop and homelab so that homelab deploys shop without my confirmation."* **Why:** every confirmation you give once by rule is one you never give again.
 - *"Set up a merger agent for shop."* **Why:** the merger tests, merges and releases changes, so nothing reaches main unchecked and you do not merge by hand.
 - *"What workers could I create with agy?"*, then *"Create a new worker type: claude, sonnet, high effort."* **Why:** worker types are the menu the picker chooses from for every task.
 - *"I want to replace my homelab lead with a Claude Sonnet session. What is the best way to go about it?"* **Why:** roles stay; the agent program and model behind them can change.
 
-If you already run many sessions and repos, the same asks work on what you have: the CTO places existing sessions into projects and teams.
+If you already run many sessions and repos, the same asks work on what you have: the CTO places existing sessions into projects.
 
 ## 5. Design the work with the lead
 

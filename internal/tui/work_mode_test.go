@@ -14,13 +14,13 @@ func TestMapCardShowsWorkModeBesideTheRules(t *testing.T) {
 	for i := range g.Nodes {
 		if g.Nodes[i].Name == "tenebrae" {
 			g.Nodes[i].Charter.WorkMode = protocol.WorkModeWorkersCode
-			g.Nodes[i].Charter.Sources = &protocol.CharterSources{"work_mode": {{Level: "team", Scope: "forge", Value: protocol.WorkModeWorkersCode}}}
+			g.Nodes[i].Charter.Sources = &protocol.CharterSources{"work_mode": {{Level: "repo", Scope: "forge", Value: protocol.WorkModeWorkersCode}}}
 		}
 	}
 	m := openMap(t, mapModel(120, 40, g))
 	m.mp.selected = "tenebrae"
 	view := ansi.Strip(m.testView())
-	if !strings.Contains(view, "work_mode") || !strings.Contains(view, "workers_code") || !strings.Contains(view, "team forge") {
+	if !strings.Contains(view, "work_mode") || !strings.Contains(view, "workers_code") || !strings.Contains(view, "repo forge") {
 		t.Fatalf("the card does not show the work mode:\n%s", view)
 	}
 }

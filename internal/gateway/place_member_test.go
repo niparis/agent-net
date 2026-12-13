@@ -8,23 +8,18 @@ import (
 )
 
 // memberRig is the repo "demo", led by the agent "demo" (session lead, named
-// demo-lead), with a second agent "helper" as its member. The repo sits in
-// team Alpha, led by the agent "other" (session teamLead); a Team is only a
-// label (decision 0205).
+// demo-lead), with a second agent "helper" as its member.
 type memberRig struct {
-	s                      *Store
-	lead, member, teamLead string
+	s            *Store
+	lead, member string
 }
 
 func newMemberRig(t *testing.T) memberRig {
 	t.Helper()
-	s := teamStore(t)
+	s := typedStore(t)
 	r := memberRig{s: s}
 	var node string
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&r.lead, &node); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&r.teamLead); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.AddArchitect("helper", "owner"); err != nil {
@@ -37,24 +32,19 @@ func newMemberRig(t *testing.T) memberRig {
 	for _, q := range [][]any{
 		{`UPDATE sessions SET agent_id='helper',name='Helper' WHERE id=?`, r.member},
 		{`UPDATE sessions SET name='demo-lead' WHERE id=?`, r.lead},
-		{`UPDATE sessions SET name='team-lead' WHERE id=?`, r.teamLead},
 		{`UPDATE agents SET lead_session=? WHERE id='demo'`, r.lead},
 	} {
 		if _, err = s.db.Exec(q[0].(string), q[1]); err != nil {
 			t.Fatal(err)
 		}
 	}
-	teamAgent := protocol.GraphRef{Kind: "agent", ID: "other"}
-	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha", Owner: &teamAgent})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &repo})
 	if err = s.SetCharter("demo", "maturity", "early", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	return r
 }
 
-// A member of a repo that has a lead is told that lead, not the team lead, in
+// A member of a repo that has a lead is told that lead in
 // its lead line and in the line that sends owner questions up.
 func TestMemberOfRepoWithLeadNamesTheRepoLead(t *testing.T) {
 	t.Parallel()
@@ -68,12 +58,12 @@ func TestMemberOfRepoWithLeadNamesTheRepoLead(t *testing.T) {
 			t.Fatalf("member place lacks %q:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "team-lead") || strings.Contains(got, "led by") || strings.Contains(got, "Merges:") {
-		t.Fatalf("member place names the team lead:\n%s", got)
+	if strings.Contains(got, "led by") || strings.Contains(got, "Merges:") {
+		t.Fatalf("member place:\n%s", got)
 	}
-	// The repo lead's lead is the CTO, never the team lead.
+	// The repo lead's lead is the CTO.
 	lead, err := r.s.placeText(r.lead)
-	if err != nil || strings.Contains(lead, "team-lead") || !strings.Contains(lead, "Your lead: the CTO.") {
+	if err != nil || !strings.Contains(lead, "Your lead: the CTO.") {
 		t.Fatalf("repo lead place: %q %v", lead, err)
 	}
 }

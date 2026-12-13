@@ -192,6 +192,119 @@ DROP TABLE IF EXISTS worker_ratings`,
 );
 CREATE INDEX delivery_test_runs_change ON delivery_test_runs(change_id, revision, seq);
 CREATE INDEX delivery_test_runs_head ON delivery_test_runs(head_commit, exit_code)`,
+	// 270: Teams are gone; the three-level pyramid covers them (decision 0205).
+	// The bot triggers are made again because they named agents.team_id.
+	`DROP TRIGGER team_owner_delete;
+DROP TRIGGER team_owner_tombstone;
+DROP TRIGGER bot_agent_revoke;
+DROP TRIGGER bot_names_revoke;
+CREATE TRIGGER bot_agent_revoke AFTER UPDATE OF revoked_at ON apps WHEN NEW.kind='bot' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL BEGIN
+ UPDATE agents SET tombstone=CASE WHEN role='bot' THEN 1 ELSE tombstone END, updated_at=CASE WHEN role='bot' THEN NEW.revoked_at ELSE updated_at END WHERE id=NEW.id;
+END;
+CREATE TRIGGER bot_names_revoke AFTER UPDATE OF revoked_at ON apps WHEN NEW.kind='bot' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL BEGIN
+ UPDATE agents SET tombstone=1, updated_at=NEW.revoked_at WHERE role='bot' AND substr(id,1,length(NEW.id)+1)=NEW.id||'/';
+END;
+-- Team rows go down to the repos of each active team before they are deleted,
+-- so the repos keep what the team gave them. Rules and refuses join across
+-- levels, so the team's text goes in front of a repo's own text.
+INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
+ SELECT 'repo',r.id,v.attr,v.value,v.updated_at,v.updated_by
+ FROM charter_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN repos r ON r.team_id=t.id
+ WHERE v.level='team' AND v.attr IN ('rules','refuses') AND v.value<>''
+ ON CONFLICT(level,scope,attr) DO UPDATE SET value=CASE WHEN charter_values.value='' THEN excluded.value ELSE excluded.value||'; '||charter_values.value END,updated_at=excluded.updated_at,updated_by=excluded.updated_by;
+-- Any other attribute is replaced at its own level, so a repo's own value wins.
+INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
+ SELECT 'repo',r.id,v.attr,v.value,v.updated_at,v.updated_by
+ FROM charter_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN repos r ON r.team_id=t.id
+ WHERE v.level='team' AND v.attr NOT IN ('rules','refuses') AND v.value<>''
+ ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by WHERE charter_values.value='';
+-- The team's own purpose is the purpose of each repo that has none. It runs after
+-- the team's charter, so a purpose the team set in the charter wins.
+INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
+ SELECT 'repo',r.id,'purpose',t.purpose,t.updated_at,'teams_removed'
+ FROM teams t JOIN repos r ON r.team_id=t.id
+ WHERE t.active=1 AND t.purpose<>''
+ ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by WHERE charter_values.value='';
+-- An Agent of an active team that leads no repo has no repo to take the team's
+-- rows, so they go down to its own level. Its own value still wins.
+INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
+ SELECT 'agent',a.id,v.attr,v.value,v.updated_at,v.updated_by
+ FROM charter_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN agents a ON a.team_id=t.id
+ WHERE v.level='team' AND v.attr IN ('rules','refuses') AND v.value<>''
+ AND NOT EXISTS(SELECT 1 FROM repos r WHERE r.lead_agent_id=a.id)
+ ON CONFLICT(level,scope,attr) DO UPDATE SET value=CASE WHEN charter_values.value='' THEN excluded.value ELSE excluded.value||'; '||charter_values.value END,updated_at=excluded.updated_at,updated_by=excluded.updated_by;
+INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
+ SELECT 'agent',a.id,v.attr,v.value,v.updated_at,v.updated_by
+ FROM charter_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN agents a ON a.team_id=t.id
+ WHERE v.level='team' AND v.attr NOT IN ('rules','refuses') AND v.value<>''
+ AND NOT EXISTS(SELECT 1 FROM repos r WHERE r.lead_agent_id=a.id)
+ ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by WHERE charter_values.value='';
+INSERT INTO charter_values(level,scope,attr,value,updated_at,updated_by)
+ SELECT 'agent',a.id,'purpose',t.purpose,t.updated_at,'teams_removed'
+ FROM teams t JOIN agents a ON a.team_id=t.id
+ WHERE t.active=1 AND t.purpose<>''
+ AND NOT EXISTS(SELECT 1 FROM repos r WHERE r.lead_agent_id=a.id)
+ ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by WHERE charter_values.value='';
+-- A repo keeps its own setting and skill entry for a key or name; the team's fill the rest.
+INSERT INTO setting_values(key,level,scope,item,value,revision)
+ SELECT v.key,'repo',r.id,v.item,v.value,v.revision
+ FROM setting_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN repos r ON r.team_id=t.id
+ WHERE v.level='team'
+ ON CONFLICT(key,level,scope,item) DO NOTHING;
+INSERT INTO skill_node_lists(level,scope,name,action,pin,added_by,added_at)
+ SELECT 'repo',r.id,v.name,v.action,v.pin,v.added_by,v.added_at
+ FROM skill_node_lists v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN repos r ON r.team_id=t.id
+ WHERE v.level='team'
+ ON CONFLICT(level,scope,name) DO NOTHING;
+-- The same settings and skill entries go to an Agent of an active team that
+-- leads no repo.
+INSERT INTO setting_values(key,level,scope,item,value,revision)
+ SELECT v.key,'agent',a.id,v.item,v.value,v.revision
+ FROM setting_values v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN agents a ON a.team_id=t.id
+ WHERE v.level='team'
+ AND NOT EXISTS(SELECT 1 FROM repos r WHERE r.lead_agent_id=a.id)
+ ON CONFLICT(key,level,scope,item) DO NOTHING;
+INSERT INTO skill_node_lists(level,scope,name,action,pin,added_by,added_at)
+ SELECT 'agent',a.id,v.name,v.action,v.pin,v.added_by,v.added_at
+ FROM skill_node_lists v JOIN teams t ON t.id=v.scope AND t.active=1 JOIN agents a ON a.team_id=t.id
+ WHERE v.level='team'
+ AND NOT EXISTS(SELECT 1 FROM repos r WHERE r.lead_agent_id=a.id)
+ ON CONFLICT(level,scope,name) DO NOTHING;
+-- A team scope covered the repos of the team and the repos its agents lead. Each
+-- of those repos gets the same scope, and a repo scope it already has keeps its note.
+INSERT INTO node_scopes(node,kind,over_ref,note,set_by,set_at)
+ SELECT ns.node,ns.kind,'repo:'||r.id,ns.note,ns.set_by,ns.set_at
+ FROM node_scopes ns JOIN repos r ON r.team_id=substr(ns.over_ref,6) OR r.lead_agent_id IN (SELECT a.id FROM agents a WHERE a.team_id=substr(ns.over_ref,6))
+ WHERE ns.over_ref GLOB 'team:?*'
+ ON CONFLICT(node,kind,over_ref) DO NOTHING;
+-- A rule scoped to a team applied in the repos of that team. Each live one
+-- becomes one repo rule per repo with the same words, kind, scope, tags, pin
+-- and source, and the team-scoped original is voided so it applies once. The
+-- inserts keep standing_orders_fts in step; its triggers do that work.
+INSERT INTO standing_orders(id,text,saved_at,source,tags,pinned,updated_at,kind,area,ref,scope,scope_ref,description,used_at,uses,action,category)
+ SELECT o.id||'/repo/'||r.id,o.text,o.saved_at,o.source,o.tags,o.pinned,o.updated_at,o.kind,'repo:'||r.id,o.ref,o.scope,o.scope_ref,o.description,o.used_at,o.uses,o.action,o.category
+ FROM standing_orders o JOIN teams t ON t.id=substr(o.area,6) JOIN repos r ON r.team_id=t.id
+ WHERE o.area GLOB 'team:?*' AND o.voided_at=0
+ ON CONFLICT(id) DO NOTHING;
+UPDATE standing_orders SET voided_at=unixepoch(),void_reason='teams removed: copied to repo areas'
+ WHERE voided_at=0 AND area GLOB 'team:?*'
+ AND EXISTS(SELECT 1 FROM teams t JOIN repos r ON r.team_id=t.id WHERE t.id=substr(standing_orders.area,6));
+-- A team rule whose team is gone still holds where the team name is a repo.
+-- One that names nothing keeps its area and stays live for the lead to decide.
+UPDATE standing_orders SET area='repo:'||substr(area,6)
+ WHERE voided_at=0 AND area GLOB 'team:?*'
+ AND NOT EXISTS(SELECT 1 FROM teams WHERE id=substr(standing_orders.area,6))
+ AND EXISTS(SELECT 1 FROM repos WHERE id=substr(standing_orders.area,6));
+DELETE FROM charter_values WHERE level='team';
+DELETE FROM setting_values WHERE level='team';
+DELETE FROM skill_node_lists WHERE level='team';
+DELETE FROM node_scopes WHERE over_ref GLOB 'team:*';
+DROP INDEX agents_team;
+DROP INDEX repos_team;
+ALTER TABLE agents DROP COLUMN team_id;
+ALTER TABLE repos DROP COLUMN team_id;
+ALTER TABLE repos DROP COLUMN held_back;
+DROP TABLE teams`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
@@ -1331,7 +1444,7 @@ func (s *Store) Announce(nodeID string, p protocol.ProfileAnnounce) (protocol.Pr
 }
 
 // AnnounceNotify is Announce for the gateway's request handler. It also
-// returns the message that tells a team lead its member is blocked or waiting,
+// returns the message that tells a lead its member is blocked or waiting,
 // when this announce caused one (decision 0111). The message is stored; the
 // caller dispatches it.
 func (s *Store) AnnounceNotify(nodeID string, p protocol.ProfileAnnounce) (protocol.Profile, *protocol.Message, error) {
@@ -1430,7 +1543,7 @@ var agentSelectTemplate = `SELECT s.id, s.node_id, COALESCE(n.hostname, '-'), s.
 // agentListTables are the tables agentListSelect and its joins read, with the
 // piChildSQL filter. Keep it equal to those queries (see readThrough).
 var agentListTables = []string{"sessions", "nodes.id", "nodes.hostname", "apps",
-	"worker_assessments", "agents", "node_scopes", "repos", "teams", "setting_values",
+	"worker_assessments", "agents", "node_scopes", "repos", "setting_values",
 	"messages", "gateway_state"}
 
 const (

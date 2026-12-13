@@ -33,7 +33,7 @@ func (s *Store) ResolveSettingsTarget(t protocol.SettingsTarget) (protocol.Setti
 		}
 		out.Target = &protocol.SettingsRef{Kind: "network", ID: "network", Name: "network", Token: token}
 		return out, nil
-	case "team", "repo", "agent":
+	case "repo", "agent":
 		if name == "" {
 			return out, reject("%s target needs a name", level)
 		}
@@ -41,8 +41,6 @@ func (s *Store) ResolveSettingsTarget(t protocol.SettingsTarget) (protocol.Setti
 		switch level {
 		case "agent":
 			query = `SELECT id,display_name FROM agents WHERE display_name=? AND tombstone=0 ORDER BY id`
-		case "team":
-			query = `SELECT id,name FROM teams WHERE name=? AND active=1 ORDER BY id`
 		}
 		rows, err := s.db.Query(query, name)
 		if err != nil {
@@ -98,7 +96,7 @@ const networkTokenKey = "settings_network_token"
 
 // settingsTokenTables names the table whose settings_token column holds the
 // token of each target kind.
-var settingsTokenTables = map[string]string{"repo": "repos", "agent": "agents", "team": "teams"}
+var settingsTokenTables = map[string]string{"repo": "repos", "agent": "agents"}
 
 // targetTokenTx returns the durable token for one typed target, creating it on
 // first use. A rename keeps the token. A deleted row takes its token with it,

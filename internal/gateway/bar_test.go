@@ -28,7 +28,7 @@ func repoSession(t *testing.T, s *Store, project string) string {
 // a repo folder is found there.
 func barFolderStore(t *testing.T) *Store {
 	t.Helper()
-	s := teamStore(t)
+	s := typedStore(t)
 	if _, err := s.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at) SELECT node_id,cwd,repo_project,0,0 FROM sessions WHERE repo_project<>'' AND cwd<>''`); err != nil {
 		t.Fatal(err)
 	}

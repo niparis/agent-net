@@ -9,9 +9,13 @@ import (
 	"github.com/niparis/agent-net/internal/tui/graphview"
 )
 
+func nodeRef(kind, id string) *protocol.GraphRef {
+	return &protocol.GraphRef{Kind: kind, ID: id}
+}
+
 func graphHomeFixture(lead bool) protocol.GraphView {
-	repo := teamRef("repo", "workbench")
-	agent := teamRef("agent", "builder")
+	repo := nodeRef("repo", "workbench")
+	agent := nodeRef("agent", "builder")
 	home := protocol.Node{Name: "workbench", Ref: repo, Sessions: []protocol.GraphSession{{ID: "home-live", Status: "idle"}}}
 	if lead {
 		home.Lead = agent
@@ -21,8 +25,7 @@ func graphHomeFixture(lead bool) protocol.GraphView {
 	return protocol.GraphView{Nodes: []protocol.Node{
 		home,
 		{Name: "workbench", Ref: agent, Sessions: []protocol.GraphSession{{ID: "agent-live", Status: "idle"}}},
-		{Name: "second", Ref: teamRef("repo", "second"), Owner: agent, Sessions: []protocol.GraphSession{{ID: "second-live", Status: "idle"}}},
-		{Name: "forge", Ref: teamRef("team", "forge"), Lead: agent},
+		{Name: "second", Ref: nodeRef("repo", "second"), Owner: agent, Sessions: []protocol.GraphSession{{ID: "second-live", Status: "idle"}}},
 	}}
 }
 
@@ -43,51 +46,16 @@ func TestGraphSameNameHomeMergesSharedOwnerOrLead(t *testing.T) {
 			}
 			scene := m.graphScene(m.graphState, graphview.Size{Width: 116, Height: 24})
 			count := 0
-			for _, group := range scene.Groups {
-				for _, name := range group.Members {
-					if name == "workbench" {
-						count++
-					}
-					if name == "agent\x00builder" {
-						t.Fatal("merged agent still appears")
-					}
+			for _, n := range scene.Nodes {
+				if n.Name == "workbench" {
+					count++
+				}
+				if n.Name == "agent\x00builder" {
+					t.Fatal("merged agent still appears")
 				}
 			}
 			if count != 1 {
 				t.Fatalf("home label appears %d times", count)
-			}
-		})
-	}
-}
-
-func TestGraphMergedHomeUsesEitherSidesTeamOnce(t *testing.T) {
-	for _, side := range []string{"repo", "agent"} {
-		t.Run(side, func(t *testing.T) {
-			v := graphHomeFixture(false)
-			member := teamRef("repo", "workbench")
-			if side == "agent" {
-				member = teamRef("agent", "builder")
-			}
-			v.Edges = []protocol.Edge{{FromRef: member, ToRef: teamRef("team", "forge"), Kind: "member_of"}}
-			m := mapModel(120, 34, v)
-			m.applyMap(mapMsg{view: v, at: t0})
-			scene := m.graphScene(m.graphState, graphview.Size{Width: 116, Height: 24})
-			count := 0
-			for _, g := range scene.Groups {
-				for _, name := range g.Members {
-					if name == "workbench" {
-						count++
-						if g.Name != "team\x00forge" {
-							t.Fatalf("home appears in %q", g.Name)
-						}
-					}
-					if name == "agent\x00builder" {
-						t.Fatalf("agent repeated in %q", g.Name)
-					}
-				}
-			}
-			if count != 1 {
-				t.Fatalf("home appears in %d boxes", count)
 			}
 		})
 	}
@@ -99,7 +67,6 @@ func TestGraphUnrelatedNamesGetDimKindSuffixes(t *testing.T) {
 	v.Nodes[2].Owner = nil
 	m := mapModel(120, 34, v)
 	m.applyMap(mapMsg{view: v, at: t0})
-	m.setTeamFilter(unassignedTeam)
 	size := graphview.Size{Width: 116, Height: 24}
 	scene := m.graphScene(m.graphState, size)
 	names := map[string]string{"workbench": "workbench · repo", "agent\x00builder": "workbench · agent"}
@@ -111,10 +78,7 @@ func TestGraphUnrelatedNamesGetDimKindSuffixes(t *testing.T) {
 	if len(m.mp.merged) != 0 {
 		t.Fatal("unrelated namesakes merged")
 	}
-	grouped := (graphview.Braille{}).Render(scene, size)
 	flat := scene
-	flat.Groups = nil
-	flat.TeamCanvas = false
 	flat.Nodes = nil
 	for _, n := range scene.Nodes {
 		if _, ok := names[n.Name]; ok {
@@ -124,7 +88,7 @@ func TestGraphUnrelatedNamesGetDimKindSuffixes(t *testing.T) {
 	}
 	braille := (graphview.Braille{}).Render(flat, size)
 	pixelLabels, pixelHits := graphview.PixelLayout(flat, size, graphview.PixelMetrics{CellWidth: 8, CellHeight: 16})
-	for mode, out := range map[string]graphview.Output{"groups": grouped, "braille": braille, "pixel": {Labels: pixelLabels, Hits: pixelHits}} {
+	for mode, out := range map[string]graphview.Output{"braille": braille, "pixel": {Labels: pixelLabels, Hits: pixelHits}} {
 		for key := range names {
 			found := false
 			for cell, label := range out.Labels {
@@ -140,38 +104,9 @@ func TestGraphUnrelatedNamesGetDimKindSuffixes(t *testing.T) {
 			}
 		}
 	}
-	if text := strings.Join(grouped.Lines, "\n"); !strings.Contains(text, "workbench · repo") || !strings.Contains(text, "workbench · agent") {
-		t.Fatal("team view omitted a namesake")
-	}
-}
-
-func TestGraphMergedHomeHasOneTeamAcrossZooms(t *testing.T) {
-	for _, reverse := range []bool{false, true} {
-		v := graphHomeFixture(false)
-		v.Nodes = append(v.Nodes, protocol.Node{Name: "studio", Ref: teamRef("team", "studio")})
-		v.Edges = []protocol.Edge{
-			{FromRef: teamRef("repo", "workbench"), ToRef: teamRef("team", "forge"), Kind: "member_of"},
-			{FromRef: teamRef("agent", "builder"), ToRef: teamRef("team", "studio"), Kind: "member_of"},
-		}
-		if reverse {
-			v.Edges[0], v.Edges[1] = v.Edges[1], v.Edges[0]
-		}
-		m := mapModel(120, 34, v)
-		m.applyMap(mapMsg{view: v, at: t0})
-		m.setTeamFilter("studio")
-		for _, n := range m.graphState.Graph.Nodes {
-			if n.Name == "workbench" {
-				t.Fatal("merged home also appears in the agent's other team")
-			}
-		}
-		m.setTeamFilter("forge")
-		found := false
-		for _, n := range m.graphState.Graph.Nodes {
-			found = found || n.Name == "workbench"
-		}
-		if !found {
-			t.Fatal("merged home lost its repo's team")
-		}
+	full := (graphview.Braille{}).Render(scene, size)
+	if text := strings.Join(full.Lines, "\n"); !strings.Contains(text, "workbench · repo") || !strings.Contains(text, "workbench · agent") {
+		t.Fatal("the graph omitted a namesake")
 	}
 }
 

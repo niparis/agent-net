@@ -137,7 +137,7 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 			t.Errorf("%s: CTO send gate ok=%v %v", name, ok, err)
 		}
 		// Owner-question routing and held waits read the same lookup.
-		_, _, askLead, asks, err := s.askerTeam(id)
+		_, _, askLead, asks, err := s.askerLead(id)
 		if err != nil {
 			t.Fatal(err)
 		}

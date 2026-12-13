@@ -8,7 +8,7 @@
       },
       "area": {
         "type": "string",
-        "description": "Rule area: network, repo:<name> or team:<name>. Empty for a one-time decision."
+        "description": "Rule area: network or repo:<name>. Empty for a one-time decision."
       },
       "action": {
         "type": "string",
@@ -24,7 +24,7 @@
           "secrets",
           "client_facing"
         ],
-        "description": "An owner-only category names a repo or team, never the network."
+        "description": "An owner-only category names a repo, never the network."
       }
     },
     "required": [

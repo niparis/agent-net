@@ -119,13 +119,29 @@ func TestLeadLiveSession(t *testing.T) {
 	}
 }
 
+// leadGraphFixture is a typed read with three Repos and one Agent.
+func leadGraphFixture() protocol.GraphView {
+	return protocol.GraphView{
+		Nodes: []protocol.Node{
+			{Ref: nodeRef("repo", "cogforge"), Name: "cogforge", Kind: "component"},
+			{Ref: nodeRef("repo", "shop"), Name: "shop", Kind: "component"},
+			{Ref: nodeRef("repo", "homelab"), Name: "homelab", Kind: "component"},
+			{Ref: nodeRef("agent", "api-architect"), Name: "api-architect", Kind: "architect"},
+		},
+		Edges: []protocol.Edge{
+			{From: "api-architect", To: "cogforge", Kind: "deploys", FromRef: nodeRef("agent", "api-architect"), ToRef: nodeRef("repo", "cogforge")},
+			{From: "cogforge", To: "shop", Kind: "depends", FromRef: nodeRef("repo", "cogforge"), ToRef: nodeRef("repo", "shop")},
+		},
+	}
+}
+
 func TestLeadPickerAndRepoCardGoldens(t *testing.T) {
 	for _, size := range []struct{ w, h int }{{80, 24}, {120, 34}, {160, 40}} {
-		v := teamGraphFixture()
-		v.Nodes[2].MaxAgents = 3
-		v.Nodes[2].AgentCount = 4
-		v.Nodes[2].OverMax = true
-		v.Nodes[2].Owner = teamRef("agent", "api-architect")
+		v := leadGraphFixture()
+		v.Nodes[0].MaxAgents = 3
+		v.Nodes[0].AgentCount = 4
+		v.Nodes[0].OverMax = true
+		v.Nodes[0].Owner = nodeRef("agent", "api-architect")
 		m := mapModel(size.w, size.h, v)
 		m.applyMap(mapMsg{view: v, at: t0})
 		m.tab = graphTab

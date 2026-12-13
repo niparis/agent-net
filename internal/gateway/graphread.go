@@ -232,7 +232,7 @@ func (s *Store) MergeRuleForSession(session string) (string, string, error) {
 }
 
 // sameNameNodes returns the typed nodes, other than the one an untyped read
-// already returns, that share the node's name: a repo and an agent or a team
+// already returns, that share the node's name: a repo and an agent
 // can. The untyped read finds only the repo node, so an agent node of the same
 // name would be hidden. It is empty before the typed graph is on.
 func (s *Store) sameNameNodes(name string, legacy protocol.Graph) ([]protocol.Node, error) {

@@ -7,8 +7,8 @@ import (
 )
 
 // An older gateway sends no Place, so the card falls back to the typed graph.
-// It names the parent the tree stores instead of guessing one from the repo or
-// team lead.
+// It names the parent the tree stores instead of guessing one from the repo
+// lead.
 func TestDerivedPlaceNamesTheTreeParent(t *testing.T) {
 	m := Model{snap: Snapshot{Agents: []protocol.AgentView{
 		{SessionID: "s_lead", AgentID: "lead", Profile: protocol.Profile{Name: "strategy lead"}},

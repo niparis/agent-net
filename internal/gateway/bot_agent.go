@@ -13,7 +13,7 @@ import (
 var errCallsEdge = reject("a calls edge comes from the bot's grants; change the grant in Connected apps")
 
 // refuseBotLead stops a bot or a merger from becoming the owner or lead of a
-// Team or Repo. A bot reads no charter by itself and cannot take orders, so it
+// Repo. A bot reads no charter by itself and cannot take orders, so it
 // cannot lead. A merger merges for its Repo's lead; it leads no one (decision
 // 0160).
 func refuseBotLead(tx *sql.Tx, agent string) error {
@@ -22,7 +22,7 @@ func refuseBotLead(tx *sql.Tx, agent string) error {
 		return err
 	}
 	if role != "" {
-		return reject("a %s can never be a Team or Repo lead", role)
+		return reject("a %s can never be a Repo lead", role)
 	}
 	return nil
 }

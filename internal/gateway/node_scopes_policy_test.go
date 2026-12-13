@@ -13,7 +13,7 @@ import (
 // policy they cached, or a removed scope would keep allowing for seconds.
 func TestScopeWriteTellsDaemonsToDropCaches(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	var n atomic.Int32
 	s.charterHook = func() { n.Add(1) }
 	if _, err := s.SetScope(scopeSet("demo", protocol.ScopeMerge, "repo:demo", ""), "owner", true); err != nil {
@@ -84,14 +84,11 @@ func TestPolicyGetCarriesScopesAndDelegatedText(t *testing.T) {
 	}
 }
 
-// A team scope reaches the repos of the team, and an agent scope the repos the
-// agent owns, so the daemon can match a folder without a graph read.
-func TestScopeReposResolveTeamAndAgentAreas(t *testing.T) {
+// An agent scope reaches the repos the agent owns, so the daemon can match a folder without a graph read.
+func TestScopeReposResolveAgentAreas(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
-	teamWrite(t, s, protocol.TeamWrite{Action: "create", ID: "alpha", Name: "Alpha"})
-	teamWrite(t, s, protocol.TeamWrite{Action: "membership", ID: "alpha", Member: &protocol.GraphRef{Kind: "repo", ID: "demo"}})
-	for _, over := range []string{"team:alpha", "agent:other"} {
+	s := typedStore(t)
+	for _, over := range []string{"repo:demo", "agent:other"} {
 		if _, err := s.SetScope(scopeSet("demo", protocol.ScopeMerge, over, ""), "owner", false); err != nil {
 			t.Fatal(err)
 		}
@@ -103,9 +100,6 @@ func TestScopeReposResolveTeamAndAgentAreas(t *testing.T) {
 	if len(scopes) != 2 {
 		t.Fatalf("scopes = %v", scopes)
 	}
-	if got := strings.Join(repos["team:alpha"], ","); got != "demo" {
-		t.Fatalf("team repos = %q", got)
-	}
 	if got := strings.Join(repos["agent:other"], ","); got != "other" {
 		t.Fatalf("agent repos = %q", got)
 	}
@@ -115,7 +109,7 @@ func TestScopeReposResolveTeamAndAgentAreas(t *testing.T) {
 // list names, and no others.
 func TestCTOLifecycleRefusalReadsTheNeverList(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	refused := delegated.LifecycleActions()
 	if len(refused) == 0 {
 		t.Fatal("the list names no lifecycle action")

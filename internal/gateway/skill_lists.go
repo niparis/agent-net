@@ -11,7 +11,7 @@ import (
 )
 
 // Skill lists on graph nodes (decision 0169, task 3). A node's own rows are
-// merged along its path: global, team, repo, agent. A remove at one level takes
+// merged along its path: global, repo, agent. A remove at one level takes
 // away a higher add; a lower add wins over a higher remove.
 
 // skillListRow is one stored name on one node.
@@ -108,43 +108,13 @@ func (s *Store) skillListRows() (map[string][]skillListRow, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) skillMemberships() (map[string]string, error) {
-	rows, err := s.db.Query(`SELECT 'agent',a.id,a.team_id FROM agents a JOIN teams t ON t.id=a.team_id AND t.active=1
-		UNION ALL SELECT 'repo',r.id,r.team_id FROM repos r JOIN teams t ON t.id=r.team_id AND t.active=1`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]string{}
-	for rows.Next() {
-		var kind, id, team string
-		if err = rows.Scan(&kind, &id, &team); err != nil {
-			return nil, err
-		}
-		out[kind+"\x00"+id] = team
-	}
-	return out, rows.Err()
-}
-
 // skillPath is the node path of one target, from global down.
-func skillNodePath(level, scope, repoCtx string, members map[string]string) []skillListRow {
+func skillNodePath(level, scope, repoCtx string) []skillListRow {
 	path := []skillListRow{{Level: "global"}}
-	var team string
-	if repoCtx != "" {
-		team = members["repo\x00"+repoCtx]
-	}
-	if team == "" && level == "agent" {
-		team = members["agent\x00"+scope]
-	}
-	if team != "" {
-		path = append(path, skillListRow{Level: "team", Scope: team})
-	}
 	if repoCtx != "" {
 		path = append(path, skillListRow{Level: "repo", Scope: repoCtx})
 	}
 	switch level {
-	case "team":
-		path = append(path, skillListRow{Level: "team", Scope: scope})
 	case "agent":
 		path = append(path, skillListRow{Level: "agent", Scope: scope})
 	}
@@ -204,12 +174,6 @@ func (s *Store) skillTarget(level, scope string) (resolved, repoCtx string, err 
 	switch level {
 	case "global":
 		return "", "", nil
-	case "team":
-		var id string
-		if err = s.db.QueryRow(`SELECT id FROM teams WHERE active=1 AND (id=? OR name=? COLLATE NOCASE) LIMIT 1`, scope, scope).Scan(&id); err != nil {
-			return "", "", reject("unknown team %q", scope)
-		}
-		return id, "", nil
 	case "repo":
 		id, e := s.skillRepoID(scope)
 		if e != nil {
@@ -224,7 +188,7 @@ func (s *Store) skillTarget(level, scope string) (resolved, repoCtx string, err 
 		repo, e := s.skillAgentRepo(id)
 		return id, repo, e
 	}
-	return "", "", reject("level must be global, team, repo or agent")
+	return "", "", reject("level must be global, repo or agent")
 }
 
 // skillRepoID resolves a repo by typed id, display name or project name.
@@ -282,10 +246,6 @@ func (s *Store) SkillListsEffective(level, scope string) ([]protocol.EffectiveSk
 	if err != nil {
 		return nil, err
 	}
-	members, err := s.skillMemberships()
-	if err != nil {
-		return nil, err
-	}
 	type target struct{ level, scope, repo string }
 	var targets []target
 	if level != "" {
@@ -296,19 +256,6 @@ func (s *Store) SkillListsEffective(level, scope string) ([]protocol.EffectiveSk
 		targets = append(targets, target{level, resolved, repo})
 	} else {
 		targets = append(targets, target{level: "global"})
-		teamRows, err := s.db.Query(`SELECT id FROM teams WHERE active=1 ORDER BY id`)
-		if err != nil {
-			return nil, err
-		}
-		for teamRows.Next() {
-			var id string
-			if err = teamRows.Scan(&id); err != nil {
-				teamRows.Close()
-				return nil, err
-			}
-			targets = append(targets, target{"team", id, ""})
-		}
-		teamRows.Close()
 		repoRows, err := s.db.Query(`SELECT id FROM repos
 			WHERE archived=0 ORDER BY id`)
 		if err != nil {
@@ -340,7 +287,7 @@ func (s *Store) SkillListsEffective(level, scope string) ([]protocol.EffectiveSk
 	}
 	out := make([]protocol.EffectiveSkills, 0, len(targets))
 	for _, t := range targets {
-		list := resolveSkillPath(skillNodePath(t.level, t.scope, t.repo, members), rows, idx)
+		list := resolveSkillPath(skillNodePath(t.level, t.scope, t.repo), rows, idx)
 		out = append(out, protocol.EffectiveSkills{Level: t.level, Scope: t.scope, Skills: list, ContextTokens: skillListContextTokens(list)})
 	}
 	return out, nil
@@ -518,7 +465,7 @@ func (s *Store) SkillListSet(req protocol.SkillSetRequest) (protocol.SkillSetRes
 	}
 	mature := false
 	if repoCtx != "" {
-		if c, e := s.EffectiveCharter(repoCtx, "", ""); e == nil {
+		if c, e := s.EffectiveCharter(repoCtx, ""); e == nil {
 			mature = c.Maturity == protocol.MaturityMature || c.Maturity == protocol.MaturityCritical
 		}
 	}
@@ -551,11 +498,7 @@ func (s *Store) SkillListSet(req protocol.SkillSetRequest) (protocol.SkillSetRes
 	if err != nil {
 		return out, err
 	}
-	members, err := s.skillMemberships()
-	if err != nil {
-		return out, err
-	}
-	path := skillNodePath(level, scope, repoCtx, members)
+	path := skillNodePath(level, scope, repoCtx)
 	rows[level+"\x00"+scope] = listRows(after)
 	beforeList := resolveSkillPath(path, withoutNode(rows, level, scope, before), idx)
 	afterList := resolveSkillPath(path, rows, idx)
@@ -721,11 +664,7 @@ func (s *Store) SkillListUndo(change string) (protocol.SkillSetResult, error) {
 	if err != nil {
 		return out, err
 	}
-	members, err := s.skillMemberships()
-	if err != nil {
-		return out, err
-	}
-	list := resolveSkillPath(skillNodePath(level, resolved, repoCtx, members), rows, idx)
+	list := resolveSkillPath(skillNodePath(level, resolved, repoCtx), rows, idx)
 	out.Level, out.Scope, out.Effective = level, scope, list
 	out.BeforeTokens, out.AfterTokens = skillListContextTokens(list), skillListContextTokens(list)
 	out.Restart = s.skillRestartOffer(level, scope)
@@ -739,8 +678,8 @@ func (s *Store) skillRestartOffer(level, scope string) protocol.SkillRestartOffe
 	query := `SELECT s.id, COALESCE(NULLIF(s.name,''), '') FROM sessions s
 		WHERE s.online=1 AND s.archived_at=0 AND s.harness NOT IN ('owner','cto','bot')`
 	args := []any{}
-	// The sessions of a node and below. A repo includes its sessions; a team
-	// includes its member repos and agents; global includes everything.
+	// The sessions of a node and below. A repo includes its sessions; global
+	// includes everything.
 	switch level {
 	case "repo":
 		query += ` AND (s.repo_project=? OR s.repo_id=?)`
@@ -748,10 +687,6 @@ func (s *Store) skillRestartOffer(level, scope string) protocol.SkillRestartOffe
 	case "agent":
 		query += ` AND s.agent_id=?`
 		args = append(args, scope)
-	case "team":
-		query += ` AND (s.repo_project IN (SELECT id FROM repos WHERE team_id=?)
-			OR s.agent_id IN (SELECT id FROM agents WHERE team_id=?))`
-		args = append(args, scope, scope)
 	}
 	query += ` ORDER BY s.id`
 	rows, err := s.db.Query(query, args...)

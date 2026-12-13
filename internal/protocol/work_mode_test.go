@@ -19,7 +19,7 @@ func TestWorkModeValues(t *testing.T) {
 }
 
 func TestWorkModeAllowedAtEveryLevel(t *testing.T) {
-	for _, level := range []string{"global", "team", "repo", "agent"} {
+	for _, level := range []string{"global", "repo", "agent"} {
 		if !CharterAttributeAtLevel(level, "work_mode") {
 			t.Fatalf("work_mode not allowed at %s", level)
 		}
@@ -39,10 +39,10 @@ func TestNodeContextPrintsWorkModeOnlyWhenNotDefault(t *testing.T) {
 		t.Fatalf("on_request printed a line:\n%s", got)
 	}
 	g.Nodes[0].Charter.WorkMode = WorkModeWorkersCode
-	sources := CharterSources{"work_mode": {{Level: "team", Scope: "forge", Value: WorkModeWorkersCode}}}
+	sources := CharterSources{"work_mode": {{Level: "repo", Scope: "forge", Value: WorkModeWorkersCode}}}
 	g.Nodes[0].Charter.Sources = &sources
 	got := NodeContext(g, "cogforge")
-	want := "Work mode: workers write all code (team forge). Design and review; start agent-net workers for code; no owner ask needed."
+	want := "Work mode: workers write all code (repo forge). Design and review; start agent-net workers for code; no owner ask needed."
 	if !strings.Contains(got, want) {
 		t.Fatalf("missing %q in:\n%s", want, got)
 	}
@@ -62,7 +62,6 @@ func TestNodeContextWorkModeAloneIsACharter(t *testing.T) {
 func TestWorkModeSourceText(t *testing.T) {
 	cases := map[string]CharterSource{
 		"global":      {Level: "global"},
-		"team forge":  {Level: "team", Scope: "forge"},
 		"repo shop":   {Level: "repo", Scope: "shop"},
 		"agent alice": {Level: "agent", Scope: "alice"},
 	}

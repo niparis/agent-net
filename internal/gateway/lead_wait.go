@@ -8,8 +8,8 @@ import (
 
 // A wait that names the session's own lead (decision 0126). A member that
 // announces "waiting: <lead> confirming X" is in an ordinary wait inside its
-// team. The owner has nothing to do with it, so it makes no owner ask. The lead
-// hears of it with the notice of decision 0111, whatever the team's asks_to.
+// Repo. The owner has nothing to do with it, so it makes no owner ask. The lead
+// hears of it with the notice of decision 0111.
 
 // waitLead is the lead a wait names.
 type waitLead struct {
@@ -57,7 +57,7 @@ func isWordRune(r rune) bool {
 // leadsOfSession lists the lead a session has: the session it sits under in
 // the Sessions tree, when that is not the CTO (decision 0205).
 func leadsOfSession(q leadDB, session string) ([]waitLead, error) {
-	t, ok, err := memberTeamIn(q, session)
+	t, ok, err := askLeadIn(q, session)
 	if err != nil || !ok {
 		return nil, err
 	}

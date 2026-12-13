@@ -74,7 +74,7 @@ func TestRegisteringASessionInANewRepoWritesNoCharterValue(t *testing.T) {
 // architect: it is a node, and its name guards a project of the same name.
 func TestAnAgentWithTheRoleArchitectIsAnArchitectNode(t *testing.T) {
 	t.Parallel()
-	s := teamStore(t)
+	s := typedStore(t)
 	if err := s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "planner", Role: "architect"}, "owner", false); err != nil {
 		t.Fatal(err)
 	}

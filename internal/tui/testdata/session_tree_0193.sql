@@ -1,28 +1,25 @@
 -- Scrubbed copy of the live gateway on 2026-11-26, for the decision 0193
 -- session tree golden test. Every ID, name, host and path is an alias.
 
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('chief-of-staff','chief-of-staff','',1795600000,1795600000,0,0,'s_a02','');
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('cto','cto','cto',1795600000,1795600000,0,0,NULL,'');
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('proj-a-agent','proj-a-agent','',1795600000,1795600000,0,0,NULL,'');
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('proj-a-lead','proj-a-lead','lead',1795600000,1795600000,0,0,'s_h01','');
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('proj-b','proj-b','',1795600000,1795600000,0,0,'s_b01','');
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('proj-b-agent','proj-b-agent','',1795600000,1795600000,0,0,NULL,'');
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('proj-c','proj-c','',1795600000,1795600000,0,0,'s_c02','');
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('proj-d','proj-d','',1795600000,1795600000,0,1,NULL,'');
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('proj-d-lead','proj-d-lead','lead',1795600000,1795600000,0,0,'s_d01','');
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('proj-d-merger','proj-d-merger','merger',1795600000,1795600000,0,0,NULL,'');
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('proj-g','proj-g','',1795600000,1795600000,0,0,NULL,'');
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('team-c-lead','team-c-lead','',1795600000,1795600000,0,0,'s_c01','');
-INSERT INTO teams (id,name,owner_agent_id,active,created_at,updated_at) VALUES ('team-a','team-a','proj-a-lead',1,1795600000,1795600000);
-INSERT INTO teams (id,name,owner_agent_id,active,created_at,updated_at) VALUES ('team-c','team-c','team-c-lead',1,1795600000,1795600000);
-INSERT INTO teams (id,name,owner_agent_id,active,created_at,updated_at) VALUES ('team-d','team-d','proj-d-lead',1,1795600000,1795600000);
-INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,team_id,merger_session) VALUES ('chief-of-staff','chief-of-staff',1795600000,1795600000,0,'chief-of-staff','','');
-INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,team_id,merger_session) VALUES ('proj-a','proj-a',1795600000,1795600000,0,'proj-a-lead','team-a','');
-INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,team_id,merger_session) VALUES ('proj-b','proj-b',1795600000,1795600000,0,'proj-b','','');
-INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,team_id,merger_session) VALUES ('proj-c','proj-c',1795600000,1795600000,0,'proj-c','team-c','');
-INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,team_id,merger_session) VALUES ('proj-d','proj-d',1795600000,1795600000,0,'proj-d-lead','team-d','s_d02');
-INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,team_id,merger_session) VALUES ('proj-g','proj-g',1795600000,1795600000,0,'proj-g','','');
-INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,team_id,merger_session) VALUES ('team-c-lead','team-c-lead',1795600000,1795600000,0,'team-c-lead','','');
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('chief-of-staff','chief-of-staff','',1795600000,1795600000,0,0,'s_a02');
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('cto','cto','cto',1795600000,1795600000,0,0,NULL);
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('proj-a-agent','proj-a-agent','',1795600000,1795600000,0,0,NULL);
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('proj-a-lead','proj-a-lead','lead',1795600000,1795600000,0,0,'s_h01');
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('proj-b','proj-b','',1795600000,1795600000,0,0,'s_b01');
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('proj-b-agent','proj-b-agent','',1795600000,1795600000,0,0,NULL);
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('proj-c','proj-c','',1795600000,1795600000,0,0,'s_c02');
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('proj-d','proj-d','',1795600000,1795600000,0,1,NULL);
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('proj-d-lead','proj-d-lead','lead',1795600000,1795600000,0,0,'s_d01');
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('proj-d-merger','proj-d-merger','merger',1795600000,1795600000,0,0,NULL);
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('proj-g','proj-g','',1795600000,1795600000,0,0,NULL);
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('team-c-lead','team-c-lead','',1795600000,1795600000,0,0,'s_c01');
+INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,merger_session) VALUES ('chief-of-staff','chief-of-staff',1795600000,1795600000,0,'chief-of-staff','');
+INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,merger_session) VALUES ('proj-a','proj-a',1795600000,1795600000,0,'proj-a-lead','');
+INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,merger_session) VALUES ('proj-b','proj-b',1795600000,1795600000,0,'proj-b','');
+INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,merger_session) VALUES ('proj-c','proj-c',1795600000,1795600000,0,'proj-c','');
+INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,merger_session) VALUES ('proj-d','proj-d',1795600000,1795600000,0,'proj-d-lead','s_d02');
+INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,merger_session) VALUES ('proj-g','proj-g',1795600000,1795600000,0,'proj-g','');
+INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,merger_session) VALUES ('team-c-lead','team-c-lead',1795600000,1795600000,0,'team-c-lead','');
 INSERT INTO nodes (id,hostname,os,token_hash,created_at,seen_at,version) VALUES ('n_01','host-01','linux','token-n_01',1795600000,1795600000,'v0.0.0');
 INSERT INTO nodes (id,hostname,os,token_hash,created_at,seen_at,version) VALUES ('n_02','host-02','linux','token-n_02',1795600000,1795600000,'v0.0.0');
 INSERT INTO sessions (id,node_id,harness,native_id,name,cwd,status,last_seen,online,repo_root,repo_project,worker,created_at,last_active,agent_id,repo_id,archived_at,replaced_by,model,mode,busy_since,started_by,pinned_at) VALUES ('s_a01','n_01','cto','native-s_a01','CTO','/work','idle',1795671515744551287,1,'','','',1793521297449677868,1795348849035440504,'cto',NULL,0,'','','',0,'agent-net',0);
@@ -52,8 +49,8 @@ INSERT OR REPLACE INTO gateway_state (key,value) VALUES ('cto_session','s_a01');
 
 -- proj-e is the shape of a project whose sessions are all offline and whose
 -- Agent has no lead pin (decision 0193 rule 5), added after the copy.
-INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session,team_id) VALUES ('proj-e','proj-e','',1795600000,1795600000,0,0,NULL,'');
-INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,team_id,merger_session) VALUES ('proj-e','proj-e',1795600000,1795600000,0,'proj-e','team-c','');
+INSERT OR REPLACE INTO agents (id,display_name,role,created_at,updated_at,tombstone,lead_level,lead_session) VALUES ('proj-e','proj-e','',1795600000,1795600000,0,0,NULL);
+INSERT INTO repos (id,display_name,created_at,updated_at,archived,lead_agent_id,merger_session) VALUES ('proj-e','proj-e',1795600000,1795600000,0,'proj-e','');
 INSERT INTO sessions (id,node_id,harness,native_id,name,cwd,status,last_seen,online,repo_root,repo_project,worker,created_at,last_active,agent_id,repo_id,archived_at,replaced_by,model,mode,busy_since,started_by,pinned_at) VALUES ('s_e01','n_02','claude','native-s_e01','proj-e','/work/proj-e','idle',1795590000000000000,0,'/work/proj-e','proj-e','',1795500000000000000,1795590000000000000,'proj-e','proj-e',0,'','claude-opus-5-5','unknown',0,'owner',0);
 INSERT INTO sessions (id,node_id,harness,native_id,name,cwd,status,last_seen,online,repo_root,repo_project,worker,created_at,last_active,agent_id,repo_id,archived_at,replaced_by,model,mode,busy_since,started_by,pinned_at) VALUES ('s_e02','n_02','claude','native-s_e02','proj-e 2','/work/proj-e','idle',1795640000000000000,0,'/work/proj-e','proj-e','',1795500000000000000,1795640000000000000,'proj-e','proj-e',0,'','claude-opus-5-5','unknown',0,'owner',0);
 INSERT INTO sessions (id,node_id,harness,native_id,name,cwd,status,last_seen,online,repo_root,repo_project,worker,created_at,last_active,agent_id,repo_id,archived_at,replaced_by,model,mode,busy_since,started_by,pinned_at) VALUES ('s_e03','n_02','claude','native-s_e03','proj-e 3','/work/proj-e','idle',1795620000000000000,0,'/work/proj-e','proj-e','',1795500000000000000,1795620000000000000,'proj-e','proj-e',0,'','claude-opus-5-5','unknown',0,'owner',0);
