@@ -635,14 +635,6 @@ Read graph get through the owner operation.
 - **Writes:** none found
 - **Gateway operations:** `graph.get`
 
-### `cto_op:graph_talk`
-
-Read graph talk through the owner operation.
-
-- **Reads:** `messages`, `events`, `sessions` (plus the common reads)
-- **Writes:** none found
-- **Gateway operations:** `query.graph_talk`
-
 ### `cto_op:graph_view`
 
 Read graph view through the owner operation.

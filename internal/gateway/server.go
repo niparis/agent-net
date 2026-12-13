@@ -1603,9 +1603,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return info, nil
 
-	case "query.graph_talk":
-		return st.GraphTalkSnapshot()
-
 	case "query.graph":
 		return g.handleGraphView(raw)
 	case "graph.read":

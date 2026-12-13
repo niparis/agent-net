@@ -126,10 +126,10 @@ One row per gateway event in the audit log: time, kind, machine, session, messag
 - **Columns:** `id`, `at`, `kind`, `node_id`, `session_id`, `message_id`, `detail`
 - **Rows on 2026-11-22:** 84960
 - **Written by:** `gateway/store.go:event`, `gateway/store_record.go:Prune`
-- **Read by:** `gateway/graph_talk.go:GraphTalkSnapshot`, `gateway/store.go:Events`, `gateway/store_record.go:QueryEvents`, `gateway/store_record.go:feedEventsBefore`
-- **Shown in:** TUI: Messages, TUI: Graph
+- **Read by:** `gateway/store.go:Events`, `gateway/store_record.go:QueryEvents`, `gateway/store_record.go:feedEventsBefore`
+- **Shown in:** TUI: Messages
 - **Kept:** 90 days, pruned hourly
-- **Note:** Events are read through query.events; the Messages tab feed and the Graph tab talk feed use them. Area kept as messages although it is a general audit log.
+- **Note:** Events are read through query.events; the Messages tab feed uses them. Area kept as messages although it is a general audit log.
 
 ### `messages` (core)
 
@@ -138,7 +138,7 @@ One row per message between sessions, the owner and bots: sender, recipient, typ
 - **Columns:** `id`, `conversation_id`, `parent_id`, `sender`, `recipient`, `type`, `body`, `hop`, `idem_key`, `created_at`, `expires_at`, `state`, `sender_cto`, `owner_approved`, `approval_note`, `reminded`, `worker_task`, `handed_off_by`, `is_order`, `urgent`, `held_for_busy`, `held_at`, `batch_id`, `batch_json`, `withdrawn_at`, `pair_gid`, `worker_lifecycle`, `blocked`, `worker_side`, `hold_kind`, `hold_until`, `files`, `progress`, `progress_until`, `owner_prompt`
 - **Rows on 2026-11-22:** 23880
 - **Written by:** `gateway/agentnet_reply.go`, `gateway/automatic_message.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go`, `gateway/caller_agent.go`, `gateway/check.go`, `gateway/chief.go`, `gateway/cto_lead.go`, `gateway/delivery_reconcile.go`, `gateway/delivery_tasks.go`, `and others`
-- **Read by:** `gateway/brief_check.go`, `gateway/busy_hold.go`, `gateway/check.go`, `gateway/cto_lead.go`, `gateway/delivery_tasks.go`, `gateway/graph_talk.go`, `gateway/held.go`, `and others`
+- **Read by:** `gateway/brief_check.go`, `gateway/busy_hold.go`, `gateway/check.go`, `gateway/cto_lead.go`, `gateway/delivery_tasks.go`, `gateway/held.go`, `and others`
 - **Shown in:** TUI, Messages, tool `agent_message_send`, tool `agent_message_reply`, tool `agent_messages_find`, tool `agent_message_get`, tool `agent_message_withdraw`
 - **Kept:** Forever by default (the gateway flag --keep-messages is 0); when set, older rows go on the hourly prune except bot mail not yet read and rows behind open reject or escalate outcomes. The owner prompt on a message is cleared after 90 days (hourly prune).
 
