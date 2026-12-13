@@ -191,6 +191,79 @@ func confWaitOffline(t *testing.T, f *confFixture, sessionID string) {
 	eventually(t, "the "+f.harness+" session is offline", func() bool { return !confOnline(t, f, sessionID) })
 }
 
+func confStartAgy(t *testing.T, f *confFixture, native string) confSession {
+	t.Helper()
+	cmd := confFakeAgy(t, f.repo)
+	confSetAgyProcesses(t, map[int]string{cmd.Process.Pid: native})
+	setAgyFolderRead(t, func(int) string {
+		if _, err := os.Stat(f.repo); err != nil {
+			return f.repo + ".away"
+		}
+		return f.repo
+	})
+	agyHookFrom(t, f.n, cmd.Process.Pid, f.repo, native, "SessionStart", "")
+	a := f.n.d.adapters["agy"].(*agyAdapter)
+	a.refresh()
+	s := confSession{native: native, cmd: cmd}
+	eventually(t, "the agy session is registered", func() bool {
+		s.id = f.n.d.SessionID("agy", native)
+		return s.id != "" && confOnline(t, f, s.id)
+	})
+	return s
+}
+
+func confFakeAgy(t *testing.T, cwd string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command("bash", "-c", `exec -a agy "$1" -c 'cat'`, "bash", fakeAgyExecutable(t))
+	cmd.Dir = cwd
+	cmd.Env = os.Environ()
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = in.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	return cmd
+}
+
+func confSetAgyProcesses(t *testing.T, conversations map[int]string) {
+	t.Helper()
+	oldProcesses := *agyProcesses.Load()
+	oldName, oldAgyArgs, oldArgs := agyProcessName, agyProcessArgs, processArgs
+	list := func() []int {
+		pids := make([]int, 0, len(conversations))
+		for pid := range conversations {
+			pids = append(pids, pid)
+		}
+		return pids
+	}
+	args := func(pid int) []string {
+		conversation := conversations[pid]
+		if conversation == "" {
+			return nil
+		}
+		return []string{"agy", "--conversation", conversation}
+	}
+	agyProcesses.Store(&list)
+	agyProcessName = func(pid int) string {
+		if conversations[pid] != "" {
+			return "agy"
+		}
+		return ""
+	}
+	agyProcessArgs, processArgs = args, args
+	t.Cleanup(func() {
+		agyProcesses.Store(&oldProcesses)
+		agyProcessName, agyProcessArgs, processArgs = oldName, oldAgyArgs, oldArgs
+	})
+}
+
 // confEndProcess ends the harness process without agent-net stopping it.
 func confEndProcess(t *testing.T, f *confFixture, s confSession) {
 	t.Helper()
@@ -422,6 +495,52 @@ func TestHarnessConformanceGone(t *testing.T) {
 			confWaitOffline(t, f, s.id)
 		})
 	}
+}
+
+// TestHarnessConformanceAgyPresence checks the agy presence rules that are
+// easy to lose when discovery misses a live process.
+func TestHarnessConformanceAgyPresence(t *testing.T) {
+	testsock.Skip(t)
+	t.Run("skipped refresh", func(t *testing.T) {
+		f := newConfFixture(t, "agy")
+		s := confStartAgy(t, f, "conv-conformance")
+		a := f.n.d.adapters["agy"].(*agyAdapter)
+		a.refresh()
+		awayFor(t, f.repo, func() {
+			a.refresh()
+			if a.has(s.native, s.cmd.Process.Pid) {
+				t.Fatal("refresh did not skip the agy process")
+			}
+		})
+		if !confOnline(t, f, s.id) {
+			t.Fatal("the live agy session went offline after a skipped refresh")
+		}
+	})
+	t.Run("daemon restart", func(t *testing.T) {
+		f := newConfFixture(t, "agy")
+		s := confStartAgy(t, f, "conv-conformance")
+		f.n.restart()
+		confWaitOnline(t, f, s.id)
+		a, ok, err := f.g.gw.Store().Agent(s.id)
+		if err != nil || !ok || a.Harness != "agy" || a.NativeID != s.native {
+			t.Fatalf("the restarted daemon did not restore %s as the same agy conversation: %+v %v", s.id, a, err)
+		}
+	})
+	t.Run("duplicate process warning", func(t *testing.T) {
+		f := newConfFixture(t, "agy")
+		s := confStartAgy(t, f, "conv-conformance")
+		firstPID := s.cmd.Process.Pid
+		a := f.n.d.adapters["agy"].(*agyAdapter)
+		a.refresh()
+		second := confFakeAgy(t, f.repo)
+		confSetAgyProcesses(t, map[int]string{firstPID: s.native, second.Process.Pid: s.native})
+		agyHookFrom(t, f.n, second.Process.Pid, f.repo, s.native, "SessionStart", "")
+		a.refresh()
+		eventually(t, "the duplicate agy process warning", func() bool {
+			view, ok, err := f.g.gw.Store().Agent(s.id)
+			return err == nil && ok && view.SessionID == s.id && strings.Contains(view.Warning, itoa(firstPID)) && strings.Contains(view.Warning, itoa(second.Process.Pid))
+		})
+	})
 }
 
 // TestHarnessConformanceSubagent checks that a subagent conversation never
