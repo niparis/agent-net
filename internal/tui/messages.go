@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -551,7 +552,9 @@ func workerNoticeLine(body string) (string, bool) {
 	}
 	for _, line := range strings.Split(body, "\n") {
 		if strings.Contains(line, " files changed") || strings.Contains(line, " file changed") {
-			return out + " · " + strings.Fields(line)[0] + " files", true
+			if n, err := strconv.Atoi(strings.Fields(line)[0]); err == nil {
+				return out + " · " + plural(n, "file"), true
+			}
 		}
 	}
 	return out, true
