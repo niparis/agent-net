@@ -96,12 +96,10 @@ type codexRoleServer struct {
 	Label string
 	// LogPrefix starts the server's log lines, such as "cto".
 	LogPrefix string
-	// Skills is the graph node the server takes its skill roots from.
-	Skills skillNode
-	Spec   func(context.Context) roleSpec
-	State  *codexRoleRuntime
-	Mu     *sync.Mutex
-	Thread codexRoleThread
+	Spec      func(context.Context) roleSpec
+	State     *codexRoleRuntime
+	Mu        *sync.Mutex
+	Thread    codexRoleThread
 	// Note reads the notifications of the server. Answer answers its
 	// requests.
 	Note   func(method string, raw json.RawMessage)
@@ -179,7 +177,6 @@ func (d *Daemon) startRoleCodex(ctx context.Context, s codexRoleServer, model st
 	if !same {
 		return nil, "", false, fmt.Errorf("%s server stopped while its thread loaded", s.Label)
 	}
-	d.setCodexSkillRoots(ctx, rpc, s.Skills)
 	return rpc, thread, fresh, nil
 }
 
@@ -191,6 +188,13 @@ func (d *Daemon) loadRoleCodexThread(ctx context.Context, s codexRoleServer, rpc
 		return "", false, err
 	}
 	spec := s.Spec(ctx)
+	// The CTO's own skill is a folder in its state folder, and the server
+	// takes roots before its thread starts. The folder is written now, as
+	// part of the start, so only a start puts it there.
+	if spec.MCPProfile == toolcatalog.RoleCTO {
+		d.prepareCTOSkillForStart("codex")
+		d.setCTOSkillRoot(ctx, rpc)
+	}
 	params := codexRoleThreadParams(spec, s.Dir, model)
 	if stored != "" {
 		params["threadId"] = stored

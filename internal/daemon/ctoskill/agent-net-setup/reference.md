@@ -84,9 +84,9 @@ Desktop notifications are one owner preference per machine: `notification_settin
 
 `harness_updates` is also an integration. Its saved field is inverted (`harness_updates_off`), so an older saved answer defaults to on.
 
-## Skills
+## Skills and shared MCP servers
 
-`skill_archive` stores skill versions (add from a machine folder or a Git URL, list, read, remove, undo, intake, promote). `skills` actions: set, effective, undo. It stores inherited skill lists on global, repo and agent nodes, and a session gets the skills of its node in its own folder when it starts. The CTO sets skills when the owner asks. `mcp_change` covers shared MCP servers; every registered server is global.
+A session gets the skills of its own machine and its repo, as a hand-started one does: the daemon keeps no skill store and assigns none. `mcp_change` covers shared MCP servers; every registered server is global.
 
 ## Notes
 

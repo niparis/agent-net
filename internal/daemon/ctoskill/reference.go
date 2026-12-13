@@ -105,8 +105,8 @@ func Reference() string {
 	w("\n")
 	w("`harness_updates` is also an integration. Its saved field is inverted (`harness_updates_off`), so an older saved answer defaults to on.\n\n")
 
-	w("## Skills\n\n")
-	w("`skill_archive` stores skill versions (add from a machine folder or a Git URL, list, read, remove, undo, intake, promote). `skills` actions: set, effective, undo. It stores inherited skill lists on global, repo and agent nodes, and a session gets the skills of its node in its own folder when it starts. The CTO sets skills when the owner asks. `mcp_change` covers shared MCP servers; every registered server is global.\n\n")
+	w("## Skills and shared MCP servers\n\n")
+	w("A session gets the skills of its own machine and its repo, as a hand-started one does: the daemon keeps no skill store and assigns none. `mcp_change` covers shared MCP servers; every registered server is global.\n\n")
 
 	w("## Notes\n\n")
 	w("Scopes: %s. Kinds an agent writes: %s. The owner rule kind is written only by the owner. Limits: %d notes per find, %d of its own note names in a session's start text, %d similar notes on a write, and a note is stale after %d days. Nothing is deleted by age. Write with `agent_note_write` and read with `agent_notes_find`.\n\n", codeList([]string{protocol.NoteScopeAgent, protocol.NoteScopeProject, protocol.NoteScopeOwner}), codeList([]string{protocol.StandingKindFeedback, protocol.StandingKindFact, protocol.StandingKindReference}), protocol.NotesFindMax, protocol.NotesIndexMax, protocol.NotesSimilarMax, protocol.NotesStaleDays)

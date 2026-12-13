@@ -13,8 +13,8 @@ requires restoring an earlier backup.
 
 When the gateway opens a data directory whose database schema is older than the
 binary's migrations, it first writes the same backup as
-`agent-net gateway backup`: a consistent database snapshot, the skill Git
-repository, the CA key and the server key. It writes the backup to
+`agent-net gateway backup`: a consistent database snapshot, the CA key and the
+server key. It writes the backup to
 `gateway-backups/pre-v<version>-<UTC time>` beside the gateway data directory,
 which is `~/.local/state/agent-net/gateway-backups/` in the default setup, and
 only then runs the migrations.
@@ -333,8 +333,9 @@ config. The daemon adds one MCP server with `-c`, `agent-net-cto`
 owner's own `agent-net` server off when the config defines one. The thread runs
 with approval `never` and the `danger-full-access` sandbox, and gets the CTO
 prompt and start text as developer instructions. Messages go in with
-`thread/queue/add`. The CTO's skills reach the server with
-`skills/extraRoots/set`. Enter opens the thread with
+`thread/queue/add`. The CTO's own skill is a folder under
+`cto/codex/skills`, given to the server with `skills/extraRoots/set`. Enter
+opens the thread with
 `codex resume <thread> --remote ws://... --remote-auth-token-env`. The server
 stops with the daemon; the thread stays on disk and resumes at the next start.
 The app server's log is `cto/codex/codex.log`.
@@ -353,15 +354,12 @@ memory is off for the CTO (`autoMemoryEnabled: false` in its launch settings):
 its memory is its gateway notes, saved with `agent_note_write` and read with
 `agent_notes_find` (owner decision 2026-11-13). Coding sessions keep both.
 
-The CTO's own skill, `agent-net-setup`, is carried in the daemon's binary. Before
-a CTO start the daemon ships it to the skill archive when its content changes,
-and adds it once to the CTO's node list (`agent` `cto`). Each harness then gets
-it from the node's skill folder, as every skill does: a Claude CTO through
-`--plugin-dir`, an OpenCode CTO through the skills root in its process config.
-Nothing is written into a harness folder. The copies that earlier builds wrote,
-`cto/claude/.claude/skills/agent-net-setup/` and `cto/.claude/skills/agent-net-setup/`
-under the daemon state directory, are deleted at the first start. A skill the
-owner takes off the CTO's list stays off (decision 0171).
+The CTO's own skill, `agent-net-setup`, is carried in the daemon's binary.
+Before each CTO start the daemon writes it into the folder that harness reads:
+`cto/claude/.claude/skills/agent-net-setup/` for a Claude CTO,
+`cto/.claude/skills/agent-net-setup/` for an OpenCode CTO, and
+`cto/codex/skills` as the extra root of a Codex CTO (decision 0171). The gateway
+stores no skill.
 
 A switch of harness starts the new CTO session fresh with its charter and
 gateway notes. The old conversation is not copied and no note is written. The
@@ -650,72 +648,6 @@ harness and model form, and ctrl+] returns focus to Sessions. The chat
 polls once per second and shows recorded CTO tool calls, including reads and
 failures, plus graph diffs; a graph change refreshes the Graph.
 
-Press `5` to open Tools. It is one list of every skill, Claude Code command,
-Claude Code agent and MCP server: one row per tool, with its name, status and
-estimated startup token cost. MCP servers are marked with a diamond. A command
-is shown as `/name` and an agent as `name (agent)`; a skill, a command and an
-agent can have the same name and are separate rows. The selected row has a detail panel with its
-description, estimated costs and source. Rows that need
-attention come first with a `!` and the reason, such as a version that differs
-between machines or two different copies on one machine. `R` rescans tool
-copies. Press `t` to see skill costs per project, sorted by cost; Enter opens
-the selected project and Esc returns. `[` and `]` do nothing here.
-
-Use `j`/`k` or up/down to select, Enter to open the selected tool's actions,
-`/` to filter, `n` to add, Esc to clear a nonempty filter, `?` for help and `q`
-to quit. Digits keep their global tab meanings.
-
-The filter combines words with `project:NAME`, `node:NAME` and `machine:NAME`.
-A graph node is its network project, across registered checkouts. With a
-project or node filter, statuses describe that scope, including tools available
-to turn on. The title shows the highest estimated cost across the project's checkout
-machines. It includes project skills and user-level skills observed on that
-machine. The project cost table names that machine; a project with no known
-machine shows `-`. Token counts are estimates. Turn on/Turn off uses the scope directly. Otherwise a picker lists
-machines and projects: space ticks, `/` filters, Enter applies the selection, and Esc
-cancels. Enter with nothing ticked explains that a target is required.
-
-The action menu offers Read it, Turn on for..., Turn off for..., Remove
-everywhere, Compare the copies / Keep this one, Test it and Import it as
-applicable. Read it shows SKILL.md or a server's non-secret configuration and
-scrolls with up/down. Stored skills can be read after their installed copies
-are removed. Remove everywhere requires confirmation. Skill copies use the
-existing guarded backup and removal path; all observed user variants are
-backed up and a canonical version stays in the store.
-A tracked repository skill uses the existing branch-and-commit removal plan.
-A tracked command or agent in a repository cannot be removed this way: the plan
-says to remove it in the repository.
-Native MCP entries keep their import and guarded native-removal requirements.
-
-Compare the copies opens one box with the two copies side by side. Each column
-is headed `a  <harness>'s copy` or `b  <harness>'s copy` and shows the date of
-its last change, how many harness setups use it, the files that differ, and,
-when the daemon can make one, a model's short summary of that copy. A line under
-the box says that the kept copy goes to every harness on that machine and that
-the other copy is backed up for 30 days. `a` and `b` keep that copy, `v` opens
-the full diff of a changed file, and Esc goes back. A chosen copy is imported
-before other named, observed user copies are backed up. The host rechecks each
-hash and refuses tracked, external or changed sources. The normal assignment
-plan then installs the chosen copy. The plan title names the machine and
-harness.
-
-`n` offers MCP server or Skill from a folder. Choose the target machine in the
-form. An MCP server takes a name, command or HTTP URL, arguments as a JSON
-array, environment variable names, and optional HTTP header sources as JSON
-objects with `name` and either `env` or `file`. Literal secret values are refused
-by the registry. A folder import takes an absolute path containing SKILL.md;
-the host packs a bounded snapshot and the gateway verifies and imports it into
-the skill store. It does not execute the skill or install it until assigned.
-The bottom key bar always names the current mode's keys.
-
-These actions use owner-only daemon methods. New MCP wrappers are
-`tools_mcp_add`, `tools_mcp_remove`, `tools_mcp_test` and `tools_mcp_list`.
-Adding and removing a shared MCP server are owner-only: use the TUI, or the CTO
-with `mcp_change`, which runs at once and leaves an audit line with undo. Agent
-sessions can still list and test servers.
-No setup files are added.
-
-
 Press `2` to open the Graph tab, the network screen. It is a list, not a picture. Each row is a node: the CTO, an agent with a lasting identity and charter, or a repo.
 The CTO is a fixed node named `CTO` with no charter; it appears once the owner has started the CTO. An edge into the CTO node carries a request rule, so you can set `ask` or `never` for a noisy sender.
 
@@ -912,12 +844,10 @@ machine reconnects first. A reconnect syncs the sessions again.
 | Daemon state | `~/.local/state/agent-net/daemon/daemon.db` | SQLite. Delivery records (for duplicates and interrupted writes), the `claude_deliveries` table (the messages delivered to Claude sessions, to match their replies, see [Claude replies](#claude-replies)), the outbox for sends made while the gateway is away, the `settings_snapshot` table (the last validated settings snapshot for offline use), the `claude_first_messages` table (a SHA-256 hash of each first message agent-net or an agent passed on a Claude command line, kept 4 hours, so it never counts as the owner's words; see [security](security.md#instruction-signals)), the `workers` table (process ID, start time, owner, worktree, task line) that lets the daemon take its workers back after a restart, the `held_starts` table (each start that waits for the owner's answer, with its brief and selection fields but never `owner_words` or the reason, removed when the answer comes), the `agy_main_sessions` table (each discovered Antigravity main session: conversation ID, agy process ID and start time, workspace folders, start ID, and its last hook and idle flag, so a daemon restart keeps the session and whether it is idle or busy; removed when that process ends, or when the conversation turns out to be a subagent or a worker's, or another conversation takes its process), the `agy_starts` table (the conversation each agent-net start of an Antigravity session shows, so the daemon can register that process again with no hook; removed when that process has ended and no saved session names the conversation), the `agy_typed` table (each message typed into an idle Antigravity pane whose turn no hook has confirmed yet: message ID, conversation ID and time, so a message the gateway sends again after a restart is not typed twice; removed when the turn's hook arrives, when the daemon types the message again, or at the next start when that conversation is gone), the `cto_proposal_carry` table (each CTO proposal that was still open when stored proposals were removed, kept only until the daemon has sent it to the chief of staff; [decision 0199](decisions/0199-remove-cto-proposals.md)). A delivery record is removed after its message expiry plus seven days (see [Housekeeping](#housekeeping)). Mode 0600, like its `-wal` and `-shm` files. |
 | Owner agy settings | `~/.local/state/agent-net/daemon/agy-settings/<start ID or conversation ID>.json` | The one-run settings file of each owner agy start and resume, passed to agy with `--settings`: the owner's own agy allow rules, agent-net's MCP rule and, with trust, the folder. Mode 0600 in a 0700 folder; a launch with the same name rewrites it. The daemon cannot see when agy has opened the file, so it does not remove it when the start or resume ends. Each new write removes the files older than 24 hours. A launch that never reached agy removes its own file at once. Nothing is written to agy's own settings. See [Antigravity](antigravity.md). |
 | Worker folders | `~/.local/state/agent-net/daemon/workers/<worker id>/` | The worker's private files: for OpenCode its private data and state folders and session file, for Pi the named pipe used as its standard input, for Codex the capability token of its app server (mode 0600). Also the output log of the harness. A worker in the OS sandbox also has `os-sandbox` (the wrapper's name), `tmp` (its own temp folder, `TMPDIR` inside the wrapper) and, for Pi, `pi-agent` (its private agent folder with a copy of the Pi credentials, made new at each start). At the end of any worker the daemon removes `tmp`, which a later run rebuilds, and the `cache` folder that a worker of an earlier release has; it keeps the rest: after a hand-back for a resume, otherwise the folder is deleted when the worker ends. An hourly sweep (first run about a minute after start) removes the same build state from workers that ended earlier, and frees the whole folder of a worker that cannot be resumed and is past its record's retention. A running worker, a worker still starting, and a folder without a `w_` name are never touched. OpenCode configuration remains shared. At each start OpenCode credentials are exported and imported through memory into the private database (mode 0600); OAuth token refresh in the copy may affect the original login. |
-| Skill sets for sessions | `~/.local/state/agent-net/daemon/skills/<set hash>/` | One folder per effective skill set a session or worker was started with (decision 0169, task 4). It holds `.claude-plugin/plugin.json` and `skills/<name>/` for each skill at its resolved version, unpacked from the archive and checked by its content hash. Claude Code takes it as `--plugin-dir`, Pi takes each skill folder as `--skill`, OpenCode reads the `skills` root from its per-process config, and a Codex worker gets it as an extra skills root. An owner Codex session on the shared app server gets no folder: that call is server-wide. The folder is reused while the set is unchanged; a changed set gets a new one; an empty set makes none. Never inside a project, a worktree or a user skill folder. Uninstall removes it with the state folder. |
 | Worker worktrees | `~/.local/state/agent-net/daemon/worktrees/<worker id>/` | The default in a git repository (not with `--isolation none`). Eligible for the worker cleanup described below as soon as the worker ends. The default branch name is `agent-net/<worker id>` in the project; `delivery.worker_branch_prefix` sets the prefix. A new worktree starts from origin's default branch: the daemon resolves it (the branch `origin/HEAD` points to, else local `main` or `master`) and runs `git fetch` for it (10 seconds at most). It starts from the fetched tip, so an owner checkout left on another branch, a detached HEAD, a diverged default branch, or a local main behind its remote, does not hold the worker back. The one exception is a checkout that is the default branch and holds every commit of origin's tip plus its own unpushed commits: the worker starts from local HEAD, so those commits reach it. With no origin, no default branch or a failed fetch, it starts from local HEAD. Each case that does not start from the tip logs why. It never changes your checkout or local branches. A requested `base` is the local branch it names, so it can be behind origin. The one exception is the default branch: naming it as `base` gives the same start as leaving `base` empty, the fetched origin tip. Before it runs `git worktree add` or writes a branch upstream, the daemon removes an empty `.git/config.lock` older than 10 seconds that git left behind and logs `worker.git stale config.lock removed`; a fresh or non-empty lock is left alone. |
 | Worker cache home | `~/.local/state/agent-net/daemon/worker-cache/` | The cache folder all workers of the machine share (`XDG_CACHE_HOME`, see [the worker environment](#workers)). Each tool makes its own folder in it. `AGENT_NET_WORKER_CACHE` sets another folder. The daemon trims it hourly by whole folders, see [cleanup](#cleanup-of-worker-folders). `agent-net uninstall` removes it (not a folder you named). |
 | Worker temp folder | `/dev/shm/agent-net-tmp` on Linux when `/dev/shm` is a tmpfs with at least 4 GiB free for a user other than root, else `/tmp/agent-net-tmp`. Claude, Codex and agy workers always get `/tmp/agent-net-tmp`, because their sandboxes may mount a fresh `/dev` (Claude's bubblewrap does when socat is installed). A worker in the OS sandbox uses `tmp` in its worker folder. | The `TMPDIR` of every worker, so build and test temp files go there and not to your own temp folder. `AGENT_NET_WORKER_TMPDIR` sets another folder. The RAM rule is checked at each worker start. Claude Code's Bash sandbox sets a `TMPDIR` of its own for shell commands. Cleaned hourly by the daemon: files and folders older than `workers.tmp_max_age` (default 6h) are removed. The system empties both places at a reboot or on its own schedule, so uninstall leaves them. |
 | Owner session worktrees | Next to the project, `<project>.worktrees/<branch>/`, for example `~/code/agent-net.worktrees/agent-net/agent-net-1/` | A New session start with Folder `new worktree`. The branch is what the Branch line says, by default `agent-net/<project>-<n>` with the lowest free number. The worktree and its branch are yours: agent-net never removes them, and worker cleanup never touches them. |
-| Repo skill removal worktrees | `~/.local/state/agent-net/daemon/repo-removals/<id>/` | Temporary worktrees used to make an owner-approved skill removal branch. Removed after the commit; the `agent-net/remove-<skill>` branch remains in the project's Git repository. |
 | Daemon socket | `$XDG_RUNTIME_DIR/agent-net/daemon.sock`, else `/tmp/agent-net-<uid>/daemon.sock` | The public path is a link to `sock/daemon.sock` in the same folder, and that `sock` folder holds only the socket (directory 0700, socket 0600). A client outside the sandbox uses the public path; the OS sandbox binds the `sock` folder, so a worker reaches the new socket after a daemon restart. While the daemon runs, it checks the socket and the link every 2 seconds. If a cleaner removes the socket file, the link or the folder, the daemon makes them again on the same path and logs `daemon socket <path> was removed; listening again`. macOS has no `XDG_RUNTIME_DIR`, so it uses the `/tmp` path. |
 | Urgent markers | `~/.local/state/agent-net/daemon/urgent/<harness>-<native id>` | An empty file for each session that has an urgent message held at the gateway (decision [0180](decisions/0180-urgent-messages-reach-a-busy-session.md)). The daemon creates it when the gateway says so and removes it when the message is taken or released at the turn end. The Claude Code urgent hook looks for it and does nothing when it is missing. The daemon removes the whole folder at start. Mode 0600 in a 0700 folder. |
 | Claude tool-decide hook record | `~/.config/agent-net/claude-tool-decide-hook.json` | Whether agent-net added the hook (and to which settings file). |
@@ -942,8 +872,8 @@ machine reconnects first. A reconnect syncs the sessions again.
 | Temporary files | `.claude.json.lock` (a folder, next to `~/.claude.json`) | Short-lived. `.claude.json.lock` is Claude Code's own lock folder, taken for the length of one edit. A lock folder untouched for 30 seconds was left by a Claude that crashed, and the daemon removes it; trusting a folder that is already trusted takes no lock. |
 | Shared MCP server records | `~/.local/state/agent-net/daemon/mcp-pids/<pid>` | One short file for each stdio server the MCP host started: the pid of the server (also its process group) and its start time. A hosted server runs in its own process group. When the daemon stops, or a server ends or is replaced, the host sends SIGTERM to the group, then SIGKILL after 2 seconds, so programs the server started (uv starts python, npx starts node) end with it. The unit has `KillMode=process`, so systemd would not end them. If the daemon died before it could, the next daemon ends the groups named in these files at start. It checks the start time first and never touches a process it did not start. Uninstall removes the folder with the state folder. |
 | Reply sockets | `<socket directory>/r/<session id>.<conversation id>.sock` and `<socket directory>/r/<session id>.sock` | One per sending session and conversation, used to catch Claude Code's native replies (see [Claude replies](#claude-replies)). The socket of a conversation is closed when its rows leave `daemon.db`. The one per sending session is for messages without a conversation. Mode 0600. |
-| Gateway data | `~/.local/state/agent-net/gateway/` | `funnel.json` records the port and loopback target managed by agent-net so uninstall can safely remove its Funnel route; it is removed when cleanup succeeds or the port is repurposed. `ca.pem`, `ca.key`, `server-key.pem`, `gateway.db` (SQLite, with `-wal` and `-shm` files; it also holds the MCP registry, the `skill_archive` (with its `in_use` mark of the version a node following latest gets), `skill_archive_blocks`, `skill_node_lists` and `skill_changes` (the undo log of both) tables, the `repos` and `agents` identity tables, the `gateway_state` key-value table (the CTO and chief of staff session ids, worker rotation, onboarding, hidden items, the network settings token, the typed Graph gate and cutover time, the one-time markers of backfills; no screen refreshes from it), the `setting_values` and append-only `setting_history` tables (the newest history revision is the settings revision, and the owner's own values are network settings under the key prefix `owner.`), and the delivery pipeline's `delivery_changes`, `delivery_revisions`, append-only `delivery_evidence` and `delivery_step_tasks` tables), `admin.json` (mode 0600: the local admin URL and token). Uninstall keeps the gateway data, even with `--purge`, apart from the Funnel route record after cleanup. **Back this folder up** with `agent-net gateway backup --out /absolute/new-directory`; it writes a consistent snapshot while the gateway is running. A backup holds the CA key, so keep it private. Without it every machine has to join again. See [security.md](security.md#what-the-gateway-logs-and-keeps). |
-| Gateway upgrade backups | `~/.local/state/agent-net/gateway-backups/pre-v<version>-<UTC time>/` | Written by the gateway before it migrates an older database, with the same parts as a manual `gateway backup`: the database snapshot, `skills.git`, `ca.pem`, `ca.key` and `server-key.pem`. Holds the CA key, so keep it private. Never deleted automatically. |
+| Gateway data | `~/.local/state/agent-net/gateway/` | `funnel.json` records the port and loopback target managed by agent-net so uninstall can safely remove its Funnel route; it is removed when cleanup succeeds or the port is repurposed. `ca.pem`, `ca.key`, `server-key.pem`, `gateway.db` (SQLite, with `-wal` and `-shm` files; it also holds the MCP registry, the `repos` and `agents` identity tables, the `gateway_state` key-value table (the CTO and chief of staff session ids, worker rotation, onboarding, hidden items, the network settings token, the typed Graph gate and cutover time, the one-time markers of backfills; no screen refreshes from it), the `setting_values` and append-only `setting_history` tables (the newest history revision is the settings revision, and the owner's own values are network settings under the key prefix `owner.`), and the delivery pipeline's `delivery_changes`, `delivery_revisions`, append-only `delivery_evidence` and `delivery_step_tasks` tables), `admin.json` (mode 0600: the local admin URL and token). Uninstall keeps the gateway data, even with `--purge`, apart from the Funnel route record after cleanup. **Back this folder up** with `agent-net gateway backup --out /absolute/new-directory`; it writes a consistent snapshot while the gateway is running. A backup holds the CA key, so keep it private. Without it every machine has to join again. See [security.md](security.md#what-the-gateway-logs-and-keeps). |
+| Gateway upgrade backups | `~/.local/state/agent-net/gateway-backups/pre-v<version>-<UTC time>/` | Written by the gateway before it migrates an older database, with the same parts as a manual `gateway backup`: the database snapshot, `ca.pem`, `ca.key` and `server-key.pem`. Holds the CA key, so keep it private. Never deleted automatically. |
 | Gateway freeze profiles | `~/.local/state/agent-net/gateway/freeze-profiles/freeze-<UTC time>.txt` | Written when any answered gateway frame or loop runs longer than 10 seconds: one `debug=2` goroutine stack dump, at most once per freeze and once per 10 minutes. Folder 0700, files 0600. Keeps the last 5 files. |
 | Gateway transfer parts | `~/.local/state/agent-net/gateway/transfers/<upload id>/` | One file per part of an upload between machines, named by its part number. Folders 0700, files 0600. At most 100 MB per upload and 1 GB staged for each sending machine. A part file is deleted when the receiving machine confirms the whole file, or 7 days after the upload began. A `gateway backup` does not copy parts that are still in flight. Uninstall keeps them with the rest of the gateway data. See [security.md](security.md#files-between-machines). |
 | Received files | `~/.local/state/agent-net/daemon/inbox/<session>/<message>/<name>` | The files that came with a message to a session of this machine (see [Files between machines](#files-between-machines)). Folders 0700, files 0600. The daemon deletes a message's folder 7 days after its last file arrived. Uninstall keeps them with the state folder; `--purge` removes them. |
@@ -1613,16 +1543,14 @@ A model provider that is not a subscription and has no usable quota reading is p
 
 The old Tools tab and its rollout are gone ([decision 0169](decisions/0169-skill-archive.md), task 5). Nothing scans a machine every few minutes any more, and nothing copies a skill into a user or project folder.
 
-- **Skill archive.** The CTO adds a skill from a folder on an online machine, from a Git URL or from a session, reads the archive and undoes a change with the `skill_archive` tool. Intake asks each online machine for its user, project, plugin and agent-net skill folders at that moment. A machine that does not list its user folders is skipped and the result says so.
-- **Skill lists.** The CTO sets the skills of the global node, a repo or an agent with the `skills` tool. A session gets its node's skills in its own folder when it starts.
-- **Undo.** Every archive and list change is one row of `skill_changes`, told apart by its `kind`. The log shows each with an undo, and undo by id works for both kinds.
+- **Skills.** A session gets the skills of its machine's home folders and its repo, as a hand-started session does. The gateway keeps no skill store, and the CTO has no tool that assigns skills.
 - **Shared MCP servers.** A server is added once and runs on one machine. Every registered server is global: each enabled one is listed to every session, and a call is checked at the gateway against the registry (the server exists and is enabled). A server added before 0169 task 5 that was scoped to some projects is global now, because the only screen that set the scope is gone. The CTO adds, removes, tests and enables servers with `mcp_change`. Agent sessions list and test them with `agent_mcp_servers_find` and `agent_mcp_test`. See [the MCP registry](mcp-registry.md).
 
 ## The project registry
 
 Without a registry, a project exists only after a session ran in it. A session in a system temporary folder does not make a seen project (see [what each machine reports](#what-each-machine-reports)), and a session with `AGENT_NET_IGNORE=1` is not registered at all. The registry lets you (or an agent, when you ask) say "this repository is a project" ahead of time. Workers (see [decision 0002](decisions/0002-workers.md)) start sessions only in known projects, and a registered project is known even if no session ever ran there.
 
-Each entry has the machine, the path of the main working tree, the identity derived from the `origin` remote, the `origin` remote without credentials, the default branch (the branch `origin/HEAD` points to, when the clone has it), who added it (`cli`, or the harness and session), when it was added and when it was last checked. The gateway keeps entries in the `projects` table of `gateway.db`. `agent-net projects` merges them with the projects found from sessions, one row per repository per machine. SOURCE says where a row comes from: `registered`, `seen` (only sessions) or `both`. Registered projects stay when their sessions are deleted by retention. Skills accept both kinds: a project does not need to be registered to be a skill destination (decision [0048](decisions/0048-skills-on-off-per-project.md)).
+Each entry has the machine, the path of the main working tree, the identity derived from the `origin` remote, the `origin` remote without credentials, the default branch (the branch `origin/HEAD` points to, when the clone has it), who added it (`cli`, or the harness and session), when it was added and when it was last checked. The gateway keeps entries in the `projects` table of `gateway.db`. `agent-net projects` merges them with the projects found from sessions, one row per repository per machine. SOURCE says where a row comes from: `registered`, `seen` (only sessions) or `both`. Registered projects stay when their sessions are deleted by retention.
 
 **Project identity and display name.** The last part of the `origin` URL, without `.git`, is the project identity. For example, `https://example.com/team/agent-net.git` gives `agent-net` even when the checkout folder has another name. With no usable origin, the main tree folder name is used. Repositories with the same last remote path part share an identity, even when their owners or hosts differ.
 
@@ -1657,7 +1585,7 @@ On upgrade, the gateway uses stored origin URLs to move old folder-based project
 
 A worker is an agent session that agent-net starts for you, with nobody watching it. See [decision 0002](decisions/0002-workers.md) for the rules and [0008](decisions/0008-operator-interface-and-worker-build.md) for how they are built.
 
-- **Project skills:** Worker worktrees receive managed project skills and any other project skills already ignored by Git. Pi workers in those worktrees start with `--approve` so they load project skills.
+- **Project skills:** Worker worktrees receive the repo's own skills, including the skill folders Git ignores. Pi workers in those worktrees start with `--approve` so they load project skills.
 - **Starting a worktree:** the result has `status: starting`, a session ID, the worktree path and branch while checkout and harness launch run in the background. The task is sent when the session is ready. A started or not-started notice follows; wait for it before messaging or stopping the session. The default background timeout is 10 minutes; set `workers.background_start_timeout` in `node.json` to change it. The gateway and the caller daemon must also support the `starting` result; upgrade them together with the worker machine.
 - **Model fields:** `agent_worker_start` has no selection fields: the picker chooses the harness, model, effort and machine. `agent_worker_start_override` is the exceptional route and takes `harness`, `provider`, `model`, `effort`, `not_family` and `machine` separately, with the owner's approval (see **The exceptional route** below). The CTO's `worker_change` start has no selection fields. `provider` and `effort` are optional. For example, use `harness: "codex", provider: "openai", model: "gpt-6.1-sol", effort: "high"`. Old `provider/model:effort` inputs still work. Explicit fields override embedded values. Codex uses its reasoning effort, Claude uses `--effort`, OpenCode uses its model variant, and Pi uses its thinking level. For agy, the requested effort must exist in the machine's `agy models` inventory; a refusal lists the valid efforts. A model with no harness is resolved to a harness on the machine that lists it, or refused with one line. Results and notices display harness, provider, model and effort in that order.
 - **Who starts one:** you (`agent-net start`), an agent (`agent_worker_start`, or `agent_worker_start_override` for a model you name), or the CTO with `worker_change`, which runs at once with the picker. A worker cannot start workers. The harness is `opencode`, `claude`, `pi` or `codex`, and `agy`. A caller can say "implement this with a Claude, Pi or Codex subagent", and then gives the owner's words to `agent_worker_start_override`.
@@ -2109,13 +2037,12 @@ search contains text, the first Esc clears it and the second leaves the field.
 
 | Place | Keys |
 |---|---|
-| Every tab | `1` to `5` switch tabs; `c` opens the CTO; `C` focuses its box; `?` opens help; `/` filters or finds where the screen has a list; Enter goes into the selected thing; arrows and `j`/`k` move; `R` refreshes or rescans; Esc goes back or clears; `q` and Ctrl+C quit. `M` and `G` do not open Graph. |
+| Every tab | `1` to `5` switch tabs; `c` opens the CTO; `C` focuses its box; `?` opens help; `/` filters or finds where the screen has a list; Enter goes into the selected thing; arrows and `j`/`k` move; `R` refreshes; Esc goes back or clears; `q` and Ctrl+C quit. `M` and `G` do not open Graph. |
 | Sessions | Left/right selects NAME, RULE or DELEGATE. Enter on NAME opens the session, Space on RULE cycles normal, ask and auto, and Enter on DELEGATE opens its form. Esc returns to NAME. `m` composes; `n` starts a session; `v` toggles active (the default) and all, which adds offline sessions; `z` collapses or expands the selected tree, and `Z` does the same for all trees; `h` hides or unhides the selected session; `H` shows the hidden sessions, and temp-folder sessions in the all view; `x` stops a worker; `d` shows details; `/` filters. |
 | Messages | Tab and Shift+Tab switch the sub-tabs: Agents, Workers and System. Up/down selects a thread; left/right selects a message (in a stored conversation they scroll it); ctrl+u and ctrl+d scroll the open conversation a page, and the mouse wheel scrolls the list or the conversation, whichever it is over; Enter opens the body; End goes to the latest message; `e` expands or collapses a worker run; `p` cycles the project filter; `/` searches; `o` names the thread's change and ask links; Esc clears the filters. The body closes with Enter or Esc. The legend under the title explains the marks. |
 | Quotas | `p` protects or unprotects; `s` shows other subscriptions; `R` refreshes. In Quality, up/down selects a model, left/right selects a bucket, and `R` reads the picker table again. Enter is unused. |
 | Graph | Up and down select a row, and `,` and `.` do the same; Enter opens the card; `/` finds a node; `d` shows or hides dormant nodes; `x` removes the selected dormant node and `X` removes every dormant node; `e` edits the charter and `E` the global charter; `n` starts a session in the selected repo; `R` refreshes. `f`, `m`, `+`, `-`, `0`, `o`, Space, left and right do nothing. |
 | Agent card | Ctrl+U and Ctrl+D scroll. `!` does nothing; the legend is in the help overlay under Graph. `[` and `]` do not scroll. |
-| Tools | Opens Skills per project. Up/down selects a project, right or Enter moves to skills, and Space or Enter previews a toggle. Esc keeps pending choices for editing; Enter reviews pending choices and confirms in the review. Left returns to projects. Esc asks before discarding pending changes. `/` filters skill names. Tab switches between the two visible views. The information box follows the selected project or skill. In All tools, Enter opens actions; `/` filters, `t` shows skill cost per project, `n` adds a tool and `R` rescans copies. `[` and `]` do nothing. In the compare box, `a` and `b` keep that copy and `v` opens the full diff. The picker ticks with Space only. |
 | Settings | Up/down selects rows; Tab or `[`/`]` jumps between sections; Space toggles and Enter opens the selected row. Connected apps also accepts `p` for internet access, `u` for the tunnel URL, `a` to add and `x` to revoke. Enter on a machine renames it; an empty name resets it. Enter on Time zone asks for `auto` or an IANA name. |
 | Help | Esc closes. `?` switches between this screen and all screens. Enter, Backspace, `N`, `T` and `R` do not act there. `G` goes to the last help line. Help is built from the binding table: the screen you are on first, then Global keys; `?` again shows Global keys, the current tab, the other tabs in tab order, then In overlays. |
 | Confirmations | Enter or `y` says yes; Esc or `n` says no. Every question footer shows all four keys. |
@@ -3735,7 +3662,7 @@ carrier never gets a reply reminder. Replying to an original message ID closes
 that request, and an unanswered request keeps its own sender and ID.
 
 Messages agent-net creates by itself use the `agent-net` sender. This includes
-asynchronous session start failures and background skill summary worker tasks. Restart notices are notifications. Real
+asynchronous session start failures. Restart notices are notifications. Real
 owner sends, replies, worker briefs and owner answers keep the owner sender.
 The reserved sender remains unavailable through public message sends.
 

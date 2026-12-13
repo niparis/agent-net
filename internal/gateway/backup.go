@@ -139,8 +139,8 @@ func copyPrivateTree(src, dest string) error {
 }
 
 // RestoreBackup checks the database before creating the destination. It never
-// replaces an existing destination. A skills.git folder in an older backup is
-// not restored: the skill archive holds its skills.
+// replaces an existing destination. Only the database and the keys are
+// restored, so an old backup's skills.git folder is left out.
 func RestoreBackup(backup, dest string) error {
 	backup, err := filepath.Abs(backup)
 	if err != nil {

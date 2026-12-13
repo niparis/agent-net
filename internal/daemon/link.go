@@ -238,12 +238,6 @@ func (l *link) readLoop(ctx context.Context, d *Daemon) {
 				defer d.wg.Done()
 				d.onProjectsLayout(ctx, l, h.ID)
 			}()
-		case protocol.FrameNodeSkillSources:
-			d.wg.Add(1)
-			go func() { defer d.wg.Done(); d.onSkillSources(ctx, l, h, raw) }()
-		case "node.skill_bundle":
-			d.wg.Add(1)
-			go func() { defer d.wg.Done(); d.onSkillBundle(ctx, l, h, raw) }()
 		case protocol.FrameCharterChanged:
 			// A charter value changed. The next turn of every session
 			// reads the charter again (policy.go, graphread.go).

@@ -182,14 +182,9 @@ func TestRoleSetupWithoutClaudeStartsOpenCodeRolesAndWorker(t *testing.T) {
 	eventually(t, "opencode inventory", func() bool { list, _ := n.d.inventory(); return len(list) > 0 })
 	roleSetupResult(t, n)
 
-	cto := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	var config struct {
-		Skills []string `json:"skills"`
-	}
-	if err := json.Unmarshal([]byte(cto.Env["OPENCODE_CONFIG_CONTENT"]), &config); err != nil || len(config.Skills) == 0 {
-		t.Fatalf("CTO config %q: %v", cto.Env["OPENCODE_CONFIG_CONTENT"], err)
-	}
-	if _, err := os.Stat(filepath.Join(config.Skills[0], ctoskill.Name, "SKILL.md")); err != nil {
+	// The CTO skill is a file in the folder its OpenCode server runs in, as
+	// a project skill; the gateway keeps no skill store.
+	if _, err := os.Stat(filepath.Join(n.cfg.StateDir, "cto", ".claude", "skills", ctoskill.Name, "SKILL.md")); err != nil {
 		t.Fatalf("CTO skill: %v", err)
 	}
 	var harness string

@@ -7,15 +7,10 @@ import (
 	"testing"
 )
 
-// A backup keeps the archive rows, and a restore opens them again.
-func TestBackupAndRestoreKeepTheArchive(t *testing.T) {
+// A backup keeps the rows, and a restore opens them again.
+func TestBackupAndRestoreKeepTheRows(t *testing.T) {
 	t.Parallel()
 	g, _ := archiveFixture(t)
-	dir := t.TempDir()
-	folder, hash := archiveSkillFolder(t, filepath.Join(dir, "demo"), "---\ndescription: Demo.\n---\nbody\n")
-	if _, err := g.skillArchivePut(skillContentOf(t, "demo", folder, hash), skillArchiveSource{Kind: "machine", Node: "n", Path: folder}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
 	backup := filepath.Join(t.TempDir(), "backup")
 	if err := g.Backup(backup); err != nil {
 		t.Fatal(err)
@@ -33,23 +28,21 @@ func TestBackupAndRestoreKeepTheArchive(t *testing.T) {
 	}
 	defer db.Close()
 	var n int
-	if err := db.db.QueryRow(`SELECT COUNT(*) FROM skill_archive WHERE name='demo' AND hash=?`, hash).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("restored archive rows: %d %v", n, err)
+	if err := db.db.QueryRow(`SELECT COUNT(*) FROM projects WHERE name='alpha'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("restored project rows: %d %v", n, err)
 	}
 }
 
 // A write that runs while the backup is taken leaves a backup that restores.
 func TestBackupConcurrentWriteIsConsistent(t *testing.T) {
 	t.Parallel()
-	g, _ := archiveFixture(t)
-	dir := t.TempDir()
-	folder, hash := archiveSkillFolder(t, filepath.Join(dir, "demo"), "---\ndescription: Demo.\n---\nbody\n")
+	g, node := archiveFixture(t)
 	backup := filepath.Join(t.TempDir(), "backup")
 	start := make(chan struct{})
 	errs := make(chan error, 2)
 	go func() {
 		<-start
-		_, e := g.skillArchivePut(skillContentOf(t, "demo", folder, hash), skillArchiveSource{Kind: "machine", Node: "n", Path: folder}, "owner", false)
+		_, e := g.store.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at) VALUES(?,?,?,0,0)`, node, "/repo/gamma", "gamma")
 		errs <- e
 	}()
 	go func() { <-start; errs <- g.Backup(backup) }()

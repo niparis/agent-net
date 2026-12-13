@@ -21,7 +21,6 @@ var protocolOutputs = map[string]reflect.Type{
 	"agent_friction_report": reflect.TypeOf(protocol.FrictionReportResult{}),
 	"agent_note_write":      reflect.TypeOf(protocol.NoteWriteResult{}),
 	"agent_notes_find":      reflect.TypeOf(protocol.NotesFindResult{}),
-	"skill_archive":         reflect.TypeOf(protocol.SkillArchiveMultiResult{}),
 }
 
 // TestOutputSchemasCoverProtocolTypes fills every field of each tool's result

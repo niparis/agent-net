@@ -515,6 +515,11 @@ func (d *Daemon) launchLocalRoleOpenCode(ctx context.Context, s openCodeRoleServ
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return openCodeRoleLaunch{}, err
 	}
+	// The CTO's own skill is a file in this folder, written as part of the
+	// start so only a start puts it there.
+	if spec.MCPProfile == toolcatalog.RoleCTO {
+		d.prepareCTOSkillForStart("opencode")
+	}
 	data, state := filepath.Join(dir, "data"), filepath.Join(dir, "state")
 	if err = copyOpenCodeAuth(ctx, bin, data, state); err != nil {
 		return openCodeRoleLaunch{}, err
@@ -532,10 +537,6 @@ func (d *Daemon) launchLocalRoleOpenCode(ctx context.Context, s openCodeRoleServ
 	if err = os.WriteFile(filepath.Join(dir, "opencode.json"), configData, 0600); err != nil {
 		return openCodeRoleLaunch{}, err
 	}
-	// The role's node takes its skills in its per-process config (decision
-	// 0169, task 4), which adds to the file above. A set that could not be
-	// built leaves the process config empty.
-	skillsConfig := d.openCodeSkillsConfig(ctx, skillNode{Agent: openCodeRoleAgentName(spec.MCPProfile, spec.Name)}, "")
 	pass := protocol.NewToken()
 	logf, err := os.OpenFile(filepath.Join(dir, "opencode.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
@@ -544,7 +545,7 @@ func (d *Daemon) launchLocalRoleOpenCode(ctx context.Context, s openCodeRoleServ
 	defer logf.Close()
 	startup, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	env := roleProcessEnv(spec.MCPProfile, map[string]string{"XDG_DATA_HOME": data, "XDG_STATE_HOME": state, "XDG_CONFIG_HOME": config, "OPENCODE_CONFIG": "", "OPENCODE_CONFIG_CONTENT": skillsConfig, "OPENCODE_CONFIG_DIR": "", "XDG_CACHE_HOME": cache, "OPENCODE_SERVER_PASSWORD": pass, "AGENT_NET_WORKER": "", "AGENT_NET_WORKER_SESSION_FILE": "", "AGENT_NET_SOCKET": ""})
+	env := roleProcessEnv(spec.MCPProfile, map[string]string{"XDG_DATA_HOME": data, "XDG_STATE_HOME": state, "XDG_CONFIG_HOME": config, "OPENCODE_CONFIG": "", "OPENCODE_CONFIG_CONTENT": "", "OPENCODE_CONFIG_DIR": "", "XDG_CACHE_HOME": cache, "OPENCODE_SERVER_PASSWORD": pass, "AGENT_NET_WORKER": "", "AGENT_NET_WORKER_SESSION_FILE": "", "AGENT_NET_SOCKET": ""})
 	l := openCodeRoleLaunch{password: pass}
 	l.kill = func() {
 		if l.cmd == nil {

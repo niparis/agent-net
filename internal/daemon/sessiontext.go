@@ -41,10 +41,10 @@ var operatorMethods = map[string]bool{
 	"apps.public.status": true, "apps.public.on": true, "apps.public.off": true, "apps.public.url": true,
 	"apps.list": true, "apps.pending": true, "apps.approve": true, "apps.refuse": true, "apps.revoke": true, protocol.OpAppsRename: true, protocol.OpAppsGrant: true, protocol.OpAppsUngrant: true,
 	"tools_mcp_add": true, "tools_mcp_remove": true, "tools_mcp_test": true, "tools_mcp_list": true,
-	protocol.OpCTOGraphWindow:   true,
-	"notification_settings":     true,
-	protocol.OpSkillArchiveUndo: true, protocol.OpSkillsUndo: true, "gateway_backup": true,
-	protocol.OpSessionStop: true, protocol.OpSessionStart: true, protocol.OpSessionStartGet: true, protocol.OpSessionResume: true,
+	protocol.OpCTOGraphWindow: true,
+	"notification_settings":   true,
+	"gateway_backup":          true,
+	protocol.OpSessionStop:    true, protocol.OpSessionStart: true, protocol.OpSessionStartGet: true, protocol.OpSessionResume: true,
 	protocol.OpChiefGet: true, protocol.OpChiefSet: true, "outcome_inbox": true, "outcome_overrule": true, "usage": true, "usage_top": true, "session_text": true, "counts": true, "session_enter": true,
 	protocol.OpConversations:        true,
 	protocol.OpConversationMessages: true,
@@ -320,22 +320,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		return lc.dispatchMCP(ctx, "cli", strings.TrimPrefix(method, "tools_"), raw)
 	case "gateway_backup":
 		res, err = d.call(withCallWait(ctx, 10*time.Minute), "gateway.backup", json.RawMessage(raw))
-	case protocol.OpSkillArchiveUndo:
-		var p struct {
-			Change string `json:"change"`
-		}
-		if json.Unmarshal(raw, &p) != nil || p.Change == "" {
-			return nil, true, errors.New("skill_archive_undo needs change")
-		}
-		res, err = d.skillArchiveOwnerUndo(ctx, p.Change)
-	case protocol.OpSkillsUndo:
-		var p struct {
-			ID string `json:"id"`
-		}
-		if json.Unmarshal(raw, &p) != nil || p.ID == "" {
-			return nil, true, errors.New("skills_undo needs id")
-		}
-		res, err = d.skillsOwnerUndo(ctx, p.ID)
 	case "apps.public.status", "apps.public.on", "apps.public.off", "apps.public.url", "apps.public.restore":
 		res, err = d.call(ctx, method, json.RawMessage(raw))
 	case "apps.list", "apps.pending", "apps.approve", "apps.refuse", "apps.revoke", protocol.OpAppsRename, protocol.OpAppsGrant, protocol.OpAppsUngrant:

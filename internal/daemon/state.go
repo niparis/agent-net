@@ -280,8 +280,6 @@ CREATE TABLE IF NOT EXISTS workers (
 		{"cto", "models", "models TEXT NOT NULL DEFAULT ''"},
 		{"cto", "active_model", "active_model TEXT NOT NULL DEFAULT ''"},
 		{"cto", "conversations_migrated", "conversations_migrated INTEGER NOT NULL DEFAULT 0"},
-		{"cto", "setup_skill_hash", "setup_skill_hash TEXT NOT NULL DEFAULT ''"},
-		{"cto", "setup_skill_listed", "setup_skill_listed INTEGER NOT NULL DEFAULT 0"},
 		{"cto", "codex_model", "codex_model TEXT NOT NULL DEFAULT ''"},
 		{"cto", "stopped_by_owner", "stopped_by_owner INTEGER NOT NULL DEFAULT 0"},
 		{"cto", "running_at_stop", "running_at_stop TEXT NOT NULL DEFAULT ''"},

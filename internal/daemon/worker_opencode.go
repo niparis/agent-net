@@ -298,8 +298,6 @@ func (d *Daemon) serveOpenCode(ctx context.Context, w *worker) (opencodeAPI, err
 	if err := copyOpenCodeAuth(ctx, bin, data, state); err != nil {
 		return nil, err
 	}
-	// The worker's own OpenCode process takes the skill folder of its node in
-	// its config (decision 0169, task 4). It adds to the owner's folders.
 	vars := map[string]string{
 		"XDG_DATA_HOME":                 data,
 		"OPENCODE_SERVER_PASSWORD":      password,
@@ -309,7 +307,7 @@ func (d *Daemon) serveOpenCode(ctx context.Context, w *worker) (opencodeAPI, err
 		"AGENT_NET_SOCKET":              d.cfg.SocketPath,
 		"XDG_STATE_HOME":                state,
 	}
-	cfg, err := openCodeWorkerConfig(d.openCodeSkillsConfig(ctx, workerSkillNode(w), os.Getenv("OPENCODE_CONFIG_CONTENT")))
+	cfg, err := openCodeWorkerConfig(os.Getenv("OPENCODE_CONFIG_CONTENT"))
 	if err != nil {
 		return nil, err
 	}

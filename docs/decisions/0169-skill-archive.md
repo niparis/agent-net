@@ -1,5 +1,11 @@
 # 0169 Skill archive
 
+> Retired on 2026-12-12: the owner approved the audit's skills cut ("Both,
+> after current work"). Migration 274 dropped the archive, its lists and its
+> change log, and the CTO's `skill_archive` and `skills` tools are gone. A
+> session gets the skills of its own machine and its repo, as a hand-started
+> one does. This file stays as the record of what was built and why.
+
 Decision, 2026-11-16. The owner approved it in person. It replaces decision
 0048 for skills. MCP servers are out of scope.
 

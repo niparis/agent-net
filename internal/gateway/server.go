@@ -863,7 +863,7 @@ func (g *Gateway) serve(ctx context.Context, nc *nodeConn) {
 			nc.answer(h)
 			continue
 		}
-		if h.Type == "owner.ui.request" || h.Type == "machine.rotate" || h.Type == "machine.remove" || h.Type == "session.sync" || h.Type == "session.upsert" || h.Type == "project.add" || h.Type == "gateway.backup" || h.Type == protocol.FrameSkillArchiveAdd || h.Type == protocol.FrameSkillArchiveBundled || h.Type == protocol.FrameSkillArchiveAddGit || h.Type == protocol.FrameSkillArchiveRemove || h.Type == protocol.FrameSkillArchiveList || h.Type == protocol.FrameSkillArchiveRead || h.Type == protocol.FrameSkillArchiveUndo || h.Type == protocol.FrameSkillArchiveIntake || h.Type == protocol.FrameSkillsSet || h.Type == protocol.FrameSkillsEffective || h.Type == protocol.FrameSkillsUndo || h.Type == protocol.FrameSkillsFolder || h.Type == protocol.FrameSkillsVersion {
+		if h.Type == "owner.ui.request" || h.Type == "machine.rotate" || h.Type == "machine.remove" || h.Type == "session.sync" || h.Type == "session.upsert" || h.Type == "project.add" || h.Type == "gateway.backup" {
 			go g.answer(ctx, nc, h, raw)
 			continue
 		}
@@ -1368,138 +1368,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, err
 		}
 		return map[string]bool{"ok": true}, nil
-
-	case protocol.FrameSkillArchiveAdd:
-		p, err := decodeOperator[protocol.SkillArchiveAdd](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.skillArchiveAdd(ctx, p, p.By)
-	case protocol.FrameSkillArchiveBundled:
-		p, err := decodeOperator[protocol.SkillArchiveBundled](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.skillArchiveBundled(p, p.By)
-	case protocol.FrameSkillArchiveAddGit:
-		p, err := decodeOperator[protocol.SkillArchiveAddGit](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.skillArchiveAddGit(ctx, p, p.By)
-	case protocol.FrameSkillArchiveRemove:
-		p, err := decodeOperator[protocol.SkillArchiveRemove](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.skillArchiveRemove(p.Name, p.Version, p.By)
-	case protocol.FrameSkillArchiveList:
-		p, err := decodeOperator[protocol.SkillArchiveList](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.skillArchiveList()
-	case protocol.FrameSkillArchiveRead:
-		p, err := decodeOperator[protocol.SkillArchiveVersion](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.skillArchiveRead(p)
-	case protocol.FrameSkillArchiveUndo:
-		p, err := decodeOperator[protocol.SkillArchiveUndo](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.skillArchiveUndo(p.Change, p.By)
-	case protocol.FrameSkillArchivePromote:
-		p, err := decodeOperator[protocol.SkillArchivePromote](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.skillArchivePromote(p.Name, p.Version, p.By)
-	case protocol.FrameSkillArchiveIntake:
-		p, err := decodeOperator[protocol.SkillArchiveIntake](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.skillArchiveIntakeMachines(ctx, p.By)
-
-	case protocol.FrameSkillsSet:
-		p, err := decodeOperator[protocol.SkillSetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.store.SkillListSet(p)
-	case protocol.FrameSkillsEffective:
-		p, err := decodeOperator[protocol.SkillEffectiveRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		nodes, err := g.store.SkillListsEffective(p.Level, p.Scope)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"nodes": nodes}, nil
-	case protocol.FrameSkillsUndo:
-		p, err := decodeOperator[protocol.SkillUndoRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.store.SkillListUndo(p.Change)
-	case protocol.FrameSkillsFolder:
-		p, err := decodeOperator[protocol.SkillFolderRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.store.SkillFolder(p)
-	case protocol.FrameSkillsVersion:
-		p, err := decodeOperator[protocol.SkillVersionRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !validChangeActor(p.By) {
-			return nil, reject("owner authority required")
-		}
-		return g.store.SkillVersion(p.Name, p.Version, p.Part)
 
 	case "node.harnesses":
 		p, err := decode[protocol.NodeHarnesses](raw)

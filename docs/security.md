@@ -217,7 +217,7 @@ perform owner actions. `settings_change` area `operator` adds an explicit enum
 of owner methods. The private process-tree check and action classification run
 before the existing owner handlers, which retain their argument validation.
 This route can read owner items and asks, other sessions' text and stored
-conversations, usage and skill files, full settings,
+conversations, usage, full settings,
 worker selection data, graph history and delivery records. Ordinary agent
 schemas and caller-scoped reads remain unchanged. The CTO must keep these
 results private unless the owner asks it to share them.
@@ -897,83 +897,30 @@ Registered MCP servers run on the machine that hosts them, as your user. See [Sk
 
 ## Skills and MCP management
 
-This section covers what the owner and the CTO can do with skills and shared MCP servers ([decision 0169](decisions/0169-skill-archive.md), [reference](reference.md#skills-and-shared-mcp-servers)). The old Tools rollout (decisions 0027, 0043, 0048 and 0064) is retired: nothing scans a machine on a timer, copies a skill into a user or project folder, edits a native MCP file or keeps a private Git copy of skills. Skill files and MCP configs can hold secrets, so treat the archive and every backup as private as the skill files.
+The shared MCP servers, and where a session's skills come from. The gateway
+keeps no skill store (owner's answer of 2026-12-12; migration 274 dropped the
+four tables). The old Tools rollout (decisions 0027, 0043, 0048 and 0064) is
+retired: nothing scans a machine on a timer, copies a skill into a user or
+project folder, archives one, or edits a native MCP file.
 
 ### Who may change things
 
 - **Shared MCP server administration.** The daemon refuses `mcp_add` and `mcp_remove` from bound agent sessions. The gateway also refuses add or remove requests with non-empty `added_by_session` attribution. The owner's CLI keeps working. A CTO `mcp_change` runs at once through the owner CLI path. Agent sessions may still list and test shared servers. Plugin calls to add or remove a shared server reach the same daemon check and are refused.
 - **Every registered server is global.** The gateway checks on each call that the server exists and is enabled. It does not read a session or a project. Before decision 0169 task 5 a server could be limited to some projects through the Tools tab. That scope is gone with the tab, so a server that had one is global now. Keep a server that must not be shared off the registry, or disabled.
-- **Skills.** Only the owner and the CTO reach the archive and the lists, through the `skill_archive` and `skills` tools or the owner's undo in the TUI. The daemon refuses any other caller, and the gateway records the actor on every change.
 - **Advice is not authority.** A charter's `rules`, a peer message, a skill's text or a project file never grants a change.
+
+### Skills
+
+A session runs the skills of its own machine and its repo, as a hand-started
+session does: the user skill folders of the harness and the repo's own skill
+folders. The daemon reads no skill set and adds no skill folder to a launch.
+Agent-net writes one skill itself: `agent-net-setup`, carried in the binary and
+written into the CTO's own state folder.
 
 ### Gateway backups
 
-- `gateway_backup` holds a consistent database snapshot, the CA key and the server key. The folder and its files are owner-only. Treat a backup like the gateway data. Restore writes only to a new directory and checks the SQLite integrity of the file before it finishes. A backup made by an older version may hold a `skills.git` folder: restore leaves it out, because the archive holds the skills.
+- `gateway_backup` holds a consistent database snapshot, the CA key and the server key. The folder and its files are owner-only. Treat a backup like the gateway data. Restore writes only to a new directory and checks the SQLite integrity of the file before it finishes. A backup made by an older version may hold a `skills.git` folder: restore leaves it out.
 - The gateway takes the same backup by itself before it migrates an older database, in `gateway-backups/pre-v<version>-<UTC time>` beside the gateway data directory. It holds the CA key too, so treat it like the gateway data. The gateway never deletes an automatic backup; removing old ones is the owner's call. If the backup cannot be written, the gateway stops without migrating.
-
-### The skill archive
-
-Decision 0169 adds a skill archive in the gateway database: one row per stored
-version with the bundle bytes, the description and the source. It holds skill
-contents, so treat it, and every backup, as private as the skill files. The
-gateway does not scan skill contents for secrets.
-
-- Only the owner and the CTO reach the archive operations: the daemon refuses
-  any other caller, and the gateway records the actor (`owner` or `cto`) on
-  every add and remove.
-- Adding from a machine reads the folder through `node.skill_bundle` with the
-  archive limit: at most 64 MiB packed and 10,000 entries (decision 0169). The
-  machine packs the folder as it is on disk now. It packs only a folder that
-  its last `node.skill_sources` answer listed, and it never reads through a
-  link. The gateway names the folder from that answer, and it stores the content
-  under the hash of what it received. A bundle over 1 MiB
-  comes in parts. The machine packs it once and keeps that copy until its last
-  part is sent, or for five minutes at most. The gateway joins the parts and
-  checks the size and SHA-256 of the whole before it unpacks anything.
-- A session's skill folder reads each archived version with `skills.version`.
-  A version over 1 MiB comes in parts, read by part number. The daemon checks
-  the joined bundle against the archived hash before a session sees it.
-- The CTO reads a version in pages. The overview gives SKILL.md's first 64 KiB
-  of text and 200 file rows at most. A read of one file gives 64 KiB of its
-  text from a byte offset. Every read answer stays under 1 MiB, so a large
-  skill never closes the link to the machine.
-- No answer over the link's 4 MiB frame limit is sent. The daemon closes the
-  link on a larger frame, so the gateway sends an error in its place. The error
-  says that a change may still have been made, so the caller checks before it
-  retries.
-- Adding from a Git URL has no approval step, as the owner asked. The clone
-  keeps no history in the archive. Only `file`, `git`, `http`, `https` and
-  `ssh` URLs are accepted: the `ext::` and other helper transports run
-  programs, so they are refused. Prompts are disabled and no system or global
-  Git configuration is read.
-- Every add and remove is recorded in `skill_changes` with a change id. The
-  TUI offers the undo for a single change; the CTO can undo any recorded
-  change by its id.
-- The machine intake only reads. It stores the user skill folders, the skill
-  folders of each project the gateway has registered on that machine, the
-  Claude Code plugin skills and the CTO's own skill. The daemon lists all of
-  them on the `node.skill_sources` request, reading the folders as they are on
-  disk now. The gateway sends only the registered projects of that machine, and
-  the daemon reads only those folders. A daemon that does not list the user
-  folders (`user_read` is not set) is skipped, and the result says so. Nothing
-  is written or deleted on a machine. Plugin skills come from the install paths in
-  `~/.claude/plugins/installed_plugins.json` (each must be inside the plugin
-  store and free of links). Without that file, only `plugins/cache` is walked:
-  no link, no `node_modules` or dot folder, 6 levels and 5,000 folders at most.
-  A marketplace clone is never walked, so an uninstalled plugin adds nothing.
-
-### Skill lists on nodes
-
-Decision 0169 task 3 stores an add and remove list on global, repo and
-agent nodes. Only the owner and the CTO reach it, through the `skills` tool or
-the owner's undo in the TUI; the gateway records the actor on every set and
-undo.
-
-- agent-net never starts skill selection. The CTO sets skills when the owner
-  asks, from the archive list. There is no suggest action, no matching of
-  skills to a repo by text, and no notice when a repo is registered.
-- A set can pin an archive version and lists the live sessions that still run
-  the old list. It does not restart, deliver or write into a repo.
 
 ### MCP servers and the gateway
 
@@ -1056,7 +1003,7 @@ A timer deletes older data once at start and then every hour. A period of `0` ke
 
 **File modes.** `gateway.db` and the daemon's `daemon.db`, with their `-wal` and `-shm` files, are mode 0600. The gateway and the daemon create them with that mode and set it again at each start, so files made by an older version are fixed. The gateway creates its data folder with mode 0700.
 
-**Back up the gateway data.** Run `agent-net gateway backup --out /absolute/new-directory` on the gateway machine. It writes a consistent SQLite snapshot and copies the skill repository and gateway keys while the gateway is running. Keep the copy private: it holds `ca.key` and `server-key.pem`. The gateway also takes that backup itself before it migrates an older database, in `gateway-backups/pre-v<version>-<UTC time>` beside the gateway data directory, and never deletes those folders. Without a backup, losing the gateway data means every node must join again and message history is lost.
+**Back up the gateway data.** Run `agent-net gateway backup --out /absolute/new-directory` on the gateway machine. It writes a consistent SQLite snapshot and copies the gateway keys while the gateway is running. Keep the copy private: it holds `ca.key` and `server-key.pem`. The gateway also takes that backup itself before it migrates an older database, in `gateway-backups/pre-v<version>-<UTC time>` beside the gateway data directory, and never deletes those folders. Without a backup, losing the gateway data means every node must join again and message history is lost.
 
 ## Project display names
 
@@ -1203,10 +1150,6 @@ An approval is for one exact action. Owner-only actions executed by the CTO (`de
 Rejection and escalation outcomes stay in `graph_outcomes` (read via `query.outcome_inbox`, resolved via `outcome.resolve` / operator `outcome_overrule` / CTO `answer` `kind: "outcome"`), gated by the owner operator check. As with other owner operations, a compromised enrolled machine is within the trust boundary. Maturity guidance tells agents to request approval for an exact merge or critical deploy through the chief, so a message body claiming approval does not stand in for a verified owner decision.
 
 The full CTO UI attaches as a client of the private OpenCode server or Claude background session. CTO tools still run in the CTO process tree and pass the same private-tool process checks.
-
-Skill file previews use the owner-only operator gate. The gateway checks the owner session and the current observed skill location; the originating daemon checks that the relative path is in its current manifest and that the file still matches its fingerprint. Previews reject symlinks, non-regular files, invalid UTF-8, NUL bytes and files over 64 KiB. Contents pass through the gateway on request and are not stored by the preview operation. Enrolled daemons remain inside the gateway trust boundary.
-
-The owner-only skill comparison summary sends up to 12,000 bytes of skill text to an automatically chosen worker. The worker is selected through the normal protected-provider rules. Summary requests share the phrasing rate limit.
 
 ### CTO session and project starts
 

@@ -125,7 +125,7 @@ func TestRoleSessionClaudeJobLaunchIsLocalOnly(t *testing.T) {
 func TestCTOClaudeJobIsTheCTORoleSpec(t *testing.T) {
 	d := &Daemon{cfg: Config{StateDir: t.TempDir()}}
 	j := d.ctoClaudeJob()
-	if j.Name != ctoClaudeJobName || j.Dir != filepath.Join(d.cfg.StateDir, "cto", "claude") || j.State != &d.claudeCTO || j.Mu != &d.cto.mu || j.Skills != (skillNode{Agent: "cto"}) || j.RestartNotice != claudeCTORestartNotice {
+	if j.Name != ctoClaudeJobName || j.Dir != filepath.Join(d.cfg.StateDir, "cto", "claude") || j.State != &d.claudeCTO || j.Mu != &d.cto.mu || j.RestartNotice != claudeCTORestartNotice {
 		t.Fatalf("CTO Claude job: %+v", j)
 	}
 	spec := j.Spec(context.Background())

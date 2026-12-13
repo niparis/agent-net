@@ -11,7 +11,7 @@ import (
 )
 
 // benchFixture is a gateway the size of the real one: 40 machines, 60 online
-// sessions, 20 projects, 300 changes and 20 skills on 5 machines. It needs no
+// sessions, 20 projects and 300 changes on 5 machines. It needs no
 // real database. Run it with:
 //
 //	go test ./internal/gateway -run XXX -bench Fixture -benchtime 50x

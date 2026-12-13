@@ -11,8 +11,9 @@ import (
 func TestMigrationRemovesOrdersAndRules(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.db")
-	// Open one migration short, as a gateway from before the release was.
-	s, err := openStoreWith(path, storeOpen{migrations: migrations[:len(migrations)-1]})
+	// Open just before the migration that removes them, as a gateway from
+	// before that release was.
+	s, err := openStoreWith(path, storeOpen{migrations: migrations[:standingOrdersRemovedMigrations]})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,3 +47,7 @@ func TestMigrationRemovesOrdersAndRules(t *testing.T) {
 		t.Fatalf("rows after the migration = %v, want only the answer and the fact", got)
 	}
 }
+
+// standingOrdersRemovedMigrations is how many migrations ran when the orders
+// and rules went (migration 273, the eleventh after the baseline's 261).
+const standingOrdersRemovedMigrations = 11
