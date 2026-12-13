@@ -750,41 +750,43 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 	if err := g.store.retireObsoleteStepTasks(); err != nil {
 		g.logLine("error", "where", "retire obsolete step tasks", "err", err)
 	}
-	settingsSnap, err := g.store.SettingsSnapshot()
+	snap, err := g.store.SettingsSnapshot()
 	stuckLimit := 12 * time.Hour
 	if err == nil {
-		stuckLimit = settingsSnap.Duration("delivery.step_stuck", settings.Where{})
+		stuckLimit = snap.Duration("delivery.step_stuck", settings.Where{})
 	}
 	reminderCutoff := g.store.stepReminderCutoff()
 
-	snap, err := loadCallerSnapshot(g.store.db)
+	leads, err := callerLeadsJSON(g.store.db)
 	if err != nil {
-		g.logLine("error", "where", "caller snapshot", "err", err)
+		g.logLine("error", "where", "caller leads", "err", err)
 		return
 	}
-	g.wakeOfflineStepOwnersWith(ctx, reminderCutoff, snap)
-	g.escalateCallerStepsWith(ctx, stuckLimit, snap)
-	if err := snap.reloadEscalations(g.store.db); err != nil {
-		g.logLine("error", "where", "caller escalations", "err", err)
-		return
-	}
-	g.syncWaitingWorkAsksWith(snap)
+	ctx = context.WithValue(ctx, callerLeadsKey{}, leads)
+	g.wakeOfflineStepOwners(ctx, reminderCutoff, leads)
+	g.escalateCallerSteps(ctx, stuckLimit)
+	g.syncWaitingWorkAsks(leads)
 	candidateCutoff := reminderCutoff
 	if candidateCutoff != 0 {
 		candidateCutoff += int64(nudgeLookahead)
 	}
-
-	rows, err := g.store.db.Query(`SELECT t.change_id,t.revision,t.step,t.for_step,t.after_merge,t.owner_node,s.id,t.urgent,t.created_at,
+	// Who a caller's step is offered to depends on the task alone, and finding
+	// it reads the live sessions. MATERIALIZED finds it once per task, not once
+	// for each online session the task is compared with.
+	rows, err := g.store.db.Query(`WITH `+callerHoldersSQL+`, offered AS MATERIALIZED (SELECT t.rowid AS task,`+callerOfferedSession+` AS session
+		FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
+		JOIN holders h ON h.task=t.rowid WHERE t.claimed_by='' AND t.owner_node=?)
+		SELECT t.change_id,t.revision,t.step,t.for_step,t.after_merge,t.owner_node,s.id,t.urgent,t.created_at,
 		EXISTS(SELECT 1 FROM messages m WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired'),
 		`+sessionNoticeSQL+` IS NOT NULL
 		FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
 		JOIN sessions s ON s.online=1 AND s.worker=''
 		WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by='' AND c.state IN ('open','merged')
-		AND ((t.owner_node='/merger' AND `+mergerSessionSQL("s")+`) OR `+sessionRepoSQL+`=t.owner_node OR
+		AND ((t.owner_node='/merger' AND `+mergerSessionSQL("s")+`) OR (t.owner_node=? AND s.id=(SELECT f.session FROM offered f WHERE f.task=t.rowid)) OR `+sessionRepoSQL+`=t.owner_node OR
 		 (t.owner_node=? AND EXISTS(SELECT 1 FROM json_each(t.delegates) a WHERE a.value=`+sessionRepoSQL+` OR a.value='agent:'||COALESCE(s.agent_id,''))))
 		AND s.harness NOT IN ('owner','bot','cto')
         AND ((t.step='verify' AND t.after_merge=1 AND ?<>0) OR NOT EXISTS (SELECT 1 FROM messages m
-        WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?)))`, delegateTaskOwner, candidateCutoff, candidateCutoff, candidateCutoff)
+        WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?)))`, leads, callerTaskOwner, callerTaskOwner, delegateTaskOwner, candidateCutoff, candidateCutoff, candidateCutoff)
 	if err != nil {
 		g.logLine("error", "where", "step task targets", "err", err)
 		return
@@ -812,13 +814,7 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 		return
 	}
 
-	callerTargets, err := g.store.callerStepTaskTargets(candidateCutoff, snap)
-	if err != nil {
-		g.logLine("error", "where", "caller step targets", "err", err)
-		return
-	}
-	targets = append(targets, callerTargets...)
-	dueSessions, err := g.store.dueNudgeSessionsWith(stuckLimit, snap)
+	dueSessions, err := g.store.dueNudgeSessions(stuckLimit, leads)
 	if err != nil {
 		g.logLine("error", "where", "nudge due sessions", "err", err)
 		return
@@ -876,7 +872,7 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 		}
 	}
 	ctx = context.WithValue(ctx, nudgeDueKey{}, dueSessions)
-	g.checkStuckStepTasksWith(ctx, stuckLimit, snap)
+	g.checkStuckStepTasks(ctx, stuckLimit)
 	reminders, err := g.store.remindPendingBefore(horizon, dueSessions)
 	if err != nil {
 		g.logLine("error", "where", "pending reminders", "err", err)
@@ -1012,15 +1008,6 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 // checkStuckStepTasks sends a notice to the caller session of any change whose
 // ready delivery step has remained unclaimed past the stuck limit.
 func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Duration) {
-	snap, err := loadCallerSnapshot(g.store.db)
-	if err != nil {
-		g.logLine("error", "where", "caller snapshot", "err", err)
-		return
-	}
-	g.checkStuckStepTasksWith(ctx, stuckLimit, snap)
-}
-
-func (g *Gateway) checkStuckStepTasksWith(ctx context.Context, stuckLimit time.Duration, snap *callerSnapshot) {
 	if stuckLimit <= 0 {
 		return
 	}
@@ -1030,16 +1017,21 @@ func (g *Gateway) checkStuckStepTasksWith(ctx context.Context, stuckLimit time.D
 	if dueSessions != nil {
 		cutoff += int64(nudgeLookahead / time.Second)
 	}
-
+	leads, err := callerLeadsJSON(g.store.db, callerLeadsFromContext(ctx)...)
+	if err != nil {
+		g.logLine("error", "where", "stuck step holders", "err", err)
+		return
+	}
 	// A merger's step with no holder goes to the top, never back to the merger.
 	top, err := topSession(g.store.db)
 	if err != nil {
 		g.logLine("error", "where", "stuck step top session", "err", err)
 		return
 	}
-	rows, err := g.store.db.Query(`SELECT t.change_id, t.revision, t.step, t.for_step, t.after_merge, t.owner_node, t.created_at, c.caller,c.project,c.title
+	rows, err := g.store.db.Query(`WITH `+callerHoldersSQL+` SELECT t.change_id, t.revision, t.step, t.for_step, t.after_merge, t.owner_node, t.created_at, COALESCE(`+callerLiveSession+`,NULLIF(h.id,''),?), h.id='', c.title
 		FROM delivery_step_tasks t
 		JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
+		JOIN holders h ON h.task=t.rowid
 		WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by='' AND (t.step<>'verify' OR t.after_merge=0 OR t.stuck_notified=0)
 		AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
 		AND c.caller <> ''
@@ -1047,39 +1039,29 @@ func (g *Gateway) checkStuckStepTasksWith(ctx context.Context, stuckLimit time.D
 		AND EXISTS (SELECT 1 FROM sessions WHERE id=c.caller)
 		AND NOT EXISTS (
 			SELECT 1 FROM messages WHERE sender='agent-net' AND idem_key='delivery:stuck:' || t.change_id || ':' || t.revision || ':' || t.step || ':' || t.for_step || ':' || t.after_merge
-		)`, cutoff)
+		)`, leads, top, cutoff)
 	if err != nil {
 		g.logLine("error", "where", "stuck step tasks query", "err", err)
 		return
 	}
 	type stuckItem struct {
-		changeID        string
-		revision        int
-		ref             protocol.StepRef
-		owner           string
-		createdAt       int64
-		to              string
-		noLead          bool
-		changeTitle     string
-		caller, project string
+		changeID    string
+		revision    int
+		ref         protocol.StepRef
+		owner       string
+		createdAt   int64
+		to          string
+		noLead      bool
+		changeTitle string
 	}
 	var items []stuckItem
 	for rows.Next() {
 		var it stuckItem
 		var after int
-		if err = rows.Scan(&it.changeID, &it.revision, &it.ref.Step, &it.ref.For, &after, &it.owner, &it.createdAt, &it.caller, &it.project, &it.changeTitle); err != nil {
+		if err := rows.Scan(&it.changeID, &it.revision, &it.ref.Step, &it.ref.For, &after, &it.owner, &it.createdAt, &it.to, &it.noLead, &it.changeTitle); err != nil {
 			break
 		}
 		it.ref.AfterMerge = after != 0
-		holder := snap.holder(it.caller, it.ref.Step)
-		it.noLead = holder.session == ""
-		it.to = snap.liveSession(holder, it.changeID, it.project)
-		if it.to == "" {
-			it.to = holder.session
-		}
-		if it.to == "" {
-			it.to = top
-		}
 		items = append(items, it)
 	}
 	if err == nil {
@@ -1165,120 +1147,58 @@ func (g *Gateway) checkStuckStepTasksWith(ctx context.Context, stuckLimit time.D
 // to resume. Project and delegate owners can have many old sessions, so their
 // tasks wait for an online session. No notice is created until discovery brings
 // a session online, preserving batching across its accumulated ready tasks.
-func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int64) {
-	snap, err := loadCallerSnapshot(g.store.db)
+func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int64, snapshot ...string) {
+	leads, err := callerLeadsJSON(g.store.db, snapshot...)
 	if err != nil {
-		g.logLine("error", "where", "caller snapshot", "err", err)
+		g.logLine("error", "where", "offline step holders", "err", err)
 		return
 	}
-	g.wakeOfflineStepOwnersWith(ctx, reminderCutoff, snap)
-}
-
-func (g *Gateway) wakeOfflineStepOwnersWith(ctx context.Context, reminderCutoff int64, snap *callerSnapshot) {
-	rows, err := g.store.db.Query(`SELECT t.change_id,t.owner_node,t.created_at,t.urgent,t.step,c.caller,c.project,t.notices
-		FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-		WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by='' AND t.owner_node IN (?,?)
-		AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))`, mergerTaskOwner, callerTaskOwner)
+	// Each task names the one session to wake, so it is read by id. Joining on
+	// online=0 paired every task with every offline session ever stored.
+	rows, err := g.store.db.Query(`WITH `+callerHoldersSQL+` SELECT DISTINCT s.id,
+  `+sessionNoticeSQL+` IS NOT NULL,t.change_id,t.owner_node,t.created_at,t.urgent
+  FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
+  JOIN holders h ON h.task=t.rowid CROSS JOIN sessions s ON s.id=CASE t.owner_node WHEN ? THEN (SELECT pm.merger_session FROM repos pm WHERE pm.id=c.project)
+   ELSE h.id END
+  WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by=''
+  AND s.online=0 AND s.harness IN ('claude','codex','opencode','agy') AND s.worker=''
+  AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
+  AND (t.owner_node=? OR (t.owner_node=? AND NOT `+callerHolderLive+`))
+  AND NOT EXISTS (SELECT 1 FROM messages m
+   WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?))`, leads, mergerTaskOwner, mergerTaskOwner, callerTaskOwner, reminderCutoff, reminderCutoff)
 	if err != nil {
 		g.logLine("error", "where", "offline step owners", "err", err)
 		return
 	}
 	type wakeTarget struct {
-		id                    string
-		reminder              bool
-		change, owner, notice string
-		created               int64
-		urgent                int
-	}
-	var candidates []wakeTarget
-	var sessionIDs, noticeIDs []string
-	for rows.Next() {
-		var t wakeTarget
-		var step, caller, project, notices string
-		if err = rows.Scan(&t.change, &t.owner, &t.created, &t.urgent, &step, &caller, &project, &notices); err != nil {
-			break
-		}
-		if t.owner == mergerTaskOwner {
-			t.id = snap.repos[project].merger
-		} else {
-			h := snap.holder(caller, step)
-			if snap.ownerLive(h, t.change, project) {
-				continue
-			}
-			t.id = h.session
-		}
-		if t.id == "" {
-			continue
-		}
-		var links map[string]string
-		if err = json.Unmarshal([]byte(notices), &links); err != nil {
-			break
-		}
-		t.notice, t.reminder = links[t.id]
-		sessionIDs = append(sessionIDs, t.id)
-		if t.notice != "" {
-			noticeIDs = append(noticeIDs, t.notice)
-		}
-		candidates = append(candidates, t)
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
-	if err != nil {
-		g.logLine("error", "where", "offline step owners", "err", err)
-		return
-	}
-	if len(sessionIDs) == 0 {
-		return
-	}
-	args := make([]any, len(sessionIDs))
-	for i, id := range sessionIDs {
-		args[i] = id
-	}
-	marks := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
-	rows, err = g.store.db.Query(`SELECT id FROM sessions WHERE online=0 AND harness IN ('claude','codex','opencode','agy') AND worker='' AND id IN (`+marks+`)`, args...)
-	if err != nil {
-		g.logLine("error", "where", "offline step owners", "err", err)
-		return
-	}
-	offline := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			break
-		}
-		offline[id] = true
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
-	if err != nil {
-		g.logLine("error", "where", "offline step owners", "err", err)
-		return
-	}
-	messages, err := loadNoticeMessages(g.store.db, noticeIDs)
-	if err != nil {
-		g.logLine("error", "where", "offline step notices", "err", err)
-		return
+		id       string
+		reminder bool
 	}
 	held := g.store.callerOnlyHold(reminderCutoff)
 	var ids []wakeTarget
-	for _, t := range candidates {
-		if !offline[t.id] {
+	for rows.Next() {
+		var target wakeTarget
+		var change, owner string
+		var created int64
+		var urgent int
+		if err = rows.Scan(&target.id, &target.reminder, &change, &owner, &created, &urgent); err != nil {
+			break
+		}
+		// A caller that does its own steps is not woken for a step that has
+		// not waited yet. An urgent task (handed back by a stopped merger) is not held.
+		if urgent == 0 && held.holds(change, owner, created, target.id) {
 			continue
 		}
-		m, ok := messages[t.notice]
-		if ok && m.state != "expired" && (reminderCutoff == 0 || m.createdAt >= reminderCutoff) {
-			continue
-		}
-		if t.urgent == 0 && held.holds(t.change, t.owner, t.created, t.id) {
-			continue
-		}
-		ids = append(ids, t)
+		ids = append(ids, target)
 	}
-
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		g.logLine("error", "where", "offline step owners", "err", err)
+		return
+	}
 	seen := map[string]bool{}
 	for _, target := range ids {
 		if seen[target.id] {
@@ -2475,96 +2395,4 @@ func (h *callerOnlyHolds) holds(change, owner string, createdAt int64, session s
 		h.shared[project] = shared
 	}
 	return !shared
-}
-
-type noticeMessage struct {
-	state     string
-	createdAt int64
-}
-
-func loadNoticeMessages(q deliveryQuerier, ids []string) (map[string]noticeMessage, error) {
-	out := map[string]noticeMessage{}
-	if len(ids) == 0 {
-		return out, nil
-	}
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-	marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	rows, err := q.Query(`SELECT id,state,created_at FROM messages WHERE id IN (`+marks+`)`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var m noticeMessage
-		if err := rows.Scan(&id, &m.state, &m.createdAt); err != nil {
-			return nil, err
-		}
-		out[id] = m
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) callerStepTaskTargets(cutoff int64, snap *callerSnapshot) ([]nodeTaskTarget, error) {
-	rows, err := s.db.Query(`SELECT t.change_id,t.revision,t.step,t.for_step,t.after_merge,t.owner_node,t.urgent,t.created_at,c.caller,c.project,t.notices
-		FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-		WHERE `+s.stepNotWaitingAt()+` AND t.claimed_by='' AND c.state IN ('open','merged') AND t.owner_node=?`, callerTaskOwner)
-	if err != nil {
-		return nil, err
-	}
-	type candidate struct {
-		target nodeTaskTarget
-		notice string
-	}
-	var candidates []candidate
-	var ids []string
-	for rows.Next() {
-		var c candidate
-		var caller, project, notices string
-		var after, urgent int
-		if err := rows.Scan(&c.target.id, &c.target.revision, &c.target.ref.Step, &c.target.ref.For, &after, &c.target.owner, &urgent, &c.target.createdAt, &caller, &project, &notices); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		c.target.ref.AfterMerge = after != 0
-		c.target.urgent = urgent != 0
-		c.target.session = snap.offeredSession(snap.holder(caller, c.target.ref.Step), c.target.id, project)
-		if c.target.session == "" {
-			continue
-		}
-		var links map[string]string
-		if err := json.Unmarshal([]byte(notices), &links); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		c.notice, c.target.wasNotified = links[c.target.session]
-		if c.notice != "" {
-			ids = append(ids, c.notice)
-		}
-		candidates = append(candidates, c)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	messages, err := loadNoticeMessages(s.db, ids)
-	if err != nil {
-		return nil, err
-	}
-	var out []nodeTaskTarget
-	for _, c := range candidates {
-		m, ok := messages[c.notice]
-		c.target.isReminder = ok && m.state != "expired"
-		if !(c.target.ref.Step == protocol.StepVerify && c.target.ref.AfterMerge && cutoff != 0) && c.target.isReminder && (cutoff == 0 || m.createdAt >= cutoff) {
-			continue
-		}
-		out = append(out, c.target)
-	}
-	return out, nil
 }

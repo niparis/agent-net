@@ -259,7 +259,7 @@ func TestOfflineStepWakeDoesNotLoadAgentPlacement(t *testing.T) {
 	if _, err := r.s.db.Exec(`UPDATE delivery_step_tasks SET urgent=1 WHERE change_id=?`, id); err != nil {
 		t.Fatal(err)
 	}
-	snap, err := loadCallerSnapshot(r.s.db)
+	snap, err := callerLeadsJSON(r.s.db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestOfflineStepWakeDoesNotLoadAgentPlacement(t *testing.T) {
 			reads++
 		}
 	})
-	r.g.wakeOfflineStepOwnersWith(context.Background(), 0, snap)
+	r.g.wakeOfflineStepOwners(context.Background(), 0, snap)
 	r.s.connector.SetObserver(nil)
 	if agents != 1 || reads != 0 {
 		t.Fatalf("offline step wake loaded %d agents and placement %d times", agents, reads)
@@ -542,4 +542,18 @@ func TestUncountedPassQueuesNoNewTask(t *testing.T) {
 	if err := r.s.db.QueryRow(`SELECT count(*) FROM delivery_step_tasks WHERE change_id=? AND step='review'`, id).Scan(&tasks); err != nil || tasks != 0 {
 		t.Fatalf("an uncounted pass left %d review tasks, %v", tasks, err)
 	}
+}
+
+// BenchmarkCallerDispatch reports the statements in one steady dispatch pass.
+func BenchmarkCallerDispatch(b *testing.B) {
+	g := newGeneratedGateway(b, 60, 4000, liveOpenChanges, liveDoneChanges)
+	gw := newGeneratedGatewayLink(b, g)
+	gw.dispatchStepTasks(context.Background())
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		gw.dispatchStepTasks(context.Background())
+	}
+	b.StopTimer()
+	count := statements(g.s, func() { gw.dispatchStepTasks(context.Background()) })
+	b.ReportMetric(float64(count), "statements/pass")
 }
