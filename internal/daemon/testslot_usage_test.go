@@ -19,7 +19,7 @@ func TestTestSlotUsageNamesHolderAndQueue(t *testing.T) {
 	holder := &localConn{d: d, peerPID: 101}
 	waiting := &localConn{d: d, peerPID: 202}
 	d.testSlot = &testSlotState{conn: holder, parallel: 8}
-	d.testWait = []*localConn{waiting}
+	d.testWait = []*testSlotWaiter{{conn: waiting}}
 
 	got := d.testSlotUsage()
 	if got == nil || !got.Held || got.HeldBy != "s_holder" || got.HeldByName != "scout" || got.Parallel != 8 {

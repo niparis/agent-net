@@ -546,15 +546,24 @@ func (s *state) saveOwnerStopped(harness, native string, at int64) error {
 	return err
 }
 
-// ownerStoppedAt is when the owner stopped the session, or false for a session
-// the owner did not stop (or used again since).
-func (s *state) ownerStoppedAt(harness, native string) (int64, bool, error) {
-	var at int64
-	err := s.db.QueryRow(`SELECT at_ms FROM session_owner_stopped WHERE harness=? AND native_id=?`, harness, native).Scan(&at)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, nil
+// ownerStops is every stop of the owner that nothing lifted yet, by session
+// key, in Unix milliseconds.
+func (s *state) ownerStops() (map[string]int64, error) {
+	rows, err := s.db.Query(`SELECT harness, native_id, at_ms FROM session_owner_stopped`)
+	if err != nil {
+		return nil, err
 	}
-	return at, err == nil, err
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var harness, native string
+		var at int64
+		if err := rows.Scan(&harness, &native, &at); err != nil {
+			return nil, err
+		}
+		out[key(harness, native)] = at
+	}
+	return out, rows.Err()
 }
 
 func (s *state) clearOwnerStopped(harness, native string) error {

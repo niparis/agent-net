@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sync"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -29,9 +30,12 @@ const (
 
 // testSlotState is the suite that holds the machine's slot.
 type testSlotState struct {
-	conn      *localConn
-	startedAt time.Time
-	parallel  int
+	conn *localConn
+	// The session and folder that asked, kept from the request: the process
+	// tree that maps the connection to them is gone once the harness stops.
+	sessionID, name, cwd string
+	startedAt            time.Time
+	parallel             int
 	// cost is what worker admission counts while the suite runs.
 	cost WorkerCost
 }
@@ -52,22 +56,62 @@ func (d *Daemon) runningTestSlot() *testSlotState {
 // the parallel count, and the sessions queued behind it. A free slot reports
 // the count its next suite would get.
 func (d *Daemon) testSlotUsage() *protocol.TestSlotUsage {
+	d.recordTestRunOwners()
 	d.tmu.Lock()
-	holder := d.testSlot
-	waiters := append([]*localConn(nil), d.testWait...)
+	var holder *testSlotState
+	if d.testSlot != nil {
+		copy := *d.testSlot
+		holder = &copy
+	}
+	var waiters []testSlotWaiter
+	for _, w := range d.testWait {
+		waiters = append(waiters, *w)
+	}
 	d.tmu.Unlock()
 
 	u := &protocol.TestSlotUsage{Held: holder != nil}
 	u.Parallel = d.testParallelNow(0)
 	if holder != nil {
 		u.Parallel = holder.parallel
-		u.HeldBy, u.HeldByName = d.connSession(holder.conn)
+		u.HeldBy, u.HeldByName = holder.sessionID, holder.name
 	}
-	for _, lc := range waiters {
-		id, name := d.connSession(lc)
-		u.Queued = append(u.Queued, protocol.TestSlotWaiter{SessionID: id, Name: name})
+	for _, w := range waiters {
+		u.Queued = append(u.Queued, protocol.TestSlotWaiter{SessionID: w.sessionID, Name: w.name})
 	}
 	return u
+}
+
+// recordTestRunOwners names the runs that asked before their session had a
+// gateway ID. Call it while the harnesses live: the process tree is what shows
+// whose each run is.
+func (d *Daemon) recordTestRunOwners() {
+	var unnamed []testSlotWaiter
+	d.tmu.Lock()
+	if s := d.testSlot; s != nil && s.sessionID == "" {
+		unnamed = append(unnamed, testSlotWaiter{conn: s.conn, cwd: s.cwd})
+	}
+	for _, w := range d.testWait {
+		if w.sessionID == "" {
+			unnamed = append(unnamed, *w)
+		}
+	}
+	d.tmu.Unlock()
+	for _, u := range unnamed {
+		id, name := d.connSession(u.conn, u.cwd)
+		if id == "" {
+			continue
+		}
+		d.tmu.Lock()
+		if s := d.testSlot; s != nil && s.conn == u.conn {
+			s.sessionID, s.name = id, name
+		}
+		for _, w := range d.testWait {
+			if w.conn == u.conn {
+				w.sessionID, w.name = id, name
+			}
+		}
+		d.tmu.Unlock()
+	}
 }
 
 // testParallelNow is the parallel count a suite gets on this machine now.
@@ -79,9 +123,10 @@ func (d *Daemon) testParallelNow(ownCores float64) int {
 }
 
 // connSession names the session that owns a local connection's process tree.
-// A test-run from a session that this daemon cannot map yet gives two empty
-// strings.
-func (d *Daemon) connSession(lc *localConn) (id, name string) {
+// cwd is the folder the caller works in. It picks between the sessions of one
+// shared server (OpenCode, Codex), which have one PID. A test-run that maps to
+// no session, or to no single one, gives two empty strings.
+func (d *Daemon) connSession(lc *localConn, cwd string) (id, name string) {
 	if lc == nil {
 		return "", ""
 	}
@@ -92,32 +137,37 @@ func (d *Daemon) connSession(lc *localConn) (id, name string) {
 	if root <= 1 {
 		return "", ""
 	}
+	type owner struct{ id, name, cwd string }
+	var found []owner
 	d.mu.Lock()
 	for _, ls := range d.sessions {
-		if ls.info.PID != root {
-			continue
+		if ls.info.PID == root {
+			found = append(found, owner{ls.sessionID, firstNonEmpty(ls.info.Name, ls.info.Harness), ls.info.Cwd})
 		}
-		id, name = ls.sessionID, ls.info.Name
-		if name == "" {
-			name = ls.info.Harness
-		}
-		d.mu.Unlock()
-		return id, name
 	}
 	d.mu.Unlock()
-	d.wmu.Lock()
-	defer d.wmu.Unlock()
-	for _, w := range d.workers {
-		if w.pid != root {
-			continue
+	if len(found) == 0 {
+		d.wmu.Lock()
+		for _, w := range d.workers {
+			if w.pid == root {
+				found = append(found, owner{w.sessionID, firstNonEmpty(w.id, w.harness), w.path})
+			}
 		}
-		id, name = w.sessionID, w.id
-		if name == "" {
-			name = w.harness
-		}
-		return id, name
+		d.wmu.Unlock()
 	}
-	return "", ""
+	if len(found) > 1 {
+		var inside []owner
+		for _, o := range found {
+			if cwd != "" && o.cwd != "" && within(cwd, o.cwd) {
+				inside = append(inside, o)
+			}
+		}
+		found = inside
+	}
+	if len(found) != 1 {
+		return "", ""
+	}
+	return found[0].id, found[0].name
 }
 
 // testAdmissionCost is the expected cost of one suite at admission: one core
@@ -245,15 +295,25 @@ func (d *Daemon) acquireTestSlotWith(lc *localConn, cwd string, noStartGap bool)
 	}
 	timeout := d.testTimeout(repo)
 	seconds := int64(timeout / time.Second)
+	// A connection that ended frees nothing later, so it gets nothing now.
+	gone := protocol.TestSlotResult{TimeoutSeconds: seconds, Hostname: host, Reason: "the connection closed"}
+	// The owner is read before tmu: it walks the process tree.
+	me := testSlotWaiter{conn: lc}
+	me.sessionID, me.name = d.connSession(lc, cwd)
+	me.cwd = cwd
 
 	d.tmu.Lock()
+	if lc.isClosed() {
+		d.tmu.Unlock()
+		return gone
+	}
 	if d.testSlot != nil && d.testSlot.conn == lc {
 		parallel := d.testSlot.parallel
 		d.tmu.Unlock()
 		return protocol.TestSlotResult{Admitted: true, Parallel: parallel, TimeoutSeconds: seconds, Hostname: host}
 	}
-	pos := d.testQueuePositionLocked(lc)
-	head := d.testWait[0] == lc
+	pos := d.testQueuePositionLocked(me)
+	head := d.testWait[0].conn == lc
 	running := d.testSlot != nil
 	d.tmu.Unlock()
 	if !head || running {
@@ -281,14 +341,19 @@ func (d *Daemon) acquireTestSlotWith(lc *localConn, cwd string, noStartGap bool)
 	cost.Cores = float64(parallel)
 
 	d.tmu.Lock()
+	if lc.isClosed() {
+		d.tmu.Unlock()
+		return gone
+	}
 	if d.testSlot != nil {
-		pos = d.testQueuePositionLocked(lc)
+		pos = d.testQueuePositionLocked(me)
 		running = true
 		d.tmu.Unlock()
 		return protocol.TestSlotResult{Position: pos, TimeoutSeconds: seconds, Hostname: host,
 			Reason: testQueueReason(host, running, pos)}
 	}
-	d.testSlot = &testSlotState{conn: lc, startedAt: time.Now(), parallel: parallel, cost: cost}
+	d.testSlot = &testSlotState{conn: lc, sessionID: me.sessionID, name: me.name, cwd: me.cwd,
+		startedAt: time.Now(), parallel: parallel, cost: cost}
 	d.removeTestWaiterLocked(lc)
 	d.tmu.Unlock()
 
@@ -323,21 +388,24 @@ func (d *Daemon) releaseTestSlot(lc *localConn) {
 
 // testQueuePositionLocked returns the caller's place in the test queue, 1
 // first, and remembers it. The caller holds tmu.
-func (d *Daemon) testQueuePositionLocked(lc *localConn) int {
-	for i, c := range d.testWait {
-		if c == lc {
+func (d *Daemon) testQueuePositionLocked(me testSlotWaiter) int {
+	for i, w := range d.testWait {
+		if w.conn == me.conn {
+			if me.sessionID != "" {
+				*w = me
+			}
 			return i + 1
 		}
 	}
-	d.testWait = append(d.testWait, lc)
+	d.testWait = append(d.testWait, &me)
 	return len(d.testWait)
 }
 
 // removeTestWaiterLocked drops a connection from the test queue. The caller
 // holds tmu.
 func (d *Daemon) removeTestWaiterLocked(lc *localConn) {
-	for i, c := range d.testWait {
-		if c == lc {
+	for i, w := range d.testWait {
+		if w.conn == lc {
 			d.testWait = append(d.testWait[:i], d.testWait[i+1:]...)
 			return
 		}
@@ -351,37 +419,50 @@ const testRunStopGrace = 5 * time.Second
 // endTestRunsOf stops every test-run that session id started, whether it
 // holds the machine's test slot or waits for it. test-run turns the signal
 // into the kill of its suite's process group and frees the slot when it
-// exits. A session that is not here, or that started none, changes nothing.
+// exits. It goes by the session recorded at the request, so it also works
+// after the session's harness is gone.
 func (d *Daemon) endTestRunsOf(ctx context.Context, id string) {
-	ls := d.sessionByID(id)
-	if ls == nil {
+	if id == "" {
 		return
 	}
-	root := d.infoOf(ls).PID
-	if root <= 1 {
-		return
-	}
+	var conns []*localConn
 	d.tmu.Lock()
-	conns := append([]*localConn(nil), d.testWait...)
-	if d.testSlot != nil {
+	for _, w := range d.testWait {
+		if w.sessionID == id {
+			conns = append(conns, w.conn)
+		}
+	}
+	if d.testSlot != nil && d.testSlot.sessionID == id {
 		conns = append(conns, d.testSlot.conn)
 	}
 	d.tmu.Unlock()
+	type run struct {
+		pid   int
+		token string
+	}
+	runs := map[run]bool{}
 	for _, lc := range conns {
 		lc.mu.Lock()
 		pid := lc.peerPID
 		lc.mu.Unlock()
-		if pid <= 1 || d.callerSession(pid) != root {
+		if pid <= 1 {
 			continue
 		}
-		token, live := procToken(pid)
-		if !live {
-			continue
-		}
-		if err := stopSessionProcess(ctx, pid, token, testRunStopGrace); err != nil {
-			d.Logf("session.stop: could not end the test-run of session %s: %v", id, err)
+		if token, live := procToken(pid); live {
+			runs[run{pid, token}] = true
 		}
 	}
+	var wg sync.WaitGroup
+	for r := range runs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := stopProcess(ctx, r.pid, r.token, testRunStopGrace, true); err != nil {
+				d.Logf("session.stop: could not end the test-run of session %s: %v", id, err)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // pendingWorkerCores is the CPU cost of the workers that started in the last

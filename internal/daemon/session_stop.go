@@ -65,14 +65,14 @@ func (d *Daemon) sessionStopLocal(ctx context.Context, id string) (protocol.Sess
 		// daemon, not the gateway, starts it for a message.
 		return d.stopCTOSession(ctx)
 	}
-	// A suite the session started runs in a process group of its own, so the
-	// stop of the harness would leave it running. End it first, while the
-	// process tree still shows whose it is.
-	d.endTestRunsOf(ctx, id)
+	d.recordTestRunOwners()
 	res, err := d.stopLocalHarness(ctx, id)
 	if err != nil {
 		return res, err
 	}
+	// A suite the session started runs in a process group of its own, so the
+	// stop of the harness leaves it running. A refused stop ends nothing.
+	d.endTestRunsOf(ctx, id)
 	// The stop holds daemon locks, so the gateway is told after it returns.
 	// An older gateway does not know the frame: the stop itself still stands.
 	if _, merr := d.call(ctx, protocol.FrameSessionStopped, protocol.SessionRemove{SessionID: id}); merr != nil {
@@ -267,15 +267,29 @@ func (d *Daemon) markOwnerStop(ls *localSession, stopped bool) {
 // from the last turn before it.
 func (d *Daemon) recordOpenCodeStop(ls *localSession) {
 	d.markOwnerStop(ls, true)
+	at := time.Now().UnixMilli()
+	d.mu.Lock()
+	harness, native := ls.info.Harness, ls.info.NativeID
+	if d.ownerStopped == nil {
+		d.ownerStopped = map[string]int64{}
+	}
+	d.ownerStopped[key(harness, native)] = at
+	d.mu.Unlock()
 	if d.st == nil {
 		return
 	}
-	d.mu.Lock()
-	harness, native := ls.info.Harness, ls.info.NativeID
-	d.mu.Unlock()
-	if err := d.st.saveOwnerStopped(harness, native, time.Now().UnixMilli()); err != nil {
+	if err := d.st.saveOwnerStopped(harness, native, at); err != nil {
 		d.Logf("session.stop: could not keep the stop of %s/%s: %v", harness, native, err)
 	}
+}
+
+// ownerStoppedAt is when the owner stopped the session, or false for a session
+// the owner did not stop (or used again since).
+func (d *Daemon) ownerStoppedAt(harness, native string) (int64, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	at, ok := d.ownerStopped[key(harness, native)]
+	return at, ok
 }
 
 // liftOpenCodeStop ends the stop mark of a session: the owner opened it again,
@@ -285,8 +299,10 @@ func (d *Daemon) liftOpenCodeStop(harness, native string) {
 	if ls := d.sessions[key(harness, native)]; ls != nil {
 		ls.ownerStopped = false
 	}
+	_, marked := d.ownerStopped[key(harness, native)]
+	delete(d.ownerStopped, key(harness, native))
 	d.mu.Unlock()
-	if d.st == nil {
+	if !marked || d.st == nil {
 		return
 	}
 	if err := d.st.clearOwnerStopped(harness, native); err != nil {
@@ -294,14 +310,40 @@ func (d *Daemon) liftOpenCodeStop(harness, native string) {
 	}
 }
 
+// reopenOpenCodeSession ends a close of an OpenCode session, at the gateway and
+// here.
+func (d *Daemon) reopenOpenCodeSession(ctx context.Context, sessionID, nativeID string) error {
+	if _, err := d.call(ctx, "session.remove", protocol.SessionRemove{SessionID: sessionID, Reopen: true}); err != nil {
+		return err
+	}
+	d.liftOpenCodeStop("opencode", nativeID)
+	return nil
+}
+
 // stopSessionProcess never signals a parent shell or a process that replaced
 // the registered harness. Recheck identity before escalation as well.
 func stopSessionProcess(ctx context.Context, pid int, token string, grace time.Duration) error {
+	return stopProcess(ctx, pid, token, grace, false)
+}
+
+// stopProcess sends SIGTERM to the process that pid and token name, and SIGKILL
+// if it outlives grace. With groupIfLeader, a process that leads its group is
+// signalled with its group. Any other is signalled alone, so a parent shell
+// never is.
+func stopProcess(ctx context.Context, pid int, token string, grace time.Duration, groupIfLeader bool) error {
 	matches := func() bool { now, live := procToken(pid); return pid > 1 && token != "" && live && now == token }
 	if !matches() {
 		return errors.New("session process no longer matches its registered process")
 	}
-	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+	signal := func(sig syscall.Signal) error {
+		if groupIfLeader {
+			if pgid, err := syscall.Getpgid(pid); err == nil && pgid == pid {
+				return syscall.Kill(-pid, sig)
+			}
+		}
+		return syscall.Kill(pid, sig)
+	}
+	if err := signal(syscall.SIGTERM); err != nil {
 		return err
 	}
 	timer := time.NewTimer(grace)
@@ -318,7 +360,7 @@ func stopSessionProcess(ctx context.Context, pid int, token string, grace time.D
 		case <-tick.C:
 		case <-timer.C:
 			if matches() {
-				return syscall.Kill(pid, syscall.SIGKILL)
+				return signal(syscall.SIGKILL)
 			}
 			return nil
 		}

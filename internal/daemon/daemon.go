@@ -424,6 +424,13 @@ type activityUpdate struct {
 
 func key(harness, nativeID string) string { return harness + "/" + nativeID }
 
+// testSlotWaiter is a suite queued for the machine's test slot.
+type testSlotWaiter struct {
+	conn *localConn
+	// The session and folder that asked (see testSlotState).
+	sessionID, name, cwd string
+}
+
 type Daemon struct {
 	harnessUpdatesDone  chan struct{}
 	urgentHeld          sync.Map       // session ID -> an urgent message is held for it at the gateway (decision 0180)
@@ -549,10 +556,14 @@ type Daemon struct {
 	// session look new. It is loaded from the state database, so a daemon
 	// restart keeps it. Guarded by mu.
 	announcedSessions map[string]bool
-	adapters          map[string]Adapter
-	inflight          map[string]chan struct{}
-	lk                *link
-	linkEpoch         uint64 // counts links, so a report is sent again on a new one; d.mu
+	// ownerStopped is when the owner stopped each OpenCode session that nothing
+	// lifted yet (Unix milliseconds), keyed by harness and native ID. It mirrors
+	// the state database, so a hello does not read it. Guarded by mu.
+	ownerStopped map[string]int64
+	adapters     map[string]Adapter
+	inflight     map[string]chan struct{}
+	lk           *link
+	linkEpoch    uint64 // counts links, so a report is sent again on a new one; d.mu
 	// connecting is true between a successful dial and the end of the handshake.
 	connecting bool
 	// upserting counts session.upsert calls in flight. The gateway may push a
@@ -621,7 +632,7 @@ type Daemon struct {
 	// taken after qmu when an admission reads the slot, and alone otherwise.
 	tmu      sync.Mutex
 	testSlot *testSlotState
-	testWait []*localConn
+	testWait []*testSlotWaiter
 	// lastStart is when a worker start that ran was last let through. A start
 	// that fails, or a worker that ends within 30 seconds, clears it.
 	lastStart     time.Time
@@ -777,7 +788,12 @@ func New(cfg Config) (*Daemon, error) {
 		st.close()
 		return nil, err
 	}
-	d := &Daemon{startedAt: time.Now(), cfg: cfg, log: cfg.Logger, st: st, sessions: map[string]*localSession{}, activity: activity, announcedSessions: announced, adopted: make(chan struct{}),
+	ownerStops, err := st.ownerStops()
+	if err != nil {
+		st.close()
+		return nil, err
+	}
+	d := &Daemon{startedAt: time.Now(), cfg: cfg, log: cfg.Logger, st: st, sessions: map[string]*localSession{}, activity: activity, announcedSessions: announced, ownerStopped: ownerStops, adopted: make(chan struct{}),
 		autoCompact: map[string]*autoCompactState{}, autoCompactEvery: time.Minute,
 		intgWake: make(chan struct{}, 1), outboxWake: make(chan struct{}, 1),
 		mcpHello: map[string]time.Time{}, mcpRepair: repairs, workers: map[string]*worker{}, recent: map[string]recentWorker{}, launchers: map[string]launcher{"opencode": opencodeLauncher{}, "claude": claudeLauncher{},
