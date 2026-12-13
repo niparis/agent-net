@@ -377,14 +377,15 @@ func copyOpenCodeAuth(ctx context.Context, bin, data, state string) error {
 	}
 	export := exec.CommandContext(ctx, bin, "auth", "export", "--standalone")
 	export.Env = workerEnv(os.Environ(), map[string]string{"XDG_STATE_HOME": state})
-	credentials, err := export.Output()
-	if err != nil {
+	var credentials bytes.Buffer
+	export.Stdout = &credentials
+	if err := runOpenCodeAuth(export, &credentials); err != nil {
 		return fmt.Errorf("cannot export OpenCode credentials: %w", err)
 	}
 	imp := exec.CommandContext(ctx, bin, "auth", "import", "--standalone")
 	imp.Env = workerEnv(os.Environ(), map[string]string{"XDG_DATA_HOME": data, "XDG_STATE_HOME": state})
-	imp.Stdin = bytes.NewReader(credentials)
-	if err := imp.Run(); err != nil {
+	imp.Stdin = bytes.NewReader(credentials.Bytes())
+	if err := runOpenCodeAuth(imp, &credentials); err != nil {
 		return fmt.Errorf("cannot import OpenCode credentials: %w", err)
 	}
 	// The directory is private, and the database itself must be private too.
@@ -392,6 +393,44 @@ func copyOpenCodeAuth(ctx context.Context, bin, data, state string) error {
 		return err
 	}
 	return nil
+}
+
+// runOpenCodeAuth runs one credential command. The exit status alone does not
+// say why it failed, so the error carries what OpenCode wrote on stderr.
+func runOpenCodeAuth(cmd *exec.Cmd, credentials *bytes.Buffer) error {
+	stderr := &capWriter{limit: 4096}
+	cmd.Stderr = stderr
+	// A helper process that keeps a pipe open must not hold up the start.
+	cmd.WaitDelay = 2 * time.Second
+	err := cmd.Run()
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
+		return nil
+	}
+	detail := redact.Secrets(maskOpenCodeCredentials(stderr.String(), credentials.Bytes()))
+	if detail = redact.Cut(strings.Join(strings.Fields(detail), " "), 300); detail != "" {
+		return fmt.Errorf("%w: %s", err, detail)
+	}
+	return err
+}
+
+// maskOpenCodeCredentials removes the exported values from text. OpenCode can
+// echo its input in an error, and redact.Secrets does not know every token.
+func maskOpenCodeCredentials(text string, exported []byte) string {
+	var entries []struct {
+		Value map[string]any `json:"value"`
+	}
+	if json.Unmarshal(exported, &entries) != nil {
+		return text
+	}
+	for _, e := range entries {
+		for name, v := range e.Value {
+			// Short values are no secrets, and masking them would garble the text.
+			if s, ok := v.(string); ok && name != "type" && len(s) >= 8 {
+				text = strings.ReplaceAll(text, s, redact.Mask)
+			}
+		}
+	}
+	return text
 }
 
 // stats reads the session's tokens, cost and model from the worker's own

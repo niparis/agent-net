@@ -170,7 +170,7 @@ func TestFormatWorkerNotice(t *testing.T) {
 		Difficulty: "normal",
 		DiffStat:   " x.go | 2 ++\n 1 file changed, 2 insertions(+)"}
 	out := FormatWorkerNotice(n, "  the report  ")
-	want := "[agent-net worker notice]\nstatus: done\nworker: s_1 (opencode, a/b), project shop on mac · Fix the parser\npermissions: sandboxed (writes only in its worktree, network on) (no OS sandbox: turned off for this project in node.json)\nrun time: 3m12s\n" +
+	want := "[agent-net worker notice]\nstatus: done\nworker: s_1 (opencode, a/b), project shop on mac · Fix the parser\npermissions: NOT sandboxed: the OS sandbox is turned off for this project in node.json\nrun time: 3m12s\n" +
 		"tokens: 10 in, 5 out\ncost: 0.0100, $0.43 at API prices\nauto-continues: 2\n" +
 		"worktree: /w (branch agent-net/w_1)\nhead: abc1234\nchange: ch_1\nchanges (git diff --stat):\n x.go | 2 ++\n 1 file changed, 2 insertions(+)\n" +
 		"\n" +

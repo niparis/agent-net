@@ -210,7 +210,7 @@ func TestAcceptedStartNoticeKeepsBriefFlagsWithoutPickerMatrix(t *testing.T) {
 	if strings.Contains(body, "model note:") {
 		t.Error("picker matrix in started notice")
 	}
-	for _, want := range []string{"status: started", "fake/m1:high", "permissions: sandboxed", "brief flags", protocol.BriefCheckPath, "PLAN.md"} {
+	for _, want := range []string{"status: started", "fake/m1:high", "permissions: NOT sandboxed", "brief flags", protocol.BriefCheckPath, "PLAN.md"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("started notice lacks %q:\n%s", want, body)
 		}
