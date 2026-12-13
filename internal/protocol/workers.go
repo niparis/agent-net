@@ -1002,23 +1002,29 @@ func WorkerEnforcedLine(level string) string {
 
 // WorkerPermissionsLine describes the effective project level, and what
 // enforces it (docs/design/worker-os-sandbox.md). A Pi, OpenCode or agy worker
-// that has no OS sandbox says that node.json turned it off. A harness that does
+// that has no OS sandbox is not sandboxed at all, so its line says only that
+// and why: no level, and no promise about where it writes. A harness that does
 // not enforce the level otherwise has the names of the harnesses that do.
 func WorkerPermissionsLine(level, harness, osSandbox string) string {
 	if missing := ClaudeSandboxMissing(osSandbox); missing != "" {
 		return "permissions: NOT sandboxed: Claude sandbox needs " + missing + ", install it on the worker's machine"
 	}
+	const off = "permissions: NOT sandboxed: the OS sandbox is turned off for this project in node.json"
+	wrapped := OSSandboxWrapper(osSandbox) != ""
+	switch {
+	case wrapped:
+	case osSandbox == OSSandboxNoneMacOS:
+		return "permissions: NOT sandboxed: this Mac daemon runs the OS sandbox only for projects in workers.os_sandbox in node.json"
+	case harness == "pi" || harness == "opencode":
+		return off
+	case harness == "agy":
+		return off + "; agy's own sandbox does not enforce it"
+	}
 	level = WorkerPermissionsOrDefault(level)
 	text := "permissions: " + level + " (writes only in its worktree, network on)"
 	switch {
-	case OSSandboxWrapper(osSandbox) != "":
+	case wrapped:
 		text += " (sandboxed by " + osSandbox + ")"
-	case osSandbox == OSSandboxNoneMacOS:
-		text += " (no OS sandbox on macOS yet: opt in with workers.os_sandbox in node.json)"
-	case harness == "pi" || harness == "opencode":
-		text += " (no OS sandbox: turned off for this project in node.json)"
-	case harness == "agy":
-		text += " (no OS sandbox: turned off for this project in node.json; agy's own sandbox does not enforce it)"
 	case WorkerEnforcer(level, harness, "") == "":
 		text += " (enforced for " + WorkerEnforcedBy(level) + " only for now)"
 	}

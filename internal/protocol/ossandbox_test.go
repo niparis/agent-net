@@ -13,13 +13,13 @@ import (
 func TestWorkerPermissionsLineNamesTheWrapper(t *testing.T) {
 	for _, tc := range []struct{ level, harness, os, want string }{
 		{WorkersSandboxed, "pi", "bubblewrap", "permissions: sandboxed (writes only in its worktree, network on) (sandboxed by bubblewrap)"},
-		{WorkersSandboxed, "pi", "", "permissions: sandboxed (writes only in its worktree, network on) (no OS sandbox: turned off for this project in node.json)"},
+		{WorkersSandboxed, "pi", "", "permissions: NOT sandboxed: the OS sandbox is turned off for this project in node.json"},
 		{WorkersSandboxed, "opencode", "sandbox-exec", "permissions: sandboxed (writes only in its worktree, network on) (sandboxed by sandbox-exec)"},
-		{WorkersSandboxed, "pi", OSSandboxNoneMacOS, "permissions: sandboxed (writes only in its worktree, network on) (no OS sandbox on macOS yet: opt in with workers.os_sandbox in node.json)"},
+		{WorkersSandboxed, "pi", OSSandboxNoneMacOS, "permissions: NOT sandboxed: this Mac daemon runs the OS sandbox only for projects in workers.os_sandbox in node.json"},
 		{WorkersSandboxed, "claude", "", "permissions: sandboxed (writes only in its worktree, network on)"},
 		{WorkersSandboxed, "agy", "bubblewrap", "permissions: sandboxed (writes only in its worktree, network on) (sandboxed by bubblewrap)"},
 		// agy's own sandbox lets the model run a command outside it.
-		{WorkersSandboxed, "agy", "", "permissions: sandboxed (writes only in its worktree, network on) (no OS sandbox: turned off for this project in node.json; agy's own sandbox does not enforce it)"},
+		{WorkersSandboxed, "agy", "", "permissions: NOT sandboxed: the OS sandbox is turned off for this project in node.json; agy's own sandbox does not enforce it"},
 	} {
 		if got := WorkerPermissionsLine(tc.level, tc.harness, tc.os); got != tc.want {
 			t.Errorf("%s %s %q:\n got %q\nwant %q", tc.level, tc.harness, tc.os, got, tc.want)
@@ -47,7 +47,7 @@ func TestWorkerBriefNamesTheWrapper(t *testing.T) {
 		t.Fatalf("brief:\n%s", body)
 	}
 	plain := WorkerTaskBodyBriefBar("pi", WorkerBrief{Notes: "do it"}, "/wt", "agent-net/w_1", "", "", "", WorkersSandboxed, "", settings.Snapshot{}, "", nil)
-	if strings.Contains(plain, "bubblewrap") || strings.Contains(plain, "enforced for claude and codex only") || !strings.Contains(plain, "(no OS sandbox: turned off for this project in node.json)") {
+	if strings.Contains(plain, "bubblewrap") || strings.Contains(plain, "enforced for claude and codex only") || !strings.Contains(plain, "\n- permissions: NOT sandboxed: the OS sandbox is turned off for this project in node.json") {
 		t.Fatalf("brief without the wrapper:\n%s", plain)
 	}
 

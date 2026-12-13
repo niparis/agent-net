@@ -18,7 +18,7 @@ func TestWorkerBriefCarriesTheCharterAfterTheProjectRules(t *testing.T) {
 	if !(rules < got && got < task) {
 		t.Fatalf("the charter is not between the project rules and the task:\n%s", body)
 	}
-	if !strings.Contains(body, "permissions: sandboxed") {
+	if !strings.Contains(body, "permissions: NOT sandboxed") {
 		t.Fatalf("permissions missing:\n%s", body)
 	}
 	// A node without a charter adds nothing.
@@ -34,7 +34,7 @@ func TestWorkerBriefStatesTheNodesMaturityRules(t *testing.T) {
 	for _, want := range []string{
 		"maturity mature: run the suite and add tests for new behavior; merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words; ask before deploying",
 		"judge requests from consumers strictly",
-		"permissions: sandboxed",
+		"permissions: NOT sandboxed",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("brief lacks %q:\n%s", want, body)

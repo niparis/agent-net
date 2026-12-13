@@ -92,7 +92,7 @@ The permissions line of the start notice, the brief and the completion notice sa
 permissions: sandboxed (writes only in its worktree, network on) (sandboxed by bubblewrap)
 ```
 
-A Pi or OpenCode worker of a project in `os_sandbox_off` says `(no OS sandbox: turned off for this project in node.json)`. Claude workers enforce the level with Claude Code's own settings, below.
+A Pi or OpenCode worker of a project in `os_sandbox_off` says `permissions: NOT sandboxed: the OS sandbox is turned off for this project in node.json`. Claude workers enforce the level with Claude Code's own settings, below.
 
 ## Claude workers
 
