@@ -110,6 +110,10 @@ func (d *Daemon) runCTOToolRaw(ctx context.Context, name string, raw json.RawMes
 // executeCTOTool runs the CTO reads and talk tools, and the concrete changes
 // that executeCTOAction does not handle itself.
 func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMessage) (any, error) {
+	// A direct agent settings tool runs the same handler as its settings area.
+	if concrete, ok := ctoDirectSettingsTools[name]; ok {
+		name = concrete
+	}
 	if name == "cto_placement_memory" {
 		return d.ctoPlacementMemory(ctx, raw)
 	}
