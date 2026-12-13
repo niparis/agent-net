@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -226,5 +227,23 @@ func TestFrictionReadOnlyOnTheWorkTab(t *testing.T) {
 	m = refresh(m, src)
 	if got := src.count(protocol.OpFrictionFind); got != 2 {
 		t.Fatalf("the read did not refresh after a minute: %d", got)
+	}
+}
+
+// The CTO box has one hint, the open key. No refresh reads tips, even on an
+// empty network, where the old tips banner asked the gateway every second.
+func TestFetchReadsNoTipsAndFooterOpensCTO(t *testing.T) {
+	src := &fetchCountSource{fakeSource: &fakeSource{snap: Snapshot{Connected: true, NodeID: "n_mac"}, usage: fakeUsage(), counts: fakeCounts()}}
+	m := New(src)
+	clock := t0
+	m.loc, m.now = time.UTC, func() time.Time { return clock }
+	m.width, m.height = 120, 34
+	m.tab = sessionsTab
+	m = refreshTimes(m, 3)
+	if got := src.count("onboarding_get"); got != 0 {
+		t.Errorf("%d onboarding_get calls over three refreshes, want none", got)
+	}
+	if !strings.Contains(m.testView(), "c: open the CTO") {
+		t.Errorf("CTO footer does not show the open hint:\n%s", m.testView())
 	}
 }
