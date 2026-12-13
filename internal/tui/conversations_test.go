@@ -94,6 +94,71 @@ func TestAgentNetNoticeToALeadLandsInSystem(t *testing.T) {
 	}
 }
 
+// v0.5.313 showed a stored thread with the reserved sender at one end under
+// Workers. The gateway files such a thread under a worker row whose session is
+// agent-net, because the reserved sender has no session record. A stored
+// thread with agent-net at one end is a System thread, and the notice goes to
+// the other party, as it does for a live message.
+// reservedWorkerRow is the stored row the gateway sends for a worker run whose
+// session is the reserved sender: the lead's step task, and the count of every
+// message in that run.
+func reservedWorkerRow(lead string) protocol.ConversationView {
+	return protocol.ConversationView{
+		ID: "worker:agent-net", From: lead, To: "agent-net", FromName: "tenebrae - lead",
+		WorkerSession: "agent-net", WorkerOwner: lead, Task: "closing: self-loop, no decision needed",
+		Count: 13174, LastLine: "[agent-net step task]", State: "ended", Type: protocol.TypeNotification,
+		FromHarness: "claude", ToHarness: "agent-net", At: t0,
+	}
+}
+
+// v0.5.313 showed a stored thread with the reserved sender at one end under
+// Workers. The gateway files such a thread under a worker row whose session is
+// agent-net, because the reserved sender has no session record. A stored
+// thread with agent-net at one end is a System thread, and the System row names
+// the other party, as it does for a live message.
+func TestStoredThreadWithTheReservedSenderLandsInSystem(t *testing.T) {
+	const lead = "s_lead_fixture"
+	cases := map[string]protocol.ConversationView{
+		"worker row": reservedWorkerRow(lead),
+		"plain thread": {
+			ID: "c_plain", From: lead, To: "agent-net", FromName: "tenebrae - lead",
+			Count: 4, LastLine: "[agent-net step task]", State: protocol.StateReplied, Type: protocol.TypeRequest,
+			FromHarness: "claude", ToHarness: "agent-net", At: t0,
+		},
+	}
+	for name, v := range cases {
+		t.Run(name, func(t *testing.T) {
+			m := newModel(120, 34)
+			m.tab, m.focus = messagesTab, focusFeed
+			threadFeed(&m)
+			m.snap.Agents = append(m.snap.Agents, agent(lead, "n_mac", "Mac", "claude", "tenebrae - lead", nil))
+			m.storedConvs = []protocol.ConversationView{v}
+			m.convLoaded = true
+			// The list is built for one sub-tab at a time, so each sub-tab is
+			// rebuilt before it is read.
+			inSubtab := func(sub messageSubtab) []messageConversation {
+				m.messageSubtab = sub
+				m.rebuildConversations()
+				return m.messageConversations()
+			}
+			if rows := inSubtab(messageWorkers); len(rows) != 0 {
+				t.Fatalf("Workers shows a thread with agent-net at one end: %+v", rows)
+			}
+			if rows := inSubtab(messageAgents); len(rows) != 0 {
+				t.Fatalf("Agents shows a thread with agent-net at one end: %+v", rows)
+			}
+			rows := inSubtab(messageSystem)
+			if len(rows) != 1 {
+				t.Fatalf("System rows = %+v, want one group", rows)
+			}
+			text := ansi.Strip(m.messageConversationText(rows[0], 120, false))
+			if !strings.Contains(text, "→ tenebrae - lead") {
+				t.Fatalf("the System row does not name the lead as the recipient:\n%s", text)
+			}
+		})
+	}
+}
+
 func TestMessageListShowsStoredRowsBeyondTheFeedBuffer(t *testing.T) {
 	src := &fakeSource{snap: fakeSnapshot()}
 	const a, b = "s_0000000000000001", "s_0000000000000002"
