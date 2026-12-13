@@ -93,6 +93,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv("FAKE_AGY_PROCESS") != "1" {
 		scrubLaunchEnv()
 	}
+	// The tests that pin a worker's PATH must not depend on the developer
+	// tools of the Mac they run on.
+	findXcrunGit = func(context.Context) string { return "" }
 	// The race runtime has already initialized in this process. Child test
 	// binaries do not need its one-second exit delay.
 	os.Setenv("GORACE", "atexit_sleep_ms=0")
