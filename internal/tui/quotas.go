@@ -779,31 +779,46 @@ func (m Model) quotaProviderProtected(provider string) bool {
 	return false
 }
 
-// selectableQuotaRows follows the same ordering and visibility as the panel.
-func (m Model) selectableQuotaRows() []quotaRow {
-	rows := m.quotaRows()
+// quotaTable is the Quotas table split the way the panel shows it. The
+// configured rows come first; the others show only when the s key asks.
+type quotaTable struct {
+	all    []quotaRow // every row, for the empty-state checks
+	shown  []quotaRow // the rows the panel draws and the selection indexes
+	hidden int        // the rows that s would add
+	newest int64      // the latest reading across all rows
+}
+
+// quotaDisplayRows builds the table once. The panel and the row selection both
+// read it, so a key acts on the row the panel draws in that place.
+func (m Model) quotaDisplayRows() quotaTable {
+	t := quotaTable{all: m.quotaRows()}
 	relevant := m.quotaUsableProviders()
 	var configured, liveUnused, unset, unused []quotaRow
-	for _, r := range rows {
+	for _, r := range t.all {
 		provider := strings.ToLower(r.provider.Provider)
-		if len(r.provider.Windows) > 0 {
-			if relevant[provider] {
-				configured = append(configured, r)
-			} else {
-				liveUnused = append(liveUnused, r)
-			}
-		} else if quotaNotSetUp(r.provider) {
+		switch {
+		case len(r.provider.Windows) > 0 && relevant[provider]:
+			configured = append(configured, r)
+		case len(r.provider.Windows) > 0:
+			liveUnused = append(liveUnused, r)
+		case quotaNotSetUp(r.provider):
 			unset = append(unset, r)
-		} else {
+		default:
 			unused = append(unused, r)
 		}
+		t.newest = max(t.newest, r.at)
 	}
+	t.hidden = len(liveUnused) + len(unset) + len(unused)
+	t.shown = configured
 	if m.quotaShowUnset {
-		configured = append(configured, liveUnused...)
-		configured = append(configured, unset...)
-		configured = append(configured, unused...)
+		t.shown = slices.Concat(configured, liveUnused, unset, unused)
 	}
-	return configured
+	return t
+}
+
+// selectableQuotaRows follows the same ordering and visibility as the panel.
+func (m Model) selectableQuotaRows() []quotaRow {
+	return m.quotaDisplayRows().shown
 }
 
 func (m Model) quotaRowDisplayName(r quotaRow) string {
