@@ -35,7 +35,7 @@ func TestAgyHeldProofScenario(t *testing.T) {
 			m = send(m, tea.WindowSizeMsg{Width: w, Height: h})
 			m = refresh(m, src)
 			m.tab = messagesTab
-			m.feedCur = m.feedLastVisible()
+			m.feedCur = m.latestVisibleFeedIndex()
 			m.open = &openMsg{id: sent.ID, msg: sent}
 			frame := ansi.Strip(strings.Join(m.messageView(w, 8), "\n"))
 			if !strings.Contains(frame, step.detail) {

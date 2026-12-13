@@ -315,94 +315,21 @@ func (m Model) localEnd(it *feedItem) bool {
 	return m.localSession(it.From) || m.localSession(it.To)
 }
 
-// ---- what the feed shows ----
-
-// feedShows tells whether a line passes the lifecycle filter. New sessions are
-// quiet; worker lines, including a refused worker, show by default, and the l
-// key shows every lifecycle line or hides all of them.
-func (m Model) feedShows(it *feedItem) bool {
-	if m.tab == messagesTab && m.uiFilter != "" {
-		text := strings.ToLower(strings.Join([]string{it.Kind, it.From, it.To, it.Detail, it.Snippet, it.Host, m.feedName(it.From), m.feedName(it.To)}, " "))
-		if !strings.Contains(text, strings.ToLower(m.uiFilter)) {
-			return false
+func (m Model) latestVisibleFeedIndex() int {
+	for i := len(m.feed.items) - 1; i >= 0; i-- {
+		it := m.feed.items[i]
+		if it.Kind == "session.new" {
+			continue
 		}
-	}
-	switch it.Kind {
-	case "session.new":
-		// Quiet news: a new session does not fill the feed by itself.
-		return false
-	}
-	return true
-}
-
-// feedVisible returns the positions in feed.items that are drawn, oldest
-// first. The cursor is an index in feed.items, so hidden lines keep their
-// place in the data.
-func (m Model) feedVisible() []int {
-	out := make([]int, 0, len(m.feed.items))
-	for i, it := range m.feed.items {
-		if m.feedShows(it) {
-			out = append(out, i)
+		if m.tab == messagesTab && m.uiFilter != "" {
+			text := strings.ToLower(strings.Join([]string{it.Kind, it.From, it.To, it.Detail, it.Snippet, it.Host, m.feedName(it.From), m.feedName(it.To)}, " "))
+			if !strings.Contains(text, strings.ToLower(m.uiFilter)) {
+				continue
+			}
 		}
-	}
-	return out
-}
-
-// feedLastVisible is the item index of the newest drawn line, or -1.
-func (m Model) feedLastVisible() int {
-	vis := m.feedVisible()
-	if len(vis) == 0 {
-		return -1
-	}
-	return vis[len(vis)-1]
-}
-
-// feedClamp keeps the cursor on a drawn line.
-func (m *Model) feedClamp() {
-	vis := m.feedVisible()
-	if len(vis) == 0 {
-		m.feedCur = -1
-		return
-	}
-	if m.feedCur < 0 {
-		m.feedCur = vis[len(vis)-1] // nothing was drawn before: start at the newest
-		return
-	}
-	best := vis[0]
-	for _, i := range vis {
-		if i == m.feedCur {
-			return
-		}
-		if i < m.feedCur {
-			best = i
-		}
-	}
-	m.feedCur = best
-}
-
-// feedPos is the place of the cursor among the drawn lines, or -1.
-func (m Model) feedPos() int {
-	for p, i := range m.feedVisible() {
-		if i == m.feedCur {
-			return p
-		}
+		return i
 	}
 	return -1
-}
-
-// moveFeed moves the cursor by delta over the drawn lines only.
-func (m *Model) moveFeed(delta int) {
-	vis := m.feedVisible()
-	if len(vis) == 0 {
-		m.feedCur = -1
-		return
-	}
-	pos := m.feedPos()
-	if pos < 0 {
-		pos = len(vis) - 1
-	}
-	pos = min(max(pos+delta, 0), len(vis)-1)
-	m.feedCur = vis[pos]
 }
 
 // ---- names ----
@@ -424,58 +351,4 @@ func (m Model) feedName(id string) string {
 		return sanitize(n)
 	}
 	return shortID(id)
-}
-
-// duplicateFeedNames finds the names that two sessions in the feed share. Only
-// those get a short host mark, so the common line stays short.
-func (m Model) duplicateFeedNames() map[string]bool {
-	sessions := map[string]map[string]bool{}
-	for _, it := range m.feed.items {
-		if !it.isMessage() || !m.feedShows(it) {
-			continue
-		}
-		for _, id := range []string{it.From, it.To} {
-			if id == "" {
-				continue
-			}
-			n := m.feedName(id)
-			if sessions[n] == nil {
-				sessions[n] = map[string]bool{}
-			}
-			sessions[n][id] = true
-		}
-	}
-	dup := map[string]bool{}
-	for n, ids := range sessions {
-		if len(ids) > 1 {
-			dup[n] = true
-		}
-	}
-	return dup
-}
-
-// feedDisplayName adds a short host mark to a name only when it is ambiguous.
-func (m Model) feedDisplayName(id string, dup map[string]bool) string {
-	name := m.feedName(id)
-	if !dup[name] {
-		return name
-	}
-	if a, ok := m.agentByID(id); ok {
-		if host := shortHost(m.nodeName(a.NodeID, a.Hostname)); host != "" {
-			return name + "@" + host
-		}
-	}
-	return name
-}
-
-// shortHost cuts a machine name to a mark of at most 8 characters.
-func shortHost(s string) string {
-	s = sanitize(s)
-	if i := strings.Index(s, "."); i > 0 {
-		s = s[:i]
-	}
-	if r := []rune(s); len(r) > 8 {
-		s = string(r[:8])
-	}
-	return s
 }

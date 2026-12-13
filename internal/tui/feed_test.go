@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"image/color"
 	"strings"
 	"testing"
 	"time"
@@ -34,11 +33,6 @@ func drainSnippets(t *testing.T, m Model) Model {
 	return m
 }
 
-// feedText draws the whole feed, newest lines included.
-func feedText(m Model, w int) string {
-	return testOutput(strings.Join(m.feedLines(w, len(m.feed.items)+5), "\n"))
-}
-
 func feedModel(events []protocol.FeedEvent, messages map[string]protocol.Message) (Model, *fakeSource) {
 	src := &fakeSource{snap: fakeSnapshot(), events: events, messages: messages}
 	m := New(src)
@@ -46,38 +40,6 @@ func feedModel(events []protocol.FeedEvent, messages map[string]protocol.Message
 	m = send(m, tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = refresh(m, src)
 	return m, src
-}
-
-func TestFeedLineQuotesTheFirstLineOfTheBody(t *testing.T) {
-	m, _ := feedModel(fakeEvents(), map[string]protocol.Message{
-		"m_1": {ID: "m_1", Body: "Deploy done, digest sha256:abc123\nsecond line is not shown"},
-	})
-	m = drainSnippets(t, m)
-	text := feedText(m, 100)
-	if !strings.Contains(text, `"Deploy done, digest sha256:abc123"`) {
-		t.Fatalf("no quoted snippet in:\n%s", text)
-	}
-	if strings.Contains(text, "second line") {
-		t.Fatalf("more than the first line was shown:\n%s", text)
-	}
-}
-
-func TestFeedLineShowsOneStateSymbol(t *testing.T) {
-	m, _ := feedModel(fakeEvents(), nil)
-	text := feedText(m, 100)
-	for _, want := range []string{
-		"✓", // m_1 was delivered
-		"↩", // m_1 was answered by m_2
-		"…", // m_5 was only dispatched
-		"✗", // m_4 failed
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("no %q in:\n%s", want, text)
-		}
-	}
-	if strings.Contains(text, "delivered") || strings.Contains(text, "dispatched") || strings.Contains(text, "failed") {
-		t.Errorf("a state word is still in the line:\n%s", text)
-	}
 }
 
 func TestWithdrawnMessageIsShownAsWithdrawn(t *testing.T) {
@@ -114,56 +76,6 @@ func TestWithdrawnMessageIsShownAsWithdrawn(t *testing.T) {
 	}
 }
 
-func TestFeedRepeatedDeliveryEventsKeepOneLine(t *testing.T) {
-	const a, b = "s_0000000000000001", "s_0000000000000002"
-	events := []protocol.FeedEvent{
-		ev(1, -2*time.Minute, "msg.stored", "m_1", a, b, "request", nil),
-		ev(2, -2*time.Minute, "msg.dispatched", "m_1", a, b, "request", nil),
-		ev(3, -time.Minute, "msg.delivered", "m_1", a, b, "request", nil),
-		ev(4, -time.Minute, "msg.dispatched", "m_1", a, b, "request", nil),
-		ev(5, -time.Minute, "msg.delivered", "m_1", a, b, "request", nil),
-	}
-	m, _ := feedModel(events, nil)
-	text := feedText(m, 100)
-	if got := strings.Count(text, "tenebrae-53 -> strategies"); got != 1 {
-		t.Fatalf("%d lines for one message:\n%s", got, text)
-	}
-	if !strings.Contains(text, "✓") {
-		t.Fatalf("the state symbol is not up to date:\n%s", text)
-	}
-	if strings.Contains(text, "✗") || strings.Contains(text, "…") {
-		t.Fatalf("an old state is still in the line:\n%s", text)
-	}
-}
-
-func TestFeedNamesGetAHostMarkOnlyWhenTheyRepeat(t *testing.T) {
-	m, _ := feedModel(fakeEvents(), nil)
-	if text := feedText(m, 100); strings.Contains(text, "@Mac") {
-		t.Fatalf("a unique name got a host mark:\n%s", text)
-	}
-	m.snap.Agents[1].Profile.Name = "tenebrae-53" // the recipient of m_1
-	text := feedText(m, 100)
-	if !strings.Contains(text, "tenebrae-53@Mac -> tenebrae-53@Mac") {
-		t.Fatalf("the repeated name has no short host mark:\n%s", text)
-	}
-	if strings.Contains(text, "/Users/") || strings.Contains(text, "n_mac") {
-		t.Fatalf("the feed shows a full host name or node ID:\n%s", text)
-	}
-}
-
-func TestFeedNamesHaveNoHost(t *testing.T) {
-	m, _ := feedModel(fakeEvents(), nil)
-	text := feedText(m, 100)
-	for _, bad := range []string{"(Mac)", "(build-vm)", "you (on"} {
-		if strings.Contains(text, bad) {
-			t.Errorf("the feed shows the host as %q:\n%s", bad, text)
-		}
-	}
-	if !strings.Contains(text, "tenebrae-53 -> strategies") {
-		t.Fatalf("the names are not both there:\n%s", text)
-	}
-}
-
 func TestFeedFetchesOnlyMessagesThisMachineHasAnEndOf(t *testing.T) {
 	events := []protocol.FeedEvent{
 		ev(1, -2*time.Minute, "msg.stored", "m_remote", "s_0000000000000004", "s_0000000000000099", "request", nil),
@@ -179,12 +91,11 @@ func TestFeedFetchesOnlyMessagesThisMachineHasAnEndOf(t *testing.T) {
 			t.Fatalf("asked for the body of a message between two other machines: %v", src.msgReqs)
 		}
 	}
-	text := feedText(m, 100)
-	if strings.Contains(text, "this body belongs to two other machines") {
-		t.Fatalf("a remote body was shown:\n%s", text)
+	if got := m.feed.byMsg["m_remote"].Snippet; got != "" {
+		t.Fatalf("a remote body was read: %q", got)
 	}
-	if !strings.Contains(text, `"this one is ours"`) {
-		t.Fatalf("the local body was not shown:\n%s", text)
+	if got := m.feed.byMsg["m_local"].Snippet; got != "this one is ours" {
+		t.Fatalf("the local snippet = %q", got)
 	}
 }
 
@@ -209,15 +120,12 @@ func TestFeedSnippetCleansControlCharacters(t *testing.T) {
 		"m_1": {ID: "m_1", Body: "line one\x1b[31m red?\x07\nsecond"},
 	})
 	m = drainSnippets(t, m)
-	text := feedText(m, 100)
-	if strings.ContainsRune(text, '\x1b') || strings.ContainsRune(text, '\x07') {
-		t.Fatalf("control characters are still there: %q", text)
+	got := m.feed.byMsg["m_1"].Snippet
+	if strings.ContainsRune(got, '\x1b') || strings.ContainsRune(got, '\x07') {
+		t.Fatalf("control characters are still there: %q", got)
 	}
-	if !strings.Contains(text, `"line one[31m red?"`) {
-		t.Fatalf("the first line is not clean and quoted:\n%s", text)
-	}
-	if strings.Contains(text, "second") {
-		t.Fatalf("the second line leaked in:\n%s", text)
+	if got != "line one[31m red?" {
+		t.Fatalf("snippet = %q", got)
 	}
 }
 
@@ -232,82 +140,6 @@ func TestFeedAckMarksItsParentAcknowledged(t *testing.T) {
 	f.applyMessage(ev(3, -time.Minute, "msg.stored", "m_3", "s_b", "s_a", "reply", func(e *protocol.FeedEvent) { e.Parent = "m_2" }))
 	if got := f.byMsg["m_2"].State; got != protocol.StateReplied {
 		t.Fatalf("reply parent state = %q, want %q", got, protocol.StateReplied)
-	}
-}
-
-func TestFeedReplySitsUnderItsParent(t *testing.T) {
-	m, _ := feedModel(fakeEvents(), nil)
-	lines := m.feedLines(100, 30)
-	reply := -1
-	for i, l := range lines {
-		if strings.Contains(l, "reply") {
-			reply = i
-		}
-	}
-	if reply < 0 {
-		t.Fatalf("no reply line:\n%s", strings.Join(lines, "\n"))
-	}
-	if !strings.Contains(lines[reply], "└") {
-		t.Fatalf("the reply is not indented: %q", lines[reply])
-	}
-	if reply == 0 || !strings.Contains(lines[reply-1], "request") {
-		t.Fatalf("the reply does not follow its parent:\n%s", strings.Join(lines, "\n"))
-	}
-}
-
-func TestFeedReplyIsNotIndentedWhenItsParentIsScrolledOut(t *testing.T) {
-	m, _ := feedModel(fakeEvents(), nil)
-	// Four rows put the reply at the top; its parent is above the window.
-	lines := m.feedLines(100, 4)
-	if !strings.Contains(lines[0], "reply") {
-		t.Fatalf("the window does not start at the reply:\n%s", strings.Join(lines, "\n"))
-	}
-	if strings.Contains(lines[0], "└") {
-		t.Fatalf("a reply is indented with no parent above it: %q", lines[0])
-	}
-	// Five rows show the parent first, so the reply hangs under it.
-	lines = m.feedLines(100, 5)
-	if !strings.Contains(lines[1], "└") {
-		t.Fatalf("the reply does not hang under its parent:\n%s", strings.Join(lines, "\n"))
-	}
-}
-
-func TestFeedLifecycleEventsAreHiddenByDefault(t *testing.T) {
-	events := []protocol.FeedEvent{
-		ev(1, -3*time.Minute, "session.new", "", "", "", "", func(e *protocol.FeedEvent) { e.Detail = "name=fresh harness=claude" }),
-		ev(2, -2*time.Minute, "worker.started", "w_1", "", "", "", func(e *protocol.FeedEvent) { e.Detail = "harness=opencode project=shop owner=s_0000000000000001" }),
-		ev(3, -time.Minute, "worker.stopped", "w_1", "", "", "", func(e *protocol.FeedEvent) { e.Detail = "reason=idle" }),
-		ev(4, 0, "worker.refused", "w_2", "", "", "", func(e *protocol.FeedEvent) { e.Detail = "project=nope reason=no such project" }),
-	}
-	m, _ := feedModel(events, nil)
-	text := feedText(m, 100)
-	if strings.Contains(text, "new session") {
-		t.Fatalf("a new session line is shown by default:\n%s", text)
-	}
-	for _, want := range []string{"worker started", "worker stopped", "worker refused"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("%s line is missing:\n%s", want, text)
-		}
-	}
-	m = keys(m, "l")
-	if text := feedText(m, 100); strings.Contains(text, "new session") {
-		t.Fatalf("the dropped lifecycle filter changed the feed:\n%s", text)
-	}
-}
-
-func TestFeedCursorSkipsHiddenLines(t *testing.T) {
-	events := []protocol.FeedEvent{
-		ev(1, -2*time.Minute, "msg.stored", "m_1", "s_0000000000000001", "s_0000000000000002", "request", nil),
-		ev(2, -time.Minute, "session.new", "", "", "", "", func(e *protocol.FeedEvent) { e.Detail = "name=fresh harness=claude" }),
-	}
-	m, _ := feedModel(events, nil)
-	m = keys(m, "4")
-	if it := m.feedItemAt(m.feedCur); it == nil || it.Kind != "msg.stored" {
-		t.Fatalf("the cursor sits on a hidden line: %+v", it)
-	}
-	m = keys(m, "up")
-	if m.feedCur != 0 {
-		t.Fatalf("the cursor moved past the hidden line: %d", m.feedCur)
 	}
 }
 
@@ -379,14 +211,6 @@ func TestMessagesPanelAndCTOColors(t *testing.T) {
 	if !strings.Contains(v, lipgloss.NewStyle().Foreground(roleCTO).Render("CTO")[:7]) {
 		t.Error("CTO sender is not purple")
 	}
-	for _, tc := range []struct {
-		state string
-		color color.Color
-	}{{protocol.StateDelivered, roleGood}, {protocol.StateFailed, roleError}, {protocol.StateReplied, roleAccent}, {protocol.StateStored, roleDim}} {
-		if !strings.Contains(messageState(tc.state), lipgloss.NewStyle().Foreground(tc.color).Render(stateSymbol(tc.state))) {
-			t.Errorf("wrong state color: %s", tc.state)
-		}
-	}
 }
 
 func TestOlderFeedDetectsCTOSender(t *testing.T) {
@@ -394,13 +218,6 @@ func TestOlderFeedDetectsCTOSender(t *testing.T) {
 	f.apply([]protocol.FeedEvent{{Event: protocol.Event{ID: 1, Kind: "msg.stored", MessageID: "m_cto", Detail: "type=request by=cto"}}})
 	if f.byMsg["m_cto"] == nil || !f.byMsg["m_cto"].FromCTO {
 		t.Fatal("CTO sender lost from older feed")
-	}
-}
-
-func TestReplyIndentUsesBoxDrawingMarker(t *testing.T) {
-	m, _ := feedModel(fakeEvents(), nil)
-	if !strings.Contains(feedText(m, 100), "└") {
-		t.Fatal("reply indentation marker is missing")
 	}
 }
 

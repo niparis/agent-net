@@ -103,16 +103,14 @@ type Model struct {
 	weeklyWanted    bool
 	// The Work tab's friction section (decision 0170). It is read only, and
 	// read at most once a minute while that tab is open.
-	friction          protocol.FrictionFindResult
-	frictionLoaded    bool
-	frictionErr       string
-	frictionAt        time.Time
-	showWeekly        bool
-	messageShowEvents bool
-	hideWorkerThreads bool
-	messageSubtab     messageSubtab
-	threadProject     string
-	threadExpanded    map[string]bool
+	friction       protocol.FrictionFindResult
+	frictionLoaded bool
+	frictionErr    string
+	frictionAt     time.Time
+	showWeekly     bool
+	messageSubtab  messageSubtab
+	threadProject  string
+	threadExpanded map[string]bool
 
 	// What the daemon last told us. It stays on screen when a refresh fails.
 	snap             Snapshot
@@ -199,7 +197,7 @@ type Model struct {
 	finderTop                 int
 	input                     textinput.Model
 	focus                     focus
-	feedCur                   int // index in the feed items when the feed has focus
+	feedCur                   int // index of the selected message in the feed
 	open                      *openMsg
 	quitting                  bool
 
@@ -1227,12 +1225,10 @@ func (m *Model) applyFetch(r fetchedMsg) {
 	if r.eventsErr != nil {
 		// Any error shows up as a problem on the next refresh.
 	} else {
-		wasLast := m.feedCur >= m.feedLastVisible()
+		trackLatest := m.focus != focusFeed || m.feedCur >= m.latestVisibleFeedIndex()
 		m.feed.apply(r.events)
-		if m.focus != focusFeed || wasLast {
-			m.feedCur = m.feedLastVisible()
-		} else {
-			m.feedClamp()
+		if trackLatest {
+			m.feedCur = m.latestVisibleFeedIndex()
 		}
 	}
 	m.rebuildConversations()
@@ -1573,7 +1569,7 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			if i == messagesTab {
 				m.focus = focusFeed
-				m.feedCur = m.feedLastVisible()
+				m.feedCur = m.latestVisibleFeedIndex()
 				m.convSel = 0
 				if rows := m.messageConversations(); len(rows) > 0 && !m.convLoaded {
 					m.feedCur = rows[0].items[0]
@@ -1938,7 +1934,6 @@ func (m *Model) move(delta int) {
 			}
 			return
 		}
-		m.moveFeed(delta)
 		return
 	}
 	vis := m.visible()
@@ -2639,12 +2634,18 @@ func (m Model) applyCTOUI(q protocol.UIRequest) (tea.Model, tea.Cmd) {
 		if q.Tab == "sessions" {
 			m.ensureSelection()
 		} else {
-			m.feedCur = m.feedLastVisible()
-			for i := len(m.feed.items) - 1; i >= 0; i-- {
-				it := m.feed.items[i]
-				if q.Select != "" && (it.From == m.selected || it.To == m.selected) && m.feedShows(it) {
-					m.feedCur = i
-					break
+			m.feedCur = m.latestVisibleFeedIndex()
+			if q.Select != "" {
+				latest := -1
+				for _, row := range m.messageConversations() {
+					if row.from == m.selected || row.to == m.selected {
+						for _, index := range row.items {
+							latest = max(latest, index)
+						}
+					}
+				}
+				if latest >= 0 {
+					m.feedCur = latest
 				}
 			}
 		}
