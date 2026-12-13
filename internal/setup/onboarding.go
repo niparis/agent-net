@@ -22,17 +22,15 @@ var execSetupTUI = func(exe string) error {
 }
 
 type setupSummary struct {
-	nodes          []protocol.NodeView
-	nodesKnown     bool
-	agents         []protocol.AgentView
-	agentsKnown    bool
-	projects       []protocol.ProjectView
-	projectsKnown  bool
-	graph          protocol.Graph
-	graphKnown     bool
-	protected      protocol.ProtectedProviders
-	protectedKnown bool
-	workersKnown   bool
+	nodes         []protocol.NodeView
+	nodesKnown    bool
+	agents        []protocol.AgentView
+	agentsKnown   bool
+	projects      []protocol.ProjectView
+	projectsKnown bool
+	graph         protocol.Graph
+	graphKnown    bool
+	workersKnown  bool
 }
 
 type setupPoint struct {
@@ -141,7 +139,6 @@ func (r *runner) readSetupSummary(ctx context.Context, cl *client.Client) setupS
 	var graph protocol.GraphGot
 	summary.graphKnown = setupCall(ctx, cl, protocol.OpGraphGet, nil, &graph)
 	summary.graph = graph.Graph
-	summary.protectedKnown = setupCall(ctx, cl, protocol.OpProtectedProvidersGet, nil, &summary.protected)
 	var workers protocol.WorkersResult
 	summary.workersKnown = setupCall(ctx, cl, "workers", protocol.WorkersQuery{}, &workers)
 	return summary
@@ -206,6 +203,8 @@ func (r *runner) setupPoints(summary setupSummary, host string) []setupPoint {
 		if summary.projectsKnown {
 			points = append(points, r.mapPoint(summary))
 		}
+	} else if r.joining && r.statusClient != nil {
+		points = append(points, r.workPoint(summary))
 	}
 	return points
 }
@@ -347,6 +346,42 @@ func (r *runner) mapPoint(summary setupSummary) setupPoint {
 
 func hasCharter(c protocol.Charter) bool {
 	return strings.TrimSpace(c.Purpose+c.Maturity+c.Accepts+c.Refuses+c.FeatureRequests+c.Escalate+c.MaturityNote+c.Rules) != ""
+}
+
+// workPoint says whether this joining machine takes workers, and which harnesses
+// it has. It reads nothing from disk.
+func (r *runner) workPoint(summary setupSummary) setupPoint {
+	text := r.statusInfo.Hostname
+	if text == "" {
+		text = "This machine"
+	}
+	if r.statusInfo.Launch {
+		text += " takes workers."
+	} else {
+		text += " does not take workers."
+	}
+	if harnesses := r.harnessNames(summary); len(harnesses) > 0 {
+		text += " Harnesses: " + strings.Join(harnesses, ", ") + "."
+	}
+	return setupPoint{label: setupLabel("Work", "Quotas"), first: text}
+}
+
+func (r *runner) harnessNames(summary setupSummary) []string {
+	var names []string
+	for _, h := range r.foundHarnesses {
+		names = appendUnique(names, h)
+	}
+	if len(names) == 0 {
+		for _, node := range summary.nodes {
+			if node.NodeID == r.statusInfo.NodeID {
+				for _, h := range node.Harnesses {
+					names = appendUnique(names, h.Name)
+				}
+			}
+		}
+	}
+	sortHarnessNames(names)
+	return names
 }
 
 func sortHarnessNames(names []string) {

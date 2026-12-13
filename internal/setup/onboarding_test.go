@@ -412,6 +412,29 @@ func TestSetupLabelsMatchTUITabs(t *testing.T) {
 	}
 }
 
+// A joining machine has no quota reading of its own. Its Work line says whether
+// it takes workers, and the key on that line must open the Quotas tab.
+func TestJoiningSetupWorkLinePointsAtQuotas(t *testing.T) {
+	tempSetupDirs(t)
+	fixture, joining, harnesses, _ := onboardingFixture("joining-machine")
+	fakeSetupDaemon(t, fixture)
+	oldTTY := openTTY
+	openTTY = func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("n\n")), nil }
+	t.Cleanup(func() { openTTY = oldTTY })
+	var out strings.Builder
+	r := &runner{Options: Options{Out: &out, Exe: "/fake/agent-net"}, joining: joining, foundHarnesses: harnesses, interactive: true}
+	r.daemonStatus(context.Background())
+	r.finish(context.Background())
+
+	got, ok := setupLabels(out.String())["Work"]
+	if !ok {
+		t.Fatalf("missing the Work line in:\n%s", out.String())
+	}
+	if want := tabs.Key("Quotas"); got != want {
+		t.Errorf("Work points at key %q, want %q", got, want)
+	}
+}
+
 func TestSetupWaitsForFirstNonEmptyAgentList(t *testing.T) {
 	tempSetupDirs(t)
 	fixture, joining, harnesses, _ := onboardingFixture("first-machine")
