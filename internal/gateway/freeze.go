@@ -231,15 +231,17 @@ func (g *Gateway) startWait(method, _ string) func() {
 	return g.freeze.begin(method, false)
 }
 
-func (g *Gateway) startLoop(name string) func() {
+// startLoop times one pass of a background loop. A loop made of several steps
+// passes them in, and its slow line names the slowest.
+func (g *Gateway) startLoop(name string, steps ...*slowSteps) func() {
 	start := time.Now()
 	if g.freeze == nil {
-		return func() { g.slowLoop(name, start) }
+		return func() { g.slowLoop(name, start, steps...) }
 	}
 	end := g.freeze.begin(name, true)
 	return func() {
 		end()
-		g.slowLoop(name, start)
+		g.slowLoop(name, start, steps...)
 	}
 }
 

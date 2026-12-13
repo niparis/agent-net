@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"log"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -40,6 +41,22 @@ func TestSlowRequestAndLoopLog(t *testing.T) {
 	logs.Reset()
 	g.slowLoop("expiry", time.Now().Add(-250*time.Millisecond))
 	if strings.Count(logs.String(), "event=slow") != 1 || !strings.Contains(logs.String(), "loop=expiry ms=") {
+		t.Fatal(logs.String())
+	}
+}
+
+func TestSlowExpiryNamesStep(t *testing.T) {
+	t.Parallel()
+	g, logs := loggedGateway(t)
+	// A write held elsewhere makes the first step that writes the slow one.
+	tx, err := g.store.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := time.AfterFunc(400*time.Millisecond, func() { _ = tx.Rollback() })
+	defer release.Stop()
+	g.expiryTick(t.Context())
+	if !regexp.MustCompile(`event=slow loop=expiry ms=\d+ step=session_stalls:\d+ms`).MatchString(logs.String()) {
 		t.Fatal(logs.String())
 	}
 }
