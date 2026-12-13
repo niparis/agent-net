@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	tea "charm.land/bubbletea/v2"
@@ -35,188 +36,135 @@ type conversationMessagesMsg struct {
 }
 
 // messageConversations returns the rows the Messages tab draws. When the
-// gateway has answered, they are the stored rows merged with the live feed;
-// before that they are the feed groups.
+// gateway has answered they are kept, and rebuilt when something changes;
+// before that they are built from the feed on every read.
 func (m Model) messageConversations() []messageConversation {
 	if m.convLoaded {
 		return m.convs
 	}
-	return m.visibleConversations(m.feedConversations())
+	return m.buildConversations()
 }
 
 // selectedConversationIndex is the selected row. The stored list keeps its own
-// cursor; the feed fallback follows the feed cursor.
+// cursor; before it loads, the selection follows the feed cursor.
 func (m Model) selectedConversationIndex(rows []messageConversation) int {
-	if len(rows) == 0 {
-		return 0
-	}
 	if m.convLoaded {
-		return min(max(m.convSel, 0), len(rows)-1)
+		return max(min(m.convSel, len(rows)-1), 0)
 	}
-	return m.conversationIndex(rows)
+	return max(slices.IndexFunc(rows, func(r messageConversation) bool { return slices.Contains(r.items, m.feedCur) }), 0)
 }
 
-// rebuildConversations merges the stored page with the live feed. A live row
-// updates the matching stored row, and a conversation the owner has just
-// exchanged appears at the top from the feed before the next page arrives.
+// selectedConversation is the row the list has marked.
+func (m Model) selectedConversation() (messageConversation, bool) {
+	rows := m.messageConversations()
+	if len(rows) == 0 {
+		return messageConversation{}, false
+	}
+	return rows[m.selectedConversationIndex(rows)], true
+}
+
+// rebuildConversations builds the list again and keeps the same row selected.
 func (m *Model) rebuildConversations() {
 	selID := ""
-	if m.convLoaded && m.convSel >= 0 && m.convSel < len(m.convs) {
+	if m.convSel >= 0 && m.convSel < len(m.convs) {
 		selID = m.convs[m.convSel].id
 	}
-	live := m.feedConversations()
-	if !m.convLoaded {
-		m.convs = m.visibleConversations(live)
-		if m.convSel >= len(m.convs) {
-			m.convSel = max(len(m.convs)-1, 0)
-		}
-		return
+	m.convs = m.buildConversations()
+	if i := slices.IndexFunc(m.convs, func(r messageConversation) bool { return r.id == selID }); i >= 0 {
+		m.convSel = i
 	}
-	rows := make([]messageConversation, 0, len(live)+len(m.storedConvs))
-	byID := map[string]int{}
-	workerIndex := map[string]int{}
-	for _, r := range live {
-		byID[r.id] = len(rows)
-		if r.worker && r.workerSession != "" {
-			if _, ok := workerIndex[r.workerSession]; !ok {
-				workerIndex[r.workerSession] = len(rows)
-			}
-		}
-		rows = append(rows, r)
-	}
-	for _, v := range m.storedConvs {
-		row := m.storedConversation(v)
-		i, ok := byID[v.ID]
-		if !ok && row.worker && row.workerSession != "" {
-			i, ok = workerIndex[row.workerSession]
-		}
-		if ok {
-			r := &rows[i]
-			if row.at.After(r.at) {
-				r.at, r.lastLine, r.state, r.lastMsgID = row.at, row.lastLine, row.state, row.lastMsgID
-				r.typ = row.typ
-			}
-			if r.typ == "" {
-				r.typ = row.typ
-			}
-			if row.worker {
-				// The gateway counts a worker's content messages across all of
-				// its conversations; the live feed sees only recent events.
-				r.count = row.count
-			} else {
-				r.count = max(r.count, row.count)
-			}
-			r.stored, r.convID = true, row.convID
-			if r.from == "" {
-				r.from, r.to = row.from, row.to
-			}
-			if r.fromName == "" {
-				r.fromName, r.toName = row.fromName, row.toName
-			}
-			if r.lastMsgID == "" {
-				r.lastMsgID = row.lastMsgID
-			}
-			if r.workerSession == "" && row.worker {
-				r.worker, r.workerSession, r.workerOwner = true, row.workerSession, row.workerOwner
-			}
-			if row.task != "" {
-				r.task = row.task
-			}
-			r.system = r.system || row.system
-			if row.systemKind != systemOther {
-				r.systemKind = row.systemKind
-			}
-			r.ownerNamed = r.ownerNamed || row.ownerNamed
-			r.blocked = r.blocked || row.blocked
-			if r.peakHour == 0 && r.medianHour == 0 {
-				r.peakHour, r.medianHour = row.peakHour, row.medianHour
-			}
-			if r.fromHarness == "" {
-				r.fromHarness = row.fromHarness
-			}
-			if r.toHarness == "" {
-				r.toHarness = row.toHarness
-			}
-			if len(r.links) == 0 {
-				r.links = row.links
-			}
-			continue
-		}
-		byID[v.ID] = len(rows)
-		if row.worker && row.workerSession != "" {
-			if _, exists := workerIndex[row.workerSession]; !exists {
-				workerIndex[row.workerSession] = len(rows)
-			}
-		}
-		rows = append(rows, row)
-	}
-	// The active sub-tab, the filters and the sort run on the merged rows the
-	// screen already holds. The gateway is not asked again.
-	m.convs = m.visibleConversations(rows)
-	if selID != "" {
-		for i := range m.convs {
-			if m.convs[i].id == selID {
-				m.convSel = i
-				break
-			}
-		}
-	}
-	if m.convSel >= len(m.convs) {
-		m.convSel = max(len(m.convs)-1, 0)
-	}
+	m.convSel = min(m.convSel, max(len(m.convs)-1, 0))
 }
 
-// storedConversation turns one gateway row into a row the screen draws.
-func (m Model) storedConversation(v protocol.ConversationView) messageConversation {
-	c := messageConversation{
-		id: v.ID, convID: v.ID, from: v.From, to: v.To, fromName: v.FromName, toName: v.ToName,
-		count: v.Count, lastLine: sanitize(v.LastLine), state: v.State, typ: v.Type, at: v.At,
-		lastMsgID: v.LastMessageID, cto: v.FromCTO, ownerInstruction: v.OwnerInstruction,
-		stored: true, task: sanitize(v.Task),
-		fromHarness: v.FromHarness, toHarness: v.ToHarness,
-		ownerNamed: v.OwnerNamed || v.OwnerInstruction, blocked: v.Blocked,
-		peakHour: v.PeakHour, medianHour: v.MedianHour,
-	}
-	if v.System {
-		c.system = true
-		line := v.SystemLine
-		if line == "" {
-			line = v.LastLine
+// buildConversations makes the one list: the live feed grouped into rows, with
+// the stored rows folded in. A conversation the owner has just exchanged is
+// there from the feed before the next page arrives. The sub-tab, the filters
+// and the sort run on these rows; the gateway is not asked again.
+func (m Model) buildConversations() []messageConversation {
+	rows := m.feedConversations()
+	byID, byWorker := map[string]int{}, map[string]int{}
+	index := func(i int, id, worker string) {
+		byID[id] = i
+		if _, ok := byWorker[worker]; !ok && worker != "" {
+			byWorker[worker] = i
 		}
-		c.systemKind, _ = classifySystemMessage("agent-net", line)
+	}
+	for i, r := range rows {
+		index(i, r.id, r.workerSession)
+	}
+	workers := m.snapshotWorkers()
+	for _, v := range m.storedConvs {
+		worker, owner := v.WorkerSession, firstNonEmpty(v.WorkerOwner, v.From)
+		if worker == "" {
+			worker, owner, _ = workerPair(v.From, v.To, workers)
+		}
+		i, ok := byID[v.ID]
+		if !ok && worker != "" {
+			i, ok = byWorker[worker]
+		}
+		if !ok {
+			i = len(rows)
+			rows = append(rows, messageConversation{id: v.ID})
+			index(i, v.ID, worker)
+		}
+		foldStored(&rows[i], v, worker, owner)
+	}
+	return m.visibleConversations(rows)
+}
+
+// foldStored adds one gateway row to a list row, which is either empty or
+// already holds the live messages of the same conversation.
+func foldStored(r *messageConversation, v protocol.ConversationView, worker, owner string) {
+	empty := !r.stored && len(r.items) == 0
+	system, kind := v.System, systemOther
+	if v.System {
+		kind, _ = classifySystemMessage("agent-net", firstNonEmpty(v.SystemLine, v.LastLine))
 	}
 	if k, ok := classifySystemMessage("", v.LastLine); ok {
-		c.system, c.systemKind = true, k
+		system, kind = true, k
 	}
-	if c.system {
-		c.recipient = v.SystemTo
-		if c.recipient == "" {
-			c.recipient = v.To
+	if empty {
+		r.cto = v.FromCTO
+		if system {
+			r.recipient = firstNonEmpty(v.SystemTo, v.To)
 		}
 	}
-	c.burst = m.threadBurst(c)
-	c.links = m.threadLinks(c)
-	if v.WorkerSession != "" {
-		c.worker, c.workerSession, c.workerOwner = true, v.WorkerSession, v.WorkerOwner
-		if c.workerOwner == "" {
-			c.workerOwner = v.From
-		}
-		return c
+	if empty || v.At.After(r.at) {
+		r.at, r.lastLine, r.state, r.lastMsgID, r.typ = v.At, sanitize(v.LastLine), v.State, v.LastMessageID, v.Type
 	}
-	m.markWorker(&c)
-	return c
-}
-
-// markWorker finds a worker at one end of a stored conversation and names the
-// owner. The task itself comes from the worker's session in the snapshot.
-func (m Model) markWorker(c *messageConversation) {
-	for _, pair := range [][2]string{{c.from, c.to}, {c.to, c.from}} {
-		a, ok := m.agentByID(pair[0])
-		if ok && a.Worker != nil && a.Worker.Owner == pair[1] {
-			c.worker, c.workerSession, c.workerOwner = true, pair[0], pair[1]
-			return
+	r.typ = firstNonEmpty(r.typ, v.Type)
+	r.lastMsgID = firstNonEmpty(r.lastMsgID, v.LastMessageID)
+	if worker != "" {
+		// The gateway counts a worker's content messages across all of its
+		// conversations; the live feed sees only recent events.
+		r.count = v.Count
+		if r.workerSession == "" {
+			r.worker, r.workerSession, r.workerOwner = true, worker, owner
 		}
+	} else {
+		r.count = max(r.count, v.Count)
 	}
+	r.stored, r.convID = true, v.ID
+	if r.from == "" {
+		r.from, r.to = v.From, v.To
+	}
+	if r.fromName == "" {
+		r.fromName, r.toName = v.FromName, v.ToName
+	}
+	if task := sanitize(v.Task); task != "" {
+		r.task = task
+	}
+	r.system = r.system || system
+	if kind != systemOther {
+		r.systemKind = kind
+	}
+	r.ownerNamed = r.ownerNamed || v.OwnerNamed || v.OwnerInstruction
+	r.blocked = r.blocked || v.Blocked
+	if r.peakHour == 0 && r.medianHour == 0 {
+		r.peakHour, r.medianHour = v.PeakHour, v.MedianHour
+	}
+	r.fromHarness = firstNonEmpty(r.fromHarness, v.FromHarness)
+	r.toHarness = firstNonEmpty(r.toHarness, v.ToHarness)
 }
 
 // partyName prefers the session name the screen already knows and falls back
@@ -281,12 +229,8 @@ func (m *Model) wantConversationDetails() tea.Cmd {
 	if m.tab != messagesTab || m.help {
 		return nil
 	}
-	rows := m.messageConversations()
-	if len(rows) == 0 {
-		return nil
-	}
-	row := rows[m.selectedConversationIndex(rows)]
-	if row.event || row.convID == "" {
+	row, ok := m.selectedConversation()
+	if !ok || row.event || row.convID == "" {
 		return nil
 	}
 	// A live feed row already has its messages; the gateway read is for a
@@ -324,60 +268,44 @@ func (m *Model) applyConversationPage(msg conversationPageMsg) {
 	if msg.page.Version != 0 {
 		m.convVersion = msg.page.Version
 	}
-	if msg.first {
-		if msg.page.Total < len(m.storedConvs) {
-			// A thread left the list. Page one cannot say which older row
-			// went, so start again from this page and load the rest.
-			m.storedConvs = append(m.storedConvs[:0], msg.page.Conversations...)
-			m.convNext = msg.page.Next
-			m.convLoaded = true
-			m.rebuildConversations()
-			return
-		}
-		// A list that was already complete stays complete: a poll of page one
-		// finds every thread that changed, because a changed thread is the
-		// newest row of the page. Only a load that is still walking pages keeps
-		// the cursor.
-		wasComplete := m.convLoaded && m.convNext == ""
-		merged := make(map[string]protocol.ConversationView, len(m.storedConvs)+len(msg.page.Conversations))
-		for _, v := range m.storedConvs {
-			merged[v.ID] = v
-		}
-		for _, v := range msg.page.Conversations {
-			merged[v.ID] = v
-		}
+	// A list that was already complete stays complete: a poll of page one
+	// finds every thread that changed, because a changed thread is the newest
+	// row of the page. Only a load that is still walking pages keeps the cursor.
+	wasComplete := m.convLoaded && m.convNext == ""
+	// A thread left the list. Page one cannot say which older row went, so
+	// start again from this page and load the rest.
+	reload := msg.first && msg.page.Total < len(m.storedConvs)
+	if reload {
 		m.storedConvs = m.storedConvs[:0]
-		for _, v := range merged {
-			m.storedConvs = append(m.storedConvs, v)
-		}
-		next := msg.page.Next
+	}
+	held := make(map[string]int, len(m.storedConvs))
+	for i, v := range m.storedConvs {
+		held[v.ID] = i
+	}
+	for _, v := range msg.page.Conversations {
+		i, ok := held[v.ID]
 		switch {
-		case wasComplete:
-			next = ""
-		case m.convNext != "" && len(m.storedConvs) > len(msg.page.Conversations):
-			// Older pages are already loaded. Keep the cursor for the next
-			// page that is still missing instead of walking back to page two
-			// on every refresh.
-			next = m.convNext
+		case !ok:
+			m.storedConvs = append(m.storedConvs, v)
+		case msg.first:
+			// Page one is the newest word on a thread; an older page is not.
+			m.storedConvs[i] = v
 		}
-		m.convNext = next
-		if msg.page.Total > 0 || len(msg.page.Conversations) > 0 {
-			m.convLoaded = true
-		}
-	} else {
-		seen := make(map[string]bool, len(m.storedConvs))
-		for _, v := range m.storedConvs {
-			seen[v.ID] = true
-		}
-		for _, v := range msg.page.Conversations {
-			if !seen[v.ID] {
-				m.storedConvs = append(m.storedConvs, v)
-			}
-		}
+	}
+	switch {
+	case reload || !msg.first:
 		m.convNext = msg.page.Next
-		if len(m.storedConvs) > 0 {
-			m.convLoaded = true
-		}
+	case wasComplete:
+		m.convNext = ""
+	case m.convNext != "" && len(m.storedConvs) > len(msg.page.Conversations):
+		// Older pages are already loaded. Keep the cursor for the next page
+		// that is still missing instead of walking back to page two on every
+		// refresh.
+	default:
+		m.convNext = msg.page.Next
+	}
+	if reload || len(m.storedConvs) > 0 || (msg.first && msg.page.Total > 0) {
+		m.convLoaded = true
 	}
 	sort.SliceStable(m.storedConvs, func(i, j int) bool {
 		if m.storedConvs[i].At.Equal(m.storedConvs[j].At) {
@@ -397,18 +325,23 @@ func (m *Model) applyConversationMessages(msg conversationMessagesMsg) {
 	m.convDetail[msg.id] = convDetail{msgs: msg.msgs}
 }
 
-// conversationLines returns the chat lines of a stored conversation, oldest
-// first. Feed lines that arrived after the fetched page go at the end.
-func (m Model) conversationLines(c messageConversation, w int) []string {
+// conversationChat returns the chat lines of a conversation, oldest first: the
+// stored messages, then the feed lines that arrived after the fetched page. A
+// system group shows the stored messages and then one line per notice.
+func (m Model) conversationChat(c messageConversation, w int) []string {
+	if c.event {
+		return []string{sDim.Render("System event")}
+	}
 	var msgs []threadMsg
 	seen := map[string]bool{}
 	selectedID := ""
-	if m.feedCur >= 0 && m.feedCur < len(m.feed.items) {
-		selectedID = m.feed.items[m.feedCur].MsgID
+	if it := m.feedItemAt(m.feedCur); it != nil && !c.system {
+		selectedID = it.MsgID
 	}
-	if d, ok := m.convDetail[c.convID]; ok && d.err == "" {
-		for i := len(d.msgs) - 1; i >= 0; i-- {
-			msg := d.msgs[i]
+	detail := m.convDetail[c.convID]
+	if detail.err == "" {
+		for i := len(detail.msgs) - 1; i >= 0; i-- {
+			msg := detail.msgs[i]
 			if msg.ID == "" || seen[msg.ID] {
 				continue
 			}
@@ -418,31 +351,37 @@ func (m Model) conversationLines(c messageConversation, w int) []string {
 				selected: msg.ID == selectedID})
 		}
 	}
-	for _, i := range c.items {
-		it := m.feed.items[i]
-		if it.MsgID != "" && seen[it.MsgID] {
-			continue
-		}
-		if it.MsgID != "" {
+	if !c.system {
+		for _, i := range c.items {
+			it := m.feed.items[i]
+			if it.MsgID != "" && seen[it.MsgID] {
+				continue
+			}
 			seen[it.MsgID] = true
-		}
-		body := it.Body
-		if body == "" {
-			body = m.missingMessageBody(it)
-		}
-		msgs = append(msgs, threadMsg{id: it.MsgID, parent: it.Parent, from: it.From, workerSession: c.workerSession,
-			fromCTO: it.FromCTO, ownerInstruction: it.OwnerInstruction, at: it.At, body: body,
-			bodyMissing: it.Body == "", selected: i == m.feedCur})
-	}
-	if len(msgs) == 0 {
-		if d, ok := m.convDetail[c.convID]; ok && d.err != "" {
-			return []string{sDim.Render(clip(d.err, w))}
-		}
-		if m.convDetailLoading[c.convID] || c.stored {
-			return []string{sDim.Render("loading messages")}
+			body := it.Body
+			if body == "" {
+				body = m.missingMessageBody(it)
+			}
+			msgs = append(msgs, threadMsg{id: it.MsgID, parent: it.Parent, from: it.From, workerSession: c.workerSession,
+				fromCTO: it.FromCTO, ownerInstruction: it.OwnerInstruction, at: it.At, body: body,
+				bodyMissing: it.Body == "", selected: i == m.feedCur})
 		}
 	}
-	return m.threadLines(msgs, w)
+	out := m.threadLines(msgs, w)
+	for _, line := range c.systemLines {
+		for _, wrapped := range wrap(line, w) {
+			out = append(out, sDim.Render(wrapped))
+		}
+	}
+	switch {
+	case len(out) > 0:
+		return out
+	case detail.err != "":
+		return []string{sDim.Render(clip(detail.err, w))}
+	case c.system || c.stored || m.convDetailLoading[c.convID]:
+		return []string{sDim.Render("loading messages")}
+	}
+	return nil
 }
 
 // lipglossAccent is the selected-row and owner-marker colour.

@@ -240,7 +240,7 @@ func TestThreadFlagsAndBurstRule(t *testing.T) {
 	m.now = func() time.Time { return t0 }
 	owner := messageConversation{
 		id: "owner", from: "s_a", to: "s_b", fromName: "lead", toName: "peer",
-		lastLine: "deploy the fix", at: t0.Add(-time.Minute), ownerInstruction: true,
+		lastLine: "deploy the fix", at: t0.Add(-time.Minute), ownerNamed: true,
 	}
 	if line := ansi.Strip(m.messageConversationText(owner, 120, false)); !strings.Contains(line, "you→") {
 		t.Fatalf("owner marker missing: %q", line)

@@ -184,12 +184,15 @@ func firstWords(body string, limit int) string {
 	return cut + "…"
 }
 
-// messageLinks is the PRs, changes and asks the body names, so the body
-// does not have to carry them as noise. A body that names none has no line.
+// messageLinks is the PRs, changes and asks the body names, cut short, so the
+// body does not have to carry them as noise. A body that names none has no line.
 func messageLinks(msg threadMsg) []string {
 	var out []string
 	for _, link := range linksIn(msg.body) {
-		out = append(out, linkLabel(link))
+		if len(link) > 52 {
+			link = link[:51] + "…"
+		}
+		out = append(out, link)
 	}
 	return out
 }
