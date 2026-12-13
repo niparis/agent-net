@@ -22,6 +22,8 @@ type phasesKey struct{}
 // answered "accepted" while the start goes on.
 type answerEarlyKey struct{}
 
+type startNoticeIDKey struct{}
+
 // callPhases records how long each part of one call took, for the slow log.
 type callPhases struct {
 	mu    sync.Mutex
@@ -106,12 +108,20 @@ type startOutcome struct {
 // start is done in time the caller gets its normal answer. When it is not, the
 // caller gets "accepted" with a start id, and the end of the start reaches the
 // caller as a notice (started, queued or not started).
-func (d *Daemon) startWithinBudget(ctx context.Context, caller string, p protocol.WorkerStartRequest, ph *callPhases, run func(context.Context) (*protocol.WorkerStartResult, error)) (*protocol.WorkerStartResult, error) {
+func (d *Daemon) startWithinBudget(ctx context.Context, caller string, p protocol.WorkerStartRequest, ph *callPhases, run func(context.Context) (*protocol.WorkerStartResult, error)) (result *protocol.WorkerStartResult, err error) {
 	budget := workerStartAnswerBudget
 	if d.cfg.testStartBudget > 0 {
 		budget = d.cfg.testStartBudget
 	}
 	id := protocol.NewID("a")
+	defer func() {
+		// A fast answer may leave the launch running too. Its final notice
+		// carries this reference, so it must resolve just like an accepted one.
+		if err == nil && result != nil && result.Status == "starting" {
+			d.noteAccepted(id)
+			d.settleAccepted(id, result, nil)
+		}
+	}()
 	began := time.Now()
 	var mu sync.Mutex
 	detached := false
@@ -119,7 +129,7 @@ func (d *Daemon) startWithinBudget(ctx context.Context, caller string, p protoco
 	d.goBackground(func() {
 		// The start outlives the request: the caller may already have its
 		// answer, or have gone.
-		res, err := run(d.ctoCtx)
+		res, err := run(context.WithValue(d.ctoCtx, startNoticeIDKey{}, id))
 		d.slowCall("worker_start.background", began, ph)
 		mu.Lock()
 		if !detached {
@@ -172,21 +182,29 @@ func (d *Daemon) reportAcceptedStart(id, caller string, p protocol.WorkerStartRe
 	case err != nil:
 		d.Logf("worker.not_started start=%s project=%s harness=%s reason=%q", id, p.Project, p.Harness, err.Error())
 		d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: p.Project, Harness: p.Harness, Status: protocol.StartReportNotStarted, Note: err.Error()})
+	case res.Status == "starting":
+		// The launching machine sends the final notice after task delivery.
+		// Retire this daemon's restart fallback rather than waking twice.
+		d.st.dropStartOutcome(startReportOutcomeKey(id))
+		return
 	case res.Status == "queued":
-		note := fmt.Sprintf("no machine has room now: the start waits at the gateway (queue id %s, position %d). A notice follows when it starts.", res.QueueID, res.Position)
+		shortNote := fmt.Sprintf("no machine has room now: the start waits at the gateway (queue id %s, position %d). A notice follows when it starts.", res.QueueID, res.Position)
+		note := shortNote
 		if res.ModelNote != "" {
 			note += "\nmodel note: " + res.ModelNote
 		}
 		if flags := protocol.BriefFlagsNote(res.BriefFlags); flags != "" {
 			note += "\n" + flags
+			shortNote += "\n" + flags
 		}
 		// The note alone is cut to one short line at the gateway, which would
-		// drop the model note and the flags. The body keeps the whole notice;
+		// drop the flags. The body keeps the whole notice;
 		// an older gateway falls back to the note.
-		body := protocol.WorkerStartReportText(protocol.StartReportQueued, res.Project, res.Harness, id, note)
+		body := protocol.WorkerStartReportText(protocol.StartReportQueued, res.Project, res.Harness, id, shortNote)
 		d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: res.Project, Harness: res.Harness, Status: protocol.StartReportQueued, Note: note, Body: body})
 	default:
-		body := protocol.WorkerAcceptedStartText(id, res.Status, res.SessionID, res.Harness, res.Model, res.Project, res.Hostname, res.Worktree, res.Branch, res.OwnerLine, res.Why, res.BriefFlags, res.ModelNote)
+		selection := protocol.ParseModelSelection(res.Harness, res.Provider, res.Model, res.Effort)
+		body := protocol.WorkerAcceptedStartText(id, res.Status, res.SessionID, res.Harness, selection.LegacyModel(), res.Project, res.Hostname, res.Worktree, res.Branch, res.OwnerLine, res.Why, res.BriefFlags) + protocol.WorkerPermissionsLine(res.Permissions, res.Harness, res.OSSandbox) + "\n"
 		// The gateway makes the notice: the worker's own session may not be
 		// registered there yet, and a notice sent as that session is refused.
 		d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: res.Project, Harness: res.Harness, Status: res.Status, Body: body})

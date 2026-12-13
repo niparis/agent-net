@@ -491,6 +491,8 @@ const defaultStepTaskQuietWindow = 10 * time.Second
 const defaultStepTaskRecentWindow = 30 * time.Second
 const defaultStepTaskBatchCap = 25
 
+type handbackCallerKey struct{}
+
 type stepTaskBatch struct {
 	session string
 	targets []nodeTaskTarget
@@ -922,7 +924,10 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 		recent := recentBySession[session]
 		b, hasBatch := g.stepBatches[session]
 
-		if !recent && (!hasBatch || len(b.targets) == 0) {
+		// A hand-back's caller task can join its done notice in this same
+		// quiet window. The timer still sends the task if no notice follows.
+		deferredCaller, _ := ctx.Value(handbackCallerKey{}).(string)
+		if session != deferredCaller && !recent && (!hasBatch || len(b.targets) == 0) {
 			if len(batchable) == 1 {
 				immediateSingle = append(immediateSingle, batchable[0])
 			} else {
