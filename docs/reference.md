@@ -886,7 +886,7 @@ calls wait until the workers are taken back.
 
 **Gateway tables.** What each table in `gateway.db` holds, who writes and reads it, where its rows show, and how long they are kept: [gateway-data.md](gateway-data.md).
 
-On macOS, setup and daemon service refresh retry a failed LaunchAgent bootstrap for about one minute. Each attempt and its result is written to the service log. If refresh cannot open the log, it leaves the running job alone.
+On macOS, setup and daemon service refresh retry a failed LaunchAgent bootstrap for about one minute. Each attempt and its result is written to the service log. If refresh cannot open the log, it leaves the running job alone. Restart also bootstraps an unloaded LaunchAgent and logs the attempt to the service log.
 
 **Schema version guard.** The gateway refuses to open a database written by a newer agent-net. The error is `gateway.db schema version N is newer than this agent-net (knows M); upgrade agent-net or restore the backup taken before the upgrade`, and the process exits instead of serving requests. An older binary cannot run a newer schema safely: it would ignore tables, columns and triggers it does not know and could drop the rules the newer code enforced. Rolling back after a release that changed the schema means stopping the gateway and restoring the backup taken before that upgrade: `agent-net gateway restore --backup /path/to/backup --to /path/to/new-data`, then start the gateway with that new data directory. A backup made by a newer release is refused in the same way. The message appears in the gateway log: the systemd journal on Linux (`journalctl --user -u agent-net-gateway`) or `~/Library/Logs/agent-net-gateway.log` on macOS.
 

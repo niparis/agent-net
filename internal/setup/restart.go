@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -43,7 +44,25 @@ func restartService(name, platform string) (string, error) {
 		target := fmt.Sprintf("gui/%d/%s", os.Getuid(), service.Label())
 		out, err := exec.Command(path, "kickstart", "-k", target).CombinedOutput()
 		if err != nil {
-			return "", fmt.Errorf("launchctl kickstart %s: %s", target, firstLine(strings.TrimSpace(string(out)), err))
+			if !strings.Contains(string(out), "Could not find service") {
+				return "", fmt.Errorf("launchctl kickstart %s: %s", target, firstLine(strings.TrimSpace(string(out)), err))
+			}
+			logPath := filepath.Join(home(), "Library", "Logs", service.LogName())
+			logFile, logErr := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+			if logErr != nil {
+				return "", fmt.Errorf("open LaunchAgent restart log: %w", logErr)
+			}
+			defer logFile.Close()
+			fmt.Fprintln(logFile, "restart LaunchAgent: service not loaded; bootstrap attempt 1")
+			domain := fmt.Sprintf("gui/%d", os.Getuid())
+			plist := filepath.Join(launchAgentsDir(), service.PlistName())
+			cmd := exec.Command(path, "bootstrap", domain, plist)
+			cmd.Stdout, cmd.Stderr = logFile, logFile
+			if err := cmd.Run(); err != nil {
+				fmt.Fprintln(logFile, "restart LaunchAgent: bootstrap failed")
+				return "", fmt.Errorf("launchctl bootstrap failed; see %s: %w", logPath, err)
+			}
+			fmt.Fprintln(logFile, "restart LaunchAgent: bootstrap succeeded")
 		}
 		return name + " restarted", nil
 	}
