@@ -187,7 +187,7 @@ func TestAntigravityPreservesTextAcrossGuidanceRefreshAndUninstall(t *testing.T)
 		t.Fatal(r.Err)
 	}
 	got, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(got), "Changed introduction.") || !strings.Contains(string(got), "# Personal\nKeep this.") {
+	if err != nil || !strings.Contains(string(got), "Other coding agents run") || strings.Contains(string(got), "Changed introduction.") || !strings.Contains(string(got), "# Personal\nKeep this.") {
 		t.Fatalf("refresh lost text: %s %v", got, err)
 	}
 	if err = RemoveAntigravity(); err != nil {

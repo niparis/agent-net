@@ -16,14 +16,10 @@ import (
 // protocol.DefaultAutoContinues per worker task. These are not the caller's
 // rework and do not count in the difficulty calibration.
 
-// autoContinueEnabledWith combines the run choice with the current rule.
-func autoContinueEnabledWith(snap settings.Snapshot, repo string, requested *bool) bool {
-	where := settings.Where{Repo: repo}
-	if requested != nil {
-		b, _ := json.Marshal(*requested)
-		where.Run = map[string]json.RawMessage{"workers.auto_continue": b}
-	}
-	return snap.Bool("workers.auto_continue", where)
+// autoContinueEnabledWith combines the run choice with the fixed rule. The
+// rule is always on now, so only the caller can turn it off for one run.
+func autoContinueEnabledWith(_ settings.Snapshot, _ string, requested *bool) bool {
+	return requested == nil || *requested
 }
 
 // autoContinueEligible uses the defaults for callers without a snapshot.

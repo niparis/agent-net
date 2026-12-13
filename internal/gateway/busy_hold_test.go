@@ -251,57 +251,6 @@ func TestInboxLimitExemptsOwnerAndCTOOwnerVoice(t *testing.T) {
 	}
 }
 
-// Part 3: messages.inbox_limit resolves at repo and agent level.
-func TestInboxLimitResolvesAtRepoAndAgentLevel(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	a, b := twoSessions(t, s)
-	nodeB := mustNode(t, s, b)
-	var harness, native string
-	if err := s.db.QueryRow(`SELECT harness,native_id FROM sessions WHERE id=?`, b).Scan(&harness, &native); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.UpsertSession(nodeB, protocol.SessionInfo{Harness: harness, NativeID: native,
-		Repo: protocol.RepoInfo{Project: "demo"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision)
-		VALUES('messages.inbox_limit','repo','demo','','2',1)`); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 2; i++ {
-		if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeNotification,
-			Body: "w", IdempotencyKey: "repo-" + strconv.Itoa(i)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeNotification,
-		Body: "over", IdempotencyKey: "repo-over"}); err == nil || !strings.Contains(err.Error(), "has 2 waiting") {
-		t.Fatalf("repo limit: %v", err)
-	}
-	if _, err := s.db.Exec(`UPDATE sessions SET agent_id='helper' WHERE id=?`, b); err != nil {
-		t.Fatal(err)
-	}
-	// A wider agent value overrides the repo value, and a narrower one
-	// overrides it the other way.
-	if _, err := s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision)
-		VALUES('messages.inbox_limit','agent','helper','','5',2)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeNotification,
-		Body: "allowed", IdempotencyKey: "agent-allowed"}); err != nil {
-		t.Fatalf("agent limit 5 did not override repo 2: %v", err)
-	}
-	if _, err := s.db.Exec(`UPDATE setting_values SET value='1',revision=3
-		WHERE key='messages.inbox_limit' AND level='agent' AND scope='helper'`); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeNotification,
-		Body: "over", IdempotencyKey: "agent-over"}); err == nil || !strings.Contains(err.Error(), "has 3 waiting") {
-		t.Fatalf("agent limit: %v", err)
-	}
-}
-
 // Part 3: urgent messages jump the batch order but still count toward the
 // limit.
 func TestUrgentJumpsTheBatchButCounts(t *testing.T) {

@@ -1,7 +1,6 @@
 package settings_test
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -9,18 +8,12 @@ import (
 )
 
 func TestWorkerEarlyQuitThreshold(t *testing.T) {
-	def, ok := Standard().Definition("workers.early_quit_threshold")
-	if !ok || def.Kind != "advice" {
-		t.Fatalf("definition: %+v", def)
+	raw, ok := FixedDefault("workers.early_quit_threshold")
+	if !ok || raw != `"120s"` {
+		t.Fatalf("fixed value: %q %t", raw, ok)
 	}
-	snap := Snapshot{Values: []Value{{Key: def.Key, Level: "network", Scope: "network", Value: json.RawMessage(`"60s"`)}, {Key: def.Key, Level: "repo", Scope: "demo", Value: json.RawMessage(`"30s"`)}}}
-	if got := (Snapshot{}).Duration(def.Key, Where{}); got != 120*time.Second {
-		t.Fatalf("default %v", got)
-	}
-	if got := snap.Duration(def.Key, Where{}); got != 60*time.Second {
-		t.Fatalf("network %v", got)
-	}
-	if got := snap.Duration(def.Key, Where{Repo: "demo"}); got != 30*time.Second {
-		t.Fatalf("repo %v", got)
+	snap := Snapshot{Values: []Value{{Key: "workers.early_quit_threshold", Level: "network", Scope: "network", Value: []byte(`"60s"`)}}}
+	if got := snap.Duration("workers.early_quit_threshold", Where{}); got != 120*time.Second {
+		t.Fatalf("cut value read a stored row: %v", got)
 	}
 }

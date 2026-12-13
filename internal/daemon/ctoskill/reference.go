@@ -1,6 +1,7 @@
 package ctoskill
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -32,11 +33,11 @@ func Reference() string {
 		values string
 		def    string
 	}{
-		{protocol.SettingTestsBeforeMerge, settingValues("delivery.tests_before_merge"), growing.TestsBeforeMerge},
-		{protocol.SettingMergeAuthority, settingValues("delivery.merge_authority"), growing.MergeAuthority},
+		{protocol.SettingTestsBeforeMerge, codeList([]string{protocol.TestsOptional, protocol.TestsSuite, protocol.TestsSuiteNewTests, protocol.TestsSuiteNewTestsReview}), growing.TestsBeforeMerge},
+		{protocol.SettingMergeAuthority, codeList([]string{protocol.MergeFull, protocol.MergeDelegated, protocol.MergeAsk}), growing.MergeAuthority},
 		{protocol.SettingWorkerSandbox, strings.Join(protocol.WorkersLevels, ", "), growing.WorkerSandbox},
 		{protocol.SettingJudgeConsumers, settingValues("charter.judge_consumers"), growing.JudgeConsumers},
-		{protocol.SettingDeployRule, settingValues("delivery.deploy_rule"), growing.DeployRule},
+		{protocol.SettingDeployRule, codeList([]string{protocol.DeployBrief, protocol.DeployAsk, protocol.DeployOwner}), growing.DeployRule},
 		{protocol.SettingAutonomy, strings.Join([]string{protocol.AutonomyOff, protocol.AutonomyWake}, ", "), protocol.NodeAutonomy(nil)},
 		{protocol.SettingWakeOnMessage, strings.Join([]string{protocol.WakeOnMessageOn, protocol.WakeOnMessageOff}, ", "), protocol.NodeWakeOnMessage(nil)},
 		{protocol.AttrWorkMode, strings.Join([]string{protocol.WorkModeOnRequest, protocol.WorkModeWorkersCode}, ", "), protocol.WorkModeOnRequest},
@@ -55,13 +56,7 @@ func Reference() string {
 	w("| setting | default | meaning |\n|---|---|---|\n")
 	for _, key := range []string{
 		"max_agents",
-		"workers.isolation_minimum",
-		"merger.test_timeout",
-		"workers.max_age",
 		"workers.idle_timeout",
-		"workers.queue_timeout",
-		"workers.auto_continue",
-		"workers.auto_continue_max",
 		"sessions.compaction_threshold_percent",
 	} {
 		def, ok := settings.DefinitionFor(key)
@@ -133,7 +128,7 @@ func Reference() string {
 	w("\n")
 	w("Review is required from difficulty `%s` or risk `%s`; evidence independence is %s.\n\n", settingDefault("delivery.pipeline.review.required_from"), settingDefault("delivery.pipeline.review.required_risk"), settingValues("delivery.pipeline.review.independent"))
 	w("`session_change` action `merger_start` starts the project's merger and assigns it the test and merge steps; `merger_stop` ends the merger session and its running tests, gives the steps it claimed back to the queue, and returns the steps to the caller. A new `merger_start` ends the old merger the same way, so a project never has two. A release after merge can also be assigned to `@merger` with `delivery_owner_set` step `release`, `after_merge` true.\n\n")
-	w("A deploy step runs only when the deploy rule is not `brief`; with `brief` the caller deploys as briefed. Step reminders wait `%s` and a stuck step is reported after `%s`.\n\n", settingDefault("delivery.step_reminder"), settingDefault("delivery.step_stuck"))
+	w("A deploy step runs only when the deploy rule is not `brief`; with `brief` the caller deploys as briefed. Step reminders wait `%s` and a stuck step is reported after `%s`.\n\n", fixedDefault("delivery.step_reminder"), fixedDefault("delivery.step_stuck"))
 
 	w("## Edges\n\n")
 	w("Stored kinds for `edge_set`: %s. A `depends` edge goes from consumer to provider, and `*` is allowed as the consumer. A `deploys` edge goes from deployer to app. The delivery kinds go from the step owner node to the repo. `%s` is refused: the org tree follows Repo leads (decision 0205).\n\n", strings.Join(protocol.EdgeKinds, ", "), protocol.EdgeReportsTo)
@@ -188,10 +183,6 @@ func Reference() string {
 	w("| key | levels | default | meaning |\n|---|---|---|---|\n")
 	for _, key := range []string{
 		"sessions.compaction_threshold_percent",
-		"sessions.idle_compaction",
-		"sessions.idle_compaction_min_tokens",
-		"sessions.cache_window_seconds",
-		"sessions.stall_timeout",
 	} {
 		def, ok := settings.DefinitionFor(key)
 		if !ok {
@@ -255,6 +246,20 @@ func settingDefault(key string) string {
 		return ""
 	}
 	return nodeValue(def.Default.Value)
+}
+
+// fixedDefault is a cut setting's value as a person reads it. The value is
+// code now, so it no longer has a recipe row.
+func fixedDefault(key string) string {
+	raw, ok := settings.FixedDefault(key)
+	if !ok {
+		return ""
+	}
+	var value string
+	if err := json.Unmarshal([]byte(raw), &value); err != nil {
+		return ""
+	}
+	return value
 }
 
 func settingDefaultText(def settings.Definition) string {

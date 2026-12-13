@@ -84,49 +84,26 @@ func TestSkillNamesRealSettings(t *testing.T) {
 	for _, want := range []string{
 		"## What matters: guide on tier 1, default the rest",
 		"15. **Auto compaction**",
-		"sessions.idle_compaction",
-		"sessions.idle_compaction_min_tokens",
-		"sessions.stall_timeout",
-		"sessions.cache_window_seconds",
-		"delivery.caller_review_and_merge",
+		"sessions.compaction_threshold_percent",
 		"delivery.handback_check",
-		"delivery.save_unfinished",
 		"delivery.pipeline.merge.requires",
 		"delivery.pipeline.merge.approver",
 		"delivery.pipeline.deploy.approver",
-		"delivery.contract.<step>",
-		"delivery.worker_branch_prefix",
 		"workers.max_per_machine",
-		"workers.brief_approval",
-		"workers.start_gap",
-		"workers.caller_gone_grace",
-		"messages.inbox_limit",
-		"chief.brief_time",
-		"picker.*",
-		"guidance.*",
+		"picker.ceiling_rule",
 	} {
 		if !bytes.Contains(skill, []byte(want)) {
 			t.Errorf("SKILL.md does not mention %s", want)
 		}
 	}
 	for _, key := range []string{
-		"sessions.idle_compaction",
-		"sessions.idle_compaction_min_tokens",
-		"sessions.stall_timeout",
-		"sessions.cache_window_seconds",
-		"delivery.caller_review_and_merge",
+		"sessions.compaction_threshold_percent",
 		"delivery.handback_check",
-		"delivery.save_unfinished",
 		"delivery.pipeline.merge.requires",
 		"delivery.pipeline.merge.approver",
 		"delivery.pipeline.deploy.approver",
-		"delivery.worker_branch_prefix",
 		"workers.max_per_machine",
-		"workers.brief_approval",
-		"workers.start_gap",
-		"workers.caller_gone_grace",
-		"messages.inbox_limit",
-		"chief.brief_time",
+		"picker.ceiling_rule",
 	} {
 		if _, ok := settings.DefinitionFor(key); !ok {
 			t.Errorf("SKILL.md names %s, which is not a setting", key)

@@ -526,8 +526,11 @@ func TestGuidanceNetworkSnapshot(t *testing.T) {
 		}
 	}
 	for _, f := range GuidanceFiles() {
-		if exists(f.Dir) && !strings.Contains(read(t, f.Path), "Network introduction.") {
-			t.Fatalf("%s missing network guidance", f.Path)
+		if exists(f.Dir) && !strings.Contains(read(t, f.Path), "Other coding agents run") {
+			t.Fatalf("%s missing fixed guidance", f.Path)
+		}
+		if exists(f.Dir) && strings.Contains(read(t, f.Path), "Network introduction.") {
+			t.Fatalf("%s read a cut guidance row", f.Path)
 		}
 	}
 	if err := os.Mkdir(filepath.Join(h, ".gemini"), 0755); err != nil {
@@ -536,8 +539,8 @@ func TestGuidanceNetworkSnapshot(t *testing.T) {
 	if r := syncAntigravity("/tmp/agent-net", snapshot); r.Err != nil {
 		t.Fatal(r.Err)
 	}
-	if !strings.Contains(read(t, filepath.Join(AntigravityPluginDir(), "rules/AGENTS.md")), "Network introduction.") {
-		t.Fatal("antigravity missing network guidance")
+	if !strings.Contains(read(t, filepath.Join(AntigravityPluginDir(), "rules/AGENTS.md")), "Other coding agents run") {
+		t.Fatal("antigravity missing fixed guidance")
 	}
 }
 
@@ -550,11 +553,7 @@ func TestGuidanceSnapshotRewritesManagedBlocks(t *testing.T) {
 	snap := settings.Snapshot{Values: []settings.Value{{Key: "guidance.peer_help_direct", Level: "network", Scope: "network", Value: json.RawMessage(`"Always answer {{reply}}."`)}}}
 	syncGuidanceFiles(snap)
 	changed := read(t, path)
-	if !strings.Contains(changed, "Always answer") || !strings.HasPrefix(changed, "before\n") {
-		t.Fatalf("changed guidance: %s", changed)
-	}
-	syncGuidanceFiles(settings.Snapshot{})
-	if got := read(t, path); got != original {
-		t.Fatal("defaults no longer byte identical")
+	if strings.Contains(changed, "Always answer") || changed != original || !strings.HasPrefix(changed, "before\n") {
+		t.Fatalf("cut guidance row changed the block: %s", changed)
 	}
 }

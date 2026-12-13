@@ -15,9 +15,6 @@ import (
 func setHandbackCheck(t *testing.T, g *testGateway, project, command, timeout string) {
 	t.Helper()
 	changes := []protocol.SettingsChange{{Key: "delivery.handback_check", Level: "repo", Scope: project, Value: mustRawJSON(command)}}
-	if timeout != "" {
-		changes = append(changes, protocol.SettingsChange{Key: "delivery.handback_check_timeout", Level: "repo", Scope: project, Value: mustRawJSON(timeout)})
-	}
 	if _, err := g.gw.Store().WriteSettings(changes, "owner", "test hand-back check"); err != nil {
 		t.Fatal(err)
 	}

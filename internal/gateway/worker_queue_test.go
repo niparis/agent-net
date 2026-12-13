@@ -220,25 +220,23 @@ func assertQueueDropped(t *testing.T, f *startsFixture, id, reason string) {
 	t.Logf("frame: %s", body)
 }
 
-func TestGatewayQueueTimeoutUsesExistingSetting(t *testing.T) {
+func TestGatewayQueueTimeoutIsFixed(t *testing.T) {
 	f := newGatewayQueueFixture(t)
-	queueExpirySetting(t, f, "workers.queue_timeout", `"1m"`)
 	p := queueRequest(f)
 	p.Project = "/repo/shop"
 	a := queueStart(t, f, p)
-	f.clock.advance(time.Minute)
+	f.clock.advance(2 * time.Hour)
 	f.g.wakeWorkerQueue() // the expiry sweep
 	f.g.bgWG.Wait()
-	assertQueueDropped(t, f, a.QueueID, "it waited 1m0s in the queue")
+	assertQueueDropped(t, f, a.QueueID, "it waited 2h0m0s in the queue")
 	// The feed shows the drop with its project, for an owner with no session.
 	if evs, err := f.s.Events("worker.not_started"); err != nil || len(evs) != 1 || !strings.Contains(evs[0], "project=shop") {
 		t.Fatalf("events: %v %v", evs, err)
 	}
 }
 
-func TestGatewayQueueOwnerGraceUsesExistingSetting(t *testing.T) {
+func TestGatewayQueueOwnerGraceIsFixed(t *testing.T) {
 	f := newGatewayQueueFixture(t)
-	queueExpirySetting(t, f, "workers.caller_gone_grace", `"1m"`)
 	a := queueStart(t, f, queueRequest(f))
 	if err := f.s.SetSessionOffline(f.nodeA, f.a); err != nil {
 		t.Fatal(err)
@@ -249,7 +247,7 @@ func TestGatewayQueueOwnerGraceUsesExistingSetting(t *testing.T) {
 	if err := f.s.db.QueryRow(`SELECT COUNT(*) FROM gateway_worker_queue WHERE id=?`, a.QueueID).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("owner grace was skipped: %d %v", n, err)
 	}
-	f.clock.advance(time.Minute)
+	f.clock.advance(10 * time.Minute)
 	f.g.wakeWorkerQueue()
 	f.g.bgWG.Wait()
 	assertQueueDropped(t, f, a.QueueID, "its owner ended or stayed offline while the start waited in the queue")

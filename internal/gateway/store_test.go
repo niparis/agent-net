@@ -59,17 +59,19 @@ func newTestStore(t testing.TB) (*Store, *clock) {
 	return s, c
 }
 
-// twoSessions makes two online sessions on two nodes.
-// disableInboxLimit turns messages.inbox_limit off for a test that sends many
-// peer messages to one recipient to exercise another limit.
-func disableInboxLimit(t *testing.T, s *Store) {
+// readInbox marks the messages waiting for a session as delivered, the way the
+// session does when it reads its inbox. The inbox limit (DefaultInboxLimit)
+// counts waiting messages, so a test that sends one session more than that
+// reads between sends.
+func readInbox(t *testing.T, s *Store, session string) {
 	t.Helper()
-	if _, err := s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision)
-		VALUES('messages.inbox_limit','network','network','','0',1)`); err != nil {
+	if _, err := s.db.Exec(`UPDATE messages SET state=? WHERE recipient=? AND state IN (?,?)`,
+		protocol.StateDelivered, session, protocol.StateStored, protocol.StateDispatched); err != nil {
 		t.Fatal(err)
 	}
 }
 
+// twoSessions makes two online sessions on two nodes.
 func twoSessions(t *testing.T, s *Store) (a, b string) {
 	t.Helper()
 	n1, _, err := s.CreateNode("h1", "linux")
@@ -274,12 +276,12 @@ func TestConversationBudget(t *testing.T) {
 func TestRateLimit(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)
-	disableInboxLimit(t, s)
 	a, b := twoSessions(t, s)
 	for i := 0; i < protocol.RatePerMinute; i++ {
 		if _, _, err := send(s, a, b, "k"+string(rune('a'+i)), ""); err != nil {
 			t.Fatalf("message %d: %v", i+1, err)
 		}
+		readInbox(t, s, b)
 	}
 	if _, _, err := send(s, a, b, "extra", ""); err == nil || !strings.Contains(err.Error(), "rate") {
 		t.Fatalf("21st message: got %v, want rate limit", err)

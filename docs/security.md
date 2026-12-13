@@ -863,7 +863,7 @@ The gateway enforces these on every send:
 | Messages in one conversation | 50 |
 | Reply depth ("hops") | 8 |
 | Message lifetime | 24 hours, then `expired` |
-| Inbox limit | `messages.inbox_limit` (default 5) messages waiting at the gateway for one recipient; the owner and the CTO with `as_owner: true` are exempt, and `urgent` changes order but not the count |
+| Inbox limit | 5 messages waiting at the gateway for one recipient (fixed, not a setting); the owner and the CTO with `as_owner: true` are exempt, and `urgent` changes order but not the count |
 | Delivery retries | Known temporary failures: 30 seconds, 2 minutes, 10 minutes, then every 30 minutes until expiry; uncertain writes are never retried |
 
 A repeated send with the same idempotency key stores nothing new.

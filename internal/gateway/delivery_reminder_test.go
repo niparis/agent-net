@@ -347,20 +347,20 @@ func TestDeliveryStepStuckNotice(t *testing.T) {
 	}
 }
 
-func TestDeliveryReminderAndStuckDisabledByZero(t *testing.T) {
+func TestDeliveryReminderAndStuckAreFixed(t *testing.T) {
 	t.Parallel()
 	r := setupMergerRig(t)
 
-	// Set both delivery.step_reminder and delivery.step_stuck to 0s
+	// The two intervals are code now; a write is refused and the values stay.
 	if _, err := r.s.WriteSettings([]SettingsChange{
 		{Key: "delivery.step_reminder", Level: "network", Scope: "network", Value: json.RawMessage(`"0s"`)},
 		{Key: "delivery.step_stuck", Level: "network", Scope: "network", Value: json.RawMessage(`"0s"`)},
-	}, "owner", "disable"); err != nil {
-		t.Fatal(err)
+	}, "owner", "disable"); err == nil {
+		t.Fatal("cut reminder intervals accepted a write")
 	}
 
 	q := r.workerSubmit("feature/disabled", commitA)
-	q.Title = "Zero disable"
+	q.Title = "Fixed intervals"
 	r.submit(r.a, q)
 
 	r.g.dispatchStepTasks(context.Background())
@@ -370,13 +370,13 @@ func TestDeliveryReminderAndStuckDisabledByZero(t *testing.T) {
 		t.Fatalf("initial count=%d want=1 err=%v", initialCount, err)
 	}
 
-	// Advance clock by 48 hours: neither reminders nor stuck notices should be sent.
-	r.clk.advance(48 * time.Hour)
+	// Past both fixed intervals a reminder follows.
+	r.clk.advance(13 * time.Hour)
 	r.g.dispatchStepTasks(context.Background())
 
 	var afterCount int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM messages WHERE recipient=?`, r.caller).Scan(&afterCount); err != nil || afterCount != 1 {
-		t.Fatalf("after count=%d want=1 (0 should disable both reminders and stuck notices) err=%v", afterCount, err)
+	if err := r.s.db.QueryRow(`SELECT count(*) FROM messages WHERE recipient=?`, r.caller).Scan(&afterCount); err != nil || afterCount <= initialCount {
+		t.Fatalf("after count=%d want more than %d: fixed reminder did not fire (%v)", afterCount, initialCount, err)
 	}
 }
 

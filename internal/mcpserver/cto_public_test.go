@@ -112,7 +112,7 @@ func TestSettingsReadTargetSchemaParity(t *testing.T) {
 }
 
 func TestCTOSettingsChangeSchemaAcceptsBatchAndUndo(t *testing.T) {
-	for _, raw := range []string{`{"area":"values_write","changes":[{"key":"workers.auto_continue","level":"network","scope":"network","value":false}],"reason":"test"}`, `{"area":"values_undo","revision":1}`} {
+	for _, raw := range []string{`{"area":"values_write","changes":[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":70}],"reason":"test"}`, `{"area":"values_undo","revision":1}`} {
 		if err := ValidateCTOActionSchema("settings_change", json.RawMessage(raw)); err != nil {
 			t.Fatal(err)
 		}

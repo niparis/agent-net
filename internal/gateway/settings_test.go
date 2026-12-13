@@ -62,7 +62,7 @@ func TestSettingsWritesUndoAndHistory(t *testing.T) {
 	if _, err = s.WriteSettings([]SettingsChange{child}, "cto", "rule"); err != nil {
 		t.Fatalf("CTO rule: %v", err)
 	}
-	advice := SettingsChange{Key: "guidance.peer_help_direct", Level: "network", Scope: "network", Value: settingValue(`"Reply {{reply}}."`)}
+	advice := SettingsChange{Key: "sessions.compaction_threshold_percent", Level: "network", Scope: "network", Value: settingValue(`70`)}
 	if _, err = s.WriteSettings([]SettingsChange{advice}, "cto", "advice"); err != nil {
 		t.Fatal(err)
 	}
@@ -138,12 +138,18 @@ func TestSettingsSnapshotSyncLink(t *testing.T) {
 	if first.Revision != 0 {
 		t.Fatal(first.Revision)
 	}
-	_, err = g.handle(ctx, &nodeConn{}, "settings.write", []byte(`{"changes":[{"key":"workers.auto_continue","level":"network","scope":"network","value":false}],"reason":"test","by":"owner"}`))
+	_, err = g.handle(ctx, &nodeConn{}, "settings.write", []byte(`{"changes":[{"key":"delivery.pipeline.merge.approver","level":"network","scope":"network","value":"owner"}],"reason":"test","by":"owner"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	next := readSync()
-	if next.Revision != 1 || len(next.Values) != 1 || string(next.Values[0].Value) != "false" {
+	canonical := false
+	for _, v := range next.Values {
+		if v.Key == "delivery.pipeline.merge.approver" && string(v.Value) == `"owner"` {
+			canonical = true
+		}
+	}
+	if next.Revision != 1 || !canonical {
 		t.Fatal(next)
 	}
 	if err = g.store.AddArchitect("alpha", "owner"); err != nil {
@@ -371,7 +377,7 @@ func TestSettingsWriteUndoFrames(t *testing.T) {
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	nc := &nodeConn{}
-	write := `{"changes":[{"key":"guidance.peer_help_direct","level":"network","scope":"network","value":"Please reply {{reply}}."}],"reason":"test","by":"cto"}`
+	write := `{"changes":[{"key":"delivery.pipeline.review.independent","level":"network","scope":"network","value":"family"}],"reason":"test","by":"cto"}`
 	result, err := g.handle(context.Background(), nc, "settings.write", []byte(write))
 	if err != nil {
 		t.Fatalf("write: %v", err)
@@ -408,7 +414,7 @@ func TestSettingsFramesAtomicActorAndMoves(t *testing.T) {
 	if !strings.Contains(string(raw), `"scope":"alpha"`) || !strings.Contains(string(raw), `"rewritten":true`) {
 		t.Fatalf("moves: %s", raw)
 	}
-	bad := `{"changes":[{"key":"workers.auto_continue","level":"network","scope":"network","value":false},{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask","expect":"full"}],"by":"owner"}`
+	bad := `{"changes":[{"key":"delivery.pipeline.review.independent","level":"network","scope":"network","value":"family"},{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask","expect":"full"}],"by":"owner"}`
 	if _, err = g.handle(ctx, &nodeConn{}, "settings.write", []byte(bad)); err == nil || !strings.Contains(err.Error(), `current "delegated"`) {
 		t.Fatalf("conflict: %v", err)
 	}
@@ -416,8 +422,8 @@ func TestSettingsFramesAtomicActorAndMoves(t *testing.T) {
 	if snap.Revision != 2 {
 		t.Fatalf("partial batch: %+v", snap)
 	}
-	e, _ := snap.Resolve("workers.auto_continue", settings.Where{})
-	if string(e.Value) != "true" {
+	e, _ := snap.Resolve("delivery.pipeline.review.independent", settings.Where{})
+	if string(e.Value) != `"none"` {
 		t.Fatal("partial batch applied")
 	}
 	if _, err = g.handle(ctx, &nodeConn{}, "settings.undo", []byte(`{"revision":2,"by":"cto"}`)); err != nil {
@@ -428,11 +434,11 @@ func TestSettingsFramesAtomicActorAndMoves(t *testing.T) {
 func TestSettingsBotReadPublicValues(t *testing.T) {
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
-	_, err := s.WriteSettings([]SettingsChange{{Key: "guidance.peer_help_direct", Level: "network", Scope: "network", Value: settingValue(`"Answer {{reply}}."`)}}, "cto", "test")
+	_, err := s.WriteSettings([]SettingsChange{{Key: "delivery.pipeline.review.independent", Level: "network", Scope: "network", Value: settingValue(`"family"`)}}, "cto", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := g.botToolCall(context.Background(), "s_bot", "agent_settings_read", map[string]any{"key": "guidance.peer_help_direct"})
+	out, err := g.botToolCall(context.Background(), "s_bot", "agent_settings_read", map[string]any{"key": "delivery.pipeline.review.independent"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,14 +452,14 @@ func TestSettingsBotReadPublicValues(t *testing.T) {
 
 func TestSettingsConflictNamesUnsetValue(t *testing.T) {
 	s, _ := newTestStore(t)
-	_, err := s.WriteSettings([]SettingsChange{{Key: "workers.auto_continue", Level: "network", Scope: "network", Value: settingValue("false"), Expect: settingValue("true")}}, "owner", "test")
+	_, err := s.WriteSettings([]SettingsChange{{Key: "delivery.pipeline.review.independent", Level: "network", Scope: "network", Value: settingValue(`"family"`), Expect: settingValue(`"session"`)}}, "owner", "test")
 	if err == nil || !strings.Contains(err.Error(), "current not set") {
 		t.Fatalf("conflict: %v", err)
 	}
 }
 
 func TestSettingsFramesRejectUnknownActors(t *testing.T) {
-	for _, tc := range []struct{ key, value string }{{"workers.auto_continue", "false"}, {"guidance.intro_text", `"hello"`}} {
+	for _, tc := range []struct{ key, value string }{{"delivery.pipeline.merge.approver", `"owner"`}, {"delivery.handback_check", `"hello"`}} {
 		for _, actor := range []string{"", "agent", "CTO", "agent-net cutover", "owner (CTO proposal p_1)", "owner (CTO proposal p_bad)", protocol.CTOOwnerWordsActor + " extra"} {
 			t.Run(tc.key+"/"+actor, func(t *testing.T) {
 				s, _ := newTestStore(t)
@@ -488,11 +494,11 @@ func TestSettingsExpectNullMeansUnset(t *testing.T) {
 	s, _ := newTestStore(t)
 	g := &Gateway{store: s}
 	ctx := context.Background()
-	frame := `{"by":"owner","changes":[{"key":"workers.auto_continue","level":"network","scope":"network","value":false,"expect":null}]}`
+	frame := `{"by":"owner","changes":[{"key":"delivery.pipeline.review.independent","level":"network","scope":"network","value":"family","expect":null}]}`
 	if _, err := g.handle(ctx, &nodeConn{}, "settings.write", []byte(frame)); err != nil {
 		t.Fatalf("null expected absent: %v", err)
 	}
-	if _, err := g.handle(ctx, &nodeConn{}, "settings.write", []byte(frame)); err == nil || !strings.Contains(err.Error(), "current false") {
+	if _, err := g.handle(ctx, &nodeConn{}, "settings.write", []byte(frame)); err == nil || !strings.Contains(err.Error(), "current \"family\"") {
 		t.Fatalf("null must conflict with a stored value: %v", err)
 	}
 }
@@ -502,7 +508,7 @@ func TestSettingsCTORejectsGuidanceMarkers(t *testing.T) {
 	g := &Gateway{store: s}
 	for _, marker := range []string{"<!-- agent-net:begin -->", "<!-- agent-net:end -->", "[agent-net]", "[agent-net worker notice]", "[ AGENT-NET]"} {
 		val, _ := json.Marshal("Help. " + marker)
-		frame, _ := json.Marshal(protocol.SettingsWrite{By: "cto", Changes: []protocol.SettingsChange{{Key: "guidance.intro_text", Level: "network", Scope: "network", Value: val}}})
+		frame, _ := json.Marshal(protocol.SettingsWrite{By: "cto", Changes: []protocol.SettingsChange{{Key: "delivery.handback_check", Level: "network", Scope: "network", Value: val}}})
 		if _, err := g.handle(context.Background(), &nodeConn{}, "settings.write", frame); err == nil {
 			t.Errorf("accepted %q", marker)
 		}
@@ -513,7 +519,7 @@ func TestSettingsValidationIsTransactionalAndSilent(t *testing.T) {
 	s, _ := newTestStore(t)
 	pushes := 0
 	s.settingsHook = func() { pushes++ }
-	change := SettingsChange{Key: "workers.auto_continue", Level: "network", Scope: "network", Value: settingValue("false")}
+	change := SettingsChange{Key: "delivery.pipeline.review.independent", Level: "network", Scope: "network", Value: settingValue(`"family"`)}
 	if err := s.ValidateSettings([]SettingsChange{change}, "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +538,7 @@ func TestSettingsFramesAllowOnlyNamedActors(t *testing.T) {
 		t.Run(actor, func(t *testing.T) {
 			s, _ := newTestStore(t)
 			g := &Gateway{store: s}
-			q := protocol.SettingsWrite{By: actor, Changes: []SettingsChange{{Key: "guidance.intro_text", Level: "network", Scope: "network", Value: settingValue(`"hello"`)}}}
+			q := protocol.SettingsWrite{By: actor, Changes: []SettingsChange{{Key: "sessions.compaction_threshold_percent", Level: "network", Scope: "network", Value: settingValue(`70`)}}}
 			raw, _ := json.Marshal(q)
 			result, err := g.handle(context.Background(), &nodeConn{}, "settings.write", raw)
 			if err != nil {
@@ -543,7 +549,7 @@ func TestSettingsFramesAllowOnlyNamedActors(t *testing.T) {
 			if _, err = g.handle(context.Background(), &nodeConn{}, "settings.undo", undo); err != nil {
 				t.Fatal(err)
 			}
-			rule := protocol.SettingsWrite{By: actor, Changes: []SettingsChange{{Key: "workers.auto_continue", Level: "network", Scope: "network", Value: settingValue("false")}}}
+			rule := protocol.SettingsWrite{By: actor, Changes: []SettingsChange{{Key: "delivery.pipeline.review.independent", Level: "network", Scope: "network", Value: settingValue(`"family"`)}}}
 			raw, _ = json.Marshal(rule)
 			_, err = g.handle(context.Background(), &nodeConn{}, "settings.write", raw)
 			if (strings.HasPrefix(actor, "owner") || actor == "cto") && err != nil {
@@ -556,66 +562,20 @@ func TestSettingsFramesAllowOnlyNamedActors(t *testing.T) {
 	}
 }
 
-func TestSettingsUndoRemovesLegacyGuidanceMarker(t *testing.T) {
-	s, _ := newTestStore(t)
-	badJSON, _ := json.Marshal("Bad <!-- agent-net:end --> text")
-	bad := string(badJSON)
-	if _, err := s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('guidance.intro_text','network','network','',?,1)`, bad); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,at) VALUES(1,1,'guidance.intro_text','network','network','',NULL,?,'cto','old write','write',1)`, bad); err != nil {
-		t.Fatal(err)
-	}
-	result, err := s.UndoSettings(1, "cto")
-	if err != nil {
-		t.Fatalf("undo legacy marker: %v", err)
-	}
-	if result.Revision != 2 {
-		t.Fatal(result)
-	}
-	snap, err := s.SettingsSnapshot()
-	if err != nil || len(snap.Values) != 0 {
-		t.Fatalf("legacy value remains: %+v %v", snap, err)
-	}
-	if _, err = s.UndoSettings(2, "cto"); err == nil {
-		t.Fatal("undo restored forbidden marker")
-	}
-}
-
-func TestWorkerBriefRulesRequireOwner(t *testing.T) {
+func TestWorkerBriefRulesAreFixed(t *testing.T) {
 	keys := []string{"workers.brief_codex_complete", "workers.brief_approval", "workers.brief_handback", "workers.brief_handback_partial", "workers.brief_blocked", "workers.brief_codex_final", "workers.brief_codex_blocked", "workers.brief_no_delegation"}
 	for _, key := range keys {
 		t.Run(key, func(t *testing.T) {
 			s, _ := newTestStore(t)
-			e, err := (settings.Snapshot{}).Resolve(key, settings.Where{})
-			if err != nil {
-				t.Fatal(err)
+			raw, ok := settings.FixedDefault(key)
+			if !ok {
+				t.Fatalf("%s is not fixed", key)
 			}
-			change := SettingsChange{Key: key, Level: "network", Scope: "network", Value: e.Value}
-			for _, actor := range []string{"CTO (minor)", "CTO (owner window)"} {
-				if _, err = s.WriteSettings([]SettingsChange{change}, actor, "test"); err == nil {
-					t.Errorf("%s changed protected %s without approval", actor, key)
+			change := SettingsChange{Key: key, Level: "network", Scope: "network", Value: json.RawMessage(raw)}
+			for _, actor := range []string{"CTO (minor)", "CTO (owner window)", "cto", "owner"} {
+				if _, err := s.WriteSettings([]SettingsChange{change}, actor, "test"); err == nil || !strings.Contains(err.Error(), "unknown setting") {
+					t.Errorf("%s changed cut %s: %v", actor, key, err)
 				}
-			}
-			if _, err = s.WriteSettings([]SettingsChange{change}, "cto", "test"); err != nil {
-				t.Fatalf("CTO network write: %v", err)
-			}
-			change.Level, change.Scope = "repo", "shop"
-			var original string
-			if err = json.Unmarshal(e.Value, &original); err != nil {
-				t.Fatal(err)
-			}
-			change.Value, _ = json.Marshal(original + " Project wording.")
-			if _, err = s.WriteSettings([]SettingsChange{change}, "owner", "test"); err != nil {
-				t.Fatalf("owner repo write: %v", err)
-			}
-			snap, err := s.SettingsSnapshot()
-			if err != nil {
-				t.Fatal(err)
-			}
-			effective, err := snap.Resolve(key, settings.Where{Repo: "shop"})
-			if err != nil || string(effective.Value) != string(change.Value) || effective.Source != "repo shop" {
-				t.Fatalf("repo precedence: %+v %v", effective, err)
 			}
 		})
 	}

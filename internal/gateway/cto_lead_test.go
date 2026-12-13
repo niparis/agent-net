@@ -94,7 +94,6 @@ func TestCTOChiefNotificationAllowed(t *testing.T) {
 func TestCTOChiefRequestsSkipRateHold(t *testing.T) {
 	t.Parallel()
 	s, _, cto, _, chief := ctoLeadFixture(t)
-	disableInboxLimit(t, s)
 	if err := s.SetChief(protocol.ChiefSetRequest{SessionID: chief}, "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +109,6 @@ func TestCTOChiefRequestsSkipRateHold(t *testing.T) {
 func TestCTONonChiefLeadNotificationRefusedAndRequestHeld(t *testing.T) {
 	t.Parallel()
 	s, _, cto, lead, _ := ctoLeadFixture(t)
-	disableInboxLimit(t, s)
 	putInRepo(t, s, lead, "lead-agent", "demo")
 
 	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: lead, Recipient: cto, Body: "update", Type: protocol.TypeNotification}); err == nil {
@@ -196,7 +194,6 @@ func TestCTOLeadRequestRateHoldReleases(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s, c, cto, alice, _ := ctoLeadFixture(t)
-			disableInboxLimit(t, s)
 			tc.place(t, s, alice)
 
 			for i := 0; i < 3; i++ {

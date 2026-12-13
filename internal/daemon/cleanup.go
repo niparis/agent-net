@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -250,14 +251,27 @@ func cleanupBranch(branch, id string) bool {
 	if !strings.HasSuffix(branch, "/"+id) {
 		return false
 	}
-	prefix := strings.TrimSuffix(branch, id)
-	def, ok := settings.DefinitionFor("delivery.worker_branch_prefix")
-	if !ok {
-		return false
+	return validBranchPrefix(strings.TrimSuffix(branch, id))
+}
+
+// branchPrefixRE and validBranchPrefix are the rules a worker branch prefix had
+// when an owner could set it. The setting is gone, but branches made under an
+// old prefix are still cleaned up, so the rules stay here.
+var branchPrefixRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*/$`)
+
+func validBranchPrefix(prefix string) bool {
+	return branchPrefixRE.MatchString(prefix) && !strings.Contains(prefix, "..") && !strings.Contains(prefix, "//") && !strings.Contains(prefix, "/.") && !strings.Contains(prefix, ".lock/")
+}
+
+// isWorktreePath says whether path is the worktree folder of a worker. git
+// prints real paths, and the worktrees folder may be reached through a link
+// (/tmp is one on macOS), so both the given and the real folder count.
+func (d *Daemon) isWorktreePath(path, id string) bool {
+	if path == filepath.Join(d.worktreesDir(), id) {
+		return true
 	}
-	raw, _ := json.Marshal(prefix)
-	_, err := def.Codec(raw)
-	return err == nil
+	real, err := filepath.EvalSymlinks(d.worktreesDir())
+	return err == nil && path == filepath.Join(real, id)
 }
 
 // cleanupClaim reads the state that decides whether a worktree may go, under
@@ -330,7 +344,7 @@ func (d *Daemon) cleanupWorktree(ctx context.Context, w cleanupWorktree, now tim
 	if w.EndedAt.IsZero() {
 		return nil
 	}
-	if !strings.HasPrefix(w.ID, "w_") || filepath.Base(w.ID) != w.ID || !cleanupBranch(w.Branch, w.ID) || filepath.Clean(w.Path) != filepath.Join(d.worktreesDir(), w.ID) {
+	if !strings.HasPrefix(w.ID, "w_") || filepath.Base(w.ID) != w.ID || !cleanupBranch(w.Branch, w.ID) || !d.isWorktreePath(filepath.Clean(w.Path), w.ID) {
 		return nil
 	}
 	// The state is read under the locks and the claim is taken there. The git
@@ -1074,7 +1088,7 @@ func (d *Daemon) observeLegacyWorktrees(ctx context.Context, project string, now
 	record := func() error {
 		id := filepath.Base(path)
 		actual, ok := strings.CutPrefix(branch, "refs/heads/")
-		if !strings.HasPrefix(id, "w_") || path != filepath.Join(d.worktreesDir(), id) || !ok || !cleanupBranch(actual, id) || active[id] || d.startingBases[actual] > 0 {
+		if !strings.HasPrefix(id, "w_") || !d.isWorktreePath(path, id) || !ok || !cleanupBranch(actual, id) || active[id] || d.startingBases[actual] > 0 {
 			return nil
 		}
 		_, err := d.st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at,harness) VALUES(?,?,?,?,?,?) ON CONFLICT(worker_id) DO NOTHING`, id, project, path, actual, now.UnixNano(), harnesses[id])

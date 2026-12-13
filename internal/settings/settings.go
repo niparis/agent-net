@@ -66,6 +66,23 @@ var standard = func() *Recipe {
 	return r
 }()
 
+// foldedAliases are the removed shorthands that the gateway still projects as
+// rows for an older daemon. Writes go to their pipeline component.
+var foldedAliases = map[string]bool{
+	"delivery.tests_before_merge": true,
+	"delivery.merge_authority":    true,
+	"delivery.deploy_rule":        true,
+}
+
+func fixedRow(values []Value, key, level, scope string) json.RawMessage {
+	for _, v := range values {
+		if v.Key == key && v.Level == level && v.Scope == scope && v.Item == "" {
+			return v.Value
+		}
+	}
+	return nil
+}
+
 func DefinitionFor(key string) (Definition, bool) {
 	d, ok := standard.Definition(key)
 	d.Values = append([]string(nil), d.Values...)
@@ -78,6 +95,13 @@ func Standard() *Recipe {
 		panic(err)
 	}
 	return r
+}
+
+// FixedDefault returns the fixed value of a key that the audit cut removed
+// from the recipe. ok is false for a key that is still a setting.
+func FixedDefault(key string) (string, bool) {
+	v, ok := fixedValues[key]
+	return v, ok
 }
 func (r *Recipe) Definition(key string) (Definition, bool) {
 	i, ok := r.index[key]
@@ -699,6 +723,47 @@ func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
 			}
 			return e, err
 		}
+	}
+	if raw, ok := fixedValues[key]; ok {
+		// A fixed value is code now. No level changed it and no stored row is
+		// read, so a stale row cannot bring an old value back.
+		e := Effective{Value: json.RawMessage(raw), Source: "network default", SourceLevel: "recipe", Revision: s.Revision}
+		if foldedAliases[key] {
+			// The three folded delivery shorthands keep the rows the gateway
+			// projects for an older daemon. Writes still go to the pipeline.
+			if v := fixedRow(s.Values, key, "network", "network"); v != nil {
+				e.Value = v
+				e.Source = "network"
+				e.SourceLevel = "network"
+				e.SourceID = "network"
+			}
+			if w.Repo != "" {
+				if v := fixedRow(s.Values, key, "repo", w.Repo); v != nil {
+					e.Value = v
+					e.Source = "repo " + w.Repo
+					e.SourceLevel = "repo"
+					e.SourceID = w.Repo
+					return e, nil
+				}
+			}
+		}
+		if w.Repo != "" {
+			if m := strings.TrimSpace(s.Maturity[w.Repo]); m != "" {
+				level, explanation, hasExplanation := strings.Cut(m, " - ")
+				m = level
+				if hasExplanation && strings.TrimSpace(explanation) == "" {
+					m = ""
+				}
+				if n, ok := fixedByMaturity[key][m]; ok {
+					e.Value = json.RawMessage(n)
+					e.Source = "repo " + w.Repo + ", maturity " + m
+					e.SourceLevel = "repo"
+					e.SourceID = w.Repo
+					e.SourceNote = "maturity " + m
+				}
+			}
+		}
+		return e, nil
 	}
 	d, ok := standard.Definition(key)
 	if !ok {

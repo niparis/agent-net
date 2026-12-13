@@ -19,7 +19,6 @@ func TestWorkerProfileEditsDoNotWaitOnStoredMessages(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
-	disableInboxLimit(t, s)
 
 	stop := make(chan struct{})
 	storeDone := make(chan error, 1)
@@ -32,8 +31,8 @@ func TestWorkerProfileEditsDoNotWaitOnStoredMessages(t *testing.T) {
 			default:
 			}
 			_, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeNotification, Body: "fyi"})
-			// Past the rate limit every store is refused, but still runs its transaction.
-			if err != nil && !strings.Contains(err.Error(), "rate limit") {
+			// Past the inbox limit or the rate limit every store is refused, but still runs its transaction.
+			if err != nil && !strings.Contains(err.Error(), "rate limit") && !strings.Contains(err.Error(), "recipient has") {
 				storeDone <- err
 				return
 			}

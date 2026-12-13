@@ -303,23 +303,24 @@ func TestPickerSettingsComeFromTheRecipeAndRebuildTheTable(t *testing.T) {
 		t.Fatalf("defaults: %+v", got)
 	}
 	before := s.pickerTable().Revision
-	if _, err := s.WriteSettings([]SettingsChange{
+	for _, change := range []SettingsChange{
 		{Key: "picker.k", Level: "network", Scope: "network", Value: json.RawMessage(`2.5`)},
 		{Key: "picker.uncertain_n", Level: "network", Scope: "network", Value: json.RawMessage(`8`)},
-	}, "cto", "test"); err != nil {
-		t.Fatal(err)
+	} {
+		if _, err := s.WriteSettings([]SettingsChange{change}, "cto", "test"); err == nil || !strings.Contains(err.Error(), "unknown setting") {
+			t.Fatalf("cut picker setting %s accepted a write: %v", change.Key, err)
+		}
 	}
 	got := s.pickerTable()
-	if got.Settings().K != 2.5 || got.Settings().UncertainN != 8 || got.Revision <= before {
-		t.Fatalf("settings: %+v revision %d -> %d", got.Settings(), before, got.Revision)
+	if got.Settings() != protocol.DefaultPickerSettings().Normalized() || got.Revision != before {
+		t.Fatalf("settings changed: %+v revision %d -> %d", got.Settings(), before, got.Revision)
 	}
-	// A setting that is not a picker setting leaves the table alone.
-	rev := got.Revision
-	if _, err := s.WriteSettings([]SettingsChange{{Key: "max_agents", Level: "network", Scope: "network", Value: json.RawMessage(`3`)}}, "owner", "test"); err != nil {
-		t.Logf("max_agents is repo level only: %v", err)
+	// A kept picker setting still rebuilds the table.
+	if _, err := s.WriteSettings([]SettingsChange{{Key: "picker.ceiling_rule", Level: "network", Scope: "network", Value: json.RawMessage(`true`)}}, "owner", "test"); err != nil {
+		t.Fatal(err)
 	}
-	if s.pickerTable().Revision != rev {
-		t.Fatal("an unrelated setting rebuilt the picker table")
+	if s.pickerTable().Revision == before || !s.pickerTable().Settings().CeilingRule {
+		t.Fatal("a kept picker setting did not rebuild the table")
 	}
 }
 

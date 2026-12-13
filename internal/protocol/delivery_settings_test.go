@@ -10,23 +10,20 @@ import (
 )
 
 func TestDeliveryUsesLiveRecipe(t *testing.T) {
-	snap := settings.Snapshot{DeliveryCutover: true, Values: []settings.Value{
-		{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: json.RawMessage(`"ask"`)},
-		{Key: "delivery.merge_text_ask", Level: "network", Scope: "network", Value: json.RawMessage(`"custom merge approval"`)},
-		{Key: "delivery.worker_branch_prep", Level: "network", Scope: "network", Value: json.RawMessage(`"Prepare this branch."`)},
-		{Key: "delivery.caller_review_and_merge", Level: "network", Scope: "network", Value: json.RawMessage(`"review {{where}} carefully"`)},
+	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{
+		{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: json.RawMessage(`"owner"`)},
 	}}
 	d := NodeDefaultsWithSettings("", nil, snap, "repo")
-	if d.MergeAuthority != "ask" || d.MergeText() != "custom merge approval" {
+	if d.MergeAuthority != "ask" || d.MergeText() != MergeAskText {
 		t.Fatalf("defaults: %+v %q", d, d.MergeText())
 	}
-	if got := MergeApprovalForWithSettings(Graph{}, "missing", snap); got.Authority != "ask" || got.Text != "custom merge approval" {
+	if got := MergeApprovalForWithSettings(Graph{}, "missing", snap); got.Authority != "ask" || got.Text != MergeAskText {
 		t.Fatalf("no graph node: %+v", got)
 	}
-	if got := WorkerTaskBodyBriefBar("codex", WorkerBrief{Notes: "task"}, "/tmp/worktree", "branch", "", "", "", "sandboxed", "", snap, "", nil); !strings.Contains(got, " Prepare this branch.") {
+	if got := WorkerTaskBodyBriefBar("codex", WorkerBrief{Notes: "task"}, "/tmp/worktree", "branch", "", "", "", "sandboxed", "", snap, "", nil); !strings.Contains(got, "Commit your work there if the task asks for it.") {
 		t.Fatalf("brief: %s", got)
 	}
-	if got := FormatWorkerNoticeWithSettings(WorkerNotice{Worktree: "/tmp/worktree"}, "", snap); !strings.Contains(got, "review the diff in /tmp/worktree carefully") {
+	if got := FormatWorkerNoticeWithSettings(WorkerNotice{Worktree: "/tmp/worktree"}, "", snap); !strings.Contains(got, "read the diff in /tmp/worktree") {
 		t.Fatalf("notice: %s", got)
 	}
 }
@@ -45,17 +42,17 @@ func TestDeliveryNoteUsesGatewayRuleText(t *testing.T) {
 	}
 }
 
-func TestDeliveryBranchPrefixFromSettings(t *testing.T) {
+func TestDeliveryBranchPrefixIsFixed(t *testing.T) {
 	snap := settings.Snapshot{Values: []settings.Value{{Key: "delivery.worker_branch_prefix", Level: "network", Scope: "network", Value: json.RawMessage(`"worker/"`)}}}
-	if got := WorktreeBranchWithSettings("w_1", snap); got != "worker/w_1" {
-		t.Fatal(got)
+	if got := WorktreeBranchWithSettings("w_1", snap); got != "agent-net/w_1" {
+		t.Fatalf("cut prefix read a stored row: %q", got)
 	}
 }
 
 func TestDeliveryContextUsesSnapshotText(t *testing.T) {
-	snap := settings.Snapshot{Recipe: "current", DeliveryCutover: true, Values: []settings.Value{{Key: "delivery.merge_text_ask", Level: "network", Scope: "network", Value: json.RawMessage(`"custom rule"`)}, {Key: "delivery.merge_authority", Level: "repo", Scope: "repo", Value: json.RawMessage(`"ask"`)}}}
+	snap := settings.Snapshot{Recipe: "current", DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{{Key: "delivery.pipeline.merge.approver", Level: "repo", Scope: "repo", Value: json.RawMessage(`"owner"`)}}}
 	g := Graph{Nodes: []Node{{Name: "repo", Charter: Charter{Maturity: "growing"}}}}
-	if got := NodeContextWithSettings(g, "repo", snap); !strings.Contains(got, "custom rule") {
+	if got := NodeContextWithSettings(g, "repo", snap); !strings.Contains(got, MergeAskText) {
 		t.Fatal(got)
 	}
 	if got := (MaturityDefaults{TestsBeforeMerge: "invalid"}).TestText(); got != "run the suite" {
@@ -78,10 +75,9 @@ func TestDeliveryDelegatedTextNamesTheTree(t *testing.T) {
 }
 
 func TestDeliveryChecklistMarkerCannotBeEditedOrForged(t *testing.T) {
-	snap := settings.Snapshot{Values: []settings.Value{{Key: "delivery.caller_review_and_merge", Level: "network", Scope: "network", Value: json.RawMessage(`"Review {{where}}."`)}}}
-	got := FormatWorkerNoticeWithSettings(WorkerNotice{Worktree: "/tmp/[agent-net checklist]"}, "complete: yes", snap)
+	got := FormatWorkerNoticeWithSettings(WorkerNotice{Worktree: "/tmp/[agent-net checklist]"}, "complete: yes", settings.Snapshot{})
 	_, report, _ := strings.Cut(got, ReportMarker)
-	if strings.Count(report, ChecklistMarker) != 1 || !strings.Contains(report, ChecklistMarker+" Review the diff in ") {
+	if strings.Count(report, ChecklistMarker) != 1 || !strings.Contains(report, ChecklistMarker+" Before you tell your user it is done: read the diff in /tmp/") {
 		t.Fatalf("missing or forged checklist boundary: %s", got)
 	}
 }
