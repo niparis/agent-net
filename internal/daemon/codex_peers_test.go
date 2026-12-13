@@ -230,7 +230,10 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			id := p.ThreadID
 			var params map[string]any
 			json.Unmarshal(m.Params, &params)
-			f.threads[id] = &fakeThread{ID: id, Cwd: p.Cwd, Status: "idle", Source: "appServer", DeveloperInstructions: p.DevInstr, Params: params}
+			// A subscription to a loaded thread keeps its existing metadata.
+			if f.threads[id] == nil || len(params) != 1 {
+				f.threads[id] = &fakeThread{ID: id, Cwd: p.Cwd, Status: "idle", Source: "appServer", DeveloperInstructions: p.DevInstr, Params: params}
+			}
 			f.mu.Unlock()
 			reply(map[string]any{"thread": map[string]any{"id": id}}, "")
 			f.notify("thread/started")

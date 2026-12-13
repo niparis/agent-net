@@ -556,7 +556,7 @@ type Daemon struct {
 	// session look new. It is loaded from the state database, so a daemon
 	// restart keeps it. Guarded by mu.
 	announcedSessions map[string]bool
-	// ownerStopped is when the owner stopped each OpenCode session that nothing
+	// ownerStopped is when the owner stopped each shared session that nothing
 	// lifted yet (Unix milliseconds), keyed by harness and native ID. It mirrors
 	// the state database, so a hello does not read it. Guarded by mu.
 	ownerStopped map[string]int64
@@ -909,6 +909,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	} else if n > 0 {
 		d.Logf("start outcome outbox: %d start(s) were launching when the last daemon stopped; their callers are told", n)
 	}
+	d.adoptOwnerCodex(ctx)
 	d.adoptWorkers()
 	close(d.adopted)
 	d.wg.Add(1)

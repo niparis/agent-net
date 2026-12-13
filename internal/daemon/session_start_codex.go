@@ -127,6 +127,7 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 	for {
 		r.SessionID = d.SessionID("codex", r.NativeID)
 		if r.SessionID != "" {
+			d.liftOpenCodeStop("codex", r.NativeID)
 			d.retainOwnerCodex(r.NativeID, rpc)
 			retained = true
 			d.noteRequestedModel("codex", r.NativeID, r.Model)

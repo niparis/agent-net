@@ -22,8 +22,8 @@ import (
 // server drops a thread with no window and no activity after a delay), and
 // registers each as a session. A message is delivered with `thread/queue/add`,
 // which the window shows as a message from the user. The adapter never starts or
-// resumes a thread, so it never subscribes: it gets no approval requests and
-// does not keep a thread loaded.
+// resumes a thread. Separate subscriptions restore live peers during startup
+// and reconnect adoption (codex_retention.go), without answering approvals.
 //
 // The same type delivers to Codex workers, which live in a private app server
 // (worker_codex.go) and are not in the shared server's list.
@@ -101,6 +101,7 @@ func (a *codexAdapter) loop(ctx context.Context) {
 		a.mu.Lock()
 		a.rpc = rpc
 		a.mu.Unlock()
+		a.d.adoptOwnerCodex(ctx)
 		a.watch(ctx, rpc)
 		rpc.close()
 		a.mu.Lock()
@@ -302,17 +303,7 @@ func codexSource(raw json.RawMessage) string {
 	return "unknown"
 }
 
-func (a *codexAdapter) refresh(ctx context.Context, rpc *codexRPC) error {
-	// Codex threads have no process of their own: they all run on the shared
-	// app server. Its environment is the one the daemon can read, so the flag
-	// there keeps its threads off the network.
-	if a.d.sessionIgnored(rpc.pid) {
-		a.mu.Lock()
-		a.threads = map[string]codexThread{}
-		a.mu.Unlock()
-		a.d.SetSessions("codex", nil)
-		return nil
-	}
+func codexLoadedThreads(ctx context.Context, rpc ownerCodexRPC) ([]string, error) {
 	var ids []string
 	cursor := ""
 	for page := 0; page < 20; page++ {
@@ -324,20 +315,38 @@ func (a *codexAdapter) refresh(ctx context.Context, rpc *codexRPC) error {
 		raw, err := rpc.call(cctx, "thread/loaded/list", params)
 		cancel()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		var r struct {
 			Data       []string `json:"data"`
 			NextCursor *string  `json:"nextCursor"`
 		}
 		if err := json.Unmarshal(raw, &r); err != nil {
-			return err
+			return nil, err
 		}
 		ids = append(ids, r.Data...)
 		if r.NextCursor == nil || *r.NextCursor == "" {
 			break
 		}
 		cursor = *r.NextCursor
+	}
+	return ids, nil
+}
+
+func (a *codexAdapter) refresh(ctx context.Context, rpc *codexRPC) error {
+	// Codex threads have no process of their own: they all run on the shared
+	// app server. Its environment is the one the daemon can read, so the flag
+	// there keeps its threads off the network.
+	if a.d.sessionIgnored(rpc.pid) {
+		a.mu.Lock()
+		a.threads = map[string]codexThread{}
+		a.mu.Unlock()
+		a.d.SetSessions("codex", nil)
+		return nil
+	}
+	ids, err := codexLoadedThreads(ctx, rpc)
+	if err != nil {
+		return err
 	}
 	threads := map[string]codexThread{}
 	for _, id := range ids {
