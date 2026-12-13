@@ -20,7 +20,7 @@ func TestDeliveryHealth(t *testing.T) {
 	if got := deliveryHealth(map[string]found{"s": {}}); got != "broken" {
 		t.Fatal(got)
 	}
-	path := filepath.Join(t.TempDir(), "inbox")
+	path := testsock.Path(t, "inbox")
 	if got := deliveryHealth(map[string]found{"s": {sock: path}}); got != "broken" {
 		t.Fatal(got)
 	}
@@ -73,7 +73,7 @@ func TestClaudeDeliveryHealthSessionFiles(t *testing.T) {
 	if got := a.DeliverCTO(context.Background(), target, "id", "body"); got.Delivered || got.Detail != want {
 		t.Fatalf("CTO delivery: %+v", got)
 	}
-	path := filepath.Join(dir, "sock")
+	path := testsock.Path(t, "sock")
 	ln, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)

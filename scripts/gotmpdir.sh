@@ -71,12 +71,19 @@ tmp_default() {
 # socket path under it can pass the 104-byte limit, and then the socket tests
 # fail. A TMPDIR of 30 bytes or less is kept. GOTMP_MAC_TMP replaces /private/tmp
 # in tests.
+#
+# A sandbox can report the folder as writable and still refuse the write, and
+# then every test that makes a temp folder fails. The folder is only chosen when
+# a folder can really be made in it.
 macos_tmp() {
 	[ "$1" = Darwin ] || return 1
 	if [ -n "$2" ] && [ "${#2}" -le 30 ]; then
 		return 1
 	fi
 	macos_tmp_root=${GOTMP_MAC_TMP:-/private/tmp}
-	[ -d "$macos_tmp_root" ] && [ -w "$macos_tmp_root" ] || return 1
+	[ -d "$macos_tmp_root" ] || return 1
+	macos_tmp_probe=$macos_tmp_root/.agent-net-probe.$$
+	mkdir "$macos_tmp_probe" 2>/dev/null || return 1
+	rmdir "$macos_tmp_probe" 2>/dev/null || return 1
 	printf '%s\n' "$macos_tmp_root"
 }

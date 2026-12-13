@@ -71,8 +71,9 @@
 # replaces the probe, for scripts/test-changed-test.sh.
 #
 # On macOS the run sets TMPDIR to /private/tmp when the caller set none or a long
-# one (macos_tmp in scripts/gotmpdir.sh). The default /var/folders path makes a
-# unix socket path longer than the 104-byte limit.
+# one, and a folder can really be made there (macos_tmp in scripts/gotmpdir.sh).
+# The default /var/folders path makes a unix socket path longer than the 104-byte
+# limit. A worker's sandbox blocks /private/tmp, so its own TMPDIR stays.
 #
 # The rule checker (tools/rulecheck, its own Go module) checks three rules on the
 # changed packages: no test sleeps over 2 seconds (B4), no em dash in production
@@ -199,18 +200,17 @@ if command -v agent-net >/dev/null 2>&1 && agent-net test-run --help >/dev/null 
   have_runner=1
 fi
 
-# Go writes build and test binaries to GOTMPDIR, and the tests write their temp
-# files to TMPDIR. Both take the RAM folder when the machine has one with room,
-# unless the caller set one (see scripts/gotmpdir.sh).
-# They are set before the first go call, and the work folder below goes in TMPDIR.
+# The tests write their temp files to TMPDIR, and Go writes build and test
+# binaries to GOTMPDIR. Both take the RAM folder when the machine has one with
+# room, unless the caller set one (see scripts/gotmpdir.sh). TMPDIR is chosen
+# first: the Go temp folder falls back to TMPDIR, and a sandbox can block the
+# disk folder. They are set before the first go call, and the work folder below
+# goes in TMPDIR.
 . "$script_dir/gotmpdir.sh"
-if [ -z "${GOTMPDIR:-}" ]; then
-  GOTMPDIR=$(gotmp_default) || fail "could not choose the Go temp folder"
-  export GOTMPDIR
-fi
-mkdir -p "$GOTMPDIR" || fail "could not make the Go temp folder $GOTMPDIR"
 # On macOS a run uses /private/tmp as TMPDIR when the caller set none or a long
-# one, so unix socket paths stay under their length limit (macos_tmp).
+# one, and a folder can really be made there (macos_tmp). The default /var/folders
+# path makes a unix socket path longer than the 104-byte limit. A worker's
+# sandbox blocks /private/tmp, so its own TMPDIR stays.
 host_os=${TEST_CHANGED_OS:-$(uname -s)}
 if mac_tmp=$(macos_tmp "$host_os" "${TMPDIR:-}"); then
   TMPDIR=$mac_tmp
@@ -222,6 +222,11 @@ if [ -z "${TMPDIR:-}" ]; then
     export TMPDIR
   fi
 fi
+if [ -z "${GOTMPDIR:-}" ]; then
+  GOTMPDIR=$(gotmp_default) || fail "could not choose the Go temp folder"
+  export GOTMPDIR
+fi
+mkdir -p "$GOTMPDIR" || fail "could not make the Go temp folder $GOTMPDIR"
 work=$(mktemp -d "${TMPDIR:-/tmp}/agent-net-test-changed.XXXXXX") || fail "could not create a temporary directory"
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 

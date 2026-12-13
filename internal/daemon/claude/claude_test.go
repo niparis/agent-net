@@ -73,12 +73,8 @@ func (h *fakeHost) Logf(format string, args ...any) {
 }
 
 func shortDir(t *testing.T) string {
-	d, err := os.MkdirTemp("", "an")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(d) })
-	return d
+	t.Helper()
+	return testsock.Dir(t)
 }
 
 type rig struct {
