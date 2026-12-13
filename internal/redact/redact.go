@@ -7,7 +7,9 @@
 package redact
 
 import (
+	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 )
@@ -58,6 +60,22 @@ func Secrets(s string) string {
 		s = re.ReplaceAllString(s, Mask)
 	}
 	return s
+}
+
+// SecretsWithEnv masks known token values and plan environment values before
+// applying the usual secret patterns.
+func SecretsWithEnv(text string, env map[string]string) string {
+	values := []string{os.Getenv("AGENT_NET_CODEX_TOKEN"), os.Getenv("OPENCODE_SERVER_PASSWORD")}
+	for _, value := range env {
+		values = append(values, value)
+	}
+	sort.Slice(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
+	for _, value := range values {
+		if value != "" {
+			text = strings.ReplaceAll(text, value, Mask)
+		}
+	}
+	return Secrets(text)
 }
 
 // SecretValues returns s with the values that look like secrets replaced by

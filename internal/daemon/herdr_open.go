@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/redact"
 )
 
 // herdrOpenedPane tracks the UI client agent-net opened, whose process need
@@ -132,7 +133,7 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	socket, err := d.agentNetHerdr(bin)
 	if err != nil {
 		if d.log != nil {
-			d.log.Printf("event=herdr_start_failed error=%q", redactEnterText(err.Error(), plan.Env))
+			d.log.Printf("event=herdr_start_failed error=%q", redact.SecretsWithEnv(err.Error(), plan.Env))
 		}
 		plan.Note = strings.TrimSpace(plan.Note + " " + fmt.Sprintf("herdr at %s failed: %v", bin, err))
 		return plan

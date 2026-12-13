@@ -117,7 +117,7 @@ func TestEnterRunsThePlanOfTheDaemon(t *testing.T) {
 		t.Errorf("no status line while asking:\n%s", m.testView())
 	}
 	msg := cmd()
-	if want := (protocol.EnterRequest{SessionID: workerID, HerdrSocket: "/tmp/herdr-1/herdr.sock", LogName: "tenebrae", LogHost: "Mac", LogHarness: "opencode"}); !reflect.DeepEqual(src.enters, []protocol.EnterRequest{want}) {
+	if want := (protocol.EnterRequest{SessionID: workerID, HerdrSocket: "/tmp/herdr-1/herdr.sock"}); !reflect.DeepEqual(src.enters, []protocol.EnterRequest{want}) {
 		t.Fatalf("asked %+v", src.enters)
 	}
 	m, cmd = press2(m, msg)

@@ -4,9 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"sort"
-	"strings"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/redact"
@@ -18,26 +15,12 @@ import (
 // the TUI with the command's last output. The lead reads them with
 // agent_machine_log.
 
-func redactEnterText(text string, env map[string]string) string {
-	values := []string{os.Getenv("AGENT_NET_CODEX_TOKEN"), os.Getenv("OPENCODE_SERVER_PASSWORD")}
-	for _, value := range env {
-		values = append(values, value)
-	}
-	sort.Slice(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
-	for _, value := range values {
-		if value != "" {
-			text = strings.ReplaceAll(text, value, redact.Mask)
-		}
-	}
-	return redact.Secrets(text)
-}
-
 // logEnterFailure writes one line for a session Enter that failed.
 func (d *Daemon) logEnterFailure(e protocol.EnterFailure) {
 	if d.log == nil {
 		return
 	}
-	safe := func(s string) string { return logText(redactEnterText(s, nil), 400) }
+	safe := func(s string) string { return logText(redact.SecretsWithEnv(s, nil), 400) }
 	line := fmt.Sprintf("event=enter_failed session=%s err=%q",
 		logToken(safe(e.SessionID)), safe(e.Err))
 	if e.Host != "" {

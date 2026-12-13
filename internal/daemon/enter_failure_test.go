@@ -92,3 +92,34 @@ func TestEnterFailureMasksSecrets(t *testing.T) {
 		t.Fatalf("secret in log or missing mask: %q", got)
 	}
 }
+
+func TestRemoteRefusedEnterLogsSessionDetails(t *testing.T) {
+	logs := &ctoLogBuffer{}
+	g := startGateway(t, t.TempDir(), "")
+	fa := &fakeAdapter{harness: "pi"}
+	remote := startNode(t, g, nodeOpts{adapter: fa})
+	local := startNode(t, g, nodeOpts{logger: log.New(logs, "", 0)})
+	fa.setSessions(protocol.SessionInfo{Harness: "pi", NativeID: "remote-test", PID: 1, Name: "remote garden", Status: "idle"})
+	var id string
+	eventually(t, "remote session", func() bool {
+		for _, s := range remote.d.Sessions() {
+			if s.NativeID == "remote-test" && s.SessionID != "" {
+				id = s.SessionID
+				return true
+			}
+		}
+		return false
+	})
+	eventually(t, "remote session in directory", func() bool {
+		view, err := local.d.agentView(t.Context(), id)
+		return err == nil && view.Profile.Name == "remote garden"
+	})
+	plan := enterOf(t, local, id, "")
+	if len(plan.Argv) != 0 || plan.Note == "" {
+		t.Fatalf("expected refusal: %+v", plan)
+	}
+	got := logs.String()
+	if !strings.Contains(got, `name="remote garden"`) || !strings.Contains(got, "harness=pi") || !strings.Contains(got, "host="+remote.d.hostName()) {
+		t.Fatalf("missing remote session details: %q", got)
+	}
+}

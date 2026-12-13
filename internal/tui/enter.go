@@ -7,7 +7,6 @@ import (
 	"os"
 	osexec "os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -155,14 +154,10 @@ func (m Model) enterCmd(id, name string) tea.Cmd {
 // enterCmdWithin asks session_enter for the plan, and gives up after timeout.
 func (m Model) enterCmdWithin(id, name string, timeout time.Duration) tea.Cmd {
 	src, hsock, hpane := m.src, m.herdrSocket, m.herdrPaneID
-	logName, logHost, logHarness := name, "", ""
-	if a, ok := m.agentByID(id); ok {
-		logName, logHost, logHarness = firstNonEmpty(a.Profile.Name, name), a.Hostname, a.Harness
-	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		plan, err := src.SessionEnter(ctx, protocol.EnterRequest{SessionID: id, HerdrSocket: hsock, HerdrPaneID: hpane, LogName: logName, LogHost: logHost, LogHarness: logHarness})
+		plan, err := src.SessionEnter(ctx, protocol.EnterRequest{SessionID: id, HerdrSocket: hsock, HerdrPaneID: hpane})
 		return enterMsg{id: id, name: name, plan: plan, err: err}
 	}
 }
@@ -203,19 +198,7 @@ func (m Model) onEnter(r enterMsg) (Model, tea.Cmd) {
 	if a, ok := m.agentByID(r.id); ok {
 		harness = a.Harness
 	}
-	secrets := []string{os.Getenv("AGENT_NET_CODEX_TOKEN"), os.Getenv("OPENCODE_SERVER_PASSWORD")}
-	for _, value := range r.plan.Env {
-		secrets = append(secrets, value)
-	}
-	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
-	mask := func(text string) string {
-		for _, value := range secrets {
-			if value != "" {
-				text = strings.ReplaceAll(text, value, redact.Mask)
-			}
-		}
-		return redact.Secrets(text)
-	}
+	mask := func(text string) string { return redact.SecretsWithEnv(text, r.plan.Env) }
 	argv := make([]string, len(r.plan.Argv))
 	for i, arg := range r.plan.Argv {
 		argv[i] = mask(arg)

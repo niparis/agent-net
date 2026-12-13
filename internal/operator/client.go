@@ -619,10 +619,7 @@ func (s *Client) SessionText(ctx context.Context, q protocol.TextQuery) (protoco
 func (s *Client) SessionEnter(ctx context.Context, q protocol.EnterRequest) (protocol.EnterPlan, error) {
 	var out protocol.EnterPlan
 	raw, err := s.action(ctx, protocol.OpSessionEnter, q)
-	if err != nil && strings.Contains(err.Error(), "json: unknown field \"log_") {
-		q.LogName, q.LogHost, q.LogHarness = "", "", ""
-		raw, err = s.action(ctx, protocol.OpSessionEnter, q)
-	}
+
 	if err != nil {
 		return out, err
 	}

@@ -1039,22 +1039,27 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			return nil, true, errors.New("session_enter needs session_id")
 		}
 		res, err = d.enterPlan(ctx, q)
-		if err != nil {
-			d.logEnterFailure(protocol.EnterFailure{SessionID: q.SessionID, Name: q.LogName, Host: q.LogHost, Harness: q.LogHarness, Err: err.Error()})
-		} else if plan, ok := res.(protocol.EnterPlan); ok {
-			if plan.OpenedHerdr || len(plan.Argv) > 0 || plan.HerdrPane != "" {
-				d.recordOwnerOpen(ctx, q.SessionID)
-			} else if !plan.MoveToBackground {
-				failure := protocol.EnterFailure{SessionID: q.SessionID, Name: q.LogName, Host: firstNonEmpty(plan.Host, q.LogHost), Harness: q.LogHarness, Err: redactEnterText(plan.Note, plan.Env)}
-				if ls := d.sessionByID(q.SessionID); ls != nil {
-					info := d.infoOf(ls)
-					failure.Name, failure.Harness = info.Name, info.Harness
-				}
-				failure.Name = redactEnterText(failure.Name, plan.Env)
-				failure.Host = redactEnterText(failure.Host, plan.Env)
-				failure.Harness = redactEnterText(failure.Harness, plan.Env)
-				d.logEnterFailure(failure)
+		plan, _ := res.(protocol.EnterPlan)
+		if err == nil && (plan.OpenedHerdr || len(plan.Argv) > 0 || plan.HerdrPane != "") {
+			d.recordOwnerOpen(ctx, q.SessionID)
+		} else if err != nil || !plan.MoveToBackground {
+			failure := protocol.EnterFailure{SessionID: q.SessionID, Host: plan.Host, Err: plan.Note}
+			if err != nil {
+				failure.Err = err.Error()
 			}
+			if ls := d.sessionByID(q.SessionID); ls != nil {
+				info := d.infoOf(ls)
+				failure.Name, failure.Harness = info.Name, info.Harness
+				failure.Host = firstNonEmpty(failure.Host, d.hostName())
+			} else if view, viewErr := d.agentView(ctx, q.SessionID); viewErr == nil {
+				failure.Name, failure.Harness = view.Profile.Name, view.Harness
+				failure.Host = firstNonEmpty(failure.Host, view.Hostname)
+			}
+			failure.Err = redact.SecretsWithEnv(failure.Err, plan.Env)
+			failure.Name = redact.SecretsWithEnv(failure.Name, plan.Env)
+			failure.Host = redact.SecretsWithEnv(failure.Host, plan.Env)
+			failure.Harness = redact.SecretsWithEnv(failure.Harness, plan.Env)
+			d.logEnterFailure(failure)
 		}
 	case "session_text":
 		var q protocol.TextQuery

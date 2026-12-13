@@ -39,18 +39,3 @@ func TestEnterFailureIsSentToTheDaemon(t *testing.T) {
 		t.Fatalf("report %+v", got)
 	}
 }
-
-func TestSessionEnterWorksWithOlderDaemon(t *testing.T) {
-	_, path := startFake(t, func(method string, raw json.RawMessage) (any, string) {
-		var params map[string]json.RawMessage
-		_ = json.Unmarshal(raw, &params)
-		if _, ok := params["log_name"]; ok {
-			return nil, `bad session_enter arguments: json: unknown field "log_name"`
-		}
-		return protocol.EnterPlan{Note: "try again"}, ""
-	})
-	plan, err := New(path).SessionEnter(context.Background(), protocol.EnterRequest{SessionID: "s_1", LogName: "garden"})
-	if err != nil || plan.Note != "try again" {
-		t.Fatalf("plan %+v, error %v", plan, err)
-	}
-}

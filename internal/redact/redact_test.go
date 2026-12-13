@@ -177,3 +177,12 @@ func TestSecretValuesKeepsNamesAndMasksValues(t *testing.T) {
 		t.Errorf("a secret password was kept: %q", got)
 	}
 }
+
+func TestSecretsWithEnvMasksValues(t *testing.T) {
+	t.Setenv("AGENT_NET_CODEX_TOKEN", "codex-value")
+	t.Setenv("OPENCODE_SERVER_PASSWORD", "password-value")
+	got := SecretsWithEnv("codex-value password-value private-long private token=recognizable", map[string]string{"ONE": "private", "TWO": "private-long"})
+	if strings.Contains(got, "codex-value") || strings.Contains(got, "password-value") || strings.Contains(got, "private") || strings.Contains(got, "recognizable") || strings.Count(got, Mask) != 5 {
+		t.Fatalf("unexpected redaction: %q", got)
+	}
+}
