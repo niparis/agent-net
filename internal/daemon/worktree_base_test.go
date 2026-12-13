@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log"
 	"os"
 	"os/exec"
@@ -189,6 +190,75 @@ func TestWorktreeBaseLocalBranchWinsOverRemoteBranch(t *testing.T) {
 	}
 	if got := baseTestHead(t, w.worktree); got != local || w.base != local {
 		t.Fatalf("worktree starts at %s, base %s, want local branch %s (remote is %s)", got, w.base, local, tip)
+	}
+}
+
+// baseTestKilledFetch puts a git first on PATH whose fetch kills itself with
+// SIGKILL, the way a fetch cut short by a timeout under load ends. Every other
+// git call runs the real git.
+func baseTestKilledFetch(t *testing.T) {
+	t.Helper()
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	// gitWithInput runs "-C <dir> <subcommand> ...", so the subcommand is $3.
+	script := "#!/bin/sh\n" +
+		"if [ \"$3\" = fetch ]; then kill -KILL $$; fi\n" +
+		"exec " + realGit + " \"$@\"\n"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// The fetch is killed, but origin/main is known locally, so the start goes on
+// from that ref. The remote is ahead, so a fetch that worked would start later.
+func TestWorktreeBaseKilledFetchStartsFromLocalRemoteRef(t *testing.T) {
+	repo, _, other := baseTestRepo(t)
+	baseTestCommit(t, other, "landed-by-pr.txt")
+	gitIn(t, other, "push", "-q", "origin", "main")
+	local := baseTestHead(t, repo)
+	baseTestKilledFetch(t)
+
+	d, w, logs := baseTestWorker(t, repo)
+	if err := d.createWorktree(context.Background(), w, "origin/main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := baseTestHead(t, w.worktree); got != local || w.base != local {
+		t.Fatalf("worktree starts at %s, base %s, want local origin/main %s", got, w.base, local)
+	}
+	if !strings.Contains(logs.String(), "starting from local origin/main") {
+		t.Fatalf("log does not say the start used the local ref: %q", logs.String())
+	}
+}
+
+// With no local origin/main, a failed fetch is not a missing branch: git did not
+// say the ref is missing. The error names the fetch and git's reason.
+func TestWorktreeBaseFailedFetchWithoutLocalRefSaysFetchFailed(t *testing.T) {
+	repo, _, _ := baseTestRepo(t)
+	gitIn(t, repo, "update-ref", "-d", "refs/remotes/origin/main")
+	baseTestKilledFetch(t)
+
+	d, w, _ := baseTestWorker(t, repo)
+	err := d.createWorktree(context.Background(), w, "origin/main")
+	if err == nil {
+		t.Fatal("createWorktree succeeded, want a fetch error")
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "does not exist") || !strings.Contains(msg, "fetch of origin/main failed") || !strings.Contains(msg, "signal: killed") {
+		t.Fatalf("error %q, want it to say the fetch of origin/main failed and why", msg)
+	}
+}
+
+// A base branch that cannot be fetched has nothing to do with the model, so
+// its start error gets no live model lookup.
+func TestStartFailureForBaseBranchHasNoModelLookup(t *testing.T) {
+	base := &baseBranchError{name: "origin/main", err: errors.New("fetch of origin/main failed")}
+	err := (&Daemon{}).explainStartFailure(context.Background(), "claude", "claude-sonnet-5-5", base)
+	if err != base {
+		t.Fatalf("error %q, want the base branch error unchanged", err)
 	}
 }
 

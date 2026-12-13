@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -134,6 +135,12 @@ func (d *Daemon) readHarnessModelsLive(ctx context.Context, name string) ([]stri
 // to a failed start, so the owner learns why the model did not run.
 func (d *Daemon) explainStartFailure(ctx context.Context, harness, model string, err error) error {
 	if err == nil {
+		return err
+	}
+	// A base branch that could not be fetched says nothing about the model, so
+	// the lookup would only add a line that misleads the owner.
+	var baseErr *baseBranchError
+	if errors.As(err, &baseErr) {
 		return err
 	}
 	base := protocol.ParseModelSelection(harness, "", model, "").Model
