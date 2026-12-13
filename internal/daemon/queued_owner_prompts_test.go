@@ -74,7 +74,7 @@ func (r *queuedRig) entry(t *testing.T, native string, entry map[string]any) {
 
 func (r *queuedRig) setCTONative(t *testing.T, native string) string {
 	t.Helper()
-	if _, err := r.d.st.db.Exec(`INSERT INTO cto_network(id,session_id) VALUES(1,'s_cto')`); err != nil {
+	if err := r.d.storeCTOSessionID("s_cto"); err != nil {
 		t.Fatal(err)
 	}
 	r.d.cto.mu.Lock()

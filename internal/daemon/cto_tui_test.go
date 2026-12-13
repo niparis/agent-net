@@ -245,7 +245,7 @@ func TestCTORoutesToTheMachineThatHostsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.d.st.db.Exec(`INSERT INTO cto_network(id,session_id) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET session_id=excluded.session_id`, id); err != nil {
+	if err := n.d.storeCTOSessionID(id); err != nil {
 		t.Fatal(err)
 	}
 	if n.d.ctoOnThisNode(context.Background()) {

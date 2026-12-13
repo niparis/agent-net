@@ -81,7 +81,7 @@ func TestCTOGroupSendReachesEveryRecipientOnce(t *testing.T) {
 	want := map[string]bool{fa.host.SessionID("fake", "na"): true, fa.host.SessionID("fake", "nb"): true}
 
 	cto, ctoID := helloPi(t, n, "cto", "/w/cto", true)
-	if _, err := n.d.st.db.Exec(`INSERT INTO cto_network(id,session_id) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET session_id=excluded.session_id`, ctoID); err != nil {
+	if err := n.d.storeCTOSessionID(ctoID); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := cto.call("send", map[string]any{"to_set": map[string]any{"harness": "fake"}, "body": "from the CTO"})

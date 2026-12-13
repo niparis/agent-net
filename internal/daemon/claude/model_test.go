@@ -271,3 +271,18 @@ func TestAdapterReportsAUsageLimitWhileItLasts(t *testing.T) {
 	writeLines(t, filepath.Join(projects, transcriptDir("/work/x"), "sess-1.jsonl"), apiError(old, "You've hit your usage limit. Try again in 30 minutes."))
 	eventually(t, "limit cleared", func() bool { c := r.host.current(); return len(c) == 1 && c[0].LimitedUntil == 0 })
 }
+
+// A session whose folder name does not follow the cwd is found by a search of
+// every project folder. The search runs once, not on every poll.
+func TestTranscriptUsesCachedPathBeforeSearching(t *testing.T) {
+	projects := t.TempDir()
+	found := filepath.Join(projects, "later", "s.jsonl")
+	writeLines(t, found, assistant("claude-opus-5-5", ""))
+	r := newModelReader(projects)
+	r.Model("s", "/work")
+	// A new search would now find this one first.
+	writeLines(t, filepath.Join(projects, "earlier", "s.jsonl"), assistant("claude-haiku-5", ""))
+	if got := r.transcript("s", "/work"); got != found {
+		t.Fatalf("transcript = %q, want the known %q", got, found)
+	}
+}

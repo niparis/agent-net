@@ -262,7 +262,7 @@ func (d *Daemon) ctoEvents(ctx context.Context, index int) (protocol.CTOEvents, 
 		return protocol.CTOEvents{}, err
 	}
 	if settings.Harness == "claude" {
-		out, err := (claudeCTOHarness{}).events(ctx, d, index)
+		out, err := d.claudeCTOEvents(settings, index)
 		if err != nil {
 			return out, err
 		}

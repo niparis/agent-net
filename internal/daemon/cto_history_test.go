@@ -28,7 +28,7 @@ func TestCTORegistrationMovesTheEarlierConversations(t *testing.T) {
 	if err := d.rekeyCTOConversations("s_cto_net"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.st.db.Exec(`INSERT INTO cto_network(id,session_id) VALUES(1,'s_cto_net')`); err != nil {
+	if err := d.storeCTOSessionID("s_cto_net"); err != nil {
 		t.Fatal(err)
 	}
 	for harness, want := range map[string]string{"claude": "before-registration", "opencode": "newer-opencode"} {

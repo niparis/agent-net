@@ -131,7 +131,7 @@ func TestMessageFileRefusals(t *testing.T) {
 func TestCTOMessageGetReadsAttachmentPages(t *testing.T) {
 	n := startFilesNet(t, filesNetOpts{})
 	// The CTO is the session that received the message.
-	if _, err := n.b.d.st.db.Exec(`INSERT INTO cto_network(id,session_id) VALUES(1,?)`, n.bob); err != nil {
+	if err := n.b.d.storeCTOSessionID(n.bob); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.Repeat("the review design, línea\n", 50)

@@ -64,6 +64,8 @@ type modelReader struct {
 	mu    sync.Mutex
 	cache map[string]modelEntry // session ID -> last result
 	waits map[string]waitEntry  // session ID -> last pending tool call (wait.go)
+
+	pages pageCache // conversation pages (text.go)
 }
 
 func newModelReader(projectsDir string) *modelReader {
@@ -80,7 +82,16 @@ func (r *modelReader) transcript(sessionID, cwd string) string {
 		}
 	}
 	// The folder name rule may differ in another Claude Code version, or the
-	// session may have moved. Look in every project folder.
+	// session may have moved. A path found before saves the search.
+	r.mu.Lock()
+	known := r.cache[sessionID].path
+	r.mu.Unlock()
+	if known != "" {
+		if _, err := os.Stat(known); err == nil {
+			return known
+		}
+	}
+	// Look in every project folder.
 	m, _ := filepath.Glob(filepath.Join(r.projects, "*", name))
 	if len(m) > 0 {
 		return m[0]
