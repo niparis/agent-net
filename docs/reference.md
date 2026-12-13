@@ -1769,6 +1769,7 @@ Every session waits on the gateway, so it gets the most CPU and disk time the ma
 Each step is tried on the machine and skipped if it fails. The work still runs. So it depends on the machine:
 
 - `IOWeight` acts only where the user's systemd has the `io` controller. The gateway's I/O class and the idle I/O class of the work are per process, so bfq applies them with no delegation. A disk scheduler that ignores them, such as mq-deadline, applies neither.
+- `Nice=-10` on the gateway needs a system unit or root. A user systemd manager cannot lower nice below 0, so under it the gateway runs at nice 0 even when the unit asks for less. Do not count on `Nice=` for the gateway.
 - A weight ranks units of one systemd user manager. It does not rank them against programs outside it, such as those of an SSH login session.
 - Only workers are lowered. Owner, CTO, chief and merger sessions keep their priority, and so do the `test-run` suites a merger runs.
 - A process cannot raise its priority again without root, so everything a worker starts stays low.
