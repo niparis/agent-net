@@ -46,10 +46,7 @@ CREATE TABLE IF NOT EXISTS owner_preferences (key TEXT PRIMARY KEY, value INTEGE
 CREATE TABLE IF NOT EXISTS cto (id INTEGER PRIMARY KEY CHECK(id=1), session_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cto_network (id INTEGER PRIMARY KEY CHECK(id=1), session_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cto_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS cto_history (id INTEGER PRIMARY KEY AUTOINCREMENT, harness TEXT NOT NULL, session_id TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, at INTEGER NOT NULL, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cto_placements (purpose TEXT PRIMARY KEY, placement TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS cto_owner_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, text TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS cto_history_harness ON cto_history(harness,kind,id);
 CREATE TABLE IF NOT EXISTS delivered (message_id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS worker_delivery_risk (worker_id TEXT PRIMARY KEY, risk INTEGER NOT NULL DEFAULT 0);
@@ -279,6 +276,12 @@ CREATE TABLE IF NOT EXISTS workers (
 		{"cto", "models_migrated", "models_migrated INTEGER NOT NULL DEFAULT 0"},
 		{"cto", "models", "models TEXT NOT NULL DEFAULT ''"},
 		{"cto", "active_model", "active_model TEXT NOT NULL DEFAULT ''"},
+		{"cto", "codex_thread", "codex_thread TEXT NOT NULL DEFAULT ''"},
+		{"cto", "setup_skill_hash", "setup_skill_hash TEXT NOT NULL DEFAULT ''"},
+		{"cto", "setup_skill_listed", "setup_skill_listed INTEGER NOT NULL DEFAULT 0"},
+		{"cto", "codex_model", "codex_model TEXT NOT NULL DEFAULT ''"},
+		{"cto", "stopped_by_owner", "stopped_by_owner INTEGER NOT NULL DEFAULT 0"},
+		{"cto", "running_at_stop", "running_at_stop TEXT NOT NULL DEFAULT ''"},
 		{"cto_actions", "harness", "harness TEXT NOT NULL DEFAULT 'opencode'"},
 	} {
 		var has int
@@ -310,9 +313,7 @@ CREATE TABLE IF NOT EXISTS workers (
 			return nil, err
 		}
 	}
-	// Decision 0171: one conversation row per session and harness, copied once
-	// from the CTO's two old columns.
-	if err := migrateCTOState(db); err != nil {
+	if _, err := db.Exec(`INSERT OR IGNORE INTO cto(id,session_id) VALUES(1,'')`); err != nil {
 		db.Close()
 		return nil, err
 	}

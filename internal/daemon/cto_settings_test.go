@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -56,7 +55,6 @@ func TestCTOSettingsCodexAndPi(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{cmdline: "/usr/bin/pi", exe: "/opt/pi"})
-	n.d.cfg.testHandoverWait = time.Millisecond
 	cli := cliClient(t, n)
 	set := func(harness, model string) protocol.CTOSettings {
 		t.Helper()

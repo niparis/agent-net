@@ -166,10 +166,6 @@ type Config struct {
 	testAssess func(ctx context.Context, project, task string) *protocol.WorkerAssessment
 	// testStartBudget replaces workerStartAnswerBudget.
 	testStartBudget time.Duration
-	// testHandoverWait replaces ctoHandoverModelWait. A switch from a running
-	// harness that never answers waits this long, so a test does not wait a
-	// minute for the timeout.
-	testHandoverWait time.Duration
 	// testOpenSelection lets an agent's start set selection fields without the
 	// owner's confirmation (worker_override.go). The worker tests that start
 	// as an agent with a model or harness turn it on; the override tests do not.
@@ -479,7 +475,6 @@ type Daemon struct {
 	claudeReportMu   sync.Mutex
 	claudeReportBusy map[int64]bool // reports a flush is sending, guarded by claudeReportMu
 	ctoDispatchMu    ctoDispatchLock
-	ctoHandovers     []*ctoHandoverFlight // model layer handovers in flight; guarded by cto.mu
 	ctoPresenceMu    sync.Mutex
 	ctoEnterMu       sync.Mutex
 	ctoEntering      *ctoEnterCall

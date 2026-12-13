@@ -311,16 +311,6 @@ func TestHungClaudeStopCanReleaseBeforeCatStarts(t *testing.T) {
 	f.assertNoStopProcess(t)
 }
 
-func TestCTOHandoverDoesNotWaitForAHungClaudeStop(t *testing.T) {
-	f := newHungClaudeStop(t)
-	f.crashStopHangs(t)
-	waitWithin(t, "handover during a hung claude stop", func() {
-		if err := f.d.ctoHandover(context.Background(), "claude", "opencode", true, false); err != nil {
-			t.Error(err)
-		}
-	})
-}
-
 // While the owner stop waits for `claude stop`, the job is still alive and its
 // session file is still there. An adoption (a CTO MCP child saying hello) must
 // not bind that job again, and the stop must end the job.

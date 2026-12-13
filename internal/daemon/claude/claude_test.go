@@ -482,7 +482,7 @@ func TestCTOOwnerFrameRequestsConversationReply(t *testing.T) {
 // Agent-net's own prompt to the CTO is labelled and sent as agent-net, never
 // as the owner speaking.
 func TestCTOAgentFrameLabelsAgentNet(t *testing.T) {
-	raw, err := BuildCTOAgentFrame("msg1", "harness switch handover", "write the handover")
+	raw, err := BuildCTOAgentFrame("msg1", "agent-net notice", "write the note")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -495,7 +495,7 @@ func TestCTOAgentFrameLabelsAgentNet(t *testing.T) {
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`from-name="agent-net"`, `msg-id="msg1"`, "[agent-net: harness switch handover]", "write the handover"} {
+	for _, want := range []string{`from-name="agent-net"`, `msg-id="msg1"`, "[agent-net: agent-net notice]", "write the note"} {
 		if !strings.Contains(f.Message.Content, want) {
 			t.Fatalf("frame lacks %q: %s", want, f.Message.Content)
 		}

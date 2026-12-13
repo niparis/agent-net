@@ -15,13 +15,12 @@ import (
 // waits for a message or Enter.
 
 // ctoRestartHarnessLocked is the Codex or OpenCode harness that runs the CTO
-// now, or "". A harness still writing its handover note is not the CTO. The
-// caller holds cto.mu.
+// now, or "". The caller holds cto.mu.
 func (d *Daemon) ctoRestartHarnessLocked() string {
-	if d.cto.runningLocked() && !d.ctoHandoverPendingLocked("opencode") {
+	if d.cto.runningLocked() {
 		return "opencode"
 	}
-	if d.codexCTO.runningLocked() && !d.ctoHandoverPendingLocked("codex") {
+	if d.codexCTO.runningLocked() {
 		return "codex"
 	}
 	return ""

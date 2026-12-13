@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,8 +58,16 @@ var fakeOCLocalFailed atomic.Bool
 // that follows on another model runs. The failed model is in fakeOCUnavailable.
 var fakeOCSessionModel, fakeOCUnavailable atomic.Value
 
-// fakeOCHandoverAnswer is the model layer the fake gives a handover request.
-const fakeOCHandoverAnswer = "Promise: finish the migration plan."
+// fakeOCAnswer is the reply the fake gives a prompt that asks for one.
+const fakeOCAnswer = "Promise: finish the migration plan."
+
+// fakeOCCreated is the created time of a stored message, for the order the
+// real messages endpoint applies.
+func fakeOCCreated(item map[string]any) float64 {
+	t, _ := item["time"].(map[string]any)
+	created, _ := t["created"].(float64)
+	return created
+}
 
 // fakeOCKey is a throwaway key for the redaction tests. It is split so the
 // file holds no key-shaped literal.
@@ -377,9 +386,9 @@ func runFakeOpenCode() {
 				items = filtered
 			}
 			if r.URL.Query().Get("order") == "asc" || r.URL.Query().Get("cursor") != "" {
-				for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
-					items[i], items[j] = items[j], items[i]
-				}
+				sort.SliceStable(items, func(i, j int) bool {
+					return fakeOCCreated(items[i]) < fakeOCCreated(items[j])
+				})
 			}
 			start, _ := strconv.Atoi(r.URL.Query().Get("cursor"))
 			if start > len(items) {
@@ -564,10 +573,9 @@ func runFakeOpenCode() {
 		if !strings.HasPrefix(owner, "FAKE:drop") {
 			items = append([]map[string]any{item}, items...)
 		}
-		if prompt.Text == ctoHandoverPrompt || prompt.Text == ctoSystemPromptText(ctoHandoverLabel, ctoHandoverPrompt) || strings.HasPrefix(owner, "FAKE:answer") {
-			// The model layer of a handover (decision 0171) asks for words; the
-			// fake answers as a model would, in the OpenCode message form.
-			answer := map[string]any{"id": "msg_" + protocol.NewToken(), "type": "assistant", "content": []map[string]any{{"type": "text", "text": fakeOCHandoverAnswer}}, "time": map[string]any{"created": time.Now().UnixMilli()}}
+		if strings.HasPrefix(owner, "FAKE:answer") {
+			// The fake answers as a model would, in the OpenCode message form.
+			answer := map[string]any{"id": "msg_" + protocol.NewToken(), "type": "assistant", "content": []map[string]any{{"type": "text", "text": fakeOCAnswer}}, "time": map[string]any{"created": time.Now().UnixMilli()}}
 			items = append([]map[string]any{answer}, items...)
 		}
 		// FAKE:ctofail is matched at the end: a first-turn prompt starts with the start block.
