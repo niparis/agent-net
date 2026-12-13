@@ -66,6 +66,33 @@ func TestFeedGroupsAnEndedWorkerByItsTaskAndNotice(t *testing.T) {
 	}
 }
 
+// A worker that has started, or is queued, is running or waiting to run. Its
+// row must not carry the failure mark.
+func TestWorkerRowDoesNotMarkStartAsFailure(t *testing.T) {
+	const owner, ended = "s_owner_fixture", "s_running_worker_fixture"
+	for _, status := range []string{"started", "queued"} {
+		m := newModel(120, 34)
+		m.tab, m.focus = messagesTab, focusFeed
+		m.messageSubtab = messageWorkers
+		m.feed = newFeed()
+		m.feed.apply([]protocol.FeedEvent{
+			{Event: protocol.Event{ID: 1, Kind: "msg.stored", MessageID: "task", Time: t0.Add(-2 * time.Minute)}, ConversationID: "c_task", From: owner, To: ended, Type: protocol.TypeRequest},
+			{Event: protocol.Event{ID: 2, Kind: "msg.stored", MessageID: "notice", Time: t0.Add(-time.Minute)}, ConversationID: "c_notice", From: ended, To: owner, Type: protocol.TypeNotification},
+		})
+		m.feed.byMsg["task"].Body = protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: "Polish the sessions panel"}, "", "", "", "", "", "", "", settings.Snapshot{}, "", nil)
+		m.feed.byMsg["notice"].Body = "[agent-net worker notice]\nstatus: " + status + "\n"
+		m.feed.byMsg["notice"].Snippet = "[agent-net worker notice]"
+		rows := m.messageConversations()
+		if len(rows) != 1 || !rows[0].worker {
+			t.Fatalf("%s: the worker was not grouped: %+v", status, rows)
+		}
+		preview := ansi.Strip(m.messageConversationRow(rows[0], 110, false)[1])
+		if strings.Contains(preview, "✗") || !strings.Contains(preview, "... "+status) {
+			t.Errorf("%s: the row reads %q, want the in-progress mark and no ✗", status, preview)
+		}
+	}
+}
+
 func TestMessageThreadShowsLongBriefAndShortReply(t *testing.T) {
 	const a, b = "remote-a", "remote-b"
 	brief := "Worker brief: " + strings.Repeat("run the checks and report what changed; ", 40)
