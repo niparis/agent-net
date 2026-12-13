@@ -154,6 +154,7 @@ func TestCTOClaudeWakeAfterHarnessSwitch(t *testing.T) {
 	if err != nil || got == "" || got == old {
 		t.Fatalf("a switch back to Claude starts it fresh: %q %v, want not %q", got, err, old)
 	}
+	fresh := got
 	eventually(t, "Claude awake", func() bool { a, _, _ := g.gw.Store().Agent(id); return a.Online && a.Status == "idle" })
 	// The monitor notices a failed background job even if nobody opens the CTO.
 	n.d.cto.mu.Lock()
@@ -181,7 +182,7 @@ func TestCTOClaudeWakeAfterHarnessSwitch(t *testing.T) {
 		t.Fatal("message did not wake crashed Claude")
 	}
 	got, err = n.d.claudeCTOSession()
-	if err != nil || got != old {
+	if err != nil || got != fresh {
 		t.Fatalf("Claude conversation changed after crash: %q %v", got, err)
 	}
 	lines := logs.String()

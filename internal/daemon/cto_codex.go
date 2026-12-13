@@ -264,7 +264,6 @@ func (d *Daemon) codexCTOSend(ctx context.Context, text string) (any, error) {
 		c.nmu.Unlock()
 		return nil, fmt.Errorf("codex refused the message: %w", err)
 	}
-
 	d.confirmCodexCTODelivery(rpc, thread, msgID, text)
 	return map[string]string{"session_id": thread}, nil
 }

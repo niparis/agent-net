@@ -364,7 +364,8 @@ under the daemon state directory, are deleted at the first start. A skill the
 owner takes off the CTO's list stays off (decision 0171).
 
 A switch of harness starts the new CTO session fresh with its charter and
-gateway notes. The old conversation is not copied and no note is written.
+gateway notes. The old conversation is not copied and no note is written. The
+CTO timeline shows the conversations of the harness it runs, not of the others.
 
 Every delivered message to a session is checked for a turn (decision 0171). If
 the session is idle and no turn started within 20 seconds, the daemon sends the
@@ -2346,7 +2347,7 @@ and no `AGENT_NET_CTO` mark.
 which harness and model may start. `pickRoleHarness` in `role_session.go` then
 moves the role: a fallback to another harness drops the stored conversation, so
 it starts fresh with its charter and notes; a pick that asks for a new
-conversation drops the stored one too.
+conversation saves the old timeline and drops the stored conversation.
 
 ## The chief of staff (decision 0114)
 

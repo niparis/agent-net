@@ -263,7 +263,8 @@ func TestCTOPrivateServersAreTheCTORoleSpec(t *testing.T) {
 
 // The role engine moves a role onto the harness its pick names: it keeps a
 // pick on the same harness and clears the stored conversation when the pick
-// names another harness or asks for a new one, so the role starts fresh.
+// names another harness or asks for a new one, so the role starts fresh. A new
+// conversation on the same harness saves the old one first.
 func TestRoleSessionHarnessPick(t *testing.T) {
 	cases := []struct {
 		name string
@@ -273,7 +274,7 @@ func TestRoleSessionHarnessPick(t *testing.T) {
 		{"keep", protocol.RolePickResult{Harness: "codex", Model: "m"}, nil},
 		{"fallback to another harness", protocol.RolePickResult{Harness: "claude", Model: "opus"}, []string{"clear claude"}},
 		{"fallback with a new conversation", protocol.RolePickResult{Harness: "opencode", NewConversation: true}, []string{"clear opencode"}},
-		{"new conversation on the same harness", protocol.RolePickResult{Harness: "codex", NewConversation: true}, []string{"clear codex"}},
+		{"new conversation on the same harness", protocol.RolePickResult{Harness: "codex", NewConversation: true}, []string{"save codex", "clear codex"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -283,6 +284,10 @@ func TestRoleSessionHarnessPick(t *testing.T) {
 				LogPrefix: "ops",
 				Current:   "codex",
 				Pick:      func(context.Context) (protocol.RolePickResult, error) { return tc.pick, nil },
+				Save: func(_ context.Context, h string) error {
+					steps = append(steps, "save "+h)
+					return nil
+				},
 				Clear: func(h string) error {
 					steps = append(steps, "clear "+h)
 					return nil

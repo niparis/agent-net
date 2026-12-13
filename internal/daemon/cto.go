@@ -182,6 +182,30 @@ func (d *Daemon) ctoConversationKey() string {
 	return ctoConversationSession
 }
 
+// rekeyCTOConversations moves the CTO's conversations to its network session
+// ID, from the early key and from the ID it had before. A row already under
+// the new key wins, so a move never overwrites a newer conversation.
+func (d *Daemon) rekeyCTOConversations(to string, before ...string) error {
+	tx, err := d.st.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, old := range append(before, ctoConversationSession) {
+		if old == "" || old == to {
+			continue
+		}
+		if _, err = tx.Exec(`INSERT OR IGNORE INTO session_conversations(session_id,harness,native_id,updated_at)
+SELECT ?,harness,native_id,updated_at FROM session_conversations WHERE session_id=?`, to, old); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`DELETE FROM session_conversations WHERE session_id=?`, old); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // ctoConversation is the native conversation the CTO's harness holds, or ""
 // when there is none. The CTO keeps one conversation per harness, so a daemon
 // restart resumes the harness it runs. A switch starts the target harness
@@ -237,8 +261,10 @@ func (d *Daemon) ctoPrivateRunning(harness string) bool {
 	return d.cto.runningLocked()
 }
 
-// stoppedCTOEvents is a stopped CTO's timeline: one line that says the CTO is
-// stopped, with the model and graph cursor of the harness it ran.
+// stoppedCTOEvents is the part of a stopped CTO's timeline that is not in
+// cto_history. The conversation of the Codex and OpenCode harnesses lives in
+// the harness's own process, so it is saved into cto_history when the owner
+// stops the CTO. The read adds one line that says the CTO is stopped.
 func (d *Daemon) stoppedCTOEvents(ctx context.Context, harness string) (protocol.CTOEvents, error) {
 	out := protocol.CTOEvents{Messages: []json.RawMessage{}, Actions: []protocol.CTOAction{}}
 	if err := d.st.db.QueryRow(`SELECT graph_after FROM cto WHERE id=1`).Scan(&out.GraphAfter); err != nil && !errors.Is(err, sql.ErrNoRows) {

@@ -106,6 +106,7 @@ func (d *Daemon) selectedCTOHarness(ctx context.Context) (ctoHarness, error) {
 			models, pick, err = d.ctoPickForSettings(ctx, settings)
 			return pick, err
 		},
+		Save:  d.snapshotCTOHarness,
 		Clear: d.clearCTOConversation,
 	})
 	if err != nil {
@@ -244,6 +245,10 @@ func (d *Daemon) ctoNew(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The conversation that ends stays in the timeline.
+	if err := d.snapshotCTOHarness(ctx, h.name()); err != nil {
+		return nil, fmt.Errorf("save the CTO timeline before a new conversation: %w", err)
+	}
 	out, err := h.newConversation(ctx, d)
 	if err == nil {
 		d.noteCTOStart()
@@ -256,6 +261,15 @@ func (d *Daemon) ctoNew(ctx context.Context) (any, error) {
 // typed; the start block in front of the first turn is for the model, and the
 // stored conversation keeps it.
 func (d *Daemon) ctoEvents(ctx context.Context, index int) (protocol.CTOEvents, error) {
+	out, err := d.ctoEventsWithHistory(ctx, index)
+	if err != nil {
+		return out, err
+	}
+	out.Messages = hideStartBlocks(out.Messages)
+	return out, nil
+}
+
+func (d *Daemon) ctoEventsWithHistory(ctx context.Context, index int) (protocol.CTOEvents, error) {
 	// Claude events read the transcript and database without preparing a runtime.
 	// They remain available while another caller is starting Claude.
 	settings, err := d.ctoSettings(ctx, protocol.CTOSettingsRequest{})
@@ -263,12 +277,11 @@ func (d *Daemon) ctoEvents(ctx context.Context, index int) (protocol.CTOEvents, 
 		return protocol.CTOEvents{}, err
 	}
 	if settings.Harness == "claude" {
-		out, err := (claudeCTOHarness{}).events(ctx, d, index)
+		out, err := (claudeCTOHarness{}).events(ctx, d, 0)
 		if err != nil {
 			return out, err
 		}
-		out.Messages = hideStartBlocks(out.Messages)
-		return out, nil
+		return d.mergeLiveCTOHistory(out, "claude", index)
 	}
 	if err := d.ctoDispatchMu.lock(ctx); err != nil {
 		return protocol.CTOEvents{}, err
@@ -282,18 +295,32 @@ func (d *Daemon) ctoEvents(ctx context.Context, index int) (protocol.CTOEvents, 
 		return protocol.CTOEvents{}, err
 	}
 	if stopped {
-		return d.stoppedCTOEvents(ctx, settings.Harness)
+		out, err := d.stoppedCTOEvents(ctx, settings.Harness)
+		if err != nil {
+			return out, err
+		}
+		// Nothing is read live, so every saved conversation is shown.
+		return d.mergeCTOHistory(out, settings.Harness, "", index)
 	}
 	h, err := d.prepareStoredCTOHarness(ctx)
 	if err != nil {
 		return protocol.CTOEvents{}, err
 	}
-	out, err := h.events(ctx, d, index)
+	out, err := h.events(ctx, d, 0)
 	if err != nil {
 		return out, err
 	}
-	out.Messages = hideStartBlocks(out.Messages)
-	return out, nil
+	return d.mergeLiveCTOHistory(out, h.name(), index)
+}
+
+// mergeLiveCTOHistory adds a harness's earlier conversations to the one just
+// read from it.
+func (d *Daemon) mergeLiveCTOHistory(out protocol.CTOEvents, harness string, index int) (protocol.CTOEvents, error) {
+	live, err := d.ctoConversation(harness)
+	if err != nil {
+		return out, err
+	}
+	return d.mergeCTOHistory(out, harness, live, index)
 }
 
 // ctoViewName is the CTO's name in its view: the herdr tab and the note.

@@ -168,7 +168,6 @@ func (d *Daemon) claudeCTOSend(ctx context.Context, text, label string) (any, er
 		}
 		if res.Delivered {
 			d.confirmClaudeCTODelivery(watch, msgID, label, text)
-
 			return map[string]string{"session_id": id}, nil
 		}
 		select {
