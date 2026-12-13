@@ -173,7 +173,7 @@ A value holds at most 2048 bytes. Budget about 1200 characters for the whole cha
 - `agent_step_report` with the owner's words in `owner_words` passes or fails an approval step the owner or a delegate decides, from any session that is not a worker. `cto_op` method `delivery_owner_answer` completes the other @owner delivery steps on the owner's words. `loop_resume` restarts a paused loop by its node id on his words.
 - `session_change` action `trust` for a folder, and `mcp_servers` to approve or disable a folder's `.mcp.json` servers. Shared MCP servers use `mcp_change`.
 - `bar_edit` adds, edits or removes a project's bar rules; one rule is one line of at most 400 characters.
-- Role models are settings: `cto.models`, `chief.model` and `merger.models`. Each is an ordered list of candidates, one per line as harness, provider, model and effort; the first one that can run now is used.
+- Role models are settings: `cto.models` and `merger.models`. Each is an ordered list of candidates, one per line as harness, provider, model and effort; the first one that can run now is used.
 - Owner sessions use harness `claude` by default; `opencode`, `codex`, `pi` and `agy` are also supported. An empty model leaves the choice to the harness, and agent-net sets no default owner-session model.
 - Placement: `projects_layout` scans the owner's home folder for git repos and worktrees, within a bounded depth and count, and caches the result. `cto_placement_memory` saves the owner's placement answers.
 
@@ -202,12 +202,6 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | `charter.judge_consumers` | network, repo | charter | free, charter, strict, escalate | 2 | How the node judges consumer requests. |
 | `charter.autonomy_mode` | network, repo | off | wake, off | 3 | Whether an idle agent may be woken to continue. |
 | `charter.wake_on_message` | network, repo, agent | on | on, off | 3 | Whether an offline session is woken by a message. |
-
-### `chief.*`
-
-| key | levels | default | values or range | tier | description |
-|---|---|---|---|---|---|
-| `chief.model` | network | codex · openai · gpt-6.1-sol · medium | - | 3 | Ordered model list of the chief of staff session, one full candidate per line as harness, provider, model and effort. The first candidate that can run now is used (decision 0162). |
 
 ### `cto.*`
 
