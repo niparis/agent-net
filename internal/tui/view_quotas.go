@@ -422,7 +422,17 @@ func (m Model) frictionAge(at int64) string {
 // visible panel. The height comes from View after it reserves the CTO box.
 func quotaPanelViewport(rows []string, w, h, scroll int) []string {
 	if len(rows) <= h {
-		return rows
+		if len(rows) == 0 || len(rows) >= h || !strings.HasPrefix(stripStyles(rows[len(rows)-1]), "╰") {
+			return rows
+		}
+		// The spare height belongs to the last box (the Workers panel), so the
+		// boxes touch instead of a blank hole opening above the CTO box.
+		blank := panel("", []string{""}, w, roleAccent)[1]
+		out := append([]string(nil), rows[:len(rows)-1]...)
+		for len(out) < h-1 {
+			out = append(out, blank)
+		}
+		return append(out, rows[len(rows)-1])
 	}
 	// A continued panel repeats its heading and adds a "more above" row.
 	start := min(max(scroll, 0), max(len(rows)-h+2, 0))

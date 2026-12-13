@@ -175,6 +175,39 @@ func TestQuotaViewGoldens(t *testing.T) {
 	}
 }
 
+// TestQuotaViewFillsTheWorkersBox pins the 120x34 frame: every box row keeps
+// its right border, no blank gap opens above the CTO box, and the key line
+// keeps the keys it shows at 80x24.
+func TestQuotaViewFillsTheWorkersBox(t *testing.T) {
+	build := func(w, h int) Model {
+		m := newModel(w, h)
+		m.tab = quotasTab
+		m.snap.Nodes[0].Harnesses = []protocol.HarnessInfo{
+			{Name: "claude", Models: []string{"claude-opus-5-5"}},
+			{Name: "codex", Models: []string{"gpt-6.1-terra"}},
+		}
+		m.snap.WorkerProfiles = []protocol.WorkerProfile{
+			{Name: "opus", Harness: "claude", Model: "claude-opus-5-5", Effort: "high"},
+			{Name: "terra", Harness: "codex", Model: "gpt-6.1-terra", Effort: "high"},
+		}
+		return m
+	}
+	m := build(120, 34)
+	for i, line := range lines(ansi.Strip(m.testView())) {
+		if strings.TrimSpace(line) == "" {
+			t.Errorf("line %d is blank: the spare height belongs to the Workers box", i)
+		}
+		if strings.HasPrefix(line, "│") || strings.HasPrefix(line, "╭") || strings.HasPrefix(line, "╰") {
+			if !strings.HasSuffix(line, "│") && !strings.HasSuffix(line, "╮") && !strings.HasSuffix(line, "╯") {
+				t.Errorf("line %d has no right border: %q", i, line)
+			}
+		}
+	}
+	if got, want := ansi.Strip(m.helpLine(120)), ansi.Strip(build(80, 24).helpLine(80)); got != want {
+		t.Errorf("120 key line is %q, want the 80 key line %q", got, want)
+	}
+}
+
 func TestQuotaViewKeepsFooterWithManyRows(t *testing.T) {
 	m := newModel(80, 24)
 	m.tab = 2
