@@ -2204,9 +2204,8 @@ session registered as CTO:
   `held_answer` (`action` `a` to deliver or `r` to refuse).
 - **Delivery `@owner` steps and merge approvals.** A change waiting on an
   `@owner` step or owner merge approval stays visible in `delivery_evidence`
-  and change status, and sends one idempotent request to the CTO. For an
-  approval step it names `agent_step_report` with `owner_words`; for any other
-  `@owner` step it names `cto_op delivery_owner_answer`.
+  and change status, and sends one idempotent request to the CTO. The request
+  ends with the `cto_op delivery_owner_answer` call that completes it.
 - **Connected apps consents.** Device OAuth approvals stay stored in
   `app_consents`. The owner approves or refuses them in TUI Settings
   (`apps.pending`, `apps.approve`, `apps.refuse`).
@@ -3260,7 +3259,7 @@ The migration of part 2 applies the same rules once to stored data: each Agent t
 - I3: no live worker runs under a session that is archived or replaced, and no Agent's lead session is archived or replaced.
 - I4: no offline, unpinned session of a lead Agent stays unarchived for more than two hours past the seven days after which it is archived.
 
-A cause found for the first time writes one log line, for example `event=tree.violation rule=I2 session=s_...` (or `agent=` for I1 and the lead part of I3),. When a later pass no longer finds the cause, the log has `event=tree.resolved`. The Sessions tree never shows a broken branch: a session the rule cannot place is drawn under its project's lead session with `(no parent: <rule>)`.
+A cause found for the first time writes one log line, for example `event=tree.violation rule=I2 session=s_...` (or `agent=` for I1 and the lead part of I3). When a later pass no longer finds the cause, the log has `event=tree.resolved`. The Sessions tree never shows a broken branch: a session the rule cannot place is drawn under its project's lead session with `(no parent: <rule>)`.
 
 Notifications go to the addressed session, including across Repos. For requests from outside the recipient's Repo, the gateway sends the request to the Repo lead: a message to the Repo lead's own session stays with that session, and a message to any other session of a Repo that has a Repo lead goes to that Repo lead. A lead is its lead session: a redirect goes to the Agent's pinned `lead_session` when online, and when offline it is queued or woken for that same session, never for another member. Only the pinned session leads: another session of the same Agent is an ordinary member and is told which session leads it. With no `lead_session`, nothing leads, the request is delivered as addressed, and the receipt says the lead has no lead session. A pinned lead session whose model has no quota left takes no request either: the request is delivered as addressed, and the receipt says the lead has no quota until the window resets. The quota is the reading the picker uses, checked on each gateway tick. A message addressed to the lead session itself never leaves it, even when the session now belongs to another Agent node than the one that pins it. The gateway adds a note to the message and receipt.
 When the lead Agent has several live sessions and no pinned one, a session under a provider usage limit comes last, so another live session of the same Agent gets the message; if all are limited the usual order applies. A session that waits for its user never receives a redirect: another live session of the lead is picked, and otherwise the message stays with the addressed session and the receipt says the lead is waiting. The owner and CTO are exempt, as are workers messaging their caller. The lead's own lead (the CTO session, for a Repo lead) is inside the chain of command, so its request to a member stays with that member and is not redirected. When the lead is busy, the note says so: `Redirected to <lead> (lead of <scope>, busy 23m); originally sent to <member>.` If there is

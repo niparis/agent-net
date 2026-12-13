@@ -2589,7 +2589,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 		return msg, false, err
 	}
 	if m.State == protocol.StateHeld && holdKind == "" {
-		body := fmt.Sprintf("Held message %s from %s to %s needs owner approval:\n%s\nIf the owner agrees, the CTO answers it with held_answer, message_id %s, action a to deliver or r to refuse.",
+		body := fmt.Sprintf("Held message %s from %s to %s needs owner approval:\n%s\nIf the owner agrees, answer it with held_answer, message_id %s, action a to deliver or r to refuse.",
 			m.ID, sessionLabel(tx, m.From), sessionLabel(tx, m.To), askFirstLine(m.Body, 400), m.ID)
 		if _, _, err := s.sendToCTO(tx, m.From, "held:"+m.ID, body); err != nil {
 			return msg, false, err

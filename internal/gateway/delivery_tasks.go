@@ -1980,12 +1980,9 @@ func (s *Store) queueOwnerApproval(tx *sql.Tx, c protocol.Change, ref protocol.S
 	if ref.AfterMerge {
 		args["after_merge"] = true
 	}
-	// An approval is recorded by any session that has the owner's words. Only
-	// the CTO's operation completes another @owner step.
-	how := "The CTO completes it on the owner's words with " + ctoOpCallText(protocol.OpDeliveryOwnerAnswer, args)
-	if ref.Step == protocol.StepApprove {
-		how = "When the owner has typed the approval, in any session, record it with agent_step_report " + callArgsText(args)
-	}
+	// The CTO reads this and has no agent_step_report, so approvals and other
+	// owner steps both name its own operation.
+	how := "Complete it on the owner's words with " + ctoOpCallText(protocol.OpDeliveryOwnerAnswer, args)
 	body := fmt.Sprintf("Approve %s for change %s, project %s, branch %s, commit %s\n%s",
 		strings.TrimPrefix(ref.String(), "approve for "), c.ID, c.Project, c.Branch, commit, how)
 	_, _, err := s.sendToCTO(tx, c.Caller, about, body)

@@ -89,7 +89,7 @@ func TestTrustAskIsARequestToTheCTOOnce(t *testing.T) {
 	if len(got) != 1 || got[0].from != session || got[0].typ != protocol.TypeRequest {
 		t.Fatalf("messages to the CTO: %+v", got)
 	}
-	for _, want := range []string{"/tmp/forge", "box", "forge-agent", "docs", "permission_apply (kind trust, machine box", "owner_words"} {
+	for _, want := range []string{"/tmp/forge", "box", "forge-agent", "docs", "If the owner agrees, grant it with cto_op permission_apply (kind trust, machine box", "owner_words"} {
 		if !strings.Contains(got[0].body, want) {
 			t.Errorf("request does not name %q:\n%s", want, got[0].body)
 		}

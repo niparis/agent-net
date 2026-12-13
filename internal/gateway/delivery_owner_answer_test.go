@@ -23,8 +23,9 @@ func ownerSessionOn(t *testing.T, s *Store, node string) string {
 }
 
 // An owner merge approval reaches the CTO as a request that ends with the
-// step report that records it on the owner's quoted words.
-func TestOwnerApprovalRequestNamesStepReport(t *testing.T) {
+// call that records it on the owner's quoted words. It is a CTO operation: the
+// CTO has no agent_step_report.
+func TestOwnerApprovalRequestNamesTheCTOCall(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	cto := ctoSession(t, r.s, r.a)
@@ -42,7 +43,7 @@ func TestOwnerApprovalRequestNamesStepReport(t *testing.T) {
 	if body == "" {
 		t.Fatalf("no owner approval request to the CTO: %+v", messagesTo(t, r.s, cto))
 	}
-	call := `agent_step_report {"change":"` + id + `","commit":"` + commitA + `","for":"merge","owner_words":"<quote the owner's words>","result":"pass","step":"approve"}`
+	call := `cto_op {"method":"delivery_owner_answer","args":{"change":"` + id + `","commit":"` + commitA + `","for":"merge","owner_words":"<quote the owner's words>","result":"pass","step":"approve"}}`
 	t.Logf("the CTO receives:\n%s", body)
 	if !strings.HasSuffix(body, call) {
 		t.Fatalf("request does not end with %q:\n%s", call, body)

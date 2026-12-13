@@ -221,7 +221,7 @@ func (s *Store) RaiseTrustAsk(session, nodeID, hostname, path, project, reason s
 		fmt.Fprintf(&b, "The trust also approves the folder's own MCP servers: %s\n", strings.Join(servers, ", "))
 	}
 	fmt.Fprintf(&b, "Why only the owner: Claude Code folder trust is the owner's to grant. Nothing is trusted before he says yes.\n")
-	fmt.Fprintf(&b, "If the owner agrees, the CTO grants it with cto_op permission_apply (kind trust, machine %s, targets [%q]), quoting the owner's words in owner_words. A session already running there may need a restart.", hostname, path)
+	fmt.Fprintf(&b, "If the owner agrees, grant it with cto_op permission_apply (kind trust, machine %s, targets [%q]), quoting the owner's words in owner_words. A session already running there may need a restart.", hostname, path)
 	_, sent, err := s.sendToCTO(s.db, who, trustAskPrefix+nodeID+":"+path, b.String())
 	if err != nil {
 		return false, err
