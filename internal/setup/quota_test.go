@@ -168,6 +168,29 @@ func TestUninstallRemovesQuotaChoice(t *testing.T) {
 	_ = f
 }
 
+// Machines set up by earlier releases still have the auth file. Nothing reads
+// it any more, but uninstall must still remove it.
+func TestUninstallRemovesQuotaAuthFile(t *testing.T) {
+	newFixture(t)
+	authFile := filepath.Join(daemon.ConfigDir(), "quota-axi-auth.json")
+	if err := os.MkdirAll(daemon.ConfigDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(authFile, []byte(`{"providers":[{"provider":"claude","status":"found"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	oldStop := stopWorkers
+	stopWorkers = func(string, time.Duration) (int, error) { return 0, nil }
+	t.Cleanup(func() { stopWorkers = oldStop })
+	var out bytes.Buffer
+	if err := Uninstall(Options{Out: &out, NoService: true, Exe: "/x"}); err != nil {
+		t.Fatalf("%v: %s", err, out.String())
+	}
+	if _, err := os.Stat(authFile); !os.IsNotExist(err) {
+		t.Fatalf("auth file remains: %v", err)
+	}
+}
+
 func TestQuotaOnlyDoesNotRequireJoin(t *testing.T) {
 	newFixture(t)
 	quotaBin(t, "0.1.66")
