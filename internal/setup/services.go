@@ -85,9 +85,11 @@ const killModeLine = "KillMode=process"
 const gatewayNice = -10
 
 // gatewayPriorityLines gives the gateway the most CPU and disk time the user's
-// systemd can: every session waits on it (decision 0210).
+// systemd can: every session waits on it (decision 0210). The I/O class and
+// priority are per process, so bfq reads them even where the user's systemd
+// does not delegate the io controller, and the weights stay for hosts that do.
 func gatewayPriorityLines(nice int) []string {
-	lines := []string{"CPUWeight=10000", "IOWeight=10000"}
+	lines := []string{"CPUWeight=10000", "IOWeight=10000", "IOSchedulingClass=best-effort", "IOSchedulingPriority=0"}
 	if nice != 0 {
 		lines = append(lines, fmt.Sprintf("Nice=%d", nice))
 	}

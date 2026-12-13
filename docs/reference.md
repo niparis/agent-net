@@ -1762,20 +1762,20 @@ Every session waits on the gateway, so it gets the most CPU and disk time the ma
 
 | What | Linux | macOS |
 |---|---|---|
-| Gateway service | `CPUWeight=10000` and `IOWeight=10000` in the unit. `Nice=-10` too, only if `systemd-run --user` can run a command with it at setup time. | `ProcessType` `Interactive` in the plist. |
+| Gateway service | `CPUWeight=10000`, `IOWeight=10000`, `IOSchedulingClass=best-effort` and `IOSchedulingPriority=0` in the unit. `Nice=-10` too, only if `systemd-run --user` can run a command with it at setup time. | `ProcessType` `Interactive` in the plist. |
 | Worker processes | Nice 19, idle I/O class, and a scope of their own in `app-agentnetworkers.slice` (`CPUWeight=1`, `IOWeight=1`). | Nice 19 and the disk policy `throttle`, set with `taskpolicy` at the start. |
 | Claude Code workers | As above. The session is lowered once the daemon knows its process. | Nice 19 only. Claude Code's background service starts the session, and `taskpolicy` cannot set the disk policy of a running process without also holding it to the efficiency cores. |
 
 Each step is tried on the machine and skipped if it fails. The work still runs. So it depends on the machine:
 
-- `IOWeight` acts only where the user's systemd has the `io` controller. The idle I/O class acts only with a disk scheduler that reads it (such as BFQ).
+- `IOWeight` acts only where the user's systemd has the `io` controller. The gateway's I/O class and the idle I/O class of the work are per process, so bfq applies them with no delegation. A disk scheduler that ignores them, such as mq-deadline, applies neither.
 - A weight ranks units of one systemd user manager. It does not rank them against programs outside it, such as those of an SSH login session.
 - Only workers are lowered. Owner, CTO, chief and merger sessions keep their priority, and so do the `test-run` suites a merger runs.
 - A process cannot raise its priority again without root, so everything a worker starts stays low.
 - A Linux sandbox with process numbers of its own (bwrap) gets no scope: nice and the I/O class still apply.
 - Low priority matters only when the CPU or disk is busy. Then workers get slower, and their timeouts stay the same.
 
-A daemon that starts adds the gateway settings to a gateway service that an older version wrote. A setting the file already has stays. On Linux the weights take effect at once. `Nice=`, and `ProcessType` on macOS, take effect at the next start of the gateway.
+A daemon that starts adds the gateway settings to a gateway service that an older version wrote. A setting the file already has stays. On Linux the weights take effect at once. `IOSchedulingClass`, `IOSchedulingPriority`, `Nice=`, and `ProcessType` on macOS, take effect at the next start of the gateway.
 
 ### Delivery changes
 
