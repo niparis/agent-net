@@ -105,7 +105,7 @@ func (s *Store) checkSessionStalls() error {
 			body += ", repo " + c.repo
 		}
 		body += ") stalled since " + sinceText + "."
-		if _, _, err := s.sendToLeadOrChief(tx, c.repo, c.id, "stall:"+c.id+":"+strconv.FormatInt(baselineSec, 10), body); err != nil {
+		if _, _, err := s.sendToLeadOrCTO(tx, c.repo, c.id, "stall:"+c.id+":"+strconv.FormatInt(baselineSec, 10), body); err != nil {
 			return err
 		}
 	}

@@ -1033,7 +1033,7 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 		return
 	}
 	// A merger's step with no holder goes to the top, never back to the merger.
-	top, err := topSession(g.store.db)
+	top, err := ctoSessionQ(g.store.db)
 	if err != nil {
 		g.logLine("error", "where", "stuck step top session", "err", err)
 		return
@@ -1084,7 +1084,7 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 	}
 
 	for _, it := range items {
-		// No chief and no CTO yet: a later pass sends it.
+		// No CTO yet: a later pass sends it.
 		if it.to == "" {
 			continue
 		}
@@ -1988,7 +1988,7 @@ func (s *Store) queueOwnerApproval(tx *sql.Tx, c protocol.Change, ref protocol.S
 	}
 	body := fmt.Sprintf("Approve %s for change %s, project %s, branch %s, commit %s\n%s",
 		strings.TrimPrefix(ref.String(), "approve for "), c.ID, c.Project, c.Branch, commit, how)
-	_, _, err := s.sendToChief(tx, c.Caller, about, body)
+	_, _, err := s.sendToCTO(tx, c.Caller, about, body)
 	return err
 }
 

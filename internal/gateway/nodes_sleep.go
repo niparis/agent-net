@@ -287,7 +287,7 @@ WHERE n.silence_dropped_at>0 AND n.silence_silent_at=0 AND n.silence_dropped_at<
 		c.row.SilentAt = now
 		since := c.row.DroppedAt.UTC().Format(time.RFC3339)
 		body := fmt.Sprintf("Machine %s (%s) has been offline without a sleep report since %s.", c.host, c.row.NodeID, since)
-		if _, _, err := s.sendToLeadOrChief(tx, "", "", "machine_silent:"+c.row.NodeID+":"+strconv.FormatInt(c.row.DroppedAt.Unix(), 10), body); err != nil {
+		if _, _, err := s.sendToLeadOrCTO(tx, "", "", "machine_silent:"+c.row.NodeID+":"+strconv.FormatInt(c.row.DroppedAt.Unix(), 10), body); err != nil {
 			return nil, err
 		}
 		marked = append(marked, c.row)

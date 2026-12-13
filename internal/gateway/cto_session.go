@@ -9,13 +9,16 @@ import (
 
 // CTOSessionID returns the registered CTO network session, or "" when the
 // owner has not started the CTO yet.
-func (s *Store) CTOSessionID() (string, error) {
+func (s *Store) CTOSessionID() (string, error) { return ctoSessionQ(s.db) }
+
+// ctoSessionQ is CTOSessionID inside db, which may be a transaction.
+func ctoSessionQ(q askDB) (string, error) {
 	var id string
-	err := s.db.QueryRow(`SELECT value FROM gateway_state WHERE key='cto_session'`).Scan(&id)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
+	err := q.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, ctoSessionKey).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	return id, nil
+	return id, err
 }
 
 // RegisterCTOSession moves the one network identity to the owner's current

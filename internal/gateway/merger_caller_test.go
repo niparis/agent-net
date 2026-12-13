@@ -189,9 +189,7 @@ func TestUnledMergerFallbackAcrossCallerPaths(t *testing.T) {
 	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=NULL WHERE id='demo-lead'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := stateSet(r.s.db, chiefSessionKey, r.chief, 0); err != nil {
-		t.Fatal(err)
-	}
+	cto := ctoSession(t, r.s, r.a)
 	c := r.get(r.change).Change
 	h, err := resolveCallerHolder(r.s.db, r.merger, protocol.StepAccept)
 	if err != nil || !h.byParent || h.session != "" {
@@ -211,7 +209,7 @@ func TestUnledMergerFallbackAcrossCallerPaths(t *testing.T) {
 	}
 	r.clk.advance(13 * time.Hour)
 	due, err := r.s.dueNudgeSessions(12 * time.Hour)
-	if err != nil || !due[r.chief] || due[r.merger] {
+	if err != nil || !due[cto] || due[r.merger] {
 		t.Fatalf("due sessions = %v, %v", due, err)
 	}
 	tasks, err := r.s.unownedCallerTasks(r.s.now().Unix())
@@ -233,7 +231,7 @@ func TestUnledMergerFallbackAcrossCallerPaths(t *testing.T) {
 	r.g.escalateCallerSteps(context.Background(), 12*time.Hour)
 	r.g.checkStuckStepTasks(context.Background(), 12*time.Hour)
 	var recipient string
-	if err := r.s.db.QueryRow(`SELECT recipient FROM messages WHERE idem_key LIKE 'delivery:stuck:' || ? || ':%:accept:%'`, r.change).Scan(&recipient); err != nil || recipient != r.chief {
+	if err := r.s.db.QueryRow(`SELECT recipient FROM messages WHERE idem_key LIKE 'delivery:stuck:' || ? || ':%:accept:%'`, r.change).Scan(&recipient); err != nil || recipient != cto {
 		t.Fatalf("stuck notice = %q, %v", recipient, err)
 	}
 }
@@ -387,37 +385,26 @@ func TestPlainMessageDoesNotWakeAnAgySession(t *testing.T) {
 }
 
 // With no lead above the merger nobody holds accept. The stuck notice goes to
-// the chief of staff, else the CTO, and never to the merger.
-func TestStuckStepOfAMergerWithNoLeadGoesToTheTopNotTheMerger(t *testing.T) {
-	for _, top := range []string{"chief", "cto"} {
-		t.Run(top, func(t *testing.T) {
-			r := newMergerCallerRig(t)
-			if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=NULL WHERE id='demo-lead'`); err != nil {
-				t.Fatal(err)
-			}
-			cto := ctoSession(t, r.s, r.a)
-			want := cto
-			if top == "chief" {
-				want = r.chief
-				if err := stateSet(r.s.db, chiefSessionKey, r.chief, 0); err != nil {
-					t.Fatal(err)
-				}
-			}
-			r.clk.advance(13 * time.Hour)
-			r.g.checkStuckStepTasks(context.Background(), 12*time.Hour)
-			var to string
-			if err := r.s.db.QueryRow(`SELECT COALESCE(group_concat(recipient),'') FROM messages
-				WHERE idem_key LIKE 'delivery:stuck:' || ? || ':%:accept:%'`, r.change).Scan(&to); err != nil {
-				t.Fatal(err)
-			}
-			if to != want {
-				t.Fatalf("stuck accept notice went to %q, want the %s %s (merger %s)", to, top, want, r.merger)
-			}
-			for _, st := range r.get(r.change).Steps {
-				if st.StepRef == stepAccept && !strings.Contains(st.Note, "no project lead") {
-					t.Fatalf("accept note %q does not say that there is no lead", st.Note)
-				}
-			}
-		})
+// the CTO, and never to the merger.
+func TestStuckStepOfAMergerWithNoLeadGoesToTheCTONotTheMerger(t *testing.T) {
+	r := newMergerCallerRig(t)
+	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=NULL WHERE id='demo-lead'`); err != nil {
+		t.Fatal(err)
+	}
+	cto := ctoSession(t, r.s, r.a)
+	r.clk.advance(13 * time.Hour)
+	r.g.checkStuckStepTasks(context.Background(), 12*time.Hour)
+	var to string
+	if err := r.s.db.QueryRow(`SELECT COALESCE(group_concat(recipient),'') FROM messages
+		WHERE idem_key LIKE 'delivery:stuck:' || ? || ':%:accept:%'`, r.change).Scan(&to); err != nil {
+		t.Fatal(err)
+	}
+	if to != cto {
+		t.Fatalf("stuck accept notice went to %q, want the CTO %s (merger %s)", to, cto, r.merger)
+	}
+	for _, st := range r.get(r.change).Steps {
+		if st.StepRef == stepAccept && !strings.Contains(st.Note, "no project lead") {
+			t.Fatalf("accept note %q does not say that there is no lead", st.Note)
+		}
 	}
 }

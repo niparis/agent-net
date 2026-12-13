@@ -45,7 +45,7 @@ func (s *Store) dueNudgeSessions(stuck time.Duration, snapshot ...string) (map[s
 	if err != nil {
 		return nil, err
 	}
-	top, err := topSession(s.db)
+	top, err := ctoSessionQ(s.db)
 	if err != nil {
 		return nil, err
 	}

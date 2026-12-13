@@ -254,18 +254,11 @@ func TestRedirectReminderNotifiesSender(t *testing.T) {
 	}
 }
 
-// When the owner approved the request, the chief of staff is told as well as
-// the sender.
-func TestRedirectReminderNotifiesChiefForOwnerApprovedRequest(t *testing.T) {
+// When the owner approved the request, the CTO is told as well as the sender.
+func TestRedirectReminderNotifiesCTOForOwnerApprovedRequest(t *testing.T) {
 	t.Parallel()
 	r := newLeadRig(t)
-	chief, err := r.s.UpsertSession(r.node, protocol.SessionInfo{Harness: "claude", NativeID: "chief", Name: "chief", Cwd: "/w/chief"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.s.SetChief(protocol.ChiefSetRequest{SessionID: chief}, "owner"); err != nil {
-		t.Fatal(err)
-	}
+	cto := ctoSession(t, r.s, r.node)
 	m, _, _, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outsider, Recipient: r.member1, Body: "deploy it"})
 	if err != nil {
 		t.Fatal(err)
@@ -279,7 +272,7 @@ func TestRedirectReminderNotifiesChiefForOwnerApprovedRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err := r.s.db.Query(`SELECT recipient,idem_key FROM messages WHERE sender='agent-net' AND idem_key IN (?,?) ORDER BY idem_key`,
-		"redirect-reminder:"+m.ID, "redirect-reminder-chief:"+m.ID)
+		"redirect-reminder:"+m.ID, "redirect-reminder-cto:"+m.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +285,7 @@ func TestRedirectReminderNotifiesChiefForOwnerApprovedRequest(t *testing.T) {
 		}
 		got = append(got, to)
 	}
-	if len(got) != 2 || got[0] != chief || got[1] != r.outsider {
-		t.Fatalf("reminder recipients: %v, want chief %s and sender %s", got, chief, r.outsider)
+	if len(got) != 2 || got[0] != cto || got[1] != r.outsider {
+		t.Fatalf("reminder recipients: %v, want CTO %s and sender %s", got, cto, r.outsider)
 	}
 }

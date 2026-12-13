@@ -227,7 +227,7 @@ const mergeQueueFailRuns = 3
 // queue. Every change in a batch cites the same run, so a run counts once. A
 // known flake does not count, and a pass resets the counter. At
 // mergeQueueFailRuns consecutive failures, it sends one idempotent notice to
-// the project's online lead (or chief fallback).
+// the project's online lead (or CTO fallback).
 func (s *Store) trainRunNoticeTx(tx askDB, project string, e protocol.Evidence, now time.Time) error {
 	run := e.Fields[protocol.FieldRun]
 	if run == "" {
@@ -263,7 +263,7 @@ func (s *Store) trainRunNoticeTx(tx askDB, project string, e protocol.Evidence, 
 		ref = fmt.Sprintf("merge_queue:%s:%d", project, fails)
 	}
 	body := fmt.Sprintf("The %s merge queue failed %d test runs in a row (last run: %s).", project, fails, run)
-	_, _, err = s.sendToLeadOrChief(tx, project, "", ref, body)
+	_, _, err = s.sendToLeadOrCTO(tx, project, "", ref, body)
 	return err
 }
 

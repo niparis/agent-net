@@ -22,56 +22,40 @@ func ownerSessionOn(t *testing.T, s *Store, node string) string {
 	return id
 }
 
-// chiefSessionOn makes an online chief of staff on a node.
-func chiefSessionOn(t *testing.T, s *Store, node string) string {
-	t.Helper()
-	chief, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "chief", Name: "chief"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`UPDATE sessions SET online=1 WHERE id=?`, chief); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetChief(protocol.ChiefSetRequest{SessionID: chief}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	return chief
-}
-
-// An owner merge approval reaches the chief as a request that ends with the
+// An owner merge approval reaches the CTO as a request that ends with the
 // step report that records it on the owner's quoted words.
 func TestOwnerApprovalRequestNamesStepReport(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	chief := chiefSessionOn(t, r.s, r.a)
+	cto := ctoSession(t, r.s, r.a)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}}, "owner", "test"); err != nil {
 		t.Fatal(err)
 	}
 	id := r.submit(r.a, r.workerSubmit("feature/owner-answer", commitA)).Change.Change.ID
 
 	var body string
-	for _, m := range messagesTo(t, r.s, chief) {
+	for _, m := range messagesTo(t, r.s, cto) {
 		if strings.Contains(m.body, id) && strings.Contains(m.body, "Approve merge") {
 			body = m.body
 		}
 	}
 	if body == "" {
-		t.Fatalf("no owner approval request to the chief: %+v", messagesTo(t, r.s, chief))
+		t.Fatalf("no owner approval request to the CTO: %+v", messagesTo(t, r.s, cto))
 	}
 	call := `agent_step_report {"change":"` + id + `","commit":"` + commitA + `","for":"merge","owner_words":"<quote the owner's words>","result":"pass","step":"approve"}`
-	t.Logf("the chief receives:\n%s", body)
+	t.Logf("the CTO receives:\n%s", body)
 	if !strings.HasSuffix(body, call) {
 		t.Fatalf("request does not end with %q:\n%s", call, body)
 	}
 }
 
-// A gateway start queues every open ask again. A step the chief was already
+// A gateway start queues every open ask again. A step the CTO was already
 // asked about stays quiet when a release rewords the ask or the change moves to
 // another caller session. A new revision is asked once.
 func TestOwnerApprovalIsAskedOncePerRevision(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	chief := chiefSessionOn(t, r.s, r.a)
+	cto := ctoSession(t, r.s, r.a)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"delegated"`)}}, "owner", "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -82,19 +66,19 @@ func TestOwnerApprovalIsAskedOncePerRevision(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := 0
-		for _, m := range messagesTo(t, r.s, chief) {
+		for _, m := range messagesTo(t, r.s, cto) {
 			if strings.HasPrefix(m.key, "owner_item:step:"+id+":") {
 				got++
 			}
 		}
 		if got != want {
-			t.Fatalf("after %s the chief has %d asks, want %d: %+v", after, got, want, messagesTo(t, r.s, chief))
+			t.Fatalf("after %s the CTO has %d asks, want %d: %+v", after, got, want, messagesTo(t, r.s, cto))
 		}
 	}
 	gatewayStart("the first ask", 1)
 
 	// The stored key ends in a hash of the text the sending release used.
-	if _, err := r.s.db.Exec(`UPDATE messages SET body='older wording', idem_key=substr(idem_key,1,length(idem_key)-12)||'000000000000' WHERE recipient=?`, chief); err != nil {
+	if _, err := r.s.db.Exec(`UPDATE messages SET body='older wording', idem_key=substr(idem_key,1,length(idem_key)-12)||'000000000000' WHERE recipient=?`, cto); err != nil {
 		t.Fatal(err)
 	}
 	gatewayStart("a reworded release", 1)
