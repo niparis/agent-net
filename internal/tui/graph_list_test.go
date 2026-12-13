@@ -146,3 +146,115 @@ func graphModel(w, h int) Model {
 	m.tab = graphTab
 	return m
 }
+
+// graphOrgFixture is the owner's org as the typed Graph sends it (AutoTyped):
+// the CTO and the chief of staff report to the owner; two repo leads report to
+// the CTO; a connected app's bot is an agent with role bot; three repos have no
+// lead. Agent IDs are the keys the gateway uses, so the test runs the same path
+// as the live list.
+func graphOrgFixture() protocol.GraphView {
+	agent := func(id string) *protocol.GraphRef { return &protocol.GraphRef{Kind: "agent", ID: id} }
+	repo := func(id string) *protocol.GraphRef { return &protocol.GraphRef{Kind: "repo", ID: id} }
+	live := func(id string) []protocol.GraphSession {
+		return []protocol.GraphSession{{ID: id, Name: id, Status: "idle"}}
+	}
+	return protocol.GraphView{
+		Nodes: []protocol.Node{
+			{Name: "agent-net-lead", Kind: "agent", Ref: agent("agent-net-lead"), ReportsTo: "cto", Sessions: live("s-anl")},
+			{Name: "CTO", Kind: "agent", Role: "cto", Ref: agent("cto"), ReportsTo: protocol.OrgRoot, Sessions: live("s-cto")},
+			{Name: "chief of staff", Kind: "agent", Ref: agent("chief"), ReportsTo: protocol.OrgRoot, Sessions: live("s-chief")},
+			{Name: "aod-video lead", Kind: "agent", Ref: agent("aod-video-lead"), ReportsTo: "cto", Sessions: live("s-aod")},
+			{Name: "agent-net merger", Kind: "agent", Role: "merger", Ref: agent("agent-net-merger"), ReportsTo: "agent-net-lead", Sessions: live("s-merger")},
+			{Name: "aod-video merger", Kind: "agent", Role: "merger", Ref: agent("aod-video-merger"), ReportsTo: "aod-video-lead", Sessions: live("s-aodmerger")},
+			{Name: "CTO (Trade)", Kind: "agent", Role: "bot", Ref: agent("trade/cto"), ReportsTo: "cto", Sessions: live("s-bot"), Bot: &protocol.NodeBot{Client: "trade"}},
+			{Name: "Trade (Trade)", Kind: "agent", Role: "bot", Ref: agent("trade/trade"), ReportsTo: "aod-video-lead", Sessions: live("s-bot2"), Bot: &protocol.NodeBot{Client: "trade"}},
+			{Name: "agent-net", Kind: "component", Ref: repo("agent-net"), Lead: agent("agent-net-lead"), Sessions: live("s-net")},
+			{Name: "aod-video", Kind: "component", Ref: repo("aod-video"), Lead: agent("aod-video-lead"), Sessions: live("s-aodrepo")},
+			{Name: "gemini", Kind: "component", Ref: repo("gemini"), Sessions: live("s-gemini")},
+			{Name: "ai-arch", Kind: "component", Ref: repo("ai-arch"), Sessions: live("s-arch")},
+			{Name: "dotfiles", Kind: "component", Ref: repo("dotfiles"), Sessions: live("s-dot")},
+		},
+		// A merger merges its repo's branches. The merger is also a second agent
+		// on the repo, so the repo and its lead stay two rows.
+		Edges: []protocol.Edge{
+			{FromRef: agent("agent-net-merger"), ToRef: repo("agent-net"), From: "agent-net-merger", To: "agent-net", Kind: "merges", Rule: "normal"},
+			{FromRef: agent("aod-video-merger"), ToRef: repo("aod-video"), From: "aod-video-merger", To: "aod-video", Kind: "merges", Rule: "normal"},
+		},
+	}
+}
+
+// The live Graph lists the org pyramid in order: the CTO and the chief of staff
+// on top, each repo lead with its agents and repos under it, the connected apps,
+// then the repos with no lead. Names do not decide the order: a lead whose name
+// sorts before "CTO" still sits under the CTO.
+func TestGraphListOrdersTheTypedOrg(t *testing.T) {
+	m := mapModel(120, 34, graphOrgFixture())
+	m.applyMap(mapMsg{view: graphOrgFixture(), at: t0})
+	m.tab = graphTab
+	// The chief of staff is a top row, listed above the CTO. A row's children
+	// follow it, so the CTO's branch can only come after the CTO: listing the
+	// chief between them would make the leads look like the chief's.
+	want := []struct {
+		label string
+		depth int
+	}{
+		{"chief of staff", 0},
+		{"CTO", 0},
+		{"agent-net-lead", 1},
+		{"agent-net merger", 2},
+		{"agent-net", 2},
+		{"aod-video lead", 1},
+		{"aod-video merger", 2},
+		{"aod-video", 2},
+		{"⚙ CTO (Trade)", 1},
+		{"⚙ Trade (Trade)", 1},
+		{"ai-arch", 1},
+		{"dotfiles", 1},
+		{"gemini", 1},
+	}
+	rows := m.graphRows()
+	var got []string
+	for _, r := range rows {
+		got = append(got, fmt.Sprintf("%s@%d", graphBotLabel(r.node, m.graphName(r.key)), r.depth))
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("got %d rows, want %d:\n%s", len(rows), len(want), strings.Join(got, "\n"))
+	}
+	for i, r := range rows {
+		if label := graphBotLabel(r.node, m.graphName(r.key)); label != want[i].label || r.depth != want[i].depth {
+			t.Fatalf("row %d is %s at depth %d, want %s at depth %d; rows:\n%s", i, label, r.depth, want[i].label, want[i].depth, strings.Join(got, "\n"))
+		}
+	}
+}
+
+// A frame is exactly as tall as it was given, with or without rows to list.
+func TestGraphListFrameFillsItsHeight(t *testing.T) {
+	cases := map[string]protocol.GraphView{"empty": {}, "org": graphOrgFixture()}
+	for name, view := range cases {
+		m := mapModel(120, 34, view)
+		m.applyMap(mapMsg{view: view, at: t0})
+		m.tab = graphTab
+		for _, w := range []int{80, 120} {
+			for h := 8; h <= 30; h++ {
+				if got := len(m.graphView(w, h)); got != h {
+					t.Fatalf("%s list at %dx%d is %d lines, want %d", name, w, h, got, h)
+				}
+			}
+		}
+	}
+}
+
+// ctrl+u and ctrl+d scroll the open card only. The list's inline card names
+// those keys only once Enter opens it.
+func TestGraphListInlineCardNamesNoScrollKeys(t *testing.T) {
+	m := graphListModel(80, 24)
+	m.mp.selected = "project-alpha"
+	inline := ansi.Strip(strings.Join(m.graphView(80, 24), "\n"))
+	if strings.Contains(inline, "ctrl+u/d") || strings.Contains(inline, "ctrl+d)") {
+		t.Fatalf("inline card names scroll keys it does not use:\n%s", inline)
+	}
+	m = keys(m, "enter")
+	if open := ansi.Strip(m.testView()); !strings.Contains(open, "ctrl+u/d scroll") {
+		t.Fatalf("open card does not name the keys that scroll it:\n%s", open)
+	}
+}

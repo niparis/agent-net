@@ -566,19 +566,25 @@ func (m Model) mapFocusView(w, h int) []string {
 	if rows > 0 {
 		all := m.mapCardBody(node, w)
 		body := rows - 1
+		// Only the open card scrolls, with ctrl+u and ctrl+d. The card inside
+		// the Graph list starts at the top and names no scroll keys.
+		scrolls := m.mapOn
 		scroll := 0
-		if m.mp.charterFor == node.Name {
+		if scrolls && m.mp.charterFor == node.Name {
 			scroll = m.mp.charterScroll
 		}
 		scroll = min(max(scroll, 0), max(len(all)-body, 0))
 		title := "Card"
 		if len(all) > body && body > 0 {
-			title += sDim.Render(fmt.Sprintf(" %d-%d/%d  ctrl+u/d scroll", scroll+1, min(scroll+body, len(all)), len(all)))
+			title += sDim.Render(fmt.Sprintf(" %d-%d/%d", scroll+1, min(scroll+body, len(all)), len(all)))
+			if scrolls {
+				title += sDim.Render("  ctrl+u/d scroll")
+			}
 		}
 		out = append(out, section(title, w))
 		for i := scroll; i < min(scroll+body, len(all)); i++ {
 			line := all[i]
-			if i == min(scroll+body, len(all))-1 && i+1 < len(all) {
+			if scrolls && i == min(scroll+body, len(all))-1 && i+1 < len(all) {
 				if strings.HasPrefix(ansi.Strip(all[i+1]), " ") {
 					hint := " ... (ctrl+d)"
 					clean := strings.TrimRight(line, " ")
