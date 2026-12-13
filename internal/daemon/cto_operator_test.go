@@ -240,13 +240,24 @@ func TestCTOOperatorAllowlistCoversOwnerMethods(t *testing.T) {
 		covered[method] = false
 	}
 	// These are physical owner consent or UI transport, not missing backend
-	// operations. The CTO requests consent with app_ask.
+	// operations. The owner approves an app in Settings.
 	exceptions := map[string]string{
-		"apps.approve":       "app_ask opens the owner's consent ask",
-		"proposal_start_ack": "the TUI acknowledges its actual terminal start",
-		"cto_graph_window":   "the owner declares that they are driving their TUI",
-		"ask_discuss":        "the owner's discuss opens his own chat with the chief or the CTO",
-		"role_setup":         "setup runs it once on a new machine; the CTO changes role lists with cto_settings",
+		"apps.list":           "the owner's Settings reads it",
+		"apps.approve":        "the owner approves the app in Settings",
+		"apps.grant":          "the owner's app actions stay in Settings",
+		"apps.ungrant":        "the owner's app actions stay in Settings",
+		"apps.rename":         "the owner's app actions stay in Settings",
+		"apps.revoke":         "the owner's app actions stay in Settings",
+		"apps.refuse":         "the owner's app actions stay in Settings",
+		"apps.public.status":  "the owner's internet switch stays in Settings",
+		"apps.public.on":      "the owner's internet switch stays in Settings",
+		"apps.public.off":     "the owner's internet switch stays in Settings",
+		"apps.public.url":     "the owner's internet switch stays in Settings",
+		"apps.public.restore": "the owner's internet switch stays in Settings",
+		"proposal_start_ack":  "the TUI acknowledges its actual terminal start",
+		"cto_graph_window":    "the owner declares that they are driving their TUI",
+		"ask_discuss":         "the owner's discuss opens his own chat with the chief or the CTO",
+		"role_setup":          "setup runs it once on a new machine; the CTO changes role lists with cto_settings",
 	}
 	for method := range operatorMethods {
 		if _, ok := covered[method]; ok {

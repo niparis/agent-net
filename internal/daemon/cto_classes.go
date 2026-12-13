@@ -65,7 +65,7 @@ var ctoChangeActions = map[string]map[string]string{
 	"session_change": {"rename": "session_rename", "replace": "session_replace", "trust": "session_trust", "mcp_servers": "folder_mcp", "session_start": "session_start", "merger_start": "merger_start", "merger_stop": "merger_stop", "stop": "session_stop", "resume": "session_resume", "restart": "session_restart"},
 	"worker_change":  {"start": "worker_start", "stop": "worker_stop"},
 	"answer":         {"held": "held_answer", "outcome": "outcome_overrule"},
-	"mcp_change":     {"add": "mcp_add", "remove": "mcp_remove", "test": "mcp_test", "enable": "mcp_enable", "app_ask": "apps.ask", "apps_list": "apps.list", "app_grant": "apps.grant", "app_ungrant": "apps.ungrant", "app_rename": "apps.rename", "app_revoke": "apps.revoke", "public_status": "apps.public.status", "public_on": "apps.public.on", "public_off": "apps.public.off"},
+	"mcp_change":     {"add": "mcp_add", "remove": "mcp_remove", "test": "mcp_test", "enable": "mcp_enable"},
 	"settings_change": {
 		"values_write": "settings_values_write", "values_undo": "settings_values_undo", "operator": "owner_operation",
 		"worker_profile_add": "worker_profile_add", "worker_profile_remove": "worker_profile_remove",
@@ -106,7 +106,7 @@ var ctoActionClasses = map[string]map[string]ctoToolClass{
 	"session_change":  {"rename": ctoMinor, "replace": ctoMinor, "trust": ctoMinor, "mcp_servers": ctoMinor, "session_start": ctoMinor, "merger_start": ctoMinor, "merger_stop": ctoMinor, "stop": ctoMinor, "resume": ctoMinor, "restart": ctoMinor},
 	"worker_change":   {"start": ctoMinor, "stop": ctoMinor},
 	"answer":          {"held": ctoMinor, "outcome": ctoMinor},
-	"mcp_change":      {"add": ctoMinor, "remove": ctoMinor, "test": ctoMinor, "enable": ctoMinor, "app_ask": ctoMinor, "apps_list": ctoRead, "app_grant": ctoMinor, "app_ungrant": ctoMinor, "app_rename": ctoMinor, "app_revoke": ctoMinor, "public_status": ctoRead, "public_on": ctoMinor, "public_off": ctoMinor},
+	"mcp_change":      {"add": ctoMinor, "remove": ctoMinor, "test": ctoMinor, "enable": ctoMinor},
 	"settings_change": {"operator": ctoMinor, "values_write": ctoMinor, "values_undo": ctoMinor, "worker_profile_add": ctoMinor, "worker_profile_remove": ctoMinor, "worker_providers": ctoMinor, "protected_providers": ctoMinor, "score": ctoMinor, "integrations": ctoMinor, "notifications": ctoMinor, "cto": ctoMinor, "machine_name": ctoMinor, "machine_remove": ownerGate("machine_remove"), "machine_rotate": ownerGate("machine_rotate"), "invite": ctoMinor, "onboarding": ctoMinor, "process_stop": ctoMinor},
 	"project_change":  {"add": ctoMinor, "remove": ctoMinor, "display": ctoMinor, "create": ctoMinor},
 	"skill_archive":   {"list": ctoRead, "read": ctoRead, "add": ctoMinor, "add_git": ctoMinor, "remove": ctoMinor, "undo": ctoMinor, "intake": ctoMinor, "promote": ctoMinor},
@@ -118,7 +118,7 @@ var ctoActions = map[string]map[string][]string{
 	"session_change":  {"action": {"rename", "replace", "trust", "mcp_servers", "policy", "session_start", "merger_start", "merger_stop", "stop", "resume", "restart"}},
 	"worker_change":   {"action": {"start", "stop"}},
 	"answer":          {"kind": {"held", "outcome"}, "action": {"a", "A", "r", "R", "let_stand", "overrule"}},
-	"mcp_change":      {"action": {"add", "remove", "test", "enable", "app_ask", "apps_list", "app_grant", "app_ungrant", "app_rename", "app_revoke", "public_status", "public_on", "public_off"}},
+	"mcp_change":      {"action": {"add", "remove", "test", "enable"}},
 	"settings_change": {"area": {"operator", "values_write", "values_undo", "worker_profile_add", "worker_profile_remove", "worker_providers", "protected_providers", "score", "integrations", "notifications", "cto", "machine_name", "machine_remove", "machine_rotate", "invite", "onboarding", "process_stop"}},
 	"project_change":  {"action": {"add", "remove", "display", "create"}},
 	"skill_archive":   {"action": {"list", "read", "add", "add_git", "remove", "undo", "intake", "promote"}},
@@ -283,7 +283,6 @@ var ctoOwnerValueActions = map[string]bool{
 	"worker_floors_set": true, "worker_floors_reset": true,
 	"worker_profile_add": true, "worker_profile_remove": true,
 	"difficulty_set": true, "timezone_set": true,
-	"apps.public.on": true, "apps.public.off": true, "apps.public.url": true, "apps.public.restore": true,
 	// The direct agent tools store the same owner values. They cannot carry a
 	// quote, so the CTO uses the merged settings_change area for these.
 	"agent_protected_providers_set": true, "agent_worker_profile_add": true, "agent_worker_profile_remove": true,

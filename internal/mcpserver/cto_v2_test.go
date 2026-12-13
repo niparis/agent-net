@@ -497,7 +497,6 @@ func TestCTOAcceptsOwnerWords(t *testing.T) {
 	for _, tc := range []struct{ tool, args string }{
 		{"graph_change", `{"action":"charter_set","node":"n","attr":"purpose","value":"x","owner_words":"set it"}`},
 		{"session_change", `{"action":"session_start","project":"p","owner_words":"start it"}`},
-		{"mcp_change", `{"action":"app_ask","code":"ABC234","owner_words":"connect it"}`},
 		{"graph_change", `{"action":"node_remove","name":"old","owner_words":"remove old"}`},
 		{"graph_change", `{"action":"repo_archive","ref":{"kind":"repo","id":"old"},"owner_words":"archive old"}`},
 		{"graph_change", `{"action":"agent_tombstone","ref":{"kind":"agent","id":"old"},"owner_words":"retire old"}`},

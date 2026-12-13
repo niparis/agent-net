@@ -137,15 +137,12 @@ var ctoTools = map[string]ctoToolDef{
 		},
 	},
 	"mcp_change": {
-		desc: "Manage shared MCP servers, connected apps and internet access.",
+		desc: "Manage shared MCP servers.",
 		fields: map[string]ctoField{
-			"action":  {typ: "string", enum: []string{"add", "remove", "test", "enable", "app_ask", "apps_list", "app_grant", "app_ungrant", "app_rename", "app_revoke", "public_status", "public_on", "public_off"}},
+			"action":  {typ: "string", enum: []string{"add", "remove", "test", "enable"}},
 			"server":  {typ: "object", desc: "Configuration."},
 			"name":    {typ: "string", desc: "Server name."},
 			"enabled": {typ: "boolean", desc: "Enable."},
-			"id":      {typ: "string", desc: "App ID from apps_list."},
-			"grant":   {typ: "string", desc: "mcp server <name>."},
-			"code":    {typ: "string", desc: "Code shown by the app."},
 			"on":      {typ: "string", desc: "Host; local default."},
 		},
 	},
