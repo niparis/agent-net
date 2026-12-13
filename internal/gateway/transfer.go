@@ -325,18 +325,29 @@ func (g *Gateway) findTransfers(nodeID string, names []string) (protocol.Transfe
 		return out, err
 	}
 	defer rows.Close()
+	// transferState reads the parts on the same pool, so collect the rows and
+	// close them first: a one-connection pool would wait for the connection
+	// these rows hold.
+	var found []transferRow
 	for rows.Next() {
 		row, err := scanTransfer(rows)
 		if err != nil {
 			return out, err
 		}
+		found = append(found, row)
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	rows.Close()
+	for _, row := range found {
 		st, err := g.store.transferState(row)
 		if err != nil {
 			return out, err
 		}
 		out.Uploads = append(out.Uploads, st)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // transferOf loads one upload and checks that this machine may act on it. The
