@@ -153,6 +153,12 @@ func TestCTOClaudeFailedResumeFallback(t *testing.T) {
 			n := startClaudeNode(t, g, shortSet)
 			harness := "claude"
 			n.cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &harness})
+			// A CTO that has not started has no folder: the start writes its
+			// skill, not a settings read or a wake.
+			skill, _ := ctoSkillDir(n.cfg.StateDir, "claude")
+			if _, err := os.Stat(skill); !os.IsNotExist(err) {
+				t.Fatalf("skill written before the start: %v", err)
+			}
 			old := "missing-session"
 			if err := n.d.setCTOConversation("claude", old); err != nil {
 				t.Fatal(err)
@@ -178,6 +184,9 @@ func TestCTOClaudeFailedResumeFallback(t *testing.T) {
 			rec := readClaude(t, filepath.Join(n.cfg.StateDir, "cto", "claude"))
 			if argValue(rec.Args, "--resume") != "" {
 				t.Fatalf("fallback resumed: %v", rec.Args)
+			}
+			if _, err := os.Stat(filepath.Join(skill, "SKILL.md")); err != nil {
+				t.Fatalf("CTO skill after the start: %v", err)
 			}
 			n.d.stopRoleClaude(n.d.ctoClaudeJob(), "requested")
 			t.Setenv("FAKE_CLAUDE_RESUME_FAILURE", "")

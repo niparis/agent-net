@@ -45,6 +45,15 @@ func (d *Daemon) writeCTOSkill(harness string) error {
 	return ctoskill.Write(dir)
 }
 
+// prepareCTOSkillForStart writes the skill into the folder of the CTO start
+// that is about to launch. A failure costs only the skill for that start: the
+// start goes on without it.
+func (d *Daemon) prepareCTOSkillForStart(harness string) {
+	if err := d.writeCTOSkill(harness); err != nil {
+		d.Logf("cto skill %s: %v", ctoskill.Name, err)
+	}
+}
+
 // setCTOSkillRoot tells the CTO's Codex server where its skill folders are. A
 // failure costs only the skill for this start.
 func (d *Daemon) setCTOSkillRoot(ctx context.Context, rpc *codexRPC) {

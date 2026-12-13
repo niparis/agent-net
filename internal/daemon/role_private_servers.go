@@ -189,8 +189,10 @@ func (d *Daemon) loadRoleCodexThread(ctx context.Context, s codexRoleServer, rpc
 	}
 	spec := s.Spec(ctx)
 	// The CTO's own skill is a folder in its state folder, and the server
-	// takes roots before its thread starts.
+	// takes roots before its thread starts. The folder is written now, as
+	// part of the start, so only a start puts it there.
 	if spec.MCPProfile == toolcatalog.RoleCTO {
+		d.prepareCTOSkillForStart("codex")
 		d.setCTOSkillRoot(ctx, rpc)
 	}
 	params := codexRoleThreadParams(spec, s.Dir, model)

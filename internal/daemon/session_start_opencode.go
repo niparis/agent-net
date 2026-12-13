@@ -515,6 +515,11 @@ func (d *Daemon) launchLocalRoleOpenCode(ctx context.Context, s openCodeRoleServ
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return openCodeRoleLaunch{}, err
 	}
+	// The CTO's own skill is a file in this folder, written as part of the
+	// start so only a start puts it there.
+	if spec.MCPProfile == toolcatalog.RoleCTO {
+		d.prepareCTOSkillForStart("opencode")
+	}
 	data, state := filepath.Join(dir, "data"), filepath.Join(dir, "state")
 	if err = copyOpenCodeAuth(ctx, bin, data, state); err != nil {
 		return openCodeRoleLaunch{}, err

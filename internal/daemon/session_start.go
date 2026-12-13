@@ -1187,6 +1187,11 @@ func (d *Daemon) launchLocalRoleClaude(ctx context.Context, j claudeRoleJob, res
 	in := j.startInput(spec)
 	in.Resume, in.Model, in.FirstMessage, in.NonOwnerFirstMessage = resume, model, first, first != ""
 	launchSpec := d.claudeStartSpec(in)
+	// The CTO's own skill is a file in this folder, written as part of the
+	// start so only a start puts it there.
+	if spec.MCPProfile == toolcatalog.RoleCTO {
+		d.prepareCTOSkillForStart("claude")
+	}
 	// starting tells the cto-mcp check that a child may connect before
 	// startBackground returns the job's PID.
 	j.State.starting.Store(true)
