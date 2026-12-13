@@ -119,11 +119,13 @@ type NodeSettingsGetRequest struct {
 }
 
 // NodeSettingsSetRequest is the request of node_settings_set. An empty Value
-// clears the override.
+// clears the override. A Ref names the repo or agent exactly; it wins over
+// Node, as it does for charter_set, because a name can be both.
 type NodeSettingsSetRequest struct {
-	Node    string `json:"node"`
-	Setting string `json:"setting"`
-	Value   string `json:"value"`
+	Node    string    `json:"node"`
+	Ref     *GraphRef `json:"ref,omitempty"`
+	Setting string    `json:"setting"`
+	Value   string    `json:"value"`
 }
 
 // DefaultsForMaturity returns the defaults of a maturity value, which may carry

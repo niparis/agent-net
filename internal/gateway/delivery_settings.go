@@ -47,14 +47,16 @@ func nodeEffectiveSettings(snap settings.Snapshot, name, maturity string, existi
 	return existing
 }
 
-func (s *Store) nodeExplicitSettings(node string) (map[string]string, error) {
+// nodeExplicitSettings returns the overrides a node has at its level. A repo and
+// an agent can share a name, so the level keeps one from showing the other's.
+func (s *Store) nodeExplicitSettings(node, level string) (map[string]string, error) {
 	snap, err := s.SettingsSnapshot()
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]string{}
 	for _, v := range snap.Values {
-		if (v.Level != "repo" && v.Level != "agent") || v.Scope != node || v.Item != "" {
+		if v.Level != level || v.Scope != node || v.Item != "" {
 			continue
 		}
 		for old, key := range deliveryNodeKeys {

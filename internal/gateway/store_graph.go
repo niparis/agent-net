@@ -291,8 +291,26 @@ func setCharterKindTx(tx *sql.Tx, node, attr, value, actor string, now int64) er
 
 // SetNodeSetting sets or clears one node override of the maturity defaults
 // (decision 0022). The value is checked against its setting. An empty value
-// clears the override.
+// clears the override. A bare name resolves to the repo of that name first.
 func (s *Store) SetNodeSetting(node, setting, value, actor string, validate ...bool) error {
+	return s.setNodeSetting(node, "", setting, value, actor, validate...)
+}
+
+// SetNodeSettingRef is SetNodeSetting for a typed ref. The ref names the level,
+// so a repo and an agent that share a name are two targets.
+func (s *Store) SetNodeSettingRef(ref protocol.GraphRef, setting, value, actor string) error {
+	if err := ref.Validate(); err != nil {
+		return reject("%v", err)
+	}
+	if ref.Kind != "repo" && ref.Kind != "agent" {
+		return reject("node settings take a repo or agent ref")
+	}
+	return s.setNodeSetting(ref.ID, ref.Kind, setting, value, actor)
+}
+
+// setNodeSetting writes a node setting at level repo or agent. An empty level
+// resolves the name: a repo of that name wins, else an agent with that id.
+func (s *Store) setNodeSetting(node, level, setting, value, actor string, validate ...bool) error {
 	// The loop prompt is free text; every other setting is a lower-case word.
 	if value = strings.TrimSpace(value); setting != protocol.SettingLoopPrompt && setting != protocol.SettingLoopPlan {
 		value = strings.ToLower(value)
@@ -302,6 +320,9 @@ func (s *Store) SetNodeSetting(node, setting, value, actor string, validate ...b
 		// too. This name is the repo level door for node_settings_set.
 		if err := protocol.ValidateWorkMode(value); err != nil {
 			return reject("%v", err)
+		}
+		if level == "agent" {
+			return s.SetRefCharter(protocol.GraphRef{Kind: "agent", ID: node}, protocol.AttrWorkMode, value, actor, len(validate) > 0 && validate[0])
 		}
 		if len(validate) > 0 && validate[0] {
 			tx, err := s.db.Begin()
@@ -321,16 +342,9 @@ func (s *Store) SetNodeSetting(node, setting, value, actor string, validate ...b
 		return err
 	}
 	defer tx.Rollback()
-	targetLevel := "repo"
-	if _, err := graphKind(tx, node); err != nil {
-		var agentExists bool
-		if aerr := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, node).Scan(&agentExists); aerr != nil {
-			return aerr
-		}
-		if !agentExists {
-			return err
-		}
-		targetLevel = "agent"
+	targetLevel, err := settingLevel(tx, node, level)
+	if err != nil {
+		return err
 	}
 	if key, moved := deliveryNodeKeys[setting]; moved {
 		storedKey := key
@@ -386,9 +400,49 @@ func (s *Store) SetNodeSetting(node, setting, value, actor string, validate ...b
 	return reject("unknown node setting %q", setting)
 }
 
+// settingLevel is the level a node setting is written at. A repo level must
+// name a graph repo and an agent level a live agent. A bare name is the repo of
+// that name when one exists, else a live agent with that id.
+func settingLevel(tx *sql.Tx, node, level string) (string, error) {
+	if level == "repo" {
+		_, err := graphKind(tx, node)
+		return "repo", err
+	}
+	var agentExists bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, node).Scan(&agentExists); err != nil {
+		return "", err
+	}
+	if level == "agent" {
+		if !agentExists {
+			return "", reject("unknown agent %q", node)
+		}
+		return "agent", nil
+	}
+	if _, err := graphKind(tx, node); err == nil {
+		return "repo", nil
+	} else if !agentExists {
+		return "", err
+	}
+	return "agent", nil
+}
+
 // NodeSettings returns a node's overrides, its maturity defaults and the
 // effective defaults after the overrides. The node must exist in the graph.
 func (s *Store) NodeSettings(node string) (protocol.NodeSettingsResult, error) {
+	return s.nodeSettingsAt(node, "")
+}
+
+// NodeSettingsRef is NodeSettings for a typed repo or agent ref.
+func (s *Store) NodeSettingsRef(ref protocol.GraphRef) (protocol.NodeSettingsResult, error) {
+	if ref.Kind != "repo" && ref.Kind != "agent" {
+		return protocol.NodeSettingsResult{}, reject("node settings take a repo or agent ref")
+	}
+	return s.nodeSettingsAt(ref.ID, ref.Kind)
+}
+
+// nodeSettingsAt reads at level repo or agent. An empty level looks the name
+// up in the graph first, then as an agent id.
+func (s *Store) nodeSettingsAt(node, level string) (protocol.NodeSettingsResult, error) {
 	out := protocol.NodeSettingsResult{Node: node, Overrides: map[string]string{}}
 	g, err := s.Graph()
 	if err != nil {
@@ -396,11 +450,16 @@ func (s *Store) NodeSettings(node string) (protocol.NodeSettingsResult, error) {
 	}
 	n := protocol.Node{}
 	found := false
-	for _, candidate := range g.Nodes {
-		if candidate.Name == node {
-			n, found = candidate, true
-			break
+	if level != "agent" {
+		for _, candidate := range g.Nodes {
+			if candidate.Name == node {
+				n, found = candidate, true
+				break
+			}
 		}
+	}
+	if !found && level == "repo" {
+		return out, reject("unknown repo %q", node)
 	}
 	if !found {
 		var agentExists bool
@@ -411,7 +470,7 @@ func (s *Store) NodeSettings(node string) (protocol.NodeSettingsResult, error) {
 		if !agentExists {
 			return out, reject("unknown node %q", node)
 		}
-		explicit, err := s.nodeExplicitSettings(node)
+		explicit, err := s.nodeExplicitSettings(node, "agent")
 		if err != nil {
 			return out, err
 		}
@@ -428,7 +487,7 @@ func (s *Store) NodeSettings(node string) (protocol.NodeSettingsResult, error) {
 		out.WakeOnMessage = protocol.NodeWakeOnMessage(explicit)
 		return out, nil
 	}
-	explicit, err := s.nodeExplicitSettings(node)
+	explicit, err := s.nodeExplicitSettings(node, "repo")
 	if err != nil {
 		return out, err
 	}
