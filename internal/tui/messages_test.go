@@ -340,6 +340,46 @@ func TestMessageChatShowsBodyAndCollapsesWorkerNotice(t *testing.T) {
 	}
 }
 
+func TestWorkerDoneRowCountsFilesWithPlural(t *testing.T) {
+	cases := map[string]string{
+		"1 file changed, 2 insertions(+)":    "✓ done · 2m1s · 1 file",
+		"2 files changed, 2 insertions(+)":   "✓ done · 2m1s · 2 files",
+		"15 files changed, 20 insertions(+)": "✓ done · 2m1s · 15 files",
+	}
+	for stat, want := range cases {
+		body := "[agent-net worker notice]\nstatus: done\nrun time: 2m1s\nchanges (git diff --stat):\n " + stat
+		got, ok := workerNoticeLine(body)
+		if !ok || got != want {
+			t.Errorf("workerNoticeLine for %q = %q (ok %v), want %q", stat, got, ok, want)
+		}
+	}
+}
+
+func TestWorkersScreenShowsSingularFileCount(t *testing.T) {
+	const owner, w1 = "s_owner", "s_worker1"
+	for _, size := range [][2]int{{80, 24}, {120, 34}} {
+		m := newModel(size[0], size[1])
+		m.tab = messagesTab
+		m.focus = focusFeed
+		m.now = func() time.Time { return t0 }
+		m.snap = Snapshot{NodeID: "n", Agents: []protocol.AgentView{
+			agent(owner, "n", "Mac", "claude", "owner", nil),
+			agent(w1, "n", "Mac", "opencode", "shop worker 6", func(a *protocol.AgentView) { a.Worker = &protocol.WorkerInfo{ID: "w_6", Owner: owner} }),
+		}}
+		m.feed = newFeed()
+		m.feed.apply([]protocol.FeedEvent{
+			ev(1, -2*time.Minute, "msg.stored", "task", owner, w1, "request", nil),
+			ev(2, -time.Minute, "msg.stored", "notice", w1, owner, "reply", func(e *protocol.FeedEvent) { e.Parent = "task" }),
+		})
+		m.feed.byMsg["notice"].Body = "[agent-net worker notice]\nstatus: done\nrun time: 2m1s\nchanges (git diff --stat):\n 1 file changed, 2 insertions(+)"
+		m.messageSubtab = messageWorkers
+		frame := ansi.Strip(m.testView())
+		if !strings.Contains(frame, "✓ done · 2m1s · 1 file ") || strings.Contains(frame, "1 files") {
+			t.Fatalf("the Workers screen at %dx%d should say 1 file:\n%s", size[0], size[1], frame)
+		}
+	}
+}
+
 func TestMessageSystemEventsToggle(t *testing.T) {
 	m := newModel(120, 34)
 	m.tab = messagesTab
