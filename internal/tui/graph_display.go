@@ -10,12 +10,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/tui/graphview"
 )
 
-const dormantChip = "\x00dormant"
-
-type graphLevel struct{ focus, selected string }
 type graphRemoval struct {
 	question string
 	nodes    []protocol.Node
@@ -167,6 +163,14 @@ func (m *Model) graphProjection() protocol.GraphView {
 
 func (m Model) graphSessions(n protocol.Node) []protocol.AgentView {
 	var out []protocol.AgentView
+	if n.Name == protocol.CTONodeName {
+		for _, a := range m.snap.Agents {
+			if a.Harness == "cto" {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
 	ids := map[string]bool{}
 	for _, s := range n.Sessions {
 		ids[s.ID] = true
@@ -243,173 +247,22 @@ func (m Model) graphLiveRole(n protocol.Node) string {
 	return role
 }
 
-// graphDisplayView keeps cards complete while reducing only what is drawn.
-func (m *Model) graphDisplayView(v protocol.GraphView) protocol.GraphView {
-	m.mp.dormant = map[string]bool{}
-	keep := map[string]bool{}
-	for _, n := range v.Nodes {
-		if m.mp.removed[n.Name] {
-			continue
-		}
-		d := m.graphDormant(n)
-		if d {
-			m.mp.dormant[n.Name] = true
-		}
-		keep[n.Name] = !d || m.mp.showDormant
-	}
-	out := protocol.GraphView{}
-	for _, n := range v.Nodes {
-		if keep[n.Name] {
-			out.Nodes = append(out.Nodes, n)
-		}
-	}
-	// Suppress repeated fan-out or fan-in by source/kind/mode/rule, using
-	// distinct project coverage so duplicate rules do not trigger the mark.
-	m.mp.everything = map[string]string{}
-	projects := map[string]bool{}
-	for _, n := range v.Nodes {
-		if n.Kind == "component" {
-			projects[n.Name] = true
-		}
-	}
-	type bucket struct{ node, dir, kind, mode, rule string }
-	groups := map[bucket]map[string]bool{}
-	for _, e := range v.Edges {
-		if e.From == e.To {
-			continue
-		}
-		for _, b := range []bucket{{e.From, "→", e.Kind, e.Mode, e.Rule}, {e.To, "←", e.Kind, e.Mode, e.Rule}} {
-			peer := e.To
-			if b.dir == "←" {
-				peer = e.From
-			}
-			if projects[peer] {
-				if groups[b] == nil {
-					groups[b] = map[string]bool{}
-				}
-				groups[b][peer] = true
-			}
-		}
-	}
-	broad := map[bucket]bool{}
-	for b, ps := range groups {
-		total := len(projects)
-		if projects[b.node] {
-			total--
-		}
-		if total >= 3 && len(ps)*5 >= total*4 {
-			broad[b] = true
-		}
-	}
-	for _, e := range v.Edges {
-		if e.From == e.To {
-			continue
-		}
-		marked := false
-		for _, b := range []bucket{{e.From, "→", e.Kind, e.Mode, e.Rule}, {e.To, "←", e.Kind, e.Mode, e.Rule}} {
-			if broad[b] {
-				label := graphAllProjectsMark(b.dir, b.mode, b.rule)
-				m.mp.everything[b.node] = label
-				marked = true
-			}
-		}
-		if e.From == "*" {
-			m.mp.everything[e.To] = graphAllProjectsMark("←", e.Mode, e.Rule)
-			marked = true
-		}
-		if !marked && keep[e.From] && keep[e.To] {
-			out.Edges = append(out.Edges, e)
-		}
-	}
-	// Focus retains only direct outside neighbours.
-	if m.mp.focusNode != "" {
-		visible := map[string]bool{m.mp.focusNode: true}
-		for _, e := range v.Edges {
-			if !keep[e.From] || !keep[e.To] {
-				continue
-			}
-			if e.From == m.mp.focusNode {
-				visible[e.To] = true
-			}
-			if e.To == m.mp.focusNode {
-				visible[e.From] = true
-			}
-		}
-		nodes := out.Nodes[:0]
-		for _, n := range out.Nodes {
-			if visible[n.Name] {
-				nodes = append(nodes, n)
-			}
-		}
-		out.Nodes = nodes
-		edges := out.Edges[:0]
-		for _, e := range out.Edges {
-			if visible[e.From] && visible[e.To] {
-				edges = append(edges, e)
-			}
-		}
-		out.Edges = edges
-	}
-	if len(m.mp.dormant) > 0 {
-		label := fmt.Sprintf("%d dormant · d to show", len(m.mp.dormant))
-		if m.mp.showDormant {
-			label = fmt.Sprintf("%d dormant · d to hide", len(m.mp.dormant))
-		}
-		m.mp.labels[dormantChip] = label
-		out.Nodes = append(out.Nodes, protocol.Node{Name: dormantChip, Kind: "dormant"})
-	}
-	return out
-}
-
-// applyGraphView builds the display projection while retaining full card data.
-func (m *Model) applyGraphView(fit bool) {
+// applyGraphView keeps the full merged graph for the list and its cards, and
+// marks the dormant nodes the list hides until d shows them.
+func (m *Model) applyGraphView() {
 	full := m.graphProjection()
 	m.mp.nodes, m.mp.edges = full.Nodes, full.Edges
-	view := m.graphDisplayView(full)
-	first := m.graphState.Graph == nil
-	m.graphState, _ = graphview.Update(m.graphState, graphview.GraphChanged{Graph: view})
-	if first || fit {
-		w, h := m.graphSize()
-		m.graphState, _ = graphview.Update(m.graphState, graphview.Fit{Viewport: graphview.Viewport{Width: float64(w), Height: float64(h)}})
+	m.mp.dormant = map[string]bool{}
+	for _, n := range full.Nodes {
+		if m.graphDormant(n) {
+			m.mp.dormant[n.Name] = true
+		}
 	}
-	// Cards retain the complete merged view.
 	m.mapEnsureSelection()
 }
 
-func (m Model) graphFocus() (Model, tea.Cmd) {
-	name := m.graphState.Graph.Selected()
-	if name == dormantChip {
-		m.mp.showDormant = !m.mp.showDormant
-		m.applyGraphView(true)
-		return m, nil
-	}
-	m.mp.levels = append(append([]graphLevel(nil), m.mp.levels...), graphLevel{m.mp.focusNode, name})
-	m.mp.focusNode = name
-	m.applyGraphView(true)
-	return m, nil
-}
-func (m Model) graphBack() (Model, tea.Cmd) {
-	if len(m.mp.levels) == 0 {
-		if m.mp.focusNode != "" {
-			m.mp.focusNode = ""
-			m.applyGraphView(true)
-		}
-		return m, nil
-	}
-	n := len(m.mp.levels) - 1
-	l := m.mp.levels[n]
-	m.mp.levels = m.mp.levels[:n]
-	m.mp.focusNode = l.focus
-	m.applyGraphView(true)
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: l.selected})
-	return m, nil
-}
 func (m Model) startGraphRemoval(all bool) (Model, tea.Cmd) {
-	name := m.graphState.Graph.Selected()
-	if all && name != dormantChip {
-		m.say("Select the dormant chip first.")
-		return m, nil
-	}
+	name := m.mp.selected
 	var nodes []protocol.Node
 	for _, n := range m.mp.nodes {
 		if m.mp.dormant[n.Name] && (all || n.Name == name) {
@@ -420,7 +273,11 @@ func (m Model) startGraphRemoval(all bool) (Model, tea.Cmd) {
 		}
 	}
 	if len(nodes) == 0 {
-		m.say("Select a dormant repo or agent first.")
+		if all {
+			m.say("No dormant nodes to remove.")
+		} else {
+			m.say("Select a dormant repo or agent first.")
+		}
 		return m, nil
 	}
 	question := "Remove " + m.graphName(name) + " for good? It is archived and leaves the graph."
@@ -482,7 +339,7 @@ func (m Model) onGraphRemoved(r graphRemovedMsg) (Model, tea.Cmd) {
 	for _, key := range r.keys {
 		m.mp.removed[key] = true
 	}
-	m.applyGraphView(true)
+	m.applyGraphView()
 	text := fmt.Sprintf("Removed %d records for good.", len(r.keys))
 	if len(r.failed) > 0 {
 		text += " " + strings.Join(r.failed, "; ")
@@ -493,13 +350,92 @@ func (m Model) onGraphRemoved(r graphRemovedMsg) (Model, tea.Cmd) {
 	return m, nil
 }
 
-func graphAllProjectsMark(direction, mode, rule string) string {
-	label := direction + " all projects"
-	if mode != "" && mode != "normal" {
-		label += " · " + mode
+// graphDeliveryOwners is shared by the selected project and its details card.
+func (m Model) graphDeliveryOwners(project string) []string {
+	node, ok := m.mapNode(project)
+	if !ok || node.Kind != "component" {
+		return nil
 	}
-	if rule != "" && rule != "normal" && rule != mode {
-		label += " · " + rule
+	owner := func(step string) string {
+		source := ""
+		for _, edge := range m.mp.edges {
+			if edge.To == project && edge.Kind == protocol.DeliveryStepEdge(step) {
+				source = edge.From
+				if edge.FromRef != nil {
+					source = edge.FromRef.ID
+				}
+			}
+		}
+		if source == "" {
+			source = "/delivery/caller"
+		}
+		assignment := protocol.DeliveryOwnerFromSource(source)
+		if assignment.Kind != protocol.OwnerMerger {
+			name := assignment.Node
+			if assignment.Kind == protocol.OwnerCaller {
+				return "caller"
+			}
+			if name != "" {
+				var sessions []string
+				key := name
+				if node.Ref != nil {
+					key = graphRefKey(&protocol.GraphRef{Kind: "agent", ID: name})
+				}
+				if n, ok := m.mapNode(key); ok {
+					for _, session := range n.Sessions {
+						status := "offline"
+						if a, ok := m.agentByID(session.ID); ok && a.Online {
+							status = "online"
+						}
+						sessions = append(sessions, sanitize(firstNonEmpty(session.Name, session.ID))+" ("+status+")")
+					}
+				}
+				sort.Strings(sessions)
+				if len(sessions) > 0 {
+					return strings.Join(sessions, ", ")
+				}
+				return m.graphName(key) + " (offline)"
+			}
+			return assignment.Kind
+		}
+		var mergers []string
+		for _, a := range m.snap.Agents {
+			if protocol.SessionType(a.Harness, a.Worker, a.Type) != "merger" || firstNonEmpty(a.Repo.Project, a.Profile.Project) != graphRecordID(node) {
+				continue
+			}
+			status := "offline, tasks wait"
+			if a.Online {
+				status = "online"
+			}
+			name := firstNonEmpty(a.Profile.Name, m.graphName(project)+" merger")
+			mergers = append(mergers, sanitize(name)+" ("+status+")")
+		}
+		sort.Strings(mergers)
+		if len(mergers) == 0 {
+			return m.graphName(project) + " merger (offline, tasks wait)"
+		}
+		return strings.Join(mergers, ", ")
 	}
-	return label
+	steps := []string{protocol.StepAccept, protocol.StepTest, protocol.StepReview, protocol.StepMerge, protocol.StepRelease, protocol.StepVerify}
+	var owners, labels []string
+	for _, step := range steps {
+		o := owner(step)
+		found := -1
+		for i := range owners {
+			if owners[i] == o {
+				found = i
+				break
+			}
+		}
+		if found < 0 {
+			owners = append(owners, o)
+			labels = append(labels, step)
+		} else {
+			labels[found] += ", " + step
+		}
+	}
+	for i := range labels {
+		labels[i] += ": " + owners[i]
+	}
+	return labels
 }

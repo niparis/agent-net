@@ -27,8 +27,8 @@ func TestApprovedKeyMapContract(t *testing.T) {
 		{"12_no_message_v", []check{{contextMessages, "v", ""}}},
 		{"13_body_close", []check{{contextBody, "esc", actClose}, {contextBody, "enter", actClose}, {contextBody, "m", ""}, {contextBody, "backspace", ""}}},
 		{"15_quota_enter", []check{{contextQuotas, "enter", ""}}},
-		{"16_graph_pan", []check{{contextGraph, "shift+left", "pan left"}, {contextGraph, "h", ""}, {contextGraph, "j", ""}, {contextGraph, "k", ""}, {contextGraph, "l", ""}}},
-		{"17_graph_links", []check{{contextGraph, ",", "previous link"}, {contextGraph, ".", "next link"}, {contextGraph, "[", ""}, {contextGraph, "]", ""}}},
+		{"16_graph_no_pan", []check{{contextGraph, "shift+left", ""}, {contextGraph, "h", ""}, {contextGraph, "j", ""}, {contextGraph, "k", ""}, {contextGraph, "l", ""}}},
+		{"17_graph_rows", []check{{contextGraph, ",", "previous row"}, {contextGraph, ".", "next row"}, {contextGraph, "[", ""}, {contextGraph, "]", ""}}},
 		{"18_card_scroll", []check{{contextCard, "ctrl+u", actPageUp}, {contextCard, "ctrl+d", actPageDown}, {contextCard, "[", ""}, {contextCard, "]", ""}}},
 		{"26_help_close", []check{{contextHelp, "esc", actClose}, {contextHelp, "?", actAllScreens}, {contextHelp, "enter", ""}, {contextHelp, "backspace", ""}}},
 		{"27_notifications", []check{{contextHelp, "N", ""}, {contextHelp, "n", ""}}},
@@ -47,14 +47,14 @@ func TestApprovedKeyMapContract(t *testing.T) {
 
 func TestApprovedGraphKeys(t *testing.T) {
 	m := graphModel(120, 34)
-	start := m.graphState.Graph.Selected()
+	start := m.mp.selected
 	m = keys(m, ".")
-	if m.graphState.Graph.Selected() == start {
-		t.Fatal("period did not select the next linked node")
+	if m.mp.selected == start {
+		t.Fatal("period did not select the next row")
 	}
-	selected := m.graphState.Graph.Selected()
+	selected := m.mp.selected
 	m = keys(m, "[", "]", "h", "j", "k", "l")
-	if m.graphState.Graph.Selected() != selected {
+	if m.mp.selected != selected {
 		t.Fatal("removed graph aliases changed the selected node")
 	}
 	m = keys(m, "?")

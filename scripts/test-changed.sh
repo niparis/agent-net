@@ -21,7 +21,7 @@
 #   test file  any *_test.go -> only the tests whose bodies changed or were added
 #   tui        internal/tui/* -> the whole tui package, because any test that
 #              compares a golden can see a view change, not only the tests named
-#              Golden, Title, Help or Schema; plus the graphview goldens
+#              Golden, Title, Help or Schema
 #   settings   internal/settings/*, internal/settingsview/*, any settings*.go
 #              -> settings, gateway settings and cached-read, daemon settings tests
 #   text       internal/guidance, agentfiles, setup, mcpserver, toolcatalog, cmd/agent-net
@@ -406,7 +406,6 @@ runs_for_rule() {
       # (ch_71a78d3d0971d202). The whole package runs in about 22 seconds, which
       # is cheaper than a missed golden and a failed merge train.
       printf 'plain %s all tui\n' "$module/internal/tui"
-      printf 'plain %s %s tui\n' "$module/internal/tui/graphview" 'Golden|Rasterize'
       ;;
     settings)
       printf 'plain %s all settings\n' "$module/internal/settings"

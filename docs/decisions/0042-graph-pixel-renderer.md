@@ -1,7 +1,7 @@
 # 0042 - A kitty pixel renderer for the Graph tab
 
 **Date:** 2026-11-01
-**Status:** Accepted. Part 1 is the static picture; part 2 adds motion and
+**Status:** Superseded by [0219](0219-graph-tab-is-a-list.md). It was accepted. Part 1 is the static picture; part 2 adds motion and
 detail; part 3 updates both views and adds mouse navigation.
 
 The Graph tab already splits its state, a Scene and a renderer, so the drawing

@@ -73,19 +73,20 @@ func TestMessagesFilterCyclesWithOneKey(t *testing.T) {
 	}
 }
 
-// The old graph and card keys are gone, and the graph still fits when it opens.
+// The keys that drew the picture are gone: zoom, pan, orbit, pause, traffic,
+// focus and the link jumps. On the list they do nothing.
 func TestGraphRemovedKeysDoNothing(t *testing.T) {
 	m := graphModel(120, 34)
-	zoom := m.graphState.Camera.Zoom
-	for _, key := range []string{"o", " ", "0"} {
+	m.mp.selected = "project-03"
+	removed := []string{"o", " ", "0", "+", "-", "f", "m", "shift+left", "left", "right"}
+	for _, key := range removed[:3] {
 		if got := keyAction(contextGraph, key); got != "" {
 			t.Errorf("removed graph key %q still does %q", key, got)
 		}
 	}
-	m = keys(m, "o", " ", "0")
-	if m.tab != graphTab || m.graphState.Orbit || m.graphState.Paused || m.graphState.Camera.Zoom != zoom {
-		t.Fatalf("a removed graph key changed the graph: tab %v orbit %v paused %v zoom %v",
-			m.tab, m.graphState.Orbit, m.graphState.Paused, m.graphState.Camera.Zoom)
+	m = keys(m, removed...)
+	if m.tab != graphTab || m.mp.selected != "project-03" {
+		t.Fatalf("a removed graph key changed the list: tab %v selected %q", m.tab, m.mp.selected)
 	}
 	if keyAction(contextCard, "!") != "" {
 		t.Fatal("the card still binds the legend toggle")
@@ -183,7 +184,7 @@ func TestHelpPairsAreMerged(t *testing.T) {
 	m.helpAll = true
 	text := ansi.Strip(strings.Join(m.helpContent(120), "\n"))
 	for _, want := range []string{
-		"pgup/pgdn", "home/g, end", "up/down, j/k", "shift+arrows", ", .",
+		"pgup/pgdn", "home/g, end", "up/down, j/k",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("help lacks the merged pair %q", want)
@@ -199,17 +200,6 @@ func TestHelpHasNoHandWrittenKeyRows(t *testing.T) {
 	}
 	if strings.Contains(string(src), "[][2]string") || strings.Contains(string(src), "[2]string{") {
 		t.Fatal("help.go still holds hand-written key rows")
-	}
-}
-
-// The graph fits itself when it loads, so 0 is not needed.
-func TestGraphFitsWhenItLoads(t *testing.T) {
-	m := mapModel(120, 34, graphFixture())
-	m.applyMap(mapMsg{view: graphFixture(), at: t0})
-	w, h := m.graphSize()
-	want := m.graphState.Graph.Fit(w, h)
-	if m.graphState.Camera.Zoom != want.Zoom || m.graphState.Camera.Center != want.Center {
-		t.Fatalf("the first graph did not fit: got %+v want %+v", m.graphState.Camera, want)
 	}
 }
 

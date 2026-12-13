@@ -1,24 +1,24 @@
 Keys · Graph ───────────────────────────────────────────────────────────────────
   d                      show or hide dormant nodes
-  f                      focus on a node and its neighbours
-  esc                    go back one focus level
   x                      archive the selected dormant repo and tombstone its
                          agent after confirmation
-  X                      on the dormant chip, confirm removal of every dormant
-                         node
+  X                      confirm removal of every dormant node
   /                      find a node; enter selects the first match
-  +, =                   zoom in
-  -                      zoom out
-  shift+arrows           pan
-  , .                    select a linked neighbour
+  ,                      select the row above
+  .                      select the row below
   n                      start a session in this project
   enter                  open the selected agent card
-  m                      toggle all message and owner lines
   e                      charter
   E                      global charter
 
  Graph find
   enter                  select the first match
+  backspace, ctrl+h      delete
+
+ Agent card
+  e                      charter
+  E                      global charter
+  enter                  open Sessions filtered to this agent's project
   more below
 
 up/down scroll  ? all screens  esc close

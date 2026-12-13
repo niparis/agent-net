@@ -7,7 +7,6 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/tui/graphview"
 )
 
 // The graph card reads the merger's parent from the stored tree, so it names
@@ -28,9 +27,7 @@ func TestGraphMergerCardNamesItsTreeLead(t *testing.T) {
 		)
 		m.applyMap(mapMsg{view: v, at: t0})
 		m.tab = graphTab
-		m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: merger})
-		gw, gh := m.graphSize()
-		m.graphState.Camera = m.graphState.Graph.Fit(gw, gh)
+		m.mp.selected = merger
 		name := fmt.Sprintf("graph_merger_lead_%dx%d", size[0], size[1])
 		golden(t, name, m.testView())
 		m.mapOn, m.mp.selected = true, merger
@@ -50,7 +47,7 @@ func TestGraphMergerDeliveryOwners(t *testing.T) {
 		for _, state := range []string{"caller", "online", "offline"} {
 			t.Run(fmt.Sprintf("%d/%s", width, state), func(t *testing.T) {
 				m := graphModel(width, 34)
-				m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "project-03"})
+				m.mp.selected = "project-03"
 				want := "accept, test, review, merge, release, verify: caller"
 				if state != "caller" {
 					m.snap.Agents = append(m.snap.Agents, protocol.AgentView{SessionID: "s_merger", Type: "merger", Harness: "claude", Online: state == "online", Repo: protocol.RepoInfo{Project: "project-03"}, Profile: protocol.Profile{Name: "project-03 merger"}})

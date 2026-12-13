@@ -10,7 +10,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/tui/graphview"
 )
 
 const ctoTestSession = "s_00000000000000c0"
@@ -92,26 +91,16 @@ func ctoGraphModel(w, h int) Model {
 	m := mapModel(w, h, ctoGraphFixture())
 	m.applyMap(mapMsg{view: ctoGraphFixture(), at: t0})
 	m.tab = graphTab
-	m.graphState, _ = graphview.Update(m.graphState, graphview.TalkLoaded{Counts: []protocol.GraphTalkCount{
-		{From: protocol.CTONodeName, To: "project-01", Count: 3, HasEdge: true, Voice: true},
-		{From: protocol.CTONodeName, To: "project-02", Count: 5, HasEdge: false},
-	}})
-	gw, gh := m.graphSize()
-	m.graphState.Camera = m.graphState.Graph.Fit(gw, gh)
-	m.graphState.Graph.Message(protocol.CTONodeName, "project-01", "request", t0.Add(-time.Second), true)
-	m.graphState.Graph.Message(protocol.CTONodeName, "project-02", "request", t0.Add(-2*time.Second))
 	return m
 }
 
+// The CTO is the top row of the Graph list, above the projects it talks to.
 func TestGraphShowsTheCTONodeAndItsRequestRule(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 34}} {
 		m := ctoGraphModel(size[0], size[1])
-		plain := ansi.Strip(m.testView())
-		if !strings.Contains(plain, protocol.CTONodeName) {
-			t.Fatalf("%dx%d: no CTO node:\n%s", size[0], size[1], plain)
-		}
-		if strings.Contains(plain, "…") {
-			t.Fatalf("%dx%d: a graph label is cut:\n%s", size[0], size[1], plain)
+		rows := m.graphRows()
+		if len(rows) == 0 || rows[0].key != protocol.CTONodeName {
+			t.Fatalf("%dx%d: the CTO is not the top row: %+v", size[0], size[1], rows)
 		}
 		golden(t, fmt.Sprintf("graph_cto_%dx%d", size[0], size[1]), m.testView())
 	}
@@ -119,7 +108,6 @@ func TestGraphShowsTheCTONodeAndItsRequestRule(t *testing.T) {
 
 func TestCTOCardShowsTheRequestRule(t *testing.T) {
 	m := ctoGraphModel(120, 34)
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: protocol.CTONodeName})
 	m.mp.selected = protocol.CTONodeName
 	m.mapOn = true
 	view := ansi.Strip(m.testView())

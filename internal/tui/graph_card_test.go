@@ -1,29 +1,13 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/tui/graphview"
 )
 
-func TestGraphCardReturnKeepsSelection(t *testing.T) {
-	m := graphModel(120, 34)
-	m.tab = graphTab
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "project-02"})
-	camera := m.graphState.Camera
-	m = keys(m, "enter")
-	if !m.mapOn || m.tab != graphTab || m.mp.selected != "project-02" {
-		t.Fatalf("Enter did not open card: tab=%d card=%v node=%s", m.tab, m.mapOn, m.mp.selected)
-	}
-	m = keys(m, "esc")
-	if m.mapOn || m.tab != graphTab || m.graphState.Graph.Selected() != "project-02" || m.graphState.Camera != camera {
-		t.Fatal("Esc did not return to selected graph node")
-	}
-}
 func TestNetworkTabUsesDigitOnly(t *testing.T) {
 	m := mapModel(120, 34, fakeGraph())
 	if len(tabNames) != 5 || !strings.Contains(ansi.Strip(m.titleLine(120)), "2 Graph 3 Quotas") || strings.Contains(ansi.Strip(m.titleLine(120)), "Desk") {
@@ -45,7 +29,7 @@ func TestGraphFindSelectsMatch(t *testing.T) {
 	m := graphModel(120, 34)
 	m.tab = graphTab
 	m = keys(m, "/", "project-12", "enter")
-	if m.graphState.Graph.Selected() != "project-12" || m.mapOn || m.mp.finding {
+	if m.mp.selected != "project-12" || m.mapOn || m.mp.finding {
 		t.Fatal("graph search did not select match")
 	}
 }
@@ -63,10 +47,9 @@ func TestGraphCardHasNoSeparateNavigationAndOpensSessions(t *testing.T) {
 	m := graphModel(120, 34)
 	m = keys(m, "enter")
 	selected := m.mp.selected
-	camera := m.graphState.Camera
 	m = keys(m, "left", "right", "up", "down", "z")
-	if m.mp.selected != selected || m.graphState.Camera != camera {
-		t.Fatal("card changed network selection or camera")
+	if m.mp.selected != selected {
+		t.Fatal("card changed the network selection")
 	}
 	m = keys(m, "enter")
 	if m.tab != 0 || m.mapOn || m.filter != selected {
@@ -76,14 +59,14 @@ func TestGraphCardHasNoSeparateNavigationAndOpensSessions(t *testing.T) {
 
 func TestGraphSearchCancelAndDisplayName(t *testing.T) {
 	m := graphModel(80, 24)
-	selected := m.graphState.Graph.Selected()
+	selected := m.mp.selected
 	m = keys(m, "/", "nothing", "esc", "esc")
-	if m.graphState.Graph.Selected() != selected {
+	if m.mp.selected != selected {
 		t.Fatal("cancel changed selection")
 	}
 	m.snap.Projects = append(m.snap.Projects, protocol.ProjectView{Name: "project-12", DisplayName: "Evidence API"})
 	m = keys(m, "/", "Evidence", "enter")
-	if m.graphState.Graph.Selected() != "project-12" {
+	if m.mp.selected != "project-12" {
 		t.Fatal("display name did not match")
 	}
 }
@@ -94,55 +77,6 @@ func TestGraphDeliveryListsAllConfiguredSteps(t *testing.T) {
 	for _, step := range []string{"accept", "test", "review", "merge", "release", "verify"} {
 		if !strings.Contains(lines, step) {
 			t.Errorf("missing %s in %q", step, lines)
-		}
-	}
-}
-
-func TestGraphFooterHeightAndCaller(t *testing.T) {
-	m := graphModel(80, 24)
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "project-02"})
-	_, h1 := m.graphSize()
-	owners := strings.Join(m.graphDeliveryOwners("project-02"), " ")
-	if !strings.Contains(owners, ": caller") {
-		t.Fatalf("caller missing: %s", owners)
-	}
-	m.mp.edges = append(m.mp.edges, protocol.Edge{From: "/delivery/merger", To: "project-03", Kind: protocol.DeliveryStepEdge(protocol.StepTest)})
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "project-03"})
-	_, h2 := m.graphSize()
-	if h1 != h2 {
-		t.Fatalf("canvas heights changed: %d and %d", h1, h2)
-	}
-	if lines := m.graphOwnerLines(80); len(lines) != 2 {
-		t.Fatalf("owner lines: %v", lines)
-	}
-}
-
-func TestGraphOwnerLinesPackOverflow(t *testing.T) {
-	m := graphModel(80, 24)
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "project-03"})
-	m.mp.edges = append(m.mp.edges,
-		protocol.Edge{From: "/delivery/merger", To: "project-03", Kind: protocol.DeliveryStepEdge(protocol.StepTest)},
-		protocol.Edge{From: "project-02", To: "project-03", Kind: protocol.DeliveryStepEdge(protocol.StepReview)})
-	owners := m.graphDeliveryOwners("project-03")
-	if len(owners) < 3 {
-		t.Fatalf("need three owners: %v", owners)
-	}
-	lines := m.graphOwnerLines(80)
-	if len(lines) != 2 || !strings.Contains(lines[1], "; ") {
-		t.Fatalf("overflow not packed: %v", lines)
-	}
-	if ansi.StringWidth(lines[1]) > 78 {
-		t.Fatalf("overflow too wide: %s", lines[1])
-	}
-}
-
-func TestGraphDeliveryFooterGoldens(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {120, 34}} {
-		for _, project := range []string{"project-02", "project-03"} {
-			m := graphModel(size[0], size[1])
-			m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: project})
-			m.mp.edges = append(m.mp.edges, protocol.Edge{From: "/delivery/merger", To: "project-03", Kind: protocol.DeliveryStepEdge(protocol.StepTest)})
-			golden(t, fmt.Sprintf("graph_footer_%s_%dx%d", project, size[0], size[1]), m.testView())
 		}
 	}
 }

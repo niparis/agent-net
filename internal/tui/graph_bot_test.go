@@ -8,7 +8,6 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/tui/graphview"
 )
 
 // botModel is the repo ingest-forge, the agent strategist and the bot "Trade"
@@ -33,26 +32,20 @@ func botModel(w, h int) Model {
 	}
 	m.applyMap(mapMsg{view: v, at: t0})
 	m.tab = graphTab
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: graphRefKey(bot)})
+	m.mp.selected = graphRefKey(bot)
 	return m
 }
 
 func TestGraphBotNodeShowsMarkerCardAndCallsEdge(t *testing.T) {
 	m := botModel(130, 38)
-	size := graphview.Size{Width: 130, Height: 38}
-	scene := m.graphScene(m.graphState, size)
-	rendered := strings.Join((graphview.Braille{}).Render(scene, size).Lines, "\n")
-	if !strings.Contains(rendered, "⚙ Trade") || strings.Contains(rendered, "⚙ strategist") {
-		t.Errorf("only the bot carries the bot marker:\n%s", rendered)
-	}
-	var calls bool
-	for _, e := range scene.Edges {
-		calls = calls || e.Kind == "calls"
-	}
-	if !calls {
-		t.Error("the calls edge is not drawn")
+	list := ansi.Strip(strings.Join(m.graphListLines(60, 10), "\n"))
+	if !strings.Contains(list, "⚙ Trade") || strings.Contains(list, "⚙ strategist") {
+		t.Errorf("only the bot carries the bot marker:\n%s", list)
 	}
 	card := ansi.Strip(keys(m, "enter").testView())
+	if !strings.Contains(card, "calls") {
+		t.Errorf("the calls edge is not on the card:\n%s", card)
+	}
 	for _, want := range []string{
 		"Trade", "CLIENT  Cursor", "CONNECTED  ", "LAST USED  never", "can call: ingest-forge",
 		"A bot reads its charter only if",
