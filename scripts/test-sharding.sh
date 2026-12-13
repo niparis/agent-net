@@ -3,7 +3,7 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 script=${TEST_SCRIPT:-$root/scripts/test.sh}
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/test-sharding.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
 cat >"$work/bin/go" <<'GO'
