@@ -192,7 +192,7 @@ Messages between sessions, their delivery records, and automatic nudges.
 
 ### messages
 
-- **Holds:** One row per message between sessions, the owner and bots: sender, recipient, type, body, thread, state, expiry, urgency, hold and handoff data and attached file ids. A request that carries the owner's prompt keeps that prompt (`owner_prompt`).
+- **Holds:** One row per message between sessions, the owner and bots: sender, recipient, type, body, thread, state, expiry, urgency, hold and handoff data and attached file ids. A request that carries the owner's prompt keeps that prompt (`owner_prompt`). `worker_side` holds the id of the worker whose thread the row belongs to, and is empty otherwise. The system sender `agent-net` is never a worker, so it never fills `worker_side`.
 - **Written by:** `gateway/agentnet_reply.go`, `gateway/automatic_message.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go`, `gateway/caller_agent.go`, `gateway/check.go`, `gateway/chief.go`, `gateway/cto_lead.go`, `gateway/delivery_reconcile.go`, `gateway/delivery_tasks.go` and others
 - **Read by:** `gateway/brief_check.go`, `gateway/busy_hold.go`, `gateway/check.go`, `gateway/cto_lead.go`, `gateway/delivery_tasks.go`, `gateway/held.go` and others
 - **Shown in:** TUI, Messages; TUI; tool `agent_message_send`; tool `agent_message_reply`; tool `agent_messages_find`; tool `agent_message_withdraw`

@@ -309,8 +309,9 @@ func TestConversationsPageUsesThePairGIDIndex(t *testing.T) {
 
 // conversationRealFixture fills the store with the shape of the owner's real
 // gateway: 180 peer threads, 1300 short worker threads whose briefs and
-// notices are long, and one agent-net notice thread. The page used to read
-// every one of those bodies twice, so body size is part of the fixture.
+// notices are long, and 2900 agent-net notices. The page used to read every
+// one of those bodies twice, so body size is part of the fixture. It returns
+// the number of stored messages and the number of threads the list shows.
 func conversationRealFixture(t *testing.T, s *Store, node, hub string) (total, threads int) {
 	t.Helper()
 	// The real gateway has 180 peers, 1300 workers and 2900 agent notices. Each
@@ -378,7 +379,9 @@ func conversationRealFixture(t *testing.T, s *Store, node, hub string) (total, t
 			pad("reply", 200), at.Add(-3*time.Second))
 		n++
 	}
-	// The long agent-net notice thread.
+	// Each agent-net notice has its own conversation id, so each one is its own
+	// system conversation. Before migration 275 the triggers tagged them all as
+	// one worker, agent-net, and the list showed a single thread for them.
 	for a := 0; a < agent; a++ {
 		body := "[agent-net worker notice]\nstatus: done\nnote: " + strings.Repeat("notice ", 130) + "\n"
 		if a%19 == 0 {
@@ -391,7 +394,26 @@ func conversationRealFixture(t *testing.T, s *Store, node, hub string) (total, t
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	return n, peers + workers + 1
+	return n, peers + workers + agent
+}
+
+// allConversationRows walks every page of the list and returns the rows in
+// order, so a test can look at a row that sorts past the first page.
+func allConversationRows(t *testing.T, s *Store) []protocol.ConversationView {
+	t.Helper()
+	var rows []protocol.ConversationView
+	cursor := ""
+	for {
+		page, err := s.ConversationsPage(protocol.QueryConversations{Limit: 500, Lite: true, Cursor: cursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, page.Conversations...)
+		if page.Next == "" {
+			return rows
+		}
+		cursor = page.Next
+	}
 }
 
 func TestConversationsPageTwelveThousandMessagesStaysQuick(t *testing.T) {
@@ -425,6 +447,17 @@ func TestConversationsPageTwelveThousandMessagesStaysQuick(t *testing.T) {
 	}
 	if best > limit {
 		t.Errorf("best page is too slow: %s (limit %s)", best, limit)
+	}
+	// The agent-net notices are the oldest rows, so the worker:agent-net row
+	// that the bug made would sort past the first page. Walk the whole list.
+	rows := allConversationRows(t, s)
+	if len(rows) != threads {
+		t.Errorf("the list walks %d rows, want %d", len(rows), threads)
+	}
+	for _, row := range rows {
+		if row.ID == "worker:agent-net" {
+			t.Fatalf("the list has a worker thread for the system: %+v", row)
+		}
 	}
 }
 
