@@ -257,14 +257,3 @@ func TestAutoCompactOpenCodeDefaultCacheWindow(t *testing.T) {
 		t.Fatalf("compacted after 5 minutes idle: %d, want 1", got)
 	}
 }
-
-func TestCompactionUnsupportedHarness(t *testing.T) {
-	if protocol.CompactionSupported("agy") {
-		t.Fatal("agy reports compaction support")
-	}
-	for _, harness := range []string{"claude", "opencode", "codex", "pi"} {
-		if !protocol.CompactionSupported(harness) {
-			t.Fatalf("%s does not report compaction support", harness)
-		}
-	}
-}

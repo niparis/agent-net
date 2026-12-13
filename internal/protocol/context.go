@@ -36,26 +36,6 @@ func ContextFill(tokens, limit int64) (int, bool) {
 	return int(math.Round(float64(tokens) / float64(limit) * 100)), true
 }
 
-// CompactionSupported says whether agent-net can trigger automatic compaction
-// for a harness. A harness with no mechanism is reported, never faked.
-func CompactionSupported(harness string) bool {
-	switch harness {
-	case "claude", "opencode", "codex", "pi", "cto":
-		return true
-	}
-	return false
-}
-
-// CompactionHarness says whether a harness is a coding agent session that the
-// owner may expect auto-compaction for. Owner, CTO and bot rows are not.
-func CompactionHarness(harness string) bool {
-	switch harness {
-	case "claude", "opencode", "codex", "pi", "agy":
-		return true
-	}
-	return false
-}
-
 // CacheWindow is the provider's prompt cache lifetime. The "default" key
 // covers providers without their own entry.
 func CacheWindow(windows map[string]int64, provider string) time.Duration {
