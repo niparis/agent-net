@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS owner_preferences (key TEXT PRIMARY KEY, value INTEGE
 CREATE TABLE IF NOT EXISTS cto (id INTEGER PRIMARY KEY CHECK(id=1), session_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cto_network (id INTEGER PRIMARY KEY CHECK(id=1), session_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cto_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS session_conversations (session_id TEXT NOT NULL, harness TEXT NOT NULL, native_id TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session_id, harness));
 CREATE TABLE IF NOT EXISTS cto_placements (purpose TEXT PRIMARY KEY, placement TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS delivered (message_id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL);
@@ -276,7 +277,7 @@ CREATE TABLE IF NOT EXISTS workers (
 		{"cto", "models_migrated", "models_migrated INTEGER NOT NULL DEFAULT 0"},
 		{"cto", "models", "models TEXT NOT NULL DEFAULT ''"},
 		{"cto", "active_model", "active_model TEXT NOT NULL DEFAULT ''"},
-		{"cto", "codex_thread", "codex_thread TEXT NOT NULL DEFAULT ''"},
+		{"cto", "conversations_migrated", "conversations_migrated INTEGER NOT NULL DEFAULT 0"},
 		{"cto", "setup_skill_hash", "setup_skill_hash TEXT NOT NULL DEFAULT ''"},
 		{"cto", "setup_skill_listed", "setup_skill_listed INTEGER NOT NULL DEFAULT 0"},
 		{"cto", "codex_model", "codex_model TEXT NOT NULL DEFAULT ''"},
@@ -317,6 +318,10 @@ CREATE TABLE IF NOT EXISTS workers (
 		db.Close()
 		return nil, err
 	}
+	if err := copyCTOConversations(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err := db.Exec(agyMainsSchema); err != nil {
 		db.Close()
 		return nil, err
@@ -348,6 +353,36 @@ CREATE TABLE IF NOT EXISTS workers (
 		return nil, err
 	}
 	return &state{db: db}, nil
+}
+
+// copyCTOConversations copies the CTO's old conversation columns into
+// session_conversations once (decision 0171). A database last opened after the
+// move keeps the flag, so a conversation cleared since is not brought back.
+func copyCTOConversations(db *sql.DB) error {
+	var done int
+	if err := db.QueryRow(`SELECT conversations_migrated FROM cto WHERE id=1`).Scan(&done); err != nil {
+		return err
+	}
+	if done != 0 {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO session_conversations(session_id,harness,native_id,updated_at)
+SELECT ` + ctoKeySQL + `,'opencode',session_id,0 FROM cto WHERE id=1 AND session_id<>''`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO session_conversations(session_id,harness,native_id,updated_at)
+SELECT ` + ctoKeySQL + `,'claude',claude_session_id,0 FROM cto WHERE id=1 AND claude_session_id<>''`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE cto SET conversations_migrated=1 WHERE id=1`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *state) close() error { return s.db.Close() }

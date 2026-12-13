@@ -165,31 +165,33 @@ func (d *Daemon) ctoSession() (string, error) {
 	return d.ctoConversation("opencode")
 }
 
-// ctoConversationColumn is the cto column that holds one harness's native
-// conversation. The CTO keeps one conversation per harness, so a daemon
-// restart resumes the harness it runs. A switch starts the target harness
-// fresh.
-func ctoConversationColumn(harness string) string {
-	switch harness {
-	case "claude":
-		return "claude_session_id"
-	case "codex":
-		return "codex_thread"
-	case "opencode":
-		return "session_id"
+// ctoConversationSession is the CTO's key in session_conversations until it
+// has a network session ID. From then on the key is that ID, like any
+// session's.
+const ctoConversationSession = "cto"
+
+// ctoKeySQL is the CTO's key in a statement: its network session ID, or the
+// early key before it has one.
+const ctoKeySQL = `COALESCE(NULLIF((SELECT session_id FROM cto_network WHERE id=1),''),'` + ctoConversationSession + `')`
+
+// ctoConversationKey is the CTO's key in session_conversations.
+func (d *Daemon) ctoConversationKey() string {
+	if id := d.ctoSessionID(); id != "" {
+		return id
 	}
-	return ""
+	return ctoConversationSession
 }
 
 // ctoConversation is the native conversation the CTO's harness holds, or ""
-// when there is none.
+// when there is none. The CTO keeps one conversation per harness, so a daemon
+// restart resumes the harness it runs. A switch starts the target harness
+// fresh.
 func (d *Daemon) ctoConversation(harness string) (string, error) {
-	col := ctoConversationColumn(harness)
-	if col == "" {
+	if harness == "" {
 		return "", nil
 	}
 	var id string
-	err := d.st.db.QueryRow(`SELECT ` + col + ` FROM cto WHERE id=1`).Scan(&id)
+	err := d.st.db.QueryRow(`SELECT native_id FROM session_conversations WHERE session_id=? AND harness=?`, d.ctoConversationKey(), harness).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -199,11 +201,12 @@ func (d *Daemon) ctoConversation(harness string) (string, error) {
 // setCTOConversation stores the native conversation of one harness. An empty
 // native ID ends the conversation.
 func (d *Daemon) setCTOConversation(harness, native string) error {
-	col := ctoConversationColumn(harness)
-	if col == "" {
+	if harness == "" {
 		return nil
 	}
-	_, err := d.st.db.Exec(`UPDATE cto SET `+col+`=? WHERE id=1`, native)
+	_, err := d.st.db.Exec(`INSERT INTO session_conversations(session_id,harness,native_id,updated_at) VALUES(?,?,?,?)
+ON CONFLICT(session_id,harness) DO UPDATE SET native_id=excluded.native_id, updated_at=excluded.updated_at`,
+		d.ctoConversationKey(), harness, native, d.ctoNowTime().UnixNano())
 	return err
 }
 
@@ -214,11 +217,12 @@ type ctoExecer interface {
 
 // setCTOConversationExec is setCTOConversation inside a caller's transaction.
 func setCTOConversationExec(x ctoExecer, harness, native string) error {
-	col := ctoConversationColumn(harness)
-	if col == "" {
+	if harness == "" {
 		return nil
 	}
-	_, err := x.Exec(`UPDATE cto SET `+col+`=? WHERE id=1`, native)
+	_, err := x.Exec(`INSERT INTO session_conversations(session_id,harness,native_id,updated_at) VALUES(`+ctoKeySQL+`,?,?,?)
+ON CONFLICT(session_id,harness) DO UPDATE SET native_id=excluded.native_id, updated_at=excluded.updated_at`,
+		harness, native, time.Now().UnixNano())
 	return err
 }
 
@@ -508,7 +512,6 @@ func (d *Daemon) openCodeCTOSend(ctx context.Context, text string) (any, error) 
 	before := d.openCodeSessionContext(ctx, base, password, version, identity, id)
 	var sent []byte
 	sent, err = d.ctoOpAt(ctx, base, password, version, identity, opencodeapi.Prompt, id, "", map[string]string{"text": text, "delivery": "queue"})
-
 	if err == nil {
 		msgID, _ := ctx.Value(ctoMessageIDKey{}).(string)
 		if msgID == "" {
