@@ -81,13 +81,11 @@ type ReplyBook interface {
 	OpenRequests(recipient, sender, conversation string, now time.Time) ([]ClaudeDelivery, error)
 	// CloseRequests marks requests answered, with how the answer matched.
 	CloseRequests(ids []string, match string, at time.Time) error
-	// ReplyAddresses lists each sender and conversation that has a kept row.
+	// ReplyAddresses lists sockets needed by unexpired delivery frames.
 	ReplyAddresses() ([]ReplyAddress, error)
 }
 
-// claudeReplyMargin is how long a row outlives its message. It keeps the
-// reply address of a conversation open for a late answer after the request
-// expired; such an answer goes to the conversation.
+// claudeReplyMargin keeps delivery evidence after the message expires.
 const claudeReplyMargin = 24 * time.Hour
 
 const claudeDeliveriesSchema = `
@@ -348,7 +346,11 @@ func (s *state) CloseRequests(ids []string, match string, at time.Time) error {
 }
 
 func (s *state) ReplyAddresses() ([]ReplyAddress, error) {
-	rows, err := s.db.Query(`SELECT DISTINCT sender, conversation_id FROM claude_deliveries WHERE conversation_id <> '' ORDER BY sender, conversation_id`)
+	// Older frames can name the sender socket even with a conversation ID.
+	rows, err := s.db.Query(`SELECT DISTINCT sender,
+ CASE WHEN substr(reply_sock, -length(sender || '.sock')-1) = '/' || sender || '.sock'
+ THEN '' ELSE conversation_id END AS conversation_id
+ FROM claude_deliveries WHERE expires_at > ? ORDER BY sender, conversation_id`, time.Now().UnixNano())
 	if err != nil {
 		return nil, err
 	}

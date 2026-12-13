@@ -611,14 +611,16 @@ func (a *Adapter) replySocket(sender, conv string) (string, error) {
 	if !replyID.MatchString(sender) {
 		return "", fmt.Errorf("sender %q cannot name a socket", sender)
 	}
-	own, err := a.listenReply(replyKey{sender, ""})
-	if err != nil || conv == "" {
-		return own, err
+	return a.listenReply(a.replyAddressKey(sender, conv))
+}
+
+// replyAddressKey also handles conversation IDs that cannot fit a socket path.
+func (a *Adapter) replyAddressKey(sender, conv string) replyKey {
+	k := replyKey{sender, conv}
+	if !replyID.MatchString(conv) || len(a.replyPath(k)) > maxSocketPath {
+		k.conv = ""
 	}
-	if !replyID.MatchString(conv) || len(a.replyPath(replyKey{sender, conv})) > maxSocketPath {
-		return own, nil
-	}
-	return a.listenReply(replyKey{sender, conv})
+	return k
 }
 
 func (a *Adapter) replyPath(k replyKey) string {
@@ -674,7 +676,7 @@ func (a *Adapter) reopenReplies() {
 	}
 }
 
-// sweepReplies closes the conversation sockets that daemon.db no longer has.
+// sweepReplies closes sockets that no unexpired delivery needs.
 func (a *Adapter) sweepReplies() {
 	a.mu.Lock()
 	a.lastSweep = time.Now()
@@ -686,12 +688,12 @@ func (a *Adapter) sweepReplies() {
 	}
 	keep := map[replyKey]bool{}
 	for _, ad := range addrs {
-		keep[replyKey{ad.Sender, ad.ConversationID}] = true
+		keep[a.replyAddressKey(ad.Sender, ad.ConversationID)] = true
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for k, ln := range a.replies {
-		if k.conv != "" && !keep[k] {
+		if !keep[k] {
 			ln.Close()
 			delete(a.replies, k)
 		}

@@ -3,9 +3,12 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -110,7 +113,10 @@ func (b *memBook) ReplyAddresses() ([]daemon.ReplyAddress, error) {
 	var out []daemon.ReplyAddress
 	for _, x := range b.rows {
 		a := daemon.ReplyAddress{Sender: x.Sender, ConversationID: x.ConversationID}
-		if a.ConversationID != "" && !seen[a] {
+		if x.ReplySock != "" && filepath.Base(x.ReplySock) == x.Sender+".sock" {
+			a.ConversationID = ""
+		}
+		if x.ExpiresAt.After(time.Now()) && !seen[a] {
 			seen[a] = true
 			out = append(out, a)
 		}
@@ -305,9 +311,122 @@ func TestClaudeRepliesSweepClosesPrunedAddresses(t *testing.T) {
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatalf("reply socket of a kept conversation went: %v", err)
 	}
-	if legacy := filepath.Join(r.a.cfg.ReplyDir, "s_bob.sock"); !exists(legacy) {
-		t.Fatal("the sender's own reply socket went")
+	if legacy := filepath.Join(r.a.cfg.ReplyDir, "s_bob.sock"); exists(legacy) {
+		t.Fatal("unused sender socket remains")
 	}
 }
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+func TestClaudeReopenOneListener(t *testing.T) {
+	r := newBookRig(t)
+	r.book.SaveDelivery(daemon.ClaudeDelivery{MessageID: "m", Sender: "s_bob", ConversationID: "c_one"})
+	r.a.reopenReplies()
+	r.a.mu.Lock()
+	n := len(r.a.replies)
+	r.a.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("listeners=%d want 1", n)
+	}
+}
+func TestClaudeSweepClosesSender(t *testing.T) {
+	r := newBookRig(t)
+	addr, err := r.a.replySocket("s_bob", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.a.mu.Lock()
+	ln := r.a.replies[replyKey{"s_bob", ""}]
+	r.a.mu.Unlock()
+	eventually(t, "listener accepting", func() bool { return replyAcceptGoroutines() > 0 })
+	r.a.sweepReplies()
+	eventually(t, "reply Accept goroutine ended", func() bool { return replyAcceptGoroutines() == 0 })
+	ln.(*net.UnixListener).SetDeadline(time.Now())
+	if _, err := ln.Accept(); !errors.Is(err, net.ErrClosed) {
+		t.Fatal("listener still accepts")
+	}
+	if exists(addr) {
+		t.Fatal("sender socket remains")
+	}
+}
+func TestClaudeSenderReplySurvivesRestart(t *testing.T) {
+	r := newBookRig(t)
+	addr := r.deliver(request("m_plain", "s_bob", ""))
+	r.a.closeReplies()
+	r.a.reopenReplies()
+	if p := r.answer(addr, "plain answer"); p.ParentID != "m_plain" {
+		t.Fatalf("answer=%+v", p)
+	}
+}
+
+func replyAcceptGoroutines() int {
+	buf := make([]byte, 1<<20)
+	return strings.Count(string(buf[:runtime.Stack(buf, true)]), "claude.(*Adapter).listenReply.func1")
+}
+
+func TestClaudeLegacySenderReplySurvivesRestart(t *testing.T) {
+	r := newBookRig(t)
+	r.deliver(request("m_legacy", "s_bob", "c_old"))
+	addr := filepath.Join(r.a.cfg.ReplyDir, "s_bob.sock")
+	r.book.mu.Lock()
+	r.book.rows[0].ReplySock = addr
+	r.book.mu.Unlock()
+	r.a.closeReplies()
+	r.a.reopenReplies()
+	r.a.sweepReplies()
+	if p := r.answer(addr, "old frame answer"); p.ParentID != "m_legacy" {
+		t.Fatalf("answer=%+v", p)
+	}
+}
+
+type persistentReplyHost struct {
+	*fakeHost
+	book daemon.ReplyBook
+}
+
+func (h persistentReplyHost) Replies() daemon.ReplyBook { return h.book }
+
+func TestClaudeGeneratedReplyListeners(t *testing.T) {
+	r := newBookRig(t)
+	root := t.TempDir()
+	for _, key := range []string{"HOME", "AGENT_NET_CONFIG_DIR", "AGENT_NET_STATE_DIR", "AGENT_NET_SOCKET", "AGENT_NET_GATEWAY_DATA", "AGENT_NET_CLAUDE_SESSIONS_DIR"} {
+		t.Setenv(key, filepath.Join(root, key))
+	}
+	d, err := daemon.New(daemon.Config{HomeDir: root, StateDir: filepath.Join(root, "state"), SocketPath: filepath.Join(root, "daemon.sock"), ClaudeSessionsDir: r.sessions, PiSessionsDir: filepath.Join(root, "pi")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Stop)
+	book := d.Replies()
+	a := New(r.a.cfg)
+	a.host = persistentReplyHost{r.host, book}
+	a.ctx = context.Background()
+	t.Cleanup(a.closeReplies)
+	for i := 0; i < 300; i++ {
+		expiry := time.Now().Add(-time.Hour)
+		if i < 20 {
+			expiry = time.Now().Add(time.Hour)
+		}
+		if err := book.SaveDelivery(daemon.ClaudeDelivery{MessageID: fmt.Sprintf("m_%d", i), Sender: fmt.Sprintf("s_%d", i), ConversationID: "c", ExpiresAt: expiry}); err != nil {
+			t.Fatal(err)
+		}
+		// Reproduce the old restart path: retained rows opened both sockets.
+		for _, conv := range []string{"", "c"} {
+			if _, err := a.listenReply(replyKey{fmt.Sprintf("s_%d", i), conv}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	a.mu.Lock()
+	before := len(a.replies)
+	a.mu.Unlock()
+	a.closeReplies()
+	a.reopenReplies()
+	a.mu.Lock()
+	n := len(a.replies)
+	a.mu.Unlock()
+	t.Logf("generated daemon.db: 300 rows, 280 expired: listeners before=%d after=%d", before, n)
+	if n != 20 {
+		t.Fatalf("listeners=%d want 20", n)
+	}
+}
