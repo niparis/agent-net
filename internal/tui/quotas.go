@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -17,64 +16,18 @@ type quotaRow struct {
 	provider     protocol.QuotaProvider
 	at           int64
 	machine      string
-	readers      int
-	disagree     bool
 	machineNotes []string
+	plans        []quotaPlanReading
 }
 
-// quotaRows merges readings for the same provider and plan. A local report
-// replaces the gateway copy of that machine.
+type quotaPlanReading struct {
+	provider protocol.QuotaProvider
+	at       int64
+}
+
+// quotaRows keeps one row per provider while retaining its plans and each
+// machine's reading. A local report replaces the gateway copy of that machine.
 func (m Model) quotaRows() []quotaRow {
-	if !m.usage.have {
-		return nil
-	}
-	nodes, ids := m.quotaNodes()
-	rows := map[string]quotaRow{}
-	for _, id := range ids {
-		n := nodes[id]
-		q := n.Usage.Quotas
-		if q == nil {
-			continue
-		}
-		for _, p := range q.Providers {
-			key := strings.ToLower(strings.TrimSpace(p.Provider)) + "\x00" + strings.ToLower(strings.TrimSpace(p.Plan))
-			r, ok := rows[key]
-			if ok && !reflect.DeepEqual(r.provider, p) {
-				r.disagree = true
-			}
-			r.readers++
-			if !ok || q.GeneratedAt > r.at {
-				r.provider = p
-				r.at = q.GeneratedAt
-				r.machine = firstNonEmpty(n.Hostname, id)
-			}
-			rows[key] = r
-		}
-	}
-
-	out := make([]quotaRow, 0, len(rows))
-	for _, r := range rows {
-		if m.tab == quotasTab && m.uiFilter != "" && !strings.Contains(strings.ToLower(r.provider.Provider+" "+r.provider.Plan+" "+r.machine), strings.ToLower(m.uiFilter)) {
-			continue
-		}
-		if r.readers > 1 && !r.disagree {
-			r.machine = ""
-		}
-		out = append(out, r)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].provider.Provider != out[j].provider.Provider {
-			return out[i].provider.Provider < out[j].provider.Provider
-		}
-		return out[i].provider.Plan < out[j].provider.Plan
-	})
-	return out
-}
-
-// quotaDisplayRows keeps one row per provider while preserving each machine's
-// reading in machineNotes. Quota selection and forecasting continue to use
-// quotaRows, which retains provider and plan detail.
-func (m Model) quotaDisplayRows() []quotaRow {
 	if !m.usage.have {
 		return nil
 	}
@@ -136,6 +89,21 @@ func (m Model) quotaDisplayRows() []quotaRow {
 			}
 			if q.GeneratedAt > r.row.at {
 				r.row.at = q.GeneratedAt
+			}
+			planKey := strings.ToLower(strings.TrimSpace(p.Plan))
+			planFound := false
+			for i := range r.row.plans {
+				if strings.ToLower(strings.TrimSpace(r.row.plans[i].provider.Plan)) != planKey {
+					continue
+				}
+				planFound = true
+				if q.GeneratedAt > r.row.plans[i].at {
+					r.row.plans[i] = quotaPlanReading{provider: p, at: q.GeneratedAt}
+				}
+				break
+			}
+			if !planFound {
+				r.row.plans = append(r.row.plans, quotaPlanReading{provider: p, at: q.GeneratedAt})
 			}
 		}
 	}
@@ -260,15 +228,21 @@ func (m Model) quotaRelevantProviders() map[string]bool {
 func (m Model) quotaWarning() (string, bool) {
 	relevant := m.quotaRelevantProviders()
 	for _, r := range m.quotaRows() {
-		if !relevant[strings.ToLower(r.provider.Provider)] || r.provider.Stale || r.provider.Error != "" {
+		if !relevant[strings.ToLower(r.provider.Provider)] {
 			continue
 		}
-		for _, w := range r.provider.Windows {
-			if w.Exhausted || w.PercentUsed >= 100 {
-				return fmt.Sprintf("%s exhausted %s · 3", sanitize(r.provider.Provider), sanitize(protocol.QuotaWindowName(w))), true
+		for _, plan := range r.plans {
+			p := plan.provider
+			if p.Stale || p.Error != "" {
+				continue
 			}
-			if w.PercentUsed > 80 {
-				return fmt.Sprintf("%s %.0f%% %s · 3", sanitize(r.provider.Provider), w.PercentUsed, sanitize(protocol.QuotaWindowName(w))), false
+			for _, w := range p.Windows {
+				if w.Exhausted || w.PercentUsed >= 100 {
+					return fmt.Sprintf("%s exhausted %s · 3", sanitize(p.Provider), sanitize(protocol.QuotaWindowName(w))), true
+				}
+				if w.PercentUsed > 80 {
+					return fmt.Sprintf("%s %.0f%% %s · 3", sanitize(p.Provider), w.PercentUsed, sanitize(protocol.QuotaWindowName(w))), false
+				}
 			}
 		}
 	}
@@ -807,7 +781,7 @@ func (m Model) quotaProviderProtected(provider string) bool {
 
 // selectableQuotaRows follows the same ordering and visibility as the panel.
 func (m Model) selectableQuotaRows() []quotaRow {
-	rows := m.quotaDisplayRows()
+	rows := m.quotaRows()
 	relevant := m.quotaUsableProviders()
 	var configured, liveUnused, unset, unused []quotaRow
 	for _, r := range rows {
