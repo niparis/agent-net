@@ -160,7 +160,8 @@ func (d *Daemon) updateHarness(ctx context.Context, h protocol.HarnessInfo) (ret
 		opts = *d.cfg.HarnessSearch
 	}
 	timeout := updateDelay(d.cfg.HarnessUpdateTimeout, 5*time.Minute)
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	// Let an installer finish during shutdown so it does not leave a partial install.
+	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	bin, args, usedBrew := harnessUpdateCommand(runCtx, h, opts)
 	if bin == "" || args == nil {

@@ -152,7 +152,7 @@ func (d *Daemon) restart() {
 		d.cfg.Restart()
 		return
 	}
-	RestartSelf(d.cfg.Exe, d.Stop, d.Logf)
+	restartSelf(d.cfg.Exe, d.Stop, d.Logf, d.harnessUpdatesDone, updateDelay(d.cfg.HarnessUpdateTimeout, 5*time.Minute))
 }
 
 // restartSelfExit and restartSelfExec are the exit and exec points of
@@ -168,15 +168,25 @@ var (
 // It is a variable so a test can shorten the wait.
 var restartStopTimeout = 15 * time.Second
 
-// stopWithin runs stop and waits at most restartStopTimeout. On a timeout it
-// writes the reason and a full goroutine dump to the daemon log, then returns
-// so the restart can exit or exec anyway. A clean stop logs nothing.
-func stopWithin(stop func(), logf func(string, ...any)) {
+// stopWithin lets an active update finish within its existing timeout before
+// starting the shutdown watchdog. On a watchdog timeout it logs the reason
+// and a goroutine dump so the restart can exit or exec anyway.
+func stopWithin(stop func(), logf func(string, ...any), updatesDone <-chan struct{}, updateTimeout time.Duration) {
 	done := make(chan struct{})
 	go func() {
 		stop()
 		close(done)
 	}()
+	if updatesDone != nil {
+		timer := time.NewTimer(updateTimeout)
+		defer timer.Stop()
+		select {
+		case <-done:
+			return
+		case <-updatesDone:
+		case <-timer.C:
+		}
+	}
 	select {
 	case <-done:
 		return
@@ -202,7 +212,11 @@ func stopWithin(stop func(), logf func(string, ...any)) {
 // stop shuts the daemon down cleanly first, but never longer than
 // restartStopTimeout. logf writes to the daemon log.
 func RestartSelf(exe string, stop func(), logf func(string, ...any)) {
-	stopWithin(stop, logf)
+	restartSelf(exe, stop, logf, nil, 0)
+}
+
+func restartSelf(exe string, stop func(), logf func(string, ...any), updatesDone <-chan struct{}, updateTimeout time.Duration) {
+	stopWithin(stop, logf, updatesDone, updateTimeout)
 	if os.Getenv("AGENT_NET_NO_SERVICE") != "1" {
 		if os.Getenv("INVOCATION_ID") != "" {
 			if p, err := exec.LookPath("systemctl"); err == nil {

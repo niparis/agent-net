@@ -430,6 +430,7 @@ type activityUpdate struct {
 func key(harness, nativeID string) string { return harness + "/" + nativeID }
 
 type Daemon struct {
+	harnessUpdatesDone  chan struct{}
 	urgentHeld          sync.Map       // session ID -> an urgent message is held for it at the gateway (decision 0180)
 	inlineCaptures      sync.Map       // message ID -> *inlineCapture, a hook is collecting this message
 	workerEnvState      workerEnvState // login PATH and system CA bundle, found once
@@ -917,8 +918,9 @@ func (d *Daemon) Start(ctx context.Context) error {
 	go func() { defer d.wg.Done(); d.workerCacheCleanupLoop(ctx) }()
 	d.wg.Add(1)
 	go func() { defer d.wg.Done(); d.harnessLoop(ctx) }()
+	d.harnessUpdatesDone = make(chan struct{})
 	d.wg.Add(1)
-	go func() { defer d.wg.Done(); d.harnessUpdateLoop(ctx) }()
+	go func() { defer d.wg.Done(); defer close(d.harnessUpdatesDone); d.harnessUpdateLoop(ctx) }()
 	d.wg.Add(1)
 	go func() { defer d.wg.Done(); d.deliveryReconcileLoop(ctx) }()
 	d.wg.Add(1)

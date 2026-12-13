@@ -169,3 +169,16 @@ func TestRestartSelfSystemdBoundsStop(t *testing.T) {
 		t.Fatalf("the systemd path exited the process: %v", got)
 	}
 }
+
+func TestRestartSelfBoundsUpdateWait(t *testing.T) {
+	t.Setenv("AGENT_NET_NO_SERVICE", "1")
+	h := newRestartHooks(t)
+	updatesDone := make(chan struct{})
+	t.Cleanup(func() { close(updatesDone) })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		restartSelf("/bin/true", func() { <-h.stopCh }, h.logf, updatesDone, 50*time.Millisecond)
+	}()
+	h.wait(t, done, "restart after the update deadline")
+}

@@ -18,7 +18,12 @@ import (
 
 func updateFixture(t *testing.T, scripts map[string]string) (*Daemon, string) {
 	t.Helper()
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
+	t.Setenv("AGENT_NET_SOCKET", filepath.Join(t.TempDir(), "daemon.sock"))
+	t.Setenv("AGENT_NET_GATEWAY_DATA", t.TempDir())
+	t.Setenv("AGENT_NET_CLAUDE_SESSIONS_DIR", t.TempDir())
 	dir := t.TempDir()
 	for name, body := range scripts {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0755); err != nil {
@@ -27,7 +32,7 @@ func updateFixture(t *testing.T, scripts map[string]string) (*Daemon, string) {
 	}
 	opts := &harnesses.Options{PATH: dir + ":/bin:/usr/bin", Dirs: []string{}, LoginShellPATH: func(context.Context) string { return "" }}
 	log := log.New(&logBuf{}, "", 0)
-	d := &Daemon{cfg: Config{HarnessSearch: opts, HarnessUpdateInitialDelay: 10 * time.Millisecond, HarnessUpdateInterval: time.Hour, HarnessUpdateRetryDelay: 30 * time.Millisecond, HarnessUpdateTimeout: 200 * time.Millisecond, DetectHarnesses: func(ctx context.Context) []protocol.HarnessInfo { return harnesses.Detect(ctx, *opts) }}, log: log, sessions: map[string]*localSession{}, workers: map[string]*worker{}}
+	d := &Daemon{cfg: Config{HarnessSearch: opts, HarnessUpdateInitialDelay: 10 * time.Millisecond, HarnessUpdateInterval: time.Hour, HarnessUpdateRetryDelay: 30 * time.Millisecond, HarnessUpdateTimeout: 2 * time.Second, DetectHarnesses: func(ctx context.Context) []protocol.HarnessInfo { return harnesses.Detect(ctx, *opts) }}, log: log, sessions: map[string]*localSession{}, workers: map[string]*worker{}}
 	d.refreshHarnessInventory(context.Background())
 	return d, dir
 }
@@ -456,5 +461,39 @@ func TestHarnessUpdateUnknownOwnershipSkipped(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, file)); !os.IsNotExist(err) {
 			t.Fatalf("unknown install ran an updater: %s, %v", file, err)
 		}
+	}
+}
+
+func TestHarnessUpdateFinishesAfterShutdown(t *testing.T) {
+	d, dir := updateFixture(t, map[string]string{"pi": `case "$1" in --version) echo 1 ;; update) touch "$(dirname "$0")/started"; sleep 0.2; touch "$(dirname "$0")/finished" ;; esac`})
+	d.cfg.HarnessUpdateTimeout = time.Second
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); d.harnessUpdateLoop(ctx) }()
+	eventually(t, "installer started", func() bool { _, err := os.Stat(filepath.Join(dir, "started")); return err == nil })
+	cancel()
+	<-done
+	if _, err := os.Stat(filepath.Join(dir, "finished")); err != nil {
+		t.Fatal("installer did not finish before shutdown", err)
+	}
+}
+
+func TestHarnessUpdateFinishesBeforeRestart(t *testing.T) {
+	d, dir := updateFixture(t, map[string]string{"pi": `case "$1" in --version) echo 1 ;; update) touch "$(dirname "$0")/started"; sleep 0.3; touch "$(dirname "$0")/finished" ;; esac`})
+	d.cfg.HarnessUpdateTimeout = 2 * time.Second
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); d.harnessUpdateLoop(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	eventually(t, "installer started", func() bool { _, err := os.Stat(filepath.Join(dir, "started")); return err == nil })
+	t.Setenv("AGENT_NET_NO_SERVICE", "1")
+	h := newRestartHooks(t)
+	restartStopTimeout = 20 * time.Millisecond
+	restartSelf("/bin/true", func() { cancel(); <-done }, h.logf, done, d.cfg.HarnessUpdateTimeout)
+	if _, err := os.Stat(filepath.Join(dir, "finished")); err != nil {
+		t.Fatal("restart interrupted installer", err)
+	}
+	if len(h.executed()) != 1 {
+		t.Fatal("restart did not execute")
 	}
 }
