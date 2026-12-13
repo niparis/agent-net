@@ -544,6 +544,9 @@ type Daemon struct {
 	reconcileMissing    missingFolders  // projects whose folder the reconcile loop found gone
 	cleanupMissing      missingFolders  // projects whose folder the cleanup loop found gone
 	cleanupWorktreeLogs map[worktreeErrKey]time.Time
+	// cleanupProofCache keeps the merged-elsewhere proof between cleanup
+	// passes, so a pass with nothing changed forks no cherry or merge-tree.
+	cleanupProofCache cleanupProofCache
 
 	// shownHost is the name the gateway lists for this machine (the owner's
 	// display name, decision 0015). Empty until the gateway said.
