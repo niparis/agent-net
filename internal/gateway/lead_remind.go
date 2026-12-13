@@ -10,7 +10,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A redirected or handed-off request can leave its sender with no answer. The
+// A redirected request can leave its sender with no answer. The
 // sender hears once, after the ordinary reminder grace, through the same nudge
 // path as the other automatic notices (decision 0134). An owner-approved
 // request also reaches the chief of staff, who curates what waits on the owner.
@@ -28,11 +28,11 @@ func needsRedirectReminderCheck(m protocol.Message) bool {
 	return m.From == "agent-net" && strings.HasPrefix(m.IdempotencyKey, redirectReminderPrefix)
 }
 
-// routedRequest is a request lead routing redirected or a lead handed off.
+// routedRequest is a request lead routing redirected.
 const routedRequest = ` FROM messages q JOIN sessions src ON src.id=q.sender JOIN sessions dst ON dst.id=q.recipient
  WHERE q.type='request' AND q.state IN ('stored','dispatched','delivered')
   AND q.sender<>'agent-net' AND q.expires_at>?
-  AND (q.body LIKE 'Redirected to %' OR q.handed_off_by<>'')
+  AND q.body LIKE 'Redirected to %'
   AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.conversation_id=q.conversation_id
    AND r.type IN ` + answeredTypesSQL + ` AND r.created_at>=q.created_at)`
 
@@ -51,7 +51,7 @@ func (s *Store) redirectReminders(tx *sql.Tx) ([]protocol.Message, error) {
 	rows, err := tx.Query(`SELECT q.id,q.conversation_id,q.sender,q.recipient,q.created_at,q.owner_approved,
 	 COALESCE(NULLIF(src.name,''),q.sender),
 	 COALESCE(NULLIF(dst.name,''),q.recipient),
-	 src.harness,q.handed_off_by<>''`+routedRequest+` AND q.created_at>=? AND q.created_at<?`, now.UnixNano(),
+	 src.harness`+routedRequest+` AND q.created_at>=? AND q.created_at<?`, now.UnixNano(),
 		now.Add(-reminderWindow).UnixNano(), now.Add(-reminderGrace).UnixNano())
 	if err != nil {
 		return nil, err
@@ -59,12 +59,12 @@ func (s *Store) redirectReminders(tx *sql.Tx) ([]protocol.Message, error) {
 	type routed struct {
 		id, conv, sender, recipient, senderName, recipientName, harness string
 		created                                                         int64
-		ownerApproved, handed                                           bool
+		ownerApproved                                                   bool
 	}
 	var candidates []routed
 	for rows.Next() {
 		var r routed
-		if err := rows.Scan(&r.id, &r.conv, &r.sender, &r.recipient, &r.created, &r.ownerApproved, &r.senderName, &r.recipientName, &r.harness, &r.handed); err != nil {
+		if err := rows.Scan(&r.id, &r.conv, &r.sender, &r.recipient, &r.created, &r.ownerApproved, &r.senderName, &r.recipientName, &r.harness); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -81,12 +81,8 @@ func (s *Store) redirectReminders(tx *sql.Tx) ([]protocol.Message, error) {
 			continue
 		}
 		age := formatAge(now.Sub(time.Unix(0, r.created)))
-		to := "redirected to"
-		if r.handed {
-			to = "handed off to"
-		}
-		body := fmt.Sprintf("[agent-net] Your request %s was %s %s and has no reply after %s.\nIf it still matters, ask again or ask your lead. This is a notice from agent-net. No reply is needed.",
-			r.id, to, protocol.NeutralizeMarkers(html.EscapeString(protocol.CleanWaitingText(r.recipientName))), age)
+		body := fmt.Sprintf("[agent-net] Your request %s was redirected to %s and has no reply after %s.\nIf it still matters, ask again or ask your lead. This is a notice from agent-net. No reply is needed.",
+			r.id, protocol.NeutralizeMarkers(html.EscapeString(protocol.CleanWaitingText(r.recipientName))), age)
 		m, stored, err := s.storeRedirectReminder(tx, r.conv, r.id, r.sender, body, redirectReminderPrefix+":"+r.id)
 		if err != nil {
 			return nil, err
@@ -104,9 +100,9 @@ func (s *Store) redirectReminders(tx *sql.Tx) ([]protocol.Message, error) {
 		if chief == "" || chief == r.sender {
 			continue
 		}
-		body = fmt.Sprintf("[agent-net] The owner approved request %s from %s, but it has no reply after %s. It was %s %s. Check whether the asker is stuck.",
+		body = fmt.Sprintf("[agent-net] The owner approved request %s from %s, but it has no reply after %s. It was redirected to %s. Check whether the asker is stuck.",
 			r.id, protocol.NeutralizeMarkers(html.EscapeString(protocol.CleanWaitingText(r.senderName))), age,
-			to, protocol.NeutralizeMarkers(html.EscapeString(protocol.CleanWaitingText(r.recipientName))))
+			protocol.NeutralizeMarkers(html.EscapeString(protocol.CleanWaitingText(r.recipientName))))
 		m, stored, err = s.storeRedirectReminder(tx, r.conv, r.id, chief, body, redirectReminderPrefix+"-chief:"+r.id)
 		if err != nil {
 			return nil, err

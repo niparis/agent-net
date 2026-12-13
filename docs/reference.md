@@ -3528,7 +3528,7 @@ session at all is refused. Typed Graph reads expose `lead`, `max_agents`, `agent
 
 **Your place.** A session gets a short block from agent-net that says where it sits ([decision 0205](decisions/0205-org-pyramid.md)). The block is one line that starts with `[agent-net]`, and it comes before the charter. A Repo's lead session reads `You lead repo <name>. Members: <names>.` for each Repo it leads, then `Your lead: the CTO. Owner questions go to the chief of staff.` Any other session of a Repo reads `Your lead: <lead>. Owner questions go to <lead>.`, and its charter's steps line tells it to hand its branch to that lead. A worker reads `Your caller: <session>. Report to it, not to the owner.` The chief reads that it reports to the owner. A Repo with held back items adds `Held back from your repo: ...`. The owner and the CTO get no block.
 
-A routed request carries the redirect note. The sender's receipt keeps the short note only.
+A routed request carries the redirect note and then the original text. The sender's receipt keeps the short note only.
 
 A redirected request that still has no reply after the reply reminder's grace sends its sender one notice from agent-net, and the chief of staff one when the owner approved the request. It is the `redirect_reminder` nudge, and it uses the same grace and window as the reply reminder, with no separate interval.
 
