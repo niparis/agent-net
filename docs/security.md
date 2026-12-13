@@ -1687,3 +1687,9 @@ and are never allowed by a scope. Only the owner sets scopes (`scope.set`,
 without a question and uninstall removes it.
 
 Scopes also lift three agent-net holds and answer Codex and OpenCode permission requests. Folder trust, whole-tool rules and never-list commands always stay with the owner. The OpenCode reply is `once` only. The table, the holds and the wiring are in [reference.md](reference.md#delegated-authority).
+
+Ordinary Codex sessions reopened by agent-net follow the machine's current
+Codex config, including project layers, for sandbox and approval policy.
+Unset fields keep Codex's saved policy. Role policies and worker sandboxes
+stay unchanged. Attaching a viewer or retaining an already loaded thread
+keeps its running policy; Codex ignores resume overrides on loaded threads.

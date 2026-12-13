@@ -19,6 +19,9 @@ type idleUnloadingCodex struct {
 }
 
 func (f *idleUnloadingCodex) call(_ context.Context, method string, _ any) (json.RawMessage, error) {
+	if method == "config/read" {
+		return json.RawMessage(`{"config":{}}`), nil
+	}
 	if method != "thread/resume" {
 		return nil, fmt.Errorf("unexpected method %s", method)
 	}

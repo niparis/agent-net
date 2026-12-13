@@ -910,6 +910,7 @@ func TestSessionResumeOpenCodeRegistered(t *testing.T) {
 func TestSessionResumeCodexRegistered(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	f := startFakeShared(t)
+	f.config = map[string]any{"sandbox_mode": "danger-full-access", "approval_policy": "never"}
 	bins := fakeBin(t, "codex")
 	n := startWorkerNode(t, g, shortSet, func(c *Config) { c.CodexHome = f.home; c.CodexInterval = 20 * time.Millisecond; c.HarnessPaths = bins })
 	repo := newRepo(t, "shop")
@@ -922,6 +923,10 @@ func TestSessionResumeCodexRegistered(t *testing.T) {
 	g.gw.Store().SetSessionOffline(n.d.NodeID(), id)
 	var r protocol.StartedSession
 	mustJSON(t, n.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r)
+	params := sharedThreadParams(f, native)
+	if params["sandbox"] != "danger-full-access" || params["approvalPolicy"] != "never" {
+		t.Fatalf("resume policy = %v", params)
+	}
 	a := n.agentOf(t, r.SessionID)
 	if a == nil || !a.Online || a.NativeID != native {
 		t.Fatalf("not online: %+v", a)
