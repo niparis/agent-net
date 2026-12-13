@@ -91,7 +91,7 @@ func Uninstall(o Options) error {
 	r.removeUrgentHook()
 	r.removeClaudeWorkersModFiles()
 	r.removeQuotaAXI()
-	if err := quotaaxi.RemoveAuth(daemon.ConfigDir()); err != nil {
+	if err := removeQuotaAuthFile(daemon.ConfigDir()); err != nil {
 		r.step("quota-axi auth", "", err)
 	}
 	if err := quotaaxi.RemoveChoice(daemon.ConfigDir()); err != nil {
@@ -146,6 +146,16 @@ func Uninstall(o Options) error {
 		}
 	}
 	return r.failed
+}
+
+// removeQuotaAuthFile deletes the auth file that earlier releases wrote. No
+// code reads it now, so this is only cleanup for old machines.
+func removeQuotaAuthFile(dir string) error {
+	err := os.Remove(filepath.Join(dir, "quota-axi-auth.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 func (r *runner) removeClaudeMCP() {

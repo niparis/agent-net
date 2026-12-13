@@ -499,11 +499,8 @@ func TestQuotaUsesChosenCopyAtStart(t *testing.T) {
 
 // This report shape is taken from quota-axi 0.1.66's response redaction test
 // (source commit a568c710d5321dacc81f799d4e04545906e31dc0).
-func TestQuotaParsesMinSupportedReport(t *testing.T) {
+func TestQuotaParsesReport(t *testing.T) {
 	const report = `{"generatedAt":"2026-07-06T18:10:00Z","schemaVersion":5,"providers":[{"provider":"claude","label":"Claude","source":"oauth","windows":[],"state":{"status":"fresh","stale":false,"sourcesTried":["oauth"]}}]}`
-	if quotaaxi.MinSupported != "0.1.66" {
-		t.Fatal("update the minimum-version fixture")
-	}
 	q, err := parseQuotaAXI([]byte(report))
 	if err != nil || q.GeneratedAt == 0 || len(q.Providers) != 1 || q.Providers[0].Provider != "claude" || q.Providers[0].Stale {
 		t.Fatalf("report: %+v %v", q, err)

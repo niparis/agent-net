@@ -20,8 +20,8 @@ import (
 
 // This file reads the owner's subscription quotas with quota-axi (decision
 // 0022). quota-axi is a Node CLI that reads the logins already on the machine.
-// agent-net installs a pinned private copy when the owner has none (decision
-// 0025), never asks quota-axi to refresh a credential, and never asks for
+// agent-net runs a copy the owner installed; it never installs or upgrades
+// quota-axi, never asks quota-axi to refresh a credential, and never asks for
 // account identity: the call is exactly
 //
 //	quota-axi --json --max-age 5m --no-credential-refresh
@@ -43,9 +43,8 @@ const (
 // it would include account identity and derivation detail.
 var quotaArgs = []string{"--json", "--max-age", "5m", "--no-credential-refresh"}
 
-// ensureQuotaAXI installs the private copy. Tests replace it so they never
-// run npm.
-var ensureQuotaAXI = quotaaxi.Ensure
+const noQuotaAXINote = "no usable quota-axi found: install it with npm i -g quota-axi and check Node 22.19 or newer"
+
 var quotaChoice = quotaaxi.Find
 
 type quotaState struct {
@@ -179,8 +178,7 @@ func quotaAllowed(configDir string) bool {
 }
 
 // startQuota runs the quota reader when quota-axi is installed and the owner
-// allowed it. When it is allowed but missing, it installs the private copy in
-// the background (decision 0025), then reads with it.
+// allowed it. When it is allowed but missing, the note says what to install.
 func (d *Daemon) startQuota(ctx context.Context) {
 	allowed := quotaAllowed(ConfigDir())
 	if !allowed {
@@ -192,24 +190,7 @@ func (d *Daemon) startQuota(ctx context.Context) {
 	}
 	choice, ok := quotaChoice(d.cfg.QuotaAXIPath)
 	if !ok {
-		d.wg.Add(1)
-		go func() {
-			defer d.wg.Done()
-			if err := ensureQuotaAXI(ctx, d.Logf); err != nil {
-				if errors.Is(err, quotaaxi.ErrNeedNode) {
-					d.quota.setNote(quotaaxi.NeedNodeMessage)
-					d.Logf("%s", quotaaxi.NeedNodeMessage)
-				}
-				return
-			}
-			choice, ok := quotaChoice(d.cfg.QuotaAXIPath)
-			if !ok {
-				return
-			}
-			d.quota.setNote("")
-			d.setQuotaChoice(choice)
-			d.quotaLoop(ctx, choice.Path, every)
-		}()
+		d.quota.setNote(noQuotaAXINote)
 		return
 	}
 	d.quota.setNote("")
@@ -245,19 +226,8 @@ func (d *Daemon) refreshQuota(ctx context.Context, path string) *protocol.Quotas
 		d.Logf("quota-axi: %v", err)
 		return nil
 	}
-	// The Alibaba row comes from bl, not from quota-axi (quota_alibaba.go).
-	applyAlibabaReading(ctx, path, q)
 	if version, err := quotaaxi.InstalledVersion(path); err == nil {
 		q.Copy = &protocol.QuotaCopy{Version: version, Dir: filepath.Dir(path), Private: path == quotaaxi.Binary()}
-	}
-	if auth, err := quotaaxi.LoadAuth(ConfigDir()); err == nil && auth.Path == path && auth.Error == "" {
-		for i := range q.Providers {
-			for _, p := range auth.Providers {
-				if strings.EqualFold(p.Provider, q.Providers[i].Provider) && p.Status == "needs attention" && q.Providers[i].Error != "" {
-					q.Providers[i].NeedsAttention = true
-				}
-			}
-		}
 	}
 	d.quota.set(q)
 	d.quota.setPath(path)

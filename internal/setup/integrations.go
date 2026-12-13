@@ -48,12 +48,10 @@ func ApplyIntegrations(net protocol.Integrations, logf func(format string, args 
 	return r.failed
 }
 
-// applyQuotaAnswer starts the private install in the background when the item
-// is on, or removes the private copy when it is off. A daemon start never
-// waits for npm (decision 0025).
+// applyQuotaAnswer removes the private copy when the item is off. When it is
+// on, nothing is installed: the daemon reads a copy the owner installed.
 func applyQuotaAnswer(on bool, logf func(format string, args ...any)) {
 	if on {
-		ensureQuotaAXIAsync(logf)
 		return
 	}
 	if _, err := removeQuotaAXI(); err != nil && logf != nil {

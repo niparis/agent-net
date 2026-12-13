@@ -13,9 +13,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/client"
-	"github.com/niparis/agent-net/internal/daemon"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/quotaaxi"
 	"github.com/niparis/agent-net/internal/tui/tabs"
 )
 
@@ -24,17 +22,15 @@ var execSetupTUI = func(exe string) error {
 }
 
 type setupSummary struct {
-	nodes          []protocol.NodeView
-	nodesKnown     bool
-	agents         []protocol.AgentView
-	agentsKnown    bool
-	projects       []protocol.ProjectView
-	projectsKnown  bool
-	graph          protocol.Graph
-	graphKnown     bool
-	protected      protocol.ProtectedProviders
-	protectedKnown bool
-	workersKnown   bool
+	nodes         []protocol.NodeView
+	nodesKnown    bool
+	agents        []protocol.AgentView
+	agentsKnown   bool
+	projects      []protocol.ProjectView
+	projectsKnown bool
+	graph         protocol.Graph
+	graphKnown    bool
+	workersKnown  bool
 }
 
 type setupPoint struct {
@@ -143,7 +139,6 @@ func (r *runner) readSetupSummary(ctx context.Context, cl *client.Client) setupS
 	var graph protocol.GraphGot
 	summary.graphKnown = setupCall(ctx, cl, protocol.OpGraphGet, nil, &graph)
 	summary.graph = graph.Graph
-	summary.protectedKnown = setupCall(ctx, cl, protocol.OpProtectedProvidersGet, nil, &summary.protected)
 	var workers protocol.WorkersResult
 	summary.workersKnown = setupCall(ctx, cl, "workers", protocol.WorkersQuery{}, &workers)
 	return summary
@@ -208,13 +203,8 @@ func (r *runner) setupPoints(summary setupSummary, host string) []setupPoint {
 		if summary.projectsKnown {
 			points = append(points, r.mapPoint(summary))
 		}
-		if point, ok := r.workPoint(summary); ok {
-			points = append(points, point)
-		}
 	} else if r.joining && r.statusClient != nil {
-		if point, ok := r.workPoint(summary); ok {
-			points = append(points, point)
-		}
+		points = append(points, r.workPoint(summary))
 	}
 	return points
 }
@@ -358,95 +348,22 @@ func hasCharter(c protocol.Charter) bool {
 	return strings.TrimSpace(c.Purpose+c.Maturity+c.Accepts+c.Refuses+c.FeatureRequests+c.Escalate+c.MaturityNote+c.Rules) != ""
 }
 
-func (r *runner) workPoint(summary setupSummary) (setupPoint, bool) {
-	if r.joining {
-		if r.statusClient == nil {
-			return setupPoint{}, false
-		}
-		harnesses := r.harnessNames(summary)
-		text := r.statusInfo.Hostname
-		if text == "" {
-			text = "This machine"
-		}
-		if r.statusInfo.Launch {
-			text += " takes workers."
-		} else {
-			text += " does not take workers."
-		}
-		if len(harnesses) > 0 {
-			text += " Harnesses: " + strings.Join(harnesses, ", ") + "."
-		}
-		return setupPoint{label: setupLabel("Work", "Quotas"), first: text}, true
+// workPoint says whether this joining machine takes workers, and which harnesses
+// it has. It reads nothing from disk.
+func (r *runner) workPoint(summary setupSummary) setupPoint {
+	text := r.statusInfo.Hostname
+	if text == "" {
+		text = "This machine"
 	}
-	auth, err := quotaaxi.LoadAuth(daemon.ConfigDir())
-	if err != nil || !summary.protectedKnown {
-		return setupPoint{}, false
+	if r.statusInfo.Launch {
+		text += " takes workers."
+	} else {
+		text += " does not take workers."
 	}
-	providers := make([]string, 0, len(auth.Providers))
-	for _, provider := range auth.Providers {
-		if provider.Status == "found" && provider.Provider != "" {
-			providers = appendUnique(providers, provider.Provider)
-		}
+	if harnesses := r.harnessNames(summary); len(harnesses) > 0 {
+		text += " Harnesses: " + strings.Join(harnesses, ", ") + "."
 	}
-	sort.Strings(providers)
-	if len(providers) == 0 {
-		if !summary.protectedKnown {
-			return setupPoint{}, false
-		}
-		return setupPoint{label: setupLabel("Work", "Quotas"), first: "Nothing to protect yet."}, true
-	}
-	text := "Workers can use: " + strings.Join(providers, ", ") + "."
-	if len(providers) > 1 {
-		text = "Workers use " + strings.Join(providers, ", ") + "."
-	}
-	var protected []string
-	var unprotected []string
-	for _, provider := range providers {
-		if !protectableProvider(provider) {
-			continue
-		}
-		if providerProtected(provider, summary.protected) {
-			protected = append(protected, provider)
-		} else {
-			unprotected = append(unprotected, provider)
-		}
-	}
-	if len(protected) == 1 {
-		text += " Your " + protected[0] + " plan is protected."
-	} else if len(protected) > 1 {
-		text += " Your " + strings.Join(protected, " and ") + " plans are protected."
-	} else if len(unprotected) == 1 && unprotected[0] == "codex" && !summary.protected.Configured {
-		text += " Nothing to protect yet."
-	} else if len(unprotected) > 0 && summary.protectedKnown {
-		if len(unprotected) == 1 {
-			text += " Your " + unprotected[0] + " plan is not protected."
-		} else {
-			text += " Your " + strings.Join(unprotected, " and ") + " plans are not protected."
-		}
-	} else if summary.protectedKnown {
-		text += " Nothing to protect yet."
-	}
-	return setupPoint{label: setupLabel("Work", "Quotas"), first: text}, true
-}
-
-func protectableProvider(provider string) bool {
-	return provider == "claude" || provider == "codex" || provider == "anthropic" || provider == "openai"
-}
-
-func providerProtected(provider string, protected protocol.ProtectedProviders) bool {
-	wanted := provider
-	switch provider {
-	case "claude":
-		wanted = "anthropic"
-	case "codex":
-		wanted = "openai"
-	}
-	for _, p := range protected.Providers {
-		if strings.EqualFold(p, wanted) || strings.EqualFold(p, provider) {
-			return true
-		}
-	}
-	return false
+	return setupPoint{label: setupLabel("Work", "Quotas"), first: text}
 }
 
 func (r *runner) harnessNames(summary setupSummary) []string {

@@ -221,9 +221,7 @@ Open an issue on [github.com/niparis/agent-net](https://github.com/niparis/agent
 
 ## A quota provider needs attention
 
-If a provider rejects its login, or the Quotas tab says it needs you once, run `agent-net setup --quota` on the machine that reads that provider's quota. Setup shows which providers have a local credential source and which need attention. A found source can still be rejected by the provider. Check that you can sign in through that provider's own app or CLI if it remains rejected.
-
-On macOS, setup offers a Keychain prompt. If you agree, answer the dialog and choose Always Allow if you want future reads without another dialog. The check does not refresh credentials. The Subscriptions panel shows which quota-axi copy made the reading; the daemon keeps using its recorded copy until it stops working. Run setup again after correcting the login. The next quota reading can take up to five minutes.
+If a provider rejects its login, or the Quotas tab says it needs you once, sign in again through that provider's own app or CLI on the machine that reads the quota. agent-net does not run a sign-in check. The Subscriptions panel shows which quota-axi copy made the reading. The next quota reading can take up to five minutes.
 
 ## The CTO is offline or stopped
 
