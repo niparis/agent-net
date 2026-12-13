@@ -646,6 +646,7 @@ type Daemon struct {
 	// wmu guards the workers started by this daemon (workers.go).
 	wmu       sync.Mutex
 	workers   map[string]*worker
+	unadopted []int // worker processes not yet in workers, under wmu
 	launchers map[string]launcher
 	// The independent retention loop owns the cursor while its pass is active.
 	workerSessionCleanupRunning atomic.Bool
@@ -876,6 +877,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	d.planCTORestart()
 	d.clearUrgentMarkers()
 	d.mcp.start(ctx)
+	d.noteWorkerProcesses()
 	ln, err := listenLocal(d, d.cfg.SocketPath)
 	if err != nil {
 		d.cancel()

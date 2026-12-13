@@ -823,6 +823,13 @@ usual backoff. The machine shows offline when the gateway drops its connection;
 its sessions go offline after a grace period of at most 10 seconds, unless the
 machine reconnects first. A reconnect syncs the sessions again.
 
+**Restarts.** A stopping gateway closes every link with "going away". It waits
+at most half a second for the machines to answer. A daemon that gets this close
+dials again every 250 to 300 ms for 20 seconds, then goes back to its usual
+backoff. A starting daemon opens its socket before it takes its running workers
+back. `agent-net status` and the TUI's conversation view answer at once. Other
+calls wait until the workers are taken back.
+
 ## Files
 
 | What | Default path | Notes |

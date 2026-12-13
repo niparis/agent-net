@@ -95,11 +95,44 @@ func (c *checkpointer) pass(logf func(event string, kv ...any)) error {
 	return nil
 }
 
+// halt tells the goroutine to end.
+func (c *checkpointer) halt() { c.once.Do(func() { close(c.stop) }) }
+
 // close waits for a running checkpoint and ends the goroutine.
 func (c *checkpointer) close() {
-	c.once.Do(func() {
-		close(c.stop)
-		<-c.done
-		c.db.Close()
-	})
+	c.halt()
+	<-c.done
+	c.db.Close()
+}
+
+// ckptExitWait is how long closeForExit gives an idle checkpointer to end.
+const ckptExitWait = 100 * time.Millisecond
+
+// closeForExit closes the store of a process that is ending. It runs no
+// checkpoint and waits for none: a checkpoint fsyncs, which on a busy disk can
+// take seconds, and no machine has a gateway while the stop lasts. The log stays
+// on disk and the next open reads it. Use Close when the database file alone
+// must hold every row, as a backup does.
+//
+// SQLite checkpoints when the last connection to a file closes. The read pool
+// cannot write, so it closes last and the others find the file still open.
+func (s *Store) closeForExit() error {
+	ckptEnded := false
+	if s.ckpt != nil {
+		s.ckpt.halt()
+		select {
+		case <-s.ckpt.done:
+			ckptEnded = true
+		case <-time.After(ckptExitWait):
+			// Stuck in an fsync. The process ends under it.
+		}
+	}
+	err := s.db.w.Close()
+	if ckptEnded {
+		s.ckpt.db.Close()
+	}
+	if r := s.db.r.Swap(nil); r != nil {
+		r.Close()
+	}
+	return err
 }

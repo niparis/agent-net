@@ -397,6 +397,7 @@ func (g *Gateway) TLSConfig() *tls.Config {
 
 // Close drops every node connection and closes the database.
 func (g *Gateway) Close() error {
+	start := time.Now()
 	// The database and the connections are still open here, so a broadcast that
 	// is running finishes or stops on its cancelled context.
 	g.stopBackground()
@@ -424,15 +425,47 @@ func (g *Gateway) Close() error {
 		conns = append(conns, c)
 	}
 	g.mu.Unlock()
-	for _, c := range conns {
-		c.ws.Close(websocket.StatusGoingAway, "gateway closing")
-		c.cancel()
-	}
+	sayGoingAway(conns)
+	appsStart := time.Now()
 	closeAllAppSessions(g.store)
 	// Give the read loops a moment to leave before the database goes away.
 	time.Sleep(50 * time.Millisecond)
 	g.stopFreezeMonitor()
-	return g.store.Close()
+	storeStart := time.Now()
+	err := g.store.closeForExit()
+	// A slow stop keeps every machine off the network, so say where it went.
+	g.logLine("gateway.stopped", "ms", time.Since(start).Milliseconds(),
+		"apps_ms", storeStart.Sub(appsStart).Milliseconds(), "store_ms", time.Since(storeStart).Milliseconds())
+	return err
+}
+
+// closeHandshakeWait is how long a stop waits for the nodes to answer its
+// close frame. The frame is sent at once; a sleeping machine never answers.
+const closeHandshakeWait = 500 * time.Millisecond
+
+// sayGoingAway closes every node link at once, so the daemons know this is a
+// restart and dial again soon.
+func sayGoingAway(conns []*nodeConn) {
+	var wg sync.WaitGroup
+	for _, c := range conns {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.ws.Close(websocket.StatusGoingAway, "gateway closing")
+		}()
+	}
+	answered := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(answered)
+	}()
+	select {
+	case <-answered:
+	case <-time.After(closeHandshakeWait):
+	}
+	for _, c := range conns {
+		c.cancel()
+	}
 }
 
 func (g *Gateway) autoArchiveSessions() {

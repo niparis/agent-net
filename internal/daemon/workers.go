@@ -1947,7 +1947,32 @@ func (d *Daemon) endFacts(w *worker, reason string) (status, note string) {
 // adoptWorkers takes back the workers that were running when the daemon last
 // stopped. A worker whose process is still the same run (same process ID and
 // start time) is adopted. Any other is ended and reported as lost.
+// noteWorkerProcesses records the processes of the workers that still run.
+// Start calls it before the socket opens, so the owner gate (insideSession)
+// knows them while adoption goes on.
+func (d *Daemon) noteWorkerProcesses() {
+	rows, err := d.st.workers()
+	if err != nil {
+		d.Logf("workers: %v", err)
+		return
+	}
+	var pids []int
+	for _, r := range rows {
+		if tok, alive := procToken(r.PID); r.EndedReason == "" && alive && tok == r.StartToken {
+			pids = append(pids, r.PID)
+		}
+	}
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	d.unadopted = pids
+}
+
 func (d *Daemon) adoptWorkers() {
+	defer func() {
+		d.wmu.Lock()
+		defer d.wmu.Unlock()
+		d.unadopted = nil // they are in d.workers now
+	}()
 	rows, err := d.st.workers()
 	if err != nil {
 		d.Logf("workers: %v", err)

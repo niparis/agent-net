@@ -216,7 +216,12 @@ func RestartSelf(exe string, stop func(), logf func(string, ...any)) {
 }
 
 func restartSelf(exe string, stop func(), logf func(string, ...any), updatesDone <-chan struct{}, updateTimeout time.Duration) {
+	start := time.Now()
 	stopWithin(stop, logf, updatesDone, updateTimeout)
+	if logf != nil {
+		// The daemon has no socket from here to the new process's start.
+		logf("restart: the daemon stopped in %s", time.Since(start).Round(time.Millisecond))
+	}
 	if os.Getenv("AGENT_NET_NO_SERVICE") != "1" {
 		if os.Getenv("INVOCATION_ID") != "" {
 			if p, err := exec.LookPath("systemctl"); err == nil {
