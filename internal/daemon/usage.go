@@ -112,6 +112,18 @@ func (d *Daemon) usageLoop(ctx context.Context) {
 	}
 }
 
+// reportRoom tells the gateway at once that this machine freed room. The
+// gateway holds the next start back on the last report, so waiting for the
+// periodic one would queue a start the machine can take.
+func (d *Daemon) reportRoom() {
+	d.mu.Lock()
+	l := d.lk
+	d.mu.Unlock()
+	if l != nil {
+		d.reportUsage(context.Background(), l)
+	}
+}
+
 // reportUsage sends this machine's figures, and at least its worker room
 // before the first sample.
 func (d *Daemon) reportUsage(ctx context.Context, l *link) {

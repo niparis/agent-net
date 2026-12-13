@@ -765,6 +765,8 @@ func (d *Daemon) startWorker(ctx context.Context, l protocol.WorkerLaunch) (out 
 	out, err = d.runWorkerStart(ctx, l, set, snap)
 	if err != nil {
 		d.clearStartReservation()
+		// Before the answer, so the caller's next start finds the room.
+		d.reportRoom()
 		if d.stopping() {
 			err = errors.New(stopInterruptedStartNote)
 		}
@@ -863,6 +865,7 @@ func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch, se
 			}
 			if err != nil {
 				d.clearStartReservation()
+				d.reportRoom()
 				d.notStarted(d.ctoCtx, l, err.Error())
 				return
 			}
@@ -1294,6 +1297,8 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 			d.Logf("worker.stopped worker=%s session=%s project=%s harness=%s reason=%s ran=%s", id, sid, project, harness, reason,
 				time.Since(started).Round(time.Second))
 		}
+		// Before worker.stopped, so the waiting starts it wakes see the room.
+		d.reportRoom()
 		d.reportWorkerEnds(context.Background())
 	})
 }
@@ -1389,6 +1394,13 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 	// so every later resume on this machine timed out at the gateway too.
 	ctx, cancel := context.WithTimeout(ctx, d.resumeWait())
 	defer cancel()
+	// Deferred before the lock, so the report goes out after it is free.
+	freed := false
+	defer func() {
+		if freed {
+			d.reportRoom()
+		}
+	}()
 	// Waiting for the lock counts against the same wait. A resume that queued
 	// behind another one without a bound ran past the gateway's launch wait.
 	for !d.resumeMu.TryLock() {
@@ -1470,6 +1482,10 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 	defer d.releaseWorkerBase(row.Base)
 
 	if _, err := d.runWorkerResume(ctx, row, set); err != nil {
+		if canWait {
+			d.clearStartReservation()
+			freed = true
+		}
 		return nil, err
 	}
 	return &protocol.WorkerResumeResult{}, nil

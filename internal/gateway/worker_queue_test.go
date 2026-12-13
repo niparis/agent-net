@@ -318,6 +318,7 @@ func TestGatewayQueueDropsAnUnreadableRowAndGoesOn(t *testing.T) {
 	f := newGatewayQueueFixture(t)
 	bad := queueStart(t, f, queueRequest(f))
 	queueStart(t, f, queueRequest(f))
+	f.g.bgWG.Wait() // a drain woken by the enqueues may still hold the row it read
 	if _, err := f.s.db.Exec(`UPDATE gateway_worker_queue SET request='{' WHERE id=?`, bad.QueueID); err != nil {
 		t.Fatal(err)
 	}

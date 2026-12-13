@@ -171,6 +171,30 @@ func TestFailedStartDoesNotHoldTheGap(t *testing.T) {
 	}
 }
 
+// A restart that failed does not hold the gap either.
+func TestFailedRestartDoesNotHoldTheGap(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	set := queueSet
+	set.StartGap = 5 * time.Second
+	w := startWorkerNode(t, g, set, withLoad(&fakeLoad{l: roomyLoad()}))
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	req := protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "FAKE:handback first", Isolation: protocol.IsolationNone}
+	first := w.mustStart(t, req)
+	eventually(t, "the first worker ended", func() bool { return w.d.workerCount() == 0 })
+
+	t.Setenv("FAKE_OC_EXIT", "1")
+	_, _ = w.cli.call("owner_send", protocol.OwnerSendRequest{To: first.SessionID, Body: "fix round"})
+	eventually(t, "the restart failed", func() bool { return len(w.logs.lines("worker.resume_failed")) > 0 })
+	eventually(t, "the failed restart left", func() bool { return w.d.workerCount() == 0 })
+	os.Unsetenv("FAKE_OC_EXIT")
+
+	req.Task = "x"
+	if res := w.mustStart(t, req); res.Status != "started" || res.QueueID != "" {
+		t.Fatalf("the next start was held by the failed restart: %+v", res)
+	}
+}
+
 // A worker that ended within the first 30 seconds does not hold the gap.
 func TestShortWorkerDoesNotHoldTheGap(t *testing.T) {
 	t.Parallel()

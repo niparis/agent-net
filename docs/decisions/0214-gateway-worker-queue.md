@@ -20,7 +20,8 @@ has no queue. When it cannot take a launch, a continue or a restart, it answers
 
 - A start waits when no machine that can run it has a fresh load report with
   room. Every daemon reports as soon as it connects, then every 10 seconds, with
-  or without a sampler.
+  or without a sampler. It also reports at once when a failed start or an ended
+  worker frees room.
 - `agent_worker_start` answers `queued #N` with a `q_...` ID and no machine. A
   waiting start goes through placement and the model picker again when it may
   run. A continue and a restart stay on the machine that holds the worker.

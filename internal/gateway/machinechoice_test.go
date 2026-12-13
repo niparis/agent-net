@@ -156,7 +156,7 @@ func TestMostHeadroomWithoutAHarnessKeepsEveryLauncher(t *testing.T) {
 
 	// A launcher with no harness at all cannot run the work.
 	nodes["n_a"].Harnesses = nil
-	if keep, _, missing := g.mostHeadroom(cands, byID, ""); keep != nil || missing {
-		t.Errorf("one capable launcher is not a choice: %+v missing %v", keep, missing)
+	if keep, _, missing := g.mostHeadroom(cands, byID, ""); missing || len(keep) != 1 || keep[0].Hostname != "beta" {
+		t.Errorf("the one capable launcher was not picked: %+v missing %v", keep, missing)
 	}
 }
