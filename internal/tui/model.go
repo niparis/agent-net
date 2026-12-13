@@ -58,18 +58,11 @@ type Model struct {
 	delivery              deliveryState
 	deliverySrc           deliverySource
 	// The chief of staff (decision 0114, part 2): its status.
-	chief                               protocol.ChiefStatus
-	chiefLoaded                         bool
-	cto                                 *ctoState
-	ctoGeneration                       int
-	onboarding                          protocol.Onboarding
-	onboardingLoaded, onboardingPending bool
-	onboardingRevision                  int
-	onboardingQueue                     []onboardingWriteRequest
-	onboardingCTOLast                   string
-	onboardingCTOLoaded                 bool
-	onboardingSawNoAgents               bool
-	src                                 Source
+	chief         protocol.ChiefStatus
+	chiefLoaded   bool
+	cto           *ctoState
+	ctoGeneration int
+	src           Source
 	// loc and now are replaced in tests.
 	loc  *time.Location
 	now  func() time.Time
@@ -327,16 +320,12 @@ type fetchedMsg struct {
 	hiddenErr  error
 	// picker is read only when the Quality subtab opens or on R. It changes
 	// on writes, not on every refresh.
-	pickerAsked        bool
-	picker             protocol.PickerAnalysis
-	pickerErr          error
-	weeklyAsked        bool
-	weekly             []protocol.ScoresWeeklyRow
-	weeklyErr          error
-	onboarding         protocol.Onboarding
-	onboardingErr      error
-	onboardingAsked    bool
-	onboardingRevision int
+	pickerAsked bool
+	picker      protocol.PickerAnalysis
+	pickerErr   error
+	weeklyAsked bool
+	weekly      []protocol.ScoresWeeklyRow
+	weeklyErr   error
 	// friction is asked for only on the Work tab, at most once a minute.
 	frictionAsked bool
 	friction      protocol.FrictionFindResult
@@ -478,7 +467,6 @@ func (m Model) fetchCmd() tea.Cmd {
 		}
 	}
 	wants := func(topic string) bool { return full || topics[topic] }
-	onboardingRevision, onboardingPending := m.onboardingRevision, m.onboardingPending
 	askUsage := (full || topics[protocol.TopicUsage]) && m.usageDue()
 	ctoOnScreen := m.focus == focusCTO
 	chiefAt := m.chiefAt
@@ -576,16 +564,6 @@ func (m Model) fetchCmd() tea.Cmd {
 			})
 		}
 
-		if caller, ok := src.(localCaller); ok && !onboardingPending && wants(protocol.TopicWorkers) {
-			res.onboardingAsked, res.onboardingRevision = true, onboardingRevision
-			group(func(ctx context.Context) {
-				var raw json.RawMessage
-				raw, res.onboardingErr = caller.Call(ctx, "onboarding_get", nil)
-				if res.onboardingErr == nil {
-					res.onboardingErr = json.Unmarshal(raw, &res.onboarding)
-				}
-			})
-		}
 		if askUsage {
 			res.askedUsage = true
 			group(func(ctx context.Context) {
@@ -784,11 +762,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		oldID, loaded := m.cto.lastGraphID, m.cto.historyLoaded
-		last := m.onboardingLastUserMessage(msg.events)
-		ctoDone := msg.err == nil && m.onboardingCTOLoaded && last != "" && last != m.onboardingCTOLast
-		if msg.err == nil {
-			m.onboardingCTOLast, m.onboardingCTOLoaded = last, true
-		}
 		m.applyCTOPoll(msg)
 		if msg.err == nil {
 			m.cto.historyLoaded = true
@@ -799,9 +772,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.mp.loading = true
 				return m, m.mapCmd()
 			}
-		}
-		if ctoDone {
-			return m.onboardingComplete("cto")
 		}
 		return m, nil
 	case ctoOlderMsg:
@@ -919,32 +889,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
-	case onboardingMsg:
-		if msg.revision != m.onboardingRevision {
-			return m, nil
-		}
-		if msg.write {
-			m.onboardingPending = false
-		}
-		if msg.err != nil {
-			if msg.write {
-				m.failErr(msg.err, "Could not save tips: "+explain(msg.err))
-			}
-		} else {
-			m.onboarding, m.onboardingLoaded = msg.value, true
-		}
-		if msg.write && len(m.onboardingQueue) > 0 {
-			request := m.onboardingQueue[0]
-			m.onboardingQueue = m.onboardingQueue[1:]
-			return m.onboardingWrite(request.method, request.params)
-		}
-		return m, nil
-
 	case fetchedMsg:
-		if msg.onboardingAsked && msg.onboardingErr == nil && msg.onboardingRevision == m.onboardingRevision && !m.onboardingPending {
-			m.onboarding, m.onboardingLoaded = msg.onboarding, true
-		}
-		before := m.onboardingStep().id
 		if msg.chiefOK {
 			m.chief, m.chiefLoaded = msg.chief, true
 		}
@@ -1031,9 +976,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.convAsked {
 			m.applyConversationPage(conversationPageMsg{page: msg.convPage, err: msg.convErr, first: true})
 		}
-		if msg.err == nil && msg.snap.Connected {
-			return m.onboardingAfterFetch(before, msg.events)
-		}
 		return m, nil
 	case conversationPageMsg:
 		m.applyConversationPage(msg)
@@ -1070,13 +1012,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onEnter(msg)
 
 	case enterDoneMsg:
-		next, cmd := m.onEnterDone(msg)
-		if msg.err == nil && msg.name != "CTO" {
-			var save tea.Cmd
-			next, save = next.onboardingComplete("see")
-			return next, tea.Batch(cmd, save)
-		}
-		return next, cmd
+		return m.onEnterDone(msg)
 
 	case resumeMsg:
 		return m.onResume(msg)
@@ -1093,13 +1029,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case leadSavedMsg:
 		return m.onLeadSaved(msg)
 	case actionMsg:
-		next, cmd := m.onAction(msg)
-		if msg.err == nil && msg.onboarding != "" {
-			var save tea.Cmd
-			next, save = next.onboardingComplete(msg.onboarding)
-			return next, tea.Batch(cmd, save)
-		}
-		return next, cmd
+		return m.onAction(msg)
 	case standingMsg:
 		return m.onStanding(msg)
 	case settingValuesMsg:
@@ -1169,13 +1099,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.frozenOrder[a.SessionID] = i
 		}
 		m.orderFrozenUntil = m.now().Add(3 * time.Second)
-		next, cmd := m.key(msg)
-		if changed, ok := next.(Model); ok && changed.tab == messagesTab && m.tab != messagesTab && changed.onboardingHasPeerThread() {
-			var save tea.Cmd
-			changed, save = changed.onboardingComplete("talk")
-			next, cmd = changed, tea.Batch(cmd, save)
-		}
-		return next, cmd
+		return m.key(msg)
 	}
 	return m, nil
 }

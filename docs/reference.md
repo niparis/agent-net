@@ -679,8 +679,7 @@ The box is read-only: it shows the latest CTO output lines and the hint
 `session_enter` on the CTO session in herdr. When herdr is unavailable, ctrl+]
 returns from the terminal fallback. `n` asks before
 starting a new conversation, `u` undoes the latest graph change, `m` opens the
-harness and model form, and ctrl+] returns focus to Sessions. Esc skips the
-current onboarding tip. The chat
+harness and model form, and ctrl+] returns focus to Sessions. The chat
 polls once per second and shows recorded CTO tool calls, including reads and
 failures, plus graph diffs; a graph change refreshes the Graph.
 
@@ -795,9 +794,7 @@ until unhidden. The owner-only methods are `hidden_get` and `hidden_set`.
 The gateway also stores onboarding progress in `gateway_state`. The owner-only
 operator methods `onboarding_get`, `onboarding_set`, and `onboarding_restart`
 read, update, and reset it across machines. The CTO proposes a reset with
-`settings_change` area `onboarding`. The TUI shows one tip in the CTO box. `c` focuses
-the box and Esc skips the current tip. In help, `T` turns tips off or on
-and `R` restarts them from the first step. Progress is shared across machines.
+`settings_change` area `onboarding`. Progress is shared across machines.
 
 Ports, files, environment variables, flags, and what setup changes on a machine. Paths are for the default user setup. `~` is your home directory.
 
@@ -2163,7 +2160,7 @@ search contains text, the first Esc clears it and the second leaves the field.
 | Help | Esc closes. `?` switches between this screen and all screens. Enter, Backspace, `N`, `T` and `R` do not act there. `G` goes to the last help line. Help is built from the binding table: the screen you are on first, then Global keys; `?` again shows Global keys, the current tab, the other tabs in tab order, then In overlays. |
 | Confirmations | Enter or `y` says yes; Esc or `n` says no. Every question footer shows all four keys. |
 
-`agent-net tui` has five tabs: `1` Sessions, `2` Graph, `3` Quotas, `4` Messages and `5` Settings. On each tab, `c` opens the CTO session, `C` focuses the CTO box and ctrl+] returns to Sessions. The box is read-only and shows the latest CTO output plus `c: open the <title>` (or `enter: open the <title> · ctrl+]: back` while focused), where `<title>` is the owner's CTO title; replies use Markdown, and pgup/pgdn or ctrl+u/ctrl+d scroll the conversation. Enter opens the full CTO harness UI in the TUI's terminal or herdr pane (ctrl+] returns), `n` starts a new conversation after confirmation, `u` undoes the last graph change, `m` edits the title, harness and model, and Esc skips a tip. Messages shows one row per conversation between two parties, with Agents, Workers and System sub-tabs switched by Tab or Shift+Tab. The tab loads every stored thread as a light row, in the background, so the whole history is there at once; a thread's messages load only when it is opened. The footer counts the threads on the list. Use up/down or the mouse wheel to select a thread, left/right to select a message, ctrl+u/ctrl+d or the wheel over the right pane to scroll it (it keeps its place when new messages arrive), End to go to the thread's latest message, Enter for its full body, `f` on a worker conversation to report a defect found later, `p` to filter by project, `/` to search, and `o` to name the thread's PR, change or ask links.
+`agent-net tui` has five tabs: `1` Sessions, `2` Graph, `3` Quotas, `4` Messages and `5` Settings. On each tab, `c` opens the CTO session, `C` focuses the CTO box and ctrl+] returns to Sessions. The box is read-only and shows the latest CTO output plus `c: open the <title>` (or `enter: open the <title> · ctrl+]: back` while focused), where `<title>` is the owner's CTO title; replies use Markdown, and pgup/pgdn or ctrl+u/ctrl+d scroll the conversation. Enter opens the full CTO harness UI in the TUI's terminal or herdr pane (ctrl+] returns), `n` starts a new conversation after confirmation, `u` undoes the last graph change, `m` edits the title, harness and model. Messages shows one row per conversation between two parties, with Agents, Workers and System sub-tabs switched by Tab or Shift+Tab. The tab loads every stored thread as a light row, in the background, so the whole history is there at once; a thread's messages load only when it is opened. The footer counts the threads on the list. Use up/down or the mouse wheel to select a thread, left/right to select a message, ctrl+u/ctrl+d or the wheel over the right pane to scroll it (it keeps its place when new messages arrive), End to go to the thread's latest message, Enter for its full body, `f` on a worker conversation to report a defect found later, `p` to filter by project, `/` to search, and `o` to name the thread's PR, change or ask links.
 
 The Graph tab is a list. It is drawn as plain terminal text from node data the gateway already sends: the org tree, repo leads and dormant state. It needs no image support in the terminal and reads nothing new from the gateway. Its state is the row selection, the dormant filter and the find text.
 
@@ -2211,7 +2208,7 @@ The screen refreshes once a second. CPU, memory and counts are asked every 5 sec
 | `h`, `v` | In Sessions, `h` hides or unhides the selected session; `v` toggles active (the default) and all, which adds the offline sessions. `H` shows the sessions hidden with `h`. The Graph card keeps `h` to hide or unhide the selected project node and `H` to include hidden nodes. |
 | `v` | Cycle the Sessions view: active only (hide sessions idle and unreported for more than an hour), all, all with offline, all with offline and hidden. The Sessions column header names the current view. On the Graph agent card, `a` toggles the node's autonomy between `off` and `wake`, and `L` cycles the standing loop: off, 1h, 4h, 12h, 24h. |
 | `1` to `5` | Open Sessions, Graph, Quotas, Messages or Settings. `M` and `G` do not open Graph. |
-| `c`, `C` | `c` selects the CTO's Sessions row and opens it; `C` focuses the CTO box. Ctrl+] returns to Sessions and Esc skips a tip. |
+| `c`, `C` | `c` selects the CTO's Sessions row and opens it; `C` focuses the CTO box. Ctrl+] returns to Sessions. |
 | `d` | Toggle selected session details in place of the session list. |
 | `?` | Show the keys of this screen; press again for all screens. |
 | esc | Leave the help or a message body, or clear the filter. When a filter holds text, the first Esc clears it and the second leaves the field. Esc never quits. |

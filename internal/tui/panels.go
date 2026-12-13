@@ -33,7 +33,6 @@ const (
 	panelIntegrationsAll = "Integrations (all machines)"
 	panelTimeZone        = "Time zone"
 	panelNotifications   = "Notifications"
-	panelTips            = "Tips"
 	panelStanding        = "Standing orders and notes"
 	panelWorkingRules    = "Working rules and guidance"
 	panelNeedsYou        = "Needs you"
@@ -84,7 +83,6 @@ var panelTable = []panelSpec{
 	{tab: settingsTab, title: panelMachines},
 	{tab: settingsTab, title: panelTimeZone},
 	{tab: settingsTab, title: panelNotifications},
-	{tab: settingsTab, title: panelTips},
 	{tab: settingsTab, title: panelStanding},
 	{tab: settingsTab, title: panelWorkingRules},
 }

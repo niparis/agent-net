@@ -33,16 +33,6 @@ func TestGraphFindSelectsMatch(t *testing.T) {
 		t.Fatal("graph search did not select match")
 	}
 }
-func TestOnboardingNetworkUsesGraph(t *testing.T) {
-	m, _ := onboardingModel()
-	for _, step := range []string{"see", "see-machine", "talk", "cto"} {
-		m.onboarding.Steps[step] = "done"
-	}
-	if step := m.onboardingStep(); step.id != "map" || !strings.Contains(step.label, "Graph") {
-		t.Fatalf("network step: %+v", step)
-	}
-}
-
 func TestGraphCardHasNoSeparateNavigationAndOpensSessions(t *testing.T) {
 	m := graphModel(120, 34)
 	m = keys(m, "enter")

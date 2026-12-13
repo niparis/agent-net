@@ -88,8 +88,6 @@ var globalSameKeys = []string{
 }
 
 const (
-	actTips          actionID = "tips"
-	actRestartTips   actionID = "restart tips"
 	actNotifications actionID = "notifications"
 	actQuit          actionID = "quit"
 	actClose         actionID = "close"
@@ -119,7 +117,7 @@ var keyBindings = []keyBinding{
 	bind(contextGlobal, "4", "messages tab", "Messages", -1),
 	bind(contextGlobal, "5", "settings tab", "Settings", -1),
 	withHelp(bind(contextGlobal, tabs.CTOKey, "open CTO", "open CTO", -1), "open the CTO session"),
-	withHelp(bind(contextGlobal, "C", "focus CTO", "focus CTO box", -1), "focus the CTO box for its own keys: enter opens the full CTO, ctrl+] returns, esc skips a tip"),
+	withHelp(bind(contextGlobal, "C", "focus CTO", "focus CTO box", -1), "focus the CTO box for its own keys: enter opens the full CTO, ctrl+] returns"),
 	withHelp(bind(contextGlobal, "ctrl+p", "find session", "find session", -1), "find a session by name, project, folder, machine or task"),
 	bind(contextGlobal, "ctrl+c", actQuit, "quit", -1),
 	withHelp(bind(contextSessions, "q", actQuit, "quit", 0), "quit"),
@@ -197,8 +195,8 @@ var keyBindings = []keyBinding{
 	withHelp(bind(contextSettings, "down|j", actDown, "row", 1), "move between settings rows"),
 	withHelp(bind(contextSettings, "tab|]", "next section", "section", 1), "jump to the next section"),
 	withHelp(bind(contextSettings, "shift+tab|[", "previous section", "section", 1), "jump to the previous section"),
-	withLocal(withHelp(bind(contextSettings, "enter", "open", "open", 1), "open the selected setting: integrations, name this machine, or restart tips")),
-	withHelp(bind(contextSettings, "space", "toggle", "toggle", 1), "toggle internet access, desktop notifications or tips"),
+	withLocal(withHelp(bind(contextSettings, "enter", "open", "open", 1), "open the selected setting: integrations or name this machine")),
+	withHelp(bind(contextSettings, "space", "toggle", "toggle", 1), "toggle internet access or desktop notifications"),
 	withHelp(bind(contextSettings, "p", "public", "internet", 1), "switch internet access in Connected apps"),
 	withHelp(bind(contextSettings, "u", "url", "URL", 1), "set the tunnel URL, or undo the selected setting revision"),
 	withHelp(bind(contextSettings, "a", "add", "add", 1), "add a connected app"),
@@ -263,7 +261,6 @@ var keyBindings = []keyBinding{
 	bind(contextCard, "R", "refresh", "refresh", -1),
 	withHelp(bind(contextCTO, "ctrl+]|tab", "back", "back", 1), "back to Sessions"),
 	bind(contextCTO, "?", "help", "help", 1),
-	bind(contextCTO, "esc", "skip tip", "skip tip", -1),
 	withHelp(bind(contextCTO, "enter", "open CTO", "open", 1), "opens the full CTO"),
 	bind(contextCTO, "pgup|ctrl+u", actPageUp, "scroll", -1),
 	bind(contextCTO, "pgdown|ctrl+d", actPageDown, "scroll", -1),

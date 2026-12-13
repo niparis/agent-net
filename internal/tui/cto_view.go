@@ -159,17 +159,36 @@ func (m Model) ctoView(w, h int) []string {
 		out = append(out, clip(v, w))
 	}
 	if h > 1 {
-		out = append(out, m.onboardingLine(w))
+		out = append(out, m.ctoHint(w))
 	}
 	box := panelWithBorder(title, out, w+4, roleCTO, borderColor)
 	if h == 1 {
 		// With a single interior row, put the hint in the bottom border so
 		// the newest CTO line remains visible.
-		hint := m.onboardingLine(w)
+		hint := m.ctoHint(w)
 		border := lipgloss.NewStyle().Foreground(borderColor)
 		box[len(box)-1] = border.Render("╰─") + hint + border.Render(strings.Repeat("─", max(w+1-lipgloss.Width(hint), 0))+"╯")
 	}
 	return box
+}
+
+// ctoHint is the one line under the CTO messages: the key that opens the CTO,
+// or the keys for leaving it and driving it while it has focus.
+func (m Model) ctoHint(w int) string {
+	line := "c: open the " + m.ctoTitle()
+	if m.focus == focusCTO {
+		line = "enter: open the " + m.ctoTitle() + " · ctrl+]: back"
+		now := time.Now()
+		if m.now != nil {
+			now = m.now()
+		}
+		if m.cto != nil && m.cto.windowUntil.After(now) {
+			line += " · w: stop driving"
+		} else {
+			line += " · w: drive 30m"
+		}
+	}
+	return sDim.Render(clip(line, w))
 }
 
 // ctoClipped marks a line that continues below even when the whole wrapped

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,9 +15,8 @@ import (
 // say what each tab asks for.
 type fetchCountSource struct {
 	*fakeSource
-	mu         sync.Mutex // a refresh asks its reads together
-	calls      map[string]int
-	onboarding protocol.Onboarding
+	mu    sync.Mutex // a refresh asks its reads together
+	calls map[string]int
 }
 
 func (f *fetchCountSource) Call(_ context.Context, method string, _ any) (json.RawMessage, error) {
@@ -24,11 +24,6 @@ func (f *fetchCountSource) Call(_ context.Context, method string, _ any) (json.R
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch method {
-	case "onboarding_get":
-		if f.onboarding.Steps == nil {
-			f.onboarding.Steps = map[string]string{}
-		}
-		return json.Marshal(f.onboarding)
 	case protocol.OpFrictionFind:
 		return json.Marshal(protocol.FrictionFindResult{})
 	}
@@ -129,8 +124,8 @@ func TestFetchChiefStatusOnlyWhereNeeded(t *testing.T) {
 			if got := src.count("proposal_list"); got != 0 {
 				t.Errorf("%d proposal_list calls per minute, want none", got)
 			}
-			t.Logf("%s per minute: Snapshot=%d worker_log=%d Events=%d hidden_get=%d onboarding_get=%d usage=%d counts=%d chief_get=%d tools_differences=%d",
-				tc.name, src.count("Snapshot"), src.count("worker_log"), src.count("Events"), src.count("hidden_get"), src.count("onboarding_get"),
+			t.Logf("%s per minute: Snapshot=%d worker_log=%d Events=%d hidden_get=%d usage=%d counts=%d chief_get=%d tools_differences=%d",
+				tc.name, src.count("Snapshot"), src.count("worker_log"), src.count("Events"), src.count("hidden_get"),
 				src.count("usage"), src.count("counts"), src.count(protocol.OpChiefGet), src.count("tools_differences"))
 		})
 	}
@@ -226,5 +221,23 @@ func TestFrictionReadOnlyOnTheWorkTab(t *testing.T) {
 	m = refresh(m, src)
 	if got := src.count(protocol.OpFrictionFind); got != 2 {
 		t.Fatalf("the read did not refresh after a minute: %d", got)
+	}
+}
+
+// The CTO box has one hint, the open key. No refresh reads tips, even on an
+// empty network, where the old tips banner asked the gateway every second.
+func TestFetchReadsNoTipsAndFooterOpensCTO(t *testing.T) {
+	src := &fetchCountSource{fakeSource: &fakeSource{snap: Snapshot{Connected: true, NodeID: "n_mac"}, usage: fakeUsage(), counts: fakeCounts()}}
+	m := New(src)
+	clock := t0
+	m.loc, m.now = time.UTC, func() time.Time { return clock }
+	m.width, m.height = 120, 34
+	m.tab = sessionsTab
+	m = refreshTimes(m, 3)
+	if got := src.count("onboarding_get"); got != 0 {
+		t.Errorf("%d onboarding_get calls over three refreshes, want none", got)
+	}
+	if !strings.Contains(m.testView(), "c: open the CTO") {
+		t.Errorf("CTO footer does not show the open hint:\n%s", m.testView())
 	}
 }

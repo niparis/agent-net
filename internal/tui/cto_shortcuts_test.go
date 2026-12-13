@@ -52,19 +52,6 @@ func TestCTOBackHintsAndKeys(t *testing.T) {
 	}
 }
 
-func TestCTOOnboardingTipCanStillBeSkipped(t *testing.T) {
-	m, src := onboardingModel()
-	m.focus = focusCTO
-	if hint := ansi.Strip(m.onboardingLine(120)); !strings.Contains(hint, "esc skip") {
-		t.Errorf("tip does not show the skip key: %s", hint)
-	}
-	next, cmd := m.key(tea.KeyPressMsg{Code: tea.KeyEsc})
-	m = onboardingRun(next.(Model), cmd)
-	if src.progress.Steps["see"] != "skipped" || m.focus != focusCTO {
-		t.Fatalf("skip key did not skip the tip while retaining focus: %+v", src.progress.Steps)
-	}
-}
-
 func TestCTOShortcutFromEveryTab(t *testing.T) {
 	for _, tab := range []string{"1", "2", "3", "4", "5"} {
 		for _, key := range []string{"C"} {

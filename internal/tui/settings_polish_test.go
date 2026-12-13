@@ -68,7 +68,7 @@ func TestSettingsColumnsAndSectionSpacing(t *testing.T) {
 	if !strings.Contains(view, "helper") || !strings.Contains(view, "bot") || !strings.Contains(view, "Cursor") {
 		t.Errorf("app columns: %s", view)
 	}
-	for _, name := range []string{"Integrations", "Machines", "Notifications", "Tips"} {
+	for _, name := range []string{"Integrations", "Machines", "Notifications"} {
 		if !strings.Contains(view, "\n\n"+name+"\n") {
 			t.Errorf("missing space before %s", name)
 		}
@@ -80,7 +80,7 @@ func TestSettingsColumnsAndSectionSpacing(t *testing.T) {
 	old := testColorProfile
 	setTestColorProfile(termenv.TrueColor)
 	colored := strings.Join(m.settingsView(120, 80), "\n")
-	for _, name := range []string{"Connected apps", "Integrations", "Machines", "Notifications", "Tips"} {
+	for _, name := range []string{"Connected apps", "Integrations", "Machines", "Notifications"} {
 		if !strings.Contains(colored, sBold.Render(name)) {
 			t.Errorf("section title %q is not bold", name)
 		}
@@ -88,8 +88,8 @@ func TestSettingsColumnsAndSectionSpacing(t *testing.T) {
 	setTestColorProfile(old)
 	m.height = 24
 	m.width = 80
-	m = selectSettingsKind(m, "restart")
-	if !strings.Contains(ansi.Strip(m.testView()), "▸ Restart tips") {
+	m = selectSettingsKind(m, "setting-repo")
+	if !strings.Contains(ansi.Strip(m.testView()), "▸ Show settings for:") {
 		t.Fatal("selected row scrolled out of view")
 	}
 }
