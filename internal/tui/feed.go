@@ -39,6 +39,7 @@ var stateRank = map[string]int{
 	protocol.StateAcknowledged:  3,
 	protocol.StateFailed:        4,
 	protocol.StateExpired:       4,
+	protocol.StateWithdrawn:     5,
 }
 
 // feedItem is one line of the message feed. A message is one item whose state

@@ -346,7 +346,12 @@ func (m Model) conversationChat(c messageConversation, w int) []string {
 				continue
 			}
 			seen[msg.ID] = true
-			msgs = append(msgs, threadMsg{id: msg.ID, parent: msg.ParentID, from: msg.From, workerSession: c.workerSession,
+			state := msg.State
+			// The page is fetched once, so only the feed sees a later withdrawal.
+			if it := m.feed.byMsg[msg.ID]; it != nil && it.State == protocol.StateWithdrawn {
+				state = it.State
+			}
+			msgs = append(msgs, threadMsg{id: msg.ID, parent: msg.ParentID, from: msg.From, state: state, workerSession: c.workerSession,
 				fromCTO: msg.FromCTO, ownerInstruction: msg.OwnerInstruction, at: msg.CreatedAt, body: msg.Body,
 				selected: msg.ID == selectedID})
 		}
@@ -362,7 +367,7 @@ func (m Model) conversationChat(c messageConversation, w int) []string {
 			if body == "" {
 				body = m.missingMessageBody(it)
 			}
-			msgs = append(msgs, threadMsg{id: it.MsgID, parent: it.Parent, from: it.From, workerSession: c.workerSession,
+			msgs = append(msgs, threadMsg{id: it.MsgID, parent: it.Parent, from: it.From, state: it.State, workerSession: c.workerSession,
 				fromCTO: it.FromCTO, ownerInstruction: it.OwnerInstruction, at: it.At, body: body,
 				bodyMissing: it.Body == "", selected: i == m.feedCur})
 		}

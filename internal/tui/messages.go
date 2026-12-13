@@ -401,6 +401,9 @@ func stateMark(state string) string {
 		return lipgloss.NewStyle().Foreground(roleWarning).Render("~ ")
 	case state == "answered":
 		return lipgloss.NewStyle().Foreground(roleGood).Render("✓ ")
+	case state == "withdrawn":
+		// A word, because the legend has no room for one more mark.
+		return sDim.Render("withdrawn ")
 	case strings.HasPrefix(state, "gw "):
 		return lipgloss.NewStyle().Foreground(roleWarning).Render("gw ")
 	case state == "held":

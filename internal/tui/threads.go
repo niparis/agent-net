@@ -483,6 +483,8 @@ func (m Model) threadState(c messageConversation) string {
 		typ, state = it.Type, it.State
 	}
 	switch {
+	case state == protocol.StateWithdrawn:
+		return "withdrawn"
 	case state == protocol.StateHeldBySession:
 		return "held"
 	case state == protocol.StateFailed:
