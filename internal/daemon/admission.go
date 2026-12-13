@@ -12,9 +12,10 @@ import (
 )
 
 // Admission by machine load (decision 0018). A new worker starts only when
-// the machine has room for it. The room comes from the CPU in use and the
-// memory available, both from the sampler the TUI already uses; the cost of a
-// worker is learned from the workers that ended before it.
+// the machine has room for it. The room comes from the CPU in use, the
+// 1-minute load average and the memory available, all from the sampler the TUI
+// already uses; the cost of a worker is learned from the workers that ended
+// before it.
 
 // MachineLoad is what admission needs to know about the machine. Known is
 // false when the daemon cannot measure (no sampler): then only the hard cap
@@ -25,8 +26,14 @@ type MachineLoad struct {
 	// CPU1 is the whole-machine CPU busy percent (0-100) over the last minute:
 	// the CPU in use now, averaged over 12 samples so one blip does not decide.
 	// Admission holds it to cpu_target. CPU5 is the same over 5 minutes; the
-	// test-run core budget reads it. Neither is the load average.
+	// test-run core budget reads it.
 	CPU1, CPU5 float64
+	// Load1 is the kernel's 1-minute load average: the processes that run or
+	// wait for a core. It sees work that the CPU percent misses (a build's short
+	// processes on a Mac), so admission holds it to cpu_target of the cores too.
+	// The 5-minute load average is not read: it stays high for 10 to 15 minutes
+	// after a spike. Zero when the platform gives none.
+	Load1 float64
 	// Avail5 is the memory available for a new process, averaged over 5
 	// minutes, in bytes. Total is the machine's RAM.
 	Avail5 float64
@@ -52,6 +59,10 @@ const workerGapHoldMinAge = 30 * time.Second
 // together when there is room, instead of waiting for the averages to catch up.
 const pendingLoadWindow = 5 * time.Minute
 
+// pendingWindowMinutes is pendingLoadWindow in whole minutes, for the reasons
+// the owner reads.
+const pendingWindowMinutes = int(pendingLoadWindow / time.Minute)
+
 // loadFromSampler reads the averages of a sampler. The sampler reports memory
 // in use: on Linux that is MemTotal minus MemAvailable. On macOS it is app +
 // wired + compressed memory (the way Activity Monitor counts it), so the file
@@ -65,7 +76,7 @@ func loadFromSampler(s *usage.Sampler) MachineLoad {
 		return MachineLoad{Known: true}
 	}
 	a1 := s.Averages(time.Minute)
-	l := MachineLoad{Known: true, Cores: a5.Cores, CPU5: a5.CPU, CPU1: a1.CPU, Total: a5.MemTotal, Samples: a5.Samples}
+	l := MachineLoad{Known: true, Cores: a5.Cores, CPU5: a5.CPU, CPU1: a1.CPU, Load1: a5.Load1, Total: a5.MemTotal, Samples: a5.Samples}
 	if a1.Samples == 0 {
 		l.CPU1 = a5.CPU
 	}
@@ -132,19 +143,28 @@ func admitWithHot(set WorkerSettings, load MachineLoad, cost WorkerCost, pending
 		pendingCores += c.Cores
 	}
 	// The CPU in use is the 1-minute average plus the expected CPU of the
-	// workers that just started. The load average is not read: the processes
-	// waiting for a core stay in it for minutes after the CPU has gone idle.
+	// workers that just started. The load is the kernel's 1-minute load average
+	// plus the expected cores of the same workers. The 5-minute load is not read:
+	// a spike keeps it high for minutes after the work has ended.
 	var share float64
 	if load.Cores > 0 {
 		// A worker's cost is in cores; the machine's figures are percent.
 		share = pendingCores / float64(load.Cores) * 100
 	}
 	cpuNow := load.CPU1 + share
+	loadNow := load.Load1 + pendingCores
+	// The load allowed is cpu_target of the cores, in load units: 6 on 8 cores at 75.
+	allowedLoad := set.CPUTarget / 100 * float64(load.Cores)
 	if load.Known && load.Total > 0 {
 		reserve := memReserve(set, load.Total)
 		memFree := load.Avail5 - float64(cost.RAM) - float64(pendingRAM) - reserve
-		// Capped at 100 so headroom stays above -1, which means unknown.
-		cpuFree := set.CPUTarget - min(cpuNow, 100)
+		// The busier of the CPU in use and the load sets the free CPU. Capped at
+		// 100 so headroom stays above -1, which means unknown.
+		busiest := cpuNow
+		if load.Cores > 0 {
+			busiest = max(busiest, loadNow/float64(load.Cores)*100)
+		}
+		cpuFree := set.CPUTarget - min(busiest, 100)
 		d.Headroom = min(memFree/float64(load.Total), cpuFree/100)
 	}
 	no := func(room, format string, a ...any) Decision {
@@ -166,15 +186,24 @@ func admitWithHot(set WorkerSettings, load MachineLoad, cost WorkerCost, pending
 		why := fmt.Sprintf("memory 5-min average available %s, a worker needs about %s and %s stay free",
 			fmtBytes(load.Avail5), fmtBytes(float64(cost.RAM)), fmtBytes(reserve))
 		if pendingRAM > 0 {
-			why += fmt.Sprintf(" (RAM of workers that started in the last %s: %s)", pendingLoadWindow, fmtBytes(float64(pendingRAM)))
+			why += fmt.Sprintf(" (RAM of workers that started in the last %d minutes: %s)", pendingWindowMinutes, fmtBytes(float64(pendingRAM)))
 		}
 		return no(protocol.RoomMem, "%s", why)
 	}
 	if cpuNow >= set.CPUTarget {
 		why := fmt.Sprintf("CPU %.0f%% in use on %d cores (target %.0f%%)", cpuNow, load.Cores, set.CPUTarget)
 		if pendingCores > 0 {
-			why = fmt.Sprintf("CPU %.0f%% in use on %d cores (target %.0f%%, with %.0f%% from workers that started in the last %s)",
-				cpuNow, load.Cores, set.CPUTarget, share, pendingLoadWindow)
+			why = fmt.Sprintf("CPU %.0f%% in use on %d cores (target %.0f%%, with %.0f%% from workers that started in the last %d minutes)",
+				cpuNow, load.Cores, set.CPUTarget, share, pendingWindowMinutes)
+		}
+		return no(protocol.RoomCPU, "%s", why)
+	}
+	if load.Cores > 0 && loadNow >= allowedLoad {
+		why := fmt.Sprintf("load %.1f in the last minute on %d cores (target %.0f%% allows %.1f)",
+			load.Load1, load.Cores, set.CPUTarget, allowedLoad)
+		if pendingCores > 0 {
+			why = fmt.Sprintf("load %.1f in the last minute, plus %.1f cores from workers that started in the last %d minutes, on %d cores (target %.0f%% allows %.1f)",
+				load.Load1, pendingCores, pendingWindowMinutes, load.Cores, set.CPUTarget, allowedLoad)
 		}
 		return no(protocol.RoomCPU, "%s", why)
 	}
