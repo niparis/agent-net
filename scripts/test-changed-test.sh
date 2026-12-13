@@ -82,7 +82,7 @@ GOFMT
 chmod +x "$work/bin/gofmt"
 
 repo=$work/repo
-mkdir -p "$repo/internal/fake"
+mkdir -p "$repo/internal/fake" "$repo/scripts"
 cd "$repo"
 git init -q
 # Commit on a branch of its own, so a case can create a local main that is
@@ -184,6 +184,12 @@ for plugin in opencode pi; do
   printf 'echo "%s test" >>"$FAKE_PLUGIN_LOG"\n[ -z "${FAKE_PLUGIN_FAIL:-}" ] || exit 1\n' "$plugin" >"plugins/$plugin/test.sh"
   printf 'echo "%s typecheck" >>"$FAKE_PLUGIN_LOG"\n[ "%s" != pi ] || { echo "Pi not found"; exit 3; }\n' "$plugin" "$plugin" >"plugins/$plugin/typecheck.sh"
 done
+# This violation is present in the base commit. A change outside scripts must
+# not invoke the cleanup check.
+cat >scripts/pre-existing-bad.sh <<'EOF'
+#!/bin/sh
+EOF
+printf 'mktemp%s-d\n' ' ' >>scripts/pre-existing-bad.sh
 printf '#!/bin/sh\nexit 0\n' >"$work/bin/npm"
 chmod +x "$work/bin/npm"
 git add . && git -c user.name=test -c user.email=test@example.invalid commit -q -m base
@@ -215,6 +221,29 @@ run_check() {
     FAKE_GOFMT_LOG="$work/gofmt.log" FAKE_PLUGIN_LOG="$work/plugin.log" TEST_CHANGED_GO="$real_go" \
     sh "$script" HEAD "$@" >"$work/out" 2>&1 || status=$?
 }
+
+# A non-script diff must not invoke the cleanup check, even when the base
+# already contains a violation that the check would report.
+reset_tree
+printf 'changed outside scripts\n' >internal/fake/notes.txt
+run_check
+[ "$status" = 0 ] || fail "a non-script diff ran the temp cleanup check: $(cat "$work/out")"
+if grep -q 'check-temp-cleanup' "$work/out"; then
+  fail "a non-script diff listed the temp cleanup check: $(cat "$work/out")"
+fi
+
+# An added script with an unassigned mktemp must fail with the cleanup check's
+# own diagnostic.
+reset_tree
+cat >scripts/verify-batch-citations.sh <<'EOF'
+#!/bin/sh
+EOF
+printf 'mktemp%s-d\n' ' ' >>scripts/verify-batch-citations.sh
+run_check
+[ "$status" -ne 0 ] || fail "an added script with unnamed mktemp passed"
+mktemp_phrase=$(printf 'mktemp%s-d' ' ')
+grep -Fq "check-temp-cleanup: scripts/verify-batch-citations.sh: a $mktemp_phrase line does not assign a variable" "$work/out" ||
+  fail "the cleanup check's diagnostic was not shown for an added script: $(cat "$work/out")"
 
 # no_fake_package_test fails when a go test call ran the fake package.
 no_fake_package_test() {
@@ -273,6 +302,14 @@ run_plan
 [ "$status" = 0 ] || fail "--plan exited $status: $(cat "$work/plan")"
 grep -q '\[contract\].*TestMigrationsAreAppendOnly' "$work/plan" ||
   fail "--plan does not list the contract set: $(cat "$work/plan")"
+
+# --plan lists the temp cleanup check for a changed path under scripts/.
+reset_tree
+printf '#!/bin/sh\nexit 0\n' >scripts/planned-check.sh
+run_plan
+[ "$status" = 0 ] || fail "--plan for a script change exited $status: $(cat "$work/plan")"
+grep -Fq '  [check] sh scripts/check-temp-cleanup.sh' "$work/plan" ||
+  fail "--plan does not list the temp cleanup check: $(cat "$work/plan")"
 
 # Arguments after -- go to go test after the script's own -timeout, so they win.
 reset_tree
