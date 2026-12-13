@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // threadMsg is one message of the open conversation as the pane draws it. The
@@ -16,6 +18,7 @@ type threadMsg struct {
 	id               string
 	parent           string
 	from             string
+	state            string
 	workerSession    string
 	fromCTO          bool
 	ownerInstruction string
@@ -121,12 +124,16 @@ func (m Model) messageHeader(msg threadMsg, colours map[string]color.Color) stri
 	if msg.ownerInstruction != "" {
 		marker = lipglossAccent("you→ ")
 	}
+	state := ""
+	if msg.state == protocol.StateWithdrawn {
+		state = sDim.Render(" · withdrawn")
+	}
 	id := ""
 	if msg.id != "" {
 		id = sDim.Render(" · " + msg.id)
 	}
 	return lead + sDim.Render(m.messageStamp(msg.at)+"  ") + marker +
-		lipgloss.NewStyle().Foreground(senderColour).Bold(true).Render(sender) + id
+		lipgloss.NewStyle().Foreground(senderColour).Bold(true).Render(sender) + state + id
 }
 
 // messageStamp is the day and time of a header. The day is always there, so a

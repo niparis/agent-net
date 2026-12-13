@@ -406,7 +406,7 @@ func newerThread(a, b messageConversation) bool {
 // system message is its own conversation, so the count and the today figure
 // are sums over the rows the TUI holds.
 func (m Model) systemThreads(rows []messageConversation) []messageConversation {
-	// Newest first, so a group starts from its newest row and lists its lines
+	// Newest first, so a group starts from its newest row and keeps its lines
 	// in that order.
 	sort.SliceStable(rows, func(i, j int) bool { return newerThread(rows[i], rows[j]) })
 	groups := map[string]*messageConversation{}
@@ -483,6 +483,8 @@ func (m Model) threadState(c messageConversation) string {
 		typ, state = it.Type, it.State
 	}
 	switch {
+	case state == protocol.StateWithdrawn:
+		return "withdrawn"
 	case state == protocol.StateHeldBySession:
 		return "held"
 	case state == protocol.StateFailed:

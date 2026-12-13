@@ -80,6 +80,40 @@ func TestFeedLineShowsOneStateSymbol(t *testing.T) {
 	}
 }
 
+func TestWithdrawnMessageIsShownAsWithdrawn(t *testing.T) {
+	const a, b = "s_0000000000000001", "s_0000000000000002"
+	for _, size := range [][2]int{{120, 34}, {80, 24}} {
+		// The thread was stored and read before the sender took the message back.
+		src := &fakeSource{snap: fakeSnapshot()}
+		id := messagePairID(a, b) // as the gateway keys a peer thread
+		row := conversationView(id, a, b, "lead", "peer", 1, "Please review the release plan.",
+			protocol.StateDispatched, t0.Add(-2*time.Minute))
+		src.convFirst = protocol.ConversationPage{Conversations: []protocol.ConversationView{row}, Total: 1}
+		src.convMsgs = map[string][]protocol.Message{id: {{ID: "m_withdrawn", ConversationID: "c_1", From: a, To: b,
+			Type: protocol.TypeRequest, State: protocol.StateDispatched, Body: row.LastLine, CreatedAt: row.At}}}
+		src.messages = map[string]protocol.Message{"m_withdrawn": src.convMsgs[id][0]}
+		m := New(src)
+		m.loc, m.now = time.UTC, func() time.Time { return t0 }
+		m.tab, m.focus = messagesTab, focusFeed
+		m = send(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		m = refreshAndRun(t, m, src)
+		src.events = []protocol.FeedEvent{
+			ev(1, -2*time.Minute, "msg.dispatched", "m_withdrawn", a, b, "request", func(e *protocol.FeedEvent) { e.ConversationID = "c_1" }),
+			ev(2, -time.Minute, "msg.withdrawn", "m_withdrawn", a, b, "request", func(e *protocol.FeedEvent) { e.ConversationID = "c_1" }),
+		}
+		m = refreshAndRun(t, m, src)
+
+		view := screen(m)
+		t.Logf("Messages %dx%d, open the tab after the withdrawal:\n%s", size[0], size[1], view)
+		if !strings.Contains(view, "withdrawn tenebrae-53 ↔") {
+			t.Errorf("%dx%d row does not say withdrawn:\n%s", size[0], size[1], view)
+		}
+		if !strings.Contains(view, "tenebrae-53 · withdrawn") {
+			t.Errorf("%dx%d pane does not say withdrawn:\n%s", size[0], size[1], view)
+		}
+	}
+}
+
 func TestFeedRepeatedDeliveryEventsKeepOneLine(t *testing.T) {
 	const a, b = "s_0000000000000001", "s_0000000000000002"
 	events := []protocol.FeedEvent{

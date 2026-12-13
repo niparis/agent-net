@@ -401,6 +401,9 @@ func stateMark(state string) string {
 		return lipgloss.NewStyle().Foreground(roleWarning).Render("~ ")
 	case state == "answered":
 		return lipgloss.NewStyle().Foreground(roleGood).Render("✓ ")
+	case state == "withdrawn":
+		// A word, because the legend has no room for one more mark.
+		return sDim.Render("withdrawn ")
 	case strings.HasPrefix(state, "gw "):
 		return lipgloss.NewStyle().Foreground(roleWarning).Render("gw ")
 	case state == "held":
@@ -684,6 +687,10 @@ func (m Model) systemEventCount() int {
 }
 
 func (m Model) conversationName(id string) string {
+	// The reserved sender has no session record, but it has not ended.
+	if id == "agent-net" {
+		return id
+	}
 	if id == "" {
 		return "ended session"
 	}

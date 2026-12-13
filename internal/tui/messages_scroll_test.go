@@ -178,6 +178,41 @@ func TestMessagesThreadScrollsWithKeysAndWheel(t *testing.T) {
 	}
 }
 
+func TestSystemThreadOpensAtItsNewestNotice(t *testing.T) {
+	const a = "s_0000000000000001"
+	for _, size := range [][2]int{{120, 34}, {80, 24}} {
+		size := size
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			src := &fakeSource{snap: fakeSnapshot()}
+			var rows []protocol.ConversationView
+			for i := 0; i < 40; i++ {
+				row := conversationView(fmt.Sprintf("c_%02d", i), "agent-net", a, "agent-net", "lead",
+					1, fmt.Sprintf("[agent-net] check: notice %02d", i), protocol.StateDelivered, t0.Add(-time.Duration(i)*time.Minute))
+				row.System = true
+				rows = append(rows, row)
+			}
+			src.convFirst = protocol.ConversationPage{Conversations: rows, Total: len(rows)}
+			src.convMsgs = map[string][]protocol.Message{"c_00": {{ID: "m_00", ConversationID: "c_00", From: "agent-net", To: a,
+				Type: protocol.TypeNotification, Body: rows[0].LastLine, CreatedAt: rows[0].At}}}
+			m := New(src)
+			m.loc, m.now = time.UTC, func() time.Time { return t0 }
+			m.tab, m.focus, m.messageSubtab = messagesTab, focusFeed, messageSystem
+			m = send(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			m = refreshAndRun(t, m, src)
+			view := screen(m)
+			t.Logf("System pane %dx%d, open the System sub-tab:\n%s", size[0], size[1], view)
+			chat, rowsShown, top, _ := m.threadView()
+			shown := ansi.Strip(strings.Join(sliceFrom(chat, rowsShown, top), "\n"))
+			// The newest notice closes the pane, under its own message header.
+			for _, want := range []string{"14:05  [agent-net] check: notice 00", "agent-net · m_00"} {
+				if !strings.Contains(shown, want) {
+					t.Errorf("pane on open lacks %q:\n%s", want, view)
+				}
+			}
+		})
+	}
+}
+
 func TestMessagesThreadKeepsItsScrollWhenNewMessagesArrive(t *testing.T) {
 	m, src := scrollFixture(t, 120, 34)
 	m = pressRun(t, m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}, 3)

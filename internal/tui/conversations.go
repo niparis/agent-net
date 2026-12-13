@@ -327,7 +327,8 @@ func (m *Model) applyConversationMessages(msg conversationMessagesMsg) {
 
 // conversationChat returns the chat lines of a conversation, oldest first: the
 // stored messages, then the feed lines that arrived after the fetched page. A
-// system group shows the stored messages and then one line per notice.
+// system group shows one line per notice and then the stored messages, which
+// are those of its newest notice.
 func (m Model) conversationChat(c messageConversation, w int) []string {
 	if c.event {
 		return []string{sDim.Render("System event")}
@@ -346,7 +347,12 @@ func (m Model) conversationChat(c messageConversation, w int) []string {
 				continue
 			}
 			seen[msg.ID] = true
-			msgs = append(msgs, threadMsg{id: msg.ID, parent: msg.ParentID, from: msg.From, workerSession: c.workerSession,
+			state := msg.State
+			// The page is fetched once, so only the feed sees a later withdrawal.
+			if it := m.feed.byMsg[msg.ID]; it != nil && it.State == protocol.StateWithdrawn {
+				state = it.State
+			}
+			msgs = append(msgs, threadMsg{id: msg.ID, parent: msg.ParentID, from: msg.From, state: state, workerSession: c.workerSession,
 				fromCTO: msg.FromCTO, ownerInstruction: msg.OwnerInstruction, at: msg.CreatedAt, body: msg.Body,
 				selected: msg.ID == selectedID})
 		}
@@ -362,17 +368,22 @@ func (m Model) conversationChat(c messageConversation, w int) []string {
 			if body == "" {
 				body = m.missingMessageBody(it)
 			}
-			msgs = append(msgs, threadMsg{id: it.MsgID, parent: it.Parent, from: it.From, workerSession: c.workerSession,
+			msgs = append(msgs, threadMsg{id: it.MsgID, parent: it.Parent, from: it.From, state: it.State, workerSession: c.workerSession,
 				fromCTO: it.FromCTO, ownerInstruction: it.OwnerInstruction, at: it.At, body: body,
 				bodyMissing: it.Body == "", selected: i == m.feedCur})
 		}
 	}
-	out := m.threadLines(msgs, w)
-	for _, line := range c.systemLines {
-		for _, wrapped := range wrap(line, w) {
+	var out []string
+	// The group holds its notices newest first; the pane reads oldest first.
+	for i := len(c.systemLines) - 1; i >= 0; i-- {
+		for _, wrapped := range wrap(c.systemLines[i], w) {
 			out = append(out, sDim.Render(wrapped))
 		}
 	}
+	if len(out) > 0 && len(msgs) > 0 {
+		out = append(out, "")
+	}
+	out = append(out, m.threadLines(msgs, w)...)
 	switch {
 	case len(out) > 0:
 		return out
