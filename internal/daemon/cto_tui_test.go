@@ -117,16 +117,25 @@ func TestCTOSessionTextMasksSecrets(t *testing.T) {
 }
 
 // startBlockConversation writes the conversation of a new CTO: its first owner
-// message carries the charter and note titles block that the model reads.
+// message carries the start block the model reads: the charter, the note
+// titles, the standing orders and the handover pointer.
 const (
 	ctoStartCharter = "[agent-net] Your agent charter:\npurpose: run the network\nrules: plain English"
 	ctoStartNotes   = "[agent-net] Your notes (1): deploy-order. Read one with agent_notes_find; save one with agent_note_write."
 	ctoStartOwner   = "please check the release"
 )
 
+var ctoStartOrders = protocol.StandingOrdersBrief([]protocol.StandingOrder{{ID: "o1", Text: "reply in French"}})
+
 func writeCTOStartBlockConversation(t *testing.T, f *ctoFixture) {
 	t.Helper()
-	first := prependStartBlock(joinCharter(ctoStartCharter, ctoStartNotes), ctoStartOwner)
+	block := joinCharter(ctoStartCharter, joinCharter(ctoStartNotes, joinCharter(ctoStartOrders, protocol.HandoverPointer("handover-2026-12-12"))))
+	writeCTOConversation(t, f, prependStartBlock(block, ctoStartOwner))
+}
+
+// writeCTOConversation writes a conversation whose first owner message is first.
+func writeCTOConversation(t *testing.T, f *ctoFixture, first string) {
+	t.Helper()
 	f.writeMessages(t, []map[string]any{
 		{"type": "user", "text": first, "time": map[string]any{"created": 1000}},
 		{"type": "assistant", "text": "on it", "time": map[string]any{"created": 2000}},
@@ -148,6 +157,21 @@ func ctoMessageTexts(t *testing.T, messages []json.RawMessage) []string {
 		out = append(out, m.Text)
 	}
 	return out
+}
+
+// A CTO with no agent charter gets its standing orders and handover pointer
+// alone in the start block. The timeline still shows only the owner's words.
+func TestCTOEventsHideAStartBlockWithoutACharter(t *testing.T) {
+	f := startCTOCompactionFixture(t)
+	writeCTOConversation(t, f, prependStartBlock(joinCharter(ctoStartOrders, protocol.HandoverPointer("handover-2026-12-12")), ctoStartOwner))
+	var events protocol.CTOEvents
+	if err := json.Unmarshal(f.cli.mustCall("cto_events", nil), &events); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{ctoStartOwner, "on it", "a later message"}
+	if got := ctoMessageTexts(t, events.Messages); !reflect.DeepEqual(got, want) {
+		t.Fatalf("timeline = %q, want %q", got, want)
+	}
 }
 
 // The CTO timeline shows the owner's own text, not the start block the daemon

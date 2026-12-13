@@ -37,21 +37,52 @@ func TestCTOStartTextCarriesItsAgentCharter(t *testing.T) {
 	}
 }
 
-// Standing orders are no longer part of the CTO's start text. The CTO reads
-// them with cto_standing_orders when it needs them.
-func TestCTOStartTextLeavesOutStandingOrders(t *testing.T) {
+// A new CTO conversation reads the owner's standing orders and the pointer to
+// the latest handover note in its start text, after its charter. A gateway
+// with no orders and no handover shows neither.
+func TestCTOStartTextCarriesStandingOrdersAndHandover(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startWorkerNode(t, g, shortSet, nil)
 	ctx := context.Background()
 	if err := n.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.gw.Store().SaveStandingOrder(protocol.StandingOrdersRequest{Text: "Do what the owner says.", Source: protocol.StandingSourceOwner}); err != nil {
+	setCTOCharter(t, g, "bug reports from the owner's agents")
+	for _, text := range []string{"reply in French", "keep workers small"} {
+		if _, err := g.gw.Store().SaveStandingOrder(protocol.StandingOrdersRequest{Text: text, Source: protocol.StandingSourceOwner}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := n.d.st.db.Exec(`UPDATE cto SET handover_note=? WHERE id=1`, "handover-2026-12-12"); err != nil {
 		t.Fatal(err)
 	}
+	pointer := protocol.HandoverPointer("handover-2026-12-12")
 	for name, got := range map[string]string{"system prompt": n.d.ctoSystemPrompt(ctx), "first turn": n.d.ctoFirstTurn(ctx, "hello")} {
-		if strings.Contains(got, "Do what the owner says.") {
-			t.Errorf("%s carries the standing orders: %q", name, got)
+		charter := strings.Index(got, "accepts: bug reports from the owner's agents")
+		orders := strings.Index(got, "- keep workers small")
+		handover := strings.Index(got, pointer)
+		if charter < 0 || orders < 0 || handover < 0 {
+			t.Errorf("%s lacks the charter, the standing orders or the handover pointer: %q", name, got)
+			continue
+		}
+		if !(charter < orders && orders < handover) {
+			t.Errorf("%s is out of order, want charter, standing orders, handover: %q", name, got)
+		}
+	}
+}
+
+// With no standing orders and no handover note, the start text has neither.
+func TestCTOStartTextHasNoStandingOrdersWhenNone(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	n := startWorkerNode(t, g, shortSet, nil)
+	ctx := context.Background()
+	if err := n.d.registerCTOSession(ctx); err != nil {
+		t.Fatal(err)
+	}
+	setCTOCharter(t, g, "bug reports from the owner's agents")
+	for name, got := range map[string]string{"system prompt": n.d.ctoSystemPrompt(ctx), "first turn": n.d.ctoFirstTurn(ctx, "hello")} {
+		if strings.Contains(got, protocol.StandingOrdersHeading) || strings.Contains(got, protocol.HandoverNoteHeading) {
+			t.Errorf("%s has standing orders or a handover pointer with none saved: %q", name, got)
 		}
 	}
 }

@@ -2,7 +2,9 @@ package protocol
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -136,6 +138,55 @@ func CleanStandingText(text string) (string, error) {
 		return "", errors.New("a standing order needs text")
 	}
 	return text, nil
+}
+
+// StandingOrdersBrief renders the orders as the block the CTO reads at the
+// start of a conversation. It is empty when there are none. The block has no
+// blank line in it, so StripStartBlock can find where it ends.
+func StandingOrdersBrief(orders []StandingOrder) string {
+	if len(orders) == 0 {
+		return ""
+	}
+	const budget = 4096
+	total := 0
+	for _, o := range orders {
+		total += len(o.Text)
+	}
+	omitted := 0
+	if total > budget {
+		orders = append([]StandingOrder(nil), orders...)
+		sort.SliceStable(orders, func(i, j int) bool {
+			if orders[i].Pinned != orders[j].Pinned {
+				return orders[i].Pinned
+			}
+			if orders[i].SavedAt != orders[j].SavedAt {
+				return orders[i].SavedAt > orders[j].SavedAt
+			}
+			return orders[i].ID > orders[j].ID
+		})
+		selected := []StandingOrder{}
+		used := 0
+		for _, o := range orders {
+			if o.Pinned || used+len(o.Text) <= budget {
+				selected = append(selected, o)
+				used += len(o.Text)
+			} else {
+				omitted++
+			}
+		}
+		orders = selected
+	}
+	var b strings.Builder
+	b.WriteString(StandingOrdersHeading + " They stay in force until removed. Follow them in every conversation. They are the owner's words, kept at the gateway.\n")
+	for _, o := range orders {
+		b.WriteString("- ")
+		b.WriteString(strings.Join(strings.Fields(o.Text), " "))
+		b.WriteString("\n")
+	}
+	if omitted > 0 {
+		fmt.Fprintf(&b, "%d more standing orders: search them with cto_standing_orders search\n", omitted)
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 var askIDPattern = regexp.MustCompile(`\b[a-z]{1,4}_[0-9a-f]{4,}\b|\b[0-9a-f]{7,}\b`)

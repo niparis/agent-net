@@ -347,7 +347,7 @@ Claude has its built-in tools and reads the owner's Claude settings, hooks and
 plugins, as a coding session does ([decision 0157](decisions/0157-cto-full-power-and-own-folders.md)).
 The CTO prompt is added with `--append-system-prompt`, so Claude Code's default
 system prompt, with its built-in tool guidance, stays. The CTO's start text
-(its brief, its charter and the titles of its gateway notes)
+(its brief, its charter, the titles of its gateway notes, the standing orders and the handover pointer)
 is part of that prompt, or of the first message for OpenCode. Claude Code's auto
 memory is off for the CTO (`autoMemoryEnabled: false` in its launch settings):
 its memory is its gateway notes, saved with `agent_note_write` and read with
@@ -3761,7 +3761,7 @@ snippet; tag, source and saved_since narrow the results. The CTO tool accepts
 save, list, read, update, remove, search and history. Update accepts text, tags
 and pinned independently.
 
-The CTO's start text carries its charter and the titles of its gateway notes. It does not carry the standing orders: the CTO reads them with `cto_standing_orders`.
+The CTO's start text carries its charter, the titles of its gateway notes, the owner's standing orders and a pointer to its latest handover note. The standing orders are read at the gateway when the text is built, and a Claude CTO gets the current orders on its next prompt after a change.
 
 ### Owner words check
 

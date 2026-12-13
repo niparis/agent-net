@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -99,19 +100,44 @@ func (d *Daemon) ctoStandingOrders(ctx context.Context, raw json.RawMessage) (an
 	return res, nil
 }
 
+// standingOrdersBrief is the owner's standing orders as the block the CTO
+// reads. The error says the gateway could not answer. The per-turn path must
+// tell that apart from an empty list, or an outage would look like removed
+// orders.
+func (d *Daemon) standingOrdersBrief(ctx context.Context) (string, error) {
+	res, err := d.standingOrdersOp(ctx, protocol.StandingOrdersRequest{Action: protocol.StandingActionList}, "")
+	if err != nil {
+		return "", err
+	}
+	return protocol.StandingOrdersBrief(res.Orders), nil
+}
+
+// ctoHandoverPointer points a new conversation at the handover note a switch
+// of harness left (decision 0171), or is "" when there is none.
+func (d *Daemon) ctoHandoverPointer() string {
+	if name := d.latestHandoverNote(); name != "" {
+		return protocol.HandoverPointer(name)
+	}
+	return ""
+}
+
 // ctoStartBlock is what a new CTO conversation reads besides its brief: its
-// charter, read through context.get as every other session reads it, and the
-// titles of its gateway notes (decision 0158). The CTO has no policy-hook turn,
+// charter, read through context.get as every other session reads it, then the
+// titles of its gateway notes (decision 0158), the owner's standing orders and
+// the pointer to the latest handover note. The CTO has no policy-hook turn,
 // which is how a coding Claude session gets the notes index, so its start text
 // is the one place it can arrive. Before the CTO's network session exists there
-// is no charter or notes to show.
+// is no charter or notes to show. A gateway that is down gives no orders and
+// never blocks the CTO.
 func (d *Daemon) ctoStartBlock(ctx context.Context) string {
-	sid := d.ctoSessionID()
-	if sid == "" {
-		return ""
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var charter, notes string
+	if sid := d.ctoSessionID(); sid != "" {
+		charter, notes = d.sessionContext(cctx, sid, "")
 	}
-	charter, notes := d.sessionContext(ctx, sid, "")
-	return joinCharter(charter, notes)
+	orders, _ := d.standingOrdersBrief(cctx)
+	return joinCharter(charter, joinCharter(notes, joinCharter(orders, d.ctoHandoverPointer())))
 }
 
 // ctoSystemPrompt is the CTO brief plus its start block, for a harness that
