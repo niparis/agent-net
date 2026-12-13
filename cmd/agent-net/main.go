@@ -10,6 +10,7 @@ import (
 	"github.com/niparis/agent-net/internal/diagnostics"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -35,6 +36,8 @@ import (
 
 // version is set at build time: -ldflags "-X main.version=v1.2.3".
 var version = "dev"
+
+var processStarted = time.Now()
 
 const usage = `usage: agent-net <command>
 
@@ -276,12 +279,14 @@ func cmdGateway(ctx context.Context, args []string) error {
 	if profiling := diagnostics.StartPprof(os.Getenv("AGENT_NET_PPROF"), logger); profiling != nil {
 		defer profiling.Close()
 	}
-	gw, err := gateway.New(gateway.Options{DataDir: *data, DistDir: *dist, SANs: extra, Logger: logger, PublicURL: *appsPublicURL, AppsListen: *appsListen,
+	var startup gateway.StartupTimes
+	gw, err := gateway.New(gateway.Options{Startup: &startup, DataDir: *data, DistDir: *dist, SANs: extra, Logger: logger, PublicURL: *appsPublicURL, AppsListen: *appsListen,
 		Version: version, Restart: restartGateway, Retention: keep})
 	if err != nil {
 		return err
 	}
 	defer gw.Close()
+	gatewayReady := time.Now()
 	if err := gw.EnableTypedGraph(); err != nil {
 		return err
 	}
@@ -300,8 +305,15 @@ func cmdGateway(ctx context.Context, args []string) error {
 		defer cancel()
 		srv.Shutdown(sctx)
 	}()
+	setupReady := time.Now()
 	fmt.Printf("gateway listening on https://%s\nCA SHA-256: %s\n", *listen, gw.Fingerprint())
-	if err := srv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	listener, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		return err
+	}
+	ready := time.Now()
+	logger.Printf("event=gateway.started ms=%d init_ms=%d open_ms=%d migrate_ms=%d store_ready_ms=%d cert_ms=%d gateway_ready_ms=%d setup_ms=%d listen_ms=%d", ready.Sub(processStarted).Milliseconds(), startup.Open.Sub(processStarted).Milliseconds(), startup.Migrate.Sub(startup.Open).Milliseconds(), startup.Migrated.Sub(startup.Migrate).Milliseconds(), startup.Cert.Sub(startup.Migrated).Milliseconds(), startup.Certified.Sub(startup.Cert).Milliseconds(), gatewayReady.Sub(startup.Certified).Milliseconds(), setupReady.Sub(gatewayReady).Milliseconds(), ready.Sub(setupReady).Milliseconds())
+	if err := srv.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
