@@ -323,9 +323,8 @@ func (s *Store) graphForRefRecords(ref *protocol.GraphRef, places bool) (protoco
 	if err = s.addOrgTree(byRef); err != nil {
 		return g, err
 	}
-	now := s.now()
 	if places {
-		idx, err := s.buildPlaceIndex(repos, agents, now)
+		idx, err := s.buildPlaceIndex(repos, agents)
 		if err != nil {
 			return g, err
 		}

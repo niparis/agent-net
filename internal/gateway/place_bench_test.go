@@ -68,10 +68,9 @@ func BenchmarkPlaceIndex40(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	now := s.now()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := s.buildPlaceIndex(repos, agents, now); err != nil {
+		if _, err := s.buildPlaceIndex(repos, agents); err != nil {
 			b.Fatal(err)
 		}
 	}

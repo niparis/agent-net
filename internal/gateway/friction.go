@@ -313,7 +313,7 @@ func (s *Store) MarkFrictionAsLead(session string, q protocol.FrictionMarkReques
 }
 
 // frictionLeadSession says whether a session is the pinned lead session of its
-// Agent. This is the same rule the lead routing uses (isLeadSessionQ).
+// Agent.
 func (s *Store) frictionLeadSession(session string) (bool, error) {
 	var agent, worker string
 	err := s.db.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(worker,'') FROM sessions WHERE id=?`, session).Scan(&agent, &worker)
@@ -324,14 +324,7 @@ func (s *Store) frictionLeadSession(session string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var pin string
-	if err := s.db.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, agent).Scan(&pin); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		return false, err
-	}
-	return pin != "" && pin == session, nil
+	return isLeadSessionQ(s.db, agent, session)
 }
 
 // frictionMarkIDs returns the ids a mark picks, oldest first. Ids that name no

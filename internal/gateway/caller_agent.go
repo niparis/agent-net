@@ -107,6 +107,7 @@ func loadMergerLeads(q deliveryQuerier, caller string) (mergerLeads, error) {
 	if len(mergers) == 0 {
 		return parents, nil
 	}
+	// The rule of sessionLeadQ on one read of the tree, shared by all mergers.
 	tree, err := loadPlaceGraph(q)
 	if err != nil {
 		return nil, err
