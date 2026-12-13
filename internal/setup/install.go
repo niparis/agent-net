@@ -71,17 +71,22 @@ func (r *runner) installLaunchd(s Service) (string, error) {
 	if err := os.MkdirAll(filepath.Join(home(), "Library", "Logs"), 0o755); err != nil {
 		return "", err
 	}
-	domain := fmt.Sprintf("gui/%d", os.Getuid())
-	runCmd("", "launchctl", "bootout", domain+"/"+s.Label()) // not loaded yet is fine
-	var out string
-	for i := 0; i < 3; i++ {
-		// bootout can still be finishing; retry bootstrap briefly.
-		if out, err = runCmd("", "launchctl", "bootstrap", domain, plist); err == nil {
-			return serviceResult(changed, existed), nil
-		}
-		time.Sleep(time.Second)
+	launchctl, err := exec.LookPath("launchctl")
+	if err != nil {
+		return "", err
 	}
-	return "", fmt.Errorf("launchctl bootstrap: %s", firstLine(out, err))
+	logPath := filepath.Join(home(), "Library", "Logs", s.LogName())
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		return "", err
+	}
+	defer logFile.Close()
+	cmd := launchdReloadCommand(launchctl, fmt.Sprintf("gui/%d", os.Getuid()), plist, s.Label())
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("launchctl bootstrap failed; see %s: %w", logPath, err)
+	}
+	return serviceResult(changed, existed), nil
 }
 
 // usableGatewayNice asks the user's systemd to run a command with the

@@ -75,3 +75,30 @@ func readCalls(t *testing.T, path string) string {
 	}
 	return strings.TrimSpace(string(raw))
 }
+
+func TestRestartServiceBootstrapsUnloadedLaunchAgent(t *testing.T) {
+	calls := fakeServiceManager(t, "launchctl")
+	dir := filepath.Dir(calls)
+	t.Setenv("HOME", dir)
+	t.Setenv("AGENT_NET_NO_SERVICE", "")
+	if err := os.MkdirAll(filepath.Join(dir, "Library", "Logs"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + calls + "'\nif [ \"$1\" = kickstart ]; then echo 'Could not find service' >&2; exit 1; fi\necho 'bootstrap completed'\n"
+	if err := os.WriteFile(filepath.Join(dir, "launchctl"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	note, err := restartService("daemon", "darwin")
+	if err != nil || note != "daemon restarted" {
+		t.Fatalf("restart: %q, %v", note, err)
+	}
+	want := fmt.Sprintf("bootstrap gui/%d %s", os.Getuid(), filepath.Join(dir, "Library", "LaunchAgents", "com.agent-net.daemon.plist"))
+	if got := readCalls(t, calls); !strings.Contains(got, want) {
+		t.Fatalf("calls = %q, missing %q", got, want)
+	}
+	log, err := os.ReadFile(filepath.Join(dir, "Library", "Logs", "agent-net-daemon.log"))
+	t.Logf("restart output: %s\nservice log:\n%s", note, log)
+	if err != nil || !strings.Contains(string(log), "bootstrap completed") {
+		t.Fatalf("log = %q, err = %v", log, err)
+	}
+}
