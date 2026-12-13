@@ -129,8 +129,8 @@ func (n RoleNetwork) New() bool {
 }
 
 // RolePickRequest asks which model a role session may start on. The CTO sends
-// its local ordered list; the chief and merger leave Candidates empty and the
-// gateway reads their setting. Resume keeps Current first: a role resumes on
+// its local ordered list; the merger leaves Candidates empty and the
+// gateway reads its setting. Resume keeps Current first: a role resumes on
 // the model it already runs, and only a locked check moves it to the list.
 type RolePickRequest struct {
 	Role string `json:"role"`

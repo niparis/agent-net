@@ -223,13 +223,6 @@ settings:
     levels: [network]
     default: false
     live: true
-  - key: chief.model
-    description: Ordered model list of the chief of staff session, one full candidate per line as harness, provider, model and effort. The first candidate that can run now is used (decision 0162).
-    kind: rule
-    type: string
-    levels: [network]
-    default: "codex · openai · gpt-6.1-sol · medium"
-    live: true
   - key: cto.models
     description: Ordered model list of the CTO session, one full candidate per line as harness, provider, model and effort. The first candidate that can run now is used (decision 0162).
     kind: rule

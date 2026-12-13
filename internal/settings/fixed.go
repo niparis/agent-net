@@ -9,7 +9,6 @@ const (
 	FixedCharterConsumerTextEscalate         = "\"escalate changes requested by consumers to the owner\""
 	FixedCharterConsumerTextFree             = "\"accept requests from consumers freely\""
 	FixedCharterConsumerTextStrict           = "\"judge requests from consumers strictly\""
-	FixedChiefBriefTime                      = "\"09:00\""
 	FixedCtoRequestsPerDay                   = "10"
 	FixedCtoRequestsPerHour                  = "3"
 	FixedDeliveryCallerReviewAndMerge        = "\"Before you tell your user it is done: read {{where}}, follow the accept contract, then report what you checked. The test step owns test suites. Merge only if your user asked.\""
@@ -125,7 +124,6 @@ var fixedValues = map[string]string{
 	"charter.consumer_text_escalate":            FixedCharterConsumerTextEscalate,
 	"charter.consumer_text_free":                FixedCharterConsumerTextFree,
 	"charter.consumer_text_strict":              FixedCharterConsumerTextStrict,
-	"chief.brief_time":                          FixedChiefBriefTime,
 	"cto.requests_per_day":                      FixedCtoRequestsPerDay,
 	"cto.requests_per_hour":                     FixedCtoRequestsPerHour,
 	"delivery.caller_review_and_merge":          FixedDeliveryCallerReviewAndMerge,

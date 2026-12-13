@@ -1,13 +1,12 @@
-1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 8 online · 1 busy
+1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 7 online · 1 busy
 ╭─Machines─────────────────────────────────────────────────────────────────────╮
 │  ● Mac (here) v0.4.0 cpu ? mem ? disk ?                                      │
 │  ● build-vm   v0.4.0 cpu ? mem ? disk ?   no claude · no opencode            │
 │  ○ old-box    v0.3.2 cpu ? mem ? disk ?                                      │
 ╰──────────────────────────────────────────────────────────────────────────────╯
   NAME           MACHINE PROJECT   MODEL        STATUS    CPU   RAM TASK
- 9 sessions · 1 busy                                                     all (v)
-  chief of staff Mac     -         claude       idle        ?     ?
-  tenebrae-53    Mac     tenebrae  claude · op… busy        ?     ?
+ 8 sessions · 1 busy                                                     all (v)
+▸ tenebrae-53    Mac     tenebrae  claude · op… busy        ?     ?
   ★ strategy le… Mac     -         claude       idle        ?     ?
   └─ research    Mac     -         claude       idle        ?     ?
   ◐ strategies   Mac     strategi… claude · so… idle        ?     ? backtest v2
@@ -15,6 +14,7 @@
   ◐ ci-runner    build-… agent-net pi · gpt-6   idle        ?     ?
   scratch        build-… -         pi           bg task     ?     ?
   old-session    old-box old       claude       offline             1d ago
+
 
 
 

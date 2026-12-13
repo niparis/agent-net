@@ -14,7 +14,6 @@ func TestFixedValuesAreTheCutDefaults(t *testing.T) {
 		"charter.consumer_text_escalate":            "\"escalate changes requested by consumers to the owner\"",
 		"charter.consumer_text_free":                "\"accept requests from consumers freely\"",
 		"charter.consumer_text_strict":              "\"judge requests from consumers strictly\"",
-		"chief.brief_time":                          "\"09:00\"",
 		"cto.requests_per_day":                      "10",
 		"cto.requests_per_hour":                     "3",
 		"delivery.caller_review_and_merge":          "\"Before you tell your user it is done: read {{where}}, follow the accept contract, then report what you checked. The test step owns test suites. Merge only if your user asked.\"",
