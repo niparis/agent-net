@@ -9,7 +9,7 @@ Goal: give the owner a short, complete set of decisions for one repo/session, ea
 
 ## How to advise
 
-1. Ask only what you cannot read: purpose of the repo, how risky it is (maturity), who consumes it. Read the rest yourself: agent_projects_find, agent_sessions_find, agent_graph_read (typed), agent_owner_judgments_find, cto_standing_orders list.
+1. Ask only what you cannot read: purpose of the repo, how risky it is (maturity), who consumes it. Read the rest yourself: agent_projects_find, agent_sessions_find, agent_graph_read (typed), cto_standing_orders list.
 2. Walk the decisions below in order. For each: recommended value, one-line why, the call. Skip decisions whose default fits.
 3. Present as a short table (decision | recommend | why). Offer to apply; apply on his yes. Show graph changes as a diff with undo.
 4. Owner standing orders override defaults (workers_code everywhere, lead naming "<repo> - lead", no special-case sessions, no added approval gates he did not ask for).
@@ -36,7 +36,6 @@ Order of the answer: tier 1 table, then tier 2 lines that apply, then one line "
    - merge queue: merger_start (Sonnet is enough; it runs test + merge + release-after-merge) - best when several workers land in parallel
    - lead merges members' work: members hand their branch to the repo lead (the default for a repo with a lead)
    - approval gate: merge_authority delegated (someone above holds merge) or ask (owner per merge)
-   - standing exception: agent_owner_judgment_record area repo:X action merge (owner's exact conditions)
    Tests: tests_before_merge optional | suite | suite-new-tests | suite-new-tests-review. Evidence: delivery.pipeline.merge.requires (accept, review, test:suite by default). Approvers: delivery.pipeline.merge.approver and delivery.pipeline.deploy.approver (none, delegate or owner; maturity raises them). Before handback: delivery.caller_review_and_merge (the caller's instruction), delivery.handback_check (empty: no extra check), delivery.save_unfinished (true: keep an unfinished worker's changes). Worker branches: delivery.worker_branch_prefix (agent-net/). Step contracts: delivery.contract.<step> (accept, review, test, approve, merge, release, deploy, verify).
 7. **Review** - required from difficulty hard by default. Independence: delivery.pipeline.review.independent none | session | family. Deep review = family (another model family). The caller can name a reviewer session.
 8. **Release** - with a merger: merger releases after merge (delivery_owner_set step release, after_merge true, node @merger). Without: caller. Test-only trains do not release.

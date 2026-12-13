@@ -15,8 +15,8 @@ import (
 )
 
 // Gateway notes (decision 0158) are rows of standing_orders that have a name.
-// They share the owner judgment store, so the owner sees and deletes them where
-// he sees his judgments. A note belongs to a scope: one agent, one project or
+// They share the standing_orders table, so the owner sees and deletes them where
+// he sees his standing orders. A note belongs to a scope: one agent, one project or
 // the owner (every session).
 
 // notesUseTop is how many of the best matches of a search count as a use.

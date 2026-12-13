@@ -28,7 +28,7 @@ import (
 // other methods.
 func (lc *localConn) dispatchDelivery(ctx context.Context, client, method string, raw json.RawMessage) (res any, handled bool, err error) {
 	switch method {
-	case protocol.OpChangeSubmit, protocol.OpStepClaim, protocol.OpStepReport, protocol.OpChangesFind, protocol.OpJudgmentRecord, protocol.OpFrictionMarkLead, protocol.OpFrictionReport:
+	case protocol.OpChangeSubmit, protocol.OpStepClaim, protocol.OpStepReport, protocol.OpChangesFind, protocol.OpFrictionMarkLead, protocol.OpFrictionReport:
 	default:
 		return nil, false, nil
 	}
@@ -100,20 +100,6 @@ func (lc *localConn) dispatchDelivery(ctx context.Context, client, method string
 			Harness: info.Harness, Model: info.Model, Entries: a.Friction}
 		var out protocol.FrictionReportResult
 		err := d.deliveryCall(ctx, protocol.FrameFrictionReport, q, &out)
-		return out, true, err
-	case protocol.OpJudgmentRecord:
-		if info.Worker != nil {
-			return nil, true, errors.New("a worker does not record owner decisions")
-		}
-		var a protocol.JudgmentRecordArgs
-		if err := decodeDeliveryArgs(method, raw, &a); err != nil {
-			return nil, true, err
-		}
-		if err := a.Validate(); err != nil {
-			return nil, true, err
-		}
-		var out protocol.JudgmentRecordResult
-		err := d.deliveryCall(ctx, protocol.FrameJudgmentRecord, protocol.JudgmentRecordRequest{SessionID: sid, JudgmentRecordArgs: a}, &out)
 		return out, true, err
 	case protocol.OpStepReport:
 		if info.Worker != nil {

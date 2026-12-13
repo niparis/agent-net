@@ -248,21 +248,6 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 			return nil, errors.New("CTO network session is not registered; retry after the gateway reconnects")
 		}
 		return d.stepReportReply(ctx, sid, protocol.SessionInfo{}, a)
-	case "agent_owner_judgment_record":
-		var p protocol.JudgmentRecordArgs
-		if err := decodeCTOArgs(name, raw, &p); err != nil {
-			return nil, err
-		}
-		if err := p.Validate(); err != nil {
-			return nil, err
-		}
-		sid := d.ctoSessionID()
-		if sid == "" {
-			return nil, errors.New("CTO network session is not registered; retry after the gateway reconnects")
-		}
-		var out protocol.JudgmentRecordResult
-		err := d.deliveryCall(ctx, protocol.FrameJudgmentRecord, protocol.JudgmentRecordRequest{SessionID: sid, JudgmentRecordArgs: p}, &out)
-		return out, err
 	case "agent_note_write", "agent_notes_find":
 		return d.ctoNotes(ctx, name, raw)
 	case "agent_protected_providers_set":
@@ -555,7 +540,6 @@ var ctoOwnerMethods = map[string]bool{
 	"outcome_overrule": true,
 	"sessions_archive": true, "session_trust": true, "folder_trust": true, "folder_mcp": true, "process_stop": true, "session_rename": true, "session_replace": true, "node_rename": true, "machine_remove": true, "machine_rotate": true, "project_display_set": true, "integrations_set": true,
 	"held_answer":  true,
-	"judgment_add": true,
 	"cto_settings": true, "cto_send": true, "cto_new": true,
 }
 var ctoLocalMethods = map[string]bool{

@@ -388,18 +388,18 @@ Standing orders and notes.
 
 ### standing_orders
 
-- **Holds:** One lasting text kept by the gateway: an owner standing order or rule, an owner judgment (answer or correction), or a named note written by an agent, with its tags and use count. A judgment can be voided (`voided_at`, `void_reason`): the row stays, with the reason, and no judgment search, list or brief shows it.
+- **Holds:** One lasting text kept by the gateway: an owner standing order or rule, or a named note written by an agent, with its tags and use count.
 - **Written by:** `gateway/chief.go`, `gateway/notes.go`, `gateway/notes_copy.go`, `gateway/owner_answers.go`, `gateway/standing.go`, `gateway/store.go`
 - **Read by:** `gateway/brief.go`, `gateway/chief.go`, `gateway/node_scopes.go`, `gateway/notes.go`, `gateway/notes_copy.go`, `gateway/owner_answers.go`, `gateway/standing.go`, `gateway/store.go`
-- **Shown in:** TUI, Settings; tool `agent_note_write`; tool `agent_notes_find`; tool `agent_owner_judgment_record`; tool `agent_owner_judgments_find`; CTO op `cto_standing_orders`
+- **Shown in:** TUI, Settings; tool `agent_note_write`; tool `agent_notes_find`; CTO op `cto_standing_orders`
 - **Kept:** Until the owner or the note writer removes it.
 
 ### standing_orders_fts
 
-- **Holds:** The searchable full text index (FTS5) of standing orders: the text and tags of each row, so notes and judgments can be searched by word.
+- **Holds:** The searchable full text index (FTS5) of standing orders: the text and tags of each row, so orders and notes can be searched by word.
 - **Written by:** `standing_orders`, `gateway/notes.go`, `gateway/store.go`
 - **Read by:** `gateway/standing.go`
-- **Shown in:** tool `agent_owner_judgments_find`; CTO op `cto_standing_orders`
+- **Shown in:** CTO op `cto_standing_orders`
 - **Kept:** Kept in step with standing_orders by triggers (insert, update, delete).
 
 ## Delivery

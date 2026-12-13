@@ -51,8 +51,8 @@ func checkInputRoot(t *testing.T, name string, raw json.RawMessage) {
 }
 
 func TestInputSchemaShape(t *testing.T) {
-	if len(Tools) != 57 {
-		t.Errorf("catalog has %d tools, want 57", len(Tools))
+	if len(Tools) != 55 {
+		t.Errorf("catalog has %d tools, want 55", len(Tools))
 	}
 	for _, tool := range Tools {
 		checkInputRoot(t, tool.Name, tool.InputSchema)
@@ -297,13 +297,13 @@ func TestBotRole(t *testing.T) {
 }
 
 func TestExistingRoleListsUnchanged(t *testing.T) {
-	if got, want := names(ForRole(RoleAgent)), []string{"agent_announce", "agent_bar_edit", "agent_change_submit", "agent_changes_find", "agent_file_send", "agent_friction_mark", "agent_friction_report", "agent_graph_read", "agent_machine_log", "agent_machines_find", "agent_mcp_servers_find", "agent_mcp_test", "agent_message_reply", "agent_message_send", "agent_message_withdraw", "agent_messages_find", "agent_note_write", "agent_notes_find", "agent_owner_judgment_record", "agent_owner_judgments_find", "agent_owner_words_find", "agent_project_add", "agent_projects_find", "agent_sessions_find", "agent_settings_read", "agent_step_claim", "agent_step_report", "agent_worker_profile_add", "agent_worker_profile_remove", "agent_worker_profiles_find", "agent_worker_start", "agent_worker_start_override", "agent_worker_stop", "agent_workers_find"}; !reflect.DeepEqual(got, want) {
+	if got, want := names(ForRole(RoleAgent)), []string{"agent_announce", "agent_bar_edit", "agent_change_submit", "agent_changes_find", "agent_file_send", "agent_friction_mark", "agent_friction_report", "agent_graph_read", "agent_machine_log", "agent_machines_find", "agent_mcp_servers_find", "agent_mcp_test", "agent_message_reply", "agent_message_send", "agent_message_withdraw", "agent_messages_find", "agent_note_write", "agent_notes_find", "agent_owner_words_find", "agent_project_add", "agent_projects_find", "agent_sessions_find", "agent_settings_read", "agent_step_claim", "agent_step_report", "agent_worker_profile_add", "agent_worker_profile_remove", "agent_worker_profiles_find", "agent_worker_start", "agent_worker_start_override", "agent_worker_stop", "agent_workers_find"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("RoleAgent tools changed: %v", got)
 	}
-	if got, want := names(ForRole(RoleWorker)), []string{"agent_changes_find", "agent_file_send", "agent_friction_report", "agent_graph_read", "agent_handback", "agent_machine_log", "agent_machines_find", "agent_mcp_servers_find", "agent_message_reply", "agent_message_send", "agent_message_withdraw", "agent_messages_find", "agent_note_write", "agent_notes_find", "agent_owner_judgments_find", "agent_projects_find", "agent_sessions_find", "agent_settings_read", "agent_workers_find"}; !reflect.DeepEqual(got, want) {
+	if got, want := names(ForRole(RoleWorker)), []string{"agent_changes_find", "agent_file_send", "agent_friction_report", "agent_graph_read", "agent_handback", "agent_machine_log", "agent_machines_find", "agent_mcp_servers_find", "agent_message_reply", "agent_message_send", "agent_message_withdraw", "agent_messages_find", "agent_note_write", "agent_notes_find", "agent_projects_find", "agent_sessions_find", "agent_settings_read", "agent_workers_find"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("RoleWorker tools changed: %v", got)
 	}
-	if got, want := names(ForRole(RoleCTO)), []string{"agent_graph_read", "agent_machine_log", "agent_machines_find", "agent_mcp_servers_find", "agent_message_reply", "agent_message_send", "agent_message_withdraw", "agent_messages_find", "agent_note_write", "agent_notes_find", "agent_owner_judgment_record", "agent_owner_judgments_find", "agent_owner_words_find", "agent_projects_find", "agent_protected_providers_get", "agent_protected_providers_set", "agent_sessions_find", "agent_settings_read", "agent_worker_profile_add", "agent_worker_profile_remove", "agent_worker_profiles_find", "agent_workers_find", "answer", "cto_new", "cto_owner_items_find", "cto_placement_memory", "cto_standing_orders", "cto_ui_show", "graph_change", "mcp_call", "mcp_change", "project_change", "projects_layout", "session_change", "sessions_archive", "settings_change", "skill_archive", "skills", "worker_change"}; !reflect.DeepEqual(got, want) {
+	if got, want := names(ForRole(RoleCTO)), []string{"agent_graph_read", "agent_machine_log", "agent_machines_find", "agent_mcp_servers_find", "agent_message_reply", "agent_message_send", "agent_message_withdraw", "agent_messages_find", "agent_note_write", "agent_notes_find", "agent_owner_words_find", "agent_projects_find", "agent_protected_providers_get", "agent_protected_providers_set", "agent_sessions_find", "agent_settings_read", "agent_worker_profile_add", "agent_worker_profile_remove", "agent_worker_profiles_find", "agent_workers_find", "answer", "cto_new", "cto_owner_items_find", "cto_placement_memory", "cto_standing_orders", "cto_ui_show", "graph_change", "mcp_call", "mcp_change", "project_change", "projects_layout", "session_change", "sessions_archive", "settings_change", "skill_archive", "skills", "worker_change"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("RoleCTO tools changed: %v", got)
 	}
 	for _, role := range []Role{RoleAgent, RoleWorker, RoleCTO} {
@@ -422,5 +422,15 @@ func TestFileSendCatalog(t *testing.T) {
 	output := decodeObject(t, found.Name, found.OutputSchema)
 	if !reflect.DeepEqual(output["required"], []any{"message_id", "files"}) {
 		t.Errorf("output required = %v", output["required"])
+	}
+}
+
+// The owner's judgments are gone: no tool in the catalog reads or records them.
+// The owner's standing orders and gateway notes are read by other tools.
+func TestOwnerJudgmentToolsAreGone(t *testing.T) {
+	for _, tool := range Tools {
+		if tool.Name == "agent_owner_judgments_find" || tool.Name == "agent_owner_judgment_record" {
+			t.Errorf("%s is still in the catalog", tool.Name)
+		}
 	}
 }

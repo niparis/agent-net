@@ -1,19 +1,14 @@
 package gateway
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
-
-// chiefJudgmentArea is the area of the judgments that teach the chief.
-const chiefJudgmentArea = "chief"
 
 // StandingOrders lists the owner's standing orders and rules, oldest first.
 func (s *Store) StandingOrders() ([]protocol.StandingOrder, error) {
@@ -182,226 +177,6 @@ func (s *Store) StandingOrderHistory(id string) ([]protocol.StandingOrder, error
 	return out, rows.Err()
 }
 
-// AddJudgment adds a correction or rule to the owner judgment store.
-func (s *Store) AddJudgment(q protocol.JudgmentAddRequest) (protocol.StandingOrder, error) {
-	return addJudgment(s.db, time.Now(), q)
-}
-
-// addJudgment is the one write path of corrections and rules. Owner marks on
-// asks use it inside their own transaction.
-func addJudgment(db execer, now time.Time, q protocol.JudgmentAddRequest) (protocol.StandingOrder, error) {
-	if q.Kind != protocol.StandingKindCorrection && q.Kind != protocol.StandingKindRule && q.Kind != protocol.StandingKindAnswer {
-		return protocol.StandingOrder{}, errors.New("judgment kind must be correction, rule or answer")
-	}
-	text, err := protocol.CleanStandingText(q.Text)
-	if err != nil {
-		return protocol.StandingOrder{}, err
-	}
-	if q.Kind == protocol.StandingKindAnswer && isSlashCommand(text) {
-		return protocol.StandingOrder{}, errors.New("a slash command is not the owner's decision and is not stored as one")
-	}
-	// A scoped rule (decision 0150) holds only where its area and action say.
-	if q.Action != "" {
-		scope := protocol.RuleScope{Area: q.Area, Action: q.Action, Category: q.Category}
-		if err := scope.Validate(); err != nil {
-			return protocol.StandingOrder{}, err
-		}
-		scope = scope.Normalize()
-		q.Area, q.Action, q.Category = scope.Area, scope.Action, scope.Category
-	}
-	o := protocol.StandingOrder{
-		ID:        protocol.NewID("so"),
-		Text:      text,
-		SavedAt:   now.Unix(),
-		Source:    protocol.StandingSourceOwner,
-		Kind:      q.Kind,
-		Area:      q.Area,
-		Ref:       q.Ref,
-		Action:    q.Action,
-		Category:  q.Category,
-		Tags:      []string{},
-		Pinned:    false,
-		UpdatedAt: 0,
-	}
-	if q.Source != "" {
-		o.Source = q.Source
-	}
-	_, err = db.Exec(`INSERT INTO standing_orders(id,text,saved_at,source,tags,pinned,updated_at,kind,area,ref,action,category) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-		o.ID, o.Text, o.SavedAt, o.Source, "[]", 0, 0, o.Kind, o.Area, o.Ref, o.Action, o.Category)
-	return o, err
-}
-
-// FindJudgments searches the owner judgment store: ranked rows with snippets
-// when query is provided, or the newest first when no query is given. With
-// Marks it returns only the owner's corrections to the chief (area chief).
-func (s *Store) FindJudgments(q protocol.JudgmentsFindRequest) ([]protocol.StandingOrder, error) {
-	limit := q.Limit
-	if limit <= 0 {
-		limit = 20
-	} else if limit > 100 {
-		limit = 100
-	}
-	offset := q.Offset
-	if offset < 0 {
-		offset = 0
-	}
-	kind, area := q.Kind, q.Area
-	if q.Marks {
-		kind, area = protocol.StandingKindCorrection, chiefJudgmentArea
-	}
-
-	// Gateway notes are judgments too, but an agent's note is not the owner's
-	// past decision: they come only when the kind names a note kind or the
-	// caller asks for the stale ones.
-	notes, stale := 0, 0
-	switch kind {
-	case protocol.StandingKindFeedback, protocol.StandingKindFact, protocol.StandingKindReference:
-		notes = 1
-	}
-	var cutoff int64
-	if q.Stale {
-		notes, stale = 1, 1
-		cutoff = time.Now().Add(-time.Duration(protocol.NotesStaleDays) * 24 * time.Hour).Unix()
-	}
-	idFilter := map[string]bool{}
-	if q.JudgmentID != "" {
-		idFilter[q.JudgmentID] = true
-	}
-	for _, id := range q.IDs {
-		if id != "" {
-			idFilter[id] = true
-		}
-	}
-	const cols = `o.id,o.text,o.saved_at,o.source,o.tags,o.pinned,o.updated_at,%s,o.kind,o.area,o.ref,o.action,o.category,o.scope,o.scope_ref,o.name,o.description,o.used_at,o.uses`
-	const noteFilter = ` AND (o.name='' OR ?=1) AND (?=0 OR (o.name<>'' AND MAX(o.used_at,o.saved_at,o.updated_at)<?))`
-	var rows *sql.Rows
-	var err error
-	if len(idFilter) > 0 {
-		var placeholders []string
-		var args []any
-		for id := range idFilter {
-			placeholders = append(placeholders, "?")
-			args = append(args, id)
-		}
-		inClause := strings.Join(placeholders, ",")
-		query := fmt.Sprintf(`SELECT `+cols+`
- FROM standing_orders o
- WHERE o.id IN (%s) AND o.voided_at=0
- ORDER BY o.pinned DESC, o.saved_at DESC, o.rowid DESC LIMIT ? OFFSET ?`, `''`, inClause)
-		args = append(args, limit, offset)
-		rows, err = s.db.Query(query, args...)
-	} else if match := ftsMatch(q.Query); match != "" {
-		rows, err = s.db.Query(fmt.Sprintf(`SELECT `+cols, `snippet(standing_orders_fts,0,'[',']','...',24)`)+`
- FROM standing_orders_fts JOIN standing_orders o ON o.rowid=standing_orders_fts.rowid
- WHERE standing_orders_fts MATCH ?
-   AND (?='' OR o.area=?)
-   AND (?='' OR o.kind=?)
-   AND (?='' OR o.ref=?) AND o.voided_at=0`+noteFilter+`
- ORDER BY bm25(standing_orders_fts), o.id LIMIT ? OFFSET ?`, match, area, area, kind, kind, q.Ref, q.Ref, notes, stale, cutoff, limit, offset)
-	} else {
-		rows, err = s.db.Query(fmt.Sprintf(`SELECT `+cols, `''`)+`
- FROM standing_orders o
- WHERE (?='' OR o.area=?)
-   AND (?='' OR o.kind=?)
-   AND (?='' OR o.ref=?) AND o.voided_at=0`+noteFilter+`
- ORDER BY o.pinned DESC, o.saved_at DESC, o.rowid DESC LIMIT ? OFFSET ?`, area, area, kind, kind, q.Ref, q.Ref, notes, stale, cutoff, limit, offset)
-	}
-	if err != nil {
-		return nil, err
-	}
-	out := []protocol.StandingOrder{}
-	for rows.Next() {
-		var o protocol.StandingOrder
-		var tags string
-		if err := rows.Scan(&o.ID, &o.Text, &o.SavedAt, &o.Source, &tags, &o.Pinned, &o.UpdatedAt, &o.Snippet, &o.Kind, &o.Area, &o.Ref, &o.Action, &o.Category, &o.Scope, &o.ScopeRef, &o.Name, &o.Description, &o.UsedAt, &o.Uses); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		json.Unmarshal([]byte(tags), &o.Tags)
-		o.Stale = noteStale(o, time.Now())
-		out = append(out, o)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// addRule stores a judgment in its own transaction.
-func (s *Store) addRule(q protocol.JudgmentAddRequest, source string) (protocol.StandingOrder, error) {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return protocol.StandingOrder{}, err
-	}
-	defer tx.Rollback()
-	o, err := s.addRuleTx(tx, q, source)
-	if err != nil {
-		return o, err
-	}
-	return o, tx.Commit()
-}
-
-// addRuleTx stores a judgment in the caller's transaction and logs it.
-func (s *Store) addRuleTx(tx *sql.Tx, q protocol.JudgmentAddRequest, source string) (protocol.StandingOrder, error) {
-	o, err := addJudgment(tx, s.now(), q)
-	if err != nil {
-		return o, reject("%v", err)
-	}
-	s.logf("judgment.added", "id", o.ID, "kind", o.Kind, "source", source, "area", o.Area, "action", o.Action)
-	return o, nil
-}
-
-// RecordJudgment records a decision the owner made in a live chat with the
-// chief of staff or the CTO (agent_owner_judgment_record). Only those two
-// sessions, on their own machine, may record. A scope makes it a rule.
-func (s *Store) RecordJudgment(node string, q protocol.JudgmentRecordRequest) (protocol.StandingOrder, error) {
-	if err := q.Validate(); err != nil {
-		return protocol.StandingOrder{}, reject("%v", err)
-	}
-	var harness, sessionNode string
-	err := s.db.QueryRow(`SELECT harness,node_id FROM sessions WHERE id=? AND archived_at=0`, q.SessionID).Scan(&harness, &sessionNode)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return protocol.StandingOrder{}, err
-	}
-	chief, err := chiefSession(s.db)
-	if err != nil {
-		return protocol.StandingOrder{}, err
-	}
-	source := ""
-	switch {
-	case sessionNode == "" || sessionNode != node:
-	case harness == "cto":
-		source = "cto"
-	case chief != "" && chief == q.SessionID:
-		source = "chief"
-	}
-	if source == "" {
-		return protocol.StandingOrder{}, reject("only the chief of staff or the CTO records the owner's decisions")
-	}
-	add := protocol.JudgmentAddRequest{Kind: protocol.StandingKindAnswer, Text: q.Text, Ref: "chat:" + q.SessionID, Source: protocol.StandingSourceOwner}
-	if q.Area != "" || q.Action != "" {
-		add.Kind, add.Area, add.Action, add.Category = protocol.StandingKindRule, q.Area, q.Action, q.Category
-	}
-	return s.addRule(add, source)
-}
-
-// MarksStored counts the owner's correction rows in the judgment store.
-func (s *Store) MarksStored() (int, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM standing_orders WHERE kind=? AND area=?`, protocol.StandingKindCorrection, chiefJudgmentArea).Scan(&n)
-	return n, err
-}
-
-// marksNote explains an empty marks result.
-func marksNote(stored, offset int) string {
-	if stored == 0 {
-		return "0 owner marks are stored."
-	}
-	return fmt.Sprintf("%d owner marks are stored, none at offset %d.", stored, offset)
-}
-
 // ftsMatch turns a search the way a person types it into an FTS5 MATCH
 // expression. Every term becomes a quoted string, so a hyphen, a colon or a
 // stray quote is text and not FTS5 syntax. Terms join with AND. An upper-case
@@ -469,13 +244,4 @@ func ftsMatch(query string) string {
 		out = append(out, p)
 	}
 	return strings.Join(out, " ")
-}
-
-// isSlashCommand says whether words are a slash command, such as the
-// "/compact ..." line agent-net types into an idle session. A slash command is
-// never the owner's decision, so the gateway does not store it as one. A
-// leading backslash is the escaped form of the same line.
-func isSlashCommand(words string) bool {
-	words = strings.TrimPrefix(strings.TrimSpace(words), `\`)
-	return strings.HasPrefix(words, "/")
 }

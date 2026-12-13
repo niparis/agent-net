@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // Standing orders are the owner's durable instructions to the CTO. The gateway
 // keeps them, so they survive CTO restarts and machine changes. The CTO reads
-// them at the start of every conversation (ctoSystemPrompt, ctoFirstTurn).
+// them with cto_standing_orders; they are not in its start text.
 
 // standingOrdersOp runs one standing order call. source is who saves: the
 // owner's own words from the TUI, or the CTO on the owner's instruction.
@@ -100,39 +99,19 @@ func (d *Daemon) ctoStandingOrders(ctx context.Context, raw json.RawMessage) (an
 	return res, nil
 }
 
-// standingOrdersBrief reads the orders for a new CTO conversation. A gateway
-// that is down gives no orders and never blocks the CTO.
-func (d *Daemon) standingOrdersBrief(ctx context.Context) string {
-	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	res, err := d.standingOrdersOp(cctx, protocol.StandingOrdersRequest{Action: protocol.StandingActionList}, "")
-	if err != nil {
+// ctoStartBlock is what a new CTO conversation reads besides its brief: its
+// charter, read through context.get as every other session reads it, and the
+// titles of its gateway notes (decision 0158). The CTO has no policy-hook turn,
+// which is how a coding Claude session gets the notes index, so its start text
+// is the one place it can arrive. Before the CTO's network session exists there
+// is no charter or notes to show.
+func (d *Daemon) ctoStartBlock(ctx context.Context) string {
+	sid := d.ctoSessionID()
+	if sid == "" {
 		return ""
 	}
-	return protocol.StandingOrdersBrief(res.Orders)
-}
-
-// ctoStartBlock is what a new CTO conversation reads besides its brief: the
-// owner's standing orders and the titles of its gateway notes (decision 0158).
-// The CTO has no policy-hook turn, which is how a coding Claude session gets
-// the notes index, so its start text is the one place it can arrive. Before the
-// CTO's network session exists there are no notes to show.
-func (d *Daemon) ctoStartBlock(ctx context.Context) string {
-	block := d.standingOrdersBrief(ctx)
-	if sid := d.ctoSessionID(); sid != "" {
-		_, notes := d.sessionContext(ctx, sid, "")
-		block = joinCharter(block, notes)
-	}
-	return joinCharter(block, d.ctoHandoverPointer())
-}
-
-// ctoHandoverPointer points a new conversation at the handover note a switch
-// of harness left (decision 0171), or is "" when there is none.
-func (d *Daemon) ctoHandoverPointer() string {
-	if name := d.latestHandoverNote(); name != "" {
-		return "Latest handover note: " + name + ". Read it with agent_notes_find, then its open asks, before anything else."
-	}
-	return ""
+	charter, notes := d.sessionContext(ctx, sid, "")
+	return joinCharter(charter, notes)
 }
 
 // ctoSystemPrompt is the CTO brief plus its start block, for a harness that
@@ -151,16 +130,4 @@ func (d *Daemon) ctoFirstTurn(ctx context.Context, text string) string {
 		return block + "\n\n" + text
 	}
 	return text
-}
-
-func (d *Daemon) judgmentsFind(ctx context.Context, q protocol.JudgmentsFindRequest) (any, error) {
-	raw, err := d.call(ctx, "judgment.find", q)
-	if err != nil {
-		return nil, err
-	}
-	var res map[string]any
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return nil, err
-	}
-	return res, nil
 }

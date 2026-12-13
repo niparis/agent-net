@@ -4,7 +4,7 @@ import (
 	"context"
 )
 
-// The start block is the standing orders, the note titles and the charter of a
+// The start block is the charter and the note titles of a
 // session. Each harness gets it at start (ctoFirstTurn and the system prompt for
 // the CTO, the thread instructions for Codex). Claude gets it again after a
 // compaction from its PostCompact hook, which is the charter's per-turn path

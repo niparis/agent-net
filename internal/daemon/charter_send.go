@@ -139,17 +139,13 @@ func (d *Daemon) charterBlockForTurn(sid, charter string) string {
 	return charter
 }
 
-// The Claude CTO gets its start block (standing orders, note titles, the
-// latest handover note) in the system prompt at launch. A compaction keeps that
-// text as it was, and a change to the orders never reaches it. Its prompt hook
-// therefore sends the current block in the same form a coding session gets its
-// charter and notes: once on the first prompt after a compaction, and again
-// when the orders or the note titles change. The state is per conversation, so
-// a new conversation, whose system prompt is new, starts from its launch.
-
-// ctoNoStandingOrders stands for an empty order list, so removing the last
-// order is a change the CTO is told about.
-const ctoNoStandingOrders = "[agent-net] The owner has no standing orders now."
+// The Claude CTO gets its start block (its charter and note titles) in the
+// system prompt at launch. A compaction keeps that text as it was, and a change
+// to the charter never reaches it. Its prompt hook therefore sends the current
+// block in the same form a coding session gets its charter and notes: once on
+// the first prompt after a compaction, and again when the charter or the note
+// titles change. The state is per conversation, so a new conversation, whose
+// system prompt is new, starts from its launch.
 
 // ctoTurnKey is the charter state key of a CTO conversation. It cannot be a
 // gateway session ID.
@@ -178,36 +174,29 @@ func (c *charterSendState) seed(sid, charter, notes string) bool {
 }
 
 // ctoBlockForTurn is the start block text the Claude CTO's prompt hook prints
-// this turn, or "" when its conversation has the current one. The first
-// prompt the daemon sees of a conversation only records the block: the launch
-// put it in the system prompt. A read that fails sends nothing and changes no
-// state, so a gateway that is down never looks like removed orders.
+// this turn, or "" when its conversation has the current one. The block is the
+// CTO's charter and note titles, read through context.get. The first prompt the
+// daemon sees of a conversation only records the block: the launch put it in
+// the system prompt. A read that fails sends nothing and changes no state, so a
+// gateway that is down never looks like a removed charter.
 func (d *Daemon) ctoBlockForTurn(ctx context.Context, native string) string {
-	// The hook gives up after 3 seconds, so both reads share one short budget.
+	sid := d.ctoSessionID()
+	if sid == "" {
+		return ""
+	}
+	// The hook gives up after 3 seconds, so the read has one short budget.
 	ctx, cancel := context.WithTimeout(ctx, policyCallTimeout)
 	defer cancel()
-	res, err := d.standingOrdersOp(ctx, protocol.StandingOrdersRequest{Action: protocol.StandingActionList}, "")
-	if err != nil {
+	raw, err := d.call(ctx, "context.get", protocol.PolicyGet{SessionID: sid})
+	var got protocol.PolicyGot
+	if err != nil || json.Unmarshal(raw, &got) != nil {
 		return ""
-	}
-	orders := joinCharter(protocol.StandingOrdersBrief(res.Orders), d.ctoHandoverPointer())
-	if orders == "" {
-		orders = ctoNoStandingOrders
-	}
-	notes := ""
-	if sid := d.ctoSessionID(); sid != "" {
-		raw, err := d.call(ctx, "context.get", protocol.PolicyGet{SessionID: sid})
-		var got protocol.PolicyGot
-		if err != nil || json.Unmarshal(raw, &got) != nil {
-			return ""
-		}
-		notes = got.Notes
 	}
 	key := ctoTurnKey(native)
-	if d.charterSends.seed(key, orders, notes) {
+	if d.charterSends.seed(key, got.Charter, got.Notes) {
 		return ""
 	}
-	return joinCharter(d.charterBlockForTurn(key, orders), d.notesBlockForTurn(key, notes))
+	return joinCharter(d.charterBlockForTurn(key, got.Charter), d.notesBlockForTurn(key, got.Notes))
 }
 
 // notesBlockForTurn is the notes line the Claude Code hook prints this turn:

@@ -347,7 +347,7 @@ Claude has its built-in tools and reads the owner's Claude settings, hooks and
 plugins, as a coding session does ([decision 0157](decisions/0157-cto-full-power-and-own-folders.md)).
 The CTO prompt is added with `--append-system-prompt`, so Claude Code's default
 system prompt, with its built-in tool guidance, stays. The CTO's start text
-(its brief, the owner's standing orders and the titles of its gateway notes)
+(its brief, its charter and the titles of its gateway notes)
 is part of that prompt, or of the first message for OpenCode. Claude Code's auto
 memory is off for the CTO (`autoMemoryEnabled: false` in its launch settings):
 its memory is its gateway notes, saved with `agent_note_write` and read with
@@ -407,7 +407,7 @@ keeps its state, and the gateway stores one notice per message.
 
 A Codex thread gets its project's charter and the note titles as developer
 instructions when it starts. After a compaction, the next turn of a session
-carries its start block again (standing orders, note titles and charter). Claude Code gets it from its
+carries its start block again (charter and note titles). Claude Code gets it from its
 PostCompact hook. OpenCode and Codex get it on their next turn after the
 daemon's compaction event.
 
@@ -500,7 +500,6 @@ names are `overview`, `sessions`, `session`, `proposals`, `feed`, `messages`,
 | CTO read | Source and detail |
 |---|---|
 | `agent_sessions_find` | Sessions and one session's full profile by id or session |
-| `agent_owner_judgments_find` | The owner's judgments (orders, rules, answers, corrections) by text, id or ids |
 | `agent_owner_words_find` | For repo leads, the chief of staff and the CTO: whether the owner typed a quote in the last 24 hours, and where and when (see Owner words check). Never the text. |
 | `agent_notes_find`, `agent_note_write` | The CTO's notes (agent `cto`) and the owner-wide ones, as for an agent (see Gateway notes) |
 | `agent_machines_find` | Machines, and one machine's details by id or machine (health, load, processes, models, quotas or track record) |
@@ -2348,30 +2347,6 @@ or the CTO's live read tools:
   gateway writes one log line (`chief.no_chief`) with the sender, reference and
   first line.
 
-### Standing rules and judgments
-
-**`agent_owner_judgment_record {text, area, action, category}`** (the chief of
-staff and the CTO only; other sessions are refused) records a decision the
-owner made in a live chat, in the same turn. With `area` and `action` it stores
-a rule (`kind` `rule`, `standing_orders.action` and `standing_orders.category`);
-without them it stores a judgment (`kind` `answer`, `ref` `chat:<session>`).
-`area` is `network` or `repo:<name>`. A rule in `money`,
-`secrets`, `security` or `client_facing` must name a repo; a network
-rule there is refused. It answers `{id, kind, area, action, category}`. The
-daemon sends it to the gateway as `judgment.record` with the caller's session.
-
-**`agent_owner_judgments_find {query, area, kind, limit, offset}`** searches
-live judgments in `standing_orders`. A search term with a hyphen or colon is
-plain text; `OR` between terms, a quoted phrase and a trailing `*` still work.
-
-- **Void state.** A judgment can be voided: `standing_orders.voided_at`
-  (integer, `0` when the row is live) and `standing_orders.void_reason` (text)
-  hold when and why. A voided row stays in the table and keeps its full text,
-  but `agent_owner_judgments_find` and the CTO standing orders list and search
-  skip it. No row is deleted.
-- **Slash commands are not owner words.** `agent_owner_judgment_record` refuses
-  a text whose answer part starts with `/` (or `\/`) with one line.
-
 ## Role sessions (decision 0203)
 
 A managed role is a `roleSpec` in `internal/daemon/role_session.go`. It holds
@@ -3776,7 +3751,7 @@ also includes `io_pressure=` from `/proc/pressure/io` and `mem=` from
 dump is written per freeze and one per 10 minutes; no call waits for it and no
 store lock is taken.
 
-Standing orders and owner judgments live in the gateway's standing_orders table: id, text,
+Standing orders live in the gateway's standing_orders table: id, text,
 saved_at, source, tags (a JSON list), pinned, updated_at, kind (order, rule, answer,
 correction), area (optional repo name) and ref (optional ask id). An external-content
 standing_orders_fts FTS5 index follows text and tags through triggers.
@@ -3786,22 +3761,7 @@ snippet; tag, source and saved_since narrow the results. The CTO tool accepts
 save, list, read, update, remove, search and history. Update accepts text, tags
 and pinned independently.
 
-When the owner answers, approves or refuses an ask with an answer string (actor owner),
-an answer row (kind answer) is automatically saved with text "Q: <question> / A: <answer>",
-area set to the ask's project, and ref set to the ask id. Automatic closes,
-CTO resolutions and chief actions do not record answer rows. The operator method
-judgment_add records corrections or rules with kind, text, area and ref.
-
-All agents can search the owner's past decisions with agent_owner_judgments_find
-(query, area, kind, limit, offset). `marks: true` returns only the owner's
-marks, with the ask, its whole question, the chief's disposition and the time.
-Judgments are queried on demand rather than injected into every prompt.
-
-At the start of each CTO conversation, orders enter the system prompt or
-precede the first owner message, depending on the harness. Only orders and rules
-load. Up to 4096 bytes of order text load as before. Above that budget, pinned orders always load, then
-the newest orders that fit. Pins may exceed the budget. Omitted orders add:
-"N more standing orders: search them with cto_standing_orders search".
+The CTO's start text carries its charter and the titles of its gateway notes. It does not carry the standing orders: the CTO reads them with `cto_standing_orders`.
 
 ### Owner words check
 
@@ -3809,7 +3769,7 @@ the newest orders that fit. Pins may exceed the budget. Omitted orders add:
 
 ### Gateway notes
 
-Notes are named memory kept at the gateway, in the same `standing_orders` table as the owner judgments ([decision 0158](decisions/0158-gateway-notes-v1.md)). A note is a row with a `name`. The migration adds the columns `scope` (`agent`, `project` or `owner`; old rows are `owner`), `scope_ref` (the agent node or the project; empty for `owner`), `name`, `description`, `used_at` and `uses`. One note exists per `(scope, scope_ref, name)`.
+Notes are named memory kept at the gateway, in the `standing_orders` table ([decision 0158](decisions/0158-gateway-notes-v1.md)). A note is a row with a `name`. The migration adds the columns `scope` (`agent`, `project` or `owner`; old rows are `owner`), `scope_ref` (the agent node or the project; empty for `owner`), `name`, `description`, `used_at` and `uses`. One note exists per `(scope, scope_ref, name)`.
 
 Two agent tools, in the catalog for agents, workers and the CTO (Pi and OpenCode get them through `tools.gen.ts`):
 
@@ -3820,7 +3780,7 @@ The gateway reads the agent and the project from the calling session. A worker u
 
 At session start `context.get` answers the charter text in `charter` and the notes line in a separate field, `notes`: `[agent-net] Your notes (<count>): <names>. Read one with agent_notes_find; save one with agent_note_write.` The count is the agent's and the project's notes; the names are the 5 most used of them, in name order, with `...` when there are more. Owner-wide notes are not listed; `agent_notes_find` finds them. A session with no own notes gets no line. Descriptions and bodies are never in it. The notes are kept out of the charter text because the daemon hashes that text to decide when to send it again. A Claude Code session gets the line on its first prompt, after a compaction, and when the line changes. A new body or description sends nothing. Pi and OpenCode get the line with every request.
 
-The owner judgments view lists notes when `agent_owner_judgments_find` has `kind` `feedback`, `fact` or `reference`, or `stale: true`; rows then carry `scope`, `scope_ref`, `name`, `description`, `uses`, `used_at` and `stale`. Without these, notes are not returned as judgments. In the TUI, Settings, "Standing orders and notes" lists each note with kind, name, description and scope, and marks stale ones; `x` deletes one and `u` puts it back (`standing_orders` with `action` `list` also answers `notes`).
+In the TUI, Settings, "Standing orders and notes" lists each note with kind, name, description and scope, and marks stale ones; `x` deletes one and `u` puts it back (`standing_orders` with `action` `list` also answers `notes`).
 
 ### Automatic nudges
 

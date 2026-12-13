@@ -8,8 +8,8 @@ import (
 )
 
 // The start text reads the notes on every prompt, so the read must use the
-// note index and not scan every answer and order in the judgment store.
-func TestNotesReadUsesTheNoteIndexAndStaysFastWithManyJudgments(t *testing.T) {
+// note index and not scan every stored answer and order.
+func TestNotesReadUsesTheNoteIndexAndStaysFastWithManyStoredRows(t *testing.T) {
 	s, demo, _ := noteRig(t)
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -50,5 +50,5 @@ func TestNotesReadUsesTheNoteIndexAndStaysFastWithManyJudgments(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Logf("notesIndex with 20000 judgments: %v per call", time.Since(start)/50)
+	t.Logf("notesIndex with 20000 stored rows: %v per call", time.Since(start)/50)
 }

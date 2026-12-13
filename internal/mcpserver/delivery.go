@@ -39,5 +39,4 @@ func addDeliveryTools(s *mcp.Server, call Caller) {
 	deliveryTool[protocol.ChangesFindArgs, protocol.ChangesFindResult](s, call, "agent_changes_find", protocol.OpChangesFind)
 	deliveryTool[protocol.FrictionReportArgs, protocol.FrictionReportResult](s, call, "agent_friction_report", protocol.OpFrictionReport)
 	deliveryTool[protocol.FrictionMarkRequest, protocol.FrictionMarkResult](s, call, "agent_friction_mark", protocol.OpFrictionMarkLead)
-	deliveryTool[protocol.JudgmentRecordArgs, protocol.JudgmentRecordResult](s, call, "agent_owner_judgment_record", protocol.OpJudgmentRecord)
 }

@@ -568,7 +568,8 @@ func runFakeOpenCode() {
 			answer := map[string]any{"id": "msg_" + protocol.NewToken(), "type": "assistant", "content": []map[string]any{{"type": "text", "text": fakeOCHandoverAnswer}}, "time": map[string]any{"created": time.Now().UnixMilli()}}
 			items = append([]map[string]any{answer}, items...)
 		}
-		if prompt.Text == "FAKE:ctofail" {
+		// The owner's text is the end of a first-turn prompt, which starts with the charter block.
+		if strings.HasSuffix(prompt.Text, "FAKE:ctofail") {
 			items = append([]map[string]any{{"id": "msg_" + protocol.NewToken(), "type": "idle", "outcome": "failed", "time": map[string]any{"created": time.Now().UnixMilli()}, "error": map[string]any{"message": "unknown model"}}}, items...)
 		}
 		raw, _ = json.Marshal(items)

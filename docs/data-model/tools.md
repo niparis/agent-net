@@ -194,22 +194,6 @@ Chief of staff only: deliver one informational daily brief for the owner. Give b
 - **Writes:** `messages`, `setting_values`, `sessions`
 - **Gateway operations:** `brief.put`, `brief.status`
 
-### `agent_owner_judgment_record`
-
-Chief of staff and CTO only: record, in the same turn, a decision the owner made in your chat. area and action make it a standing rule.
-
-- **Reads:** `setting_values`, `sessions`
-- **Writes:** `standing_orders`
-- **Gateway operations:** `judgment.record`
-
-### `agent_owner_judgments_find`
-
-Search the owner's past decisions, standing orders, rules, answers and corrections. Ranked for a query, else newest first. marks: true returns only the owner's marks with their asks; offset pages. Agent
-
-- **Reads:** `sessions`, `standing_orders`, `standing_orders_fts`
-- **Writes:** none found
-- **Gateway operations:** `judgment.find`
-
 ### `agent_permission_propose`
 
 Propose Claude Code permission rules or folder trust for the owner to approve.
