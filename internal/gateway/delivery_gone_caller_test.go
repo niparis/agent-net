@@ -44,52 +44,60 @@ func goneCallerRig(t *testing.T) (*callerAgentRig, string) {
 	return r, lead
 }
 
-// A caller session that is gone hands its caller steps to the live lead of its
-// agent, even when that lead holds another open step of the same change.
-func TestGoneCallerStepsGoToItsAgentsLeadEvenWhenItOwnsAnotherStep(t *testing.T) {
+// The lead may close a gone caller's change while retaining its own review.
+func TestGoneCallerLeadCannotAcceptWhileOwningReview(t *testing.T) {
 	r, lead := goneCallerRig(t)
-	// The lead owns the review as the alpha node, so it holds another open
-	// step of the change and the old rule kept it from the caller's steps.
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: protocol.StepReview, Node: "alpha"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	q := r.workerSubmit("feature/gone-caller", commitA)
 	q.SessionID, q.Difficulty = r.caller, "hard"
 	id := r.submit(r.a, q).Change.Change.ID
-	var reviewOwner string
-	if err := r.s.db.QueryRow(`SELECT owner_node FROM delivery_step_tasks WHERE change_id=? AND step='review'`, id).Scan(&reviewOwner); err != nil {
-		t.Fatalf("the lead has no open step of its own: %v", err)
-	}
-	if reviewOwner != "alpha" {
-		t.Fatalf("review task owner = %q, want alpha", reviewOwner)
-	}
+	assertGoneCallerCannotAcceptButCanClose(t, r, lead, id)
+}
 
+func assertGoneCallerCannotAcceptButCanClose(t *testing.T, r *callerAgentRig, lead, id string) {
+	t.Helper()
+	if _, err := r.s.ClaimStep(r.a, protocol.StepClaimRequest{SessionID: lead, ChangeID: id, StepRef: stepAccept, Commit: commitA}); err == nil {
+		t.Fatal("the review owner claimed the caller's accept")
+	}
+	if _, err := r.accept(lead, id, commitA); err == nil {
+		t.Fatal("the review owner passed the caller's accept")
+	}
 	r.g.dispatchStepTasks(context.Background())
 	r.g.flushStepTaskBatches()
-	var acceptNotices int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM `+stepNoticesSQL+` d WHERE d.session_id=? AND d.change_id=? AND d.step='accept' AND d.after_merge=0`, lead, id).Scan(&acceptNotices); err != nil {
+	var notices int
+	if err := r.s.db.QueryRow(`SELECT count(*) FROM `+stepNoticesSQL+` WHERE session_id=? AND change_id=? AND step='accept'`, lead, id).Scan(&notices); err != nil {
 		t.Fatal(err)
 	}
-	if acceptNotices == 0 {
-		t.Fatal("the agent's live lead got no task for the gone caller's accept")
+	if notices != 0 {
+		t.Fatalf("accept notices for review owner = %d, want 0", notices)
 	}
-	var body string
-	if err := r.s.db.QueryRow(`SELECT m.body FROM `+stepNoticesSQL+` d JOIN messages m ON m.id=d.message_id WHERE d.session_id=? AND d.change_id=? AND d.step='accept' ORDER BY m.rowid LIMIT 1`, lead, id).Scan(&body); err != nil {
-		t.Fatalf("no step task for %s: %v", id, err)
+	res := r.mustReport(r.a, protocol.StepReportRequest{SessionID: lead, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultClose, Commit: commitA, Note: "abandoned"})
+	if res.Change.Change.State != protocol.ChangeStopped {
+		t.Fatalf("state after close = %s", res.Change.Change.State)
 	}
-	if !strings.Contains(body, id) {
-		t.Fatalf("the lead's task does not name %s: %s", id, body)
-	}
+}
 
+func TestGoneCallerLeadGetsAcceptWithoutAnotherStep(t *testing.T) {
+	r, lead := goneCallerRig(t)
+	q := r.workerSubmit("feature/gone-free-lead", commitA)
+	q.SessionID = r.caller
+	id := r.submit(r.a, q).Change.Change.ID
+	r.g.dispatchStepTasks(context.Background())
+	r.g.flushStepTaskBatches()
+	var notices int
+	if err := r.s.db.QueryRow(`SELECT count(*) FROM `+stepNoticesSQL+` WHERE session_id=? AND change_id=? AND step='accept'`, lead, id).Scan(&notices); err != nil {
+		t.Fatal(err)
+	}
+	if notices == 0 {
+		t.Fatal("eligible lead got no accept task")
+	}
 	if _, err := r.s.ClaimStep(r.a, protocol.StepClaimRequest{SessionID: lead, ChangeID: id, StepRef: stepAccept, Commit: commitA}); err != nil {
-		t.Fatalf("the lead could not claim the caller's accept: %v", err)
+		t.Fatal(err)
 	}
-	res, err := r.accept(lead, id, commitA)
-	if err != nil {
-		t.Fatalf("the lead could not report the caller's accept: %v", err)
-	}
-	if res.Evidence.By != lead {
-		t.Fatalf("accept evidence by %q, want the lead %q", res.Evidence.By, lead)
+	if _, err := r.accept(lead, id, commitA); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -143,9 +151,8 @@ func TestGoneCallerLeadClosesAnOwnerOnlyDeployApproval(t *testing.T) {
 	}
 }
 
-// A repo lead of another agent, once the gone caller's steps are offered to
-// it, gets them too even when it owns another open step of the change.
-func TestGoneCallerStepsGoToARepoLeadThatOwnsAnotherStep(t *testing.T) {
+// An offered repo lead may close while owning review, but may not accept.
+func TestGoneCallerRepoLeadCannotAcceptWhileOwningReview(t *testing.T) {
 	r := newCallerAgentRig(t)
 	lead := r.leadOf()
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: protocol.StepReview, Node: "lead"}, "owner"); err != nil {
@@ -176,16 +183,10 @@ func TestGoneCallerStepsGoToARepoLeadThatOwnsAnotherStep(t *testing.T) {
 	if err := r.s.db.QueryRow(`SELECT count(*) FROM `+stepNoticesSQL+` d WHERE d.session_id=? AND d.change_id=? AND d.step='accept'`, lead, id).Scan(&acceptNotices); err != nil {
 		t.Fatal(err)
 	}
-	if acceptNotices == 0 {
-		t.Fatal("the repo lead got no task for the gone caller's accept")
+	if acceptNotices != 0 {
+		t.Fatal("the repo lead got an accept task while owning review")
 	}
-	res, err := r.accept(lead, id, commitA)
-	if err != nil {
-		t.Fatalf("the repo lead could not report the caller's accept: %v", err)
-	}
-	if res.Evidence.By != lead {
-		t.Fatalf("accept evidence by %q, want the repo lead %q", res.Evidence.By, lead)
-	}
+	assertGoneCallerCannotAcceptButCanClose(t, r, lead, id)
 }
 
 // A session that does not stand for the caller still cannot close the change,

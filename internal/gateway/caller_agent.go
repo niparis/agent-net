@@ -17,10 +17,8 @@ import (
 // session that submitted the change (decision 0148). Any live session of that
 // agent may claim and report it. When no session of the agent is live, the
 // steps that waited past delivery.step_stuck wake the agent; if that fails the
-// repo lead gets them. A caller session that no longer runs hands its steps to
-// the agent's lead even while that lead owns another step of the change, so a
-// gone caller's steps are not stranded; the lead may close the change, never
-// pass an approval the owner or a delegate decides.
+// repo lead gets them. The lead may close a gone caller's change even while
+// owning another step, but may not claim or pass the caller's steps then.
 //
 // The accept and review of a change whose caller is a merger belong to the
 // merger's parent in the Sessions tree (decision 0208): the merger tests and
@@ -50,7 +48,7 @@ const stepNodePrefix = "step_node:"
 // accept, test and merge the same change. The one exception is the lead
 // session of the caller's agent while the caller's session is gone: it stands
 // for the caller, and may close the change but not pass an approval. It uses
-// the same identity checks as the step dispatch.
+// a separate identity check that does not grant claim or pass rights.
 func ownsOtherStepSQL(a string) string {
 	node := `COALESCE(` + a + `.repo_id,NULLIF(` + a + `.repo_project,''),` + a + `.announced_project)`
 	return `(` + mergerSessionSQL(a) + `
@@ -195,16 +193,16 @@ func callerAgentLead(alias string) string {
 	return `(SELECT la.lead_session FROM agents la WHERE la.id=` + alias + `.agent_id)=` + alias + `.id AND NOT ` + mergerSessionSQL(alias)
 }
 
-var callerAgentSession = liveSessionSQL + ` AND ` + callerHolderAgent + `<>'' AND x.agent_id=` + callerHolderAgent + ` AND (NOT ` + ownsOtherStepSQL("x") + ` OR (` + callerAgentLead("x") + ` AND ` + callerHolderGone + `))`
+var callerAgentSession = liveSessionSQL + ` AND ` + callerHolderAgent + `<>'' AND x.agent_id=` + callerHolderAgent + ` AND NOT ` + ownsOtherStepSQL("x")
 var callerHolderLive = `EXISTS(SELECT 1 FROM sessions x WHERE (x.id=h.id AND ` + liveSessionSQL + `) OR (` + callerAgentSession + `))`
 var callerLiveSession = `COALESCE((SELECT x.id FROM sessions x WHERE x.id=h.id AND ` + liveSessionSQL + `),
  (SELECT x.id FROM sessions x WHERE ` + callerAgentSession + ` ORDER BY x.last_seen DESC,x.id LIMIT 1))`
 var repoLeadAgentSQL = `(` + repoTopAgentOfSQL("c.project") + `)`
 var callerLeadOffered = `EXISTS(SELECT 1 FROM gateway_state e WHERE e.value='1' AND e.key='` + callerEscalationPrefix + `' || ` + callerOwnerKey + `)`
-var callerOfferedSession = `COALESCE(` + callerLiveSession + `,(SELECT x.id FROM sessions x JOIN agents la ON la.id=x.agent_id WHERE ` + callerLeadOffered + ` AND x.agent_id=` + repoLeadAgentSQL + ` AND ` + liveSessionSQL + ` AND (NOT ` + ownsOtherStepSQL("x") + ` OR ` + callerHolderGone + `)` + `
+var callerOfferedSession = `COALESCE(` + callerLiveSession + `,(SELECT x.id FROM sessions x JOIN agents la ON la.id=x.agent_id WHERE ` + callerLeadOffered + ` AND x.agent_id=` + repoLeadAgentSQL + ` AND ` + liveSessionSQL + ` AND NOT ` + ownsOtherStepSQL("x") + `
  AND la.role<>'merger' AND la.lead_session=x.id ORDER BY x.last_seen DESC,x.id LIMIT 1))`
-var callerHolderActs = `(s.id=h.id OR (` + callerHolderAgent + `<>'' AND s.agent_id=` + callerHolderAgent + ` AND (NOT ` + ownsOtherStepSQL("s") + ` OR (` + callerAgentLead("s") + ` AND ` + callerHolderGone + `))) OR
- (` + callerLeadOffered + ` AND NOT ` + callerHolderLive + ` AND s.agent_id=` + repoLeadAgentSQL + ` AND (NOT ` + ownsOtherStepSQL("s") + ` OR ` + callerHolderGone + `) AND
+var callerHolderActs = `(s.id=h.id OR (` + callerHolderAgent + `<>'' AND s.agent_id=` + callerHolderAgent + ` AND NOT ` + ownsOtherStepSQL("s") + `) OR
+ (` + callerLeadOffered + ` AND NOT ` + callerHolderLive + ` AND s.agent_id=` + repoLeadAgentSQL + ` AND NOT ` + ownsOtherStepSQL("s") + ` AND
  (SELECT la.lead_session FROM agents la WHERE la.id=s.agent_id)=s.id))`
 
 // sessionActsForCaller says whether a session may claim or report a step that
@@ -244,7 +242,14 @@ func sessionStandsForGoneCaller(q deliveryQuerier, c protocol.Change, ref protoc
 	if err != nil || !gone {
 		return false, err
 	}
-	return sessionActsForCaller(q, c, ref, session)
+	var ok bool
+	err = q.QueryRow(`WITH holder(id) AS (VALUES(?))
+ SELECT EXISTS(SELECT 1 FROM delivery_changes c, sessions s, holder h
+ WHERE c.id=? AND s.id=? AND `+liveSessionSQLFor("s")+` AND (
+ (`+callerHolderAgent+`<>'' AND s.agent_id=`+callerHolderAgent+` AND `+callerAgentLead("s")+`)
+ OR (`+callerLeadOffered+` AND NOT `+callerHolderLive+` AND s.agent_id=`+repoLeadAgentSQL+`
+ AND `+callerAgentLead("s")+`)))`, holder.session, c.ID, session).Scan(&ok)
+	return ok, err
 }
 
 // callerStepRefusal refuses a session that does not hold the caller's step.
