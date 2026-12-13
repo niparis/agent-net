@@ -2448,10 +2448,14 @@ func (s *Store) Pending(nodeID string, includeDispatched bool) ([]protocol.Messa
 		states = `m.state IN ('stored','dispatched')`
 	}
 	held, args := s.heldSQL("r")
+	// The recipient list narrows the scan to this machine's live sessions
+	// before any message row is read. Without it SQLite walks every stored
+	// message in the file, whichever machine it is for, on each report.
 	rows, err := s.db.Query(msgSelect+` JOIN sessions r ON r.id = m.recipient
 		WHERE NOT `+held+` AND r.node_id = ? AND r.harness <> 'bot' AND r.online = 1 AND `+states+` AND m.expires_at > ?
 		AND m.held_for_busy=0 AND m.batch_id=''
-		ORDER BY m.urgent DESC, m.created_at, m.rowid`, append(args, nodeID, s.now().UnixNano())...)
+		AND m.recipient IN (SELECT id FROM sessions WHERE node_id=? AND harness<>'bot' AND online=1)
+		ORDER BY m.urgent DESC, m.created_at, m.rowid`, append(args, nodeID, s.now().UnixNano(), nodeID)...)
 	if err != nil {
 		return nil, err
 	}

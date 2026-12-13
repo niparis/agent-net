@@ -73,7 +73,9 @@ func (s *Store) busyForSeconds(sessionID string, now int64) int64 {
 // has nothing held. The count is the number of held messages released.
 func (s *Store) ReleaseBusyHold(sessionID string, force bool) ([]protocol.Message, int, error) {
 	if !force {
-		a, ok, err := s.Agent(sessionID)
+		// The stored row has online and status. Agent would also compute the
+		// org tree, and every changed session report comes through here.
+		a, ok, err := s.agentStored(sessionID)
 		if err != nil {
 			return nil, 0, err
 		}
