@@ -67,6 +67,32 @@ func loadAllConversationPages(t *testing.T, m Model) Model {
 	return m
 }
 
+func TestConversationPaginationFrames(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 34}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			src := &fakeSource{snap: fakeSnapshot()}
+			pageThreads(src, threadHistoryRows(800))
+			m := New(src)
+			m.loc, m.now = time.UTC, func() time.Time { return t0 }
+			m.tab, m.focus = messagesTab, focusFeed
+			m = send(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			m = refreshAndRun(t, m, src)
+			if len(src.convCalls) != 1 {
+				t.Fatalf("open made %d conversation queries, want one", len(src.convCalls))
+			}
+			t.Logf("step open Messages; action: show the visible page; frame:\n%s", m.testView())
+
+			m.convSel = len(m.convs) - 1
+			next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+			m = runCommands(t, next.(Model), cmd)
+			if len(src.convCalls) != 2 || len(m.messageConversations()) != 800 {
+				t.Fatalf("scroll made %d conversation queries and loaded %d rows, want 2 and 800", len(src.convCalls), len(m.messageConversations()))
+			}
+			t.Logf("step scroll to page end; action: press down at the last loaded row; frame:\n%s", m.testView())
+		})
+	}
+}
+
 func TestMessageListLoadsEveryStoredThread(t *testing.T) {
 	src := &fakeSource{snap: fakeSnapshot()}
 	pageThreads(src, threadHistoryRows(500))
