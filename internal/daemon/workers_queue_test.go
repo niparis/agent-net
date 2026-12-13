@@ -443,3 +443,26 @@ func TestStartGapQueuesTheSecondStart(t *testing.T) {
 }
 
 // At the hard cap a start is queued, not refused, and goes when a worker ends.
+
+// A machine that runs no usage sampler still tells the gateway its room, and
+// the owner's usage answer lists the start that waits for room there.
+func TestUsageListsAWaitingStartWithoutASampler(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	fl := &fakeLoad{l: cpuBusy()}
+	w := startWorkerNodeSampled(t, g, queueSet, withLoad(fl), false)
+	w.register(t, newRepo(t, "shop"))
+	pi, _ := helloPi(t, w.node, "caller", "/work/caller", true)
+	queued := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "test"})
+	if queued.Status != "queued" {
+		t.Fatalf("not queued: %+v", queued)
+	}
+	var a usageAnswer
+	eventually(t, "the usage answer lists the waiting start", func() bool {
+		a = getUsage(t, w.cli)
+		return a.Gateway != nil && len(a.Gateway.Queue) == 1
+	})
+	if q := a.Gateway.Queue[0]; q.QueueID != queued.QueueID || q.Project != "shop" {
+		t.Errorf("queued row: %+v, want %s on shop", q, queued.QueueID)
+	}
+}
