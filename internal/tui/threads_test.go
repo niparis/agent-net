@@ -397,3 +397,29 @@ func TestMessageSubtabsKeyLineStillKeepsTheOldKeys(t *testing.T) {
 		t.Fatal("tab is not bound to the Messages sub-tabs")
 	}
 }
+
+func TestSystemThreadShowsItsNewestNotice(t *testing.T) {
+	m := newModel(120, 34)
+	m.tab, m.focus = messagesTab, focusFeed
+	m.messageSubtab = messageSystem
+	// One notice is stored at the gateway and one only the live feed has.
+	m.storedConvs = []protocol.ConversationView{{ID: "c_old", From: "agent-net", To: "s_a", ToName: "lead", Count: 1,
+		LastLine: "[agent-net] check: older", System: true, At: t0.Add(-time.Hour)}}
+	m.convLoaded = true
+	threadFeed(&m, ev(1, -time.Minute, "msg.stored", "n", "agent-net", "s_a", "notification", func(e *protocol.FeedEvent) { e.ConversationID = "c_new" }))
+	m.applySnippet(snippetMsg{id: "n", msg: protocol.Message{ID: "n", Body: "[agent-net] check: newer\nsecond line"}})
+	m.rebuildConversations()
+	rows := m.messageConversations()
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v, want one group", rows)
+	}
+	preview := ansi.Strip(m.messageConversationRow(rows[0], 100, false)[1])
+	if !strings.Contains(preview, "check: newer") {
+		t.Errorf("preview = %q, want the newest notice", preview)
+	}
+	chat := ansi.Strip(strings.Join(m.conversationChat(rows[0], 100), "\n"))
+	newer, older := strings.Index(chat, "check: newer"), strings.Index(chat, "check: older")
+	if newer < 0 || older < newer {
+		t.Errorf("pane = %q, want both notices, newest first", chat)
+	}
+}

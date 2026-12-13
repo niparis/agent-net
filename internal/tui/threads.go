@@ -427,8 +427,15 @@ func (m Model) systemThreads(rows []messageConversation) []messageConversation {
 		}
 		g.count += max(r.count, 1)
 		g.items = append(g.items, r.items...)
-		if r.lastLine != "" {
-			g.systemLines = append(g.systemLines, m.clock(r.at)+"  "+r.lastLine)
+		// Only the gateway sends a last line. A notice the feed alone has, or
+		// has newer, is read from its message.
+		line := r.lastLine
+		if it := m.latestItem(r); line == "" && it != nil {
+			line = firstNonEmpty(it.Snippet, m.missingMessageBody(it))
+		}
+		if line != "" {
+			g.lastLine = firstNonEmpty(g.lastLine, line)
+			g.systemLines = append(g.systemLines, m.clock(r.at)+"  "+line)
 		}
 		if m.sameDay(r.at, m.now()) {
 			g.today++
