@@ -5,12 +5,12 @@
 │  ○ old-box    v0.3.2 cpu ? mem ? disk ?                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 New session ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Project        ~/code/garden                   on Mac
-                 not a known project yet: it will be registered
+> Project        ~/code/notes                    on Mac
+                 type a project name or a path; tab completes
   Harness        ◂ pi ▸
   Model          ◂ default ▸
   Folder         ◂ project folder ▸              no other session here
-> First message
+  First message
                  empty: start and open it in herdr
                  text: send this and open it in herdr
 

@@ -5,14 +5,14 @@
 │  ○ old-box    v0.3.2 cpu ? mem ? disk ?                                      │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 New session ────────────────────────────────────────────────────────────────────
-  Project        /etc/agent-net-garden   on Mac
+> Project        /etc/agent-net-garden    on Mac
+                 type a project name or a path; tab completes
   Harness        ◂ pi ▸
   Model          ◂ default ▸
   Folder         ◂ project folder ▸      no other session here
-> First message
+  First message
                  empty: start and open it in herdr
                  text: send this and open it in herdr
-  ! the path is outside your home folder.
 
 
 

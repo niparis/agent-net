@@ -1,16 +1,16 @@
-1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 7 sessions, 6 online · 2 busy · workers 1 running, 0 queued
+1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 7 nodes, 4 edges                                     updated 14:05
 ╭─Machines─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│  ● Mac (here) v0.4.0 cpu ? mem ? disk ?                                                                              │
-│  ● build-vm   v0.4.0 cpu ? mem ? disk ?   no claude · no opencode                                                    │
-│  ○ old-box    v0.3.2 cpu ? mem ? disk ?                                                                              │
+│  ● Mac (here) v0.4.0 cpu █░░░░░░░ 12% of 10 mem ██░░ 9.1/16G  disk 180G free                                         │
+│  ● build-vm   v0.4.0 cpu ██████░░ 71% of 4  mem ██░░ 3.2/8.0G disk 31G free   no claude · no opencode                │
+│  ○ old-box    v0.3.2 cpu ?                  mem ?             disk ?                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 New session ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Project        ~/code/notes                    on Mac
-                 not a git repository: no worktrees, no branch shown
+> Project        ~/code/garden-planner           on Mac
+                 type a project name or a path; tab completes
   Harness        ◂ pi ▸
-  Model          ◂ default ▸
-  Folder         ◂ project folder ▸              not a git repository: no worktrees
-> First message
+  Model          ◂ claude-opus-5-5 ▸
+  Folder         ◂ project folder ▸              no other session here
+  First message
                  empty: start and open it in herdr
                  text: send this and open it in herdr
 

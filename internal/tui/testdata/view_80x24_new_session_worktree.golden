@@ -5,11 +5,11 @@
 │  ○ old-box    v0.3.2 cpu ? mem ? disk ?                                      │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 New session ────────────────────────────────────────────────────────────────────
-  Project        tenebrae               on Mac, /Users/n/code/tenebrae
+  Project        tenebrae           on Mac, /Users/n/code/tenebrae
   Harness        ◂ claude ▸
   Model          ◂ default ▸
-  Folder         ◂ new worktree ▸       tenebrae is busy in the project folder
-  Branch         agent-net/tenebrae-1   from main (HEAD)
+  Folder         ◂ new worktree ▸   tenebrae is busy in the project folder
+  Branch                            empty: the start picks a free name
 > First message
                  empty: start and open it in herdr
                  text: send this and open it in herdr
