@@ -1,0 +1,57 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
+)
+
+func TestStopWhileMCPReportIsBlocked(t *testing.T) {
+	useHelper(t)
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{cfg: func(c *Config) {
+		c.testGatewayCall = func(ctx context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			if typ != "mcp.report" {
+				return nil, false, nil
+			}
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			select {
+			case <-ctx.Done():
+				return nil, true, ctx.Err()
+			case <-release:
+				return nil, true, nil
+			}
+		}
+	}})
+	spec := stdioSpec("shutdown")
+	spec.NodeID, spec.Enabled = n.d.cfg.NodeID, true
+	n.d.mcp.reconcile([]protocol.MCPServer{spec})
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("MCP report did not start")
+	}
+	done := make(chan struct{})
+	go func() { n.d.Stop(); close(done) }()
+	select {
+	case <-done:
+		close(release)
+	case <-time.After(500 * time.Millisecond):
+		buf := make([]byte, 1<<20)
+		count := runtime.Stack(buf, true)
+		t.Logf("goroutines during stop:\n%s", buf[:count])
+		close(release)
+		<-done
+		t.Fatal("daemon stop blocked on MCP report")
+	}
+}
