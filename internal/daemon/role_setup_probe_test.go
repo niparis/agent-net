@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/niparis/agent-net/internal/gateway"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -34,9 +35,18 @@ while [ "$#" -gt 0 ]; do if [ "$1" = --output-last-message ]; then shift; printf
 	return n, g
 }
 
+// setRoleModels stores one role's model list as the owner would.
+func setRoleModels(t *testing.T, g *testGateway, role, line string) {
+	t.Helper()
+	value, _ := json.Marshal(line)
+	if _, err := g.gw.Store().WriteSettings([]gateway.SettingsChange{{Key: protocol.RoleModelsKey(role), Level: "network", Scope: "network", Value: value}}, "owner", "test"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRoleSetupWritesOnlyUnsetLists(t *testing.T) {
 	n, g := setupRoleProbeFixture(t)
-	setChiefModels(t, g, "claude · anthropic · owner-model")
+	setRoleModels(t, g, protocol.RoleMerger, "claude · anthropic · owner-model")
 	result, err := n.d.setupRoleModels(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +67,7 @@ func TestRoleSetupWritesOnlyUnsetLists(t *testing.T) {
 			}
 		}
 	}
-	if values["chief.model"] != "claude · anthropic · owner-model" || !strings.Contains(values["cto.models"], "codex") || !strings.Contains(values["merger.models"], "codex") {
+	if values["merger.models"] != "claude · anthropic · owner-model" || !strings.Contains(values["cto.models"], "codex") {
 		t.Fatalf("settings = %v", values)
 	}
 }
@@ -75,7 +85,7 @@ func TestRoleSetupIsOwnerOnly(t *testing.T) {
 	}
 }
 
-func TestRoleSetupStartsCTOAndChief(t *testing.T) {
+func TestRoleSetupStartsCTO(t *testing.T) {
 	t.Setenv(envFakeCodex, "1")
 	g := startGateway(t, t.TempDir(), "")
 	f := startFakeShared(t)
@@ -93,26 +103,13 @@ func TestRoleSetupStartsCTOAndChief(t *testing.T) {
 	if _, err := n.d.ctoSettings(context.Background(), protocol.CTOSettingsRequest{Models: &models}); err != nil {
 		t.Fatal(err)
 	}
-	setChiefModels(t, g, protocol.FormatRoleModels(models))
-	if err := n.d.startSetupRoles(context.Background(), []string{"cto", "chief"}); err != nil {
+	if err := n.d.startSetupRoles(context.Background(), []string{"cto"}); err != nil {
 		t.Fatal(err)
 	}
 	cto := readCodex(t, codexCTODir(n.node), func(r fakeCodexRecord) bool { return len(r.Turns) > 0 })
 	if len(cto.Turns) == 0 {
 		t.Fatal("CTO got no first turn")
 	}
-	chief, err := g.gw.Store().ChiefStatus()
-	if err != nil || chief.SessionID == "" {
-		t.Fatalf("chief = %+v, %v", chief, err)
-	}
-	eventually(t, "chief first message queued", func() bool {
-		for _, q := range f.queue() {
-			if strings.Contains(q.Text, chiefFirstMessage) {
-				return true
-			}
-		}
-		return false
-	})
 }
 
 func TestRoleSetupKeepsExistingLocalCTOChoice(t *testing.T) {
@@ -142,10 +139,10 @@ func roleProbeHarness(t *testing.T, name, script string) *Daemon {
 }
 
 func TestRoleSetupOnlyWritesUnsetLists(t *testing.T) {
-	snapshot := settings.Snapshot{Values: []settings.Value{{Key: "chief.model", Level: "network", Scope: "network", Value: []byte(`"owner choice"`)}}}
+	snapshot := settings.Snapshot{Values: []settings.Value{{Key: "merger.models", Level: "network", Scope: "network", Value: []byte(`"owner choice"`)}}}
 	models := []protocol.RoleModel{{Harness: "codex", Provider: "openai", Model: "fake"}}
 	changes := setupRoleChanges(snapshot, models)
-	if len(changes) != 2 || changes[0].Key != "cto.models" || changes[1].Key != "merger.models" {
+	if len(changes) != 1 || changes[0].Key != "cto.models" {
 		t.Fatalf("changes = %+v, want only unset lists", changes)
 	}
 	for _, change := range changes {
@@ -227,7 +224,7 @@ func roleSettingValues(t *testing.T, g *testGateway) map[string]string {
 	}
 	values := map[string]string{}
 	for _, value := range snap.Values {
-		if value.Level == "network" && value.Scope == "network" && (value.Key == "cto.models" || value.Key == "merger.models" || value.Key == "chief.model") {
+		if value.Level == "network" && value.Scope == "network" && (value.Key == "cto.models" || value.Key == "merger.models") {
 			var text string
 			if json.Unmarshal(value.Value, &text) == nil {
 				values[value.Key] = text
@@ -245,7 +242,7 @@ func TestRoleSetupOnAnExistingNetworkWritesAndStartsNothing(t *testing.T) {
 	if _, err := g.gw.Store().RegisterCTOSession(other.d.cfg.NodeID); err != nil {
 		t.Fatal(err)
 	}
-	setChiefModels(t, g, "claude · anthropic · owner-model")
+	setRoleModels(t, g, protocol.RoleMerger, "claude · anthropic · owner-model")
 	before := roleSettingValues(t, g)
 	var result protocol.RoleSetupResult
 	raw, err := n.cli.callWithin(scaled(60*time.Second), protocol.OpRoleSetup, protocol.RoleSetupRequest{Start: true})
@@ -256,17 +253,14 @@ func TestRoleSetupOnAnExistingNetworkWritesAndStartsNothing(t *testing.T) {
 	if !result.Existing || len(result.Added) != 0 || len(result.Models) != 0 {
 		t.Fatalf("role setup on an existing network = %s", raw)
 	}
-	if strings.Join(result.Unset, ",") != "cto,merger" || strings.Join(result.Kept, ",") != "chief" {
+	if strings.Join(result.Unset, ",") != "cto" || strings.Join(result.Kept, ",") != "merger" {
 		t.Fatalf("unset = %v, kept = %v", result.Unset, result.Kept)
 	}
-	if after := roleSettingValues(t, g); len(after) != len(before) || after["chief.model"] != before["chief.model"] {
+	if after := roleSettingValues(t, g); len(after) != len(before) || after["merger.models"] != before["merger.models"] {
 		t.Fatalf("role lists changed: before %v, after %v", before, after)
 	}
 	if n.d.ctoRunning() || n.d.ctoSessionID() != "" {
 		t.Fatal("setup registered or started a second CTO")
-	}
-	if chief, err := g.gw.Store().ChiefStatus(); err != nil || chief.SessionID != "" {
-		t.Fatalf("setup started a chief: %+v, %v", chief, err)
 	}
 	if id, _ := g.gw.Store().CTOSessionID(); id == "" {
 		t.Fatal("the registered CTO was lost")

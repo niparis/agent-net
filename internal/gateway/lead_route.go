@@ -15,16 +15,15 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 	if m.Type != protocol.TypeRequest {
 		return "", nil
 	}
-	var senderRepo, harness, owner, cto, chief string
+	var senderRepo, harness, owner, cto string
 	err := tx.QueryRow(`SELECT COALESCE(repo_id,''),harness,COALESCE(CASE WHEN json_valid(worker) THEN json_extract(worker,'$.owner') END,''),
-		COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),''),
-		COALESCE((SELECT value FROM gateway_state WHERE key=?),'')
-		FROM sessions WHERE id=?`, chiefSessionKey, m.From).Scan(&senderRepo, &harness, &owner, &cto, &chief)
+		COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),'')
+		FROM sessions WHERE id=?`, m.From).Scan(&senderRepo, &harness, &owner, &cto)
 	if err != nil {
 		return "", err
 	}
-	// The owner, the CTO and the chief of staff talk to the session they name.
-	if protocol.IsOwner(harness) || m.From == cto || m.FromCTO || m.From == chief {
+	// The owner and the CTO talk to the session they name.
+	if protocol.IsOwner(harness) || m.From == cto || m.FromCTO {
 		return "", nil
 	}
 	// A reply always reaches the session that sent the message it answers.
@@ -50,15 +49,14 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 	if owner == m.To {
 		return "", nil
 	}
-	// A worker answers to its caller and the chief of staff to the owner, so
-	// neither has a Repo lead to redirect to; a session of an archived Repo
-	// has none either. A merger runs as its own Agent (decision 0160) and
+	// A worker answers to its caller, so it has no Repo lead to redirect to; a
+	// session of an archived Repo has none either. A merger runs as its own Agent (decision 0160) and
 	// keeps what is addressed to it. Those are delivered with no note.
 	to, ok, err := sessionLeadInfoQ(tx, m.To)
 	if err == nil && !ok {
 		err = sql.ErrNoRows
 	}
-	if err != nil || to.agent == "" || to.isWorker || m.To == to.chief || to.repoArchived || to.merger {
+	if err != nil || to.agent == "" || to.isWorker || to.repoArchived || to.merger {
 		return "", err
 	}
 	// The recipient's lead is its parent in the Sessions tree (decision 0205).
@@ -222,8 +220,7 @@ func (s *Store) ResolveLeadAddress(address string) (string, error) {
 			return "", reject("use a session ID, an exact name or repo:<name>")
 		}
 		// A role address is decided before any session or agent name, so a
-		// session called "chief" cannot shadow the pinned chief (decision
-		// 0171, phase 2).
+		// session called "cto" cannot shadow the CTO (decision 0171, phase 2).
 		if id, isRole, err := resolveRoleAddress(s.db, address); err != nil {
 			return "", err
 		} else if isRole {

@@ -905,13 +905,6 @@ func (g *Gateway) handleToolRead(ctx context.Context, nc *nodeConn, typ string, 
 			return nil, true, reject("bad query.session_get")
 		}
 		out, err := g.store.GetSession(p)
-		if err != nil {
-			return out, true, err
-		}
-		// Set here and not in GetSession: bots read that as agent_session_get,
-		// whose output schema is closed.
-		chief, err := chiefSession(g.store.db)
-		out.Chief = chief == out.Session.ID
 		return out, true, err
 	case "query.machines_find":
 		p, err := decode[protocol.MachinesFindRequest](raw)

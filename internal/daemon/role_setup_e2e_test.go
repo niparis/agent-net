@@ -3,14 +3,9 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -104,20 +99,6 @@ func TestRoleSetupWithoutClaudeStartsCodexRolesAndWorker(t *testing.T) {
 	if cto.Thread["approvalPolicy"] != "never" || cto.Thread["sandbox"] != "danger-full-access" {
 		t.Fatalf("CTO thread policy = %v", cto.Thread)
 	}
-	chief, err := g.gw.Store().ChiefStatus()
-	if err != nil || chief.SessionID == "" {
-		t.Fatalf("chief = %+v, %v", chief, err)
-	}
-	eventually(t, "chief takes its first turn", func() bool {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		for _, turn := range f.turns {
-			if strings.Contains(turn, chiefFirstMessage) {
-				return true
-			}
-		}
-		return false
-	})
 	repo := newRepo(t, "shop")
 	n.register(t, repo)
 	n.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "codex", Model: "gpt-fake", Isolation: protocol.IsolationNone, Task: "say ok"})
@@ -128,14 +109,10 @@ func TestRoleSetupWithoutClaudeStartsCodexRolesAndWorker(t *testing.T) {
 }
 
 // The same first start on OpenCode. The CTO and the worker run on fake private
-// servers; the chief runs in a fake of the owner's shared service, which must
-// create it with the allow-all rule and receive its first message.
+// servers.
 func TestRoleSetupWithoutClaudeStartsOpenCodeRolesAndWorker(t *testing.T) {
 	home, binDir := noClaudeMachine(t)
 	bin := fakeHarnessWrapper(t, binDir, "opencode", `printf '%s\n' '{"type":"text","part":{"type":"text","text":"OK"}}'`)
-	var mu sync.Mutex
-	var chiefRules []ctoPermission
-	var chiefPrompts []string
 	g := startGateway(t, t.TempDir(), "")
 	detect := func(context.Context) []protocol.HarnessInfo {
 		return []protocol.HarnessInfo{{Name: "opencode", Path: bin, Version: "2.2.6", Models: []string{"fake/model"}, SignedIn: "yes"}}
@@ -146,43 +123,6 @@ func TestRoleSetupWithoutClaudeStartsOpenCodeRolesAndWorker(t *testing.T) {
 		c.HarnessPaths = map[string]string{"opencode": bin}
 		c.ListModels = func(context.Context, string) ([]string, error) { return []string{"fake/model"}, nil }
 	})
-	chiefDir := filepath.Join(home, "state", "chief")
-	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/openapi.json" {
-			http.NotFound(w, r)
-			return
-		}
-		if r.Header.Get("x-opencode-directory") == "" {
-			fmt.Fprint(w, `{"data":[]}`)
-			return
-		}
-		switch r.Method + " " + r.URL.Path {
-		case "POST /api/session":
-			var body struct {
-				Permissions []ctoPermission `json:"permissions"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			mu.Lock()
-			chiefRules = body.Permissions
-			mu.Unlock()
-			helloOpenCode(t, n.node, "ses_chief", chiefDir)
-			encoded, _ := json.Marshal(body.Permissions)
-			fmt.Fprintf(w, `{"data":{"id":"ses_chief","permissions":%s}}`, encoded)
-		case "POST /api/session/ses_chief/prompt":
-			var body struct {
-				Text string `json:"text"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			mu.Lock()
-			chiefPrompts = append(chiefPrompts, body.Text)
-			mu.Unlock()
-			fmt.Fprint(w, `{}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(service.Close)
-	writeOwnerOpenCodeService(t, os.Getenv("XDG_STATE_HOME"), service.URL)
 	eventually(t, "opencode inventory", func() bool { list, _ := n.d.inventory(); return len(list) > 0 })
 	roleSetupResult(t, n)
 
@@ -197,12 +137,6 @@ func TestRoleSetupWithoutClaudeStartsOpenCodeRolesAndWorker(t *testing.T) {
 	}
 	eventually(t, "CTO takes its first turn", func() bool {
 		return len(readFake(t, filepath.Join(n.cfg.StateDir, "cto")).Turns) > 0
-	})
-	eventually(t, "chief gets the allow-all rule and its first message", func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return len(chiefRules) == 1 && chiefRules[0] == (ctoPermission{Action: "*", Resource: "*", Effect: "allow"}) &&
-			len(chiefPrompts) > 0 && strings.Contains(chiefPrompts[0], chiefFirstMessage)
 	})
 	repo := newRepo(t, "shop")
 	n.register(t, repo)

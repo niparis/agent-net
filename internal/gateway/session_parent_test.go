@@ -9,7 +9,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// The one placement rule of decision 0205, case by case: the CTO, the chief,
+// The one placement rule of decision 0205, case by case: the CTO,
 // two Repo leads, members by their own Repo, an Agent in two Repos, a Repo
 // with no lead session, a session in no Repo and a worker.
 func TestSessionParentRule(t *testing.T) {
@@ -19,7 +19,6 @@ func TestSessionParentRule(t *testing.T) {
 		leads:    map[string]bool{"proj-lead": true, "web-lead": true, "idle-lead": true},
 		repoLead: map[string]string{"proj": "proj-lead", "web": "web-lead", "idle": "idle-lead"},
 		cto:      "s_cto",
-		chief:    "s_chief",
 		callers: map[string]placeSession{
 			"s_m1":    {id: "s_m1", agent: "helper", repo: "proj"},
 			"s_proj":  {id: "s_proj", agent: "proj-lead", repo: "proj"},
@@ -42,7 +41,6 @@ func TestSessionParentRule(t *testing.T) {
 		{"a worker of a session in no Repo stays under its caller", placeSession{id: "s_w", worker: "s_y"}, "s_y"},
 		{"a worker's worker stays under its caller", placeSession{id: "s_w2", worker: "s_wcall"}, "s_wcall"},
 		{"owner, CTO and bots are roots", placeSession{id: "s_cto", agent: "cto", root: true}, ""},
-		{"the chief session is a root", placeSession{id: "s_chief", agent: "helper", repo: "proj"}, ""},
 		{"a Repo's lead session under the CTO", placeSession{id: "s_proj", agent: "proj-lead", repo: "proj"}, "s_cto"},
 		{"a lead session working in another Repo stays under the CTO", placeSession{id: "s_web", agent: "web-lead", repo: "proj"}, "s_cto"},
 		{"another session of the lead Agent under its lead session", placeSession{id: "s_proj2", agent: "proj-lead", repo: "proj"}, "s_proj"},
@@ -235,14 +233,11 @@ func leadLoadStore(t testing.TB) (*Store, []leadCase) {
 	exec(`UPDATE repos SET lead_agent_id=NULL WHERE id='repo-07'`)
 	agent("away", "architect")
 	exec(`UPDATE sessions SET agent_id='away',online=0 WHERE id='member-12'`)
-	for key, id := range map[string]string{"cto_session": "member-10", chiefSessionKey: "member-11"} {
-		exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES(?,?,0)`, key, id)
-	}
+	exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('cto_session','member-10',0)`)
 	session("owner-row", protocol.OwnerHarness, "", "repo-08", "", 1)
 	return s, []leadCase{
 		{"root", "owner-row", "", 1},
 		{"CTO", "member-10", "", 1},
-		{"chief", "member-11", "", 1},
 		{"member", "member-01", "lead-01", 2},
 		{"offline member", "member-12", "lead-12", 2},
 		{"own-repo lead", "lead-02", "member-10", 2},
@@ -368,8 +363,6 @@ func testLeadResolverParity(t *testing.T, gone string) {
 		return id
 	}
 	ofMember, ofLead := worker("of-member", r.member), worker("of-lead", r.lead)
-	chief := session("chief", "demo", "demo")
-	mustExec(t, s, `INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES(?,?,0)`, chiefSessionKey, chief)
 	unled := session("unled", "idle", "demo")
 	if err := s.SetLead(protocol.LeadSetRequest{Ref: protocol.GraphRef{Kind: "repo", ID: "idle"}}, "owner", false); err != nil {
 		t.Fatal(err)
@@ -422,7 +415,7 @@ func testLeadResolverParity(t *testing.T, gone string) {
 			_, err = routeLead(tx, &m, s.now(), func(string) (int64, bool) { return 0, false })
 			tx.Rollback()
 			to := id
-			if underRepoLead && pin == lead && !isWorker && id != merger && id != chief {
+			if underRepoLead && pin == lead && !isWorker && id != merger {
 				to = lead
 			}
 			if err != nil || m.To != to {
@@ -446,8 +439,6 @@ func testLeadResolverParity(t *testing.T, gone string) {
 			switch {
 			case id == r.cto:
 				says = ""
-			case id == chief:
-				says = "You report to the owner."
 			case id == ofMember:
 				says = "Your caller: " + sessionLabel(s.db, r.member) + "."
 			case id == ofLead:
@@ -471,7 +462,7 @@ func testLeadResolverParity(t *testing.T, gone string) {
 			if _, ok, err := orderAbove(s.db, stranger, id, s.now()); err != nil || ok {
 				t.Errorf("%s: a stranger may give it orders: %v", name, err)
 			}
-			if _, ok, err := ctoMayAskQ(s.db, id); err != nil || ok != (!isWorker && (id == chief || lead == r.cto)) {
+			if _, ok, err := ctoMayAskQ(s.db, id); err != nil || ok != (!isWorker && lead == r.cto) {
 				t.Errorf("%s: CTO send gate = %v %v", name, ok, err)
 			}
 		}
@@ -479,7 +470,7 @@ func testLeadResolverParity(t *testing.T, gone string) {
 
 	check(r.lead, map[string]string{
 		r.member: r.lead, r.lead: r.cto, r.outside: r.cto, second: r.lead, merger: r.lead,
-		ofMember: r.lead, ofLead: r.lead, chief: "", r.cto: "", unled: r.cto,
+		ofMember: r.lead, ofLead: r.lead, r.cto: "", unled: r.cto,
 	})
 	if got := cardLead(); got != "forge-lead" {
 		t.Errorf("card lead = %q, want the pinned session", got)

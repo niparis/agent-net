@@ -13,7 +13,6 @@ import (
 // a test can see the busy one come first.
 const (
 	layoutCTO       = "s_0000000000000501"
-	layoutChief     = "s_0000000000000502"
 	layoutStrategy  = "s_0000000000000503" // lead of the strategy Agent, busy
 	layoutBacktest  = "s_0000000000000504" // member of strategy, idle
 	layoutResearch  = "s_0000000000000505" // member of strategy, busy
@@ -24,16 +23,13 @@ const (
 	layoutTenebrae3 = "s_0000000000000510" // member of tenebrae, idle
 )
 
-// layoutFixture is the Sessions list the owner watches: the CTO with the chief
-// of staff and two leads under it, busy and idle members, a merger and a worker.
+// layoutFixture is the Sessions list the owner watches: the CTO with two leads
+// under it, busy and idle members, a merger and a worker.
 func layoutFixture() Snapshot {
 	snap := fakeSnapshot()
 	snap.Agents = []protocol.AgentView{
 		agent(layoutCTO, "n_mac", "Mac", "cto", "CTO", func(a *protocol.AgentView) {
 			a.AgentID = protocol.CTONodeName
-		}),
-		agent(layoutChief, "n_mac", "Mac", "claude", "chief of staff", func(a *protocol.AgentView) {
-			a.AgentID = "chief-of-staff"
 		}),
 		agent(layoutStrategy, "n_mac", "Mac", "claude", "strategy lead", func(a *protocol.AgentView) {
 			a.AgentID, a.RepoLeadExplicit, a.ReportsTo, a.Parent = "org-strategy", true, protocol.CTONodeName, layoutCTO
@@ -68,13 +64,11 @@ func layoutFixture() Snapshot {
 	return snap
 }
 
-// layoutModel shows every session, with the chief of staff loaded. The active
+// layoutModel shows every session. The active
 // view folds idle plain sessions, which would hide the rows these tests check.
 func layoutModel(w, h int, snap Snapshot) Model {
 	m := treeModel(w, h, snap)
 	m.activeOnly = false
-	m.chief = protocol.ChiefStatus{SessionID: layoutChief, Online: true}
-	m.chiefLoaded = true
 	return quietFixtures(m)
 }
 
@@ -97,7 +91,7 @@ func TestTreeViewIsOneGroupAndKeepsTreesWhole(t *testing.T) {
 	if len(groups) != 1 || !groups[0].tree {
 		t.Fatalf("tree view has %d groups, want one tree group", len(groups))
 	}
-	want := []string{layoutChief, layoutCTO, layoutStrategy, layoutBacktest, layoutResearch, layoutWorker,
+	want := []string{layoutCTO, layoutStrategy, layoutBacktest, layoutResearch, layoutWorker,
 		layoutTenebrae, layoutTenebrae2, layoutTenebrae3, layoutMerger}
 	if got := ids(m); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("tree order\n got %v\nwant %v", got, want)
@@ -107,7 +101,7 @@ func TestTreeViewIsOneGroupAndKeepsTreesWhole(t *testing.T) {
 // The tree header counts every session and the busy ones.
 func TestTreeViewHeaderCountsSessionsAndBusy(t *testing.T) {
 	m := layoutModel(120, 34, layoutFixture())
-	if got := m.groupLine(m.groups()[0], 120); !strings.Contains(got, "10 sessions · 4 busy") {
+	if got := m.groupLine(m.groups()[0], 120); !strings.Contains(got, "9 sessions · 4 busy") {
 		t.Fatalf("tree header %q, want the session and busy counts", ansiStrip(got))
 	}
 }
@@ -125,7 +119,7 @@ func TestGroupsViewPutsEachRowInItsOwnGroup(t *testing.T) {
 	if got, want := agentIDs(working.agents), []string{layoutStrategy, layoutWorker, layoutResearch, layoutTenebrae2}; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("Working rows %v, want %v", got, want)
 	}
-	if got, want := agentIDs(idle.agents), []string{layoutChief, layoutCTO, layoutBacktest, layoutTenebrae, layoutMerger, layoutTenebrae3}; len(got) != len(want) {
+	if got, want := agentIDs(idle.agents), []string{layoutCTO, layoutBacktest, layoutTenebrae, layoutMerger, layoutTenebrae3}; len(got) != len(want) {
 		t.Errorf("Idle rows %v, want %v", got, want)
 	}
 	if mk := working.marks[layoutWorker]; mk.prefix == "" {

@@ -71,7 +71,7 @@ func TestPlaceTextNamesTheTreeParent(t *testing.T) {
 	}
 }
 
-// Authority follows the direct lead only: another Repo's lead and the chief
+// Authority follows the direct lead only: another Repo's lead and an outsider
 // are not above a member.
 func TestAuthorityStaysWithTheDirectLead(t *testing.T) {
 	t.Parallel()
@@ -93,20 +93,20 @@ func TestAuthorityStaysWithTheDirectLead(t *testing.T) {
 	if _, err = s.db.Exec(`UPDATE sessions SET agent_id='helper' WHERE id=?`, helper); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "chief"}, "owner", false); err != nil {
+	if err = s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "outsider"}, "owner", false); err != nil {
 		t.Fatal(err)
 	}
-	chief, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "chief", Repo: protocol.RepoInfo{Project: "other"}})
+	outsider, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "outsider", Repo: protocol.RepoInfo{Project: "other"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.Exec(`UPDATE sessions SET agent_id='chief' WHERE id=?`, chief); err != nil {
+	if _, err = s.db.Exec(`UPDATE sessions SET agent_id='outsider' WHERE id=?`, outsider); err != nil {
 		t.Fatal(err)
 	}
 	if m, route := sendFlag(t, s, lead, helper, "write the tests", true); !m.IsOrder {
 		t.Fatalf("the direct repo lead was not above its agent: %q", route)
 	}
-	for name, from := range map[string]string{"another Repo's lead": other, "the chief": chief} {
+	for name, from := range map[string]string{"another Repo's lead": other, "an outsider": outsider} {
 		m, route := sendFlag(t, s, from, helper, "do this now", true)
 		if m.IsOrder || !strings.Contains(route, "not above") {
 			t.Fatalf("%s was above the helper: order=%v route %q", name, m.IsOrder, route)

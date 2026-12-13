@@ -68,12 +68,12 @@ func limitProvider(t *testing.T, g *Gateway, node, harness, model string) {
 func TestRoleStartSkipsAProviderALiveSessionReportedLimited(t *testing.T) {
 	t.Parallel()
 	g, node := roleGateway(t)
-	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleChief),
+	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleMerger),
 		protocol.RoleModel{Harness: "claude", Provider: "anthropic", Model: "claude-opus-5-5"},
 		protocol.RoleModel{Harness: "codex", Provider: "openai", Model: "gpt-6.1-sol"})
 	limitProvider(t, g, node, "claude", "claude-opus-5-5")
 
-	got, err := g.pickRole(node, protocol.RolePickRequest{Role: protocol.RoleChief})
+	got, err := g.pickRole(node, protocol.RolePickRequest{Role: protocol.RoleMerger})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,10 +129,10 @@ func TestRoleRefusalIsOneLine(t *testing.T) {
 	t.Parallel()
 	g, node := roleGateway(t)
 	current := protocol.RoleModel{Harness: "claude", Provider: "anthropic", Model: "claude-opus-5-5"}
-	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleChief), current)
+	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleMerger), current)
 	limitProvider(t, g, node, "claude", "claude-opus-5-5")
 
-	got, err := g.pickRole(node, protocol.RolePickRequest{Role: protocol.RoleChief})
+	got, err := g.pickRole(node, protocol.RolePickRequest{Role: protocol.RoleMerger})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestMergerRoleListComesFromItsSetting(t *testing.T) {
 // An entry for Pi is skipped with that reason, and the next entry runs.
 func TestRoleStartSkipsPiWithItsReason(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{protocol.RoleChief, protocol.RoleMerger} {
+	for _, role := range []string{protocol.RoleMerger} {
 		t.Run(role, func(t *testing.T) {
 			g, node := roleGateway(t)
 			setRoleList(t, g, protocol.RoleModelsKey(role),
@@ -189,9 +189,9 @@ func TestRoleStartSkipsPiWithItsReason(t *testing.T) {
 func TestRoleStartWithOnlyPiIsRefused(t *testing.T) {
 	t.Parallel()
 	g, node := roleGateway(t)
-	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleChief),
+	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleMerger),
 		protocol.RoleModel{Harness: "pi", Provider: "pi", Model: "pi-model"})
-	got, err := g.pickRole(node, protocol.RolePickRequest{Role: protocol.RoleChief})
+	got, err := g.pickRole(node, protocol.RolePickRequest{Role: protocol.RoleMerger})
 	if err != nil {
 		t.Fatal(err)
 	}

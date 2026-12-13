@@ -15,7 +15,7 @@ type Tab struct {
 const CTOKey = "c"
 
 // All is the tab bar, left to right. The Desk is gone (decision 0196): what
-// needs the owner goes to the chief of staff.
+// needs the owner goes to the CTO.
 var All = []Tab{
 	{Name: "Sessions", Short: "Sess", Key: "1", Action: "sessions tab"},
 	{Name: "Graph", Short: "Graph", Key: "2", Action: "graph tab"},

@@ -118,7 +118,7 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 	// folder, which is the home folder for the owner's shared service. The
 	// header stays for versions that read it.
 	request := map[string]any{"title": r.Project, "location": map[string]string{"directory": r.Path}}
-	unattended := r.FullPower || r.Type == "chief" || r.Type == "merger"
+	unattended := r.FullPower || r.Type == "merger"
 	if !resume && unattended {
 		request["permissions"] = openCodeUnattendedPermissions()
 	}

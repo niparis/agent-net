@@ -242,7 +242,7 @@ func TestCTOOperatorAllowlistCoversOwnerMethods(t *testing.T) {
 		"apps.public.url":     "the owner's internet switch stays in Settings",
 		"apps.public.restore": "the owner's internet switch stays in Settings",
 		"proposal_start_ack":  "the TUI acknowledges its actual terminal start",
-		"ask_discuss":         "the owner's discuss opens his own chat with the chief or the CTO",
+		"ask_discuss":         "the owner's discuss opens his own chat with the CTO",
 		"role_setup":          "setup runs it once on a new machine; the CTO changes role lists with cto_settings",
 	}
 	for method := range operatorMethods {
@@ -264,15 +264,15 @@ func TestCTOOperatorOwnerReadStaysPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	caller, _ := helloPi(t, n, "ordinary", "/fixture", true)
-	result, err := n.d.runCTOTool(ctx, "settings_change", json.RawMessage(`{"area":"operator","method":"chief_get","arguments":{}}`))
+	result, err := n.d.runCTOTool(ctx, "settings_change", json.RawMessage(`{"area":"operator","method":"merger_get","arguments":{}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result == nil {
-		t.Fatal("chief_get returned nil")
+		t.Fatal("merger_get returned nil")
 	}
-	if _, err := caller.call("chief_get", map[string]any{}); err == nil {
-		t.Fatal("ordinary session read chief_get")
+	if _, err := caller.call("merger_get", map[string]any{}); err == nil {
+		t.Fatal("ordinary session read merger_get")
 	}
 }
 
@@ -285,7 +285,7 @@ func TestCTOPrivateOperatorRestoresNetworkIdentity(t *testing.T) {
 	if n.d.ctoSessionID() != "" {
 		t.Fatal("fixture already has a CTO identity")
 	}
-	_, err := cto.ctoTool(context.Background(), json.RawMessage(`{"name":"settings_change","arguments":{"area":"operator","method":"chief_get","arguments":{}}}`))
+	_, err := cto.ctoTool(context.Background(), json.RawMessage(`{"name":"settings_change","arguments":{"area":"operator","method":"merger_get","arguments":{}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestCTOPrivateRestoreDoesNotMoveHome(t *testing.T) {
 	other.d.cto.pid.Store(int64(os.Getpid()))
 	defer other.d.cto.pid.Store(0)
 	cto := &localConn{d: other.d, client: "cto-mcp", peerPID: os.Getpid()}
-	_, err := cto.ctoTool(context.Background(), json.RawMessage(`{"name":"settings_change","arguments":{"area":"operator","method":"chief_get","arguments":{}}}`))
+	_, err := cto.ctoTool(context.Background(), json.RawMessage(`{"name":"settings_change","arguments":{"area":"operator","method":"merger_get","arguments":{}}}`))
 	if err == nil {
 		t.Fatal("private identity recovery moved the CTO to another machine")
 	}
@@ -365,5 +365,18 @@ func TestCTOOperatorSessionReplaceAllowed(t *testing.T) {
 	var audited int
 	if err := n.d.st.db.QueryRow(`SELECT COUNT(*) FROM cto_actions WHERE text LIKE '%session_replace%'`).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("audit lines: %d %v", audited, err)
+	}
+}
+
+// The chief of staff is gone: its two operator methods are unknown to the
+// daemon.
+func TestChiefOperatorMethodsAreUnknown(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	n := startWorkerNode(t, g, shortSet, nil)
+	for _, method := range []string{"chief_get", "chief_set"} {
+		if _, err := n.cli.call(method, map[string]any{}); err == nil || !strings.Contains(err.Error(), "unknown method") {
+			t.Errorf("%s = %v, want an unknown method", method, err)
+		}
 	}
 }

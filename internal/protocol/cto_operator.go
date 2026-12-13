@@ -19,7 +19,7 @@ const (
 )
 
 const CTOOperatorReads = `info nodes list projects events message_status workers project_display_get sessions_archived worker_log apps.pending
-merger_get session_start_get chief_get outcome_inbox
+merger_get session_start_get outcome_inbox
 usage usage_top session_text counts conversations conversation_messages graph_view
 session_agent_list integrations_get hidden_get timezone_get
 protected_providers_get worker_floors_get worker_providers_get difficulty_get scores_get scores_weekly
@@ -29,7 +29,7 @@ friction_find`
 
 const CTOOperatorChanges = `sessions_archive cto_enter cto_send session_enter session_pin gateway_backup
 session_stop session_resume session_agent_set notes_copy notes_uncopy hidden_set timezone_set
-worker_floors_set worker_floors_reset difficulty_set delivery_owner_set merger_set merger_restore chief_set changes_owner_report worker_defect bar_edit
+worker_floors_set worker_floors_reset difficulty_set delivery_owner_set merger_set merger_restore changes_owner_report worker_defect bar_edit
 permission_apply friction_mark edge_set delivery_owner_answer loop_resume`
 
 // CTOOperatorMethods is an explicit allowlist, shared by schema generation and

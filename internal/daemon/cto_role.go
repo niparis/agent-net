@@ -196,7 +196,6 @@ func (d *Daemon) ctoOpenCodeRoleSpec() roleSpec {
 	return roleSpec{
 		Name:          protocol.RoleCTO,
 		ErrorLabel:    "the CTO",
-		LogPrefix:     "cto",
 		MCPProfile:    toolcatalog.RoleCTO,
 		AutoMemoryOff: true,
 		FullPower:     true,
@@ -213,14 +212,6 @@ func (d *Daemon) ctoOpenCodeRoleSpec() roleSpec {
 func (d *Daemon) ctoRoleSpec(ctx context.Context) roleSpec {
 	spec := d.ctoOpenCodeRoleSpec()
 	spec.InitialPrompt = d.ctoSystemPrompt(ctx)
-	spec.Pick = func(ctx context.Context) (protocol.RolePickResult, error) {
-		settings, err := d.ctoSettings(ctx, protocol.CTOSettingsRequest{})
-		if err != nil {
-			return protocol.RolePickResult{}, err
-		}
-		_, pick, err := d.ctoPickForSettings(ctx, settings)
-		return pick, err
-	}
 	return spec
 }
 

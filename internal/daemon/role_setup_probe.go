@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,7 +27,7 @@ func (d *Daemon) setupRoleModels(ctx context.Context) (protocol.RoleSetupResult,
 	if err != nil {
 		return result, err
 	}
-	// Only a network with no CTO, no chief and no merger is new. The gateway
+	// Only a network with no CTO and no merger is new. The gateway
 	// decides it, not this machine's own state: another machine may already
 	// run the owner's CTO.
 	rawNetwork, err := d.call(ctx, protocol.OpRoleNetwork, nil)
@@ -54,7 +55,7 @@ func (d *Daemon) setupRoleModels(ctx context.Context) (protocol.RoleSetupResult,
 			delete(missingKeys, protocol.RoleModelsKey(protocol.RoleCTO))
 		}
 	}
-	for _, role := range []string{protocol.RoleCTO, protocol.RoleChief, protocol.RoleMerger} {
+	for _, role := range []string{protocol.RoleCTO, protocol.RoleMerger} {
 		if !missingKeys[protocol.RoleModelsKey(role)] {
 			result.Kept = append(result.Kept, role)
 		}
@@ -87,7 +88,7 @@ func (d *Daemon) setupRoleModels(ctx context.Context) (protocol.RoleSetupResult,
 		return result, err
 	}
 	for _, change := range changes {
-		for _, role := range []string{protocol.RoleCTO, protocol.RoleChief, protocol.RoleMerger} {
+		for _, role := range []string{protocol.RoleCTO, protocol.RoleMerger} {
 			if change.Key == protocol.RoleModelsKey(role) {
 				result.Added = append(result.Added, role)
 			}
@@ -108,9 +109,9 @@ func existingNetworkRoles(snapshot settings.Snapshot, network protocol.RoleNetwo
 	result := protocol.RoleSetupResult{Existing: true, Defaults: map[string]string{}}
 	set := networkSetKeys(snapshot)
 	sessions := map[string]bool{
-		protocol.RoleCTO: network.CTOSession != "", protocol.RoleChief: network.ChiefSession != "", protocol.RoleMerger: network.Mergers > 0,
+		protocol.RoleCTO: network.CTOSession != "", protocol.RoleMerger: network.Mergers > 0,
 	}
-	for _, role := range []string{protocol.RoleCTO, protocol.RoleChief, protocol.RoleMerger} {
+	for _, role := range []string{protocol.RoleCTO, protocol.RoleMerger} {
 		key := protocol.RoleModelsKey(role)
 		if set[key] {
 			result.Kept = append(result.Kept, role)
@@ -138,23 +139,14 @@ func networkSetKeys(snapshot settings.Snapshot) map[string]bool {
 }
 
 func (d *Daemon) startSetupRoles(ctx context.Context, added []string) error {
-	startCTO, startChief := false, false
-	for _, role := range added {
-		startCTO = startCTO || role == protocol.RoleCTO
-		startChief = startChief || role == protocol.RoleChief
+	if !slices.Contains(added, protocol.RoleCTO) || d.ctoRunning() {
+		return nil
 	}
-	if startCTO && !d.ctoRunning() {
-		if err := d.registerCTOSession(ctx); err != nil {
-			return fmt.Errorf("start the CTO: %w", err)
-		}
-		if _, err := d.ctoSend(ctx, "Start up and read your notes."); err != nil {
-			return fmt.Errorf("start the CTO: %w", err)
-		}
+	if err := d.registerCTOSession(ctx); err != nil {
+		return fmt.Errorf("start the CTO: %w", err)
 	}
-	if startChief && d.ctoSessionID() != "" {
-		if err := d.ensureChief(ctx); err != nil {
-			return fmt.Errorf("start the chief of staff: %w", err)
-		}
+	if _, err := d.ctoSend(ctx, "Start up and read your notes."); err != nil {
+		return fmt.Errorf("start the CTO: %w", err)
 	}
 	return nil
 }
@@ -187,7 +179,7 @@ func setupRoleChanges(snapshot settings.Snapshot, models []protocol.RoleModel) [
 	set := networkSetKeys(snapshot)
 	value, _ := json.Marshal(protocol.FormatRoleModels(models))
 	var changes []protocol.SettingsChange
-	for _, role := range []string{protocol.RoleCTO, protocol.RoleChief, protocol.RoleMerger} {
+	for _, role := range []string{protocol.RoleCTO, protocol.RoleMerger} {
 		key := protocol.RoleModelsKey(role)
 		if !set[key] {
 			changes = append(changes, protocol.SettingsChange{Key: key, Level: "network", Scope: "network", Value: value})

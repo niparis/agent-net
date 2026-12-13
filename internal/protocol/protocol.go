@@ -729,9 +729,9 @@ type (
 		// reply is delivered and counts as activity, but leaves the parent
 		// request or order open.
 		Progress bool `json:"progress,omitempty"`
-		// FollowUpAt makes agent-net check at that time (an RFC 3339 time or a
-		// duration such as 45m) that the recipient has replied in the thread,
-		// and raise one ask to the chief of staff if it has not.
+		// FollowUpAt is an RFC 3339 time or a duration such as 45m. On a
+		// progress reply it is when the work is due, and the owed-reply
+		// reminder waits until then.
 		FollowUpAt string `json:"follow_up_at,omitempty"`
 		Type       string `json:"message_type"`
 		Body       string `json:"body"`

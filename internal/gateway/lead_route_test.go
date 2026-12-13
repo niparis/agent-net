@@ -85,44 +85,6 @@ func TestLeadRouteOutsideAndCrew(t *testing.T) {
 	}
 }
 
-// The chief of staff talks to the session it names, as the CTO does. A request
-// from the chief to a Repo's member is not redirected to that Repo's lead.
-func TestLeadRouteChiefKeepsTheMemberItNames(t *testing.T) {
-	t.Parallel()
-	s := typedStore(t)
-	var lead, node string
-	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddArchitect("helper", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	target, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "helper", Repo: protocol.RepoInfo{Project: "demo"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`UPDATE sessions SET agent_id='helper',name='Helper' WHERE id=?`, target); err != nil {
-		t.Fatal(err)
-	}
-	chief, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "chief"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES(?,?,0) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, chiefSessionKey, chief); err != nil {
-		t.Fatal(err)
-	}
-	m, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: chief, Recipient: target, Body: "audit this"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.To != target {
-		t.Fatalf("chief's request went to %s, want the member %s (lead %s)", m.To, target, lead)
-	}
-	if note != "" || strings.Contains(m.Body, "Redirected to") {
-		t.Fatalf("chief's request got a redirect note %q: %q", note, m.Body)
-	}
-}
-
 func TestLeadRouteWorkerCallerAndNoLead(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)

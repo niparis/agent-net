@@ -76,14 +76,13 @@ func isStepMessage(m protocol.Message) bool {
 }
 
 // roleSession tells whether a session holds a role other agents rely on: the
-// chief of staff or a project's merger. It is woken whatever its agent's wake
+// merger of a project. It is woken whatever its agent's wake
 // and autonomy settings say, because those settings are made for coding
 // sessions (decision 0171). The CTO is not here: the daemon keeps it running
 // and delivers to it directly. A lookup error is false.
 func (s *Store) roleSession(id string) bool {
 	var held bool
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM gateway_state WHERE key=? AND value=?)
- OR EXISTS(SELECT 1 FROM repos WHERE merger_session=?)`, chiefSessionKey, id, id).Scan(&held)
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE merger_session=?)`, id).Scan(&held)
 	return err == nil && held
 }
 

@@ -10,7 +10,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// mayFindOwnerWords lets only repo leads, the chief of staff and the CTO ask.
+// mayFindOwnerWords lets only repo leads and the CTO ask.
 // The match is a substring match, so any other caller could rebuild the owner's
 // private prompts by probing.
 func (d *Daemon) mayFindOwnerWords(ctx context.Context, caller string) error {
@@ -25,8 +25,8 @@ func (d *Daemon) mayFindOwnerWords(ctx context.Context, caller string) error {
 	if err := json.Unmarshal(data, &got); err != nil {
 		return err
 	}
-	if !got.Session.RepoLead && !got.Chief {
-		return errors.New("agent_owner_words_find is only for repo leads, the chief of staff and the CTO")
+	if !got.Session.RepoLead {
+		return errors.New("agent_owner_words_find is only for repo leads and the CTO")
 	}
 	return nil
 }

@@ -2262,7 +2262,7 @@ func (s *Store) ClaimStep(machine string, q protocol.StepClaimRequest) (protocol
 }
 
 // nameStepReviewer lets the caller of a change hand one accept or review step
-// to another session, such as the CTO or the chief of staff, who then reports
+// to another session, such as the CTO, who then reports
 // it as itself. The step task is claimed for the reviewer: the claim is what
 // lets only that session report it, and it ends with the revision, as every
 // task does. The caller and the sessions of its agent cannot be named, so the

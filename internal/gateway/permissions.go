@@ -15,7 +15,7 @@ import (
 // Claude Code permission grants (decision 0127, simplified). Only the owner's
 // direct instruction grants a permission rule or a folder trust: the owner at
 // the command line, or the CTO with his quoted words, which the daemon
-// verifies. An agent that needs a permission asks the chief of staff or the
+// verifies. An agent that needs a permission asks the
 // CTO with a plain message. The gateway tells each target machine to apply,
 // logs what each one did with the owner's words, and stores no grant.
 

@@ -75,44 +75,13 @@ func TestCTORepoLeadNotificationRefused(t *testing.T) {
 	}
 }
 
-func TestCTOChiefNotificationAllowed(t *testing.T) {
-	t.Parallel()
-	s, _, cto, _, chief := ctoLeadFixture(t)
-	if err := s.SetChief(protocol.ChiefSetRequest{SessionID: chief}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-
-	m, _, err := s.StoreMessage(protocol.MsgSend{Sender: chief, Recipient: cto, Body: "owner update", Type: protocol.TypeNotification})
-	if err != nil {
-		t.Fatalf("chief notification refused: %v", err)
-	}
-	if m.State != protocol.StateStored {
-		t.Fatalf("chief notification state = %s, want stored", m.State)
-	}
-}
-
-func TestCTOChiefRequestsSkipRateHold(t *testing.T) {
-	t.Parallel()
-	s, _, cto, _, chief := ctoLeadFixture(t)
-	if err := s.SetChief(protocol.ChiefSetRequest{SessionID: chief}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-
-	for i := 0; i < 4; i++ {
-		m, _, err := s.StoreMessage(protocol.MsgSend{Sender: chief, Recipient: cto, Body: "question", Type: protocol.TypeRequest})
-		if err != nil || m.State != protocol.StateStored {
-			t.Fatalf("chief request %d: %+v %v", i+1, m, err)
-		}
-	}
-}
-
-func TestCTONonChiefLeadNotificationRefusedAndRequestHeld(t *testing.T) {
+func TestCTOLeadNotificationRefusedAndRequestHeld(t *testing.T) {
 	t.Parallel()
 	s, _, cto, lead, _ := ctoLeadFixture(t)
 	putInRepo(t, s, lead, "lead-agent", "demo")
 
 	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: lead, Recipient: cto, Body: "update", Type: protocol.TypeNotification}); err == nil {
-		t.Fatal("non-chief lead notification was accepted")
+		t.Fatal("lead notification was accepted")
 	}
 	for i := 0; i < 3; i++ {
 		if m, _, err := s.StoreMessage(protocol.MsgSend{Sender: lead, Recipient: cto, Body: "question", Type: protocol.TypeRequest}); err != nil || m.State != protocol.StateStored {
@@ -124,7 +93,7 @@ func TestCTONonChiefLeadNotificationRefusedAndRequestHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	if m.State != protocol.StateHeld {
-		t.Fatalf("4th non-chief request state = %s, want held", m.State)
+		t.Fatalf("4th request state = %s, want held", m.State)
 	}
 }
 
@@ -140,28 +109,6 @@ func TestCTOMemberRequestRefused(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "The CTO only takes replies. Ask your lead, "+sessionLabel(s.db, alice)+", or wait for the CTO to ask you.") {
 		t.Fatalf("member request: %v", err)
 	}
-}
-
-// The lead of a Repo and the chief of staff may write to the CTO.
-func TestCTORepoLeadAndChiefAllowed(t *testing.T) {
-	t.Parallel()
-	t.Run("repo lead", func(t *testing.T) {
-		s, _, cto, alice, _ := ctoLeadFixture(t)
-		putInRepo(t, s, alice, "lead-agent", "demo")
-		if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "question", Type: protocol.TypeRequest}); err != nil {
-			t.Fatalf("repo lead refused: %v", err)
-		}
-	})
-	t.Run("chief of staff", func(t *testing.T) {
-		s, _, cto, _, bob := ctoLeadFixture(t)
-		setAgentFor(t, s, bob, "chief-agent")
-		if err := s.SetChief(protocol.ChiefSetRequest{SessionID: bob}, "owner"); err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: bob, Recipient: cto, Body: "question", Type: protocol.TypeRequest}); err != nil {
-			t.Fatalf("chief request refused: %v", err)
-		}
-	})
 }
 
 // An Agent has no lead level of its own any more: lead_set on an Agent is

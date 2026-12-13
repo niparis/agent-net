@@ -198,9 +198,6 @@ type SessionsPage struct {
 // SessionGetResult answers agent_session_get.
 type SessionGetResult struct {
 	Session SessionRow `json:"session"`
-	// Chief says the session is the chief of staff. Only the daemon's
-	// query.session_get sets it.
-	Chief bool `json:"chief,omitempty"`
 }
 
 // MachineRow is one row of agent_machines_find. OS and LastSeen are optional

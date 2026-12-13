@@ -20,13 +20,13 @@ type mergerCallerRig struct {
 func newMergerCallerRig(t *testing.T) *mergerCallerRig {
 	t.Helper()
 	r := &mergerCallerRig{reviewerRig: &reviewerRig{callerAgentRig: newCallerAgentRig(t)}}
-	for _, agent := range []string{"demo-lead", "chief"} {
+	for _, agent := range []string{"demo-lead", "peer"} {
 		if err := r.s.AddArchitect(agent, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r.lead = r.sessionOfAgent("claude", "lead", "demo-lead")
-	r.chief = r.sessionOfAgent("claude", "chief", "chief")
+	r.peer = r.sessionOfAgent("claude", "peer", "peer")
 	r.merger = r.sessionOfAgent("claude", "merger", "")
 	if err := r.s.SetMerger(protocol.MergerSetRequest{Project: "demo", NodeID: r.a, SessionID: r.merger}, "owner"); err != nil {
 		t.Fatal(err)
@@ -319,8 +319,8 @@ func TestMergerNamesNoReviewerForItsOwnWorkersChange(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := r.name(r.merger, r.chief, stepAccept); err == nil || !strings.Contains(err.Error(), "merger's lead") {
-			t.Fatalf("with the lead %s, naming the chief = %v, want a refusal that names the lead", lead, err)
+		if _, err := r.name(r.merger, r.peer, stepAccept); err == nil || !strings.Contains(err.Error(), "merger's lead") {
+			t.Fatalf("with the lead %s, naming the peer = %v, want a refusal that names the lead", lead, err)
 		}
 	}
 }

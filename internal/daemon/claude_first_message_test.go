@@ -366,7 +366,7 @@ func TestClaudeOwnerFirstMessageCountsAsOwnerWords(t *testing.T) {
 	checkFirstMessage(t, g, c, waitClaudeStart(t, c.d, r.ID), msg, true)
 }
 
-// The chief, the merger and a CTO proposal start through sessionStart with a
+// The merger and a CTO proposal start through sessionStart with a
 // message agent-net or the CTO wrote. The flags, not the text, say who wrote
 // it, so each case uses the text that names the peer.
 func TestClaudeAgentFirstMessageIsNotOwnerWords(t *testing.T) {
@@ -374,7 +374,6 @@ func TestClaudeAgentFirstMessageIsNotOwnerWords(t *testing.T) {
 		name string
 		req  protocol.SessionStartRequest
 	}{
-		{"chief", protocol.SessionStartRequest{Chief: true, FirstMessage: peerFirstMessage}},
 		{"merger", protocol.SessionStartRequest{Merger: true, CTOProposal: true, FirstMessage: peerFirstMessage}},
 		{"cto proposal", protocol.SessionStartRequest{CTOProposal: true, FirstMessage: peerFirstMessage}},
 	} {
