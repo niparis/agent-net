@@ -1307,22 +1307,6 @@ Change settings values or undo a revision at once. Machine removal, token rotati
 - **Writes:** `agents`, `app_tokens`, `gateway_state`, `charter_drafts`, `messages`, `delivery_changes`, `delivery_retries`, `delivery_revisions`, `delivery_step_tasks`, `nodes`, `events`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `node_scopes`, `setting_values`, `permission_proposals`, `repos`, `schema_version`, `sessions`, `setting_history`, `standing_orders`, `worker_runs`, `worker_starts`
 - **Gateway operations:** `settings.write`, `settings.undo`, `worker.profile.add`, `worker.profile.remove`, `node.rename`, `machine.remove`, `machine.rotate`, `owner.invite`, `onboarding.restart`, `playbook.set`, `session.stop_process`
 
-### `skill_archive`
-
-The skill archive: list (latest version and candidates), read a version (SKILL.md and the file list; file and offset read one page of a file; after pages the list), add from a machine folder or Git UR
-
-- **Reads:** `nodes`, `projects`
-- **Writes:** `skill_archive`, `skill_archive_blocks`, `skill_changes`
-- **Gateway operations:** `skills.archive_list`, `skills.archive_read`, `skills.archive_add`, `skills.archive_add_git`, `skills.archive_remove`, `skills.archive_undo`, `skills.archive_intake`, `skills.archive_promote`
-
-### `skills`
-
-Skills on graph nodes: set the add, remove and pin lists of a global, team, repo or agent node with undo, read each node's effective list, or undo a set. The CTO sets skills when the owner asks; agent
-
-- **Reads:** `agents`, `charter_values`, `sessions`, `projects`, `repos`, `skill_archive`, `teams`
-- **Writes:** `skill_changes`, `skill_node_lists`
-- **Gateway operations:** `skills.set`, `skills.effective`, `skills.undo`
-
 ### `worker_change`
 
 Start or stop a worker with a complete brief.

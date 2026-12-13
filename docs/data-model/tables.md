@@ -14,7 +14,7 @@ The architecture guide links here. The MCP tools and the tables they touch are i
 
 ### `gateway_state`
 
-A key-value table of what the gateway remembers about itself: graph cutover version and gate, skill archive marks, brief last-sent dates, the change counter of `worker_runs` and one-time seed markers.
+A key-value table of what the gateway remembers about itself: graph cutover version and gate, brief last-sent dates, the change counter of `worker_runs` and one-time seed markers.
 
 - **Columns:** `key`, `value`, `updated_at`
 - **Rows on 2026-11-22:** 21
@@ -256,7 +256,7 @@ One project folder registered on one machine, with its path, name, git remote an
 - **Columns:** `node_id`, `path`, `name`, `remote`, `default_branch`, `added_by_session`, `added_by_harness`, `added_at`, `checked_at`, `graph_excluded`
 - **Rows on 2026-11-22:** 21
 - **Written by:** `gateway/store_projects.go`
-- **Read by:** `gateway/delivery_changes.go`, `gateway/graph_lifecycle.go`, `gateway/graph_view.go`, `gateway/learned.go`, `gateway/project_display.go`, `gateway/settings.go`, `gateway/skill_lists.go`, `gateway/skillarchive_intake.go`, `and others`
+- **Read by:** `gateway/delivery_changes.go`, `gateway/graph_lifecycle.go`, `gateway/graph_view.go`, `gateway/learned.go`, `gateway/project_display.go`, `gateway/settings.go` and others
 - **Shown in:** TUI, Graph, tool `agent_projects_find`, tool `agent_project_add`, CTO op `project_add`
 - **Kept:** Until the project is removed.
 
@@ -608,47 +608,3 @@ One row per sign-in waiting for the owner to approve: user code, client, request
 - **Shown in:** TUI: Settings
 - **Kept:** 10 minutes, swept every 10 minutes and when a new request starts
 - **Note:** Shown as an app consent ask (OpenAppConsent in gateway/apps_asks.go) and in the Settings Apps screen.
-
-### `skill_archive`
-
-One row per stored version of every skill, with its full text, hash, source, who added it, whether it was removed and `in_use`: one version per skill has `in_use` 1, the version a node that follows the latest gets.
-
-- **Columns:** `name`, `version`, `hash`, `content`, `description`, `tokens`, `source_kind`, `source_node`, `source_path`, `source_url`, `source_commit`, `source_session`, `added_by`, `added_at`, `removed_at`, `source_project`, `context_tokens`, `in_use`
-- **Rows on 2026-11-22:** 115
-- **Written by:** `gateway/skillarchive.go`
-- **Read by:** `gateway/skill_lists.go`, `gateway/skillarchive.go`, `gateway/skillarchive_intake.go`, `gateway/skillarchive_read.go`
-- **Shown in:** CTO op `skill_archive`
-- **Kept:** Forever; a removal only marks it, and undoing an add deletes the row.
-
-### `skill_archive_blocks`
-
-One row per skill name (and optionally hash) that the owner blocked, so it is not taken into the archive again.
-
-- **Columns:** `name`, `hash`, `actor`, `at`
-- **Rows on 2026-11-22:** 26
-- **Written by:** `gateway/skillarchive.go:skillArchivePut`, `gateway/skillarchive.go:skillArchiveRemove`, `gateway/skillarchive.go:skillArchiveUndo`
-- **Read by:** `gateway/skillarchive.go:archiveBlock`
-- **Shown in:** CTO: skill_archive
-- **Kept:** until the same skill is added again or a removal is undone
-
-### `skill_changes`
-
-One row per change to the skill archive (add, remove, promote, undo of those) or to the skill lists (what was added, removed or pinned at a level), told apart by `kind` (`archive` or `list`). It is kept so the change can be undone.
-
-- **Columns:** `id`, `kind`, `action`, `name`, `version`, `versions`, `restored`, `previous`, `level`, `scope`, `before`, `after`, `actor`, `at`, `undone_at`
-- **Rows on 2026-11-22:** 137
-- **Written by:** `gateway/skillarchive.go`, `gateway/skill_lists.go`
-- **Read by:** `gateway/skillarchive.go`, `gateway/skill_lists.go`
-- **Shown in:** CTO op `skill_archive`, CTO op `skills`, TUI undo
-- **Kept:** Forever.
-
-### `skill_node_lists`
-
-One row per skill that is added, removed or pinned at a level and scope (global, project or agent).
-
-- **Columns:** `level`, `scope`, `name`, `action`, `pin`, `added_by`, `added_at`
-- **Rows on 2026-11-22:** 126
-- **Written by:** `gateway/skill_lists.go:SkillListSet`, `gateway/skill_lists.go:SkillListUndo`
-- **Read by:** `gateway/skill_lists.go:skillListRows`, `gateway/skill_lists.go:skillNodeState`
-- **Shown in:** CTO: skills
-- **Kept:** the rows of a level and scope are replaced as a whole on each set or undo
