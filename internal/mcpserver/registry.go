@@ -135,6 +135,7 @@ func objectSchema(raw json.RawMessage) any {
 // resources and prompts again.
 func (d *Dynamic) Watch(ctx context.Context, trigger <-chan struct{}, every time.Duration) {
 	retry := time.Second
+	var refusal helloRetry
 	wait := time.Duration(0)
 	for {
 		t := time.NewTimer(wait)
@@ -148,8 +149,14 @@ func (d *Dynamic) Watch(ctx context.Context, trigger <-chan struct{}, every time
 		}
 		t.Stop()
 		if err := d.Refresh(ctx); err != nil {
-			wait, retry = min(retry, every), min(retry*2, every)
+			if isHelloRefused(err) {
+				wait = refusal.next(err, every, max(every, 5*time.Minute))
+			} else {
+				refusal = helloRetry{}
+				wait, retry = min(retry, every), min(retry*2, every)
+			}
 		} else {
+			refusal = helloRetry{}
 			wait, retry = every, time.Second
 		}
 	}

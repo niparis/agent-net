@@ -450,20 +450,79 @@ func (d *Daemon) conn(ctx context.Context) (*client.Client, error) {
 	return cl, nil
 }
 
-// Reconnect dials the daemon again every interval if the connection is gone,
-// until ctx ends. Without it a session that makes no calls would not notice a
-// daemon restart.
+// helloRetry shares refusal handling between the two background retry loops.
+// Connection failures retain the normal interval so daemon restarts recover fast.
+type helloRetry struct {
+	delay     time.Duration
+	permanent int
+}
+
+func isHelloRefused(err error) bool {
+	var remote client.RemoteError
+	return errors.As(err, &remote)
+}
+
+func isPermanentHelloRefusal(err error) bool {
+	if !isHelloRefused(err) {
+		return false
+	}
+	var remote client.RemoteError
+	errors.As(err, &remote)
+	for _, prefix := range []string{"peer check failed:", "only the ", "mcp clients must say "} {
+		if strings.HasPrefix(string(remote), prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *helloRetry) next(err error, every, cap time.Duration) time.Duration {
+	if !isHelloRefused(err) {
+		*r = helloRetry{}
+		return every
+	}
+	if isPermanentHelloRefusal(err) {
+		r.permanent++
+		if r.permanent >= 5 {
+			r.delay = cap
+			return cap
+		}
+	} else {
+		r.permanent = 0
+	}
+	r.delay = min(max(every, r.delay)*2, cap)
+	return r.delay
+}
+
+func helloTimeout(every time.Duration) time.Duration {
+	// Claude discovery has a three-second grace period on the daemon.
+	return max(every, 5*time.Second)
+}
+
+// Reconnect notices daemon restarts even when the session makes no calls.
+// Refusals slow background work without preventing later recovery.
 func (d *Daemon) Reconnect(ctx context.Context, every time.Duration) {
-	t := time.NewTicker(every)
+	d.reconnect(ctx, every, max(every*16, time.Minute))
+}
+
+func (d *Daemon) reconnect(ctx context.Context, every, refusalCap time.Duration) {
+	t := time.NewTimer(every)
 	defer t.Stop()
+	var retry helloRetry
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			cctx, cancel := context.WithTimeout(ctx, every)
-			d.conn(cctx)
+			cctx, cancel := context.WithTimeout(ctx, helloTimeout(every))
+			_, err := d.conn(cctx)
 			cancel()
+			cap := max(every, time.Minute)
+			if isPermanentHelloRefusal(err) {
+				cap = refusalCap
+			}
+			wait := retry.next(err, every, cap)
+			t.Reset(wait)
 		}
 	}
 }

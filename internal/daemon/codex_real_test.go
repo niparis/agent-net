@@ -305,7 +305,12 @@ env = { AGENT_NET_SOCKET = %q, AGENT_NET_NO_AUTO_UPGRADE = "1" }
 	waitFor(t, "embedded Codex MCP refused", 30*time.Second, func() bool {
 		n.d.mcpHellos.mu.Lock()
 		defer n.d.mcpHellos.mu.Unlock()
-		return strings.Contains(n.d.mcpHellos.last, "parent process is not the Codex app server")
+		for _, line := range n.d.mcpHellos.last {
+			if strings.Contains(line, "parent process is not the Codex app server") {
+				return true
+			}
+		}
+		return false
 	})
 	if got := codexAgents(t, pi)[embeddedWork]; got.SessionID != "" {
 		t.Fatalf("embedded thread incorrectly discovered: %+v", got)
