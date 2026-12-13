@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -129,13 +128,6 @@ type CTOGraphChange struct {
 	NewValue string    `json:"new_value"`
 	At       int64     `json:"at"`
 }
-
-// CTOGraphWindow is owner-only state on the CTO host daemon.
-type CTOGraphWindow struct {
-	Until time.Time `json:"until"`
-}
-
-const OpCTOGraphWindow = "cto_graph_window"
 
 // CTOHarnesses are the harnesses the CTO runs on, in the order the settings
 // form lists them. Each can be woken by a message and resumed.

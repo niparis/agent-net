@@ -223,7 +223,7 @@ schemas and caller-scoped reads remain unchanged. The CTO must keep these
 results private unless the owner asks it to share them.
 
 New mutation powers include session pinning, stop/resume, archive/restore and
-agent binding; hidden-session, timezone, onboarding, worker-floor and
+agent binding; hidden-session, timezone, worker-floor and
 difficulty preferences; delivery-owner
 assignments and merger set/clear; tool copy/import/export, accepted versions and
 MCP coverage plans/apply/undo; gateway backups, delivery reports and defect reports.

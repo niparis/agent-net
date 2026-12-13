@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image/color"
 	"strings"
-	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/glamour"
@@ -28,19 +27,9 @@ func (m Model) ctoTitle() string {
 func (m Model) ctoView(w, h int) []string {
 	c := m.cto
 	title := m.ctoTitle()
-	if !c.windowUntil.IsZero() {
-		now := time.Now()
-		if m.now != nil {
-			now = m.now()
-		}
-		if left := c.windowUntil.Sub(now); left > 0 {
-			seconds := int((left + time.Second - 1) / time.Second)
-			title += fmt.Sprintf(" · I'm driving %02d:%02d · w close", seconds/60, seconds%60)
-		}
-	}
 
 	// Optional harness/model details appear only when they fit in full, so the
-	// window status is never clipped.
+	// title is never clipped.
 	for i, detail := range []string{c.harness, c.model} {
 		if detail == "" {
 			continue
@@ -173,20 +162,12 @@ func (m Model) ctoView(w, h int) []string {
 }
 
 // ctoHint is the one line under the CTO messages: the key that opens the CTO,
-// or the keys for leaving it and driving it while it has focus.
+// or the keys for leaving it while it has focus.
 func (m Model) ctoHint(w int) string {
 	line := "c: open the " + m.ctoTitle()
 	if m.focus == focusCTO {
 		line = "enter: open the " + m.ctoTitle() + " · ctrl+]: back"
-		now := time.Now()
-		if m.now != nil {
-			now = m.now()
-		}
-		if m.cto != nil && m.cto.windowUntil.After(now) {
-			line += " · w: stop driving"
-		} else {
-			line += " · w: drive 30m"
-		}
+
 	}
 	return sDim.Render(clip(line, w))
 }

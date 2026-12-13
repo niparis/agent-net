@@ -70,7 +70,7 @@ var ctoChangeActions = map[string]map[string]string{
 		"worker_providers": "worker_providers_set", "protected_providers": "protected_providers_set",
 		"score": "score_set", "integrations": "integrations_set", "notifications": "notification_settings",
 		"cto": "cto_settings", "machine_name": "node_rename", "machine_remove": "machine_remove", "machine_rotate": "machine_rotate",
-		"invite": "invite", "onboarding": "onboarding_restart",
+		"invite":       "invite",
 		"process_stop": "process_stop",
 	},
 	"project_change": {"add": "project_add", "remove": "project_remove", "display": "project_display_set", "create": "project_create"},
@@ -99,7 +99,7 @@ var ctoActionClasses = map[string]map[string]ctoToolClass{
 	"worker_change":   {"start": ctoMinor, "stop": ctoMinor},
 	"answer":          {"held": ctoMinor, "outcome": ctoMinor},
 	"mcp_change":      {"add": ctoMinor, "remove": ctoMinor, "test": ctoMinor, "enable": ctoMinor},
-	"settings_change": {"operator": ctoMinor, "values_write": ctoMinor, "values_undo": ctoMinor, "worker_profile_add": ctoMinor, "worker_profile_remove": ctoMinor, "worker_providers": ctoMinor, "protected_providers": ctoMinor, "score": ctoMinor, "integrations": ctoMinor, "notifications": ctoMinor, "cto": ctoMinor, "machine_name": ctoMinor, "machine_remove": ownerGate("machine_remove"), "machine_rotate": ownerGate("machine_rotate"), "invite": ctoMinor, "onboarding": ctoMinor, "process_stop": ctoMinor},
+	"settings_change": {"operator": ctoMinor, "values_write": ctoMinor, "values_undo": ctoMinor, "worker_profile_add": ctoMinor, "worker_profile_remove": ctoMinor, "worker_providers": ctoMinor, "protected_providers": ctoMinor, "score": ctoMinor, "integrations": ctoMinor, "notifications": ctoMinor, "cto": ctoMinor, "machine_name": ctoMinor, "machine_remove": ownerGate("machine_remove"), "machine_rotate": ownerGate("machine_rotate"), "invite": ctoMinor, "process_stop": ctoMinor},
 	"project_change":  {"add": ctoMinor, "remove": ctoMinor, "display": ctoMinor, "create": ctoMinor},
 }
 
@@ -109,7 +109,7 @@ var ctoActions = map[string]map[string][]string{
 	"worker_change":   {"action": {"start", "stop"}},
 	"answer":          {"kind": {"held", "outcome"}, "action": {"a", "A", "r", "R", "let_stand", "overrule"}},
 	"mcp_change":      {"action": {"add", "remove", "test", "enable"}},
-	"settings_change": {"area": {"operator", "values_write", "values_undo", "worker_profile_add", "worker_profile_remove", "worker_providers", "protected_providers", "score", "integrations", "notifications", "cto", "machine_name", "machine_remove", "machine_rotate", "invite", "onboarding", "process_stop"}},
+	"settings_change": {"area": {"operator", "values_write", "values_undo", "worker_profile_add", "worker_profile_remove", "worker_providers", "protected_providers", "score", "integrations", "notifications", "cto", "machine_name", "machine_remove", "machine_rotate", "invite", "process_stop"}},
 	"project_change":  {"action": {"add", "remove", "display", "create"}},
 }
 
@@ -307,9 +307,4 @@ func routeCTOTool(ctx context.Context, name string, raw json.RawMessage, run fun
 		}
 	}
 	return run(ctx, name, raw)
-}
-
-// isCTOGraphTool identifies the merged graph entry point.
-func isCTOGraphTool(name string) bool {
-	return name == "graph_change"
 }

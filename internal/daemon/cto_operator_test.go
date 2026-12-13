@@ -26,7 +26,7 @@ func TestCTOOperatorActionsClassified(t *testing.T) {
 			}
 		})
 	}
-	for _, method := range []string{"apps.approve", "session_trust", "cto_graph_window", "proposal_answer", "unknown"} {
+	for _, method := range []string{"apps.approve", "session_trust", "proposal_answer", "unknown"} {
 		raw, _ := json.Marshal(map[string]any{"area": "operator", "method": method, "arguments": map[string]any{}})
 		if _, err := ctoClass("settings_change", raw); err == nil {
 			t.Fatalf("unexpected operator route for %s", method)
@@ -75,7 +75,6 @@ func TestCTOOperatorSettingsUndo(t *testing.T) {
 		{"hidden_set", "hidden_get", map[string]any{"sessions": []string{"fixture"}}, ""},
 		{"timezone_set", "timezone_get", map[string]any{"name": "Europe/Paris"}, "set my time zone"},
 		{"difficulty_set", "difficulty_get", map[string]any{"hard": 77}, "set my difficulty levels"},
-		{"onboarding_set", "onboarding_get", map[string]any{"step": "see", "state": "done"}, ""},
 		{"worker_floors_set", "worker_floors_get", map[string]any{"floors": map[string]float64{"anthropic": 20}}, "set my worker floors"},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
@@ -116,7 +115,7 @@ func TestCTOOperatorDispatchAuditAndNotice(t *testing.T) {
 	for method, read := range protocol.CTOOperatorMethods() {
 		t.Run(method, func(t *testing.T) {
 			for _, failed := range []bool{false, true} {
-				called, audited, notices, undos := 0, 0, 0, 0
+				called, audited, notices := 0, 0, 0
 				arguments := json.RawMessage(`{"fixture":"preserved"}`)
 				_, err := runOwnerOperation(method, arguments, "owner asked", func(got string, args json.RawMessage) (any, error) {
 					called++
@@ -127,9 +126,6 @@ func TestCTOOperatorDispatchAuditAndNotice(t *testing.T) {
 						return nil, fmt.Errorf("fixture failed")
 					}
 					return map[string]bool{"ok": true}, nil
-				}, func(any) ([]ownerUndoCall, error) {
-					undos++
-					return []ownerUndoCall{undoCall("hidden_set", map[string]any{"sessions": []string{}})}, nil
 				}, func(line string) error {
 					audited++
 					want := "operator " + method
@@ -140,14 +136,14 @@ func TestCTOOperatorDispatchAuditAndNotice(t *testing.T) {
 						t.Fatalf("audit %q want %q", line, want)
 					}
 					return nil
-				}, func(text string, options []string) error {
+				}, func(text string) error {
 					notices++
 					want := "CTO applied " + method + ": owner asked"
 					if method == "session_enter" || method == "cto_enter" {
 						want = "CTO requested " + method + ": owner asked"
 					}
-					if text != want || len(options) != 2 || options[0] != "hidden_set" {
-						t.Fatalf("notice %q %v", text, options)
+					if text != want {
+						t.Fatalf("notice %q", text)
 					}
 					return nil
 				})
@@ -155,8 +151,8 @@ func TestCTOOperatorDispatchAuditAndNotice(t *testing.T) {
 				if read || failed {
 					wantNotices = 0
 				}
-				if (err != nil) != failed || called != 1 || audited != 1 || notices != wantNotices || undos != wantNotices {
-					t.Fatalf("failed=%v calls=%d audits=%d notices=%d undo=%d err=%v", failed, called, audited, notices, undos, err)
+				if (err != nil) != failed || called != 1 || audited != 1 || notices != wantNotices {
+					t.Fatalf("failed=%v calls=%d audits=%d notices=%d err=%v", failed, called, audited, notices, err)
 				}
 			}
 		})
@@ -211,14 +207,6 @@ func TestCTOOperatorMergerUndo(t *testing.T) {
 	}
 }
 
-func TestCTOOperatorUndoRejectsConsentBeforeFirstWrite(t *testing.T) {
-	lc := &localConn{}
-	_, err := lc.operatorUndo(context.Background(), json.RawMessage(`{"operations":[{"method":"hidden_set","arguments":{}},{"method":"apps.approve","arguments":{"id":"fixture"}}]}`))
-	if err == nil || !strings.Contains(err.Error(), "unsupported undo operation") {
-		t.Fatalf("consent undo accepted: %v", err)
-	}
-}
-
 func TestCTOOperatorAllowlistCoversOwnerMethods(t *testing.T) {
 	covered := protocol.CTOOperatorMethods()
 	for _, routes := range ctoChangeActions {
@@ -255,7 +243,6 @@ func TestCTOOperatorAllowlistCoversOwnerMethods(t *testing.T) {
 		"apps.public.url":     "the owner's internet switch stays in Settings",
 		"apps.public.restore": "the owner's internet switch stays in Settings",
 		"proposal_start_ack":  "the TUI acknowledges its actual terminal start",
-		"cto_graph_window":    "the owner declares that they are driving their TUI",
 		"ask_discuss":         "the owner's discuss opens his own chat with the chief or the CTO",
 		"role_setup":          "setup runs it once on a new machine; the CTO changes role lists with cto_settings",
 	}
@@ -338,10 +325,7 @@ func TestCTOOperatorArchivePreviewHasNoUndo(t *testing.T) {
 		audits := 0
 		_, err := runOwnerOperation("sessions_archive", args, "preview", func(string, json.RawMessage) (any, error) {
 			return protocol.SessionsArchiveResult{Count: 1}, nil
-		}, func(any) ([]ownerUndoCall, error) {
-			t.Fatal("preview captured an undo")
-			return nil, nil
-		}, func(string) error { audits++; return nil }, func(string, []string) error {
+		}, func(string) error { audits++; return nil }, func(string) error {
 			t.Fatal("preview created a mutation notice")
 			return nil
 		})

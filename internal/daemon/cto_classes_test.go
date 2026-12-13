@@ -23,7 +23,7 @@ func ctoClassFixture(name string) json.RawMessage {
 		"worker_change":   {"action": "start"},
 		"answer":          {"kind": "held", "action": "a"},
 		"mcp_change":      {"action": "test"},
-		"settings_change": {"area": "onboarding"},
+		"settings_change": {"area": "notifications"},
 		"project_change":  {"action": "add"},
 	}[name]
 	fields := map[string]any{}

@@ -165,6 +165,7 @@ func TestCTOOpsListPinsNoAliases(t *testing.T) {
 		"permission_reject", "permission_undo",
 		"inbox_list", "asks_list", "ask_history", "desk_log",
 		"ask_undo", "ask_mark", "sign_in_list",
+		"onboarding_get", "onboarding_set", "operator_undo",
 	}
 	for _, alias := range aliases {
 		if _, ok := mcpserver.CTOOpByName(alias); ok {
@@ -172,7 +173,7 @@ func TestCTOOpsListPinsNoAliases(t *testing.T) {
 		}
 	}
 	ops := mcpserver.CTOOps()
-	if len(ops) != 77 {
-		t.Fatalf("expected 77 ops, got %d", len(ops))
+	if len(ops) != 74 {
+		t.Fatalf("expected 74 ops, got %d", len(ops))
 	}
 }

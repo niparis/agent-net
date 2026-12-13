@@ -7,7 +7,6 @@ import "strings"
 // Consent completion and UI transport acknowledgements are deliberately absent.
 const (
 	OpWorkerFloorsReset = "worker_floors_reset"
-	OpOperatorUndo      = "operator_undo"
 	OpMergerGet         = "merger_get"
 	OpMergerRestore     = "merger_restore"
 	OpAppsPublicRestore = "apps.public.restore"
@@ -22,14 +21,14 @@ const (
 const CTOOperatorReads = `info nodes list projects events message_status workers project_display_get sessions_archived worker_log apps.pending
 merger_get session_start_get chief_get outcome_inbox
 usage usage_top session_text counts conversations conversation_messages graph_view
-session_agent_list integrations_get hidden_get onboarding_get timezone_get
+session_agent_list integrations_get hidden_get timezone_get
 protected_providers_get worker_floors_get worker_providers_get difficulty_get scores_get scores_weekly
 worker_rotation_get difficulty_judge_pick cto_events cto_graph_history held_list
 graph_get charter_history edge_history node_settings_get settings_owner_read changes_owner_find picker_get
 friction_find`
 
-const CTOOperatorChanges = `operator_undo sessions_archive cto_enter cto_send session_enter session_pin gateway_backup
-session_stop session_resume session_agent_set notes_copy notes_uncopy hidden_set onboarding_set timezone_set
+const CTOOperatorChanges = `sessions_archive cto_enter cto_send session_enter session_pin gateway_backup
+session_stop session_resume session_agent_set notes_copy notes_uncopy hidden_set timezone_set
 worker_floors_set worker_floors_reset difficulty_set delivery_owner_set merger_set merger_restore chief_set changes_owner_report worker_defect bar_edit
 permission_apply friction_mark edge_set delivery_owner_answer loop_resume`
 

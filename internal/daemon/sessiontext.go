@@ -36,22 +36,20 @@ import (
 // operatorMethods are the methods that return owner-only data.
 var operatorMethods = map[string]bool{
 	protocol.OpRoleSetup:  true,
-	"worker_floors_reset": true, "operator_undo": true, "merger_get": true, "merger_restore": true, "apps.public.restore": true, "sessions_archive": true, "sessions_archived": true, "session_pin": true,
+	"worker_floors_reset": true, "merger_get": true, "merger_restore": true, "apps.public.restore": true, "sessions_archive": true, "sessions_archived": true, "session_pin": true,
 	protocol.OpWorkerLog: true,
 	"apps.public.status": true, "apps.public.on": true, "apps.public.off": true, "apps.public.url": true,
 	"apps.list": true, "apps.pending": true, "apps.approve": true, "apps.refuse": true, "apps.revoke": true, protocol.OpAppsRename: true, protocol.OpAppsGrant: true, protocol.OpAppsUngrant: true,
 	"tools_mcp_add": true, "tools_mcp_remove": true, "tools_mcp_test": true, "tools_mcp_list": true,
-	protocol.OpCTOGraphWindow: true,
-	"notification_settings":   true,
-	"gateway_backup":          true,
-	protocol.OpSessionStop:    true, protocol.OpSessionStart: true, protocol.OpSessionStartGet: true, protocol.OpSessionResume: true,
+	"notification_settings": true,
+	"gateway_backup":        true,
+	protocol.OpSessionStop:  true, protocol.OpSessionStart: true, protocol.OpSessionStartGet: true, protocol.OpSessionResume: true,
 	protocol.OpChiefGet: true, protocol.OpChiefSet: true, "outcome_inbox": true, "outcome_overrule": true, "usage": true, "usage_top": true, "session_text": true, "counts": true, "session_enter": true,
 	protocol.OpConversations:        true,
 	protocol.OpConversationMessages: true,
 	protocol.OpProjectDisplayGet:    true, protocol.OpProjectDisplaySet: true,
 	protocol.OpGraphView: true, protocol.OpSessionTrust: true, protocol.OpFolderTrust: true, protocol.OpFolderMCP: true, protocol.OpProcessStop: true, protocol.OpStandingOrders: true, protocol.OpSessionAgentSet: true, protocol.OpSessionAgentList: true, protocol.OpNotesCopy: true, protocol.OpNotesUncopy: true, protocol.OpSessionRename: true, protocol.OpSessionReplace: true, protocol.OpNodeRename: true, protocol.OpMachineRemove: true, protocol.OpMachineRotate: true,
 	protocol.OpIntegrationsGet: true, protocol.OpIntegrationsSet: true,
-	protocol.OpHiddenGet: true, protocol.OpHiddenSet: true, "onboarding_get": true, "onboarding_set": true, "onboarding_restart": true,
 	protocol.OpTimeZoneGet: true, protocol.OpTimeZoneSet: true, protocol.OpProtectedProvidersGet: true, protocol.OpProtectedProvidersSet: true, protocol.OpWorkerFloorsGet: true, protocol.OpWorkerFloorsSet: true, protocol.OpWorkerProvidersGet: true, protocol.OpWorkerProvidersSet: true, "difficulty_get": true, "difficulty_set": true, protocol.OpDifficultyJudgePick: true, protocol.OpScoresGet: true, protocol.OpScoresSet: true, protocol.OpScoresWeekly: true, protocol.OpWorkerRotationGet: true, protocol.OpPickerGet: true, protocol.OpCTOSettings: true, protocol.OpCTOEnter: true, protocol.OpCTOSend: true, protocol.OpCTONew: true, protocol.OpCTOEvents: true, protocol.OpCTOGraphHistory: true,
 	protocol.OpHeldList: true, protocol.OpHeldAnswer: true,
 	protocol.OpLeadSet: true, protocol.OpGraphGet: true, protocol.OpCharterSet: true, protocol.OpCharterHistory: true, protocol.OpNodeAdd: true, protocol.OpNodeRemove: true, protocol.OpEdgeSet: true, protocol.OpEdgeRemove: true, protocol.OpEdgeHistory: true, protocol.OpDeliveryOwnerSet: true, protocol.OpMergerSet: true, protocol.OpGraphUndo: true, protocol.OpRepoCreate: true, protocol.OpRepoArchive: true, protocol.OpAgentCreate: true, protocol.OpAgentTombstone: true, protocol.OpScopeSet: true, protocol.OpScopeRemove: true,
@@ -279,9 +277,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 	case "worker_floors_reset":
 		result, err := d.call(ctx, "owner.worker_floors.reset", map[string]string{"owner": d.ownerSessionID(), "by": ownerValuesActor(ctx)})
 		return result, true, err
-	case "operator_undo":
-		result, err := lc.operatorUndo(ctx, raw)
-		return result, true, err
 	case "merger_restore":
 		var p map[string]any
 		if json.Unmarshal(raw, &p) != nil {
@@ -299,9 +294,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		p["owner_session"] = d.ownerSessionID()
 		result, err := d.call(ctx, "merger.get", p)
 		return result, true, err
-	case protocol.OpCTOGraphWindow:
-		v, err := lc.ctoGraphWindow(raw)
-		return v, true, err
 	case "notification_settings":
 		var p struct {
 			Disabled *bool `json:"disabled"`
@@ -723,7 +715,7 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			return nil, true, errors.New("bad settings undo")
 		}
 		q.By = "owner"
-		// The CTO's operator_undo lands here too; it is not the owner.
+		// The CTO's lands here too; it is not the owner.
 		if ctoActor(ctx) != "" {
 			q.By = ctoSettingsActor(ctx)
 		}
@@ -988,16 +980,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		if err == nil {
 			d.Logf("integrations.set on=%d", in.CountOn())
 		}
-	case "onboarding_get":
-		res, err = d.call(ctx, "onboarding.get", nil)
-	case "onboarding_set":
-		var update protocol.OnboardingUpdate
-		if err := decodeCTOArgs(method, raw, &update); err != nil {
-			return nil, true, err
-		}
-		res, err = d.call(ctx, "onboarding.set", update)
-	case "onboarding_restart":
-		res, err = d.call(ctx, "onboarding.restart", nil)
 	case protocol.OpHiddenGet:
 		res, err = d.call(ctx, "hidden.get", nil)
 	case protocol.OpHiddenSet:

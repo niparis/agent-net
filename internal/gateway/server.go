@@ -2235,16 +2235,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		g.dispatchStepTasks(ctx)
 		return st.NodeSettings(p.Node)
-	case "onboarding.get":
-		return st.Onboarding()
-	case "onboarding.set":
-		p, err := decodeOperator[protocol.OnboardingUpdate](raw)
-		if err != nil {
-			return nil, err
-		}
-		return st.UpdateOnboarding(p, false)
-	case "onboarding.restart":
-		return st.UpdateOnboarding(protocol.OnboardingUpdate{}, true)
 	case "hidden.get":
 		return st.HiddenItems()
 	case "hidden.set":

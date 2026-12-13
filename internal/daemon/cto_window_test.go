@@ -3,89 +3,11 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/niparis/agent-net/internal/client"
 	"github.com/niparis/agent-net/internal/protocol"
 )
-
-func TestCTOWindowOwnerGate(t *testing.T) {
-	t.Parallel()
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{cmdline: "/usr/bin/pi", exe: "/opt/pi"})
-	cli := cliClient(t, n)
-	if _, err := cli.call("cto_graph_window", map[string]bool{"toggle": true}); err == nil {
-		t.Fatal("non TUI opened window")
-	}
-	agent, _ := helloPi(t, n, "window-agent", "/work/window", true)
-	if _, err := n.d.runCTOToolRaw(context.Background(), "cto_graph_window", json.RawMessage(`{"toggle":true}`)); err == nil {
-		t.Fatal("CTO tool opened window")
-	}
-	if _, err := agent.call("cto_graph_window", map[string]bool{"toggle": true}); err == nil {
-		t.Fatal("agent opened window")
-	}
-	gate := &Daemon{}
-	gate.inSession = gate.insideSession
-	gate.claudeCTO.root.Store(&claudeRoleRoot{pid: os.Getpid()})
-	cto := &localConn{d: gate, client: "cli", peerPID: os.Getpid(), tui: true}
-	if _, _, err := cto.dispatchOperator(context.Background(), "cto_graph_window", json.RawMessage(`{"toggle":true}`)); err == nil {
-		t.Fatal("CTO opened window")
-	}
-	c, err := client.Dial(n.sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	ctx := context.Background()
-	if _, err = c.Call(ctx, "hello", map[string]any{"client": "cli", "tui": true}); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := c.Call(ctx, "cto_graph_window", map[string]bool{"toggle": true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var status protocol.CTOGraphWindow
-	if err = json.Unmarshal(raw, &status); err != nil || status.Until.IsZero() {
-		t.Fatalf("status=%+v %v", status, err)
-	}
-	raw, err = c.Call(ctx, "cto_graph_window", map[string]bool{"toggle": true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = json.Unmarshal(raw, &status); err != nil || !status.Until.IsZero() {
-		t.Fatalf("close=%+v %v", status, err)
-	}
-}
-
-func TestCTOWindowExpiryAndRestart(t *testing.T) {
-	now := time.Unix(10000, 0)
-	var w ctoGraphWindow
-	w.toggle(now)
-	if !w.active(now.Add(30*time.Minute - time.Nanosecond)) {
-		t.Fatal("closed early")
-	}
-	if w.active(now.Add(30 * time.Minute)) {
-		t.Fatal("not expired")
-	}
-	w.toggle(now)
-	if !w.active(now) {
-		t.Fatal("not reopened")
-	}
-	st, err := openState(seededStateDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	original := &Daemon{st: st}
-	original.ctoGraph.toggle(now)
-	restarted := &Daemon{st: st}
-	defer st.close()
-	if restarted.ctoGraph.active(now) {
-		t.Fatal("window survived restart")
-	}
-}
 
 func ctoGraphArgs(action, args string) json.RawMessage {
 	if args == "" || args == "{}" {
@@ -94,7 +16,7 @@ func ctoGraphArgs(action, args string) json.RawMessage {
 	return json.RawMessage(`{"action":"` + action + `",` + strings.TrimPrefix(args, "{"))
 }
 
-func TestCTOGraphMinorAndMajorWindow(t *testing.T) {
+func TestCTOGraphAuthority(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
 	cli := cliClient(t, n)
@@ -116,20 +38,12 @@ func TestCTOGraphMinorAndMajorWindow(t *testing.T) {
 		}
 		assertCTOImmediate(t, got)
 	}
-	n.d.ctoGraph.mu.Lock()
-	n.d.ctoGraph.toggle(time.Now())
-	n.d.ctoGraph.mu.Unlock()
 	if _, err := n.d.runCTOToolRaw(ctx, "graph_change", ctoGraphArgs("node_remove", `{"name":"third"}`)); err == nil || !strings.Contains(err.Error(), "needs the owner's approval") {
 		t.Fatalf("node removal bypassed the owner's words: %v", err)
 	}
 }
 
-func TestCTOWindowNonGraphToolsRunAtOnce(t *testing.T) {
-	for _, name := range strings.Fields("graph_change session_change worker_change answer mcp_change mcp_call settings_change project_change cto_new") {
-		if isCTOGraphTool(name) && name != "graph_change" {
-			t.Fatalf("non graph %s is covered by window", name)
-		}
-	}
+func TestCTOToolsRunAtOnce(t *testing.T) {
 	cases := map[string]json.RawMessage{
 		"graph_change":    json.RawMessage(`{"action":"charter_set","node":"first","attr":"purpose","value":"x"}`),
 		"session_change":  json.RawMessage(`{"action":"rename","session_id":"s","name":"n"}`),
@@ -143,11 +57,6 @@ func TestCTOWindowNonGraphToolsRunAtOnce(t *testing.T) {
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
-			d := Daemon{}
-			d.ctoGraph.toggle(time.Now())
-			if !d.ctoGraph.active(time.Now()) {
-				t.Fatal("window missing")
-			}
 			ran := false
 			_, err := routeCTOTool(context.Background(), name, args, func(context.Context, string, json.RawMessage) (any, error) { ran = true; return nil, nil })
 			if err != nil || !ran {
@@ -157,7 +66,7 @@ func TestCTOWindowNonGraphToolsRunAtOnce(t *testing.T) {
 	}
 }
 
-func TestCTOGraphWindowStillProposesMovedNodeRule(t *testing.T) {
+func TestCTOGraphMovedNodeRule(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
 	ctx := context.Background()
@@ -166,9 +75,6 @@ func TestCTOGraphWindowStillProposesMovedNodeRule(t *testing.T) {
 	if err := n.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}
-	n.d.ctoGraph.mu.Lock()
-	n.d.ctoGraph.toggle(time.Now())
-	n.d.ctoGraph.mu.Unlock()
 	got, err := n.d.runCTOToolRaw(ctx, "graph_change", ctoGraphArgs("settings_set", `{"node":"alpha","setting":"merge_authority","value":"ask"}`))
 	if err != nil {
 		t.Fatal(err)

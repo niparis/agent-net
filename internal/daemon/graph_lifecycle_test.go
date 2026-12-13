@@ -7,7 +7,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/niparis/agent-net/internal/mcpserver"
 )
@@ -46,9 +45,6 @@ func TestCTOGraphLifecycleNeedsOwnerWordsEvenInWindow(t *testing.T) {
 	cli := cliClient(t, n)
 	ctx := context.Background()
 	waitGraphCutover(t, g)
-	n.d.ctoGraph.mu.Lock()
-	n.d.ctoGraph.toggle(time.Now())
-	n.d.ctoGraph.mu.Unlock()
 	words := "archive review-repo and tombstone review-agent"
 	ctoOwnerSays(t, n.d, "please "+words)
 	for _, tc := range []struct{ action, args string }{

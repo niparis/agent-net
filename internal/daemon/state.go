@@ -61,7 +61,9 @@ CREATE TABLE IF NOT EXISTS worker_lost_notice (worker_id TEXT PRIMARY KEY, run_g
 DROP TABLE IF EXISTS inventory_scan;
 DROP TABLE IF EXISTS disk_alert;
 DROP TABLE IF EXISTS cto_deliveries;
-CREATE TABLE IF NOT EXISTS cto_proposal_carry (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, action TEXT NOT NULL, args TEXT NOT NULL, reason TEXT NOT NULL, created_at INTEGER NOT NULL);
+DROP TABLE IF EXISTS cto_proposal_carry;
+DROP TABLE IF EXISTS cto_proposals;
+DROP TABLE IF EXISTS cto_proposal_messages;
 CREATE TABLE IF NOT EXISTS session_activity (harness TEXT NOT NULL, native_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
 CREATE TABLE IF NOT EXISTS session_announced (harness TEXT NOT NULL, native_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (harness, native_id));
 CREATE TABLE IF NOT EXISTS charter_sent (session_id TEXT PRIMARY KEY, hash TEXT NOT NULL, notes_hash TEXT NOT NULL DEFAULT '');
@@ -79,9 +81,6 @@ CREATE TABLE IF NOT EXISTS workers (
 	main_path TEXT NOT NULL DEFAULT '', worktree TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '',
 	base TEXT NOT NULL DEFAULT '', task_msg TEXT NOT NULL DEFAULT '', done_status TEXT NOT NULL DEFAULT '',
 	task_text TEXT NOT NULL DEFAULT '')`)
-	if err == nil {
-		err = carryOpenCTOProposals(db)
-	}
 	if err == nil {
 		_, err = db.Exec(costSchema)
 	}
