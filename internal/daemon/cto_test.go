@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -49,7 +47,6 @@ func testCTORuntime(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
 	cli := cliClient(t, n)
-	cli.mustCall("cto_events", nil)
 	cli.mustCall("cto_new", nil)
 	if _, err := os.Stat(filepath.Join(n.cfg.StateDir, "cto")); !os.IsNotExist(err) {
 		t.Fatalf("server started before first send: %v", err)
@@ -57,17 +54,6 @@ func testCTORuntime(t *testing.T) {
 	model := "fake/m1"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model})
 	send := func(text string) { t.Helper(); cli.mustCall("cto_send", map[string]any{"text": text}) }
-	events := func(index int) []struct{ Type, Text string } {
-		t.Helper()
-		var result struct {
-			Messages []struct{ Type, Text string } `json:"messages"`
-		}
-		raw := cli.mustCall("cto_events", map[string]any{"index": index})
-		if err := json.Unmarshal(raw, &result); err != nil {
-			t.Fatal(err)
-		}
-		return result.Messages
-	}
 	send("first")
 	rec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
 	if !n.d.insideSession(rec.Pid) {
@@ -79,8 +65,8 @@ func testCTORuntime(t *testing.T) {
 	if !strings.HasPrefix(rec.Env["XDG_DATA_HOME"], n.cfg.StateDir) || !strings.HasPrefix(rec.Env["XDG_STATE_HOME"], n.cfg.StateDir) {
 		t.Fatalf("not private: %+v", rec.Env)
 	}
-	var current protocol.CTOEvents
-	if err := json.Unmarshal(cli.mustCall("cto_events", nil), &current); err != nil || current.Model != "fake/m1" {
+	var current protocol.CTOSettings
+	if err := json.Unmarshal(cli.mustCall("cto_settings", nil), &current); err != nil || current.Model != "fake/m1" {
 		t.Fatalf("resolved CTO model: %+v %v", current, err)
 	}
 	var config struct {
@@ -128,8 +114,8 @@ func testCTORuntime(t *testing.T) {
 	model = "fake/m2"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model})
 	send("second")
-	if got := events(1); len(got) != 1 || got[0].Text != "second" {
-		t.Fatalf("events: %+v", got)
+	if got := ctoTimelineText(t, cli); !strings.Contains(got, "first") || !strings.Contains(got, "second") {
+		t.Fatalf("timeline: %s", got)
 	}
 	rec2 := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
 	if rec2.Pid != rec.Pid || rec2.SessionID != rec.SessionID {
@@ -149,8 +135,8 @@ func testCTORuntime(t *testing.T) {
 	if rec2.SessionBody["agent"] != "cto" {
 		t.Fatalf("CTO agent not restored after restart: %+v", rec2.SessionBody)
 	}
-	if got := events(0); len(got) != 3 || got[0].Text != "first" || got[2].Text != "third" {
-		t.Fatalf("restart events: %+v", got)
+	if got := ctoTimelineText(t, cli); !strings.Contains(got, "first") || !strings.Contains(got, "second") || !strings.Contains(got, "third") {
+		t.Fatalf("restart timeline: %s", got)
 	}
 	cli.mustCall("cto_new", nil)
 	send("new")
@@ -158,14 +144,20 @@ func testCTORuntime(t *testing.T) {
 	if rec3.SessionID == rec.SessionID {
 		t.Fatal("new conversation reused old session")
 	}
-	// The old conversation stays in the timeline after cto_new.
-	got := events(0)
-	texts := map[string]int{}
-	for _, m := range got {
-		texts[ownerTextOf(m.Text)]++
+	// A new conversation is the whole live timeline: the old one is not merged
+	// into it any more.
+	var old []string
+	for _, e := range ctoTimelineEntries(t, cli) {
+		switch ownerTextOf(e.Text) {
+		case "first", "second", "third":
+			old = append(old, e.Text)
+		}
 	}
-	if len(got) != 4 || texts["first"] != 1 || texts["second"] != 1 || texts["third"] != 1 || texts["new"] != 1 {
-		t.Fatalf("new events: %+v", got)
+	if len(old) != 0 {
+		t.Fatalf("the old conversation is still in the live timeline: %v", old)
+	}
+	if got := ctoTimelineText(t, cli); !strings.Contains(got, "new") {
+		t.Fatalf("new timeline: %s", got)
 	}
 	n.d.wmu.Lock()
 	count := len(n.d.workers)
@@ -201,26 +193,16 @@ func testCTOAdoptsModelSelectedInOpenCode(t *testing.T) {
 	if _, err := n.d.cto.api(context.Background(), "POST", "/api/session/"+rec.SessionID+"/model", map[string]any{"model": map[string]string{"providerID": "fake", "id": "m2"}}); err != nil {
 		t.Fatal(err)
 	}
-	var events protocol.CTOEvents
-	if err := json.Unmarshal(cli.mustCall("cto_events", nil), &events); err != nil || events.Model != "fake/m2" {
-		t.Fatalf("events did not report the live model: %+v %v", events, err)
+	if events, err := n.d.ctoEvents(context.Background(), 0); err != nil || events.Model != "fake/m2" {
+		t.Fatalf("the live model is %q, %v; want fake/m2", events.Model, err)
 	}
 	cli.mustCall("cto_send", map[string]string{"text": "use my selected model"})
 	var settings protocol.CTOSettings
 	if err := json.Unmarshal(cli.mustCall("cto_settings", nil), &settings); err != nil || settings.Model != "fake/m2" {
 		t.Fatalf("full-screen model was not saved: %+v %v", settings, err)
 	}
-	if err := json.Unmarshal(cli.mustCall("cto_events", nil), &events); err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, action := range events.Actions {
-		if action.Text == "model set to fake/m2 (picked in the full screen)" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("model adoption action missing: %+v", events.Actions)
+	if got := ctoTimelineText(t, cli); !strings.Contains(got, "model set to fake/m2 (picked in the full screen)") {
+		t.Fatalf("model adoption action missing: %s", got)
 	}
 	rec = readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
 	if rec.ModelCalls != 1 {
@@ -419,7 +401,7 @@ func TestCTOMethodsOwnerGate(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{cmdline: "/usr/bin/pi", exe: "/opt/pi"})
 	pi, _ := helloPi(t, n, "p1", "/w/p", false)
-	for _, method := range []string{"cto_send", "cto_new", "cto_events", "cto_settings", "cto_enter"} {
+	for _, method := range []string{"cto_send", "cto_new", "cto_settings", "cto_enter"} {
 		want := "only available to the owner"
 		if _, err := pi.call(method, map[string]any{"text": "x"}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", method, err)
@@ -440,14 +422,14 @@ func testCTOSendCarriesTheTextAndUsesTheOwnerGate(t *testing.T) {
 	cli := cliClient(t, n)
 	text := "Please review the project status.\nThe branch is ready."
 	cli.mustCall("cto_send", map[string]string{"text": text})
-	var result struct {
-		Messages []struct{ Text string } `json:"messages"`
+	found := false
+	for _, e := range ctoTimelineEntries(t, cli) {
+		if e.Text == text {
+			found = true
+		}
 	}
-	if err := json.Unmarshal(cli.mustCall("cto_events", nil), &result); err != nil {
-		t.Fatal(err)
-	}
-	if len(result.Messages) != 1 || result.Messages[0].Text != text {
-		t.Fatalf("CTO got %+v, want the owner's text", result.Messages)
+	if !found {
+		t.Fatalf("CTO timeline does not hold the owner's text %q", text)
 	}
 
 	pi, _ := helloPi(t, n, "p1", "/w/p", false)
@@ -480,12 +462,12 @@ func testCTORecoversAfterServerExit(t *testing.T) {
 	if rec2.SessionID != rec.SessionID || rec2.Pid == rec.Pid {
 		t.Fatalf("server not resumed: %+v %+v", rec, rec2)
 	}
-	var result struct {
-		Messages []struct{ Text string } `json:"messages"`
+	var texts []string
+	for _, e := range ctoTimelineEntries(t, cli) {
+		texts = append(texts, e.Text)
 	}
-	json.Unmarshal(cli.mustCall("cto_events", nil), &result)
-	if len(result.Messages) != 2 || result.Messages[0].Text != "before" || result.Messages[1].Text != "after" {
-		t.Fatalf("messages: %+v", result.Messages)
+	if len(texts) != 2 || texts[0] != "before" || texts[1] != "after" {
+		t.Fatalf("messages: %+v", texts)
 	}
 }
 
@@ -673,39 +655,33 @@ func testCTOToolsThroughFakeOpenCode(t *testing.T) {
 		}
 		return false
 	})
-	var events protocol.CTOEvents
-	if err := json.Unmarshal(w.cli.mustCall("cto_events", nil), &events); err != nil {
-		t.Fatal(err)
-	}
-	var lines []string
-	for _, a := range events.Actions {
-		lines = append(lines, a.Text)
-	}
+	lines := ctoTimelineActions(t, w.cli)
 	joined := strings.Join(lines, "|")
 	for _, want := range []string{"read sessions", "charter architecture", "sent to", "worker "} {
 		if !strings.Contains(joined, want) {
-			t.Fatalf("missing %s in actions: %+v", want, events.Actions)
+			t.Fatalf("missing %s in actions: %+v", want, lines)
 		}
 	}
 	if _, err := w.d.runCTOTool(context.Background(), "graph_change", json.RawMessage(`{"action":"charter_set","node":"missing","attr":"purpose","value":"x"}`)); err == nil {
 		t.Fatal("bad graph write succeeded")
 	}
-	if err := json.Unmarshal(w.cli.mustCall("cto_events", nil), &events); err != nil || !strings.Contains(events.Actions[len(events.Actions)-1].Text, "failed charter_set") {
-		t.Fatalf("failed action missing: %+v %v", events.Actions, err)
+	lines = ctoTimelineActions(t, w.cli)
+	if len(lines) == 0 || !strings.Contains(lines[len(lines)-1], "failed charter_set") {
+		t.Fatalf("failed action missing: %+v", lines)
 	}
 	var history []protocol.CTOGraphChange
 	if err := json.Unmarshal(w.cli.mustCall("cto_graph_history", nil), &history); err != nil || len(history) == 0 {
 		t.Fatalf("history: %+v %v", history, err)
 	}
 	w.cli.mustCall("graph_undo", protocol.GraphUndoRequest{ID: history[len(history)-1].ID, CTOChat: true})
-	if err := json.Unmarshal(w.cli.mustCall("cto_events", nil), &events); err != nil || len(events.Actions) == 0 || !strings.Contains(events.Actions[len(events.Actions)-1].Text, "undid graph change") {
-		t.Fatalf("undo action: %+v %v", events, err)
+	lines = ctoTimelineActions(t, w.cli)
+	if len(lines) == 0 || !strings.Contains(lines[len(lines)-1], "undid graph change") {
+		t.Fatalf("undo action: %+v", lines)
 	}
 	w.cli.mustCall("cto_new", nil)
-	// The new conversation starts after the latest graph change, and the old
-	// conversation's lines stay in the timeline.
-	if err := json.Unmarshal(w.cli.mustCall("cto_events", nil), &events); err != nil || events.GraphAfter <= 0 || len(events.Actions) == 0 || !strings.Contains(events.Actions[len(events.Actions)-1].Text, "undid graph change") {
-		t.Fatalf("new conversation baseline: %+v %v", events, err)
+	// A new conversation has no lines from the one before.
+	if lines = ctoTimelineActions(t, w.cli); len(lines) != 0 {
+		t.Fatalf("the old conversation's actions are in the new one: %+v", lines)
 	}
 
 }
@@ -719,6 +695,20 @@ func testCTOUndoBeforeFirstMessageIsKept(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
 	cli := cliClient(t, n)
+	// The CTO session is not registered before its first start, so read the
+	// timeline the way session_text does behind its name check.
+	actions := func() []string {
+		t.Helper()
+		out, err := n.d.ctoEvents(context.Background(), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		for _, a := range out.Actions {
+			lines = append(lines, a.Text)
+		}
+		return lines
+	}
 	if _, err := n.d.call(context.Background(), "node.add", map[string]any{"name": "architect", "by": "cto"}); err != nil {
 		t.Fatal(err)
 	}
@@ -728,22 +718,21 @@ func testCTOUndoBeforeFirstMessageIsKept(t *testing.T) {
 	}
 	cli.mustCall("cto_new", nil)
 	cli.mustCall("graph_undo", protocol.GraphUndoRequest{ID: history[0].ID, CTOChat: true})
-	var out protocol.CTOEvents
-	if err := json.Unmarshal(cli.mustCall("cto_events", nil), &out); err != nil || len(out.Actions) != 1 || !strings.Contains(out.Actions[0].Text, "undid graph change") {
-		t.Fatalf("undo: %+v %v", out, err)
+	if lines := actions(); len(lines) != 1 || !strings.Contains(lines[0], "undid graph change") {
+		t.Fatalf("undo: %+v", lines)
 	}
 	if _, err := os.Stat(filepath.Join(n.cfg.StateDir, "cto")); !os.IsNotExist(err) {
 		t.Fatalf("undo started server: %v", err)
 	}
 	cli.mustCall("cto_send", map[string]string{"text": "hello"})
-	if err := json.Unmarshal(cli.mustCall("cto_events", nil), &out); err != nil || len(out.Actions) != 1 {
-		t.Fatalf("undo lost after send: %+v %v", out, err)
+	if lines := actions(); len(lines) != 1 {
+		t.Fatalf("undo lost after send: %+v", lines)
 	}
-	// The undo belongs to the conversation that ends, which stays in the
-	// timeline once, and not to the new one.
+	// The undo belongs to the conversation that ends and does not move to the
+	// new one.
 	cli.mustCall("cto_new", nil)
-	if err := json.Unmarshal(cli.mustCall("cto_events", nil), &out); err != nil || len(out.Actions) != 1 || !strings.Contains(out.Actions[0].Text, "undid graph change") {
-		t.Fatalf("the old conversation's undo after cto_new: %+v %v", out, err)
+	if lines := actions(); len(lines) != 0 {
+		t.Fatalf("the old conversation's undo after cto_new: %+v", lines)
 	}
 }
 
@@ -757,12 +746,8 @@ func testCTOEventsIncludeAcceptedPromptFailure(t *testing.T) {
 	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
 	cli := cliClient(t, n)
 	cli.mustCall("cto_send", map[string]string{"text": "FAKE:ctofail"})
-	var events protocol.CTOEvents
-	if err := json.Unmarshal(cli.mustCall("cto_events", nil), &events); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(mustMarshalCTOEvents(t, events.Messages)), "unknown model") {
-		t.Fatalf("failure missing: %s", events.Messages)
+	if got := ctoTimelineText(t, cli); !strings.Contains(got, "unknown model") {
+		t.Fatalf("failure missing: %s", got)
 	}
 }
 
@@ -781,15 +766,6 @@ func ownerTextOf(text string) string {
 		return text[i+2:]
 	}
 	return text
-}
-
-func mustMarshalCTOEvents(t *testing.T, messages []json.RawMessage) []byte {
-	t.Helper()
-	b, err := json.Marshal(messages)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
 }
 
 func TestCTOEnterOpenCode(t *testing.T) {
@@ -869,19 +845,15 @@ func TestCTOLearnedProjectPlacement(t *testing.T) {
 	}
 }
 
-// Looking at the timeline of an OpenCode CTO the owner stopped returns the
-// conversation as it was at the stop and a line that says the CTO is stopped.
-// It starts no private server.
-func TestStoppedOpenCodeCTOHistoryReadStartsNothing(t *testing.T) {
+// A read of a stopped OpenCode CTO shows the line that says it is stopped and
+// starts no private server. The conversation lives in the private server, so
+// there is no saved copy to show.
+func TestStoppedOpenCodeCTOReadStartsNothing(t *testing.T) {
 	f := startCTOCompactionFixture(t)
 	f.send(t, "hello opencode")
 	eventually(t, "the live timeline shows the message", func() bool {
-		raw := string(f.cli.mustCall("cto_events", map[string]int{"index": 0}))
-		return strings.Contains(raw, "hello opencode")
+		return strings.Contains(ctoTimelineText(t, f.cli), "hello opencode")
 	})
-	if err := f.n.d.recordCTOAction("stored action before stop"); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := f.n.d.stopCTOSession(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -891,140 +863,14 @@ func TestStoppedOpenCodeCTOHistoryReadStartsNothing(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("the CTO still runs after the owner stop")
 	}
-	raw := string(f.cli.mustCall("cto_events", map[string]int{"index": 0}))
+	raw := ctoTimelineText(t, f.cli)
 	f.n.d.cto.mu.Lock()
 	cmd = f.n.d.cto.cmd
 	f.n.d.cto.mu.Unlock()
 	if cmd != nil {
 		t.Fatal("reading the timeline started the stopped OpenCode CTO")
 	}
-	if !strings.Contains(raw, "hello opencode") {
-		t.Fatalf("the message from before the stop is missing: %s", raw)
-	}
-	if !strings.Contains(raw, "stored action before stop") {
-		t.Fatalf("the stored action is missing: %s", raw)
-	}
 	if !strings.Contains(raw, "The CTO is stopped") {
 		t.Fatalf("the timeline does not say the CTO is stopped: %s", raw)
-	}
-}
-
-// An OpenCode CTO that never answers the message list cannot hang the owner
-// stop: the save gives up, the process is stopped, and the conversation saved
-// at the earlier stop is still shown.
-func TestOpenCodeCTOStopDoesNotWaitForAHungSave(t *testing.T) {
-	hang := filepath.Join(t.TempDir(), "hang")
-	t.Setenv(envFakeHangReads, hang)
-	f := startCTOCompactionFixture(t)
-	f.send(t, "hello opencode")
-	eventually(t, "the live timeline shows the message", func() bool {
-		return strings.Contains(string(f.cli.mustCall("cto_events", map[string]int{"index": 0})), "hello opencode")
-	})
-	if _, err := f.n.d.stopCTOSession(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	f.send(t, "second opencode")
-	eventually(t, "the live timeline shows the second message", func() bool {
-		return strings.Contains(string(f.cli.mustCall("cto_events", map[string]int{"index": 0})), "second opencode")
-	})
-	f.n.d.cto.mu.Lock()
-	pid := f.n.d.cto.cmd.Process.Pid
-	f.n.d.cto.mu.Unlock()
-	if err := os.WriteFile(hang, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	stopCTOWithin(t, f.n.d, pid)
-	f.n.d.cto.mu.Lock()
-	cmd := f.n.d.cto.cmd
-	f.n.d.cto.mu.Unlock()
-	if cmd != nil {
-		t.Fatal("the OpenCode CTO still runs after the owner stop")
-	}
-	raw := string(f.cli.mustCall("cto_events", map[string]int{"index": 0}))
-	if !strings.Contains(raw, "hello opencode") || !strings.Contains(raw, "The CTO is stopped") {
-		t.Fatalf("the conversation saved at the earlier stop is not shown: %s", raw)
-	}
-	if strings.Contains(raw, "second opencode") {
-		t.Fatalf("the unfinished save replaced the earlier one: %s", raw)
-	}
-}
-
-// The save before an owner stop gives up within its time even while a hung
-// call holds the CTO's lock, so the stop ends the process as soon as that lock
-// is free. It needs no socket: no process runs.
-func TestCTOStopSaveGivesUpWhileTheCTOLockIsHeld(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	st, err := openState(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.close()
-	logs := &logBuf{}
-	// bgClosed keeps the presence update, which needs a gateway, from running.
-	d := &Daemon{st: st, log: log.New(logs, "", 0), bgClosed: true}
-	d.cto.mu.Lock()
-	held := true
-	defer func() {
-		if held {
-			d.cto.mu.Unlock()
-		}
-	}()
-	start := time.Now()
-	done := make(chan error, 1)
-	go func() {
-		_, err := d.stopCTOSession(context.Background())
-		done <- err
-	}()
-	eventually(t, "the save gave up", func() bool {
-		return strings.Contains(logs.String(), "cto.stop snapshot: not done")
-	})
-	if took := time.Since(start); took > 5*time.Second {
-		t.Fatalf("the save held the stop for %s", took)
-	}
-	held = false
-	d.cto.mu.Unlock()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the stop did not return once the lock was free")
-	}
-}
-
-func TestCTOEventsCapMergedTimelineToLatestEntries(t *testing.T) {
-	st, err := openState(seededStateDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.close()
-	d := &Daemon{st: st}
-	events := protocol.CTOEvents{Messages: make([]json.RawMessage, 0, ctoHistoryLimit+5), Actions: []protocol.CTOAction{}}
-	for i := 0; i < ctoHistoryLimit+5; i++ {
-		events.Messages = append(events.Messages, json.RawMessage(fmt.Sprintf(`{"type":"user","text":"entry-%d","time":{"created":%d}}`, i, i+1)))
-	}
-	latest, err := d.mergeCTOHistory(events, "opencode", "", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(latest.Messages) != ctoHistoryLimit || latest.Next != ctoHistoryLimit+5 || latest.Older != 5 {
-		t.Fatalf("entry cap: messages=%d next=%d older=%d", len(latest.Messages), latest.Next, latest.Older)
-	}
-	var first, last struct {
-		Text string `json:"text"`
-	}
-	json.Unmarshal(latest.Messages[0], &first)
-	json.Unmarshal(latest.Messages[len(latest.Messages)-1], &last)
-	if first.Text != "entry-5" || last.Text != "entry-504" {
-		t.Fatalf("returned range: first=%q last=%q", first.Text, last.Text)
-	}
-	page, err := d.mergeCTOHistory(events, "opencode", "", -latest.Older)
-	if err != nil {
-		t.Fatal(err)
-	}
-	json.Unmarshal(page.Messages[0], &first)
-	if len(page.Messages) != 5 || page.Older != 0 || first.Text != "entry-0" {
-		t.Fatalf("older page: count=%d first=%q older=%d", len(page.Messages), first.Text, page.Older)
 	}
 }

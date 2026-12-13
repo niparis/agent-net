@@ -285,12 +285,9 @@ func (d *Daemon) pickRoleForSpec(ctx context.Context, spec roleSpec) (protocol.R
 // role starts fresh when the harness changes or the pick asks for a new
 // conversation.
 type roleHarnessMove struct {
-	LogPrefix string
 	// Current is the harness the role runs on now.
 	Current string
 	Pick    func(context.Context) (protocol.RolePickResult, error)
-	// Save keeps a harness's conversation in the role's timeline.
-	Save func(ctx context.Context, harness string) error
 	// Clear drops a harness's stored conversation, so the next start opens a
 	// new one.
 	Clear func(harness string) error
@@ -300,19 +297,13 @@ type roleHarnessMove struct {
 // and moves the role onto it. A switch to another harness, or a pick that
 // asks for a new conversation after the current model failed a locked check,
 // drops the stored conversation so the role starts with its charter and
-// gateway notes. On the same harness the old one is saved first, so it stays
-// in the timeline. A save that fails is logged, and the fallback goes on.
+// gateway notes.
 func (d *Daemon) pickRoleHarness(ctx context.Context, m roleHarnessMove) (protocol.RolePickResult, error) {
 	pick, err := m.Pick(ctx)
 	if err != nil {
 		return pick, err
 	}
 	if pick.Harness != m.Current || pick.NewConversation {
-		if pick.Harness == m.Current {
-			if err := m.Save(ctx, pick.Harness); err != nil {
-				d.Logf("%s.fallback save harness=%s: %v", m.LogPrefix, pick.Harness, err)
-			}
-		}
 		if err := m.Clear(pick.Harness); err != nil {
 			return pick, err
 		}

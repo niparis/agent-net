@@ -623,10 +623,6 @@ func TestDeliveryOwnerEdgesRequireOwnerAndAreUnique(t *testing.T) {
 			t.Errorf("%s could assign a merge owner", actor)
 		}
 	}
-	raw, _ := json.Marshal(e)
-	if class, err := r.s.CTOGraphClass("edge_set", raw); err != nil || class != "rule" {
-		t.Fatalf("CTO class = %q, %v", class, err)
-	}
 	if err := r.s.SetEdge(e, "cto"); err != nil {
 		t.Fatal(err)
 	}
@@ -640,9 +636,6 @@ func TestDeliveryOwnerEdgesRequireOwnerAndAreUnique(t *testing.T) {
 	}
 	if err := r.s.GraphUndo(0, "CTO (owner window)"); err == nil {
 		t.Fatal("CTO owner window undid a step owner")
-	}
-	if class, err := r.s.CTOGraphClass("graph_undo", json.RawMessage(`{}`)); err != nil || class != "rule" {
-		t.Fatalf("CTO undo class = %q, %v", class, err)
 	}
 }
 

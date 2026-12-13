@@ -236,7 +236,7 @@ func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 
 func settingsActor(actor string) bool {
 	switch actor {
-	case "owner", "cto", "CTO (minor)", "CTO (owner window)", protocol.CTOOwnerWordsActor:
+	case "owner", "cto", protocol.CTOOwnerWordsActor:
 		return true
 	}
 	return false

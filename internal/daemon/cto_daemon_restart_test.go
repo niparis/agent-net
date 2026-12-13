@@ -5,15 +5,13 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // ctoTimelineShows waits until the CTO timeline holds every text.
 func ctoTimelineShows(t *testing.T, cli *localClient, texts ...string) {
 	t.Helper()
 	eventually(t, fmt.Sprintf("the CTO timeline shows %q", texts), func() bool {
-		raw := string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0}))
+		raw := ctoTimelineText(t, cli)
 		for _, text := range texts {
 			if !strings.Contains(raw, text) {
 				return false

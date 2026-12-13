@@ -487,22 +487,6 @@ func TestLoopIsInTheGraphReadAndTheSessionView(t *testing.T) {
 	}
 }
 
-// The CTO sets a loop without a proposal: it is advice, not a rule.
-func TestCTOSetsALoopWithoutAProposal(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	_, b := twoSessions(t, s)
-	setAutonomy(t, s, b, protocol.AutonomyOff)
-	class, err := s.CTOGraphClass("node_settings_set", []byte(`{"node":"proj","setting":"loop_every","value":"4h"}`))
-	if err != nil || class != "major" {
-		t.Fatalf("class = %q %v", class, err)
-	}
-	class, err = s.CTOGraphClass("node_settings_set", []byte(`{"node":"proj","setting":"autonomy","value":"wake"}`))
-	if err != nil || class != "rule" {
-		t.Fatalf("autonomy class = %q %v", class, err)
-	}
-}
-
 func TestLoopPromptStartsWithWhatChanged(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)

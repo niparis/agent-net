@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
 
@@ -123,15 +122,7 @@ func (f *ctoFixture) compactCount(t *testing.T) int {
 
 func (f *ctoFixture) actions(t *testing.T) []string {
 	t.Helper()
-	var events protocol.CTOEvents
-	if err := json.Unmarshal(f.cli.mustCall("cto_events", map[string]any{"index": 0}), &events); err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for _, a := range events.Actions {
-		out = append(out, a.Text)
-	}
-	return out
+	return ctoTimelineActions(t, f.cli)
 }
 
 func ctoAssistant(id string, contextTokens int64) map[string]any {

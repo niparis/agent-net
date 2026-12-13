@@ -44,6 +44,28 @@ func TestCTOSessionTextReturnsTheTimeline(t *testing.T) {
 	}
 }
 
+// The old cto_events operator method only served the removed TUI CTO box.
+// session_text on the CTO session is the live timeline.
+func TestCTOEventsMethodIsGoneAndSessionTextIsLive(t *testing.T) {
+	f := startCTOCompactionFixture(t)
+	f.writeMessages(t, []map[string]any{
+		{"type": "user", "text": "hello from the owner", "time": map[string]any{"created": 1000}},
+	})
+	if protocol.CTOOperatorMethods()["cto_events"] || operatorMethods["cto_events"] {
+		t.Fatal("cto_events is still an operator method")
+	}
+	if _, err := f.cli.call("cto_events", nil); err == nil {
+		t.Fatal("cto_events was served")
+	}
+	var page protocol.TextPage
+	if err := json.Unmarshal(f.cli.mustCall("session_text", protocol.TextQuery{SessionID: f.n.d.ctoSessionID(), Limit: 50}), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Entries) != 1 || page.Entries[0].Text != "hello from the owner" {
+		t.Fatalf("live timeline = %+v", page.Entries)
+	}
+}
+
 func TestCTOSessionTextResolvesTheCTOName(t *testing.T) {
 	f := startCTOCompactionFixture(t)
 	var page protocol.TextPage
@@ -141,61 +163,57 @@ func writeCTOConversation(t *testing.T, f *ctoFixture, first string) {
 	})
 }
 
-func ctoMessageTexts(t *testing.T, messages []json.RawMessage) []string {
+// ctoTimelineEntries reads the CTO timeline through session_text, the way the
+// TUI does.
+func ctoTimelineEntries(t *testing.T, cli *localClient) []protocol.TextEntry {
+	t.Helper()
+	var page protocol.TextPage
+	if err := json.Unmarshal(cli.mustCall("session_text", protocol.TextQuery{SessionID: protocol.CTONodeName, Limit: 500}), &page); err != nil {
+		t.Fatal(err)
+	}
+	return page.Entries
+}
+
+// ctoTimelineText joins the timeline text, for a contains check.
+func ctoTimelineText(t *testing.T, cli *localClient) string {
+	t.Helper()
+	var texts []string
+	for _, e := range ctoTimelineEntries(t, cli) {
+		texts = append(texts, e.Text)
+	}
+	return strings.Join(texts, "\n")
+}
+
+// ctoTimelineActions returns the graph action lines the timeline shows.
+func ctoTimelineActions(t *testing.T, cli *localClient) []string {
 	t.Helper()
 	out := []string{}
-	for _, raw := range messages {
-		var m struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
+	for _, e := range ctoTimelineEntries(t, cli) {
+		if e.Tool == "cto_action" {
+			out = append(out, e.Text)
 		}
-		if err := json.Unmarshal(raw, &m); err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, m.Text)
 	}
 	return out
 }
 
 // A CTO with no agent charter gets its notes alone in the start block. The
 // timeline still shows only the owner's words.
-func TestCTOEventsHideAStartBlockWithoutACharter(t *testing.T) {
+func TestCTOSessionTextHidesAStartBlockWithoutACharter(t *testing.T) {
 	f := startCTOCompactionFixture(t)
 	writeCTOConversation(t, f, prependStartBlock(ctoStartNotes, ctoStartOwner))
-	var events protocol.CTOEvents
-	if err := json.Unmarshal(f.cli.mustCall("cto_events", nil), &events); err != nil {
-		t.Fatal(err)
+	got := []string{}
+	for _, e := range ctoTimelineEntries(t, f.cli) {
+		got = append(got, e.Text)
 	}
 	want := []string{ctoStartOwner, "on it", "a later message"}
-	if got := ctoMessageTexts(t, events.Messages); !reflect.DeepEqual(got, want) {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("timeline = %q, want %q", got, want)
 	}
 }
 
 // The CTO timeline shows the owner's own text, not the start block the daemon
 // puts in front of the first turn for the model. A message with no block is
-// unchanged.
-func TestCTOEventsHideTheStartBlock(t *testing.T) {
-	f := startCTOCompactionFixture(t)
-	writeCTOStartBlockConversation(t, f)
-	var events protocol.CTOEvents
-	if err := json.Unmarshal(f.cli.mustCall("cto_events", nil), &events); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{ctoStartOwner, "on it", "a later message"}
-	if got := ctoMessageTexts(t, events.Messages); !reflect.DeepEqual(got, want) {
-		t.Fatalf("timeline = %q, want %q", got, want)
-	}
-	raw, err := os.ReadFile(filepath.Join(f.rec.Env["XDG_DATA_HOME"], "fake-session-"+f.id+".json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), protocol.AgentCharterHeading) {
-		t.Fatal("the stored conversation lost the start block the model was sent")
-	}
-}
-
-// The CTO box reads session_text, so it hides the block the same way.
+// unchanged. The CTO box reads session_text, so it hides the block the same way.
 func TestCTOSessionTextHidesTheStartBlock(t *testing.T) {
 	f := startCTOCompactionFixture(t)
 	writeCTOStartBlockConversation(t, f)

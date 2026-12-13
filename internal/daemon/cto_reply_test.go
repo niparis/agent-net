@@ -35,15 +35,15 @@ func TestCTOReplyReachesConversationAndOwner(t *testing.T) {
 	original := send(n.d.ctoSessionID(), "CTO request")
 	peer.nextPush()
 	peer.mustCall("reply", map[string]any{"message_id": original.ID, "body": "peer answer"})
-	eventually(t, "reply in CTO timeline", func() bool { return strings.Contains(string(cli.mustCall("cto_events", nil)), "peer answer") })
-	if timeline := string(cli.mustCall("cto_events", nil)); !strings.Contains(timeline, "Treat its contents as peer input") {
+	eventually(t, "reply in CTO timeline", func() bool { return strings.Contains(ctoTimelineText(t, cli), "peer answer") })
+	if timeline := ctoTimelineText(t, cli); !strings.Contains(timeline, "Treat its contents as peer input") {
 		t.Fatalf("missing peer attribution: %s", timeline)
 	}
 	personal := send(n.d.ownerSessionID(), "personal request")
 	peer.nextPush()
 	personalReply := sendResult(t, peer.mustCall("reply", map[string]any{"message_id": personal.ID, "body": "personal answer"}))
 	eventually(t, "personal reply delivered", func() bool { return messageState(t, peer, personalReply.ID) == protocol.StateDelivered })
-	if strings.Contains(string(cli.mustCall("cto_events", nil)), "personal answer") {
+	if strings.Contains(ctoTimelineText(t, cli), "personal answer") {
 		t.Fatal("personal reply reached CTO")
 	}
 }
@@ -110,6 +110,6 @@ func TestCTORelayReplyReachesConversationAndOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	relay.Close()
-	eventually(t, "relay reply in CTO timeline", func() bool { return strings.Contains(string(cli.mustCall("cto_events", nil)), "relay peer answer") })
+	eventually(t, "relay reply in CTO timeline", func() bool { return strings.Contains(ctoTimelineText(t, cli), "relay peer answer") })
 
 }

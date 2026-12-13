@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -79,10 +78,6 @@ func TestGraphRefsReadAndCTOWrite(t *testing.T) {
 	history, err := s.CTOGraphHistory(0)
 	if err != nil || len(history) != 1 || history[0].Ref == nil || *history[0].Ref != agent {
 		t.Fatalf("typed CTO history: %+v %v", history, err)
-	}
-	class, err := s.CTOGraphClass("charter_set", json.RawMessage(`{"ref":{"kind":"agent","id":"demo"},"attr":"purpose","value":"change"}`))
-	if err != nil || class != "minor" {
-		t.Fatalf("class: %s %v", class, err)
 	}
 	if _, err := s.GraphForRef(&protocol.GraphRef{Kind: "bogus", ID: "demo"}); err == nil {
 		t.Fatal("invalid kind accepted")

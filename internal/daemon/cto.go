@@ -261,10 +261,9 @@ func (d *Daemon) ctoPrivateRunning(harness string) bool {
 	return d.cto.runningLocked()
 }
 
-// stoppedCTOEvents is the part of a stopped CTO's timeline that is not in
-// cto_history. The conversation of the Codex and OpenCode harnesses lives in
-// the harness's own process, so it is saved into cto_history when the owner
-// stops the CTO. The read adds one line that says the CTO is stopped.
+// stoppedCTOEvents is the live part of a stopped CTO's timeline. The
+// conversation of the Codex and OpenCode harnesses lives in the harness's own
+// process, so a stopped CTO has only the line that says it is stopped.
 func (d *Daemon) stoppedCTOEvents(ctx context.Context, harness string) (protocol.CTOEvents, error) {
 	out := protocol.CTOEvents{Messages: []json.RawMessage{}, Actions: []protocol.CTOAction{}}
 	if err := d.st.db.QueryRow(`SELECT graph_after FROM cto WHERE id=1`).Scan(&out.GraphAfter); err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -699,44 +698,8 @@ func (d *Daemon) openCodeCTOEvents(ctx context.Context, index int) (protocol.CTO
 	return out, nil
 }
 
-// errCTONotRunning is the save before an owner stop finding no live process:
-// there is nothing to save, and the earlier save stays.
+// errCTONotRunning says the CTO's private server is not up.
 var errCTONotRunning = errors.New("the CTO harness is not running")
-
-// openCodeCTORunningEvents reads the conversation of an OpenCode CTO whose
-// private server is already up, for the save before an owner stop. It never
-// starts the server and holds no lock across the HTTP reads.
-func (d *Daemon) openCodeCTORunningEvents(ctx context.Context) (protocol.CTOEvents, error) {
-	out := protocol.CTOEvents{Messages: []json.RawMessage{}, Actions: []protocol.CTOAction{}}
-	c := &d.cto
-	c.mu.Lock()
-	running := c.cmd != nil
-	if running {
-		select {
-		case <-c.exited:
-			running = false
-		default:
-		}
-	}
-	base, password, version, identity := c.base, c.password, c.version, c.identity
-	c.mu.Unlock()
-	if !running || base == "" {
-		return out, errCTONotRunning
-	}
-	id, err := d.ctoSession()
-	if err != nil {
-		return out, err
-	}
-	if out.Actions, err = d.ctoActions(id, "opencode"); err != nil {
-		return out, err
-	}
-	if id == "" {
-		return out, nil
-	}
-	out.Messages, err = d.openCodeCTOMessages(ctx, base, password, version, identity, id)
-	out.Next = len(out.Messages)
-	return out, err
-}
 
 // openCodeCTOMessages reads every message of one session of the CTO's
 // private server, page by page.

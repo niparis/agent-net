@@ -1910,17 +1910,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return map[string]any{"message": m}, nil
 
-	case "cto.graph_class":
-		var q struct {
-			Tool string          `json:"tool"`
-			Args json.RawMessage `json:"args"`
-		}
-		if json.Unmarshal(raw, &q) != nil {
-			return nil, reject("bad graph classification")
-		}
-		return st.CTOGraphClass(q.Tool, q.Args)
-	case "cto.capabilities":
-		return map[string]bool{"attribution": true, "network_session": true, "graph_authority": true}, nil
 	case "graph.get":
 		p, err := decodeOperator[protocol.QueryGraph](raw)
 		if err != nil {
@@ -3207,12 +3196,14 @@ func (g *Gateway) dispatchPending(ctx context.Context, nodeID string, includeDis
 }
 
 // The authenticated daemon supplies the actor after its local owner checks.
+// A missing actor is the owner; any other name is checked by the store, so a
+// name the store does not know is refused instead of accepted as the owner.
 func graphActor(raw json.RawMessage) string {
 	var p struct {
 		By string `json:"by"`
 	}
-	if json.Unmarshal(raw, &p) == nil && (p.By == "cto" || p.By == "CTO (minor)" || p.By == "CTO (owner window)" || p.By == protocol.CTOOwnerWordsActor) {
-		return p.By
+	if json.Unmarshal(raw, &p) != nil || p.By == "" {
+		return "owner"
 	}
-	return "owner"
+	return p.By
 }

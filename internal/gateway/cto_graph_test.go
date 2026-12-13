@@ -1,85 +1,51 @@
 package gateway
 
 import (
-	"encoding/json"
-	"github.com/niparis/agent-net/internal/protocol"
+	"context"
+	"strings"
 	"testing"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func TestCTOGraphClass(t *testing.T) {
+// The pre-0165 CTO classification frames are gone. The two actors the TUI CTO
+// box used are refused like any unknown actor, and old history rows still show.
+func TestCTOFramesAndOldActorsAreGone(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	a, b := twoSessions(t, s)
-	if _, err := s.db.Exec(`UPDATE sessions SET repo_project=CASE id WHEN ? THEN 'app' ELSE 'ops' END WHERE id IN (?,?)`, a, a, b); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct{ tool, args, want string }{
-		{"charter_set", `{"node":"app","attr":"purpose","value":"Build useful things"}`, "minor"},
-		{"charter_set", `{"node":"app","attr":"accepts","value":"feature work"}`, "minor"},
-		{"charter_set", `{"node":"app","attr":"rules","value":"Useful context"}`, "minor"},
-		{"charter_set", `{"node":"app","attr":"feature_requests","value":"Ask the project"}`, "major"},
-		{"charter_set", `{"node":"app","attr":"rules","value":"help"}`, "minor"},
-		{"charter_set", `{"node":"app","attr":"rules","value":"clients"}`, "minor"},
-		{"charter_set", `{"node":"app","attr":"rules","value":"Only local work"}`, "major"},
-		{"charter_set", `{"node":"app","attr":"rules","value":""}`, "major"},
-		{"charter_set", `{"node":"app","attr":"refuses","value":"deploys"}`, "major"},
-		{"charter_set", `{"node":"app","attr":"escalate","value":"owner"}`, "major"},
-		{"charter_set", `{"node":"app","attr":"maturity","value":"mature"}`, "major"},
-		{"node_add", `{"name":"advisor"}`, "minor"},
-		{"node_remove", `{"name":"ops"}`, "major"},
-		{"node_settings_set", `{"node":"app","setting":"requests","value":"auto"}`, "major"},
-		{"node_settings_set", `{"node":"app","setting":"autonomy","value":"wake"}`, "rule"},
-		{"node_settings_set", `{"node":"app","setting":"wake_on_message","value":"off"}`, "minor"},
-		{"edge_set", `{"from":"app","to":"ops","kind":"depends"}`, "minor"},
-		{"edge_remove", `{"from":"app","to":"ops","kind":"depends"}`, "minor"},
-		{"edge_set", `{"from":"app","to":"ops","kind":"deploys"}`, "rule"},
-	} {
-		t.Run(c.tool+c.args, func(t *testing.T) {
-			got, err := s.CTOGraphClass(c.tool, json.RawMessage(c.args))
-			if err != nil || got != c.want {
-				t.Fatalf("class=%s err=%v want=%s", got, err, c.want)
-			}
-		})
-	}
-	if err := s.seedLegacyCharter("ops", "maturity", "critical - production", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range []string{`{"from":"app","to":"ops","kind":"depends"}`, `{"from":"ops","to":"app","kind":"depends"}`} {
-		if got, err := s.CTOGraphClass("edge_set", json.RawMessage(args)); err != nil || got != "major" {
-			t.Fatalf("critical edge: %s %v", got, err)
+	_, node := graphSessions(t, s, "cogforge")
+	g := &Gateway{store: s}
+	nc := &nodeConn{id: node}
+	for _, frame := range []string{"cto.graph_class", "cto.capabilities"} {
+		if _, err := g.handle(context.Background(), nc, frame, []byte(`{}`)); err == nil || !strings.Contains(err.Error(), "unknown frame type") {
+			t.Errorf("%s: %v", frame, err)
 		}
 	}
-	if got, err := s.CTOGraphClass("charter_set", json.RawMessage(`{"node":"ops","attr":"purpose","value":"help"}`)); err != nil || got != "major" {
-		t.Fatalf("critical: %s %v", got, err)
+	for _, actor := range []string{"cto", protocol.CTOOwnerWordsActor} {
+		if err := s.SetCharter("cogforge", "purpose", "written by "+actor, actor); err != nil {
+			t.Errorf("%s write: %v", actor, err)
+		}
 	}
-	// The transaction enforces classification even if the daemon preflight was stale.
-	if err := s.SetCharter("ops", "purpose", "help", "CTO (minor)"); err == nil {
-		t.Fatal("minor actor changed critical node")
+	for _, actor := range []string{"CTO (minor)", "CTO (owner window)"} {
+		if err := s.SetCharter("cogforge", "purpose", "old actor", actor); err == nil {
+			t.Errorf("%s write was allowed", actor)
+		}
 	}
-	if err := s.SetCharter("app", "refuses", "work", "CTO (minor)"); err == nil {
-		t.Fatal("minor actor changed refuses")
-	}
-	if err := s.SetCharter("app", "purpose", "help", "CTO (minor)"); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor,target_kind) VALUES('charter','cogforge','purpose','','legacy minor row',0,'CTO (minor)','repo')`); err != nil {
 		t.Fatal(err)
 	}
 	h, err := s.CTOGraphHistory(0)
-	if err != nil || len(h) != 1 {
-		t.Fatalf("history: %+v %v", h, err)
-	}
-	if got, err := s.CTOGraphClass("graph_undo", json.RawMessage(`{"id":0}`)); err != nil || got != "major" {
-		t.Fatalf("undo class %s %v", got, err)
-	}
-	if err := s.GraphUndo(h[0].ID, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	g, err := s.Graph()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range g.Nodes {
-		if n.Name == "app" && n.Charter.Purpose != "" {
-			t.Fatal("undo failed")
+	found := false
+	for _, c := range h {
+		if c.NewValue == "legacy minor row" {
+			found = true
 		}
+	}
+	if !found {
+		t.Fatalf("old CTO (minor) row missing from history: %+v", h)
 	}
 }
 
