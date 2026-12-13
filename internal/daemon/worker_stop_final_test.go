@@ -13,6 +13,28 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
+// Process discovery can be unavailable in a sandbox even when child processes start.
+func requireWorkerProcessDiscovery(t *testing.T) {
+	t.Helper()
+	if _, err := readProcTable(); err != nil {
+		t.Skipf("process table unavailable: %v", err)
+	}
+	pid := os.Getpid()
+	found := false
+	for _, p := range processList() {
+		if p == pid {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Skip("process discovery cannot see the test process")
+	}
+	if processCWDs([]int{pid})[pid] == "" {
+		t.Skip("process cwd discovery is unavailable")
+	}
+}
+
 // startLeftover starts a process for a stop to find, and reaps it when it
 // ends, so an ended process does not linger as a zombie. done is closed then.
 func startLeftover(t *testing.T, dir string, env []string, name string, args ...string) (pid int, done chan struct{}) {
@@ -133,6 +155,7 @@ func TestFakeHerdrServerProcess(t *testing.T) {
 // must still end a view in a pane of that server. A view under the owner's
 // default session, or another named session, is left alone.
 func TestStopEndsAViewUnderAgentNetsHerdrServer(t *testing.T) {
+	requireWorkerProcessDiscovery(t)
 	const native = "0f7c6b9a-2d3e-4f50-8a91-b2c3d4e5f601"
 	for _, tc := range []struct {
 		name string
@@ -178,6 +201,7 @@ func TestStopEndsAViewUnderAgentNetsHerdrServer(t *testing.T) {
 // worker's process group. When the worker ends after a hand-back, the view and
 // the processes in its worktree end with it.
 func TestWorkerEndEndsTheOpenCodeViewInItsWorktree(t *testing.T) {
+	requireWorkerProcessDiscovery(t)
 	d, _, _ := newStateCleanupDaemon(t)
 	worktree := t.TempDir()
 	native := "ses_end_view"
@@ -199,6 +223,7 @@ func TestWorkerEndEndsTheOpenCodeViewInItsWorktree(t *testing.T) {
 // both, leaves an unrelated process alone, and a later message does not
 // start the worker again.
 func TestStopOfAnEndedAgyWorkerEndsItsViewAndIsFinal(t *testing.T) {
+	requireWorkerProcessDiscovery(t)
 	t.Parallel()
 	w, dir, _ := startAgyNode(t, shortSet)
 	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "agy", Model: "gemini-3.8-flash-low", Task: "FAKE:handback", Isolation: protocol.IsolationWorktree})
@@ -297,6 +322,7 @@ func TestContinueAndMessageRestartNeverRunTwoCopies(t *testing.T) {
 // only shares the prefix alone, drops a queued restart, and the worker cannot
 // start again.
 func TestStopOfAnUntrackedSessionEndsItsProcessesAndIsFinal(t *testing.T) {
+	requireWorkerProcessDiscovery(t)
 	st, err := openState(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
