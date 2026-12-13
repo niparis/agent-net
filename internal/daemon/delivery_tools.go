@@ -706,11 +706,15 @@ const handbackUncommittedPushProblem = "the branch was not pushed for the remote
 // a change of the same caller can take the work, because the gateway refuses a
 // submit from another session's change.
 func (d *Daemon) openChangeAtBase(ctx context.Context, project, base, owner string) string {
+	return d.changeAtHead(ctx, project, base, owner, protocol.ChangeOpen)
+}
+
+func (d *Daemon) changeAtHead(ctx context.Context, project, base, owner, state string) string {
 	if project == "" || owner == "" || !protocol.ValidCommit(base) {
 		return ""
 	}
 	var list protocol.ChangeListResult
-	q := protocol.ChangeListRequest{Project: project, State: protocol.ChangeOpen, Limit: 100} // the change.list maximum
+	q := protocol.ChangeListRequest{Project: project, State: state, Caller: owner, Limit: 100} // the change.list maximum
 	if err := d.deliveryCall(ctx, protocol.FrameChangeList, q, &list); err != nil {
 		return ""
 	}
@@ -751,7 +755,7 @@ func (d *Daemon) keptChangeFollows(ctx context.Context, dir, kept, project, bran
 // a stale local main would count every commit the remote got since. A missing
 // default branch or merge-base keeps the start commit.
 func handbackDiffBase(ctx context.Context, dir, start, head string) string {
-	if !protocol.ValidCommit(start) || !protocol.ValidCommit(head) || head == start {
+	if !protocol.ValidCommit(start) || !protocol.ValidCommit(head) {
 		return start
 	}
 	target := cleanupDefaultBranch(ctx, dir, "")
@@ -863,10 +867,14 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	if !protocol.ValidCommit(base) {
 		base = ""
 	}
-	// A branch with no commit beyond its base holds no work: there is no
-	// change to accept, and no step task goes to the caller.
-	if base != "" && head == base && !uncommitted {
+	// A continue starts at the previous worker's head. That head can still
+	// hold unrecorded work, so measure it against the default branch.
+	diffBase := handbackDiffBase(ctx, dir, base, head)
+	if diffBase != "" && head == diffBase && !uncommitted {
 		d.Logf("worker.delivery_record worker=%s session=%s branch=%s skipped: no commits beyond the base %s", w.id, sid, branch, base)
+		return handbackRecord{}
+	}
+	if head == base && !uncommitted && d.changeAtHead(ctx, project, head, owner, protocol.ChangeListAny) != "" {
 		return handbackRecord{}
 	}
 	var risk int
@@ -882,7 +890,6 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	} else if !d.keptChangeFollows(ctx, dir, kept, project, branch, head) {
 		kept = ""
 	}
-	diffBase := handbackDiffBase(ctx, dir, base, head)
 	q := protocol.ChangeSubmitRequest{WithWorkerNotice: true, SessionID: owner, ChangeID: kept, Project: project, Branch: branch, BaseCommit: diffBase,
 		HeadCommit: head, Uncommitted: uncommitted, Risk: risk, SensitivePath: deliverySensitivePath(ctx, dir, diffBase, head), Title: strings.TrimSpace(strings.SplitN(title, "\n", 2)[0]), Difficulty: difficulty,
 		HandbackCheck: check, Origin: protocol.ChangeOrigin{Kind: protocol.OriginWorker, WorkerID: w.id, SessionID: sid, Model: model}}
