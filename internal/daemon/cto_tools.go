@@ -5,14 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
-
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/toolcatalog"
-	"net/url"
 )
 
 type privateCTOToolKey struct{}
@@ -572,78 +570,6 @@ func (d *Daemon) broadcastCTOUI(q protocol.UIRequest) int {
 	return count
 }
 
-type ctoHarnessSummary struct {
-	Name       string `json:"name"`
-	Version    string `json:"version"`
-	ModelCount int    `json:"model_count"`
-}
-type ctoNode struct {
-	Name        string              `json:"name"`
-	Online      bool                `json:"online"`
-	Version     string              `json:"version"`
-	Harnesses   []ctoHarnessSummary `json:"harnesses"`
-	WorkerCount int                 `json:"worker_count"`
-	Quota       string              `json:"quota"`
-}
-type ctoAgent struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Project string `json:"project"`
-	Machine string `json:"machine"`
-	Folder  string `json:"folder"`
-	Harness string `json:"harness"`
-	Model   string `json:"model"`
-	Status  string `json:"status"`
-	Task    string `json:"task"`
-}
-
-func compactCTONodes(in protocol.NodesInfo, agents []protocol.AgentView) any {
-	counts := map[string]int{}
-	for _, w := range protocol.WorkersOf(agents) {
-		counts[w.NodeID]++
-	}
-	out := make([]ctoNode, 0, len(in.Nodes))
-	for _, n := range in.Nodes {
-		v := ctoNode{Name: n.Hostname, Online: n.Online, Version: n.Version, Harnesses: []ctoHarnessSummary{}, WorkerCount: counts[n.NodeID]}
-		for _, h := range n.Harnesses {
-			v.Harnesses = append(v.Harnesses, ctoHarnessSummary{h.Name, h.Version, len(h.Models)})
-		}
-		if n.Quotas != nil {
-			var q []string
-			for _, p := range n.Quotas.Providers {
-				for _, w := range p.Windows {
-					q = append(q, fmt.Sprintf("%s %s %.0f%%", p.Provider, w.ID, w.PercentUsed))
-				}
-			}
-			v.Quota = strings.Join(q, ", ")
-		}
-		out = append(out, v)
-	}
-	return map[string]any{"nodes": out}
-}
-func compactCTOAgents(in []protocol.AgentView) any {
-	out := make([]ctoAgent, 0, len(in))
-	for _, a := range in {
-		project := a.Repo.Project
-		if project == "" {
-			project = a.Profile.Project
-		}
-		name := a.Profile.Name
-		if name == "" {
-			name = a.Title
-		}
-		task := cleanLine(a.Profile.Task)
-		if len(task) > 160 {
-			task = task[:160]
-		}
-		if a.Profile.TaskNote != "" {
-			task += " " + cleanLine(a.Profile.TaskNote)
-		}
-		out = append(out, ctoAgent{a.SessionID, name, project, a.Hostname, a.Cwd, a.Harness, a.Model, a.Status, task})
-	}
-	return map[string]any{"agents": out}
-}
-
 func ctoLimit(n int) int {
 	if n <= 0 {
 		return 20
@@ -652,61 +578,6 @@ func ctoLimit(n int) int {
 		return 50
 	}
 	return n
-}
-func ctoPage[T any](items []T, limit int, before string, key func(T) string) ([]T, string) {
-	sort.Slice(items, func(i, j int) bool { return key(items[i]) > key(items[j]) })
-	limit = ctoLimit(limit)
-	out := make([]T, 0, limit)
-	next := ""
-	for _, item := range items {
-		k := key(item)
-		if before != "" && k >= before {
-			continue
-		}
-		if len(out) == limit {
-			next = key(out[len(out)-1])
-			break
-		}
-		out = append(out, item)
-	}
-	return out, next
-}
-
-// compactCTONeedsYou keeps only what the owner needs to identify and answer a wait.
-func compactCTONeedsYou(agents []protocol.AgentView, now time.Time) any {
-	type item struct {
-		Kind       string `json:"kind"`
-		SessionID  string `json:"session_id"`
-		Name       string `json:"name"`
-		Project    string `json:"project"`
-		Machine    string `json:"machine"`
-		Text       string `json:"text"`
-		AgeSeconds int64  `json:"age_seconds"`
-	}
-	out := make([]item, 0)
-	for _, a := range agents {
-		if a.Waiting == nil {
-			continue
-		}
-		name := a.Profile.Name
-		if name == "" {
-			name = a.Title
-		}
-		project := a.Repo.Project
-		if project == "" {
-			project = a.Profile.Project
-		}
-		text := []rune(a.Waiting.Text)
-		if len(text) > 200 {
-			text = text[:200]
-		}
-		age := int64(0)
-		if a.Waiting.Since > 0 && now.Unix() > a.Waiting.Since {
-			age = now.Unix() - a.Waiting.Since
-		}
-		out = append(out, item{a.Waiting.Kind, a.SessionID, name, project, a.Hostname, string(text), age})
-	}
-	return map[string]any{"agents": out}
 }
 
 // ctoPlacementMemory stores only advisory owner placement answers.
