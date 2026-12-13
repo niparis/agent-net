@@ -112,6 +112,9 @@ func (d *Daemon) shouldLogWorktreeError(path, errText string, now time.Time) boo
 }
 
 func (d *Daemon) cleanupProjects(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
 	queryCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	raw, err := d.call(queryCtx, "query.projects", struct{}{})
@@ -147,6 +150,9 @@ func (d *Daemon) cleanupProjects(ctx context.Context) {
 			continue
 		}
 		if projErr := checkProjectWorkTree(ctx, p.Path); projErr != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			if errors.Is(projErr, errNotGitRepo) {
 				continue
 			}
@@ -156,6 +162,9 @@ func (d *Daemon) cleanupProjects(ctx context.Context) {
 			continue
 		}
 		if err := d.observeLegacyWorktrees(ctx, p.Path, now); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			if d.log != nil && d.shouldLogProjectCleanup(p.Path, now) {
 				d.Logf("worker.cleanup project=%q error=%v", p.Path, err)
 			}

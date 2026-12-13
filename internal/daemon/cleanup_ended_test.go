@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -326,4 +327,52 @@ func TestCleanupStopsAtShutdownWithoutCanceledGitErrors(t *testing.T) {
 	if got := f.logs.String(); strings.Contains(got, "context canceled") {
 		t.Fatalf("a shutdown logged canceled git commands:\n%s", got)
 	}
+}
+
+func TestStopDuringCleanupFetch(t *testing.T) {
+	f := newEndedFixture(t)
+	f.endWorker("w_fetch", "opencode")
+	bin := t.TempDir()
+	t.Setenv("FETCH_READY", filepath.Join(bin, "ready"))
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", realGit)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	script := `#!/bin/sh
+if [ "$3" = fetch ]; then
+  (touch "$FETCH_READY"; exec sleep 2) &
+  wait
+else
+  exec "$REAL_GIT" "$@"
+fi
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.d.cancel = cancel
+	f.d.mcp = newMCPHost(f.d)
+	f.d.wg.Go(func() { f.d.cleanupProjects(ctx) })
+	eventually(t, "fetch child holds output open", func() bool { _, err := os.Stat(os.Getenv("FETCH_READY")); return err == nil })
+	start := time.Now()
+	f.d.Stop()
+	elapsed := time.Since(start)
+	t.Logf("daemon stop took %s", elapsed)
+	if elapsed >= 750*time.Millisecond {
+		t.Fatalf("stop waited for fetch child: %s", elapsed)
+	}
+}
+
+func TestCleanupSkipsQueryAfterCancel(t *testing.T) {
+	f := newEndedFixture(t)
+	f.d.cfg.testGatewayCall = func(context.Context, string, any) (json.RawMessage, bool, error) {
+		t.Fatal("queried projects after cancel")
+		return nil, true, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	f.d.cleanupProjects(ctx)
 }
