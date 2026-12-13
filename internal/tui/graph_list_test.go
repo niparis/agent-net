@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -225,6 +226,86 @@ func TestGraphListOrdersTheTypedOrg(t *testing.T) {
 			t.Fatalf("row %d is %s at depth %d, want %s at depth %d; rows:\n%s", i, label, r.depth, want[i].label, want[i].depth, strings.Join(got, "\n"))
 		}
 	}
+}
+
+func TestGraphChiefSameNameRepoScenario(t *testing.T) {
+	v := graphOrgFixture()
+	chief := &protocol.GraphRef{Kind: "agent", ID: "chief"}
+	lead := &protocol.GraphRef{Kind: "agent", ID: "agent-net-lead"}
+	for i := range v.Nodes {
+		if v.Nodes[i].Ref != nil && v.Nodes[i].Ref.Kind == "agent" {
+			switch v.Nodes[i].Ref.ID {
+			case "chief":
+				v.Nodes[i].Role = "chief_of_staff"
+			case "agent-net-lead":
+				v.Nodes[i].Role = "lead"
+			}
+		}
+	}
+	v.Nodes = append(v.Nodes,
+		protocol.Node{Name: "chief of staff", Kind: "component", Ref: &protocol.GraphRef{Kind: "repo", ID: "chief-of-staff"}, Owner: chief},
+		protocol.Node{Name: "agent-net-lead", Kind: "component", Ref: &protocol.GraphRef{Kind: "repo", ID: "agent-net-lead"}, Lead: lead},
+	)
+
+	m := mapModel(120, 34, v)
+	m.applyMap(mapMsg{view: v, at: t0})
+	m = keys(m, "2")
+	if m.tab != graphTab {
+		t.Fatalf("pressing 2 opened tab %d, want Graph (%d)", m.tab, graphTab)
+	}
+
+	logFrame := func(step string) {
+		t.Logf("%s\n%s", step, m.testView())
+	}
+	var failures []string
+	logFrame("open: Graph at 120x34")
+	rows := m.graphRows()
+	if len(rows) == 0 || m.graphName(rows[0].key) != "chief of staff" || rows[0].depth != 0 {
+		failures = append(failures, "chief of staff is not the first root row")
+	}
+	if len(rows) > 0 && (rows[0].node.ReportsTo != protocol.OrgRoot || rows[0].node.Role != "chief_of_staff") {
+		failures = append(failures, fmt.Sprintf("folded chief row metadata is reports_to=%q role=%q", rows[0].node.ReportsTo, rows[0].node.Role))
+	}
+
+	// Search for the chief, select it, then move down one row.
+	m = keys(m, "/", "c", "h", "i", "e", "f")
+	logFrame("type: search for chief")
+	m = keys(m, "enter", "down")
+	logFrame("scroll: move down one row")
+
+	if countGraphRows(m, "chief of staff") != 1 || countGraphRows(m, "agent-net-lead") != 1 {
+		failures = append(failures, "same-name agent and repo pairs did not each fold to one row")
+	}
+	for _, row := range m.graphRows() {
+		if m.graphName(row.key) == "agent-net-lead" {
+			if row.depth != 1 {
+				failures = append(failures, fmt.Sprintf("folded lead row depth = %d, want 1", row.depth))
+			}
+			if row.node.Role != "lead" {
+				failures = append(failures, fmt.Sprintf("folded lead role = %q, want lead", row.node.Role))
+			}
+		}
+	}
+
+	m = send(m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	logFrame("resize: 80x24")
+	rows = m.graphRows()
+	if len(rows) == 0 || m.graphName(rows[0].key) != "chief of staff" || rows[0].depth != 0 {
+		failures = append(failures, "chief of staff is not the first root row after resize")
+	}
+	if len(failures) > 0 {
+		t.Fatal(strings.Join(failures, "; "))
+	}
+}
+
+func countGraphRows(m Model, name string) int {
+	count := 0
+	for _, row := range m.graphRows() {
+		if m.graphName(row.key) == name {
+			count++
+		}
+	}
+	return count
 }
 
 // A frame is exactly as tall as it was given, with or without rows to list.
