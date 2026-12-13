@@ -36,7 +36,7 @@ func handbackNoticeFixture(t *testing.T, combined bool) (*deliveryRig, protocol.
 	began := time.Now()
 	c := r.submit(r.a, q).Change.Change
 	notice := protocol.FormatWorkerNotice(protocol.WorkerNotice{Status: "done", Session: r.worker, Harness: "claude", Model: "fake:high", Project: "demo", Host: "fixture", Worktree: "/tmp/fixture/worktree", Branch: q.Branch, Head: commitA, Change: c.ID, DiffStat: q.DiffStat}, "Checked the login.\ncomplete: yes")
-	sent, err := deliveryCall[protocol.MessageSent](r, r.a, "msg.send", protocol.MsgSend{Sender: r.worker, Recipient: r.caller, Type: protocol.TypeNotification, Body: notice, WorkerNotice: true, IdempotencyKey: "fixture-handback", Files: []protocol.FileEntry{{ID: "fixture", Name: "proof.txt", Size: 0, SHA256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}}})
+	sent, err := deliveryCall[protocol.MessageSent](r, r.a, "msg.send", protocol.MsgSend{Sender: r.worker, Recipient: r.caller, Type: protocol.TypeNotification, Body: notice, WorkerNotice: combined, IdempotencyKey: "fixture-handback", Files: []protocol.FileEntry{{ID: "fixture", Name: "proof.txt", Size: 0, SHA256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

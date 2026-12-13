@@ -215,7 +215,11 @@ func WorkerAcceptedStartText(startID, status, session, harness, model, project, 
 	if status == "starting" {
 		note = "the accepted start has begun; the worker is being set up and gets its task when it is ready"
 	}
-	b := "[agent-net worker notice]\nstatus: " + status + "\nnote: " + note + "\nstart: " + startID + "\nworker: " + session + " (" + harness
+	b := "[agent-net worker notice]\nstatus: " + status + "\nnote: " + note
+	if startID != "" {
+		b += "\nstart: " + startID
+	}
+	b += "\nworker: " + session + " (" + harness
 	if model != "" {
 		b += ", " + model
 	}

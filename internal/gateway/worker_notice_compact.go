@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 
@@ -13,9 +14,12 @@ func noticeMetadata(body string) string {
 }
 
 func doneWorkerNotice(body string) bool {
+	if !strings.HasPrefix(body, "[agent-net worker notice]\n") {
+		return false
+	}
 	metadata := noticeMetadata(body)
 	status := noticeField(metadata, "status")
-	return strings.HasPrefix(body, "[agent-net worker notice]\n") && (status == "done" || strings.HasPrefix(status, "done,")) && noticeField(metadata, "change") != ""
+	return (status == "done" || strings.HasPrefix(status, "done,")) && noticeField(metadata, "change") != ""
 }
 
 func noticeField(body, key string) string {
@@ -95,6 +99,8 @@ func (s *Store) combineWorkerHandback(ms []protocol.Message) (protocol.Message, 
 	if err != nil {
 		return protocol.Message{}, false, err
 	}
+	// The notice snapshot preserves reply matching and lets a queued
+	// delivery drop a step that was completed while it waited.
 	stored.Batch = []protocol.Message{step, stored}
 	stored.Body = body
 	raw, err := json.Marshal(stored.Batch)
@@ -111,4 +117,13 @@ func (s *Store) combineWorkerHandback(ms []protocol.Message) (protocol.Message, 
 		return protocol.Message{}, false, err
 	}
 	return stored, true, nil
+}
+
+// The submit already queued the caller's targets. Flush that queue directly
+// instead of scanning every project's tasks again for each worker's notice.
+func (g *Gateway) dispatchWorkerHandback(ctx context.Context, m protocol.Message) bool {
+	batch := &nudgeCollection{messages: []protocol.Message{m}}
+	ctx = context.WithValue(ctx, nudgeCollectionKey{}, batch)
+	g.flushStepTasksArmedContext(ctx, m.To, 0)
+	return g.flushNudges(ctx, batch)
 }

@@ -145,3 +145,19 @@ func TestAcceptedStartNoticeIsNotRefused(t *testing.T) {
 		t.Fatalf("a start notice was refused:\ngateway:\n%s\ndaemon:\n%s", g.logs.String(), w.logs.String())
 	}
 }
+
+func TestFastStartingNoticeReferenceResolvesToWorker(t *testing.T) {
+	_, w, _, owner := overrideNode(t)
+	w.d.cfg.testStartBudget = scaled(20 * time.Second)
+	var ref string
+	result, err := w.d.startWithinBudget(t.Context(), owner, protocol.WorkerStartRequest{}, &callPhases{}, func(ctx context.Context) (*protocol.WorkerStartResult, error) {
+		ref, _ = ctx.Value(startNoticeIDKey{}).(string)
+		return &protocol.WorkerStartResult{Status: "starting", SessionID: "s_fixture"}, nil
+	})
+	if err != nil || result.Status != "starting" {
+		t.Fatalf("start result=%+v: %v", result, err)
+	}
+	if got, err := w.d.startTarget(ref); err != nil || got != "s_fixture" {
+		t.Fatalf("notice reference %s resolves to %s: %v", ref, got, err)
+	}
+}

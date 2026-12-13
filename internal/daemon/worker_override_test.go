@@ -188,13 +188,15 @@ func TestAcceptedStartNoticeKeepsBriefFlagsWithoutPickerMatrix(t *testing.T) {
 	_, w, _, piID := overrideNode(t)
 	flags := []protocol.BriefFlag{{Check: protocol.BriefCheckPath, Line: "Read /home/owner/PLAN.md",
 		Reason: "names a path outside the worker's own copy of the project."}}
-	res := &protocol.WorkerStartResult{Status: "started", SessionID: "s_notice", Harness: "opencode", Model: "fake/m1",
+	res := &protocol.WorkerStartResult{Status: "started", SessionID: "s_notice", Harness: "opencode", Model: "fake/m1", Effort: "high", Permissions: "sandboxed",
 		Project: "shop", Hostname: "box", Worktree: "/tmp/fixture/worktree", Branch: "feature/fixture", Why: "fake/m1 meets the task score", ModelNote: strings.Repeat("fixture/model: score 30; quota available; eligible\n", 64), BriefFlags: flags}
 	req := protocol.WorkerStartRequest{Project: "shop", Harness: "opencode"}
 	w.d.reportAcceptedStart("a_notice", piID, req, res, nil)
 	body := noticeFor(t, w, piID, "a_notice")
-	before := protocol.WorkerAcceptedStartText("a_notice", "starting", res.SessionID, res.Harness, res.Model, res.Project, res.Hostname, res.Worktree, res.Branch, res.OwnerLine, res.Why, res.BriefFlags) + "model note: " + res.ModelNote + "\n" + protocol.WorkerStartedText(res.SessionID, res.Harness, res.Model, res.Project, res.Hostname, time.Second, res.Why)
-	t.Logf("Start fixture bytes: before=%d after=%d", len(before), len(body))
+	beforeSetup := protocol.WorkerAcceptedStartText("a_notice", "starting", res.SessionID, res.Harness, res.Model, res.Project, res.Hostname, res.Worktree, res.Branch, res.OwnerLine, res.Why, res.BriefFlags) + "model note: " + res.ModelNote + "\n"
+	beforeStarted := protocol.WorkerStartedText(res.SessionID, res.Harness, res.Model, res.Project, res.Hostname, time.Second, res.Why) + protocol.WorkerPermissionsLine(res.Permissions, res.Harness, res.OSSandbox) + "\n"
+	before := beforeSetup + beforeStarted
+	t.Logf("Start fixture bytes: starting=%d started=%d before=%d after=%d", len(beforeSetup), len(beforeStarted), len(before), len(body))
 	if dir := os.Getenv("AGENT_NET_PROOF_DIR"); dir != "" {
 		raw, err := json.Marshal(protocol.Message{ID: "m_start", From: "s_worker", To: "s_lead", Body: body})
 		if err != nil {
@@ -208,7 +210,7 @@ func TestAcceptedStartNoticeKeepsBriefFlagsWithoutPickerMatrix(t *testing.T) {
 	if strings.Contains(body, "model note:") {
 		t.Error("picker matrix in started notice")
 	}
-	for _, want := range []string{"status: started", "brief flags", protocol.BriefCheckPath, "PLAN.md"} {
+	for _, want := range []string{"status: started", "fake/m1:high", "permissions: sandboxed", "brief flags", protocol.BriefCheckPath, "PLAN.md"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("started notice lacks %q:\n%s", want, body)
 		}

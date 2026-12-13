@@ -902,7 +902,7 @@ func (d *Daemon) runWorkerStartChecked(ctx context.Context, l protocol.WorkerLau
 			}
 			selection := protocol.ParseModelSelection(l.Harness, l.Provider, l.Model, l.Effort)
 			ownerLine := strings.TrimSpace(l.NoticeReceipt + " " + protocol.WorkerOwnerLine(l.Assessment, selection.Display()))
-			body := protocol.WorkerAcceptedStartText(first(l.NoticeID, l.StartRef), "started", out.SessionID, l.Harness, selection.LegacyModel(), l.Project, d.hostName(), out.Worktree, out.Branch, ownerLine, l.Why, l.BriefFlags) + protocol.WorkerPermissionsLine(l.Permissions, l.Harness, out.OSSandbox) + "\n"
+			body := protocol.WorkerAcceptedStartText(l.NoticeID, "started", out.SessionID, l.Harness, selection.LegacyModel(), l.Project, d.hostName(), out.Worktree, out.Branch, ownerLine, l.Why, l.BriefFlags) + protocol.WorkerPermissionsLine(l.Permissions, l.Harness, out.OSSandbox) + "\n"
 			if _, err := d.send(d.ctoCtx, protocol.MsgSend{Sender: out.SessionID, Recipient: l.Owner, Type: protocol.TypeNotification, Body: body}); err != nil {
 				d.Logf("worker %s: started notice: %v", w.id, err)
 			}

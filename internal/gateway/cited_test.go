@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/coder/websocket"
@@ -192,15 +194,42 @@ func deliverThroughGateway(t *testing.T, f citedFixture, m protocol.Message) pro
 func TestCitedNotesSkipMessagesAlreadyInBatch(t *testing.T) {
 	f := newCitedFixture(t)
 	original := f.store(t, f.alice, f.bob, "worker finished", "batch-original")
+	second := f.store(t, f.alice, f.bob, "ready for review", "batch-second")
 	external := f.store(t, f.alice, f.bob, "external context", "batch-external")
 	nested := protocol.Message{ID: "m_nested", Body: busyBatchBody([]protocol.Message{original}), Batch: []protocol.Message{original}}
-	carrier := protocol.Message{ID: "m_carrier", From: f.alice, To: f.bob, Body: busyBatchBody([]protocol.Message{nested}), Batch: []protocol.Message{nested}}
-	if notes := f.notes(t, carrier); len(notes) != 0 {
+	carrier := protocol.Message{ID: "m_carrier", From: f.alice, To: f.bob, Body: busyBatchBody([]protocol.Message{original, second}), Batch: []protocol.Message{nested, second}}
+	legacy := carrier
+	legacy.Batch = nil
+	began := time.Now()
+	before := f.notes(t, legacy)
+	beforeTime := time.Since(began)
+	began = time.Now()
+	notes := f.notes(t, carrier)
+	afterTime := time.Since(began)
+	if len(notes) != 0 {
 		t.Fatalf("batch repeats its own message: %v", notes)
 	}
+	t.Logf("Batch citation fixture: before=%d notes in %s; after=%d notes in %s", len(before), beforeTime, len(notes), afterTime)
 	carrier.Body += "\nSee " + external.ID
 	if notes := f.notes(t, carrier); len(notes) != 1 || !strings.Contains(notes[0], external.ID) {
 		t.Fatalf("external citation lost: %v", notes)
+	}
+	delivered := deliverThroughGateway(t, f, carrier)
+	if len(delivered.CitedNotes) != 1 || !strings.Contains(delivered.CitedNotes[0], external.ID) {
+		t.Fatalf("delivered notes: %v", delivered.CitedNotes)
+	}
+	if dir := os.Getenv("AGENT_NET_PROOF_DIR"); dir != "" {
+		for _, note := range delivered.CitedNotes {
+			delivered.Body += "\n\n[agent-net] " + note
+		}
+		delivered.Body = strings.NewReplacer(original.ID, "m_0000000000000001", second.ID, "m_0000000000000002", external.ID, "m_0000000000000003", f.alice, "s_fixture").Replace(delivered.Body)
+		raw, err := json.Marshal(delivered)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "worker-batch.json"), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Logf("Open held messages: %s\nErrors: none", carrier.Body)
 }

@@ -20,7 +20,7 @@ func TestWorkerNoticesProofScenario(t *testing.T) {
 	if dir == "" {
 		t.Skip("run scripts/verify-batch-citations.sh for message fixtures")
 	}
-	for _, name := range []string{"worker-start", "worker-handback"} {
+	for _, name := range []string{"worker-start", "worker-handback", "worker-batch"} {
 		raw, err := os.ReadFile(filepath.Join(dir, name+".json"))
 		if err != nil {
 			t.Fatal(err)
@@ -45,10 +45,21 @@ func TestWorkerNoticesProofScenario(t *testing.T) {
 				frame := ansi.Strip(m.testView())
 				action := "open Messages and select the " + name + " message"
 				expected := "one worker notice header and the message's first fields"
+				required := "status: "
+				if name == "worker-batch" {
+					required = "messages arrived"
+					expected = "both held messages appear in one batch"
+				}
 				if step == "scroll" {
 					action = "open the hand-back, then press PgDown until the worker report is visible"
 					expected = "the worker report and complete: yes follow the accept contract"
-					for !strings.Contains(frame, "complete: yes") {
+					target := "complete: yes"
+					if name == "worker-batch" {
+						target = "external context"
+						action = "open the batch, then press PgDown until its external citation is visible"
+						expected = "each held body appears once; only the external citation gets a note"
+					}
+					for !strings.Contains(frame, target) {
 						previous := m.open.scroll
 						m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyPgDown})
 						frame = ansi.Strip(m.testView())
@@ -56,7 +67,7 @@ func TestWorkerNoticesProofScenario(t *testing.T) {
 							t.Fatalf("report did not become visible:\n%s", frame)
 						}
 					}
-				} else if !strings.Contains(frame, "status: ") {
+				} else if !strings.Contains(frame, required) {
 					t.Fatalf("notice fields missing:\n%s", frame)
 				}
 				writeProofFrame(t, name, size[0], size[1], step, action, expected, frame)

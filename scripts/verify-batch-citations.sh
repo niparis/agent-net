@@ -16,7 +16,7 @@ export AGENT_NET_PROOF_BUILD
 AGENT_NET_PROOF_BUILD="$(git rev-parse HEAD)"
 printf 'Build: %s\n' "$AGENT_NET_PROOF_BUILD"
 printf 'Step: start a worker and read its single final notice\n'
-go test ./internal/daemon -count=1 -run '^(TestAcceptedStartNoticeIsNotRefused|TestAcceptedStartNoticeKeepsBriefFlagsWithoutPickerMatrix|TestWorkerContinueAcceptedWhileTheGatewayIsSlow|TestQueuedStartKeepsPickerNote)$' -v
+go test ./internal/daemon -count=1 -run '^(TestAcceptedStartNoticeIsNotRefused|TestFastStartingNoticeReferenceResolvesToWorker|TestAcceptedStartNoticeKeepsBriefFlagsWithoutPickerMatrix|TestWorkerContinueAcceptedWhileTheGatewayIsSlow|TestQueuedStartKeepsPickerNote)$' -v
 printf 'Step: receive a hand-back and open a held batch\n'
 go test ./internal/gateway -count=1 -run '^(TestWorkerHandbackCombinesCallerStepTask|TestCitedNotesSkipMessagesAlreadyInBatch)$' -v
 printf 'Step: request the full picker detail\n'

@@ -96,7 +96,8 @@ func (g *Gateway) dispatchNudge(ctx context.Context, m protocol.Message) {
 	g.dispatchStepTasks(context.WithValue(ctx, nudgeSeedKey{}, m))
 }
 
-func (g *Gateway) flushNudges(ctx context.Context, batch *nudgeCollection) {
+func (g *Gateway) flushNudges(ctx context.Context, batch *nudgeCollection) bool {
+	started := false
 	groups := map[string][]protocol.Message{}
 	for _, m := range batch.messages {
 		groups[m.To] = append(groups[m.To], m)
@@ -124,7 +125,7 @@ func (g *Gateway) flushNudges(ctx context.Context, batch *nudgeCollection) {
 					break
 				}
 			}
-			g.dispatch(ctx, carrier)
+			started = g.dispatch(ctx, carrier) || started
 			sent[notice.ID] = true
 		}
 		remaining := ms[:0]
@@ -142,9 +143,10 @@ func (g *Gateway) flushNudges(ctx context.Context, batch *nudgeCollection) {
 			continue
 		}
 		if m.ID != "" {
-			g.dispatch(ctx, m)
+			started = g.dispatch(ctx, m) || started
 		}
 	}
+	return started
 }
 
 // combineNudges uses the existing durable batch links. The original reminder
