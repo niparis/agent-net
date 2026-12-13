@@ -93,18 +93,30 @@ func (d *Daemon) agentNetHerdrSocket(bin string) (socket string, running bool, e
 }
 
 // agentNetHerdr returns the socket of agent-net's herdr server, and starts the
-// server when it does not answer. The server is in its own process session so
-// that it, and what runs in it, outlives a daemon restart.
+// server when it does not answer. A server left running by an older herdr is
+// moved into this one (upgradeAgentNetHerdr). The server is in its own process
+// session so that it, and what runs in it, outlives a daemon restart.
 func (d *Daemon) agentNetHerdr(bin string) (string, error) {
+	// refused is why a server that runs does not serve this herdr. It says more
+	// than the exit of a second server, which cannot start beside it.
+	var refused error
 	ready := func() (string, bool) {
 		socket, running, err := d.agentNetHerdrSocket(bin)
 		if err != nil || !running || socket == "" {
 			return "", false
 		}
 		_, err = d.herdrPanes(bin, socket)
+		if err != nil {
+			refused = err
+		}
 		return socket, err == nil
 	}
 	if socket, ok := ready(); ok {
+		return socket, nil
+	} else if herdrServerIsOlder(refused) {
+		if err := d.upgradeAgentNetHerdr(bin, socket); err != nil {
+			return "", err
+		}
 		return socket, nil
 	}
 	cmd := exec.Command(bin, "--session", agentNetHerdrSession, "server")
@@ -126,13 +138,42 @@ func (d *Daemon) agentNetHerdr(bin string) (string, error) {
 			if socket, ok := ready(); ok {
 				return socket, nil
 			}
-			return "", fmt.Errorf("the agent-net herdr server exited: %v", firstNonNil(waitErr, errors.New("it did not answer")))
+			return "", firstNonNil(refused, fmt.Errorf("the agent-net herdr server exited: %v", firstNonNil(waitErr, errors.New("it did not answer"))))
 		case <-deadline.C:
-			return "", fmt.Errorf("the agent-net herdr server did not become ready within 3 seconds")
+			return "", firstNonNil(refused, errors.New("the agent-net herdr server did not become ready within 3 seconds"))
 		case <-ticker.C:
 			if socket, ok := ready(); ok {
 				return socket, nil
 			}
+		}
+	}
+}
+
+// upgradeAgentNetHerdr moves agent-net's server, which an older herdr left
+// running, into a server of bin with a live handoff, so nothing that runs in
+// it ends. `herdr server stop` would end all of it. The handoff closes
+// attached windows, so it waits until none is open.
+func (d *Daemon) upgradeAgentNetHerdr(bin, socket string) error {
+	supported, attached, err := herdrCanHandOff(socket)
+	switch {
+	case err != nil:
+		return fmt.Errorf("its herdr server is old and %w", err)
+	case !supported:
+		return errors.New("its herdr server is old and cannot hand over its panes: restart it on that machine")
+	case attached:
+		return errors.New("close its herdr windows, then press Enter (its herdr server is old)")
+	}
+	if err := herdrHandOff(socket, bin, herdrConfigPathIn(d.agentNetHerdrServerEnv(bin))); err != nil {
+		return fmt.Errorf("its herdr server is old and the handoff failed: %w", err)
+	}
+	// The old server answers until the new one takes over.
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err = d.herdrPanes(bin, socket); err == nil {
+			d.herdrLogf("agent-net's herdr server moved its panes into %s: it ran an older herdr", bin)
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("its herdr server is old and the handoff did not finish: %w", err)
 		}
 	}
 }

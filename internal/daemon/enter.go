@@ -271,7 +271,7 @@ func (d *Daemon) localEnter(ctx context.Context, q protocol.EnterRequest, viaGat
 	if info.Harness == protocol.OwnerHarness {
 		return base, nil
 	}
-	name := firstNonEmpty(info.Name, info.NativeID)
+	name := firstNonEmpty(base.Name, info.Name, info.NativeID)
 	if info.Worker != nil {
 		if a, err := d.agentView(ctx, q.SessionID); err == nil && a.Profile.Name != "" {
 			name = a.Profile.Name
@@ -305,8 +305,11 @@ func (d *Daemon) sessionView(q protocol.EnterRequest, name string, viaGateway bo
 		return base
 	}
 	// The asking machine opens the view with herdr --remote, so this machine
-	// hosts it in agent-net's herdr server.
-	opened := d.viewPlan(q.SessionID, name, true, base)
+	// hosts it in agent-net's herdr server. It gets the plan without its note:
+	// "ctrl+] to come back" about a view that did not open reads as success.
+	hosted := base
+	hosted.Note = ""
+	opened := d.viewPlan(q.SessionID, name, true, hosted)
 	if opened.OpenedHerdr {
 		if private {
 			return protocol.EnterPlan{Argv: herdrSessionAttach(opened.HerdrSession, opened.HerdrPane), Host: base.Host, Name: name, HerdrPane: opened.HerdrPane, HerdrSession: opened.HerdrSession}
@@ -317,7 +320,7 @@ func (d *Daemon) sessionView(q protocol.EnterRequest, name string, viaGateway bo
 	if private {
 		return protocol.EnterPlan{Host: base.Host, Name: name, Note: "Herdr could not open this private worker on its own machine. " + opened.Note}
 	}
-	return opened
+	return protocol.EnterPlan{Host: base.Host, Name: name, Note: fmt.Sprintf("%s on %s: %s", name, base.Host, opened.Note)}
 }
 
 // focused receives the herdr pane of a Pi session for a machine that asks
@@ -462,6 +465,12 @@ func (d *Daemon) localEnterBase(ctx context.Context, q protocol.EnterRequest, vi
 		if w == nil {
 			// A thread of the shared app server (codex_peers.go): `codex resume`
 			// joins that server, so the owner gets the same thread in a window.
+			// Its thread name is a title, not its network name (decision 0024),
+			// so the gateway is asked what the owner calls it.
+			if a, err := d.agentView(ctx, q.SessionID); err == nil && a.Profile.Name != "" {
+				name = a.Profile.Name
+			}
+			plan.Name = name
 			bin, err := d.harnessBinary("codex")
 			if err != nil {
 				return no("%v", err)

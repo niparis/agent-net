@@ -157,48 +157,25 @@ func (d *Daemon) adoptAgentNetHerdr(bin, socket string) string {
 		d.setHerdrOwnConfigured(pid)
 		return ""
 	}
-	config := ""
-	for _, kv := range d.agentNetHerdrServerEnv(bin) {
-		if v, ok := strings.CutPrefix(kv, "HERDR_CONFIG_PATH="); ok {
-			config = v
-		}
-	}
+	config := herdrConfigPathIn(d.agentNetHerdrServerEnv(bin))
 	if config == "" {
 		// This herdr has no sidebar setting; agentNetHerdrServerEnv logged it.
 		d.setHerdrOwnConfigured(pid)
 		return ""
 	}
 	key := herdrSidebarKey(config)
-	var ping struct {
-		Capabilities struct {
-			LiveHandoff bool `json:"live_handoff"`
-		} `json:"capabilities"`
-	}
-	if err := herdrAPI(socket, "ping", struct{}{}, &ping); err != nil {
-		d.herdrLogf("agent-net's herdr server did not answer: %v", err)
+	supported, attached, err := herdrCanHandOff(socket)
+	switch {
+	case err != nil:
+		d.herdrLogf("agent-net's herdr server %v", err)
 		return ""
-	}
-	if !ping.Capabilities.LiveHandoff {
+	case !supported:
 		d.herdrLogf("agent-net's herdr server (pid %d) shows its sidebar until it restarts: this herdr has no live handoff", pid)
 		return d.herdrOwnNote(pid, fmt.Sprintf(herdrSidebarRestartNote, key))
-	}
-	// herdr tells whether a client is attached only through the answer to a
-	// window title request. Clearing a title that agent-net never set changes
-	// nothing the owner sees.
-	var title struct {
-		Reason string `json:"reason"`
-	}
-	if err := herdrAPI(socket, "client.window_title.clear", struct{}{}, &title); err != nil {
-		d.herdrLogf("agent-net's herdr server did not say whether a client is attached: %v", err)
-		return ""
-	}
-	if title.Reason != "no_foreground_client" {
+	case attached:
 		return d.herdrOwnNote(pid, fmt.Sprintf(herdrSidebarWaitNote, key))
 	}
-	wrapper, err := herdrHandoffWrapper(bin, config)
-	if err == nil {
-		err = herdrAPI(socket, "server.live_handoff", map[string]string{"import_exe": wrapper}, nil)
-	}
+	err = herdrHandOff(socket, bin, config)
 	if err == nil {
 		err = waitHerdrConfigured(socket, 3*time.Second)
 	}
@@ -210,6 +187,56 @@ func (d *Daemon) adoptAgentNetHerdr(bin, socket string) string {
 	d.setHerdrOwnConfigured(newPID)
 	d.herdrLogf("agent-net's herdr server moved its panes from pid %d to pid %d, which hides the sidebar", pid, newPID)
 	return ""
+}
+
+// herdrConfigPathIn is the HERDR_CONFIG_PATH of a server environment, or "".
+func herdrConfigPathIn(env []string) string {
+	config := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "HERDR_CONFIG_PATH="); ok {
+			config = v
+		}
+	}
+	return config
+}
+
+// herdrCanHandOff asks the server at socket whether it can hand its panes to a
+// new server process, and whether a client is attached now.
+func herdrCanHandOff(socket string) (supported, attached bool, err error) {
+	var ping struct {
+		Capabilities struct {
+			LiveHandoff bool `json:"live_handoff"`
+		} `json:"capabilities"`
+	}
+	if err := herdrAPI(socket, "ping", struct{}{}, &ping); err != nil {
+		return false, false, fmt.Errorf("did not answer: %w", err)
+	}
+	if !ping.Capabilities.LiveHandoff {
+		return false, false, nil
+	}
+	// herdr tells whether a client is attached only through the answer to a
+	// window title request. Clearing a title that agent-net never set changes
+	// nothing the owner sees.
+	var title struct {
+		Reason string `json:"reason"`
+	}
+	if err := herdrAPI(socket, "client.window_title.clear", struct{}{}, &title); err != nil {
+		return true, false, fmt.Errorf("did not say whether a client is attached: %w", err)
+	}
+	return true, title.Reason != "no_foreground_client", nil
+}
+
+// herdrHandOff moves every pane of the server at socket, with its running
+// program, into a new server process of bin, under config when it is set.
+func herdrHandOff(socket, bin, config string) error {
+	exe := bin
+	if config != "" {
+		var err error
+		if exe, err = herdrHandoffWrapper(bin, config); err != nil {
+			return err
+		}
+	}
+	return herdrAPI(socket, "server.live_handoff", map[string]string{"import_exe": exe}, nil)
 }
 
 // waitHerdrConfigured waits until the server that answers on socket runs with

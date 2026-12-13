@@ -201,6 +201,23 @@ func isExecutable(p string) bool {
 	return err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0
 }
 
+// herdrError is an error herdr's CLI reports as JSON. Its message alone is
+// shown: the owner's status line has no room for the envelope.
+type herdrError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *herdrError) Error() string { return e.Message }
+
+// herdrServerIsOlder says the running server refuses this herdr because the
+// server is from an older one, as after an upgrade. A server that is newer is
+// left alone: moving it would put it back a version.
+func herdrServerIsOlder(err error) bool {
+	var e *herdrError
+	return errors.As(err, &e) && e.Code == "protocol_mismatch" && strings.Contains(e.Message, "is newer than server")
+}
+
 // herdrRun runs a herdr command against one server and returns its output.
 // A failure keeps herdr's own message, which is what the owner needs to read in
 // an Enter note, instead of only the exit status.
@@ -219,6 +236,12 @@ func (d *Daemon) herdrRun(bin, socket string, args ...string) ([]byte, error) {
 	if err != nil {
 		d.invalidateBinary("herdr", bin)
 		if text := strings.TrimSpace(stderr.String()); text != "" {
+			var r struct {
+				Error herdrError `json:"error"`
+			}
+			if json.Unmarshal([]byte(text), &r) == nil && r.Error.Message != "" {
+				return out, &r.Error
+			}
 			return out, fmt.Errorf("%w: %s", err, text)
 		}
 	}
