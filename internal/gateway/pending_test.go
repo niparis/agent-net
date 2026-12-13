@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,6 +212,134 @@ func TestPendingWaitSurvivesUnrelatedReplyAndDisconnect(t *testing.T) {
 	for _, agent := range agents {
 		if agent.SessionID == a && (len(agent.Pending) != 1 || !agent.Pending[0].Outgoing) {
 			t.Fatalf("wait lost without an answer or an end: %+v", agent.Pending)
+		}
+	}
+}
+
+func TestApplyPendingCountsOnlyOpenRequestStates(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(t)
+	a, b := twoSessions(t, s)
+	openStates := []string{
+		protocol.StateStored,
+		protocol.StateDispatched,
+		protocol.StateDelivered,
+		protocol.StateFailed,
+		protocol.StateHeld,
+		protocol.StateHeldBySession,
+	}
+	terminalStates := []string{
+		protocol.StateReplied,
+		protocol.StateAcknowledged,
+		protocol.StateExpired,
+		protocol.StateWithdrawn,
+	}
+	want := make(map[string]bool, len(openStates))
+	for _, state := range append(openStates, terminalStates...) {
+		m, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeRequest, Body: "state check"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec("UPDATE messages SET state=? WHERE id=?", state, m.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, open := range openStates {
+			if state == open {
+				want[m.ID] = true
+			}
+		}
+	}
+
+	agents := []protocol.AgentView{{SessionID: b}}
+	if err := s.applyPending(agents); err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]bool, len(agents[0].Pending))
+	for _, pending := range agents[0].Pending {
+		got[pending.MessageID] = true
+	}
+	if len(got) != len(want) {
+		t.Fatalf("pending count = %d, want %d", len(got), len(want))
+	}
+	for id := range want {
+		if !got[id] {
+			t.Errorf("open request %s was omitted", id)
+		}
+	}
+	for id := range got {
+		if !want[id] {
+			t.Errorf("terminal request %s was counted", id)
+		}
+	}
+}
+
+func TestApplyPendingUsesRequestsDueIndex(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(t)
+	planQuery := pendingQuery("")
+	rows, err := s.db.Query("EXPLAIN QUERY PLAN "+planQuery, s.now().Add(-24*time.Hour).UnixNano(), s.now().UnixNano())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var details []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		details = append(details, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(details, "\n")
+	if !strings.Contains(joined, "messages_requests_due") || strings.Contains(joined, "messages_created") {
+		t.Fatalf("pending query plan does not use messages_requests_due:\n%s", joined)
+	}
+}
+
+func BenchmarkApplyPendingManyRecentTerminalRequests(b *testing.B) {
+	s, c := newTestStore(b)
+	n1, _, err := s.CreateNode("bench-one", "linux")
+	if err != nil {
+		b.Fatal(err)
+	}
+	n2, _, err := s.CreateNode("bench-two", "linux")
+	if err != nil {
+		b.Fatal(err)
+	}
+	a, err := s.UpsertSession(n1, protocol.SessionInfo{Harness: "claude", NativeID: "bench-a", Name: "bench-a"})
+	if err != nil {
+		b.Fatal(err)
+	}
+	recipient, err := s.UpsertSession(n2, protocol.SessionInfo{Harness: "pi", NativeID: "bench-b", Name: "bench-b"})
+	if err != nil {
+		b.Fatal(err)
+	}
+	const rows = 500
+	const insert = `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<?)
+INSERT INTO messages(id,conversation_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
+SELECT printf('old-%d',n), printf('old-conv-%d',n), ?, ?, 'request', '', 0, printf('old-%d',n), ?, ?, 'replied' FROM seq`
+	now := c.now()
+	if _, err := s.db.Exec(insert, rows+1, a, recipient, now.Add(-2*time.Hour).UnixNano(), now.Add(time.Hour).UnixNano()); err != nil {
+		b.Fatal(err)
+	}
+	agents := make([]protocol.AgentView, pendingScopeMax+1)
+	agents[0].SessionID = a
+	agents[1].SessionID = recipient
+	for i := 2; i < len(agents); i++ {
+		agents[i].SessionID = fmt.Sprintf("unused-%d", i)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		for j := range agents {
+			agents[j].Pending = nil
+		}
+		if err := s.applyPending(agents); err != nil {
+			b.Fatal(err)
 		}
 	}
 }
