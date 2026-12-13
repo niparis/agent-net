@@ -10,6 +10,7 @@ import (
 	"github.com/niparis/agent-net/internal/diagnostics"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -35,6 +36,8 @@ import (
 
 // version is set at build time: -ldflags "-X main.version=v1.2.3".
 var version = "dev"
+
+var processStarted = time.Now()
 
 const usage = `usage: agent-net <command>
 
@@ -276,18 +279,22 @@ func cmdGateway(ctx context.Context, args []string) error {
 	if profiling := diagnostics.StartPprof(os.Getenv("AGENT_NET_PPROF"), logger); profiling != nil {
 		defer profiling.Close()
 	}
-	gw, err := gateway.New(gateway.Options{DataDir: *data, DistDir: *dist, SANs: extra, Logger: logger, PublicURL: *appsPublicURL, AppsListen: *appsListen,
+	var startup gateway.StartupTimes
+	gw, err := gateway.New(gateway.Options{Startup: &startup, DataDir: *data, DistDir: *dist, SANs: extra, Logger: logger, PublicURL: *appsPublicURL, AppsListen: *appsListen,
 		Version: version, Restart: restartGateway, Retention: keep})
 	if err != nil {
 		return err
 	}
 	defer gw.Close()
+	gatewayReady := time.Now()
 	if err := gw.EnableTypedGraph(); err != nil {
 		return err
 	}
+	graphReady := time.Now()
 	if err := gw.WriteAdminInfo(*listen); err != nil {
 		return err
 	}
+	adminReady := time.Now()
 	go gw.RunExpiry(ctx)
 	go gw.RunTreeCheck(ctx)
 	go gw.RunPrices(ctx, gateway.OpenRouterModelsURL)
@@ -300,8 +307,19 @@ func cmdGateway(ctx context.Context, args []string) error {
 		defer cancel()
 		srv.Shutdown(sctx)
 	}()
+	setupReady := time.Now()
 	fmt.Printf("gateway listening on https://%s\nCA SHA-256: %s\n", *listen, gw.Fingerprint())
-	if err := srv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	addr := srv.Addr
+	if addr == "" {
+		addr = ":https"
+	}
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	ready := time.Now()
+	logger.Printf("event=gateway.started ms=%d init_ms=%d open_ms=%d backup_ms=%d migrate_ms=%d store_ready_ms=%d offline_ms=%d cert_ms=%d gateway_ready_ms=%d public_ms=%d graph_ms=%d admin_ms=%d setup_ms=%d listen_ms=%d start_unix_ms=%d", ready.Sub(processStarted).Milliseconds(), startup.Open.Sub(processStarted).Milliseconds(), startup.Backup.Sub(startup.Open).Milliseconds(), startup.Migrate.Sub(startup.Backup).Milliseconds(), startup.Migrated.Sub(startup.Migrate).Milliseconds(), startup.StoreOpened.Sub(startup.Migrated).Milliseconds(), startup.Cert.Sub(startup.StoreOpened).Milliseconds(), startup.Certified.Sub(startup.Cert).Milliseconds(), startup.Public.Sub(startup.Certified).Milliseconds(), gatewayReady.Sub(startup.Public).Milliseconds(), graphReady.Sub(gatewayReady).Milliseconds(), adminReady.Sub(graphReady).Milliseconds(), setupReady.Sub(adminReady).Milliseconds(), ready.Sub(setupReady).Milliseconds(), processStarted.UnixMilli())
+	if err := srv.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil

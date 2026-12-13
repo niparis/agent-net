@@ -29,7 +29,13 @@ import (
 	"github.com/niparis/agent-net/internal/ratelimit"
 )
 
+// StartupTimes records boundaries using the monotonic clock.
+type StartupTimes struct {
+	Open, Backup, Migrate, Migrated, StoreOpened, Cert, Certified, Public time.Time
+}
+
 type Options struct {
+	Startup *StartupTimes
 	DataDir string
 	// PublicURL is the externally reachable base URL for connected apps.
 	PublicURL string
@@ -322,11 +328,15 @@ func New(opts Options) (*Gateway, error) {
 		seed:          freshDatabaseSeed,
 		upgradeBackup: true,
 		version:       opts.Version,
+		startup:       opts.Startup,
 		now:           now,
 		logf:          func(event string, kv ...any) { logger.Print(formatLine(now(), event, kv...)) },
 	})
 	if err != nil {
 		return nil, err
+	}
+	if opts.Startup != nil {
+		opts.Startup.StoreOpened = time.Now()
 	}
 	if opts.Now != nil {
 		store.now = opts.Now
@@ -337,6 +347,9 @@ func New(opts Options) (*Gateway, error) {
 	if err := store.SetAllOffline(); err != nil {
 		store.Close()
 		return nil, err
+	}
+	if opts.Startup != nil {
+		opts.Startup.Cert = time.Now()
 	}
 	ca, err := loadOrCreateCA(opts.DataDir)
 	if err != nil {
@@ -363,6 +376,9 @@ func New(opts Options) (*Gateway, error) {
 		store.Close()
 		return nil, err
 	}
+	if opts.Startup != nil {
+		opts.Startup.Certified = time.Now()
+	}
 	g := &Gateway{limiter: ratelimit.New(ratelimit.Config{}, opts.Now), opts: opts, store: store, ca: ca, cert: cert, fp: fp, pin: pin, logger: logger, reqs: newRequestStats(time.Now()), clientErrs: newClientErrorStats(),
 		appsDone: make(chan struct{}), adminToken: protocol.NewToken(), conns: map[string]*nodeConn{}, timers: map[string]*offlineTimer{},
 		enrollLimit: newEnrollLimiter(opts.Now),
@@ -379,6 +395,9 @@ func New(opts Options) (*Gateway, error) {
 	store.settingsHook = func() { g.goBackground(g.settingsChanged) }
 	store.charterHook = func() { g.goBackground(g.charterChanged) }
 	store.logf = g.logLine
+	if opts.Startup != nil {
+		opts.Startup.Public = time.Now()
+	}
 	if err := g.restorePublic(); err != nil {
 		g.stopFreezeMonitor()
 		store.Close()

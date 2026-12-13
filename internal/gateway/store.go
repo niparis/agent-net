@@ -493,7 +493,8 @@ func openStore(path string, seed func(path string) error) (*Store, error) {
 // storeOpen chooses the parts of the open that differ between the gateway and
 // the tools that read a store directly.
 type storeOpen struct {
-	seed func(path string) error
+	startup *StartupTimes
+	seed    func(path string) error
 	// upgradeBackup makes an older file get the automatic backup before the
 	// migration. Only the gateway turns it on: a test or repair tool that opens
 	// a file directly has no gateway keys or skill repository to copy.
@@ -510,6 +511,9 @@ type storeOpen struct {
 }
 
 func openStoreWith(path string, o storeOpen) (*Store, error) {
+	if o.startup != nil {
+		o.startup.Open = time.Now()
+	}
 	if o.now == nil {
 		o.now = time.Now
 	}
@@ -548,15 +552,24 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 	if steps == nil {
 		steps = migrations
 	}
+	if o.startup != nil {
+		o.startup.Backup = time.Now()
+	}
 	if o.upgradeBackup {
 		if err := s.backupOldStoreBeforeUpgrade(o.version, baselineSchemaVersion+len(steps)); err != nil {
 			db.Close()
 			return nil, err
 		}
 	}
+	if o.startup != nil {
+		o.startup.Migrate = time.Now()
+	}
 	if err := s.migrate(steps); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if o.startup != nil {
+		o.startup.Migrated = time.Now()
 	}
 	// applyPending asks for replies from a recipient to a sender. Without this
 	// index each request scans every message to that recipient. Created here
