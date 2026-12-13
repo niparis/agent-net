@@ -869,7 +869,12 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	}
 	// A continue starts at the previous worker's head. That head can still
 	// hold unrecorded work, so measure it against the default branch.
-	diffBase := handbackDiffBase(ctx, dir, base, head)
+	diffBase := base
+	// The default branch itself holds the worker's commits. Measuring against
+	// it would hide all of that work and skip the push and delivery record.
+	if branch != cleanupDefaultBranch(ctx, dir, "") {
+		diffBase = handbackDiffBase(ctx, dir, base, head)
+	}
 	if diffBase != "" && head == diffBase && !uncommitted {
 		d.Logf("worker.delivery_record worker=%s session=%s branch=%s skipped: no commits beyond the base %s", w.id, sid, branch, base)
 		return handbackRecord{}

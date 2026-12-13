@@ -100,6 +100,7 @@ func TestHandbackPushDoesNotForceOtherOrDefaultBranches(t *testing.T) {
 	for _, branch := range []string{"release/x", "main"} {
 		t.Run(branch, func(t *testing.T) {
 			var d *Daemon
+			var f *fakeDeliveryGateway
 			var w *worker
 			var repo, wt string
 			if branch == "main" {
@@ -109,13 +110,12 @@ func TestHandbackPushDoesNotForceOtherOrDefaultBranches(t *testing.T) {
 				withOrigin(t, repo)
 				gitIn(t, repo, "push", "-q", "origin", "main")
 				gitIn(t, repo, "fetch", "-q", "origin")
-				var f *fakeDeliveryGateway
 				d, f = handbackRecordDaemon(t)
 				f.answer(protocol.FrameDeliveryNeedsPush, func(json.RawMessage) (any, error) {
 					return protocol.DeliveryNeedsPushResult{NeedsPush: true}, nil
 				})
 			} else {
-				d, _, w, repo, wt = workerPushRig(t, branch)
+				d, f, w, repo, wt = workerPushRig(t, branch)
 			}
 			var tracked string
 			if branch == "main" {
@@ -138,6 +138,11 @@ func TestHandbackPushDoesNotForceOtherOrDefaultBranches(t *testing.T) {
 			}
 
 			notice := handBack(t, d, w, handbackDone)
+			if branch == "main" {
+				if q := submitted(t, f); q.BaseCommit != w.base {
+					t.Errorf("default branch base = %s, want worker start %s", q.BaseCommit, w.base)
+				}
+			}
 			if got := gitRemoteHead(t, repo, branch); got != tracked {
 				t.Errorf("origin branch moved to %s, want unchanged %s", got, tracked)
 			}
