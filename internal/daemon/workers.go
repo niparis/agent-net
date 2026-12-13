@@ -31,10 +31,12 @@ import (
 // of decision 0002.
 type WorkerSettings struct {
 	// Max is the hard cap of workers on this machine, a safety net behind the
-	// load check (decision 0018). Default 12.
+	// CPU and memory checks (decision 0018). Default 12.
 	Max int
-	// CPUTarget is the 5-minute whole-machine CPU busy percent above which no
-	// worker starts. Default 75.
+	// CPUTarget is the whole-machine CPU in use, as a percent, at or above which
+	// no worker starts (decision 0018). The CPU in use is the average of the last
+	// minute, so a machine that goes idle takes a start again within a minute or
+	// so. Default 75.
 	CPUTarget float64
 	// MemReserve is the memory in bytes that stays free. Default: the larger
 	// of 1.5 GB and 10 percent of RAM.

@@ -101,8 +101,8 @@ type WorkerLoad struct {
 	// share and the free CPU share a new worker would leave, 0 to 1. Zero or
 	// less means no room. It is -1 when the daemon cannot say.
 	Headroom float64 `json:"headroom"`
-	// Reason is the sentence that goes with Room, for example "CPU 5-min
-	// average 82% (target 75%)". Empty when Room is ok.
+	// Reason is the sentence that goes with Room, for example "CPU 82% in
+	// use on 8 cores (target 75%)". Empty when Room is ok.
 	Reason string `json:"reason,omitempty"`
 }
 
