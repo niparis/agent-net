@@ -562,12 +562,18 @@ func TestHarnessConformanceAgyPresence(t *testing.T) {
 			if a.has(s.native, s.cmd.Process.Pid) {
 				t.Fatal("refresh did not skip the agy process")
 			}
+			// The agy process still runs, so the session stays online.
+			if got := f.n.d.SessionID("agy", s.native); got != s.id {
+				t.Fatalf("a skipped refresh dropped the conversation from session %s", s.id)
+			}
+			if !confOnline(t, f, s.id) {
+				t.Fatalf("a skipped refresh took session %s offline while its agy process lives", s.id)
+			}
 		})
 		a.refresh()
 		if got := f.n.d.SessionID("agy", s.native); got != s.id {
 			t.Fatalf("after a skipped refresh the conversation is session %s, want %s", got, s.id)
 		}
-		t.Skip("known gap, step 1b-iii: agy goes offline on a skipped refresh, so staying online is not checked")
 	})
 	t.Run("daemon restart", func(t *testing.T) {
 		f := newConfFixture(t, "agy")
