@@ -69,6 +69,25 @@ func ctoHarnessFor(name string) ctoHarness {
 	return openCodeCTOHarness{}
 }
 
+// ctoSystemPromptText is how a harness without a frame labels agent-net's
+// prompt. Claude gets the label in its cross-session frame instead.
+func ctoSystemPromptText(label, text string) string {
+	return "[agent-net: " + label + "]\n\n" + text
+}
+
+// detachCTOHarnessLocked detaches one harness's process. Caller holds cto.mu
+// and runs the returned stop after releasing it.
+func (d *Daemon) detachCTOHarnessLocked(harness, reason string) ctoStop {
+	switch harness {
+	case "claude":
+		return d.detachClaudeCTOLocked(reason)
+	case "codex":
+		return d.detachRoleCodexLocked(d.ctoCodexServer(), reason)
+	default:
+		return d.detachRoleOpenCodeLocked(d.ctoOpenCodeServer(), reason)
+	}
+}
+
 func (d *Daemon) selectedCTOHarness(ctx context.Context) (ctoHarness, error) {
 	settings, err := d.ctoSettings(ctx, protocol.CTOSettingsRequest{})
 	if err != nil {
@@ -87,12 +106,8 @@ func (d *Daemon) selectedCTOHarness(ctx context.Context) (ctoHarness, error) {
 			models, pick, err = d.ctoPickForSettings(ctx, settings)
 			return pick, err
 		},
-		Save: d.snapshotCTOHarness,
-		Handover: func(ctx context.Context, from, to string) error {
-			return d.ctoHandover(ctx, from, to, false, false)
-		},
-		Switch: d.ctoSwitchConversation,
-		Clear:  d.clearCTOConversation,
+		Save:  d.snapshotCTOHarness,
+		Clear: d.clearCTOConversation,
 	})
 	if err != nil {
 		return nil, err
@@ -142,12 +157,9 @@ func (d *Daemon) prepareCTOHarness(settings protocol.CTOSettings) (ctoHarness, e
 	}
 	h := ctoHarnessFor(settings.Harness)
 	d.cto.mu.Lock()
-	// A harness that is still writing its handover note stays up until the note
-	// is written (ctoHandover). One the CTO moves back to is stopped now, as a
-	// switch away used to stop it.
-	stop := d.endHandoverLocked(h.name())
+	var stop ctoStop
 	for _, other := range protocol.CTOHarnesses {
-		if other != h.name() && !d.ctoHandoverPendingLocked(other) {
+		if other != h.name() {
 			stop.add(d.detachCTOHarnessLocked(other, "harness_switch"))
 		}
 	}
@@ -213,11 +225,6 @@ func (d *Daemon) ctoSendTriggered(ctx context.Context, text, sender, trigger str
 	if !d.ctoRunning() {
 		d.Logf("cto.wake trigger=%s harness=%s", trigger, h.name())
 	}
-	if trigger == "owner" {
-		if err := d.recordCTOOwnerMessage(text); err != nil {
-			return nil, err
-		}
-	}
 	var out any
 	if label := ctoSenderLabel(trigger); label == "" {
 		out, err = h.send(ctx, d, text)
@@ -238,7 +245,7 @@ func (d *Daemon) ctoNew(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The conversation that ends stays in the timeline, as a switch keeps it.
+	// The conversation that ends stays in the timeline.
 	if err := d.snapshotCTOHarness(ctx, h.name()); err != nil {
 		return nil, fmt.Errorf("save the CTO timeline before a new conversation: %w", err)
 	}
@@ -274,16 +281,15 @@ func (d *Daemon) ctoEventsWithHistory(ctx context.Context, index int) (protocol.
 		if err != nil {
 			return out, err
 		}
-		out.Messages = dropHandoverExchange(out.Messages)
-		return d.mergeCTOHistory(out, "claude", index)
+		return d.mergeLiveCTOHistory(out, "claude", index)
 	}
 	if err := d.ctoDispatchMu.lock(ctx); err != nil {
 		return protocol.CTOEvents{}, err
 	}
 	defer d.ctoDispatchMu.unlock()
 	// The owner stop takes the same gate, so one check of the stored fact here
-	// cannot race with it: a CTO stopped before the check is read from the save,
-	// and one stopped after the read cannot be started by the read.
+	// cannot race with it: a CTO stopped before the check is read from what was
+	// saved, and one stopped after the read cannot be started by the read.
 	stopped, err := d.ctoStoppedByOwner()
 	if err != nil {
 		return protocol.CTOEvents{}, err
@@ -293,9 +299,8 @@ func (d *Daemon) ctoEventsWithHistory(ctx context.Context, index int) (protocol.
 		if err != nil {
 			return out, err
 		}
-		// The stopped harness's conversation is in cto_history too, so no
-		// harness is excluded from the merge here.
-		return d.mergeCTOHistory(out, "", index)
+		// Nothing is read live, so every saved conversation is shown.
+		return d.mergeCTOHistory(out, settings.Harness, "", index)
 	}
 	h, err := d.prepareStoredCTOHarness(ctx)
 	if err != nil {
@@ -305,8 +310,17 @@ func (d *Daemon) ctoEventsWithHistory(ctx context.Context, index int) (protocol.
 	if err != nil {
 		return out, err
 	}
-	out.Messages = dropHandoverExchange(out.Messages)
-	return d.mergeCTOHistory(out, h.name(), index)
+	return d.mergeLiveCTOHistory(out, h.name(), index)
+}
+
+// mergeLiveCTOHistory adds a harness's earlier conversations to the one just
+// read from it.
+func (d *Daemon) mergeLiveCTOHistory(out protocol.CTOEvents, harness string, index int) (protocol.CTOEvents, error) {
+	live, err := d.ctoConversation(harness)
+	if err != nil {
+		return out, err
+	}
+	return d.mergeCTOHistory(out, harness, live, index)
 }
 
 // ctoViewName is the CTO's name in its view: the herdr tab and the note.

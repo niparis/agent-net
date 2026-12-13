@@ -46,7 +46,7 @@ func TestCTOHistorySaveReplacesOnlyItsConversation(t *testing.T) {
 	saveCTOConversationText(t, d, "codex", "thread-old", "words of the old thread")
 	saveCTOConversationText(t, d, "codex", "thread-new", "first save of the new thread")
 	saveCTOConversationText(t, d, "codex", "thread-new", "second save of the new thread")
-	out, err := d.mergeCTOHistory(protocol.CTOEvents{}, "", 0)
+	out, err := d.mergeCTOHistory(protocol.CTOEvents{}, "codex", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,13 +60,14 @@ func TestCTOHistorySaveReplacesOnlyItsConversation(t *testing.T) {
 
 // The timeline of the active harness shows the saved rows of its earlier
 // conversations, and leaves out the saved copy of the conversation it reads
-// live, so no message shows twice.
+// live, so no message shows twice. Another harness's history is left out.
 func TestCTOHistoryMergeShowsEarlierConversationsOfTheActiveHarness(t *testing.T) {
 	d := ctoHistoryDaemon(t)
 	saveCTOConversationText(t, d, "codex", "thread-old", "words of the old thread")
 	saveCTOConversationText(t, d, "codex", "thread-new", "words of the live thread")
+	saveCTOConversationText(t, d, "claude", "claude-session", "words of another harness")
 	live := protocol.CTOEvents{Messages: []json.RawMessage{ctoTextMessage("words of the live thread")}, Actions: []protocol.CTOAction{}}
-	out, err := d.mergeCTOHistory(live, "codex", 0)
+	out, err := d.mergeCTOHistory(live, "codex", "thread-new", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,20 +77,9 @@ func TestCTOHistoryMergeShowsEarlierConversationsOfTheActiveHarness(t *testing.T
 			t.Errorf("%q is in the timeline %d times, want once: %s", text, got, raw)
 		}
 	}
-}
-
-// ctoTimelineShows waits until the CTO timeline holds every text.
-func ctoTimelineShows(t *testing.T, cli *localClient, texts ...string) {
-	t.Helper()
-	eventually(t, fmt.Sprintf("the CTO timeline shows %q", texts), func() bool {
-		raw := string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0}))
-		for _, text := range texts {
-			if !strings.Contains(raw, text) {
-				return false
-			}
-		}
-		return true
-	})
+	if strings.Contains(string(raw), "words of another harness") {
+		t.Errorf("another harness's history is in the timeline: %s", raw)
+	}
 }
 
 // stopCodexCTOQuietly ends the Codex app server the way an idle stop or a
@@ -111,31 +101,6 @@ func TestCTONewKeepsTheEarlierConversationInTheTimeline(t *testing.T) {
 		t.Fatalf("cto_new kept thread %s", first)
 	}
 	ctoTimelineShows(t, cli, "before the new conversation", "after the new conversation")
-}
-
-// A switch back to a harness after a day drops its old conversation and starts
-// a new one. The old one stays in the timeline, also after the next switch
-// saves the new one.
-func TestCTOConversationDroppedAfterADayStaysInTheTimeline(t *testing.T) {
-	n, _ := startCodexCTONode(t)
-	cli := cliClient(t, n)
-	setCTOHarness(t, cli, "codex", "gpt-fake")
-	first := ctoSendID(t, cli, "said a day ago")
-	ctoTimelineShows(t, cli, "said a day ago")
-	setCTOHarness(t, cli, "opencode", "fake/m1")
-	waitHandoverSettled(t, n.d)
-	old := n.d.ctoNowTime().Add(-ctoConversationFresh - 1e9).UnixNano()
-	if _, err := n.d.st.db.Exec(`UPDATE session_conversations SET updated_at=? WHERE harness='codex'`, old); err != nil {
-		t.Fatal(err)
-	}
-	setCTOHarness(t, cli, "codex", "gpt-fake")
-	if second := ctoSendID(t, cli, "said today"); second == first {
-		t.Fatalf("the switch after a day resumed thread %s", first)
-	}
-	ctoTimelineShows(t, cli, "said a day ago", "said today")
-	setCTOHarness(t, cli, "opencode", "fake/m1")
-	waitHandoverSettled(t, n.d)
-	ctoTimelineShows(t, cli, "said a day ago", "said today")
 }
 
 // codexFallbackNode is a Codex CTO node whose role gate answers pick once
@@ -171,30 +136,27 @@ func TestCTOFallbackToANewConversationKeepsTheOldOne(t *testing.T) {
 	ctoTimelineShows(t, cli, "before the fallback", "after the fallback")
 }
 
-// A fallback to another harness that starts a new conversation does not resume
-// the conversation that harness had: the new one starts fresh.
-func TestCTOFallbackToAnotherHarnessWithANewConversationStartsFresh(t *testing.T) {
-	n, cli, fallback := codexFallbackNode(t, protocol.RolePickResult{Harness: "opencode", Provider: protocol.ProfileProvider("opencode", "fake/m1"), Model: "fake/m1", NewConversation: true})
-	if err := n.d.setCTOConversation("opencode", "old-opencode"); err != nil {
+// A conversation made before the CTO had a network ID moves to that ID when it
+// is registered. One already under the new ID is not overwritten.
+func TestCTORegistrationMovesTheEarlierConversations(t *testing.T) {
+	d := ctoHistoryDaemon(t)
+	for harness, native := range map[string]string{"claude": "before-registration", "opencode": "older-opencode"} {
+		if err := d.setCTOConversation(harness, native); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.st.db.Exec(`INSERT INTO session_conversations(session_id,harness,native_id) VALUES('s_cto_net','opencode','newer-opencode')`); err != nil {
 		t.Fatal(err)
 	}
-	ctoSendID(t, cli, "codex before the fallback")
-	stopCodexCTOQuietly(n)
-	fallback.Store(true)
-	ctoSendID(t, cli, "opencode after the fallback")
-	if got, _ := n.d.ctoConversation("opencode"); got == "old-opencode" {
-		t.Fatalf("the fallback resumed the opencode conversation %s", got)
+	if err := d.rekeyCTOConversations("s_cto_net"); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// A fallback to another harness saves the conversation it leaves, as an owner
-// switch does.
-func TestCTOFallbackToAnotherHarnessKeepsTheOldConversation(t *testing.T) {
-	n, cli, fallback := codexFallbackNode(t, protocol.RolePickResult{Harness: "opencode", Provider: protocol.ProfileProvider("opencode", "fake/m1"), Model: "fake/m1"})
-	ctoSendID(t, cli, "codex before the fallback")
-	ctoTimelineShows(t, cli, "codex before the fallback")
-	stopCodexCTOQuietly(n)
-	fallback.Store(true)
-	ctoSendID(t, cli, "opencode after the fallback")
-	ctoTimelineShows(t, cli, "codex before the fallback", "opencode after the fallback")
+	if _, err := d.st.db.Exec(`INSERT INTO cto_network(id,session_id) VALUES(1,'s_cto_net')`); err != nil {
+		t.Fatal(err)
+	}
+	for harness, want := range map[string]string{"claude": "before-registration", "opencode": "newer-opencode"} {
+		if got, err := d.ctoConversation(harness); err != nil || got != want {
+			t.Errorf("%s conversation = %q %v, want %q", harness, got, err, want)
+		}
+	}
 }

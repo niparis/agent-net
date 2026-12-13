@@ -32,7 +32,6 @@ func startCodexCTONode(t *testing.T, extra ...func(*Config)) (*node, *logBuf) {
 		c.HarnessPaths = map[string]string{"codex": os.Args[0], "opencode": os.Args[0]}
 		c.testNoDeliveryConfirm = false
 		c.deliveryConfirmWait = scaled(300 * time.Millisecond)
-		c.testHandoverWait = time.Millisecond
 		// The model catalog answer the fake app server cannot give on stdio.
 		c.ListModels = func(_ context.Context, name string) ([]string, error) {
 			switch name {
@@ -199,9 +198,8 @@ func TestCTOCodexEnterPlan(t *testing.T) {
 	}
 }
 
-// A switch to Codex and back keeps the phase 1 behaviour: a handover note
-// each way, one conversation per harness that resumes within a day, and the
-// start block again after a Codex compaction.
+// A switch to Codex starts a fresh thread with the start block, a switch back
+// to OpenCode starts a fresh conversation, and the Codex app server stops.
 func TestCTOCodexSwitchEachWay(t *testing.T) {
 	withFakeOpenCodeRouteSets(t, func(t *testing.T) {
 		n, _ := startCodexCTONode(t)
@@ -210,46 +208,27 @@ func TestCTOCodexSwitchEachWay(t *testing.T) {
 		openID := ctoSendID(t, cli, "open one")
 
 		setCTOHarness(t, cli, "codex", "gpt-fake")
-		waitHandoverSettled(t, n.d)
-		first := n.d.latestHandoverNote()
-		if first == "" {
-			t.Fatal("no handover note for the switch to codex")
+		thread := ctoSendID(t, cli, "codex one")
+		if thread == "" || thread == openID {
+			t.Fatalf("a switch to Codex starts a fresh thread, got %q, want not %q", thread, openID)
 		}
-		thread := ctoSendID(t, cli, "codex one FAKE:compact")
 		dir := codexCTODir(n)
 		readCodex(t, dir, func(r fakeCodexRecord) bool { return len(r.Turns) == 1 })
-		if !strings.Contains(readCodex(t, dir, func(fakeCodexRecord) bool { return true }).Thread["developerInstructions"].(string), first) {
-			t.Fatal("the new Codex thread is not pointed at the handover note")
-		}
-		eventually(t, "the compaction is seen", func() bool {
-			n.d.startDueMu.Lock()
-			defer n.d.startDueMu.Unlock()
-			return n.d.startDue[n.d.ctoSessionID()]
-		})
-		ctoSendID(t, cli, "codex two")
-		rec := readCodex(t, dir, func(r fakeCodexRecord) bool { return len(r.Turns) == 2 })
-		if !strings.Contains(rec.Turns[1], ctoCharterHead) || !strings.HasSuffix(rec.Turns[1], "codex two") {
-			t.Fatalf("the turn after the compaction lacks the start block: %q", rec.Turns[1])
+		instructions := readCodex(t, dir, func(fakeCodexRecord) bool { return true }).Thread["developerInstructions"].(string)
+		if !strings.Contains(instructions, ctoCharterHead) {
+			t.Fatalf("the new Codex thread lacks its charter: %q", instructions)
 		}
 
 		setCTOHarness(t, cli, "opencode", "fake/m1")
-		waitHandoverSettled(t, n.d)
-		if second := n.d.latestHandoverNote(); second == "" || second == first {
-			t.Fatalf("no new handover note for the switch back: %q", second)
+		if again := ctoSendID(t, cli, "open two"); again == openID || again == "" {
+			t.Fatalf("a switch back to OpenCode starts it fresh, got %q, want not %q", again, openID)
 		}
-		if n.d.isCTOPeer(rec.ChildPid) {
+		if rec := readCodex(t, dir, func(r fakeCodexRecord) bool { return r.ChildPid != 0 }); n.d.isCTOPeer(rec.ChildPid) {
 			t.Fatal("the Codex app server keeps CTO access after the switch")
 		}
-		if again := ctoSendID(t, cli, "open two"); again != openID {
-			t.Fatalf("OpenCode conversation not resumed: %s, want %s", again, openID)
-		}
 		setCTOHarness(t, cli, "codex", "gpt-fake")
-		if again := ctoSendID(t, cli, "codex three"); again != thread {
-			t.Fatalf("Codex thread not resumed: %s, want %s", again, thread)
-		}
-		if rec := readCodex(t, dir, func(r fakeCodexRecord) bool { return r.Resumed > 0 }); rec.ResumeParams["threadId"] != thread ||
-			rec.ResumeParams["approvalPolicy"] != "never" || rec.ResumeParams["sandbox"] != "danger-full-access" {
-			t.Fatalf("resume %v", rec.ResumeParams)
+		if again := ctoSendID(t, cli, "codex three"); again == thread || again == "" {
+			t.Fatalf("a switch back to Codex starts it fresh, got %q, want not %q", again, thread)
 		}
 	})
 }
@@ -319,7 +298,6 @@ func TestCTOCodexReportsItsModelWhenNoCatalogAnswer(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) {
 		c.HarnessPaths = map[string]string{"codex": os.Args[0], "opencode": os.Args[0]}
-		c.testHandoverWait = time.Millisecond
 		c.ListModels = func(_ context.Context, name string) ([]string, error) {
 			if name == "codex" {
 				return nil, errors.New("no model catalog")
@@ -353,254 +331,6 @@ func TestCTOCodexReportsItsModelWhenNoCatalogAnswer(t *testing.T) {
 	}
 	if events.Model != "fake-model" {
 		t.Fatalf("timeline model = %q, want fake-model", events.Model)
-	}
-}
-
-// The Codex CTO answers a switch handover like the other harnesses. Its words
-// land in the handover note under "Model output", and the request is marked as
-// agent-net's own prompt, not as the owner speaking.
-func TestCTOCodexModelLayerHandover(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, func(t *testing.T) {
-		n, _ := startCodexCTONode(t)
-		n.d.cfg.testHandoverWait = 10 * time.Second
-		cli := cliClient(t, n)
-		setCTOHarness(t, cli, "opencode", "fake/m1")
-		ctoSendID(t, cli, "open one")
-		setCTOHarness(t, cli, "codex", "gpt-fake")
-		waitHandoverSettled(t, n.d)
-		ctoSendID(t, cli, "codex one")
-		switchCTOHarness(t, cli, "claude")
-		waitHandoverSettled(t, n.d)
-		body := handoverNotes(t, n.d)[n.d.latestHandoverNote()]
-		if !strings.Contains(body, "## Model output (not the owner's words)") {
-			t.Fatalf("the Codex layer is missing:\n%s", body)
-		}
-		rec := readCodex(t, codexCTODir(n), func(r fakeCodexRecord) bool {
-			return slices.ContainsFunc(r.Turns, func(t string) bool { return strings.Contains(t, ctoHandoverPrompt) })
-		})
-		var asked string
-		for _, turn := range rec.Turns {
-			if strings.Contains(turn, ctoHandoverPrompt) {
-				asked = turn
-			}
-		}
-		if !strings.Contains(asked, "agent-net: harness switch handover") {
-			t.Fatalf("the request is not labelled as agent-net's prompt: %q", asked)
-		}
-		if strings.Contains(asked, "This is the owner speaking") {
-			t.Fatalf("the request claims to be the owner: %q", asked)
-		}
-	})
-}
-
-// codexCTOWithOneMessage runs a Codex CTO that answered one message and then
-// went idle: its app server stopped, so its stored thread is no longer loaded.
-func codexCTOWithOneMessage(t *testing.T, n *node, cli *localClient) {
-	t.Helper()
-	setCTOHarness(t, cli, "opencode", "fake/m1")
-	ctoSendID(t, cli, "open one")
-	setCTOHarness(t, cli, "codex", "gpt-fake")
-	waitHandoverSettled(t, n.d)
-	ctoSendID(t, cli, "codex one")
-	// The fake writes the answer when its turn ends. The server stops only after
-	// that, so the thread has a turn on disk when it is read again.
-	eventually(t, "codex turn recorded", func() bool {
-		raw, err := os.ReadFile(fakeCodexThreadsFile(codexCTODir(n)))
-		return err == nil && strings.Contains(string(raw), "codex one")
-	})
-	n.d.stopRoleCodex(n.d.ctoCodexServer(), "idle")
-}
-
-// The real case: a Codex CTO that did work and then idled still writes its model
-// layer when the owner switches away, because its stored thread has turns and
-// was used within the last day (decision 0171).
-func TestCTOCodexIdleWithHistoryAnswersTheHandover(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, func(t *testing.T) {
-		n, _ := startCodexCTONode(t)
-		n.d.cfg.testHandoverWait = 10 * time.Second
-		cli := cliClient(t, n)
-		codexCTOWithOneMessage(t, n, cli)
-		switchCTOHarness(t, cli, "claude")
-		waitHandoverSettled(t, n.d)
-		body := handoverNotes(t, n.d)[n.d.latestHandoverNote()]
-		if !strings.Contains(body, "## Model output (not the owner's words)") {
-			t.Fatalf("an idle Codex CTO with history wrote no model layer:\n%s", body)
-		}
-	})
-}
-
-// A Codex thread with no turns has nothing to hand over, so its note keeps the
-// mechanical layer alone.
-func TestCTOCodexThreadWithoutTurnsHasNoModelLayer(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, func(t *testing.T) {
-		n, _ := startCodexCTONode(t)
-		n.d.cfg.testHandoverWait = 10 * time.Second
-		cli := cliClient(t, n)
-		setCTOHarness(t, cli, "opencode", "fake/m1")
-		ctoSendID(t, cli, "open one")
-		setCTOHarness(t, cli, "codex", "gpt-fake")
-		waitHandoverSettled(t, n.d)
-		// Loading the thread stores it with no message in it, as Enter does.
-		if _, _, _, err := n.d.codexCTOConn(context.Background(), "", true); err != nil {
-			t.Fatal(err)
-		}
-		n.d.stopRoleCodex(n.d.ctoCodexServer(), "idle")
-		switchCTOHarness(t, cli, "claude")
-		waitHandoverSettled(t, n.d)
-		body := handoverNotes(t, n.d)[n.d.latestHandoverNote()]
-		if strings.Contains(body, "## Model output") {
-			t.Fatalf("a Codex thread with no turns wrote a model layer:\n%s", body)
-		}
-	})
-}
-
-// A Codex conversation used more than a day ago is not asked for a model layer,
-// even with turns in it.
-func TestCTOCodexConversationOlderThanADayHasNoModelLayer(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, func(t *testing.T) {
-		n, _ := startCodexCTONode(t)
-		n.d.cfg.testHandoverWait = 10 * time.Second
-		cli := cliClient(t, n)
-		codexCTOWithOneMessage(t, n, cli)
-		old := n.d.ctoNowTime().Add(-ctoConversationFresh - time.Hour).UnixNano()
-		if _, err := n.d.st.db.Exec(`UPDATE session_conversations SET updated_at=? WHERE harness='codex'`, old); err != nil {
-			t.Fatal(err)
-		}
-		switchCTOHarness(t, cli, "claude")
-		waitHandoverSettled(t, n.d)
-		body := handoverNotes(t, n.d)[n.d.latestHandoverNote()]
-		if strings.Contains(body, "## Model output") {
-			t.Fatalf("a Codex conversation older than a day wrote a model layer:\n%s", body)
-		}
-	})
-}
-
-// Looking at the timeline of a Codex CTO the owner stopped returns the
-// conversation as it was at the stop and a line that says the CTO is stopped.
-// It starts no app server. A read while the CTO runs is the live thread, as
-// before.
-func TestStoppedCodexCTOHistoryReadStartsNothing(t *testing.T) {
-	n, _ := startCodexCTONode(t)
-	cli := cliClient(t, n)
-	setCTOHarness(t, cli, "codex", "gpt-fake")
-	ctoSendID(t, cli, "hello codex")
-	eventually(t, "the live timeline shows the turn", func() bool {
-		return strings.Contains(string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0})), "hello codex")
-	})
-	if err := n.d.recordCTOAction("stored action before stop"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := n.d.stopCTOSession(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	n.d.cto.mu.Lock()
-	running := n.d.codexCTO.runningLocked()
-	n.d.cto.mu.Unlock()
-	if running {
-		t.Fatal("the CTO still runs after the owner stop")
-	}
-	raw := string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0}))
-	n.d.cto.mu.Lock()
-	cmd := n.d.codexCTO.cmd
-	n.d.cto.mu.Unlock()
-	if cmd != nil {
-		t.Fatal("reading the timeline started the stopped Codex CTO")
-	}
-	if !strings.Contains(raw, "hello codex") {
-		t.Fatalf("the message from before the stop is missing: %s", raw)
-	}
-	if !strings.Contains(raw, "stored action before stop") {
-		t.Fatalf("the stored action is missing: %s", raw)
-	}
-	if !strings.Contains(raw, "The CTO is stopped") {
-		t.Fatalf("the timeline does not say the CTO is stopped: %s", raw)
-	}
-}
-
-// stopCTOWithin runs the owner stop and fails when it does not return within
-// five seconds, then waits until the process with pid is gone.
-func stopCTOWithin(t *testing.T, d *Daemon, pid int) {
-	t.Helper()
-	done := make(chan error, 1)
-	go func() {
-		_, err := d.stopCTOSession(context.Background())
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the owner stop hung on a harness that does not answer")
-	}
-	eventually(t, "the CTO process is gone", func() bool {
-		return syscall.Kill(pid, 0) != nil
-	})
-}
-
-// A Codex CTO that never answers the read of its thread cannot hang the owner
-// stop: the save gives up, the process is stopped, and the conversation saved
-// at the earlier stop is still shown.
-func TestCodexCTOStopDoesNotWaitForAHungSave(t *testing.T) {
-	hang := filepath.Join(t.TempDir(), "hang")
-	t.Setenv(envFakeHangReads, hang)
-	n, _ := startCodexCTONode(t)
-	cli := cliClient(t, n)
-	setCTOHarness(t, cli, "codex", "gpt-fake")
-	ctoSendID(t, cli, "hello codex")
-	eventually(t, "the live timeline shows the turn", func() bool {
-		return strings.Contains(string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0})), "hello codex")
-	})
-	if _, err := n.d.stopCTOSession(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	ctoSendID(t, cli, "second codex")
-	eventually(t, "the live timeline shows the second turn", func() bool {
-		return strings.Contains(string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0})), "second codex")
-	})
-	n.d.cto.mu.Lock()
-	pid := n.d.codexCTO.cmd.Process.Pid
-	n.d.cto.mu.Unlock()
-	if err := os.WriteFile(hang, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	stopCTOWithin(t, n.d, pid)
-	n.d.cto.mu.Lock()
-	cmd := n.d.codexCTO.cmd
-	n.d.cto.mu.Unlock()
-	if cmd != nil {
-		t.Fatal("the Codex CTO still runs after the owner stop")
-	}
-	raw := string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0}))
-	if !strings.Contains(raw, "hello codex") || !strings.Contains(raw, "The CTO is stopped") {
-		t.Fatalf("the conversation saved at the earlier stop is not shown: %s", raw)
-	}
-	if strings.Contains(raw, "second codex") {
-		t.Fatalf("the unfinished save replaced the earlier one: %s", raw)
-	}
-}
-
-// Stopping the CTO again while it is down keeps the conversation saved at the
-// first stop, because there is no live process to save and nothing replaces it.
-func TestStoppedCodexCTOHistoryReadKeepsTheEarlierSave(t *testing.T) {
-	n, _ := startCodexCTONode(t)
-	cli := cliClient(t, n)
-	setCTOHarness(t, cli, "codex", "gpt-fake")
-	ctoSendID(t, cli, "hello codex")
-	eventually(t, "the live timeline shows the turn", func() bool {
-		return strings.Contains(string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0})), "hello codex")
-	})
-	ctx := context.Background()
-	if _, err := n.d.stopCTOSession(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := n.d.stopCTOSession(ctx); err != nil {
-		t.Fatal(err)
-	}
-	raw := string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0}))
-	if !strings.Contains(raw, "hello codex") {
-		t.Fatalf("the second stop lost the saved conversation: %s", raw)
 	}
 }
 
@@ -647,4 +377,133 @@ func TestCTOCodexSessionEnterKeepsTokenLocal(t *testing.T) {
 	if !handled || err != nil || len(remote.Argv) != 0 || len(remote.Env) != 0 || !strings.Contains(remote.Note, "only be entered on its own machine") {
 		t.Fatalf("remote plan %v %+v %v", handled, remote, err)
 	}
+}
+
+// Looking at the timeline of a Codex CTO the owner stopped returns the
+// conversation as it was at the stop and a line that says the CTO is stopped.
+// It starts no app server. A read while the CTO runs is the live thread, as
+// before.
+func TestStoppedCodexCTOHistoryReadStartsNothing(t *testing.T) {
+	n, _ := startCodexCTONode(t)
+	cli := cliClient(t, n)
+	setCTOHarness(t, cli, "codex", "gpt-fake")
+	ctoSendID(t, cli, "hello codex")
+	eventually(t, "the live timeline shows the turn", func() bool {
+		return strings.Contains(string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0})), "hello codex")
+	})
+	if err := n.d.recordCTOAction("stored action before stop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.d.stopCTOSession(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	n.d.cto.mu.Lock()
+	running := n.d.codexCTO.runningLocked()
+	n.d.cto.mu.Unlock()
+	if running {
+		t.Fatal("the CTO still runs after the owner stop")
+	}
+	raw := string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0}))
+	n.d.cto.mu.Lock()
+	cmd := n.d.codexCTO.cmd
+	n.d.cto.mu.Unlock()
+	if cmd != nil {
+		t.Fatal("reading the timeline started the stopped Codex CTO")
+	}
+	if !strings.Contains(raw, "hello codex") {
+		t.Fatalf("the message from before the stop is missing: %s", raw)
+	}
+	if !strings.Contains(raw, "stored action before stop") {
+		t.Fatalf("the stored action is missing: %s", raw)
+	}
+	if !strings.Contains(raw, "The CTO is stopped") {
+		t.Fatalf("the timeline does not say the CTO is stopped: %s", raw)
+	}
+}
+
+// Stopping the CTO again while it is down keeps the conversation saved at the
+// first stop, because there is no live process to save and nothing replaces it.
+func TestStoppedCodexCTOHistoryReadKeepsTheEarlierSave(t *testing.T) {
+	n, _ := startCodexCTONode(t)
+	cli := cliClient(t, n)
+	setCTOHarness(t, cli, "codex", "gpt-fake")
+	ctoSendID(t, cli, "hello codex")
+	eventually(t, "the live timeline shows the turn", func() bool {
+		return strings.Contains(string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0})), "hello codex")
+	})
+	ctx := context.Background()
+	if _, err := n.d.stopCTOSession(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.d.stopCTOSession(ctx); err != nil {
+		t.Fatal(err)
+	}
+	raw := string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0}))
+	if !strings.Contains(raw, "hello codex") {
+		t.Fatalf("the second stop lost the saved conversation: %s", raw)
+	}
+}
+
+// A Codex CTO that never answers the read of its thread cannot hang the owner
+// stop: the save gives up, the process is stopped, and the conversation saved
+// at the earlier stop is still shown.
+func TestCodexCTOStopDoesNotWaitForAHungSave(t *testing.T) {
+	hang := filepath.Join(t.TempDir(), "hang")
+	t.Setenv(envFakeHangReads, hang)
+	n, _ := startCodexCTONode(t)
+	cli := cliClient(t, n)
+	setCTOHarness(t, cli, "codex", "gpt-fake")
+	ctoSendID(t, cli, "hello codex")
+	eventually(t, "the live timeline shows the turn", func() bool {
+		return strings.Contains(string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0})), "hello codex")
+	})
+	if _, err := n.d.stopCTOSession(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctoSendID(t, cli, "second codex")
+	eventually(t, "the live timeline shows the second turn", func() bool {
+		return strings.Contains(string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0})), "second codex")
+	})
+	n.d.cto.mu.Lock()
+	pid := n.d.codexCTO.cmd.Process.Pid
+	n.d.cto.mu.Unlock()
+	if err := os.WriteFile(hang, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stopCTOWithin(t, n.d, pid)
+	n.d.cto.mu.Lock()
+	cmd := n.d.codexCTO.cmd
+	n.d.cto.mu.Unlock()
+	if cmd != nil {
+		t.Fatal("the Codex CTO still runs after the owner stop")
+	}
+	raw := string(cli.mustCall(protocol.OpCTOEvents, map[string]int{"index": 0}))
+	if !strings.Contains(raw, "hello codex") || !strings.Contains(raw, "The CTO is stopped") {
+		t.Fatalf("the conversation saved at the earlier stop is not shown: %s", raw)
+	}
+	if strings.Contains(raw, "second codex") {
+		t.Fatalf("the unfinished save replaced the earlier one: %s", raw)
+	}
+}
+
+// stopCTOWithin runs the owner stop and fails when it does not return within
+// five seconds, then waits until the process with pid is gone.
+func stopCTOWithin(t *testing.T, d *Daemon, pid int) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.stopCTOSession(context.Background())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the owner stop hung on a harness that does not answer")
+	}
+	eventually(t, "the CTO process is gone", func() bool {
+		return syscall.Kill(pid, 0) != nil
+	})
 }

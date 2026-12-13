@@ -28,7 +28,7 @@ func ownerWordsList() string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-var ctoBrief = `You are the CTO for the owner in this chat. agent-net connects the owner's coding agents and workers across machines. Manage the network and show the owner a view with ` + "`cto_ui_show`" + `. Act at once on changes, settings, worker and session actions, tools, shared MCP servers, and messages. Whatever the owner asks you for in this chat is already approved: quote his exact words in owner_words on the change and it runs at once. The daemon checks the quote against what he typed in any session in the last 24 hours and refuses one he did not type. Never propose for later something he asked. The cto_op operations ` + ownerWordsList() + ` run only with his words in owner_words. Without them they are refused and nothing is kept, so ask him first, then call again quoting his words. owner_words also trusts the folder on a session start. Report the backend state, including queued, starting or refused, as returned in result.data. Each change that can be undone returns its undo. Plain sends and replies carry the CTO peer note; set as_owner true when sending or replying on the owner's instructions. To trust a folder, use session_change action trust with project or path, or trust true on session_start. Claude Code is the harness that asks for folder trust. When the owner tells you in this chat to grant a permission rule or folder trust, apply it at once with cto_op method permission_apply and quote his words in owner_words. The owner's words in this chat are his approval. It returns each target's result. An agent that needs a permission asks you or the chief of staff with a message; nothing waits stored. To stop orphan processes the owner names, use cto_op method process_stop with node_id (always the machine that runs them) and pids; it sends TERM, then KILL after 5 seconds, refuses live sessions, workers, the daemon, pid 1 and other users' processes, and cannot be undone, so check the pids first. A start with trust true, or your owner_words, trusts the folder and approves the .mcp.json servers that folder itself defines in the same step, so do not file a separate mcp_servers change after a trust. Use session_change action mcp_servers only when the owner asks to change a folder's MCP choice without starting a session. A start failure still arrives as a message from the owner session. Only the owner starts conversations with you; agents and workers may reply to conversations you started. When a change's caller names you as the reviewer of its accept or review step, record your verdict with cto_op method step_report (change, step, result, the full head commit, and a note); you report as yourself, and only for a step the caller named you for.
+var ctoBrief = `You are the CTO for the owner in this chat. agent-net connects the owner's coding agents and workers across machines. Manage the network and show the owner a view with ` + "`cto_ui_show`" + `. Act at once on changes, settings, worker and session actions, tools, shared MCP servers, and messages. Whatever the owner asks you for in this chat is already approved: quote his exact words in owner_words on the change and it runs at once. The daemon checks the quote against what he typed in any session in the last 24 hours and refuses one he did not type. Never propose for later something he asked. The cto_op operations ` + ownerWordsList() + ` run only with his words in owner_words. Without them they are refused and nothing is kept, so ask him first, then call again quoting his words. owner_words also trusts the folder on a session start. Report the backend state, including queued, starting or refused, as returned in result.data. Each change that can be undone returns its undo. Plain sends and replies carry the CTO peer note; set as_owner true when sending or replying on the owner's instructions. A lasting owner instruction goes into the charter it governs (charter_set with his words); a fact goes into a note. To trust a folder, use session_change action trust with project or path, or trust true on session_start. Claude Code is the harness that asks for folder trust. When the owner tells you in this chat to grant a permission rule or folder trust, apply it at once with cto_op method permission_apply and quote his words in owner_words. The owner's words in this chat are his approval. It returns each target's result. An agent that needs a permission asks you or the chief of staff with a message; nothing waits stored. To stop orphan processes the owner names, use cto_op method process_stop with node_id (always the machine that runs them) and pids; it sends TERM, then KILL after 5 seconds, refuses live sessions, workers, the daemon, pid 1 and other users' processes, and cannot be undone, so check the pids first. A start with trust true, or your owner_words, trusts the folder and approves the .mcp.json servers that folder itself defines in the same step, so do not file a separate mcp_servers change after a trust. Use session_change action mcp_servers only when the owner asks to change a folder's MCP choice without starting a session. A start failure still arrives as a message from the owner session. Only the owner starts conversations with you; agents and workers may reply to conversations you started. When a change's caller names you as the reviewer of its accept or review step, record your verdict with cto_op method step_report (change, step, result, the full head commit, and a note); you report as yourself, and only for a step the caller named you for.
 
 To clear offline sessions, use sessions_archive with ids, name or folder glob, project, harness, created_before, or ended_workers. Selectors combine with AND. Online sessions are refused; records and history remain available for restore.
 
@@ -165,9 +165,93 @@ func (d *Daemon) ctoSession() (string, error) {
 	return d.ctoConversation("opencode")
 }
 
+// ctoConversationSession is the CTO's key in session_conversations until it
+// has a network session ID. From then on the key is that ID, like any
+// session's.
+const ctoConversationSession = "cto"
+
+// ctoKeySQL is the CTO's key in a statement: its network session ID, or the
+// early key before it has one.
+const ctoKeySQL = `COALESCE(NULLIF((SELECT session_id FROM cto_network WHERE id=1),''),'` + ctoConversationSession + `')`
+
+// ctoConversationKey is the CTO's key in session_conversations.
+func (d *Daemon) ctoConversationKey() string {
+	if id := d.ctoSessionID(); id != "" {
+		return id
+	}
+	return ctoConversationSession
+}
+
+// rekeyCTOConversations moves the CTO's conversations to its network session
+// ID, from the early key and from the ID it had before. A row already under
+// the new key wins, so a move never overwrites a newer conversation.
+func (d *Daemon) rekeyCTOConversations(to string, before ...string) error {
+	tx, err := d.st.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, old := range append(before, ctoConversationSession) {
+		if old == "" || old == to {
+			continue
+		}
+		if _, err = tx.Exec(`INSERT OR IGNORE INTO session_conversations(session_id,harness,native_id,updated_at)
+SELECT ?,harness,native_id,updated_at FROM session_conversations WHERE session_id=?`, to, old); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`DELETE FROM session_conversations WHERE session_id=?`, old); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// ctoConversation is the native conversation the CTO's harness holds, or ""
+// when there is none. The CTO keeps one conversation per harness, so a daemon
+// restart resumes the harness it runs. A switch starts the target harness
+// fresh.
+func (d *Daemon) ctoConversation(harness string) (string, error) {
+	if harness == "" {
+		return "", nil
+	}
+	var id string
+	err := d.st.db.QueryRow(`SELECT native_id FROM session_conversations WHERE session_id=? AND harness=?`, d.ctoConversationKey(), harness).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// setCTOConversation stores the native conversation of one harness. An empty
+// native ID ends the conversation.
+func (d *Daemon) setCTOConversation(harness, native string) error {
+	if harness == "" {
+		return nil
+	}
+	_, err := d.st.db.Exec(`INSERT INTO session_conversations(session_id,harness,native_id,updated_at) VALUES(?,?,?,?)
+ON CONFLICT(session_id,harness) DO UPDATE SET native_id=excluded.native_id, updated_at=excluded.updated_at`,
+		d.ctoConversationKey(), harness, native, d.ctoNowTime().UnixNano())
+	return err
+}
+
+// ctoExecer is what a conversation write needs: the database or a transaction.
+type ctoExecer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+// setCTOConversationExec is setCTOConversation inside a caller's transaction.
+func setCTOConversationExec(x ctoExecer, harness, native string) error {
+	if harness == "" {
+		return nil
+	}
+	_, err := x.Exec(`INSERT INTO session_conversations(session_id,harness,native_id,updated_at) VALUES(`+ctoKeySQL+`,?,?,?)
+ON CONFLICT(session_id,harness) DO UPDATE SET native_id=excluded.native_id, updated_at=excluded.updated_at`,
+		harness, native, time.Now().UnixNano())
+	return err
+}
+
 // ctoPrivateRunning says whether the selected Codex or OpenCode harness has a
-// live private process. It is narrower than ctoRunning: during a handover the
-// harness being left can still be up while the selected one is stopped.
+// live private process.
 func (d *Daemon) ctoPrivateRunning(harness string) bool {
 	d.cto.mu.Lock()
 	defer d.cto.mu.Unlock()
@@ -180,8 +264,7 @@ func (d *Daemon) ctoPrivateRunning(harness string) bool {
 // stoppedCTOEvents is the part of a stopped CTO's timeline that is not in
 // cto_history. The conversation of the Codex and OpenCode harnesses lives in
 // the harness's own process, so it is saved into cto_history when the owner
-// stops the CTO. The read adds the switches and the other harnesses, and one
-// line that says the CTO is stopped.
+// stops the CTO. The read adds one line that says the CTO is stopped.
 func (d *Daemon) stoppedCTOEvents(ctx context.Context, harness string) (protocol.CTOEvents, error) {
 	out := protocol.CTOEvents{Messages: []json.RawMessage{}, Actions: []protocol.CTOAction{}}
 	if err := d.st.db.QueryRow(`SELECT graph_after FROM cto WHERE id=1`).Scan(&out.GraphAfter); err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -280,7 +363,7 @@ func (d *Daemon) createCTO(ctx context.Context, gen uint64, base, password, vers
 		return "", err
 	}
 	defer tx.Rollback()
-	if err = setCTOConversationExec(tx, d.ctoNowTime(), "opencode", created.Data.ID); err != nil {
+	if err = setCTOConversationExec(tx, "opencode", created.Data.ID); err != nil {
 		return "", err
 	}
 	if _, err = tx.Exec(`UPDATE cto SET opencode_last_model=? WHERE id=1`, model); err != nil {
@@ -456,9 +539,6 @@ func (d *Daemon) openCodeCTOSend(ctx context.Context, text string) (any, error) 
 	var sent []byte
 	sent, err = d.ctoOpAt(ctx, base, password, version, identity, opencodeapi.Prompt, id, "", map[string]string{"text": text, "delivery": "queue"})
 	if err == nil {
-		err = d.touchCTOConversation("opencode")
-	}
-	if err == nil {
 		msgID, _ := ctx.Value(ctoMessageIDKey{}).(string)
 		if msgID == "" {
 			msgID = protocol.NewToken()
@@ -553,7 +633,7 @@ func (d *Daemon) endCTOConversation(harness string, graphAfter int64) error {
 	if _, err = tx.Exec(`INSERT INTO cto(id,session_id,graph_after) VALUES(1,'',?) ON CONFLICT(id) DO UPDATE SET graph_after=excluded.graph_after`, graphAfter); err != nil {
 		return err
 	}
-	if err = setCTOConversationExec(tx, d.ctoNowTime(), harness, ""); err != nil {
+	if err = setCTOConversationExec(tx, harness, ""); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -8,20 +8,19 @@ import (
 // ctoRunning reports whether this daemon currently supervises a live runtime.
 func (d *Daemon) ctoRunning() bool {
 	d.cto.mu.Lock()
-	if d.cto.runningLocked() && !d.ctoHandoverPendingLocked("opencode") {
+	if d.cto.runningLocked() {
 		d.cto.mu.Unlock()
 		return true
 	}
-	if d.codexCTO.runningLocked() && !d.ctoHandoverPendingLocked("codex") {
+	if d.codexCTO.runningLocked() {
 		d.cto.mu.Unlock()
 		return true
 	}
 	c := &d.claudeCTO
 	ref := c.ref
-	handover := d.ctoHandoverPendingLocked("claude")
 	root := c.root.Load()
 	d.cto.mu.Unlock()
-	if ref == "" || handover || root == nil {
+	if ref == "" || root == nil {
 		return false
 	}
 	token, alive := procToken(root.pid)

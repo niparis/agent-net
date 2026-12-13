@@ -65,7 +65,7 @@ These files record how the project was planned and built. They are kept for cont
 - [0174](decisions/0174-sign-in-on-the-browser-machine.md): sign in on the browser machine.
 - [0173](decisions/0173-picker-quality.md): picker quality, proposed, settings off.
 - [0172](decisions/0172-trust-approves-the-folders-own-mcp-servers.md): trust approves a folder's own MCP servers.
-- [0171](decisions/0171-session-harness-switch.md): a switch of harness keeps the CTO's context: a handover note with the open work and the owner's last messages, a conversation that resumes only within 24 hours, and the CTO's skill delivered from the archive, not from a harness folder.
+- [0171](decisions/0171-session-harness-switch.md): a switch of harness kept the CTO's context through a handover note and a conversation that resumes within 24 hours (removed 2026-12-13: a switch now starts fresh with the charter and notes), and the CTO's skill is delivered from the archive, not from a harness folder.
 - [0170](decisions/0170-friction-reports.md): agents report what slowed them down with the hand-back or a step report; the gateway stores the lines after masking secrets, the CTO reads them with `friction_find`, and the Work tab shows the newest ones. The digest is T2.
 - [0169](decisions/0169-skill-archive.md): skill archive, shipped.
 - [0168](decisions/0168-every-tui-error-is-logged.md): every TUI error logged.

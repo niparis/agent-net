@@ -152,7 +152,7 @@ Sessions can run without a terminal, on any machine, and keep working while you 
 
 - **Start one anywhere.** Ask the CTO, or press a key in the TUI, to start a session in any project on any machine, with the harness, model, branch and first message you choose. Claude Code sessions run as background jobs of Claude's own service.
 - **Long sessions stay small.** The daemon compacts a long-running session before its context fills, including a session that has a background task running.
-- **Switch the harness, keep the context.** Move the CTO or the chief between Claude Code, Codex and OpenCode. The new session starts with a handover note and the old conversation when it is less than a day old ([decision 0171](docs/decisions/0171-session-harness-switch.md)).
+- **Switch the harness.** Move the CTO between Claude Code, Codex and OpenCode. The new session starts fresh with its charter and gateway notes.
 - **It wakes when it is needed.** A message to a session that went offline asks its machine to resume the same conversation, then delivers the message. Claude Code, Codex and OpenCode sessions wake this way; no new session is started.
 - **It keeps working on its own clock.** Give a project a standing loop, for example every 4 hours, and its session is nudged with what changed since the last tick: new messages, finished workers, open asks. It does the next step and reports. Two ticks with no progress pause the loop and write a line to its log. The CTO resumes it on your words.
 - **You look in only when you want to.** Press Enter on any session to open it live, in herdr or your terminal. Stop, resume or restart it from the TUI or by asking the CTO.

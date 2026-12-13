@@ -168,9 +168,6 @@ func (d *Daemon) claudeCTOSend(ctx context.Context, text, label string) (any, er
 		}
 		if res.Delivered {
 			d.confirmClaudeCTODelivery(watch, msgID, label, text)
-			if err := d.touchCTOConversation("claude"); err != nil {
-				return nil, err
-			}
 			return map[string]string{"session_id": id}, nil
 		}
 		select {
@@ -262,7 +259,7 @@ func (d *Daemon) resetClaudeCTO(graphAfter int64) error {
 	if _, err = tx.Exec(`INSERT INTO cto(id,session_id,claude_graph_after) VALUES(1,'',?) ON CONFLICT(id) DO UPDATE SET claude_graph_after=excluded.claude_graph_after`, graphAfter); err != nil {
 		return err
 	}
-	if err = setCTOConversationExec(tx, d.ctoNowTime(), "claude", ""); err != nil {
+	if err = setCTOConversationExec(tx, "claude", ""); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -482,8 +479,8 @@ func parseCTOTranscriptLine(raw []byte, lastCmd *string) (json.RawMessage, bool)
 			if owner, _, ok := strings.Cut(body, "\n\n[agent-net]"); ok {
 				text = owner
 			} else if prompt, ok := strings.CutSuffix(body, "\n</cross-session-message>"); ok && strings.HasPrefix(prompt, "[agent-net: ") {
-				// agent-net's own labelled prompt, such as the handover request,
-				// reads back as the form the timeline drops (ctoSystemPromptText).
+				// agent-net's own labelled prompt reads back as the form the
+				// timeline drops (ctoSystemPromptText).
 				text = prompt
 			}
 		}

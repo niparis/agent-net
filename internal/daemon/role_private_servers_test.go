@@ -262,41 +262,36 @@ func TestCTOPrivateServersAreTheCTORoleSpec(t *testing.T) {
 }
 
 // The role engine moves a role onto the harness its pick names: it keeps a
-// pick on the same harness, hands over on a fallback to another harness, and
-// clears the conversation when the pick asks for a new one. A save or
-// handover that fails does not stop the move.
+// pick on the same harness and clears the stored conversation when the pick
+// names another harness or asks for a new one, so the role starts fresh. A new
+// conversation on the same harness saves the old one first.
 func TestRoleSessionHarnessPick(t *testing.T) {
 	cases := []struct {
-		name    string
-		pick    protocol.RolePickResult
-		failing bool
-		want    []string
+		name string
+		pick protocol.RolePickResult
+		want []string
 	}{
-		{"keep", protocol.RolePickResult{Harness: "codex", Model: "m"}, false, nil},
-		{"fallback", protocol.RolePickResult{Harness: "claude", Model: "opus"}, false, []string{"save codex", "handover codex claude", "switch claude"}},
-		{"fallback with failing save and handover", protocol.RolePickResult{Harness: "claude"}, true, []string{"save codex", "handover codex claude", "switch claude"}},
-		{"fallback with a new conversation", protocol.RolePickResult{Harness: "opencode", NewConversation: true}, false, []string{"save codex", "handover codex opencode", "clear opencode"}},
-		{"new conversation on the same harness", protocol.RolePickResult{Harness: "codex", NewConversation: true}, false, []string{"save codex", "clear codex"}},
+		{"keep", protocol.RolePickResult{Harness: "codex", Model: "m"}, nil},
+		{"fallback to another harness", protocol.RolePickResult{Harness: "claude", Model: "opus"}, []string{"clear claude"}},
+		{"fallback with a new conversation", protocol.RolePickResult{Harness: "opencode", NewConversation: true}, []string{"clear opencode"}},
+		{"new conversation on the same harness", protocol.RolePickResult{Harness: "codex", NewConversation: true}, []string{"save codex", "clear codex"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			d := &Daemon{}
 			var steps []string
-			step := func(s string) error {
-				steps = append(steps, s)
-				if tc.failing && (strings.HasPrefix(s, "save") || strings.HasPrefix(s, "handover")) {
-					return errors.New("failed")
-				}
-				return nil
-			}
 			got, err := d.pickRoleHarness(context.Background(), roleHarnessMove{
 				LogPrefix: "ops",
 				Current:   "codex",
 				Pick:      func(context.Context) (protocol.RolePickResult, error) { return tc.pick, nil },
-				Save:      func(_ context.Context, h string) error { return step("save " + h) },
-				Handover:  func(_ context.Context, from, to string) error { return step("handover " + from + " " + to) },
-				Switch:    func(h string) error { return step("switch " + h) },
-				Clear:     func(h string) error { return step("clear " + h) },
+				Save: func(_ context.Context, h string) error {
+					steps = append(steps, "save "+h)
+					return nil
+				},
+				Clear: func(h string) error {
+					steps = append(steps, "clear "+h)
+					return nil
+				},
 			})
 			if err != nil || got != tc.pick || !reflect.DeepEqual(steps, tc.want) {
 				t.Fatalf("pick %+v err %v steps %q, want %q", got, err, steps, tc.want)
