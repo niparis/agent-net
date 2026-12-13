@@ -201,6 +201,7 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 |---|---|---|---|---|---|
 | `charter.judge_consumers` | network, repo | charter | free, charter, strict, escalate | 2 | How the node judges consumer requests. |
 | `charter.autonomy_mode` | network, repo | off | wake, off | 3 | Whether an idle agent may be woken to continue. |
+| `charter.wake_on_message` | network, repo, agent | on | on, off | 3 | Whether an offline session is woken by a message. |
 
 ### `chief.*`
 

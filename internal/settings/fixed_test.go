@@ -14,7 +14,6 @@ func TestFixedValuesAreTheCutDefaults(t *testing.T) {
 		"charter.consumer_text_escalate":            "\"escalate changes requested by consumers to the owner\"",
 		"charter.consumer_text_free":                "\"accept requests from consumers freely\"",
 		"charter.consumer_text_strict":              "\"judge requests from consumers strictly\"",
-		"charter.wake_on_message":                   "\"on\"",
 		"chief.brief_time":                          "\"09:00\"",
 		"cto.requests_per_day":                      "10",
 		"cto.requests_per_hour":                     "3",

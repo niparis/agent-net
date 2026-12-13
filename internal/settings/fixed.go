@@ -9,7 +9,6 @@ const (
 	FixedCharterConsumerTextEscalate         = "\"escalate changes requested by consumers to the owner\""
 	FixedCharterConsumerTextFree             = "\"accept requests from consumers freely\""
 	FixedCharterConsumerTextStrict           = "\"judge requests from consumers strictly\""
-	FixedCharterWakeOnMessage                = "\"on\""
 	FixedChiefBriefTime                      = "\"09:00\""
 	FixedCtoRequestsPerDay                   = "10"
 	FixedCtoRequestsPerHour                  = "3"
@@ -126,7 +125,6 @@ var fixedValues = map[string]string{
 	"charter.consumer_text_escalate":            FixedCharterConsumerTextEscalate,
 	"charter.consumer_text_free":                FixedCharterConsumerTextFree,
 	"charter.consumer_text_strict":              FixedCharterConsumerTextStrict,
-	"charter.wake_on_message":                   FixedCharterWakeOnMessage,
 	"chief.brief_time":                          FixedChiefBriefTime,
 	"cto.requests_per_day":                      FixedCtoRequestsPerDay,
 	"cto.requests_per_hour":                     FixedCtoRequestsPerHour,

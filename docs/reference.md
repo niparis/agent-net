@@ -127,8 +127,8 @@ Delivery values live in the embedded recipe and gateway settings tables. The
 kept pipeline rules are `delivery.pipeline.review.independent`,
 `delivery.pipeline.merge.requires`, `delivery.pipeline.merge.approver` and
 `delivery.pipeline.deploy.approver`, beside the review thresholds; the kept
-node rules are `charter.judge_consumers` and `charter.autonomy_mode`. The older
-node settings methods are adapters to the same values. The owner can change
+node rules are `charter.judge_consumers`, `charter.autonomy_mode` and
+`charter.wake_on_message`. The older node settings methods are adapters to the same values. The owner can change
 them in Settings or with `settings_write`; the CTO can change these rules
 through its audited settings tools. A repo with no graph node uses the network
 merge authority. The delegated merge text says that anyone above you in the
