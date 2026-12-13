@@ -6,6 +6,7 @@ export LC_ALL=C TZ=UTC
 # shellcheck source=scripts/gotmpdir.sh
 . scripts/gotmpdir.sh
 gotmp_export
+export GOMODCACHE="${GOMODCACHE:-$(go env GOMODCACHE)}"
 work="$(mktemp -d "${TMPDIR:-/tmp}/agent-net-quota-rows.XXXXXX")"
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 export HOME="$work/home" AGENT_NET_CONFIG_DIR="$work/config" AGENT_NET_STATE_DIR="$work/state"
