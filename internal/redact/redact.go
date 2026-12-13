@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Mask replaces a secret.
@@ -48,16 +49,104 @@ func Secrets(s string) string {
 	if s == "" {
 		return s
 	}
-	s = privateKey.ReplaceAllString(s, Mask)
-	s = authHeader.ReplaceAllString(s, "${1}"+Mask)
-	s = bearer.ReplaceAllString(s, "${1}"+Mask)
-	s = urlCreds.ReplaceAllString(s, "${1}"+Mask+"${3}")
-	s = keyValue.ReplaceAllString(s, "${1}"+Mask)
-	s = strings.TrimPrefix(secretFlag.ReplaceAllString(" "+s, "${1}${2}"+Mask), " ")
-	for _, re := range tokenPatterns {
-		s = re.ReplaceAllString(s, Mask)
+	if strings.Contains(s, "-----BEGIN ") {
+		s = privateKey.ReplaceAllString(s, Mask)
+	}
+	if containsFold(s, "authorization") {
+		s = authHeader.ReplaceAllString(s, "${1}"+Mask)
+	}
+	if containsFold(s, "bearer") {
+		s = bearer.ReplaceAllString(s, "${1}"+Mask)
+	}
+	if strings.Contains(s, "://") {
+		s = urlCreds.ReplaceAllString(s, "${1}"+Mask+"${3}")
+	}
+	if strings.ContainsAny(s, "=:") && containsSensitiveName(s) {
+		s = keyValue.ReplaceAllString(s, "${1}"+Mask)
+	}
+	if strings.Contains(s, "-") && containsSensitiveName(s) {
+		s = strings.TrimPrefix(secretFlag.ReplaceAllString(" "+s, "${1}${2}"+Mask), " ")
+	}
+	for i, re := range tokenPatterns {
+		if hasTokenPrefix(s, i) {
+			s = re.ReplaceAllString(s, Mask)
+		}
 	}
 	return s
+}
+
+func containsSensitiveName(s string) bool {
+	for _, word := range [...]string{"api_key", "api-key", "apikey", "access_key", "access-key", "private_key", "private-key", "secret", "token", "password", "passwd", "pwd", "credential", "auth", "key"} {
+		if containsFold(s, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// containsFold follows the same Unicode simple-fold equivalence as (?i) in
+// the regular expressions, without allocating a lowercased copy of the input.
+func containsFold(s, literal string) bool {
+	want := []rune(literal)
+	for start := 0; start < len(s); {
+		first, size := utf8.DecodeRuneInString(s[start:])
+		if foldEqual(first, want[0]) {
+			pos := start + size
+			matched := true
+			for _, expected := range want[1:] {
+				if pos >= len(s) {
+					matched = false
+					break
+				}
+				r, width := utf8.DecodeRuneInString(s[pos:])
+				if !foldEqual(r, expected) {
+					matched = false
+					break
+				}
+				pos += width
+			}
+			if matched {
+				return true
+			}
+		}
+		start += size
+	}
+	return false
+}
+
+func foldEqual(a, b rune) bool {
+	if a == b {
+		return true
+	}
+	for r := unicode.SimpleFold(b); r != b; r = unicode.SimpleFold(r) {
+		if a == r {
+			return true
+		}
+	}
+	return false
+}
+
+func hasTokenPrefix(s string, pattern int) bool {
+	switch pattern {
+	case 0:
+		return strings.Contains(s, "sk-")
+	case 1:
+		return strings.Contains(s, "ghp_") || strings.Contains(s, "gho_") || strings.Contains(s, "ghu_") || strings.Contains(s, "ghs_") || strings.Contains(s, "ghr_")
+	case 2:
+		return strings.Contains(s, "github_pat_")
+	case 3:
+		return strings.Contains(s, "AKIA") || strings.Contains(s, "ASIA") || strings.Contains(s, "AGPA") || strings.Contains(s, "AIDA") || strings.Contains(s, "AROA")
+	case 4:
+		return strings.Contains(s, "xox")
+	case 5:
+		return strings.Contains(s, "AIza")
+	case 6:
+		return strings.Contains(s, "glpat-")
+	case 7:
+		return strings.Contains(s, "eyJ")
+	default:
+		return false
+	}
 }
 
 // SecretValues returns s with the values that look like secrets replaced by
