@@ -32,7 +32,7 @@ func TestStoppedWorkerKeepsUnfinishedWork(t *testing.T) {
 	w.cli.mustCall("worker_stop", protocol.WorkerStopRequest{Session: res.SessionID})
 	w.workerStopped(t, g, protocol.StopRequested)
 	n := w.waitNotice(t, 1)[0]
-	for _, want := range []string{"status: stopped", "left uncommitted changes; committed as WIP ", ": 1 files"} {
+	for _, want := range []string{"status: stopped", "left uncommitted changes; committed as WIP ", ": 1 file"} {
 		if !strings.Contains(n.Body, want) {
 			t.Errorf("notice lacks %q:\n%s", want, n.Body)
 		}
@@ -432,7 +432,7 @@ func TestUnrestorableAdoptedWorkerSavesChanges(t *testing.T) {
 			w.node.restart()
 			w.cli = cliClient(t, w.node)
 			n := w.waitNotice(t, 1)[0]
-			for _, want := range []string{"status: lost after daemon restart", "left uncommitted changes; committed as WIP ", ": 1 files"} {
+			for _, want := range []string{"status: lost after daemon restart", "left uncommitted changes; committed as WIP ", ": 1 file"} {
 				if !strings.Contains(n.Body, want) {
 					t.Errorf("notice lacks %q: %s", want, n.Body)
 				}

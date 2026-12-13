@@ -118,11 +118,19 @@ func (r workerEndCommitResult) noticeDetail() string {
 	if r.Legacy {
 		kind = ""
 	}
-	detail := fmt.Sprintf("left uncommitted changes; committed as %s%s: %d files", kind, r.SHA, r.Files)
+	detail := fmt.Sprintf("left uncommitted changes; committed as %s%s: %s", kind, r.SHA, fileCountText(r.Files))
 	if r.Skipped != "" {
 		detail += "; skipped: " + r.Skipped
 	}
 	return detail
+}
+
+// fileCountText writes a file count for a notice: "1 file", "2 files".
+func fileCountText(n int) string {
+	if n == 1 {
+		return "1 file"
+	}
+	return fmt.Sprintf("%d files", n)
 }
 
 func (r workerEndCommitResult) keepWorktree() bool {
