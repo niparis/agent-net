@@ -564,7 +564,7 @@ no-op. This is not an arbitrary RPC passthrough. The available families are:
 | Session controls | `session_pin`, `sessions_archive` (including `restore` and `dry_run`), `session_stop`, `session_resume`, `session_agent_list`, `session_agent_set`, `notes_copy`, `notes_uncopy`, `session_enter`, `cto_enter`, `cto_send`, `loop_resume` |
 | Owner preferences and worker selection | `hidden_get/set`, `onboarding_get/set`, `timezone_get/set`, `worker_floors_get/set/reset`, `difficulty_get/set`, `integrations_get`, `protected_providers_get`, `worker_providers_get`, `scores_get`, `scores_weekly`, `worker_rotation_get`, `difficulty_judge_pick`, `settings_owner_read` |
 | Delivery and merger | `delivery_owner_set`, `delivery_owner_answer`, `merger_get`, `merger_set`, `merger_restore`, `edge_set`, `changes_owner_find`, `changes_owner_report`, `worker_defect` |
-| Other owner operations | `apps.refuse`, `apps.public.url`, `apps.public.restore`, `gateway_backup`, `operator_undo` |
+| Other owner operations | `gateway_backup`, `operator_undo` |
 
 Each call is audited, including reads and failures. Successful changes create
 an audit line; archive previews do not create a change notice. Undo

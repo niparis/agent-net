@@ -226,7 +226,7 @@ New mutation powers include session pinning, stop/resume, archive/restore and
 agent binding; hidden-session, timezone, onboarding, worker-floor and
 difficulty preferences; delivery-owner
 assignments and merger set/clear; tool copy/import/export, accepted versions and
-MCP coverage plans/apply/undo; gateway backups, delivery reports and defect reports; app refusal and public URL changes.
+MCP coverage plans/apply/undo; gateway backups, delivery reports and defect reports.
 Node names, project registration/removal/display, Graph autonomy and worker
 profiles already have private CTO paths. No new approval gate is added.
 
