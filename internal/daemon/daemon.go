@@ -909,7 +909,6 @@ func (d *Daemon) Start(ctx context.Context) error {
 	} else if n > 0 {
 		d.Logf("start outcome outbox: %d start(s) were launching when the last daemon stopped; their callers are told", n)
 	}
-	d.adoptOwnerCodex(ctx)
 	d.adoptWorkers()
 	close(d.adopted)
 	d.wg.Add(1)

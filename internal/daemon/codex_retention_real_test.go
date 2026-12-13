@@ -29,6 +29,13 @@ func TestRealCodexRetentionAfterRestart(t *testing.T) {
 	started := time.Now()
 	n.restart()
 	t.Logf("restart duration: %s", time.Since(started))
+	// The control must be created after the adapter's loaded-list snapshot,
+	// otherwise asynchronous recovery could retain the control as well.
+	eventually(t, "Codex subscription restored by the adapter after restart", func() bool {
+		n.d.ownerCodexMu.Lock()
+		defer n.d.ownerCodexMu.Unlock()
+		return n.d.ownerCodex[r.NativeID] != nil
+	})
 	observer, err := dialCodexSocket(ctx, codexSocketPath(home), "test", nil)
 	if err != nil {
 		t.Fatal(err)

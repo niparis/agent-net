@@ -42,6 +42,11 @@ func TestCodexRetentionRestoredAfterRestart(t *testing.T) {
 	}
 	n.d.releaseOwnerCodex("stopped-thread")
 	n.restart()
+	eventually(t, "live Codex subscription restored by the adapter after restart", func() bool {
+		n.d.ownerCodexMu.Lock()
+		defer n.d.ownerCodexMu.Unlock()
+		return n.d.ownerCodex["live-thread"] != nil
+	})
 	n.d.ownerCodexMu.Lock()
 	defer n.d.ownerCodexMu.Unlock()
 	if n.d.ownerCodex["live-thread"] == nil {
