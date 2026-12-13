@@ -870,3 +870,20 @@ func TestCodexFramesShowCitedNotes(t *testing.T) {
 		t.Fatalf("codexWorkerText: %q", got)
 	}
 }
+
+func TestCodexShutdownThreadGoesOffline(t *testing.T) {
+	isolateCodexTest(t)
+	g := startGateway(t, t.TempDir(), "")
+	f := startFakeShared(t)
+	cwd := t.TempDir()
+	f.set(fakeThread{ID: "quit-thread", Cwd: cwd, Source: "appServer", Status: "idle"})
+	n := codexNode(t, g, f)
+	cli := cliClient(t, n)
+	eventually(t, "thread online", func() bool { return len(codexAgents(t, cli)) == 1 })
+	// Core shutdown can leave the entry listed until subscribers disconnect.
+	f.set(fakeThread{ID: "quit-thread", Cwd: cwd, Source: "appServer", Status: "notLoaded"})
+	f.notifyWith("thread/status/changed", map[string]any{"threadId": "quit-thread", "status": map[string]any{"type": "notLoaded"}})
+	eventually(t, "shutdown thread offline despite its loaded entry", func() bool {
+		return n.d.SessionID("codex", "quit-thread") == "" && len(codexAgents(t, cli)) == 0
+	})
+}

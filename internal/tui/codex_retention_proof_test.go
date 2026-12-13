@@ -38,3 +38,52 @@ func TestCodexRetentionProofScenario(t *testing.T) {
 		}
 	}
 }
+
+func codexQuitProofModel(w, h int, online bool) Model {
+	m := newModel(w, h)
+	a := m.snap.Agents[0]
+	a.SessionID, a.Profile.Name, a.Title = "s_quit", "assets", "quit probe"
+	a.Harness, a.Mode, a.Status, a.Online = "codex", protocol.ModeUnknown, "idle", online
+	a.Cwd, a.Model = "/work/quit", "mock-model"
+	a.LastActive, a.LastSeen = t0.Unix(), t0.Unix()
+	m.snap.Agents = []protocol.AgentView{a}
+	m.snap.Nodes = m.snap.Nodes[:1]
+	m.usage.counts = &protocol.SessionCounts{}
+	if online {
+		m.usage.counts.Online = 1
+	}
+	m.selected = a.SessionID
+	return m
+}
+
+// Protocol lifecycle coverage lives in TestCodexShutdownThreadGoesOffline.
+// These independent frames show how that offline state appears to the owner.
+func TestCodexQuitProofScenario(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 34}} {
+		for _, step := range []struct {
+			name, action  string
+			online, ended bool
+		}{
+			{"open", "open Sessions with the Codex thread idle", true, false},
+			{"quit", "type /quit in Codex; open Sessions after the offline snapshot arrives", false, false},
+			{"ended", "open Sessions after /quit; press v to include ended sessions", false, true},
+		} {
+			m := codexQuitProofModel(size[0], size[1], step.online)
+			if step.ended {
+				m, _ = press(m, keyRune("v"))
+			}
+			frame := ansi.Strip(m.testView())
+			row := sessionRowLine(frame, "assets")
+			if step.online && !strings.Contains(row, "idle") {
+				t.Fatalf("missing online row:\n%s", frame)
+			}
+			if !step.online && !step.ended && row != "" {
+				t.Fatalf("ended thread still visible:\n%s", frame)
+			}
+			if step.ended && row == "" {
+				t.Fatalf("ended conversation missing:\n%s", frame)
+			}
+			writeProofFrame(t, "codex-quit", size[0], size[1], step.name, step.action, "only online threads appear until ended sessions are requested", frame)
+		}
+	}
+}

@@ -108,7 +108,7 @@ func (d *Daemon) adoptOwnerCodexOn(ctx context.Context, rpc ownerCodexRPC, dial 
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		raw, err := rpc.call(cctx, "thread/read", map[string]any{"threadId": id, "includeTurns": false})
 		var tr codexThreadRead
-		if err != nil || json.Unmarshal(raw, &tr) != nil || tr.Thread.ID == "" || tr.Thread.Ephemeral || tr.Thread.ParentThreadID != nil || codexSource(tr.Thread.Source) == "subAgent" {
+		if err != nil || json.Unmarshal(raw, &tr) != nil || !tr.livePeer() {
 			cancel()
 			continue
 		}

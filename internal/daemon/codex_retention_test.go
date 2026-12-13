@@ -93,7 +93,10 @@ func TestCodexRetentionRestoredAfterReconnect(t *testing.T) {
 }
 
 // Discovery must not become another viewer of an interactive thread.
-type interactiveRetentionRPC struct{ resumed bool }
+type interactiveRetentionRPC struct {
+	resumed bool
+	ended   bool
+}
 
 func (f *interactiveRetentionRPC) close() {}
 func (f *interactiveRetentionRPC) call(_ context.Context, method string, _ any) (json.RawMessage, error) {
@@ -101,6 +104,9 @@ func (f *interactiveRetentionRPC) call(_ context.Context, method string, _ any) 
 	case "thread/loaded/list":
 		return json.RawMessage(`{"data":["interactive"]}`), nil
 	case "thread/read":
+		if f.ended {
+			return json.RawMessage(`{"thread":{"id":"interactive","source":"appServer","status":{"type":"notLoaded"}}}`), nil
+		}
 		return json.RawMessage(`{"thread":{"id":"interactive","source":"cli"}}`), nil
 	case "thread/resume":
 		f.resumed = true
@@ -115,5 +121,15 @@ func TestCodexDiscoveryDoesNotRetainInteractiveClient(t *testing.T) {
 	d.adoptOwnerCodexOn(context.Background(), f, func(context.Context) (ownerCodexRPC, error) { return f, nil })
 	if f.resumed {
 		t.Fatal("discovery subscribed to the CLI thread, keeping it loaded after /quit")
+	}
+}
+
+func TestCodexDoesNotReviveShutdownThread(t *testing.T) {
+	isolateCodexTest(t)
+	d := &Daemon{}
+	f := &interactiveRetentionRPC{ended: true}
+	d.adoptOwnerCodexOn(context.Background(), f, func(context.Context) (ownerCodexRPC, error) { return f, nil })
+	if f.resumed {
+		t.Fatal("adoption resumed a shutdown thread still in the loaded list")
 	}
 }
