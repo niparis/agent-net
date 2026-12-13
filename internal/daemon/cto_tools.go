@@ -313,12 +313,19 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		if err := decodeCTOArgs(name, raw, &p, "name"); err != nil {
 			return nil, err
 		}
-		sid := d.ownerSessionID()
+		sid := d.ctoSessionID()
+		if sid == "" {
+			sid = d.ownerSessionID()
+		}
 		if sid == "" {
 			return nil, errNotConnected
 		}
 		action := map[string]string{"worker_profile_add": "worker.profile.add", "worker_profile_remove": "worker.profile.remove"}[name]
-		return d.call(ctx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid, Actor: ownerValuesActor(ctx)})
+		callCtx := ctx
+		if name == "worker_profile_add" {
+			callCtx = withCallWait(ctx, profileCallWait)
+		}
+		return d.call(callCtx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid, Actor: ownerValuesActor(ctx)})
 	case "protected_providers_set":
 		var p protocol.ProtectedProviders
 		if err := decodeCTOArgs(name, raw, &p, "protected_providers"); err != nil {
