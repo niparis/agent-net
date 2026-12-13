@@ -291,7 +291,6 @@ To remove agent-net from a machine: `agent-net uninstall` (add `--purge` to dele
 - **Tool summaries.** A cheap model turns a worker's tool calls into a few plain sentences as it works, shown in the workers panel, with the raw calls one step away.
 - **Skills chosen per worker.** Sessions already get their node's skills at start ([decision 0169](docs/decisions/0169-skill-archive.md)). Next: choose each worker's skills and MCP servers from its brief and its project, instead of giving every worker the same set.
 - **A modular agent-net:** agent-net keeps the mechanisms, and a way of working (who does what, how work is tested and merged, what agents are told) becomes data at network, repo or agent level, which the CTO can propose to change. Plan: [docs/archive/modularity.md](docs/archive/modularity.md).
-- **Its own Tailscale name for agent-net as the default.** It is built and off by default: `agent-net setup --gateway --apps-tailscale-name agent-net` gives connected apps their own Tailscale node, so they do not share a host name with other services ([decision 0058](docs/decisions/0058-own-tailscale-name.md)). Next: make it the default once it is tested.
 - **OAuth logins for registry MCP servers.** Resources and prompts already pass through; a server that needs an OAuth login cannot be added yet. What it needs: [docs/mcp-registry.md](docs/mcp-registry.md#oauth-logins-not-built).
 
 ## Development

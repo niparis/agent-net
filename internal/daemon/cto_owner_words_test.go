@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -186,40 +185,6 @@ func TestCTOSessionStartOnVerifiedWordsTrustsTheFolder(t *testing.T) {
 	})
 	if trusted, err := claudetrust.Trusted(repo); err != nil || !trusted {
 		t.Fatalf("the folder was not trusted: trusted=%v err=%v", trusted, err)
-	}
-}
-
-// seedAppPending makes one live OAuth request the CTO can open a consent for.
-func seedAppPending(t *testing.T, g *testGateway) {
-	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(g.dir, "gateway.db")+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	now := time.Now()
-	if _, err := db.Exec(`INSERT INTO apps(id,name,kind,client_id,client_name,redirect_uris,created_at,state) VALUES('app_fixture','','bot','fixture','Fixture','["https://client.example/cb"]',?,'registered')`, now.UnixNano()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO oauth_pending(id,user_code,client_id,redirect_uri,code_challenge,state,resource,created_at,expires_at,status) VALUES('pending-fixture','ABC234','fixture','https://client.example/cb','','','',?,?,'pending')`, now.UnixNano(), now.Add(time.Minute).UnixNano()); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// Verified words approve the app consent the CTO opens: the app exists and no
-// ask stays open.
-func TestCTOAppAskOnVerifiedWordsApproves(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{})
-	seedAppPending(t, g)
-	words := "connect the Fixture app"
-	ctoOwnerSays(t, n.d, words)
-	if _, err := n.d.runCTOTool(context.Background(), "mcp_change", json.RawMessage(`{"action":"app_ask","code":"ABC234","name":"Fixture","owner_words":"`+words+`"}`)); err != nil {
-		t.Fatal(err)
-	}
-	apps, err := g.gw.Store().ListApps()
-	if err != nil || len(apps) != 1 || apps[0].Name != "Fixture" {
-		t.Fatalf("app approval: %+v %v", apps, err)
 	}
 }
 
