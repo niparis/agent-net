@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"database/sql"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -158,4 +160,171 @@ func TestAllOfflineLeadingAgentDrawsAsOneRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(placed(), ids["lead-3"])
+}
+
+// countingLeadDB records every read the lead lookup makes.
+type countingLeadDB struct {
+	q       leadDB
+	queries []string
+	args    [][]any
+}
+
+func (c *countingLeadDB) note(query string, args []any) {
+	c.queries = append(c.queries, query)
+	c.args = append(c.args, args)
+}
+
+func (c *countingLeadDB) QueryRow(query string, args ...any) *sql.Row {
+	c.note(query, args)
+	return c.q.QueryRow(query, args...)
+}
+
+func (c *countingLeadDB) Query(query string, args ...any) (*sql.Rows, error) {
+	c.note(query, args)
+	return c.q.Query(query, args...)
+}
+
+type leadCase struct {
+	name, session, lead string
+	queries             int
+}
+
+// leadLoadStore is 50 Repos, 50 lead Agents and 100 sessions, a lead and a
+// member in each Repo. Repo 49's Agent has no pin and no online session, so it
+// is a leading Agent the other lookups must not pay for.
+func leadLoadStore(t testing.TB) (*Store, []leadCase) {
+	t.Helper()
+	s, _ := newTestStore(t)
+	node, _, err := s.CreateNode("h1", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.db.Exec(query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	agent := func(id, role string) {
+		exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at) VALUES(?,?,?,0,0)`, id, id, role)
+	}
+	session := func(id, harness, agent, repo, worker string, online int) {
+		exec(`INSERT INTO sessions(id,node_id,harness,native_id,name,last_seen,online,agent_id,repo_id,worker) VALUES(?,?,?,?,?,1,?,NULLIF(?,''),NULLIF(?,''),?)`,
+			id, node, harness, id, id, online, agent, repo, worker)
+	}
+	for i := range 50 {
+		a, repo := fmt.Sprintf("agent-%02d", i), fmt.Sprintf("repo-%02d", i)
+		lead, member := fmt.Sprintf("lead-%02d", i), fmt.Sprintf("member-%02d", i)
+		agent(a, "architect")
+		exec(`INSERT INTO repos(id,display_name,created_at,updated_at,lead_agent_id) VALUES(?,?,0,0,?)`, repo, repo, a)
+		online := 1
+		if i == 49 {
+			online = 0
+		}
+		session(lead, "claude", a, repo, "", online)
+		session(member, "claude", "", repo, "", online)
+		if i != 49 {
+			exec(`UPDATE agents SET lead_session=? WHERE id=?`, lead, a)
+		}
+	}
+	agent("merger-03", "merger")
+	exec(`UPDATE sessions SET agent_id='merger-03' WHERE id='member-03'`)
+	exec(`UPDATE sessions SET worker=json_object('owner','member-01') WHERE id='member-06'`)
+	// Agent 04 leads Repo 04 and its lead session works in Repo 05.
+	exec(`UPDATE sessions SET repo_id='repo-05' WHERE id='lead-04'`)
+	exec(`UPDATE repos SET lead_agent_id=NULL WHERE id='repo-07'`)
+	agent("away", "architect")
+	exec(`UPDATE sessions SET agent_id='away',online=0 WHERE id='member-12'`)
+	for key, id := range map[string]string{"cto_session": "member-10", chiefSessionKey: "member-11"} {
+		exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES(?,?,0)`, key, id)
+	}
+	session("owner-row", protocol.OwnerHarness, "", "repo-08", "", 1)
+	return s, []leadCase{
+		{"root", "owner-row", "", 1},
+		{"CTO", "member-10", "", 1},
+		{"chief", "member-11", "", 1},
+		{"member", "member-01", "lead-01", 2},
+		{"offline member", "member-12", "lead-12", 2},
+		{"own-repo lead", "lead-02", "member-10", 2},
+		{"merger", "member-03", "lead-03", 2},
+		{"unled repo", "member-07", "member-10", 2},
+		{"worker", "member-06", "lead-01", 3},
+		{"cross-repo lead", "lead-04", "member-10", 3},
+		{"drawn lead", "lead-49", "member-10", 3},
+		{"member of a drawn lead", "member-49", "lead-49", 3},
+	}
+}
+
+// The lead lookup runs inside the writer transaction of every send, so it is a
+// few indexed reads, whatever the size of the store.
+func TestSessionLeadQQueryCountAndPlan(t *testing.T) {
+	t.Parallel()
+	s, cases := leadLoadStore(t)
+	check := func(label string, q leadDB) {
+		for _, c := range cases {
+			counted := &countingLeadDB{q: q}
+			lead, err := sessionLeadQ(counted, c.session)
+			if err != nil || lead != c.lead {
+				t.Errorf("%s %s: lead = %q %v, want %q", label, c.name, lead, err, c.lead)
+			}
+			if len(counted.queries) > c.queries {
+				t.Errorf("%s %s: %d queries, want at most %d", label, c.name, len(counted.queries), c.queries)
+			}
+			for i, query := range counted.queries {
+				for _, step := range queryPlan(t, q, query, counted.args[i]) {
+					// Two rare reads have no index to use: whether an Agent
+					// leads anything (repos.lead_agent_id) and a drawn lead
+					// (sessions.agent_id).
+					if step == "SCAN r" && strings.Contains(query, leadingAgentsSQL) || step == "SCAN s" && query == drawnLeadSQL {
+						continue
+					}
+					if strings.HasPrefix(step, "SCAN ") && step != "SCAN CONSTANT ROW" {
+						t.Errorf("%s %s: %s in %s", label, c.name, step, query)
+					}
+				}
+			}
+		}
+	}
+	check("database", s.db)
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	check("transaction", tx)
+}
+
+func queryPlan(t *testing.T, q leadDB, query string, args []any) []string {
+	t.Helper()
+	rows, err := q.Query("EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func BenchmarkSessionLeadQ(b *testing.B) {
+	s, cases := leadLoadStore(b)
+	for _, c := range cases {
+		b.Run(strings.ReplaceAll(c.name, " ", "-"), func(b *testing.B) {
+			for b.Loop() {
+				if _, err := sessionLeadQ(s.db, c.session); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }

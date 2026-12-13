@@ -123,14 +123,6 @@ func agentLeadSessionQ(q leadDB, agent string) (string, error) {
 	return orgValue(q, `SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, agent)
 }
 
-func agentNameQ(q leadDB, agent string) (string, error) {
-	name, err := orgValue(q, `SELECT display_name FROM agents WHERE id=?`, agent)
-	if name == "" {
-		name = agent
-	}
-	return name, err
-}
-
 func repoNameQ(q leadDB, repo string) (string, error) {
 	name, err := orgValue(q, `SELECT display_name FROM repos WHERE id=?`, repo)
 	if name == "" && err == nil {
@@ -149,7 +141,7 @@ func sessionIsMergerQ(q leadDB, session string) (bool, error) {
 // lead session is. A lead Agent with no pin has no lead session, so none of its
 // sessions leads. The pin wins even when the session now belongs to another
 // Agent node, so a split lead session is never redirected away from itself.
-func isLeadSessionQ(q leadDB, lead, agent, session string) (bool, error) {
+func isLeadSessionQ(q leadDB, lead, session string) (bool, error) {
 	if lead == "" || session == "" {
 		return false, nil
 	}
@@ -171,19 +163,23 @@ func liveLeadSessionQ(q leadDB, agent, repo string, now time.Time) (id, name str
 	return
 }
 
-// leadPinStateQ reports whether a pinned session exists, is online, waits for
-// its user, or is over its usage limit.
-func leadPinStateQ(q leadDB, pin string, now time.Time) (online, waiting, limited, exists bool, err error) {
-	var on, wait, lim int
-	err = q.QueryRow(`SELECT online,CASE WHEN COALESCE(waiting,'')<>'' THEN 1 ELSE 0 END,CASE WHEN limited_until>? THEN 1 ELSE 0 END
-		FROM sessions WHERE id=? AND archived_at=0 AND replaced_by=''`, now.Unix(), pin).Scan(&on, &wait, &lim)
+// leadPin is a lead Agent's pinned lead session as a message to the lead reads
+// it. exists is false with no pin, or a pin that is archived or replaced.
+type leadPin struct {
+	// name is the Agent's display name.
+	session, name                    string
+	exists, online, waiting, limited bool
+}
+
+func leadPinInfoQ(q leadDB, agent string, now time.Time) (p leadPin, err error) {
+	err = q.QueryRow(`SELECT COALESCE(a.lead_session,''),COALESCE(NULLIF(a.display_name,''),a.id),s.id IS NOT NULL,
+		COALESCE(s.online,0)<>0,COALESCE(s.waiting,'')<>'',COALESCE(s.limited_until,0)>?
+		FROM agents a LEFT JOIN sessions s ON s.id=a.lead_session AND s.archived_at=0 AND s.replaced_by=''
+		WHERE a.id=?`, now.Unix(), agent).Scan(&p.session, &p.name, &p.exists, &p.online, &p.waiting, &p.limited)
 	if err == sql.ErrNoRows {
-		return false, false, false, false, nil
+		return leadPin{}, nil
 	}
-	if err != nil {
-		return false, false, false, false, err
-	}
-	return on != 0, wait != 0, lim != 0, true, nil
+	return p, err
 }
 
 // leadPick is the session a redirect goes to.
@@ -215,36 +211,27 @@ type leadQuotaReader func(session string) (resetsAt int64, out bool)
 // take the request, when the pin has no quota, or when the lead has no pinned
 // session at all; the returned pick marks which.
 func redirectLeadSessionQ(q leadDB, agent, repo string, now time.Time, quota leadQuotaReader) (pick leadPick, ready bool, err error) {
-	pin, err := agentLeadSessionQ(q, agent)
+	pin, err := leadPinInfoQ(q, agent, now)
 	if err != nil {
 		return pick, false, err
 	}
-	if pin == "" {
+	if !pin.exists {
 		return leadPick{noLead: true}, false, nil
 	}
-	online, waiting, limited, exists, err := leadPinStateQ(q, pin, now)
-	if err != nil {
-		return pick, false, err
-	}
-	if !exists {
-		return leadPick{noLead: true}, false, nil
-	}
-	if resetsAt, out := quota(pin); out {
+	if resetsAt, out := quota(pin.session); out {
 		return leadPick{noQuota: true, resetsAt: resetsAt}, false, nil
 	}
-	if !online || (!waiting && !limited) {
-		name, err := agentNameQ(q, agent)
-		return leadPick{id: pin, name: name}, true, err
+	if !pin.online || (!pin.waiting && !pin.limited) {
+		return leadPick{id: pin.session, name: pin.name}, true, nil
 	}
 	// A pinned session that waits for its user or is over its limit gives way
 	// to another live session of the lead, which is not told that it leads.
 	id, name, err := liveLeadSessionQ(q, agent, repo, now)
 	if err == sql.ErrNoRows {
-		if waiting {
+		if pin.waiting {
 			return leadPick{fallback: true}, false, nil
 		}
-		name, err := agentNameQ(q, agent)
-		return leadPick{id: pin, name: name}, true, err
+		return leadPick{id: pin.session, name: pin.name}, true, nil
 	}
 	return leadPick{id: id, name: name, fallback: true}, true, err
 }
@@ -255,27 +242,18 @@ func redirectLeadSessionQ(q leadDB, agent, repo string, now time.Time, quota lea
 // session of the lead, but still receives an addressed message when none is
 // live.
 func resolveLeadSession(q leadDB, agent, repo string, now time.Time) (string, error) {
-	pin, err := agentLeadSessionQ(q, agent)
+	pin, err := leadPinInfoQ(q, agent, now)
 	if err != nil {
 		return "", err
 	}
-	if pin != "" {
-		online, waiting, limited, exists, err := leadPinStateQ(q, pin, now)
-		if err != nil {
-			return "", err
-		}
-		if exists {
-			if !online || (!waiting && !limited) {
-				return pin, nil
-			}
-			if id, _, err := liveLeadSessionQ(q, agent, repo, now); err != sql.ErrNoRows {
-				return id, err
-			}
-			return pin, nil
-		}
+	if pin.exists && (!pin.online || (!pin.waiting && !pin.limited)) {
+		return pin.session, nil
 	}
 	if id, _, err := liveLeadSessionQ(q, agent, repo, now); err != sql.ErrNoRows {
 		return id, err
+	}
+	if pin.exists {
+		return pin.session, nil
 	}
 	pick := func(where string, args ...any) (string, error) {
 		var id string
@@ -325,7 +303,7 @@ func sessionLeadsNamedRepoQ(q leadDB, name, agent, session string) (bool, error)
 		if top != agent {
 			continue
 		}
-		if same, err := isLeadSessionQ(q, top, agent, session); err != nil || same {
+		if same, err := isLeadSessionQ(q, top, session); err != nil || same {
 			return same, err
 		}
 	}

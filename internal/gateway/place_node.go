@@ -1,10 +1,6 @@
 package gateway
 
-import (
-	"time"
-
-	"github.com/niparis/agent-net/internal/protocol"
-)
+import "github.com/niparis/agent-net/internal/protocol"
 
 // The Graph carries each record's place (decision 0089) so the owner's card
 // reads the same lead data as the turn text. A graph read
@@ -24,7 +20,7 @@ type placeIndex struct {
 
 // buildPlaceIndex loads the tree once. The set-based queries are the same data
 // placeText reads one session at a time.
-func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord, now time.Time) (*placeIndex, error) {
+func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*placeIndex, error) {
 	idx := &placeIndex{
 		repoName:      map[string]string{},
 		repoLeadAgent: map[string]string{},
@@ -51,14 +47,16 @@ func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord, now ti
 	if idx.repoLeadAgent, err = orgPairs(s.db, `SELECT r.id,`+repoTopAgentOfSQL("r.id")+` FROM repos r`); err != nil {
 		return nil, err
 	}
-	if idx.agentLead, err = orgPairs(s.db, `SELECT id,COALESCE(lead_session,'') FROM agents`); err != nil {
+	// An archived or replaced pin leads nothing, so its label never shows.
+	if idx.agentLead, err = orgPairs(s.db, `SELECT a.id,a.lead_session FROM agents a JOIN sessions s ON s.id=a.lead_session
+		WHERE a.tombstone=0 AND s.archived_at=0 AND s.replaced_by=''`); err != nil {
 		return nil, err
 	}
 	if idx.agentParent, err = agentParentsQ(s.db); err != nil {
 		return nil, err
 	}
 
-	rows, err := s.db.Query(`SELECT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,''),s.online,s.worker,s.harness,COALESCE(s.limited_until,0),s.last_seen,
+	rows, err := s.db.Query(`SELECT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,''),
 		COALESCE(NULLIF(s.name,''),NULLIF(s.title,''),NULLIF(s.repo_project,''),s.announced_project)
 		FROM sessions s
 		ORDER BY s.last_seen DESC,s.id`)
@@ -66,9 +64,8 @@ func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord, now ti
 		return nil, err
 	}
 	for rows.Next() {
-		var id, agent, repo, worker, harness, label string
-		var online, limited, last int64
-		if err := rows.Scan(&id, &agent, &repo, &online, &worker, &harness, &limited, &last, &label); err != nil {
+		var id, agent, repo, label string
+		if err := rows.Scan(&id, &agent, &repo, &label); err != nil {
 			rows.Close()
 			return nil, err
 		}

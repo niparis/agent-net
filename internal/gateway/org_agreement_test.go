@@ -136,21 +136,17 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 		if _, ok, err := ctoMayAskQ(s.db, id); err != nil || ok != (lead == r.cto || id == chief) {
 			t.Errorf("%s: CTO send gate ok=%v %v", name, ok, err)
 		}
-		// Owner-question routing and held waits read the same lookup.
-		_, _, askLead, asks, err := s.askerLead(id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		waits, err := leadsOfSession(s.db, id)
+		// Owner-question routing reads the same lookup.
+		ask, asks, err := s.askLeadOf(id)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if member(id) {
-			if !asks || askLead != lead || len(waits) != 1 || waits[0].pinned != lead {
-				t.Errorf("%s: asks %v %q, waits %+v; want %q", name, asks, askLead, waits, lead)
+			if !asks || ask.leadSession != lead {
+				t.Errorf("%s: asks %v %q; want %q", name, asks, ask.leadSession, lead)
 			}
-		} else if asks || len(waits) != 0 {
-			t.Errorf("%s: not a member, but asks %v, waits %+v", name, asks, waits)
+		} else if asks {
+			t.Errorf("%s: not a member, but asks %q", name, ask.leadSession)
 		}
 		if lead != "" {
 			if _, ok, err := orderAbove(s.db, lead, id, s.now()); err != nil || !ok {
