@@ -43,7 +43,8 @@ func (m Model) quotasView(w, h int) []string {
 			subscription = append(subscription, sBold.Render(line))
 		}
 	}
-	rows := m.quotaRows()
+	table := m.quotaDisplayRows()
+	rows := table.all
 	nodes, ids := m.quotaNodes()
 	var errors []string
 	reporting := 0
@@ -71,31 +72,8 @@ func (m Model) quotasView(w, h int) []string {
 		}
 	}
 
-	var newest int64
-	var configured, liveUnused, unset, unused []quotaRow
-	relevant := m.quotaUsableProviders()
-	for _, r := range rows {
-		provider := strings.ToLower(r.provider.Provider)
-		if len(r.provider.Windows) > 0 {
-			if relevant[provider] {
-				configured = append(configured, r)
-			} else {
-				liveUnused = append(liveUnused, r)
-			}
-		} else if quotaNotSetUp(r.provider) {
-			unset = append(unset, r)
-		} else {
-			unused = append(unused, r)
-		}
-		if r.at > newest {
-			newest = r.at
-		}
-	}
-	if m.quotaShowUnset {
-		configured = append(configured, liveUnused...)
-		configured = append(configured, unset...)
-		configured = append(configured, unused...)
-	}
+	newest := table.newest
+	configured := table.shown
 	var machines []protocol.UsageNode
 	for _, id := range ids {
 		if nodes[id].Usage.Quotas != nil {
@@ -171,9 +149,6 @@ func (m Model) quotasView(w, h int) []string {
 		subscription = append(subscription, sBold.Render(header))
 	}
 	for rowIndex, r := range configured {
-		if r.at > newest {
-			newest = r.at
-		}
 		p := r.provider
 		windows := p.Windows
 		if len(windows) == 0 {
@@ -302,7 +277,7 @@ func (m Model) quotasView(w, h int) []string {
 			subscription = append(subscription, clip(line, w-4))
 		}
 	}
-	if count := len(liveUnused) + len(unset) + len(unused); count > 0 {
+	if count := table.hidden; count > 0 {
 		action := "s to show"
 		if m.quotaShowUnset {
 			action = "s to hide"
