@@ -35,8 +35,8 @@ func TestGatewayServiceFilesAskForPriority(t *testing.T) {
 	if plist := LaunchdPlist(gateway, "/x/agent-net", "/Users/me"); !strings.Contains(plist, interactive) {
 		t.Errorf("gateway plist lacks ProcessType Interactive:\n%s", plist)
 	}
-	if plist := LaunchdPlist(daemon, "/x/agent-net", "/Users/me"); strings.Contains(plist, "ProcessType") {
-		t.Errorf("only the gateway is Interactive:\n%s", plist)
+	if plist := LaunchdPlist(daemon, "/x/agent-net", "/Users/me"); !strings.Contains(plist, interactive) {
+		t.Errorf("daemon plist lacks ProcessType Interactive:\n%s", plist)
 	}
 }
 

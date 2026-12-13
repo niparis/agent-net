@@ -22,9 +22,17 @@ func refreshDaemonService(platform, path string, environment []string) error {
 		return err
 	}
 	unitChanged := false
+	processTypeChanged := false
 	if platform == "linux" {
 		var err error
 		unitChanged, err = EnsureWorkersSurviveUnit(path)
+		if err != nil {
+			return err
+		}
+	}
+	if platform == "darwin" {
+		var err error
+		processTypeChanged, err = ensureLaunchdInteractive(path)
 		if err != nil {
 			return err
 		}
@@ -53,7 +61,7 @@ func refreshDaemonService(platform, path string, environment []string) error {
 		}
 		return nil
 	}
-	if !changed && !stale {
+	if !processTypeChanged && !changed && !stale {
 		return nil
 	}
 	launchctl, err := exec.LookPath("launchctl")
@@ -85,11 +93,31 @@ exit 1
 	return nil
 }
 
+// ensureLaunchdInteractive adds the launchd process type when the plist has
+// none. An explicit ProcessType belongs to the owner and stays unchanged.
+func ensureLaunchdInteractive(path string) (bool, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false, nil
+	}
+	text := string(raw)
+	rootClose := strings.LastIndex(text, "</dict>")
+	if strings.Contains(text, "<key>ProcessType</key>") || rootClose < 0 || strings.TrimSpace(text[rootClose+len("</dict>"):]) != "</plist>" {
+		return false, nil
+	}
+	text = text[:rootClose] + launchdInteractive + text[rootClose:]
+	return true, os.WriteFile(path, []byte(text), 0o644)
+}
+
 // refreshGatewayPriority adds the priority settings to a gateway service that
 // an older setup wrote. A setting the file already has is the owner's choice
 // and stays. systemd applies the new weights at the reload. launchd and Nice=
 // take effect at the next start of the gateway, which is not forced here.
 func refreshGatewayPriority(platform, path string, nice int) error {
+	if platform == "darwin" {
+		_, err := ensureLaunchdInteractive(path)
+		return err
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil // no file: this machine runs no gateway service
@@ -104,12 +132,6 @@ func refreshGatewayPriority(platform, path string, nice int) error {
 				continue
 			}
 			text = strings.Replace(text, "\nExecStart=", "\n"+line+"\nExecStart=", 1)
-			changed = true
-		}
-	case "darwin":
-		const end = "</dict>\n</plist>"
-		if !strings.Contains(text, "<key>ProcessType</key>") && strings.Contains(text, end) {
-			text = strings.Replace(text, end, launchdInteractive+end, 1)
 			changed = true
 		}
 	}

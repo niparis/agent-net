@@ -79,3 +79,66 @@ func TestRefreshDaemonServiceEnvironmentReload(t *testing.T) {
 		})
 	}
 }
+
+func TestRefreshDaemonServiceAddsProcessTypeOnDarwin(t *testing.T) {
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	launchctl := filepath.Join(dir, "launchctl")
+	if err := os.WriteFile(launchctl, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+calls+"'\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	path := filepath.Join(dir, "daemon.plist")
+	old := "<plist version=\"1.0\"><dict><key>Label</key><string>com.agent-net.daemon</string><key>EnvironmentVariables</key><dict><key>PATH</key><string>" + dir + "</string></dict></dict></plist>"
+	if err := os.WriteFile(path, []byte(old), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshDaemonService("darwin", path, []string{"PATH=" + dir}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(first), "<key>ProcessType</key>\n  <string>Interactive</string>") {
+		t.Fatalf("daemon plist lacks ProcessType Interactive:\n%s", first)
+	}
+	wantCalls := fmt.Sprintf("bootout gui/%d/com.agent-net.daemon\nbootstrap gui/%d %s\n", os.Getuid(), os.Getuid(), path)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		got, _ := os.ReadFile(calls)
+		if string(got) == wantCalls {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("reload calls = %q, want %q", got, wantCalls)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// A second refresh must avoid looking up launchctl, which proves it did not
+	// schedule another reload.
+	if err := os.Remove(launchctl); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshDaemonService("darwin", path, []string{"PATH=" + dir}); err != nil {
+		t.Fatalf("idempotent refresh tried to reload: %v", err)
+	}
+	if again, err := os.ReadFile(path); err != nil || string(again) != string(first) {
+		t.Fatalf("second refresh changed plist: %q, err %v", again, err)
+	}
+
+	// An explicit owner choice is preserved and does not trigger a reload.
+	ownerPath := filepath.Join(dir, "owner.plist")
+	owner := strings.Replace(string(first), "Interactive", "Background", 1)
+	if err := os.WriteFile(ownerPath, []byte(owner), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshDaemonService("darwin", ownerPath, []string{"PATH=" + dir}); err != nil {
+		t.Fatalf("owner ProcessType triggered a reload: %v", err)
+	}
+	gotOwner, err := os.ReadFile(ownerPath)
+	if err != nil || !strings.Contains(string(gotOwner), "<string>Background</string>") {
+		t.Fatalf("owner ProcessType changed: %q, err %v", gotOwner, err)
+	}
+}

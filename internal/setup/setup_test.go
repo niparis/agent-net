@@ -68,6 +68,7 @@ assert d["KeepAlive"] is True and d["RunAtLoad"] is True
 assert d["StandardErrorPath"] == "/Users/me & co/Library/Logs/agent-net-daemon.log", d
 assert d["StandardOutPath"] == d["StandardErrorPath"]
 assert d["AbandonProcessGroup"] is True, d
+assert d["ProcessType"] == "Interactive", d
 assert d["EnvironmentVariables"]["HOME"] == "/Users/me & co", d
 assert d["EnvironmentVariables"]["XDG_DATA_HOME"] == "/Users/me/custom & data", d
 assert d["EnvironmentVariables"]["OPENCODE_DB"] == "opencode-test.db", d
