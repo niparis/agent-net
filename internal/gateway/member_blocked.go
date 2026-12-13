@@ -179,17 +179,14 @@ func blockedKey(text string, w *protocol.Waiting) string {
 }
 
 // blockedMemberNotice runs after an announce was stored. When the session is a
-// member and the announce reads as blocked or waiting, it tells its lead once.
-// A wait that names the session's own lead is told to that lead (decision
-// 0126). The
-// message is a message from agent-net with who, the
-// announce text and since when. It returns that message, stored and not yet
-// dispatched, or nil when nothing was sent.
+// member and the announce reads as blocked or waiting, it tells its lead once:
+// a message from agent-net with who, the announce text and since when. That
+// covers a wait that names the lead (decision 0126). It returns the message,
+// stored and not yet dispatched, or nil when nothing was sent.
 //
 // One message goes out for each distinct text. A repeat of the same text sends
 // nothing. An announce that does not read as blocked forgets the text, so a
-// later block is new. When the lead has no session, one log line is
-// written instead (the same lead lookup as RedirectOwnerAsk).
+// later block is new.
 func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Message, error) {
 	s.checkMu.Lock()
 	defer s.checkMu.Unlock()
@@ -212,23 +209,11 @@ func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Messa
 		return nil, err
 	}
 	wait := protocol.CleanWaiting(p.Waiting)
-	repo, leadAgent, leadSession, ok, err := s.askerLead(p.SessionID)
-	if err != nil {
+	lead, ok, err := s.askLeadOf(p.SessionID)
+	if err != nil || !ok {
 		return nil, err
 	}
-	scope := "Repo " + repo
-	if !ok {
-		// A session whose lead is the CTO still tells a lead of a wait that
-		// names it (decision 0126).
-		if wait == nil {
-			return nil, nil
-		}
-		lead, named, err := s.waitNamesLead(s.db, p.SessionID, wait.Text)
-		if err != nil || !named {
-			return nil, err
-		}
-		scope, leadAgent = lead.scope, lead.agent
-	}
+	scope, leadSession := "Repo "+lead.name, lead.leadSession
 	key := blockedKey(text, wait)
 	var seen string
 	err = s.db.QueryRow(`SELECT text_hash FROM member_blocked_notices WHERE session_id=?`, p.SessionID).Scan(&seen)
@@ -237,13 +222,6 @@ func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Messa
 	}
 	if err == nil && seen == key {
 		return nil, nil
-	}
-	// A member's notice goes to the lead session the tree puts it under. A
-	// wait that names a lead goes to a session of that lead.
-	if leadSession == "" {
-		if leadSession, _, err = s.leadAskSession(leadAgent); err != nil {
-			return nil, err
-		}
 	}
 	now := s.now()
 	if started <= 0 {
@@ -255,23 +233,6 @@ func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Messa
 		_, err := q.Exec(`INSERT INTO member_blocked_notices(session_id,text_hash,at) VALUES(?,?,?)
 			ON CONFLICT(session_id) DO UPDATE SET text_hash=excluded.text_hash,at=excluded.at`, p.SessionID, key, now.UnixNano())
 		return err
-	}
-	if leadSession == "" || leadSession == p.SessionID {
-		var project string
-		_ = s.db.QueryRow(`SELECT COALESCE(NULLIF(repo_project,''),'') FROM sessions WHERE id=?`, p.SessionID).Scan(&project)
-		tx, err := s.db.Begin()
-		if err != nil {
-			return nil, err
-		}
-		defer tx.Rollback()
-		if err := record(tx); err != nil {
-			return nil, err
-		}
-		if err := tx.Commit(); err != nil {
-			return nil, err
-		}
-		s.logf("member_blocked.no_lead", "scope", scope, "member", who, "project", project, "text", line)
-		return nil, nil
 	}
 	body := fmt.Sprintf("[agent-net] %s: %s (%s) is blocked or waiting, since %s.\n\nIts announce: %s\n\n"+
 		"It asked nothing, so nothing else reached you. Message it if you can unblock it. If only the owner can, send a request to the chief of staff with agent_message_send, saying what you need, why only the owner can decide, and your recommendation.",

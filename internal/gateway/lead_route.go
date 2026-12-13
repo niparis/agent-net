@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,11 +12,11 @@ import (
 // routeLead runs in the message transaction after the original reply has been
 // authorized. The normal request gate then checks the actual recipient.
 func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaReader) (string, error) {
-	var senderRepo, senderAgent, harness, worker, cto, chief string
-	err := tx.QueryRow(`SELECT COALESCE(repo_id,''),COALESCE(agent_id,''),harness,worker,
+	var senderRepo, harness, owner, cto, chief string
+	err := tx.QueryRow(`SELECT COALESCE(repo_id,''),harness,COALESCE(CASE WHEN json_valid(worker) THEN json_extract(worker,'$.owner') END,''),
 		COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),''),
 		COALESCE((SELECT value FROM gateway_state WHERE key=?),'')
-		FROM sessions WHERE id=?`, chiefSessionKey, m.From).Scan(&senderRepo, &senderAgent, &harness, &worker, &cto, &chief)
+		FROM sessions WHERE id=?`, chiefSessionKey, m.From).Scan(&senderRepo, &harness, &owner, &cto, &chief)
 	if err != nil {
 		return "", err
 	}
@@ -45,61 +44,33 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 			return "", nil
 		}
 	}
-	if worker != "" {
-		var owner string
-		if err = tx.QueryRow(`SELECT COALESCE(CASE WHEN json_valid(worker) THEN json_extract(worker,'$.owner') END,'') FROM sessions WHERE id=?`, m.From).Scan(&owner); err != nil {
-			return "", err
-		}
-		if owner == m.To {
-			return "", nil
-		}
+	if owner == m.To {
+		return "", nil
 	}
 	// A worker answers to its caller and the chief of staff to the owner, so
 	// neither has a Repo lead to redirect to; a session of an archived Repo
-	// has none either. Those are delivered as addressed, with no note.
-	var repo, agent, targetName string
-	var skip bool
-	err = tx.QueryRow(`SELECT COALESCE(s.repo_id,''),COALESCE(s.agent_id,''),COALESCE(NULLIF(s.name,''),s.id),
-		s.worker<>'' OR s.id=COALESCE((SELECT value FROM gateway_state WHERE key=?),'')
-		OR EXISTS(SELECT 1 FROM repos r WHERE r.id=s.repo_id AND r.archived<>0)
-		FROM sessions s WHERE s.id=?`, chiefSessionKey, m.To).Scan(&repo, &agent, &targetName, &skip)
-	if err != nil {
+	// has none either. A merger runs as its own Agent (decision 0160) and
+	// keeps what is addressed to it. Those are delivered with no note.
+	to, ok, err := sessionLeadInfoQ(tx, m.To)
+	if err == nil && !ok {
+		err = sql.ErrNoRows
+	}
+	if err != nil || to.agent == "" || to.isWorker || m.To == to.chief || to.repoArchived || to.merger {
 		return "", err
 	}
-	if agent == "" || skip {
-		return "", nil
-	}
-	// A merger runs as its own Agent (decision 0160). A message addressed to
-	// it stays with it, as when it ran as the Repo's Agent.
-	if merger, err := sessionIsMergerQ(tx, m.To); err != nil || merger {
-		return "", err
-	}
-	// The recipient's lead is its parent in the Sessions tree (decision
-	// 0205), the answer every other reader uses. A session whose lead is the
-	// CTO, or none, leads itself: nothing is redirected.
-	treeLead, err := sessionLeadQ(tx, m.To)
-	if err != nil {
-		return "", err
-	}
-	var repoLead, repoName string
-	if treeLead != "" && treeLead != cto {
-		// The lead Agent is the one that pins the lead session, even when
-		// the session itself now runs as another Agent.
-		if err = tx.QueryRow(`SELECT COALESCE((SELECT id FROM agents WHERE lead_session=? AND tombstone=0 ORDER BY id LIMIT 1),
-			(SELECT COALESCE(agent_id,'') FROM sessions WHERE id=?))`, treeLead, treeLead).Scan(&repoLead); err != nil {
-			return "", err
-		}
-	}
-	if repoLead != "" && repo != "" {
-		if repoName, err = repoNameQ(tx, repo); err != nil {
-			return "", err
-		}
+	// The recipient's lead is its parent in the Sessions tree (decision 0205).
+	// A session whose lead is the CTO, or none, leads itself: nothing is
+	// redirected.
+	repo, targetName := to.repo, to.name
+	var repoLead string
+	if to.lead != "" && to.lead != cto {
+		repoLead = to.repoLeadAgent
 	}
 	try := func(lead, scope, inRepo string) (string, bool, error) {
 		if lead == "" {
 			return "", false, nil
 		}
-		if same, err := isLeadSessionQ(tx, lead, agent, m.To); err != nil {
+		if same, err := isLeadSessionQ(tx, lead, m.To); err != nil {
 			return "", false, err
 		} else if same {
 			return "", false, nil
@@ -151,21 +122,17 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 		return note, true, nil
 	}
 	if repo != "" && senderRepo != repo && repoLead != "" {
-		note, done, e := try(repoLead, repoName, repo)
+		note, done, e := try(repoLead, to.repoName, repo)
 		if done || e != nil {
 			return note, e
 		}
 	}
 	if repo != "" && senderRepo != repo && repoLead == "" {
 		// No lead session sits above the recipient in its Repo.
-		top, err := repoTopAgentQ(tx, repo)
-		if err != nil {
-			return "", err
-		}
-		if top == "" {
+		if to.repoLeadAgent == "" {
 			return "No lead is set; delivered as addressed.", nil
 		}
-		if lead, err := isLeadSessionQ(tx, top, agent, m.To); err != nil || lead {
+		if lead, err := isLeadSessionQ(tx, to.repoLeadAgent, m.To); err != nil || lead {
 			return "", err
 		}
 		return "Lead has no lead session; delivered as addressed.", nil
@@ -300,12 +267,8 @@ func limitedNote(tx *sql.Tx, recipient string, now time.Time) (string, error) {
 // leadsTheLeadQ says whether session is the lead of the Agent's lead session
 // (decision 0205: for a Repo's lead, that is the CTO session).
 func leadsTheLeadQ(tx *sql.Tx, session, agent string) (bool, error) {
-	var pinned string
-	err := tx.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, agent).Scan(&pinned)
-	if errors.Is(err, sql.ErrNoRows) || pinned == "" {
-		return false, nil
-	}
-	if err != nil {
+	pinned, err := agentLeadSessionQ(tx, agent)
+	if err != nil || pinned == "" {
 		return false, err
 	}
 	above, err := sessionLeadQ(tx, pinned)

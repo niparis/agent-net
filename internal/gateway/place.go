@@ -25,76 +25,43 @@ func namesLine(names []string) string {
 // memberLead names the lead a session answers to inside its Repo, or "" when
 // it has none (decision 0205): a Repo's lead, a merger, the owner, the CTO, a
 // worker, and a session whose lead session is archived or replaced (nothing
-// leads then, so nobody is told to hand work to it). It reads the one lead
-// answer, sessionLeadQ.
+// leads then, so nobody is told to hand work to it).
 func (s *Store) memberLead(session string) (lead, repoName string, err error) {
-	var repo, harness, worker, cto string
-	err = s.db.QueryRow(`SELECT COALESCE(repo_id,''),harness,worker,COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),'') FROM sessions WHERE id=?`, session).Scan(&repo, &harness, &worker, &cto)
-	if err == sql.ErrNoRows {
-		return "", "", nil
-	}
-	if err != nil {
+	i, _, err := sessionLeadInfoQ(s.db, session)
+	if err != nil || i.repo == "" || i.isWorker || protocol.IsOwner(i.harness) || i.harness == "cto" || i.merger ||
+		i.lead == "" || i.lead == i.cto || i.lead == session {
 		return "", "", err
 	}
-	if repo == "" || worker != "" || protocol.IsOwner(harness) || harness == "cto" {
-		return "", "", nil
-	}
-	if merger, err := sessionIsMergerQ(s.db, session); err != nil || merger {
-		return "", "", err
-	}
-	pin, err := sessionLeadQ(s.db, session)
-	if err != nil || pin == "" || pin == cto || pin == session {
-		return "", "", err
-	}
-	var gone bool
-	if err = s.db.QueryRow(`SELECT archived_at<>0 OR replaced_by<>'' FROM sessions WHERE id=?`, pin).Scan(&gone); err == sql.ErrNoRows {
-		return "", "", nil
-	}
-	if err != nil || gone {
-		return "", "", err
-	}
-	if repoName, err = repoNameQ(s.db, repo); err != nil {
-		return "", "", err
-	}
-	return sessionLabel(s.db, pin), repoName, nil
+	return sessionLabel(s.db, i.lead), i.repoName, nil
 }
 
 // placeText is the "your place" block for one session. It is empty for the
 // owner, the CTO and a session the tree puts at the top.
 func (s *Store) placeText(session string) (string, error) {
-	var agent, repo, harness, worker, cto, chief string
-	err := s.db.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,''),harness,COALESCE(CASE WHEN json_valid(worker) THEN json_extract(worker,'$.owner') END,''),
-		COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),''),
-		COALESCE((SELECT value FROM gateway_state WHERE key=?),'')
-		FROM sessions WHERE id=?`, chiefSessionKey, session).Scan(&agent, &repo, &harness, &worker, &cto, &chief)
-	if err == sql.ErrNoRows {
-		return "", nil
-	}
-	if err != nil {
+	i, ok, err := sessionLeadInfoQ(s.db, session)
+	if err != nil || !ok || protocol.IsOwner(i.harness) || i.harness == "cto" || session == i.cto {
 		return "", err
 	}
-	if protocol.IsOwner(harness) || harness == "cto" || session == cto {
-		return "", nil
+	if i.worker != "" {
+		return placePrefix + "Your caller: " + sessionLabel(s.db, i.worker) + ". Report to it, not to the owner.", nil
 	}
-	if worker != "" {
-		return placePrefix + "Your caller: " + sessionLabel(s.db, worker) + ". Report to it, not to the owner.", nil
-	}
-	if session == chief {
+	if session == i.chief {
 		return placePrefix + "You are the chief of staff. You report to the owner.", nil
 	}
-	lead, err := sessionLeadQ(s.db, session)
-	if err != nil {
-		return "", err
-	}
+	lead, agent := i.lead, i.agent
 	var lines []string
 	// A Repo's lead session sits under the CTO session, or has no parent
 	// while no CTO session is registered (decision 0205).
-	if lead == cto || lead == "" {
+	if lead == i.cto || lead == "" {
 		// Only the pinned lead session leads its Agent's Repos. Another
 		// session under the CTO (in no Repo, or in a Repo with no lead
 		// session) is told its lead only.
 		var ledRepos []repoRef
-		if isPinnedLeadQ(s.db, agent, session) {
+		pinned, err := isLeadSessionQ(s.db, agent, session)
+		if err != nil {
+			return "", err
+		}
+		if pinned {
 			if ledRepos, err = ledReposQ(s.db, agent); err != nil {
 				return "", err
 			}
@@ -218,13 +185,6 @@ func sessionLabel(q interface{ QueryRow(string, ...any) *sql.Row }, id string) s
 		return id
 	}
 	return name
-}
-
-// isPinnedLeadQ says whether session is the Agent's pinned lead session.
-func isPinnedLeadQ(q leadDB, agent, session string) bool {
-	var pinned string
-	_ = q.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, agent).Scan(&pinned)
-	return pinned == session
 }
 
 // isWorkerSession says whether a session is an agent-net worker.

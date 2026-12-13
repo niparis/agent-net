@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"testing"
 	"time"
@@ -531,22 +532,22 @@ func TestLeadAskSessionIsNeverTheMerger(t *testing.T) {
 		t.Fatal(err)
 	}
 	merger := mergerOfLead(t, s, node, lead, "merger")
-	got, _, err := s.leadAskSession(agent)
+	got, err := resolveLeadSession(s.db, agent, "", s.now())
 	if err != nil || got != lead {
 		t.Fatalf("live: lead ask session = %s, want the lead %s (%v)", got, lead, err)
 	}
 	if err := s.SetSessionOffline(node, lead); err != nil {
 		t.Fatal(err)
 	}
-	got, _, err = s.leadAskSession(agent)
+	got, err = resolveLeadSession(s.db, agent, "", s.now())
 	if err != nil || got != lead {
 		t.Fatalf("offline: lead ask session = %s, want the waiting lead %s (%v)", got, lead, err)
 	}
 	if _, err := s.db.Exec(`UPDATE sessions SET archived_at=1 WHERE id=?`, lead); err != nil {
 		t.Fatal(err)
 	}
-	got, _, err = s.leadAskSession(agent)
-	if err != nil || got == merger {
+	got, err = resolveLeadSession(s.db, agent, "", s.now())
+	if (err != nil && err != sql.ErrNoRows) || got == merger {
 		t.Fatalf("merger only: lead ask session = %s (%v), want none", got, err)
 	}
 }

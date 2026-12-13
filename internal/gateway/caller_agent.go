@@ -114,8 +114,7 @@ func callerSQLFor(q deliveryQuerier, step, changeID string) (callerSQL, error) {
 	if len(mergers) == 0 {
 		return submittingCallerSQL, nil
 	}
-	// The rule of sessionLeadQ on one read of the tree: sessionLeadQ also loads
-	// the whole session row, which costs too much for every dispatch.
+	// The rule of sessionLeadQ on one read of the tree, shared by all mergers.
 	tree, err := loadPlaceGraph(q)
 	if err != nil {
 		return "", err

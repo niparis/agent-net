@@ -159,7 +159,10 @@ func (s *Store) agentNetLeadSession() (string, error) {
 	if err != nil || agent == "" {
 		return "", err
 	}
-	id, _, err := s.leadAskSession(agent)
+	id, err := resolveLeadSession(s.db, agent, repo, s.now())
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
 	return id, err
 }
 
