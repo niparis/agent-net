@@ -452,8 +452,9 @@ type Daemon struct {
 	pluginHellos        pluginHelloLog
 	settingsMu          sync.Mutex
 	settingsSnapshot    atomic.Pointer[settings.Snapshot]
-	agyEvents           map[string]antigravityEvent // guarded by mu
-	agyStarts           map[string]*agyStartWait    // start ID -> the pane waiting for its conversation, guarded by mu
+	agyEvents           map[string]antigravityEvent      // guarded by mu
+	agyHolders          map[string]map[agyProc]time.Time // conversation to the processes holding it, by last hook; guarded by mu
+	agyStarts           map[string]*agyStartWait         // start ID -> the pane waiting for its conversation, guarded by mu
 	ctoGraph            ctoGraphWindow
 	ctoSettingsMigrated atomic.Bool
 	ctoOnNode           ctoNodeCache
@@ -1088,11 +1089,12 @@ func (d *Daemon) SetSessions(harness string, infos []protocol.SessionInfo) {
 		old.NoProject = false
 		old.GraphExcluded, old.GraphChecked = false, false
 		old.ToolsVersion, old.ToolsOld = "", false // set by the MCP hello, not by discovery
+		old.Warning = ""                           // does not change the repository
 		old.Waiting = nil                          // set by the local hello, not by discovery
 		old.HarnessWaits = false                   // a wait does not change the repository
 		probe := infos[i]
 		probe.Repo, probe.SessionID, probe.Waiting, probe.HarnessWaits = protocol.RepoInfo{}, "", nil, false
-		probe.HarnessActivity = 0
+		probe.HarnessActivity, probe.Warning = 0, ""
 		probe.NoProject = false
 		probe.GraphExcluded, probe.GraphChecked = false, false
 		fresh := known && old != probe

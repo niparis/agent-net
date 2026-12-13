@@ -118,6 +118,8 @@ type SessionRow struct {
 	// Tools is "disconnected" when the session has lost its agent-net tools,
 	// so it cannot reply with agent tools. Absent otherwise.
 	Tools string `json:"tools,omitempty"`
+	// Warning: see SessionInfo. Set only for an online session.
+	Warning string `json:"warning,omitempty"`
 
 	LastSeenAgo  string            `json:"last_seen_ago,omitempty"`
 	Folder       string            `json:"folder,omitempty"`

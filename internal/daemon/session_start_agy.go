@@ -510,7 +510,7 @@ func (d *Daemon) seedResumedAgy(ctx context.Context, pane herdrOpenedPane, r pro
 		d.mu.Lock()
 		old := d.agyEvents[r.NativeID]
 		d.mu.Unlock()
-		if old.Started && agyMainLive(old.PID, old.ProcessStart) {
+		if old.Started && !old.Found && agyMainLive(old.PID, old.ProcessStart) {
 			return
 		}
 		pid := d.agyInPane(pane, r.NativeID)
@@ -531,7 +531,7 @@ func (d *Daemon) seedResumedAgy(ctx context.Context, pane herdrOpenedPane, r pro
 					d.agyEvents = make(map[string]antigravityEvent)
 				}
 				// A hook of this process that came meanwhile knows better.
-				if e := d.agyEvents[r.NativeID]; !e.Started || e.PID != pid || e.ProcessStart != start {
+				if e := d.agyEvents[r.NativeID]; !e.Started || e.Found || e.PID != pid || e.ProcessStart != start {
 					d.agyEvents[r.NativeID] = antigravityEvent{ConversationID: r.NativeID, WorkspacePaths: paths, Event: "Stop", FullyIdle: true,
 						Time: time.Now(), Started: true, PID: pid, ProcessStart: start}
 				}

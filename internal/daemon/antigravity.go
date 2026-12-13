@@ -27,6 +27,9 @@ type antigravityEvent struct {
 	// claim whose turn shows no hook for agyTurnConfirm is checked on the
 	// pane (checkTurn). It is not saved: after a restart Time counts.
 	Claimed time.Time `json:"-"`
+	// Found marks a record discovery made with no hook (agy_discover.go), so
+	// its state is a guess a resume may correct. It is not saved.
+	Found bool `json:"-"`
 }
 
 func (d *Daemon) recordAntigravity(raw json.RawMessage) error {
@@ -149,7 +152,7 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 	d.mu.Lock()
 	old := d.agyEvents[e.ConversationID]
 	d.mu.Unlock()
-	if old.Started && !pidChain(pid)[old.PID] && agyProcess(old.PID) {
+	if old.Started && !pidChain(pid)[old.PID] && agyProcess(old.PID) && !d.agyTakesOver(e, pid, old.WorkspacePaths) {
 		return &agyHookReply{value: map[string]any{}}, nil
 	}
 	if err := d.recordAntigravity(raw); err != nil {
@@ -187,6 +190,7 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 		return &agyHookReply{value: map[string]any{}}, nil
 	}
 	if current.Started && pidChain(pid)[current.PID] {
+		d.noteAgyHolder(e.ConversationID, current.proc(), current.Time)
 		a.noteOwnerInput(e.ConversationID, e.LastUserInput)
 	}
 	a.wake()

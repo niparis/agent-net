@@ -1,0 +1,34 @@
+1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 0 busy                                updated 14:05:00
+╭─Machines─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ● Mac (here) v0.4.0 cpu █░░░░░░░ 12% of 10 mem ██░░ 9.1/16G  disk 180G free                                         │
+│  ● build-vm   v0.4.0 cpu ██████░░ 71% of 4  mem ██░░ 3.2/8.0G disk 31G free   no claude · no opencode                │
+│  ○ old-box    v0.3.2 cpu ?                  mem ?             disk ?                                                 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+Selected session ───────────────────────────────────────────────────────────────────────────────────────────────────────
+  tenebrae-53  agy  idle    CPU 38% (5m 20%)  RAM 1.2G (1.2G)  14 procs
+  repo     tenebrae                                             │     PID   CPU   RAM by CPU
+  agent    -                                                    │    4301  180%  900M node /srv/app/dev-server.js --por…
+  id       s_0000000000000001 pid 4242                          │    4300   40%  600M claude --resume
+  folder   /Users/n/code/tenebrae                               │    4402   18%  1.2G python3 backtest.py --years 10
+  branch   main                                                 │    4410    2%  300M cargo watch -x test
+  model    claude-opus-5-5 · terminal                           │    4500    0%    1M sleep 600
+  2 agy processes hold this conversation (pid 20141 and 73459). │     PID   CPU   RAM by RAM
+  Messages go to pid 73459. Close the other one.                │    4402   18%  1.2G python3 backtest.py --years 10
+  function research                                             │    4301  180%  900M node /srv/app/dev-server.js --por…
+  trust    -                                                    │    4300   40%  600M claude --resume
+  rule     normal                                               │    4410    2%  300M cargo watch -x test
+  remote   https://git.example.com/team/tenebrae.git            │    4501    0%    4M bash -l
+  source   seen in a session and registered                     │
+  messages 14:04  -> s_00000000  request  dispatched            │
+           14:02  -> ci-runner (build-vm)  notification  failed │
+           14:01  <- ci-runner (build-vm)  request  delivered   │
+           13:57  <- strategies (Mac)  reply  delivered         │
+           13:56  -> strategies (Mac)  request  replied         │
+                                                                │
+╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│ c: open the CTO                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+up/down select  enter open (ctrl+] back)  m msg  x stop or remove  G groups  p pin  ? help  q quit

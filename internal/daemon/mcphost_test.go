@@ -106,6 +106,8 @@ func TestMain(m *testing.M) {
 	quotaaxi.SetDiscoveryRootForTesting(os.TempDir())
 	quotaaxi.SetSystemNodeDirsForTesting(nil)
 	hideRealHerdr()
+	scan := testAgyProcesses
+	agyProcesses.Store(&scan)
 	// Do not run the programs of the machine the tests run on.
 	defaultDetect = func(context.Context) []protocol.HarnessInfo { return nil }
 	fakes, err := os.MkdirTemp("", "agent-net-fakes.")

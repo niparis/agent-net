@@ -198,6 +198,9 @@ type SessionInfo struct {
 	// owner should reconnect agent-net in the session.
 	ToolsVersion string `json:"tools_version,omitempty"`
 	ToolsOld     bool   `json:"tools_old,omitempty"`
+	// Warning is one plain sentence about the session that its owner should
+	// act on. Empty from an older daemon.
+	Warning string `json:"warning,omitempty"`
 	// Waiting is set while the session waits for its user (decision 0016).
 	Waiting *Waiting `json:"waiting,omitempty"`
 	// HarnessWaits is set by a discovery adapter when the harness itself says
@@ -491,6 +494,8 @@ type AgentView struct {
 	// ToolsVersion and ToolsOld: see SessionInfo. Empty from an older daemon.
 	ToolsVersion string `json:"tools_version,omitempty"`
 	ToolsOld     bool   `json:"tools_old,omitempty"`
+	// Warning: see SessionInfo.
+	Warning string `json:"warning,omitempty"`
 	// PID is the process ID of the session on its machine (0 when unknown).
 	PID int `json:"pid,omitempty"`
 	// FirstSeen is when the gateway first stored the session, in Unix
