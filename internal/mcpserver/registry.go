@@ -150,11 +150,7 @@ func (d *Dynamic) Watch(ctx context.Context, trigger <-chan struct{}, every time
 		t.Stop()
 		if err := d.Refresh(ctx); err != nil {
 			if isHelloRefused(err) {
-				var stop bool
-				wait, stop = refusal.next(err, every, max(every, 5*time.Minute))
-				if stop {
-					return
-				}
+				wait = refusal.next(err, every, max(every, 5*time.Minute))
 			} else {
 				refusal = helloRetry{}
 				wait, retry = min(retry, every), min(retry*2, every)

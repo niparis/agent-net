@@ -476,21 +476,22 @@ func isPermanentHelloRefusal(err error) bool {
 	return false
 }
 
-func (r *helloRetry) next(err error, every, cap time.Duration) (time.Duration, bool) {
+func (r *helloRetry) next(err error, every, cap time.Duration) time.Duration {
 	if !isHelloRefused(err) {
 		*r = helloRetry{}
-		return every, false
+		return every
 	}
 	if isPermanentHelloRefusal(err) {
 		r.permanent++
 		if r.permanent >= 5 {
-			return 0, true
+			r.delay = cap
+			return cap
 		}
 	} else {
 		r.permanent = 0
 	}
 	r.delay = min(max(every, r.delay)*2, cap)
-	return r.delay, false
+	return r.delay
 }
 
 func helloTimeout(every time.Duration) time.Duration {
@@ -499,8 +500,12 @@ func helloTimeout(every time.Duration) time.Duration {
 }
 
 // Reconnect notices daemon restarts even when the session makes no calls.
-// Permanent hello refusals stop background work; explicit calls still dial.
+// Refusals slow background work without preventing later recovery.
 func (d *Daemon) Reconnect(ctx context.Context, every time.Duration) {
+	d.reconnect(ctx, every, max(every*16, time.Minute))
+}
+
+func (d *Daemon) reconnect(ctx context.Context, every, refusalCap time.Duration) {
 	t := time.NewTimer(every)
 	defer t.Stop()
 	var retry helloRetry
@@ -514,12 +519,9 @@ func (d *Daemon) Reconnect(ctx context.Context, every time.Duration) {
 			cancel()
 			cap := max(every, time.Minute)
 			if isPermanentHelloRefusal(err) {
-				cap = max(every*16, time.Minute)
+				cap = refusalCap
 			}
-			wait, stop := retry.next(err, every, cap)
-			if stop {
-				return
-			}
+			wait := retry.next(err, every, cap)
 			t.Reset(wait)
 		}
 	}

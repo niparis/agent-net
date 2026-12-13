@@ -17,8 +17,6 @@ mkdir -p "$HOME"
 printf 'build: %s\n' "$(git rev-parse HEAD)"
 printf 'step: open daemon log, interleave two refused clients and one accepted client\n'
 "$go_cmd" test ./internal/daemon -run '^TestMCPHelloInterleavedRefusals$' -count=1 -v
-printf 'step: connect a permanently refused MCP process\n'
-"$go_cmd" test ./internal/mcpserver -run '^(TestReconnectStopsPermanentRefusal|TestWatchStopsPermanentRefusal)$' -count=1 -v
-printf 'step: connect before session discovery completes, then accept hello\n'
-"$go_cmd" test ./internal/mcpserver -run '^TestReconnectTransientRefusalConnects$' -count=1 -v
+printf 'step: connect a refused MCP process, keep retrying at the cap, then accept\n'
+"$go_cmd" test ./internal/mcpserver -run '^(TestHelloRetryPermanentRefusalKeepsTrying|TestWatchPermanentRefusalRecovers|TestReconnectPermanentRefusalConnects)$' -count=1 -v
 printf 'errors seen: only the expected test refusals\n'
