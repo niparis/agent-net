@@ -44,7 +44,7 @@ func (d *Daemon) lostSessionGone(info protocol.SessionInfo, sessionID, stopToken
 		return "", false
 	}
 	process := "gone"
-	if token, alive := procToken(info.PID); alive {
+	if token, alive := procTokenWithin(info.PID, lostExitWait); alive {
 		process = "alive"
 		if stopToken != "" && token != stopToken {
 			process = "reused"
@@ -115,6 +115,25 @@ func (d *Daemon) lostSessionGone(info protocol.SessionInfo, sessionID, stopToken
 		file, sf.Status, sf.Kind, sf.Version, job, jobState,
 		service, servicePID, serviceStarted, rosterUpdated, version, reason)
 	return reason, process != "alive"
+}
+
+// lostExitWait bounds how long a loss waits for a process that still runs.
+// Claude removes a session's file as the process ends, so the file can be gone
+// while the process is still exiting, and the process has to be gone for the
+// gateway to resume the session.
+const lostExitWait = 2 * time.Second
+
+// procTokenWithin is procToken, but a process still running is polled until it
+// exits or the wait is over. It returns the last reading.
+func procTokenWithin(pid int, wait time.Duration) (string, bool) {
+	deadline := time.Now().Add(wait)
+	for {
+		token, alive := procToken(pid)
+		if !alive || !time.Now().Before(deadline) {
+			return token, alive
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // claudeLossReason is the short plain sentence a reader gets on the session.

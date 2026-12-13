@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -113,6 +114,31 @@ func TestClaudeBackgroundSessionGoneLogsOnce(t *testing.T) {
 	}
 	if got := len(removals.all()); got != 1 {
 		t.Fatalf("a later pass removed the session again: %d removals", got)
+	}
+}
+
+// Claude removes a session's file as the process ends, so a loss can be read
+// while the process is still exiting. Its exit is what the gateway needs to
+// resume the session, so the loss waits for it instead of reading it once.
+func TestClaudeLostSessionWhoseProcessIsExitingIsGone(t *testing.T) {
+	dir := t.TempDir()
+	sessions := filepath.Join(dir, "sessions")
+	if err := os.MkdirAll(sessions, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The process is still running when the loss is read, and exits soon after.
+	exiting := exec.Command("sleep", "0.3")
+	if err := exiting.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { exiting.Wait() })
+
+	d := &Daemon{cfg: Config{ClaudeSessionsDir: sessions, claudeRosterPath: filepath.Join(dir, "roster.json")}}
+	info := protocol.SessionInfo{Harness: "claude", NativeID: "10efb1b1-d0eb-4923-9ace-6b394583a9c6", PID: exiting.Process.Pid,
+		Cwd: "/Users/n/code/aod", Mode: protocol.ModeBackground}
+	reason, gone := d.lostSessionGone(info, "s_54699a7aebb740f2", "")
+	if !gone {
+		t.Fatalf("a process that exits just after its session file goes is not gone: %q", reason)
 	}
 }
 
