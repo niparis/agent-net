@@ -264,15 +264,15 @@ func TestCTOOperatorOwnerReadStaysPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	caller, _ := helloPi(t, n, "ordinary", "/fixture", true)
-	result, err := n.d.runCTOTool(ctx, "settings_change", json.RawMessage(`{"area":"operator","method":"merger_get","arguments":{}}`))
+	result, err := n.d.runCTOTool(ctx, "settings_change", json.RawMessage(`{"area":"operator","method":"integrations_get","arguments":{}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result == nil {
-		t.Fatal("merger_get returned nil")
+		t.Fatal("integrations_get returned nil")
 	}
-	if _, err := caller.call("merger_get", map[string]any{}); err == nil {
-		t.Fatal("ordinary session read merger_get")
+	if _, err := caller.call("integrations_get", map[string]any{}); err == nil {
+		t.Fatal("ordinary session read integrations_get")
 	}
 }
 
@@ -285,7 +285,7 @@ func TestCTOPrivateOperatorRestoresNetworkIdentity(t *testing.T) {
 	if n.d.ctoSessionID() != "" {
 		t.Fatal("fixture already has a CTO identity")
 	}
-	_, err := cto.ctoTool(context.Background(), json.RawMessage(`{"name":"settings_change","arguments":{"area":"operator","method":"merger_get","arguments":{}}}`))
+	_, err := cto.ctoTool(context.Background(), json.RawMessage(`{"name":"settings_change","arguments":{"area":"operator","method":"integrations_get","arguments":{}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestCTOPrivateRestoreDoesNotMoveHome(t *testing.T) {
 	other.d.cto.pid.Store(int64(os.Getpid()))
 	defer other.d.cto.pid.Store(0)
 	cto := &localConn{d: other.d, client: "cto-mcp", peerPID: os.Getpid()}
-	_, err := cto.ctoTool(context.Background(), json.RawMessage(`{"name":"settings_change","arguments":{"area":"operator","method":"merger_get","arguments":{}}}`))
+	_, err := cto.ctoTool(context.Background(), json.RawMessage(`{"name":"settings_change","arguments":{"area":"operator","method":"integrations_get","arguments":{}}}`))
 	if err == nil {
 		t.Fatal("private identity recovery moved the CTO to another machine")
 	}
@@ -368,15 +368,18 @@ func TestCTOOperatorSessionReplaceAllowed(t *testing.T) {
 	}
 }
 
-// The chief of staff is gone: its two operator methods are unknown to the
-// daemon.
+// The chief of staff is gone: the daemon refuses its two operator methods as it
+// refuses any method it does not know.
 func TestChiefOperatorMethodsAreUnknown(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	n := startWorkerNode(t, g, shortSet, nil)
 	for _, method := range []string{"chief_get", "chief_set"} {
-		if _, err := n.cli.call(method, map[string]any{}); err == nil || !strings.Contains(err.Error(), "unknown method") {
-			t.Errorf("%s = %v, want an unknown method", method, err)
+		if operatorMethods[method] {
+			t.Errorf("%s is still an operator method", method)
+		}
+		if _, err := n.cli.call(method, map[string]any{}); err == nil || !strings.Contains(err.Error(), "is not available to cli clients") {
+			t.Errorf("%s = %v, want the unknown method refusal", method, err)
 		}
 	}
 }

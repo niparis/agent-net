@@ -42,8 +42,12 @@ func killRecordedClaude(t *testing.T, dir string) {
 
 func TestRoleSessionComposableClaudeOptions(t *testing.T) {
 	_, n := roleSessionHarness(t)
+	home, err := ownerHome()
+	if err != nil {
+		t.Fatal(err)
+	}
 	req := protocol.SessionStartRequest{
-		Path:          filepath.Join(n.d.cfg.StateDir, "composable-claude"),
+		Path:          filepath.Join(home, "composable-claude"),
 		Create:        true,
 		Harness:       "claude",
 		Model:         "claude-opus-5-5",
