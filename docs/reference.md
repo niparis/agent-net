@@ -3640,8 +3640,7 @@ OpenCode reports no attached-client signal, so the daemon relies on its idle and
 busy state and treats a foreground mode as attached when a plugin can say it.
 The Sessions row shows `compacted HH:MM (fill N%)` or `compacted HH:MM (idle)`
 in your display time zone after a successful compaction, until a new turn
-clears it. A harness with no compaction command shows
-`compaction not supported for <harness>`.
+clears it.
 
 ### Ending a stopped background Claude tree
 

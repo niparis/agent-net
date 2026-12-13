@@ -1,25 +1,33 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func TestCompactionUnsupportedRowNote(t *testing.T) {
-	m := Model{loc: time.UTC}
-	a := protocol.AgentView{Harness: "agy", Status: "idle"}
-	if got := m.sessionTaskText(a); got != "compaction not supported for agy" {
-		t.Fatalf("note=%q", got)
-	}
-	a.Harness = "codex"
-	if got := m.sessionTaskText(a); got != "" {
-		t.Fatalf("supported harness note=%q", got)
-	}
-	a.Harness = "owner"
-	if got := m.sessionTaskText(a); got != "" {
-		t.Fatalf("owner row note=%q", got)
+// An agy session has no compaction command, and the TASK cell still shows the
+// task it announced: that line is the one the owner reads for each session.
+func TestAgyRowShowsAnnouncedTask(t *testing.T) {
+	const task = "more: standing by to spot-check Standing Orders Slice 2"
+	for _, size := range []struct{ w, h int }{{80, 24}, {120, 34}} {
+		m := quietFixtures(newModel(size.w, size.h))
+		m.activeOnly = false
+		a := &m.snap.Agents[0]
+		a.Harness, a.Model, a.Worker = "agy", "gemini-3.8-flash-low", nil
+		a.Status, a.Online = "idle", true
+		a.Profile.Task = task
+		m.selected = a.SessionID
+		view := m.testView()
+		if strings.Contains(view, "compaction not supp") {
+			t.Fatalf("%dx%d: the TASK cell still shows the compaction note:\n%s", size.w, size.h, view)
+		}
+		if !strings.Contains(view, "more: stand") {
+			t.Fatalf("%dx%d: the announced task is missing:\n%s", size.w, size.h, view)
+		}
+		golden(t, "sessions_agy_task_"+itoa(size.w)+"x"+itoa(size.h), view)
 	}
 }
 
