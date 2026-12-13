@@ -38,10 +38,16 @@ func TestLeadRouteOutsideAndCrew(t *testing.T) {
 		}
 		return m, route
 	}
+	info, _, infoRoute, err := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: target, Type: protocol.TypeNotification, Body: "FYI"})
+	if err != nil || info.To != target || infoRoute != "" {
+		t.Fatalf("notification: %+v %q %v", info, infoRoute, err)
+	}
+	t.Log("frame: notification delivered to Helper; routing note empty")
 	m, route := send(outsider)
 	if m.To != lead || !strings.Contains(m.Body, "originally sent to Helper") || !strings.Contains(route, "Redirected") {
 		t.Fatalf("redirect: %+v %q", m, route)
 	}
+	t.Log("frame: request redirected to the repo lead")
 	m, route = send(lead)
 	if m.To != target || strings.Contains(route, "Redirected") {
 		t.Fatalf("crew redirected: %+v %q", m, route)

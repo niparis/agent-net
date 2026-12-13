@@ -12,6 +12,9 @@ import (
 // routeLead runs in the message transaction after the original reply has been
 // authorized. The normal request gate then checks the actual recipient.
 func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaReader) (string, error) {
+	if m.Type != protocol.TypeRequest {
+		return "", nil
+	}
 	var senderRepo, harness, owner, cto, chief string
 	err := tx.QueryRow(`SELECT COALESCE(repo_id,''),harness,COALESCE(CASE WHEN json_valid(worker) THEN json_extract(worker,'$.owner') END,''),
 		COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),''),
@@ -25,7 +28,7 @@ func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaRe
 		return "", nil
 	}
 	// A reply always reaches the session that sent the message it answers.
-	// Lead routing only applies to new requests and notifications.
+	// Lead routing only applies to new requests.
 	if m.ParentID != "" {
 		var parentSender string
 		if err = tx.QueryRow(`SELECT sender FROM messages WHERE id=?`, m.ParentID).Scan(&parentSender); err != nil && err != sql.ErrNoRows {

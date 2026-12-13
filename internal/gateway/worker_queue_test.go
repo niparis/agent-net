@@ -403,6 +403,43 @@ func TestGatewayQueueHoldsARestartUntilItsMachineHasRoom(t *testing.T) {
 	}
 }
 
+func endedQueueWorker(t *testing.T, f *startsFixture) string {
+	t.Helper()
+	old, err := f.s.UpsertSession(f.nodeB, protocol.SessionInfo{Harness: "claude", NativeID: "ended", Model: "claude-opus-5-5", Worker: &protocol.WorkerInfo{Owner: f.a, Project: "shop"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetWorkerSessionEnded(f.nodeB, old); err != nil {
+		t.Fatal(err)
+	}
+	return old
+}
+
+func TestMessageToQueuedWorkerHasNoEndedNotice(t *testing.T) {
+	f := newGatewayQueueFixture(t, func(protocol.WorkerLaunch) protocol.WorkerLaunched {
+		return protocol.WorkerLaunched{NoRoom: true, Reason: "busy"}
+	})
+	old := endedQueueWorker(t, f)
+	if _, _, err := f.g.resumeEndedWorker(t.Context(), &nodeConn{id: f.nodeA}, protocol.MsgSend{Sender: f.a, Recipient: old, Type: protocol.TypeRequest, Body: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	f.g.bgWG.Wait()
+	raw, _ := json.Marshal(protocol.MsgSend{Sender: f.a, Recipient: old, Type: protocol.TypeRequest, Body: "again", IdempotencyKey: "queued-message"})
+	result, err := f.g.handle(t.Context(), &nodeConn{id: f.nodeA}, "msg.send", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result.(map[string]any)["routing"].(string), "already waits") {
+		t.Fatalf("routing: %v", result)
+	}
+	t.Logf("frame: routing=%s", result.(map[string]any)["routing"])
+	var count int
+	if err := f.s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE sender='agent-net' AND recipient=? AND body LIKE '%it is an ended worker%'`, f.a).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("ended notices: %d, %v", count, err)
+	}
+	t.Log("frame: contradictory ended-worker notices=0")
+}
+
 func TestGatewayQueueRestartsAWaitingWorker(t *testing.T) {
 	var full atomic.Bool
 	full.Store(true)
@@ -547,4 +584,32 @@ func TestGatewayQueueSlowLaunchDoesNotBlockWrites(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("session.upsert waited for the launch")
 	}
+}
+
+func TestMessageToResumingWorkerHasNoEndedNotice(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	f := newGatewayQueueFixture(t, func(protocol.WorkerLaunch) protocol.WorkerLaunched {
+		close(entered)
+		<-release
+		return protocol.WorkerLaunched{}
+	})
+	defer close(release)
+	f.g.opts.ResumeAnswerWait = time.Millisecond
+	old := endedQueueWorker(t, f)
+	raw, _ := json.Marshal(protocol.MsgSend{Sender: f.a, Recipient: old, Type: protocol.TypeRequest, Body: "again", IdempotencyKey: "resume-message"})
+	result, err := f.g.handle(t.Context(), &nodeConn{id: f.nodeA}, "msg.send", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-entered
+	if !strings.Contains(result.(map[string]any)["routing"].(string), "starting again") {
+		t.Fatalf("routing: %v", result)
+	}
+	t.Logf("frame: routing=%s", result.(map[string]any)["routing"])
+	var count int
+	if err := f.s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE sender='agent-net' AND recipient=? AND body LIKE '%it is an ended worker%'`, f.a).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("ended notices: %d, %v", count, err)
+	}
+	t.Log("frame: contradictory ended-worker notices=0")
 }

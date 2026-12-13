@@ -168,6 +168,15 @@ func (g *Gateway) waitingReason(a protocol.AgentView, m protocol.Message) string
 	}
 	switch {
 	case a.Worker != nil:
+		g.wakeMu.Lock()
+		resuming := g.workerResumes[a.SessionID] > 0
+		g.wakeMu.Unlock()
+		if resuming {
+			return ""
+		}
+		if queued, err := g.resumeIsQueued(a.SessionID); err == nil && queued {
+			return ""
+		}
 		return "it is an ended worker, and a message does not start a worker. It is delivered only if the worker is started again"
 	case a.Harness == "pi" && g.autonomyWake(a):
 		return "it is offline, and Pi sessions are not woken by messages. It is delivered when the session starts again"
