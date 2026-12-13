@@ -147,11 +147,18 @@ func runWorkers(ctx context.Context, op operator.Operator, out io.Writer, args [
 	}
 	var loads []machineLoad
 	var queued []protocol.QueuedWorker
+	var usageError string
 	// The panel of one Claude Code session asks for its rows every few seconds.
 	// The machines' room and queues are not that session's, and reading them is
 	// a usage call to the gateway for the whole network, so it is left out.
 	if *ownerClaude == "" {
-		if u, err := op.Usage(cctx); err == nil {
+		u, err := usageRead(ctx, op)
+		switch {
+		case err != nil:
+			usageError = err.Error()
+		case u.GatewayError != "":
+			usageError = u.GatewayError
+		default:
 			loads = machineLoads(u)
 			if u.Gateway != nil {
 				queued = u.Gateway.Queue
@@ -173,9 +180,13 @@ func runWorkers(ctx context.Context, op operator.Operator, out io.Writer, args [
 		b, _ := json.MarshalIndent(struct {
 			protocol.WorkersResult
 			PanelVersion string `json:"panel_version"`
-		}{protocol.WorkersResult{Workers: titled, Queued: queued}, agentfiles.ClaudeWorkersPanelVersion()}, "", "  ")
+			UsageError   string `json:"usage_error,omitempty"`
+		}{protocol.WorkersResult{Workers: titled, Queued: queued}, agentfiles.ClaudeWorkersPanelVersion(), usageError}, "", "  ")
 		fmt.Fprintln(out, string(b))
 		return nil
+	}
+	if usageError != "" {
+		fmt.Fprintf(out, "the machines' room and queued starts are not shown: %s\n", usageError)
 	}
 	for _, m := range loads {
 		// A start waits for any machine, so every machine's room says why.
@@ -220,6 +231,14 @@ func runWorkers(ctx context.Context, op operator.Operator, out io.Writer, args [
 		return qw.Flush()
 	}
 	return nil
+}
+
+// usageRead reads the machines' room and queue. It has a time budget of its
+// own: the workers read before it must not use up the time it needs.
+func usageRead(ctx context.Context, op operator.Operator) (protocol.UsageResult, error) {
+	cctx, cancel := context.WithTimeout(ctx, operator.Timeout)
+	defer cancel()
+	return op.Usage(cctx)
 }
 
 type machineLoad struct {

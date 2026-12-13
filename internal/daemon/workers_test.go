@@ -56,6 +56,13 @@ func fakeInventory(context.Context) []protocol.HarnessInfo {
 // startWorkerNode starts a node that can run workers. The settings are short.
 func startWorkerNode(t *testing.T, g *testGateway, set WorkerSettings, cfg func(*Config)) *workerNode {
 	t.Helper()
+	return startWorkerNodeSampled(t, g, set, cfg, true)
+}
+
+// startWorkerNodeSampled is startWorkerNode. Without a sampler the machine
+// measures no CPU or memory, as a machine that runs none does.
+func startWorkerNodeSampled(t *testing.T, g *testGateway, set WorkerSettings, cfg func(*Config), sampled bool) *workerNode {
+	t.Helper()
 	logs := &logBuf{}
 	n := startNode(t, g, nodeOpts{exe: "/x/opencode", cmdline: "pi", detect: fakeInventory, interval: time.Hour,
 		logger: log.New(logs, "", 0), cfg: func(c *Config) {
@@ -77,7 +84,7 @@ func startWorkerNode(t *testing.T, g *testGateway, set WorkerSettings, cfg func(
 					c.Workers.StartGap = -1
 				}
 			}
-			if c.UsageSampler == nil {
+			if sampled && c.UsageSampler == nil {
 				reader := &procReader{}
 				reader.tick(0)
 				c.UsageSampler = usage.NewWith(reader, time.Hour, 5*time.Minute, nil)

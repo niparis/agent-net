@@ -1389,13 +1389,14 @@ func (m *Model) expirePendingStops() {
 }
 
 // applyUsage keeps the usage and counts of a refresh that asked for them. An
-// error keeps the last figures, which go stale by themselves.
+// error, or an answer whose gateway part could not be read, keeps the last
+// figures, which go stale by themselves.
 func (m *Model) applyUsage(r fetchedMsg) {
 	if !r.askedUsage {
 		return
 	}
 	m.usage.at = r.at
-	if r.usageErr == nil {
+	if r.usageErr == nil && r.usage.GatewayError == "" {
 		m.usage.raw, m.usage.have = r.usage, true
 	}
 	if r.countsErr == nil {

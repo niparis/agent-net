@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -116,5 +118,51 @@ func TestWorkersOfOneClaudeSessionDoNotReadMachineUsage(t *testing.T) {
 	}
 	if f.usageCalls != 1 || !strings.Contains(out.String(), "q_1") {
 		t.Fatalf("usage calls %d: %s", f.usageCalls, out.String())
+	}
+}
+
+// When the machines' room and queue cannot be read, the owner is told in one
+// line, in the table and in the JSON. A silent empty list hides the starts that
+// wait.
+func TestWorkersCommandSaysWhenUsageCannotBeRead(t *testing.T) {
+	const line = "the machines' room and queued starts are not shown: gateway busy"
+	for name, f := range map[string]*fakeOp{
+		"read fails":     {usageErr: errors.New("gateway busy")},
+		"gateway failed": {usage: protocol.UsageResult{GatewayError: "gateway busy"}},
+	} {
+		var out bytes.Buffer
+		if err := runWorkers(context.Background(), f, &out, nil); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), line) {
+			t.Errorf("%s: table lacks the line %q:\n%s", name, line, out.String())
+		}
+		out.Reset()
+		if err := runWorkers(context.Background(), f, &out, []string{"-json"}); err != nil {
+			t.Fatal(err)
+		}
+		var res struct {
+			UsageError string `json:"usage_error"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &res); err != nil || res.UsageError != "gateway busy" {
+			t.Errorf("%s: json usage_error %q (%v): %s", name, res.UsageError, err, out.String())
+		}
+	}
+}
+
+// The workers read and the usage read each get their own time. A slow workers
+// read must not leave the usage read with what is left of one shared budget.
+func TestWorkersUsageReadHasItsOwnBudget(t *testing.T) {
+	f := &fakeOp{workersDelay: 10 * time.Millisecond}
+	if err := runWorkers(context.Background(), f, &bytes.Buffer{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	workersBy, ok1 := f.workersCtx.Deadline()
+	usageBy, ok2 := f.usageCtx.Deadline()
+	if !ok1 || !ok2 {
+		t.Fatal("a read has no deadline")
+	}
+	if !usageBy.After(workersBy) {
+		t.Errorf("usage read deadline %v is not after the workers read's %v: they share one budget", usageBy, workersBy)
 	}
 }

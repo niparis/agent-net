@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -336,5 +337,26 @@ func TestMachineDiskFreeUsesLowAndWarningColors(t *testing.T) {
 	}
 	if got := m.machineDiskCell(machineFigures{disk: "disk free", diskFree: 20 << 30}); got != "disk free" {
 		t.Errorf("20 GiB free should be uncolored: %q", got)
+	}
+}
+
+// A refresh whose gateway part failed keeps the last queue. An answer with no
+// queue from a failed gateway read must not clear a start that still waits.
+func TestHeaderKeepsTheQueueWhenTheGatewayPartFails(t *testing.T) {
+	// The counts were not read in this refresh, so the header keeps them.
+	failed := fetchedMsg{askedUsage: true, at: t0, countsErr: errors.New("not read"),
+		usage: protocol.UsageResult{NodeID: "n_mac", Hostname: "Mac", GatewayError: "gateway busy"}}
+	m := headerModel(160, 30)
+	if got := m.queuedWorkers(); got != 1 {
+		t.Fatalf("queued before the refresh: %d, want 1", got)
+	}
+	m.applyUsage(failed)
+	if got := m.queuedWorkers(); got != 1 {
+		t.Fatalf("queued after a failed gateway read: %d, want the last 1", got)
+	}
+	for _, size := range [][2]int{{80, 24}, {120, 34}} {
+		m := headerModel(size[0], size[1])
+		m.applyUsage(failed)
+		t.Logf("%dx%d after the gateway read failed\n%s", size[0], size[1], strings.Join(lines(m.testView()), "\n"))
 	}
 }

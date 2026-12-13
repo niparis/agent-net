@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/operator"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -24,8 +25,14 @@ type fakeOp struct {
 	workers  []protocol.WorkerView
 	result   protocol.WorkerStartResult
 	usage    protocol.UsageResult
+	// usageErr is what the usage read fails with.
+	usageErr error
 	// usageCalls counts the usage reads, which cost a trip to the gateway.
 	usageCalls int
+	// workersDelay makes the workers read slow, as a busy gateway does.
+	workersDelay time.Duration
+	// The contexts the reads got, to see the time each one was given.
+	workersCtx, usageCtx context.Context
 }
 
 func (f *fakeOp) Snapshot(context.Context) (operator.Snapshot, error) {
@@ -65,13 +72,15 @@ func (f *fakeOp) SessionResume(context.Context, protocol.SessionResumeRequest) (
 func (f *fakeOp) SessionStartGet(context.Context, string) (protocol.StartedSession, error) {
 	return protocol.StartedSession{}, f.err
 }
-func (f *fakeOp) Workers(_ context.Context, q protocol.WorkersQuery) ([]protocol.WorkerView, error) {
-	f.workersQ = q
+func (f *fakeOp) Workers(ctx context.Context, q protocol.WorkersQuery) ([]protocol.WorkerView, error) {
+	f.workersQ, f.workersCtx = q, ctx
+	time.Sleep(f.workersDelay)
 	return f.workers, f.err
 }
-func (f *fakeOp) Usage(context.Context) (protocol.UsageResult, error) {
+func (f *fakeOp) Usage(ctx context.Context) (protocol.UsageResult, error) {
 	f.usageCalls++
-	return f.usage, nil
+	f.usageCtx = ctx
+	return f.usage, f.usageErr
 }
 func (f *fakeOp) UsageTop(context.Context, string) (protocol.UsageTop, error) {
 	return protocol.UsageTop{}, nil
