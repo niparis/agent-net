@@ -99,6 +99,9 @@ func workerGitRoots(ctx context.Context, dir string) []string {
 			roots = append(roots, p)
 		}
 	}
+	for _, name := range []string{"packed-refs", "packed-refs.lock"} {
+		roots = append(roots, filepath.Join(common, name))
+	}
 	return roots
 }
 
