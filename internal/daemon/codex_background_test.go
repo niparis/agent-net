@@ -16,11 +16,25 @@ type idleUnloadingCodex struct {
 	d                  *Daemon
 	subscribed, loaded bool
 	resumes            int
+	archived           bool
+	operations         []string
 }
 
-func (f *idleUnloadingCodex) call(_ context.Context, method string, _ any) (json.RawMessage, error) {
+func (f *idleUnloadingCodex) call(_ context.Context, method string, params any) (json.RawMessage, error) {
+	f.operations = append(f.operations, method)
+	if method == "thread/unarchive" {
+		p, ok := params.(map[string]any)
+		if !ok || p["threadId"] != "saved-thread" {
+			return nil, fmt.Errorf("unknown archived thread: %v", params)
+		}
+		f.archived = false
+		return json.RawMessage(`{"thread":{"id":"saved-thread"}}`), nil
+	}
 	if method != "thread/resume" {
 		return nil, fmt.Errorf("unexpected method %s", method)
+	}
+	if f.archived {
+		return nil, fmt.Errorf("session saved-thread is archived. Run codex unarchive first")
 	}
 	f.resumes++
 	f.subscribed, f.loaded = true, true
@@ -110,5 +124,21 @@ func TestCodexRetentionLeavesWorkersAlone(t *testing.T) {
 	}
 	if len(d.ownerCodex) != 0 {
 		t.Fatal("worker acquired an owner subscription")
+	}
+}
+
+func TestCodexStoppedConversationResumes(t *testing.T) {
+	d, f := backgroundCodexFixture(t)
+	f.archived = true
+	r, err := d.prepareOwnerCodexOn(context.Background(), protocol.StartedSession{Harness: "codex", NativeID: "saved-thread", Path: t.TempDir()}, true, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.NativeID != "saved-thread" || !f.subscribed || f.archived {
+		t.Fatal("resume did not restore the same stopped conversation")
+	}
+	want := []string{"thread/resume", "thread/unarchive", "thread/resume"}
+	if fmt.Sprint(f.operations) != fmt.Sprint(want) {
+		t.Fatalf("operations %v, want %v", f.operations, want)
 	}
 }

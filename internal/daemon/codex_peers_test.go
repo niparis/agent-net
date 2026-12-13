@@ -63,9 +63,11 @@ type fakeShared struct {
 	t    *testing.T
 	home string
 
-	mu      sync.Mutex
-	threads map[string]*fakeThread
-	queued  []fakeQueued
+	mu           sync.Mutex
+	threads      map[string]*fakeThread
+	archived     map[string]*fakeThread
+	archiveError string
+	queued       []fakeQueued
 	// steers holds the turn/steer calls, in order (decision 0180).
 	steers []fakeSteer
 	// turns holds the prompts of turn/start, in order.
@@ -225,6 +227,22 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 		case "initialize":
 			f.mu.Unlock()
 			reply(map[string]any{"userAgent": "fake", "codexHome": f.home}, "")
+			continue
+		case "thread/archive":
+			if f.archiveError != "" {
+				msg := f.archiveError
+				f.mu.Unlock()
+				reply(nil, msg)
+				continue
+			}
+			if f.archived == nil {
+				f.archived = map[string]*fakeThread{}
+			}
+			f.archived[p.ThreadID] = f.threads[p.ThreadID]
+			delete(f.threads, p.ThreadID)
+			f.mu.Unlock()
+			reply(map[string]any{}, "")
+			f.notifyWith("thread/archived", map[string]any{"threadId": p.ThreadID})
 			continue
 		case "thread/resume":
 			id := p.ThreadID

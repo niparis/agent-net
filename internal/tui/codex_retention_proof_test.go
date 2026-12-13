@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -85,6 +86,51 @@ func TestCodexQuitProofScenario(t *testing.T) {
 				t.Fatalf("ended conversation missing:\n%s", frame)
 			}
 			writeProofFrame(t, "codex-quit", size[0], size[1], step.name, step.action, "only online threads appear until ended sessions are requested", frame)
+		}
+	}
+}
+
+func TestCodexStopProofScenario(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 34}} {
+		for _, step := range []string{"open", "confirm", "stopping", "stopped"} {
+			m := codexQuitProofModel(size[0], size[1], true)
+			m.snap.Agents[0].Mode = protocol.ModeBackground
+			src := m.src.(*fakeSource)
+			src.snap = m.snap
+			src.stopNote = "Stopped assets. The conversation is archived in Codex."
+			action := "open Sessions on the idle shared-server Codex thread"
+			if step != "open" {
+				m, _ = press(m, keyRune("x"))
+				action = "press x on the Codex row"
+			}
+			if step == "stopping" || step == "stopped" {
+				var cmd tea.Cmd
+				m, cmd = press(m, keyRune("y"))
+				if cmd == nil {
+					t.Fatal("stop did not start")
+				}
+				action = "press y to stop the Codex thread"
+				if step == "stopped" {
+					m = finish(t, m, cmd)
+					if src.stopped != "s_quit" {
+						t.Fatal("stop targeted another session")
+					}
+					snap := src.snap
+					snap.Agents = append([]protocol.AgentView(nil), snap.Agents...)
+					snap.Agents[0].Online = false
+					m.applyFetch(fetchedMsg{snap: snap, at: t0})
+					m.usage.counts = &protocol.SessionCounts{}
+					action = "receive the stop reply and offline snapshot"
+				}
+			}
+			frame := ansi.Strip(m.testView())
+			if step == "stopping" && !strings.Contains(frame, "stopping") {
+				t.Fatalf("missing pending stop:\n%s", frame)
+			}
+			if step == "stopped" && (sessionRowLine(frame, "assets") != "" || !strings.Contains(frame, "archived in Codex")) {
+				t.Fatalf("stop result missing:\n%s", frame)
+			}
+			writeProofFrame(t, "codex-stop", size[0], size[1], step, action, "stop ends the selected thread and keeps its conversation in Codex's archive", frame)
 		}
 	}
 }

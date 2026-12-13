@@ -99,3 +99,55 @@ Record errors for every step, including an explicit 'none' when no error appears
 Capture 80x24 and 120x34 frames if reviewing the TUI. No TUI rendering changed.
 Real-program frames are deferred to release verify. This worker must not start
 a real app-server or access the owner's running server.
+
+## Quit and shared-thread stop after merge
+
+Run the fake scenario and renderer first:
+
+```
+scripts/verify-codex-background.sh
+```
+
+It records the build commit, errors and frames for open, quit, ended-session
+view, stop confirmation, pending stop and completed stop. Locale is C, time is
+UTC, sample names are fixed, and sizes are 80x24 and 120x34.
+
+The unsandboxed release verifier then uses `realCodexFirstMessageNode` from
+`internal/daemon/codex_first_message_real_test.go`. That fixture starts a private
+real Codex server with a localhost fake model, temporary HOME and CODEX_HOME,
+and temporary agent-net config, state, socket, gateway and Claude-session roots.
+Do not point it at an existing server or supply model credentials.
+
+1. Record `git rev-parse HEAD` and `codex --version`. Start the fixture with
+   `AGENT_NET_REAL_CODEX_BIN` set to the installed Codex binary. Start two
+   throwaway threads with `sessionStart`, with first message `Reply in one
+   word.`. Wait for their completed turns in the rollouts. Record their native
+   IDs and session IDs. Call `server/diagnostics` on the private app-server
+   connection and record `process.id`. The fixture uses a Unix-to-TCP proxy,
+   so the socket peer PID identifies the proxy rather than Codex.
+2. Open a 120x34 terminal, with the fixture's temporary HOME and CODEX_HOME,
+   `TERM=xterm-256color`, `LC_ALL=C` and `TZ=UTC`. In the fixture repository run
+   `codex resume --remote unix:// THREAD_A`, replacing THREAD_A with its native
+   ID. Wait for its transcript and input prompt, then type `/quit` and Enter.
+   Wait for the terminal client to exit. Wait for the daemon's online listing
+   to omit thread A within the configured presence interval. Capture the
+   listing and `thread/read` result. Thread B must remain online and the server
+   PID must remain unchanged. Record errors, including `none` when clear.
+3. Independently create another pair of fixture threads. Stop thread A through
+   `sessionStopLocal` using its session ID. Expect a successful result saying
+   its conversation is archived in Codex. Wait for the online listing to omit
+   A. Read B through the same app-server connection and confirm it remains
+   loaded. Confirm the server PID is unchanged. For the busy pass, hold the
+   local fake-model response open until its request context is canceled by
+   stop. Wait for `turn/started` and confirm `thread/read` reports active, then
+   request stop. Do not use a fixed pause to establish either state.
+4. Resume the stopped conversation through `sessionResumeLocal`. Expect
+   `thread/unarchive` followed by resume of the same native ID, a live session
+   and its earlier transcript. End only these throwaway threads.
+5. Capture the open, quit, stop and resumed states again at 80x24. Record the
+   action, frame, commit and errors for each step. The owner's own `/quit`
+   after release is the final check.
+
+A new listener that the verifier adds must use `testsock.Skip`. A new terminal
+helper must use `testpty.Skip`. Run the protocol fake and renderer in the
+sandbox. Run the real CLI steps in the unsandboxed verify step after merge.
