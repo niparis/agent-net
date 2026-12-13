@@ -40,7 +40,7 @@ func (f *idleUnloadingCodex) message() error {
 	return nil
 }
 
-func backgroundCodexFixture(t *testing.T) (*Daemon, *idleUnloadingCodex) {
+func isolateCodexTest(t *testing.T) {
 	t.Helper()
 	root := t.TempDir()
 	for key, path := range map[string]string{
@@ -49,6 +49,11 @@ func backgroundCodexFixture(t *testing.T) (*Daemon, *idleUnloadingCodex) {
 	} {
 		t.Setenv(key, filepath.Join(root, path))
 	}
+}
+
+func backgroundCodexFixture(t *testing.T) (*Daemon, *idleUnloadingCodex) {
+	t.Helper()
+	isolateCodexTest(t)
 	d, _, _ := newStateCleanupDaemon(t)
 	d.sessions = make(map[string]*localSession)
 	d.cfg.testGatewayCall = func(context.Context, string, any) (json.RawMessage, bool, error) {

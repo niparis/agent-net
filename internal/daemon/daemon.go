@@ -559,7 +559,7 @@ type Daemon struct {
 	// session look new. It is loaded from the state database, so a daemon
 	// restart keeps it. Guarded by mu.
 	announcedSessions map[string]bool
-	// ownerStopped is when the owner stopped each OpenCode session that nothing
+	// ownerStopped is when the owner stopped each shared session that nothing
 	// lifted yet (Unix milliseconds), keyed by harness and native ID. It mirrors
 	// the state database, so a hello does not read it. Guarded by mu.
 	ownerStopped map[string]int64
