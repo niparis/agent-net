@@ -31,6 +31,43 @@ func TestSessionStallPendingAndWorkers(t *testing.T) {
 	}
 }
 
+// The check reads only live sessions, so it must still clear the mark of a
+// marked session that left that set.
+func TestSessionStallMarkClearsWhenSessionCannotStall(t *testing.T) {
+	t.Parallel()
+	s, c := newTestStore(t)
+	node, _, err := s.CreateNode("test-host", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, name := range []string{"offline", "waiting", "worker"} {
+		if ids[name], err = s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: name, Status: "busy"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.advance(21 * time.Minute)
+	if err := s.checkSessionStalls(); err != nil {
+		t.Fatal(err)
+	}
+	for name, set := range map[string]string{"offline": "online=0", "waiting": `waiting='{"text":"x"}'`, "worker": `worker='{"id":"w_test"}'`} {
+		if a, _, _ := s.Agent(ids[name]); a.StalledSince == 0 {
+			t.Fatalf("%s: not marked before the change", name)
+		}
+		if _, err := s.db.Exec(`UPDATE sessions SET `+set+` WHERE id=?`, ids[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.checkSessionStalls(); err != nil {
+		t.Fatal(err)
+	}
+	for name, id := range ids {
+		if a, _, _ := s.Agent(id); a.StalledSince != 0 {
+			t.Fatalf("%s: mark kept: %d", name, a.StalledSince)
+		}
+	}
+}
+
 // A stall marks the session, logs session.stalled, and sends one idempotent
 // notice to the session's repo/team lead if online, else to the chief of staff
 // (decision 0196).

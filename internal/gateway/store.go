@@ -171,6 +171,15 @@ DROP TABLE IF EXISTS worker_ratings`,
 )`,
 	// 268: what an automatic start asked for, so it can move to another model.
 	`ALTER TABLE worker_starts ADD COLUMN request TEXT NOT NULL DEFAULT ''`,
+	// 269: the minute stall check reads only live sessions instead of every
+	// session the file ever held, and finds the open changes of a caller and
+	// the online workers of a session without scanning those tables. The
+	// notice sweep runs on every session report, so its nudge carrier lookup
+	// reads only nudge messages instead of every stored message in the file.
+	`CREATE INDEX sessions_stall_scan ON sessions (harness) WHERE online=1 AND worker='' AND waiting='';
+CREATE INDEX sessions_online_workers ON sessions (online) WHERE online=1 AND worker<>'';
+CREATE INDEX delivery_changes_caller ON delivery_changes (caller, state, revision);
+CREATE INDEX messages_agent_net_pending ON messages (sender, idem_key) WHERE sender='agent-net' AND state IN ('stored','dispatched')`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The

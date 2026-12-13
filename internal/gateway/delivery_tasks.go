@@ -263,8 +263,8 @@ func retireUnlinkedStepMessages(ex sqlExecer) (int64, error) {
 // expired. The carrier is the text a session sees, so retiring only the
 // originals would still deliver a reminder that no longer applies.
 func retireEmptyNudgeBatches(ex sqlExecer) (int64, error) {
-	res, err := ex.Exec(`UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched')
-		AND idem_key LIKE 'nudge:%'
+	res, err := ex.Exec(`UPDATE messages SET state='expired' WHERE sender='agent-net' AND state IN ('stored','dispatched')
+		AND idem_key GLOB 'nudge:*'
 		AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.batch_id=messages.id AND o.state<>'expired')`)
 	if err != nil {
 		return 0, err

@@ -49,6 +49,13 @@ func (s *Store) checkSessionStalls() error {
 		return err
 	}
 	defer tx.Rollback()
+	// A session that cannot stall keeps no mark. Clearing here, with no
+	// correlated lookup, keeps the candidate query below small: it reads only
+	// live sessions and the few rows still marked.
+	if _, err := tx.Exec(`UPDATE sessions SET stalled_since=0
+		WHERE stalled_since>0 AND (online=0 OR worker<>'' OR waiting<>'')`); err != nil {
+		return err
+	}
 	rows, err := tx.Query(`SELECT s.id,s.harness,s.status,s.online,s.worker,s.waiting,
  COALESCE(NULLIF(s.repo_project,''),s.announced_project),s.harness_activity,s.task,
  COALESCE((SELECT MIN(m.created_at) FROM messages m WHERE m.recipient=s.id AND
@@ -56,7 +63,7 @@ func (s *Store) checkSessionStalls() error {
  s.stalled_since,s.stall_asked_for,s.stall_asked_at,
  ` + sessionWaitsForOthersSQL + `
  FROM sessions s
- WHERE s.harness IN ('claude','codex','opencode','pi')`)
+ WHERE s.harness IN ('claude','codex','opencode','pi') AND s.online=1 AND s.worker='' AND s.waiting=''`)
 	if err != nil {
 		return err
 	}
