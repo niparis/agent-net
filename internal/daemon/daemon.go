@@ -1267,7 +1267,7 @@ func (d *Daemon) reportLostSessions(lost []lostSession) {
 		// A session the owner or the CTO stopped through agent-net has a known
 		// cause: it is not an unexplained loss.
 		if !l.ownerStopped {
-			l.remove.Reason, l.remove.Gone = d.claudeSessionGone(l.info, l.remove.SessionID, l.stopToken)
+			l.remove.Reason, l.remove.Gone = d.lostSessionGone(l.info, l.remove.SessionID, l.stopToken)
 		}
 		if !l.hasRemoval {
 			continue

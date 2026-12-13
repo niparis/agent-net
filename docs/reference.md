@@ -3067,15 +3067,18 @@ Codex rows keep their existing enter plans, wrapped in the remote plan when the
 row is on another machine. Other offline harnesses are refused.
 
 A message to an offline Claude background session also asks its machine to
-resume it. This holds whatever the agent's autonomy is. The same happens with no
-message when its process ends without agent-net stopping it (Claude Code does
-this to an idle session) while its lead is online; workers are left alone. A ready unclaimed delivery step assigned to the merger or caller
-asks that specific session's machine to resume it. Node-owned steps wait for an
-online session. Step notifications are queued after the session is online, so
-its backlog is sent in one batch. The machine checks the output of
-`claude agents --json --all`: a matching background record must be `done` or
-`stopped` with no running process, its folder must exist, and the session must
-not be a worker. When the record
+resume it. This holds whatever the agent's autonomy is. With no message, a
+session is resumed when it leaves without agent-net stopping it, while its lead
+is online: a Claude background session whose process ended (Claude Code does
+this to an idle session), a Codex thread, or an OpenCode session. A Codex or
+OpenCode one follows the wake rules above, so its agent's autonomy must be
+`wake`. Workers are left alone. A ready unclaimed delivery step assigned to the
+merger or caller asks that specific session's machine to resume it. Node-owned
+steps wait for an online session. Step notifications are queued after the
+session is online, so its backlog is sent in one batch. The machine checks the
+output of `claude agents --json --all`: a matching background record must be
+`done` or `stopped` with no running process, its folder must exist, and the
+session must not be a worker. When the record
 omits its kind, agent-net must have recorded the session as a background
 session. A live or running record, an unreadable listing, a worker and a folder
 that is gone are refused. When the record is missing, ambiguous or not retired
