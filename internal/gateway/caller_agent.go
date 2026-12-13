@@ -17,7 +17,8 @@ import (
 // session that submitted the change (decision 0148). Any live session of that
 // agent may claim and report it. When no session of the agent is live, the
 // steps that waited past delivery.step_stuck wake the agent; if that fails the
-// repo lead gets them.
+// repo lead gets them. The lead may close a gone caller's change even while
+// owning another step, but may not claim or pass the caller's steps then.
 //
 // The accept and review of a change whose caller is a merger belong to the
 // merger's parent in the Sessions tree (decision 0208): the merger tests and
@@ -42,10 +43,12 @@ const stepNodePrefix = "step_node:"
 
 // ownsOtherStepSQL is true when session a owns a step of change c that is not
 // a caller step, done or open: it is the project's merger, or the node that
-// owns a node step of the change. Such a session does its own step. It is
-// never handed the caller's steps, and may not act on them, so one session
-// does not accept, test and merge the same change. It uses the same identity
-// checks as the step dispatch.
+// owns a node step of the change. Such a session does its own step. It is not
+// handed the caller's steps, and may not act on them, so one session does not
+// accept, test and merge the same change. The one exception is the lead
+// session of the caller's agent while the caller's session is gone: it stands
+// for the caller, and may close the change but not pass an approval. It uses
+// a separate identity check that does not grant claim or pass rights.
 func ownsOtherStepSQL(a string) string {
 	node := `COALESCE(` + a + `.repo_id,NULLIF(` + a + `.repo_project,''),` + a + `.announced_project)`
 	return `(` + mergerSessionSQL(a) + `
@@ -54,7 +57,12 @@ func ownsOtherStepSQL(a string) string {
 }
 
 // liveSessionSQL is a session that can act on delivery steps.
-const liveSessionSQL = `x.online=1 AND x.worker='' AND x.harness NOT IN ('owner','bot','cto')`
+var liveSessionSQL = liveSessionSQLFor("x")
+
+// liveSessionSQLFor writes the same check for another table alias.
+func liveSessionSQLFor(alias string) string {
+	return alias + `.online=1 AND ` + alias + `.worker='' AND ` + alias + `.harness NOT IN ('owner','bot','cto')`
+}
 
 // Resolve each holder once per query so statements can be reused across passes.
 const callerHoldersSQL = `caller_leads(data) AS (VALUES(?)), holders AS MATERIALIZED (
@@ -172,6 +180,19 @@ func callerLeadsJSON(q deliveryQuerier, snapshot ...string) (string, error) {
 const callerHolderAgent = `COALESCE((SELECT a.agent_id FROM sessions a WHERE a.id=h.id),'')`
 
 var callerOwnerKey = `COALESCE(NULLIF(` + callerHolderAgent + `,''),h.id)`
+
+// callerHolderGone is true when the session that holds the caller's step is no
+// longer live. The agent's lead then stands for it, so a caller that is gone
+// does not leave its steps with nobody who may act.
+var callerHolderGone = `NOT EXISTS(SELECT 1 FROM sessions hx WHERE hx.id=h.id AND ` + liveSessionSQLFor("hx") + `)`
+
+// callerAgentLead is true when the session alias is the lead session of its
+// agent. A merger is never the lead here: the merger does not judge its own
+// change (decision 0208).
+func callerAgentLead(alias string) string {
+	return `(SELECT la.lead_session FROM agents la WHERE la.id=` + alias + `.agent_id)=` + alias + `.id AND NOT ` + mergerSessionSQL(alias)
+}
+
 var callerAgentSession = liveSessionSQL + ` AND ` + callerHolderAgent + `<>'' AND x.agent_id=` + callerHolderAgent + ` AND NOT ` + ownsOtherStepSQL("x")
 var callerHolderLive = `EXISTS(SELECT 1 FROM sessions x WHERE (x.id=h.id AND ` + liveSessionSQL + `) OR (` + callerAgentSession + `))`
 var callerLiveSession = `COALESCE((SELECT x.id FROM sessions x WHERE x.id=h.id AND ` + liveSessionSQL + `),
@@ -181,8 +202,8 @@ var callerLeadOffered = `EXISTS(SELECT 1 FROM gateway_state e WHERE e.value='1' 
 var callerOfferedSession = `COALESCE(` + callerLiveSession + `,(SELECT x.id FROM sessions x JOIN agents la ON la.id=x.agent_id WHERE ` + callerLeadOffered + ` AND x.agent_id=` + repoLeadAgentSQL + ` AND ` + liveSessionSQL + ` AND NOT ` + ownsOtherStepSQL("x") + `
  AND la.role<>'merger' AND la.lead_session=x.id ORDER BY x.last_seen DESC,x.id LIMIT 1))`
 var callerHolderActs = `(s.id=h.id OR (` + callerHolderAgent + `<>'' AND s.agent_id=` + callerHolderAgent + ` AND NOT ` + ownsOtherStepSQL("s") + `) OR
- (` + callerLeadOffered + ` AND NOT ` + callerHolderLive + ` AND s.agent_id=` + repoLeadAgentSQL + ` AND NOT ` + ownsOtherStepSQL("s") + `
- AND (SELECT la.lead_session FROM agents la WHERE la.id=s.agent_id)=s.id))`
+ (` + callerLeadOffered + ` AND NOT ` + callerHolderLive + ` AND s.agent_id=` + repoLeadAgentSQL + ` AND NOT ` + ownsOtherStepSQL("s") + ` AND
+ (SELECT la.lead_session FROM agents la WHERE la.id=s.agent_id)=s.id))`
 
 // sessionActsForCaller says whether a session may claim or report a step that
 // the caller owns. The session that already holds the claim always may.
@@ -204,6 +225,30 @@ func sessionActsForCaller(q deliveryQuerier, c protocol.Change, ref protocol.Ste
 	var ok bool
 	err = q.QueryRow(`WITH holder(id) AS (VALUES(?)) SELECT EXISTS(SELECT 1 FROM delivery_changes c, sessions s,holder h WHERE c.id=? AND s.id=? AND `+callerHolderActs+`)`,
 		holder.session, c.ID, session).Scan(&ok)
+	return ok, err
+}
+
+// sessionStandsForGoneCaller says whether a session may act for the caller of
+// c on ref while the session that holds the step is no longer live. Such a
+// session may close the change, but it still may not pass an approval.
+func sessionStandsForGoneCaller(q deliveryQuerier, c protocol.Change, ref protocol.StepRef, session string) (bool, error) {
+	holder, err := resolveCallerHolder(q, c.Caller, ref.Step)
+	if err != nil || holder.session == "" {
+		return false, err
+	}
+	var gone bool
+	err = q.QueryRow(`WITH holder(id) AS (VALUES(?)) SELECT `+callerHolderGone+` FROM delivery_changes c, holder h WHERE c.id=?`,
+		holder.session, c.ID).Scan(&gone)
+	if err != nil || !gone {
+		return false, err
+	}
+	var ok bool
+	err = q.QueryRow(`WITH holder(id) AS (VALUES(?))
+ SELECT EXISTS(SELECT 1 FROM delivery_changes c, sessions s, holder h
+ WHERE c.id=? AND s.id=? AND `+liveSessionSQLFor("s")+` AND (
+ (`+callerHolderAgent+`<>'' AND s.agent_id=`+callerHolderAgent+` AND `+callerAgentLead("s")+`)
+ OR (`+callerLeadOffered+` AND NOT `+callerHolderLive+` AND s.agent_id=`+repoLeadAgentSQL+`
+ AND `+callerAgentLead("s")+`)))`, holder.session, c.ID, session).Scan(&ok)
 	return ok, err
 }
 

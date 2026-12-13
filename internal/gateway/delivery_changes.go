@@ -640,8 +640,15 @@ func (s *Store) reportStep(machine string, q protocol.StepReportRequest, ownerWo
 	// The caller of a change (or the owner) may close it at any step, even when
 	// the step is owned by another node and is not ready yet. The report is
 	// still checked against the pipeline, revision and commit by Accepts, but
-	// the caller does not own the step and does not claim it.
+	// the caller does not own the step and does not claim it. A caller that is
+	// gone hands its change to the session that stands for it, which may close
+	// it too, never pass an approval.
 	closeAnyStep := q.Result == protocol.StepResultClose && (q.SessionID == c.Caller || reporter.harness == "owner")
+	if q.Result == protocol.StepResultClose && !closeAnyStep {
+		if closeAnyStep, err = sessionStandsForGoneCaller(tx, c, q.StepRef, q.SessionID); err != nil {
+			return protocol.StepReportResult{}, err
+		}
+	}
 	if closeAnyStep {
 		by, doer, reportedBy = q.SessionID, reporter, ""
 	}
