@@ -45,7 +45,7 @@ The org tree is a three-level pyramid, computed from the Repo leads (decision 02
 
 The permission level of workers started in a project is the repo setting `workers.sandbox_level`: sandboxed.
 
-A worker start leaves harness, model, provider, effort and machine empty to let the picker choose. Naming one needs the owner's words in `owner_words`, or the start is refused: ask the chief of staff, then start again quoting what the owner typed. The difficulty is judged automatically. `isolation` is `worktree` or `none`; `none` is for read-only or non-code work. `fixes` names a shipped change this work fixes with `fixes_severity` from 1 to 4, `continue` names an ended worker to continue, and `base` names the base branch. Worker harnesses: opencode, claude, pi, codex, agy.
+A worker start leaves harness, model, provider, effort and machine empty to let the picker choose. Naming one needs the owner's words in `owner_words`, or the start is refused: ask the chief of staff, then start again quoting what the owner typed. The difficulty is judged automatically. `isolation` is `worktree` or `none`; `none` is for read-only or non-code work. `fixes` names a shipped change this work fixes with `fixes_severity` from 1 to 4, `continue` names an ended worker to continue, and `base` names a local branch or a remote branch such as `origin/main`; remote branches are fetched before the worker starts. Worker harnesses: opencode, claude, pi, codex, agy.
 
 ## Worker profiles
 
