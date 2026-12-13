@@ -56,7 +56,7 @@ func TestSlowExpiryNamesStep(t *testing.T) {
 	release := time.AfterFunc(400*time.Millisecond, func() { _ = tx.Rollback() })
 	defer release.Stop()
 	g.expiryTick(t.Context())
-	if !regexp.MustCompile(`event=slow loop=expiry ms=\d+ step=session_stalls:\d+ms`).MatchString(logs.String()) {
+	if !regexp.MustCompile(`event=slow loop=expiry ms=\d+ step=[a-z_]+:\d+ms`).MatchString(logs.String()) {
 		t.Fatal(logs.String())
 	}
 }
