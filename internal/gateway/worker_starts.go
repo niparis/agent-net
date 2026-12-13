@@ -102,8 +102,9 @@ func (s *Store) markStartUnknown(nodeID, ref string) error {
 // older daemon (before start tracking) falls back to untracked if not found.
 // A node whose daemon tracks starts must provide a valid tracked reference.
 // A node whose daemon tracks session binding (>= 0.4.131) must provide a reference
-// that is bound to this worker session. A start whose state is not open is refused.
-// If the start is already closed with the same session, it returns alreadyClosed=true.
+// that is bound to this worker session. A start whose state is not open is refused,
+// except one that another call is relaying: that answer asks for a retry. If the
+// start is already closed with the same session, it returns alreadyClosed=true.
 func (s *Store) verifyStart(nodeID, ref, owner, sessionID string) (bool, error) {
 	if ref == "" {
 		return false, reject("start reference required")
@@ -124,6 +125,12 @@ func (s *Store) verifyStart(nodeID, ref, owner, sessionID string) (bool, error) 
 			return true, nil
 		}
 		return false, reject("start %s does not belong to that machine, owner and worker", ref)
+	}
+	if rstate == "starting" {
+		// Another call for this start is relaying its task right now. Ask the
+		// caller to try again: that call closes the start, and the retry then
+		// succeeds without a second task.
+		return false, protocol.RetryableError{Err: reject("start %s is not open yet", ref)}
 	}
 	if rstate != "open" {
 		return false, reject("start %s is not open", ref)

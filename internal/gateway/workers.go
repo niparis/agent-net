@@ -378,7 +378,11 @@ func (g *Gateway) handleWorker(ctx context.Context, nc *nodeConn, typ string, ra
 			return nil, err
 		}
 		if !won {
-			return nil, reject("start %s is not open", p.Ref)
+			// Another call claimed the start between the check and this claim,
+			// or closed it. Either way this call changed nothing, so ask for
+			// it again: the retry sees the closed start and succeeds without a
+			// second task, or claims it if the other call failed.
+			return nil, protocol.RetryableError{Err: reject("start %s is not open yet", p.Ref)}
 		}
 		claimed := true
 		defer func() {

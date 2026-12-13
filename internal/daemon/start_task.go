@@ -21,24 +21,20 @@ const stopInterruptedStartNote = "a daemon restart interrupted this start while 
 // errWorkerEnded is a task send that stopped because the worker ended.
 var errWorkerEnded = errors.New("the worker ended before its task was sent")
 
-// queuedStartWait is how long the task send of a started worker may take. The
-// link waits 20 s for most calls, but the gateway relays this one to the
-// owner's machine, and a gateway that is busy or restarting for an upgrade can
-// need more. A worker that is running should not end for that.
+// queuedStartWait is how long one task-send call may take. It matches the
+// gateway's own wait for the owner's machine to send the task. A call that gets
+// no answer is tried again: a gateway that is busy or restarting must not end a
+// worker that is already running.
 const queuedStartWait = 2 * time.Minute
 
-// errLinkDownForTaskSend is the end of a task send whose gateway link stayed
-// down for the whole deadline of the start.
-var errLinkDownForTaskSend = errors.New("the gateway link stayed down past the start's deadline")
-
 // sendQueuedStart asks the gateway to send a started worker its task
-// ("worker.queued_start"), with a long deadline. While the link is down it
-// waits for it and tries again: a gateway that restarts for a release for a few
-// seconds must not lose a start. A refusal, or a link that stays down past the
-// deadline, ends the start. The call stops when the worker ends.
+// ("worker.queued_start"). A call that gets no answer, a link that drops, or a
+// gateway that asks for the call again does not end a worker that is running:
+// the send waits and tries again, the way the machine repeats a not-started
+// report. Only a real refusal ends the start. The send stops when the worker
+// ends; a start whose task never comes is ended by the worker's own idle limit.
 func (d *Daemon) sendQueuedStart(ctx context.Context, w *worker, p protocol.WorkerQueuedStart) error {
-	wait := d.queuedTaskTimeout()
-	cctx, cancel := context.WithTimeout(withCallWait(ctx, wait+5*time.Second), wait)
+	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if w != nil {
 		ended := d.workerEnded(w)
@@ -63,35 +59,43 @@ func (d *Daemon) sendQueuedStart(ctx context.Context, w *worker, p protocol.Work
 	return err
 }
 
-// sendQueuedStartWhenLinked makes the task call, and while the answer is
-// "not connected" it waits for the link to come back and tries again. The wait
-// ends with the deadline of the start (ctx) or when the caller cancels it. The
-// gateway answers a repeated call for a start it has closed once with success
-// and no second task, so a try after a link that dropped mid-call cannot send
-// the task twice.
+// sendQueuedStartWhenLinked makes the task call, and tries it again while the
+// gateway does not answer, asks for the call again (another send for the same
+// start may still be in flight), or the link is down. The wait ends when the
+// caller cancels it, and a real refusal ends it. The gateway answers a repeated
+// call for a start it has closed once with success and no second task, so a try
+// after a call that did land cannot send the task twice.
 func (d *Daemon) sendQueuedStartWhenLinked(ctx context.Context, p protocol.WorkerQueuedStart) error {
+	wait := d.queuedTaskTimeout()
 	pause := d.cfg.BackoffMin
-	down := false
+	waiting := false
 	for {
-		_, err := d.call(ctx, "worker.queued_start", p)
+		_, err := d.call(withCallWait(ctx, wait), "worker.queued_start", p)
 		if err == nil {
-			if down {
-				d.Logf("worker task send start=%s: gateway link back", p.Ref)
+			if waiting {
+				d.Logf("worker task send start=%s: the gateway has it", p.Ref)
 			}
 			return nil
 		}
-		if !errors.Is(err, errNotConnected) {
+		switch {
+		case errors.Is(err, errNotConnected):
+			if !waiting {
+				d.Logf("worker task send start=%s: gateway link down, waiting for it", p.Ref)
+			}
+		case errors.Is(err, errGatewayTimeout):
+			if !waiting {
+				d.Logf("worker task send start=%s: the gateway did not answer, trying again", p.Ref)
+			}
+		case errors.Is(err, errGatewayRetry):
+			if !waiting {
+				d.Logf("worker task send start=%s: the gateway asked for the call again, trying again", p.Ref)
+			}
+		default:
 			return err
 		}
-		if !down {
-			d.Logf("worker task send start=%s: gateway link down, waiting for it", p.Ref)
-			down = true
-		}
+		waiting = true
 		select {
 		case <-ctx.Done():
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return errLinkDownForTaskSend
-			}
 			return ctx.Err()
 		case <-time.After(pause):
 		}
@@ -122,14 +126,21 @@ const notStartedTries = 5
 
 // sendQueuedTask handles "worker.task": a start has become a worker on
 // another machine, and this machine holds the owner, so it sends the task as
-// the owner would have.
+// the owner would have. The idempotency key comes from the start, so a relay
+// that is repeated for the same start stores the task once.
 func (d *Daemon) sendQueuedTask(ctx context.Context, p protocol.WorkerQueuedStart) error {
 	if p.Owner == "" || p.SessionID == "" || d.sessionByID(p.Owner) == nil {
 		return errors.New("the owner of this queued start is not a session of this machine")
 	}
+	key := ""
+	if p.Ref != "" {
+		// One key per start: a relayed task that is sent again stores once.
+		key = "wtask:" + p.Ref
+	}
 	charter := d.charterBrief(ctx, p.Project)
 	_, err := d.send(ctx, protocol.MsgSend{Sender: p.Owner, Recipient: p.SessionID, Type: protocol.TypeRequest, WorkerTask: true, WorkerTaskRef: p.Ref,
-		Body: protocol.WorkerTaskBodyBriefBar(p.Harness, protocol.WorkerBrief{Notes: p.Task}, p.Worktree, p.Branch, p.Base, p.ProjectRules, charter, p.Permissions, p.OSSandbox, d.SettingsSnapshot(), p.Project, d.barOf(ctx, p.Project))})
+		IdempotencyKey: key,
+		Body:           protocol.WorkerTaskBodyBriefBar(p.Harness, protocol.WorkerBrief{Notes: p.Task}, p.Worktree, p.Branch, p.Base, p.ProjectRules, charter, p.Permissions, p.OSSandbox, d.SettingsSnapshot(), p.Project, d.barOf(ctx, p.Project))})
 	if err == nil {
 		d.queuedStartBegan(p.Ref, p.SessionID)
 	}
