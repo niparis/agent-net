@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -513,5 +514,39 @@ func TestGatewayQueueTakesBackAStartWhoseModelCannotRun(t *testing.T) {
 			t.Fatalf("the next launch has task %q", next.Task)
 		}
 		f.g.bgWG.Wait()
+	}
+}
+
+func TestGatewayQueueSlowLaunchDoesNotBlockWrites(t *testing.T) {
+	launching, release := make(chan struct{}), make(chan struct{})
+	f := newGatewayQueueFixture(t, func(l protocol.WorkerLaunch) protocol.WorkerLaunched {
+		close(launching)
+		<-release
+		return protocol.WorkerLaunched{SessionID: "s_" + l.StartRef}
+	})
+	t.Cleanup(sync.OnceFunc(func() { close(release) }))
+	queueStart(t, f, queueRequest(f))
+	queueReport(t, f, f.nodeB, protocol.RoomOK)
+	select {
+	case <-launching:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the queue did not launch the start")
+	}
+	raw, err := json.Marshal(protocol.SessionUpsert{Session: protocol.SessionInfo{Harness: "claude", NativeID: "during-launch"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.g.handle(t.Context(), &nodeConn{id: f.nodeA}, "session.upsert", raw)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("session.upsert waited for the launch")
 	}
 }

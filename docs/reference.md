@@ -3819,7 +3819,9 @@ timeout waits for the next regular refresh. A refusal or any other error is
 still shown as it is.
 
 Gateway background runs use `event=slow loop=<name> ms=<duration>`; their
-ticker waits are excluded. Step-task dispatches are counted each minute.
+ticker waits are excluded. The `expiry` loop runs many steps, so its line adds
+the slowest one: `step=<name>:<duration>ms`. That step may only have been
+waiting when something else stalled the gateway. Step-task dispatches are counted each minute.
 When the count exceeds 60, the gateway logs
 `event=step.dispatch_count level=debug count=<count>`.
 

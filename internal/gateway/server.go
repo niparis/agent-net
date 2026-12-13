@@ -494,65 +494,83 @@ func (g *Gateway) RunExpiry(ctx context.Context) {
 				}
 			}()
 		case <-t.C:
-			func() {
-				defer g.startLoop("expiry")()
-				g.wakeWorkerQueue()
-				g.logStepDispatchCount()
-				g.refreshLeadQuota()
-				g.retryPublicConsent(ctx)
-				if err := g.store.checkSessionStalls(); err != nil {
-					g.logLine("error", "where", "session stalls", "err", err)
-				}
-				g.sweepBusyHolds(ctx)
-				// Lead-level requests that waited for the CTO rate window go
-				// out as soon as the window allows.
-				if released, err := g.store.ReleaseCTOHolds(g.store.now()); err != nil {
-					g.logLine("error", "where", "release CTO rate holds", "err", err)
-				} else {
-					for _, m := range released {
-						g.dispatch(ctx, m)
-					}
-				}
-				if err := g.store.samplePendingStalls(); err != nil {
-					g.logLine("error", "where", "pending sample", "err", err)
-				}
-				g.loopTick(ctx)
-				g.markSilentMachines(g.store.now())
-				checks, err := g.store.checkIdle()
-				if err != nil {
-					g.logLine("error", "where", "idle checks", "err", err)
-				}
-				for _, m := range checks {
-					g.dispatch(ctx, m)
-				}
-				if len(checks) > 0 {
-					g.logLine("idle_check.sent", "count", len(checks))
-				}
-				startNotices, err := g.store.ExpireStarts(0)
-				if err != nil {
-					g.logLine("error", "where", "expire starts", "err", err)
-				}
-				for _, m := range startNotices {
-					g.dispatch(ctx, m)
-				}
-				// Expire writes one log line per message.
-				if n, err := g.store.Expire(); err != nil {
-					g.logLine("error", "where", "expiry", "err", err)
-				} else if n > 0 {
-					g.mu.Lock()
-					nodes := make([]string, 0, len(g.conns))
-					for id := range g.conns {
-						nodes = append(nodes, id)
-					}
-					g.mu.Unlock()
-					for _, id := range nodes {
-						g.dispatchPending(ctx, id, false)
-					}
-				}
-				g.dispatchStepTasks(ctx)
-			}()
+			g.expiryTick(ctx)
 		}
 	}
+}
+
+// expiryTick is one pass of the minute loop.
+func (g *Gateway) expiryTick(ctx context.Context) {
+	var steps slowSteps
+	defer g.startLoop("expiry", &steps)()
+	steps.begin("wake_worker_queue")
+	g.wakeWorkerQueue()
+	steps.begin("step_dispatch_count")
+	g.logStepDispatchCount()
+	steps.begin("lead_quota")
+	g.refreshLeadQuota()
+	steps.begin("public_consent")
+	g.retryPublicConsent(ctx)
+	steps.begin("session_stalls")
+	if err := g.store.checkSessionStalls(); err != nil {
+		g.logLine("error", "where", "session stalls", "err", err)
+	}
+	steps.begin("busy_holds")
+	g.sweepBusyHolds(ctx)
+	steps.begin("cto_holds")
+	// Lead-level requests that waited for the CTO rate window go
+	// out as soon as the window allows.
+	if released, err := g.store.ReleaseCTOHolds(g.store.now()); err != nil {
+		g.logLine("error", "where", "release CTO rate holds", "err", err)
+	} else {
+		for _, m := range released {
+			g.dispatch(ctx, m)
+		}
+	}
+	steps.begin("pending_sample")
+	if err := g.store.samplePendingStalls(); err != nil {
+		g.logLine("error", "where", "pending sample", "err", err)
+	}
+	steps.begin("loops")
+	g.loopTick(ctx)
+	steps.begin("silent_machines")
+	g.markSilentMachines(g.store.now())
+	steps.begin("idle_checks")
+	checks, err := g.store.checkIdle()
+	if err != nil {
+		g.logLine("error", "where", "idle checks", "err", err)
+	}
+	for _, m := range checks {
+		g.dispatch(ctx, m)
+	}
+	if len(checks) > 0 {
+		g.logLine("idle_check.sent", "count", len(checks))
+	}
+	steps.begin("expire_starts")
+	startNotices, err := g.store.ExpireStarts(0)
+	if err != nil {
+		g.logLine("error", "where", "expire starts", "err", err)
+	}
+	for _, m := range startNotices {
+		g.dispatch(ctx, m)
+	}
+	steps.begin("expire_messages")
+	// Expire writes one log line per message.
+	if n, err := g.store.Expire(); err != nil {
+		g.logLine("error", "where", "expiry", "err", err)
+	} else if n > 0 {
+		g.mu.Lock()
+		nodes := make([]string, 0, len(g.conns))
+		for id := range g.conns {
+			nodes = append(nodes, id)
+		}
+		g.mu.Unlock()
+		for _, id := range nodes {
+			g.dispatchPending(ctx, id, false)
+		}
+	}
+	steps.begin("step_tasks")
+	g.dispatchStepTasks(ctx)
 }
 
 // RetentionInterval is how often RunRetention deletes old data.
