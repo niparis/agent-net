@@ -32,10 +32,14 @@ type agyAdapter struct {
 	refreshMu sync.Mutex
 	mu        sync.Mutex
 	peers     map[string]protocol.SessionInfo
-	pending   map[string][]protocol.Message
-	saved     map[string]agyMainRow // rows in the state database; guarded by refreshMu
-	starts    map[string]agyStart   // the start records, by start ref; guarded by refreshMu
-	owner     agyOwnerInputs
+	// kept are the last SessionInfo of each live conversation a pass skipped,
+	// so a second skip in a row does not drop it. They stay out of peers, so
+	// nothing is typed into a pane the pass lost. Guarded by mu.
+	kept    map[string]protocol.SessionInfo
+	pending map[string][]protocol.Message
+	saved   map[string]agyMainRow // rows in the state database; guarded by refreshMu
+	starts  map[string]agyStart   // the start records, by start ref; guarded by refreshMu
+	owner   agyOwnerInputs
 	// typed are the messages typed into an idle pane, per conversation, whose
 	// turn no hook has shown yet. Guarded by mu.
 	typed map[string][]agyTypedMsg
@@ -135,7 +139,7 @@ const (
 type agyHold struct{ why, note string }
 
 func newAgyAdapter(d *Daemon) *agyAdapter {
-	a := &agyAdapter{d: d, summaries: d.cfg.AgySummaries, kick: make(chan struct{}, 1), peers: map[string]protocol.SessionInfo{}, pending: map[string][]protocol.Message{}, saved: map[string]agyMainRow{}, starts: map[string]agyStart{},
+	a := &agyAdapter{d: d, summaries: d.cfg.AgySummaries, kick: make(chan struct{}, 1), peers: map[string]protocol.SessionInfo{}, kept: map[string]protocol.SessionInfo{}, pending: map[string][]protocol.Message{}, saved: map[string]agyMainRow{}, starts: map[string]agyStart{},
 		typed: map[string][]agyTypedMsg{}, held: map[string]string{}, moves: map[string]*agyMove{}, noRow: map[string]time.Time{}, subagents: map[string]*agyMove{}}
 	// loadAgyMains ran first: every event now is a row of the state database.
 	d.mu.Lock()
@@ -463,9 +467,13 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 		}
 		if skip != "" || a.waitForRow(id, haveRow, fresh, now) {
 			// A skipped live process is still this session, but no peer: nothing
-			// is typed into a pane this pass lost.
+			// is typed into a pane this pass lost. What an earlier skipped pass
+			// kept holds it, so a second skip in a row does not drop it.
 			a.mu.Lock()
 			old, ok := a.peers[id]
+			if !ok {
+				old, ok = a.kept[id]
+			}
 			a.mu.Unlock()
 			if ok && agyMainLive(e.PID, e.ProcessStart) && !sum.subagent() {
 				kept = append(kept, old)
@@ -527,6 +535,12 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	a.dropStarts()
 	a.mu.Lock()
 	a.peers = peers
+	// Only this pass's skips stay kept: one whose process is gone, or that
+	// reappears in peers, is no longer carried.
+	a.kept = make(map[string]protocol.SessionInfo, len(kept))
+	for _, info := range kept {
+		a.kept[info.NativeID] = info
+	}
 	for _, info := range infos {
 		if info.Status == "idle" && len(a.pending[info.NativeID]) > 0 {
 			waiting = append(waiting, info)

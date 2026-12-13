@@ -557,8 +557,8 @@ func TestHarnessConformanceAgyPresence(t *testing.T) {
 		s := confStartAgy(t, f, "conv-conformance")
 		a := f.n.d.adapters["agy"].(*agyAdapter)
 		a.refresh()
-		awayFor(t, f.repo, func() {
-			a.refresh()
+		skipped := func() {
+			t.Helper()
 			if a.has(s.native, s.cmd.Process.Pid) {
 				t.Fatal("refresh did not skip the agy process")
 			}
@@ -569,11 +569,32 @@ func TestHarnessConformanceAgyPresence(t *testing.T) {
 			if !confOnline(t, f, s.id) {
 				t.Fatalf("a skipped refresh took session %s offline while its agy process lives", s.id)
 			}
+		}
+		awayFor(t, f.repo, func() {
+			a.refresh()
+			skipped()
+			// A second pass that skips too must not forget what the first kept.
+			a.refresh()
+			skipped()
 		})
 		a.refresh()
 		if got := f.n.d.SessionID("agy", s.native); got != s.id {
 			t.Fatalf("after a skipped refresh the conversation is session %s, want %s", got, s.id)
 		}
+	})
+	// The session kept through a skipped pass goes offline with its process,
+	// not later and not never.
+	t.Run("skipped refresh then process ends", func(t *testing.T) {
+		f := newConfFixture(t, "agy")
+		s := confStartAgy(t, f, "conv-conformance")
+		a := f.n.d.adapters["agy"].(*agyAdapter)
+		a.refresh()
+		awayFor(t, f.repo, func() { a.refresh() })
+		if !confOnline(t, f, s.id) {
+			t.Fatalf("a skipped refresh took session %s offline", s.id)
+		}
+		confEndProcess(t, f, s)
+		confWaitOffline(t, f, s.id)
 	})
 	t.Run("daemon restart", func(t *testing.T) {
 		f := newConfFixture(t, "agy")
