@@ -415,6 +415,146 @@ func TestMessagesPageTotalAndOffset(t *testing.T) {
 	}
 }
 
+func TestMessagesPageSessionScope(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(t)
+	a, b := twoSessions(t, s)
+	otherNode, _, err := s.CreateNode("h3", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.UpsertSession(otherNode, protocol.SessionInfo{Harness: "claude", NativeID: "nc", Name: "carol"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownNode := mustNode(t, s, a)
+	messages := []struct {
+		id, conversation, sender, recipient string
+		created                             int64
+	}{
+		{"sender-old", "conv-a", a, b, 1},
+		{"recipient", "conv-a", b, a, 2},
+		{"both", "conv-a", a, a, 3},
+		{"sender-new", "conv-b", a, b, 4},
+		{"other-session", "conv-a", c, b, 5},
+		{"other-recipient", "conv-a", b, c, 6},
+	}
+	for i, m := range messages {
+		_, err := s.db.Exec(`INSERT INTO messages
+			(id,conversation_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
+			VALUES(?,?,?,?,?,?,?,?,?,?,'stored')`, m.id, m.conversation, m.sender, m.recipient,
+			"message", m.id, 0, "session-scope-"+strconv.Itoa(i), m.created, m.created+100)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		name, conversation string
+		wantTotal          int
+	}{
+		{name: "all conversations", wantTotal: 4},
+		{name: "one conversation", conversation: "conv-a", wantTotal: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := protocol.QueryMessages{SessionID: a, ConversationID: tc.conversation, Limit: 2}
+			first, total, err := s.MessagesPage(ownNode, q)
+			if err != nil || total != tc.wantTotal || len(first) != 2 {
+				t.Fatalf("first page: ids=%v total=%d err=%v", messageIDs(first), total, err)
+			}
+			q.Offset = 1
+			page, total, err := s.MessagesPage(ownNode, q)
+			if err != nil || total != tc.wantTotal || len(page) != 2 {
+				t.Fatalf("offset page: ids=%v total=%d err=%v", messageIDs(page), total, err)
+			}
+			want := []string{"both", "recipient"}
+			if tc.conversation != "" {
+				want = []string{"recipient", "sender-old"}
+			}
+			if got := messageIDs(page); strings.Join(got, ",") != strings.Join(want, ",") {
+				t.Fatalf("offset ids=%v, want %v", got, want)
+			}
+		})
+	}
+	if _, _, err := s.MessagesPage(ownNode, protocol.QueryMessages{SessionID: c}); err == nil {
+		t.Fatal("session owned by another node was accepted")
+	}
+
+	if _, err := s.db.Exec(`WITH RECURSIVE seq(x) AS (
+		VALUES(1) UNION ALL SELECT x+1 FROM seq WHERE x<20000
+	) INSERT INTO messages (id,conversation_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
+	SELECT 'filler-'||x,'filler-conversation',?,?, 'message','filler',0,'filler-idem-'||x,x+100,x+200,'stored' FROM seq`, b, c); err != nil {
+		t.Fatal(err)
+	}
+
+	cte, planArgs := sessionMessagesMatchedSQL(a, "")
+	rows, err := s.db.Query(`EXPLAIN QUERY PLAN `+cte+msgSelect+` JOIN matched ON matched.rid=m.rowid
+		WHERE 1 = 1 ORDER BY m.created_at DESC, m.rowid DESC LIMIT ? OFFSET ?`, append(planArgs, 2, 0)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan strings.Builder
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan.WriteString(detail)
+		plan.WriteByte('\n')
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, index := range []string{"messages_author_time", "messages_recipient"} {
+		if !strings.Contains(plan.String(), index) {
+			t.Fatalf("session query plan does not use %s:\n%s", index, plan.String())
+		}
+	}
+	if strings.Contains(plan.String(), "SCAN m ") || strings.Contains(plan.String(), "SCAN messages ") {
+		t.Fatalf("session query scans all messages:\n%s", plan.String())
+	}
+
+	oldWhere := `(m.sender IN (SELECT id FROM sessions WHERE node_id = ?) OR m.recipient IN (SELECT id FROM sessions WHERE node_id = ?)) AND (m.sender = ? OR m.recipient = ?)`
+	oldArgs := []any{ownNode, ownNode, a, a}
+	started := time.Now()
+	var oldTotal int
+	if err := s.db.QueryRow(`SELECT count(*) FROM messages m WHERE `+oldWhere, oldArgs...).Scan(&oldTotal); err != nil {
+		t.Fatal(err)
+	}
+	oldRows, err := s.db.Query(msgSelect+` WHERE `+oldWhere+` ORDER BY m.created_at DESC, m.rowid DESC LIMIT ? OFFSET ?`, append(oldArgs, 50, 0)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for oldRows.Next() {
+		if _, err := scanMessage(oldRows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := oldRows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	oldRows.Close()
+	oldDuration := time.Since(started)
+
+	started = time.Now()
+	_, newTotal, err := s.MessagesPage(ownNode, protocol.QueryMessages{SessionID: a, Limit: 50})
+	newDuration := time.Since(started)
+	if err != nil || newTotal != oldTotal {
+		t.Fatalf("new query total=%d old=%d err=%v", newTotal, oldTotal, err)
+	}
+	t.Logf("20006 messages: old count+page=%s, indexed count+page=%s", oldDuration, newDuration)
+}
+
+func messageIDs(messages []protocol.Message) []string {
+	ids := make([]string, len(messages))
+	for i, message := range messages {
+		ids[i] = message.ID
+	}
+	return ids
+}
+
 func TestAgyWaitingDeliveryState(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)

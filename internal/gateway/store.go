@@ -3031,6 +3031,9 @@ func (s *Store) MessagesPage(nodeID string, q protocol.QueryMessages) ([]protoco
 	}
 	where := `(m.sender IN (SELECT id FROM sessions WHERE node_id = ?) OR m.recipient IN (SELECT id FROM sessions WHERE node_id = ?))`
 	args := []any{nodeID, nodeID}
+	withMatched := ""
+	joinMatched := ""
+	countQuery := `SELECT count(*) FROM messages m WHERE ` + where
 	if q.SessionID != "" {
 		owner, err := s.SessionNode(q.SessionID)
 		if err != nil {
@@ -3039,22 +3042,24 @@ func (s *Store) MessagesPage(nodeID string, q protocol.QueryMessages) ([]protoco
 		if owner != nodeID {
 			return nil, 0, reject("unknown session %q", q.SessionID)
 		}
-		where += ` AND (m.sender = ? OR m.recipient = ?)`
-		args = append(args, q.SessionID, q.SessionID)
+		withMatched, args = sessionMessagesMatchedSQL(q.SessionID, q.ConversationID)
+		joinMatched = ` JOIN matched ON matched.rid = m.rowid`
+		where = `1 = 1`
+		countQuery = withMatched + ` SELECT count(*) FROM matched`
 	}
-	if q.ConversationID != "" {
+	if q.ConversationID != "" && q.SessionID == "" {
 		where += ` AND m.conversation_id = ?`
 		args = append(args, q.ConversationID)
 	}
 	var total int
-	if err := s.db.QueryRowContext(context.Background(), `SELECT count(*) FROM messages m WHERE `+where, args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(context.Background(), countQuery, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	if q.Offset < 0 {
 		q.Offset = 0
 	}
 	args = append(args, q.Limit, q.Offset)
-	rows, err := s.db.QueryContext(context.Background(), msgSelect+` WHERE `+where+` ORDER BY m.created_at DESC, m.rowid DESC LIMIT ? OFFSET ?`, args...)
+	rows, err := s.db.QueryContext(context.Background(), withMatched+msgSelect+joinMatched+` WHERE `+where+` ORDER BY m.created_at DESC, m.rowid DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -3068,6 +3073,23 @@ func (s *Store) MessagesPage(nodeID string, q protocol.QueryMessages) ([]protoco
 		out = append(out, m)
 	}
 	return out, total, rows.Err()
+}
+
+func sessionMessagesMatchedSQL(sessionID, conversationID string) (string, []any) {
+	query := `WITH matched(rid) AS (
+		SELECT rowid FROM messages WHERE sender = ?`
+	args := []any{sessionID}
+	if conversationID != "" {
+		query += ` AND conversation_id = ?`
+		args = append(args, conversationID)
+	}
+	query += ` UNION SELECT rowid FROM messages WHERE recipient = ?`
+	args = append(args, sessionID)
+	if conversationID != "" {
+		query += ` AND conversation_id = ?`
+		args = append(args, conversationID)
+	}
+	return query + `)`, args
 }
 
 // workerNoticeLifecycleSQL is true for a worker notice that carries no content
