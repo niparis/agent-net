@@ -137,7 +137,7 @@ func LaunchdPlist(s Service, exe, home string) string {
 	case "daemon":
 		// launchd kills what is left in the job's process group when the job
 		// exits. Workers must outlive the daemon, so the daemon job abandons it.
-		extra = "  <key>AbandonProcessGroup</key>\n  <true/>\n"
+		extra = launchdInteractive + "  <key>AbandonProcessGroup</key>\n  <true/>\n"
 	}
 	var environment strings.Builder
 	if s.Name == "daemon" {
