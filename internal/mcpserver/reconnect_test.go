@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"maps"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -34,19 +35,29 @@ func TestHelloRetryPermanentRefusalKeepsTrying(t *testing.T) {
 	}
 }
 
+// dynamicTools copies the tools Dynamic has added. Refresh changes the map
+// under d.mu on the Watch goroutine, so the test reads it under the same lock.
+func dynamicTools(d *Dynamic) map[string]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return maps.Clone(d.have)
+}
+
 func TestWatchPermanentRefusalRecovers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		calls := 0
+		// The call func runs on the Watch goroutine and the test reads the
+		// count from its own goroutine, so the count is atomic.
+		var calls atomic.Int32
 		var last time.Time
 		d := NewDynamic(mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil), func(context.Context, string, any) (json.RawMessage, error) {
-			calls++
-			if (calls == 6 || calls == 7) && time.Since(last) != 5*time.Minute {
-				t.Errorf("attempt %d interval %v, want 5m", calls, time.Since(last))
+			n := calls.Add(1)
+			if (n == 6 || n == 7) && time.Since(last) != 5*time.Minute {
+				t.Errorf("attempt %d interval %v, want 5m", n, time.Since(last))
 			}
 			last = time.Now()
-			if calls <= 6 {
+			if n <= 6 {
 				return nil, client.RemoteError("peer check failed: session not discovered")
 			}
 			return json.RawMessage(`{"servers":[{"name":"sample","tools":[{"name":"ready","input_schema":{"type":"object"}}]}]}`), nil
@@ -56,18 +67,18 @@ func TestWatchPermanentRefusalRecovers(t *testing.T) {
 		go func() { d.Watch(ctx, trigger, 2*time.Second); close(done) }()
 		<-time.NewTimer(60*time.Second + 2*5*time.Minute).C
 		synctest.Wait()
-		if calls != 7 || len(d.have) != 1 {
-			t.Fatalf("calls=%d tools=%v", calls, d.have)
+		if n := calls.Load(); n != 7 || len(dynamicTools(d)) != 1 {
+			t.Fatalf("calls=%d tools=%v", n, dynamicTools(d))
 		}
 		<-time.NewTimer(2 * time.Second).C
 		synctest.Wait()
-		if calls != 8 {
-			t.Fatalf("success did not reset interval: calls=%d", calls)
+		if n := calls.Load(); n != 8 {
+			t.Fatalf("success did not reset interval: calls=%d", n)
 		}
 		trigger <- struct{}{}
 		synctest.Wait()
-		if calls != 9 {
-			t.Fatalf("trigger did not refresh: calls=%d", calls)
+		if n := calls.Load(); n != 9 {
+			t.Fatalf("trigger did not refresh: calls=%d", n)
 		}
 		cancel()
 		<-done
