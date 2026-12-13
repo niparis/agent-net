@@ -2,8 +2,6 @@ package daemon
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -31,19 +29,15 @@ func sharedThreadParams(f *fakeShared, id string) map[string]any {
 
 func requireCodexRolePolicy(t *testing.T, params map[string]any) map[string]any {
 	t.Helper()
-	if params["approvalPolicy"] != "never" || params["sandbox"] != "workspace-write" {
+	if params["approvalPolicy"] != "never" || params["sandbox"] != "danger-full-access" {
 		t.Fatalf("role thread policy = %v", params)
 	}
 	cfg, _ := params["config"].(map[string]any)
-	sandbox, _ := cfg["sandbox_workspace_write"].(map[string]any)
-	if sandbox["network_access"] != true {
-		t.Fatalf("role thread network = %v", params)
-	}
 	return cfg
 }
 
 // A chief and a merger need unattended turns on the shared app server. The
-// model effort must survive the sandbox configuration.
+// model effort must survive the permission policy.
 func TestCodexRoleStartUsesUnattendedPolicy(t *testing.T) {
 	n, _, f := codexRoleFixture(t)
 	repo := newRepo(t, "shop")
@@ -61,26 +55,6 @@ func TestCodexRoleStartUsesUnattendedPolicy(t *testing.T) {
 			cfg := requireCodexRolePolicy(t, params)
 			if cfg["model_reasoning_effort"] != "high" {
 				t.Fatalf("model effort lost: %v", cfg)
-			}
-			if tc.role == "merger" {
-				if shell, ok := cfg["shell_environment_policy"]; ok {
-					t.Fatalf("merger session sets an environment policy: %v", shell)
-				}
-				sandbox := cfg["sandbox_workspace_write"].(map[string]any)
-				roots := anyStrings(sandbox["writable_roots"])
-				userCache, err := os.UserCacheDir()
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, want := range []string{filepath.Join(repo, ".git", "objects"), filepath.Join(repo, ".git", "refs"), filepath.Join(repo, ".git", "logs"), filepath.Join(repo, ".git", "worktrees", "shop"), userCache} {
-					found := false
-					for _, root := range roots {
-						found = found || root == want
-					}
-					if !found {
-						t.Errorf("writable roots %v lack %s", roots, want)
-					}
-				}
 			}
 		})
 	}
@@ -133,16 +107,4 @@ func TestCodexRoleManualResumeKeepsUnattendedPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireCodexRolePolicy(t, sharedThreadParams(f, a.NativeID))
-}
-
-func TestOrdinaryCodexStartKeepsOwnerPolicy(t *testing.T) {
-	n, _, f := codexRoleFixture(t)
-	r, err := n.d.prepareOwnerCodex(context.Background(), protocol.StartedSession{ID: "start_owner", Harness: "codex", Path: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	params := sharedThreadParams(f, r.NativeID)
-	if params["approvalPolicy"] != nil || params["sandbox"] != nil || params["config"] != nil {
-		t.Fatalf("ordinary thread got a role policy: %v", params)
-	}
 }

@@ -558,7 +558,14 @@ The extension turns the message into a follow-up message in the running session,
 
 The daemon is a client of the shared Codex app server's control socket (mode 0600 in a 0700 folder, so only your user and root reach it; there is no token). It follows the symlink at `$CODEX_HOME/app-server-control/app-server-control.sock` to its target and requires a socket owned by your user. It reads thread lists and thread metadata and adds messages to a thread's queue. A queued message appears in the window as a message from the user; the text says in plain words that it is from another agent and carries no approval. Messages from a worker add the "model output, not your user's words" line.
 
-The daemon can also start and resume threads. A chief or merger it starts on Codex has approval policy `never` and the workspace-write sandbox with network access, including on a resume or wake. The merger can also write your user cache folder (`~/.cache`, or `~/Library/Caches` on macOS) and the Git folders needed to commit in its worktree: its thread runs on your app server, whose environment agent-net does not set, so its tools keep their caches where the OS puts them. Other owner sessions keep their own Codex permission settings. The CTO runs in its own app server with full access, as described in decision 0171.
+The daemon starts and resumes every full Codex session with full access
+(`danger-full-access`) and no approval prompts (`never`) on every machine.
+This includes agent, chief, merger and CTO sessions. The policy does not depend
+on `~/.codex/config.toml`. Wake and retention use the same policy. Codex workers
+keep their separate workspace-write sandbox and approval policy `never`.
+Codex keeps the old policy for a thread already loaded in its app server.
+Restart the app server before resuming such a thread to apply the new policy.
+The CTO runs in its own app server, as described in decision 0171.
 
 Setup can set `default_tools_approval_mode = "approve"` for the `agent-net` MCP server only. That lets a Codex thread call the agent-net tools (list, send, reply, start workers) with no prompt, including under approval policy `never`, where Codex would otherwise refuse them. Setup follows the answer to the one integrations question, or `--accept-codex-tools` (a local answer for that machine).
 

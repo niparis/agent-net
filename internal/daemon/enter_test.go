@@ -178,12 +178,12 @@ func TestEnterCodexWorker(t *testing.T) {
 	bins := fakeBin(t, "codex")
 	n, _, id := enterNode(t, g, "codex", protocol.SessionInfo{NativeID: "thr_1", PID: 1, Cwd: t.TempDir(), Name: "cx", Status: "idle"}, bins, nil)
 	// A thread of the shared app server: codex resume joins it.
-	if p := enterOf(t, n, id, ""); !reflect.DeepEqual(p.Argv, []string{bins["codex"], "resume", "--remote", "unix://", "thr_1"}) || len(p.Env) != 0 {
+	if p := enterOf(t, n, id, ""); !reflect.DeepEqual(p.Argv, []string{bins["codex"], "resume", "--remote", "unix://", "--dangerously-bypass-approvals-and-sandbox", "thr_1"}) || len(p.Env) != 0 {
 		t.Fatalf("codex session without a worker: %+v", p)
 	}
 	// A thread found in another Codex home says which.
 	n.d.cfg.CodexHome = "/srv/codex-home"
-	if p := enterOf(t, n, id, ""); !reflect.DeepEqual(p.Argv, []string{"env", "CODEX_HOME=/srv/codex-home", bins["codex"], "resume", "--remote", "unix://", "thr_1"}) {
+	if p := enterOf(t, n, id, ""); !reflect.DeepEqual(p.Argv, []string{"env", "CODEX_HOME=/srv/codex-home", bins["codex"], "resume", "--remote", "unix://", "--dangerously-bypass-approvals-and-sandbox", "thr_1"}) {
 		t.Fatalf("codex session in another home: %+v", p)
 	}
 	n.d.cfg.CodexHome = ""

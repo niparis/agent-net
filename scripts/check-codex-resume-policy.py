@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Reproduce persisted policy inheritance on the real CLI, without paid calls."""
+"""Check full-session policy on the real CLI, without paid calls."""
 import json
 import os
 import subprocess
 import tempfile
-import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -37,34 +36,39 @@ def server(env):
 
 print('build:', subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip())
 with tempfile.TemporaryDirectory(prefix='agent-net-resume-') as root:
-    env = dict(os.environ, HOME=root, CODEX_HOME=root, XDG_CONFIG_HOME=root + '/config')
+    env = dict(os.environ, HOME=root, CODEX_HOME=root, XDG_CONFIG_HOME=root + '/config', LC_ALL='C', TERM='dumb')
     for key in ['CONFIG_DIR', 'STATE_DIR', 'SOCKET', 'GATEWAY_DATA', 'CLAUDE_SESSIONS_DIR']:
         env['AGENT_NET_' + key] = root + '/' + key.lower()
     config = Path(root, 'config.toml')
     # A turn creates the saved rollout. It cannot reach a real model provider.
     base = 'openai_base_url = "http://127.0.0.1:1/v1"\n'
-    config.write_text(base)
+    config.write_text(base + 'approval_policy = "on-request"\nsandbox_mode = "read-only"\n')
+    full = {'sandbox': 'danger-full-access', 'approvalPolicy': 'never'}
+
+    def show(step, result):
+        print(step + ':', result['sandbox'], result['approvalPolicy'])
+
+    def check(result):
+        assert result['sandbox']['type'] == 'dangerFullAccess', result
+        assert result['approvalPolicy'] == 'never', result
+
     with server(env) as call:
+        # Save an old restricted thread, then resume it while it is still loaded.
         started = call('thread/start', {'cwd': root})
         thread = started['thread']['id']
-        print('start:', started['sandbox'], started['approvalPolicy'])
+        show('open restricted thread', started)
         call('turn/start', {'threadId': thread, 'input': [{'type': 'text', 'text': 'hello'}]})
         call('thread/read', {'threadId': thread, 'includeTurns': True})
+        live = call('thread/resume', dict(threadId=thread, cwd=root, **full))
+        show('resume loaded thread', live)
+        assert live['sandbox'] == started['sandbox']
+        assert live['approvalPolicy'] == started['approvalPolicy']
+        fresh = call('thread/start', dict(cwd=root, **full))
+        show('open full session with restricted config', fresh)
+        check(fresh)
 
-    config.write_text(base + 'approval_policy = "never"\nsandbox_mode = "danger-full-access"\n')
     with server(env) as call:
-        before = time.monotonic()
-        current = call('config/read', {'includeLayers': False, 'cwd': root})['config']
-        print('config/read milliseconds:', round((time.monotonic() - before) * 1000, 2))
-        print('current:', current['sandbox_mode'], current['approval_policy'])
-    for extra in [{}, {'sandbox': current['sandbox_mode'], 'approvalPolicy': current['approval_policy']}]:
-        with server(env) as call:
-            resumed = call('thread/resume', dict(threadId=thread, **extra))
-            print('resume:', extra, resumed['sandbox'], resumed['approvalPolicy'])
-            if extra:
-                assert resumed['sandbox']['type'] == 'dangerFullAccess'
-                assert resumed['approvalPolicy'] == 'never'
-            else:
-                assert resumed['sandbox'] == started['sandbox']
-                assert resumed['approvalPolicy'] == started['approvalPolicy']
-print('RPC errors: none. Model endpoint is deliberately unreachable.')
+        resumed = call('thread/resume', dict(threadId=thread, cwd=root, **full))
+        show('resume after app-server restart', resumed)
+        check(resumed)
+print('RPC errors: none. Model endpoint is deliberately unreachable. No paid calls.')

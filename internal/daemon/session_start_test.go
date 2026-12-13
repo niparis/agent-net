@@ -705,7 +705,7 @@ func TestSessionStartCodexRunsOnTheAppServer(t *testing.T) {
 		return false
 	})
 	if r.EnterPlan != nil && len(r.EnterPlan.Argv) != 0 {
-		if want := []string{bins["codex"], "resume", "--remote", "unix://", r.NativeID}; !reflect.DeepEqual(r.EnterPlan.Argv, want) {
+		if want := []string{bins["codex"], "resume", "--remote", "unix://", "--dangerously-bypass-approvals-and-sandbox", r.NativeID}; !reflect.DeepEqual(r.EnterPlan.Argv, want) {
 			t.Fatalf("viewer plan: %v, want %v", r.EnterPlan.Argv, want)
 		}
 	}
@@ -910,7 +910,9 @@ func TestSessionResumeOpenCodeRegistered(t *testing.T) {
 func TestSessionResumeCodexRegistered(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	f := startFakeShared(t)
-	f.config = map[string]any{"sandbox_mode": "danger-full-access", "approval_policy": "never"}
+	if err := os.WriteFile(filepath.Join(f.home, "config.toml"), []byte("sandbox_mode = \"read-only\"\napproval_policy = \"on-request\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	bins := fakeBin(t, "codex")
 	n := startWorkerNode(t, g, shortSet, func(c *Config) { c.CodexHome = f.home; c.CodexInterval = 20 * time.Millisecond; c.HarnessPaths = bins })
 	repo := newRepo(t, "shop")
@@ -934,7 +936,7 @@ func TestSessionResumeCodexRegistered(t *testing.T) {
 	if r.EnterPlan == nil || r.EnterPlan.Env["CODEX_HOME"] != f.home {
 		t.Fatalf("home missing: %+v", r.EnterPlan)
 	}
-	if want := []string{bins["codex"], "resume", "--remote", "unix://", native}; !reflect.DeepEqual(r.EnterPlan.Argv, want) {
+	if want := []string{bins["codex"], "resume", "--remote", "unix://", "--dangerously-bypass-approvals-and-sandbox", native}; !reflect.DeepEqual(r.EnterPlan.Argv, want) {
 		t.Fatalf("resume argv %v, want %v", r.EnterPlan.Argv, want)
 	}
 }
