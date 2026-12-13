@@ -40,7 +40,7 @@ func GlobalCharterText(g GlobalCharter) string {
 	if b.Len() == 0 {
 		return ""
 	}
-	return "[agent-net] Your effective charter, from agent-net (global level only: no project node applies to this session):\n" +
+	return GlobalCharterHeading + " (global level only: no project node applies to this session):\n" +
 		strings.TrimRight(b.String(), "\n")
 }
 

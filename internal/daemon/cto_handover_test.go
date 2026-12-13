@@ -89,7 +89,7 @@ func testCTOHandoverMechanicalAloneWhenOldHarnessIsDown(t *testing.T) {
 }
 
 // When the old conversation answers, the same note also holds its words, marked
-// as model output. The new conversation is pointed at the note.
+// as model output. The new conversation's start text lists the note.
 func TestCTOHandoverBothLayersWhenOldHarnessAnswers(t *testing.T) {
 	withFakeOpenCodeRouteSets(t, testCTOHandoverBothLayersWhenOldHarnessAnswers)
 }
@@ -121,8 +121,8 @@ func testCTOHandoverBothLayersWhenOldHarnessAnswers(t *testing.T) {
 		t.Fatalf("an owner switch on an idle turn logged a busy notice:\n%s", n.logs.String())
 	}
 	start := n.d.ctoStartBlock(context.Background())
-	if !strings.Contains(start, "Latest handover note: "+name) {
-		t.Fatalf("the new conversation is not pointed at the handover:\n%s", start)
+	if !strings.Contains(start, name) {
+		t.Fatalf("the new conversation's start text does not list the handover note:\n%s", start)
 	}
 }
 

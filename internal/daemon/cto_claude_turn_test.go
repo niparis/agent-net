@@ -24,9 +24,10 @@ type ctoHookRig struct {
 	d   *Daemon
 	dir string // the transcripts
 
-	mu     sync.Mutex
-	orders []protocol.StandingOrder
-	notes  string
+	mu      sync.Mutex
+	charter string
+	notes   string
+	orders  []protocol.StandingOrder
 }
 
 func newCTOHookRig(t *testing.T) *ctoHookRig {
@@ -48,16 +49,17 @@ func newCTOHookRig(t *testing.T) *ctoHookRig {
 	return r
 }
 
-// gateway answers the two reads the CTO's start block is made of.
+// gateway answers the reads the CTO's start block is made of: its charter, the
+// notes index and the standing orders.
 func (r *ctoHookRig) gateway(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch typ {
+	case "context.get":
+		raw, err := json.Marshal(protocol.PolicyGot{Charter: r.charter, Notes: r.notes})
+		return raw, true, err
 	case "standing.list":
 		raw, err := json.Marshal(protocol.StandingOrdersResult{Orders: r.orders})
-		return raw, true, err
-	case "context.get":
-		raw, err := json.Marshal(protocol.PolicyGot{Notes: r.notes})
 		return raw, true, err
 	}
 	return nil, false, nil
@@ -70,6 +72,20 @@ func (r *ctoHookRig) setOrders(texts ...string) {
 	for i, text := range texts {
 		r.orders = append(r.orders, protocol.StandingOrder{ID: "o" + string(rune('a'+i)), Text: text})
 	}
+}
+
+// setHandover names the handover note the CTO's row points at ("" for none).
+func (r *ctoHookRig) setHandover(name string) {
+	r.t.Helper()
+	if _, err := r.d.st.db.Exec(`UPDATE cto SET handover_note=? WHERE id=1`, name); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *ctoHookRig) setCharter(text string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.charter = text
 }
 
 func (r *ctoHookRig) setNotes(index string) {
@@ -117,18 +133,18 @@ func (r *ctoHookRig) handover() []string {
 }
 
 // The launch system prompt holds the start block, and a compaction keeps that
-// old text. The hook leaves the block out until the orders change or the
+// old text. The hook leaves the block out until the charter changes or the
 // conversation compacts, and then sends the current block once.
-func TestClaudeCTOHookSendsCurrentOrdersAfterChangeAndCompaction(t *testing.T) {
+func TestClaudeCTOHookSendsCurrentCharterAfterChangeAndCompaction(t *testing.T) {
 	r := newCTOHookRig(t)
-	r.setOrders("reply in French")
+	r.setCharter("bug reports from the owner's agents")
 	if got := r.prompt("hello"); got != "" {
 		t.Fatalf("the launch block was repeated on the first prompt: %q", got)
 	}
-	r.setOrders("reply in English")
+	r.setCharter("bug reports and feature requests")
 	got := r.prompt("next")
-	if !strings.Contains(got, protocol.CharterChangedNotice) || !strings.Contains(got, "reply in English") || strings.Contains(got, "reply in French") {
-		t.Fatalf("a changed order was not sent as the current block: %q", got)
+	if !strings.Contains(got, protocol.CharterChangedNotice) || !strings.Contains(got, "bug reports and feature requests") || strings.Contains(got, "bug reports from the owner's agents") {
+		t.Fatalf("a changed charter was not sent as the current block: %q", got)
 	}
 	if got := r.prompt("again"); got != "" {
 		t.Fatalf("an unchanged block was sent again: %q", got)
@@ -138,26 +154,77 @@ func TestClaudeCTOHookSendsCurrentOrdersAfterChangeAndCompaction(t *testing.T) {
 	if got := r.prompt("still"); got != "" {
 		t.Fatalf("another session's compaction resent the CTO block: %q", got)
 	}
-	r.setOrders("keep workers small")
+	r.setCharter("keep workers small")
 	r.setNotes("Notes of your agent:\n- garden-plan (fact): where the garden repo goes")
 	r.compacted(ctoHookNative)
 	got = r.prompt("after compaction")
-	if !strings.Contains(got, "keep workers small") || !strings.Contains(got, "garden-plan") || strings.Contains(got, "reply in English") {
+	if !strings.Contains(got, "keep workers small") || !strings.Contains(got, "garden-plan") || strings.Contains(got, "bug reports and feature requests") {
+		t.Fatalf("the first prompt after a compaction did not carry the current block: %q", got)
+	}
+	if got := r.prompt("later"); got != "" {
+		t.Fatalf("the block was sent twice after one compaction: %q", got)
+	}
+}
+
+// The launch system prompt holds the start block, and a compaction keeps that
+// old text. The hook sends the standing orders and the handover pointer with
+// the rest of the block, when they change or the conversation compacts.
+func TestClaudeCTOHookSendsCurrentStandingOrdersAfterChangeAndCompaction(t *testing.T) {
+	r := newCTOHookRig(t)
+	r.setCharter("bug reports from the owner's agents")
+	r.setOrders("reply in French")
+	if got := r.prompt("hello"); got != "" {
+		t.Fatalf("the launch block was repeated on the first prompt: %q", got)
+	}
+	r.setOrders("reply in English")
+	got := r.prompt("next")
+	if !strings.Contains(got, "- reply in English") || strings.Contains(got, "reply in French") {
+		t.Fatalf("a changed standing order was not sent as the current block: %q", got)
+	}
+	if got := r.prompt("again"); got != "" {
+		t.Fatalf("an unchanged block was sent again: %q", got)
+	}
+	r.setOrders("keep workers small")
+	r.setNotes("Notes of your agent:\n- garden-plan (fact): where the garden repo goes")
+	r.setHandover("handover-2026-12-12")
+	r.compacted(ctoHookNative)
+	got = r.prompt("after compaction")
+	pointer := protocol.HandoverPointer("handover-2026-12-12")
+	if !strings.Contains(got, "- keep workers small") || !strings.Contains(got, "garden-plan") || !strings.Contains(got, pointer) || strings.Contains(got, "reply in English") {
 		t.Fatalf("the first prompt after a compaction did not carry the current block: %q", got)
 	}
 	if got := r.prompt("later"); got != "" {
 		t.Fatalf("the block was sent twice after one compaction: %q", got)
 	}
 	r.setOrders()
-	if got := r.prompt("orders gone"); !strings.Contains(got, ctoNoStandingOrders) {
-		t.Fatalf("removing the last order did not tell the CTO: %q", got)
+	r.setHandover("")
+	if got := r.prompt("orders gone"); !strings.Contains(got, ctoNoStandingOrders) || strings.Contains(got, "keep workers small") {
+		t.Fatalf("removing the last standing order did not tell the CTO: %q", got)
 	}
 }
 
-// A gateway that cannot answer must not look like orders that were removed.
-func TestClaudeCTOHookSendsNothingWhenOrdersCannotBeRead(t *testing.T) {
+// A gateway that cannot list the standing orders must not look like orders
+// that were removed.
+func TestClaudeCTOHookSendsNothingWhenStandingOrdersCannotBeRead(t *testing.T) {
 	r := newCTOHookRig(t)
+	r.setCharter("bug reports from the owner's agents")
 	r.setOrders("reply in French")
+	r.prompt("hello")
+	r.d.cfg.testGatewayCall = func(ctx context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+		if typ == "standing.list" {
+			return nil, true, errNotConnected
+		}
+		return r.gateway(ctx, typ, nil)
+	}
+	if got := r.prompt("orders unreadable"); got != "" {
+		t.Fatalf("a failed standing order read sent a block: %q", got)
+	}
+}
+
+// A gateway that cannot answer must not look like a charter that was removed.
+func TestClaudeCTOHookSendsNothingWhenCharterCannotBeRead(t *testing.T) {
+	r := newCTOHookRig(t)
+	r.setCharter("bug reports from the owner's agents")
 	r.prompt("hello")
 	r.d.cfg.testGatewayCall = func(context.Context, string, any) (json.RawMessage, bool, error) {
 		return nil, true, errNotConnected

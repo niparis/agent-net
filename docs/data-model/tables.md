@@ -332,25 +332,25 @@ The old text of a standing order or note, saved each time it is changed or delet
 
 ### `standing_orders`
 
-One lasting text kept by the gateway: an owner standing order or rule, an owner judgment (answer or correction), or a named note written by an agent, with its tags and use count.
+One lasting text kept by the gateway: an owner standing order or rule, or a named note written by an agent, with its tags and use count.
 
 - **Columns:** `id`, `text`, `saved_at`, `source`, `tags`, `pinned`, `updated_at`, `kind`, `area`, `ref`, `action`, `category`, `scope`, `scope_ref`, `name`, `description`, `used_at`, `uses`, `voided_at`, `void_reason`
 - **Rows on 2026-11-22:** 226
-- **Written by:** `gateway/chief.go:AskSortHistory`, `gateway/notes.go:findNotes`, `gateway/notes.go:writeNote`, `gateway/notes_copy.go:UncopyNotes`, `gateway/notes_copy.go:copyAgentNotesQ`, `gateway/owner_answers.go:upsertAnswerJudgment`, `gateway/standing.go:RemoveStandingOrder`, `gateway/standing.go:SaveStandingOrder`, `gateway/standing.go:addJudgment`, `gateway/store.go:messagesThreadTriggersSQL`
-- **Read by:** `gateway/brief.go:briefFacts`, `gateway/chief.go:AskSortHistory`, `gateway/node_scopes.go:seedNodeScopesTx`, `gateway/notes.go:visibleNotes`, `gateway/notes.go:writeNote`, `gateway/notes_copy.go:copyAgentNotesQ`, `gateway/owner_answers.go:upsertAnswerJudgment`, `gateway/standing.go:FindJudgments`, `gateway/standing.go:MarksStored`, `gateway/standing.go:RemoveStandingOrder`, `gateway/standing.go:SearchStandingOrders`, `gateway/standing.go:StandingNotes`, `gateway/standing.go:StandingOrders`, `gateway/standing.go:UpdateStandingOrder`, `gateway/store.go:messagesThreadTriggersSQL`
-- **Shown in:** TUI: Settings, tool: agent_note_write, tool: agent_notes_find, tool: agent_owner_judgment_record, tool: agent_owner_judgments_find, CTO: cto_standing_orders
+- **Written by:** `gateway/chief.go:AskSortHistory`, `gateway/notes.go:findNotes`, `gateway/notes.go:writeNote`, `gateway/notes_copy.go:UncopyNotes`, `gateway/notes_copy.go:copyAgentNotesQ`, `gateway/standing.go:RemoveStandingOrder`, `gateway/standing.go:SaveStandingOrder`, `gateway/store.go:messagesThreadTriggersSQL`
+- **Read by:** `gateway/brief.go:briefFacts`, `gateway/chief.go:AskSortHistory`, `gateway/node_scopes.go:seedNodeScopesTx`, `gateway/notes.go:visibleNotes`, `gateway/notes.go:writeNote`, `gateway/notes_copy.go:copyAgentNotesQ`, `gateway/standing.go:RemoveStandingOrder`, `gateway/standing.go:SearchStandingOrders`, `gateway/standing.go:StandingNotes`, `gateway/standing.go:StandingOrders`, `gateway/standing.go:UpdateStandingOrder`, `gateway/store.go:messagesThreadTriggersSQL`
+- **Shown in:** TUI: Settings, tool: agent_note_write, tool: agent_notes_find, CTO: cto_standing_orders
 - **Kept:** until the owner or the note writer removes it
-- **Note:** Area corrected from desk to learning. Audit text updated: also holds named notes (scope agent, project, owner) and judgments. Notes copies are undone by UncopyNotes.
+- **Note:** Area corrected from desk to learning. Audit text updated: also holds named notes (scope agent, project, owner). Notes copies are undone by UncopyNotes.
 
 ### `standing_orders_fts`
 
-The searchable full text index (FTS5) of standing orders: the text and tags of each row, so notes and judgments can be searched by word.
+The searchable full text index (FTS5) of standing orders: the text and tags of each row, so orders and notes can be searched by word.
 
 - **Columns:** `text`, `tags`
 - **Rows on 2026-11-22:** 226
 - **Written by:** `standing_orders`, `gateway/notes.go`, `gateway/store.go`
 - **Read by:** `gateway/standing.go`
-- **Shown in:** tool `agent_owner_judgments_find`, CTO op `cto_standing_orders`
+- **Shown in:** CTO op `cto_standing_orders`
 - **Kept:** Kept in step with standing_orders by triggers (insert, update, delete).
 
 ## Workers

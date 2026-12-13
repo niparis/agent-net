@@ -176,6 +176,12 @@ func (s *Store) contextText(session string) (string, error) {
 		return "", err
 	}
 	text := protocol.NodeContextForMember(graph, c.Project, c.Settings, lead)
+	// A session with a repo node reads its Agent's charter in the node's charter
+	// line (withAgentCharter). A session with no node, the CTO, reads its Agent's
+	// charter as text here, as policy.get gives it.
+	if c.Repo == "" {
+		text = c.agentText()
+	}
 	// A node's effective charter already joins the global rules and refuses. A
 	// session no node covers gets the global level alone.
 	if text, err = s.withGlobalLevel(text); err != nil {

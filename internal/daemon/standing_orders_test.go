@@ -82,47 +82,6 @@ func TestStandingOrdersOwnerOpUsesOwnerSource(t *testing.T) {
 	}
 }
 
-func TestStandingOrdersAreInTheCTOFirstTurn(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	n := startWorkerNode(t, g, shortSet, nil)
-	ctx := context.Background()
-	if got := n.d.ctoSystemPrompt(ctx); got != ctoBrief {
-		t.Fatal("with no orders the prompt is the plain brief")
-	}
-	if got := n.d.ctoFirstTurn(ctx, "hello"); got != "hello" {
-		t.Fatalf("with no orders the first turn is unchanged: %q", got)
-	}
-	if _, err := g.gw.Store().SaveStandingOrder(protocol.StandingOrdersRequest{Text: "Do what the owner says.", Source: protocol.StandingSourceOwner}); err != nil {
-		t.Fatal(err)
-	}
-	prompt := n.d.ctoSystemPrompt(ctx)
-	if !strings.HasPrefix(prompt, ctoBrief) || !strings.Contains(prompt, "Do what the owner says.") || !strings.Contains(prompt, "standing orders") {
-		t.Fatalf("prompt lacks the orders: %q", prompt)
-	}
-	first := n.d.ctoFirstTurn(ctx, "hello")
-	if !strings.Contains(first, "Do what the owner says.") || !strings.HasSuffix(first, "hello") {
-		t.Fatalf("first turn lacks the orders: %q", first)
-	}
-}
-
-func TestStandingOrdersFirstTurnBudget(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	n := startWorkerNode(t, g, shortSet, nil)
-	pin := true
-	for _, q := range []protocol.StandingOrdersRequest{
-		{Text: "pinned instruction", Pinned: &pin},
-		{Text: strings.Repeat("oversized ", 500)},
-	} {
-		if _, err := g.gw.Store().SaveStandingOrder(q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got := n.d.ctoFirstTurn(context.Background(), "hello")
-	if !strings.Contains(got, "- pinned instruction\n") || !strings.Contains(got, "1 more standing orders: search them with cto_standing_orders search\n\nhello") {
-		t.Fatal(got)
-	}
-}
-
 func TestStandingOrdersSearchUpdateHistoryTool(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startWorkerNode(t, g, shortSet, nil)

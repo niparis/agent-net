@@ -116,6 +116,105 @@ func TestCTOSessionTextMasksSecrets(t *testing.T) {
 	}
 }
 
+// startBlockConversation writes the conversation of a new CTO: its first owner
+// message carries the start block the model reads: the charter, the note
+// titles, the standing orders and the handover pointer.
+const (
+	ctoStartCharter = "[agent-net] Your agent charter:\npurpose: run the network\nrules: plain English"
+	ctoStartNotes   = "[agent-net] Your notes (1): deploy-order. Read one with agent_notes_find; save one with agent_note_write."
+	ctoStartOwner   = "please check the release"
+)
+
+var ctoStartOrders = protocol.StandingOrdersBrief([]protocol.StandingOrder{{ID: "o1", Text: "reply in French"}})
+
+func writeCTOStartBlockConversation(t *testing.T, f *ctoFixture) {
+	t.Helper()
+	block := joinCharter(ctoStartCharter, joinCharter(ctoStartNotes, joinCharter(ctoStartOrders, protocol.HandoverPointer("handover-2026-12-12"))))
+	writeCTOConversation(t, f, prependStartBlock(block, ctoStartOwner))
+}
+
+// writeCTOConversation writes a conversation whose first owner message is first.
+func writeCTOConversation(t *testing.T, f *ctoFixture, first string) {
+	t.Helper()
+	f.writeMessages(t, []map[string]any{
+		{"type": "user", "text": first, "time": map[string]any{"created": 1000}},
+		{"type": "assistant", "text": "on it", "time": map[string]any{"created": 2000}},
+		{"type": "user", "text": "a later message", "time": map[string]any{"created": 3000}},
+	})
+}
+
+func ctoMessageTexts(t *testing.T, messages []json.RawMessage) []string {
+	t.Helper()
+	out := []string{}
+	for _, raw := range messages {
+		var m struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, m.Text)
+	}
+	return out
+}
+
+// A CTO with no agent charter gets its standing orders and handover pointer
+// alone in the start block. The timeline still shows only the owner's words.
+func TestCTOEventsHideAStartBlockWithoutACharter(t *testing.T) {
+	f := startCTOCompactionFixture(t)
+	writeCTOConversation(t, f, prependStartBlock(joinCharter(ctoStartOrders, protocol.HandoverPointer("handover-2026-12-12")), ctoStartOwner))
+	var events protocol.CTOEvents
+	if err := json.Unmarshal(f.cli.mustCall("cto_events", nil), &events); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{ctoStartOwner, "on it", "a later message"}
+	if got := ctoMessageTexts(t, events.Messages); !reflect.DeepEqual(got, want) {
+		t.Fatalf("timeline = %q, want %q", got, want)
+	}
+}
+
+// The CTO timeline shows the owner's own text, not the start block the daemon
+// puts in front of the first turn for the model. A message with no block is
+// unchanged.
+func TestCTOEventsHideTheStartBlock(t *testing.T) {
+	f := startCTOCompactionFixture(t)
+	writeCTOStartBlockConversation(t, f)
+	var events protocol.CTOEvents
+	if err := json.Unmarshal(f.cli.mustCall("cto_events", nil), &events); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{ctoStartOwner, "on it", "a later message"}
+	if got := ctoMessageTexts(t, events.Messages); !reflect.DeepEqual(got, want) {
+		t.Fatalf("timeline = %q, want %q", got, want)
+	}
+	raw, err := os.ReadFile(filepath.Join(f.rec.Env["XDG_DATA_HOME"], "fake-session-"+f.id+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), protocol.AgentCharterHeading) {
+		t.Fatal("the stored conversation lost the start block the model was sent")
+	}
+}
+
+// The CTO box reads session_text, so it hides the block the same way.
+func TestCTOSessionTextHidesTheStartBlock(t *testing.T) {
+	f := startCTOCompactionFixture(t)
+	writeCTOStartBlockConversation(t, f)
+	var page protocol.TextPage
+	if err := json.Unmarshal(f.cli.mustCall("session_text", protocol.TextQuery{SessionID: f.n.d.ctoSessionID(), Limit: 50}), &page); err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, e := range page.Entries {
+		got = append(got, e.Text)
+	}
+	want := []string{ctoStartOwner, "on it", "a later message"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("page = %q, want %q", got, want)
+	}
+}
+
 // A machine that hosted the CTO before the owner moved it must relay to the
 // machine that holds it, not start a second CTO.
 func TestCTORoutesToTheMachineThatHostsIt(t *testing.T) {

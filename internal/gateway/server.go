@@ -2064,35 +2064,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, err
 		}
 		return res, nil
-	case "judgment.find":
-		q, err := decodeOperator[protocol.JudgmentsFindRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		items, err := st.FindJudgments(q)
-		if err != nil {
-			return nil, err
-		}
-		res := map[string]any{"items": items, "total": len(items)}
-		if q.Marks {
-			// Say how many marks storage holds, so "no marks yet" is not
-			// mistaken for "marks not indexed".
-			stored, err := st.MarksStored()
-			if err != nil {
-				return nil, err
-			}
-			res["marks_stored"] = stored
-			if len(items) == 0 {
-				res["note"] = marksNote(stored, q.Offset)
-			}
-		}
-		return res, nil
-	case "judgment.add":
-		q, err := decodeOperator[protocol.JudgmentAddRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		return st.AddJudgment(q)
 	case "charter.validate":
 		p, err := decodeOperator[protocol.CharterSetRequest](raw)
 		if err != nil {

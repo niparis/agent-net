@@ -247,30 +247,6 @@ func TestStaleNotesAreFlaggedNotDeletedAndReadingClearsTheFlag(t *testing.T) {
 	}
 }
 
-func TestJudgmentsViewShowsNotesOnlyWhenAskedAndFlagsStaleOnes(t *testing.T) {
-	t.Parallel()
-	s, demo, _ := noteRig(t)
-	noteWrite(t, s, demo, protocol.NoteWriteRequest{Name: "a-note", Description: "d", Body: "b", Scope: "agent"})
-	if _, err := s.SaveStandingOrder(protocol.StandingOrdersRequest{Text: "an owner order"}); err != nil {
-		t.Fatal(err)
-	}
-	all, err := s.FindJudgments(protocol.JudgmentsFindRequest{})
-	if err != nil || len(all) != 1 || all[0].Name != "" {
-		t.Fatalf("an agent note is not an owner judgment by default: %+v %v", all, err)
-	}
-	notes, err := s.FindJudgments(protocol.JudgmentsFindRequest{Kind: "fact"})
-	if err != nil || len(notes) != 1 || notes[0].Name != "a-note" || notes[0].Scope != "agent" || notes[0].Stale {
-		t.Fatalf("notes by kind: %+v %v", notes, err)
-	}
-	if _, err := s.db.Exec(`UPDATE standing_orders SET used_at=1,saved_at=1 WHERE name='a-note'`); err != nil {
-		t.Fatal(err)
-	}
-	stale, err := s.FindJudgments(protocol.JudgmentsFindRequest{Stale: true})
-	if err != nil || len(stale) != 1 || !stale[0].Stale {
-		t.Fatalf("stale view: %+v %v", stale, err)
-	}
-}
-
 func TestOwnerCanRemoveAndRestoreANote(t *testing.T) {
 	t.Parallel()
 	s, demo, _ := noteRig(t)

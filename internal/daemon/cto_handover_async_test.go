@@ -40,7 +40,7 @@ func waitHandoverSettled(t *testing.T, d *Daemon) {
 
 // An old harness that never answers the handover does not hold the switch: the
 // call returns at once with the mechanical note written, and the new
-// conversation is pointed at it.
+// conversation's start text lists it.
 func TestCTOSwitchReturnsWhileOldHarnessIsSilent(t *testing.T) {
 	n, cli := handoverClaudeNode(t, 0)
 	start := time.Now()
@@ -53,8 +53,8 @@ func TestCTOSwitchReturnsWhileOldHarnessIsSilent(t *testing.T) {
 	if !strings.Contains(body, "Handover from claude to opencode") {
 		t.Fatalf("the switch left no mechanical handover:\n%s", body)
 	}
-	if !strings.Contains(n.d.ctoStartBlock(context.Background()), "Latest handover note: "+name) {
-		t.Fatal("the new conversation is not pointed at the handover")
+	if !strings.Contains(n.d.ctoStartBlock(context.Background()), name) {
+		t.Fatal("the new conversation's start text does not list the handover note")
 	}
 	if n.d.ctoRunning() {
 		t.Fatal("the old harness counts as the running CTO during its handover")

@@ -286,7 +286,7 @@ func testCTORuntime(t *testing.T) {
 	got := events(0)
 	texts := map[string]int{}
 	for _, m := range got {
-		texts[m.Text]++
+		texts[ownerTextOf(m.Text)]++
 	}
 	if len(got) != 4 || texts["first"] != 1 || texts["second"] != 1 || texts["third"] != 1 || texts["new"] != 1 {
 		t.Fatalf("new events: %+v", got)
@@ -888,6 +888,23 @@ func testCTOEventsIncludeAcceptedPromptFailure(t *testing.T) {
 	if !strings.Contains(string(mustMarshalCTOEvents(t, events.Messages)), "unknown model") {
 		t.Fatalf("failure missing: %s", events.Messages)
 	}
+}
+
+// The first message of a CTO conversation carries its charter block in front of
+// the owner's text (ctoFirstTurn), joined by a blank line. A later message is the
+// owner's text alone. The timeline hides the block (hideStartBlocks); the
+// harness keeps it.
+const ctoCharterHead = "[agent-net] Your agent charter:"
+
+// ownerTextOf returns the owner's text of a CTO message, without its start block.
+func ownerTextOf(text string) string {
+	if !strings.HasPrefix(text, ctoCharterHead) {
+		return text
+	}
+	if i := strings.Index(text, "\n\n"); i >= 0 {
+		return text[i+2:]
+	}
+	return text
 }
 
 func mustMarshalCTOEvents(t *testing.T, messages []json.RawMessage) []byte {

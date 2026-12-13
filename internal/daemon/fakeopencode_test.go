@@ -558,17 +558,20 @@ func runFakeOpenCode() {
 			http.Error(w, "bad session", 500)
 			return
 		}
+		// A first turn starts with the start block, so the commands are read from the owner's text.
+		owner := ownerTextOf(prompt.Text)
 		item := map[string]any{"id": "msg_" + protocol.NewToken(), "type": "user", "text": prompt.Text, "time": map[string]any{"created": time.Now().UnixMilli()}}
-		if !strings.HasPrefix(prompt.Text, "FAKE:drop") {
+		if !strings.HasPrefix(owner, "FAKE:drop") {
 			items = append([]map[string]any{item}, items...)
 		}
-		if prompt.Text == ctoHandoverPrompt || prompt.Text == ctoSystemPromptText(ctoHandoverLabel, ctoHandoverPrompt) || strings.HasPrefix(prompt.Text, "FAKE:answer") {
+		if prompt.Text == ctoHandoverPrompt || prompt.Text == ctoSystemPromptText(ctoHandoverLabel, ctoHandoverPrompt) || strings.HasPrefix(owner, "FAKE:answer") {
 			// The model layer of a handover (decision 0171) asks for words; the
 			// fake answers as a model would, in the OpenCode message form.
 			answer := map[string]any{"id": "msg_" + protocol.NewToken(), "type": "assistant", "content": []map[string]any{{"type": "text", "text": fakeOCHandoverAnswer}}, "time": map[string]any{"created": time.Now().UnixMilli()}}
 			items = append([]map[string]any{answer}, items...)
 		}
-		if prompt.Text == "FAKE:ctofail" {
+		// FAKE:ctofail is matched at the end: a first-turn prompt starts with the start block.
+		if strings.HasSuffix(prompt.Text, "FAKE:ctofail") {
 			items = append([]map[string]any{{"id": "msg_" + protocol.NewToken(), "type": "idle", "outcome": "failed", "time": map[string]any{"created": time.Now().UnixMilli()}, "error": map[string]any{"message": "unknown model"}}}, items...)
 		}
 		raw, _ = json.Marshal(items)

@@ -104,13 +104,6 @@ func (g *Gateway) handleDelivery(ctx context.Context, nc *nodeConn, typ string, 
 		} else {
 			data, err = g.store.MarkFriction(q.Actor, q.FrictionMarkRequest)
 		}
-	case protocol.FrameJudgmentRecord:
-		q, derr := decode[protocol.JudgmentRecordRequest](raw)
-		if derr != nil {
-			return nil, true, reject("bad %s", typ)
-		}
-		o, rerr := g.store.RecordJudgment(nc.id, q)
-		data, err = protocol.JudgmentRecordResult{ID: o.ID, Kind: o.Kind, Area: o.Area, Action: o.Action, Category: o.Category}, rerr
 	case protocol.FrameChangeGet:
 		q, derr := decode[protocol.ChangeGetRequest](raw)
 		if derr != nil {

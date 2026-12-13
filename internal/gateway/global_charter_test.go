@@ -124,3 +124,62 @@ func TestCharterWritesNotifyTheDaemons(t *testing.T) {
 		t.Fatalf("notified %d times for a dry run or a refused write", n.Load()-was)
 	}
 }
+
+// The CTO has no node, so its Agent's charter reaches it as text in its
+// context, as it reaches a session with no node through policy.get.
+func TestContextTextGivesTheCTOItsAgentCharter(t *testing.T) {
+	t.Parallel()
+	s := typedStore(t)
+	var node string
+	if err := s.db.QueryRow(`SELECT node_id FROM sessions LIMIT 1`).Scan(&node); err != nil {
+		t.Fatal(err)
+	}
+	cto, err := s.RegisterCTOSession(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setLevel(t, s, protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "report late defects"})
+	setLevel(t, s, protocol.CharterSetRequest{Level: "agent", Node: "cto", Attr: "accepts", Value: "bug reports from the owner's agents"})
+	got, err := s.contextText(cto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"accepts: bug reports from the owner's agents", "rules: report late defects"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the CTO's context lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+// The global level reaches a session of every harness, the CTO included, when
+// the session has no node to carry it.
+func TestContextTextCarriesTheGlobalLevelForEveryHarness(t *testing.T) {
+	t.Parallel()
+	s := typedStore(t)
+	var node string
+	if err := s.db.QueryRow(`SELECT node_id FROM sessions LIMIT 1`).Scan(&node); err != nil {
+		t.Fatal(err)
+	}
+	setLevel(t, s, protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "report late defects"})
+	cto, err := s.RegisterCTOSession(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := map[string]string{"cto": cto}
+	for _, harness := range []string{"claude", "codex", "pi", "opencode", "agy"} {
+		id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: harness, NativeID: "native-" + harness, Cwd: "/tmp/" + harness})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions[harness] = id
+	}
+	for harness, id := range sessions {
+		got, err := s.contextText(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(got, "rules: report late defects") {
+			t.Errorf("%s context lacks the global rules:\n%s", harness, got)
+		}
+	}
+}

@@ -32,8 +32,8 @@ func openCodeCTOConfirm(t *testing.T, confirm bool) (*node, *localClient, *logBu
 	return n, cliClient(t, n), logs
 }
 
-// The fake answers a prompt that starts with FAKE:answer, so the turn starts.
-// The check sees the answer and sends nothing again.
+// The fake answers a prompt whose owner's text starts with FAKE:answer, so the
+// turn starts. The check sees the answer and sends nothing again.
 func TestOpenCodeCTODeliveryTakenIsNotSentAgain(t *testing.T) {
 	withFakeOpenCodeRouteSets(t, testOpenCodeCTODeliveryTakenIsNotSentAgain)
 }
@@ -114,18 +114,13 @@ func TestOpenCodeCTOStartBlockAgainAfterCompaction(t *testing.T) {
 
 func testOpenCodeCTOStartBlockAgainAfterCompaction(t *testing.T) {
 	n, cli, _ := openCodeCTOConfirm(t, false)
-	// A handover note is in the start block, so the block is never empty.
-	if _, err := n.d.st.db.Exec(`UPDATE cto SET handover_note=? WHERE id=1`, "handover-start-block"); err != nil {
-		t.Fatal(err)
-	}
-	const marker = "Latest handover note: handover-start-block"
 	turn := func(text string) {
 		t.Helper()
 		cli.mustCall("cto_send", map[string]string{"text": text})
 	}
 	turn("first")
 	rec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if !strings.Contains(rec.Turns[len(rec.Turns)-1], marker) {
+	if !strings.Contains(rec.Turns[len(rec.Turns)-1], ctoCharterHead) {
 		t.Fatalf("the first turn of a conversation lacks the start block: %q", rec.Turns)
 	}
 	turn("second")
@@ -141,7 +136,7 @@ func testOpenCodeCTOStartBlockAgainAfterCompaction(t *testing.T) {
 	}
 	// Turns two, three and four: only the one after the compaction carries it.
 	for i, want := range []bool{false, true, false} {
-		if got := strings.Contains(rec.Turns[i+1], marker); got != want {
+		if got := strings.Contains(rec.Turns[i+1], ctoCharterHead); got != want {
 			t.Fatalf("turn %d carries the start block: %v, want %v: %q", i+2, got, want, rec.Turns[i+1])
 		}
 	}
@@ -230,9 +225,10 @@ func testOpenCodePromptStateReadsReplies(t *testing.T) {
 	if err := json.Unmarshal(raw, &page); err != nil {
 		t.Fatal(err)
 	}
+	// A first-turn message carries the start block in front of the owner's text.
 	idOf := func(text string) string {
 		for _, m := range page.Data {
-			if m.Type == "user" && m.Text == text {
+			if m.Type == "user" && ownerTextOf(m.Text) == text {
 				return m.ID
 			}
 		}
