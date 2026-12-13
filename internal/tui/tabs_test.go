@@ -441,6 +441,13 @@ func TestLayoutGoldens(t *testing.T) {
 		for i, it := range m.feed.items {
 			if it.MsgID == "m_1" {
 				m.feedCur = i
+				for j, r := range m.messageConversations() {
+					for _, idx := range r.items {
+						if idx == i {
+							m.convSel = j
+						}
+					}
+				}
 				break
 			}
 		}

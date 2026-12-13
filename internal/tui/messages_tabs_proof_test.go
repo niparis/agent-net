@@ -5,9 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // TestMessagesTabsProofScenario captures the three Messages subtabs at the
@@ -49,6 +51,33 @@ func TestMessagesTabsProofScenario(t *testing.T) {
 		resized.messageSubtab = messageAgents
 		resized.rebuildConversations()
 		writeMessagesTabsProof(t, size, fmt.Sprintf("resize-agents-%dx%d", size[0], size[1]), fmt.Sprintf("resize the Messages window to %dx%d", size[0], size[1]), ansi.Strip(resized.testView()))
+	}
+}
+
+// TestMessagesMisfiledNoticeProofScenario is the v0.5.307 defect: a worker
+// brief named the reserved sender, and the agent-net notice that joined it
+// topped the Workers subtab. The frames show Workers empty and the notice in
+// System, at the owner's two review sizes.
+func TestMessagesMisfiledNoticeProofScenario(t *testing.T) {
+	const lead = "s_lead_fixture"
+	for _, size := range [][2]int{{120, 34}, {80, 24}} {
+		m := newModel(size[0], size[1])
+		m.tab, m.focus = messagesTab, focusFeed
+		m.snap.Agents = append(m.snap.Agents, agent(lead, "n_mac", "Mac", "claude", "tenebrae - lead", nil))
+		threadFeed(&m,
+			ev(1, -3*time.Minute, "msg.stored", "brief", lead, "agent-net", protocol.TypeRequest, nil),
+			ev(2, -time.Minute, "msg.stored", "closing", "agent-net", lead, protocol.TypeNotification, func(e *protocol.FeedEvent) {
+				e.ConversationID = "c_closing"
+			}),
+		)
+		m.feed.byMsg["brief"].Body = "[agent-net worker brief]\n\nTask:\nclosing: self-loop, blocked"
+		m.feed.byMsg["brief"].Snippet = "closing: self-loop, blocked"
+		m.feed.byMsg["closing"].Snippet = "closing: self-loop, blocked"
+
+		m.messageSubtab = messageWorkers
+		writeMessagesTabsProof(t, size, "notice-workers", "open Messages and choose Workers after a worker brief named agent-net", ansi.Strip(m.testView()))
+		m.messageSubtab = messageSystem
+		writeMessagesTabsProof(t, size, "notice-system", "choose System: the agent-net notice to the lead is here", ansi.Strip(m.testView()))
 	}
 }
 

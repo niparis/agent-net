@@ -53,6 +53,45 @@ func conversationView(id, from, to, fromName, toName string, count int, line, st
 	}
 }
 
+// v0.5.307 showed a notice from agent-net to a lead as the top row of Workers:
+// before the notice's body was fetched the feed could not classify it, and a
+// stale worker brief had put the reserved sender in the worker map. A notice
+// with the system sender at one end is a System thread.
+func TestAgentNetNoticeToALeadLandsInSystem(t *testing.T) {
+	const lead = "s_lead_fixture"
+	m := newModel(120, 34)
+	m.tab, m.focus = messagesTab, focusFeed
+	m.snap.Agents = append(m.snap.Agents, agent(lead, "n_mac", "Mac", "claude", "tenebrae - lead", nil))
+	// A worker brief addressed to the reserved sender puts it in the worker
+	// map, and its row starts with the lead, so the sender check cannot save
+	// the notice that joins it.
+	threadFeed(&m,
+		ev(1, -3*time.Minute, "msg.stored", "brief", lead, "agent-net", protocol.TypeRequest, nil),
+		ev(2, -time.Minute, "msg.stored", "closing", "agent-net", lead, protocol.TypeNotification, func(e *protocol.FeedEvent) {
+			e.ConversationID = "c_closing"
+		}),
+	)
+	m.feed.byMsg["brief"].Body = "[agent-net worker brief]\n\nTask:\nclosing: self-loop, blocked"
+	m.feed.byMsg["brief"].Snippet = "closing: self-loop, blocked"
+	m.feed.byMsg["closing"].Snippet = "closing: self-loop, blocked"
+
+	m.messageSubtab = messageWorkers
+	if rows := m.messageConversations(); len(rows) != 0 {
+		t.Fatalf("Workers shows a system notice: %+v", rows)
+	}
+	m.messageSubtab = messageSystem
+	var line string
+	for _, row := range m.messageConversations() {
+		text := ansi.Strip(m.messageConversationText(row, 120, false))
+		if strings.Contains(text, "tenebrae - lead") && strings.Contains(text, "closing: self-loop, blocked") {
+			line = text
+		}
+	}
+	if line == "" {
+		t.Fatalf("the notice is not in System: %+v", m.messageConversations())
+	}
+}
+
 func TestMessageListShowsStoredRowsBeyondTheFeedBuffer(t *testing.T) {
 	src := &fakeSource{snap: fakeSnapshot()}
 	const a, b = "s_0000000000000001", "s_0000000000000002"

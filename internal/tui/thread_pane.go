@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"fmt"
 	"image/color"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -232,4 +235,178 @@ func (m Model) messageBody(body string, w int) []string {
 		}
 	}
 	return out
+}
+
+// threadParticipants is the conversation panel's heading: who is in the
+// thread and what kind each side is.
+func (m Model) threadParticipants(c messageConversation) string {
+	if c.event {
+		return ""
+	}
+	if c.system {
+		return c.systemKind.label(true) + " → " + m.partyName(c.to, c.toName) + m.typeTag(c.to, c.toHarness)
+	}
+	from := m.partyName(c.from, c.fromName) + m.typeTag(c.from, c.fromHarness)
+	to := m.partyName(c.to, c.toName) + m.typeTag(c.to, c.toHarness)
+	base := from + " ↔ " + to
+	if c.worker {
+		if task := firstNonEmpty(c.task, m.workerTaskLine(c.workerSession)); task != "" {
+			base += " · " + task
+		}
+	}
+	var flags []string
+	if c.ownerNamed {
+		flags = append(flags, "owner")
+	}
+	if c.blocked {
+		flags = append(flags, "blocked")
+	}
+	if m.threadBurst(c) {
+		flags = append(flags, fmt.Sprintf("burst %d/h", max(c.peakHour, 20)))
+	}
+	if len(flags) > 0 {
+		base += " · " + strings.Join(flags, " · ")
+	}
+	return base
+}
+
+var (
+	changeLinkRE = regexp.MustCompile(`\bch_[0-9a-f]{8,}\b`)
+	askLinkRE    = regexp.MustCompile(`\bi_[0-9a-f]{8,}\b`)
+	prURLRE      = regexp.MustCompile(`https?://github\.com/[^\s/]+/[^\s/]+/pull/\d+`)
+	prNumberRE   = regexp.MustCompile(`(?i)\bPR\s*#?(\d+)\b`)
+)
+
+// threadLinks finds the PRs, changes and asks named in a thread's bodies.
+// The gateway sends the last line and the task; the feed and an opened
+// conversation add the full bodies.
+func (m Model) threadLinks(c messageConversation) []string {
+	var texts []string
+	texts = append(texts, c.lastLine, c.task)
+	for _, i := range c.items {
+		if it := m.feedItemAt(i); it != nil {
+			texts = append(texts, it.Snippet, it.Body)
+		}
+	}
+	if d, ok := m.convDetail[c.convID]; ok {
+		for _, msg := range d.msgs {
+			texts = append(texts, msg.Body)
+		}
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(s string) {
+		if s == "" || seen[s] || len(out) >= 6 {
+			return
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	for _, text := range texts {
+		for _, link := range linksIn(text) {
+			add(link)
+		}
+	}
+	return out
+}
+
+// linksIn finds the PRs, changes and asks one text names, in the order the
+// thread header lists them: PR URLs, changes, asks, then bare PR numbers.
+func linksIn(text string) []string {
+	var out []string
+	out = append(out, prURLRE.FindAllString(text, -1)...)
+	out = append(out, changeLinkRE.FindAllString(text, -1)...)
+	for _, id := range askLinkRE.FindAllString(text, -1) {
+		out = append(out, "ask "+id)
+	}
+	for _, m := range prNumberRE.FindAllStringSubmatch(text, -1) {
+		out = append(out, "PR #"+m[1])
+	}
+	return out
+}
+
+// threadLinkJump names the selected thread's PRs, changes and asks. A PR URL
+// has no open action in the TUI, so every link is named in the notice.
+func (m Model) threadLinkJump() (Model, tea.Cmd) {
+	row, ok := m.selectedConversation()
+	if !ok {
+		return m, nil
+	}
+	links := m.threadLinks(row)
+	if len(links) == 0 {
+		m.fail("This thread names no PR, change or ask.")
+		return m, nil
+	}
+	m.fail("Links: " + strings.Join(links, " · "))
+	return m, nil
+}
+
+// conversationChat returns the chat lines of a conversation, oldest first: the
+// stored messages, then the feed lines that arrived after the fetched page. A
+// system group shows one line per notice and then the stored messages, which
+// are those of its newest notice.
+func (m Model) conversationChat(c messageConversation, w int) []string {
+	if c.event {
+		return []string{sDim.Render("System event")}
+	}
+	var msgs []threadMsg
+	seen := map[string]bool{}
+	selectedID := ""
+	if it := m.feedItemAt(m.feedCur); it != nil && !c.system {
+		selectedID = it.MsgID
+	}
+	detail := m.convDetail[c.convID]
+	if detail.err == "" {
+		for i := len(detail.msgs) - 1; i >= 0; i-- {
+			msg := detail.msgs[i]
+			if msg.ID == "" || seen[msg.ID] {
+				continue
+			}
+			seen[msg.ID] = true
+			state := msg.State
+			// The page is fetched once, so only the feed sees a later withdrawal.
+			if it := m.feed.byMsg[msg.ID]; it != nil && it.State == protocol.StateWithdrawn {
+				state = it.State
+			}
+			msgs = append(msgs, threadMsg{id: msg.ID, parent: msg.ParentID, from: msg.From, state: state, workerSession: c.workerSession,
+				fromCTO: msg.FromCTO, ownerInstruction: msg.OwnerInstruction, at: msg.CreatedAt, body: msg.Body,
+				selected: msg.ID == selectedID})
+		}
+	}
+	if !c.system {
+		for _, i := range c.items {
+			it := m.feed.items[i]
+			if it.MsgID != "" && seen[it.MsgID] {
+				continue
+			}
+			seen[it.MsgID] = true
+			body := it.Body
+			if body == "" {
+				body = m.missingMessageBody(it)
+			}
+			msgs = append(msgs, threadMsg{id: it.MsgID, parent: it.Parent, from: it.From, state: it.State, workerSession: c.workerSession,
+				fromCTO: it.FromCTO, ownerInstruction: it.OwnerInstruction, at: it.At, body: body,
+				bodyMissing: it.Body == "", selected: i == m.feedCur})
+		}
+	}
+	var out []string
+	// The group holds its notices newest first; the pane reads oldest first.
+	for i := len(c.systemLines) - 1; i >= 0; i-- {
+		for _, wrapped := range wrap(c.systemLines[i], w) {
+			out = append(out, sDim.Render(wrapped))
+		}
+	}
+	if len(out) > 0 && len(msgs) > 0 {
+		out = append(out, "")
+	}
+	out = append(out, m.threadLines(msgs, w)...)
+	switch {
+	case len(out) > 0:
+		return out
+	case detail.err != "":
+		return []string{sDim.Render(clip(detail.err, w))}
+	case c.system || c.stored || m.convDetailLoading[c.convID]:
+		return []string{sDim.Render("loading messages")}
+	}
+	return nil
 }
