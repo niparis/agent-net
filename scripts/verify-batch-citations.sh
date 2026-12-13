@@ -4,12 +4,26 @@ set -eu
 cd "$(dirname "$0")/.."
 export LC_ALL=C TZ=UTC
 work="$(mktemp -d "${TMPDIR:-/tmp}/agent-net-notices.XXXXXX")"
-trap 'rm -rf "$work"' EXIT HUP INT TERM
+proof_tmp=""
+cleanup() {
+	rm -rf "$work"
+	if [ -n "$proof_tmp" ]; then
+		rm -rf "$proof_tmp"
+	fi
+}
+trap cleanup EXIT HUP INT TERM
 export GOCACHE="$(go env GOCACHE)" GOPATH="$(go env GOPATH)"
-export HOME="$work/home"
+module_cache="$(go env GOMODCACHE)"
+export HOME="$work/home" GOMODCACHE="$module_cache"
 mkdir -p "$HOME"
 export AGENT_NET_CONFIG_DIR="$work/config" AGENT_NET_STATE_DIR="$work/state" AGENT_NET_SOCKET="$work/socket" AGENT_NET_GATEWAY_DATA="$work/gateway" AGENT_NET_CLAUDE_SESSIONS_DIR="$work/sessions"
-export AGENT_NET_PROOF_DIR="${1:-$(mktemp -d "${TMPDIR:-/tmp}/agent-net-notice-frames.XXXXXX")}"
+if [ "$#" -gt 0 ]; then
+	AGENT_NET_PROOF_DIR="$1"
+else
+	proof_tmp="$(mktemp -d "${TMPDIR:-/tmp}/agent-net-notice-frames.XXXXXX")"
+	AGENT_NET_PROOF_DIR="$proof_tmp"
+fi
+export AGENT_NET_PROOF_DIR
 mkdir -p "$AGENT_NET_PROOF_DIR"
 AGENT_NET_PROOF_DIR="$(cd "$AGENT_NET_PROOF_DIR" && pwd)"
 export AGENT_NET_PROOF_BUILD
