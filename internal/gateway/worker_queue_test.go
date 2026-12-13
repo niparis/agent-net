@@ -212,8 +212,8 @@ func TestGatewayQueueKeepsStartAcrossMachineDisconnect(t *testing.T) {
 	// The session snapshot still says online while the websocket is gone.
 	f.g.mu.Lock()
 	target := f.g.conns[f.nodeB]
-	delete(f.g.conns, f.nodeB)
 	f.g.mu.Unlock()
+	removeTestConn(f.g, f.nodeB)
 	queueReport(t, f, f.nodeB, protocol.RoomOK)
 	f.g.bgWG.Wait()
 	f.clock.advance(2 * time.Second)
@@ -225,9 +225,7 @@ func TestGatewayQueueKeepsStartAcrossMachineDisconnect(t *testing.T) {
 		t.Fatalf("transient disconnect sent a failure notice: %+v", notices)
 	}
 
-	f.g.mu.Lock()
-	f.g.conns[f.nodeB] = target
-	f.g.mu.Unlock()
+	setTestConn(t, f.g, f.nodeB, target)
 	queueReport(t, f, f.nodeB, protocol.RoomOK)
 	queuePlaced(t, f, "h2")
 	if got := queuedRows(t, f); got != 0 {
@@ -255,14 +253,7 @@ func TestWorkerStartOfflinePickWrapsMachineOffline(t *testing.T) {
 	if !ok || nc == nil {
 		t.Fatal("fixture node A is not connected")
 	}
-	f.g.mu.Lock()
-	delete(f.g.conns, f.nodeA)
-	f.g.mu.Unlock()
-	t.Cleanup(func() {
-		f.g.mu.Lock()
-		f.g.conns[f.nodeA] = nc
-		f.g.mu.Unlock()
-	})
+	removeTestConn(f.g, f.nodeA)
 
 	p := queueRequest(f)
 	p.Machine = f.s.hostname(f.nodeA)
@@ -270,6 +261,7 @@ func TestWorkerStartOfflinePickWrapsMachineOffline(t *testing.T) {
 	if !errors.Is(err, errMachineOffline) {
 		t.Fatalf("workerStart error = %v, want errors.Is(err, errMachineOffline)", err)
 	}
+	setTestConn(t, f.g, f.nodeA, nc)
 }
 
 func queueExpirySetting(t *testing.T, f *startsFixture, key, value string) {
