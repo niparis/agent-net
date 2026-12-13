@@ -3,13 +3,16 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +26,10 @@ import (
 // folders are writable only inside its own worktree, so without this a worker
 // loses time on a program that is not found, a cache it cannot write, a TLS
 // error, and two workers that bind the same fixed port.
+
+// macGitName is the folder inside the state folder that holds one link, to the
+// real git of a Mac.
+const macGitName = "mac-git"
 
 // workerPortCount is how many ports each worker owns from WORKER_PORT_BASE.
 const workerPortCount = 100
@@ -40,6 +47,8 @@ type workerEnvState struct {
 	loginPath string
 	caOnce    sync.Once
 	caBundle  string
+	gitOnce   sync.Once
+	gitDir    string
 }
 
 // loginPATH is the PATH of the owner's login shell, found once per daemon
@@ -151,6 +160,71 @@ func (d *Daemon) systemCA() string {
 	return d.workerEnvState.caBundle
 }
 
+// xcrunGit is the git that the /usr/bin/git shim of macOS runs, or "" when
+// goos has no shim or xcrun cannot tell.
+func xcrunGit(ctx context.Context, goos string) string {
+	if goos != "darwin" {
+		return ""
+	}
+	out, err := exec.CommandContext(ctx, "/usr/bin/xcrun", "--find", "git").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// findXcrunGit is xcrunGit on this machine. It is a variable so a test can
+// replace the call.
+var findXcrunGit = func(ctx context.Context) string { return xcrunGit(ctx, runtime.GOOS) }
+
+// macGitDir is the folder with the link to the real git, or "". The shim
+// writes a lookup cache in the per-user system temp folder, which a worker's
+// sandbox refuses, so git in a worker prints that error into its output. The
+// folder holds only git: the developer folder also holds make, python3 and, in
+// the Command Line Tools, a clang that finds no headers without its shim.
+func (d *Daemon) macGitDir() string {
+	d.workerEnvState.gitOnce.Do(func() {
+		if d.cfg.StateDir == "" {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		git := findXcrunGit(ctx)
+		if !filepath.IsAbs(git) {
+			return
+		}
+		dir := filepath.Join(d.cfg.StateDir, macGitName)
+		link := filepath.Join(dir, "git")
+		err := os.MkdirAll(dir, 0o755)
+		if err == nil {
+			if err = os.Remove(link); errors.Is(err, fs.ErrNotExist) {
+				err = nil
+			}
+		}
+		if err == nil {
+			err = os.Symlink(git, link)
+		}
+		if err != nil {
+			d.Logf("worker env: link to the real git: %v", err)
+			return
+		}
+		d.workerEnvState.gitDir = dir
+	})
+	return d.workerEnvState.gitDir
+}
+
+// aheadOfUsrBin is path with dir just before /usr/bin, so every folder that
+// already won over the system's programs still does. A path without /usr/bin
+// stays as it is.
+func aheadOfUsrBin(path, dir string) string {
+	parts := slices.DeleteFunc(filepath.SplitList(path), func(p string) bool { return p == dir })
+	i := slices.Index(parts, "/usr/bin")
+	if dir == "" || i < 0 {
+		return path
+	}
+	return strings.Join(slices.Insert(parts, i, dir), string(os.PathListSeparator))
+}
+
 // workerToolEnv is what every harness's worker process gets on top of the
 // daemon's own environment. It names folders the way the OS does; what a tool
 // wants by its own name is the owner's to set (workers.env). A variable the
@@ -165,7 +239,7 @@ func (d *Daemon) workerToolEnv(w *worker) map[string]string {
 		}
 		set[name] = dir
 	}
-	set["PATH"] = d.workerSearchPATH()
+	set["PATH"] = aheadOfUsrBin(d.workerSearchPATH(), d.macGitDir())
 	if ca := d.systemCA(); ca != "" {
 		// Some tools carry their own CA list, which lacks a local CA that the
 		// system trusts. SSL_CERT_FILE is OpenSSL's name for the system's list.

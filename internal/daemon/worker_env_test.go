@@ -102,6 +102,48 @@ func TestWorkerEnvKeepsAToolFolderOnce(t *testing.T) {
 	}
 }
 
+// The /usr/bin/git shim of macOS writes a cache file that a worker's sandbox
+// refuses, so a worker must find the real git before it.
+func TestWorkerPATHHasTheRealGitAheadOfTheMacShim(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", "/opt/fake-homebrew/bin:/usr/bin:/bin")
+	t.Setenv("SHELL", "/nonexistent/sh")
+	real := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(real, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	old := findXcrunGit
+	findXcrunGit = func(context.Context) string { runs++; return real }
+	t.Cleanup(func() { findXcrunGit = old })
+	d := commitTestDaemon(t)
+	got := d.workerToolEnv(envWorker(t, d))["PATH"]
+	dir := filepath.Join(d.cfg.StateDir, macGitName)
+	if want := "/opt/fake-homebrew/bin:" + dir + ":/usr/bin:/bin"; got != want {
+		t.Fatalf("PATH = %q, want %q", got, want)
+	}
+	// Only git moves. The developer folder also holds make, python3 and a
+	// clang that finds no headers when it runs without its shim.
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("%s holds %v (%v), want only git", dir, entries, err)
+	}
+	if to, err := os.Readlink(filepath.Join(dir, "git")); err != nil || to != real {
+		t.Fatalf("git links to %q (%v), want %q", to, err, real)
+	}
+	// Found once per daemon start, not once per worker.
+	d.workerToolEnv(envWorker(t, d))
+	if runs != 1 {
+		t.Fatalf("git was looked up %d times, want 1", runs)
+	}
+}
+
+func TestOnlyAMacHasAnXcrunGit(t *testing.T) {
+	if got := xcrunGit(context.Background(), "linux"); got != "" {
+		t.Fatalf("git on Linux = %q, want none", got)
+	}
+}
+
 // All workers share one cache home, so a new worker starts warm.
 func TestWorkersShareOneCacheHome(t *testing.T) {
 	t.Setenv("AGENT_NET_WORKER_CACHE", "")
