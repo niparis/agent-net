@@ -50,10 +50,10 @@ func (s *Store) dueNudgeSessions(stuck time.Duration, snapshot ...string) (map[s
 		return nil, err
 	}
 	rows, err = s.db.Query(`WITH `+callerHoldersSQL+` SELECT DISTINCT COALESCE(NULLIF(h.id,''),?) FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision JOIN holders h ON h.task=t.rowid
- WHERE `+s.stepNotWaitingAt()+` AND t.claimed_by='' AND (t.step<>'verify' OR t.after_merge=0 OR t.stuck_notified=0)
+ WHERE `+stepNotWaitingSQL+` AND t.claimed_by='' AND (t.step<>'verify' OR t.after_merge=0 OR t.stuck_notified=0)
  AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
  AND c.caller<>'' AND t.created_at<=? AND EXISTS(SELECT 1 FROM sessions WHERE id=c.caller)
- AND NOT EXISTS(SELECT 1 FROM messages WHERE sender='agent-net' AND idem_key='delivery:stuck:' || t.change_id || ':' || t.revision || ':' || t.step || ':' || t.for_step || ':' || t.after_merge)`, leads, top, s.now().Add(-stuck).Unix())
+ AND NOT EXISTS(SELECT 1 FROM messages WHERE sender='agent-net' AND idem_key='delivery:stuck:' || t.change_id || ':' || t.revision || ':' || t.step || ':' || t.for_step || ':' || t.after_merge)`, leads, top, s.now().Unix(), s.now().Add(-stuck).Unix())
 	if err != nil {
 		return nil, err
 	}

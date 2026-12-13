@@ -28,12 +28,12 @@ func (s *Store) Projects(name string) ([]protocol.ProjectView, error) {
 	if err != nil {
 		return nil, err
 	}
+	display, err := s.projectDisplayNames()
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
-		display, err := s.ProjectDisplayName(out[i].Name)
-		if err != nil {
-			return nil, err
-		}
-		out[i].DisplayName = display.Name
+		out[i].DisplayName = display[out[i].Name]
 		out[i].Permissions, err = perms.permissions(out[i].Name)
 		if err != nil {
 			return nil, err

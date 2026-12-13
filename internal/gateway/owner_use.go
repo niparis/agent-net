@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,7 +25,15 @@ func decayOwnerUses(count int, used, now int64) int {
 func recordOwnerUse(q interface {
 	Exec(string, ...any) (sql.Result, error)
 }, id string, now time.Time) error {
-	r, err := q.Exec(`UPDATE sessions SET owner_uses=MIN(1000000, (owner_uses >> MIN(30, MAX(0, (? - owner_used_at) / ?))) + 1), owner_used_at=? WHERE id=?`, now.UnixNano(), int64(24*time.Hour), now.UnixNano(), id)
+	r, err := q.Exec(`UPDATE sessions SET `+ownerUseSetSQL+` WHERE id=?`, now.UnixNano(), int64(24*time.Hour), now.UnixNano(), id)
+	return ownerUseResult(r, err)
+}
+
+// ownerUseSetSQL counts one use. Its parameters are now, one day and now, the
+// times in Unix nanoseconds.
+const ownerUseSetSQL = `owner_uses=MIN(1000000, (owner_uses >> MIN(30, MAX(0, (? - owner_used_at) / ?))) + 1), owner_used_at=?`
+
+func ownerUseResult(r sql.Result, err error) error {
 	if err != nil {
 		return err
 	}
@@ -39,6 +48,25 @@ func recordOwnerUse(q interface {
 }
 
 func (s *Store) RecordOwnerUse(id string) error { return recordOwnerUse(s.db, id, s.now()) }
+
+// sessionNodeAndHarness is what a prompt report is checked against. It reads
+// no more, since it runs for every prompt the owner types.
+func (s *Store) sessionNodeAndHarness(id string) (node, harness string, ok bool, err error) {
+	err = s.db.QueryRow(`SELECT node_id,harness FROM sessions WHERE id=? AND archived_at=0`, id).Scan(&node, &harness)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", false, nil
+	}
+	return node, harness, err == nil, err
+}
+
+// RecordOwnerPromptUse counts a prompt the owner typed: a use, and the time
+// the owner last typed. Viewing or attaching does not call it. One write does
+// both.
+func (s *Store) RecordOwnerPromptUse(id string) error {
+	now := s.now().UnixNano()
+	r, err := s.db.Exec(`UPDATE sessions SET `+ownerUseSetSQL+`, owner_typed_at=? WHERE id=?`, now, int64(24*time.Hour), now, now, id)
+	return ownerUseResult(r, err)
+}
 func (s *Store) SetSessionPin(id string, pinned bool) error {
 	stamp := int64(0)
 	if pinned {

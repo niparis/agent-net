@@ -3,28 +3,24 @@ package gateway
 import (
 	"database/sql"
 	"errors"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// All automatic notice paths use the same predicate. The store clock is bound
-// as a SQL literal by stepNotWaitingAt, keeping tests and dispatch consistent.
+// All automatic notice paths use the same predicate. Its one parameter is the
+// store clock in Unix seconds, so tests and dispatch agree and the SQL text,
+// and with it the prepared statement, stays the same.
 const stepNotWaitingSQL = `(t.waiting_at=0 OR
  EXISTS(SELECT 1 FROM delivery_evidence e WHERE e.change_id=t.change_id AND e.at>t.waiting_at) OR
- (CASE WHEN t.waiting_until<>0 THEN t.waiting_until ELSE t.waiting_at END)+86400<=WAIT_NOW)`
-
-func (s *Store) stepNotWaitingAt() string {
-	return strings.ReplaceAll(stepNotWaitingSQL, "WAIT_NOW", strconv.FormatInt(s.now().Unix(), 10))
-}
+ (CASE WHEN t.waiting_until<>0 THEN t.waiting_until ELSE t.waiting_at END)+86400<=?)`
 
 func (s *Store) stepWaiting(t nodeTaskTarget) (bool, string, error) {
 	var reason string
 	var at, until int64
 	var active int
-	err := s.db.QueryRow(`SELECT waiting_reason,waiting_at,waiting_until,NOT (`+s.stepNotWaitingAt()+`) FROM delivery_step_tasks t WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`, t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)).Scan(&reason, &at, &until, &active)
+	err := s.db.QueryRow(`SELECT waiting_reason,waiting_at,waiting_until,NOT `+stepNotWaitingSQL+` FROM delivery_step_tasks t WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`, s.now().Unix(), t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)).Scan(&reason, &at, &until, &active)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, "", nil
 	}

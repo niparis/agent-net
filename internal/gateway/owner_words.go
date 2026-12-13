@@ -191,10 +191,3 @@ func (s *Store) ownerSessionIDs() ([]string, error) {
 	}
 	return out, rows.Err()
 }
-
-// RecordOwnerTyped notes that the owner typed in a session. Viewing or
-// attaching does not call it.
-func (s *Store) RecordOwnerTyped(session string) error {
-	_, err := s.db.Exec(`UPDATE sessions SET owner_typed_at=? WHERE id=?`, s.now().UnixNano(), session)
-	return err
-}

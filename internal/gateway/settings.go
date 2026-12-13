@@ -91,17 +91,12 @@ func (s *Store) SettingsSnapshot() (settings.Snapshot, error) {
 }
 
 func (s *Store) settingsSnapshotRead() (settings.Snapshot, error) {
-	tx, err := s.db.Begin()
+	tx, err := s.db.BeginRead()
 	if err != nil {
 		return settings.Snapshot{}, err
 	}
 	defer tx.Rollback()
-	out, err := s.settingsSnapshotTx(tx)
-	if err != nil {
-		return out, err
-	}
-	err = tx.Commit()
-	return out, err
+	return s.settingsSnapshotTx(tx)
 }
 
 func settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {

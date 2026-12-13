@@ -18,6 +18,24 @@ func (s *Store) ProjectDisplayName(project string) (protocol.ProjectDisplayResul
 	return out, err
 }
 
+// projectDisplayNames is ProjectDisplayName for every project that has one.
+func (s *Store) projectDisplayNames() (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT id,display_name FROM repos WHERE display_name<>'' AND display_name<>id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		out[id] = name
+	}
+	return out, rows.Err()
+}
+
 // SetProjectDisplayName saves an owner-chosen label; an empty label clears it.
 func (s *Store) SetProjectDisplayName(project, name string, validate ...bool) (protocol.ProjectDisplayResult, error) {
 	out := protocol.ProjectDisplayResult{Project: project}
