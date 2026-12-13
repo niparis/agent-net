@@ -454,7 +454,7 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 	a.recoverAgy(summaries)
 	events := a.events()
 	now := a.now()
-	var infos []protocol.SessionInfo
+	var infos, kept []protocol.SessionInfo
 	for id, e := range events {
 		sum, haveRow := summaries[id]
 		cwd, skip := d.agyEventSkip(id, e, sum)
@@ -462,6 +462,14 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 			a.noteSubagent(id)
 		}
 		if skip != "" || a.waitForRow(id, haveRow, fresh, now) {
+			// A skipped live process is still this session, but no peer: nothing
+			// is typed into a pane this pass lost.
+			a.mu.Lock()
+			old, ok := a.peers[id]
+			a.mu.Unlock()
+			if ok && agyMainLive(e.PID, e.ProcessStart) && !sum.subagent() {
+				kept = append(kept, old)
+			}
 			continue
 		}
 		// A pane agent-net opened for a start carries that start's ID. Claim
@@ -528,6 +536,8 @@ func (a *agyAdapter) refreshSessions() (waiting, due []protocol.SessionInfo) {
 		}
 	}
 	a.mu.Unlock()
+	// A session this pass skipped stays registered while its process lives.
+	infos = append(infos, kept...)
 	d.SetSessions("agy", infos)
 	return waiting, due
 }
