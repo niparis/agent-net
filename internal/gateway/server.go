@@ -2243,7 +2243,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if err != nil {
 			return nil, err
 		}
-		if p.Node == "" || p.Setting == "" {
+		if (p.Node == "" && p.Ref == nil) || p.Setting == "" {
 			return nil, reject("bad node.settings.set")
 		}
 		actor := graphActor(raw)
@@ -2260,6 +2260,13 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 					return nil, reject("invalid settings actor")
 				}
 			}
+		}
+		if p.Ref != nil {
+			if err := st.SetNodeSettingRef(*p.Ref, p.Setting, p.Value, actor); err != nil {
+				return nil, err
+			}
+			g.dispatchStepTasks(ctx)
+			return st.NodeSettingsRef(*p.Ref)
 		}
 		if err := st.SetNodeSetting(p.Node, p.Setting, p.Value, actor); err != nil {
 			return nil, err
