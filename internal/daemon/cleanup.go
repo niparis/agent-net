@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/niparis/agent-net/internal/claudetrust"
@@ -185,6 +186,16 @@ func (d *Daemon) cleanupProjects(ctx context.Context) {
 			}
 			remoteRef = fetch(ctx, p.Path, defaultBranch)
 		}
+		// Resolve the default refs once for the whole project, with no cleanup
+		// lock held. Every row then keys the proof cache by the same commit IDs,
+		// and refs that point at one commit are checked once.
+		defaultRefSHA, remoteRefSHA := "", ""
+		if defaultBranch != "" {
+			defaultRefSHA = cleanupRefSHA(ctx, p.Path, "refs/heads/"+defaultBranch)
+			if remoteRef != "" {
+				remoteRefSHA = cleanupRefSHA(ctx, p.Path, remoteRef)
+			}
+		}
 		ready := make([]cleanupWorktree, 0, len(rows))
 		for _, row := range rows {
 			if ctx.Err() != nil {
@@ -192,6 +203,9 @@ func (d *Daemon) cleanupProjects(ctx context.Context) {
 			}
 			row.DefaultBranch = defaultBranch
 			row.RemoteDefaultRef = remoteRef
+			row.DefaultRefSHA = defaultRefSHA
+			row.RemoteRefSHA = remoteRefSHA
+			row.proofCache = &d.cleanupProofCache
 			if err := d.cleanupChange(ctx, p.Name, &row); err != nil {
 				if d.log != nil {
 					d.Logf("worker.worktree_cleanup path=%q change_error=%v", row.Path, err)
@@ -249,6 +263,13 @@ type cleanupWorktree struct {
 	// branch of another open or merged change. Cleanup uses it only when the
 	// branch head still equals ContainedHead.
 	ContainedIn, ContainedHead string
+	// DefaultRefSHA and RemoteRefSHA are the commits the project's default refs
+	// held when the pass started. cleanupProjects resolves them once per
+	// project, outside the cleanup locks.
+	DefaultRefSHA, RemoteRefSHA string
+	// proofCache is the daemon's cache across passes. A nil cache proves every
+	// branch afresh, which is what a direct call does.
+	proofCache *cleanupProofCache
 }
 
 // cleanupBranch verifies a recorded worker branch without depending on the
@@ -845,7 +866,11 @@ func cleanupPrepareProof(ctx context.Context, w *cleanupWorktree) error {
 	if defaultRef == branchRef {
 		return nil
 	}
-	if _, err := gitOut(ctx, w.Project, "show-ref", "--verify", "--quiet", defaultRef); err != nil {
+	defaultSHA := w.DefaultRefSHA
+	if defaultSHA == "" {
+		defaultSHA = cleanupRefSHA(ctx, w.Project, defaultRef)
+	}
+	if defaultSHA == "" {
 		return nil
 	}
 	head, err := gitOut(ctx, w.Project, "rev-parse", "--verify", branchRef+"^{commit}")
@@ -860,13 +885,32 @@ func cleanupPrepareProof(ctx context.Context, w *cleanupWorktree) error {
 		// cleanupWorktree sees the local ancestry itself.
 		return nil
 	}
-	refs := []string{defaultRef}
+	refs := []cleanupProofRef{{ref: defaultRef, sha: defaultSHA}}
 	if w.RemoteDefaultRef != "" {
-		refs = append(refs, w.RemoteDefaultRef)
+		remoteSHA := w.RemoteRefSHA
+		if remoteSHA == "" {
+			remoteSHA = cleanupRefSHA(ctx, w.Project, w.RemoteDefaultRef)
+		}
+		// main and origin/main often point at the same commit, and a check of
+		// one is the check of the other. Keep the local ref, which names the
+		// merge reason "merged" rather than "merged-remote".
+		if remoteSHA != "" && remoteSHA != defaultSHA {
+			refs = append(refs, cleanupProofRef{ref: w.RemoteDefaultRef, sha: remoteSHA, remote: true})
+		}
 	}
 	w.MergedHead = head
-	w.MergedReason = cleanupMergedElsewhere(ctx, w.Project, head, refs)
+	w.MergedReason = cleanupMergedElsewhereProof(ctx, w.proofCache, w.Project, head, refs)
 	return nil
+}
+
+// cleanupRefSHA returns the commit a ref points at, or "" when it cannot be
+// read.
+func cleanupRefSHA(ctx context.Context, dir, ref string) string {
+	sha, err := gitOut(ctx, dir, "rev-parse", "--verify", ref+"^{commit}")
+	if err != nil {
+		return ""
+	}
+	return sha
 }
 
 // cleanupFetchTimeout bounds the fetch that looks for a merge on the remote.
@@ -897,29 +941,213 @@ func cleanupFetchDefault(ctx context.Context, dir, defaultBranch string) string 
 	return remoteRef
 }
 
-// cleanupMergedElsewhere proves that head is already on one of the default
-// refs without being an ancestor of the local default branch. It returns the
-// cleanup log reason, or "" when no proof is found.
-func cleanupMergedElsewhere(ctx context.Context, dir, head string, refs []string) string {
+// cleanupProofRef is a default ref and the commit it held when the pass began.
+// remote picks the merge reason for a tracking ref.
+type cleanupProofRef struct {
+	ref, sha string
+	remote   bool
+}
+
+// cleanupProofCache keeps the merged-elsewhere proof between cleanup passes.
+// It works at its zero value, and its lock is never held across a git or
+// database call. Entries are keyed by the commits involved, so a ref that has
+// not moved is never questioned again, and a ref that moved forward is only
+// asked about its new commits.
+type cleanupProofCache struct {
+	mu      sync.Mutex
+	entries map[cleanupProofKey]cleanupProofEntry
+	scans   map[cleanupSquashKey]cleanupSquashScan
+}
+
+// cleanupProofCacheMax bounds both maps. The whole cache is dropped when one
+// fills, which costs one pass and never grows without a bound.
+const cleanupProofCacheMax = 4096
+
+type cleanupProofKey struct {
+	dir, head, refSHA string
+}
+
+type cleanupProofEntry struct {
+	ancestorSet, ancestor bool
+	cherrySet, cherry     bool
+	squashSet             bool
+	squash                string
+}
+
+// cleanupSquashKey names one branch head in one repository. The refs of a
+// project share the scan, because the check is about head and the commits
+// between two ref commits, not about the ref's name.
+type cleanupSquashKey struct {
+	dir, head string
+}
+
+// cleanupSquashScan remembers the commit a squash scan last saw for a head and
+// the squash commit it found then.
+type cleanupSquashScan struct {
+	refSHA, found string
+}
+
+func (c *cleanupProofCache) lookup(key cleanupProofKey) (cleanupProofEntry, bool) {
+	if c == nil {
+		return cleanupProofEntry{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[key]
+	return entry, ok
+}
+
+func (c *cleanupProofCache) update(key cleanupProofKey, fn func(*cleanupProofEntry)) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[cleanupProofKey]cleanupProofEntry)
+	}
+	if _, ok := c.entries[key]; !ok && len(c.entries) >= cleanupProofCacheMax {
+		c.entries = make(map[cleanupProofKey]cleanupProofEntry)
+		c.scans = make(map[cleanupSquashKey]cleanupSquashScan)
+	}
+	entry := c.entries[key]
+	fn(&entry)
+	c.entries[key] = entry
+}
+
+func (c *cleanupProofCache) lookupScan(key cleanupSquashKey) (cleanupSquashScan, bool) {
+	if c == nil {
+		return cleanupSquashScan{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	scan, ok := c.scans[key]
+	return scan, ok
+}
+
+func (c *cleanupProofCache) storeScan(key cleanupSquashKey, scan cleanupSquashScan) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.scans == nil {
+		c.scans = make(map[cleanupSquashKey]cleanupSquashScan)
+	}
+	if _, ok := c.scans[key]; !ok && len(c.scans) >= cleanupProofCacheMax {
+		c.entries = make(map[cleanupProofKey]cleanupProofEntry)
+		c.scans = make(map[cleanupSquashKey]cleanupSquashScan)
+	}
+	c.scans[key] = scan
+}
+
+// cleanupMergedElsewhereProof proves that head is already on one of the
+// default refs without being an ancestor of the local default branch. It
+// returns the cleanup log reason, or "" when no proof is found. The refs are
+// resolved and deduplicated by commit, and their order sets the priority of
+// the proof. A nil cache proves every ref afresh.
+func cleanupMergedElsewhereProof(ctx context.Context, cache *cleanupProofCache, dir, head string, refs []cleanupProofRef) string {
 	for _, ref := range refs {
-		if _, err := gitOut(ctx, dir, "merge-base", "--is-ancestor", head, ref); err == nil {
-			if strings.HasPrefix(ref, "refs/remotes/") {
+		if cleanupProofAncestor(ctx, cache, dir, head, ref) {
+			if ref.remote {
 				return "merged-remote"
 			}
 			return "merged"
 		}
 	}
 	for _, ref := range refs {
-		if cleanupCherryMerged(ctx, dir, head, ref) {
+		if cleanupProofCherry(ctx, cache, dir, head, ref) {
 			return "merged-cherry"
 		}
 	}
+	// A commit's tree and parent are the same whichever ref lists it, so a
+	// commit tested for one ref is not tested again for the other.
+	tested := make(map[string]bool)
 	for _, ref := range refs {
-		if cleanupSquashMerged(ctx, dir, head, ref) {
+		if cleanupProofSquash(ctx, cache, dir, head, ref, tested) != "" {
 			return "merged-squash"
 		}
 	}
 	return ""
+}
+
+func cleanupProofAncestor(ctx context.Context, cache *cleanupProofCache, dir, head string, ref cleanupProofRef) bool {
+	key := cleanupProofKey{dir: dir, head: head, refSHA: ref.sha}
+	if entry, ok := cache.lookup(key); ok && entry.ancestorSet {
+		return entry.ancestor
+	}
+	ancestor := false
+	if ctx.Err() == nil {
+		_, err := gitOut(ctx, dir, "merge-base", "--is-ancestor", head, ref.ref)
+		ancestor = err == nil
+	}
+	if ctx.Err() == nil && ref.sha != "" {
+		cache.update(key, func(entry *cleanupProofEntry) { entry.ancestorSet, entry.ancestor = true, ancestor })
+	}
+	return ancestor
+}
+
+func cleanupProofCherry(ctx context.Context, cache *cleanupProofCache, dir, head string, ref cleanupProofRef) bool {
+	key := cleanupProofKey{dir: dir, head: head, refSHA: ref.sha}
+	if entry, ok := cache.lookup(key); ok && entry.cherrySet {
+		return entry.cherry
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+	merged := cleanupCherryMerged(ctx, dir, head, ref.ref)
+	if ctx.Err() != nil {
+		return false
+	}
+	if ref.sha != "" {
+		cache.update(key, func(entry *cleanupProofEntry) { entry.cherrySet, entry.cherry = true, merged })
+	}
+	return merged
+}
+
+func cleanupProofSquash(ctx context.Context, cache *cleanupProofCache, dir, head string, ref cleanupProofRef, tested map[string]bool) string {
+	key := cleanupProofKey{dir: dir, head: head, refSHA: ref.sha}
+	if entry, ok := cache.lookup(key); ok && entry.squashSet {
+		return entry.squash
+	}
+	if ctx.Err() != nil {
+		return ""
+	}
+	scanKey := cleanupSquashKey{dir: dir, head: head}
+	previous, previousOK := cache.lookupScan(scanKey)
+	forward := false
+	if previousOK && ref.sha != "" && previous.refSHA != "" && previous.refSHA != ref.sha {
+		if _, err := gitOut(ctx, dir, "merge-base", "--is-ancestor", previous.refSHA, ref.ref); err == nil {
+			forward = true
+			if previous.found != "" {
+				// The squash commit the last scan found is still on the ref.
+				if ref.sha != "" {
+					cache.update(key, func(entry *cleanupProofEntry) { entry.squashSet, entry.squash = true, previous.found })
+				}
+				cache.storeScan(scanKey, cleanupSquashScan{refSHA: ref.sha, found: previous.found})
+				return previous.found
+			}
+		}
+	}
+	var not []string
+	if forward {
+		// The ref moved forward, so only the commits after the last scan are
+		// new. Commits reachable from head cannot be a squash of head.
+		not = []string{"--not", previous.refSHA, head}
+	} else {
+		base, err := gitOut(ctx, dir, "merge-base", head, ref.ref)
+		if err != nil || base == "" {
+			return ""
+		}
+		not = []string{"--not", base}
+	}
+	found, clean := cleanupSquashCommitIn(ctx, dir, head, ref.ref, not, tested)
+	if !clean || ref.sha == "" {
+		return found
+	}
+	cache.update(key, func(entry *cleanupProofEntry) { entry.squashSet, entry.squash = true, found })
+	cache.storeScan(scanKey, cleanupSquashScan{refSHA: ref.sha, found: found})
+	return found
 }
 
 // cleanupCherryMerged reports whether every commit of head that is not on ref
@@ -938,41 +1166,71 @@ func cleanupCherryMerged(ctx context.Context, dir, head, ref string) bool {
 	return true
 }
 
-// cleanupSquashMerged reports whether a commit on ref has exactly the tree
-// that merging head into that commit's parent would produce. A squash merge
-// has that shape, including a squash commit made by a pull request. Only the
-// commits since the merge base, up to cleanupSquashCommits, are checked.
-func cleanupSquashMerged(ctx context.Context, dir, head, ref string) bool {
-	return cleanupSquashCommit(ctx, dir, head, ref) != ""
-}
-
 // cleanupSquashCommit returns the commit on ref that squash-merged head, or ""
-// when there is none. See cleanupSquashMerged.
+// when there is none. A squash merge has the shape of a commit on ref whose
+// tree is what merging head into that commit's parent would produce, including
+// a squash commit made by a pull request. Only the commits since the merge
+// base, up to cleanupSquashCommits, are checked.
 func cleanupSquashCommit(ctx context.Context, dir, head, ref string) string {
 	base, err := gitOut(ctx, dir, "merge-base", head, ref)
 	if err != nil || base == "" {
 		return ""
 	}
-	commits, err := gitOut(ctx, dir, "rev-list", "--parents", fmt.Sprintf("--max-count=%d", cleanupSquashCommits), ref, "--not", base)
+	found, _ := cleanupSquashCommitIn(ctx, dir, head, ref, []string{"--not", base}, nil)
+	return found
+}
+
+// cleanupSquashCommitIn looks among the single-parent commits of ref that not
+// hides for a commit whose tree equals the tree of merging head into that
+// commit's parent. One rev-list lists the commit, its tree and its parent, so
+// each candidate costs one merge-tree and no rev-parse. tested carries
+// merge-tree results between refs of one call and may be nil. clean is false
+// when a git command failed, so a caller keeps the result out of its cache.
+func cleanupSquashCommitIn(ctx context.Context, dir, head, ref string, not []string, tested map[string]bool) (found string, clean bool) {
+	args := []string{"rev-list", "--format=%H %T %P", fmt.Sprintf("--max-count=%d", cleanupSquashCommits), ref}
+	args = append(args, not...)
+	commits, err := gitOut(ctx, dir, args...)
 	if err != nil {
-		return ""
+		return "", false
 	}
+	clean = true
 	for _, line := range strings.Split(commits, "\n") {
+		if ctx.Err() != nil {
+			return "", false
+		}
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "commit ") {
+			continue
+		}
 		parts := strings.Fields(line)
-		if len(parts) != 2 {
+		if len(parts) != 3 {
 			// A root commit or a merge commit is not a squash.
 			continue
 		}
-		tree, err := gitOut(ctx, dir, "merge-tree", "--write-tree", parts[1], head)
-		if err != nil {
+		commit, tree, parent := parts[0], parts[1], parts[2]
+		if matched, ok := tested[commit]; ok {
+			if matched {
+				return commit, clean
+			}
 			continue
 		}
-		actual, err := gitOut(ctx, dir, "rev-parse", parts[0]+"^{tree}")
-		if err == nil && tree != "" && tree == actual {
-			return parts[0]
+		merged, err := gitOut(ctx, dir, "merge-tree", "--write-tree", parent, head)
+		if err != nil {
+			clean = false
+			continue
+		}
+		matched := merged != "" && merged == tree
+		if tested != nil {
+			tested[commit] = matched
+		}
+		if matched {
+			return commit, clean
 		}
 	}
-	return ""
+	if ctx.Err() != nil {
+		return "", false
+	}
+	return "", clean
 }
 
 // cleanupContainedMaxRefs bounds how many branches that contain a closed
