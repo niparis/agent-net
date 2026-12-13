@@ -199,10 +199,7 @@ func (m Model) onEnter(r enterMsg) (Model, tea.Cmd) {
 		harness = a.Harness
 	}
 	mask := func(text string) string { return redact.SecretsWithEnv(text, r.plan.Env) }
-	argv := make([]string, len(r.plan.Argv))
-	for i, arg := range r.plan.Argv {
-		argv[i] = mask(arg)
-	}
+	argv := redact.ArgvWithEnv(r.plan.Argv, r.plan.Env)
 	// Only the CTO's conversation says it was closed. The owner should read
 	// that in place of the usual "Back from" line.
 	ctoNotice := ""

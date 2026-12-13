@@ -20,7 +20,7 @@ func (d *Daemon) logEnterFailure(e protocol.EnterFailure) {
 	if d.log == nil {
 		return
 	}
-	safe := func(s string) string { return logText(redact.SecretsWithEnv(s, nil), 400) }
+	safe := func(s string) string { return logText(redact.SecretsWithEnv(s, nil), protocol.EnterFailureMaxText) }
 	line := fmt.Sprintf("event=enter_failed session=%s err=%q",
 		logToken(safe(e.SessionID)), safe(e.Err))
 	if e.Host != "" {
@@ -35,12 +35,15 @@ func (d *Daemon) logEnterFailure(e protocol.EnterFailure) {
 	if e.Harness != "" {
 		line += " harness=" + logToken(safe(e.Harness))
 	}
-	if e.Argv != nil {
-		args := make([]string, len(e.Argv))
-		for i, arg := range e.Argv {
-			args[i] = safe(arg)
+	if len(e.Argv) > 0 {
+		args := redact.ArgvWithEnv(e.Argv, nil)
+		for i, arg := range args {
+			args[i] = logText(arg, protocol.EnterFailureMaxText)
 		}
-		line += fmt.Sprintf(" argv=%q exit_code=%d", args, e.ExitCode)
+		line += fmt.Sprintf(" argv=%q", args)
+	}
+	if e.ExitCode != 0 {
+		line += fmt.Sprintf(" exit_code=%d", e.ExitCode)
 	}
 	d.log.Printf("%s", line)
 }

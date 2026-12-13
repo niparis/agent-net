@@ -79,6 +79,28 @@ func SecretsWithEnv(text string, env map[string]string) string {
 	return Secrets(text)
 }
 
+// ArgvWithEnv masks secret flag values before arguments are quoted for a log.
+func ArgvWithEnv(argv []string, env map[string]string) []string {
+	out := make([]string, len(argv))
+	maskNext := false
+	for i, arg := range argv {
+		if maskNext {
+			out[i] = Mask
+			maskNext = false
+			continue
+		}
+		name, _, hasValue := strings.Cut(arg, "=")
+		flag := secretFlag.MatchString(" " + name + " x")
+		if hasValue && (flag || keyValue.MatchString(name+"=x")) {
+			out[i] = SecretsWithEnv(name, env) + "=" + Mask
+			continue
+		}
+		out[i] = SecretsWithEnv(arg, env)
+		maskNext = !hasValue && flag
+	}
+	return out
+}
+
 // SecretValues returns s with the values that look like secrets replaced by
 // Mask. Unlike Secrets it keeps an ordinary word after a name, so a line such
 // as "token: nodes" keeps the token's scope readable while a token value is

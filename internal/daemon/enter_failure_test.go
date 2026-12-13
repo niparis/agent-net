@@ -123,3 +123,32 @@ func TestRemoteRefusedEnterLogsSessionDetails(t *testing.T) {
 		t.Fatalf("missing remote session details: %q", got)
 	}
 }
+
+func TestEnterFailureMasksArgvFlags(t *testing.T) {
+	logs := &ctoLogBuffer{}
+	d := &Daemon{log: log.New(logs, "", 0)}
+	d.logEnterFailure(protocol.EnterFailure{SessionID: "s_test", Argv: []string{"herdr", "--token", "split-value", "--password=inline-value"}, ExitCode: 7})
+	got := logs.String()
+	if strings.Contains(got, "split-value") || strings.Contains(got, "inline-value") || strings.Count(got, "[REDACTED]") != 2 {
+		t.Fatalf("argv secrets not masked: %q", got)
+	}
+}
+
+func TestEnterFailureLogsExitCodeWithoutArgv(t *testing.T) {
+	logs := &ctoLogBuffer{}
+	d := &Daemon{log: log.New(logs, "", 0)}
+	d.logEnterFailure(protocol.EnterFailure{SessionID: "s_test", Argv: []string{}, ExitCode: 7})
+	if got := logs.String(); !strings.Contains(got, "exit_code=7") || strings.Contains(got, "argv=") {
+		t.Fatalf("missing exit code or unexpected argv: %q", got)
+	}
+}
+
+func TestEnterFailureKeepsTextWithinProtocolLimit(t *testing.T) {
+	logs := &ctoLogBuffer{}
+	d := &Daemon{log: log.New(logs, "", 0)}
+	reason := strings.Repeat("x", 700)
+	d.logEnterFailure(protocol.EnterFailure{SessionID: "s_test", Output: reason})
+	if !strings.Contains(logs.String(), reason) {
+		t.Fatalf("failure text was cut before protocol limit: %q", logs.String())
+	}
+}

@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -193,5 +194,20 @@ func TestSecretsWithEnvLeavesShortValues(t *testing.T) {
 	got := SecretsWithEnv("exit 1 true abcdefg éééé abcdefgh", map[string]string{"A": "1", "B": "true", "C": "abcdefg", "D": "abcdefgh", "E": "éééé"})
 	if want := "exit 1 true abcdefg éééé " + Mask; got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestArgvWithEnvMasksWholeFlagValues(t *testing.T) {
+	got := ArgvWithEnv([]string{"--password=two words", "--token", "another secret", "API_KEY=three words", "--verbose"}, nil)
+	want := []string{"--password=" + Mask, "--token", Mask, "API_KEY=" + Mask, "--verbose"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v, want %#v", got, want)
+	}
+}
+
+func TestArgvWithEnvMasksSecretInFlagName(t *testing.T) {
+	got := ArgvWithEnv([]string{"--token-privatevalue=another"}, map[string]string{"VALUE": "privatevalue"})
+	if strings.Contains(got[0], "privatevalue") || strings.Contains(got[0], "another") {
+		t.Fatalf("secret reached argv: %q", got[0])
 	}
 }
