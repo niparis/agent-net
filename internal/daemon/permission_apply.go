@@ -87,7 +87,7 @@ func claudePermissionAdd(dir string, rules []string) ([]string, error) {
 }
 
 // reportTrustNeed tells the gateway that a local start answered needs_trust,
-// so the gateway asks the chief of staff. It writes nothing.
+// so the gateway asks the CTO. It writes nothing.
 func (d *Daemon) reportTrustNeed(ctx context.Context, path, project, session string, mcpServers []string) {
 	if !filepath.IsAbs(path) {
 		return

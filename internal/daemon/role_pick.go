@@ -10,8 +10,8 @@ import (
 )
 
 // pickRoleOnMachine asks the gateway's one gate which model a role session may
-// start on (decision 0162). The CTO sends its local list; the chief and merger
-// leave it empty and the gateway reads their setting. A refusal comes back as
+// start on (decision 0162). The CTO sends its local list; the merger
+// leaves it empty and the gateway reads its setting. A refusal comes back as
 // one line, so a caller can show the reason instead of a silent failure.
 func (d *Daemon) pickRoleOnMachine(ctx context.Context, role, nodeID string, candidates []protocol.RoleModel, current protocol.RoleModel, resume bool) (protocol.RolePickResult, error) {
 	raw, err := d.call(ctx, "worker.role.pick", protocol.RolePickRequest{

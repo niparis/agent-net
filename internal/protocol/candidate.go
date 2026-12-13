@@ -37,7 +37,7 @@ func (c Candidate) Label() string {
 }
 
 // Display is the one-line form a role's settings text uses. An empty provider
-// is filled from the model, as the chief.model line always did.
+// is filled from the model, as the merger.models line does.
 func (c Candidate) Display() string {
 	provider := c.Provider
 	if provider == "" {

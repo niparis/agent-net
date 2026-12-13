@@ -12,7 +12,7 @@ import (
 )
 
 // OwnerAction is a CTO action that only the owner decides. An agent never gets
-// it from a scope or from the chief. The owner's own words through the CTO
+// it from a scope. The owner's own words through the CTO
 // still approve it (decision 0165): the list is about agents acting alone.
 type OwnerAction struct {
 	// Name is the cto_op method, and the action or area of the merged tool.

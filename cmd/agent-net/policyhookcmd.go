@@ -106,7 +106,7 @@ type hookOutput struct {
 }
 
 // runStopHook reports the turn's final text, so a question to the owner in it
-// follows the route to the chief (decision 0150). It prints nothing: the turn
+// follows the route to the CTO (decisions 0150, 0222). It prints nothing: the turn
 // ends with the question in the chat.
 func runStopHook(ctx context.Context, in policyHookInput,
 	ask func(ctx context.Context, req protocol.PolicyRequest) (protocol.PolicyResult, error)) {

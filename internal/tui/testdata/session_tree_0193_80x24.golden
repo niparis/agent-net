@@ -5,8 +5,7 @@
 ╰──────────────────────────────────────────────────────────────────────────────╯
   NAME           MACHINE PROJECT   MODEL        STATUS    CPU   RAM TASK
  23 sessions · 12 busy                                                   all (v)
-▸ ◐ ★ chief-of-… host-02 chief-of… claude · op… idle        ?     ?
-  CTO cto        host-01 -         cto          idle        ?     ?
+▸ CTO cto        host-01 -         cto          idle        ?     ?
   ├─ ★ proj-c    host-01 proj-c    opencode · … idle        ?     ?
   ├─ ◐ ★ team-c… host-02 team-c-l… claude · op… offline             10h ago
   ├─ ◐ ★ proj-d… host-02 proj-d    claude · op… busy        ?     ?
@@ -15,6 +14,7 @@
   │  ├─ ⚙ proj-… host-02 proj-d    claude · so… busy        ?     ? a task
   │  ├─ ⚙ proj-… host-02 proj-d    claude · so… busy        ?     ? a task
   │  └─ … merger host-02 proj-d    claude · so… bg task     ?     ?
+  ├─ ◐ ★ chief-… host-02 chief-of… claude · op… idle        ?     ?
   ├─ ★ proj-b -… host-01 proj-b    opencode · … dormant
   │  ├─ proj-b 2 host-01 proj-b    opencode · … dormant
   │  ├─ proj-b 3 host-01 proj-b    opencode · … dormant

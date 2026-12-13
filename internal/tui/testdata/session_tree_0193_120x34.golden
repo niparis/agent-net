@@ -5,8 +5,7 @@
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   NAME                      MACHINE      PROJECT        MODEL                   STATUS    CPU   RAM TASK
  23 sessions · 12 busy                                                                                    view: all  (v)
-▸ ◐ ★ chief-of-staff        host-02      chief-of-staff claude · opus-5-5       idle        ?     ?
-  CTO cto                   host-01      -              cto                     idle        ?     ?
+▸ CTO cto                   host-01      -              cto                     idle        ?     ?
   ├─ ★ proj-c               host-01      proj-c         opencode · deepseek-v4… idle        ?     ?
   ├─ ◐ ★ team-c-lead        host-02      team-c-lead    claude · opus-5-5       offline             10h ago
   ├─ ◐ ★ proj-d lead        host-02      proj-d         claude · opus-5-5       busy        ?     ?
@@ -15,6 +14,7 @@
   │  ├─ ⚙ proj-d worker 7   host-02      proj-d         claude · sonnet-5-5     busy        ?     ? a task
   │  ├─ ⚙ proj-d worker 8   host-02      proj-d         claude · sonnet-5-5     busy        ?     ? a task
   │  └─ ◐ proj-d merger     host-02      proj-d         claude · sonnet-5-5     bg task     ?     ?
+  ├─ ◐ ★ chief-of-staff     host-02      chief-of-staff claude · opus-5-5       idle        ?     ?
   ├─ ★ proj-b - lead        host-01      proj-b         opencode · inkling-2-m… dormant
   │  ├─ proj-b 2            host-01      proj-b         opencode · inkling-2-m… dormant
   │  ├─ proj-b 3            host-01      proj-b         opencode · inkling-2-m… dormant

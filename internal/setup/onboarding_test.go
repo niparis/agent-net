@@ -117,7 +117,7 @@ func TestSetupPrintsRoleChoicesAndFailures(t *testing.T) {
 	tempSetupDirs(t)
 	fixture, _, _, _ := onboardingFixture("empty-first-machine")
 	fixture.roleModels = []protocol.RoleModel{{Harness: "codex", Provider: "openai", Model: "fake-model"}}
-	fixture.roleKept = []string{"chief"}
+	fixture.roleKept = []string{"merger"}
 	fixture.roleFailures = []string{"opencode: quota exhausted"}
 	fakeSetupDaemon(t, fixture)
 	var out strings.Builder
@@ -125,7 +125,7 @@ func TestSetupPrintsRoleChoicesAndFailures(t *testing.T) {
 	r.daemonStatus(context.Background())
 	defer r.statusClient.Close()
 	r.setupRoles(context.Background())
-	for _, want := range []string{"cto", "chief", "merger", "codex", "kept", "quota exhausted"} {
+	for _, want := range []string{"cto", "merger", "codex", "kept", "quota exhausted"} {
 		if !strings.Contains(strings.ToLower(out.String()), want) {
 			t.Fatalf("setup output lacks %q:\n%s", want, out.String())
 		}
@@ -149,12 +149,11 @@ func roleSetupOutput(t *testing.T, fixture setupDaemonFixture, r *runner) (strin
 // and writes nothing.
 func TestSetupPrintsRolesOfAnExistingNetwork(t *testing.T) {
 	fixture, _, _, _ := onboardingFixture("empty-first-machine")
-	fixture.roleExisting = &protocol.RoleSetupResult{Existing: true, Kept: []string{"chief"}, Unset: []string{"cto", "merger"},
+	fixture.roleExisting = &protocol.RoleSetupResult{Existing: true, Kept: []string{"cto"}, Unset: []string{"merger"},
 		Defaults: map[string]string{"merger": "claude · anthropic · claude-opus-5-5"}, Missing: []string{"merger"}}
 	got, _ := roleSetupOutput(t, fixture, &runner{interactive: true})
 	for _, want := range []string{
-		"cto model             not set on this network, uses its default",
-		"chief model           kept existing model list",
+		"cto model             kept existing model list",
 		"merger model          not set on this network, uses claude · anthropic · claude-opus-5-5",
 		"no merger is running on this network",
 	} {
@@ -209,7 +208,7 @@ func onboardingFixture(name string) (setupDaemonFixture, bool, []string, []strin
 			projects[i] = protocol.ProjectView{Name: fmt.Sprintf("project-%d", i+1), NodeID: "n_laptop", Hostname: "laptop"}
 			graphNodes[i] = protocol.Node{Name: projects[i].Name, Kind: "project"}
 		}
-		return setupDaemonFixture{info: info, nodes: protocol.NodesInfo{Nodes: []protocol.NodeView{makeNode("n_laptop", "laptop", []string{"claude", "codex", "pi", "opencode"})}}, roleKept: []string{"cto", "chief", "merger"},
+		return setupDaemonFixture{info: info, nodes: protocol.NodesInfo{Nodes: []protocol.NodeView{makeNode("n_laptop", "laptop", []string{"claude", "codex", "pi", "opencode"})}}, roleKept: []string{"cto", "merger"},
 			agents: protocol.AgentsResult{Agents: agents}, projects: protocol.ProjectsResult{Projects: projects}, graph: protocol.GraphGot{Graph: protocol.Graph{Nodes: graphNodes}},
 			protected: protocol.ProtectedProviders{Providers: []string{"anthropic"}, Configured: true}}, false, []string{"claude", "codex", "pi", "opencode"}, []string{"claude", "codex"}
 	case "empty-first-machine":
@@ -223,7 +222,7 @@ func onboardingFixture(name string) (setupDaemonFixture, bool, []string, []strin
 			{SessionID: "s_oc", NodeID: "n_build", Hostname: "build-vm", Harness: "opencode", Status: "idle", Online: true},
 			{SessionID: "s_laptop", NodeID: "n_laptop", Hostname: "laptop", Harness: "claude", Status: "busy", Online: true},
 		}
-		return setupDaemonFixture{info: info, nodes: protocol.NodesInfo{Nodes: []protocol.NodeView{makeNode("n_laptop", "laptop", []string{"claude", "codex"}), makeNode("n_build", "build-vm", []string{"pi", "opencode"})}}, roleKept: []string{"cto", "chief", "merger"},
+		return setupDaemonFixture{info: info, nodes: protocol.NodesInfo{Nodes: []protocol.NodeView{makeNode("n_laptop", "laptop", []string{"claude", "codex"}), makeNode("n_build", "build-vm", []string{"pi", "opencode"})}}, roleKept: []string{"cto", "merger"},
 			agents: protocol.AgentsResult{Agents: agents}, projects: protocol.ProjectsResult{}, graph: protocol.GraphGot{}, protected: protocol.ProtectedProviders{}}, true, []string{"pi", "opencode"}, nil
 	default:
 		panic("unknown onboarding fixture " + name)
