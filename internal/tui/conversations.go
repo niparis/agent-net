@@ -330,12 +330,12 @@ func (m Model) conversationMessagesCmd(id string) tea.Cmd {
 	}
 }
 
-// wantConversations loads an older page when the owner reaches the end of the
-// rows already on screen. A page that arrives stays idle until they reach its
-// end, so reconnects do not fetch history the owner has not opened yet.
+// wantConversations loads older pages as the owner reaches them. An active
+// filter walks pages in order so its results cover the full stored list.
 func (m *Model) wantConversations() tea.Cmd {
+	filtered := m.uiFilter != "" || m.filter != "" || m.threadProject != ""
 	if m.tab != messagesTab || m.help || !m.convLoaded || m.convNext == "" || m.convLoading ||
-		len(m.convs) == 0 || m.selectedConversationIndex(m.convs) < len(m.convs)-1 {
+		(!filtered && (len(m.convs) == 0 || m.selectedConversationIndex(m.convs) < len(m.convs)-1)) {
 		return nil
 	}
 	m.convLoading = true

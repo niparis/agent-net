@@ -12,7 +12,7 @@ build_cache=$(go env GOCACHE)
 cd "$root"
 commit=$(git rev-parse --short HEAD)
 printf 'build: commit %s\n' "$commit"
-printf "scenario: go test -count=1 -v -run '^TestConversationPaginationFrames$' ./internal/tui\n"
+printf "scenario: go test -count=1 -v -run '^(TestConversationPaginationFrames|TestFilteredMessageListLoadsOlderPages)$' ./internal/tui\n"
 HOME="$proof_root/home" \
 GOPATH="$go_path" \
 GOMODCACHE="$module_cache" \
@@ -22,5 +22,5 @@ AGENT_NET_STATE_DIR="$proof_root/state" \
 AGENT_NET_SOCKET="$proof_root/agent-net.sock" \
 AGENT_NET_GATEWAY_DATA="$proof_root/gateway" \
 AGENT_NET_CLAUDE_SESSIONS_DIR="$proof_root/claude-sessions" \
-go test -count=1 -v -run '^TestConversationPaginationFrames$' ./internal/tui
+go test -count=1 -v -run '^(TestConversationPaginationFrames|TestFilteredMessageListLoadsOlderPages)$' ./internal/tui
 printf 'errors seen: none\n'

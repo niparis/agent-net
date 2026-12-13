@@ -136,6 +136,51 @@ func TestMessageListLoadsEveryStoredThread(t *testing.T) {
 	golden(t, "messages_all_threads_oldest_120x34", m.testView())
 }
 
+func TestFilteredMessageListLoadsOlderPages(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 34}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			src := &fakeSource{snap: fakeSnapshot()}
+			rows := threadHistoryRows(800)
+			rows[450].LastLine = "page-two-only"
+			pageThreads(src, rows)
+			m := New(src)
+			m.loc, m.now = time.UTC, func() time.Time { return t0 }
+			m.tab, m.focus = messagesTab, focusFeed
+			m = send(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			m = refreshAndRun(t, m, src)
+			if len(src.convCalls) != 1 {
+				t.Fatalf("open made %d conversation queries, want one", len(src.convCalls))
+			}
+			t.Logf("step open Messages; action: show the visible page; frame:\n%s", m.testView())
+
+			m = send(m, tea.KeyPressMsg{Text: "/", Code: '/'})
+			for _, r := range "page-two-only" {
+				m = send(m, tea.KeyPressMsg{Text: string(r), Code: r})
+			}
+			if m.filter != "page-two-only" {
+				t.Fatalf("typed filter is %q, want page-two-only", m.filter)
+			}
+			m = send(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+			// send drops the page command, so let the next update issue it.
+			m.convLoading = false
+			next, cmd := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			m = runCommands(t, next.(Model), cmd)
+			if got := len(src.convCalls); got != 2 {
+				t.Fatalf("setting a filter made %d conversation queries, want the two pages loaded one at a time", got)
+			}
+			matched := m.messageConversations()
+			if len(matched) != 1 || matched[0].convID != "c_450" {
+				t.Fatalf("filter returned %+v, want only page-two thread c_450", matched)
+			}
+			frame := ansi.Strip(strings.Join(m.messagesView(size[0], size[1]), "\n"))
+			if !strings.Contains(frame, "1 thread") || strings.Contains(frame, "800 threads") {
+				t.Fatalf("filtered footer does not count matching rows:\n%s", frame)
+			}
+			t.Logf("step type filter; action: type page-two-only and press Enter; frame:\n%s", frame)
+		})
+	}
+}
+
 func TestOpeningAnOldThreadReadsOnlyItsMessages(t *testing.T) {
 	src := &fakeSource{snap: fakeSnapshot()}
 	pageThreads(src, threadHistoryRows(500))
