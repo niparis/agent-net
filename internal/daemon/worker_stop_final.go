@@ -119,9 +119,9 @@ func (d *Daemon) stopWorkerSession(k protocol.WorkerKill, validate ...bool) erro
 // killWorkerLeftoverProcesses ends the processes left from an ended worker's
 // session: a view of its conversation (agy --conversation <id>, an opencode
 // --server --session <id>), or a program still running in its worktree. Only
-// processes of this user that this daemon or agent-net's own herdr server
-// started are touched; a live worker's process is never one of them. It returns
-// how many it ended.
+// processes of this user are touched. Worktree processes include descendants;
+// session views outside the worktree must have been started by agent-net.
+// A live worker's process is never one of them. It returns how many it ended.
 func (d *Daemon) killWorkerLeftoverProcesses(row workerRow) int {
 	self, uid := os.Getpid(), os.Getuid()
 	worktree := ""
@@ -143,32 +143,65 @@ func (d *Daemon) killWorkerLeftoverProcesses(row workerRow) int {
 	}
 	// One read for every folder: on macOS each read is an lsof call.
 	var cwds map[int]string
+	var table map[int]procView
 	if worktree != "" {
+		table, _ = readProcTable()
 		cwds = processCWDs(pids)
 	}
 	var targets []target
+	// A new run can reuse the retained worktree. Do not touch any process in
+	// it while another worker has claimed it.
+	if d.workerWorktreeInUse(row) {
+		return 0
+	}
+	tree := map[int]string{}
+	protectedTree := map[int]bool{}
+	if worktree != "" {
+		if table != nil {
+			protected := map[int]bool{}
+			// Only query process groups for processes in a candidate tree.
+			candidates := workerLeftoverTree(table, cwds, worktree, uid, self, nil)
+			for _, pid := range candidates {
+				if w := d.workerForPeer(pid); w != nil && w.id != row.ID {
+					protected[pid] = true
+				}
+			}
+			for _, pid := range candidates {
+				protectedTree[pid] = true
+			}
+			for _, pid := range workerLeftoverTree(table, cwds, worktree, uid, self, protected) {
+				tree[pid] = table[pid].Token
+				delete(protectedTree, pid)
+			}
+		}
+	}
 	for _, pid := range pids {
-		if !sessionLeftover(processArgs(pid), cwds[pid], row.NativeID, worktree) {
+		if protectedTree[pid] {
+			continue
+		}
+		if tree[pid] == "" && !sessionLeftover(processArgs(pid), "", row.NativeID, "") {
 			continue
 		}
 		if v, err := readProcView(pid); err != nil || v.UID != uid || v.Zombie {
 			continue
 		}
-		if w := d.workerForPeer(pid); w != nil {
-			continue // a live worker's process, maybe the worker that continues this one
+		if w := d.workerForPeer(pid); w != nil && w.id != row.ID {
+			continue // a live worker, possibly the worker that continues this one
 		}
-		if !d.startedByAgentNet(pid, self) {
+		if tree[pid] == "" && !d.startedByAgentNet(pid, self) {
 			continue
 		}
 		tok, live := procToken(pid)
-		if !live || tok == "" {
+		if !live || tok == "" || (tree[pid] != "" && tree[pid] != tok) {
 			continue
 		}
 		targets = append(targets, target{pid, tok})
 	}
 	same := func(t target) bool { now, live := procToken(t.pid); return live && now == t.token }
 	for _, t := range targets {
-		_ = syscall.Kill(t.pid, syscall.SIGTERM)
+		if same(t) {
+			_ = syscall.Kill(t.pid, syscall.SIGTERM)
+		}
 	}
 	deadline := time.Now().Add(d.workerSettings("").KillGrace)
 	for time.Now().Before(deadline) {
@@ -202,8 +235,75 @@ func sessionLeftover(args []string, cwd, native, worktree string) bool {
 	if worktree == "" || cwd == "" {
 		return false
 	}
-	cwd = filepath.Clean(cwd)
+	cwd = filepath.Clean(strings.TrimSuffix(cwd, " (deleted)"))
 	return cwd == worktree || strings.HasPrefix(cwd, worktree+string(filepath.Separator))
+}
+
+func (d *Daemon) workerWorktreeInUse(row workerRow) bool {
+	if row.Worktree == "" {
+		return false
+	}
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	for _, w := range d.workers {
+		if w.id != row.ID && w.worktree != "" && filepath.Clean(w.worktree) == filepath.Clean(row.Worktree) {
+			return true
+		}
+	}
+	return false
+}
+
+// workerLeftoverTree selects worktree roots and their descendants. A protected
+// process protects its descendants, even if they run in a different group.
+func workerLeftoverTree(table map[int]procView, cwds map[int]string, worktree string, uid, self int, protected map[int]bool) []int {
+	children := make(map[int][]int)
+	var roots []int
+	for pid, v := range table {
+		children[v.PPID] = append(children[v.PPID], pid)
+		if sessionLeftover(nil, cwds[pid], "", worktree) {
+			roots = append(roots, pid)
+		}
+	}
+	blocked := map[int]bool{}
+	var block func(int)
+	block = func(pid int) {
+		if blocked[pid] {
+			return
+		}
+		blocked[pid] = true
+		for _, child := range children[pid] {
+			block(child)
+		}
+	}
+	for pid, v := range table {
+		if v.UID != uid {
+			block(pid)
+		}
+	}
+	for pid := range protected {
+		block(pid)
+	}
+	seen := map[int]bool{}
+	var result []int
+	var visit func(int)
+	visit = func(pid int) {
+		if seen[pid] {
+			return
+		}
+		seen[pid] = true
+		v, ok := table[pid]
+		if !ok || pid <= 1 || pid == self || v.UID != uid || v.Zombie || blocked[pid] {
+			return
+		}
+		result = append(result, pid)
+		for _, child := range children[pid] {
+			visit(child)
+		}
+	}
+	for _, root := range roots {
+		visit(root)
+	}
+	return result
 }
 
 // startedByAgentNet says whether pid descends from this daemon or from
