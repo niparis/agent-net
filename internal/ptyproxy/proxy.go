@@ -70,6 +70,7 @@ func (p *Proxy) Run() error {
 	// A pipe reader has no such cancel and is closed by its owner.
 	var readerWG sync.WaitGroup
 	inFile := terminalFile(p.in)
+	inputIsTerminal := inFile != nil && term.IsTerminal(inFile.Fd())
 	if inFile != nil {
 		defer readerWG.Wait()
 	}
@@ -182,7 +183,7 @@ func (p *Proxy) Run() error {
 				}
 				if result.err != nil {
 					matcher.flush(pt)
-					if InputGone(result.err) {
+					if inputIsTerminal && InputGone(result.err) {
 						gone <- struct{}{}
 					}
 					return

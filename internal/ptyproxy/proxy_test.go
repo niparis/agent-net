@@ -519,10 +519,13 @@ func TestTmuxAttachCtrlPlusReturnsAndKeepsSession(t *testing.T) {
 
 // startSleeper runs a proxy whose command outlives the test unless the proxy
 // ends it, and returns once the command has started.
-func startSleeper(t *testing.T, ctx context.Context) (keys *io.PipeWriter, done chan error) {
+func startSleeper(t *testing.T, ctx context.Context) (keys *os.File, done chan error) {
 	t.Helper()
 	testpty.Skip(t)
-	input, keys := io.Pipe()
+	keys, input, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
 	output, screen := io.Pipe()
 	t.Cleanup(func() {
 		_ = keys.Close()
@@ -793,5 +796,21 @@ func TestLastLinesKeepsALineStillInThePtyWhenTheCommandExits(t *testing.T) {
 	}
 	if got := p.LastLines(2); !strings.Contains(got, "error: terminal already has an attached client") {
 		t.Fatalf("last lines %q lost the command's own reason", got)
+	}
+}
+
+func TestProxyNonTerminalEOFReportsChildFailure(t *testing.T) {
+	testpty.Skip(t)
+	cmd := exec.Command("sh", "-c", "echo error: x; exit 1")
+	p := New(cmd)
+	p.SetStdin(strings.NewReader(""))
+	var out bytes.Buffer
+	p.SetStdout(&out)
+	err := p.Run()
+	if err == nil || !strings.Contains(err.Error(), "exit status 1") {
+		t.Fatalf("error = %v, want exit status 1", err)
+	}
+	if !strings.Contains(out.String(), "error: x") {
+		t.Fatalf("output = %q", out.String())
 	}
 }
