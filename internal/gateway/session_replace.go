@@ -129,65 +129,28 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 		// Agent and leave the lead Agent with a replaced lead and its members
 		// with no parent. A first move already did this; the writes here find
 		// nothing to change then.
-		var newAgent, newRepo string
-		err = tx.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,'') FROM sessions WHERE id=?`, newSessionID).Scan(&newAgent, &newRepo)
+		var newAgent string
+		err = tx.QueryRow(`SELECT COALESCE(agent_id,'') FROM sessions WHERE id=?`, newSessionID).Scan(&newAgent)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, fmt.Sprintf("session %s was already replaced by %s; nothing was left to move", sessionID, newSessionID), nil
 		}
 		if err != nil {
 			return false, "", err
 		}
-		var repaired int64
-		keep, err := keepsLeadAgentQ(tx, oldAgent, newSessionID)
+		repaired, err := moveSessionBindingsTx(tx, sessionID, newSessionID, oldAgent, oldRepo)
 		if err != nil {
 			return false, "", err
 		}
-		if oldAgent != "" && newAgent != oldAgent && !keep {
-			if _, err = tx.Exec(`UPDATE sessions SET agent_id=? WHERE id=?`, oldAgent, newSessionID); err != nil {
-				return false, "", err
-			}
-			repaired++
-		}
-		if oldRepo != "" && newRepo != oldRepo {
-			if _, err = tx.Exec(`UPDATE sessions SET repo_id=? WHERE id=?`, oldRepo, newSessionID); err != nil {
-				return false, "", err
-			}
-			repaired++
-		}
-		res, err := tx.Exec(`UPDATE agents SET lead_session=? WHERE lead_session=?`, newSessionID, sessionID)
+		// Repair ownership missed by an earlier version without moving names
+		// or inbox entries again. The move is reported when it repairs a row,
+		// so the owner's retry is not mistaken for a no-op. A session that
+		// already holds both a stale and a current association keeps the
+		// current one.
+		owned, err := moveDeliveryOwnershipTx(tx, sessionID, newSessionID, s.now().UnixNano())
 		if err != nil {
 			return false, "", err
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return false, "", err
-		}
-		repaired += n
-		// Repair ownership missed by an earlier version without moving names,
-		// inbox entries or bindings again. A change still has work only while
-		// it is open or merged; done and stopped changes keep their history
-		// under the old caller. The move is reported when it repairs a row, so
-		// the owner's retry is not mistaken for a no-op. A session that already
-		// holds both a stale and a current association keeps the current one.
-		notices, err := moveStepNotices(tx, sessionID, newSessionID)
-		if err != nil {
-			return false, "", err
-		}
-		repaired += notices
-		for _, query := range []string{
-			"UPDATE delivery_changes SET caller=? WHERE caller=? AND state IN ('open','merged')",
-			"UPDATE delivery_step_tasks SET claimed_by=? WHERE claimed_by=? AND change_id IN (SELECT id FROM delivery_changes WHERE state IN ('open','merged'))",
-		} {
-			res, err := tx.Exec(query, newSessionID, sessionID)
-			if err != nil {
-				return false, "", err
-			}
-			n, err := res.RowsAffected()
-			if err != nil {
-				return false, "", err
-			}
-			repaired += n
-		}
+		repaired += owned
 		// Both Agents keep I1: the one the replacer now holds, and the one it
 		// left. They are no-ops when the first move already placed it.
 		if repaired > 0 {
@@ -250,24 +213,14 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	now := s.now().UnixNano()
 
 	// The lasting binding moves before worker_starts so queued starts inherit
-	// the new session's updated agent_id. One new conversation can take over
-	// several old ones (the lead and a member /new left behind), moved in no
-	// fixed order, so the Agent of a member never replaces the lead Agent a
-	// session already holds the seat of.
-	keepAgent, err := keepsLeadAgentQ(tx, oldAgent, newSessionID)
-	if err != nil {
+	// the new session's updated agent_id.
+	if _, err := moveSessionBindingsTx(tx, sessionID, newSessionID, oldAgent, oldRepo); err != nil {
 		return false, "", err
-	}
-	agentStep, binding := `agent_id=COALESCE(NULLIF((SELECT agent_id FROM sessions WHERE id=?),''),agent_id), `, []any{sessionID, sessionID, newSessionID}
-	if keepAgent {
-		agentStep, binding = ``, []any{sessionID, newSessionID}
 	}
 	steps := []struct {
 		query string
 		args  []any
 	}{
-		{`UPDATE sessions SET ` + agentStep + `repo_id=COALESCE((SELECT repo_id FROM sessions WHERE id=?),repo_id) WHERE id=?`, binding},
-		{`UPDATE agents SET lead_session=? WHERE lead_session=?`, []any{newSessionID, sessionID}},
 		{`UPDATE gateway_state SET value=? WHERE key='chief_session' AND value=?`, []any{newSessionID, sessionID}},
 		// A merger place follows the conversation, unless the new record is
 		// already the merger of another project.
@@ -278,18 +231,15 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 		{`UPDATE gateway_worker_queue SET owner=?, caller=COALESCE((SELECT node_id FROM sessions WHERE id=?),caller), request=json_set(request,'$.owner_session',?) WHERE owner=? AND json_valid(request)`, []any{newSessionID, newSessionID, newSessionID, sessionID}},
 		{`UPDATE worker_starts SET owner=?, caller_agent_id=(SELECT agent_id FROM sessions WHERE id=?) WHERE owner=? AND state IN ('open','starting')`, []any{newSessionID, newSessionID, sessionID}},
 		{`UPDATE worker_runs SET caller_session_id=? WHERE caller_session_id=?`, []any{newSessionID, sessionID}},
-		// The caller's open changes and the steps it has claimed.
-		{`UPDATE delivery_changes SET caller=?, updated_at=? WHERE caller=? AND state IN ('open','merged')`, []any{newSessionID, now, sessionID}},
-		{`UPDATE delivery_step_tasks SET claimed_by=? WHERE claimed_by=? AND change_id IN (SELECT id FROM delivery_changes WHERE state IN ('open','merged'))`, []any{newSessionID, sessionID}},
 	}
 	for _, step := range steps {
 		if _, err := tx.Exec(step.query, step.args...); err != nil {
 			return false, "", err
 		}
 	}
-	// The step notices move before the inbox, so an old duplicate notice is
-	// expired here and not handed to the new session as well.
-	if _, err := moveStepNotices(tx, sessionID, newSessionID); err != nil {
+	// Delivery ownership moves before the inbox, so an old duplicate step
+	// notice is expired here and not handed to the new session as well.
+	if _, err := moveDeliveryOwnershipTx(tx, sessionID, newSessionID, now); err != nil {
 		return false, "", err
 	}
 	// The inbox: anything the session has not been given yet follows the new
@@ -324,6 +274,67 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	return true, "", nil
 }
 
+// moveSessionBindingsTx gives the replacer the old session's Agent, Repo and
+// lead place, and reports how many rows it changed. oldAgent and oldRepo are
+// the old session's own. One new conversation can take over several old ones
+// (the lead and a member /new left behind), moved in no fixed order, so the
+// Agent of a member never replaces the lead Agent a session already holds the
+// seat of. An old session with no Agent or no Repo leaves the new one's.
+func moveSessionBindingsTx(tx *sql.Tx, oldID, newID, oldAgent, oldRepo string) (int64, error) {
+	keep, err := keepsLeadAgentQ(tx, oldAgent, newID)
+	if err != nil {
+		return 0, err
+	}
+	var steps []txStep
+	if oldAgent != "" && !keep {
+		steps = append(steps, txStep{`UPDATE sessions SET agent_id=? WHERE id=? AND COALESCE(agent_id,'')<>?`, []any{oldAgent, newID, oldAgent}})
+	}
+	if oldRepo != "" {
+		steps = append(steps, txStep{`UPDATE sessions SET repo_id=? WHERE id=? AND COALESCE(repo_id,'')<>?`, []any{oldRepo, newID, oldRepo}})
+	}
+	steps = append(steps, txStep{`UPDATE agents SET lead_session=? WHERE lead_session=?`, []any{newID, oldID}})
+	return execCounted(tx, steps)
+}
+
+// moveDeliveryOwnershipTx moves the step notices, the open changes and the
+// claimed steps of a caller, and reports how many rows it changed. A change
+// still has work only while it is open or merged; done and stopped changes
+// keep their history under the old caller.
+func moveDeliveryOwnershipTx(tx *sql.Tx, oldID, newID string, now int64) (int64, error) {
+	notices, err := moveStepNotices(tx, oldID, newID)
+	if err != nil {
+		return 0, err
+	}
+	owned, err := execCounted(tx, []txStep{
+		{`UPDATE delivery_changes SET caller=?, updated_at=? WHERE caller=? AND state IN ('open','merged')`, []any{newID, now, oldID}},
+		{`UPDATE delivery_step_tasks SET claimed_by=? WHERE claimed_by=? AND change_id IN (SELECT id FROM delivery_changes WHERE state IN ('open','merged'))`, []any{newID, oldID}},
+	})
+	return notices + owned, err
+}
+
+// txStep is one statement of a move.
+type txStep struct {
+	query string
+	args  []any
+}
+
+// execCounted runs the steps in order and counts the rows they changed.
+func execCounted(tx *sql.Tx, steps []txStep) (int64, error) {
+	var changed int64
+	for _, step := range steps {
+		res, err := tx.Exec(step.query, step.args...)
+		if err != nil {
+			return 0, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		changed += n
+	}
+	return changed, nil
+}
+
 // undeliveredStates are the message states a session has not been given yet.
 const undeliveredStates = `('held','stored','dispatched','failed')`
 
@@ -344,25 +355,10 @@ func moveStepNotices(tx *sql.Tx, oldID, newID string) (int64, error) {
 		AND id IN (SELECT `+oldNotice+` FROM delivery_step_tasks WHERE `+duplicate+`)`, oldID, oldID, newID); err != nil {
 		return 0, err
 	}
-	var changed int64
-	for _, step := range []struct {
-		query string
-		args  []any
-	}{
+	return execCounted(tx, []txStep{
 		{`UPDATE delivery_step_tasks SET notices=json_remove(notices,'$."'||?||'"') WHERE ` + duplicate, []any{oldID, oldID, newID}},
 		{`UPDATE delivery_step_tasks SET notices=json_set(json_remove(notices,'$."'||?||'"'),'$."'||?||'"',` + oldNotice + `) WHERE ` + live + ` AND ` + oldNotice + ` IS NOT NULL`, []any{oldID, newID, oldID, oldID}},
-	} {
-		res, err := tx.Exec(step.query, step.args...)
-		if err != nil {
-			return 0, err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return 0, err
-		}
-		changed += n
-	}
-	return changed, nil
+	})
 }
 
 // ReplaceSessionForOwner is the owner's repair for a restart that already

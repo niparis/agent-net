@@ -157,6 +157,15 @@ const (
 	liveNoticeSQL = `t.revision=c.revision AND (t.claimed_by='' OR t.claimed_by=d.key) AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))`
 )
 
+// The messages that retireUnlinkedStepMessages and retireEmptyNudgeBatches
+// expire.
+const (
+	unlinkedStepWhere = `sender='agent-net' AND state IN ('stored','dispatched') AND idem_key GLOB 'step_*'
+ AND NOT EXISTS (SELECT 1 FROM ` + noticeLinksSQL + ` WHERE d.value=messages.id AND ` + liveNoticeSQL + `)`
+	emptyNudgeWhere = `sender='agent-net' AND state IN ('stored','dispatched') AND idem_key GLOB 'nudge:*'
+ AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.batch_id=messages.id AND o.state<>'expired')`
+)
+
 // retireStepMessages removes undelivered notices for obsolete revisions or
 // sessions that lost a claim. Already delivered notices remain in the
 // conversation; a later claim or report still checks the task.
@@ -260,9 +269,7 @@ type sqlExecer interface {
 // points at any more. Creating a reminder moves the association to the new
 // message, so the earlier notice is stale even when its task is still open.
 func retireUnlinkedStepMessages(ex sqlExecer) (int64, error) {
-	res, err := ex.Exec(`UPDATE messages SET state='expired'
- WHERE sender='agent-net' AND state IN ('stored','dispatched') AND idem_key GLOB 'step_*'
- AND NOT EXISTS (SELECT 1 FROM ` + noticeLinksSQL + ` WHERE d.value=messages.id AND ` + liveNoticeSQL + `)`)
+	res, err := ex.Exec(`UPDATE messages SET state='expired' WHERE ` + unlinkedStepWhere)
 	if err != nil {
 		return 0, err
 	}
@@ -273,9 +280,7 @@ func retireUnlinkedStepMessages(ex sqlExecer) (int64, error) {
 // expired. The carrier is the text a session sees, so retiring only the
 // originals would still deliver a reminder that no longer applies.
 func retireEmptyNudgeBatches(ex sqlExecer) (int64, error) {
-	res, err := ex.Exec(`UPDATE messages SET state='expired' WHERE sender='agent-net' AND state IN ('stored','dispatched')
-		AND idem_key GLOB 'nudge:*'
-		AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.batch_id=messages.id AND o.state<>'expired')`)
+	res, err := ex.Exec(`UPDATE messages SET state='expired' WHERE ` + emptyNudgeWhere)
 	if err != nil {
 		return 0, err
 	}
@@ -781,12 +786,12 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 		`+sessionNoticeSQL+` IS NOT NULL
 		FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
 		JOIN sessions s ON s.online=1 AND s.worker=''
-		WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by='' AND c.state IN ('open','merged')
+		WHERE `+stepNotWaitingSQL+` AND t.claimed_by='' AND c.state IN ('open','merged')
 		AND ((t.owner_node='/merger' AND `+mergerSessionSQL("s")+`) OR (t.owner_node=? AND s.id=(SELECT f.session FROM offered f WHERE f.task=t.rowid)) OR `+sessionRepoSQL+`=t.owner_node OR
 		 (t.owner_node=? AND EXISTS(SELECT 1 FROM json_each(t.delegates) a WHERE a.value=`+sessionRepoSQL+` OR a.value='agent:'||COALESCE(s.agent_id,''))))
 		AND s.harness NOT IN ('owner','bot','cto')
         AND ((t.step='verify' AND t.after_merge=1 AND ?<>0) OR NOT EXISTS (SELECT 1 FROM messages m
-        WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?)))`, leads, callerTaskOwner, callerTaskOwner, delegateTaskOwner, candidateCutoff, candidateCutoff, candidateCutoff)
+        WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?)))`, leads, callerTaskOwner, g.store.now().Unix(), callerTaskOwner, delegateTaskOwner, candidateCutoff, candidateCutoff, candidateCutoff)
 	if err != nil {
 		g.logLine("error", "where", "step task targets", "err", err)
 		return
@@ -1032,14 +1037,14 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 		FROM delivery_step_tasks t
 		JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
 		JOIN holders h ON h.task=t.rowid
-		WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by='' AND (t.step<>'verify' OR t.after_merge=0 OR t.stuck_notified=0)
+		WHERE `+stepNotWaitingSQL+` AND t.claimed_by='' AND (t.step<>'verify' OR t.after_merge=0 OR t.stuck_notified=0)
 		AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
 		AND c.caller <> ''
 		AND t.created_at <= ?
 		AND EXISTS (SELECT 1 FROM sessions WHERE id=c.caller)
 		AND NOT EXISTS (
 			SELECT 1 FROM messages WHERE sender='agent-net' AND idem_key='delivery:stuck:' || t.change_id || ':' || t.revision || ':' || t.step || ':' || t.for_step || ':' || t.after_merge
-		)`, leads, top, cutoff)
+		)`, leads, top, g.store.now().Unix(), cutoff)
 	if err != nil {
 		g.logLine("error", "where", "stuck step tasks query", "err", err)
 		return
@@ -1160,12 +1165,12 @@ func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int6
   FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
   JOIN holders h ON h.task=t.rowid CROSS JOIN sessions s ON s.id=CASE t.owner_node WHEN ? THEN (SELECT pm.merger_session FROM repos pm WHERE pm.id=c.project)
    ELSE h.id END
-  WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by=''
+  WHERE `+stepNotWaitingSQL+` AND t.claimed_by=''
   AND s.online=0 AND s.harness IN ('claude','codex','opencode','agy') AND s.worker=''
   AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
   AND (t.owner_node=? OR (t.owner_node=? AND NOT `+callerHolderLive+`))
   AND NOT EXISTS (SELECT 1 FROM messages m
-   WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?))`, leads, mergerTaskOwner, mergerTaskOwner, callerTaskOwner, reminderCutoff, reminderCutoff)
+   WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?))`, leads, mergerTaskOwner, g.store.now().Unix(), mergerTaskOwner, callerTaskOwner, reminderCutoff, reminderCutoff)
 	if err != nil {
 		g.logLine("error", "where", "offline step owners", "err", err)
 		return
@@ -1330,9 +1335,9 @@ func (s *Store) stepTaskDeliverable(t nodeTaskTarget) (bool, error) {
 		JOIN delivery_changes c ON c.id=t.change_id
 		WHERE t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?
 		AND t.revision=c.revision AND t.claimed_by='' AND t.owner_node=?
-		AND `+s.stepNotWaitingAt()+`
+		AND `+stepNotWaitingSQL+`
 		AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged')))`,
-		t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge), t.owner).Scan(&n)
+		t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge), t.owner, s.now().Unix()).Scan(&n)
 	return n != 0, err
 }
 

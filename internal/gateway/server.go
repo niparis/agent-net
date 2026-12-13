@@ -1675,24 +1675,21 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if json.Unmarshal(raw, &p) != nil || p.SessionID == "" {
 			return nil, reject("bad session.owner_use")
 		}
+		record := st.RecordOwnerUse
 		if p.Prompt {
-			a, ok, err := st.Agent(p.SessionID)
+			node, harness, ok, err := st.sessionNodeAndHarness(p.SessionID)
 			if err != nil {
 				return nil, err
 			}
-			if !ok || a.NodeID != nc.id || !protocol.HarnessKnown(a.Harness) {
+			if !ok || node != nc.id || !protocol.HarnessKnown(harness) {
 				return nil, reject("session does not belong to this node")
 			}
+			record = st.RecordOwnerPromptUse
 		} else if !g.validToolOwner(nc, p.Owner) {
 			return nil, reject("owner authority required")
 		}
-		if err := st.RecordOwnerUse(p.SessionID); err != nil {
+		if err := record(p.SessionID); err != nil {
 			return nil, err
-		}
-		if p.Prompt {
-			if err := st.RecordOwnerTyped(p.SessionID); err != nil {
-				return nil, err
-			}
 		}
 		return map[string]bool{"ok": true}, nil
 

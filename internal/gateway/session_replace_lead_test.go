@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -296,5 +297,48 @@ func TestReplaceBackRestoresTheFirstSession(t *testing.T) {
 	}
 	if got := agentLeadSession(t, r.s, "uadd3"); got != lead {
 		t.Fatalf("agents.lead_session = %q, want the lead %q", got, lead)
+	}
+}
+
+// A replaced session that names no repo must not clear the replacer's.
+func TestReplaceSessionKeepsTheReplacersRepoWhenTheOldOneHasNone(t *testing.T) {
+	t.Parallel()
+	r, lead, video := uadd3Rig(t)
+	if _, err := r.s.db.Exec(`UPDATE sessions SET repo_id=CASE WHEN id=? THEN '' ELSE 'uadd3' END WHERE id IN (?,?)`, video, video, lead); err != nil {
+		t.Fatal(err)
+	}
+	if moved, _, err := r.s.replaceSession(r.node, video, lead, true); err != nil || !moved {
+		t.Fatalf("replace: moved=%v err=%v", moved, err)
+	}
+	var repo string
+	if err := r.s.db.QueryRow(`SELECT COALESCE(repo_id,'') FROM sessions WHERE id=?`, lead).Scan(&repo); err != nil || repo != "uadd3" {
+		t.Fatalf("the replacer's repo = %q %v, want uadd3", repo, err)
+	}
+}
+
+// The repair of a replace that was only recorded takes no Agent from a member
+// onto a lead and no empty repo, and a second repair finds nothing to do.
+func TestRepeatReplaceRepairIsIdempotentAndKeepsTheLead(t *testing.T) {
+	t.Parallel()
+	r, lead, video := uadd3Rig(t)
+	before := r.agentOf(lead)
+	if _, err := r.s.db.Exec(`UPDATE sessions SET repo_id=CASE WHEN id=? THEN '' ELSE 'uadd3' END WHERE id IN (?,?)`, video, video, lead); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.db.Exec(`UPDATE sessions SET replaced_by=?, online=0, status='replaced' WHERE id=?`, lead, video); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		moved, why, err := r.s.replaceSession(r.node, video, lead, true)
+		if err != nil || moved || !strings.Contains(why, "nothing was left to move") {
+			t.Fatalf("repair %d: moved=%v why=%q err=%v", i, moved, why, err)
+		}
+		var repo string
+		if err := r.s.db.QueryRow(`SELECT COALESCE(repo_id,'') FROM sessions WHERE id=?`, lead).Scan(&repo); err != nil || repo != "uadd3" {
+			t.Fatalf("repair %d: the replacer's repo = %q %v", i, repo, err)
+		}
+		if got := r.agentOf(lead); got != before {
+			t.Fatalf("repair %d: the lead's Agent = %q, was %q", i, got, before)
+		}
 	}
 }

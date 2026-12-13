@@ -16,8 +16,9 @@ import (
 // gateway was not short of CPU, it waited.
 //
 //   - The writer is one connection (MaxOpenConns 1). Every write, every
-//     transaction and every statement that is not a plain read runs on it, in
-//     the order the callers reach it, as before.
+//     transaction started with Begin and every statement that is not a plain
+//     read runs on it, in the order the callers reach it, as before. A
+//     transaction that only reads can ask the pool with BeginRead.
 //   - A plain read (a SELECT, VALUES or WITH without a write) outside a
 //     transaction runs on a pool connection. WAL gives it the data as of the
 //     last commit, so a caller whose write has returned sees it. A read inside
@@ -81,6 +82,16 @@ func (d *storeDB) QueryRowContext(ctx context.Context, query string, args ...any
 }
 
 func (d *storeDB) Begin() (*sql.Tx, error) { return d.w.Begin() }
+
+// BeginRead starts a transaction that only reads: several statements see one
+// snapshot without waiting for the writer. It runs on the writer while the
+// pool is not open. End it with Rollback.
+func (d *storeDB) BeginRead() (*sql.Tx, error) {
+	if r := d.r.Load(); r != nil {
+		return r.Begin()
+	}
+	return d.w.Begin()
+}
 
 func (d *storeDB) BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
 	return d.w.BeginTx(ctx, opts)

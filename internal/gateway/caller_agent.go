@@ -236,10 +236,10 @@ func (s *Store) unownedCallerTasks(cutoff int64, snapshot ...string) ([]waitingC
 	rows, err := s.db.Query(`WITH `+callerHoldersSQL+` SELECT t.change_id,c.title,c.project,h.id,`+callerOwnerKey+`,t.step,t.for_step,t.after_merge,t.created_at
 		FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
 		JOIN holders h ON h.task=t.rowid
-		WHERE `+s.stepNotWaitingAt()+` AND t.claimed_by='' AND t.owner_node=?
+		WHERE `+stepNotWaitingSQL+` AND t.claimed_by='' AND t.owner_node=?
 		AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
 		AND c.caller<>'' AND t.created_at<=? AND NOT `+callerHolderLive+`
-		ORDER BY t.created_at,t.change_id,t.rowid`, leads, callerTaskOwner, cutoff)
+		ORDER BY t.created_at,t.change_id,t.rowid`, leads, s.now().Unix(), callerTaskOwner, cutoff)
 	if err != nil {
 		return nil, err
 	}

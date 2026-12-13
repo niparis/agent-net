@@ -1,7 +1,9 @@
 package gateway
 
 import (
+	"database/sql"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -44,93 +46,56 @@ func (s *Store) checkSessionStalls() error {
 	if err != nil {
 		return err
 	}
+	// Most ticks change nothing. The read pool says so without a turn on the
+	// writer; a tick with work reads again inside its transaction.
+	var stale bool
+	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE ` + staleStallMarkWhere + `)`).Scan(&stale); err != nil {
+		return err
+	}
+	if !stale {
+		sessions, err := stallCandidates(s.db)
+		if err != nil {
+			return err
+		}
+		now := s.now()
+		if !slices.ContainsFunc(sessions, func(c stallCandidate) bool {
+			end, raise := c.due(snap, now)
+			return end || raise != 0
+		}) {
+			return nil
+		}
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	// A session that cannot stall keeps no mark. Clearing here, with no
-	// correlated lookup, keeps the candidate query below small: it reads only
-	// live sessions and the few rows still marked.
-	if _, err := tx.Exec(`UPDATE sessions SET stalled_since=0
-		WHERE stalled_since>0 AND (online=0 OR worker<>'' OR waiting<>'')`); err != nil {
+	// correlated lookup, keeps the candidate query small: it reads only live
+	// sessions and the few rows still marked.
+	if _, err := tx.Exec(`UPDATE sessions SET stalled_since=0 WHERE ` + staleStallMarkWhere); err != nil {
 		return err
 	}
-	rows, err := tx.Query(`SELECT s.id,s.harness,s.status,s.online,s.worker,s.waiting,
- COALESCE(NULLIF(s.repo_project,''),s.announced_project),s.harness_activity,s.task,
- COALESCE((SELECT MIN(m.created_at) FROM messages m WHERE m.recipient=s.id AND
- (m.state IN ('stored','dispatched') OR (m.state='failed' AND EXISTS(SELECT 1 FROM delivery_retries r WHERE r.message_id=m.id)))),0),
- s.stalled_since,s.stall_asked_for,s.stall_asked_at,
- ` + sessionWaitsForOthersSQL + `
- FROM sessions s
- WHERE s.harness IN ('claude','codex','opencode','pi') AND s.online=1 AND s.worker='' AND s.waiting=''`)
+	sessions, err := stallCandidates(tx)
 	if err != nil {
 		return err
 	}
-	type candidate struct {
-		id, harness, status, worker, waiting, repo, task string
-		online                                           int
-		active, pending                                  int64
-		stalledSince, askedFor, askedAt                  int64
-		waitsForOthers                                   bool
-	}
-	var sessions []candidate
-	for rows.Next() {
-		var c candidate
-		if err := rows.Scan(&c.id, &c.harness, &c.status, &c.online, &c.worker, &c.waiting, &c.repo, &c.active, &c.task, &c.pending,
-			&c.stalledSince, &c.askedFor, &c.askedAt, &c.waitsForOthers); err != nil {
-			rows.Close()
-			return err
-		}
-		sessions = append(sessions, c)
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
 	now := s.now()
 	for _, c := range sessions {
-		// An offline session, or one that is not busy and has announced done,
-		// has nothing to stall. A busy session that stopped making progress
-		// still does, and so does an idle session with a stuck delivery.
-		idleDone := c.status != "busy" && announcedDone(c.task)
-		eligible := c.online != 0 && c.worker == "" && c.waiting == "" && !c.waitsForOthers && !idleDone && (c.pending > 0 || c.status == "busy")
-		baseline := c.active
-		if c.status != "busy" && c.pending > baseline {
-			baseline = c.pending
-		}
-		baselineSec := baseline / int64(time.Second)
-		// The mark is the activity time the stall started from. Newer activity
-		// or a session that can no longer stall ends it. An end this sweep made
-		// lets a new stall for that newer activity start no wait: it ended when
-		// that activity came.
-		closedNow := false
-		if c.stalledSince > 0 && (!eligible || baselineSec > c.stalledSince) {
-			closedNow = true
+		end, raise := c.due(snap, now)
+		if end {
 			if _, err := tx.Exec(`UPDATE sessions SET stalled_since=0 WHERE id=?`, c.id); err != nil {
 				return err
 			}
-			c.stalledSince = 0
 		}
-		// A stall is not raised again for an activity time it was raised for.
-		if !eligible || baseline <= 0 || baselineSec <= c.askedFor {
+		if raise == 0 {
 			continue
 		}
-		timeout := snap.Duration("sessions.stall_timeout", settings.Where{Repo: c.repo})
-		if timeout <= 0 || now.Sub(time.Unix(0, baseline)) <= timeout {
-			continue
-		}
-		// One mark at a time, and none within the stall window after the last
-		// one ended. Activity that the harness reports late can make a session
-		// look stalled again at once, and the marks then came about every hour.
-		if c.stalledSince > 0 || (!closedNow && c.askedAt > 0 && now.Sub(time.Unix(0, c.askedAt)) < timeout) {
-			continue
-		}
-		sinceText := time.Unix(0, baseline).UTC().Format(time.RFC3339)
+		sinceText := time.Unix(0, raise).UTC().Format(time.RFC3339)
 		if s.logf != nil {
 			s.logf("session.stalled", "session", c.id, "repo", c.repo, "harness", c.harness, "since", sinceText)
 		}
+		baselineSec := raise / int64(time.Second)
 		if _, err := tx.Exec(`UPDATE sessions SET stalled_since=?,stall_asked_for=?,stall_asked_at=? WHERE id=?`,
 			baselineSec, baselineSec, now.UnixNano(), c.id); err != nil {
 			return err
@@ -145,4 +110,81 @@ func (s *Store) checkSessionStalls() error {
 		}
 	}
 	return tx.Commit()
+}
+
+// staleStallMarkWhere matches a marked session that can no longer stall.
+const staleStallMarkWhere = `stalled_since>0 AND (online=0 OR worker<>'' OR waiting<>'')`
+
+// stallCandidate is a live session as the stall check reads it.
+type stallCandidate struct {
+	id, harness, status, worker, waiting, repo, task string
+	online                                           int
+	active, pending                                  int64
+	stalledSince, askedFor, askedAt                  int64
+	waitsForOthers                                   bool
+}
+
+func stallCandidates(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}) ([]stallCandidate, error) {
+	rows, err := q.Query(`SELECT s.id,s.harness,s.status,s.online,s.worker,s.waiting,
+ COALESCE(NULLIF(s.repo_project,''),s.announced_project),s.harness_activity,s.task,
+ COALESCE((SELECT MIN(m.created_at) FROM messages m WHERE m.recipient=s.id AND
+ (m.state IN ('stored','dispatched') OR (m.state='failed' AND EXISTS(SELECT 1 FROM delivery_retries r WHERE r.message_id=m.id)))),0),
+ s.stalled_since,s.stall_asked_for,s.stall_asked_at,
+ ` + sessionWaitsForOthersSQL + `
+ FROM sessions s
+ WHERE s.harness IN ('claude','codex','opencode','pi') AND s.online=1 AND s.worker='' AND s.waiting=''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []stallCandidate
+	for rows.Next() {
+		var c stallCandidate
+		if err := rows.Scan(&c.id, &c.harness, &c.status, &c.online, &c.worker, &c.waiting, &c.repo, &c.active, &c.task, &c.pending,
+			&c.stalledSince, &c.askedFor, &c.askedAt, &c.waitsForOthers); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// due says what the check has to write for one session: end its mark, and
+// raise a stall that started at the activity time raise (0 for none).
+func (c stallCandidate) due(snap settings.Snapshot, now time.Time) (end bool, raise int64) {
+	// An offline session, or one that is not busy and has announced done,
+	// has nothing to stall. A busy session that stopped making progress
+	// still does, and so does an idle session with a stuck delivery.
+	idleDone := c.status != "busy" && announcedDone(c.task)
+	eligible := c.online != 0 && c.worker == "" && c.waiting == "" && !c.waitsForOthers && !idleDone && (c.pending > 0 || c.status == "busy")
+	baseline := c.active
+	if c.status != "busy" && c.pending > baseline {
+		baseline = c.pending
+	}
+	baselineSec := baseline / int64(time.Second)
+	// The mark is the activity time the stall started from. Newer activity
+	// or a session that can no longer stall ends it. An end this sweep made
+	// lets a new stall for that newer activity start no wait: it ended when
+	// that activity came.
+	if c.stalledSince > 0 && (!eligible || baselineSec > c.stalledSince) {
+		end = true
+		c.stalledSince = 0
+	}
+	// A stall is not raised again for an activity time it was raised for.
+	if !eligible || baseline <= 0 || baselineSec <= c.askedFor {
+		return end, 0
+	}
+	timeout := snap.Duration("sessions.stall_timeout", settings.Where{Repo: c.repo})
+	if timeout <= 0 || now.Sub(time.Unix(0, baseline)) <= timeout {
+		return end, 0
+	}
+	// One mark at a time, and none within the stall window after the last
+	// one ended. Activity that the harness reports late can make a session
+	// look stalled again at once, and the marks then came about every hour.
+	if c.stalledSince > 0 || (!end && c.askedAt > 0 && now.Sub(time.Unix(0, c.askedAt)) < timeout) {
+		return end, 0
+	}
+	return end, baseline
 }

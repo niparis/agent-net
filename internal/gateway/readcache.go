@@ -18,6 +18,25 @@ import (
 type readCache struct {
 	mu sync.Mutex
 	m  map[string]cachedRead
+	// flights are the loads that are running now.
+	flights map[flightKey]*readFlight
+}
+
+type flightKey struct {
+	key    string
+	stamp  uint64
+	second int64
+}
+
+type readFlight struct {
+	tables []string
+	done   chan struct{}
+	// waiting counts the callers that wait for done, under readCache.mu.
+	waiting int
+	// ran is false after a load that panicked, so its result is not one.
+	ran   bool
+	value any
+	err   error
 }
 
 type cachedRead struct {
@@ -72,6 +91,11 @@ func tableUnion(lists ...[]string) []string {
 //
 // A value is kept only if no write to its tables ran while load did, so it
 // never mixes the data from before and after a write.
+//
+// Callers that ask for the same key with the same stamp while a load runs wait
+// for it and share its result. A write moves the stamp, so a caller that comes
+// after a write never takes the result of a load that started before it. load
+// must not read its own key.
 func (s *Store) readThrough(key string, tables []string, timed bool, load func() (any, error)) (any, error) {
 	if s.connector == nil {
 		return load()
@@ -81,25 +105,56 @@ func (s *Store) readThrough(key string, tables []string, timed bool, load func()
 		second = s.now().Unix()
 	}
 	stamp := s.readStamp(tables)
+	fk := flightKey{key, stamp, second}
 	s.rc.mu.Lock()
-	e, ok := s.rc.m[key]
-	s.rc.mu.Unlock()
-	if ok && e.stamp == stamp && e.second == second && slices.Equal(e.tables, tables) {
+	if e, ok := s.rc.m[key]; ok && e.stamp == stamp && e.second == second && slices.Equal(e.tables, tables) {
+		s.rc.mu.Unlock()
 		return e.value, nil
 	}
-	v, err := load()
-	if err != nil {
-		return nil, err
-	}
-	if s.readStamp(tables) == stamp {
-		s.rc.mu.Lock()
-		if s.rc.m == nil {
-			s.rc.m = map[string]cachedRead{}
-		}
-		s.rc.m[key] = cachedRead{tables: tables, stamp: stamp, second: second, value: v}
+	running := s.rc.flights[fk]
+	if running != nil && slices.Equal(running.tables, tables) {
+		running.waiting++
 		s.rc.mu.Unlock()
+		<-running.done
+		if !running.ran {
+			return s.readThrough(key, tables, timed, load)
+		}
+		if running.err != nil {
+			return nil, running.err
+		}
+		return running.value, nil
 	}
-	return v, nil
+	own := &readFlight{tables: tables, done: make(chan struct{})}
+	// A running load of another table set keeps its place; this one runs alone.
+	if running == nil {
+		if s.rc.flights == nil {
+			s.rc.flights = map[flightKey]*readFlight{}
+		}
+		s.rc.flights[fk] = own
+	}
+	s.rc.mu.Unlock()
+	// Deferred, so a load that panics does not leave its callers waiting.
+	defer func() {
+		keep := own.ran && own.err == nil && s.readStamp(tables) == stamp
+		s.rc.mu.Lock()
+		if s.rc.flights[fk] == own {
+			delete(s.rc.flights, fk)
+		}
+		if keep {
+			if s.rc.m == nil {
+				s.rc.m = map[string]cachedRead{}
+			}
+			s.rc.m[key] = cachedRead{tables: tables, stamp: stamp, second: second, value: own.value}
+		}
+		s.rc.mu.Unlock()
+		close(own.done)
+	}()
+	own.value, own.err = load()
+	own.ran = true
+	if own.err != nil {
+		return nil, own.err
+	}
+	return own.value, nil
 }
 
 // readStamp is the number that tells whether the tables were written.

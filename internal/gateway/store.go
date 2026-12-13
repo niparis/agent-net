@@ -1917,7 +1917,10 @@ var agentsTables = tableUnion(agentListTables, agentViewTables, shortAgentCharte
 // second it was read in: the view holds windows and decays that depend on the
 // time. Each caller gets a copy.
 func (s *Store) Agents(f protocol.QueryAgents) ([]protocol.AgentView, error) {
-	key, err := json.Marshal(f)
+	// Lite trims the reply, not the read, so both share one kept read.
+	cacheFilter := f
+	cacheFilter.Lite = false
+	key, err := json.Marshal(cacheFilter)
 	if err != nil {
 		return s.agentsRead(f)
 	}
@@ -1976,6 +1979,15 @@ func (s *Store) agentsBaseOwned(selectSQL string, f protocol.QueryAgents, owners
 	where, args := ``, []any{}
 	if f.Harness != "" {
 		where, args = ` AND s.harness=?`, append(args, f.Harness)
+	}
+	// These two keep the rows that the filters below would drop from being
+	// built. A bot's online state is computed from its last request (see
+	// botOnline), so the column does not decide it.
+	if f.OnlineOnly {
+		where += ` AND (s.online=1 OR s.harness='bot')`
+	}
+	if !f.IncludeOwners && f.Harness != protocol.OwnerHarness {
+		where += ` AND s.harness<>'owner'`
 	}
 	if len(owners) > 0 {
 		// s.worker is empty for a session that is not a worker, and
