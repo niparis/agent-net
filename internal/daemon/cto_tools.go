@@ -5,14 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
-
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/toolcatalog"
-	"net/url"
 )
 
 type privateCTOToolKey struct{}
@@ -580,24 +578,6 @@ func ctoLimit(n int) int {
 		return 50
 	}
 	return n
-}
-func ctoPage[T any](items []T, limit int, before string, key func(T) string) ([]T, string) {
-	sort.Slice(items, func(i, j int) bool { return key(items[i]) > key(items[j]) })
-	limit = ctoLimit(limit)
-	out := make([]T, 0, limit)
-	next := ""
-	for _, item := range items {
-		k := key(item)
-		if before != "" && k >= before {
-			continue
-		}
-		if len(out) == limit {
-			next = key(out[len(out)-1])
-			break
-		}
-		out = append(out, item)
-	}
-	return out, next
 }
 
 // ctoPlacementMemory stores only advisory owner placement answers.
