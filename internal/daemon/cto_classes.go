@@ -283,7 +283,7 @@ var ctoOwnerValueActions = map[string]bool{
 	"worker_floors_set": true, "worker_floors_reset": true,
 	"worker_profile_add": true, "worker_profile_remove": true,
 	"difficulty_set": true, "timezone_set": true,
-	"apps.public.on": true, "apps.public.off": true, "apps.public.url": true, "apps.public.restore": true,
+	"apps.public.url": true, "apps.public.restore": true,
 	// The direct agent tools store the same owner values. They cannot carry a
 	// quote, so the CTO uses the merged settings_change area for these.
 	"agent_protected_providers_set": true, "agent_worker_profile_add": true, "agent_worker_profile_remove": true,

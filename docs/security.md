@@ -188,32 +188,29 @@ can". A `process_stop` from the CTO refuses its own OpenCode server, Codex app
 server and Claude job for the same reason. The owner's own `process_stop` may
 still stop them.
 
-**Connected apps.** The private CTO may list connected apps and public-access
-status, grant or remove a bot's shared MCP server access, rename an app, revoke
-it, and switch internet access on or off through `mcp_change`. These calls use
-the existing owner handlers after the CTO process-tree check and explicit
-classification. Ordinary agent and worker access stays refused. The app list
+**Connected apps.** The owner manages connected apps in TUI Settings: list
+them, approve or refuse a pending app, rename or revoke one, grant or remove a
+bot's shared MCP server access, and switch internet access on or off. These are
+the gateway's owner handlers (`apps.list`, `apps.pending`, `apps.approve`,
+`apps.refuse`, `apps.rename`, `apps.revoke`, `apps.grant`, `apps.ungrant` and
+`apps.public.*`). Ordinary agent and worker access stays refused. The app list
 includes names, client metadata, grants and revocation state, never credentials.
-This is an explicit exception to the public-read rule below, authorized by the
-owner's request for CTO operator access on 2026-11-08.
 
-A grant is still only `mcp server <name>`, only for an active bot and a registered
+A grant is only `mcp server <name>`, only for an active bot and a registered
 server. The server's allowed-tool filter and per-app call limit still apply.
-Removing a grant takes effect on the next request. Rename still requires a
-unique active name and updates the bot session. Revocation invalidates app
-credentials and may switch access off when no active apps remain. It cannot
-restore credentials through undo; reconnecting needs owner consent. Public
-access uses the gateway's existing listener and Tailscale or tunnel setup.
-A new Tailscale login or OAuth consent still requires the owner.
+Removing a grant takes effect on the next request. Rename requires a unique
+active name and updates the bot session. Revocation invalidates app credentials
+and may switch access off when no active apps remain. It cannot restore
+credentials through undo; reconnecting needs owner consent. Public access uses
+the gateway's existing listener and Tailscale or tunnel setup. A new Tailscale
+login or OAuth consent still requires the owner.
 
-Every CTO app call has a durable local audit line, including reads and failures.
-Successful mutations also create a CTO audit line. Names,
-grants and the public switch save their previous values for undo; a
-request for an already-set value preserves that value on undo. Revocation has
-no undo action. No extra approval gate is added. The CTO tool-list
-regression test allows 36 KiB of serialized schemas, increased from 32 KiB to
-keep connected-app and trust/standing-orders descriptions readable. This is a
-test budget, not an authority check or a runtime request limit.
+The owner's app operations have a durable audit line, including reads and
+failures. Names, grants and the public switch save their previous values for
+undo; a request for an already-set value preserves that value on undo.
+Revocation has no undo action. No extra approval gate is added. The CTO
+tool-list regression test allows 36 KiB of serialized schemas. This is a test
+budget, not an authority check or a runtime request limit.
 
 **Private owner operations.** On 2026-11-08 the owner authorized the CTO to
 perform owner actions. `settings_change` area `operator` adds an explicit enum
