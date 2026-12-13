@@ -474,6 +474,8 @@ func (d *Daemon) workerStartCall(ctx context.Context, caller string, p protocol.
 		}
 	}
 	run := func(ctx context.Context) (*protocol.WorkerStartResult, error) {
+		frame.NoticeID, _ = ctx.Value(startNoticeIDKey{}).(string)
+		frame.NoticeReceipt = receipt
 		res, err := d.runWorkerStartCall(ctx, caller, p, frame, callerPath, ph)
 		// The receipt reaches both the answer and the notice of an accepted
 		// start, which is built from this result.

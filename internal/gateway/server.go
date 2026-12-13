@@ -2934,7 +2934,11 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		started := false
 		if created && m.State != protocol.StateHeld {
-			started = g.dispatch(ctx, m)
+			if p.WorkerNotice && doneWorkerNotice(m.Body) {
+				g.dispatchStepTasks(context.WithValue(ctx, nudgeSeedKey{}, m))
+			} else {
+				started = g.dispatch(ctx, m)
+			}
 		}
 		if cur, ok, _ := st.Message(m.ID); ok {
 			m = cur

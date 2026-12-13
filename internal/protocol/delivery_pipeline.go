@@ -1598,6 +1598,10 @@ const (
 // change is that change; otherwise it is a new change. Either way a new head
 // commit makes a new revision.
 type ChangeSubmitRequest struct {
+	// WithWorkerNotice lets the hand-back notice join the caller's step task
+	// in the existing quiet window. Other step owners are sent their work now.
+	WithWorkerNotice bool `json:"with_worker_notice,omitempty"`
+
 	SessionID     string       `json:"session_id"`
 	ChangeID      string       `json:"change_id,omitempty"`
 	Project       string       `json:"project"`

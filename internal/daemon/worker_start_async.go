@@ -22,6 +22,8 @@ type phasesKey struct{}
 // answered "accepted" while the start goes on.
 type answerEarlyKey struct{}
 
+type startNoticeIDKey struct{}
+
 // callPhases records how long each part of one call took, for the slow log.
 type callPhases struct {
 	mu    sync.Mutex
@@ -119,7 +121,7 @@ func (d *Daemon) startWithinBudget(ctx context.Context, caller string, p protoco
 	d.goBackground(func() {
 		// The start outlives the request: the caller may already have its
 		// answer, or have gone.
-		res, err := run(d.ctoCtx)
+		res, err := run(context.WithValue(d.ctoCtx, startNoticeIDKey{}, id))
 		d.slowCall("worker_start.background", began, ph)
 		mu.Lock()
 		if !detached {
@@ -172,25 +174,27 @@ func (d *Daemon) reportAcceptedStart(id, caller string, p protocol.WorkerStartRe
 	case err != nil:
 		d.Logf("worker.not_started start=%s project=%s harness=%s reason=%q", id, p.Project, p.Harness, err.Error())
 		d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: p.Project, Harness: p.Harness, Status: protocol.StartReportNotStarted, Note: err.Error()})
+	case res.Status == "starting":
+		// The launching machine sends the final notice after task delivery.
+		// Retire this daemon's restart fallback rather than waking twice.
+		d.st.dropStartOutcome(startReportOutcomeKey(id))
+		return
 	case res.Status == "queued":
 		note := fmt.Sprintf("the machine has no room now: the start waits in its queue (queue id %s, position %d)", res.QueueID, res.Position)
 		if res.QueueReason != "" {
 			note += ": " + res.QueueReason
 		}
 		note += ". A notice follows when it starts."
-		if res.ModelNote != "" {
-			note += "\nmodel note: " + res.ModelNote
-		}
 		if flags := protocol.BriefFlagsNote(res.BriefFlags); flags != "" {
 			note += "\n" + flags
 		}
 		// The note alone is cut to one short line at the gateway, which would
-		// drop the model note and the flags. The body keeps the whole notice;
+		// drop the flags. The body keeps the whole notice;
 		// an older gateway falls back to the note.
 		body := protocol.WorkerStartReportText(protocol.StartReportQueued, res.Project, res.Harness, id, note)
 		d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: res.Project, Harness: res.Harness, Status: protocol.StartReportQueued, Note: note, Body: body})
 	default:
-		body := protocol.WorkerAcceptedStartText(id, res.Status, res.SessionID, res.Harness, res.Model, res.Project, res.Hostname, res.Worktree, res.Branch, res.OwnerLine, res.Why, res.BriefFlags, res.ModelNote)
+		body := protocol.WorkerAcceptedStartText(id, res.Status, res.SessionID, res.Harness, res.Model, res.Project, res.Hostname, res.Worktree, res.Branch, res.OwnerLine, res.Why, res.BriefFlags)
 		// The gateway makes the notice: the worker's own session may not be
 		// registered there yet, and a notice sent as that session is refused.
 		d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: res.Project, Harness: res.Harness, Status: res.Status, Body: body})
@@ -236,6 +240,11 @@ func (d *Daemon) settleAccepted(id string, res *protocol.WorkerStartResult, err 
 	switch {
 	case err != nil || res == nil:
 		// Did not start: nothing is queued and no worker exists.
+	case res.Status == "starting":
+		// The launching machine sends the final notice after task delivery.
+		// Retire this daemon's restart fallback rather than waking twice.
+		d.st.dropStartOutcome(startReportOutcomeKey(id))
+		return
 	case res.Status == "queued":
 		e.Queue = res.QueueID
 	default:

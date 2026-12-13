@@ -102,7 +102,41 @@ func (g *Gateway) flushNudges(ctx context.Context, batch *nudgeCollection) {
 		groups[m.To] = append(groups[m.To], m)
 	}
 	for _, ms := range groups {
-		m, err := g.store.combineNudges(ms)
+		// Worker notices retain their own file and reply routes. Only a
+		// matching step task joins them; unrelated nudges stay separate.
+		sent := map[string]bool{}
+		for _, notice := range ms {
+			if !doneWorkerNotice(notice.Body) {
+				continue
+			}
+			carrier := notice
+			for _, task := range ms {
+				if sent[task.ID] || task.From != "agent-net" {
+					continue
+				}
+				joined, ok, err := g.store.combineWorkerHandback([]protocol.Message{task, notice})
+				if err != nil {
+					g.logLine("error", "where", "combine worker hand-back", "err", err)
+				}
+				if ok {
+					carrier = joined
+					sent[task.ID] = true
+					break
+				}
+			}
+			g.dispatch(ctx, carrier)
+			sent[notice.ID] = true
+		}
+		remaining := ms[:0]
+		for _, m := range ms {
+			if !sent[m.ID] {
+				remaining = append(remaining, m)
+			}
+		}
+		if len(remaining) == 0 {
+			continue
+		}
+		m, err := g.store.combineNudges(remaining)
 		if err != nil {
 			g.logLine("error", "where", "combine nudges", "err", err)
 			continue
@@ -155,6 +189,17 @@ func nudgeBody(ms []protocol.Message) string {
 // Recheck every original independently when a queued envelope reaches dispatch.
 // A completed step must not hide an unrelated, still-open reply reminder.
 func (s *Store) currentNudge(m protocol.Message) (protocol.Message, bool, error) {
+	if doneWorkerNotice(m.Body) && len(m.Batch) == 2 && m.Batch[1].ID == m.ID {
+		current, err := s.stepMessageCurrent(m.Batch[0].ID)
+		if err != nil {
+			return m, false, err
+		}
+		if !current {
+			m.Body = m.Batch[1].Body
+			m.Batch = nil
+		}
+		return m, true, nil
+	}
 	if m.From != "agent-net" || !strings.HasPrefix(m.IdempotencyKey, "nudge:") {
 		return m, true, nil
 	}

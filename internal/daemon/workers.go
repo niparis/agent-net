@@ -900,7 +900,9 @@ func (d *Daemon) runWorkerStartChecked(ctx context.Context, l protocol.WorkerLau
 				d.notStarted(d.ctoCtx, e, "the worker started, but its task could not be sent: "+err.Error())
 				return
 			}
-			body := protocol.WorkerStartedText(out.SessionID, l.Harness, l.Model, l.Project, d.hostName(), time.Since(w.startedAt), l.Why) + protocol.WorkerPermissionsLine(l.Permissions, l.Harness, out.OSSandbox) + "\n"
+			selection := protocol.ParseModelSelection(l.Harness, l.Provider, l.Model, l.Effort)
+			ownerLine := strings.TrimSpace(l.NoticeReceipt + " " + protocol.WorkerOwnerLine(l.Assessment, selection.Display()))
+			body := protocol.WorkerAcceptedStartText(first(l.NoticeID, l.StartRef), "started", out.SessionID, l.Harness, selection.LegacyModel(), l.Project, d.hostName(), out.Worktree, out.Branch, ownerLine, l.Why, l.BriefFlags) + protocol.WorkerPermissionsLine(l.Permissions, l.Harness, out.OSSandbox) + "\n"
 			if _, err := d.send(d.ctoCtx, protocol.MsgSend{Sender: out.SessionID, Recipient: l.Owner, Type: protocol.TypeNotification, Body: body}); err != nil {
 				d.Logf("worker %s: started notice: %v", w.id, err)
 			}

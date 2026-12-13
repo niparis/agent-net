@@ -53,6 +53,9 @@ func (g *Gateway) handleDelivery(ctx context.Context, nc *nodeConn, typ string, 
 			return nil, true, reject("bad %s", typ)
 		}
 		data, err = g.store.SubmitChange(nc.id, q)
+		if q.WithWorkerNotice && q.Origin.Kind == protocol.OriginWorker {
+			ctx = context.WithValue(ctx, handbackCallerKey{}, q.SessionID)
+		}
 	case protocol.FrameStepReport:
 		q, derr := decode[protocol.StepReportRequest](raw)
 		if derr != nil {

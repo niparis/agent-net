@@ -1026,7 +1026,7 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 	launchBegan := time.Now()
 	var raw []byte
 	for {
-		raw, err = launchWorker(cctx, target, granted, protocol.WorkerLaunch{StartRef: startRef, Project: pick.Name, Path: pick.Path,
+		raw, err = launchWorker(cctx, target, granted, protocol.WorkerLaunch{StartRef: startRef, NoticeID: p.NoticeID, NoticeReceipt: p.NoticeReceipt, BriefFlags: briefFlags, Project: pick.Name, Path: pick.Path,
 			Harness: p.Harness, Model: p.Model, Provider: p.Provider, Effort: p.Effort, Owner: p.Owner, OwnerName: g.store.displayName(p.Owner), Task: p.BriefText(), Title: p.Title, Isolation: p.Isolation, Base: p.Base, Permissions: perms, FromCTO: p.FromCTO, Automatic: automatic,
 			DifficultyAsked: difficultyAsked, DifficultyUsed: difficultyUsed, Assessment: launchAssessment, AutoContinue: p.AutoContinue, MCPServers: p.MCPServers, Fixes: p.Fixes,
 			Why: choice.Why, NotFamily: p.NotFamily})

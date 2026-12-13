@@ -923,7 +923,7 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 		kept = ""
 	}
 	diffBase := handbackDiffBase(ctx, dir, base, head)
-	q := protocol.ChangeSubmitRequest{SessionID: owner, ChangeID: kept, Project: project, Branch: branch, BaseCommit: diffBase,
+	q := protocol.ChangeSubmitRequest{WithWorkerNotice: true, SessionID: owner, ChangeID: kept, Project: project, Branch: branch, BaseCommit: diffBase,
 		HeadCommit: head, Uncommitted: uncommitted, Risk: risk, SensitivePath: deliverySensitivePath(ctx, dir, diffBase, head), Title: strings.TrimSpace(strings.SplitN(title, "\n", 2)[0]), Difficulty: difficulty,
 		HandbackCheck: check, Origin: protocol.ChangeOrigin{Kind: protocol.OriginWorker, WorkerID: w.id, SessionID: sid, Model: model, Struggle: struggle}}
 	var visualDiff string
