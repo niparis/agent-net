@@ -2,6 +2,7 @@ package redact
 
 import (
 	"math/rand"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -18,8 +19,8 @@ func secretsReference(s string) string {
 	s = urlCreds.ReplaceAllString(s, "${1}"+Mask+"${3}")
 	s = keyValue.ReplaceAllString(s, "${1}"+Mask)
 	s = strings.TrimPrefix(secretFlag.ReplaceAllString(" "+s, "${1}${2}"+Mask), " ")
-	for _, re := range tokenPatterns {
-		s = re.ReplaceAllString(s, Mask)
+	for _, pattern := range tokenPatterns {
+		s = pattern.re.ReplaceAllString(s, Mask)
 	}
 	return s
 }
@@ -176,6 +177,51 @@ func TestSecretsMatchesReference(t *testing.T) {
 		if got := Secrets(in); got != want {
 			t.Errorf("corpus input %d differs:\n got: %q\nwant: %q", i, got, want)
 		}
+	}
+}
+
+func TestTokenPatternPrefixesAreLiteralMatchStarts(t *testing.T) {
+	examples := map[string]string{
+		"sk-":         "sk-abcdefghijklmnop",
+		"ghp_":        "ghp_01234567890123456789",
+		"gho_":        "gho_01234567890123456789",
+		"ghu_":        "ghu_01234567890123456789",
+		"ghs_":        "ghs_01234567890123456789",
+		"ghr_":        "ghr_01234567890123456789",
+		"github_pat_": "github_pat_01234567890123456789",
+		"AKIA":        "AKIA" + strings.Repeat("A", 16),
+		"ASIA":        "ASIA" + strings.Repeat("A", 16),
+		"AGPA":        "AGPA" + strings.Repeat("A", 16),
+		"AIDA":        "AIDA" + strings.Repeat("A", 16),
+		"AROA":        "AROA" + strings.Repeat("A", 16),
+		"xox":         "xoxb-1234567890",
+		"AIza":        "AIza" + strings.Repeat("A", 35),
+		"glpat-":      "glpat-01234567890123456789",
+		"eyJ":         "eyJabcdefgh.abcdefgh.abcdefgh",
+	}
+	for i, pattern := range tokenPatterns {
+		if len(pattern.prefixes) == 0 {
+			t.Errorf("token pattern %d has no prefilter prefixes", i)
+			continue
+		}
+		for _, prefix := range pattern.prefixes {
+			example, ok := examples[prefix]
+			if !ok {
+				t.Errorf("token pattern %d prefix %q has no matching example", i, prefix)
+				continue
+			}
+			loc := pattern.re.FindStringIndex(example)
+			if loc == nil || loc[0] != 0 || !strings.HasPrefix(example[loc[0]:loc[1]], prefix) {
+				t.Errorf("token pattern %d prefix %q is not a literal start of a match in %q", i, prefix, example)
+			}
+		}
+	}
+}
+
+func TestTokenPatternWithoutPrefixesAlwaysRuns(t *testing.T) {
+	pattern := tokenPattern{re: regexp.MustCompile(`secret-[a-z]+`)}
+	if !tokenPatternMayMatch("secret-value", pattern) {
+		t.Fatal("a token pattern without prefixes must not be skipped")
 	}
 }
 

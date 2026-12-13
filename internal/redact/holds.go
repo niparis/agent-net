@@ -35,8 +35,8 @@ func HoldsSecret(s string) bool {
 	if privateKey.MatchString(s) {
 		return true
 	}
-	for _, re := range tokenPatterns {
-		if re.MatchString(s) {
+	for _, pattern := range tokenPatterns {
+		if pattern.re.MatchString(s) {
 			return true
 		}
 	}
