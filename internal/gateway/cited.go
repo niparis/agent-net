@@ -12,9 +12,20 @@ import (
 // its sender or its recipient. For any other ID nothing is added, so an
 // unrelated session learns nothing, not even that the ID exists.
 func (s *Store) citedNotes(m protocol.Message) ([]string, error) {
+	// Batch bodies already include the originals in full. Keep external
+	// citations, but do not quote the batch's own contents a second time.
+	included := map[string]bool{m.ID: true}
+	var include func([]protocol.Message)
+	include = func(messages []protocol.Message) {
+		for _, message := range messages {
+			included[message.ID] = true
+			include(message.Batch)
+		}
+	}
+	include(m.Batch)
 	var notes []string
 	for _, id := range protocol.CitedIDs(m.Body) {
-		if id == m.ID {
+		if included[id] {
 			continue
 		}
 		cited, ok, err := s.Message(id)
