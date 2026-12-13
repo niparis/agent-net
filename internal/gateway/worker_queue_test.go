@@ -109,13 +109,17 @@ func TestGatewayQueueStopRemovesStart(t *testing.T) {
 }
 
 func TestGatewayQueueAdmissionRaceKeepsFIFO(t *testing.T) {
+	refuse := make(chan struct{})
+	release := sync.OnceFunc(func() { close(refuse) })
 	var calls atomic.Int32
 	f := newGatewayQueueFixture(t, func(l protocol.WorkerLaunch) protocol.WorkerLaunched {
 		if calls.Add(1) == 1 {
+			<-refuse
 			return protocol.WorkerLaunched{NoRoom: true, Reason: "busy now"}
 		}
 		return protocol.WorkerLaunched{SessionID: "s_" + l.StartRef}
 	})
+	t.Cleanup(release)
 	first := queueStart(t, f, queueRequest(f))
 	second := queueStart(t, f, queueRequest(f))
 	if second.Position != 2 {
@@ -123,18 +127,22 @@ func TestGatewayQueueAdmissionRaceKeepsFIFO(t *testing.T) {
 	}
 	f.g.bgWG.Wait() // the passes the two starts woke
 	queueReport(t, f, f.nodeB, protocol.RoomOK)
-	eventually(t, "admission refusal", func() bool { return calls.Load() == 1 })
-	eventually(t, "queue pass ended", func() bool { return !f.g.workerQueueRunning.Load() })
+	eventuallyWithin(t, 10*time.Second, "admission refusal", func() bool { return calls.Load() == 1 })
+	eventuallyWithin(t, 10*time.Second, "queue pass ended", func() bool { return !f.g.workerQueueRunning.Load() })
+	// The drain can finish while the launch reply is still in flight. Wait
+	// for the refused launch to restore its row before checking the order.
+	release()
+	f.g.bgWG.Wait()
 	var head string
 	if err := f.s.db.QueryRow(`SELECT id FROM gateway_worker_queue ORDER BY seq LIMIT 1`).Scan(&head); err != nil || head != first.QueueID {
 		t.Fatalf("admission race changed FIFO: head=%s want=%s err=%v", head, first.QueueID, err)
 	}
 	queueReport(t, f, f.nodeB, protocol.RoomOK)
-	eventually(t, "both tasks sent", func() bool {
-		var n int
-		_ = f.s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE idem_key LIKE 'gateway-queue:%' AND body LIKE '%status: started%'`).Scan(&n)
-		return n == 2
-	})
+	f.g.bgWG.Wait()
+	var n int
+	if err := f.s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE idem_key LIKE 'gateway-queue:%' AND body LIKE '%status: started%'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("started notices=%d want=2 err=%v", n, err)
+	}
 }
 
 func TestGatewayQueueChoosesOnlyCapableMachine(t *testing.T) {
