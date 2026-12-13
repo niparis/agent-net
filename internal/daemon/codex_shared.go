@@ -21,9 +21,9 @@ import (
 // control socket (decision 0012). The socket speaks WebSocket at ws://localhost/
 // and has no token: it is a 0600 socket in a 0700 folder.
 //
-// This client only reads and queues. It never starts or resumes a thread, so it
-// is never a subscriber: it gets no turn events and no approval requests, and it
-// does not keep a thread loaded.
+// Discovery only reads and queues on its connection, so it does not keep
+// threads loaded. Background start and resume use separate connections that
+// stay subscribed until the owner stops them or the daemon shuts down.
 type codexRPC struct {
 	c    *websocket.Conn
 	pid  int // the app server process, from the socket (0 if unknown)

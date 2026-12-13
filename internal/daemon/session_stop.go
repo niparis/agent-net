@@ -110,13 +110,16 @@ func (d *Daemon) stopLocalHarness(ctx context.Context, id string) (protocol.Sess
 		if _, err := d.stopTerminalSession(ctx, ls, info); err != nil {
 			return no(err)
 		}
+		if info.Harness == "codex" {
+			d.releaseOwnerCodex(info.NativeID)
+		}
 		return result, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	switch info.Harness {
 	case "codex":
-		if info.Status == "busy" {
+		if info.Mode == protocol.ModeForeground || info.Status == "busy" {
 			return terminalStop()
 		}
 		if d.releaseOwnerCodex(info.NativeID) {

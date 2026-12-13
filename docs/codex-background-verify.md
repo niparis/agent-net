@@ -20,6 +20,18 @@ the resume connection after registration. Discovery does not subscribe.
 The fix keeps the resume connection open. It adds no poll, read or timer.
 Workers continue using their private app-server connection.
 
+## Reproducible socket-free regression
+
+Run `scripts/verify-codex-background.sh`. It prints the build commit and runs
+named tests against the production resume path through its RPC seam.
+The fake server unloads a thread after a turn when the resume client has closed.
+With the old `defer rpc.close()` restored, the reachability test fails with
+`thread unloaded and its MCP child exited`. With retention it accepts the
+next message after the turn. The stop test uses `sessionStopLocal` and checks
+that the subscription is released without a second resume. The worker test
+checks that owner stop leaves worker lifetime control to the worker path.
+No listener, model call, timer or owner setup is used.
+
 ## Release verify on the Mac
 
 Use only a new throwaway permanent session in a temporary repository.

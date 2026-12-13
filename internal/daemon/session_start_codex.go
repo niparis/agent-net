@@ -48,6 +48,17 @@ func (d *Daemon) prepareOwnerCodexThread(ctx context.Context, r protocol.Started
 	if err != nil {
 		return r, err
 	}
+	return d.prepareOwnerCodexOn(ctx, r, resume, rpc)
+}
+
+// ownerCodexRPC also permits testing thread lifetime without a listening socket.
+type ownerCodexRPC interface {
+	ownerCodexSubscription
+	call(context.Context, string, any) (json.RawMessage, error)
+}
+
+func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSession, resume bool, rpc ownerCodexRPC) (protocol.StartedSession, error) {
+	var err error
 	retained := false
 	defer func() {
 		if !retained {
