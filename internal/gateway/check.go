@@ -563,7 +563,7 @@ func (s *Store) checkInboxItem(sessionID, node, text string) error {
 
 // checkCounts adds the idle check figures to the operator counts.
 func (s *Store) checkCounts(c *protocol.SessionCounts) error {
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE sender='agent-net' AND idem_key LIKE 'check:%'`).
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE sender='agent-net' AND idem_key GLOB 'check:*'`).
 		Scan(&c.ChecksSent); err != nil {
 		return err
 	}
