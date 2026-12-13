@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/sqlitecache"
 )
 
 // callerAgentRig is a delivery rig whose caller belongs to the agent "alpha".
@@ -195,6 +196,31 @@ func TestSecondSessionOfCallerAgentReportsCallerStep(t *testing.T) {
 	}
 }
 
+func TestCallerResolutionUsesOpenTransactionWithReadPool(t *testing.T) {
+	r := newCallerAgentRig(t)
+	if r.s.db.r.Load() == nil {
+		t.Fatal("test needs an open read pool")
+	}
+	id := r.submitAs(r.caller, "feature/transaction-holder", commitA)
+	c := r.get(id).Change
+	tx, err := r.s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE sessions SET agent_id=NULL WHERE id=?`, r.caller); err != nil {
+		t.Fatal(err)
+	}
+	h, err := resolveCallerHolder(tx, r.caller, protocol.StepAccept)
+	if err != nil || h.byParent || h.session != r.caller {
+		t.Fatalf("holder = %+v, %v", h, err)
+	}
+	acts, err := sessionActsForCaller(tx, c, stepAccept, r.second)
+	if err != nil || acts {
+		t.Fatalf("second session acts = %v, %v", acts, err)
+	}
+}
+
 func TestOtherAgentCannotReportOrClaimCallerStep(t *testing.T) {
 	r := newCallerAgentRig(t)
 	id := r.submitAs(r.caller, "feature/other", commitA)
@@ -224,6 +250,33 @@ func (r *callerAgentRig) onlyOfflineSession(harness string) string {
 		r.t.Fatal(err)
 	}
 	return id
+}
+
+func TestOfflineStepWakeDoesNotLoadAgentPlacement(t *testing.T) {
+	r := newCallerAgentRig(t)
+	caller := r.onlyOfflineSession("codex")
+	id := r.submitAs(caller, "feature/wake-placement", commitA)
+	if _, err := r.s.db.Exec(`UPDATE delivery_step_tasks SET urgent=1 WHERE change_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := callerLeadsJSON(r.s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reads, agents int
+	r.s.connector.SetObserver(func(st sqlitecache.Statement) {
+		if strings.Contains(st.Query, "WHERE s.archived_at=0 AND s.id = ?") {
+			agents++
+		}
+		if strings.Contains(st.Query, "SELECT id, role FROM agents WHERE tombstone=0 ORDER BY id") {
+			reads++
+		}
+	})
+	r.g.wakeOfflineStepOwners(context.Background(), 0, snap)
+	r.s.connector.SetObserver(nil)
+	if agents != 1 || reads != 0 {
+		t.Fatalf("offline step wake loaded %d agents and placement %d times", agents, reads)
+	}
 }
 
 func TestOfflineCallerAgentWokenOnceWithItsWaitingSteps(t *testing.T) {
@@ -489,4 +542,18 @@ func TestUncountedPassQueuesNoNewTask(t *testing.T) {
 	if err := r.s.db.QueryRow(`SELECT count(*) FROM delivery_step_tasks WHERE change_id=? AND step='review'`, id).Scan(&tasks); err != nil || tasks != 0 {
 		t.Fatalf("an uncounted pass left %d review tasks, %v", tasks, err)
 	}
+}
+
+// BenchmarkCallerDispatch reports the statements in one steady dispatch pass.
+func BenchmarkCallerDispatch(b *testing.B) {
+	g := newGeneratedGateway(b, 60, 4000, liveOpenChanges, liveDoneChanges)
+	gw := newGeneratedGatewayLink(b, g)
+	gw.dispatchStepTasks(context.Background())
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		gw.dispatchStepTasks(context.Background())
+	}
+	b.StopTimer()
+	count := statements(g.s, func() { gw.dispatchStepTasks(context.Background()) })
+	b.ReportMetric(float64(count), "statements/pass")
 }

@@ -18,7 +18,7 @@ type nudgeCollection struct{ messages []protocol.Message }
 
 // dueNudgeSessions supplies triggers from mechanisms other than step tasks.
 // Future candidates alone never trigger a send.
-func (s *Store) dueNudgeSessions(stuck time.Duration) (map[string]bool, error) {
+func (s *Store) dueNudgeSessions(stuck time.Duration, snapshot ...string) (map[string]bool, error) {
 	out := map[string]bool{}
 	rows, err := s.db.Query(`SELECT DISTINCT q.recipient`+remindableRequest+` AND q.reminded=0 AND dst.online=1`, s.reminderArgs()...)
 	if err != nil {
@@ -41,7 +41,7 @@ func (s *Store) dueNudgeSessions(stuck time.Duration) (map[string]bool, error) {
 	if stuck <= 0 {
 		return out, nil
 	}
-	holder, err := callerSQLFor(s.db, "t.step", "")
+	leads, err := callerLeadsJSON(s.db, snapshot...)
 	if err != nil {
 		return nil, err
 	}
@@ -49,11 +49,11 @@ func (s *Store) dueNudgeSessions(stuck time.Duration) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err = s.db.Query(`SELECT DISTINCT COALESCE(NULLIF(`+string(holder)+`,''),?) FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
+	rows, err = s.db.Query(`WITH `+callerHoldersSQL+` SELECT DISTINCT COALESCE(NULLIF(h.id,''),?) FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision JOIN holders h ON h.task=t.rowid
  WHERE `+s.stepNotWaitingAt()+` AND t.claimed_by='' AND (t.step<>'verify' OR t.after_merge=0 OR t.stuck_notified=0)
  AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
  AND c.caller<>'' AND t.created_at<=? AND EXISTS(SELECT 1 FROM sessions WHERE id=c.caller)
- AND NOT EXISTS(SELECT 1 FROM messages WHERE sender='agent-net' AND idem_key='delivery:stuck:' || t.change_id || ':' || t.revision || ':' || t.step || ':' || t.for_step || ':' || t.after_merge)`, top, s.now().Add(-stuck).Unix())
+ AND NOT EXISTS(SELECT 1 FROM messages WHERE sender='agent-net' AND idem_key='delivery:stuck:' || t.change_id || ':' || t.revision || ':' || t.step || ':' || t.for_step || ':' || t.after_merge)`, leads, top, s.now().Add(-stuck).Unix())
 	if err != nil {
 		return nil, err
 	}

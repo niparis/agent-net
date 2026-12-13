@@ -150,7 +150,7 @@ const (
 	// session the notice went to, d.value the message.
 	noticeLinksSQL = `delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id JOIN json_each(t.notices) d`
 	// sessionNoticeSQL is the id of the notice task t sent to session s, or NULL.
-	sessionNoticeSQL = `json_extract(t.notices,'$."'||s.id||'"')`
+	sessionNoticeSQL = `(SELECT value FROM json_each(t.notices) WHERE key=s.id)`
 	// liveNoticeSQL holds for a link whose task is open on the current revision,
 	// in the phase where it can be reported, and unclaimed or claimed by that
 	// session.
@@ -757,24 +757,25 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 	}
 	reminderCutoff := g.store.stepReminderCutoff()
 
-	g.wakeOfflineStepOwners(ctx, reminderCutoff)
+	leads, err := callerLeadsJSON(g.store.db)
+	if err != nil {
+		g.logLine("error", "where", "caller leads", "err", err)
+		return
+	}
+	ctx = context.WithValue(ctx, callerLeadsKey{}, leads)
+	g.wakeOfflineStepOwners(ctx, reminderCutoff, leads)
 	g.escalateCallerSteps(ctx, stuckLimit)
-	g.syncWaitingWorkAsks()
+	g.syncWaitingWorkAsks(leads)
 	candidateCutoff := reminderCutoff
 	if candidateCutoff != 0 {
 		candidateCutoff += int64(nudgeLookahead)
 	}
-	holder, err := callerSQLFor(g.store.db, "t.step", "")
-	if err != nil {
-		g.logLine("error", "where", "step task holders", "err", err)
-		return
-	}
 	// Who a caller's step is offered to depends on the task alone, and finding
 	// it reads the live sessions. MATERIALIZED finds it once per task, not once
 	// for each online session the task is compared with.
-	rows, err := g.store.db.Query(`WITH offered AS MATERIALIZED (SELECT t.rowid AS task,`+holder.offeredSession()+` AS session
+	rows, err := g.store.db.Query(`WITH `+callerHoldersSQL+`, offered AS MATERIALIZED (SELECT t.rowid AS task,`+callerOfferedSession+` AS session
 		FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-		WHERE t.claimed_by='' AND t.owner_node=?)
+		JOIN holders h ON h.task=t.rowid WHERE t.claimed_by='' AND t.owner_node=?)
 		SELECT t.change_id,t.revision,t.step,t.for_step,t.after_merge,t.owner_node,s.id,t.urgent,t.created_at,
 		EXISTS(SELECT 1 FROM messages m WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired'),
 		`+sessionNoticeSQL+` IS NOT NULL
@@ -785,7 +786,7 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 		 (t.owner_node=? AND EXISTS(SELECT 1 FROM json_each(t.delegates) a WHERE a.value=`+sessionRepoSQL+` OR a.value='agent:'||COALESCE(s.agent_id,''))))
 		AND s.harness NOT IN ('owner','bot','cto')
         AND ((t.step='verify' AND t.after_merge=1 AND ?<>0) OR NOT EXISTS (SELECT 1 FROM messages m
-        WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?)))`, callerTaskOwner, callerTaskOwner, delegateTaskOwner, candidateCutoff, candidateCutoff, candidateCutoff)
+        WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?)))`, leads, callerTaskOwner, callerTaskOwner, delegateTaskOwner, candidateCutoff, candidateCutoff, candidateCutoff)
 	if err != nil {
 		g.logLine("error", "where", "step task targets", "err", err)
 		return
@@ -813,7 +814,7 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 		return
 	}
 
-	dueSessions, err := g.store.dueNudgeSessions(stuckLimit)
+	dueSessions, err := g.store.dueNudgeSessions(stuckLimit, leads)
 	if err != nil {
 		g.logLine("error", "where", "nudge due sessions", "err", err)
 		return
@@ -1016,7 +1017,7 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 	if dueSessions != nil {
 		cutoff += int64(nudgeLookahead / time.Second)
 	}
-	holder, err := callerSQLFor(g.store.db, "t.step", "")
+	leads, err := callerLeadsJSON(g.store.db, callerLeadsFromContext(ctx)...)
 	if err != nil {
 		g.logLine("error", "where", "stuck step holders", "err", err)
 		return
@@ -1027,9 +1028,10 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 		g.logLine("error", "where", "stuck step top session", "err", err)
 		return
 	}
-	rows, err := g.store.db.Query(`SELECT t.change_id, t.revision, t.step, t.for_step, t.after_merge, t.owner_node, t.created_at, COALESCE(`+holder.liveSession()+`,NULLIF(`+string(holder)+`,''),?), `+string(holder)+`='', c.title
+	rows, err := g.store.db.Query(`WITH `+callerHoldersSQL+` SELECT t.change_id, t.revision, t.step, t.for_step, t.after_merge, t.owner_node, t.created_at, COALESCE(`+callerLiveSession+`,NULLIF(h.id,''),?), h.id='', c.title
 		FROM delivery_step_tasks t
 		JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
+		JOIN holders h ON h.task=t.rowid
 		WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by='' AND (t.step<>'verify' OR t.after_merge=0 OR t.stuck_notified=0)
 		AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
 		AND c.caller <> ''
@@ -1037,7 +1039,7 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 		AND EXISTS (SELECT 1 FROM sessions WHERE id=c.caller)
 		AND NOT EXISTS (
 			SELECT 1 FROM messages WHERE sender='agent-net' AND idem_key='delivery:stuck:' || t.change_id || ':' || t.revision || ':' || t.step || ':' || t.for_step || ':' || t.after_merge
-		)`, top, cutoff)
+		)`, leads, top, cutoff)
 	if err != nil {
 		g.logLine("error", "where", "stuck step tasks query", "err", err)
 		return
@@ -1145,25 +1147,25 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 // to resume. Project and delegate owners can have many old sessions, so their
 // tasks wait for an online session. No notice is created until discovery brings
 // a session online, preserving batching across its accumulated ready tasks.
-func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int64) {
-	holder, err := callerSQLFor(g.store.db, "t.step", "")
+func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int64, snapshot ...string) {
+	leads, err := callerLeadsJSON(g.store.db, snapshot...)
 	if err != nil {
 		g.logLine("error", "where", "offline step holders", "err", err)
 		return
 	}
 	// Each task names the one session to wake, so it is read by id. Joining on
 	// online=0 paired every task with every offline session ever stored.
-	rows, err := g.store.db.Query(`SELECT DISTINCT s.id,
+	rows, err := g.store.db.Query(`WITH `+callerHoldersSQL+` SELECT DISTINCT s.id,
   `+sessionNoticeSQL+` IS NOT NULL,t.change_id,t.owner_node,t.created_at,t.urgent
   FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-  CROSS JOIN sessions s ON s.id=CASE t.owner_node WHEN ? THEN (SELECT pm.merger_session FROM repos pm WHERE pm.id=c.project)
-   ELSE `+string(holder)+` END
+  JOIN holders h ON h.task=t.rowid CROSS JOIN sessions s ON s.id=CASE t.owner_node WHEN ? THEN (SELECT pm.merger_session FROM repos pm WHERE pm.id=c.project)
+   ELSE h.id END
   WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by=''
   AND s.online=0 AND s.harness IN ('claude','codex','opencode','agy') AND s.worker=''
   AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
-  AND (t.owner_node=? OR (t.owner_node=? AND NOT `+holder.ownerLive()+`))
+  AND (t.owner_node=? OR (t.owner_node=? AND NOT `+callerHolderLive+`))
   AND NOT EXISTS (SELECT 1 FROM messages m
-   WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?))`, mergerTaskOwner, mergerTaskOwner, callerTaskOwner, reminderCutoff, reminderCutoff)
+   WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?))`, leads, mergerTaskOwner, mergerTaskOwner, callerTaskOwner, reminderCutoff, reminderCutoff)
 	if err != nil {
 		g.logLine("error", "where", "offline step owners", "err", err)
 		return
@@ -1203,7 +1205,7 @@ func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int6
 			continue
 		}
 		seen[target.id] = true
-		a, ok, err := g.store.Agent(target.id)
+		a, ok, err := g.store.agentStored(target.id)
 		if err != nil {
 			g.logLine("error", "where", "offline step owner", "err", err)
 			continue
@@ -1663,7 +1665,7 @@ func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBat
 		for _, t := range item.targets {
 			// A notice can expire while its task remains unclaimed: the new notice
 			// takes the session's place in the map.
-			res, err := tx.Exec(`UPDATE delivery_step_tasks SET notices=json_set(notices,'$."'||?||'"',?),
+			res, err := tx.Exec(`UPDATE delivery_step_tasks SET notices=json_patch(notices,json_object(?,?)),
 			last_notice_at=?,last_notice_due_at=MAX(last_notice_due_at,?)
 			WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=? AND claimed_by='' AND owner_node=?
 			AND EXISTS(SELECT 1 FROM delivery_changes c WHERE c.id=delivery_step_tasks.change_id AND c.revision=delivery_step_tasks.revision
@@ -2256,11 +2258,11 @@ func nameStepReviewer(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, machin
 	if err != nil {
 		return err
 	}
-	holder, err := changeCallerSQL(tx, c.ID, q.Step)
+	holder, err := resolveCallerHolder(tx, c.Caller, q.Step)
 	if err != nil {
 		return err
 	}
-	byParent := holder != submittingCallerSQL
+	byParent := holder.byParent
 	acts, err := sessionActsForCaller(tx, c, q.StepRef, q.SessionID)
 	if err != nil {
 		return err

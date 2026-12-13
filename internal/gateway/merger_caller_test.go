@@ -85,6 +85,159 @@ func TestMergerCannotAcceptItsOwnWorkersChange(t *testing.T) {
 	}
 }
 
+func TestMergerCallerWithQuotedSessionID(t *testing.T) {
+	r := newMergerCallerRig(t)
+	id := `merger'"\; DROP TABLE sessions;--`
+	if _, err := r.s.db.Exec(`UPDATE sessions SET id=? WHERE id=?`, id, r.merger); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.db.Exec(`UPDATE repos SET merger_session=? WHERE id='demo'`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.db.Exec(`UPDATE delivery_changes SET caller=? WHERE id=?`, id, r.change); err != nil {
+		t.Fatal(err)
+	}
+	r.g.dispatchStepTasks(context.Background())
+	if _, err := r.s.unownedCallerTasks(r.s.now().Unix()); err != nil {
+		t.Fatalf("unowned tasks: %v", err)
+	}
+	if _, err := r.s.dueNudgeSessions(time.Hour); err != nil {
+		t.Fatalf("due nudges: %v", err)
+	}
+	r.g.checkStuckStepTasks(context.Background(), time.Hour)
+	if _, err := r.accept(r.lead, r.change, commitA); err != nil {
+		t.Fatalf("lead accept: %v", err)
+	}
+}
+
+func TestOfflineMergerLeadUsesItsOtherLiveSession(t *testing.T) {
+	r := newMergerCallerRig(t)
+	second := r.sessionOfAgent("claude", "lead-second", "demo-lead")
+	if err := r.s.SetSessionOffline(r.a, r.lead); err != nil {
+		t.Fatal(err)
+	}
+	r.g.dispatchStepTasks(context.Background())
+	if body := r.stepBodies(second); !strings.Contains(body, r.change) {
+		t.Fatalf("second lead session got no task: %q", body)
+	}
+	c := r.get(r.change).Change
+	acts, err := sessionActsForCaller(r.s.db, c, stepAccept, second)
+	if err != nil || !acts {
+		t.Fatalf("second lead session acts = %v, %v", acts, err)
+	}
+	tasks, err := r.s.unownedCallerTasks(r.s.now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range tasks {
+		if task.changeID == r.change && task.ref == stepAccept {
+			t.Fatal("accept marked unowned despite live lead session")
+		}
+	}
+}
+
+func TestMergerLeadWithQuotedSessionIDGetsTask(t *testing.T) {
+	r := newMergerCallerRig(t)
+	id := `lead'"\; DROP TABLE sessions;--`
+	if _, err := r.s.db.Exec(`UPDATE sessions SET id=? WHERE id=?`, id, r.lead); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=? WHERE id='demo-lead'`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.db.Exec(`UPDATE delivery_step_tasks SET notices='{}' WHERE change_id=?`, r.change); err != nil {
+		t.Fatal(err)
+	}
+	r.g.dispatchStepTasks(context.Background())
+	body := r.stepBodies(id)
+	if !strings.Contains(body, r.change) {
+		t.Fatalf("quoted lead got no task: %q", body)
+	}
+	t.Logf("frame: lead receives the task\n%s", body)
+}
+
+func TestMergerCallerOtherStepsStayWithMerger(t *testing.T) {
+	r := newMergerCallerRig(t)
+	for _, step := range []string{protocol.StepVerify, protocol.StepRelease} {
+		h, err := resolveCallerHolder(r.s.db, r.merger, step)
+		if err != nil || h.session != r.merger || h.byParent {
+			t.Fatalf("%s holder = %+v, %v", step, h, err)
+		}
+	}
+}
+
+func TestMergerCallerResolutionInTransaction(t *testing.T) {
+	r := newMergerCallerRig(t)
+	c := r.get(r.change).Change
+	tx, err := r.s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	h, err := resolveCallerHolder(tx, r.merger, protocol.StepAccept)
+	if err != nil || !h.byParent || h.session != r.lead {
+		t.Fatalf("holder = %+v, %v", h, err)
+	}
+	acts, err := sessionActsForCaller(tx, c, stepAccept, r.lead)
+	if err != nil || !acts {
+		t.Fatalf("lead acts = %v, %v", acts, err)
+	}
+}
+
+func TestUnledMergerFallbackAcrossCallerPaths(t *testing.T) {
+	r := newMergerCallerRig(t)
+	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=NULL WHERE id='demo-lead'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := stateSet(r.s.db, chiefSessionKey, r.chief, 0); err != nil {
+		t.Fatal(err)
+	}
+	c := r.get(r.change).Change
+	h, err := resolveCallerHolder(r.s.db, r.merger, protocol.StepAccept)
+	if err != nil || !h.byParent || h.session != "" {
+		t.Fatalf("holder = %+v, %v", h, err)
+	}
+	acts, err := sessionActsForCaller(r.s.db, c, stepAccept, r.merger)
+	if err != nil || acts {
+		t.Fatalf("merger acts = %v, %v", acts, err)
+	}
+	if err := callerStepRefusal(r.s.db, c, stepAccept); err == nil || !strings.Contains(err.Error(), "merger's lead") {
+		t.Fatalf("refusal = %v", err)
+	}
+	for _, step := range r.get(r.change).Steps {
+		if step.StepRef == stepAccept && !strings.Contains(step.Note, "no project lead") {
+			t.Fatalf("accept note = %q", step.Note)
+		}
+	}
+	r.clk.advance(13 * time.Hour)
+	due, err := r.s.dueNudgeSessions(12 * time.Hour)
+	if err != nil || !due[r.chief] || due[r.merger] {
+		t.Fatalf("due sessions = %v, %v", due, err)
+	}
+	tasks, err := r.s.unownedCallerTasks(r.s.now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, task := range tasks {
+		if task.changeID == r.change && task.ref == stepAccept {
+			found = true
+			if task.caller != "" || task.ownerKey != "" {
+				t.Fatalf("unowned task = %+v", task)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("unled accept not found")
+	}
+	r.g.escalateCallerSteps(context.Background(), 12*time.Hour)
+	r.g.checkStuckStepTasks(context.Background(), 12*time.Hour)
+	var recipient string
+	if err := r.s.db.QueryRow(`SELECT recipient FROM messages WHERE idem_key LIKE 'delivery:stuck:' || ? || ':%:accept:%'`, r.change).Scan(&recipient); err != nil || recipient != r.chief {
+		t.Fatalf("stuck notice = %q, %v", recipient, err)
+	}
+}
+
 func TestLeadGetsTheMergersAcceptTaskAndReviewsTheChange(t *testing.T) {
 	r := newMergerCallerRig(t)
 	r.g.dispatchStepTasks(context.Background())
