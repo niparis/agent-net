@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,5 +54,31 @@ func TestStopWhileMCPReportIsBlocked(t *testing.T) {
 		close(release)
 		<-done
 		t.Fatal("daemon stop blocked on MCP report")
+	}
+}
+
+func TestSlowStopLogsSlowestPart(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{})
+	if err := n.d.ctoDispatchMu.lock(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { n.d.Stop(); close(done) }()
+	eventually(t, "stop has begun", n.d.stopping)
+	<-time.After(1100 * time.Millisecond)
+	n.d.ctoDispatchMu.unlock()
+	<-done
+	if got := n.logs.String(); !strings.Contains(got, "daemon.stop took=") || !strings.Contains(got, "slowest=cto") {
+		t.Fatalf("missing slow stop detail: %s", got)
+	}
+}
+
+func TestFastStopDoesNotLogSlowStop(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{})
+	n.d.Stop()
+	if got := n.logs.String(); strings.Contains(got, "daemon.stop took=") {
+		t.Fatalf("unexpected slow stop log: %s", got)
 	}
 }
