@@ -87,7 +87,7 @@ func TestEnterRemoteCodexThreadMovesAnOlderHerdrServer(t *testing.T) {
 	if want := []string{e.localBin, "--remote", remoteTarget(e.remote.cfg.Hostname), "--session", "agent-net"}; !reflect.DeepEqual(p.Argv, want) || !strings.Contains(p.Note, "pane w1:p1") {
 		t.Fatalf("plan %+v, want argv %v", p, want)
 	}
-	requireHerdrOpened(t, e.remoteLog, "3d assets", "resume --remote unix:// "+remoteCodexThread)
+	requireHerdrOpened(t, e.remoteLog, "3d assets", "resume --remote unix:// --dangerously-bypass-approvals-and-sandbox "+remoteCodexThread)
 	if !slices.Contains(e.server.requests(), "server.live_handoff") {
 		t.Fatalf("herdr requests %v", e.server.requests())
 	}
