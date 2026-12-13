@@ -91,15 +91,15 @@ func TestMergeQuotaReadings(t *testing.T) {
 	m.usage.raw.Local.Quotas = &protocol.Quotas{GeneratedAt: 20, Providers: []protocol.QuotaProvider{{Provider: "codex", Plan: "pro"}, {Provider: "claude", Plan: "max"}}}
 	m.usage.raw.Gateway.Nodes = []protocol.UsageNode{{NodeID: "other", Hostname: "other", Usage: protocol.UsageReport{Quotas: &protocol.Quotas{GeneratedAt: 10, Providers: []protocol.QuotaProvider{{Provider: "codex", Plan: "pro"}, {Provider: "claude", Plan: "team"}}}}}}
 	rows := m.quotaRows()
-	if len(rows) != 3 {
+	if len(rows) != 2 {
 		t.Fatalf("rows: %+v", rows)
 	}
 	for _, r := range rows {
-		if r.provider.Provider == "codex" && (r.at != 20 || r.machine != "") {
+		if r.provider.Provider == "codex" && (r.at != 20 || r.machine != "Mac" || len(r.machineNotes) != 2) {
 			t.Fatalf("merge: %+v", r)
 		}
-		if r.provider.Provider == "claude" && r.machine == "" {
-			t.Fatalf("different plans need machine: %+v", r)
+		if r.provider.Provider == "claude" && (r.provider.Plan != "max" || len(r.machineNotes) == 0) {
+			t.Fatalf("provider row must keep the selected plan and per-machine readings: %+v", r)
 		}
 	}
 }
@@ -165,6 +165,9 @@ func TestQuotaViewGoldens(t *testing.T) {
 			t.Fatal(view)
 		}
 		golden(t, fmt.Sprintf("quotas_%dx%d", size[0], size[1]), view)
+		writeProofFrame(t, "quota-rows", size[0], size[1], "after-open",
+			"open Quotas at this terminal size with the quota fixture",
+			"one row per provider with the same quota figures", ansi.Strip(view))
 		m.snap.Nodes[0].Harnesses = append(m.snap.Nodes[0].Harnesses, protocol.HarnessInfo{Name: "opencode", Models: []string{"openrouter/anthropic/claude-opus-5.5:high"}})
 		m.snap.WorkerProfiles = append(m.snap.WorkerProfiles, protocol.WorkerProfile{Name: "router", Harness: "opencode", Model: "openrouter/anthropic/claude-opus-5.5", Effort: "high"})
 		m.snap.Nodes[0].Harnesses[len(m.snap.Nodes[0].Harnesses)-1].Models = []string{"openrouter/anthropic/claude-opus-5.5"}
@@ -840,10 +843,9 @@ func TestQuotaSourcesAgreeAcrossPlans(t *testing.T) {
 	providers := []protocol.QuotaProvider{{Provider: "codex", Plan: "a", Windows: []protocol.QuotaWindow{{ID: "week"}}}, {Provider: "codex", Plan: "b", Windows: []protocol.QuotaWindow{{ID: "week"}}}}
 	m.usage.raw.Local.Quotas = &protocol.Quotas{Providers: providers}
 	m.usage.raw.Gateway.Nodes = []protocol.UsageNode{{NodeID: "other", Hostname: "other", Usage: protocol.UsageReport{Quotas: &protocol.Quotas{Providers: providers}}}}
-	for _, r := range m.quotaRows() {
-		if r.machine != "" {
-			t.Fatalf("agreed readings include machine: %+v", r)
-		}
+	rows := m.quotaRows()
+	if len(rows) != 1 || len(rows[0].machineNotes) != 2 {
+		t.Fatalf("one provider row must retain both machine readings: %+v", rows)
 	}
 }
 
