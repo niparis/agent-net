@@ -179,17 +179,14 @@ func blockedKey(text string, w *protocol.Waiting) string {
 }
 
 // blockedMemberNotice runs after an announce was stored. When the session is a
-// member and the announce reads as blocked or waiting, it tells its lead once.
-// A wait that names the session's own lead is told to that lead (decision
-// 0126). The
-// message is a message from agent-net with who, the
-// announce text and since when. It returns that message, stored and not yet
-// dispatched, or nil when nothing was sent.
+// member and the announce reads as blocked or waiting, it tells its lead once:
+// a message from agent-net with who, the announce text and since when. That
+// covers a wait that names the lead (decision 0126). It returns the message,
+// stored and not yet dispatched, or nil when nothing was sent.
 //
 // One message goes out for each distinct text. A repeat of the same text sends
 // nothing. An announce that does not read as blocked forgets the text, so a
-// later block is new. When the lead has no session, one log line is
-// written instead (the same lead lookup as RedirectOwnerAsk).
+// later block is new.
 func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Message, error) {
 	s.checkMu.Lock()
 	defer s.checkMu.Unlock()
