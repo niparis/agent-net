@@ -113,10 +113,10 @@ func (b *memBook) ReplyAddresses() ([]daemon.ReplyAddress, error) {
 	var out []daemon.ReplyAddress
 	for _, x := range b.rows {
 		a := daemon.ReplyAddress{Sender: x.Sender, ConversationID: x.ConversationID}
-		if x.ReplySock != "" && filepath.Base(x.ReplySock) == x.Sender+".sock" {
+		if x.Type != protocol.TypeRequest || (x.ReplySock != "" && filepath.Base(x.ReplySock) == x.Sender+".sock") {
 			a.ConversationID = ""
 		}
-		if x.ExpiresAt.After(time.Now()) && !seen[a] {
+		if ((x.Type == protocol.TypeRequest && b.closed[x.MessageID] == "") || (x.Type != protocol.TypeRequest && x.Sender != "agent-net")) && x.ExpiresAt.After(time.Now()) && !seen[a] {
 			seen[a] = true
 			out = append(out, a)
 		}
@@ -320,7 +320,7 @@ func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func TestClaudeReopenOneListener(t *testing.T) {
 	r := newBookRig(t)
-	r.book.SaveDelivery(daemon.ClaudeDelivery{MessageID: "m", Sender: "s_bob", ConversationID: "c_one"})
+	r.book.SaveDelivery(daemon.ClaudeDelivery{MessageID: "m", Sender: "s_bob", ConversationID: "c_one", Type: protocol.TypeRequest})
 	r.a.reopenReplies()
 	r.a.mu.Lock()
 	n := len(r.a.replies)
@@ -403,16 +403,30 @@ func TestClaudeGeneratedReplyListeners(t *testing.T) {
 	a.ctx = context.Background()
 	t.Cleanup(a.closeReplies)
 	for i := 0; i < 300; i++ {
+		typ := protocol.TypeNotification
+		if i < 5 || i == 299 {
+			typ = protocol.TypeRequest
+		} else if i < 100 {
+			typ = protocol.TypeReply
+		} else if i < 160 {
+			typ = "batch"
+		}
 		expiry := time.Now().Add(-time.Hour)
-		if i < 20 {
+		if i < 280 {
 			expiry = time.Now().Add(time.Hour)
 		}
-		if err := book.SaveDelivery(daemon.ClaudeDelivery{MessageID: fmt.Sprintf("m_%d", i), Sender: fmt.Sprintf("s_%d", i), ConversationID: "c", ExpiresAt: expiry}); err != nil {
+		sender := "agent-net"
+		if typ == protocol.TypeRequest {
+			sender = fmt.Sprintf("s_%d", i)
+		} else if i < 100 {
+			sender = fmt.Sprintf("s_peer%d", i%7)
+		}
+		if err := book.SaveDelivery(daemon.ClaudeDelivery{MessageID: fmt.Sprintf("m_%d", i), Sender: sender, ConversationID: "c", Type: typ, ExpiresAt: expiry}); err != nil {
 			t.Fatal(err)
 		}
 		// Reproduce the old restart path: retained rows opened both sockets.
 		for _, conv := range []string{"", "c"} {
-			if _, err := a.listenReply(replyKey{fmt.Sprintf("s_%d", i), conv}); err != nil {
+			if _, err := a.listenReply(replyKey{sender, conv}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -420,13 +434,113 @@ func TestClaudeGeneratedReplyListeners(t *testing.T) {
 	a.mu.Lock()
 	before := len(a.replies)
 	a.mu.Unlock()
+	a.sweepReplies()
+	a.mu.Lock()
+	swept := len(a.replies)
+	a.mu.Unlock()
+	if swept != 12 {
+		t.Fatalf("swept listeners=%d want 12", swept)
+	}
 	a.closeReplies()
 	a.reopenReplies()
 	a.mu.Lock()
 	n := len(a.replies)
 	a.mu.Unlock()
-	t.Logf("generated daemon.db: 300 rows, 280 expired: listeners before=%d after=%d", before, n)
-	if n != 20 {
-		t.Fatalf("listeners=%d want 20", n)
+	t.Logf("generated daemon.db: 300 rows, 280 unexpired, 5 open requests + 7 distinct peer senders: listeners before=%d after=%d", before, n)
+	if n != 12 {
+		t.Fatalf("listeners=%d want 12", n)
+	}
+	if err := book.CloseRequests([]string{"m_0"}, daemon.ReplyMatchExact, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	a.sweepReplies()
+	if exists(a.replyPath(replyKey{"s_0", "c"})) {
+		t.Fatal("answered request socket remains")
+	}
+	if exists(a.replyPath(replyKey{"s_299", "c"})) {
+		t.Fatal("expired request socket remains")
+	}
+}
+
+func TestClaudePeerNonRequestsShareReplySocket(t *testing.T) {
+	r := newBookRig(t)
+	var addr string
+	for i, typ := range []string{protocol.TypeNotification, protocol.TypeReply, "batch"} {
+		m := request(fmt.Sprintf("m_%d", i), "s_bob", fmt.Sprintf("c_%d", i))
+		m.Type = typ
+		got := r.deliver(m)
+		t.Logf("step deliver %s: from=uds:<reply-dir>/%s", typ, filepath.Base(got))
+		if filepath.Base(got) != "s_bob.sock" {
+			t.Fatalf("address=%s want shared sender socket", got)
+		}
+		if addr != "" && got != addr {
+			t.Fatal("sender has multiple addresses")
+		}
+		addr = got
+	}
+	r.a.sweepReplies()
+	if p := r.answer(addr, "follow up"); p.Recipient != "s_bob" {
+		t.Fatalf("reply=%+v", p)
+	} else {
+		t.Logf("step answer: recipient=%s type=%s", p.Recipient, p.Type)
+	}
+	r.a.closeReplies()
+	r.a.reopenReplies()
+	if p := r.answer(addr, "after restart"); p.Recipient != "s_bob" {
+		t.Fatalf("reply=%+v", p)
+	} else {
+		t.Logf("step answer: recipient=%s type=%s", p.Recipient, p.Type)
+	}
+	r.book.mu.Lock()
+	r.book.rows = nil
+	r.book.mu.Unlock()
+	r.a.sweepReplies()
+	if exists(addr) {
+		t.Fatal("pruned sender socket remains")
+	}
+}
+
+func TestClaudeSystemFramesHaveNoReplyAddress(t *testing.T) {
+	r := newBookRig(t)
+	for i, typ := range []string{protocol.TypeNotification, protocol.TypeReply, "batch"} {
+		m := request(fmt.Sprintf("system_%d", i), "agent-net", "c_system")
+		m.Type, m.FromHarness = typ, "agent-net"
+		res := r.a.Deliver(context.Background(), protocol.SessionInfo{NativeID: "sess-1", SessionID: "s_claude"}, m)
+		if !res.Delivered {
+			t.Fatalf("deliver: %+v", res)
+		}
+		var f frame
+		if err := json.Unmarshal([]byte(<-r.lines), &f); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("step deliver %s: from=%q content=%s", typ, f.From, f.Message.Content)
+		if f.From != "" {
+			t.Fatalf("system frame from=%q", f.From)
+		}
+	}
+	r.a.reopenReplies()
+	r.a.sweepReplies()
+	r.a.mu.Lock()
+	n := len(r.a.replies)
+	r.a.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("system listeners=%d", n)
+	}
+	m := request("system_request", "agent-net", "c_request")
+	m.Batch = []protocol.Message{m}
+	m.Type = "batch"
+	if addr := r.deliver(m); !exists(addr) {
+		t.Fatal("system request has no listener")
+	}
+}
+
+func TestClaudeAnsweredRequestSocketCloses(t *testing.T) {
+	r := newBookRig(t)
+	addr := r.deliver(request("m_answer", "s_bob", "c_answer"))
+	r.answer(addr, "done")
+	eventually(t, "request marked answered", func() bool { return r.book.closedAs("m_answer") != "" })
+	r.a.sweepReplies()
+	if _, err := os.Stat(addr); !os.IsNotExist(err) {
+		t.Fatalf("answered socket still exists: %v", err)
 	}
 }
