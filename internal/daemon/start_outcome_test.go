@@ -59,8 +59,11 @@ func TestNotStartedReportThatDidNotReachTheGatewayIsSentAfterRestart(t *testing.
 	refuse := gatewayHook("worker.queued_start", func(ctx context.Context, n int32) (json.RawMessage, bool, error) {
 		return nil, true, RemoteError("refused")
 	}, &sendCalls)
+	// The gateway takes no report until the daemon has restarted: the usage
+	// report tries a kept one again while the old daemon still runs.
+	var restarted atomic.Bool
 	down := gatewayHook("worker.not_started", func(ctx context.Context, n int32) (json.RawMessage, bool, error) {
-		if n <= notStartedTries {
+		if !restarted.Load() {
 			return nil, true, errGatewayTimeout
 		}
 		return nil, false, nil
@@ -87,7 +90,7 @@ func TestNotStartedReportThatDidNotReachTheGatewayIsSentAfterRestart(t *testing.
 		t.Fatalf("the notice arrived while the gateway took no report: %d", n)
 	}
 
-	w.node.restart()
+	w.node.restartWith(func() { restarted.Store(true) }, true)
 	w.cli = cliClient(t, w.node)
 
 	eventually(t, "the kept report was sent after the restart", func() bool { return len(notStartedNotices(t, w, owner)) == 1 })

@@ -304,8 +304,14 @@ func fakeInteractiveAgy(t *testing.T, cwd string, env []string) *exec.Cmd {
 
 func fakeAgyExecutable(t *testing.T) string {
 	t.Helper()
+	// bash, not sh: the /bin/sh of macOS execs a second shell, and in that
+	// moment the process does not read as agy.
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(t.TempDir(), "agy")
-	if err := os.Symlink("/bin/sh", path); err != nil {
+	if err := os.Symlink(bash, path); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -315,7 +321,9 @@ func fakeAgyExecutable(t *testing.T) string {
 // types a first line into it to stand for the owner's first prompt.
 func startFakeAgy(t *testing.T, cwd string, env []string) (*exec.Cmd, io.WriteCloser) {
 	t.Helper()
-	cmd := exec.Command("bash", "-c", "exec -a agy \"$1\" -c 'cat'", "bash", fakeAgyExecutable(t))
+	// cat is not the last command: a shell that is bash, as on macOS, would
+	// exec it, and the process would stop being agy.
+	cmd := exec.Command("bash", "-c", "exec -a agy \"$1\" -c 'cat; :'", "bash", fakeAgyExecutable(t))
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), env...)
 	in, err := cmd.StdinPipe()

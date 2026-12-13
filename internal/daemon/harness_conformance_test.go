@@ -3,12 +3,14 @@ package daemon
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -53,6 +55,7 @@ type confFixture struct {
 	repo     string
 	herdrLog string
 	bins     map[string]string
+	agyProcs *confAgyProcs
 }
 
 // confSession is one started or seeded session.
@@ -107,6 +110,7 @@ func newConfFixture(t *testing.T, harness string) *confFixture {
 	case "agy":
 		_, f.herdrLog = fakeOpenHerdr(t)
 		f.bins = fakeBin(t, "agy")
+		f.agyProcs = confFakeAgyProcs(t)
 		f.n = startWorkerNode(t, f.g, shortSet, func(c *Config) {
 			c.HarnessPaths = f.bins
 			c.AgySummaries = fakeAgySummaries(t)
@@ -194,7 +198,7 @@ func confWaitOffline(t *testing.T, f *confFixture, sessionID string) {
 func confStartAgy(t *testing.T, f *confFixture, native string) confSession {
 	t.Helper()
 	cmd := confFakeAgy(t, f.repo)
-	confSetAgyProcesses(t, map[int]string{cmd.Process.Pid: native})
+	f.agyProcs.set(map[int]string{cmd.Process.Pid: native})
 	setAgyFolderRead(t, func(int) string {
 		if _, err := os.Stat(f.repo); err != nil {
 			return f.repo + ".away"
@@ -214,7 +218,8 @@ func confStartAgy(t *testing.T, f *confFixture, native string) confSession {
 
 func confFakeAgy(t *testing.T, cwd string) *exec.Cmd {
 	t.Helper()
-	cmd := exec.Command("bash", "-c", `exec -a agy "$1" -c 'cat'`, "bash", fakeAgyExecutable(t))
+	// See startFakeAgy for the ':'.
+	cmd := exec.Command("bash", "-c", `exec -a agy "$1" -c 'cat; :'`, "bash", fakeAgyExecutable(t))
 	cmd.Dir = cwd
 	cmd.Env = os.Environ()
 	in, err := cmd.StdinPipe()
@@ -232,36 +237,70 @@ func confFakeAgy(t *testing.T, cwd string) *exec.Cmd {
 	return cmd
 }
 
-func confSetAgyProcesses(t *testing.T, conversations map[int]string) {
+// confAgyProcs is the process table one fixture's daemon reads. Until a test
+// sets it, the reads are the real ones.
+type confAgyProcs struct {
+	mu            sync.Mutex
+	conversations map[int]string // conversation ID by agy pid
+}
+
+func (p *confAgyProcs) set(conversations map[int]string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.conversations = conversations
+}
+
+func (p *confAgyProcs) table() map[int]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.conversations
+}
+
+// confFakeAgyProcs replaces the process reads with the table's. Call it before
+// the daemon starts: the adapter's goroutine reads these package variables
+// without a lock, and cleanups run last first, so they are written only while
+// no daemon runs.
+func confFakeAgyProcs(t *testing.T) *confAgyProcs {
 	t.Helper()
+	p := &confAgyProcs{}
 	oldProcesses := *agyProcesses.Load()
 	oldName, oldAgyArgs, oldArgs := agyProcessName, agyProcessArgs, processArgs
 	list := func() []int {
-		pids := make([]int, 0, len(conversations))
-		for pid := range conversations {
-			pids = append(pids, pid)
+		conversations := p.table()
+		if conversations == nil {
+			return oldProcesses()
 		}
-		return pids
-	}
-	args := func(pid int) []string {
-		conversation := conversations[pid]
-		if conversation == "" {
-			return nil
-		}
-		return []string{"agy", "--conversation", conversation}
+		return slices.Collect(maps.Keys(conversations))
 	}
 	agyProcesses.Store(&list)
 	agyProcessName = func(pid int) string {
-		if conversations[pid] != "" {
+		conversations := p.table()
+		switch {
+		case conversations == nil:
+			return oldName(pid)
+		case conversations[pid] != "":
 			return "agy"
 		}
 		return ""
 	}
-	agyProcessArgs, processArgs = args, args
+	fake := func(real func(int) []string) func(int) []string {
+		return func(pid int) []string {
+			conversations := p.table()
+			switch {
+			case conversations == nil:
+				return real(pid)
+			case conversations[pid] != "":
+				return []string{"agy", "--conversation", conversations[pid]}
+			}
+			return nil
+		}
+	}
+	agyProcessArgs, processArgs = fake(oldAgyArgs), fake(oldArgs)
 	t.Cleanup(func() {
 		agyProcesses.Store(&oldProcesses)
 		agyProcessName, agyProcessArgs, processArgs = oldName, oldAgyArgs, oldArgs
 	})
+	return p
 }
 
 // confEndProcess ends the harness process without agent-net stopping it.
@@ -467,8 +506,20 @@ func TestHarnessConformanceWake(t *testing.T) {
 		})
 	})
 	t.Run("opencode", func(t *testing.T) {
-		n, sender, id, _, _ := openCodeWakeRig(t, protocol.AutonomyWake)
+		n, sender, id, _, plugin := openCodeWakeRig(t, protocol.AutonomyWake)
 		sendResult(t, sender.mustCall("send", map[string]any{"to": id, "body": confWakeMessage}))
+		// The gateway shows the session online before the plugin has its hello
+		// reply. plugin() returns only after that reply, so the test does not
+		// end while the fake service still waits for it.
+		eventually(t, "the OpenCode plugin registers", func() bool { return plugin() != nil })
+		select {
+		case push := <-plugin().Pushes:
+			if push.Body != confWakeMessage {
+				t.Fatalf("the woken OpenCode session got %q, want %q", push.Body, confWakeMessage)
+			}
+		case <-time.After(scaled(20 * time.Second)):
+			t.Fatal("the woken OpenCode session did not take the message")
+		}
 		eventually(t, "the OpenCode session is online", func() bool {
 			a := n.agentOf(t, id)
 			return a != nil && a.Online
@@ -512,8 +563,14 @@ func TestHarnessConformanceAgyPresence(t *testing.T) {
 				t.Fatal("refresh did not skip the agy process")
 			}
 		})
-		if !confOnline(t, f, s.id) {
-			t.Fatal("the live agy session went offline after a skipped refresh")
+		// The session goes offline while it is skipped, and the daemon sends
+		// that removal in the background. Wait for it, so the next check is
+		// about the pass after it.
+		confWaitOffline(t, f, s.id)
+		a.refresh()
+		confWaitOnline(t, f, s.id)
+		if got := f.n.d.SessionID("agy", s.native); got != s.id {
+			t.Fatalf("after a skipped refresh the conversation is session %s, want %s", got, s.id)
 		}
 	})
 	t.Run("daemon restart", func(t *testing.T) {
@@ -533,7 +590,7 @@ func TestHarnessConformanceAgyPresence(t *testing.T) {
 		a := f.n.d.adapters["agy"].(*agyAdapter)
 		a.refresh()
 		second := confFakeAgy(t, f.repo)
-		confSetAgyProcesses(t, map[int]string{firstPID: s.native, second.Process.Pid: s.native})
+		f.agyProcs.set(map[int]string{firstPID: s.native, second.Process.Pid: s.native})
 		agyHookFrom(t, f.n, second.Process.Pid, f.repo, s.native, "SessionStart", "")
 		a.refresh()
 		eventually(t, "the duplicate agy process warning", func() bool {
