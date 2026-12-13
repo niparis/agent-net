@@ -347,7 +347,8 @@ func testCTOEventsKeepTimelineAcrossHarnessSwitchesAndRestart(t *testing.T) {
 			if err := json.Unmarshal(raw, &msg); err != nil {
 				t.Fatal(err)
 			}
-			timeline = append(timeline, entry{at: msg.Time.Created * int64(time.Millisecond), text: msg.Text})
+			// The order is checked on the owner's text; the start block is checked elsewhere.
+			timeline = append(timeline, entry{at: msg.Time.Created * int64(time.Millisecond), text: ownerTextOf(msg.Text)})
 		}
 		for _, action := range events.Actions {
 			timeline = append(timeline, entry{at: action.At, text: action.Text})

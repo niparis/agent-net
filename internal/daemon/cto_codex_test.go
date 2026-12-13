@@ -228,7 +228,7 @@ func TestCTOCodexSwitchEachWay(t *testing.T) {
 		})
 		ctoSendID(t, cli, "codex two")
 		rec := readCodex(t, dir, func(r fakeCodexRecord) bool { return len(r.Turns) == 2 })
-		if !strings.Contains(rec.Turns[1], "Latest handover note: "+first) || !strings.HasSuffix(rec.Turns[1], "codex two") {
+		if !strings.Contains(rec.Turns[1], ctoCharterHead) || !strings.HasSuffix(rec.Turns[1], "codex two") {
 			t.Fatalf("the turn after the compaction lacks the start block: %q", rec.Turns[1])
 		}
 
