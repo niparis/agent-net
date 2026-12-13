@@ -353,7 +353,7 @@ func checkSendPath(p string, rules FileRules) (real string, info os.FileInfo, er
 		}
 	}
 	if !allowed {
-		return "", nil, fmt.Errorf("%s is outside the session's project and /tmp; agent-net sends only files from there", p)
+		return "", nil, fmt.Errorf("%s is outside the session's project, worktree, inbox and /tmp; agent-net sends only files from there", p)
 	}
 	return real, info, nil
 }
@@ -387,7 +387,7 @@ func checkFileRoot(clean, real string, rules FileRules) error {
 		}
 	}
 	if root == "" {
-		return fmt.Errorf("%s is outside the session's project and /tmp", clean)
+		return fmt.Errorf("%s is outside the session's project, worktree, inbox and /tmp", clean)
 	}
 	if !within(real, resolved) {
 		return fmt.Errorf("%s: a symlink points outside the source folder %s", clean, root)

@@ -211,7 +211,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_file_send",
-    "description": "Send files from this session to one peer with a note. Paths must be absolute and within the session project, worktree or /tmp. Workers send files with agent_handback.",
+    "description": "Send files from this session to one peer with a note. Paths must be absolute and inside the session project, worktree, /tmp or the session's own inbox folder. Workers send files with agent_handback.",
     "inputSchema": {
       "type": "object",
       "properties": {

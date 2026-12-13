@@ -223,8 +223,14 @@ func safePathElement(s string) bool {
 	return true
 }
 
+// fileSessionInboxDir is the folder that holds every message folder of one
+// session's received files.
+func (d *Daemon) fileSessionInboxDir(session string) string {
+	return filepath.Join(d.cfg.StateDir, fileInboxFolder, session)
+}
+
 func (d *Daemon) fileInboxDir(session, message string) string {
-	return filepath.Join(d.cfg.StateDir, fileInboxFolder, session, message)
+	return filepath.Join(d.fileSessionInboxDir(session), message)
 }
 
 // fileStamp is what a pass remembers of a file that failed its hash, so a

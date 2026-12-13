@@ -345,20 +345,22 @@ func TestPrepareFilesForbiddenPaths(t *testing.T) {
 		}
 	}
 
-	// /tmp is allowed.
+	// /tmp is allowed. A worker's sandbox refuses writes there, so the case
+	// runs on a machine that has a writable /tmp, such as CI.
+	var out *OutgoingFiles
 	tmp, err := os.MkdirTemp("/tmp", "agent-net-files-test-")
 	if err != nil {
-		t.Fatal(err)
+		t.Logf("the /tmp case is not checked here: %v", err)
+	} else {
+		t.Cleanup(func() { os.RemoveAll(tmp) })
+		inTmp := writeTestFile(t, filepath.Join(tmp, "result.json"), []byte(`{"ok":true}`))
+		withTmp := e.rules()
+		withTmp.Temp = nil // the default: /tmp
+		if out, err = PrepareFiles([]string{inTmp}, withTmp, e.snapshots); err != nil {
+			t.Fatalf("a file in /tmp was refused: %v", err)
+		}
+		out.Remove()
 	}
-	t.Cleanup(func() { os.RemoveAll(tmp) })
-	inTmp := writeTestFile(t, filepath.Join(tmp, "result.json"), []byte(`{"ok":true}`))
-	withTmp := e.rules()
-	withTmp.Temp = nil // the default: /tmp
-	out, err := PrepareFiles([]string{inTmp}, withTmp, e.snapshots)
-	if err != nil {
-		t.Fatalf("a file in /tmp was refused: %v", err)
-	}
-	out.Remove()
 
 	// A worker's worktree lives under agent-net's state folder. It is the
 	// worker's project, so its own files may go, but nothing else there.

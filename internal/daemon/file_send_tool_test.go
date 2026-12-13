@@ -58,6 +58,74 @@ func TestFileSendToolRefusals(t *testing.T) {
 	}
 }
 
+// A session that receives a file must be able to pass it on. The message that
+// brought it names the file in the receiver's inbox folder, and that folder is
+// one of the sender's allowed roots.
+func TestFileSendToolForwardsFromOwnInbox(t *testing.T) {
+	n := startFilesNet(t, filesNetOpts{})
+	sent, err := n.send(writeTestFile(t, filepath.Join(n.project, "table.tsv"), []byte("a\tb\n")))
+	if err != nil || sent.Message.ID == "" {
+		t.Fatalf("first send: %+v %v", sent, err)
+	}
+	n.waitDelivered(sent.Message.ID)
+	received := filepath.Join(n.inbox(sent.Message.ID), "table.tsv")
+	eventually(t, "the file arrived in bob's inbox", func() bool {
+		_, err := os.Stat(received)
+		return err == nil
+	})
+	lc := &localConn{d: n.b.d, client: "mcp", ls: n.b.d.sessionByID(n.bob)}
+	raw, _ := json.Marshal(protocol.FileSendRequest{To: n.alice, Paths: []string{received}, Note: "passing it on"})
+	out, err := lc.dispatch(context.Background(), "file_send", raw)
+	if err != nil {
+		t.Fatalf("forward: %v", err)
+	}
+	result, ok := out.(protocol.FileSendResult)
+	if !ok || result.MessageID == "" || result.Error != "" || len(result.Files) != 1 {
+		t.Fatalf("forward result: %+v (%T)", out, out)
+	}
+	if result.Files[0].Path != filepath.ToSlash(filepath.Join("inbox", n.alice, result.MessageID, "table.tsv")) {
+		t.Fatalf("destination: %+v", result.Files)
+	}
+	destination := filepath.Join(n.a.cfg.StateDir, filepath.FromSlash(result.Files[0].Path))
+	eventually(t, "the forwarded file arrived", func() bool {
+		_, err := os.Stat(destination)
+		return err == nil
+	})
+	if got := string(mustReadFile(t, destination)); got != "a\tb\n" {
+		t.Fatalf("forwarded bytes = %q", got)
+	}
+}
+
+// The inbox root is the caller's own folder only, and a link in it cannot
+// leave it.
+func TestFileSendToolRefusesOtherInboxAndInboxLink(t *testing.T) {
+	n := startFilesNet(t, filesNetOpts{})
+	lc := &localConn{d: n.b.d, client: "mcp", ls: n.b.d.sessionByID(n.bob)}
+	other := writeTestFile(t, filepath.Join(n.b.cfg.StateDir, "inbox", "s_somebodyelse", "m_1", "report.tsv"), []byte("not mine"))
+	own := filepath.Join(n.b.cfg.StateDir, "inbox", n.bob, "m_1")
+	outside := writeTestFile(t, filepath.Join(n.project, "outside.txt"), []byte("outside"))
+	if err := os.MkdirAll(own, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(own, "escape.txt")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct{ name, path, want string }{
+		{"another session's inbox", other, "outside the session's project, worktree, inbox and /tmp"},
+		{"link out of the inbox", link, "a symlink points outside the source folder"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, _ := json.Marshal(protocol.FileSendRequest{To: n.alice, Paths: []string{tc.path}, Note: "read"})
+			_, err := lc.dispatch(context.Background(), "file_send", raw)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestFileSendToolRefusesWorker(t *testing.T) {
 	ls := &localSession{sessionID: "s_worker", info: protocol.SessionInfo{Worker: &protocol.WorkerInfo{}}}
 	d := &Daemon{sessions: map[string]*localSession{"worker": ls}}
