@@ -188,3 +188,19 @@ func deliverThroughGateway(t *testing.T, f citedFixture, m protocol.Message) pro
 	}
 	return frame.Message
 }
+
+func TestCitedNotesSkipMessagesAlreadyInBatch(t *testing.T) {
+	f := newCitedFixture(t)
+	original := f.store(t, f.alice, f.bob, "worker finished", "batch-original")
+	external := f.store(t, f.alice, f.bob, "external context", "batch-external")
+	nested := protocol.Message{ID: "m_nested", Body: busyBatchBody([]protocol.Message{original}), Batch: []protocol.Message{original}}
+	carrier := protocol.Message{ID: "m_carrier", From: f.alice, To: f.bob, Body: busyBatchBody([]protocol.Message{nested}), Batch: []protocol.Message{nested}}
+	if notes := f.notes(t, carrier); len(notes) != 0 {
+		t.Fatalf("batch repeats its own message: %v", notes)
+	}
+	carrier.Body += "\nSee " + external.ID
+	if notes := f.notes(t, carrier); len(notes) != 1 || !strings.Contains(notes[0], external.ID) {
+		t.Fatalf("external citation lost: %v", notes)
+	}
+	t.Logf("Open held messages: %s\nErrors: none", carrier.Body)
+}
