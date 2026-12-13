@@ -72,12 +72,23 @@ jobs:
       # This runner is Linux, so a file behind //go:build darwin is never
       # compiled here. Build and vet for both macOS architectures as the
       # release does, so a darwin-only break fails CI, not the release build.
+      # The three commands run at once. Each pid is waited on, so the step
+      # fails when any one of them fails.
       - name: darwin build and vet
         run: |
-          for arch in arm64 amd64; do
-            GOOS=darwin GOARCH="$arch" go build ./...
+          pids=()
+          labels=()
+          GOOS=darwin GOARCH=arm64 go build ./... & pids+=($!); labels+=("build arm64")
+          GOOS=darwin GOARCH=amd64 go build ./... & pids+=($!); labels+=("build amd64")
+          GOOS=darwin GOARCH=arm64 go vet ./... & pids+=($!); labels+=("vet arm64")
+          status=0
+          for i in "${!pids[@]}"; do
+            if ! wait "${pids[$i]}"; then
+              echo "darwin ${labels[$i]} failed" >&2
+              status=1
+            fi
           done
-          GOOS=darwin GOARCH=arm64 go vet ./...
+          exit "$status"
       # The rule checker is its own module, so it adds nothing to the agent-net
       # module graph. Its tests check the checker itself, and the checker then
       # runs on the repository: no long test sleep (B4), no em dash in production
@@ -114,26 +125,36 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The daemon tests need five shards to stay under ten minutes.
+        # The daemon tests need eight shards. Daemon shards are the slowest jobs
+        # on the merge train, so more shards shorten its critical path.
         # The gateway tests replay migrations and need six shards to stay inside
         # the 30 minute timeout on a slow runner (decision 0164).
         # setup, tui and agent-net run in a single shard each.
         include:
           - package: daemon
             shard: 0
-            shards: 5
+            shards: 8
           - package: daemon
             shard: 1
-            shards: 5
+            shards: 8
           - package: daemon
             shard: 2
-            shards: 5
+            shards: 8
           - package: daemon
             shard: 3
-            shards: 5
+            shards: 8
           - package: daemon
             shard: 4
-            shards: 5
+            shards: 8
+          - package: daemon
+            shard: 5
+            shards: 8
+          - package: daemon
+            shard: 6
+            shards: 8
+          - package: daemon
+            shard: 7
+            shards: 8
           - package: gateway
             shard: 0
             shards: 6
