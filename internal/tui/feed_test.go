@@ -221,12 +221,22 @@ func TestOlderFeedDetectsCTOSender(t *testing.T) {
 	}
 }
 
+// selectFeedMessage marks one message and the row that holds it, the way the
+// keys do.
 func selectFeedMessage(m Model, id string) Model {
 	for i, it := range m.feed.items {
-		if it.MsgID == id {
-			m.feedCur = i
-			return m
+		if it.MsgID != id {
+			continue
 		}
+		m.feedCur = i
+		for j, r := range m.messageConversations() {
+			for _, idx := range r.items {
+				if idx == i {
+					m.convSel = j
+				}
+			}
+		}
+		return m
 	}
 	return m
 }

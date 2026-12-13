@@ -274,17 +274,22 @@ func (m *Model) applySnippet(r snippetMsg) {
 	if r.err != nil {
 		it.BodyError = bodyError(r.err)
 		it.Snip = snipFailed
-		return
+	} else {
+		if r.msg.ConversationID != "" {
+			it.ConversationID = r.msg.ConversationID
+		}
+		it.FromCTO = it.FromCTO || r.msg.FromCTO
+		it.WorkerTask = r.msg.WorkerTask
+		it.OwnerInstruction = sanitizeBody(r.msg.OwnerInstruction)
+		it.Body = sanitizeBody(r.msg.Body)
+		it.Snippet = firstLine(r.msg.Body)
+		it.Snip = snipDone
 	}
-	if r.msg.ConversationID != "" {
-		it.ConversationID = r.msg.ConversationID
+	if m.convLoaded {
+		// The rows hold the newest line they saw, so a body that arrives
+		// later needs the list built again.
+		m.rebuildConversations()
 	}
-	it.FromCTO = it.FromCTO || r.msg.FromCTO
-	it.WorkerTask = r.msg.WorkerTask
-	it.OwnerInstruction = sanitizeBody(r.msg.OwnerInstruction)
-	it.Body = sanitizeBody(r.msg.Body)
-	it.Snippet = firstLine(r.msg.Body)
-	it.Snip = snipDone
 }
 
 // firstLine returns the first line of a body, cleaned for one terminal line.

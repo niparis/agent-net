@@ -34,6 +34,7 @@ type messageConversation struct {
 	lastLine    string
 	state       string
 	typ         string
+	lastTo      string
 	lastMsgID   string
 	stored      bool
 	system      bool
@@ -49,118 +50,23 @@ type messageConversation struct {
 	systemLines []string
 }
 
-// feedConversations groups the live feed into rows, in no order.
-func (m Model) feedConversations() []messageConversation {
-	groups := map[string]*messageConversation{}
-	parentIDs := map[string]string{}
-	workers := m.feedWorkers()
-	for i, it := range m.feed.items {
-		if !it.isMessage() {
-			continue
-		}
-		workerSession, workerOwner, worker := workerPair(it.From, it.To, workers)
-		id := ""
-		system := false
-		if worker {
-			id = "worker:" + workerSession
-		} else {
-			// The gateway groups a conversation that involves agent-net by
-			// its conversation id, both its notices and the replies to them,
-			// and every other conversation by its pair. The feed must use the
-			// same key or the two rows never merge.
-			system = it.From == "agent-net" || it.To == "agent-net"
-			if system {
-				id = it.ConversationID
-				if id == "" {
-					id = parentIDs[it.Parent]
-				}
-				if id == "" {
-					id = it.MsgID
-				}
-			} else {
-				// A peer thread is one row per unordered pair, even when the
-				// messages were stored under several conversation ids.
-				id = messagePairID(it.From, it.To)
-				if id == "" {
-					id = it.ConversationID
-				}
-				if id == "" {
-					id = parentIDs[it.Parent]
-				}
-				if id == "" {
-					id = it.MsgID
-				}
-			}
-		}
-		parentIDs[it.MsgID] = id
-		g := groups[id]
-		if g == nil {
-			g = &messageConversation{id: id, worker: worker, workerSession: workerSession, workerOwner: workerOwner}
-			groups[id] = g
-		}
-		if it.ConversationID != "" && !strings.HasPrefix(id, "pair:") {
-			g.convID = it.ConversationID
-		}
-		if g.from == "" {
-			g.from, g.to = it.From, it.To
-		}
-		g.items = append(g.items, i)
-		g.ownerNamed = g.ownerNamed || it.OwnerInstruction != ""
-		g.blocked = g.blocked || reportsBlocked(it.Body)
-		if g.task == "" && protocol.IsWorkerTask(protocol.Message{WorkerTask: it.WorkerTask, Type: it.Type, ParentID: it.Parent, Body: it.Body}) {
-			g.task = sanitize(protocol.WorkerTaskSummary(it.Body))
-		}
-		if !workerNoticeLifecycle(it.Body) {
-			g.count++
-			activity := it.At
-			if it.Updated.After(activity) {
-				activity = it.Updated
-			}
-			if activity.After(g.at) {
-				g.at = activity
-			}
-		}
-		g.cto = g.cto || it.FromCTO
-	}
-	out := make([]messageConversation, 0, len(groups))
-	for _, g := range groups {
-		if g.count == 0 {
-			// Only lifecycle notices: they do not make a row.
-			continue
-		}
-		g.fromHarness, g.toHarness = m.partyHarness(g.from), m.partyHarness(g.to)
-		if strings.HasPrefix(g.id, "pair:") {
-			g.convID = g.id
-		}
-		g.systemKind, g.recipient, g.system = m.groupSystemKind(*g)
-		out = append(out, *g)
-	}
-	return out
-}
-
 // feedWorkers maps a worker session to its owner. The snapshot has the live
 // workers. The gateway deletes a worker's session record a few hours after the
 // start, but the task brief its caller sent still says which session is the
 // worker, so the feed can group its later notices too.
 func (m Model) feedWorkers() map[string]string {
-	workers := m.snapshotWorkers()
+	workers := map[string]string{}
+	for _, a := range m.snap.Agents {
+		if a.Worker != nil {
+			workers[a.SessionID] = a.Worker.Owner
+		}
+	}
 	for _, it := range m.feed.items {
 		if !it.isMessage() {
 			continue
 		}
 		if protocol.IsWorkerTask(protocol.Message{WorkerTask: it.WorkerTask, Type: it.Type, ParentID: it.Parent, Body: it.Body}) && it.To != "" {
 			workers[it.To] = it.From
-		}
-	}
-	return workers
-}
-
-// snapshotWorkers maps the worker sessions the machines report to their owners.
-func (m Model) snapshotWorkers() map[string]string {
-	workers := map[string]string{}
-	for _, a := range m.snap.Agents {
-		if a.Worker != nil {
-			workers[a.SessionID] = a.Worker.Owner
 		}
 	}
 	return workers
@@ -213,7 +119,7 @@ func (m Model) messageConversationRow(c messageConversation, w int, selected boo
 		case c.worker:
 			head, preview = m.workerConversationLine(c, w, lead), m.workerLastLine(c)
 		default:
-			head, preview = m.peerConversationLine(c, w, lead)
+			head, preview = m.peerRow(c, w, lead)
 		}
 		lines = []string{head, previewLine(preview, w)}
 	}
@@ -264,35 +170,14 @@ func (m Model) workerLastLine(c messageConversation) string {
 	return text
 }
 
-// peerConversationLine is the first line of a peer thread, and the text its
-// second line carries.
-func (m Model) peerConversationLine(c messageConversation, w int, lead string) (string, string) {
+// peerRow is the first line of a peer thread, and the text its second line
+// carries. The row already holds the newest message's line and flags.
+func (m Model) peerRow(c messageConversation, w int, lead string) (string, string) {
 	from, to := c.from, c.to
 	fromName, toName := c.fromName, c.toName
 	topic := c.lastLine
 	cto, ownerNamed, blocked := c.cto, c.ownerNamed, c.blocked
 	fromHarness, toHarness := c.fromHarness, c.toHarness
-	// A body can arrive after the rows were built, so the newest one is read
-	// again here.
-	if len(c.items) > 0 {
-		first := m.feed.items[c.items[0]]
-		latest := m.feed.items[c.items[len(c.items)-1]]
-		if from == "" {
-			from = first.From
-		}
-		if to == "" {
-			to = first.To
-		}
-		if topic == "" {
-			topic = latest.Snippet
-			if topic == "" {
-				topic = m.missingMessageBody(latest)
-			}
-		}
-		cto = cto || latest.FromCTO
-		ownerNamed = ownerNamed || latest.OwnerInstruction != ""
-		blocked = blocked || reportsBlocked(latest.Body)
-	}
 	fromName = m.partyName(from, fromName)
 	fromTag := m.typeTag(from, fromHarness)
 	if cto {
