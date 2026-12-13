@@ -86,18 +86,15 @@ func notStartedNotices(t *testing.T, w *workerNode, owner string) []protocol.Mes
 	return out
 }
 
-// The task send of a started worker is one call with a long deadline, not the
-// 20 s of the link. A gateway that answers late does not end a running worker.
-func TestQueuedStartTaskSendHasALongDeadline(t *testing.T) {
+// One task-send call waits longer than the 20 s of the link: the gateway
+// relays it to the owner's machine. A gateway that answers late does not end a
+// running worker.
+func TestQueuedStartTaskSendHasALongCallWait(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	var calls atomic.Int32
 	var wait atomic.Int64
-	var deadline atomic.Int64
 	w := startWorkerNode(t, g, shortSet, gatewayHook("worker.queued_start", func(ctx context.Context, n int32) (json.RawMessage, bool, error) {
 		wait.Store(int64(callWait(ctx)))
-		if dl, ok := ctx.Deadline(); ok {
-			deadline.Store(int64(time.Until(dl)))
-		}
 		time.Sleep(1500 * time.Millisecond) // a slow gateway
 		return nil, false, nil
 	}, &calls))
@@ -108,9 +105,6 @@ func TestQueuedStartTaskSendHasALongDeadline(t *testing.T) {
 	eventually(t, "the worker has its task", func() bool { return hasTask(t, w, r.SessionID, owner) })
 	if d := time.Duration(wait.Load()); d <= 20*time.Second || d < queuedStartWait {
 		t.Errorf("the call waits %v, want at least %v", d, queuedStartWait)
-	}
-	if d := time.Duration(deadline.Load()); d < queuedStartWait-30*time.Second {
-		t.Errorf("the call deadline is %v away, want about %v", d, queuedStartWait)
 	}
 	if n := calls.Load(); n != 1 {
 		t.Errorf("worker.queued_start calls = %d, want 1", n)
@@ -124,8 +118,109 @@ func TestQueuedStartTaskSendHasALongDeadline(t *testing.T) {
 	noOpenStarts(t, g)
 }
 
-// A refusal, or a gateway that does not answer, ends the start: one call, one
-// notice, a start_failed record.
+// A gateway that stalls past the wait of one call and then recovers still gets
+// the task to the same worker. A call that got no answer is not a failure: the
+// worker keeps running, and the next call delivers its task once.
+func TestQueuedStartTaskSendRetriesAfterAGatewayStall(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	var calls atomic.Int32
+	stalled := gatewayHook("worker.queued_start", func(ctx context.Context, n int32) (json.RawMessage, bool, error) {
+		if n > 1 {
+			return nil, false, nil
+		}
+		select {
+		case <-time.After(callWait(ctx)):
+			return nil, true, errGatewayTimeout
+		case <-ctx.Done():
+			return nil, true, ctx.Err()
+		}
+	}, &calls)
+	w := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.testQueuedTaskTimeout = 300 * time.Millisecond
+		stalled(c)
+	})
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	pi, owner := helloPi(t, w.node, "owner", repo, true)
+	r := startThroughGateway(t, w, pi)
+	eventually(t, "the worker has its task after the gateway recovers", func() bool {
+		return taskCount(t, w, r.SessionID, owner) == 1
+	})
+	if n := calls.Load(); n < 2 {
+		t.Errorf("worker.queued_start calls = %d, want a retry after the stall", n)
+	}
+	if w.d.workerBySession(r.SessionID) == nil {
+		t.Error("the worker was ended by a gateway that only stalled")
+	}
+	if ns := notStartedNotices(t, w, owner); len(ns) != 0 {
+		t.Errorf("a not-started notice for a worker that got its task:\n%s", ns[0].Body)
+	}
+	noOpenStarts(t, g)
+}
+
+// Another call for the same start may still be in flight, so the gateway
+// answers "start is not open". That is not a refusal: the send tries again,
+// and the task reaches the worker once. (The gateway proves that a repeated
+// call for a start whose task landed relays no second task.)
+func TestQueuedStartTaskSendRetriesWhileTheStartIsInFlight(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	var calls atomic.Int32
+	inFlight := gatewayHook("worker.queued_start", func(ctx context.Context, n int32) (json.RawMessage, bool, error) {
+		if n <= 2 {
+			return nil, true, retryableRemote{RemoteError("start q_1 is not open")}
+		}
+		return nil, false, nil
+	}, &calls)
+	w := startWorkerNode(t, g, shortSet, inFlight)
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	pi, owner := helloPi(t, w.node, "owner", repo, true)
+	r := startThroughGateway(t, w, pi)
+	eventually(t, "the worker has its task once the first call is done", func() bool {
+		return calls.Load() == 3 && taskCount(t, w, r.SessionID, owner) == 1
+	})
+	if n := calls.Load(); n != 3 {
+		t.Errorf("worker.queued_start calls = %d, want 3 (two while the first was in flight, one that landed)", n)
+	}
+	if w.d.workerBySession(r.SessionID) == nil {
+		t.Error("the worker was ended by a start that was only in flight")
+	}
+	if ns := notStartedNotices(t, w, owner); len(ns) != 0 {
+		t.Errorf("a not-started notice for a worker that got its task:\n%s", ns[0].Body)
+	}
+	noOpenStarts(t, g)
+}
+
+// A relay repeated for the same start stores the task once: its idempotency
+// key comes from the start reference, so the gateway drops the repeat.
+func TestQueuedTaskRelayedTwiceIsStoredOnce(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	w := startWorkerNode(t, g, shortSet, nil)
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	pi, owner := helloPi(t, w.node, "owner", repo, true)
+	r := startThroughGateway(t, w, pi)
+	eventually(t, "the worker has its task", func() bool { return taskCount(t, w, r.SessionID, owner) == 1 })
+	wk := w.d.workerBySession(r.SessionID)
+	if wk == nil {
+		t.Fatal("the worker is not running")
+	}
+	w.d.wmu.Lock()
+	ref := wk.startRef
+	w.d.wmu.Unlock()
+	p := protocol.WorkerQueuedStart{Ref: ref, Owner: owner, SessionID: r.SessionID, Harness: "opencode", Project: "shop", Task: "do work"}
+	for i := 0; i < 2; i++ {
+		if err := w.d.sendQueuedTask(t.Context(), p); err != nil {
+			t.Fatalf("relay %d: %v", i+1, err)
+		}
+	}
+	if n := taskCount(t, w, r.SessionID, owner); n != 1 {
+		t.Errorf("the worker got %d tasks, want 1", n)
+	}
+}
+
+// A real refusal ends the start: one call, one notice, a start_failed record.
+// A timeout is not a refusal and is retried instead (see the stall test).
 func TestQueuedStartTaskSendFailureEndsTheStart(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -133,7 +228,7 @@ func TestQueuedStartTaskSendFailureEndsTheStart(t *testing.T) {
 		want string
 	}{
 		{"refusal", RemoteError("session is not a worker of this node with that owner"), "not a worker of this node"},
-		{"unreachable", errGatewayTimeout, "did not answer"},
+		{"start not open", RemoteError("start q_1 is not open"), "is not open"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := startGateway(t, t.TempDir(), "")
@@ -348,53 +443,76 @@ func TestQueuedStartTaskSendWaitsForTheLinkToReturn(t *testing.T) {
 	noOpenStarts(t, g)
 }
 
-// A link that stays down for the whole deadline of the start ends it with a
-// clear reason, and the worker that never got its task is stopped.
-func TestQueuedStartTaskSendEndsWhenTheLinkStaysDown(t *testing.T) {
+// A link that stays down does not end a worker that is running: the task send
+// keeps trying, the way it waits for a link that comes back.
+func TestQueuedStartTaskSendKeepsTheWorkerWhileTheLinkIsDown(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	var calls atomic.Int32
 	down := gatewayHook("worker.queued_start", func(ctx context.Context, n int32) (json.RawMessage, bool, error) {
 		return nil, true, errNotConnected
 	}, &calls)
 	w := startWorkerNode(t, g, shortSet, func(c *Config) {
-		c.testQueuedTaskTimeout = 600 * time.Millisecond
+		c.testQueuedTaskTimeout = 200 * time.Millisecond
 		down(c)
 	})
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
 	pi, owner := helloPi(t, w.node, "owner", repo, true)
 	r := startThroughGateway(t, w, pi)
-	var pid int
-	eventually(t, "the worker process is running", func() bool {
-		wk := w.d.workerBySession(r.SessionID)
-		if wk == nil {
-			return false
-		}
-		w.d.wmu.Lock()
-		defer w.d.wmu.Unlock()
-		pid = wk.pid
-		return pid > 0
+	eventually(t, "the task send tries again while the link is down", func() bool { return calls.Load() >= 3 })
+	if w.d.workerBySession(r.SessionID) == nil {
+		t.Error("the worker was ended for a link that is down")
+	}
+	if ns := notStartedNotices(t, w, owner); len(ns) != 0 {
+		t.Errorf("a not-started notice while the task send still waits for the link:\n%s", ns[0].Body)
+	}
+}
+
+// A worker whose task never comes is ended by the idle limit the machine
+// already has, and its caller hears that it did not start.
+func TestQueuedStartTaskSendEndsByTheIdleLimitWhenTheTaskNeverComes(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	var calls atomic.Int32
+	down := gatewayHook("worker.queued_start", func(ctx context.Context, n int32) (json.RawMessage, bool, error) {
+		return nil, true, errNotConnected
+	}, &calls)
+	set := shortSet
+	set.Idle = 400 * time.Millisecond
+	set.StartTimeout = 200 * time.Millisecond
+	w := startWorkerNode(t, g, set, func(c *Config) {
+		c.testQueuedTaskTimeout = 200 * time.Millisecond
+		down(c)
 	})
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	pi, owner := helloPi(t, w.node, "owner", repo, true)
+	r := startThroughGateway(t, w, pi)
+	eventually(t, "the task send waits for the link", func() bool { return calls.Load() >= 1 })
+	if w.d.workerBySession(r.SessionID) == nil {
+		t.Fatal("the worker is not running")
+	}
+	// The task never comes, and the machine's own idle clock runs out.
+	w.d.wmu.Lock()
+	for _, wk := range w.d.workers {
+		if wk.sessionID == r.SessionID {
+			wk.lastActive = time.Now().Add(-time.Hour)
+		}
+	}
+	w.d.wmu.Unlock()
+	eventually(t, "the worker ends as idle", func() bool { return w.d.workerBySession(r.SessionID) == nil })
 	eventually(t, "one not-started notice", func() bool {
 		ns := notStartedNotices(t, w, owner)
-		return len(ns) == 1 && strings.Contains(ns[0].Body, "the gateway link stayed down")
+		return len(ns) == 1 && strings.Contains(ns[0].Body, "ended before its task was sent")
 	})
-	if n := calls.Load(); n < 2 {
-		t.Errorf("worker.queued_start calls = %d, want the send to try again while the link is down", n)
-	}
-	eventually(t, "the worker row ends as a failed start", func() bool {
+	eventually(t, "the worker row ends as idle", func() bool {
 		rows, _ := w.d.st.workers()
 		for _, row := range rows {
-			if row.SessionID == r.SessionID && row.EndedReason == protocol.StopStartFails {
+			if row.SessionID == r.SessionID && row.EndedReason == protocol.StopIdle {
 				return true
 			}
 		}
 		return false
 	})
-	if w.d.workerBySession(r.SessionID) != nil {
-		t.Error("the worker is still running without a task")
-	}
-	eventually(t, "the worker process without a task is gone", func() bool { return !alive(pid) })
 	noOpenStarts(t, g)
 }
 

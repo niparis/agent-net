@@ -521,9 +521,10 @@ type Header struct {
 	ID    string `json:"id,omitempty"`
 	OK    bool   `json:"ok,omitempty"`
 	Error string `json:"error,omitempty"`
-	// Retry is set only by the gateway, on a result that failed for a fault of
-	// its own (a storage error): the same call may work later. A refusal never
-	// carries it, and a result from a node is never passed on with it.
+	// Retry is set only by the gateway, on a result that the same call may get
+	// past later: a fault of its own (a storage error), or a start that another
+	// call is already relaying. A result from a node is never passed on with
+	// it.
 	Retry bool `json:"retry,omitempty"`
 	// Via is set by a daemon on a request: the kind of caller behind it (see
 	// the Via constants). It only labels the gateway's request counters. An
@@ -532,7 +533,8 @@ type Header struct {
 	Data json.RawMessage `json:"data,omitempty"`
 }
 
-// RetryableError is a gateway fault that the caller may try again. Only
+// RetryableError is an answer that the caller may get past by making the same
+// call again: a gateway fault, or a start another call is still relaying. Only
 // gateway code makes it.
 type RetryableError struct{ Err error }
 

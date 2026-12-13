@@ -319,6 +319,54 @@ func TestQueuedStartIdempotentWhenAlreadyClosed(t *testing.T) {
 	}
 }
 
+// A call for a start whose task is still being relayed is asked to try again,
+// not refused for good: the first call closes the start, and the retry then
+// succeeds without a second task.
+func TestQueuedStartWhileInFlightAsksForARetry(t *testing.T) {
+	inTask := make(chan struct{})
+	resume := make(chan struct{})
+	var sent atomic.Int32
+	f, worker := newRelayFixture(t, func(f *startsFixture, w string) func(protocol.Header, []byte) error {
+		return func(h protocol.Header, raw []byte) error {
+			if h.Type != "worker.task" {
+				return nil
+			}
+			sent.Add(1)
+			close(inTask)
+			<-resume
+			_, _, err := f.s.StoreMessage(protocol.MsgSend{Sender: f.b, Recipient: w, Type: protocol.TypeRequest, Body: "the task"})
+			return err
+		}
+	})
+	if err := f.s.SetNodeHello(f.nodeA, "nodeA", "v0.4.131"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.trackWorkerStart("q_busy", f.nodeA, f.b, "shop", "codex", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.startSession(f.nodeA, "q_busy", worker); err != nil {
+		t.Fatal(err)
+	}
+	first := make(chan error, 1)
+	go func() { first <- f.frame(t, f.nodeA, "worker.queued_start", f.queuedStart(worker, "q_busy")) }()
+	<-inTask
+	err := f.frame(t, f.nodeA, "worker.queued_start", f.queuedStart(worker, "q_busy"))
+	var retry protocol.RetryableError
+	if !errors.As(err, &retry) {
+		t.Fatalf("a call for a start that is in flight = %v, want a retryable answer", err)
+	}
+	close(resume)
+	if err := <-first; err != nil {
+		t.Fatalf("the first call: %v", err)
+	}
+	if err := f.frame(t, f.nodeA, "worker.queued_start", f.queuedStart(worker, "q_busy")); err != nil {
+		t.Fatalf("the retry after the first call: %v", err)
+	}
+	if n := sent.Load(); n != 1 {
+		t.Errorf("the owner machine was asked %d times, want 1", n)
+	}
+}
+
 // A start stuck in 'starting': if the gateway restarts during relayQueuedTask,
 // OpenStore sets every 'starting' row back to 'open' so ExpireStarts / a not-started
 // report can end it with exactly one notice.
