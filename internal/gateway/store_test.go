@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -579,5 +580,47 @@ func TestAgyWaitingDeliveryState(t *testing.T) {
 	got, _, _ = s.Message(m.ID)
 	if got.State != protocol.StateDelivered || got.DeliveryDetail != "hook" {
 		t.Fatalf("late update: %+v", got)
+	}
+}
+
+func TestMessagesPagePeerFilter(t *testing.T) {
+	s, _ := newTestStore(t)
+	a, b := twoSessions(t, s)
+	node, _, err := s.CreateNode("h3", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "nc", Name: "carol"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, pair := range [][2]string{{a, b}, {b, a}, {a, c}} {
+		if _, _, err := send(s, pair[0], pair[1], strconv.Itoa(i), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var q protocol.QueryMessages
+	data, _ := json.Marshal(map[string]any{"session_id": a, "peer": b})
+	if err := json.Unmarshal(data, &q); err != nil {
+		t.Fatal(err)
+	}
+	got, total, err := s.MessagesPage(mustNode(t, s, a), q)
+	if err != nil || total != 2 || len(got) != 2 {
+		t.Fatalf("got %d messages, total %d, err %v", len(got), total, err)
+	}
+}
+
+func TestMessagesPagePeerMatchesArchivedSenderName(t *testing.T) {
+	s, _ := newTestStore(t)
+	a, b := twoSessions(t, s)
+	if _, _, err := send(s, b, a, "archived", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE sessions SET archived_at=1 WHERE id=?`, b); err != nil {
+		t.Fatal(err)
+	}
+	got, total, err := s.MessagesPage(mustNode(t, s, a), protocol.QueryMessages{SessionID: a, Peer: "BOB"})
+	if err != nil || total != 1 || len(got) != 1 {
+		t.Fatalf("got %d messages, total %d, err %v", len(got), total, err)
 	}
 }

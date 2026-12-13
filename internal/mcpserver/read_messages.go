@@ -200,14 +200,24 @@ func roFindMessages(ctx context.Context, call Caller, in roMessagesFindIn) (roMe
 	if err != nil {
 		return roMessagesFindOut{}, err
 	}
-	messages, err := roAllMessages(ctx, call, in.Conversation)
+	// Names are also used to resolve peer names to session IDs.
+	agents, listErr := roAgentList(ctx, call)
+	names := roNames(agents, caller.Sessions)
+	peer := in.With
+	var peerIDs []string
+	if listErr != nil {
+		peer = ""
+	} else {
+		for id, name := range names {
+			if strings.EqualFold(name, in.With) && in.With != "" {
+				peerIDs = append(peerIDs, id)
+			}
+		}
+	}
+	messages, err := roAllMessages(ctx, call, in.Conversation, peer, peerIDs)
 	if err != nil {
 		return roMessagesFindOut{}, err
 	}
-	// Names make the rows readable. A failure to list agents is not fatal:
-	// the sender's own name still comes with the message.
-	agents, _ := roAgentList(ctx, call)
-	names := roNames(agents, caller.Sessions)
 
 	rows := make([]roMessageRow, 0, len(messages))
 	for _, message := range messages {
@@ -273,12 +283,12 @@ func roMessageWith(message protocol.Message, wanted string, names map[string]str
 
 // roAllMessages reads this session's messages a gateway page at a time, so the
 // filters can be applied to the whole snapshot.
-func roAllMessages(ctx context.Context, call Caller, conversation string) ([]protocol.Message, error) {
+func roAllMessages(ctx context.Context, call Caller, conversation, peer string, peerIDs []string) ([]protocol.Message, error) {
 	var out []protocol.Message
 	seen := map[string]bool{}
 	offset := 0
 	for page := 0; page < 200; page++ {
-		raw, err := call(ctx, "messages", map[string]any{"conversation_id": conversation, "limit": 200, "offset": offset})
+		raw, err := call(ctx, "messages", map[string]any{"conversation_id": conversation, "peer": peer, "peer_ids": peerIDs, "limit": 200, "offset": offset})
 		if err != nil {
 			return nil, err
 		}

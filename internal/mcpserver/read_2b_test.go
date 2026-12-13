@@ -68,7 +68,20 @@ func (f *roFakeDaemon) call(_ context.Context, method string, params any) (json.
 	case "messages":
 		var q protocol.QueryMessages
 		json.Unmarshal(raw, &q)
-		total := len(f.messages)
+		messages := f.messages
+		if q.Peer != "" {
+			messages = nil
+			peers := append(append([]string(nil), q.PeerIDs...), q.Peer)
+			for _, m := range f.messages {
+				for _, peer := range peers {
+					if m.From == peer || m.To == peer {
+						messages = append(messages, m)
+						break
+					}
+				}
+			}
+		}
+		total := len(messages)
 		offset := q.Offset
 		if offset < 0 {
 			offset = 0
@@ -84,7 +97,7 @@ func (f *roFakeDaemon) call(_ context.Context, method string, params any) (json.
 		if end > total {
 			end = total
 		}
-		return json.Marshal(map[string]any{"messages": f.messages[offset:end], "total": total})
+		return json.Marshal(map[string]any{"messages": messages[offset:end], "total": total})
 	case "message_status":
 		return json.Marshal(protocol.MessageResult{Message: f.message})
 	case "message_file":
