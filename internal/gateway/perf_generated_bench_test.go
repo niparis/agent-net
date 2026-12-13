@@ -280,6 +280,9 @@ func BenchmarkGeneratedSessionUpsert(b *testing.B) {
 func BenchmarkGeneratedSessionUpsertHandle(b *testing.B) {
 	g := newGeneratedGateway(b, 60, 4000, liveOpenChanges, liveDoneChanges)
 	gw := newGeneratedGatewayLink(b, g)
+	// The first pass hands out every waiting step once. It is not the cost of
+	// a report.
+	gw.dispatchStepTasks(context.Background())
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		si := g.live[i%len(g.live)]

@@ -188,10 +188,9 @@ func endStepTasks(tx *sql.Tx, where string, args ...any) error {
 // later. The undelivered notices those tasks carried expire with them.
 func (s *Store) retireObsoleteStepTasks() error {
 	rows, err := s.db.Query(`SELECT c.id,c.state FROM delivery_changes c
-		WHERE (c.state IN ('done','stopped') AND EXISTS (
-			SELECT 1 FROM delivery_step_tasks t WHERE t.change_id=c.id))
-		OR (c.state='merged' AND EXISTS (
-			SELECT 1 FROM delivery_step_tasks t WHERE t.change_id=c.id AND t.after_merge=0))`)
+		WHERE c.id IN (SELECT change_id FROM delivery_step_tasks)
+		AND (c.state IN ('done','stopped') OR (c.state='merged' AND EXISTS (
+			SELECT 1 FROM delivery_step_tasks t WHERE t.change_id=c.id AND t.after_merge=0)))`)
 	if err != nil {
 		return err
 	}
@@ -770,17 +769,23 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 		g.logLine("error", "where", "step task holders", "err", err)
 		return
 	}
-	rows, err := g.store.db.Query(`SELECT t.change_id,t.revision,t.step,t.for_step,t.after_merge,t.owner_node,s.id,t.urgent,t.created_at,
+	// Who a caller's step is offered to depends on the task alone, and finding
+	// it reads the live sessions. MATERIALIZED finds it once per task, not once
+	// for each online session the task is compared with.
+	rows, err := g.store.db.Query(`WITH offered AS MATERIALIZED (SELECT t.rowid AS task,`+holder.offeredSession()+` AS session
+		FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
+		WHERE t.claimed_by='' AND t.owner_node=?)
+		SELECT t.change_id,t.revision,t.step,t.for_step,t.after_merge,t.owner_node,s.id,t.urgent,t.created_at,
 		EXISTS(SELECT 1 FROM messages m WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired'),
 		`+sessionNoticeSQL+` IS NOT NULL
 		FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
 		JOIN sessions s ON s.online=1 AND s.worker=''
 		WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by='' AND c.state IN ('open','merged')
-		AND ((t.owner_node='/merger' AND `+mergerSessionSQL("s")+`) OR (t.owner_node=? AND s.id=`+holder.offeredSession()+`) OR `+sessionRepoSQL+`=t.owner_node OR
+		AND ((t.owner_node='/merger' AND `+mergerSessionSQL("s")+`) OR (t.owner_node=? AND s.id=(SELECT f.session FROM offered f WHERE f.task=t.rowid)) OR `+sessionRepoSQL+`=t.owner_node OR
 		 (t.owner_node=? AND EXISTS(SELECT 1 FROM json_each(t.delegates) a WHERE a.value=`+sessionRepoSQL+` OR a.value='agent:'||COALESCE(s.agent_id,''))))
 		AND s.harness NOT IN ('owner','bot','cto')
         AND ((t.step='verify' AND t.after_merge=1 AND ?<>0) OR NOT EXISTS (SELECT 1 FROM messages m
-        WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?)))`, callerTaskOwner, delegateTaskOwner, candidateCutoff, candidateCutoff, candidateCutoff)
+        WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?)))`, callerTaskOwner, callerTaskOwner, delegateTaskOwner, candidateCutoff, candidateCutoff, candidateCutoff)
 	if err != nil {
 		g.logLine("error", "where", "step task targets", "err", err)
 		return
@@ -1146,15 +1151,19 @@ func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int6
 		g.logLine("error", "where", "offline step holders", "err", err)
 		return
 	}
+	// Each task names the one session to wake, so it is read by id. Joining on
+	// online=0 paired every task with every offline session ever stored.
 	rows, err := g.store.db.Query(`SELECT DISTINCT s.id,
   `+sessionNoticeSQL+` IS NOT NULL,t.change_id,t.owner_node,t.created_at,t.urgent
-  FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-  JOIN sessions s ON s.online=0 AND s.harness IN ('claude','codex','opencode','agy') AND s.worker=''
+  FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
+  CROSS JOIN sessions s ON s.id=CASE t.owner_node WHEN ? THEN (SELECT pm.merger_session FROM repos pm WHERE pm.id=c.project)
+   ELSE `+string(holder)+` END
   WHERE `+g.store.stepNotWaitingAt()+` AND t.claimed_by=''
+  AND s.online=0 AND s.harness IN ('claude','codex','opencode','agy') AND s.worker=''
   AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
-  AND ((t.owner_node=? AND s.id=`+string(holder)+` AND NOT `+holder.ownerLive()+`) OR (t.owner_node=? AND `+mergerSessionSQL("s")+`))
+  AND (t.owner_node=? OR (t.owner_node=? AND NOT `+holder.ownerLive()+`))
   AND NOT EXISTS (SELECT 1 FROM messages m
-   WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?))`, callerTaskOwner, mergerTaskOwner, reminderCutoff, reminderCutoff)
+   WHERE m.id=`+sessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?))`, mergerTaskOwner, mergerTaskOwner, callerTaskOwner, reminderCutoff, reminderCutoff)
 	if err != nil {
 		g.logLine("error", "where", "offline step owners", "err", err)
 		return

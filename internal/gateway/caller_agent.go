@@ -85,7 +85,9 @@ func changeCallerSQL(q deliveryQuerier, changeID, step string) (callerSQL, error
 // The parent comes from the Sessions tree, which is computed in Go, so it goes
 // into the SQL as a literal. It is read only when a merger's step is open.
 func callerSQLFor(q deliveryQuerier, step, changeID string) (callerSQL, error) {
-	query, args := `SELECT DISTINCT c.caller FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id
+	// CROSS JOIN makes SQLite start from the few open tasks. It otherwise reads
+	// every change ever made, several times in each dispatch pass.
+	query, args := `SELECT DISTINCT c.caller FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id
 		WHERE t.step IN ('accept','review') AND `+mergerCallerSQL, []any{}
 	if changeID != "" {
 		query, args = `SELECT c.caller FROM delivery_changes c WHERE c.id=? AND `+mergerCallerSQL, []any{changeID}
