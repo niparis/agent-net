@@ -95,6 +95,9 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 	if resume {
 		method = "thread/resume"
 		params["threadId"] = r.NativeID
+		if err := applyCodexResumePolicy(ctx, rpc, params); err != nil {
+			return r, err
+		}
 	}
 	raw, err := rpc.call(ctx, method, params)
 	if err != nil {

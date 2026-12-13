@@ -65,6 +65,7 @@ type fakeShared struct {
 
 	mu      sync.Mutex
 	threads map[string]*fakeThread
+	config  map[string]any
 	queued  []fakeQueued
 	// steers holds the turn/steer calls, in order (decision 0180).
 	steers []fakeSteer
@@ -225,6 +226,11 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 		case "initialize":
 			f.mu.Unlock()
 			reply(map[string]any{"userAgent": "fake", "codexHome": f.home}, "")
+			continue
+		case "config/read":
+			cfg := f.config
+			f.mu.Unlock()
+			reply(map[string]any{"config": cfg}, "")
 			continue
 		case "thread/resume":
 			id := p.ThreadID
