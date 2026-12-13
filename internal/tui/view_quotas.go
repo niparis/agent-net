@@ -43,7 +43,7 @@ func (m Model) quotasView(w, h int) []string {
 			subscription = append(subscription, sBold.Render(line))
 		}
 	}
-	rows := m.quotaDisplayRows()
+	rows := m.quotaRows()
 	nodes, ids := m.quotaNodes()
 	var errors []string
 	reporting := 0
