@@ -83,6 +83,29 @@ func TestMessagesMisfiledNoticeProofScenario(t *testing.T) {
 	}
 }
 
+// TestMessagesStoredReservedThreadProofScenario is the v0.5.313 defect as the
+// owner saw it: the gateway's stored row for a worker run whose session is the
+// reserved sender. The frames show Workers without it and System with it, at
+// the owner's two review sizes.
+func TestMessagesStoredReservedThreadProofScenario(t *testing.T) {
+	const lead = "s_lead_fixture"
+	for _, size := range [][2]int{{120, 34}, {80, 24}} {
+		m := newModel(size[0], size[1])
+		m.tab, m.focus = messagesTab, focusFeed
+		threadFeed(&m)
+		m.snap.Agents = append(m.snap.Agents, agent(lead, "n_mac", "Mac", "claude", "tenebrae - lead", nil))
+		m.storedConvs = []protocol.ConversationView{reservedWorkerRow(lead)}
+		m.convLoaded = true
+
+		m.messageSubtab = messageWorkers
+		m.rebuildConversations()
+		writeMessagesTabsProof(t, size, "stored-workers", "open Messages and choose Workers: the stored agent-net worker row should not be here", ansi.Strip(m.testView()))
+		m.messageSubtab = messageSystem
+		m.rebuildConversations()
+		writeMessagesTabsProof(t, size, "stored-system", "choose System: the stored row with agent-net at one end is here, named for the lead", ansi.Strip(m.testView()))
+	}
+}
+
 func writeMessagesTabsProof(t *testing.T, size [2]int, step, action, frame string) {
 	t.Helper()
 	dir := os.Getenv("AGENT_NET_PROOF_DIR")

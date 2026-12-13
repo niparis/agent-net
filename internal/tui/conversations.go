@@ -116,7 +116,7 @@ type conversationBuild struct {
 // even before its body is fetched; that is what keeps a notice out of Workers.
 func (m Model) foldFeedItem(b *conversationBuild, idx int, it *feedItem) {
 	kind, classified := classifySystemMessage(it.From, firstNonEmpty(it.Body, it.Snippet))
-	system := classified || it.From == "agent-net" || it.To == "agent-net"
+	system := classified || touchesAgentNet(it.From, it.To)
 	workerSession, workerOwner := "", ""
 	worker := false
 	if !system {
@@ -171,9 +171,26 @@ func (m Model) foldFeedItem(b *conversationBuild, idx int, it *feedItem) {
 	if system {
 		r.system = true
 		if classified {
-			r.systemKind, r.recipient = kind, it.To
+			r.systemKind = kind
 		}
+		r.recipient = otherParty(it.From, it.To)
 	}
+}
+
+// touchesAgentNet tells whether a thread has the reserved sender at one end.
+// Such a thread is System, never a worker or a pair of sessions.
+func touchesAgentNet(from, to string) bool {
+	return from == "agent-net" || to == "agent-net"
+}
+
+// otherParty is the party of a thread that is not the reserved sender: the
+// lead a notice went to, or the lead that wrote to agent-net. The System group
+// names it, so a row never reads as a notice to agent-net itself.
+func otherParty(from, to string) string {
+	if to == "agent-net" {
+		return from
+	}
+	return to
 }
 
 // conversationRowID is the row a live message joins. A worker run is one row
@@ -193,6 +210,12 @@ func conversationRowID(it *feedItem, parents map[string]string, system bool, wor
 // foldStored adds one gateway row to the list, creating it when the feed holds
 // no message of that conversation yet.
 func (b *conversationBuild) foldStored(v protocol.ConversationView, worker, owner string) {
+	if touchesAgentNet(v.From, v.To) {
+		// The gateway can file the reserved sender's thread under a worker row
+		// named agent-net. That sender is never a worker, so the thread is a
+		// System thread, as a live message with the sender at one end is.
+		worker, owner = "", ""
+	}
 	i, ok := b.byID[v.ID]
 	if !ok && worker != "" {
 		i, ok = b.byWorker[worker]
@@ -212,7 +235,7 @@ func (b *conversationBuild) foldStored(v protocol.ConversationView, worker, owne
 // already holds the live messages of the same conversation.
 func foldStored(r *messageConversation, v protocol.ConversationView, worker, owner string) {
 	empty := !r.stored && len(r.items) == 0
-	system, kind := v.System, systemOther
+	system, kind := v.System || touchesAgentNet(v.From, v.To), systemOther
 	if v.System {
 		kind, _ = classifySystemMessage("agent-net", firstNonEmpty(v.SystemLine, v.LastLine))
 	}
@@ -222,7 +245,7 @@ func foldStored(r *messageConversation, v protocol.ConversationView, worker, own
 	if empty {
 		r.cto = v.FromCTO
 		if system {
-			r.recipient = firstNonEmpty(v.SystemTo, v.To)
+			r.recipient = firstNonEmpty(v.SystemTo, otherParty(v.From, v.To))
 		}
 	}
 	if empty || v.At.After(r.at) {
