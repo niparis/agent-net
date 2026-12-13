@@ -27,7 +27,6 @@ import (
 	"github.com/niparis/agent-net/internal/linkkeepalive"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/ratelimit"
-	"github.com/niparis/agent-net/internal/tsnode"
 )
 
 type Options struct {
@@ -38,9 +37,6 @@ type Options struct {
 	AppsListen string
 	// FunnelRunner is injectable so tests never execute tailscale.
 	FunnelRunner funnel.Runner
-	// TailscaleNode opens agent-net's own Tailscale node when the owner chose
-	// one in setup. Nil uses the real node; tests supply a fake.
-	TailscaleNode tsnode.Opener
 	// DistDir holds the agent-net-{os}-{arch} binaries that /install serves.
 	DistDir string
 	// SANs are extra host names or IPs for the server certificate.
@@ -108,15 +104,9 @@ type Gateway struct {
 	public       protocol.AppsPublicStatus
 	publicServer *http.Server
 	publicAddr   string
-	// tsChoice is the owner's own-node choice (decision 0058); nil keeps the
-	// machine's Tailscale node. tsNode and tsServer are that node and the
-	// server on its Funnel listener. All three are guarded by publicMu.
-	tsChoice *tsnode.Choice
-	tsNode   tsnode.Node
-	tsServer *http.Server
-	limiter  *ratelimit.Limiter
-	opts     Options
-	store    *Store
+	limiter      *ratelimit.Limiter
+	opts         Options
+	store        *Store
 	// modelMu guards modelCache, the short-lived live model reads that keep a
 	// burst of MachineGet calls from running a harness each time.
 	modelMu    sync.Mutex
@@ -411,7 +401,6 @@ func (g *Gateway) Close() error {
 	g.stopBackground()
 	g.publicMu.Lock()
 	g.stopPublicListener()
-	g.closeTailscaleNode()
 	g.publicMu.Unlock()
 	g.mu.Lock()
 	if !g.closed && g.appsDone != nil {
@@ -510,8 +499,6 @@ func (g *Gateway) expiryTick(ctx context.Context) {
 	g.logStepDispatchCount()
 	steps.begin("lead_quota")
 	g.refreshLeadQuota()
-	steps.begin("public_consent")
-	g.retryPublicConsent(ctx)
 	steps.begin("session_stalls")
 	if err := g.store.checkSessionStalls(); err != nil {
 		g.logLine("error", "where", "session stalls", "err", err)
@@ -2531,33 +2518,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		g.dispatchPending(ctx, nc.id, false)
 		return map[string]any{"profile": prof}, nil
 
-	case "apps.ask":
-		var p struct {
-			Owner string `json:"owner"`
-			Code  string `json:"code"`
-			Name  string `json:"name"`
-			// OwnerWords is set only after the daemon found the quote in what
-			// the owner typed. It is his yes to this consent.
-			OwnerWords string `json:"owner_words"`
-		}
-		if json.Unmarshal(raw, &p) != nil || !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		if strings.TrimSpace(p.OwnerWords) == "" {
-			return nil, reject("app approval requires the owner: approve it in Settings in the TUI, or pass verified owner_words")
-		}
-		pending, err := st.PendingByUserCode(p.Code, "tui", st.now())
-		if err != nil {
-			return nil, err
-		}
-		name := strings.TrimSpace(p.Name)
-		if name == "" {
-			name = pending.ClientName
-		}
-		if err := st.ApprovePending(pending.ID, name, st.now(), p.Owner); err != nil {
-			return nil, err
-		}
-		return map[string]any{"approved": true, "id": pending.ID, "kind": "bot", "name": name}, nil
 	case protocol.OpUrgentTake:
 		// The hook of a busy session asks for its urgent held messages
 		// (decision 0180).
