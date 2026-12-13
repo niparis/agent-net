@@ -83,7 +83,7 @@ func TestClaudeRepliesSurviveReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []ReplyAddress{{"s_a", "c_1"}, {"s_a", "c_2"}, {"s_b", "c_1"}}
+	want := []ReplyAddress{{"s_a", ""}, {"s_a", "c_1"}, {"s_a", "c_2"}, {"s_b", "c_1"}}
 	if !reflect.DeepEqual(addrs, want) {
 		t.Fatalf("reply addresses = %v, want %v", addrs, want)
 	}
@@ -207,14 +207,20 @@ func TestReplyAddressesOnlyLiveRows(t *testing.T) {
 		{MessageID: "live", Sender: "s_new", ConversationID: "c_new", ExpiresAt: now.Add(time.Hour)},
 		{MessageID: "legacy", Sender: "s_legacy", ConversationID: "c_legacy", ReplySock: "/tmp/replies/s_legacy.sock", ExpiresAt: now.Add(time.Hour)},
 		{MessageID: "plain", Sender: "s_plain", ExpiresAt: now.Add(time.Hour)},
+		{MessageID: "peer_note", Sender: "s_peer", ConversationID: "c_note", Type: protocol.TypeNotification, ExpiresAt: now.Add(time.Hour)},
+		{MessageID: "peer_reply", Sender: "s_peer", ConversationID: "c_reply", Type: protocol.TypeReply, ExpiresAt: now.Add(time.Hour)},
+		{MessageID: "system_note", Sender: "agent-net", Type: protocol.TypeNotification, ExpiresAt: now.Add(time.Hour)},
+		{MessageID: "old_note", Sender: "s_expired_peer", Type: protocol.TypeNotification, ExpiresAt: now.Add(-time.Hour)},
 	} {
-		r.Type = protocol.TypeRequest
+		if r.Type == "" {
+			r.Type = protocol.TypeRequest
+		}
 		if err := st.SaveFrame(r); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got, err := st.ReplyAddresses()
-	want := []ReplyAddress{{"s_legacy", ""}, {"s_new", "c_new"}, {"s_plain", ""}}
+	want := []ReplyAddress{{"s_legacy", ""}, {"s_new", "c_new"}, {"s_peer", ""}, {"s_plain", ""}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("addresses=%v err=%v want=%v", got, err, want)
 	}
