@@ -9,6 +9,9 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
+// The place of the fix in the migration list after the baseline.
+const agentNetWorkerSideMigrations = 14
+
 // A gateway from before the fix stored worker_side "agent-net" on every
 // message that had the system as a party. The migration clears those rows
 // when no worker is the other party. When the other party is a worker, the
@@ -17,7 +20,7 @@ func TestMigrationClearsAgentNetWorkerSide(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.db")
 	// Open one migration short, as a gateway from before the fix was.
-	s, err := openStoreWith(path, storeOpen{migrations: migrations[:len(migrations)-1]})
+	s, err := openStoreWith(path, storeOpen{migrations: migrations[:agentNetWorkerSideMigrations-1]})
 	if err != nil {
 		t.Fatal(err)
 	}

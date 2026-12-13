@@ -460,6 +460,10 @@ END;
 				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
 					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE worker_side = 'agent-net';
 `,
+	// 276: the chief of staff is gone (decision 0222). What went to it goes to
+	// the CTO. Its session stays, as an ordinary session.
+	`DELETE FROM gateway_state WHERE key IN ('chief_session','chief_cleared');
+DELETE FROM setting_values WHERE key IN ('chief.model','chief.brief_time')`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
