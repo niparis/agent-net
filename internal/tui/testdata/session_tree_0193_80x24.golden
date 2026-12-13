@@ -17,8 +17,8 @@
   │  └─ … merger host-02 proj-d    claude · so… bg task     ?     ?
   ├─ ★ proj-b -… host-01 proj-b    opencode · … dormant
   │  ├─ proj-b 2 host-01 proj-b    opencode · … dormant
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
-│                                                                              │
-│ c: open the CTO                                                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
+  │  ├─ proj-b 3 host-01 proj-b    opencode · … dormant
+  │  └─ proj-b 4 host-01 proj-b    opencode · … dormant
+  ├─ proj-e 2    host-02 proj-e    claude · op… offline             8h ago
+  │  ├─ proj-e   host-02 proj-e    claude · op… offline             22h ago
 up/down select  enter open  m msg  x stop or remove  G groups  p pin  q quit

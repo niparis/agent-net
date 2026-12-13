@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -102,7 +101,6 @@ func TestFetchChiefStatusOnlyWhereNeeded(t *testing.T) {
 		{"Sessions", sessionsTab, focusSessions, false, 6},
 		{"Graph", graphTab, focusSessions, false, 6},
 		{"Messages", messagesTab, focusFeed, false, 6},
-		{"CTO pane focused", sessionsTab, focusCTO, false, 60},
 		{"Quotas workers log", quotasTab, focusSessions, true, 6},
 	}
 	for _, tc := range tests {
@@ -157,28 +155,6 @@ func TestUsageTopicDoesNotBeatItsInterval(t *testing.T) {
 	t.Logf("usage reads per minute with a moving usage topic: %d", got)
 }
 
-// The CTO poll runs only while its box is on screen.
-func TestTickPollsCTOOnlyWhenItsBoxIsVisible(t *testing.T) {
-	src := &fakeCTOSource{fakeSource: &fakeSource{snap: fakeSnapshot()}}
-	m := New(src)
-	m.loc, m.now = time.UTC, func() time.Time { return t0 }
-	m.cto.polling = false
-	m.tab, m.focus = graphTab, focusSessions
-	next, _ := m.update(tickMsg{})
-	if next.(Model).cto.polling {
-		t.Fatal("the CTO polled while its box was hidden on Graph")
-	}
-
-	m = New(src)
-	m.loc, m.now = time.UTC, func() time.Time { return t0 }
-	m.cto.polling = false
-	m.tab, m.focus = sessionsTab, focusSessions
-	next, _ = m.update(tickMsg{})
-	if !next.(Model).cto.polling {
-		t.Fatal("the CTO did not poll while its box was on screen")
-	}
-}
-
 // Delivery changes feed the Sessions task column. Other tabs do not ask for
 // them.
 func TestDeliveryTickOnlyOnShowingScreens(t *testing.T) {
@@ -224,9 +200,9 @@ func TestFrictionReadOnlyOnTheWorkTab(t *testing.T) {
 	}
 }
 
-// The CTO box has one hint, the open key. No refresh reads tips, even on an
-// empty network, where the old tips banner asked the gateway every second.
-func TestFetchReadsNoTipsAndFooterOpensCTO(t *testing.T) {
+// No refresh reads tips, even on an empty network, where the old tips banner
+// asked the gateway every second.
+func TestFetchReadsNoTips(t *testing.T) {
 	src := &fetchCountSource{fakeSource: &fakeSource{snap: Snapshot{Connected: true, NodeID: "n_mac"}, usage: fakeUsage(), counts: fakeCounts()}}
 	m := New(src)
 	clock := t0
@@ -236,8 +212,5 @@ func TestFetchReadsNoTipsAndFooterOpensCTO(t *testing.T) {
 	m = refreshTimes(m, 3)
 	if got := src.count("onboarding_get"); got != 0 {
 		t.Errorf("%d onboarding_get calls over three refreshes, want none", got)
-	}
-	if !strings.Contains(m.testView(), "c: open the CTO") {
-		t.Errorf("CTO footer does not show the open hint:\n%s", m.testView())
 	}
 }

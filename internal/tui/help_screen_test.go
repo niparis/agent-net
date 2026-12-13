@@ -126,20 +126,6 @@ func TestQualityDetailsHelpShowsItsOwnSection(t *testing.T) {
 	}
 }
 
-func TestCTOBoxHelpShowsItsOwnSection(t *testing.T) {
-	m := keys(newModel(120, 40))
-	m.tab, m.focus = sessionsTab, focusCTO
-	m.cto = &ctoState{generation: 1}
-	m = keys(m, "?")
-	view := ansi.Strip(m.testView())
-	if !strings.Contains(view, "Keys · CTO box") {
-		t.Fatalf("help title does not name the CTO box:\n%s", view)
-	}
-	if !strings.HasPrefix(helpText(m), " CTO box\n") {
-		t.Fatalf("CTO box is not the first section:\n%s", helpText(m))
-	}
-}
-
 func TestHelpKeyBarNamesTheToggle(t *testing.T) {
 	m := keys(newModel(120, 40), "?")
 	bar := ansi.Strip(m.testView())

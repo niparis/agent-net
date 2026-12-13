@@ -28,17 +28,6 @@ func (m Model) paste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	case modeNormal:
 		switch {
 		case m.help || (m.qualityDetail && m.tab == quotasTab):
-		case m.focus == focusCTO && m.cto != nil:
-			if f := m.cto.settingsForm; f != nil {
-				switch f.field {
-				case 0:
-					// The harness is a switch, not a text field.
-				case 1:
-					f.titleInput, cmd = f.titleInput.Update(msg)
-				case 2:
-					f.input, cmd = f.input.Update(msg)
-				}
-			}
 		case m.tab == graphTab && m.mp.finding:
 			m.mp.findQuery += sanitize(msg.Content)
 		case m.mapOn:

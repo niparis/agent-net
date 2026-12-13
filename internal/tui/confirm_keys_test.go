@@ -225,65 +225,6 @@ func TestTrustConfirmKeys(t *testing.T) {
 	}
 }
 
-func TestCTONewConfirmGoldens(t *testing.T) {
-	for _, size := range []struct{ w, h int }{{80, 24}, {120, 34}} {
-		src := &fakeCTOSource{fakeSource: &fakeSource{snap: fakeSnapshot()}}
-		m := New(src)
-		m.width, m.height = size.w, size.h
-		m.focus = focusCTO
-		m, _ = press(m, keyRune("n"))
-		if !m.cto.confirming {
-			t.Fatal("new conversation did not ask")
-		}
-		confirmHintShown(t, m)
-		golden(t, "cto_new_confirm_"+itoa(size.w)+"x"+itoa(size.h), m.testView())
-	}
-}
-
-func TestCTONewConfirmKeys(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		key  tea.KeyPressMsg
-		yes  bool
-	}{
-		{"enter", keyEnter(), true},
-		{"y", keyRune("y"), true},
-		{"Y", keyRune("Y"), true},
-		{"esc", keyEsc(), false},
-		{"n", keyRune("n"), false},
-		{"N", keyRune("N"), false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			src := &fakeCTOSource{fakeSource: &fakeSource{snap: fakeSnapshot()}}
-			m := New(src)
-			m.width, m.height = 120, 34
-			m.focus = focusCTO
-			m, _ = press(m, keyRune("n"))
-			if !m.cto.confirming {
-				t.Fatal("new conversation did not ask")
-			}
-			confirmHintShown(t, m)
-			m, cmd := press(m, tc.key)
-			if tc.yes {
-				if cmd == nil {
-					t.Fatal("no new conversation command")
-				}
-				cmd()
-				if src.fresh != 1 || m.cto.confirming {
-					t.Fatalf("fresh %d confirming %v", src.fresh, m.cto.confirming)
-				}
-				return
-			}
-			if cmd != nil || m.cto.confirming || src.fresh != 0 {
-				t.Fatalf("cancel: confirming %v cmd %v fresh %d", m.cto.confirming, cmd != nil, src.fresh)
-			}
-			if m.focus != focusCTO {
-				t.Fatal("cancel left the CTO box")
-			}
-		})
-	}
-}
-
 func TestResumeConfirmKeys(t *testing.T) {
 	for _, tc := range []struct {
 		name string

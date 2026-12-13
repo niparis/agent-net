@@ -17,8 +17,8 @@ Machines
   The name every machine in your network shows for each machine.
   NAME                  HOST NAME             VERSION       ONLINE
   Mac                   Mac                   v0.4.0        yes
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
-│                                                                              │
-│ c: open the CTO                                                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
+  build-vm              build-vm              v0.4.0        yes
+  old-box               old-box               v0.3.2        no
+
+Time zone (more below)
 up/down row  tab/[ ] section  enter open  space toggle  p internet  q quit

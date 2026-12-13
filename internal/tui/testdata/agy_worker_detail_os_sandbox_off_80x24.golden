@@ -16,9 +16,9 @@ Selected session ─────────────────────
   function none: add a `# Project: <one line>` line… │
   trust    -                                         │
   rule     normal                                    │
+  sandbox  sandboxed (OS sandbox off)                │
+  remote   -                                         │
+  source   seen in a session and registered          │
   messages 14:03  -> you (on Mac)  reply  delivered  │
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
-│                                                                              │
-│ c: open the CTO                                                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
+           14:00  <- you (on Mac)  request  replied  │
 up/down select  enter open  m msg  x stop or remove  G groups  p pin  q quit

@@ -564,14 +564,26 @@ func (m Model) settingsView(w, h int) []string {
 	}
 	visible := append([]string(nil), body[start:min(len(body), start+room)]...)
 	if start+room < len(body) && len(visible) > 0 {
-		last := ansi.Strip(visible[len(visible)-1])
-		for _, labels := range [][]string{descriptions, names} {
-			for _, label := range labels {
-				if strings.TrimSpace(last) == strings.TrimSpace(label) {
-					visible[len(visible)-1] += sDim.Render(" (more below)")
-					break
+		// The cue goes on the nearest section header above the cut, so a cut
+		// in the middle of a table still says that more follows. A visible
+		// description is the fallback, as before.
+		owner := -1
+		for _, labels := range [][]string{names, descriptions} {
+			for k := len(visible) - 1; k >= 0 && owner < 0; k-- {
+				line := strings.TrimSpace(ansi.Strip(visible[k]))
+				for _, label := range labels {
+					if line == strings.TrimSpace(label) {
+						owner = k
+						break
+					}
 				}
 			}
+			if owner >= 0 {
+				break
+			}
+		}
+		if owner >= 0 {
+			visible[owner] += sDim.Render(" (more below)")
 		}
 	}
 	out = append(out, visible...)

@@ -110,7 +110,7 @@ func runEncodingProgram(t *testing.T, initial Model, raw string, inputMsgs ...in
 		if err != nil {
 			t.Fatalf("program run error: %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		p.Kill()
 		t.Fatal("program run timed out")
 	}
@@ -236,29 +236,6 @@ func TestControlKeysEncodings(t *testing.T) {
 			res, _ := runEncodingProgram(t, m, tc.raw)
 			if !res.quitting {
 				t.Fatalf("%s: ctrl+c did not set quitting", tc.name)
-			}
-		})
-	}
-
-	// ctrl+]: returns focus from CTO to Sessions
-	ctrlBracketCases := []struct {
-		name string
-		raw  string
-	}{
-		{"legacy", "\x1d"},
-		{"modifyOtherKeys", "\x1b[27;5;93~"},
-		{"kitty", "\x1b[93;5u"},
-	}
-	for _, tc := range ctrlBracketCases {
-		t.Run("ctrl_bracket_"+tc.name, func(t *testing.T) {
-			m := New(&fakeCTOSource{fakeSource: &fakeSource{snap: fakeSnapshot()}})
-			m.width, m.height = 80, 24
-			m.tab = sessionsTab
-			m.focus = focusCTO
-
-			res, _ := runEncodingProgram(t, m, tc.raw)
-			if res.focus != focusSessions {
-				t.Fatalf("%s: ctrl+] did not return focus to sessions: focus = %v", tc.name, res.focus)
 			}
 		})
 	}

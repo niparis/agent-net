@@ -52,7 +52,7 @@ actionable expired-or-unknown error afterward. Do not list private links in
 ## Findings that affect the design
 
 - The proposal's worker start example requires `project`, `task` and `reason`.
-  The current concrete validator in `internal/mcpserver/cto_parity.go` does not
+  The current concrete validator in `internal/mcpserver/cto_actions.go` does not
   define a `reason` field there; `internal/daemon/proposals_tools.go` applies
   further worker validation. Do not claim the example matches current enforcement.
 - The advertised `worker_change` omits `touches`, and its shared `session` field

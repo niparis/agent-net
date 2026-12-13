@@ -17,8 +17,8 @@ Selected session ─────────────────────
   rule     normal                                    │
   allowed  you may review and accept changes         │
            everywhere; you may merge in forge        │
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
-│                                                                              │
-│ c: open the CTO                                                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
+  remote   -                                         │
+  messages none seen yet                             │
+                                                     │
+                                                     │
 up/down select  enter open  m msg  x stop or remove  G groups  p pin  q quit

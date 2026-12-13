@@ -138,13 +138,4 @@ func TestV2PasteUsesOnlyTheActiveEditor(t *testing.T) {
 		t.Errorf("settings rename paste: %q", got)
 	}
 
-	m = newModel(80, 24)
-	m.focus = focusCTO
-	m.filtering = true
-	m.input.Focus()
-	next, _ = m.Update(tea.PasteMsg{Content: "hidden"})
-	m = next.(Model)
-	if m.filter != "" {
-		t.Errorf("paste changed hidden filter: %q", m.filter)
-	}
 }

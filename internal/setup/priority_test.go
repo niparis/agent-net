@@ -16,13 +16,20 @@ func TestGatewayServiceFilesAskForPriority(t *testing.T) {
 	daemon := Service{Name: "daemon", Args: []string{"daemon"}}
 
 	unit := SystemdUnit(gateway, "/x/agent-net")
-	for _, want := range []string{"\nCPUWeight=10000\n", "\nIOWeight=10000\n"} {
+	for _, want := range []string{
+		"\nCPUWeight=10000\n",
+		"\nIOWeight=10000\n",
+		// bfq reads the per-process class and priority even where the user's
+		// systemd does not delegate the io controller.
+		"\nIOSchedulingClass=best-effort\n",
+		"\nIOSchedulingPriority=0\n",
+	} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("gateway unit lacks %q:\n%s", want, unit)
 		}
 	}
-	if d := SystemdUnit(daemon, "/x/agent-net"); strings.Contains(d, "Weight=") {
-		t.Errorf("only the gateway takes a weight:\n%s", d)
+	if d := SystemdUnit(daemon, "/x/agent-net"); strings.Contains(d, "Weight=") || strings.Contains(d, "IOScheduling") {
+		t.Errorf("only the gateway takes a weight or a scheduling class:\n%s", d)
 	}
 	const interactive = "<key>ProcessType</key>\n  <string>Interactive</string>"
 	if plist := LaunchdPlist(gateway, "/x/agent-net", "/Users/me"); !strings.Contains(plist, interactive) {
@@ -41,7 +48,7 @@ func TestRefreshGivesAnOldGatewayServicePriority(t *testing.T) {
 		"darwin": "<plist version=\"1.0\">\n<dict>\n  <key>Label</key>\n  <string>com.agent-net.gateway</string>\n</dict>\n</plist>\n",
 	}
 	want := map[string][]string{
-		"linux":  {"CPUWeight=500\n", "IOWeight=10000\n", "Nice=-10\n"},
+		"linux":  {"CPUWeight=500\n", "IOWeight=10000\n", "IOSchedulingClass=best-effort\n", "IOSchedulingPriority=0\n", "Nice=-10\n"},
 		"darwin": {"<key>ProcessType</key>\n  <string>Interactive</string>\n</dict>\n</plist>"},
 	}
 	for platform, text := range old {

@@ -127,7 +127,7 @@ func TestCTOOwnerOnlyClassRouting(t *testing.T) {
 					ctx = context.WithValue(ctx, verifiedWordsKey{}, words)
 				}
 				ran := false
-				_, err := routeCTOTool(ctx, tc.name, json.RawMessage(tc.args), func(context.Context, string, json.RawMessage) (any, error) { ran = true; return nil, nil })
+				_, err := routeCTOTool(ctx, tc.name, json.RawMessage(tc.args), func(context.Context, ctoResolved) (any, error) { ran = true; return nil, nil })
 				refused := err != nil && strings.Contains(err.Error(), "needs the owner's approval")
 				if refused != (words == "") || ran != (words != "") {
 					t.Fatalf("words=%q refused=%v ran=%v err=%v", words, refused, ran, err)

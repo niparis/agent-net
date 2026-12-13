@@ -10,7 +10,7 @@ const wheelLines = 3
 // messagesMouseActive says whether the Messages tab asks the terminal for
 // mouse events: only when nothing else on the tab has the screen.
 func (m Model) messagesMouseActive() bool {
-	return m.tab == messagesTab && m.focus != focusCTO && m.mode == modeNormal &&
+	return m.tab == messagesTab && m.mode == modeNormal &&
 		!m.help && !m.mapOn && m.open == nil && !m.finder && !m.filtering
 }
 

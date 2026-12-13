@@ -32,7 +32,6 @@ type focus int
 const (
 	focusSessions focus = iota
 	focusFeed
-	focusCTO
 )
 
 // openMsg is the message whose body is on screen.
@@ -58,11 +57,13 @@ type Model struct {
 	delivery              deliveryState
 	deliverySrc           deliverySource
 	// The chief of staff (decision 0114, part 2): its status.
-	chief         protocol.ChiefStatus
-	chiefLoaded   bool
-	cto           *ctoState
-	ctoGeneration int
-	src           Source
+	chief       protocol.ChiefStatus
+	chiefLoaded bool
+	// The CTO's name for the owner's screens, read on a fallback (cto_open.go).
+	ctoName        string
+	ctoNameAt      time.Time
+	ctoNameReading bool
+	src            Source
 	// loc and now are replaced in tests.
 	loc  *time.Location
 	now  func() time.Time
@@ -129,8 +130,7 @@ type Model struct {
 	dataVersions   map[string]uint64
 	dataVersionsAt map[string]time.Time
 	topicView      string
-	// chiefAt is when the chief's status was last asked for away from the
-	// CTO box. The box on screen asks for it at once.
+	// chiefAt is when the chief's status was last asked for.
 	chiefAt time.Time
 
 	// Stored conversations for the Messages tab. The gateway answers a page;
@@ -263,12 +263,6 @@ func New(src Source) Model {
 	if c, ok := src.(localCaller); ok {
 		m.deliverySrc = newGatewayDelivery(c.Call)
 	}
-	m.ctoGeneration = 1
-	m.cto = &ctoState{generation: 1}
-	if _, ok := src.(ctoSource); ok {
-		m.cto.polling = true
-	}
-
 	return m
 }
 
@@ -365,9 +359,6 @@ func (m Model) Init() tea.Cmd {
 	}
 	if m.deliverySrc != nil {
 		cmds = append(cmds, func() tea.Msg { return deliveryStartMsg{} })
-	}
-	if m.cto != nil && m.cto.polling && m.showCTOBox(m.tab) {
-		cmds = append(cmds, m.ctoPollCmd())
 	}
 	return tea.Batch(cmds...)
 }
@@ -467,7 +458,6 @@ func (m Model) fetchCmd() tea.Cmd {
 	}
 	wants := func(topic string) bool { return full || topics[topic] }
 	askUsage := (full || topics[protocol.TopicUsage]) && m.usageDue()
-	ctoOnScreen := m.focus == focusCTO
 	chiefAt := m.chiefAt
 	wantWorkerLog := m.tab == quotasTab && m.workersLog
 	wantPicker := m.tab == quotasTab && !m.workersLog && m.pickerWanted
@@ -570,11 +560,10 @@ func (m Model) fetchCmd() tea.Cmd {
 				res.counts, res.countsErr = src.Counts(ctx)
 			})
 		}
-		// The chief's status is asked for at once while the CTO box is on
-		// screen, and now and then away from that box.
+		// The chief's status is asked for now and then.
 		listsWanted := wants(protocol.TopicAgents)
 		c, ok := src.(localCaller)
-		if ok && listsWanted && (res.at.Sub(chiefAt) >= chiefRefreshEvery || (ctoOnScreen && full)) {
+		if ok && listsWanted && res.at.Sub(chiefAt) >= chiefRefreshEvery {
 			res.chiefAsked = true
 			group(func(ctx context.Context) {
 				var status protocol.ChiefStatus
@@ -739,9 +728,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.mp.loading = true
 			cmds = append(cmds, m.mapCmd())
 		}
-		if _, ok := m.src.(ctoSource); ok && m.cto != nil && !m.cto.polling && m.showCTOBox(m.tab) {
-			m.cto.polling = true
-			cmds = append(cmds, m.ctoPollCmd())
+		if c := m.ctoNameTick(); c != nil {
+			cmds = append(cmds, c)
 		}
 		if !m.fetching && m.topicRefreshDue() {
 			m.fetching = true
@@ -756,114 +744,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.startDeliveryLoad()
 	case deliveryLoadedMsg:
 		return m.deliveryLoaded(msg)
-	case ctoPollMsg:
-		if m.cto == nil || m.cto.generation != msg.generation {
-			return m, nil
-		}
-		oldID, loaded := m.cto.lastGraphID, m.cto.historyLoaded
-		m.applyCTOPoll(msg)
+	case ctoNameMsg:
+		m.ctoNameReading = false
+		m.ctoNameAt = m.now()
 		if msg.err == nil {
-			m.cto.historyLoaded = true
-			if len(msg.history) > 0 {
-				m.cto.lastGraphID = msg.history[len(msg.history)-1].ID
-			}
-			if loaded && m.mapOn && !m.mp.loading && oldID != m.cto.lastGraphID {
-				m.mp.loading = true
-				return m, m.mapCmd()
-			}
-		}
-		return m, nil
-	case ctoOlderMsg:
-		if m.cto == nil || m.cto.generation != msg.generation {
-			return m, nil
-		}
-		m.cto.olderLoading = false
-		if msg.err != nil {
-			m.cto.err = sanitize(msg.err.Error())
-			return m, nil
-		}
-		if len(msg.events.Messages) == 0 && len(msg.events.Actions) == 0 {
-			m.cto.olderCursor = 0
-			return m, nil
-		}
-		m.cto.olderPages = append([]protocol.CTOEvents{msg.events}, m.cto.olderPages...)
-		if msg.events.Older >= m.cto.olderCursor {
-			m.cto.olderCursor = 0
-		} else {
-			m.cto.olderCursor = msg.events.Older
-		}
-		m.cto.scroll = int(^uint(0) >> 1)
-		poll := m.cto.lastPoll
-		poll.olderPage = true
-		m.applyCTOPoll(poll)
-		return m, nil
-	case ctoUndoMsg:
-		if m.cto == nil || m.cto.generation != msg.generation {
-			return m, nil
-		}
-		if msg.err != nil {
-			m.cto.err = sanitize(msg.err.Error())
-			return m, nil
-		}
-		line := fmt.Sprintf("undid graph change #%d", msg.id)
-		m.cto.local = append(m.cto.local, protocol.CTOAction{Text: line, At: m.now().UnixNano()})
-		m.cto.messages = append(m.cto.messages, line)
-		if m.mapOn {
-			m.mp.loading = true
-			return m, m.mapCmd()
-		}
-		return m, nil
-	case ctoSettingsMsg:
-		if m.cto != nil && m.cto.generation == msg.generation {
-			if msg.err != nil {
-				m.cto.err = sanitize(msg.err.Error())
-			} else {
-				m.cto.err = ""
-				m.cto.harness = msg.settings.Harness
-				m.cto.configuredModel = msg.settings.Model
-				m.cto.opencodeModel = msg.settings.OpenCodeModel
-				m.cto.claudeModel = msg.settings.ClaudeModel
-				m.cto.codexModel = msg.settings.CodexModel
-				if m.cto.opencodeModel == "" && m.cto.claudeModel == "" && m.cto.codexModel == "" && msg.settings.Model != "" {
-					switch msg.settings.Harness {
-					case "claude":
-						m.cto.claudeModel = msg.settings.Model
-					case "codex":
-						m.cto.codexModel = msg.settings.Model
-					default:
-						m.cto.opencodeModel = msg.settings.Model
-					}
-				}
-				m.cto.model = msg.settings.Model
-				m.cto.title = protocol.CTOTitleOrDefault(msg.settings.Title)
-				if m.cto.harness == "" {
-					m.cto.harness = "opencode"
-				}
-				if m.cto.model == "" {
-					m.cto.model = "default"
-				}
-				m.cto.settingsLoaded = true
-				m.cto.settingsAt = m.now()
-			}
-		}
-		return m, nil
-	case ctoNewMsg:
-		if m.cto != nil && m.cto.generation == msg.generation {
-			if msg.err != nil {
-				m.cto.err = sanitize(msg.err.Error())
-			} else {
-				m.cto.messages = nil
-				m.cto.olderPages = nil
-				m.cto.olderCursor = 0
-				m.cto.olderLoading = false
-				m.cto.local = nil
-				m.cto.history = nil
-				m.cto.historyLoaded = false
-				m.ctoGeneration++
-				m.cto.generation = m.ctoGeneration
-				m.cto.polling = true
-				return m, m.ctoPollCmd()
-			}
+			m.ctoName = msg.title
 		}
 		return m, nil
 	case topMsg:
@@ -1365,35 +1250,14 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.focus == focusCTO && m.cto != nil {
-		return m.ctoKey(k)
-	}
 	if m.tab == graphTab && m.mp.finding {
 		return m.graphKey(k)
 	}
-	// c selects the CTO session's row and opens it in one key; C focuses the box for its own keys
-	// (new conversation, undo, settings, scrolling).
+	// c selects the CTO's row and enters it, the same as Enter on that row.
 	if keyAction(contextGlobal, k.String()) == "open CTO" && !m.filtering {
-		var poll tea.Cmd
-		if m.cto == nil {
-			next, cmd := m.startCTO()
-			m, poll = next.(Model), cmd
-			if m.cto == nil {
-				return m, nil
-			}
-		}
 		id := m.ctoSessionID()
 		m.selectSession(id)
-		next, enter := m.openCTO(id)
-		return next, tea.Batch(poll, enter)
-	}
-	if keyAction(contextGlobal, k.String()) == "focus CTO" && !m.filtering {
-		m.tab, m.mapOn, m.focus = 0, false, focusCTO
-		m.open = nil
-		if m.cto == nil {
-			return m.startCTO()
-		}
-		return m, nil
+		return m.openCTO(id)
 	}
 	if !m.filtering && m.open == nil {
 		switch keyAction(contextGlobal, k.String()) {

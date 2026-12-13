@@ -294,15 +294,23 @@ func resolved(p string) string {
 // environment the harness needs inside. It records the wrapper in the
 // worker's folder.
 func (d *Daemon) osSandboxWrap(w *worker, bin string, args, env []string) (string, []string, []string, error) {
-	tool, err := osSandboxTool()
-	if err != nil {
-		return "", nil, nil, fmt.Errorf("the OS sandbox is on for this worker, but %w", err)
+	var tool string
+	if d.cfg.testOSSandboxWrap == nil {
+		var err error
+		if tool, err = osSandboxTool(); err != nil {
+			return "", nil, nil, fmt.Errorf("the OS sandbox is on for this worker, but %w", err)
+		}
 	}
 	p, set, err := d.osSandboxPrepare(w)
 	if err != nil {
 		return "", nil, nil, err
 	}
-	return tool, osSandboxCommand(p, bin, args), workerEnv(env, set), nil
+	env = workerEnv(env, set)
+	if d.cfg.testOSSandboxWrap != nil {
+		tool, args = d.cfg.testOSSandboxWrap(w.id, bin, args)
+		return tool, args, env, nil
+	}
+	return tool, osSandboxCommand(p, bin, args), env, nil
 }
 
 // osSandboxPrepare makes the private folders of a worker that runs in the

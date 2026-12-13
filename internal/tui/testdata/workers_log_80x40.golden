@@ -29,12 +29,12 @@
 │ Note        the worker ended after its hand-back; a message from you starts  │
 │             it again 1 automatic continue was sent.                          │
 │                                                                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
 │                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ c: open the CTO                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 tab sub tab  ↑↓ select run  → details  ? help  q quit

@@ -448,6 +448,10 @@ untracked=$(git ls-files --others --exclude-standard 2>/dev/null | while IFS= re
   [ -f "$file" ] && printf '%s\n' "$file"
 done || true)
 changed=$(printf '%s\n%s\n' "$changed" "$untracked" | sed '/^$/d' | sort -u)
+temp_cleanup=0
+if printf '%s\n' "$changed" | grep -q '^scripts/'; then
+  temp_cleanup=1
+fi
 
 : >"$work/runs"
 : >"$work/files"
@@ -560,6 +564,13 @@ if [ -s "$work/files" ]; then
   while IFS="$(printf '\t')" read -r path rule pkg; do
     printf '  %s: %s\n' "$path" "$rule"
   done <"$work/files"
+fi
+checks_failed=0
+if [ "$temp_cleanup" = 1 ]; then
+  printf '  [check] sh scripts/check-temp-cleanup.sh\n'
+  if [ "$plan" != 1 ]; then
+    sh "$script_dir/check-temp-cleanup.sh" "$root" || checks_failed=1
+  fi
 fi
 
 # merge_runs reads the "mode package pattern rule" lines of $work/runs, sorted,
@@ -756,8 +767,6 @@ if [ -f "$root/tools/rulecheck/go.mod" ] && { [ -n "$rule_list" ] || [ -n "$rule
     printf 'rule checks: %s (%ss)\n' "$rules_status" "$(($(date +%s) - t0))"
   fi
 fi
-checks_failed=${checks_failed:-0}
-
 # plugin_checks runs test.sh and typecheck.sh of each changed plugin. Exit code
 # 3 from a script means a prerequisite is missing on this machine (for example
 # Pi's types for plugins/pi/typecheck.sh): the check is skipped here and the

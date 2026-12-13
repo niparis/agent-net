@@ -995,7 +995,7 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 	launchBegan := time.Now()
 	var raw []byte
 	for {
-		raw, err = launchWorker(cctx, target, granted, protocol.WorkerLaunch{StartRef: startRef, Project: pick.Name, Path: pick.Path,
+		raw, err = launchWorker(cctx, target, granted, protocol.WorkerLaunch{StartRef: startRef, NoticeID: p.NoticeID, NoticeReceipt: p.NoticeReceipt, BriefFlags: briefFlags, Project: pick.Name, Path: pick.Path,
 			Harness: p.Harness, Model: p.Model, Provider: p.Provider, Effort: p.Effort, Owner: p.Owner, OwnerName: g.store.displayName(p.Owner), Task: p.BriefText(), Title: p.Title, Isolation: p.Isolation, Base: p.Base, Permissions: perms, FromCTO: p.FromCTO, Automatic: automatic,
 			DifficultyAsked: difficultyAsked, DifficultyUsed: difficultyUsed, Assessment: launchAssessment, AutoContinue: p.AutoContinue, MCPServers: p.MCPServers, Fixes: p.Fixes,
 			Why: choice.Why, NotFamily: p.NotFamily})
@@ -2139,7 +2139,7 @@ func (g *Gateway) callWorkerResume(ctx context.Context, nc, target *nodeConn, a 
 		return protocol.WorkerStartAnswer{Queued: true, Reason: res.Reason}, nil
 	}
 	g.logLine("worker.resumed", "node", a.NodeID, "host", a.Hostname, "session", p.Continue, "owner", p.Owner)
-	return protocol.WorkerStartAnswer{SessionID: p.Continue, NodeID: a.NodeID, Hostname: a.Hostname, Project: a.Worker.Project, Harness: a.Harness, Model: a.Model}, nil
+	return protocol.WorkerStartAnswer{SessionID: p.Continue, NodeID: a.NodeID, Hostname: a.Hostname, Project: a.Worker.Project, Harness: a.Harness, Model: a.Model, OSSandbox: res.OSSandbox}, nil
 }
 
 // withHarnessInstalled marks the harness a continued or resumed worker already

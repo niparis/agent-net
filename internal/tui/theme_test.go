@@ -37,19 +37,14 @@ func TestSharedPieces(t *testing.T) {
 
 func TestSessionsUsePanels(t *testing.T) {
 	v := newModel(80, 24).testView()
-	for _, want := range []string{"╭─Machines", "╭─CTO", "╰"} {
+	for _, want := range []string{"╭─Machines", "╰"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q:\n%s", want, v)
 		}
 	}
 }
 
-func TestCTOHintFitsAndProgressShowsTrickle(t *testing.T) {
-	for _, line := range newModel(80, 24).ctoView(80, 7) {
-		if strings.Contains(line, "c: open the CTO") && strings.Contains(line, "…") {
-			t.Fatal("CTO hint is clipped")
-		}
-	}
+func TestProgressShowsTrickle(t *testing.T) {
 	if !strings.Contains(progressBar(.01, 4, roleGood), "█") {
 		t.Fatal("nonzero progress is invisible")
 	}
@@ -109,22 +104,6 @@ func TestMachineLoadColors(t *testing.T) {
 	}
 	if loadStyle(hotMachine).GetForeground() != roleError {
 		t.Fatal("hot load should use error")
-	}
-}
-
-func TestCTOTitleAndFocusedBorder(t *testing.T) {
-	old := testColorProfile
-	defer setTestColorProfile(old)
-	setTestColorProfile(termenv.TrueColor)
-	m := newModel(120, 34)
-	m.cto.harness, m.cto.model = "claude", "sonnet"
-	unfocused := m.ctoView(120, 10)[0]
-	if !strings.Contains(ansi.Strip(unfocused), "CTO · claude · sonnet") {
-		t.Fatalf("title: %q", unfocused)
-	}
-	m.focus = focusCTO
-	if m.ctoView(120, 10)[0] == unfocused {
-		t.Fatal("focused border did not change")
 	}
 }
 

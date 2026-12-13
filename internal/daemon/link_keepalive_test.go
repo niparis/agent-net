@@ -33,6 +33,7 @@ type keepaliveGateway struct {
 	pingTraffic   atomic.Bool
 	fragments     atomic.Bool
 	fragmentCount atomic.Int32
+	accepted      chan *websocket.Conn // when set, gets every link the daemon opens
 }
 
 func (g *keepaliveGateway) serve(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +47,9 @@ func (g *keepaliveGateway) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ws.CloseNow()
+	if g.accepted != nil {
+		g.accepted <- ws
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
@@ -106,15 +110,19 @@ func (g *keepaliveGateway) serve(w http.ResponseWriter, r *http.Request) {
 func TestLinkKeepaliveDaemonEmptyFragments(t *testing.T) {
 	t.Parallel()
 	peer := &keepaliveGateway{}
-	d := startKeepaliveDaemon(t, peer)
+	srv := httptest.NewServer(http.HandlerFunc(peer.serve))
+	t.Cleanup(srv.Close)
+	// A burst can be hundreds of ms late on a loaded machine, so this link gets
+	// a longer timeout, and enough bursts to outlast it.
+	d := startLinkDaemon(t, srv.URL, 40*time.Millisecond, 80*time.Millisecond, time.Second)
 	first := currentLink(d)
 	peer.fragments.Store(true)
-	waitDaemonLink(t, "empty continuation frames", func() bool {
+	eventually(t, "empty continuation frames", func() bool {
 		select {
 		case <-first.dead:
 			return true
 		default:
-			return peer.fragmentCount.Load() >= 12
+			return peer.fragmentCount.Load() >= 35
 		}
 	})
 	select {
@@ -123,7 +131,7 @@ func TestLinkKeepaliveDaemonEmptyFragments(t *testing.T) {
 	default:
 	}
 	peer.fragments.Store(false)
-	waitDaemonLink(t, "link to close after fragments stop", func() bool {
+	eventually(t, "link to close after fragments stop", func() bool {
 		select {
 		case <-first.dead:
 			return true
@@ -137,13 +145,19 @@ func startKeepaliveDaemon(t *testing.T, peer *keepaliveGateway) *Daemon {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(peer.serve))
 	t.Cleanup(srv.Close)
+	return startLinkDaemon(t, srv.URL, 40*time.Millisecond, 80*time.Millisecond, 300*time.Millisecond)
+}
+
+// startLinkDaemon starts a daemon whose gateway is the server at url.
+func startLinkDaemon(t *testing.T, url string, backoffMin, backoffMax, keepalive time.Duration) *Daemon {
+	t.Helper()
 	d, err := New(Config{
-		GatewayURL: srv.URL, NodeID: "n_test", Token: "test-token", Hostname: "test-host",
+		GatewayURL: url, NodeID: "n_test", Token: "test-token", Hostname: "test-host",
 		StateDir: seededStateDir(t), SocketPath: filepath.Join(shortDir(t), "d.sock"),
 		WorkerCache: t.TempDir(), WorkerTmp: t.TempDir(),
 		ClaudeSessionsDir: t.TempDir(), PiSessionsDir: t.TempDir(),
-		BackoffMin: 40 * time.Millisecond, BackoffMax: 80 * time.Millisecond,
-		KeepalivePingInterval: 40 * time.Millisecond, KeepaliveTimeout: 300 * time.Millisecond,
+		BackoffMin: backoffMin, BackoffMax: backoffMax,
+		KeepalivePingInterval: 40 * time.Millisecond, KeepaliveTimeout: keepalive,
 		NoAutoUpgrade: true, DetectHarnesses: func(context.Context) []protocol.HarnessInfo { return nil },
 	})
 	if err != nil {

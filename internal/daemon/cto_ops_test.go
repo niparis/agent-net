@@ -47,12 +47,12 @@ func TestCTOOpsHavePurposeSchemaExampleAndGate(t *testing.T) {
 			}
 			continue
 		}
-		class, ok := ctoActionClasses[op.Tool][op.Action]
+		spec, ok := mcpserver.CTOActionFor(op.Tool, op.Action)
 		if !ok {
 			t.Errorf("%s action %s.%s has no class", op.Name, op.Tool, op.Action)
 			continue
 		}
-		if class == ctoOwnerOnly && gate != "owner_words" {
+		if spec.Class == mcpserver.CTOActionOwnerOnly && gate != "owner_words" {
 			t.Errorf("%s owner-only op has gate %s", op.Name, gate)
 		}
 	}

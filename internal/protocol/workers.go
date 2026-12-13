@@ -101,6 +101,9 @@ type WorkerResumeResult struct {
 	QueueID  string `json:"queue_id,omitempty"`
 	Position int    `json:"position,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// OSSandbox is the OS wrapper the worker runs in again, for the notice of
+	// a restart that waited.
+	OSSandbox string `json:"os_sandbox,omitempty"`
 }
 
 // WorkerContinue is "worker.continue", gateway to the machine: start a new
@@ -217,14 +220,18 @@ func WorkerStartReportText(status, project, harness, startID, note string) strin
 
 // WorkerAcceptedStartText is the notice for a start that was accepted without
 // an answer and then became a worker. status is "started" or "starting". The
-// brief flags and the model note travel with it, because the accepted answer
-// came before either was known.
-func WorkerAcceptedStartText(startID, status, session, harness, model, project, host, worktree, branch, ownerLine, why string, briefFlags []BriefFlag, modelNote string) string {
+// brief flags travel with it because the accepted answer came before the judge.
+// The full picker note stays in agent_workers_find with detail:full.
+func WorkerAcceptedStartText(startID, status, session, harness, model, project, host, worktree, branch, ownerLine, why string, briefFlags []BriefFlag) string {
 	note := "the accepted start has begun; the task has been sent to the worker"
 	if status == "starting" {
 		note = "the accepted start has begun; the worker is being set up and gets its task when it is ready"
 	}
-	b := "[agent-net worker notice]\nstatus: " + status + "\nnote: " + note + "\nstart: " + startID + "\nworker: " + session + " (" + harness
+	b := "[agent-net worker notice]\nstatus: " + status + "\nnote: " + note
+	if startID != "" {
+		b += "\nstart: " + startID
+	}
+	b += "\nworker: " + session + " (" + harness
 	if model != "" {
 		b += ", " + model
 	}
@@ -241,9 +248,6 @@ func WorkerAcceptedStartText(startID, status, session, harness, model, project, 
 	if why != "" {
 		b += "\nwhy: " + why
 		b += "\nfull: agent_workers_find {worker, detail:full}"
-	}
-	if modelNote != "" {
-		b += "\nmodel note: " + modelNote
 	}
 	if note := BriefFlagsNote(briefFlags); note != "" {
 		b += "\n" + note
@@ -363,7 +367,9 @@ type WorkerInfo struct {
 type (
 	// WorkerStartFrame is "worker.start".
 	WorkerStartFrame struct {
-		FromCTO bool `json:"sender_cto,omitempty"`
+		NoticeID      string `json:"notice_id,omitempty"`
+		NoticeReceipt string `json:"notice_receipt,omitempty"`
+		FromCTO       bool   `json:"sender_cto,omitempty"`
 		// OwnerSelected says the caller's daemon found the start's selection
 		// fields in the owner's own words (selection owner_words). A model
 		// the owner names this way runs even when he paused it (decision 0188).
@@ -480,6 +486,11 @@ type (
 	}
 	// WorkerLaunch is "worker.launch", gateway to the machine.
 	WorkerLaunch struct {
+		// NoticeID preserves the accepted answer's reference in the final notice.
+		NoticeID      string      `json:"notice_id,omitempty"`
+		NoticeReceipt string      `json:"notice_receipt,omitempty"`
+		BriefFlags    []BriefFlag `json:"brief_flags,omitempty"`
+
 		// StartRef is the reference the gateway tracks this start under. A
 		// queued start uses it as its queue ID, and a machine names it when it
 		// reports that the start never became a worker.

@@ -146,6 +146,31 @@ func TestRestartSelfCleanStopExits(t *testing.T) {
 	}
 }
 
+// The daemon has no socket while it stops, so a slow stop says how long it took.
+func TestRestartSelfSlowStopIsLogged(t *testing.T) {
+	t.Setenv("XPC_SERVICE_NAME", "com.agent-net.daemon")
+	t.Setenv("AGENT_NET_NO_SERVICE", "")
+	t.Setenv("INVOCATION_ID", "")
+	h := newRestartHooks(t)
+	old := restartSlowStop
+	t.Cleanup(func() { restartSlowStop = old })
+	restartSlowStop = 10 * time.Millisecond
+	h.done = make(chan struct{})
+	var took []any
+	RestartSelf("/bin/true", func() { time.Sleep(20 * time.Millisecond) }, func(format string, args ...any) {
+		h.logf(format)
+		took = args
+	})
+	close(h.done)
+
+	if log := h.logged(); log != "restart: stopping the daemon took %s" {
+		t.Fatalf("a slow stop logged: %q", log)
+	}
+	if d, ok := took[0].(time.Duration); !ok || d < restartSlowStop {
+		t.Fatalf("logged duration = %v", took)
+	}
+}
+
 // systemd owns the process stop, and the same bound must apply before the
 // restart command is asked for.
 func TestRestartSelfSystemdBoundsStop(t *testing.T) {

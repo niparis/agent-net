@@ -858,7 +858,19 @@ func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch, se
 				d.notStarted(d.ctoCtx, l, "the worker started, but its task could not be sent: "+err.Error())
 				return
 			}
-			body := protocol.WorkerStartedText(out.SessionID, l.Harness, l.Model, l.Project, d.hostName(), time.Since(w.startedAt), l.Why, l.Title) + protocol.WorkerPermissionsLine(l.Permissions, l.Harness, out.OSSandbox) + "\n"
+			selection := protocol.ParseModelSelection(l.Harness, l.Provider, l.Model, l.Effort)
+			ownerLine := strings.TrimSpace(l.NoticeReceipt + " " + protocol.WorkerOwnerLine(l.Assessment, selection.Display()))
+			body := protocol.WorkerStartedText(out.SessionID, l.Harness, selection.LegacyModel(), l.Project, d.hostName(), time.Since(w.startedAt), l.Why, l.Title)
+			if l.NoticeID != "" {
+				body += "start: " + l.NoticeID + "\n"
+			}
+			if ownerLine != "" {
+				body += ownerLine + "\n"
+			}
+			body += protocol.WorkerPermissionsLine(l.Permissions, l.Harness, out.OSSandbox)
+			if flags := protocol.BriefFlagsNote(l.BriefFlags); flags != "" {
+				body += flags + "\n"
+			}
 			if _, err := d.send(d.ctoCtx, protocol.MsgSend{Sender: out.SessionID, Recipient: l.Owner, Type: protocol.TypeNotification, Body: body}); err != nil {
 				d.Logf("worker %s: started notice: %v", w.id, err)
 			}
@@ -1398,7 +1410,7 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 			break
 		}
 		d.wmu.Lock()
-		owner, stopping, done := w.owner, w.stopping, w.doneStatus != ""
+		owner, stopping, done, sandbox := w.owner, w.stopping, w.doneStatus != "", w.osSandbox
 		d.wmu.Unlock()
 		if owner != requester {
 			return nil, fmt.Errorf("only the session that started worker %s can start it again", sessionID)
@@ -1407,7 +1419,7 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 		// that handed back is ending now, even if its end has not started yet:
 		// wait for it, then start the session again.
 		if !stopping && !done {
-			return &protocol.WorkerResumeResult{}, nil
+			return &protocol.WorkerResumeResult{OSSandbox: sandbox}, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -1459,14 +1471,17 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 	}
 	defer d.releaseWorkerBase(row.Base)
 
-	if _, err := d.runWorkerResume(ctx, row, set); err != nil {
+	w, err := d.runWorkerResume(ctx, row, set)
+	if err != nil {
 		if canWait {
 			d.clearStartReservation()
 			freed = true
 		}
 		return nil, err
 	}
-	return &protocol.WorkerResumeResult{}, nil
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	return &protocol.WorkerResumeResult{OSSandbox: w.osSandbox}, nil
 }
 
 // resumeAnswerWait bounds a worker.resume. The gateway waits 75 s for the
@@ -1943,7 +1958,32 @@ func (d *Daemon) endFacts(w *worker, reason string) (status, note string) {
 // adoptWorkers takes back the workers that were running when the daemon last
 // stopped. A worker whose process is still the same run (same process ID and
 // start time) is adopted. Any other is ended and reported as lost.
+// noteWorkerProcesses records the processes of the workers that still run.
+// Start calls it before the socket opens, so the owner gate (insideSession)
+// knows them while adoption goes on.
+func (d *Daemon) noteWorkerProcesses() {
+	rows, err := d.st.workers()
+	if err != nil {
+		d.Logf("workers: %v", err)
+		return
+	}
+	var pids []int
+	for _, r := range rows {
+		if tok, alive := procToken(r.PID); r.EndedReason == "" && alive && tok == r.StartToken {
+			pids = append(pids, r.PID)
+		}
+	}
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	d.unadopted = pids
+}
+
 func (d *Daemon) adoptWorkers() {
+	defer func() {
+		d.wmu.Lock()
+		defer d.wmu.Unlock()
+		d.unadopted = nil // they are in d.workers now
+	}()
 	rows, err := d.st.workers()
 	if err != nil {
 		d.Logf("workers: %v", err)

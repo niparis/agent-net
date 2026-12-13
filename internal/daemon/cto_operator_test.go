@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/niparis/agent-net/internal/settings"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/niparis/agent-net/internal/mcpserver"
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 func TestCTOOperatorActionsClassified(t *testing.T) {
@@ -209,10 +210,8 @@ func TestCTOOperatorMergerUndo(t *testing.T) {
 
 func TestCTOOperatorAllowlistCoversOwnerMethods(t *testing.T) {
 	covered := protocol.CTOOperatorMethods()
-	for _, routes := range ctoChangeActions {
-		for _, method := range routes {
-			covered[method] = false
-		}
+	for _, spec := range mcpserver.CTOActionSpecs() {
+		covered[spec.Concrete] = false
 	}
 	for name := range ctoToolClasses {
 		covered[name] = false

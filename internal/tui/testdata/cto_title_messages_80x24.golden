@@ -6,6 +6,7 @@ you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or b
 │     Please check the deployment.                                             │
 │                                                                              │
 │                                                                              │
+│                                                                              │
 │ 1 thread · 0 system events                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─Conversation─────────────────────────────────────────────────────────────────╮
@@ -17,8 +18,7 @@ you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or b
 
 
 
-╭─Atlas · opencode · fake/m1───────────────────────────────────────────────────╮
-│                                                                              │
-│ c: open the Atlas                                                            │
-╰──────────────────────────────────────────────────────────────────────────────╯
+
+
+
 up/down thread  left/right msg  enter body  end latest  c Atlas  ? help  q quit

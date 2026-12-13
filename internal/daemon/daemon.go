@@ -222,6 +222,9 @@ type Config struct {
 	// testOSSandboxReady replaces the check that the OS sandbox can run on
 	// this machine (bubblewrap installed, user namespaces on).
 	testOSSandboxReady func() error
+	// testOSSandboxWrap replaces the wrapper's command line, so a test sees
+	// which workers are wrapped without starting a real sandbox.
+	testOSSandboxWrap func(workerID, bin string, args []string) (string, []string)
 
 	// Version is the agent-net version of this process (sent in hello).
 	Version string
@@ -556,7 +559,7 @@ type Daemon struct {
 	// session look new. It is loaded from the state database, so a daemon
 	// restart keeps it. Guarded by mu.
 	announcedSessions map[string]bool
-	// ownerStopped is when the owner stopped each OpenCode session that nothing
+	// ownerStopped is when the owner stopped each shared session that nothing
 	// lifted yet (Unix milliseconds), keyed by harness and native ID. It mirrors
 	// the state database, so a hello does not read it. Guarded by mu.
 	ownerStopped map[string]int64
@@ -646,6 +649,7 @@ type Daemon struct {
 	// wmu guards the workers started by this daemon (workers.go).
 	wmu       sync.Mutex
 	workers   map[string]*worker
+	unadopted []int // worker processes not yet in workers, under wmu
 	launchers map[string]launcher
 	// The independent retention loop owns the cursor while its pass is active.
 	workerSessionCleanupRunning atomic.Bool
@@ -876,6 +880,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	d.planCTORestart()
 	d.clearUrgentMarkers()
 	d.mcp.start(ctx)
+	d.noteWorkerProcesses()
 	ln, err := listenLocal(d, d.cfg.SocketPath)
 	if err != nil {
 		d.cancel()

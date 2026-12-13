@@ -25,7 +25,6 @@ type enterMsg struct {
 	name string
 	plan protocol.EnterPlan
 	err  error
-	cto  bool
 }
 
 // enterDoneMsg is the end of the entered command.
@@ -142,9 +141,14 @@ func (m Model) onResume(r resumeMsg) (Model, tea.Cmd) {
 }
 
 func (m Model) enterCmd(id, name string) tea.Cmd {
+	return m.enterCmdWithin(id, name, 30*time.Second)
+}
+
+// enterCmdWithin asks session_enter for the plan, and gives up after timeout.
+func (m Model) enterCmdWithin(id, name string, timeout time.Duration) tea.Cmd {
 	src, hsock, hpane := m.src, m.herdrSocket, m.herdrPaneID
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		plan, err := src.SessionEnter(ctx, protocol.EnterRequest{SessionID: id, HerdrSocket: hsock, HerdrPaneID: hpane})
 		return enterMsg{id: id, name: name, plan: plan, err: err}
@@ -153,9 +157,6 @@ func (m Model) enterCmd(id, name string) tea.Cmd {
 
 // onEnter runs the plan, or says why there is none.
 func (m Model) onEnter(r enterMsg) (Model, tea.Cmd) {
-	if r.cto && m.cto != nil {
-		m.cto.opening = false
-	}
 	if r.err == nil && r.plan.MoveToBackground {
 		if a, ok := m.agentByID(r.id); ok {
 			m.moveConfirm = &a
@@ -163,37 +164,16 @@ func (m Model) onEnter(r enterMsg) (Model, tea.Cmd) {
 		}
 	}
 	if r.err == nil && r.plan.OpenedHerdr {
-		if r.cto && m.cto != nil {
-			m.cto.enterNotice = ""
-			if strings.Contains(r.plan.Note, "The CTO's Claude conversation was closed") {
-				m.cto.enterNotice = r.plan.Note
-			}
-		}
 		m.say(sanitize(r.plan.Note))
 		return m, nil
 	}
 	switch {
 	case r.err != nil:
-		reason := enterFailure(r.name, r.err)
-		if r.cto && m.cto != nil {
-			m.cto.enterNotice = reason
-			m.cto.scroll = 0
-		}
-		m.showFail(reason)
-		return m, nil
-	case len(r.plan.Argv) == 0 && r.cto:
-		if m.cto != nil {
-			m.cto.enterNotice = firstNonEmpty(r.plan.Note, "Cannot enter the CTO from here.")
-			m.cto.scroll = 0
-		}
-		m.fail(sanitize(firstNonEmpty(r.plan.Note, "Cannot enter the CTO from here.")))
+		m.showFail(enterFailure(r.name, r.err))
 		return m, nil
 	case len(r.plan.Argv) == 0:
 		m.say(sanitize(firstNonEmpty(r.plan.Note, "Cannot enter "+r.name+" from here.")))
 		return m, nil
-	}
-	if r.cto && m.cto != nil {
-		m.cto.enterNotice = ""
 	}
 	cmd := enterCommand(r.plan)
 	m.enterNote = r.plan.Note
@@ -207,8 +187,10 @@ func (m Model) onEnter(r enterMsg) (Model, tea.Cmd) {
 	proxy.Name = name
 	proxy.Title = name + " - ctrl+] to come back"
 	host := r.plan.Host
+	// Only the CTO's conversation says it was closed. The owner should read
+	// that in place of the usual "Back from" line.
 	ctoNotice := ""
-	if r.cto && strings.HasPrefix(r.plan.Note, "The CTO's Claude conversation was closed") {
+	if strings.HasPrefix(r.plan.Note, "The CTO's Claude conversation was closed") {
 		ctoNotice = r.plan.Note
 	}
 	return m, run(proxy, func(err error) tea.Msg {
@@ -236,10 +218,6 @@ func (m Model) onEnterDone(r enterDoneMsg) (Model, tea.Cmd) {
 	}
 	switch {
 	case r.err == nil && r.ctoNotice != "":
-		if m.cto != nil {
-			m.cto.enterNotice = r.ctoNotice
-			m.cto.scroll = 0
-		}
 		m.say(sanitize(r.ctoNotice))
 	case r.err == nil:
 		if hint := strings.TrimSpace(herdrFallbackSuffix(m.enterNote)); hint != "" {

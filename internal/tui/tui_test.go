@@ -686,7 +686,7 @@ func TestViewHasEverythingAt80Columns(t *testing.T) {
 	for _, want := range []string{
 		"Mac", "old-box", "5 Settings", "cpu", "mem", "no claude",
 		"NAME", "MACHINE", "PROJECT", "MODEL", "STATUS", "CPU", "RAM", "TASK",
-		"tenebrae-53", "busy", "sessions ·", "CTO",
+		"tenebrae-53", "busy", "sessions ·",
 		"up/down select", "q quit",
 	} {
 		if !strings.Contains(out, want) {

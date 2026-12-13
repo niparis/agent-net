@@ -25,10 +25,10 @@ Selected session ─────────────────────
            13:57  <- strategies (Mac)  reply  delivered         │
            13:56  -> strategies (Mac)  request  replied         │
                                                                 │
-╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│ c: open the CTO                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
 up/down select  enter open (ctrl+] back)  m msg  x stop or remove  G groups  p pin  ? help  q quit

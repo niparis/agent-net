@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 	"testing"
 
+	"github.com/niparis/agent-net/internal/mcpserver"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -32,7 +32,7 @@ func TestCTOAtOnceRouting(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name+tc.args, func(t *testing.T) {
 			ran := false
-			_, err := routeCTOTool(context.Background(), tc.name, json.RawMessage(tc.args), func(context.Context, string, json.RawMessage) (any, error) { ran = true; return nil, nil })
+			_, err := routeCTOTool(context.Background(), tc.name, json.RawMessage(tc.args), func(context.Context, ctoResolved) (any, error) { ran = true; return nil, nil })
 			refused := err != nil && strings.Contains(err.Error(), "needs the owner's approval")
 			if refused != tc.needWords || ran == tc.needWords {
 				t.Fatalf("refused=%v ran=%v err=%v", refused, ran, err)
@@ -494,89 +494,24 @@ func TestCTOOpOwnerValueTakesOwnerWords(t *testing.T) {
 	}
 }
 
-// ctoActionCoverage lists what the class table and the routes disagree on: a
-// routed action with no class, a class with no route, and a class that is not
-// read, minor or proposal. Both tables are the source, so a new action needs no
-// test edit.
-func ctoActionCoverage(routes map[string]map[string]string, classes map[string]map[string]ctoToolClass) []string {
-	tools := map[string]bool{}
-	for tool := range routes {
-		tools[tool] = true
-	}
-	for tool := range classes {
-		tools[tool] = true
-	}
-	var names []string
-	for tool := range tools {
-		names = append(names, tool)
-	}
-	sort.Strings(names)
-
-	var problems []string
-	for _, tool := range names {
-		for _, action := range sortedKeys(routes[tool]) {
-			class, ok := classes[tool][action]
-			if !ok {
-				problems = append(problems, fmt.Sprintf("unclassified %s %s", tool, action))
-				continue
-			}
-			switch class {
-			case ctoRead, ctoMinor, ctoOwnerOnly:
-			default:
-				problems = append(problems, fmt.Sprintf("unknown class %q for %s %s", class, tool, action))
-			}
+// Every routed action carries a concrete call and a class, and the class is
+// the one the daemon uses for it.
+func TestCTOActionSpecCoverage(t *testing.T) {
+	for _, spec := range mcpserver.CTOActionSpecs() {
+		if spec.Concrete == "" {
+			t.Errorf("%s %s has no concrete call", spec.Tool, spec.Action)
 		}
-		for _, action := range sortedKeys(classes[tool]) {
-			if _, ok := routes[tool][action]; !ok {
-				problems = append(problems, fmt.Sprintf("class without route %s %s", tool, action))
-			}
+		if spec.Class != mcpserver.CTOActionMinor && spec.Class != mcpserver.CTOActionOwnerOnly {
+			t.Errorf("%s %s has class %q", spec.Tool, spec.Action, spec.Class)
 		}
-	}
-	return problems
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func TestCTOActionClassCoverage(t *testing.T) {
-	for _, problem := range ctoActionCoverage(ctoChangeActions, ctoActionClasses) {
-		t.Error(problem)
-	}
-}
-
-// TestCTOActionCoverageSeesNewActions proves the check reads both tables: an
-// action in one table alone is reported, and the same action in both passes.
-func TestCTOActionCoverageSeesNewActions(t *testing.T) {
-	route := map[string]map[string]string{"mcp_change": {"fixture_action": "fixture.call"}}
-	class := map[string]map[string]ctoToolClass{"mcp_change": {"fixture_action": ctoMinor}}
-	for _, tc := range []struct {
-		name    string
-		routes  map[string]map[string]string
-		classes map[string]map[string]ctoToolClass
-		want    string
-	}{
-		{"route without class", route, map[string]map[string]ctoToolClass{}, "unclassified mcp_change fixture_action"},
-		{"class without route", map[string]map[string]string{}, class, "class without route mcp_change fixture_action"},
-		{"unknown class", route, map[string]map[string]ctoToolClass{"mcp_change": {"fixture_action": "talk"}}, "unknown class"},
-		{"classed and routed", route, class, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			problems := ctoActionCoverage(tc.routes, tc.classes)
-			if tc.want == "" {
-				if len(problems) != 0 {
-					t.Fatalf("want no problem, got %v", problems)
-				}
-				return
-			}
-			if len(problems) != 1 || !strings.Contains(problems[0], tc.want) {
-				t.Fatalf("want %q, got %v", tc.want, problems)
-			}
-		})
+		raw := ctoSpecFixture(spec)
+		class, err := ctoClass(spec.Tool, raw)
+		if err != nil {
+			t.Errorf("%s %s: %v", spec.Tool, spec.Action, err)
+			continue
+		}
+		if class != ctoClassOf(spec.Class) {
+			t.Errorf("%s %s class = %s, want %s", spec.Tool, spec.Action, class, spec.Class)
+		}
 	}
 }

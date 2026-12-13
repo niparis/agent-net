@@ -20,40 +20,24 @@ var ctoDirectSettingsTools = map[string]string{
 	"agent_worker_profile_remove":   "worker_profile_remove",
 }
 
-// executeImmediateCTOTool runs a classified change at once through the
-// owner's own handlers and records a durable Inbox notice with its undo.
-func (d *Daemon) executeImmediateCTOTool(ctx context.Context, name string, raw json.RawMessage) (any, error) {
-	class, err := ctoClass(name, raw)
-	if err != nil {
-		return nil, err
-	}
+// executeImmediateCTOTool runs a resolved change at once through the owner's
+// own handlers and records a durable Inbox notice with its undo.
+func (d *Daemon) executeImmediateCTOTool(ctx context.Context, call ctoResolved) (any, error) {
 	words := verifiedWords(ctx)
-	if class == ctoOwnerOnly {
-		return d.applyOnOwnerWords(ctx, name, raw, words)
+	if call.Class == ctoOwnerOnly {
+		return d.applyOnOwnerWords(ctx, call, words)
 	}
 	// Every path below is the CTO's. An owner-value write acts as the CTO, or
 	// as the owner when his verified words approve it.
 	ctx = context.WithValue(ctx, ctoActorKey{}, "cto")
-	if name == "settings_change" {
-		concrete, args, _, e := ctoConcreteCall(name, raw)
-		if e != nil {
-			return nil, e
-		}
-		if concrete == "owner_operation" {
-			return d.executeCTOOperator(ctx, args)
-		}
+	if call.Tool == "settings_change" && call.Concrete == "owner_operation" {
+		return d.executeCTOOperator(ctx, call.Args)
 	}
-	direct := ctoDirectSettingsTools[name]
-	if class != ctoMinor && direct == "" {
-		return d.executeCTOTool(ctx, name, raw)
+	direct := ctoDirectSettingsTools[call.Tool]
+	if call.Class != ctoMinor && direct == "" {
+		return d.executeCTOTool(ctx, call.Tool, call.Raw)
 	}
-	concrete, args, _, err := ctoConcreteCall(name, raw)
-	if err != nil {
-		return nil, err
-	}
-	if direct != "" {
-		concrete = direct
-	}
+	concrete, args := call.Concrete, call.Args
 	var fields map[string]json.RawMessage
 	if len(args) > 0 && json.Unmarshal(args, &fields) != nil {
 		return nil, fmt.Errorf("bad CTO arguments")
@@ -109,15 +93,16 @@ func (d *Daemon) executeImmediateCTOTool(ctx context.Context, name string, raw j
 			fields["trust_folder"] = json.RawMessage("true")
 		}
 	}
-	args, err = json.Marshal(fields)
+	encoded, err := json.Marshal(fields)
 	if err != nil {
 		return nil, err
 	}
+	args = encoded
 	// This call is the CTO's, so an owner-value write acts as the CTO, or as
 	// the owner when his verified words approve it.
 	var result any
 	if direct != "" {
-		result, err = d.executeCTOTool(ctx, name, raw)
+		result, err = d.executeCTOTool(ctx, concrete, args)
 	} else {
 		result, err = d.executeCTOAction(ctx, concrete, args)
 	}
@@ -162,11 +147,8 @@ func (d *Daemon) ctoGraphHistory(ctx context.Context, after int64) ([]protocol.C
 // as protocol.CTOOwnerWordsActor, which the gateway accepts as the owner's
 // authority. The Inbox gets one line with his words, and the graph undo where
 // there is one. Without his words routeCTOTool refuses the call before this.
-func (d *Daemon) applyOnOwnerWords(ctx context.Context, name string, raw json.RawMessage, words string) (any, error) {
-	concrete, args, _, err := ctoConcreteCall(name, raw)
-	if err != nil {
-		return nil, err
-	}
+func (d *Daemon) applyOnOwnerWords(ctx context.Context, call ctoResolved, words string) (any, error) {
+	concrete, args := call.Concrete, call.Args
 	var fields map[string]json.RawMessage
 	if len(args) > 0 && json.Unmarshal(args, &fields) != nil {
 		return nil, errors.New("bad CTO arguments")
@@ -181,14 +163,16 @@ func (d *Daemon) applyOnOwnerWords(ctx context.Context, name string, raw json.Ra
 		}
 		delete(fields, "reason")
 	}
-	if args, err = json.Marshal(fields); err != nil {
+	encoded, err := json.Marshal(fields)
+	if err != nil {
 		return nil, err
 	}
+	args = encoded
 	// The newest CTO graph change is read before the lock: the lock makes this
 	// change the newest one when the history is read under it, which is all
 	// the undo needs, and no gateway read waits under the lock.
 	var last int64
-	if name == "graph_change" {
+	if call.Tool == "graph_change" {
 		data, e := d.call(ctx, "cto.graph_latest", nil)
 		if e != nil {
 			return nil, e
@@ -201,7 +185,7 @@ func (d *Daemon) applyOnOwnerWords(ctx context.Context, name string, raw json.Ra
 		}
 		last = latest.ID
 	}
-	result, history, err := d.ownerWordsGraphChange(ctx, name, concrete, args, last)
+	result, history, err := d.ownerWordsGraphChange(ctx, call.Tool, concrete, args, last)
 	if err != nil {
 		return nil, err
 	}

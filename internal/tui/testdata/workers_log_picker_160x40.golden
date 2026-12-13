@@ -28,13 +28,13 @@
 │ Recent      simple starts: luna codex 4, deepseek opencode 3, terra-low 2, terra medium codex 1 (last 10)                                                    │
 │ Not picked  sonnet claude - its max is hard                                                                                                                  │
 │ Not picked  deepseek opencode - kept for harder work                                                                                                         │
-│ ↓ 8 more lines                                                                                                                                               │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Not picked  terra codex - its max is hard                                                                                                                    │
+│ Not picked  sol codex - its max is hard                                                                                                                      │
+│ Not picked  terra max codex - its max is very_complex                                                                                                        │
+│ Not picked  terra-low - kept for harder work                                                                                                                 │
+│ Not picked  terra medium codex - kept for harder work                                                                                                        │
+│             Automatic picks may be at most one level below their max.                                                                                        │
 │                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-│ c: open the CTO                                                                                                                                              │
+│ Note        the worker ended after its hand-back; a message from you starts it again                                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 tab sub tab  ↑↓ select run  → details  ? help  q quit

@@ -26,7 +26,9 @@ import (
 // The start names this machine by the name the gateway shows, not its reported
 // host name: that is the routing that once relayed a same-machine start to
 // itself, so the thread got no turn and wrote no rollout.
-func TestRealCodexFirstMessageAndSecondTurn(t *testing.T) {
+func realCodexFirstMessageNode(t *testing.T) (*workerNode, *testGateway, string, string, string) {
+	t.Helper()
+	isolateCodexTest(t)
 	bin := os.Getenv("AGENT_NET_REAL_CODEX_BIN")
 	if bin == "" {
 		t.Skip("set AGENT_NET_REAL_CODEX_BIN to the real codex binary to run this check")
@@ -100,6 +102,12 @@ requires_openai_auth = false
 	var renamed protocol.NodeRenameResult
 	mustJSON(t, n.cli.mustCall("node_rename", protocol.NodeRenameRequest{NodeID: n.d.NodeID(), Name: "Codex-Probe"}), &renamed)
 	cto := registerCTO(t, n.d)
+
+	return n, g, codexHome, cto, repo
+}
+
+func TestRealCodexFirstMessageAndSecondTurn(t *testing.T) {
+	n, g, codexHome, cto, repo := realCodexFirstMessageNode(t)
 
 	const first = "first probe: reply in one word."
 	r, err := n.d.sessionStart(context.Background(), protocol.SessionStartRequest{

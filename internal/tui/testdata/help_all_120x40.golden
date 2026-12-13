@@ -8,7 +8,6 @@ Keys · all screens ────────────────────
   ctrl+p                 find a session by name, project, folder, machine or task
   R                      refresh
   c                      open the CTO session
-  C                      focus the CTO box
   ?                      help
   q, ctrl+c              quit
 
@@ -35,6 +34,7 @@ Keys · all screens ────────────────────
   ⚙                      a worker agent-net started; it always runs in the background
   ★                      repo lead; dim when no lead session is live
 
+ Graph
   more below
 
 up/down scroll  ? this screen  esc close

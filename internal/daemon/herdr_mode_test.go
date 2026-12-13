@@ -106,6 +106,56 @@ func TestPiSessionInTheOwnersHerdrKeepsItsReport(t *testing.T) {
 	}
 }
 
+func TestAgyHerdrModeProbeSharesPaneAndClientLookups(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "herdr")
+	writeExecutable(t, bin, "#!/bin/sh\nexit 1\n")
+	socket := filepath.Join(t.TempDir(), "agent-net.sock")
+	ownerSocket := filepath.Join(t.TempDir(), "owner.sock")
+	const firstPID, secondPID, ownerPID = 50101, 50102, 50103
+	envs := map[int][]string{
+		firstPID:  {"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1", "HERDR_SOCKET_PATH=" + socket, "HERDR_BIN_PATH=" + bin},
+		secondPID: {"HERDR_ENV=1", "HERDR_PANE_ID=w1:p2", "HERDR_SOCKET_PATH=" + socket, "HERDR_BIN_PATH=" + bin},
+		ownerPID:  {"HERDR_ENV=1", "HERDR_PANE_ID=w2:p1", "HERDR_SOCKET_PATH=" + ownerSocket, "HERDR_BIN_PATH=" + bin},
+	}
+	lookups := map[int]int{}
+	old := swapProcessEnviron(func(prev func(int) []string) func(int) []string {
+		return func(pid int) []string {
+			if env, ok := envs[pid]; ok {
+				lookups[pid]++
+				return env
+			}
+			return prev(pid)
+		}
+	})
+	t.Cleanup(func() { setProcessEnviron(old) })
+
+	clients := &fakeHerdrClients{}
+	d := &Daemon{cfg: Config{testHerdrClientAttached: clients.check}}
+	d.herdrOwnSocket = socket
+	infos := []protocol.SessionInfo{{PID: firstPID}, {PID: secondPID}}
+	d.setAgyModes(infos)
+	if got := clients.requests(); got != 1 {
+		t.Fatalf("the shared agent-net herdr got %d client checks, want one", got)
+	}
+	for _, pid := range []int{firstPID, secondPID} {
+		if got := lookups[pid]; got != 1 {
+			t.Errorf("pid %d pane was read %d times, want once", pid, got)
+		}
+	}
+
+	clients = &fakeHerdrClients{}
+	d.cfg.testHerdrClientAttached = clients.check
+	d.herdrOwnSocket = ""
+	infos = []protocol.SessionInfo{{PID: ownerPID}}
+	d.setAgyModes(infos)
+	if got := clients.requests(); got != 0 {
+		t.Fatalf("the owner's herdr got %d client checks, want none", got)
+	}
+	if got := lookups[ownerPID]; got != 1 {
+		t.Fatalf("the owner's herdr pane was read %d times, want once", got)
+	}
+}
+
 // fakeCodexWindow is a `codex resume --remote unix:// <thread>` process in the
 // pane. Only its argument vector is faked, as a script cannot show it.
 func fakeCodexWindow(t *testing.T, env []string, thread string) {

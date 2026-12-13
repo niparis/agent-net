@@ -34,31 +34,6 @@ type layout struct {
 
 const maxMachineRows = 5
 
-// ctoBoxHeight keeps half the rows previously reserved for the CTO. Round up
-// when the old height is odd so that its latest output still has room.
-func (m Model) ctoBoxHeight(tab int) int {
-	if !m.showCTOBox(tab) {
-		return 0
-	}
-	h := max(m.height, 10)
-	box := min(max((h-1)/3, 6), max(h-4, 1))
-	if tab == quotasTab && h <= 24 && box > 6 {
-		box = 6
-	}
-	box = (box + 1) / 2
-	if tab == messagesTab {
-		// The conversation pane is the reason to be on this tab. The strip
-		// keeps its title, one line of the CTO's latest words and the hint.
-		box = min(box, 4)
-	}
-	return box
-}
-
-// showCTOBox hides the box on the Graph tab: the canvas needs those rows.
-func (m Model) showCTOBox(tab int) bool {
-	return tab != graphTab || m.focus == focusCTO || m.mapOn
-}
-
 // layout divides the height between the parts. The sessions table gets what
 // the detail pane and the feed leave; on a tall terminal they grow too. With
 // expand the detail pane takes the room of the feed.
@@ -73,8 +48,7 @@ func (m Model) layout() layout {
 		l.machines++ // the "+N more" line
 	}
 	if m.mode == modeNormal {
-		box := m.ctoBoxHeight(m.tab)
-		fixed := 1 + max(l.machines, 1) + 3 + 1 + box
+		fixed := 1 + max(l.machines, 1) + 3 + 1
 		if l.banner {
 			fixed++
 		}
@@ -180,8 +154,7 @@ func (m Model) renderView() string {
 			add(s)
 		}
 	default:
-		box := m.ctoBoxHeight(m.tab)
-		contentHeight := h - keyRows - box
+		contentHeight := h - keyRows
 		switch {
 		case m.archive != nil:
 			out = append(out, m.titleLine(w))
@@ -216,10 +189,6 @@ func (m Model) renderView() string {
 		for len(out) < contentHeight {
 			out = append(out, "")
 		}
-		if m.cto != nil && box > 0 {
-			out = append(out, m.ctoView(w, box)...)
-		}
-
 	}
 	// The key line sits on the last row; blank rows fill the gap. A result
 	// replaces its hints there, so no row is added or removed.
@@ -1787,7 +1756,7 @@ func messagesLayout(w, h int) messagesGeometry {
 
 // messagesBodyHeight is the height messagesView gets from renderView.
 func (m Model) messagesBodyHeight() int {
-	return max(m.height, 10) - 1 - m.ctoBoxHeight(messagesTab)
+	return max(m.height, 10) - 1
 }
 
 // messageThread is the lines of the selected conversation, with the header
