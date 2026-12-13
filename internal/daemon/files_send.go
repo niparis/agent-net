@@ -147,7 +147,11 @@ func (d *Daemon) sendPreparedFiles(ctx context.Context, req FileSend, out *Outgo
 }
 
 // fileRules builds the path rules for a session of this machine: its project
-// and worktree are the roots; agent-net's own folders are private.
+// and worktree are the roots; agent-net's own folders are private. A file that
+// arrived for the session sits in the session's own inbox folder under the
+// state folder, and the message that brought it names that path, so the inbox
+// is a root too: a session must be able to pass a received file on. No other
+// session's inbox is a root.
 func (d *Daemon) fileRules(session string, allowSecrets bool) (FileRules, error) {
 	ls := d.sessionByID(session)
 	if ls == nil {
@@ -162,6 +166,11 @@ func (d *Daemon) fileRules(session string, allowSecrets bool) (FileRules, error)
 	}
 	if len(roots) == 0 && info.Cwd != "" {
 		roots = append(roots, info.Cwd)
+	}
+	// A missing inbox has no received file in it, and an unresolved root would
+	// not match the resolved path of one.
+	if inbox := d.fileSessionInboxDir(session); isDir(inbox) {
+		roots = append(roots, inbox)
 	}
 	fc := d.fileConfig()
 	cfgDir := d.cfg.NodeConfigDir
