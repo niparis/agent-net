@@ -42,12 +42,12 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 	if err != nil {
 		if ref != "HEAD" {
 			localErr := err
-			base, remoteBase, err = fetchRequestedRemoteBase(ctx, main, requestedBase[0])
+			base, remoteBase, err = d.fetchRequestedRemoteBase(ctx, main, requestedBase[0])
 			if err != nil {
-				return fmt.Errorf("base branch %q does not exist: %w", requestedBase[0], err)
+				return err
 			}
 			if !remoteBase {
-				return fmt.Errorf("base branch %q does not exist: %w", requestedBase[0], localErr)
+				return &baseBranchError{name: requestedBase[0], missing: true, err: localErr}
 			}
 		} else {
 			if isGitWorktree(ctx, main) {
@@ -118,9 +118,27 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 	return nil
 }
 
+// baseBranchError is a failed lookup of the base branch a worker starts from.
+// missing is set only when git reported the ref as missing. Any other failure,
+// such as a fetch that was killed, keeps git's reason instead.
+type baseBranchError struct {
+	name    string
+	missing bool
+	err     error
+}
+
+func (e *baseBranchError) Error() string {
+	if e.missing {
+		return fmt.Sprintf("base branch %q does not exist: %v", e.name, e.err)
+	}
+	return fmt.Sprintf("base branch %q: %v", e.name, e.err)
+}
+
+func (e *baseBranchError) Unwrap() error { return e.err }
+
 // fetchRequestedRemoteBase resolves remote/branch only after the same name
 // failed as a local branch, so local branches keep precedence.
-func fetchRequestedRemoteBase(ctx context.Context, repo, name string) (string, bool, error) {
+func (d *Daemon) fetchRequestedRemoteBase(ctx context.Context, repo, name string) (string, bool, error) {
 	if !strings.Contains(name, "/") {
 		return "", false, nil
 	}
@@ -142,15 +160,34 @@ func fetchRequestedRemoteBase(ctx context.Context, repo, name string) (string, b
 		_, fetchErr := gitOutWithContext(fctx, repo, "fetch", "--quiet", "--no-tags", remote, "+refs/heads/"+branch+":"+remoteRef)
 		cancel()
 		if fetchErr != nil {
-			return "", true, fetchErr
+			return d.baseAfterFailedFetch(ctx, repo, name, remoteRef, fetchErr)
 		}
 		base, err := gitOut(ctx, repo, "rev-parse", "--verify", remoteRef+"^{commit}")
 		if err != nil {
-			return "", true, err
+			return "", true, &baseBranchError{name: name, err: fmt.Errorf("cannot read %s after the fetch: %w", name, err)}
 		}
 		return base, true, nil
 	}
 	return "", false, nil
+}
+
+// baseAfterFailedFetch decides a base after its fetch failed. A remote branch
+// that git reports as gone is missing. Any other failure, such as a killed or
+// timed-out fetch under load, falls back to the remote-tracking ref that an
+// earlier fetch left, and the log says so. Without that ref the start fails
+// and names the fetch.
+func (d *Daemon) baseAfterFailedFetch(ctx context.Context, repo, name, remoteRef string, fetchErr error) (string, bool, error) {
+	var gitErr *workerGitError
+	if errors.As(fetchErr, &gitErr) && strings.Contains(gitErr.stderr, "couldn't find remote ref") {
+		return "", true, &baseBranchError{name: name, missing: true, err: fetchErr}
+	}
+	if base, err := gitOut(ctx, repo, "rev-parse", "--verify", remoteRef+"^{commit}"); err == nil {
+		if d.log != nil {
+			d.log.Printf("worktree base: starting from local %s %s, the fetch failed: %v in %s", name, shortCommit(base), fetchErr, repo)
+		}
+		return base, true, nil
+	}
+	return "", true, &baseBranchError{name: name, err: fmt.Errorf("fetch of %s failed: %w", name, fetchErr)}
 }
 
 // staleConfigLockAge is how long an empty .git/config.lock must sit before the
