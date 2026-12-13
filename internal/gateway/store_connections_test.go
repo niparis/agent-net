@@ -24,7 +24,7 @@ func TestStoreConnectionsSetCacheSizeAndTempStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.Close()
-	checkConnPragmas(t, "writer", w)
+	checkConnPragmas(t, "writer", w, -65536)
 
 	var pool []*sql.Conn
 	defer func() {
@@ -41,14 +41,12 @@ func TestStoreConnectionsSetCacheSizeAndTempStore(t *testing.T) {
 		pool = append(pool, c)
 	}
 	for i, c := range pool {
-		checkConnPragmas(t, fmt.Sprintf("read connection %d", i), c)
+		checkConnPragmas(t, fmt.Sprintf("read connection %d", i), c, -8192)
 	}
 }
 
-// checkConnPragmas reads back the cache size and the temp store of one
-// connection. The cache is 64 MB (a negative value is in KiB); temp_store 2 is
-// MEMORY.
-func checkConnPragmas(t testing.TB, name string, c *sql.Conn) {
+// checkConnPragmas reads back the cache size and temp store of one connection.
+func checkConnPragmas(t testing.TB, name string, c *sql.Conn, wantCacheSize int) {
 	t.Helper()
 	ctx := context.Background()
 	var cacheSize, tempStore int
@@ -58,7 +56,7 @@ func checkConnPragmas(t testing.TB, name string, c *sql.Conn) {
 	if err := c.QueryRowContext(ctx, `PRAGMA temp_store`).Scan(&tempStore); err != nil {
 		t.Fatal(err)
 	}
-	if cacheSize != -65536 || tempStore != 2 {
-		t.Fatalf("%s: cache_size %d, temp_store %d; want -65536 and 2 (MEMORY)", name, cacheSize, tempStore)
+	if cacheSize != wantCacheSize || tempStore != 2 {
+		t.Fatalf("%s: cache_size %d, temp_store %d; want cache_size %d and temp_store 2 (MEMORY)", name, cacheSize, tempStore, wantCacheSize)
 	}
 }

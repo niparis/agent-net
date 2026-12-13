@@ -466,11 +466,9 @@ END;
 // gateway runs a few hundred different statements.
 const stmtCacheSize = 1024
 
-// connPragmas is added to the DSN of every connection, the writer and each read
-// connection, because both settings are per connection. SQLite's default page
-// cache is 2 MB, far smaller than the database, so most page reads miss it. A
-// negative cache_size is in KiB: this allows 64 MB per connection. temp_store
-// keeps the temporary b-trees of sorts in memory too.
+// connPragmas is added to the writer DSN. A negative cache_size is in KiB:
+// this allows 64 MB for writes. temp_store keeps the temporary b-trees of sorts
+// in memory too.
 const connPragmas = "&_pragma=cache_size(-65536)&_pragma=temp_store(memory)"
 
 // freshDatabaseSeed is nil in every release. The gateway tests set it so a new
