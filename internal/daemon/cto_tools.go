@@ -115,9 +115,6 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 	if name == "cto_placement_memory" {
 		return d.ctoPlacementMemory(ctx, raw)
 	}
-	if name == "cto_standing_orders" {
-		return d.ctoStandingOrders(ctx, raw)
-	}
 	if name == "cto_ops_list" {
 		return d.ctoOpsList(raw)
 	}

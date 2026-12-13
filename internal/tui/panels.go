@@ -34,7 +34,7 @@ const (
 	panelTimeZone        = "Time zone"
 	panelNotifications   = "Notifications"
 	panelTips            = "Tips"
-	panelStanding        = "Standing orders and notes"
+	panelStanding        = "Notes"
 	panelWorkingRules    = "Working rules and guidance"
 	panelNeedsYou        = "Needs you"
 	panelInboxDetail     = "Inbox detail"

@@ -184,7 +184,7 @@ Key `5` opens it.
 - `Time zone`
 - `Notifications`
 - `Tips`
-- `Standing orders and notes`
+- `Notes`
 - `Working rules and guidance`
 
 ### Keys
@@ -363,7 +363,6 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `cto_new` | cto | Start a new CTO conversation. The timeline stays. | - |
 | `cto_owner_items_find` | cto | Find the held requests that wait for the owner, each with its answer call. | - |
 | `cto_placement_memory` | cto | Read or save placement answers explicitly given by the owner. | `read`, `save` |
-| `cto_standing_orders` | cto | List, save, update, remove, search or read history of standing orders. | `save`, `read`, `list`, `remove`, `search`, `history`, `update` |
 | `cto_ui_show` | cto | Show the owner a TUI tab with an item selected, or a short notice. Fails with no TUI open when no local TUI is connected. | - |
 | `graph_change` | cto | Change the graph or undo. Lifecycle removal (node_remove, agent_tombstone, repo_archive) is a rare op in cto_op and runs only with the owner's words in owner_words; other actions apply at once. | `charter_set`, `node_add`, `node_remove`, `edge_set`, `edge_remove`, `settings_set`, `undo`, `repo_create`, `repo_archive`, `agent_create`, `agent_tombstone`, `lead_set`, `scope_set`, `scope_remove` |
 | `mcp_call` | cto | Call a tool on a shared MCP server at once. Credentials never appear in the call. | - |

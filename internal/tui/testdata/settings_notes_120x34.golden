@@ -1,4 +1,6 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy                                updated 14:05:00
+  Configure integrations
+
 Machines
   The name every machine in your network shows for each machine.
   NAME                  HOST NAME             VERSION       ONLINE
@@ -19,10 +21,8 @@ Tips
   Tips: on
   Restart tips
 
-Standing orders and notes
-  Your lasting instructions to the CTO, and the notes agents keep.
-  Add a standing order
-  Do what I say.  (you, 2023-11-14)
+Notes
+  The notes agents keep.
   Note [fact] deploy-order: what ships first  (project demo)
 ▸ Note [feedback] report-style: short plain words  (owner)  unused 30 days
 ╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮

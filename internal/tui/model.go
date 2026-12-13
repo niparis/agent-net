@@ -183,7 +183,6 @@ type Model struct {
 	showHiddenNodes           bool
 	settingsRow               int
 	settingValues             []protocol.SettingView
-	standing                  []protocol.StandingOrder
 	notes                     []protocol.StandingOrder
 	standingRemoved           *protocol.StandingOrder
 	settingEdit               int
@@ -1365,8 +1364,6 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.projectRenameKey(k)
 	case modeTimeZone:
 		return m.timeZoneKey(k)
-	case modeStandingAdd:
-		return m.standingAddKey(k)
 	case modeSettingValue:
 		return m.settingValueKey(k)
 	case modeSettingRepo:

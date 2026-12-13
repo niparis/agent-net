@@ -1733,9 +1733,9 @@ visible even when an Agent has its own refusal. Free-text rules grant no tool
 rights. An absent charter adds no limit, deploy approval or charter prompt.
 The removed consumers, needs and notes attributes cannot be written.
 
-## Standing orders
+## Standing orders (removed)
 
-The CTO's start text carries the owner's standing orders, read from the gateway when the text is built, and it can read them again with `cto_standing_orders`. The gateway stores them. The CTO can save and remove them on the owner's instruction, and every save or removal leaves an audit line with an undo. The notice and the TUI list show the source, `owner` or `cto`. A machine that is enrolled can send the frames, so the gateway trusts the daemons of your machines, as it does for every other frame. A prompt-injected CTO could save a false order: the list in Settings shows each order and its source, and the owner can remove one at any time. A Claude CTO gets its current charter on its next prompt after a change, and again after a compaction. When the gateway cannot answer, nothing is sent: a failed read never looks like a removed charter.
+The owner's standing orders are gone: they live in charters now, and migration 272 deleted the rows. No tool saves or removes an order, so the CTO cannot be made to keep a false one. The `standing_orders` table still holds the gateway notes. A Claude CTO gets its current charter on its next prompt after a change, and again after a compaction. When the gateway cannot answer, nothing is sent: a failed read never looks like a removed charter.
 
 Topic subscriptions on the daemon socket use the owner gate: agent clients and
 commands in an agent session's process tree are refused. The gateway accepts

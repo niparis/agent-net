@@ -314,6 +314,12 @@ DROP TABLE teams`,
 CREATE INDEX sessions_online_workers ON sessions (online) WHERE online=1 AND worker<>'';
 CREATE INDEX delivery_changes_caller ON delivery_changes (caller, state, revision);
 CREATE INDEX messages_agent_net_pending ON messages (sender, idem_key) WHERE sender='agent-net' AND state IN ('stored','dispatched')`,
+	// 272: removes the owner's standing orders and rules. They live in
+	// charters now and no code reads them. Notes, answers and the table stay.
+	// The delete trigger copies each removed row into the history table, so
+	// the order rows are purged from it after.
+	`DELETE FROM standing_orders WHERE kind IN ('order','rule');
+DELETE FROM standing_order_history WHERE kind IN ('order','rule')`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The

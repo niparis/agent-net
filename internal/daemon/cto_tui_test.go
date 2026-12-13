@@ -118,18 +118,16 @@ func TestCTOSessionTextMasksSecrets(t *testing.T) {
 
 // startBlockConversation writes the conversation of a new CTO: its first owner
 // message carries the start block the model reads: the charter, the note
-// titles, the standing orders and the handover pointer.
+// titles and the handover pointer.
 const (
 	ctoStartCharter = "[agent-net] Your agent charter:\npurpose: run the network\nrules: plain English"
 	ctoStartNotes   = "[agent-net] Your notes (1): deploy-order. Read one with agent_notes_find; save one with agent_note_write."
 	ctoStartOwner   = "please check the release"
 )
 
-var ctoStartOrders = protocol.StandingOrdersBrief([]protocol.StandingOrder{{ID: "o1", Text: "reply in French"}})
-
 func writeCTOStartBlockConversation(t *testing.T, f *ctoFixture) {
 	t.Helper()
-	block := joinCharter(ctoStartCharter, joinCharter(ctoStartNotes, joinCharter(ctoStartOrders, protocol.HandoverPointer("handover-2026-12-12"))))
+	block := joinCharter(ctoStartCharter, joinCharter(ctoStartNotes, protocol.HandoverPointer("handover-2026-12-12")))
 	writeCTOConversation(t, f, prependStartBlock(block, ctoStartOwner))
 }
 
@@ -159,11 +157,10 @@ func ctoMessageTexts(t *testing.T, messages []json.RawMessage) []string {
 	return out
 }
 
-// A CTO with no agent charter gets its standing orders and handover pointer
-// alone in the start block. The timeline still shows only the owner's words.
+// A CTO with no agent charter gets its handover pointer alone in the start block. The timeline still shows only the owner's words.
 func TestCTOEventsHideAStartBlockWithoutACharter(t *testing.T) {
 	f := startCTOCompactionFixture(t)
-	writeCTOConversation(t, f, prependStartBlock(joinCharter(ctoStartOrders, protocol.HandoverPointer("handover-2026-12-12")), ctoStartOwner))
+	writeCTOConversation(t, f, prependStartBlock(protocol.HandoverPointer("handover-2026-12-12"), ctoStartOwner))
 	var events protocol.CTOEvents
 	if err := json.Unmarshal(f.cli.mustCall("cto_events", nil), &events); err != nil {
 		t.Fatal(err)
