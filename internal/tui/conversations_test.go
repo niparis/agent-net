@@ -66,7 +66,9 @@ func TestAgentNetNoticeToALeadLandsInSystem(t *testing.T) {
 	// map, and its row starts with the lead, so the sender check cannot save
 	// the notice that joins it.
 	threadFeed(&m,
-		ev(1, -3*time.Minute, "msg.stored", "brief", lead, "agent-net", protocol.TypeRequest, nil),
+		ev(1, -3*time.Minute, "msg.stored", "brief", lead, "agent-net", protocol.TypeRequest, func(e *protocol.FeedEvent) {
+			e.ConversationID = "c_closing"
+		}),
 		ev(2, -time.Minute, "msg.stored", "closing", "agent-net", lead, protocol.TypeNotification, func(e *protocol.FeedEvent) {
 			e.ConversationID = "c_closing"
 		}),

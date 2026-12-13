@@ -65,7 +65,9 @@ func TestMessagesMisfiledNoticeProofScenario(t *testing.T) {
 		m.tab, m.focus = messagesTab, focusFeed
 		m.snap.Agents = append(m.snap.Agents, agent(lead, "n_mac", "Mac", "claude", "tenebrae - lead", nil))
 		threadFeed(&m,
-			ev(1, -3*time.Minute, "msg.stored", "brief", lead, "agent-net", protocol.TypeRequest, nil),
+			ev(1, -3*time.Minute, "msg.stored", "brief", lead, "agent-net", protocol.TypeRequest, func(e *protocol.FeedEvent) {
+				e.ConversationID = "c_closing"
+			}),
 			ev(2, -time.Minute, "msg.stored", "closing", "agent-net", lead, protocol.TypeNotification, func(e *protocol.FeedEvent) {
 				e.ConversationID = "c_closing"
 			}),
