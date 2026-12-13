@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/testsock"
 )
 
 // A lasting Claude background session that leaves discovery writes one log
@@ -48,10 +49,11 @@ func TestClaudeBackgroundSessionGoneLogsOnce(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
-	t.Setenv("AGENT_NET_SOCKET", filepath.Join(t.TempDir(), "d.sock"))
+	sock := testsock.Path(t, "d.sock")
+	t.Setenv("AGENT_NET_SOCKET", sock)
 	d, err := New(Config{
 		StateDir:          t.TempDir(),
-		SocketPath:        filepath.Join(t.TempDir(), "d.sock"),
+		SocketPath:        sock,
 		ClaudeSessionsDir: sessions,
 		claudeRosterPath:  roster,
 		Logger:            log.New(logs, "", 0),
@@ -172,10 +174,11 @@ func TestClaudeLostSessionKeepsItsOwnVersionAndExit(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
-	t.Setenv("AGENT_NET_SOCKET", filepath.Join(t.TempDir(), "d.sock"))
+	sock := testsock.Path(t, "d.sock")
+	t.Setenv("AGENT_NET_SOCKET", sock)
 	d, err := New(Config{
 		StateDir:          t.TempDir(),
-		SocketPath:        filepath.Join(t.TempDir(), "d.sock"),
+		SocketPath:        sock,
 		ClaudeSessionsDir: sessions,
 		claudeRosterPath:  roster,
 		Logger:            log.New(logs, "", 0),
@@ -253,10 +256,11 @@ func TestSetSessionsDoesNotWaitForTheLossReport(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
-	t.Setenv("AGENT_NET_SOCKET", filepath.Join(t.TempDir(), "d.sock"))
+	sock := testsock.Path(t, "d.sock")
+	t.Setenv("AGENT_NET_SOCKET", sock)
 	d, err := New(Config{
 		StateDir:          t.TempDir(),
-		SocketPath:        filepath.Join(t.TempDir(), "d.sock"),
+		SocketPath:        sock,
 		ClaudeSessionsDir: sessions,
 		claudeRosterPath:  roster,
 		TempFolders:       []string{},
@@ -304,10 +308,11 @@ func TestClaudeWorkerGoneIsNotLogged(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
-	t.Setenv("AGENT_NET_SOCKET", filepath.Join(t.TempDir(), "d.sock"))
+	sock := testsock.Path(t, "d.sock")
+	t.Setenv("AGENT_NET_SOCKET", sock)
 	d, err := New(Config{
 		StateDir:          t.TempDir(),
-		SocketPath:        filepath.Join(t.TempDir(), "d.sock"),
+		SocketPath:        sock,
 		ClaudeSessionsDir: filepath.Join(t.TempDir(), "sessions"),
 		Logger:            log.New(logs, "", 0),
 		TempFolders:       []string{},

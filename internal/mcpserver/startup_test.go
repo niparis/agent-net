@@ -113,7 +113,7 @@ func (s *silentDaemon) answerNow() {
 func TestInitializeAndToolsListAnswerWhileTheDaemonIsHung(t *testing.T) {
 	testsock.Skip(t)
 	t.Setenv("AGENT_NET_WORKER", "")
-	socket := t.TempDir() + "/d.sock"
+	socket := testsock.Path(t, "d.sock")
 	daemon := newSilentDaemon(t, socket)
 	d := NewDaemon(socket, map[string]any{"client": "mcp", "harness": "claude", "native_id": "n_test"})
 

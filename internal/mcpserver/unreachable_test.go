@@ -38,7 +38,7 @@ func (l *logLines) all() []string {
 // name that path and the reason, not only "not reachable".
 func TestDaemonCallNamesTheSocketAndTheReason(t *testing.T) {
 	testsock.Skip(t)
-	socket := filepath.Join(t.TempDir(), "missing", "daemon.sock")
+	socket := filepath.Join(testsock.Dir(t), "missing", "daemon.sock")
 	d := NewDaemon(socket, map[string]any{"client": "mcp"})
 	t.Cleanup(d.Close)
 	_, err := d.Call(context.Background(), "list", nil)
@@ -53,7 +53,7 @@ func TestDaemonCallNamesTheSocketAndTheReason(t *testing.T) {
 // One line per outage on the log, not one per call or per reconnect.
 func TestDaemonLogsOneLineWhenItCannotConnect(t *testing.T) {
 	testsock.Skip(t)
-	socket := filepath.Join(t.TempDir(), "missing", "daemon.sock")
+	socket := filepath.Join(testsock.Dir(t), "missing", "daemon.sock")
 	var logs logLines
 	d := NewDaemon(socket, map[string]any{"client": "mcp"})
 	d.Logf = logs.logf
@@ -127,7 +127,7 @@ func refuseHellos(t *testing.T, socket, reason string) {
 // A Codex MCP process has one connection for the root and one per thread. An
 // outage is logged once for the process, not once per connection.
 func TestThreadConnectionsLogAnOutageOnce(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "missing", "daemon.sock")
+	socket := filepath.Join(testsock.Dir(t), "missing", "daemon.sock")
 	var logs logLines
 	rt := &threadRouter{socket: socket, harness: "codex", logf: logs.logf, failures: &failureLog{}, perThread: map[string]*Daemon{}}
 	rt.root = rt.newDaemon("")

@@ -7,10 +7,14 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -94,7 +98,7 @@ func main() {
 // probeUnixSocket makes one unix socket in a new temporary folder, the way the
 // daemon tests do, and removes it.
 func probeUnixSocket() error {
-	dir, err := os.MkdirTemp("", "tcsock")
+	dir, err := probeDir()
 	if err != nil {
 		return err
 	}
@@ -104,6 +108,46 @@ func probeUnixSocket() error {
 		return err
 	}
 	return ln.Close()
+}
+
+// probeMaxPath is the longest bindable unix socket path on macOS:
+// sockaddr_un.sun_path is 104 bytes including the trailing NUL.
+const probeMaxPath = 103
+
+const probeSocketName = "p.sock"
+
+// probeDir makes a folder short enough that the probe's socket fits. A worker's
+// TMPDIR is long, and an os.MkdirTemp folder under it makes the socket path
+// pass the limit; the probe then reports sockets as blocked and every socket
+// test skips itself. /tmp is short; a sandbox that blocks it gets a one- or
+// two-byte folder name under TMPDIR instead.
+func probeDir() (string, error) {
+	if d, err := os.MkdirTemp("/tmp", "ts"); err == nil {
+		return d, nil
+	}
+	base := os.TempDir()
+	n := probeMaxPath - len(base) - 1 - len(probeSocketName)
+	switch {
+	case n > 9:
+		n = 9
+	case n < 1:
+		n = 1
+	}
+	raw := make([]byte, n/2+1)
+	for i := 0; i < 100; i++ {
+		if _, err := rand.Read(raw); err != nil {
+			return "", err
+		}
+		dir := filepath.Join(base, ("s" + hex.EncodeToString(raw))[:n])
+		err := os.Mkdir(dir, 0o700)
+		if err == nil {
+			return dir, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("no free folder name in %s", base)
 }
 
 // probePTY opens and closes one pty, the way the terminal tests do.

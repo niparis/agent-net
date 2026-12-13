@@ -14,6 +14,7 @@ import (
 	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/integrations"
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/testsock"
 )
 
 func updateFixture(t *testing.T, scripts map[string]string) (*Daemon, string) {
@@ -21,7 +22,7 @@ func updateFixture(t *testing.T, scripts map[string]string) (*Daemon, string) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
-	t.Setenv("AGENT_NET_SOCKET", filepath.Join(t.TempDir(), "daemon.sock"))
+	t.Setenv("AGENT_NET_SOCKET", testsock.Path(t, "daemon.sock"))
 	t.Setenv("AGENT_NET_GATEWAY_DATA", t.TempDir())
 	t.Setenv("AGENT_NET_CLAUDE_SESSIONS_DIR", t.TempDir())
 	dir := t.TempDir()

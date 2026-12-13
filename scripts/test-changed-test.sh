@@ -957,6 +957,16 @@ got=$(macos_tmp_for Darwin /tmp) || true
 got=$(macos_tmp_for Linux "") || true
 [ -z "$got" ] || fail "Linux with no TMPDIR chose $got, want none"
 
+# A sandbox can show /private/tmp as writable and still refuse a folder in it.
+# The folder is only chosen when a folder can really be made.
+ro_mac_tmp=$work/mac-tmp-read-only
+mkdir "$ro_mac_tmp"
+chmod 0500 "$ro_mac_tmp"
+got=$(env GOTMP_MAC_TMP="$ro_mac_tmp" sh -c '. "$1"; macos_tmp "$2" "$3"' \
+  sh "$root/scripts/gotmpdir.sh" Darwin "$long_tmp") || true
+[ -z "$got" ] || fail "macOS with a read-only /private/tmp chose $got, want none"
+chmod 0700 "$ro_mac_tmp"
+
 # With no BASE, the base is the merge-base with origin/main when it exists, so a
 # stale local main cannot widen the diff. A local main that is behind
 # origin/main, plus the plan's base line, proves which ref was used.

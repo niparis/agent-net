@@ -3,11 +3,11 @@ package main
 import (
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/testsock"
 )
 
 func TestBuildMCPServerStdio(t *testing.T) {
@@ -64,7 +64,7 @@ func TestMCPRouting(t *testing.T) {
 	bin := builtBinary(t, "v0.0.1")
 	run := func(args ...string) string {
 		cmd := exec.Command(bin, args...)
-		cmd.Env = append(os.Environ(), "CLAUDE_CODE_SESSION_ID=", "AGENT_NET_SOCKET="+filepath.Join(t.TempDir(), "none.sock"))
+		cmd.Env = append(os.Environ(), "CLAUDE_CODE_SESSION_ID=", "AGENT_NET_SOCKET="+testsock.Path(t, "none.sock"))
 		out, _ := cmd.CombinedOutput()
 		return string(out)
 	}
