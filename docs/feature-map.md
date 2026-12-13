@@ -183,7 +183,6 @@ Key `5` opens it.
 - `Machines`
 - `Time zone`
 - `Notifications`
-- `Tips`
 - `Standing orders and notes`
 - `Working rules and guidance`
 
@@ -195,8 +194,8 @@ Key `5` opens it.
 |---|---|
 | tab, ] | jump to the next section |
 | shift+tab, [ | jump to the previous section |
-| enter | open the selected setting: integrations, name this machine, or restart tips |
-| space | toggle internet access, desktop notifications or tips |
+| enter | open the selected setting: integrations or name this machine |
+| space | toggle internet access or desktop notifications |
 | p | switch internet access in Connected apps |
 | u | set the tunnel URL, or undo the selected setting revision |
 | a | add a connected app |
@@ -268,7 +267,6 @@ These open over any tab. Each has its own keys.
 |---|---|
 | ctrl+], tab | back to Sessions |
 | ? | help |
-| esc | skip tip |
 | enter | opens the full CTO |
 | pgup/pgdn, ctrl+u/d | scroll |
 | m | model |

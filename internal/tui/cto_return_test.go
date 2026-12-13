@@ -10,46 +10,24 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func TestCTOKeysReturnAndSkip(t *testing.T) {
+func TestCTOKeysReturn(t *testing.T) {
 	for _, tc := range []struct {
 		tab  int
 		want focus
 	}{{sessionsTab, focusSessions}, {messagesTab, focusFeed}} {
 		t.Run(fmt.Sprint(tc.tab), func(t *testing.T) {
-			m, src := onboardingModel()
+			m := newModel(120, 34)
 			m.tab, m.focus = tc.tab, focusCTO
-			next, cmd := m.key(tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
-			m = onboardingRun(next.(Model), cmd)
-			if m.focus != tc.want {
-				t.Errorf("ctrl+] focus = %v, want %v", m.focus, tc.want)
-			}
-			if len(src.progress.Steps) != 0 {
-				t.Errorf("ctrl+] skipped a tip: %+v", src.progress.Steps)
+			next, _ := m.key(tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
+			if got := next.(Model).focus; got != tc.want {
+				t.Errorf("ctrl+] focus = %v, want %v", got, tc.want)
 			}
 		})
 	}
-	t.Run("escape skips and stays", func(t *testing.T) {
-		m, src := onboardingModel()
-		m.focus = focusCTO
-		next, cmd := m.key(tea.KeyPressMsg{Code: tea.KeyEsc})
-		m = onboardingRun(next.(Model), cmd)
-		if m.focus != focusCTO || src.progress.Steps["see"] != "skipped" {
-			t.Errorf("esc focus = %v, progress = %+v; want focus CTO and skipped tip", m.focus, src.progress.Steps)
-		}
-	})
-	t.Run("escape without tip stays", func(t *testing.T) {
+	t.Run("escape stays", func(t *testing.T) {
 		m := keys(newModel(120, 34), "C", "esc")
 		if m.focus != focusCTO {
 			t.Errorf("esc changed focus to %v", m.focus)
-		}
-	})
-	t.Run("greater-than does not skip", func(t *testing.T) {
-		m, src := onboardingModel()
-		m.focus = focusCTO
-		next, cmd := m.key(tea.KeyPressMsg{Text: ">", Code: []rune(">")[0]})
-		m = onboardingRun(next.(Model), cmd)
-		if m.focus != focusCTO || len(src.progress.Steps) != 0 {
-			t.Errorf("> changed focus or skipped a tip: focus=%v progress=%+v", m.focus, src.progress.Steps)
 		}
 	})
 }

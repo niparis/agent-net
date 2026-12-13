@@ -28,7 +28,7 @@ type standingMsg struct {
 }
 
 func (m Model) standingItems() []settingsItem {
-	items := []settingsItem{{6, "standing-add", 0, "Add a standing order"}}
+	items := []settingsItem{{5, "standing-add", 0, "Add a standing order"}}
 	for i, o := range m.standing {
 		who := "you"
 		if o.Source == protocol.StandingSourceCTO {
@@ -42,10 +42,10 @@ func (m Model) standingItems() []settingsItem {
 			mark += "[" + strings.Join(o.Tags, ", ") + "] "
 		}
 		when := time.Unix(o.SavedAt, 0).Format("2006-01-02")
-		items = append(items, settingsItem{6, "standing", i, fmt.Sprintf("%s  (%s, %s)", mark+sanitize(o.Text), who, when)})
+		items = append(items, settingsItem{5, "standing", i, fmt.Sprintf("%s  (%s, %s)", mark+sanitize(o.Text), who, when)})
 	}
 	for i, n := range m.notes {
-		items = append(items, settingsItem{6, "note", i, noteLine(n)})
+		items = append(items, settingsItem{5, "note", i, noteLine(n)})
 	}
 	return items
 }

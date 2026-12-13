@@ -71,10 +71,9 @@ func (n notice) life() time.Duration { return n.hold() + noticeFade }
 
 // actionMsg is the end of an action that ran in the background.
 type actionMsg struct {
-	onboarding string
-	stopID     string
-	text       string
-	err        error
+	stopID string
+	text   string
+	err    error
 }
 
 // ---- notices ----
@@ -219,13 +218,13 @@ func (m Model) sendCmd(to, name, body string) tea.Cmd {
 			return actionMsg{err: actionErr(err, "Not sent to %s: %s", name, explain(err))}
 		}
 		if res.Queued {
-			return actionMsg{onboarding: "talk", text: "Queued for " + name + ": the gateway is not reachable, it is sent when the link is back."}
+			return actionMsg{text: "Queued for " + name + ": the gateway is not reachable, it is sent when the link is back."}
 		}
 		id := ""
 		if res.Message != nil {
 			id = " (" + res.Message.ID + ")"
 		}
-		return actionMsg{onboarding: "talk", text: "Sent to " + name + id + " as you. The reply will show in the messages."}
+		return actionMsg{text: "Sent to " + name + id + " as you. The reply will show in the messages."}
 	}
 }
 

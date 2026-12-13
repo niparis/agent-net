@@ -1,15 +1,15 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy  14:05:00
+  Mac                   Mac                   v0.4.0        yes
+  build-vm              build-vm              v0.4.0        yes
+  old-box               old-box               v0.3.2        no
+
+Time zone
   The clock every time on this screen uses, wherever you run it.
   Time zone: auto
 
 Notifications
   Choose whether this machine shows desktop notifications.
   Desktop notifications: on
-
-Tips
-  Show or restart the onboarding tips.
-  Tips: on
-  Restart tips
 
 Standing orders and notes
   Your lasting instructions to the CTO, and the notes agents keep.

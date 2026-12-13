@@ -99,7 +99,7 @@ func stringIn(s string, list []string) bool {
 // the table cannot name an action that nothing reads.
 func TestKeyBindingsEveryActionHasAHandler(t *testing.T) {
 	shared := map[actionID]bool{
-		actTips: true, actRestartTips: true, actNotifications: true, actQuit: true,
+		actNotifications: true, actQuit: true,
 		actClose: true, actAllScreens: true, actDown: true, actUp: true, actPageDown: true,
 		actPageUp: true, actFirst: true, actLast: true,
 	}

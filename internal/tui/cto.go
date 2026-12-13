@@ -394,9 +394,6 @@ func (m Model) ctoKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if key == "skip tip" && !c.confirming && m.onboardingStep().id != "" {
-		return m.onboardingWrite("onboarding_set", protocol.OnboardingUpdate{Step: m.onboardingStep().id, State: "skipped"})
-	}
 	if c.confirming {
 		yes, _ := confirmAnswer(k)
 		c.confirming = false

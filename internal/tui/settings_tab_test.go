@@ -31,10 +31,6 @@ func TestSettingsTabAndRemovedKeys(t *testing.T) {
 			t.Errorf("settings lacks %q", want)
 		}
 	}
-	m = selectSettingsKind(m, "tips")
-	if !strings.Contains(m.testView(), "Tips") {
-		t.Fatal("settings lacks Tips")
-	}
 }
 
 func TestSettingsSessionCells(t *testing.T) {
@@ -173,7 +169,7 @@ func TestSettingsActionsUseExistingOperations(t *testing.T) {
 func TestSettingsSectionNavigationAndHelp(t *testing.T) {
 	m := newModel(120, 34)
 	m.tab = settingsTab
-	for _, want := range []string{"integrations", "machine", "timezone", "notifications", "tips", "standing-add", "setting-repo", "public"} {
+	for _, want := range []string{"integrations", "machine", "timezone", "notifications", "standing-add", "setting-repo", "public"} {
 		m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyTab})
 		if got := m.settingsItems()[m.settingsRow].kind; got != want {
 			t.Fatalf("tab: got %s want %s", got, want)
@@ -191,7 +187,7 @@ func TestSettingsSectionNavigationAndHelp(t *testing.T) {
 		}
 	}
 	help := ansi.Strip(strings.Join(m.helpContent(120), "\n"))
-	for _, want := range []string{"Settings", "move between session actions", "cycle the request rule", "desktop notifications", "restart tips"} {
+	for _, want := range []string{"Settings", "move between session actions", "cycle the request rule", "desktop notifications"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help lacks %q", want)
 		}

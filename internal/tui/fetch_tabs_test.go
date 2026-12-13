@@ -15,9 +15,8 @@ import (
 // say what each tab asks for.
 type fetchCountSource struct {
 	*fakeSource
-	mu         sync.Mutex // a refresh asks its reads together
-	calls      map[string]int
-	onboarding protocol.Onboarding
+	mu    sync.Mutex // a refresh asks its reads together
+	calls map[string]int
 }
 
 func (f *fetchCountSource) Call(_ context.Context, method string, _ any) (json.RawMessage, error) {
@@ -25,11 +24,6 @@ func (f *fetchCountSource) Call(_ context.Context, method string, _ any) (json.R
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch method {
-	case "onboarding_get":
-		if f.onboarding.Steps == nil {
-			f.onboarding.Steps = map[string]string{}
-		}
-		return json.Marshal(f.onboarding)
 	case protocol.OpFrictionFind:
 		return json.Marshal(protocol.FrictionFindResult{})
 	}
@@ -130,8 +124,8 @@ func TestFetchChiefStatusOnlyWhereNeeded(t *testing.T) {
 			if got := src.count("proposal_list"); got != 0 {
 				t.Errorf("%d proposal_list calls per minute, want none", got)
 			}
-			t.Logf("%s per minute: Snapshot=%d worker_log=%d Events=%d hidden_get=%d onboarding_get=%d usage=%d counts=%d chief_get=%d tools_differences=%d",
-				tc.name, src.count("Snapshot"), src.count("worker_log"), src.count("Events"), src.count("hidden_get"), src.count("onboarding_get"),
+			t.Logf("%s per minute: Snapshot=%d worker_log=%d Events=%d hidden_get=%d usage=%d counts=%d chief_get=%d tools_differences=%d",
+				tc.name, src.count("Snapshot"), src.count("worker_log"), src.count("Events"), src.count("hidden_get"),
 				src.count("usage"), src.count("counts"), src.count(protocol.OpChiefGet), src.count("tools_differences"))
 		})
 	}

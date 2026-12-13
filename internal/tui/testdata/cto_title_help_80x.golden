@@ -152,9 +152,9 @@ Legend ────────────────────────�
  Settings
   tab, ]                 jump to the next section
   shift+tab, [           jump to the previous section
-  enter                  open the selected setting: integrations, name this
-                         machine, or restart tips
-  space                  toggle internet access, desktop notifications or tips
+  enter                  open the selected setting: integrations or name this
+                         machine
+  space                  toggle internet access or desktop notifications
   p                      switch internet access in Connected apps
   u                      set the tunnel URL, or undo the selected setting
                          revision
@@ -197,7 +197,6 @@ Legend ────────────────────────�
  Atlas box
   ctrl+], tab            back to Sessions
   ?                      help
-  esc                    skip tip
   enter                  opens the full Atlas
   pgup/pgdn, ctrl+u/d    scroll
   m                      model
