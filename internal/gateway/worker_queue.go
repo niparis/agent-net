@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -32,7 +31,7 @@ type workerQueueKey struct{}
 var errQueuedStartCancelled = errors.New("queued start was cancelled")
 
 func retryQueuedStart(err error) bool {
-	return err != nil && strings.HasPrefix(err.Error(), "machine ") && strings.HasSuffix(err.Error(), " is offline")
+	return errors.Is(err, errMachineOffline)
 }
 
 // A replay goes through the same checks and picker as a new start. Only its
