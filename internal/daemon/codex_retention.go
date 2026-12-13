@@ -57,8 +57,8 @@ func (d *Daemon) releaseOwnerCodex(thread string) bool {
 	return true
 }
 
-// Adopt background threads the shared server still holds. Interactive threads
-// belong to their viewer: subscribing here would keep them loaded after /quit.
+// Adopt live threads without reviving entries whose Core runtime has shut down.
+// A background resume can keep its original CLI or IDE source.
 func (d *Daemon) adoptOwnerCodex(ctx context.Context) {
 	if d.cfg.CodexHome == "" {
 		return
@@ -109,11 +109,6 @@ func (d *Daemon) adoptOwnerCodexOn(ctx context.Context, rpc ownerCodexRPC, dial 
 		raw, err := rpc.call(cctx, "thread/read", map[string]any{"threadId": id, "includeTurns": false})
 		var tr codexThreadRead
 		if err != nil || json.Unmarshal(raw, &tr) != nil || !tr.livePeer() {
-			cancel()
-			continue
-		}
-		switch codexSource(tr.Thread.Source) {
-		case "cli", "vscode":
 			cancel()
 			continue
 		}

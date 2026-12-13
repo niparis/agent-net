@@ -45,6 +45,7 @@ func codexQuitProofModel(w, h int, online bool) Model {
 	a.SessionID, a.Profile.Name, a.Title = "s_quit", "assets", "quit probe"
 	a.Harness, a.Mode, a.Status, a.Online = "codex", protocol.ModeUnknown, "idle", online
 	a.Cwd, a.Model = "/work/quit", "mock-model"
+	a.Repo.Project = "quit"
 	a.LastActive, a.LastSeen = t0.Unix(), t0.Unix()
 	m.snap.Agents = []protocol.AgentView{a}
 	m.snap.Nodes = m.snap.Nodes[:1]
