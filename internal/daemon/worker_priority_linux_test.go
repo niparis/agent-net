@@ -3,30 +3,27 @@
 package daemon
 
 import (
-	"os"
-	"strconv"
-	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/lowprio"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// idleIOClass is the ioprio value of the idle class: (3 << 13) | 0. bfq reads
-// it without any cgroup delegation.
-const idleIOClass = 3 << 13
+const (
+	ioprioWhoProcess = 1
+	// The idle class with priority 0: (3 << 13) | 0. bfq reads it without any
+	// cgroup delegation.
+	idleIOPriority = 3 << 13
+)
 
 func ioClassOf(t *testing.T, pid int) int {
 	t.Helper()
-	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/ioprio")
-	if err != nil {
-		t.Fatalf("read I/O priority of process %d: %v", pid, err)
+	value, _, errno := syscall.Syscall(syscall.SYS_IOPRIO_GET, ioprioWhoProcess, uintptr(pid), 0)
+	if errno != 0 {
+		t.Fatalf("read I/O priority of process %d: %v", pid, errno)
 	}
-	value, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil {
-		t.Fatalf("I/O priority of process %d: %v", pid, err)
-	}
-	return value
+	return int(value)
 }
 
 // A worker start puts the worker process and the children it already started
@@ -43,8 +40,8 @@ func TestWorkerProcessGetsTheIdleIOClass(t *testing.T) {
 		t.Fatalf("the fake harness started no child: %+v", rec)
 	}
 	for _, pid := range []int{rec.Pid, rec.ChildPid} {
-		if got := ioClassOf(t, pid); got != idleIOClass {
-			t.Errorf("process %d has I/O priority %#x, want the idle class %#x", pid, got, idleIOClass)
+		if got := ioClassOf(t, pid); got != idleIOPriority {
+			t.Errorf("process %d has I/O priority %#x, want the idle class %#x", pid, got, idleIOPriority)
 		}
 	}
 }
@@ -63,8 +60,8 @@ func TestClaudeWorkerProcessGetsTheIdleIOClass(t *testing.T) {
 		t.Fatalf("the fake Claude session started no child: %+v", rec)
 	}
 	for _, pid := range []int{rec.Pid, rec.ChildPid} {
-		if got := ioClassOf(t, pid); got != idleIOClass {
-			t.Errorf("process %d has I/O priority %#x, want the idle class %#x", pid, got, idleIOClass)
+		if got := ioClassOf(t, pid); got != idleIOPriority {
+			t.Errorf("process %d has I/O priority %#x, want the idle class %#x", pid, got, idleIOPriority)
 		}
 	}
 }
