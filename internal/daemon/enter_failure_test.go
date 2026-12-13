@@ -51,3 +51,28 @@ func TestFailedSessionEnterIsLogged(t *testing.T) {
 		return strings.Contains(logs.String(), `event=enter_failed session=s_nope err="`)
 	})
 }
+
+func TestRefusedEnterPlanIsLogged(t *testing.T) {
+	logs := &ctoLogBuffer{}
+	g := startGateway(t, t.TempDir(), "")
+	fa := &fakeAdapter{harness: "pi"}
+	n := startNode(t, g, nodeOpts{adapter: fa, logger: log.New(logs, "", 0)})
+	fa.setSessions(protocol.SessionInfo{Harness: "pi", NativeID: "test-session", PID: 1, Name: "test session", Status: "idle"})
+	var id string
+	eventually(t, "session id", func() bool {
+		for _, s := range n.d.Sessions() {
+			if s.SessionID != "" {
+				id = s.SessionID
+				return true
+			}
+		}
+		return false
+	})
+	plan := enterOf(t, n, id, "")
+	if len(plan.Argv) != 0 || plan.Note == "" {
+		t.Fatalf("expected refusal: %+v", plan)
+	}
+	if !strings.Contains(logs.String(), plan.Note) {
+		t.Fatalf("refusal not logged: %q", logs.String())
+	}
+}
