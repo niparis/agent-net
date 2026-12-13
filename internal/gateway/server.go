@@ -159,6 +159,7 @@ type Gateway struct {
 	connVersion       atomic.Uint64
 	wakeMu            sync.Mutex
 	wakeClaims        map[string]wakeClaim
+	workerResumes     map[string]int
 	timers            map[string]*offlineTimer
 	closed            bool
 	appsDone          chan struct{}

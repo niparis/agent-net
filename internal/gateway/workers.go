@@ -2033,13 +2033,29 @@ func (g *Gateway) resumeEndedWorker(ctx context.Context, nc *nodeConn, p protoco
 	if err := g.store.SetWorkerRunActive(a.NodeID, p.Recipient); err != nil {
 		return "", nil, err
 	}
+	g.wakeMu.Lock()
+	if g.workerResumes == nil {
+		g.workerResumes = make(map[string]int)
+	}
+	g.workerResumes[p.Recipient]++
+	g.wakeMu.Unlock()
+	finishResume := func() {
+		g.wakeMu.Lock()
+		g.workerResumes[p.Recipient]--
+		if g.workerResumes[p.Recipient] == 0 {
+			delete(g.workerResumes, p.Recipient)
+		}
+		g.wakeMu.Unlock()
+	}
 	done := make(chan resumeResult, 1)
 	// The start goes on after this send has answered, so it has its own wait.
 	if !g.goBackground(func(bctx context.Context) {
+		defer finishResume()
 		ans, err := g.callWorkerResume(bctx, nc, target, a, protocol.WorkerStartFrame{Owner: p.Sender, Resume: true, After: p.Recipient,
 			WorkerStartRequest: protocol.WorkerStartRequest{Continue: p.Recipient, Project: a.Worker.Project, Harness: a.Harness}})
 		done <- resumeResult{ans.Reason, err}
 	}) {
+		finishResume()
 		return "", nil, reject("the gateway is stopping, so worker %s cannot be started again", p.Recipient)
 	}
 	timer := time.NewTimer(g.resumeAnswerWait())
