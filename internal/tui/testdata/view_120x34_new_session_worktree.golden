@@ -9,7 +9,7 @@ New session ──────────────────────�
   Harness        ◂ claude ▸
   Model          ◂ default ▸
   Folder         ◂ new worktree ▸                tenebrae is busy in the project folder
-  Branch         agent-net/tenebrae-1            from main (HEAD)
+  Branch                                         empty: the start picks a free name
 > First message
                  empty: start and open it in herdr
                  text: send this and open it in herdr

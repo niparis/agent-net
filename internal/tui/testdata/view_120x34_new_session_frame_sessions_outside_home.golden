@@ -5,12 +5,12 @@
 │  ○ old-box    v0.3.2 cpu ? mem ? disk ?                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 New session ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Project        ~/code/garden-planner           on Mac
-                 ! new folder: it will be created with git init
+> Project        /etc/agent-net-garden           on Mac
+                 type a project name or a path; tab completes
   Harness        ◂ pi ▸
   Model          ◂ default ▸
-  Folder         ◂ project folder ▸              a new folder has one tree
-> First message
+  Folder         ◂ project folder ▸              no other session here
+  First message
                  empty: start and open it in herdr
                  text: send this and open it in herdr
 

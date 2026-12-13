@@ -3,10 +3,13 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
-	"strconv"
+	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -19,6 +22,10 @@ import (
 // The "New session" form of the Sessions tab and the Graph card. It starts an
 // owner session, not a worker: project, harness, model, a fixed project folder
 // and an optional first message. See docs/design/start-sessions.md.
+//
+// The form never reads the disk. A typed path is checked by the daemon on the
+// machine that starts the session, which answers needs_create or needs_trust
+// when it needs the owner's yes, and refuses a path it cannot use.
 
 type sessionFormField int
 
@@ -51,14 +58,6 @@ type sessionForm struct {
 	// busy is the one-line reason the folder is not offered first, empty when
 	// no live session works in the project folder.
 	busy string
-	// folderWhy says why this project or path has no worktree choice, such as
-	// a new folder or a folder that is not a git repository.
-	folderWhy string
-	// base is the branch the new worktree starts from, for the branch note.
-	base string
-	// branchAuto is true while the branch field still holds the automatic
-	// name, so a project change may replace it.
-	branchAuto bool
 	// What the form was filled from.
 	nodeID   string // the machine of the selected row or node
 	hostname string
@@ -208,39 +207,23 @@ func (f *sessionForm) focus(to sessionFormField) tea.Cmd {
 	return f.in[f.cur].Focus()
 }
 
-// nextSessionField is the next field that can take the focus. Branch is
-// skipped unless the form starts in a worktree.
-func (f sessionForm) nextSessionField(cur sessionFormField) sessionFormField {
-	switch cur {
-	case sProject:
-		return sHarness
-	case sHarness:
-		return sModel
-	case sModel:
-		return sFolder
-	case sFolder:
-		if f.worktree() {
-			return sBranch
-		}
+// stepField is the field Tab (delta 1) or up (delta -1) moves to from cur. The
+// order holds Branch only for a worktree. A focus left on Branch by a switch to
+// the project folder moves on to the field after or before its place.
+func (f sessionForm) stepField(cur sessionFormField, delta int) sessionFormField {
+	order := []sessionFormField{sProject, sHarness, sModel, sFolder}
+	if f.worktree() {
+		order = append(order, sBranch)
 	}
-	return sFirstMessage
-}
-
-func (f sessionForm) prevSessionField(cur sessionFormField) sessionFormField {
-	switch cur {
-	case sFirstMessage:
-		if f.worktree() {
-			return sBranch
+	order = append(order, sFirstMessage)
+	i := slices.Index(order, cur)
+	if i < 0 {
+		if delta > 0 {
+			return sFirstMessage
 		}
 		return sFolder
-	case sBranch:
-		return sFolder
-	case sFolder:
-		return sModel
-	case sModel:
-		return sHarness
 	}
-	return sProject
+	return order[min(max(i+delta, 0), len(order)-1)]
 }
 
 // localHost is the name this machine is shown by.
@@ -300,52 +283,57 @@ func (m Model) usableSessionHarness(want, nodeID string) string {
 // sessionDefaultsFor picks the most-used harness and model on the project's
 // machine. Ties go to the most recently seen session.
 func (m Model) sessionDefaultsFor(project, nodeID string) (string, string) {
-	type count struct {
-		n      int
-		newest int64
-	}
-	harnesses := map[string]count{}
-	for _, a := range m.snap.Agents {
-		if protocol.IsOwner(a.Harness) || a.Harness == "" || !sessionAgentOf(a, project, nodeID) {
-			continue
-		}
-		c := harnesses[a.Harness]
-		c.n++
-		if a.LastSeen > c.newest {
-			c.newest = a.LastSeen
-		}
-		harnesses[a.Harness] = c
-	}
-	choose := func(counts map[string]count) string {
-		best := ""
-		var top count
-		for name, c := range counts {
-			if c.n > top.n || (c.n == top.n && (c.newest > top.newest || (c.newest == top.newest && name < best))) {
-				best, top = name, c
+	harness := m.topSessionValue(
+		func(a protocol.AgentView) bool { return sessionAgentOf(a, project, nodeID) },
+		func(a protocol.AgentView) string {
+			if protocol.IsOwner(a.Harness) {
+				return ""
 			}
-		}
-		return best
-	}
-	harness := choose(harnesses)
+			return a.Harness
+		})
 	if harness != "" {
 		if usable := m.usableSessionHarness(harness, nodeID); usable != harness {
 			return usable, ""
 		}
-		models := map[string]count{}
-		for _, a := range m.snap.Agents {
-			if a.Harness != harness || a.Model == "" || !sessionAgentOf(a, project, nodeID) {
-				continue
-			}
-			c := models[a.Model]
-			c.n++
-			if a.LastSeen > c.newest {
-				c.newest = a.LastSeen
-			}
-			models[a.Model] = c
-		}
-		return harness, choose(models)
+		model := m.topSessionValue(
+			func(a protocol.AgentView) bool {
+				return a.Harness == harness && sessionAgentOf(a, project, nodeID)
+			},
+			func(a protocol.AgentView) string { return a.Model })
+		return harness, model
 	}
 	return m.usableSessionHarness("", nodeID), ""
+}
+
+// topSessionValue is the value that the most agents that match have, counted
+// over the agents with a non-empty value. Ties go to the most recently seen
+// agent, then to the lower name.
+func (m Model) topSessionValue(match func(protocol.AgentView) bool, value func(protocol.AgentView) string) string {
+	type count struct {
+		n      int
+		newest int64
+	}
+	counts := map[string]count{}
+	for _, a := range m.snap.Agents {
+		v := value(a)
+		if v == "" || !match(a) {
+			continue
+		}
+		c := counts[v]
+		c.n++
+		if a.LastSeen > c.newest {
+			c.newest = a.LastSeen
+		}
+		counts[v] = c
+	}
+	best := ""
+	var top count
+	for name, c := range counts {
+		if c.n > top.n || (c.n == top.n && (c.newest > top.newest || (c.newest == top.newest && name < best))) {
+			best, top = name, c
+		}
+	}
+	return best
 }
 
 // startSessionForm opens the form filled from the selected row.
@@ -361,16 +349,13 @@ func (m Model) startSessionForm() (Model, tea.Cmd) {
 		return m, nil
 	}
 	host := m.nodeName(a.NodeID, a.Hostname)
-	m.sform = newSessionForm()
-	m.sform.nodeID, m.sform.hostname = a.NodeID, host
-	m.sform.path = firstNonEmpty(a.Repo.Root, a.Cwd)
-	m.sform.in[sProject].SetValue(m.sessionProjectValue(project, a.NodeID, host))
-	m.sform.initialProject = m.sform.value(sProject)
-	m.sform.in[sHarness].SetValue(m.usableSessionHarness(a.Harness, a.NodeID))
-	m.resetSessionFolder()
-	m.mode = modeSessionForm
-	m.notice = notice{}
-	return m, textinput.Blink
+	f := newSessionForm()
+	f.nodeID, f.hostname = a.NodeID, host
+	f.path = firstNonEmpty(a.Repo.Root, a.Cwd)
+	f.in[sProject].SetValue(m.sessionProjectValue(project, a.NodeID, host))
+	f.initialProject = f.value(sProject)
+	f.in[sHarness].SetValue(m.usableSessionHarness(a.Harness, a.NodeID))
+	return m.openSessionForm(f), textinput.Blink
 }
 
 // startSessionFormFromNode opens the same form filled from the Graph card.
@@ -407,17 +392,23 @@ func (m Model) startSessionFormFromNode() (Model, tea.Cmd) {
 			}
 		}
 	}
-	m.sform = newSessionForm()
-	m.sform.nodeID, m.sform.hostname, m.sform.path = nodeID, host, path
-	m.sform.in[sProject].SetValue(m.sessionProjectValue(node.Name, nodeID, host))
-	m.sform.initialProject = m.sform.value(sProject)
+	f := newSessionForm()
+	f.nodeID, f.hostname, f.path = nodeID, host, path
+	f.in[sProject].SetValue(m.sessionProjectValue(node.Name, nodeID, host))
+	f.initialProject = f.value(sProject)
 	harness, model := m.sessionDefaultsFor(node.Name, nodeID)
-	m.sform.in[sHarness].SetValue(harness)
-	m.sform.in[sModel].SetValue(model)
+	f.in[sHarness].SetValue(harness)
+	f.in[sModel].SetValue(model)
+	return m.openSessionForm(f), textinput.Blink
+}
+
+// openSessionForm shows a filled form with its folder default applied.
+func (m Model) openSessionForm(f sessionForm) Model {
+	m.sform = f
 	m.resetSessionFolder()
 	m.mode = modeSessionForm
 	m.notice = notice{}
-	return m, textinput.Blink
+	return m
 }
 
 // sessionAgentOf says whether an agent works on the project. An empty machine
@@ -433,29 +424,6 @@ func (m Model) sessionProjectFolder(project, nodeID string) string {
 	for _, p := range m.projectRows() {
 		if strings.EqualFold(p.Name, project) && (nodeID == "" || p.NodeID == nodeID) {
 			return p.Path
-		}
-	}
-	return ""
-}
-
-// sessionProjectBase is the branch the project folder has now, for the "from
-// <branch> (HEAD)" note. It is not the branch of a session in a linked
-// worktree: the new worktree starts from the project's main tree.
-func (m Model) sessionProjectBase(project, nodeID, folder string) string {
-	for _, p := range m.projectRows() {
-		if strings.EqualFold(p.Name, project) && (nodeID == "" || p.NodeID == nodeID) && p.DefaultBranch != "" {
-			return p.DefaultBranch
-		}
-	}
-	for _, a := range m.snap.Agents {
-		if !sessionAgentOf(a, project, nodeID) {
-			continue
-		}
-		if folder != "" && firstNonEmpty(a.Repo.Worktree, a.Cwd) != folder {
-			continue
-		}
-		if a.Repo.Branch != "" {
-			return a.Repo.Branch
 		}
 	}
 	return ""
@@ -479,102 +447,29 @@ func (m Model) sessionFolderBusy(project, nodeID, folder string) bool {
 	return false
 }
 
-// ownerWorktreeBranch is the lowest free agent-net/<project>-<n>. Numbers
-// already used by the project's sessions and its known worktrees are taken.
-func (m Model) ownerWorktreeBranch(project, nodeID string) string {
-	prefix := protocol.OwnerWorktreeBranchPrefix(project)
-	taken := map[int]bool{}
-	take := func(branch string) {
-		if !strings.HasPrefix(branch, prefix) {
-			return
-		}
-		if n, err := strconv.Atoi(strings.TrimPrefix(branch, prefix)); err == nil && n > 0 {
-			taken[n] = true
-		}
-	}
-	projectPart := protocol.OwnerWorktreeProject(project) + "-"
-	for _, a := range m.snap.Agents {
-		if sessionAgentOf(a, project, nodeID) {
-			take(a.Repo.Branch)
-		}
-	}
-	for _, p := range m.projectRows() {
-		if !strings.EqualFold(p.Name, project) || (nodeID != "" && p.NodeID != nodeID) {
-			continue
-		}
-		for _, wt := range p.Worktrees {
-			base := strings.TrimRight(wt, "/")
-			if i := strings.LastIndex(base, "/"); i >= 0 {
-				base = base[i+1:]
-			}
-			if strings.HasPrefix(base, projectPart) {
-				if n, err := strconv.Atoi(strings.TrimPrefix(base, projectPart)); err == nil && n > 0 {
-					taken[n] = true
-				}
-			}
-		}
-	}
-	n := 1
-	for taken[n] {
-		n++
-	}
-	return protocol.OwnerWorktreeBranch(project, n)
-}
-
-// pathFolderWhy says why a typed folder has one tree: it is new, or it is not a
-// git repository. It is empty when the folder can have worktrees.
-func pathFolderWhy(st sessionPathState) string {
-	switch {
-	case !st.exists:
-		return "a new folder has one tree"
-	case !st.isGit:
-		return "not a git repository: no worktrees"
-	}
-	return ""
-}
-
 // resetSessionFolder applies the folder default of the form's project: the
 // project folder, or a new worktree when a live session is busy there.
 func (m *Model) resetSessionFolder() {
 	f := &m.sform
 	project, nodeID := m.sessionFormTarget(*f)
 	folder := m.sessionProjectFolder(project, nodeID)
-	f.base = m.sessionProjectBase(project, nodeID, folder)
 	f.busy = ""
 	f.folder = protocol.FolderProject
-	f.folderWhy = ""
-	st := m.sessionPathState(*f)
-	if st.isPath {
+	if st := m.sessionPathState(*f); st.isPath {
 		f.path = st.candidate
-		if st.why == "" {
-			f.folderWhy = pathFolderWhy(st)
-		}
 	} else if m.sessionFolderBusy(project, nodeID, folder) {
 		f.busy = project + " is busy in the project folder"
 		f.folder = protocol.FolderWorktree
 	}
-	f.branchAuto = true
-	f.in[sBranch].SetValue(m.ownerWorktreeBranch(project, nodeID))
 }
 
-// setSessionFolder switches between the project folder and a new worktree,
-// keeping the automatic branch name up to date.
+// setSessionFolder switches between the project folder and a new worktree.
 func (m *Model) setSessionFolder(folder string) {
 	f := &m.sform
 	if folder != protocol.FolderWorktree {
 		folder = protocol.FolderProject
 	}
-	if folder == protocol.FolderWorktree && f.folderWhy != "" {
-		return
-	}
-	if f.folder == folder {
-		return
-	}
 	f.folder = folder
-	if folder == protocol.FolderWorktree && (f.branchAuto || f.value(sBranch) == "") {
-		f.in[sBranch].SetValue(m.sessionFormBranch(*f))
-		f.branchAuto = true
-	}
 }
 
 // splitProjectMachine splits "name@machine" and "path@machine". A path may
@@ -643,12 +538,6 @@ func (m Model) sessionFormRefusal(f sessionForm) string {
 	return ""
 }
 
-// sessionFormProject resolves the project field to the name the daemon knows.
-func (m Model) sessionFormProject(f sessionForm) string {
-	project, _ := splitProjectMachine(f.value(sProject))
-	return project
-}
-
 // sessionFormTarget is the project and machine ID the form works on: the
 // project of the Project field, on the machine sessionFormNode finds.
 func (m Model) sessionFormTarget(f sessionForm) (project, nodeID string) {
@@ -660,40 +549,29 @@ func (m Model) sessionFormTarget(f sessionForm) (project, nodeID string) {
 	return project, nodeID
 }
 
-// sessionFormBranch is the lowest free branch name for a new worktree of the
-// form's project.
-func (m Model) sessionFormBranch(f sessionForm) string {
-	project, nodeID := m.sessionFormTarget(f)
-	return m.ownerWorktreeBranch(project, nodeID)
-}
-
 // completeSessionProject puts the common start of the matching project names
 // in the Project field, like Tab does in the worker form. A path has no
 // project candidates, so Tab just moves on from a path.
 func (m *Model) completeSessionProject() bool {
 	f := &m.sform
-	cands := m.projectCandidates(f.value(sProject), false)
+	cands := m.projectMatchNames(f.value(sProject))
 	if len(cands) == 0 {
 		return false
 	}
-	prefix := cands[0].value
+	prefix := cands[0]
 	for _, c := range cands[1:] {
-		for !strings.HasPrefix(strings.ToLower(c.value), strings.ToLower(prefix)) {
+		for !strings.HasPrefix(strings.ToLower(c), strings.ToLower(prefix)) {
 			prefix = prefix[:len(prefix)-1]
 		}
 	}
 	if len(cands) == 1 {
-		prefix = cands[0].value
+		prefix = cands[0]
 	}
 	if prefix == f.in[sProject].Value() {
 		return false
 	}
 	f.in[sProject].SetValue(prefix)
 	f.in[sProject].CursorEnd()
-	m.refreshSessionPathFolder()
-	if f.worktree() && f.branchAuto {
-		f.in[sBranch].SetValue(m.sessionFormBranch(*f))
-	}
 	return true
 }
 
@@ -717,7 +595,7 @@ func (m Model) sessionFormKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if f.cur < sFirstMessage {
-			return m, f.focus(f.nextSessionField(f.cur))
+			return m, f.focus(f.stepField(f.cur, 1))
 		}
 		if key == "submit" {
 			return m.submitSessionForm()
@@ -725,7 +603,7 @@ func (m Model) sessionFormKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "previous field":
 		if f.cur > sProject {
-			return m, f.focus(f.prevSessionField(f.cur))
+			return m, f.focus(f.stepField(f.cur, -1))
 		}
 		return m, nil
 	case "previous choice", "next choice":
@@ -761,35 +639,15 @@ func (m Model) sessionFormInput(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	f.err = ""
-	if f.cur == sBranch {
-		f.branchAuto = false
-	}
 	var cmd tea.Cmd
 	f.in[f.cur], cmd = f.in[f.cur].Update(msg)
-	if f.cur == sProject {
-		m.refreshSessionPathFolder()
-		if f.worktree() && f.branchAuto {
-			f.in[sBranch].SetValue(m.sessionFormBranch(*f))
-		}
-	}
-	return m, cmd
-}
-
-// refreshSessionPathFolder keeps the Folder line honest while the owner types
-// a path. A new folder, or one that is not a repository, has one tree. Both
-// callers run while the Project field has the focus.
-func (m *Model) refreshSessionPathFolder() {
-	f := &m.sform
-	st := m.sessionPathState(*f)
-	if !st.isPath || st.why != "" {
-		f.folderWhy = ""
-		return
-	}
-	f.path = st.candidate
-	f.folderWhy = pathFolderWhy(st)
-	if f.folderWhy != "" && f.folder == protocol.FolderWorktree {
+	if f.cur == sProject && f.busy != "" && m.sessionPathState(*f).isPath {
+		// The busy default belongs to the project the form opened on. A typed
+		// path is another folder, so the default goes.
+		f.busy = ""
 		f.folder = protocol.FolderProject
 	}
+	return m, cmd
 }
 
 func (m Model) submitSessionForm() (tea.Model, tea.Cmd) {
@@ -811,11 +669,8 @@ func (m Model) submitSessionForm() (tea.Model, tea.Cmd) {
 	}
 	branch := ""
 	if f.folder == protocol.FolderWorktree {
+		// An empty branch lets the daemon pick the lowest free agent-net name.
 		branch = f.value(sBranch)
-		if branch == "" {
-			branch = m.sessionFormBranch(*f)
-			f.in[sBranch].SetValue(branch)
-		}
 	}
 	st := m.sessionPathState(*f)
 	req := protocol.SessionStartRequest{Harness: harness, HerdrSocket: m.herdrSocket, HerdrPaneID: m.herdrPaneID,
@@ -835,15 +690,15 @@ func (m Model) submitSessionForm() (tea.Model, tea.Cmd) {
 		}
 		host = firstNonEmpty(node.Hostname, host)
 	}
-	if st.create {
-		display := m.tildePath(st.candidate)
-		m.sessionPending = &sessionAsk{kind: askCreateFolder, req: req, display: display, host: host}
-		m.notice = notice{}
-		return m, nil
-	}
 	m.mode = modeNormal
 	m.say("Starting " + sanitize(what) + " on " + sanitize(host) + "...")
 	return m, m.sessionStartCmd(req)
+}
+
+// sessionFormProject resolves the project field to the name the daemon knows.
+func (m Model) sessionFormProject(f sessionForm) string {
+	project, _ := splitProjectMachine(f.value(sProject))
+	return project
 }
 
 // sessionStartedMsg is the end of a session_start, after the session
@@ -992,23 +847,41 @@ func (m Model) sessionFieldNote(i sessionFormField) string {
 			return node.Hostname + " has: " + strings.Join(names, ", ")
 		}
 	case sFolder:
-		if f.folderWhy != "" {
-			return f.folderWhy
-		}
 		if f.busy != "" {
 			return f.busy
 		}
 		return "no other session here"
 	case sBranch:
-		if !f.worktree() {
-			return ""
+		if f.worktree() && f.value(sBranch) == "" {
+			return "empty: the start picks a free name"
 		}
-		if f.base == "" {
-			return "from HEAD"
-		}
-		return "from " + f.base + " (HEAD)"
 	}
 	return ""
+}
+
+// fieldText is the value a field holds: the switch label, or the typed text.
+func (f sessionForm) fieldText(i sessionFormField) string {
+	switch i {
+	case sFolder:
+		return "◂ " + f.folderLabel() + " ▸"
+	case sHarness:
+		return "◂ " + sessionSwitchLabel(f.value(sHarness), "none") + " ▸"
+	case sModel:
+		return "◂ " + sessionSwitchLabel(f.value(sModel), "default") + " ▸"
+	}
+	return f.in[i].Value()
+}
+
+// fieldDisplay is fieldText as the form draws it: the switches in bold, and the
+// text box while it has the focus.
+func (f sessionForm) fieldDisplay(i sessionFormField) string {
+	switch {
+	case i == sFolder || i == sHarness || i == sModel:
+		return sBold.Render(sanitize(f.fieldText(i)))
+	case i == f.cur:
+		return f.in[i].View()
+	}
+	return sanitize(f.in[i].Value())
 }
 
 // sessionFormView draws the form in the place of the session list. rows is the
@@ -1018,8 +891,8 @@ func (m Model) sessionFormView(w, rows int) []string {
 	out := []string{section("New session", w)}
 	const lw = 15
 	// The notes line up in one column, after the longest visible value. This
-	// keeps the folder reason and the branch note readable at 80 columns, and
-	// at the wider column of the design mockup when there is room.
+	// keeps the branch note readable at 80 columns, and at the wider column of
+	// the design mockup when there is room.
 	noteCol := sessionValueCol + 19
 	if w >= 100 {
 		noteCol = 49
@@ -1028,18 +901,7 @@ func (m Model) sessionFormView(w, rows int) []string {
 		if i == sBranch && !f.worktree() {
 			continue
 		}
-		var val string
-		switch {
-		case i == sFolder:
-			val = "◂ " + f.folderLabel() + " ▸"
-		case i == sHarness:
-			val = "◂ " + sessionSwitchLabel(f.value(sHarness), "none") + " ▸"
-		case i == sModel:
-			val = "◂ " + sessionSwitchLabel(f.value(sModel), "default") + " ▸"
-		default:
-			val = f.in[i].Value()
-		}
-		if end := sessionValueCol + ansi.StringWidth(val) + 3; end > noteCol {
+		if end := sessionValueCol + ansi.StringWidth(f.fieldText(i)) + 3; end > noteCol {
 			noteCol = end
 		}
 	}
@@ -1052,20 +914,7 @@ func (m Model) sessionFormView(w, rows int) []string {
 		if i == f.cur {
 			marker = "> "
 		}
-		var val string
-		switch {
-		case i == sFolder:
-			val = sBold.Render("◂ " + f.folderLabel() + " ▸")
-		case i == sHarness:
-			val = sBold.Render("◂ " + sanitize(sessionSwitchLabel(f.value(sHarness), "none")) + " ▸")
-		case i == sModel:
-			val = sBold.Render("◂ " + sanitize(sessionSwitchLabel(f.value(sModel), "default")) + " ▸")
-		case i == f.cur:
-			val = f.in[i].View()
-		default:
-			val = sanitize(f.in[i].Value())
-		}
-		line := marker + sBold.Render(cell(sessionFieldLabels[i], lw)) + val
+		line := marker + sBold.Render(cell(sessionFieldLabels[i], lw)) + f.fieldDisplay(i)
 		if note := m.sessionFieldNote(i); note != "" {
 			pad := noteCol - ansi.StringWidth(line)
 			if pad < 3 {
@@ -1076,16 +925,8 @@ func (m Model) sessionFormView(w, rows int) []string {
 			}
 		}
 		out = append(out, clip(line, w))
-		if i == sProject {
-			st := m.sessionPathState(f)
-			for _, extra := range []string{st.note, m.sessionPathTrustNote(st, f.value(sHarness))} {
-				if extra != "" {
-					out = append(out, sDim.Render(clip(indent+extra, w)))
-				}
-			}
-			if i == f.cur {
-				out = append(out, sDim.Render(clip(indent+"type a project name or a path; tab completes", w)))
-			}
+		if i == sProject && i == f.cur {
+			out = append(out, sDim.Render(clip(indent+"type a project name or a path; tab completes", w)))
 		}
 		if i == sBranch && i == f.cur {
 			out = append(out, sDim.Render(clip(indent+"type a branch name", w)))
@@ -1123,4 +964,232 @@ func (m Model) sessionFormView(w, rows int) []string {
 		out = out[:rows]
 	}
 	return out
+}
+
+// The paths typed in the Project field (docs/design/start-sessions.md, build
+// plan part 10). A path starts where it points: an existing folder that
+// agent-net does not know is registered, a missing one is created with git init
+// only after the owner says yes, and a path outside the home folder of the
+// machine is refused. The daemon applies these checks on the machine that runs
+// the start.
+
+type sessionAskKind int
+
+const (
+	askCreateFolder sessionAskKind = iota
+	askTrustClaude
+	askRaiseMax
+)
+
+// sessionAsk is the one extra question of a start: create a missing folder, or
+// trust an existing one for Claude Code.
+type sessionAsk struct {
+	kind    sessionAskKind
+	req     protocol.SessionStartRequest
+	display string // the folder as the owner typed or sees it
+	host    string
+	change  *protocol.SettingsChange
+}
+
+// parts splits the question into the text before the name, the name, and the
+// text after it, so the notice line can set the name apart.
+func (a sessionAsk) parts() (prefix, name, suffix string) {
+	switch a.kind {
+	case askCreateFolder:
+		return "Create ", sanitize(a.display), " on " + sanitize(a.host) + " and run git init?"
+	case askTrustClaude:
+		return "Trust ", sanitize(a.display), " for Claude Code?"
+	}
+	return "", sanitize(a.display), ""
+}
+
+// question is the whole question as one line of text.
+func (a sessionAsk) question() string {
+	prefix, name, suffix := a.parts()
+	return prefix + name + suffix
+}
+
+// localHomeDir is the home folder of the local user, with links resolved.
+func localHomeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	return filepath.Clean(home)
+}
+
+// tildePath shows a local path with ~ in place of the home folder.
+func (m Model) tildePath(path string) string {
+	if m.home == "" || path == "" {
+		return path
+	}
+	if path == m.home {
+		return "~"
+	}
+	if strings.HasPrefix(path, m.home+string(filepath.Separator)) {
+		return "~/" + filepath.ToSlash(strings.TrimPrefix(path, m.home+string(filepath.Separator)))
+	}
+	return path
+}
+
+// sessionPathState is what the Project field names: a folder to start in, or a
+// project. It reads only the form and the snapshot, never the disk. A path is
+// sent as typed, with ~ kept, and the daemon resolves it on its machine.
+type sessionPathState struct {
+	isPath    bool
+	candidate string // the folder that is sent to the daemon
+	why       string // why the field cannot start a session
+}
+
+// sessionPathState resolves the Project field: a known project, or a path.
+func (m Model) sessionPathState(f sessionForm) sessionPathState {
+	var st sessionPathState
+	value := f.value(sProject)
+	if value == "" {
+		return st
+	}
+	for _, r := range value {
+		if unicode.IsControl(r) {
+			st.why = "the path has a control character"
+			return st
+		}
+	}
+	project, machine := splitProjectMachine(value)
+	node := m.nodeByIDOrHost(machine)
+	if node == nil {
+		node = m.nodeByIDOrHost(f.nodeID)
+	}
+
+	knownName := strings.EqualFold(value, f.initialProject)
+	for _, p := range m.projectRows() {
+		if !strings.EqualFold(p.Name, project) {
+			continue
+		}
+		if machine != "" && !strings.EqualFold(p.Hostname, machine) && p.NodeID != machine {
+			continue
+		}
+		knownName = true
+		break
+	}
+	if !knownName {
+		// A project can be known from a session before it is in the registry.
+		for _, a := range m.snap.Agents {
+			if protocol.IsOwner(a.Harness) || !strings.EqualFold(firstNonEmpty(a.Repo.Project, a.Profile.Project), project) {
+				continue
+			}
+			if node != nil && a.NodeID != node.NodeID {
+				continue
+			}
+			knownName = true
+			break
+		}
+	}
+	explicit := strings.HasPrefix(value, "/") || strings.HasPrefix(value, "~") ||
+		strings.HasPrefix(project, "/") || strings.HasPrefix(project, "~")
+	switch {
+	case explicit:
+		st.isPath, st.candidate = true, project
+	case strings.ContainsAny(project, `/\`):
+		st.isPath = true
+		st.why = "the path must be absolute or start with ~"
+	case !knownName && project != "" && !strings.ContainsAny(project, " \t"):
+		// Open question 5: a bare name that is no project goes under the
+		// folder that holds most registered projects on that machine.
+		st.isPath = true
+		if parent := m.sessionProjectParent(node); parent != "" {
+			st.candidate = filepath.Join(parent, project)
+		} else {
+			st.candidate = "~/code/" + project
+		}
+	}
+	return st
+}
+
+// sessionProjectParent is the folder that holds most registered projects on
+// the machine (open question 5), or "" when no project is known there.
+func (m Model) sessionProjectParent(node *protocol.NodeView) string {
+	counts := map[string]int{}
+	for _, p := range m.projectRows() {
+		if p.Path == "" {
+			continue
+		}
+		if node != nil && p.NodeID != node.NodeID {
+			continue
+		}
+		counts[filepath.Dir(filepath.Clean(p.Path))]++
+	}
+	var best string
+	bestN := 0
+	dirs := make([]string, 0, len(counts))
+	for dir := range counts {
+		dirs = append(dirs, dir)
+	}
+	sort.Strings(dirs)
+	for _, dir := range dirs {
+		if counts[dir] > bestN {
+			best, bestN = dir, counts[dir]
+		}
+	}
+	return best
+}
+
+// sessionPendingKey answers the one question a start is waiting on.
+func (m Model) sessionPendingKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.sessionPending.kind == askRaiseMax {
+		switch k.String() {
+		case "esc":
+			m.sessionPending = nil
+			m.say("Start cancelled.")
+			return m, nil
+		case "y":
+			ask := *m.sessionPending
+			m.sessionPending = nil
+			m.mode = modeNormal
+			src, ok := m.src.(localCaller)
+			if !ok {
+				m.fail("Settings unavailable.")
+				return m, nil
+			}
+			start := m.sessionStartCmd(ask.req)
+			return m, func() tea.Msg {
+				ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+				defer cancel()
+				_, err := src.Call(ctx, "settings_write", protocol.SettingsWrite{Changes: []protocol.SettingsChange{*ask.change}, Reason: "Raise max agents and start"})
+				if err != nil {
+					return sessionStartedMsg{req: ask.req, err: err}
+				}
+				return start()
+			}
+		default:
+			return m, nil
+		}
+	}
+	yes, no := confirmAnswer(k)
+	if !yes && !no {
+		return m, nil
+	}
+	ask := *m.sessionPending
+	m.sessionPending = nil
+	if no {
+		if ask.kind == askTrustClaude {
+			m.say("Not started: Claude Code does not trust this folder.")
+		} else {
+			m.say("Not created.")
+		}
+		return m, nil
+	}
+	req := ask.req
+	switch ask.kind {
+	case askCreateFolder:
+		req.Create = true
+		m.say("Creating " + sanitize(ask.display) + " on " + sanitize(ask.host) + "...")
+	case askTrustClaude:
+		req.TrustClaude = true
+		m.say("Starting " + sanitize(ask.display) + "...")
+	}
+	m.mode = modeNormal
+	return m, m.sessionStartCmd(req)
 }

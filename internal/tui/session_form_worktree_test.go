@@ -37,17 +37,14 @@ func TestNewSessionFolderSwitchChangesTheStartPlan(t *testing.T) {
 	if m.sform.folder != protocol.FolderWorktree {
 		t.Fatalf("right did not switch to a worktree: %q", m.sform.folder)
 	}
-	if got := m.sform.value(sBranch); got != "agent-net/strategies-1" {
-		t.Fatalf("branch %q, want the lowest free number", got)
+	if got := m.sform.value(sBranch); got != "" {
+		t.Fatalf("branch %q, want empty: the daemon picks the name", got)
 	}
 	view := m.testView()
-	for _, want := range []string{"new worktree", "Branch", "agent-net/strategies-1", "from HEAD"} {
+	for _, want := range []string{"new worktree", "Branch", "empty: the start picks a free name"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the worktree form does not show %q:\n%s", want, view)
 		}
-	}
-	if !strings.Contains(view, "from HEAD") && !strings.Contains(view, "from main (HEAD)") {
-		t.Errorf("the worktree form does not say what the branch starts from:\n%s", view)
 	}
 
 	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // Folder -> Branch
@@ -60,8 +57,8 @@ func TestNewSessionFolderSwitchChangesTheStartPlan(t *testing.T) {
 	if len(src.sessionStarts) != 1 {
 		t.Fatalf("session_start asked %+v", src.sessionStarts)
 	}
-	if got := src.sessionStarts[0]; got.Folder != protocol.FolderWorktree || got.Branch != "agent-net/strategies-1" {
-		t.Fatalf("start plan %+v, want a new worktree on agent-net/strategies-1", got)
+	if got := src.sessionStarts[0]; got.Folder != protocol.FolderWorktree || got.Branch != "" {
+		t.Fatalf("start plan %+v, want a new worktree with no branch named, so the daemon picks", got)
 	}
 }
 
@@ -89,11 +86,11 @@ func TestNewSessionBusyFolderDefaultsToWorktree(t *testing.T) {
 	if m.sform.folder != protocol.FolderWorktree {
 		t.Fatalf("busy folder default %q, want a new worktree", m.sform.folder)
 	}
-	if got := m.sform.value(sBranch); got != "agent-net/tenebrae-1" {
-		t.Fatalf("branch %q", got)
+	if got := m.sform.value(sBranch); got != "" {
+		t.Fatalf("branch %q, want empty: the daemon picks the name", got)
 	}
 	view := m.testView()
-	for _, want := range []string{"new worktree", "tenebrae is busy in the project folder", "from main (HEAD)", "agent-net/tenebrae-1"} {
+	for _, want := range []string{"new worktree", "tenebrae is busy in the project folder", "empty: the start picks a free name"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the busy form does not show %q:\n%s", want, view)
 		}
@@ -110,7 +107,7 @@ func TestNewSessionBusyFolderDefaultsToWorktree(t *testing.T) {
 	if m.sform.folder != protocol.FolderProject {
 		t.Fatalf("left did not return to the project folder: %q", m.sform.folder)
 	}
-	if v := m.testView(); strings.Contains(v, "agent-net/tenebrae-1") {
+	if v := m.testView(); strings.Contains(v, "Branch") {
 		t.Errorf("the project-folder form still shows the branch line:\n%s", v)
 	}
 	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyEnter}) // Folder -> First message
@@ -124,24 +121,6 @@ func TestNewSessionBusyFolderDefaultsToWorktree(t *testing.T) {
 	}
 	if got := src.sessionStarts[0]; got.Folder != protocol.FolderProject || got.Branch != "" {
 		t.Fatalf("start plan %+v, want the project folder", got)
-	}
-}
-
-func TestNewSessionWorktreeBranchUsesTheLowestFreeNumber(t *testing.T) {
-	m, _ := workerModel(120, 34)
-	for i := range m.snap.Projects {
-		if m.snap.Projects[i].Name == "tenebrae" {
-			m.snap.Projects[i].DefaultBranch = "main"
-			m.snap.Projects[i].Worktrees = []string{
-				"/Users/n/code/tenebrae.worktrees/agent-net/tenebrae-1",
-				"/Users/n/code/tenebrae.worktrees/agent-net/tenebrae-2",
-			}
-		}
-	}
-	m = selectID(m, "s_0000000000000001")
-	m, _ = press(m, sessionKey())
-	if got := m.sform.value(sBranch); got != "agent-net/tenebrae-3" {
-		t.Fatalf("branch %q, want agent-net/tenebrae-3 (1 and 2 are taken)", got)
 	}
 }
 
