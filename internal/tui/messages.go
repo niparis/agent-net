@@ -536,9 +536,14 @@ func workerNoticeLine(body string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	mark := "✓"
-	if status != "done" {
-		mark = "✗"
+	// "..." is the in-progress mark the legend uses for a pending message. A
+	// start that has begun or is queued is not a failure, so it gets no ✗.
+	mark := "✗"
+	switch status {
+	case "done":
+		mark = "✓"
+	case "started", "queued":
+		mark = "..."
 	}
 	out := mark + " " + status
 	if run, ok := noticeField(body, "run time: "); ok {
