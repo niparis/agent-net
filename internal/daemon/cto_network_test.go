@@ -129,7 +129,7 @@ func TestCTONetworkReplyDelivered(t *testing.T) {
 	}
 	sent := peer.nextPush()
 	peer.mustCall("reply", map[string]any{"message_id": sent.ID, "body": "network answer"})
-	eventually(t, "network reply in CTO timeline", func() bool { return strings.Contains(string(w.cli.mustCall("cto_events", nil)), "network answer") })
+	eventually(t, "network reply in CTO timeline", func() bool { return strings.Contains(ctoTimelineText(t, w.cli), "network answer") })
 }
 
 type recordingCTOClaude struct {
@@ -191,5 +191,5 @@ func TestCTOReplyFollowsHarnessSwitch(t *testing.T) {
 	harness = "opencode"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &harness})
 	peer.mustCall("reply", map[string]string{"message_id": second.ID, "body": "to open"})
-	eventually(t, "reply in OpenCode", func() bool { return strings.Contains(string(cli.mustCall("cto_events", nil)), "to open") })
+	eventually(t, "reply in OpenCode", func() bool { return strings.Contains(ctoTimelineText(t, cli), "to open") })
 }

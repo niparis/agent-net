@@ -90,17 +90,11 @@ const (
 	OpCTOEnter        = "cto_enter"
 	OpCTOSend         = "cto_send"
 	OpCTONew          = "cto_new"
-	OpCTOEvents       = "cto_events"
 	OpCTOGraphHistory = "cto_graph_history"
 )
 
 type CTOSendRequest struct {
 	Text string `json:"text"`
-}
-type CTOEventsRequest struct {
-	// Index is the forward offset; a negative value requests the page before
-	// that offset. Zero returns the newest page.
-	Index int `json:"index"`
 }
 type CTOAction struct {
 	ID   int64  `json:"id"`

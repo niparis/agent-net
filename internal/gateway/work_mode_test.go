@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -66,22 +65,14 @@ func TestWorkModeRejectsBadValue(t *testing.T) {
 func TestWorkModeCTOSetsWithoutAProposal(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)
-	for tool, raw := range map[string]string{
-		"node_settings_set": `{"node":"demo","setting":"work_mode","value":"workers_code"}`,
-	} {
-		class, err := s.CTOGraphClass(tool, json.RawMessage(raw))
-		if err != nil || class != "minor" {
-			t.Fatalf("%s class %q %v", tool, class, err)
-		}
-	}
-	if err := s.SetNodeSetting("demo", "work_mode", "workers_code", "CTO (minor)"); err != nil {
+	if err := s.SetNodeSetting("demo", "work_mode", "workers_code", "cto"); err != nil {
 		t.Fatalf("node_settings_set by CTO: %v", err)
 	}
 	if mode, where := workModeOf(t, s, "demo", ""); mode != "workers_code" || where != "repo demo" {
 		t.Fatalf("after node_settings_set: %q %q", mode, where)
 	}
 	// Another inherited attribute still needs the owner.
-	if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "x"}, "CTO (minor)", false); err == nil {
+	if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "x"}, "agent", false); err == nil {
 		t.Fatal("global rules no longer need the owner")
 	}
 }

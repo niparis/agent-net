@@ -58,17 +58,12 @@ func graphKind(tx *sql.Tx, name string) (string, error) {
 	return "component", nil
 }
 func graphRecord(tx *sql.Tx, typ, node, attr, old, value, actor string, at int64) error {
-	if actor == "CTO (minor)" {
-		class, err := ctoGraphClassTx(tx, typ, node, attr, old, value)
-		if err != nil {
-			return err
-		}
-		if class != "minor" {
-			return reject("CTO graph change now requires the owner")
-		}
-	}
-	if actor == "" {
+	switch actor {
+	case "owner", "cto", protocol.CTOOwnerWordsActor, chiefDefaultCharterActor:
+	case "":
 		return reject("actor required")
+	default:
+		return reject("unknown graph actor %q", actor)
 	}
 	targetKind := ""
 	if typ == "agent_charter" {

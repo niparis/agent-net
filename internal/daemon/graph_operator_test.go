@@ -106,22 +106,6 @@ func TestNodeSettingsOwnerOnly(t *testing.T) {
 	}
 }
 
-func TestCTOGatewayCapability(t *testing.T) {
-	t.Parallel()
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{})
-	raw, err := n.d.call(context.Background(), "cto.capabilities", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var caps struct {
-		Attribution bool `json:"attribution"`
-	}
-	if json.Unmarshal(raw, &caps) != nil || !caps.Attribution {
-		t.Fatalf("CTO capability: %s", raw)
-	}
-}
-
 func TestCharterSetReturnsBudgetWarnings(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")

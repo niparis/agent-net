@@ -534,7 +534,7 @@ func TestSettingsValidationIsTransactionalAndSilent(t *testing.T) {
 }
 
 func TestSettingsFramesAllowOnlyNamedActors(t *testing.T) {
-	for _, actor := range []string{"owner", protocol.CTOOwnerWordsActor, "cto", "CTO (minor)", "CTO (owner window)"} {
+	for _, actor := range []string{"owner", protocol.CTOOwnerWordsActor, "cto"} {
 		t.Run(actor, func(t *testing.T) {
 			s, _ := newTestStore(t)
 			g := &Gateway{store: s}
@@ -560,6 +560,16 @@ func TestSettingsFramesAllowOnlyNamedActors(t *testing.T) {
 			}
 		})
 	}
+	// The actors of the removed TUI CTO box are unknown like any other name.
+	for _, actor := range []string{"CTO (minor)", "CTO (owner window)", "agent"} {
+		s, _ := newTestStore(t)
+		g := &Gateway{store: s}
+		q := protocol.SettingsWrite{By: actor, Changes: []SettingsChange{{Key: "sessions.compaction_threshold_percent", Level: "network", Scope: "network", Value: settingValue(`70`)}}}
+		raw, _ := json.Marshal(q)
+		if _, err := g.handle(context.Background(), &nodeConn{}, "settings.write", raw); err == nil || !strings.Contains(err.Error(), "invalid settings actor") {
+			t.Errorf("%s: %v", actor, err)
+		}
+	}
 }
 
 func TestWorkerBriefRulesAreFixed(t *testing.T) {
@@ -572,7 +582,7 @@ func TestWorkerBriefRulesAreFixed(t *testing.T) {
 				t.Fatalf("%s is not fixed", key)
 			}
 			change := SettingsChange{Key: key, Level: "network", Scope: "network", Value: json.RawMessage(raw)}
-			for _, actor := range []string{"CTO (minor)", "CTO (owner window)", "cto", "owner"} {
+			for _, actor := range []string{"cto", "owner"} {
 				if _, err := s.WriteSettings([]SettingsChange{change}, actor, "test"); err == nil || !strings.Contains(err.Error(), "unknown setting") {
 					t.Errorf("%s changed cut %s: %v", actor, key, err)
 				}

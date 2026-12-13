@@ -41,7 +41,7 @@ func TestScopeSetRefusesBadOver(t *testing.T) {
 func TestScopeWritesNeedOwner(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)
-	for _, actor := range []string{"CTO (minor)", "agent"} {
+	for _, actor := range []string{"agent"} {
 		if _, err := s.SetScope(scopeSet("demo", protocol.ScopeReview, "repo:demo", ""), actor, false); err == nil {
 			t.Errorf("%s set a scope", actor)
 		}

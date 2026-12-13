@@ -100,13 +100,11 @@ func (d *Daemon) selectedCTOHarness(ctx context.Context) (ctoHarness, error) {
 	}
 	var models []protocol.RoleModel
 	pick, err := d.pickRoleHarness(ctx, roleHarnessMove{
-		LogPrefix: "cto",
-		Current:   settings.Harness,
+		Current: settings.Harness,
 		Pick: func(ctx context.Context) (pick protocol.RolePickResult, err error) {
 			models, pick, err = d.ctoPickForSettings(ctx, settings)
 			return pick, err
 		},
-		Save:  d.snapshotCTOHarness,
 		Clear: d.clearCTOConversation,
 	})
 	if err != nil {
@@ -241,10 +239,6 @@ func (d *Daemon) ctoNew(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The conversation that ends stays in the timeline.
-	if err := d.snapshotCTOHarness(ctx, h.name()); err != nil {
-		return nil, fmt.Errorf("save the CTO timeline before a new conversation: %w", err)
-	}
 	out, err := h.newConversation(ctx, d)
 	if err == nil {
 		d.noteCTOStart()
@@ -252,20 +246,15 @@ func (d *Daemon) ctoNew(ctx context.Context) (any, error) {
 	return out, err
 }
 
-// ctoEvents reads the CTO timeline for its display readers: the cto_events
-// method and session_text, which the TUI box polls. The owner sees what he
-// typed; the start block in front of the first turn is for the model, and the
-// stored conversation keeps it.
+// ctoEvents reads the live CTO timeline for session_text, which the TUI polls.
+// The owner sees what he typed; the start block in front of the first turn is
+// for the model, and the stored conversation keeps it.
 func (d *Daemon) ctoEvents(ctx context.Context, index int) (protocol.CTOEvents, error) {
-	out, err := d.ctoEventsWithHistory(ctx, index)
-	if err != nil {
-		return out, err
+	if index < 0 {
+		// The harnesses page forward only. Until the session transcript is the
+		// CTO timeline, a request for an older page returns the newest one.
+		index = 0
 	}
-	out.Messages = hideStartBlocks(out.Messages)
-	return out, nil
-}
-
-func (d *Daemon) ctoEventsWithHistory(ctx context.Context, index int) (protocol.CTOEvents, error) {
 	// Claude events read the transcript and database without preparing a runtime.
 	// They remain available while another caller is starting Claude.
 	settings, err := d.ctoSettings(ctx, protocol.CTOSettingsRequest{})
@@ -273,11 +262,12 @@ func (d *Daemon) ctoEventsWithHistory(ctx context.Context, index int) (protocol.
 		return protocol.CTOEvents{}, err
 	}
 	if settings.Harness == "claude" {
-		out, err := (claudeCTOHarness{}).events(ctx, d, 0)
+		out, err := (claudeCTOHarness{}).events(ctx, d, index)
 		if err != nil {
 			return out, err
 		}
-		return d.mergeLiveCTOHistory(out, "claude", index)
+		out.Messages = hideStartBlocks(out.Messages)
+		return out, nil
 	}
 	if err := d.ctoDispatchMu.lock(ctx); err != nil {
 		return protocol.CTOEvents{}, err
@@ -291,32 +281,18 @@ func (d *Daemon) ctoEventsWithHistory(ctx context.Context, index int) (protocol.
 		return protocol.CTOEvents{}, err
 	}
 	if stopped {
-		out, err := d.stoppedCTOEvents(ctx, settings.Harness)
-		if err != nil {
-			return out, err
-		}
-		// Nothing is read live, so every saved conversation is shown.
-		return d.mergeCTOHistory(out, settings.Harness, "", index)
+		return d.stoppedCTOEvents(ctx, settings.Harness)
 	}
 	h, err := d.prepareStoredCTOHarness(ctx)
 	if err != nil {
 		return protocol.CTOEvents{}, err
 	}
-	out, err := h.events(ctx, d, 0)
+	out, err := h.events(ctx, d, index)
 	if err != nil {
 		return out, err
 	}
-	return d.mergeLiveCTOHistory(out, h.name(), index)
-}
-
-// mergeLiveCTOHistory adds a harness's earlier conversations to the one just
-// read from it.
-func (d *Daemon) mergeLiveCTOHistory(out protocol.CTOEvents, harness string, index int) (protocol.CTOEvents, error) {
-	live, err := d.ctoConversation(harness)
-	if err != nil {
-		return out, err
-	}
-	return d.mergeCTOHistory(out, harness, live, index)
+	out.Messages = hideStartBlocks(out.Messages)
+	return out, nil
 }
 
 // ctoViewName is the CTO's name in its view: the herdr tab and the note.

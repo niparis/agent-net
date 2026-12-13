@@ -158,12 +158,7 @@ func TestGraphLifecycleOnOwnerWordsKeepsData(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{"repo", "agent"} {
-		create := kind + "_create"
 		name := "words-" + kind
-		class, err := s.CTOGraphClass(create, []byte(`{}`))
-		if err != nil || class != "rule" {
-			t.Fatalf("classification %s %v", class, err)
-		}
 		payload, _ := json.Marshal(map[string]any{"name": name, "owner": owner, "by": protocol.CTOOwnerWordsActor})
 		if _, err = g.handle(ctx, nc, kind+".create", payload); err != nil {
 			t.Fatal(err)
@@ -187,10 +182,6 @@ func TestGraphLifecycleOnOwnerWordsKeepsData(t *testing.T) {
 		h, err := s.RefCharterHistory(ref, 20)
 		if err != nil || len(h) < 3 {
 			t.Fatalf("history %+v %v", h, err)
-		}
-		class, err = s.CTOGraphClass("graph_undo", json.RawMessage(`{"id":0}`))
-		if err != nil || class != "rule" {
-			t.Fatalf("undo class %s %v", class, err)
 		}
 		if err = s.GraphUndo(h[0].ID, "CTO (owner window)"); err == nil {
 			t.Fatal("CTO window undid lifecycle")
