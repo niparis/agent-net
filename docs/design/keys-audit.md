@@ -231,7 +231,6 @@ the scrolling card body, so it never needs a second screen.
 | Key | Action |
 |---|---|
 | `ctrl+]` | Return focus to the tab. `tab` is an unadvertised alias. |
-| `esc` | Skip the current onboarding tip. |
 | `enter` | Open the full CTO through `session_enter`; ctrl+] returns. |
 | `pgup`, `ctrl+u` | Scroll up, and load an older page at the top. |
 | `pgdown`, `ctrl+d` | Scroll down. |
@@ -248,7 +247,7 @@ only supplies ctrl+] to come back.
 | Key | Screen and meaning | Conflict |
 |---|---|---|
 | `enter` | Sessions: enter session. Messages: select latest. Card: open filtered sessions. Tools: expand, open fix, apply plan, or "details below". Graph: open its card. Quotas: nothing. Forms: send, save or next field. CTO: open full CTO. | The same key is "go into it", "send", "apply" and "do nothing". The intent is close, but the Tools All case says "details below" where every other list opens something. |
-| `esc` | Card: return to Graph. Help and body: close. Filter or search: clear text. Tools: clear search. CTO: skip the current tip. | Usually back, but the card returns to its Graph node and the CTO skips a tip. |
+| `esc` | Card: return to Graph. Help and body: close. Filter or search: clear text. Tools: clear search. | Usually back, but the card returns to its Graph node. |
 | `h` | Sessions: hide a session. Card: hide a project. Tools All: move left a column. Graph: pan left. | Four meanings, two of them a column move. |
 | `H` | Sessions and Card: show hidden items. | Consistent, but only for two of the four `h` meanings. |
 | `x` | Sessions: stop a worker. Tools Differences: accept a difference as it is. Tools picker: tick an item. | Stop, accept and tick share one letter. |
