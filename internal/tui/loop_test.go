@@ -106,26 +106,56 @@ func TestLoopKeyIsInTheCardHelp(t *testing.T) {
 	}
 }
 
-func TestSessionsMarkTheAgentWithALoop(t *testing.T) {
-	for _, size := range [][2]int{{120, 34}, {80, 24}} {
-		m := quietFixtures(newModel(size[0], size[1]))
-		agents := append([]protocol.AgentView(nil), m.snap.Agents...)
-		for i := range agents {
-			if agents[i].SessionID == "s_0000000000000001" {
-				agents[i].Loop = sampleLoop()
+func TestSessionsMarkOnlyLoopTarget(t *testing.T) {
+	for _, scenario := range []struct {
+		name string
+		size [2]int
+	}{{"open at 120x34", [2]int{120, 34}}, {"resize to 80x24", [2]int{80, 24}}} {
+		t.Run(scenario.name, func(t *testing.T) {
+			size := scenario.size
+			m := quietFixtures(newModel(size[0], size[1]))
+			agents := append([]protocol.AgentView(nil), m.snap.Agents...)
+			lead := agents[0]
+			lead.AgentID, lead.AgentName, lead.RepoLead, lead.RepoLeadExplicit = "agent-lead", "lead", true, true
+			lead.Repo.Project = "tenebrae"
+			lead.Loop = sampleLoop()
+			lead.LoopTarget = true
+			member := agent("s_0000000000000101", "n_mac", "Mac", "claude", "tenebrae-member", nil)
+			member.AgentID, member.AgentName = "agent-member", "member"
+			member.Repo.Project = "tenebrae"
+			member.Loop = sampleLoop()
+			worker := agent("s_0000000000000102", "n_mac", "Mac", "claude", "tenebrae-worker", nil)
+			worker.Repo.Project = "tenebrae"
+			worker.Worker = &protocol.WorkerInfo{Title: "worker task"}
+			worker.Loop = sampleLoop()
+			agents = append([]protocol.AgentView{lead, member, worker}, agents[1:]...)
+			m.snap.Agents = agents
+			view := m.testView()
+			golden(t, "loop_sessions_"+itoa(size[0])+"x"+itoa(size[1]), view)
+			plain := ansi.Strip(view)
+			if got := strings.Count(plain, "↻"); got != 1 {
+				t.Errorf("%dx%d: %d loop marks, want 1:\n%s", size[0], size[1], got, plain)
 			}
-		}
-		m.snap.Agents = agents
-		view := m.testView()
-		golden(t, "loop_sessions_"+itoa(size[0])+"x"+itoa(size[1]), view)
-		plain := ansi.Strip(view)
-		if got := strings.Count(plain, "↻"); got != 1 {
-			t.Errorf("%dx%d: %d loop marks, want 1:\n%s", size[0], size[1], got, plain)
-		}
-		for _, l := range strings.Split(plain, "\n") {
-			if strings.Contains(l, "↻") && !strings.Contains(l, "tenebrae") {
-				t.Errorf("the mark is on the wrong row: %q", l)
+			for _, l := range strings.Split(plain, "\n") {
+				if strings.Contains(l, "↻") && !strings.Contains(l, "tenebrae-") {
+					t.Errorf("the mark is on the wrong row: %q", l)
+				}
 			}
-		}
+		})
+	}
+}
+
+func TestSessionsMarkOnlyTheAgentLoopTarget(t *testing.T) {
+	m := quietFixtures(newModel(120, 34))
+	lead := agent("s_0000000000000111", "n_mac", "Mac", "claude", "agent-lead", nil)
+	lead.AgentID, lead.AgentName, lead.AgentLeadSession = "agent-a", "agent-a", lead.SessionID
+	lead.Loop, lead.LoopTarget = sampleLoop(), true
+	other := agent("s_0000000000000112", "n_mac", "Mac", "claude", "agent-other", nil)
+	other.AgentID, other.AgentName, other.AgentLeadSession = "agent-a", "agent-a", lead.SessionID
+	other.Loop = sampleLoop()
+	m.snap.Agents = []protocol.AgentView{lead, other}
+	view := ansi.Strip(m.testView())
+	if got := strings.Count(view, "↻"); got != 1 || !strings.Contains(view, "agent-lead ↻") || strings.Contains(view, "agent-other ↻") {
+		t.Fatalf("agent loop mark count = %d:\n%s", got, view)
 	}
 }

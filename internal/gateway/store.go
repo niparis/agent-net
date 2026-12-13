@@ -1942,13 +1942,13 @@ func (s *Store) agentsRead(f protocol.QueryAgents) ([]protocol.AgentView, error)
 	if err := s.applyPending(out); err != nil {
 		return nil, err
 	}
-	if err := s.applyLoops(out); err != nil {
-		return nil, err
-	}
 	if err := s.applyEndedWorkerNotes(out); err != nil {
 		return nil, err
 	}
 	if err := s.applyAgentScopes(out); err != nil {
+		return nil, err
+	}
+	if err := s.applyLoops(out); err != nil {
 		return nil, err
 	}
 	return out, nil

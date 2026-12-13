@@ -513,6 +513,8 @@ type AgentView struct {
 	Waiting *Waiting `json:"waiting,omitempty"`
 	// Loop is the standing loop of the session's node, nil when it has none.
 	Loop *LoopView `json:"loop,omitempty"`
+	// LoopTarget marks the session that receives the node's standing loop tick.
+	LoopTarget bool `json:"loop_target,omitempty"`
 }
 
 // Header is shared by every gateway <-> daemon frame.

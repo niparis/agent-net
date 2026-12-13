@@ -158,11 +158,21 @@ func (s *Store) loopViews() (map[string]*protocol.LoopView, error) {
 }
 
 func (s *Store) applyLoops(agents []protocol.AgentView) error {
-	views, err := s.loopViews()
-	if err != nil || len(views) == 0 {
+	rows, err := s.loadLoops()
+	if err != nil || len(rows) == 0 {
 		return err
 	}
+	today := s.now().UTC().Format(idleCheckDay)
+	views := make(map[string]*protocol.LoopView, len(rows))
+	for _, r := range rows {
+		if r.every <= 0 {
+			continue
+		}
+		views[r.node] = r.view(today)
+	}
+	targets := loopTargetSessions(agents, rows)
 	for i := range agents {
+		agents[i].LoopTarget = targets[agents[i].SessionID]
 		if agents[i].Worker == nil {
 			if v, ok := views[agents[i].AgentID]; ok {
 				agents[i].Loop = v
@@ -172,6 +182,46 @@ func (s *Store) applyLoops(agents []protocol.AgentView) error {
 		}
 	}
 	return nil
+}
+
+func loopTargetSessions(agents []protocol.AgentView, rows []loopRow) map[string]bool {
+	targets := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		if r.every <= 0 {
+			continue
+		}
+		if target, ok := loopTargetForRow(agents, r); ok {
+			targets[target.SessionID] = true
+		}
+	}
+	return targets
+}
+
+// loopTargetForRow selects the same session the tick sender will wake.
+func loopTargetForRow(agents []protocol.AgentView, r loopRow) (protocol.AgentView, bool) {
+	if r.level != "agent" {
+		return loopTarget(agents, r.node)
+	}
+	var leadSession string
+	for _, a := range agents {
+		if a.AgentID == r.node && a.AgentLeadSession != "" {
+			leadSession = a.AgentLeadSession
+			break
+		}
+	}
+	return agentLoopTarget(agents, leadSession)
+}
+
+func agentLoopTarget(agents []protocol.AgentView, leadSession string) (protocol.AgentView, bool) {
+	if leadSession == "" {
+		return protocol.AgentView{}, false
+	}
+	for _, a := range agents {
+		if a.SessionID == leadSession && a.Worker == nil && !protocol.IsOwner(a.Harness) && a.Harness != "cto" && a.Harness != "bot" {
+			return a, true
+		}
+	}
+	return protocol.AgentView{}, false
 }
 
 func (s *Store) applyLoopsToGraph(g *protocol.Graph) error {
@@ -314,14 +364,7 @@ func (s *Store) loopOne(r loopRow, agents []protocol.AgentView, graph protocol.G
 		if !leadSession.Valid || strings.TrimSpace(leadSession.String) == "" {
 			return skip(protocol.LoopSkippedNone, "no lead session")
 		}
-		leadID := strings.TrimSpace(leadSession.String)
-		for _, a := range agents {
-			if a.SessionID == leadID && a.Worker == nil && !protocol.IsOwner(a.Harness) && a.Harness != "cto" && a.Harness != "bot" {
-				target = a
-				ok = true
-				break
-			}
-		}
+		target, ok = agentLoopTarget(agents, strings.TrimSpace(leadSession.String))
 		if !ok {
 			return skip(protocol.LoopSkippedNone, "no lead session")
 		}
