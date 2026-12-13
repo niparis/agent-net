@@ -109,7 +109,7 @@ func (f *fakeHerdrServer) serve(t *testing.T, conn net.Conn) {
 		// herdr runs the import program as the new server; the fake herdr
 		// records the config it got.
 		cmd := exec.Command(req.Params["import_exe"], "server", "--handoff-import", "/nonexistent/handoff.sock", "token")
-		cmd.Env = herdrCleanEnv()
+		cmd.Env = append(herdrCleanEnv(), "HERDR_SOCKET_PATH="+conn.LocalAddr().String())
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("import program failed: %v %s", err, out)
 		}

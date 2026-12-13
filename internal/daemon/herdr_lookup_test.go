@@ -55,7 +55,7 @@ func TestHerdrFailureNamesBinaryAndError(t *testing.T) {
 	}
 	d := &Daemon{cfg: Config{HarnessPaths: map[string]string{"herdr": bin}}}
 	plan := d.openInHerdr("", "test", protocol.EnterPlan{Argv: []string{"true"}})
-	if !strings.Contains(plan.Note, "herdr at "+bin+" failed:") || !strings.Contains(plan.Note, "exit status 7") {
+	if !strings.Contains(plan.Note, "herdr failed: ") || !strings.Contains(plan.Note, "exit status 7 ("+bin+")") {
 		t.Fatalf("note = %q", plan.Note)
 	}
 }

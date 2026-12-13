@@ -131,7 +131,8 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	}
 	socket, err := d.agentNetHerdr(bin)
 	if err != nil {
-		plan.Note = strings.TrimSpace(plan.Note + " " + fmt.Sprintf("herdr at %s failed: %v", bin, err))
+		// The cause comes before the binary: a status line cuts the end.
+		plan.Note = strings.TrimSpace(plan.Note + " " + fmt.Sprintf("herdr failed: %v (%s)", err, bin))
 		return plan
 	}
 	if sidebarNote == "" {
@@ -176,7 +177,7 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	out, err := d.herdrRun(bin, socket, args...)
 	if err != nil {
 		_ = os.Remove(file)
-		return protocol.EnterPlan{Host: plan.Host, Note: fmt.Sprintf("herdr at %s failed: could not create a tab: %v", bin, err)}
+		return protocol.EnterPlan{Host: plan.Host, Note: fmt.Sprintf("herdr failed: could not create a tab: %v (%s)", err, bin)}
 	}
 	var created struct {
 		Result struct {
@@ -213,7 +214,7 @@ func (d *Daemon) openInHerdr(key, name string, plan protocol.EnterPlan) (opened 
 	}
 	if _, err := d.herdrRun(bin, socket, "pane", "run", created.Result.Pane.ID, command); err != nil {
 		_ = os.Remove(file)
-		return protocol.EnterPlan{Host: plan.Host, Note: fmt.Sprintf("herdr at %s failed: could not run the command: %v", bin, err)}
+		return protocol.EnterPlan{Host: plan.Host, Note: fmt.Sprintf("herdr failed: could not run the command: %v (%s)", err, bin)}
 	}
 	if key != "" {
 		if d.herdrOpened == nil {

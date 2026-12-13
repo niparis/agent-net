@@ -42,6 +42,7 @@ func fakeOpenHerdr(t *testing.T) (string, string) {
 	}
 	running := filepath.Join(dir, "own-running")
 	created := filepath.Join(dir, "created")
+	older := fakeHerdrOlderFile(log)
 	defaults := filepath.Join(dir, "default-config")
 	if err := os.WriteFile(defaults, []byte(fakeHerdrDefaultConfig), 0o600); err != nil {
 		t.Fatal(err)
@@ -53,14 +54,18 @@ case "$1 $2" in
   "--default-config ") cat ` + shellQuote(defaults) + ` ;;
   "session list") if [ -f ` + shellQuote(running) + ` ]; then r=true; else r=false; fi
     printf '{"sessions":[{"name":"default","running":true,"socket_path":"/nonexistent/herdr.sock"},{"name":"agent-net","running":%s,"socket_path":"%s"}]}\n' "$r" ` + shellQuote(own) + ` ;;
-  "--session agent-net") [ "$3" = server ] && : > ` + shellQuote(running) + ` ;;
-  "pane list") if [ -f ` + shellQuote(created) + ` ]; then printf '%s\n' '{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1"}]}}'; else printf '%s\n' '{"result":{"panes":[]}}'; fi ;;
+  "--session agent-net") if [ "$3" = server ]; then
+      if [ -f ` + shellQuote(older) + ` ]; then echo 'error: herdr server is already running' >&2; exit 1; fi
+      : > ` + shellQuote(running) + `
+    fi ;;
+  "pane list") if [ -f ` + shellQuote(older) + ` ]; then cat ` + shellQuote(older) + ` >&2; exit 1; fi
+    if [ -f ` + shellQuote(created) + ` ]; then printf '%s\n' '{"result":{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1"}]}}'; else printf '%s\n' '{"result":{"panes":[]}}'; fi ;;
   "pane read") printf '%s\n' '────────────────────────' '> ' '────────────────────────' '? for shortcuts' ;;
   "pane process-info") if [ -f ` + shellQuote(filepath.Join(dir, "info")) + ` ]; then cat ` + shellQuote(filepath.Join(dir, "info")) + `; elif [ -f ` + shellQuote(filepath.Join(dir, "idle")) + ` ]; then printf '%s\n' '{"result":{"process_info":{"shell_pid":11,"foreground_processes":[{"pid":11}]}}}'; else printf '%s\n' '{"result":{"process_info":{"shell_pid":11,"foreground_processes":[{"pid":22}]}}}'; fi ;;
   "workspace list") if [ -f ` + shellQuote(created) + ` ]; then printf '%s\n' '{"result":{"workspaces":[{"workspace_id":"w1"}]}}'; else printf '%s\n' '{"result":{"workspaces":[]}}'; fi ;;
   "tab create"|"workspace create") : > ` + shellQuote(created) + `; printf '%s\n' '{"result":{"tab":{"tab_id":"w1:t1"},"root_pane":{"pane_id":"w1:p1","terminal_id":"term_1"}}}' ;;
   "pane run"|"pane rename"|"pane send-text"|"pane send-keys"|"agent focus"|"tab focus"|"pane close") printf '%s\n' '{"result":{}}' ;;
-  "server --handoff-import") ;;
+  "server --handoff-import") rm -f ` + shellQuote(older) + ` ;;
   *) exit 1 ;;
 esac
 `
@@ -82,6 +87,12 @@ func watchedDaemon(t *testing.T, cfg Config) *Daemon {
 		d.bg.Wait()
 	})
 	return d
+}
+
+// fakeHerdrOlderFile, when it exists, holds what the fake herdr's CLI prints
+// while the running server speaks another protocol. A live handoff removes it.
+func fakeHerdrOlderFile(log string) string {
+	return filepath.Join(filepath.Dir(log), "older")
 }
 
 // fakeHerdrDefaultConfig is what the fake prints for `herdr --default-config`:
@@ -576,9 +587,8 @@ func TestSessionStartHerdrRemoteCodex(t *testing.T) {
 	if want := []string{localBin, "--remote", remoteTarget(remote.d.cfg.Hostname), "--session", "agent-net"}; r.EnterPlan == nil || !reflect.DeepEqual(r.EnterPlan.Argv, want) {
 		t.Fatalf("remote start %+v, want argv %v", r.EnterPlan, want)
 	}
-	// A Codex thread has no name of its own, so the tab carries its ID, as when
-	// the owner presses Enter on it.
-	requireHerdrOpened(t, remoteLog, r.NativeID, bins["codex"])
+	// The tab carries the session's name, as when the owner presses Enter on it.
+	requireHerdrOpened(t, remoteLog, "garden", bins["codex"], r.NativeID)
 	requireNoHerdrCalls(t, localLog)
 }
 
@@ -609,7 +619,7 @@ esac
 			if start && (!p.OpenedHerdr || !strings.Contains(string(calls), "pane run w1:p1")) {
 				t.Fatalf("plan %+v calls %s", p, calls)
 			}
-			if !start && (p.OpenedHerdr || len(p.Argv) != 3 || !strings.Contains(p.Note, "herdr at "+dir+"/herdr failed: the agent-net herdr server exited: exit status 1")) {
+			if !start && (p.OpenedHerdr || len(p.Argv) != 3 || !strings.Contains(p.Note, "herdr failed: the agent-net herdr server exited: exit status 1 ("+dir+"/herdr)")) {
 				t.Fatalf("fallback %+v", p)
 			}
 		})
