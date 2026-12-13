@@ -245,6 +245,8 @@ func (d *Daemon) claudeWorkerSettings(w *worker, env map[string]string) map[stri
 	writes, readOnly := d.claudeWorkerWrites(w)
 	return map[string]any{
 		"crossSessionInbound": "accept",
+		"attribution":         map[string]any{"commit": "", "pr": ""},
+		"includeCoAuthoredBy": false,
 		"env":                 env,
 		"permissions":         claudeWorkerPermissions(level, dir),
 		"sandbox":             claudeWorkerSandbox(level, dir, writes, readOnly),
