@@ -3,6 +3,7 @@ package ptyproxy
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -26,6 +27,7 @@ func TestProxy(t *testing.T) {
 		_, _ = os.Stdout.Write(append([]byte("child:"), b...))
 		select {}
 	}
+	testpty.Skip(t)
 	cmd := exec.Command(os.Args[0], "-test.run=TestProxy")
 	cmd.Env = append(os.Environ(), "PTY_PROXY_CHILD=1", "GORACE=atexit_sleep_ms=0")
 	input, keys := io.Pipe()
@@ -108,6 +110,7 @@ func TestProxyEscapeEndsChildProcessGroup(t *testing.T) {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		return
 	}
+	testpty.Skip(t)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestProxyEscapeEndsChildProcessGroup$")
 	cmd.Env = append(os.Environ(), "PTY_PROXY_GROUP_CHILD=1", "GORACE=atexit_sleep_ms=0")
 	input, keys := io.Pipe()
@@ -187,7 +190,20 @@ func processAlive(pid int) bool {
 	return err == nil || err == syscall.EPERM
 }
 
+// openInput gives typed and then stays open, as a terminal does. The end of the
+// input stops the command.
+func openInput(t *testing.T, typed string) io.Reader {
+	t.Helper()
+	r, w := io.Pipe()
+	t.Cleanup(func() { _ = w.Close() })
+	if typed != "" {
+		go func() { _, _ = w.Write([]byte(typed)) }()
+	}
+	return r
+}
+
 func TestTitleRestored(t *testing.T) {
+	testpty.Skip(t)
 	for _, tc := range []struct {
 		name    string
 		cmd     *exec.Cmd
@@ -202,7 +218,7 @@ func TestTitleRestored(t *testing.T) {
 			var out bytes.Buffer
 			p := New(tc.cmd)
 			p.Title = "session - ctrl+] to come back"
-			p.SetStdin(strings.NewReader(tc.input))
+			p.SetStdin(openInput(t, tc.input))
 			p.SetStdout(&out)
 			err := p.Run()
 			if (err != nil) != tc.wantErr {
@@ -380,6 +396,7 @@ func TestProxyEscapeTiming(t *testing.T) {
 		}
 		select {}
 	}
+	testpty.Skip(t)
 	for _, split := range []bool{false, true} {
 		t.Run(fmt.Sprintf("split=%v", split), func(t *testing.T) {
 			cmd := exec.Command(os.Args[0], "-test.run=^TestProxyEscapeTiming$")
@@ -443,6 +460,7 @@ func TestProxyEscapeTiming(t *testing.T) {
 // The private server keeps its session, so returning to the TUI does not end
 // what the owner was watching.
 func TestTmuxAttachCtrlPlusReturnsAndKeepsSession(t *testing.T) {
+	testpty.Skip(t)
 	tmux, err := exec.LookPath("tmux")
 	if err != nil {
 		t.Skip("tmux is not installed")
@@ -497,6 +515,58 @@ func TestTmuxAttachCtrlPlusReturnsAndKeepsSession(t *testing.T) {
 	if out, err := command("-L", name, "has-session").CombinedOutput(); err != nil {
 		t.Fatalf("the attach client ended the tmux session: %v\n%s", err, out)
 	}
+}
+
+// startSleeper runs a proxy whose command outlives the test unless the proxy
+// ends it, and returns once the command has started.
+func startSleeper(t *testing.T, ctx context.Context) (keys *io.PipeWriter, done chan error) {
+	t.Helper()
+	testpty.Skip(t)
+	input, keys := io.Pipe()
+	output, screen := io.Pipe()
+	t.Cleanup(func() {
+		_ = keys.Close()
+		_ = input.Close()
+		_ = screen.Close()
+		_ = output.Close()
+	})
+	p := New(exec.Command("sh", "-c", "echo ready; exec sleep 30"))
+	p.Ctx = ctx
+	p.SetStdin(input)
+	p.SetStdout(screen)
+	out := &lockedOutput{}
+	go func() { _, _ = io.Copy(out, output) }()
+	done = make(chan error, 1)
+	go func() { done <- p.Run() }()
+	waitForOutput(t, out, "ready\r\n")
+	t.Cleanup(func() { signalGroup(p.Cmd.Process, syscall.SIGKILL) })
+	return keys, done
+}
+
+func wantReturn(t *testing.T, done <-chan error) {
+	t.Helper()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("proxy did not return")
+	}
+}
+
+func TestProxyCancelEndsTheCommand(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, done := startSleeper(t, ctx)
+	cancel()
+	wantReturn(t, done)
+}
+
+func TestProxyEndOfInputEndsTheCommand(t *testing.T) {
+	keys, done := startSleeper(t, nil)
+	_ = keys.Close()
+	wantReturn(t, done)
 }
 
 // TestBarChild is the fake session of the bar tests. It reports its own PTY
@@ -581,7 +651,7 @@ type barRun struct {
 
 // startBarProxy runs a proxy on a real PTY of rows by cols. Never touches the
 // terminal of the person running the tests.
-func startBarProxy(t *testing.T, rows, cols int, name, mode string) *barRun {
+func startBarProxy(t *testing.T, rows, cols int, name, mode string, wrap ...func(*os.File) io.Reader) *barRun {
 	t.Helper()
 	testpty.Skip(t)
 	master, tty, err := pty.Open()
@@ -596,6 +666,9 @@ func startBarProxy(t *testing.T, rows, cols int, name, mode string) *barRun {
 	p := New(cmd)
 	p.Name = name
 	p.SetStdin(tty)
+	for _, w := range wrap {
+		p.SetStdin(w(tty))
+	}
 	p.SetStdout(tty)
 	r := &barRun{master: master, out: &lockedOutput{}, done: make(chan error, 1)}
 	go func() { r.done <- p.Run() }()
@@ -647,6 +720,17 @@ func TestBarReservesTheBottomRow(t *testing.T) {
 	waitForOutput(t, r.out, "\x1b[24;1H\x1b[2K")
 }
 
+// wrappedTerminal is how the TUI hands its terminal to the proxy.
+type wrappedTerminal struct{ *os.File }
+
+func (w wrappedTerminal) TerminalFile() *os.File { return w.File }
+
+func TestBarSizesFromAWrappedTerminal(t *testing.T) {
+	r := startBarProxy(t, 30, 100, "session", "size", func(f *os.File) io.Reader { return wrappedTerminal{f} })
+	waitForOutput(t, r.out, "size:100x29")
+	r.escape(t)
+}
+
 // A clear-screen from the child wipes the last row, so the bar is drawn again
 // after the child has repainted.
 func TestBarComesBackAfterAClearScreen(t *testing.T) {
@@ -686,9 +770,10 @@ func TestClearsScreen(t *testing.T) {
 // Wait returned and drop it, which is how CI lost herdr's reason on
 // 2026-11-14.
 func TestLastLinesKeepsALineStillInThePtyWhenTheCommandExits(t *testing.T) {
+	testpty.Skip(t)
 	cmd := exec.Command("sh", "-c", `printf 'padding\n'; sleep 0.1; printf 'error: terminal already has an attached client\n'; exit 1`)
 	p := New(cmd)
-	p.SetStdin(strings.NewReader(""))
+	p.SetStdin(openInput(t, ""))
 	p.SetStdout(io.Discard)
 	// Hold the output copier in its work on the first line, so the proxy
 	// reaches the moment it closes the pty while the command's second line is
