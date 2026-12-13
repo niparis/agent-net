@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -32,9 +33,12 @@ func TestGatewayStartedLog(t *testing.T) {
 	}
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
 	scanner := bufio.NewScanner(stderr)
-	re := regexp.MustCompile(`event=gateway\.started ms=\d+ init_ms=\d+ open_ms=\d+ migrate_ms=\d+ store_ready_ms=\d+ cert_ms=\d+ gateway_ready_ms=\d+ setup_ms=\d+ listen_ms=\d+`)
+	re := regexp.MustCompile(`event=gateway\.started ms=\d+ init_ms=\d+ open_ms=\d+ backup_ms=\d+ migrate_ms=\d+ store_ready_ms=\d+ offline_ms=\d+ cert_ms=\d+ gateway_ready_ms=\d+ public_ms=\d+ graph_ms=\d+ admin_ms=\d+ setup_ms=\d+ listen_ms=\d+ start_unix_ms=\d+`)
 	for scanner.Scan() {
-		if re.MatchString(scanner.Text()) {
+		if strings.Contains(scanner.Text(), "event=gateway.started") {
+			if !re.MatchString(scanner.Text()) {
+				t.Fatalf("missing startup phase: %s", scanner.Text())
+			}
 			t.Log("step: start gateway with a temporary store")
 			t.Logf("frame: %s", scanner.Text())
 			return

@@ -31,7 +31,7 @@ import (
 
 // StartupTimes records boundaries using the monotonic clock.
 type StartupTimes struct {
-	Open, Migrate, Migrated, Cert, Certified time.Time
+	Open, Backup, Migrate, Migrated, StoreOpened, Cert, Certified, Public time.Time
 }
 
 type Options struct {
@@ -335,6 +335,9 @@ func New(opts Options) (*Gateway, error) {
 	if err != nil {
 		return nil, err
 	}
+	if opts.Startup != nil {
+		opts.Startup.StoreOpened = time.Now()
+	}
 	if opts.Now != nil {
 		store.now = opts.Now
 	}
@@ -392,6 +395,9 @@ func New(opts Options) (*Gateway, error) {
 	store.settingsHook = func() { g.goBackground(g.settingsChanged) }
 	store.charterHook = func() { g.goBackground(g.charterChanged) }
 	store.logf = g.logLine
+	if opts.Startup != nil {
+		opts.Startup.Public = time.Now()
+	}
 	if err := g.restorePublic(); err != nil {
 		g.stopFreezeMonitor()
 		store.Close()

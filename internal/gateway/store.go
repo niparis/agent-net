@@ -553,13 +553,16 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 		steps = migrations
 	}
 	if o.startup != nil {
-		o.startup.Migrate = time.Now()
+		o.startup.Backup = time.Now()
 	}
 	if o.upgradeBackup {
 		if err := s.backupOldStoreBeforeUpgrade(o.version, baselineSchemaVersion+len(steps)); err != nil {
 			db.Close()
 			return nil, err
 		}
+	}
+	if o.startup != nil {
+		o.startup.Migrate = time.Now()
 	}
 	if err := s.migrate(steps); err != nil {
 		db.Close()

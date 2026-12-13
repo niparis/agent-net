@@ -290,9 +290,11 @@ func cmdGateway(ctx context.Context, args []string) error {
 	if err := gw.EnableTypedGraph(); err != nil {
 		return err
 	}
+	graphReady := time.Now()
 	if err := gw.WriteAdminInfo(*listen); err != nil {
 		return err
 	}
+	adminReady := time.Now()
 	go gw.RunExpiry(ctx)
 	go gw.RunTreeCheck(ctx)
 	go gw.RunPrices(ctx, gateway.OpenRouterModelsURL)
@@ -316,7 +318,7 @@ func cmdGateway(ctx context.Context, args []string) error {
 		return err
 	}
 	ready := time.Now()
-	logger.Printf("event=gateway.started ms=%d init_ms=%d open_ms=%d migrate_ms=%d store_ready_ms=%d cert_ms=%d gateway_ready_ms=%d setup_ms=%d listen_ms=%d", ready.Sub(processStarted).Milliseconds(), startup.Open.Sub(processStarted).Milliseconds(), startup.Migrate.Sub(startup.Open).Milliseconds(), startup.Migrated.Sub(startup.Migrate).Milliseconds(), startup.Cert.Sub(startup.Migrated).Milliseconds(), startup.Certified.Sub(startup.Cert).Milliseconds(), gatewayReady.Sub(startup.Certified).Milliseconds(), setupReady.Sub(gatewayReady).Milliseconds(), ready.Sub(setupReady).Milliseconds())
+	logger.Printf("event=gateway.started ms=%d init_ms=%d open_ms=%d backup_ms=%d migrate_ms=%d store_ready_ms=%d offline_ms=%d cert_ms=%d gateway_ready_ms=%d public_ms=%d graph_ms=%d admin_ms=%d setup_ms=%d listen_ms=%d start_unix_ms=%d", ready.Sub(processStarted).Milliseconds(), startup.Open.Sub(processStarted).Milliseconds(), startup.Backup.Sub(startup.Open).Milliseconds(), startup.Migrate.Sub(startup.Backup).Milliseconds(), startup.Migrated.Sub(startup.Migrate).Milliseconds(), startup.StoreOpened.Sub(startup.Migrated).Milliseconds(), startup.Cert.Sub(startup.StoreOpened).Milliseconds(), startup.Certified.Sub(startup.Cert).Milliseconds(), startup.Public.Sub(startup.Certified).Milliseconds(), gatewayReady.Sub(startup.Public).Milliseconds(), graphReady.Sub(gatewayReady).Milliseconds(), adminReady.Sub(graphReady).Milliseconds(), setupReady.Sub(adminReady).Milliseconds(), ready.Sub(setupReady).Milliseconds(), processStarted.UnixMilli())
 	if err := srv.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
