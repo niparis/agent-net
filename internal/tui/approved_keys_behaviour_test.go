@@ -84,24 +84,11 @@ func TestApproved12MessageVIsNotTheBody(t *testing.T) {
 	}
 }
 
-func TestApproved16GraphLettersDoNotPan(t *testing.T) {
-	m := graphModel(120, 34)
-	camera := m.graphState.Camera
-	m = keys(m, "h", "j", "k", "l")
-	if m.graphState.Camera != camera {
-		t.Fatal("h, j, k or l still pans the graph")
-	}
-	m = keys(m, "shift+left")
-	if m.graphState.Camera == camera {
-		t.Fatal("shift+left no longer pans the graph")
-	}
-}
-
 func TestApproved17GraphCommaSelectsThePreviousNode(t *testing.T) {
 	m := graphModel(120, 34)
-	start := m.graphState.Graph.Selected()
+	start := m.mp.selected
 	m = keys(m, ",")
-	if m.graphState.Graph.Selected() == start {
+	if m.mp.selected == start {
 		t.Fatal("comma did not select a linked node")
 	}
 }

@@ -611,8 +611,6 @@ run_check
 case $(grep '^test .*\./internal/tui$' "$work/go.log") in
   *-run*) fail "a tui change filtered out the scene goldens: $(cat "$work/go.log")" ;;
 esac
-grep -Fq -- 'Golden|Rasterize' "$work/go.log" ||
-  fail "a tui change did not run the graphview goldens: $(cat "$work/go.log")"
 
 # An untracked new test file is part of the diff, so its tests run.
 reset_tree

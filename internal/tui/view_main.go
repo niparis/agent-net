@@ -138,7 +138,7 @@ func (m Model) layout() layout {
 func (m Model) View() tea.View {
 	v := tea.NewView(m.renderView())
 	v.AltScreen = true
-	if (m.graphMouseActive() || m.messagesMouseActive()) && !m.quitting {
+	if m.messagesMouseActive() && !m.quitting {
 		v.MouseMode = tea.MouseModeCellMotion
 	}
 	return v

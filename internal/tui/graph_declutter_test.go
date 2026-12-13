@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/tui/graphview"
 	"strings"
 	"testing"
 	"time"
@@ -28,9 +27,6 @@ func declutterFixture() protocol.GraphView {
 func TestGraphDeclutterMergesOneToOne(t *testing.T) {
 	m := mapModel(120, 34, declutterFixture())
 	m.applyMap(mapMsg{view: declutterFixture(), at: t0})
-	if m.graphState.Graph.Selected() == dormantChip {
-		t.Fatal("initial selection is the dormant chip")
-	}
 	if _, ok := m.mp.merged["shop"]; !ok {
 		t.Fatal("one-to-one owner was not merged")
 	}
@@ -63,61 +59,6 @@ func TestGraphDeclutterDormant(t *testing.T) {
 		t.Fatal("d did not show dormant nodes")
 	}
 }
-func TestGraphDeclutterFocus(t *testing.T) {
-	m := mapModel(120, 34, declutterFixture())
-	m.applyMap(mapMsg{view: declutterFixture(), at: t0})
-	m.tab = graphTab
-	m = keys(m, "d")
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "api"})
-	m = keys(m, "f")
-	if m.mp.focusNode != "api" {
-		t.Fatal("node focus missing")
-	}
-	for _, n := range m.graphState.Graph.Nodes {
-		if n.Name != "api" && n.Name != "shop" && n.Name != dormantChip {
-			t.Fatalf("unrelated node %s in focus", n.Name)
-		}
-	}
-	m = keys(m, "esc")
-	if m.mp.focusNode != "" {
-		t.Fatal("escape did not return to the overview")
-	}
-}
-func TestGraphDeclutterEverything(t *testing.T) {
-	v := declutterFixture()
-	for _, id := range []string{"one", "two", "three", "four", "tmp"} {
-		r := &protocol.GraphRef{Kind: "repo", ID: id}
-		v.Nodes = append(v.Nodes, protocol.Node{Name: id, Ref: r})
-		v.Edges = append(v.Edges, protocol.Edge{FromRef: &protocol.GraphRef{Kind: "agent", ID: "review"}, ToRef: r, Kind: "depends", Mode: "auto"})
-	}
-	// A shared agent remains separate and its repeated default edges fold.
-	v.Edges = append(v.Edges, protocol.Edge{FromRef: &protocol.GraphRef{Kind: "agent", ID: "review"}, ToRef: &protocol.GraphRef{Kind: "repo", ID: "api"}, Kind: "depends", Mode: "auto"})
-	m := mapModel(120, 34, v)
-	m.applyMap(mapMsg{view: v, at: t0})
-	key := graphRefKey(&protocol.GraphRef{Kind: "agent", ID: "review"})
-	if m.mp.everything[key] != "→ all projects · auto" {
-		t.Fatalf("missing everything mark: %v", m.mp.everything)
-	}
-	for _, e := range m.graphState.Graph.Edges {
-		if e.From == key && e.Kind == "depends" {
-			t.Fatal("everything lines still drawn")
-		}
-	}
-	if len(m.mp.edges) < 6 {
-		t.Fatal("card lost full edges")
-	}
-	for i := range v.Edges {
-		if v.Edges[i].Mode == "auto" {
-			v.Edges[i].Mode = ""
-			v.Edges[i].Rule = "auto"
-		}
-	}
-	m.applyMap(mapMsg{view: v, at: t0})
-	if m.mp.everything[key] != "→ all projects · auto" {
-		t.Fatal("default rule missing from mark")
-	}
-
-}
 
 type archiveGraphSource struct {
 	*fakeSource
@@ -144,9 +85,9 @@ func TestGraphDeclutterRemoval(t *testing.T) {
 			m = keys(m, "d")
 			selected, key := "shop", "x"
 			if all {
-				selected, key = dormantChip, "X"
+				selected, key = "shop", "X"
 			}
-			m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: selected})
+			m.mp.selected = selected
 			next, cmd := m.graphKey(tea.KeyPressMsg{Text: key, Code: []rune(key)[0]})
 			m = next.(Model)
 			if m.mp.removal == nil || cmd != nil || len(src.calls) != 0 {
@@ -192,7 +133,7 @@ func TestGraphDeclutterRemovalFailure(t *testing.T) {
 	m.applyMap(mapMsg{view: declutterFixture(), at: t0})
 	m.tab = graphTab
 	m = keys(m, "d")
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "shop"})
+	m.mp.selected = "shop"
 	m, _ = m.startGraphRemoval(false)
 	next, cmd := m.graphRemovalKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(Model)
@@ -215,11 +156,8 @@ func TestGraphDeclutterLiveState(t *testing.T) {
 		if m.graphDormant(n) {
 			t.Fatal("recent or live session called dormant")
 		}
-		scene := m.graphScene(m.graphState, graphview.Size{Width: 116, Height: 20})
-		for _, n := range scene.Nodes {
-			if n.Name == "shop" && n.Role != status {
-				t.Fatal("scene lost live state")
-			}
+		if got := m.graphRowState("shop", n); got != status {
+			t.Fatalf("list row shows %q, want %q", got, status)
 		}
 	}
 	m.snap.Agents = []protocol.AgentView{{AgentID: "builder", LastActive: t0.Add(-31 * 24 * time.Hour).Unix()}}
@@ -267,33 +205,8 @@ func declutterScreenModel(w, h int) Model {
 	}
 	m.applyMap(mapMsg{view: v, at: t0})
 	m.tab = graphTab
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "shop"})
+	m.mp.selected = "shop"
 	return m
-}
-func TestGraphDeclutterGoldens(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {120, 34}} {
-		for _, view := range []string{"overview", "dormant", "focus"} {
-			m := declutterScreenModel(size[0], size[1])
-			switch view {
-			case "dormant":
-				m = keys(m, "d")
-			case "focus":
-				m = keys(m, "f")
-			}
-			plain := ansi.Strip(m.testView())
-			if strings.Contains(plain, "repo shop") || strings.Contains(plain, "agent shop") {
-				t.Fatal("kind prefix returned")
-			}
-			if view == "overview" {
-				for _, want := range []string{"shop", "4 dormant · d to show"} {
-					if !strings.Contains(plain, want) {
-						t.Errorf("%s missing in overview:\n%s", want, plain)
-					}
-				}
-			}
-			golden(t, fmt.Sprintf("graph_declutter_%s_%dx%d", view, size[0], size[1]), m.testView())
-		}
-	}
 }
 
 func TestGraphRemovalKeepsQuitKey(t *testing.T) {
@@ -302,37 +215,6 @@ func TestGraphRemovalKeepsQuitKey(t *testing.T) {
 	m = keys(m, "ctrl+c")
 	if !m.quitting {
 		t.Fatal("confirmation swallowed ctrl+c")
-	}
-}
-
-func TestGraphFindRespectsFocusedView(t *testing.T) {
-	m := declutterScreenModel(120, 34)
-	m = keys(m, "f", "/")
-	m = typeText(m, "metrics")
-	if found := m.mapProjectNodes(); len(found) != 0 {
-		t.Fatalf("find returned hidden node %s", found[0].Name)
-	}
-	m = keys(m, "esc")
-	m = typeText(m, "api")
-	m = keys(m, "enter")
-	if got := m.graphState.Graph.Selected(); got != "api" {
-		t.Fatalf("visible match not selected: %s", got)
-	}
-}
-
-func TestGraphFocusKeepsLiveNeighboursAndCollapsedLinks(t *testing.T) {
-	m := declutterScreenModel(120, 34)
-	m = keys(m, "f")
-	scene := m.graphScene(m.graphState, graphview.Size{Width: 116, Height: 24})
-	found := map[string]string{}
-	for _, n := range scene.Nodes {
-		found[n.Name] = n.Role
-	}
-	if found["api"] != "busy" || found["accounts"] != "idle" {
-		t.Fatalf("node focus lost live colours: %v", found)
-	}
-	if _, ok := found["agent\x00standards"]; !ok {
-		t.Fatal("collapsed default link lost its direct neighbour")
 	}
 }
 

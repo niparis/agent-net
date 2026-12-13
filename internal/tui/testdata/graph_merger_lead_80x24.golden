@@ -1,24 +1,24 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy  14:05:00
+  server lead     agent   idle
+›   server-merger agent   idle
+    tenebrae      repo    busy
+
+server-merger  agent
+no purpose set
+● 1 session
+
+no edges yet · ask the CTO to connect it (c)
+Card ───────────────────────────────────────────────────────────────────────────
+PLACE ──────────────────────────────────────────────────────────────────────────
+repo lead  ★ tenebrae (server lead), reports to server lead
+
+Charter ────────────────────────────────────────────────────────────────────────
+no charter set
 
 
-                                           ○ tenebrae
 
 
 
-
-
-
-
-
-
-
-
-    ○ server lead
-                                                             server-merger (○)
-
-  needs you: highlighted · busy: bright · offline: dim
-  selected: server-merger · agent · 0 edges
-
-
-  f focus/zoom  d dormant  esc back  x/X remove  left/right select  ? help
+RECENT  no changes yet
+  enter card  e charter  up/down select  d dormant  x/X remove  ? help
 1-5 tabs  c CTO  ? help  q quit

@@ -10,7 +10,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/tui/graphview"
 )
 
 // The selected agent card shares graph data with the network screen.
@@ -28,10 +27,7 @@ type mapState struct {
 	aliases     map[string]string
 	dormant     map[string]bool
 	removed     map[string]bool
-	everything  map[string]string
 	showDormant bool
-	focusNode   string
-	levels      []graphLevel
 	removal     *graphRemoval
 	labels      map[string]string
 	nodes       []protocol.Node
@@ -80,13 +76,9 @@ func (m *Model) applyMap(r mapMsg) {
 	m.mp.full = m.prepareGraph(r.view)
 	m.mp.changes = m.mp.full.Changes
 	m.mp.at, m.mp.loaded, m.mp.err, m.mp.topicVersions = r.at, true, "", r.topicVersions
-	m.applyGraphView(false)
+	m.applyGraphView()
 	if m.mp.pendingSelection != "" {
-		name := m.mp.selected
-		if m.mp.pendingSelection != "" {
-			name = m.mp.pendingSelection
-		}
-		m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: name})
+		m.mp.selected = m.mp.pendingSelection
 		m.mp.pendingSelection = ""
 	}
 }
@@ -110,8 +102,7 @@ func (m Model) mapKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "back":
 		m.mapOn = false
 		m.uiFilter = ""
-		m.graphGeneration++
-		return m, graphTick(m.graphGeneration)
+		return m, nil
 	case "sessions":
 		m.mapOn, m.tab, m.focus = false, 0, focusSessions
 		m.filter = m.mp.selected
@@ -211,19 +202,6 @@ func (m Model) toggleAutonomy() (Model, tea.Cmd) {
 // mapProjectNodes returns the visible nodes matching the network search.
 func (m Model) mapProjectNodes() []protocol.Node {
 	nodes := m.mapVisibleNodes()
-	if m.mp.finding && m.graphState.Graph != nil {
-		visible := map[string]bool{}
-		for _, n := range m.graphState.Graph.Nodes {
-			visible[n.Name] = true
-		}
-		filtered := nodes[:0]
-		for _, n := range nodes {
-			if visible[n.Name] {
-				filtered = append(filtered, n)
-			}
-		}
-		nodes = filtered
-	}
 
 	sort.SliceStable(nodes, func(i, j int) bool {
 		ai := nodes[i].Kind == "architect"
@@ -241,10 +219,12 @@ func (m Model) mapProjectNodes() []protocol.Node {
 	}
 	return out
 }
+
+// mapSelectable lists the keys the Graph list shows, in list order.
 func (m Model) mapSelectable() []string {
 	var out []string
-	for _, n := range m.mapProjectNodes() {
-		out = append(out, n.Name)
+	for _, r := range m.graphRows() {
+		out = append(out, r.key)
 	}
 	return out
 }

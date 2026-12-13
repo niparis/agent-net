@@ -17,7 +17,6 @@ import (
 	"github.com/niparis/agent-net/internal/client"
 	"github.com/niparis/agent-net/internal/operator"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/tui/graphview"
 	"github.com/niparis/agent-net/internal/tui/palette"
 	"github.com/niparis/agent-net/internal/tui/tabs"
 )
@@ -116,28 +115,17 @@ type Model struct {
 	threadExpanded    map[string]bool
 
 	// What the daemon last told us. It stays on screen when a refresh fails.
-	snap                   Snapshot
-	haveData               bool
-	lastOK                 time.Time
-	problem                Problem
-	problemT               string // text of the last error
-	graphState             graphview.State
-	graphPixel             *graphPixelState
-	graphGeneration        int
-	graphTalkLoading       bool
-	graphTalkLastID        int64
-	graphTalkPending       []graphview.FeedEvents
-	graphTalkAt            time.Time
-	graphDragging          bool
-	graphDragX, graphDragY int
-	graphLastClick         time.Time
-	graphLastNode          string
-	feed                   feed
-	fetching               bool
-	topicActive            bool
-	topicSubscribing       bool
-	topicRetryAt           time.Time
-	topicLastFull          time.Time
+	snap             Snapshot
+	haveData         bool
+	lastOK           time.Time
+	problem          Problem
+	problemT         string // text of the last error
+	feed             feed
+	fetching         bool
+	topicActive      bool
+	topicSubscribing bool
+	topicRetryAt     time.Time
+	topicLastFull    time.Time
 	// topicFetchedAt is when the last read that finished began. Changed topics
 	// are read again no sooner than topicRefreshGap after it.
 	topicFetchedAt time.Time
@@ -276,8 +264,7 @@ func New(src Source) Model {
 	ti.SetVirtualCursor(false)
 	m := Model{src: src, loc: time.Local, now: time.Now, home: localHomeDir(), width: 80, height: 24, feed: newFeed(), input: ti, fetching: true, activeOnly: true,
 		top: map[string]*topEntry{}, hiddenSessions: map[string]bool{}, hiddenNodes: map[string]bool{},
-		convDetail: map[string]convDetail{}, convDetailLoading: map[string]bool{},
-		graphPixel: &graphPixelState{imageID: graphview.ImageID}}
+		convDetail: map[string]convDetail{}, convDetailLoading: map[string]bool{}}
 	if _, ok := src.(interface {
 		SubscribeTopics(context.Context) (*operator.TopicSubscription, error)
 	}); ok {
@@ -671,10 +658,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	nm := next.(Model)
 	nm.tellScreen()
 	cmds := []tea.Cmd{cmd}
-	if !nm.graphMouseActive() || nm.quitting {
-		nm.graphDragging = false
-		nm.graphLastNode = ""
-	}
 
 	if !nm.mapOn {
 		if c := nm.wantTop(); c != nil {
@@ -689,9 +672,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if c := nm.wantConversationDetails(); c != nil {
 			cmds = append(cmds, c)
 		}
-	}
-	if c := nm.scheduleGraphRender(); c != nil {
-		cmds = append(cmds, c)
 	}
 	return nm, tea.Batch(cmds...)
 }
@@ -710,74 +690,22 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.messagesMouseActive() {
 			return m.messagesMouse(msg), nil
 		}
-		return m.graphMouse(msg), nil
+		return m, nil
 	case tea.PasteMsg:
 		return m.paste(msg)
 	case tea.BackgroundColorMsg:
 		// The reply arrives after the first frame, so the screen starts dark
 		// and switches to the light palette here without a restart.
 		palette.SetDark(msg.IsDark())
-		m.smoothCamera()
 		return m, nil
 	case tea.ColorProfileMsg:
 		palette.SetProfile(msg.Profile)
-		if g := m.graphPixel; g != nil && g.profile != msg.Profile {
-			g.profile = msg.Profile
-			// Reject frames started under the old profile, including when a
-			// terminal changes profile more than once while one is in flight.
-			g.key = [32]byte{}
-		}
-		m.smoothCamera()
 		return m, nil
 	case protocol.UIRequest:
 		return m.applyCTOUI(msg)
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.fixScroll()
-		return m, nil
-
-	case graphTickMsg:
-		if m.tab == graphTab && !m.mapOn && msg.generation == m.graphGeneration {
-			m.smoothCamera()
-			m.graphState, _ = graphview.Update(m.graphState, graphview.Tick{Now: m.now()})
-			return m, graphTickAfter(m.graphGeneration, m.graphFrameInterval())
-		}
-		return m, nil
-
-	case graphFrameMsg:
-		g := m.graphPixel
-		if g == nil || msg.key != g.key {
-			if g != nil {
-				g.rendering = false
-			}
-			return m, nil
-		}
-		g.rendering = false
-		g.size = msg.size
-		g.lines = msg.lines
-		g.hits = msg.hits
-		g.hash = msg.hash
-		g.have = msg.have
-		g.transmit = msg.transmit
-		g.shown = msg.id
-		g.ready = len(msg.lines) > 0
-		return m, nil
-
-	case graphTalkMsg:
-		m.graphTalkLoading = false
-		m.graphTalkAt = msg.at
-		if msg.err == nil {
-			m.graphTalkLastID = msg.result.LastID
-			m.graphState, _ = graphview.Update(m.graphState, graphview.TalkLoaded{Counts: msg.result.Counts, Activity: msg.result.Activity})
-		}
-		if msg.err == nil {
-			for _, pending := range m.graphTalkPending {
-				pending.CountAfter = m.graphTalkLastID
-				pending.CountsOnly = true
-				m.graphState, _ = graphview.Update(m.graphState, pending)
-			}
-		}
-		m.graphTalkPending = nil
 		return m, nil
 
 	case topicSubscribedMsg:
@@ -823,11 +751,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.topicSubscribing = true
 				cmds = append(cmds, m.subscribeTopicsCmd())
 			}
-		}
-		if m.tab == graphTab && !m.mapOn && !m.graphTalkLoading && (m.graphTalkAt.IsZero() || m.now().Sub(m.graphTalkAt) >= time.Minute) {
-			m.graphTalkLoading = true
-			m.graphTalkPending = nil
-			cmds = append(cmds, m.graphTalkCmd())
 		}
 		mapDue := !m.topicActive || !m.mp.loaded || m.now().Sub(m.topicLastFull) >= 30*time.Second || m.topicView != m.topicViewKey()
 		for _, topic := range []string{protocol.TopicGraph, protocol.TopicAgents, protocol.TopicNodes} {
@@ -1293,7 +1216,7 @@ func (m *Model) applyFetch(r fetchedMsg) {
 	m.snap, m.haveData, m.lastOK = r.snap, true, r.at
 	m.prunePendingStops()
 	if m.mp.loaded {
-		m.applyGraphView(false)
+		m.applyGraphView()
 	}
 	m.applyTimeZone()
 	m.updateSessionOrder(r.events)
@@ -1305,24 +1228,7 @@ func (m *Model) applyFetch(r fetchedMsg) {
 		// Any error shows up as a problem on the next refresh.
 	} else {
 		wasLast := m.feedCur >= m.feedLastVisible()
-		lastID := m.feed.lastID
 		m.feed.apply(r.events)
-		projects := make(map[string]string)
-		for _, a := range r.snap.Agents {
-			p := a.Repo.Project
-			if p == "" {
-				p = a.Profile.Project
-			}
-			if a.Harness == "cto" {
-				p = protocol.CTONodeName
-			}
-			projects[a.SessionID] = p
-		}
-		events := graphview.FeedEvents{Events: r.events, LastID: lastID, CountAfter: m.graphTalkLastID, Now: r.at, Projects: projects}
-		if m.graphTalkLoading {
-			m.graphTalkPending = append(m.graphTalkPending, events)
-		}
-		m.graphState, _ = graphview.Update(m.graphState, events)
 		if m.focus != focusFeed || wasLast {
 			m.feedCur = m.feedLastVisible()
 		} else {
@@ -2686,8 +2592,6 @@ func (m Model) applyCTOUI(q protocol.UIRequest) (tea.Model, tea.Cmd) {
 	case "graph", "map":
 		m.tab = graphTab
 		m.mapOn = false
-		m.graphGeneration++
-		cmd = graphTick(m.graphGeneration)
 		if q.Select != "" {
 			m.mp.selected = q.Select
 			for _, a := range m.snap.Agents {
@@ -2713,7 +2617,6 @@ func (m Model) applyCTOUI(q protocol.UIRequest) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.mp.pendingSelection = m.mp.selected
-		m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: m.mp.selected})
 	}
 	if q.Tab == "sessions" || q.Tab == "messages" {
 		for _, a := range m.snap.Agents {
@@ -2751,8 +2654,4 @@ func (m Model) applyCTOUI(q protocol.UIRequest) (tea.Model, tea.Cmd) {
 	}
 	m.say("CTO: " + q.Why)
 	return m, cmd
-}
-
-func (m Model) graphMouseActive() bool {
-	return m.tab == graphTab && m.focus != focusCTO && m.mode == modeNormal && !m.mapOn && !m.help
 }

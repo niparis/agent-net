@@ -11,7 +11,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-drawing="./internal/portmath ./internal/tui ./internal/tui/graphview ./internal/tui/palette ./internal/difficulty"
+drawing="./internal/portmath ./internal/tui ./internal/tui/palette ./internal/difficulty"
 fused='[[:space:]](FMADD[DS]|FMSUB[DS]|FNMADD[DS]|FNMSUB[DS])[[:space:]]'
 found=0
 for pkg in $drawing ./internal/protocol; do

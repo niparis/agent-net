@@ -344,48 +344,18 @@ func TestNumberKeysEncodings(t *testing.T) {
 	}
 }
 
-// 6. Mouse: SGR click and wheel in Graph tab reach graph handler; leaving turns mouse capture off
+// 6. Mouse: the Graph list takes no mouse. A wheel or a click there changes nothing.
 func TestMouseEncodings(t *testing.T) {
-	t.Run("graph_mouse_click_and_wheel", func(t *testing.T) {
+	t.Run("graph_list_ignores_mouse", func(t *testing.T) {
 		m := graphModel(80, 24)
-		if !m.graphMouseActive() {
-			t.Fatal("expected graphMouseActive to be true")
+		if m.View().MouseMode != tea.MouseModeNone {
+			t.Fatalf("the Graph list asked for mouse capture: %v", m.View().MouseMode)
 		}
-
-		// Initial view has mouse capture enabled
-		if m.View().MouseMode != tea.MouseModeCellMotion {
-			t.Fatalf("expected MouseModeCellMotion, got %v", m.View().MouseMode)
-		}
-
-		initialZoom := m.graphState.Camera.Zoom
-
-		// Send wheel up: \x1b[<64;20;10M
-		res, _ := runEncodingProgram(t, m, "\x1b[<64;20;10M")
-		if res.graphState.Camera.Zoom == initialZoom {
-			t.Fatal("SGR wheel did not reach graph handler (zoom unchanged)")
-		}
-
-		// Send click inside graph: \x1b[<0;20;10M followed by release \x1b[<0;20;10m
-		res2, _ := runEncodingProgram(t, m, "\x1b[<0;20;10M\x1b[<0;20;10m", 2)
-		// The click was delivered and processed without crashing
-		if res2.tab != graphTab {
-			t.Fatal("graph tab changed unexpectedly")
-		}
-	})
-
-	t.Run("leaving_graph_tab_disables_mouse", func(t *testing.T) {
-		m := graphModel(80, 24)
-		if m.View().MouseMode != tea.MouseModeCellMotion {
-			t.Fatalf("expected MouseModeCellMotion, got %v", m.View().MouseMode)
-		}
-
-		// Switch to Sessions tab with key "1" (legacy, kitty, or modifyOtherKeys)
-		res, _ := runEncodingProgram(t, m, "1")
-		if res.tab != sessionsTab {
-			t.Fatalf("expected sessionsTab, got %v", res.tab)
-		}
-		if res.View().MouseMode != tea.MouseModeNone {
-			t.Fatalf("leaving graph tab should disable mouse capture, got %v", res.View().MouseMode)
+		m.mp.selected = "project-03"
+		// Wheel up, then a click and its release, inside the list.
+		res, _ := runEncodingProgram(t, m, "\x1b[<64;20;10M\x1b[<0;20;10M\x1b[<0;20;10m", 3)
+		if res.tab != graphTab || res.mp.selected != "project-03" {
+			t.Fatalf("a mouse event changed the Graph list: tab %v selected %q", res.tab, res.mp.selected)
 		}
 	})
 }

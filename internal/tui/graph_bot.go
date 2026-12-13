@@ -8,9 +8,9 @@ import (
 )
 
 // A connected bot app is an agent node with role "bot" (decision 0092). The
-// Graph marks it, and its card shows what the owner sees in Connected apps.
+// Graph list marks it, and its card shows what the owner sees in Connected apps.
 
-// graphBotMarker comes before the name of a bot on the canvas.
+// graphBotMarker comes before the name of a bot in the Graph list.
 const graphBotMarker = "⚙ "
 
 func graphIsBot(n protocol.Node) bool { return n.Role == "bot" }

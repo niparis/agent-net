@@ -1,34 +1,34 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy                                updated 14:05:00
+  CTO               cto     offline                project-alpha  autonomy: off  repo
+    lead            agent   idle                   no purpose set
+      merger        agent   busy                   ○ no live sessions
+›     project-alpha repo    busy                   accept, test, review, merge, release, verify: caller
+      project-beta  repo    idle
+    project-gamma   repo    idle                   IN 0                               OUT 1
+                                                                                      ──▶ project-beta depends ask
+                                                   Card ────────────────────────────────────────────────────────────────
+                                                   PLACE ───────────────────────────────────────────────────────────────
+                                                   repo lead  ★ project-alpha (lead)
+
+                                                   Charter ─────────────────────────────────────────────────────────────
+                                                   no charter set
+                                                   Rules ───────────────────────────────────────────────────────────────
+                                                   tests_before_merge suite                  default
+                                                   merge_authority    full                   default
+                                                   worker_sandbox     sandboxed              default
+                                                   judge_consumers    charter                default
+                                                   deploy_rule        brief                  default
+                                                   autonomy           off                    default
+                                                   work_mode          on_request             default
 
 
-                                  ⠶○⠶ project-07                        ○ project-14
 
 
-                                                                                                   ⠶○⠶ project-11
-
-         ○ project-13
-                                                  ○ project-05
-                                                  •←⠢⡀
-                                                     ⠈⠒○ project-04                                    project-10 ○
-                                                      ← all projects
-                                                          ⠈⠢⢄
-    ○ project-12                                            (○) project-03
-                                                               ⠈⠢⢄
-                                                                  ⠑⠢○ project-02
-                                                                    ⠈↖⢄                                  project-08 ○
-                                                                       •⠦⡀
-               ○ project-09                                              ⠈○ project-01
-                                                                            ⠑⢄
-                                                                              ⠉○ architect
 
 
-                                       ○ project-06
-
-  project-01 → project-02 request  ·  project-04 → project-05 reply
-  needs you: highlighted · busy: bright · idle: normal · offline: dim
-  selected: project-03 · component · 2 edges
-  accept, test, review, merge, release, verify: caller
 
 
-  f focus/zoom  d dormant  esc back  x/X remove  left/right select  ? help
+
+                                                   RECENT  no changes yet
+  enter card  e charter  up/down select  d dormant  x/X remove  n new session  ? help
 1-5 tabs  c CTO  ? help  q quit

@@ -1,4 +1,17 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy  14:05:00
+  shop repo    idle
+
+shop  architect  agent
+Own the shop and review changes.
+○ no live sessions
+
+no edges yet · ask the CTO to connect it (c)
+Card ───────────────────────────────────────────────────────────────────────────
+PLACE ──────────────────────────────────────────────────────────────────────────
+repo lead  ★ shop
+
+Charter ────────────────────────────────────────────────────────────────────────
+no charter set
 
 
 
@@ -6,19 +19,6 @@
 
 
 
-
-                                       (●) shop
-
-
-
-
-
-
-
-
-  needs you: highlighted · busy: bright · offline: dim
-  selected: shop · repo · 0 edges
-  accept: shop (offline)
-  test, review, merge, release, verify: caller
-  f focus/zoom  d dormant  esc back  x/X remove  left/right select  ? help
+RECENT  no changes yet
+  enter card  e charter  up/down select  d dormant  x/X remove  ? help
 1-5 tabs  c CTO  ? help  q quit

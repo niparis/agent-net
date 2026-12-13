@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/tui/graphview"
 )
 
 // The "n" form on Sessions and on the Graph card (docs/design/start-sessions.md,
@@ -398,7 +397,7 @@ func TestNewSessionFromGraphNodeAndCard(t *testing.T) {
 			m := openMap(t, mapModel(120, 34, fakeGraph()))
 			m.mapOn = card
 			m.mp.selected = "tenebrae"
-			m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "tenebrae"})
+			m.mp.selected = "tenebrae"
 			a := m.snap.Agents[0]
 			a.Repo.Project, a.NodeID, a.Harness, a.Model, a.LastSeen = "tenebrae", m.snap.NodeID, "codex", "model-a", 1
 			b, c := a, a
@@ -424,7 +423,7 @@ func TestNewSessionFromGraphNodeWithoutSessions(t *testing.T) {
 	m := openMap(t, mapModel(120, 34, fakeGraph()))
 	m.mapOn = false
 	m.snap.Agents = nil
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "shop"})
+	m.mp.selected = "shop"
 	m, _ = press(m, sessionKey())
 	if m.mode != modeSessionForm || m.sform.value(sProject) != "shop" {
 		t.Fatalf("mode %v project %q", m.mode, m.sform.value(sProject))
@@ -448,7 +447,7 @@ func TestNewSessionGraphGoldens(t *testing.T) {
 	for _, size := range []struct{ w, h int }{{80, 24}, {120, 34}} {
 		m := openMap(t, mapModel(size.w, size.h, fakeGraph()))
 		m.mapOn = false
-		m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: "tenebrae"})
+		m.mp.selected = "tenebrae"
 		m, _ = press(m, sessionKey())
 		golden(t, "view_"+itoa(size.w)+"x"+itoa(size.h)+"_new_session_graph", m.testView())
 	}

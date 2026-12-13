@@ -2,11 +2,9 @@ package tui
 
 import (
 	tea "charm.land/bubbletea/v2"
-	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/tui/graphview"
 )
 
 func nodeRef(kind, id string) *protocol.GraphRef {
@@ -44,13 +42,12 @@ func TestGraphSameNameHomeMergesSharedOwnerOrLead(t *testing.T) {
 			if _, ok := m.mp.merged["second"]; ok {
 				t.Fatal("agent also merged into its other repo")
 			}
-			scene := m.graphScene(m.graphState, graphview.Size{Width: 116, Height: 24})
 			count := 0
-			for _, n := range scene.Nodes {
-				if n.Name == "workbench" {
+			for _, r := range m.graphRows() {
+				if r.key == "workbench" {
 					count++
 				}
-				if n.Name == "agent\x00builder" {
+				if r.key == "agent\x00builder" {
 					t.Fatal("merged agent still appears")
 				}
 			}
@@ -58,55 +55,6 @@ func TestGraphSameNameHomeMergesSharedOwnerOrLead(t *testing.T) {
 				t.Fatalf("home label appears %d times", count)
 			}
 		})
-	}
-}
-
-func TestGraphUnrelatedNamesGetDimKindSuffixes(t *testing.T) {
-	v := graphHomeFixture(false)
-	v.Nodes[0].Owner = nil
-	v.Nodes[2].Owner = nil
-	m := mapModel(120, 34, v)
-	m.applyMap(mapMsg{view: v, at: t0})
-	size := graphview.Size{Width: 116, Height: 24}
-	scene := m.graphScene(m.graphState, size)
-	names := map[string]string{"workbench": "workbench · repo", "agent\x00builder": "workbench · agent"}
-	for _, n := range scene.Nodes {
-		if want, ok := names[n.Name]; ok && n.Label != want {
-			t.Fatalf("label %q, want %q", n.Label, want)
-		}
-	}
-	if len(m.mp.merged) != 0 {
-		t.Fatal("unrelated namesakes merged")
-	}
-	flat := scene
-	flat.Nodes = nil
-	for _, n := range scene.Nodes {
-		if _, ok := names[n.Name]; ok {
-			n.Position = graphview.Point{X: .15 + float64(float64(len(flat.Nodes))*.5), Y: .4}
-			flat.Nodes = append(flat.Nodes, n)
-		}
-	}
-	braille := (graphview.Braille{}).Render(flat, size)
-	pixelLabels, pixelHits := graphview.PixelLayout(flat, size, graphview.PixelMetrics{CellWidth: 8, CellHeight: 16})
-	for mode, out := range map[string]graphview.Output{"braille": braille, "pixel": {Labels: pixelLabels, Hits: pixelHits}} {
-		for key := range names {
-			found := false
-			for cell, label := range out.Labels {
-				if out.Hits[cell] == key && label.Rune == '·' {
-					found = true
-					if label.Role != "labelDim" {
-						t.Errorf("%s: suffix role %q", mode, label.Role)
-					}
-				}
-			}
-			if !found {
-				t.Errorf("%s: missing suffix for %s", mode, key)
-			}
-		}
-	}
-	full := (graphview.Braille{}).Render(scene, size)
-	if text := strings.Join(full.Lines, "\n"); !strings.Contains(text, "workbench · repo") || !strings.Contains(text, "workbench · agent") {
-		t.Fatal("the graph omitted a namesake")
 	}
 }
 
@@ -120,7 +68,6 @@ func TestGraphSharedHomeCleanupArchivesReposBeforeAgent(t *testing.T) {
 	src := &archiveGraphSource{fakeSource: m.src.(*fakeSource)}
 	m.src = src
 	m.applyMap(mapMsg{view: v, at: t0})
-	m.graphState, _ = graphview.Update(m.graphState, graphview.SelectNode{Name: dormantChip})
 	m, _ = m.startGraphRemoval(true)
 	_, cmd := m.graphRemovalKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	cmd()

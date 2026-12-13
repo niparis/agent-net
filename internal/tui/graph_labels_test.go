@@ -6,7 +6,6 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/tui/graphview"
 )
 
 func TestGraphTypedLabels(t *testing.T) {
@@ -20,6 +19,9 @@ func TestGraphTypedLabels(t *testing.T) {
 			}
 			m := mapModel(120, 40, v)
 			m.applyMap(mapMsg{view: v})
+			// Neither node has a session, so both are dormant until d shows them.
+			m.mp.showDormant = true
+			m.applyGraphView()
 			names := m.mapSelectable()
 			if len(names) != 2 || names[0] == names[1] {
 				t.Fatalf("conflated nodes: %v", names)
@@ -97,13 +99,12 @@ func TestGraphIdentityGoldens(t *testing.T) {
 	golden(t, "graph_identity_agent_80x24", m.testView())
 	m.mapOn = false
 	golden(t, "graph_identity_network_80x24", m.testView())
-	scene := m.graphScene(m.graphState, graphview.Size{Width: 80, Height: 20})
 	labels := map[string]bool{}
-	for _, n := range scene.Nodes {
-		labels[n.Label] = true
+	for _, r := range m.graphRows() {
+		labels[m.graphName(r.key)] = true
 	}
 	if !labels["shop"] || len(m.mp.merged) != 1 {
-		t.Fatalf("scene labels: %v", labels)
+		t.Fatalf("list labels: %v", labels)
 	}
 	sessions := keys(newModel(80, 24), "d")
 	for i := range sessions.snap.Agents {

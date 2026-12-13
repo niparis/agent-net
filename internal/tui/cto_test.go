@@ -1051,3 +1051,18 @@ func TestCTOModelFormCodexGoldens(t *testing.T) {
 		golden(t, fmt.Sprintf("cto_model_codex_%dx%d", size[0], size[1]), m.testView())
 	}
 }
+
+func TestCTOHarnessSwitchIgnoresPaste(t *testing.T) {
+	m := newModel(80, 24)
+	m.focus = focusCTO
+	title, model := newTextInput(), newTextInput()
+	title.SetValue("title")
+	model.SetValue("model")
+	m.cto.settingsForm = &ctoSettingsForm{harness: "claude", titleInput: title, input: model, field: 0}
+	next, _ := m.Update(tea.PasteMsg{Content: "q x"})
+	m = next.(Model)
+	f := m.cto.settingsForm
+	if f == nil || f.field != 0 || f.harness != "claude" || f.titleInput.Value() != "title" || f.input.Value() != "model" || m.quitting {
+		t.Fatal("paste changed the harness switch or another field")
+	}
+}
