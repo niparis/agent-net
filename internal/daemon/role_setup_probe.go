@@ -176,7 +176,7 @@ func (d *Daemon) setupCTOAlreadyChosen(snapshot settings.Snapshot) (bool, error)
 		return true, nil
 	}
 	var conversations int
-	err = d.st.db.QueryRow(`SELECT COUNT(*) FROM cto WHERE id=1 AND (session_id<>'' OR claude_session_id<>'' OR codex_thread<>'')`).Scan(&conversations)
+	err = d.st.db.QueryRow(`SELECT COUNT(*) FROM session_conversations WHERE session_id=` + ctoKeySQL + ` AND native_id<>''`).Scan(&conversations)
 	return conversations > 0, err
 }
 

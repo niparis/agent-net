@@ -329,3 +329,46 @@ func TestCTOClaudeIdleDoneJobRemainsAvailable(t *testing.T) {
 		t.Fatalf("end reason %q", reason)
 	}
 }
+
+// A daemon start reads the CTO's conversation from session_conversations, the
+// table every turn writes, not from the cto columns the old migration copied
+// once. A database last used by a build that still wrote those columns resumes
+// the conversation it was in.
+func TestCTOConversationComesFromSessionConversations(t *testing.T) {
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	stateDir := t.TempDir()
+	st, err := openState(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The old build made no such table, so the test makes it to prove what the
+	// new build reads, not only that it creates the table.
+	if _, err := st.db.Exec(`CREATE TABLE IF NOT EXISTS session_conversations (
+ session_id TEXT NOT NULL, harness TEXT NOT NULL, native_id TEXT NOT NULL DEFAULT '',
+ updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session_id, harness))`); err != nil {
+		t.Fatal(err)
+	}
+	const ctoID = "s_cto_conversation"
+	if _, err := st.db.Exec(`INSERT INTO session_conversations(session_id,harness,native_id,updated_at) VALUES(?,'claude','from-session-conversations',1)`, ctoID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`INSERT INTO cto_network(id,session_id) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET session_id=excluded.session_id`, ctoID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`UPDATE cto SET claude_session_id='from-the-old-column' WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	g := startGateway(t, t.TempDir(), "")
+	n := startClaudeNodeWith(t, g, shortSet, func(c *Config) { c.StateDir = stateDir })
+	got, err := n.d.claudeCTOSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "from-session-conversations" {
+		t.Fatalf("the Claude CTO resumes %q, want the conversation in session_conversations", got)
+	}
+}
