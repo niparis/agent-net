@@ -2,17 +2,14 @@ package gateway
 
 import (
 	"database/sql"
-	"encoding/json"
 	"strconv"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/settings"
 )
 
 // DefaultInboxLimit is how many messages may wait at the gateway for one
-// recipient unless messages.inbox_limit says otherwise. Zero turns the limit
-// off (decision 0130).
+// recipient (decision 0130). It is fixed: no setting changes it.
 const DefaultInboxLimit = 5
 
 // waitingSQL matches the messages that count toward a recipient's inbox
@@ -85,15 +82,11 @@ func checkInboxLimit(tx *sql.Tx, p protocol.MsgSend, ownerVoice bool, now int64)
 	if linked {
 		return nil
 	}
-	limit, err := inboxLimitTx(tx, recipient)
-	if err != nil || limit <= 0 {
-		return err
-	}
 	waiting, err := waitingCountTx(tx, recipient, now)
 	if err != nil {
 		return err
 	}
-	if waiting < limit {
+	if waiting < DefaultInboxLimit {
 		return nil
 	}
 	oldest, fromYou, err := oldestWaitingTx(tx, sender, recipient, now)
@@ -183,29 +176,6 @@ func oldestWaitingTx(tx *sql.Tx, sender, recipient string, now int64) (time.Time
 		return time.Unix(0, anyoneAt).UTC(), false, nil
 	}
 	return time.Time{}, false, nil
-}
-
-// inboxLimitTx resolves messages.inbox_limit for one recipient. A missing or
-// invalid value keeps the default.
-func inboxLimitTx(tx *sql.Tx, recipient string) (int, error) {
-	var project, agentID string
-	err := tx.QueryRow(`SELECT COALESCE(NULLIF(repo_project,''),announced_project), COALESCE(agent_id,'') FROM sessions WHERE id=?`, recipient).Scan(&project, &agentID)
-	if err != nil {
-		return 0, err
-	}
-	snap, err := settingsSnapshotTx(tx)
-	if err != nil {
-		return DefaultInboxLimit, err
-	}
-	e, err := snap.Resolve("messages.inbox_limit", settings.Where{Repo: project, Agent: agentID})
-	if err != nil {
-		return DefaultInboxLimit, nil
-	}
-	var n int
-	if json.Unmarshal(e.Value, &n) != nil {
-		return DefaultInboxLimit, nil
-	}
-	return n, nil
 }
 
 // enrichQueue fills the read-only queue fields of a message: its position in
