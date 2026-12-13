@@ -204,6 +204,59 @@ func TestCleanupProofCacheSkipsRepeatedTicks(t *testing.T) {
 	}
 }
 
+// A branch that conflicts with the default branch is still cached: the
+// conflict is an answer about those commits, not a failed check.
+func TestCleanupProofCacheCachesConflictResult(t *testing.T) {
+	calls := countGitCalls(t)
+	repo, _, _ := cleanupRemoteRepo(t, "project")
+	state := t.TempDir()
+	dir := cleanupAddWorktree(t, repo, state, "w_conflict")
+	cleanupCommit(t, dir, "conflict", "branch")
+	cleanupCommit(t, dir, "extra", "branch")
+	// The default branch adds the same path with other content, then settles
+	// on the branch's content. Merging the branch into the first commit
+	// conflicts; the later commit is not a squash.
+	cleanupCommit(t, repo, "conflict", "main")
+	if err := os.WriteFile(filepath.Join(repo, "conflict"), []byte("branch"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "add", "conflict")
+	gitIn(t, repo, "commit", "-q", "-m", "resolve")
+	gitIn(t, repo, "push", "-q", "origin", "main")
+
+	d := &Daemon{}
+	w := cleanupCandidate("w_conflict", repo, dir)
+	calls.reset(t)
+	cleanupProofCachePass(t, d, &w)
+	if got := calls.count(t, "merge-tree --write-tree"); got == 0 {
+		t.Fatalf("the first pass checked no commit: %v", calls.lines(t))
+	}
+	if w.MergedReason != "" {
+		t.Fatalf("unmerged branch proved merged: %q", w.MergedReason)
+	}
+
+	// The conflict is cached: a second unchanged pass forks no merge-tree.
+	w = cleanupCandidate("w_conflict", repo, dir)
+	calls.reset(t)
+	cleanupProofCachePass(t, d, &w)
+	if got := calls.count(t, "merge-tree --write-tree"); got != 0 {
+		t.Fatalf("%d merge-tree calls in an unchanged pass, want none: %v", got, calls.lines(t))
+	}
+
+	// A later commit with the squash shape is still found.
+	if err := os.WriteFile(filepath.Join(repo, "extra"), []byte("branch"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "add", "extra")
+	gitIn(t, repo, "commit", "-q", "-m", "squash")
+	gitIn(t, repo, "push", "-q", "origin", "main")
+	w = cleanupCandidate("w_conflict", repo, dir)
+	cleanupProofCachePass(t, d, &w)
+	if w.MergedReason != "merged-squash" {
+		t.Fatalf("reason %q, want merged-squash", w.MergedReason)
+	}
+}
+
 // A canceled context returns before any git fork and leaves the cache empty.
 func TestCleanupSquashCommitStopsOnCanceledContext(t *testing.T) {
 	calls := countGitCalls(t)

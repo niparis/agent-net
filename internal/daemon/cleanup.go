@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -1216,7 +1217,12 @@ func cleanupSquashCommitIn(ctx context.Context, dir, head, ref string, not []str
 		}
 		merged, err := gitOut(ctx, dir, "merge-tree", "--write-tree", parent, head)
 		if err != nil {
-			clean = false
+			// git exits 1 when the merge has conflicts. That is an answer
+			// about these commits, not a failed check, so the cache may keep
+			// it. Any other status, or a canceled context, is unclean.
+			if !cleanupMergeTreeConflict(err) {
+				clean = false
+			}
 			continue
 		}
 		matched := merged != "" && merged == tree
@@ -1231,6 +1237,13 @@ func cleanupSquashCommitIn(ctx context.Context, dir, head, ref string, not []str
 		return "", false
 	}
 	return "", clean
+}
+
+// cleanupMergeTreeConflict reports whether a merge-tree error is the exit
+// status 1 that git uses for a merge with conflicts.
+func cleanupMergeTreeConflict(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 1
 }
 
 // cleanupContainedMaxRefs bounds how many branches that contain a closed
