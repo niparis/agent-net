@@ -908,7 +908,12 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 		} else {
 			tracked, _ := gitOut(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch)
 			pushCtx, stopPush := context.WithTimeout(ctx, timeout/2)
-			_, pushErr := gitOut(pushCtx, dir, "push", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
+			pushArgs := []string{"push", "origin"}
+			if tracked != "" && strings.HasPrefix(branch, "agent-net/") && branch != cleanupDefaultBranch(ctx, dir, "") {
+				pushArgs = append(pushArgs, "--force-with-lease=refs/heads/"+branch+":"+tracked)
+			}
+			pushArgs = append(pushArgs, "refs/heads/"+branch+":refs/heads/"+branch)
+			_, pushErr := gitOut(pushCtx, dir, pushArgs...)
 			stopPush()
 			if pushErr != nil {
 				pushProblem = "could not push the branch to origin for the remote step owner"
