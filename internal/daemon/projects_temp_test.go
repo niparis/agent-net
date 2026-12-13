@@ -1,11 +1,14 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/repoinfo"
 )
 
 // daemonSession returns the local session with this native ID.
@@ -84,6 +87,68 @@ func TestSessionInNormalFolderHasProject(t *testing.T) {
 		ps, err := g.gw.Store().Projects("keep")
 		return err == nil && len(ps) == 1 && ps[0].Path == "/work/keep"
 	})
+}
+
+// A session hello whose repository read failed has no known project. The
+// gateway must not turn its folder name into a seen project: a worktree folder
+// is not a project.
+func TestFailedRepoReadRegistersNoSeenProject(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	repo := newRepo(t, "fake-project")
+	n := startNode(t, g, nodeOpts{cmdline: "pi", cfg: func(c *Config) {
+		c.Repo = repoinfo.New()
+		c.Repo.Timeout = time.Nanosecond
+	}})
+	_, sid := helloPi(t, n, "repofail", repo, true)
+	eventually(t, "the session reached the gateway", func() bool {
+		a, ok, err := g.gw.Store().Agent(sid)
+		return err == nil && ok && a.Online
+	})
+	a, _, err := g.gw.Store().Agent(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Repo != (protocol.RepoInfo{}) {
+		t.Fatalf("a failed read stamped a project: %+v", a.Repo)
+	}
+	if ps, err := g.gw.Store().Projects(""); err != nil || len(ps) != 0 {
+		t.Fatalf("projects from a failed read: %+v, %v", ps, err)
+	}
+}
+
+// A worker registered with no repository info has no known project either.
+func TestWorkerWithNoRepoRegistersNoSeenProject(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{cmdline: "pi"})
+	repo := newRepo(t, "fake-project")
+	w := &worker{id: "w_norepo", harness: "pi", nativeID: "repofail-w", project: "fake-project", path: repo}
+	info := protocol.SessionInfo{Harness: "pi", NativeID: "repofail-w", PID: 1, Cwd: repo,
+		Status: "idle", Delivery: "plugin", Worker: n.d.workerInfo(w)}
+	if err := n.d.registerWorkerSession(context.Background(), w, info, false); err != nil {
+		t.Fatal(err)
+	}
+	var sid string
+	eventually(t, "the worker session reached the gateway", func() bool {
+		in := daemonSession(t, n, "pi", "repofail-w")
+		if in == nil || in.SessionID == "" {
+			return false
+		}
+		sid = in.SessionID
+		a, ok, err := g.gw.Store().Agent(sid)
+		return err == nil && ok && a.Online
+	})
+	a, _, err := g.gw.Store().Agent(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Repo != (protocol.RepoInfo{}) {
+		t.Fatalf("a worker with no repo stamped a project: %+v", a.Repo)
+	}
+	if ps, err := g.gw.Store().Projects(""); err != nil || len(ps) != 0 {
+		t.Fatalf("projects from a worker with no repo: %+v, %v", ps, err)
+	}
 }
 
 // AGENT_NET_IGNORE=1 in a session's process environment hides the session.

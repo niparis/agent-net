@@ -2,9 +2,11 @@ package repoinfo
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,7 +165,7 @@ func TestCachePerFolderAndBranchRefresh(t *testing.T) {
 	}
 }
 
-func TestSlowGitDoesNotBlockAndDoesNotFail(t *testing.T) {
+func TestSlowGitDoesNotBlockAndGivesNoProject(t *testing.T) {
 	bin := t.TempDir()
 	script := "#!/bin/sh\nsleep 30\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
@@ -177,16 +179,16 @@ func TestSlowGitDoesNotBlockAndDoesNotFail(t *testing.T) {
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("lookup took %v with a 300ms timeout", d)
 	}
-	if got.Project != "slowrepo" || got.Root != "" {
-		t.Fatalf("got %+v", got)
+	if got != (protocol.RepoInfo{}) {
+		t.Fatalf("a timed out read gave a project: %+v", got)
 	}
 }
 
-func TestMissingGitBinary(t *testing.T) {
+func TestMissingGitBinaryGivesNoProject(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	got := New().Lookup(filepath.Join(evalDir(t), "nogit"))
-	if got.Project != "nogit" {
-		t.Fatalf("got %+v", got)
+	if got != (protocol.RepoInfo{}) {
+		t.Fatalf("a missing git binary gave a project: %+v", got)
 	}
 }
 
@@ -321,5 +323,84 @@ func TestProjectNameFromOrigin(t *testing.T) {
 				t.Errorf("Inspect = %+v, %v", e, err)
 			}
 		})
+	}
+}
+
+// A git read that fails, because it timed out or git could not run, gives no
+// project. The folder name would be a guess, and a wrong project is worse than
+// none. The failure is not cached, so the next lookup asks git again.
+func TestFailedGitReadGivesNoProject(t *testing.T) {
+	dir := filepath.Join(evalDir(t), "w_f09affaa528857c7")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	r := New()
+	r.git = func(ctx context.Context, dir string, args ...string) (string, error) {
+		calls++
+		return "", context.DeadlineExceeded
+	}
+	if got := r.Lookup(dir); got != (protocol.RepoInfo{}) {
+		t.Fatalf("failed read: %+v", got)
+	}
+	// The next lookup runs git again and takes the real answer.
+	r.git = func(ctx context.Context, dir string, args ...string) (string, error) {
+		calls++
+		switch {
+		case args[0] == "rev-parse" && len(args) > 1 && args[1] == "--show-toplevel":
+			return dir, nil
+		case args[0] == "rev-parse":
+			return "abc1234", nil
+		case args[0] == "symbolic-ref":
+			return "main", nil
+		}
+		return "", context.Canceled
+	}
+	got := r.Lookup(dir)
+	want := protocol.RepoInfo{Root: dir, Worktree: dir, Project: filepath.Base(dir), Branch: "main"}
+	if got != want {
+		t.Fatalf("after git works: got %+v, want %+v", got, want)
+	}
+	if calls < 2 {
+		t.Fatalf("the failed read was never retried: %d git calls", calls)
+	}
+}
+
+// A failing folder logs its error once, not on every lookup, and a successful
+// read lets a later failure be logged again.
+func TestFailedGitReadLogsOnce(t *testing.T) {
+	dir := filepath.Join(evalDir(t), "w_log")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1000, 0)
+	var lines []string
+	r := New()
+	r.now = func() time.Time { return now }
+	r.Logf = func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
+	fail := func(ctx context.Context, dir string, args ...string) (string, error) {
+		return "", context.DeadlineExceeded
+	}
+	r.git = fail
+	r.Lookup(dir)
+	r.Lookup(dir)
+	if len(lines) != 1 || !strings.Contains(lines[0], dir) {
+		t.Fatalf("failed reads logged %d lines: %q", len(lines), lines)
+	}
+	r.git = func(ctx context.Context, dir string, args ...string) (string, error) {
+		if args[0] == "rev-parse" && len(args) > 1 && args[1] == "--show-toplevel" {
+			return dir, nil
+		}
+		return "", context.Canceled
+	}
+	now = now.Add(r.StaticTTL + time.Second)
+	if got := r.Lookup(dir); got.Root != dir {
+		t.Fatalf("the successful read lost the root: %+v", got)
+	}
+	r.git = fail
+	now = now.Add(r.StaticTTL + time.Second)
+	r.Lookup(dir)
+	if len(lines) != 2 {
+		t.Fatalf("a failure after a good read was not logged again: %q", lines)
 	}
 }

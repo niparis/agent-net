@@ -169,9 +169,10 @@ type SessionInfo struct {
 	Delivery         string `json:"delivery"`
 	// Repo is worked out by the daemon from Cwd. It is empty from older daemons.
 	Repo RepoInfo `json:"repo"`
-	// NoProject says the daemon found Cwd under a system temporary folder, so
-	// the session belongs to no project. The gateway keeps the session but
-	// derives no project from it. Empty from older daemons.
+	// NoProject says the session belongs to no known project: Cwd is under a
+	// system temporary folder, or the daemon's git read of Cwd failed. The
+	// gateway keeps the session but derives no project from it. Empty from
+	// older daemons.
 	NoProject     bool `json:"no_project,omitempty"`
 	GraphExcluded bool `json:"graph_excluded,omitempty"`
 	GraphChecked  bool `json:"graph_checked,omitempty"`

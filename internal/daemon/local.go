@@ -1420,9 +1420,9 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		if liftStop {
 			d.liftOpenCodeStop(harness, native)
 		}
-		repo := d.repo.Refresh(cwd)
+		repo, noProject := d.sessionRepo(cwd, true)
 		d.mu.Lock()
-		ls.info.Repo = repo
+		ls.info.Repo, ls.info.NoProject = repo, noProject
 		d.mu.Unlock()
 		d.pushSessionChanged(ls)
 		return nil, nil

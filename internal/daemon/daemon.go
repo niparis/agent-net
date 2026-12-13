@@ -821,6 +821,9 @@ func New(cfg Config) (*Daemon, error) {
 	d.ctoCompactEvery = time.Second
 	d.sleep = newSleepWatch()
 	d.repo = cfg.Repo
+	if d.repo.Logf == nil {
+		d.repo.Logf = d.log.Printf
+	}
 	d.mcp = newMCPHost(d)
 	if len(cfg.CAPEM) > 0 {
 		c, err := PinnedClient(cfg.CAPEM)
