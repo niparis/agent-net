@@ -93,17 +93,11 @@ func (m Model) tildePath(path string) string {
 
 // sessionPathState is what the Project field resolves to.
 type sessionPathState struct {
-	value     string
 	isPath    bool
-	bare      bool // a bare name, placed under the folder that holds most projects
-	project   string
-	machine   string
-	node      *protocol.NodeView
-	local     bool
+	local     bool   // the folder is on this machine, so this machine can check it
 	candidate string // the folder that is sent to the daemon
 	exists    bool
 	isGit     bool
-	known     bool
 	create    bool
 	why       string
 	note      string
@@ -111,26 +105,25 @@ type sessionPathState struct {
 
 // sessionPathState resolves the Project field: a known project, or a path.
 func (m Model) sessionPathState(f sessionForm) sessionPathState {
-	st := sessionPathState{value: f.value(sProject)}
-	if st.value == "" {
+	var st sessionPathState
+	value := f.value(sProject)
+	if value == "" {
 		return st
 	}
-	for _, r := range st.value {
+	for _, r := range value {
 		if unicode.IsControl(r) {
 			st.why = "the path has a control character"
 			return st
 		}
 	}
-	project, machine := splitProjectMachine(st.value)
-	st.project, st.machine = project, machine
-	if node := m.nodeByIDOrHost(machine); node != nil {
-		st.node = node
-	} else if node := m.nodeByIDOrHost(f.nodeID); node != nil {
-		st.node = node
+	project, machine := splitProjectMachine(value)
+	node := m.nodeByIDOrHost(machine)
+	if node == nil {
+		node = m.nodeByIDOrHost(f.nodeID)
 	}
-	st.local = st.node == nil || st.node.NodeID == m.snap.NodeID
+	st.local = node == nil || node.NodeID == m.snap.NodeID
 
-	knownName := strings.EqualFold(st.value, f.initialProject)
+	knownName := strings.EqualFold(value, f.initialProject)
 	for _, p := range m.projectRows() {
 		if !strings.EqualFold(p.Name, project) {
 			continue
@@ -147,15 +140,16 @@ func (m Model) sessionPathState(f sessionForm) sessionPathState {
 			if protocol.IsOwner(a.Harness) || !strings.EqualFold(firstNonEmpty(a.Repo.Project, a.Profile.Project), project) {
 				continue
 			}
-			if st.node != nil && a.NodeID != st.node.NodeID {
+			if node != nil && a.NodeID != node.NodeID {
 				continue
 			}
 			knownName = true
 			break
 		}
 	}
-	explicit := strings.HasPrefix(st.value, "/") || strings.HasPrefix(st.value, "~") ||
+	explicit := strings.HasPrefix(value, "/") || strings.HasPrefix(value, "~") ||
 		strings.HasPrefix(project, "/") || strings.HasPrefix(project, "~")
+	bare := false
 	switch {
 	case explicit:
 		st.isPath = true
@@ -167,8 +161,8 @@ func (m Model) sessionPathState(f sessionForm) sessionPathState {
 	case !knownName && project != "" && !strings.ContainsAny(project, " \t"):
 		// Open question 5: a bare name that is no project goes under the
 		// folder that holds most registered projects on that machine.
-		st.isPath, st.bare = true, true
-		if parent := m.sessionProjectParent(st.node); parent != "" {
+		st.isPath, bare = true, true
+		if parent := m.sessionProjectParent(node); parent != "" {
 			st.candidate = filepath.Join(parent, project)
 		} else {
 			st.candidate = "~/code/" + project
@@ -176,7 +170,7 @@ func (m Model) sessionPathState(f sessionForm) sessionPathState {
 	default:
 		return st
 	}
-	if st.machine != "" && m.nodeByIDOrHost(st.machine) == nil {
+	if machine != "" && m.nodeByIDOrHost(machine) == nil {
 		return st
 	}
 	if !st.local {
@@ -195,20 +189,18 @@ func (m Model) sessionPathState(f sessionForm) sessionPathState {
 		return st
 	}
 	st.exists, st.isGit = folderState(st.candidate, m.home)
-	if st.exists {
-		st.known = m.knownProjectPath(st.candidate)
-	}
+	known := st.exists && m.knownProjectPath(st.candidate)
 	switch {
 	case !st.exists:
 		st.create = true
-		if st.bare {
+		if bare {
 			st.note = "! new folder: " + m.tildePath(st.candidate) + ", created with git init"
 		} else {
 			st.note = "! new folder: it will be created with git init"
 		}
 	case !st.isGit:
 		st.note = "not a git repository: no worktrees, no branch shown"
-	case !st.known:
+	case !known:
 		st.note = "not a known project yet: it will be registered"
 	}
 	return st
