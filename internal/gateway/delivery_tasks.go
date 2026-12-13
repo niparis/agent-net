@@ -1285,7 +1285,7 @@ func (g *Gateway) wakeOfflineStepOwnersWith(ctx context.Context, reminderCutoff 
 			continue
 		}
 		seen[target.id] = true
-		a, ok, err := g.store.Agent(target.id)
+		a, ok, err := g.store.agentStored(target.id)
 		if err != nil {
 			g.logLine("error", "where", "offline step owner", "err", err)
 			continue

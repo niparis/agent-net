@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/sqlitecache"
 )
 
 // callerAgentRig is a delivery rig whose caller belongs to the agent "alpha".
@@ -249,6 +250,33 @@ func (r *callerAgentRig) onlyOfflineSession(harness string) string {
 		r.t.Fatal(err)
 	}
 	return id
+}
+
+func TestOfflineStepWakeDoesNotLoadAgentPlacement(t *testing.T) {
+	r := newCallerAgentRig(t)
+	caller := r.onlyOfflineSession("codex")
+	id := r.submitAs(caller, "feature/wake-placement", commitA)
+	if _, err := r.s.db.Exec(`UPDATE delivery_step_tasks SET urgent=1 WHERE change_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := loadCallerSnapshot(r.s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reads, agents int
+	r.s.connector.SetObserver(func(st sqlitecache.Statement) {
+		if strings.Contains(st.Query, "WHERE s.archived_at=0 AND s.id = ?") {
+			agents++
+		}
+		if strings.Contains(st.Query, "SELECT id, role FROM agents WHERE tombstone=0 ORDER BY id") {
+			reads++
+		}
+	})
+	r.g.wakeOfflineStepOwnersWith(context.Background(), 0, snap)
+	r.s.connector.SetObserver(nil)
+	if agents != 1 || reads != 0 {
+		t.Fatalf("offline step wake loaded %d agents and placement %d times", agents, reads)
+	}
 }
 
 func TestOfflineCallerAgentWokenOnceWithItsWaitingSteps(t *testing.T) {
