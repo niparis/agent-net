@@ -117,7 +117,7 @@ func TestEnterRunsThePlanOfTheDaemon(t *testing.T) {
 		t.Errorf("no status line while asking:\n%s", m.testView())
 	}
 	msg := cmd()
-	if want := (protocol.EnterRequest{SessionID: workerID, HerdrSocket: "/tmp/herdr-1/herdr.sock"}); !reflect.DeepEqual(src.enters, []protocol.EnterRequest{want}) {
+	if want := (protocol.EnterRequest{SessionID: workerID, HerdrSocket: "/tmp/herdr-1/herdr.sock", LogName: "tenebrae", LogHost: "Mac", LogHarness: "opencode"}); !reflect.DeepEqual(src.enters, []protocol.EnterRequest{want}) {
 		t.Fatalf("asked %+v", src.enters)
 	}
 	m, cmd = press2(m, msg)
@@ -201,7 +201,7 @@ func TestEnterFailureIsReportedForTheDaemonLog(t *testing.T) {
 		t.Fatalf("reported %d failures, want 1: %+v", len(src.enterFailures), src.enterFailures)
 	}
 	got := src.enterFailures[0]
-	if got.SessionID != workerID || got.Host != "mac-1" || got.Err != "exit status 1" ||
+	if got.SessionID != workerID || got.Host != "mac-1" || got.Err != "exit status 1" || got.ExitCode != 1 || len(got.Argv) == 0 || got.Name == "" || got.Harness == "" ||
 		!strings.Contains(got.Output, "already has an attached client") {
 		t.Fatalf("report %+v", got)
 	}

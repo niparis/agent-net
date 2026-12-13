@@ -19,14 +19,18 @@ func TestEnterFailureIsLoggedWithTheCommandOutput(t *testing.T) {
 
 	cli.mustCall(protocol.OpEnterFailure, protocol.EnterFailure{
 		SessionID: "s_stale",
-		Host:      "mac-1",
-		Err:       "exit status 1",
+		Name:      "garden", Harness: "codex", Argv: []string{"herdr", "--remote", "host-1"}, ExitCode: 7,
+		Host: "mac-1",
+		Err:  "exit status 1",
 		Output: "herdr: server shut down: terminal attach failed: terminal term_6612 " +
 			"already has an attached client\n\x1b[31mretry with --takeover\nevent=forged",
 	})
 
 	const want = `event=enter_failed session=s_stale err="exit status 1" host=mac-1 output="herdr: server shut down: terminal attach failed: terminal term_6612 already has an attached client [31mretry with --takeover event=forged"`
 	eventually(t, "enter_failed line", func() bool { return strings.Contains(logs.String(), want) })
+	if got := logs.String(); !strings.Contains(got, `name="garden" harness=codex argv=["herdr" "--remote" "host-1"] exit_code=7`) {
+		t.Fatalf("missing command context: %q", got)
+	}
 	if strings.Contains(logs.String(), "\x1b") {
 		t.Fatalf("a control character reached the log: %q", logs.String())
 	}
@@ -74,5 +78,17 @@ func TestRefusedEnterPlanIsLogged(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), plan.Note) {
 		t.Fatalf("refusal not logged: %q", logs.String())
+	}
+}
+
+func TestEnterFailureMasksSecrets(t *testing.T) {
+	logs := &ctoLogBuffer{}
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{logger: log.New(logs, "", 0)})
+	cliClient(t, n).mustCall(protocol.OpEnterFailure, protocol.EnterFailure{
+		SessionID: "s_test", Err: "exit status 1", Output: "herdr: token=example-secret-value",
+	})
+	if got := logs.String(); strings.Contains(got, "example-secret-value") || !strings.Contains(got, "[REDACTED]") {
+		t.Fatalf("secret in log or missing mask: %q", got)
 	}
 }

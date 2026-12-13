@@ -7,6 +7,7 @@ import (
 	"os"
 	osexec "os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/ptyproxy"
+	"github.com/niparis/agent-net/internal/redact"
 )
 
 // Enter a session (decisions 0032 and 0043). The daemon opens a Herdr pane or
@@ -29,14 +31,20 @@ type enterMsg struct {
 
 // enterDoneMsg is the end of the entered command.
 type enterDoneMsg struct {
-	id        string
-	name      string
-	host      string // the machine the session runs on, from the plan
-	err       error
-	fallback  string // the manual way, when the plan uses ssh
-	target    string // the ssh target of the plan, or ""
-	output    string // the last lines the command printed, when it failed
-	ctoNotice string
+	id           string
+	name         string
+	host         string // the machine the session runs on, from the plan
+	err          error
+	fallback     string // the manual way, when the plan uses ssh
+	target       string // the ssh target of the plan, or ""
+	output       string // the last lines the command printed, when it failed
+	ctoNotice    string
+	reportOutput string
+	reportErr    string
+	reportName   string
+	reportHost   string
+	argv         []string
+	harness      string
 }
 
 // startEnter asks how to enter the selected session.
@@ -147,10 +155,14 @@ func (m Model) enterCmd(id, name string) tea.Cmd {
 // enterCmdWithin asks session_enter for the plan, and gives up after timeout.
 func (m Model) enterCmdWithin(id, name string, timeout time.Duration) tea.Cmd {
 	src, hsock, hpane := m.src, m.herdrSocket, m.herdrPaneID
+	logName, logHost, logHarness := name, "", ""
+	if a, ok := m.agentByID(id); ok {
+		logName, logHost, logHarness = firstNonEmpty(a.Profile.Name, name), a.Hostname, a.Harness
+	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		plan, err := src.SessionEnter(ctx, protocol.EnterRequest{SessionID: id, HerdrSocket: hsock, HerdrPaneID: hpane})
+		plan, err := src.SessionEnter(ctx, protocol.EnterRequest{SessionID: id, HerdrSocket: hsock, HerdrPaneID: hpane, LogName: logName, LogHost: logHost, LogHarness: logHarness})
 		return enterMsg{id: id, name: name, plan: plan, err: err}
 	}
 }
@@ -187,6 +199,27 @@ func (m Model) onEnter(r enterMsg) (Model, tea.Cmd) {
 	proxy.Name = name
 	proxy.Title = name + " - ctrl+] to come back"
 	host := r.plan.Host
+	harness := ""
+	if a, ok := m.agentByID(r.id); ok {
+		harness = a.Harness
+	}
+	secrets := []string{os.Getenv("AGENT_NET_CODEX_TOKEN"), os.Getenv("OPENCODE_SERVER_PASSWORD")}
+	for _, value := range r.plan.Env {
+		secrets = append(secrets, value)
+	}
+	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
+	mask := func(text string) string {
+		for _, value := range secrets {
+			if value != "" {
+				text = strings.ReplaceAll(text, value, redact.Mask)
+			}
+		}
+		return redact.Secrets(text)
+	}
+	argv := make([]string, len(r.plan.Argv))
+	for i, arg := range r.plan.Argv {
+		argv[i] = mask(arg)
+	}
 	// Only the CTO's conversation says it was closed. The owner should read
 	// that in place of the usual "Back from" line.
 	ctoNotice := ""
@@ -194,9 +227,13 @@ func (m Model) onEnter(r enterMsg) (Model, tea.Cmd) {
 		ctoNotice = r.plan.Note
 	}
 	return m, run(proxy, func(err error) tea.Msg {
-		done := enterDoneMsg{id: r.id, name: name, host: host, err: err, fallback: fallback, target: target, ctoNotice: ctoNotice}
+		done := enterDoneMsg{id: r.id, name: name, host: host, err: err, fallback: fallback, target: target, ctoNotice: ctoNotice, argv: argv, harness: harness}
 		if err != nil {
+			done.reportErr = mask(err.Error())
+			done.reportName = mask(name)
+			done.reportHost = mask(host)
 			done.output = proxy.LastLines(2)
+			done.reportOutput = mask(done.output)
 		}
 		return done
 	})
@@ -259,9 +296,13 @@ func (m Model) reportEnterFailure(r enterDoneMsg) {
 	}
 	rep.ReportEnterFailure(protocol.EnterFailure{
 		SessionID: r.id,
-		Host:      r.host,
-		Err:       r.err.Error(),
-		Output:    r.output,
+		Name:      r.reportName,
+		Harness:   r.harness,
+		Argv:      r.argv,
+		ExitCode:  exitCodeOf(r.err),
+		Host:      r.reportHost,
+		Err:       r.reportErr,
+		Output:    r.reportOutput,
 	})
 }
 

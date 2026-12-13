@@ -1040,9 +1040,21 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		}
 		res, err = d.enterPlan(ctx, q)
 		if err != nil {
-			d.logEnterFailure(protocol.EnterFailure{SessionID: q.SessionID, Err: err.Error()})
-		} else if plan, ok := res.(protocol.EnterPlan); ok && (plan.OpenedHerdr || len(plan.Argv) > 0 || plan.HerdrPane != "") {
-			d.recordOwnerOpen(ctx, q.SessionID)
+			d.logEnterFailure(protocol.EnterFailure{SessionID: q.SessionID, Name: q.LogName, Host: q.LogHost, Harness: q.LogHarness, Err: err.Error()})
+		} else if plan, ok := res.(protocol.EnterPlan); ok {
+			if plan.OpenedHerdr || len(plan.Argv) > 0 || plan.HerdrPane != "" {
+				d.recordOwnerOpen(ctx, q.SessionID)
+			} else if !plan.MoveToBackground {
+				failure := protocol.EnterFailure{SessionID: q.SessionID, Name: q.LogName, Host: firstNonEmpty(plan.Host, q.LogHost), Harness: q.LogHarness, Err: redactEnterText(plan.Note, plan.Env)}
+				if ls := d.sessionByID(q.SessionID); ls != nil {
+					info := d.infoOf(ls)
+					failure.Name, failure.Harness = info.Name, info.Harness
+				}
+				failure.Name = redactEnterText(failure.Name, plan.Env)
+				failure.Host = redactEnterText(failure.Host, plan.Env)
+				failure.Harness = redactEnterText(failure.Harness, plan.Env)
+				d.logEnterFailure(failure)
+			}
 		}
 	case "session_text":
 		var q protocol.TextQuery

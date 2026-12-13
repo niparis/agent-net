@@ -114,6 +114,10 @@ const (
 
 // EnterFailure is one session Enter that failed in the owner's terminal.
 type EnterFailure struct {
+	Name     string   `json:"name,omitempty"`
+	Harness  string   `json:"harness,omitempty"`
+	Argv     []string `json:"argv,omitempty"`
+	ExitCode int      `json:"exit_code,omitempty"`
 	// SessionID is the session the owner asked to enter.
 	SessionID string `json:"session_id"`
 	// Host is the machine the session runs on, when the plan named it.
