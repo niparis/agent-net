@@ -270,8 +270,9 @@ func (d *Daemon) startCodex(ctx context.Context, w *worker) (*codexConn, error) 
 		}
 		d.wmu.Lock()
 		w.ref = addr
-		d.saveWorkerLocked(w)
+		save := d.prepareWorkerSaveLocked(w)
 		d.wmu.Unlock()
+		save()
 		cc, err := dialCodex(ctx, d, w, addr, token)
 		if err == nil || !errors.Is(err, errCodexExited) {
 			return cc, err
@@ -939,8 +940,9 @@ func (cc *codexConn) finishTurn(turnStatus, errMsg string) {
 			cc.w.doneStatus = ""
 			cc.w.donePartial = false
 			cc.w.handbackReport = ""
-			cc.d.saveWorkerLocked(cc.w)
+			save := cc.d.prepareWorkerSaveLocked(cc.w)
 			cc.d.wmu.Unlock()
+			save()
 			cc.startTurn(*next)
 			return
 		}

@@ -217,22 +217,23 @@ func (d *Daemon) workerCommitEnv(w *worker) map[string]string {
 
 // writeWorkerCommitSession records the worker's gateway session for the commit
 // hook. It is inside the worker's worktree check because a commit outside one
-// carries no trailers. The caller holds Daemon.wmu.
-func (d *Daemon) writeWorkerCommitSession(w *worker) {
-	if w.worktree == "" {
+// carries no trailers. It takes copies of the worker's values, so the file is
+// written without Daemon.wmu.
+func (d *Daemon) writeWorkerCommitSession(id, worktree, session string) {
+	if worktree == "" {
 		return
 	}
-	hooks, err := workerCommitHookPath(d.cfg.StateDir, w.id)
+	hooks, err := workerCommitHookPath(d.cfg.StateDir, id)
 	if err != nil {
-		d.Logf("worker %s: commit hook folder: %v", w.id, err)
+		d.Logf("worker %s: commit hook folder: %v", id, err)
 		return
 	}
 	if err := os.MkdirAll(hooks, 0o700); err != nil {
-		d.Logf("worker %s: commit hook folder: %v", w.id, err)
+		d.Logf("worker %s: commit hook folder: %v", id, err)
 		return
 	}
-	if err := os.WriteFile(filepath.Join(hooks, "worker-session"), []byte(w.sessionID), 0o600); err != nil {
-		d.Logf("worker %s: commit session file: %v", w.id, err)
+	if err := os.WriteFile(filepath.Join(hooks, "worker-session"), []byte(session), 0o600); err != nil {
+		d.Logf("worker %s: commit session file: %v", id, err)
 	}
 }
 

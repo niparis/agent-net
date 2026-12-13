@@ -98,9 +98,12 @@ func (d *Daemon) sendNoticeToKeyWithFiles(ctx context.Context, w *worker, n prot
 			d.wmu.Lock()
 			if to == "" || to == w.owner {
 				w.noticeSinceRequest = true
-				d.saveWorkerLocked(w)
+				save := d.prepareWorkerSaveLocked(w)
+				d.wmu.Unlock()
+				save()
+			} else {
+				d.wmu.Unlock()
 			}
-			d.wmu.Unlock()
 		}
 	}
 	return raw, err
@@ -505,6 +508,7 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 	}
 	d.wmu.Lock()
 	var next *protocol.Message
+	save := func() {}
 	if (w.harness == "opencode" || w.harness == "agy") && len(w.turnQueue) > 0 {
 		w.turnActive = true
 		m := w.turnQueue[0]
@@ -523,9 +527,10 @@ func (d *Daemon) finishHandback(ctx context.Context, w *worker, t *handbackTail)
 		if !end {
 			w.handingBack = false
 		}
-		d.saveWorkerLocked(w)
+		save = d.prepareWorkerSaveLocked(w)
 	}
 	d.wmu.Unlock()
+	save()
 	d.Logf("worker.handback worker=%s session=%s status=%s complete=%t", w.id, sessionID, req.Status, req.IsComplete())
 	// Like a Claude Code subagent, a worker ends when it hands back (W10). Its
 	// harness session is kept, so the owner's next message starts it again.
@@ -657,9 +662,10 @@ func (d *Daemon) noteAsk(m protocol.Message) {
 		snap := cp
 		updated = &snap
 	}
-	d.saveWorkerLocked(w)
 	sessionID := w.sessionID
+	save := d.prepareWorkerSaveLocked(w)
 	d.wmu.Unlock()
+	save()
 	if updated != nil {
 		if ls := d.setSessionWorker(sessionID, updated); ls != nil {
 			// Tell the gateway now: the row name follows the task, and the
@@ -673,7 +679,11 @@ func (d *Daemon) noteAsk(m protocol.Message) {
 // turn queue. noteAsk still counts the existing rework when it is delivered.
 func (d *Daemon) noteMidrun(w *worker, m protocol.Message) bool {
 	d.wmu.Lock()
-	defer d.wmu.Unlock()
+	save := func() {}
+	defer func() {
+		d.wmu.Unlock()
+		save()
+	}()
 	if d.workers[w.id] != w || w.stopping {
 		return false
 	}
@@ -695,7 +705,7 @@ func (d *Daemon) noteMidrun(w *worker, m protocol.Message) bool {
 		}
 		w.midrunSeen = true
 		w.noticeSinceRequest = false
-		d.saveWorkerLocked(w)
+		save = d.prepareWorkerSaveLocked(w)
 	}
 	return true
 }

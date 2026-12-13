@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -17,6 +18,11 @@ type notificationTracker struct {
 	mu   sync.Mutex
 	seen map[string]int64
 	last map[string]time.Time
+
+	// disabled is the stored preference, nil until it is first read. Every
+	// write of it goes through setNotificationsDisabled, so it stays exact.
+	disabled atomic.Pointer[bool]
+	writes   writeOrder // guarded by mu
 }
 
 func (n *notificationTracker) observe(agents []protocol.AgentView, now time.Time, enabled bool) []string {
@@ -44,12 +50,30 @@ func (n *notificationTracker) observe(agents []protocol.AgentView, now time.Time
 }
 
 func (d *Daemon) notificationsDisabled() (bool, error) {
+	if v := d.notify.disabled.Load(); v != nil {
+		return *v, nil
+	}
 	var disabled bool
 	err := d.st.db.QueryRow(`SELECT value FROM owner_preferences WHERE key='notifications_disabled'`).Scan(&disabled)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
 	}
-	return disabled, err
+	// A write that ran meanwhile holds the newer value.
+	d.notify.disabled.CompareAndSwap(nil, &disabled)
+	return *d.notify.disabled.Load(), nil
+}
+
+func (d *Daemon) setNotificationsDisabled(disabled bool) (err error) {
+	d.notify.mu.Lock()
+	write := d.notify.writes.next(func() {
+		_, err = d.st.db.Exec(`INSERT INTO owner_preferences(key,value) VALUES('notifications_disabled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, disabled)
+		if err == nil {
+			d.notify.disabled.Store(&disabled)
+		}
+	})
+	d.notify.mu.Unlock()
+	write()
+	return err
 }
 
 func (d *Daemon) notifyWaiting(agents []protocol.AgentView) {

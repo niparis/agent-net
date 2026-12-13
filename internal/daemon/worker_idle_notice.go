@@ -15,13 +15,14 @@ import (
 // resetIdleNotice starts a new period when the harness starts another turn.
 func (d *Daemon) resetIdleNotice(w *worker) {
 	d.wmu.Lock()
-	d.resetIdleNoticeLocked(w)
+	write := d.resetIdleNoticeLocked(w)
 	d.wmu.Unlock()
+	write()
 }
 
 // resetIdleNoticeLocked is resetIdleNotice for a caller that already holds
-// wmu.
-func (d *Daemon) resetIdleNoticeLocked(w *worker) {
+// wmu. The caller releases wmu and then runs the result (see writeOrder).
+func (d *Daemon) resetIdleNoticeLocked(w *worker) (write func()) {
 	if w.idleNoticeCancel != nil {
 		w.idleNoticeCancel()
 		w.idleNoticeCancel = nil
@@ -32,9 +33,34 @@ func (d *Daemon) resetIdleNoticeLocked(w *worker) {
 	w.idleNoticeReport = ""
 	w.idleNoticeKey = ""
 	w.idleNoticeGeneration++
-	if err := d.st.deleteWorkerIdleNotice(w.id); err != nil {
-		d.Logf("worker %s: reset idle notice: %v", w.id, err)
-	}
+	id := w.id
+	return d.workerWrites.next(func() {
+		if err := d.st.deleteWorkerIdleNotice(id); err != nil {
+			d.Logf("worker %s: reset idle notice: %v", id, err)
+		}
+	})
+}
+
+// prepareIdleNoticeLocked takes w's idle period as it is now, like
+// prepareWorkerSaveLocked. With forget, a period that could not be stored is
+// dropped, so the next check starts it again.
+func (d *Daemon) prepareIdleNoticeLocked(w *worker, key, report string, forget bool) (write func()) {
+	id, since, sent := w.id, w.idleNoticeSince, w.idleNoticeSent
+	return d.workerWrites.next(func() {
+		err := d.st.saveWorkerIdleNotice(id, since, key, report, sent)
+		if err == nil {
+			return
+		}
+		d.Logf("worker %s: save idle notice: %v", id, err)
+		if !forget {
+			return
+		}
+		d.wmu.Lock()
+		if w.idleNoticeKey == key {
+			w.idleNoticeSince, w.idleNoticeKey, w.idleNoticeSent = time.Time{}, "", false
+		}
+		d.wmu.Unlock()
+	})
 }
 
 // noteCodexIdle keeps the final text if an automatic hand-back failed, so
@@ -46,18 +72,17 @@ func (d *Daemon) noteCodexIdle(w *worker, report string, told bool) {
 	}
 	report = trimWorkerReport(report)
 	d.wmu.Lock()
-	defer d.wmu.Unlock()
 	if w.stopping {
+		d.wmu.Unlock()
 		return
 	}
 	w.idleNoticeReport = report
 	w.idleNoticeSince = time.Now()
 	w.idleNoticeKey = protocol.NewID("k")
 	w.idleNoticeSent = told
-	if err := d.st.saveWorkerIdleNotice(w.id, w.idleNoticeSince, w.idleNoticeKey, report, told); err != nil {
-		w.idleNoticeSince, w.idleNoticeKey, w.idleNoticeSent = time.Time{}, "", false
-		d.Logf("worker %s: save idle notice: %v", w.id, err)
-	}
+	write := d.prepareIdleNoticeLocked(w, w.idleNoticeKey, report, true)
+	d.wmu.Unlock()
+	write()
 }
 
 // checkIdleNotice only acts on harnesses with a known end of turn. Codex
@@ -83,7 +108,10 @@ func (d *Daemon) checkIdleNotice(ctx context.Context, w *worker, now time.Time, 
 	// after a turn ended, while the daemon saves that turn as handled, and a
 	// reset here would delete that mark.
 	if busy && (harness == "opencode" || harness == "claude") && !w.idleNoticeSince.IsZero() {
-		d.resetIdleNoticeLocked(w)
+		reset := d.resetIdleNoticeLocked(w)
+		d.wmu.Unlock()
+		reset()
+		d.wmu.Lock()
 	}
 	eligible := idle && !w.stopping && !w.handbackPending && w.doneStatus == "" && w.taskMsg != "" &&
 		((harness == "opencode" && !w.turnActive && !w.turnAwaitingStart && len(w.turnQueue) == 0) ||
@@ -93,18 +121,15 @@ func (d *Daemon) checkIdleNotice(ctx context.Context, w *worker, now time.Time, 
 		d.wmu.Unlock()
 		return
 	}
+	store := func() {}
 	if w.idleNoticeSince.IsZero() {
 		w.idleNoticeSince = now
 		w.idleNoticeKey = protocol.NewID("k")
-		if err := d.st.saveWorkerIdleNotice(w.id, now, w.idleNoticeKey, w.idleNoticeReport, false); err != nil {
-			w.idleNoticeSince, w.idleNoticeKey = time.Time{}, ""
-			d.wmu.Unlock()
-			d.Logf("worker %s: save idle notice: %v", w.id, err)
-			return
-		}
+		store = d.prepareIdleNoticeLocked(w, w.idleNoticeKey, w.idleNoticeReport, true)
 	}
 	if w.idleNoticeSent || w.idleNoticePending || now.Sub(w.idleNoticeSince) < delay {
 		d.wmu.Unlock()
+		store()
 		return
 	}
 	w.idleNoticePending = true
@@ -112,6 +137,7 @@ func (d *Daemon) checkIdleNotice(ctx context.Context, w *worker, now time.Time, 
 	noticeCtx, cancelNotice := context.WithCancel(ctx)
 	w.idleNoticeCancel = cancelNotice
 	d.wmu.Unlock()
+	store()
 	d.goBackground(func() {
 		defer cancelNotice()
 		if harness == "opencode" {
@@ -144,18 +170,18 @@ func (d *Daemon) checkIdleNotice(ctx context.Context, w *worker, now time.Time, 
 			return
 		}
 		_, err := d.sendNoticeToKey(noticeCtx, w, n, report, "", "", noticeKey, false)
+		record := func() {}
 		d.wmu.Lock()
 		if w.idleNoticeGeneration == generation && !w.stopping {
 			w.idleNoticeCancel = nil
 			w.idleNoticePending = false
 			if err == nil {
 				w.idleNoticeSent = true
-				if saveErr := d.st.saveWorkerIdleNotice(w.id, w.idleNoticeSince, noticeKey, "", true); saveErr != nil {
-					d.Logf("worker %s: save idle notice: %v", w.id, saveErr)
-				}
+				record = d.prepareIdleNoticeLocked(w, noticeKey, "", false)
 			}
 		}
 		d.wmu.Unlock()
+		record()
 		if err != nil {
 			d.Logf("worker %s: idle notice: %v", w.id, err)
 		}

@@ -194,8 +194,9 @@ func (d *Daemon) startClaude(ctx context.Context, w *worker, resume string) erro
 	if resume != "" && sf.SessionID != resume {
 		d.wmu.Lock()
 		w.nativeID = sf.SessionID
-		d.saveWorkerLocked(w)
+		save := d.prepareWorkerSaveLocked(w)
 		d.wmu.Unlock()
+		save()
 	}
 	if err := d.bindWorkerNative(w, sf.SessionID); err != nil {
 		return err

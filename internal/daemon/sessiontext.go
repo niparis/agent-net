@@ -306,7 +306,7 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			return nil, true, err
 		}
 		if p.Disabled != nil {
-			if _, err := d.st.db.Exec(`INSERT INTO owner_preferences(key,value) VALUES('notifications_disabled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, *p.Disabled); err != nil {
+			if err := d.setNotificationsDisabled(*p.Disabled); err != nil {
 				return nil, true, err
 			}
 		}

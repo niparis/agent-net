@@ -30,8 +30,9 @@ func TestResumeAfterRestartOfWorkerWhoseEndNeverRan(t *testing.T) {
 	wk := w.d.workerBySession(res.SessionID)
 	w.d.wmu.Lock()
 	wk.doneStatus, wk.handbackReport = protocol.StatusDone, "done"
-	w.d.saveWorkerLocked(wk)
+	save := w.d.prepareWorkerSaveLocked(wk)
 	w.d.wmu.Unlock()
+	save()
 
 	w.node.restart()
 	w.cli = cliClient(t, w.node)
@@ -124,8 +125,9 @@ func TestResumeRefusedWhileCleanupWorksOnTheWorker(t *testing.T) {
 	w.d.wmu.Lock()
 	id := wk.id
 	wk.doneStatus, wk.handbackReport = protocol.StatusDone, "done"
-	w.d.saveWorkerLocked(wk)
+	save := w.d.prepareWorkerSaveLocked(wk)
 	w.d.wmu.Unlock()
+	save()
 	w.node.restart()
 	w.cli = cliClient(t, w.node)
 	w.d.wmu.Lock()

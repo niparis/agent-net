@@ -325,8 +325,9 @@ func (d *Daemon) serveOpenCode(ctx context.Context, w *worker) (opencodeAPI, err
 			d.wmu.Lock()
 			w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity = base, password, version, identity
 			w.ref = "127.0.0.1:" + strconv.Itoa(port)
-			d.saveWorkerLocked(w)
+			save := d.prepareWorkerSaveLocked(w)
 			d.wmu.Unlock()
+			save()
 			return base, version, identity, nil
 		},
 		setVersion: func(v string) {
