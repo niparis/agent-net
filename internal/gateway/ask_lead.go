@@ -8,7 +8,6 @@ import "github.com/niparis/agent-net/internal/protocol"
 type askLead struct {
 	// name is the Repo of the member, as the texts name the scope.
 	name        string
-	leadAgent   string
 	leadSession string
 }
 
@@ -27,5 +26,5 @@ func askLeadIn(q leadDB, session string) (t askLead, ok bool, err error) {
 		i.lead == "" || i.lead == i.cto || i.lead == session {
 		return t, false, err
 	}
-	return askLead{name: i.repoName, leadAgent: i.repoLeadAgent, leadSession: i.lead}, true, nil
+	return askLead{name: i.repoName, leadSession: i.lead}, true, nil
 }

@@ -278,6 +278,7 @@ type sessionLeadInfo struct {
 	// name is what the session goes by in text.
 	name, harness string
 	// isWorker is set for a session with a worker record; worker is its caller.
+	// merger is set for a session that runs as a merger Agent.
 	isWorker, merger bool
 	// repoName and repoLeadAgent are of the session's Repo. An archived Repo
 	// has no lead Agent.
