@@ -95,29 +95,44 @@ func (d *Daemon) cleanSettingsSnapshot(raw []byte) (settings.Snapshot, error) {
 	return snap, nil
 }
 func (d *Daemon) acceptSettingsSnapshot(raw []byte, first bool) error {
-	snap, err := d.cleanSettingsSnapshot(raw)
+	store, err := d.useSettingsSnapshot(raw, first)
 	if err != nil {
 		return err
+	}
+	return store()
+}
+
+// useSettingsSnapshot makes a snapshot the current one at once, unless it is
+// older than what the daemon has and not the first of a link. The caller must
+// then run store, which writes it and refreshes the agent files. That part is
+// slow, so the link's read loop runs it beside its reads (see writeOrder).
+func (d *Daemon) useSettingsSnapshot(raw []byte, first bool) (store func() error, err error) {
+	snap, err := d.cleanSettingsSnapshot(raw)
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(snap)
+	if err != nil {
+		return nil, err
 	}
 	d.settingsMu.Lock()
 	defer d.settingsMu.Unlock()
 	if old := d.settingsSnapshot.Load(); old != nil && !first && snap.Revision < old.Revision {
-		return nil
-	}
-	b, err := json.Marshal(snap)
-	if err != nil {
-		return err
-	}
-	_, err = d.st.db.Exec(`INSERT INTO settings_snapshot(id,revision,payload,received_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload=excluded.payload,received_at=excluded.received_at`, snap.Revision, string(b), time.Now().UnixNano())
-	if err != nil {
-		return err
+		return func() error { return nil }, nil
 	}
 	old := d.SettingsSnapshot()
 	d.settingsSnapshot.Store(&snap)
-	if d.cfg.RefreshAgentFiles != nil && guidanceChanged(old, snap) {
-		d.cfg.RefreshAgentFiles(d.Logf, snap.Clone())
-	}
-	return nil
+	var failed error
+	write := d.settingsWrites.next(func() {
+		_, failed = d.st.db.Exec(`INSERT INTO settings_snapshot(id,revision,payload,received_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload=excluded.payload,received_at=excluded.received_at`, snap.Revision, string(b), time.Now().UnixNano())
+		if failed == nil && d.cfg.RefreshAgentFiles != nil && guidanceChanged(old, snap) {
+			d.cfg.RefreshAgentFiles(d.Logf, snap.Clone())
+		}
+	})
+	return func() error {
+		write()
+		return failed
+	}, nil
 }
 
 func guidanceChanged(old, next settings.Snapshot) bool {

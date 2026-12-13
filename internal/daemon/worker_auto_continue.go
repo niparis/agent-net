@@ -65,7 +65,7 @@ func (d *Daemon) tryAutoContinue(ctx context.Context, w *worker) bool {
 	w.autoContinueCount++
 	w.autoContinueRun++
 	count, sid, project := w.autoContinueCount, w.sessionID, w.project
-	d.saveWorkerLocked(w)
+	save := d.prepareWorkerSaveLocked(w)
 	var inform *protocol.WorkerInfo
 	if w.info != nil {
 		cp := *w.info
@@ -75,6 +75,7 @@ func (d *Daemon) tryAutoContinue(ctx context.Context, w *worker) bool {
 		inform = &snap
 	}
 	d.wmu.Unlock()
+	save()
 	if inform != nil {
 		if ls := d.setSessionWorker(sid, inform); ls != nil {
 			go d.pushSession(ls)
@@ -92,8 +93,9 @@ func (d *Daemon) tryAutoContinue(ctx context.Context, w *worker) bool {
 		if w.autoContinueRun > 0 {
 			w.autoContinueRun--
 		}
-		d.saveWorkerLocked(w)
+		save := d.prepareWorkerSaveLocked(w)
 		d.wmu.Unlock()
+		save()
 		d.Logf("worker %s: auto continue: %v", w.id, err)
 		return false
 	}

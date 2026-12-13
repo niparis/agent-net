@@ -559,7 +559,7 @@ func (lc *localConn) run(ctx context.Context) {
 				err = errors.New("the daemon is still starting; try again")
 			} else if operator && cacheOperatorRead(req.Method) {
 				// Check each caller, including cache hits, before sharing owner data.
-				if operatorMethods[req.Method] {
+				if operatorMethods[req.Method] || req.Method == protocol.OpWorkerProfiles {
 					err = lc.operatorGate(req.Method)
 				}
 				if err == nil {
@@ -1552,7 +1552,8 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		if err == nil && tui {
 			var agents protocol.AgentsResult
 			if json.Unmarshal(result, &agents) == nil {
-				d.notifyWaiting(agents.Agents)
+				// It reads and writes the store: the list does not wait.
+				d.goBackground(func() { d.notifyWaiting(agents.Agents) })
 			}
 		}
 		if err == nil && client != "cli" {
@@ -1706,10 +1707,12 @@ func (d *Daemon) logSlowOperatorCall(method string, start time.Time) {
 	}
 }
 
-// cacheOperatorRead identifies the reads shared by command-line clients.
+// cacheOperatorRead identifies the reads shared by command-line clients. Only
+// reads belong here: identical calls in flight become one.
 func cacheOperatorRead(method string) bool {
 	switch method {
-	case protocol.OpWorkers, "usage", "usage_top", "list", "counts", protocol.OpCTOSettings:
+	case protocol.OpWorkers, "usage", "usage_top", "list", "counts", protocol.OpCTOSettings,
+		"projects", "nodes", protocol.OpWorkerProfiles, protocol.OpChangesOwnerFind, "session_text":
 		return true
 	}
 	return false

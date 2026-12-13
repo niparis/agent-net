@@ -48,7 +48,11 @@ func (d *Daemon) queueWorkerEnd(fn func()) <-chan struct{} {
 // hands back or becomes idle. This keeps them out of a process being ended.
 func (d *Daemon) queueOpenCodeTurn(w *worker, m protocol.Message) (queued, retry bool) {
 	d.wmu.Lock()
-	defer d.wmu.Unlock()
+	reset := func() {}
+	defer func() {
+		d.wmu.Unlock()
+		reset()
+	}()
 	if d.workers[w.id] != w || w.stopping || w.doneStatus != "" {
 		return false, true
 	}
@@ -60,7 +64,7 @@ func (d *Daemon) queueOpenCodeTurn(w *worker, m protocol.Message) (queued, retry
 	}
 	if !w.turnActive {
 		w.idleFollowUp = w.idleNoticeSent && m.From == w.owner
-		d.resetIdleNoticeLocked(w)
+		reset = d.resetIdleNoticeLocked(w)
 		w.turnActive = true
 		return false, false
 	}

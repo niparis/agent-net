@@ -457,6 +457,7 @@ type Daemon struct {
 	mcpHellos           mcpHelloLog
 	pluginHellos        pluginHelloLog
 	settingsMu          sync.Mutex
+	settingsWrites      writeOrder // of the snapshot, guarded by settingsMu
 	settingsSnapshot    atomic.Pointer[settings.Snapshot]
 	agyEvents           map[string]antigravityEvent      // guarded by mu
 	agyHolders          map[string]map[agyProc]time.Time // conversation to the processes holding it, by last hook; guarded by mu
@@ -648,10 +649,11 @@ type Daemon struct {
 	// run from now, so the two cannot both start one. guarded by wmu
 	relaunching map[string]string
 	// wmu guards the workers started by this daemon (workers.go).
-	wmu       sync.Mutex
-	workers   map[string]*worker
-	unadopted []int // worker processes not yet in workers, under wmu
-	launchers map[string]launcher
+	wmu          sync.Mutex
+	workerWrites writeOrder // of worker records, guarded by wmu
+	workers      map[string]*worker
+	unadopted    []int // worker processes not yet in workers, under wmu
+	launchers    map[string]launcher
 	// The independent retention loop owns the cursor while its pass is active.
 	workerSessionCleanupRunning atomic.Bool
 	workerSessionCleanupCursor  string

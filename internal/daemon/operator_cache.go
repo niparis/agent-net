@@ -16,9 +16,11 @@ type operatorReadCache struct {
 	entries map[string]*operatorRead
 }
 type operatorRead struct {
-	done  chan struct{}
-	value any
-	err   error
+	// readers is how many callers joined, guarded by operatorReadCache.mu.
+	readers int
+	done    chan struct{}
+	value   any
+	err     error
 }
 
 func (c *operatorReadCache) do(ctx context.Context, method string, raw json.RawMessage, fn func(context.Context) (any, error)) (any, error) {
@@ -42,6 +44,7 @@ func (c *operatorReadCache) do(ctx context.Context, method string, raw json.RawM
 			c.mu.Unlock()
 		}()
 	}
+	e.readers++
 	c.mu.Unlock()
 	select {
 	case <-ctx.Done():

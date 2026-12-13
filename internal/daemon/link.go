@@ -246,11 +246,21 @@ func (l *link) readLoop(ctx context.Context, d *Daemon) {
 			// reads the charter again (policy.go, graphread.go).
 			d.charterEpoch.Add(1)
 		case "settings.sync":
-			if err := d.acceptSettingsSnapshot(raw, firstSettings); err == nil {
-				firstSettings = false
-			} else if d.log != nil {
-				d.log.Printf("settings sync: %v", err)
+			// Later frames must see these settings, so they are taken here.
+			// The store is not: while it waited, no result and no pong was read.
+			store, err := d.useSettingsSnapshot(raw, firstSettings)
+			if err != nil {
+				d.Logf("settings sync: %v", err)
+				continue
 			}
+			firstSettings = false
+			d.wg.Add(1)
+			go func() {
+				defer d.wg.Done()
+				if err := store(); err != nil {
+					d.Logf("settings sync: %v", err)
+				}
+			}()
 		case "mcp.sync":
 			// Applied here, in frame order. A call the gateway sends after this
 			// sync must find the servers it names, so it cannot run beside it.

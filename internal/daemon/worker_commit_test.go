@@ -272,9 +272,7 @@ func TestWorkerCommitUsesSessionLearnedAfterLaunch(t *testing.T) {
 	w.sessionID = ""
 	env := d.workerCommitEnv(w) // a sync start knows no session ID yet
 	w.sessionID = protocol.NewID("s")
-	d.wmu.Lock()
-	d.writeWorkerCommitSession(w)
-	d.wmu.Unlock()
+	d.writeWorkerCommitSession(w.id, w.worktree, w.sessionID)
 	if err := os.WriteFile(filepath.Join(dir, "work.txt"), []byte("done\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -424,10 +424,13 @@ func (d *Daemon) noteWorkerUsage(w *worker, st workerStats) (grew bool) {
 func (d *Daemon) keepWorkerActive(w *worker, now time.Time) {
 	d.wmu.Lock()
 	w.lastActive = now
-	if now.Sub(w.savedAt) > 15*time.Second {
-		d.saveWorkerLocked(w)
+	if now.Sub(w.savedAt) <= 15*time.Second {
+		d.wmu.Unlock()
+		return
 	}
+	save := d.prepareWorkerSaveLocked(w)
 	d.wmu.Unlock()
+	save()
 }
 
 // sessionBusy reports whether the harness says the worker's session is busy.
@@ -469,8 +472,9 @@ func (d *Daemon) attachWorkerProcess(w *worker, pid int) {
 	tok, _ := procToken(pid)
 	d.wmu.Lock()
 	w.pid, w.pgid, w.token = pid, pgid, tok
-	d.saveWorkerLocked(w)
+	save := d.prepareWorkerSaveLocked(w)
 	d.wmu.Unlock()
+	save()
 }
 
 // ---- finding workers ----
@@ -508,12 +512,14 @@ func (d *Daemon) workerOwnsNative(harness, native string) bool {
 // registers) is refused.
 func (d *Daemon) bindWorkerNative(w *worker, native string) error {
 	d.wmu.Lock()
-	defer d.wmu.Unlock()
 	if w.nativeID == "" {
 		w.nativeID = native
-		d.saveWorkerLocked(w)
+		save := d.prepareWorkerSaveLocked(w)
+		d.wmu.Unlock()
+		save()
 		return nil
 	}
+	defer d.wmu.Unlock()
 	if w.nativeID != native {
 		return fmt.Errorf("worker %s already has session %s: a worker has one session", w.id, w.nativeID)
 	}
@@ -528,9 +534,11 @@ func (d *Daemon) workerSessionReady(w *worker, sessionID string) {
 	d.wmu.Lock()
 	w.sessionID = sessionID
 	w.lastActive = time.Now() // the idle clock starts when the session exists
-	d.writeWorkerCommitSession(w)
-	d.saveWorkerLocked(w)
+	worktree := w.worktree
+	save := d.prepareWorkerSaveLocked(w)
 	d.wmu.Unlock()
+	save()
+	d.writeWorkerCommitSession(w.id, worktree, sessionID)
 	w.readyOnce.Do(func() {
 		d.Logf("worker %s: session %s is ready", w.id, sessionID)
 		close(w.ready)
@@ -629,24 +637,24 @@ func (d *Daemon) touchWorker(sessionIDs ...string) {
 		if w == nil {
 			continue
 		}
-		now := time.Now()
-		d.wmu.Lock()
-		w.lastActive = now
-		if now.Sub(w.savedAt) > 15*time.Second {
-			d.saveWorkerLocked(w)
-		}
-		d.wmu.Unlock()
+		d.keepWorkerActive(w, time.Now())
 	}
 }
 
-func (d *Daemon) saveWorkerLocked(w *worker) {
+// prepareWorkerSaveLocked takes the row of w as it is now. The caller holds
+// d.wmu, releases it and then runs the result, which writes the row (see
+// writeOrder).
+func (d *Daemon) prepareWorkerSaveLocked(w *worker) (write func()) {
 	w.savedAt = time.Now()
 	if w.pid == 0 || w.stopping {
-		return // still starting, or its final record is being saved
+		return func() {} // still starting, or its final record is being saved
 	}
-	if err := d.st.saveWorker(d.rowLocked(w, "")); err != nil {
-		d.Logf("worker %s: save: %v", w.id, err)
-	}
+	row := d.rowLocked(w, "")
+	return d.workerWrites.next(func() {
+		if err := d.st.saveWorker(row); err != nil {
+			d.Logf("worker %s: save: %v", row.ID, err)
+		}
+	})
 }
 
 // rowLocked is the database row of a worker. Callers hold d.wmu.
@@ -1014,8 +1022,9 @@ func (d *Daemon) spawnWorkerIO(w *worker, bin string, args []string, env []strin
 		time.Sleep(10 * time.Millisecond)
 	}
 	d.wmu.Lock()
-	d.saveWorkerLocked(w)
+	save := d.prepareWorkerSaveLocked(w)
 	d.wmu.Unlock()
+	save()
 	return nil
 }
 
@@ -1167,12 +1176,15 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 	if reason == protocol.StopHandback {
 		w.failure = handbackFailure(w.doneStatus, w.handbackReport)
 	}
-	if err := d.st.deleteWorkerIdleNotice(w.id); err != nil {
-		d.Logf("worker %s: remove idle notice: %v", w.id, err)
-	}
+	forgetIdle := d.workerWrites.next(func() {
+		if err := d.st.deleteWorkerIdleNotice(w.id); err != nil {
+			d.Logf("worker %s: remove idle notice: %v", w.id, err)
+		}
+	})
 	sid, harness, project, id, dir, started := w.sessionID, w.harness, w.project, w.id, w.dir, w.startedAt
 	done := w.doneStatus != ""
 	d.wmu.Unlock()
+	forgetIdle()
 	// A hand-back ends the worker with its session kept, and so does any end
 	// that races the hand-back's own end, except a stop: a stop is final.
 	resumable := (reason == protocol.StopHandback || done) && reason != protocol.StopRequested
@@ -1216,16 +1228,18 @@ func (d *Daemon) beginWorkerEnd(w *worker, reason string, when func() bool) <-ch
 	d.wmu.Lock()
 	row := d.rowLocked(w, reason)
 	row.Resumable = resumable
-	if w.pid != 0 || (reason == protocol.StopStartFails && w.backgroundStart) {
-		// Kept until the gateway has been told (and, for a hand-back, until it
-		// is too old to resume).
-		if err := d.st.saveWorker(row); err != nil {
+	// Kept until the gateway has been told (and, for a hand-back, until it is
+	// too old to resume).
+	keep := w.pid != 0 || (reason == protocol.StopStartFails && w.backgroundStart)
+	writeEnd := d.workerWrites.next(func() {
+		if !keep {
+			d.st.deleteWorker(id)
+		} else if err := d.st.saveWorker(row); err != nil {
 			d.Logf("worker %s: save: %v", id, err)
 		}
-	} else {
-		d.st.deleteWorker(id)
-	}
+	})
 	d.wmu.Unlock()
+	writeEnd()
 	// Harnesses can leave children outside the worker process group.
 	if n := d.killWorkerLeftoverProcesses(row); n > 0 {
 		d.Logf("worker.end_processes worker=%s session=%s harness=%s ended=%d", id, sid, harness, n)
@@ -1528,8 +1542,9 @@ func (d *Daemon) runWorkerResume(ctx context.Context, row workerRow, set WorkerS
 	}
 	d.workers[w.id] = w
 	row.EndedReason, row.Reported, row.Resumable = "", false, false
-	d.saveWorkerLocked(w)
+	save := d.prepareWorkerSaveLocked(w)
 	d.wmu.Unlock()
+	save()
 
 	cctx, cancel := context.WithTimeout(ctx, set.StartTimeout)
 	defer cancel()
@@ -1538,15 +1553,18 @@ func (d *Daemon) runWorkerResume(ctx context.Context, row workerRow, set WorkerS
 		if okStart {
 			return
 		}
-		d.wmu.Lock()
-		delete(d.workers, w.id)
-		d.wmu.Unlock()
 		r := row
 		r.RunGeneration = w.runGeneration
 		r.EndedReason, r.Reported, r.Resumable = protocol.StopHandback, true, true
-		if r.PID != 0 {
-			d.st.saveWorker(r)
-		}
+		d.wmu.Lock()
+		delete(d.workers, w.id)
+		write := d.workerWrites.next(func() {
+			if r.PID != 0 {
+				d.st.saveWorker(r)
+			}
+		})
+		d.wmu.Unlock()
+		write()
 	}()
 	// An ended worker may have lost its clean checkout. The branch check above
 	// ensures createWorktree reuses its local branch and preserves its commits.
