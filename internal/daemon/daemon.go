@@ -463,6 +463,7 @@ type Daemon struct {
 	agyStarts           map[string]*agyStartWait         // start ID -> the pane waiting for its conversation, guarded by mu
 	ctoGraphMu          sync.Mutex
 	ctoSettingsMigrated atomic.Bool
+	ctoID               atomic.Pointer[string] // nil until read; see ctoSessionID
 	ctoOnNode           ctoNodeCache
 	workersReads        workersViewCache
 	operatorReads       operatorReadCache

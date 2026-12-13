@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/niparis/agent-net/internal/claudetext"
@@ -37,6 +39,71 @@ const (
 	textReadMax = 8 << 20
 )
 
+// pageCacheSize is how many pages are kept: enough for the sessions the
+// screens show at once.
+const pageCacheSize = 32
+
+type pageKey struct {
+	path, before, after string
+	limit               int
+	sidechain           bool
+}
+
+type cachedPage struct {
+	size  int64
+	mtime time.Time
+	page  protocol.TextPage
+}
+
+// pageCache keeps parsed pages, because the screens ask for the same page on
+// every poll. A page holds as long as the file's size and time do. mu guards
+// only the map and is never held across a read of the file.
+type pageCache struct {
+	mu    sync.Mutex
+	pages map[pageKey]cachedPage
+}
+
+func (c *pageCache) read(path string, q protocol.TextQuery) (protocol.TextPage, error) {
+	// Taken before the read: a file that grows during it is read again.
+	fi, err := os.Stat(path)
+	if err != nil {
+		return protocol.TextPage{}, err
+	}
+	key := pageKey{path, q.Before, q.After, q.Limit, q.Sidechain}
+	c.mu.Lock()
+	hit, ok := c.pages[key]
+	c.mu.Unlock()
+	if !ok || hit.size != fi.Size() || !hit.mtime.Equal(fi.ModTime()) {
+		page, err := readTranscript(path, q)
+		if err != nil {
+			return page, err
+		}
+		hit = cachedPage{fi.Size(), fi.ModTime(), page}
+		c.mu.Lock()
+		if c.pages == nil {
+			c.pages = map[pageKey]cachedPage{}
+		}
+		// Pages of an older version of this file can never be served again.
+		// Each new follow cursor would otherwise leave one behind.
+		for k, p := range c.pages {
+			if k.path == path && (p.size != hit.size || !p.mtime.Equal(hit.mtime)) {
+				delete(c.pages, k)
+			}
+		}
+		if _, had := c.pages[key]; !had && len(c.pages) >= pageCacheSize {
+			for old := range c.pages {
+				delete(c.pages, old)
+				break
+			}
+		}
+		c.pages[key] = hit
+		c.mu.Unlock()
+	}
+	page := hit.page
+	page.Entries = slices.Clone(page.Entries)
+	return page, nil
+}
+
 // Text returns a page of the conversation of the session. It implements
 // daemon.TextProvider.
 func (a *Adapter) Text(ctx context.Context, info protocol.SessionInfo, q protocol.TextQuery) (protocol.TextPage, error) {
@@ -44,7 +111,7 @@ func (a *Adapter) Text(ctx context.Context, info protocol.SessionInfo, q protoco
 	if path == "" {
 		return protocol.TextPage{}, errors.New("no transcript file was found for this Claude Code session")
 	}
-	return readTranscript(path, q)
+	return a.models.pages.read(path, q)
 }
 
 type cursorPos struct {

@@ -275,3 +275,52 @@ func TestTextStripsCommandMarkup(t *testing.T) {
 		t.Errorf("entry 1: got %q, want %q", pg.Entries[1].Text, "Failed to reconnect to agent-net-cto: CONNECTION_CLOSED")
 	}
 }
+
+// The TUI polls the same page again and again. An unchanged transcript is not
+// parsed again; a changed one is.
+func TestClaudeTextCacheSkipsReparseOnUnchangedFile(t *testing.T) {
+	path := writeTranscript(t, userLine("2026-10-29T10:00:00Z", "first"))
+	projects := filepath.Dir(filepath.Dir(path))
+	a := &Adapter{models: newModelReader(projects)}
+	info := protocol.SessionInfo{Harness: "claude", NativeID: "s", Cwd: "/elsewhere"}
+	read := func() []string {
+		t.Helper()
+		p, err := a.Text(context.Background(), info, protocol.TextQuery{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := texts(p)
+		// The caller may change what it gets without changing the next answer.
+		p.Entries[0].Text = "changed by the caller"
+		return got
+	}
+	read()
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Same size and time: only a second parse could see the new text.
+	if err := os.WriteFile(path, []byte(userLine("2026-10-29T10:00:00Z", "again")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, fi.ModTime(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); len(got) != 1 || got[0] != "user|first" {
+		t.Fatalf("the unchanged file was parsed again: %v", got)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(userLine("2026-10-29T10:00:01Z", "second"))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); strings.Join(got, ",") != "user|again,user|second" {
+		t.Fatalf("the changed file was not read again: %v", got)
+	}
+}

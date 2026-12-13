@@ -19,7 +19,7 @@ func TestFirstMessageSender(t *testing.T) {
 	t.Cleanup(func() { d.st.close() })
 	d.sessions[key(protocol.OwnerHarness, protocol.OwnerNativeID)] = &localSession{sessionID: "s_owner"}
 	d.sessions[key("claude", "peer-native")] = &localSession{sessionID: "s_peer"}
-	if _, err := d.st.db.Exec(`INSERT INTO cto_network(id,session_id) VALUES(1,'s_cto')`); err != nil {
+	if err := d.storeCTOSessionID("s_cto"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {

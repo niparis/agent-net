@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/redact"
@@ -1122,20 +1124,27 @@ func clampLimit(n int) int {
 func sanitizePage(p protocol.TextPage, q protocol.TextQuery) protocol.TextPage {
 	limit := clampLimit(q.Limit)
 	out := protocol.TextPage{Older: p.Older, Newer: p.Newer, Entries: make([]protocol.TextEntry, 0, min(len(p.Entries), limit))}
-	for _, e := range p.Entries {
+	// Pick the newest entries first: cleaning is the costly part.
+	more := false
+	for _, e := range slices.Backward(p.Entries) {
 		if !protocol.ValidRole(e.Role) {
 			continue
 		}
+		if len(out.Entries) == limit {
+			more = true
+			break
+		}
+		out.Entries = append(out.Entries, e)
+	}
+	slices.Reverse(out.Entries)
+	for i := range out.Entries {
+		e := &out.Entries[i]
 		e.Text, e.Cut = cleanText(e.Text, e.Cut)
 		e.Tool = redact.Cut(cleanLine(e.Tool), 80)
 		e.Cursor = redact.Cut(e.Cursor, 200)
-		out.Entries = append(out.Entries, e)
 	}
-	if len(out.Entries) > limit {
-		out.Entries = out.Entries[len(out.Entries)-limit:]
-		if q.After == "" {
-			out.Older = out.Entries[0].Cursor
-		}
+	if more && q.After == "" {
+		out.Older = out.Entries[0].Cursor
 	}
 	out.Older, out.Newer = redact.Cut(out.Older, 200), redact.Cut(out.Newer, 200)
 	return out
@@ -1154,7 +1163,7 @@ func cleanText(s string, wasCut bool) (string, bool) {
 		}
 		return r
 	}, s)
-	if len([]rune(s)) > protocol.TextMaxEntry {
+	if utf8.RuneCountInString(s) > protocol.TextMaxEntry {
 		return redact.Cut(s, protocol.TextMaxEntry), true
 	}
 	return s, wasCut

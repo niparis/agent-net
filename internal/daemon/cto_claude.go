@@ -266,13 +266,18 @@ func (d *Daemon) resetClaudeCTO(graphAfter int64) error {
 }
 
 func (claudeCTOHarness) events(ctx context.Context, d *Daemon, index int) (protocol.CTOEvents, error) {
-	out := protocol.CTOEvents{Messages: []json.RawMessage{}, Actions: []protocol.CTOAction{}}
 	// The settings come from the gateway, so they are read before cto.mu.
 	settings, err := d.ctoSettings(ctx, protocol.CTOSettingsRequest{})
 	if err != nil {
-		return out, err
+		return protocol.CTOEvents{Messages: []json.RawMessage{}, Actions: []protocol.CTOAction{}}, err
 	}
-	out.Model = settings.ClaudeModel
+	return d.claudeCTOEvents(settings, index)
+}
+
+// claudeCTOEvents takes the settings from its caller, so one poll asks the
+// gateway once.
+func (d *Daemon) claudeCTOEvents(settings protocol.CTOSettings, index int) (protocol.CTOEvents, error) {
+	out := protocol.CTOEvents{Messages: []json.RawMessage{}, Actions: []protocol.CTOAction{}, Model: settings.ClaudeModel}
 	id, err := d.claudeCTOSession()
 	if err != nil {
 		return out, err

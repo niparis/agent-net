@@ -38,7 +38,7 @@ func newCTOHookRig(t *testing.T) *ctoHookRig {
 	}
 	t.Cleanup(d.Stop)
 	t.Cleanup(d.claudeChecks.Wait)
-	if _, err := d.st.db.Exec(`INSERT INTO cto_network(id,session_id) VALUES(1,'s_cto')`); err != nil {
+	if err := d.storeCTOSessionID("s_cto"); err != nil {
 		t.Fatal(err)
 	}
 	d.claudeCTO.setSession(ctoHookNative)
