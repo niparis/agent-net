@@ -101,6 +101,9 @@ type WorkerResumeResult struct {
 	QueueID  string `json:"queue_id,omitempty"`
 	Position int    `json:"position,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// OSSandbox is the OS wrapper the worker runs in again, for the notice of
+	// a restart that waited.
+	OSSandbox string `json:"os_sandbox,omitempty"`
 }
 
 // WorkerContinue is "worker.continue", gateway to the machine: start a new

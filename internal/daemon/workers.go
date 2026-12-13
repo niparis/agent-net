@@ -1398,7 +1398,7 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 			break
 		}
 		d.wmu.Lock()
-		owner, stopping, done := w.owner, w.stopping, w.doneStatus != ""
+		owner, stopping, done, sandbox := w.owner, w.stopping, w.doneStatus != "", w.osSandbox
 		d.wmu.Unlock()
 		if owner != requester {
 			return nil, fmt.Errorf("only the session that started worker %s can start it again", sessionID)
@@ -1407,7 +1407,7 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 		// that handed back is ending now, even if its end has not started yet:
 		// wait for it, then start the session again.
 		if !stopping && !done {
-			return &protocol.WorkerResumeResult{}, nil
+			return &protocol.WorkerResumeResult{OSSandbox: sandbox}, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -1459,14 +1459,17 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 	}
 	defer d.releaseWorkerBase(row.Base)
 
-	if _, err := d.runWorkerResume(ctx, row, set); err != nil {
+	w, err := d.runWorkerResume(ctx, row, set)
+	if err != nil {
 		if canWait {
 			d.clearStartReservation()
 			freed = true
 		}
 		return nil, err
 	}
-	return &protocol.WorkerResumeResult{}, nil
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	return &protocol.WorkerResumeResult{OSSandbox: w.osSandbox}, nil
 }
 
 // resumeAnswerWait bounds a worker.resume. The gateway waits 75 s for the

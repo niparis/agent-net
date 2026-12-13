@@ -222,6 +222,9 @@ type Config struct {
 	// testOSSandboxReady replaces the check that the OS sandbox can run on
 	// this machine (bubblewrap installed, user namespaces on).
 	testOSSandboxReady func() error
+	// testOSSandboxWrap replaces the wrapper's command line, so a test sees
+	// which workers are wrapped without starting a real sandbox.
+	testOSSandboxWrap func(workerID, bin string, args []string) (string, []string)
 
 	// Version is the agent-net version of this process (sent in hello).
 	Version string
