@@ -35,7 +35,7 @@ Where a principle is a goal that the product does not fully meet yet, it says so
    with a recommendation. So you keep only what is truly yours: deleting data,
    spending money, secrets that can spend money, approving a new connected app
    or device, and choices about how you work. Everything reversible is decided
-   by the agents and logged. The chief of staff sorts the asks for you.
+   by the agents and logged. Leads bring the rest to the CTO, which asks you.
 6. **Agents can do what you can do.** Every action you can take in the TUI
    should have an equivalent the CTO can take for you, except the decisions in
    principle 5, which it can prepare but not make. Most have one today; the

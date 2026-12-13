@@ -10,7 +10,7 @@ agent-net discovers threads on the shared local Codex app server. It does not di
 
 On Linux with codex-cli 0.167.0, a normal `codex` launch uses the shared server when eligible, starting it if needed. `-m`, `-s`, and an initial prompt do not themselves prevent this. A `-c model_reasoning_effort=...` or `-c sandbox_workspace_write.network_access=...` override instead selects an embedded server, whether or not the shared server is already running. Most other `-c` overrides do the same; Codex allows certain boolean feature and TUI overrides during implicit reuse, subject to server compatibility. `--no-daemon`, `--oss`, `--profile`, `--strict-config`, `--dangerously-bypass-hook-trust`, a custom config loader, workload identity, and `CODEX_EXEC_SERVER_URL` also exclude implicit shared-server reuse. An implicit connection can fall back to an embedded server if connecting fails. These embedded threads are invisible to agent-net and their MCP calls are refused.
 
-To keep per-launch overrides and require the shared server, start it first and attach explicitly. For the chief of staff:
+To keep per-launch overrides and require the shared server, start it first and attach explicitly. For example:
 
 ```sh
 codex app-server daemon start

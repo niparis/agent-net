@@ -57,8 +57,8 @@ func TestBlockKeepsTheEveryTurnRules(t *testing.T) {
 			"`ack: true`",
 			"Announce your task",
 			"`agent_announce` at start and when it changes",
-			// Owner questions go to the chief (decision 0196).
-			"go to the chief of staff with `agent_message_send`",
+			// Owner questions go up to the CTO (decision 0222).
+			"go to the CTO: ask your lead, or the CTO if it is your lead, with `agent_message_send`",
 			"wait for their notice, do not poll",
 			"merge only when asked",
 			"[agent-net worker brief]",

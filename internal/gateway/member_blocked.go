@@ -235,7 +235,7 @@ func (s *Store) blockedMemberNotice(p protocol.ProfileAnnounce) (*protocol.Messa
 		return err
 	}
 	body := fmt.Sprintf("[agent-net] %s: %s (%s) is blocked or waiting, since %s.\n\nIts announce: %s\n\n"+
-		"It asked nothing, so nothing else reached you. Message it if you can unblock it. If only the owner can, send a request to the chief of staff with agent_message_send, saying what you need, why only the owner can decide, and your recommendation.",
+		"It asked nothing, so nothing else reached you. Message it if you can unblock it. If only the owner can, send a request to the CTO with agent_message_send, saying what you need, why only the owner can decide, and your recommendation.",
 		scope, who, p.SessionID, clockText(started, now), line)
 	id := protocol.NewID("m")
 	m := protocol.Message{ID: id, ConversationID: protocol.NewID("c"),

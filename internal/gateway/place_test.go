@@ -53,7 +53,7 @@ func TestPlaceTextLead(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "[agent-net] You lead repo demo. Members: demo. You lead repo other. " +
-		"Your lead: the CTO. Owner questions go to the chief of staff."
+		"Your lead: the CTO. Owner questions go to the CTO."
 	if got != want {
 		t.Fatalf("lead place:\n%s\nwant:\n%s", got, want)
 	}

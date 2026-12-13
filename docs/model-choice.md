@@ -5,7 +5,7 @@ version. Here you find what the picker decides, how it decides, what each step
 rests on, what you can change, and what is still open.
 
 It covers worker starts (new, continued and resumed), the difficulty judge, and
-the CTO, chief of staff and merger sessions. Sessions you start yourself are not
+the CTO and merger sessions. Sessions you start yourself are not
 on this path yet (see the limits below). The picker does not run inside a
 running session, and it does not route messages.
 
@@ -237,7 +237,7 @@ The checks each kind of start uses are one table in code, and a test pins it:
 | Continue or resume a worker | same model | no | no | no | no | no |
 | Continue whose old model no longer qualifies | cost rule | yes | yes | yes | yes | yes |
 | Difficulty judge | worker profiles | yes | yes | yes | yes | yes |
-| CTO, chief of staff, merger | role list | no | no | no | no | no |
+| CTO, merger | role list | no | no | no | no | no |
 
 A preview or backtest uses the same checks as the row it previews. It decides
 and starts nothing, so the preview shows the choice a real start would make.
@@ -261,7 +261,7 @@ continue meets the pause as for any other worker. If it was already paused
 when you named it, it keeps running (decision
 [0191](decisions/0191-picks-keep-their-quota-read-and-the-owners-choice-holds.md)).
 
-The CTO, chief of staff and merger have a role list. Their session resumes on
+The CTO and merger have a role list. Their session resumes on
 the model it already runs. If a locked check refuses that model, the next entry
 of the list starts a new conversation. A refused role start gives one line of
 reason. Pi is never used for a role.
@@ -359,7 +359,7 @@ decisions [0103](decisions/0103-agent-net-records-late-defects.md) and
   and press `f`. 0 turns it off.
 - **Protected providers.** In the TUI Quotas tab: select the subscription and
   press `p`.
-- **Role lists.** `cto.models`, `chief.model` and `merger.models` are ordered
+- **Role lists.** `cto.models` and `merger.models` are ordered
   lists, one candidate per line: harness, provider, model and effort. The first
   one that can run now is used. The CTO can change its list with its settings
   tools, and can undo a change.
@@ -381,7 +381,7 @@ decisions [0103](decisions/0103-agent-net-records-late-defects.md) and
   `not_family` or machine on a worker start unless the owner's words back it: a
   quote (`owner_words`) that appears in what he typed in any session in the last
   three hours. Without a match the start is refused with one line that tells the
-  agent to ask the chief of staff. Nothing is held and no ask is filed.
+  agent to ask its lead, or the CTO if the CTO is its lead. Nothing is held and no ask is filed.
 - **Exception.** A caller whose role node holds admin scope over the project
   has the choice delegated (decision 0166). Its start goes ahead without owner
   words.
@@ -407,8 +407,8 @@ These are true of the code today. Some differ from decision 0162 or the README.
   steps and defects do.
 - **Plain sessions do not use the gate.** Decision 0162 puts the sessions you
   start yourself on this path. The code does not yet: a session you start with a
-  named model goes straight to its harness. Workers, the judge, and the CTO,
-  chief of staff and merger do use the gate.
+  named model goes straight to its harness. Workers, the judge, the CTO and
+  the merger do use the gate.
 - **The CTO's OpenCode conversation still has its own model choice.** When no
   OpenCode model is saved, `ctoModel` in `internal/daemon/cto.go` picks from a
   fixed list of three models in code. Decision 0162 says this goes.

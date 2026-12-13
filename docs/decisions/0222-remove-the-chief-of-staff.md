@@ -11,8 +11,8 @@ This replaces decisions [0114](0114-chief-of-staff.md) and
 [0203](0203-composable-role-sessions.md) and [0205](0205-org-pyramid.md) that
 name the chief.
 
-This is the runtime half. The guidance, prompt, catalog and plugin text that
-still names the chief changes separately.
+The runtime and the text ship together: no guidance, tool description, brief or
+plugin message names the chief.
 
 ## What is gone
 
@@ -41,6 +41,7 @@ the gateway logs `cto.no_cto`.
 
 ## What this changes for agents
 
-Only a session whose lead is the CTO may start a request to the CTO. Any other
-session asks its lead. This rule already applied to members. The difference is
-that there is no chief left for them to write to.
+Owner questions go to the CTO. A session asks its lead. A session whose lead is
+the CTO sends the CTO a request. The CTO's start text says that leads bring it
+the owner's questions. Messages the TUI kept from the chief stay grouped under
+its old names.

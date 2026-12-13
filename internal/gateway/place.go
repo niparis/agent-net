@@ -77,7 +77,7 @@ func (s *Store) placeText(session string) (string, error) {
 			}
 			lines = append(lines, line)
 		}
-		lines = append(lines, "Your lead: the CTO. Owner questions go to the chief of staff.")
+		lines = append(lines, "Your lead: the CTO. Owner questions go to the CTO.")
 	} else {
 		// The member's merge line is the charter's steps line
 		// (NodeContextForMember), so it is not repeated here.
