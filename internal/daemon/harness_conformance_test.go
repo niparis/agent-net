@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -80,6 +82,9 @@ func newConfFixture(t *testing.T, harness string) *confFixture {
 		f.n = f.claude.workerNode
 		f.sessions = f.claude.sessions
 		t.Setenv(envFakeClaudeTranscribe, "1")
+		// A wake reads the listing of Claude's background records.
+		t.Setenv("FAKE_CLAUDE_AGENTS_FILE", filepath.Join(t.TempDir(), "agents.json"))
+		t.Setenv("FAKE_CLAUDE_AGENTS_LOG", filepath.Join(t.TempDir(), "agents.log"))
 	case "codex":
 		f.shared = startFakeShared(t)
 		f.bins = fakeBin(t, "codex")
@@ -147,7 +152,7 @@ func confStart(t *testing.T, f *confFixture, first string) confSession {
 		t.Fatalf("%s start gave no session ID: %+v", f.harness, r)
 	}
 	if f.harness == "opencode" {
-		s.client = f.opencode.client()
+		s.client = f.opencode.pluginOf(s.native)
 	}
 	confWaitOnline(t, f, s.id)
 	return s
@@ -196,7 +201,9 @@ func confEndProcess(t *testing.T, f *confFixture, s confSession) {
 		// The app server belongs to Codex, not to agent-net. Its thread
 		// disappearing is the session ending without an agent-net stop.
 		f.shared.remove(s.native)
-	case "opencode", "pi":
+	case "opencode":
+		f.opencode.kick(s.native)
+	case "pi":
 		if s.client == nil {
 			t.Fatal("the plugin connection is missing")
 		}
@@ -485,21 +492,126 @@ func TestHarnessConformanceSubagent(t *testing.T) {
 // it is a permanent session, as long as its lead does not sleep it should
 // show".
 func TestHarnessConformancePermanentRestart(t *testing.T) {
+	testsock.Skip(t)
+	for _, h := range conformanceHarnesses() {
+		h := h
+		t.Run(h.name, func(t *testing.T) {
+			switch h.name {
+			case "pi", "agy":
+				t.Skip("not applicable: " + h.name + " cannot be woken, so agent-net cannot restart it")
+			}
+			f := h.setup(t)
+			setWakeAutonomy(t, f.n.cli, "shop", protocol.AutonomyWake)
+			lead, s := confLeadAndMember(t, f)
+			if h.name == "claude" {
+				// Claude's wake reads the listing of background records, and
+				// wants the lost job listed as done.
+				confClaudeRetiredRecord(t, f, s)
+			}
+			confEndProcess(t, f, s)
+			eventually(t, "the lost "+h.name+" member is resumed while its lead is online", func() bool {
+				return confOnline(t, f, s.id) && confRestarted(t, f, s) && confOnline(t, f, lead.id)
+			})
+		})
+	}
+}
+
+// TestHarnessConformanceStopped checks that a session the owner stopped through
+// agent-net does not come back on its own. A stop is not a loss.
+func TestHarnessConformanceStopped(t *testing.T) {
+	testsock.Skip(t)
 	t.Run("claude", func(t *testing.T) {
-		t.Skip("known gap: ch_3fc10361fc3972cd adds the gateway's resumeGone for a lost Claude session and is not merged")
-	})
-	t.Run("codex", func(t *testing.T) {
-		t.Skip("known gap: a Codex thread that ends is not reported Gone, so the gateway has no restart path")
+		f := newConfFixture(t, "claude")
+		setWakeAutonomy(t, f.n.cli, "shop", protocol.AutonomyWake)
+		_, s := confLeadAndMember(t, f)
+		if _, err := f.n.cli.call("session_stop", map[string]string{"session_id": s.id}); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "the gateway holds the stop", func() bool {
+			return f.g.gw.Store().WakeBlocked(s.id) && !confOnline(t, f, s.id)
+		})
+		if rec, err := claudeRecord(f.repo); err == nil && argValue(rec.Args, "--resume") == s.native {
+			t.Fatal("the stopped Claude session was resumed")
+		}
 	})
 	t.Run("opencode", func(t *testing.T) {
-		t.Skip("known gap: an OpenCode session that ends is not reported Gone, so the gateway has no restart path")
+		f := newConfFixture(t, "opencode")
+		setWakeAutonomy(t, f.n.cli, "shop", protocol.AutonomyWake)
+		_, s := confLeadAndMember(t, f)
+		if _, err := f.n.cli.call("session_stop", map[string]string{"session_id": s.id}); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "the gateway holds the stop", func() bool {
+			return f.g.gw.Store().WakeBlocked(s.id) && !confOnline(t, f, s.id)
+		})
+		if f.opencode.pluginOf(s.native) == nil {
+			t.Fatal("the stop dropped the OpenCode plugin instead of keeping the session closed")
+		}
+	})
+	t.Run("codex", func(t *testing.T) {
+		t.Skip("not applicable: a Codex thread has no process agent-net can stop; the owner closing it in Codex is a loss")
 	})
 	t.Run("pi", func(t *testing.T) {
-		t.Skip("not applicable: Pi cannot be woken, so agent-net cannot restart it")
+		t.Skip("not applicable: Pi cannot be woken, so a stop cannot be undone by a wake")
 	})
 	t.Run("agy", func(t *testing.T) {
-		t.Skip("not applicable: agy cannot be woken, so agent-net cannot restart it")
+		t.Skip("not applicable: agy cannot be woken, so a stop cannot be undone by a wake")
 	})
+}
+
+// confLeadAndMember starts the Repo's lead and then a member, so a lost member
+// has a lead that stays online to resume it.
+func confLeadAndMember(t *testing.T, f *confFixture) (lead, member confSession) {
+	t.Helper()
+	lead = confStart(t, f, "")
+	member = confStart(t, f, "")
+	return lead, member
+}
+
+// confRestarted reports the harness's own evidence that a lost conversation was
+// opened again: a Claude process resumed on the same session, the Codex thread
+// back on the app server after the test removed it, or a new OpenCode plugin
+// after the test dropped the last one.
+func confRestarted(t *testing.T, f *confFixture, s confSession) bool {
+	t.Helper()
+	switch f.harness {
+	case "claude":
+		rec, err := claudeRecord(f.repo)
+		return err == nil && argValue(rec.Args, "--resume") == s.native
+	case "codex":
+		return f.shared.has(s.native)
+	case "opencode":
+		return f.opencode.pluginOf(s.native) != nil
+	}
+	return false
+}
+
+// confClaudeRetiredRecord lists the member as a finished background job, the
+// record Claude's own wake reads.
+func confClaudeRetiredRecord(t *testing.T, f *confFixture, s confSession) {
+	t.Helper()
+	if len(s.native) < 8 {
+		t.Fatalf("the Claude session ID is too short to list: %q", s.native)
+	}
+	record, err := json.Marshal([]map[string]string{{"id": s.native[:8], "cwd": f.repo, "state": "done"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("FAKE_CLAUDE_AGENTS_FILE"), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// claudeRecord reads the fake Claude process record of a folder without failing
+// on a half-written file, so a caller can poll it.
+func claudeRecord(dir string) (fakeClaudeRecord, error) {
+	var rec fakeClaudeRecord
+	raw, err := os.ReadFile(filepath.Join(dir, "fake-claude.json"))
+	if err != nil {
+		return rec, err
+	}
+	err = json.Unmarshal(raw, &rec)
+	return rec, err
 }
 
 // confOpenCode is the owner's OpenCode service for one start: it creates a
@@ -512,12 +624,13 @@ type confOpenCode struct {
 	mu      sync.Mutex
 	next    int
 	prompts []string
-	plugin  *localClient
+	plugins map[string]*localClient
+	dirs    map[string]string
 }
 
 func newConfOpenCode(t *testing.T, n *workerNode) *confOpenCode {
 	t.Helper()
-	c := &confOpenCode{n: n.node}
+	c := &confOpenCode{n: n.node, plugins: map[string]*localClient{}, dirs: map[string]string{}}
 	c.server = httptest.NewServer(http.HandlerFunc(c.serve))
 	t.Cleanup(c.server.Close)
 	return c
@@ -534,10 +647,45 @@ func (c *confOpenCode) hasPrompt(text string) bool {
 	return false
 }
 
-func (c *confOpenCode) client() *localClient {
+// pluginOf returns the live plugin connection of a session, or nil.
+func (c *confOpenCode) pluginOf(native string) *localClient {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.plugin
+	return c.plugins[native]
+}
+
+// kick drops a session's plugin connection the way the service does when it
+// stops driving that conversation: the daemon sees a loss, not an agent-net
+// stop. A later location load registers the session again.
+func (c *confOpenCode) kick(native string) {
+	c.mu.Lock()
+	lc := c.plugins[native]
+	delete(c.plugins, native)
+	c.mu.Unlock()
+	if lc != nil {
+		_ = lc.c.Close()
+	}
+}
+
+// load registers the sessions of a folder again, as the real plugin does when
+// the service boots that project context.
+func (c *confOpenCode) load(r *http.Request) {
+	dir, _ := url.QueryUnescape(r.Header.Get("x-opencode-directory"))
+	c.mu.Lock()
+	var natives []string
+	for native, d := range c.dirs {
+		if d == dir && c.plugins[native] == nil {
+			natives = append(natives, native)
+		}
+	}
+	c.mu.Unlock()
+	sort.Strings(natives)
+	for _, native := range natives {
+		lc, _ := helloOpenCode(c.n.t, c.n, native, c.dirs[native])
+		c.mu.Lock()
+		c.plugins[native] = lc
+		c.mu.Unlock()
+	}
 }
 
 func (c *confOpenCode) serve(w http.ResponseWriter, r *http.Request) {
@@ -549,6 +697,7 @@ func (c *confOpenCode) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/openapi.json":
 		http.NotFound(w, r)
 	case r.URL.Path == "/api/location":
+		c.load(r)
 		fmt.Fprint(w, `{"data":{}}`)
 	case r.URL.Path == "/api/session/active":
 		fmt.Fprint(w, `{"data":[]}`)
@@ -557,14 +706,15 @@ func (c *confOpenCode) serve(w http.ResponseWriter, r *http.Request) {
 			Location struct{ Directory string }
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		dir := body.Location.Directory
 		c.mu.Lock()
 		c.next++
 		native := fmt.Sprintf("ses_conf_%d", c.next)
+		c.dirs[native] = dir
 		c.mu.Unlock()
-		dir := body.Location.Directory
 		lc, _ := helloOpenCode(c.n.t, c.n, native, dir)
 		c.mu.Lock()
-		c.plugin = lc
+		c.plugins[native] = lc
 		c.mu.Unlock()
 		fmt.Fprintf(w, `{"data":{"id":%q,"location":{"directory":%q}}}`, native, dir)
 	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/prompt"):

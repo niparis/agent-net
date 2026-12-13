@@ -574,14 +574,16 @@ func (lc *localConn) cleanup() {
 	d.mu.Lock()
 	var sid string
 	lost := false
+	gone := false
 	if d.sessions[k] == ls {
 		delete(d.sessions, k)
 		sid = ls.sessionID
 		lost = !ended && !ls.ownerStopped && ls.info.Worker == nil && ls.info.Status == "busy"
+		gone = !ended && !ls.ownerStopped && ls.info.Worker == nil && protocol.WakeHarness(ls.info.Harness)
 	}
 	d.mu.Unlock()
 	if sid != "" {
-		d.removeSession(protocol.SessionRemove{SessionID: sid, Lost: lost}, k)
+		d.removeSession(protocol.SessionRemove{SessionID: sid, Lost: lost, Gone: gone}, k)
 	}
 }
 

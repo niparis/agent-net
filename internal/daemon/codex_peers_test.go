@@ -129,6 +129,15 @@ func (f *fakeShared) remove(id string) {
 	delete(f.threads, id)
 }
 
+// has says whether the app server holds the thread. A test that removed it
+// reads true only after something resumed it.
+func (f *fakeShared) has(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.threads[id]
+	return ok
+}
+
 func (f *fakeShared) extraRootCalls() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -12,14 +12,13 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A lasting Claude background session belongs to the owner, not to agent-net:
-// Claude Code's own supervisor runs it, and it can leave discovery without
-// agent-net stopping it. A Claude Code update can restart that supervisor, and
-// a session can go with it. When a session like that goes from online to gone,
-// the daemon writes one log line with every fact it can still see, and sends a
-// short reason to the gateway so the session event says why it went offline.
-// When the process is gone the gateway also resumes the session while its lead
-// is online: Claude Code itself ends an idle background session's process.
+// A lasting owner session can leave discovery without agent-net stopping it:
+// Claude Code's supervisor can end a background process, a Codex thread can
+// leave the shared app server, and an OpenCode plugin connection can drop.
+// When one goes from online to gone, the daemon tells the gateway. Claude also
+// writes one log line with every fact it can still see, and a short reason.
+// When its process is gone the gateway resumes the session while its lead is
+// online: a permanent session should show as long as its lead does.
 //
 // The reads happen once, at the moment of loss, on top of what discovery
 // already read.
@@ -33,12 +32,15 @@ type claudeLostSessionFile struct {
 	ExitCode *int   `json:"exitCode"`
 }
 
-// claudeSessionGone writes the loss line for a lasting Claude background
-// session and returns the short reason for the gateway, and whether its process
-// is gone. It returns "" and false for any other session. The caller must not
-// hold d.mu: these reads touch files and the process table.
-func (d *Daemon) claudeSessionGone(info protocol.SessionInfo, sessionID, stopToken string) (string, bool) {
-	if info.Harness != "claude" || info.Worker != nil || info.Mode != protocol.ModeBackground {
+// lostSessionGone returns the short reason for a lost session, and whether the
+// gateway may resume it while its lead is online. A Codex or OpenCode session
+// that leaves is gone; Claude is not while its process lives (it can leave
+// discovery beside a live process, as on /clear). The caller must not hold d.mu.
+func (d *Daemon) lostSessionGone(info protocol.SessionInfo, sessionID, stopToken string) (string, bool) {
+	if info.Harness != "claude" {
+		return "", info.Worker == nil && protocol.WakeHarness(info.Harness)
+	}
+	if info.Worker != nil || info.Mode != protocol.ModeBackground {
 		return "", false
 	}
 	process := "gone"
