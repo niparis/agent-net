@@ -53,7 +53,14 @@ func TestSetupOneQuestionAllOn(t *testing.T) {
 
 func TestQuotaAXIIsOnByDefaultWhenInstalled(t *testing.T) {
 	f := newFixture(t)
-	quotaPath(t, "22.19.0")
+	bin := t.TempDir()
+	fakeNode(t, bin, "22.19.0")
+	t.Setenv("PATH", bin)
+	shell := filepath.Join(t.TempDir(), "shell")
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\nprintf '%s\\0' '"+bin+"' '' '' '' '' '' '' '' ''\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", shell)
 	local := filepath.Join(f.home, ".local", "bin")
 	if err := os.MkdirAll(local, 0o755); err != nil {
 		t.Fatal(err)

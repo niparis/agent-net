@@ -111,9 +111,6 @@ func Uninstall(o Options) error {
 	r.removeUrgentHook()
 	r.removeClaudeWorkersModFiles()
 	r.removeQuotaAXI()
-	if err := quotaaxi.RemoveAuth(daemon.ConfigDir()); err != nil {
-		r.step("quota-axi auth", "", err)
-	}
 	if err := quotaaxi.RemoveChoice(daemon.ConfigDir()); err != nil {
 		r.step("quota-axi choice", "", err)
 	}

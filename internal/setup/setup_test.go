@@ -136,11 +136,9 @@ func newFixture(t *testing.T) *fixture {
 	oldLook := lookPath
 	lookPath = func(string) (string, error) { return "", errors.New("not found") }
 	t.Cleanup(func() { lookPath = oldLook })
-	oldEnsure, oldAsync, oldRemove := ensureQuotaAXI, ensureQuotaAXIAsync, removeQuotaAXI
-	ensureQuotaAXI = func(context.Context, func(string, ...any)) error { return nil }
-	ensureQuotaAXIAsync = func(func(string, ...any)) {}
+	oldRemove := removeQuotaAXI
 	removeQuotaAXI = func() (bool, error) { return false, nil }
-	t.Cleanup(func() { ensureQuotaAXI, ensureQuotaAXIAsync, removeQuotaAXI = oldEnsure, oldAsync, oldRemove })
+	t.Cleanup(func() { removeQuotaAXI = oldRemove })
 	oldSandbox := osSandboxCheck
 	osSandboxCheck = func() (string, error) { return "bubblewrap", nil }
 	t.Cleanup(func() { osSandboxCheck = oldSandbox })

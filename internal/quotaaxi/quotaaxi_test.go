@@ -1,10 +1,7 @@
 package quotaaxi
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"os/user"
@@ -25,32 +22,19 @@ func fakeNode(t *testing.T, dir, version string) string {
 	return path
 }
 
-// fakeNPM writes an npm that records its arguments and puts a quota-axi
-// binary in the prefix it was given.
-func fakeNPM(t *testing.T, dir, logPath string) string {
+func fakeLoginPath(t *testing.T, path string) {
 	t.Helper()
-	path := filepath.Join(dir, "npm")
-	body := `#!/bin/sh
-if [ "$1" = "prefix" ]; then echo "$FAKE_NPM_PREFIX"; exit 0; fi
-printf '%s\n' "$*" >> "$FAKE_NPM_LOG"
-if [ -n "$FAKE_NPM_FAIL" ]; then echo "npm ERR! boom" >&2; exit 1; fi
-prefix=""
-while [ $# -gt 0 ]; do
-  if [ "$1" = "--prefix" ]; then shift; prefix="$1"; fi
-  shift
-done
-/bin/mkdir -p "$prefix/node_modules/.bin"
-printf '#!/bin/sh\necho 0.1.69\n' > "$prefix/node_modules/.bin/quota-axi"
-/bin/chmod 755 "$prefix/node_modules/.bin/quota-axi"
-`
-	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+	shell := filepath.Join(t.TempDir(), "shell")
+	body := "#!/bin/sh\nprintf '%s\\0' '" + path + "' '' '' '' '' '' '' '' ''\n"
+	if err := os.WriteFile(shell, []byte(body), 0755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("FAKE_NPM_LOG", logPath)
-	return path
+	t.Setenv("SHELL", shell)
 }
 
-func setupPath(t *testing.T, version string) (home, log string) {
+// setupPath gives a temp home, a compatible Node and an empty PATH. Discovery
+// stays inside the test tree.
+func setupPath(t *testing.T, version string) (home, bin string) {
 	t.Helper()
 	home = t.TempDir()
 	restoreRoot := SetDiscoveryRootForTesting(os.TempDir())
@@ -58,16 +42,14 @@ func setupPath(t *testing.T, version string) (home, log string) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("AGENT_NET_DATA_DIR", "")
-	bin := t.TempDir()
+	bin = t.TempDir()
 	fakeNode(t, bin, version)
-	log = filepath.Join(t.TempDir(), "npm.log")
-	fakeNPM(t, bin, log)
 	t.Setenv("PATH", bin)
 	fakeLoginPath(t, bin)
 	oldDirs := systemNodeDirs
 	systemNodeDirs = nil
 	t.Cleanup(func() { systemNodeDirs = oldDirs })
-	return home, log
+	return home, bin
 }
 
 func fakeQuotaVersion(t *testing.T, path, version, calls string) {
@@ -78,70 +60,6 @@ func fakeQuotaVersion(t *testing.T, path, version, calls string) {
 	}
 	t.Setenv("QUOTA_VERSION", version)
 	t.Setenv("QUOTA_VERSION_CALLS", calls)
-}
-
-func TestPathSkipsOlderUserCopyForPrivateCopy(t *testing.T) {
-	setupPath(t, "22.19.0")
-	user := filepath.Join(t.TempDir(), quotaCommand)
-	private := Binary()
-	if err := os.MkdirAll(filepath.Dir(private), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	calls := filepath.Join(t.TempDir(), "version-calls")
-	fakeQuotaVersion(t, user, "0.1.65", calls)
-	if err := os.WriteFile(private, []byte("#!/bin/sh\necho 0.1.69\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	var logs []string
-	logf := func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
-	if got, ok := Path(user, logf); !ok || got != private {
-		t.Fatalf("old user copy was selected: %q %v", got, ok)
-	}
-	if len(logs) != 1 || !strings.Contains(logs[0], user) || !strings.Contains(logs[0], "0.1.65") {
-		t.Fatalf("skip log: %q", logs)
-	}
-}
-
-func TestEnsureInstallsPinnedCopyWhenUserCopyIsTooOld(t *testing.T) {
-	home, log := setupPath(t, "22.19.0")
-	user := filepath.Join(home, ".local", "bin", quotaCommand)
-	if err := os.MkdirAll(filepath.Dir(user), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	fakeQuotaVersion(t, user, "0.1.65", filepath.Join(t.TempDir(), "version-calls"))
-	var logs []string
-	if err := Ensure(context.Background(), func(format string, args ...any) {
-		logs = append(logs, fmt.Sprintf(format, args...))
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if !usable(Binary()) {
-		t.Fatal("Ensure did not install a private copy for the old user version")
-	}
-	if len(logs) != 2 || !strings.Contains(logs[0], user) || !strings.Contains(logs[0], "0.1.65") || !strings.Contains(logs[1], "installed "+Version) {
-		t.Fatalf("logs: %q", logs)
-	}
-	if raw, err := os.ReadFile(log); err != nil || !strings.Contains(string(raw), "quota-axi@"+Version) {
-		t.Fatalf("npm was not asked for the pinned copy: %q %v", raw, err)
-	}
-}
-
-func TestEnsurePrivateInstallsAlongsideCompatibleUserCopy(t *testing.T) {
-	home, log := setupPath(t, "22.19.0")
-	user := filepath.Join(home, ".local", "bin", quotaCommand)
-	if err := os.MkdirAll(filepath.Dir(user), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	fakeQuotaVersion(t, user, Version, filepath.Join(t.TempDir(), "version-calls"))
-	if err := EnsurePrivate(context.Background(), nil); err != nil {
-		t.Fatal(err)
-	}
-	if !usable(Binary()) {
-		t.Fatal("EnsurePrivate did not install the private copy")
-	}
-	if raw, err := os.ReadFile(log); err != nil || !strings.Contains(string(raw), "quota-axi@"+Version) {
-		t.Fatalf("npm was not asked for the pinned copy: %q %v", raw, err)
-	}
 }
 
 func TestInstalledVersionCacheUsesMtime(t *testing.T) {
@@ -170,404 +88,7 @@ func TestInstalledVersionCacheUsesMtime(t *testing.T) {
 	}
 }
 
-func TestEnsureInstallsThePinnedVersionInThePrivatePrefix(t *testing.T) {
-	_, log := setupPath(t, "22.19.0")
-	if err := Ensure(context.Background(), nil); err != nil {
-		t.Fatal(err)
-	}
-	if !usable(Binary()) {
-		t.Fatalf("no private quota-axi at %s", Binary())
-	}
-	raw, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "install --prefix " + Prefix() + " --no-fund --no-audit quota-axi@" + Version
-	if got := strings.TrimSpace(string(raw)); got != want {
-		t.Fatalf("npm arguments:\n got %q\nwant %q", got, want)
-	}
-	if got, ok := Path(""); !ok || got != Binary() {
-		t.Fatalf("private copy not found: %q %v", got, ok)
-	}
-}
-
-func TestEnsureSkipsWhenTheUserHasACopy(t *testing.T) {
-	home, log := setupPath(t, "22.19.0")
-	local := filepath.Join(home, ".local", "bin")
-	if err := os.MkdirAll(local, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	user := filepath.Join(local, "quota-axi")
-	if err := os.WriteFile(user, []byte("#!/bin/sh\necho 0.1.66\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := Ensure(context.Background(), nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(log); !os.IsNotExist(err) {
-		t.Fatalf("npm ran although the user has quota-axi: %v", err)
-	}
-	if usable(Binary()) {
-		t.Fatal("installed a private copy next to the user's copy")
-	}
-}
-
-func TestEnsureReportsNodeTooOld(t *testing.T) {
-	_, log := setupPath(t, "22.18.9")
-	err := Ensure(context.Background(), nil)
-	if !errors.Is(err, ErrNeedNode) {
-		t.Fatalf("error %v is not ErrNeedNode", err)
-	}
-	if err.Error() != NeedNodeMessage {
-		t.Fatalf("message %q", err.Error())
-	}
-	if _, err := os.Stat(log); !os.IsNotExist(err) {
-		t.Fatalf("npm ran with an old node: %v", err)
-	}
-	if err := NodeProblem(); !errors.Is(err, ErrNeedNode) {
-		t.Fatalf("NodeProblem: %v", err)
-	}
-}
-
-func TestEnsureReportsMissingNPM(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", "")
-	t.Setenv("AGENT_NET_DATA_DIR", "")
-	bin := t.TempDir()
-	fakeNode(t, bin, "22.20.0")
-	t.Setenv("PATH", bin)
-	if err := Ensure(context.Background(), nil); !errors.Is(err, ErrNeedNode) {
-		t.Fatalf("error %v is not ErrNeedNode", err)
-	}
-	if _, err := Remove(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestEnsureRetriesAtMostOnceADay(t *testing.T) {
-	_, log := setupPath(t, "22.19.0")
-	t.Setenv("FAKE_NPM_FAIL", "1")
-	if err := Ensure(context.Background(), nil); err == nil {
-		t.Fatal("a failing npm did not report an error")
-	}
-	if err := Ensure(context.Background(), nil); err != nil {
-		t.Fatalf("the second attempt was not skipped: %v", err)
-	}
-	raw, _ := os.ReadFile(log)
-	if got := strings.Count(string(raw), "quota-axi@"); got != 1 {
-		t.Fatalf("npm ran %d times in one day", got)
-	}
-	// A new day tries again.
-	if err := os.WriteFile(RecordPath(), []byte("{\"failed_day\":\"2000-01-01\"}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Ensure(context.Background(), nil); err == nil {
-		t.Fatal("a new day did not try again")
-	}
-	raw, _ = os.ReadFile(log)
-	if got := strings.Count(string(raw), "quota-axi@"); got != 2 {
-		t.Fatalf("npm ran %d times, want 2", got)
-	}
-}
-
-func TestRemoveDeletesThePrivateFolder(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	prefix := Prefix()
-	if err := os.MkdirAll(filepath.Join(prefix, "node_modules", ".bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(Binary(), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	removed, err := Remove()
-	if err != nil || !removed {
-		t.Fatalf("Remove: %v %v", removed, err)
-	}
-	if _, err := os.Stat(prefix); !os.IsNotExist(err) {
-		t.Fatalf("private folder remained: %v", err)
-	}
-}
-
-func TestUserCopyWinsOverThePrivateOne(t *testing.T) {
-	setupPath(t, "22.19.0")
-	if err := Ensure(context.Background(), nil); err != nil {
-		t.Fatal(err)
-	}
-	user := filepath.Join(t.TempDir(), "quota-axi")
-	if err := os.WriteFile(user, []byte("#!/bin/sh\necho 0.1.66\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := Path(user); !ok || got != user {
-		t.Fatalf("configured copy lost: %q %v", got, ok)
-	}
-	t.Setenv("PATH", filepath.Dir(user)+string(os.PathListSeparator)+os.Getenv("PATH"))
-	fakeLoginPath(t, os.Getenv("PATH"))
-	if got, ok := Path(""); !ok || got != user {
-		t.Fatalf("PATH copy lost to the private one: %q %v", got, ok)
-	}
-}
-
-func TestFindMacOSNVMAndNPMGlobalCopies(t *testing.T) {
-	old := platform
-	platform = "darwin"
-	t.Cleanup(func() { platform = old })
-
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", "")
-	t.Setenv("AGENT_NET_DATA_DIR", "")
-	t.Setenv("PATH", t.TempDir())
-
-	nvm := filepath.Join(home, ".nvm", "versions", "node", "v22.20.0", "bin")
-	if err := os.MkdirAll(nvm, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	nvmQuota := filepath.Join(nvm, "quota-axi")
-	if err := os.WriteFile(nvmQuota, []byte("#!/bin/sh\necho 0.1.66\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	fakeNode(t, nvm, "22.20.0")
-	if got, ok := UserPath(""); !ok || got != nvmQuota {
-		t.Fatalf("nvm copy: %q %v", got, ok)
-	}
-	env := ExecEnv(nvmQuota)
-	path := ""
-	for _, kv := range env {
-		if strings.HasPrefix(kv, "PATH=") {
-			path = strings.TrimPrefix(kv, "PATH=")
-		}
-	}
-	if !strings.HasPrefix(path, nvm+string(os.PathListSeparator)) {
-		t.Fatalf("node folder is not first on PATH: %q", path)
-	}
-
-	// The global npm prefix is searched too.
-	global := filepath.Join(t.TempDir(), "global")
-	if err := os.MkdirAll(filepath.Join(global, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	npmQuota := filepath.Join(global, "bin", "quota-axi")
-	if err := os.WriteFile(npmQuota, []byte("#!/bin/sh\necho 0.1.66\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	t.Setenv("FAKE_NPM_PREFIX", global)
-	fakeNPM(t, bin, filepath.Join(t.TempDir(), "npm.log"))
-	t.Setenv("PATH", bin)
-	if err := os.Remove(nvmQuota); err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := UserPath(""); !ok || got != npmQuota {
-		t.Fatalf("npm global copy: %q %v", got, ok)
-	}
-}
-
-func TestExecEnvFindsCompatibleNVMNode(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("PATH", t.TempDir())
-	quotaDir := t.TempDir()
-	fakeNode(t, quotaDir, "20.0.0")
-	nvm := filepath.Join(home, ".nvm", "versions", "node", "v22.19.0", "bin")
-	if err := os.MkdirAll(nvm, 0755); err != nil {
-		t.Fatal(err)
-	}
-	fakeNode(t, nvm, "22.19.0")
-	env := ExecEnv(filepath.Join(quotaDir, "quota-axi"))
-	if !strings.Contains(strings.Join(env, "\n"), "PATH="+quotaDir+string(os.PathListSeparator)+nvm+string(os.PathListSeparator)) {
-		t.Fatal("the quota-axi folder and its compatible Node are not first on PATH")
-	}
-}
-
-// fakeQuotaEnv writes a quota-axi that prints the PATH, HOME and USER it
-// received as JSON.
-func fakeQuotaEnv(t *testing.T, dir string) string {
-	t.Helper()
-	path := filepath.Join(dir, "quota-axi")
-	body := "#!/bin/sh\nprintf '{\"path\":\"%s\",\"home\":\"%s\",\"user\":\"%s\"}\\n' \"$PATH\" \"$HOME\" \"$USER\"\n"
-	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-type quotaEnv struct {
-	Path string `json:"path"`
-	Home string `json:"home"`
-	User string `json:"user"`
-}
-
-func runFakeQuotaEnv(t *testing.T, path string) quotaEnv {
-	t.Helper()
-	cmd := exec.Command(path)
-	cmd.Env = ExecEnv(path)
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var env quotaEnv
-	if err := json.Unmarshal(out, &env); err != nil {
-		t.Fatalf("fake quota-axi output %q: %v", out, err)
-	}
-	return env
-}
-
-func TestExecEnvUsesHarnessSearchPathAndFillsUserIdentity(t *testing.T) {
-	home := t.TempDir()
-	oldHome := homeDir
-	homeDir = func() (string, error) { return home, nil }
-	t.Cleanup(func() { homeDir = oldHome })
-	saved := systemNodeDirs
-	systemNodeDirs = nil
-	t.Cleanup(func() { systemNodeDirs = saved })
-
-	t.Setenv("HOME", "")
-	t.Setenv("USER", "")
-	t.Setenv("PATH", t.TempDir())
-	fakeLoginPath(t, "/usr/bin:/bin")
-
-	dir := t.TempDir()
-	fakeNode(t, dir, "22.19.0")
-	path := fakeQuotaEnv(t, dir)
-	got := runFakeQuotaEnv(t, path)
-
-	if want := filepath.Join(home, ".local", "bin"); !strings.Contains(got.Path, want) {
-		t.Errorf("quota-axi PATH %q does not contain %q", got.Path, want)
-	}
-	if !strings.Contains(got.Path, "/opt/homebrew/bin") {
-		t.Errorf("quota-axi PATH %q does not contain /opt/homebrew/bin", got.Path)
-	}
-	if !strings.HasPrefix(got.Path, dir+string(os.PathListSeparator)) {
-		t.Errorf("the quota-axi folder is not first on PATH: %q", got.Path)
-	}
-	if got.Home != home {
-		t.Errorf("HOME: %q, want %q", got.Home, home)
-	}
-	current, err := user.Current()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.User != current.Username {
-		t.Errorf("USER: %q, want %q", got.User, current.Username)
-	}
-}
-
-func TestExecEnvKeepsAnExistingHome(t *testing.T) {
-	dir := t.TempDir()
-	existing := filepath.Join(dir, "owner-home")
-	t.Setenv("HOME", existing)
-	t.Setenv("USER", "")
-	t.Setenv("PATH", t.TempDir())
-	fakeLoginPath(t, "/usr/bin:/bin")
-	fakeNode(t, dir, "22.19.0")
-	got := runFakeQuotaEnv(t, fakeQuotaEnv(t, dir))
-	if got.Home != existing {
-		t.Errorf("HOME: %q, want the existing %q", got.Home, existing)
-	}
-}
-
-// fakeBLUpdateWarning writes a bl that prints its usage JSON and then, as bl
-// 2.8.5 does, an update warning JSON, unless NO_UPDATE_NOTIFIER is set.
-func fakeBLUpdateWarning(t *testing.T, dir string) {
-	t.Helper()
-	body := "#!/bin/sh\n" +
-		"printf '{\"hasQuotaData\":true}\\n'\n" +
-		"if [ -z \"$NO_UPDATE_NOTIFIER\" ]; then printf '{\"warning\":{\"code\":\"UPDATE_AVAILABLE\"}}\\n'; fi\n"
-	if err := os.WriteFile(filepath.Join(dir, "bl"), []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// fakeQuotaRunsBL writes a quota-axi that runs bl and prints its output as is.
-func fakeQuotaRunsBL(t *testing.T, dir string) string {
-	t.Helper()
-	path := filepath.Join(dir, "quota-axi")
-	body := "#!/bin/sh\nbl usage token-plan --output json\n"
-	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func TestExecEnvStopsBLUpdateWarningFromSecondJSONDocument(t *testing.T) {
-	t.Setenv("NO_UPDATE_NOTIFIER", "")
-	os.Unsetenv("NO_UPDATE_NOTIFIER")
-	t.Setenv("PATH", t.TempDir())
-	fakeLoginPath(t, "/usr/bin:/bin")
-	saved := systemNodeDirs
-	systemNodeDirs = nil
-	t.Cleanup(func() { systemNodeDirs = saved })
-
-	dir := t.TempDir()
-	fakeNode(t, dir, "22.19.0")
-	fakeBLUpdateWarning(t, dir)
-	path := fakeQuotaRunsBL(t, dir)
-
-	cmd := exec.Command(path)
-	cmd.Env = ExecEnv(path)
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc map[string]any
-	if err := json.Unmarshal(out, &doc); err != nil {
-		t.Fatalf("quota-axi output is not one JSON document: %v\n%s", err, out)
-	}
-}
-
-func TestExecEnvKeepsOwnersUpdateNotifierSetting(t *testing.T) {
-	t.Setenv("NO_UPDATE_NOTIFIER", "0")
-	t.Setenv("PATH", t.TempDir())
-	fakeLoginPath(t, "/usr/bin:/bin")
-	saved := systemNodeDirs
-	systemNodeDirs = nil
-	t.Cleanup(func() { systemNodeDirs = saved })
-
-	dir := t.TempDir()
-	fakeNode(t, dir, "22.19.0")
-	path := fakeQuotaEnv(t, dir)
-	var got []string
-	for _, kv := range ExecEnv(path) {
-		if strings.HasPrefix(kv, "NO_UPDATE_NOTIFIER=") {
-			got = append(got, kv)
-		}
-	}
-	if len(got) != 1 || got[0] != "NO_UPDATE_NOTIFIER=0" {
-		t.Fatalf("NO_UPDATE_NOTIFIER entries %q, want the owner's 0 only", got)
-	}
-}
-
-func TestVersionReportsMissingNode(t *testing.T) {
-	saved := systemNodeDirs
-	systemNodeDirs = nil
-	t.Cleanup(func() { systemNodeDirs = saved })
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("PATH", t.TempDir())
-	path := filepath.Join(t.TempDir(), "quota-axi")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\necho quota-axi 1.0.0\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	_, err := InstalledVersion(path)
-	if !errors.Is(err, ErrNeedNode) {
-		t.Fatalf("got %v", err)
-	}
-}
-
-func fakeLoginPath(t *testing.T, path string) {
-	t.Helper()
-	shell := filepath.Join(t.TempDir(), "shell")
-	body := "#!/bin/sh\nprintf '%s\\0' '" + path + "' '' '' '' '' '' '' '' ''\n"
-	if err := os.WriteFile(shell, []byte(body), 0755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("SHELL", shell)
-}
-
 func TestDiscoverFindsAllCopies(t *testing.T) {
-	oldDirs := systemNodeDirs
-	systemNodeDirs = nil
-	t.Cleanup(func() { systemNodeDirs = oldDirs })
 	home, _ := setupPath(t, "22.19.0")
 	first := filepath.Join(t.TempDir(), "first")
 	second := filepath.Join(t.TempDir(), "second")
@@ -592,313 +113,245 @@ func TestDiscoverFindsAllCopies(t *testing.T) {
 	}
 }
 
-func TestDiscoverLoginAndInstallLocations(t *testing.T) {
-	home, _ := setupPath(t, "22.19.0")
-	oldDirs := systemNodeDirs
-	systemNodeDirs = []string{filepath.Join(home, "brew", "bin")}
-	t.Cleanup(func() { systemNodeDirs = oldDirs })
-	login := filepath.Join(home, "login")
-	npmBin := filepath.Join(home, "npm-prefix", "bin")
-	dirs := []string{login, systemNodeDirs[0], npmBin, filepath.Join(home, ".nvm", "versions", "node", "v22.19.0", "bin"), filepath.Join(home, ".local", "bin"), filepath.Dir(Binary())}
-	for _, dir := range dirs {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "quota-axi"), []byte("#!/bin/sh\necho 0.1.66\n"), 0755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	shell := filepath.Join(home, "shell")
-	if err := os.WriteFile(shell, []byte("#!/bin/sh\nprintf '%s\\0' '"+login+"' '' '' '' '' '' '' '' ''\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("SHELL", shell)
-	t.Setenv("FAKE_NPM_PREFIX", filepath.Dir(npmBin))
-	found := map[string]Copy{}
-	for _, c := range Discover("") {
-		found[c.Path] = c
-	}
-	for _, dir := range dirs {
-		path := filepath.Join(dir, "quota-axi")
-		c, ok := found[path]
-		if !ok || !c.Runs || c.Version != "0.1.66" || c.Private != (path == Binary()) {
-			t.Errorf("%s: %+v, found %v", path, c, ok)
-		}
-	}
-}
-
 func TestDiscoverReportsMissingNode(t *testing.T) {
 	home := t.TempDir()
+	restoreRoot := SetDiscoveryRootForTesting(os.TempDir())
+	t.Cleanup(restoreRoot)
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("PATH", t.TempDir())
-	fakeLoginPath(t, os.Getenv("PATH"))
+	fakeLoginPath(t, t.TempDir())
 	oldDirs := systemNodeDirs
 	systemNodeDirs = nil
 	t.Cleanup(func() { systemNodeDirs = oldDirs })
-	dir := filepath.Join(home, ".local", "bin")
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	dir := t.TempDir()
+	path := filepath.Join(dir, quotaCommand)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho 0.1.69\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "quota-axi")
-	if err := os.WriteFile(path, []byte("#!/usr/bin/env node\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	copies := Discover("")
-	if len(copies) != 1 || copies[0].Path != path || copies[0].Runs {
-		t.Fatalf("got %+v", copies)
+	copies := Discover(path)
+	if len(copies) != 1 || copies[0].Runs || copies[0].Version != "" {
+		t.Fatalf("copy without Node: %+v", copies)
 	}
 }
 
-func TestDiscoverUsesLoginPathForNPMAndNode(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", "")
-	t.Setenv("PATH", t.TempDir())
-	oldDirs := systemNodeDirs
-	systemNodeDirs = nil
-	t.Cleanup(func() { systemNodeDirs = oldDirs })
-	login := filepath.Join(home, "login")
-	global := filepath.Join(home, "global", "bin")
-	for _, dir := range []string{login, global} {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fakeNode(t, login, "22.19.0")
-	if err := os.WriteFile(filepath.Join(login, "npm"), []byte("#!/bin/sh\necho '"+filepath.Dir(global)+"'\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(global, "quota-axi")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\necho 0.1.66\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	shell := filepath.Join(home, "shell")
-	if err := os.WriteFile(shell, []byte("#!/bin/sh\nprintf '%s\\0' '"+login+"' '' '' '' '' '' '' '' ''\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("SHELL", shell)
-	copies := Discover("")
-	if len(copies) != 1 || copies[0].Path != path || !copies[0].Runs {
-		t.Fatalf("got %+v", copies)
-	}
-}
-
-func TestDiscoverFindsWhichMatches(t *testing.T) {
-	home, _ := setupPath(t, "22.19.0")
-	oldDirs := systemNodeDirs
-	systemNodeDirs = nil
-	t.Cleanup(func() { systemNodeDirs = oldDirs })
-	login := filepath.Join(home, "login")
-	extra := filepath.Join(home, "extra")
-	for _, dir := range []string{login, extra} {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	path := filepath.Join(extra, "quota-axi")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\necho 0.1.66\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(login, "which"), []byte("#!/bin/sh\nprintf '%s\\n' '"+path+"'\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	shell := filepath.Join(home, "shell")
-	if err := os.WriteFile(shell, []byte("#!/bin/sh\nprintf '%s\\0' '"+login+"' '' '' '' '' '' '' '' ''\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("SHELL", shell)
-	copies := Discover("")
-	if len(copies) != 1 || copies[0].Path != path || !copies[0].Runs {
-		t.Fatalf("got %+v", copies)
-	}
-}
-
-func TestDiscoverRechecksWorkingCopy(t *testing.T) {
-	home, _ := setupPath(t, "22.19.0")
-	fakeLoginPath(t, os.Getenv("PATH"))
-	oldDirs := systemNodeDirs
-	systemNodeDirs = nil
-	t.Cleanup(func() { systemNodeDirs = oldDirs })
-	path := filepath.Join(home, ".local", "bin", "quota-axi")
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		t.Fatal(err)
-	}
-	marker := filepath.Join(home, "working")
-	if err := os.WriteFile(marker, []byte("yes"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n[ -f '"+marker+"' ] || exit 1\necho 0.1.66\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if got := Discover(""); len(got) != 1 || !got[0].Runs {
-		t.Fatalf("first: %+v", got)
-	}
-	if err := os.Remove(marker); err != nil {
-		t.Fatal(err)
-	}
-	if got := Discover(""); len(got) != 1 || got[0].Runs {
-		t.Fatalf("second: %+v", got)
-	}
-}
-
-func TestDecision(t *testing.T) {
-	tests := []struct {
-		name      string
-		copies    []Copy
-		want, why string
+func TestDecidePrefersOwnerCopyThenPrivate(t *testing.T) {
+	cases := []struct {
+		name   string
+		copies []Copy
+		want   string
 	}{
-		{"owner before private", []Copy{{Path: "private", Version: Version, Runs: true, Private: true}, {Path: "owner", Version: "0.1.66", Runs: true}}, "owner", "supported owner copy"},
-		{"old owner", []Copy{{Path: "old", Version: "0.1.65", Runs: true}, {Path: "private", Version: Version, Runs: true, Private: true}}, "private", "no usable owner copy"},
-		{"invalid and broken", []Copy{{Path: "bad", Version: "invalid", Runs: true}, {Path: "broken", Version: Version}, {Path: "good", Version: "0.1.66", Runs: true}}, "good", "supported owner copy"},
-		{"broken private", []Copy{{Path: "owner", Version: "0.1.66", Runs: true}, {Path: "private", Version: Version, Private: true}}, "owner", "supported owner copy"},
-		{"none", nil, "", ""},
-		{"prerelease unsupported", []Copy{{Path: "pre", Version: "0.1.66-rc.1", Runs: true}}, "", ""},
+		{"owner first", []Copy{{Path: "/a", Runs: true}, {Path: "/p", Runs: true, Private: true}}, "/a"},
+		{"first owner wins", []Copy{{Path: "/a", Runs: true}, {Path: "/b", Runs: true}}, "/a"},
+		{"broken owner skipped", []Copy{{Path: "/a", Runs: false}, {Path: "/p", Runs: true, Private: true}}, "/p"},
+		{"none", []Copy{{Path: "/a", Runs: false}}, ""},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Decide(tt.copies)
-			if got.Path != tt.want || got.Why != tt.why {
-				t.Fatalf("got %+v", got)
-			}
-		})
+	for _, c := range cases {
+		if got := Decide(c.copies).Path; got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 
-// An old choice record that named the private copy no longer decides: a
-// supported owner copy wins by the one rule.
-func TestOwnerCopyWinsOverAnOldRecordedPrivateChoice(t *testing.T) {
-	home, _ := setupPath(t, "22.19.0")
-	owner := filepath.Join(home, ".local", "bin", quotaCommand)
-	if err := os.MkdirAll(filepath.Dir(owner), 0755); err != nil {
+func TestFindUsesAnOlderOwnerCopyWithoutAVersionGate(t *testing.T) {
+	setupPath(t, "22.19.0")
+	user := filepath.Join(t.TempDir(), quotaCommand)
+	private := Binary()
+	if err := os.MkdirAll(filepath.Dir(private), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ownerScript := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 0.1.66; exit 0; fi\nexit 0\n"
-	if err := os.WriteFile(owner, []byte(ownerScript), 0755); err != nil {
+	calls := filepath.Join(t.TempDir(), "version-calls")
+	fakeQuotaVersion(t, user, "0.1.65", calls)
+	if err := os.WriteFile(private, []byte("#!/bin/sh\necho 0.1.69\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(Binary()), 0755); err != nil {
-		t.Fatal(err)
-	}
-	privateScript := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo " + Version + "; exit 0; fi\nexit 0\n"
-	if err := os.WriteFile(Binary(), []byte(privateScript), 0755); err != nil {
-		t.Fatal(err)
-	}
-	config := filepath.Join(home, "config")
-	if err := os.MkdirAll(config, 0700); err != nil {
-		t.Fatal(err)
-	}
-	record := `{"path":"` + Binary() + `","version":"` + Version + `","why":"previous choice still runs","private":true}`
-	if err := os.WriteFile(filepath.Join(config, "quota-axi-choice.json"), []byte(record), 0600); err != nil {
-		t.Fatal(err)
-	}
-	got, ok := Find("")
-	if !ok || got.Path != owner || got.Private {
-		t.Fatalf("old record still decides: %+v %v", got, ok)
+	if got, ok := Path(user); !ok || got != user {
+		t.Fatalf("copy selected: %q %v", got, ok)
 	}
 }
 
-func TestEnsureUsesSupportedOwnerBelowPin(t *testing.T) {
-	home, log := setupPath(t, "22.19.0")
-	fakeLoginPath(t, os.Getenv("PATH"))
-	oldDirs := systemNodeDirs
-	systemNodeNodeDirs := []string{}
-	systemNodeDirs = systemNodeNodeDirs
-	t.Cleanup(func() { systemNodeDirs = oldDirs })
-	user := filepath.Join(home, ".local", "bin", quotaCommand)
-	if err := os.MkdirAll(filepath.Dir(user), 0755); err != nil {
+func TestRemoveDeletesThePrivateFolder(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	if err := os.MkdirAll(filepath.Dir(Binary()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	fakeQuotaVersion(t, user, "0.1.66", filepath.Join(home, "calls"))
-	if err := Ensure(context.Background(), nil); err != nil {
+	if err := os.WriteFile(Binary(), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(log); !os.IsNotExist(err) {
-		t.Fatalf("npm ran: %v", err)
+	removed, err := Remove()
+	if err != nil || !removed {
+		t.Fatalf("remove: %v %v", removed, err)
+	}
+	if _, err := os.Stat(Prefix()); !os.IsNotExist(err) {
+		t.Fatalf("private folder remained: %v", err)
+	}
+	if removed, err := Remove(); err != nil || removed {
+		t.Fatalf("second remove: %v %v", removed, err)
 	}
 }
 
-func TestEnsureReplacesBrokenPrivateCopy(t *testing.T) {
-	_, log := setupPath(t, "22.19.0")
-	if err := os.MkdirAll(filepath.Dir(Binary()), 0755); err != nil {
+func TestRemoveChoiceDeletesAnOlderRecord(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "quota-axi-choice.json")
+	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(Binary(), []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
+	if err := RemoveChoice(dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := Ensure(context.Background(), nil); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("record remains: %v", err)
 	}
-	if _, err := os.Stat(log); err != nil {
-		t.Fatalf("npm not run: %v", err)
-	}
-	if version, err := installedVersion(Binary(), false); err != nil || version != Version {
-		t.Fatalf("installed %q %v", version, err)
+	if err := RemoveChoice(dir); err != nil {
+		t.Fatalf("second remove: %v", err)
 	}
 }
 
-func TestEnsureChoiceKeepsOwnerOffPath(t *testing.T) {
-	home, log := setupPath(t, "22.19.0")
-	owner := filepath.Join(home, ".local", "bin", quotaCommand)
-	if err := os.MkdirAll(filepath.Dir(owner), 0755); err != nil {
+// fakeQuotaEnv writes a quota-axi that prints the PATH, HOME and USER it
+// received as JSON.
+func fakeQuotaEnv(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, "quota-axi")
+	body := "#!/bin/sh\nprintf '{\"path\":\"%s\",\"home\":\"%s\",\"user\":\"%s\"}\\n' \"$PATH\" \"$HOME\" \"$USER\"\n"
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 0.1.66; exit 0; fi\nexit 0\n"
-	if err := os.WriteFile(owner, []byte(script), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := EnsureChoice(context.Background(), "", nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(log); !os.IsNotExist(err) {
-		t.Fatalf("npm ran: %v", err)
-	}
+	return path
 }
 
-func TestEnsureFindsNodeAndNPMOnLoginPath(t *testing.T) {
+type quotaEnv struct {
+	Path string `json:"path"`
+	Home string `json:"home"`
+	User string `json:"user"`
+}
+
+func runFakeQuotaEnv(t *testing.T, path string) quotaEnv {
+	t.Helper()
+	cmd := exec.Command(path)
+	env, err := NodeExecEnv(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Env = env
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e quotaEnv
+	if err := json.Unmarshal(out, &e); err != nil {
+		t.Fatalf("fake quota-axi output %q: %v", out, err)
+	}
+	return e
+}
+
+func TestNodeExecEnvUsesHarnessSearchPathAndFillsUserIdentity(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", "")
-	t.Setenv("PATH", t.TempDir())
-	oldDirs := systemNodeDirs
+	oldHome := homeDir
+	homeDir = func() (string, error) { return home, nil }
+	t.Cleanup(func() { homeDir = oldHome })
+	saved := systemNodeDirs
 	systemNodeDirs = nil
-	t.Cleanup(func() { systemNodeDirs = oldDirs })
-	login := t.TempDir()
-	fakeNode(t, login, "22.19.0")
-	log := filepath.Join(home, "npm.log")
-	fakeNPM(t, login, log)
-	fakeLoginPath(t, login)
-	if err := Ensure(context.Background(), nil); err != nil {
+	t.Cleanup(func() { systemNodeDirs = saved })
+
+	t.Setenv("HOME", "")
+	t.Setenv("USER", "")
+	t.Setenv("PATH", t.TempDir())
+	fakeLoginPath(t, "/usr/bin:/bin")
+
+	dir := t.TempDir()
+	fakeNode(t, dir, "22.19.0")
+	got := runFakeQuotaEnv(t, fakeQuotaEnv(t, dir))
+
+	if want := filepath.Join(home, ".local", "bin"); !strings.Contains(got.Path, want) {
+		t.Errorf("quota-axi PATH %q does not contain %q", got.Path, want)
+	}
+	if !strings.Contains(got.Path, "/opt/homebrew/bin") {
+		t.Errorf("quota-axi PATH %q does not contain /opt/homebrew/bin", got.Path)
+	}
+	if !strings.HasPrefix(got.Path, dir+string(os.PathListSeparator)) {
+		t.Errorf("the quota-axi folder is not first on PATH: %q", got.Path)
+	}
+	if got.Home != home {
+		t.Errorf("HOME: %q, want %q", got.Home, home)
+	}
+	current, err := user.Current()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(log); err != nil {
-		t.Fatalf("npm did not run: %v", err)
+	if got.User != current.Username {
+		t.Errorf("USER: %q, want %q", got.User, current.Username)
 	}
 }
 
-func TestDiscoverIncludesProcessAndLoginPaths(t *testing.T) {
-	_, _ = setupPath(t, "22.19.0")
-	bin := os.Getenv("PATH")
-	login := t.TempDir()
-	process := t.TempDir()
-	for _, dir := range []string{login, process} {
-		if err := os.WriteFile(filepath.Join(dir, "quota-axi"), []byte("#!/bin/sh\necho 0.1.66\n"), 0755); err != nil {
-			t.Fatal(err)
+func TestNodeExecEnvKeepsAnExistingHome(t *testing.T) {
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "owner-home")
+	t.Setenv("HOME", existing)
+	t.Setenv("USER", "")
+	t.Setenv("PATH", t.TempDir())
+	fakeLoginPath(t, "/usr/bin:/bin")
+	fakeNode(t, dir, "22.19.0")
+	got := runFakeQuotaEnv(t, fakeQuotaEnv(t, dir))
+	if got.Home != existing {
+		t.Errorf("HOME: %q, want the existing %q", got.Home, existing)
+	}
+}
+
+func TestNodeExecEnvStopsUpdateNoticeFromSecondJSONDocument(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	fakeLoginPath(t, "/usr/bin:/bin")
+	fakeNode(t, dir, "22.19.0")
+	path := filepath.Join(dir, quotaCommand)
+	body := "#!/bin/sh\nprintf '%s\\n' \"$NO_UPDATE_NOTIFIER\"\n"
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env, err := NodeExecEnv(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(path)
+	cmd.Env = env
+	out, err := cmd.Output()
+	if err != nil || strings.TrimSpace(string(out)) != "1" {
+		t.Fatalf("NO_UPDATE_NOTIFIER %q %v", out, err)
+	}
+}
+
+func TestNodeExecEnvKeepsOwnersUpdateNotifierSetting(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("NO_UPDATE_NOTIFIER", "0")
+	fakeLoginPath(t, "/usr/bin:/bin")
+	fakeNode(t, dir, "22.19.0")
+	env, err := NodeExecEnv(filepath.Join(dir, quotaCommand))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, kv := range env {
+		if kv == "NO_UPDATE_NOTIFIER=0" {
+			found = true
 		}
 	}
-	t.Setenv("PATH", process+string(os.PathListSeparator)+bin)
-	fakeLoginPath(t, login)
-	copies := Discover("")
-	found := map[string]bool{}
-	for _, c := range copies {
-		if c.Runs {
-			found[c.Path] = true
-		}
+	if !found {
+		t.Fatalf("owner setting lost: %v", env)
 	}
-	for _, dir := range []string{login, process} {
-		if !found[filepath.Join(dir, "quota-axi")] {
-			t.Errorf("missing %s: %+v", dir, copies)
-		}
+}
+
+func TestServiceEnvironmentKeepsOnlyPathSettings(t *testing.T) {
+	temp := t.TempDir()
+	env := ServiceEnvironment("/home/owner", []string{
+		"PATH=/usr/bin",
+		"XDG_DATA_HOME=" + temp,
+		"OPENCODE_DB=" + temp + "/db",
+		"HOME=/elsewhere",
+		"OPENAI_API_KEY=secret",
+	})
+	want := []string{"HOME=/home/owner", "OPENCODE_DB=" + temp + "/db", "XDG_DATA_HOME=" + temp}
+	if strings.Join(env, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("env:\n%q\nwant:\n%q", env, want)
 	}
 }
 
@@ -926,35 +379,5 @@ func TestDiscoveryRootAcceptsGoTmpDir(t *testing.T) {
 	}
 	if got := Discover(out); len(got) != 0 {
 		t.Fatalf("copy outside the temp roots was found: %+v", got)
-	}
-}
-
-// The failed-install marker lives under the data folder. A marker in the
-// default home path must not be read once XDG_DATA_HOME points elsewhere.
-func TestFailureMarkerFollowsDataFolderNotDefaultHome(t *testing.T) {
-	home, data := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", "")
-	realLooking := RecordPath()
-	if want := filepath.Join(home, ".local", "share", "agent-net", "quota-axi", "install.json"); realLooking != want {
-		t.Fatalf("default marker path %q, want %q", realLooking, want)
-	}
-	if err := os.MkdirAll(filepath.Dir(realLooking), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	today := time.Now().Format("2006-01-02")
-	if err := os.WriteFile(realLooking, []byte("{\"failed_day\":\""+today+"\"}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if !failedToday(time.Now()) {
-		t.Fatal("setup check: the marker in the default path was not read")
-	}
-	t.Setenv("XDG_DATA_HOME", data)
-	if failedToday(time.Now()) {
-		t.Fatal("a marker in the default home path was read although XDG_DATA_HOME points elsewhere")
-	}
-	recordFailure(time.Now())
-	if _, err := os.Stat(filepath.Join(data, "agent-net", "quota-axi", "install.json")); err != nil {
-		t.Fatalf("marker not written under XDG_DATA_HOME: %v", err)
 	}
 }

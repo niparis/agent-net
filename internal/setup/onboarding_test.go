@@ -16,9 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/niparis/agent-net/internal/daemon"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/quotaaxi"
 	"github.com/niparis/agent-net/internal/testsock"
 	"github.com/niparis/agent-net/internal/tui/tabs"
 )
@@ -295,17 +293,8 @@ func TestSetupOnboardingGolden(t *testing.T) {
 				if name == "failed-run" {
 					fixtureName = "first-machine"
 				}
-				fixture, joining, harnesses, quotaProviders := onboardingFixture(fixtureName)
+				fixture, joining, harnesses, _ := onboardingFixture(fixtureName)
 				fakeSetupDaemon(t, fixture)
-				if len(quotaProviders) > 0 {
-					providers := make([]quotaaxi.AuthProvider, 0, len(quotaProviders))
-					for _, provider := range quotaProviders {
-						providers = append(providers, quotaaxi.AuthProvider{Provider: provider, Status: "found"})
-					}
-					if err := quotaaxi.SaveAuth(daemon.ConfigDir(), quotaaxi.AuthResult{Providers: providers}); err != nil {
-						t.Fatal(err)
-					}
-				}
 				oldTTY := openTTY
 				openTTY = func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("n\n")), nil }
 				t.Cleanup(func() { openTTY = oldTTY })
@@ -371,17 +360,8 @@ func setupLabels(out string) map[string]string {
 
 func TestSetupLabelsMatchTUITabs(t *testing.T) {
 	tempSetupDirs(t)
-	fixture, joining, harnesses, quotaProviders := onboardingFixture("first-machine")
+	fixture, joining, harnesses, _ := onboardingFixture("first-machine")
 	fakeSetupDaemon(t, fixture)
-	if len(quotaProviders) > 0 {
-		providers := make([]quotaaxi.AuthProvider, 0, len(quotaProviders))
-		for _, provider := range quotaProviders {
-			providers = append(providers, quotaaxi.AuthProvider{Provider: provider, Status: "found"})
-		}
-		if err := quotaaxi.SaveAuth(daemon.ConfigDir(), quotaaxi.AuthResult{Providers: providers}); err != nil {
-			t.Fatal(err)
-		}
-	}
 	oldTTY := openTTY
 	openTTY = func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("n\n")), nil }
 	t.Cleanup(func() { openTTY = oldTTY })
@@ -395,7 +375,6 @@ func TestSetupLabelsMatchTUITabs(t *testing.T) {
 		"See":   "Sessions",
 		"Talk":  "Messages",
 		"Graph": "Graph",
-		"Work":  "Quotas",
 	}
 	keys := map[string]string{}
 	for name, tab := range tabFor {

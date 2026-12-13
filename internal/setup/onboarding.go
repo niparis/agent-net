@@ -13,9 +13,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/client"
-	"github.com/niparis/agent-net/internal/daemon"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/quotaaxi"
 	"github.com/niparis/agent-net/internal/tui/tabs"
 )
 
@@ -208,13 +206,6 @@ func (r *runner) setupPoints(summary setupSummary, host string) []setupPoint {
 		if summary.projectsKnown {
 			points = append(points, r.mapPoint(summary))
 		}
-		if point, ok := r.workPoint(summary); ok {
-			points = append(points, point)
-		}
-	} else if r.joining && r.statusClient != nil {
-		if point, ok := r.workPoint(summary); ok {
-			points = append(points, point)
-		}
 	}
 	return points
 }
@@ -356,115 +347,6 @@ func (r *runner) mapPoint(summary setupSummary) setupPoint {
 
 func hasCharter(c protocol.Charter) bool {
 	return strings.TrimSpace(c.Purpose+c.Maturity+c.Accepts+c.Refuses+c.FeatureRequests+c.Escalate+c.MaturityNote+c.Rules) != ""
-}
-
-func (r *runner) workPoint(summary setupSummary) (setupPoint, bool) {
-	if r.joining {
-		if r.statusClient == nil {
-			return setupPoint{}, false
-		}
-		harnesses := r.harnessNames(summary)
-		text := r.statusInfo.Hostname
-		if text == "" {
-			text = "This machine"
-		}
-		if r.statusInfo.Launch {
-			text += " takes workers."
-		} else {
-			text += " does not take workers."
-		}
-		if len(harnesses) > 0 {
-			text += " Harnesses: " + strings.Join(harnesses, ", ") + "."
-		}
-		return setupPoint{label: setupLabel("Work", "Quotas"), first: text}, true
-	}
-	auth, err := quotaaxi.LoadAuth(daemon.ConfigDir())
-	if err != nil || !summary.protectedKnown {
-		return setupPoint{}, false
-	}
-	providers := make([]string, 0, len(auth.Providers))
-	for _, provider := range auth.Providers {
-		if provider.Status == "found" && provider.Provider != "" {
-			providers = appendUnique(providers, provider.Provider)
-		}
-	}
-	sort.Strings(providers)
-	if len(providers) == 0 {
-		if !summary.protectedKnown {
-			return setupPoint{}, false
-		}
-		return setupPoint{label: setupLabel("Work", "Quotas"), first: "Nothing to protect yet."}, true
-	}
-	text := "Workers can use: " + strings.Join(providers, ", ") + "."
-	if len(providers) > 1 {
-		text = "Workers use " + strings.Join(providers, ", ") + "."
-	}
-	var protected []string
-	var unprotected []string
-	for _, provider := range providers {
-		if !protectableProvider(provider) {
-			continue
-		}
-		if providerProtected(provider, summary.protected) {
-			protected = append(protected, provider)
-		} else {
-			unprotected = append(unprotected, provider)
-		}
-	}
-	if len(protected) == 1 {
-		text += " Your " + protected[0] + " plan is protected."
-	} else if len(protected) > 1 {
-		text += " Your " + strings.Join(protected, " and ") + " plans are protected."
-	} else if len(unprotected) == 1 && unprotected[0] == "codex" && !summary.protected.Configured {
-		text += " Nothing to protect yet."
-	} else if len(unprotected) > 0 && summary.protectedKnown {
-		if len(unprotected) == 1 {
-			text += " Your " + unprotected[0] + " plan is not protected."
-		} else {
-			text += " Your " + strings.Join(unprotected, " and ") + " plans are not protected."
-		}
-	} else if summary.protectedKnown {
-		text += " Nothing to protect yet."
-	}
-	return setupPoint{label: setupLabel("Work", "Quotas"), first: text}, true
-}
-
-func protectableProvider(provider string) bool {
-	return provider == "claude" || provider == "codex" || provider == "anthropic" || provider == "openai"
-}
-
-func providerProtected(provider string, protected protocol.ProtectedProviders) bool {
-	wanted := provider
-	switch provider {
-	case "claude":
-		wanted = "anthropic"
-	case "codex":
-		wanted = "openai"
-	}
-	for _, p := range protected.Providers {
-		if strings.EqualFold(p, wanted) || strings.EqualFold(p, provider) {
-			return true
-		}
-	}
-	return false
-}
-
-func (r *runner) harnessNames(summary setupSummary) []string {
-	var names []string
-	for _, h := range r.foundHarnesses {
-		names = appendUnique(names, h)
-	}
-	if len(names) == 0 {
-		for _, node := range summary.nodes {
-			if node.NodeID == r.statusInfo.NodeID {
-				for _, h := range node.Harnesses {
-					names = appendUnique(names, h.Name)
-				}
-			}
-		}
-	}
-	sortHarnessNames(names)
-	return names
 }
 
 func sortHarnessNames(names []string) {

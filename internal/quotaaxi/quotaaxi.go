@@ -1,25 +1,21 @@
-// Package quotaaxi finds and installs quota-axi, the CLI that reads the
-// owner's subscription quotas (decision 0025).
+// Package quotaaxi finds quota-axi, the CLI that reads the owner's
+// subscription quotas (decision 0025).
 //
-// One rule finds the copy: the configured path, else the first supported
-// owner copy in discovery order (PATH, then ~/.local/bin, then on macOS the
-// usual Node folders), else agent-net's pinned private copy. Older owner copies
-// are skipped. When no copy can run and Node 22.19 or newer and npm are
-// available, agent-net installs the pin in a private folder under its own data
-// directory. The npm registry checks package integrity; agent-net passes no
-// other install flags.
+// One rule finds the copy: the configured path, else the first owner copy in
+// discovery order (PATH, then ~/.local/bin, then on macOS the usual Node
+// folders), else agent-net's private copy from an earlier release. agent-net
+// never installs or upgrades quota-axi. An older copy still runs: the JSON
+// fields agent-net reads have not changed.
 package quotaaxi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -32,23 +28,17 @@ import (
 )
 
 const (
-	// Version is the quota-axi release agent-net installs. Updating it is part
-	// of an agent-net release.
+	// Version is the quota-axi release agent-net's private copy holds.
 	Version = "0.1.69"
-	// MinSupported is the oldest release whose report and options we support.
-	MinSupported = "0.1.66"
 	// MinNode is the oldest Node that quota-axi supports.
 	MinNode = "22.19"
-	// NeedNodeMessage is the one line shown when Node or npm is missing.
-	NeedNodeMessage = "quota-axi needs Node 22.19 or newer; install Node and agent-net installs quota-axi for you."
+	// NeedNodeMessage is the one line shown when Node is missing.
+	NeedNodeMessage = "quota-axi needs Node 22.19 or newer; install Node to read provider quotas."
 
 	quotaCommand = "quota-axi"
-	// installTimeout bounds one npm install.
-	installTimeout = 3 * time.Minute
 )
 
-// ErrNeedNode means Node 22.19 or newer, or npm, was not found. agent-net
-// never installs Node itself.
+// ErrNeedNode means Node 22.19 or newer was not found.
 var ErrNeedNode = errors.New(NeedNodeMessage)
 
 // platform and homeDir are replaced in tests.
@@ -57,23 +47,16 @@ var (
 	homeDir  = os.UserHomeDir
 )
 
-// ensureMu makes one install run at a time, so setup and the daemon cannot
-// start two npm processes for the same folder.
-var ensureMu sync.Mutex
-
 type cachedVersion struct {
-	mtime      int64
-	version    string
-	err        error
-	skipLogged bool
+	mtime   int64
+	version string
+	err     error
 }
 
 var versionCache = struct {
 	sync.Mutex
 	byPath map[string]cachedVersion
 }{byPath: make(map[string]cachedVersion)}
-
-var versionPattern = regexp.MustCompile(`(?:^|[^0-9A-Za-z])v?((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)(?:$|[^0-9A-Za-z.+-])`)
 
 func home() string {
 	if h, err := homeDir(); err == nil && h != "" {
@@ -95,10 +78,6 @@ func Prefix() string { return filepath.Join(DataDir(), "quota-axi") }
 
 // Binary is the private quota-axi the daemon runs.
 func Binary() string { return filepath.Join(Prefix(), "node_modules", ".bin", quotaCommand) }
-
-// RecordPath is where a failed install is remembered, so it is retried at
-// most once a day.
-func RecordPath() string { return filepath.Join(Prefix(), "install.json") }
 
 func usable(path string) bool {
 	st, err := os.Stat(path)
@@ -155,16 +134,16 @@ type Choice struct {
 	Private bool   `json:"private"`
 }
 
-// Decide selects the copy: a supported owner copy in discovery order, else the
-// private copy. It has no side effects and reads no record.
+// Decide selects the copy: the first owner copy in discovery order, else the
+// private copy. It has no side effects.
 func Decide(copies []Copy) Choice {
 	var private Copy
 	for _, c := range copies {
-		if !c.Runs || !Supported(c.Version) {
+		if !c.Runs {
 			continue
 		}
 		if !c.Private {
-			return Choice{c.Path, c.Version, "supported owner copy", false}
+			return Choice{c.Path, c.Version, "owner copy", false}
 		}
 		if private.Path == "" {
 			private = c
@@ -186,8 +165,8 @@ func RemoveChoice(dir string) error {
 	return err
 }
 
-// Discover lists owner and private copies in search order. It does not install
-// or change any copy. A failed version command leaves Runs false.
+// Discover lists owner and private copies in search order. It does not change
+// any copy. A failed version command leaves Runs false.
 func Discover(configured string) []Copy {
 	var paths []string
 	seen := map[string]bool{}
@@ -220,25 +199,7 @@ func Discover(configured string) []Copy {
 			add(filepath.Join(dir, quotaCommand))
 		}
 	}
-	// Some shells supply additional matches through their which implementation.
-	if which := findOnPath("which", path); which != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		cmd := exec.CommandContext(ctx, which, "-a", quotaCommand)
-		cmd.Env = append(os.Environ(), "PATH="+path)
-		if out, err := cmd.Output(); err == nil {
-			for _, p := range strings.Split(string(out), "\n") {
-				add(strings.TrimSpace(p))
-			}
-		}
-		cancel()
-	}
 	for _, dir := range append(append([]string{filepath.Join(home(), ".local", "bin")}, nvmBins()...), systemNodeDirs...) {
-		add(filepath.Join(dir, quotaCommand))
-	}
-	if dir := npmGlobalBinOnPath(path); dir != "" {
-		add(filepath.Join(dir, quotaCommand))
-	}
-	if dir := npmGlobalBin(); dir != "" {
 		add(filepath.Join(dir, quotaCommand))
 	}
 	add(Binary())
@@ -251,27 +212,11 @@ func Discover(configured string) []Copy {
 }
 
 // Find returns the copy agent-net runs by the one rule: the configured path,
-// else the first supported owner copy in discovery order, else the private
-// copy. It does not install or record anything.
+// else the first owner copy in discovery order, else the private copy. It does
+// not install or record anything.
 func Find(configured string, logf ...func(format string, args ...any)) (Choice, bool) {
-	copies := Discover(configured)
-	for _, c := range copies {
-		if c.Runs && !c.Private && !Supported(c.Version) {
-			logSkipped(c.Path, c.Version, logCallback(logf))
-		}
-	}
-	choice := Decide(copies)
+	choice := Decide(Discover(configured))
 	return choice, choice.Path != ""
-}
-
-// UserPath finds a quota-axi the owner installed. configured is node.json
-// quota_axi, when set. The private copy is never returned.
-func UserPath(configured string) (string, bool) {
-	choice, ok := Find(configured)
-	if !ok || choice.Private {
-		return "", false
-	}
-	return choice.Path, true
 }
 
 // Path is Find as the executable path alone.
@@ -280,15 +225,8 @@ func Path(configured string, logf ...func(format string, args ...any)) (string, 
 	return choice.Path, ok
 }
 
-func logCallback(logf []func(format string, args ...any)) func(format string, args ...any) {
-	if len(logf) == 0 {
-		return nil
-	}
-	return logf[0]
-}
-
-// InstalledVersion runs the fast version command and caches its parsed
-// semantic version until the executable's modification time changes.
+// InstalledVersion runs the fast version command and caches its answer until
+// the executable's modification time changes.
 func InstalledVersion(path string) (string, error) { return installedVersion(path, true) }
 
 func installedVersion(path string, cachedOK bool) (string, error) {
@@ -321,13 +259,8 @@ func installedVersion(path string, cachedOK bool) (string, error) {
 		if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 127 {
 			parseErr = ErrNeedNode
 		}
-	} else if match := versionPattern.FindStringSubmatch(strings.TrimSpace(string(out))); match == nil {
-		parseErr = fmt.Errorf("could not parse semantic version from --version output")
-	} else {
-		version = match[1]
-		if _, err := parseSemver(version); err != nil {
-			parseErr = err
-		}
+	} else if version = versionToken(string(out)); version == "" {
+		parseErr = errors.New("--version printed no version")
 	}
 
 	versionCache.Lock()
@@ -338,137 +271,16 @@ func installedVersion(path string, cachedOK bool) (string, error) {
 	return version, parseErr
 }
 
-type semanticVersion struct {
-	major, minor, patch uint64
-	prerelease          []string
-}
-
-func parseSemver(raw string) (semanticVersion, error) {
-	var v semanticVersion
-	main := raw
-	if i := strings.IndexByte(main, '+'); i >= 0 {
-		main = main[:i]
-	}
-	if i := strings.IndexByte(main, '-'); i >= 0 {
-		v.prerelease = strings.Split(main[i+1:], ".")
-		main = main[:i]
-	}
-	parts := strings.Split(main, ".")
-	if len(parts) != 3 {
-		return semanticVersion{}, fmt.Errorf("invalid semantic version %q", raw)
-	}
-	values := []*uint64{&v.major, &v.minor, &v.patch}
-	for i, part := range parts {
-		n, err := strconv.ParseUint(part, 10, 64)
-		if err != nil {
-			return semanticVersion{}, fmt.Errorf("invalid semantic version %q", raw)
-		}
-		*values[i] = n
-	}
-	for _, part := range v.prerelease {
-		if part == "" {
-			return semanticVersion{}, fmt.Errorf("invalid semantic version %q", raw)
-		}
-		if _, err := strconv.ParseUint(part, 10, 64); err == nil && len(part) > 1 && part[0] == '0' {
-			return semanticVersion{}, fmt.Errorf("invalid semantic version %q", raw)
+// versionToken is the version number in a --version line: "0.1.69" from
+// "0.1.69", "quota-axi 0.1.69" or "v0.1.69".
+func versionToken(raw string) string {
+	for _, field := range strings.Fields(raw) {
+		field = strings.TrimPrefix(field, "v")
+		if field != "" && field[0] >= '0' && field[0] <= '9' {
+			return field
 		}
 	}
-	return v, nil
-}
-
-// Supported reports whether a release meets the minimum parser and option support.
-func Supported(version string) bool {
-	if _, err := parseSemver(version); err != nil {
-		return false
-	}
-	return !olderThan(version, MinSupported)
-}
-
-func olderThan(version, minimum string) bool {
-	got, err := parseSemver(version)
-	if err != nil {
-		return false
-	}
-	pinned, err := parseSemver(minimum)
-	if err != nil {
-		return false
-	}
-	if got.major != pinned.major {
-		return got.major < pinned.major
-	}
-	if got.minor != pinned.minor {
-		return got.minor < pinned.minor
-	}
-	if got.patch != pinned.patch {
-		return got.patch < pinned.patch
-	}
-	if len(got.prerelease) == 0 {
-		return false
-	}
-	if len(pinned.prerelease) == 0 {
-		return true
-	}
-	return comparePrerelease(got.prerelease, pinned.prerelease) < 0
-}
-
-func comparePrerelease(a, b []string) int {
-	for i := 0; i < len(a) && i < len(b); i++ {
-		an, ae := strconv.ParseUint(a[i], 10, 64)
-		bn, be := strconv.ParseUint(b[i], 10, 64)
-		switch {
-		case ae == nil && be == nil:
-			if an < bn {
-				return -1
-			}
-			if an > bn {
-				return 1
-			}
-		case ae == nil:
-			return -1
-		case be == nil:
-			return 1
-		case a[i] < b[i]:
-			return -1
-		case a[i] > b[i]:
-			return 1
-		}
-	}
-	if len(a) < len(b) {
-		return -1
-	}
-	if len(a) > len(b) {
-		return 1
-	}
-	return 0
-}
-
-func logSkipped(path, version string, logf func(format string, args ...any)) {
-	if logf == nil {
-		return
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return
-	}
-	mtime := info.ModTime().UnixNano()
-	versionCache.Lock()
-	cached, ok := versionCache.byPath[path]
-	if !ok || cached.mtime != mtime || cached.skipLogged {
-		versionCache.Unlock()
-		return
-	}
-	cached.skipLogged = true
-	versionCache.byPath[path] = cached
-	versionCache.Unlock()
-	logf("quota-axi: skipped %s (version %s is older than supported %s)", path, version, MinSupported)
-}
-
-// ExecEnv returns the environment for running the quota-axi at path. When a
-// node binary sits next to it, that folder goes first on PATH, so a copy in an
-// nvm or npm folder uses the Node it belongs to.
-func ExecEnv(path string) []string {
-	env, _ := NodeExecEnv(path)
-	return env
+	return ""
 }
 
 // systemNodeDirs are the usual Node folders outside PATH (Homebrew, the
@@ -483,7 +295,7 @@ func SetSystemNodeDirsForTesting(dirs []string) func() {
 	return func() { systemNodeDirs = old }
 }
 
-// NodeExecEnv finds a supported Node for quota-axi without requiring npm.
+// NodeExecEnv finds a supported Node for quota-axi.
 //
 // The child gets the same search path the daemon uses to find the agent
 // harnesses, so the programs quota-axi runs (for example agy in ~/.local/bin)
@@ -635,24 +447,6 @@ func ServiceEnvironment(home string, source ...[]string) []string {
 	return env
 }
 
-func prependPath(env []string, dir string) []string {
-	sep := string(os.PathListSeparator)
-	out := make([]string, 0, len(env)+1)
-	found := false
-	for _, kv := range env {
-		if strings.HasPrefix(kv, "PATH=") {
-			out = append(out, "PATH="+dir+sep+strings.TrimPrefix(kv, "PATH="))
-			found = true
-			continue
-		}
-		out = append(out, kv)
-	}
-	if !found {
-		out = append(out, "PATH="+dir+sep+os.Getenv("PATH"))
-	}
-	return out
-}
-
 // nvmBins lists ~/.nvm/versions/node/<version>/bin from newest to oldest.
 func nvmBins() []string {
 	matches, _ := filepath.Glob(filepath.Join(home(), ".nvm", "versions", "node", "*", "bin"))
@@ -680,99 +474,6 @@ func versionOf(dir string) int {
 	return n
 }
 
-// npmGlobalBin asks npm where its global packages are. It is used on macOS,
-// where a global npm prefix is not always on a daemon's PATH.
-func npmGlobalBin() string { return npmGlobalBinOnPath(os.Getenv("PATH")) }
-
-func findOnPath(name, path string) string {
-	for _, dir := range filepath.SplitList(path) {
-		if dir != "" {
-			if p := filepath.Join(dir, name); usable(p) {
-				return p
-			}
-		}
-	}
-	return ""
-}
-
-func npmGlobalBinOnPath(path string) string {
-	npm := findOnPath("npm", path)
-	if npm == "" {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, npm, "prefix", "-g")
-	cmd.Env = append(os.Environ(), "PATH="+path)
-	out, err := cmd.Output()
-	if err != nil {
-		return ""
-	}
-	prefix := strings.TrimSpace(string(out))
-	if prefix == "" {
-		return ""
-	}
-	return filepath.Join(prefix, "bin")
-}
-
-// nodeReady finds a Node 22.19 or newer and an npm next to it (or on PATH).
-func nodeReady() (nodeDir, npm string, err error) {
-	for _, dir := range nodeDirs() {
-		node := filepath.Join(dir, "node")
-		if !usable(node) || !nodeVersionOK(node) {
-			continue
-		}
-		candidate := filepath.Join(dir, "npm")
-		if !usable(candidate) {
-			if p, e := exec.LookPath("npm"); e == nil {
-				candidate = p
-			} else {
-				continue
-			}
-		}
-		return dir, candidate, nil
-	}
-	return "", "", ErrNeedNode
-}
-
-// nodeDirs lists the folders to look for node in, in the order tried.
-func nodeDirs() []string {
-	var dirs []string
-	seen := map[string]bool{}
-	add := func(dir string) {
-		if dir == "" || seen[dir] {
-			return
-		}
-		seen[dir] = true
-		dirs = append(dirs, dir)
-	}
-	if p, err := exec.LookPath("node"); err == nil {
-		add(filepath.Dir(p))
-	}
-	for _, dir := range filepath.SplitList(loginpath.Path()) {
-		add(dir)
-	}
-	add(filepath.Join(home(), ".local", "bin"))
-	if platform == "darwin" {
-		for _, dir := range nvmBins() {
-			add(dir)
-		}
-		for _, dir := range systemNodeDirs {
-			add(dir)
-		}
-		add(npmGlobalBin())
-	}
-	return dirs
-}
-
-// NodeProblem returns ErrNeedNode when Node 22.19 or newer or npm is missing.
-func NodeProblem() error {
-	if _, _, err := nodeReady(); err != nil {
-		return ErrNeedNode
-	}
-	return nil
-}
-
 func nodeVersionOK(node string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -789,91 +490,8 @@ func nodeVersionOK(node string) bool {
 	return err1 == nil && err2 == nil && (major > 22 || (major == 22 && minor >= 19))
 }
 
-// Ensure installs the pinned quota-axi in the private prefix when the owner
-// has no compatible copy and none is installed yet. It returns ErrNeedNode
-// when Node or npm is missing. A failed install is tried again the next day at
-// the earliest. logf gets one line per install attempt.
-func Ensure(ctx context.Context, logf func(format string, args ...any)) error {
-	ensureMu.Lock()
-	defer ensureMu.Unlock()
-
-	for _, c := range Discover("") {
-		if c.Runs && !c.Private && Supported(c.Version) {
-			return nil
-		}
-		if c.Runs && !c.Private && !Supported(c.Version) {
-			logSkipped(c.Path, c.Version, logf)
-		}
-	}
-	return ensurePrivateLocked(ctx, logf)
-}
-
-// EnsurePrivate installs the pinned copy even when a compatible owner copy
-// exists. It is used for an explicit request for a private copy.
-func EnsurePrivate(ctx context.Context, logf func(format string, args ...any)) error {
-	ensureMu.Lock()
-	defer ensureMu.Unlock()
-	return ensurePrivateLocked(ctx, logf)
-}
-
-func ensurePrivateLocked(ctx context.Context, logf func(format string, args ...any)) error {
-	if usable(Binary()) {
-		version, err := installedVersion(Binary(), false)
-		if err == nil && Supported(version) {
-			return nil
-		}
-		if errors.Is(err, ErrNeedNode) {
-			return ErrNeedNode
-		}
-	}
-	if failedToday(time.Now()) {
-		return nil
-	}
-	nodeDir, npm, err := nodeReady()
-	if err != nil {
-		return ErrNeedNode
-	}
-	ictx, cancel := context.WithTimeout(ctx, installTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ictx, npm,
-		"install", "--prefix", Prefix(), "--no-fund", "--no-audit", "quota-axi@"+Version)
-	cmd.Env = prependPath(os.Environ(), nodeDir)
-	out, runErr := cmd.CombinedOutput()
-	if runErr != nil {
-		os.RemoveAll(Prefix())
-		recordFailure(time.Now())
-		reason := npmFailure(out, runErr)
-		if logf != nil {
-			logf("quota-axi: install failed: %s", reason)
-		}
-		return fmt.Errorf("install quota-axi: %s (%w)", reason, runErr)
-	}
-	if !usable(Binary()) {
-		os.RemoveAll(Prefix())
-		recordFailure(time.Now())
-		if logf != nil {
-			logf("quota-axi: install failed: the package put no binary in %s", Binary())
-		}
-		return fmt.Errorf("install quota-axi: no binary in %s", Binary())
-	}
-	os.Remove(RecordPath())
-	if logf != nil {
-		logf("quota-axi: installed %s", Version)
-	}
-	return nil
-}
-
-// EnsureChoice installs the private copy only when the one rule finds no
-// usable candidate.
-func EnsureChoice(ctx context.Context, configured string, logf func(string, ...any)) error {
-	if _, ok := Find(configured); ok {
-		return nil
-	}
-	return Ensure(ctx, logf)
-}
-
-// Remove deletes the private copy and its record. removed is true when a
-// folder was there.
+// Remove deletes the private copy left by an earlier release. removed is true
+// when a folder was there.
 func Remove() (removed bool, err error) {
 	if !exists(Prefix()) {
 		return false, nil
@@ -882,61 +500,4 @@ func Remove() (removed bool, err error) {
 		return false, err
 	}
 	return true, nil
-}
-
-type installRecord struct {
-	FailedDay string `json:"failed_day"`
-}
-
-// failedToday tells whether an install failed earlier today, in local time.
-func failedToday(now time.Time) bool {
-	b, err := os.ReadFile(RecordPath())
-	if err != nil {
-		return false
-	}
-	var r installRecord
-	if json.Unmarshal(b, &r) != nil {
-		return false
-	}
-	return r.FailedDay == now.Format("2006-01-02")
-}
-
-func recordFailure(now time.Time) {
-	if err := os.MkdirAll(Prefix(), 0o700); err != nil {
-		return
-	}
-	b, _ := json.Marshal(installRecord{FailedDay: now.Format("2006-01-02")})
-	_ = os.WriteFile(RecordPath(), append(b, '\n'), 0o600)
-}
-
-// npmFailure returns the npm line that says why the install failed, such as
-// "npm error code E403" behind a proxy. Without one it returns the first line.
-func npmFailure(out []byte, err error) string {
-	first := ""
-	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "npm error") || strings.HasPrefix(line, "npm ERR!") {
-			return line
-		}
-		if first == "" {
-			first = line
-		}
-	}
-	if first != "" {
-		return first
-	}
-	return firstLine(out, err)
-}
-
-// firstLine returns the first non-empty output line, or the error.
-func firstLine(out []byte, err error) string {
-	for _, line := range strings.Split(string(out), "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			return line
-		}
-	}
-	if err != nil {
-		return err.Error()
-	}
-	return "unknown error"
 }
