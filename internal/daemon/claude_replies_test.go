@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -191,5 +192,51 @@ func TestHousekeepingPrunesClaudeDeliveries(t *testing.T) {
 	d.pruneHousekeeping(now)
 	if addrs, _ := st.ReplyAddresses(); len(addrs) != 0 {
 		t.Fatalf("housekeeping kept %v", addrs)
+	}
+}
+
+func TestReplyAddressesOnlyLiveRows(t *testing.T) {
+	st, err := openState(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.close()
+	now := time.Now()
+	for _, r := range []ClaudeDelivery{
+		{MessageID: "expired", Sender: "s_old", ConversationID: "c_old", ExpiresAt: now.Add(-time.Minute)},
+		{MessageID: "live", Sender: "s_new", ConversationID: "c_new", ExpiresAt: now.Add(time.Hour)},
+		{MessageID: "legacy", Sender: "s_legacy", ConversationID: "c_legacy", ReplySock: "/tmp/replies/s_legacy.sock", ExpiresAt: now.Add(time.Hour)},
+		{MessageID: "plain", Sender: "s_plain", ExpiresAt: now.Add(time.Hour)},
+	} {
+		if err := st.SaveFrame(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := st.ReplyAddresses()
+	want := []ReplyAddress{{"s_legacy", ""}, {"s_new", "c_new"}, {"s_plain", ""}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("addresses=%v err=%v want=%v", got, err, want)
+	}
+}
+
+func TestReplyAddressesGeneratedDatabase(t *testing.T) {
+	st, err := openState(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.close()
+	for i := 0; i < 300; i++ {
+		expiry := time.Now().Add(-time.Hour)
+		if i < 20 {
+			expiry = time.Now().Add(time.Hour)
+		}
+		if err := st.SaveDelivery(ClaudeDelivery{MessageID: fmt.Sprintf("m_%d", i), Sender: fmt.Sprintf("s_%d", i), ConversationID: "c", ExpiresAt: expiry}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	addrs, err := st.ReplyAddresses()
+	t.Logf("generated daemon.db: 300 rows, 280 expired, reply addresses=%d", len(addrs))
+	if err != nil || len(addrs) != 20 {
+		t.Fatalf("addresses=%d err=%v", len(addrs), err)
 	}
 }
