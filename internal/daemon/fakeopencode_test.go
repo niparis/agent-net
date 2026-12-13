@@ -42,6 +42,7 @@ import (
 //	FAKE_OC_PLUGIN_STEPS=<text>  the plugin wrote these steps to its progress file and never said hello
 //	FAKE_OC_LOG=<text>     OpenCode's own log, written under the data folder when the project loads
 //	FAKE_OC_EXIT=1         exit at once
+//	FAKE_OC_AUTH_FAIL=<export|import>  that credential command fails
 //	FAKE_OC_IGNORE_TERM=1  ignore SIGTERM
 //	FAKE_OC_WRONG_SESSION=1  say hello with another session ID than the API gave
 //	FAKE_OC_REQUIRE_LOCATION=1  reload the plugin context before reconnecting

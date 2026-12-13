@@ -368,6 +368,12 @@ func openCodeWorkerAPI(ctx context.Context, base, password string) opencodeAPI {
 	}
 }
 
+// openCodeAuthError is a failed credential copy. The model played no part, so a
+// start that fails with it gets no model lookup.
+type openCodeAuthError struct{ error }
+
+func (e openCodeAuthError) Unwrap() error { return e.error }
+
 // copyOpenCodeAuth uses OpenCode's supported credential export and import. In
 // 2.2 credentials are in SQLite, not just auth.json. The JSON stays in memory,
 // and the worker's database is private and retained across resumes.
@@ -380,13 +386,13 @@ func copyOpenCodeAuth(ctx context.Context, bin, data, state string) error {
 	var credentials bytes.Buffer
 	export.Stdout = &credentials
 	if err := runOpenCodeAuth(export, &credentials); err != nil {
-		return fmt.Errorf("cannot export OpenCode credentials: %w", err)
+		return openCodeAuthError{fmt.Errorf("cannot export OpenCode credentials: %w", err)}
 	}
 	imp := exec.CommandContext(ctx, bin, "auth", "import", "--standalone")
 	imp.Env = workerEnv(os.Environ(), map[string]string{"XDG_DATA_HOME": data, "XDG_STATE_HOME": state})
 	imp.Stdin = bytes.NewReader(credentials.Bytes())
 	if err := runOpenCodeAuth(imp, &credentials); err != nil {
-		return fmt.Errorf("cannot import OpenCode credentials: %w", err)
+		return openCodeAuthError{fmt.Errorf("cannot import OpenCode credentials: %w", err)}
 	}
 	// The directory is private, and the database itself must be private too.
 	if err := os.Chmod(filepath.Join(data, "opencode", "opencode.db"), 0o600); err != nil && !os.IsNotExist(err) {

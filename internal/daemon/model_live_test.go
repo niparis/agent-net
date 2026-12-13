@@ -30,9 +30,10 @@ func TestListModelsLiveCachesForFiveMinutes(t *testing.T) {
 	}
 }
 
-// TestStartUsesLiveListAndExplainsFailure covers both halves of the live rule: a
-// model the stored list lacks still launches, and a harness failure carries its
-// own error plus one live lookup of the model's base name.
+// TestStartUsesLiveListAndExplainsFailure covers the live rule: a model the
+// stored list lacks still launches, a harness failure carries its own error plus
+// one live lookup of the model's base name, and a failed credential copy, where
+// the model played no part, carries no lookup.
 func TestStartUsesLiveListAndExplainsFailure(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	w := startWorkerNodeWithDetect(t, g, shortSet,
@@ -55,6 +56,17 @@ func TestStartUsesLiveListAndExplainsFailure(t *testing.T) {
 		t.Fatalf("failure does not explain the live lookup: %v", err)
 	}
 	os.Unsetenv("FAKE_OC_EXIT")
+
+	for _, step := range []string{"export", "import"} {
+		t.Setenv("FAKE_OC_AUTH_FAIL", step)
+		_, err = w.start(protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m2", Task: "x"})
+		if err == nil || !strings.Contains(err.Error(), "cannot "+step+" OpenCode credentials: exit status 1: Error: database is locked") {
+			t.Fatalf("%s: the credential error did not reach the caller: %v", step, err)
+		}
+		if strings.Contains(err.Error(), "model lookup") {
+			t.Fatalf("%s: the credential error blames the model: %v", step, err)
+		}
+	}
 }
 
 // A failed live read keeps the harness's own words for the owner, and the
@@ -79,6 +91,11 @@ if [ "$1" = models ]; then
 		exit 1
 	fi
 	echo 'fake/m1'
+	exit 0
+fi
+# The credential copy works, so the start fails at the harness itself.
+if [ "$1" = auth ]; then
+	[ "$2" = export ] && echo '[]'
 	exit 0
 fi
 exit 3

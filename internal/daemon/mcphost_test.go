@@ -65,6 +65,10 @@ func TestMain(m *testing.M) {
 		return
 	}
 	if len(os.Args) > 2 && os.Args[1] == "auth" {
+		if os.Getenv("FAKE_OC_AUTH_FAIL") == os.Args[2] {
+			os.Stderr.WriteString("Error: database is locked\n")
+			os.Exit(1)
+		}
 		if os.Args[2] == "export" {
 			os.Stdout.WriteString("[]")
 		} else if os.Args[2] == "import" && os.Getenv("FAKE_OC_AUTH_RECORD") == "1" {

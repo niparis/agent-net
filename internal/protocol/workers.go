@@ -1000,30 +1000,40 @@ func WorkerEnforcedLine(level string) string {
 	return "Enforced for " + WorkerEnforcedBy(level) + ", and for Pi, OpenCode and agy (OS sandbox)."
 }
 
-// WorkerPermissionsLine describes the effective project level, and what
-// enforces it (docs/design/worker-os-sandbox.md). A Pi, OpenCode or agy worker
-// that has no OS sandbox is not sandboxed at all, so its line says only that
-// and why: no level, and no promise about where it writes. A harness that does
-// not enforce the level otherwise has the names of the harnesses that do.
-func WorkerPermissionsLine(level, harness, osSandbox string) string {
+// WorkerNotSandboxed says that a worker has no sandbox at all and why: in full
+// for the notices, and short enough for one row of the TUI detail at 80
+// columns. Both are "" when it has one.
+func WorkerNotSandboxed(harness, osSandbox string) (full, short string) {
+	const not = "NOT sandboxed: "
 	if missing := ClaudeSandboxMissing(osSandbox); missing != "" {
-		return "permissions: NOT sandboxed: Claude sandbox needs " + missing + ", install it on the worker's machine"
+		return not + "Claude sandbox needs " + missing + ", install it on the worker's machine", not + "needs " + missing
 	}
-	const off = "permissions: NOT sandboxed: the OS sandbox is turned off for this project in node.json"
-	wrapped := OSSandboxWrapper(osSandbox) != ""
+	const off = not + "the OS sandbox is turned off for this project in node.json"
+	const offShort = not + "OS sandbox off (node.json)"
 	switch {
-	case wrapped:
+	case OSSandboxWrapper(osSandbox) != "":
 	case osSandbox == OSSandboxNoneMacOS:
-		return "permissions: NOT sandboxed: this Mac daemon runs the OS sandbox only for projects in workers.os_sandbox in node.json"
+		return not + "this Mac daemon runs the OS sandbox only for projects in workers.os_sandbox in node.json", not + "not in workers.os_sandbox"
 	case harness == "pi" || harness == "opencode":
-		return off
+		return off, offShort
 	case harness == "agy":
-		return off + "; agy's own sandbox does not enforce it"
+		return off + "; agy's own sandbox does not enforce it", offShort
+	}
+	return "", ""
+}
+
+// WorkerPermissionsLine describes the effective project level, and what
+// enforces it (docs/design/worker-os-sandbox.md). A worker with no sandbox gets
+// no level and no promise about where it writes, only the reason. A harness
+// that does not enforce the level otherwise has the names of those that do.
+func WorkerPermissionsLine(level, harness, osSandbox string) string {
+	if off, _ := WorkerNotSandboxed(harness, osSandbox); off != "" {
+		return "permissions: " + off
 	}
 	level = WorkerPermissionsOrDefault(level)
 	text := "permissions: " + level + " (writes only in its worktree, network on)"
 	switch {
-	case wrapped:
+	case OSSandboxWrapper(osSandbox) != "":
 		text += " (sandboxed by " + osSandbox + ")"
 	case WorkerEnforcer(level, harness, "") == "":
 		text += " (enforced for " + WorkerEnforcedBy(level) + " only for now)"

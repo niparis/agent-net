@@ -220,16 +220,16 @@ func (m Model) detailLeft(a protocol.AgentView, w, n int) (string, []string) {
 	}
 
 	if a.Worker != nil && a.Worker.Permissions != "" {
-		note := ""
-		switch {
+		value := a.Worker.Permissions
+		switch _, off := protocol.WorkerNotSandboxed(a.Harness, a.Worker.OSSandbox); {
+		case off != "":
+			value = off
 		case protocol.OSSandboxWrapper(a.Worker.OSSandbox) != "":
-			note = " (sandboxed by " + a.Worker.OSSandbox + ")"
-		case a.Harness == "pi" || a.Harness == "opencode" || a.Harness == "agy":
-			note = " (OS sandbox off)"
-		case protocol.WorkerEnforcer(a.Worker.Permissions, a.Harness, "") == "":
-			note = " (not enforced yet)"
+			value += " (sandboxed by " + a.Worker.OSSandbox + ")"
+		case protocol.WorkerEnforcer(value, a.Harness, "") == "":
+			value += " (not enforced yet)"
 		}
-		out = append(out, kv("sandbox", a.Worker.Permissions+note))
+		out = append(out, kv("sandbox", value))
 	}
 	out = append(out, kv("remote", dashIfEmpty(a.Repo.Remote)))
 	// A linked git worktree (not the main working tree), or a folder inside
