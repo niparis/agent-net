@@ -195,6 +195,31 @@ func TestSecondSessionOfCallerAgentReportsCallerStep(t *testing.T) {
 	}
 }
 
+func TestCallerResolutionUsesOpenTransactionWithReadPool(t *testing.T) {
+	r := newCallerAgentRig(t)
+	if r.s.db.r.Load() == nil {
+		t.Fatal("test needs an open read pool")
+	}
+	id := r.submitAs(r.caller, "feature/transaction-holder", commitA)
+	c := r.get(id).Change
+	tx, err := r.s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE sessions SET agent_id=NULL WHERE id=?`, r.caller); err != nil {
+		t.Fatal(err)
+	}
+	h, err := resolveCallerHolder(tx, r.caller, protocol.StepAccept)
+	if err != nil || h.byParent || h.session != r.caller {
+		t.Fatalf("holder = %+v, %v", h, err)
+	}
+	acts, err := sessionActsForCaller(tx, c, stepAccept, r.second)
+	if err != nil || acts {
+		t.Fatalf("second session acts = %v, %v", acts, err)
+	}
+}
+
 func TestOtherAgentCannotReportOrClaimCallerStep(t *testing.T) {
 	r := newCallerAgentRig(t)
 	id := r.submitAs(r.caller, "feature/other", commitA)

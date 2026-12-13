@@ -19,6 +19,14 @@ type nudgeCollection struct{ messages []protocol.Message }
 // dueNudgeSessions supplies triggers from mechanisms other than step tasks.
 // Future candidates alone never trigger a send.
 func (s *Store) dueNudgeSessions(stuck time.Duration) (map[string]bool, error) {
+	snap, err := loadCallerSnapshot(s.db)
+	if err != nil {
+		return nil, err
+	}
+	return s.dueNudgeSessionsWith(stuck, snap)
+}
+
+func (s *Store) dueNudgeSessionsWith(stuck time.Duration, snap *callerSnapshot) (map[string]bool, error) {
 	out := map[string]bool{}
 	rows, err := s.db.Query(`SELECT DISTINCT q.recipient`+remindableRequest+` AND q.reminded=0 AND dst.online=1`, s.reminderArgs()...)
 	if err != nil {
@@ -41,27 +49,27 @@ func (s *Store) dueNudgeSessions(stuck time.Duration) (map[string]bool, error) {
 	if stuck <= 0 {
 		return out, nil
 	}
-	holder, err := callerSQLFor(s.db, "t.step", "")
-	if err != nil {
-		return nil, err
-	}
 	top, err := topSession(s.db)
 	if err != nil {
 		return nil, err
 	}
-	rows, err = s.db.Query(`SELECT DISTINCT COALESCE(NULLIF(`+string(holder)+`,''),?) FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
+	rows, err = s.db.Query(`SELECT DISTINCT c.caller,t.step FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
  WHERE `+s.stepNotWaitingAt()+` AND t.claimed_by='' AND (t.step<>'verify' OR t.after_merge=0 OR t.stuck_notified=0)
  AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
  AND c.caller<>'' AND t.created_at<=? AND EXISTS(SELECT 1 FROM sessions WHERE id=c.caller)
- AND NOT EXISTS(SELECT 1 FROM messages WHERE sender='agent-net' AND idem_key='delivery:stuck:' || t.change_id || ':' || t.revision || ':' || t.step || ':' || t.for_step || ':' || t.after_merge)`, top, s.now().Add(-stuck).Unix())
+ AND NOT EXISTS(SELECT 1 FROM messages WHERE sender='agent-net' AND idem_key='delivery:stuck:' || t.change_id || ':' || t.revision || ':' || t.step || ':' || t.for_step || ':' || t.after_merge)`, s.now().Add(-stuck).Unix())
 	if err != nil {
 		return nil, err
 	}
 	var stuckSessions []string
 	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
+		var caller, step string
+		if err = rows.Scan(&caller, &step); err != nil {
 			break
+		}
+		id := snap.holder(caller, step).session
+		if id == "" {
+			id = top
 		}
 		stuckSessions = append(stuckSessions, id)
 	}

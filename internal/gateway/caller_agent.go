@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -56,147 +55,101 @@ func ownsOtherStepSQL(a string) string {
 // liveSessionSQL is a session that can act on delivery steps.
 const liveSessionSQL = `x.online=1 AND x.worker='' AND x.harness NOT IN ('owner','bot','cto')`
 
-// callerSQL is the SQL expression for the session that holds the caller's steps
-// of change c. It is c.caller, except where callerSQLFor finds merger callers.
-type callerSQL string
-
-const submittingCallerSQL callerSQL = `c.caller`
-
-// mergerCallerSQL is true when the caller of change c is a merger session: a
-// registered merger, or one an earlier registration gave the merger role.
-const mergerCallerSQL = `EXISTS(SELECT 1 FROM sessions ms LEFT JOIN agents ma ON ma.id=ms.agent_id WHERE ms.id=c.caller
- AND (ma.role='merger' OR EXISTS(SELECT 1 FROM repos mr WHERE mr.merger_session=ms.id)))`
-
-// changeCallerSQL is the callerSQL of one step of one change. Only the two
-// constant step names reach the SQL.
-func changeCallerSQL(q deliveryQuerier, changeID, step string) (callerSQL, error) {
-	switch step {
-	case protocol.StepAccept, protocol.StepReview:
-		return callerSQLFor(q, "'"+step+"'", changeID)
-	}
-	return submittingCallerSQL, nil
+type callerHolder struct {
+	session  string
+	byParent bool
 }
 
-// callerSQLFor builds the callerSQL for the step named by the SQL expression
-// step. changeID narrows the read to one change; "" reads every change with an
-// open accept or review task. A merger with no parent that can act gets an
-// empty holder, which no session matches.
-//
-// The parent comes from the Sessions tree, which is computed in Go, so it goes
-// into the SQL as a literal. It is read only when a merger's step is open.
-func callerSQLFor(q deliveryQuerier, step, changeID string) (callerSQL, error) {
-	// CROSS JOIN makes SQLite start from the few open tasks. It otherwise reads
-	// every change ever made, several times in each dispatch pass.
-	query, args := `SELECT DISTINCT c.caller FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id
-		WHERE t.step IN ('accept','review') AND `+mergerCallerSQL, []any{}
-	if changeID != "" {
-		query, args = `SELECT c.caller FROM delivery_changes c WHERE c.id=? AND `+mergerCallerSQL, []any{changeID}
-	}
-	rows, err := q.Query(query, args...)
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	var mergers []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return "", err
-		}
-		mergers = append(mergers, id)
-	}
-	if err := rows.Err(); err != nil {
-		return "", err
-	}
-	if err := rows.Close(); err != nil {
-		return "", err
-	}
+type mergerLeads map[string]string
+
+// resolveMergerParents uses the same tree as the session view, then checks all
+// candidate parents together so the number of reads does not grow per merger.
+func resolveMergerParents(q deliveryQuerier, mergers []placeSession) (mergerLeads, error) {
+	result := mergerLeads{}
 	if len(mergers) == 0 {
-		return submittingCallerSQL, nil
+		return result, nil
 	}
-	// The rule of sessionLeadQ on one read of the tree: sessionLeadQ also loads
-	// the whole session row, which costs too much for every dispatch.
 	tree, err := loadPlaceGraph(q)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	parents := map[string]string{}
+	args := []any{}
 	for _, merger := range mergers {
-		place := placeSession{id: merger}
-		if err := q.QueryRow(`SELECT COALESCE(agent_id,''),COALESCE(repo_id,'') FROM sessions WHERE id=?`, merger).Scan(&place.agent, &place.repo); err != nil {
-			return "", err
+		parent, _ := sessionParent(merger, tree)
+		parents[merger.id] = parent
+		if parent != "" {
+			args = append(args, parent)
 		}
-		parent, _ := sessionParent(place, tree)
-		// The CTO at the top of the tree is no project lead.
-		var lead string
-		err = q.QueryRow(`SELECT id FROM sessions WHERE id=? AND worker='' AND harness NOT IN ('owner','bot','cto')`, parent).Scan(&lead)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return "", err
-		}
-		parents[merger] = lead
 	}
-	encoded, err := json.Marshal(parents)
+	valid := map[string]bool{}
+	if len(args) != 0 {
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
+		rows, err := q.Query(`SELECT id FROM sessions WHERE worker='' AND harness NOT IN ('owner','bot','cto') AND id IN (`+marks+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			valid[id] = true
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+	}
+	for merger, parent := range parents {
+		result[merger] = ""
+		if valid[parent] {
+			result[merger] = parent
+		}
+	}
+	return result, nil
+}
+
+func resolveCallerHolder(q deliveryQuerier, caller, step string) (callerHolder, error) {
+	h := callerHolder{session: caller}
+	if step != protocol.StepAccept && step != protocol.StepReview {
+		return h, nil
+	}
+	var p placeSession
+	var merger bool
+	err := q.QueryRow(`SELECT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,''),
+		(COALESCE(a.role,'')='merger' OR EXISTS(SELECT 1 FROM repos r WHERE r.merger_session=s.id))
+		FROM sessions s LEFT JOIN agents a ON a.id=s.agent_id WHERE s.id=?`, caller).Scan(&p.id, &p.agent, &p.repo, &merger)
+	if errors.Is(err, sql.ErrNoRows) {
+		return h, nil
+	}
 	if err != nil {
-		return "", err
+		return h, err
 	}
-	literal := "'" + strings.ReplaceAll(string(encoded), "'", "''") + "'"
-	return callerSQL(`CASE WHEN ` + step + ` IN ('accept','review') THEN COALESCE(json_extract(` + literal +
-		`,'$."'||c.caller||'"'),c.caller) ELSE c.caller END`), nil
+	if !merger {
+		return h, nil
+	}
+	leads, err := resolveMergerParents(q, []placeSession{p})
+	if err != nil {
+		return h, err
+	}
+	return callerHolder{session: leads[caller], byParent: true}, nil
 }
 
-// agent is the agent of the holding session, if it has one.
-func (h callerSQL) agent() string {
-	return `COALESCE((SELECT a.agent_id FROM sessions a WHERE a.id=` + string(h) + `),'')`
-}
+// The holder alias h is bound once so session IDs never become SQL text.
+const callerHolderAgent = `COALESCE((SELECT a.agent_id FROM sessions a WHERE a.id=h.id),'')`
 
-// ownerKey names who owns the caller's steps: the agent, or the session when it
-// has no agent.
-func (h callerSQL) ownerKey() string {
-	return `COALESCE(NULLIF(` + h.agent() + `,''),` + string(h) + `)`
-}
+var callerHolderLive = `EXISTS(SELECT 1 FROM sessions x WHERE (x.id=h.id AND ` + liveSessionSQL + `) OR (` + liveSessionSQL + ` AND ` + callerHolderAgent + `<>'' AND x.agent_id=` + callerHolderAgent + ` AND NOT ` + ownsOtherStepSQL("x") + `))`
 
-// agentSession is a live session of the holder's agent that may act on the
-// caller's steps: it owns no other step of the change.
-func (h callerSQL) agentSession() string {
-	return liveSessionSQL + ` AND ` + h.agent() + `<>'' AND x.agent_id=` + h.agent() + ` AND NOT ` + ownsOtherStepSQL("x")
-}
-
-// ownerLive is true when a live session owns the caller's steps.
-func (h callerSQL) ownerLive() string {
-	return `EXISTS(SELECT 1 FROM sessions x WHERE (x.id=` + string(h) + ` AND ` + liveSessionSQL + `) OR (` + h.agentSession() + `))`
-}
-
-// liveSession is the one live session of the owner that gets the work: the
-// holder itself, else its agent's most recently seen session.
-func (h callerSQL) liveSession() string {
-	return `COALESCE((SELECT x.id FROM sessions x WHERE x.id=` + string(h) + ` AND ` + liveSessionSQL + `),
- (SELECT x.id FROM sessions x WHERE ` + h.agentSession() + ` ORDER BY x.last_seen DESC,x.id LIMIT 1))`
-}
-
-// repoLeadAgentSQL is the agent that leads the change's repo.
 var repoLeadAgentSQL = `(` + repoTopAgentOfSQL("c.project") + `)`
 
-// leadOffered is true when the owner's steps were offered to the lead.
-func (h callerSQL) leadOffered() string {
-	return `EXISTS(SELECT 1 FROM gateway_state e WHERE e.value='1' AND e.key='` + callerEscalationPrefix + `'||` + h.ownerKey() + `)`
-}
-
-// offeredSession is the one session a ready caller step is sent to: the owner,
-// else the one live lead session that gets offered steps. A pinned lead session
-// is the only one.
-func (h callerSQL) offeredSession() string {
-	return `COALESCE(` + h.liveSession() + `,(SELECT x.id FROM sessions x JOIN agents la ON la.id=x.agent_id WHERE ` + h.leadOffered() + ` AND x.agent_id=` + repoLeadAgentSQL + ` AND ` + liveSessionSQL + ` AND NOT ` + ownsOtherStepSQL("x") + `
- AND la.role<>'merger' AND la.lead_session=x.id ORDER BY x.last_seen DESC,x.id LIMIT 1))`
-}
-
-// acts says that session s may claim and report the caller's steps of change c:
-// the holder, any session of its agent, or the repo lead once the steps were
-// offered to it.
-func (h callerSQL) acts() string {
-	return `(s.id=` + string(h) + ` OR (` + h.agent() + `<>'' AND s.agent_id=` + h.agent() + ` AND NOT ` + ownsOtherStepSQL("s") + `) OR
- (` + h.leadOffered() + ` AND NOT ` + h.ownerLive() + ` AND s.agent_id=` + repoLeadAgentSQL + ` AND NOT ` + ownsOtherStepSQL("s") + `
+var callerHolderActs = `(s.id=h.id OR (` + callerHolderAgent + `<>'' AND s.agent_id=` + callerHolderAgent + ` AND NOT ` + ownsOtherStepSQL("s") + `) OR
+ (EXISTS(SELECT 1 FROM gateway_state e WHERE e.value='1' AND e.key='` + callerEscalationPrefix + `'||COALESCE(NULLIF(` + callerHolderAgent + `,''),h.id)) AND NOT ` + callerHolderLive + ` AND s.agent_id=` + repoLeadAgentSQL + ` AND NOT ` + ownsOtherStepSQL("s") + `
  AND (SELECT la.lead_session FROM agents la WHERE la.id=s.agent_id)=s.id))`
-}
 
 // sessionActsForCaller says whether a session may claim or report a step that
 // the caller owns. The session that already holds the claim always may.
@@ -211,23 +164,23 @@ func sessionActsForCaller(q deliveryQuerier, c protocol.Change, ref protocol.Ste
 	if claimed != "" && claimed == session {
 		return true, nil
 	}
-	holder, err := changeCallerSQL(q, c.ID, ref.Step)
+	holder, err := resolveCallerHolder(q, c.Caller, ref.Step)
 	if err != nil {
 		return false, err
 	}
 	var ok bool
-	err = q.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_changes c, sessions s WHERE c.id=? AND s.id=? AND `+holder.acts()+`)`,
-		c.ID, session).Scan(&ok)
+	err = q.QueryRow(`WITH holder(id) AS (VALUES(?)) SELECT EXISTS(SELECT 1 FROM delivery_changes c, sessions s,holder h WHERE c.id=? AND s.id=? AND `+callerHolderActs+`)`,
+		holder.session, c.ID, session).Scan(&ok)
 	return ok, err
 }
 
 // callerStepRefusal refuses a session that does not hold the caller's step.
 func callerStepRefusal(q deliveryQuerier, c protocol.Change, ref protocol.StepRef) error {
-	holder, err := changeCallerSQL(q, c.ID, ref.Step)
+	holder, err := resolveCallerHolder(q, c.Caller, ref.Step)
 	if err != nil {
 		return err
 	}
-	if holder == submittingCallerSQL {
+	if !holder.byParent {
 		return reject("%s is owned by the caller", ref)
 	}
 	return reject("%s of a merger's change is owned by the merger's lead", ref)
@@ -243,15 +196,19 @@ type waitingCallerTask struct {
 // unownedCallerTasks lists the ready caller steps that nobody claimed since
 // cutoff and that have no live owner, oldest first.
 func (s *Store) unownedCallerTasks(cutoff int64) ([]waitingCallerTask, error) {
-	holder, err := callerSQLFor(s.db, "t.step", "")
+	snap, err := loadCallerSnapshot(s.db)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT t.change_id,c.title,c.project,`+string(holder)+`,`+holder.ownerKey()+`,t.step,t.for_step,t.after_merge,t.created_at
+	return s.unownedCallerTasksWith(cutoff, snap)
+}
+
+func (s *Store) unownedCallerTasksWith(cutoff int64, snap *callerSnapshot) ([]waitingCallerTask, error) {
+	rows, err := s.db.Query(`SELECT t.change_id,c.title,c.project,c.caller,t.step,t.for_step,t.after_merge,t.created_at
 		FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
 		WHERE `+s.stepNotWaitingAt()+` AND t.claimed_by='' AND t.owner_node=?
 		AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
-		AND c.caller<>'' AND t.created_at<=? AND NOT `+holder.ownerLive()+`
+		AND c.caller<>'' AND t.created_at<=?
 		ORDER BY t.created_at,t.change_id,t.rowid`, callerTaskOwner, cutoff)
 	if err != nil {
 		return nil, err
@@ -261,10 +218,15 @@ func (s *Store) unownedCallerTasks(cutoff int64) ([]waitingCallerTask, error) {
 	for rows.Next() {
 		var t waitingCallerTask
 		var after int
-		if err := rows.Scan(&t.changeID, &t.title, &t.project, &t.caller, &t.ownerKey, &t.ref.Step, &t.ref.For, &after, &t.createdAt); err != nil {
+		if err := rows.Scan(&t.changeID, &t.title, &t.project, &t.caller, &t.ref.Step, &t.ref.For, &after, &t.createdAt); err != nil {
 			return nil, err
 		}
 		t.ref.AfterMerge = after != 0
+		holder := snap.holder(t.caller, t.ref.Step)
+		if snap.ownerLive(holder, t.changeID, t.project) {
+			continue
+		}
+		t.caller, t.ownerKey = holder.session, snap.ownerKey(holder)
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -275,11 +237,20 @@ func (s *Store) unownedCallerTasks(cutoff int64) ([]waitingCallerTask, error) {
 // list of its waiting steps. When that cannot be done, or the agent has not
 // come online when the wake window ends, the repo lead may act on them.
 func (g *Gateway) escalateCallerSteps(ctx context.Context, stuckLimit time.Duration) {
+	snap, err := loadCallerSnapshot(g.store.db)
+	if err != nil {
+		g.logLine("error", "where", "caller snapshot", "err", err)
+		return
+	}
+	g.escalateCallerStepsWith(ctx, stuckLimit, snap)
+}
+
+func (g *Gateway) escalateCallerStepsWith(ctx context.Context, stuckLimit time.Duration, snap *callerSnapshot) {
 	if stuckLimit <= 0 {
 		return
 	}
 	now := g.store.now()
-	tasks, err := g.store.unownedCallerTasks(now.Add(-stuckLimit).Unix())
+	tasks, err := g.store.unownedCallerTasksWith(now.Add(-stuckLimit).Unix(), snap)
 	if err != nil {
 		g.logLine("error", "where", "unowned caller steps", "err", err)
 		return
@@ -419,9 +390,18 @@ const waitingWorkRef = "waiting-work:"
 // with no live owner. The log line is written when a project's text starts or
 // changes, not on every read that still finds the same wait.
 func (g *Gateway) syncWaitingWorkAsks() {
+	snap, err := loadCallerSnapshot(g.store.db)
+	if err != nil {
+		g.logLine("error", "where", "caller snapshot", "err", err)
+		return
+	}
+	g.syncWaitingWorkAsksWith(snap)
+}
+
+func (g *Gateway) syncWaitingWorkAsksWith(snap *callerSnapshot) {
 	s := g.store
 	now := s.now()
-	tasks, err := s.unownedCallerTasks(now.Add(-waitingWorkAfter).Unix())
+	tasks, err := s.unownedCallerTasksWith(now.Add(-waitingWorkAfter).Unix(), snap)
 	if err != nil {
 		g.logLine("error", "where", "waiting work", "err", err)
 		return
@@ -508,4 +488,232 @@ func waitingWorkAge(d time.Duration) string {
 		return fmt.Sprintf("%d hours", int(d/time.Hour))
 	}
 	return fmt.Sprintf("%d days", int(d/(24*time.Hour)))
+}
+
+// callerSession contains the identity used to choose a caller step recipient.
+type callerSession struct {
+	id, agent, node string
+}
+
+type callerRepo struct {
+	merger, lead, leadSession string
+}
+
+type callerSnapshot struct {
+	mergers      mergerLeads
+	live         []callerSession
+	sessionAgent map[string]string
+	repos        map[string]callerRepo
+	owned        map[string]map[string]bool
+	escalations  map[string]bool
+}
+
+func loadMergerLeads(q deliveryQuerier) (mergerLeads, error) {
+	rows, err := q.Query(`SELECT DISTINCT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,'')
+		FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id
+		JOIN sessions s ON s.id=c.caller LEFT JOIN agents a ON a.id=s.agent_id
+		WHERE t.step IN ('accept','review') AND (COALESCE(a.role,'')='merger' OR EXISTS(SELECT 1 FROM repos r WHERE r.merger_session=s.id))`)
+	if err != nil {
+		return nil, err
+	}
+	var mergers []placeSession
+	for rows.Next() {
+		var p placeSession
+		if err := rows.Scan(&p.id, &p.agent, &p.repo); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		mergers = append(mergers, p)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	return resolveMergerParents(q, mergers)
+}
+
+func loadCallerSnapshot(q deliveryQuerier) (*callerSnapshot, error) {
+	s := &callerSnapshot{sessionAgent: map[string]string{}, repos: map[string]callerRepo{}, owned: map[string]map[string]bool{}}
+	var err error
+	if s.mergers, err = loadMergerLeads(q); err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(`SELECT x.id,COALESCE(x.agent_id,''),COALESCE(x.repo_id,NULLIF(x.repo_project,''),x.announced_project) FROM sessions x WHERE ` + liveSessionSQL + ` ORDER BY x.last_seen DESC,x.id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var x callerSession
+		if err := rows.Scan(&x.id, &x.agent, &x.node); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		s.live = append(s.live, x)
+		s.sessionAgent[x.id] = x.agent
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	// Include offline callers and parents in the same lookup.
+	args := []any{}
+	for _, id := range s.mergers {
+		if id != "" {
+			args = append(args, id)
+		}
+	}
+	parentClause := ""
+	if len(args) > 0 {
+		parentClause = ` UNION SELECT s.id,COALESCE(s.agent_id,'') FROM sessions s WHERE s.id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + `)`
+	}
+	rows, err = q.Query(`SELECT DISTINCT s.id,COALESCE(s.agent_id,'') FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id JOIN sessions s ON s.id=c.caller`+parentClause, args...)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id, agent string
+		if err := rows.Scan(&id, &agent); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		s.sessionAgent[id] = agent
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	rows, err = q.Query(`SELECT r.id,COALESCE(r.merger_session,''),COALESCE(r.lead_agent_id,''),COALESCE(a.lead_session,'') FROM repos r LEFT JOIN agents a ON a.id=r.lead_agent_id AND a.role<>'merger'`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id string
+		var r callerRepo
+		if err := rows.Scan(&id, &r.merger, &r.lead, &r.leadSession); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		s.repos[id] = r
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	rows, err = q.Query(`SELECT change_id,owner_node FROM delivery_step_tasks WHERE owner_node NOT LIKE '/%'`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var change, node string
+		if err := rows.Scan(&change, &node); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if s.owned[change] == nil {
+			s.owned[change] = map[string]bool{}
+		}
+		s.owned[change][node] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err = s.reloadEscalations(q); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *callerSnapshot) reloadEscalations(q deliveryQuerier) error {
+	rows, err := q.Query(`SELECT key,value FROM gateway_state WHERE key GLOB 'step_node:*' OR key GLOB 'caller_escalation:*'`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	s.escalations = map[string]bool{}
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			return err
+		}
+		if strings.HasPrefix(key, callerEscalationPrefix) {
+			s.escalations[strings.TrimPrefix(key, callerEscalationPrefix)] = value == "1"
+			continue
+		}
+		parts := strings.SplitN(strings.TrimPrefix(key, stepNodePrefix), "/", 2)
+		if len(parts) == 2 {
+			if s.owned[parts[0]] == nil {
+				s.owned[parts[0]] = map[string]bool{}
+			}
+			s.owned[parts[0]][parts[1]] = true
+		}
+	}
+	return rows.Err()
+}
+
+func (s *callerSnapshot) holder(caller, step string) callerHolder {
+	if step == protocol.StepAccept || step == protocol.StepReview {
+		if lead, ok := s.mergers[caller]; ok {
+			return callerHolder{lead, true}
+		}
+	}
+	return callerHolder{session: caller}
+}
+func (s *callerSnapshot) agent(h callerHolder) string { return s.sessionAgent[h.session] }
+func (s *callerSnapshot) ownerKey(h callerHolder) string {
+	if a := s.agent(h); a != "" {
+		return a
+	}
+	return h.session
+}
+func (s *callerSnapshot) ownsOtherStep(x callerSession, change, project string) bool {
+	return s.repos[project].merger == x.id || s.owned[change][x.node]
+}
+func (s *callerSnapshot) liveSession(h callerHolder, change, project string) string {
+	for _, x := range s.live {
+		if x.id == h.session {
+			return x.id
+		}
+	}
+	if agent := s.agent(h); agent != "" {
+		for _, x := range s.live {
+			if x.agent == agent && !s.ownsOtherStep(x, change, project) {
+				return x.id
+			}
+		}
+	}
+	return ""
+}
+func (s *callerSnapshot) ownerLive(h callerHolder, change, project string) bool {
+	return s.liveSession(h, change, project) != ""
+}
+func (s *callerSnapshot) offeredSession(h callerHolder, change, project string) string {
+	if id := s.liveSession(h, change, project); id != "" {
+		return id
+	}
+	if !s.escalations[s.ownerKey(h)] {
+		return ""
+	}
+	r := s.repos[project]
+	for _, x := range s.live {
+		if x.id == r.leadSession && x.agent == r.lead && !s.ownsOtherStep(x, change, project) {
+			return x.id
+		}
+	}
+	return ""
 }
