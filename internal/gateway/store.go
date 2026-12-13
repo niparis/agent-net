@@ -462,6 +462,10 @@ END;
 `,
 	// 276: find batch members without assuming that recipients match.
 	`CREATE INDEX messages_batch_id ON messages(batch_id) WHERE batch_id<>''`,
+	// 277: the chief of staff is gone (decision 0222). What went to it goes to
+	// the CTO. Its session stays, as an ordinary session.
+	`DELETE FROM gateway_state WHERE key IN ('chief_session','chief_cleared');
+DELETE FROM setting_values WHERE key IN ('chief.model','chief.brief_time')`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
