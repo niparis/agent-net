@@ -388,12 +388,14 @@ func TestActionScreensFitEverySize(t *testing.T) {
 	}
 }
 
-// An agy worker whose project turned the OS sandbox off says so in its detail:
-// agy's own sandbox does not enforce the level, as the model can run a command
-// outside it. In the wrapper it names the wrapper, as a Pi or OpenCode worker.
+// An agy worker whose project turned the OS sandbox off says in its detail that
+// it is not sandboxed and why, in the words of the notice: agy's own sandbox
+// does not enforce the level, as the model can run a command outside it. In the
+// wrapper it names the wrapper, as a Pi or OpenCode worker.
 func TestAgyWorkerDetailNamesTheOSSandbox(t *testing.T) {
 	for _, tc := range []struct{ osSandbox, want string }{
-		{"", "sandboxed (OS sandbox off)"},
+		// The value wraps in its column, so each piece is one of its rows.
+		{"", "NOT sandboxed: the OS sandbox is turned"},
 		{"bubblewrap", "sandboxed (sandboxed by bubblewrap)"},
 	} {
 		for _, size := range [][2]int{{80, 24}, {120, 34}} {
@@ -406,10 +408,13 @@ func TestAgyWorkerDetailNamesTheOSSandbox(t *testing.T) {
 			}
 			m = keys(selectID(refresh(m, src), workerID), "d")
 			view := ansi.Strip(m.testView())
-			// At 80x24 the detail has no room for the sandbox row; the frame is
-			// kept to show that.
+			// The narrow detail wraps and clips at other places; its frame
+			// holds those rows.
 			if size[1] > 24 && !strings.Contains(view, tc.want) {
 				t.Errorf("%dx%d, os_sandbox %q: the detail lacks %q:\n%s", size[0], size[1], tc.osSandbox, tc.want, view)
+			}
+			if tc.osSandbox == "" && strings.Contains(view, "sandboxed (") {
+				t.Errorf("%dx%d: the detail calls a worker with no OS sandbox sandboxed:\n%s", size[0], size[1], view)
 			}
 			if tc.osSandbox == "" {
 				golden(t, fmt.Sprintf("agy_worker_detail_os_sandbox_off_%dx%d", size[0], size[1]), m.testView())

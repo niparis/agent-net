@@ -204,32 +204,35 @@ func (m Model) detailLeft(a protocol.AgentView, w, n int) (string, []string) {
 	if a.Profile.Expertise != "" {
 		out = append(out, kv("expert", a.Profile.Expertise))
 	}
-	out = append(out, kv("trust", m.requestRuleBadge(a)))
-	out = append(out, kv("rule", m.wildcardRule(firstNonEmpty(a.Repo.Project, a.Profile.Project))))
-	// The authority is the text the session reads in its instructions, so the
-	// pane and the session cannot differ (decision 0166). It is a labelled row
-	// with the value wrapped in its own column.
-	if words := authorityWords(a.Scopes); words != "" {
-		for i, line := range wrap(words, max(w-lw-3, 8)) {
+	// wrapped is a labelled row whose value continues in its own column.
+	wrapped := func(label, value string) {
+		for i, line := range wrap(sanitize(value), max(w-lw-3, 8)) {
 			if i == 0 {
-				out = append(out, clip("  "+sDim.Render(cell("allowed", lw))+" "+line, w))
+				out = append(out, kv(label, line))
 			} else {
 				out = append(out, clip(strings.Repeat(" ", lw+3)+line, w))
 			}
 		}
 	}
+	out = append(out, kv("trust", m.requestRuleBadge(a)))
+	out = append(out, kv("rule", m.wildcardRule(firstNonEmpty(a.Repo.Project, a.Profile.Project))))
+	// The authority is the text the session reads in its instructions, so the
+	// pane and the session cannot differ (decision 0166).
+	if words := authorityWords(a.Scopes); words != "" {
+		wrapped("allowed", words)
+	}
 
 	if a.Worker != nil && a.Worker.Permissions != "" {
-		note := ""
-		switch {
+		value := a.Worker.Permissions
+		switch off := protocol.WorkerNotSandboxed(a.Harness, a.Worker.OSSandbox); {
+		case off != "":
+			value = off
 		case protocol.OSSandboxWrapper(a.Worker.OSSandbox) != "":
-			note = " (sandboxed by " + a.Worker.OSSandbox + ")"
-		case a.Harness == "pi" || a.Harness == "opencode" || a.Harness == "agy":
-			note = " (OS sandbox off)"
-		case protocol.WorkerEnforcer(a.Worker.Permissions, a.Harness, "") == "":
-			note = " (not enforced yet)"
+			value += " (sandboxed by " + a.Worker.OSSandbox + ")"
+		case protocol.WorkerEnforcer(value, a.Harness, "") == "":
+			value += " (not enforced yet)"
 		}
-		out = append(out, kv("sandbox", a.Worker.Permissions+note))
+		wrapped("sandbox", value)
 	}
 	out = append(out, kv("remote", dashIfEmpty(a.Repo.Remote)))
 	// A linked git worktree (not the main working tree), or a folder inside

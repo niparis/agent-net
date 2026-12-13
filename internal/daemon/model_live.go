@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -133,7 +134,8 @@ func (d *Daemon) readHarnessModelsLive(ctx context.Context, name string) ([]stri
 // explainStartFailure adds the harness's own error and one live model lookup
 // to a failed start, so the owner learns why the model did not run.
 func (d *Daemon) explainStartFailure(ctx context.Context, harness, model string, err error) error {
-	if err == nil {
+	var auth openCodeAuthError
+	if err == nil || errors.As(err, &auth) {
 		return err
 	}
 	base := protocol.ParseModelSelection(harness, "", model, "").Model
