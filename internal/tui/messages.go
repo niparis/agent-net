@@ -2,7 +2,7 @@ package tui
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,33 +11,31 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
+// messageConversation is one row of the list. The live feed and the gateway's
+// stored list both fill it.
 type messageConversation struct {
-	id               string
-	items            []int
-	at               time.Time
-	cto              bool
-	event            bool
-	worker           bool
-	workerSession    string
-	workerOwner      string
-	task             string
-	ownerInstruction bool
-	// The stored side of a conversation from the gateway. A row may have
-	// both: convID names the gateway conversation and stored says the count,
-	// last line and state come from the store rather than only the feed.
-	convID    string
-	from      string
-	to        string
-	fromName  string
-	toName    string
-	count     int
-	lastLine  string
-	state     string
-	typ       string
-	lastMsgID string
-	stored    bool
-	// The subtab and flags below are display facts. They come from the feed,
-	// the stored row, or the one page the TUI already holds.
+	id            string
+	items         []int
+	at            time.Time
+	cto           bool
+	event         bool
+	worker        bool
+	workerSession string
+	workerOwner   string
+	task          string
+	// convID names the gateway conversation and stored says the gateway listed
+	// it, so its messages are read from the store too.
+	convID      string
+	from        string
+	to          string
+	fromName    string
+	toName      string
+	count       int
+	lastLine    string
+	state       string
+	typ         string
+	lastMsgID   string
+	stored      bool
 	system      bool
 	systemKind  systemKind
 	recipient   string
@@ -46,16 +44,12 @@ type messageConversation struct {
 	toHarness   string
 	ownerNamed  bool
 	blocked     bool
-	burst       bool
 	peakHour    int
 	medianHour  int
-	links       []string
 	systemLines []string
 }
 
-// feedConversations groups the live feed into conversations. The Messages tab
-// uses it as the fallback when the gateway cannot list stored conversations,
-// and rebuildConversations merges it into the stored list.
+// feedConversations groups the live feed into rows, in no order.
 func (m Model) feedConversations() []messageConversation {
 	groups := map[string]*messageConversation{}
 	parentIDs := map[string]string{}
@@ -64,7 +58,7 @@ func (m Model) feedConversations() []messageConversation {
 		if !it.isMessage() {
 			continue
 		}
-		workerSession, workerOwner, worker := m.workerPair(it, workers)
+		workerSession, workerOwner, worker := workerPair(it.From, it.To, workers)
 		id := ""
 		system := false
 		if worker {
@@ -111,7 +105,7 @@ func (m Model) feedConversations() []messageConversation {
 			g.from, g.to = it.From, it.To
 		}
 		g.items = append(g.items, i)
-		g.ownerInstruction = g.ownerInstruction || it.OwnerInstruction != ""
+		g.ownerNamed = g.ownerNamed || it.OwnerInstruction != ""
 		g.blocked = g.blocked || reportsBlocked(it.Body)
 		if g.task == "" && protocol.IsWorkerTask(protocol.Message{WorkerTask: it.WorkerTask, Type: it.Type, ParentID: it.Parent, Body: it.Body}) {
 			g.task = sanitize(protocol.WorkerTaskSummary(it.Body))
@@ -128,59 +122,19 @@ func (m Model) feedConversations() []messageConversation {
 		}
 		g.cto = g.cto || it.FromCTO
 	}
-	for id, g := range groups {
-		if g.count == 0 {
-			continue
-		}
-		g.fromHarness, g.toHarness = m.partyHarness(g.from), m.partyHarness(g.to)
-		if strings.HasPrefix(g.id, "pair:") {
-			g.convID = g.id
-		}
-		g.ownerNamed = g.ownerInstruction
-		g.burst = m.threadBurst(*g)
-		g.links = m.threadLinks(*g)
-		g.systemKind, g.recipient, g.system = m.groupSystemKind(*g)
-		if g.system {
-			if g.recipient == "" {
-				g.recipient = g.to
-			}
-			for _, i := range g.items {
-				if it := m.feedItemAt(i); it != nil && it.isMessage() && m.sameDay(it.At, m.now()) {
-					g.today++
-				}
-			}
-		}
-		groups[id] = g
-	}
 	out := make([]messageConversation, 0, len(groups))
 	for _, g := range groups {
 		if g.count == 0 {
 			// Only lifecycle notices: they do not make a row.
 			continue
 		}
+		g.fromHarness, g.toHarness = m.partyHarness(g.from), m.partyHarness(g.to)
+		if strings.HasPrefix(g.id, "pair:") {
+			g.convID = g.id
+		}
+		g.systemKind, g.recipient, g.system = m.groupSystemKind(*g)
 		out = append(out, *g)
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		rank := func(c messageConversation) int {
-			switch {
-			case c.event:
-				return 3
-			case c.worker:
-				return 2
-			case c.ownerInstruction:
-				return 0
-			default:
-				return 1
-			}
-		}
-		if rank(out[i]) != rank(out[j]) {
-			return rank(out[i]) < rank(out[j])
-		}
-		if out[i].at.Equal(out[j].at) {
-			return out[i].items[len(out[i].items)-1] > out[j].items[len(out[j].items)-1]
-		}
-		return out[i].at.After(out[j].at)
-	})
 	return out
 }
 
@@ -189,12 +143,7 @@ func (m Model) feedConversations() []messageConversation {
 // start, but the task brief its caller sent still says which session is the
 // worker, so the feed can group its later notices too.
 func (m Model) feedWorkers() map[string]string {
-	workers := map[string]string{}
-	for _, a := range m.snap.Agents {
-		if a.Worker != nil {
-			workers[a.SessionID] = a.Worker.Owner
-		}
-	}
+	workers := m.snapshotWorkers()
 	for _, it := range m.feed.items {
 		if !it.isMessage() {
 			continue
@@ -206,8 +155,20 @@ func (m Model) feedWorkers() map[string]string {
 	return workers
 }
 
-func (m Model) workerPair(it *feedItem, workers map[string]string) (workerSession, workerOwner string, ok bool) {
-	for _, pair := range [][2]string{{it.From, it.To}, {it.To, it.From}} {
+// snapshotWorkers maps the worker sessions the machines report to their owners.
+func (m Model) snapshotWorkers() map[string]string {
+	workers := map[string]string{}
+	for _, a := range m.snap.Agents {
+		if a.Worker != nil {
+			workers[a.SessionID] = a.Worker.Owner
+		}
+	}
+	return workers
+}
+
+// workerPair finds a worker and its owner at the two ends of a conversation.
+func workerPair(from, to string, workers map[string]string) (workerSession, workerOwner string, ok bool) {
+	for _, pair := range [][2]string{{from, to}, {to, from}} {
 		if owner, exists := workers[pair[0]]; exists && owner == pair[1] {
 			return pair[0], pair[1], true
 		}
@@ -218,23 +179,8 @@ func (m Model) workerPair(it *feedItem, workers map[string]string) (workerSessio
 // selectedWorkerConversation tells whether the selection is a worker
 // conversation, where the defect-found-later key applies.
 func (m Model) selectedWorkerConversation() bool {
-	rows := m.messageConversations()
-	if len(rows) == 0 {
-		return false
-	}
-	row := rows[m.selectedConversationIndex(rows)]
-	return row.worker && row.workerSession != ""
-}
-
-func (m Model) conversationIndex(rows []messageConversation) int {
-	for n, r := range rows {
-		for _, i := range r.items {
-			if i == m.feedCur {
-				return n
-			}
-		}
-	}
-	return 0
+	row, ok := m.selectedConversation()
+	return ok && row.worker && row.workerSession != ""
 }
 
 func messagePairID(from, to string) string {
@@ -251,39 +197,44 @@ func messagePairID(from, to string) string {
 // flags and the time on the first, the last line of text on the second. A
 // system event is one line, since it has no thread behind it.
 func (m Model) messageConversationRow(c messageConversation, w int, selected bool) []string {
+	var lines []string
 	if c.event {
 		it := m.feed.items[c.items[0]]
-		line := sDim.Render(clip("  "+m.clock(it.At)+" "+m.infoText(it), w))
+		lines = []string{sDim.Render(clip("  "+m.clock(it.At)+" "+m.infoText(it), w))}
+	} else {
+		lead := "  "
 		if selected {
-			line = selectedRow(line)
+			lead = lipglossAccent("▸") + " "
 		}
-		return []string{line}
+		var head, preview string
+		switch {
+		case c.system:
+			head, preview = m.systemConversationLine(c, w, lead), c.lastLine
+		case c.worker:
+			head, preview = m.workerConversationLine(c, w, lead), m.workerLastLine(c)
+		default:
+			head, preview = m.peerConversationLine(c, w, lead)
+		}
+		lines = []string{head, previewLine(preview, w)}
 	}
-	var head, preview string
-	switch {
-	case c.system:
-		head, preview = m.systemConversationLine(c, w, selected), c.lastLine
-	case c.worker:
-		head, preview = m.workerConversationLine(c, w, selected), m.workerLastLine(c)
-	default:
-		head, preview = m.peerConversationLine(c, w, selected)
+	if selected {
+		for i := range lines {
+			lines[i] = selectedRow(lines[i])
+		}
 	}
-	return []string{head, m.previewLine(preview, w, selected)}
+	lines[0] = clip(lines[0], w)
+	return lines
 }
 
 // previewLine is the second line of a thread row: the last line of text, set
 // in under the names and cut to the row. It is a preview, so it may end in an
 // ellipsis; the pane holds the whole text.
-func (m Model) previewLine(text string, w int, selected bool) string {
+func previewLine(text string, w int) string {
 	text = strings.Join(strings.Fields(text), " ")
 	if text == "" {
 		text = "no text yet"
 	}
-	line := sDim.Render(clip(threadBodyIndent+text, w))
-	if selected {
-		line = selectedRow(line)
-	}
-	return line
+	return sDim.Render(clip(threadBodyIndent+text, w))
 }
 
 // workerLastLine is a worker thread's last line of text. A lifecycle or result
@@ -300,7 +251,7 @@ func (m Model) workerLastLine(c messageConversation) string {
 		}
 		break
 	}
-	if strings.HasPrefix(strings.TrimSpace(text), "[agent-net worker notice]") {
+	if strings.HasPrefix(strings.TrimSpace(text), workerNoticeMark) {
 		for i := len(c.items) - 1; i >= 0; i-- {
 			if it := m.feedItemAt(c.items[i]); it != nil {
 				if line, ok := workerNoticeLine(it.Body); ok {
@@ -315,14 +266,14 @@ func (m Model) workerLastLine(c messageConversation) string {
 
 // peerConversationLine is the first line of a peer thread, and the text its
 // second line carries.
-func (m Model) peerConversationLine(c messageConversation, w int, selected bool) (string, string) {
+func (m Model) peerConversationLine(c messageConversation, w int, lead string) (string, string) {
 	from, to := c.from, c.to
 	fromName, toName := c.fromName, c.toName
-	topic, state, typ := c.lastLine, c.state, c.typ
-	cto, ownerInstruction := c.cto, c.ownerInstruction
-	ownerNamed, blocked := c.ownerNamed, c.blocked
-	burst := c.burst || m.threadBurst(c)
+	topic := c.lastLine
+	cto, ownerNamed, blocked := c.cto, c.ownerNamed, c.blocked
 	fromHarness, toHarness := c.fromHarness, c.toHarness
+	// A body can arrive after the rows were built, so the newest one is read
+	// again here.
 	if len(c.items) > 0 {
 		first := m.feed.items[c.items[0]]
 		latest := m.feed.items[c.items[len(c.items)-1]]
@@ -338,14 +289,7 @@ func (m Model) peerConversationLine(c messageConversation, w int, selected bool)
 				topic = m.missingMessageBody(latest)
 			}
 		}
-		if state == "" {
-			state = latest.State
-		}
-		if typ == "" {
-			typ = latest.Type
-		}
 		cto = cto || latest.FromCTO
-		ownerInstruction = ownerInstruction || latest.OwnerInstruction != ""
 		ownerNamed = ownerNamed || latest.OwnerInstruction != ""
 		blocked = blocked || reportsBlocked(latest.Body)
 	}
@@ -365,15 +309,7 @@ func (m Model) peerConversationLine(c messageConversation, w int, selected bool)
 	toName += toTag
 	names := fromName + " ↔ " + toName
 	ageText := threadAge(m.now().Sub(c.at), m.width > 80)
-	lead := "  "
-	if selected {
-		lead = lipgloss.NewStyle().Foreground(roleAccent).Render("▸") + " "
-	}
-	content := names
-	count := c.count
-	if count == 0 {
-		count = len(c.items)
-	}
+	count := c.messageCount()
 	messageWord := "messages"
 	if count == 1 {
 		messageWord = "message"
@@ -386,11 +322,11 @@ func (m Model) peerConversationLine(c messageConversation, w int, selected bool)
 		}
 		suffix = fmt.Sprintf("%s · %d %s", ageText, count, messageWord)
 	}
-	state = m.threadState(c)
+	state := m.threadState(c)
 	if w > 80 && state != "" {
 		suffix += " · " + state
 	}
-	if burst {
+	if m.threadBurst(c) {
 		if w > 80 {
 			suffix += fmt.Sprintf(" · burst %d/h", max(c.peakHour, 20))
 		} else {
@@ -405,8 +341,8 @@ func (m Model) peerConversationLine(c messageConversation, w int, selected bool)
 		}
 	}
 	marker := ""
-	if ownerInstruction || ownerNamed {
-		marker = lipgloss.NewStyle().Foreground(roleAccent).Render("you→ ")
+	if ownerNamed {
+		marker = lipglossAccent("you→ ")
 	}
 	if w <= 80 {
 		marker += stateMark(state)
@@ -420,11 +356,16 @@ func (m Model) peerConversationLine(c messageConversation, w int, selected bool)
 		style = lipgloss.NewStyle().Foreground(roleWarning)
 	}
 	room := max(w-ansi.StringWidth(lead)-ansi.StringWidth(marker)-ansi.StringWidth(suffix)-1, 0)
-	line := lead + marker + padStyled(style.Render(clip(content, room)), room) + " " + sDim.Render(suffix)
-	if selected {
-		line = selectedRow(line)
+	return lead + marker + padStyled(style.Render(clip(names, room)), room) + " " + sDim.Render(suffix), topic
+}
+
+// messageCount is the number of messages the row stands for. An older gateway
+// sends no count.
+func (c messageConversation) messageCount() int {
+	if c.count == 0 {
+		return len(c.items)
 	}
-	return clip(line, w), topic
+	return c.count
 }
 
 // threadAge is how long ago a thread last moved, in the list's small form:
@@ -472,11 +413,7 @@ func stateMark(state string) string {
 	return ""
 }
 
-func (m Model) workerConversationLine(c messageConversation, w int, selected bool) string {
-	lead := "  "
-	if selected {
-		lead = lipgloss.NewStyle().Foreground(roleAccent).Render("▸") + " "
-	}
+func (m Model) workerConversationLine(c messageConversation, w int, lead string) string {
 	status := m.workerThreadStatus(c)
 	statusStyle := workerStatusStyle(status)
 	if status != "done" && status != "failed" && status != "blocked" && status != "timed out" && len(c.items) > 0 && c.typ == protocol.TypeRequest && c.state != protocol.StateReplied && c.state != protocol.StateAcknowledged && c.state != protocol.StateFailed && c.state != protocol.StateExpired {
@@ -492,24 +429,15 @@ func (m Model) workerConversationLine(c messageConversation, w int, selected boo
 	if task != "" {
 		content += ": " + task
 	}
-	count := c.count
-	if count == 0 {
-		count = len(c.items)
+	count := c.messageCount()
+	size := fmt.Sprintf("%d messages", count)
+	switch {
+	case w <= 80:
+		size = fmt.Sprintf("%d", count)
+	case count == 1:
+		size = "1 message"
 	}
-	messageWord := "messages"
-	if count == 1 {
-		messageWord = "message"
-	}
-	if w <= 80 {
-		messageWord = "msgs"
-		if count == 1 {
-			messageWord = "msg"
-		}
-	}
-	parts := []string{fmt.Sprintf("%d %s", count, messageWord)}
-	if w <= 80 {
-		parts[0] = fmt.Sprintf("%d", count)
-	}
+	parts := []string{size}
 	if harness := m.partyHarness(c.workerSession); harness != "" {
 		parts = append(parts, harness)
 	}
@@ -524,19 +452,12 @@ func (m Model) workerConversationLine(c messageConversation, w int, selected boo
 	if w <= 80 {
 		// At 80 columns the status is the first thing after the name, so the
 		// cut cannot take "done" away.
-		tail = statusStyle.Render(status)
-		if suffix != "" {
-			tail += sDim.Render(" · " + suffix)
-		}
+		tail = statusStyle.Render(status) + sDim.Render(" · "+suffix)
 	} else {
 		tail = sDim.Render(suffix + " · " + status)
 	}
 	room := max(w-ansi.StringWidth(lead)-ansi.StringWidth(tail)-1, 0)
-	line := lead + padStyled(lipgloss.NewStyle().Foreground(roleText).Render(clip(content, room)), room) + " " + tail
-	if selected {
-		line = selectedRow(line)
-	}
-	return clip(line, w)
+	return lead + padStyled(lipgloss.NewStyle().Foreground(roleText).Render(clip(content, room)), room) + " " + tail
 }
 
 // workerRunTime is the run time the latest worker notice reported, or the time
@@ -547,10 +468,8 @@ func (m Model) workerRunTime(c messageConversation) string {
 		if it == nil {
 			continue
 		}
-		for _, line := range strings.Split(it.Body, "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), "run time: ") {
-				return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "run time: "))
-			}
+		if run, ok := noticeField(it.Body, "run time: "); ok {
+			return run
 		}
 	}
 	if a, ok := m.agentByID(c.workerSession); ok && a.Worker != nil && a.Worker.StartedAt > 0 {
@@ -600,11 +519,7 @@ func (m Model) workerPR(c messageConversation) string {
 
 // systemConversationLine is one grouped system row: kind, recipient, and how
 // many arrived today.
-func (m Model) systemConversationLine(c messageConversation, w int, selected bool) string {
-	lead := "  "
-	if selected {
-		lead = lipgloss.NewStyle().Foreground(roleAccent).Render("▸") + " "
-	}
+func (m Model) systemConversationLine(c messageConversation, w int, lead string) string {
 	label := c.systemKind.label(true)
 	if label == "" {
 		label = "notices"
@@ -619,11 +534,7 @@ func (m Model) systemConversationLine(c messageConversation, w int, selected boo
 	}
 	suffix := fmt.Sprintf("%d %s", count, word)
 	room := max(w-ansi.StringWidth(lead)-ansi.StringWidth(suffix)-1, 0)
-	line := lead + padStyled(lipgloss.NewStyle().Foreground(roleText).Render(clip(content, room)), room) + " " + sDim.Render(suffix)
-	if selected {
-		line = selectedRow(line)
-	}
-	return clip(line, w)
+	return lead + padStyled(lipgloss.NewStyle().Foreground(roleText).Render(clip(content, room)), room) + " " + sDim.Render(suffix)
 }
 
 // workerTaskLine is the first line of the task the worker was started with,
@@ -675,15 +586,25 @@ func (m Model) workerThreadStatus(c messageConversation) string {
 	return "unknown"
 }
 
+// workerNoticeMark opens every worker notice.
+const workerNoticeMark = "[agent-net worker notice]"
+
+// noticeField is the value of the first line of a body that starts with key.
+func noticeField(body, key string) (string, bool) {
+	for _, line := range strings.Split(body, "\n") {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), key); ok {
+			return strings.TrimSpace(value), true
+		}
+	}
+	return "", false
+}
+
 func workerNoticeStatus(body string) (string, bool) {
-	if !strings.HasPrefix(strings.TrimSpace(body), "[agent-net worker notice]") {
+	if !strings.HasPrefix(strings.TrimSpace(body), workerNoticeMark) {
 		return "", false
 	}
-	for _, line := range strings.Split(body, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "status: ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "status: ")), true
-		}
+	if status, ok := noticeField(body, "status: "); ok {
+		return status, true
 	}
 	return "stopped", true
 }
@@ -723,90 +644,32 @@ func (m Model) missingMessageBody(it *feedItem) string {
 }
 
 func workerNoticeLine(body string) (string, bool) {
-	if !strings.HasPrefix(strings.TrimSpace(body), "[agent-net worker notice]") {
+	status, ok := workerNoticeStatus(body)
+	if !ok {
 		return "", false
-	}
-	status, run, files := "", "", ""
-	for _, line := range strings.Split(body, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "status: ") {
-			status = strings.TrimPrefix(line, "status: ")
-		}
-		if strings.HasPrefix(line, "run time: ") {
-			run = strings.TrimPrefix(line, "run time: ")
-		}
-		if strings.Contains(line, " files changed") || strings.Contains(line, " file changed") {
-			files = strings.Fields(line)[0] + " files"
-		}
-	}
-	if status == "" {
-		status = "stopped"
 	}
 	mark := "✓"
 	if status != "done" {
 		mark = "✗"
 	}
 	out := mark + " " + status
-	if run != "" {
+	if run, ok := noticeField(body, "run time: "); ok {
 		out += " · " + run
 	}
-	if files != "" {
-		out += " · " + files
+	for _, line := range strings.Split(body, "\n") {
+		if strings.Contains(line, " files changed") || strings.Contains(line, " file changed") {
+			return out + " · " + strings.Fields(line)[0] + " files", true
+		}
 	}
 	return out, true
 }
-func (m Model) conversationChat(c messageConversation, w int) []string {
-	if c.event {
-		return []string{sDim.Render("System event")}
-	}
-	if c.system {
-		return m.systemConversationLines(c, w)
-	}
-	return m.conversationLines(c, w)
-}
-
-// systemConversationLines shows the messages of one system group. The newest
-// conversation's full messages come from the normal detail read; the older
-// rows keep their stored last line, which is what the page holds.
-func (m Model) systemConversationLines(c messageConversation, w int) []string {
-	var msgs []threadMsg
-	seen := map[string]bool{}
-	if d, ok := m.convDetail[c.convID]; ok && d.err == "" {
-		for i := len(d.msgs) - 1; i >= 0; i-- {
-			msg := d.msgs[i]
-			if msg.ID == "" || seen[msg.ID] {
-				continue
-			}
-			seen[msg.ID] = true
-			msgs = append(msgs, threadMsg{id: msg.ID, parent: msg.ParentID, from: msg.From, fromCTO: msg.FromCTO,
-				ownerInstruction: msg.OwnerInstruction, at: msg.CreatedAt, body: msg.Body})
-		}
-	}
-	out := m.threadLines(msgs, w)
-	for _, line := range c.systemLines {
-		for _, wrapped := range wrap(line, w) {
-			out = append(out, sDim.Render(wrapped))
-		}
-	}
-	if len(out) == 0 {
-		out = append(out, sDim.Render("loading messages"))
-	}
-	return out
-}
-
 func (m Model) selectedConversationItem() *feedItem {
-	rows := m.messageConversations()
-	if len(rows) == 0 {
+	row, ok := m.selectedConversation()
+	if !ok || len(row.items) == 0 {
 		return nil
 	}
-	row := rows[m.selectedConversationIndex(rows)]
-	for _, i := range row.items {
-		if i == m.feedCur {
-			return m.feedItemAt(i)
-		}
-	}
-	if len(row.items) == 0 {
-		return nil
+	if slices.Contains(row.items, m.feedCur) {
+		return m.feedItemAt(m.feedCur)
 	}
 	return m.feedItemAt(row.items[0])
 }

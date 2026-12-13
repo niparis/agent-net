@@ -268,7 +268,7 @@ func TestMessageOrderingInstructionMarkAndColorLegend(t *testing.T) {
 	m.feed.byMsg["older"].Snippet = "Older agent note"
 	m.feed.byMsg["recent"].Snippet = "Waiting on test"
 	rows := m.messageConversations()
-	if len(rows) != 3 || rows[0].to != b || rows[1].to != "s_third" || !rows[2].ownerInstruction {
+	if len(rows) != 3 || rows[0].to != b || rows[1].to != "s_third" || !rows[2].ownerNamed {
 		t.Fatalf("threads are newest first, the owner's instruction included: %+v", rows)
 	}
 	m.messageSubtab = messageWorkers

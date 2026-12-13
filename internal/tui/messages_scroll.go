@@ -86,12 +86,7 @@ func (m *Model) scrollThread(delta int) {
 
 // markLatestMessage selects the newest message of the open conversation.
 func (m *Model) markLatestMessage() {
-	rows := m.messageConversations()
-	if len(rows) == 0 {
-		return
-	}
-	row := rows[m.selectedConversationIndex(rows)]
-	if len(row.items) > 0 {
+	if row, ok := m.selectedConversation(); ok && len(row.items) > 0 {
 		m.feedCur = row.items[len(row.items)-1]
 	}
 }

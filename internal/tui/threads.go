@@ -212,25 +212,14 @@ func reportsBlocked(body string) bool {
 }
 
 // groupSystemKind finds the newest agent-net message in a conversation,
-// classifies it, and names its recipient. A native MCP removal comes from the
-// owner session, so the fallback checks the latest line's words too.
+// classifies it, and names its recipient.
 func (m Model) groupSystemKind(c messageConversation) (systemKind, string, bool) {
 	for i := len(c.items) - 1; i >= 0; i-- {
 		it := m.feedItemAt(c.items[i])
-		if it == nil || !it.isMessage() {
-			continue
-		}
-		if it.From == "agent-net" {
+		if it != nil && it.isMessage() && it.From == "agent-net" {
 			k, ok := classifySystemMessage(it.From, it.Body)
 			return k, it.To, ok
 		}
-	}
-	if c.from == "agent-net" {
-		k, ok := classifySystemMessage(c.from, c.lastLine)
-		return k, c.to, ok
-	}
-	if k, ok := classifySystemMessage("", c.lastLine); ok {
-		return k, c.to, true
 	}
 	return systemOther, "", false
 }
@@ -253,13 +242,13 @@ func (m Model) threadParticipants(c messageConversation) string {
 		}
 	}
 	var flags []string
-	if c.ownerNamed || c.ownerInstruction {
+	if c.ownerNamed {
 		flags = append(flags, "owner")
 	}
 	if c.blocked {
 		flags = append(flags, "blocked")
 	}
-	if burst := c.burst || m.threadBurst(c); burst {
+	if m.threadBurst(c) {
 		flags = append(flags, fmt.Sprintf("burst %d/h", max(c.peakHour, 20)))
 	}
 	if len(flags) > 0 {
@@ -282,18 +271,11 @@ func (m Model) partyType(id, harness string) string {
 		if a.Harness == "bot" {
 			return "app"
 		}
-		if protocol.IsOwner(a.Harness) {
-			return "session"
-		}
 		return "session"
 	}
 	switch harness {
 	case "bot":
 		return "app"
-	case "agent-net":
-		return "system"
-	case "owner":
-		return "session"
 	case "":
 		return "ended"
 	}
@@ -347,37 +329,16 @@ func (m Model) sessionTeam(id string) string {
 	return ""
 }
 
-// threadMatchesProject and threadMatchesTeam apply the two filters. A thread
-// matches when either party does; an ended session with no project or team
-// stays out of a named filter and in the all view.
-func (m Model) threadMatchesProject(c messageConversation) bool {
-	if m.threadProject == "" {
-		return true
-	}
-	for _, id := range []string{c.from, c.to} {
-		if m.sessionProject(id) == m.threadProject {
-			return true
-		}
-	}
-	return false
-}
-
-func (m Model) threadMatchesTeam(c messageConversation) bool {
-	if m.threadTeam == "" {
-		return true
-	}
-	for _, id := range []string{c.from, c.to} {
-		if m.sessionTeam(id) == m.threadTeam {
-			return true
-		}
-	}
-	return false
+// threadMatches applies the project or the team filter. A thread matches when
+// either party does; an ended session with no project or team stays out of a
+// named filter and in the all view.
+func threadMatches(c messageConversation, want string, of func(string) string) bool {
+	return want == "" || of(c.from) == want || of(c.to) == want
 }
 
 // threadMatchesText is the existing / search, over the same facts the list
 // shows. Bodies are searched when the feed holds them.
-func (m Model) threadMatchesText(c messageConversation) bool {
-	needle := strings.ToLower(firstNonEmpty(m.uiFilter, m.filter))
+func (m Model) threadMatchesText(c messageConversation, needle string) bool {
 	if needle == "" {
 		return true
 	}
@@ -399,19 +360,19 @@ func (m Model) threadMatchesText(c messageConversation) bool {
 // filters, the text search, and the sort. Grouping runs on rows the screen
 // already holds: no gateway call is made here.
 func (m Model) visibleConversations(rows []messageConversation) []messageConversation {
+	needle := strings.ToLower(firstNonEmpty(m.uiFilter, m.filter))
 	out := make([]messageConversation, 0, len(rows))
 	for _, r := range rows {
 		if m.threadTab(r) != m.messageSubtab {
 			continue
 		}
-		if !m.threadMatchesProject(r) || !m.threadMatchesTeam(r) || !m.threadMatchesText(r) {
+		if !threadMatches(r, m.threadProject, m.sessionProject) || !threadMatches(r, m.threadTeam, m.sessionTeam) || !m.threadMatchesText(r, needle) {
 			continue
 		}
 		out = append(out, r)
 	}
 	if m.messageSubtab == messageSystem {
 		out = m.systemThreads(out)
-		needle := strings.ToLower(firstNonEmpty(m.uiFilter, m.filter))
 		for i, it := range m.feed.items {
 			if it.isMessage() {
 				continue
@@ -428,18 +389,26 @@ func (m Model) visibleConversations(rows []messageConversation) []messageConvers
 				return out[i].today > out[j].today
 			}
 		}
-		if out[i].at.Equal(out[j].at) {
-			return out[i].id > out[j].id
-		}
-		return out[i].at.After(out[j].at)
+		return newerThread(out[i], out[j])
 	})
 	return out
+}
+
+// newerThread is the list's order: the latest first, with ids breaking a tie.
+func newerThread(a, b messageConversation) bool {
+	if a.at.Equal(b.at) {
+		return a.id > b.id
+	}
+	return a.at.After(b.at)
 }
 
 // systemThreads groups system messages by kind and recipient. Each stored
 // system message is its own conversation, so the count and the today figure
 // are sums over the rows the TUI holds.
 func (m Model) systemThreads(rows []messageConversation) []messageConversation {
+	// Newest first, so a group starts from its newest row and lists its lines
+	// in that order.
+	sort.SliceStable(rows, func(i, j int) bool { return newerThread(rows[i], rows[j]) })
 	groups := map[string]*messageConversation{}
 	for _, r := range rows {
 		to := r.recipient
@@ -452,20 +421,21 @@ func (m Model) systemThreads(rows []messageConversation) []messageConversation {
 			g = &messageConversation{
 				id: "system:" + key, system: true, systemKind: r.systemKind,
 				from: "agent-net", to: to, recipient: to, toName: r.toName,
-				at: r.at, convID: r.convID, links: append([]string(nil), r.links...),
+				at: r.at, convID: r.convID,
 			}
 			groups[key] = g
 		}
 		g.count += max(r.count, 1)
 		g.items = append(g.items, r.items...)
-		if r.at.After(g.at) {
-			g.at = r.at
-			g.lastLine = r.lastLine
-			g.convID = r.convID
-			g.links = append(g.links, r.links...)
+		// Only the gateway sends a last line. A notice the feed alone has, or
+		// has newer, is read from its message.
+		line := r.lastLine
+		if it := m.latestItem(r); line == "" && it != nil {
+			line = firstNonEmpty(it.Snippet, m.missingMessageBody(it))
 		}
-		if r.lastLine != "" {
-			g.systemLines = append(g.systemLines, m.clock(r.at)+"  "+r.lastLine)
+		if line != "" {
+			g.lastLine = firstNonEmpty(g.lastLine, line)
+			g.systemLines = append(g.systemLines, m.clock(r.at)+"  "+line)
 		}
 		if m.sameDay(r.at, m.now()) {
 			g.today++
@@ -494,6 +464,14 @@ func (m Model) sameDay(a, b time.Time) bool {
 	return a.Year() == b.Year() && a.YearDay() == b.YearDay()
 }
 
+// latestItem is the last live message of a row, if it has any.
+func (m Model) latestItem(c messageConversation) *feedItem {
+	if len(c.items) == 0 {
+		return nil
+	}
+	return m.feedItemAt(c.items[len(c.items)-1])
+}
+
 // threadState is the label the owner asked for: waiting for a reply, answered,
 // or held at the gateway. A failed or expired request keeps its own word.
 func (m Model) threadState(c messageConversation) string {
@@ -501,10 +479,8 @@ func (m Model) threadState(c messageConversation) string {
 		return ""
 	}
 	typ, state := c.typ, c.state
-	if len(c.items) > 0 {
-		if it := m.feedItemAt(c.items[len(c.items)-1]); it != nil {
-			typ, state = it.Type, it.State
-		}
+	if it := m.latestItem(c); it != nil {
+		typ, state = it.Type, it.State
 	}
 	switch {
 	case state == protocol.StateHeldBySession:
@@ -528,10 +504,8 @@ func (m Model) threadState(c messageConversation) string {
 // already reports it; no extra read is made.
 func (m Model) gatewayHeld(c messageConversation) int {
 	to := c.to
-	if len(c.items) > 0 {
-		if it := m.feedItemAt(c.items[len(c.items)-1]); it != nil && it.To != "" {
-			to = it.To
-		}
+	if it := m.latestItem(c); it != nil && it.To != "" {
+		to = it.To
 	}
 	if a, ok := m.agentByID(to); ok {
 		return a.GatewayHeld
@@ -610,22 +584,13 @@ func linksIn(text string) []string {
 	return out
 }
 
-// linkLabel shortens a link for the conversation header.
-func linkLabel(link string) string {
-	if len(link) > 52 {
-		return link[:51] + "…"
-	}
-	return link
-}
-
 // threadLinkJump names the selected thread's PRs, changes and asks. A PR URL
 // has no open action in the TUI, so every link is named in the notice.
 func (m Model) threadLinkJump() (Model, tea.Cmd) {
-	rows := m.messageConversations()
-	if len(rows) == 0 {
+	row, ok := m.selectedConversation()
+	if !ok {
 		return m, nil
 	}
-	row := rows[m.selectedConversationIndex(rows)]
 	links := m.threadLinks(row)
 	if len(links) == 0 {
 		m.fail("This thread names no PR, change or ask.")
