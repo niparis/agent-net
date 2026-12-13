@@ -144,7 +144,7 @@ func (d *Daemon) ctoTrustBeforeStart(ctx context.Context, fields map[string]json
 		return nil
 	}
 	raw, _ := json.Marshal(args)
-	_, err := d.executeImmediateCTOTool(ctx, "session_change", raw)
+	_, err := routeCTOTool(ctx, "session_change", raw, d.executeImmediateCTOTool)
 	return err
 }
 

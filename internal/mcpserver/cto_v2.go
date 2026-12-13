@@ -20,89 +20,27 @@ var ctoV2Tools = map[string]bool{
 	"settings_change": true, "project_change": true, "mcp_call": true, "cto_new": true,
 }
 
-var ctoActionRoutes = map[string]map[string]string{
-	"answer":          {"held": "held_answer", "outcome": "outcome_overrule"},
-	"mcp_change":      {"add": "mcp_add", "remove": "mcp_remove", "test": "mcp_test", "enable": "mcp_enable"},
-	"settings_change": {"values_write": "settings_values_write", "values_undo": "settings_values_undo", "worker_profile_add": "worker_profile_add", "worker_profile_remove": "worker_profile_remove", "worker_providers": "worker_providers_set", "protected_providers": "protected_providers_set", "score": "score_set", "integrations": "integrations_set", "notifications": "notification_settings", "cto": "cto_settings", "machine_name": "node_rename", "machine_remove": "machine_remove", "machine_rotate": "machine_rotate", "process_stop": "process_stop", "invite": "invite"},
-	"project_change":  {"add": "project_add", "remove": "project_remove", "display": "project_display_set", "create": "project_create"},
-}
-
-// ValidateCTOActionSchema validates the selected concrete action before it is
-// sent to the daemon. Semantic and state validation remain daemon owned.
+// ValidateCTOActionSchema validates the selected action of a merged CTO tool
+// against the catalog schema and the one action table. Semantic and state
+// validation remain daemon owned.
 func ValidateCTOActionSchema(tool string, raw json.RawMessage) error {
 	var args map[string]any
 	if err := json.Unmarshal(raw, &args); err != nil || args == nil {
 		return fmt.Errorf("arguments must be an object; example: %s", actionExample(tool))
 	}
-	selector := "action"
-	if tool == "answer" {
-		selector = "kind"
-	}
-	if tool == "settings_change" {
-		selector = "area"
+	selector := CTOActionField(tool)
+	if selector == "" {
+		return fmt.Errorf("unknown CTO tool %q", tool)
 	}
 	action, _ := args[selector].(string)
 	if action == "" {
 		return fmt.Errorf("%s is required; example: %s", selector, actionExample(tool))
 	}
-	concrete := ctoActionRoutes[tool][action]
-	if concrete == "" {
-		concrete = map[string]string{
-			"graph_change": map[string]string{
-				"charter_set": "charter_set", "node_add": "node_add", "node_remove": "node_remove",
-				"edge_set": "edge_set", "edge_remove": "edge_remove", "settings_set": "node_settings_set",
-				"undo": "graph_undo", "repo_create": "repo_create", "repo_archive": "repo_archive",
-				"agent_create": "agent_create", "agent_tombstone": "agent_tombstone",
-				"lead_set":  "lead_set",
-				"scope_set": "scope_set", "scope_remove": "scope_remove",
-			}[action],
-			"session_change": map[string]string{"rename": "session_rename", "replace": "session_replace", "trust": "session_trust", "mcp_servers": "folder_mcp", "session_start": "session_start", "merger_start": "merger_start", "merger_stop": "merger_stop", "stop": "session_stop", "resume": "session_resume", "restart": "session_restart"}[action],
-			"worker_change":  map[string]string{"start": "worker_start", "stop": "worker_stop"}[action],
-		}[tool]
-	}
-	if concrete == "" {
+	spec, ok := CTOActionFor(tool, action)
+	if !ok || spec.Hidden {
 		return fmt.Errorf("unknown %s action %q; example: %s", tool, action, actionExample(tool))
 	}
-	fields := ctoConcreteTools[concrete].fields
-	allowed := map[string]bool{selector: true}
-	for name := range fields {
-		allowed[name] = true
-	}
-	allowed["reason"] = true
-	allowed["owner_words"] = true
-	for name := range args {
-		if !allowed[name] {
-			return fmt.Errorf("field %q is not valid for %s action %q; example: %s", name, tool, action, actionExample(tool))
-		}
-	}
-	filtered := map[string]any{}
-	for k, v := range args {
-		if k != selector && k != "reason" && k != "owner_words" {
-			filtered[k] = v
-		}
-	}
-	b, _ := json.Marshal(filtered)
-	if err := CTOArguments(concrete, b); err != nil {
-		return fmt.Errorf("invalid %s action %q: %w; example: %s", tool, action, err, actionExample(tool))
-	}
-	if err := validateCTOActionRequired(tool, action, args); err != nil {
-		return err
-	}
-	if tool == "session_change" && action == "session_start" {
-		if strings.TrimSpace(stringValue(args["project"])) == "" && strings.TrimSpace(stringValue(args["path"])) == "" {
-			return fmt.Errorf("session_start needs a nonempty project or path; example: %s", actionExample(tool))
-		}
-	}
-	if tool == "worker_change" && action == "start" {
-		continuing := strings.TrimSpace(stringValue(args["continue"])) != ""
-		if continuing && (strings.TrimSpace(stringValue(args["machine"])) != "" || strings.TrimSpace(stringValue(args["base"])) != "" || strings.TrimSpace(stringValue(args["isolation"])) != "") {
-			return fmt.Errorf("worker continuation cannot set machine, base or isolation; example: %s", actionExample(tool))
-		}
-		if !continuing && (strings.TrimSpace(stringValue(args["project"])) == "" || strings.TrimSpace(stringValue(args["task"])) == "") {
-			return fmt.Errorf("worker start needs project and task; example: %s", actionExample(tool))
-		}
-	}
-	return nil
+	return validateCTOActionSpec(ctoCatalogTools[tool].InputSchema, spec, args, true)
 }
 
 func stringValue(v any) string { s, _ := v.(string); return s }
@@ -128,102 +66,6 @@ func actionExample(tool string) string {
 	}
 }
 
-func validateCTOActionRequired(tool, action string, args map[string]any) error {
-	required := []string{}
-	example := actionExampleFor(tool, action)
-	switch tool {
-	case "graph_change":
-		switch action {
-		case "repo_create", "agent_create", "node_remove":
-			required = []string{"name"}
-		case "repo_archive", "agent_tombstone", "lead_set":
-			required = []string{"ref"}
-		case "scope_set", "scope_remove":
-			required = []string{"node", "kind", "to"}
-		}
-	case "session_change":
-		if action == "merger_start" || action == "merger_stop" {
-			required = []string{"project"}
-		}
-		if action == "stop" || action == "resume" || action == "restart" {
-			required = []string{"session_id"}
-		}
-		if action == "replace" {
-			required = []string{"old_session", "new_session"}
-		}
-		if action == "mcp_servers" {
-			if nonempty(args["project"]) == nonempty(args["path"]) {
-				return fmt.Errorf("mcp_servers needs exactly one of project or path, and approve or disable; example: %s", example)
-			}
-			required = []string{"mcp_servers"}
-		}
-		if action == "trust" {
-			hasSession := nonempty(args["session_id"])
-			hasFolder := nonempty(args["project"]) || nonempty(args["path"])
-			bothFolders := nonempty(args["project"]) && nonempty(args["path"])
-			if hasSession == hasFolder || bothFolders {
-				return fmt.Errorf("trust needs either session_id with on, or exactly one of project or path; example: %s", example)
-			}
-			if hasSession {
-				required = []string{"on"}
-			}
-		}
-	case "answer":
-		switch action {
-		case "held":
-			required = []string{"message_id", "action"}
-		case "inbox":
-			required = []string{"id", "answer"}
-		case "outcome":
-			required = []string{"reply_id", "action"}
-		}
-	case "mcp_change":
-		switch action {
-		case "add":
-			required = []string{"server"}
-		case "remove", "test":
-			required = []string{"name"}
-		case "enable":
-			required = []string{"name", "enabled"}
-		}
-	case "settings_change":
-		if action == "operator" {
-			required = []string{"method", "arguments"}
-		}
-		if action == "values_write" {
-			required = []string{"changes"}
-		}
-		if action == "values_undo" {
-			required = []string{"revision"}
-		}
-		if action == "notifications" {
-			required = []string{"disabled"}
-		}
-		if action == "machine_remove" || action == "machine_rotate" {
-			required = []string{"node_id"}
-		}
-		if action == "score" {
-			required = []string{"model"}
-		}
-		if action == "process_stop" {
-			// The machine is always named: a stop never defaults to this machine.
-			if pids, _ := args["pids"].([]any); !nonempty(args["node_id"]) || len(pids) == 0 {
-				return fmt.Errorf("process_stop needs node_id and a nonempty pids list; example: %s", example)
-			}
-		}
-	case "project_change":
-		if action == "create" {
-			required = []string{"path"}
-		}
-	}
-	for _, key := range required {
-		if _, ok := args[key]; !ok || args[key] == nil {
-			return fmt.Errorf("%s requires %s; example: %s", action, key, example)
-		}
-	}
-	return nil
-}
-
 func actionExampleFor(tool, action string) string {
 	switch tool {
 	case "graph_change":
@@ -234,10 +76,7 @@ func actionExampleFor(tool, action string) string {
 			return `{"action":"scope_remove","node":"agent-id","kind":"merge","to":"repo:repo-name"}`
 		}
 	case "answer":
-		switch action {
-		case "inbox":
-			return `{"kind":"inbox","id":"inbox-id","answer":"approve"}`
-		case "outcome":
+		if action == "outcome" {
 			return `{"kind":"outcome","reply_id":"message-id","action":"let_stand"}`
 		}
 	case "session_change":

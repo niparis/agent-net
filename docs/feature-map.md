@@ -366,7 +366,7 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `mcp_change` | cto | Manage shared MCP servers: add, remove, test or enable one. | `add`, `remove`, `test`, `enable` |
 | `project_change` | cto | Add, remove, rename or create a project at once. | `add`, `remove`, `display`, `create` |
 | `projects_layout` | cto | Read-only project layout of online machines: roots, groups, remotes and newest commits. | - |
-| `session_change` | cto | Change a session: rename, replace, trust, policy, start, stop, resume, restart, or merger start or stop. | `rename`, `replace`, `trust`, `mcp_servers`, `policy`, `session_start`, `merger_start`, `merger_stop`, `stop`, `resume`, `restart` |
+| `session_change` | cto | Change a session: rename, replace, trust, mcp servers, start, stop, resume, restart, or merger start or stop. | `rename`, `replace`, `trust`, `mcp_servers`, `session_start`, `merger_start`, `merger_stop`, `stop`, `resume`, `restart` |
 | `sessions_archive` | cto | Archive offline sessions. Records can be restored by the owner. | - |
 | `settings_change` | cto | Change settings values or undo a revision at once. Machine removal, token rotation, process stop and the owner operations are rare ops in cto_op. | - |
 | `worker_change` | cto | Start or stop a worker with a complete brief. | `start`, `stop` |

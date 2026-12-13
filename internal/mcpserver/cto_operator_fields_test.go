@@ -49,8 +49,7 @@ var ctoOperatorRequests = map[string]func() any{
 
 // ctoOperatorTranslatedTools are operator-backed tools whose schema fields are
 // not the request struct's fields: the daemon rewrites them first (trust into
-// trust_claude, and so on). Their own routing
-// test covers the rewrite.
+// trust_claude, and so on). Their own routing test covers the rewrite.
 var ctoOperatorTranslatedTools = map[string]string{
 	"session_start":         "trust becomes trust_claude",
 	"session_resume":        "trust becomes trust_folder",
@@ -64,12 +63,10 @@ var ctoOperatorTranslatedTools = map[string]string{
 	"machine_rotate":        "handled by the machine action",
 	"merger_start":          "starts a merger session",
 	"merger_stop":           "stops a merger session",
-	"owner_operation":       "arguments are checked per method by the operator decode",
 	"integrations_set":      "owner settings transport",
 	"notification_settings": "owner preference transport",
 	"cto_settings":          "owner settings transport",
 	"invite":                "prints an install line",
-	"cto_send":              "queues a CTO instruction",
 	"cto_new":               "starts a CTO conversation",
 }
 
@@ -78,14 +75,15 @@ var ctoOperatorTranslatedTools = map[string]string{
 // struct. A field the struct lacks would be dropped without a word.
 func TestCTOOperatorToolSchemaFieldsDecode(t *testing.T) {
 	for name, request := range ctoOperatorRequests {
-		spec, ok := ctoConcreteTools[name]
+		spec, ok := CTOActionByConcrete(name)
 		if !ok {
 			t.Errorf("mapped tool %s is not a concrete CTO tool", name)
 			continue
 		}
+		props := ctoSchemaProperties(t, ctoCatalogTools[spec.Tool])
 		fields := map[string]any{}
-		for field, def := range spec.fields {
-			fields[field] = schemaPlaceholder(def)
+		for _, field := range spec.Fields {
+			fields[field] = schemaPlaceholder(field, props[field])
 		}
 		raw, err := json.Marshal(fields)
 		if err != nil {
@@ -98,18 +96,29 @@ func TestCTOOperatorToolSchemaFieldsDecode(t *testing.T) {
 		}
 	}
 	for name := range ctoOperatorTranslatedTools {
-		if _, ok := ctoConcreteTools[name]; !ok {
-			if _, ok := ctoTools[name]; !ok {
-				t.Errorf("translated tool %s is not a CTO tool", name)
-			}
+		if _, ok := CTOActionByConcrete(name); ok {
+			continue
 		}
+		if _, ok := ctoCatalogTools[name]; ok {
+			continue
+		}
+		t.Errorf("translated tool %s is not a CTO tool", name)
 	}
 }
 
 // schemaPlaceholder gives a field a value of its own type, so a struct's
 // custom unmarshalers see the shape the tool advertises.
-func schemaPlaceholder(f ctoField) any {
-	switch f.typ {
+func schemaPlaceholder(name string, prop map[string]any) any {
+	switch name {
+	case "ref", "lead":
+		return map[string]any{"kind": "agent", "id": "fixture"}
+	case "from", "to":
+		return "fixture"
+	}
+	if _, ok := prop["anyOf"]; ok {
+		return "fixture"
+	}
+	switch prop["type"] {
 	case "boolean":
 		return false
 	case "integer", "number":
@@ -118,10 +127,6 @@ func schemaPlaceholder(f ctoField) any {
 		return []any{}
 	case "object":
 		return map[string]any{}
-	case "graph_ref":
-		return map[string]any{"kind": "agent", "id": "fixture"}
-	case "graph_endpoint":
-		return "fixture"
 	default:
 		return ""
 	}

@@ -3,7 +3,7 @@ package daemon
 // The CTO op tier: rare operations run through cto_op, discovered with
 // cto_ops_list. The op table and its argument schemas live in mcpserver so the
 // server can reject a bad call before it reaches the daemon; the daemon checks
-// again and computes the owner gate from the one class table in cto_classes.go.
+// again and reads the owner gate from the one action table.
 
 import (
 	"encoding/json"
@@ -19,7 +19,7 @@ import (
 // only on the owner's verified words) or irreversible.
 func ctoOpGate(op mcpserver.CTOOp) string {
 	if op.Method == "" {
-		if class, ok := ctoActionClasses[op.Tool][op.Action]; ok && class == ctoOwnerOnly {
+		if spec, ok := mcpserver.CTOActionFor(op.Tool, op.Action); ok && spec.Class == mcpserver.CTOActionOwnerOnly {
 			return "owner_words"
 		}
 		if authority.Irreversible(op.Action) {
