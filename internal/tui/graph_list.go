@@ -31,6 +31,11 @@ func (m Model) graphRows() []graphRow {
 	byKey := map[string]protocol.Node{}
 	var keep []protocol.Node
 	for _, n := range m.mapProjectNodes() {
+		// A folded row keeps its repo key for selection, but the agent supplies
+		// the org position and role used to place that row in the list.
+		if agent, ok := m.mp.merged[n.Name]; ok {
+			n.ReportsTo, n.Role = agent.ReportsTo, agent.Role
+		}
 		if m.mp.dormant[n.Name] && !m.mp.showDormant {
 			continue
 		}
