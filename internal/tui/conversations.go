@@ -330,12 +330,12 @@ func (m Model) conversationMessagesCmd(id string) tea.Cmd {
 	}
 }
 
-// wantConversations loads every page of the stored list in the background, so
-// the whole thread history is on the screen after the first page. The list is
-// usable while the older pages arrive. A page that arrives for the first time
-// starts the next one.
+// wantConversations loads an older page when the owner reaches the end of the
+// rows already on screen. A page that arrives stays idle until they reach its
+// end, so reconnects do not fetch history the owner has not opened yet.
 func (m *Model) wantConversations() tea.Cmd {
-	if m.tab != messagesTab || m.help || !m.convLoaded || m.convNext == "" || m.convLoading {
+	if m.tab != messagesTab || m.help || !m.convLoaded || m.convNext == "" || m.convLoading ||
+		len(m.convs) == 0 || m.selectedConversationIndex(m.convs) < len(m.convs)-1 {
 		return nil
 	}
 	m.convLoading = true

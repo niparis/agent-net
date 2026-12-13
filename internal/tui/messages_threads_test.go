@@ -54,6 +54,19 @@ func pageThreads(src *fakeSource, rows []protocol.ConversationView) {
 	}
 }
 
+func loadAllConversationPages(t *testing.T, m Model) Model {
+	t.Helper()
+	for m.convNext != "" {
+		if len(m.convs) == 0 {
+			t.Fatal("conversation page has no rows to reach")
+		}
+		m.convSel = len(m.convs) - 1
+		next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		m = runCommands(t, next.(Model), cmd)
+	}
+	return m
+}
+
 func TestMessageListLoadsEveryStoredThread(t *testing.T) {
 	src := &fakeSource{snap: fakeSnapshot()}
 	pageThreads(src, threadHistoryRows(500))
@@ -64,22 +77,30 @@ func TestMessageListLoadsEveryStoredThread(t *testing.T) {
 	m = refreshAndRun(t, m, src)
 
 	rows := m.messageConversations()
-	if len(rows) != 500 {
-		t.Fatalf("the list has %d threads, want all 500", len(rows))
+	if len(rows) != conversationPageSize {
+		t.Fatalf("the list has %d threads, want the visible page of %d", len(rows), conversationPageSize)
 	}
-	if got := rows[len(rows)-1].lastLine; got != "Thread 499: the last line of the conversation" {
-		t.Fatalf("the oldest thread is %q", got)
+	if got := rows[len(rows)-1].lastLine; got != "Thread 399: the last line of the conversation" {
+		t.Fatalf("the last thread on the visible page is %q", got)
 	}
 	view := ansi.Strip(strings.Join(m.messagesView(120, 34), "\n"))
 	if !strings.Contains(view, "500 threads") {
-		t.Fatalf("the footer does not count every thread:\n%s", view)
+		t.Fatalf("the footer does not retain the known total:\n%s", view)
+	}
+	if got := len(src.convCalls); got != 1 {
+		t.Fatalf("the initial load made %d conversations calls, want one visible page", got)
 	}
 	golden(t, "messages_all_threads_120x34", m.testView())
 
-	// The oldest thread is reachable: scroll the list to its end.
+	// Reaching each end asks for its next page without preloading it on reconnect.
+	m = loadAllConversationPages(t, m)
+	rows = m.messageConversations()
+	if len(rows) != 500 {
+		t.Fatalf("the list has %d threads after reaching its end, want all 500", len(rows))
+	}
 	m.convSel = len(rows) - 1
 	if got := m.selectedConversationIndex(m.messageConversations()); got != len(rows)-1 {
-		t.Fatalf("the list did not reach its last row: %d", got)
+		t.Fatalf("the list did not reach its last row after loading: %d", got)
 	}
 	view = ansi.Strip(strings.Join(m.messagesView(120, 34), "\n"))
 	ageText := threadAge(t0.Sub(rows[len(rows)-1].at), true)
@@ -105,6 +126,7 @@ func TestOpeningAnOldThreadReadsOnlyItsMessages(t *testing.T) {
 	m.tab, m.focus = messagesTab, focusFeed
 	m = send(m, tea.WindowSizeMsg{Width: 120, Height: 34})
 	m = refreshAndRun(t, m, src)
+	m = loadAllConversationPages(t, m)
 
 	// The list itself carries no message body.
 	for _, row := range m.messageConversations() {
@@ -141,6 +163,7 @@ func TestThreadRemovalReloadsTheList(t *testing.T) {
 	m.tab, m.focus = messagesTab, focusFeed
 	m = send(m, tea.WindowSizeMsg{Width: 120, Height: 34})
 	m = refreshAndRun(t, m, src)
+	m = loadAllConversationPages(t, m)
 	if got := len(m.messageConversations()); got != 500 {
 		t.Fatalf("the list has %d threads, want 500", got)
 	}
@@ -151,6 +174,7 @@ func TestThreadRemovalReloadsTheList(t *testing.T) {
 	pageThreads(src, remaining)
 	src.convVersion = 8
 	m = refreshAndRun(t, m, src)
+	m = loadAllConversationPages(t, m)
 	got := m.messageConversations()
 	if len(got) != 499 {
 		t.Fatalf("the list has %d threads after the removal, want 499", len(got))
@@ -173,8 +197,8 @@ func TestUnchangedThreadPollSendsNoRows(t *testing.T) {
 	m.tab, m.focus = messagesTab, focusFeed
 	m = send(m, tea.WindowSizeMsg{Width: 120, Height: 34})
 	m = refreshAndRun(t, m, src)
-	if src.convSentRows != 500 {
-		t.Fatalf("the first load sent %d rows, want 500", src.convSentRows)
+	if src.convSentRows != conversationPageSize {
+		t.Fatalf("the first load sent %d rows, want %d", src.convSentRows, conversationPageSize)
 	}
 
 	m = refreshAndRun(t, m, src)
@@ -182,10 +206,10 @@ func TestUnchangedThreadPollSendsNoRows(t *testing.T) {
 	if last.IfVersion != src.convVersion || last.Cursor != "" {
 		t.Fatalf("the poll did not send the held version: %+v", last)
 	}
-	if src.convSentRows != 500 {
-		t.Fatalf("an unchanged poll sent %d more rows", src.convSentRows-500)
+	if src.convSentRows != conversationPageSize {
+		t.Fatalf("an unchanged poll sent %d more rows", src.convSentRows-conversationPageSize)
 	}
-	if got := len(m.messageConversations()); got != 500 {
+	if got := len(m.messageConversations()); got != conversationPageSize {
 		t.Fatalf("the list lost rows on an unchanged poll: %d", got)
 	}
 }
