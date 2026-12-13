@@ -10,6 +10,8 @@ import (
 // The page cache and the temp store are set per connection, not per file. So
 // the writer and every read connection of the pool must set them. Each of the
 // pool's connections is checked, because the pool may hand a read to any one.
+// The writer gets a 64 MB cache; each reader gets 8 MB, because the pool has
+// several of them and each one would otherwise hold its own 64 MB.
 func TestStoreConnectionsSetCacheSizeAndTempStore(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
@@ -24,7 +26,7 @@ func TestStoreConnectionsSetCacheSizeAndTempStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.Close()
-	checkConnPragmas(t, "writer", w)
+	checkConnPragmas(t, "writer", w, -65536)
 
 	var pool []*sql.Conn
 	defer func() {
@@ -41,14 +43,13 @@ func TestStoreConnectionsSetCacheSizeAndTempStore(t *testing.T) {
 		pool = append(pool, c)
 	}
 	for i, c := range pool {
-		checkConnPragmas(t, fmt.Sprintf("read connection %d", i), c)
+		checkConnPragmas(t, fmt.Sprintf("read connection %d", i), c, -8192)
 	}
 }
 
 // checkConnPragmas reads back the cache size and the temp store of one
-// connection. The cache is 64 MB (a negative value is in KiB); temp_store 2 is
-// MEMORY.
-func checkConnPragmas(t testing.TB, name string, c *sql.Conn) {
+// connection. A negative cache size is in KiB; temp_store 2 is MEMORY.
+func checkConnPragmas(t testing.TB, name string, c *sql.Conn, wantCacheSize int) {
 	t.Helper()
 	ctx := context.Background()
 	var cacheSize, tempStore int
@@ -58,7 +59,7 @@ func checkConnPragmas(t testing.TB, name string, c *sql.Conn) {
 	if err := c.QueryRowContext(ctx, `PRAGMA temp_store`).Scan(&tempStore); err != nil {
 		t.Fatal(err)
 	}
-	if cacheSize != -65536 || tempStore != 2 {
-		t.Fatalf("%s: cache_size %d, temp_store %d; want -65536 and 2 (MEMORY)", name, cacheSize, tempStore)
+	if cacheSize != wantCacheSize || tempStore != 2 {
+		t.Fatalf("%s: cache_size %d, temp_store %d; want %d and 2 (MEMORY)", name, cacheSize, tempStore, wantCacheSize)
 	}
 }

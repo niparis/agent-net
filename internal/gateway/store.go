@@ -466,10 +466,11 @@ END;
 // gateway runs a few hundred different statements.
 const stmtCacheSize = 1024
 
-// connPragmas is added to the DSN of every connection, the writer and each read
-// connection, because both settings are per connection. SQLite's default page
-// cache is 2 MB, far smaller than the database, so most page reads miss it. A
-// negative cache_size is in KiB: this allows 64 MB per connection. temp_store
+// connPragmas holds the writer's settings only. Read connections use
+// readConnPragmas in store_pool.go, with a smaller cache. Both settings are per
+// connection, so each connection needs them in its own DSN. SQLite's default
+// page cache is 2 MB, far smaller than the database, so most page reads miss it.
+// A negative cache_size is in KiB: this allows 64 MB for the writer. temp_store
 // keeps the temporary b-trees of sorts in memory too.
 const connPragmas = "&_pragma=cache_size(-65536)&_pragma=temp_store(memory)"
 

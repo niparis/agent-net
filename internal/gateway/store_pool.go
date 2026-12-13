@@ -34,6 +34,12 @@ import (
 // runs on the writer (tests and benchmarks).
 var readPoolMax = 4
 
+// readConnPragmas is the per-connection settings of a read connection. Its page
+// cache is 8 MB, not the writer's 64 MB: the pool holds up to four readers, and
+// at 64 MB each they took 256 MB on top of the writer, which pushed the machine
+// into swap.
+const readConnPragmas = "&_pragma=cache_size(-8192)&_pragma=temp_store(memory)"
+
 // readPoolSize is how many read connections to open.
 func readPoolSize() int {
 	n := min(readPoolMax, runtime.GOMAXPROCS(0))
@@ -120,7 +126,7 @@ func (s *Store) openReadPool() error {
 	// connection that the driver opens another way. WAL is already on: the
 	// writer set it, and it is a property of the file. The wait for a busy file
 	// is the writer's.
-	dsn := "file:" + s.path + "?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)" + connPragmas
+	dsn := "file:" + s.path + "?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)" + readConnPragmas
 	rc, err := s.connector.NewReader(dsn, stmtCacheSize)
 	if err != nil {
 		return fmt.Errorf("read pool: %w", err)
