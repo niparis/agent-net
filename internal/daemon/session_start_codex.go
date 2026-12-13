@@ -31,14 +31,14 @@ func (d *Daemon) prepareOwnerCodex(ctx context.Context, r protocol.StartedSessio
 // control socket starts the server with Codex's own command, then dials again.
 func (d *Daemon) dialOwnerCodex(ctx context.Context) (*codexRPC, error) {
 	sock := codexSocketPath(d.cfg.CodexHome)
-	rpc, err := dialCodexSocket(ctx, sock, d.helloVersion(), nil)
+	rpc, err := dialCodexSocketWithAnswer(ctx, sock, d.helloVersion(), nil, leaveCodexRequestUnanswered)
 	if !codexServerDown(err) {
 		return rpc, err
 	}
 	if err := d.startCodexAppServer(ctx); err != nil {
 		return nil, fmt.Errorf("cannot start the Codex app server: %w", err)
 	}
-	return dialCodexSocket(ctx, sock, d.helloVersion(), nil)
+	return dialCodexSocketWithAnswer(ctx, sock, d.helloVersion(), nil, leaveCodexRequestUnanswered)
 }
 
 func (d *Daemon) prepareOwnerCodexThread(ctx context.Context, r protocol.StartedSession, resume bool) (protocol.StartedSession, error) {
@@ -399,3 +399,5 @@ func (d *Daemon) launchLocalRoleCodex(ctx context.Context, s codexRoleServer) (*
 	}
 	return nil, fmt.Errorf("%s: %w", s.Label, errCodexExited)
 }
+
+func leaveCodexRequestUnanswered(string, json.RawMessage) any { return codexNoReply{} }
