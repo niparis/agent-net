@@ -512,7 +512,14 @@ func (a *Adapter) prepareFrame(target protocol.SessionInfo, m protocol.Message) 
 			a.host.Logf("claude: cannot forget the undelivered frame of %s: %v", m.ID, err)
 		}
 	}
-	replySock, err := a.replySocket(m.From, m.ConversationID)
+	// Keep the frame address for hold matching even when it needs no listener.
+	replySock := a.replyPath(a.replyAddressKey(m.From, m.ConversationID))
+	for _, r := range records {
+		if r.Type == protocol.TypeRequest && (r.ExpiresAt.IsZero() || r.ExpiresAt.After(time.Now())) {
+			replySock, err = a.replySocket(m.From, m.ConversationID)
+			break
+		}
+	}
 	if err != nil {
 		a.host.Logf("claude: no reply socket for %s, sending without a reply address: %v", m.From, err)
 	}
@@ -676,7 +683,7 @@ func (a *Adapter) reopenReplies() {
 	}
 }
 
-// sweepReplies closes sockets that no unexpired delivery needs.
+// sweepReplies closes sockets that no open request needs.
 func (a *Adapter) sweepReplies() {
 	a.mu.Lock()
 	a.lastSweep = time.Now()

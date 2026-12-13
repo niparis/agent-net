@@ -208,6 +208,7 @@ func TestReplyAddressesOnlyLiveRows(t *testing.T) {
 		{MessageID: "legacy", Sender: "s_legacy", ConversationID: "c_legacy", ReplySock: "/tmp/replies/s_legacy.sock", ExpiresAt: now.Add(time.Hour)},
 		{MessageID: "plain", Sender: "s_plain", ExpiresAt: now.Add(time.Hour)},
 	} {
+		r.Type = protocol.TypeRequest
 		if err := st.SaveFrame(r); err != nil {
 			t.Fatal(err)
 		}
@@ -230,7 +231,7 @@ func TestReplyAddressesGeneratedDatabase(t *testing.T) {
 		if i < 20 {
 			expiry = time.Now().Add(time.Hour)
 		}
-		if err := st.SaveDelivery(ClaudeDelivery{MessageID: fmt.Sprintf("m_%d", i), Sender: fmt.Sprintf("s_%d", i), ConversationID: "c", ExpiresAt: expiry}); err != nil {
+		if err := st.SaveDelivery(ClaudeDelivery{MessageID: fmt.Sprintf("m_%d", i), Sender: fmt.Sprintf("s_%d", i), ConversationID: "c", Type: protocol.TypeRequest, ExpiresAt: expiry}); err != nil {
 			t.Fatal(err)
 		}
 	}

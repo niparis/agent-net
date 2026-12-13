@@ -116,7 +116,7 @@ func (b *memBook) ReplyAddresses() ([]daemon.ReplyAddress, error) {
 		if x.ReplySock != "" && filepath.Base(x.ReplySock) == x.Sender+".sock" {
 			a.ConversationID = ""
 		}
-		if x.ExpiresAt.After(time.Now()) && !seen[a] {
+		if x.Type == protocol.TypeRequest && b.closed[x.MessageID] == "" && x.ExpiresAt.After(time.Now()) && !seen[a] {
 			seen[a] = true
 			out = append(out, a)
 		}
@@ -320,7 +320,7 @@ func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func TestClaudeReopenOneListener(t *testing.T) {
 	r := newBookRig(t)
-	r.book.SaveDelivery(daemon.ClaudeDelivery{MessageID: "m", Sender: "s_bob", ConversationID: "c_one"})
+	r.book.SaveDelivery(daemon.ClaudeDelivery{MessageID: "m", Sender: "s_bob", ConversationID: "c_one", Type: protocol.TypeRequest})
 	r.a.reopenReplies()
 	r.a.mu.Lock()
 	n := len(r.a.replies)
@@ -403,11 +403,19 @@ func TestClaudeGeneratedReplyListeners(t *testing.T) {
 	a.ctx = context.Background()
 	t.Cleanup(a.closeReplies)
 	for i := 0; i < 300; i++ {
+		typ := protocol.TypeNotification
+		if i < 5 || i == 299 {
+			typ = protocol.TypeRequest
+		} else if i < 100 {
+			typ = protocol.TypeReply
+		} else if i < 160 {
+			typ = "batch"
+		}
 		expiry := time.Now().Add(-time.Hour)
-		if i < 20 {
+		if i < 280 {
 			expiry = time.Now().Add(time.Hour)
 		}
-		if err := book.SaveDelivery(daemon.ClaudeDelivery{MessageID: fmt.Sprintf("m_%d", i), Sender: fmt.Sprintf("s_%d", i), ConversationID: "c", ExpiresAt: expiry}); err != nil {
+		if err := book.SaveDelivery(daemon.ClaudeDelivery{MessageID: fmt.Sprintf("m_%d", i), Sender: fmt.Sprintf("s_%d", i), ConversationID: "c", Type: typ, ExpiresAt: expiry}); err != nil {
 			t.Fatal(err)
 		}
 		// Reproduce the old restart path: retained rows opened both sockets.
@@ -420,13 +428,56 @@ func TestClaudeGeneratedReplyListeners(t *testing.T) {
 	a.mu.Lock()
 	before := len(a.replies)
 	a.mu.Unlock()
+	a.sweepReplies()
+	a.mu.Lock()
+	swept := len(a.replies)
+	a.mu.Unlock()
+	if swept != 5 {
+		t.Fatalf("swept listeners=%d want 5", swept)
+	}
 	a.closeReplies()
 	a.reopenReplies()
 	a.mu.Lock()
 	n := len(a.replies)
 	a.mu.Unlock()
-	t.Logf("generated daemon.db: 300 rows, 280 expired: listeners before=%d after=%d", before, n)
-	if n != 20 {
-		t.Fatalf("listeners=%d want 20", n)
+	t.Logf("generated daemon.db: 300 rows, 280 unexpired, 5 open requests: listeners before=%d after=%d", before, n)
+	if n != 5 {
+		t.Fatalf("listeners=%d want 5", n)
+	}
+	if err := book.CloseRequests([]string{"m_0"}, daemon.ReplyMatchExact, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	a.sweepReplies()
+	if exists(a.replyPath(replyKey{"s_0", "c"})) {
+		t.Fatal("answered request socket remains")
+	}
+	if exists(a.replyPath(replyKey{"s_299", "c"})) {
+		t.Fatal("expired request socket remains")
+	}
+}
+
+func TestClaudeNonRequestsDoNotOpenListeners(t *testing.T) {
+	r := newBookRig(t)
+	for i, typ := range []string{protocol.TypeNotification, protocol.TypeReply, "batch"} {
+		m := request(fmt.Sprintf("m_%d", i), "s_bob", fmt.Sprintf("c_%d", i))
+		m.Type = typ
+		r.deliver(m)
+	}
+	r.a.mu.Lock()
+	n := len(r.a.replies)
+	r.a.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("non-request listeners=%d want 0", n)
+	}
+}
+
+func TestClaudeAnsweredRequestSocketCloses(t *testing.T) {
+	r := newBookRig(t)
+	addr := r.deliver(request("m_answer", "s_bob", "c_answer"))
+	r.answer(addr, "done")
+	eventually(t, "request marked answered", func() bool { return r.book.closedAs("m_answer") != "" })
+	r.a.sweepReplies()
+	if _, err := os.Stat(addr); !os.IsNotExist(err) {
+		t.Fatalf("answered socket still exists: %v", err)
 	}
 }

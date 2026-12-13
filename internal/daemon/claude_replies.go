@@ -81,7 +81,7 @@ type ReplyBook interface {
 	OpenRequests(recipient, sender, conversation string, now time.Time) ([]ClaudeDelivery, error)
 	// CloseRequests marks requests answered, with how the answer matched.
 	CloseRequests(ids []string, match string, at time.Time) error
-	// ReplyAddresses lists sockets needed by unexpired delivery frames.
+	// ReplyAddresses lists sockets needed by unanswered, unexpired requests.
 	ReplyAddresses() ([]ReplyAddress, error)
 }
 
@@ -350,7 +350,8 @@ func (s *state) ReplyAddresses() ([]ReplyAddress, error) {
 	rows, err := s.db.Query(`SELECT DISTINCT sender,
  CASE WHEN substr(reply_sock, -length(sender || '.sock')-1) = '/' || sender || '.sock'
  THEN '' ELSE conversation_id END AS conversation_id
- FROM claude_deliveries WHERE expires_at > ? ORDER BY sender, conversation_id`, time.Now().UnixNano())
+ FROM claude_deliveries WHERE type = ? AND answered_at = 0 AND expires_at > ?
+ ORDER BY sender, conversation_id`, protocol.TypeRequest, time.Now().UnixNano())
 	if err != nil {
 		return nil, err
 	}
