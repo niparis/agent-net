@@ -12,8 +12,12 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// upsertLog records the session.upsert calls a daemon sends. The real gateway
-// still answers them.
+// pushSkipSession is the native ID of the session these tests report on.
+const pushSkipSession = "t-skip"
+
+// upsertLog records the session.upsert calls a daemon sends for that session.
+// The daemon also discovers sessions by itself, and their reports are not what
+// these tests count. The real gateway still answers them.
 type upsertLog struct {
 	mu    sync.Mutex
 	calls []protocol.SessionInfo
@@ -21,9 +25,11 @@ type upsertLog struct {
 
 func (u *upsertLog) hook(_ context.Context, method string, params any) (json.RawMessage, bool, error) {
 	if method == "session.upsert" {
-		u.mu.Lock()
-		u.calls = append(u.calls, params.(protocol.SessionUpsert).Session)
-		u.mu.Unlock()
+		if in := params.(protocol.SessionUpsert).Session; in.NativeID == pushSkipSession {
+			u.mu.Lock()
+			u.calls = append(u.calls, in)
+			u.mu.Unlock()
+		}
 	}
 	return nil, false, nil
 }
@@ -48,10 +54,10 @@ func pushSkipNode(t *testing.T, activityEvery, keepalive time.Duration) (*node, 
 		c.testGatewayCall = log.hook
 		c.testPushActivityEvery, c.testPushKeepalive = activityEvery, keepalive
 	}})
-	n.d.SetSessions("codex", []protocol.SessionInfo{{NativeID: "t-skip", Cwd: "/work/api", Status: "idle"}})
-	eventually(t, "the session is registered", func() bool { return n.d.SessionID("codex", "t-skip") != "" })
+	n.d.SetSessions("codex", []protocol.SessionInfo{{NativeID: pushSkipSession, Cwd: "/work/api", Status: "idle"}})
+	eventually(t, "the session is registered", func() bool { return n.d.SessionID("codex", pushSkipSession) != "" })
 	n.d.mu.Lock()
-	ls := n.d.sessions[key("codex", "t-skip")]
+	ls := n.d.sessions[key("codex", pushSkipSession)]
 	n.d.mu.Unlock()
 	return n, log, ls
 }
@@ -161,7 +167,7 @@ func TestPushSessionSendsAgainAfterReconnect(t *testing.T) {
 func TestPushSessionSendsAfterRemoval(t *testing.T) {
 	n, log, ls := pushSkipNode(t, time.Hour, time.Hour)
 	before := log.count()
-	if _, err := n.d.call(context.Background(), "session.remove", protocol.SessionRemove{SessionID: n.d.SessionID("codex", "t-skip")}); err != nil {
+	if _, err := n.d.call(context.Background(), "session.remove", protocol.SessionRemove{SessionID: n.d.SessionID("codex", pushSkipSession)}); err != nil {
 		t.Fatal(err)
 	}
 	n.d.pushSessionChanged(ls)

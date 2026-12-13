@@ -111,6 +111,12 @@ func TestAgyHeldDeliverySaysWhy(t *testing.T) {
 		}},
 		{name: "another process", want: "waiting: the last Stop hook is from another agy process", rig: func(t *testing.T) *agyHerdrRig {
 			r := idleRig(t)
+			// A discovery pass finds the live process again and puts its start
+			// back. Hold the passes off until the case ends. This cleanup runs
+			// before the daemon's stop, which waits for the pass.
+			a := r.adapter()
+			a.refreshMu.Lock()
+			t.Cleanup(a.refreshMu.Unlock)
 			d := r.n.d
 			d.mu.Lock()
 			defer d.mu.Unlock()
