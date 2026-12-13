@@ -193,9 +193,9 @@ func TestSessionGetShowsWhoTheSessionReportsTo(t *testing.T) {
 	t.Parallel()
 	s, ids := orgReadRig(t)
 	for _, c := range []struct{ session, reportsTo, also string }{
-		{ids["member-2"], "lead (lead session lead-main)", "helper (asks), cto (admin, permissions), lead (merge)"},
-		{ids["member"], "lead (lead session lead-main)", "helper (asks), cto (admin, permissions), lead (merge)"},
-		{ids["lead"], "cto", "helper (asks), cto (admin, permissions)"},
+		{ids["member-2"], "lead (lead session lead-main)", "cto (admin, permissions), helper (asks), lead (merge)"},
+		{ids["member"], "lead (lead session lead-main)", "cto (admin, permissions), helper (asks), lead (merge)"},
+		{ids["lead"], "cto", "cto (admin, permissions), helper (asks)"},
 		{ids["helper"], "cto", "cto (admin, permissions)"},
 	} {
 		got, err := s.GetSession(protocol.SessionGetRequest{Session: c.session})
