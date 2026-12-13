@@ -112,6 +112,7 @@ func TestClaudeWorkerLifecycle(t *testing.T) {
 	if rec.Settings["crossSessionInbound"] != "accept" {
 		t.Errorf("settings: %v", rec.Settings)
 	}
+	assertClaudeWorkerAttributionOff(t, rec.Settings)
 	env, _ := rec.Settings["env"].(map[string]any)
 	if env["AGENT_NET_SOCKET"] != c.cfg.SocketPath || !strings.HasPrefix(rec.Env["AGENT_NET_WORKER"], "w_") {
 		t.Errorf("settings env %v, session env %v", env, rec.Env)
@@ -180,6 +181,7 @@ func TestClaudeWorkerLifecycle(t *testing.T) {
 	if rec2.Session != rec.Session || argValue(rec2.Args, "--resume") != rec.Session {
 		t.Errorf("the follow-up did not resume session %s: %+v", rec.Session, rec2)
 	}
+	assertClaudeWorkerAttributionOff(t, rec2.Settings)
 	eventually(t, "the resumed worker ends too", func() bool { return !alive(rec2.Pid) && !alive(rec2.ChildPid) })
 	// `claude stop` ran for each run, and the ended worker keeps only its
 	// resumable record.
@@ -191,6 +193,17 @@ func TestClaudeWorkerLifecycle(t *testing.T) {
 		rows, _ := c.d.st.workers()
 		return len(rows) == 1 && rows[0].Resumable
 	})
+}
+
+func assertClaudeWorkerAttributionOff(t *testing.T, settings map[string]any) {
+	t.Helper()
+	attribution, ok := settings["attribution"].(map[string]any)
+	if !ok || attribution["commit"] != "" || attribution["pr"] != "" {
+		t.Errorf("Claude worker commit and PR attribution are enabled: %v", settings["attribution"])
+	}
+	if settings["includeCoAuthoredBy"] != false {
+		t.Errorf("Claude worker still includes the legacy co-author trailer: %v", settings["includeCoAuthoredBy"])
+	}
 }
 
 // Claude may assign a fresh native session ID to a resumed background job.
