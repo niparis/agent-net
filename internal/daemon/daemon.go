@@ -183,7 +183,6 @@ type Config struct {
 	testAfterSyncSnapshot func()
 	// testPushActivityEvery and testPushKeepalive replace the push timing.
 	testPushActivityEvery, testPushKeepalive time.Duration
-	InventoryHome                            string // Empty disables tools inventory (used by tests).
 	HomeDir                                  string // Optional override for user home directory (used by tests).
 	GatewayURL                               string
 	NodeID                                   string
@@ -468,10 +467,7 @@ type Daemon struct {
 	// problem (claude_mouse.go), when the daemon has no state database.
 	mouseMu          sync.Mutex
 	mouseNotices     map[string]time.Time
-	skillSnapshots   skillSnapshots // archive bundles the gateway reads in parts (decision 0169)
-	sourceMu         sync.Mutex
-	sourceLocations  map[string]bool // folders the last node.skill_sources listed; sourceMu guards it
-	outboxWake       chan struct{}   // a queued message wakes the link's outbox loop
+	outboxWake       chan struct{} // a queued message wakes the link's outbox loop
 	claudeReportMu   sync.Mutex
 	claudeReportBusy map[int64]bool // reports a flush is sending, guarded by claudeReportMu
 	ctoDispatchMu    ctoDispatchLock
@@ -498,9 +494,6 @@ type Daemon struct {
 	// ctoNow and ctoCompactEvery are replaced in tests with a fake clock and
 	// no background loop.
 	ctoNow func() time.Time
-	// ctoSkillDone is set once this daemon has ensured the CTO's skill in the
-	// archive (decision 0171).
-	ctoSkillDone atomic.Bool
 	// ctoRestartPlan is the CTO harness this daemon starts again once it is
 	// connected, because it ran when the last daemon stopped. It is set in
 	// Start and not changed after. ctoRestartTaken makes the start run once.

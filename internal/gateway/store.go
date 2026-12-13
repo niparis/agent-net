@@ -323,6 +323,17 @@ CREATE INDEX messages_agent_net_pending ON messages (sender, idem_key) WHERE sen
 	// the order rows are purged from it after.
 	`DELETE FROM standing_orders WHERE kind IN ('order','rule');
 DELETE FROM standing_order_history WHERE kind IN ('order','rule')`,
+	// 274: drops the gateway's skill store. Skills are the machine's own now:
+	// a session reads its home skill folders and its repo's, and nothing scans
+	// or archives them (owner's answer of 2026-12-12).
+	`DROP INDEX IF EXISTS skill_archive_content;
+DROP INDEX IF EXISTS skill_archive_live;
+DROP INDEX IF EXISTS skill_archive_in_use;
+DROP INDEX IF EXISTS skill_node_lists_node;
+DROP TABLE IF EXISTS skill_archive;
+DROP TABLE IF EXISTS skill_archive_blocks;
+DROP TABLE IF EXISTS skill_changes;
+DROP TABLE IF EXISTS skill_node_lists`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The

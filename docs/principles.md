@@ -66,15 +66,14 @@ Where a principle is a goal that the product does not fully meet yet, it says so
     read as a few sentences, with the raw calls one step away. A summary helps
     you watch; it never replaces review of the result.
 
-12. **Know exactly what your agents run.** Every skill, prompt and agent
-    definition a session runs can be read in agent-net and traced to its
-    source and version. Imported skills can today; prompts and agent
-    definitions are on the roadmap.
-13. **One source for each capability.** A skill, prompt or agent definition
-    has one stored source. Copies can be rebuilt from it, and a copy that
-    changes is either brought back or saved as a new version, never left as a
-    silent fork. Today imported skills work this way; prompts and agent
-    definitions are on the roadmap.
+12. **Know exactly what your agents run.** A session runs the skills of its
+    own machine and its repo. Those are plain files the owner can read, and a
+    repo skill is versioned with the repo. agent-net stores no skill and
+    assigns none.
+13. **One source for each capability.** A prompt or agent definition has one
+    stored source. Copies can be rebuilt from it, and a copy that changes is
+    either brought back or saved as a new version, never left as a silent
+    fork.
 
 ## Building it
 

@@ -241,7 +241,6 @@ func (d *Daemon) ctoClaudeJob() claudeRoleJob {
 		Name: ctoClaudeJobName,
 		// The folder also holds the conversation transcript, so it must not move.
 		Dir:           filepath.Join(d.cfg.StateDir, protocol.RoleCTO, "claude"),
-		Skills:        skillNode{Agent: "cto"},
 		Label:         "CTO Claude",
 		LogPrefix:     "cto",
 		RestartNotice: claudeCTORestartNotice,
@@ -267,7 +266,6 @@ func (d *Daemon) ctoCodexServer() codexRoleServer {
 		Dir:       d.codexCTODir(),
 		Label:     "CTO Codex",
 		LogPrefix: "cto",
-		Skills:    skillNode{Agent: "cto"},
 		Spec:      d.ctoRoleSpec,
 		State:     &d.codexCTO,
 		Mu:        &d.cto.mu,

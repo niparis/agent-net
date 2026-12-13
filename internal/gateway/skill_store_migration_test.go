@@ -28,7 +28,7 @@ func TestMigrationRemovesTheSkillStore(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err = openStoreWith(path, storeOpen{migrations: migrations[:skillStoreRemovedMigrations]})
+	s, err = openStoreWith(path, storeOpen{migrations: migrations[:skillStoreRemovedMigrations+1]})
 	if err != nil {
 		t.Fatalf("upgrade a file that held the skill store: %v", err)
 	}

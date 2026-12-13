@@ -417,7 +417,6 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 		FullPower:     r.FullPower,
 		InitialPrompt: r.InitialPrompt,
 		RoleSkills:    r.RoleSkills,
-		Skills:        startSkillNode(p.AgentID, found.Name),
 	}
 	if p.AgentID == "" {
 		// Claude Code records a command-line prompt as typed by a human. Only
@@ -425,7 +424,7 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 		in.FirstMessage, first = p.FirstMessage, startFirstMessage{}
 		in.NonOwnerFirstMessage = !p.FirstMessageByOwner
 	}
-	spec := d.claudeStartSpec(ctx, in)
+	spec := d.claudeStartSpec(in)
 	view := startView{socket: p.HerdrSocket, pane: p.HerdrPaneID, relayed: remoteOwner, background: p.CTOProposal}
 	return d.launchOwnerClaude(r, bin, spec, view, notify, first), nil
 }
@@ -751,7 +750,7 @@ func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, 
 	if role {
 		model = firstNonEmpty(a.RequestedModel, a.Model)
 	}
-	spec = d.claudeStartSpec(context.Background(), claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers("", a.Cwd), Skills: skillNode{Session: a.SessionID}, AutoMemoryOff: chief, FullPower: chief})
+	spec = d.claudeStartSpec(claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers("", a.Cwd), AutoMemoryOff: chief, FullPower: chief})
 	return spec, model
 }
 
@@ -1187,7 +1186,7 @@ func (d *Daemon) launchLocalRoleClaude(ctx context.Context, j claudeRoleJob, res
 	}
 	in := j.startInput(spec)
 	in.Resume, in.Model, in.FirstMessage, in.NonOwnerFirstMessage = resume, model, first, first != ""
-	launchSpec := d.claudeStartSpec(ctx, in)
+	launchSpec := d.claudeStartSpec(in)
 	// starting tells the cto-mcp check that a child may connect before
 	// startBackground returns the job's PID.
 	j.State.starting.Store(true)

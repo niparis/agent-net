@@ -18,13 +18,13 @@ import (
 // settings; a coding session gets none of them.
 func TestClaudeStartSpecAppliesTheCTORole(t *testing.T) {
 	d := &Daemon{cfg: Config{Exe: "/bin/agent-net", SocketPath: "/run/agent-net.sock", StateDir: t.TempDir()}}
-	coding := d.claudeStartSpec(context.Background(), claudeStartInput{Name: "shop", Model: "haiku", FirstMessage: "hi"})
+	coding := d.claudeStartSpec(claudeStartInput{Name: "shop", Model: "haiku", FirstMessage: "hi"})
 	if len(coding.Flags) != 0 || coding.Name != "shop" || strings.Join(coding.ModelArgs, " ") != "--model haiku" || coding.FirstMessage != "hi" {
 		t.Fatalf("coding spec: %+v", coding)
 	}
 	in := d.ctoClaudeStartInput(context.Background())
 	in.Resume, in.Model = "n1", "opus"
-	cto := d.claudeStartSpec(context.Background(), in)
+	cto := d.claudeStartSpec(in)
 	args := claudeBackgroundArgs(cto)
 	for flag, want := range map[string]string{"--name": "agent-net-cto", "--resume": "n1", "--model": "opus"} {
 		if got := argValue(args, flag); got != want || !contains(args, flag) {
@@ -77,7 +77,7 @@ func TestClaudeStartSpecAppliesTheCTORole(t *testing.T) {
 // the CTO's scopes cover and never the owner-only list.
 func TestCTORoleCarriesItsHook(t *testing.T) {
 	d := &Daemon{cfg: Config{Exe: "/opt/agent net/agent-net", SocketPath: "/run/agent-net.sock", StateDir: t.TempDir()}}
-	cto := d.claudeStartSpec(context.Background(), d.ctoClaudeStartInput(context.Background()))
+	cto := d.claudeStartSpec(d.ctoClaudeStartInput(context.Background()))
 	var launch struct {
 		Hooks map[string][]struct {
 			Matcher string `json:"matcher"`
@@ -94,7 +94,7 @@ func TestCTORoleCarriesItsHook(t *testing.T) {
 	if len(pre) != 1 || pre[0].Matcher != "mcp__agent-net-cto__cto_op" || len(pre[0].Hooks) != 1 || pre[0].Hooks[0].Type != "command" || pre[0].Hooks[0].Command != "'/opt/agent net/agent-net' tool-decide" {
 		t.Fatalf("PreToolUse hooks = %+v in %s", pre, cto.Settings)
 	}
-	coding := d.claudeStartSpec(context.Background(), claudeStartInput{Name: "shop"})
+	coding := d.claudeStartSpec(claudeStartInput{Name: "shop"})
 	if strings.Contains(coding.Settings, "tool-decide") {
 		t.Fatalf("a coding session got the CTO hook: %s", coding.Settings)
 	}
@@ -116,7 +116,7 @@ func TestCTORoleSpecDrivesTheClaudeLaunch(t *testing.T) {
 
 	in := d.ctoClaudeStartInput(ctx)
 	in.Resume, in.Model = "n1", "opus"
-	got := d.claudeStartSpec(ctx, in)
+	got := d.claudeStartSpec(in)
 	wantFlags := []string{"--append-system-prompt", prompt,
 		"--mcp-config", `{"mcpServers":{"agent-net-cto":{"args":["cto-mcp"],"command":"/bin/agent-net"}}}`, "--strict-mcp-config"}
 	wantSettings := `{"autoMemoryEnabled":false,"crossSessionInbound":"accept",` +

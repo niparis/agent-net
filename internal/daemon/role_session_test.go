@@ -562,11 +562,11 @@ func TestRoleSessionMCPProfileIsolation(t *testing.T) {
 	recreated := chiefFromCTORoleSpec(d, cto)
 
 	t.Run("claude", func(t *testing.T) {
-		ctoLaunch := d.claudeStartSpec(ctx, cto.claudeStartInput())
+		ctoLaunch := d.claudeStartSpec(cto.claudeStartInput())
 		if !contains(claudeBackgroundArgs(ctoLaunch), "--strict-mcp-config") || !strings.Contains(ctoLaunch.Settings, "tool-decide") {
 			t.Fatalf("CTO launch lost its profile: args=%q settings=%s", claudeBackgroundArgs(ctoLaunch), ctoLaunch.Settings)
 		}
-		launch := d.claudeStartSpec(ctx, recreated.claudeStartInput())
+		launch := d.claudeStartSpec(recreated.claudeStartInput())
 		args := claudeBackgroundArgs(launch)
 		for _, flag := range []string{"--mcp-config", "--strict-mcp-config"} {
 			if contains(args, flag) {

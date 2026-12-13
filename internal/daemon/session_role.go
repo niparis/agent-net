@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"strings"
@@ -22,27 +21,17 @@ type claudeStartInput struct {
 	RoleSkills                                  []string
 	Name, Resume, Model, Settings, FirstMessage string
 	NonOwnerFirstMessage                        bool
-	// Skills is the graph node this start takes its skills from. The zero
-	// value gets no folder.
-	Skills skillNode
 }
 
 // claudeStartSpec is the one builder of a Claude start. A role adds its
 // settings, flags and MCP config from its launch options; a coding session has
 // none.
-func (d *Daemon) claudeStartSpec(ctx context.Context, in claudeStartInput) claudeBackground {
+func (d *Daemon) claudeStartSpec(in claudeStartInput) claudeBackground {
 	spec := claudeBackground{Name: in.Name, Settings: in.Settings, Resume: in.Resume, FirstMessage: in.FirstMessage, NonOwnerFirstMessage: in.NonOwnerFirstMessage}
 	if in.Model != "" {
 		spec.ModelArgs = []string{"--model", in.Model}
 	}
 	d.applyComposableClaudeRole(in, &spec)
-	// Claude Code takes a whole skill set as one plugin folder (decision 0169,
-	// task 4). A set that could not be built leaves the launch as it was.
-	if !in.Skills.empty() {
-		if folder, ok := d.skillsForStart(ctx, in.Skills); ok {
-			spec.Flags = append(spec.Flags, "--plugin-dir", folder.Dir)
-		}
-	}
 	return spec
 }
 

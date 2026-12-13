@@ -31,8 +31,7 @@ func TestTypedPaneLinesStayUnderMacLimit(t *testing.T) {
 	}{
 		{"owner agy start", typedAgyStart},
 		{"owner agy resume", typedAgyResume},
-		{"owner Pi start", typedPiStart(12)},
-		{"owner Pi start with 40 skill folders", typedPiStart(40)},
+		{"owner Pi start", typedPiStart},
 		{"owner Pi resume", typedPiResume},
 		{"Claude view", typedClaudeView},
 		{"worker view", typedWorkerView},
@@ -70,19 +69,17 @@ func typedAgyResume(t *testing.T) {
 }
 
 // typedPiStart is an owner Pi start with a 4 KB first message, a project name of
-// 100 bytes and the given number of skill folders on a long state path.
-func typedPiStart(skills int) func(t *testing.T) {
-	return func(t *testing.T) {
-		d := typedPiDaemon(t, skills)
-		r := protocol.StartedSession{ID: "st_pi", Harness: "pi", Project: strings.Repeat("shop-", 20), Path: typedProjectPath(t), Status: "starting"}
-		if _, err := d.launchOwnerPi(r, startFirstMessage{Text: trickyFirstMessage()}, "", "", "", false); err != nil {
-			t.Fatal(err)
-		}
+// 100 bytes and a long state path.
+func typedPiStart(t *testing.T) {
+	d := typedPiDaemon(t)
+	r := protocol.StartedSession{ID: "st_pi", Harness: "pi", Project: strings.Repeat("shop-", 20), Path: typedProjectPath(t), Status: "starting"}
+	if _, err := d.launchOwnerPi(r, startFirstMessage{Text: trickyFirstMessage()}, "", "", "", false); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func typedPiResume(t *testing.T) {
-	d := typedPiDaemon(t, 12)
+	d := typedPiDaemon(t)
 	r := protocol.StartedSession{ID: "st_pi", Harness: "pi", Project: strings.Repeat("shop-", 20), Path: typedProjectPath(t), Status: "starting"}
 	if _, err := d.launchOwnerPi(r, startFirstMessage{}, "pi-typed", "", "", false); err != nil {
 		t.Fatal(err)
@@ -147,16 +144,10 @@ func typedAgyDaemon(t *testing.T) *Daemon {
 	return d
 }
 
-// typedPiDaemon is the daemon of a Pi start that has the given number of skill
-// folders on a long state path.
-func typedPiDaemon(t *testing.T, skills int) *Daemon {
+// typedPiDaemon is the daemon of a Pi start on a long state path.
+func typedPiDaemon(t *testing.T) *Daemon {
 	t.Helper()
-	g := &skillFolderGateway{folder: protocol.SkillFolder{Level: "repo", Scope: "shop"}}
-	for i := range skills {
-		g.folder.Skills = append(g.folder.Skills, addSkill(t, g, fmt.Sprintf("project-skill-%02d-review", i), 1, "skill body"))
-	}
-	d, _ := skillFolderDaemon(t, g)
-	d.cfg.StateDir = typedStateDir(t)
+	d := &Daemon{cfg: Config{StateDir: typedStateDir(t), Exe: "/bin/agent-net"}}
 	// A real install runs pi from a short path. A test folder would add its
 	// long name to every typed line, so the path is set here.
 	d.cfg.HarnessPaths = map[string]string{"pi": "/opt/tools/bin/pi"}

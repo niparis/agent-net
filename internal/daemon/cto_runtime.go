@@ -6,6 +6,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/niparis/agent-net/internal/daemon/ctoskill"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -146,13 +147,14 @@ func (d *Daemon) clearCTOConversation(harness string) error {
 }
 
 func (d *Daemon) prepareCTOHarness(settings protocol.CTOSettings) (ctoHarness, error) {
-	// Every start passes here before its launch, and the CTO's skill must be in
-	// the archive before the launch builds its skill folder. It runs before
-	// cto.mu is taken: it calls the gateway.
-	d.ensureCTOSkillLogged()
 	if settings.Harness != "" {
 		if err := protocol.CheckCTOHarness(settings.Harness); err != nil {
 			return nil, fmt.Errorf("the CTO cannot run on %s: %w", settings.Harness, err)
+		}
+		// The CTO's own skill is a file in its harness folder, written here
+		// before every start so an updated binary replaces it.
+		if err := d.writeCTOSkill(settings.Harness); err != nil {
+			d.Logf("cto skill %s: %v", ctoskill.Name, err)
 		}
 	}
 	h := ctoHarnessFor(settings.Harness)

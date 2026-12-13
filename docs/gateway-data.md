@@ -248,7 +248,7 @@ Owner settings and their history.
 
 ### gateway_state
 
-- **Holds:** A key-value table of what the gateway remembers about itself: the CTO and chief of staff session ids, the chief's clear and silence marks, worker rotation, onboarding progress, hidden items, graph cutover version and gate, skill archive marks, brief last-sent dates, the change counter of `worker_runs`, the network settings token, the marks of one-time cleanups that a running gateway still reads the escalation of waiting caller steps (`caller_escalation:<owner>`, with the time of the wake and whether the repo lead was offered the steps) and the nodes that finished a node step of a live change (`step_node:<change>/<node>`, deleted when the change is done or stopped; it keeps that node's sessions from doing the caller's steps of the change).
+- **Holds:** A key-value table of what the gateway remembers about itself: the CTO and chief of staff session ids, the chief's clear and silence marks, worker rotation, onboarding progress, hidden items, graph cutover version and gate, brief last-sent dates, the change counter of `worker_runs`, the network settings token, the marks of one-time cleanups that a running gateway still reads the escalation of waiting caller steps (`caller_escalation:<owner>`, with the time of the wake and whether the repo lead was offered the steps) and the nodes that finished a node step of a live change (`step_node:<change>/<node>`, deleted when the change is done or stopped; it keeps that node's sessions from doing the caller's steps of the change).
 - **Written by:** `gateway/caller_agent.go`, `gateway/chief.go`, `gateway/chief_health.go`, `gateway/chief_stuck.go`, `gateway/cto_session.go`, `gateway/gateway_state.go`, `gateway/hidden.go`, `gateway/onboarding.go`, `gateway/settings_targets.go`, `gateway/worker_rotation.go` and others
 - **Read by:** `gateway/check.go`, `gateway/chief.go`, `gateway/cto_lead.go`, `gateway/cto_session.go`, `gateway/gateway_state.go`, `gateway/runs_snapshot.go`, `gateway/store.go` and others
 - **Shown in:** TUI, Settings; TUI, Quotas; tool `agent_worker_profiles_find`; CTO op `chief_set`
@@ -354,7 +354,7 @@ Owner settings and their history.
 
 - **Holds:** One project folder registered on one machine, with its path, name, git remote and default branch.
 - **Written by:** `gateway/store_projects.go`
-- **Read by:** `gateway/delivery_changes.go`, `gateway/graph_lifecycle.go`, `gateway/graph_view.go`, `gateway/project_display.go`, `gateway/settings.go`, `gateway/skill_lists.go`, `gateway/skillarchive_intake.go` and others
+- **Read by:** `gateway/delivery_changes.go`, `gateway/graph_lifecycle.go`, `gateway/graph_view.go`, `gateway/project_display.go`, `gateway/settings.go` and others
 - **Shown in:** TUI, Graph; tool `agent_projects_find`; tool `agent_project_add`; CTO op `project_add`
 - **Kept:** Until the project is removed.
 
@@ -538,9 +538,12 @@ Worker runs, their quality and cost, and the data the picker reads.
 - **Shown in:** tool `agent_worker_start`; tool `agent_workers_find`
 - **Kept:** Closed starts are deleted after 30 days, when the next start is recorded.
 
-## Skills and shared MCP servers
+## Shared MCP servers
 
-The skill archive and its lists, and the shared MCP servers.
+The shared MCP servers. The gateway keeps no skill store: a session runs the
+skills of its own machine and its repo, as a hand-started one does (owner's
+answer of 2026-12-12). Migration 274 dropped `skill_archive`,
+`skill_archive_blocks`, `skill_changes` and `skill_node_lists`.
 
 ### mcp_servers
 
@@ -549,36 +552,3 @@ The skill archive and its lists, and the shared MCP servers.
 - **Read by:** `gateway/mcp_store.go`
 - **Shown in:** tool `agent_mcp_servers_find`; tool `agent_mcp_test`; CTO op `mcp_change`
 - **Kept:** Until the server is removed.
-
-### skill_archive
-
-- **Holds:** One row per stored version of every skill, with its full text, hash, source, who added it, whether it was removed and `in_use`: one version per skill has `in_use` 1, the version a node that follows the latest gets.
-- **Written by:** `gateway/skillarchive.go`
-- **Read by:** `gateway/skill_lists.go`, `gateway/skillarchive.go`, `gateway/skillarchive_intake.go`, `gateway/skillarchive_read.go`
-- **Shown in:** CTO op `skill_archive`
-- **Kept:** Forever; a removal only marks it, and undoing an add deletes the row.
-
-### skill_archive_blocks
-
-- **Holds:** One row per skill name (and optionally hash) that the owner blocked, so it is not taken into the archive again.
-- **Written by:** `gateway/skillarchive.go`
-- **Read by:** `gateway/skillarchive.go`
-- **Shown in:** CTO op `skill_archive`
-- **Kept:** Until the same skill is added again or a removal is undone.
-
-### skill_changes
-
-- **Holds:** One row per change to the skill archive (add, remove, promote, undo of those) or to the skill lists (what was added, removed or pinned at a level), told apart by `kind` (`archive` or `list`). It is kept so the change can be undone.
-- **Written by:** `gateway/skillarchive.go`, `gateway/skill_lists.go`
-- **Read by:** `gateway/skillarchive.go`, `gateway/skill_lists.go`
-- **Shown in:** CTO op `skill_archive`; CTO op `skills`; TUI undo
-- **Kept:** Forever.
-
-### skill_node_lists
-
-- **Holds:** One row per skill that is added, removed or pinned at a level and scope (global, project or agent).
-- **Written by:** `gateway/skill_lists.go`
-- **Read by:** `gateway/skill_lists.go`
-- **Shown in:** CTO op `skills`
-- **Kept:** The rows of a level and scope are replaced as a whole on each set or undo.
-
