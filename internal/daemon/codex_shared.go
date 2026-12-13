@@ -21,15 +21,15 @@ import (
 // control socket (decision 0012). The socket speaks WebSocket at ws://localhost/
 // and has no token: it is a 0600 socket in a 0700 folder.
 //
-// This client only reads and queues. It never starts or resumes a thread, so it
-// is never a subscriber: it gets no turn events and no approval requests, and it
-// does not keep a thread loaded.
+// Discovery only reads and queues on its connection, so it does not keep
+// threads loaded. Background start and resume use separate connections that
+// stay subscribed until the owner stops them or the daemon shuts down.
 type codexRPC struct {
 	c    *websocket.Conn
 	pid  int // the app server process, from the socket (0 if unknown)
 	note func(method string, params json.RawMessage)
-	// answer answers a request from the server. Nil, or a nil result, answers
-	// that agent-net does not take the request.
+	// answer handles a server request. Nil, or a nil result, sends an error.
+	// codexNoReply leaves it pending for another subscriber.
 	answer func(method string, params json.RawMessage) any
 
 	wmu sync.Mutex // writes
@@ -42,6 +42,10 @@ type codexRPC struct {
 	once sync.Once
 }
 
+// codexNoReply lets a subscription keep a thread loaded without competing
+// with the owner's approval client for the shared request callback.
+type codexNoReply struct{}
+
 // codexSocketPath is the control socket of the shared app server in a Codex
 // home folder.
 func codexSocketPath(home string) string {
@@ -52,6 +56,10 @@ func codexSocketPath(home string) string {
 // is a symlink to a short path in /tmp (a socket path is limited to about 108
 // bytes), so the link is followed first. The target must be a socket of ours.
 func dialCodexSocket(ctx context.Context, sock, version string, note func(string, json.RawMessage)) (*codexRPC, error) {
+	return dialCodexSocketWithAnswer(ctx, sock, version, note, nil)
+}
+
+func dialCodexSocketWithAnswer(ctx context.Context, sock, version string, note func(string, json.RawMessage), answer func(string, json.RawMessage) any) (*codexRPC, error) {
 	target, err := filepath.EvalSymlinks(sock)
 	if err != nil {
 		return nil, err
@@ -85,7 +93,7 @@ func dialCodexSocket(ctx context.Context, sock, version string, note func(string
 	if err != nil {
 		return nil, err
 	}
-	return startCodexRPC(ctx, c, int(pidv.Load()), version, note, nil)
+	return startCodexRPC(ctx, c, int(pidv.Load()), version, note, answer)
 }
 
 // dialCodexWS connects to an app server the daemon started on a loopback
@@ -198,11 +206,14 @@ func (r *codexRPC) readLoop() {
 		}
 		switch {
 		case m.Method != "" && len(m.ID) > 0:
-			// A request from the server. A client that never subscribes should get
-			// none; if one comes, it is not ours to answer.
+			// Retained owner subscriptions leave requests for the owner. Other
+			// clients keep their existing answer or MethodNotFound behavior.
 			var result any
 			if r.answer != nil {
 				result = r.answer(m.Method, m.Params)
+			}
+			if _, silent := result.(codexNoReply); silent {
+				continue
 			}
 			if result != nil {
 				r.write(map[string]any{"id": m.ID, "result": result})
