@@ -1,4 +1,6 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy  14:05:00
+  The name every machine in your network shows for each machine.
+  NAME                  HOST NAME             VERSION       ONLINE
   Mac                   Mac                   v0.4.0        yes
   build-vm              build-vm              v0.4.0        yes
   old-box               old-box               v0.3.2        no
@@ -11,10 +13,8 @@ Notifications
   Choose whether this machine shows desktop notifications.
   Desktop notifications: on
 
-Standing orders and notes
-  Your lasting instructions to the CTO, and the notes agents keep.
-  Add a standing order
-  Do what I say.  (you, 2023-11-14)
+Notes
+  The notes agents keep.
   Note [fact] deploy-order: what ships first  (project demo)
 ▸ Note [feedback] report-style: short plain words  (owner)  unused 30 days
 ╭─CTO──────────────────────────────────────────────────────────────────────────╮

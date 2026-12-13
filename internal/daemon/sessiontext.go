@@ -487,13 +487,13 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 			d.Logf("session.trust session=%s on=%t", q.SessionID, q.On)
 		}
 	case protocol.OpStandingOrders:
-		// The owner's own words: a save from the TUI is source owner. The
-		// same op restores an order when the owner undoes a removal.
+		// The same op lists the notes, removes one and puts one back when
+		// the owner undoes a removal.
 		var q protocol.StandingOrdersRequest
 		if err := decodeCTOArgs(method, raw, &q); err != nil {
 			return nil, true, err
 		}
-		res, err = d.standingOrdersOp(ctx, q, protocol.StandingSourceOwner)
+		res, err = d.standingOrdersOp(ctx, q)
 	case protocol.OpFolderMCP:
 		// The choice for a project's .mcp.json servers decides which programs
 		// Claude Code runs: only the owner at the keyboard, or the CTO on the

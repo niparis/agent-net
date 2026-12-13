@@ -317,6 +317,12 @@ CREATE INDEX messages_agent_net_pending ON messages (sender, idem_key) WHERE sen
 	// 272: each step dispatch looks for requests still due a reminder. Without
 	// this index it read every open message of any type to find them.
 	`CREATE INDEX messages_requests_due ON messages (state, created_at) WHERE type='request'`,
+	// 273: removes the owner's standing orders and rules. They live in
+	// charters now and no code reads them. Notes, answers and the table stay.
+	// The delete trigger copies each removed row into the history table, so
+	// the order rows are purged from it after.
+	`DELETE FROM standing_orders WHERE kind IN ('order','rule');
+DELETE FROM standing_order_history WHERE kind IN ('order','rule')`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The

@@ -147,7 +147,7 @@ func (d *Daemon) startSetupRoles(ctx context.Context, added []string) error {
 		if err := d.registerCTOSession(ctx); err != nil {
 			return fmt.Errorf("start the CTO: %w", err)
 		}
-		if _, err := d.ctoSend(ctx, "Start up and read your standing orders and notes."); err != nil {
+		if _, err := d.ctoSend(ctx, "Start up and read your notes."); err != nil {
 			return fmt.Errorf("start the CTO: %w", err)
 		}
 	}

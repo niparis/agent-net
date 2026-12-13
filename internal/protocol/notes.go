@@ -20,6 +20,8 @@ const (
 
 	// A note is an owner rule (StandingKindRule, only the owner writes it),
 	// feedback (how to work), a project fact, or a reference (where to look).
+	// StandingKindRule is the retired owner rule kind. A note write refuses it.
+	StandingKindRule      = "rule"
 	StandingKindFeedback  = "feedback"
 	StandingKindFact      = "fact"
 	StandingKindReference = "reference"

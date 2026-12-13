@@ -3,8 +3,6 @@ package gateway
 import (
 	"path/filepath"
 	"testing"
-
-	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // A gateway.db with Team rows loses the Teams and keeps what they gave: the
@@ -51,7 +49,9 @@ func TestMigrationRemovesTeams(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err = OpenStore(path)
+	// Stop before the migration that removes orders and rules: this test
+	// checks what the teams migration did to them.
+	s, err = openStoreWith(path, storeOpen{migrations: migrations[:teamsRemovedMigrations]})
 	if err != nil {
 		t.Fatalf("upgrade from the baseline: %v", err)
 	}
@@ -105,18 +105,10 @@ func TestMigrationRemovesTeams(t *testing.T) {
 			t.Errorf("%s = %d, want %d", query, got, want)
 		}
 	}
-	// Search reads the full-text index, so a copied rule is found only when the
-	// index stayed in step with the insert.
-	orders, err := s.SearchStandingOrders(protocol.StandingOrdersRequest{Query: "build cache"})
-	if err != nil {
-		t.Fatalf("search the copied rules: %v", err)
-	}
-	areas := map[string]bool{}
-	for _, o := range orders {
-		areas[o.Area] = true
-	}
-	if len(orders) != 2 || !areas["repo:app"] || !areas["repo:lib"] {
-		t.Fatalf("search returned %d rules in %v, want the copies in repo:app and repo:lib", len(orders), areas)
+	// A copied rule is found in the full-text index only when the index
+	// stayed in step with the insert.
+	if got := count(`SELECT COUNT(*) FROM standing_orders_fts WHERE standing_orders_fts MATCH 'cache'`); got != 3 {
+		t.Fatalf("the index finds %d rows for the copied rule, want 3 (the original and two copies)", got)
 	}
 	if _, err := s.db.Exec(`INSERT INTO standing_orders_fts(standing_orders_fts) VALUES('integrity-check')`); err != nil {
 		t.Fatalf("the search index is out of step with the orders: %v", err)
@@ -129,3 +121,7 @@ func TestMigrationRemovesTeams(t *testing.T) {
 		t.Error("revoked bot was not retired")
 	}
 }
+
+// teamsRemovedMigrations is how many migrations ran when the teams were
+// removed (migration 270, the ninth after the baseline's 261).
+const teamsRemovedMigrations = 9

@@ -33,7 +33,7 @@ const (
 	panelIntegrationsAll = "Integrations (all machines)"
 	panelTimeZone        = "Time zone"
 	panelNotifications   = "Notifications"
-	panelStanding        = "Standing orders and notes"
+	panelStanding        = "Notes"
 	panelWorkingRules    = "Working rules and guidance"
 	panelNeedsYou        = "Needs you"
 	panelInboxDetail     = "Inbox detail"

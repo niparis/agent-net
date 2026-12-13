@@ -165,9 +165,15 @@ func (m Model) settingsKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if keyAction(contextSettings, k.String()) == "previous section" {
 			step = -1
 		}
-		section := (item.section + step + settingsSections) % settingsSections
-		if i, ok := settingsSection(items, section); ok {
-			m.settingsRow = i
+		// A section with no rows (the notes section when there are no notes)
+		// is skipped.
+		section := item.section
+		for range settingsSections {
+			section = (section + step + settingsSections) % settingsSections
+			if i, ok := settingsSection(items, section); ok {
+				m.settingsRow = i
+				break
+			}
 		}
 	case "rotate token":
 		if item.kind == "machine" {
@@ -227,10 +233,6 @@ func (m Model) settingsKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "open", "toggle":
 		open := keyAction(contextSettings, k.String()) == "open"
 		switch item.kind {
-		case "standing-add":
-			if open {
-				return m.startStandingAdd()
-			}
 		case "setting-repo":
 			if open {
 				m.mode = modeSettingRepo
@@ -468,7 +470,7 @@ func (m Model) settingsView(w, h int) []string {
 		return append(out, m.appsView(w, max(h-1, 1))...)
 	}
 	names := []string{panelConnectedApps, panelIntegrations, panelMachines, panelTimeZone, panelNotifications, panelStanding, panelWorkingRules}
-	descriptions := []string{"Control internet access and the apps connected to your network.", "Choose integrations for every machine in your network.", "The name every machine in your network shows for each machine.", "The clock every time on this screen uses, wherever you run it.", "Choose whether this machine shows desktop notifications.", "Your lasting instructions to the CTO, and the notes agents keep.", "Change network values and review their history."}
+	descriptions := []string{"Control internet access and the apps connected to your network.", "Choose integrations for every machine in your network.", "The name every machine in your network shows for each machine.", "The clock every time on this screen uses, wherever you run it.", "Choose whether this machine shows desktop notifications.", "The notes agents keep.", "Change network values and review their history."}
 	items := m.settingsItems()
 	selected := min(max(m.settingsRow, 0), len(items)-1)
 	if !settingsSelectable(items[selected]) {
