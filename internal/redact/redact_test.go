@@ -181,8 +181,17 @@ func TestSecretValuesKeepsNamesAndMasksValues(t *testing.T) {
 func TestSecretsWithEnvMasksValues(t *testing.T) {
 	t.Setenv("AGENT_NET_CODEX_TOKEN", "codex-value")
 	t.Setenv("OPENCODE_SERVER_PASSWORD", "password-value")
-	got := SecretsWithEnv("codex-value password-value private-long private token=recognizable", map[string]string{"ONE": "private", "TWO": "private-long"})
+	got := SecretsWithEnv("codex-value password-value private1-long private1 token=recognizable", map[string]string{"ONE": "private1", "TWO": "private1-long"})
 	if strings.Contains(got, "codex-value") || strings.Contains(got, "password-value") || strings.Contains(got, "private") || strings.Contains(got, "recognizable") || strings.Count(got, Mask) != 5 {
 		t.Fatalf("unexpected redaction: %q", got)
+	}
+}
+
+func TestSecretsWithEnvLeavesShortValues(t *testing.T) {
+	t.Setenv("AGENT_NET_CODEX_TOKEN", "")
+	t.Setenv("OPENCODE_SERVER_PASSWORD", "")
+	got := SecretsWithEnv("exit 1 true abcdefg éééé abcdefgh", map[string]string{"A": "1", "B": "true", "C": "abcdefg", "D": "abcdefgh", "E": "éééé"})
+	if want := "exit 1 true abcdefg éééé " + Mask; got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
