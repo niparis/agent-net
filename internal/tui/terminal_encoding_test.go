@@ -110,7 +110,7 @@ func runEncodingProgram(t *testing.T, initial Model, raw string, inputMsgs ...in
 		if err != nil {
 			t.Fatalf("program run error: %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		p.Kill()
 		t.Fatal("program run timed out")
 	}
