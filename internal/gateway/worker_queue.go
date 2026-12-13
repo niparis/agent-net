@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +30,10 @@ type workerQueueAttempt struct {
 type workerQueueKey struct{}
 
 var errQueuedStartCancelled = errors.New("queued start was cancelled")
+
+func retryQueuedStart(err error) bool {
+	return err != nil && strings.HasPrefix(err.Error(), "machine ") && strings.HasSuffix(err.Error(), " is offline")
+}
 
 // A replay goes through the same checks and picker as a new start. Only its
 // place in the queue differs, so it cannot join itself or jump another start.
@@ -190,6 +195,11 @@ func (g *Gateway) runQueuedStart(parent context.Context, a *workerQueueAttempt, 
 	}
 	out, err := start(ctx, nc, p)
 	if errors.Is(err, errQueuedStartCancelled) || (err == nil && out.Queued) {
+		return
+	}
+	// Placement can see a machine online just before its connection drops.
+	// Keep this wait for the next connection or queue-expiry pass.
+	if retryQueuedStart(err) {
 		return
 	}
 	// A machine that answered may take the next start now.
