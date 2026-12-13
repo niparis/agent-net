@@ -1150,3 +1150,46 @@ func TestAgyByConversationRefusesAgyRunningElsewhere(t *testing.T) {
 		t.Fatalf("agyByConversation = %d, want 0 for an agy in another folder", got)
 	}
 }
+
+// A delivery step wakes an offline agy lead: the daemon resumes the
+// conversation in a pane of agent-net's herdr.
+func TestWakeResumesAnOfflineAgyConversation(t *testing.T) {
+	rg := newResumedAgyRig(t, scaled(8*time.Second))
+	// The only agy is the one in the pane that the wake opens.
+	old := processList
+	processList = func() []int { return nil }
+	t.Cleanup(func() { processList = old })
+	rg.paneRuns(t, rg.runAgy(t, rg.repo))
+	wake := func(autonomy bool) error {
+		return rg.n.d.wakeSession(context.Background(), rg.id, "", autonomy)
+	}
+	if err := wake(false); err == nil || !strings.Contains(err.Error(), "autonomy") {
+		t.Fatalf("wake without autonomy: %v", err)
+	}
+	requireNoHerdrCalls(t, rg.log)
+	if err := wake(true); err != nil {
+		t.Fatalf("wake: %v", err)
+	}
+	// The registered session below proves which conversation the pane runs: the
+	// launch arguments are in a file that is gone after a minute.
+	requireHerdrOpened(t, rg.log, "shop")
+	if got := rg.n.d.SessionID("agy", rg.native); got != rg.id {
+		t.Fatalf("session ID after the wake = %q, want %q", got, rg.id)
+	}
+}
+
+// An agy opened with no conversation in its arguments shows only in the
+// daemon's record of its hooks. While that process lives, "offline" is wrong,
+// and a wake starts no second agy.
+func TestWakeStartsNoSecondAgyForARecordedLiveOne(t *testing.T) {
+	rg := newResumedAgyRig(t, scaled(8*time.Second))
+	pid := fakeInteractiveAgy(t, rg.repo, nil).Process.Pid
+	rg.n.d.mu.Lock()
+	rg.n.d.agyEvents = map[string]antigravityEvent{rg.native: {ConversationID: rg.native, WorkspacePaths: []string{rg.repo},
+		Time: time.Now(), Started: true, PID: pid, ProcessStart: agyProcessStart(pid), Event: "Stop", FullyIdle: true}}
+	rg.n.d.mu.Unlock()
+	if err := rg.n.d.wakeSession(context.Background(), rg.id, "", true); err != nil {
+		t.Fatalf("wake: %v", err)
+	}
+	requireNoHerdrCalls(t, rg.log)
+}

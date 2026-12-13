@@ -53,6 +53,20 @@ func chiefSession(q askDB) (string, error) {
 	return id, err
 }
 
+// topSession is the chief of staff, else the CTO, else "": who hears of work
+// that no lead holds.
+func topSession(q askDB) (string, error) {
+	if id, err := chiefSession(q); err != nil || id != "" {
+		return id, err
+	}
+	var id string
+	err := q.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, ctoSessionKey).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
 // SetChief changes the chief of staff, and only what the request names: the
 // session, an explicit clear, or the chief's model. Only the owner or the CTO
 // may do it. A clear removes the role. The model is checked before anything is
