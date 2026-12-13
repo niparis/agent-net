@@ -13,6 +13,10 @@ func TestRefreshDaemonServiceEnvironmentReload(t *testing.T) {
 	for _, platform := range []string{"darwin", "linux"} {
 		t.Run(platform, func(t *testing.T) {
 			dir := t.TempDir()
+			t.Setenv("HOME", dir)
+			if err := os.MkdirAll(filepath.Join(dir, "Library", "Logs"), 0755); err != nil {
+				t.Fatal(err)
+			}
 			calls := filepath.Join(dir, "calls")
 			for _, name := range []string{"launchctl", "systemctl"} {
 				script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + calls + "'\n"
@@ -82,6 +86,10 @@ func TestRefreshDaemonServiceEnvironmentReload(t *testing.T) {
 
 func TestRefreshDaemonServiceAddsProcessTypeOnDarwin(t *testing.T) {
 	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	if err := os.MkdirAll(filepath.Join(dir, "Library", "Logs"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	calls := filepath.Join(dir, "calls")
 	launchctl := filepath.Join(dir, "launchctl")
 	if err := os.WriteFile(launchctl, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+calls+"'\n"), 0755); err != nil {
@@ -140,5 +148,83 @@ func TestRefreshDaemonServiceAddsProcessTypeOnDarwin(t *testing.T) {
 	gotOwner, err := os.ReadFile(ownerPath)
 	if err != nil || !strings.Contains(string(gotOwner), "<string>Background</string>") {
 		t.Fatalf("owner ProcessType changed: %q, err %v", gotOwner, err)
+	}
+}
+
+func reloadFixture(t *testing.T, successAfter int) (string, string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", dir)
+	if err := os.MkdirAll(filepath.Join(dir, "Library", "Logs"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	calls := filepath.Join(dir, "calls")
+	fake := fmt.Sprintf(`#!/bin/sh
+printf '%%s\n' "$1" >> '%s'
+if [ "$1" = bootstrap ]; then
+ n=$(/usr/bin/grep -c bootstrap '%s')
+ [ "$n" -ge %d ] && exit 0
+ echo 'Bootstrap failed: 5: Input/output error' >&2
+ exit 1
+fi
+`, calls, calls, successAfter)
+	if err := os.WriteFile(filepath.Join(dir, "launchctl"), []byte(fake), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sleep"), []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	plist := filepath.Join(dir, "daemon.plist")
+	content := "<plist><dict><key>EnvironmentVariables</key><dict><key>PATH</key><string>" + dir + "</string></dict></dict></plist>"
+	if err := os.WriteFile(plist, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return plist, calls, filepath.Join(dir, "Library", "Logs", "agent-net-daemon.log")
+}
+
+func waitReloadLog(t *testing.T, path, marker string) string {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		b, _ := os.ReadFile(path)
+		if strings.Contains(string(b), marker) {
+			return string(b)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	b, _ := os.ReadFile(path)
+	t.Fatalf("missing %q in log: %s", marker, b)
+	return ""
+}
+
+func TestReloadRetriesAfterEIO(t *testing.T) {
+	plist, calls, logPath := reloadFixture(t, 5)
+	if err := refreshDaemonService("darwin", plist, nil); err != nil {
+		t.Fatal(err)
+	}
+	log := waitReloadLog(t, logPath, "reload succeeded")
+	b, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(b), "bootstrap\n"); n != 5 {
+		t.Fatalf("attempts = %d", n)
+	}
+	t.Logf("frame: %s", strings.TrimSpace(log))
+	if n := strings.Count(log, "bootstrap attempt"); n != 5 {
+		t.Fatalf("attempt log count = %d: %s", n, log)
+	}
+}
+
+func TestReloadLogsPermanentFailure(t *testing.T) {
+	plist, _, logPath := reloadFixture(t, 1000)
+	if err := refreshDaemonService("darwin", plist, nil); err != nil {
+		t.Fatal(err)
+	}
+	log := waitReloadLog(t, logPath, "reload failed")
+	t.Logf("frame: %s", strings.TrimSpace(log))
+	if !strings.Contains(log, "Input/output error") {
+		t.Fatalf("missing cause: %s", log)
 	}
 }

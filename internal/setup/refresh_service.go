@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -68,19 +69,15 @@ func refreshDaemonService(platform, path string, environment []string) error {
 	if err != nil {
 		return err
 	}
-	// bootout terminates this daemon. A separate process group must finish
-	// bootstrap even when the old job lacks AbandonProcessGroup. Pass paths as
-	// arguments, never shell source. No other LaunchAgent is unloaded.
+	logPath := filepath.Join(home(), "Library", "Logs", "agent-net-daemon.log")
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		return fmt.Errorf("open LaunchAgent reload log: %w", err)
+	}
+	defer logFile.Close()
 	domain := fmt.Sprintf("gui/%d", os.Getuid())
-	script := `"$1" bootout "$2/com.agent-net.daemon"
-for attempt in 1 2 3; do
- "$1" bootstrap "$2" "$3" && exit 0
- /bin/sleep 1
-done
-exit 1
-`
-	cmd := exec.Command("/bin/sh", "-c", script, "agent-net-reload", launchctl, domain, path)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd := launchdReloadCommand(launchctl, domain, path, "com.agent-net.daemon")
+	cmd.Stdout, cmd.Stderr = logFile, logFile
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start LaunchAgent reload: %w", err)
@@ -189,4 +186,24 @@ func servicePATH(raw []byte, plist bool) string {
 		}
 	}
 	return ""
+}
+
+// The detached shell survives bootout of the daemon that started it.
+const launchdReloadScript = `"$1" bootout "$2/$4"
+attempt=1
+while [ "$attempt" -le 60 ]; do
+ printf 'reload LaunchAgent: bootstrap attempt %s\n' "$attempt"
+ if "$1" bootstrap "$2" "$3"; then
+  echo 'reload LaunchAgent: reload succeeded'
+  exit 0
+ fi
+ attempt=$((attempt + 1))
+ [ "$attempt" -le 60 ] && sleep 1
+done
+echo 'reload LaunchAgent: reload failed'
+exit 1
+`
+
+func launchdReloadCommand(launchctl, domain, path, label string) *exec.Cmd {
+	return exec.Command("/bin/sh", "-c", launchdReloadScript, "agent-net-reload", launchctl, domain, path, label)
 }
