@@ -96,6 +96,9 @@ func gitOutWithInput(ctx context.Context, dir string, stdin []byte, args ...stri
 }
 
 func gitWithInput(ctx context.Context, dir string, extra []string, stdin []byte, args ...string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	path := worktreeGitPath()
 	git := "git"
 	for _, dir := range filepath.SplitList(path) {
@@ -106,6 +109,9 @@ func gitWithInput(ctx context.Context, dir string, extra []string, stdin []byte,
 		}
 	}
 	cmd := exec.CommandContext(ctx, git, append([]string{"-C", dir}, args...)...)
+	// Git transports can inherit the output pipes and outlive git itself.
+	setProcessGroup(cmd)
+	cmd.WaitDelay = 200 * time.Millisecond
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
