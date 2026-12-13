@@ -52,6 +52,22 @@ func TestWorkerEndWIP(t *testing.T) {
 	}
 }
 
+// The notice counts the committed files, and "1 file" must not read "1 files".
+func TestWorkerEndCommitNoticeCountsFilesInSingularAndPlural(t *testing.T) {
+	for _, tc := range []struct {
+		files int
+		want  string
+	}{
+		{files: 1, want: "left uncommitted changes; committed as WIP abc1234: 1 file"},
+		{files: 2, want: "left uncommitted changes; committed as WIP abc1234: 2 files"},
+	} {
+		got := workerEndCommitResult{SHA: "abc1234", Files: tc.files}.noticeDetail()
+		if got != tc.want {
+			t.Errorf("noticeDetail() with %d files = %q, want %q", tc.files, got, tc.want)
+		}
+	}
+}
+
 // A tracked file inside a folder that .gitignore matches still appears in git
 // status, but git add refuses it. The WIP save leaves it out and commits the
 // rest, instead of failing the whole commit.
