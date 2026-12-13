@@ -8,9 +8,40 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/niparis/agent-net/internal/operator"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
+
+func TestReconnectLoadsOnlyVisibleConversationPage(t *testing.T) {
+	src := &fakeSource{snap: fakeSnapshot()}
+	pageThreads(src, threadHistoryRows(4380))
+	m := New(src)
+	m.loc, m.now = time.UTC, func() time.Time { return t0 }
+	m.tab, m.focus = messagesTab, focusFeed
+	m.topicActive = true
+	m.topicLastFull = t0
+	m.topicView = m.topicViewKey()
+	m.topicVersions = map[string]uint64{protocol.TopicChanges: 7}
+	m.topicDirty = map[string]bool{protocol.TopicChanges: true}
+	m.topicFetchedAt = t0.Add(-topicRefreshGap)
+	m.dataVersions = map[string]uint64{protocol.TopicChanges: 6}
+	m.dataVersionsAt = map[string]time.Time{protocol.TopicChanges: t0}
+
+	// A lost subscription followed by a new gateway subscription represents
+	// the process restart, whose topic counters begin again.
+	m = send(m, topicsChangedMsg{ok: false})
+	m = send(m, topicSubscribedMsg{sub: &operator.TopicSubscription{}})
+	m = send(m, topicsChangedMsg{sub: &operator.TopicSubscription{}, ok: true,
+		versions: map[string]uint64{protocol.TopicChanges: 1}})
+	m.fetching = true
+	m = refreshAndRun(t, m, src)
+
+	t.Logf("4380-thread reconnect made %d query.conversations calls", len(src.convCalls))
+	if got := len(src.convCalls); got > 2 {
+		t.Fatalf("reconnect made %d query.conversations calls, want at most 2", got)
+	}
+}
 
 // runCommands runs the commands an update returned, including a batch, so a
 // test sees the answer a real program would have received.
@@ -214,15 +245,19 @@ func TestMessageListLoadsTheRestOfTheListOnOpen(t *testing.T) {
 	m = send(m, tea.WindowSizeMsg{Width: 120, Height: 40})
 	m = refreshAndRun(t, m, src)
 
-	if got := len(m.messageConversations()); got != 8 {
-		t.Fatalf("after the load the list has %d rows, want 8", got)
+	if got := len(m.messageConversations()); got != 5 {
+		t.Fatalf("after the first load the list has %d rows, want 5", got)
 	}
-	if len(src.convCalls) < 2 || src.convCalls[len(src.convCalls)-1].Cursor != "p2" {
-		t.Fatalf("the rest of the list was not asked for: %+v", src.convCalls)
+	if len(src.convCalls) != 1 {
+		t.Fatalf("the initial load made %d conversations calls, want one", len(src.convCalls))
 	}
+	m = loadAllConversationPages(t, m)
 	rows := m.messageConversations()
 	if len(rows) != 8 || rows[len(rows)-1].lastLine != "second page 7" {
 		t.Fatalf("the second page is not in the list: %+v", rows)
+	}
+	if len(src.convCalls) != 2 || src.convCalls[len(src.convCalls)-1].Cursor != "p2" {
+		t.Fatalf("reaching the end did not request the next page: %+v", src.convCalls)
 	}
 	if view := ansi.Strip(strings.Join(m.messagesView(120, 40), "\n")); !strings.Contains(view, "8 threads") {
 		t.Fatalf("the second page is not on screen:\n%s", view)

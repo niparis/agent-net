@@ -330,12 +330,12 @@ func (m Model) conversationMessagesCmd(id string) tea.Cmd {
 	}
 }
 
-// wantConversations loads every page of the stored list in the background, so
-// the whole thread history is on the screen after the first page. The list is
-// usable while the older pages arrive. A page that arrives for the first time
-// starts the next one.
+// wantConversations loads older pages as the owner reaches them. An active
+// filter walks pages in order so its results cover the full stored list.
 func (m *Model) wantConversations() tea.Cmd {
-	if m.tab != messagesTab || m.help || !m.convLoaded || m.convNext == "" || m.convLoading {
+	filtered := m.uiFilter != "" || m.filter != "" || m.threadProject != ""
+	if m.tab != messagesTab || m.help || !m.convLoaded || m.convNext == "" || m.convLoading ||
+		(!filtered && (len(m.convs) == 0 || m.selectedConversationIndex(m.convs) < len(m.convs)-1)) {
 		return nil
 	}
 	m.convLoading = true

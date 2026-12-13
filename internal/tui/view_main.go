@@ -1995,10 +1995,17 @@ func (m Model) messageFilterLine() string {
 // sub-tab, the non-message events.
 func (m Model) messageFooter(rows []messageConversation) string {
 	word := "threads"
-	if len(rows) == 1 {
+	count := len(rows)
+	// A full gateway page already has the total for the unfiltered list.
+	// Keep the footer stable while the owner has not reached older pages.
+	if m.messageSubtab == messageAgents && m.uiFilter == "" && m.filter == "" && m.threadProject == "" &&
+		m.convLoaded && m.convNext != "" && len(m.storedConvs) == conversationPageSize && len(rows) == len(m.storedConvs) {
+		count = max(count, m.convTotal)
+	}
+	if count == 1 {
 		word = "thread"
 	}
-	footer := fmt.Sprintf("%d %s", len(rows), word)
+	footer := fmt.Sprintf("%d %s", count, word)
 	eventCount := m.systemEventCount()
 	eventWord := "events"
 	if eventCount == 1 {
