@@ -383,6 +383,7 @@ func New(opts Options) (*Gateway, error) {
 		return nil, err
 	}
 	store.connector.SetWriterHooks(g.freeze.acquireWriter, g.freeze.releaseWriter)
+	store.machineFacts = g.stepMachineFacts
 	g.startFreezeMonitor()
 	store.settingsHook = func() { g.goBackground(g.settingsChanged) }
 	store.charterHook = func() { g.goBackground(g.charterChanged) }
@@ -3093,6 +3094,9 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		m = st.queueStatusFor(m)
 		return map[string]any{"message": m, "queue": queueStatusLine(m)}, nil
+	}
+	if data, ok, err := g.handleTestRun(nc, typ, raw); ok {
+		return data, err
 	}
 	if data, ok, err := g.handleUsage(nc, typ, raw); ok {
 		return data, err

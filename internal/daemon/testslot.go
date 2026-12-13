@@ -48,6 +48,78 @@ func (d *Daemon) runningTestSlot() *testSlotState {
 	return &copy
 }
 
+// testSlotUsage is the test slot as the machine report shows it: the holder,
+// the parallel count, and the sessions queued behind it. A free slot reports
+// the count its next suite would get.
+func (d *Daemon) testSlotUsage() *protocol.TestSlotUsage {
+	d.tmu.Lock()
+	holder := d.testSlot
+	waiters := append([]*localConn(nil), d.testWait...)
+	d.tmu.Unlock()
+
+	u := &protocol.TestSlotUsage{Held: holder != nil}
+	u.Parallel = d.testParallelNow(0)
+	if holder != nil {
+		u.Parallel = holder.parallel
+		u.HeldBy, u.HeldByName = d.connSession(holder.conn)
+	}
+	for _, lc := range waiters {
+		id, name := d.connSession(lc)
+		u.Queued = append(u.Queued, protocol.TestSlotWaiter{SessionID: id, Name: name})
+	}
+	return u
+}
+
+// testParallelNow is the parallel count a suite gets on this machine now.
+func (d *Daemon) testParallelNow(ownCores float64) int {
+	snap := d.SettingsSnapshot()
+	load := d.load()
+	set := d.workerSettingsWith(snap, "")
+	return testParallel(load, set.CPUTarget, d.pendingWorkerCores(load.Total, snap), ownCores)
+}
+
+// connSession names the session that owns a local connection's process tree.
+// A test-run from a session that this daemon cannot map yet gives two empty
+// strings.
+func (d *Daemon) connSession(lc *localConn) (id, name string) {
+	if lc == nil {
+		return "", ""
+	}
+	lc.mu.Lock()
+	pid := lc.peerPID
+	lc.mu.Unlock()
+	root := d.callerSession(pid)
+	if root <= 1 {
+		return "", ""
+	}
+	d.mu.Lock()
+	for _, ls := range d.sessions {
+		if ls.info.PID != root {
+			continue
+		}
+		id, name = ls.sessionID, ls.info.Name
+		if name == "" {
+			name = ls.info.Harness
+		}
+		d.mu.Unlock()
+		return id, name
+	}
+	d.mu.Unlock()
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	for _, w := range d.workers {
+		if w.pid != root {
+			continue
+		}
+		id, name = w.sessionID, w.id
+		if name == "" {
+			name = w.harness
+		}
+		return id, name
+	}
+	return "", ""
+}
+
 // testAdmissionCost is the expected cost of one suite at admission: one core
 // and the default worker RAM. Its real parallelism is granted afterwards.
 func (d *Daemon) testAdmissionCost(snap settings.Snapshot) WorkerCost {
@@ -204,9 +276,7 @@ func (d *Daemon) acquireTestSlotWith(lc *localConn, cwd string, noStartGap bool)
 	}
 
 	snap := d.SettingsSnapshot()
-	load := d.load()
-	set := d.workerSettingsWith(snap, "")
-	parallel := testParallel(load, set.CPUTarget, d.pendingWorkerCores(load.Total, snap), d.callerTreeCores(lc))
+	parallel := d.testParallelNow(d.callerTreeCores(lc))
 	cost := d.testAdmissionCost(snap)
 	cost.Cores = float64(parallel)
 
