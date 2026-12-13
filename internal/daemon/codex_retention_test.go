@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/coder/websocket"
@@ -29,7 +31,7 @@ func TestCodexRetentionShutdown(t *testing.T) {
 func TestCodexRetentionRestoredAfterRestart(t *testing.T) {
 	isolateCodexTest(t)
 	f := startFakeShared(t)
-	f.set(fakeThread{ID: "live-thread", Cwd: t.TempDir(), Source: "cli", Status: "idle"})
+	f.set(fakeThread{ID: "live-thread", Cwd: t.TempDir(), Source: "appServer", Status: "idle"})
 	f.set(fakeThread{ID: "stopped-thread", Cwd: t.TempDir(), Source: "appServer", Status: "idle"})
 	g := startGateway(t, t.TempDir(), "")
 	n := codexNode(t, g, f)
@@ -60,7 +62,7 @@ func TestCodexRetentionRestoredAfterRestart(t *testing.T) {
 func TestCodexRetentionRestoredAfterReconnect(t *testing.T) {
 	isolateCodexTest(t)
 	f := startFakeShared(t)
-	f.set(fakeThread{ID: "live-thread", Cwd: t.TempDir(), Source: "cli", Status: "idle"})
+	f.set(fakeThread{ID: "live-thread", Cwd: t.TempDir(), Source: "appServer", Status: "idle"})
 	g := startGateway(t, t.TempDir(), "")
 	n := codexNode(t, g, f)
 	old, err := n.d.dialOwnerCodex(context.Background())
@@ -88,4 +90,30 @@ func TestCodexRetentionRestoredAfterReconnect(t *testing.T) {
 			return true
 		}
 	})
+}
+
+// Discovery must not become another viewer of an interactive thread.
+type interactiveRetentionRPC struct{ resumed bool }
+
+func (f *interactiveRetentionRPC) close() {}
+func (f *interactiveRetentionRPC) call(_ context.Context, method string, _ any) (json.RawMessage, error) {
+	switch method {
+	case "thread/loaded/list":
+		return json.RawMessage(`{"data":["interactive"]}`), nil
+	case "thread/read":
+		return json.RawMessage(`{"thread":{"id":"interactive","source":"cli"}}`), nil
+	case "thread/resume":
+		f.resumed = true
+		return json.RawMessage(`{}`), nil
+	}
+	return nil, fmt.Errorf("unexpected method %s", method)
+}
+func TestCodexDiscoveryDoesNotRetainInteractiveClient(t *testing.T) {
+	isolateCodexTest(t)
+	d := &Daemon{}
+	f := &interactiveRetentionRPC{}
+	d.adoptOwnerCodexOn(context.Background(), f, func(context.Context) (ownerCodexRPC, error) { return f, nil })
+	if f.resumed {
+		t.Fatal("discovery subscribed to the CLI thread, keeping it loaded after /quit")
+	}
 }

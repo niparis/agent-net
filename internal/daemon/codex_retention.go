@@ -57,9 +57,8 @@ func (d *Daemon) releaseOwnerCodex(thread string) bool {
 	return true
 }
 
-// Adopt only threads the shared server still holds. In particular, do not
-// revive historical sessions from disk. Terminal and IDE threads have mode
-// unknown, but need the same subscription when their viewer disconnects.
+// Adopt background threads the shared server still holds. Interactive threads
+// belong to their viewer: subscribing here would keep them loaded after /quit.
 func (d *Daemon) adoptOwnerCodex(ctx context.Context) {
 	if d.cfg.CodexHome == "" {
 		return
@@ -73,6 +72,12 @@ func (d *Daemon) adoptOwnerCodex(ctx context.Context) {
 	if d.sessionIgnored(rpc.pid) {
 		return
 	}
+	d.adoptOwnerCodexOn(ctx, rpc, func(ctx context.Context) (ownerCodexRPC, error) {
+		return dialCodexSocketWithAnswer(ctx, codexSocketPath(d.cfg.CodexHome), d.helloVersion(), nil, leaveCodexRequestUnanswered)
+	})
+}
+
+func (d *Daemon) adoptOwnerCodexOn(ctx context.Context, rpc ownerCodexRPC, dial func(context.Context) (ownerCodexRPC, error)) {
 	ids, err := codexLoadedThreads(ctx, rpc)
 	if err != nil {
 		d.Logf("codex: adopting live threads: %v", err)
@@ -107,9 +112,14 @@ func (d *Daemon) adoptOwnerCodex(ctx context.Context) {
 			cancel()
 			continue
 		}
+		switch codexSource(tr.Thread.Source) {
+		case "cli", "vscode":
+			cancel()
+			continue
+		}
 		// Each thread needs its own connection, so stopping one does not drop
 		// the subscriptions of the other sessions. No policy is overridden.
-		sub, err := dialCodexSocketWithAnswer(cctx, codexSocketPath(d.cfg.CodexHome), d.helloVersion(), nil, leaveCodexRequestUnanswered)
+		sub, err := dial(cctx)
 		if err == nil {
 			_, err = sub.call(cctx, "thread/resume", map[string]any{"threadId": id})
 			if err == nil {
