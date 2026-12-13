@@ -174,6 +174,9 @@ func (d *Daemon) insideSession(pid int) bool {
 			sess[w.pid] = true
 		}
 	}
+	for _, pid := range d.unadopted {
+		sess[pid] = true
+	}
 	d.wmu.Unlock()
 	if root := d.claudeCTO.root.Load(); root != nil {
 		sess[root.pid] = true

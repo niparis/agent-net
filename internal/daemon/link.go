@@ -35,14 +35,17 @@ type link struct {
 // closeCause says why the link ended, for the log: the 2026-11-12 20:32 drop
 // left only "link closed", so nobody could tell a keepalive timeout from a
 // close by the gateway.
-func (l *link) closeCause() string {
+func (l *link) closeCause() string { return l.closeErr().Error() }
+
+// closeErr is closeCause as an error, which keeps the gateway's close status.
+func (l *link) closeErr() error {
 	if l.health != nil && l.health.TimedOut() {
-		return "no traffic from the gateway for the keepalive timeout"
+		return errors.New("no traffic from the gateway for the keepalive timeout")
 	}
 	if l.readErr != nil {
-		return l.readErr.Error()
+		return l.readErr
 	}
-	return "unknown"
+	return errors.New("unknown")
 }
 
 func newLink(ws *websocket.Conn, health *linkkeepalive.Monitor) *link {
@@ -332,24 +335,45 @@ func withCallActor(params any, actor string) (any, error) {
 	return fields, nil
 }
 
+// A gateway that closes with "going away" is restarting and listens again in a
+// few seconds. Waiting out the backoff would only make the outage longer, so for
+// a while the daemon dials this often.
+const (
+	restartRedial    = 250 * time.Millisecond
+	restartRedialFor = 20 * time.Second
+)
+
 func (d *Daemon) linkLoop(ctx context.Context) {
 	delay := d.cfg.BackoffMin
+	var restarting time.Time // dial quickly until then
 	for ctx.Err() == nil {
 		up, err := d.runLink(ctx)
 		if ctx.Err() != nil {
 			return
 		}
-		d.Logf("gateway link: %v", err)
 		if up {
-			delay = d.cfg.BackoffMin
+			delay, restarting = d.cfg.BackoffMin, time.Time{}
 		}
-		wait := delay/2 + time.Duration(rand.Int63n(int64(delay/2)+1))
+		if websocket.CloseStatus(err) == websocket.StatusGoingAway {
+			restarting = time.Now().Add(restartRedialFor)
+		}
+		quick := time.Now().Before(restarting)
+		// The refused dials of a restart are expected, and its close has a line.
+		if up || !quick {
+			d.Logf("gateway link: %v", err)
+		}
+		var wait time.Duration
+		if quick {
+			wait = restartRedial + time.Duration(rand.Int63n(int64(restartRedial/5)))
+		} else {
+			wait = delay/2 + time.Duration(rand.Int63n(int64(delay/2)+1))
+			delay = min(delay*2, d.cfg.BackoffMax)
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
 		}
-		delay = min(delay*2, d.cfg.BackoffMax)
 	}
 }
 
@@ -530,7 +554,7 @@ func (d *Daemon) runLink(ctx context.Context) (up bool, err error) {
 	}
 	select {
 	case <-l.dead:
-		return true, fmt.Errorf("link closed: %s", l.closeCause())
+		return true, fmt.Errorf("link closed: %w", l.closeErr())
 	default:
 		return true, errors.New("link closed")
 	}

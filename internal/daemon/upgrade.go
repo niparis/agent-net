@@ -168,6 +168,10 @@ var (
 // It is a variable so a test can shorten the wait.
 var restartStopTimeout = 15 * time.Second
 
+// restartSlowStop is how long a stop takes before the restart logs it, so a
+// clean restart stays silent. It is a variable so a test can shorten it.
+var restartSlowStop = time.Second
+
 // stopWithin lets an active update finish within its existing timeout before
 // starting the shutdown watchdog. On a watchdog timeout it logs the reason
 // and a goroutine dump so the restart can exit or exec anyway.
@@ -216,7 +220,12 @@ func RestartSelf(exe string, stop func(), logf func(string, ...any)) {
 }
 
 func restartSelf(exe string, stop func(), logf func(string, ...any), updatesDone <-chan struct{}, updateTimeout time.Duration) {
+	start := time.Now()
 	stopWithin(stop, logf, updatesDone, updateTimeout)
+	// The daemon has had no socket since the stop began.
+	if took := time.Since(start); took > restartSlowStop && logf != nil {
+		logf("restart: stopping the daemon took %s", took.Round(time.Millisecond))
+	}
 	if os.Getenv("AGENT_NET_NO_SERVICE") != "1" {
 		if os.Getenv("INVOCATION_ID") != "" {
 			if p, err := exec.LookPath("systemctl"); err == nil {

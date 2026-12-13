@@ -448,6 +448,24 @@ func (lc *localConn) pushWithConfirmation(ctx context.Context, m protocol.Messag
 	}
 }
 
+// answersDuringAdoption names the command line calls that need nothing of the
+// workers of the last run. Every other one waits until they are taken back.
+var answersDuringAdoption = map[string]bool{"info": true, "session_text": true}
+
+// waitAdopted waits until the workers of the last run are taken back. It reports
+// false when ctx ends first.
+func (d *Daemon) waitAdopted(ctx context.Context) bool {
+	if d.adopted == nil {
+		return true
+	}
+	select {
+	case <-d.adopted:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
 type request struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
@@ -537,7 +555,9 @@ func (lc *localConn) run(ctx context.Context) {
 			started := time.Now()
 			var res any
 			var err error
-			if operator && cacheOperatorRead(req.Method) {
+			if operator && !answersDuringAdoption[req.Method] && !lc.d.waitAdopted(cctx) {
+				err = errors.New("the daemon is still starting; try again")
+			} else if operator && cacheOperatorRead(req.Method) {
 				// Check each caller, including cache hits, before sharing owner data.
 				if operatorMethods[req.Method] {
 					err = lc.operatorGate(req.Method)
@@ -659,8 +679,8 @@ func (lc *localConn) hello(raw json.RawMessage) (any, error) {
 	}
 	// The socket opens before the workers of the last run are taken back.
 	// A worker's own plugin can say hello in that gap, and it must find its
-	// worker.
-	if d.adopted != nil {
+	// worker. The command line is answered at once; its calls wait in run.
+	if d.adopted != nil && p.Client != "cli" {
 		select {
 		case <-d.adopted:
 		case <-time.After(30 * time.Second):
