@@ -1,11 +1,14 @@
 // Package repoinfo works out which project a folder belongs to, using the
-// git command line. It never fails: a folder that is not in a repository, a
-// missing git binary or a slow repository gives a smaller answer.
+// git command line. It never fails. A folder that git says is not a repository
+// gets its folder name. A git read that fails, because git could not run or
+// took too long, gives no project: the folder name would be a guess.
 package repoinfo
 
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -30,6 +33,9 @@ type Resolver struct {
 	Timeout   time.Duration
 	StaticTTL time.Duration
 	BranchTTL time.Duration
+	// Logf, when set, receives one line for a folder whose git read failed,
+	// until a read works. Nil is silent.
+	Logf func(format string, args ...any)
 
 	now func() time.Time
 	// git runs one git command in dir and returns its trimmed output.
@@ -46,6 +52,7 @@ type entry struct {
 	staticAt time.Time
 	branchAt time.Time
 	set      bool
+	logged   bool
 }
 
 // New returns a Resolver with the default limits.
@@ -79,16 +86,33 @@ func (r *Resolver) lookup(cwd string, fresh bool) protocol.RepoInfo {
 	ctx, cancel := context.WithTimeout(context.Background(), r.Timeout)
 	defer cancel()
 	if !e.set || now.Sub(e.staticAt) >= r.StaticTTL {
-		info := r.readAll(ctx, cwd)
-		// A folder that is gone keeps the repository it was last seen in, for
-		// example a worktree removed after its pull request merged. A folder
-		// that still exists and is not a repository gives its folder name.
-		if info.Root == "" && e.info.Root != "" && folderGone(cwd) {
-			info.Project, info.Root, info.Remote = e.info.Project, e.info.Root, e.info.Remote
-			info.Worktree, info.Branch = e.info.Worktree, e.info.Branch
+		info, err := r.readAll(ctx, cwd)
+		if err != nil {
+			// A failed read says nothing about the folder, so the folder name
+			// would be a guess. Keep the project we knew, if any, and do not
+			// cache the failure: the next lookup asks git again.
+			if !e.logged {
+				e.logged = true
+				if r.Logf != nil {
+					r.Logf("repo info: %s: %v", cwd, err)
+				}
+			}
+			if !e.set {
+				return protocol.RepoInfo{}
+			}
+		} else {
+			e.logged = false
+			// A folder that is gone keeps the repository it was last seen in,
+			// for example a worktree removed after its pull request merged. A
+			// folder that still exists and is not a repository gives its
+			// folder name.
+			if info.Root == "" && e.info.Root != "" && folderGone(cwd) {
+				info.Project, info.Root, info.Remote = e.info.Project, e.info.Root, e.info.Remote
+				info.Worktree, info.Branch = e.info.Worktree, e.info.Branch
+			}
+			e.info = info
+			e.staticAt, e.branchAt, e.set = now, now, true
 		}
-		e.info = info
-		e.staticAt, e.branchAt, e.set = now, now, true
 	} else if e.info.Root != "" && (fresh || now.Sub(e.branchAt) >= r.BranchTTL) {
 		e.info.Branch = r.readBranch(ctx, cwd)
 		e.branchAt = now
@@ -112,13 +136,22 @@ func folderGone(path string) bool {
 	return os.IsNotExist(err)
 }
 
-func (r *Resolver) readAll(ctx context.Context, cwd string) protocol.RepoInfo {
-	info := protocol.RepoInfo{Project: filepath.Base(cwd)}
+// readAll reads the static repository info of cwd. An error means git did not
+// answer, so the folder is not known to be in a repository. git's own answer
+// that the folder holds no repository is not an error: that folder really is
+// not a repository, and its folder name is the project.
+func (r *Resolver) readAll(ctx context.Context, cwd string) (protocol.RepoInfo, error) {
 	root, err := r.git(ctx, cwd, "rev-parse", "--show-toplevel")
-	if err != nil || root == "" {
-		return info
+	if err != nil {
+		if noRepository(err) {
+			return protocol.RepoInfo{Project: filepath.Base(cwd)}, nil
+		}
+		return protocol.RepoInfo{}, err
 	}
-	info.Worktree = filepath.Clean(root)
+	if root == "" {
+		return protocol.RepoInfo{Project: filepath.Base(cwd)}, nil
+	}
+	info := protocol.RepoInfo{Worktree: filepath.Clean(root)}
 	info.Root = r.mainTree(ctx, cwd, info.Worktree)
 	info.Project = filepath.Base(info.Root)
 	if remote, err := r.git(ctx, cwd, "config", "--get", "remote.origin.url"); err == nil {
@@ -128,7 +161,7 @@ func (r *Resolver) readAll(ctx context.Context, cwd string) protocol.RepoInfo {
 		}
 	}
 	info.Branch = r.readBranch(ctx, cwd)
-	return info
+	return info, nil
 }
 
 // ProjectFromRemote extracts the repository name from URL, scp-style, and
@@ -184,9 +217,32 @@ func (r *Resolver) readBranch(ctx context.Context, cwd string) string {
 	return ""
 }
 
+// errNotRepository is git's own answer that the folder holds no repository,
+// for example a plain folder or one that is gone.
+var errNotRepository = errors.New("not a git repository")
+
+// noRepository reports whether err is git's answer that the folder holds no
+// repository, rather than a read that failed. The text check also covers a
+// caller that hands in its own error.
+func noRepository(err error) bool {
+	if errors.Is(err, errNotRepository) {
+		return true
+	}
+	return isNoRepositoryText(err.Error())
+}
+
+// isNoRepositoryText recognizes git's answer in a message: the folder holds no
+// repository, or git cannot enter it because it does not exist.
+func isNoRepositoryText(msg string) bool {
+	return strings.Contains(msg, "not a git repository") ||
+		(strings.Contains(msg, "cannot change to") &&
+			(strings.Contains(msg, "No such file or directory") || strings.Contains(msg, "Not a directory")))
+}
+
 // runGit runs git without prompts, optional locks or a user-chosen repository
 // from the environment, and with the file system monitor hook off, because the
-// folder may hold a repository that we did not make.
+// folder may hold a repository that we did not make. Git messages are forced
+// to English so that a no-repository answer can be recognized.
 func runGit(ctx context.Context, dir string, args ...string) (string, error) {
 	full := append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
@@ -195,20 +251,39 @@ func runGit(ctx context.Context, dir string, args ...string) (string, error) {
 		switch {
 		case strings.HasPrefix(kv, "GIT_DIR="), strings.HasPrefix(kv, "GIT_WORK_TREE="),
 			strings.HasPrefix(kv, "GIT_INDEX_FILE="), strings.HasPrefix(kv, "GIT_COMMON_DIR="),
-			strings.HasPrefix(kv, "GIT_OBJECT_DIRECTORY="), strings.HasPrefix(kv, "GIT_NAMESPACE="):
+			strings.HasPrefix(kv, "GIT_OBJECT_DIRECTORY="), strings.HasPrefix(kv, "GIT_NAMESPACE="),
+			strings.HasPrefix(kv, "LC_ALL="), strings.HasPrefix(kv, "LC_MESSAGES="), strings.HasPrefix(kv, "LANG="):
 		default:
 			env = append(env, kv)
 		}
 	}
-	cmd.Env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
-	var out bytes.Buffer
+	cmd.Env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
+	cmd.Stderr = &errOut
 	// A child of git may keep the pipe open after git is killed.
 	cmd.WaitDelay = 500 * time.Millisecond
 	if err := cmd.Run(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", ctxErr
+		}
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && isNoRepositoryText(errOut.String()) {
+			return "", errNotRepository
+		}
+		if msg := strings.TrimSpace(errOut.String()); msg != "" {
+			return "", fmt.Errorf("%w: %s", err, firstLine(msg))
+		}
 		return "", err
 	}
 	return strings.TrimSpace(out.String()), nil
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
 }
 
 // StripCredentials removes passwords and tokens from a remote URL. For http,

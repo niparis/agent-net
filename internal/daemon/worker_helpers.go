@@ -69,6 +69,9 @@ func (d *Daemon) waitWorkerReady(ctx context.Context, w *worker, ready func() bo
 // it an ID. After a restart it does not wait: the link may not be up yet, and
 // the daemon sends all its sessions when it connects.
 func (d *Daemon) registerWorkerSession(ctx context.Context, w *worker, info protocol.SessionInfo, wait bool) error {
+	// A failed git read leaves the repo empty. Mark it no project so the
+	// gateway does not derive a project from the worker's worktree folder name.
+	info.NoProject = info.Repo.Project == "" && info.Repo.Root == ""
 	d.wmu.Lock()
 	sessionID := w.sessionID
 	d.wmu.Unlock()
