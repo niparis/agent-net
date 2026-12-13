@@ -821,7 +821,7 @@ The worker floor, 90% block, burn hold and quota refusal functions are called on
 
 ## Standing orders (removed)
 
-The owner's standing orders and rules moved into charters and the merger brief. migration 273 deleted those rows from the `standing_orders` table. The table stays: it holds the gateway notes ([decision 0158](decisions/0158-gateway-notes-v1.md)) and the answer rows. The CTO tool `cto_standing_orders` and the gateway frames `standing.update`, `standing.search` and `standing.history` are gone. The CTO's start text no longer carries orders.
+The owner's standing orders and rules moved into charters and the merger brief. Migration 273 deleted those rows from the `standing_orders` table. The table stays: it holds the gateway notes ([decision 0158](decisions/0158-gateway-notes-v1.md)) and the answer rows. The CTO tool `cto_standing_orders` and the gateway frames `standing.update`, `standing.search` and `standing.history` are gone. The CTO's start text no longer carries orders.
 
 The TUI, Settings, section "Notes" lists the gateway notes. The operator method `standing_orders` takes `action` `list` or `remove` (with `order_id`), or `restore` to put a removed note back. The gateway frames are `standing.list`, `standing.save` (restore only) and `standing.remove`.
 
