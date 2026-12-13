@@ -51,8 +51,8 @@ func checkInputRoot(t *testing.T, name string, raw json.RawMessage) {
 }
 
 func TestInputSchemaShape(t *testing.T) {
-	if len(Tools) != 54 {
-		t.Errorf("catalog has %d tools, want 54", len(Tools))
+	if len(Tools) != 52 {
+		t.Errorf("catalog has %d tools, want 52", len(Tools))
 	}
 	for _, tool := range Tools {
 		checkInputRoot(t, tool.Name, tool.InputSchema)

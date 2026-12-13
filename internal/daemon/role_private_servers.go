@@ -177,9 +177,6 @@ func (d *Daemon) startRoleCodex(ctx context.Context, s codexRoleServer, model st
 	if !same {
 		return nil, "", false, fmt.Errorf("%s server stopped while its thread loaded", s.Label)
 	}
-	if s.Spec(ctx).MCPProfile == toolcatalog.RoleCTO {
-		d.setCTOSkillRoot(ctx, rpc)
-	}
 	return rpc, thread, fresh, nil
 }
 
@@ -191,6 +188,11 @@ func (d *Daemon) loadRoleCodexThread(ctx context.Context, s codexRoleServer, rpc
 		return "", false, err
 	}
 	spec := s.Spec(ctx)
+	// The CTO's own skill is a folder in its state folder, and the server
+	// takes roots before its thread starts.
+	if spec.MCPProfile == toolcatalog.RoleCTO {
+		d.setCTOSkillRoot(ctx, rpc)
+	}
 	params := codexRoleThreadParams(spec, s.Dir, model)
 	if stored != "" {
 		params["threadId"] = stored
