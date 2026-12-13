@@ -1174,22 +1174,24 @@ func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int6
 		id       string
 		reminder bool
 	}
-	held := g.store.callerOnlyHold(reminderCutoff)
-	var ids []wakeTarget
+	type wakeRow struct {
+		target  wakeTarget
+		change  string
+		owner   string
+		created int64
+		urgent  int
+	}
+	// The rows hold a read connection. held.holds reads the change and the
+	// project's pipeline on the same pool, so every row is read and the rows
+	// closed before the first check: otherwise a one-connection pool waits
+	// for the connection its own rows hold.
+	var read []wakeRow
 	for rows.Next() {
-		var target wakeTarget
-		var change, owner string
-		var created int64
-		var urgent int
-		if err = rows.Scan(&target.id, &target.reminder, &change, &owner, &created, &urgent); err != nil {
+		var r wakeRow
+		if err = rows.Scan(&r.target.id, &r.target.reminder, &r.change, &r.owner, &r.created, &r.urgent); err != nil {
 			break
 		}
-		// A caller that does its own steps is not woken for a step that has
-		// not waited yet. An urgent task (handed back by a stopped merger) is not held.
-		if urgent == 0 && held.holds(change, owner, created, target.id) {
-			continue
-		}
-		ids = append(ids, target)
+		read = append(read, r)
 	}
 	if err == nil {
 		err = rows.Err()
@@ -1198,6 +1200,16 @@ func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int6
 	if err != nil {
 		g.logLine("error", "where", "offline step owners", "err", err)
 		return
+	}
+	held := g.store.callerOnlyHold(reminderCutoff)
+	var ids []wakeTarget
+	for _, r := range read {
+		// A caller that does its own steps is not woken for a step that has
+		// not waited yet. An urgent task (handed back by a stopped merger) is not held.
+		if r.urgent == 0 && held.holds(r.change, r.owner, r.created, r.target.id) {
+			continue
+		}
+		ids = append(ids, r.target)
 	}
 	seen := map[string]bool{}
 	for _, target := range ids {

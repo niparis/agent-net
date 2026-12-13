@@ -459,3 +459,54 @@ func TestTransferExpiryDeletesParts(t *testing.T) {
 		t.Fatalf("expired transfer row remains")
 	}
 }
+
+// findTransfers reads each upload's parts on the same pool as the list it is
+// walking. A one-connection pool waits for the connection the open list holds,
+// so the list must be read and closed before the parts are read.
+func TestFindTransfersClosesTheListBeforeReadingParts(t *testing.T) {
+	old := readPoolMax
+	readPoolMax = 1
+	defer func() { readPoolMax = old }()
+	s, _ := newTestStore(t)
+	sender, _, err := s.CreateNode("sender", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiver, _, err := s.CreateNode("receiver", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		id   = "x1"
+		name = "report.txt"
+		sum  = "0000000000000000000000000000000000000000000000000000000000000000"
+	)
+	if _, err := s.db.Exec(`INSERT INTO transfers
+		(id,sender,receiver,name,size,sha256,part_size,parts,created_at,expires_at,finished_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		id, sender, receiver, name, 100, sum, 50, 2, s.now().UnixNano(), s.now().Add(TransferRetention).UnixNano(), s.now().UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	g := &Gateway{store: s}
+	type result struct {
+		found protocol.TransferFound
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		found, err := g.findTransfers(receiver, []string{name})
+		done <- result{found, err}
+	}()
+	select {
+	case got := <-done:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		if len(got.found.Uploads) != 1 || got.found.Uploads[0].UploadID != id ||
+			got.found.Uploads[0].Name != name || got.found.Uploads[0].Parts != 2 {
+			t.Fatalf("found %+v, want upload %s", got.found.Uploads, id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("findTransfers waited for the connection its own rows held")
+	}
+}
