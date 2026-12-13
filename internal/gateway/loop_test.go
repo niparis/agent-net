@@ -115,6 +115,32 @@ func TestLoopTickSendsThePromptToAnIdleSession(t *testing.T) {
 	if err != nil || !ok || a.Loop == nil || a.Loop.TicksToday != 1 {
 		t.Fatalf("session loop = %+v %v %v", a.Loop, ok, err)
 	}
+	if !a.LoopTarget {
+		t.Fatal("tick recipient does not have LoopTarget")
+	}
+}
+
+func TestLoopTargetSessionsUsesRepoLead(t *testing.T) {
+	agents := []protocol.AgentView{
+		{SessionID: "lead-session", RepoLead: true, Repo: protocol.RepoInfo{Project: "proj"}},
+		{SessionID: "member-session", Repo: protocol.RepoInfo{Project: "proj"}},
+		{SessionID: "worker-session", Worker: &protocol.WorkerInfo{}, Repo: protocol.RepoInfo{Project: "proj"}},
+	}
+	targets := loopTargetSessions(agents, []loopRow{{node: "proj", level: "repo", every: time.Hour}})
+	if !targets["lead-session"] || targets["member-session"] || targets["worker-session"] {
+		t.Fatalf("repo loop targets = %+v", targets)
+	}
+}
+
+func TestLoopTargetSessionsUsesAgentLeadSession(t *testing.T) {
+	agents := []protocol.AgentView{
+		{SessionID: "agent-lead-session", AgentID: "agent-a", AgentLeadSession: "agent-lead-session"},
+		{SessionID: "agent-other-session", AgentID: "agent-a", AgentLeadSession: "agent-lead-session"},
+	}
+	targets := loopTargetSessions(agents, []loopRow{{node: "agent-a", level: "agent", every: time.Hour}})
+	if !targets["agent-lead-session"] || targets["agent-other-session"] {
+		t.Fatalf("agent loop targets = %+v", targets)
+	}
 }
 
 // The chief of staff asks the owner in its own chat (decision 0201), so its
