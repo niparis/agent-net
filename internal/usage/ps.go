@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -22,15 +23,21 @@ func runCmd(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, name, args...).Output()
 }
 
-// psReader reads processes with ps and the machine totals with sysctl and
-// vm_stat. It is the macOS reader (the program is built without cgo, so it
-// cannot call the Mach API that Activity Monitor uses).
+// psReader reads processes with ps, whole-machine CPU and load with iostat,
+// and memory totals with sysctl and vm_stat. It is the macOS reader (the
+// program is built without cgo, so it cannot call the Mach API that Activity
+// Monitor uses).
 //
-// CPU time comes from the "time" column of ps, which has a resolution of
-// 10 ms. It counts the time of processes that are alive, not of those that
-// ended between two samples, and not of children their parent has waited for.
-// So the CPU % of a tree misses short-lived processes, and the machine CPU %
-// is the sum over live processes divided by the cores. See docs/reference.md.
+// Whole-machine CPU % and its user/sys/idle split come from the second data
+// line of "iostat -n 0 -C -c 2 -w 1" (a 1-second interval, never the boot
+// average on the first line). That includes kernel time and short-lived
+// processes. When iostat fails or returns fewer than two data lines, the
+// sampler falls back to summing live ps process times and sysctl supplies load.
+//
+// Per-process and tree CPU time come from the "time" column of ps, which has a
+// resolution of 10 ms. It counts only processes that are alive across two
+// samples, so tree CPU % still misses short-lived child processes. See
+// docs/reference.md.
 type psReader struct {
 	run   cmdFunc
 	cores int
@@ -68,9 +75,22 @@ func (r *psReader) Read(ctx context.Context) (Snapshot, error) {
 		r.total = uint64(r.sysctlInt(ctx, "hw.memsize"))
 	}
 	snap.M.Cores, snap.M.MemTotal = r.cores, r.total
+	haveIOStat := false
+	if out, err := r.run(ctx, "iostat", "-n", "0", "-C", "-c", "2", "-w", "1"); err == nil {
+		if pct, split, load, ok := parseIOStat(out); ok {
+			snap.M.CPUPct = pct
+			snap.M.HaveCPUPct = true
+			snap.M.Split = split
+			snap.M.HaveSplit = true
+			r.load = load
+			haveIOStat = true
+		}
+	}
 	if r.n%slowEvery == 0 {
-		if out, err := r.run(ctx, "sysctl", "-n", "vm.loadavg"); err == nil {
-			r.load = parseLoadavg(string(out))
+		if !haveIOStat {
+			if out, err := r.run(ctx, "sysctl", "-n", "vm.loadavg"); err == nil {
+				r.load = parseLoadavg(string(out))
+			}
 		}
 		if out, err := r.run(ctx, "vm_stat"); err == nil {
 			r.used = parseVMStat(string(out))
@@ -141,6 +161,55 @@ func parseCPUTime(s string) (float64, bool) {
 		total = total*60 + v
 	}
 	return days*86400 + total, true
+}
+
+// parseIOStat reads the output of: iostat -n 0 -C -c 2 -w 1
+//
+//	     cpu    load average
+//	us sy id   1m   5m   15m
+//	28 15 57  160.50 158.47 138.82
+//	34 30 36  160.50 158.47 138.82
+//
+// The first numeric line is the average since boot and is never used. At least
+// two numeric lines must be present; the last one gives the 1-second interval.
+func parseIOStat(out []byte) (pct float64, split CPUSplit, load [3]float64, ok bool) {
+	var last [6]float64
+	rows := 0
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		f := strings.Fields(string(line))
+		if len(f) != 6 {
+			continue
+		}
+		var vals [6]float64
+		valid := true
+		for i := 0; i < 6; i++ {
+			v, err := strconv.ParseFloat(f[i], 64)
+			if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+				valid = false
+				break
+			}
+			vals[i] = v
+		}
+		if !valid {
+			continue
+		}
+		if vals[0] > 100 || vals[1] > 100 || vals[2] > 100 || vals[0]+vals[1]+vals[2] == 0 {
+			continue
+		}
+		last = vals
+		rows++
+	}
+	if rows < 2 {
+		return 0, CPUSplit{}, [3]float64{}, false
+	}
+	pct = clamp(100-last[2], 0, 100)
+	split = CPUSplit{
+		User: clamp(last[0], 0, 100),
+		Sys:  clamp(last[1], 0, 100),
+		Idle: clamp(last[2], 0, 100),
+	}
+	load = [3]float64{last[3], last[4], last[5]}
+	return pct, split, load, true
 }
 
 // parseLoadavg reads the output of: sysctl -n vm.loadavg  ("{ 1.52 1.60 1.70 }").

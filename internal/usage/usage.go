@@ -6,8 +6,8 @@
 // differences into percentages and keeps a rolling window, so it can report
 // both the last value and the average of the last minutes.
 //
-// Linux reads /proc. macOS runs ps, sysctl and vm_stat, because the program is
-// built without cgo.
+// Linux reads /proc. macOS runs ps, iostat, sysctl and vm_stat, because the
+// program is built without cgo.
 package usage
 
 import (
@@ -43,14 +43,25 @@ type CPUParts struct {
 type Machine struct {
 	Cores int
 	// CPUBusy and CPUTotal are the cumulative CPU time of all cores, busy and
-	// total, in any one unit. Both are 0 when the platform gives no such
-	// counter; the sampler then adds up the process times.
+	// total, in any one unit. When both are 0 and HaveCPUPct is false, the
+	// sampler adds up the process times.
 	CPUBusy, CPUTotal float64
+	// CPUPct is the whole-machine CPU busy percent (0-100) for the sample
+	// interval, when the platform reports a percentage directly (macOS iostat)
+	// rather than cumulative counters. HaveCPUPct is false otherwise.
+	CPUPct            float64
+	HaveCPUPct        bool
 	MemUsed, MemTotal uint64
 	Load              [3]float64
-	// Parts is the CPU split. HaveParts is false when the platform has none.
+	// Parts is the cumulative CPU split. HaveParts is false when the platform
+	// has none.
 	Parts     CPUParts
 	HaveParts bool
+	// Split is the CPU split over the sample interval, in percent of all
+	// cores, when the platform reports percentages directly (macOS iostat).
+	// HaveSplit is false otherwise.
+	Split     CPUSplit
+	HaveSplit bool
 	// SwapUsed and SwapTotal are in bytes. Both are 0 when unknown or when
 	// the machine has no swap.
 	SwapUsed, SwapTotal uint64

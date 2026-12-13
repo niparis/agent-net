@@ -43,15 +43,16 @@ func TestAdmitRules(t *testing.T) {
 		{name: "memory just short", mut: func(l *MachineLoad) { l.Avail5 = 2.1 * (1 << 30) }, ok: false, room: protocol.RoomMem, last: long},
 		{name: "small machine reserve is 1.5 GB", mut: func(l *MachineLoad) { l.Total, l.Avail5 = 8<<30, 2.0*(1<<30)+1 }, ok: false, room: protocol.RoomMem, last: long},
 		{name: "reserve is configurable", set: func(s *WorkerSettings) { s.MemReserve = 7.5 * (1 << 30) }, ok: false, room: protocol.RoomMem, last: long},
-		// The CPU in use is the 1-minute average, held to cpu_target. A 5-minute
-		// average over the target does not block a machine that is idle now.
-		{name: "cpu in use at the target", mut: func(l *MachineLoad) { l.CPU1 = 75 }, ok: false, room: protocol.RoomCPU, reason: "CPU 75% in use on 8 cores (target 75%)", last: long},
-		{name: "cpu in use over the target", mut: func(l *MachineLoad) { l.CPU1 = 82 }, ok: false, room: protocol.RoomCPU, reason: "CPU 82% in use on 8 cores (target 75%)", last: long},
-		{name: "5-min average over the target, idle now", mut: func(l *MachineLoad) { l.CPU5 = 82 }, ok: true, room: protocol.RoomOK, last: long},
-		{name: "cpu target is configurable", mut: func(l *MachineLoad) { l.CPU1 = 82 }, set: func(s *WorkerSettings) { s.CPUTarget = 90 }, ok: true, room: protocol.RoomOK, last: long},
-		// The 1-minute hot limit still applies when the target is set above it.
-		{name: "cpu 1-min hot", mut: func(l *MachineLoad) { l.CPU1 = 96 }, set: func(s *WorkerSettings) { s.CPUTarget = 100 }, ok: false, room: protocol.RoomCPU, reason: "CPU 1-min average 96% (limit 95%)", last: long},
-		{name: "cpu 1-min busy but under the limit", mut: func(l *MachineLoad) { l.CPU1 = 90 }, set: func(s *WorkerSettings) { s.CPUTarget = 100 }, ok: true, room: protocol.RoomOK, last: long},
+		// The 5-minute CPU average is held to cpu_target. A brief 1-minute
+		// spike under the hot limit does not block when the 5-minute average
+		// has room.
+		{name: "cpu 5-min average at the target", mut: func(l *MachineLoad) { l.CPU5 = 75 }, ok: false, room: protocol.RoomCPU, reason: "CPU 5-min average 75% on 8 cores (target 75%)", last: long},
+		{name: "cpu 5-min average over the target", mut: func(l *MachineLoad) { l.CPU5 = 82 }, ok: false, room: protocol.RoomCPU, reason: "CPU 5-min average 82% on 8 cores (target 75%)", last: long},
+		{name: "1-min spike over the target, 5-min average has room", mut: func(l *MachineLoad) { l.CPU1 = 82 }, ok: true, room: protocol.RoomOK, last: long},
+		{name: "cpu target is configurable", mut: func(l *MachineLoad) { l.CPU5 = 82 }, set: func(s *WorkerSettings) { s.CPUTarget = 90 }, ok: true, room: protocol.RoomOK, last: long},
+		// The 1-minute hot limit still stops starts during a sustained 1-minute spike.
+		{name: "cpu 1-min hot", mut: func(l *MachineLoad) { l.CPU1 = 96 }, ok: false, room: protocol.RoomCPU, reason: "CPU 1-min average 96% (limit 95%)", last: long},
+		{name: "cpu 1-min busy but under the limit", mut: func(l *MachineLoad) { l.CPU1 = 90 }, ok: true, room: protocol.RoomOK, last: long},
 		{name: "a worker started 2 s ago", ok: false, room: protocol.RoomGap, reason: "started 2s ago", last: now.Add(-2 * time.Second)},
 		{name: "a worker started 7 s ago", ok: true, room: protocol.RoomOK, last: now.Add(-7 * time.Second)},
 		{name: "gap can be switched off", set: func(s *WorkerSettings) { s.StartGap = -1 }, ok: true, room: protocol.RoomOK, last: now},
@@ -80,7 +81,7 @@ func TestAdmitRules(t *testing.T) {
 	// Headroom ranks machines: more free memory and CPU means more.
 	a := admit(set, roomyLoad(), cost, nil, 0, long, now)
 	busy := roomyLoad()
-	busy.CPU1 = 60
+	busy.CPU5 = 60
 	b := admit(set, busy, cost, nil, 0, long, now)
 	if !(a.Headroom > b.Headroom && b.Headroom > 0) {
 		t.Errorf("headroom: idle %v, busy %v", a.Headroom, b.Headroom)
@@ -111,7 +112,7 @@ func TestAdmitCountsPendingWorkers(t *testing.T) {
 	// Two cores on an eight-core machine is 25 percent: 60 in use plus 25 is 85,
 	// over the target.
 	queued := roomyLoad()
-	queued.CPU1 = 60
+	queued.CPU5 = 60
 	two := []WorkerCost{{Cores: 2, RAM: 100 << 20, Learned: true}}
 	if got := admit(set, queued, cost, two, 0, long, now); got.OK || got.Room != protocol.RoomCPU || !strings.Contains(got.Reason, "from workers that started in the last") {
 		t.Errorf("two pending cores on a machine at 60 percent: %+v", got)
@@ -414,7 +415,7 @@ func TestStartWaitsForTheCPUToDrop(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	busy := roomyLoad()
-	busy.CPU1 = 90
+	busy.CPU5 = 90
 	fl := &fakeLoad{l: busy}
 	w := startWorkerNode(t, g, queueSet, withLoad(fl))
 	repo := newRepo(t, "shop")
@@ -422,9 +423,9 @@ func TestStartWaitsForTheCPUToDrop(t *testing.T) {
 	pi, _ := helloPi(t, w.node, "caller", "/work/caller", true)
 	r := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
 	wl := w.d.workerLoad()
-	t.Logf("step 1, start at CPU 90 percent in use: caller sees status %s, %s", r.Status, r.QueueReason)
+	t.Logf("step 1, start at CPU 90 percent 5-min average: caller sees status %s, %s", r.Status, r.QueueReason)
 	t.Logf("step 1, the machine's room in its report: room %s, reason %q", wl.Room, wl.Reason)
-	if r.Status != "queued" || r.SessionID != "" || wl.Reason != "CPU 90% in use on 8 cores (target 75%)" {
+	if r.Status != "queued" || r.SessionID != "" || wl.Reason != "CPU 5-min average 90% on 8 cores (target 75%)" {
 		t.Fatalf("start: %+v, load %+v", r, wl)
 	}
 	fl.set(roomyLoad())

@@ -39,7 +39,7 @@ func TestWorkerRecipeRuntime(t *testing.T) {
 	if c := defaultWorkerCostWith(snap); c.RAM != 629145600 || c.Cores != 1 {
 		t.Errorf("cost = %+v, want the fixed defaults", c)
 	}
-	load := MachineLoad{Known: true, Cores: 4, CPU1: 85, CPU5: 10, Total: 16 << 30, Avail5: 8 << 30, Samples: 3}
+	load := MachineLoad{Known: true, Cores: 4, CPU1: 96, CPU5: 10, Total: 16 << 30, Avail5: 8 << 30, Samples: 3}
 	if got := admitWithHot((WorkerSettings{}).filled(), load, WorkerCost{}, nil, 0, time.Time{}, time.Now(), 95); got.OK || got.Room != protocol.RoomCPU {
 		t.Errorf("hot cap = %+v", got)
 	}

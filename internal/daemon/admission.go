@@ -22,10 +22,10 @@ import (
 type MachineLoad struct {
 	Known bool
 	Cores int
-	// CPU1 is the whole-machine CPU busy percent (0-100) over the last minute:
-	// the CPU in use now, averaged over 12 samples so one blip does not decide.
-	// Admission holds it to cpu_target. CPU5 is the same over 5 minutes; the
-	// test-run core budget reads it.
+	// CPU1 and CPU5 are the whole-machine CPU busy percent (0-100), averaged
+	// over the last 1 and 5 minutes. They are not the load average. Admission
+	// holds CPU5 to cpu_target and CPU1 to workers.cpu_hot. The test-run core
+	// budget also reads CPU5.
 	CPU1, CPU5 float64
 	// Avail5 is the memory available for a new process, averaged over 5
 	// minutes, in bytes. Total is the machine's RAM.
@@ -45,11 +45,10 @@ const minLoadSamples = 2
 const workerGapHoldMinAge = 30 * time.Second
 
 // pendingLoadWindow is how far back admission counts the expected cost of the
-// workers that already started. The 5-minute memory average takes that long to
-// show a worker, so until then its RAM is added to the projected load by hand.
-// The CPU in use shows a worker within a minute; its CPU is counted for the same
-// window anyway, which errs toward fewer starts. That lets starts go through
-// together when there is room, instead of waiting for the averages to catch up.
+// workers that already started. The 5-minute averages take that long to show a
+// worker, so until then its RAM and CPU are added to the projected load by
+// hand. That lets starts go through together when there is room, instead of
+// waiting for the averages to catch up.
 const pendingLoadWindow = 5 * time.Minute
 
 // pendingWindowMinutes is pendingLoadWindow in whole minutes, for the reasons
@@ -135,21 +134,24 @@ func admitWithHot(set WorkerSettings, load MachineLoad, cost WorkerCost, pending
 		pendingRAM += c.RAM
 		pendingCores += c.Cores
 	}
-	// The CPU in use is the 1-minute average plus the expected CPU of the
-	// workers that just started. The load average is not read: it counts
-	// processes that wait for a core, including I/O waits and resident agent
-	// processes on a Mac, so a machine with spare CPU would refuse starts.
+	// CPU5 is the 5-minute CPU average plus the expected CPU of the workers
+	// that started in the last 5 minutes; admission holds it to cpu_target.
+	// CPU1 plus the same share is held to workers.cpu_hot (95 percent) to stop
+	// starts during a sudden 1-minute spike. The load average is not read: it
+	// counts processes that wait for a core, including I/O waits and resident
+	// agent processes on a Mac, so a machine with spare CPU would refuse starts.
 	var share float64
 	if load.Cores > 0 {
 		// A worker's cost is in cores; the machine's figures are percent.
 		share = pendingCores / float64(load.Cores) * 100
 	}
-	cpuNow := load.CPU1 + share
+	cpu5 := load.CPU5 + share
+	cpu1 := load.CPU1 + share
 	if load.Known && load.Total > 0 {
 		reserve := memReserve(set, load.Total)
 		memFree := load.Avail5 - float64(cost.RAM) - float64(pendingRAM) - reserve
 		// Capped at 100 so headroom stays above -1, which means unknown.
-		cpuFree := set.CPUTarget - min(cpuNow, 100)
+		cpuFree := set.CPUTarget - min(cpu5, 100)
 		d.Headroom = min(memFree/float64(load.Total), cpuFree/100)
 	}
 	no := func(room, format string, a ...any) Decision {
@@ -175,16 +177,16 @@ func admitWithHot(set WorkerSettings, load MachineLoad, cost WorkerCost, pending
 		}
 		return no(protocol.RoomMem, "%s", why)
 	}
-	if cpuNow >= set.CPUTarget {
-		why := fmt.Sprintf("CPU %.0f%% in use on %d cores (target %.0f%%)", cpuNow, load.Cores, set.CPUTarget)
+	if cpu5 >= set.CPUTarget {
+		why := fmt.Sprintf("CPU 5-min average %.0f%% on %d cores (target %.0f%%)", cpu5, load.Cores, set.CPUTarget)
 		if pendingCores > 0 {
-			why = fmt.Sprintf("CPU %.0f%% in use on %d cores (target %.0f%%, with %.0f%% from workers that started in the last %d minutes)",
-				cpuNow, load.Cores, set.CPUTarget, share, pendingWindowMinutes)
+			why = fmt.Sprintf("CPU 5-min average %.0f%% on %d cores (target %.0f%%, with %.0f%% from workers that started in the last %d minutes)",
+				cpu5, load.Cores, set.CPUTarget, share, pendingWindowMinutes)
 		}
 		return no(protocol.RoomCPU, "%s", why)
 	}
-	if cpuNow >= hot {
-		return no(protocol.RoomCPU, "CPU 1-min average %.0f%% (limit %.0f%%)", cpuNow, hot)
+	if cpu1 >= hot {
+		return no(protocol.RoomCPU, "CPU 1-min average %.0f%% (limit %.0f%%)", cpu1, hot)
 	}
 	if gap := set.StartGap; gap > 0 && !lastStart.IsZero() && now.Sub(lastStart) < gap {
 		return no(protocol.RoomGap, "a worker started %s ago; the next may start after %s so the averages can show it",
