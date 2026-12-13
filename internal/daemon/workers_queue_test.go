@@ -52,10 +52,6 @@ func TestAdmitRules(t *testing.T) {
 		// The 1-minute hot limit still applies when the target is set above it.
 		{name: "cpu 1-min hot", mut: func(l *MachineLoad) { l.CPU1 = 96 }, set: func(s *WorkerSettings) { s.CPUTarget = 100 }, ok: false, room: protocol.RoomCPU, reason: "CPU 1-min average 96% (limit 95%)", last: long},
 		{name: "cpu 1-min busy but under the limit", mut: func(l *MachineLoad) { l.CPU1 = 90 }, set: func(s *WorkerSettings) { s.CPUTarget = 100 }, ok: true, room: protocol.RoomOK, last: long},
-		// The kernel's 1-minute load average is held to cpu_target of the cores: 75 percent of 8 cores is 6.
-		{name: "load 1-min below the target", mut: func(l *MachineLoad) { l.Load1 = 5.9 }, ok: true, room: protocol.RoomOK, last: long},
-		{name: "load 1-min at the target", mut: func(l *MachineLoad) { l.Load1 = 6 }, ok: false, room: protocol.RoomCPU, reason: "load 6.0 in the last minute on 8 cores (target 75% allows 6.0)", last: long},
-		{name: "load 1-min over the target, CPU idle", mut: func(l *MachineLoad) { l.CPU1, l.Load1 = 18.8, 9.2 }, ok: false, room: protocol.RoomCPU, reason: "load 9.2 in the last minute", last: long},
 		{name: "a worker started 2 s ago", ok: false, room: protocol.RoomGap, reason: "started 2s ago", last: now.Add(-2 * time.Second)},
 		{name: "a worker started 7 s ago", ok: true, room: protocol.RoomOK, last: now.Add(-7 * time.Second)},
 		{name: "gap can be switched off", set: func(s *WorkerSettings) { s.StartGap = -1 }, ok: true, room: protocol.RoomOK, last: now},
@@ -88,12 +84,6 @@ func TestAdmitRules(t *testing.T) {
 	b := admit(set, busy, cost, nil, 0, long, now)
 	if !(a.Headroom > b.Headroom && b.Headroom > 0) {
 		t.Errorf("headroom: idle %v, busy %v", a.Headroom, b.Headroom)
-	}
-	// A load over the target leaves no headroom, though the CPU in use is low.
-	loaded := roomyLoad()
-	loaded.Load1 = 9
-	if got := admit(set, loaded, cost, nil, 0, long, now); got.Headroom > 0 {
-		t.Errorf("load 9 on 8 cores with the CPU idle: headroom %v, want none", got.Headroom)
 	}
 }
 
@@ -131,14 +121,6 @@ func TestAdmitCountsPendingWorkers(t *testing.T) {
 	if got := admit(set, cool, cost, cores, 0, long, now); !got.OK {
 		t.Errorf("four pending cores on an idle machine: %+v", got)
 	}
-	// Their cores count against the load average too: a load of 5 in the last
-	// minute plus two cores of workers just started is 7, over the 6 allowed.
-	loadOnly := roomyLoad()
-	loadOnly.Load1 = 5
-	want := "load 5.0 in the last minute, plus 2.0 cores from workers that started in the last 5 minutes, on 8 cores (target 75% allows 6.0)"
-	if got := admit(set, loadOnly, cost, two, 0, long, now); got.OK || got.Room != protocol.RoomCPU || got.Reason != want {
-		t.Errorf("load 5 with two pending cores: %+v, want refused: %s", got, want)
-	}
 }
 
 // machineLoadFromSampler is the load admission reads from a sampler that saw an
@@ -160,7 +142,7 @@ func machineLoadFromSampler(t *testing.T, cpuPct float64, load [3]float64) Machi
 }
 
 // A Mac whose processes waited for a core stays high on the 5-minute load
-// average for minutes after a spike. Admission reads the 1-minute average, so
+// average for minutes after a spike. Admission reads neither load average, so
 // an idle machine has room (decision 0018).
 func TestAdmissionIgnoresTheFiveMinuteLoadAverage(t *testing.T) {
 	now := time.Now()
@@ -170,15 +152,15 @@ func TestAdmissionIgnoresTheFiveMinuteLoadAverage(t *testing.T) {
 	}
 }
 
-// The CPU percent misses a build's short processes on a Mac, so the 1-minute
-// load average can be high while the CPU in use is low. Admission holds it to
-// cpu_target of the cores too (decision 0018).
-func TestAdmissionHoldsTheOneMinuteLoadWhenCPUIsLow(t *testing.T) {
+// The kernel's 1-minute load average counts processes that wait for a core,
+// including I/O waits and resident agent processes on a Mac. A Mac at a load of
+// 6.1 on 8 cores with two thirds of its CPU idle has room, so admission does not
+// read the load (decision 0018).
+func TestAdmissionAdmitsWhenLoadIsHighButCPUIsIdle(t *testing.T) {
 	now := time.Now()
-	load := machineLoadFromSampler(t, 18.8, [3]float64{9.2, 9.0, 8.5})
-	want := "load 9.2 in the last minute on 8 cores (target 75% allows 6.0)"
-	if got := admit(WorkerSettings{}.filled(), load, defaultWorkerCost(), nil, 0, now.Add(-time.Hour), now); got.OK || got.Room != protocol.RoomCPU || got.Reason != want {
-		t.Errorf("CPU 18.8 percent, load 9.2 in the last minute: %+v, want refused: %s", got, want)
+	load := machineLoadFromSampler(t, 34, [3]float64{6.11, 6.0, 5.8})
+	if got := admit(WorkerSettings{}.filled(), load, defaultWorkerCost(), nil, 0, now.Add(-time.Hour), now); !got.OK || got.Room != protocol.RoomOK {
+		t.Errorf("CPU 34 percent, load 6.1 in the last minute on 8 cores: %+v, want room", got)
 	}
 }
 

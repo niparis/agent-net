@@ -389,7 +389,7 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 | `workers.caller_gone_grace` | network, repo | 10m | min 1ns | 3 | Grace period after the worker caller goes offline. |
 | `workers.queue_timeout` | network, repo | 2h | min 1ns | 3 | Maximum worker admission queue wait. |
 | `workers.max_per_machine` | network | 12 | min 1 | 3 | Maximum concurrent workers on one machine. |
-| `workers.cpu_target` | network | 75.0 | min 0.01, max 100 | 3 | CPU target for worker admission, as a percent. A worker waits while the CPU in use, averaged over the last minute, is at or above it, or while the 1-minute load average is at or above that share of the cores. |
+| `workers.cpu_target` | network | 75.0 | min 0.01, max 100 | 3 | CPU target for worker admission, as a percent. A worker waits while the CPU in use, averaged over the last minute, is at or above it. |
 | `workers.memory_reserve` | network | max(workers.memory_reserve_min, host RAM * workers.memory_reserve_share) | min 1 | 3 | Bytes kept free when admitting a worker. |
 | `workers.start_gap` | network | 6s | min 0s | 3 | Minimum time between worker starts on one machine. |
 | `workers.isolation_minimum` | network, repo | git-default | git-default, worktree-required | 2 | Worker filesystem isolation policy. |

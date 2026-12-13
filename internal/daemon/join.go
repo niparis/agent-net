@@ -70,10 +70,9 @@ type NodeWorkers struct {
 	MaxAge     string `json:"max_age,omitempty"`
 	OwnerGrace string `json:"owner_grace,omitempty"`
 	// CPUTarget is the CPU in use, as a percent (the average of the last minute),
-	// at or above which no worker starts (default 75). The 1-minute load average
-	// is held to the same share of the cores. MemReserve is
-	// the memory that stays free, such as "2GB" (default: the larger of 1.5GB
-	// and 10 percent of RAM). StartGap is the least time between two worker
+	// at or above which no worker starts (default 75). MemReserve is the memory
+	// that stays free, such as "2GB" (default: the larger of 1.5GB and 10 percent
+	// of RAM). StartGap is the least time between two worker
 	// starts (default 6s; "0s" or a negative duration turns it off).
 	CPUTarget              float64 `json:"cpu_target,omitempty"`
 	MemReserve             string  `json:"mem_reserve,omitempty"`
