@@ -458,3 +458,17 @@ func TestHarnessUpdateUnknownOwnershipSkipped(t *testing.T) {
 		}
 	}
 }
+
+func TestHarnessUpdateFinishesAfterShutdown(t *testing.T) {
+	d, dir := updateFixture(t, map[string]string{"pi": `case "$1" in --version) echo 1 ;; update) touch "$(dirname "$0")/started"; sleep 0.2; touch "$(dirname "$0")/finished" ;; esac`})
+	d.cfg.HarnessUpdateTimeout = time.Second
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); d.harnessUpdateLoop(ctx) }()
+	eventually(t, "installer started", func() bool { _, err := os.Stat(filepath.Join(dir, "started")); return err == nil })
+	cancel()
+	<-done
+	if _, err := os.Stat(filepath.Join(dir, "finished")); err != nil {
+		t.Fatal("installer did not finish before shutdown", err)
+	}
+}
