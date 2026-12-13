@@ -419,7 +419,7 @@ func TestSystemThreadShowsItsNewestNotice(t *testing.T) {
 	}
 	chat := ansi.Strip(strings.Join(m.conversationChat(rows[0], 100), "\n"))
 	newer, older := strings.Index(chat, "check: newer"), strings.Index(chat, "check: older")
-	if newer < 0 || older < newer {
-		t.Errorf("pane = %q, want both notices, newest first", chat)
+	if older < 0 || newer < older {
+		t.Errorf("pane = %q, want both notices, newest last", chat)
 	}
 }

@@ -687,6 +687,10 @@ func (m Model) systemEventCount() int {
 }
 
 func (m Model) conversationName(id string) string {
+	// The reserved sender has no session record, but it has not ended.
+	if id == "agent-net" {
+		return id
+	}
 	if id == "" {
 		return "ended session"
 	}

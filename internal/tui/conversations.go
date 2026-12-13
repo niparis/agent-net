@@ -327,7 +327,8 @@ func (m *Model) applyConversationMessages(msg conversationMessagesMsg) {
 
 // conversationChat returns the chat lines of a conversation, oldest first: the
 // stored messages, then the feed lines that arrived after the fetched page. A
-// system group shows the stored messages and then one line per notice.
+// system group shows one line per notice and then the stored messages, which
+// are those of its newest notice.
 func (m Model) conversationChat(c messageConversation, w int) []string {
 	if c.event {
 		return []string{sDim.Render("System event")}
@@ -372,12 +373,17 @@ func (m Model) conversationChat(c messageConversation, w int) []string {
 				bodyMissing: it.Body == "", selected: i == m.feedCur})
 		}
 	}
-	out := m.threadLines(msgs, w)
-	for _, line := range c.systemLines {
-		for _, wrapped := range wrap(line, w) {
+	var out []string
+	// The group holds its notices newest first; the pane reads oldest first.
+	for i := len(c.systemLines) - 1; i >= 0; i-- {
+		for _, wrapped := range wrap(c.systemLines[i], w) {
 			out = append(out, sDim.Render(wrapped))
 		}
 	}
+	if len(out) > 0 && len(msgs) > 0 {
+		out = append(out, "")
+	}
+	out = append(out, m.threadLines(msgs, w)...)
 	switch {
 	case len(out) > 0:
 		return out
