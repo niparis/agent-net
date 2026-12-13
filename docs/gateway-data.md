@@ -4,6 +4,8 @@ This page says what each table in the gateway database holds. For each table it 
 
 The tables are the ones the schema has after the reduction in [decision 0179](decisions/0179-gateway-schema-reduction.md). The SQLite full text index adds four storage tables behind `standing_orders_fts`. The page does not list them one by one.
 
+The database runs in WAL mode, and one background goroutine checkpoints it, so no write waits for a checkpoint's fsync.
+
 ## How to read an entry
 
 - **Holds** says what one row is.

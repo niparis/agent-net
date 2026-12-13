@@ -47,10 +47,19 @@ func (s *Store) MaybeVacuum(now time.Time) (before, after int64, ran bool, err e
 	return before, after, true, nil
 }
 
-// checkpoint folds the write-ahead log into the database. It is best effort:
-// a busy database simply keeps its log until the next call.
+// checkpoint folds the write-ahead log into the database and empties it. It is
+// best effort: a database that stays busy keeps its log. It waits for a running
+// background checkpoint, which SQLite answers with busy and no wait of its own.
 func (s *Store) checkpoint() {
-	s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var busy, frames, folded int
+		err := s.db.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &folded)
+		if err != nil || busy == 0 || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func fileSize(path string) int64 {

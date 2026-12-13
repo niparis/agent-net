@@ -97,6 +97,9 @@ type Store struct {
 
 	// path is the gateway.db file, for the size before and after a vacuum.
 	path string
+	// ckpt checkpoints the write-ahead log (checkpoint.go). Nil for a store
+	// that only reads.
+	ckpt *checkpointer
 	// vacuumMu guards the weekly schedule of the vacuum.
 	vacuumMu   sync.Mutex
 	holds      startHolds
@@ -501,6 +504,9 @@ type storeOpen struct {
 	// migrations replaces the package list. It is nil in every release; a
 	// test passes a synthetic step after the baseline.
 	migrations []string
+	// vfs names the SQLite VFS of the connections that write to disk. Empty is
+	// the default; a test passes one with a slow fsync.
+	vfs string
 }
 
 func openStoreWith(path string, o storeOpen) (*Store, error) {
@@ -519,7 +525,13 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 			return nil, err
 		}
 	}
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)" + connPragmas
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	if o.vfs != "" {
+		dsn += "&vfs=" + o.vfs
+	}
+	checkpointDSN := dsn
+	// The checkpointer does this, never a commit (checkpoint.go).
+	dsn += "&_pragma=wal_autocheckpoint(0)" + connPragmas
 	// The connection keeps the prepared statements of its recent SQL texts, so
 	// the gateway does not parse the same statements again on every call.
 	connector, err := sqlitecache.New(dsn, stmtCacheSize)
@@ -586,10 +598,23 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	// Last, so no earlier failure has a goroutine to stop. o.logf and not
+	// s.logf: the gateway replaces s.logf after the open.
+	if s.ckpt, err = startCheckpointer(checkpointDSN, o.logf); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("checkpointer: %w", err)
+	}
 	return s, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+// Close stops the checkpointer first, so the writer is the last connection and
+// its close checkpoints what is left.
+func (s *Store) Close() error {
+	if s.ckpt != nil {
+		s.ckpt.close()
+	}
+	return s.db.Close()
+}
 
 // migrate brings the file to the version after steps: an empty file gets the
 // baseline, then each step after the baseline runs in order.
