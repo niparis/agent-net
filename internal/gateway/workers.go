@@ -27,6 +27,24 @@ const launchWait = 75 * time.Second
 // a start, the same wait the launch gets.
 const continueJudgeWait = 75 * time.Second
 
+var errMachineOffline = errors.New("machine offline")
+
+type machineOfflineRejection struct{ Rejection }
+
+func (r machineOfflineRejection) Unwrap() error { return errMachineOffline }
+
+func (r machineOfflineRejection) As(target any) bool {
+	rejection, ok := target.(*Rejection)
+	if ok {
+		*rejection = r.Rejection
+	}
+	return ok
+}
+
+func rejectMachineOffline(hostname string) error {
+	return machineOfflineRejection{Rejection(fmt.Sprintf("machine %s is offline", hostname))}
+}
+
 // WorkerSessionOwner returns the session that started a worker, from the
 // worker part of its session record. The record is still there when the end
 // report arrives; the run keeps the caller after the session is cleaned. A
@@ -666,7 +684,7 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 		return g.enqueueWorker(ctx, nc, queuedRequest)
 	}
 	if node == nil || !node.Online {
-		return none, reject("machine %s is offline", pick.Hostname)
+		return none, rejectMachineOffline(pick.Hostname)
 	}
 	switch {
 	case node.Launch == nil:
@@ -935,7 +953,7 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 	target := g.conns[pick.NodeID]
 	g.mu.Unlock()
 	if target == nil {
-		return none, reject("machine %s is offline", pick.Hostname)
+		return none, rejectMachineOffline(pick.Hostname)
 	}
 	// A queued start must retain CTO attribution on the target machine.
 	if p.FromCTO {

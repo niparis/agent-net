@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -198,6 +199,69 @@ func TestGatewayQueueDrainSkipsBlockedProject(t *testing.T) {
 	if err := f.s.db.QueryRow(`SELECT COUNT(*) FROM gateway_worker_queue`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("blocked row lost: %d %v", n, err)
 	}
+}
+
+func TestGatewayQueueKeepsStartAcrossMachineDisconnect(t *testing.T) {
+	f := newGatewayQueueFixture(t)
+	p := queueRequest(f)
+	p.Machine = "h2"
+	queueReport(t, f, f.nodeB, protocol.RoomCap)
+	queueStart(t, f, p)
+	f.g.bgWG.Wait()
+
+	// The session snapshot still says online while the websocket is gone.
+	f.g.mu.Lock()
+	target := f.g.conns[f.nodeB]
+	f.g.mu.Unlock()
+	removeTestConn(f.g, f.nodeB)
+	queueReport(t, f, f.nodeB, protocol.RoomOK)
+	f.g.bgWG.Wait()
+	f.clock.advance(2 * time.Second)
+
+	if got := queuedRows(t, f); got != 1 {
+		t.Fatalf("start was lost during disconnect: rows=%d", got)
+	}
+	if notices := f.notices(t, f.a); len(notices) != 0 {
+		t.Fatalf("transient disconnect sent a failure notice: %+v", notices)
+	}
+
+	setTestConn(t, f.g, f.nodeB, target)
+	queueReport(t, f, f.nodeB, protocol.RoomOK)
+	queuePlaced(t, f, "h2")
+	if got := queuedRows(t, f); got != 0 {
+		t.Fatalf("started entry stayed queued: rows=%d", got)
+	}
+}
+
+func TestGatewayQueueRetriesMachineOfflineError(t *testing.T) {
+	if !retryQueuedStart(errMachineOffline) {
+		t.Fatal("a queued start should wait when its selected machine disconnects during launch")
+	}
+	if retryQueuedStart(errors.New("machine h2 is offline")) {
+		t.Fatal("retry should depend on the typed offline error, not its message")
+	}
+	if retryQueuedStart(errors.New("machine h2 does not accept workers")) {
+		t.Fatal("a permanent launch refusal should not stay queued")
+	}
+}
+
+func TestWorkerStartOfflinePickWrapsMachineOffline(t *testing.T) {
+	f := newGatewayQueueFixture(t)
+	f.g.mu.Lock()
+	nc, ok := f.g.conns[f.nodeA]
+	f.g.mu.Unlock()
+	if !ok || nc == nil {
+		t.Fatal("fixture node A is not connected")
+	}
+	removeTestConn(f.g, f.nodeA)
+
+	p := queueRequest(f)
+	p.Machine = f.s.hostname(f.nodeA)
+	_, err := f.g.workerStart(t.Context(), &nodeConn{id: f.nodeA}, p, true)
+	if !errors.Is(err, errMachineOffline) {
+		t.Fatalf("workerStart error = %v, want errors.Is(err, errMachineOffline)", err)
+	}
+	setTestConn(t, f.g, f.nodeA, nc)
 }
 
 func queueExpirySetting(t *testing.T, f *startsFixture, key, value string) {
