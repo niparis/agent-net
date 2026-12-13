@@ -829,16 +829,23 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
-	// The work may be on a branch the worker moved to, not the start branch,
-	// or on a head the worker pushed or named (pickHandbackHead).
-	pick, err := pickHandbackHead(ctx, dir, branch, base, report, beforeCommit)
-	branch, head := pick.branch, pick.head
-	rec.pick = pick
 	fail := func(err error) handbackRecord {
 		d.Logf("worker.delivery_record worker=%s session=%s branch=%s error=%q", w.id, sid, branch, err.Error())
 		rec.problem, rec.offline = strings.Join(strings.Fields(err.Error()), " "), errors.Is(err, errNotConnected)
 		return rec
 	}
+	// The change belongs to the project the worker was started for. Its
+	// worktree is a folder named after the worker, so a repo read of it must
+	// never name the project. With no project on record there is nothing to
+	// file under: say so instead of guessing one.
+	if project == "" {
+		return fail(errors.New("the worker's start record names no project, so its change was not recorded"))
+	}
+	// The work may be on a branch the worker moved to, not the start branch,
+	// or on a head the worker pushed or named (pickHandbackHead).
+	pick, err := pickHandbackHead(ctx, dir, branch, base, report, beforeCommit)
+	branch, head := pick.branch, pick.head
+	rec.pick = pick
 	if err != nil {
 		return fail(err)
 	}
@@ -849,11 +856,6 @@ func (d *Daemon) submitHandbackChangeFrom(ctx context.Context, w *worker, check 
 		if uncommitted, err = branchUncommitted(ctx, dir, branch); err != nil {
 			return fail(err)
 		}
-	}
-	// The project's identity, as a session in the worktree has it (the
-	// origin remote), so a submit from the caller names the same project.
-	if p := d.repo.Lookup(dir).Project; p != "" {
-		project = p
 	}
 	if !slices.Contains(protocol.DifficultyLevels, difficulty) {
 		difficulty = ""
