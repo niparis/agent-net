@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Mask replaces a secret.
@@ -17,15 +18,15 @@ const Mask = "[REDACTED]"
 
 var (
 	// Whole tokens with a known prefix.
-	tokenPatterns = []*regexp.Regexp{
-		regexp.MustCompile(`\bsk-[A-Za-z0-9_\-]{16,}`),                                        // OpenAI, Anthropic and look-alikes
-		regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}`),                                    // GitHub tokens
-		regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{20,}`),                                  // GitHub fine-grained tokens
-		regexp.MustCompile(`\b(?:AKIA|ASIA|AGPA|AIDA|AROA)[0-9A-Z]{16}\b`),                    // AWS access key IDs
-		regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9\-]{10,}`),                                 // Slack
-		regexp.MustCompile(`\bAIza[0-9A-Za-z_\-]{35}\b`),                                      // Google API keys
-		regexp.MustCompile(`\bglpat-[A-Za-z0-9_\-]{20,}`),                                     // GitLab
-		regexp.MustCompile(`\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}`), // JWT
+	tokenPatterns = []tokenPattern{
+		{regexp.MustCompile(`\bsk-[A-Za-z0-9_\-]{16,}`), []string{"sk-"}},                                                      // OpenAI, Anthropic and look-alikes
+		{regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}`), []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_"}},                 // GitHub tokens
+		{regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{20,}`), []string{"github_pat_"}},                                        // GitHub fine-grained tokens
+		{regexp.MustCompile(`\b(?:AKIA|ASIA|AGPA|AIDA|AROA)[0-9A-Z]{16}\b`), []string{"AKIA", "ASIA", "AGPA", "AIDA", "AROA"}}, // AWS access key IDs
+		{regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9\-]{10,}`), []string{"xox"}},                                               // Slack
+		{regexp.MustCompile(`\bAIza[0-9A-Za-z_\-]{35}\b`), []string{"AIza"}},                                                   // Google API keys
+		{regexp.MustCompile(`\bglpat-[A-Za-z0-9_\-]{20,}`), []string{"glpat-"}},                                                // GitLab
+		{regexp.MustCompile(`\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}`), []string{"eyJ"}},               // JWT
 	}
 	privateKey = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`)
 	// Authorization headers and bearer tokens.
@@ -40,6 +41,11 @@ var (
 	secretFlag = regexp.MustCompile(`(?i)(\s--?[a-z0-9\-]*(?:password|passwd|token|secret|api-?key|apikey|auth|credential)[a-z0-9\-]*)(=|\s+)(\S+)`)
 )
 
+type tokenPattern struct {
+	re       *regexp.Regexp
+	prefixes []string
+}
+
 // The name-based rules above capture the value in a group, so HoldsSecret can
 // test the value (see holds.go). The group numbers are listed there.
 
@@ -48,16 +54,93 @@ func Secrets(s string) string {
 	if s == "" {
 		return s
 	}
-	s = privateKey.ReplaceAllString(s, Mask)
-	s = authHeader.ReplaceAllString(s, "${1}"+Mask)
-	s = bearer.ReplaceAllString(s, "${1}"+Mask)
-	s = urlCreds.ReplaceAllString(s, "${1}"+Mask+"${3}")
-	s = keyValue.ReplaceAllString(s, "${1}"+Mask)
-	s = strings.TrimPrefix(secretFlag.ReplaceAllString(" "+s, "${1}${2}"+Mask), " ")
-	for _, re := range tokenPatterns {
-		s = re.ReplaceAllString(s, Mask)
+	if strings.Contains(s, "-----BEGIN ") {
+		s = privateKey.ReplaceAllString(s, Mask)
+	}
+	if containsFold(s, "authorization") {
+		s = authHeader.ReplaceAllString(s, "${1}"+Mask)
+	}
+	if containsFold(s, "bearer") {
+		s = bearer.ReplaceAllString(s, "${1}"+Mask)
+	}
+	if strings.Contains(s, "://") {
+		s = urlCreds.ReplaceAllString(s, "${1}"+Mask+"${3}")
+	}
+	if strings.ContainsAny(s, "=:") && containsSensitiveName(s) {
+		s = keyValue.ReplaceAllString(s, "${1}"+Mask)
+	}
+	if strings.Contains(s, "-") && containsSensitiveName(s) {
+		s = strings.TrimPrefix(secretFlag.ReplaceAllString(" "+s, "${1}${2}"+Mask), " ")
+	}
+	for _, pattern := range tokenPatterns {
+		if tokenPatternMayMatch(s, pattern) {
+			s = pattern.re.ReplaceAllString(s, Mask)
+		}
 	}
 	return s
+}
+
+func containsSensitiveName(s string) bool {
+	for _, word := range [...]string{"api_key", "api-key", "apikey", "access_key", "access-key", "private_key", "private-key", "secret", "token", "password", "passwd", "pwd", "credential", "auth", "key"} {
+		if containsFold(s, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// containsFold follows the same Unicode simple-fold equivalence as (?i) in
+// the regular expressions, without allocating a lowercased copy of the input.
+func containsFold(s, literal string) bool {
+	want := []rune(literal)
+	for start := 0; start < len(s); {
+		first, size := utf8.DecodeRuneInString(s[start:])
+		if foldEqual(first, want[0]) {
+			pos := start + size
+			matched := true
+			for _, expected := range want[1:] {
+				if pos >= len(s) {
+					matched = false
+					break
+				}
+				r, width := utf8.DecodeRuneInString(s[pos:])
+				if !foldEqual(r, expected) {
+					matched = false
+					break
+				}
+				pos += width
+			}
+			if matched {
+				return true
+			}
+		}
+		start += size
+	}
+	return false
+}
+
+func foldEqual(a, b rune) bool {
+	if a == b {
+		return true
+	}
+	for r := unicode.SimpleFold(b); r != b; r = unicode.SimpleFold(r) {
+		if a == r {
+			return true
+		}
+	}
+	return false
+}
+
+func tokenPatternMayMatch(s string, pattern tokenPattern) bool {
+	if len(pattern.prefixes) == 0 {
+		return true
+	}
+	for _, prefix := range pattern.prefixes {
+		if strings.Contains(s, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // SecretValues returns s with the values that look like secrets replaced by
@@ -87,8 +170,10 @@ func SecretValues(s string) string {
 		}
 		return m
 	}), " ")
-	for _, re := range tokenPatterns {
-		s = re.ReplaceAllString(s, Mask)
+	for _, pattern := range tokenPatterns {
+		if tokenPatternMayMatch(s, pattern) {
+			s = pattern.re.ReplaceAllString(s, Mask)
+		}
 	}
 	return s
 }
