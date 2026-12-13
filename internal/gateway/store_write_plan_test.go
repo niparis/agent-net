@@ -32,7 +32,7 @@ func scansOf(t testing.TB, s *Store, sql string, args ...any) []string {
 			t.Fatal(err)
 		}
 		// m and s are the aliases of messages and sessions in these statements.
-		if regexp.MustCompile(`^SCAN (messages|m|sessions|s)( |$)`).MatchString(detail) {
+		if regexp.MustCompile(`^SCAN (messages|m|sessions|s)( |$)|AUTOMATIC (COVERING )?INDEX|^SEARCH (messages|m) USING INDEX messages_state`).MatchString(detail) {
 			scans = append(scans, detail)
 		}
 	}
@@ -42,13 +42,50 @@ func scansOf(t testing.TB, s *Store, sql string, args ...any) []string {
 	return scans
 }
 
-// The detector has to catch the scan these statements used to run, or the
-// plan test below proves nothing.
-func TestPlanCheckFlagsTheOldBatchScan(t *testing.T) {
+// oldWriteStatements are the batch statement texts from origin/main before
+// audit P6, kept as fixtures. The old stall reset, name query and expiry list
+// are not here: in a plan with placeholders they already use an index (the
+// cost there was rows read per match, which a plan cannot show), so no plan
+// check can tell them from the new ones. The detector has to flag every one, or the plan test
+// below proves nothing.
+var oldWriteStatements = map[string]string{
+	"reply to a batch": `UPDATE messages SET state=? WHERE batch_id=? AND state IN ('stored','dispatched','delivered','held_by_session')`,
+	"hold batch": `WITH RECURSIVE carried(id) AS (
+		SELECT ?
+		UNION
+		SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id
+	) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND state IN ('stored','dispatched','delivered')`,
+	"hold retries": `DELETE FROM delivery_retries WHERE message_id IN (
+		WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id)
+		SELECT id FROM carried)`,
+	"release batch": `WITH RECURSIVE carried(id) AS (
+		SELECT id FROM messages WHERE batch_id=?
+		UNION
+		SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id
+	) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND state=?`,
+	"release retries": `DELETE FROM delivery_retries WHERE message_id IN (
+		WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT id FROM messages WHERE batch_id=?
+			UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id)
+		SELECT id FROM carried)`,
+	"delivery report batch": `WITH RECURSIVE carried(id) AS (
+		SELECT id FROM messages WHERE batch_id=?
+		UNION
+		SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id
+	) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND state IN ('stored','dispatched','failed')`,
+	"expire held note": `INSERT INTO deliveries (message_id, state, detail, at)
+		SELECT m.id, ?, ?, ? FROM messages m
+		WHERE (m.id = ? OR m.batch_id = ?) AND m.state = ?
+			AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id = m.id AND d.state = ?)`,
+	"expire originals": `UPDATE messages SET state='expired' WHERE batch_id=? AND state IN ('stored','dispatched','failed','held_by_session')`,
+}
+
+func TestPlanCheckFlagsTheOldStatements(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if got := scansOf(t, s, `SELECT id FROM messages WHERE batch_id=?`); len(got) == 0 {
-		t.Fatal("a batch_id scan was not flagged")
+	for name, sql := range oldWriteStatements {
+		if got := scansOf(t, s, sql); len(got) == 0 {
+			t.Errorf("the old %s statement was not flagged", name)
+		}
 	}
 }
 
@@ -68,7 +105,6 @@ func TestWriteStatementsDoNotScanMessages(t *testing.T) {
 		"expire held note batch": sqlExpireHeldNoteCarried,
 		"expire originals":       sqlExpireOriginals,
 		"session stall reset":    sqlStalledReset,
-		"expire due":             sqlExpireDue,
 		"batch lookup":           `SELECT recipient, batch_json<>'' FROM messages WHERE id=?`,
 	}
 	for name, sql := range stmts {

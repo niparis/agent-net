@@ -3854,12 +3854,15 @@ func boolInt(b bool) int {
 // Statements the plan test explains. Each must search by key and never scan
 // messages (audit P6).
 const (
-	sqlReplyBatch  = `UPDATE messages SET state=? WHERE recipient=? AND batch_id=? AND state IN ('stored','dispatched','delivered','held_by_session')`
+	// +state keeps the state filter out of index choice. Without it the planner
+	// prefers messages_state, which reads every delivered message, over the
+	// recipient or id lookup that the statement is written for.
+	sqlReplyBatch  = `UPDATE messages SET state=? WHERE recipient=? AND batch_id=? AND +state IN ('stored','dispatched','delivered','held_by_session')`
 	sqlHoldCarried = `WITH RECURSIVE carried(id) AS (
 			SELECT ?
 			UNION
 			SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.recipient=?
-		) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND state IN ('stored','dispatched','delivered')`
+		) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND +state IN ('stored','dispatched','delivered')`
 	sqlHoldPlain   = `UPDATE messages SET state=? WHERE id=? AND state IN ('stored','dispatched','delivered')`
 	sqlHoldRetries = `DELETE FROM delivery_retries WHERE message_id IN (
 			WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.recipient=?)
@@ -3868,7 +3871,7 @@ const (
 			SELECT id FROM messages WHERE recipient=? AND batch_id=?
 			UNION
 			SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.recipient=?
-		) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND state=?`
+		) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND +state=?`
 	sqlReleaseRetries = `DELETE FROM delivery_retries WHERE message_id IN (
 			WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT id FROM messages WHERE recipient=? AND batch_id=?
 				UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.recipient=?)
@@ -3877,12 +3880,12 @@ const (
 					SELECT id FROM messages WHERE recipient=? AND batch_id=?
 					UNION
 					SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.recipient=?
-				) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND state IN ('stored','dispatched','failed')`
+				) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND +state IN ('stored','dispatched','failed')`
 	sqlExpireHeldNoteCarried = `INSERT INTO deliveries (message_id, state, detail, at)
 				SELECT m.id, ?, ?, ? FROM messages m
-				WHERE (m.id = ? OR (m.recipient = ? AND m.batch_id = ?)) AND m.state = ?
+				WHERE (m.id = ? OR (m.recipient = ? AND m.batch_id = ?)) AND +m.state = ?
 					AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id = m.id AND d.state = ?)`
-	sqlExpireOriginals = `UPDATE messages SET state='expired' WHERE recipient=? AND batch_id=? AND state IN ('stored','dispatched','failed','held_by_session')`
+	sqlExpireOriginals = `UPDATE messages SET state='expired' WHERE recipient=? AND batch_id=? AND +state IN ('stored','dispatched','failed','held_by_session')`
 	sqlStalledReset    = `UPDATE sessions SET stalled_since=0
 		WHERE id=? AND stalled_since>0 AND (worker<>'' OR waiting<>''
 		OR harness_activity / 1000000000 > stalled_since
