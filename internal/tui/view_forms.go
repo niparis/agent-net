@@ -19,13 +19,11 @@ func (m Model) noticeLine(w int) (string, bool) {
 	prefix := "  "
 	if a := m.sessionPending; a != nil {
 		var line string
-		switch a.kind {
-		case askRaiseMax:
+		if a.kind == askRaiseMax {
 			line = confirmLineWithHint(sanitize(a.display), "y raise the max to "+string(a.change.Value)+" and start · esc cancel", w)
-		case askCreateFolder:
-			line = confirmName("Create ", sanitize(a.display), " on "+sanitize(a.host)+" and run git init?", w)
-		case askTrustClaude:
-			line = confirmName("Trust ", sanitize(a.display), " for Claude Code?", w)
+		} else {
+			prefix, name, suffix := a.parts()
+			line = confirmName(prefix, name, suffix, w)
 		}
 		return m.noticeStyle(n).Render(line), true
 	}

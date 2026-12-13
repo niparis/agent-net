@@ -554,18 +554,18 @@ func (m Model) sessionFormTarget(f sessionForm) (project, nodeID string) {
 // project candidates, so Tab just moves on from a path.
 func (m *Model) completeSessionProject() bool {
 	f := &m.sform
-	cands := m.projectCandidates(f.value(sProject), false)
+	cands := m.projectMatchNames(f.value(sProject))
 	if len(cands) == 0 {
 		return false
 	}
-	prefix := cands[0].value
+	prefix := cands[0]
 	for _, c := range cands[1:] {
-		for !strings.HasPrefix(strings.ToLower(c.value), strings.ToLower(prefix)) {
+		for !strings.HasPrefix(strings.ToLower(c), strings.ToLower(prefix)) {
 			prefix = prefix[:len(prefix)-1]
 		}
 	}
 	if len(cands) == 1 {
-		prefix = cands[0].value
+		prefix = cands[0]
 	}
 	if prefix == f.in[sProject].Value() {
 		return false
@@ -991,16 +991,22 @@ type sessionAsk struct {
 	change  *protocol.SettingsChange
 }
 
-func (a sessionAsk) question() string {
+// parts splits the question into the text before the name, the name, and the
+// text after it, so the notice line can set the name apart.
+func (a sessionAsk) parts() (prefix, name, suffix string) {
 	switch a.kind {
 	case askCreateFolder:
-		return "Create " + a.display + " on " + a.host + " and run git init?"
-	case askRaiseMax:
-		return a.display
+		return "Create ", sanitize(a.display), " on " + sanitize(a.host) + " and run git init?"
 	case askTrustClaude:
-		return "Trust " + a.display + " for Claude Code?"
+		return "Trust ", sanitize(a.display), " for Claude Code?"
 	}
-	return ""
+	return "", sanitize(a.display), ""
+}
+
+// question is the whole question as one line of text.
+func (a sessionAsk) question() string {
+	prefix, name, suffix := a.parts()
+	return prefix + name + suffix
 }
 
 // localHomeDir is the home folder of the local user, with links resolved.
