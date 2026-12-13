@@ -31,7 +31,7 @@ func TestVisualProofHeldClaudeMessage(t *testing.T) {
 		m = send(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		m = refresh(m, src)
 		m.tab = messagesTab
-		m.feedCur = m.feedLastVisible()
+		m.feedCur = m.latestVisibleFeedIndex()
 		rows := m.messageConversations()
 		if len(rows) != 1 || m.threadState(rows[0]) != "held" {
 			t.Fatalf("%dx%d: thread state = %+v", size[0], size[1], rows)

@@ -127,9 +127,11 @@ func TestOwnerIsNotARowButIsNamedInTheFeed(t *testing.T) {
 func TestWorkerShowsItsOwner(t *testing.T) {
 	m, _ := workerModel(120, 34)
 	m = selectID(m, workerID)
-	v := m.testView() + "\n" + detailText(m) + "\n" + feedText(m, 120)
+	m.messageSubtab = messageSystem
+	m.rebuildConversations()
+	v := m.testView() + "\n" + detailText(m) + "\n" + strings.Join(m.messagesView(120, 30), "\n")
 	for _, want := range []string{"↳ ⚙ tenebrae", "worker   started by you (on Mac), 14:00, project tenebrae", "s_0000000000000008 w_1",
-		"worker started: tenebrae opencode in tenebrae for you", "worker refused in nope: no project named nope is known"} {
+		"worker started:", "worker refused in nope:"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q in:\n%s", want, v)
 		}

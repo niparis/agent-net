@@ -57,16 +57,16 @@ func TestMessagesFilterCyclesWithOneKey(t *testing.T) {
 		t.Errorf("removed Messages key %q still does %q", "w", got)
 	}
 	m = keys(m, "l")
-	if !m.hideWorkerThreads || m.messageShowEvents {
-		t.Fatalf("first l: workers hidden %v events %v", m.hideWorkerThreads, m.messageShowEvents)
+	if m.messageSubtab != messageWorkers {
+		t.Fatalf("first l: subtab %v, want Workers", m.messageSubtab)
 	}
 	m = keys(m, "l")
-	if m.hideWorkerThreads || !m.messageShowEvents {
-		t.Fatalf("second l: workers hidden %v events %v", m.hideWorkerThreads, m.messageShowEvents)
+	if m.messageSubtab != messageSystem {
+		t.Fatalf("second l: subtab %v, want System", m.messageSubtab)
 	}
 	m = keys(m, "l")
-	if m.hideWorkerThreads || m.messageShowEvents {
-		t.Fatalf("third l: workers hidden %v events %v", m.hideWorkerThreads, m.messageShowEvents)
+	if m.messageSubtab != messageAgents {
+		t.Fatalf("third l: subtab %v, want Agents", m.messageSubtab)
 	}
 	if !strings.Contains(ansi.Strip(strings.Join(m.messagesView(120, 12), "\n")), "[ Agents ]") {
 		t.Fatalf("the Messages sub-tabs do not name the active view:\n%s", ansi.Strip(strings.Join(m.messagesView(120, 12), "\n")))
@@ -214,8 +214,8 @@ func TestRemovedDirectKeysDoNothing(t *testing.T) {
 	msg := newModel(120, 34)
 	msg.tab = messagesTab
 	msg = keys(msg, "w")
-	if msg.hideWorkerThreads || msg.messageShowEvents {
-		t.Fatalf("removed Messages key w still acted: workers %v events %v", msg.hideWorkerThreads, msg.messageShowEvents)
+	if msg.messageSubtab != messageAgents {
+		t.Fatalf("removed Messages key w still acted: subtab %v", msg.messageSubtab)
 	}
 }
 

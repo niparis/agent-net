@@ -14,8 +14,6 @@ func (m *Model) cycleSessionView() {
 }
 
 // cycleMessageFilter moves through the three Messages sub-tabs with one key.
-// It keeps the old flags in step so the rest of the screen and the help text
-// still describe the same view.
 func (m Model) cycleMessageFilter() (Model, tea.Cmd) {
 	next := messageAgents
 	switch m.messageSubtab {
@@ -32,14 +30,6 @@ func (m Model) cycleMessageFilter() (Model, tea.Cmd) {
 func (m Model) setMessageSubtab(s messageSubtab) (Model, tea.Cmd) {
 	m.messageSubtab = s
 	m.convSel = 0
-	switch s {
-	case messageWorkers:
-		m.hideWorkerThreads, m.messageShowEvents = true, false
-	case messageSystem:
-		m.hideWorkerThreads, m.messageShowEvents = false, true
-	default:
-		m.hideWorkerThreads, m.messageShowEvents = false, false
-	}
 	if m.convLoaded {
 		m.rebuildConversations()
 		return m, nil
