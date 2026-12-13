@@ -3,7 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"log"
 )
 
 // Read through Codex so project layers and machine requirements use the same
@@ -14,7 +14,8 @@ func applyCodexResumePolicy(ctx context.Context, rpc ownerCodexRPC, params map[s
 	}
 	raw, err := rpc.call(ctx, "config/read", map[string]any{"cwd": params["cwd"], "includeLayers": false})
 	if err != nil {
-		return fmt.Errorf("read current Codex resume policy: %w", err)
+		log.Printf("read current Codex resume policy: %v; resuming without overrides", err)
+		return nil
 	}
 	var out struct {
 		Config map[string]json.RawMessage `json:"config"`

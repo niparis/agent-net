@@ -3,7 +3,11 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"reflect"
 	"testing"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 type resumePolicyRPC struct{ config string }
@@ -53,5 +57,32 @@ func TestCodexResumeWorkspaceSettings(t *testing.T) {
 	workspace := config["sandbox_workspace_write"].(map[string]any)
 	if workspace["network_access"] != false || workspace["writable_roots"].([]any)[0] != "/tmp/sample" {
 		t.Fatal(params)
+	}
+}
+
+type unavailableResumePolicyRPC struct {
+	*idleUnloadingCodex
+	params any
+}
+
+func (r *unavailableResumePolicyRPC) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if method == "config/read" {
+		return nil, fmt.Errorf("method not found: config/read (-32601)")
+	}
+	r.params = params
+	return r.idleUnloadingCodex.call(ctx, method, params)
+}
+
+func TestCodexResumeConfigReadUnavailable(t *testing.T) {
+	d, background := backgroundCodexFixture(t)
+	rpc := &unavailableResumePolicyRPC{idleUnloadingCodex: background}
+	path := t.TempDir()
+	_, err := d.prepareOwnerCodexOn(context.Background(), protocol.StartedSession{Harness: "codex", NativeID: "saved-thread", Path: path}, true, rpc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"cwd": path, "threadId": "saved-thread"}
+	if background.resumes != 1 || !reflect.DeepEqual(rpc.params, want) {
+		t.Fatalf("resumes = %d, params = %#v; want one resume with %#v", background.resumes, rpc.params, want)
 	}
 }
