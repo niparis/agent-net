@@ -11,8 +11,8 @@ import (
 
 // workerNamedWorktree makes a repository demo with the worker's worktree on
 // branch feat/x, in the folder shape the daemon uses on the real machine:
-// <state>/daemon/worktrees/w_<id>. A folder read that fails names the worker,
-// not its project.
+// <state>/daemon/worktrees/w_<id>. A failed repo read must not name the worker
+// folder as the project.
 func workerNamedWorktree(t *testing.T) (repo, wt string) {
 	t.Helper()
 	repo = newRepo(t, "demo")
@@ -34,9 +34,10 @@ func handbackWorker(t *testing.T, repo, wt, project string) *worker {
 // On 2026-12-14 a worker's complete hand-back filed its change under
 // "w_f09affaa528857c7", the worker id, instead of agent-net. Its worktree lives
 // at <state>/daemon/worktrees/w_<id>, and the hand-back let a repo read of that
-// folder replace the project the worker was started for. A failed read falls
-// back to the folder name, so the change landed in a project no step owner
-// knew. The hand-back records the worker's own project.
+// folder replace the project the worker was started for. A failed read used to
+// fall back to the folder name, so the change landed in a project no step owner
+// knew. A failed read now gives no project, and the hand-back records the
+// worker's own project.
 func TestHandbackRecordsTheWorkersStartProject(t *testing.T) {
 	repo, wt := workerNamedWorktree(t)
 	w := handbackWorker(t, repo, wt, "shop")
@@ -44,8 +45,8 @@ func TestHandbackRecordsTheWorkersStartProject(t *testing.T) {
 	// git cannot answer this read, as when its process is killed under load.
 	d.repo = repoinfo.New()
 	d.repo.Timeout = time.Nanosecond
-	if got := d.repo.Lookup(wt).Project; got != w.id {
-		t.Fatalf("a failed repo read names the folder %q, want the worker id %q", got, w.id)
+	if got := d.repo.Lookup(wt).Project; got != "" {
+		t.Fatalf("a failed repo read named the project %q, want no project", got)
 	}
 
 	notice := handBack(t, d, w, handbackDone)

@@ -67,14 +67,17 @@ func (d *Daemon) tempFolders() []string {
 }
 
 // sessionRepo returns the repository info of a session's folder and whether
-// the folder is temporary. A temporary folder gets no repository info, so it
-// cannot name a project.
+// the session has no known project. A temporary folder has none. So does a
+// folder whose git read failed: an empty project is not a folder name.
 func (d *Daemon) sessionRepo(cwd string, fresh bool) (protocol.RepoInfo, bool) {
 	if temppath.Under(cwd, d.tempFolders()) {
 		return protocol.RepoInfo{}, true
 	}
+	var info protocol.RepoInfo
 	if fresh {
-		return d.repo.Refresh(cwd), false
+		info = d.repo.Refresh(cwd)
+	} else {
+		info = d.repo.Lookup(cwd)
 	}
-	return d.repo.Lookup(cwd), false
+	return info, info.Project == "" && info.Root == ""
 }
