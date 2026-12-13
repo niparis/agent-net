@@ -24,9 +24,9 @@ type graphRow struct {
 }
 
 // graphRows lists the visible nodes in org pyramid order (decision 0205): the
-// CTO on top, each lead under it, and the agents and repos under each lead,
-// indented by depth. A repo with no lead, and an agent with no parent in the
-// list, sits under the CTO.
+// owner's other agents (the chief of staff) and the CTO on top, then under the
+// CTO each repo lead with the agents and repos under it, indented by depth.
+// Then come the connected apps and the repos with no lead, both under the CTO.
 func (m Model) graphRows() []graphRow {
 	byKey := map[string]protocol.Node{}
 	var keep []protocol.Node
@@ -37,22 +37,17 @@ func (m Model) graphRows() []graphRow {
 		byKey[n.Name] = n
 		keep = append(keep, n)
 	}
-	_, ctoVisible := byKey[protocol.CTONodeName]
+	cto := ""
+	for _, n := range keep {
+		if graphIsCTO(n) {
+			cto = n.Name
+			break
+		}
+	}
 	children := map[string][]string{}
 	var roots []string
 	for _, n := range keep {
-		if n.Name == protocol.CTONodeName {
-			roots = append(roots, n.Name)
-			continue
-		}
-		parent := m.graphParentKey(n)
-		if _, ok := byKey[parent]; !ok || parent == n.Name {
-			parent = ""
-			if ctoVisible {
-				parent = protocol.CTONodeName
-			}
-		}
-		if parent == "" {
+		if parent := m.graphParent(n, cto, byKey); parent == "" {
 			roots = append(roots, n.Name)
 		} else {
 			children[parent] = append(children[parent], n.Name)
@@ -95,32 +90,62 @@ func (m Model) graphRows() []graphRow {
 	return rows
 }
 
-// graphRank orders siblings: leads (agents) first, then repos, then the rest.
+// graphIsCTO is the CTO's node: the CTO agent of the typed Graph, or the fixed
+// CTO node of an older read.
+func graphIsCTO(n protocol.Node) bool { return n.Role == "cto" || n.Kind == "cto" }
+
+// graphParent is the key of the row a node sits under, or "" for a row at the
+// top of the list. The CTO and the owner's other agents sit at the top. A
+// connected app sits under the CTO, whoever it acts for. Any other node sits
+// under its lead or reports-to agent when that row is listed, and under the CTO
+// when it is not. With no CTO listed, that row is at the top.
+func (m Model) graphParent(n protocol.Node, cto string, byKey map[string]protocol.Node) string {
+	if graphIsCTO(n) || (n.ReportsTo == protocol.OrgRoot && !graphIsBot(n)) {
+		return ""
+	}
+	if !graphIsBot(n) {
+		if p := m.graphParentKey(n); p != "" && p != n.Name {
+			if _, ok := byKey[p]; ok {
+				return p
+			}
+		}
+	}
+	return cto
+}
+
+// graphRank orders siblings. At the top: the owner's other agents (the chief of
+// staff), then the CTO. A row's children follow it, so the chief sits above the
+// CTO's branch and stays in view. Under a lead: its agents, then its repos.
+// Under the CTO: the leads, the connected apps, then the repos with no lead.
 func graphRank(n protocol.Node) int {
-	if n.Name == protocol.CTONodeName {
+	switch {
+	case graphIsCTO(n):
+		return 1
+	case n.ReportsTo == protocol.OrgRoot && !graphIsBot(n):
 		return 0
+	case graphIsBot(n):
+		return 3
 	}
 	switch graphKindLabel(n) {
 	case "agent":
-		return 0
+		return 2
 	case "repo":
-		return 1
+		return 4
 	}
-	return 2
+	return 5
 }
 
-// graphParentKey is the key of the node a row sits under. A lead reports to
-// the CTO or to the agent its tree names. A repo sits under its lead agent,
-// or under the agent that owns the lead session. Anything else has no parent
-// here, and the caller puts it under the CTO.
+// graphParentKey is the key of the lead a node reports to: an agent's
+// reports-to agent, or a repo's lead agent (a lead session resolves to its
+// agent). It is "" when the node has no lead in the tree.
 func (m Model) graphParentKey(n protocol.Node) string {
 	if n.Ref == nil {
 		return ""
 	}
 	switch n.Ref.Kind {
 	case "agent":
-		if n.ReportsTo == "" || n.ReportsTo == protocol.OrgRoot || n.ReportsTo == "cto" {
-			return protocol.CTONodeName
+		if n.ReportsTo == "" || n.ReportsTo == protocol.OrgRoot {
+			return ""
 		}
 		return graphRefKey(&protocol.GraphRef{Kind: "agent", ID: n.ReportsTo})
 	case "repo":
@@ -286,12 +311,17 @@ func (m Model) graphView(w, h int) []string {
 			out = append(out, padLine(clip(list[i], listW), listW)+"   "+card[i])
 		}
 	} else {
-		listH := min(max(body/2, 3), body, len(m.graphRows()))
-		out = append(out, m.graphListLines(w, listH)...)
-		// One blank row sets the card apart from the list above it.
+		// The list takes at least 3 rows and at most half the body, and only
+		// the rows there are. An empty list still takes one line for its message.
+		listH := min(max(body/2, 3), body, max(len(m.graphRows()), 1))
+		// One blank row sets the card apart from the list above it. Without
+		// room for the blank row and a card, the list takes the whole body.
 		if cardH := body - listH - 1; cardH > 0 {
+			out = append(out, m.graphListLines(w, listH)...)
 			out = append(out, "")
 			out = append(out, fitLines(m.mapFocusView(w, cardH), cardH)...)
+		} else {
+			out = append(out, m.graphListLines(w, body)...)
 		}
 	}
 	return append(out, footer...)
