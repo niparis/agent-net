@@ -2,8 +2,12 @@
 [ Agents ]    Workers      System
 you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or blocked
 ╭─Threads────────────────────────────p: all / search─╮╭─Conversation───────────────────────────────────────────────────╮
-│   ✓ peer15 ↔ strategies           15m ago · 3 msgs ││ peer25 ↔ strategies                                            │
-│     stored conversation 15                         ││ loading messages                                               │
+│   ✓ peer13 ↔ strategies           13m ago · 3 msgs ││ peer25 ↔ strategies                                            │
+│     stored conversation 13                         ││ loading messages                                               │
+│   ✓ peer14 ↔ strategies           14m ago · 3 msgs ││                                                                │
+│     stored conversation 14                         ││                                                                │
+│   ✓ peer15 ↔ strategies           15m ago · 3 msgs ││                                                                │
+│     stored conversation 15                         ││                                                                │
 │   ✓ peer16 ↔ strategies           16m ago · 3 msgs ││                                                                │
 │     stored conversation 16                         ││                                                                │
 │   ✓ peer17 ↔ strategies           17m ago · 3 msgs ││                                                                │
@@ -27,8 +31,4 @@ you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or b
 │   ✓ peer26 ↔ strategies           26m ago · 3 msgs ││                                                                │
 │ 60 threads · 0 system events                       ││                                                                │
 ╰────────────────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────╯
-╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│                                                                                                                      │
-│ c: open the CTO                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 up/down thread  left/right msg  enter body  end latest  c CTO  ? help  q quit

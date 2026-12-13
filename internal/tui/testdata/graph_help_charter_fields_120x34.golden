@@ -1,5 +1,6 @@
 Keys · Graph ───────────────────────────────────────────────────────────────────────────────────────────────────────────
   more above
+  Request rule on an edge from A to B
   normal  delivered; B judges it
   auto    delivered with a trust note; B can act without asking you, still inside B's merge authority and refusals
   ask     held in the Inbox
@@ -27,7 +28,6 @@ Keys · Graph ──────────────────────
   ctrl+p                 find a session by name, project, folder, machine or task
   R                      refresh
   c                      open the CTO session
-  C                      focus the CTO box
   ?                      help
   q, ctrl+c              quit
 

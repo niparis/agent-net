@@ -254,7 +254,7 @@ message whose delivery may have been interrupted is not blindly retried.
 
 ## The CTO Claude conversation was closed
 
-If the CTO box says "The CTO's Claude conversation was closed by Claude Code; started a new one.", Claude Code closed the background conversation and could not resume it. agent-net started a fresh Claude conversation. The CTO timeline and proposals stored in agent-net remain available. The new Claude conversation does not contain the old Claude transcript. Other startup failures appear in the CTO box with their reason.
+If the TUI says "The CTO's Claude conversation was closed by Claude Code; started a new one.", Claude Code closed the background conversation and could not resume it. agent-net started a fresh Claude conversation. The CTO timeline and proposals stored in agent-net remain available. The new Claude conversation does not contain the old Claude transcript. Other startup failures appear in the CTO box with their reason.
 
 ## A start says a harness is not installed
 
@@ -264,7 +264,7 @@ If the message stays, install the harness on that machine, or run `agent-net set
 
 ## Enter on the CTO seems to do nothing
 
-Opening the CTO can take several seconds while the daemon starts its Claude conversation. The CTO box shows "Opening the CTO..." at once, and a second Enter is ignored until the first attempt ends. If the attempt fails, or runs past its timeout, the CTO box shows the reason. Press Enter again after it ends. Enter on the CTO row in the Sessions tab behaves the same way.
+Opening the CTO can take several seconds while the daemon starts its Claude conversation. The TUI waits up to two minutes for the answer. If the attempt fails, or runs past its timeout, the TUI shows the reason. Press `c` or Enter on the CTO row again to try again.
 
 ### Claude delivery broken by Claude Code
 

@@ -7,7 +7,11 @@
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─Difficulty details───────────────────────────────────────────────────────────╮
 │ Title       Review worker history and difficulty scores                      │
+│ Caller      owner (test-machine)                                             │
 │ Model       codex · test-model · high                                        │
+│ Where       test-machine / demo                                              │
+│ Run time    2m0s                                                             │
+│                                                                              │
 │ normal  D 2.10  ·  judged by judge                                           │
 │                                                                              │
 │ Reasoning     3  Join stored runs and current sessions.                      │
@@ -15,10 +19,6 @@
 │ Coupling      2  Operator gate and TUI refresh.                              │
 │ Uncertainty   1  Known table schema.                                         │
 │ Verification  2  Gateway and TUI tests.                                      │
-│ Risk          1  Read only history.                                          │
-│ ↓ 5 more lines                                                               │
+│ ↓ 3 more lines                                                               │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
-│                                                                              │
-╰─c: open the CTO──────────────────────────────────────────────────────────────╯
 tab sub tab  ↑↓ select run  → details  ? help  q quit

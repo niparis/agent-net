@@ -34,7 +34,6 @@ const (
 	contextGraph          keyContext = "Graph"
 	contextGraphFind      keyContext = "Graph find"
 	contextCard           keyContext = "agent card"
-	contextCTO            keyContext = "CTO box"
 	contextHelp           keyContext = "help"
 	contextConfirm        keyContext = "confirmations"
 	contextForm           keyContext = "forms"
@@ -45,7 +44,7 @@ var allKeyContexts = []keyContext{
 	contextGlobal, contextWorkersLog, contextSessions,
 	contextMessages, contextBody,
 	contextSettings, contextApps, contextQuotas, contextQualityDetails, contextGraph, contextGraphFind, contextCard,
-	contextCTO, contextHelp, contextConfirm, contextForm, contextFinder,
+	contextHelp, contextConfirm, contextForm, contextFinder,
 }
 
 func bind(context keyContext, keys string, action actionID, label string, priority int) keyBinding {
@@ -75,7 +74,6 @@ var globalHelpRows = []struct{ keys, help string }{
 	{"ctrl+p", "find a session by name, project, folder, machine or task"},
 	{"R", "refresh"},
 	{"c", "open the CTO session"},
-	{"C", "focus the CTO box"},
 	{"?", "help"},
 	{"q, ctrl+c", "quit"},
 }
@@ -84,7 +82,7 @@ var globalHelpRows = []struct{ keys, help string }{
 // one unless the binding is marked local and so means something different.
 var globalSameKeys = []string{
 	"1", "2", "3", "4", "5", "enter", "up", "down", "left", "right", "j", "k",
-	"esc", "/", "R", "c", "C", "?", "q", "ctrl+c", "ctrl+p",
+	"esc", "/", "R", "c", "?", "q", "ctrl+c", "ctrl+p",
 }
 
 const (
@@ -117,7 +115,6 @@ var keyBindings = []keyBinding{
 	bind(contextGlobal, "4", "messages tab", "Messages", -1),
 	bind(contextGlobal, "5", "settings tab", "Settings", -1),
 	withHelp(bind(contextGlobal, tabs.CTOKey, "open CTO", "open CTO", -1), "open the CTO session"),
-	withHelp(bind(contextGlobal, "C", "focus CTO", "focus CTO box", -1), "focus the CTO box for its own keys: enter opens the full CTO, ctrl+] returns"),
 	withHelp(bind(contextGlobal, "ctrl+p", "find session", "find session", -1), "find a session by name, project, folder, machine or task"),
 	bind(contextGlobal, "ctrl+c", actQuit, "quit", -1),
 	withHelp(bind(contextSessions, "q", actQuit, "quit", 0), "quit"),
@@ -259,14 +256,6 @@ var keyBindings = []keyBinding{
 	withHelp(bind(contextCard, "ctrl+d|pgdown", actPageDown, "scroll", 1), "scroll the card: charter and rules"),
 	withHelp(bind(contextCard, "ctrl+u|pgup", actPageUp, "scroll", 1), "scroll the card: charter and rules"),
 	bind(contextCard, "R", "refresh", "refresh", -1),
-	withHelp(bind(contextCTO, "ctrl+]|tab", "back", "back", 1), "back to Sessions"),
-	bind(contextCTO, "?", "help", "help", 1),
-	withHelp(bind(contextCTO, "enter", "open CTO", "open", 1), "opens the full CTO"),
-	bind(contextCTO, "pgup|ctrl+u", actPageUp, "scroll", -1),
-	bind(contextCTO, "pgdown|ctrl+d", actPageDown, "scroll", -1),
-	bind(contextCTO, "m", "model", "model", 2),
-	bind(contextCTO, "n", "new conversation", "new", 2),
-	bind(contextCTO, "u", "undo", "undo", 2),
 	{contextHelp, []string{"q"}, actQuit, "quit", "", false, 1},
 	{contextHelp, []string{"esc"}, actClose, "close", "", false, 1},
 	{contextHelp, []string{"?"}, actAllScreens, "all screens", "", false, 1},

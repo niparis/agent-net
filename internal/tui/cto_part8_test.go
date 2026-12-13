@@ -24,16 +24,15 @@ func ctoSnapshot() Snapshot {
 	return snap
 }
 
-// ctoPart8Model is the Sessions screen with the CTO row and its box.
+// ctoPart8Model is the Sessions screen with the CTO row, named title.
 func ctoPart8Model(w, h int, title string) Model {
 	snap := ctoSnapshot()
-	src := &fakeCTOSource{fakeSource: &fakeSource{snap: snap, events: fakeEvents(), usage: fakeUsage(), counts: fakeCounts(), tops: fakeTops()}}
+	src := &fakeSource{snap: snap, events: fakeEvents(), usage: fakeUsage(), counts: fakeCounts(), tops: fakeTops()}
 	m := New(src)
 	m.loc, m.now = time.UTC, func() time.Time { return t0 }
 	m = send(m, tea.WindowSizeMsg{Width: w, Height: h})
-	m = settle(refresh(m, src.fakeSource))
-	m.src = src
-	m.cto = &ctoState{generation: 1, title: title, harness: "opencode", model: "fake/m1"}
+	m = settle(refresh(m, src))
+	m.ctoName = title
 	return quietFixtures(m)
 }
 
@@ -52,22 +51,6 @@ func TestCTOSessionsRowShowsTheOwnersTitle(t *testing.T) {
 			t.Fatalf("%dx%d: the CTO row left its machine group:\n%s", size[0], size[1], plain)
 		}
 		golden(t, fmt.Sprintf("sessions_cto_%dx%d", size[0], size[1]), view)
-	}
-}
-
-// The CTO acts at once, so nothing waits for the owner in its box: the title
-// names the CTO, its harness and model, and no proposal count.
-func TestCTOBoxTitleHasNoProposalCount(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {120, 34}} {
-		m := ctoPart8Model(size[0], size[1], "Atlas")
-		m.focus = focusCTO
-		m.cto.messages = []string{"you: hello", "cto: hi"}
-		view := m.testView()
-		plain := ansi.Strip(view)
-		if !strings.Contains(plain, "Atlas · opencode · fake/m1") || strings.Contains(plain, "proposal") {
-			t.Fatalf("%dx%d: the box title is wrong:\n%s", size[0], size[1], plain)
-		}
-		golden(t, fmt.Sprintf("cto_box_%dx%d", size[0], size[1]), view)
 	}
 }
 
@@ -116,13 +99,14 @@ func TestCTOCardShowsTheRequestRule(t *testing.T) {
 	}
 }
 
-func TestEnterOnTheCTORowAndBoxGiveTheSamePlan(t *testing.T) {
+// Enter on the CTO row and c ask the daemon for the same plan.
+func TestEnterOnTheCTORowAndCGiveTheSamePlan(t *testing.T) {
 	snap := ctoSnapshot()
-	src := &fakeCTOSource{fakeSource: &fakeSource{snap: snap, enterPlan: protocol.EnterPlan{Argv: []string{"fake-cto"}, Note: "same"}}}
+	src := &fakeSource{snap: snap, enterPlan: protocol.EnterPlan{Argv: []string{"fake-cto"}, Note: "same"}}
 	m := New(src)
 	m.loc, m.now = time.UTC, func() time.Time { return t0 }
 	m.snap = snap
-	m.cto = &ctoState{generation: 1, title: "Atlas", harness: "opencode", model: "fake/m1"}
+	m.ctoName = "Atlas"
 	m.activeOnly = false
 	m.selected = ctoTestSession
 	m.ensureSelection()
@@ -133,21 +117,16 @@ func TestEnterOnTheCTORowAndBoxGiveTheSamePlan(t *testing.T) {
 	}
 	row := rowCmd().(enterMsg)
 
-	boxModel := m
-	boxModel.focus = focusCTO
-	_, boxCmd := boxModel.ctoKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if boxCmd == nil {
-		t.Fatal("Enter on the CTO box did not ask for a plan")
+	_, keyCmd := m.Update(tea.KeyPressMsg{Text: "c", Code: 'c'})
+	if keyCmd == nil {
+		t.Fatal("c did not ask for a plan")
 	}
-	box := boxCmd().(enterMsg)
+	key := keyCmd().(enterMsg)
 
 	if len(src.enters) != 2 || src.enters[0].SessionID != ctoTestSession || src.enters[1].SessionID != ctoTestSession {
 		t.Fatalf("session_enter requests: %+v", src.enters)
 	}
-	if fmt.Sprint(row.plan.Argv) != fmt.Sprint(box.plan.Argv) || row.plan.Note != box.plan.Note {
-		t.Fatalf("different plans: row %+v box %+v", row.plan, box.plan)
-	}
-	if !row.cto || !box.cto {
-		t.Fatal("the plan is not marked as the CTO's")
+	if fmt.Sprint(row.plan.Argv) != fmt.Sprint(key.plan.Argv) || row.plan.Note != key.plan.Note {
+		t.Fatalf("different plans: row %+v c %+v", row.plan, key.plan)
 	}
 }

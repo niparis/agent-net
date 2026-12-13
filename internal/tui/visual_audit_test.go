@@ -59,25 +59,6 @@ func TestVisualAuditFixes(t *testing.T) {
 		}
 	})
 
-	t.Run("Item6_CTOErrorUsesAvailableWidth", func(t *testing.T) {
-		src := &fakeCTOSource{fakeSource: &fakeSource{snap: fakeSnapshot()}}
-		m := New(src)
-		m.loc, m.now = time.UTC, func() time.Time { return t0 }
-		m = send(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-		m = refresh(m, src.fakeSource)
-		m.src = src
-		m = send(m, m.ctoPollCmd()())
-		m = keys(m, "C")
-		m.cto.err = "Provider request failed because the account has insufficient credits. Add credits or choose another model before retrying the request. The request was not completed."
-		view := ansi.Strip(m.testView())
-		if strings.Contains(view, "insufficient…") {
-			t.Errorf("error was truncated after insufficient with room remaining:\n%s", view)
-		}
-		if !strings.Contains(view, "insufficient credit") {
-			t.Errorf("expected line to use available width up to credits, got:\n%s", view)
-		}
-	})
-
 	t.Run("Item7_SessionDetailValuesNotTruncatedAt80", func(t *testing.T) {
 		m := keys(newModel(80, 24), "d")
 		view := ansi.Strip(m.testView())

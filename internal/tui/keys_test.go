@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -131,4 +132,22 @@ func TestKeyBindingsEveryActionHasAHandler(t *testing.T) {
 			t.Errorf("action %q has no handler in the package", binding.action)
 		}
 	}
+}
+
+func TestHandoverKeysAndSourceRemoved(t *testing.T) {
+	for _, tab := range []string{"1", "4"} {
+		t.Run("tab "+tab, func(t *testing.T) {
+			m := keys(newModel(120, 34), tab)
+			before := m.testView()
+			next, cmd := m.key(tea.KeyPressMsg{Text: "b", Code: []rune("b")[0]})
+			if cmd != nil || next.(Model).testView() != before {
+				t.Errorf("b changed the screen or started a command")
+			}
+		})
+	}
+	t.Run("source", func(t *testing.T) {
+		if _, err := os.Stat("handover.go"); !os.IsNotExist(err) {
+			t.Errorf("handover.go still exists or cannot be checked: %v", err)
+		}
+	})
 }

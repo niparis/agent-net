@@ -309,11 +309,6 @@ func TestActionScreensGolden(t *testing.T) {
 		bad.fail("Not stopped: machine build-vm is offline")
 		golden(t, name("notice_error"), bad.testView())
 
-		feed := keys(selectID(m, ownerID), "C")
-		if feed.focus != focusCTO {
-			t.Fatal("C did not focus the CTO")
-		}
-		golden(t, name("feed_owner_reply"), feed.testView())
 	}
 }
 

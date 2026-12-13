@@ -239,29 +239,6 @@ func TestControlKeysEncodings(t *testing.T) {
 			}
 		})
 	}
-
-	// ctrl+]: returns focus from CTO to Sessions
-	ctrlBracketCases := []struct {
-		name string
-		raw  string
-	}{
-		{"legacy", "\x1d"},
-		{"modifyOtherKeys", "\x1b[27;5;93~"},
-		{"kitty", "\x1b[93;5u"},
-	}
-	for _, tc := range ctrlBracketCases {
-		t.Run("ctrl_bracket_"+tc.name, func(t *testing.T) {
-			m := New(&fakeCTOSource{fakeSource: &fakeSource{snap: fakeSnapshot()}})
-			m.width, m.height = 80, 24
-			m.tab = sessionsTab
-			m.focus = focusCTO
-
-			res, _ := runEncodingProgram(t, m, tc.raw)
-			if res.focus != focusSessions {
-				t.Fatalf("%s: ctrl+] did not return focus to sessions: focus = %v", tc.name, res.focus)
-			}
-		})
-	}
 }
 
 // 4. Bracketed paste into compose editor and worker task form

@@ -7,7 +7,6 @@
   ctrl+p                 find a session by name, project, folder, machine or task
   R                      refresh
   c                      open the Atlas session
-  C                      focus the Atlas box
   ?                      help
   q, ctrl+c              quit
 
@@ -164,15 +163,6 @@ Legend ────────────────────────�
   o                      older keys
   w                      weekly table
   R                      refresh
-
- Atlas box
-  ctrl+], tab            back to Sessions
-  ?                      help
-  enter                  opens the full Atlas
-  pgup/pgdn, ctrl+u/d    scroll
-  m                      model
-  n                      new
-  u                      undo
 
  Help
   q                      quit

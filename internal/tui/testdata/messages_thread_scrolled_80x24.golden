@@ -6,19 +6,19 @@ you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or b
 │     stored conversation 00                                                   │
 │   ✓ peer01 ↔ strategies                                          1m · 3 msgs │
 │     stored conversation 01                                                   │
+│   ✓ peer02 ↔ strategies                                          2m · 3 msgs │
 │ 60 threads · 0 system events                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─Conversation───────────────────────────────────────────────────↑ older above─╮
-│     thread message 71                                                        │
+│     thread message 67                                                        │
 │                                                                              │
-│   29 Oct 14:04  tenebrae-53 · m_72                                           │
-│     thread message 72                                                        │
+│   29 Oct 14:04  tenebrae-53 · m_68                                           │
+│     thread message 68                                                        │
 │                                                                              │
-│   29 Oct 14:04  strategies · m_73                                            │
-│     thread message 73                                                        │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
+│   29 Oct 14:04  strategies · m_69                                            │
+│     thread message 69                                                        │
 │                                                                              │
-│ c: open the CTO                                                              │
+│   29 Oct 14:04  tenebrae-53 · m_70                                           │
+│     thread message 70                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 up/down thread  left/right msg  enter body  end latest  c CTO  ? help  q quit

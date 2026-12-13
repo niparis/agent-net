@@ -86,7 +86,6 @@ func demoBase(t *testing.T, snap Snapshot) Model {
 	src.usage, src.counts = demoUsage(), &protocol.SessionCounts{Online: 6}
 	m := New(src)
 	m.loc, m.now = time.UTC, func() time.Time { return t0 }
-	m.cto = nil
 	m = send(m, tea.WindowSizeMsg{Width: demoWidth, Height: demoHeight})
 	m = refresh(m, src)
 	m.src = src

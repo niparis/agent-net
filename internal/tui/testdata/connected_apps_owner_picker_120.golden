@@ -25,10 +25,10 @@ Machines
   build-vm              build-vm              v0.4.0        yes
   old-box               old-box               v0.3.2        no
 
-╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│ c: open the CTO                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+Time zone
+  The clock every time on this screen uses, wherever you run it.
+  Time zone: auto
+
+Notifications (more below)
+  Choose whether this machine shows desktop notifications.
 up/down server  enter add or remove  esc close

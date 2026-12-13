@@ -313,11 +313,9 @@ daemon tries GPT 6.1, Opus 5.5, then DeepSeek v4 Pro using the model resolver. I
 none is available, it uses the first model in the inventory. If the owner picks
 another model in OpenCode's full interface, the next send saves that live
 selection in `opencode_model` and records an action line. A model changed
-through the `m` form or `agent-net cto model` takes effect on the next send.
-The `m` form shows the saved model for the selected harness, a dim `default`
-when that model is empty, and suggestions from the local harness inventory.
-Claude suggestions include `opus`, `sonnet`, `haiku` and `fable`. The CTO box
-title shows the active harness and its model.
+through `agent-net cto model` takes effect on the next send. The model shows as
+`default` when it is empty. Claude suggestions include `opus`, `sonnet`, `haiku`
+and `fable`.
 OpenCode uses private XDG data, state, config and cache directories under `cto`
 in the daemon state directory.
 Its credentials are copied with its auth export and import commands at start.
@@ -630,7 +628,7 @@ session name or project node, filter text and a short reason. `cto_ui_show`
 with `notice` shows a short note. Both show a `CTO:` line and return
 `no TUI open` when no subscribed local TUI is connected.
 
-In the TUI, `c` selects the CTO's Sessions row and opens it from every tab, the same as Enter on that row, and `C` focuses the CTO box.
+In the TUI, `c` selects the CTO's Sessions row and opens it from every tab, the same as Enter on that row.
 Its title shows the owner's CTO title, the selected harness and model.
 The box is read-only: it shows the latest CTO output lines and the hint
 `c: open the <title>`. When focused, the hint reads
@@ -672,8 +670,8 @@ a neighbour's 40-character view, a worker's brief, or the agent
 lookup). RECENT on the last row lists the newest
 changes. Leaving the card marks its current changes viewed. Esc returns to the
 Graph with the same node selected. Enter on the card's sessions line opens
-Sessions filtered to the agent's project. `c` focuses the CTO box; Esc
-returns to Sessions.
+Sessions filtered to the agent's project. `c` opens the CTO; Esc returns to
+Sessions.
 
 Hidden item preferences are shared by every machine's TUI through the
 gateway's `gateway_state` entry `hidden_items`. On Sessions, `h` hides or
@@ -2025,7 +2023,7 @@ search contains text, the first Esc clears it and the second leaves the field.
 
 | Place | Keys |
 |---|---|
-| Every tab | `1` to `5` switch tabs; `c` opens the CTO; `C` focuses its box; `?` opens help; `/` filters or finds where the screen has a list; Enter goes into the selected thing; arrows and `j`/`k` move; `R` refreshes; Esc goes back or clears; `q` and Ctrl+C quit. `M` and `G` do not open Graph. |
+| Every tab | `1` to `5` switch tabs; `c` opens the CTO; `?` opens help; `/` filters or finds where the screen has a list; Enter goes into the selected thing; arrows and `j`/`k` move; `R` refreshes; Esc goes back or clears; `q` and Ctrl+C quit. `M` and `G` do not open Graph. |
 | Sessions | Left/right selects NAME, RULE or DELEGATE. Enter on NAME opens the session, Space on RULE cycles normal, ask and auto, and Enter on DELEGATE opens its form. Esc returns to NAME. `m` composes; `n` starts a session; `v` toggles active (the default) and all, which adds offline sessions; `z` collapses or expands the selected tree, and `Z` does the same for all trees; `h` hides or unhides the selected session; `H` shows the hidden sessions, and temp-folder sessions in the all view; `x` stops a worker; `d` shows details; `/` filters. |
 | Messages | Tab and Shift+Tab switch the sub-tabs: Agents, Workers and System. Up/down selects a thread; left/right selects a message (in a stored conversation they scroll it); ctrl+u and ctrl+d scroll the open conversation a page, and the mouse wheel scrolls the list or the conversation, whichever it is over; Enter opens the body; End goes to the latest message; `e` expands or collapses a worker run; `p` cycles the project filter; `/` searches; `o` names the thread's change and ask links; Esc clears the filters. The body closes with Enter or Esc. The legend under the title explains the marks. |
 | Quotas | `p` protects or unprotects; `s` shows other subscriptions; `R` refreshes. In Quality, up/down selects a model, left/right selects a bucket, and `R` reads the picker table again. Enter is unused. |
@@ -2035,7 +2033,7 @@ search contains text, the first Esc clears it and the second leaves the field.
 | Help | Esc closes. `?` switches between this screen and all screens. Enter, Backspace, `N`, `T` and `R` do not act there. `G` goes to the last help line. Help is built from the binding table: the screen you are on first, then Global keys; `?` again shows Global keys, the current tab, the other tabs in tab order, then In overlays. |
 | Confirmations | Enter or `y` says yes; Esc or `n` says no. Every question footer shows all four keys. |
 
-`agent-net tui` has five tabs: `1` Sessions, `2` Graph, `3` Quotas, `4` Messages and `5` Settings. On each tab, `c` opens the CTO session, `C` focuses the CTO box and ctrl+] returns to Sessions. The box is read-only and shows the latest CTO output plus `c: open the <title>` (or `enter: open the <title> · ctrl+]: back` while focused), where `<title>` is the owner's CTO title; replies use Markdown, and pgup/pgdn or ctrl+u/ctrl+d scroll the conversation. Enter opens the full CTO harness UI in the TUI's terminal or herdr pane (ctrl+] returns), `n` starts a new conversation after confirmation, `u` undoes the last graph change, `m` edits the title, harness and model. Messages shows one row per conversation between two parties, with Agents, Workers and System sub-tabs switched by Tab or Shift+Tab. The tab loads every stored thread as a light row, in the background, so the whole history is there at once; a thread's messages load only when it is opened. The footer counts the threads on the list. Use up/down or the mouse wheel to select a thread, left/right to select a message, ctrl+u/ctrl+d or the wheel over the right pane to scroll it (it keeps its place when new messages arrive), End to go to the thread's latest message, Enter for its full body, `f` on a worker conversation to report a defect found later, `p` to filter by project, `/` to search, and `o` to name the thread's PR, change or ask links.
+`agent-net tui` has five tabs: `1` Sessions, `2` Graph, `3` Quotas, `4` Messages and `5` Settings. On each tab, `c` opens the CTO session in the TUI's terminal or herdr pane, the same as Enter on its Sessions row; ctrl+] returns to Sessions. The TUI has no CTO box. Set the CTO's harness and model with `agent-net cto`. Messages shows one row per conversation between two parties, with Agents, Workers and System sub-tabs switched by Tab or Shift+Tab. The tab loads every stored thread as a light row, in the background, so the whole history is there at once; a thread's messages load only when it is opened. The footer counts the threads on the list. Use up/down or the mouse wheel to select a thread, left/right to select a message, ctrl+u/ctrl+d or the wheel over the right pane to scroll it (it keeps its place when new messages arrive), End to go to the thread's latest message, Enter for its full body, `f` on a worker conversation to report a defect found later, `p` to filter by project, `/` to search, and `o` to name the thread's PR, change or ask links.
 
 The Graph tab is a list. It is drawn as plain terminal text from node data the gateway already sends: the org tree, repo leads and dormant state. It needs no image support in the terminal and reads nothing new from the gateway. Its state is the row selection, the dormant filter and the find text.
 
@@ -2083,7 +2081,7 @@ The screen refreshes once a second. CPU, memory and counts are asked every 5 sec
 | `h`, `v` | In Sessions, `h` hides or unhides the selected session; `v` toggles active (the default) and all, which adds the offline sessions. `H` shows the sessions hidden with `h`. The Graph card keeps `h` to hide or unhide the selected project node and `H` to include hidden nodes. |
 | `v` | Cycle the Sessions view: active only (hide sessions idle and unreported for more than an hour), all, all with offline, all with offline and hidden. The Sessions column header names the current view. On the Graph agent card, `a` toggles the node's autonomy between `off` and `wake`, and `L` cycles the standing loop: off, 1h, 4h, 12h, 24h. |
 | `1` to `5` | Open Sessions, Graph, Quotas, Messages or Settings. `M` and `G` do not open Graph. |
-| `c`, `C` | `c` selects the CTO's Sessions row and opens it; `C` focuses the CTO box. Ctrl+] returns to Sessions. |
+| `c` | Selects the CTO's Sessions row and opens it. Ctrl+] returns to Sessions. |
 | `d` | Toggle selected session details in place of the session list. |
 | `?` | Show the keys of this screen; press again for all screens. |
 | esc | Leave the help or a message body, or clear the filter. When a filter holds text, the first Esc clears it and the second leaves the field. Esc never quits. |
@@ -2601,7 +2599,7 @@ A rejection or escalation of another agent's request stays in `graph_outcomes` u
 
 The daemon marks its private Claude CTO folder and Claude worker worktrees trusted in `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`). It removes the worktree trust setting when a known Claude worker worktree is deleted. Uninstall removes the CTO folder's trust setting and preserves other project settings.
 
-`session_enter` with the CTO session ID starts the local CTO runtime if needed and returns an enter plan for its full harness UI. In the CTO box, press Enter to open it in the TUI's terminal or herdr pane; ctrl+] returns. Claude starts a background session on first entry if needed. Entry errors appear in the TUI. The Claude CTO requires Claude Code with `--bg` and `--strict-mcp-config`; update Claude Code if either flag is missing. The daemon waits for the background job to run before saving its session ID. If Claude Code has closed the conversation and a resume fails, or the resumed job crashes at startup, the daemon starts a fresh Claude conversation once. The CTO timeline remains in agent-net. The CTO box reports the restart or any startup error.
+`session_enter` with the CTO session ID starts the local CTO runtime if needed and returns an enter plan for its full harness UI. Press `c` (or Enter on the CTO row) to open it in the TUI's terminal or herdr pane; ctrl+] returns. Claude starts a background session on first entry if needed. Entry errors appear in the TUI. The Claude CTO requires Claude Code with `--bg` and `--strict-mcp-config`; update Claude Code if either flag is missing. The daemon waits for the background job to run before saving its session ID. If Claude Code has closed the conversation and a resume fails, or the resumed job crashes at startup, the daemon starts a fresh Claude conversation once. The CTO timeline remains in agent-net. The CTO box reports the restart or any startup error.
 
 Reading the CTO timeline does not start a CTO the owner stopped. A Codex or OpenCode CTO keeps its conversation in its own process, so the daemon saves it at the owner stop and the stopped read shows that saved conversation with one line that says the CTO is stopped. The save gets at most 3 seconds. If the harness does not answer in time, the daemon logs it and stops the process anyway, and the conversation saved at an earlier stop stays. A stop keeps the conversation saved at an earlier stop too. Enter, a message or a resume starts it. A CTO that is down for another reason, such as a daemon restart, an update or a crash, was not stopped by the owner: a read starts it and reads it live, as before. The stored fact that the owner stopped it is cleared by any start the owner or a message causes.
 

@@ -2,6 +2,7 @@
 [ Agents ]    Workers      System
 you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or blocked
 ╭─Threads──────────────────────────────────────────────────────p: all / search─╮
+│     body unavailable: The body is not available here. Old messages are dele… │
 │   ! ci-runner ↔ tenebrae-53                                      2m · 2 msgs │
 │     body unavailable: The body is not available here. Old messages are dele… │
 │ ▸ ✓ tenebrae-53 ↔ strategies                                     8m · 2 msgs │
@@ -16,9 +17,8 @@ you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or b
 │                                                                              │
 │   29 Oct 13:57  strategies · m_2                                             │
 │     re: tenebrae-53 · Which model do you run? Please answer in one line.     │
+│     body unavailable: The body is not available here. Old messages are       │
+│     deleted.                                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
-│                                                                              │
-│ c: open the CTO                                                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
+
 up/down thread  left/right msg  enter body  end latest  c CTO  ? help  q quit

@@ -16,9 +16,9 @@
 │   (not a worker provider)                                                    │
 │ gpt-6.1-sol:medium       codex    ▸      ▸      ·      ·      ·              │
 │ gpt-6.1-terra:high       codex    ·      ·      ▸      ▸      ·              │
+│ gpt-6.1-terra            pi       ·      ·      ·      ·      ·              │
+│   not on research                                                            │
+│ T sol · S sol · N terra · H terra · V opus                                   │
 │ more below · up/down to scroll                                               │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
-│                                                                              │
-╰─c: open the CTO──────────────────────────────────────────────────────────────╯
 up/down select  p protect  s show unset  c CTO  ? help  q quit

@@ -120,7 +120,7 @@ func TestSessionsArchiveScreens(t *testing.T) {
 				m.archive.query.Restore = true
 			}
 			view := ansi.Strip(m.testView())
-			for _, want := range []string{"1 Sessions", "╭─", "╭─CTO", "NAME", "PROJECT", "HARNESS", "MACHINE", "LAST SEEN", "FOLDER", "no project", "ago"} {
+			for _, want := range []string{"1 Sessions", "╭─", "NAME", "PROJECT", "HARNESS", "MACHINE", "LAST SEEN", "FOLDER", "no project", "ago"} {
 				if !strings.Contains(view, want) {
 					t.Errorf("%dx%d %s missing %q:\n%s", size[0], size[1], stage, want, view)
 				}

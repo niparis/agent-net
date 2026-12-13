@@ -221,17 +221,17 @@ func TestRemovedDirectKeysDoNothing(t *testing.T) {
 
 // c opens the CTO everywhere; C focuses its box. The old card row said the
 // opposite.
-func TestHelpSaysCOpensAndCFocuses(t *testing.T) {
+func TestHelpSaysCOpensTheCTO(t *testing.T) {
 	m := keys(newModel(120, 40), "2", "?")
 	m.helpAll = true
 	text := strings.Join(strings.Fields(ansi.Strip(strings.Join(m.helpContent(120), "\n"))), " ")
-	for _, want := range []string{"c open the CTO session", "C focus the CTO box"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("help lacks %q", want)
-		}
+	if !strings.Contains(text, "c open the CTO session") {
+		t.Errorf("help lacks %q", "c open the CTO session")
 	}
-	if strings.Contains(text, "c focus the CTO box") {
-		t.Error("help still says c focuses the CTO box")
+	for _, gone := range []string{"C focus the CTO box", "c focus the CTO box"} {
+		if strings.Contains(text, gone) {
+			t.Errorf("help still says %q, but the CTO box is gone", gone)
+		}
 	}
 }
 

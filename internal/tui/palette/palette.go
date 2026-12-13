@@ -26,20 +26,6 @@ func IsDark() bool      { return !lightBackground.Load() }
 func SetProfile(p colorprofile.Profile) { profile.Store(uint32(p)) }
 func Profile() colorprofile.Profile     { return colorprofile.Profile(profile.Load()) }
 
-// Glamour uses termenv separately from Bubble Tea's renderer.
-func GlamourProfile() termenv.Profile {
-	switch Profile() {
-	case colorprofile.ANSI:
-		return termenv.ANSI
-	case colorprofile.ANSI256:
-		return termenv.ANSI256
-	case colorprofile.ASCII, colorprofile.NoTTY:
-		return termenv.Ascii
-	default:
-		return termenv.TrueColor
-	}
-}
-
 type Adaptive struct{ Light, Dark color.Color }
 
 func (c Adaptive) RGBA() (uint32, uint32, uint32, uint32) {

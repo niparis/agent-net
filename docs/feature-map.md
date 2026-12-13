@@ -216,7 +216,6 @@ Key `5` opens it.
 | ctrl+p | find a session by name, project, folder, machine or task |
 | R | refresh |
 | c | open the CTO session |
-| C | focus the CTO box |
 | ? | help |
 | q, ctrl+c | quit |
 
@@ -260,18 +259,6 @@ These open over any tab. Each has its own keys.
 | o | older keys |
 | w | weekly table |
 | R | refresh |
-
-### CTO box
-
-| keys | what it does |
-|---|---|
-| ctrl+], tab | back to Sessions |
-| ? | help |
-| enter | opens the full CTO |
-| pgup/pgdn, ctrl+u/d | scroll |
-| m | model |
-| n | new |
-| u | undo |
 
 ### Help
 

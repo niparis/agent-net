@@ -16,9 +16,9 @@
 │   (not a worker provider)                                                    │
 │ T haiku high claude · S haiku high claude · N haiku xhigh claude · H sonnet  │
 │ xhigh claude · V terra max codex                                             │
-│ more below · up/down to scroll                                               │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
+│ T:trivial S:simple N:normal H:hard V:very complex · ▸ = chosen               │
+│ the gateway's picker preview at the middle of each level, not simulated      │
 │                                                                              │
-╰─c: open the CTO──────────────────────────────────────────────────────────────╯
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
 up/down select  p protect  s show unset  c CTO  ? help  q quit

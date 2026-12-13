@@ -24,11 +24,11 @@ Machines
   old-box               old-box               v0.3.2        no
 
 Time zone
-  The clock every time on this screen uses, wherever you run it. (more below)
-╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│ c: open the CTO                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  The clock every time on this screen uses, wherever you run it.
+  Time zone: auto
+
+Notifications (more below)
+  Choose whether this machine shows desktop notifications.
+  Desktop notifications: on
+
 up/down row  tab/[ ] section  enter open  space toggle  p internet  u URL  a add  x revoke  ? help  q quit

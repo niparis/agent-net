@@ -20,8 +20,6 @@ var screenNames = []string{"sessions", "graph", "quotas", "messages", "settings"
 // screenName names the tab or view that is on screen.
 func (m Model) screenName() string {
 	switch {
-	case m.cto != nil && m.focus == focusCTO:
-		return "cto"
 	case m.tab >= 0 && int(m.tab) < len(screenNames):
 		return screenNames[m.tab]
 	}

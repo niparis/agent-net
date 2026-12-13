@@ -54,7 +54,7 @@ func (m Model) hints() []hint {
 			}
 			return append(hs, bindingHint(contextApps, "back"))
 		}
-	case m.mapOn && m.focus != focusCTO:
+	case m.mapOn:
 		hs := []hint{bindingHint(contextCard, "sessions")}
 		if node, ok := m.mapNode(m.mp.selected); ok && node.Ref != nil && node.Ref.Kind == "repo" {
 			hs = append(hs, bindingHint(contextCard, "lead"))
@@ -62,10 +62,6 @@ func (m Model) hints() []hint {
 		return append(hs, bindingHint(contextCard, "back"), bindingPairHint(contextCard, actPageUp, actPageDown), bindingHint(contextCard, "new session"), bindingHint(contextCard, "help"), bindingHint(contextCard, actQuit))
 	case m.open != nil:
 		return []hint{bindingPairHint(contextBody, actUp, actDown), bindingHint(contextBody, actClose), bindingHint(contextBody, actQuit)}
-	case m.focus == focusCTO:
-		open := bindingHint(contextCTO, "open CTO")
-		open.label = "open " + m.ctoTitle()
-		return []hint{open, bindingHint(contextCTO, "back"), bindingHint(contextCTO, "model"), bindingHint(contextCTO, "new conversation"), bindingHint(contextCTO, "undo")}
 	case m.tab == messagesTab:
 		move := bindingPairHint(contextMessages, actUp, actDown)
 		msg := bindingPairHint(contextMessages, "previous message", "next message")
@@ -163,12 +159,6 @@ func (m Model) helpLine(w int) string {
 	}
 	if m.filtering {
 		return clip(m.input.View()+sDim.Render("   enter keeps the filter, esc clears and leaves"), w)
-	}
-	if m.focus == focusCTO && m.cto != nil && m.cto.settingsForm != nil {
-		if m.cto.settingsForm.err != "" {
-			return clip(sBad.Render(m.cto.settingsForm.err)+sDim.Render("  up/down field  enter save  esc cancel"), w)
-		}
-		return sDim.Render(clip("up/down field  left/right harness  tab field  enter save  esc cancel", w))
 	}
 	switch m.mode {
 	case modeCompose:
@@ -354,8 +344,6 @@ func (m Model) currentHelpSection() helpSection {
 		return m.helpContextSection(contextFinder)
 	case m.qualityDetail && m.tab == quotasTab:
 		return m.helpContextSection(contextQualityDetails)
-	case m.focus == focusCTO && m.cto != nil:
-		return m.helpContextSection(contextCTO)
 	case m.open != nil:
 		return m.helpContextSection(contextBody)
 	case m.tab == quotasTab && m.workersLog:
@@ -400,7 +388,7 @@ func (m Model) helpTabSections() []helpSection {
 func (m Model) overlayContexts() []keyContext {
 	return []keyContext{
 		contextBody, contextApps, contextQualityDetails,
-		contextCTO, contextHelp, contextConfirm, contextForm, contextFinder,
+		contextHelp, contextConfirm, contextForm, contextFinder,
 	}
 }
 
@@ -429,8 +417,6 @@ func (m Model) helpSubsectionTitle(context keyContext) string {
 		return "Message body"
 	case contextApps:
 		return "Connected apps"
-	case contextCTO:
-		return m.ctoTitle() + " box"
 	case contextHelp:
 		return "Help"
 	case contextConfirm:
