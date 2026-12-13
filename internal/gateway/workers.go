@@ -2139,7 +2139,7 @@ func (g *Gateway) callWorkerResume(ctx context.Context, nc, target *nodeConn, a 
 		return protocol.WorkerStartAnswer{Queued: true, Reason: res.Reason}, nil
 	}
 	g.logLine("worker.resumed", "node", a.NodeID, "host", a.Hostname, "session", p.Continue, "owner", p.Owner)
-	return protocol.WorkerStartAnswer{SessionID: p.Continue, NodeID: a.NodeID, Hostname: a.Hostname, Project: a.Worker.Project, Harness: a.Harness, Model: a.Model}, nil
+	return protocol.WorkerStartAnswer{SessionID: p.Continue, NodeID: a.NodeID, Hostname: a.Hostname, Project: a.Worker.Project, Harness: a.Harness, Model: a.Model, OSSandbox: res.OSSandbox}, nil
 }
 
 // withHarnessInstalled marks the harness a continued or resumed worker already
