@@ -115,6 +115,15 @@ func (d *Daemon) stopLocalHarness(ctx context.Context, id string) (protocol.Sess
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	switch info.Harness {
+	case "codex":
+		if info.Status == "busy" {
+			return terminalStop()
+		}
+		if d.releaseOwnerCodex(info.NativeID) {
+			d.markOwnerStop(ls, true)
+			return result, nil
+		}
+		return terminalStop()
 	case "claude":
 		// Serialize an explicit stop with automatic wake validation and launch.
 		d.claudeStartMu.Lock()

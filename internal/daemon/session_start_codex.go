@@ -19,8 +19,8 @@ import (
 	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
-// Create the thread, then relinquish the temporary subscription. The
-// long-lived discovery client remains read-only, and no turn starts here.
+// Keep the background thread subscribed. The discovery client remains
+// read-only, and no turn starts here.
 // Ordinary sessions keep the owner's policy; unattended roles use theirs.
 func (d *Daemon) prepareOwnerCodex(ctx context.Context, r protocol.StartedSession) (protocol.StartedSession, error) {
 	return d.prepareOwnerCodexThread(ctx, r, false)
@@ -48,7 +48,12 @@ func (d *Daemon) prepareOwnerCodexThread(ctx context.Context, r protocol.Started
 	if err != nil {
 		return r, err
 	}
-	defer rpc.close()
+	retained := false
+	defer func() {
+		if !retained {
+			rpc.close()
+		}
+	}()
 	if r.AgentID != "" {
 		if err = d.reserveStartAgent(ctx, "codex", "", r.AgentID, r.ID, r.Path, r.Project); err != nil {
 			return r, err
@@ -111,6 +116,8 @@ func (d *Daemon) prepareOwnerCodexThread(ctx context.Context, r protocol.Started
 	for {
 		r.SessionID = d.SessionID("codex", r.NativeID)
 		if r.SessionID != "" {
+			d.retainOwnerCodex(r.NativeID, rpc)
+			retained = true
 			d.noteRequestedModel("codex", r.NativeID, r.Model)
 			return r, nil
 		}

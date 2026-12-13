@@ -482,6 +482,9 @@ type Daemon struct {
 	herdrOwnNotePID  int    // the server process the owner was told about
 	cto              ctoRuntime
 	claudeCTO        claudeRoleRuntime
+	ownerCodexMu     sync.Mutex
+	ownerCodex       map[string]ownerCodexSubscription
+	ownerCodexClosed bool
 	codexCTO         codexRoleRuntime
 	ctoTranscript    ctoTranscriptCache // the parsed CTO transcript, for the owner timeline
 	layoutMu         sync.Mutex
@@ -922,6 +925,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 
 // Stop shuts everything down and waits.
 func (d *Daemon) Stop() {
+	d.closeOwnerCodex()
 	d.bgMu.Lock()
 	d.bgClosed = true
 	d.bgMu.Unlock()
