@@ -106,3 +106,23 @@ func TestStepReportOwnerWordsApproveADelegatedStep(t *testing.T) {
 		t.Fatalf("approval step: %+v", st)
 	}
 }
+
+func TestStepReportShortOwnerApproval(t *testing.T) {
+	t.Parallel()
+	r, q := ownerApprovalRig(t, "ask")
+	q.OwnerWords = "yes"
+	t.Log("open: change waits for owner approval to merge")
+	r.ownerTypes(r.caller, "yes")
+	t.Log("type: owner typed yes in the session")
+	got, err := r.report(r.a, q)
+	if err != nil {
+		t.Fatalf("record yes approval: %v", err)
+	}
+	if got.Evidence.By != protocol.EvidenceByOwner {
+		t.Fatalf("evidence: %+v", got.Evidence)
+	}
+	if st := stepStatus(t, r.get(q.ChangeID), q.StepRef); st.State != protocol.StepStatePassed {
+		t.Fatalf("approval: %+v", st)
+	}
+	t.Log("report: approve with owner_words=yes passed; evidence by owner; errors: none")
+}

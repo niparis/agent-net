@@ -58,3 +58,23 @@ func TestOwnerWordsMatch(t *testing.T) {
 		t.Error("a quote over the limit matched")
 	}
 }
+
+func TestOwnerWordsShortAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		quote, prompt string
+		want          bool
+	}{
+		{"yes", "Yes", true}, {"yes", "yes!", true}, {"yes!", " YES? ", true},
+		{"yes", "yesterday", false}, {"yes", "yes but wait", false}, {"yes", "no, not yes", false},
+		{"y", "y", true}, {"y", "yesterday", false}, {"y", "no y", false},
+		{"ok", "OK.", true}, {"go", "go?", true}, {"do it", "Do   it!", true},
+		{"!", "!", false}, {"", "", false},
+		{"abcdefgh", "before ABCDEFGH after", true},
+	} {
+		t.Run(tc.quote+"/"+tc.prompt, func(t *testing.T) {
+			if got := OwnerWordsMatch(tc.quote, []string{tc.prompt}); got != tc.want {
+				t.Fatalf("match = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
