@@ -73,7 +73,7 @@ func TestIdleCompact(t *testing.T) {
 		{name: "CTO stored threshold wins over the code default", status: "idle", kind: "bg", tokens: 500000, model: "claude-sonnet-5", age: 4 * time.Minute, cto: true, agentThreshold: 90},
 		{name: "small", status: "idle", kind: "bg", tokens: 199999, age: time.Hour},
 		{name: "recent", status: "idle", kind: "bg", tokens: 300000, age: 4 * time.Minute},
-		{name: "disabled", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, disabled: true},
+		{name: "idle trigger is fixed on", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, want: 1, wantLog: "event=idle_compact session=test result=ok"},
 		{name: "process scan failure", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, scanError: true},
 		{name: "missing job ID", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, noJob: true},
 		{name: "attach client in an unfocused herdr pane", status: "idle", kind: "bg", tokens: 300000, age: time.Hour, clients: "77 claude attach job-test", want: 1, wantLog: "event=idle_compact session=test result=ok", wantScans: 2},

@@ -19,7 +19,7 @@ func TestWorkerMachineSettingsPrecedence(t *testing.T) {
 		{Key: "workers.start_gap", Level: "network", Scope: "network", Value: json.RawMessage(`"9s"`)},
 	}}
 	got := d.workerSettingsWith(snap, "project")
-	if got.Max != 8 || got.Idle != 12*time.Minute || got.MaxAge != 3*time.Hour || got.StartGap >= 0 {
+	if got.Max != 8 || got.Idle != 12*time.Minute || got.MaxAge != 4*time.Hour || got.StartGap >= 0 {
 		t.Fatalf("effective: %+v", got)
 	}
 	rows, err := d.workerSettingsViews(snap, nil, protocol.SettingsReadRequest{Key: "workers.max_per_machine"}, false)

@@ -124,23 +124,26 @@ undo by the CTO apply immediately, and so do its rule changes. The owner uses th
 each machine.
 
 Delivery values live in the embedded recipe and gateway settings tables. The
-moved node settings are `delivery.tests_before_merge`,
-`delivery.merge_authority`, `delivery.deploy_rule`, `charter.judge_consumers`
-and `charter.autonomy_mode`. The older node settings methods are adapters to
-the same values. The owner can change them in Settings or with `settings_write`;
-the CTO can change these rules through its audited settings tools. A repo with no graph node uses the
-network merge authority. Text and worker delivery settings appear under
-`delivery.*` in Settings. The delegated merge text says that anyone above you
-in the tree who holds merge may approve (decision 0089). Task reminders and alerts use
-`delivery.step_reminder` (default 2h) and `delivery.step_stuck` (default 12h),
-with 0 turning them off. The hand-back check settings
-`delivery.handback_check` and `delivery.handback_check_timeout` are retired:
-the daemon no longer runs them (decision 0164). They stay readable so an old
-project value does not break, and old change records keep their results; see
-[Hand-back and the test gate](#workers). Branch prefix changes apply to new workers;
-a resumed worker keeps its recorded branch. Cleanup recognizes recorded branches
-with a valid older prefix. The worker sandbox is also a repo setting, with the
-older project policy and node-setting methods as adapters.
+kept pipeline rules are `delivery.pipeline.review.independent`,
+`delivery.pipeline.merge.requires`, `delivery.pipeline.merge.approver` and
+`delivery.pipeline.deploy.approver`, beside the review thresholds; the kept
+node rules are `charter.judge_consumers` and `charter.autonomy_mode`. The older
+node settings methods are adapters to the same values. The owner can change
+them in Settings or with `settings_write`; the CTO can change these rules
+through its audited settings tools. A repo with no graph node uses the network
+merge authority. The delegated merge text says that anyone above you in the
+tree who holds merge may approve (decision 0089). On 2026-12-12 the owner
+approved a cut that made most settings fixed code values with the values they
+had: reminder intervals (2h and 12h), the step contracts, the worker brief and
+continuation texts, the guidance texts and the branch prefix `agent-net/` are
+code now and a write of one is refused as an unknown key. A resumed worker
+keeps its recorded branch. The hand-back check setting is
+`delivery.handback_check`; it is retired and the daemon no longer runs it
+(decision 0164), and the timeout is code. It stays readable so an old project
+value does not break, and old change records keep their results; see
+[Hand-back and the test gate](#workers). Rows for a cut key may stay in
+`setting_values` and are never read. The worker sandbox is also a repo setting,
+with the older project policy and node-setting methods as adapters.
 
 On first upgrade, the gateway copies old node setting rows into settings in one
 transaction and records their cutover. Existing settings values take precedence,
@@ -817,7 +820,7 @@ The TUI, Settings, section "Notes" lists the gateway notes. The operator method 
 | `agent-net stop SESSION` | Stop a worker. The process group is killed, and the stop is final. See [workers](#workers) (Stopping). |
 | `agent-net cto [harness opencode\|claude\|model MODEL]` | Show the active CTO harness, model and compaction, or change the harness or model. An empty model selects the default. Owner only. The title is changed in the TUI or by the CTO, not on this command. |
 | `agent-net workers` | The workers on the network, with machine, project, harness, model, owner, state and start time. `--json` also has the task's first line, the worker's `title` (always filled: the title the caller gave, else the first sentence of the task that is not setup, cut to 60 characters, else the worker name), and the usage figures (`context_tokens`, `context_limit`, `tokens`). `--owner-claude UUID` keeps only the workers owned by this machine's Claude Code session with that native id (the transcript file's name). It leaves out the machines' room and queued starts, which belong to the machine and not to the session: the Claude Code panel runs this call for every session every three seconds, and the queue costs a usage call to the gateway for the whole network. `--recent` also lists workers that ended in the last two minutes, with `ended_at`, `end_status` and `end_note`; without it the list and the table are unchanged. When the machines' room and queued starts cannot be read, the table says so in one line, and `--json` has `usage_error` with the reason. |
-| `agent-net test-run [--timeout D] -- COMMAND...` | Run one local test suite through this machine's admission. The daemon grants one suite at a time per machine; a second waits in line and the command prints its position. The daemon tells the suite how many free cores under `workers.cpu_target` it may use; the command prints that number as a fact and adds no environment variable. The suite runs at the same priority as `test-run`, and its whole process group is killed at the wall-clock timeout. The timeout is `merger.test_timeout` (default 90m); `--timeout` overrides it. The exit code is the command's own, or 124 when the timeout killed it. Each finished run is recorded with its command line, cwd, HEAD commit, exit code, duration, start time and session; the daemon sends the record to the gateway and the gateway stores it with the change whose test step that session claims. See [test suites on one machine](#test-suites-on-one-machine). |
+| `agent-net test-run [--timeout D] -- COMMAND...` | Run one local test suite through this machine's admission. The daemon grants one suite at a time per machine; a second waits in line and the command prints its position. The daemon tells the suite how many free cores under `workers.cpu_target` it may use; the command prints that number as a fact and adds no environment variable. The suite runs at the same priority as `test-run`, and its whole process group is killed at the wall-clock timeout. The timeout is the fixed 90 minute test timeout; `--timeout` overrides it. The exit code is the command's own, or 124 when the timeout killed it. Each finished run is recorded with its command line, cwd, HEAD commit, exit code, duration, start time and session; the daemon sends the record to the gateway and the gateway stores it with the change whose test step that session claims. See [test suites on one machine](#test-suites-on-one-machine). |
 | `agent-net send SESSION TEXT...` | Send a message as yourself (the owner of this machine). `SESSION` is a session ID or a unique session name. |
 | `agent-net messages` | Recent messages and their states. `--session ID`, `--limit N` (default 20), `--json`. |
 | `agent-net policy-hook` | Not for you to run: the Claude Code `UserPromptSubmit`, `PostCompact`, `SessionStart` (matcher `compact`) and `Stop` hooks that [setup can add](#what-setup-changes-on-your-machine). It reads the hook input on stdin. On a prompt it prints hook JSON when the session's node has a charter or a notice is due. On `Stop` it prints `{"decision":"block","reason":...}` once when the turn ended on a question to the owner that went to the chief (see [owner questions go to the chief](#owner-questions-in-the-chat-and-on-the-route)). The full charter block is sent once per session, again when the charter changes, and again after a compaction. See [session context every turn](#session-context-every-turn) and [charters](#charters-and-component-relationships). |
@@ -1067,8 +1070,7 @@ the sender instead of showing a raw session ID with an unknown harness.
 A message that has waited `BusyHoldLimit` (30 minutes) while the session still
 reports busy is sent anyway, and the gateway logs `msg.released_stuck`.
 
-`messages.inbox_limit` (default 5, levels network, repo and agent, resolved per
-recipient) caps how many undelivered peer messages may wait for one session. A
+The inbox holds at most 5 undelivered peer messages for one session. A
 message already in a batch counts once, as the batch. At the limit a send is
 refused with `recipient has N waiting, oldest from you at <time>; withdraw one
 or wait`. When the recipient is busy, the refusal also says how long its turn has run: `recipient has 5 waiting, oldest from you at <time>; recipient busy 23m; withdraw one or wait`. The text says `from anyone` when the oldest waiting message came from another sender. The owner's messages and the CTO's messages with `as_owner: true` are
@@ -1731,7 +1733,7 @@ A worker is an agent session that agent-net starts for you, with nobody watching
   - **Prices and cost.** The gateway fetches `https://openrouter.ai/api/v1/models` once a day (the request has no key, cookie or owner detail) and keeps the last good copy in `model_prices` (id and per-token prices for prompt, completion, cache read and cache write). A failed fetch keeps the old copy and logs `prices.refresh_failed`. Each worker run keeps its tokens by kind on its `worker_runs` row when the run ends (the daemon reports them in the worker's session record as `usage`; when it reports none, the `tokens:` line of the run's stored notice stands in). A run's cost is input x prompt price + (output + reasoning) x completion price + cache read x cache read price + cache write x cache write price; a missing cache price uses the prompt price. The name lookup drops a provider prefix, a date and a known effort suffix (`gemini-4-argon-high` finds `google/gemini-4-argon`); the full name is tried first, so a model whose real name ends in an effort word keeps its own price. The worker log shows `Tokens` and `Cost  $X.XX at API prices` for each run, and the worker notice has a `cost: $X.XX at API prices` line next to `tokens:`; both say `(price unknown, middle price used)` for a model with no listed price. The notice puts the harness-reported cost and the cost at API prices on one `cost:` line.
   - **Ceiling rule.** `picker.ceiling_rule` is a network setting and defaults to false. When enabled, a candidate whose benchmark ceiling is below the bucket is allowed only if the low end of its cell is at least the low end of the best proven model's cell in that bucket (3 tasks or more, highest score); otherwise it is left out with `above its benchmark, record not as good as best`, whether it has a record or not. With the setting off, nothing changes (decision [0173](decisions/0173-picker-quality.md)).
   - **Exhausted providers in the pick.** A candidate whose provider has a window that is used up, or over 90 percent used, does not compete: it has no quota pace, it is not the best model that the others are measured against, and it comes last in the order, where the gate refuses it with its own reason. The pace of the others is the tightest window.
-  - **Settings.** `picker.bucket_width`, `picker.k`, `picker.allowed_fraction`, `picker.uncertain_boost`, `picker.uncertain_n` (fallback rotation only), `picker.weaker_bias` and `picker.explore_share` are network rules the owner and the CTO can change; a change rebuilds the table.
+  - **Settings.** `picker.ceiling_rule` is the one picker setting: a network rule the owner and the CTO can change, and a change rebuilds the table. On 2026-12-12 the other picker weights became fixed code values with the values they had: bucket width one third, `k` 5, allowed fraction 0.9, uncertain boost 1.5, uncertain n 5, weaker bias 1 and explore share 0.10.
   - **Note.** The result's `model_note` follows the judge line with the bucket, the chosen cell, the qualifying set with each candidate's expected cost, the thin cells open to the explore share and what was left out with its reason, for example `difficulty R3 S2 C2 U2 V2 K2 · D 2.65 · normal -> opencode opencode-go/deepseek-v4.1-flash (bucket 2.33-2.67: deepseek 0.76 [0.67-0.84] n42, lowest expected cost; qualifying: deepseek 0.76 [0.67-0.84] n42 $0.06/run, p 0.81, $0.18 expected, sonnet 0.71 [0.60-0.80] n25 $0.61/run, p 0.90, $0.72 expected; thin cells (explore share 0.1): flash n1 (benchmark) est $0.05/run, p 0.60, $0.29 expected; terra:medium 0.27 [0.12-0.41] n6 left out (below 0.9×best); codex on pace (...); deepseek: 4 of the last 10 normal starts)`. `est` marks a cost that is a price times an average run, and `(price unknown)` marks a model that took the middle price. The `rotation weight` shows only for an exploration or fallback pick. A model with no record shows `n0` and `(benchmark)`; one with neither a record nor a benchmark is left out as `no record, no benchmark`. The gateway stores the note with the start, and the worker log shows it. The rotation state is kept per difficulty label in the gateway's `gateway_state` (`worker_rotation`) and survives a restart. An empty roster also fails with registration guidance.
   - **Read API.** The owner-only method `picker_get` (gateway `GET /v1/picker`) returns the settings in use, the task count, the mean and variance of all tasks, the buckets (`index`, `lo`, `hi`, `mean`, `n`), every model key with one cell (`score`, `lo`, `hi`, `n`) per bucket, and each registered profile with its benchmark score, level and ceiling. The TUI's regular refresh does not call it.
   - **Weekly scores.** The owner-only method `scores_weekly` (gateway `GET /v1/scores-weekly`) returns one row per ISO week for the last 8 weeks with `runs`, `mean_score` (the task score rule), `early_quit_rate`, `mean_fix_rounds`, `brief_defects`, `defects` (defects found later), `mean_tokens` per run, `causes` (the recorded causes of rework: `machine` for quota/auth, sandbox and harness failures, `work` for a failed test or accept step, `brief` for the caller's own brief defect, and `caught` and `escaped` for the defects found later by phase), and `releases` (agent-net release tags recorded in delivery evidence during that week). The TUI Quality subtab toggles the weekly scores table with `w`; its CAUSE column shows `m` machine, `w` work and `b` brief causes and `c`/`e` for caught and escaped defects, and it is left out on a narrow screen.
@@ -1838,7 +1840,7 @@ A merger runs every local test suite through `agent-net test-run [--timeout D] -
 - **Admission.** A suite takes the same machine admission as a worker start. The daemon checks the CPU in use (the one-minute average) against `workers.cpu_target`, the memory available with `workers.memory_reserve` kept free, and the one-minute CPU limit `workers.cpu_hot`. A running suite is load for workers too: worker admission counts it as one running worker and adds its granted cores to the pending load, so a worker waits while a suite fills the machine. A second suite waits in a queue, first come first served. `test-run` prints its position and asks again every two seconds. The slot frees when the command exits, when its process is killed, or when its connection to the daemon ends; the daemon also frees a slot whose client connection dies.
 - **Parallelism.** The daemon returns the free cores under `workers.cpu_target`, after the workers that started in the last five minutes, at least 1 and with no fixed cap. `test-run` prints that number as the suite's core budget and sets no environment variable for it. It runs the command at normal priority, streams its output, and kills the whole process group at the wall-clock timeout.
 - **Recorded runs.** When a suite ends, `test-run` sends its record to the daemon over the local socket: the command line, cwd, exit code, duration and start time. The daemon adds the calling session and the HEAD commit of the cwd, masks common secrets in the command line, and sends the record to the gateway (`node.test_run`). The gateway keeps it in `delivery_test_runs` with the change whose test step that session has claimed. When the session holds no such claim it keeps nothing and answers `not recorded: no claimed test step`; `test-run` prints that line to stderr. It stores no suite output. The next test task for that change shows the last passing revision's tested commit and the runs recorded on that revision, and the runs that ended non-zero on the previous revision. The task shows the command, HEAD, exit code and duration; the stored command line can be longer than the part the task shows.
-- **Timeout and exit code.** The timeout is `merger.test_timeout` (levels network and repo, default 90m); `--timeout` overrides it. The command exits with the suite's own exit code, or 124 when the timeout killed it.
+- **Timeout and exit code.** The timeout is the fixed 90 minute test timeout; `--timeout` overrides it. The command exits with the suite's own exit code, or 124 when the timeout killed it.
 
 ### Priority
 
@@ -2590,7 +2592,7 @@ The [guidance block](#what-setup-changes-on-your-machine) says to judge a peer's
 
 **Worker briefs.** A worker's task body carries the whole charter of its project's node after the project rules for workers and before the task: `purpose`, `maturity`, `maturity_note`, `accepts`, `refuses`, `feature_requests`, `escalate` and `rules` (only the attributes that are set), then the maturity rules and consumer rule, and the `permissions:` line of the level in force. A node with no charter can still get connected-charter lines or deploy approval rules. The owner's machine reads the graph when it sends the task, so a queued start and a continued worker get the same section.
 
-**Test scope in briefs.** When someone other than the caller owns the project's test step (the merger, a node or GitHub), every harness brief adds one line after the "do not gold-plate" and "do it yourself" lines. It tells the worker to run only the tests that cover its change, by name, and not whole packages, race runs, repeat or load runs, or full suites. The text is the rule `workers.brief_tests`, owner-scoped, and a repo can change it. The owner comes from the `tests` edge of the project, with the same pipeline the step tasks use. A caller-owned test step, or no assignment, adds no line. `delivery.tests_before_merge` does not change the line: the test step is in the pipeline either way, and that setting only decides whether merge waits for it.
+**Test scope in briefs.** When someone other than the caller owns the project's test step (the merger, a node or GitHub), every harness brief adds one line after the "do not gold-plate" and "do it yourself" lines. It tells the worker to run only the tests that cover its change, by name, and not whole packages, race runs, repeat or load runs, or full suites. The text is fixed in the code (it was the rule `workers.brief_tests` before the 2026-12-12 cut). The owner comes from the `tests` edge of the project, with the same pipeline the step tasks use. A caller-owned test step, or no assignment, adds no line. The test step is in the pipeline either way.
 
 ### Owner rules reach every session
 
@@ -3514,10 +3516,8 @@ that applies to its repo and its repo's agent. Workers are
 never compacted. The CTO reads the same key at its agent level, where the
 migration sets `50` so its old behaviour stays.
 
-Two settings are secondary controls for the idle trigger only.
-`sessions.idle_compaction` (default `true`) turns the idle trigger on or off.
-`sessions.idle_compaction_min_tokens` (default `200000`) skips the idle trigger
-for a session below that size. Neither affects the fill trigger. The CTO ignores
+Two idle-trigger controls are fixed code values. The idle trigger is on, its
+token floor is `200000`, and neither affects the fill trigger. The CTO ignores
 the minimum to keep its old behaviour.
 
 The fill trigger fires when context tokens reach the threshold percentage of
@@ -3620,18 +3620,17 @@ Each ended tree writes one line to the daemon log:
 
 ### Delivery step contracts
 
-`delivery.contract.accept`, `.review`, `.test`, `.approve`, `.merge`, `.release`,
-`.deploy` and `.verify` are live advice text settings. Each has a network default
-and an optional project override. The owner can edit them in the TUI Settings tab;
-the CTO can read and set them through the settings tools. Changes apply to the
-next task without restarting sessions.
+The eight step contracts are fixed text values in the code now: `accept`,
+`review`, `test`, `approve`, `merge`, `release`, `deploy` and `verify`. They
+apply to every project and a write under `delivery.contract.*` is refused as an
+unknown key. A change to one is a code change.
 
-`delivery.contract.test` is the test contract for every project. A merger may
+`delivery.contract.test` names the test contract for every project. A merger may
 batch changes: run CI once on the batch tip and cite that run for every change.
 
 Step task messages and reminders include a `contract:` block directly after the
 step line. Batched tasks include each step's contract. Worker hand-back notices
-name `delivery.contract.test` as the test scope for worker briefs.
+name the fixed test contract as the test scope for worker briefs.
 
 ### Opt-in Go profiling
 

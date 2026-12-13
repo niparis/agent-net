@@ -325,25 +325,14 @@ func TestCTOCompactionIdleAfterGrowth(t *testing.T) {
 	}
 }
 
-func TestCTOCompactionCacheExpiryDisabled(t *testing.T) {
+func TestCTOCompactionCacheExpiryIsFixed(t *testing.T) {
 	f := startCTOCompactionFixture(t)
 	raw := json.RawMessage(`{"area":"values_write","changes":[{"key":"sessions.idle_compaction","level":"network","scope":"network","value":false}],"reason":"idle trigger off"}`)
-	if _, err := f.n.d.runCTOToolRaw(context.Background(), "settings_change", raw); err != nil {
-		t.Fatal(err)
+	if _, err := f.n.d.runCTOToolRaw(context.Background(), "settings_change", raw); err == nil {
+		t.Fatal("a cut idle compaction setting accepted a CTO write")
 	}
-	eventually(t, "the idle trigger is off", func() bool {
-		return !f.n.d.SettingsSnapshot().Bool("sessions.idle_compaction", settings.Where{Agent: "cto"})
-	})
-	f.writeMessages(t, []map[string]any{ctoAssistant("msg", 45_000), ctoUser("work")})
-	if err := f.n.d.ctoCompactOnce(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	f.clock.Advance(time.Hour)
-	if err := f.n.d.ctoCompactOnce(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.compactCount(t); got != 0 {
-		t.Fatalf("disabled idle compactions = %d", got)
+	if !f.n.d.SettingsSnapshot().Bool("sessions.idle_compaction", settings.Where{Agent: "cto"}) {
+		t.Fatal("idle compaction is not on")
 	}
 }
 
@@ -491,14 +480,14 @@ func TestCTOCompactionChatLineWaitsForTokens(t *testing.T) {
 func TestCTOCompactionSettings(t *testing.T) {
 	f := startCTOCompactionFixture(t)
 	ctx := context.Background()
-	raw := json.RawMessage(`{"area":"values_write","changes":[{"key":"sessions.compaction_threshold_percent","level":"agent","scope":"cto","value":90},{"key":"sessions.cache_window_seconds","level":"network","scope":"network","value":{"default":300,"fake":60}}],"reason":"cto window"}`)
+	raw := json.RawMessage(`{"area":"values_write","changes":[{"key":"sessions.compaction_threshold_percent","level":"agent","scope":"cto","value":90}],"reason":"cto threshold"}`)
 	if _, err := f.n.d.runCTOToolRaw(ctx, "settings_change", raw); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the CTO threshold and window apply", func() bool {
+	eventually(t, "the CTO threshold applies", func() bool {
 		snap := f.n.d.SettingsSnapshot()
 		return snap.Int("sessions.compaction_threshold_percent", settings.Where{Agent: "cto"}) == 90 &&
-			snap.Map("sessions.cache_window_seconds", settings.Where{Agent: "cto"})["fake"] == 60
+			snap.Map("sessions.cache_window_seconds", settings.Where{Agent: "cto"})["default"] == 300
 	})
 	f.writeMessages(t, []map[string]any{ctoAssistant("msg_old", 1000), ctoUser("start")})
 	f.send(t, "work")
@@ -512,8 +501,8 @@ func TestCTOCompactionSettings(t *testing.T) {
 	if err := f.n.d.ctoCompactOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// A 60-second window keeps a 6-second margin, so the trigger is at 54s.
-	f.clock.Advance(53 * time.Second)
+	// A 300-second window keeps a 30-second margin, so the trigger is at 270s.
+	f.clock.Advance(269 * time.Second)
 	if err := f.n.d.ctoCompactOnce(ctx); err != nil {
 		t.Fatal(err)
 	}

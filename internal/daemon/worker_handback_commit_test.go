@@ -197,30 +197,25 @@ func TestCompleteHandbackInAMergeIsLeftAsIs(t *testing.T) {
 	}
 }
 
-// continue keeps the leftover work of a partial hand-back on the new branch,
-// even with delivery.save_unfinished off.
-func TestContinueKeepsWorkWithSaveUnfinishedOff(t *testing.T) {
+// continue keeps the leftover work of a partial hand-back on the new branch.
+// The save-unfinished rule is a fixed true value now.
+func TestContinueKeepsWork(t *testing.T) {
 	// The end of a worker that ignores SIGTERM waits for the kill grace, so
 	// the continue below reaches the daemon while that end is still running.
 	t.Setenv(envFakeIgnoreTerm, "1")
 	c, repo, g := handbackCommitNodeGateway(t)
-	// Written at the gateway, as the owner would: a snapshot stored in the
-	// daemon directly is replaced by the next push from the gateway.
-	if _, err := g.gw.Store().WriteSettings([]gateway.SettingsChange{{Key: "delivery.save_unfinished", Level: "network", Scope: "network", Value: json.RawMessage(`false`)}}, "owner", "test"); err != nil {
-		t.Fatal(err)
+	if _, err := g.gw.Store().WriteSettings([]gateway.SettingsChange{{Key: "delivery.save_unfinished", Level: "network", Scope: "network", Value: json.RawMessage(`false`)}}, "owner", "test"); err == nil {
+		t.Fatal("a cut save-unfinished setting accepted a write")
 	}
-	eventually(t, "the daemon has save_unfinished off", func() bool {
-		return !c.d.SettingsSnapshot().Bool("delivery.save_unfinished", settings.Where{})
-	})
+	if !c.d.SettingsSnapshot().Bool("delivery.save_unfinished", settings.Where{}) {
+		t.Fatal("save_unfinished is off")
+	}
 	old := c.mustStart(t, protocol.WorkerStartRequest{Model: "sonnet", Project: "shop", Harness: "claude", Title: "Half done",
 		Task: "FAKE:dirty FAKE:partial FAKE:handback", Isolation: protocol.IsolationWorktree, AutoContinue: autoContinueOff()})
 	c.waitNotice(t, 1)
 	// Continue straight from the notice, as its text says: a message from the
 	// owner starts the worker again. The daemon may still be ending the worker
 	// here, and that must not turn the continue into "still running".
-	if c.d.SettingsSnapshot().Bool("delivery.save_unfinished", settings.Where{}) {
-		t.Fatal("save_unfinished is on")
-	}
 	res, err := c.startDefault(protocol.WorkerStartRequest{Continue: old.SessionID, Task: "FAKE:ignore"})
 	if err != nil {
 		t.Fatal(err)

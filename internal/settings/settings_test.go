@@ -37,30 +37,30 @@ func TestStandardAndParity(t *testing.T) {
 
 func TestResolveSourceIdentity(t *testing.T) {
 	s := Snapshot{Revision: 4, Values: []Value{
-		{Key: "workers.auto_continue", Level: "network", Scope: "network", Value: raw("true")},
-		{Key: "workers.auto_continue", Level: "repo", Scope: "shop", Value: raw("false")},
+		{Key: "delivery.pipeline.review.independent", Level: "network", Scope: "network", Value: raw(`"none"`)},
+		{Key: "delivery.pipeline.review.independent", Level: "repo", Scope: "shop", Value: raw(`"family"`)},
 	}}
-	e, err := s.Resolve("workers.auto_continue", Where{Repo: "shop"})
+	e, err := s.Resolve("delivery.pipeline.review.independent", Where{Repo: "shop"})
 	if err != nil || e.SourceLevel != "repo" || e.SourceID != "shop" || e.Raised {
 		t.Fatalf("repo source: %+v %v", e, err)
 	}
-	s.Values[0].Value = raw("false")
-	s.Values[1].Value = raw("true")
-	e, err = s.Resolve("workers.auto_continue", Where{Repo: "shop"})
-	if err != nil || e.Source != "network" || e.SourceLevel != "network" || e.SourceID != "network" || !e.Raised || string(e.Bound) != "false" {
+	s.Values[0].Value = raw(`"family"`)
+	s.Values[1].Value = raw(`"session"`)
+	e, err = s.Resolve("delivery.pipeline.review.independent", Where{Repo: "shop"})
+	if err != nil || e.Source != "network" || e.SourceLevel != "network" || e.SourceID != "network" || !e.Raised || string(e.Bound) != `"family"` {
 		t.Fatalf("raised source: %+v %v", e, err)
 	}
 	s.Values = []Value{
-		{Key: "workers.auto_continue", Level: "network", Scope: "network", Value: raw("true")},
-		{Key: "workers.auto_continue", Level: "agent", Scope: "reviewer", Value: raw("false")},
+		{Key: "loop.mode", Level: "repo", Scope: "shop", Value: raw(`"always"`)},
+		{Key: "loop.mode", Level: "agent", Scope: "reviewer", Value: raw(`"on_change"`)},
 	}
-	e, err = s.Resolve("workers.auto_continue", Where{Agent: "reviewer"})
+	e, err = s.Resolve("loop.mode", Where{Agent: "reviewer"})
 	if err != nil || e.SourceLevel != "agent" || e.SourceID != "reviewer" {
 		t.Fatalf("agent source: %+v %v", e, err)
 	}
 	e, err = (Snapshot{}).Resolve("workers.auto_continue", Where{})
 	if err != nil || e.SourceLevel != "recipe" || e.SourceID != "" || e.Source != "network default" {
-		t.Fatalf("recipe source: %+v %v", e, err)
+		t.Fatalf("code source: %+v %v", e, err)
 	}
 }
 
@@ -70,12 +70,10 @@ func TestLoaderStrict(t *testing.T) {
 		"unknown":              strings.Replace(base, "format: 1", "format: 1\nunknown: true", 1),
 		"bad level type":       strings.Replace(base, "levels: [network, repo]", "levels: [true, repo]", 1),
 		"bad description type": strings.Replace(base, "description: How far a worker's permissions are limited.", "description: true", 1),
-		"duplicate definition": strings.Replace(base, "key: delivery.merge_authority", "key: workers.sandbox_level", 1),
-		"bad maturity":         strings.Replace(base, "critical: ask", "critical: 12", 1),
+		"duplicate definition": strings.Replace(base, "key: loop.mode", "key: workers.sandbox_level", 1),
+		"bad maturity":         strings.Replace(base, "critical: owner", "critical: 12", 1),
 		"duplicate":            strings.Replace(base, "format: 1", "format: 1\nformat: 1", 1),
 		"type":                 strings.Replace(base, "default: sandboxed", "default: true", 1),
-		"stricter":             strings.Replace(base, "stricter: false\n", "", 1),
-		"slot":                 strings.Replace(base, "{{reply}}", "{{oops}}", 1),
 		"missing ledger":       strings.Replace(base, "  - {row: 150,", "  - {row: 151,", 1),
 		"duplicate ledger":     strings.Replace(base, "  - {row: 149,", "  - {row: 148,", 1),
 	} {
@@ -139,87 +137,15 @@ func TestResolveSources(t *testing.T) {
 	if string(e.Value) != `"sandboxed"` || e.Source != "repo r" {
 		t.Fatal(e)
 	}
-	s.Values = []Value{{Key: "workers.auto_continue", Level: "network", Scope: "network", Value: raw("false")}}
-	e, _ = s.Resolve("workers.auto_continue", Where{Run: map[string]json.RawMessage{"workers.auto_continue": raw("true")}})
-	if string(e.Value) != "false" || !e.Raised {
-		t.Fatal(e)
-	}
 	s.Values = []Value{{Key: "workers.sandbox_level", Level: "network", Scope: "network", Value: raw("42")}}
 	e, _ = s.Resolve("workers.sandbox_level", Where{})
 	if string(e.Value) != `"sandboxed"` || e.Source != "network default" {
 		t.Fatal(e)
 	}
-	s.Values = []Value{{Key: "guidance.peer_help_direct", Level: "network", Scope: "network", Value: raw(`"Answer {{reply}}."`)}}
-	e, _ = s.Resolve("guidance.peer_help_direct", Where{})
-	if string(e.Value) != `"Answer {{reply}}."` || e.Source != "network" {
+	s.Values = []Value{{Key: "delivery.handback_check", Level: "network", Scope: "network", Value: raw(`"owner text"`)}}
+	e, _ = s.Resolve("delivery.handback_check", Where{})
+	if string(e.Value) != `"owner text"` || e.Source != "network" {
 		t.Fatal(e)
-	}
-}
-
-func TestGuidanceDefinitions(t *testing.T) {
-	r := Standard()
-	for _, l := range r.Ledger {
-		if l.Row < 2 || l.Row > 20 {
-			continue
-		}
-		for _, key := range l.Keys {
-			d, ok := r.Definition(key)
-			if !ok || !d.Live || d.Kind != "advice" || d.Type != "text" || len(d.Levels) != 1 || d.Levels[0] != "network" {
-				t.Fatalf("row %d: invalid definition %+v", l.Row, d)
-			}
-		}
-	}
-	base := string(StandardYAML())
-	for _, replacement := range []string{"{{unknown}}", "no slot"} {
-		if _, err := Load([]byte(strings.Replace(base, "{{reply}}", replacement, 1))); err == nil {
-			t.Fatalf("accepted %q", replacement)
-		}
-	}
-}
-
-func TestDeliverySafetyValues(t *testing.T) {
-	for key, values := range map[string][]string{
-		"delivery.worker_branch_prefix": {`"../"`, `"bad//"`, `"-bad/"`},
-		"delivery.trailer_worker":       {`"$(command)"`, `"a b"`},
-		"delivery.cleanup_interval":     {`"0s"`, `"-1m"`},
-		"delivery.step_reminder":        {`"-1m"`},
-		"delivery.step_stuck":           {`"-1m"`},
-	} {
-		def, ok := Standard().Definition(key)
-		if !ok {
-			t.Errorf("missing %s", key)
-			continue
-		}
-		for _, value := range values {
-			if _, err := def.Codec(raw(value)); err == nil {
-				t.Errorf("%s accepted %s", key, value)
-			}
-		}
-	}
-}
-
-func TestGuidanceRejectsControlMarkers(t *testing.T) {
-	markers := []string{"<!-- agent-net:begin -->", "<!-- agent-net:end -->", "[agent-net]", "[ AGENT-NET]", "[agent-net worker notice]", "[agent-net checklist]"}
-	for _, marker := range markers {
-		t.Run(marker, func(t *testing.T) {
-			recipe := strings.Replace(string(StandardYAML()), "Other coding agents run on my machines", marker+" Other coding agents run on my machines", 1)
-			if _, err := Load([]byte(recipe)); err == nil {
-				t.Error("loader accepted marker")
-			}
-			for _, d := range Standard().Definitions {
-				if !strings.HasPrefix(d.Key, "guidance.") {
-					continue
-				}
-				text := marker
-				for _, slot := range d.Slots {
-					text += " {{" + slot + "}}"
-				}
-				b, _ := json.Marshal(text)
-				if _, err := d.Codec(b); err == nil {
-					t.Errorf("%s accepted marker", d.Key)
-				}
-			}
-		})
 	}
 }
 
@@ -253,17 +179,11 @@ func TestAllTextSettingsRejectFramingMarkers(t *testing.T) {
 
 func TestAgentScopeResolution(t *testing.T) {
 	s := Snapshot{Values: []Value{
-		{Key: "workers.auto_continue", Level: "repo", Scope: "r", Value: raw("true")},
-		{Key: "workers.auto_continue", Level: "agent", Scope: "a", Value: raw("false")},
-		{Key: "workers.continue_prompt_text", Level: "repo", Scope: "r", Value: raw(`"repo {{complete_yes}}"`)},
-		{Key: "workers.continue_prompt_text", Level: "agent", Scope: "a", Value: raw(`"agent {{complete_yes}}"`)},
+		{Key: "loop.prompt", Level: "repo", Scope: "r", Value: raw(`"repo text"`)},
+		{Key: "loop.prompt", Level: "agent", Scope: "a", Value: raw(`"agent text"`)},
 	}}
-	e, err := s.Resolve("workers.auto_continue", Where{Repo: "r", Agent: "a", Run: map[string]json.RawMessage{"workers.auto_continue": raw("true")}})
-	if err != nil || string(e.Value) != "false" || e.Source != "agent a" || !e.Raised {
-		t.Fatalf("rule: %+v %v", e, err)
-	}
-	e, err = s.Resolve("workers.continue_prompt_text", Where{Repo: "r", Agent: "a"})
-	if err != nil || string(e.Value) != `"agent {{complete_yes}}"` || e.Source != "agent a" {
+	e, err := s.Resolve("loop.prompt", Where{Repo: "r", Agent: "a"})
+	if err != nil || string(e.Value) != `"agent text"` || e.Source != "agent a" {
 		t.Fatalf("advice: %+v %v", e, err)
 	}
 }

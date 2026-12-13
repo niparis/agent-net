@@ -73,7 +73,7 @@ func TestCTOSettingsAtOnceInboxUndo(t *testing.T) {
 	if err := n.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}
-	result, err := n.d.runCTOToolRaw(ctx, "settings_change", json.RawMessage(`{"area":"values_write","changes":[{"key":"workers.auto_continue","level":"network","scope":"network","value":false}],"reason":"test"}`))
+	result, err := n.d.runCTOToolRaw(ctx, "settings_change", json.RawMessage(`{"area":"values_write","changes":[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":70}],"reason":"test"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

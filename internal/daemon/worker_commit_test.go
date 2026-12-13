@@ -308,6 +308,9 @@ func TestWorkerResumeKeepsBranchAfterPrefixChange(t *testing.T) {
 	gitWithEnv(t, w.mainPath, nil, "worktree", "remove", dir)
 	snap := settings.Snapshot{Values: []settings.Value{{Key: "delivery.worker_branch_prefix", Level: "network", Scope: "network", Value: json.RawMessage(`"new-workers/"`)}}}
 	d.settingsSnapshot.Store(&snap)
+	if got := snap.String("delivery.worker_branch_prefix", settings.Where{}); got != "agent-net/" {
+		t.Fatalf("cut branch prefix read a stored row: %q", got)
+	}
 	w.path = w.mainPath
 	w.worktree = ""
 	if err := d.createWorktree(context.Background(), w); err != nil {

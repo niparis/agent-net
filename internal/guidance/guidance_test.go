@@ -161,26 +161,21 @@ func TestBlocksDoNotNameTheOwner(t *testing.T) {
 	}
 }
 
-// A network value still replaces a rule, an empty one leaves it out, and the
-// {{handback}} slot still renders for older custom text that uses it.
-func TestNetworkGuidanceReplacesAndDropsRules(t *testing.T) {
-	def, ok := settings.DefinitionFor("guidance.worker_brief_precedence")
-	if !ok {
-		t.Fatal("missing worker guidance")
-	}
-	custom := json.RawMessage(`"A custom worker note with {{handback}}."`)
-	if _, err := def.Codec(custom); err != nil {
-		t.Fatalf("older custom guidance must remain valid: %v", err)
-	}
+// Guidance text is fixed in the code now, so a stored row no longer changes
+// the block, and the {{handback}} slot still renders.
+func TestNetworkGuidanceIgnoresStoredRows(t *testing.T) {
 	snap := settings.Snapshot{Values: []settings.Value{
-		{Key: def.Key, Level: "network", Scope: "network", Value: custom},
+		{Key: "guidance.worker_brief_precedence", Level: "network", Scope: "network", Value: json.RawMessage(`"A custom worker note with {{handback}}."`)},
 		{Key: "guidance.relay_unedited", Level: "network", Scope: "network", Value: json.RawMessage(`""`)},
 	}}
 	got := BlockWithSnapshot(Other, snap)
-	if !strings.Contains(got, "A custom worker note with agent_handback.") {
-		t.Fatalf("custom guidance was dropped or its slot not rendered: %s", got)
+	if strings.Contains(got, "A custom worker note") {
+		t.Fatalf("cut guidance row was read: %s", got)
 	}
-	if strings.Contains(got, "Relay my requests") || strings.Contains(got, "\n\n\n") {
-		t.Fatalf("an empty rule left text or a blank line: %s", got)
+	if !strings.Contains(got, "If you are a worker") {
+		t.Fatalf("fixed worker guidance line is missing: %s", got)
+	}
+	if !strings.Contains(got, "Relay my requests") {
+		t.Fatalf("fixed guidance lost a rule: %s", got)
 	}
 }

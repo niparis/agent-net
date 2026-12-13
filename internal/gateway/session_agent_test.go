@@ -15,7 +15,7 @@ func TestSessionAgentOwnerAssignment(t *testing.T) {
 	if _, err := r.s.db.Exec(`INSERT INTO charter_values VALUES('agent','advisor','purpose','Advisor goal',1,'owner')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('workers.auto_continue','agent','advisor','','false',1)`); err != nil {
+	if _, err := r.s.db.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES('sessions.compaction_threshold_percent','agent','advisor','','55',1)`); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := r.s.UpsertSession(r.a, protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID})
@@ -41,8 +41,8 @@ func TestSessionAgentOwnerAssignment(t *testing.T) {
 	if err != nil || c.Agent != "advisor" || c.AgentCharter.Purpose != "Advisor goal" {
 		t.Fatalf("context %+v: %v", c, err)
 	}
-	effective, err := c.resolveSetting("workers.auto_continue", nil, nil)
-	if err != nil || string(effective.Value) != "false" || effective.Source != "agent advisor" {
+	effective, err := c.resolveSetting("sessions.compaction_threshold_percent", nil, nil)
+	if err != nil || string(effective.Value) != "55" || effective.Source != "agent advisor" {
 		t.Fatalf("agent setting %+v: %v", effective, err)
 	}
 	// A pre-3d daemon sends only the original session fields on every sync.

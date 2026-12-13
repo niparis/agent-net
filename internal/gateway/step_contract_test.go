@@ -2,13 +2,14 @@ package gateway
 
 import (
 	"encoding/json"
-	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/settings"
 	"strings"
 	"testing"
+
+	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
 )
 
-func TestStepContractSettingsLive(t *testing.T) {
+func TestStepContractSettingsAreFixed(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	for _, step := range []string{"accept", "review", "test", "approve", "merge", "release", "deploy", "verify"} {
@@ -16,21 +17,20 @@ func TestStepContractSettingsLive(t *testing.T) {
 		if !strings.HasPrefix(got, "contract:\n  ") || len(got) < 40 {
 			t.Fatalf("%s: %q", step, got)
 		}
+		raw, ok := settings.FixedDefault("delivery.contract." + step)
+		var want string
+		if !ok || json.Unmarshal([]byte(raw), &want) != nil || !strings.Contains(got, want) {
+			t.Fatalf("%s does not show its fixed contract: %q", step, got)
+		}
 	}
 	key := "delivery.contract.test"
 	for _, change := range []SettingsChange{
 		{Key: key, Level: "network", Scope: "network", Value: settingValue(`"Network tests"`)},
 		{Key: key, Level: "repo", Scope: "alpha", Value: settingValue(`"Project tests"`)},
 	} {
-		if _, err := s.WriteSettings([]SettingsChange{change}, "cto", "contract update"); err != nil {
-			t.Fatal(err)
+		if _, err := s.WriteSettings([]SettingsChange{change}, "cto", "contract update"); err == nil || !strings.Contains(err.Error(), "unknown setting") {
+			t.Fatalf("cut contract accepted a write: %v", err)
 		}
-	}
-	if got := s.stepContract("alpha", "test"); got != "contract:\n  Project tests" {
-		t.Fatal(got)
-	}
-	if got := s.stepContract("beta", "test"); got != "contract:\n  Network tests" {
-		t.Fatal(got)
 	}
 }
 
@@ -68,39 +68,20 @@ func TestStepTaskContracts(t *testing.T) {
 				t.Fatal(err)
 			}
 			target := nodeTaskTarget{id: c.ID, revision: 1, ref: protocol.StepRef{Step: step}, owner: "/caller", session: r.caller}
-			check := func(want string) {
-				t.Helper()
-				m, err := r.s.storeStepTaskMessagesInternal([]nodeTaskTarget{target}, batch)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if m.ID == "" || !strings.Contains(m.Body, want) {
-					t.Fatalf("batch=%t step=%s: %q; want %q", batch, step, m.Body, want)
-				}
-				if strings.Index(m.Body, protocol.FrictionReportLine) < strings.Index(m.Body, want) {
-					t.Fatalf("batch=%t step=%s: friction line must follow the contract: %q", batch, step, m.Body)
-				}
+			m, err := r.s.storeStepTaskMessagesInternal([]nodeTaskTarget{target}, batch)
+			if err != nil {
+				t.Fatal(err)
 			}
 			snap, err := r.s.SettingsSnapshot()
 			if err != nil {
 				t.Fatal(err)
 			}
-			check("contract:\n  " + snap.String("delivery.contract."+step, settings.Where{Repo: "demo"}))
-			// A CTO update must reach the next notification, including reminders.
-			for _, level := range []string{"network", "repo"} {
-				scope := "network"
-				if level == "repo" {
-					scope = "demo"
-				}
-				text := level + " " + step + " contract"
-				value, _ := json.Marshal(text)
-				if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.contract." + step, Level: level, Scope: scope, Value: value}}, "cto", "update contract"); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := r.s.db.Exec(`UPDATE messages SET state='expired' WHERE id IN (SELECT message_id FROM `+stepNoticesSQL+` WHERE change_id=?)`, c.ID); err != nil {
-					t.Fatal(err)
-				}
-				check("contract:\n  " + text)
+			want := "contract:\n  " + snap.String("delivery.contract."+step, settings.Where{Repo: "demo"})
+			if m.ID == "" || !strings.Contains(m.Body, want) {
+				t.Fatalf("batch=%t step=%s: %q; want %q", batch, step, m.Body, want)
+			}
+			if strings.Index(m.Body, protocol.FrictionReportLine) < strings.Index(m.Body, want) {
+				t.Fatalf("batch=%t step=%s: friction line must follow the contract: %q", batch, step, m.Body)
 			}
 		}
 	}

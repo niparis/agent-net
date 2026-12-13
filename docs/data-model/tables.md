@@ -285,7 +285,7 @@ One row per settings change: revision, key, level, scope, old and new value, who
 
 ### `setting_values`
 
-One row per stored setting value, keyed by setting name, level (network, repo, agent and so on), scope and item, with the revision that wrote it. The owner's own values (integrations, CTO title and settings, worker profiles, model scores, providers, floors, difficulty minimums, time zone and the public listener) are network settings under the key prefix `owner.`; they are not sent to the machines.
+One row per stored setting value, keyed by setting name, level (network, repo, agent and so on), scope and item, with the revision that wrote it. The owner's own values (integrations, CTO title and settings, worker profiles, model scores, providers, floors, difficulty minimums, time zone and the public listener) are network settings under the key prefix `owner.`; they are not sent to the machines. On 2026-12-12 the owner approved a cut that made most settings fixed code values. A row for a cut key may stay here and is never read; a write of a cut key is refused as an unknown key.
 
 - **Columns:** `key`, `level`, `scope`, `item`, `value`, `revision`
 - **Rows on 2026-11-22:** 27

@@ -18,10 +18,15 @@ func TestCompactionSettingsDefaults(t *testing.T) {
 	if got := s.Map("sessions.cache_window_seconds", Where{}); got["anthropic"] != 3600 || got["default"] != 300 {
 		t.Fatalf("cache window default=%v, want anthropic 3600 and default 300", got)
 	}
-	for _, key := range []string{"sessions.compaction_threshold_percent", "sessions.cache_window_seconds", "sessions.idle_compaction", "sessions.idle_compaction_min_tokens"} {
+	for _, key := range []string{"sessions.compaction_threshold_percent"} {
 		d, ok := DefinitionFor(key)
 		if !ok || d.Kind != "advice" || !d.Live {
 			t.Fatalf("%s must apply immediately for CTO", key)
+		}
+	}
+	for _, key := range []string{"sessions.cache_window_seconds", "sessions.idle_compaction", "sessions.idle_compaction_min_tokens"} {
+		if _, ok := FixedDefault(key); !ok {
+			t.Fatalf("%s must be a fixed value", key)
 		}
 	}
 	d, _ := DefinitionFor("sessions.compaction_threshold_percent")
@@ -66,16 +71,20 @@ func TestCompactionThresholdRepoAndAgentOverride(t *testing.T) {
 	}
 }
 
-func TestCacheWindowMapCodec(t *testing.T) {
-	d, _ := DefinitionFor("sessions.cache_window_seconds")
-	if _, err := d.Codec(json.RawMessage(`{"anthropic":0}`)); err == nil {
-		t.Fatal("accepted zero seconds")
+func TestCacheWindowMapIsFixed(t *testing.T) {
+	raw, ok := FixedDefault("sessions.cache_window_seconds")
+	if !ok {
+		t.Fatal("sessions.cache_window_seconds is not a fixed value")
 	}
-	if _, err := d.Codec(json.RawMessage(`{"anthropic":"300"}`)); err == nil {
-		t.Fatal("accepted a string value")
+	var windows map[string]int64
+	if err := json.Unmarshal([]byte(raw), &windows); err != nil {
+		t.Fatal(err)
 	}
-	v, err := d.Codec(json.RawMessage(`{"anthropic":600}`))
-	if err != nil || string(v) != `{"anthropic":600}` {
-		t.Fatalf("codec=%s %v", v, err)
+	if windows["anthropic"] != 3600 || windows["default"] != 300 {
+		t.Fatalf("cache window fixed value=%v", windows)
+	}
+	s := Snapshot{Values: []Value{{Key: "sessions.cache_window_seconds", Level: "network", Scope: "network", Value: json.RawMessage(`{"anthropic":600}`)}}}
+	if got := s.Map("sessions.cache_window_seconds", Where{}); got["anthropic"] != 3600 {
+		t.Fatalf("cut map read a stored row: %v", got)
 	}
 }

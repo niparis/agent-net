@@ -325,9 +325,15 @@ func ValidateNodeSetting(setting, value string) error {
 		return nil
 	}
 	var allowed []string
-	keys := map[string]string{SettingTestsBeforeMerge: "delivery.tests_before_merge", SettingMergeAuthority: "delivery.merge_authority", SettingJudgeConsumers: "charter.judge_consumers", SettingDeployRule: "delivery.deploy_rule", SettingAutonomy: "charter.autonomy_mode", SettingWakeOnMessage: "charter.wake_on_message"}
+	keys := map[string]string{SettingJudgeConsumers: "charter.judge_consumers", SettingAutonomy: "charter.autonomy_mode", SettingWakeOnMessage: "charter.wake_on_message"}
 	if setting == SettingWorkerSandbox {
 		allowed = []string{WorkersSandboxed}
+	} else if setting == SettingTestsBeforeMerge {
+		allowed = []string{TestsOptional, TestsSuite, TestsSuiteNewTests, TestsSuiteNewTestsReview}
+	} else if setting == SettingMergeAuthority {
+		allowed = []string{MergeFull, MergeDelegated, MergeAsk}
+	} else if setting == SettingDeployRule {
+		allowed = []string{DeployBrief, DeployAsk, DeployOwner}
 	} else if key, ok := keys[setting]; ok {
 		d, _ := settings.DefinitionFor(key)
 		allowed = d.Values

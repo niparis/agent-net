@@ -19,15 +19,9 @@ var tierKeys = map[string]int{
 
 	"charter.judge_consumers": TierApplicable,
 
-	"delivery.tests_before_merge":      TierOwner,
-	"delivery.merge_authority":         TierOwner,
-	"delivery.deploy_rule":             TierOwner,
-	"delivery.caller_review_and_merge": TierApplicable,
-	"delivery.handback_check":          TierApplicable,
-	"delivery.handback_check_timeout":  TierDefault,
+	"delivery.handback_check": TierApplicable,
 
-	"workers.sandbox_level":     TierOwner,
-	"workers.isolation_minimum": TierApplicable,
+	"workers.sandbox_level": TierOwner,
 }
 
 // tierPrefixes gives the tier of every key under a prefix. The longest match

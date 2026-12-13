@@ -217,7 +217,7 @@ func TestDeliveryCutoverActorCannotWriteOrUndo(t *testing.T) {
 		}
 	}
 	s, _ := newTestStore(t)
-	change := SettingsChange{Key: "guidance.intro_text", Level: "network", Scope: "network", Value: json.RawMessage(`"test"`)}
+	change := SettingsChange{Key: "delivery.handback_check", Level: "network", Scope: "network", Value: json.RawMessage(`"test"`)}
 	if _, err := s.WriteSettings([]SettingsChange{change}, cutoverActor, "spoofed cutover"); err == nil {
 		t.Fatal("cutover actor wrote through settings API")
 	}

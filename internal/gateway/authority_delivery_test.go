@@ -95,8 +95,8 @@ func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
 		})
 	}
 	_, err = s.WriteSettings([]SettingsChange{{Key: "delivery.merge_text_ask", Level: "network", Scope: "network", Value: json.RawMessage(`"custom written approval"`)}}, "owner", "test")
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		t.Fatal("a cut merge text accepted a write")
 	}
 	msg, _, err := send(s, ids["sender"], ids["receiver"], "custom", "")
 	if err != nil {
@@ -112,8 +112,8 @@ func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
 	if err = json.Unmarshal(raw, &frame); err != nil {
 		t.Fatal(err)
 	}
-	if frame.Message.RecipientMergeText != "custom written approval" {
-		t.Fatalf("custom merge text: %q", frame.Message.RecipientMergeText)
+	if frame.Message.RecipientMergeText != protocol.MergeAskText {
+		t.Fatalf("fixed merge text: %q", frame.Message.RecipientMergeText)
 	}
 	// Clearing an override restores maturity, rather than the sender's full authority.
 	if err := s.SetNodeSetting("receiver", protocol.SettingMergeAuthority, "", "owner"); err != nil {

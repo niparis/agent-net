@@ -31,11 +31,11 @@ func TestSettingsSnapshotOfflineAndOrder(t *testing.T) {
 	if err = d.loadSettingsSnapshot(); err != nil {
 		t.Fatal(err)
 	}
-	e, err := d.SettingsSnapshot().Resolve("workers.auto_continue", settings.Where{})
-	if err != nil || string(e.Value) != "true" {
+	e, err := d.SettingsSnapshot().Resolve("delivery.pipeline.review.independent", settings.Where{})
+	if err != nil || string(e.Value) != `"none"` {
 		t.Fatalf("default %+v %v", e, err)
 	}
-	frame := []byte(`{"revision":5,"recipe":"x","values":[{"key":"workers.auto_continue","level":"network","scope":"network","item":"","value":false},{"key":"future","level":"network","scope":"network","value":1}],"maturity":{}}`)
+	frame := []byte(`{"revision":5,"recipe":"x","values":[{"key":"delivery.pipeline.review.independent","level":"network","scope":"network","item":"","value":"family"},{"key":"future","level":"network","scope":"network","value":1}],"maturity":{}}`)
 	if err = d.acceptSettingsSnapshot(frame, true); err != nil {
 		t.Fatal(err)
 	}
@@ -43,9 +43,9 @@ func TestSettingsSnapshotOfflineAndOrder(t *testing.T) {
 	if len(snap.Values) != 1 {
 		t.Fatalf("unknown key not dropped: %+v", snap)
 	}
-	snap.Values[0].Value = json.RawMessage("true")
-	e, _ = d.SettingsSnapshot().Resolve("workers.auto_continue", settings.Where{})
-	if string(e.Value) != "false" {
+	snap.Values[0].Value = json.RawMessage(`"none"`)
+	e, _ = d.SettingsSnapshot().Resolve("delivery.pipeline.review.independent", settings.Where{})
+	if string(e.Value) != `"family"` {
 		t.Fatal("accessor was mutable")
 	}
 	if err = d.acceptSettingsSnapshot([]byte(`{"revision":4,"values":[],"maturity":{}}`), false); err != nil {
@@ -115,7 +115,7 @@ func TestSettingsSnapshotLinkIgnoresUnknownFrames(t *testing.T) {
 		defer ws.CloseNow()
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		for _, frame := range []string{`{"type":"settings.sync","revision":9,"values":[{"key":"workers.auto_continue","level":"network","scope":"network","value":false}],"maturity":{}}`, `{"type":"future.unknown"}`, `{"type":"node.name","hostname":"fixture"}`} {
+		for _, frame := range []string{`{"type":"settings.sync","revision":9,"values":[{"key":"delivery.pipeline.review.independent","level":"network","scope":"network","value":"family"}],"maturity":{}}`, `{"type":"future.unknown"}`, `{"type":"node.name","hostname":"fixture"}`} {
 			if err = ws.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
 				sent <- err
 				return
@@ -157,17 +157,19 @@ func TestSettingsGuidanceRefreshOnChange(t *testing.T) {
 	d := &Daemon{st: st, cfg: Config{RefreshAgentFiles: func(_ func(string, ...any), s settings.Snapshot) { calls++ }}}
 	frames := []string{
 		`{"revision":1,"values":[],"maturity":{}}`,
-		`{"revision":2,"values":[{"key":"workers.auto_continue","level":"network","scope":"network","value":false}],"maturity":{}}`,
-		`{"revision":3,"values":[{"key":"guidance.peer_help_direct","level":"network","scope":"network","value":"Answer {{reply}}."}],"maturity":{}}`,
-		`{"revision":4,"values":[{"key":"guidance.peer_help_direct","level":"network","scope":"network","value":"Answer {{reply}}."}],"maturity":{}}`,
+		`{"revision":2,"values":[{"key":"guidance.peer_help_direct","level":"network","scope":"network","value":"Answer {{reply}}."}],"maturity":{}}`,
+		`{"revision":3,"values":[{"key":"guidance.intro_text","level":"network","scope":"network","value":"Answer {{reply}}."}],"maturity":{}}`,
 	}
 	for _, f := range frames {
 		if err := d.acceptSettingsSnapshot([]byte(f), false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if calls != 1 {
-		t.Fatalf("refresh calls = %d, want 1", calls)
+	if calls != 0 {
+		t.Fatalf("refresh calls = %d, want 0: cut guidance cannot change the files", calls)
+	}
+	if len(d.SettingsSnapshot().Values) != 0 {
+		t.Fatalf("cut guidance rows were kept: %+v", d.SettingsSnapshot().Values)
 	}
 }
 
@@ -176,20 +178,20 @@ func TestSettingsCTOWriteAndRead(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
 	ctx := context.Background()
-	advice := json.RawMessage(`{"area":"values_write","changes":[{"key":"guidance.peer_help_direct","level":"network","scope":"network","value":"Answer {{reply}}."}],"reason":"test"}`)
+	advice := json.RawMessage(`{"area":"values_write","changes":[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":70}],"reason":"test"}`)
 	if _, err := n.d.runCTOToolRaw(ctx, "settings_change", advice); err != nil {
 		t.Fatalf("advice: %v", err)
 	}
-	rule := json.RawMessage(`{"area":"values_write","changes":[{"key":"workers.auto_continue","level":"network","scope":"network","value":false}],"reason":"test"}`)
+	rule := json.RawMessage(`{"area":"values_write","changes":[{"key":"delivery.pipeline.merge.approver","level":"network","scope":"network","value":"owner"}],"reason":"test"}`)
 	if _, err := n.d.runCTOToolRaw(ctx, "settings_change", rule); err != nil {
 		t.Fatalf("rule: %v", err)
 	}
 	snap, _ := g.gw.Store().SettingsSnapshot()
-	e, _ := snap.Resolve("workers.auto_continue", settings.Where{})
-	if string(e.Value) != "false" {
+	e, _ := snap.Resolve("delivery.pipeline.merge.approver", settings.Where{})
+	if string(e.Value) != `"owner"` {
 		t.Fatalf("after the CTO write: %s", e.Value)
 	}
-	out, err := n.d.readCTOTool(ctx, "agent_settings_read", json.RawMessage(`{"key":"workers.auto_continue"}`))
+	out, err := n.d.readCTOTool(ctx, "agent_settings_read", json.RawMessage(`{"key":"delivery.pipeline.merge.approver"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +208,7 @@ func TestSettingsOwnerGateAndUndo(t *testing.T) {
 	cli := cliClient(t, n)
 	agentNode := startNodeCfg(t, g, nodeOpts{cmdline: "/usr/bin/pi"}, nil)
 	agent, _ := helloPi(t, agentNode, "settings-reader", "/work/fixture", true)
-	write := map[string]any{"changes": []any{map[string]any{"key": "workers.auto_continue", "level": "network", "scope": "network", "value": false}}, "by": "cto", "reason": "owner test"}
+	write := map[string]any{"changes": []any{map[string]any{"key": "delivery.pipeline.merge.approver", "level": "network", "scope": "network", "value": "owner"}}, "by": "cto", "reason": "owner test"}
 	if _, err := agent.call("settings_write", write); err == nil {
 		t.Fatal("ordinary agent wrote rule")
 	}
@@ -220,18 +222,18 @@ func TestSettingsOwnerGateAndUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := g.gw.Store().SettingsSnapshot()
-	e, _ := s.Resolve("workers.auto_continue", settings.Where{})
-	if string(e.Value) != "true" {
+	e, _ := s.Resolve("delivery.pipeline.merge.approver", settings.Where{})
+	if string(e.Value) != `"none"` {
 		t.Fatal("undo not applied")
 	}
-	advice := json.RawMessage(`{"area":"values_write","changes":[{"key":"guidance.peer_help_direct","level":"network","scope":"network","value":"Answer {{reply}}."}],"reason":"advice"}`)
+	advice := json.RawMessage(`{"area":"values_write","changes":[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":70}],"reason":"advice"}`)
 	if _, err = n.d.runCTOToolRaw(ctx, "settings_change", advice); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = n.d.runCTOToolRaw(ctx, "settings_change", json.RawMessage(`{"area":"values_undo","revision":3}`)); err != nil {
 		t.Fatalf("advice undo: %v", err)
 	}
-	hist, err = g.gw.Store().SettingsHistory("guidance.peer_help_direct", 0, true)
+	hist, err = g.gw.Store().SettingsHistory("sessions.compaction_threshold_percent", 0, true)
 	if err != nil || len(hist) != 2 || hist[0].Actor != "cto" || hist[0].Cause != "undo" {
 		t.Fatalf("advice undo history %+v %v", hist, err)
 	}
@@ -282,7 +284,7 @@ func TestSettingsCTORejectsInvalidChanges(t *testing.T) {
 	if err != nil || snap.Revision != 0 {
 		t.Fatalf("validation changed settings: %+v %v", snap, err)
 	}
-	valid := json.RawMessage(`{"area":"values_write","changes":[{"key":"workers.auto_continue","level":"network","scope":"network","value":false,"expect":null}]}`)
+	valid := json.RawMessage(`{"area":"values_write","changes":[{"key":"delivery.pipeline.merge.approver","level":"network","scope":"network","value":"owner","expect":null}]}`)
 	if _, err := n.d.runCTOToolRaw(ctx, "settings_change", valid); err != nil {
 		t.Fatalf("null expected absent: %v", err)
 	}
@@ -301,10 +303,10 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 	if _, err := st.UpsertSession(n.cfg.NodeID, protocol.SessionInfo{Harness: "pi", NativeID: "named-target", Repo: protocol.RepoInfo{Project: "shop"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.WriteSettings([]gateway.SettingsChange{{Key: "workers.auto_continue", Level: "repo", Scope: "shop", Value: json.RawMessage("false")}}, "owner", "fixture"); err != nil {
+	if _, err := st.WriteSettings([]gateway.SettingsChange{{Key: "delivery.pipeline.review.independent", Level: "repo", Scope: "shop", Value: json.RawMessage(`"family"`)}}, "owner", "fixture"); err != nil {
 		t.Fatal(err)
 	}
-	request := protocol.SettingsReadRequest{Key: "workers.auto_continue", Target: &protocol.SettingsTarget{Level: "repo", Name: "shop"}}
+	request := protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent", Target: &protocol.SettingsTarget{Level: "repo", Name: "shop"}}
 	rawArgs, _ := json.Marshal(request)
 	value, err := n.d.runCTOToolRaw(ctx, "agent_settings_read", rawArgs)
 	if err != nil {
@@ -318,7 +320,7 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 		t.Fatalf("CTO named read: %s %v", encoded, err)
 	}
 	row := out.Settings[0]
-	if string(row.Value) != "false" || string(row.Explicit) != "false" || row.Source != "repo shop" || row.SourceLevel != "repo" {
+	if string(row.Value) != `"family"` || string(row.Explicit) != `"family"` || row.Source != "repo shop" || row.SourceLevel != "repo" {
 		t.Fatalf("repo target fields: %+v", row)
 	}
 	if row.SourceRef == nil || row.SourceRef.Kind != "repo" || row.SourceRef.ID != "shop" || row.SourceRef.Name != "shop" {
@@ -341,7 +343,7 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 		t.Fatalf("public and CTO reads differ:\n%s\n%s", ordinaryJSON, ctoJSON)
 	}
 
-	agent, err := n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "workers.auto_continue", Target: &protocol.SettingsTarget{Level: "agent", Name: "shop"}}, false)
+	agent, err := n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent", Target: &protocol.SettingsTarget{Level: "agent", Name: "shop"}}, false)
 	if err != nil || len(agent) != 1 {
 		t.Fatalf("agent namesake: %+v %v", agent, err)
 	}
@@ -349,20 +351,20 @@ func TestSettingsNamedTargetReadAndCTOParity(t *testing.T) {
 		t.Fatalf("agent namesake read: %+v", agent[0])
 	}
 
-	legacy, err := n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "workers.auto_continue", Repo: "shop"}, false)
-	if err != nil || len(legacy) != 1 || string(legacy[0].Value) != "false" || string(legacy[0].Explicit) != "false" || legacy[0].Target != nil {
+	legacy, err := n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent", Repo: "shop"}, false)
+	if err != nil || len(legacy) != 1 || string(legacy[0].Value) != `"family"` || string(legacy[0].Explicit) != `"family"` || legacy[0].Target != nil {
 		t.Fatalf("legacy repo read changed: %+v %v", legacy, err)
 	}
 
-	if _, err = n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "workers.auto_continue", Repo: "shop", Target: request.Target}, false); err == nil {
+	if _, err = n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent", Repo: "shop", Target: request.Target}, false); err == nil {
 		t.Fatal("target and repo accepted together")
 	}
-	if _, err = n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "workers.auto_continue", Target: &protocol.SettingsTarget{Level: "repo", Name: "missing"}}, false); err == nil {
+	if _, err = n.d.readSettings(ctx, protocol.SettingsReadRequest{Key: "delivery.pipeline.review.independent", Target: &protocol.SettingsTarget{Level: "repo", Name: "missing"}}, false); err == nil {
 		t.Fatal("unknown target read")
 	}
 }
 
-func TestSettingsGuidanceUndoPreservesAntigravityAcrossStart(t *testing.T) {
+func TestCutGuidanceSettingIsRefused(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
@@ -378,30 +380,17 @@ func TestSettingsGuidanceUndoPreservesAntigravityAcrossStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	original = append(original, []byte("\n# Personal\nLeave this alone.\n")...)
-	if err = os.WriteFile(path, original, 0644); err != nil {
-		t.Fatal(err)
-	}
 	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.RefreshAgentFiles = agentfiles.SyncAndLogWithSnapshot }})
+	startNode(t, g, nodeOpts{cfg: func(c *Config) { c.RefreshAgentFiles = agentfiles.SyncAndLogWithSnapshot }})
+	val, _ := json.Marshal("Changed intro.")
+	_, err = g.gw.Store().WriteSettings([]gateway.SettingsChange{{Key: "guidance.intro_text", Level: "network", Scope: "network", Value: val}}, "cto", "test")
+	if err == nil || !strings.Contains(err.Error(), "unknown setting") {
+		t.Fatalf("cut setting write was not refused: %v", err)
+	}
 	got, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(got, original) {
-		t.Fatalf("startup lost text: %s %v", got, err)
+		t.Fatalf("agent files changed after a refused write: %s %v", got, err)
 	}
-	val, _ := json.Marshal("Changed intro.")
-	result, err := g.gw.Store().WriteSettings([]gateway.SettingsChange{{Key: "guidance.intro_text", Level: "network", Scope: "network", Value: val}}, "cto", "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "changed guidance", func() bool {
-		b, _ := os.ReadFile(path)
-		return strings.Contains(string(b), "Changed intro.") && strings.Contains(string(b), "# Personal")
-	})
-	if _, err = g.gw.Store().UndoSettings(result.Revision, "cto"); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "restored guidance", func() bool { b, _ := os.ReadFile(path); return bytes.Equal(b, original) })
-	_ = n
 }
 
 func TestSettingsLegacyGraphOverridesBeforeDeliverySync(t *testing.T) {

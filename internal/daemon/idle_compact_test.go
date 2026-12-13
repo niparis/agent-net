@@ -17,7 +17,7 @@ func TestSettingsIdleCompactionCTOAppliesImmediately(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
-	raw := json.RawMessage(`{"area":"values_write","changes":[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":65},{"key":"sessions.cache_window_seconds","level":"network","scope":"network","value":{"default":600}},{"key":"sessions.idle_compaction","level":"network","scope":"network","value":false},{"key":"sessions.idle_compaction_min_tokens","level":"network","scope":"network","value":100000}],"reason":"compaction policy"}`)
+	raw := json.RawMessage(`{"area":"values_write","changes":[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":65}],"reason":"compaction policy"}`)
 	if _, err := n.d.runCTOToolRaw(context.Background(), "settings_change", raw); err != nil {
 		t.Fatal(err)
 	}
@@ -25,8 +25,12 @@ func TestSettingsIdleCompactionCTOAppliesImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Int("sessions.compaction_threshold_percent", settings.Where{}) != 65 || s.Map("sessions.cache_window_seconds", settings.Where{})["default"] != 600 || s.Bool("sessions.idle_compaction", settings.Where{}) || s.Int("sessions.idle_compaction_min_tokens", settings.Where{}) != 100000 {
-		t.Fatalf("CTO settings not applied: %+v", s)
+	if s.Int("sessions.compaction_threshold_percent", settings.Where{}) != 65 || s.Map("sessions.cache_window_seconds", settings.Where{})["default"] != 300 || !s.Bool("sessions.idle_compaction", settings.Where{}) || s.Int("sessions.idle_compaction_min_tokens", settings.Where{}) != 200000 {
+		t.Fatalf("compaction settings: %+v", s)
+	}
+	cut := json.RawMessage(`{"area":"values_write","changes":[{"key":"sessions.idle_compaction","level":"network","scope":"network","value":false}],"reason":"compaction policy"}`)
+	if _, err := n.d.runCTOToolRaw(context.Background(), "settings_change", cut); err == nil {
+		t.Fatal("a cut compaction setting accepted a CTO write")
 	}
 	rows, err := n.d.readSettings(context.Background(), protocol.SettingsReadRequest{}, true)
 	if err != nil {
@@ -38,8 +42,8 @@ func TestSettingsIdleCompactionCTOAppliesImmediately(t *testing.T) {
 			found++
 		}
 	}
-	if found != 4 {
-		t.Fatalf("Settings tab read exposes %d controls", found)
+	if found != 1 {
+		t.Fatalf("Settings tab read exposes %d compaction controls, want 1", found)
 	}
 }
 
