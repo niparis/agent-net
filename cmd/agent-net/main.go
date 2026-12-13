@@ -307,7 +307,11 @@ func cmdGateway(ctx context.Context, args []string) error {
 	}()
 	setupReady := time.Now()
 	fmt.Printf("gateway listening on https://%s\nCA SHA-256: %s\n", *listen, gw.Fingerprint())
-	listener, err := net.Listen("tcp", srv.Addr)
+	addr := srv.Addr
+	if addr == "" {
+		addr = ":https"
+	}
+	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
