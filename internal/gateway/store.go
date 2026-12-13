@@ -305,6 +305,15 @@ ALTER TABLE agents DROP COLUMN team_id;
 ALTER TABLE repos DROP COLUMN team_id;
 ALTER TABLE repos DROP COLUMN held_back;
 DROP TABLE teams`,
+	// 271: the minute stall check reads only live sessions instead of every
+	// session the file ever held, and finds the open changes of a caller and
+	// the online workers of a session without scanning those tables. The
+	// notice sweep runs on every session report, so its nudge carrier lookup
+	// reads only nudge messages instead of every stored message in the file.
+	`CREATE INDEX sessions_stall_scan ON sessions (harness) WHERE online=1 AND worker='' AND waiting='';
+CREATE INDEX sessions_online_workers ON sessions (online) WHERE online=1 AND worker<>'';
+CREATE INDEX delivery_changes_caller ON delivery_changes (caller, state, revision);
+CREATE INDEX messages_agent_net_pending ON messages (sender, idem_key) WHERE sender='agent-net' AND state IN ('stored','dispatched')`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
@@ -2563,10 +2572,14 @@ func (s *Store) Pending(nodeID string, includeDispatched bool) ([]protocol.Messa
 		states = `m.state IN ('stored','dispatched')`
 	}
 	held, args := s.heldSQL("r")
+	// The recipient list narrows the scan to this machine's live sessions
+	// before any message row is read. Without it SQLite walks every stored
+	// message in the file, whichever machine it is for, on each report.
 	rows, err := s.db.Query(msgSelect+` JOIN sessions r ON r.id = m.recipient
 		WHERE NOT `+held+` AND r.node_id = ? AND r.harness <> 'bot' AND r.online = 1 AND `+states+` AND m.expires_at > ?
 		AND m.held_for_busy=0 AND m.batch_id=''
-		ORDER BY m.urgent DESC, m.created_at, m.rowid`, append(args, nodeID, s.now().UnixNano())...)
+		AND m.recipient IN (SELECT id FROM sessions WHERE node_id=? AND harness<>'bot' AND online=1)
+		ORDER BY m.urgent DESC, m.created_at, m.rowid`, append(args, nodeID, s.now().UnixNano(), nodeID)...)
 	if err != nil {
 		return nil, err
 	}

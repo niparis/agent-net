@@ -16,7 +16,7 @@ func (s *Store) retireObsoleteNotices() error {
 	}
 	res, err := s.db.Exec(fmt.Sprintf(`UPDATE messages SET state='expired'
  WHERE sender='agent-net' AND state IN ('stored','dispatched') AND
- (idem_key LIKE 'check:%%' AND (NOT EXISTS (
+ (idem_key GLOB 'check:*' AND (NOT EXISTS (
    SELECT 1 FROM sessions c WHERE c.id=messages.recipient AND c.check_waiting=1
    AND messages.idem_key='check:' || c.id || ':' || c.check_day || ':' || c.check_day_count)
    OR `+ownerBlockedSQL+`))`, "messages.recipient"))
