@@ -284,10 +284,9 @@ func (d *Daemon) attachLive(ctx context.Context, a protocol.AgentView, ls *local
 		if err := d.ensureLiveOpenCodeRole(ctx, a, ls); err != nil {
 			return err
 		}
-		if _, err := d.call(ctx, "session.remove", protocol.SessionRemove{SessionID: id, Reopen: true}); err != nil {
+		if err := d.reopenOpenCodeSession(ctx, id, ls.info.NativeID); err != nil {
 			return fmt.Errorf("cannot reopen the session at the gateway: %w", err)
 		}
-		d.liftOpenCodeStop("opencode", ls.info.NativeID)
 	}
 	d.pushSession(ls)
 	ctx, cancel := context.WithTimeout(ctx, attachWait)

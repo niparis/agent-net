@@ -353,6 +353,19 @@ type localConn struct {
 	tx textState
 }
 
+// isClosed reports whether close was called. A nil connection is not closed.
+func (lc *localConn) isClosed() bool {
+	if lc == nil {
+		return false
+	}
+	select {
+	case <-lc.closed:
+		return true
+	default:
+		return false
+	}
+}
+
 func (lc *localConn) close() {
 	lc.once.Do(func() {
 		close(lc.closed)
@@ -556,9 +569,11 @@ func (lc *localConn) run(ctx context.Context) {
 }
 
 func (lc *localConn) cleanup() {
+	// Closed first: a slot request still being served sees it and takes
+	// nothing after the release below.
+	lc.close()
 	lc.d.releaseTestSlot(lc)
 	lc.d.topics.remove(lc)
-	lc.close()
 	lc.srv.mu.Lock()
 	delete(lc.srv.conns, lc)
 	lc.srv.mu.Unlock()
@@ -826,11 +841,17 @@ func (lc *localConn) hello(raw json.RawMessage) (any, error) {
 		k := key(p.Client, p.NativeID)
 		// The shared service keeps a stopped session loaded and its plugin says
 		// hello again and again. Say so on the new record, unless the plugin
-		// reports a turn after the stop: that is use, and ends the stop.
-		if p.Client == "opencode" && wk == nil && d.st != nil {
-			if at, stopped, err := d.st.ownerStoppedAt(p.Client, p.NativeID); err == nil && stopped {
-				if p.OpenCodeActivity > at {
+		// reports a turn after the stop or works now: that is use, and ends the
+		// stop.
+		if p.Client == "opencode" && wk == nil {
+			if at, stopped := d.ownerStoppedAt(p.Client, p.NativeID); stopped {
+				if p.OpenCodeActivity > at || status == "busy" {
 					d.liftOpenCodeStop(p.Client, p.NativeID)
+					if p.OpenCodeActivity <= at {
+						// The gateway keeps the session closed until it sees
+						// activity after the close.
+						ls.info.OpenCodeActivity = max(time.Now().UnixMilli(), at+1)
+					}
 				} else {
 					ls.ownerStopped = true
 				}

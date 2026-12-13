@@ -16,7 +16,7 @@ import (
 // secrets masked. A run with no known session is not sent: the gateway could
 // not tie it to a change.
 func (d *Daemon) recordTestRun(ctx context.Context, lc *localConn, rec protocol.TestRun) (protocol.TestRunResult, error) {
-	session, _ := d.connSession(lc)
+	session, _ := d.connSession(lc, rec.Cwd)
 	if session == "" {
 		return protocol.TestRunResult{Note: "not recorded: no session"}, nil
 	}
