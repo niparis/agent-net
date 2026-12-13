@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,16 +38,27 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 		ref = "refs/heads/" + name
 	}
 	base, err := gitOut(ctx, main, "rev-parse", "--verify", ref+"^{commit}")
+	remoteBase := false
 	if err != nil {
 		if ref != "HEAD" {
-			return fmt.Errorf("base branch %q does not exist: %w", requestedBase[0], err)
+			localErr := err
+			base, remoteBase, err = fetchRequestedRemoteBase(ctx, main, requestedBase[0])
+			if err != nil {
+				return fmt.Errorf("base branch %q does not exist: %w", requestedBase[0], err)
+			}
+			if !remoteBase {
+				return fmt.Errorf("base branch %q does not exist: %w", requestedBase[0], localErr)
+			}
+		} else {
+			if isGitWorktree(ctx, main) {
+				return errors.New("cannot make a worktree: this repository has no commit on HEAD: pass a base branch or check out a branch")
+			}
+			return fmt.Errorf("cannot make a worktree: %s is not a git repository with a commit (%v)", main, err)
 		}
-		if isGitWorktree(ctx, main) {
-			return errors.New("cannot make a worktree: this repository has no commit on HEAD: pass a base branch or check out a branch")
-		}
-		return fmt.Errorf("cannot make a worktree: %s is not a git repository with a commit (%v)", main, err)
 	}
-	base = d.workerStartBase(ctx, main, requestedName, base)
+	if !remoteBase {
+		base = d.workerStartBase(ctx, main, requestedName, base)
+	}
 	dir := filepath.Join(d.cfg.StateDir, "worktrees", w.id)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return err
@@ -104,6 +116,41 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 	}
 	d.wmu.Unlock()
 	return nil
+}
+
+// fetchRequestedRemoteBase resolves remote/branch only after the same name
+// failed as a local branch, so local branches keep precedence.
+func fetchRequestedRemoteBase(ctx context.Context, repo, name string) (string, bool, error) {
+	if !strings.Contains(name, "/") {
+		return "", false, nil
+	}
+	remotes, err := gitOut(ctx, repo, "remote")
+	if err != nil || remotes == "" {
+		return "", false, nil
+	}
+	remoteNames := strings.Split(remotes, "\n")
+	// Remote names may contain slashes, so prefer the longest configured name.
+	slices.SortFunc(remoteNames, func(a, b string) int { return len(b) - len(a) })
+	for _, remote := range remoteNames {
+		prefix := remote + "/"
+		if remote == "" || !strings.HasPrefix(name, prefix) || len(name) == len(prefix) {
+			continue
+		}
+		branch := strings.TrimPrefix(name, prefix)
+		remoteRef := "refs/remotes/" + remote + "/" + branch
+		fctx, cancel := context.WithTimeout(ctx, worktreeFetchTimeout)
+		_, fetchErr := gitOutWithContext(fctx, repo, "fetch", "--quiet", "--no-tags", remote, "+refs/heads/"+branch+":"+remoteRef)
+		cancel()
+		if fetchErr != nil {
+			return "", true, fetchErr
+		}
+		base, err := gitOut(ctx, repo, "rev-parse", "--verify", remoteRef+"^{commit}")
+		if err != nil {
+			return "", true, err
+		}
+		return base, true, nil
+	}
+	return "", false, nil
 }
 
 // staleConfigLockAge is how long an empty .git/config.lock must sit before the

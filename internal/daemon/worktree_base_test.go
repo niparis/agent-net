@@ -162,6 +162,45 @@ func TestWorktreeBaseRequestedBaseIgnoresUpstream(t *testing.T) {
 	}
 }
 
+func TestWorktreeBaseRequestedRemoteBranchFetchesFreshTip(t *testing.T) {
+	repo, _, other := baseTestRepo(t)
+	tip := baseTestCommit(t, other, "landed-by-pr.txt")
+	gitIn(t, other, "push", "-q", "origin", "main")
+
+	d, w, _ := baseTestWorker(t, repo)
+	if err := d.createWorktree(context.Background(), w, "origin/main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := baseTestHead(t, w.worktree); got != tip || w.base != tip {
+		t.Fatalf("worktree starts at %s, base %s, want freshly fetched origin/main %s", got, w.base, tip)
+	}
+}
+
+func TestWorktreeBaseLocalBranchWinsOverRemoteBranch(t *testing.T) {
+	repo, _, other := baseTestRepo(t)
+	gitIn(t, repo, "checkout", "-q", "-b", "origin/main")
+	local := baseTestCommit(t, repo, "local-origin-main.txt")
+	tip := baseTestCommit(t, other, "remote-main.txt")
+	gitIn(t, other, "push", "-q", "origin", "main")
+
+	d, w, _ := baseTestWorker(t, repo)
+	if err := d.createWorktree(context.Background(), w, "origin/main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := baseTestHead(t, w.worktree); got != local || w.base != local {
+		t.Fatalf("worktree starts at %s, base %s, want local branch %s (remote is %s)", got, w.base, local, tip)
+	}
+}
+
+func TestWorktreeBaseUnknownBranchKeepsClearError(t *testing.T) {
+	repo, _, _ := baseTestRepo(t)
+	d, w, _ := baseTestWorker(t, repo)
+	err := d.createWorktree(context.Background(), w, "origin/does-not-exist")
+	if err == nil || !strings.Contains(err.Error(), `base branch "origin/does-not-exist" does not exist`) {
+		t.Fatalf("unknown base error = %v, want clear missing-base error", err)
+	}
+}
+
 // Naming the default branch as the base gives the same start as no base: the
 // fetched origin tip. A local main that is behind lacks the day's merged commits.
 func TestWorktreeBaseRequestedDefaultBranchStartsAtUpstreamTip(t *testing.T) {
