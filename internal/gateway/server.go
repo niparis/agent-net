@@ -2518,6 +2518,9 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 	case protocol.FrameClientError:
 		return g.handleClientError(raw)
 
+	case protocol.OpRoleNetwork:
+		return st.RoleNetwork()
+
 	case "lead.resolve":
 		var p struct {
 			Address string `json:"address"`
