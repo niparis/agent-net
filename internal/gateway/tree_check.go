@@ -145,8 +145,7 @@ func (s *Store) checkTree() ([]treeViolation, error) {
 
 // agentNetLeadSession is the session of the agent-net lead that gets the
 // self-check items: the lead session of the agent-net Repo's lead Agent, or
-// its latest session. Empty when there is none; the item then goes to the
-// chief, as any check does.
+// its latest session. Empty when there is none.
 func (s *Store) agentNetLeadSession() (string, error) {
 	var repo string
 	if err := s.db.QueryRow(`SELECT id FROM repos WHERE id='agent-net' OR display_name='agent-net' ORDER BY id='agent-net' DESC LIMIT 1`).Scan(&repo); err != nil {

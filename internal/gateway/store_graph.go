@@ -59,7 +59,7 @@ func graphKind(tx *sql.Tx, name string) (string, error) {
 }
 func graphRecord(tx *sql.Tx, typ, node, attr, old, value, actor string, at int64) error {
 	switch actor {
-	case "owner", "cto", protocol.CTOOwnerWordsActor, chiefDefaultCharterActor:
+	case "owner", "cto", protocol.CTOOwnerWordsActor:
 	case "":
 		return reject("actor required")
 	default:

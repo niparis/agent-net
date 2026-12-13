@@ -221,7 +221,6 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 		query string
 		args  []any
 	}{
-		{`UPDATE gateway_state SET value=? WHERE key='chief_session' AND value=?`, []any{newSessionID, sessionID}},
 		// A merger place follows the conversation, unless the new record is
 		// already the merger of another project.
 		{`UPDATE repos SET merger_session=? WHERE merger_session=? AND NOT EXISTS (SELECT 1 FROM repos WHERE merger_session=?)`, []any{newSessionID, sessionID, newSessionID}},

@@ -490,10 +490,9 @@ func TestNestedBatchDeliveryClosesEveryOriginal(t *testing.T) {
 	}
 }
 
-// An urgent message from the owner's chief of staff or from the CTO passes a
-// full inbox. A normal message from the chief is still refused, and so is an
-// urgent one from an ordinary session.
-func TestUrgentFromChiefAndCTOPassesFullInbox(t *testing.T) {
+// An urgent message from the CTO passes a full inbox. A normal message from the
+// CTO is still refused, and so is an urgent one from an ordinary session.
+func TestUrgentFromCTOPassesFullInbox(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	a, b := twoSessions(t, s)
@@ -504,31 +503,21 @@ func TestUrgentFromChiefAndCTOPassesFullInbox(t *testing.T) {
 		}
 	}
 	node := mustNode(t, s, a)
-	chief, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "chief", Name: "chief"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	cto, _, err := s.upsertSession(s.db, node, protocol.SessionInfo{Harness: "cto", NativeID: "cto", Name: "CTO"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for key, session := range map[string]string{chiefSessionKey: chief, "cto_session": cto} {
-		if _, err := s.db.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES(?,?,0)
-			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, session); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: chief, Recipient: b, Type: protocol.TypeRequest,
-		Body: "chief urgent", IdempotencyKey: "chief-urgent", Urgent: true}); err != nil {
-		t.Fatalf("the chief's urgent message was refused: %v", err)
+	if _, err := s.db.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES('cto_session',?,0)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, cto); err != nil {
+		t.Fatal(err)
 	}
 	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: cto, Recipient: b, Type: protocol.TypeRequest,
 		Body: "cto urgent", IdempotencyKey: "cto-urgent", Urgent: true}); err != nil {
 		t.Fatalf("the CTO's urgent message was refused: %v", err)
 	}
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: chief, Recipient: b, Type: protocol.TypeRequest,
-		Body: "chief normal", IdempotencyKey: "chief-normal"}); err == nil {
-		t.Fatal("the chief's normal message skipped the full inbox")
+	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: cto, Recipient: b, Type: protocol.TypeRequest,
+		Body: "cto normal", IdempotencyKey: "cto-normal"}); err == nil {
+		t.Fatal("the CTO's normal message skipped the full inbox")
 	}
 	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeRequest,
 		Body: "ordinary urgent", IdempotencyKey: "ordinary-urgent", Urgent: true}); err == nil {

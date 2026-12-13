@@ -2,8 +2,8 @@ package protocol
 
 // Claude Code permission grants. Only the owner's direct instruction grants a
 // permission rule or a folder trust: the owner at the command line, or the CTO
-// with his quoted words. An agent that needs a permission asks the chief of
-// staff or the CTO with a plain message. The gateway tells each target machine
+// with his quoted words. An agent that needs a permission asks the CTO with a
+// plain message. The gateway tells each target machine
 // to write <repo>/.claude/settings.local.json, or to trust the folder, and
 // stores nothing.
 
@@ -20,7 +20,7 @@ const (
 const FramePermissionApply = "permission.apply"
 
 // FramePermissionTrustAsk lets a daemon tell the gateway that a local start
-// answered needs_trust, so the gateway asks the chief of staff. It writes
+// answered needs_trust, so the gateway asks the CTO. It writes
 // nothing.
 const FramePermissionTrustAsk = "permission.trust_ask"
 

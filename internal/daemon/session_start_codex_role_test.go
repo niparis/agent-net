@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ func requireCodexRolePolicy(t *testing.T, params map[string]any) map[string]any 
 	return cfg
 }
 
-// A chief and a merger need unattended turns on the shared app server. The
+// A merger needs unattended turns on the shared app server. The
 // model effort must survive the sandbox configuration.
 func TestCodexRoleStartUsesUnattendedPolicy(t *testing.T) {
 	n, _, f := codexRoleFixture(t)
@@ -51,84 +52,55 @@ func TestCodexRoleStartUsesUnattendedPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ role, dir string }{{"chief", t.TempDir()}, {"merger", merger}} {
-		t.Run(tc.role, func(t *testing.T) {
-			r, err := n.d.prepareOwnerCodex(context.Background(), protocol.StartedSession{ID: "start_" + tc.role, Type: tc.role, Harness: "codex", Path: tc.dir, Model: "gpt-fake:high"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			params := sharedThreadParams(f, r.NativeID)
-			cfg := requireCodexRolePolicy(t, params)
-			if cfg["model_reasoning_effort"] != "high" {
-				t.Fatalf("model effort lost: %v", cfg)
-			}
-			if tc.role == "merger" {
-				if shell, ok := cfg["shell_environment_policy"]; ok {
-					t.Fatalf("merger session sets an environment policy: %v", shell)
-				}
-				sandbox := cfg["sandbox_workspace_write"].(map[string]any)
-				roots := anyStrings(sandbox["writable_roots"])
-				userCache, err := os.UserCacheDir()
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, want := range []string{filepath.Join(repo, ".git", "objects"), filepath.Join(repo, ".git", "refs"), filepath.Join(repo, ".git", "logs"), filepath.Join(repo, ".git", "worktrees", "shop"), userCache} {
-					found := false
-					for _, root := range roots {
-						found = found || root == want
-					}
-					if !found {
-						t.Errorf("writable roots %v lack %s", roots, want)
-					}
-				}
-			}
-		})
+	r, err := n.d.prepareOwnerCodex(context.Background(), protocol.StartedSession{ID: "start_merger", Type: "merger", Harness: "codex", Path: merger, Model: "gpt-fake:high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := requireCodexRolePolicy(t, sharedThreadParams(f, r.NativeID))
+	if cfg["model_reasoning_effort"] != "high" {
+		t.Fatalf("model effort lost: %v", cfg)
+	}
+	if shell, ok := cfg["shell_environment_policy"]; ok {
+		t.Fatalf("merger session sets an environment policy: %v", shell)
+	}
+	roots := anyStrings(cfg["sandbox_workspace_write"].(map[string]any)["writable_roots"])
+	userCache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{filepath.Join(repo, ".git", "objects"), filepath.Join(repo, ".git", "refs"), filepath.Join(repo, ".git", "logs"), filepath.Join(repo, ".git", "worktrees", "shop"), userCache} {
+		if !slices.Contains(roots, want) {
+			t.Errorf("writable roots %v lack %s", roots, want)
+		}
 	}
 }
 
-// The policy also applies when a saved chief or merger is woken by a message.
+// The policy also applies when a saved merger is woken by a message.
 func TestCodexRoleWakeKeepsUnattendedPolicy(t *testing.T) {
 	n, g, f := codexRoleFixture(t)
-	for _, role := range []string{"chief", "merger"} {
-		t.Run(role, func(t *testing.T) {
-			dir := t.TempDir()
-			id, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{Harness: "codex", NativeID: "sleeping-" + role, Cwd: dir})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if role == "chief" {
-				if err := g.gw.Store().SetChief(protocol.ChiefSetRequest{SessionID: id}, "owner"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			a := protocol.AgentView{SessionID: id, Harness: "codex", NativeID: "sleeping-" + role, Cwd: dir}
-			if role == "merger" {
-				a.Type = "merger"
-			}
-			if err := n.d.wakeCodex(context.Background(), a); err != nil {
-				t.Fatal(err)
-			}
-			cfg := requireCodexRolePolicy(t, sharedThreadParams(f, a.NativeID))
-			if role == "merger" {
-				if shell, ok := cfg["shell_environment_policy"]; ok {
-					t.Fatalf("woken merger session sets an environment policy: %v", shell)
-				}
-			}
-		})
+	dir := t.TempDir()
+	id, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{Harness: "codex", NativeID: "sleeping-merger", Cwd: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := protocol.AgentView{SessionID: id, Type: "merger", Harness: "codex", NativeID: "sleeping-merger", Cwd: dir}
+	if err := n.d.wakeCodex(context.Background(), a); err != nil {
+		t.Fatal(err)
+	}
+	cfg := requireCodexRolePolicy(t, sharedThreadParams(f, a.NativeID))
+	if shell, ok := cfg["shell_environment_policy"]; ok {
+		t.Fatalf("woken merger session sets an environment policy: %v", shell)
 	}
 }
 
 func TestCodexRoleManualResumeKeepsUnattendedPolicy(t *testing.T) {
 	n, g, f := codexRoleFixture(t)
 	dir := t.TempDir()
-	id, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{Harness: "codex", NativeID: "saved-chief", Cwd: dir})
+	id, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{Harness: "codex", NativeID: "saved-merger", Cwd: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := g.gw.Store().SetChief(protocol.ChiefSetRequest{SessionID: id}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	a := protocol.AgentView{SessionID: id, NodeID: n.d.NodeID(), Harness: "codex", NativeID: "saved-chief", Cwd: dir}
+	a := protocol.AgentView{SessionID: id, Type: "merger", NodeID: n.d.NodeID(), Harness: "codex", NativeID: "saved-merger", Cwd: dir}
 	if _, err := n.d.resumeAgent(context.Background(), a, "", "", false); err != nil {
 		t.Fatal(err)
 	}

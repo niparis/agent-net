@@ -45,7 +45,7 @@ func (d *Daemon) sessionStart(ctx context.Context, p protocol.SessionStartReques
 	// The daemon that takes the request says who wrote the first message.
 	// Every start here that does not carry the owner's words comes from the
 	// CTO: its tools, an approved proposal, or a role agent-net starts for it
-	// (the chief, a merger). That text goes out from the CTO's session.
+	// (a merger). That text goes out from the CTO's session.
 	p.FirstMessageFrom, p.FirstMessageWriter, p.FirstMessageWriterCTO = "", "", false
 	if p.FirstMessage != "" && !p.FirstMessageByOwner {
 		p.FirstMessageFrom = d.ctoSessionID()
@@ -349,7 +349,7 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 		ID:            startRef,
 		LimitReserved: reserved,
 		MCPProfile:    p.MCPProfile,
-		AutoMemoryOff: p.AutoMemoryOff || p.Chief,
+		AutoMemoryOff: p.AutoMemoryOff,
 		FullPower:     p.FullPower,
 		InitialPrompt: p.InitialPrompt,
 		RoleSkills:    p.RoleSkills,
@@ -370,9 +370,6 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 	}()
 	if p.Merger {
 		r.Type = "merger"
-	}
-	if p.Chief {
-		r.Type = "chief"
 	}
 	if r.AgentID != "" && r.Harness != "codex" && r.Harness != "opencode" {
 		if err := d.reserveStartAgent(ctx, r.Harness, "", r.AgentID, r.ID, r.Path, r.Project); err != nil {
@@ -405,9 +402,6 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 	// launch settings too, so the start does not depend on the settings file.
 	// Mouse tracking comes from the user's Claude settings, which the daemon
 	// owns (decision 0128); a launch carries no copy of it.
-	if p.Chief {
-		name = "chief of staff"
-	}
 	in := claudeStartInput{
 		Name:          name,
 		Settings:      claudeSettingsWithMCPAnswers("", r.Path),
@@ -646,7 +640,7 @@ func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, 
 	}
 	r := d.resumeRecord(a)
 	if a.Harness == "codex" || a.Harness == "opencode" {
-		r.Type = d.resumedRole(ctx, a)
+		r.Type = resumedRole(a)
 	}
 	if a.Harness == "opencode" {
 		return d.resumeOwnerOpenCode(ctx, r, socket, pane)
@@ -676,13 +670,11 @@ func (d *Daemon) resumeRecord(a protocol.AgentView) protocol.StartedSession {
 	return protocol.StartedSession{Resumes: a.SessionID, ID: protocol.NewID("start"), Status: "starting", NodeID: d.cfg.NodeID, Hostname: d.hostName(), Harness: a.Harness, Project: firstNonEmpty(a.Profile.Name, a.Title, a.NativeID), Path: a.Cwd, NativeID: a.NativeID, StartedAt: time.Now().Unix()}
 }
 
-// The merger is recorded on the session; the chief is the pinned session.
-func (d *Daemon) resumedRole(ctx context.Context, a protocol.AgentView) string {
+// resumedRole is the role a woken or resumed session keeps. Only a merger has
+// one, recorded on the session.
+func resumedRole(a protocol.AgentView) string {
 	if a.Type == "merger" {
 		return "merger"
-	}
-	if d.isChiefSession(ctx, a.SessionID) {
-		return "chief"
 	}
 	return ""
 }
@@ -738,19 +730,13 @@ func (d *Daemon) moveToBackground(ctx context.Context, a protocol.AgentView, soc
 // the spec names, empty when Claude keeps its own choice.
 func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, model string) {
 	role := a.Type == "merger" || a.Harness == "cto" || (a.SessionID != "" && a.SessionID == d.ctoSessionID())
-	// A resumed chief keeps what its start had: no harness memory. Its start
-	// turns auto memory off the same way, through its roleSpec.
-	chief := d.isChiefSession(context.Background(), a.SessionID)
-	if chief {
-		role = true
-	}
 	// Claude Code resumes a conversation on its own default model unless told
 	// otherwise. A role session goes back to the model it was asked to run,
 	// or else the one it runs, never to that default.
 	if role {
 		model = firstNonEmpty(a.RequestedModel, a.Model)
 	}
-	spec = d.claudeStartSpec(claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers("", a.Cwd), AutoMemoryOff: chief, FullPower: chief})
+	spec = d.claudeStartSpec(claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers("", a.Cwd)})
 	return spec, model
 }
 

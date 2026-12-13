@@ -10,7 +10,7 @@ import (
 
 // The org is a three-level pyramid (decision 0205), computed on read:
 //
-//   - the CTO and the chief of staff sit under the owner;
+//   - the CTO sits under the owner;
 //   - the lead Agent of each live Repo sits under the CTO;
 //   - a merger sits under the lead of its Repo;
 //   - any other Agent sits under the lead of the Repo it works in, or under
@@ -64,12 +64,6 @@ func agentParentsQ(q leadDB) (map[string]string, error) {
 	}
 	rows.Close()
 
-	var chiefAgent string
-	err = q.QueryRow(`SELECT COALESCE(agent_id,'') FROM sessions WHERE id=(SELECT value FROM gateway_state WHERE key='chief_session')`).Scan(&chiefAgent)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-
 	mergerRepo, err := orgPairs(q, `SELECT s.agent_id, MIN(r.id) FROM repos r JOIN sessions s ON s.id=r.merger_session WHERE s.agent_id IS NOT NULL GROUP BY s.agent_id`)
 	if err != nil {
 		return nil, err
@@ -120,7 +114,7 @@ func agentParentsQ(q leadDB) (map[string]string, error) {
 	parents := make(map[string]string, len(agents))
 	for _, a := range agents {
 		switch {
-		case a.id == "cto" || a.id == chiefAgent:
+		case a.id == "cto":
 			parents[a.id] = protocol.OrgRoot
 		case a.role == "merger":
 			repo := mergerRepo[a.id]

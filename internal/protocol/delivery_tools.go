@@ -34,7 +34,7 @@ type StepClaimArgs struct {
 	StepRef
 	Commit string `json:"commit"`
 	// Reviewer is a session id. Set it to name that session, for example the
-	// CTO or the chief of staff, as the one who reports this accept or review
+	// CTO, as the one who reports this accept or review
 	// step instead of you. Only the caller may name one. Naming ends with the
 	// revision.
 	Reviewer string `json:"reviewer,omitempty"`

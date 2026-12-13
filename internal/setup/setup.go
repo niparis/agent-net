@@ -234,7 +234,7 @@ func (r *runner) setupRoles(ctx context.Context) {
 		return
 	}
 	if r.statusClient == nil {
-		for _, role := range []string{protocol.RoleCTO, protocol.RoleChief, protocol.RoleMerger} {
+		for _, role := range []string{protocol.RoleCTO, protocol.RoleMerger} {
 			r.step(role+" model", "not checked (daemon is not connected)", nil)
 		}
 		return
@@ -254,7 +254,7 @@ func (r *runner) setupRoles(ctx context.Context) {
 	for _, role := range result.Kept {
 		kept[role] = true
 	}
-	for _, role := range []string{protocol.RoleCTO, protocol.RoleChief, protocol.RoleMerger} {
+	for _, role := range []string{protocol.RoleCTO, protocol.RoleMerger} {
 		text := "install or sign in: Codex, OpenCode or Claude Code"
 		switch {
 		case kept[role]:

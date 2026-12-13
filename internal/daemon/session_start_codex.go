@@ -144,7 +144,7 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 func (d *Daemon) codexOwnerRolePolicy(ctx context.Context, r protocol.StartedSession, params map[string]any) map[string]any {
 	config := map[string]any{}
 	profile := toolcatalog.Role(r.MCPProfile)
-	unattended := r.FullPower || r.Type == "chief" || r.Type == "merger"
+	unattended := r.FullPower || r.Type == "merger"
 	if unattended && !codexFullAccess(params, r.FullPower, profile) {
 		params["approvalPolicy"] = "never"
 		var roots []string

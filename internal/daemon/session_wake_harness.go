@@ -129,7 +129,7 @@ func (d *Daemon) wakeGuard(a protocol.AgentView) error {
 // daemon registers it, and the gateway delivers the queued messages with
 // thread/queue/add. No turn starts here and no window opens.
 func (d *Daemon) wakeCodex(ctx context.Context, a protocol.AgentView) error {
-	r := protocol.StartedSession{ID: protocol.NewID("wake"), Status: "starting", NodeID: d.cfg.NodeID, Hostname: d.hostName(), Harness: "codex", Path: a.Cwd, NativeID: a.NativeID, Type: d.resumedRole(ctx, a)}
+	r := protocol.StartedSession{ID: protocol.NewID("wake"), Status: "starting", NodeID: d.cfg.NodeID, Hostname: d.hostName(), Harness: "codex", Path: a.Cwd, NativeID: a.NativeID, Type: resumedRole(a)}
 	r, err := d.prepareOwnerCodexThread(ctx, r, true)
 	if err != nil {
 		return fmt.Errorf("cannot resume the Codex thread: %w", err)
@@ -206,7 +206,7 @@ func (d *Daemon) wakeOpenCode(ctx context.Context, a protocol.AgentView) error {
 	}
 	api := openCodeWorkerAPI(ctx, service.URL, service.Password)
 	directory := strings.ReplaceAll(url.QueryEscape(a.Cwd), "+", "%20")
-	role := d.resumedRole(ctx, a)
+	role := resumedRole(a)
 	for _, step := range []struct {
 		op opencodeapi.Operation
 		id string
@@ -309,7 +309,7 @@ func (d *Daemon) attachLive(ctx context.Context, a protocol.AgentView, ls *local
 // resume does, for a role session the shared service already holds. An
 // ordinary session has nothing to check.
 func (d *Daemon) ensureLiveOpenCodeRole(ctx context.Context, a protocol.AgentView, ls *localSession) error {
-	if d.resumedRole(ctx, a) == "" {
+	if resumedRole(a) == "" {
 		return nil
 	}
 	nativeID, cwd := firstNonEmpty(a.NativeID, ls.info.NativeID), firstNonEmpty(a.Cwd, ls.info.Cwd)

@@ -24,9 +24,9 @@ type graphRow struct {
 }
 
 // graphRows lists the visible nodes in org pyramid order (decision 0205): the
-// owner's other agents (the chief of staff) and the CTO on top, then under the
-// CTO each repo lead with the agents and repos under it, indented by depth.
-// Then come the connected apps and the repos with no lead, both under the CTO.
+// CTO on top, then under it each repo lead with the agents and repos under it,
+// indented by depth. Then come the connected apps and the repos with no lead,
+// both under the CTO.
 func (m Model) graphRows() []graphRow {
 	byKey := map[string]protocol.Node{}
 	var keep []protocol.Node
@@ -118,26 +118,23 @@ func (m Model) graphParent(n protocol.Node, cto string, byKey map[string]protoco
 	return cto
 }
 
-// graphRank orders siblings. At the top: the owner's other agents (the chief of
-// staff), then the CTO. A row's children follow it, so the chief sits above the
-// CTO's branch and stays in view. Under a lead: its agents, then its repos.
-// Under the CTO: the leads, the connected apps, then the repos with no lead.
+// graphRank orders siblings. At the top: the CTO. Under a lead: its agents,
+// then its repos. Under the CTO: the leads, the connected apps, then the repos
+// with no lead.
 func graphRank(n protocol.Node) int {
 	switch {
 	case graphIsCTO(n):
-		return 1
-	case n.ReportsTo == protocol.OrgRoot && !graphIsBot(n):
 		return 0
 	case graphIsBot(n):
-		return 3
+		return 2
 	}
 	switch graphKindLabel(n) {
 	case "agent":
-		return 2
+		return 1
 	case "repo":
-		return 4
+		return 3
 	}
-	return 5
+	return 4
 }
 
 // graphParentKey is the key of the lead a node reports to: an agent's

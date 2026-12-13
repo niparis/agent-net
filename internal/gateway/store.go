@@ -2453,13 +2453,11 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 	// A reply remains permitted throughout a CTO-started conversation.
 	leadRequest := false
 	leadAgent := ""
-	chiefSender := false
 	if m.To == ctoID && ctoID != "" {
-		var harness, chief string
-		if err = tx.QueryRow(`SELECT harness, COALESCE((SELECT value FROM gateway_state WHERE key=?),'') FROM sessions WHERE id=?`, chiefSessionKey, m.From).Scan(&harness, &chief); err != nil {
+		var harness string
+		if err = tx.QueryRow(`SELECT harness FROM sessions WHERE id=?`, m.From).Scan(&harness); err != nil {
 			return msg, false, err
 		}
-		chiefSender = m.From == chief
 		allowed := protocol.IsOwner(harness)
 		if !allowed && p.WorkerNotice {
 			var workerOwner string
@@ -2479,8 +2477,8 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 			// it, so the parent shows that the CTO wrote in this thread.
 			allowed = root == ctoID || rootCTO || (p.ParentID != "" && parent.From == ctoID)
 		}
-		// A session whose lead is the CTO may start a request; the chief may
-		// also send a standalone notification. Threads stay reply-only. A worker
+		// A session whose lead is the CTO may start a request. Threads stay
+		// reply-only. A worker
 		// notice is never such a request: only a CTO worker sends one
 		// unasked, and any worker may answer in a CTO thread (above).
 		if !allowed && m.Type == protocol.TypeRequest && m.ParentID == "" && !threaded && !p.WorkerNotice {
@@ -2489,9 +2487,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 				return msg, false, err
 			}
 			leadRequest = allowed
-		}
-		if !allowed && chiefSender && m.Type == protocol.TypeNotification && m.ParentID == "" && !threaded && !p.WorkerNotice {
-			allowed = true
 		}
 		if !allowed {
 			// The refusal names the session's lead, as its place text does.
@@ -2507,7 +2502,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 	// wait for the CTO and are released when the window allows.
 	holdKind := ""
 	var holdUntil int64
-	if leadRequest && !chiefSender {
+	if leadRequest {
 		until, limit, label, err := ctoRequestHold(tx, leadAgent, ctoID, now, "")
 		if err != nil {
 			return msg, false, err
@@ -2568,8 +2563,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 		filesJSON = string(raw)
 	}
 	// A progress reply can give the time its work is due. The owed-reply check
-	// holds its reminder until then. A send's follow_up_at is a chief follow-up
-	// instead, recorded below.
+	// holds its reminder until then.
 	progress, progressUntil := 0, int64(0)
 	if p.Progress {
 		progress = 1

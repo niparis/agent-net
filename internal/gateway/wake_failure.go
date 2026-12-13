@@ -19,7 +19,7 @@ const wakeFailedKeyPrefix = "wake-failed:"
 // Claude in terminal or background mode, Codex, OpenCode; not Pi; never
 // workers) is woken by a message when wake_on_message is on (the default).
 // Autonomy wake still allows it for backward compatibility; loop ticks still
-// count; step messages keep their own rule. A role session (the chief or a
+// count; step messages keep their own rule. A role session (a
 // merger) is always allowed. agy passes here too, because wakeForMessage lets
 // only its step messages this far (stepWakeHarness).
 func (g *Gateway) wakeAllowed(a protocol.AgentView, autonomy bool) bool {

@@ -46,7 +46,6 @@ var ctoOpGroupOrder = []string{"Delivery", "Owner reads", "Owner changes"}
 // gateway still refuses an unknown argument where it decodes the request.
 var ctoOwnerOpTypes = map[string]reflect.Type{
 	"charter_history": reflect.TypeOf(protocol.GraphHistoryRequest{}),
-	"chief_set":       reflect.TypeOf(protocol.ChiefSetRequest{}),
 	"gateway_backup": reflect.TypeOf(struct {
 		Path string `json:"path"`
 	}{}),
@@ -65,7 +64,6 @@ var ctoOwnerOpTypes = map[string]reflect.Type{
 
 var ctoOwnerOpExamples = map[string]string{
 	"charter_history":       `{"node":"architect"}`,
-	"chief_set":             `{"harness":"claude","model":"opus","effort":"medium"}`,
 	"gateway_backup":        `{"path":"/tmp/agent-net-backup"}`,
 	"notes_copy":            `{"from_agent":"agent-net","to_agent":"agent-net-lead"}`,
 	"session_agent_set":     `{"session_id":"s_1234","agent":"agent-net-lead","copy_notes":true}`,

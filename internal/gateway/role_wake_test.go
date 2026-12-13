@@ -11,13 +11,13 @@ import (
 )
 
 // A role session is woken for a message whatever its agent's wake and
-// autonomy settings say: the chief and the merger are what the other agents
+// autonomy settings say: a merger is what the other agents
 // rely on, so a setting made for a coding session must not leave them asleep
 // (decision 0171, phase 2). The wake frame carries the autonomy the machine
 // needs to wake a Codex or OpenCode session.
 func TestRoleSessionsAreWokenForAMessage(t *testing.T) {
 	for _, harness := range []string{"claude", "codex", "opencode"} {
-		for _, role := range []string{"chief", "merger"} {
+		for _, role := range []string{"merger"} {
 			t.Run(role+" on "+harness, func(t *testing.T) {
 				p := newWakeProbe(t)
 				id := p.offline(t, harness, protocol.ModeForeground, protocol.AutonomyOff)
@@ -95,14 +95,10 @@ func TestReadyStepWakesOfflineCodexAndOpenCodeMerger(t *testing.T) {
 	}
 }
 
-// pinRole makes a session the chief or the project's merger.
+// pinRole makes a session the project's merger.
 func pinRole(t *testing.T, s *Store, role, node, session string) {
 	t.Helper()
 	switch role {
-	case "chief":
-		if err := s.SetChief(protocol.ChiefSetRequest{SessionID: session}, "owner"); err != nil {
-			t.Fatal(err)
-		}
 	case "merger":
 		if err := s.SetMerger(protocol.MergerSetRequest{Project: "proj", NodeID: node, SessionID: session}, "owner"); err != nil {
 			t.Fatal(err)

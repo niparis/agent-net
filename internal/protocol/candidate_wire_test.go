@@ -27,7 +27,7 @@ func TestRoleListWireForm(t *testing.T) {
 	if string(got) != want {
 		t.Fatalf("role pick request\n got %s\nwant %s", got, want)
 	}
-	if _, err := json.Marshal(RolePickRequest{Role: RoleChief}); err != nil {
+	if _, err := json.Marshal(RolePickRequest{Role: RoleMerger}); err != nil {
 		t.Fatal(err)
 	}
 	settings := CTOSettings{
