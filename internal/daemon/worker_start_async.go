@@ -249,11 +249,6 @@ func (d *Daemon) settleAccepted(id string, res *protocol.WorkerStartResult, err 
 	switch {
 	case err != nil || res == nil:
 		// Did not start: nothing is queued and no worker exists.
-	case res.Status == "starting":
-		// The launching machine sends the final notice after task delivery.
-		// Retire this daemon's restart fallback rather than waking twice.
-		d.st.dropStartOutcome(startReportOutcomeKey(id))
-		return
 	case res.Status == "queued":
 		e.Queue = res.QueueID
 	default:
