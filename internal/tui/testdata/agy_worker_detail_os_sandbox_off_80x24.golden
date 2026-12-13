@@ -16,9 +16,9 @@ Selected session ─────────────────────
   function none: add a `# Project: <one line>` line… │
   trust    -                                         │
   rule     normal                                    │
-  sandbox  NOT sandboxed: the OS sandbox is turned   │
-           off for this project in node.json; agy's  │
-           own sandbox does not enforce it           │
+  sandbox  NOT sandboxed: OS sandbox off (node.json) │
   remote   -                                         │
+  source   seen in a session and registered          │
   messages 14:03  -> you (on Mac)  reply  delivered  │
+           14:00  <- you (on Mac)  request  replied  │
 up/down select  enter open  m msg  x stop or remove  G groups  p pin  q quit

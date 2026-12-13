@@ -1000,23 +1000,26 @@ func WorkerEnforcedLine(level string) string {
 	return "Enforced for " + WorkerEnforcedBy(level) + ", and for Pi, OpenCode and agy (OS sandbox)."
 }
 
-// WorkerNotSandboxed says that a worker has no sandbox at all and why, or ""
-// when it has one. The notices and the TUI share these words.
-func WorkerNotSandboxed(harness, osSandbox string) string {
+// WorkerNotSandboxed says that a worker has no sandbox at all and why: in full
+// for the notices, and short enough for one row of the TUI detail at 80
+// columns. Both are "" when it has one.
+func WorkerNotSandboxed(harness, osSandbox string) (full, short string) {
+	const not = "NOT sandboxed: "
 	if missing := ClaudeSandboxMissing(osSandbox); missing != "" {
-		return "NOT sandboxed: Claude sandbox needs " + missing + ", install it on the worker's machine"
+		return not + "Claude sandbox needs " + missing + ", install it on the worker's machine", not + "needs " + missing
 	}
-	const off = "NOT sandboxed: the OS sandbox is turned off for this project in node.json"
+	const off = not + "the OS sandbox is turned off for this project in node.json"
+	const offShort = not + "OS sandbox off (node.json)"
 	switch {
 	case OSSandboxWrapper(osSandbox) != "":
 	case osSandbox == OSSandboxNoneMacOS:
-		return "NOT sandboxed: this Mac daemon runs the OS sandbox only for projects in workers.os_sandbox in node.json"
+		return not + "this Mac daemon runs the OS sandbox only for projects in workers.os_sandbox in node.json", not + "not in workers.os_sandbox"
 	case harness == "pi" || harness == "opencode":
-		return off
+		return off, offShort
 	case harness == "agy":
-		return off + "; agy's own sandbox does not enforce it"
+		return off + "; agy's own sandbox does not enforce it", offShort
 	}
-	return ""
+	return "", ""
 }
 
 // WorkerPermissionsLine describes the effective project level, and what
@@ -1024,7 +1027,7 @@ func WorkerNotSandboxed(harness, osSandbox string) string {
 // no level and no promise about where it writes, only the reason. A harness
 // that does not enforce the level otherwise has the names of those that do.
 func WorkerPermissionsLine(level, harness, osSandbox string) string {
-	if off := WorkerNotSandboxed(harness, osSandbox); off != "" {
+	if off, _ := WorkerNotSandboxed(harness, osSandbox); off != "" {
 		return "permissions: " + off
 	}
 	level = WorkerPermissionsOrDefault(level)

@@ -204,27 +204,24 @@ func (m Model) detailLeft(a protocol.AgentView, w, n int) (string, []string) {
 	if a.Profile.Expertise != "" {
 		out = append(out, kv("expert", a.Profile.Expertise))
 	}
-	// wrapped is a labelled row whose value continues in its own column.
-	wrapped := func(label, value string) {
-		for i, line := range wrap(sanitize(value), max(w-lw-3, 8)) {
+	out = append(out, kv("trust", m.requestRuleBadge(a)))
+	out = append(out, kv("rule", m.wildcardRule(firstNonEmpty(a.Repo.Project, a.Profile.Project))))
+	// The authority is the text the session reads in its instructions, so the
+	// pane and the session cannot differ (decision 0166). It is a labelled row
+	// with the value wrapped in its own column.
+	if words := authorityWords(a.Scopes); words != "" {
+		for i, line := range wrap(words, max(w-lw-3, 8)) {
 			if i == 0 {
-				out = append(out, kv(label, line))
+				out = append(out, clip("  "+sDim.Render(cell("allowed", lw))+" "+line, w))
 			} else {
 				out = append(out, clip(strings.Repeat(" ", lw+3)+line, w))
 			}
 		}
 	}
-	out = append(out, kv("trust", m.requestRuleBadge(a)))
-	out = append(out, kv("rule", m.wildcardRule(firstNonEmpty(a.Repo.Project, a.Profile.Project))))
-	// The authority is the text the session reads in its instructions, so the
-	// pane and the session cannot differ (decision 0166).
-	if words := authorityWords(a.Scopes); words != "" {
-		wrapped("allowed", words)
-	}
 
 	if a.Worker != nil && a.Worker.Permissions != "" {
 		value := a.Worker.Permissions
-		switch off := protocol.WorkerNotSandboxed(a.Harness, a.Worker.OSSandbox); {
+		switch _, off := protocol.WorkerNotSandboxed(a.Harness, a.Worker.OSSandbox); {
 		case off != "":
 			value = off
 		case protocol.OSSandboxWrapper(a.Worker.OSSandbox) != "":
@@ -232,7 +229,7 @@ func (m Model) detailLeft(a protocol.AgentView, w, n int) (string, []string) {
 		case protocol.WorkerEnforcer(value, a.Harness, "") == "":
 			value += " (not enforced yet)"
 		}
-		wrapped("sandbox", value)
+		out = append(out, kv("sandbox", value))
 	}
 	out = append(out, kv("remote", dashIfEmpty(a.Repo.Remote)))
 	// A linked git worktree (not the main working tree), or a folder inside
