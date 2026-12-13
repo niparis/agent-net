@@ -9,11 +9,20 @@ import (
 	"github.com/niparis/agent-net/internal/mcpserver"
 )
 
+func ctoSpecFixture(spec mcpserver.CTOActionSpec) json.RawMessage {
+	fields := map[string]any{spec.Field: spec.Action}
+	if spec.Action == "operator" {
+		fields["method"], fields["arguments"] = "difficulty_set", map[string]any{}
+	}
+	b, _ := json.Marshal(fields)
+	return b
+}
+
 func ctoClassFixture(name string) json.RawMessage {
 	if name == "cto_op" {
 		return json.RawMessage(`{"method":"hidden_get","args":{}}`)
 	}
-	field := ctoActionField[name]
+	field := mcpserver.CTOActionField(name)
 	if field == "" {
 		return json.RawMessage(`{}`)
 	}
@@ -35,6 +44,12 @@ func ctoClassFixture(name string) json.RawMessage {
 }
 
 func TestCTOClassTableComplete(t *testing.T) {
+	for _, spec := range mcpserver.CTOActionSpecs() {
+		if _, err := ctoClass(spec.Tool, ctoSpecFixture(spec)); err != nil {
+			t.Errorf("%s %s: %v", spec.Tool, spec.Action, err)
+		}
+	}
+
 	ctx := context.Background()
 	a, b := mcp.NewInMemoryTransports()
 	ss, err := mcpserver.NewCTO(nil, "test").Connect(ctx, a, nil)
@@ -51,43 +66,12 @@ func TestCTOClassTableComplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Actions that moved to the op tier stay in the class table for cto_op,
-	// but they are no longer advertised on the typed tool.
-	moved := map[string]map[string]bool{"settings_change": {"operator": true}}
-	for _, op := range mcpserver.CTOOps() {
-		if op.Tool == "" {
+	for _, tool := range listed.Tools {
+		if mcpserver.CTOActionField(tool.Name) != "" {
 			continue
 		}
-		if moved[op.Tool] == nil {
-			moved[op.Tool] = map[string]bool{}
-		}
-		moved[op.Tool][op.Action] = true
-	}
-	for _, tool := range listed.Tools {
-		fixture := ctoClassFixture(tool.Name)
-		if _, err := ctoClass(tool.Name, fixture); err != nil {
+		if _, err := ctoClass(tool.Name, ctoClassFixture(tool.Name)); err != nil {
 			t.Errorf("%s: %v", tool.Name, err)
-		}
-		schemaRaw, _ := json.Marshal(tool.InputSchema)
-		var schema struct {
-			Properties map[string]struct {
-				Enum []string `json:"enum"`
-			} `json:"properties"`
-		}
-		if err := json.Unmarshal(schemaRaw, &schema); err != nil {
-			t.Fatal(err)
-		}
-		for field, actions := range ctoActions[tool.Name] {
-			var kept []string
-			for _, action := range actions {
-				if !moved[tool.Name][action] {
-					kept = append(kept, action)
-				}
-			}
-			got := schema.Properties[field].Enum
-			if len(got) != len(kept) {
-				t.Errorf("%s %s: schema actions %v, classes %v", tool.Name, field, got, kept)
-			}
 		}
 	}
 }
@@ -96,7 +80,7 @@ func TestCTOClassTableComplete(t *testing.T) {
 func TestCTOTalkRunsAtOnce(t *testing.T) {
 	for _, name := range []string{"cto_ui_show", "agent_message_send", "agent_message_reply"} {
 		ran := 0
-		_, err := routeCTOTool(context.Background(), name, ctoClassFixture(name), func(context.Context, string, json.RawMessage) (any, error) { ran++; return "ok", nil })
+		_, err := routeCTOTool(context.Background(), name, ctoClassFixture(name), func(context.Context, ctoResolved) (any, error) { ran++; return "ok", nil })
 		if err != nil || ran != 1 {
 			t.Fatalf("%s: ran=%d err=%v", name, ran, err)
 		}

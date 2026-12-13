@@ -6,353 +6,59 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/niparis/agent-net/internal/client"
-	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/toolcatalog"
 )
-
-// ctoField is one input field of a CTO tool. A fixed set of values carries an
-// enum, so the model sees the allowed values in the schema as well as the text.
-type ctoField struct {
-	typ        string
-	desc       string
-	enum       []string
-	properties map[string]any
-	items      map[string]any
-}
-
-// ctoToolDef is one CTO tool: its description and its input fields.
-type ctoToolDef struct {
-	compact bool // Internal concrete tools omit redundant short scalar labels.
-	desc    string
-	fields  map[string]ctoField
-}
-
-var ctoCharterAttrs = func() []string {
-	guide := protocol.CharterGuide()
-	attrs := make([]string, 0, len(guide))
-	for _, attr := range guide {
-		attrs = append(attrs, attr.Name)
-	}
-	return attrs
-}()
-
-var ctoEdgeKinds = append([]string(nil), protocol.EdgeKinds...)
-
-func settingsChangesField() ctoField {
-	return ctoField{typ: "array", desc: "Setting changes with key, level, scope, value or delete, and expect.", items: map[string]any{"type": "object", "additionalProperties": false, "required": []string{"key", "level", "scope"}, "properties": map[string]any{"key": map[string]any{"type": "string"}, "level": map[string]any{"type": "string"}, "scope": map[string]any{"type": "string"}, "value": map[string]any{}, "delete": map[string]any{"type": "boolean"}, "expect": map[string]any{}}}}
-}
-
-var ctoNodeSettings = []string{"tests_before_merge", "merge_authority", "worker_sandbox", "judge_consumers", "deploy_rule", "autonomy", "loop_every", "loop_prompt", "loop_mode", "loop_plan", "work_mode", "wake_on_message"}
-
-// ctoRoutingField is the field that selects the concrete operation of a merged
-// tool. The daemon keeps the authoritative action table.
-var ctoRoutingField = map[string]string{
-	"graph_change":    "action",
-	"session_change":  "action",
-	"worker_change":   "action",
-	"answer":          "kind",
-	"mcp_change":      "action",
-	"settings_change": "area",
-	"project_change":  "action",
-}
-
-// ctoTools holds the argument schemas of the merged CTO change tools. The
-// listed CTO tools come from the catalog; these schemas validate their calls.
-var ctoTools = map[string]ctoToolDef{
-	"sessions_archive": {desc: "Archive offline sessions at once; the owner can restore them.", fields: map[string]ctoField{
-		"ids": {typ: "array"}, "expected": {typ: "array"},
-		"name": {typ: "string"}, "folder": {typ: "string"}, "project": {typ: "string"},
-		"harness": {typ: "string"}, "created_before": {typ: "string"}, "ended_workers": {typ: "boolean"},
-	}},
-
-	"graph_change": {
-		desc: "Change the graph: charters, edges and typed repo or agent lifecycle. Node removal, agent tombstone and repo archive require owner approval; other changes apply at once.",
-		fields: map[string]ctoField{
-			"action":  {typ: "string", enum: []string{"charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "settings_set", "undo", "repo_create", "repo_archive", "agent_create", "agent_tombstone", "lead_set", "scope_set", "scope_remove"}},
-			"ref":     {typ: "graph_ref", desc: "Typed target."},
-			"lead":    {typ: "graph_ref", desc: "Agent lead; omit to clear."},
-			"node":    {typ: "string", desc: "Node."},
-			"attr":    {typ: "string", desc: "Attribute. work_mode: workers_code or on_request.", enum: ctoCharterAttrs},
-			"level":   {typ: "string", desc: "Charter level; defaults to repo or ref kind.", enum: []string{"global", "repo", "agent"}},
-			"value":   {typ: "string", desc: "Value; empty clears."},
-			"name":    {typ: "string", desc: "Display name."},
-			"role":    {typ: "string", desc: "Agent role; optional."},
-			"from":    {typ: "graph_endpoint", desc: "Source."},
-			"to":      {typ: "graph_endpoint", desc: "Target or scope over."},
-			"kind":    {typ: "string", desc: "Dependency, deploy or delivery owner edge.", enum: append(append([]string{}, ctoEdgeKinds...), protocol.ScopeKinds...)},
-			"rule":    {typ: "string", desc: "Deliver, own, hold, refuse.", enum: protocol.EdgeRules},
-			"id":      {typ: "integer", desc: "History ID; omit for latest."},
-			"setting": {typ: "string", desc: "Node setting.", enum: ctoNodeSettings},
-		},
-	},
-	"session_change": {
-		desc: "Change a session: rename, replace, trust (a session, or a project or path folder for Claude Code), mcp_servers (approve or disable a folder's .mcp.json servers), session_start, merger_start, merger_stop, or stop, resume and restart an agent session.",
-		fields: map[string]ctoField{
-			"action":      {typ: "string", enum: []string{"rename", "replace", "trust", "mcp_servers", "session_start", "merger_start", "merger_stop", "stop", "resume", "restart"}},
-			"session_id":  {typ: "string", desc: "Session ID."},
-			"old_session": {typ: "string", desc: "Session to move."},
-			"new_session": {typ: "string", desc: "Session that replaced it."},
-			"agent_id":    {typ: "string", desc: "Lasting Agent; omit for Repo owner. With session_start it must exist; create it first with graph_change agent_create."},
-			"project":     {typ: "string"}, "path": {typ: "string"}, "node_id": {typ: "string"},
-			"harness": {typ: "string"}, "model": {typ: "string"}, "folder": {typ: "string"},
-			"branch": {typ: "string"}, "first_message": {typ: "string"}, "create": {typ: "boolean"},
-			"name":        {typ: "string", desc: "Name; empty resets. With session_start: the new session's name."},
-			"on":          {typ: "boolean", desc: "Enable trust."},
-			"trust":       {typ: "boolean", desc: "With session_start: trust the folder first (Claude Code, or agy on its command line). With resume or restart of an agy session: trust its folder for that run and later resumes."},
-			"mcp_servers": {typ: "string", desc: "Approve or disable .mcp.json servers; with session_start, before it starts.", enum: []string{"approve", "disable"}},
-		},
-	},
-	"worker_change": {
-		desc: "Change a worker: start with the picker, or stop.",
-		fields: map[string]ctoField{
-			"action":         {typ: "string", enum: []string{"start", "stop"}},
-			"project":        {typ: "string", desc: "Project."},
-			"base":           {typ: "string", desc: "Branch."},
-			"continue":       {typ: "string", desc: "Worker ID or start ID."},
-			"task":           {typ: "string", desc: "Brief and limits."},
-			"isolation":      {typ: "string", desc: "None reads only; default worktree.", enum: []string{"worktree", "none"}},
-			"mcp_servers":    {typ: "string", desc: "Claude: approve or disable the .mcp.json servers of the worker's folder.", enum: []string{"approve", "disable"}},
-			"session":        {typ: "string", desc: "Worker or queue ID."},
-			"auto_continue":  {typ: "boolean", desc: "Default true: continue a worker that stops early."},
-			"fixes":          {typ: "string", desc: "Shipped change ID this worker fixes; agent-net records the defect."},
-			"fixes_severity": {typ: "integer", desc: "Defect severity 1 to 4; default 2."},
-		},
-	},
-	"answer": {
-		desc: "Answer a held request, a CTO intake item or an outcome.",
-		fields: map[string]ctoField{
-			"kind":       {typ: "string", enum: []string{"held", "inbox", "outcome"}},
-			"message_id": {typ: "string", desc: "Held request."},
-			"id":         {typ: "string", desc: "CTO intake item."},
-			"answer":     {typ: "string", desc: "Answer."},
-			"reply_id":   {typ: "string", desc: "Outcome reply."},
-			"action":     {typ: "string", desc: "Held: a, A, r, R. Outcome: let_stand, overrule.", enum: []string{"a", "A", "r", "R", "let_stand", "overrule"}},
-		},
-	},
-	"mcp_change": {
-		desc: "Manage shared MCP servers.",
-		fields: map[string]ctoField{
-			"action":  {typ: "string", enum: []string{"add", "remove", "test", "enable"}},
-			"server":  {typ: "object", desc: "Configuration."},
-			"name":    {typ: "string", desc: "Server name."},
-			"enabled": {typ: "boolean", desc: "Enable."},
-			"on":      {typ: "string", desc: "Host; local default."},
-		},
-	},
-	"mcp_call": {desc: "Call a tool on a shared MCP server.", fields: map[string]ctoField{"server": {typ: "string", desc: "Server name."}, "tool": {typ: "string", desc: "Tool."}, "arguments": {typ: "object", desc: "Arguments."}}},
-	"cto_new":  {desc: "Start a new conversation for the active harness."},
-	"settings_change": {
-		desc: "Change owner settings: worker profiles, providers incl. protected providers, scores, integrations, notifications, CTO, machine name, machine removal, token rotation, invite, or stop processes (process_stop: TERM then KILL, no undo; never a live Claude or agent-net session).",
-		fields: map[string]ctoField{
-			"method":              {typ: "string", enum: strings.Fields(protocol.CTOOperatorReads + " " + protocol.CTOOperatorChanges)},
-			"arguments":           {typ: "object", desc: "Arguments."},
-			"changes":             settingsChangesField(),
-			"revision":            {typ: "integer", desc: "Revision to undo."},
-			"area":                {typ: "string", enum: []string{"operator", "values_write", "values_undo", "worker_profile_add", "worker_profile_remove", "worker_providers", "protected_providers", "score", "integrations", "notifications", "cto", "machine_name", "machine_remove", "machine_rotate", "invite", "process_stop"}},
-			"name":                {typ: "string", desc: "Profile or machine name; empty clears."},
-			"harness":             {typ: "string", desc: "Harness.", enum: []string{"opencode", "claude", "pi", "codex"}},
-			"model":               {typ: "string", desc: "Model ID or name."},
-			"effort":              {typ: "string", desc: "Effort."},
-			"providers":           {typ: "array", desc: "Provider IDs; omit for defaults."},
-			"protected_providers": {typ: "array", desc: "Provider IDs."},
-			"score":               {typ: "number", desc: "0-100; omit to clear."},
-			"disabled":            {typ: "boolean", desc: "Notifications off if true."},
-			"peer_messages":       {typ: "boolean", desc: "Messages."},
-			"codex_tools":         {typ: "boolean", desc: "Codex."},
-			"policy_hook":         {typ: "boolean", desc: "Policy."},
-			"needs_hook":          {typ: "boolean", desc: "Needs you."},
-			"workers_mod":         {typ: "boolean", desc: "Workers."},
-			"quota_axi":           {typ: "boolean", desc: "Quotas."},
-			"title":               {typ: "string", desc: "Name on screens."},
-			"node_id":             {typ: "string", desc: "Machine; required for process_stop."},
-			"pids":                {typ: "array", desc: "Process IDs to stop on node_id (process_stop).", items: map[string]any{"type": "integer"}},
-		},
-	},
-	"project_change": {
-		desc: "Change projects: add, remove, display or create.",
-		fields: map[string]ctoField{
-			"action":  {typ: "string", enum: []string{"add", "remove", "display", "create"}},
-			"paths":   {typ: "array", desc: "Paths."},
-			"node_id": {typ: "string", desc: "Machine for create or remove; omit for this machine."}, "harness": {typ: "string"}, "model": {typ: "string"},
-			"folder": {typ: "string"}, "branch": {typ: "string"}, "first_message": {typ: "string"},
-			"dir":     {typ: "string", desc: "Directory."},
-			"scan":    {typ: "boolean", desc: "Scan the directory."},
-			"depth":   {typ: "integer", desc: "3; max 8."},
-			"dry_run": {typ: "boolean", desc: "Preview."},
-			"name":    {typ: "string", desc: "Project name; empty clears."},
-			"path":    {typ: "string", desc: "Path."},
-			"remote":  {typ: "string", desc: "Optional clone remote."},
-			"project": {typ: "string", desc: "Project."},
-		},
-	},
-}
-
-// Nested schemas make the valid settings and credential sources visible to the
-// model, while the daemon remains the final validator.
-func init() {
-	property := func(typ, desc string, values ...string) map[string]any {
-		p := map[string]any{"type": typ, "description": desc}
-		if len(values) > 0 {
-			p["enum"] = values
-		}
-		return p
-	}
-	stringsArray := func(desc string) map[string]any {
-		return map[string]any{"type": "array", "description": desc, "items": map[string]any{"type": "string"}}
-	}
-	setProperties := func(tool, field string, props map[string]any) {
-		spec := ctoTools[tool]
-		f := spec.fields[field]
-		f.properties = props
-		spec.fields[field] = f
-		ctoTools[tool] = spec
-	}
-	setProperties("session_change", "policy", map[string]any{
-		"delegate":    property("string", "Mode.", "", "off", "native", "workers"),
-		"coder_model": property("string", "Coder."), "main_model": property("string", "Main."),
-		"workers": property("string", "Sandbox.", "", "sandboxed"),
-	})
-	setProperties("mcp_change", "server", map[string]any{
-		"name": property("string", "Server name."), "transport": property("string", "Transport.", "stdio", "http", "sse"),
-		"command": property("string", "Command."), "args": stringsArray("No secrets."), "env": stringsArray("Names, not values."),
-		"url": property("string", "Endpoint."), "timeout_sec": property("integer", "Seconds."),
-		"headers": map[string]any{"type": "array", "description": "Headers.", "items": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"name": property("string", "Name."), "env": property("string", "Env."), "file": property("string", "Path.")}}},
-	})
-}
 
 // ownerWordsProperty is the quote of what the owner typed. The
 // daemon checks it against his prompts: a verified quote makes the change run
 // at once, with no stored ask (decision 0165).
 var ownerWordsProperty = map[string]any{"type": "string", "description": "Owner's exact words asking for this"}
 
-// ctoOwnerWordsTools are the tools whose actions take owner_words.
-var ctoOwnerWordsTools = map[string]bool{"graph_change": true, "session_change": true, "settings_change": true, "mcp_change": true, "project_change": true}
-
-// ctoReasonTools are the tools whose schema takes a reason. Schema metadata
-// only: the daemon owns the authoritative class table.
-var ctoReasonTools = func() map[string]bool {
-	out := map[string]bool{}
-	for _, name := range strings.Fields("graph_change session_change worker_change answer mcp_change mcp_call settings_change project_change cto_new sessions_archive") {
-		out[name] = true
+// ctoCatalogTools is the CTO role catalog by name, built once.
+var ctoCatalogTools = func() map[string]toolcatalog.Tool {
+	out := map[string]toolcatalog.Tool{}
+	for _, tool := range toolcatalog.ForRole(toolcatalog.RoleCTO) {
+		out[tool.Name] = tool
 	}
 	return out
 }()
 
-// CTOArguments validates the same schema advertised by the CTO MCP server, or
-// the internal schema of a concrete change call.
+// CTOArguments validates a call against the schema the CTO server advertises.
+// An internal concrete name validates against the action that routes to it.
 func CTOArguments(name string, raw json.RawMessage) error {
-	spec, ok := ctoTools[name]
-	if !ok {
-		spec, ok = ctoConcreteTools[name]
+	if tool, ok := ctoCatalogTools[name]; ok {
+		if CTOActionField(name) != "" {
+			return ValidateCTOActionSchema(name, raw)
+		}
+		schema, err := resolveCTOSchema(tool.InputSchema)
+		if err != nil {
+			return err
+		}
+		var value any
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return err
+		}
+		return schema.Validate(value)
 	}
+	spec, ok := CTOActionByConcrete(name)
 	if !ok {
 		return fmt.Errorf("unknown CTO tool %q", name)
 	}
-	schemaRaw, err := json.Marshal(ctoSchema(name, spec))
-	if err != nil {
-		return err
-	}
-	var schema jsonschema.Schema
-	if err := json.Unmarshal(schemaRaw, &schema); err != nil {
-		return err
-	}
-	resolved, err := schema.Resolve(nil)
-	if err != nil {
-		return err
-	}
-	var value any
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return err
-	}
-	return resolved.Validate(value)
-}
-
-// IsCTOConcreteTool reports whether name is an internal concrete change tool.
-// The names are not exposed in the MCP tool list; they serve validation only.
-func IsCTOConcreteTool(name string) bool {
-	_, ok := ctoConcreteTools[name]
-	return ok
-}
-
-// Nested field names and enums carry their meaning; keep descriptions on the
-// top-level fields and tools while avoiding repeated labels in nested objects.
-func compactCTONested(value any) any {
-	switch v := value.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for k, item := range v {
-			if k != "description" {
-				out[k] = compactCTONested(item)
-			}
-		}
-		return out
-	case []any:
-		out := make([]any, len(v))
-		for i, item := range v {
-			out[i] = compactCTONested(item)
-		}
-		return out
-	default:
-		return value
-	}
-}
-
-func ctoSchema(name string, spec ctoToolDef) map[string]any {
-	props := map[string]any{}
-	if ctoReasonTools[name] {
-		props["reason"] = map[string]any{"type": "string", "description": "Why"}
-		if ctoOwnerWordsTools[name] {
-			props["owner_words"] = ownerWordsProperty
+	var args map[string]any
+	if len(raw) > 0 && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &args); err != nil || args == nil {
+			return fmt.Errorf("arguments must be an object")
 		}
 	}
-	for k, f := range spec.fields {
-		description := strings.TrimSuffix(f.desc, ".")
-		if description == "" {
-			description = k
-		}
-
-		prop := map[string]any{"type": f.typ}
-		if f.typ == "graph_ref" || f.typ == "graph_endpoint" {
-			ref := map[string]any{"type": "object", "properties": map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"repo", "agent", "special"}}, "id": map[string]any{"type": "string", "minLength": 1}}, "required": []string{"kind", "id"}, "additionalProperties": false}
-			if k == "lead" && (name == "lead_set" || name == "graph_change") {
-				ref["properties"].(map[string]any)["kind"].(map[string]any)["enum"] = []string{"agent", "session"}
-			}
-			prop = ref
-			if f.typ == "graph_endpoint" {
-				prop = map[string]any{"anyOf": []any{map[string]any{"type": "string"}, ref}}
-			}
-		}
-		if description != "" && !(spec.compact && len(description) <= 8) {
-			prop["description"] = description
-		}
-		if f.properties != nil {
-			prop["properties"] = compactCTONested(f.properties)
-			prop["additionalProperties"] = false
-		}
-		if f.typ == "array" {
-			if f.items != nil {
-				prop["items"] = compactCTONested(f.items)
-			} else {
-				prop["items"] = map[string]any{"type": "string"}
-			}
-		}
-		if len(f.enum) > 0 {
-			prop["enum"] = f.enum
-		}
-		props[k] = prop
+	if args == nil {
+		args = map[string]any{}
 	}
-	schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
-	if field := ctoRoutingField[name]; field != "" {
-		schema["required"] = []string{field}
-	}
-	return schema
+	return validateCTOActionSpec(ctoCatalogTools[spec.Tool].InputSchema, spec, args, false)
 }
 
 // NewCTO is deliberately separate from the network MCP registry. It lists the

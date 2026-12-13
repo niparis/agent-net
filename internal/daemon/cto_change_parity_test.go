@@ -73,7 +73,7 @@ func TestCTOChangeParity(t *testing.T) {
 			if err := json.Unmarshal(args, &got); err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := got[ctoActionField[call.tool]]; ok {
+			if _, ok := got[mcpserver.CTOActionField(call.tool)]; ok {
 				t.Fatalf("routing field left in %s", args)
 			}
 			if err := mcpserver.CTOArguments(concrete, args); err != nil {
@@ -85,7 +85,7 @@ func TestCTOChangeParity(t *testing.T) {
 
 func TestCTOChangeUnknownActionFailsClosed(t *testing.T) {
 	for _, name := range []string{"ui", "graph_change", "session_change", "worker_change", "answer", "mcp_change", "settings_change", "project_change"} {
-		field := ctoActionField[name]
+		field := mcpserver.CTOActionField(name)
 		if _, err := ctoClass(name, json.RawMessage(`{"`+field+`":"unknown"}`)); err == nil {
 			t.Errorf("%s accepted unknown %s", name, field)
 		}

@@ -224,31 +224,6 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		return d.stepReportReply(ctx, sid, protocol.SessionInfo{}, a)
 	case "agent_note_write", "agent_notes_find":
 		return d.ctoNotes(ctx, name, raw)
-	case "agent_protected_providers_set":
-		var p protocol.ProtectedProviders
-		if err := decodeCTOArgs(name, raw, &p, "protected_providers"); err != nil {
-			return nil, err
-		}
-		return d.protectedProviders(ctx, &p)
-	case "agent_worker_profile_add", "agent_worker_profile_remove":
-		var p protocol.WorkerProfileRequest
-		if err := decodeCTOArgs(name, raw, &p, "name"); err != nil {
-			return nil, err
-		}
-		sid := d.ctoSessionID()
-		action := map[string]string{
-			"agent_worker_profile_add":    "worker.profile.add",
-			"agent_worker_profile_remove": "worker.profile.remove",
-		}[name]
-		callCtx := ctx
-		if name == "agent_worker_profile_add" {
-			callCtx = withCallWait(ctx, profileCallWait)
-		}
-		data, err := d.call(callCtx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid, Actor: ownerValuesActor(ctx)})
-		if err != nil {
-			return nil, err
-		}
-		return data, nil
 	case "cto_ui_show":
 		// The catalog tool shows a tab, or a notice when notice is set.
 		var q struct {

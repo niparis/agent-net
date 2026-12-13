@@ -48,7 +48,7 @@ var Tools = []Tool{
 	toolEntry("cto_ui_show", "Show the owner a TUI tab with an item selected, or a short notice. Fails with no TUI open when no local TUI is connected.", []Role{RoleCTO}, Hints{Idempotent: true}, false, false),
 	toolEntry("cto_owner_items_find", "Find the held requests that wait for the owner, each with its answer call.", []Role{RoleCTO}, Hints{ReadOnly: true, Idempotent: true}, false, false),
 	toolEntry("graph_change", "Change the graph or undo. Lifecycle removal (node_remove, agent_tombstone, repo_archive) is a rare op in cto_op and runs only with the owner's words in owner_words; other actions apply at once.", []Role{RoleCTO}, Hints{Destructive: true, OpenWorld: true}, false, false),
-	toolEntry("session_change", "Change a session: rename, replace, trust, policy, start, stop, resume, restart, or merger start or stop.", []Role{RoleCTO}, Hints{Destructive: true, OpenWorld: true}, false, false),
+	toolEntry("session_change", "Change a session: rename, replace, trust, mcp servers, start, stop, resume, restart, or merger start or stop.", []Role{RoleCTO}, Hints{Destructive: true, OpenWorld: true}, false, false),
 	toolEntry("worker_change", "Start or stop a worker with a complete brief.", []Role{RoleCTO}, Hints{Destructive: true, OpenWorld: true}, false, false),
 	toolEntry("answer", "Apply the owner's answer to a held request or a contested outcome (let stand or overrule).", []Role{RoleCTO}, Hints{Destructive: true, OpenWorld: true}, false, false),
 	toolEntry("mcp_change", "Manage shared MCP servers: add, remove, test or enable one.", []Role{RoleCTO}, Hints{Destructive: true, OpenWorld: true}, false, false),
