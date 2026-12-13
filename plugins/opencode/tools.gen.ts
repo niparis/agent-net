@@ -1171,13 +1171,13 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_owner_words_find",
-    "description": "Only for repo leads, the chief of staff and the CTO: say whether the owner typed a quote of 8 to 300 characters in the last 24 hours, and where and when, never the text.",
+    "description": "Only for repo leads, the chief of staff and the CTO: say whether the owner typed a quote of 1 to 300 characters in the last 24 hours, and where and when, never the text. Quotes shorter than 8 characters must match a whole message.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "quote": {
           "type": "string",
-          "description": "The owner's words, quoted exactly as he typed them. 8 to 300 characters; case and white space are ignored."
+          "description": "The owner's words, quoted exactly as he typed them. 1 to 300 characters; fewer than 8 must match a whole message; case and white space are ignored, as is trailing . ! ? for short answers."
         }
       },
       "required": [

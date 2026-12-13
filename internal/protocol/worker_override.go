@@ -24,9 +24,9 @@ const (
 )
 
 // MinOwnerWordsRunes and MaxOwnerWordsRunes bound the quote of owner_words. A
-// shorter quote proves nothing, and a long one is not a quote.
+// quote must contain text, and a long one is not a quote.
 const (
-	MinOwnerWordsRunes = 8
+	MinOwnerWordsRunes = 1
 	MaxOwnerWordsRunes = 300
 )
 
@@ -73,21 +73,34 @@ func NormalizeOwnerWords(s string) string {
 }
 
 // OwnerWordsQuoteFits tells whether a quote is long enough, and not too long,
-// to be checked at all: 8 to 300 characters after white space is normalised.
+// to be checked at all: 1 to 300 characters after white space is normalised.
 func OwnerWordsQuoteFits(quote string) bool {
 	n := utf8.RuneCountInString(NormalizeOwnerWords(quote))
 	return n >= MinOwnerWordsRunes && n <= MaxOwnerWordsRunes
 }
 
 // OwnerWordsMatch tells whether the quote appears in one of the owner's
-// prompts, after both are normalised. A quote that is too short or too long
-// never matches.
+// prompts, after both are normalised. Short answers must match a whole
+// message so a word inside a refusal cannot count as approval.
 func OwnerWordsMatch(quote string, prompts []string) bool {
 	if !OwnerWordsQuoteFits(quote) {
 		return false
 	}
 	quote = NormalizeOwnerWords(quote)
+	short := utf8.RuneCountInString(quote) < 8
+	if short {
+		quote = normalizeOwnerAnswer(quote)
+		if quote == "" {
+			return false
+		}
+	}
 	for _, p := range prompts {
+		if short {
+			if normalizeOwnerAnswer(p) == quote {
+				return true
+			}
+			continue
+		}
 		if strings.Contains(NormalizeOwnerWords(p), quote) {
 			return true
 		}
@@ -95,10 +108,15 @@ func OwnerWordsMatch(quote string, prompts []string) bool {
 	return false
 }
 
+func normalizeOwnerAnswer(s string) string {
+	return strings.TrimSpace(strings.TrimRight(NormalizeOwnerWords(s), ".!?"))
+}
+
 // OwnerRecordMatch is the one check of a quote against one kept record of the
 // owner's words. An exact record is the label of an option he picked: the agent
 // wrote it, so only the whole label counts, or "do not delete it" would hold
-// "delete it". Any other record is his own text, and a part of it counts.
+// "delete it". Any other record is his own text; only quotes of eight or more characters
+// can match a part of it.
 func OwnerRecordMatch(quote, text string, exact bool) bool {
 	if !exact {
 		return OwnerWordsMatch(quote, []string{text})
