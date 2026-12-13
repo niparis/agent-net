@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -133,10 +134,25 @@ func workerCommitHookPath(stateDir, id string) (string, error) {
 	return filepath.Join(stateDir, "workers", id, "git-hooks"), nil
 }
 
-// workerCommitEnv returns the environment for a worker's own processes: it
-// points git at the daemon's prepare-commit-msg hook through the command scope
-// (GIT_CONFIG_*) and carries the trailer values. It is empty for a worker
-// without a worktree: a commit in the owner's checkout must stay untouched.
+// gitConfigPair is one command-scope git setting (GIT_CONFIG_KEY_n and
+// GIT_CONFIG_VALUE_n).
+type gitConfigPair struct{ key, value string }
+
+// gitConfigEnv renders pairs as the command-scope git config variables.
+func gitConfigEnv(pairs []gitConfigPair) map[string]string {
+	env := map[string]string{"GIT_CONFIG_COUNT": strconv.Itoa(len(pairs))}
+	for i, p := range pairs {
+		env[fmt.Sprintf("GIT_CONFIG_KEY_%d", i)] = p.key
+		env[fmt.Sprintf("GIT_CONFIG_VALUE_%d", i)] = p.value
+	}
+	return env
+}
+
+// workerCommitEnv returns the environment for a worker's own processes. Every
+// worker gets the gc and maintenance settings. A worker with a worktree also
+// gets the daemon's prepare-commit-msg hook (through GIT_CONFIG_*) and the
+// trailer values. A worker without a worktree commits in the owner's checkout,
+// so it gets no hook and no trailers.
 func (d *Daemon) workerCommitEnv(w *worker) map[string]string {
 	d.wmu.Lock()
 	dir, id := w.worktree, w.id
@@ -146,21 +162,25 @@ func (d *Daemon) workerCommitEnv(w *worker) map[string]string {
 		owner: w.owner, ownerName: w.ownerName,
 	}
 	d.wmu.Unlock()
+	// No automatic gc or maintenance, for every worker. They would repack the
+	// shared .git under the owner and the other workers, and the sandbox denies
+	// that write anyway. The daemon cleans up on its own.
+	pairs := []gitConfigPair{{"gc.auto", "0"}, {"maintenance.auto", "false"}}
 	if dir == "" {
-		return nil
+		return gitConfigEnv(pairs)
 	}
 	hooks, err := workerCommitHookPath(d.cfg.StateDir, id)
 	if err != nil {
 		d.Logf("worker %s: commit hook folder: %v", id, err)
-		return nil
+		return gitConfigEnv(pairs)
 	}
 	if err := os.MkdirAll(hooks, 0o700); err != nil {
 		d.Logf("worker %s: commit hook folder: %v", id, err)
-		return nil
+		return gitConfigEnv(pairs)
 	}
 	if err := installWorkerCommitHooks(hooks); err != nil {
 		d.Logf("worker %s: commit hooks: %v", id, err)
-		return nil
+		return gitConfigEnv(pairs)
 	}
 	snap := d.SettingsSnapshot()
 	trailerNames := map[string]string{
@@ -170,25 +190,13 @@ func (d *Daemon) workerCommitEnv(w *worker) map[string]string {
 		"AGENT_NET_TRAILER_NAME_DIFFICULTY": snap.String("delivery.trailer_difficulty", settings.Where{}),
 		"AGENT_NET_TRAILER_NAME_CALLER":     snap.String("delivery.trailer_caller", settings.Where{}),
 	}
-	// Besides the hooks folder: no automatic gc or maintenance. They would
-	// repack the shared .git under the owner and the other workers (the daemon
-	// cleans up on its own).
-	env := map[string]string{
-		"GIT_CONFIG_COUNT":   "3",
-		"GIT_CONFIG_KEY_0":   "core.hooksPath",
-		"GIT_CONFIG_VALUE_0": hooks,
-		"GIT_CONFIG_KEY_1":   "gc.auto",
-		"GIT_CONFIG_VALUE_1": "0",
-		"GIT_CONFIG_KEY_2":   "maintenance.auto",
-		"GIT_CONFIG_VALUE_2": "false",
-	}
+	pairs = append(pairs, gitConfigPair{"core.hooksPath", hooks})
 	if identity.harness == "claude" {
 		if excludes := workerGitExcludes(dir, filepath.Dir(hooks)); excludes != "" {
-			env["GIT_CONFIG_COUNT"] = "4"
-			env["GIT_CONFIG_KEY_3"] = "core.excludesFile"
-			env["GIT_CONFIG_VALUE_3"] = excludes
+			pairs = append(pairs, gitConfigPair{"core.excludesFile", excludes})
 		}
 	}
+	env := gitConfigEnv(pairs)
 	for key, value := range trailerNames {
 		env[key] = value
 	}

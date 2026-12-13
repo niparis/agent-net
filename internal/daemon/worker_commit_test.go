@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -171,9 +172,36 @@ func TestWorkerCommitRunsProjectHook(t *testing.T) {
 func TestWorkerWithoutWorktreeHasNoCommitHook(t *testing.T) {
 	d := commitTestDaemon(t)
 	w := &worker{id: protocol.NewID("w"), harness: "codex", sessionID: protocol.NewID("s")}
-	if env := d.workerCommitEnv(w); env != nil {
-		t.Fatalf("a worker without a worktree got a commit environment: %v", env)
+	pairs := gitConfigPairs(d.workerCommitEnv(w))
+	if _, ok := pairs["core.hooksPath"]; ok {
+		t.Fatalf("a worker without a worktree got the commit hook folder: %v", pairs)
 	}
+	if _, ok := pairs["core.excludesFile"]; ok {
+		t.Fatalf("a worker without a worktree got an excludes file: %v", pairs)
+	}
+}
+
+// A worker without a worktree commits in the owner's checkout. It still must
+// not run gc or maintenance: a repack from inside its sandbox is denied on the
+// shared .git and would repack the owner's repository when it is allowed.
+func TestWorkerWithoutWorktreeRunsNoAutoGc(t *testing.T) {
+	d := commitTestDaemon(t)
+	w := &worker{id: protocol.NewID("w"), harness: "codex", sessionID: protocol.NewID("s")}
+	pairs := gitConfigPairs(d.workerCommitEnv(w))
+	if pairs["gc.auto"] != "0" || pairs["maintenance.auto"] != "false" {
+		t.Fatalf("git config of a worker without a worktree = %v, want gc.auto=0 and maintenance.auto=false", pairs)
+	}
+}
+
+// gitConfigPairs reads the command-scope git config (GIT_CONFIG_COUNT and
+// GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n) of an environment map.
+func gitConfigPairs(env map[string]string) map[string]string {
+	pairs := map[string]string{}
+	n, _ := strconv.Atoi(env["GIT_CONFIG_COUNT"])
+	for i := 0; i < n; i++ {
+		pairs[env[fmt.Sprintf("GIT_CONFIG_KEY_%d", i)]] = env[fmt.Sprintf("GIT_CONFIG_VALUE_%d", i)]
+	}
+	return pairs
 }
 
 func TestWorkerCommitPreCommitHookCanBlock(t *testing.T) {
