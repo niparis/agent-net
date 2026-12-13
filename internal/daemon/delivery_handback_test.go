@@ -130,7 +130,7 @@ func hasStep(refs []protocol.StepRef, step string) bool {
 }
 
 func TestCompleteHandbackRecordsAChange(t *testing.T) {
-	c, g, repo := deliveryHandbackNode(t, nil)
+	c, g, repo := deliveryHandbackNode(t, func(cfg *Config) { cfg.Repo = deliveryTestRepoResolver() })
 	caller, callerID := deliveryCaller(t, c)
 	base := gitOutT(t, repo, "rev-parse", "HEAD")
 	res := startDeliveryWorker(t, c, caller, callerID, protocol.WorkerStartRequest{Model: "sonnet", Project: "shop", Harness: "claude",

@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/repoinfo"
 )
 
 // fakeDeliveryGateway answers the frames the test names and lets every other
@@ -168,11 +169,26 @@ func TestDeliveryDirectOwnerReportRoutes(t *testing.T) {
 // gateway. The fake answers the delivery frames with a stored change built
 // from the request.
 func startDeliveryNode(t *testing.T) (*node, *fakeDeliveryGateway) {
+	return startDeliveryNodeWithConfig(t, nil)
+}
+
+func startDeliveryNodeWithConfig(t *testing.T, configure func(*Config)) (*node, *fakeDeliveryGateway) {
 	t.Helper()
 	f := newFakeDeliveryGateway()
 	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{cmdline: "pi", cfg: func(c *Config) { c.testGatewayCall = f.call }})
+	n := startNode(t, g, nodeOpts{cmdline: "pi", cfg: func(c *Config) {
+		c.testGatewayCall = f.call
+		if configure != nil {
+			configure(c)
+		}
+	}})
 	return n, f
+}
+
+func deliveryTestRepoResolver() *repoinfo.Resolver {
+	resolver := repoinfo.New()
+	resolver.Timeout = 30 * time.Second
+	return resolver
 }
 
 // helloDelivery connects a Pi session in cwd that runs model, and returns the
@@ -667,7 +683,7 @@ func TestChangesOwnerReportTriesAReleasedChange(t *testing.T) {
 }
 
 func TestDeliverySubmitRejectsRepoContextMismatch(t *testing.T) {
-	n, f := startDeliveryNode(t)
+	n, f := startDeliveryNodeWithConfig(t, func(cfg *Config) { cfg.Repo = deliveryTestRepoResolver() })
 	_, wt := deliveryWorktree(t)
 	lc, _ := helloDelivery(t, n, "repo-context", wt, "claude-opus-5-5")
 	f.answer("policy.get", func(json.RawMessage) (any, error) { return protocol.PolicyGot{Project: "different"}, nil })
