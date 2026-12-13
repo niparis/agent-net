@@ -110,6 +110,10 @@ func (d *Daemon) runCTOToolRaw(ctx context.Context, name string, raw json.RawMes
 // executeCTOTool runs the CTO reads and talk tools, and the concrete changes
 // that executeCTOAction does not handle itself.
 func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMessage) (any, error) {
+	// A direct agent settings tool runs the same handler as its settings area.
+	if concrete, ok := ctoDirectSettingsTools[name]; ok {
+		name = concrete
+	}
 	if name == "cto_placement_memory" {
 		return d.ctoPlacementMemory(ctx, raw)
 	}
@@ -224,31 +228,6 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		return d.stepReportReply(ctx, sid, protocol.SessionInfo{}, a)
 	case "agent_note_write", "agent_notes_find":
 		return d.ctoNotes(ctx, name, raw)
-	case "agent_protected_providers_set":
-		var p protocol.ProtectedProviders
-		if err := decodeCTOArgs(name, raw, &p, "protected_providers"); err != nil {
-			return nil, err
-		}
-		return d.protectedProviders(ctx, &p)
-	case "agent_worker_profile_add", "agent_worker_profile_remove":
-		var p protocol.WorkerProfileRequest
-		if err := decodeCTOArgs(name, raw, &p, "name"); err != nil {
-			return nil, err
-		}
-		sid := d.ctoSessionID()
-		action := map[string]string{
-			"agent_worker_profile_add":    "worker.profile.add",
-			"agent_worker_profile_remove": "worker.profile.remove",
-		}[name]
-		callCtx := ctx
-		if name == "agent_worker_profile_add" {
-			callCtx = withCallWait(ctx, profileCallWait)
-		}
-		data, err := d.call(callCtx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid, Actor: ownerValuesActor(ctx)})
-		if err != nil {
-			return nil, err
-		}
-		return data, nil
 	case "cto_ui_show":
 		// The catalog tool shows a tab, or a notice when notice is set.
 		var q struct {
@@ -338,12 +317,19 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		if err := decodeCTOArgs(name, raw, &p, "name"); err != nil {
 			return nil, err
 		}
-		sid := d.ownerSessionID()
+		sid := d.ctoSessionID()
+		if sid == "" {
+			sid = d.ownerSessionID()
+		}
 		if sid == "" {
 			return nil, errNotConnected
 		}
 		action := map[string]string{"worker_profile_add": "worker.profile.add", "worker_profile_remove": "worker.profile.remove"}[name]
-		return d.call(ctx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid, Actor: ownerValuesActor(ctx)})
+		callCtx := ctx
+		if name == "worker_profile_add" {
+			callCtx = withCallWait(ctx, profileCallWait)
+		}
+		return d.call(callCtx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid, Actor: ownerValuesActor(ctx)})
 	case "protected_providers_set":
 		var p protocol.ProtectedProviders
 		if err := decodeCTOArgs(name, raw, &p, "protected_providers"); err != nil {

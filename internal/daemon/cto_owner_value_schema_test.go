@@ -61,11 +61,9 @@ func ownerValueRoutes() map[string]map[string]bool {
 		}
 		routes[action][tool] = true
 	}
-	for tool, actions := range ctoChangeActions {
-		for _, concrete := range actions {
-			if ctoOwnerValueActions[concrete] {
-				add(concrete, tool)
-			}
+	for _, spec := range mcpserver.CTOActionSpecs() {
+		if ctoOwnerValueActions[spec.Concrete] {
+			add(spec.Concrete, spec.Tool)
 		}
 	}
 	for _, op := range mcpserver.CTOOps() {

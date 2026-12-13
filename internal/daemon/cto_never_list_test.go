@@ -13,14 +13,12 @@ import (
 // and the tool-decide answer have their own tests beside the code they test.
 func TestCTOOwnerOnlyListIsTheOneList(t *testing.T) {
 	needWords := map[string]bool{}
-	for tool, actions := range ctoActionClasses {
-		for action, class := range actions {
-			if class == ctoOwnerOnly {
-				needWords[action] = true
-			}
-			if authority.OwnerOnly(action) && class != ownerGate(action) {
-				t.Errorf("%s %s has class %s", tool, action, class)
-			}
+	for _, spec := range mcpserver.CTOActionSpecs() {
+		if spec.Class == mcpserver.CTOActionOwnerOnly {
+			needWords[spec.Concrete] = true
+		}
+		if authority.NeedsOwnerWords(spec.Concrete) != (spec.Class == mcpserver.CTOActionOwnerOnly) {
+			t.Errorf("%s %s has class %s", spec.Tool, spec.Action, spec.Class)
 		}
 	}
 	for _, name := range authority.OwnerWordsNames() {

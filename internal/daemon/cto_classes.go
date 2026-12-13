@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/niparis/agent-net/internal/authority"
 	"github.com/niparis/agent-net/internal/mcpserver"
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -39,78 +38,22 @@ var ctoToolClasses = func() map[string]ctoToolClass {
 	return out
 }()
 
-// ctoActionField names the routing field of each merged action tool.
-var ctoActionField = map[string]string{
-	"graph_change":    "action",
-	"session_change":  "action",
-	"worker_change":   "action",
-	"answer":          "kind",
-	"mcp_change":      "action",
-	"settings_change": "area",
-	"project_change":  "action",
-}
-
-// ctoChangeActions maps a merged action to the concrete daemon call that runs
-// it. The concrete calls keep their own schemas, authority checks and audit.
-var ctoChangeActions = map[string]map[string]string{
-	"graph_change": {
-		"charter_set": "charter_set", "node_add": "node_add", "node_remove": "node_remove",
-		"edge_set": "edge_set", "edge_remove": "edge_remove", "settings_set": "node_settings_set",
-		"undo": "graph_undo", "repo_create": "repo_create", "repo_archive": "repo_archive", "agent_create": "agent_create", "agent_tombstone": "agent_tombstone",
-		"lead_set":  "lead_set",
-		"scope_set": "scope_set", "scope_remove": "scope_remove",
-	},
-	"session_change": {"rename": "session_rename", "replace": "session_replace", "trust": "session_trust", "mcp_servers": "folder_mcp", "session_start": "session_start", "merger_start": "merger_start", "merger_stop": "merger_stop", "stop": "session_stop", "resume": "session_resume", "restart": "session_restart"},
-	"worker_change":  {"start": "worker_start", "stop": "worker_stop"},
-	"answer":         {"held": "held_answer", "outcome": "outcome_overrule"},
-	"mcp_change":     {"add": "mcp_add", "remove": "mcp_remove", "test": "mcp_test", "enable": "mcp_enable"},
-	"settings_change": {
-		"values_write": "settings_values_write", "values_undo": "settings_values_undo", "operator": "owner_operation",
-		"worker_profile_add": "worker_profile_add", "worker_profile_remove": "worker_profile_remove",
-		"worker_providers": "worker_providers_set", "protected_providers": "protected_providers_set",
-		"score": "score_set", "integrations": "integrations_set", "notifications": "notification_settings",
-		"cto": "cto_settings", "machine_name": "node_rename", "machine_remove": "machine_remove", "machine_rotate": "machine_rotate",
-		"invite":       "invite",
-		"process_stop": "process_stop",
-	},
-	"project_change": {"add": "project_add", "remove": "project_remove", "display": "project_display_set", "create": "project_create"},
-}
-
-// ownerGate is the class of an owner-only action, read from the one never
-// list: it runs only on the owner's verified words.
-func ownerGate(name string) ctoToolClass {
-	if authority.NeedsOwnerWords(name) {
+// ctoClassOf maps the shared action class to the daemon's class.
+func ctoClassOf(class mcpserver.CTOActionClass) ctoToolClass {
+	if class == mcpserver.CTOActionOwnerOnly {
 		return ctoOwnerOnly
 	}
 	return ctoMinor
 }
 
-// Each routed mutation has an explicit authority class. Adding an action to
-// the tool schema without classifying it here fails closed.
-var ctoActionClasses = map[string]map[string]ctoToolClass{
-	"graph_change": {
-		"charter_set": ctoMinor, "node_add": ctoMinor, "node_remove": ownerGate("node_remove"),
-		"edge_set": ctoMinor, "edge_remove": ctoMinor, "settings_set": ctoMinor,
-		"undo": ctoMinor, "repo_create": ctoMinor, "repo_archive": ownerGate("repo_archive"),
-		"agent_create": ctoMinor, "agent_tombstone": ownerGate("agent_tombstone"), "lead_set": ctoMinor,
-		"scope_set": ctoMinor, "scope_remove": ctoMinor,
-	},
-	"session_change":  {"rename": ctoMinor, "replace": ctoMinor, "trust": ctoMinor, "mcp_servers": ctoMinor, "session_start": ctoMinor, "merger_start": ctoMinor, "merger_stop": ctoMinor, "stop": ctoMinor, "resume": ctoMinor, "restart": ctoMinor},
-	"worker_change":   {"start": ctoMinor, "stop": ctoMinor},
-	"answer":          {"held": ctoMinor, "outcome": ctoMinor},
-	"mcp_change":      {"add": ctoMinor, "remove": ctoMinor, "test": ctoMinor, "enable": ctoMinor},
-	"settings_change": {"operator": ctoMinor, "values_write": ctoMinor, "values_undo": ctoMinor, "worker_profile_add": ctoMinor, "worker_profile_remove": ctoMinor, "worker_providers": ctoMinor, "protected_providers": ctoMinor, "score": ctoMinor, "integrations": ctoMinor, "notifications": ctoMinor, "cto": ctoMinor, "machine_name": ctoMinor, "machine_remove": ownerGate("machine_remove"), "machine_rotate": ownerGate("machine_rotate"), "invite": ctoMinor, "process_stop": ctoMinor},
-	"project_change":  {"add": ctoMinor, "remove": ctoMinor, "display": ctoMinor, "create": ctoMinor},
-}
-
-var ctoActions = map[string]map[string][]string{
-	"graph_change":    {"action": {"charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "settings_set", "undo", "repo_create", "repo_archive", "agent_create", "agent_tombstone", "lead_set", "scope_set", "scope_remove"}},
-	"session_change":  {"action": {"rename", "replace", "trust", "mcp_servers", "policy", "session_start", "merger_start", "merger_stop", "stop", "resume", "restart"}},
-	"worker_change":   {"action": {"start", "stop"}},
-	"answer":          {"kind": {"held", "outcome"}, "action": {"a", "A", "r", "R", "let_stand", "overrule"}},
-	"mcp_change":      {"action": {"add", "remove", "test", "enable"}},
-	"settings_change": {"area": {"operator", "values_write", "values_undo", "worker_profile_add", "worker_profile_remove", "worker_providers", "protected_providers", "score", "integrations", "notifications", "cto", "machine_name", "machine_remove", "machine_rotate", "invite", "process_stop"}},
-	"project_change":  {"action": {"add", "remove", "display", "create"}},
+// ctoResolved is one CTO call resolved once: the original tool for the audit,
+// the concrete daemon call, its arguments, and its class.
+type ctoResolved struct {
+	Tool     string
+	Concrete string
+	Args     json.RawMessage
+	Raw      json.RawMessage
+	Class    ctoToolClass
 }
 
 func ctoClass(name string, raw json.RawMessage) (ctoToolClass, error) {
@@ -130,8 +73,7 @@ func ctoClass(name string, raw json.RawMessage) (ctoToolClass, error) {
 		return "", errors.New("bad CTO tool arguments")
 	}
 
-	field := ctoActionField[name]
-	if field != "" {
+	if field := mcpserver.CTOActionField(name); field != "" {
 		value, exists := fields[field]
 		if !exists {
 			return "", fmt.Errorf("%s needs %s", name, field)
@@ -140,66 +82,28 @@ func ctoClass(name string, raw json.RawMessage) (ctoToolClass, error) {
 		if json.Unmarshal(value, &action) != nil {
 			return "", errors.New("bad CTO action")
 		}
-		actions, ok := ctoActions[name][field]
+		spec, ok := mcpserver.CTOActionFor(name, action)
 		if !ok {
 			return "", fmt.Errorf("unknown %s %s %q", name, field, action)
 		}
-		found := false
-		for _, a := range actions {
-			found = found || a == action
-		}
-		if !found {
-			return "", fmt.Errorf("unknown %s %s %q", name, field, action)
-		}
-	}
-	for f, actions := range ctoActions[name] {
-		if f == field {
-			continue
-		}
-		value, exists := fields[f]
-		if !exists {
-			continue
-		}
-		var action string
-		if json.Unmarshal(value, &action) != nil {
-			return "", errors.New("bad CTO action")
-		}
-		found := false
-		for _, a := range actions {
-			found = found || a == action
-		}
-		if !found {
-			return "", fmt.Errorf("unknown %s %s %q", name, f, action)
-		}
-	}
-	if name == "answer" {
-		var kind, action string
-		_ = json.Unmarshal(fields["kind"], &kind)
-		_ = json.Unmarshal(fields["action"], &action)
-		switch kind {
-		case "held":
-			if action != "a" && action != "A" && action != "r" && action != "R" {
-				return "", fmt.Errorf("unknown answer held action %q", action)
+		for f, allowed := range spec.Enums {
+			value, exists := fields[f]
+			if !exists {
+				continue
 			}
-		case "outcome":
-			if action != "let_stand" && action != "overrule" {
-				return "", fmt.Errorf("unknown answer outcome action %q", action)
+			var got string
+			if json.Unmarshal(value, &got) != nil {
+				return "", errors.New("bad CTO action")
+			}
+			found := false
+			for _, a := range allowed {
+				found = found || a == got
+			}
+			if !found {
+				return "", fmt.Errorf("unknown %s %s %q", name, f, got)
 			}
 		}
-	}
-
-	if _, routed := ctoChangeActions[name]; routed {
-		if _, classified := ctoActionClasses[name]; !classified {
-			return "", fmt.Errorf("unclassified CTO actions for %q", name)
-		}
-	}
-	if actions, ok := ctoActionClasses[name]; ok {
-		var action string
-		_ = json.Unmarshal(fields[field], &action)
-		class, ok = actions[action]
-		if !ok {
-			return "", fmt.Errorf("unclassified %s %s %q", name, field, action)
-		}
+		class = ctoClassOf(spec.Class)
 	}
 	if name == "settings_change" && string(fields["area"]) == `"operator"` {
 		var method string
@@ -221,11 +125,8 @@ func ctoClass(name string, raw json.RawMessage) (ctoToolClass, error) {
 
 // ctoConcreteCall turns a merged action call into the concrete daemon call.
 func ctoConcreteCall(name string, raw json.RawMessage) (string, json.RawMessage, string, error) {
-	field := ctoActionField[name]
+	field := mcpserver.CTOActionField(name)
 	if field == "" {
-		if _, ok := ctoChangeActions[name]; ok {
-			return "", nil, "", fmt.Errorf("unknown CTO tool %q", name)
-		}
 		if _, ok := ctoToolClasses[name]; ok || mcpserver.IsCTOConcreteTool(name) {
 			return name, raw, "", nil
 		}
@@ -239,14 +140,11 @@ func ctoConcreteCall(name string, raw json.RawMessage) (string, json.RawMessage,
 	if err := json.Unmarshal(fields[field], &action); err != nil || action == "" {
 		return "", nil, "", fmt.Errorf("%s needs %s", name, field)
 	}
-	actions, ok := ctoChangeActions[name]
-	if !ok {
-		return name, raw, action, nil
-	}
-	concrete, ok := actions[action]
+	spec, ok := mcpserver.CTOActionFor(name, action)
 	if !ok {
 		return "", nil, "", fmt.Errorf("unknown %s %q", field, action)
 	}
+	concrete := spec.Concrete
 	if name == "session_change" && action == "trust" && fields["session_id"] == nil && (fields["project"] != nil || fields["path"] != nil) {
 		// A folder, not a session: Claude Code trust for a project or path.
 		concrete = "folder_trust"
@@ -259,8 +157,6 @@ func ctoConcreteCall(name string, raw json.RawMessage) (string, json.RawMessage,
 	return concrete, args, action, nil
 }
 
-// routeCTOTool runs a CTO call at once. An owner-only action without the
-// owner's verified words is refused, and nothing is stored (decision 0165).
 // ctoOwnerValueActions are the CTO changes that write an owner-only value.
 // They need the owner or his verified words, like a settings write, and the
 // refusal comes before the action runs so it cannot start a listener, switch
@@ -276,12 +172,8 @@ var ctoOwnerValueActions = map[string]bool{
 	"agent_protected_providers_set": true, "agent_worker_profile_add": true, "agent_worker_profile_remove": true,
 }
 
-// ctoOwnerValueAction says whether this call writes an owner-only value.
-func ctoOwnerValueAction(name string, raw json.RawMessage) bool {
-	concrete, args, _, err := ctoConcreteCall(name, raw)
-	if err != nil {
-		return false
-	}
+// ctoOwnerValueAction says whether this resolved call writes an owner-only value.
+func ctoOwnerValueAction(concrete string, args json.RawMessage) bool {
 	if concrete == "owner_operation" {
 		var p struct {
 			Method string `json:"method"`
@@ -294,17 +186,26 @@ func ctoOwnerValueAction(name string, raw json.RawMessage) bool {
 	return ctoOwnerValueActions[concrete]
 }
 
-// routeCTOTool runs a CTO call at once. An owner-only action without the
-// owner's verified words is refused, and nothing is stored (decision 0165).
-func routeCTOTool(ctx context.Context, name string, raw json.RawMessage, run func(context.Context, string, json.RawMessage) (any, error)) (any, error) {
+// routeCTOTool resolves a CTO call once, refuses an owner-only action without
+// the owner's verified words, and runs the resolved concrete call. Nothing is
+// stored on a refusal (decision 0165).
+func routeCTOTool(ctx context.Context, name string, raw json.RawMessage, run func(context.Context, ctoResolved) (any, error)) (any, error) {
 	class, err := ctoClass(name, raw)
 	if err != nil {
 		return nil, err
 	}
-	if class == ctoOwnerOnly || ctoOwnerValueAction(name, raw) {
+	concrete, args, _, err := ctoConcreteCall(name, raw)
+	if err != nil {
+		return nil, err
+	}
+	call := ctoResolved{Tool: name, Concrete: concrete, Args: args, Raw: raw, Class: class}
+	if direct, ok := ctoDirectSettingsTools[name]; ok {
+		call.Concrete, call.Args = direct, raw
+	}
+	if class == ctoOwnerOnly || ctoOwnerValueAction(call.Concrete, call.Args) {
 		if verifiedWords(ctx) == "" {
 			return nil, errOwnerWordsNeeded(name, raw)
 		}
 	}
-	return run(ctx, name, raw)
+	return run(ctx, call)
 }

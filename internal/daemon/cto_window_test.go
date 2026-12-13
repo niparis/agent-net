@@ -58,7 +58,7 @@ func TestCTOToolsRunAtOnce(t *testing.T) {
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
 			ran := false
-			_, err := routeCTOTool(context.Background(), name, args, func(context.Context, string, json.RawMessage) (any, error) { ran = true; return nil, nil })
+			_, err := routeCTOTool(context.Background(), name, args, func(context.Context, ctoResolved) (any, error) { ran = true; return nil, nil })
 			if err != nil || !ran {
 				t.Fatalf("non graph %s ran=%v err=%v", name, ran, err)
 			}

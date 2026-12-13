@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/niparis/agent-net/internal/mcpserver"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -29,12 +28,13 @@ func (d *Daemon) executeCTOOperator(ctx context.Context, raw json.RawMessage) (a
 		return nil, fmt.Errorf("bad owner operation")
 	}
 	delete(fields, "reason")
-	checked, err := json.Marshal(fields)
-	if err != nil {
-		return nil, err
+	for key := range fields {
+		if key != "method" && key != "arguments" {
+			return nil, fmt.Errorf("field %q is not valid for an owner operation", key)
+		}
 	}
-	if err := mcpserver.CTOArguments("owner_operation", checked); err != nil {
-		return nil, err
+	if p.Method == "" {
+		return nil, fmt.Errorf("method is required")
 	}
 	var arguments map[string]json.RawMessage
 	if json.Unmarshal(p.Arguments, &arguments) != nil || arguments == nil {

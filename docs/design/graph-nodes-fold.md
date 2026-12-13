@@ -82,7 +82,7 @@ Yes, as a legacy kind.
 
 Part 10 keeps `Node.Kind == "architect"` on the wire, computed from `agents.role`. Nothing changes for the TUI, the CTO or the docs.
 
-Removing the kind later would mean: the five TUI sites show an agent like any other; `node_add` and `node_remove` become plain names for `agent_create` and `agent_tombstone`, or go away from `mcpserver/cto_parity.go:39-40`, `cto_ops.go:184` and the never list; and `docs/reference.md` lines 548, 655 and 950 change. That changes what the owner sees, so it is not part of a schema step.
+Removing the kind later would mean: the five TUI sites show an agent like any other; `node_add` and `node_remove` become plain names for `agent_create` and `agent_tombstone`, or go away from `mcpserver/cto_actions.go` (the CTO action table), `cto_ops.go:184` and the never list; and `docs/reference.md` lines 548, 655 and 950 change. That changes what the owner sees, so it is not part of a schema step.
 
 ## Migration steps, in order
 

@@ -94,7 +94,7 @@ func TestCTOToolDescriptionsAndEnums(t *testing.T) {
 			"action": {"charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "settings_set", "undo", "repo_create", "repo_archive", "agent_create", "agent_tombstone", "lead_set", "scope_set", "scope_remove"},
 			"rule":   {"normal", "auto", "ask", "never"},
 		},
-		"session_change": {"action": {"rename", "replace", "trust", "mcp_servers", "policy", "session_start", "merger_start", "merger_stop", "stop", "resume", "restart"}, "folder": {"project", "worktree"}, "harness": {"opencode", "claude", "pi", "codex", "agy"}},
+		"session_change": {"action": {"rename", "replace", "trust", "mcp_servers", "session_start", "merger_start", "merger_stop", "stop", "resume", "restart"}, "folder": {"project", "worktree"}, "harness": {"opencode", "claude", "pi", "codex", "agy"}},
 		"worker_change":  {"action": {"start", "stop"}, "isolation": {"worktree", "none"}},
 		"answer":         {"kind": {"held", "outcome"}},
 		"settings_change": {
@@ -187,7 +187,7 @@ func TestCTOToolsForward(t *testing.T) {
 	defer cs.Close()
 	for _, name := range []string{"graph_change", "session_change", "worker_change", "answer", "mcp_change", "mcp_call", "settings_change", "project_change", "cto_new", "cto_ui_show"} {
 		args := map[string]any{}
-		if field := ctoRoutingField[name]; field != "" {
+		if field := CTOActionField(name); field != "" {
 			args[field] = map[string]string{"graph_change": "charter_set", "session_change": "rename", "worker_change": "start", "answer": "held", "mcp_change": "test", "settings_change": "notifications", "project_change": "add"}[name]
 		}
 		switch name {
@@ -292,11 +292,10 @@ func TestCTOSettingsSchemasDescribeNestedValues(t *testing.T) {
 	}
 	for _, tool := range list.Tools {
 		switch tool.Name {
-		case "session_change", "mcp_change":
+		case "mcp_change":
 			props, _ := ctoToolSchema(t, tool)
-			field := map[string]string{"session_change": "policy", "mcp_change": "server"}[tool.Name]
-			if _, ok := props[field]["properties"].(map[string]any); !ok {
-				t.Errorf("%s.%s lacks nested properties", tool.Name, field)
+			if _, ok := props["server"]["properties"].(map[string]any); !ok {
+				t.Errorf("%s.server lacks nested properties", tool.Name)
 			}
 		case "settings_change":
 			props, _ := ctoToolSchema(t, tool)
@@ -309,15 +308,13 @@ func TestCTOSettingsSchemasDescribeNestedValues(t *testing.T) {
 }
 
 func TestProtectedProvidersTools(t *testing.T) {
-	def, ok := ctoTools["settings_change"]
-	if !ok {
-		t.Fatal("missing settings_change")
+	spec, ok := CTOActionFor("settings_change", "protected_providers")
+	if !ok || spec.Concrete != "protected_providers_set" {
+		t.Fatalf("settings_change protected_providers route = %+v", spec)
 	}
-	if !strings.Contains(strings.ToLower(def.desc), "protected") {
-		t.Fatal("settings_change does not mention protected providers")
-	}
-	if _, ok := ctoConcreteTools["protected_providers_set"]; !ok {
-		t.Fatal("missing concrete protected_providers_set")
+	props := ctoSchemaProperties(t, ctoCatalogTools["settings_change"])
+	if _, ok := props["protected_providers"]; !ok {
+		t.Fatal("settings_change does not advertise protected_providers")
 	}
 }
 
