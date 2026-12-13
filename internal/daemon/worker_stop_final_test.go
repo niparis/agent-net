@@ -1,8 +1,6 @@
 package daemon
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -277,7 +275,7 @@ func TestContinueAndMessageRestartNeverRunTwoCopies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.d.resumeWorkerSession(t.Context(), old.SessionID, row.Owner); err == nil || !strings.Contains(err.Error(), "being continued") {
+	if _, err := w.d.resumeWorkerSession(t.Context(), old.SessionID, row.Owner, false); err == nil || !strings.Contains(err.Error(), "being continued") {
 		t.Fatalf("restart during a continue: %v", err)
 	}
 	release()
@@ -285,7 +283,7 @@ func TestContinueAndMessageRestartNeverRunTwoCopies(t *testing.T) {
 	if _, err := w.startDefault(protocol.WorkerStartRequest{Continue: old.SessionID, Task: "FAKE:ignore"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.d.resumeWorkerSession(t.Context(), old.SessionID, row.Owner); err == nil || !strings.Contains(err.Error(), "was continued") {
+	if _, err := w.d.resumeWorkerSession(t.Context(), old.SessionID, row.Owner, false); err == nil || !strings.Contains(err.Error(), "was continued") {
 		t.Fatalf("restart after a continue: %v", err)
 	}
 	if n := w.d.workerCount(); n != 1 {
@@ -315,9 +313,6 @@ func TestStopOfAnUntrackedSessionEndsItsProcessesAndIsFinal(t *testing.T) {
 	if err := st.saveWorker(row); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.addQueued(queuedStart{ID: "q_1", ResumeSession: "s_worker", Owner: "s_owner", Project: "shop", Harness: "agy"}); err != nil {
-		t.Fatal(err)
-	}
 	viewRecords := t.TempDir()
 	_, view := startLeftover(t, t.TempDir(), []string{"FAKE_AGY_PROCESS=1", "FAKE_AGY_RECORDS=" + viewRecords},
 		os.Args[0], "-test.run", "^TestAgyProcess$", "--", "--conversation", "conv-1")
@@ -331,9 +326,6 @@ func TestStopOfAnUntrackedSessionEndsItsProcessesAndIsFinal(t *testing.T) {
 	eventually(t, "the view and the worktree program end", func() bool { return closed(view) && closed(inWorktree) })
 	if closed(prefix) {
 		t.Fatal("the stop ended a process in another folder")
-	}
-	if n, _ := st.queueLen(); n != 0 {
-		t.Fatalf("%d queued restarts left", n)
 	}
 	got, _, _ := st.workerBySession("s_worker")
 	if why := d.resumeRefusal(got); !strings.Contains(why, "was stopped") {
@@ -377,36 +369,5 @@ func TestPendingStopAnswerReachesTheCaller(t *testing.T) {
 	got := workerStopResult("s_1", raw)
 	if !got.Pending || !strings.Contains(got.Note, "pending") || !got.Stopped {
 		t.Fatalf("stop answer = %+v", got)
-	}
-}
-
-// A worker whose model this machine cannot run moves its task to the next
-// model. When a stop came while the gateway answered, the task does not go
-// on: no start is queued, and the caller is told the worker was stopped.
-func TestStoppedWorkerDoesNotMoveToTheNextModel(t *testing.T) {
-	st, err := openState(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.close() })
-	var reasons []string
-	d := &Daemon{st: st, workers: map[string]*worker{}, cfg: Config{testGatewayCall: func(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
-		if p, ok := params.(protocol.WorkerNotStarted); ok && typ == "worker.not_started" {
-			reasons = append(reasons, p.Reason)
-		}
-		return json.RawMessage(`{}`), true, nil
-	}}}
-	if err := st.markNoRestart("s_worker", noRestartStopped); err != nil {
-		t.Fatal(err)
-	}
-	e := queuedStart{ID: "q_next", Owner: "s_owner", Project: "shop", Harness: "opencode", Task: "the task"}
-	if d.queueNextModelStart(t.Context(), "s_worker", "fake/m1", e) {
-		t.Fatal("the stopped worker's task moved to the next model")
-	}
-	if n, _ := st.queueLen(); n != 0 {
-		t.Fatalf("%d starts queued", n)
-	}
-	if len(reasons) != 1 || !strings.Contains(reasons[0], "was stopped") {
-		t.Fatalf("not-started reports: %q", reasons)
 	}
 }

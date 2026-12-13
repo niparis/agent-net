@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -88,20 +87,6 @@ func TestWorkerRecipeCostHistoryAndMemory(t *testing.T) {
 	costs, err := st.costs("test", "m")
 	if err != nil || len(costs) != 2 {
 		t.Fatalf("cost retention: %d %v", len(costs), err)
-	}
-}
-
-func TestWorkerRecipeQueuedIsolationReleasesBase(t *testing.T) {
-	d := &Daemon{}
-	snap := settings.Snapshot{Values: []settings.Value{{Key: "workers.isolation_minimum", Level: "network", Scope: "network", Value: json.RawMessage(`"worktree-required"`)}}}
-	d.settingsSnapshot.Store(&snap)
-	d.reserveWorkerBase("feature")
-	_, err := d.runWorkerStart(context.Background(), protocol.WorkerLaunch{Project: "shop", Isolation: protocol.IsolationNone, Base: "feature"})
-	if err == nil {
-		t.Fatal("queued start bypassed required worktree")
-	}
-	if d.startingBases["feature"] != 0 {
-		t.Fatal("refused queued start kept its branch reservation")
 	}
 }
 

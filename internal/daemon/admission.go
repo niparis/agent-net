@@ -351,13 +351,53 @@ func (d *Daemon) workerLoad() *protocol.WorkerLoad {
 	d.wmu.Lock()
 	running := len(d.workers)
 	d.wmu.Unlock()
-	queued, _ := d.st.queueLen()
-	wl := &protocol.WorkerLoad{Running: running, Queued: queued, Room: dec.Room, Headroom: dec.Headroom, Reason: dec.Reason}
-	if entries, err := d.st.queue(); err == nil {
-		for i, e := range entries {
-			wl.Queue = append(wl.Queue, protocol.QueuedWorker{QueueID: e.ID, Position: i + 1, Hostname: d.hostName(), Harness: e.Harness,
-				Model: e.Model, Owner: e.Owner, Project: e.Project, QueuedAt: e.QueuedAt.Unix(), Reason: dec.Reason})
-		}
+	return &protocol.WorkerLoad{Running: running, Room: dec.Room, Headroom: dec.Headroom, Reason: dec.Reason}
+}
+
+// admitStart reserves a start when the machine has room, else says why not.
+// The gateway keeps the wait. A stop that has begun takes nothing: the next
+// daemon could not look after a launch of this one.
+func (d *Daemon) admitStart(harness, model, base string) (reason string, ok bool) {
+	if d.stopping() {
+		return "the daemon is stopping", false
 	}
-	return wl
+	d.qmu.Lock()
+	defer d.qmu.Unlock()
+	dec := d.admission(harness, model)
+	if dec.OK {
+		d.lastStart = time.Now()
+		d.reserveWorkerBaseLocked(base)
+	}
+	return dec.Reason, dec.OK
+}
+
+// reserveWorkerBaseLocked keeps a branch used by an admitted start until its
+// worktree checkout has finished. The caller holds qmu.
+func (d *Daemon) reserveWorkerBaseLocked(base string) {
+	if base == "" {
+		return
+	}
+	if d.startingBases == nil {
+		d.startingBases = make(map[string]int)
+	}
+	d.startingBases[base]++
+}
+
+func (d *Daemon) reserveWorkerBase(base string) {
+	d.qmu.Lock()
+	defer d.qmu.Unlock()
+	d.reserveWorkerBaseLocked(base)
+}
+
+func (d *Daemon) releaseWorkerBase(base string) {
+	if base == "" {
+		return
+	}
+	d.qmu.Lock()
+	defer d.qmu.Unlock()
+	if d.startingBases[base] <= 1 {
+		delete(d.startingBases, base)
+	} else {
+		d.startingBases[base]--
+	}
 }

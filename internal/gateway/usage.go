@@ -43,12 +43,47 @@ type usageEntry struct {
 	handed int
 }
 
+// roomKnown tells whether a report is fresh and says how much room there is. A
+// machine that cannot measure itself still says whether it may take a worker.
+func (e usageEntry) roomKnown(now time.Time) bool {
+	return now.Sub(e.at) <= protocol.UsageStaleSeconds*time.Second && e.rep.Workers != nil
+}
+
 // usageTable holds the newest report per node.
 type usageTable struct {
 	version      atomic.Uint64
 	quotaVersion atomic.Uint64
 	mu           sync.Mutex
 	m            map[string]usageEntry
+	// flying counts the launches whose call has not returned, per machine. A
+	// new report does not reset it: the report cannot show them yet.
+	flying map[string]int
+}
+
+// launch counts a start handed to a machine. The returned call ends the wait
+// for the machine's answer.
+func (u *usageTable) launch(nodeID string) (landed func()) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if e, ok := u.m[nodeID]; ok {
+		e.handed++
+		u.m[nodeID] = e
+	}
+	if u.flying == nil {
+		u.flying = map[string]int{}
+	}
+	u.flying[nodeID]++
+	return func() {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		u.flying[nodeID]--
+	}
+}
+
+func (u *usageTable) inFlight(nodeID string) int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.flying[nodeID]
 }
 
 func (u *usageTable) set(nodeID string, at time.Time, rep protocol.UsageReport) {
@@ -196,7 +231,7 @@ func cleanUsage(r protocol.UsageReport) protocol.UsageReport {
 	}
 	if w := r.Workers; w != nil {
 		cp := *w
-		cp.Running, cp.Queued = max(cp.Running, 0), max(cp.Queued, 0)
+		cp.Running = max(cp.Running, 0)
 		switch cp.Room {
 		case protocol.RoomOK, protocol.RoomCPU, protocol.RoomMem, protocol.RoomCap, protocol.RoomGap, protocol.RoomMeasuring:
 		default:
@@ -207,15 +242,6 @@ func cleanUsage(r protocol.UsageReport) protocol.UsageReport {
 		}
 		if len(cp.Reason) > 300 {
 			cp.Reason = cp.Reason[:300]
-		}
-		if len(cp.Queue) > 50 {
-			cp.Queue = cp.Queue[:50]
-		}
-		cp.Queue = append([]protocol.QueuedWorker(nil), cp.Queue...)
-		for i := range cp.Queue {
-			q := &cp.Queue[i]
-			q.QueueID, q.Harness, q.Model, q.Owner, q.Project, q.Hostname, q.Reason =
-				clip(q.QueueID, 40), clip(q.Harness, 20), clip(q.Model, 100), clip(q.Owner, 60), clip(q.Project, 100), clip(q.Hostname, 100), clip(q.Reason, 300)
 		}
 		r.Workers = &cp
 	}
@@ -277,6 +303,9 @@ func (g *Gateway) handleUsage(nc *nodeConn, typ string, raw []byte) (data any, o
 		}
 		rep = cleanUsage(rep)
 		g.usage.set(nc.id, g.store.now(), rep)
+		if rep.Workers != nil && rep.Workers.Room == protocol.RoomOK {
+			g.wakeWorkerQueue()
+		}
 		return nil, true, nil
 
 	case "query.usage":
@@ -296,7 +325,8 @@ func (g *Gateway) handleUsage(nc *nodeConn, typ string, raw []byte) (data any, o
 				AgeSeconds: int64(now.Sub(e.at) / time.Second), Usage: e.rep})
 		}
 		sort.Slice(out.Nodes, func(i, j int) bool { return out.Nodes[i].Hostname < out.Nodes[j].Hostname })
-		return out, true, nil
+		out.Queue, err = g.queuedStarts()
+		return out, true, err
 
 	case "query.counts":
 		c, err := g.store.SessionCounts(24 * time.Hour)
@@ -483,15 +513,4 @@ func (g *Gateway) relayMessageBody(ctx context.Context, raw []byte) (json.RawMes
 		return nil, reject("body held on %s, offline", offline)
 	}
 	return nil, reject("unknown message %q", q.MessageID)
-}
-
-// handOut counts one start the gateway gave a machine. A newer report replaces
-// the entry and so resets the count.
-func (u *usageTable) handOut(nodeID string) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if e, ok := u.m[nodeID]; ok {
-		e.handed++
-		u.m[nodeID] = e
-	}
 }

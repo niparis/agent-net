@@ -5,6 +5,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // setTestConn makes id a live node connection, the way the server does when a
@@ -16,7 +19,17 @@ func setTestConn(t testing.TB, g *Gateway, id string, nc *nodeConn) {
 	g.mu.Lock()
 	g.conns[id] = nc
 	g.mu.Unlock()
+	// A daemon reports its load as it connects, and no start goes to a machine
+	// that has not. The report is dated ahead so a test clock never ages it.
+	if _, ok := g.usage.all()[id]; !ok {
+		g.usage.set(id, time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC), protocol.UsageReport{Workers: testRoom()})
+	}
 	t.Cleanup(func() { removeTestConn(g, id) })
+}
+
+// testRoom is the load report of a machine that can take a worker.
+func testRoom() *protocol.WorkerLoad {
+	return &protocol.WorkerLoad{Room: protocol.RoomOK, Headroom: 0.5}
 }
 
 // removeTestConn takes a node offline during a test.

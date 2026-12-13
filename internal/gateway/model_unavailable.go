@@ -1,9 +1,8 @@
 package gateway
 
 import (
-	"database/sql"
+	"context"
 	"encoding/json"
-	"errors"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -53,41 +52,39 @@ func (s *Store) clearModelsUnavailable(nodeID string) {
 
 // workerModelUnavailable serves "worker.model_unavailable": an automatic start
 // failed at launch because the machine could not run its model. The model is
-// marked unavailable there, and a new start is tracked for the same task, so
-// the machine can queue it and the gate picks the next model.
-func (g *Gateway) workerModelUnavailable(nc *nodeConn, p protocol.WorkerModelUnavailable) (protocol.WorkerModelUnavailableAnswer, error) {
+// marked unavailable there, and the same request waits in the queue again, so
+// the gate picks the next model. A stopped worker's task does not go on.
+func (g *Gateway) workerModelUnavailable(ctx context.Context, p protocol.WorkerModelUnavailable, nodeID string) (protocol.WorkerModelUnavailableAnswer, error) {
+	var none protocol.WorkerModelUnavailableAnswer
 	if p.Owner == "" || p.Harness == "" || p.Model == "" {
-		return protocol.WorkerModelUnavailableAnswer{}, reject("a model-unavailable report needs an owner, a harness and a model")
+		return none, reject("a model-unavailable report needs an owner, a harness and a model")
 	}
 	// The tracked start proves the machine was handed this start for this owner.
-	if err := g.store.verifyRecheckStart(nc.id, p.Ref, p.Owner); err != nil {
-		return protocol.WorkerModelUnavailableAnswer{}, err
+	if err := g.store.verifyStartNode(nodeID, p.Ref, p.Owner); err != nil {
+		return none, err
 	}
-	g.store.markModelUnavailable(nc.id, p.Harness, p.Model, p.Failure)
-	g.logLine("worker.model_unavailable", "node", nc.id, "host", g.store.hostname(nc.id), "start", p.Ref,
+	g.store.markModelUnavailable(nodeID, p.Harness, p.Model, p.Failure)
+	g.logLine("worker.model_unavailable", "node", nodeID, "host", g.store.hostname(nodeID), "start", p.Ref,
 		"harness", p.Harness, "model", p.Model, "failure", p.Failure)
-	project, permissions, done, err := g.store.startFacts(p.Ref)
+	var raw, session string
+	if err := g.store.db.QueryRow(`SELECT request, session_id FROM worker_starts WHERE ref=?`, p.Ref).Scan(&raw, &session); err != nil {
+		return none, err
+	}
+	var frame protocol.WorkerStartFrame
+	if json.Unmarshal([]byte(raw), &frame) != nil {
+		return none, reject("start %s kept no request, so it cannot move to another model", p.Ref)
+	}
+	if stopped, err := g.store.WorkerStopped(session); err != nil || stopped {
+		return none, err
+	}
+	ownerNode, err := g.store.SessionNode(p.Owner)
 	if err != nil {
-		return protocol.WorkerModelUnavailableAnswer{}, err
+		return none, err
 	}
-	ref := protocol.NewID("q")
-	if err := g.store.trackWorkerStart(ref, nc.id, p.Owner, project, p.Harness, permissions, done); err != nil {
-		return protocol.WorkerModelUnavailableAnswer{}, err
-	}
-	return protocol.WorkerModelUnavailableAnswer{Ref: ref}, nil
-}
-
-// startFacts reads the project, permissions and done list of a tracked start.
-func (s *Store) startFacts(ref string) (project, permissions string, done []string, err error) {
-	var raw string
-	err = s.db.QueryRow(`SELECT project, permissions, done FROM worker_starts WHERE ref=?`, ref).Scan(&project, &permissions, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", nil, reject("start %s is not tracked", ref)
-	}
+	frame.After = session
+	ans, err := g.enqueueWorker(ctx, &nodeConn{id: ownerNode}, frame)
 	if err != nil {
-		return "", "", nil, err
+		return none, err
 	}
-	// An older start has no done list; the new start then has none either.
-	_ = json.Unmarshal([]byte(raw), &done)
-	return project, permissions, done, nil
+	return protocol.WorkerModelUnavailableAnswer{Queued: true, QueueID: ans.QueueID}, nil
 }

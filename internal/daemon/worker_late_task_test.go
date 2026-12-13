@@ -31,11 +31,9 @@ func TestQueuedWorkerLateTaskAfterTimeout(t *testing.T) {
 	if err := g.gw.Store().TrackWorkerStart(ref, starter.cfg.NodeID, ownerID, "late", "opencode", ""); err != nil {
 		t.Fatal(err)
 	}
-	finished := make(chan struct{})
-	go func() {
-		defer close(finished)
-		starter.d.startQueued(context.Background(), queuedStart{ID: ref, Owner: ownerID, Project: "late", Path: repo, Harness: "opencode", Model: "fake/m1", Task: "late task canary", Isolation: protocol.IsolationNone, QueuedAt: time.Now()})
-	}()
+	if _, err := starter.d.startWorker(context.Background(), protocol.WorkerLaunch{StartRef: ref, Owner: ownerID, Project: "late", Path: repo, Harness: "opencode", Model: "fake/m1", Task: "late task canary"}); err != nil {
+		t.Fatal(err)
+	}
 	var task protocol.MsgSend
 	select {
 	case task = <-entered:
@@ -47,15 +45,7 @@ func TestQueuedWorkerLateTaskAfterTimeout(t *testing.T) {
 		close(release)
 		t.Fatalf("queued brief missing marker or relay reference: %+v", task)
 	}
-	select {
-	case <-finished:
-	case <-time.After(15 * time.Second):
-		close(release)
-		t.Fatal("start did not stop after timeout")
-	}
-	// startQueued hands the task send to its own goroutine, so the stop comes
-	// after it returns. The owner's notice needs a start the gateway tracks;
-	// the queue tests check it.
+	// The stop and the owner's notice need a start the gateway tracks.
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		stopped, _ := g.gw.Store().Events("worker.stopped")
@@ -97,7 +87,9 @@ func TestQueuedWorkerTaskArrivesOnRunningWorker(t *testing.T) {
 	if err := g.gw.Store().TrackWorkerStart(ref, starter.cfg.NodeID, ownerID, "running", "opencode", ""); err != nil {
 		t.Fatal(err)
 	}
-	starter.d.startQueued(context.Background(), queuedStart{ID: ref, Owner: ownerID, Project: "running", Path: repo, Harness: "opencode", Model: "fake/m1", Task: "running task canary", Isolation: protocol.IsolationNone, QueuedAt: time.Now()})
+	if _, err := starter.d.startWorker(context.Background(), protocol.WorkerLaunch{StartRef: ref, Owner: ownerID, Project: "running", Path: repo, Harness: "opencode", Model: "fake/m1", Task: "running task canary"}); err != nil {
+		t.Fatal(err)
+	}
 	eventually(t, "running worker receives task", func() bool {
 		for _, m := range ownerNode.messagesOf(t, ownerID) {
 			if m.From == ownerID && m.Type == protocol.TypeRequest && strings.Contains(m.Body, "running task canary") {

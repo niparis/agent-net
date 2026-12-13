@@ -530,40 +530,12 @@ func (m Model) titleLine(w int) string {
 	return clip(left+" │ "+mid+strings.Repeat(" ", gap)+sDim.Render(right), w)
 }
 
-// queuedWorkers counts the starts that wait for room on every machine, from
-// the admission queue in the usage reports. A machine that has no room is not
-// counted twice when its report comes both live and through the gateway.
+// queuedWorkers counts the starts that wait at the gateway for room.
 func (m Model) queuedWorkers() int {
-	if !m.usage.have {
-		return 0
+	if g := m.usage.raw.Gateway; m.usage.have && g != nil {
+		return len(g.Queue)
 	}
-	var ids []string
-	if l := m.usage.raw.Local; l != nil {
-		ids = append(ids, m.usage.raw.NodeID)
-	}
-	if g := m.usage.raw.Gateway; g != nil {
-		for _, n := range g.Nodes {
-			ids = append(ids, n.NodeID)
-		}
-	}
-	seen := map[string]bool{}
-	total := 0
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		n, st := m.nodeUsage(id)
-		if st != usageOK || n.Usage.Workers == nil {
-			continue
-		}
-		q := n.Usage.Workers.Queued
-		if len(n.Usage.Workers.Queue) > q {
-			q = len(n.Usage.Workers.Queue)
-		}
-		total += q
-	}
-	return total
+	return 0
 }
 
 // ---- machines ----

@@ -164,6 +164,13 @@ DROP TABLE IF EXISTS nudge_pauses`,
 DROP TABLE IF EXISTS worker_ratings`,
 	// 266: what the session's daemon warns its owner about.
 	`ALTER TABLE sessions ADD COLUMN warning TEXT NOT NULL DEFAULT ''`,
+	// 267: starts wait for room across all registered machines.
+	`CREATE TABLE gateway_worker_queue (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, caller TEXT NOT NULL, owner TEXT NOT NULL,
+ request TEXT NOT NULL, created_at INTEGER NOT NULL
+)`,
+	// 268: what an automatic start asked for, so it can move to another model.
+	`ALTER TABLE worker_starts ADD COLUMN request TEXT NOT NULL DEFAULT ''`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The

@@ -68,14 +68,11 @@ func TestStopByStartIDCancelsAQueuedStart(t *testing.T) {
 	eventually(t, "the queued notice for the start id", func() bool {
 		return startNoticeCount(w, t, owner, "queued", res.StartID) == 1
 	})
-	if n, _ := w.d.st.queueLen(); n != 1 {
-		t.Fatalf("queue length %d before the cancel", n)
-	}
 	if _, err := pi.call("worker_stop", protocol.WorkerStopRequest{Session: res.StartID}); err != nil {
 		t.Fatalf("cancel by start id: %v", err)
 	}
-	if n, _ := w.d.st.queueLen(); n != 0 {
-		t.Fatalf("queue length %d after the cancel", n)
+	if _, err := pi.call("worker_stop", protocol.WorkerStopRequest{Session: res.StartID}); err == nil || !strings.Contains(err.Error(), "no queued start") {
+		t.Fatalf("the start still waits after the cancel: %v", err)
 	}
 	noOpenStarts(t, g)
 }

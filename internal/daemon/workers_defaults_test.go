@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -245,36 +244,5 @@ func TestWorkerProjectDefaultsToTheCallers(t *testing.T) {
 	res = mustWorker(t, other.mustCall("worker_start", protocol.WorkerStartRequest{Model: "fake/m1", Harness: "opencode", Task: "x"}))
 	if res.Path != dir || res.Worktree != "" {
 		t.Errorf("worker in a plain folder: %+v", res)
-	}
-}
-
-// When the caller's project is on two machines and neither has a fresh load
-// report, the old rule still applies: the caller's own machine wins, and else
-// the one that has the harness. A named project also chooses a machine. With
-// fresh reports the room rule decides (decision 0018, amended).
-func TestWorkerCallerProjectPicksTheMachine(t *testing.T) {
-	t.Parallel()
-	g := startGateway(t, t.TempDir(), "")
-	a := startWorkerNode(t, g, shortSet, nil)
-	b := startWorkerNode(t, g, shortSet, nil)
-	ra, rb := newRepo(t, "shop"), newRepo(t, "shop")
-	a.register(t, ra)
-	b.register(t, rb)
-	owner := a.ownerID()
-	call := func(from *workerNode, callerProject bool) (res protocol.WorkerStartAnswer, err error) {
-		data, err := from.d.call(context.Background(), "worker.start", protocol.WorkerStartFrame{
-			WorkerStartRequest: protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x", Isolation: protocol.IsolationNone},
-			Owner:              owner, CallerProject: callerProject})
-		if err == nil {
-			err = json.Unmarshal(data, &res)
-		}
-		return res, err
-	}
-	res, err := call(a, true)
-	if err != nil || res.NodeID != a.d.NodeID() {
-		t.Fatalf("the caller's machine should win: %+v, %v", res, err)
-	}
-	if res, err := call(a, false); err != nil || res.NodeID == "" {
-		t.Errorf("a named project on two machines: %+v, %v", res, err)
 	}
 }

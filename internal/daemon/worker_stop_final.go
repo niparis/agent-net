@@ -13,7 +13,7 @@ import (
 )
 
 // A stop is final. The stopped session is kept in worker_no_restart, so no
-// message, queued restart or move to another model starts it again. A
+// message starts it again; the gateway drops what waits for it. A
 // continue makes a new worker and is the one way to run the task again; the
 // worker it continues is kept there too, so a message to the old session does
 // not run a second copy next to the new one.
@@ -52,7 +52,7 @@ func noRestartReason(sessionID, why string) string {
 }
 
 // resumeRefusal says why an ended worker cannot start again for a message,
-// or "". Both restart paths, at once and from the queue, ask it.
+// or "".
 func (d *Daemon) resumeRefusal(row workerRow) string {
 	if why := d.st.noRestart(row.SessionID); why != "" {
 		return noRestartReason(row.SessionID, why)
@@ -86,23 +86,16 @@ func (d *Daemon) claimRelaunch(id, session, kind string) (release func(), err er
 	}, nil
 }
 
-// stopWorkerSession handles "worker.kill" from the gateway. A queued start
-// (a q_ ID) is cancelled instead. A stop of a session this machine no longer
-// runs still marks it stopped and ends what is left of it, and answers ok.
+// stopWorkerSession handles "worker.kill" from the gateway. A stop of a
+// session this machine no longer runs still marks it stopped and ends what is
+// left of it, and answers ok.
 func (d *Daemon) stopWorkerSession(k protocol.WorkerKill, validate ...bool) error {
 	sessionID := k.Session
-	if protocol.IsQueueID(sessionID) {
-		return d.cancelQueued(sessionID, k.Requester, k.AsOwner, validate...)
-	}
 	if len(validate) > 0 && validate[0] {
 		return nil
 	}
 	if err := d.st.markNoRestart(sessionID, noRestartStopped); err != nil {
 		return err
-	}
-	// A restart waiting in the queue never runs.
-	if d.st.removeQueuedForSession(sessionID) {
-		d.Logf("worker.queue_cancelled session=%s by=%s reason=stopped", sessionID, k.Requester)
 	}
 	if w := d.workerBySession(sessionID); w != nil {
 		d.endWorker(w, protocol.StopRequested)

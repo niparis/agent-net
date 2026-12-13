@@ -134,7 +134,10 @@ type Gateway struct {
 	adminToken string
 
 	// usage holds the newest CPU and memory report of each node (usage.go).
-	usage usageTable
+	usage              usageTable
+	workerQueueCount   atomic.Int64
+	workerQueueRunning atomic.Bool
+	workerQueueVersion atomic.Uint64
 
 	// reqs counts the request frames by method and origin (request_stats.go).
 	// It is nil in a Gateway not made by New.
@@ -375,6 +378,10 @@ func New(opts Options) (*Gateway, error) {
 		stepBatches: make(map[string]*stepTaskBatch), lastReportBySession: make(map[string]time.Time),
 		stepTaskQuietWindow: opts.StepTaskQuietWindow, stepTaskRecentWindow: opts.StepTaskRecentWindow, stepTaskBatchCap: opts.StepTaskBatchCap,
 		freeze: newFreezeTracker(opts), freezeStop: make(chan struct{})}
+	if err := g.initWorkerQueueCount(); err != nil {
+		store.Close()
+		return nil, err
+	}
 	store.connector.SetWriterHooks(g.freeze.acquireWriter, g.freeze.releaseWriter)
 	g.startFreezeMonitor()
 	store.settingsHook = func() { g.goBackground(g.settingsChanged) }
@@ -489,6 +496,7 @@ func (g *Gateway) RunExpiry(ctx context.Context) {
 		case <-t.C:
 			func() {
 				defer g.startLoop("expiry")()
+				g.wakeWorkerQueue()
 				g.logStepDispatchCount()
 				g.refreshLeadQuota()
 				g.retryPublicConsent(ctx)
@@ -771,6 +779,7 @@ func (g *Gateway) handleNode(w http.ResponseWriter, r *http.Request) {
 	}
 	g.store.Event("node.connected", nodeID, "", "", r.RemoteAddr)
 	g.logLine("node.connected", "node", nodeID, "host", g.store.hostname(nodeID), "remote", r.RemoteAddr)
+	g.wakeWorkerQueue()
 
 	health.Received()
 	go health.Run(ctx, ws, g.opts.KeepalivePingInterval, g.opts.KeepaliveTimeout)

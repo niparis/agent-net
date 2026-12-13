@@ -172,13 +172,6 @@ func TestWorkerQueuedStartKeepsJudgeLabel(t *testing.T) {
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatal("the judge did not run before the start was queued")
 	}
-	if !strings.HasPrefix(res.ModelNote, "difficulty R2 S1 C1 U1 V1 K1 · D 1.20 · trivial -> ") {
-		t.Fatalf("queued note: %q", res.ModelNote)
-	}
-	entries, err := w.d.st.queue()
-	if err != nil || len(entries) != 1 || entries[0].Assessment == nil || entries[0].Assessment.Label != "trivial" {
-		t.Fatalf("the queue did not keep the judge label: %+v %v", entries, err)
-	}
 	fl.set(roomyLoad())
 	eventually(t, "the queued worker keeps the judge label", func() bool {
 		for _, a := range w.agents(t, true) {
@@ -203,8 +196,8 @@ func TestQueuedStartKeepsPickerNote(t *testing.T) {
 	req := protocol.WorkerStartRequest{Model: "auto", Project: "shop", Harness: "opencode", Task: "queued"}
 
 	queued := startFrom(t, pi, req)
-	if queued.Status != "queued" || queued.ModelNote == "" {
-		t.Fatalf("not queued with a picker note: %+v", queued)
+	if queued.Status != "queued" {
+		t.Fatalf("not queued: %+v", queued)
 	}
 	fl.set(roomyLoad())
 	var notice protocol.Message
@@ -223,8 +216,8 @@ func TestQueuedStartKeepsPickerNote(t *testing.T) {
 	})
 	_, why, _ := strings.Cut(notice.Body, "\nwhy: ")
 	why, _, _ = strings.Cut(why, "\n")
-	if !strings.Contains(why, queued.Model) {
-		t.Fatalf("started notice why line does not name %s:\n%s", queued.Model, notice.Body)
+	if !strings.Contains(why, "fake/m1") {
+		t.Fatalf("started notice why line does not name the model:\n%s", notice.Body)
 	}
 	direct := startFrom(t, pi, req)
 	if direct.SessionID == "" {
@@ -249,10 +242,10 @@ func TestQueuedStartKeepsPickerNote(t *testing.T) {
 	if d.PickerNote != direct.ModelNote {
 		t.Fatalf("direct start note %q, want %q", d.PickerNote, direct.ModelNote)
 	}
-	// The queue keeps the model the picker chose, so the note made at the
-	// start explains the worker that runs, as the why line does.
-	if q.PickerNote != queued.ModelNote || !strings.Contains(q.PickerNote, "-> "+queued.Harness+" "+queued.Model+" ") {
-		t.Fatalf("queued start note %q, want %q", q.PickerNote, queued.ModelNote)
+	// The picker runs again when there is room, and the worker that runs
+	// keeps that note.
+	if !strings.Contains(q.PickerNote, "-> opencode fake/m1 ") {
+		t.Fatalf("queued start note %q", q.PickerNote)
 	}
 	if q.PickerLabel == "" || q.PickerLabel != d.PickerLabel {
 		t.Fatalf("queued label %q, direct label %q", q.PickerLabel, d.PickerLabel)

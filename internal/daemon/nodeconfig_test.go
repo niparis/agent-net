@@ -21,9 +21,9 @@ func TestNodeWorkerSettings(t *testing.T) {
 	if err != nil || s.Max != 2 || s.Idle != 5*time.Minute || s.IdleNotice != 30*time.Second || s.MaxAge != 90*time.Minute || s.OwnerGrace != time.Minute {
 		t.Fatalf("settings: %+v %v", s, err)
 	}
-	nc.Workers = &NodeWorkers{CPUTarget: 60, MemReserve: "2GB", QueueTimeout: "30m", StartGap: "10s", BackgroundStartTimeout: "15m"}
+	nc.Workers = &NodeWorkers{CPUTarget: 60, MemReserve: "2GB", StartGap: "10s", BackgroundStartTimeout: "15m"}
 	s, err = nc.WorkerSettings()
-	if err != nil || s.CPUTarget != 60 || s.MemReserve != 2<<30 || s.QueueTimeout != 30*time.Minute || s.StartGap != 10*time.Second || s.BackgroundStartTimeout != 15*time.Minute {
+	if err != nil || s.CPUTarget != 60 || s.MemReserve != 2<<30 || s.StartGap != 10*time.Second || s.BackgroundStartTimeout != 15*time.Minute {
 		t.Fatalf("load settings: %+v %v", s, err)
 	}
 	// "0s" turns the start gap off, like a negative duration.
@@ -35,7 +35,7 @@ func TestNodeWorkerSettings(t *testing.T) {
 		t.Fatalf("filled brought the gap back: %+v", f)
 	}
 	for _, w := range []NodeWorkers{{Idle: "soon"}, {IdleNotice: "0s"}, {MaxAge: "-1h"}, {OwnerGrace: "0s"}, {Max: -1}, {CPUTarget: 150}, {CPUTarget: -1},
-		{MemReserve: "lots"}, {MemReserve: "-2GB"}, {QueueTimeout: "never"}, {StartGap: "later"}, {BackgroundStartTimeout: "never"}} {
+		{MemReserve: "lots"}, {MemReserve: "-2GB"}, {StartGap: "later"}, {BackgroundStartTimeout: "never"}} {
 		w := w
 		nc.Workers = &w
 		if _, err := nc.WorkerSettings(); err == nil || !strings.Contains(err.Error(), "node.json") {

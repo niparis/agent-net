@@ -138,18 +138,13 @@ func (g *Gateway) handleWorker(ctx context.Context, nc *nodeConn, typ string, ra
 		if err != nil {
 			return nil, reject("bad worker.model_unavailable")
 		}
-		return g.workerModelUnavailable(nc, p)
-	case "worker.recheck":
-		p, err := decodeOperator[protocol.WorkerRecheck](raw)
-		if err != nil {
-			return nil, reject("bad worker.recheck")
-		}
-		return g.workerRecheck(ctx, nc, p)
+		return g.workerModelUnavailable(ctx, p, nc.id)
 	case "worker.start":
 		p, err := decodeOperator[protocol.WorkerStartFrame](raw)
 		if err != nil {
 			return nil, err
 		}
+		p.Resume, p.After = false, ""
 		if err := protocol.ValidFixes(p.Fixes, p.FixesSeverity); err != nil {
 			return nil, reject("%v", err)
 		}
@@ -175,7 +170,7 @@ func (g *Gateway) handleWorker(ctx context.Context, nc *nodeConn, typ string, ra
 		if err != nil {
 			return nil, reject("bad worker.precheck")
 		}
-		p.Precheck = true
+		p.Precheck, p.Resume, p.After = true, false, ""
 		out, err := g.workerStart(ctx, nc, p, true)
 		var rj Rejection
 		if errors.As(err, &rj) {
@@ -327,6 +322,7 @@ func (g *Gateway) handleWorker(ctx context.Context, nc *nodeConn, typ string, ra
 		if err := g.store.RecordWorkerRun(run); err != nil {
 			return nil, err
 		}
+		g.wakeWorkerQueue()
 		// The pick that chose this run's model keeps what the run used and its
 		// provider's windows at the end (decision 0191).
 		g.recordPickRunEnd(nc.id, run)
@@ -521,6 +517,7 @@ func (g *Gateway) workerCandidates(p protocol.WorkerStartFrame) ([]protocol.Proj
 func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.WorkerStartFrame, validate ...bool) (protocol.WorkerStartAnswer, error) {
 	var none protocol.WorkerStartAnswer
 	began := time.Now()
+	queuedRequest := p
 	p.Project, p.Harness = strings.TrimSpace(p.Project), strings.TrimSpace(p.Harness)
 	p.Model, p.Machine = protocol.CleanModel(p.Model), strings.TrimSpace(p.Machine)
 	selection := protocol.ParseModelSelection(p.Harness, p.Provider, p.Model, p.Effort)
@@ -555,10 +552,7 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 	if !protocol.ValidIsolation(p.Isolation) {
 		return none, reject("isolation can be %q, %q or empty, not %q", protocol.IsolationWorktree, protocol.IsolationNone, p.Isolation)
 	}
-	// The caller must be a session of the sending node, and not a worker. A
-	// recheck comes from the machine the gateway queued the start on, and the
-	// owner session can live on the machine that asked for the start, so there
-	// the tracked start checked by workerRecheck proves the caller instead.
+	// The caller must be a session of the sending node, and not a worker.
 	owner, ok, err := g.store.Agent(p.Owner)
 	if err != nil {
 		return none, err
@@ -566,7 +560,7 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 	if p.FromCTO && (!ok || owner.Harness != protocol.OwnerHarness) {
 		return none, reject("CTO worker start requires an owner session")
 	}
-	if !ok || (!p.RecheckStart && owner.NodeID != nc.id) {
+	if !ok || owner.NodeID != nc.id {
 		return none, reject("owner session %q does not belong to this node", p.Owner)
 	}
 	if owner.Worker != nil {
@@ -606,62 +600,28 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 		}
 		return nil
 	}
+	if !p.Precheck && !(len(validate) > 0 && validate[0]) {
+		cands, err = g.workerQueueCandidates(ctx, cands, nodeByID)
+		if err != nil {
+			return none, err
+		}
+		if len(cands) == 0 {
+			return g.enqueueWorker(ctx, nc, queuedRequest)
+		}
+	}
 	nodes := map[string]bool{}
 	for _, v := range cands {
 		nodes[v.NodeID] = true
 	}
 	var machineNote string
-	loadReportsMissing := false
 	if len(nodes) > 1 {
-		// Several machines can run it: the one with the most room wins, when
-		// every one of them reports its room (decision 0018).
+		// Only fresh reports can place a start. The rest wait for a report.
 		keep, note, missing := g.mostHeadroom(cands, nodeByID, p.Harness)
+		if len(keep) == 0 && missing && !p.Precheck && !(len(validate) > 0 && validate[0]) {
+			return g.enqueueWorker(ctx, nc, p)
+		}
 		if len(keep) > 0 {
 			cands, machineNote = keep, note
-			nodes = map[string]bool{}
-			for _, v := range cands {
-				nodes[v.NodeID] = true
-			}
-		}
-		loadReportsMissing = missing
-	}
-	if len(nodes) > 1 {
-		// No machine can say how much room it has: keep the old rule. Prefer a
-		// live launcher with the requested harness, then the caller's own
-		// machine. Keep all folders on the chosen node for the path check.
-		rank := func(v protocol.ProjectView) int {
-			n := nodeByID(v.NodeID)
-			score := 0
-			if n != nil && n.Online && n.Launch != nil && *n.Launch {
-				score = 2
-				for _, h := range n.Harnesses {
-					if p.Harness == "" || h.Name == p.Harness {
-						score = 4
-						break
-					}
-				}
-			}
-			if v.NodeID == nc.id {
-				score++
-			}
-			return score
-		}
-		sort.SliceStable(cands, func(i, j int) bool {
-			if a, b := rank(cands[i]), rank(cands[j]); a != b {
-				return a > b
-			}
-			return cands[i].NodeID < cands[j].NodeID
-		})
-		chosen := cands[0]
-		var keep []protocol.ProjectView
-		for _, v := range cands {
-			if v.NodeID == chosen.NodeID {
-				keep = append(keep, v)
-			}
-		}
-		cands = keep
-		if loadReportsMissing {
-			machineNote = "picked " + chosen.Hostname + ": automatic choice without complete load reports"
 		}
 	}
 	// The caller's own folder chooses the folder, not the machine: when
@@ -696,6 +656,11 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 
 	// The machine must be there, accept workers, and have the harness and model.
 	node := nodeByID(pick.NodeID)
+	// A waiting start stays for a machine that is away or still starting up.
+	queued, replay := ctx.Value(workerQueueKey{}).(*workerQueueAttempt)
+	if replay && (node == nil || !node.Online || node.Harnesses == nil) {
+		return g.enqueueWorker(ctx, nc, queuedRequest)
+	}
 	if node == nil || !node.Online {
 		return none, reject("machine %s is offline", pick.Hostname)
 	}
@@ -809,7 +774,6 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 				Floors:         floors,
 				Auth:           candidateReads.auth,
 				Persist:        !(len(validate) > 0 && validate[0]),
-				Prefer:         p.Recheck,
 			})
 			choice, protectionNote, err = chosen.Choice, chosen.Note, chooseErr
 			if err != nil {
@@ -990,18 +954,32 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 		return protocol.WorkerStartAnswer{NodeID: pick.NodeID, Hostname: pick.Hostname, Project: pick.Name, Path: pick.Path,
 			Harness: p.Harness, Model: p.Model, Provider: p.Provider, Effort: p.Effort, ModelNote: modelNote, Why: choice.Why, BriefFlags: briefFlags}, nil
 	}
+	if wait, err := g.shouldQueueWorker(ctx, cands); err != nil {
+		return none, err
+	} else if wait {
+		return g.enqueueWorker(ctx, nc, queuedRequest)
+	}
 	cctx, cancel := context.WithTimeout(ctx, launchWait)
 	defer cancel()
 	// The gateway tracks the start before the machine begins it, so a report
-	// that arrives at once finds it.
+	// that arrives at once finds it. A start that waited keeps its queue ID, so
+	// the caller's daemon can tell which of its starts this is.
 	startRef := protocol.NewID("q")
+	if replay {
+		startRef = queued.id
+	}
 	if err := g.store.trackWorkerStart(startRef, pick.NodeID, p.Owner, pick.Name, p.Harness, perms, p.Done); err != nil {
 		return none, err
 	}
-	g.usage.handOut(pick.NodeID)
+	// A machine that cannot run an automatic pick sends the start back to the
+	// queue, so what was asked is kept.
+	if automatic {
+		if err := g.store.keepStartRequest(startRef, queuedRequest); err != nil {
+			return none, err
+		}
+	}
+	defer g.launching(ctx, pick.NodeID)()
 	// The machine records the assessment it gets here when the worker runs.
-	// A queued start reaches only that write, so the picker's note travels
-	// with it. The queue keeps the chosen model, so the note stays true.
 	launchAssessment := p.Assessment
 	if launchAssessment != nil {
 		copied := *launchAssessment
@@ -1056,6 +1034,10 @@ func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.Work
 	}
 	phases := fmt.Sprintf("picker=%d launch=%d", pickerMS, time.Since(launchBegan).Milliseconds())
 	launched, err := decode[protocol.WorkerLaunched](raw)
+	if err == nil && launched.NoRoom {
+		g.untrack(pick.NodeID, startRef)
+		return g.enqueueWorker(ctx, nc, queuedRequest)
+	}
 	if err == nil && launched.SessionID != "" {
 		if serr := g.store.startSession(pick.NodeID, startRef, launched.SessionID); serr != nil {
 			g.logLine("error", "where", "start session", "err", serr)
@@ -1134,46 +1116,6 @@ func (g *Gateway) alternativeChoice(ctx context.Context, nc *nodeConn, p protoco
 		return ""
 	}
 	return ans.Harness + " " + ans.Model
-}
-
-// workerRecheck passes a queued automatic start through the gate again when
-// it leaves the queue (decision 0162). It runs the same start as a check, so
-// the choice, the policy and every check have one owner, and starts nothing.
-func (g *Gateway) workerRecheck(ctx context.Context, nc *nodeConn, p protocol.WorkerRecheck) (protocol.WorkerRecheckAnswer, error) {
-	answer := protocol.WorkerRecheckAnswer{Ref: p.Ref}
-	if p.Owner == "" || p.Project == "" {
-		return answer, reject("a recheck needs an owner and a project")
-	}
-	// The owner session may live on another machine. The tracked start proves
-	// the caller: the gateway queued it on this machine for this owner. An
-	// unowned reference is refused in the answer, so the daemon does not launch.
-	if err := g.store.verifyRecheckStart(nc.id, p.Ref, p.Owner); err != nil {
-		answer.Refused, answer.Reason = true, err.Error()
-		return answer, nil
-	}
-	frame := protocol.WorkerStartFrame{
-		Owner:        p.Owner,
-		Level:        p.Difficulty,
-		Assessment:   p.Assessment,
-		RecheckStart: true,
-		WorkerStartRequest: protocol.WorkerStartRequest{
-			Project:   p.Project,
-			Machine:   g.store.hostname(nc.id),
-			Model:     "auto",
-			Task:      "queued start",
-			NotFamily: p.NotFamily,
-		},
-	}
-	frame.Recheck = p.Harness + "\x00" + p.Model
-	ans, err := g.workerStart(ctx, nc, frame, true)
-	if err != nil {
-		answer.Refused, answer.Reason = true, err.Error()
-		return answer, nil
-	}
-	answer.Harness, answer.Model = ans.Harness, ans.Model
-	answer.Provider, answer.Effort = ans.Provider, ans.Effort
-	answer.ModelNote, answer.Why = ans.ModelNote, ans.Why
-	return answer, nil
 }
 
 // ownerNamedModel tells whether the owner named the start's model himself: on
@@ -1615,7 +1557,11 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 	g.mu.Lock()
 	target := g.conns[old.NodeID]
 	g.mu.Unlock()
+	queued, replay := ctx.Value(workerQueueKey{}).(*workerQueueAttempt)
 	if target == nil {
+		if replay {
+			return g.enqueueWorker(ctx, nc, p)
+		}
 		return none, reject("machine %s is offline, so worker %s cannot be continued", old.Hostname, old.SessionID)
 	}
 	// A continued worker starts a process too: its model resolution and its
@@ -1657,6 +1603,26 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 	}
 	if node == nil {
 		return none, reject("machine %s is offline, so worker %s cannot be continued", old.Hostname, old.SessionID)
+	}
+	p.Project = old.Worker.Project
+	if !(len(validate) > 0 && validate[0]) {
+		cands, err := g.workerQueueCandidates(ctx, []protocol.ProjectView{{NodeID: old.NodeID}}, func(id string) *protocol.NodeView {
+			if id == node.NodeID {
+				return node
+			}
+			return nil
+		})
+		if err != nil {
+			return none, err
+		}
+		if len(cands) == 0 {
+			return g.enqueueWorker(ctx, nc, p)
+		}
+		if wait, err := g.shouldQueueWorker(ctx, cands); err != nil {
+			return none, err
+		} else if wait {
+			return g.enqueueWorker(ctx, nc, p)
+		}
 	}
 	if p.Model != "" {
 		for j := range node.Harnesses {
@@ -1745,6 +1711,9 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 		return none, err
 	}
 	startRef := protocol.NewID("q")
+	if replay {
+		startRef = queued.id
+	}
 	done := p.Done
 	if len(done) == 0 {
 		done = g.store.startDoneForSession(old.SessionID)
@@ -1752,6 +1721,7 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 	if err := g.store.trackWorkerStart(startRef, old.NodeID, p.Owner, old.Worker.Project, p.Harness, old.Worker.Permissions, done); err != nil {
 		return none, err
 	}
+	defer g.launching(ctx, old.NodeID)()
 	raw, err := target.call(cctx, "worker.continue", protocol.WorkerContinue{StartRef: startRef, Session: old.SessionID, Requester: p.Owner, FromCTO: p.FromCTO, TaskID: taskID,
 		Harness: p.Harness, Model: p.Model, Task: p.BriefText(), Title: p.Title, Brief: continueBrief(p),
 		Assessment: assessment, TaskJudged: taskJudged})
@@ -1764,6 +1734,10 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 		return none, reject("machine %s refused the worker: %v", old.Hostname, err)
 	}
 	c, err := decode[protocol.WorkerContinued](raw)
+	if err == nil && c.NoRoom {
+		g.untrack(old.NodeID, startRef)
+		return g.enqueueWorker(ctx, nc, p)
+	}
 	if err == nil && c.SessionID != "" {
 		if serr := g.store.startSession(old.NodeID, startRef, c.SessionID); serr != nil {
 			g.logLine("error", "where", "start session", "err", serr)
@@ -1821,13 +1795,13 @@ func (g *Gateway) workerContinue(ctx context.Context, nc *nodeConn, p protocol.W
 
 // mostHeadroom picks, among the machines that hold the project, the one for a
 // new worker. A machine with room beats one without. Among those, the one with
-// the fewest workers wins: the running and queued workers in its last load
-// report, plus the starts the gateway handed it since. Free headroom breaks a
+// the fewest workers wins: the running workers in its last load report, plus
+// the starts the gateway handed it since. Free headroom breaks a
 // tie. A start that names no harness may run any harness, so every launcher
 // that has one is a candidate; a named harness keeps only the machines that
 // have it. A machine without a fresh load report is left out: it cannot say
 // how much room it has. missing says no machine that could run it has a fresh
-// report, so the old rule has to choose. The note says why the machine won.
+// report, so the start waits at the gateway. The note says why the machine won.
 func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(string) *protocol.NodeView, harness string) (keep []protocol.ProjectView, note string, missing bool) {
 	have := g.usage.all()
 	now := g.store.now()
@@ -1838,7 +1812,6 @@ func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(strin
 	}
 	var ok []scored
 	seen := map[string]bool{}
-	eligible := 0
 	for _, v := range cands {
 		if seen[v.NodeID] {
 			continue
@@ -1860,24 +1833,19 @@ func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(strin
 			continue
 		}
 		seen[v.NodeID] = true
-		eligible++
 		e, fresh := have[v.NodeID]
-		if !fresh || now.Sub(e.at) > protocol.UsageStaleSeconds*time.Second || e.rep.Workers == nil || e.rep.Workers.Headroom < -0.999 {
+		if !fresh || !e.roomKnown(now) {
 			missing = true
 			continue
 		}
-		ok = append(ok, scored{v, *e.rep.Workers, e.handed})
+		ok = append(ok, scored{v, *e.rep.Workers, max(e.handed, g.usage.inFlight(v.NodeID))})
 	}
 	if len(ok) == 0 {
-		// No machine can say: the old rule chooses, as it did before.
+		// No machine can say, so the start waits for a report.
 		return nil, "", missing
 	}
-	if eligible == 1 {
-		// One machine can run it, so there is nothing to choose.
-		return nil, "", false
-	}
-	// workers counts what the machine will run: running, queued, and handed out.
-	workers := func(s scored) int { return s.load.Running + s.load.Queued + s.handed }
+	// workers counts what the machine will run: running and handed out.
+	workers := func(s scored) int { return s.load.Running + s.handed }
 	sort.SliceStable(ok, func(i, j int) bool {
 		a, b := ok[i], ok[j]
 		if (a.load.Room == protocol.RoomOK) != (b.load.Room == protocol.RoomOK) {
@@ -1901,11 +1869,11 @@ func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(strin
 }
 
 // machineWorkers words one machine for the note: its running workers, the
-// starts waiting or on the way, and its room when it has none.
+// starts on the way, and its room when it has none.
 func machineWorkers(host string, l protocol.WorkerLoad, handed int) string {
 	s := fmt.Sprintf("%s %d running", host, l.Running)
-	if waiting := l.Queued + handed; waiting > 0 {
-		s += fmt.Sprintf(", %d queued or starting", waiting)
+	if handed > 0 {
+		s += fmt.Sprintf(", %d starting", handed)
 	}
 	if l.Room != protocol.RoomOK {
 		s += ", " + roomWord(l)
@@ -1931,6 +1899,24 @@ func (g *Gateway) relayDeadline() time.Duration {
 		return g.relayWait
 	}
 	return defaultRelayWait
+}
+
+// launching counts a start handed to a machine until the returned call, and
+// lets the queue drain go on to the next waiting start.
+func (g *Gateway) launching(ctx context.Context, nodeID string) (landed func()) {
+	landed = g.usage.launch(nodeID)
+	if a, ok := ctx.Value(workerQueueKey{}).(*workerQueueAttempt); ok && a.began != nil {
+		a.began()
+	}
+	return landed
+}
+
+// untrack forgets a start the machine had no room for: it never began, and it
+// waits under the queue now.
+func (g *Gateway) untrack(nodeID, ref string) {
+	if err := g.store.untrackStart(nodeID, ref); err != nil {
+		g.logLine("error", "where", "untrack start", "err", err)
+	}
 }
 
 // abandon ends a start that will never be a worker and logs a storage error.
@@ -1991,50 +1977,12 @@ func (g *Gateway) relayQueuedTask(ctx context.Context, nc *nodeConn, p protocol.
 	return nil
 }
 
-// cancelQueuedStart asks the machines that accept workers to cancel a queued
-// start. The gateway does not know which one holds it: the one that does
-// answers, and it checks that the requester is the owner of the start.
-func (g *Gateway) cancelQueuedStart(ctx context.Context, req protocol.AgentView, p protocol.WorkerStopFrame, validate ...bool) (map[string]any, error) {
-	g.mu.Lock()
-	var targets []*nodeConn
-	for _, c := range g.conns {
-		targets = append(targets, c)
-	}
-	g.mu.Unlock()
-	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	var refusal error
-	for _, t := range targets {
-		typ := "worker.kill"
-		if len(validate) > 0 && validate[0] {
-			typ = "worker.validate_stop"
-		}
-		_, err := t.call(cctx, typ, protocol.WorkerKill{Session: p.Session, Requester: p.Requester, AsOwner: protocol.IsOwner(req.Harness)})
-		if err == nil {
-			if len(validate) > 0 && validate[0] {
-				return nil, nil
-			}
-			g.abandon(t.id, p.Session)
-			g.store.Event("worker.queue_cancelled", t.id, p.Requester, "", "queue="+p.Session)
-			g.logLine("worker.queue_cancelled", "node", t.id, "queue", p.Session, "by", p.Requester)
-			return map[string]any{"stopped": true}, nil
-		}
-		if !strings.Contains(err.Error(), "no worker with session") {
-			refusal = err
-		}
-	}
-	if refusal != nil {
-		return nil, reject("%v", refusal)
-	}
-	return nil, reject("no queued start has the ID %q (it may have started: see `agent-net workers`)", p.Session)
-}
-
 // resumeEndedWorker starts again the worker whose session this is, when its
 // owner sends it a message. An ended worker is offline and still flagged as a
 // worker; its record names the owner. Anyone else gets a clear refusal, as for
 // an offline session. The machine decides whether its harness can resume.
-// When the machine is at its worker cap, the restart is queued and returns
-// the queue reason with no error.
+// When the machine has no room, the restart waits at the gateway and the
+// queue reason comes back with no error.
 //
 // The machine can take long to start a harness. The send waits for it only
 // for the answer grace (Options.ResumeAnswerWait). When the start is still
@@ -2043,6 +1991,11 @@ func (g *Gateway) cancelQueuedStart(ctx context.Context, req protocol.AgentView,
 func (g *Gateway) resumeEndedWorker(ctx context.Context, nc *nodeConn, p protocol.MsgSend) (string, <-chan resumeResult, error) {
 	if p.Ack || p.Type == protocol.TypeAck {
 		return "", nil, nil
+	}
+	if waits, err := g.resumeIsQueued(p.Recipient); err != nil {
+		return "", nil, err
+	} else if waits {
+		return "the worker already waits for a machine with room; it gets the message when it starts", nil, nil
 	}
 	a, ok, err := g.store.workerForContinue(p.Recipient, p.Sender)
 	if err != nil || !ok || a.Worker == nil || a.SessionID != p.Recipient {
@@ -2079,8 +2032,9 @@ func (g *Gateway) resumeEndedWorker(ctx context.Context, nc *nodeConn, p protoco
 	done := make(chan resumeResult, 1)
 	// The start goes on after this send has answered, so it has its own wait.
 	if !g.goBackground(func(bctx context.Context) {
-		note, err := g.callWorkerResume(bctx, target, a, p)
-		done <- resumeResult{note, err}
+		ans, err := g.callWorkerResume(bctx, nc, target, a, protocol.WorkerStartFrame{Owner: p.Sender, Resume: true, After: p.Recipient,
+			WorkerStartRequest: protocol.WorkerStartRequest{Continue: p.Recipient, Project: a.Worker.Project, Harness: a.Harness}})
+		done <- resumeResult{ans.Reason, err}
 	}) {
 		return "", nil, reject("the gateway is stopping, so worker %s cannot be started again", p.Recipient)
 	}
@@ -2122,36 +2076,50 @@ func (g *Gateway) settleResume(ctx context.Context, p protocol.MsgSend, messageI
 }
 
 // callWorkerResume asks the worker's machine to start it again and records how
-// that went.
-func (g *Gateway) callWorkerResume(ctx context.Context, target *nodeConn, a protocol.AgentView, p protocol.MsgSend) (string, error) {
+// that went. p is the restart as the queue keeps it, for a machine with no
+// room.
+func (g *Gateway) callWorkerResume(ctx context.Context, nc, target *nodeConn, a protocol.AgentView, p protocol.WorkerStartFrame) (protocol.WorkerStartAnswer, error) {
+	var none protocol.WorkerStartAnswer
 	cctx, cancel := context.WithTimeout(ctx, launchWait)
 	defer cancel()
-	raw, err := target.call(cctx, "worker.resume", protocol.WorkerResume{Session: p.Recipient, Requester: p.Sender})
+	// Only an ended worker takes a new slot.
+	if !a.Online {
+		defer g.launching(ctx, a.NodeID)()
+	}
+	raw, err := target.call(cctx, "worker.resume", protocol.WorkerResume{Session: p.Continue, Requester: p.Owner})
 	if err != nil {
-		g.store.SetWorkerSessionEnded(a.NodeID, p.Recipient, a.Worker.RunGeneration)
+		g.store.SetWorkerSessionEnded(a.NodeID, p.Continue, a.Worker.RunGeneration)
 		// The machine does not have a record it can resume. Do not keep showing
 		// it as a worker that could start again.
-		g.logLine("worker.resume_failed", "node", a.NodeID, "host", a.Hostname, "session", p.Recipient, "reason", err)
-		return "", reject("worker %s cannot be started again: %v", p.Recipient, err)
+		g.logLine("worker.resume_failed", "node", a.NodeID, "host", a.Hostname, "session", p.Continue, "reason", err)
+		return none, reject("worker %s cannot be started again: %v", p.Continue, err)
 	}
 	var res protocol.WorkerResumeResult
-	if json.Unmarshal(raw, &res) == nil && res.Queued {
+	_ = json.Unmarshal(raw, &res)
+	if res.NoRoom {
+		if err := g.store.SetWorkerSessionEnded(a.NodeID, p.Continue, a.Worker.RunGeneration); err != nil {
+			return none, err
+		}
+		return g.enqueueWorker(ctx, nc, p)
+	}
+	if res.Queued {
+		// An older machine queued the restart itself.
 		startRef := res.QueueID
 		if startRef == "" {
 			startRef = protocol.NewID("q")
 		}
-		_ = g.store.trackWorkerStart(startRef, a.NodeID, p.Sender, a.Worker.Project, a.Harness, a.Worker.Permissions)
-		_ = g.store.startSession(a.NodeID, startRef, p.Recipient)
-		g.store.Event("worker.queued", a.NodeID, p.Sender, "",
-			strings.TrimPrefix(pairs("project", a.Worker.Project, "harness", a.Harness, "owner", p.Sender,
+		_ = g.store.trackWorkerStart(startRef, a.NodeID, p.Owner, a.Worker.Project, a.Harness, a.Worker.Permissions)
+		_ = g.store.startSession(a.NodeID, startRef, p.Continue)
+		g.store.Event("worker.queued", a.NodeID, p.Owner, "",
+			strings.TrimPrefix(pairs("project", a.Worker.Project, "harness", a.Harness, "owner", p.Owner,
 				"queue", res.QueueID, "position", fmt.Sprint(res.Position)), " "))
 		g.logLine("worker.queued", "node", a.NodeID, "host", a.Hostname, "queue", res.QueueID,
-			"project", a.Worker.Project, "harness", a.Harness, "session", p.Recipient, "owner", p.Sender, "position", res.Position,
+			"project", a.Worker.Project, "harness", a.Harness, "session", p.Continue, "owner", p.Owner, "position", res.Position,
 			"reason", res.Reason)
-		return res.Reason, nil
+		return protocol.WorkerStartAnswer{Queued: true, Reason: res.Reason}, nil
 	}
-	g.logLine("worker.resumed", "node", a.NodeID, "host", a.Hostname, "session", p.Recipient, "owner", p.Sender)
-	return "", nil
+	g.logLine("worker.resumed", "node", a.NodeID, "host", a.Hostname, "session", p.Continue, "owner", p.Owner)
+	return protocol.WorkerStartAnswer{SessionID: p.Continue, NodeID: a.NodeID, Hostname: a.Hostname, Project: a.Worker.Project, Harness: a.Harness, Model: a.Model}, nil
 }
 
 // withHarnessInstalled marks the harness a continued or resumed worker already

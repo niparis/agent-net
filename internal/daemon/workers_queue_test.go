@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -149,7 +148,7 @@ func TestAdmissionRefusesAMachineWithARunQueueAboveItsCores(t *testing.T) {
 
 func TestDefaultsOfWorkerSettings(t *testing.T) {
 	f := WorkerSettings{}.filled()
-	if f.Max != 12 || f.CPUTarget != 75 || f.QueueTimeout != 2*time.Hour || f.QueueTick != 15*time.Second || f.StartGap != 6*time.Second {
+	if f.Max != 12 || f.CPUTarget != 75 || f.StartGap != 6*time.Second {
 		t.Errorf("defaults: %+v", f)
 	}
 	if got := defaultWorkerCost(); got.RAM != 600<<20 || got.Cores != 1 || got.Learned {
@@ -324,7 +323,6 @@ func cpuBusy() MachineLoad {
 
 var queueSet = func() WorkerSettings {
 	s := shortSet
-	s.QueueTick = 30 * time.Millisecond
 	s.StartGap = -1
 	return s
 }()
@@ -344,313 +342,6 @@ func startFrom(t *testing.T, pi *localClient, req protocol.WorkerStartRequest) p
 		t.Fatal(err)
 	}
 	return res
-}
-
-func TestStartIsQueuedWhenTheMachineIsBusyAndStartsInOrder(t *testing.T) {
-	t.Parallel()
-	g := startGateway(t, t.TempDir(), "")
-	fl := &fakeLoad{l: cpuBusy()}
-	set := queueSet
-	set.StartGap = 300 * time.Millisecond // first come first served, one at a time
-	w := startWorkerNode(t, g, set, withLoad(fl))
-	repo := newRepo(t, "shop")
-	w.register(t, repo)
-	pi, piID := helloPi(t, w.node, "caller", "/work/caller", true)
-	req := protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "first task", Title: "First start"}
-
-	r1 := startFrom(t, pi, req)
-	req.Task, req.Title = "second task", "Second start"
-	r2 := startFrom(t, pi, req)
-	for i, r := range []protocol.WorkerStartResult{r1, r2} {
-		if r.Status != "queued" || r.SessionID != "" || !protocol.IsQueueID(r.QueueID) || r.Position != i+1 || r.Hostname == "" {
-			t.Fatalf("start %d: %+v", i+1, r)
-		}
-	}
-	want := fmt.Sprintf("queued #2 on %s: CPU 5-min average 82%% (target 75%%)", w.cfg.Hostname)
-	if r2.QueueReason != want {
-		t.Errorf("reason %q, want %q", r2.QueueReason, want)
-	}
-	if w.d.workerCount() != 0 {
-		t.Fatal("a worker started with no room")
-	}
-	// The queue shows in the machine's load, for the owner views.
-	if wl := w.d.workerLoad(); wl.Queued != 2 || wl.Running != 0 || wl.Room != protocol.RoomCPU {
-		t.Errorf("worker load %+v", wl)
-	}
-
-	// Room appears. The first start goes first, the second after the gap.
-	fl.set(roomyLoad())
-	eventually(t, "both queued starts became workers", func() bool { return len(w.logs.lines("worker.dequeued")) == 2 })
-	lines := w.logs.lines("worker.dequeued")
-	if len(lines) != 2 || !strings.Contains(lines[0], "queue="+r1.QueueID) || !strings.Contains(lines[1], "queue="+r2.QueueID) {
-		t.Fatalf("start order: %v", lines)
-	}
-	// The caller gets a "worker started" notice for each, with the session and the wait.
-	var notices, pushes []protocol.Message
-	deadline := time.Now().Add(scaled(20 * time.Second))
-	eventually(t, "both started notices", func() bool {
-		for {
-			select {
-			case m := <-pi.Pushes:
-				pushes = append(pushes, m)
-				if strings.Contains(m.Body, "status: started") {
-					notices = append(notices, m)
-				}
-			default:
-				if len(notices) >= 2 {
-					return true
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("timed out waiting for started notices: got %d; pushes: %+v; daemon log: %v", len(notices), pushes, w.logs.lines())
-				}
-				return false
-			}
-		}
-	})
-	titles := map[string]bool{}
-	for _, m := range notices {
-		if m.Type != protocol.TypeNotification || m.To != piID || !strings.Contains(m.Body, "queue wait: ") || !strings.Contains(m.Body, "worker: s_") {
-			t.Errorf("started notice: %+v", m)
-		}
-		for _, title := range []string{"First start", "Second start"} {
-			if strings.Contains(m.Body, "· "+title) {
-				titles[title] = true
-			}
-		}
-	}
-	if !titles["First start"] || !titles["Second start"] {
-		t.Errorf("started notices without the titles: %+v", notices)
-	}
-	// The title stays with the worker record, for the worker list.
-	seen := map[string]bool{}
-	for _, v := range w.workers(t) {
-		if v.Title != "" {
-			seen[v.Title] = true
-		}
-	}
-	if !seen["First start"] || !seen["Second start"] {
-		t.Errorf("worker titles: %+v", seen)
-	}
-	// The task reached each worker as a message from the caller.
-	for _, n := range notices {
-		sid := n.From
-		eventually(t, "the task reached "+sid, func() bool {
-			for _, m := range w.messagesOf(t, sid) {
-				if m.From == piID && m.Type == protocol.TypeRequest && strings.Contains(m.Body, "Task:\n") {
-					return true
-				}
-			}
-			return false
-		})
-	}
-	if left, _ := w.d.st.queueLen(); left != 0 {
-		t.Errorf("%d starts still queued", left)
-	}
-}
-
-func TestQueuedStartCanBeCancelled(t *testing.T) {
-	t.Parallel()
-	g := startGateway(t, t.TempDir(), "")
-	fl := &fakeLoad{l: cpuBusy()}
-	w := startWorkerNode(t, g, queueSet, withLoad(fl))
-	repo := newRepo(t, "shop")
-	w.register(t, repo)
-	pi, _ := helloPi(t, w.node, "caller", "/work/caller", true)
-	other, _ := helloPi(t, w.node, "other", "/work/other", true)
-	r := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
-	if r.Status != "queued" {
-		t.Fatalf("%+v", r)
-	}
-	// Another agent may not cancel it.
-	if _, err := other.call("worker_stop", protocol.WorkerStopRequest{Session: r.QueueID}); err == nil {
-		t.Fatal("another session cancelled a queued start")
-	}
-	if n, _ := w.d.st.queueLen(); n != 1 {
-		t.Fatalf("queue length %d", n)
-	}
-	noOpenStarts := func() {
-		t.Helper()
-		eventually(t, "no start left open at the gateway", func() bool {
-			n, err := g.gw.Store().OpenStarts()
-			return err == nil && n == 0
-		})
-	}
-	if n, _ := g.gw.Store().OpenStarts(); n != 1 {
-		t.Fatalf("open starts before the cancel: %d", n)
-	}
-	// Its owner can.
-	if _, err := pi.call("worker_stop", protocol.WorkerStopRequest{Session: r.QueueID}); err != nil {
-		t.Fatalf("cancel: %v", err)
-	}
-	noOpenStarts()
-	if n, _ := w.d.st.queueLen(); n != 0 {
-		t.Fatalf("queue length %d after cancel", n)
-	}
-	// Room appears: nothing starts.
-	fl.set(roomyLoad())
-	time.Sleep(200 * time.Millisecond)
-	if w.d.workerCount() != 0 {
-		t.Fatal("a cancelled start became a worker")
-	}
-	// Cancelling again, or an unknown ID, is an error.
-	if _, err := pi.call("worker_stop", protocol.WorkerStopRequest{Session: r.QueueID}); err == nil {
-		t.Error("cancelled twice")
-	}
-	// The person at the command line may cancel any queued start.
-	fl.set(cpuBusy())
-	r2 := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "y"})
-	if _, err := w.cli.call("worker_stop", protocol.WorkerStopRequest{Session: r2.QueueID}); err != nil {
-		t.Errorf("owner cancel: %v", err)
-	}
-	noOpenStarts()
-}
-
-func TestQueuedStartTimesOutWithANotice(t *testing.T) {
-	t.Parallel()
-	g := startGateway(t, t.TempDir(), "")
-	fl := &fakeLoad{l: cpuBusy()}
-	set := queueSet
-	set.QueueTimeout = 200 * time.Millisecond
-	w := startWorkerNode(t, g, set, withLoad(fl))
-	repo := newRepo(t, "shop")
-	w.register(t, repo)
-	pi, piID := helloPi(t, w.node, "caller", "/work/caller", true)
-	r := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
-	if r.Status != "queued" {
-		t.Fatalf("%+v", r)
-	}
-	var m protocol.Message
-	for {
-		m = pi.nextPush()
-		if strings.Contains(m.Body, "status: not started") {
-			break
-		}
-	}
-	eventually(t, "the timed-out start is ended at the gateway", func() bool {
-		n, err := g.gw.Store().OpenStarts()
-		return err == nil && n == 0
-	})
-	if m.To != piID || !strings.Contains(m.Body, "waited") || !strings.Contains(m.Body, "CPU 5-min average 82%") || !strings.Contains(m.Body, "project shop") {
-		t.Errorf("not-started notice: %+v", m)
-	}
-	if n, _ := w.d.st.queueLen(); n != 0 {
-		t.Errorf("%d starts still queued", n)
-	}
-	if w.d.workerCount() != 0 {
-		t.Error("a worker started")
-	}
-}
-
-// A system notice never carries the owner label or the owner's authority. The
-// not-started notice comes from the reserved agent-net sender, not from the
-// owner session of the machine, and every harness frames it as an agent-net
-// notice (it was shown as "from your user in person").
-func TestNotStartedNoticeIsFromAgentNetNotTheOwner(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	fl := &fakeLoad{l: cpuBusy()}
-	set := queueSet
-	set.QueueTimeout = 200 * time.Millisecond
-	w := startWorkerNode(t, g, set, withLoad(fl))
-	repo := newRepo(t, "shop")
-	w.register(t, repo)
-	pi, _ := helloPi(t, w.node, "caller", "/work/caller", true)
-	r := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
-	if r.Status != "queued" {
-		t.Fatalf("%+v", r)
-	}
-	var m protocol.Message
-	for {
-		m = pi.nextPush()
-		if strings.Contains(m.Body, "status: not started") {
-			break
-		}
-	}
-	if m.From != "agent-net" || m.FromName != "agent-net" || m.FromHarness != "agent-net" || m.Type != protocol.TypeNotification {
-		t.Fatalf("sender of the notice: from=%q name=%q harness=%q type=%q", m.From, m.FromName, m.FromHarness, m.Type)
-	}
-	if m.FromHarness == protocol.OwnerHarness || m.FromWorker || m.FromCTO {
-		t.Fatalf("the notice carries authority: %+v", m)
-	}
-	if !strings.HasPrefix(m.Body, "[agent-net worker notice]\nstatus: not started\n") {
-		t.Errorf("notice body: %q", m.Body)
-	}
-	if got := codexFrame(m); strings.Contains(got, "from your user in person") || strings.Contains(got, "This is your user speaking") {
-		t.Errorf("codex frame has the owner note: %q", got)
-	}
-}
-
-func TestQueueSurvivesADaemonRestart(t *testing.T) {
-	t.Parallel()
-	g := startGateway(t, t.TempDir(), "")
-	fl := &fakeLoad{l: cpuBusy()}
-	w := startWorkerNode(t, g, queueSet, withLoad(fl))
-	repo := newRepo(t, "shop")
-	w.register(t, repo)
-	// The person at the command line is the owner: it survives a restart too.
-	r, err := w.start(protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "after the restart"})
-	if err != nil || r.Status != "queued" {
-		t.Fatalf("%+v %v", r, err)
-	}
-	w.d.Stop()
-	w.node.restart()
-	w.cli = cliClient(t, w.node)
-	if n, _ := w.d.st.queueLen(); n != 1 {
-		t.Fatalf("queue length %d after the restart", n)
-	}
-	if w.d.workerCount() != 0 {
-		t.Fatal("started with no room")
-	}
-	fl.set(roomyLoad())
-	eventually(t, "the queued start began after the restart", func() bool {
-		return len(w.logs.lines("worker.dequeued", "queue="+r.QueueID)) == 1
-	})
-	// The task reached the worker, sent as the owner.
-	sid := ""
-	eventually(t, "the worker is listed", func() bool {
-		for _, v := range w.workers(t) {
-			sid = v.SessionID
-		}
-		return sid != ""
-	})
-	eventually(t, "the task reached the worker", func() bool {
-		for _, m := range w.messagesOf(t, sid) {
-			if m.From == w.ownerID() && strings.Contains(m.Body, "after the restart") {
-				return true
-			}
-		}
-		return false
-	})
-}
-
-func TestQueuedStartIsDroppedWhenItsOwnerLeaves(t *testing.T) {
-	t.Parallel()
-	g := startGateway(t, t.TempDir(), "")
-	fl := &fakeLoad{l: cpuBusy()}
-	set := queueSet
-	set.OwnerGrace = 150 * time.Millisecond
-	w := startWorkerNode(t, g, set, withLoad(fl))
-	repo := newRepo(t, "shop")
-	w.register(t, repo)
-	pi, _ := helloPi(t, w.node, "caller", "/work/caller", true)
-	r := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
-	if r.Status != "queued" {
-		t.Fatalf("%+v", r)
-	}
-	pi.c.Close() // the caller leaves
-	eventually(t, "the queued start was dropped", func() bool {
-		n, _ := w.d.st.queueLen()
-		return n == 0
-	})
-	eventually(t, "the drop is logged", func() bool { return len(w.logs.lines("worker.queue_dropped")) == 1 })
-	eventually(t, "the dropped start is ended at the gateway", func() bool {
-		n, err := g.gw.Store().OpenStarts()
-		return err == nil && n == 0
-	})
-	fl.set(roomyLoad())
-	time.Sleep(150 * time.Millisecond)
-	if w.d.workerCount() != 0 {
-		t.Error("a dropped start became a worker")
-	}
 }
 
 // With room and an empty queue, a start goes straight through.
@@ -698,8 +389,9 @@ func TestAdmissionCountsWorkersStartedInTheLastFiveMinutes(t *testing.T) {
 	}
 }
 
-// Scenario: a start on a machine with a long run queue waits and says why,
-// then goes once the queue is short. Run with -v to see what the caller sees.
+// Scenario: a start on a machine with a long run queue waits at the gateway,
+// then goes once the run queue is short. Run with -v to see what the caller
+// sees.
 func TestStartWaitsForTheRunQueueToShrink(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
@@ -712,8 +404,8 @@ func TestStartWaitsForTheRunQueueToShrink(t *testing.T) {
 	pi, _ := helloPi(t, w.node, "caller", "/work/caller", true)
 	r := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
 	t.Logf("step 1, start at load 245.5: status %s, %s", r.Status, r.QueueReason)
-	if r.Status != "queued" || !strings.HasSuffix(r.QueueReason, ": load 5-min average 245.5 on 8 cores (CPU target 75% allows 6.0)") {
-		t.Fatalf("start: %+v", r)
+	if wl := w.d.workerLoad(); r.Status != "queued" || r.SessionID != "" || wl.Reason != "load 5-min average 245.5 on 8 cores (CPU target 75% allows 6.0)" {
+		t.Fatalf("start: %+v, load %+v", r, wl)
 	}
 	fl.set(roomyLoad())
 	eventually(t, "the queued start goes", func() bool { return w.d.workerCount() == 1 })
@@ -740,7 +432,7 @@ func TestStartGapQueuesTheSecondStart(t *testing.T) {
 	w.d.lastStart = time.Now()
 	w.d.qmu.Unlock()
 	r := startFrom(t, pi, req)
-	if r.Status != "queued" || !strings.Contains(r.QueueReason, "a worker started") {
+	if r.Status != "queued" || w.d.workerLoad().Room != protocol.RoomGap {
 		t.Fatalf("second: %+v", r)
 	}
 	// The last start was two hours ago: the gap is over, and the queued start goes.

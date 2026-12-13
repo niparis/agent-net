@@ -400,22 +400,14 @@ func TestFixByMessageIsTheNextRevision(t *testing.T) {
 	}
 }
 
-// The change a continue carries is kept through the start queue and on the
-// worker record.
-func TestChangeIDIsKeptInTheQueueAndTheWorkerRow(t *testing.T) {
+// The change a continue carries is kept on the worker record.
+func TestChangeIDIsKeptOnTheWorkerRow(t *testing.T) {
 	t.Parallel()
 	st, err := openState(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.close() })
-	if err := st.addQueued(queuedStart{ID: "q_test", Owner: "owner", Project: "shop", Path: "/x", Harness: "claude", ChangeID: "ch_kept", QueuedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	q, err := st.queue()
-	if err != nil || len(q) != 1 || q[0].ChangeID != "ch_kept" {
-		t.Errorf("queue: %+v %v", q, err)
-	}
 	if err := st.saveWorker(workerRow{ID: "w_test", Harness: "claude", Project: "shop", Path: "/x", Owner: "owner", SessionID: "s_test",
 		StartToken: "t", StartedAt: time.Now(), LastActive: time.Now(), ChangeID: "ch_kept"}); err != nil {
 		t.Fatal(err)

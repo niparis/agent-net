@@ -238,48 +238,6 @@ func TestNotStartedReportIsRetried(t *testing.T) {
 	}
 }
 
-// A task send that waits for a slow gateway does not hold up the queue: the
-// next start is admitted while the first one still waits. The worker is
-// already counted as running, so admission is unchanged.
-func TestQueuedStartTaskSendDoesNotBlockTheQueue(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	fl := &fakeLoad{l: cpuBusy()}
-	hold := make(chan struct{})
-	var first atomic.Bool
-	w := startWorkerNode(t, g, queueSet, func(c *Config) {
-		withLoad(fl)(c)
-		c.testGatewayCall = func(ctx context.Context, typ string, params any) (json.RawMessage, bool, error) {
-			if typ == "worker.queued_start" && first.CompareAndSwap(false, true) {
-				select {
-				case <-hold:
-				case <-ctx.Done():
-				}
-			}
-			return nil, false, nil
-		}
-	})
-	repo := newRepo(t, "shop")
-	w.register(t, repo)
-	pi, piID := helloPi(t, w.node, "caller", "/work/caller", true)
-	for _, task := range []string{"first task", "second task"} {
-		if r := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: task}); r.Status != "queued" {
-			t.Fatalf("%+v", r)
-		}
-	}
-	fl.set(roomyLoad())
-	eventually(t, "both starts became workers while the first task send waits", func() bool { return len(w.logs.lines("worker.dequeued")) == 2 })
-	close(hold)
-	eventually(t, "both workers were announced", func() bool {
-		n := 0
-		for _, m := range w.messagesOf(t, piID) {
-			if strings.Contains(m.Body, "status: started") {
-				n++
-			}
-		}
-		return n == 2
-	})
-}
-
 // A launch the machine refuses is ended at once: the caller got the refusal,
 // and the gateway keeps no start open.
 func TestRefusedLaunchLeavesNoStartOpen(t *testing.T) {

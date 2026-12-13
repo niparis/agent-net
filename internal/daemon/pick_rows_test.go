@@ -3,7 +3,6 @@ package daemon
 import (
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -47,28 +46,5 @@ func TestWorkerAssessmentOutboxKeepsPickRows(t *testing.T) {
 	}
 	if !reflect.DeepEqual(rows[0].PickRows, a.PickRows) {
 		t.Fatalf("pick rows lost in the outbox:\n got %+v\nwant %+v", rows[0].PickRows, a.PickRows)
-	}
-}
-
-// A queued start keeps the assessment that carries its pick rows, until the
-// start is dequeued.
-func TestQueuedStartKeepsPickRows(t *testing.T) {
-	st, err := openState(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.close() })
-	q := queuedStart{ID: "q_picks", Owner: "s_1", Project: "p", Harness: "opencode", Model: "fast", Task: "t",
-		Assessment: &protocol.WorkerAssessment{RunID: "k_queued", PickRows: pickRowsFixture(), PickerNote: "bucket 2.33-2.67: fast"},
-		QueuedAt:   time.Now()}
-	if err := st.addQueued(q); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := st.queue()
-	if err != nil || len(rows) != 1 || rows[0].Assessment == nil {
-		t.Fatalf("queue: %+v, %v", rows, err)
-	}
-	if !reflect.DeepEqual(rows[0].Assessment.PickRows, q.Assessment.PickRows) {
-		t.Fatalf("pick rows lost in the queue:\n got %+v\nwant %+v", rows[0].Assessment.PickRows, q.Assessment.PickRows)
 	}
 }

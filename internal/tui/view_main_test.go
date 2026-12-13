@@ -35,7 +35,8 @@ func headerModel(w, h int) Model {
 			}))
 	}
 	u := fakeUsage()
-	u.Gateway.Nodes[0].Usage.Workers = &protocol.WorkerLoad{Running: 0, Queued: 1, Room: protocol.RoomCPU}
+	u.Gateway.Nodes[0].Usage.Workers = &protocol.WorkerLoad{Running: 0, Room: protocol.RoomCPU}
+	u.Gateway.Queue = []protocol.QueuedWorker{{QueueID: "q_1", Position: 1}}
 	src := &fakeSource{snap: snap, events: fakeEvents(), usage: u, counts: fakeCounts(), tops: fakeTops()}
 	m := New(src)
 	m.loc, m.now = time.UTC, func() time.Time { return t0 }
@@ -46,6 +47,9 @@ func headerModel(w, h int) Model {
 // The needs you count went with the Desk (decision 0196).
 func TestHeaderCountsOnlineBusyAndWorkers(t *testing.T) {
 	head := lines(headerModel(160, 30).testView())[0]
+	for _, size := range [][2]int{{80, 24}, {120, 34}} {
+		t.Logf("%dx%d\n%s", size[0], size[1], strings.Join(lines(headerModel(size[0], size[1]).testView()), "\n"))
+	}
 	want := "12 online · 3 busy · workers 4 running, 1 queued"
 	if !strings.Contains(head, want) {
 		t.Fatalf("header %q lacks %q", head, want)
@@ -62,22 +66,6 @@ func TestHeaderHidesNeedsYouAtZero(t *testing.T) {
 	}
 	if !strings.Contains(head, "12 online · 1 busy") {
 		t.Fatalf("header lacks the busy count: %q", head)
-	}
-}
-
-// A machine's report reaches the screen twice: live from the local daemon and
-// again in the gateway's copy. The queue must count it once.
-func TestHeaderQueuedWorkersCountsEachMachineOnce(t *testing.T) {
-	u := fakeUsage()
-	u.Local.Workers = &protocol.WorkerLoad{Queued: 2, Room: protocol.RoomOK}
-	u.Gateway.Nodes = append(u.Gateway.Nodes, protocol.UsageNode{
-		NodeID: "n_mac", Hostname: "Mac", AgeSeconds: 2,
-		Usage: protocol.UsageReport{Workers: &protocol.WorkerLoad{Queued: 2, Room: protocol.RoomOK}},
-	})
-	u.Gateway.Nodes[0].Usage.Workers = &protocol.WorkerLoad{Queued: 1, Room: protocol.RoomCPU}
-	head := lines(modelWith(fakeSnapshot(), u, 160, 30).testView())[0]
-	if !strings.Contains(head, "workers 0 running, 3 queued") {
-		t.Fatalf("header %q lacks the queue of both machines", head)
 	}
 }
 

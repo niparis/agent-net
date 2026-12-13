@@ -10,7 +10,7 @@ import (
 )
 
 func TestWorkerSettingsBaseline(t *testing.T) {
-	local := NodeConfig{Workers: &NodeWorkers{Max: 3, Idle: "12m", MaxAge: "3h", OwnerGrace: "4m", CPUTarget: 42, MemReserve: "2GB", QueueTimeout: "20m", StartGap: "0s"}}
+	local := NodeConfig{Workers: &NodeWorkers{Max: 3, Idle: "12m", MaxAge: "3h", OwnerGrace: "4m", CPUTarget: 42, MemReserve: "2GB", StartGap: "0s"}}
 	configured, err := local.WorkerSettings()
 	if err != nil {
 		t.Fatal(err)

@@ -53,9 +53,6 @@ func TestRestartMovesTheCallerOfTheDaemonsWorkers(t *testing.T) {
 	if err := n.d.st.saveWorker(workerRow{ID: "w_run", Owner: old, Harness: "claude", Project: "shop", StartedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := n.d.st.addQueued(queuedStart{ID: "w_queued", Owner: old, Project: "shop", Path: t.TempDir(), Harness: "claude", Task: "waiting work"}); err != nil {
-		t.Fatal(err)
-	}
 	n.d.reassignWorkerOwner(old, fresh)
 
 	n.d.wmu.Lock()
@@ -72,9 +69,5 @@ func TestRestartMovesTheCallerOfTheDaemonsWorkers(t *testing.T) {
 		if row.ID == "w_run" && row.Owner != fresh {
 			t.Fatalf("the stored worker still names the old caller: %+v", row)
 		}
-	}
-	queued, err := n.d.st.queue()
-	if err != nil || len(queued) != 1 || queued[0].Owner != fresh {
-		t.Fatalf("the queued worker still names the old caller: %+v %v", queued, err)
 	}
 }

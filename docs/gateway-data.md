@@ -456,6 +456,14 @@ Changes, steps and merger work, from accept to release.
 
 ## Workers and picker
 
+### gateway_worker_queue
+
+- **Holds:** One row per worker start that waits for a machine with room, in arrival order, with the machine that asked, the owner and the request.
+- **Written by:** `gateway/session_replace.go`, `gateway/worker_queue.go`
+- **Read by:** `gateway/worker_queue.go`
+- **Shown in:** TUI main screen; command `agent-net workers`
+- **Kept:** Until the start launches, is cancelled, or ends unstarted (see [decision 0214](decisions/0214-gateway-worker-queue.md)).
+
 Worker runs, their quality and cost, and the data the picker reads.
 
 ### model_failures
@@ -524,9 +532,9 @@ Worker runs, their quality and cost, and the data the picker reads.
 
 ### worker_starts
 
-- **Holds:** One row per request to start a worker, with the machine, project, harness, session, whether it is open or closed, and the brief's done list. A start that the brief check refused is a closed row in state `refused`, with the task key and the failures, so the third attempt of a task can start. Two columns serve the picker: `brief_hash` (a hash of the project and the problem and task text) and `not_attempted_at` (when a run of the start ended without attempting the task).
+- **Holds:** One row per request to start a worker, with the machine, project, harness, session, whether it is open or closed, and the brief's done list. A start that the brief check refused is a closed row in state `refused`, with the task key and the failures, so the third attempt of a task can start. Two columns serve the picker: `brief_hash` (a hash of the project and the problem and task text) and `not_attempted_at` (when a run of the start ended without attempting the task). `request` holds what an automatic start asked for, so it can go back to the queue and move to another model.
 - **Written by:** `gateway/brief_check.go`, `gateway/brief_launch.go`, `gateway/session_replace.go`, `gateway/store.go`, `gateway/worker_starts.go`
-- **Read by:** `gateway/brief_check.go`, `gateway/brief_launch.go`, `gateway/context_resolver.go`, `gateway/graph_lifecycle.go`, `gateway/track.go`, `gateway/worker_starts.go`
+- **Read by:** `gateway/brief_check.go`, `gateway/brief_launch.go`, `gateway/context_resolver.go`, `gateway/graph_lifecycle.go`, `gateway/model_unavailable.go`, `gateway/track.go`, `gateway/worker_starts.go`
 - **Shown in:** tool `agent_worker_start`; tool `agent_workers_find`
 - **Kept:** Closed starts are deleted after 30 days, when the next start is recorded.
 

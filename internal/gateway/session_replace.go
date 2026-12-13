@@ -275,6 +275,7 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 		// The caller role of running and queued workers and the ratings that were
 		// waiting for this caller.
 		{`UPDATE sessions SET worker=json_set(worker,'$.owner',?) WHERE worker<>'' AND json_valid(worker) AND json_extract(worker,'$.owner')=?`, []any{newSessionID, sessionID}},
+		{`UPDATE gateway_worker_queue SET owner=?, caller=COALESCE((SELECT node_id FROM sessions WHERE id=?),caller), request=json_set(request,'$.owner_session',?) WHERE owner=? AND json_valid(request)`, []any{newSessionID, newSessionID, newSessionID, sessionID}},
 		{`UPDATE worker_starts SET owner=?, caller_agent_id=(SELECT agent_id FROM sessions WHERE id=?) WHERE owner=? AND state IN ('open','starting')`, []any{newSessionID, newSessionID, sessionID}},
 		{`UPDATE worker_runs SET caller_session_id=? WHERE caller_session_id=?`, []any{newSessionID, sessionID}},
 		// The caller's open changes and the steps it has claimed.

@@ -614,7 +614,7 @@ func TestNotStartedRosterUsesThePickerReasons(t *testing.T) {
 			},
 		},
 	}
-	f.g.usage.set(f.nodeA, f.clock.now(), protocol.UsageReport{Quotas: quotas})
+	f.g.usage.set(f.nodeA, f.clock.now(), protocol.UsageReport{Workers: testRoom(), Quotas: quotas})
 	if err := f.s.SetNodeHello(f.nodeA, "h1", "1"); err != nil {
 		t.Fatal(err)
 	}

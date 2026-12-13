@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/usage"
 	"golang.org/x/sys/unix"
 )
 
@@ -68,12 +69,31 @@ func startWorkerNode(t *testing.T, g *testGateway, set WorkerSettings, cfg func(
 			if cfg != nil {
 				cfg(c)
 			}
+			// Placement now waits for load reports, so fake worker machines
+			// report a fixed load rather than reading the test host.
+			if c.LoadProbe == nil {
+				c.LoadProbe = roomyLoad
+				if c.Workers.StartGap == 0 {
+					c.Workers.StartGap = -1
+				}
+			}
+			if c.UsageSampler == nil {
+				reader := &procReader{}
+				reader.tick(0)
+				c.UsageSampler = usage.NewWith(reader, time.Hour, 5*time.Minute, nil)
+			}
+			if c.UsageReportInterval <= 0 {
+				c.UsageReportInterval = 50 * time.Millisecond
+			}
 		}})
 	t.Cleanup(func() { killAllWorkers(t, n.d) })
 	w := &workerNode{node: n, cli: cliClient(t, n), logs: logs}
 	eventually(t, "the gateway has the inventory and the owner session", func() bool {
 		return inventoryOf(t, w.cli, n) && w.ownerID() != ""
 	})
+	if _, err := w.d.call(t.Context(), "node.usage", protocol.UsageReport{Workers: w.d.workerLoad()}); err != nil {
+		t.Fatal(err)
+	}
 	return w
 }
 
@@ -831,7 +851,6 @@ func TestWorkerLimitPerMachine(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	set := shortSet
 	set.Max = 2
-	set.QueueTick = 50 * time.Millisecond
 	w := startWorkerNode(t, g, set, nil)
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
@@ -841,7 +860,7 @@ func TestWorkerLimitPerMachine(t *testing.T) {
 	// At the hard cap a start is queued, not refused (decision 0018), and
 	// nothing was started.
 	third, err := w.start(req)
-	if err != nil || third.Status != "queued" || !strings.Contains(third.QueueReason, "2 workers, which is its cap") {
+	if err != nil || third.Status != "queued" || third.QueueReason == "" {
 		t.Fatalf("third worker: %+v %v", third, err)
 	}
 	if queued, _ := g.gw.Store().Events("worker.queued"); len(queued) != 1 || !strings.Contains(queued[0], "project=shop") {
@@ -856,7 +875,8 @@ func TestWorkerLimitPerMachine(t *testing.T) {
 	// Stopping one makes room: the queued start goes.
 	w.cli.mustCall("worker_stop", protocol.WorkerStopRequest{Session: a.SessionID})
 	eventually(t, "the queued third starts", func() bool {
-		return len(w.logs.lines("worker.dequeued")) == 1
+		events, _ := g.gw.Store().Events("worker.started")
+		return len(events) == 3 && w.d.workerCount() == 2
 	})
 }
 

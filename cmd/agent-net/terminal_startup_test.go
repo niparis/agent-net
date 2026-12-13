@@ -8,12 +8,15 @@ import (
 	"testing"
 
 	"github.com/creack/pty"
+
+	"github.com/niparis/agent-net/internal/testpty"
 )
 
 func TestNonTUIStartupDoesNotQueryTerminalBackground(t *testing.T) {
 	if os.Getenv("AGENT_NET_TEA_INIT_HELPER") == "1" {
 		os.Exit(0)
 	}
+	testpty.Skip(t)
 
 	cmd := exec.Command(os.Args[0], "-test.run=^TestNonTUIStartupDoesNotQueryTerminalBackground$")
 	cmd.Env = childEnv("AGENT_NET_TEA_INIT_HELPER=1", "TERM=xterm-256color")

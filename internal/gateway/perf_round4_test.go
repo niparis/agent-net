@@ -197,7 +197,7 @@ func previewFixture(t *testing.T) (*Gateway, string, *clock) {
 		{Provider: "claude", Windows: []protocol.QuotaWindow{{ID: "5h", PercentUsed: 30}}},
 		{Provider: "codex", Windows: []protocol.QuotaWindow{{ID: "week", PercentUsed: 20}}},
 	}}
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: quotas})
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: quotas})
 	if err := g.store.RecordWorkerRun(protocol.WorkerRun{NodeID: node, SessionID: "wc", Harness: "codex", Model: "gpt-6.1-terra", Outcome: protocol.OutcomeComplete, StartedAt: c.now().Add(-3 * time.Hour).Unix(), EndedAt: c.now().Add(-2 * time.Hour).Unix()}); err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestNodesInfoPreviewFollowsItsInputsAtOnce(t *testing.T) {
 	})
 	// A quota report that puts a provider out of quota.
 	changed("a quota report", func() {
-		g.usage.set(node, c.now(), protocol.UsageReport{Quotas: &protocol.Quotas{GeneratedAt: c.now().Unix(), Providers: []protocol.QuotaProvider{
+		g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: &protocol.Quotas{GeneratedAt: c.now().Unix(), Providers: []protocol.QuotaProvider{
 			{Provider: "claude", Windows: []protocol.QuotaWindow{{ID: "5h", PercentUsed: 100}}},
 			{Provider: "codex", Windows: []protocol.QuotaWindow{{ID: "week", PercentUsed: 100}}},
 		}}})

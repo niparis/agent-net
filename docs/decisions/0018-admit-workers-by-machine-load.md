@@ -3,6 +3,7 @@
 **Date:** 2026-10-30
 **Status:** Built on a worktree branch. The owner approved the design; proposed until the owner has read this file.
 **Updated:** the fixed 60 second gap became `workers.start_gap` (default 6 seconds), and admission now adds the expected cost of the workers that started in the last 5 minutes.
+**Superseded in part 2026-12-13:** the wait moved to the gateway ([0214](0214-gateway-worker-queue.md)). Points 4, 6 and 7 about the daemon queue no longer apply.
 **Updated 2026-12-12:** the CPU target also applies to the load average. A Mac with 8 cores and a load of 245 kept admitting workers, because its CPU percent (summed from live processes, so builds' short processes are missed) stayed under the target.
 **Context:** A machine accepted at most 4 workers, whatever it was doing. Four idle workers use little; four heavy ones can stall the machine. A refused start also made the caller retry by hand. The owner wants a start to depend on how loaded the machine is, and to wait instead of failing.
 

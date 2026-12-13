@@ -59,7 +59,7 @@ func TestAutomaticStartKeepsTheCellNoteWhenTheGateSkipsTheFirstPick(t *testing.T
 		workerFloorsKey, `{"floors":{"deepseek":20}}`); err != nil {
 		t.Fatal(err)
 	}
-	g.usage.set(node, c.now(), protocol.UsageReport{Quotas: &protocol.Quotas{
+	g.usage.set(node, c.now(), protocol.UsageReport{Workers: testRoom(), Quotas: &protocol.Quotas{
 		GeneratedAt: c.now().Unix(),
 		Providers: []protocol.QuotaProvider{
 			{Provider: "deepseek", Windows: []protocol.QuotaWindow{{ID: "weekly", Kind: "weekly", PercentUsed: 90, ResetsAt: c.now().Add(72 * 3600).Unix()}}},

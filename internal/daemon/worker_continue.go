@@ -352,6 +352,9 @@ func (d *Daemon) continueWorker(ctx context.Context, p protocol.WorkerContinue) 
 	if err != nil {
 		return none, err
 	}
+	if out.NoRoom {
+		return protocol.WorkerContinued{WorkerLaunched: out}, nil
+	}
 	if err := d.st.markNoRestart(r.SessionID, noRestartContinued); err != nil {
 		d.Logf("worker %s: mark continued: %v", r.ID, err)
 	}

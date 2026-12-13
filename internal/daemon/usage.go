@@ -48,22 +48,14 @@ func (u *usageState) diskFreeAt(now time.Time, read func() uint64) uint64 {
 // and the quota reader when quota-axi is available or can be installed
 // (decision 0022).
 func (d *Daemon) startUsage(ctx context.Context) {
-	s := d.cfg.UsageSampler
-	if s != nil {
+	if s := d.cfg.UsageSampler; s != nil {
 		s.Watch = d.watchedPIDs
 		d.wg.Add(1)
 		go func() { defer d.wg.Done(); s.Run(ctx) }()
 	}
 	d.startQuota(ctx)
-	if s == nil {
-		// A machine with only quotas (no usage sampler) still reports, because
-		// startQuota may install quota-axi and begin reading.
-		if !quotaAllowed(ConfigDir()) {
-			if _, ok := FindQuotaAXI(d.cfg.QuotaAXIPath); !ok {
-				return
-			}
-		}
-	}
+	// Every daemon reports: the gateway starts no worker on a machine whose
+	// room it does not know.
 	d.wg.Add(1)
 	go func() { defer d.wg.Done(); d.usageLoop(ctx) }()
 }
@@ -113,14 +105,35 @@ func (d *Daemon) usageLoop(ctx context.Context) {
 		if l == nil {
 			continue
 		}
-		rep, ok := d.usageReport()
-		if !ok {
-			continue
-		}
-		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		_, _ = l.call(cctx, "node.usage", rep)
-		cancel()
+		d.reportUsage(ctx, l)
+		// Start reports the gateway has not taken yet are tried again. On its
+		// own, so a slow gateway does not hold up the next report.
+		d.goBackground(func() { d.flushStartOutcomes(ctx) })
 	}
+}
+
+// reportRoom tells the gateway at once that this machine freed room. The
+// gateway holds the next start back on the last report, so waiting for the
+// periodic one would queue a start the machine can take.
+func (d *Daemon) reportRoom() {
+	d.mu.Lock()
+	l := d.lk
+	d.mu.Unlock()
+	if l != nil {
+		d.reportUsage(context.Background(), l)
+	}
+}
+
+// reportUsage sends this machine's figures, and at least its worker room
+// before the first sample.
+func (d *Daemon) reportUsage(ctx context.Context, l *link) {
+	rep, ok := d.usageReport()
+	if !ok {
+		rep = protocol.UsageReport{Trees: []protocol.TreeUsage{}, Workers: d.workerLoad()}
+	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, _ = l.call(cctx, "node.usage", rep)
 }
 
 // observeClaudeCPU uses the already sampled process tree for a busy Claude

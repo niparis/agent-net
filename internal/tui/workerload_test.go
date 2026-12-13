@@ -10,7 +10,7 @@ import (
 // The machine row says how many workers run and how much memory they use.
 func TestMachineRowShowsRunningWorkersAndMemory(t *testing.T) {
 	u := fakeUsage()
-	u.Local.Workers = &protocol.WorkerLoad{Running: 2, Queued: 1, Room: protocol.RoomCPU}
+	u.Local.Workers = &protocol.WorkerLoad{Running: 2, Room: protocol.RoomCPU}
 	m := modelWith(fakeSnapshot(), u, 200, 40)
 	if v := m.testView(); !strings.Contains(v, "2 workers · ?") {
 		t.Fatalf("the machine row lacks the worker count:\n%s", v)

@@ -122,19 +122,18 @@ func TestCleanupWorktreeKeepsQueuedBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.close()
-	if err := st.addQueued(queuedStart{ID: "q_test", Owner: "owner", Project: "project", Path: project, Harness: "test", Base: "agent-net/w_old", QueuedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
 	d := &Daemon{cfg: Config{StateDir: stateDir}, st: st, workers: map[string]*worker{}}
 	candidate := cleanupWorktree{ID: "w_old", Project: project, Path: dir, Branch: "agent-net/w_old", EndedAt: time.Now().Add(-25 * time.Hour)}
 	if _, err := st.db.Exec(`INSERT INTO cleanup_worktrees(worker_id,project,path,branch,ended_at) VALUES(?,?,?,?,?)`, candidate.ID, candidate.Project, candidate.Path, candidate.Branch, candidate.EndedAt.UnixNano()); err != nil {
 		t.Fatal(err)
 	}
+	// A start that needs the branch waits at the gateway.
+	d.holdWorktrees("project", "", "agent-net/w_old")
 	if err := d.cleanupWorktree(context.Background(), candidate, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("queued worktree removed: %v", err)
+		t.Fatalf("held worktree removed: %v", err)
 	}
 }
 
@@ -420,8 +419,8 @@ func TestCleanupStartingBranchReservedByAdmission(t *testing.T) {
 	defer st.close()
 	d := &Daemon{st: st, cfg: Config{Workers: WorkerSettings{StartGap: -1}, LoadProbe: func() MachineLoad { return roomyLoad() }}, workers: map[string]*worker{}}
 	branch := "agent-net/w_base"
-	if result := d.admitOrQueue(protocol.WorkerLaunch{Base: branch}); result != nil {
-		t.Fatalf("start did not admit: %+v", result)
+	if why, ok := d.admitStart("opencode", "", branch); !ok {
+		t.Fatalf("start did not admit: %s", why)
 	}
 	if d.startingBases[branch] != 1 {
 		t.Fatal("admitted base not reserved")
