@@ -323,6 +323,129 @@ CREATE INDEX messages_agent_net_pending ON messages (sender, idem_key) WHERE sen
 	// the order rows are purged from it after.
 	`DELETE FROM standing_orders WHERE kind IN ('order','rule');
 DELETE FROM standing_order_history WHERE kind IN ('order','rule')`,
+	// 274: the reserved sender agent-net is never a worker. A worker brief sent
+	// to it used to set worker_side to agent-net, so the thread list showed a
+	// worker thread for the system. The five triggers that set worker_side skip
+	// the system, and each row that carries it is set again: a worker on the
+	// other side keeps the row, and any other row is cleared.
+	`DROP TRIGGER messages_thread_ai;
+DROP TRIGGER messages_thread_au;
+DROP TRIGGER sessions_worker_ai;
+DROP TRIGGER sessions_worker_au;
+DROP TRIGGER sessions_worker_ad;
+CREATE TRIGGER messages_thread_ai AFTER INSERT ON messages BEGIN
+ UPDATE messages SET pair_gid = CASE
+ WHEN sender = 'agent-net' OR recipient = 'agent-net' THEN conversation_id
+ WHEN sender < recipient THEN 'pair:' || sender || char(0) || recipient
+ ELSE 'pair:' || recipient || char(0) || sender END, worker_lifecycle = CASE WHEN body LIKE '[agent-net worker notice]%' AND (
+ instr(body, char(10)||'status: started'||char(10)) > 0 OR
+ instr(body, char(10)||'status: difficulty'||char(10)) > 0 OR
+ instr(body, char(10)||'status: queued'||char(10)) > 0 OR
+ instr(body, char(10)||'status: not started'||char(10)) > 0) THEN 1 ELSE 0 END, blocked = CASE WHEN body LIKE '%blocked on%' OR body LIKE '%blocked by%'
+ OR body LIKE '%blocked:%' OR body LIKE '%is blocked%' OR body LIKE '%I am blocked%'
+ THEN 1 ELSE 0 END, worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
+			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
+				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
+					AND x.body LIKE '[agent-net worker notice]%'
+					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
+				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
+					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
+		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
+			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
+				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
+					AND x.body LIKE '[agent-net worker notice]%'
+					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
+				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
+					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE rowid = new.rowid;
+END;
+CREATE TRIGGER messages_thread_au AFTER UPDATE OF body ON messages BEGIN
+ UPDATE messages SET pair_gid = CASE
+ WHEN sender = 'agent-net' OR recipient = 'agent-net' THEN conversation_id
+ WHEN sender < recipient THEN 'pair:' || sender || char(0) || recipient
+ ELSE 'pair:' || recipient || char(0) || sender END, worker_lifecycle = CASE WHEN body LIKE '[agent-net worker notice]%' AND (
+ instr(body, char(10)||'status: started'||char(10)) > 0 OR
+ instr(body, char(10)||'status: difficulty'||char(10)) > 0 OR
+ instr(body, char(10)||'status: queued'||char(10)) > 0 OR
+ instr(body, char(10)||'status: not started'||char(10)) > 0) THEN 1 ELSE 0 END, blocked = CASE WHEN body LIKE '%blocked on%' OR body LIKE '%blocked by%'
+ OR body LIKE '%blocked:%' OR body LIKE '%is blocked%' OR body LIKE '%I am blocked%'
+ THEN 1 ELSE 0 END, worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
+			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
+				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
+					AND x.body LIKE '[agent-net worker notice]%'
+					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
+				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
+					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
+		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
+			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
+				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
+					AND x.body LIKE '[agent-net worker notice]%'
+					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
+				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
+					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE rowid = new.rowid;
+END;
+CREATE TRIGGER sessions_worker_ai AFTER INSERT ON sessions WHEN new.worker <> '' BEGIN
+ UPDATE messages SET worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
+			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
+				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
+					AND x.body LIKE '[agent-net worker notice]%'
+					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
+				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
+					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
+		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
+			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
+				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
+					AND x.body LIKE '[agent-net worker notice]%'
+					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
+				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
+					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE sender = new.id OR recipient = new.id;
+END;
+CREATE TRIGGER sessions_worker_au AFTER UPDATE OF worker ON sessions WHEN old.worker <> new.worker BEGIN
+ UPDATE messages SET worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
+			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
+				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
+					AND x.body LIKE '[agent-net worker notice]%'
+					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
+				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
+					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
+		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
+			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
+				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
+					AND x.body LIKE '[agent-net worker notice]%'
+					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
+				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
+					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE sender = new.id OR recipient = new.id;
+END;
+CREATE TRIGGER sessions_worker_ad AFTER DELETE ON sessions WHEN old.worker <> '' BEGIN
+ UPDATE messages SET worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
+			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
+				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
+					AND x.body LIKE '[agent-net worker notice]%'
+					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
+				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
+					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
+		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
+			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
+				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
+					AND x.body LIKE '[agent-net worker notice]%'
+					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
+				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
+					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE sender = old.id OR recipient = old.id;
+END;
+ UPDATE messages SET worker_side = CASE WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender AND s.worker <> '')
+			OR (messages.sender <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.sender) AND (
+				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.sender
+					AND x.body LIKE '[agent-net worker notice]%'
+					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
+				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.sender
+					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.sender
+		WHEN (EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient AND s.worker <> '')
+			OR (messages.recipient <> 'agent-net' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = messages.recipient) AND (
+				EXISTS (SELECT 1 FROM messages x WHERE x.sender = messages.recipient
+					AND x.body LIKE '[agent-net worker notice]%'
+					AND instr(x.body, char(10)||'status: not started'||char(10)) = 0)
+				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
+					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE worker_side = 'agent-net';
+`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
