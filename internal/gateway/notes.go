@@ -414,7 +414,7 @@ func (s *Store) notesIndex(session string) (string, error) {
 		names = append(names, markers.Neutralize(o.Name))
 	}
 	sort.Strings(names)
-	text := fmt.Sprintf("[agent-net] Your notes (%d): %s", len(own), strings.Join(names, ", "))
+	text := fmt.Sprintf("%s%d): %s", protocol.NotesIndexHeading, len(own), strings.Join(names, ", "))
 	if len(own) > len(shown) {
 		text += ", ..."
 	}

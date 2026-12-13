@@ -126,11 +126,11 @@ func (c resolvedContext) agentText() string {
 	if b.Len() == 0 {
 		return ""
 	}
-	label := "Your agent charter"
+	heading := protocol.AgentCharterHeading
 	if c.CallerContext {
-		label = "Caller agent charter"
+		heading = protocol.CallerCharterHeading
 	}
-	return "[agent-net] " + label + ":\n" + strings.TrimRight(b.String(), "\n")
+	return heading + "\n" + strings.TrimRight(b.String(), "\n")
 }
 
 // joinDelegated adds the "Delegated authority" line after the agent charter.

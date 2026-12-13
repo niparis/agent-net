@@ -248,7 +248,21 @@ func (d *Daemon) ctoNew(ctx context.Context) (any, error) {
 	}
 	return out, err
 }
+
+// ctoEvents reads the CTO timeline for its display readers: the cto_events
+// method and session_text, which the TUI box polls. The owner sees what he
+// typed; the start block in front of the first turn is for the model, and the
+// stored conversation keeps it.
 func (d *Daemon) ctoEvents(ctx context.Context, index int) (protocol.CTOEvents, error) {
+	out, err := d.ctoEventsWithHistory(ctx, index)
+	if err != nil {
+		return out, err
+	}
+	out.Messages = hideStartBlocks(out.Messages)
+	return out, nil
+}
+
+func (d *Daemon) ctoEventsWithHistory(ctx context.Context, index int) (protocol.CTOEvents, error) {
 	// Claude events read the transcript and database without preparing a runtime.
 	// They remain available while another caller is starting Claude.
 	settings, err := d.ctoSettings(ctx, protocol.CTOSettingsRequest{})

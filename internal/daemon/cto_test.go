@@ -273,7 +273,7 @@ func testCTORuntime(t *testing.T) {
 	if rec2.SessionBody["agent"] != "cto" {
 		t.Fatalf("CTO agent not restored after restart: %+v", rec2.SessionBody)
 	}
-	if got := events(0); len(got) != 3 || !firstTurnCarriesCharter(got[0].Text, "first") || got[2].Text != "third" {
+	if got := events(0); len(got) != 3 || got[0].Text != "first" || got[2].Text != "third" {
 		t.Fatalf("restart events: %+v", got)
 	}
 	cli.mustCall("cto_new", nil)
@@ -570,7 +570,7 @@ func testCTOSendCarriesTheTextAndUsesTheOwnerGate(t *testing.T) {
 	if err := json.Unmarshal(cli.mustCall("cto_events", nil), &result); err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Messages) != 1 || !firstTurnCarriesCharter(result.Messages[0].Text, text) {
+	if len(result.Messages) != 1 || result.Messages[0].Text != text {
 		t.Fatalf("CTO got %+v, want the owner's text", result.Messages)
 	}
 
@@ -608,7 +608,7 @@ func testCTORecoversAfterServerExit(t *testing.T) {
 		Messages []struct{ Text string } `json:"messages"`
 	}
 	json.Unmarshal(cli.mustCall("cto_events", nil), &result)
-	if len(result.Messages) != 2 || !firstTurnCarriesCharter(result.Messages[0].Text, "before") || result.Messages[1].Text != "after" {
+	if len(result.Messages) != 2 || result.Messages[0].Text != "before" || result.Messages[1].Text != "after" {
 		t.Fatalf("messages: %+v", result.Messages)
 	}
 }
@@ -892,14 +892,9 @@ func testCTOEventsIncludeAcceptedPromptFailure(t *testing.T) {
 
 // The first message of a CTO conversation carries its charter block in front of
 // the owner's text (ctoFirstTurn), joined by a blank line. A later message is the
-// owner's text alone.
+// owner's text alone. The timeline hides the block (hideStartBlocks); the
+// harness keeps it.
 const ctoCharterHead = "[agent-net] Your agent charter:"
-
-// firstTurnCarriesCharter reports whether a message is the charter block followed
-// by the owner's text.
-func firstTurnCarriesCharter(text, owner string) bool {
-	return strings.HasPrefix(text, ctoCharterHead) && ownerTextOf(text) == owner
-}
 
 // ownerTextOf returns the owner's text of a CTO message, without its start block.
 func ownerTextOf(text string) string {
