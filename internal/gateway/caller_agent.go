@@ -561,18 +561,7 @@ func loadCallerSnapshot(q deliveryQuerier) (*callerSnapshot, error) {
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	// Include offline callers and parents in the same lookup.
-	args := []any{}
-	for _, id := range s.mergers {
-		if id != "" {
-			args = append(args, id)
-		}
-	}
-	parentClause := ""
-	if len(args) > 0 {
-		parentClause = ` UNION SELECT s.id,COALESCE(s.agent_id,'') FROM sessions s WHERE s.id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + `)`
-	}
-	rows, err = q.Query(`SELECT DISTINCT s.id,COALESCE(s.agent_id,'') FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id JOIN sessions s ON s.id=c.caller`+parentClause, args...)
+	rows, err = q.Query(`SELECT DISTINCT s.id,COALESCE(s.agent_id,'') FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id JOIN sessions s ON s.id=c.caller`)
 	if err != nil {
 		return nil, err
 	}
@@ -590,6 +579,37 @@ func loadCallerSnapshot(q deliveryQuerier) (*callerSnapshot, error) {
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
+	}
+	// A merger's offline parent might not itself be the caller of a task.
+	var args []any
+	missing := map[string]bool{}
+	for _, id := range s.mergers {
+		if _, ok := s.sessionAgent[id]; id != "" && !ok && !missing[id] {
+			args = append(args, id)
+			missing[id] = true
+		}
+	}
+	if len(args) > 0 {
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
+		rows, err = q.Query(`SELECT id,COALESCE(agent_id,'') FROM sessions WHERE id IN (`+marks+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id, agent string
+			if err := rows.Scan(&id, &agent); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			s.sessionAgent[id] = agent
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
 	}
 	rows, err = q.Query(`SELECT r.id,COALESCE(r.merger_session,''),COALESCE(r.lead_agent_id,''),COALESCE(a.lead_session,'') FROM repos r LEFT JOIN agents a ON a.id=r.lead_agent_id AND a.role<>'merger'`)
 	if err != nil {
