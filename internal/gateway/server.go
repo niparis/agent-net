@@ -202,7 +202,6 @@ type nodeConn struct {
 	id              string
 	tokenHash       string // credential used for this connection
 	ws              *websocket.Conn
-	wmu             sync.Mutex
 	cancel          context.CancelFunc
 	dead            chan struct{} // closed when the connection ends
 	health          *linkkeepalive.Monitor
@@ -260,6 +259,9 @@ func (nc *nodeConn) call(ctx context.Context, typ string, params any) (json.RawM
 		return nil, err
 	}
 	if err := nc.write(ctx, frame); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errNodeGone
 	}
 	select {
@@ -295,11 +297,7 @@ func (nc *nodeConn) write(ctx context.Context, b []byte) error {
 	if nc.ws == nil {
 		return errNodeGone
 	}
-	nc.wmu.Lock()
-	defer nc.wmu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	return nc.ws.Write(ctx, websocket.MessageText, b)
+	return nc.health.Write(ctx, nc.ws, b)
 }
 
 // New opens the data dir, creating the database and the CA when missing.
@@ -771,7 +769,7 @@ func (g *Gateway) handleNode(w http.ResponseWriter, r *http.Request) {
 	var lastFrame atomic.Int64
 	frames := func() { lastFrame.Store(g.store.now().UnixNano()) }
 	ws, err := websocket.Accept(health.ResponseWriter(w), r, &websocket.AcceptOptions{
-		OnPingReceived: func(context.Context, []byte) bool { health.Received(); frames(); return true },
+		OnPingReceived: func(context.Context, []byte) bool { frames(); return health.PingReceived() },
 		OnPongReceived: func(context.Context, []byte) { health.Received(); frames() },
 	})
 	if err != nil {
@@ -842,7 +840,7 @@ func (g *Gateway) handleNode(w http.ResponseWriter, r *http.Request) {
 
 	health.Received()
 	go health.Run(ctx, ws, g.opts.KeepalivePingInterval, g.opts.KeepaliveTimeout)
-	g.serve(ctx, nc)
+	readErr := g.serve(ctx, nc)
 
 	close(nc.dead)
 	cancel()
@@ -873,7 +871,7 @@ func (g *Gateway) handleNode(w http.ResponseWriter, r *http.Request) {
 	}
 	ws.CloseNow()
 	g.store.Event("node.disconnected", nodeID, "", "", "")
-	g.logLine("node.disconnected", "node", nodeID, "host", g.store.hostname(nodeID))
+	g.logLine("node.disconnected", "node", nodeID, "host", g.store.hostname(nodeID), "cause", health.Cause("daemon", readErr))
 }
 
 func (g *Gateway) nodeGone(nodeID string, timer *offlineTimer) {
@@ -892,13 +890,14 @@ func (g *Gateway) nodeGone(nodeID string, timer *offlineTimer) {
 	}
 }
 
-func (g *Gateway) serve(ctx context.Context, nc *nodeConn) {
+// serve reads the node's frames until the link ends, and returns why.
+func (g *Gateway) serve(ctx context.Context, nc *nodeConn) error {
 	lane := newFrameLane()
 	defer lane.stop()
 	for {
 		_, raw, err := nc.health.Read(ctx, nc.ws)
 		if err != nil {
-			return
+			return err
 		}
 		nc.touchFrame(g.store.now())
 		var h protocol.Header
@@ -943,8 +942,8 @@ func (g *Gateway) serve(ctx context.Context, nc *nodeConn) {
 		if h.Type == "hello" {
 			// The only frame the loop runs itself: later frames are checked
 			// against what it sets, and the node waits for its answer.
-			if g.answer(ctx, nc, h, raw) != nil {
-				return
+			if err := g.answer(ctx, nc, h, raw); err != nil {
+				return err
 			}
 			continue
 		}
