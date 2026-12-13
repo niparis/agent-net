@@ -946,6 +946,23 @@ func (d *Daemon) Start(ctx context.Context) error {
 
 // Stop shuts everything down and waits.
 func (d *Daemon) Stop() {
+	start := time.Now()
+	last := start
+	slowest := ""
+	var slowestTime time.Duration
+	part := func(name string) {
+		now := time.Now()
+		if elapsed := now.Sub(last); elapsed > slowestTime {
+			slowest, slowestTime = name, elapsed
+		}
+		last = now
+	}
+	defer func() {
+		part("state")
+		if elapsed := time.Since(start); elapsed > time.Second {
+			d.Logf("daemon.stop took=%s slowest=%s slowest_took=%s", elapsed, slowest, slowestTime)
+		}
+	}()
 	d.closeOwnerCodex()
 	d.bgMu.Lock()
 	d.bgClosed = true
@@ -956,6 +973,7 @@ func (d *Daemon) Stop() {
 	if d.ln != nil {
 		d.ln.close()
 	}
+	part("cancel")
 	// Wait for canceled startup to finish publishing before stopping its runtime.
 	_ = d.ctoDispatchMu.lock(context.Background())
 	d.cto.mu.Lock()
@@ -981,11 +999,15 @@ func (d *Daemon) Stop() {
 	stop.run()
 	d.recordCTORunningAtStop(runningCTO)
 	d.ctoDispatchMu.unlock()
+	part("cto")
 	d.mcp.stop()
+	part("mcp")
 	d.wg.Wait()
+	part("goroutines")
 	// Worker ends and their ordered notices run in background goroutines.
 	// They must send or reach the durable outbox before the state is closed.
 	d.bg.Wait()
+	part("background")
 	d.st.close()
 }
 

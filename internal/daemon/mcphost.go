@@ -136,7 +136,7 @@ func (h *mcpHost) startRunner(name string, s protocol.MCPServer) {
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithCancel(parent)
-	r := &mcpRunner{h: h, spec: s, key: specKey(s), cancel: cancel, done: make(chan struct{}), tried: make(chan struct{}),
+	r := &mcpRunner{h: h, spec: s, key: specKey(s), ctx: ctx, cancel: cancel, done: make(chan struct{}), tried: make(chan struct{}),
 		health: protocol.HealthUnknown}
 	h.runners[name] = r
 	h.shutdownWG.Add(1)
@@ -165,6 +165,7 @@ func (h *mcpHost) invoke(ctx context.Context, p protocol.MCPInvoke) (json.RawMes
 // ---- runner ----
 
 type mcpRunner struct {
+	ctx    context.Context
 	h      *mcpHost
 	spec   protocol.MCPServer
 	key    string
@@ -215,7 +216,7 @@ func (r *mcpRunner) report() {
 	if rep.Health == protocol.HealthUnknown {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
 	defer cancel()
 	if _, err := r.h.d.call(ctx, "mcp.report", rep); err != nil {
 		r.logf("report to gateway: %v", err)
