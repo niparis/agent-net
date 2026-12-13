@@ -25,10 +25,10 @@
   └─ ◐ ★ proj-a - lead      host-01      proj-a         claude · opus-5-5       idle        ?     ?
      ├─ proj-a - lead       host-01      proj-a         pi · opus-5-5           offline             3d ago
      ├─ proj-a - reviewer   host-01      proj-a         opencode · gpt-6.1-ter… idle        ?     ?
-╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│ c: open the CTO                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+     ├─ ◐ proj-a - database host-01      proj-a         claude · opus-5-5       busy        ?     ?
+     ├─ ◐ proj-a - storage  host-01      proj-a         claude · opus-5-5       bg task     ?     ?
+     └─ ⚙ proj-g worker 1   host-01      proj-g         opencode · deepseek-v4… busy        ?     ? a task
+
+
+
 up/down select  enter open (ctrl+] back)  m msg  x stop or remove  G groups  p pin  ? help  q quit

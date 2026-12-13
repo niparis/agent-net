@@ -2,8 +2,12 @@
 [ Agents ]    Workers      System
 you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or blocked
 ╭─Threads────────────────────────────p: all / search─╮╭─Conversation───────────────────────────────────────────────────╮
-│     Thread 488: the last line of the conversation  ││ tenebrae-53 ↔ strategies                                       │
-│   ~ tenebrae-53 ↔ strategies      29d ago · 5 msgs ││ loading messages                                               │
+│     Thread 486: the last line of the conversation  ││ tenebrae-53 ↔ strategies                                       │
+│   ✓ tenebrae-53 ↔ strategies      29d ago · 3 msgs ││ loading messages                                               │
+│     Thread 487: the last line of the conversation  ││                                                                │
+│   ✓ tenebrae-53 ↔ strategies      29d ago · 4 msgs ││                                                                │
+│     Thread 488: the last line of the conversation  ││                                                                │
+│   ~ tenebrae-53 ↔ strategies      29d ago · 5 msgs ││                                                                │
 │     Thread 489: the last line of the conversation  ││                                                                │
 │   ✓ tenebrae-53 ↔ strategies       29d ago · 1 msg ││                                                                │
 │     Thread 490: the last line of the conversation  ││                                                                │
@@ -27,8 +31,4 @@ you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or b
 │     Thread 499: the last line of the conversation  ││                                                                │
 │ 500 threads · 0 system events                      ││                                                                │
 ╰────────────────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────╯
-╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│                                                                                                                      │
-│ c: open the CTO                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 up/down thread  left/right msg  enter body  end latest  c CTO  ? help  q quit

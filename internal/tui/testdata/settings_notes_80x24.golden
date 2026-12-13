@@ -1,4 +1,8 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy  14:05:00
+  Choose integrations for every machine in your network.
+  Configure integrations
+
+Machines
   The name every machine in your network shows for each machine.
   NAME                  HOST NAME             VERSION       ONLINE
   Mac                   Mac                   v0.4.0        yes
@@ -13,12 +17,8 @@ Notifications
   Choose whether this machine shows desktop notifications.
   Desktop notifications: on
 
-Notes
+Notes (more below)
   The notes agents keep.
   Note [fact] deploy-order: what ships first  (project demo)
 ▸ Note [feedback] report-style: short plain words  (owner)  unused 30 days
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
-│                                                                              │
-│ c: open the CTO                                                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
 up/down row  tab/[ ] section  enter open  x remove  u undo remove  q quit

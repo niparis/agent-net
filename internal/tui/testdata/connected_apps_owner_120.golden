@@ -25,10 +25,10 @@ Time zone
   The clock every time on this screen uses, wherever you run it.
   Time zone: auto
 
-╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│ c: open the CTO                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+Notifications
+  Choose whether this machine shows desktop notifications.
+  Desktop notifications: on
+
+Working rules and guidance (more below)
+  Change network values and review their history.
 up/down row  tab/[ ] section  enter open  space toggle  p internet  u URL  a add  x revoke  ? help  q quit

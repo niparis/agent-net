@@ -9,16 +9,16 @@ IN 3                                     OUT 2
 all projects ──▶ depends                 ──▶ cogforge depends ask
 homelab ──▶ deploys auto                 ──▶ homelab depends ask
 wbg-architect ──▶ deploys
-Card 1-6/20  ctrl+u/d scroll ───────────────────────────────────────────────────
+Card 1-10/20  ctrl+u/d scroll ──────────────────────────────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────
 accepts          New document sources, retrieval fixes, and schema changes that
                  keep old ids working.
 refuses          Anything that writes to the trading accounts; one-off client
                  reports.
-feature_requests Open an issue in the repo; the architect triages t ... (ctrl+d)
+feature_requests Open an issue in the repo; the architect triages them every
+                 Monday.
+maturity_note    stable since spring
+escalate         Data loss, or a change of the public ids.
+rules            Consumers: cogforge, shop, the nightly report job. ... (ctrl+d)
 RECENT  3h ago maturity by trading-architect
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
-│                                                                              │
-│ c: open the CTO                                                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
 enter sessions  esc Graph  ctrl+u/ctrl+d scroll  n new  ? help  q quit

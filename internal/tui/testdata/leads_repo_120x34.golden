@@ -24,11 +24,11 @@ deploy_rule        brief                  default
 autonomy           off                    default
 work_mode          on_request             default
 
+
+
+
+
+
+
 RECENT  no changes yet
-╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│ c: open the CTO                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 enter sessions  l lead  esc Graph  ctrl+u/ctrl+d scroll  n new  ? help  q quit

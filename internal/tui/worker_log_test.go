@@ -95,8 +95,12 @@ func TestWorkersLogResponsivePanelsAndOverflow(t *testing.T) {
 				t.Errorf("%dx%d missing %q: %s", size[0], size[1], want, got)
 			}
 		}
-		if !strings.Contains(got, "↓ ") || !strings.Contains(got, " more lines") {
-			t.Errorf("%dx%d missing the overflow cue: %s", size[0], size[1], got)
+		// The cue says that lines are cut off. The CTO box used to take rows
+		// from this panel, so 120x34 was cut too. Without the box it fits, and
+		// only 80x24 still cuts.
+		hasCue := strings.Contains(got, "↓ ") && strings.Contains(got, " more lines")
+		if wantCue := size[1] == 24; hasCue != wantCue {
+			t.Errorf("%dx%d overflow cue = %v, want %v: %s", size[0], size[1], hasCue, wantCue, got)
 		}
 		if size[1] == 34 && !strings.Contains(got, "Chosen") {
 			t.Errorf("120x34 should show the chosen model without scrolling: %s", got)

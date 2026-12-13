@@ -7,7 +7,11 @@
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─Difficulty details───────────────────────────────────────────────────────────╮
 │ Title       Secret check: sk- false match inside words                       │
+│ Caller      Agent One (caller-machine)                                       │
 │ Model       codex · gpt-6-luna · xhigh                                       │
+│ Where       test-machine / demo                                              │
+│ Run time    2m0s                                                             │
+│                                                                              │
 │ simple  D 2.05  ·  judged by deepseek-v4.1-flash                             │
 │                                                                              │
 │ Reasoning     2  Check substring boundaries.                                 │
@@ -15,10 +19,6 @@
 │ Coupling      3  Shared validation path.                                     │
 │ Uncertainty   2  Known false match.                                          │
 │ Verification  1  Focused unit tests.                                         │
-│ Risk          2  Preserve valid detections.                                  │
-│ ↓ 22 more lines                                                              │
+│ ↓ 20 more lines                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
-│                                                                              │
-╰─c: open the CTO──────────────────────────────────────────────────────────────╯
 tab sub tab  ↑↓ select run  → details  ? help  q quit

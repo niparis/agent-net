@@ -54,41 +54,6 @@ func TestSlowChangesLoadKeepsTheChangesAndRetries(t *testing.T) {
 	}
 }
 
-// The CTO screen shows the same text, keeps what it has, and waits for the
-// next regular tick instead of asking again at once.
-func TestCTOScreenSlowPollShowsRetrying(t *testing.T) {
-	m := New(&fakeCTOSource{fakeSource: &fakeSource{snap: fakeSnapshot()}})
-	m.width, m.height = 100, 30
-	m.cto = &ctoState{generation: 1, polling: true, messages: []string{"cto: still here"}}
-
-	next, cmd := m.Update(ctoPollMsg{generation: 1, err: context.DeadlineExceeded})
-	m = next.(Model)
-	view := ansi.Strip(strings.Join(m.ctoView(80, 12), "\n"))
-	if !strings.Contains(view, slowText) || strings.Contains(view, "deadline exceeded") || !strings.Contains(view, "still here") {
-		t.Fatalf("slow CTO text:\n%s", view)
-	}
-	if cmd != nil || m.cto.polling {
-		t.Fatal("a slow poll was retried at once")
-	}
-	next, cmd = m.Update(ctoPollMsg{generation: 1, err: context.DeadlineExceeded})
-	m = next.(Model)
-	if cmd != nil || m.cto.polling {
-		t.Fatal("a second slow poll was retried at once")
-	}
-	if view = ansi.Strip(strings.Join(m.ctoView(80, 12), "\n")); !strings.Contains(view, slowText) {
-		t.Fatalf("second timeout text:\n%s", view)
-	}
-	next, _ = m.Update(ctoPollMsg{generation: 1})
-	m = next.(Model)
-	if view = ansi.Strip(strings.Join(m.ctoView(80, 12), "\n")); strings.Contains(view, slowText) {
-		t.Fatalf("slow text stayed after an answer:\n%s", view)
-	}
-	next, _ = m.Update(ctoPollMsg{generation: 1, err: errors.New("harness exploded")})
-	if view = ansi.Strip(strings.Join(next.(Model).ctoView(80, 12), "\n")); !strings.Contains(view, "error: harness exploded") {
-		t.Fatalf("a real error must show as it is:\n%s", view)
-	}
-}
-
 // The top banner of a refresh that timed out says it is slow, not the raw
 // error, and keeps the last data.
 func TestBannerSlowRefresh(t *testing.T) {
@@ -125,11 +90,5 @@ func TestModelTellsTheSourceWhichScreenIsOn(t *testing.T) {
 	m = send(m, tea.WindowSizeMsg{Width: 100, Height: 30})
 	if got := src.screens[len(src.screens)-1]; got != "messages" {
 		t.Fatalf("messages screen = %q", got)
-	}
-	m.tab = sessionsTab
-	m.cto, m.focus = &ctoState{generation: 1}, focusCTO
-	_ = send(m, tea.WindowSizeMsg{Width: 100, Height: 30})
-	if got := src.screens[len(src.screens)-1]; got != "cto" {
-		t.Fatalf("cto screen = %q", got)
 	}
 }

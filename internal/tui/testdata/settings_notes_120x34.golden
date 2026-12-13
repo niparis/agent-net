@@ -1,4 +1,7 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy                                updated 14:05:00
+Connected apps
+  Control internet access and the apps connected to your network.
+  Internet access: off
   Use your own tunnel URL
   Add an app
 
@@ -25,10 +28,7 @@ Notes
   The notes agents keep.
   Note [fact] deploy-order: what ships first  (project demo)
 ▸ Note [feedback] report-style: short plain words  (owner)  unused 30 days
-╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│ c: open the CTO                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Working rules and guidance (more below)
+  Change network values and review their history.
 up/down row  tab/[ ] section  enter open  x remove  u undo remove  ? help  q quit

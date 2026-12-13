@@ -1,8 +1,6 @@
 package tui
 
 import (
-	tea "charm.land/bubbletea/v2"
-	"encoding/json"
 	"fmt"
 	"github.com/niparis/agent-net/internal/protocol"
 	"strings"
@@ -325,69 +323,10 @@ func TestTabsMoveFeedToMessages(t *testing.T) {
 	}
 }
 
-func TestCTOBoxFocusAndEnterOpensCTO(t *testing.T) {
-	src := &fakeCTOSource{fakeSource: &fakeSource{}}
-	m := New(src)
-	m = keys(m, "C")
-	if m.focus != focusCTO {
-		t.Fatal("C did not focus CTO")
-	}
-	m = keys(m, "h", "i")
-	if len(src.sent) != 0 {
-		t.Fatalf("the box sent a message: %v", src.sent)
-	}
-	next, cmd := m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m = next.(Model)
-	if cmd == nil {
-		t.Fatal("enter did not open the CTO")
-	}
-	if _, ok := cmd().(enterMsg); !ok {
-		t.Fatal("enter did not return an enter plan")
-	}
-	m = send(m, tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
-	if m.focus != focusSessions {
-		t.Fatal("ctrl+] did not return focus")
-	}
-}
-
-func TestCTOBoxAlwaysVisibleAndFocusReturns(t *testing.T) {
-	m := newModel(80, 24)
-	if !strings.Contains(m.testView(), "c: open the CTO") {
-		t.Fatal("CTO box hint missing")
-	}
-	m = keys(m, "4", "C")
-	if m.tab != 0 || m.focus != focusCTO {
-		t.Fatal("C did not focus CTO from Messages")
-	}
-	m = keys(m, "tab")
-	if m.focus != focusSessions {
-		t.Fatal("tab did not return to list")
-	}
-}
-
-func TestCTONewRequiresConfirmation(t *testing.T) {
-	src := &fakeCTOSource{fakeSource: &fakeSource{}}
-	m := keys(New(src), "C")
-	next, cmd := m.update(tea.KeyPressMsg{Text: "n", Code: []rune("n")[0]})
-	m = next.(Model)
-	if cmd != nil || !m.cto.confirming || src.fresh != 0 {
-		t.Fatal("new did not ask")
-	}
-	next, cmd = m.update(tea.KeyPressMsg{Text: "y", Code: []rune("y")[0]})
-	m = next.(Model)
-	if cmd == nil {
-		t.Fatal("confirmation did not start new conversation")
-	}
-	cmd()
-	if src.fresh != 1 {
-		t.Fatal("new conversation was not requested")
-	}
-}
-
-func TestDetailToggleKeepsCTOVisible(t *testing.T) {
+func TestDetailToggleShowsTheSelectedSession(t *testing.T) {
 	m := keys(newModel(120, 40), "d")
-	if !strings.Contains(m.testView(), "Selected session") || !strings.Contains(m.testView(), "CTO") {
-		t.Fatal("detail or CTO missing")
+	if !strings.Contains(m.testView(), "Selected session") {
+		t.Fatal("detail missing")
 	}
 	m = keys(m, "d")
 	if !strings.Contains(m.testView(), "NAME") {
@@ -399,31 +338,6 @@ func detailText(m Model) string { return testOutput(strings.Join(m.detailLines(m
 
 func TestLayoutGoldens(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 34}} {
-		for _, conversation := range []bool{false, true} {
-			src := &fakeCTOSource{fakeSource: &fakeSource{snap: fakeSnapshot(), events: fakeEvents(), usage: fakeUsage(), counts: fakeCounts()}}
-			if conversation {
-				src.events = protocol.CTOEvents{Messages: []json.RawMessage{json.RawMessage(`{"type":"user","text":"i want to set up the charter for cogforge, help me"}`), json.RawMessage(`{"type":"assistant","text":"Sure. What does cogforge own today?"}`)}, Actions: []protocol.CTOAction{{Text: "read graph"}}}
-			}
-			m := New(src)
-			m.loc, m.now = time.UTC, func() time.Time { return t0 }
-			m = send(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-			m = refresh(m, src.fakeSource)
-			m = quietFixtures(m)
-			m.src = src
-			m = send(m, m.ctoPollCmd()())
-			m = keys(m, "C")
-			kind := "empty"
-			if conversation {
-				kind = "conversation"
-			}
-			v := m.testView()
-			for _, line := range lines(v) {
-				if ansi.StringWidth(line) > size[0] {
-					t.Fatalf("line exceeds %d: %q", size[0], line)
-				}
-			}
-			golden(t, fmt.Sprintf("sessions_%dx%d_%s_focused", size[0], size[1], kind), v)
-		}
 		m := keys(newModel(size[0], size[1]), "4")
 		for id, body := range map[string]string{
 			"m_1": "Can you check the latest deployment plan?\nThe release is planned for tonight.",
@@ -471,47 +385,6 @@ func TestLayoutGoldens(t *testing.T) {
 			}
 		}
 		golden(t, fmt.Sprintf("messages_cto_%dx%d", size[0], size[1]), m.testView())
-	}
-}
-
-func TestCTOFocusFromMessageBody(t *testing.T) {
-	m := newModel(80, 24)
-	m = keys(m, "esc", "4")
-	m.open = &openMsg{id: "message"}
-	m = keys(m, "C")
-	if m.focus != focusCTO || m.open != nil || m.tab != 0 {
-		t.Fatal("C did not leave message body for CTO")
-	}
-}
-
-func TestCTOKeyHintsFitWithoutCuttingWords(t *testing.T) {
-	m := keys(newModel(80, 24), "C")
-	for _, width := range []int{40, 60, 80, 120} {
-		line := ansi.Strip(m.helpLine(width))
-		if ansi.StringWidth(line) > width || strings.Contains(line, "…") {
-			t.Fatalf("%d: %q", width, line)
-		}
-	}
-}
-
-func TestCTOFrameOnEveryTab(t *testing.T) {
-	for _, key := range []string{"1", "2", "3", "4", "5"} {
-		m := keys(newModel(80, 24), key)
-		hasBox := strings.Contains(m.testView(), "c: open the CTO")
-		if key != "2" && !hasBox {
-			t.Errorf("%s missing CTO", key)
-		}
-		if key == "2" && hasBox {
-			t.Errorf("Graph shows an empty CTO box")
-		}
-		m = keys(m, "C")
-		if m.focus != focusCTO {
-			t.Errorf("%s did not focus CTO", key)
-		}
-		m = keys(m, "tab")
-		if m.focus != focusSessions {
-			t.Errorf("%s returned focus %v, want %v", key, m.focus, focusSessions)
-		}
 	}
 }
 

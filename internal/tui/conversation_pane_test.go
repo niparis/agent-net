@@ -231,15 +231,6 @@ func TestThreadPaneWrapsWithinTheWidthAtEverySize(t *testing.T) {
 	}
 }
 
-func TestMessagesTabCTOStripIsSmall(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {120, 34}, {160, 45}} {
-		m := readingScene(t, size[0], size[1])
-		if h := m.ctoBoxHeight(messagesTab); h > 4 {
-			t.Errorf("%dx%d: the CTO strip takes %d rows", size[0], size[1], h)
-		}
-	}
-}
-
 func TestThreadPaneHasNoLinksLineWhenTheBodyNamesNothing(t *testing.T) {
 	m := readingScene(t, 160, 45)
 	for _, l := range paneText(t, m) {

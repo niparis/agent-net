@@ -335,7 +335,7 @@ func TestGraphListInlineCardNamesNoScrollKeys(t *testing.T) {
 		t.Fatalf("inline card names scroll keys it does not use:\n%s", inline)
 	}
 	m = keys(m, "enter")
-	if open := ansi.Strip(m.testView()); !strings.Contains(open, "ctrl+u/d scroll") {
+	if open := ansi.Strip(m.testView()); !strings.Contains(open, "ctrl+u/ctrl+d scroll") {
 		t.Fatalf("open card does not name the keys that scroll it:\n%s", open)
 	}
 }

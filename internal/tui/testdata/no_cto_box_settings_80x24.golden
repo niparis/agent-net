@@ -1,0 +1,24 @@
+1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy  14:05:00
+Connected apps
+  Control internet access and the apps connected to your network.
+▸ Internet access: off
+  Use your own tunnel URL
+  Add an app
+
+Integrations
+  Choose integrations for every machine in your network.
+  Configure integrations
+
+Machines
+  The name every machine in your network shows for each machine.
+  NAME                  HOST NAME             VERSION       ONLINE
+  Mac                   Mac                   v0.4.0        yes
+  build-vm              build-vm              v0.4.0        yes
+  old-box               old-box               v0.3.2        no
+
+Time zone
+  The clock every time on this screen uses, wherever you run it.
+  Time zone: auto
+
+Notifications (more below)
+up/down row  tab/[ ] section  enter open  space toggle  p internet  q quit

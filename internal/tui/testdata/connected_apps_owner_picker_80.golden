@@ -17,8 +17,8 @@ Connected apps
 Integrations
   Choose integrations for every machine in your network.
   Configure integrations
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
-│                                                                              │
-│ c: open the CTO                                                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
+
+Machines (more below)
+  The name every machine in your network shows for each machine.
+  NAME                  HOST NAME             VERSION       ONLINE
 up/down server  enter add or remove  esc close

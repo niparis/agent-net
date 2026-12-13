@@ -6,9 +6,13 @@ you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or b
 │     worker notice                                                            │
 │   tenebrae-53 → worker: Review the deploy                          ended · 1 │
 │     The deploy is ready.                                                     │
+│                                                                              │
 │ 2 threads · 0 system events                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─Conversation───────────────────────────────────────────────────↑ older above─╮
+│     (enforced for claude and codex only for now)                             │
+│                                                                              │
+│     Task:                                                                    │
 │     Polish the sessions panel and make the long list readable                │
 │                                                                              │
 │   29 Oct 14:00  ended worker · m_started_one                                 │
@@ -16,9 +20,5 @@ you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or b
 │                                                                              │
 │   29 Oct 14:03  ended worker · m_done_one                                    │
 │     ✓ done · 12m                                                             │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
-│                                                                              │
-│ c: open the CTO                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 up/down thread  left/right msg  enter body  f defect  c CTO  ? help  q quit

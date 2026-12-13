@@ -16,9 +16,9 @@
 │ gpt-6.1-terra:high       codex    ·      ·      ▸      ▸      ·              │
 │ gpt-6.1-terra            pi       ·      ·      ·      ·      ·              │
 │   not on research                                                            │
-│ more below · up/down to scroll                                               │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─CTO──────────────────────────────────────────────────────────────────────────╮
+│ T sol · S sol · N terra · H terra · V opus                                   │
+│ T:trivial S:simple N:normal H:hard V:very complex · ▸ = chosen               │
+│ the gateway's picker preview at the middle of each level, not simulated      │
 │                                                                              │
-╰─c: open the CTO──────────────────────────────────────────────────────────────╯
+╰──────────────────────────────────────────────────────────────────────────────╯
 up/down select  p protect  s show unset  c CTO  ? help  q quit

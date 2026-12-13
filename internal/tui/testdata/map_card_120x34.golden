@@ -9,7 +9,7 @@ IN 3                                                         OUT 2
 all projects ──▶ depends                                     ──▶ cogforge depends ask
 homelab ──▶ deploys auto                                     ──▶ homelab depends ask
 wbg-architect ──▶ deploys
-Card 1-14/16  ctrl+u/d scroll ──────────────────────────────────────────────────────────────────────────────────────────
+Card ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 accepts          New document sources, retrieval fixes, and schema changes that keep old ids working.
 refuses          Anything that writes to the trading accounts; one-off client reports.
@@ -24,11 +24,11 @@ merge_authority    delegated              maturity default
 worker_sandbox     sandboxed              maturity default
 judge_consumers    strict                 maturity default
 deploy_rule        owner                  owner override
+autonomy           wake                   owner override
+work_mode          on_request             default
+
+
+
+
 RECENT  3h ago maturity by trading-architect
-╭─CTO──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│ c: open the CTO                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 enter sessions  esc Graph  ctrl+u/ctrl+d scroll  n new  ? help  q quit
