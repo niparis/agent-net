@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -323,4 +324,104 @@ func TestClaudeTextCacheSkipsReparseOnUnchangedFile(t *testing.T) {
 	if got := read(); strings.Join(got, ",") != "user|again,user|second" {
 		t.Fatalf("the changed file was not read again: %v", got)
 	}
+}
+
+// pageText is how much text the cache holds, counted from the entries.
+func pageText(c *pageCache) int {
+	n := 0
+	for _, p := range c.pages {
+		for _, e := range p.page.Entries {
+			n += len(e.Text) + len(e.Tool)
+		}
+	}
+	return n
+}
+
+// The cache is bounded by the text it holds, not only by the number of pages.
+func TestClaudeTextCacheStaysUnderByteBound(t *testing.T) {
+	const size = 5 << 20
+	var c pageCache
+	var paths []string
+	for _, r := range []string{"a", "b", "c", "d"} {
+		paths = append(paths, writeTranscript(t, userLine("2026-10-29T10:00:00Z", strings.Repeat(r, size))))
+	}
+	read := func(path string) string {
+		t.Helper()
+		p, err := c.read(path, protocol.TextQuery{})
+		if err != nil || len(p.Entries) != 1 {
+			t.Fatalf("%d entries, err %v", len(p.Entries), err)
+		}
+		return p.Entries[0].Text[:1]
+	}
+	cached := func(path string) bool {
+		_, ok := c.pages[pageKey{path: path}]
+		return ok
+	}
+	// Three pages fit. The first is used again, so the second is the oldest.
+	read(paths[0])
+	read(paths[1])
+	read(paths[2])
+	read(paths[0])
+	read(paths[3])
+	if n := pageText(&c); n > pageCacheBytes {
+		t.Fatalf("cached text = %d, bound %d", n, pageCacheBytes)
+	}
+	if cached(paths[1]) || !cached(paths[0]) || !cached(paths[2]) || !cached(paths[3]) {
+		t.Fatalf("want only the least recently used page evicted: %v %v %v %v",
+			cached(paths[0]), cached(paths[1]), cached(paths[2]), cached(paths[3]))
+	}
+	// Same size and time: only a second parse could see the new text.
+	fi, err := os.Stat(paths[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths[0], []byte(userLine("2026-10-29T10:00:00Z", strings.Repeat("z", size))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(paths[0], fi.ModTime(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(paths[0]); got != "a" {
+		t.Fatalf("a cached page was parsed again: %q", got)
+	}
+}
+
+// A page over the bound is not kept, and does not push the others out.
+func TestClaudeTextCacheSkipsAnOversizedPage(t *testing.T) {
+	var c pageCache
+	page := func(n int) cachedPage {
+		return cachedPage{page: protocol.TextPage{Entries: []protocol.TextEntry{{Text: strings.Repeat("x", n)}}}}
+	}
+	c.put(pageKey{path: "small"}, page(1))
+	c.put(pageKey{path: "big"}, page(pageCacheBytes+1))
+	if _, ok := c.pages[pageKey{path: "small"}]; !ok || len(c.pages) != 1 {
+		t.Fatalf("pages = %d, want only the small one", len(c.pages))
+	}
+}
+
+// A shortened tool result must not keep the whole result alive in the cache.
+func TestClaudeTextCacheDoesNotPinShortenedResults(t *testing.T) {
+	const size = 2 << 20
+	var lines []string
+	for range 3 {
+		lines = append(lines, resultLine("2026-10-29T10:00:00Z", strings.Repeat("r", size)))
+	}
+	path := writeTranscript(t, lines...)
+	heap := func() int64 {
+		// Twice: the first run can leave pooled buffers for the second.
+		runtime.GC()
+		runtime.GC()
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		return int64(ms.HeapAlloc)
+	}
+	var c pageCache
+	before := heap()
+	if _, err := c.read(path, protocol.TextQuery{}); err != nil {
+		t.Fatal(err)
+	}
+	if grown := heap() - before; grown > size {
+		t.Fatalf("the cache holds %d bytes for %d short entries", grown, len(lines))
+	}
+	runtime.KeepAlive(&c)
 }

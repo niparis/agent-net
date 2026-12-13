@@ -39,9 +39,12 @@ const (
 	textReadMax = 8 << 20
 )
 
-// pageCacheSize is how many pages are kept: enough for the sessions the
-// screens show at once.
-const pageCacheSize = 32
+// The page cache holds at most pageCacheSize pages, enough for the sessions
+// the screens show at once, and at most pageCacheBytes of their text.
+const (
+	pageCacheSize  = 32
+	pageCacheBytes = 16 << 20
+)
 
 type pageKey struct {
 	path, before, after string
@@ -53,14 +56,17 @@ type cachedPage struct {
 	size  int64
 	mtime time.Time
 	page  protocol.TextPage
+	bytes int    // text held by page
+	used  uint64 // clock of the last use
 }
 
 // pageCache keeps parsed pages, because the screens ask for the same page on
 // every poll. A page holds as long as the file's size and time do. mu guards
-// only the map and is never held across a read of the file.
+// only the map and clock and is never held across a read of the file.
 type pageCache struct {
 	mu    sync.Mutex
 	pages map[pageKey]cachedPage
+	clock uint64
 }
 
 func (c *pageCache) read(path string, q protocol.TextQuery) (protocol.TextPage, error) {
@@ -72,36 +78,77 @@ func (c *pageCache) read(path string, q protocol.TextQuery) (protocol.TextPage, 
 	key := pageKey{path, q.Before, q.After, q.Limit, q.Sidechain}
 	c.mu.Lock()
 	hit, ok := c.pages[key]
+	ok = ok && hit.size == fi.Size() && hit.mtime.Equal(fi.ModTime())
+	if ok {
+		c.clock++
+		hit.used = c.clock
+		c.pages[key] = hit
+	}
 	c.mu.Unlock()
-	if !ok || hit.size != fi.Size() || !hit.mtime.Equal(fi.ModTime()) {
+	if !ok {
 		page, err := readTranscript(path, q)
 		if err != nil {
 			return page, err
 		}
-		hit = cachedPage{fi.Size(), fi.ModTime(), page}
-		c.mu.Lock()
-		if c.pages == nil {
-			c.pages = map[pageKey]cachedPage{}
-		}
-		// Pages of an older version of this file can never be served again.
-		// Each new follow cursor would otherwise leave one behind.
-		for k, p := range c.pages {
-			if k.path == path && (p.size != hit.size || !p.mtime.Equal(hit.mtime)) {
-				delete(c.pages, k)
-			}
-		}
-		if _, had := c.pages[key]; !had && len(c.pages) >= pageCacheSize {
-			for old := range c.pages {
-				delete(c.pages, old)
-				break
-			}
-		}
-		c.pages[key] = hit
-		c.mu.Unlock()
+		detach(&page)
+		hit = cachedPage{size: fi.Size(), mtime: fi.ModTime(), page: page}
+		c.put(key, hit)
 	}
 	page := hit.page
 	page.Entries = slices.Clone(page.Entries)
 	return page, nil
+}
+
+// detach copies the page out of what it was parsed from. Dropped entries and
+// the whole of a shortened text would otherwise stay in memory, uncounted.
+func detach(page *protocol.TextPage) {
+	page.Entries = slices.Clone(page.Entries)
+	for i := range page.Entries {
+		e := &page.Entries[i]
+		e.Text, e.Tool = strings.Clone(e.Text), strings.Clone(e.Tool)
+	}
+}
+
+// put keeps a page, dropping the least recently used ones to make room. A page
+// bigger than the whole bound is not kept.
+func (c *pageCache) put(key pageKey, p cachedPage) {
+	for _, e := range p.page.Entries {
+		p.bytes += len(e.Text) + len(e.Tool)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pages == nil {
+		c.pages = map[pageKey]cachedPage{}
+	}
+	// Pages of an older version of this file can never be served again.
+	// Each new follow cursor would otherwise leave one behind.
+	for k, old := range c.pages {
+		if k.path == key.path && (old.size != p.size || !old.mtime.Equal(p.mtime)) {
+			delete(c.pages, k)
+		}
+	}
+	delete(c.pages, key)
+	if p.bytes > pageCacheBytes {
+		return
+	}
+	total := p.bytes
+	for _, old := range c.pages {
+		total += old.bytes
+	}
+	for len(c.pages) >= pageCacheSize || total > pageCacheBytes {
+		var oldest pageKey
+		first := true
+		for k, old := range c.pages {
+			if first || old.used < c.pages[oldest].used {
+				oldest, first = k, false
+			}
+		}
+		total -= c.pages[oldest].bytes
+		delete(c.pages, oldest)
+	}
+	c.clock++
+	p.used = c.clock
+	c.pages[key] = p
 }
 
 // Text returns a page of the conversation of the session. It implements
