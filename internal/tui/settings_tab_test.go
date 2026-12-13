@@ -223,9 +223,9 @@ func TestSettingsValuesRenderAndSave(t *testing.T) {
 	m.tab = settingsTab
 	m.width = 120
 	m.height = 50
-	m.settingValues = []protocol.SettingView{{Key: "workers.auto_continue", Value: json.RawMessage(`true`), Source: "network", Actor: "owner", History: []protocol.SettingsHistory{{Revision: 1, Actor: "owner", Reason: "test"}}}}
+	m.settingValues = []protocol.SettingView{{Key: "sessions.compaction_threshold_percent", Value: json.RawMessage(`70`), Source: "network", Actor: "owner", History: []protocol.SettingsHistory{{Revision: 1, Actor: "owner", Reason: "test"}}}}
 	view := ansi.Strip(strings.Join(m.settingsView(120, 50), "\n"))
-	for _, want := range []string{"workers.auto_continue", "true", "set by you"} {
+	for _, want := range []string{"sessions.compaction_threshold_percent", "70", "set by you"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %q: %s", want, view)
 		}
@@ -242,14 +242,14 @@ func TestSettingsValuesRenderAndSave(t *testing.T) {
 	if !strings.Contains(view, "test") {
 		t.Fatal("history missing")
 	}
-	m.rename.SetValue("false")
+	m.rename.SetValue("65")
 	next, cmd := m.settingValueKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	_ = next
 	if cmd == nil {
 		t.Fatal("no save")
 	}
 	_ = cmd()
-	if src.write.Changes[0].Key != "workers.auto_continue" || string(src.write.Changes[0].Value) != "false" {
+	if src.write.Changes[0].Key != "sessions.compaction_threshold_percent" || string(src.write.Changes[0].Value) != "65" {
 		t.Fatalf("write: %+v", src.write)
 	}
 }
@@ -340,13 +340,13 @@ func TestSettingsRepoEditUsesRepoAddress(t *testing.T) {
 	src := &settingsValuesTestSource{fakeSource: &fakeSource{snap: fakeSnapshot()}}
 	m := New(src)
 	m.settingRepo = "alpha"
-	m.settingValues = []protocol.SettingView{{Key: "delivery.merge_authority", Levels: []string{"network", "repo"}, Value: json.RawMessage(`"full"`), Source: "repo alpha", Explicit: json.RawMessage(`"full"`)}}
+	m.settingValues = []protocol.SettingView{{Key: "delivery.pipeline.merge.approver", Levels: []string{"network", "repo"}, Value: json.RawMessage(`"owner"`), Source: "repo alpha", Explicit: json.RawMessage(`"owner"`)}}
 	m, _ = m.startSettingValueEdit(0)
-	m.rename.SetValue(`"ask"`)
+	m.rename.SetValue(`"none"`)
 	_, cmd := m.settingValueKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	_ = cmd()
 	change := src.write.Changes[0]
-	if change.Level != "repo" || change.Scope != "alpha" || string(change.Expect) != `"full"` {
+	if change.Level != "repo" || change.Scope != "alpha" || string(change.Expect) != `"owner"` {
 		t.Fatalf("repo write %+v", change)
 	}
 }
@@ -355,7 +355,7 @@ func TestSettingsUndoSelectedRevision(t *testing.T) {
 	src := &settingsValuesTestSource{fakeSource: &fakeSource{snap: fakeSnapshot()}}
 	m := New(src)
 	m.tab = settingsTab
-	m.settingValues = []protocol.SettingView{{Key: "workers.auto_continue", Value: json.RawMessage(`false`), History: []protocol.SettingsHistory{{Revision: 7, Actor: "owner"}}}}
+	m.settingValues = []protocol.SettingView{{Key: "charter.wake_on_message", Value: json.RawMessage(`"off"`), History: []protocol.SettingsHistory{{Revision: 7, Actor: "owner"}}}}
 	for i, item := range m.settingsItems() {
 		if item.kind == "setting-value" {
 			m.settingsRow = i

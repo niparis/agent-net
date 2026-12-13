@@ -265,14 +265,14 @@ func TestSettingsCTORejectsInvalidChanges(t *testing.T) {
 	invalid := []string{
 		`[{"key":"delivery.merge_authority","level":"repo","scope":"","value":"ask"}]`,
 		`[{"key":"delivery.merge_authority","level":"network","scope":"other","value":"ask"}]`,
-		`[{"key":"workers.auto_continue","level":"session","scope":"alpha","value":false}]`,
+		`[{"key":"max_agents","level":"session","scope":"alpha","value":2}]`,
 		`[{"key":"delivery.merge_authority","level":"network","scope":"network","item":"x","value":"ask"}]`,
 		`[{"key":"delivery.merge_authority","level":"network","scope":"network","delete":true,"value":"ask"}]`,
 		`[{"key":"delivery.merge_authority","level":"network","scope":"network"}]`,
 		`[{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask","expect":true}]`,
 		`[{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask"},{"key":"delivery.merge_authority","level":"network","scope":"network","value":"full"}]`,
 		`[{"key":"delivery.merge_authority","level":"network","scope":"network","value":"ask"},{"key":"delivery.merge_authority","level":"repo","scope":"alpha","value":"full"}]`,
-		`[{"key":"workers.auto_continue","level":"network","scope":"network","value":false,"expect":true}]`,
+		`[{"key":"sessions.compaction_threshold_percent","level":"network","scope":"network","value":70,"expect":true}]`,
 	}
 	for _, changes := range invalid {
 		raw := json.RawMessage(`{"area":"values_write","changes":` + changes + `}`)
@@ -463,20 +463,22 @@ func TestSettingsWorkerSandboxCutoverSurvivesOfflineRestart(t *testing.T) {
 	}
 }
 
-func TestWorkerBriefRuleCTOAppliesAtOnce(t *testing.T) {
+// The brief text is code now. A CTO write of one of its keys is refused as an
+// unknown key, and no revision is written.
+func TestWorkerBriefRuleCTOWriteIsRefused(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
 	ctx := context.Background()
 	raw := json.RawMessage(`{"area":"values_write","changes":[{"key":"workers.brief_codex_complete","level":"repo","scope":"shop","value":"Report {{complete_yes}} or {{complete_no}}."}],"reason":"approval"}`)
-	if _, err := n.d.runCTOToolRaw(ctx, "settings_change", raw); err != nil {
-		t.Fatal(err)
+	if _, err := n.d.runCTOToolRaw(ctx, "settings_change", raw); err == nil || !strings.Contains(err.Error(), "unknown setting") {
+		t.Fatalf("cut brief key accepted a CTO write: %v", err)
 	}
 	after, err := g.gw.Store().SettingsSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := after.String("workers.brief_codex_complete", settings.Where{Repo: "shop"}); got != "Report {{complete_yes}} or {{complete_no}}." {
-		t.Fatalf("approved value: %q", got)
+	if after.Revision != 0 {
+		t.Fatalf("a refused write left revision %d", after.Revision)
 	}
 }

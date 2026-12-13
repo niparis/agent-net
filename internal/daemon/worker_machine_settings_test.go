@@ -15,8 +15,6 @@ func TestWorkerMachineSettingsPrecedence(t *testing.T) {
 	snap := settings.Snapshot{Values: []settings.Value{
 		{Key: "workers.max_per_machine", Level: "network", Scope: "network", Value: json.RawMessage(`2`)},
 		{Key: "workers.idle_timeout", Level: "network", Scope: "network", Value: json.RawMessage(`"5m"`)},
-		{Key: "workers.max_age", Level: "network", Scope: "network", Value: json.RawMessage(`"3h"`)},
-		{Key: "workers.start_gap", Level: "network", Scope: "network", Value: json.RawMessage(`"9s"`)},
 	}}
 	got := d.workerSettingsWith(snap, "project")
 	if got.Max != 8 || got.Idle != 12*time.Minute || got.MaxAge != 4*time.Hour || got.StartGap >= 0 {

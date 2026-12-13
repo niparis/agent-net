@@ -1,8 +1,8 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -62,14 +62,19 @@ func gitTestEnv(extra map[string]string) []string {
 	return env
 }
 
+// gitWithEnv returns stdout only. Git can print warnings on stderr (on macOS,
+// xcrun does when its cache folder is refused), and they must not become
+// part of a value the test compares.
 func gitWithEnv(t *testing.T, dir string, extra map[string]string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	cmd.Env = gitTestEnv(extra)
-	out, err := cmd.CombinedOutput()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
+		t.Fatalf("git %v: %v\n%s", args, err, stderr.String())
 	}
 	return strings.TrimSpace(string(out))
 }
@@ -296,7 +301,7 @@ func TestAgyCommitNoWorktreeOrChanges(t *testing.T) {
 	}
 }
 
-func TestWorkerResumeKeepsBranchAfterPrefixChange(t *testing.T) {
+func TestWorkerResumeKeepsBranchWithFixedPrefix(t *testing.T) {
 	t.Parallel()
 	d := commitTestDaemon(t)
 	w, dir := commitTestWorker(t, d)
@@ -306,10 +311,10 @@ func TestWorkerResumeKeepsBranchAfterPrefixChange(t *testing.T) {
 	}
 	fakeHarnessCommit(t, dir, d.workerCommitEnv(w), "save work")
 	gitWithEnv(t, w.mainPath, nil, "worktree", "remove", dir)
-	snap := settings.Snapshot{Values: []settings.Value{{Key: "delivery.worker_branch_prefix", Level: "network", Scope: "network", Value: json.RawMessage(`"new-workers/"`)}}}
+	snap := settings.Snapshot{}
 	d.settingsSnapshot.Store(&snap)
 	if got := snap.String("delivery.worker_branch_prefix", settings.Where{}); got != "agent-net/" {
-		t.Fatalf("cut branch prefix read a stored row: %q", got)
+		t.Fatalf("the fixed branch prefix is %q", got)
 	}
 	w.path = w.mainPath
 	w.worktree = ""

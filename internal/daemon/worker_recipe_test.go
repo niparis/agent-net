@@ -11,11 +11,7 @@ import (
 )
 
 func TestWorkerRecipeRuntime(t *testing.T) {
-	snap := settings.Snapshot{Values: []settings.Value{
-		{Key: "workers.auto_continue", Level: "repo", Scope: "shop", Value: json.RawMessage(`false`)},
-		{Key: "workers.auto_continue_max", Level: "network", Scope: "network", Value: json.RawMessage(`1`)},
-		{Key: "workers.max_age", Level: "repo", Scope: "shop", Value: json.RawMessage(`"30m"`)},
-	}}
+	snap := settings.Snapshot{}
 	if !autoContinueEnabledWith(snap, "shop", nil) {
 		t.Error("the fixed auto continue rule is off")
 	}
@@ -50,9 +46,9 @@ func TestWorkerRecipeRuntime(t *testing.T) {
 }
 
 func TestWorkerRecipeIsolation(t *testing.T) {
-	snap := settings.Snapshot{Values: []settings.Value{{Key: "workers.isolation_minimum", Level: "repo", Scope: "shop", Value: json.RawMessage(`"worktree-required"`)}}}
+	snap := settings.Snapshot{}
 	if err := validateWorkerIsolation(snap, "shop", protocol.IsolationNone); err != nil {
-		t.Fatalf("cut isolation minimum still applied: %v", err)
+		t.Fatalf("the fixed isolation minimum refused no isolation: %v", err)
 	}
 	if err := validateWorkerIsolation(snap, "shop", protocol.IsolationWorktree); err != nil {
 		t.Fatal(err)
@@ -61,11 +57,7 @@ func TestWorkerRecipeIsolation(t *testing.T) {
 
 func TestWorkerRecipeCostHistoryAndMemory(t *testing.T) {
 	t.Parallel()
-	snap := settings.Snapshot{Values: []settings.Value{
-		{Key: "workers.memory_reserve_min", Level: "network", Scope: "network", Value: json.RawMessage(`100`)},
-		{Key: "workers.memory_reserve_share", Level: "network", Scope: "network", Value: json.RawMessage(`0.25`)},
-	}}
-	got, err := snap.Resolve("workers.memory_reserve", settings.Where{Host: settings.Host{RAMBytes: 1000}})
+	got, err := (settings.Snapshot{}).Resolve("workers.memory_reserve", settings.Where{Host: settings.Host{RAMBytes: 1000}})
 	if err != nil || string(got.Value) != "1610612736" {
 		t.Fatalf("reserve: %s %v", got.Value, err)
 	}

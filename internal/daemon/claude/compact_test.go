@@ -12,6 +12,7 @@ import (
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
+	"github.com/niparis/agent-net/internal/testpty"
 )
 
 // fakeCompactOutput appends the entries a real /compact writes to a
@@ -35,22 +36,23 @@ const fakeCompactOutput = "printf '%s\\n' " +
 const compactPromptWait = 5 * time.Second
 
 func TestIdleCompact(t *testing.T) {
+	testpty.Skip(t)
 	for _, tc := range []struct {
-		name, status, kind                             string
-		tokens                                         int
-		model                                          string
-		age                                            time.Duration
-		attached, noPrompt, disabled, scanError, noJob bool
-		worker                                         bool
-		cto                                            bool // the job bound as the CTO's Claude conversation
-		repo                                           string
-		repoThreshold                                  int
-		agentThreshold                                 int    // agent-level threshold, for the CTO
-		clients                                        string // ps output; the clients' pids are asked to the host
-		viewing                                        bool   // the host says the client's herdr pane is focused, or outside herdr
-		wantLog                                        string
-		wantScans                                      int // herdr scans: none when no candidate passes the token check
-		want                                           int
+		name, status, kind                   string
+		tokens                               int
+		model                                string
+		age                                  time.Duration
+		attached, noPrompt, scanError, noJob bool
+		worker                               bool
+		cto                                  bool // the job bound as the CTO's Claude conversation
+		repo                                 string
+		repoThreshold                        int
+		agentThreshold                       int    // agent-level threshold, for the CTO
+		clients                              string // ps output; the clients' pids are asked to the host
+		viewing                              bool   // the host says the client's herdr pane is focused, or outside herdr
+		wantLog                              string
+		wantScans                            int // herdr scans: none when no candidate passes the token check
+		want                                 int
 	}{
 		{name: "idle inside the anthropic window", status: "idle", kind: "bg", tokens: 300000, age: 10 * time.Minute},
 		{name: "idle past the anthropic window", status: "idle", kind: "bg", tokens: 300000, age: 55 * time.Minute, want: 1, wantLog: "event=idle_compact session=test result=ok"},
@@ -130,9 +132,6 @@ func TestIdleCompact(t *testing.T) {
 			starts := filepath.Join(dir, "starts")
 			t.Setenv("COMPACT_STARTS", starts)
 			h := &compactHost{fakeHost: &fakeHost{}, snap: settings.Snapshot{}, viewing: map[int]bool{77: tc.viewing}}
-			if tc.disabled {
-				h.snap.Values = []settings.Value{{Key: "sessions.idle_compaction", Level: "network", Scope: "network", Value: []byte("false")}}
-			}
 			a := New(Config{SessionsDir: sessions, ProjectsDir: projects})
 			h.worker = tc.worker
 			h.cto = tc.cto
@@ -347,6 +346,7 @@ func (h *compactHost) SettingsSnapshot() settings.Snapshot { return h.snap }
 // synthetic copies of the shapes Claude Code writes (type=system
 // subtype=compact_boundary, then a type=user entry with isCompactSummary).
 func TestIdleCompactNoActivitySinceCompact(t *testing.T) {
+	testpty.Skip(t)
 	const (
 		assistant   = `{"type":"assistant","message":{"usage":{"input_tokens":10,"cache_creation_input_tokens":20,"cache_read_input_tokens":299970}}}` + "\n"
 		boundary    = `{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"manual","preTokens":300000,"postTokens":20000}}` + "\n"
@@ -410,10 +410,9 @@ func TestIdleCompactNoActivitySinceCompact(t *testing.T) {
 			t.Setenv("COMPACT_WANT", "/compact "+compactInstructions)
 			starts := filepath.Join(dir, "starts")
 			t.Setenv("COMPACT_STARTS", starts)
+			// The fixture's 300000 tokens are above the fixed 200000 threshold, so
+			// only the activity check decides here.
 			h := &compactHost{fakeHost: &fakeHost{}, snap: settings.Snapshot{}}
-			// A low threshold, so the old in-memory code would compact here: this
-			// test is about the activity check, not the token check.
-			h.snap.Values = []settings.Value{{Key: "sessions.idle_compaction_min_tokens", Level: "network", Scope: "network", Value: []byte("1000")}}
 			a := New(Config{SessionsDir: sessions, ProjectsDir: projects}) // empty compactStates: a fresh daemon
 			a.host = h
 			a.compactBinary = bin
@@ -455,6 +454,7 @@ func TestIdleCompactNoActivitySinceCompact(t *testing.T) {
 // claude reads the raw bytes (raw mode keeps the \r) and checks them byte for
 // byte.
 func TestIdleCompactTypesFixedInstructions(t *testing.T) {
+	testpty.Skip(t)
 	const assistant = `{"type":"assistant","message":{"usage":{"input_tokens":10,"cache_creation_input_tokens":20,"cache_read_input_tokens":299970}}}` + "\n"
 	dir := t.TempDir()
 	sessions := filepath.Join(dir, "sessions")
@@ -491,7 +491,6 @@ func TestIdleCompactTypesFixedInstructions(t *testing.T) {
 	line := filepath.Join(dir, "typed")
 	t.Setenv("COMPACT_LINE", line)
 	h := &compactHost{fakeHost: &fakeHost{}, snap: settings.Snapshot{}}
-	h.snap.Values = []settings.Value{{Key: "sessions.idle_compaction_min_tokens", Level: "network", Scope: "network", Value: []byte("1000")}}
 	a := New(Config{SessionsDir: sessions, ProjectsDir: projects})
 	a.host = h
 	a.compactBinary = bin
