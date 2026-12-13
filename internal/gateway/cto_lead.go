@@ -70,15 +70,16 @@ func ctoRequestHold(tx *sql.Tx, agent, cto string, now time.Time, exclude string
 }
 
 // ctoRateWait returns when one more new conversation fits. It counts only new
-// requests from the same Agent to the CTO in the window, never replies.
+// requests from the same Agent to the CTO in the window, never replies and
+// never the owner items agent-net sends in a session's name.
 func ctoRateWait(tx *sql.Tx, agent, cto string, now time.Time, span time.Duration, limit int, exclude string) (time.Time, error) {
 	if limit <= 0 {
 		return time.Time{}, nil
 	}
 	rows, err := tx.Query(`SELECT created_at FROM messages
-		WHERE recipient=? AND parent_id='' AND type=? AND id<>? AND created_at>?
+		WHERE recipient=? AND parent_id='' AND type=? AND id<>? AND created_at>? AND idem_key NOT LIKE ?
 		AND (sender=? OR sender IN (SELECT id FROM sessions WHERE agent_id=?))
-		ORDER BY created_at, rowid`, cto, protocol.TypeRequest, exclude, now.Add(-span).UnixNano(), agent, agent)
+		ORDER BY created_at, rowid`, cto, protocol.TypeRequest, exclude, now.Add(-span).UnixNano(), ownerItemKeyPrefix+"%", agent, agent)
 	if err != nil {
 		return time.Time{}, err
 	}

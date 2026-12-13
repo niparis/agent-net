@@ -109,20 +109,14 @@ func TestMachineStateNamesAsleepAndSilent(t *testing.T) {
 	}
 }
 
-func TestMarkSilentNodesNotifiesChiefOnce(t *testing.T) {
+func TestMarkSilentNodesNotifiesCTOOnce(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)
-	chiefNode, _, err := s.CreateNode("chief-box", "linux")
+	ctoNode, _, err := s.CreateNode("cto-box", "linux")
 	if err != nil {
 		t.Fatal(err)
 	}
-	chief, err := s.UpsertSession(chiefNode, protocol.SessionInfo{Harness: "claude", NativeID: "chief", Name: "chief"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetChief(protocol.ChiefSetRequest{SessionID: chief}, "owner"); err != nil {
-		t.Fatal(err)
-	}
+	cto := ctoSession(t, s, ctoNode)
 	node, _, err := s.CreateNode("build", "linux")
 	if err != nil {
 		t.Fatal(err)
@@ -134,15 +128,15 @@ func TestMarkSilentNodesNotifiesChiefOnce(t *testing.T) {
 	if _, err := s.MarkSilentNodes(drop.Add(16 * time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	got := messagesTo(t, s, chief)
+	got := messagesTo(t, s, cto)
 	if len(got) != 1 || got[0].typ != protocol.TypeNotification || !strings.Contains(got[0].body, "build") {
-		t.Fatalf("want one silent-machine notification to chief, got %+v", got)
+		t.Fatalf("want one silent-machine notification to the CTO, got %+v", got)
 	}
 	// Repeating MarkSilentNodes does not send a second notification.
 	if _, err := s.MarkSilentNodes(drop.Add(30 * time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if got2 := messagesTo(t, s, chief); len(got2) != 1 {
+	if got2 := messagesTo(t, s, cto); len(got2) != 1 {
 		t.Fatalf("repeat tick duplicated notice: %+v", got2)
 	}
 }

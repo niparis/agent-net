@@ -257,3 +257,20 @@ func TestCTOWorkerNoticeOnlyInsideACTOThread(t *testing.T) {
 		t.Fatal("a Repo lead's request marked as a worker notice went to the CTO")
 	}
 }
+
+// Owner items are agent-net's own requests, so they use none of the sender's
+// allowance to ask the CTO.
+func TestCTOOwnerItemsSkipRateCount(t *testing.T) {
+	t.Parallel()
+	s, _, cto, alice, _ := ctoLeadFixture(t)
+	putInRepo(t, s, alice, "lead-agent", "demo")
+	for _, ref := range []string{"one", "two", "three"} {
+		if _, _, err := s.sendToCTO(s.db, alice, ref, "the owner is needed"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, _, err := s.StoreMessage(protocol.MsgSend{Sender: alice, Recipient: cto, Body: "question", Type: protocol.TypeRequest})
+	if err != nil || m.State != protocol.StateStored {
+		t.Fatalf("request after three owner items: %+v %v", m, err)
+	}
+}

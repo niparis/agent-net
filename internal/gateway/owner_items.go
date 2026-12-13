@@ -14,8 +14,8 @@ import (
 
 // Decision 0196: the owner has no Desk. The few gateway events that genuinely
 // need the owner's attention (held messages, @owner delivery steps and
-// permission proposals) send one plain message to the chief of staff (or log
-// when there is no chief).
+// permission proposals) send one plain message to the CTO session (or log when
+// there is no CTO).
 
 // askDB is what both *sql.DB and *sql.Tx offer.
 type askDB interface {
@@ -27,7 +27,7 @@ type askDB interface {
 // agentNetSender is the reserved sender of gateway-generated messages.
 const agentNetSender = "agent-net"
 
-// ownerItemKeyPrefix starts the idempotency key of a message sent to the chief.
+// ownerItemKeyPrefix starts the idempotency key of a message an owner item sends.
 const ownerItemKeyPrefix = "owner_item:"
 
 // askFirstLine is the first line of s, cut to max runes.
@@ -40,28 +40,29 @@ func askFirstLine(s string, max int) string {
 	return s
 }
 
-// sendToChief stores one plain message to the registered chief of staff in db,
-// or logs when no chief is registered (or the sender is the chief). If ref is
+// sendToCTO stores one plain message to the CTO session in db, or logs when
+// none is registered. A session's item goes as its own request; the CTO cannot
+// send itself one, so its items go as a notice from agent-net. If ref is
 // non-empty, duplicate sends with the same ref and normalized body are ignored.
 // Messages stored inside a transaction are dispatched on the next tick by
-// dispatchChiefNotices.
-func (s *Store) sendToChief(db askDB, from, ref, body string) (protocol.Message, bool, error) {
+// dispatchOwnerItems.
+func (s *Store) sendToCTO(db askDB, from, ref, body string) (protocol.Message, bool, error) {
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return protocol.Message{}, false, nil
 	}
-	chief, err := chiefSession(db)
+	cto, err := ctoSessionQ(db)
 	if err != nil {
 		return protocol.Message{}, false, err
 	}
-	if chief == "" || chief == from {
+	if cto == "" {
 		if s.logf != nil {
-			s.logf("chief.no_chief", "from", from, "ref", ref, "text", askFirstLine(body, 160))
+			s.logf("cto.no_cto", "from", from, "ref", ref, "text", askFirstLine(body, 160))
 		}
 		return protocol.Message{}, false, nil
 	}
 	typ := protocol.TypeRequest
-	if from == "" || from == agentNetSender {
+	if from == "" || from == agentNetSender || from == cto {
 		from, typ = agentNetSender, protocol.TypeNotification
 	} else {
 		var known int
@@ -72,14 +73,14 @@ func (s *Store) sendToChief(db askDB, from, ref, body string) (protocol.Message,
 			from, typ = agentNetSender, protocol.TypeNotification
 		}
 	}
-	return s.storeOwnerNotice(db, from, chief, typ, ref, body)
+	return s.storeOwnerNotice(db, from, cto, typ, ref, body)
 }
 
-// sendToLeadOrChief sends one idempotent agent-net notification to the online
-// repo lead of project when one exists (and is not excludeSession),
-// otherwise falls back to chief_session via sendToChief (skipping if the chief
-// itself is excludeSession).
-func (s *Store) sendToLeadOrChief(db askDB, project, excludeSession, ref, body string) (protocol.Message, bool, error) {
+// sendToLeadOrCTO sends one idempotent agent-net notification to the online
+// repo lead of project when one exists (and is not excludeSession), otherwise
+// falls back to the CTO session via sendToCTO (skipping if the CTO itself is
+// excludeSession).
+func (s *Store) sendToLeadOrCTO(db askDB, project, excludeSession, ref, body string) (protocol.Message, bool, error) {
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return protocol.Message{}, false, nil
@@ -94,15 +95,15 @@ func (s *Store) sendToLeadOrChief(db askDB, project, excludeSession, ref, body s
 		}
 	}
 	if excludeSession != "" {
-		chief, err := chiefSession(db)
+		cto, err := ctoSessionQ(db)
 		if err != nil {
 			return protocol.Message{}, false, err
 		}
-		if chief == excludeSession {
+		if cto == excludeSession {
 			return protocol.Message{}, false, nil
 		}
 	}
-	return s.sendToChief(db, agentNetSender, ref, body)
+	return s.sendToCTO(db, agentNetSender, ref, body)
 }
 
 // onlineProjectLeadSession returns the online pinned lead session for project's
@@ -148,14 +149,14 @@ func (s *Store) storeOwnerNotice(db askDB, from, to, typ, ref, body string) (pro
 		return protocol.Message{}, false, err
 	}
 	if s.logf != nil {
-		s.logf("chief.notice", "from", from, "to", to, "ref", ref, "message", m.ID)
+		s.logf("cto.notice", "from", from, "to", to, "ref", ref, "message", m.ID)
 	}
 	return m, true, nil
 }
 
-// dispatchChiefNotices dispatches stored chief notices written inside a store
+// dispatchOwnerItems dispatches stored owner items written inside a store
 // transaction.
-func (g *Gateway) dispatchChiefNotices(ctx context.Context) {
+func (g *Gateway) dispatchOwnerItems(ctx context.Context) {
 	rows, err := g.store.db.Query(msgSelect+` WHERE m.state=? AND m.idem_key LIKE ?`, protocol.StateStored, ownerItemKeyPrefix+"%")
 	if err != nil {
 		return
@@ -172,7 +173,7 @@ func (g *Gateway) dispatchChiefNotices(ctx context.Context) {
 	}
 }
 
-// ctoOpCallText is the exact CTO call a chief notice or log line names:
+// ctoOpCallText is the exact CTO call an owner item or log line names:
 // cto_op with the method and its arguments.
 func ctoOpCallText(method string, args map[string]any) string {
 	return "cto_op " + callArgsText(struct {

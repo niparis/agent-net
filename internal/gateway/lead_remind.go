@@ -13,13 +13,13 @@ import (
 // A redirected request can leave its sender with no answer. The
 // sender hears once, after the ordinary reminder grace, through the same nudge
 // path as the other automatic notices (decision 0134). An owner-approved
-// request also reaches the chief of staff, who curates what waits on the owner.
+// request also reaches the CTO, who curates what waits on the owner.
 
 // redirectReminderPrefix marks agent-net's notice that a routed request has no
-// reply. The ordinary notice and the chief's copy have distinct keys.
+// reply. The ordinary notice and the CTO's copy have distinct keys.
 const redirectReminderPrefix = "redirect-reminder"
 
-// redirectReminderKind is the nudge kind, so the chief can pause it.
+// redirectReminderKind is the nudge kind, so the CTO can pause it.
 const redirectReminderKind = "redirect_reminder"
 
 // needsRedirectReminderCheck tells whether a queued message is a redirect
@@ -93,17 +93,17 @@ func (s *Store) redirectReminders(tx *sql.Tx) ([]protocol.Message, error) {
 		if !r.ownerApproved {
 			continue
 		}
-		chief, err := chiefSession(tx)
+		cto, err := ctoSessionQ(tx)
 		if err != nil {
 			return nil, err
 		}
-		if chief == "" || chief == r.sender {
+		if cto == "" || cto == r.sender {
 			continue
 		}
 		body = fmt.Sprintf("[agent-net] The owner approved request %s from %s, but it has no reply after %s. It was redirected to %s. Check whether the asker is stuck.",
 			r.id, protocol.NeutralizeMarkers(html.EscapeString(protocol.CleanWaitingText(r.senderName))), age,
 			protocol.NeutralizeMarkers(html.EscapeString(protocol.CleanWaitingText(r.recipientName))))
-		m, stored, err = s.storeRedirectReminder(tx, r.conv, r.id, chief, body, redirectReminderPrefix+"-chief:"+r.id)
+		m, stored, err = s.storeRedirectReminder(tx, r.conv, r.id, cto, body, redirectReminderPrefix+"-cto:"+r.id)
 		if err != nil {
 			return nil, err
 		}

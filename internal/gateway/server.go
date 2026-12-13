@@ -521,7 +521,7 @@ func (g *Gateway) RunExpiry(ctx context.Context) {
 				for _, node := range nodes {
 					g.dispatchPending(ctx, node, false)
 				}
-				g.dispatchChiefNotices(ctx)
+				g.dispatchOwnerItems(ctx)
 			}()
 		case <-appsCleanup.C:
 			func() {

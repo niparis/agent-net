@@ -6,14 +6,13 @@ import (
 )
 
 // A role address is the name a session is reached by when its role is what
-// matters: "chief" and "cto" (decision 0171, phase 2). The name resolves to the
+// matters: "cto" (decision 0171, phase 2). The name resolves to the
 // session pinned for the role when the message is stored, so a sender never
 // needs the session ID of the current holder.
 var roleAddressKeys = map[string]struct {
 	key, missing string
 }{
-	"chief": {chiefSessionKey, "no chief of staff is set, so the message to \"chief\" has no session: the owner sets one with chief_set"},
-	"cto":   {ctoSessionKey, "no CTO session is registered, so the message to \"cto\" has no session"},
+	"cto": {ctoSessionKey, "no CTO session is registered, so the message to \"cto\" has no session"},
 }
 
 // ctoSessionKey is the gateway_state row that names the CTO's network session.
