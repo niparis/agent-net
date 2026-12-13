@@ -127,13 +127,27 @@ type stallCandidate struct {
 func stallCandidates(q interface {
 	Query(string, ...any) (*sql.Rows, error)
 }) ([]stallCandidate, error) {
-	rows, err := q.Query(`SELECT s.id,s.harness,s.status,s.online,s.worker,s.waiting,
+	rows, err := q.Query(`WITH open_pending AS MATERIALIZED (
+ SELECT s.id AS recipient,MIN(m.created_at) AS created_at
+ FROM sessions s JOIN messages m INDEXED BY messages_waiting
+  ON m.recipient=s.id AND m.state IN ('stored','dispatched')
+ WHERE s.harness IN ('claude','codex','opencode','pi') AND s.online=1 AND s.worker='' AND s.waiting=''
+ GROUP BY s.id
+), retry_pending AS MATERIALIZED (
+ SELECT m.recipient,MIN(m.created_at) AS created_at
+ FROM delivery_retries r JOIN messages m ON m.id=r.message_id
+ WHERE m.state='failed' GROUP BY m.recipient
+)
+ SELECT s.id,s.harness,s.status,s.online,s.worker,s.waiting,
  COALESCE(NULLIF(s.repo_project,''),s.announced_project),s.harness_activity,s.task,
- COALESCE((SELECT MIN(m.created_at) FROM messages m WHERE m.recipient=s.id AND
- (m.state IN ('stored','dispatched') OR (m.state='failed' AND EXISTS(SELECT 1 FROM delivery_retries r WHERE r.message_id=m.id)))),0),
+ CASE WHEN op.created_at IS NULL THEN COALESCE(rp.created_at,0)
+  WHEN rp.created_at IS NULL THEN op.created_at
+  ELSE MIN(op.created_at,rp.created_at) END,
  s.stalled_since,s.stall_asked_for,s.stall_asked_at,
  ` + sessionWaitsForOthersSQL + `
  FROM sessions s
+ LEFT JOIN open_pending op ON op.recipient=s.id
+ LEFT JOIN retry_pending rp ON rp.recipient=s.id
  WHERE s.harness IN ('claude','codex','opencode','pi') AND s.online=1 AND s.worker='' AND s.waiting=''`)
 	if err != nil {
 		return nil, err

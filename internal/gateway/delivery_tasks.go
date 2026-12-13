@@ -163,7 +163,7 @@ const (
 	unlinkedStepWhere = `sender='agent-net' AND state IN ('stored','dispatched') AND idem_key GLOB 'step_*'
  AND NOT EXISTS (SELECT 1 FROM ` + noticeLinksSQL + ` WHERE d.value=messages.id AND ` + liveNoticeSQL + `)`
 	emptyNudgeWhere = `sender='agent-net' AND state IN ('stored','dispatched') AND idem_key GLOB 'nudge:*'
- AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.batch_id=messages.id AND o.state<>'expired')`
+	 AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.recipient=messages.recipient AND o.batch_id=messages.id AND o.state<>'expired')`
 )
 
 // retireStepMessages removes undelivered notices for obsolete revisions or
@@ -222,7 +222,7 @@ func (s *Store) retireObsoleteStepTasks() error {
 	// its own retirement even when its task row is already gone.
 	var stuck int
 	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages WHERE sender='agent-net'
-		AND state IN ('stored','dispatched') AND idem_key LIKE 'delivery:stuck:%')`).Scan(&stuck); err != nil {
+		AND state IN ('stored','dispatched') AND idem_key GLOB 'delivery:stuck:*')`).Scan(&stuck); err != nil {
 		return err
 	}
 	if len(changes) == 0 && stuck == 0 {
@@ -246,7 +246,7 @@ func (s *Store) retireObsoleteStepTasks() error {
 		// field of the key is the after-merge flag.
 		const id = `substr(idem_key,16,instr(substr(idem_key,16),':')-1)`
 		if _, err := tx.Exec(`UPDATE messages SET state='expired' WHERE sender='agent-net'
-			AND state IN ('stored','dispatched') AND idem_key LIKE 'delivery:stuck:%'
+			AND state IN ('stored','dispatched') AND idem_key GLOB 'delivery:stuck:*'
 			AND (EXISTS (SELECT 1 FROM delivery_changes c WHERE c.id=` + id + ` AND c.state IN ('done','stopped'))
 			 OR (substr(idem_key,-1)='0' AND EXISTS (SELECT 1 FROM delivery_changes c WHERE c.id=` + id + ` AND c.state='merged')))`); err != nil {
 			return err

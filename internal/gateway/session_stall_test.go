@@ -31,6 +31,66 @@ func TestSessionStallPendingAndWorkers(t *testing.T) {
 	}
 }
 
+func TestStallCandidatePendingUsesRetryAndOpenMessages(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(t)
+	sender, recipient := twoSessions(t, s)
+	_, _, err := send(s, sender, recipient, "old retry", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retryID string
+	if err := s.db.QueryRow(`SELECT id FROM messages WHERE recipient=? ORDER BY created_at LIMIT 1`, recipient).Scan(&retryID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyDelivery(retryID, "failed", "no such local session"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = send(s, sender, recipient, "new open", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates, err := stallCandidates(s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got int64
+	for _, candidate := range candidates {
+		if candidate.id == recipient {
+			got = candidate.pending
+		}
+	}
+	var retryCreated int64
+	if err := s.db.QueryRow(`SELECT created_at FROM messages WHERE id=?`, retryID).Scan(&retryCreated); err != nil {
+		t.Fatal(err)
+	}
+	if got != retryCreated {
+		t.Fatalf("pending timestamp %d, want earlier retry timestamp %d", got, retryCreated)
+	}
+
+	otherSender, permanentRecipient := twoSessions(t, s)
+	_, _, err = send(s, otherSender, permanentRecipient, "permanent failure", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var permanentID string
+	if err := s.db.QueryRow(`SELECT id FROM messages WHERE recipient=? ORDER BY created_at LIMIT 1`, permanentRecipient).Scan(&permanentID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyDelivery(permanentID, "failed", "plugin refused: policy"); err != nil {
+		t.Fatal(err)
+	}
+	candidates, err = stallCandidates(s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, candidate := range candidates {
+		if candidate.id == permanentRecipient && candidate.pending != 0 {
+			t.Fatalf("permanent failure counted as pending: %d", candidate.pending)
+		}
+	}
+}
+
 // The check reads only live sessions, so it must still clear the mark of a
 // marked session that left that set.
 func TestSessionStallMarkClearsWhenSessionCannotStall(t *testing.T) {
