@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 	"testing"
@@ -31,5 +33,22 @@ func TestMCPHelloRefusalIsLoggedOnce(t *testing.T) {
 	})
 	if got := logs.String(); strings.Count(got, want) != 1 {
 		t.Fatalf("want one refusal line, got %d; daemon log:\n%s", strings.Count(got, want), got)
+	}
+}
+
+func TestMCPHelloInterleavedRefusals(t *testing.T) {
+	logs := &logBuf{}
+	d := &Daemon{log: log.New(logs, "", 0)}
+	a := json.RawMessage(`{"client":"mcp","harness":"claude","native_id":"a"}`)
+	b := json.RawMessage(`{"client":"mcp","harness":"claude","native_id":"b"}`)
+	c := json.RawMessage(`{"client":"mcp","harness":"claude","native_id":"c"}`)
+	for i := 0; i < 3; i++ {
+		d.logMCPHello(a, errors.New("refused"))
+		d.logMCPHello(b, errors.New("refused"))
+		d.logMCPHello(c, nil)
+	}
+	t.Logf("frame 120x34 (daemon log):\n%s", logs.String())
+	if got := strings.Count(logs.String(), "mcp hello refused:"); got != 2 {
+		t.Fatalf("want 2 lines, got %d: %s", got, logs.String())
 	}
 }

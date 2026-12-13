@@ -1016,15 +1016,13 @@ func processPgid(pid int) int {
 	return pgid
 }
 
-// mcpHelloLog keeps the refusal that logMCPHello last logged.
+// mcpHelloLog keeps the last refusal for each MCP session.
 type mcpHelloLog struct {
 	mu   sync.Mutex
-	last string
+	last map[string]string
 }
 
-// logMCPHello logs a refused hello of an MCP server, once until a hello of an
-// MCP server succeeds again. A server that cannot connect says hello on every
-// reconnect, and the same refusal would fill the log.
+// logMCPHello suppresses repeated refusals independently for each session.
 func (d *Daemon) logMCPHello(raw json.RawMessage, err error) {
 	var p helloParams
 	if json.Unmarshal(raw, &p) != nil || p.Client != "mcp" {
@@ -1032,19 +1030,22 @@ func (d *Daemon) logMCPHello(raw json.RawMessage, err error) {
 	}
 	d.mcpHellos.mu.Lock()
 	defer d.mcpHellos.mu.Unlock()
-	if err == nil {
-		d.mcpHellos.last = ""
-		return
-	}
 	who := p.Harness
 	if p.NativeID != "" {
 		who += " " + p.NativeID
 	}
-	line := fmt.Sprintf("mcp hello refused: %s: %v", who, err)
-	if line == d.mcpHellos.last {
+	if err == nil {
+		delete(d.mcpHellos.last, who)
 		return
 	}
-	d.mcpHellos.last = line
+	if d.mcpHellos.last == nil {
+		d.mcpHellos.last = map[string]string{}
+	}
+	line := fmt.Sprintf("mcp hello refused: %s: %v", who, err)
+	if line == d.mcpHellos.last[who] {
+		return
+	}
+	d.mcpHellos.last[who] = line
 	d.Logf("%s", line)
 }
 
