@@ -54,6 +54,12 @@ directly.
 
 ## Machine states and sleep
 
+When the link between a daemon and the gateway drops, both logs say why. The
+daemon writes `gateway link: link closed: <cause>` and the gateway adds `cause`
+to `event=node.disconnected`. The cause starts with `peer closed` (the other
+side sent a close frame), `ping timeout`, `write timeout`, `closed on this side`
+or `read error`, and ends with the error from the socket.
+
 A machine row shows one of three states. `online` means its daemon is
 connected now. A live link stays online while frames of any kind arrive on it,
 including keepalive pings, and the machine's last seen is the time of the last

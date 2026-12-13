@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -22,18 +23,18 @@ type Monitor struct {
 	last     time.Time
 	activity chan struct{}
 	timedOut bool
-}
+	cause    string // why this side closed the connection, when it knows
 
-// TimedOut says Run closed the connection because nothing arrived within the
-// timeout, so a drop can be told apart from a close by the peer.
-func (m *Monitor) TimedOut() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.timedOut
+	wmu     sync.Mutex  // one frame at a time
+	writing atomic.Bool // a frame is being written
+	pings   sync.RWMutex
+	// writeLimit is how long one frame may take before the connection is
+	// given up: the time a silent link is given, so a slow peer is not cut off.
+	writeLimit time.Duration
 }
 
 func New() *Monitor {
-	return &Monitor{last: time.Now(), activity: make(chan struct{}, 1)}
+	return &Monitor{last: time.Now(), activity: make(chan struct{}, 1), writeLimit: DefaultTimeout}
 }
 
 func (m *Monitor) Received() {
@@ -91,10 +92,16 @@ func (m *Monitor) Run(ctx context.Context, ws *websocket.Conn, interval, timeout
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			// The frame being written is traffic for the peer. A ping queued
+			// behind it gets what is left of the library's 5 s, and a write cut
+			// short by that closes the connection.
+			if m.writing.Load() {
+				continue
+			}
 			go func() {
 				pingCtx, stop := context.WithTimeout(ctx, timeout)
 				defer stop()
-				_ = ws.Ping(pingCtx)
+				m.ping(pingCtx, ws)
 			}()
 		case <-m.activity:
 			remaining := m.remaining(timeout)

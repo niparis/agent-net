@@ -142,7 +142,9 @@ func TestLinkKeepaliveGatewayOfflineAndRedial(t *testing.T) {
 func TestLinkKeepaliveGatewayLiveTraffic(t *testing.T) {
 	for _, mode := range []string{"pongs", "data without pongs", "pings without pongs"} {
 		t.Run(mode, func(t *testing.T) {
-			g, url, id, token := newLinkGateway(t, 70*time.Millisecond)
+			// A ping can be hundreds of ms late on a loaded machine, so this
+			// link gets a longer timeout, and enough pings to outlast it.
+			g, url, id, token := newLinkGatewayAt(t, 70*time.Millisecond, testLinkPing, 2*testLinkTimeout)
 			var pings atomic.Int32
 			ws := dialLinkPeer(t, url, token, mode == "pongs", &pings)
 			// Dial can return before the gateway registers the link.
@@ -167,8 +169,8 @@ func TestLinkKeepaliveGatewayLiveTraffic(t *testing.T) {
 					}
 				}()
 			}
-			waitLink(t, "many gateway pings", func() bool { return pings.Load() >= 10 || !nodeConnected(g, id) })
-			if !nodeConnected(g, id) || pings.Load() < 10 {
+			waitLink(t, "many gateway pings", func() bool { return pings.Load() >= 20 || !nodeConnected(g, id) })
+			if !nodeConnected(g, id) || pings.Load() < 20 {
 				t.Fatalf("live link closed after %d pings", pings.Load())
 			}
 		})

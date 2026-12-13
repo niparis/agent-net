@@ -1,8 +1,11 @@
 package daemon
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -34,6 +37,29 @@ type keepaliveGateway struct {
 	fragments     atomic.Bool
 	fragmentCount atomic.Int32
 	accepted      chan *websocket.Conn // when set, gets every link the daemon opens
+	// When held is set, a test.big frame stays half read, as at a slow peer,
+	// until release closes. got then has its size.
+	held, release chan struct{}
+	got           chan int
+}
+
+func (g *keepaliveGateway) read(ctx context.Context, ws *websocket.Conn) ([]byte, error) {
+	_, r, err := ws.Reader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	br := bufio.NewReader(r)
+	head, _ := br.Peek(40)
+	big := g.held != nil && bytes.Contains(head, []byte("test.big"))
+	if big {
+		g.held <- struct{}{}
+		<-g.release
+	}
+	raw, err := io.ReadAll(br)
+	if big && err == nil {
+		g.got <- len(raw)
+	}
+	return raw, err
 }
 
 func (g *keepaliveGateway) serve(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +73,9 @@ func (g *keepaliveGateway) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ws.CloseNow()
+	if g.held != nil {
+		ws.SetReadLimit(-1)
+	}
 	if g.accepted != nil {
 		g.accepted <- ws
 	}
@@ -88,7 +117,7 @@ func (g *keepaliveGateway) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	for {
-		_, raw, err := ws.Read(ctx)
+		raw, err := g.read(ctx, ws)
 		if err != nil {
 			return
 		}
@@ -272,7 +301,7 @@ func TestLinkCloseCauseNamesReadError(t *testing.T) {
 		}
 	})
 	got := first.closeCause()
-	if got == "unknown" || strings.Contains(got, "no traffic from the gateway") {
-		t.Fatalf("close cause %q does not carry the read error", got)
+	if !strings.Contains(got, "closed on this side") || !strings.Contains(got, "use of closed network connection") {
+		t.Fatalf("close cause %q does not name the side and carry the read error", got)
 	}
 }
