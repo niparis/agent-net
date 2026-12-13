@@ -37,19 +37,21 @@ func TestAdmitRules(t *testing.T) {
 		{name: "room", ok: true, room: protocol.RoomOK, last: long},
 		{name: "hard cap", running: 12, ok: false, room: protocol.RoomCap, reason: "12 workers", last: long},
 		{name: "cap is configurable", running: 2, set: func(s *WorkerSettings) { s.Max = 2 }, ok: false, room: protocol.RoomCap, last: long},
-		// 75 percent of 8 cores is a load of 6.
-		{name: "load below the CPU target", mut: func(l *MachineLoad) { l.Load5 = 5.9 }, ok: true, room: protocol.RoomOK, last: long},
-		{name: "load at the CPU target", mut: func(l *MachineLoad) { l.Load5 = 6 }, ok: false, room: protocol.RoomCPU, reason: "load 5-min average 6.0 on 8 cores", last: long},
 		{name: "memory short", mut: func(l *MachineLoad) { l.Avail5 = 2 << 30 }, ok: false, room: protocol.RoomMem, reason: "memory 5-min average available", last: long},
 		// 16 GB: the reserve is 10 percent = 1.6 GB (above 1.5 GB); 600 MB + 1.6 GB = 2.2 GB needed.
 		{name: "memory just enough", mut: func(l *MachineLoad) { l.Avail5 = 2.3 * (1 << 30) }, ok: true, room: protocol.RoomOK, last: long},
 		{name: "memory just short", mut: func(l *MachineLoad) { l.Avail5 = 2.1 * (1 << 30) }, ok: false, room: protocol.RoomMem, last: long},
 		{name: "small machine reserve is 1.5 GB", mut: func(l *MachineLoad) { l.Total, l.Avail5 = 8<<30, 2.0*(1<<30)+1 }, ok: false, room: protocol.RoomMem, last: long},
 		{name: "reserve is configurable", set: func(s *WorkerSettings) { s.MemReserve = 7.5 * (1 << 30) }, ok: false, room: protocol.RoomMem, last: long},
-		{name: "cpu 5-min over target", mut: func(l *MachineLoad) { l.CPU5 = 82 }, ok: false, room: protocol.RoomCPU, reason: "CPU 5-min average 82% (target 75%)", last: long},
-		{name: "cpu target is configurable", mut: func(l *MachineLoad) { l.CPU5 = 82 }, set: func(s *WorkerSettings) { s.CPUTarget = 90 }, ok: true, room: protocol.RoomOK, last: long},
-		{name: "cpu 1-min hot", mut: func(l *MachineLoad) { l.CPU1 = 96 }, ok: false, room: protocol.RoomCPU, reason: "CPU 1-min average 96% (limit 95%)", last: long},
-		{name: "cpu 1-min busy but under the limit", mut: func(l *MachineLoad) { l.CPU1 = 90 }, ok: true, room: protocol.RoomOK, last: long},
+		// The CPU in use is the 1-minute average, held to cpu_target. A 5-minute
+		// average over the target does not block a machine that is idle now.
+		{name: "cpu in use at the target", mut: func(l *MachineLoad) { l.CPU1 = 75 }, ok: false, room: protocol.RoomCPU, reason: "CPU 75% in use on 8 cores (target 75%)", last: long},
+		{name: "cpu in use over the target", mut: func(l *MachineLoad) { l.CPU1 = 82 }, ok: false, room: protocol.RoomCPU, reason: "CPU 82% in use on 8 cores (target 75%)", last: long},
+		{name: "5-min average over the target, idle now", mut: func(l *MachineLoad) { l.CPU5 = 82 }, ok: true, room: protocol.RoomOK, last: long},
+		{name: "cpu target is configurable", mut: func(l *MachineLoad) { l.CPU1 = 82 }, set: func(s *WorkerSettings) { s.CPUTarget = 90 }, ok: true, room: protocol.RoomOK, last: long},
+		// The 1-minute hot limit still applies when the target is set above it.
+		{name: "cpu 1-min hot", mut: func(l *MachineLoad) { l.CPU1 = 96 }, set: func(s *WorkerSettings) { s.CPUTarget = 100 }, ok: false, room: protocol.RoomCPU, reason: "CPU 1-min average 96% (limit 95%)", last: long},
+		{name: "cpu 1-min busy but under the limit", mut: func(l *MachineLoad) { l.CPU1 = 90 }, set: func(s *WorkerSettings) { s.CPUTarget = 100 }, ok: true, room: protocol.RoomOK, last: long},
 		{name: "a worker started 2 s ago", ok: false, room: protocol.RoomGap, reason: "started 2s ago", last: now.Add(-2 * time.Second)},
 		{name: "a worker started 7 s ago", ok: true, room: protocol.RoomOK, last: now.Add(-7 * time.Second)},
 		{name: "gap can be switched off", set: func(s *WorkerSettings) { s.StartGap = -1 }, ok: true, room: protocol.RoomOK, last: now},
@@ -78,7 +80,7 @@ func TestAdmitRules(t *testing.T) {
 	// Headroom ranks machines: more free memory and CPU means more.
 	a := admit(set, roomyLoad(), cost, nil, 0, long, now)
 	busy := roomyLoad()
-	busy.CPU5 = 60
+	busy.CPU1 = 60
 	b := admit(set, busy, cost, nil, 0, long, now)
 	if !(a.Headroom > b.Headroom && b.Headroom > 0) {
 		t.Errorf("headroom: idle %v, busy %v", a.Headroom, b.Headroom)
@@ -106,12 +108,13 @@ func TestAdmitCountsPendingWorkers(t *testing.T) {
 	if got := admit(set, hot, cost, cores, 0, long, now); got.OK || got.Room != protocol.RoomCPU {
 		t.Errorf("four pending cores on a 70 percent machine: %+v", got)
 	}
-	// They count against the load average too: 4.5 plus 2 cores is above 6.
+	// Two cores on an eight-core machine is 25 percent: 60 in use plus 25 is 85,
+	// over the target.
 	queued := roomyLoad()
-	queued.Load5 = 4.5
+	queued.CPU1 = 60
 	two := []WorkerCost{{Cores: 2, RAM: 100 << 20, Learned: true}}
-	if got := admit(set, queued, cost, two, 0, long, now); got.OK || !strings.Contains(got.Reason, "plus 2.0 cores of workers") {
-		t.Errorf("two pending cores on a load of 4.5: %+v", got)
+	if got := admit(set, queued, cost, two, 0, long, now); got.OK || got.Room != protocol.RoomCPU || !strings.Contains(got.Reason, "from workers that started in the last") {
+		t.Errorf("two pending cores on a machine at 60 percent: %+v", got)
 	}
 	// The same workers on an idle machine fit.
 	cool := roomyLoad()
@@ -120,29 +123,29 @@ func TestAdmitCountsPendingWorkers(t *testing.T) {
 	}
 }
 
-// The figures of a Mac under stress: the CPU percent misses the short
-// processes of builds, so it read under the target while the run queue was 30
-// times the cores.
-func TestAdmissionRefusesAMachineWithARunQueueAboveItsCores(t *testing.T) {
-	var snaps []usage.Snapshot
-	for i := 1; i <= 3; i++ {
-		snaps = append(snaps, usage.Snapshot{At: time.Unix(int64(i)*5, 0), M: usage.Machine{
-			Cores: 8, CPUBusy: float64(i) * 60, CPUTotal: float64(i) * 100,
-			MemTotal: 32 << 30, MemUsed: 22 << 30, Load: [3]float64{252.95, 245.5, 244.53}}})
+// A Mac whose processes waited for a core: the load average was 30 times its
+// cores, but the CPU in use was 60 percent. Admission follows the CPU in use,
+// so the machine has room. The load average does not decide (decision 0018).
+func TestAdmissionIgnoresTheLoadAverage(t *testing.T) {
+	admitWithCPUBusy := func(pct float64) Decision {
+		var snaps []usage.Snapshot
+		for i := 1; i <= 3; i++ {
+			snaps = append(snaps, usage.Snapshot{At: time.Unix(int64(i)*5, 0), M: usage.Machine{
+				Cores: 8, CPUBusy: float64(i) * pct, CPUTotal: float64(i) * 100,
+				MemTotal: 32 << 30, MemUsed: 22 << 30, Load: [3]float64{252.95, 245.5, 244.53}}})
+		}
+		s := usage.NewWith(&scriptReader{snaps: snaps}, time.Hour, 5*time.Minute, nil)
+		for range snaps {
+			s.Sample(context.Background())
+		}
+		now := time.Now()
+		return admit(WorkerSettings{}.filled(), loadFromSampler(s), defaultWorkerCost(), nil, 7, now.Add(-time.Hour), now)
 	}
-	s := usage.NewWith(&scriptReader{snaps: snaps}, time.Hour, 5*time.Minute, nil)
-	for range snaps {
-		s.Sample(context.Background())
+	if got := admitWithCPUBusy(60); !got.OK || got.Room != protocol.RoomOK {
+		t.Errorf("load 245 on 8 cores, CPU in use 60 percent: %+v, want room", got)
 	}
-	now := time.Now()
-	got := admit(WorkerSettings{}.filled(), loadFromSampler(s), defaultWorkerCost(), nil, 7, now.Add(-time.Hour), now)
-	want := "load 5-min average 245.5 on 8 cores (CPU target 75% allows 6.0)"
-	if got.OK || got.Room != protocol.RoomCPU || got.Reason != want {
-		t.Fatalf("admission: %+v, want refused: %s", got, want)
-	}
-	// The gateway reads a headroom of -1 as "this machine cannot say".
-	if got.Headroom != -0.25 {
-		t.Errorf("headroom %v, want -0.25: no free CPU, still a known figure", got.Headroom)
+	if got := admitWithCPUBusy(82); got.OK || got.Room != protocol.RoomCPU || got.Reason != "CPU 82% in use on 8 cores (target 75%)" {
+		t.Errorf("load 245 on 8 cores, CPU in use 82 percent: %+v, want refused for CPU", got)
 	}
 }
 
@@ -317,7 +320,7 @@ func (f *fakeLoad) set(l MachineLoad) {
 
 func cpuBusy() MachineLoad {
 	l := roomyLoad()
-	l.CPU5 = 82
+	l.CPU1, l.CPU5 = 82, 82
 	return l
 }
 
@@ -389,27 +392,29 @@ func TestAdmissionCountsWorkersStartedInTheLastFiveMinutes(t *testing.T) {
 	}
 }
 
-// Scenario: a start on a machine with a long run queue waits at the gateway,
-// then goes once the run queue is short. Run with -v to see what the caller
-// sees.
-func TestStartWaitsForTheRunQueueToShrink(t *testing.T) {
+// Scenario: a start on a machine that is busy now waits at the gateway, then
+// goes once the CPU in use drops under the target. Run with -v to see what the
+// caller sees.
+func TestStartWaitsForTheCPUToDrop(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
-	stressed := roomyLoad()
-	stressed.Load5 = 245.5
-	fl := &fakeLoad{l: stressed}
+	busy := roomyLoad()
+	busy.CPU1 = 90
+	fl := &fakeLoad{l: busy}
 	w := startWorkerNode(t, g, queueSet, withLoad(fl))
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
 	pi, _ := helloPi(t, w.node, "caller", "/work/caller", true)
 	r := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
-	t.Logf("step 1, start at load 245.5: status %s, %s", r.Status, r.QueueReason)
-	if wl := w.d.workerLoad(); r.Status != "queued" || r.SessionID != "" || wl.Reason != "load 5-min average 245.5 on 8 cores (CPU target 75% allows 6.0)" {
+	wl := w.d.workerLoad()
+	t.Logf("step 1, start at CPU 90 percent in use: caller sees status %s, %s", r.Status, r.QueueReason)
+	t.Logf("step 1, the machine's room in its report: room %s, reason %q", wl.Room, wl.Reason)
+	if r.Status != "queued" || r.SessionID != "" || wl.Reason != "CPU 90% in use on 8 cores (target 75%)" {
 		t.Fatalf("start: %+v, load %+v", r, wl)
 	}
 	fl.set(roomyLoad())
 	eventually(t, "the queued start goes", func() bool { return w.d.workerCount() == 1 })
-	t.Logf("step 2, the load is short again: %d worker runs", w.d.workerCount())
+	t.Logf("step 2, the CPU is idle again: %d worker runs", w.d.workerCount())
 }
 
 // The gap: a start within the gap of the last one waits, then goes. The gap is

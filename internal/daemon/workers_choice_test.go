@@ -25,7 +25,7 @@ func TestStartPicksTheMachineWithMoreRoom(t *testing.T) {
 		})
 	}
 	busy := roomyLoad()
-	busy.CPU5 = 70 // under the target, but little room
+	busy.CPU1, busy.CPU5 = 70, 70 // under the target, but little room
 	a := node(busy)
 	b := node(roomyLoad())
 	repoA, repoB := newRepo(t, "shop"), newRepo(t, "shop")

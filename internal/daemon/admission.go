@@ -12,9 +12,9 @@ import (
 )
 
 // Admission by machine load (decision 0018). A new worker starts only when
-// the machine has room for it. The load is the moving average of the sampler
-// the TUI already uses; the cost of a worker is learned from the workers that
-// ended before it.
+// the machine has room for it. The room comes from the CPU in use and the
+// memory available, both from the sampler the TUI already uses; the cost of a
+// worker is learned from the workers that ended before it.
 
 // MachineLoad is what admission needs to know about the machine. Known is
 // false when the daemon cannot measure (no sampler): then only the hard cap
@@ -22,12 +22,11 @@ import (
 type MachineLoad struct {
 	Known bool
 	Cores int
-	// CPU1 and CPU5 are the whole-machine CPU busy percent (0-100), averaged
-	// over the last 1 and 5 minutes. They are not the load average.
+	// CPU1 is the whole-machine CPU busy percent (0-100) over the last minute:
+	// the CPU in use now, averaged over 12 samples so one blip does not decide.
+	// Admission holds it to cpu_target. CPU5 is the same over 5 minutes; the
+	// test-run core budget reads it. Neither is the load average.
 	CPU1, CPU5 float64
-	// Load5 is the 5-minute load average: how many cores the running and
-	// waiting processes want. 0 when unknown.
-	Load5 float64
 	// Avail5 is the memory available for a new process, averaged over 5
 	// minutes, in bytes. Total is the machine's RAM.
 	Avail5 float64
@@ -46,10 +45,11 @@ const minLoadSamples = 2
 const workerGapHoldMinAge = 30 * time.Second
 
 // pendingLoadWindow is how far back admission counts the expected cost of the
-// workers that already started. The 5-minute averages take that long to show a
-// worker, so until then its cost is added to the projected load by hand. That
-// lets starts go through together when there is room, instead of waiting for
-// the averages to catch up.
+// workers that already started. The 5-minute memory average takes that long to
+// show a worker, so until then its RAM is added to the projected load by hand.
+// The CPU in use shows a worker within a minute; its CPU is counted for the same
+// window anyway, which errs toward fewer starts. That lets starts go through
+// together when there is room, instead of waiting for the averages to catch up.
 const pendingLoadWindow = 5 * time.Minute
 
 // loadFromSampler reads the averages of a sampler. The sampler reports memory
@@ -65,7 +65,7 @@ func loadFromSampler(s *usage.Sampler) MachineLoad {
 		return MachineLoad{Known: true}
 	}
 	a1 := s.Averages(time.Minute)
-	l := MachineLoad{Known: true, Cores: a5.Cores, CPU5: a5.CPU, CPU1: a1.CPU, Load5: a5.Load5, Total: a5.MemTotal, Samples: a5.Samples}
+	l := MachineLoad{Known: true, Cores: a5.Cores, CPU5: a5.CPU, CPU1: a1.CPU, Total: a5.MemTotal, Samples: a5.Samples}
 	if a1.Samples == 0 {
 		l.CPU1 = a5.CPU
 	}
@@ -131,22 +131,20 @@ func admitWithHot(set WorkerSettings, load MachineLoad, cost WorkerCost, pending
 		pendingRAM += c.RAM
 		pendingCores += c.Cores
 	}
-	cpu5, cpu1 := load.CPU5, load.CPU1
-	// The CPU percent stops at 100 and can miss short processes, so the load
-	// average, as a percent of the cores, is held to the same target.
-	var queue float64
+	// The CPU in use is the 1-minute average plus the expected CPU of the
+	// workers that just started. The load average is not read: the processes
+	// waiting for a core stay in it for minutes after the CPU has gone idle.
+	var share float64
 	if load.Cores > 0 {
 		// A worker's cost is in cores; the machine's figures are percent.
-		share := pendingCores / float64(load.Cores) * 100
-		cpu5 += share
-		cpu1 += share
-		queue = load.Load5/float64(load.Cores)*100 + share
+		share = pendingCores / float64(load.Cores) * 100
 	}
+	cpuNow := load.CPU1 + share
 	if load.Known && load.Total > 0 {
 		reserve := memReserve(set, load.Total)
 		memFree := load.Avail5 - float64(cost.RAM) - float64(pendingRAM) - reserve
 		// Capped at 100 so headroom stays above -1, which means unknown.
-		cpuFree := set.CPUTarget - max(cpu5, min(queue, 100))
+		cpuFree := set.CPUTarget - min(cpuNow, 100)
 		d.Headroom = min(memFree/float64(load.Total), cpuFree/100)
 	}
 	no := func(room, format string, a ...any) Decision {
@@ -172,24 +170,16 @@ func admitWithHot(set WorkerSettings, load MachineLoad, cost WorkerCost, pending
 		}
 		return no(protocol.RoomMem, "%s", why)
 	}
-	if cpu5 >= set.CPUTarget {
-		why := fmt.Sprintf("CPU 5-min average %.0f%% (target %.0f%%)", cpu5, set.CPUTarget)
+	if cpuNow >= set.CPUTarget {
+		why := fmt.Sprintf("CPU %.0f%% in use on %d cores (target %.0f%%)", cpuNow, load.Cores, set.CPUTarget)
 		if pendingCores > 0 {
-			why = fmt.Sprintf("CPU 5-min average %.0f%% (target %.0f%%, with %.0f%% from workers that started in the last %s)",
-				cpu5, set.CPUTarget, cpu5-load.CPU5, pendingLoadWindow)
+			why = fmt.Sprintf("CPU %.0f%% in use on %d cores (target %.0f%%, with %.0f%% from workers that started in the last %s)",
+				cpuNow, load.Cores, set.CPUTarget, share, pendingLoadWindow)
 		}
 		return no(protocol.RoomCPU, "%s", why)
 	}
-	if queue >= set.CPUTarget {
-		why := fmt.Sprintf("load 5-min average %.1f on %d cores (CPU target %.0f%% allows %.1f)",
-			load.Load5, load.Cores, set.CPUTarget, set.CPUTarget/100*float64(load.Cores))
-		if pendingCores > 0 {
-			why += fmt.Sprintf(", plus %.1f cores of workers that started in the last %s", pendingCores, pendingLoadWindow)
-		}
-		return no(protocol.RoomCPU, "%s", why)
-	}
-	if cpu1 >= hot {
-		return no(protocol.RoomCPU, "CPU 1-min average %.0f%% (limit %.0f%%)", cpu1, hot)
+	if cpuNow >= hot {
+		return no(protocol.RoomCPU, "CPU 1-min average %.0f%% (limit %.0f%%)", cpuNow, hot)
 	}
 	if gap := set.StartGap; gap > 0 && !lastStart.IsZero() && now.Sub(lastStart) < gap {
 		return no(protocol.RoomGap, "a worker started %s ago; the next may start after %s so the averages can show it",
@@ -301,7 +291,7 @@ func (d *Daemon) admissionForTestNoGap() Decision {
 
 // admissionWith applies admission to a cost. A running test suite is load
 // like a worker: it adds one to the running count and its granted cores to the
-// pending cost, because the five-minute averages cannot show it yet.
+// pending cost, because the averages cannot show it yet.
 func (d *Daemon) admissionWith(snap settings.Snapshot, cost WorkerCost) Decision {
 	return d.admissionWithLastStart(snap, cost, d.lastWorkerStart())
 }
@@ -325,8 +315,8 @@ func (d *Daemon) admissionWithLastStart(snap settings.Snapshot, cost WorkerCost,
 	}
 	if suite := d.runningTestSlot(); suite != nil {
 		running++
-		// Like a worker, its cost is pending only until the five-minute
-		// averages can show it.
+		// Like a worker, its cost is pending only until the averages can show
+		// it.
 		if age := now.Sub(suite.startedAt); age >= 0 && age < pendingLoadWindow {
 			pending = append(pending, suite.cost)
 		}
