@@ -110,7 +110,6 @@ var ctoConcreteTools = func() map[string]ctoToolDef {
 	add("project_display_set", "Set project name.", map[string]ctoField{"project": s("Project."), "name": s("Empty clears.")})
 
 	add("invite", "New machine install line.", nil)
-	add("onboarding_restart", "Restart the getting-started steps.", nil)
 	add("cto_send", "Queue CTO instruction.", map[string]ctoField{"text": s("Instruction.")})
 	add("cto_new", "Start CTO conversation.", nil)
 

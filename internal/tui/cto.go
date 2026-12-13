@@ -31,17 +31,7 @@ type ctoSource interface {
 // The box waits this long rather than reading it every second.
 const ctoFallbackRead = 30 * time.Second
 
-type ctoWindowSource interface {
-	CTOGraphWindow(context.Context, bool) (protocol.CTOGraphWindow, error)
-}
-type ctoWindowMsg struct {
-	window     protocol.CTOGraphWindow
-	err        error
-	generation int
-}
-
 type ctoState struct {
-	windowUntil                time.Time
 	settingsForm               *ctoSettingsForm
 	configuredModel            string
 	polling                    bool
@@ -51,30 +41,30 @@ type ctoState struct {
 	// slow is set when the last poll ended by its deadline: the box says
 	// "slow, retrying" and keeps what it shows. The next regular tick retries.
 	slow bool
-	// settingsLoaded and windowLoaded say the poll has read them for this box.
+	// settingsLoaded says the poll has read the settings for this box.
 	// No topic carries their changes, so they are read again on the fallback
 	// and right after this box writes one.
-	settingsLoaded, windowLoaded bool
-	settingsAt, windowAt         time.Time
-	enterNotice                  string
-	opencodeModel                string
-	claudeModel                  string
-	codexModel                   string
-	messages                     []string
-	renderCache                  map[ctoRenderKey][]string
-	scroll, pageRows             int
-	scrollMax                    int
-	olderCursor                  int
-	olderLoading                 bool
-	olderPages                   []protocol.CTOEvents
-	lastPoll                     ctoPollMsg
-	history                      []protocol.CTOGraphChange
-	local                        []protocol.CTOAction
-	historyLoaded                bool
-	historyVersion               uint64
-	historyAt                    time.Time
-	lastGraphID                  int64
-	generation                   int
+	settingsLoaded   bool
+	settingsAt       time.Time
+	enterNotice      string
+	opencodeModel    string
+	claudeModel      string
+	codexModel       string
+	messages         []string
+	renderCache      map[ctoRenderKey][]string
+	scroll, pageRows int
+	scrollMax        int
+	olderCursor      int
+	olderLoading     bool
+	olderPages       []protocol.CTOEvents
+	lastPoll         ctoPollMsg
+	history          []protocol.CTOGraphChange
+	local            []protocol.CTOAction
+	historyLoaded    bool
+	historyVersion   uint64
+	historyAt        time.Time
+	lastGraphID      int64
+	generation       int
 }
 type ctoSettingsForm struct {
 	harness    string
@@ -91,7 +81,6 @@ type ctoSettingsMsg struct {
 	generation int
 }
 type ctoPollMsg struct {
-	windowUntil     time.Time
 	configuredModel string
 	opencodeModel   string
 	claudeModel     string
@@ -106,8 +95,8 @@ type ctoPollMsg struct {
 	olderPage       bool
 	// The reads below are skipped on an idle poll, so the answer says which
 	// ones it carries.
-	readSettings, readWindow, readHistory bool
-	graphVersion                          uint64
+	readSettings, readHistory bool
+	graphVersion              uint64
 }
 type ctoOlderMsg struct {
 	events     protocol.CTOEvents
@@ -180,13 +169,12 @@ func (m Model) ctoPollCmd() tea.Cmd {
 	generation := c.generation
 	session := m.ctoSessionID()
 	lastGraphID := c.lastGraphID
-	// An idle box reads only the timeline. The settings and the drive window
+	// An idle box reads only the timeline. The settings
 	// change when the owner or the CTO acts, and the graph history moves with
-	// its topic, so none of the three is read every second. With no topic to
+	// its topic, so neither is read every second. With no topic to
 	// carry a change they are read again on the fallback.
 	now := m.now()
 	readSettings := !c.settingsLoaded || now.Sub(c.settingsAt) >= ctoFallbackRead
-	readWindow := !c.windowLoaded || now.Sub(c.windowAt) >= ctoFallbackRead
 	graphVersion, graphKnown := m.topicVersions[protocol.TopicGraph]
 	readHistory := !c.historyLoaded || (m.topicActive && graphKnown && graphVersion != c.historyVersion) ||
 		(!m.topicActive && !c.historyAt.IsZero() && now.Sub(c.historyAt) >= ctoFallbackRead)
@@ -194,16 +182,13 @@ func (m Model) ctoPollCmd() tea.Cmd {
 		// The reads do not depend on each other. They run together, each with its
 		// own deadline, so a slow one no longer delays the others.
 		var (
-			wg                       sync.WaitGroup
-			window                   protocol.CTOGraphWindow
-			windowErr                error
-			settings                 protocol.CTOSettings
-			settingsErr              error
-			page                     protocol.TextPage
-			pageErr                  error
-			history                  []protocol.CTOGraphChange
-			historyErr               error
-			windowSrc, haveWindowSrc = src.(ctoWindowSource)
+			wg          sync.WaitGroup
+			settings    protocol.CTOSettings
+			settingsErr error
+			page        protocol.TextPage
+			pageErr     error
+			history     []protocol.CTOGraphChange
+			historyErr  error
 		)
 		read := func(f func(ctx context.Context)) {
 			wg.Add(1)
@@ -213,9 +198,6 @@ func (m Model) ctoPollCmd() tea.Cmd {
 				defer cancel()
 				f(ctx)
 			}()
-		}
-		if readWindow && haveWindowSrc {
-			read(func(ctx context.Context) { window, windowErr = windowSrc.CTOGraphWindow(ctx, false) })
 		}
 		if readSettings {
 			read(func(ctx context.Context) { settings, settingsErr = src.CTOSettings(ctx) })
@@ -228,16 +210,13 @@ func (m Model) ctoPollCmd() tea.Cmd {
 		}
 		wg.Wait()
 		// The first failure in this order is the one the screen shows.
-		for _, err := range []error{windowErr, settingsErr, pageErr} {
+		for _, err := range []error{settingsErr, pageErr} {
 			if err != nil {
 				return ctoPollMsg{err: err, generation: generation}
 			}
 		}
 		events := ctoEventsFromPage(page)
-		r := ctoPollMsg{events: events, generation: generation, readSettings: readSettings, readWindow: readWindow, readHistory: readHistory, graphVersion: graphVersion}
-		if readWindow {
-			r.windowUntil = window.Until
-		}
+		r := ctoPollMsg{events: events, generation: generation, readSettings: readSettings, readHistory: readHistory, graphVersion: graphVersion}
 		if readHistory {
 			r.history, r.err = history, historyErr
 		}
@@ -421,19 +400,6 @@ func (m Model) ctoKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch key {
-	case "drive window":
-		src, ok := m.src.(ctoWindowSource)
-		if !ok {
-			c.err = "CTO graph window is unavailable"
-			return m, nil
-		}
-		g := c.generation
-		return m, func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), Timeout)
-			defer cancel()
-			window, err := src.CTOGraphWindow(ctx, true)
-			return ctoWindowMsg{window: window, err: err, generation: g}
-		}
 	case "model":
 		ti := newTextInput()
 		ti.Prompt = ""
@@ -512,11 +478,6 @@ func (m *Model) applyCTOPoll(r ctoPollMsg) {
 		c.model = r.model
 		c.harness = r.harness
 		c.title = protocol.CTOTitleOrDefault(r.title)
-	}
-	if r.readWindow {
-		c.windowLoaded = true
-		c.windowAt = m.now()
-		c.windowUntil = r.windowUntil
 	}
 	if r.readHistory {
 		c.history = r.history

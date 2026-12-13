@@ -310,10 +310,6 @@ func TestCTOOwnerOnlySettingNeedsOwnerWords(t *testing.T) {
 	if _, err := run(undo); err == nil || !strings.Contains(err.Error(), "owner_words") {
 		t.Fatalf("undo without words: %v", err)
 	}
-	operator := map[string]any{"area": "operator", "method": "operator_undo", "arguments": map[string]any{"operations": []map[string]any{{"method": "settings_undo", "arguments": map[string]any{"revision": snapshot.Revision}}}}}
-	if _, err := run(operator); err == nil || !strings.Contains(err.Error(), "owner_words") {
-		t.Fatalf("operator undo without words: %v", err)
-	}
 	undo["owner_words"] = words
 	if _, err := run(undo); err != nil {
 		t.Fatalf("undo on the owner's words: %v", err)

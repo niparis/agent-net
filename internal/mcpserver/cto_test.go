@@ -98,7 +98,7 @@ func TestCTOToolDescriptionsAndEnums(t *testing.T) {
 		"worker_change":  {"action": {"start", "stop"}, "isolation": {"worktree", "none"}},
 		"answer":         {"kind": {"held", "outcome"}},
 		"settings_change": {
-			"area": {"values_write", "values_undo", "worker_profile_add", "worker_profile_remove", "worker_providers", "protected_providers", "score", "integrations", "notifications", "cto", "machine_name", "machine_remove", "machine_rotate", "invite", "onboarding", "process_stop"},
+			"area": {"values_write", "values_undo", "worker_profile_add", "worker_profile_remove", "worker_providers", "protected_providers", "score", "integrations", "notifications", "cto", "machine_name", "machine_remove", "machine_rotate", "invite", "process_stop"},
 		},
 		"project_change": {"action": {"add", "remove", "display", "create"}},
 		"cto_ui_show":    {"tab": {"sessions", "messages", "quotas", "graph", "tools"}},
@@ -188,9 +188,11 @@ func TestCTOToolsForward(t *testing.T) {
 	for _, name := range []string{"graph_change", "session_change", "worker_change", "answer", "mcp_change", "mcp_call", "settings_change", "project_change", "cto_new", "cto_ui_show"} {
 		args := map[string]any{}
 		if field := ctoRoutingField[name]; field != "" {
-			args[field] = map[string]string{"graph_change": "charter_set", "session_change": "rename", "worker_change": "start", "answer": "held", "mcp_change": "test", "settings_change": "onboarding", "project_change": "add"}[name]
+			args[field] = map[string]string{"graph_change": "charter_set", "session_change": "rename", "worker_change": "start", "answer": "held", "mcp_change": "test", "settings_change": "notifications", "project_change": "add"}[name]
 		}
 		switch name {
+		case "settings_change":
+			args["disabled"] = false
 		case "answer":
 			args["message_id"], args["action"] = "m1", "a"
 		case "mcp_change":

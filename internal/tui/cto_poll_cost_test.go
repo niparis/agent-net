@@ -13,8 +13,7 @@ import (
 // an idle box costs.
 type countingCTOSource struct {
 	*fakeCTOSource
-	settings, history, window, text int
-	windowValue                     protocol.CTOGraphWindow
+	settings, history, text int
 }
 
 func (f *countingCTOSource) CTOSettings(ctx context.Context) (protocol.CTOSettings, error) {
@@ -27,18 +26,13 @@ func (f *countingCTOSource) CTOGraphHistory(ctx context.Context, after int64) ([
 	return f.fakeCTOSource.CTOGraphHistory(ctx, after)
 }
 
-func (f *countingCTOSource) CTOGraphWindow(context.Context, bool) (protocol.CTOGraphWindow, error) {
-	f.window++
-	return f.windowValue, nil
-}
-
 func (f *countingCTOSource) SessionText(ctx context.Context, q protocol.TextQuery) (protocol.TextPage, error) {
 	f.text++
 	return f.fakeCTOSource.SessionText(ctx, q)
 }
 
-func (f *countingCTOSource) calls() (settings, history, window, text int) {
-	return f.settings, f.history, f.window, f.text
+func (f *countingCTOSource) calls() (settings, history, text int) {
+	return f.settings, f.history, f.text
 }
 
 func openCountingCTO(t *testing.T) (Model, *countingCTOSource) {
@@ -51,27 +45,27 @@ func openCountingCTO(t *testing.T) (Model, *countingCTOSource) {
 	return next.(Model), src
 }
 
-// An idle CTO box reads only the timeline. The settings, the drive window and
+// An idle CTO box reads only the timeline. The settings and
 // the graph history change on a write or a topic move, not every second.
 func TestCTOIdlePollReadsOnlyTheTimeline(t *testing.T) {
 	m, src := openCountingCTO(t)
 	m = send(m, m.ctoPollCmd()())
-	if s, h, w, x := src.calls(); s != 1 || h != 1 || w != 1 || x != 1 {
-		t.Fatalf("first poll: settings=%d history=%d window=%d text=%d", s, h, w, x)
+	if s, h, x := src.calls(); s != 1 || h != 1 || x != 1 {
+		t.Fatalf("first poll: settings=%d history=%d text=%d", s, h, x)
 	}
 	m = send(m, m.ctoPollCmd()())
-	if s, h, w, x := src.calls(); s != 1 || h != 1 || w != 1 || x != 2 {
-		t.Fatalf("idle poll: settings=%d history=%d window=%d text=%d", s, h, w, x)
+	if s, h, x := src.calls(); s != 1 || h != 1 || x != 2 {
+		t.Fatalf("idle poll: settings=%d history=%d text=%d", s, h, x)
 	}
 	// A graph change is the signal to read its history again, and only once.
 	m.topicActive = true
 	m.topicVersions = map[string]uint64{protocol.TopicGraph: 3}
 	m = send(m, m.ctoPollCmd()())
-	if s, h, w, x := src.calls(); s != 1 || h != 2 || w != 1 || x != 3 {
-		t.Fatalf("graph move: settings=%d history=%d window=%d text=%d", s, h, w, x)
+	if s, h, x := src.calls(); s != 1 || h != 2 || x != 3 {
+		t.Fatalf("graph move: settings=%d history=%d text=%d", s, h, x)
 	}
 	m = send(m, m.ctoPollCmd()())
-	s, h, _, _ := src.calls()
+	s, h, _ := src.calls()
 	if s != 1 || h != 2 {
 		t.Fatalf("same graph version: settings=%d history=%d", s, h)
 	}
@@ -92,11 +86,11 @@ func TestCTOSettingsWriteKeepsTheReadCount(t *testing.T) {
 		t.Fatal("the form did not save")
 	}
 	m = send(m, cmd())
-	if s, _, _, _ := src.calls(); s != 0 {
+	if s, _, _ := src.calls(); s != 0 {
 		t.Fatalf("opening and saving the form read the settings %d times", s)
 	}
 	m = send(m, m.ctoPollCmd()())
-	if s, _, _, _ := src.calls(); s != 0 {
+	if s, _, _ := src.calls(); s != 0 {
 		t.Fatalf("the next poll read the settings again (%d)", s)
 	}
 }
@@ -139,21 +133,6 @@ func TestCTOSettingsChangeElsewhereShowsWithinTheFallback(t *testing.T) {
 	}
 }
 
-// The drive window opened from another box carries no topic either, so it
-// reaches this box on the same fallback.
-func TestCTOWindowOpenedElsewhereShowsWithinTheFallback(t *testing.T) {
-	m, src := openCountingCTO(t)
-	m = send(m, m.ctoPollCmd()())
-	until := t0.Add(time.Hour)
-	src.windowValue = protocol.CTOGraphWindow{Until: until}
-	clock := t0.Add(ctoFallbackRead)
-	m.now = func() time.Time { return clock }
-	m = send(m, m.ctoPollCmd()())
-	if !m.cto.windowUntil.Equal(until) {
-		t.Fatalf("the window opened elsewhere showed as %v after the fallback", m.cto.windowUntil)
-	}
-}
-
 // An idle CTO tab costs one timeline read a second and two reads of each
 // slow-changing value a minute.
 func TestCTOIdleTabCostPerMinute(t *testing.T) {
@@ -161,14 +140,14 @@ func TestCTOIdleTabCostPerMinute(t *testing.T) {
 	clock := t0
 	m.now = func() time.Time { return clock }
 	m = send(m, m.ctoPollCmd()())
-	src.settings, src.history, src.window, src.text = 0, 0, 0, 0
+	src.settings, src.history, src.text = 0, 0, 0
 	for i := 0; i < 60; i++ {
 		clock = clock.Add(time.Second)
 		m = send(m, m.ctoPollCmd()())
 	}
-	s, h, w, x := src.calls()
-	if s != 2 || h != 2 || w != 2 || x != 60 {
-		t.Fatalf("idle tab per minute: settings=%d history=%d window=%d text=%d", s, h, w, x)
+	s, h, x := src.calls()
+	if s != 2 || h != 2 || x != 60 {
+		t.Fatalf("idle tab per minute: settings=%d history=%d text=%d", s, h, x)
 	}
-	t.Logf("idle CTO tab calls per minute: settings=%d window=%d history=%d text=%d total=%d", s, w, h, x, s+w+h+x)
+	t.Logf("idle CTO tab calls per minute: settings=%d history=%d text=%d total=%d", s, h, x, s+h+x)
 }

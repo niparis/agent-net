@@ -149,13 +149,13 @@ var ctoTools = map[string]ctoToolDef{
 	"mcp_call": {desc: "Call a tool on a shared MCP server.", fields: map[string]ctoField{"server": {typ: "string", desc: "Server name."}, "tool": {typ: "string", desc: "Tool."}, "arguments": {typ: "object", desc: "Arguments."}}},
 	"cto_new":  {desc: "Start a new conversation for the active harness."},
 	"settings_change": {
-		desc: "Change owner settings: worker profiles, providers incl. protected providers, scores, integrations, notifications, CTO, machine name, machine removal, token rotation, invite, onboarding, or stop processes (process_stop: TERM then KILL, no undo; never a live Claude or agent-net session).",
+		desc: "Change owner settings: worker profiles, providers incl. protected providers, scores, integrations, notifications, CTO, machine name, machine removal, token rotation, invite, or stop processes (process_stop: TERM then KILL, no undo; never a live Claude or agent-net session).",
 		fields: map[string]ctoField{
 			"method":              {typ: "string", enum: strings.Fields(protocol.CTOOperatorReads + " " + protocol.CTOOperatorChanges)},
 			"arguments":           {typ: "object", desc: "Arguments."},
 			"changes":             settingsChangesField(),
 			"revision":            {typ: "integer", desc: "Revision to undo."},
-			"area":                {typ: "string", enum: []string{"operator", "values_write", "values_undo", "worker_profile_add", "worker_profile_remove", "worker_providers", "protected_providers", "score", "integrations", "notifications", "cto", "machine_name", "machine_remove", "machine_rotate", "invite", "onboarding", "process_stop"}},
+			"area":                {typ: "string", enum: []string{"operator", "values_write", "values_undo", "worker_profile_add", "worker_profile_remove", "worker_providers", "protected_providers", "score", "integrations", "notifications", "cto", "machine_name", "machine_remove", "machine_rotate", "invite", "process_stop"}},
 			"name":                {typ: "string", desc: "Profile or machine name; empty clears."},
 			"harness":             {typ: "string", desc: "Harness.", enum: []string{"opencode", "claude", "pi", "codex"}},
 			"model":               {typ: "string", desc: "Model ID or name."},

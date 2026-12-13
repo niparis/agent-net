@@ -272,7 +272,6 @@ These open over any tab. Each has its own keys.
 | m | model |
 | n | new |
 | u | undo |
-| w | drive |
 
 ### Help
 

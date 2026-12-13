@@ -385,33 +385,6 @@ func clipText(s string, max int) string {
 	return string(r[:max]) + "..."
 }
 
-// processOutcomeLine is one process of a result, as one line of the Inbox
-// notice and the log.
-func processOutcomeLine(p protocol.ProcessOutcome) string {
-	what := p.Outcome
-	switch p.Outcome {
-	case protocol.ProcessStoppedTerm:
-		what = "stopped by TERM"
-	case protocol.ProcessStoppedKill:
-		what = "stopped by KILL"
-	case protocol.ProcessNotFound:
-		what = "not found"
-	}
-	line := fmt.Sprintf("pid %d %s", p.PID, what)
-	if p.Reason != "" {
-		line += " (" + p.Reason + ")"
-	}
-	if p.Command != "" {
-		line += ": " + p.Command
-		details := fmt.Sprintf("ppid %d", p.ParentPID)
-		if p.Started != "" {
-			details += ", started " + p.Started
-		}
-		line += " (" + details + ")"
-	}
-	return line
-}
-
 // isCTOHarnessProcess says whether pid is the live process of the CTO: its
 // private OpenCode server, its Codex app server or its Claude job.
 func (d *Daemon) isCTOHarnessProcess(pid int) bool {

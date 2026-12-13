@@ -10,7 +10,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// gatedCTO answers the four reads of a CTO screen poll. SessionText does not
+// gatedCTO answers the three reads of a CTO screen poll. SessionText does not
 // answer until the graph history was asked, which comes last in a poll that
 // asks one read after the other.
 type gatedCTO struct {
@@ -18,7 +18,6 @@ type gatedCTO struct {
 	mu       sync.Mutex
 	settings bool
 	history  bool
-	window   bool
 	ready    chan struct{}
 }
 
@@ -26,18 +25,13 @@ func (g *gatedCTO) mark(which *bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	*which = true
-	if g.settings && g.history && g.window {
+	if g.settings && g.history {
 		select {
 		case <-g.ready:
 		default:
 			close(g.ready)
 		}
 	}
-}
-
-func (g *gatedCTO) CTOGraphWindow(_ context.Context, _ bool) (protocol.CTOGraphWindow, error) {
-	g.mark(&g.window)
-	return protocol.CTOGraphWindow{}, nil
 }
 
 func (g *gatedCTO) CTOSettings(ctx context.Context) (protocol.CTOSettings, error) {

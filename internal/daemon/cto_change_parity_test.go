@@ -48,7 +48,6 @@ func TestCTOChangeParity(t *testing.T) {
 		"project_remove":          {"project_change", `{"action":"remove","name":"project"}`},
 		"project_display_set":     {"project_change", `{"action":"display","project":"project","name":"Project"}`},
 		"invite":                  {"settings_change", `{"area":"invite"}`},
-		"onboarding_restart":      {"settings_change", `{"area":"onboarding"}`},
 	}
 	for oldName, call := range old {
 		t.Run(oldName, func(t *testing.T) {

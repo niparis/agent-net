@@ -59,9 +59,15 @@ func startThrowaway(t *testing.T, ignoreTerm bool) *throwaway {
 		t.Fatal(err)
 	}
 	s := &throwaway{cmd: cmd, pid: cmd.Process.Pid, done: make(chan struct{})}
+	started := make(chan error, 1)
 	go func() {
 		if ready != nil {
-			io.Copy(io.Discard, ready) // reads "ready", then EOF when the process ends
+			line, err := ready.ReadString('\n')
+			if err == nil && line != "ready\n" {
+				err = fmt.Errorf("unexpected readiness marker %q", line)
+			}
+			started <- err
+			io.Copy(io.Discard, ready)
 		}
 		cmd.Wait()
 		close(s.done)
@@ -75,19 +81,16 @@ func startThrowaway(t *testing.T, ignoreTerm bool) *throwaway {
 		}
 	})
 	if ignoreTerm {
-		eventually(t, "the throwaway process ignores TERM", func() bool {
-			raw, err := os.ReadFile("/proc/" + strconv.Itoa(s.pid) + "/status")
+		// The shell emits the marker after installing the ignored handler.
+		// This works on systems without Linux's /proc signal masks.
+		select {
+		case err := <-started:
 			if err != nil {
-				return false
+				t.Fatal(err)
 			}
-			for _, line := range strings.Split(string(raw), "\n") {
-				if rest, ok := strings.CutPrefix(line, "SigIgn:"); ok {
-					mask, _ := strconv.ParseUint(strings.TrimSpace(rest), 16, 64)
-					return mask&(1<<(uint(syscall.SIGTERM)-1)) != 0
-				}
-			}
-			return false
-		})
+		case <-time.After(20 * time.Second):
+			t.Fatal("throwaway process did not become ready")
+		}
 	}
 	return s
 }

@@ -5,8 +5,6 @@
 # lower its count or remove its line.
 #
 # What each lock orders, one line per group:
-#   d.ctoGraph.mu: one CTO graph change at a time, from reading the latest graph
-#     id through applying it to recording its undo.
 #   d.sendMu: outbox messages reach the gateway in order (send and flushOutbox).
 #   d.toolsMu: the merged inventory report and its upload stay in order.
 #   ls.pushMu: session upserts for one session stay in order.
@@ -15,8 +13,6 @@
 #   g.machineRotationMu: one token rotation per machine at a time.
 #   d.claudeStartMu: a Claude background stop runs its process while starts wait.
 #   ctoMu (test fake): the fake OpenCode server creates its MCP session once.
-7	github.com/niparis/agent-net/internal/daemon/cto_immediate.go *Daemon.executeImmediateCTOTool d.call while d.ctoGraph.mu
-2	github.com/niparis/agent-net/internal/daemon/cto_operator.go *Daemon.executeCTOOperator d.call while d.ctoGraph.mu
 1	github.com/niparis/agent-net/internal/daemon/cto_presence.go *Daemon.publishCTOPresence d.call while d.ctoPresenceMu
 1	github.com/niparis/agent-net/internal/daemon/daemon.go *Daemon.flushOutbox d.call while d.sendMu
 1	github.com/niparis/agent-net/internal/daemon/daemon.go *Daemon.pushSessionMode d.call while ls.pushMu

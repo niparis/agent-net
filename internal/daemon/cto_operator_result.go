@@ -10,7 +10,7 @@ import (
 // runOwnerOperation keeps the forwarding, audit and notice contract identical
 // for every operation in the explicit registry. Backend validation stays with
 // the existing owner handler.
-func runOwnerOperation(method string, args json.RawMessage, reason string, call ownerOperationCall, undo func(any) ([]ownerUndoCall, error), audit func(string) error, notice func(string, []string) error) (any, error) {
+func runOwnerOperation(method string, args json.RawMessage, reason string, call ownerOperationCall, audit func(string) error, notice func(string) error) (any, error) {
 	read, ok := protocol.CTOOperatorMethods()[method]
 	if !ok {
 		return nil, fmt.Errorf("unknown owner operation %q", method)
@@ -40,20 +40,6 @@ func runOwnerOperation(method string, args json.RawMessage, reason string, call 
 	if err != nil || read {
 		return result, err
 	}
-	plan, err := undo(result)
-	if err != nil {
-		return result, err
-	}
-	var options []string
-	if len(plan) == 1 {
-		options = []string{plan[0].Method, string(plan[0].Arguments)}
-	} else if len(plan) > 1 {
-		raw, err := json.Marshal(map[string]any{"operations": plan})
-		if err != nil {
-			return result, err
-		}
-		options = []string{"operator_undo", string(raw)}
-	}
 	text := "CTO applied " + method
 	if method == "session_enter" || method == "cto_enter" {
 		text = "CTO requested " + method
@@ -62,8 +48,10 @@ func runOwnerOperation(method string, args json.RawMessage, reason string, call 
 	if reason = cleanLine(reason); reason != "" {
 		text += ": " + reason
 	}
-	if err := notice(text, options); err != nil {
+	if err := notice(text); err != nil {
 		return result, fmt.Errorf("%s; could not add Inbox notice: %w", text, err)
 	}
 	return result, nil
 }
+
+type ownerOperationCall func(string, json.RawMessage) (any, error)

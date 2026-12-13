@@ -50,15 +50,3 @@ func TestCTOSessionMovesTheAgentsAndGraphTopics(t *testing.T) {
 	after := s.topicVersions()
 	requireMoved(t, before, after, protocol.TopicAgents, protocol.TopicGraph)
 }
-
-// The setup overlay and the workers panel show the onboarding progress.
-func TestOnboardingMovesTheWorkers(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	before := s.topicVersions()
-	if _, err := s.UpdateOnboarding(protocol.OnboardingUpdate{Step: "see", State: "done"}, false); err != nil {
-		t.Fatal(err)
-	}
-	after := s.topicVersions()
-	requireMoved(t, before, after, protocol.TopicWorkers)
-}

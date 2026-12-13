@@ -69,7 +69,6 @@ var ctoOperatorTranslatedTools = map[string]string{
 	"notification_settings": "owner preference transport",
 	"cto_settings":          "owner settings transport",
 	"invite":                "prints an install line",
-	"onboarding_restart":    "resets onboarding",
 	"cto_send":              "queues a CTO instruction",
 	"cto_new":               "starts a CTO conversation",
 }

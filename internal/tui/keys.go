@@ -267,7 +267,6 @@ var keyBindings = []keyBinding{
 	bind(contextCTO, "m", "model", "model", 2),
 	bind(contextCTO, "n", "new conversation", "new", 2),
 	bind(contextCTO, "u", "undo", "undo", 2),
-	bind(contextCTO, "w", "drive window", "drive", -1),
 	{contextHelp, []string{"q"}, actQuit, "quit", "", false, 1},
 	{contextHelp, []string{"esc"}, actClose, "close", "", false, 1},
 	{contextHelp, []string{"?"}, actAllScreens, "all screens", "", false, 1},
