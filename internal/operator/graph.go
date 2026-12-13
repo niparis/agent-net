@@ -18,16 +18,6 @@ func (s *Client) GraphView(ctx context.Context, q protocol.QueryGraph) (protocol
 	return out, json.Unmarshal(raw, &out)
 }
 
-// GraphTalk reads recent message counts between projects.
-func (s *Client) GraphTalk(ctx context.Context) (protocol.GraphTalkResult, error) {
-	var out protocol.GraphTalkResult
-	raw, err := s.action(ctx, protocol.OpGraphTalk, nil)
-	if err != nil {
-		return out, err
-	}
-	return out, json.Unmarshal(raw, &out)
-}
-
 // SetNodeAutonomy changes whether agent-net may wake the node's agent when it
 // still has work. It is an owner-only node setting.
 func (s *Client) SetNodeAutonomy(ctx context.Context, node, value string) error {

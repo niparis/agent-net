@@ -33,7 +33,7 @@ const laneDepth = 1024
 var parallelFrames = map[string]bool{
 	"policy.get": true, "context.get": true,
 	"query.agents": true, "query.agent": true, "query.projects": true, "query.nodes": true,
-	"query.graph": true, "query.graph_talk": true, "graph.read": true, "graph.get": true,
+	"query.graph": true, "graph.read": true, "graph.get": true,
 	"query.events": true, "query.worker_log": true, "query.pick_quota": true, "query.outcome_inbox": true,
 	"query.conversations": true, "query.conversation_messages": true,
 	"query.messages": true, "query.message": true,

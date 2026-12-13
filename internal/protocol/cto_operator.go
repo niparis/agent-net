@@ -21,7 +21,7 @@ const (
 
 const CTOOperatorReads = `info nodes list projects events message_status workers project_display_get sessions_archived worker_log apps.pending
 merger_get session_start_get chief_get outcome_inbox
-usage usage_top session_text counts conversations conversation_messages graph_view graph_talk
+usage usage_top session_text counts conversations conversation_messages graph_view
 session_agent_list integrations_get hidden_get onboarding_get timezone_get
 protected_providers_get worker_floors_get worker_providers_get difficulty_get scores_get scores_weekly
 worker_rotation_get difficulty_judge_pick cto_events cto_graph_history held_list

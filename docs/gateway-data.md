@@ -186,15 +186,15 @@ Messages between sessions, their delivery records, and automatic nudges.
 
 - **Holds:** One row per gateway event in the audit log: time, kind, machine, session, message and a detail line.
 - **Written by:** `gateway/store.go`, `gateway/store_record.go`
-- **Read by:** `gateway/graph_talk.go`, `gateway/store.go`, `gateway/store_record.go`
-- **Shown in:** TUI, Messages; TUI, Graph
+- **Read by:** `gateway/store.go`, `gateway/store_record.go`
+- **Shown in:** TUI, Messages
 - **Kept:** For 90 days, pruned hourly.
 
 ### messages
 
 - **Holds:** One row per message between sessions, the owner and bots: sender, recipient, type, body, thread, state, expiry, urgency, hold and handoff data and attached file ids. A request that carries the owner's prompt keeps that prompt (`owner_prompt`).
 - **Written by:** `gateway/agentnet_reply.go`, `gateway/automatic_message.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go`, `gateway/caller_agent.go`, `gateway/check.go`, `gateway/chief.go`, `gateway/cto_lead.go`, `gateway/delivery_reconcile.go`, `gateway/delivery_tasks.go` and others
-- **Read by:** `gateway/brief_check.go`, `gateway/busy_hold.go`, `gateway/check.go`, `gateway/cto_lead.go`, `gateway/delivery_tasks.go`, `gateway/graph_talk.go`, `gateway/held.go` and others
+- **Read by:** `gateway/brief_check.go`, `gateway/busy_hold.go`, `gateway/check.go`, `gateway/cto_lead.go`, `gateway/delivery_tasks.go`, `gateway/held.go` and others
 - **Shown in:** TUI, Messages; TUI; tool `agent_message_send`; tool `agent_message_reply`; tool `agent_messages_find`; tool `agent_message_withdraw`
 - **Kept:** Forever by default (the gateway flag --keep-messages is 0); when set, older rows go on the hourly prune except bot mail not yet read and rows behind open reject or escalate outcomes. The owner prompt on a message is cleared after 90 days (hourly prune).
 

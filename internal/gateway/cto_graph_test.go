@@ -184,36 +184,3 @@ func TestFeedEventCarriesOwnerApprovalOfACTOSend(t *testing.T) {
 		t.Fatalf("owner approval not carried: approved=%v plain=%v events=%+v", approved, plain, events)
 	}
 }
-
-func TestGraphTalkCountsTheCTONodeAndMarksOnlyApprovedSendsAsVoice(t *testing.T) {
-	t.Parallel()
-	s, ids, _, cto := ctoGraphFixture(t)
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: cto, Recipient: ids["cogforge"], Type: protocol.TypeRequest,
-		Body: "approved", FromCTO: true, OwnerApproved: true}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: cto, Recipient: ids["tenebrae"], Type: protocol.TypeRequest,
-		Body: "plain"}); err != nil {
-		t.Fatal(err)
-	}
-	counts, err := s.GraphTalkCounts()
-	if err != nil {
-		t.Fatal(err)
-	}
-	voice := map[string]bool{}
-	for _, c := range counts {
-		if c.From == protocol.CTONodeName || c.To == protocol.CTONodeName {
-			other := c.From
-			if other == protocol.CTONodeName {
-				other = c.To
-			}
-			voice[other] = c.Voice
-		}
-	}
-	if !voice["cogforge"] {
-		t.Fatalf("approved CTO send is not voice: %+v", counts)
-	}
-	if voice["tenebrae"] {
-		t.Fatalf("plain CTO talk is voice: %+v", counts)
-	}
-}
