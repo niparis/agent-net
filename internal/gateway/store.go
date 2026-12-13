@@ -3079,7 +3079,28 @@ func (s *Store) MessagesPage(nodeID string, q protocol.QueryMessages) ([]protoco
 		if owner != nodeID {
 			return nil, 0, reject("unknown session %q", q.SessionID)
 		}
-		withMatched, args = sessionMessagesMatchedSQL(q.SessionID, q.ConversationID)
+		if q.Peer != "" {
+			rows, err := s.db.Query(`SELECT id, name FROM sessions WHERE name <> ''`)
+			if err != nil {
+				return nil, 0, err
+			}
+			for rows.Next() {
+				var id, name string
+				if err := rows.Scan(&id, &name); err != nil {
+					rows.Close()
+					return nil, 0, err
+				}
+				if strings.EqualFold(name, q.Peer) {
+					q.PeerIDs = append(q.PeerIDs, id)
+				}
+			}
+			err = rows.Err()
+			rows.Close()
+			if err != nil {
+				return nil, 0, err
+			}
+		}
+		withMatched, args = sessionMessagesMatchedPeerSQL(q.SessionID, q.ConversationID, q.Peer, q.PeerIDs)
 		joinMatched = ` JOIN matched ON matched.rid = m.rowid`
 		where = `1 = 1`
 		countQuery = withMatched + ` SELECT count(*) FROM matched`
@@ -3096,7 +3117,11 @@ func (s *Store) MessagesPage(nodeID string, q protocol.QueryMessages) ([]protoco
 		q.Offset = 0
 	}
 	args = append(args, q.Limit, q.Offset)
-	rows, err := s.db.QueryContext(context.Background(), withMatched+msgSelect+joinMatched+` WHERE `+where+` ORDER BY m.created_at DESC, m.rowid DESC LIMIT ? OFFSET ?`, args...)
+	pageCTE := `WITH page(rid, created_at) AS MATERIALIZED (SELECT m.rowid, m.created_at FROM messages m` + joinMatched + ` WHERE ` + where + ` ORDER BY m.created_at DESC, m.rowid DESC LIMIT ? OFFSET ?)`
+	if withMatched != "" {
+		pageCTE = withMatched + `, page(rid, created_at) AS MATERIALIZED (SELECT m.rowid, m.created_at FROM messages m` + joinMatched + ` WHERE ` + where + ` ORDER BY m.created_at DESC, m.rowid DESC LIMIT ? OFFSET ?)`
+	}
+	rows, err := s.db.QueryContext(context.Background(), pageCTE+msgSelect+` JOIN page ON page.rid = m.rowid ORDER BY page.created_at DESC, page.rid DESC`, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -3113,6 +3138,10 @@ func (s *Store) MessagesPage(nodeID string, q protocol.QueryMessages) ([]protoco
 }
 
 func sessionMessagesMatchedSQL(sessionID, conversationID string) (string, []any) {
+	return sessionMessagesMatchedPeerSQL(sessionID, conversationID, "", nil)
+}
+
+func sessionMessagesMatchedPeerSQL(sessionID, conversationID, peer string, peerIDs []string) (string, []any) {
 	query := `WITH matched(rid) AS (
 		SELECT rowid FROM messages WHERE sender = ?`
 	args := []any{sessionID}
@@ -3120,11 +3149,21 @@ func sessionMessagesMatchedSQL(sessionID, conversationID string) (string, []any)
 		query += ` AND conversation_id = ?`
 		args = append(args, conversationID)
 	}
+	if peer != "" {
+		ids, _ := json.Marshal(append(peerIDs, peer))
+		query += ` AND (sender IN (SELECT value FROM json_each(?)) OR recipient IN (SELECT value FROM json_each(?)))`
+		args = append(args, string(ids), string(ids))
+	}
 	query += ` UNION SELECT rowid FROM messages WHERE recipient = ?`
 	args = append(args, sessionID)
 	if conversationID != "" {
 		query += ` AND conversation_id = ?`
 		args = append(args, conversationID)
+	}
+	if peer != "" {
+		ids, _ := json.Marshal(append(peerIDs, peer))
+		query += ` AND (sender IN (SELECT value FROM json_each(?)) OR recipient IN (SELECT value FROM json_each(?)))`
+		args = append(args, string(ids), string(ids))
 	}
 	return query + `)`, args
 }

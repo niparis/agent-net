@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -221,5 +222,59 @@ func TestMessageGetReadsAttachmentPages(t *testing.T) {
 		if err != nil || !res.IsError {
 			t.Errorf("%s was accepted: %v %v", name, err, res)
 		}
+	}
+}
+
+func TestMessagesFindPeerAvoidsUnrelatedPages(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "n_me")
+	f := roReadFixture()
+	f.messages = nil
+	for i := 0; i < 50000; i++ {
+		peer := "s_other"
+		if i%10000 == 0 {
+			peer = "s_peer"
+		}
+		f.messages = append(f.messages, roMessageAt(fmt.Sprintf("m_%05d", i), time.Date(2026, 1, 1, 0, 0, i, 0, time.UTC), peer, "s_me", "hello"))
+	}
+	calls := 0
+	call := func(ctx context.Context, method string, params any) (json.RawMessage, error) {
+		if method == "messages" {
+			calls++
+		}
+		return f.call(ctx, method, params)
+	}
+	out, err := ServeRead(context.Background(), protocol.MethodMessagesFind, json.RawMessage(`{"with":"s_peer"}`), ReadCaller{SessionID: "s_me"}, call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := out.(roMessagesFindOut)
+	if calls != 1 || result.Total != 5 || len(result.Items) != 5 {
+		t.Fatalf("calls=%d total=%d items=%d", calls, result.Total, len(result.Items))
+	}
+}
+
+func TestMessagesFindLargePeerHistoryPagesMatches(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "n_me")
+	f := roReadFixture()
+	f.messages = nil
+	for i := 0; i < 201; i++ {
+		f.messages = append(f.messages, roMessageAt(fmt.Sprintf("m_%03d", i), time.Date(2026, 1, 1, 0, 0, i, 0, time.UTC), "s_peer", "s_me", "hello"))
+	}
+	calls := 0
+	call := func(ctx context.Context, method string, params any) (json.RawMessage, error) {
+		if method == "messages" {
+			calls++
+		}
+		return f.call(ctx, method, params)
+	}
+	out, err := ServeRead(context.Background(), protocol.MethodMessagesFind, json.RawMessage(`{"with":"s_peer"}`), ReadCaller{SessionID: "s_me"}, call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := out.(roMessagesFindOut).Total; got != 201 {
+		t.Fatalf("total = %d, want 201", got)
+	}
+	if calls != 2 {
+		t.Fatalf("messages calls = %d, want 2", calls)
 	}
 }

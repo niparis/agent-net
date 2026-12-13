@@ -791,10 +791,12 @@ type (
 		SessionID string `json:"session_id"`
 	}
 	QueryMessages struct {
-		SessionID      string `json:"session_id,omitempty"`
-		ConversationID string `json:"conversation_id,omitempty"`
-		Limit          int    `json:"limit,omitempty"`
-		Offset         int    `json:"offset,omitempty"`
+		SessionID      string   `json:"session_id,omitempty"`
+		ConversationID string   `json:"conversation_id,omitempty"`
+		Peer           string   `json:"peer,omitempty"`
+		PeerIDs        []string `json:"peer_ids,omitempty"`
+		Limit          int      `json:"limit,omitempty"`
+		Offset         int      `json:"offset,omitempty"`
 	}
 	QueryMessage struct {
 		MessageID string `json:"message_id"`
