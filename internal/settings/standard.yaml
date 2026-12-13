@@ -199,7 +199,7 @@ settings:
     live: true
   - key: workers.cpu_target
     rows: [58]
-    description: CPU target for worker admission, as a percent. A worker waits while the CPU in use, averaged over the last minute, is at or above it.
+    description: CPU target for worker admission, as a percent. A worker waits while the CPU in use, averaged over the last 5 minutes, is at or above it.
     kind: rule
     type: float
     min: 0.01

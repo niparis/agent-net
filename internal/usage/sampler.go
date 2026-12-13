@@ -303,7 +303,9 @@ func (s *Sampler) update(roots []int) {
 	s.mem.add(cur.At, float64(m.MemUsed), s.window)
 	st.MemUsed = Value{Now: s.mem.value().Now, Avg: s.mem.value().Avg}
 
-	if s.prev != nil {
+	if m.HaveCPUPct {
+		s.cpu.add(cur.At, clamp(m.CPUPct, 0, 100), s.window)
+	} else if s.prev != nil {
 		dt := cur.At.Sub(s.prev.At).Seconds()
 		if dt > 0 {
 			pct, ok := 0.0, false
@@ -326,8 +328,10 @@ func (s *Sampler) update(roots []int) {
 			}
 		}
 	}
-	st.HaveSplit = false
-	if s.prev != nil && m.HaveParts && s.prev.M.HaveParts {
+	st.Split, st.HaveSplit = CPUSplit{}, false
+	if m.HaveSplit {
+		st.Split, st.HaveSplit = m.Split, true
+	} else if s.prev != nil && m.HaveParts && s.prev.M.HaveParts {
 		a, b := s.prev.M.Parts, m.Parts
 		d := CPUParts{b.User - a.User, b.Nice - a.Nice, b.Sys - a.Sys, b.Idle - a.Idle, b.IOWait - a.IOWait, b.Steal - a.Steal}
 		if sum := d.User + d.Nice + d.Sys + d.Idle + d.IOWait + d.Steal; sum > 0 && d.User >= 0 && d.Nice >= 0 && d.Sys >= 0 && d.Idle >= 0 && d.IOWait >= 0 && d.Steal >= 0 {

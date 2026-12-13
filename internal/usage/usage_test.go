@@ -163,6 +163,8 @@ func TestPSReaderWithFakeCommands(t *testing.T) {
 				return []byte("  1  0  1000  0:01.00 /sbin/launchd\n 20  1  2000  0:02.00 /bin/zsh\n"), nil
 			}
 			return []byte("  20 /bin/zsh -l --token abc\n"), nil
+		case "iostat":
+			return []byte("      cpu    load average\n us sy id   1m   5m   15m\n 10  5 85  0.50 0.50 0.50\n 25 15 60  1.00 2.00 3.00\n"), nil
 		case "sysctl":
 			switch args[1] {
 			case "hw.ncpu":
@@ -184,7 +186,7 @@ func TestPSReaderWithFakeCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.M.Cores != 8 || snap.M.MemTotal != 17179869184 || snap.M.MemUsed != 160*4096 || snap.M.Load[2] != 3 {
+	if snap.M.Cores != 8 || snap.M.MemTotal != 17179869184 || snap.M.MemUsed != 160*4096 || snap.M.Load[2] != 3 || !snap.M.HaveCPUPct || snap.M.CPUPct != 40 || !snap.M.HaveSplit {
 		t.Errorf("machine = %+v", snap.M)
 	}
 	if len(snap.Procs) != 2 {
