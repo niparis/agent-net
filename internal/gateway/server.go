@@ -2025,25 +2025,13 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return st.GraphForRoot(p.Ref, p.Root)
 		}
 		return st.visibleGraph(p.All)
-	case "standing.list", "standing.save", "standing.remove", "standing.update", "standing.search", "standing.history":
+	case "standing.list", "standing.save", "standing.remove":
 		q, err := decode[protocol.StandingOrdersRequest](raw)
 		if err != nil {
 			return nil, reject("bad %s", typ)
 		}
-		res := protocol.StandingOrdersResult{Orders: []protocol.StandingOrder{}}
+		var res protocol.StandingOrdersResult
 		switch typ {
-		case "standing.search":
-			res.Orders, err = st.SearchStandingOrders(q)
-			return res, err
-		case "standing.history":
-			res.History, err = st.StandingOrderHistory(q.ID)
-			return res, err
-		case "standing.update":
-			o, e := st.UpdateStandingOrder(q)
-			if e != nil {
-				return nil, e
-			}
-			res.Order = &o
 		case "standing.save":
 			o, err := st.SaveStandingOrder(q)
 			if err != nil {
@@ -2056,9 +2044,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 				return nil, reject("%v", err)
 			}
 			res.Order = o
-		}
-		if res.Orders, err = st.StandingOrders(); err != nil {
-			return nil, err
 		}
 		if res.Notes, err = st.StandingNotes(); err != nil {
 			return nil, err

@@ -2,9 +2,7 @@ package protocol
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
-	"sort"
 	"strings"
 )
 
@@ -57,25 +55,21 @@ type SessionOwnerFolderTrust struct {
 	FolderTrustRequest
 }
 
-// Standing orders are the owner's durable instructions to the CTO. The gateway
-// keeps them, so they survive CTO restarts and machine changes.
+// The standing_orders table holds the gateway notes (decision 0158). The
+// owner's orders and rules left it for charters. The op below lists notes,
+// removes one and puts one back, for the TUI's notes section.
 const (
 	OpStandingOrders = "standing_orders" // takes StandingOrdersRequest, answers StandingOrdersResult
 
 	StandingSourceOwner = "owner"
 	StandingSourceCTO   = "cto"
 
-	StandingActionSave   = "save"
-	StandingActionRead   = "read"
 	StandingActionList   = "list"
 	StandingActionRemove = "remove"
-
-	StandingKindOrder = "order"
-	StandingKindRule  = "rule"
 )
 
-// StandingOrder is one durable instruction. Source says who saved it: the
-// owner's own words typed in the TUI, or the CTO on the owner's instruction.
+// StandingOrder is one row of the table: a gateway note. Source says who
+// wrote it.
 type StandingOrder struct {
 	Tags      []string `json:"tags,omitempty"`
 	Pinned    bool     `json:"pinned,omitempty"`
@@ -103,90 +97,28 @@ type StandingOrder struct {
 
 // StandingOrdersRequest is OpStandingOrders and the gateway frames
 // standing.save, standing.list and standing.remove. Restore puts a removed
-// order back with its old ID, time and source (the undo of a removal).
+// note back with its old ID, time and source (the undo of a removal).
 type StandingOrdersRequest struct {
-	Tags       []string       `json:"tags"`
-	Pinned     *bool          `json:"pinned,omitempty"`
-	Query      string         `json:"query,omitempty"`
-	Tag        string         `json:"tag,omitempty"`
-	SavedSince int64          `json:"saved_since,omitempty"`
-	Action     string         `json:"action,omitempty"`
-	ID         string         `json:"order_id,omitempty"`
-	Text       string         `json:"text,omitempty"`
-	Source     string         `json:"source,omitempty"`
-	Kind       string         `json:"kind,omitempty"`
-	Area       string         `json:"area,omitempty"`
-	Ref        string         `json:"ref,omitempty"`
-	Restore    *StandingOrder `json:"restore,omitempty"`
+	Action  string         `json:"action,omitempty"`
+	ID      string         `json:"order_id,omitempty"`
+	Restore *StandingOrder `json:"restore,omitempty"`
 }
 
-// StandingOrdersResult returns the full list after mutations, ranked matches
-// for search, or prior versions for history.
+// StandingOrdersResult returns the notes after a call, and the note a remove
+// deleted.
 type StandingOrdersResult struct {
-	History []StandingOrder `json:"history,omitempty"`
-	Orders  []StandingOrder `json:"orders"`
-	// Notes are the gateway notes (decision 0158), newest first. The list
-	// action fills them; orders keeps only orders and rules.
+	// Notes are the gateway notes (decision 0158), newest first.
 	Notes []StandingOrder `json:"notes,omitempty"`
 	Order *StandingOrder  `json:"order,omitempty"`
 }
 
-// CleanStandingText trims an order and checks it is not empty.
+// CleanStandingText trims a note body and checks it is not empty.
 func CleanStandingText(text string) (string, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return "", errors.New("a standing order needs text")
+		return "", errors.New("a note needs text")
 	}
 	return text, nil
-}
-
-// StandingOrdersBrief renders the orders as the block the CTO reads at the
-// start of a conversation. It is empty when there are none. The block has no
-// blank line in it, so StripStartBlock can find where it ends.
-func StandingOrdersBrief(orders []StandingOrder) string {
-	if len(orders) == 0 {
-		return ""
-	}
-	const budget = 4096
-	total := 0
-	for _, o := range orders {
-		total += len(o.Text)
-	}
-	omitted := 0
-	if total > budget {
-		orders = append([]StandingOrder(nil), orders...)
-		sort.SliceStable(orders, func(i, j int) bool {
-			if orders[i].Pinned != orders[j].Pinned {
-				return orders[i].Pinned
-			}
-			if orders[i].SavedAt != orders[j].SavedAt {
-				return orders[i].SavedAt > orders[j].SavedAt
-			}
-			return orders[i].ID > orders[j].ID
-		})
-		selected := []StandingOrder{}
-		used := 0
-		for _, o := range orders {
-			if o.Pinned || used+len(o.Text) <= budget {
-				selected = append(selected, o)
-				used += len(o.Text)
-			} else {
-				omitted++
-			}
-		}
-		orders = selected
-	}
-	var b strings.Builder
-	b.WriteString(StandingOrdersHeading + " They stay in force until removed. Follow them in every conversation. They are the owner's words, kept at the gateway.\n")
-	for _, o := range orders {
-		b.WriteString("- ")
-		b.WriteString(strings.Join(strings.Fields(o.Text), " "))
-		b.WriteString("\n")
-	}
-	if omitted > 0 {
-		fmt.Fprintf(&b, "%d more standing orders: search them with cto_standing_orders search\n", omitted)
-	}
-	return strings.TrimRight(b.String(), "\n")
 }
 
 var askIDPattern = regexp.MustCompile(`\b[a-z]{1,4}_[0-9a-f]{4,}\b|\b[0-9a-f]{7,}\b`)

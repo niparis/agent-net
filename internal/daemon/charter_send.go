@@ -139,13 +139,9 @@ func (d *Daemon) charterBlockForTurn(sid, charter string) string {
 	return charter
 }
 
-// ctoNoStandingOrders stands for an empty order list, so removing the last
-// order is a change the CTO is told about.
-const ctoNoStandingOrders = "[agent-net] The owner has no standing orders now."
-
-// The Claude CTO gets its start block (its charter, note titles, standing orders
-// and handover pointer) in the system prompt at launch. A compaction keeps that
-// text as it was, and a change to the charter or the orders never reaches it.
+// The Claude CTO gets its start block (its charter, note titles and handover
+// pointer) in the system prompt at launch. A compaction keeps that text as it
+// was, and a change to the charter or the notes never reaches it.
 // Its prompt hook therefore sends the current block in the same form a coding
 // session gets its charter and notes: once on the first prompt after a
 // compaction, and again when the charter or the rest of the block changes. The
@@ -180,11 +176,11 @@ func (c *charterSendState) seed(sid, charter, notes string) bool {
 
 // ctoBlockForTurn is the start block text the Claude CTO's prompt hook prints
 // this turn, or "" when its conversation has the current one. The block is the
-// CTO's charter, read through context.get, then the note titles, the standing
-// orders and the handover pointer. The first prompt the daemon sees of a
+// CTO's charter, read through context.get, then the note titles and the
+// handover pointer. The first prompt the daemon sees of a
 // conversation only records the block: the launch put it in the system prompt.
 // A read that fails sends nothing and changes no state, so a gateway that is
-// down never looks like removed charter, notes or orders.
+// down never looks like a removed charter or removed notes.
 func (d *Daemon) ctoBlockForTurn(ctx context.Context, native string) string {
 	// The hook gives up after 3 seconds, so every read shares one short budget.
 	ctx, cancel := context.WithTimeout(ctx, policyCallTimeout)
@@ -196,19 +192,9 @@ func (d *Daemon) ctoBlockForTurn(ctx context.Context, native string) string {
 			return ""
 		}
 	}
-	brief, err := d.standingOrdersBrief(ctx)
-	if err != nil {
-		return ""
-	}
-	// An empty list is a change the CTO must hear about: removing the last
-	// order would otherwise leave the old orders standing in its context.
-	orders := joinCharter(brief, d.ctoHandoverPointer())
-	if orders == "" {
-		orders = ctoNoStandingOrders
-	}
-	// The notes slot below carries the notes, the orders and the pointer, in
-	// the order the start block has them.
-	tail := joinCharter(got.Notes, orders)
+	// The notes slot below carries the notes and the pointer, in the order the
+	// start block has them.
+	tail := joinCharter(got.Notes, d.ctoHandoverPointer())
 	key := ctoTurnKey(native)
 	if d.charterSends.seed(key, got.Charter, tail) {
 		return ""
@@ -219,8 +205,8 @@ func (d *Daemon) ctoBlockForTurn(ctx context.Context, native string) string {
 // notesBlockForTurn is the notes line the Claude Code hook prints this turn:
 // on the first prompt, after a compaction and when the line changed. It is one
 // short line, so a change sends it whole. For the CTO the slot also holds the
-// standing orders and the handover pointer after the notes, so a change to
-// either sends the whole tail again.
+// handover pointer after the notes, so a change to either sends the whole
+// tail again.
 func (d *Daemon) notesBlockForTurn(sid, index string) string {
 	if index == "" {
 		return ""

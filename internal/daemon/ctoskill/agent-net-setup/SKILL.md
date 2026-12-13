@@ -9,10 +9,10 @@ Goal: give the owner a short, complete set of decisions for one repo/session, ea
 
 ## How to advise
 
-1. Ask only what you cannot read: purpose of the repo, how risky it is (maturity), who consumes it. Read the rest yourself: agent_projects_find, agent_sessions_find, agent_graph_read (typed), cto_standing_orders list.
+1. Ask only what you cannot read: purpose of the repo, how risky it is (maturity), who consumes it. Read the rest yourself: agent_projects_find, agent_sessions_find, agent_graph_read (typed).
 2. Walk the decisions below in order. For each: recommended value, one-line why, the call. Skip decisions whose default fits.
 3. Present as a short table (decision | recommend | why). Offer to apply; apply on his yes. Show graph changes as a diff with undo.
-4. Owner standing orders override defaults (workers_code everywhere, lead naming "<repo> - lead", no special-case sessions, no added approval gates he did not ask for).
+4. The owner's rules in the charters override defaults (workers_code everywhere, lead naming "<repo> - lead", no special-case sessions, no added approval gates he did not ask for).
 
 ## What matters: guide on tier 1, default the rest
 

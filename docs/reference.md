@@ -347,7 +347,7 @@ Claude has its built-in tools and reads the owner's Claude settings, hooks and
 plugins, as a coding session does ([decision 0157](decisions/0157-cto-full-power-and-own-folders.md)).
 The CTO prompt is added with `--append-system-prompt`, so Claude Code's default
 system prompt, with its built-in tool guidance, stays. The CTO's start text
-(its brief, its charter, the titles of its gateway notes, the standing orders and the handover pointer)
+(its brief, its charter, the titles of its gateway notes and the handover pointer)
 is part of that prompt, or of the first message for OpenCode. Claude Code's auto
 memory is off for the CTO (`autoMemoryEnabled: false` in its launch settings):
 its memory is its gateway notes, saved with `agent_note_write` and read with
@@ -460,7 +460,7 @@ stored for later: a call runs at once or is refused.
 
 The CTO has 39 listed tools in two tiers. The core tier holds the everyday
 tools: sessions, messages, workers, settings read and change, graph read and
-change, standing orders, owner items, `cto_ui_show`, machines and projects. The
+change, owner items, `cto_ui_show`, machines and projects. The
 op tier holds every rare operation behind `cto_ops_list` and `cto_op`. The core
 tools stay typed as before, and their schemas no longer carry the rare actions.
 
@@ -537,7 +537,6 @@ machine removal and machine token rotation run only with the owner's words in
 | `graph_change` | `action: charter_set`, `node_add`, `edge_set`, `edge_remove`, `settings_set`, `repo_create`, `agent_create` or `undo`. Lifecycle removal (`node_remove`, `agent_tombstone`, `repo_archive`) is in `cto_op` and runs only with the owner's words in `owner_words`. |
 | `sessions_archive` | Archive offline sessions by `ids`, `name` or `folder` glob, `project` (empty string means no project), `harness`, `created_before`, or `ended_workers`. Reversible with `sessions_archive` `restore`. |
 | `session_change` | `action: rename`, `trust`, `mcp_servers`, `policy`, `session_start`, `merger_start`, `merger_stop`, `stop`, `resume` or `restart`. `stop`, `resume` and `restart` take `session_id`; see [CTO session stop, resume and restart](#cto-session-stop-resume-and-restart). `trust` takes either `session_id` with `on` (peer trust) or one of `project` or `path`, with optional `node_id`, to trust a folder for Claude Code. `mcp_servers` takes one of `project` or `path`, optional `node_id`, and `mcp_servers: approve` or `disable`, to record the choice for the `.mcp.json` servers Claude Code would load there. `session_start` takes `trust: true` to trust the folder, approve the servers of the folder's own `.mcp.json`, and start in one step, and `mcp_servers` to record that choice first (an explicit `mcp_servers` still wins). `session_start` also takes `agent_id` and `name`. `agent_id` starts the session in that lasting Agent instead of the Repo owner default. The Agent must exist already; an unknown one is refused before anything starts, so create it first with `graph_change` action `agent_create`. `name` is the session's name, set once the session registers, the same way `session_rename` sets it, so it is an owner name that later reports do not change. If the gateway refuses the name (for example another live session has it), the session still starts in its Agent with its automatic name, and the start record (`session_start_get`) carries the reason in `name_error`. Without the two fields a start behaves as before. See [CTO folder trust](#cto-folder-trust) and [Claude MCP server approval](#claude-mcp-server-approval) |
-| `cto_standing_orders` | `action: save` (with `text`), `read` (with `order_id`), `list` or `remove` (with `order_id`). See [standing orders](#standing-orders) |
 | `worker_change` | `action: start` or `stop` |
 | `answer` | `kind: held` or `outcome` |
 | `mcp_change` | `action: add`, `remove`, `test`, `enable` or `app_ask`. Connected app actions are in `cto_op`. |
@@ -820,13 +819,11 @@ session no longer has to be a Claude session.
 
 The worker floor, 90% block, burn hold and quota refusal functions are called only in `internal/model`; `internal/model/pin_test.go` checks that no production file outside it calls them or builds a `Granted`.
 
-## Standing orders
+## Standing orders (removed)
 
-Standing orders are the owner's lasting instructions to the CTO. The gateway keeps them in the `standing_orders` table, so they survive CTO restarts and machine changes. Each order has an `id`, `text`, `saved_at` and `source`: `owner` for the owner's own words typed in the TUI, `cto` when the CTO saved it on the owner's instruction.
+The owner's standing orders and rules moved into charters and the merger brief. migration 273 deleted those rows from the `standing_orders` table. The table stays: it holds the gateway notes ([decision 0158](decisions/0158-gateway-notes-v1.md)) and the answer rows. The CTO tool `cto_standing_orders` and the gateway frames `standing.update`, `standing.search` and `standing.history` are gone. The CTO's start text no longer carries orders.
 
-The CTO tool `cto_standing_orders` has the actions `save` (`text`), `read` (`order_id`), `list`, `remove` (`order_id`), `search` (`query`), `history` (`order_id`) and `update` (`order_id`, `text`). Each order can carry `tags`, `pinned`, `kind` (for example `order`, `rule`, `answer`, `correction` or `reference`), `area` and `ref`. It answers with `orders` (all, oldest first) and `order`; `search` answers ranked matches and `history` the earlier versions. A save or a remove leaves an audit line with an undo (remove for a save, restore for a remove). The CTO reads the orders at the start of every conversation: a Claude CTO gets them after the brief in its appended system prompt, an OpenCode CTO gets them in front of the first message of a new conversation. The titles of the CTO's gateway notes follow the orders in the same place ([decision 0158](decisions/0158-gateway-notes-v1.md)). A Claude CTO's prompt hook sends the current orders, note titles and handover note again, in the form a coding session gets its charter and notes: on the first prompt after a compaction, and when the orders, the note titles or the handover note change. The first prompt of a conversation adds nothing, because its launch prompt has them. When the orders cannot be read, the hook sends nothing.
-
-The owner sees and edits them in the TUI, Settings, section "Standing orders and notes": enter adds one, `x` removes the selected one and `u` puts the last removed one back. The same section lists the gateway notes (below). The operator method is `standing_orders` (`action`, `order_id`, `text`, `restore`); a save from the operator method is always source `owner`. The gateway frames are `standing.list`, `standing.save` and `standing.remove`.
+The TUI, Settings, section "Notes" lists the gateway notes. The operator method `standing_orders` takes `action` `list` or `remove` (with `order_id`), or `restore` to put a removed note back. The gateway frames are `standing.list`, `standing.save` (restore only) and `standing.remove`.
 
 ## Commands
 
@@ -3750,17 +3747,14 @@ also includes `io_pressure=` from `/proc/pressure/io` and `mem=` from
 dump is written per freeze and one per 10 minutes; no call waits for it and no
 store lock is taken.
 
-Standing orders live in the gateway's standing_orders table: id, text,
-saved_at, source, tags (a JSON list), pinned, updated_at, kind (order, rule, answer,
-correction), area (optional repo name) and ref (optional ask id). An external-content
+The gateway's standing_orders table holds notes and answer rows: id, text,
+saved_at, source, tags (a JSON list), pinned, updated_at, kind (feedback, fact,
+reference, answer, correction), area (optional repo name) and ref (optional ask id). An external-content
 standing_orders_fts FTS5 index follows text and tags through triggers.
 standing_order_history records order_id, text, tags, kind, area, ref and changed_at before each
-update or removal. Search returns up to 20 matches, ranked by bm25, with a
-snippet; tag, source and saved_since narrow the results. The CTO tool accepts
-save, list, read, update, remove, search and history. Update accepts text, tags
-and pinned independently.
+update or removal.
 
-The CTO's start text carries its charter, the titles of its gateway notes, the owner's standing orders and a pointer to its latest handover note. The standing orders are read at the gateway when the text is built, and a Claude CTO gets the current orders on its next prompt after a change.
+The CTO's start text carries its charter, the titles of its gateway notes and a pointer to its latest handover note. A Claude CTO gets the current block on its next prompt after a change to the charter, the notes or the pointer. The prompt hook makes one gateway read, `context.get`.
 
 ### Owner words check
 
@@ -3779,7 +3773,7 @@ The gateway reads the agent and the project from the calling session. A worker u
 
 At session start `context.get` answers the charter text in `charter` and the notes line in a separate field, `notes`: `[agent-net] Your notes (<count>): <names>. Read one with agent_notes_find; save one with agent_note_write.` The count is the agent's and the project's notes; the names are the 5 most used of them, in name order, with `...` when there are more. Owner-wide notes are not listed; `agent_notes_find` finds them. A session with no own notes gets no line. Descriptions and bodies are never in it. The notes are kept out of the charter text because the daemon hashes that text to decide when to send it again. A Claude Code session gets the line on its first prompt, after a compaction, and when the line changes. A new body or description sends nothing. Pi and OpenCode get the line with every request.
 
-In the TUI, Settings, "Standing orders and notes" lists each note with kind, name, description and scope, and marks stale ones; `x` deletes one and `u` puts it back (`standing_orders` with `action` `list` also answers `notes`).
+In the TUI, Settings, "Notes" lists each note with kind, name, description and scope, and marks stale ones; `x` deletes one and `u` puts it back (`standing_orders` with `action` `list` also answers `notes`).
 
 ### Automatic nudges
 

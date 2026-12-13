@@ -74,7 +74,7 @@ Ranked by how much they set it apart:
 - **The CTO** runs the swarm on your instructions. Ask it in plain words to add a machine, write a charter, set a rule between two projects or start a worker. Every change it makes is logged, and most can be undone.
 - **The chief of staff** reads every ask meant for you first. It answers what it can, sends the rest to the agent that should answer, and asks you in its own chat only what only you can decide.
 
-Both are yours to shape. You choose their role, harness, model and rules. For example, run the CTO in Claude Code on Opus with the standing order "never remove a machine without asking me", and the chief of staff in Codex on a small model with the rule "anything that costs money goes to the owner".
+Both are yours to shape. You choose their role, harness, model and rules. For example, run the CTO in Claude Code on Opus with the charter rule "never remove a machine without asking me", and the chief of staff in Codex on a small model with the rule "anything that costs money goes to the owner".
 
 ## In the loop, near the loop, out of the loop
 
@@ -136,7 +136,7 @@ Example. The forge lead approves a deploy. A member asks the operator agent to d
 Now the agents work on their own, and you respond instead of prompting.
 
 - **The chief of staff** takes everything that needs you: irreversible actions, money, secrets, and choices only you can make. The agents send their questions to it as messages. It answers what it can and asks you in its own chat only what is yours to decide. Everything else is handled and logged. *"Buy 2 TB of backup space? Recommended: yes."* Most asks bring a recommendation, so most answers are one line.
-- **Your memory** keeps what you decide, so the swarm asks you less next time. Standing orders such as *"never deploy on Fridays"* are kept at the gateway, and the CTO can search them.
+- **Your memory** keeps what you decide, so the swarm asks you less next time. Rules such as *"never deploy on Fridays"* live in the charters, and the notes your agents keep stay at the gateway.
 - **Agents can do what you can do.** Almost every control in the TUI has a matching tool for the CTO, so you can run the whole network by asking. Quote your own words and the change runs at once, with the words checked against what you typed ([decision 0165](docs/decisions/0165-cto-owner-words-are-approval.md)). The decisions that stay yours, it prepares but does not make.
 - **Stalls reach you once.** A busy session with no progress, or an idle one with a message stuck in delivery, is logged, and its lead or the chief of staff gets one message, not a stream of alerts. Every harness confirms a delivery when the message lands in the session.
 - **Agents say what slowed them.** A worker adds friction notes to its hand-back: tooling, permissions, brief, review, CI, environment or skill. You see them on the Quotas tab.
@@ -144,7 +144,7 @@ Now the agents work on their own, and you respond instead of prompting.
 
 Example. On Monday you approve homelab-agent's merge of an image-pin update and add *"approve image-pin merges in truenas-stacks"*. On Wednesday the same kind of merge comes up. homelab-agent finds Monday's answer, merges, and the log shows one line citing it. Nothing reaches you.
 
-The memory lives in your gateway's database, on your machine. Standing orders are listed in the TUI (Settings), where you add, remove or restore them; the CTO can do the same on your instructions.
+The memory lives in your gateway's database, on your machine. The notes are listed in the TUI (Settings), where you delete or restore them.
 
 ### Level 5. Background sessions on every machine
 
@@ -179,7 +179,7 @@ agent-net works the day you install it. A CTO, a picker, delivery steps and a ch
 
 | You can change | For example |
 |---|---|
-| The CTO | Its harness and model, its title, and its standing orders |
+| The CTO | Its harness and model, and its title |
 | The chief of staff | Which session plays the part, its model, and its charter |
 | Charters | What each project does, accepts and refuses, and when it must ask you |
 | Leads | Which session leads each project |

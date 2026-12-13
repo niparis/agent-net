@@ -1229,14 +1229,6 @@ Find proposals, or all pending owner items, each with its answer call.
 - **Writes:** `events`, `nodes`, `setting_values`
 - **Gateway operations:** `http:handleCTOSettingsGet`, `http:handleCTOSettingsSet`
 
-### `cto_standing_orders`
-
-List, save, update, remove, search or read history of standing orders.
-
-- **Reads:** `agent_loops`, `deliveries`, `delivery_changes`, `delivery_evidence`, `delivery_revisions`, `gateway_state`, `model_failures`, `model_prices`, `nodes`, `graph_outcomes`, `project_bar_rules`, `projects`, `standing_order_history`, `standing_orders_fts`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
-- **Writes:** `agents`, `gateway_state`, `charter_drafts`, `messages`, `charter_values`, `delivery_retries`, `delivery_step_tasks`, `events`, `graph_edges`, `graph_history`, `graph_outcomes`, `learned_suggestions`, `node_scopes`, `setting_values`, `permission_proposals`, `sessions`, `repos`, `setting_history`, `standing_orders`, `teams`
-- **Gateway operations:** `standing.list`, `standing.save`, `standing.update`, `standing.remove`, `standing.search`, `standing.history`
-
 ### `cto_tool`
 
 
