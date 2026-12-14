@@ -97,6 +97,14 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 		params["threadId"] = r.NativeID
 	}
 	raw, err := rpc.call(ctx, method, params)
+	// Shared-server stop archives history. Restore it only when Codex says
+	// this resume needs it, so an ordinary resume stays a single request.
+	if resume && err != nil && strings.Contains(err.Error(), " is archived.") {
+		if _, err = rpc.call(ctx, "thread/unarchive", map[string]any{"threadId": r.NativeID}); err != nil {
+			return r, fmt.Errorf("Codex could not restore the archived conversation: %w", err)
+		}
+		raw, err = rpc.call(ctx, method, params)
+	}
 	if err != nil {
 		return r, err
 	}

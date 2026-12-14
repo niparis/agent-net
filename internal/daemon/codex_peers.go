@@ -272,6 +272,13 @@ type codexThreadRead struct {
 	} `json:"thread"`
 }
 
+// Codex can retain a thread entry after Core shuts down. Its status, rather
+// than membership in thread/loaded/list, tells whether it is still running.
+func (tr codexThreadRead) livePeer() bool {
+	t := tr.Thread
+	return t.ID != "" && t.Status.Type != "notLoaded" && !t.Ephemeral && t.ParentThreadID == nil && codexSource(t.Source) != "subAgent"
+}
+
 // codexWait is the wait an active thread's flags say (decision 0057): Codex
 // marks a thread that waits for an approval or for the user's answer. The
 // flags do not carry the question, so the text says what kind of answer.
@@ -360,14 +367,19 @@ func (a *codexAdapter) refresh(ctx context.Context, rpc *codexRPC) error {
 			continue // unloaded since the list
 		}
 		var tr codexThreadRead
-		if json.Unmarshal(raw, &tr) != nil || tr.Thread.ID == "" {
+		if json.Unmarshal(raw, &tr) != nil {
+			continue
+		}
+		if tr.Thread.Status.Type == "notLoaded" {
+			// Codex keeps the shutdown entry loaded while our subscriber stays.
+			a.d.releaseOwnerCodex(id)
+			continue
+		}
+		if !tr.livePeer() {
 			continue
 		}
 		t := tr.Thread
 		src := codexSource(t.Source)
-		if t.Ephemeral || t.ParentThreadID != nil || src == "subAgent" {
-			continue // a sub-agent or a scratch thread is not a peer
-		}
 		th := codexThread{ID: id, Cwd: t.Cwd, Status: "idle", Mode: protocol.ModeUnknown}
 		if t.Name != nil {
 			// The thread name is a title for the TASK column, not the

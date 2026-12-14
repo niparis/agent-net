@@ -171,7 +171,11 @@ The CTO can stop, resume and restart an owner or agent session with
 changes with an audit line. They add no new way to signal a
 process: `stop` and the stop inside `restart` use the owner's guarded stop, which
 signals only the registered harness process and rechecks its identity before it
-escalates. For a session on another machine they use the owner session frames,
+escalates. A thread discovered on the shared Codex app server uses
+`thread/archive` with its discovered native ID instead. Codex ends that thread
+and its spawned subtree and keeps their history. The shared server is never
+signalled. An explicit resume restores archived history with `thread/unarchive`.
+For a session on another machine they use the owner session frames,
 which the receiving machine checks against the gateway. They refuse workers
 (which have `worker_change`), the CTO's own session, and Pi for resume and
 restart. A resume never opens a view and carries no herdr location. A CTO can

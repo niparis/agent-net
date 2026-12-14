@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/coder/websocket"
@@ -88,4 +90,32 @@ func TestCodexRetentionRestoredAfterReconnect(t *testing.T) {
 			return true
 		}
 	})
+}
+
+// A shutdown runtime can remain in the loaded list while its listener drains.
+type shutdownRetentionRPC struct {
+	resumed bool
+}
+
+func (f *shutdownRetentionRPC) close() {}
+func (f *shutdownRetentionRPC) call(_ context.Context, method string, _ any) (json.RawMessage, error) {
+	switch method {
+	case "thread/loaded/list":
+		return json.RawMessage(`{"data":["interactive"]}`), nil
+	case "thread/read":
+		return json.RawMessage(`{"thread":{"id":"interactive","source":"appServer","status":{"type":"notLoaded"}}}`), nil
+	case "thread/resume":
+		f.resumed = true
+		return json.RawMessage(`{}`), nil
+	}
+	return nil, fmt.Errorf("unexpected method %s", method)
+}
+func TestCodexDoesNotReviveShutdownThread(t *testing.T) {
+	isolateCodexTest(t)
+	d := &Daemon{}
+	f := &shutdownRetentionRPC{}
+	d.adoptOwnerCodexOn(context.Background(), f, func(context.Context) (ownerCodexRPC, error) { return f, nil })
+	if f.resumed {
+		t.Fatal("adoption resumed a shutdown thread still in the loaded list")
+	}
 }

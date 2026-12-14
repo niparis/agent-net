@@ -14,6 +14,9 @@ import (
 
 func (f *fakeSource) SessionStop(_ context.Context, id string) (string, error) {
 	f.stopped = id
+	if f.stopNote != "" {
+		return f.stopNote, f.actErr
+	}
 	return "Stopped session; it stays in the service.", f.actErr
 }
 

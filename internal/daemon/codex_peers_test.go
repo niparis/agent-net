@@ -63,9 +63,11 @@ type fakeShared struct {
 	t    *testing.T
 	home string
 
-	mu      sync.Mutex
-	threads map[string]*fakeThread
-	queued  []fakeQueued
+	mu           sync.Mutex
+	threads      map[string]*fakeThread
+	archived     map[string]*fakeThread
+	archiveError string
+	queued       []fakeQueued
 	// steers holds the turn/steer calls, in order (decision 0180).
 	steers []fakeSteer
 	// turns holds the prompts of turn/start, in order.
@@ -225,6 +227,22 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 		case "initialize":
 			f.mu.Unlock()
 			reply(map[string]any{"userAgent": "fake", "codexHome": f.home}, "")
+			continue
+		case "thread/archive":
+			if f.archiveError != "" {
+				msg := f.archiveError
+				f.mu.Unlock()
+				reply(nil, msg)
+				continue
+			}
+			if f.archived == nil {
+				f.archived = map[string]*fakeThread{}
+			}
+			f.archived[p.ThreadID] = f.threads[p.ThreadID]
+			delete(f.threads, p.ThreadID)
+			f.mu.Unlock()
+			reply(map[string]any{}, "")
+			f.notifyWith("thread/archived", map[string]any{"threadId": p.ThreadID})
 			continue
 		case "thread/resume":
 			id := p.ThreadID
@@ -868,5 +886,28 @@ func TestCodexFramesShowCitedNotes(t *testing.T) {
 	}
 	if got := codexWorkerText(m); !strings.Contains(got, want) {
 		t.Fatalf("codexWorkerText: %q", got)
+	}
+}
+
+func TestCodexShutdownThreadGoesOffline(t *testing.T) {
+	isolateCodexTest(t)
+	g := startGateway(t, t.TempDir(), "")
+	f := startFakeShared(t)
+	cwd := t.TempDir()
+	f.set(fakeThread{ID: "quit-thread", Cwd: cwd, Source: "appServer", Status: "idle"})
+	n := codexNode(t, g, f)
+	cli := cliClient(t, n)
+	eventually(t, "thread online", func() bool { return len(codexAgents(t, cli)) == 1 })
+	// Core shutdown can leave the entry listed until subscribers disconnect.
+	f.set(fakeThread{ID: "quit-thread", Cwd: cwd, Source: "appServer", Status: "notLoaded"})
+	f.notifyWith("thread/status/changed", map[string]any{"threadId": "quit-thread", "status": map[string]any{"type": "notLoaded"}})
+	eventually(t, "shutdown thread offline despite its loaded entry", func() bool {
+		return n.d.SessionID("codex", "quit-thread") == "" && len(codexAgents(t, cli)) == 0
+	})
+	n.d.ownerCodexMu.Lock()
+	retained := n.d.ownerCodex["quit-thread"] != nil
+	n.d.ownerCodexMu.Unlock()
+	if retained {
+		t.Fatal("shutdown thread still holds its retained subscription")
 	}
 }

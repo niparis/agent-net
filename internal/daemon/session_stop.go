@@ -119,6 +119,16 @@ func (d *Daemon) stopLocalHarness(ctx context.Context, id string) (protocol.Sess
 	defer cancel()
 	switch info.Harness {
 	case "codex":
+		if a, ok := d.adapters["codex"].(*codexAdapter); ok && a.isThread(info.NativeID) {
+			d.markOwnerStop(ls, true)
+			if err := a.archive(ctx, info.NativeID); err != nil {
+				d.markOwnerStop(ls, false)
+				return no(fmt.Errorf("Codex could not stop %s: %w", name, err))
+			}
+			d.releaseOwnerCodex(info.NativeID)
+			result.Note = "Stopped " + name + ". The conversation is archived in Codex."
+			return result, nil
+		}
 		if info.Mode == protocol.ModeForeground || info.Status == "busy" {
 			return terminalStop()
 		}

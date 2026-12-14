@@ -237,6 +237,7 @@ type fakeSource struct {
 	sentTo, sentBody string
 	started          *protocol.WorkerStartRequest
 	stopped          string
+	stopNote         string
 	defects          []defectCall
 	actErr           error
 	trusts           []trustCall
