@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"strings"
@@ -7,12 +7,12 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// pickDifficultyJudge uses exactly the worker candidate builder and chooser,
+// PickDifficultyJudge uses exactly the worker candidate builder and chooser,
 // including their shared gateway rotation. The connection supplies the node;
 // a daemon cannot ask the gateway to spend another machine's quota.
-func (g *Gateway) pickDifficultyJudge(nodeID string, req protocol.DifficultyJudgePick) (protocol.DifficultyJudgeChoice, error) {
+func (c *Coordinator) PickDifficultyJudge(nodeID string, req protocol.DifficultyJudgePick) (protocol.DifficultyJudgeChoice, error) {
 	var out protocol.DifficultyJudgeChoice
-	nodes, err := g.store.Nodes()
+	nodes, err := c.deps.Nodes()
 	if err != nil {
 		return out, err
 	}
@@ -27,11 +27,11 @@ func (g *Gateway) pickDifficultyJudge(nodeID string, req protocol.DifficultyJudg
 		return out, reject("unknown node")
 	}
 	out.Machine = node.Hostname
-	in, err := g.pickInputs(node, "")
+	in, err := c.pickInputs(node, "")
 	if err != nil {
 		return out, err
 	}
-	candidates, _, _, err := in.candidates(g, &candidateFacts{}, nil, node)
+	candidates, _, _, err := in.candidates(c, &CandidateFacts{}, nil, node)
 	if err != nil {
 		return out, err
 	}
@@ -42,7 +42,7 @@ func (g *Gateway) pickDifficultyJudge(nodeID string, req protocol.DifficultyJudg
 		}
 		filtered = append(filtered, c)
 	}
-	chosen, err := g.Choose(ChooseRequest{
+	chosen, err := c.Choose(ChooseRequest{
 		Purpose:    model.PurposeDifficultyJudge,
 		Node:       node,
 		Candidates: filtered,

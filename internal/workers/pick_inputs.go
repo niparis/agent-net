@@ -1,6 +1,8 @@
-package gateway
+package workers
 
-import "github.com/niparis/agent-net/internal/protocol"
+import (
+	"github.com/niparis/agent-net/internal/protocol"
+)
 
 // pickerInputs holds everything an automatic pick reads from the store before
 // it builds its roster: the owner's policy, the model facts, the workers that
@@ -25,28 +27,28 @@ type pickerInputs struct {
 // pickInputs loads the inputs one automatic pick reads, once. A start, a
 // continue re-pick and the difficulty judge all decide on the same set, so
 // they load it here instead of reading each store again.
-func (g *Gateway) pickInputs(node *protocol.NodeView, onlyHarness string) (pickerInputs, error) {
+func (c *Coordinator) pickInputs(node *protocol.NodeView, onlyHarness string) (pickerInputs, error) {
 	in := pickerInputs{onlyHarness: onlyHarness}
 	var err error
-	if in.profiles, err = g.store.WorkerProfiles(); err != nil {
+	if in.profiles, err = c.store.WorkerProfiles(); err != nil {
 		return in, err
 	}
-	if in.providers, err = g.store.workerProviders(); err != nil {
+	if in.providers, err = c.store.WorkerProviders(); err != nil {
 		return in, err
 	}
-	if in.minimums, err = g.store.difficultyMinimums(); err != nil {
+	if in.minimums, err = c.store.DifficultyMinimums(); err != nil {
 		return in, err
 	}
-	if in.protected, err = g.store.protectedProviders(); err != nil {
+	if in.protected, err = c.store.ProtectedProviders(); err != nil {
 		return in, err
 	}
-	if in.floors, err = g.store.workerFloors(); err != nil {
+	if in.floors, err = c.store.WorkerFloors(); err != nil {
 		return in, err
 	}
-	if in.scores, err = g.store.scores(); err != nil {
+	if in.scores, err = c.store.Scores(); err != nil {
 		return in, err
 	}
-	if in.agents, err = g.store.Agents(protocol.QueryAgents{OnlineOnly: true}); err != nil {
+	if in.agents, err = c.store.deps.Agents(protocol.QueryAgents{OnlineOnly: true}); err != nil {
 		return in, err
 	}
 	in.running = map[string]int{}
@@ -55,11 +57,11 @@ func (g *Gateway) pickInputs(node *protocol.NodeView, onlyHarness string) (picke
 			in.running[protocol.QuotaProviderForStart(a.Harness, a.Model)]++
 		}
 	}
-	in.quotas = g.withQuotaBurn(g.ownerQuotas(node.NodeID), in.agents)
+	in.quotas = c.WithQuotaBurn(c.ownerQuotas(node.NodeID), in.agents)
 	return in, nil
 }
 
 // candidates builds the roster of this pick from the loaded inputs.
-func (in pickerInputs) candidates(g *Gateway, facts *candidateFacts, roster *notStartedRoster, node *protocol.NodeView) ([]protocol.WorkerModelCandidate, []string, map[string]string, error) {
-	return g.workerModelCandidatesWith(facts, roster, node, in.profiles, in.providers, in.quotas, in.onlyHarness)
+func (in pickerInputs) candidates(c *Coordinator, facts *CandidateFacts, roster *NotStartedRoster, node *protocol.NodeView) ([]protocol.WorkerModelCandidate, []string, map[string]string, error) {
+	return c.WorkerModelCandidatesWith(facts, roster, node, in.profiles, in.providers, in.quotas, in.onlyHarness)
 }
