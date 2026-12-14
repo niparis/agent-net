@@ -327,11 +327,9 @@ func (d *Daemon) ensureClaudeCTO(ctx context.Context, resume, model string) (sf 
 	if err != nil {
 		return claudeSessionFile{}, false, err
 	}
-	d.cto.mu.Lock()
-	d.recordClaudeCTOLocked(sf)
-	d.claudeCTOModel = model
-	d.cto.mu.Unlock()
-	d.claudeCTOSeen.Store(true)
+	if d.cfg.testClaudeCTOStarted != nil {
+		d.cfg.testClaudeCTOStarted(sf)
+	}
 	d.Logf("cto.start harness=claude mode=started")
 	d.scheduleCTOPresence()
 	if restarted {
@@ -342,8 +340,10 @@ func (d *Daemon) ensureClaudeCTO(ctx context.Context, resume, model string) (sf 
 	return sf, restarted, nil
 }
 
-// newClaudeCTOJob starts the CTO's job with the CTO's role options. A
-// conversation that Claude Code cannot resume gives way to a new one.
+var errClaudeCTOGone = errors.New("CTO Claude session did not start: its process is gone")
+
+// newClaudeCTOJob starts the CTO's job with the CTO's role options and records
+// it. A conversation that Claude Code cannot resume gives way to a new one.
 func (d *Daemon) newClaudeCTOJob(ctx context.Context, resume, model string) (claudeSessionFile, bool, error) {
 	bin, err := d.harnessBinary("claude")
 	if err != nil {
@@ -371,6 +371,18 @@ func (d *Daemon) newClaudeCTOJob(ctx context.Context, resume, model string) (cla
 		d.claudeStartMu.Lock()
 		defer d.claudeStartMu.Unlock()
 		sf, err := d.startBackground(launch, bin, dir, spec, "", nil, nil)
+		if err == nil {
+			if _, alive := procToken(sf.PID); !alive {
+				return sf, errClaudeCTOGone
+			}
+			// Discovery takes claudeStartMu too, so it first sees this job as
+			// the tracked one, not as one to adopt and log as a second start.
+			d.cto.mu.Lock()
+			d.recordClaudeCTOLocked(sf)
+			d.claudeCTOModel = model
+			d.cto.mu.Unlock()
+			d.claudeCTOSeen.Store(true)
+		}
 		var failure *claudeJobFailure
 		if errors.As(err, &failure) && failure.ended {
 			d.Logf("cto.crash harness=claude reason=startup_job_failed detail=%q", failure.detail)
@@ -385,13 +397,10 @@ func (d *Daemon) newClaudeCTOJob(ctx context.Context, resume, model string) (cla
 		restarted = err == nil
 	}
 	if err != nil {
-		if errors.As(err, &failure) || strings.Contains(err.Error(), "does not trust") {
+		if errors.As(err, &failure) || errors.Is(err, errClaudeCTOGone) || strings.Contains(err.Error(), "does not trust") {
 			return claudeSessionFile{}, false, err
 		}
 		return claudeSessionFile{}, false, fmt.Errorf("start CTO Claude: %w", err)
-	}
-	if _, alive := procToken(sf.PID); !alive {
-		return claudeSessionFile{}, false, errors.New("CTO Claude session did not start: its process is gone")
 	}
 	return sf, restarted, nil
 }

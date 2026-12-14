@@ -127,6 +127,9 @@ type Config struct {
 	// testStopCTOOnExit makes Stop end the CTO's Claude job, so tests do not
 	// leave fake processes behind. A real daemon leaves it running.
 	testStopCTOOnExit bool
+	// testClaudeCTOStarted runs as soon as a start of the CTO's Claude job has
+	// returned, where a discovery pass that waited for the start runs.
+	testClaudeCTOStarted func(claudeSessionFile)
 	// testOutsideHerdr is told about a herdr outside the temporary folders
 	// that a test daemon resolved, which fails the test.
 	testOutsideHerdr func(bin string)
