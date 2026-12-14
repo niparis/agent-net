@@ -127,7 +127,7 @@ func (s *Store) org() *org.Store {
 			ResolveSessionContext: func(session string) (org.SessionContext, error) {
 				c, err := s.resolveSessionContext(session)
 				if err != nil {
-					return org.SessionContext{}, err
+					return org.SessionContext{}, toOrgErr(err)
 				}
 				return org.SessionContext{
 					Project:      c.Project,
@@ -582,7 +582,8 @@ func (s *Store) placeText(session string) (string, error) {
 }
 
 func (s *Store) contextText(session string) (string, error) {
-	return s.org().ContextText(session)
+	text, err := s.org().ContextText(session)
+	return text, wrapOrgErr(err)
 }
 
 func (s *Store) withNewSessionCharter(g protocol.Graph, project, agent string) (protocol.Graph, error) {
@@ -645,10 +646,6 @@ func (s *Store) agentNetLeadSession() (string, error) {
 
 func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*org.PlaceIndex, error) {
 	return s.org().BuildPlaceIndex(repos, agents)
-}
-
-func (s *Store) resolveSessionName(name string) (string, error) {
-	return s.org().ResolveSessionName(name)
 }
 
 // routeLead is the store's path: it reads the store's busy callback.
@@ -799,6 +796,12 @@ func agentIDsQ(q askDB, query string, args ...any) ([]string, error) {
 // gateway's own, so no store is needed.
 func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaReader) (string, error) {
 	return org.RouteLeadWith(tx, m, now, quota, busyForText)
+}
+
+// firstNonEmpty returns the first value that is not empty. The body lives in
+// internal/org.
+func firstNonEmpty(values ...string) string {
+	return org.FirstNonEmpty(values...)
 }
 
 func validateLeadAddress(tx *sql.Tx, address, recipient string, now time.Time) error {

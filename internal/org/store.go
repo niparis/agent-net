@@ -334,15 +334,8 @@ func (s *Store) resolveRoleAddress(q Querier, recipient string) (string, bool, e
 	return s.deps.ResolveRoleAddress(q, recipient)
 }
 
-func (s *Store) busyForText(q Querier, session string, now time.Time) (string, error) {
-	if s.deps.BusyForText == nil {
-		return "", nil
-	}
-	return s.deps.BusyForText(q, session, now)
-}
-
-// firstNonEmpty returns the first value that is not empty.
-func firstNonEmpty(vals ...string) string {
+// FirstNonEmpty returns the first value that is not empty.
+func FirstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if v != "" {
 			return v

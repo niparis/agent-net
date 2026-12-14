@@ -1,6 +1,7 @@
 package org
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 // The org tree, the Sessions placement rule, scopes, lead keeping, lead routing
@@ -123,6 +125,28 @@ func TestOrgTreeParentsAndPlaceIndex(t *testing.T) {
 		if !errors.As(err, &rej) {
 			t.Fatalf("unknown root error has type %T, want Rejection", err)
 		}
+	}
+}
+
+func TestMergeRuleUsesResolvedRepo(t *testing.T) {
+	// An uncharted project has a Project name but no Repo. The merge rule is
+	// resolved by the Repo, so it reads the network value, not a repo row.
+	snap := settings.Snapshot{Values: []settings.Value{
+		{Key: "delivery.merge_authority", Level: "network", Scope: "network", Value: json.RawMessage(`"full"`)},
+		{Key: "delivery.merge_authority", Level: "repo", Scope: "uncharted", Value: json.RawMessage(`"ask"`)},
+	}}
+	s := newTestStore(t, StoreDeps{
+		Agent: func(string) (protocol.AgentView, bool, error) {
+			return protocol.AgentView{SessionID: "s1"}, true, nil
+		},
+		ResolveSessionContext: func(string) (SessionContext, error) {
+			return SessionContext{Project: "uncharted", Repo: "", Settings: snap}, nil
+		},
+	})
+	authority, _, err := s.MergeRuleForSession("s1")
+	must(t, err)
+	if authority != protocol.MergeFull {
+		t.Fatalf("merge authority = %q, want the network value resolved by the empty Repo", authority)
 	}
 }
 

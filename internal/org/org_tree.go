@@ -334,7 +334,7 @@ func (s *Store) SessionOrgLines(a protocol.AgentView) (reportsTo, also string, e
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return "", "", err
 		}
-		name = firstNonEmpty(name, a.Parent)
+		name = FirstNonEmpty(name, a.Parent)
 		reportsTo = name
 		if who != "" && a.Worker == nil {
 			reportsTo = who + " (lead session " + name + ")"
