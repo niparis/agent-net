@@ -87,12 +87,7 @@ func toDeliveryTarget(t nodeTaskTarget) delivery.TaskTarget {
 func (s *Store) delivery() *delivery.Store {
 	s.deliveryOnce.Do(func() {
 		s.deliveryStore = delivery.NewStore(s.db, delivery.StoreDeps{
-			Now: func() time.Time { return s.now() },
-			Logf: func(event string, kv ...any) {
-				if s.logf != nil {
-					s.logf(event, kv...)
-				}
-			},
+			Now:        func() time.Time { return s.now() },
 			Settings:   s.SettingsSnapshot,
 			SettingsTx: func(tx *sql.Tx) (settings.Snapshot, error) { return s.settingsSnapshotTx(tx) },
 			BarRules:   s.BarRules,

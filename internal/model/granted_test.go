@@ -11,9 +11,8 @@ import (
 	"testing"
 )
 
-// The gate's answer is a value that carries its own checks. No route can build
-// one by hand: every field is unexported, so a struct literal outside the
-// package does not compile.
+// No route can build the gate's answer by hand: every field is unexported, so
+// a struct literal outside the package does not compile.
 func TestGrantedHasNoExportedFields(t *testing.T) {
 	typ := reflect.TypeOf(Granted{})
 	if typ.NumField() == 0 {

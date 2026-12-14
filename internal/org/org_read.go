@@ -168,20 +168,6 @@ func AgentLeadSessionQ(q Querier, agent string) (string, error) {
 	return OrgValue(q, `SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, agent)
 }
 
-func RepoNameQ(q Querier, repo string) (string, error) {
-	name, err := OrgValue(q, `SELECT display_name FROM repos WHERE id=?`, repo)
-	if name == "" && err == nil {
-		name = repo
-	}
-	return name, err
-}
-
-func SessionIsMergerQ(q Querier, session string) (bool, error) {
-	var merger bool
-	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s JOIN agents a ON a.id=s.agent_id WHERE s.id=? AND a.role='merger')`, session).Scan(&merger)
-	return merger, err
-}
-
 // IsLeadSessionQ says whether a session is the lead's: only the Agent's pinned
 // lead session is. A lead Agent with no pin has no lead session, so none of its
 // sessions leads. The pin wins even when the session now belongs to another

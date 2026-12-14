@@ -46,7 +46,6 @@ func reject(format string, args ...any) error { return Rejection(fmt.Sprintf(for
 // the gateway's live field, so a test hook set after start is still seen.
 type StoreDeps struct {
 	Now          func() time.Time
-	Logf         func(event string, kv ...any)
 	Settings     func() (settings.Snapshot, error)
 	SettingsTx   func(*sql.Tx) (settings.Snapshot, error)
 	RepoContext  func(project string) (repo string, snap settings.Snapshot, err error)
