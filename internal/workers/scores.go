@@ -35,11 +35,15 @@ func (s *Store) SetModelScore(model string, score *float64, actor string) ([]pro
 	if score != nil {
 		out = append(out, protocol.ModelScore{Match: model, Score: *score, Source: "owner", SetAt: s.now().UnixNano()})
 	}
-	if _, err := s.deps.SetOwnerTx(tx, ScoresKey, out, actor); err != nil {
+	changed, err := s.deps.SetOwnerTx(tx, ScoresKey, out, actor)
+	if err != nil {
 		return out, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
+	}
+	if changed && s.deps.SettingsNotify != nil {
+		s.deps.SettingsNotify()
 	}
 	if err := s.RefreshPicker(); err != nil {
 		return out, err

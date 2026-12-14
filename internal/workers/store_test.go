@@ -57,10 +57,18 @@ func openTestStore(t *testing.T, tweak func(*StoreDeps)) *Store {
 }
 
 // testSetOwnerTx stores an owner value the way the gateway does, in the
-// caller's transaction.
+// caller's transaction, and says whether the stored value changed.
 func testSetOwnerTx(tx *sql.Tx, key string, v any, actor string) (bool, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
+		return false, err
+	}
+	var old string
+	switch err := tx.QueryRow(`SELECT value FROM setting_values
+		WHERE key=? AND level='network' AND scope='network' AND item=''`, key).Scan(&old); {
+	case err == nil && old == string(raw):
+		return false, nil
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return false, err
 	}
 	_, err = tx.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES(?,'network','network','',?,1)
@@ -166,6 +174,29 @@ func TestSetModelScoreAndProfilesSingleTx(t *testing.T) {
 	}
 	if profiles, err := s.WorkerProfiles(); err != nil || len(profiles) != 0 {
 		t.Fatalf("after remove, profiles = %+v, %v", profiles, err)
+	}
+}
+
+// A changed model score tells settings watchers once after the commit. Writing
+// the same score again changes nothing, so it stays quiet.
+func TestSetModelScoreNotifiesOnlyWhenChanged(t *testing.T) {
+	t.Parallel()
+	notified := 0
+	s := openTestStore(t, func(d *StoreDeps) {
+		d.SettingsNotify = func() { notified++ }
+	})
+	score := 42.0
+	if _, err := s.SetModelScore("pi/m", &score, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if notified != 1 {
+		t.Fatalf("notified %d times after a changed score, want 1", notified)
+	}
+	if _, err := s.SetModelScore("pi/m", &score, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if notified != 1 {
+		t.Fatalf("notified %d times after the same score again, want 1", notified)
 	}
 }
 
