@@ -23,8 +23,9 @@ import (
 // one rule: the worker writes only in its worktree, its own temp folder, its
 // caches, the repository's git folder (but not its config and hooks) and the
 // agent-net socket folder. Reads, the network, loopback ports and unix sockets
-// are all open, and nothing is hidden. On Linux it is bubblewrap with the host read-only and those folders
-// bound writable; on macOS it is a sandbox-exec profile built from the same
+// are all open, and nothing is hidden, except that the shared Codex app
+// server's control socket is closed (codexControlPaths). On Linux it is
+// bubblewrap with the host read-only and those folders bound writable; on macOS it is a sandbox-exec profile built from the same
 // policy (ossandbox_seatbelt.go).
 //
 // agy is wrapped too, although it has a sandbox of its own: on the owner's
@@ -201,16 +202,18 @@ func readOSSandboxMarker(dir string) string {
 type mountPair struct{ Src, Dst string }
 
 // osSandboxPolicy is what the wrapper of one worker allows (decision 0197):
-// writes only in Writable, everything else open. Paths are absolute and
-// resolved.
+// writes only in Writable, no connect to Closed, everything else open. Paths
+// are absolute and resolved.
 type osSandboxPolicy struct {
 	Writable []string    // bound writable at the same path
 	ReadOnly []mountPair // bound read-only over the writable ones: owner files and the git config and hooks
+	Closed   []string    // sockets, or folders of them, that the worker must not reach
 	Dir      string      // the working folder
 }
 
 // bwrapArgs is the bubblewrap command line that runs bin with args under p.
-// The host network is shared, so loopback ports and every unix socket work.
+// The host network is shared, so loopback ports and unix sockets work. A
+// closed folder gets an empty one over it, a closed socket the null device.
 //
 // Not used on purpose: --die-with-parent (a worker outlives the daemon, which
 // finds it again after a restart; the flag would kill it on every restart),
@@ -225,6 +228,14 @@ func bwrapArgs(p osSandboxPolicy, bin string, args []string) []string {
 	}
 	for _, r := range p.ReadOnly {
 		a = append(a, "--ro-bind", r.Src, r.Dst)
+	}
+	for _, c := range p.Closed {
+		switch {
+		case isDir(c):
+			a = append(a, "--tmpfs", c)
+		case fileExists(c): // a missing path cannot be a mount point
+			a = append(a, "--ro-bind", os.DevNull, c)
+		}
 	}
 	if p.Dir != "" {
 		a = append(a, "--chdir", p.Dir)
@@ -243,13 +254,14 @@ type osSandboxInput struct {
 	StateRO   []mountPair // owner files bound read-only into the private state
 	SocketDir string      // the folder with the agent-net socket
 	Socket    string      // the socket file in SocketDir
+	Closed    []string    // sockets the worker must not reach (codexControlPaths)
 }
 
 // buildOSSandboxPolicy turns the facts of a start into the wrapper's policy.
 // The socket folder is bound as a folder, not the socket file: the daemon
 // makes a new socket at every restart, and a file bind would keep the dead one.
 func buildOSSandboxPolicy(in osSandboxInput) osSandboxPolicy {
-	p := osSandboxPolicy{Dir: in.Path, ReadOnly: in.StateRO}
+	p := osSandboxPolicy{Dir: in.Path, ReadOnly: in.StateRO, Closed: in.Closed}
 	for _, r := range in.RootsRO {
 		p.ReadOnly = append(p.ReadOnly, mountPair{r, r})
 	}
@@ -391,7 +403,7 @@ func (d *Daemon) osSandboxInputFor(w *worker) (osSandboxInput, string, error) {
 	if err := os.MkdirAll(osSandboxTmp(dir), 0o700); err != nil {
 		return osSandboxInput{}, "", err
 	}
-	in := osSandboxInput{WorkerDir: resolved(dir), Path: resolved(path)}
+	in := osSandboxInput{WorkerDir: resolved(dir), Path: resolved(path), Closed: codexControlPaths(codexHome(d.cfg))}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	f := d.workerFence(ctx, w)

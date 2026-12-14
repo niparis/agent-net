@@ -128,6 +128,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Setenv("CODEX_HOME", codexHome)
+	codexDaemonDir = filepath.Join(fakes, "codex-daemon")
 	// OpenCode status checks must never discover the machine's shared service.
 	os.Setenv("XDG_STATE_HOME", filepath.Join(fakes, "state"))
 	os.Setenv("XDG_DATA_HOME", filepath.Join(fakes, "data"))

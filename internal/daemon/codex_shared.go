@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -50,6 +51,33 @@ type codexNoReply struct{}
 // home folder.
 func codexSocketPath(home string) string {
 	return filepath.Join(home, "app-server-control", "app-server-control.sock")
+}
+
+// codexDaemonDir is where the shared app server really listens: the socket in
+// the Codex home is a link into it, as a socket path is limited to about 108
+// bytes (decision 0012). A test sets its own.
+var codexDaemonDir = "/tmp/codex-daemon-" + strconv.Itoa(os.Getuid())
+
+// codexControlPaths are the paths a worker's sandbox closes: whoever connects
+// to the shared app server drives the owner's threads, with their full access
+// (decision 0197). They are the folder with the socket in the Codex home, the
+// folder it links into, and the link's target when it lies elsewhere. Both
+// folders are made where there is a Codex home: bubblewrap cannot close one
+// that appears after the worker started, as happens after a reboot.
+func codexControlPaths(codexHome string) []string {
+	home := resolved(codexHome)
+	paths := []string{filepath.Dir(codexSocketPath(home)), codexDaemonDir}
+	for i, p := range paths {
+		if isDir(home) {
+			_ = os.MkdirAll(p, 0o700)
+		}
+		// The sandbox matches real paths, also of a folder that is not there yet.
+		paths[i] = resolved(filepath.Join(resolved(filepath.Dir(p)), filepath.Base(p)))
+	}
+	if target, err := filepath.EvalSymlinks(codexSocketPath(home)); err == nil && !underAny(target, paths) {
+		paths = append(paths, target)
+	}
+	return paths
 }
 
 // dialCodexSocket connects to the control socket and says initialize. The path

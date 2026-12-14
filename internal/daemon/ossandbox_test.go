@@ -129,6 +129,57 @@ func TestOSSandboxEnvNamesTheSocketInTheBoundFolder(t *testing.T) {
 	}
 }
 
+// A worker cannot connect to the owner's shared Codex app server, whose
+// socket is a link from the Codex home to a short path: each wrapper closes
+// both ends, and Claude Code's sandbox is told not to read them. Every other
+// unix socket stays open, the agent-net one among them.
+func TestWorkerSandboxClosesTheSharedCodexSocket(t *testing.T) {
+	d, w, _ := osSandboxTestWorker(t)
+	d.cfg.CodexHome = resolved(t.TempDir())
+	control := filepath.Join(d.cfg.CodexHome, "app-server-control")
+	target := filepath.Join(resolved(t.TempDir()), "ctl.sock")
+	if err := errors.Join(os.MkdirAll(control, 0o700), os.WriteFile(target, nil, 0o600),
+		os.Symlink(target, codexSocketPath(d.cfg.CodexHome))); err != nil {
+		t.Fatal(err)
+	}
+	in, _, err := d.osSandboxInputFor(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := buildOSSandboxPolicy(in)
+	// Made here, so that bubblewrap can close it before the app server starts.
+	daemonDir := resolved(codexDaemonDir)
+	if !isDir(daemonDir) {
+		t.Fatalf("the app server's socket folder %s was not made", daemonDir)
+	}
+
+	deny := `(deny network-outbound (remote unix-socket (subpath "` + control + `")) (remote unix-socket (subpath "` +
+		daemonDir + `")) (remote unix-socket (subpath "` + target + `")))` + "\n"
+	profile := seatbeltProfile(p)
+	if !strings.HasSuffix(profile, deny) || strings.Count(profile, "network") != 1 {
+		t.Errorf("profile:\n%s\nwant its only network rule to be:\n%s", profile, deny)
+	}
+	if sock := osSandboxSetEnv(in)["AGENT_NET_SOCKET"]; sock == "" || underAny(sock, p.Closed) {
+		t.Errorf("the agent-net socket %q is closed: %q", sock, p.Closed)
+	}
+
+	args := bwrapArgs(p, "/bin/pi", nil)
+	lastBind := argPair(args, "--bind", p.Writable[len(p.Writable)-1])
+	for _, dir := range []string{control, daemonDir} {
+		if i := slices.Index(args, dir); i <= lastBind || args[i-1] != "--tmpfs" {
+			t.Errorf("no --tmpfs over %s after the writable folders: %q", dir, args)
+		}
+	}
+	if i := slices.Index(args, target); i < 2 || args[i-2] != "--ro-bind" || args[i-1] != os.DevNull {
+		t.Errorf("the socket behind the link is not covered: %q", args)
+	}
+
+	claude := d.claudeWorkerSettings(w, nil)["sandbox"].(map[string]any)["filesystem"].(map[string]any)
+	if got, _ := claude["denyRead"].([]string); !slices.Equal(got, []string{control, daemonDir, target}) {
+		t.Errorf("Claude denyRead %q", got)
+	}
+}
+
 // The folder of another linked worktree is bound read-only after the writable
 // git folder, at the same resolved path, so bubblewrap's later mount wins:
 // git outside the sandbox reads its commondir and gitdir files.
@@ -440,7 +491,7 @@ func TestOSSandboxDefaultOnWraps(t *testing.T) {
 // The profile that sandbox-exec runs says what the policy says (decision 0197):
 // writes only in the writable folders, the owner files of the private state
 // denied after them (the later rule wins), and no rule for reads, the network
-// or unix sockets.
+// or unix sockets unless the policy closes a socket.
 func TestSeatbeltProfile(t *testing.T) {
 	p := buildOSSandboxPolicy(osSandboxInput{
 		WorkerDir: "/state/workers/w_1", Path: "/work/wt", Roots: []string{"/repo/.git"}, RootsRO: []string{"/repo/.git/hooks"},
