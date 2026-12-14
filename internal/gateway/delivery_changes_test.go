@@ -41,6 +41,11 @@ func newDeliveryRig(t *testing.T) *deliveryRig {
 func deliveryRigOn(t *testing.T, s *Store) *deliveryRig {
 	t.Helper()
 	r := &deliveryRig{t: t, s: s, g: &Gateway{store: s}}
+	t.Cleanup(func() {
+		if c := r.g.deliveryCoord.Load(); c != nil {
+			c.Close()
+		}
+	})
 	var err error
 	if r.a, _, err = s.CreateNode("ha", "linux"); err != nil {
 		t.Fatal(err)

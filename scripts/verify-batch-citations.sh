@@ -2,6 +2,11 @@
 # Replay worker notices through temporary gateway fixtures and the TUI renderer.
 set -eu
 cd "$(dirname "$0")/.."
+dispatch_only=false
+if [ "${1:-}" = "--dispatch" ]; then
+	dispatch_only=true
+	shift
+fi
 export LC_ALL=C TZ=UTC
 work="$(mktemp -d "${TMPDIR:-/tmp}/agent-net-notices.XXXXXX")"
 proof_tmp=""
@@ -29,6 +34,14 @@ AGENT_NET_PROOF_DIR="$(cd "$AGENT_NET_PROOF_DIR" && pwd)"
 export AGENT_NET_PROOF_BUILD
 AGENT_NET_PROOF_BUILD="$(git rev-parse HEAD)"
 printf 'Build: %s\n' "$AGENT_NET_PROOF_BUILD"
+if "$dispatch_only"; then
+	printf 'Step: submit a change while another dispatch is blocked, then receive its hand-back\n'
+	go test ./internal/gateway -count=1 -run '^TestHandbackNoticeBeforeDispatchKeepsItsStep$' -v
+	printf 'Step: open and scroll the hand-back at 80x24 and 120x34\n'
+	AGENT_NET_PROOF_MESSAGE=worker-handback go test ./internal/tui -count=1 -run '^TestWorkerNoticesProofScenario$' -v
+	printf 'Frames: %s\nErrors: none\n' "$AGENT_NET_PROOF_DIR"
+	exit
+fi
 printf 'Step: start a worker and read its single final notice\n'
 go test ./internal/daemon -count=1 -run '^(TestAcceptedStartNoticeIsNotRefused|TestFastStartingNoticeReferenceResolvesToWorker|TestAcceptedStartNoticeKeepsBriefFlagsWithoutPickerMatrix|TestWorkerContinueAcceptedWhileTheGatewayIsSlow|TestQueuedStartKeepsPickerNote)$' -v
 printf 'Step: receive a hand-back and open a held batch\n'

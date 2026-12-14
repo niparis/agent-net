@@ -242,6 +242,10 @@ func (g *Gateway) dispatchStepTasks(ctx context.Context) {
 	g.delivery().DispatchStepTasks(ctx)
 }
 
+func (g *Gateway) requestStepTasks(context.Context) {
+	g.delivery().RequestStepTasks()
+}
+
 func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Duration) {
 	g.delivery().CheckStuckStepTasks(ctx, stuckLimit)
 }

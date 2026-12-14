@@ -552,7 +552,7 @@ func (g *Gateway) workers() *workers.Coordinator {
 			},
 			GoBackground:            g.goBackground,
 			Dispatch:                g.dispatch,
-			OnWorktreeGhostsCleaned: g.dispatchStepTasks,
+			OnWorktreeGhostsCleaned: g.requestStepTasks,
 			NodeLoads:               g.workerNodeLoads,
 			NodeInFlight:            g.usage.inFlight,
 			LaunchSlot:              g.usage.launch,

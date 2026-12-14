@@ -7,6 +7,7 @@ package delivery
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -53,15 +54,21 @@ type CoordDeps struct {
 	DispatchNudge    func(ctx context.Context, m protocol.Message)
 }
 
-// Coordinator drives the step tasks of one store. It starts timers but no
-// goroutine of its own.
+// Coordinator drives the step tasks of one store.
 type Coordinator struct {
 	store *Store
 	deps  CoordDeps
 
 	dispatchRuns atomic.Int64
 
-	nudgeMu sync.Mutex
+	dispatchOnce     sync.Once
+	dispatchStopOnce sync.Once
+	dispatchWake     chan struct{}
+	dispatchJobs     chan dispatchJob
+	dispatchStop     chan struct{}
+	dispatchDone     chan struct{}
+	dispatchCtx      context.Context
+	dispatchCancel   context.CancelFunc
 
 	stepBatchesMu sync.Mutex
 	stepBatches   map[string]*stepTaskBatch
@@ -72,10 +79,19 @@ type Coordinator struct {
 	waitingLog waitingLog
 }
 
+type dispatchJob struct {
+	ctx  context.Context
+	seed protocol.Message
+	done chan struct{}
+}
+
 // NewCoordinator makes a coordinator over store. Its deps are the gateway
 // callbacks it drives.
 func NewCoordinator(store *Store, deps CoordDeps) *Coordinator {
-	return &Coordinator{store: store, deps: deps, stepBatches: make(map[string]*stepTaskBatch)}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Coordinator{store: store, deps: deps, stepBatches: make(map[string]*stepTaskBatch),
+		dispatchWake: make(chan struct{}, 1), dispatchJobs: make(chan dispatchJob),
+		dispatchStop: make(chan struct{}), dispatchDone: make(chan struct{}), dispatchCtx: ctx, dispatchCancel: cancel}
 }
 
 func (c *Coordinator) logLine(event string, kv ...any) {
@@ -193,6 +209,37 @@ func (c *Coordinator) armBatch(b *stepTaskBatch, wait time.Duration) {
 // to leave for session: it ends the wait and sends the batched tasks of that
 // change. The tasks of other changes stay batched.
 func (c *Coordinator) FlushHandback(ctx context.Context, session, worker, change string) {
+	// The done notice can arrive before the requested pass has collected its
+	// tasks. Keep the hand-back held while preparing this change's tasks, so a
+	// concurrent pass cannot send them separately.
+	c.stepBatchesMu.Lock()
+	h, waiting := c.handbacks[worker]
+	c.stepBatchesMu.Unlock()
+	if waiting && h.caller == session && change != "" {
+		leads, err := CallerLeadsJSON(c.store.db, c.store.deps.MergerLeads)
+		if err == nil {
+			cutoff := c.store.StepReminderCutoff()
+			candidateCutoff := cutoff
+			if candidateCutoff != 0 {
+				candidateCutoff += int64(c.store.deps.NudgeLookahead)
+			}
+			var targets []TaskTarget
+			targets, err = c.stepTaskTargets(leads, candidateCutoff, change, session)
+			if err == nil {
+				held := c.store.CallerOnlyHold(cutoff)
+				ready := targets[:0]
+				for _, target := range targets {
+					if target.urgent || !held.Holds(target.id, target.owner, target.createdAt, target.session) {
+						ready = append(ready, target)
+					}
+				}
+				c.sendStepTaskBatch(ctx, ready)
+			}
+		}
+		if err != nil {
+			c.logLine("error", "where", "hand-back step targets", "err", err)
+		}
+	}
 	c.stepBatchesMu.Lock()
 	delete(c.handbacks, worker)
 	b := c.stepBatches[session]
@@ -343,21 +390,70 @@ func (c *Coordinator) logStepSent(targets []TaskTarget) {
 
 // DispatchStepTasks writes system notifications per eligible session.
 func (c *Coordinator) DispatchStepTasks(ctx context.Context) {
-	c.dispatchStepTasks(ctx, protocol.Message{})
+	c.dispatchAndWait(ctx, protocol.Message{})
 }
 
 // DispatchStepTasksWithSeed is DispatchStepTasks for a message that is
 // already stored, so the pass folds it into the same nudge batch.
 func (c *Coordinator) DispatchStepTasksWithSeed(ctx context.Context, m protocol.Message) {
-	c.dispatchStepTasks(ctx, m)
+	c.dispatchAndWait(ctx, m)
+}
+
+// RequestStepTasks schedules a pass after the caller's store operation returns.
+// A pending request already covers any number of later requests.
+func (c *Coordinator) RequestStepTasks() {
+	c.startDispatcher()
+	select {
+	case <-c.dispatchStop:
+	case c.dispatchWake <- struct{}{}:
+	default:
+	}
+}
+
+func (c *Coordinator) startDispatcher() {
+	c.dispatchOnce.Do(func() { go c.runDispatcher() })
+}
+
+func (c *Coordinator) runDispatcher() {
+	defer close(c.dispatchDone)
+	for {
+		select {
+		case <-c.dispatchStop:
+			return
+		case <-c.dispatchWake:
+			c.dispatchPass(c.dispatchCtx, protocol.Message{})
+		case job := <-c.dispatchJobs:
+			ctx, cancel := context.WithCancel(job.ctx)
+			stop := context.AfterFunc(c.dispatchCtx, cancel)
+			c.dispatchPass(ctx, job.seed)
+			stop()
+			cancel()
+			close(job.done)
+		}
+	}
+}
+
+func (c *Coordinator) dispatchAndWait(ctx context.Context, seed protocol.Message) {
+	c.startDispatcher()
+	job := dispatchJob{ctx: ctx, seed: seed, done: make(chan struct{})}
+	select {
+	case c.dispatchJobs <- job:
+	case <-c.dispatchStop:
+		return
+	case <-ctx.Done():
+		return
+	}
+	select {
+	case <-job.done:
+	case <-c.dispatchStop:
+	case <-ctx.Done():
+	}
 }
 
 // dispatchStepTasks writes system notifications per eligible session.
 // Tasks are coalesced into batches per recipient when the session has recent activity
 // or reported the step before it.
-func (c *Coordinator) dispatchStepTasks(ctx context.Context, seed protocol.Message) {
-	c.nudgeMu.Lock()
-	defer c.nudgeMu.Unlock()
+func (c *Coordinator) dispatchPass(ctx context.Context, seed protocol.Message) {
 	ctx, flush := c.beginNudgeBatch(ctx, seed)
 	defer flush()
 
@@ -391,45 +487,7 @@ func (c *Coordinator) dispatchStepTasks(ctx context.Context, seed protocol.Messa
 	if candidateCutoff != 0 {
 		candidateCutoff += int64(c.store.deps.NudgeLookahead)
 	}
-	// Who a caller's step is offered to depends on the task alone, and finding
-	// it reads the live sessions. MATERIALIZED finds it once per task, not once
-	// for each online session the task is compared with.
-	rows, err := c.store.db.Query(`WITH `+CallerHoldersSQL+`, offered AS MATERIALIZED (SELECT t.rowid AS task,`+CallerOfferedSession+` AS session
-		FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-		JOIN holders h ON h.task=t.rowid WHERE t.claimed_by='' AND t.owner_node=?)
-		SELECT t.change_id,t.revision,t.step,t.for_step,t.after_merge,t.owner_node,s.id,t.urgent,t.created_at,
-		EXISTS(SELECT 1 FROM messages m WHERE m.id=`+SessionNoticeSQL+` AND m.state<>'expired'),
-		`+SessionNoticeSQL+` IS NOT NULL
-		FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
-		JOIN sessions s ON s.online=1 AND s.worker=''
-		WHERE `+StepNotWaitingSQL+` AND t.claimed_by='' AND c.state IN ('open','merged')
-		AND ((t.owner_node='/merger' AND `+mergerSessionSQL("s")+`) OR (t.owner_node=? AND s.id=(SELECT f.session FROM offered f WHERE f.task=t.rowid)) OR `+sessionRepoSQL+`=t.owner_node OR
-		 (t.owner_node=? AND EXISTS(SELECT 1 FROM json_each(t.delegates) a WHERE a.value=`+sessionRepoSQL+` OR a.value='agent:'||COALESCE(s.agent_id,''))))
-		AND s.harness NOT IN ('owner','bot','cto')
-        AND ((t.step='verify' AND t.after_merge=1 AND ?<>0) OR NOT EXISTS (SELECT 1 FROM messages m
-        WHERE m.id=`+SessionNoticeSQL+` AND m.state<>'expired' AND (?=0 OR m.created_at>=?)))`, leads, callerTaskOwner, c.store.now().Unix(), callerTaskOwner, delegateTaskOwner, candidateCutoff, candidateCutoff, candidateCutoff)
-	if err != nil {
-		c.logLine("error", "where", "step task targets", "err", err)
-		return
-	}
-	var targets []TaskTarget
-	for rows.Next() {
-		var target TaskTarget
-		var after int
-		var urgentInt int
-		var isReminderInt int
-		if err = rows.Scan(&target.id, &target.revision, &target.ref.Step, &target.ref.For, &after, &target.owner, &target.session, &urgentInt, &target.createdAt, &isReminderInt, &target.wasNotified); err != nil {
-			break
-		}
-		target.ref.AfterMerge = after != 0
-		target.urgent = urgentInt != 0
-		target.isReminder = isReminderInt != 0
-		targets = append(targets, target)
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
+	targets, err := c.stepTaskTargets(leads, candidateCutoff, "", "")
 	if err != nil {
 		c.logLine("error", "where", "step task targets", "err", err)
 		return
@@ -616,6 +674,64 @@ func (c *Coordinator) dispatchStepTasks(ctx context.Context, seed protocol.Messa
 	}
 }
 
+func (c *Coordinator) stepTaskTargets(leads string, candidateCutoff int64, change, session string) ([]TaskTarget, error) {
+	// Who a caller's step is offered to depends on the task alone, and finding
+	// it reads the live sessions. MATERIALIZED finds it once per task, not once
+	// for each online session the task is compared with.
+	holders := CallerHoldersSQL
+	args := []any{leads}
+	if change != "" {
+		holders = strings.TrimSuffix(holders, ")") + ` WHERE t.change_id=?)`
+		args = append(args, change)
+	}
+	query := `WITH ` + holders + `, offered AS MATERIALIZED (SELECT t.rowid AS task,` + CallerOfferedSession + ` AS session
+		FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
+		JOIN holders h ON h.task=t.rowid WHERE t.claimed_by='' AND t.owner_node=?)
+		SELECT t.change_id,t.revision,t.step,t.for_step,t.after_merge,t.owner_node,s.id,t.urgent,t.created_at,
+		EXISTS(SELECT 1 FROM messages m WHERE m.id=` + SessionNoticeSQL + ` AND m.state<>'expired'),
+		` + SessionNoticeSQL + ` IS NOT NULL
+		FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
+		JOIN sessions s ON s.online=1 AND s.worker=''
+		WHERE ` + StepNotWaitingSQL + ` AND t.claimed_by='' AND c.state IN ('open','merged')
+		AND ((t.owner_node='/merger' AND ` + mergerSessionSQL("s") + `) OR (t.owner_node=? AND s.id=(SELECT f.session FROM offered f WHERE f.task=t.rowid)) OR ` + sessionRepoSQL + `=t.owner_node OR
+		 (t.owner_node=? AND EXISTS(SELECT 1 FROM json_each(t.delegates) a WHERE a.value=` + sessionRepoSQL + ` OR a.value='agent:'||COALESCE(s.agent_id,''))))
+		AND s.harness NOT IN ('owner','bot','cto')
+        AND ((t.step='verify' AND t.after_merge=1 AND ?<>0) OR NOT EXISTS (SELECT 1 FROM messages m
+        WHERE m.id=` + SessionNoticeSQL + ` AND m.state<>'expired' AND (?=0 OR m.created_at>=?)))`
+	args = append(args, callerTaskOwner, c.store.now().Unix(), callerTaskOwner, delegateTaskOwner, candidateCutoff, candidateCutoff, candidateCutoff)
+	if change != "" {
+		query += ` AND t.change_id=? AND s.id=?`
+		args = append(args, change, session)
+	}
+	rows, err := c.store.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	var targets []TaskTarget
+	for rows.Next() {
+		var target TaskTarget
+		var after int
+		var urgentInt int
+		var isReminderInt int
+		if err = rows.Scan(&target.id, &target.revision, &target.ref.Step, &target.ref.For, &after, &target.owner, &target.session, &urgentInt, &target.createdAt, &isReminderInt, &target.wasNotified); err != nil {
+			break
+		}
+		target.ref.AfterMerge = after != 0
+		target.urgent = urgentInt != 0
+		target.isReminder = isReminderInt != 0
+		targets = append(targets, target)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+
+	return targets, nil
+}
+
 // SwapDispatchRuns returns how many dispatch passes ran since the last call.
 func (c *Coordinator) SwapDispatchRuns() int64 { return c.dispatchRuns.Swap(0) }
 
@@ -636,6 +752,9 @@ func (c *Coordinator) PendingBatch(session string) (timerGen uint64, waiting int
 
 // Close stops every pending quiet-window timer and clears the batches.
 func (c *Coordinator) Close() {
+	c.startDispatcher()
+	c.dispatchStopOnce.Do(func() { close(c.dispatchStop); c.dispatchCancel() })
+	<-c.dispatchDone
 	c.stepBatchesMu.Lock()
 	for _, b := range c.stepBatches {
 		if b.timer != nil {

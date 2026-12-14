@@ -403,6 +403,9 @@ func New(opts Options) (*Gateway, error) {
 		store.Close()
 		return nil, err
 	}
+	// Close must be able to stop the dispatcher even if the first request
+	// arrives as shutdown begins.
+	g.delivery()
 	return g, nil
 }
 
@@ -420,6 +423,9 @@ func (g *Gateway) Close() error {
 	// The database and the connections are still open here, so a broadcast that
 	// is running finishes or stops on its cancelled context.
 	g.stopBackground()
+	if dc := g.deliveryCoord.Load(); dc != nil {
+		dc.Close()
+	}
 	g.publicMu.Lock()
 	g.stopPublicListener()
 	g.publicMu.Unlock()
@@ -430,9 +436,6 @@ func (g *Gateway) Close() error {
 	g.closed = true
 	for _, t := range g.timers {
 		t.timer.Stop()
-	}
-	if dc := g.deliveryCoord.Load(); dc != nil {
-		dc.Close()
 	}
 	if wc := g.workersCoord.Load(); wc != nil {
 		wc.Close()
@@ -603,7 +606,7 @@ func (g *Gateway) expiryTick(ctx context.Context) {
 		}
 	}
 	steps.begin("step_tasks")
-	g.dispatchStepTasks(ctx)
+	g.requestStepTasks(ctx)
 }
 
 // RetentionInterval is how often RunRetention deletes old data.
@@ -622,7 +625,7 @@ func (g *Gateway) pruneWithRetention(ctx context.Context, retention Retention) (
 		return res, err
 	}
 	if res.Sessions > 0 {
-		g.dispatchStepTasks(ctx)
+		g.requestStepTasks(ctx)
 	}
 	return res, nil
 }
@@ -1353,7 +1356,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		for _, s := range out {
 			g.releaseBusyHold(ctx, s.SessionID, false)
 		}
-		g.dispatchStepTasks(ctx)
+		g.requestStepTasks(ctx)
 		res := make([]map[string]string, 0, len(out))
 		for _, s := range out {
 			res = append(res, map[string]string{"native_id": s.NativeID, "harness": s.Harness, "session_id": s.SessionID})
@@ -1378,7 +1381,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		// again on the next change and on the gateway's minute tick.
 		if relevant {
 			g.releaseBusyHold(ctx, id, false)
-			g.dispatchStepTasks(ctx)
+			g.requestStepTasks(ctx)
 		}
 		return sessionUpsertResult{SessionID: id, relevant: relevant}, nil
 
@@ -1570,7 +1573,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		err := st.RestoreMergerRegistrations(p.Project, p.Assignments)
 		if err == nil {
 			g.logLine("merger.restore", "project", p.Project, "by", graphActor(raw))
-			g.dispatchStepTasks(ctx)
+			g.requestStepTasks(ctx)
 		}
 		return map[string]bool{"ok": err == nil}, err
 	case "merger.get":
@@ -1618,7 +1621,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		previous, err := st.replaceMerger(p, graphActor(raw))
 		if err == nil {
-			g.dispatchStepTasks(ctx)
+			g.requestStepTasks(ctx)
 		}
 		return map[string]any{"ok": err == nil, "previous_session": previous}, err
 	case "settings.snapshot":
@@ -1642,7 +1645,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		result, err := st.WriteSettings(p.Changes, p.By, p.Reason)
 		if err == nil {
-			g.dispatchStepTasks(ctx)
+			g.requestStepTasks(ctx)
 		}
 		return result, err
 	case "settings.validate":
@@ -1667,7 +1670,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		result, err := st.UndoSettings(p.Revision, p.By)
 		if err == nil {
-			g.dispatchStepTasks(ctx)
+			g.requestStepTasks(ctx)
 		}
 		return result, err
 	case "settings.history":

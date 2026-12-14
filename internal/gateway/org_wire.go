@@ -219,7 +219,7 @@ func (g *Gateway) org() *org.Coordinator {
 				}
 				return nc.call(ctx, typ, params)
 			},
-			DispatchStepTasks: g.dispatchStepTasks,
+			DispatchStepTasks: g.requestStepTasks,
 			Done:              func() <-chan struct{} { return g.appsDone },
 			StartLoop:         func(name string) func() { return g.startLoop(name) },
 		}))
