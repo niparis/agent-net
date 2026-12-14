@@ -16,6 +16,50 @@ const StepNotWaitingSQL = `(t.waiting_at=0 OR
  EXISTS(SELECT 1 FROM delivery_evidence e WHERE e.change_id=t.change_id AND e.at>t.waiting_at) OR
  (CASE WHEN t.waiting_until<>0 THEN t.waiting_until ELSE t.waiting_at END)+86400<=?)`
 
+type waitingKey struct {
+	id       string
+	revision int
+	ref      protocol.StepRef
+}
+
+func (s *Store) changeListWaiting(changes []protocol.Change) (map[waitingKey]string, error) {
+	out := make(map[waitingKey]string)
+	if len(changes) == 0 {
+		return out, nil
+	}
+	raw, err := changeListKeys(changes)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT t.change_id,t.revision,t.step,t.for_step,t.after_merge,t.waiting_reason,t.waiting_at,t.waiting_until
+		FROM json_each(?) j JOIN delivery_step_tasks t ON t.change_id=json_extract(j.value,'$.id') AND t.revision=json_extract(j.value,'$.revision')
+		WHERE NOT `+StepNotWaitingSQL, string(raw), s.now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k waitingKey
+		var after int
+		var reason string
+		var at, until int64
+		if err := rows.Scan(&k.id, &k.revision, &k.ref.Step, &k.ref.For, &after, &reason, &at, &until); err != nil {
+			return nil, err
+		}
+		k.ref.AfterMerge = after != 0
+		out[k] = waitingNote(reason, until)
+	}
+	return out, rows.Err()
+}
+
+func waitingNote(reason string, until int64) string {
+	note := "waiting on " + reason
+	if until != 0 {
+		note += " (until " + time.Unix(until, 0).UTC().Format(time.RFC3339) + ")"
+	}
+	return note
+}
+
 func (s *Store) StepWaiting(t TaskTarget) (bool, string, error) {
 	var reason string
 	var at, until int64
@@ -27,11 +71,7 @@ func (s *Store) StepWaiting(t TaskTarget) (bool, string, error) {
 	if err != nil {
 		return false, "", err
 	}
-	note := "waiting on " + reason
-	if until != 0 {
-		note += " (until " + time.Unix(until, 0).UTC().Format(time.RFC3339) + ")"
-	}
-	return active != 0, note, nil
+	return active != 0, waitingNote(reason, until), nil
 }
 
 func (s *Store) WasWaiting(targets []TaskTarget) string {
