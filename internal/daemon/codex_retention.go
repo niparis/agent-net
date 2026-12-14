@@ -113,10 +113,13 @@ func (d *Daemon) adoptOwnerCodexOn(ctx context.Context, rpc ownerCodexRPC, dial 
 			continue
 		}
 		// Each thread needs its own connection, so stopping one does not drop
-		// the subscriptions of the other sessions. No policy is overridden.
+		// the subscriptions of the other sessions. Adoption applies the same
+		// full-session policy as an explicit resume.
 		sub, err := dial(cctx)
 		if err == nil {
-			_, err = sub.call(cctx, "thread/resume", map[string]any{"threadId": id})
+			params := map[string]any{"threadId": id, "cwd": tr.Thread.Cwd}
+			codexFullAccess(params)
+			_, err = sub.call(cctx, "thread/resume", params)
 			if err == nil {
 				d.retainOwnerCodex(id, sub)
 			} else {

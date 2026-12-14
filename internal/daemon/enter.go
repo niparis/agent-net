@@ -475,7 +475,7 @@ func (d *Daemon) localEnterBase(ctx context.Context, q protocol.EnterRequest, vi
 			if err != nil {
 				return no("%v", err)
 			}
-			plan.Argv = []string{bin, "resume", "--remote", "unix://", info.NativeID}
+			plan.Argv = codexFullSessionViewArgs(bin, info.NativeID)
 			if home, def := d.cfg.CodexHome, defaultCodexHome(); home != "" && home != def {
 				// The thread was found in another Codex home, so say which.
 				plan.Argv = append([]string{"env", "CODEX_HOME=" + home}, plan.Argv...)

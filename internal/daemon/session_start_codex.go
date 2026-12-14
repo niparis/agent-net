@@ -21,7 +21,7 @@ import (
 
 // Keep the background thread subscribed. The discovery client remains
 // read-only, and no turn starts here.
-// Ordinary sessions keep the owner's policy; unattended roles use theirs.
+// Full sessions run with full access and no approval prompts.
 func (d *Daemon) prepareOwnerCodex(ctx context.Context, r protocol.StartedSession) (protocol.StartedSession, error) {
 	return d.prepareOwnerCodexThread(ctx, r, false)
 }
@@ -152,23 +152,7 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 func (d *Daemon) codexOwnerRolePolicy(ctx context.Context, r protocol.StartedSession, params map[string]any) map[string]any {
 	config := map[string]any{}
 	profile := toolcatalog.Role(r.MCPProfile)
-	unattended := r.FullPower || r.Type == "chief" || r.Type == "merger"
-	if unattended && !codexFullAccess(params, r.FullPower, profile) {
-		params["approvalPolicy"] = "never"
-		var roots []string
-		if r.Type == "merger" {
-			roots = workerGitRoots(ctx, r.Path)
-			// The thread runs on the owner's app server, whose environment the
-			// daemon does not set, so its tools keep their caches where the OS
-			// puts them.
-			if cache, err := os.UserCacheDir(); err == nil && os.MkdirAll(cache, 0o700) == nil {
-				roots = append(roots, cache)
-			}
-		}
-		sandbox := writeSandbox(roots, true)
-		params["sandbox"] = sandbox.mode
-		maps.Copy(config, sandbox.config)
-	}
+	codexFullAccess(params)
 	if profile == toolcatalog.RoleCTO {
 		config["mcp_servers"] = map[string]any{
 			ctoCodexMCP: d.ctoProfileCodexMCP(),
@@ -184,14 +168,10 @@ func (d *Daemon) codexOwnerRolePolicy(ctx context.Context, r protocol.StartedSes
 // private one take their policy, model and MCP server from the helpers below,
 // so a role's Codex launch has one source (decision 0203).
 
-// codexFullAccess gives a full-power role of the cto profile no approval
-// prompts and full access (decision 0157), and says whether it did.
-func codexFullAccess(params map[string]any, fullPower bool, profile toolcatalog.Role) bool {
-	if !fullPower || profile != toolcatalog.RoleCTO {
-		return false
-	}
+// codexFullAccess sets the policy of every full session, independent of the
+// machine config. Workers use codexSandbox.threadParams instead.
+func codexFullAccess(params map[string]any) {
 	params["approvalPolicy"], params["sandbox"] = "never", "danger-full-access"
-	return true
 }
 
 // setCodexModel puts a model in a thread's fields: its name, and its reasoning
@@ -214,7 +194,7 @@ func codexRoleThreadParams(spec roleSpec, cwd, model string) map[string]any {
 	if block := roleInstructionsBlock(spec.InitialPrompt, spec.Skills); block != "" {
 		params["developerInstructions"] = block
 	}
-	codexFullAccess(params, spec.FullPower, spec.MCPProfile)
+	codexFullAccess(params)
 	config := map[string]any{}
 	setCodexModel(params, config, model)
 	if len(config) != 0 {
@@ -287,9 +267,15 @@ func (d *Daemon) launchOwnerCodex(ctx context.Context, r protocol.StartedSession
 	return r, nil
 }
 
+// The viewer may resume an unloaded thread, so it must carry the full-session
+// policy too. Worker viewers use their private server's sandbox instead.
+func codexFullSessionViewArgs(bin, thread string) []string {
+	return []string{bin, "resume", "--remote", "unix://", "--dangerously-bypass-approvals-and-sandbox", thread}
+}
+
 // codexViewPlan is the command that shows a thread of the shared app server.
 func (d *Daemon) codexViewPlan(bin string, r protocol.StartedSession) protocol.EnterPlan {
-	plan := protocol.EnterPlan{Argv: []string{bin, "resume", "--remote", "unix://", r.NativeID}, Dir: r.Path, Host: r.Hostname, Note: "Press ctrl+] to come back here; Codex keeps running."}
+	plan := protocol.EnterPlan{Argv: codexFullSessionViewArgs(bin, r.NativeID), Dir: r.Path, Host: r.Hostname, Note: "Press ctrl+] to come back here; Codex keeps running."}
 	if home, def := d.cfg.CodexHome, defaultCodexHome(); home != "" && home != def {
 		plan.Env = map[string]string{"CODEX_HOME": home}
 	}

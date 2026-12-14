@@ -51,6 +51,10 @@ func TestCodexRetentionRestoredAfterRestart(t *testing.T) {
 	})
 	n.d.ownerCodexMu.Lock()
 	defer n.d.ownerCodexMu.Unlock()
+	params := sharedThreadParams(f, "live-thread")
+	if params["sandbox"] != "danger-full-access" || params["approvalPolicy"] != "never" {
+		t.Fatalf("retained policy = %v", params)
+	}
 	if n.d.ownerCodex["live-thread"] == nil {
 		t.Fatal("live Codex thread lost its subscription after daemon restart")
 	}

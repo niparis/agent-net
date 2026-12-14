@@ -128,3 +128,17 @@ func TestWorkersLevelGate(t *testing.T) {
 
 // A start that waits in the queue keeps the level the project had when it was
 // queued, even if the owner changes the level while it waits.
+
+func TestCodexWorkerStartKeepsSandbox(t *testing.T) {
+	isolateCodexTest(t)
+	g := startGateway(t, t.TempDir(), "")
+	w := startCodexNode(t, g, shortSet)
+	repo := newRepo(t, "shop")
+	w.register(t, repo)
+	w.mustStart(t, protocol.WorkerStartRequest{Model: "gpt-fake", Project: "shop", Harness: "codex", Task: "say ok"})
+	rec := readCodex(t, repo, func(r fakeCodexRecord) bool { return len(r.Turns) == 1 })
+	if rec.Thread["sandbox"] != "workspace-write" || rec.Thread["approvalPolicy"] != "never" {
+		t.Fatalf("worker policy = %v", rec.Thread)
+	}
+	w.waitNotice(t, 1)
+}

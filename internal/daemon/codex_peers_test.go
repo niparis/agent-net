@@ -248,9 +248,22 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			id := p.ThreadID
 			var params map[string]any
 			json.Unmarshal(m.Params, &params)
-			// A subscription to a loaded thread keeps its existing metadata.
-			if f.threads[id] == nil || len(params) != 1 {
-				f.threads[id] = &fakeThread{ID: id, Cwd: p.Cwd, Status: "idle", Source: "appServer", DeveloperInstructions: p.DevInstr, Params: params}
+			// Policy fields on a subscription do not replace the loaded thread's
+			// source, activity or display metadata.
+			th := f.threads[id]
+			if th == nil {
+				th = &fakeThread{ID: id, Status: "idle", Source: "appServer"}
+				f.threads[id] = th
+			}
+			th.Params = params
+			if p.Cwd != "" {
+				th.Cwd = p.Cwd
+			}
+			if p.Model != "" {
+				th.Model = p.Model
+			}
+			if p.DevInstr != "" {
+				th.DeveloperInstructions = p.DevInstr
 			}
 			f.mu.Unlock()
 			reply(map[string]any{"thread": map[string]any{"id": id}}, "")
