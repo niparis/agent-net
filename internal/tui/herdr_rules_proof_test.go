@@ -106,6 +106,20 @@ func TestHerdrRulesProofScenario(t *testing.T) {
 		}
 		writeHerdrProof(t, size.w, size.h, "lost-socket", "press Enter on a session whose agent-net herdr server is alive with its socket file gone",
 			"the notice carries herdr's own error and says the server lost its socket", frame)
+
+		// Step 6: the other machine runs a newer herdr and this one could not
+		// be updated, so agent-net does not let herdr --remote replace it.
+		m, src = inOwnerHerdr()
+		older := "Update herdr here first: 0.8.0 would replace 0.9.5 on build-box."
+		src.enterPlan = protocol.EnterPlan{Host: "build-box", Note: older}
+		m, cmd = press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+		m, _ = press2(m, cmd())
+		frame = ansi.Strip(m.testView())
+		if !strings.Contains(frame, older) {
+			t.Fatalf("%dx%d: notice %q:\n%s", size.w, size.h, m.notice.text, frame)
+		}
+		writeHerdrProof(t, size.w, size.h, "older-client", "press Enter on a session on a machine with a newer herdr while herdr here cannot be updated",
+			"nothing is opened; the notice names both versions and the machine", frame)
 	}
 }
 

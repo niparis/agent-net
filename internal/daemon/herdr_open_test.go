@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -82,6 +83,7 @@ esac
 func watchedDaemon(t *testing.T, cfg Config) *Daemon {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
+	cfg.testOutsideHerdr = failOutsideHerdr(t)
 	d := &Daemon{cfg: cfg, ctoCtx: ctx}
 	t.Cleanup(func() {
 		cancel()
@@ -154,7 +156,7 @@ func requireHerdrRules(t *testing.T, log string) {
 		}
 		read := false
 		// --default-config prints herdr's defaults and reaches no server.
-		for _, ok := range []string{"pane list", "pane process-info", "session list", "--session agent-net server", "--default-config"} {
+		for _, ok := range []string{"pane list", "pane process-info", "session list", "--session agent-net server", "--default-config", "--version"} {
 			read = read || strings.HasPrefix(command, ok)
 		}
 		if !read {
@@ -258,7 +260,9 @@ func herdrLaunch(t *testing.T, log string) string {
 // requireNoHerdrCalls checks that a handover left herdr alone.
 func requireNoHerdrCalls(t *testing.T, log string) {
 	t.Helper()
-	if calls := herdrCalls(t, log); len(calls) != 0 {
+	// Machine health asks every herdr its version, which reaches no server.
+	calls := slices.DeleteFunc(herdrCalls(t, log), func(c [2]string) bool { return c[1] == "--version" })
+	if len(calls) != 0 {
 		t.Fatalf("herdr was called: %v", calls)
 	}
 }

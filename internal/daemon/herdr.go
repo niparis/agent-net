@@ -189,10 +189,29 @@ func (d *Daemon) herdrPanesFromServer(bin string, h herdrPane) ([]herdrPaneInfo,
 
 // herdrBinary honors an explicit pane hint, then uses the harness search.
 func (d *Daemon) herdrBinary(hint string) string {
-	if filepath.IsAbs(hint) && isExecutable(hint) {
+	if filepath.IsAbs(hint) && isExecutable(hint) && herdrAllowed(d, hint) {
 		return hint
 	}
 	bin, _ := d.lookupHerdrBinary()
+	return bin
+}
+
+// paneHerdr is the herdr that drives the server of h: the one the pane names.
+// agent-net's own server can have moved to a newer herdr since the pane's
+// program started (herdr_update.go), so there the newer of the two is used.
+func (d *Daemon) paneHerdr(h herdrPane) string {
+	bin := d.herdrBinary(h.bin)
+	if h.session != agentNetHerdrSession && filepath.Base(filepath.Dir(h.socket)) != agentNetHerdrSession {
+		return bin
+	}
+	// A herdr that gives no version cannot be compared: look for no other.
+	have := d.herdrVersion(bin)
+	if have == "" {
+		return bin
+	}
+	if found := d.herdrBinary(""); found != bin && herdrOlder(have, d.herdrVersion(found)) {
+		return found
+	}
 	return bin
 }
 
@@ -222,6 +241,9 @@ func herdrServerIsOlder(err error) bool {
 // A failure keeps herdr's own message, which is what the owner needs to read in
 // an Enter note, instead of only the exit status.
 func (d *Daemon) herdrRun(bin, socket string, args ...string) ([]byte, error) {
+	if !herdrAllowed(d, bin) {
+		return nil, fmt.Errorf("herdr at %s is not allowed here", bin)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
@@ -401,7 +423,7 @@ func (d *Daemon) herdrPlan(info protocol.SessionInfo, q protocol.EnterRequest, p
 	note := func(format string, a ...any) (protocol.EnterPlan, bool) {
 		return protocol.EnterPlan{Host: plan.Host, Note: fmt.Sprintf(format, a...)}, true
 	}
-	bin := d.herdrBinary(h.bin)
+	bin := d.paneHerdr(h)
 	if bin == "" {
 		return note("%s runs in herdr, but herdr is not installed where agent-net can find it: open its window on %s", name, where)
 	}
@@ -562,7 +584,7 @@ func (d *Daemon) AttachClientsViewing(pids []int) map[int]bool {
 		if sv == nil {
 			sv = &server{procs: map[string]map[int]bool{}}
 			servers[key] = sv
-			if bin := d.herdrBinary(h.bin); bin != "" {
+			if bin := d.paneHerdr(h); bin != "" {
 				sv.bin, sv.socket = bin, h.socket
 				if fromServer {
 					var err error

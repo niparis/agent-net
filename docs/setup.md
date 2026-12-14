@@ -79,7 +79,7 @@ Enter keeps `CTO`. The title is 1 to 24 printable characters, with spaces at the
 
 [Herdr](https://herdr.dev/tui/docs/install/) is how you open and work in agent sessions, and Pi sessions need it. You do not install it by hand on a new machine. Setup uses the same lookup as the daemon: the path in `node.json` `harness_paths.herdr`, `PATH`, `~/.local/bin` and the login shell's `PATH`. If it finds herdr, it prints `herdr ok (found <path>)`.
 
-If herdr is missing, setup runs herdr's official installer, `curl -fsSL https://herdr.dev/install.sh | sh`. That installs a user-level binary in `~/.local/bin` on Linux and macOS, for amd64 and arm64, and needs no sudo. Setup then prints `herdr installed (<version>, <path>)`. If the download or the installer fails, setup prints `herdr failed (<reason>; install it from https://herdr.dev/tui/docs/install/)` and goes on with the other steps. Install herdr yourself and run setup again.
+If herdr is missing, setup downloads herdr's official installer from `https://herdr.dev/install.sh` over HTTPS and runs it with `sh`. The script needs `curl`. It installs a user-level binary in `~/.local/bin` on Linux and macOS, for amd64 and arm64, and needs no sudo. Setup then prints `herdr installed (<version>, <path>)`. If the download or the installer fails, setup prints `herdr failed (<reason>; install it from https://herdr.dev/tui/docs/install/)` and goes on with the other steps. Install herdr yourself and run setup again.
 
 `--no-herdr` skips the check and the install on a machine where you do not want herdr. `agent-net uninstall` keeps herdr: it is your tool, not agent-net's.
 

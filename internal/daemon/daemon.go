@@ -126,6 +126,9 @@ type Config struct {
 	// testStopCTOOnExit makes Stop end the CTO's Claude job, so tests do not
 	// leave fake processes behind. A real daemon leaves it running.
 	testStopCTOOnExit bool
+	// testOutsideHerdr is told about a herdr outside the temporary folders
+	// that a test daemon resolved, which fails the test.
+	testOutsideHerdr func(bin string)
 	// testNoDeliveryConfirm turns off the check that a message delivered to the
 	// Claude CTO became a turn. Most tests use a fake Claude that never writes
 	// a transcript, so the check would deliver their messages again.
@@ -337,6 +340,10 @@ type Config struct {
 	// login shell's PATH. Tests set it so they never run the harnesses of the
 	// machine.
 	HarnessSearch *harnesses.Options
+	// InstallHerdr runs herdr's installer when herdr here is too old to work
+	// with a newer one (herdr_update.go). Nil never updates herdr, so a test
+	// never runs the installer by accident.
+	InstallHerdr func(context.Context) error
 	// EnterSSH lets the TUI enter a session on another machine through `ssh -t`
 	// (enter_ssh in node.json, on unless false). EnterSSHHosts maps a host name
 	// to its ssh target.
@@ -492,6 +499,12 @@ type Daemon struct {
 	herdrOwnSocket   string // agent-net's herdr server, once herdr named it
 	herdrOwnConfPID  int    // the server process known to run with agent-net's config
 	herdrOwnNotePID  int    // the server process the owner was told about
+	// herdrVersionMu guards the version of each herdr binary and the installer
+	// run in progress (herdr_update.go).
+	herdrVersionMu   sync.Mutex
+	herdrVersions    map[string]herdrVersionEntry
+	herdrInstalling  chan struct{}
+	herdrRetry       herdrRetry // guarded by herdrVersionMu
 	cto              ctoRuntime
 	claudeCTO        claudeRoleRuntime
 	ownerCodexMu     sync.Mutex
@@ -695,10 +708,14 @@ type Daemon struct {
 
 	repo *repoinfo.Resolver
 
-	// binaryMu serializes executable lookup and protects cached and logged choices.
+	// binaryMu protects the cached and logged executable choices. It is not held
+	// while searching.
 	binaryMu     sync.Mutex
 	binaryPaths  map[string]string
 	binaryLogged map[string]string
+	// binaryGeneration counts the choices forgotten, so that a search that
+	// began before one is not cached.
+	binaryGeneration int
 	// hmu guards the inventory of installed harnesses. hgen grows with each
 	// new inventory, so the link can tell whether hello carried the latest.
 	hmu       sync.Mutex
@@ -912,6 +929,12 @@ func (d *Daemon) Start(ctx context.Context) error {
 	}
 	d.startUsage(ctx)
 	d.startAutoCompactionLoop(ctx)
+	// An agent-net herdr server newer than the herdr here refuses every call
+	// to it, so this does not wait for an Enter.
+	if d.cfg.InstallHerdr != nil {
+		d.wg.Add(1)
+		go func() { defer d.wg.Done(); d.herdrCatchUp(ctx, "") }()
+	}
 	if d.cfg.ApplyIntegrations != nil {
 		d.wg.Add(1)
 		go func() { defer d.wg.Done(); d.integrationsLoop(ctx) }()

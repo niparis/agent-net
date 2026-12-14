@@ -33,6 +33,8 @@ func (d *Daemon) enterPlan(ctx context.Context, q protocol.EnterRequest) (protoc
 	if handled, plan, err := d.ctoEnterQuery(ctx, q, false); handled {
 		return plan, err
 	}
+	// A herdr older than agent-net's own server cannot open anything.
+	d.herdrCatchUp(ctx, "")
 	if d.sessionByID(q.SessionID) != nil {
 		return d.localEnter(ctx, q, false)
 	}
@@ -42,13 +44,26 @@ func (d *Daemon) enterPlan(ctx context.Context, q protocol.EnterRequest) (protoc
 	// over ssh. The remote client runs in the TUI's own terminal, so it is used
 	// whether or not the TUI runs in herdr: it is what carries the clipboard
 	// for image paste.
-	localHerdr := d.herdrBinary("")
-	data, err := d.call(ctx, "query.session_enter", protocol.EnterRequest{SessionID: q.SessionID, HerdrClient: localHerdr != ""})
-	if err != nil {
-		return protocol.EnterPlan{}, err
+	ask := func() (plan protocol.EnterPlan, err error) {
+		localHerdr := d.herdrBinary("")
+		query := protocol.EnterRequest{SessionID: q.SessionID, HerdrClient: localHerdr != ""}
+		if localHerdr != "" {
+			query.HerdrVersion = d.herdrVersion(localHerdr)
+		}
+		data, err := d.call(ctx, "query.session_enter", query)
+		if err != nil {
+			return plan, err
+		}
+		err = json.Unmarshal(data, &plan)
+		return plan, err
 	}
-	var plan protocol.EnterPlan
-	if err := json.Unmarshal(data, &plan); err != nil {
+	plan, err := ask()
+	// A newer herdr there: update this one and ask again, so the other machine
+	// sees the version that will reach it.
+	if err == nil && d.herdrCatchUp(ctx, plan.HerdrVersion) {
+		plan, err = ask()
+	}
+	if err != nil {
 		return protocol.EnterPlan{}, err
 	}
 	// The other machine puts its own name in the plan. Only an older one leaves
@@ -70,6 +85,7 @@ func (d *Daemon) wrapRemoteEnter(host string, plan protocol.EnterPlan) protocol.
 	plan.Note = cleanLine(plan.Note)
 	plan.Host, plan.Env = cleanLine(plan.Host), nil // a secret never crosses the gateway; ignore one
 	plan.HerdrPane = cleanLine(plan.HerdrPane)
+	plan.HerdrVersion = herdrReleaseRe.FindString(plan.HerdrVersion)
 	plan.User = cleanLine(plan.User)
 	if !sshUserOK(plan.User) {
 		plan.User = ""
@@ -108,6 +124,10 @@ func (d *Daemon) remoteEnterCommand(host string, plan protocol.EnterPlan) protoc
 	if localHerdr := d.herdrBinary(""); localHerdr != "" {
 		if !herdrIDRe.MatchString(plan.HerdrPane) {
 			return protocol.EnterPlan{Host: host, Note: "The remote session could not be opened in herdr. " + plan.Note}
+		}
+		// herdr --remote would offer to put this older herdr over the newer one.
+		if have := d.herdrVersion(localHerdr); herdrOlder(have, plan.HerdrVersion) {
+			return protocol.EnterPlan{Host: host, Note: fmt.Sprintf("Update herdr here first: %s would replace %s on %s.", have, plan.HerdrVersion, host)}
 		}
 		return protocol.EnterPlan{
 			Argv: herdrRemoteArgv(localHerdr, target, plan.HerdrSession), Env: d.herdrRemoteEnv(), Host: host,

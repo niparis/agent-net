@@ -380,7 +380,24 @@ On macOS each new agent-net binary is signed on the machine before it is put in 
 
 ## Herdr installer
 
-Herdr is the owner's own tool, not part of an agent-net release. When setup finds no herdr, it downloads herdr's official installer from `https://herdr.dev/install.sh` over HTTPS and runs it with `sh`. Setup trusts that download through TLS; herdr's script then checks the release manifest's SHA-256 before it installs the binary. The installer writes `~/.local/bin/herdr` and needs no sudo. `--no-herdr` skips the download and the install.
+Herdr is the owner's own tool, not part of an agent-net release. When setup finds no herdr, it downloads herdr's official installer from `https://herdr.dev/install.sh` over HTTPS and runs it with `sh`. Setup trusts that download through TLS (see [The download](#the-download)); herdr's script then checks the release manifest's SHA-256 before it installs the binary. The installer writes `~/.local/bin/herdr` and needs no sudo. `--no-herdr` skips the download and the install.
+
+**Unattended install.** The daemon also downloads `https://herdr.dev/install.sh` and runs it with `sh`, the same way, without asking anyone. The owner approved this, with the retry limit below, on 2026-12-14 (decision [0224](decisions/0224-keep-herdr-current.md)). It trusts herdr.dev through TLS: what that script does runs as your user.
+
+- **When it runs.** Only when the herdr the daemon runs is older than agent-net's own herdr server (checked at daemon start and at Enter), or than the herdr of the machine at the other end of an Enter ([reference](reference.md#herdr-versions)). The daemon never installs herdr where it finds none, and does not run the installer when `harness_paths.herdr` names the binary. `--no-herdr` skips only setup's install, not this one.
+- **Retry limit.** A run that fails, or that leaves herdr still too old, is followed by a wait of 10 minutes, then double each time, up to 6 hours. The wait is kept in memory; a successful install or a daemon restart resets it.
+- **What another machine controls.** It supplies a version number, read as three numbers. It can make the installer run, within the retry limit, but cannot choose what is downloaded.
+
+### The download
+
+Setup and the daemon fetch the script the same way, in agent-net itself, not with `curl`:
+
+- TLS 1.2 or newer, checked against the system's certificates.
+- At most 5 redirects, and none to a URL that is not `https`.
+- At most 1 MiB. A larger script is refused and nothing runs.
+- Only a `200` answer is run.
+
+These limits cover the script only. The script is herdr's: it downloads the herdr binary itself, with `curl`, and checks it against the release manifest.
 
 ## Transport
 

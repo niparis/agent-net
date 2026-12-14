@@ -938,7 +938,7 @@ func (a *agyAdapter) agentNetPane(info protocol.SessionInfo) (agyHerdrPane, agyH
 	if !found {
 		h, found = findHerdrServer(info.PID)
 	}
-	bin := a.d.herdrBinary(h.bin)
+	bin := a.d.paneHerdr(h)
 	if !found || bin == "" {
 		return agyHerdrPane{}, agyHold{why: agyHoldNoPane}
 	}

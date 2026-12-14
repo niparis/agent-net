@@ -62,14 +62,23 @@ func findHerdrPath(configured string, opts harnesses.Options) (string, []string,
 	return bin, looked, local
 }
 
+// herdrAllowed is asked about every herdr the daemon resolves, before it is
+// run. It allows all of them. The tests of this package replace it, so that no
+// test reaches the machine's own herdr.
+var herdrAllowed = func(*Daemon, string) bool { return true }
+
 // lookupHerdrBinary uses the harness search, including the login shell's primary
 // copy. Record the choice and any local fallback in the daemon log.
+//
+// The search runs the login shell and `herdr --version`, so no lock is held for
+// it. Lookups that race each search, and either result will do.
 func (d *Daemon) lookupHerdrBinary() (string, error) {
 	const name = "herdr"
 	d.binaryMu.Lock()
-	defer d.binaryMu.Unlock()
-	if bin := d.binaryPaths[name]; bin != "" && isExecutable(bin) {
-		return bin, nil
+	cached, generation := d.binaryPaths[name], d.binaryGeneration
+	d.binaryMu.Unlock()
+	if cached != "" && isExecutable(cached) {
+		return cached, nil
 	}
 	configured := d.cfg.HarnessPaths[name]
 	var opts harnesses.Options
@@ -77,8 +86,39 @@ func (d *Daemon) lookupHerdrBinary() (string, error) {
 		opts = *d.cfg.HarnessSearch
 	}
 	bin, looked, local := findHerdrPath(configured, opts)
+	if bin != "" && !herdrAllowed(d, bin) {
+		bin = ""
+	}
+	how := "harness search, login shell preferred"
+	if bin != "" && bin != configured {
+		if newest := d.newestHerdr(bin, looked); newest != bin {
+			bin, how = newest, "the newest installed"
+		}
+	}
 	if bin == "" {
 		return "", fmt.Errorf("%s not found (looked in: %s; login shell PATH)", name, strings.Join(looked, string(os.PathListSeparator)))
+	}
+	if d.cacheBinary(name, bin, generation) && d.log != nil {
+		d.Logf("%s binary: %s (%s)", name, bin, how)
+		if isExecutable(local) {
+			selected, _ := filepath.EvalSymlinks(bin)
+			other, _ := filepath.EvalSymlinks(local)
+			if selected != other {
+				d.Logf("%s other installation: %s (using %s)", name, local, bin)
+			}
+		}
+	}
+	return bin, nil
+}
+
+// cacheBinary keeps the choice of a search that began at generation, unless a
+// choice was forgotten since: an install may have changed what there is to
+// find. It reports whether the choice differs from the last one logged.
+func (d *Daemon) cacheBinary(name, bin string, generation int) bool {
+	d.binaryMu.Lock()
+	defer d.binaryMu.Unlock()
+	if generation != d.binaryGeneration {
+		return false
 	}
 	if d.binaryPaths == nil {
 		d.binaryPaths = make(map[string]string)
@@ -89,17 +129,48 @@ func (d *Daemon) lookupHerdrBinary() (string, error) {
 	}
 	changed := d.binaryLogged[name] != bin
 	d.binaryLogged[name] = bin
-	if changed && d.log != nil {
-		d.Logf("%s binary: %s (harness search, login shell preferred)", name, bin)
-		if isExecutable(local) {
-			selected, _ := filepath.EvalSymlinks(bin)
-			other, _ := filepath.EvalSymlinks(local)
-			if selected != other {
-				d.Logf("%s other installation: %s (using %s)", name, local, bin)
+	return changed
+}
+
+// newestHerdr is the newest herdr in the folders searched, or bin when none is
+// newer. The installer puts its copy in ~/.local/bin, which may come after a
+// package manager's older one (herdr_update.go).
+func (d *Daemon) newestHerdr(bin string, looked []string) string {
+	first, _ := filepath.EvalSymlinks(bin)
+	version := ""
+	for _, entry := range looked {
+		for _, dir := range filepath.SplitList(entry) {
+			other := filepath.Join(dir, "herdr")
+			if !filepath.IsAbs(dir) || !isExecutable(other) {
+				continue
+			}
+			if real, _ := filepath.EvalSymlinks(other); real == first {
+				continue
+			}
+			// Asked only when there is a second copy to compare with. A herdr
+			// that gives no version cannot be compared: keep it.
+			if version == "" {
+				if version = d.herdrVersion(bin); version == "" {
+					return bin
+				}
+			}
+			if !herdrAllowed(d, other) {
+				continue
+			}
+			if found := d.herdrVersion(other); herdrOlder(version, found) {
+				bin, version = other, found
 			}
 		}
 	}
-	return bin, nil
+	return bin
+}
+
+// forgetBinary drops the cached choice, so the next lookup searches again.
+func (d *Daemon) forgetBinary(name string) {
+	d.binaryMu.Lock()
+	defer d.binaryMu.Unlock()
+	d.binaryGeneration++
+	delete(d.binaryPaths, name)
 }
 
 // invalidateBinary makes the next lookup refresh a failed executable. Keep the

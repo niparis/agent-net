@@ -64,6 +64,7 @@ func (d *Daemon) relayedStartPlan(res protocol.StartedSession, err error) (proto
 	if res.EnterPlan != nil {
 		plan := *res.EnterPlan
 		plan.User = firstNonEmpty(plan.User, user)
+		plan = d.stampHerdrVersion(plan)
 		res.EnterPlan = &plan
 	}
 	return res, nil

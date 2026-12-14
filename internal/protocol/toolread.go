@@ -305,13 +305,16 @@ type MachineTrackPage struct {
 // MachineHealth is the daemon's most recent diagnostic report. Disk space may
 // be absent when the filesystem could not be inspected.
 type MachineHealth struct {
-	Status         string            `json:"status"`
-	RestartTime    string            `json:"restart_time,omitempty"`
-	ReportedAt     string            `json:"reported_at,omitempty"`
-	UptimeSeconds  *int64            `json:"uptime_seconds,omitempty"`
-	Path           string            `json:"path,omitempty"`
-	Helpers        map[string]string `json:"helpers,omitempty"`
-	StateFreeBytes *uint64           `json:"state_free_bytes,omitempty"`
+	Status        string            `json:"status"`
+	RestartTime   string            `json:"restart_time,omitempty"`
+	ReportedAt    string            `json:"reported_at,omitempty"`
+	UptimeSeconds *int64            `json:"uptime_seconds,omitempty"`
+	Path          string            `json:"path,omitempty"`
+	Helpers       map[string]string `json:"helpers,omitempty"`
+	// HerdrVersion is the version of the herdr in Helpers. An older daemon
+	// sends none.
+	HerdrVersion   string  `json:"herdr_version,omitempty"`
+	StateFreeBytes *uint64 `json:"state_free_bytes,omitempty"`
 }
 
 // MachineProcessRow adds process ownership and the stop refusal to a sample.

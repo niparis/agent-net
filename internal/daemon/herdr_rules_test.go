@@ -46,9 +46,7 @@ func TestEnterInOwnerHerdrHandsOverPane(t *testing.T) {
 		t.Fatalf("plan %+v", p)
 	}
 	requireHerdrRules(t, log)
-	if calls := herdrCalls(t, log); len(calls) != 0 {
-		t.Fatalf("a handover called herdr: %v", calls)
-	}
+	requireNoHerdrCalls(t, log) // a handover calls no herdr server
 }
 
 // A Pi session needs a terminal of its own, so agent-net hosts it in its own

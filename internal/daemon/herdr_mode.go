@@ -33,7 +33,7 @@ func (p *herdrModeProbe) hosted(pid int) (mode string, hosted, inHerdr bool) {
 	if !inHerdr || h.socket == "" {
 		return "", false, inHerdr
 	}
-	bin := p.d.herdrBinary(h.bin)
+	bin := p.d.paneHerdr(h)
 	if bin == "" || !p.d.isAgentNetHerdr(bin, h.socket) {
 		return "", false, true
 	}
