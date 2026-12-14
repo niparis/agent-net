@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 	"time"
 
@@ -60,30 +59,27 @@ func (d *Daemon) listModelsLive(ctx context.Context, harness, filter string) pro
 }
 
 func (d *Daemon) modelsForHarness(ctx context.Context, name string) ([]string, bool, error) {
-	d.modelMu.Lock()
-	if e, ok := d.modelCache[name]; ok && time.Since(e.fetched) < ModelListTTL {
-		models := append([]string(nil), e.models...)
-		d.modelMu.Unlock()
+	if models, ok := d.cachedHarnessModels(name); ok {
 		return models, true, nil
 	}
-	d.modelMu.Unlock()
-
 	models, err := d.readHarnessModels(ctx, name)
-	if err != nil {
-		return nil, false, err
-	}
-	if len(models) == 0 {
+	if err != nil || len(models) == 0 {
 		// A failed or empty read is never cached: the next call asks the
 		// harness again, so a login or quota that was just fixed is seen.
-		return nil, false, nil
+		return nil, false, err
 	}
-	d.modelMu.Lock()
-	if d.modelCache == nil {
-		d.modelCache = map[string]modelCacheEntry{}
-	}
-	d.modelCache[name] = modelCacheEntry{models: append([]string(nil), models...), fetched: time.Now()}
-	d.modelMu.Unlock()
 	return models, false, nil
+}
+
+// cachedHarnessModels is the live list of one harness while it is within
+// ModelListTTL. It never holds modelMu across a harness read.
+func (d *Daemon) cachedHarnessModels(name string) ([]string, bool) {
+	d.modelMu.Lock()
+	defer d.modelMu.Unlock()
+	if e, ok := d.modelCache[name]; ok && time.Since(e.fetched) < ModelListTTL {
+		return append([]string(nil), e.models...), true
+	}
+	return nil, false
 }
 
 // readHarnessModels is the live model list of one harness, kept for
@@ -91,13 +87,9 @@ func (d *Daemon) modelsForHarness(ctx context.Context, name string) ([]string, b
 // The cache lives here, not only in modelsForHarness, because the settings and
 // role readers call it directly.
 func (d *Daemon) readHarnessModels(ctx context.Context, name string) ([]string, error) {
-	d.modelMu.Lock()
-	if e, ok := d.modelCache[name]; ok && time.Since(e.fetched) < ModelListTTL {
-		models := append([]string(nil), e.models...)
-		d.modelMu.Unlock()
+	if models, ok := d.cachedHarnessModels(name); ok {
 		return models, nil
 	}
-	d.modelMu.Unlock()
 	models, err := d.readHarnessModelsLive(ctx, name)
 	if err != nil || len(models) == 0 {
 		// An empty or failed read is never kept: a login or quota that was
@@ -168,39 +160,19 @@ func (d *Daemon) explainStartFailure(ctx context.Context, harness, model string,
 	return fmt.Errorf("%w; %s", err, detail)
 }
 
-// modelTestArgs builds one small test turn. The effort is built through
-// protocol.ModelSelection.Arguments, the same helper each worker launcher uses
-// (worker_claude.go, worker_opencode.go, worker_codex.go). OpenCode alone has
-// two shapes for the effort, so both it and the judge use openCodeModelFlags.
+// modelTestArgs builds one small test turn. Each harness that can run one
+// builds its own arguments (sessionModelProber), from the same selection the
+// worker launchers use.
 func modelTestArgs(ctx context.Context, bin, harness, model, effort string) ([]string, error) {
-	selection := protocol.ParseModelSelection(harness, "", model, effort)
-	switch harness {
-	case "claude":
-		modelArgs, err := selection.Arguments(nil)
-		if err != nil {
-			return nil, err
-		}
-		return append([]string{"-p"}, append(modelArgs, "Reply with OK.")...), nil
-	case "opencode":
-		// One builder with the judge path, so the effort reaches opencode in
-		// the form this installed build takes (model#variant, or --variant).
-		args := append([]string{"run"}, openCodeModelFlags(ctx, bin, selection)...)
-		return append(args, "Reply with OK."), nil
-	case "codex":
-		modelArgs, err := selection.Arguments(nil)
-		if err != nil {
-			return nil, err
-		}
-		// The launcher splits "model:effort" and sends the effort on
-		// turn/start; `codex exec` takes it as its reasoning-effort config.
-		name, level := splitCodexModel(modelArgs[0])
-		args := []string{"exec", "--model", name, "--skip-git-repo-check"}
-		if level != "" {
-			args = append(args, "-c", "model_reasoning_effort="+strconv.Quote(level))
-		}
-		return append(args, "Reply with OK."), nil
+	probe, ok := bareSessionHarnesses[harness].(sessionModelProber)
+	if !ok {
+		return nil, fmt.Errorf("a test start is not supported for %s", harness)
 	}
-	return nil, fmt.Errorf("a test start is not supported for %s", harness)
+	args, err := probe.modelTestArgs(ctx, bin, protocol.ParseModelSelection(harness, "", model, effort))
+	if err != nil {
+		return nil, err
+	}
+	return append(args, "Reply with OK."), nil
 }
 
 // testModel runs one small harness turn with a model. It is the optional real

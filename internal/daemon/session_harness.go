@@ -40,6 +40,34 @@ type sessionStopper interface {
 	stop(ctx context.Context, d *Daemon, in sessionStopInput) (protocol.SessionStopResult, error)
 }
 
+// sessionCompacter is a harness whose idle or full owner sessions are compacted.
+// compact reports whether the compaction is kept in the session's history.
+type sessionCompacter interface {
+	compactContext(ctx context.Context, d *Daemon, t autoCompactTarget) (tokens, limit int64, model string, busy, known bool)
+	compact(ctx context.Context, d *Daemon, t autoCompactTarget, reason string) (record bool, err error)
+}
+
+// sessionModelProber can run one small test turn of a model, and read the
+// answer of a role probe. The flags make the harness answer in a form that
+// readAnswer can read from stdout; cleanup removes what the probe made.
+type sessionModelProber interface {
+	modelTestArgs(ctx context.Context, bin string, sel protocol.ModelSelection) ([]string, error)
+	roleProbe() (flags []string, readAnswer func([]byte) string, cleanup func(), err error)
+}
+
+func probeNoCleanup() {}
+
+// joinBlocks joins two instruction blocks with a blank line. An empty block is dropped.
+func joinBlocks(a, b string) string {
+	if a == "" {
+		return b
+	}
+	if b == "" {
+		return a
+	}
+	return a + "\n\n" + b
+}
+
 type sessionStartInput struct {
 	p                        protocol.SessionStartRequest
 	r                        protocol.StartedSession

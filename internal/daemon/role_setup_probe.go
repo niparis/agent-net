@@ -266,25 +266,15 @@ func (d *Daemon) probeSetupRoleModel(ctx context.Context, model protocol.RoleMod
 	if err != nil {
 		return protocol.ModelTestResult{Output: err.Error()}
 	}
-	var answerFile string
-	var flags []string
-	switch model.Harness {
-	case "codex":
-		f, err := os.CreateTemp("", "agent-net-role-answer-*")
-		if err != nil {
-			return protocol.ModelTestResult{Output: err.Error()}
-		}
-		answerFile = f.Name()
-		f.Close()
-		defer os.Remove(answerFile)
-		flags = []string{"--output-last-message", answerFile}
-	case "claude":
-		flags = []string{"--output-format", "json"}
-	case "opencode":
-		flags = []string{"--standalone", "--format", "json"}
-	default:
+	probe, ok := d.sessionHarness(model.Harness).(sessionModelProber)
+	if !ok {
 		return protocol.ModelTestResult{Output: fmt.Sprintf("%s cannot run a role probe", model.Harness)}
 	}
+	flags, readAnswer, cleanup, err := probe.roleProbe()
+	if err != nil {
+		return protocol.ModelTestResult{Output: err.Error()}
+	}
+	defer cleanup()
 	args = append(append(append([]string{}, args[:len(args)-1]...), flags...), args[len(args)-1])
 	cctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -307,33 +297,7 @@ func (d *Daemon) probeSetupRoleModel(ctx context.Context, model protocol.RoleMod
 		}
 		return protocol.ModelTestResult{Output: diagnostic}
 	}
-	var answer string
-	switch model.Harness {
-	case "codex":
-		data, _ := os.ReadFile(answerFile)
-		answer = string(data)
-	case "claude":
-		var result struct {
-			Type    string `json:"type"`
-			IsError bool   `json:"is_error"`
-			Result  string `json:"result"`
-		}
-		if json.Unmarshal(stdout.Bytes(), &result) == nil && result.Type == "result" && !result.IsError {
-			answer = result.Result
-		}
-	case "opencode":
-		for _, line := range strings.Split(stdout.String(), "\n") {
-			var event struct {
-				Type string `json:"type"`
-				Part struct {
-					Text string `json:"text"`
-				} `json:"part"`
-			}
-			if json.Unmarshal([]byte(line), &event) == nil && event.Type == "text" {
-				answer += event.Part.Text
-			}
-		}
-	}
+	answer := readAnswer(stdout.Bytes())
 	if strings.TrimSpace(answer) == "" {
 		if diagnostic == "" {
 			diagnostic = "the model returned no answer"

@@ -15,8 +15,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/niparis/agent-net/internal/daemon/opencodeapi"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/providererr"
@@ -90,9 +92,7 @@ func (opencodeLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 		}
 		req["model"] = selected
 	}
-	d.wmu.Lock()
-	base, pass, version, identity := w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity
-	d.wmu.Unlock()
+	base, pass, version, identity, _ := d.openCodeWorkerConn(w)
 	createPath, err := d.openCodePath(ctx, base, pass, version, identity, opencodeapi.CreateSession, "")
 	if err != nil {
 		return err
@@ -182,9 +182,7 @@ func (opencodeLauncher) adopt(ctx context.Context, d *Daemon, w *worker) error {
 // they are missing. A worker has no user to answer a prompt, and a session
 // created before the rules existed keeps its old rule set across a resume.
 func (d *Daemon) ensureWorkerOpenCodePermissions(ctx context.Context, w *worker, api opencodeAPI, id string) error {
-	d.wmu.Lock()
-	base, pass, version, identity := w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity
-	d.wmu.Unlock()
+	base, pass, version, identity, _ := d.openCodeWorkerConn(w)
 	routes, err := d.discoverOpenCodeRoutes(ctx, base, pass, version, identity)
 	if err != nil {
 		return err
@@ -208,9 +206,7 @@ func (d *Daemon) ensureWorkerOpenCodePermissions(ctx context.Context, w *worker,
 // loads its plugins. The plugin registers the session named in the worker's
 // session file, and the daemon waits until it has.
 func (d *Daemon) loadOpenCodeProject(ctx context.Context, w *worker, api opencodeAPI) error {
-	d.wmu.Lock()
-	base, pass, version, identity := w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity
-	d.wmu.Unlock()
+	base, pass, version, identity, _ := d.openCodeWorkerConn(w)
 	locPath, err := d.openCodePath(ctx, base, pass, version, identity, opencodeapi.Location, "")
 	if err != nil {
 		return err
@@ -341,7 +337,7 @@ func (d *Daemon) serveOpenCode(ctx context.Context, w *worker) (opencodeAPI, err
 }
 
 func openCodeWorkerAPI(ctx context.Context, base, password string) opencodeAPI {
-	hc := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	hc := openCodeHTTPClient(10 * time.Second)
 	return func(method, path string, body any, headers ...string) ([]byte, int, error) {
 		var rd io.Reader
 		if body != nil {
@@ -446,9 +442,7 @@ func maskOpenCodeCredentials(text string, exported []byte) string {
 // The context is the tokens of the latest assistant message (input plus cache
 // read and cache write), and the model's limit.context from GET /api/model.
 func (opencodeLauncher) stats(ctx context.Context, d *Daemon, w *worker) workerStats {
-	d.wmu.Lock()
-	base, pass, version, identity, nativeID := w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity, w.nativeID
-	d.wmu.Unlock()
+	base, pass, version, identity, nativeID := d.openCodeWorkerConn(w)
 	if base == "" || nativeID == "" {
 		return workerStats{}
 	}
@@ -572,9 +566,7 @@ func (d *Daemon) openCodeSessionContext(ctx context.Context, base, pass, version
 // same error is in the session.execution.failed event. Any failure to read it
 // gives "" (nothing known).
 func (opencodeLauncher) failure(ctx context.Context, d *Daemon, w *worker) (string, bool) {
-	d.wmu.Lock()
-	base, pass, version, identity, nativeID := w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity, w.nativeID
-	d.wmu.Unlock()
+	base, pass, version, identity, nativeID := d.openCodeWorkerConn(w)
 	if base == "" || nativeID == "" {
 		return "", false
 	}
@@ -716,4 +708,78 @@ func (d *Daemon) reconcileOpenCode(ctx context.Context) {
 			go d.pushSession(ls)
 		}
 	}
+}
+
+// openCodeWorkerConn reads the OpenCode connection of a worker under wmu.
+func (d *Daemon) openCodeWorkerConn(w *worker) (base, pass, version, identity, nativeID string) {
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	return w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity, w.nativeID
+}
+
+// refuseCleanup: an OpenCode session has no thread ID to check.
+func (opencodeLauncher) refuseCleanup(workerRow) error { return nil }
+
+// OpenCode keeps the conversation in the worker folder, which may be its only
+// copy, so the folder stays when session deletion is off.
+func (opencodeLauncher) preserveFolder() bool { return true }
+
+// deleteSession starts a throwaway OpenCode server on the worker's own data and
+// deletes the one session it holds. The server starts no session of its own.
+func (opencodeLauncher) deleteSession(ctx context.Context, d *Daemon, r workerRow) error {
+	dir := filepath.Join(d.cfg.StateDir, "workers", r.ID)
+	data := filepath.Join(dir, "data")
+	if _, err := os.Stat(data); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	for _, path := range []string{dir, data, filepath.Join(dir, "state")} {
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return workerSessionSafetyError("invalid worker data directory: " + path)
+		}
+	}
+	bin, err := d.harnessBinary("opencode")
+	if err != nil {
+		return err
+	}
+	port, err := d.workerFreePort()
+	if err != nil {
+		return err
+	}
+	password := "cleanup-" + uuid.NewString()
+	cmd := exec.CommandContext(ctx, bin, "serve", "--hostname", "127.0.0.1", "--port", strconv.Itoa(port))
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Dir = dir
+	cmd.Env = workerEnv(os.Environ(), map[string]string{"XDG_DATA_HOME": data, "XDG_STATE_HOME": filepath.Join(dir, "state"), "OPENCODE_SERVER_PASSWORD": password, "AGENT_NET_WORKER": "", "AGENT_NET_WORKER_SESSION_FILE": "", "AGENT_NET_SOCKET": filepath.Join(dir, "cleanup-disabled.sock")})
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	defer func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); _ = cmd.Wait() }()
+	base := portURL(port)
+	identity := "cleanup:" + r.ID + ":" + strconv.Itoa(port)
+	api := openCodeWorkerAPI(ctx, base, password)
+	routes, _, _, err := d.waitOpenCodeReady(ctx, api, base, password, d.openCodeVersion(), identity, nil)
+	if err != nil {
+		return err
+	}
+	deletePath, err := routes.Path(opencodeapi.DeleteSession, r.NativeID)
+	if err != nil {
+		return err
+	}
+	_, code, err := api(opencodeapi.DeleteSession.Method(), deletePath, nil)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK && code != http.StatusNoContent && code != http.StatusNotFound {
+		return fmt.Errorf("opencode delete HTTP %d", code)
+	}
+	return nil
 }

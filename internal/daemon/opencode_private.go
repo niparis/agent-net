@@ -31,6 +31,9 @@ type openCodeServe struct {
 	ready func(info []byte) error
 }
 
+// errOpenCodeGone means the process of a private server exited before it answered.
+var errOpenCodeGone = errors.New("opencode server exited before it answered")
+
 func (d *Daemon) serveOpenCodePrivate(ctx context.Context, s openCodeServe) (opencodeAPI, error) {
 	// A child can lose the race for an ephemeral port after it is selected.
 	// Retry when it exits during startup, choosing a new port each time.
@@ -44,40 +47,66 @@ func (d *Daemon) serveOpenCodePrivate(ctx context.Context, s openCodeServe) (ope
 			return nil, err
 		}
 		api := openCodeWorkerAPI(ctx, base, s.password)
-	wait:
-		for {
-			if routes, routeErr := d.discoverOpenCodeRoutes(ctx, base, s.password, version, identity); routeErr == nil {
-				infoPath, pathErr := routes.Path(opencodeapi.Info, "")
-				if pathErr != nil {
-					s.kill("startup_failure")
-					return nil, pathErr
-				}
-				if info, code, infoErr := api(opencodeapi.Info.Method(), infoPath, nil); infoErr == nil && code == http.StatusOK {
-					if v := parseOpenCodeInfoVersion(info); v != "" {
-						s.setVersion(v)
-					}
-					if s.ready != nil {
-						if err := s.ready(info); err != nil {
-							s.kill("startup_failure")
-							return nil, err
-						}
-					}
-					return api, nil
-				}
+		_, info, reported, err := d.waitOpenCodeReady(ctx, api, base, s.password, version, identity, s.gone)
+		if err != nil {
+			if errors.Is(err, errOpenCodeGone) {
+				s.kill("crash")
+				continue
 			}
-			select {
-			case <-ctx.Done():
+			if ctx.Err() != nil {
 				s.kill("startup_timeout")
 				return nil, fmt.Errorf("%s did not start in time", s.label)
-			case <-time.After(100 * time.Millisecond):
 			}
-			if s.gone() {
-				s.kill("crash")
-				break wait
+			s.kill("startup_failure")
+			return nil, err
+		}
+		if reported != "" {
+			s.setVersion(reported)
+		}
+		if s.ready != nil {
+			if err := s.ready(info); err != nil {
+				s.kill("startup_failure")
+				return nil, err
 			}
 		}
+		return api, nil
 	}
 	return nil, errors.New(s.label + " exited at start")
+}
+
+// waitOpenCodeReady polls a private OpenCode server until its info route
+// answers. It returns the routes that reached it, the info body and the version
+// the server reported. When the server reports another version, the routes are
+// discovered again for that version. gone, when set, ends the wait once the
+// process has exited.
+func (d *Daemon) waitOpenCodeReady(ctx context.Context, api opencodeAPI, base, password, version, identity string, gone func() bool) (opencodeapi.Routes, []byte, string, error) {
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if routes, routeErr := d.discoverOpenCodeRoutes(ctx, base, password, version, identity); routeErr == nil {
+			infoPath, pathErr := routes.Path(opencodeapi.Info, "")
+			if pathErr != nil {
+				return opencodeapi.Routes{}, nil, "", pathErr
+			}
+			if info, code, infoErr := api(opencodeapi.Info.Method(), infoPath, nil); infoErr == nil && code == http.StatusOK {
+				reported := parseOpenCodeInfoVersion(info)
+				if reported != "" && reported != version {
+					if updated, uerr := d.discoverOpenCodeRoutes(ctx, base, password, reported, identity); uerr == nil {
+						routes = updated
+					}
+				}
+				return routes, info, reported, nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return opencodeapi.Routes{}, nil, "", ctx.Err()
+		case <-ticker.C:
+		}
+		if gone != nil && gone() {
+			return opencodeapi.Routes{}, nil, "", errOpenCodeGone
+		}
+	}
 }
 
 func portURL(port int) string { return "http://127.0.0.1:" + strconv.Itoa(port) }

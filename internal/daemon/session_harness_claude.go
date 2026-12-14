@@ -468,3 +468,27 @@ func (claudeSessionHarness) stop(ctx context.Context, d *Daemon, in sessionStopI
 	}
 	return in.result, nil
 }
+
+func (claudeSessionHarness) modelTestArgs(_ context.Context, _ string, sel protocol.ModelSelection) ([]string, error) {
+	modelArgs, err := sel.Arguments(nil)
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{"-p"}, modelArgs...), nil
+}
+
+// roleProbe asks for the JSON result, which says whether the turn failed.
+func (claudeSessionHarness) roleProbe() ([]string, func([]byte) string, func(), error) {
+	readAnswer := func(stdout []byte) string {
+		var result struct {
+			Type    string `json:"type"`
+			IsError bool   `json:"is_error"`
+			Result  string `json:"result"`
+		}
+		if json.Unmarshal(stdout, &result) == nil && result.Type == "result" && !result.IsError {
+			return result.Result
+		}
+		return ""
+	}
+	return []string{"--output-format", "json"}, readAnswer, probeNoCleanup, nil
+}

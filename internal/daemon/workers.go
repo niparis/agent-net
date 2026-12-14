@@ -357,6 +357,50 @@ type resumer interface {
 	resume(ctx context.Context, d *Daemon, w *worker) error
 }
 
+// sessionCleaner is a launcher whose ended workers have a harness session the
+// retention pass deletes. refuseCleanup says why a row must not be touched.
+// preserveFolder keeps the worker folder when session deletion is switched off.
+type sessionCleaner interface {
+	refuseCleanup(r workerRow) error
+	deleteSession(ctx context.Context, d *Daemon, r workerRow) error
+	preserveFolder() bool
+}
+
+// resumeRefuser is a launcher whose harness cannot open an ended session again.
+type resumeRefuser interface {
+	cannotResumeReason() string
+}
+
+// defaultLaunchers is the launcher of each harness that runs workers.
+func defaultLaunchers() map[string]launcher {
+	return map[string]launcher{"opencode": opencodeLauncher{}, "claude": claudeLauncher{},
+		"pi": piLauncher{}, "codex": codexLauncher{}, "agy": agyLauncher{}}
+}
+
+// bareLaunchers serves a daemon made without New, as in unit tests.
+var bareLaunchers = defaultLaunchers()
+
+// launcherFor is the launcher of one harness, or nil when it has none.
+func (d *Daemon) launcherFor(harness string) launcher {
+	if d.launchers == nil {
+		return bareLaunchers[harness]
+	}
+	return d.launchers[harness]
+}
+
+// resumerFor is the launcher that starts an ended worker of a harness again.
+func (d *Daemon) resumerFor(harness string) (resumer, error) {
+	ln := d.launcherFor(harness)
+	if ln == nil {
+		return nil, fmt.Errorf("this daemon cannot start %q workers", harness)
+	}
+	rs, ok := ln.(resumer)
+	if !ok {
+		return nil, fmt.Errorf("a %s worker cannot be started again: %s", harness, cannotResumeReason(harness))
+	}
+	return rs, nil
+}
+
 func (d *Daemon) workerInfo(w *worker) *protocol.WorkerInfo {
 	d.wmu.Lock()
 	defer d.wmu.Unlock()
@@ -1451,12 +1495,8 @@ func (d *Daemon) resumeWorkerSession(ctx context.Context, sessionID, requester s
 		// Retention cleanup owns deletion and retries failed harness calls.
 		return nil, fmt.Errorf("worker %s started more than %s ago (the longest run time), so it cannot be started again", sessionID, set.MaxAge)
 	}
-	ln := d.launchers[row.Harness]
-	if ln == nil {
-		return nil, fmt.Errorf("this daemon cannot start %q workers", row.Harness)
-	}
-	if _, ok := ln.(resumer); !ok {
-		return nil, fmt.Errorf("a %s worker cannot be started again: %s", row.Harness, cannotResumeReason(row.Harness))
+	if _, err := d.resumerFor(row.Harness); err != nil {
+		return nil, err
 	}
 
 	if canWait {
@@ -1496,13 +1536,9 @@ func (d *Daemon) resumeWait() time.Duration {
 // runWorkerResume starts the worker process for an ended worker.
 // The caller holds d.resumeMu and has already reserved the base.
 func (d *Daemon) runWorkerResume(ctx context.Context, row workerRow, set WorkerSettings) (*worker, error) {
-	ln := d.launchers[row.Harness]
-	if ln == nil {
-		return nil, fmt.Errorf("this daemon cannot start %q workers", row.Harness)
-	}
-	rs, ok := ln.(resumer)
-	if !ok {
-		return nil, fmt.Errorf("a %s worker cannot be started again: %s", row.Harness, cannotResumeReason(row.Harness))
+	rs, err := d.resumerFor(row.Harness)
+	if err != nil {
+		return nil, err
 	}
 	// A follow-up stays in the OS sandbox the worker started in, and goes in
 	// it when the switch is on now.
@@ -1591,9 +1627,8 @@ func (d *Daemon) runWorkerResume(ctx context.Context, row workerRow, set WorkerS
 
 // cannotResumeReason says why a harness cannot open an ended session again.
 func cannotResumeReason(harness string) string {
-	switch harness {
-	case "pi":
-		return "Pi's rpc mode cannot open an existing session; the daemon starts a new one with --session-id, and Pi has no resume flag. Read the old session with `agent-net show`, or open its session file in Pi."
+	if r, ok := bareLaunchers[harness].(resumeRefuser); ok {
+		return r.cannotResumeReason()
 	}
 	return "the daemon does not know how to open an existing session of this harness"
 }
@@ -1602,7 +1637,7 @@ func cannotResumeReason(harness string) string {
 // drops its copy of the worker at the next worker.cleanup.
 func (d *Daemon) dropWorkerRow(r workerRow) bool {
 	set := d.workerSettings("")
-	if set.DeleteSessions != nil && !*set.DeleteSessions && r.Harness == "opencode" {
+	if cleaner, ok := d.launcherFor(r.Harness).(sessionCleaner); ok && cleaner.preserveFolder() && set.DeleteSessions != nil && !*set.DeleteSessions {
 		// Preserve the only copy of the conversation when deletion is disabled.
 		d.st.deleteWorker(r.ID)
 		d.releaseWorkerReport(r.ID)
