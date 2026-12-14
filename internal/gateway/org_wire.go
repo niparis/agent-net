@@ -573,7 +573,6 @@ type mergerLeads = org.MergerLeads
 type repoSchema = org.RepoSchema
 type leadPin = org.LeadPin
 type leadPick = org.LeadPick
-type leadQuotaReader = org.LeadQuotaReader
 type repoRef = org.RepoRef
 type sessionLeadInfo = org.SessionLeadInfo
 
@@ -780,8 +779,8 @@ func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*org.
 }
 
 // routeLead is the store's path: it reads the store's busy callback.
-func (s *Store) routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaReader) (string, error) {
-	return s.org().RouteLead(tx, m, now, quota)
+func (s *Store) routeLead(tx *sql.Tx, m *protocol.Message, now time.Time) (string, error) {
+	return s.org().RouteLead(tx, m, now)
 }
 
 // Package functions.
@@ -840,10 +839,6 @@ func liveLeadSessionQ(q leadDB, agent, repo string, now time.Time) (id, name str
 
 func leadPinInfoQ(q leadDB, agent string, now time.Time) (leadPin, error) {
 	return org.LeadPinInfoQ(q, agent, now)
-}
-
-func redirectLeadSessionQ(q leadDB, agent, repo string, now time.Time, quota leadQuotaReader) (leadPick, bool, error) {
-	return org.RedirectLeadSessionQ(q, agent, repo, now, quota)
 }
 
 func resolveLeadSession(q leadDB, agent, repo string, now time.Time) (string, error) {
@@ -925,8 +920,8 @@ func agentIDsQ(q askDB, query string, args ...any) ([]string, error) {
 
 // routeLead is the package path the tests call: the busy reader is the
 // gateway's own, so no store is needed.
-func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaReader) (string, error) {
-	return org.RouteLeadWith(tx, m, now, quota, busyForText)
+func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time) (string, error) {
+	return org.RouteLeadWith(tx, m, now, busyForText)
 }
 
 // firstNonEmpty returns the first value that is not empty. The body lives in

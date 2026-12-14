@@ -50,12 +50,8 @@ type Store struct {
 	stateTopicBumps sync.Map
 	// picker is a test hook: a table set here is read before the worker
 	// store's own cache (paused_model_test.go).
-	picker     pickerState
-	reminderMu sync.Mutex
+	picker pickerState
 
-	// leadQuota holds the pinned lead sessions that are out of quota (lead_quota.go).
-	leadQuota       atomic.Pointer[leadQuotaVerdicts]
-	reminderOffline map[string]bool
 	checkMu         sync.Mutex
 	pendingMu       sync.Mutex
 	pendingEpisodes map[string]pendingEpisode
@@ -2270,11 +2266,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 	if !s.allow(p.Sender) {
 		return msg, false, reject("rate limit: at most %d messages per minute per session", protocol.RatePerMinute)
 	}
-	if !p.Ack && p.Type != protocol.TypeAck {
-		if err := checkInboxLimit(tx, p, p.FromCTO && p.OwnerApproved, s.now().UnixNano()); err != nil {
-			return msg, false, err
-		}
-	}
 
 	now := s.now()
 	m := protocol.Message{
@@ -2402,7 +2393,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 		}
 	}
 	if route != nil && p.LeadAddress == "" {
-		*route, err = s.routeLead(tx, &m, s.now(), s.leadQuotaOut)
+		*route, err = s.routeLead(tx, &m, s.now())
 		if err != nil {
 			return msg, false, err
 		}
@@ -2433,8 +2424,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 	}
 	// Apply this after lead and legacy routing, against the actual recipient.
 	// A reply remains permitted throughout a CTO-started conversation.
-	leadRequest := false
-	leadAgent := ""
 	if m.To == ctoID && ctoID != "" {
 		var harness string
 		if err = tx.QueryRow(`SELECT harness FROM sessions WHERE id=?`, m.From).Scan(&harness); err != nil {
@@ -2464,11 +2453,10 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 		// notice is never such a request: only a CTO worker sends one
 		// unasked, and any worker may answer in a CTO thread (above).
 		if !allowed && m.Type == protocol.TypeRequest && m.ParentID == "" && !threaded && !p.WorkerNotice {
-			leadAgent, allowed, err = ctoMayAskQ(tx, m.From)
+			_, allowed, err = ctoMayAskQ(tx, m.From)
 			if err != nil {
 				return msg, false, err
 			}
-			leadRequest = allowed
 		}
 		if !allowed {
 			// The refusal names the session's lead, as its place text does.
@@ -2478,28 +2466,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 				return msg, false, reject("The CTO only takes replies. Ask your lead, %s, or wait for the CTO to ask you.", sessionLabel(tx, lead))
 			}
 			return msg, false, reject("The CTO only takes replies. Ask your owner, or wait for the CTO to ask you.")
-		}
-	}
-	// A lead's first requests in the window go at once; later ones
-	// wait for the CTO and are released when the window allows.
-	holdKind := ""
-	var holdUntil int64
-	if leadRequest {
-		until, limit, label, err := ctoRequestHold(tx, leadAgent, ctoID, now, "")
-		if err != nil {
-			return msg, false, err
-		}
-		if !until.IsZero() {
-			holdKind = ctoRateHoldKind
-			holdUntil = until.UnixNano()
-			m.State = protocol.StateHeld
-			if route != nil {
-				note := ctoHoldNote(limit, label, until, now.Location())
-				if *route != "" {
-					*route += "\n"
-				}
-				*route += note
-			}
 		}
 	}
 	if m.Type == protocol.TypeRequest && !m.FromCTO && m.To != ctoID {
@@ -2567,11 +2533,11 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 	_, err = tx.Exec(`INSERT INTO messages (id, conversation_id, parent_id, sender, recipient, type, body, hop,
 		idem_key, created_at, expires_at, state, sender_cto, owner_approved, worker_task, is_order, urgent, hold_kind, hold_until, files, progress, progress_until) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body, m.Hop,
-		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State, m.FromCTO, m.OwnerApproved, workerTask, m.IsOrder, m.Urgent, holdKind, holdUntil, filesJSON, progress, progressUntil)
+		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State, m.FromCTO, m.OwnerApproved, workerTask, m.IsOrder, m.Urgent, "", int64(0), filesJSON, progress, progressUntil)
 	if err != nil {
 		return msg, false, err
 	}
-	if m.State == protocol.StateHeld && holdKind == "" {
+	if m.State == protocol.StateHeld {
 		body := fmt.Sprintf("Held message %s from %s to %s needs owner approval:\n%s\nIf the owner agrees, answer it with held_answer, message_id %s, action a to deliver or r to refuse.",
 			m.ID, sessionLabel(tx, m.From), sessionLabel(tx, m.To), askFirstLine(m.Body, 400), m.ID)
 		if _, _, err := s.sendToCTO(tx, m.From, "held:"+m.ID, body); err != nil {
@@ -2775,15 +2741,6 @@ func (s *Store) Pending(nodeID string, includeDispatched bool) ([]protocol.Messa
 		if !current {
 			continue
 		}
-		if needsReminderCheck(m) {
-			eligible, err := s.reminderEligible(m.ParentID)
-			if err != nil {
-				return nil, err
-			}
-			if !eligible {
-				continue
-			}
-		}
 		filtered = append(filtered, m)
 	}
 	return filtered, nil
@@ -2814,7 +2771,7 @@ func (s *Store) ApplyDelivery(id, state, detail string) error {
 }
 
 // HoldDelivery records that Claude Code kept a delivered message for review.
-// It is not delivered, so it is not reminded, and it does not open a held ask:
+// It is not delivered, and it does not open a held ask:
 // the owner releases it in the Claude session, not at the gateway. A batch
 // carrier carries every original with it, so the whole batch is held. A later
 // delivered report is not a release and leaves the hold; ReleaseDelivery is.

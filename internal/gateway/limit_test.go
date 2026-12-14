@@ -8,41 +8,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A session under a provider usage limit cannot answer: the store keeps what
-// its daemon reports, and the reminder waits for the reset.
-func TestReminderSkipsLimitedSessionUntilReset(t *testing.T) {
-	t.Parallel()
-	s, c := newTestStore(t)
-	a, b := twoSessions(t, s)
-	if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Body: "help", Type: protocol.TypeRequest}); err != nil {
-		t.Fatal(err)
-	}
-	var node string
-	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, b).Scan(&node); err != nil {
-		t.Fatal(err)
-	}
-	until := c.t.Add(102 * time.Minute)
-	if _, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "nb", Name: "bob", Status: "idle",
-		LimitedUntil: until.Unix(), LimitedReason: "ChatGPT usage limit"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec("UPDATE sessions SET status='idle', last_active=? WHERE id=?", c.t.UnixNano(), b); err != nil {
-		t.Fatal(err)
-	}
-	v, ok, err := s.Agent(b)
-	if err != nil || !ok || v.LimitedUntil != until.Unix() || v.LimitedReason != "ChatGPT usage limit" || !v.Limited(c.t) {
-		t.Fatalf("view = %+v %v %v", v, ok, err)
-	}
-	c.advance(3 * time.Minute)
-	if r, err := s.remindPending(); err != nil || len(r) != 0 {
-		t.Fatalf("a limited session got a reminder: %+v %v", r, err)
-	}
-	c.set(until.Add(time.Minute))
-	if r, err := s.remindPending(); err != nil || len(r) != 1 {
-		t.Fatalf("no reminder after the reset: %+v %v", r, err)
-	}
-}
-
 // A daemon that reports no limit clears it.
 func TestLimitClearsWhenDaemonReportsNone(t *testing.T) {
 	t.Parallel()

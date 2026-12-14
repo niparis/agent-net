@@ -16,12 +16,6 @@ import (
 // notice, also across gateway restarts.
 const undeliveredKeyPrefix = "undelivered:"
 
-// needsReminderCheck tells whether a message is a reminder from agent-net,
-// which is only delivered while the request it is about is still open.
-func needsReminderCheck(m protocol.Message) bool {
-	return m.From == "agent-net" && strings.HasPrefix(m.IdempotencyKey, "reminder:")
-}
-
 // undeliveredNotice stores one notice to the sender of m, which has reached a
 // final failed state: "message to X was not delivered: reason". When the
 // message may have arrived, it says "may not have arrived" instead. No notice

@@ -301,10 +301,22 @@ func (s *Store) StuckBusySessions() ([]string, error) {
 	return out, rows.Err()
 }
 
-// queueStatusFor returns a message with its queue fields filled in, if it is
-// still waiting. It is the value msg.send and agent_message_status return.
-func (s *Store) queueStatusFor(m protocol.Message) protocol.Message {
-	return s.enrichQueue(m)
+// busyForText is how long a live session has been in its current turn, such as
+// "23m". It is "" when the session is not busy.
+func busyForText(q leadDB, session string, now time.Time) (string, error) {
+	var status string
+	var since int64
+	err := q.QueryRow(`SELECT COALESCE(status,''),COALESCE(busy_since,0) FROM sessions WHERE id=? AND online=1`, session).Scan(&status, &since)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if status != "busy" || since <= 0 {
+		return "", nil
+	}
+	return durationText(now.Sub(time.Unix(0, since))), nil
 }
 
 // setBusySince records the start of a busy stretch, and keeps the start of the

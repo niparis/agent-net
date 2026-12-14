@@ -62,55 +62,6 @@ func TestAckClosesRequestWithoutDelivery(t *testing.T) {
 	}
 }
 
-// An ack answers a request, so the reminder loop sends nothing for it.
-func TestAckStopsTheReminder(t *testing.T) {
-	t.Parallel()
-	s, c := newTestStore(t)
-	a, b := twoSessions(t, s)
-	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeRequest, Body: "status report"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec("UPDATE sessions SET status='idle', last_active=? WHERE id=?", c.t.UnixNano(), b); err != nil {
-		t.Fatal(err)
-	}
-	c.advance(3 * time.Minute)
-	if _, _, err = s.StoreMessage(protocol.MsgSend{Sender: b, Recipient: a, ParentID: req.ID, Ack: true}); err != nil {
-		t.Fatal(err)
-	}
-	reminders, err := s.remindPending()
-	if err != nil || len(reminders) != 0 {
-		t.Fatalf("reminders after ack: %+v %v", reminders, err)
-	}
-}
-
-// An ack after a reminder counts as answered after the reminder.
-func TestAckAfterReminderCountsAnswered(t *testing.T) {
-	t.Parallel()
-	s, c := newTestStore(t)
-	a, b := twoSessions(t, s)
-	req, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeRequest, Body: "status report"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec("UPDATE sessions SET status='idle', last_active=? WHERE id=?", c.t.UnixNano(), b); err != nil {
-		t.Fatal(err)
-	}
-	c.advance(3 * time.Minute)
-	reminders, err := s.remindPending()
-	if err != nil || len(reminders) != 1 {
-		t.Fatalf("reminders: %+v %v", reminders, err)
-	}
-	c.advance(5 * time.Minute)
-	if _, _, err = s.StoreMessage(protocol.MsgSend{Sender: b, Recipient: a, ParentID: req.ID, Ack: true}); err != nil {
-		t.Fatal(err)
-	}
-	counts, err := s.SessionCounts(24 * time.Hour)
-	if err != nil || counts.PendingAnsweredAfterReminder != 1 {
-		t.Fatalf("counts = %+v, %v", counts, err)
-	}
-}
-
 // ack cannot carry an outcome.
 func TestAckRefusedWithOutcome(t *testing.T) {
 	t.Parallel()
@@ -309,8 +260,8 @@ func TestAckToEndedWorkerLeavesWorkerEndedNoResume(t *testing.T) {
 	}
 }
 
-// An ack closes the request: no reply reminder later.
-func TestAckToEndedWorkerClosesRequestNoReminder(t *testing.T) {
+// An ack closes a request from an ended worker.
+func TestAckToEndedWorkerClosesRequest(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)
 	node, _, _ := s.CreateNode("host1", "linux")
@@ -355,11 +306,6 @@ func TestAckToEndedWorkerClosesRequestNoReminder(t *testing.T) {
 		t.Fatalf("request state = %q; want %q", got.State, protocol.StateAcknowledged)
 	}
 
-	reminders, err := s.remindPending()
-	if err != nil || len(reminders) != 0 {
-		t.Fatalf("reminders after ack: %+v, %v", reminders, err)
-	}
-
 	// Batch message carrier attributed to ended worker also closed on ack.
 	carrier, _, err := s.StoreMessage(protocol.MsgSend{
 		Sender:    workerID,
@@ -396,11 +342,6 @@ func TestAckToEndedWorkerClosesRequestNoReminder(t *testing.T) {
 	childGot, _, err := s.Message(child.ID)
 	if err != nil || childGot.State != protocol.StateAcknowledged {
 		t.Fatalf("child request state = %q; want %q", childGot.State, protocol.StateAcknowledged)
-	}
-
-	reminders, err = s.remindPending()
-	if err != nil || len(reminders) != 0 {
-		t.Fatalf("reminders after batch ack: %+v, %v", reminders, err)
 	}
 }
 

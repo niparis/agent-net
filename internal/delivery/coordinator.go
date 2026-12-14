@@ -48,10 +48,9 @@ type CoordDeps struct {
 	WakeInFlight    func(session string) bool
 	// DueNudgeSessions lists the sessions a pass flushes for: due step
 	// reminders and stuck tasks.
-	DueNudgeSessions    func(stuck time.Duration, snapshot ...string) (map[string]bool, error)
-	RemindPendingBefore func(before time.Time, sessions map[string]bool) ([]protocol.Message, error)
-	BeginNudgeBatch     func(ctx context.Context, seed protocol.Message) (context.Context, func())
-	DispatchNudge       func(ctx context.Context, m protocol.Message)
+	DueNudgeSessions func(stuck time.Duration, snapshot ...string) (map[string]bool, error)
+	BeginNudgeBatch  func(ctx context.Context, seed protocol.Message) (context.Context, func())
+	DispatchNudge    func(ctx context.Context, m protocol.Message)
 }
 
 // Coordinator drives the step tasks of one store. It starts timers but no
@@ -499,15 +498,6 @@ func (c *Coordinator) dispatchStepTasks(ctx context.Context, seed protocol.Messa
 	}
 	ctx = context.WithValue(ctx, nudgeDueKey{}, dueSessions)
 	c.checkStuckStepTasks(ctx, stuckLimit, dueSessions)
-	if c.deps.RemindPendingBefore != nil {
-		reminders, err := c.deps.RemindPendingBefore(horizon, dueSessions)
-		if err != nil {
-			c.logLine("error", "where", "pending reminders", "err", err)
-		}
-		for _, m := range reminders {
-			c.dispatchNudge(ctx, m)
-		}
-	}
 
 	recentBySession := map[string]bool{}
 	for session := range groups {

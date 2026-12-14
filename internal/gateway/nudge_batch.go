@@ -18,24 +18,6 @@ type nudgeCollection struct{ messages []protocol.Message }
 // Future candidates alone never trigger a send.
 func (s *Store) dueNudgeSessions(stuck time.Duration, snapshot ...string) (map[string]bool, error) {
 	out := map[string]bool{}
-	rows, err := s.db.Query(`SELECT DISTINCT q.recipient`+remindableRequest+` AND q.reminded=0 AND dst.online=1`, s.reminderArgs()...)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			break
-		}
-		out[id] = true
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
 	if stuck <= 0 {
 		return out, nil
 	}
@@ -122,8 +104,8 @@ func (g *Gateway) flushNudges(ctx context.Context, batch *nudgeCollection) bool 
 	return started
 }
 
-// combineNudges uses the existing durable batch links. The original reminder
-// flags and task associations remain attached to their own audit messages.
+// combineNudges uses the existing durable batch links. The originals keep
+// their task associations and audit records.
 func (s *Store) combineNudges(ms []protocol.Message) (protocol.Message, error) {
 	if len(ms) == 1 {
 		return ms[0], nil
@@ -182,11 +164,7 @@ func (s *Store) currentNudge(m protocol.Message) (protocol.Message, bool, error)
 	for _, part := range m.Batch {
 		ok := true
 		var err error
-		if needsReminderCheck(part) {
-			ok, err = s.reminderEligible(part.ParentID)
-		} else if needsRedirectReminderCheck(part) {
-			ok, err = s.redirectReminderEligible(part.ParentID)
-		} else if strings.HasPrefix(part.IdempotencyKey, "step_") {
+		if strings.HasPrefix(part.IdempotencyKey, "step_") {
 			ok, err = s.stepMessageCurrent(part.ID)
 		}
 		if err != nil {

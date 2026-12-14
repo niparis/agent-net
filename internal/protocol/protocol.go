@@ -109,8 +109,7 @@ type Message struct {
 	// gateway checked that the sender is above the recipient in the tree.
 	IsOrder bool `json:"is_order,omitempty"`
 	// Urgent is the sender's request to deliver this message ahead of older
-	// held messages. It still counts toward the recipient's inbox limit
-	// (decision 0130).
+	// held messages.
 	Urgent bool `json:"urgent,omitempty"`
 	// HeldForBusy is true while the gateway keeps this message because the
 	// recipient is running a turn. It stays state stored until the gateway
@@ -122,14 +121,6 @@ type Message struct {
 	// BatchCarrier is the ID of the batch message this message waits in. It
 	// stays in the gateway and is not sent over the wire.
 	BatchCarrier string `json:"-"`
-	// QueuePosition is the place of a waiting message in its recipient's
-	// gateway queue, 1 being next, and QueueWaiting is how many messages wait
-	// for that recipient. Both are filled on read, never stored.
-	QueuePosition int `json:"queue_position,omitempty"`
-	QueueWaiting  int `json:"queue_waiting,omitempty"`
-	// BusyForSeconds is how long the recipient has been busy, filled on read
-	// when the recipient is busy. Zero otherwise.
-	BusyForSeconds int64 `json:"busy_for_seconds,omitempty"`
 	// AuthorityNote is agent-net's label for an order, or for a reply from
 	// above (advice). The gateway fills it on every delivery from the live
 	// tree, and a sender cannot set it (decision 0089).

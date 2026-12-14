@@ -7,18 +7,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func TestNoticeReminderClassification(t *testing.T) {
-	t.Parallel()
-	for _, key := range []string{"check:s:day:1", "step-closed_abc", "step_abc"} {
-		if needsReminderCheck(protocol.Message{From: "agent-net", IdempotencyKey: key}) {
-			t.Errorf("%s classified as reminder", key)
-		}
-	}
-	if !needsReminderCheck(protocol.Message{From: "agent-net", IdempotencyKey: "reminder:m"}) {
-		t.Fatal("reminder not classified")
-	}
-}
-
 func TestNoticeRetirementAndStall(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)

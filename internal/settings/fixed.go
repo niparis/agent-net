@@ -9,8 +9,6 @@ const (
 	FixedCharterConsumerTextEscalate         = "\"escalate changes requested by consumers to the owner\""
 	FixedCharterConsumerTextFree             = "\"accept requests from consumers freely\""
 	FixedCharterConsumerTextStrict           = "\"judge requests from consumers strictly\""
-	FixedCtoRequestsPerDay                   = "10"
-	FixedCtoRequestsPerHour                  = "3"
 	FixedDeliveryCallerReviewAndMerge        = "\"Before you tell your user it is done: read {{where}}, follow the accept contract, then report what you checked. The test step owns test suites. Merge only if your user asked.\""
 	FixedDeliveryCleanupFirstDelay           = "\"1m\""
 	FixedDeliveryCleanupInterval             = "\"30m\""
@@ -65,7 +63,6 @@ const (
 	FixedGuidanceWaitForWorkerNotice         = "\"- **Workers:** wait for their notice, do not poll; read the diff and check the tests before calling it done; merge only when asked.\""
 	FixedGuidanceWorkerBriefPrecedence       = "\"- **If you are a worker** (your brief starts with `[agent-net worker brief]`), follow the brief instead.\""
 	FixedMergerTestTimeout                   = "\"90m\""
-	FixedMessagesInboxLimit                  = "5"
 	FixedMessagesOwedReplyAskAfter           = "\"10m\""
 	FixedMessagesOwedReplyNudgeAfter         = "\"15m\""
 	FixedMessagesOwedReplyProgressGrace      = "\"2h\""
@@ -124,8 +121,6 @@ var fixedValues = map[string]string{
 	"charter.consumer_text_escalate":            FixedCharterConsumerTextEscalate,
 	"charter.consumer_text_free":                FixedCharterConsumerTextFree,
 	"charter.consumer_text_strict":              FixedCharterConsumerTextStrict,
-	"cto.requests_per_day":                      FixedCtoRequestsPerDay,
-	"cto.requests_per_hour":                     FixedCtoRequestsPerHour,
 	"delivery.caller_review_and_merge":          FixedDeliveryCallerReviewAndMerge,
 	"delivery.cleanup_first_delay":              FixedDeliveryCleanupFirstDelay,
 	"delivery.cleanup_interval":                 FixedDeliveryCleanupInterval,
@@ -180,7 +175,6 @@ var fixedValues = map[string]string{
 	"guidance.wait_for_worker_notice":           FixedGuidanceWaitForWorkerNotice,
 	"guidance.worker_brief_precedence":          FixedGuidanceWorkerBriefPrecedence,
 	"merger.test_timeout":                       FixedMergerTestTimeout,
-	"messages.inbox_limit":                      FixedMessagesInboxLimit,
 	"messages.owed_reply_ask_after":             FixedMessagesOwedReplyAskAfter,
 	"messages.owed_reply_nudge_after":           FixedMessagesOwedReplyNudgeAfter,
 	"messages.owed_reply_progress_grace":        FixedMessagesOwedReplyProgressGrace,

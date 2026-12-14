@@ -215,7 +215,6 @@ func TestWakeDailyCapIsSeparateFromTheCheckCap(t *testing.T) {
 			t.Fatal(err)
 		}
 		// A new message is progress, so the wake streak and the check streak reset.
-		// The session has read its earlier messages, so they no longer count toward the inbox limit.
 		readInbox(t, s, b)
 		c.advance(time.Minute)
 		if _, _, err := send(s, a, b, fmt.Sprintf("new-work-%d", i), ""); err != nil {

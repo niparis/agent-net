@@ -420,22 +420,3 @@ func TestSessionRowsSayWaitingForItsUser(t *testing.T) {
 		t.Fatalf("row after the wait: %+v", full.Session)
 	}
 }
-
-// The reminder count counts reminders only, not agent-net's other notices.
-func TestReminderCountLeavesOutOtherNotices(t *testing.T) {
-	t.Parallel()
-	s, c := newTestStore(t)
-	a, b := twoSessions(t, s)
-	setWait(t, s, b, &protocol.Waiting{Kind: protocol.WaitingQuestion, Text: "Merge?", Since: c.t.Unix()})
-	if _, _, noticed := deliver(t, s, a, b, "waits"); !noticed {
-		t.Fatal("no waiting notice")
-	}
-	m := sendBody(t, s, a, b, "fails", "hi")
-	if _, noticed, err := s.ApplyDeliveryReport(m.ID, protocol.StateFailed, "plugin refused: busy"); err != nil || !noticed {
-		t.Fatalf("undelivered notice: %v %v", noticed, err)
-	}
-	counts, err := s.SessionCounts(24 * time.Hour)
-	if err != nil || counts.PendingReminders != 0 {
-		t.Fatalf("counts: %+v %v", counts, err)
-	}
-}

@@ -88,9 +88,6 @@ func TestNotStartedNoticeIsFromAgentNet(t *testing.T) {
 	if got.FromHarness == protocol.OwnerHarness || got.FromWorker || got.FromCTO || got.OwnerApproved {
 		t.Fatalf("the notice carries authority: %+v", got)
 	}
-	if needsReminderCheck(got) {
-		t.Fatal("the notice is held back as a reminder of an open request")
-	}
 	if !strings.HasPrefix(got.Body, "[agent-net worker notice]\nstatus: not started\nnote: ") || !strings.Contains(got.Body, "gateway did not answer in time") || !strings.Contains(got.Body, "project shop") {
 		t.Fatalf("body: %q", got.Body)
 	}
