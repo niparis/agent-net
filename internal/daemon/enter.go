@@ -130,7 +130,7 @@ func (d *Daemon) remoteEnterCommand(host string, plan protocol.EnterPlan) protoc
 			return protocol.EnterPlan{Host: host, Note: fmt.Sprintf("Update herdr here first: %s would replace %s on %s.", have, plan.HerdrVersion, host)}
 		}
 		return protocol.EnterPlan{
-			Argv: herdrRemoteArgv(localHerdr, target, plan.HerdrSession), Env: d.herdrRemoteEnv(), Host: host,
+			Argv: herdrRemoteArgv(localHerdr, target, plan.HerdrSession), Env: d.herdrRemoteEnv(localHerdr, plan.HerdrSession), Host: host,
 			Note: fmt.Sprintf("Opens herdr on %s; the session is pane %s. Detach with ctrl+b then q (herdr's prefix + q) to come back here; the session keeps running.", host, plan.HerdrPane),
 		}
 	}

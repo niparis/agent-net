@@ -812,8 +812,14 @@ func TestRemoteEnterKeepsHerdrClientOutOfOwnerSessions(t *testing.T) {
 	if want := filepath.Join(state, "herdr-remote"); p.Env["XDG_CONFIG_HOME"] != want {
 		t.Fatalf("client config folder %q, want %q", p.Env["XDG_CONFIG_HOME"], want)
 	}
-	if p.Env["HERDR_CONFIG_PATH"] != config {
-		t.Fatalf("client config %q, want the owner's %q", p.Env["HERDR_CONFIG_PATH"], config)
+	// herdr 0.9 draws the sidebar in the client, from the client's config, so the
+	// client of agent-net's session needs agent-net's config, not the owner's.
+	if want := agentNetHerdrConfigPath(); p.Env["HERDR_CONFIG_PATH"] != want || !herdrSidebarHidden(want) {
+		t.Fatalf("client config %q, want agent-net's %q with the sidebar hidden", p.Env["HERDR_CONFIG_PATH"], want)
+	}
+	// An owner's session keeps the owner's config and sidebar.
+	if p := d.wrapRemoteEnter("research", protocol.EnterPlan{Argv: []string{"true"}, HerdrPane: "w1:p1", HerdrSession: "mine", Note: "remote"}); p.Env["HERDR_CONFIG_PATH"] != config {
+		t.Fatalf("owner session client config %q, want the owner's %q", p.Env["HERDR_CONFIG_PATH"], config)
 	}
 	if strings.HasPrefix(p.Env["XDG_CONFIG_HOME"], filepath.Join(owner, "herdr")) {
 		t.Fatalf("remote client writes into the owner's herdr folder: %q", p.Env["XDG_CONFIG_HOME"])

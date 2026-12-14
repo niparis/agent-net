@@ -120,18 +120,30 @@ func herdrHasSidebarSetting(bin string) bool {
 // and the daemon log says why.
 func (d *Daemon) agentNetHerdrServerEnv(bin string) []string {
 	env := herdrCleanEnv()
-	var reason string
-	if !herdrHasSidebarSetting(bin) {
-		reason = fmt.Sprintf("herdr at %s has no %s setting", bin, herdrSidebarSetting)
-	} else if owner, err := herdrOwnConfigPath(); err != nil {
-		reason = err.Error()
-	} else if path, err := agentNetHerdrConfig(owner); err != nil {
-		reason = err.Error()
-	} else {
+	owner, err := herdrOwnConfigPath()
+	path, reason := agentNetHerdrConfigFor(bin, owner, err)
+	if reason == "" {
 		return append(env, "HERDR_CONFIG_PATH="+path)
 	}
 	if d.log != nil {
 		d.Logf("agent-net's herdr server opens with its sidebar shown: %s", reason)
 	}
 	return env
+}
+
+// agentNetHerdrConfigFor writes agent-net's herdr config and returns its path,
+// or a reason when this herdr cannot use it. ownerErr is the error of finding
+// the owner's config.
+func agentNetHerdrConfigFor(bin, owner string, ownerErr error) (path, reason string) {
+	if !herdrHasSidebarSetting(bin) {
+		return "", fmt.Sprintf("herdr at %s has no %s setting", bin, herdrSidebarSetting)
+	}
+	if ownerErr != nil {
+		return "", ownerErr.Error()
+	}
+	path, err := agentNetHerdrConfig(owner)
+	if err != nil {
+		return "", err.Error()
+	}
+	return path, ""
 }

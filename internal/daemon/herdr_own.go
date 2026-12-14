@@ -41,12 +41,26 @@ func herdrRemoteArgv(bin, target, session string) []string {
 // <XDG_CONFIG_HOME>/herdr/sessions/<name>, the same folder as a local server of
 // that name. A remote open named agent-net would therefore write into the local
 // agent-net server's folder and could take its sockets with it. Point the
-// client at agent-net's own state folder instead. It still reads the owner's
-// config through HERDR_CONFIG_PATH.
-func (d *Daemon) herdrRemoteEnv() map[string]string {
+// client at agent-net's own state folder instead. It reads the owner's config
+// through HERDR_CONFIG_PATH.
+//
+// herdr 0.9 draws the sidebar in the client, from the client's config, not the
+// server's. So the client of agent-net's session reads agent-net's config,
+// which hides the sidebar, whatever server runs there. An owner's session keeps
+// the owner's config and sidebar.
+func (d *Daemon) herdrRemoteEnv(bin, session string) map[string]string {
 	env := map[string]string{"XDG_CONFIG_HOME": filepath.Join(StateDir(), "herdr-remote")}
-	if path, err := herdrOwnConfigPath(); err == nil && fileExists(path) {
-		env["HERDR_CONFIG_PATH"] = path
+	owner, err := herdrOwnConfigPath()
+	if session == agentNetHerdrSession {
+		if path, reason := agentNetHerdrConfigFor(bin, owner, err); reason == "" {
+			env["HERDR_CONFIG_PATH"] = path
+			return env
+		} else if d.log != nil {
+			d.Logf("agent-net's herdr window opens with its sidebar shown: %s", reason)
+		}
+	}
+	if err == nil && fileExists(owner) {
+		env["HERDR_CONFIG_PATH"] = owner
 	}
 	return env
 }
