@@ -6,7 +6,9 @@ package gateway
 // use, and maps its refusals back to the gateway's Rejection.
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/repoinfo"
 	"github.com/niparis/agent-net/internal/settings"
+	"github.com/niparis/agent-net/internal/upgrade"
 )
 
 // RepoRecord and AgentRecord expose the additive identities without changing Graph.
@@ -114,10 +117,23 @@ func (s *Store) org() *org.Store {
 			EndStepTasks: func(tx *sql.Tx, where string, args ...any) error {
 				return toOrgErr(endStepTasks(tx, where, args...))
 			},
-			TreeI4Age:         autoArchiveAfter + 2*RetentionInterval,
+			TreeI4Age: autoArchiveAfter + 2*RetentionInterval,
+			IsReleaseVersion: func(version string) bool {
+				_, release := upgrade.ParseRelease(version)
+				return release
+			},
+			RegisteredProjects: s.registeredProjects,
+			NodeByHostOrID: func(machine string) (string, error) {
+				id, err := s.NodeByHostOrID(machine)
+				return id, toOrgErr(err)
+			},
+			Hostname: s.hostname,
+			SendToCTO: func(sender, source, body string) (string, bool, error) {
+				m, sent, err := s.sendToCTO(s.db, sender, source, body)
+				return m.ID, sent, toOrgErr(err)
+			},
 			AllBarRules:       s.allBarRules,
 			ApplyLoopsToGraph: s.applyLoopsToGraph,
-			RepoAgentLimit:    s.RepoAgentLimit,
 			Projects:          s.Projects,
 			ProjectLocations:  s.projectLocations,
 			Agents:            s.Agents,
@@ -151,6 +167,143 @@ func (s *Store) org() *org.Store {
 	return s.orgStore
 }
 
+// charterNotify runs only after a commit that changed charter text: a value at
+// any level, or an undo. The hook is installed by the gateway.
+func (s *Store) charterNotify() {
+	s.charterHookMu.RLock()
+	hook := s.charterHook
+	s.charterHookMu.RUnlock()
+	if hook != nil {
+		hook()
+	}
+}
+
+// charterWrote passes a write's error through and, when the write succeeded,
+// tells the connected daemons to drop the charter text they cached. A write that
+// changed nothing also notifies; one small frame per owner write costs nothing.
+func (s *Store) charterWrote(err error) error {
+	if err == nil {
+		s.charterNotify()
+	}
+	return err
+}
+
+// org returns the coordinator, made once with callbacks that read the
+// gateway's live fields, so a test hook set after start is still seen.
+func (g *Gateway) org() *org.Coordinator {
+	g.orgOnce.Do(func() {
+		var st *org.Store
+		if g.store != nil {
+			st = g.store.org()
+		}
+		g.orgCoord.Store(org.NewCoordinator(st, org.CoordDeps{
+			LogLine: g.logLine,
+			ConnectedNodes: func() []string {
+				g.mu.Lock()
+				defer g.mu.Unlock()
+				nodes := make([]string, 0, len(g.conns))
+				for id := range g.conns {
+					nodes = append(nodes, id)
+				}
+				return nodes
+			},
+			WriteNode: func(ctx context.Context, nodeID string, frame []byte) error {
+				nc := g.conn(nodeID)
+				if nc == nil {
+					return org.ErrNodeOffline
+				}
+				return nc.write(ctx, frame)
+			},
+			CallNode: func(ctx context.Context, nodeID, typ string, params any) (json.RawMessage, error) {
+				nc := g.conn(nodeID)
+				if nc == nil {
+					return nil, org.ErrNodeOffline
+				}
+				return nc.call(ctx, typ, params)
+			},
+			DispatchStepTasks: g.dispatchStepTasks,
+			Done:              func() <-chan struct{} { return g.appsDone },
+			StartLoop:         func(name string) func() { return g.startLoop(name) },
+		}))
+	})
+	return g.orgCoord.Load()
+}
+
+func (g *Gateway) handleOrg(ctx context.Context, nc *nodeConn, typ string, raw []byte) (any, bool, error) {
+	data, ok, err := g.org().Dispatch(ctx, nc.id, typ, raw)
+	return data, ok, wrapOrgErr(err)
+}
+
+// charterChanged keeps its name on the gateway: it is the background job the
+// charter hook starts.
+func (g *Gateway) charterChanged(ctx context.Context) { g.org().CharterChanged(ctx) }
+
+func (g *Gateway) validToolOwner(nc *nodeConn, id string) bool {
+	return g.org().ValidToolOwner(nc.id, id)
+}
+
+func validChangeActor(actor string) bool { return org.ValidChangeActor(actor) }
+
+func (g *Gateway) ownerApplyPermission(ctx context.Context, frame protocol.PermissionOwnerApplyFrame) (protocol.PermissionGrant, error) {
+	grant, err := g.org().OwnerApplyPermission(ctx, frame)
+	return grant, wrapOrgErr(err)
+}
+
+func (g *Gateway) raiseTrustAsk(session, nodeID, hostname, path, project, requester string, servers []string) {
+	g.org().RaiseTrustAsk(session, nodeID, hostname, path, project, requester, servers)
+}
+
+func (s *Store) RaiseTrustAsk(session, nodeID, hostname, path, project, reason string, servers []string) (bool, error) {
+	sent, err := s.org().RaiseTrustAsk(session, nodeID, hostname, path, project, reason, servers)
+	return sent, wrapOrgErr(err)
+}
+
+func (s *Store) SetNodeGraphRefs(node, version string, supported bool) error {
+	return wrapOrgErr(s.org().SetNodeGraphRefs(node, version, supported))
+}
+
+// EnableTypedGraph is called once when the gateway process starts.
+func (g *Gateway) EnableTypedGraph() error { return wrapOrgErr(g.org().EnableTypedGraph()) }
+
+func (s *Store) graphFrameAllowed(nc *nodeConn, typ string) error {
+	return wrapOrgErr(s.org().GraphFrameAllowed(nc.graphRefs.Load(), typ))
+}
+
+func (g *Gateway) handleGraphView(raw []byte) (any, error) {
+	data, err := g.org().HandleGraphView(raw)
+	return data, wrapOrgErr(err)
+}
+
+func (g *Gateway) handleGraphRead(raw []byte) (any, error) {
+	data, err := g.org().HandleGraphRead(raw)
+	return data, wrapOrgErr(err)
+}
+
+func (g *Gateway) relationForDelivery(m protocol.Message) string {
+	return g.org().RelationForDelivery(m)
+}
+
+// RunTreeCheck runs the tree self-check once a minute until ctx ends.
+func (g *Gateway) RunTreeCheck(ctx context.Context) { g.org().RunTreeCheck(ctx) }
+
+func (s *Store) RepoAgentLimit(repo string) (protocol.RepoAgentLimit, error) {
+	out, err := s.org().RepoAgentLimit(repo)
+	return out, wrapOrgErr(err)
+}
+
+func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) error {
+	return wrapOrgErr(s.org().SetLead(q, actor, validate))
+}
+
+func decode[T any](raw []byte) (T, error) { return org.Decode[T](raw) }
+
+func decodeOperator[T any](raw []byte) (T, error) {
+	v, err := org.DecodeOperator[T](raw)
+	return v, wrapOrgErr(err)
+}
+
+func graphActor(raw json.RawMessage) string { return org.GraphActor(raw) }
+
 // graphProjectRoot reports whether a local root can represent a graph component.
 func graphProjectRoot(root string) bool {
 	if !repoinfo.GraphProjectRoot(root) {
@@ -164,17 +317,9 @@ func (s *Store) loadGraphRefs() error {
 	return wrapOrgErr(s.org().LoadGraphRefs())
 }
 
-func (s *Store) enableGraphRefs() error {
-	return wrapOrgErr(s.org().EnableGraphRefs())
-}
-
 func (s *Store) graphRefsEnabled() (bool, error) {
 	on, err := s.org().GraphRefsEnabled()
 	return on, wrapOrgErr(err)
-}
-
-func (s *Store) requireGraphRefs() error {
-	return wrapOrgErr(s.org().RequireGraphRefs())
 }
 
 func (s *Store) Graph() (protocol.Graph, error) {
@@ -199,11 +344,6 @@ func (s *Store) GraphForRefWithPlaces(ref *protocol.GraphRef, places bool) (prot
 
 func (s *Store) GraphView(project string, historyPerNode int) (protocol.GraphView, error) {
 	v, err := s.org().GraphView(project, historyPerNode)
-	return v, wrapOrgErr(err)
-}
-
-func (s *Store) graphView(project string, historyPerNode int, all bool) (protocol.GraphView, error) {
-	v, err := s.org().GraphViewAll(project, historyPerNode, all)
 	return v, wrapOrgErr(err)
 }
 
@@ -249,11 +389,6 @@ func (s *Store) MergeAuthorityForSession(session string) (string, error) {
 func (s *Store) MergeRuleForSession(session string) (string, string, error) {
 	authority, text, err := s.org().MergeRuleForSession(session)
 	return authority, text, wrapOrgErr(err)
-}
-
-func (s *Store) sameNameNodes(name string, legacy protocol.Graph) ([]protocol.Node, error) {
-	nodes, err := s.org().SameNameNodes(name, legacy)
-	return nodes, wrapOrgErr(err)
 }
 
 func (s *Store) GlobalCharter() (protocol.GlobalCharter, error) {
@@ -403,10 +538,6 @@ func typedHistoryEdge(e *protocol.Edge) {
 	org.TypedHistoryEdge(e)
 }
 
-func validateEdgeRefs(e protocol.Edge) error {
-	return wrapOrgErr(org.ValidateEdgeRefs(e))
-}
-
 func setEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 	return wrapOrgErr(org.SetEdgeTx(tx, e, actor, now))
 }
@@ -500,6 +631,10 @@ const orgSessionNameSQL = org.OrgSessionNameSQL
 const reportsToRefusal = org.ReportsToRefusal
 const treeCheckEvery = org.TreeCheckEvery
 
+// PermissionApplyTimeout is how long the gateway waits for one machine to
+// apply one target.
+const PermissionApplyTimeout = org.PermissionApplyTimeout
+
 // *Store methods.
 
 func (s *Store) SetScope(q protocol.ScopeSetRequest, actor string, validate bool) (protocol.Scope, error) {
@@ -563,10 +698,6 @@ func (s *Store) ResolveLeadAddress(address string) (string, error) {
 func (s *Store) repoLayout() (repoSchema, error) {
 	out, err := s.org().RepoLayout()
 	return out, wrapOrgErr(err)
-}
-
-func (s *Store) setAgentLeadSessionTx(q askDB, agent, session string) error {
-	return wrapOrgErr(s.org().SetAgentLeadSessionTx(q, agent, session))
 }
 
 func (s *Store) sessionOrgLines(a protocol.AgentView) (reportsTo, also string, err error) {

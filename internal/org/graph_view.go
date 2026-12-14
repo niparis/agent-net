@@ -201,3 +201,30 @@ func (s *Store) GraphContext(g protocol.Graph) (protocol.Graph, error) {
 	}
 	return g, nil
 }
+
+// HandleGraphView answers "query.graph" from a machine's daemon.
+func (c *Coordinator) HandleGraphView(raw []byte) (any, error) {
+	p, err := Decode[protocol.QueryGraph](raw)
+	if err != nil {
+		return nil, reject("bad query.graph")
+	}
+	if p.Typed || p.Ref != nil || (p.AutoTyped && c.store.graphRefsOn.Load()) {
+		graph, err := c.store.GraphForRefWithPlaces(p.Ref, p.Places)
+		if err != nil {
+			return nil, err
+		}
+		out := protocol.GraphView{Nodes: graph.Nodes, Edges: graph.Edges, Warnings: graph.Warnings, Changes: []protocol.CharterChange{}}
+		for _, n := range graph.Nodes {
+			if n.Ref == nil || (n.Ref.Kind != "repo" && n.Ref.Kind != "agent") {
+				continue
+			}
+			history, err := c.store.RefCharterHistory(*n.Ref, protocol.GraphHistoryPerNode)
+			if err != nil {
+				return nil, err
+			}
+			out.Changes = append(out.Changes, history...)
+		}
+		return out, nil
+	}
+	return c.store.GraphViewAll(p.Project, protocol.GraphHistoryPerNode, p.All)
+}

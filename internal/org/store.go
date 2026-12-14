@@ -103,9 +103,17 @@ type StoreDeps struct {
 	// self-check calls it late. Zero uses the default wait.
 	TreeI4Age time.Duration
 
+	// IsReleaseVersion says whether a daemon's version is a release.
+	IsReleaseVersion   func(version string) bool
+	RegisteredProjects func(name string) ([]protocol.ProjectView, error)
+	NodeByHostOrID     func(machine string) (string, error)
+	Hostname           func(nodeID string) string
+	// SendToCTO asks the CTO once per source. sent is false when it was
+	// asked before, or there is no CTO.
+	SendToCTO func(sender, source, body string) (id string, sent bool, err error)
+
 	AllBarRules           func() (map[string][]protocol.BarRule, error)
 	ApplyLoopsToGraph     func(g *protocol.Graph) error
-	RepoAgentLimit        func(repo string) (protocol.RepoAgentLimit, error)
 	Projects              func(name string) ([]protocol.ProjectView, error)
 	ProjectLocations      func(name string) ([]protocol.ProjectView, error)
 	Agents                func(f protocol.QueryAgents) ([]protocol.AgentView, error)
@@ -271,11 +279,36 @@ func (s *Store) applyLoopsToGraph(g *protocol.Graph) error {
 	return s.deps.ApplyLoopsToGraph(g)
 }
 
-func (s *Store) repAgentLimit(repo string) (protocol.RepoAgentLimit, error) {
-	if s.deps.RepoAgentLimit == nil {
-		return protocol.RepoAgentLimit{}, nil
+func (s *Store) isReleaseVersion(version string) bool {
+	return s.deps.IsReleaseVersion != nil && s.deps.IsReleaseVersion(version)
+}
+
+func (s *Store) registeredProjects(name string) ([]protocol.ProjectView, error) {
+	if s.deps.RegisteredProjects == nil {
+		return nil, nil
 	}
-	return s.deps.RepoAgentLimit(repo)
+	return s.deps.RegisteredProjects(name)
+}
+
+func (s *Store) nodeByHostOrID(machine string) (string, error) {
+	if s.deps.NodeByHostOrID == nil {
+		return "", reject("no node or host named %q", machine)
+	}
+	return s.deps.NodeByHostOrID(machine)
+}
+
+func (s *Store) hostname(nodeID string) string {
+	if s.deps.Hostname == nil {
+		return ""
+	}
+	return s.deps.Hostname(nodeID)
+}
+
+func (s *Store) sendToCTO(sender, source, body string) (string, bool, error) {
+	if s.deps.SendToCTO == nil {
+		return "", false, nil
+	}
+	return s.deps.SendToCTO(sender, source, body)
 }
 
 func (s *Store) projects(name string) ([]protocol.ProjectView, error) {
