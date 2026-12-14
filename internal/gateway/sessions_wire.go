@@ -417,6 +417,16 @@ func (g *Gateway) sessions() *sessions.Coordinator {
 			WakeOnlineWait:     func() time.Duration { return g.wakeOnlineWait },
 			SessionRelayWait:   func() time.Duration { return sessionRelayWait },
 		}))
+		// Drain the claims a test literal set before the coordinator existed,
+		// so Dispatch sees them as well as rebindWake.
+		if len(g.wakeClaims) > 0 {
+			claims := make(map[string]sessions.WakeClaim, len(g.wakeClaims))
+			for id, claim := range g.wakeClaims {
+				claims[id] = sessions.WakeClaim{Token: claim.token, Node: claim.node, Native: claim.native}
+			}
+			g.sessionsCoord.Load().SeedWakeClaims(claims)
+			g.wakeClaims = nil
+		}
 	})
 	return g.sessionsCoord.Load()
 }
@@ -452,10 +462,6 @@ func clearStoppedTx(q execer, m protocol.Message, fromOwnerOrCTO bool) error {
 
 func decayOwnerUses(count int, used, now int64) int {
 	return sessions.DecayOwnerUses(count, used, now)
-}
-
-func recordOwnerUse(q execer, id string, now time.Time) error {
-	return toSessionsErr(sessions.RecordOwnerUse(q, id, now))
 }
 
 func tempSessionFolder(folder string) bool { return sessions.TempSessionFolder(folder) }
@@ -582,13 +588,6 @@ func (g *Gateway) wakePending(ctx context.Context, node string) {
 }
 
 func (g *Gateway) rebindWake(node string, p wakeRebind) error {
-	if len(g.wakeClaims) > 0 {
-		claims := make(map[string]sessions.WakeClaim, len(g.wakeClaims))
-		for id, claim := range g.wakeClaims {
-			claims[id] = sessions.WakeClaim{Token: claim.token, Node: claim.node, Native: claim.native}
-		}
-		g.sessions().SeedWakeClaims(claims)
-	}
 	return wrapSessionsErr(g.sessions().RebindWake(node, p))
 }
 
