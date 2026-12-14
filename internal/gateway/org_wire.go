@@ -533,7 +533,6 @@ func requestRuleTx(q identityQuerier, fromSession, toSession string) (string, er
 type leadDB = org.Querier
 type mergerLeads = org.MergerLeads
 type repoSchema = org.RepoSchema
-type leadQuotaReader = org.LeadQuotaReader
 type sessionLeadInfo = org.SessionLeadInfo
 
 // placeGraph and placeSession are the gateway's names for the placement rule's
@@ -688,8 +687,8 @@ func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*org.
 }
 
 // routeLead is the store's path: it reads the store's busy callback.
-func (s *Store) routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaReader) (string, error) {
-	return s.org().RouteLead(tx, m, now, quota)
+func (s *Store) routeLead(tx *sql.Tx, m *protocol.Message, now time.Time) (string, error) {
+	return s.org().RouteLead(tx, m, now)
 }
 
 // Package functions.
@@ -768,8 +767,8 @@ func repoLeadQ(q leadDB, repoID, excludeSession string) (lead string, held bool,
 
 // routeLead is the package path the tests call: the busy reader is the
 // gateway's own, so no store is needed.
-func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaReader) (string, error) {
-	return org.RouteLeadWith(tx, m, now, quota, busyForText)
+func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time) (string, error) {
+	return org.RouteLeadWith(tx, m, now, busyForText)
 }
 
 // firstNonEmpty returns the first value that is not empty. The body lives in

@@ -412,7 +412,7 @@ func testLeadResolverParity(t *testing.T, gone string) {
 				t.Fatal(err)
 			}
 			m := protocol.Message{From: stranger, To: id, Type: protocol.TypeRequest, Body: "hi"}
-			_, err = routeLead(tx, &m, s.now(), func(string) (int64, bool) { return 0, false })
+			_, err = routeLead(tx, &m, s.now())
 			tx.Rollback()
 			to := id
 			if underRepoLead && pin == lead && !isWorker && id != merger {

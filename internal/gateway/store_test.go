@@ -61,9 +61,7 @@ func newTestStore(t testing.TB) (*Store, *clock) {
 }
 
 // readInbox marks the messages waiting for a session as delivered, the way the
-// session does when it reads its inbox. The inbox limit (DefaultInboxLimit)
-// counts waiting messages, so a test that sends one session more than that
-// reads between sends.
+// session does when it reads its inbox.
 func readInbox(t *testing.T, s *Store, session string) {
 	t.Helper()
 	if _, err := s.db.Exec(`UPDATE messages SET state=? WHERE recipient=? AND state IN (?,?)`,

@@ -167,19 +167,18 @@ func (g *Gateway) delivery() *delivery.Coordinator {
 					g.onStepBatchFlushed(session)
 				}
 			},
-			WakeTimeout:         wakeTimeout,
-			LogLine:             g.logLine,
-			StartLoop:           func(name string) func() { return g.startLoop(name) },
-			SessionNode:         g.store.SessionNode,
-			AgentStored:         g.store.agentStored,
-			DispatchPending:     g.dispatchPending,
-			Dispatch:            g.dispatch,
-			WakeSession:         g.wakeSession,
-			WakeInFlight:        g.wakeInFlight,
-			DueNudgeSessions:    g.store.dueNudgeSessions,
-			RemindPendingBefore: g.store.remindPendingBefore,
-			BeginNudgeBatch:     g.beginNudgeBatch,
-			DispatchNudge:       g.dispatchNudge,
+			WakeTimeout:      wakeTimeout,
+			LogLine:          g.logLine,
+			StartLoop:        func(name string) func() { return g.startLoop(name) },
+			SessionNode:      g.store.SessionNode,
+			AgentStored:      g.store.agentStored,
+			DispatchPending:  g.dispatchPending,
+			Dispatch:         g.dispatch,
+			WakeSession:      g.wakeSession,
+			WakeInFlight:     g.wakeInFlight,
+			DueNudgeSessions: g.store.dueNudgeSessions,
+			BeginNudgeBatch:  g.beginNudgeBatch,
+			DispatchNudge:    g.dispatchNudge,
 		}))
 	})
 	return g.deliveryCoord.Load()

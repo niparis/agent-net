@@ -9,15 +9,13 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// routeLead runs in the message transaction after the original reply has been
-// authorized. The normal request gate then checks the actual recipient.
 // RouteLead runs in the message transaction after the original reply has been
 // authorized. The normal request gate then checks the actual recipient.
-func (s *Store) RouteLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota LeadQuotaReader) (string, error) {
-	return RouteLeadWith(tx, m, now, quota, s.deps.BusyForText)
+func (s *Store) RouteLead(tx *sql.Tx, m *protocol.Message, now time.Time) (string, error) {
+	return RouteLeadWith(tx, m, now, s.deps.BusyForText)
 }
 
-func RouteLeadWith(tx *sql.Tx, m *protocol.Message, now time.Time, quota LeadQuotaReader, busy func(Querier, string, time.Time) (string, error)) (string, error) {
+func RouteLeadWith(tx *sql.Tx, m *protocol.Message, now time.Time, busy func(Querier, string, time.Time) (string, error)) (string, error) {
 	if busy == nil {
 		busy = func(Querier, string, time.Time) (string, error) { return "", nil }
 	}
@@ -92,14 +90,11 @@ func RouteLeadWith(tx *sql.Tx, m *protocol.Message, now time.Time, quota LeadQuo
 		} else if above {
 			return "", true, nil
 		}
-		pick, ready, err := RedirectLeadSessionQ(tx, lead, inRepo, now, quota)
+		pick, ready, err := RedirectLeadSessionQ(tx, lead, inRepo, now)
 		if err != nil {
 			return "", false, err
 		}
 		if !ready {
-			if pick.NoQuota {
-				return LeadNoQuotaNote(pick.ResetsAt), true, nil
-			}
 			if pick.Fallback {
 				return "Lead is waiting for its user; delivered as addressed.", true, nil
 			}
@@ -271,15 +266,6 @@ func LimitedNote(tx *sql.Tx, recipient string, now time.Time) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%s hit its %s; it can answer after %s UTC", name, protocol.LimitKind(reason), time.Unix(until, 0).UTC().Format("15:04")), nil
-}
-
-// LeadNoQuotaNote is the sender's receipt when the lead has no quota left and
-// the request is delivered as addressed.
-func LeadNoQuotaNote(resetsAt int64) string {
-	if resetsAt <= 0 {
-		return "Lead has no quota; delivered as addressed."
-	}
-	return fmt.Sprintf("Lead has no quota until %s; delivered as addressed.", time.Unix(resetsAt, 0).UTC().Format("2006-01-02 15:04 UTC"))
 }
 
 // LeadsTheLeadQ says whether session is the lead of the Agent's lead session

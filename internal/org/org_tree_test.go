@@ -424,7 +424,7 @@ func TestLeadRouteAndAddressResolution(t *testing.T) {
 		must(t, err)
 		defer tx.Rollback()
 		m := protocol.Message{From: from, To: to, Type: typ, Body: "hello"}
-		note, err := s.RouteLead(tx, &m, now, func(string) (int64, bool) { return 0, false })
+		note, err := s.RouteLead(tx, &m, now)
 		return m, note, err
 	}
 
@@ -454,17 +454,6 @@ func TestLeadRouteAndAddressResolution(t *testing.T) {
 		t.Fatalf("waiting lead routed to %q (%q), want the fallback session", m.To, m.Body)
 	}
 	execSQL(t, s, `UPDATE sessions SET waiting='' WHERE id='s_demo'`)
-
-	// A lead out of quota delivers as addressed with the quota note.
-	tx, err := s.db.Begin()
-	must(t, err)
-	defer tx.Rollback()
-	m = protocol.Message{From: "s_out", To: "s_m", Type: protocol.TypeRequest, Body: "hello"}
-	note, err = s.RouteLead(tx, &m, now, func(string) (int64, bool) { return now.Unix() + 3600, true })
-	must(t, err)
-	if m.To != "s_m" || note != LeadNoQuotaNote(now.Unix()+3600) {
-		t.Fatalf("out-of-quota route = %q (%q), want as addressed with the quota note", m.To, note)
-	}
 
 	// Addresses: a repo address picks the lead, a session name picks itself,
 	// and a role address is resolved before either.

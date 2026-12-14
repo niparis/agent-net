@@ -39,8 +39,7 @@ func TestBenchFoldWritePaths(t *testing.T) {
 		return func(b *testing.B) {
 			s, clk := newTestStore(t)
 			peer, to := twoSessions(t, s)
-			// The owner is exempt from the inbox limit, so the run can write
-			// thousands of messages to one session.
+			// The run can write thousands of messages to one session.
 			from, err := s.UpsertSession(mustNode(t, s, peer), protocol.SessionInfo{Harness: protocol.OwnerHarness, NativeID: protocol.OwnerNativeID})
 			if err != nil {
 				t.Fatal(err)

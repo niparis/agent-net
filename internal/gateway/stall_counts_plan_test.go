@@ -62,15 +62,6 @@ func TestStallAndCountQueriesUseSelectiveIndexes(t *testing.T) {
 		t.Fatalf("stall candidates do not use the waiting and retry indexes:\n%s", stall)
 	}
 
-	reminders := observedQueryPlan(t, s, func() error {
-		return s.reminderCounts(&protocol.SessionCounts{})
-	}, func(q string) bool {
-		return strings.Contains(q, "PendingAnsweredAfterReminder") || strings.Contains(q, "idem_key") && strings.Contains(q, "reminder:")
-	})
-	if !strings.Contains(reminders, "idem_key") || strings.Contains(reminders, "SCAN n") {
-		t.Fatalf("reminder counts scan message history:\n%s", reminders)
-	}
-
 	checks := observedQueryPlan(t, s, func() error {
 		return s.checkCounts(&protocol.SessionCounts{})
 	}, func(q string) bool { return strings.Contains(q, "idem_key") && strings.Contains(q, "check:") })

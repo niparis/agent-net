@@ -892,7 +892,6 @@ The gateway enforces these on every send:
 | Messages in one conversation | 50 |
 | Reply depth ("hops") | 8 |
 | Message lifetime | 24 hours, then `expired` |
-| Inbox limit | 5 messages waiting at the gateway for one recipient (fixed, not a setting); the owner and the CTO with `as_owner: true` are exempt, and `urgent` changes order but not the count |
 | Delivery retries | Known temporary failures: 30 seconds, 2 minutes, 10 minutes, then every 30 minutes until expiry; uncertain writes are never retried |
 
 A repeated send with the same idempotency key stores nothing new.
@@ -905,16 +904,7 @@ harness and the registered `cto_session` in owner settings, never from a
 sender flag. A message the harness has accepted (delivered, replied or
 acknowledged) cannot be withdrawn.
 
-The inbox limit is a courtesy limit, not a security boundary. It stops a peer
-from piling stale orders into a busy session. Your own messages and the CTO's
-messages sent on your instructions always get through. So do replies, agent-net's
-own notices and messages between a worker and its caller, so a burst of step
-tasks or worker notices can never lock a session out of its own work; those
-messages are not counted either. The worker exemption comes from the stored
-worker's owner, not from a sender flag: a peer cannot set a flag to skip the
-limit. The exempt send is
-marked by the gateway from the sender session's harness and the CTO flag; a
-sender cannot set it in the message body. A held message never leaves the
+A held message never leaves the
 gateway before the session's next ready report, or after 30 minutes
 (`BusyHoldLimit`), and the fallback is logged. The held state and its batch
 keep every original message ID, so a reply or an ack cannot be redirected by
@@ -1346,36 +1336,6 @@ What it exposes: the command line of each process goes into the tool result, the
 When agent-net stops a Claude worker or owner session it runs `claude stop`, records the job's pty host and claimed process, and checks again about ten seconds later ([decision 0109](decisions/0109-end-stopped-claude-background-trees.md)). The check trusts only the supervisor's roster, `~/.claude/daemon/roster.json`: every pid in it is live, whatever `~/.claude/jobs/<id>/state.json` says. The check ends a tree only after a roster at most 60 seconds old no longer lists the job or either recorded pid. A missing or stale roster means it does nothing; `daemon.status.json` is never used.
 
 After that it ends what is left only when the job state is `stopped`, `done` or `failed`, every pid still carries the recorded start time, the tree belongs to the daemon's own user (real and effective), and it is not a registered live agent-net session or worker. The start time is checked again before SIGTERM and before SIGKILL, so a reused process number is not signalled. There is no periodic sweep. Each ended tree writes one line with the job ID, host pid, age and tree RSS to the daemon log.
-
-## Automatic reply reminders
-
-The gateway can send one notification from the reserved `agent-net` identity
-when a public request remains unanswered and its recipient is idle. Both the
-request and the recipient's last reported activity must be over two minutes
-old. A missing activity time prevents a reminder. The minute sampler never
-creates a reminder for an offline session. It counts that request instead.
-It excludes owner conversations, CTO recipients, notifications, held requests, expired
-requests and requests already answered.
-
-A reminder is a notification, not a new request or an approval. It carries no
-owner authority. It names the original sender and request ID and asks the
-recipient to use `agent_message_reply` on that request, or say it cannot. Sender names
-are cleaned before insertion. Ordinary senders cannot use the `agent-net`
-identity. Harness delivery recognizes that identity together with its
-gateway-supplied harness and notification type, so a peer cannot forge the
-system framing with a name, body marker or harness alone.
-
-The gateway checks the original sender-to-recipient edge, with the same
-specific-edge-before-wildcard order as a request. An `ask` or `never` rule
-blocks the reminder. It checks again before queue delivery, including retries,
-and withholds a reminder if the recipient became busy or offline, the request
-closed, or the edge changed. It never injects reminders into the private CTO
-conversation. Public requests sent by the CTO may remind the peer that owes
-an answer. The only new stored fact is the request's `reminded` flag, set
-atomically with the normal notification record. A restart cannot create
-another reminder for that request. Reminder and answer counters use retained
-message history; the count of offline requests skipped is kept in memory.
-
 
 ## Idle checks
 

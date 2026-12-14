@@ -31,8 +31,8 @@ func TestWorkerProfileEditsDoNotWaitOnStoredMessages(t *testing.T) {
 			default:
 			}
 			_, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeNotification, Body: "fyi"})
-			// Past the inbox limit or the rate limit every store is refused, but still runs its transaction.
-			if err != nil && !strings.Contains(err.Error(), "rate limit") && !strings.Contains(err.Error(), "recipient has") {
+			// Past the rate limit every store is refused, but still runs its transaction.
+			if err != nil && !strings.Contains(err.Error(), "rate limit") {
 				storeDone <- err
 				return
 			}

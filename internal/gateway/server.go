@@ -554,24 +554,12 @@ func (g *Gateway) expiryTick(ctx context.Context) {
 	g.wakeWorkerQueue()
 	steps.begin("step_dispatch_count")
 	g.logStepDispatchCount()
-	steps.begin("lead_quota")
-	g.refreshLeadQuota()
 	steps.begin("session_stalls")
 	if err := g.store.checkSessionStalls(); err != nil {
 		g.logLine("error", "where", "session stalls", "err", err)
 	}
 	steps.begin("busy_holds")
 	g.sweepBusyHolds(ctx)
-	steps.begin("cto_holds")
-	// Lead-level requests that waited for the CTO rate window go
-	// out as soon as the window allows.
-	if released, err := g.store.ReleaseCTOHolds(g.store.now()); err != nil {
-		g.logLine("error", "where", "release CTO rate holds", "err", err)
-	} else {
-		for _, m := range released {
-			g.dispatch(ctx, m)
-		}
-	}
 	steps.begin("pending_sample")
 	if err := g.store.samplePendingStalls(); err != nil {
 		g.logLine("error", "where", "pending sample", "err", err)
@@ -2007,8 +1995,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if cur, ok, _ := st.Message(m.ID); ok {
 			m = cur
 		}
-		m = st.queueStatusFor(m)
-		return map[string]any{"message": m, "routing": g.wakeReceiptNote(m, route, started), "queue": queueStatusLine(m)}, nil
+		return map[string]any{"message": m, "routing": g.wakeReceiptNote(m, route, started)}, nil
 
 	case "msg.withdraw":
 		p, err := decode[protocol.MsgWithdraw](raw)
@@ -2234,8 +2221,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if err != nil {
 			return nil, err
 		}
-		m = st.queueStatusFor(m)
-		return map[string]any{"message": m, "queue": queueStatusLine(m)}, nil
+		return map[string]any{"message": m}, nil
 	}
 	if data, ok, err := g.handleTestRun(nc, typ, raw); ok {
 		return data, err
@@ -2359,18 +2345,6 @@ func (g *Gateway) prepareDelivery(ctx context.Context, nodeID string, m protocol
 	if m.From == "agent-net" && strings.HasPrefix(m.IdempotencyKey, "step_") {
 		current, err := g.store.stepMessageCurrent(m.ID)
 		if err != nil || !current {
-			return m, nil, false
-		}
-	}
-	if needsReminderCheck(m) {
-		ok, err := g.store.reminderEligible(m.ParentID)
-		if err != nil || !ok {
-			return m, nil, false
-		}
-	}
-	if needsRedirectReminderCheck(m) {
-		ok, err := g.store.redirectReminderEligible(m.ParentID)
-		if err != nil || !ok {
 			return m, nil, false
 		}
 	}
