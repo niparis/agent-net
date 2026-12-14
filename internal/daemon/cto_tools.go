@@ -15,15 +15,11 @@ import (
 
 type privateCTOToolKey struct{}
 
-// ctoTool is the only entry to the private CTO channel. Check the process
-// tree on every call, including after a server restart.
+// ctoTool is the only entry to the private CTO channel. Check the peer on
+// every call, including after a server restart.
 func (lc *localConn) ctoTool(ctx context.Context, raw json.RawMessage) (any, error) {
-	lc.mu.Lock()
-	pid := lc.peerPID
-	client := lc.client
-	lc.mu.Unlock()
-	if client != "cto-mcp" || !lc.d.isCTOPeer(pid) {
-		return nil, errors.New("CTO tool requires the CTO server's process tree")
+	if err := lc.ctoPeer(); err != nil {
+		return nil, err
 	}
 	var q struct {
 		Name      string          `json:"name"`

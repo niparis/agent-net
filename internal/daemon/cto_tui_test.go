@@ -3,8 +3,6 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,9 +11,46 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
+// ctoFixture is a CTO that has one conversation, on the fake shared Codex app
+// server. id is its thread.
+type ctoFixture struct {
+	n   *node
+	cli *localClient
+	f   *fakeShared
+	id  string
+}
+
+func startCTOFixture(t *testing.T) *ctoFixture {
+	t.Helper()
+	n, f, _ := startCodexCTONode(t)
+	cli := cliClient(t, n)
+	setCTOHarness(t, cli, "codex", "gpt-fake")
+	return &ctoFixture{n: n, cli: cli, f: f, id: ctoSendID(t, cli, "start")}
+}
+
+// writeMessages sets what the CTO's thread holds. Each item has a type, user or
+// assistant, and a text.
+func (c *ctoFixture) writeMessages(t *testing.T, messages []map[string]any) {
+	t.Helper()
+	items := []any{}
+	for _, m := range messages {
+		if m["type"] == "user" {
+			items = append(items, map[string]any{"type": "userMessage", "content": []any{map[string]any{"type": "text", "text": m["text"]}}})
+		} else {
+			items = append(items, map[string]any{"type": "agentMessage", "text": m["text"]})
+		}
+	}
+	c.f.mu.Lock()
+	defer c.f.mu.Unlock()
+	if c.f.items == nil {
+		c.f.items = map[string][]any{}
+	}
+	c.f.items[c.id] = items
+}
+
 // The TUI reads the CTO box through session_text on the CTO session.
 func TestCTOSessionTextReturnsTheTimeline(t *testing.T) {
-	f := startCTOCompactionFixture(t)
+	f := startCTOFixture(t)
 	f.writeMessages(t, []map[string]any{
 		{"type": "user", "text": "hello from the owner", "time": map[string]any{"created": 1000}},
 		{"type": "assistant", "text": "hello back", "time": map[string]any{"created": 2000}},
@@ -47,7 +82,7 @@ func TestCTOSessionTextReturnsTheTimeline(t *testing.T) {
 // The old cto_events operator method only served the removed TUI CTO box.
 // session_text on the CTO session is the live timeline.
 func TestCTOEventsMethodIsGoneAndSessionTextIsLive(t *testing.T) {
-	f := startCTOCompactionFixture(t)
+	f := startCTOFixture(t)
 	f.writeMessages(t, []map[string]any{
 		{"type": "user", "text": "hello from the owner", "time": map[string]any{"created": 1000}},
 	})
@@ -67,7 +102,7 @@ func TestCTOEventsMethodIsGoneAndSessionTextIsLive(t *testing.T) {
 }
 
 func TestCTOSessionTextResolvesTheCTOName(t *testing.T) {
-	f := startCTOCompactionFixture(t)
+	f := startCTOFixture(t)
 	var page protocol.TextPage
 	if err := json.Unmarshal(f.cli.mustCall("session_text", protocol.TextQuery{SessionID: protocol.CTONodeName}), &page); err != nil {
 		t.Fatal(err)
@@ -78,7 +113,7 @@ func TestCTOSessionTextResolvesTheCTOName(t *testing.T) {
 }
 
 func TestCTOSessionEnterAndCTOEnterGiveTheSamePlan(t *testing.T) {
-	f := startCTOCompactionFixture(t)
+	f := startCTOFixture(t)
 	var old, byID, byName protocol.EnterPlan
 	if err := json.Unmarshal(f.cli.mustCall("cto_enter", nil), &old); err != nil {
 		t.Fatal(err)
@@ -99,31 +134,28 @@ func TestCTOSessionEnterAndCTOEnterGiveTheSamePlan(t *testing.T) {
 
 // An owner message to the CTO arrives as the owner's words, not as a peer message.
 func TestOwnerSendReachesCTOAsTheOwnersWords(t *testing.T) {
-	f := startCTOCompactionFixture(t)
+	f := startCTOFixture(t)
 	body := "Please review the project status."
 	if _, err := f.cli.call("owner_send", protocol.OwnerSendRequest{To: f.n.d.ctoSessionID(), Body: body}); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(f.rec.Env["XDG_DATA_HOME"], "fake-session-"+f.id+".json")
+	var queued string
 	eventually(t, "owner message in the CTO conversation", func() bool {
-		raw, err := os.ReadFile(path)
-		return err == nil && strings.Contains(string(raw), body)
+		for _, q := range f.f.queue() {
+			if q.Thread == f.id && strings.Contains(q.Text, body) {
+				queued = q.Text
+			}
+		}
+		return queued != ""
 	})
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), "Message from another agent") {
-		t.Fatalf("the owner's message was framed as a peer message:\n%s", raw)
-	}
-	if !strings.Contains(string(raw), body) {
-		t.Fatalf("the owner's text did not reach the CTO:\n%s", raw)
+	if strings.Contains(queued, "Message from another agent") {
+		t.Fatalf("the owner's message was framed as a peer message:\n%s", queued)
 	}
 }
 
 // session_text masks secrets in the CTO timeline like any other session.
 func TestCTOSessionTextMasksSecrets(t *testing.T) {
-	f := startCTOCompactionFixture(t)
+	f := startCTOFixture(t)
 	f.writeMessages(t, []map[string]any{
 		{"type": "user", "text": "use sk-abcdefghijklmnopqrstuvwxyz123456 now", "time": map[string]any{"created": 1000}},
 	})
@@ -199,7 +231,7 @@ func ctoTimelineActions(t *testing.T, cli *localClient) []string {
 // A CTO with no agent charter gets its notes alone in the start block. The
 // timeline still shows only the owner's words.
 func TestCTOSessionTextHidesAStartBlockWithoutACharter(t *testing.T) {
-	f := startCTOCompactionFixture(t)
+	f := startCTOFixture(t)
 	writeCTOConversation(t, f, prependStartBlock(ctoStartNotes, ctoStartOwner))
 	got := []string{}
 	for _, e := range ctoTimelineEntries(t, f.cli) {
@@ -215,7 +247,7 @@ func TestCTOSessionTextHidesAStartBlockWithoutACharter(t *testing.T) {
 // puts in front of the first turn for the model. A message with no block is
 // unchanged. The CTO box reads session_text, so it hides the block the same way.
 func TestCTOSessionTextHidesTheStartBlock(t *testing.T) {
-	f := startCTOCompactionFixture(t)
+	f := startCTOFixture(t)
 	writeCTOStartBlockConversation(t, f)
 	var page protocol.TextPage
 	if err := json.Unmarshal(f.cli.mustCall("session_text", protocol.TextQuery{SessionID: f.n.d.ctoSessionID(), Limit: 50}), &page); err != nil {

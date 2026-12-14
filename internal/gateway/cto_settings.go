@@ -51,7 +51,7 @@ func (s *Store) CTOSettings() (protocol.CTOSettings, error) {
 		return protocol.CTOSettings{}, err
 	}
 	if settings.Harness == "" {
-		settings.Harness = "opencode"
+		settings.Harness = "claude"
 	}
 	title, err := s.CTOTitle()
 	if err != nil {

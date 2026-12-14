@@ -45,9 +45,6 @@ type autoCompactTarget struct {
 }
 
 func (d *Daemon) autoCompactTargets() []autoCompactTarget {
-	d.cto.mu.Lock()
-	ctoSession := d.cto.session
-	d.cto.mu.Unlock()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var out []autoCompactTarget
@@ -58,7 +55,7 @@ func (d *Daemon) autoCompactTargets() []autoCompactTarget {
 		default:
 			continue
 		}
-		if info.Worker != nil || (info.Harness == "opencode" && info.NativeID == ctoSession) {
+		if info.Worker != nil {
 			continue
 		}
 		// A compaction is a turn. The owner stopped this session, and a turn

@@ -18,7 +18,6 @@ type Operation string
 const (
 	Info          Operation = "info"
 	Location      Operation = "location"
-	Agents        Operation = "list agents"
 	Models        Operation = "list models"
 	CreateSession Operation = "create session"
 	GetSession    Operation = "get session"
@@ -26,8 +25,6 @@ const (
 	ActiveSession Operation = "active session"
 	Messages      Operation = "list messages"
 	Prompt        Operation = "prompt"
-	SetAgent      Operation = "set agent"
-	SetModel      Operation = "set model"
 	Compact       Operation = "compact"
 	Interrupt     Operation = "interrupt"
 	// PermissionReply answers one pending permission request of a session. It
@@ -39,9 +36,9 @@ const (
 type route struct{ method, path string }
 
 var operations = map[Operation]route{
-	Info: {"get", "/api/info"}, Location: {"get", "/api/location"}, Agents: {"get", "/api/agent"}, Models: {"get", "/api/model"},
+	Info: {"get", "/api/info"}, Location: {"get", "/api/location"}, Models: {"get", "/api/model"},
 	CreateSession: {"post", "/api/session"}, GetSession: {"get", "/api/session/{sessionID}"}, DeleteSession: {"delete", "/api/session/{sessionID}"}, ActiveSession: {"get", "/api/session/active"},
-	Messages: {"get", "/api/session/{sessionID}/message"}, Prompt: {"post", "/api/session/{sessionID}/prompt"}, SetAgent: {"post", "/api/session/{sessionID}/agent"}, SetModel: {"post", "/api/session/{sessionID}/model"}, Compact: {"post", "/api/session/{sessionID}/compact"}, Interrupt: {"post", "/api/session/{sessionID}/interrupt"},
+	Messages: {"get", "/api/session/{sessionID}/message"}, Prompt: {"post", "/api/session/{sessionID}/prompt"}, Compact: {"post", "/api/session/{sessionID}/compact"}, Interrupt: {"post", "/api/session/{sessionID}/interrupt"},
 	PermissionReply: {"post", "/api/session/{sessionID}/permission/{requestID}/reply"},
 }
 

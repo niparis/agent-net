@@ -34,16 +34,15 @@ func TestCTOSkillIsWrittenIntoTheHarnessFolder(t *testing.T) {
 	}
 }
 
-// The CTO's Codex server reads a root of skill folders, so the skill is
-// written under that root.
-func TestCTOCodexSkillRootHoldsTheSkill(t *testing.T) {
+// Codex loads the CTO's skill as a project skill of its thread's folder.
+func TestCTOCodexSkillIsAProjectSkillOfItsFolder(t *testing.T) {
 	t.Parallel()
 	state := t.TempDir()
 	d := &Daemon{cfg: Config{StateDir: state}}
 	if err := d.writeCTOSkill("codex"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(ctoCodexSkillRoot(state), ctoskill.Name, "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(d.codexCTODir(), ".agents", "skills", ctoskill.Name, "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
 }

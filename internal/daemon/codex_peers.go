@@ -134,6 +134,7 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 // onNote reacts to the notifications every client gets: a thread started, a
 // thread changed status, a thread got a name.
 func (a *codexAdapter) onNote(method string, raw json.RawMessage) {
+	a.d.noteCodexCTOCompaction(method, raw)
 	if strings.HasPrefix(method, "item/") || strings.HasPrefix(method, "turn/") {
 		var p struct {
 			ThreadID string `json:"threadId"`
@@ -440,6 +441,13 @@ func (a *codexAdapter) serverPID() int {
 	return a.rpc.pid
 }
 
+// client is the connection to the shared app server, or nil when there is none.
+func (a *codexAdapter) client() *codexRPC {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.rpc
+}
+
 // codexAppServerDelivery is the delivery discovery gives a thread of the shared
 // app server. Such a thread has no process of its own, so its stop is archive
 // (decision 0223).
@@ -506,7 +514,7 @@ func (a *codexAdapter) Deliver(ctx context.Context, target protocol.SessionInfo,
 		a.forgetQueuedNotice(m.ID)
 		return Result{Detail: "codex refused the message: " + err.Error()}
 	}
-	a.watchQueuedDelivery(target, m, text)
+	a.watchQueuedDelivery("session", target, m, text, func() bool { return true })
 	return Result{Delivered: true}
 }
 
@@ -612,6 +620,14 @@ func (a *codexAdapter) onUserMessage(raw json.RawMessage) {
 	var text strings.Builder
 	for _, c := range p.Item.Content {
 		text.WriteString(c.Text)
+	}
+	if p.ThreadID == a.d.activeCTOCodexThread() {
+		// The CTO's thread has no session of its own. A restarted delivery
+		// carries no client ID either, so whatever agent-net wrote is skipped.
+		if words := protocol.StripStartBlock(text.String()); isHumanClaudePrompt(words) && !strings.Contains(words, "[agent-net") {
+			a.d.goBackground(func() { a.d.rememberCTOOwnerPrompt(words) })
+		}
+		return
 	}
 	if !isHumanClaudePrompt(text.String()) || strings.Contains(text.String(), "[agent-net]") {
 		return

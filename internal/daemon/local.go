@@ -349,6 +349,10 @@ type localConn struct {
 	mcpLinked   *localSession // the Claude session this MCP connection counts for (upgrade.go)
 	tui         bool          // an owner-gated TUI subscribed to interface pushes
 	cto         bool          // private CTO process-tree gate
+	// ctoCodex marks a cto-mcp channel of a Codex thread. Its peer check is
+	// the thread it named, ctoThread; "" is unbound.
+	ctoCodex  bool
+	ctoThread string
 	// tx holds the session_text requests sent to this plugin (sessiontext.go).
 	tx textState
 }
@@ -715,6 +719,9 @@ func (lc *localConn) hello(raw json.RawMessage) (any, error) {
 	}
 	switch p.Client {
 	case "cto-mcp":
+		if p.Harness == "codex" {
+			return lc.helloCTOCodex(p, pid)
+		}
 		if !d.isCTOPeer(pid) && !d.claudeCTO.starting.Load() {
 			d.adoptLiveClaudeCTO()
 		}
@@ -1087,35 +1094,13 @@ func (d *Daemon) logMCPHello(raw json.RawMessage, err error) {
 // calls that need no session.
 func (lc *localConn) helloCodexMCP(p helloParams, pid int) (any, error) {
 	d := lc.d
-	ca, _ := d.adapters["codex"].(*codexAdapter)
-	if ca == nil {
-		return nil, errors.New("this daemon has no Codex support")
-	}
-	// Codex may have just started its shared server while discovery is still
-	// between connection attempts. Wait for the kernel-identified server,
-	// never accepting the caller's claim as evidence of its identity.
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(25 * time.Millisecond)
 	defer tick.Stop()
-	srv := ca.serverPID()
-	for srv == 0 && d.cfg.CodexHome != "" {
-		select {
-		case <-deadline.C:
-			return nil, errors.New("peer check failed: this daemon is not connected to a Codex app server")
-		case <-tick.C:
-			srv = ca.serverPID()
-		}
-	}
-	if srv == 0 {
-		return nil, errors.New("peer check failed: this daemon is not connected to a Codex app server")
-	}
-	ppid, err := parentPID(pid)
+	ca, err := d.codexServerChild(pid, deadline.C, tick.C)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the parent process: %w", err)
-	}
-	if ppid != srv {
-		return nil, errors.New("peer check failed: the parent process is not the Codex app server that this daemon is connected to")
+		return nil, err
 	}
 	if p.NativeID == "" {
 		lc.mu.Lock()
@@ -1155,6 +1140,88 @@ func (lc *localConn) helloCodexMCP(p helloParams, pid int) (any, error) {
 	d.noteMCPHello(p.NativeID)
 	d.Logf("mcp hello: codex thread %s pid %d runs agent-net %s, daemon runs %s", p.NativeID, pid, firstNonEmpty(p.Version, "(unknown version)"), d.helloVersion())
 	return d.mcpHelloResult(ls, "codex", p.Version), nil
+}
+
+// codexServerChild checks that pid is a child of the shared Codex app server
+// this daemon is connected to. The daemon reads that process ID from the
+// control socket (the kernel knows who listens), so no process name is trusted.
+func (d *Daemon) codexServerChild(pid int, deadline, tick <-chan time.Time) (*codexAdapter, error) {
+	ca := d.codexAdapter()
+	if ca == nil {
+		return nil, errors.New("this daemon has no Codex support")
+	}
+	// Codex may have just started its shared server while discovery is still
+	// between connection attempts. Wait for the kernel-identified server,
+	// never accepting the caller's claim as evidence of its identity.
+	srv := ca.serverPID()
+	for srv == 0 && d.cfg.CodexHome != "" {
+		select {
+		case <-deadline:
+			return nil, errors.New("peer check failed: this daemon is not connected to a Codex app server")
+		case <-tick:
+			srv = ca.serverPID()
+		}
+	}
+	if srv == 0 {
+		return nil, errors.New("peer check failed: this daemon is not connected to a Codex app server")
+	}
+	ppid, err := parentPID(pid)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the parent process: %w", err)
+	}
+	if ppid != srv {
+		return nil, errors.New("peer check failed: the parent process is not the Codex app server that this daemon is connected to")
+	}
+	return ca, nil
+}
+
+// helloCTOCodex is the hello of `agent-net cto-mcp --codex`, a child of the
+// shared app server like every thread's MCP process. It says hello with no
+// thread first, then again before each tool call with the thread Codex named
+// for that call. Only the CTO's active thread is bound.
+func (lc *localConn) helloCTOCodex(p helloParams, pid int) (any, error) {
+	d := lc.d
+	lc.mu.Lock()
+	lc.ctoThread = ""
+	lc.mu.Unlock()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(25 * time.Millisecond)
+	defer tick.Stop()
+	if _, err := d.codexServerChild(pid, deadline.C, tick.C); err != nil {
+		return nil, err
+	}
+	// A thread's first turn can call a tool while its start is still being
+	// stored, so wait while no thread is the CTO's yet.
+	for active := d.activeCTOCodexThread(); p.NativeID != "" && p.NativeID != active; active = d.activeCTOCodexThread() {
+		if active != "" {
+			return nil, errors.New("this Codex thread is not the CTO's thread")
+		}
+		select {
+		case <-deadline.C:
+			return nil, errors.New("this Codex thread is not the CTO's thread")
+		case <-tick.C:
+		}
+	}
+	lc.mu.Lock()
+	lc.client, lc.peerPID, lc.ctoCodex, lc.ctoThread = "cto-mcp", pid, true, p.NativeID
+	lc.mu.Unlock()
+	return map[string]any{"version": d.helloVersion(), "protocol": protocol.LocalProtocol}, nil
+}
+
+// ctoPeer says whether this cto-mcp channel may use the CTO's tools now. It is
+// asked on every call, since the CTO can leave a thread or a job at any time.
+func (lc *localConn) ctoPeer() error {
+	lc.mu.Lock()
+	client, pid, codex, thread := lc.client, lc.peerPID, lc.ctoCodex, lc.ctoThread
+	lc.mu.Unlock()
+	if client == "cto-mcp" && !codex && lc.d.isCTOPeer(pid) {
+		return nil
+	}
+	if client == "cto-mcp" && codex && thread != "" && thread == lc.d.activeCTOCodexThread() {
+		return nil
+	}
+	return errors.New("CTO tool requires the CTO server's process tree, or the CTO's active Codex thread")
 }
 
 // checkPluginPeer checks that the process behind a plugin connection is the
@@ -1252,6 +1319,12 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		lc.mu.Unlock()
 	}
 	if client == "cto-mcp" {
+		lc.mu.Lock()
+		codex := lc.ctoCodex
+		lc.mu.Unlock()
+		if method == "hello" && codex {
+			return lc.hello(raw)
+		}
 		if method != "cto_tool" {
 			return nil, errors.New("method not available to CTO channel")
 		}

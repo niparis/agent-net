@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -108,7 +109,21 @@ func CTOToolNames() []string {
 	return names
 }
 
+// RunCTO is `agent-net cto-mcp`: the CTO's tools for its Claude job.
 func RunCTO(ctx context.Context, socket, version string) error {
+	return runCTO(ctx, socket, version, false)
+}
+
+// RunCTOCodex is `agent-net cto-mcp --codex`: the CTO's tools for its Codex
+// thread. As with RunCodex, the process is a child of the shared app server and
+// learns the thread only from each tools/call, in params._meta.threadId. So it
+// names that thread in a new hello before it forwards the call, and the daemon
+// admits only the CTO's active thread.
+func RunCTOCodex(ctx context.Context, socket, version string) error {
+	return runCTO(ctx, socket, version, true)
+}
+
+func runCTO(ctx context.Context, socket, version string, codex bool) error {
 	logf := func(format string, a ...any) { fmt.Fprintf(os.Stderr, "agent-net cto: "+format+"\n", a...) }
 	conn := newStdioConn(0, os.Stdout, takeHandover(logf), logf)
 	go conn.readLoop()
@@ -119,7 +134,7 @@ func RunCTO(ctx context.Context, socket, version string) error {
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
 	go sw.watch(watchCtx)
-	ch, err := dialCTOChannel(ctx, socket, func(v string) {
+	ch, err := dialCTOChannel(ctx, socket, codex, func(v string) {
 		note.observeVersion(version, v)
 	})
 	if err != nil {
@@ -129,6 +144,9 @@ func RunCTO(ctx context.Context, socket, version string) error {
 	s := NewCTO(func(ctx context.Context, method string, params any) (json.RawMessage, error) {
 		return ch.call(ctx, "cto_tool", map[string]any{"name": method, "arguments": params})
 	}, version, func(context.Context) string { return note.takeNote() })
+	if codex {
+		s.AddReceivingMiddleware(metadataThread("threadId"))
+	}
 	return s.Run(ctx, stdioTransport{conn})
 }
 
@@ -142,13 +160,17 @@ const ctoReconnectWait = 30 * time.Second
 // the CTO without its tools.
 type ctoChannel struct {
 	socket  string
+	codex   bool
 	onHello func(string)
 	mu      sync.Mutex
 	c       *client.Client
+	// turn keeps a Codex call next to the hello that names its thread: the
+	// daemon holds one thread per connection.
+	turn sync.Mutex
 }
 
-func dialCTOChannel(ctx context.Context, socket string, onHello ...func(string)) (*ctoChannel, error) {
-	ch := &ctoChannel{socket: socket}
+func dialCTOChannel(ctx context.Context, socket string, codex bool, onHello ...func(string)) (*ctoChannel, error) {
+	ch := &ctoChannel{socket: socket, codex: codex}
 	if len(onHello) > 0 {
 		ch.onHello = onHello[0]
 	}
@@ -166,7 +188,7 @@ func (ch *ctoChannel) connect(ctx context.Context) error {
 		c, err := client.Dial(ch.socket)
 		if err == nil {
 			var raw json.RawMessage
-			raw, err = c.Call(ctx, "hello", map[string]string{"client": "cto-mcp"})
+			raw, err = c.Call(ctx, "hello", ch.hello(""))
 			if err == nil {
 				var hello struct {
 					Version string `json:"version"`
@@ -196,14 +218,41 @@ func (ch *ctoChannel) connect(ctx context.Context) error {
 	}
 }
 
+func (ch *ctoChannel) hello(thread string) map[string]string {
+	p := map[string]string{"client": "cto-mcp"}
+	if ch.codex {
+		p["harness"] = "codex"
+		if thread != "" {
+			p["native_id"] = thread
+		}
+	}
+	return p
+}
+
 // call sends one request, and on a dropped connection reconnects and sends it
-// once more.
+// once more. A Codex call first says which thread it comes from.
 func (ch *ctoChannel) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	thread := threadOf(ctx)
+	if ch.codex {
+		if thread == "" {
+			return nil, errors.New("Codex did not say which thread this call comes from, so the CTO's tools cannot run")
+		}
+		ch.turn.Lock()
+		defer ch.turn.Unlock()
+	}
+	send := func(c *client.Client) (json.RawMessage, error) {
+		if ch.codex {
+			if _, err := c.Call(ctx, "hello", ch.hello(thread)); err != nil {
+				return nil, err
+			}
+		}
+		return c.Call(ctx, method, params)
+	}
 	ch.mu.Lock()
 	c := ch.c
 	ch.mu.Unlock()
 	if c != nil {
-		res, err := c.Call(ctx, method, params)
+		res, err := send(c)
 		if err == nil || !client.IsConnError(err) {
 			return res, err
 		}
@@ -215,7 +264,7 @@ func (ch *ctoChannel) call(ctx context.Context, method string, params any) (json
 	ch.mu.Lock()
 	c = ch.c
 	ch.mu.Unlock()
-	return c.Call(ctx, method, params)
+	return send(c)
 }
 
 func (ch *ctoChannel) close() {

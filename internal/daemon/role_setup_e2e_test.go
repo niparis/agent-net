@@ -6,11 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/niparis/agent-net/internal/daemon/ctoskill"
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 // noClaudeMachine points every agent-net path at a temp home and puts an empty
@@ -90,14 +92,20 @@ func TestRoleSetupWithoutClaudeStartsCodexRolesAndWorker(t *testing.T) {
 	})
 	eventually(t, "codex inventory", func() bool { list, _ := n.d.inventory(); return len(list) > 0 })
 	roleSetupResult(t, n)
-	cto := readCodex(t, codexCTODir(n.node), func(r fakeCodexRecord) bool { return len(r.Turns) > 0 && len(r.SkillRoots) > 0 })
-	if _, err := os.Stat(filepath.Join(cto.SkillRoots[0], ctoskill.Name, "SKILL.md")); err != nil {
+	thread, err := n.d.ctoConversation("codex")
+	if err != nil || thread == "" {
+		t.Fatalf("CTO thread %q %v", thread, err)
+	}
+	if q := f.queue(); len(q) != 1 || q[0].Thread != thread {
+		t.Fatalf("CTO got no first turn: %v", q)
+	}
+	if _, err := os.Stat(filepath.Join(codexCTODir(n.node), ".agents", "skills", ctoskill.Name, "SKILL.md")); err != nil {
 		t.Fatalf("CTO skill: %v", err)
 	}
 	// A shell command and a file edit run with no approval prompt and no
 	// sandbox (decision 0157).
-	if cto.Thread["approvalPolicy"] != "never" || cto.Thread["sandbox"] != "danger-full-access" {
-		t.Fatalf("CTO thread policy = %v", cto.Thread)
+	if th := sharedThreadParams(f, thread); th["approvalPolicy"] != "never" || th["sandbox"] != "danger-full-access" {
+		t.Fatalf("CTO thread policy = %v", th)
 	}
 	repo := newRepo(t, "shop")
 	n.register(t, repo)
@@ -108,9 +116,9 @@ func TestRoleSetupWithoutClaudeStartsCodexRolesAndWorker(t *testing.T) {
 	}
 }
 
-// The same first start on OpenCode. The CTO and the worker run on fake private
-// servers.
-func TestRoleSetupWithoutClaudeStartsOpenCodeRolesAndWorker(t *testing.T) {
+// The same first start with only OpenCode. OpenCode does not run the CTO, so
+// setup names no CTO model and starts none; the worker still runs.
+func TestRoleSetupWithOnlyOpenCodeStartsNoCTO(t *testing.T) {
 	home, binDir := noClaudeMachine(t)
 	bin := fakeHarnessWrapper(t, binDir, "opencode", `printf '%s\n' '{"type":"text","part":{"type":"text","text":"OK"}}'`)
 	g := startGateway(t, t.TempDir(), "")
@@ -125,19 +133,12 @@ func TestRoleSetupWithoutClaudeStartsOpenCodeRolesAndWorker(t *testing.T) {
 	})
 	eventually(t, "opencode inventory", func() bool { list, _ := n.d.inventory(); return len(list) > 0 })
 	roleSetupResult(t, n)
-
-	// The CTO skill is a file in the folder its OpenCode server runs in, as
-	// a project skill; the gateway keeps no skill store.
-	if _, err := os.Stat(filepath.Join(n.cfg.StateDir, "cto", ".claude", "skills", ctoskill.Name, "SKILL.md")); err != nil {
-		t.Fatalf("CTO skill: %v", err)
+	if result := n.d.SettingsSnapshot(); strings.Contains(result.String("cto.models", settings.Where{}), "opencode") {
+		t.Fatalf("cto.models names OpenCode: %q", result.String("cto.models", settings.Where{}))
 	}
-	var harness string
-	if err := n.d.st.db.QueryRow(`SELECT active_harness FROM cto WHERE id=1`).Scan(&harness); err != nil || harness != "opencode" {
-		t.Fatalf("CTO harness = %q, %v", harness, err)
+	if n.d.ctoRunning() {
+		t.Fatal("a CTO started with no harness that runs it")
 	}
-	eventually(t, "CTO takes its first turn", func() bool {
-		return len(readFake(t, filepath.Join(n.cfg.StateDir, "cto")).Turns) > 0
-	})
 	repo := newRepo(t, "shop")
 	n.register(t, repo)
 	n.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/model", Task: "say ok"})

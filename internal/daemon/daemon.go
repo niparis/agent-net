@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -510,7 +511,10 @@ type Daemon struct {
 	ownerCodexMu     sync.Mutex
 	ownerCodex       map[string]ownerCodexSubscription
 	ownerCodexClosed bool
-	codexCTO         codexRoleRuntime
+	// codexCTOThreadID is the shared app server thread this daemon holds for
+	// the CTO, guarded by cto.mu. codexCTOSeen says discovery listed it.
+	codexCTOThreadID string
+	codexCTOSeen     atomic.Bool
 	ctoTranscript    ctoTranscriptCache // the parsed CTO transcript, for the owner timeline
 	layoutMu         sync.Mutex
 	layoutCache      *protocol.MachineLayout
@@ -522,11 +526,6 @@ type Daemon struct {
 	// ctoNow and ctoCompactEvery are replaced in tests with a fake clock and
 	// no background loop.
 	ctoNow func() time.Time
-	// ctoRestartPlan is the CTO harness this daemon starts again once it is
-	// connected, because it ran when the last daemon stopped. It is set in
-	// Start and not changed after. ctoRestartTaken makes the start run once.
-	ctoRestartPlan  string
-	ctoRestartTaken atomic.Bool
 	// deliveryReads counts the reads of harness events made by delivery checks
 	// (decision 0171, part b). The tests measure the cost with it.
 	deliveryReads atomic.Int64
@@ -537,11 +536,10 @@ type Daemon struct {
 	checks   map[string]*pendingCheck
 	// startDue holds the sessions whose next turn must carry the start block
 	// again, because their harness compacted (start_context.go).
-	startDueMu      sync.Mutex
-	startDue        map[string]bool
-	ctoCompactEvery time.Duration
-	ctoCtx          context.Context
-	testCleanupNow  func() time.Time
+	startDueMu     sync.Mutex
+	startDue       map[string]bool
+	ctoCtx         context.Context
+	testCleanupNow func() time.Time
 	// sleep watches the machine's own sleep and wake events (sleep.go).
 	sleep *sleepWatch
 
@@ -838,7 +836,6 @@ func New(cfg Config) (*Daemon, error) {
 	}
 	d.inSession = d.insideSession
 	d.ctoNow = time.Now
-	d.ctoCompactEvery = time.Second
 	d.sleep = newSleepWatch()
 	d.repo = cfg.Repo
 	if d.repo.Logf == nil {
@@ -900,7 +897,6 @@ func (d *Daemon) Start(ctx context.Context) error {
 		}()
 	}
 	d.adoptLiveClaudeCTO()
-	d.planCTORestart()
 	d.clearUrgentMarkers()
 	d.mcp.start(ctx)
 	d.noteWorkerProcesses()
@@ -1004,9 +1000,6 @@ func (d *Daemon) Stop() {
 	// Wait for canceled startup to finish publishing before stopping its runtime.
 	_ = d.ctoDispatchMu.lock(context.Background())
 	d.cto.mu.Lock()
-	// A Codex or OpenCode CTO ends with the daemon; the next daemon starts it
-	// again (planCTORestart). The record is written after cto.mu is released.
-	runningCTO := d.ctoRestartHarnessLocked()
 	// The CTO's Claude job outlives the daemon: an upgrade restarts the daemon
 	// often, and killing the job lost the owner's CTO conversation. The next
 	// daemon adopts the running job again (startRoleClaude).
@@ -1019,12 +1012,9 @@ func (d *Daemon) Stop() {
 		}
 		d.releaseClaudeCTOLocked()
 	}
-	stop.add(d.detachRoleOpenCodeLocked(d.ctoOpenCodeServer(), "daemon_shutdown"))
-	stop.add(d.detachRoleCodexLocked(d.ctoCodexServer(), "daemon_shutdown"))
 	d.cto.mu.Unlock()
 	// The processes end before the state closes, without cto.mu (B12).
 	stop.run()
-	d.recordCTORunningAtStop(runningCTO)
 	d.ctoDispatchMu.unlock()
 	part("cto")
 	d.mcp.stop()
@@ -1118,12 +1108,21 @@ func (d *Daemon) SetSessions(harness string, infos []protocol.SessionInfo) {
 	}
 	d.mu.Unlock()
 	infos = append([]protocol.SessionInfo(nil), infos...)
-	if harness == "claude" {
-		privateDir := filepath.Join(d.cfg.StateDir, "cto", "claude")
-		kept := infos[:0]
+	if harness == "claude" || harness == "codex" {
+		// The CTO's own conversation is not a second session.
+		privateDir := filepath.Join(d.cfg.StateDir, "cto", harness)
+		kept, thread := infos[:0], ""
 		for _, in := range infos {
 			if !sameRoleDir(in.Cwd, privateDir) {
 				kept = append(kept, in)
+			} else if harness == "codex" && thread == "" {
+				thread = d.activeCTOCodexThread()
+			}
+		}
+		if harness == "codex" {
+			live := thread != "" && slices.ContainsFunc(infos, func(in protocol.SessionInfo) bool { return in.NativeID == thread })
+			if d.codexCTOSeen.Swap(live) != live {
+				d.scheduleCTOPresence()
 			}
 		}
 		infos = kept

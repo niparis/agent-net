@@ -7,15 +7,10 @@ import (
 
 // ctoRunning reports whether this daemon currently supervises a live runtime.
 func (d *Daemon) ctoRunning() bool {
+	if d.codexCTOLive() {
+		return true
+	}
 	d.cto.mu.Lock()
-	if d.cto.runningLocked() {
-		d.cto.mu.Unlock()
-		return true
-	}
-	if d.codexCTO.runningLocked() {
-		d.cto.mu.Unlock()
-		return true
-	}
 	c := &d.claudeCTO
 	ref := c.ref
 	root := c.root.Load()

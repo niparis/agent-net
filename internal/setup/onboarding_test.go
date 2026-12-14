@@ -166,6 +166,18 @@ func TestSetupPrintsRolesOfAnExistingNetwork(t *testing.T) {
 	}
 }
 
+// OpenCode does not run the CTO, so the CTO line never names it.
+func TestSetupCTOLineNamesOnlyCTOHarnesses(t *testing.T) {
+	fixture, _, _, _ := onboardingFixture("empty-first-machine")
+	fixture.roleModels = []protocol.RoleModel{{Harness: "opencode", Provider: "fake", Model: "fake/model"}}
+	got, _ := roleSetupOutput(t, fixture, &runner{interactive: true})
+	for _, want := range []string{"cto model             install or sign in: Claude Code or Codex", "merger model          using opencode"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("setup output lacks %q:\n%s", want, got)
+		}
+	}
+}
+
 // Upgrade runs setup with no person to answer. It must not choose role models.
 func TestSetupDoesNotTouchRolesUnlessInteractive(t *testing.T) {
 	for name, r := range map[string]*runner{
