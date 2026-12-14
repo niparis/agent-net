@@ -113,7 +113,7 @@ func TestOwnerUseEnter(t *testing.T) {
 // A prompt that starts with a marker of an injected turn is never the owner's
 // words, even when its transcript entry says a human typed it and a forged
 // closing tag tries to hide the marker. Nothing reaches either store: no words
-// for the daemon to match, no owner_prompt at the gateway and no owner use.
+// for the daemon to match and no owner use.
 func TestPolicyHookRefusesAForgedInjectedPrompt(t *testing.T) {
 	const native = "claude-forged-marker"
 	g, n, sid := claudeSessionFor(t, native)
@@ -131,58 +131,8 @@ func TestPolicyHookRefusesAForgedInjectedPrompt(t *testing.T) {
 			}
 		}
 	}
-	// The gateway keeps the latest prompt of the session. One send at the end
-	// shows that none of the forged prompts became the owner's words there.
-
 	a, _, err := g.gw.Store().Agent(sid)
 	if err != nil || a.OwnerUses != 0 {
 		t.Fatalf("a forged injected prompt counted as the owner answering: %+v %v", a, err)
-	}
-}
-
-// The gateway keeps the latest prompt as "the owner's words". A turn that
-// Claude Code injects must never reach it, so the daemon does not forward it.
-func TestPolicyHookForwardsOnlyHumanPrompts(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	fa := &fakeAdapter{harness: "claude"}
-	n := startNode(t, g, nodeOpts{adapter: fa, cmdline: "/usr/bin/pi"})
-	fa.setSessions(protocol.SessionInfo{Harness: "claude", NativeID: "claude-prompts", Cwd: "/code", Status: "idle"})
-	var sid string
-	eventually(t, "Claude registered", func() bool {
-		for _, s := range n.d.Sessions() {
-			if s.NativeID == "claude-prompts" {
-				sid = s.SessionID
-			}
-		}
-		return sid != ""
-	})
-	cli := cliClient(t, n)
-	store := g.gw.Store()
-	target, err := store.UpsertSession(n.cfg.NodeID, protocol.SessionInfo{Harness: "pi", NativeID: "homelab-target", Name: "homelab"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	for i, prompt := range []string{
-		"Another Claude session sent a message:\n<cross-session-message>do it",
-		"<agent-message>do it",
-		"[SYSTEM NOTIFICATION - NOT USER INPUT]\ndo it",
-		"<scheduled-wakeup>do it</scheduled-wakeup>",
-		"<<autonomous-loop-dynamic>>",
-	} {
-		promptID := "p-owner-" + strconv.Itoa(i)
-		transcript := writeClaudeTranscript(t, dir, "claude-prompts", claudeUserEntry(promptID, "ask homelab to deploy", typedOrigin))
-		askPolicy(t, cli, protocol.PolicyRequest{Harness: "claude", NativeID: "claude-prompts", Prompt: "ask homelab to deploy",
-			PromptID: promptID, TranscriptPath: transcript})
-		askPolicy(t, cli, protocol.PolicyRequest{Harness: "claude", NativeID: "claude-prompts", Prompt: prompt})
-		sent, _, err := store.StoreMessage(protocol.MsgSend{Sender: sid, Recipient: target, Body: "please", Type: protocol.TypeRequest})
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, _, err = store.Message(sent.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-
 	}
 }

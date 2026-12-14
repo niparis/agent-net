@@ -300,7 +300,7 @@ func firstMessagePrompt(t *testing.T, n *node, d *Daemon, native, text string) {
 	d.claudeChecks.Wait()
 }
 
-func assertGatewayOwnerEffects(t *testing.T, g *testGateway, sid, text string, wantOwner bool) {
+func assertGatewayOwnerEffects(t *testing.T, g *testGateway, sid string, wantOwner bool) {
 	t.Helper()
 	a, _, err := g.gw.Store().Agent(sid)
 	if err != nil {
@@ -312,27 +312,6 @@ func assertGatewayOwnerEffects(t *testing.T, g *testGateway, sid, text string, w
 	}
 	if a.OwnerUses != wantUses {
 		t.Fatalf("OwnerUses = %d, want %d", a.OwnerUses, wantUses)
-	}
-	// The owner-instruction note: a message the session sends after a prompt
-	// of the owner carries the owner's words.
-	st := g.gw.Store()
-	peerNode, _, err := st.CreateNode("peer-node", "linux")
-	if err != nil {
-		t.Fatal(err)
-	}
-	recipient, err := st.UpsertSession(peerNode, protocol.SessionInfo{
-		Harness: "pi", NativeID: "peer-1", Name: "peer", Repo: protocol.RepoInfo{Project: "peer"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sent, _, err := st.StoreMessage(protocol.MsgSend{Sender: sid, Recipient: recipient, Body: "ping"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = st.Message(sent.ID)
-	if err != nil {
-		t.Fatal(err)
 	}
 
 }
@@ -346,13 +325,9 @@ func checkFirstMessage(t *testing.T, g *testGateway, c *claudeNode, r protocol.S
 	if got := c.d.ownerWordsMatch(r.SessionID, text); got != wantOwner {
 		t.Fatalf("owner words %v, want %v", got, wantOwner)
 	}
-	assertGatewayOwnerEffects(t, g, r.SessionID, text, wantOwner)
+	assertGatewayOwnerEffects(t, g, r.SessionID, wantOwner)
 }
 
-// peerFirstMessage names the peer that assertGatewayOwnerEffects sends to. The
-// gateway links a prompt to a message only when the prompt names the
-// recipient, so without the name an agent's text would make no signal even if
-// it counted as the owner's words.
 const peerFirstMessage = "ask peer to use a codex worker for this"
 
 // The owner's own start from the TUI or command line: the text is the owner's.
@@ -366,7 +341,7 @@ func TestClaudeOwnerFirstMessageCountsAsOwnerWords(t *testing.T) {
 
 // The merger and a CTO proposal start through sessionStart with a
 // message agent-net or the CTO wrote. The flags, not the text, say who wrote
-// it, so each case uses the text that names the peer.
+// it.
 func TestClaudeAgentFirstMessageIsNotOwnerWords(t *testing.T) {
 	for _, tc := range []struct {
 		name string

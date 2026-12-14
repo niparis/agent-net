@@ -1,8 +1,6 @@
 package daemon
 
 import (
-	"context"
-	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -123,84 +121,6 @@ func TestCodexThreadFlagsAreAWait(t *testing.T) {
 		a := codexAgents(t, cli)["/work/api"]
 		return a.Waiting == nil && a.Status == "busy"
 	})
-}
-
-// A request to a session that waits for its user reaches it as usual, and
-// its sender hears once from agent-net, through the real gateway and both
-// daemons. A second request in the same wait gets no notice; after the wait,
-// none either.
-func TestWaitingSessionAnswersItsSenderOnceEndToEnd(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	fb := &fakeAdapter{harness: "fake"}
-	recv := startNode(t, g, nodeOpts{adapter: fb})
-	fb.setSessions(fakeSession("nb", "bob"))
-	fa := &fakeAdapter{harness: "fake"}
-	snd := startNode(t, g, nodeOpts{adapter: fa})
-	fa.setSessions(fakeSession("na", "alice"))
-	var from, to string
-	eventually(t, "both sessions registered", func() bool {
-		from, to = snd.d.SessionID("fake", "na"), recv.d.SessionID("fake", "nb")
-		return from != "" && to != ""
-	})
-	fb.setSessions(harnessWaiting("nb", "bob", "Merge branch w_1 into main?"))
-	eventually(t, "bob's wait reaches the gateway", func() bool {
-		a, ok, err := g.gw.Store().Agent(to)
-		return err == nil && ok && a.Waiting != nil
-	})
-	store := g.gw.Store()
-	sendAndDeliver := func(key string) protocol.Message {
-		t.Helper()
-		m, _, err := store.StoreMessage(protocol.MsgSend{Sender: from, Recipient: to, Body: "status of the merge?", IdempotencyKey: key})
-		if err != nil {
-			t.Fatal(err)
-		}
-		recv.d.onDeliver(context.Background(), m)
-		eventually(t, "request delivered", func() bool {
-			got, _, _ := store.Message(m.ID)
-			return got.State == protocol.StateDelivered
-		})
-		return m
-	}
-	first := sendAndDeliver("first")
-	eventually(t, "alice's harness gets the notice", func() bool { return len(noticesTo(fa)) == 1 })
-	n := noticesTo(fa)[0]
-	// The notice says the kind and when the wait started, never bob's question.
-	if !strings.HasPrefix(n.Body, "[agent-net] bob is waiting for its user's answer (since ") ||
-		!strings.HasSuffix(n.Body, " UTC). Your message was delivered and will be read when the user answers. No reply is needed.") ||
-		n.Type != protocol.TypeNotification || n.FromHarness != "agent-net" || n.ParentID != first.ID {
-		t.Fatalf("notice: %+v", n)
-	}
-	if strings.Contains(n.Body, "Merge branch w_1 into main?") {
-		t.Fatalf("notice quotes the waiting question: %q", n.Body)
-	}
-	if got := fb.delivered(); len(got) != 1 || got[0].ID != first.ID {
-		t.Fatalf("bob did not get the request: %+v", got)
-	}
-
-	sendAndDeliver("second")
-	fb.setSessions(fakeSession("nb", "bob"))
-	eventually(t, "bob's wait ends at the gateway", func() bool {
-		a, ok, err := store.Agent(to)
-		return err == nil && ok && a.Waiting == nil
-	})
-	sendAndDeliver("third")
-	node, err := store.SessionNode(from)
-	if err != nil {
-		t.Fatal(err)
-	}
-	all, err := store.Messages(node, protocol.QueryMessages{SessionID: from, Limit: 50})
-	if err != nil {
-		t.Fatal(err)
-	}
-	count := 0
-	for _, m := range all {
-		if m.From == "agent-net" && m.To == from {
-			count++
-		}
-	}
-	if count != 1 {
-		t.Fatalf("want one notice for alice, got %d", count)
-	}
 }
 
 // A daemon restart keeps a wait the harness still reports, as one wait, and

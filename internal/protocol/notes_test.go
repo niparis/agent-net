@@ -34,7 +34,7 @@ func TestPluginNotesDoNotNameTheOwner(t *testing.T) {
 	}
 }
 
-// Every fragment, including owner-instruction framing and all merge settings,
+// Every fragment, including all merge settings,
 // must remain equal in Go, Pi and OpenCode.
 func TestPluginsCarryAllAuthorityNoteFragments(t *testing.T) {
 	for _, path := range []string{"../../plugins/pi/agent-net.ts", "../../plugins/opencode/agent-net.ts"} {
