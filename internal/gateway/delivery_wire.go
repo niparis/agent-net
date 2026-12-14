@@ -136,8 +136,15 @@ func (s *Store) delivery() *delivery.Store {
 			SendToLeadOrCTOTx: func(tx *sql.Tx, project, excludeSession, ref, body string) (protocol.Message, bool, error) {
 				return s.sendToLeadOrCTO(tx, project, excludeSession, ref, body)
 			},
-			LiveSession:            func(q delivery.Querier, id string) (string, bool, error) { return liveSession(q, id) },
-			GraphKind:              graphKind,
+			LiveSession: func(q delivery.Querier, id string) (string, bool, error) { return liveSession(q, id) },
+			GraphKind: func(tx *sql.Tx, name string) (string, error) {
+				kind, err := graphKind(tx, name)
+				var r Rejection
+				if errors.As(err, &r) {
+					return kind, delivery.Rejection(r.Error())
+				}
+				return kind, err
+			},
 			StartDone:              s.startDoneForSession,
 			FixDefectTx:            s.fixDefectTx,
 			RefreshAfterAutoDefect: s.refreshAfterAutoDefect,

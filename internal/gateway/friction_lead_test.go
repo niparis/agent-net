@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -70,5 +71,34 @@ func TestFrictionMarkRefusesWorkerSession(t *testing.T) {
 	mark := protocol.FrictionMarkRequest{IDs: []int64{all.Entries[0].ID}, Status: protocol.FrictionRead}
 	if _, err := s.MarkFrictionAsLead(leads["demo"], mark); err == nil || !strings.Contains(err.Error(), "only a lead session") {
 		t.Fatalf("a worker session marked a report: %v", err)
+	}
+}
+
+// A refusal in a friction frame reaches the caller instead of being dropped
+// behind a nil error.
+func TestFrictionMarkFrameReturnsRefusal(t *testing.T) {
+	t.Parallel()
+	s := typedStore(t)
+	leads, _ := graphSessions(t, s, "demo", "other")
+	if _, err := s.db.Exec(`UPDATE agents SET lead_session=? WHERE id='demo'`, leads["demo"]); err != nil {
+		t.Fatal(err)
+	}
+	reportFriction(t, s, "demo", "s_1", protocol.FrictionCI, "the suite flaked")
+	all, err := s.FrictionFind(protocol.FrictionQuery{})
+	if err != nil || len(all.Entries) != 1 {
+		t.Fatalf("stored report: %+v %v", all, err)
+	}
+	raw, err := json.Marshal(protocol.FrictionMarkCall{SessionID: leads["other"],
+		FrictionMarkRequest: protocol.FrictionMarkRequest{IDs: []int64{all.Entries[0].ID}, Status: protocol.FrictionRead}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &Gateway{store: s}
+	_, ok, err := g.handleFriction(&nodeConn{id: "h1"}, protocol.FrameFrictionMark, raw)
+	if !ok {
+		t.Fatal("friction mark frame not handled")
+	}
+	if err == nil || !strings.Contains(err.Error(), "only a lead session") {
+		t.Fatalf("mark by a non-lead session: %v", err)
 	}
 }

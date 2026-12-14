@@ -58,7 +58,7 @@ var LiveSessionSQL = LiveSessionSQLFor("x")
 
 // LiveSessionSQLFor writes the same check for another table alias.
 func LiveSessionSQLFor(alias string) string {
-	return alias + `.online=1 AND ` + alias + `.worker='' AND ` + alias + `.Harness NOT IN ('owner','bot','cto')`
+	return alias + `.online=1 AND ` + alias + `.worker='' AND ` + alias + `.harness NOT IN ('owner','bot','cto')`
 }
 
 // Resolve each holder once per query so statements can be reused across passes.

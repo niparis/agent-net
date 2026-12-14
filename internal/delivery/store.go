@@ -34,13 +34,6 @@ type Execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-// askDB is what both *sql.DB and *sql.Tx offer.
-type askDB interface {
-	Exec(string, ...any) (sql.Result, error)
-	Query(string, ...any) (*sql.Rows, error)
-	QueryRow(string, ...any) *sql.Row
-}
-
 // Rejection is a refusal that the gateway sends back to the caller as is.
 type Rejection string
 

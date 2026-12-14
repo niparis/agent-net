@@ -64,6 +64,9 @@ func (g *Gateway) handleFriction(nc *nodeConn, typ string, raw []byte) (data any
 	default:
 		return nil, false, nil
 	}
+	if err != nil {
+		return nil, true, err
+	}
 	return data, true, nil
 }
 

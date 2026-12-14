@@ -220,14 +220,10 @@ func (s *Store) RetireObsoleteStepTasks() error {
 	return tx.Commit()
 }
 
-type sqlExecer interface {
-	Exec(string, ...any) (sql.Result, error)
-}
-
 // RetireUnlinkedStepMessages expires a step notice that no task association
 // points at any more. Creating a reminder moves the association to the new
 // message, so the earlier notice is stale even when its task is still open.
-func RetireUnlinkedStepMessages(ex sqlExecer) (int64, error) {
+func RetireUnlinkedStepMessages(ex Execer) (int64, error) {
 	res, err := ex.Exec(`UPDATE messages SET state='expired' WHERE ` + UnlinkedStepWhere)
 	if err != nil {
 		return 0, err
@@ -238,7 +234,7 @@ func RetireUnlinkedStepMessages(ex sqlExecer) (int64, error) {
 // RetireEmptyNudgeBatches expires a nudge carrier whose messages have all
 // expired. The carrier is the text a session sees, so retiring only the
 // originals would still deliver a reminder that no longer applies.
-func RetireEmptyNudgeBatches(ex sqlExecer) (int64, error) {
+func RetireEmptyNudgeBatches(ex Execer) (int64, error) {
 	res, err := ex.Exec(`UPDATE messages SET state='expired' WHERE ` + EmptyNudgeWhere)
 	if err != nil {
 		return 0, err
@@ -1377,7 +1373,7 @@ func CheckNodeTask(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, session,
 	}
 	var project, worker, harness, node, agent string
 	var online int
-	err = tx.QueryRow(`SELECT `+sessionRepoSQL+`,s.worker,s.online,s.Harness,s.Node_id,COALESCE(s.agent_id,'')
+	err = tx.QueryRow(`SELECT `+sessionRepoSQL+`,s.worker,s.online,s.harness,s.node_id,COALESCE(s.agent_id,'')
 		FROM sessions s WHERE s.id=?`, session).Scan(&project, &worker, &online, &harness, &node, &agent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, reject("unknown session %q", session)
@@ -1459,7 +1455,7 @@ func claimDirectOwnerApproval(tx *sql.Tx, c protocol.Change, ref protocol.StepRe
 	}
 	var project, worker, harness, node, agent string
 	var online int
-	err = tx.QueryRow(`SELECT `+sessionRepoSQL+`,s.worker,s.online,s.Harness,s.Node_id,COALESCE(s.agent_id,'')
+	err = tx.QueryRow(`SELECT `+sessionRepoSQL+`,s.worker,s.online,s.harness,s.node_id,COALESCE(s.agent_id,'')
 		FROM sessions s WHERE s.id=?`, session).Scan(&project, &worker, &online, &harness, &node, &agent)
 	if err != nil {
 		return true, err

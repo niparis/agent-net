@@ -60,8 +60,8 @@ func (s *Store) DeliveryNeedsPush(project, machine, caller string) (bool, error)
 		var found int
 		err := s.db.QueryRow(`SELECT EXISTS(
 			SELECT 1 FROM sessions s
-			WHERE `+sessionRepoSQL+`=? AND s.Node_id<>? AND s.worker=''
-			AND s.Harness NOT IN ('owner','bot','cto')
+			WHERE `+sessionRepoSQL+`=? AND s.node_id<>? AND s.worker=''
+			AND s.harness NOT IN ('owner','bot','cto')
 			UNION ALL SELECT 1 FROM projects WHERE name=? AND node_id<>? AND graph_excluded<>1)`,
 			step.Owner.Node, machine, step.Owner.Node, machine).Scan(&found)
 		if err != nil {
@@ -145,10 +145,6 @@ func (s *Store) Pipeline(project string) (protocol.Pipeline, error) {
 	if err != nil {
 		return protocol.Pipeline{}, err
 	}
-	_ = snap
-	if err != nil {
-		return protocol.Pipeline{}, err
-	}
 	return p, p.Validate()
 }
 
@@ -165,7 +161,7 @@ type Session struct {
 func (s *Store) Session(id string) (Session, bool, error) {
 	var d Session
 	var worker string
-	err := s.db.QueryRow(`SELECT s.Node_id, s.Harness, s.Model, s.worker FROM sessions s JOIN nodes n ON n.id = s.Node_id WHERE s.id = ?`, id).Scan(&d.Node, &d.Harness, &d.Model, &worker)
+	err := s.db.QueryRow(`SELECT s.node_id, s.harness, s.model, s.worker FROM sessions s JOIN nodes n ON n.id = s.node_id WHERE s.id = ?`, id).Scan(&d.Node, &d.Harness, &d.Model, &worker)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, false, nil
 	}
@@ -974,7 +970,7 @@ func (s *Store) ChangeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 			var online int
 			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t, json_each(t.delegates) d JOIN sessions s ON s.online=1 AND s.worker=''
 				WHERE t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?
-				AND (d.value=`+sessionRepoSQL+` OR d.value='agent:'||COALESCE(s.agent_id,'')) AND s.Harness NOT IN ('owner','bot','cto'))`,
+				AND (d.value=`+sessionRepoSQL+` OR d.value='agent:'||COALESCE(s.agent_id,'')) AND s.harness NOT IN ('owner','bot','cto'))`,
 				c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge)).Scan(&online)
 			if err != nil {
 				return protocol.ChangeView{}, err
@@ -1033,7 +1029,7 @@ func (s *Store) ChangeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 			}
 		} else {
 			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s
-				WHERE s.online=1 AND s.worker='' AND s.Harness NOT IN ('owner','bot','cto')
+				WHERE s.online=1 AND s.worker='' AND s.harness NOT IN ('owner','bot','cto')
 				AND `+sessionRepoSQL+`=?)`, st.Owner.Node).Scan(&online)
 		}
 		if err != nil {
