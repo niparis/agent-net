@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -30,6 +31,38 @@ func agyHookFrom(t *testing.T, n *workerNode, pid int, repo, conv, event, startR
 		t.Fatal(err)
 	}
 	return out
+}
+
+func TestSessionStartAgyUsesLoginShellPATH(t *testing.T) {
+	login := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	daemonPath := os.Getenv("PATH")
+	var r sessionStartTestResult
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
+	requireHerdrOpened(t, log, "shop", bins["agy"])
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envFile := regexp.MustCompile(regexp.QuoteMeta(os.TempDir()) + `/agent-net-herdr-env-[0-9]+`).FindString(string(raw))
+	data, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "export PATH=" + shellQuote(mergePATH(login, daemonPath))
+	if !strings.Contains(string(data), want) {
+		t.Fatalf("pane PATH: got %q, want %q", data, want)
+	}
 }
 
 // agy names a conversation itself. A start opens agy in the project folder with
