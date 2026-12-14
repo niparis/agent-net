@@ -179,6 +179,11 @@ func readRoleClaudeBg(sessions string, pid int, dir, name string) (claudeSession
 // findRoleClaudeBg is readRoleClaudeBg over every session file. An empty ref
 // matches any job, so one that a daemon restart left running is found.
 func findRoleClaudeBg(sessions, dir, name, ref string) (claudeSessionFile, bool) {
+	// No job runs in a folder that was never made. Most machines have none, and
+	// every Claude hook may ask.
+	if !isDir(dir) {
+		return claudeSessionFile{}, false
+	}
 	entries, err := os.ReadDir(sessions)
 	if err != nil {
 		return claudeSessionFile{}, false

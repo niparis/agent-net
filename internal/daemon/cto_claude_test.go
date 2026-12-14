@@ -252,6 +252,9 @@ func TestClaudeCTORequiresItsOwnSessionFile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.MkdirAll(private, 0700); err != nil {
+		t.Fatal(err)
+	}
 	write(t.TempDir(), "agent-net-cto")
 	if _, ok := findRoleClaudeBg(dir, private, ctoClaudeJobName, "job"); ok {
 		t.Fatal("accepted another working directory")
@@ -263,9 +266,6 @@ func TestClaudeCTORequiresItsOwnSessionFile(t *testing.T) {
 	write(private, "agent-net-cto")
 	if _, ok := findRoleClaudeBg(dir, private, ctoClaudeJobName, "job"); !ok {
 		t.Fatal("rejected CTO session")
-	}
-	if err := os.MkdirAll(private, 0700); err != nil {
-		t.Fatal(err)
 	}
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(private, link); err != nil {
