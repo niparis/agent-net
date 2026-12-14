@@ -138,18 +138,10 @@ type recordingCTOClaude struct {
 	received chan string
 }
 
-func (a *recordingCTOClaude) DeliverCTO(ctx context.Context, target protocol.SessionInfo, id, text string) Result {
-	result := a.fsClaudeAdapter.DeliverCTO(ctx, target, id, text)
+func (a *recordingCTOClaude) Deliver(ctx context.Context, target protocol.SessionInfo, m protocol.Message) Result {
+	result := a.fsClaudeAdapter.Deliver(ctx, target, m)
 	if result.Delivered {
-		a.received <- text
-	}
-	return result
-}
-
-func (a *recordingCTOClaude) DeliverCTOSystem(ctx context.Context, target protocol.SessionInfo, id, label, text string) Result {
-	result := a.fsClaudeAdapter.DeliverCTOSystem(ctx, target, id, label, text)
-	if result.Delivered {
-		a.received <- text
+		a.received <- m.Body
 	}
 	return result
 }

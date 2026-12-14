@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -1083,19 +1084,42 @@ func (a *fsClaudeAdapter) deliverBody(target protocol.SessionInfo, m protocol.Me
 	return Result{Detail: "no such Claude session"}
 }
 
-// DeliverCTO frames the text with its message ID, as the real adapter's
-// BuildCTOFrame does, so the transcript shows which message a turn took up.
-func (a *fsClaudeAdapter) DeliverCTO(ctx context.Context, target protocol.SessionInfo, id, text string) Result {
-	body := fmt.Sprintf("<cross-session-message from-name=\"owner\" from-mode=\"prompting\" msg-id=\"%s\">\n%s\n</cross-session-message>", id, text)
-	return a.deliverBody(target, protocol.Message{ID: id, Body: text}, body)
-}
-
-// DeliverCTOSystem frames agent-net's own prompt with its label, as the real
-// adapter's BuildCTOAgentFrame does.
-func (a *fsClaudeAdapter) DeliverCTOSystem(ctx context.Context, target protocol.SessionInfo, id, label, text string) Result {
-	// The real adapter's frame: a marker left alone in the body would end the
-	// timeline text early.
-	return a.deliverBody(target, protocol.Message{ID: id, Body: text}, CTOFirstPrompt(id, label, text))
+// Text reads the transcript the fake Claude wrote, with its own reader: the
+// real one is in package claude, which imports this package.
+func (a *fsClaudeAdapter) Text(ctx context.Context, info protocol.SessionInfo, q protocol.TextQuery) (protocol.TextPage, error) {
+	paths, _ := filepath.Glob(filepath.Join(a.dir, "..", "projects", "*", info.NativeID+".jsonl"))
+	if len(paths) == 0 {
+		return protocol.TextPage{}, fmt.Errorf("transcript %s: %w", info.NativeID, fs.ErrNotExist)
+	}
+	raw, err := os.ReadFile(paths[0])
+	if err != nil {
+		return protocol.TextPage{}, err
+	}
+	var page protocol.TextPage
+	for i, line := range strings.Split(string(raw), "\n") {
+		var v struct {
+			Type      string    `json:"type"`
+			Timestamp time.Time `json:"timestamp"`
+			Message   struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &v) != nil {
+			continue
+		}
+		var text string
+		if json.Unmarshal(v.Message.Content, &text) != nil {
+			var parts []struct {
+				Text string `json:"text"`
+			}
+			json.Unmarshal(v.Message.Content, &parts)
+			for _, p := range parts {
+				text += p.Text
+			}
+		}
+		page.Entries = append(page.Entries, protocol.TextEntry{Cursor: strconv.Itoa(i), Time: max(v.Timestamp.UnixMilli(), 0), Role: v.Type, Text: text})
+	}
+	return page, nil
 }
 
 // setFakeClaudeStatus records what the fake Claude session file says about a

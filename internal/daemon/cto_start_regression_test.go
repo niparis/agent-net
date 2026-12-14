@@ -65,8 +65,7 @@ func TestCTOAdoptRunningBackground(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.d.cto.mu.Lock()
-	n.d.claudeCTO.ref = ""
-	n.d.claudeCTO.root.Store(nil)
+	n.d.releaseClaudeCTOLocked()
 	n.d.cto.mu.Unlock()
 	second, err := n.d.ctoEnter(context.Background())
 	if err != nil {
@@ -188,7 +187,7 @@ func TestCTOClaudeFailedResumeFallback(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(skill, "SKILL.md")); err != nil {
 				t.Fatalf("CTO skill after the start: %v", err)
 			}
-			n.d.stopRoleClaude(n.d.ctoClaudeJob(), "requested")
+			stopClaudeCTO(n.d)
 			t.Setenv("FAKE_CLAUDE_RESUME_FAILURE", "")
 			if _, err := n.d.ctoEnter(context.Background()); err != nil {
 				t.Fatal(err)
@@ -261,19 +260,14 @@ func TestReleasingTheClaudeCTOLeavesItsJobRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait() })
-	token, alive := procToken(cmd.Process.Pid)
-	if !alive {
-		t.Fatal("test process not alive")
-	}
 	d := &Daemon{}
-	d.claudeCTO.root.Store(&claudeRoleRoot{pid: cmd.Process.Pid, token: token})
-	d.claudeCTO.ref = "job-1"
-	d.claudeCTO.setSession("s-1")
+	d.claudeCTOPID, d.claudeCTOJobID = cmd.Process.Pid, "job-1"
+	d.setClaudeCTONative("s-1")
 	d.releaseClaudeCTOLocked()
 	if _, alive := procToken(cmd.Process.Pid); !alive {
 		t.Fatal("releasing the CTO ended its Claude job")
 	}
-	if d.claudeCTO.ref != "" || d.claudeCTO.root.Load() != nil {
+	if d.claudeCTOJobID != "" || d.claudeCTOPID != 0 || d.claudeCTONative() != "" {
 		t.Fatal("the daemon still holds the released job")
 	}
 }
@@ -289,8 +283,7 @@ func TestCTOClaudeIdleDoneJobRemainsAvailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.d.cto.mu.Lock()
-	ref := n.d.claudeCTO.ref
-	root := n.d.claudeCTO.root.Load()
+	ref, pid := n.d.claudeCTOJobID, n.d.claudeCTOPID
 	n.d.cto.mu.Unlock()
 	job := filepath.Join(filepath.Dir(n.d.cfg.ClaudeSessionsDir), "jobs", ref)
 	if err := os.MkdirAll(job, 0700); err != nil {
@@ -299,18 +292,7 @@ func TestCTOClaudeIdleDoneJobRemainsAvailable(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(job, "state.json"), []byte(`{"state":"done","tempo":"idle"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	monitored := make(chan struct{})
-	go func() { n.d.monitorClaudeCTO(ctx, ref, root.pid, root.token); close(monitored) }()
-	select {
-	case <-monitored:
-		t.Fatal("monitor stopped live idle job")
-	case <-time.After(1200 * time.Millisecond):
-	}
-	if !n.d.ctoRunning() {
-		t.Fatal("live idle job reported dormant")
-	}
+	eventually(t, "discovery to list the idle job", n.d.ctoRunning)
 	second, err := n.d.ctoEnter(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -322,21 +304,18 @@ func TestCTOClaudeIdleDoneJobRemainsAvailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.d.cto.mu.Lock()
-	if n.d.claudeCTO.ref != ref {
-		t.Errorf("message started another job: %s -> %s", ref, n.d.claudeCTO.ref)
+	if n.d.claudeCTOJobID != ref {
+		t.Errorf("message started another job: %s -> %s", ref, n.d.claudeCTOJobID)
 	}
 	n.d.cto.mu.Unlock()
-	p, err := os.FindProcess(root.pid)
+	p, err := os.FindProcess(pid)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := p.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "dead done job stopped", func() bool { n.d.cto.mu.Lock(); defer n.d.cto.mu.Unlock(); return n.d.claudeCTO.ref == "" })
-	if reason := claudeCTOEndReason("done"); reason != "job_done" {
-		t.Fatalf("end reason %q", reason)
-	}
+	eventually(t, "the dead job to leave the CTO dormant", func() bool { return !n.d.ctoRunning() })
 }
 
 // A daemon start reads the CTO's conversation from session_conversations, the

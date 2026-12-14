@@ -97,7 +97,7 @@ func TestCTOResumeFallsToTheListWithANewConversation(t *testing.T) {
 	if got := argValue(first.Args, "--model"); got != "opus" {
 		t.Fatalf("first start model = %q, want opus", got)
 	}
-	n.d.stopRoleClaude(n.d.ctoClaudeJob(), "test")
+	stopClaudeCTO(n.d)
 	if _, err := n.d.ctoSend(ctx, "second"); err != nil {
 		t.Fatal(err)
 	}

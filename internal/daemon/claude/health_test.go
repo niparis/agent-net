@@ -70,9 +70,6 @@ func TestClaudeDeliveryHealthSessionFiles(t *testing.T) {
 	if got := a.Deliver(context.Background(), target, protocol.Message{}); got.Delivered || got.Detail != want {
 		t.Fatalf("delivery: %+v", got)
 	}
-	if got := a.DeliverCTO(context.Background(), target, "id", "body"); got.Delivered || got.Detail != want {
-		t.Fatalf("CTO delivery: %+v", got)
-	}
 	path := testsock.Path(t, "sock")
 	ln, err := net.Listen("unix", path)
 	if err != nil {

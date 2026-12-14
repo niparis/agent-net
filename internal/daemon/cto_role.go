@@ -225,34 +225,16 @@ func (d *Daemon) ctoRoleSpec(ctx context.Context) roleSpec {
 	}
 }
 
-// ctoClaudeStartInput is the CTO's Claude start: the launch options of its
-// roleSpec, under the job name that marks the CTO's background job, with the
-// skills of the cto graph node.
-func (d *Daemon) ctoClaudeStartInput(ctx context.Context) claudeStartInput {
-	j := d.ctoClaudeJob()
-	return j.startInput(j.Spec(ctx))
+// ctoClaudeDir is the private folder of the CTO's Claude job. It also holds the
+// conversation transcript, so it must not move.
+func (d *Daemon) ctoClaudeDir() string {
+	return filepath.Join(d.cfg.StateDir, protocol.RoleCTO, "claude")
 }
 
-// ctoClaudeJob is the CTO's Claude session as a private background job on the
-// shared role engine (decision 0203, part 2C.6). Its launch options are
-// ctoRoleSpec. Its runtime record is d.claudeCTO under cto.mu, which isCTOPeer
-// reads to admit the job's process tree to cto-mcp.
-func (d *Daemon) ctoClaudeJob() claudeRoleJob {
-	return claudeRoleJob{
-		Name: ctoClaudeJobName,
-		// The folder also holds the conversation transcript, so it must not move.
-		Dir:           filepath.Join(d.cfg.StateDir, protocol.RoleCTO, "claude"),
-		Label:         "CTO Claude",
-		LogPrefix:     "cto",
-		RestartNotice: claudeCTORestartNotice,
-		Spec:          d.ctoRoleSpec,
-		State:         &d.claudeCTO,
-		Mu:            &d.cto.mu,
-		Changed:       d.scheduleCTOPresence,
-		Monitor: func(ref string, pid int, token string) {
-			if ctx := d.ctoCtx; ctx != nil {
-				d.goBackground(func() { d.monitorClaudeCTO(ctx, ref, pid, token) })
-			}
-		},
-	}
+// ctoClaudeStartInput is the CTO's Claude start: the launch options of its
+// roleSpec, under the job name that marks the CTO's background job.
+func (d *Daemon) ctoClaudeStartInput(ctx context.Context) claudeStartInput {
+	in := d.ctoRoleSpec(ctx).claudeStartInput()
+	in.Name = ctoClaudeJobName
+	return in
 }

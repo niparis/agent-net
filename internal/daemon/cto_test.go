@@ -138,12 +138,7 @@ func TestCTOPrivatePeerGate(t *testing.T) {
 		t.Fatal("unrelated process accepted as CTO")
 	}
 	job := startThrowaway(t, false)
-	token, ok := procToken(job.pid)
-	if !ok {
-		t.Fatal("no process token")
-	}
-	n.d.claudeCTO.root.Store(&claudeRoleRoot{pid: job.pid, token: token})
-	defer n.d.claudeCTO.root.Store(nil)
+	fakeCTOSession(t, n.d, job.pid)
 	if !n.d.isCTOPeer(job.pid) {
 		t.Fatal("the CTO's job was refused")
 	}

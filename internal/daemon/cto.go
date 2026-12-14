@@ -253,16 +253,12 @@ func (d *Daemon) ctoNowTime() time.Time {
 	return time.Now()
 }
 
-// isCTOPeer admits only a live descendant of the CTO's Claude job.
+// isCTOPeer admits only a process at or below the CTO's Claude job. It reads
+// Claude's session file, so it holds right after a daemon restart.
 func (d *Daemon) isCTOPeer(pid int) bool {
-	if pid <= 1 {
-		return false
-	}
-	claudeRoot := d.claudeCTO.root.Load()
-	for i := 0; i < 64 && pid > 1; i++ {
-		if claudeRoot != nil && pid == claudeRoot.pid {
-			token, alive := procToken(pid)
-			return alive && token == claudeRoot.token && d.claudeCTO.root.Load() == claudeRoot
+	for i := 0; i < claudeAncestorMax && pid > 1; i++ {
+		if sf, ok := d.ctoClaudeSessionFile(pid); ok && d.isCurrentClaudeCTO(sf) {
+			return true
 		}
 		p, err := parentPID(pid)
 		if err != nil || p == pid {
@@ -271,4 +267,23 @@ func (d *Daemon) isCTOPeer(pid int) bool {
 		pid = p
 	}
 	return false
+}
+
+// isCurrentClaudeCTO refuses a job that is not the CTO the daemon runs: one of
+// a superseded conversation, or a second one beside the tracked job. During a
+// start neither is recorded yet.
+func (d *Daemon) isCurrentClaudeCTO(sf claudeSessionFile) bool {
+	if d.claudeCTOStarting.Load() {
+		return true
+	}
+	if pid := d.activeClaudeCTOPID(); pid != 0 && pid != sf.PID {
+		if _, running := d.ctoClaudeSessionFile(pid); running {
+			return false
+		}
+	}
+	native := d.claudeCTONative()
+	if native == "" && d.st != nil {
+		native, _ = d.claudeCTOSession()
+	}
+	return native == "" || native == sf.SessionID
 }

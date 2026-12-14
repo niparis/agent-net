@@ -41,7 +41,7 @@ func newCTOHookRig(t *testing.T) *ctoHookRig {
 	if err := d.storeCTOSessionID("s_cto"); err != nil {
 		t.Fatal(err)
 	}
-	d.claudeCTO.setSession(ctoHookNative)
+	d.setClaudeCTONative(ctoHookNative)
 	d.claudeOwnerWait = 100 * time.Millisecond
 	r.d = d
 	return r

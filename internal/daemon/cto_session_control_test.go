@@ -277,7 +277,7 @@ func TestOwnerStopsResumesAndRestartsTheCTO(t *testing.T) {
 	conversation := func() string {
 		n.d.cto.mu.Lock()
 		defer n.d.cto.mu.Unlock()
-		return n.d.claudeCTO.sessionID()
+		return n.d.claudeCTONative()
 	}
 	first := conversation()
 	if id == "" || first == "" || !n.d.ctoRunning() {
@@ -299,13 +299,13 @@ func TestOwnerStopsResumesAndRestartsTheCTO(t *testing.T) {
 	}
 
 	n.d.cto.mu.Lock()
-	job := n.d.claudeCTO.ref
+	job := n.d.claudeCTOJobID
 	n.d.cto.mu.Unlock()
 	if _, err := n.d.restartSession(context.Background(), id, true, false); err != nil {
 		t.Fatalf("restart of the CTO: %v", err)
 	}
 	n.d.cto.mu.Lock()
-	newJob := n.d.claudeCTO.ref
+	newJob := n.d.claudeCTOJobID
 	n.d.cto.mu.Unlock()
 	if !n.d.ctoRunning() || newJob == "" || newJob == job || n.d.ctoSessionID() != id {
 		t.Fatalf("restart: running=%v job %s -> %s, id %s -> %s", n.d.ctoRunning(), job, newJob, id, n.d.ctoSessionID())

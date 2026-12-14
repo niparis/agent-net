@@ -5,22 +5,9 @@ import (
 	"time"
 )
 
-// ctoRunning reports whether this daemon currently supervises a live runtime.
+// ctoRunning reports whether the CTO has a live runtime.
 func (d *Daemon) ctoRunning() bool {
-	if d.codexCTOLive() {
-		return true
-	}
-	d.cto.mu.Lock()
-	c := &d.claudeCTO
-	ref := c.ref
-	root := c.root.Load()
-	d.cto.mu.Unlock()
-	if ref == "" || root == nil {
-		return false
-	}
-	token, alive := procToken(root.pid)
-	state, _ := claudeBgJobState(d.cfg.ClaudeSessionsDir, ref)
-	return alive && token == root.token && !claudeJobEnded(state)
+	return d.codexCTOLive() || d.claudeCTOLive()
 }
 
 // A status report can only update the CTO already hosted by this node. It
@@ -61,49 +48,5 @@ func (s *ctoStop) add(other ctoStop) { *s = append(*s, other...) }
 func (s ctoStop) run() {
 	for _, step := range s {
 		step()
-	}
-}
-
-// Claude's background process is not our child, so watch its recorded job and
-// process identity. The lock makes a crash and an intentional stop exclusive.
-func (d *Daemon) monitorClaudeCTO(ctx context.Context, ref string, pid int, token string) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			d.cto.mu.Lock()
-			c := &d.claudeCTO
-			root := c.root.Load()
-			same := c.ref == ref && root != nil && root.pid == pid && root.token == token
-			d.cto.mu.Unlock()
-			if !same {
-				return
-			}
-			actual, alive := procToken(pid)
-			state, _ := claudeBgJobState(d.cfg.ClaudeSessionsDir, ref)
-			if !alive || actual != token || claudeJobEnded(state) {
-				var stop ctoStop
-				d.cto.mu.Lock()
-				root = c.root.Load()
-				if c.ref == ref && root != nil && root.pid == pid && root.token == token {
-					stop = d.detachClaudeCTOLocked(claudeCTOEndReason(state))
-				}
-				d.cto.mu.Unlock()
-				stop.run()
-				return
-			}
-		}
-	}
-}
-
-func claudeCTOEndReason(state string) string {
-	switch state {
-	case "done", "stopped", "killed":
-		return "job_" + state
-	default:
-		return "crash"
 	}
 }

@@ -109,11 +109,7 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 		_ = f.child.Process.Kill()
 		<-f.reaped
 	})
-	token, alive := procToken(f.child.Process.Pid)
-	if !alive {
-		t.Fatal("the fake Claude job is not alive")
-	}
-	// The session file makes the job findable by an adoption, as Claude Code's
+	// The session file makes the job findable by discovery, as Claude Code's
 	// own file does.
 	ctoDir := filepath.Join(d.cfg.StateDir, "cto", "claude")
 	if err := os.MkdirAll(ctoDir, 0o700); err != nil {
@@ -130,9 +126,8 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 		t.Fatal(err)
 	}
 	d.cto.mu.Lock()
-	d.claudeCTO.ref, d.claudeCTO.model, d.claudeCTO.token = "job_hung", "fixture-model", token
-	d.claudeCTO.setSession("ses_hung")
-	d.claudeCTO.root.Store(&claudeRoleRoot{pid: f.child.Process.Pid, token: token})
+	d.claudeCTOJobID, d.claudeCTOModel, d.claudeCTOPID = "job_hung", "fixture-model", f.child.Process.Pid
+	d.setClaudeCTONative("ses_hung")
 	d.cto.mu.Unlock()
 	return f
 }
@@ -236,22 +231,6 @@ func (f *hungClaudeStop) assertNoStopProcess(t *testing.T) {
 	}
 }
 
-// crashStopHangs ends the job's process, so the crash monitor stops the CTO,
-// and waits until that stop hangs in `claude stop`.
-func (f *hungClaudeStop) crashStopHangs(t *testing.T) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	d := f.d
-	d.cto.mu.Lock()
-	root := d.claudeCTO.root.Load()
-	d.cto.mu.Unlock()
-	go d.monitorClaudeCTO(ctx, "job_hung", root.pid, root.token)
-	_ = f.child.Process.Kill()
-	<-f.reaped
-	f.waitStopEntered(t)
-}
-
 // stopCalls is the job ids `claude stop` was called with.
 func (f *hungClaudeStop) stopCalls() []string {
 	raw, _ := os.ReadFile(f.stops)
@@ -264,10 +243,10 @@ func (f *hungClaudeStop) assertStopped(t *testing.T) {
 	t.Helper()
 	d := f.d
 	d.cto.mu.Lock()
-	ref, session, root := d.claudeCTO.ref, d.claudeCTO.sessionID(), d.claudeCTO.root.Load()
+	job, session, pid := d.claudeCTOJobID, d.claudeCTONative(), d.claudeCTOPID
 	d.cto.mu.Unlock()
-	if ref != "" || session != "" || root != nil {
-		t.Fatalf("after the stop: ref %q session %q root %v, want none", ref, session, root)
+	if job != "" || session != "" || pid != 0 {
+		t.Fatalf("after the stop: job %q session %q pid %d, want none", job, session, pid)
 	}
 	select {
 	case <-f.reaped:
@@ -279,41 +258,37 @@ func (f *hungClaudeStop) assertStopped(t *testing.T) {
 	}
 }
 
-func TestCTOOwnerStopDoesNotWaitForAHungClaudeStop(t *testing.T) {
-	f := newHungClaudeStop(t)
-	f.crashStopHangs(t)
-	waitWithin(t, "owner stop during a hung claude stop", func() {
-		if _, err := f.d.stopCTOSession(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-}
-
-func TestCTOResetDoesNotWaitForAHungClaudeStop(t *testing.T) {
-	f := newHungClaudeStop(t)
-	f.crashStopHangs(t)
-	waitWithin(t, "new conversation during a hung claude stop", func() {
-		if _, err := (claudeCTOHarness{}).newConversation(context.Background(), f.d); err != nil {
-			t.Error(err)
-		}
-	})
-}
-
 func TestHungClaudeStopCanReleaseBeforeCatStarts(t *testing.T) {
 	f := newHungClaudeStop(t)
-	f.crashStopHangs(t)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_, _ = f.d.stopCTOSession(context.Background())
+	}()
+	f.waitStopEntered(t)
 	f.releaseStop()
 	eventually(t, "fake stop reaches cat after release", func() bool {
 		_, err := os.Stat(f.cat)
 		return err == nil
 	})
+	<-stopped
 	f.waitStopFinished(t)
 	f.assertNoStopProcess(t)
 }
 
+// discoverDuringStop is what discovery does with the job that a stop is
+// ending: it must not bind it again.
+func (f *hungClaudeStop) discoverDuringStop(t *testing.T) {
+	d, pid := f.d, f.child.Process.Pid
+	d.syncClaudeCTO(ctoDiscovered(d, pid, "ses_hung"))
+	if d.activeClaudeCTOPID() != 0 || d.isCTOPeer(pid) {
+		t.Error("discovery bound the job that the stop is ending")
+	}
+}
+
 // While the owner stop waits for `claude stop`, the job is still alive and its
-// session file is still there. An adoption (a CTO MCP child saying hello) must
-// not bind that job again, and the stop must end the job.
+// session file is still there. Discovery must not bind that job again, and the
+// stop must end the job.
 func TestCTOStopDuringSlowStopLeavesNoHalfStoppedRun(t *testing.T) {
 	f := newHungClaudeStop(t)
 	d := f.d
@@ -323,11 +298,7 @@ func TestCTOStopDuringSlowStopLeavesNoHalfStoppedRun(t *testing.T) {
 		_, _ = d.stopCTOSession(context.Background())
 	}()
 	f.waitStopEntered(t)
-	waitWithin(t, "adoption during a slow owner stop", func() {
-		if d.adoptLiveClaudeCTO() {
-			t.Error("an adoption bound the job that the owner stop is ending")
-		}
-	})
+	waitWithin(t, "discovery during a slow owner stop", func() { f.discoverDuringStop(t) })
 	waitWithin(t, "presence during a slow owner stop", func() {
 		if d.ctoRunning() {
 			t.Error("presence says the CTO runs while the owner stops it")
@@ -349,11 +320,7 @@ func TestCTOStopDuringSlowResetLeavesNoHalfStoppedRun(t *testing.T) {
 		reset <- err
 	}()
 	f.waitStopEntered(t)
-	waitWithin(t, "adoption during a slow reset", func() {
-		if d.adoptLiveClaudeCTO() {
-			t.Error("an adoption bound the job that the reset is ending")
-		}
-	})
+	waitWithin(t, "discovery during a slow reset", func() { f.discoverDuringStop(t) })
 	f.releaseStop()
 	if err := <-reset; err != nil {
 		t.Fatal(err)

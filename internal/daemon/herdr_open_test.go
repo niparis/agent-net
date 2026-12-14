@@ -285,7 +285,7 @@ func TestEnterCTOInOwnerHerdrHandsOverPane(t *testing.T) {
 	if err := json.Unmarshal(cli.mustCall("session_enter", q), &p); err != nil {
 		t.Fatal(err)
 	}
-	want := "attach " + n.d.claudeCTO.ref
+	want := "attach " + n.d.claudeCTOJobID
 	if p.OpenedHerdr || !strings.Contains(strings.Join(p.Argv, " "), want) {
 		t.Errorf("plan %+v, want %q", p, want)
 	}

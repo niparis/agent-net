@@ -35,7 +35,24 @@ func (d *Daemon) isClaudeCTONative(native string) bool {
 	if native == "" {
 		return false
 	}
-	return d.claudeCTO.sessionID() == native
+	tracked := d.claudeCTONative()
+	if native == tracked {
+		return true
+	}
+	stored := ""
+	if d.st != nil {
+		stored, _ = d.claudeCTOSession()
+	}
+	if native == stored {
+		return true
+	}
+	// Only a start in flight, or a daemon that knows no conversation at all,
+	// looks through the session files: every Claude hook asks this.
+	if tracked != "" || (stored != "" && !d.claudeCTOStarting.Load()) {
+		return false
+	}
+	sf, ok := findRoleClaudeBg(d.cfg.ClaudeSessionsDir, d.ctoClaudeDir(), ctoClaudeJobName, "")
+	return ok && sf.SessionID == native
 }
 
 // claimedOwnerWords returns the quote when the owner typed it in any session

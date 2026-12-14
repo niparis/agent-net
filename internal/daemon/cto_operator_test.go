@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -386,10 +388,16 @@ func TestChiefOperatorMethodsAreUnknown(t *testing.T) {
 // that names it passes the CTO peer check.
 func fakeCTOPeer(t *testing.T, d *Daemon) {
 	t.Helper()
-	token, ok := procToken(os.Getpid())
-	if !ok {
-		t.Fatal("no process token")
+	fakeCTOSession(t, d, os.Getpid())
+}
+
+// fakeCTOSession writes the CTO's session file for a live process, and removes
+// it after the test: the default sessions folder is shared by the run.
+func fakeCTOSession(t *testing.T, d *Daemon, pid int) {
+	t.Helper()
+	if err := os.MkdirAll(d.cfg.ClaudeSessionsDir, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	d.claudeCTO.root.Store(&claudeRoleRoot{pid: os.Getpid(), token: token})
-	t.Cleanup(func() { d.claudeCTO.root.Store(nil) })
+	writeCTOSessionFile(t, d, pid, "cto-native", "cto-job", nil)
+	t.Cleanup(func() { os.Remove(filepath.Join(d.cfg.ClaudeSessionsDir, strconv.Itoa(pid)+".json")) })
 }

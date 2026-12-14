@@ -56,6 +56,7 @@ These files record how the project was planned and built. They are kept for cont
 - [0202](decisions/0202-v06-schema-baseline.md): built 2026-11-28. v0.6 makes a new gateway database from one baseline, `schema.sql`, the exact version 261 schema, and refuses a database older than v0.5.185.
 - [0222](decisions/0222-remove-the-chief-of-staff.md): the chief of staff is removed. What went to it goes to the CTO session. Replaces 0114 and 0201.
 - [0226](decisions/0226-codex-cto-on-the-shared-app-server.md): the Codex CTO is a thread of the shared app server, with `agent-net cto-mcp --codex`; OpenCode no longer runs the CTO. Amends 0157 and 0203.
+- [0227](decisions/0227-claude-cto-is-an-ordinary-background-session.md): the Claude CTO is an ordinary `claude --bg` session; its private job engine is gone. Amends 0171 and 0203.
 - [0214](decisions/0214-gateway-worker-queue.md): worker starts wait in one queue at the gateway; the daemon queue is gone.
 - [0215](decisions/0215-owner-words-sources-and-window.md): the owner's words also count from Codex, from the question box and from his messages to any session, for 24 hours.
 - [0217](decisions/0217-remove-playbooks-struggle-signals-and-ratings.md): the playbook, the struggle signs, the quality signals and the worker ratings are removed. Migration 265 drops the playbook and ratings tables.

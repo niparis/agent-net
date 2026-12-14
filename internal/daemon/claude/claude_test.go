@@ -360,10 +360,6 @@ func TestDeliverWriteErrorAfterConnectingIsNotDelivered(t *testing.T) {
 	if res.Delivered || !res.Uncertain || !strings.Contains(res.Detail, "may have arrived") {
 		t.Fatalf("write error after connecting: %+v, want not delivered, uncertain, may have arrived", res)
 	}
-	res = r.a.DeliverCTO(context.Background(), protocol.SessionInfo{NativeID: "sess-1"}, "m_cto", strings.Repeat("y", 4<<20))
-	if res.Delivered || !res.Uncertain {
-		t.Fatalf("CTO write error after connecting: %+v", res)
-	}
 }
 
 func TestBuildFrameReplyFooter(t *testing.T) {
@@ -453,76 +449,6 @@ func TestBuildFrameSingleHeldMessageKeepsNormalTrailer(t *testing.T) {
 	}
 	if strings.Contains(f.Message.Content, "batch of") {
 		t.Fatalf("a single message is called a batch: %q", f.Message.Content)
-	}
-}
-
-func TestCTOOwnerFrameRequestsConversationReply(t *testing.T) {
-	raw, err := BuildCTOFrame("msg1", "show status")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var f struct {
-		From    string `json:"from"`
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
-	}
-	if err := json.Unmarshal(raw, &f); err != nil {
-		t.Fatal(err)
-	}
-	if f.From != "" || !strings.Contains(f.Message.Content, "show status") || !strings.Contains(f.Message.Content, "answer in this conversation") || strings.Contains(f.Message.Content, "SendMessage") {
-		t.Fatalf("frame: %s", raw)
-	}
-}
-
-// Agent-net's own prompt to the CTO is labelled and sent as agent-net, never
-// as the owner speaking.
-func TestCTOAgentFrameLabelsAgentNet(t *testing.T) {
-	raw, err := BuildCTOAgentFrame("msg1", "agent-net notice", "write the note")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var f struct {
-		From    string `json:"from"`
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
-	}
-	if err := json.Unmarshal(raw, &f); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`from-name="agent-net"`, `msg-id="msg1"`, "[agent-net: agent-net notice]", "write the note"} {
-		if !strings.Contains(f.Message.Content, want) {
-			t.Fatalf("frame lacks %q: %s", want, f.Message.Content)
-		}
-	}
-	for _, unwanted := range []string{"owner speaking", `from-name="owner"`} {
-		if strings.Contains(f.Message.Content, unwanted) {
-			t.Fatalf("frame claims to be the owner (%q): %s", unwanted, f.Message.Content)
-		}
-	}
-	if f.From != "" {
-		t.Fatalf("frame has a peer reply address: %q", f.From)
-	}
-}
-
-// The daemon checks that a CTO delivery became a turn by finding the message
-// ID in the CTO's transcript, so the text Claude records must carry it.
-func TestCTOFrameContentNamesTheMessage(t *testing.T) {
-	raw, err := BuildCTOFrame("m_0123abcd", "show status")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var f struct {
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
-	}
-	if err := json.Unmarshal(raw, &f); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(f.Message.Content, `<cross-session-message from-name="owner" from-mode="prompting" msg-id="m_0123abcd">`+"\n") {
-		t.Fatalf("content: %q", f.Message.Content)
 	}
 }
 
@@ -641,45 +567,5 @@ func TestDeliverInlineGivesTheFrameTextAndRecordsTheReply(t *testing.T) {
 	case line := <-r.lines:
 		t.Fatalf("the message was also written to the inbox: %s", line)
 	default:
-	}
-}
-
-// The owner's text reaches the Claude CTO byte for byte: no escape before a
-// leading slash and no padding. Text of other senders keeps agent-net's own
-// label and never gets the owner label or trailer.
-func TestCTOFramesKeepOwnerTextExactAndPeerTextOffTheOwnerLabel(t *testing.T) {
-	content := func(line []byte) string {
-		var f struct {
-			Message struct{ Content string }
-		}
-		if err := json.Unmarshal(line, &f); err != nil {
-			t.Fatal(err)
-		}
-		return f.Message.Content
-	}
-	for _, text := range []string{"/compact Keep: x", "progress?"} {
-		line, err := BuildCTOFrame("m_1", text)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := "<cross-session-message from-name=\"owner\" from-mode=\"prompting\" msg-id=\"m_1\">\n" + text + "\n\n[agent-net] This is the owner speaking. Please answer in this conversation.\n</cross-session-message>"
-		if got := content(line); got != want {
-			t.Fatalf("owner frame for %q:\n got %q\nwant %q", text, got, want)
-		}
-	}
-	line, err := BuildCTOAgentFrame("m_2", "message from another agent, not the owner", "/compact now")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := content(line)
-	for _, unwanted := range []string{"owner speaking", `from-name="owner"`} {
-		if strings.Contains(got, unwanted) {
-			t.Fatalf("a non-owner frame carries %q: %q", unwanted, got)
-		}
-	}
-	// The wrapper keeps a peer's leading slash from being a command: the text
-	// sits inside agent-net's own label, never at the start of the prompt.
-	if !strings.HasPrefix(got, "<cross-session-message ") || strings.HasPrefix(got, "/") {
-		t.Fatalf("peer text must stay inside the wrapper: %q", got)
 	}
 }
