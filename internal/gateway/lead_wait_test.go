@@ -12,43 +12,6 @@ import (
 // A member that waits on its own lead is in an ordinary wait inside its Repo.
 // The owner has nothing to do with it (decision 0126).
 
-func TestMemberWaitingOnItsLeadSendsOneMessageToTheLead(t *testing.T) {
-	t.Parallel()
-	s, c, member, lead := leadMemberRig(t)
-	const text = "other confirming the schema change"
-	announce(t, s, member, protocol.ProfileAnnounce{Task: "T2b worker running", Waiting: &protocol.Waiting{Kind: protocol.WaitingInput, Text: text}})
-	got := blockedNotices(t, s)
-	if len(got) != 1 || got[0].To != lead || got[0].Type != protocol.TypeNotification || !strings.Contains(got[0].Body, text) {
-		t.Fatalf("messages to the lead = %+v", got)
-	}
-	// The same wait again sends nothing more.
-	c.advance(time.Minute)
-	announce(t, s, member, protocol.ProfileAnnounce{Task: "T2b worker running", Waiting: &protocol.Waiting{Kind: protocol.WaitingInput, Text: text}})
-	if got := blockedNotices(t, s); len(got) != 1 {
-		t.Fatalf("a repeat wait: %d messages", len(got))
-	}
-}
-
-func TestMemberWaitingOnItsRepoLeadSendsNoticeToRepoLead(t *testing.T) {
-	t.Parallel()
-	s := typedStore(t)
-	var member, lead, leadAgent string
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&member); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow(`SELECT id,agent_id FROM sessions WHERE repo_id='other'`).Scan(&lead, &leadAgent); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id=? WHERE id='demo'`, leadAgent); err != nil {
-		t.Fatal(err)
-	}
-	const text = "other confirming the plan"
-	announce(t, s, member, protocol.ProfileAnnounce{Task: "T2b", Waiting: &protocol.Waiting{Kind: protocol.WaitingInput, Text: text}})
-	if got := blockedNotices(t, s); len(got) != 1 || got[0].To != lead {
-		t.Fatalf("messages to the repo lead = %+v", got)
-	}
-}
-
 // One wait, several ticks: the lead hears of it once. A changed text is new.
 func TestUnchangedWaitGivesOneNoticeOverSeveralTicks(t *testing.T) {
 	t.Parallel()
@@ -99,18 +62,3 @@ func TestUnchangedWaitGivesOneNoticeOverSeveralTicks(t *testing.T) {
 }
 
 // The announce notice follows the wait text, not the task line around it.
-func TestAnnounceNoticeFollowsTheWaitTextNotTheTask(t *testing.T) {
-	t.Parallel()
-	s, _, member, _ := leadMemberRig(t)
-	w := &protocol.Waiting{Kind: protocol.WaitingInput, Text: "need a decision on the schema"}
-	for _, task := range []string{"T2b worker running", "T2b worker still running", "T2b worker running, 3 tests left"} {
-		announce(t, s, member, protocol.ProfileAnnounce{Task: task, Waiting: w})
-	}
-	if got := blockedNotices(t, s); len(got) != 1 {
-		t.Fatalf("notices for one unchanged wait = %d: %+v", len(got), got)
-	}
-	announce(t, s, member, protocol.ProfileAnnounce{Task: "T2b worker running", Waiting: &protocol.Waiting{Kind: protocol.WaitingInput, Text: "need a decision on the index"}})
-	if got := blockedNotices(t, s); len(got) != 2 {
-		t.Fatalf("notices after a changed wait = %d", len(got))
-	}
-}

@@ -330,13 +330,11 @@ func assertGatewayOwnerEffects(t *testing.T, g *testGateway, sid, text string, w
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _, err := st.Message(sent.ID)
+	_, _, err = st.Message(sent.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wantOwner != (got.OwnerInstruction != "") {
-		t.Fatalf("owner instruction %q for %q, want owner %v", got.OwnerInstruction, text, wantOwner)
-	}
+
 }
 
 // openQuestionItem opens a question of the session to its lead, the way

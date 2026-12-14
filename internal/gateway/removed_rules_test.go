@@ -1,41 +1,49 @@
 package gateway
 
 import (
-	"strconv"
-	"strings"
-	"testing"
-
 	"github.com/niparis/agent-net/internal/protocol"
+	"testing"
 )
 
-// The gateway keeps no inbox cap, no CTO ask rate and no queue receipt. Each
-// of these was a rule of its own; this test holds the plain path they left.
-func TestRemovedRulesLeaveNoTrace(t *testing.T) {
-	t.Parallel()
-	t.Run("no inbox limit", func(t *testing.T) {
-		t.Parallel()
-		s, _ := newTestStore(t)
-		a, b := twoSessions(t, s)
-		for i := 0; i < 6; i++ {
-			if _, _, err := s.StoreMessage(protocol.MsgSend{Sender: a, Recipient: b, Type: protocol.TypeNotification,
-				Body: "w", IdempotencyKey: "w-" + strconv.Itoa(i)}); err != nil {
-				t.Fatalf("message %d: %v", i+1, err)
-			}
+func TestDeliveredRequestKeepsWaitWithoutNotice(t *testing.T) {
+	s, c := newTestStore(t)
+	a, b := twoSessions(t, s)
+	setWait(t, s, b, &protocol.Waiting{Kind: protocol.WaitingQuestion, Text: "Review?", Since: c.t.Unix()})
+	_, notice, noticed := deliver(t, s, a, b, "no-wait-notice")
+	if noticed || notice.ID != "" {
+		t.Fatalf("unexpected notice: %+v", notice)
+	}
+	got, _, err := s.Agent(b)
+	if err != nil || got.Waiting == nil {
+		t.Fatalf("wait lost: %+v, %v", got.Waiting, err)
+	}
+}
+
+func TestBlockedAnnounceStoresTaskWithoutNotice(t *testing.T) {
+	s, _, member, _ := leadMemberRig(t)
+	announce(t, s, member, protocol.ProfileAnnounce{Task: deniedMerge})
+	var count int
+	if err := s.db.QueryRow(`SELECT count(*) FROM messages WHERE idem_key LIKE 'member_blocked:%'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("unexpected blocked notices: %d", count)
+	}
+	got, _, err := s.Agent(member)
+	if err != nil || got.Profile.Task != deniedMerge {
+		t.Fatalf("task lost: %+v, %v", got.Profile, err)
+	}
+}
+
+func TestRequestPromptStampColumnsRemoved(t *testing.T) {
+	s, _ := newTestStore(t)
+	for _, table := range []string{"sessions", "messages"} {
+		var count int
+		if err := s.db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name IN ('owner_prompt','owner_prompt_at')`, table).Scan(&count); err != nil {
+			t.Fatal(err)
 		}
-		var n int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE recipient=?`, b).Scan(&n); err != nil || n != 6 {
-			t.Fatalf("stored %d of 6, err=%v", n, err)
+		if count != 0 {
+			t.Fatalf("%s still has prompt stamp columns", table)
 		}
-	})
-	t.Run("no cto ask rate", func(t *testing.T) {
-		t.Parallel()
-		s, _, cto, lead, _ := ctoLeadFixture(t)
-		putInRepo(t, s, lead, "lead-agent", "demo")
-		for i := 0; i < 4; i++ {
-			m, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: lead, Recipient: cto, Body: "question", Type: protocol.TypeRequest})
-			if err != nil || m.State != protocol.StateStored || strings.Contains(note, "held") {
-				t.Fatalf("request %d: %+v %q %v", i+1, m, note, err)
-			}
-		}
-	})
+	}
 }

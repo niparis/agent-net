@@ -65,8 +65,8 @@ A fingerprint of the last 'blocked' or 'waiting' announce that was told to a tea
 
 - **Columns:** `session_id`, `text_hash`, `at`, `tick_hash`
 - **Rows on 2026-11-22:** 2
-- **Written by:** `gateway/member_blocked.go:blockedMemberNotice`, `gateway/member_loop.go:clearMemberTick`, `gateway/member_loop.go:recordMemberTold`
-- **Read by:** `gateway/member_blocked.go:blockedMemberNotice`, `gateway/member_loop.go:loopMembers`
+- **Written by:** `gateway/member_loop.go:clearMemberTick`, `gateway/member_loop.go:recordMemberTold`
+- **Read by:** `gateway/member_loop.go:loopMembers`
 - **Shown in:** not shown to the owner
 - **Kept:** removed when the session announces something that is not blocked
 - **Note:** Audit text updated: columns text_hash and tick_hash were folded in from the lead loop tick table.
@@ -440,7 +440,7 @@ One row per worker start holding the difficulty judge's verdict on the task: sco
 - **Columns:** `run_id`, `session_id`, `started_at`, `assessed_at`, `reasoning`, `scope`, `coupling`, `uncertainty`, `verification`, `risk`, `d`, `label`, `bottleneck`, `confidence`, `rules_version`, `judge_harness`, `judge_model`, `reasons`, `picker_label`, `error`, `picker_note`
 - **Rows on 2026-11-22:** 2218
 - **Written by:** `gateway/worker_assessment.go:recordWorkerAssessment`
-- **Read by:** `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/store.go:AnnounceNotify`, `gateway/worker_assessment.go:WorkerAssessment`, `gateway/worker_log.go:workerRunLookups`
+- **Read by:** `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/store.go:Announce`, `gateway/worker_assessment.go:WorkerAssessment`, `gateway/worker_log.go:workerRunLookups`
 - **Shown in:** TUI: Quotas (Workers log, Difficulty details), tool: agent_workers_find
 - **Kept:** for ever
 
@@ -558,7 +558,7 @@ One row per connected app (a bot or other OAuth client), and, after the fold, pe
 - **Columns:** `id`, `name`, `kind`, `client_id`, `client_name`, `redirect_uris`, `created_at`, `last_used_at`, `revoked_at`, `grants`, `state`, `grant_types`, `response_types`, `token_endpoint_auth_method`, `source`
 - **Rows on 2026-11-22:** 2
 - **Written by:** `gateway/apps.go:CreateApp`, `gateway/apps.go:RenameApp`, `gateway/apps.go:RevokeApp`, `gateway/apps.go:SetAppGrant`, `gateway/apps.go:appForToken`, `gateway/oauth_store.go:ApprovePending`
-- **Read by:** `gateway/apps.go:ListApps`, `gateway/apps.go:RotateRefresh`, `gateway/apps.go:SetAppGrant`, `gateway/apps.go:appForToken`, `gateway/apps.go:issueFamilyToken`, `gateway/bot_agent.go:(package level)`, `gateway/bot_agent.go:addBotGraph`, `gateway/bot_mcp_grant.go:AppGrants`, `gateway/bot_names.go:botNames`, `gateway/bot_names.go:touchBotNamed`, `gateway/bot_session.go:touchBot`, `gateway/oauth_store.go:CleanupOAuth`, `gateway/oauth_store.go:newOAuthPending`, `gateway/oauth_store.go:oauthStatus`, `gateway/oauth_store.go:refreshOAuth`, `gateway/oauth_store.go:registerOAuthClient`, `gateway/store.go:AnnounceNotify`, `gateway/usage.go:SessionCounts`
+- **Read by:** `gateway/apps.go:ListApps`, `gateway/apps.go:RotateRefresh`, `gateway/apps.go:SetAppGrant`, `gateway/apps.go:appForToken`, `gateway/apps.go:issueFamilyToken`, `gateway/bot_agent.go:(package level)`, `gateway/bot_agent.go:addBotGraph`, `gateway/bot_mcp_grant.go:AppGrants`, `gateway/bot_names.go:botNames`, `gateway/bot_names.go:touchBotNamed`, `gateway/bot_session.go:touchBot`, `gateway/oauth_store.go:CleanupOAuth`, `gateway/oauth_store.go:newOAuthPending`, `gateway/oauth_store.go:oauthStatus`, `gateway/oauth_store.go:refreshOAuth`, `gateway/oauth_store.go:registerOAuthClient`, `gateway/store.go:Announce`, `gateway/usage.go:SessionCounts`
 - **Shown in:** TUI: Settings, CTO: apps_list, CTO: app_grant, CTO: app_ungrant, CTO: app_rename, CTO: app_revoke
 - **Kept:** for ever; a revoked app is only marked revoked
 - **Note:** Planned by the Apps and sign-in rework, which is still being written. Rows in state registered are not connected apps and are never shown as such.
