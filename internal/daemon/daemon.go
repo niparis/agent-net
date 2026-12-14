@@ -1046,6 +1046,14 @@ func (d *Daemon) goBackground(fn func()) bool {
 	return true
 }
 
+// writeLater runs a store or gateway write off the caller's path. Stop waits
+// for it; once Stop has begun, it runs at once.
+func (d *Daemon) writeLater(write func()) {
+	if !d.goBackground(write) {
+		write()
+	}
+}
+
 func (d *Daemon) Logf(format string, args ...any) {
 	// A Daemon built by a test may have no logger, and a start must never
 	// fail on a log line.

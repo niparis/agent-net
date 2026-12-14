@@ -555,8 +555,10 @@ func (d *Daemon) workersViewRead(ctx context.Context, q protocol.WorkersQuery, o
 	// the daemon does not know owns none, so the gateway is not asked at all.
 	// The owner row is left out: with no workers the answer is empty, not a
 	// full row for the owner.
+	ph := phasesOf(ctx)
 	var r protocol.AgentsResult
 	if q.OwnerClaude == "" || owner != "" {
+		answered := ph.begin("gateway")
 		query := protocol.QueryAgents{IncludeOwners: q.OwnerClaude == ""}
 		if owner != "" {
 			query.WorkersOwnedBy = owner
@@ -568,14 +570,18 @@ func (d *Daemon) workersViewRead(ctx context.Context, q protocol.WorkersQuery, o
 		if err := json.Unmarshal(data, &r); err != nil {
 			return nil, err
 		}
+		answered()
 	}
 	ws := protocol.WorkersOf(r.Agents)
+	locked := ph.begin("lock")
 	for i := range ws {
 		ws[i].Task = d.workerTask(ws[i].SessionID)
 		if ws[i].OwnerName == "" && ws[i].Owner == owner {
 			ws[i].OwnerName = ownerName
 		}
 	}
+	locked()
+	defer ph.begin("build")()
 	if q.OwnerClaude != "" {
 		kept := ws[:0]
 		for _, v := range ws {

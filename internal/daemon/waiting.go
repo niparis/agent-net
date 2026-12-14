@@ -32,6 +32,8 @@ func isIdlePromptWait(w *protocol.Waiting) bool {
 
 // setWaiting replaces a session's waiting state (nil clears it) and tells the
 // gateway. A new wait gets the time it began when the caller did not say.
+// The state in memory changes at once; the store and the gateway follow, so a
+// hook is never held up by a slow disk or a slow gateway.
 func (d *Daemon) setWaiting(ls *localSession, w *protocol.Waiting) {
 	w = protocol.CleanWaiting(w)
 	d.mu.Lock()
@@ -85,7 +87,7 @@ func (d *Daemon) setWaiting(ls *localSession, w *protocol.Waiting) {
 		ls.info.Waiting = nil
 		d.mu.Unlock()
 		if started {
-			d.saveActivity(harness, native, at)
+			d.writeLater(func() { d.saveActivity(harness, native, at) })
 		}
 		if changed {
 			d.wmu.Lock()
@@ -94,25 +96,27 @@ func (d *Daemon) setWaiting(ls *localSession, w *protocol.Waiting) {
 			if owner != "" {
 				body := fmt.Sprintf("worker %s is blocked: waiting for its user's %s (since %s): %s", sessionID,
 					protocol.WaitingKindText(w.Kind), time.Unix(w.Since, 0).UTC().Format("2006-01-02 15:04 UTC"), w.Text)
-				if _, err := d.sendWorkerNoticeBody(context.Background(), worker, body, "", "", ""); err != nil {
-					d.Logf("worker %s: blocked notice: %v", worker.id, err)
-					d.mu.Lock()
-					if ls.workerWaiting == w {
-						ls.workerWaiting = nil
+				d.writeLater(func() {
+					if _, err := d.sendWorkerNoticeBody(context.Background(), worker, body, "", "", ""); err != nil {
+						d.Logf("worker %s: blocked notice: %v", worker.id, err)
+						d.mu.Lock()
+						if ls.workerWaiting == w {
+							ls.workerWaiting = nil
+						}
+						d.mu.Unlock()
 					}
-					d.mu.Unlock()
-				}
+				})
 			}
 		}
-		d.pushSession(ls)
+		d.writeLater(func() { d.pushSession(ls) })
 		return
 	}
 	ls.info.Waiting = w
 	d.mu.Unlock()
 	if started {
-		d.saveActivity(harness, native, at)
+		d.writeLater(func() { d.saveActivity(harness, native, at) })
 	}
-	d.pushSession(ls)
+	d.writeLater(func() { d.pushSession(ls) })
 }
 
 // sessionWait is the wait a session has now, from the same place setWaiting
@@ -159,25 +163,29 @@ func sameWaitText(a, b *protocol.Waiting) bool {
 // bound to. A command line (a harness hook) names the session it runs for and
 // is silent when the daemon does not know it: a hook must never disturb the
 // turn that runs it.
-func (lc *localConn) waitingCall(client string, ls *localSession, raw json.RawMessage) (any, error) {
+func (lc *localConn) waitingCall(ctx context.Context, client string, ls *localSession, raw json.RawMessage) (any, error) {
 	var p protocol.WaitingRequest
 	if json.Unmarshal(raw, &p) != nil {
 		return nil, errors.New("bad waiting params")
 	}
 	d := lc.d
+	ph := phasesOf(ctx)
 	if client == "cli" {
 		if p.NativeID == "" {
 			return nil, nil
 		}
+		locked := ph.begin("lock")
 		d.mu.Lock()
 		ls = d.sessions[key(p.Harness, p.NativeID)]
 		d.mu.Unlock()
+		locked()
 		if ls == nil {
 			return nil, nil
 		}
 	} else if ls == nil {
 		return nil, errors.New("this method needs a bound session")
 	}
+	defer ph.begin("apply")()
 	if p.Explicit && d.workerBySession(ls.sessionID) != nil {
 		d.setWaiting(ls, &protocol.Waiting{Kind: p.Kind, Text: p.Text, Explicit: true})
 		return nil, errors.New("you are a worker: put the question in your hand-back or ask your caller with agent_message_reply")

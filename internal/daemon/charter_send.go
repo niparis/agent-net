@@ -25,6 +25,8 @@ type charterSendState struct {
 	mu   sync.Mutex
 	// sent is, per session, the charter and notes hashes last sent.
 	sent map[string]charterSent
+	// writes keeps the rows in the order of the changes to sent.
+	writes writeOrder
 }
 
 type charterSent struct {
@@ -42,15 +44,17 @@ func charterHash(charter string) string {
 // CTO conversation does not: its start block comes with its launch (seed).
 func persisted(sid string) bool { return !strings.HasPrefix(sid, ctoTurnKeyPrefix) }
 
-// save writes the row of a session after a send. It runs outside c.mu: no lock
-// is held across the database.
-func (c *charterSendState) save(sid string, sent charterSent) {
+// saveLocked takes the write of a session's row after a send. The caller holds
+// c.mu and runs the result without it: no lock is held across the database.
+func (c *charterSendState) saveLocked(sid string, sent charterSent) (write func()) {
 	if c.st == nil || !persisted(sid) {
-		return
+		return func() {}
 	}
-	if err := c.st.saveCharterSent(sid, sent.charter, sent.notes); err != nil && c.logf != nil {
-		c.logf("charter state write for %s failed: %v", sid, err)
-	}
+	return c.writes.next(func() {
+		if err := c.st.saveCharterSent(sid, sent.charter, sent.notes); err != nil && c.logf != nil {
+			c.logf("charter state write for %s failed: %v", sid, err)
+		}
+	})
 }
 
 // take says whether this turn gets the block. changed is true when a block
@@ -70,32 +74,37 @@ func (c *charterSendState) take(sid, charter string) (send, changed bool) {
 		c.sent = map[string]charterSent{}
 	}
 	c.sent[sid] = prev
+	write := c.saveLocked(sid, prev)
 	c.mu.Unlock()
-	c.save(sid, prev)
+	write()
 	return true, changed
 }
 
 // compacted makes the block and the notes line due again for the next prompt.
-// The empty entry also keeps seed from taking that prompt for a launch, and
-// the row is cleared so a restart before the prompt still sends them.
-func (c *charterSendState) compacted(sid string) {
+// The empty entry also keeps seed from taking that prompt for a launch. The
+// caller runs the result, which clears the row so a restart before the prompt
+// still sends them.
+func (c *charterSendState) compacted(sid string) (write func()) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.sent == nil {
 		c.sent = map[string]charterSent{}
 	}
 	c.sent[sid] = charterSent{}
-	c.mu.Unlock()
-	if c.st != nil && persisted(sid) {
+	if c.st == nil || !persisted(sid) {
+		return func() {}
+	}
+	return c.writes.next(func() {
 		if err := c.st.clearCharterSent(sid); err != nil && c.logf != nil {
 			c.logf("charter state clear for %s failed: %v", sid, err)
 		}
-	}
+	})
 }
 
 // compactionCall serves MethodCompaction. Only the Claude Code hook (the
 // command line) may say that a session compacted. A session this daemon does
 // not know is ignored: the hook never fails a session.
-func (lc *localConn) compactionCall(client string, raw json.RawMessage) (any, error) {
+func (lc *localConn) compactionCall(ctx context.Context, client string, raw json.RawMessage) (any, error) {
 	if client != "cli" {
 		return nil, errors.New("compaction is for the Claude Code hook")
 	}
@@ -107,17 +116,19 @@ func (lc *localConn) compactionCall(client string, raw json.RawMessage) (any, er
 	// The CTO's Claude conversation is not in d.sessions. Only its own native
 	// ID resets its block.
 	if d.isClaudeCTONative(p.NativeID) {
-		d.charterSends.compacted(ctoTurnKey(p.NativeID))
+		d.writeLater(d.charterSends.compacted(ctoTurnKey(p.NativeID)))
 		return struct{}{}, nil
 	}
+	locked := phasesOf(ctx).begin("lock")
+	var sid string
 	d.mu.Lock()
-	ls := d.sessions[key("claude", p.NativeID)]
-	d.mu.Unlock()
-	if ls == nil {
-		return struct{}{}, nil
+	if ls := d.sessions[key("claude", p.NativeID)]; ls != nil {
+		sid = ls.sessionID
 	}
-	if sid := d.currentSessionID(ls); sid != "" {
-		d.charterSends.compacted(sid)
+	d.mu.Unlock()
+	locked()
+	if sid != "" {
+		d.writeLater(d.charterSends.compacted(sid))
 	}
 	return struct{}{}, nil
 }
@@ -220,7 +231,8 @@ func (d *Daemon) notesBlockForTurn(sid, index string) string {
 		c.sent = map[string]charterSent{}
 	}
 	c.sent[sid] = prev
+	write := c.saveLocked(sid, prev)
 	c.mu.Unlock()
-	c.save(sid, prev)
+	write()
 	return index
 }

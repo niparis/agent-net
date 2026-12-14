@@ -3578,6 +3578,11 @@ Work taking more than 200 ms produces a slow log line. Gateway requests use
 calls use `event=slow method=<method> ms=<duration>` (a `worker_start` line adds `phases=`, see [Workers](#workers)), including the calls
 that compose the TUI snapshot and `session_enter`. Durations are elapsed
 milliseconds. Fast calls produce no timing log.
+A `workers`, `waiting` or `compaction` line adds `phases=` too: `gateway` is
+the gateway call, `lock` the wait for a daemon lock, `apply` the change in
+memory and `build` the making of the answer. A command line call over 1 s also
+writes `slow operator call`, with `adopt` (waiting for the daemon to start),
+`gate` (the owner check) and `read` (the wait for a shared read).
 
 A request of the TUI or the web console that fails or times out on its side is
 reported to the daemon, which writes one line for it:

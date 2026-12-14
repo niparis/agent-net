@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -187,7 +188,7 @@ func TestWorkerAskOwnerIsRefused(t *testing.T) {
 	d := &Daemon{workers: map[string]*worker{"w_test": {id: "w_test", sessionID: "s_test"}}}
 	lc := &localConn{d: d}
 	ls := &localSession{sessionID: "s_test"}
-	_, err := lc.waitingCall("opencode", ls, json.RawMessage(`{"kind":"question","text":"Merge?","explicit":true}`))
+	_, err := lc.waitingCall(context.Background(), "opencode", ls, json.RawMessage(`{"kind":"question","text":"Merge?","explicit":true}`))
 	if err == nil || err.Error() != "you are a worker: put the question in your hand-back or ask your caller with agent_message_reply" {
 		t.Fatalf("unexpected error: %v", err)
 	}
