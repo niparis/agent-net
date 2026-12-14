@@ -105,7 +105,7 @@ func TestWriteStatementsDoNotScanMessages(t *testing.T) {
 		"expire held note batch": sqlExpireHeldNoteCarried,
 		"expire originals":       sqlExpireOriginals,
 		"session stall reset":    sqlStalledReset,
-		"batch lookup":           `SELECT recipient, batch_json<>'' FROM messages WHERE id=?`,
+		"batch lookup":           `SELECT batch_json<>'' FROM messages WHERE id=?`,
 	}
 	for name, sql := range stmts {
 		if got := scansOf(t, s, sql); len(got) > 0 {

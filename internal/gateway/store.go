@@ -460,6 +460,12 @@ END;
 				OR EXISTS (SELECT 1 FROM messages x WHERE x.recipient = messages.recipient
 					AND x.body LIKE '[agent-net worker brief]%')))) THEN messages.recipient ELSE '' END WHERE worker_side = 'agent-net';
 `,
+	// 276: the chief of staff is gone (decision 0222). What went to it goes to
+	// the CTO. Its session stays, as an ordinary session.
+	`DELETE FROM gateway_state WHERE key IN ('chief_session','chief_cleared');
+DELETE FROM setting_values WHERE key IN ('chief.model','chief.brief_time')`,
+	// 277: find batch members without assuming that recipients match.
+	`CREATE INDEX messages_batch_id ON messages(batch_id) WHERE batch_id<>''`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
@@ -2648,15 +2654,14 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 			}
 		}
 	}
-	if m.ParentID != "" && !p.Progress && len(parent.Batch) > 0 {
+	if m.ParentID != "" && !p.Progress {
 		state := protocol.StateReplied
 		if m.Type == protocol.TypeAck {
 			state = protocol.StateAcknowledged
 		}
 		// An answer to a batch message answers every original in it. The
-		// originals share the carrier's recipient, so that scopes the scan to
-		// one session's rows instead of the whole table.
-		if _, err := tx.Exec(sqlReplyBatch, state, parent.To, m.ParentID); err != nil {
+		// originals can have a different recipient from the carrier.
+		if _, err := tx.Exec(sqlReplyBatch, state, m.ParentID); err != nil {
 			return msg, false, err
 		}
 	}
@@ -2846,14 +2851,14 @@ func (s *Store) HoldDelivery(id, detail string) error {
 		id, protocol.StateHeldBySession, detail, now); err != nil {
 		return err
 	}
-	recipient, carrier, err := batchScope(tx, id)
+	carrier, err := batchScope(tx, id)
 	if err != nil {
 		return err
 	}
 	var res sql.Result
 	if carrier {
 		res, err = tx.Exec(sqlHoldCarried,
-			id, recipient, protocol.StateHeldBySession)
+			id, protocol.StateHeldBySession)
 	} else {
 		res, err = tx.Exec(sqlHoldPlain,
 			protocol.StateHeldBySession, id)
@@ -2869,7 +2874,7 @@ func (s *Store) HoldDelivery(id, detail string) error {
 		return reject("message is not waiting for a delivery report")
 	}
 	if carrier {
-		_, err = tx.Exec(sqlHoldRetries, id, recipient)
+		_, err = tx.Exec(sqlHoldRetries, id)
 	} else {
 		_, err = tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, id)
 	}
@@ -2911,16 +2916,16 @@ func (s *Store) ReleaseDelivery(id, detail string) error {
 	if n == 0 {
 		return reject("message is not held by the session")
 	}
-	recipient, carrier, err := batchScope(tx, id)
+	carrier, err := batchScope(tx, id)
 	if err != nil {
 		return err
 	}
 	if carrier {
 		if _, err := tx.Exec(sqlReleaseCarried,
-			recipient, id, recipient, protocol.StateDelivered, protocol.StateHeldBySession); err != nil {
+			id, protocol.StateDelivered, protocol.StateHeldBySession); err != nil {
 			return err
 		}
-		_, err = tx.Exec(sqlReleaseRetries, id, recipient, id, recipient)
+		_, err = tx.Exec(sqlReleaseRetries, id, id)
 	} else {
 		_, err = tx.Exec(`DELETE FROM delivery_retries WHERE message_id=?`, id)
 	}
@@ -2980,12 +2985,12 @@ func (s *Store) ApplyDeliveryReport(id, state, detail string) (notice protocol.M
 		// A batch message reports for every original message it carries. A
 		// withdrawn original keeps its state.
 		if state == protocol.StateDelivered || state == protocol.StateFailed {
-			recipient, carrier, err := batchScope(tx, id)
+			carrier, err := batchScope(tx, id)
 			if err != nil {
 				return notice, false, err
 			}
 			if carrier {
-				if _, err := tx.Exec(sqlReportCarried, recipient, id, recipient, state); err != nil {
+				if _, err := tx.Exec(sqlReportCarried, id, state); err != nil {
 					return notice, false, err
 				}
 			}
@@ -3856,36 +3861,36 @@ func boolInt(b bool) int {
 const (
 	// +state keeps the state filter out of index choice. Without it the planner
 	// prefers messages_state, which reads every delivered message, over the
-	// recipient or id lookup that the statement is written for.
-	sqlReplyBatch  = `UPDATE messages SET state=? WHERE recipient=? AND batch_id=? AND +state IN ('stored','dispatched','delivered','held_by_session')`
+	// batch or id lookup that the statement is written for.
+	sqlReplyBatch  = `UPDATE messages SET state=? WHERE batch_id=? AND batch_id<>'' AND +state IN ('stored','dispatched','delivered','held_by_session')`
 	sqlHoldCarried = `WITH RECURSIVE carried(id) AS (
 			SELECT ?
 			UNION
-			SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.recipient=?
+			SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>''
 		) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND +state IN ('stored','dispatched','delivered')`
 	sqlHoldPlain   = `UPDATE messages SET state=? WHERE id=? AND state IN ('stored','dispatched','delivered')`
 	sqlHoldRetries = `DELETE FROM delivery_retries WHERE message_id IN (
-			WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.recipient=?)
+			WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>'')
 			SELECT id FROM carried)`
 	sqlReleaseCarried = `WITH RECURSIVE carried(id) AS (
-			SELECT id FROM messages WHERE recipient=? AND batch_id=?
+			SELECT id FROM messages WHERE batch_id=? AND batch_id<>''
 			UNION
-			SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.recipient=?
+			SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>''
 		) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND +state=?`
 	sqlReleaseRetries = `DELETE FROM delivery_retries WHERE message_id IN (
-			WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT id FROM messages WHERE recipient=? AND batch_id=?
-				UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.recipient=?)
+			WITH RECURSIVE carried(id) AS (SELECT ? UNION SELECT id FROM messages WHERE batch_id=? AND batch_id<>''
+				UNION SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>'')
 			SELECT id FROM carried)`
 	sqlReportCarried = `WITH RECURSIVE carried(id) AS (
-					SELECT id FROM messages WHERE recipient=? AND batch_id=?
+					SELECT id FROM messages WHERE batch_id=? AND batch_id<>''
 					UNION
-					SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.recipient=?
+					SELECT m.id FROM messages m JOIN carried c ON m.batch_id=c.id WHERE m.batch_id<>''
 				) UPDATE messages SET state=? WHERE id IN (SELECT id FROM carried) AND +state IN ('stored','dispatched','failed')`
 	sqlExpireHeldNoteCarried = `INSERT INTO deliveries (message_id, state, detail, at)
 				SELECT m.id, ?, ?, ? FROM messages m
-				WHERE (m.id = ? OR (m.recipient = ? AND m.batch_id = ?)) AND +m.state = ?
+				WHERE (m.id = ? OR (m.batch_id = ? AND m.batch_id <> '')) AND +m.state = ?
 					AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id = m.id AND d.state = ?)`
-	sqlExpireOriginals = `UPDATE messages SET state='expired' WHERE recipient=? AND batch_id=? AND +state IN ('stored','dispatched','failed','held_by_session')`
+	sqlExpireOriginals = `UPDATE messages SET state='expired' WHERE batch_id=? AND batch_id<>'' AND +state IN ('stored','dispatched','failed','held_by_session')`
 	sqlStalledReset    = `UPDATE sessions SET stalled_since=0
 		WHERE id=? AND stalled_since>0 AND (worker<>'' OR waiting<>''
 		OR harness_activity / 1000000000 > stalled_since
@@ -3897,18 +3902,15 @@ const (
 		SELECT m.id FROM delivery_retries r CROSS JOIN messages m ON m.id=r.message_id WHERE m.state='failed' AND m.expires_at <= ?`
 )
 
-// batchScope tells whether a message carries a batch and who receives it. The
-// originals of a batch share the carrier's recipient, so the walk can search
-// that recipient's rows. A message with no batch needs no walk at all, which
-// is almost every message. An unknown id carries nothing.
+// batchScope skips the recursive walk for ordinary messages.
 func batchScope(q interface {
 	QueryRow(string, ...any) *sql.Row
-}, id string) (recipient string, carrier bool, err error) {
-	err = q.QueryRow(`SELECT recipient, batch_json<>'' FROM messages WHERE id=?`, id).Scan(&recipient, &carrier)
+}, id string) (carrier bool, err error) {
+	err = q.QueryRow(`SELECT batch_json<>'' FROM messages WHERE id=?`, id).Scan(&carrier)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
+		return false, nil
 	}
-	return recipient, carrier, err
+	return carrier, err
 }
 
 func (s *Store) expireMessage(id string, now int64) (bool, error) {
@@ -3927,7 +3929,7 @@ func (s *Store) expireMessage(id string, now int64) (bool, error) {
 		// sender reads that detail in its own list.
 		if carrier {
 			_, err = tx.Exec(sqlExpireHeldNoteCarried,
-				protocol.StateExpired, heldExpiredDetail, now, id, m.To, id,
+				protocol.StateExpired, heldExpiredDetail, now, id, id,
 				protocol.StateHeldBySession, protocol.StateExpired)
 		} else {
 			_, err = tx.Exec(`INSERT INTO deliveries (message_id, state, detail, at)
@@ -3951,7 +3953,7 @@ func (s *Store) expireMessage(id string, now int64) (bool, error) {
 	}
 	// The originals of a batch expire with it.
 	if carrier {
-		if _, err = tx.Exec(sqlExpireOriginals, m.To, id); err != nil {
+		if _, err = tx.Exec(sqlExpireOriginals, id); err != nil {
 			return false, err
 		}
 	}
