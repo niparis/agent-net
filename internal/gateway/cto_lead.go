@@ -30,14 +30,14 @@ func ctoMayAskQ(q leadDB, session string) (string, bool, error) {
 	}
 	// A worker reports to its caller through its hand-back, never by a new
 	// request, even when the CTO started it.
-	if err != nil || i.isWorker {
+	if err != nil || i.IsWorker {
 		return "", false, err
 	}
-	key := i.agent
+	key := i.Agent
 	if key == "" {
 		key = session
 	}
-	return key, i.cto != "" && i.lead == i.cto, nil
+	return key, i.CTO != "" && i.Lead == i.CTO, nil
 }
 
 // ctoRequestHold returns when a new request from agent may go out, the limit

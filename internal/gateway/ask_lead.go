@@ -22,9 +22,9 @@ func (s *Store) askLeadOf(session string) (t askLead, ok bool, err error) {
 // reads through it.
 func askLeadIn(q leadDB, session string) (t askLead, ok bool, err error) {
 	i, _, err := sessionLeadInfoQ(q, session)
-	if err != nil || i.isWorker || protocol.IsOwner(i.harness) || i.harness == "cto" || session == i.cto ||
-		i.lead == "" || i.lead == i.cto || i.lead == session {
+	if err != nil || i.IsWorker || protocol.IsOwner(i.Harness) || i.Harness == "cto" || session == i.CTO ||
+		i.Lead == "" || i.Lead == i.CTO || i.Lead == session {
 		return t, false, err
 	}
-	return askLead{name: i.repoName, leadSession: i.lead}, true, nil
+	return askLead{name: i.RepoName, leadSession: i.Lead}, true, nil
 }

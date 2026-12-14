@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"database/sql"
@@ -18,8 +18,8 @@ import (
 //
 // Stored reports_to edges place nobody: they are labels.
 
-// agentParentsQ computes the parent of every live Agent.
-func agentParentsQ(q leadDB) (map[string]string, error) {
+// AgentParentsQ computes the parent of every live Agent.
+func AgentParentsQ(q Querier) (map[string]string, error) {
 	type agentRow struct{ id, role string }
 	rows, err := q.Query(`SELECT id, role FROM agents WHERE tombstone=0 ORDER BY id`)
 	if err != nil {
@@ -64,11 +64,11 @@ func agentParentsQ(q leadDB) (map[string]string, error) {
 	}
 	rows.Close()
 
-	mergerRepo, err := orgPairs(q, `SELECT s.agent_id, MIN(r.id) FROM repos r JOIN sessions s ON s.id=r.merger_session WHERE s.agent_id IS NOT NULL GROUP BY s.agent_id`)
+	mergerRepo, err := OrgPairs(q, `SELECT s.agent_id, MIN(r.id) FROM repos r JOIN sessions s ON s.id=r.merger_session WHERE s.agent_id IS NOT NULL GROUP BY s.agent_id`)
 	if err != nil {
 		return nil, err
 	}
-	scoped, err := orgPairs(q, `SELECT node, MIN(SUBSTR(over_ref,6)) FROM node_scopes WHERE kind='merge' AND over_ref LIKE 'repo:%' GROUP BY node`)
+	scoped, err := OrgPairs(q, `SELECT node, MIN(SUBSTR(over_ref,6)) FROM node_scopes WHERE kind='merge' AND over_ref LIKE 'repo:%' GROUP BY node`)
 	if err != nil {
 		return nil, err
 	}
@@ -135,11 +135,11 @@ func agentParentsQ(q leadDB) (map[string]string, error) {
 	return parents, nil
 }
 
-// bindMergerAgentTx gives a project's merger session its own Agent, role
+// BindMergerAgentTx gives a project's merger session its own Agent, role
 // merger, under the Repo's top Agent. Its ID has no space, as Agent IDs are
 // used in scope refs and command arguments; the name keeps the session's. The merger then never runs as the
 // Repo's Agent, so it is never taken for the Repo lead.
-func bindMergerAgentTx(tx *sql.Tx, project, session string, now int64) error {
+func BindMergerAgentTx(tx *sql.Tx, project, session string, now int64) error {
 	agent := project + "-merger"
 	if _, err := tx.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES(?,?,'merger',?,?,0)
 		ON CONFLICT(id) DO UPDATE SET role='merger',tombstone=0,updated_at=excluded.updated_at`, agent, project+" merger", now, now); err != nil {
@@ -154,16 +154,16 @@ func bindMergerAgentTx(tx *sql.Tx, project, session string, now int64) error {
 // workers keep it as their caller: the daemon that runs them holds the caller
 // and reports it on every sync, so only a replace, which tells that daemon,
 // moves them.
-func (s *Store) setAgentLeadSessionTx(q askDB, agent, session string) error {
+func (s *Store) SetAgentLeadSessionTx(q ReadWriter, agent, session string) error {
 	var previous string
 	if err := q.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, agent).Scan(&previous); err != nil && err != sql.ErrNoRows {
 		return err
 	}
 	if previous != session {
-		if err := standDownTx(q, previous, stoodDownLead, session); err != nil {
+		if err := StandDownTx(q, previous, StoodDownLead, session); err != nil {
 			return err
 		}
-		if err := clearStoodDownTx(q, session); err != nil {
+		if err := ClearStoodDownTx(q, session); err != nil {
 			return err
 		}
 	}
@@ -173,11 +173,11 @@ func (s *Store) setAgentLeadSessionTx(q askDB, agent, session string) error {
 
 // StoredEdge reads an edge back as stored, with typed endpoints.
 func (s *Store) StoredEdge(e protocol.Edge) (protocol.Edge, error) {
-	e = legacyRefEdge(e)
+	e = LegacyRefEdge(e)
 	if err := s.db.QueryRow(`SELECT mode,rule FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind).Scan(&e.Mode, &e.Rule); err != nil {
 		return e, err
 	}
-	typedHistoryEdge(&e)
+	TypedHistoryEdge(&e)
 	return e, nil
 }
 
@@ -198,16 +198,16 @@ func (s *Store) StoredLead(ref protocol.GraphRef) (protocol.LeadSetResult, error
 	return out, err
 }
 
-// orgSessionNameSQL names session x the way the graph lists a session: its
+// OrgSessionNameSQL names session x the way the graph lists a session: its
 // name, else its harness title.
-const orgSessionNameSQL = `COALESCE(NULLIF(x.name,''),x.title,'')`
+const OrgSessionNameSQL = `COALESCE(NULLIF(x.name,''),x.title,'')`
 
 // addOrgTree puts the org tree on the Agent nodes of a typed read: the
 // parent, the lead session, who started each listed session, and the
 // scopes. It reads each table once, whatever the number of Agents.
-func (s *Store) addOrgTree(byRef map[protocol.GraphRef]*protocol.Node) error {
+func (s *Store) AddOrgTree(byRef map[protocol.GraphRef]*protocol.Node) error {
 	agent := func(id string) *protocol.Node { return byRef[protocol.GraphRef{Kind: "agent", ID: id}] }
-	parents, err := agentParentsQ(s.db)
+	parents, err := AgentParentsQ(s.db)
 	if err != nil {
 		return err
 	}
@@ -216,7 +216,7 @@ func (s *Store) addOrgTree(byRef map[protocol.GraphRef]*protocol.Node) error {
 			n.ReportsTo = parent
 		}
 	}
-	rows, err := s.db.Query(`SELECT a.id, a.lead_session, ` + orgSessionNameSQL + `, COALESCE(x.online,0), COALESCE(x.started_by,'')
+	rows, err := s.db.Query(`SELECT a.id, a.lead_session, ` + OrgSessionNameSQL + `, COALESCE(x.online,0), COALESCE(x.started_by,'')
 		FROM agents a
 		LEFT JOIN sessions x ON x.id=a.lead_session
 		WHERE a.tombstone=0 AND a.lead_session IS NOT NULL`)
@@ -323,18 +323,18 @@ func (s *Store) GraphForRoot(ref *protocol.GraphRef, root string) (protocol.Grap
 // reports to its parent in the Sessions tree (decision 0193), named by that
 // session's Agent; a root names its Agent's parent in the org tree.
 // Every scope another Agent holds over the session's Agent, Repo, or all, is someone it also answers to.
-func (s *Store) sessionOrgLines(a protocol.AgentView) (reportsTo, also string, err error) {
+func (s *Store) SessionOrgLines(a protocol.AgentView) (reportsTo, also string, err error) {
 	agent, repo := a.AgentID, a.RepoContext
 	switch {
 	case a.NoParent != "":
 		reportsTo = "no parent: " + a.NoParent
 	case a.Parent != "":
 		var who, name string
-		err = s.db.QueryRow(`SELECT COALESCE(x.agent_id,''), `+orgSessionNameSQL+` FROM sessions x WHERE x.id=?`, a.Parent).Scan(&who, &name)
+		err = s.db.QueryRow(`SELECT COALESCE(x.agent_id,''), `+OrgSessionNameSQL+` FROM sessions x WHERE x.id=?`, a.Parent).Scan(&who, &name)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return "", "", err
 		}
-		name = firstNonEmpty(name, a.Parent)
+		name = FirstNonEmpty(name, a.Parent)
 		reportsTo = name
 		if who != "" && a.Worker == nil {
 			reportsTo = who + " (lead session " + name + ")"
@@ -368,6 +368,32 @@ func (s *Store) sessionOrgLines(a protocol.AgentView) (reportsTo, also string, e
 	return reportsTo, strings.Join(parts, ", "), rows.Err()
 }
 
-// reportsToRefusal answers a write of a reports_to edge: the tree follows the
-// Repo leads, so a stored edge would place nobody.
-const reportsToRefusal = "the org tree follows Repo leads (decision 0205): a Repo's lead reports to the CTO, and every other session of the Repo to its lead. Change who leads a Repo with lead_set."
+// Why a session was stood down. The value is stored in sessions.stood_down.
+const (
+	StoodDownStopped = "stopped"
+	StoodDownMerger  = "merger"
+	StoodDownLead    = "lead"
+)
+
+// StandDownTx marks a session stood down for why, with the session that took
+// over its work, or none. A session that is stood down already keeps its
+// first reason and successor: the first step down is the one that named who
+// took over. The mark is cleared when the session comes online again
+// (upsertSession), since only the owner or the CTO starts a stopped session.
+func StandDownTx(q Execer, session, why, successor string) error {
+	if session == "" || session == successor {
+		return nil
+	}
+	_, err := q.Exec(`UPDATE sessions SET stood_down=?, stood_down_for=? WHERE id=? AND stood_down='' AND worker=''`, why, successor, session)
+	return err
+}
+
+// ClearStoodDownTx ends the mark of a session the owner or the CTO gives a
+// role again: his newest word is that it works.
+func ClearStoodDownTx(q Execer, session string) error {
+	if session == "" {
+		return nil
+	}
+	_, err := q.Exec(`UPDATE sessions SET stood_down='', stood_down_for='' WHERE id=? AND stood_down<>''`, session)
+	return err
+}

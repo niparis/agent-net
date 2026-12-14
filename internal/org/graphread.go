@@ -185,10 +185,11 @@ func (s *Store) MergeRuleForSession(session string) (string, string, error) {
 	if err != nil || !ok {
 		return protocol.MergeAsk, "", err
 	}
-	project, snap, err := s.resolveSessionContext(a.SessionID)
+	c, err := s.resolveSessionContext(a.SessionID)
 	if err != nil {
 		return "", "", err
 	}
+	project, snap := c.Repo, c.Settings
 	authority, err := DeliveryValue(snap, "delivery.merge_authority", project)
 	if err != nil {
 		return "", "", err

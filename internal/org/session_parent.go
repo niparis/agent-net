@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"database/sql"
@@ -8,38 +8,38 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// The Sessions tree is computed by one rule (decision 0205). sessionParent is
+// The Sessions tree is computed by one rule (decision 0205). SessionParent is
 // the only code that places a session, and a session's parent is its lead:
-// the session view carries it as Parent, sessionLeadQ returns it, and the TUI,
+// the session view carries it as Parent, SessionLeadQ returns it, and the TUI,
 // routing, the CTO send gate and the place text all read it.
 
-// placeGraph is what the rule reads.
-type placeGraph struct {
+// PlaceGraph is what the rule reads.
+type PlaceGraph struct {
 	// lead is the live lead session of each Agent (agents.lead_session, not
 	// archived and not replaced). An Agent that leads a Repo and has no live
 	// session at all has its drawn lead here (rule 5).
-	lead map[string]string
+	Lead map[string]string
 	// leads holds the Agents that lead a live Repo.
-	leads map[string]bool
+	Leads map[string]bool
 	// repoLead is the lead Agent of each live Repo.
-	repoLead map[string]string
+	RepoLead map[string]string
 	// cto is the CTO session.
-	cto string
+	CTO string
 	// callers holds the sessions that started the workers being placed, so a
 	// worker's place can follow its caller's level (rule 1).
-	callers map[string]placeSession
+	Callers map[string]PlaceSession
 }
 
-// placeSession is the part of a session the rule reads.
-type placeSession struct {
-	id, agent, repo string
+// PlaceSession is the part of a session the rule reads.
+type PlaceSession struct {
+	ID, Agent, Repo string
 	// worker is the session that started this one, for a worker.
-	worker string
+	Worker string
 	// root is set for the owner, the CTO and bots: they sit at the top.
-	root bool
+	Root bool
 }
 
-// sessionParent places one session (decision 0205), by the session's own
+// SessionParent places one session (decision 0205), by the session's own
 // Repo, never by the other Repos its Agent works in:
 //
 //  1. A worker sits under the session that started it, unless that session
@@ -54,46 +54,46 @@ type placeSession struct {
 //     CTO.
 //
 // An Agent that leads a Repo and has no live session at all is drawn with its
-// most recently active session as its lead (loadDrawnLeads). Without a CTO
+// most recently active session as its lead (LoadDrawnLeads). Without a CTO
 // session the CTO's place is the top. noParent stays empty: every session has
 // a place.
-func sessionParent(s placeSession, g placeGraph) (parent, noParent string) {
+func SessionParent(s PlaceSession, g PlaceGraph) (parent, noParent string) {
 	switch {
-	case s.worker != "":
+	case s.Worker != "":
 		// A worker that started a worker stays under its caller: only a
 		// member's worker moves up.
-		if c, ok := g.callers[s.worker]; ok && c.worker == "" {
+		if c, ok := g.Callers[s.Worker]; ok && c.Worker == "" {
 			if lead := memberLead(c, g); lead != "" {
 				return lead, ""
 			}
 		}
-		return s.worker, ""
-	case s.root || s.id == g.cto:
+		return s.Worker, ""
+	case s.Root || s.ID == g.CTO:
 		return "", ""
-	case s.agent != "" && g.leads[s.agent] && g.lead[s.agent] == s.id:
-		return g.cto, ""
+	case s.Agent != "" && g.Leads[s.Agent] && g.Lead[s.Agent] == s.ID:
+		return g.CTO, ""
 	}
 	if lead := memberLead(s, g); lead != "" {
 		return lead, ""
 	}
-	return g.cto, ""
+	return g.CTO, ""
 }
 
 // memberLead is the lead session of a member (rule 4): the live lead session
 // of its Repo's lead Agent. It is empty for any session rules 2, 3 and 5 place.
-func memberLead(s placeSession, g placeGraph) string {
-	if s.root || s.id == g.cto || (s.agent != "" && g.leads[s.agent] && g.lead[s.agent] == s.id) {
+func memberLead(s PlaceSession, g PlaceGraph) string {
+	if s.Root || s.ID == g.CTO || (s.Agent != "" && g.Leads[s.Agent] && g.Lead[s.Agent] == s.ID) {
 		return ""
 	}
-	if lead := g.lead[g.repoLead[s.repo]]; lead != s.id {
+	if lead := g.Lead[g.RepoLead[s.Repo]]; lead != s.ID {
 		return lead
 	}
 	return ""
 }
 
-// loadPlaceGraph reads what sessionParent needs.
-func loadPlaceGraph(q leadDB) (placeGraph, error) {
-	g := placeGraph{lead: map[string]string{}, leads: map[string]bool{}, repoLead: map[string]string{}}
+// LoadPlaceGraph reads what SessionParent needs.
+func LoadPlaceGraph(q Querier) (PlaceGraph, error) {
+	g := PlaceGraph{Lead: map[string]string{}, Leads: map[string]bool{}, RepoLead: map[string]string{}}
 	rows, err := q.Query(`SELECT a.id, a.lead_session FROM agents a JOIN sessions s ON s.id=a.lead_session
 		WHERE a.tombstone=0 AND s.archived_at=0 AND s.replaced_by=''`)
 	if err != nil {
@@ -105,7 +105,7 @@ func loadPlaceGraph(q leadDB) (placeGraph, error) {
 			rows.Close()
 			return g, err
 		}
-		g.lead[agent] = session
+		g.Lead[agent] = session
 	}
 	if err := rows.Close(); err != nil {
 		return g, err
@@ -121,33 +121,33 @@ func loadPlaceGraph(q leadDB) (placeGraph, error) {
 			return g, err
 		}
 		if agent != "" {
-			g.repoLead[repo], g.leads[agent] = agent, true
+			g.RepoLead[repo], g.Leads[agent] = agent, true
 		}
 	}
 	if err := rows.Close(); err != nil {
 		return g, err
 	}
-	if err := loadDrawnLeads(q, g); err != nil {
+	if err := LoadDrawnLeads(q, g); err != nil {
 		return g, err
 	}
 	err = q.QueryRow(`SELECT COALESCE((SELECT s.id FROM gateway_state st JOIN sessions s ON s.id=st.value
-		WHERE st.key='cto_session' AND s.archived_at=0 AND s.replaced_by=''),'')`).Scan(&g.cto)
+		WHERE st.key='cto_session' AND s.archived_at=0 AND s.replaced_by=''),'')`).Scan(&g.CTO)
 	if err != nil {
 		return g, err
 	}
 	return g, nil
 }
 
-// loadDrawnLeads applies rule 5 for drawing only: an Agent that leads
+// LoadDrawnLeads applies rule 5 for drawing only: an Agent that leads
 // something, has no live lead session and no online session at all, gets its
-// most recently active session as its lead in g.lead. Nothing is pinned, so
+// most recently active session as its lead in g.Lead. Nothing is pinned, so
 // I1 pins a real lead once one of its sessions is live again. Without this,
 // a project whose sessions are all offline would draw as several roots or
 // "no lead" markers.
-func loadDrawnLeads(q leadDB, g placeGraph) error {
+func LoadDrawnLeads(q Querier, g PlaceGraph) error {
 	var missing []string
-	for agent := range g.leads {
-		if g.lead[agent] == "" {
+	for agent := range g.Leads {
+		if g.Lead[agent] == "" {
 			missing = append(missing, agent)
 		}
 	}
@@ -181,7 +181,7 @@ func loadDrawnLeads(q leadDB, g placeGraph) error {
 		return nil
 	}
 	rows, err = q.Query(`SELECT s.agent_id, s.id FROM sessions s WHERE s.agent_id IN (?`+strings.Repeat(",?", len(args)-1)+`)
-		AND `+leadCandidateOfSQL("s.agent_id")+`
+		AND `+LeadCandidateOfSQL("s.agent_id")+`
 		ORDER BY MAX(s.last_active, s.last_seen) DESC, s.id`, args...)
 	if err != nil {
 		return err
@@ -192,26 +192,26 @@ func loadDrawnLeads(q leadDB, g placeGraph) error {
 		if err := rows.Scan(&agent, &session); err != nil {
 			return err
 		}
-		if g.lead[agent] == "" {
-			g.lead[agent] = session
+		if g.Lead[agent] == "" {
+			g.Lead[agent] = session
 		}
 	}
 	return rows.Err()
 }
 
-// placeOf is what the rule reads from a session row.
-func placeOf(a protocol.AgentView) placeSession {
-	s := placeSession{id: a.SessionID, agent: a.AgentID, repo: a.RepoContext,
-		root: protocol.IsOwner(a.Harness) || a.Harness == "cto" || a.Harness == "bot"}
+// PlaceOf is what the rule reads from a session row.
+func PlaceOf(a protocol.AgentView) PlaceSession {
+	s := PlaceSession{ID: a.SessionID, Agent: a.AgentID, Repo: a.RepoContext,
+		Root: protocol.IsOwner(a.Harness) || a.Harness == "cto" || a.Harness == "bot"}
 	if a.Worker != nil {
-		s.worker = a.Worker.Owner
+		s.Worker = a.Worker.Owner
 	}
 	return s
 }
 
-// loadCallers reads the sessions that started the workers in rows. It costs
+// LoadCallers reads the sessions that started the workers in rows. It costs
 // no query when no row is a worker.
-func loadCallers(q leadDB, rows []protocol.AgentView, g *placeGraph) error {
+func LoadCallers(q Querier, rows []protocol.AgentView, g *PlaceGraph) error {
 	var ids []any
 	seen := map[string]bool{}
 	for _, a := range rows {
@@ -230,68 +230,68 @@ func loadCallers(q leadDB, rows []protocol.AgentView, g *placeGraph) error {
 		return err
 	}
 	defer r.Close()
-	g.callers = map[string]placeSession{}
+	g.Callers = map[string]PlaceSession{}
 	for r.Next() {
-		var c placeSession
+		var c PlaceSession
 		var harness string
-		if err := r.Scan(&c.id, &c.agent, &c.repo, &harness, &c.worker); err != nil {
+		if err := r.Scan(&c.ID, &c.Agent, &c.Repo, &harness, &c.Worker); err != nil {
 			return err
 		}
-		c.root = protocol.IsOwner(harness) || harness == "cto" || harness == "bot"
-		g.callers[c.id] = c
+		c.Root = protocol.IsOwner(harness) || harness == "cto" || harness == "bot"
+		g.Callers[c.ID] = c
 	}
 	return r.Err()
 }
 
-// fillPlacement gives each row its place in the Sessions tree (Parent) and
+// FillPlacement gives each row its place in the Sessions tree (Parent) and
 // the parent the org tree computes for its Agent (ReportsTo). The one-row
 // read and the list both use it, so a row says the same either way.
-func fillPlacement(q leadDB, rows []protocol.AgentView) error {
+func FillPlacement(q Querier, rows []protocol.AgentView) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	parents, err := agentParentsQ(q)
+	parents, err := AgentParentsQ(q)
 	if err != nil {
 		return err
 	}
-	g, err := loadPlaceGraph(q)
+	g, err := LoadPlaceGraph(q)
 	if err != nil {
 		return err
 	}
-	if err := loadCallers(q, rows, &g); err != nil {
+	if err := LoadCallers(q, rows, &g); err != nil {
 		return err
 	}
 	for i := range rows {
 		if rows[i].AgentID != "" {
 			rows[i].ReportsTo = parents[rows[i].AgentID]
 		}
-		rows[i].Parent, rows[i].NoParent = sessionParent(placeOf(rows[i]), g)
+		rows[i].Parent, rows[i].NoParent = SessionParent(PlaceOf(rows[i]), g)
 	}
 	return nil
 }
 
-// sessionLeadInfo is one session as the placement rule reads it, what the
+// SessionLeadInfo is one session as the placement rule reads it, what the
 // readers of its lead also ask about it, and that lead.
-type sessionLeadInfo struct {
-	placeSession
+type SessionLeadInfo struct {
+	PlaceSession
 	// name is what the session goes by in text.
-	name, harness string
+	Name, Harness string
 	// isWorker is set for a session with a worker record; worker is its caller.
 	// merger is set for a session that runs as a merger Agent.
-	isWorker, merger bool
+	IsWorker, Merger bool
 	// repoName and repoLeadAgent are of the session's Repo. An archived Repo
 	// has no lead Agent.
-	repoName, repoLeadAgent string
-	repoArchived            bool
+	RepoName, RepoLeadAgent string
+	RepoArchived            bool
 	// cto is the stored CTO session.
-	cto string
+	CTO string
 	// lead is the session's parent in the Sessions tree (decision 0205). It is
 	// empty for a session at the top or one the tree does not hold.
-	lead string
+	Lead string
 
-	online, archived, replaced, noNode, ctoGone bool
+	Online, Archived, Replaced, NoNode, CTOGone bool
 	// pin and repoPin are the live lead sessions of agent and repoLeadAgent.
-	pin, repoPin string
+	Pin, RepoPin string
 }
 
 // sessionLeadRowSQL reads one session and both lead pins the rule may need, by
@@ -312,97 +312,97 @@ const sessionLeadRowSQL = `SELECT COALESCE(s.agent_id,''), COALESCE(s.repo_id,''
 	LEFT JOIN sessions c ON c.id=ct.value AND c.archived_at=0 AND c.replaced_by=''
 	WHERE s.id=?`
 
-func sessionLeadRowQ(q leadDB, session string) (i sessionLeadInfo, ok bool, err error) {
-	err = q.QueryRow(sessionLeadRowSQL, session).Scan(&i.agent, &i.repo, &i.harness, &i.name,
-		&i.isWorker, &i.worker, &i.online, &i.archived, &i.replaced, &i.noNode, &i.merger,
-		&i.repoName, &i.repoLeadAgent, &i.repoArchived, &i.cto, &i.ctoGone, &i.pin, &i.repoPin)
+func sessionLeadRowQ(q Querier, session string) (i SessionLeadInfo, ok bool, err error) {
+	err = q.QueryRow(sessionLeadRowSQL, session).Scan(&i.Agent, &i.Repo, &i.Harness, &i.Name,
+		&i.IsWorker, &i.Worker, &i.Online, &i.Archived, &i.Replaced, &i.NoNode, &i.Merger,
+		&i.RepoName, &i.RepoLeadAgent, &i.RepoArchived, &i.CTO, &i.CTOGone, &i.Pin, &i.RepoPin)
 	if errors.Is(err, sql.ErrNoRows) {
-		return sessionLeadInfo{}, false, nil
+		return SessionLeadInfo{}, false, nil
 	}
 	if err != nil {
-		return sessionLeadInfo{}, false, err
+		return SessionLeadInfo{}, false, err
 	}
-	i.id = session
-	i.root = protocol.IsOwner(i.harness) || i.harness == "cto" || i.harness == "bot"
+	i.ID = session
+	i.Root = protocol.IsOwner(i.Harness) || i.Harness == "cto" || i.Harness == "bot"
 	return i, true, nil
 }
 
-// sessionLeadInfoQ places one session with sessionParent, on a graph that
+// SessionLeadInfoQ places one session with SessionParent, on a graph that
 // holds only what the rule reads for it, so no reader loads the tree. ok is
 // false for a session that does not exist. An archived session, and one with no
 // machine, is not in the tree and has no lead.
-func sessionLeadInfoQ(q leadDB, session string) (sessionLeadInfo, bool, error) {
+func SessionLeadInfoQ(q Querier, session string) (SessionLeadInfo, bool, error) {
 	i, ok, err := sessionLeadRowQ(q, session)
-	if err != nil || !ok || i.archived || (i.noNode && i.harness != "bot") {
+	if err != nil || !ok || i.Archived || (i.NoNode && i.Harness != "bot") {
 		return i, ok, err
 	}
-	g := placeGraph{lead: map[string]string{}, leads: map[string]bool{}, repoLead: map[string]string{}}
-	if !i.ctoGone {
-		g.cto = i.cto
+	g := PlaceGraph{Lead: map[string]string{}, Leads: map[string]bool{}, RepoLead: map[string]string{}}
+	if !i.CTOGone {
+		g.CTO = i.CTO
 	}
 	switch {
-	case i.worker != "":
-		var c sessionLeadInfo
+	case i.Worker != "":
+		var c SessionLeadInfo
 		var found bool
-		if c, found, err = sessionLeadRowQ(q, i.worker); found && c.worker == "" {
-			g.callers = map[string]placeSession{c.id: c.placeSession}
-			err = addLeads(q, g, c)
+		if c, found, err = sessionLeadRowQ(q, i.Worker); found && c.Worker == "" {
+			g.Callers = map[string]PlaceSession{c.ID: c.PlaceSession}
+			err = AddLeads(q, g, c)
 		}
-	case !i.root && i.id != g.cto:
-		err = addLeads(q, g, i)
+	case !i.Root && i.ID != g.CTO:
+		err = AddLeads(q, g, i)
 	}
 	if err != nil {
 		return i, true, err
 	}
-	i.lead, _ = sessionParent(i.placeSession, g)
+	i.Lead, _ = SessionParent(i.PlaceSession, g)
 	return i, true, nil
 }
 
-// addLeads puts into g the lead sessions that decide the place of s: the one of
+// AddLeads puts into g the lead sessions that decide the place of s: the one of
 // its Repo's lead Agent (rule 4), and its own Agent's when that is s (rule 3).
-func addLeads(q leadDB, g placeGraph, s sessionLeadInfo) (err error) {
-	if agent := s.repoLeadAgent; agent != "" {
-		lead := s.repoPin
+func AddLeads(q Querier, g PlaceGraph, s SessionLeadInfo) (err error) {
+	if agent := s.RepoLeadAgent; agent != "" {
+		lead := s.RepoPin
 		if lead == "" {
-			if lead, err = drawnLeadQ(q, agent); err != nil {
+			if lead, err = DrawnLeadQ(q, agent); err != nil {
 				return err
 			}
 		}
-		g.repoLead[s.repo], g.leads[agent], g.lead[agent] = agent, true, lead
+		g.RepoLead[s.Repo], g.Leads[agent], g.Lead[agent] = agent, true, lead
 	}
-	if s.agent == "" || s.agent == s.repoLeadAgent {
+	if s.Agent == "" || s.Agent == s.RepoLeadAgent {
 		return nil
 	}
 	// Only the pinned session can lead, or with no pin the drawn one, and an
 	// online session means its Agent draws none.
-	lead := s.pin
-	if lead != s.id && (lead != "" || s.online && !s.archived && !s.replaced) {
+	lead := s.Pin
+	if lead != s.ID && (lead != "" || s.Online && !s.Archived && !s.Replaced) {
 		return nil
 	}
-	// Ask this before drawnLeadQ: it reads the Repos, not every session.
-	leads, err := agentLeadsAnythingQ(q, s.agent)
+	// Ask this before DrawnLeadQ: it reads the Repos, not every session.
+	leads, err := AgentLeadsAnythingQ(q, s.Agent)
 	if err != nil || !leads {
 		return err
 	}
 	if lead == "" {
-		lead, err = drawnLeadQ(q, s.agent)
+		lead, err = DrawnLeadQ(q, s.Agent)
 	}
-	g.leads[s.agent], g.lead[s.agent] = true, lead
+	g.Leads[s.Agent], g.Lead[s.Agent] = true, lead
 	return err
 }
 
-// drawnLeadSQL is loadDrawnLeads for one Agent with no lead pin.
-var drawnLeadSQL = `SELECT s.id FROM sessions s WHERE ` + leadCandidateSQL + `
+// DrawnLeadSQL is LoadDrawnLeads for one Agent with no lead pin.
+var DrawnLeadSQL = `SELECT s.id FROM sessions s WHERE ` + LeadCandidateSQL + `
 	AND NOT EXISTS(SELECT 1 FROM sessions o WHERE o.agent_id=s.agent_id AND o.online=1 AND o.archived_at=0 AND o.replaced_by='')
 	ORDER BY MAX(s.last_active, s.last_seen) DESC, s.id LIMIT 1`
 
-func drawnLeadQ(q leadDB, agent string) (string, error) {
-	return orgValue(q, drawnLeadSQL, agent)
+func DrawnLeadQ(q Querier, agent string) (string, error) {
+	return OrgValue(q, DrawnLeadSQL, agent)
 }
 
-// sessionLeadQ is the lead of one session (decision 0205): its parent in the
+// SessionLeadQ is the lead of one session (decision 0205): its parent in the
 // Sessions tree, so what the owner sees is what every other part reads.
-func sessionLeadQ(q leadDB, session string) (string, error) {
-	i, _, err := sessionLeadInfoQ(q, session)
-	return i.lead, err
+func SessionLeadQ(q Querier, session string) (string, error) {
+	i, _, err := SessionLeadInfoQ(q, session)
+	return i.Lead, err
 }

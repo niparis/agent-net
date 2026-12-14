@@ -283,11 +283,11 @@ func (s *Store) graphForRefRecords(ref *protocol.GraphRef, places bool) (protoco
 			}
 		}
 	}
-	if err = s.addOrgTree(byRef); err != nil {
+	if err = s.AddOrgTree(byRef); err != nil {
 		return g, err
 	}
 	if places {
-		idx, err := s.buildPlaceIndex(repos, agents)
+		idx, err := s.BuildPlaceIndex(repos, agents)
 		if err != nil {
 			return g, err
 		}
@@ -303,7 +303,7 @@ func (s *Store) graphForRefRecords(ref *protocol.GraphRef, places bool) (protoco
 			case "agent":
 				agent = n.Ref.ID
 			}
-			if place, ok := idx(*n.Ref, repo, agent); ok {
+			if place, ok := idx.place(*n.Ref, repo, agent); ok {
 				n.Place = &place
 			}
 		}

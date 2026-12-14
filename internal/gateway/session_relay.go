@@ -22,15 +22,6 @@ const (
 	sessionRelayWait = 60 * time.Second
 )
 
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 func isSessionRelay(typ string) bool {
 	switch typ {
 	case protocol.FrameSessionStart, protocol.FrameSessionProposalStart, protocol.FrameSessionProposalClone, protocol.FrameSessionResume, protocol.FrameSessionStop, protocol.FrameSessionGet:
