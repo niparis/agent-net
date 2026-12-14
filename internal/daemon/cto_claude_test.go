@@ -198,6 +198,19 @@ func TestClaudeCTOPrivateToolsAndSession(t *testing.T) {
 	}
 }
 
+// claudeCTOConfig gives a node a fake claude for its CTO, with a transcript so
+// the CTO timeline shows what it was told. It sets the test's environment, so
+// call it before t.Parallel.
+func claudeCTOConfig(t *testing.T) func(*Config) {
+	sessions, _ := useFakeClaude(t)
+	t.Setenv(envFakeClaudeTranscribe, "1")
+	return func(c *Config) {
+		c.ClaudeSessionsDir = sessions
+		c.Adapters = append(c.Adapters, &fsClaudeAdapter{dir: sessions})
+		c.HarnessPaths = map[string]string{"claude": os.Args[0]}
+	}
+}
+
 func TestCTOHarnessConversations(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	sessions, _ := useFakeClaude(t)

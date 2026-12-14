@@ -171,20 +171,17 @@ func TestRoleSessionComposableOpenCodeOptions(t *testing.T) {
 	n, state := openCodeRoleFixture(t)
 	dir := t.TempDir()
 	var gotPermissions []ctoPermission
-	var gotAgent string
 	var gotPrompt string
 	promptDone := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "POST /api/session":
 			var body struct {
-				Agent       string          `json:"agent"`
 				Permissions []ctoPermission `json:"permissions"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			gotAgent = body.Agent
 			gotPermissions = body.Permissions
 			helloOpenCode(t, n.node, "ses_comp", dir)
 			encoded, _ := json.Marshal(body.Permissions)
@@ -213,7 +210,6 @@ func TestRoleSessionComposableOpenCodeOptions(t *testing.T) {
 		ID:            "start_comp_oc",
 		Harness:       "opencode",
 		Path:          dir,
-		MCPProfile:    string(toolcatalog.RoleCTO),
 		AutoMemoryOff: true,
 		FullPower:     true,
 		InitialPrompt: "Composable OpenCode instructions.",
@@ -226,9 +222,6 @@ func TestRoleSessionComposableOpenCodeOptions(t *testing.T) {
 	case <-promptDone:
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for OpenCode initial prompt")
-	}
-	if gotAgent != string(toolcatalog.RoleCTO) {
-		t.Fatalf("OpenCode session agent = %q, want %q", gotAgent, toolcatalog.RoleCTO)
 	}
 	if len(gotPermissions) != 1 || gotPermissions[0] != (ctoPermission{Action: "*", Resource: "*", Effect: "allow"}) {
 		t.Fatalf("OpenCode permissions = %v, want allow-all", gotPermissions)

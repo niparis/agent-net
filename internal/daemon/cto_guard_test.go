@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"os"
 	"testing"
 	"time"
 )
@@ -15,13 +14,9 @@ import (
 // of it is found in the gateway's owner-words store, named to the CTO's session.
 // A quote he never typed is not found.
 func TestCTOGuardOwnerTypedWordsAreFoundAfterwards(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOGuardOwnerTypedWordsAreFoundAfterwards)
-}
-
-func testCTOGuardOwnerTypedWordsAreFoundAfterwards(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
+	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: claudeCTOConfig(t)})
 	cli := cliClient(t, n)
 	const quote = "fix the login page first"
 	cli.mustCall("cto_send", map[string]string{"text": "please " + quote + " now"})

@@ -795,7 +795,7 @@ func TestCTOStepReportOpReportsAsTheCTOSession(t *testing.T) {
 	f.answer(protocol.FrameStepReport, func(raw json.RawMessage) (any, error) {
 		return protocol.StepReportResult{Change: deliveryTestView(protocol.Change{ID: "ch_1"})}, nil
 	})
-	w := startWorkerNode(t, g, WorkerSettings{}, func(c *Config) { c.testGatewayCall = f.call })
+	w := startClaudeNodeWith(t, g, WorkerSettings{}, func(c *Config) { c.testGatewayCall = f.call })
 	w.cli.mustCall("cto_send", map[string]string{"text": "start"})
 	var cto string
 	eventually(t, "the CTO has a network session", func() bool { cto = w.d.ctoSessionID(); return cto != "" })
