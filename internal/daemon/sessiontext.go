@@ -140,16 +140,11 @@ func insideSessionAdvice(method string) string {
 // renameSession is the one owner rename: session_rename and a name given at
 // session start both end here.
 func (d *Daemon) renameSession(ctx context.Context, q protocol.SessionRenameRequest) (protocol.SessionRenameResult, error) {
-	var out protocol.SessionRenameResult
-	data, err := d.call(ctx, "session.rename", q)
-	if err != nil {
-		return out, err
+	out, err := decodeReply[protocol.SessionRenameResult](d.call(ctx, "session.rename", q))
+	if err == nil {
+		d.Logf("session.rename session=%s name=%q", q.SessionID, out.Name)
 	}
-	if err = json.Unmarshal(data, &out); err != nil {
-		return out, err
-	}
-	d.Logf("session.rename session=%s name=%q", q.SessionID, out.Name)
-	return out, nil
+	return out, err
 }
 
 // insideSession tells whether pid is a local session's process or a descendant
@@ -278,22 +273,16 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 	case "worker_floors_reset":
 		result, err := d.call(ctx, "owner.worker_floors.reset", map[string]string{"owner": d.ownerSessionID(), "by": ownerValuesActor(ctx)})
 		return result, true, err
-	case "merger_restore":
+	case "merger_restore", "merger_get":
 		var p map[string]any
 		if json.Unmarshal(raw, &p) != nil {
-			return nil, true, errors.New("bad merger_restore arguments")
+			return nil, true, fmt.Errorf("bad %s arguments", method)
 		}
 		p["owner_session"] = d.ownerSessionID()
-		p["by"] = ctoActor(ctx)
-		result, err := d.call(ctx, "merger.restore", p)
-		return result, true, err
-	case "merger_get":
-		var p map[string]any
-		if json.Unmarshal(raw, &p) != nil {
-			return nil, true, errors.New("bad merger_get arguments")
+		if method == "merger_restore" {
+			p["by"] = ctoActor(ctx)
 		}
-		p["owner_session"] = d.ownerSessionID()
-		result, err := d.call(ctx, "merger.get", p)
+		result, err := d.call(ctx, strings.ReplaceAll(method, "_", "."), p)
 		return result, true, err
 	case "notification_settings":
 		var p struct {
@@ -393,17 +382,9 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 	case "usage":
 		res, err = d.localUsage(ctx)
 	case protocol.OpWorkerLog:
-		var p protocol.WorkerLogQuery
-		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
-			return nil, true, errors.New("bad worker log request")
-		}
-		res, err = d.call(ctx, "query.worker_log", p)
+		res, err = callOptionalJSON[protocol.WorkerLogQuery](ctx, d, "query.worker_log", raw, "bad worker log request")
 	case protocol.OpConversations:
-		var p protocol.QueryConversations
-		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
-			return nil, true, errors.New("bad conversations request")
-		}
-		res, err = d.call(ctx, "query.conversations", p)
+		res, err = callOptionalJSON[protocol.QueryConversations](ctx, d, "query.conversations", raw, "bad conversations request")
 	case protocol.OpConversationMessages:
 		var p protocol.QueryConversationMessages
 		if json.Unmarshal(raw, &p) != nil || p.ConversationID == "" {
@@ -448,36 +429,20 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 	case protocol.OpStandingOrders:
 		// The same op lists the notes, removes one and puts one back when
 		// the owner undoes a removal.
-		var q protocol.StandingOrdersRequest
-		if err := decodeCTOArgs(method, raw, &q); err != nil {
-			return nil, true, err
-		}
-		res, err = d.standingOrdersOp(ctx, q)
+		res, err = withCTOArgs(ctx, method, raw, d.standingOrdersOp)
 	case protocol.OpFolderMCP:
 		// The choice for a project's .mcp.json servers decides which programs
 		// Claude Code runs: only the owner at the keyboard, or the CTO on the
 		// owner's instruction, makes it.
-		var q protocol.FolderMCPRequest
-		if err := decodeCTOArgs(method, raw, &q); err != nil {
-			return nil, true, err
-		}
-		res, err = d.folderMCP(ctx, q)
+		res, err = withCTOArgs(ctx, method, raw, d.folderMCP)
 	case protocol.OpProcessStop:
 		// Stopping a process cannot be undone: only the owner at the keyboard,
 		// or the CTO on the owner's instruction, may do it (decision 0102).
-		var q protocol.ProcessStopRequest
-		if err := decodeCTOArgs(method, raw, &q); err != nil {
-			return nil, true, err
-		}
-		res, err = d.processStop(ctx, q)
+		res, err = withCTOArgs(ctx, method, raw, d.processStop)
 	case protocol.OpFolderTrust:
 		// Claude Code trust is a security setting: only the owner at the
 		// keyboard, or the CTO on the owner's instruction, changes it.
-		var q protocol.FolderTrustRequest
-		if err := decodeCTOArgs(method, raw, &q); err != nil {
-			return nil, true, err
-		}
-		res, err = d.folderTrust(ctx, q)
+		res, err = withCTOArgs(ctx, method, raw, d.folderTrust)
 	case protocol.OpSessionAgentList:
 		res, err = d.call(ctx, "session.agent.list", map[string]string{"owner_session": d.ownerSessionID()})
 	case protocol.OpSessionAgentSet:
@@ -576,33 +541,30 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 				remoteNode = a.NodeID
 			}
 		}
-		var data json.RawMessage
-		if data, err = d.call(ctx, protocol.FrameSessionOwnerReplace, protocol.SessionOwnerReplace{
+		var out protocol.SessionReplaceResult
+		if out, err = decodeReply[protocol.SessionReplaceResult](d.call(ctx, protocol.FrameSessionOwnerReplace, protocol.SessionOwnerReplace{
 			OldSession: q.OldSession, NewSession: q.NewSession, Actor: actor,
-		}); err == nil {
-			var out protocol.SessionReplaceResult
-			if err = json.Unmarshal(data, &out); err == nil {
-				res = out
-				if out.Moved {
-					// A hand-back and a step task name the caller from the
-					// daemon's own worker records too.
-					d.reassignWorkerOwner(q.OldSession, q.NewSession)
-					// Stop the old session best-effort if it is still running so
-					// it does not stay live alongside its replacement.
-					if ls := d.sessionByID(q.OldSession); ls != nil {
-						if d.infoOf(ls).Status != "exited" {
-							if _, stopErr := d.sessionStop(ctx, q.OldSession); stopErr != nil {
-								d.Logf("session.replace: could not stop old session %s: %v", q.OldSession, stopErr)
-							}
-						}
-					} else if remoteNode != "" && d.ownerSessionID() != "" {
-						if _, stopErr := d.relaySessionStop(ctx, remoteNode, q.OldSession); stopErr != nil {
-							d.Logf("session.replace: could not stop old session %s on %s: %v", q.OldSession, remoteNode, stopErr)
+		})); err == nil {
+			res = out
+			if out.Moved {
+				// A hand-back and a step task name the caller from the
+				// daemon's own worker records too.
+				d.reassignWorkerOwner(q.OldSession, q.NewSession)
+				// Stop the old session best-effort if it is still running so
+				// it does not stay live alongside its replacement.
+				if ls := d.sessionByID(q.OldSession); ls != nil {
+					if d.infoOf(ls).Status != "exited" {
+						if _, stopErr := d.sessionStop(ctx, q.OldSession); stopErr != nil {
+							d.Logf("session.replace: could not stop old session %s: %v", q.OldSession, stopErr)
 						}
 					}
+				} else if remoteNode != "" && d.ownerSessionID() != "" {
+					if _, stopErr := d.relaySessionStop(ctx, remoteNode, q.OldSession); stopErr != nil {
+						d.Logf("session.replace: could not stop old session %s on %s: %v", q.OldSession, remoteNode, stopErr)
+					}
 				}
-				d.Logf("session.replace old=%s new=%s moved=%t", q.OldSession, q.NewSession, out.Moved)
 			}
+			d.Logf("session.replace old=%s new=%s moved=%t", q.OldSession, q.NewSession, out.Moved)
 		}
 	case protocol.OpProjectDisplayGet, protocol.OpProjectDisplaySet:
 		var q protocol.ProjectDisplayRequest
@@ -653,29 +615,22 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		if q.NodeID == "" {
 			return nil, true, errors.New("node_rename needs node_id")
 		}
-		var data json.RawMessage
-		if data, err = d.call(ctx, "node.rename", protocol.NodeRename{NodeID: q.NodeID, Name: q.Name}); err == nil {
-			var out protocol.NodeRenameResult
-			if err = json.Unmarshal(data, &out); err == nil {
-				res = out
-				if q.NodeID == d.cfg.NodeID && out.Hostname != "" {
-					d.shownHost.Store(out.Hostname)
-				}
-				d.Logf("node.rename node=%s name=%q", q.NodeID, out.DisplayName)
+		var out protocol.NodeRenameResult
+		if out, err = decodeReply[protocol.NodeRenameResult](d.call(ctx, "node.rename", protocol.NodeRename{NodeID: q.NodeID, Name: q.Name})); err == nil {
+			res = out
+			if q.NodeID == d.cfg.NodeID && out.Hostname != "" {
+				d.shownHost.Store(out.Hostname)
 			}
+			d.Logf("node.rename node=%s name=%q", q.NodeID, out.DisplayName)
 		}
 	case "settings_owner_read":
-		var q protocol.SettingsReadRequest
-		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &q) != nil {
-			return nil, true, errors.New("bad settings read")
-		}
-		res, err = d.readSettings(ctx, q, true)
+		res, err = withOptionalJSON(ctx, raw, "bad settings read", func(ctx context.Context, q protocol.SettingsReadRequest) ([]protocol.SettingView, error) {
+			return d.readSettings(ctx, q, true)
+		})
 	case protocol.OpChangesOwnerFind:
-		var q protocol.ChangesFindArgs
-		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &q) != nil {
-			return nil, true, errors.New("bad changes_owner_find params")
-		}
-		res, err = d.changesFind(ctx, "", q)
+		res, err = withOptionalJSON(ctx, raw, "bad changes_owner_find params", func(ctx context.Context, q protocol.ChangesFindArgs) (protocol.ChangesFindResult, error) {
+			return d.changesFind(ctx, "", q)
+		})
 	case protocol.OpChangesOwnerReport:
 		var q protocol.ChangesOwnerReportArgs
 		if err := decodeCTOArgs(method, raw, &q); err != nil {
@@ -856,27 +811,15 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 	case protocol.OpProtectedProvidersGet:
 		res, err = d.protectedProviders(ctx, nil)
 	case protocol.OpProtectedProvidersSet:
-		var q protocol.ProtectedProviders
-		if err := decodeCTOArgs(method, raw, &q, "protected_providers"); err != nil {
-			return nil, true, err
-		}
-		res, err = d.protectedProviders(ctx, &q)
+		res, err = withCTOArgsPtr(ctx, method, raw, d.protectedProviders, "protected_providers")
 	case protocol.OpWorkerFloorsGet:
 		res, err = d.workerFloors(ctx, nil)
 	case protocol.OpWorkerFloorsSet:
-		var q protocol.WorkerFloors
-		if err := decodeCTOArgs(method, raw, &q, "floors"); err != nil {
-			return nil, true, err
-		}
-		res, err = d.workerFloors(ctx, &q)
+		res, err = withCTOArgsPtr(ctx, method, raw, d.workerFloors, "floors")
 	case protocol.OpWorkerProvidersGet:
 		res, err = d.workerProviders(ctx, nil)
 	case protocol.OpWorkerProvidersSet:
-		var q protocol.WorkerProviders
-		if err := decodeCTOArgs(method, raw, &q, "providers"); err != nil {
-			return nil, true, err
-		}
-		res, err = d.workerProviders(ctx, &q)
+		res, err = withCTOArgsPtr(ctx, method, raw, d.workerProviders, "providers")
 	case "difficulty_get":
 		res, err = d.difficulty(ctx, nil)
 	case "difficulty_set":
@@ -911,17 +854,11 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 	case protocol.OpPickerGet:
 		res, err = d.pickerAnalysis(ctx)
 	case protocol.OpDifficultyJudgePick:
-		var req protocol.DifficultyJudgePick
-		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &req) != nil {
-			return nil, true, errors.New("bad judge pick request")
-		}
-		res, err = d.pickDifficultyJudge(ctx, req.ExcludeProvider)
+		res, err = withOptionalJSON(ctx, raw, "bad judge pick request", func(ctx context.Context, req protocol.DifficultyJudgePick) (protocol.DifficultyJudgeChoice, error) {
+			return d.pickDifficultyJudge(ctx, req.ExcludeProvider)
+		})
 	case protocol.OpScoresSet:
-		var q protocol.ScoreSetRequest
-		if err := decodeCTOArgs(method, raw, &q, "model"); err != nil {
-			return nil, true, err
-		}
-		res, err = d.scores(ctx, &q)
+		res, err = withCTOArgsPtr(ctx, method, raw, d.scores, "model")
 	case protocol.OpCTOSettings:
 		var q protocol.CTOSettingsRequest
 		if err := decodeCTOArgs(method, raw, &q); err != nil {
@@ -1050,14 +987,11 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		} else if d.sessionByID(q.SessionID) != nil {
 			res, err = d.localText(ctx, q)
 		} else {
-			var data json.RawMessage
-			if data, err = d.call(ctx, "query.session_text", q); err == nil {
+			var page protocol.TextPage
+			if page, err = decodeReply[protocol.TextPage](d.call(ctx, "query.session_text", q)); err == nil {
 				// The other machine masked and cut the text. Do it again here:
 				// that machine may run an older or a broken agent-net.
-				var page protocol.TextPage
-				if err = json.Unmarshal(data, &page); err == nil {
-					res = sanitizePage(page, q)
-				}
+				res = sanitizePage(page, q)
 			}
 		}
 	}
@@ -1253,26 +1187,17 @@ func (d *Daemon) onOperatorFrame(ctx context.Context, l *link, typ, id string, r
 			err = errors.New("not found")
 			break
 		}
-		var body json.RawMessage
-		body, err = d.call(ctx, "query.message", q)
-		if err != nil {
-			err = errors.New("not found")
-			break
-		}
-		var result protocol.MessageResult
-		if json.Unmarshal(body, &result) != nil || result.Message.ID != q.MessageID || len(result.Message.Body) > protocol.MaxBodyBytes {
+		result, qerr := decodeReply[protocol.MessageResult](d.call(ctx, "query.message", q))
+		if qerr != nil || result.Message.ID != q.MessageID || len(result.Message.Body) > protocol.MaxBodyBytes {
 			err = errors.New("not found")
 			break
 		}
 		data = result
 	case "node.machine_processes":
-		var q protocol.MachineGetRequest
-		if err = json.Unmarshal(raw, &q); err == nil {
-			var rows []protocol.MachineProcessRow
-			var roster *protocol.ClaudeRosterStatus
-			rows, roster, err = d.machineProcesses(ctx, q.Sort, readProcTable)
-			data = protocol.MachineProcessReply{Items: rows, Roster: roster}
-		}
+		data, err = withJSON(ctx, raw, func(ctx context.Context, q protocol.MachineGetRequest) (protocol.MachineProcessReply, error) {
+			rows, roster, err := d.machineProcesses(ctx, q.Sort, readProcTable)
+			return protocol.MachineProcessReply{Items: rows, Roster: roster}, err
+		})
 	case "node.machine_usage":
 		data = d.machineUsageNow(ctx)
 	case "node.usage_top":
