@@ -39,7 +39,63 @@ func newReviewerRig(t *testing.T) *reviewerRig {
 
 func (r *reviewerRig) name(session, to string, ref protocol.StepRef) (protocol.StepClaimResult, error) {
 	r.t.Helper()
-	return r.s.ClaimStep(r.a, protocol.StepClaimRequest{SessionID: session, ChangeID: r.change, StepRef: ref, Commit: commitA, Reviewer: to})
+	return deliveryCall[protocol.StepClaimResult](r.deliveryRig, r.a, protocol.FrameStepClaim,
+		protocol.StepClaimRequest{SessionID: session, ChangeID: r.change, StepRef: ref, Commit: commitA, Reviewer: to})
+}
+
+// stepTasks lists the step task messages agent-net sent to a session, with
+// their state, so a test can see what that session was told and whether it
+// went out.
+type stepTaskMessage struct{ body, state string }
+
+func (r *reviewerRig) stepTasks(session string) []stepTaskMessage {
+	r.t.Helper()
+	rows, err := r.s.db.Query(`SELECT body,state FROM messages
+		WHERE sender='agent-net' AND recipient=? AND idem_key GLOB 'step_*' ORDER BY rowid`, session)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []stepTaskMessage
+	for rows.Next() {
+		var m stepTaskMessage
+		if err := rows.Scan(&m.body, &m.state); err != nil {
+			r.t.Fatal(err)
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		r.t.Fatal(err)
+	}
+	return out
+}
+
+// A step task claimed through a reviewer is claimed from the start, so the
+// dispatch loop never hands it out. The reviewer must be told of its step, once.
+func TestNamedReviewerGetsTheStepTask(t *testing.T) {
+	r := newReviewerRig(t)
+	if _, err := r.name(r.caller, r.cto, stepReview); err != nil {
+		t.Fatalf("caller names the CTO: %v", err)
+	}
+	eventually(t, "the reviewer's step task is sent", func() bool {
+		rows := r.stepTasks(r.cto)
+		return len(rows) == 1 && rows[0].state == protocol.StateDispatched
+	})
+	body := r.stepTasks(r.cto)[0].body
+	t.Logf("the reviewer's step task:\n%s", body)
+	for _, want := range []string{"[agent-net step task]", "change: " + r.change, "step: review", "commit: " + commitA, "contract:"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the reviewer's task does not contain %q:\n%s", want, body)
+		}
+	}
+	// Naming the same reviewer again sends no second task: that session now
+	// acts for the caller.
+	if _, err := r.name(r.caller, r.cto, stepReview); err == nil {
+		t.Fatal("naming the same reviewer again was accepted")
+	}
+	if rows := r.stepTasks(r.cto); len(rows) != 1 {
+		t.Fatalf("naming the reviewer again left %d step tasks, want one", len(rows))
+	}
 }
 
 func (r *reviewerRig) review(session string) (protocol.StepReportResult, error) {
