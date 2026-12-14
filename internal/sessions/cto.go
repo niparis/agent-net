@@ -1,4 +1,4 @@
-package gateway
+package sessions
 
 import (
 	"database/sql"
@@ -7,12 +7,15 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
+// ctoSessionKey is the gateway_state row that names the CTO's network session.
+const ctoSessionKey = "cto_session"
+
 // CTOSessionID returns the registered CTO network session, or "" when the
 // owner has not started the CTO yet.
-func (s *Store) CTOSessionID() (string, error) { return ctoSessionQ(s.db) }
+func (s *Store) CTOSessionID() (string, error) { return CTOSessionQ(s.db) }
 
-// ctoSessionQ is CTOSessionID inside db, which may be a transaction.
-func ctoSessionQ(q askDB) (string, error) {
+// CTOSessionQ is CTOSessionID inside db, which may be a transaction.
+func CTOSessionQ(q AskDB) (string, error) {
 	var id string
 	err := q.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, ctoSessionKey).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -40,7 +43,7 @@ func (s *Store) RegisterCTOSession(node string) (string, error) {
 	if _, err = tx.Exec(`UPDATE sessions SET node_id=? WHERE id=? AND harness='cto'`, node, id); err != nil {
 		return "", err
 	}
-	id, _, err = s.upsertSession(tx, node, protocol.SessionInfo{SessionID: id, Harness: "cto", NativeID: "cto", Name: "CTO", Status: "idle", Delivery: "cto"}, true)
+	id, _, err = s.upsertSessionTx(tx, node, protocol.SessionInfo{SessionID: id, Harness: "cto", NativeID: "cto", Name: "CTO", Status: "idle", Delivery: "cto"}, true)
 	if err != nil {
 		return "", err
 	}

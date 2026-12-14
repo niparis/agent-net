@@ -1,4 +1,4 @@
-package gateway
+package sessions
 
 import (
 	"strings"
@@ -24,13 +24,13 @@ func (s *Store) RecordSessionStartFailure(node string, p protocol.SessionStartFa
 	if len(p.Error) > 300 {
 		p.Error = p.Error[:300]
 	}
-	detail := strings.TrimPrefix(pairs("start", p.StartID, "project", p.Project, "harness", p.Harness, "error", p.Error), " ")
-	s.Event("session.start_failed", node, "", "", detail)
+	detail := strings.TrimPrefix(s.formatPairs("start", p.StartID, "project", p.Project, "harness", p.Harness, "error", p.Error), " ")
+	s.event("session.start_failed", node, "", "", detail)
 	return nil
 }
 
-// sessionStartFailureNotice runs only after the machine's owner was verified.
-func (s *Store) sessionStartFailureNotice(p protocol.SessionStartFailure) (protocol.Message, error) {
+// SessionStartFailureNotice runs only after the machine's owner was verified.
+func (s *Store) SessionStartFailureNotice(p protocol.SessionStartFailure) (protocol.Message, error) {
 	if p.Requester == "" || p.Requester == p.Owner {
 		return protocol.Message{}, nil
 	}

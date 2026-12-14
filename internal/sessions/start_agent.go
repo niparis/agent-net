@@ -1,4 +1,4 @@
-package gateway
+package sessions
 
 import (
 	"database/sql"
@@ -12,9 +12,10 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A lost launcher response must not hold new sessions or later selected starts
-// indefinitely. Two minutes bounds recovery without making availability a setting.
-const sessionAgentStartTimeout = 2 * time.Minute
+// SessionAgentStartTimeout bounds a lost launcher response: it must not hold
+// new sessions or later selected starts indefinitely. Two minutes bounds
+// recovery without making availability a setting.
+const SessionAgentStartTimeout = 2 * time.Minute
 
 // agentStart is the owner's Agent choice for a session being started. A
 // pending start (native "") holds every new lasting session of its harness on
@@ -50,7 +51,9 @@ func (s *Store) ReserveSessionAgent(node string, p protocol.SessionAgentReservat
 			return reject("failed start needs its reference")
 		}
 		if a := s.holds.take(func(a *agentStart) bool { return a.node == node && a.ref == p.Ref }); a != nil {
-			a.native = firstNonEmpty(p.NativeID, a.native)
+			if p.NativeID != "" {
+				a.native = p.NativeID
+			}
 			err = s.failAgentStart(tx, a, "The daemon reported that the start failed")
 		} else {
 			err = s.noteLateAgentNative(tx, node, p)
@@ -90,7 +93,7 @@ func (s *Store) ReserveSessionAgent(node string, p protocol.SessionAgentReservat
 		return reject("refused by rule I1 of decision 0193: a started session cannot hold the %s Agent %q", role, p.AgentID)
 	}
 	a := &agentStart{node: node, harness: p.Harness, native: p.NativeID, agent: p.AgentID, ref: p.Ref, cwd: p.Cwd, owner: p.Owner, project: p.Project,
-		expires: s.now().Add(sessionAgentStartTimeout)}
+		expires: s.now().Add(SessionAgentStartTimeout)}
 	switch {
 	case p.Ref != "" && p.NativeID != "":
 		return s.bindStartedAgent(tx, node, p)
@@ -138,10 +141,14 @@ func (h *startHolds) take(match func(*agentStart) bool) *agentStart {
 	return nil
 }
 
-// heldSQL is the condition on sessions alias that a pending start holds the
+// HeldSQL is the condition on sessions alias that a pending start holds the
 // session: a new lasting session of its harness on its machine, not one that
 // existed before the launch, and not one whose native ID a failed start
 // named. Cwd is not used to guess which concurrent session the launch made.
+func (s *Store) HeldSQL(alias string) (string, []any) {
+	return s.heldSQL(alias)
+}
+
 func (s *Store) heldSQL(alias string) (string, []any) {
 	h := &s.holds
 	h.mu.Lock()
@@ -169,7 +176,12 @@ func (s *Store) heldSQL(alias string) (string, []any) {
 	return "(" + strings.Join(parts, " OR ") + ")", args
 }
 
-func (s *Store) applyStartedAgent(q askDB, node string, in protocol.SessionInfo, id string, known bool) error {
+// ApplyStartedAgent gives a new session the Agent its launch reserved.
+func (s *Store) ApplyStartedAgent(q AskDB, node string, in protocol.SessionInfo, id string, known bool) error {
+	return s.applyStartedAgent(q, node, in, id, known)
+}
+
+func (s *Store) applyStartedAgent(q AskDB, node string, in protocol.SessionInfo, id string, known bool) error {
 	a := s.holds.take(func(a *agentStart) bool {
 		return a.node == node && a.harness == in.Harness && a.native == in.NativeID && in.NativeID != ""
 	})
@@ -195,6 +207,8 @@ func (s *Store) applyStartedAgent(q askDB, node string, in protocol.SessionInfo,
 	return err
 }
 
+// SessionAgentPending says whether a session still waits for its selected
+// Agent to bind.
 func (s *Store) SessionAgentPending(id string) (bool, error) {
 	if _, err := s.ExpireSessionAgentStarts(); err != nil {
 		return false, err
@@ -237,6 +251,7 @@ func (s *Store) bindStartedAgent(tx *sql.Tx, node string, p protocol.SessionAgen
 	return tx.Commit()
 }
 
+// ExpireSessionAgentStarts ends the Agent choices that waited too long.
 func (s *Store) ExpireSessionAgentStarts() ([]string, error) {
 	now := s.now()
 	expired := func(a *agentStart) bool { return !now.Before(a.expires) }
@@ -286,7 +301,7 @@ func (s *Store) failAgentStart(tx *sql.Tx, a *agentStart, reason string) error {
 
 // When the native ID was lost, name the new harness session without guessing
 // which concurrent session was selected. A later exact ID updates this same item.
-func (s *Store) agentChoiceFailureText(q queryer, ref, harness, project, id string) string {
+func (s *Store) agentChoiceFailureText(q Queryer, ref, harness, project, id string) string {
 	label := "new " + harness + " session"
 	agent := "Repo-owner Agent"
 	if id != "" {
@@ -326,10 +341,17 @@ func (s *Store) noteLateAgentNative(tx *sql.Tx, node string, p protocol.SessionA
 	return s.updateFailedAgentSession(tx, node, p.Harness, p.NativeID, id)
 }
 
-func (s *Store) updateFailedAgentSession(_ askDB, _, _, _, _ string) error {
+// UpdateFailedAgentSession is the hook a failed Agent choice may repair its
+// session with. It has nothing to repair yet.
+func (s *Store) UpdateFailedAgentSession(q AskDB, node, harness, native, id string) error {
+	return s.updateFailedAgentSession(q, node, harness, native, id)
+}
+
+func (s *Store) updateFailedAgentSession(_ AskDB, _, _, _, _ string) error {
 	return nil
 }
 
+// SessionAgentStartStatus answers how a start's Agent choice ended.
 func (s *Store) SessionAgentStartStatus(node, owner, ref string) (protocol.StartedSession, error) {
 	if _, err := s.ExpireSessionAgentStarts(); err != nil {
 		return protocol.StartedSession{}, err

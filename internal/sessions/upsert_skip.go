@@ -1,4 +1,4 @@
-package gateway
+package sessions
 
 import (
 	"crypto/sha256"
@@ -10,14 +10,14 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// sessionKeepalive is how long a report that repeats the last one may be
+// SessionKeepalive is how long a report that repeats the last one may be
 // skipped. A daemon sends a report on every activity change, and most repeat
 // what the gateway stores. After this time the gateway writes the row again,
 // so last_seen stays fresh and a column some other path changed is restored.
 //
 // Liveness does not depend on this: a session goes offline when its daemon
 // removes it, when a sync leaves it out and when its node disconnects.
-const sessionKeepalive = 2 * time.Minute
+const SessionKeepalive = 2 * time.Minute
 
 // sessionSeen is the last report written for one session.
 type sessionSeen struct {
@@ -43,7 +43,7 @@ func (s *Store) skipSessionReport(key string, hash [sha256.Size]byte) (string, b
 	if seen.hash != hash {
 		return "", false
 	}
-	if s.now().UnixNano()-seen.lastSeen >= int64(sessionKeepalive) {
+	if s.now().UnixNano()-seen.lastSeen >= int64(SessionKeepalive) {
 		return "", false
 	}
 	// The row must still be what that write left, in every column the report
@@ -59,24 +59,18 @@ func (s *Store) skipSessionReport(key string, hash [sha256.Size]byte) (string, b
 	return seen.id, true
 }
 
-// sessionDispatchKey reads the columns of a session that the delivery sweeps
+// SessionDispatchKey reads the columns of a session that the delivery sweeps
 // depend on, as one string. Time stamps that advance with activity and a
 // worker's token counters are left out. A session that is not stored yet gives "".
-func sessionDispatchKey(q interface {
-	QueryRow(string, ...any) *sql.Row
-}, nodeID, harness, native string) (string, error) {
+func SessionDispatchKey(q RowQueryer, nodeID, harness, native string) (string, error) {
 	return sessionColumns(q, `node_id=? AND harness=? AND native_id=?`, nodeID, harness, native)
 }
 
-func sessionColumnsByID(q interface {
-	QueryRow(string, ...any) *sql.Row
-}, id string) (string, error) {
+func sessionColumnsByID(q RowQueryer, id string) (string, error) {
 	return sessionColumns(q, `id=?`, id)
 }
 
-func sessionColumns(q interface {
-	QueryRow(string, ...any) *sql.Row
-}, where string, args ...any) (string, error) {
+func sessionColumns(q RowQueryer, where string, args ...any) (string, error) {
 	var key string
 	err := q.QueryRow(`SELECT json_array(id,online,status,waiting,name,title,cwd,pid,delivery,mode,model,CASE WHEN json_valid(worker) THEN json_remove(worker,'$.context_tokens','$.context_limit','$.tokens','$.usage') ELSE worker END,worker_title,worker_run_active,
 		repo_root,repo_project,repo_remote,repo_branch,repo_worktree,repo_description,repo_id,agent_id,no_project,graph_excluded,
@@ -110,15 +104,15 @@ func (s *Store) UpsertSessionReport(nodeID string, in protocol.SessionInfo) (id 
 		return "", false, err
 	}
 	defer tx.Rollback()
-	before, err := sessionDispatchKey(tx, nodeID, in.Harness, in.NativeID)
+	before, err := SessionDispatchKey(tx, nodeID, in.Harness, in.NativeID)
 	if err != nil {
 		return "", false, err
 	}
-	id, created, err := s.upsertSession(tx, nodeID, in)
+	id, created, err := s.upsertSessionTx(tx, nodeID, in)
 	if err != nil {
 		return "", false, err
 	}
-	after, err := sessionDispatchKey(tx, nodeID, in.Harness, in.NativeID)
+	after, err := SessionDispatchKey(tx, nodeID, in.Harness, in.NativeID)
 	if err != nil {
 		return "", false, err
 	}
@@ -130,7 +124,7 @@ func (s *Store) UpsertSessionReport(nodeID string, in protocol.SessionInfo) (id 
 		return "", false, err
 	}
 	if created {
-		s.logNewSessions([]newSession{{id, nodeID, in}})
+		s.logNewSession(id, nodeID, in)
 	}
 	if lastSeen >= started {
 		s.upsertSeen.Store(key, sessionSeen{hash: hash, id: id, lastSeen: lastSeen, columns: after})

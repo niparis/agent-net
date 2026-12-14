@@ -24,6 +24,7 @@ import (
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/sessions"
 	"github.com/niparis/agent-net/internal/sqlitecache"
 	"github.com/niparis/agent-net/internal/temppath"
 	"github.com/niparis/agent-net/internal/workers"
@@ -39,7 +40,6 @@ func reject(format string, args ...any) error { return Rejection(fmt.Sprintf(for
 
 // Store is the gateway's SQLite database.
 type Store struct {
-	upsertSeen     sync.Map // session report key -> sessionSeen, see session_upsert_skip.go
 	graphRefsOn    atomic.Bool
 	settingsHookMu sync.RWMutex
 	settingsHook   func()
@@ -76,6 +76,9 @@ type Store struct {
 	// workersOnce makes the worker store once; workersStore holds it.
 	workersOnce  sync.Once
 	workersStore *workers.Store
+	// sessionsOnce makes the session lifecycle store once; sessionsStore holds it.
+	sessionsOnce  sync.Once
+	sessionsStore *sessions.Store
 	// connector opens the database connection. Its write count says when
 	// data read from the database may be out of date.
 	connector *sqlitecache.Connector
@@ -105,7 +108,6 @@ type Store struct {
 	ckpt *checkpointer
 	// vacuumMu guards the weekly schedule of the vacuum.
 	vacuumMu   sync.Mutex
-	holds      startHolds
 	lastVacuum time.Time
 
 	// bucketMu guards buckets. It is a leaf lock: nothing waits for the
@@ -1112,7 +1114,7 @@ tools_version, tools_old, created_at, waiting, graph_excluded, no_project, harne
 			return "", false, err
 		}
 	}
-	reserved := s.holds.releaseRepoHold(nodeID, in.Harness, in.NativeID, repo)
+	reserved := s.releaseRepoHold(nodeID, in.Harness, in.NativeID, repo)
 	// A new record says who started it: agent-net for a worker, the CTO and
 	// a start it reserved; the column default says the owner for the rest.
 	if !known && (in.Worker != nil || in.Harness == "cto" || reserved) {
@@ -1271,19 +1273,6 @@ func chooseSessionName(q interface {
 			return name, nil
 		}
 	}
-}
-
-// validSessionID says whether id has the shape of a session ID.
-func validSessionID(id string) bool {
-	if !strings.HasPrefix(id, "s_") || len(id) < 4 || len(id) > 40 {
-		return false
-	}
-	for _, c := range id[2:] {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
-			return false
-		}
-	}
-	return true
 }
 
 func sessionDetail(in protocol.SessionInfo, name string) string {
@@ -1910,15 +1899,6 @@ func (s *Store) workerForContinue(ref, owner string) (protocol.AgentView, bool, 
 	}
 	return a, true, nil
 }
-
-// Older Pi extensions registered SDK helpers as independent sessions. Match
-// only background non-workers with a foreground session in the same process.
-// Overlapping lifetimes keep a later reuse of the PID from hiding old sessions.
-const piChildSQL = `s.harness = 'pi' AND s.mode = 'background' AND s.pid > 0 AND s.worker = ''
-	AND EXISTS (SELECT 1 FROM sessions parent WHERE parent.node_id = s.node_id
-		AND parent.harness = 'pi' AND parent.mode = 'foreground' AND parent.pid = s.pid
-		AND (parent.online = 1 OR parent.last_seen >= s.created_at)
-		AND (s.online = 1 OR s.last_seen >= parent.created_at))`
 
 // agentsTables are the tables agentsRead reads, through every function it
 // calls: the agent rows (agentListTables), the charter of each agent, its
