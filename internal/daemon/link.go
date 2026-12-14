@@ -20,7 +20,6 @@ import (
 // link is one WebSocket connection to the gateway.
 type link struct {
 	ws     *websocket.Conn
-	wmu    sync.Mutex
 	dead   chan struct{}
 	health *linkkeepalive.Monitor
 
@@ -38,26 +37,14 @@ type link struct {
 func (l *link) closeCause() string { return l.closeErr().Error() }
 
 // closeErr is closeCause as an error, which keeps the gateway's close status.
-func (l *link) closeErr() error {
-	if l.health != nil && l.health.TimedOut() {
-		return errors.New("no traffic from the gateway for the keepalive timeout")
-	}
-	if l.readErr != nil {
-		return l.readErr
-	}
-	return errors.New("unknown")
-}
+func (l *link) closeErr() error { return l.health.Cause("gateway", l.readErr) }
 
 func newLink(ws *websocket.Conn, health *linkkeepalive.Monitor) *link {
 	return &link{ws: ws, health: health, dead: make(chan struct{}), pending: map[string]chan protocol.Header{}}
 }
 
 func (l *link) write(ctx context.Context, b []byte) error {
-	l.wmu.Lock()
-	defer l.wmu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	return l.ws.Write(ctx, websocket.MessageText, b)
+	return l.health.Write(ctx, l.ws, b)
 }
 
 func (l *link) call(ctx context.Context, typ string, params any) (json.RawMessage, error) {
@@ -78,6 +65,9 @@ func (l *link) call(ctx context.Context, typ string, params any) (json.RawMessag
 		return nil, err
 	}
 	if err := l.write(ctx, frame); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errNotConnected
 	}
 	select {
@@ -395,7 +385,7 @@ func (d *Daemon) runLink(ctx context.Context) (up bool, err error) {
 	ws, response, err := websocket.Dial(dctx, d.cfg.GatewayURL+"/v1/node", &websocket.DialOptions{
 		HTTPClient:     health.Client(d.client),
 		HTTPHeader:     http.Header{"Authorization": {"Bearer " + d.nodeToken()}, "X-Agent-Net-Node-ID": {d.cfg.NodeID}},
-		OnPingReceived: func(context.Context, []byte) bool { health.Received(); return true },
+		OnPingReceived: func(context.Context, []byte) bool { return health.PingReceived() },
 		OnPongReceived: func(context.Context, []byte) { health.Received() },
 	})
 	cancel()

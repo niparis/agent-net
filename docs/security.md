@@ -432,6 +432,7 @@ The gateway transfer in parts:
 
 - At enrollment the gateway gives the machine a node ID and a token (32 random bytes, hex). It stores only the SHA-256 hash of the token.
 - The token is saved in `~/.config/agent-net/node.json` with mode 0600. The daemon sends it as a bearer token when it opens its WebSocket. One node has one live connection, and a new one replaces the old.
+- On that link, one frame has 45 seconds to be written, the same time a silent link is given. Then the side that writes closes the link. A caller that gives up stops waiting and does not close it.
 - The gateway only accepts a message from a session that belongs to the node on the connection. A node can directly read messages sent from or to its own sessions. The owner can also request another message through the relay described below. It can list every session on the network and read the event feed (metadata, no bodies; see [the event feed](#what-every-node-can-read-the-event-feed)).
 - In Settings, select a machine and press `x` to remove it, or `r` to rotate its token. Both ask for confirmation with the machine's name. Only the owner can act. The CTO removes or rotates a machine only on the owner's verified words (`owner_words`).
 - Removal deletes the token hash, marks the machine removed, closes its live link, and marks its sessions offline immediately. History rows stay. Reconnecting is refused; the daemon logs `this machine was removed from the network; run agent-net setup to join again`.
