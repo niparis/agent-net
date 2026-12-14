@@ -12,7 +12,7 @@ import (
 // fillListChangesBench makes changes active changes in s, each with three
 // revisions, one evidence row per revision and two step tasks, the shape a
 // busier gateway holds. It writes to s's temp file, never to the real one.
-func fillListChangesBench(b *testing.B, s *Store, changes int) {
+func fillListChangesBench(b testing.TB, s *Store, changes int) {
 	b.Helper()
 	tx, err := s.db.Begin()
 	if err != nil {
