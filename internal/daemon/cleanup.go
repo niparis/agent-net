@@ -306,7 +306,7 @@ func (d *Daemon) isWorktreePath(path, id string) bool {
 }
 
 // cleanupClaim reads the state that decides whether a worktree may go, under
-// the admission and worker locks and with no git command. It is false when a
+// the admission lock and with no git command. It is false when a
 // worker of that ID runs, a start uses the branch or may still come for it, or
 // the row changed.
 // With claim set it also marks the worker as being cleaned up, so a resume
@@ -317,14 +317,9 @@ func (d *Daemon) cleanupClaim(w cleanupWorktree, claim bool) (bool, error) {
 	if d.startingBases[w.Branch] > 0 {
 		return false, nil
 	}
-	d.wmu.Lock()
-	defer d.wmu.Unlock()
-	if _, ok := d.workers[w.ID]; ok {
-		return false, nil
-	}
-	if claim && d.cleaningWorkers[w.ID] {
-		return false, nil
-	}
+	// Owner reads and reports take wmu, so the store is read before it. A
+	// resume may slip in between: the caller reads the state again, with the
+	// claim held, before it removes anything.
 	if d.st != nil {
 		var active int
 		if err := d.st.db.QueryRow(`SELECT count(*) FROM workers WHERE id=? AND ended_reason=''`, w.ID).Scan(&active); err != nil {
@@ -342,6 +337,14 @@ func (d *Daemon) cleanupClaim(w cleanupWorktree, claim bool) (bool, error) {
 		}
 	}
 	if d.isOwnerWorktree(w.Path) {
+		return false, nil
+	}
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	if _, ok := d.workers[w.ID]; ok {
+		return false, nil
+	}
+	if claim && d.cleaningWorkers[w.ID] {
 		return false, nil
 	}
 	if claim {
@@ -1347,17 +1350,18 @@ func (d *Daemon) observeLegacyWorktrees(ctx context.Context, project string, now
 	}
 	d.qmu.Lock()
 	defer d.qmu.Unlock()
-	d.wmu.Lock()
-	defer d.wmu.Unlock()
+	// Owner reads and reports take wmu: no store read or write runs under it.
 	rows, err := d.st.workers()
 	if err != nil {
 		return err
 	}
 	active := make(map[string]bool)
 	harnesses := make(map[string]string)
+	d.wmu.Lock()
 	for id := range d.workers {
 		active[id] = true
 	}
+	d.wmu.Unlock()
 	for _, row := range rows {
 		harnesses[row.ID] = row.Harness
 		if row.EndedReason == "" {

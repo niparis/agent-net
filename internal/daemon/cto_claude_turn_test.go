@@ -94,7 +94,7 @@ func (r *ctoHookRig) prompt(text string) string {
 func (r *ctoHookRig) compacted(native string) {
 	r.t.Helper()
 	raw, _ := json.Marshal(protocol.CompactionRequest{Harness: "claude", NativeID: native})
-	if _, err := (&localConn{d: r.d, client: "cli"}).compactionCall("cli", raw); err != nil {
+	if _, err := (&localConn{d: r.d, client: "cli"}).compactionCall(context.Background(), "cli", raw); err != nil {
 		r.t.Fatal(err)
 	}
 }

@@ -466,6 +466,19 @@ func (d *Daemon) waitAdopted(ctx context.Context) bool {
 	}
 }
 
+// waitAdoptedTimed is waitAdopted, with the wait in the call's slow log line
+// when there was one.
+func (d *Daemon) waitAdoptedTimed(ctx context.Context, ph *callPhases) bool {
+	if d.adopted != nil {
+		select {
+		case <-d.adopted:
+		default:
+			defer ph.begin("adopt")()
+		}
+	}
+	return d.waitAdopted(ctx)
+}
+
 type request struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
@@ -553,14 +566,22 @@ func (lc *localConn) run(ctx context.Context) {
 			operator := lc.client == "cli"
 			lc.mu.Unlock()
 			started := time.Now()
+			ph := &callPhases{}
+			cctx = context.WithValue(cctx, phasesKey{}, ph)
 			var res any
 			var err error
-			if operator && !answersDuringAdoption[req.Method] && !lc.d.waitAdopted(cctx) {
+			adopted := true
+			if operator && !answersDuringAdoption[req.Method] {
+				adopted = lc.d.waitAdoptedTimed(cctx, ph)
+			}
+			if !adopted {
 				err = errors.New("the daemon is still starting; try again")
 			} else if operator && cacheOperatorRead(req.Method) {
 				// Check each caller, including cache hits, before sharing owner data.
 				if operatorMethods[req.Method] || req.Method == protocol.OpWorkerProfiles {
+					gated := ph.begin("gate")
 					err = lc.operatorGate(req.Method)
+					gated()
 				}
 				if err == nil {
 					cacheMethod := req.Method
@@ -569,6 +590,7 @@ func (lc *localConn) run(ctx context.Context) {
 						cacheMethod += ":tui"
 					}
 					lc.mu.Unlock()
+					read := ph.begin("read")
 					res, err = lc.d.operatorReads.do(cctx, cacheMethod, req.Params, func(ctx context.Context) (any, error) {
 						if operatorMethods[req.Method] {
 							value, _, err := lc.dispatchOwner(ctx, req.Method, req.Params)
@@ -576,12 +598,13 @@ func (lc *localConn) run(ctx context.Context) {
 						}
 						return lc.dispatch(ctx, req.Method, req.Params)
 					})
+					read()
 				}
 			} else {
 				res, err = lc.dispatch(cctx, req.Method, req.Params)
 			}
 			if operator {
-				lc.d.logSlowOperatorCall(req.Method, started)
+				lc.d.logSlowOperatorCall(req.Method, started, ph)
 			}
 			lc.respond(req.ID, res, err)
 		}()
@@ -1209,8 +1232,11 @@ func (lc *localConn) boundID() (string, error) {
 }
 
 func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMessage) (any, error) {
-	ph := &callPhases{}
-	ctx = context.WithValue(ctx, phasesKey{}, ph)
+	ph, ok := ctx.Value(phasesKey{}).(*callPhases)
+	if !ok {
+		ph = &callPhases{}
+		ctx = context.WithValue(ctx, phasesKey{}, ph)
+	}
 	defer lc.d.slowCall(method, time.Now(), ph)
 	d := lc.d
 	if method == protocol.OpTopicsSubscribe {
@@ -1256,13 +1282,13 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		return lc.policyCall(ctx, client, ls, raw)
 	}
 	if method == protocol.MethodCompaction {
-		return lc.compactionCall(client, raw)
+		return lc.compactionCall(ctx, client, raw)
 	}
 	if method == protocol.MethodCharterText {
 		return lc.charterTextCall(ctx, client, ls)
 	}
 	if method == protocol.MethodWaiting {
-		return lc.waitingCall(client, ls, raw)
+		return lc.waitingCall(ctx, client, ls, raw)
 	}
 	if method == protocol.MethodUrgentTake {
 		return lc.urgentTakeCall(ctx, client, ls, raw)
@@ -1701,9 +1727,15 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 	return nil, fmt.Errorf("unknown method %q", method)
 }
 
-func (d *Daemon) logSlowOperatorCall(method string, start time.Time) {
+func (d *Daemon) logSlowOperatorCall(method string, start time.Time, phases ...*callPhases) {
 	if elapsed := time.Since(start); elapsed > time.Second {
-		d.Logf("slow operator call %q: %s", method, elapsed.Round(time.Millisecond))
+		line := fmt.Sprintf("slow operator call %q: %s", method, elapsed.Round(time.Millisecond))
+		for _, ph := range phases {
+			if text := ph.String(); text != "" {
+				line += " phases=" + text
+			}
+		}
+		d.Logf("%s", line)
 	}
 }
 
