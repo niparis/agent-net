@@ -207,31 +207,9 @@ func (d *Daemon) ctoEnterQuery(ctx context.Context, q protocol.EnterRequest, via
 		return false, protocol.EnterPlan{}, nil
 	}
 	plan, err := d.ctoEnter(ctx)
-	if err == nil && !ctoPrivateServerPlan(plan) {
-		// A Claude CTO is a Claude session: its view is a coding session's.
-		return true, d.sessionView(q, ctoViewName, viaGateway, claudePlanEnv(plan)), nil
+	if err != nil {
+		return true, plan, err
 	}
-	if err == nil {
-		plan = d.viewPlan(q.SessionID, ctoViewName, viaGateway && q.HerdrClient, plan)
-	}
-	if viaGateway && err == nil {
-		if plan.OpenedHerdr && q.HerdrClient {
-			plan.Argv = herdrSessionAttach(plan.HerdrSession, plan.HerdrPane)
-			plan.OpenedHerdr = false
-		} else if len(plan.Env) > 0 {
-			// The private server's password or token must stay on this machine.
-			if ctoPrivateServerPlan(plan) {
-				return true, protocol.EnterPlan{Note: "The CTO's private server can only be entered on its own machine."}, nil
-			}
-			plan.Env = nil
-		}
-		plan.Name = ctoViewName
-	}
-	return true, plan, err
-}
-
-// ctoPrivateServerPlan says the plan joins the CTO's private OpenCode or Codex
-// server, whose secret is in the plan's environment.
-func ctoPrivateServerPlan(plan protocol.EnterPlan) bool {
-	return plan.Env["OPENCODE_SERVER_PASSWORD"] != "" || plan.Env["AGENT_NET_CODEX_TOKEN"] != ""
+	// The CTO's view is a coding session's, on either harness.
+	return true, d.sessionView(q, ctoViewName, viaGateway, claudePlanEnv(plan)), nil
 }

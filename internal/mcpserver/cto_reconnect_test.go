@@ -55,7 +55,7 @@ func TestCTOChannelReconnectsAfterADaemonRestart(t *testing.T) {
 	ln := fakeCTODaemon(t, socket)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ch, err := dialCTOChannel(ctx, socket)
+	ch, err := dialCTOChannel(ctx, socket, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestCTOChannelWaitsForTheDaemonAtStart(t *testing.T) {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ch, err := dialCTOChannel(ctx, socket)
+	ch, err := dialCTOChannel(ctx, socket, false)
 	if err != nil {
 		t.Fatalf("dial while the daemon starts: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestCTOChannelReportsDaemonVersion(t *testing.T) {
 	versions := make(chan string, 1)
 	ctx, cancel := context.WithTimeout(context.Background(), waitMax)
 	defer cancel()
-	ch, err := dialCTOChannel(ctx, socket, func(v string) { versions <- v })
+	ch, err := dialCTOChannel(ctx, socket, false, func(v string) { versions <- v })
 	if err != nil {
 		t.Fatal(err)
 	}

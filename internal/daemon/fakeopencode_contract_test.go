@@ -190,3 +190,15 @@ func TestFakeOpenCodeRouteSets(t *testing.T) {
 		})
 	}
 }
+
+func ctoAssistant(id string, contextTokens int64) map[string]any {
+	return map[string]any{
+		"id": id, "type": "assistant",
+		"time":   map[string]any{"created": int64(1_700_000_000_000)},
+		"tokens": map[string]any{"input": contextTokens, "output": 10, "reasoning": 0, "cache": map[string]any{"read": 0, "write": 0}},
+	}
+}
+
+func ctoUser(text string) map[string]any {
+	return map[string]any{"id": "msg_" + text, "type": "user", "text": text, "time": map[string]any{"created": int64(1_700_000_000_000)}}
+}

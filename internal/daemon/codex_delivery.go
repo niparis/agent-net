@@ -50,19 +50,24 @@ func (a *codexAdapter) forgetQueuedNotice(msgID string) {
 	a.mu.Unlock()
 }
 
-// watchQueuedDelivery starts the check of one queued message of a Codex session.
-// The caller has called expectQueuedNotice before it queued the message.
-func (a *codexAdapter) watchQueuedDelivery(target protocol.SessionInfo, m protocol.Message, text string) {
+// watchQueuedDelivery starts the check of one queued message of a Codex thread.
+// label starts its log lines. The check ends when current says the thread is no
+// longer the one to deliver to. The caller has called expectQueuedNotice before
+// it queued the message.
+func (a *codexAdapter) watchQueuedDelivery(label string, target protocol.SessionInfo, m protocol.Message, text string, current func() bool) {
 	native, msgID := target.NativeID, m.ID
 	a.d.confirmDelivery("codex\x00"+native, deliveryWatch{
-		label: "session",
+		label: label,
 		msgID: msgID,
-		gone:  func() bool { return !a.isThread(native) },
+		gone:  func() bool { return !a.isThread(native) || !current() },
 		busy: func(ctx context.Context) bool {
 			a.d.mu.Lock()
 			ls := a.d.sessions[key("codex", native)]
 			a.d.mu.Unlock()
-			return ls != nil && a.d.infoOf(ls).Status == "busy"
+			if ls == nil {
+				return a.activeTurn(native) != "" // the CTO's thread has no session
+			}
+			return a.d.infoOf(ls).Status == "busy"
 		},
 		taken: func(ctx context.Context) bool {
 			a.mu.Lock()

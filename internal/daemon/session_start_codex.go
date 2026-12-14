@@ -5,14 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -155,19 +148,20 @@ func (d *Daemon) codexOwnerRolePolicy(ctx context.Context, r protocol.StartedSes
 	profile := toolcatalog.Role(r.MCPProfile)
 	codexFullAccess(params)
 	if profile == toolcatalog.RoleCTO {
-		config["mcp_servers"] = map[string]any{
-			ctoCodexMCP: d.ctoProfileCodexMCP(),
-			"agent-net": map[string]any{
-				"enabled": false,
-			},
+		servers := map[string]any{ctoCodexMCP: d.ctoProfileCodexMCP()}
+		// The owner's own agent-net server is off, so the CTO has only its role
+		// identity. Codex refuses the switch for a server it does not define.
+		if codexConfigDefinesAgentNet(codexHome(d.cfg)) {
+			servers["agent-net"] = map[string]any{"enabled": false}
 		}
+		config["mcp_servers"] = servers
 	}
 	return config
 }
 
-// A role's thread on the owner's shared app server and the CTO's thread on its
-// private one take their policy, model and MCP server from the helpers below,
-// so a role's Codex launch has one source (decision 0203).
+// The threads of a role and of the CTO on the shared app server take their
+// policy, model and MCP server from the helpers below, so a role's Codex launch
+// has one source (decision 0203).
 
 // codexFullAccess sets the policy of every full session, independent of the
 // machine config. Workers use codexSandbox.threadParams instead.
@@ -187,52 +181,15 @@ func setCodexModel(params, config map[string]any, model string) {
 	}
 }
 
-// codexRoleThreadParams is the thread/start and thread/resume fields of a role
-// on its own app server, from its roleSpec. That app server carries the role's
-// MCP server, so the thread does not.
-func codexRoleThreadParams(spec roleSpec, cwd, model string) map[string]any {
-	params := map[string]any{"cwd": cwd}
-	if block := roleInstructionsBlock(spec.InitialPrompt, spec.Skills); block != "" {
-		params["developerInstructions"] = block
-	}
-	codexFullAccess(params)
-	config := map[string]any{}
-	setCodexModel(params, config, model)
-	if len(config) != 0 {
-		params["config"] = config
-	}
-	return params
-}
-
 // ctoProfileCodexMCP is the MCP server of the cto profile in Codex: the cto
 // role server, with its tools allowed without asking.
 func (d *Daemon) ctoProfileCodexMCP() map[string]any {
 	return map[string]any{
 		"command":                     d.cfg.Exe,
-		"args":                        []string{"cto-mcp"},
+		"args":                        []string{"cto-mcp", "--codex"},
 		"env":                         map[string]string{"AGENT_NET_SOCKET": d.cfg.SocketPath, "AGENT_NET_CTO": "1"},
 		"default_tools_approval_mode": "approve",
 	}
-}
-
-// codexServerArgs is an MCP server as -c flags of an app server. The values
-// are TOML: JSON strings and lists are valid TOML, and env is an inline table
-// whose keys are variable names, so bare keys.
-func codexServerArgs(name string, server map[string]any) []string {
-	q := func(v any) string { b, _ := json.Marshal(v); return string(b) }
-	var args []string
-	for _, key := range slices.Sorted(maps.Keys(server)) {
-		value := q(server[key])
-		if env, ok := server[key].(map[string]string); ok {
-			pairs := make([]string, 0, len(env))
-			for _, k := range slices.Sorted(maps.Keys(env)) {
-				pairs = append(pairs, k+"="+q(env[k]))
-			}
-			value = "{" + strings.Join(pairs, ",") + "}"
-		}
-		args = append(args, "-c", "mcp_servers."+name+"."+key+"="+value)
-	}
-	return args
 }
 
 // launchOwnerCodex starts an owner Codex session on the shared app server and
@@ -294,102 +251,6 @@ func (d *Daemon) resumeOwnerCodex(ctx context.Context, r protocol.StartedSession
 	r.EnterPlan = &opened
 	r.Status = "started"
 	return r, nil
-}
-
-// launchLocalRoleCodex starts the private app server of a role and connects
-// to it. Only the local daemon's role engine may call it: the server carries
-// the role's MCP profile, full power, skills and prompt, which
-// validateRoleStartOptions keeps from every other caller. The server is
-// published under the role's lock as soon as it runs, so its PID roots the
-// role's process tree before any MCP child of it asks to connect. The role's
-// start lock is held.
-func (d *Daemon) launchLocalRoleCodex(ctx context.Context, s codexRoleServer) (*codexRPC, error) {
-	if !isLocalRoleLaunch(ctx) {
-		return nil, fmt.Errorf("%s is reserved for local daemon role launches", s.Label)
-	}
-	c := s.State
-	bin, err := d.harnessBinary("codex")
-	if err != nil {
-		return nil, err
-	}
-	spec := s.Spec(ctx)
-	if err := validateRoleServerOptions(ctx, spec); err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
-		return nil, err
-	}
-	token := protocol.NewToken()
-	tokenPath := filepath.Join(s.Dir, "token")
-	if err := os.WriteFile(tokenPath, []byte(token), 0o600); err != nil {
-		return nil, err
-	}
-	logf, err := os.OpenFile(filepath.Join(s.Dir, "codex.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	defer logf.Close()
-	env := roleProcessEnv(spec.MCPProfile, map[string]string{"AGENT_NET_SOCKET": d.cfg.SocketPath, "AGENT_NET_WORKER": "", "AGENT_NET_WORKER_SESSION_FILE": ""})
-	env["PATH"] = d.sessionSearchPATH()
-	if d.cfg.CodexHome != "" {
-		env["CODEX_HOME"] = d.cfg.CodexHome
-	}
-	for attempt := 0; attempt < 3; attempt++ {
-		port, err := d.workerFreePort()
-		if err != nil {
-			return nil, err
-		}
-		addr := "127.0.0.1:" + strconv.Itoa(port)
-		cmd := exec.Command(bin, d.codexRoleArgs(spec, addr, tokenPath)...)
-		cmd.Dir = s.Dir
-		cmd.Env = workerEnv(os.Environ(), env)
-		cmd.Stdout, cmd.Stderr = logf, logf
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		if err := cmd.Start(); err != nil {
-			return nil, fmt.Errorf("start %s: %w", s.Label, err)
-		}
-		run := &ctoProcess{}
-		exited := make(chan struct{})
-		s.Mu.Lock()
-		c.cmd, c.exited, c.run, c.addr, c.token = cmd, exited, run, addr, token
-		c.pid.Store(int64(cmd.Process.Pid))
-		s.Mu.Unlock()
-		go d.waitRoleCodex(s, cmd, run, exited)
-		up := func() bool {
-			select {
-			case <-exited:
-				return false
-			default:
-				return true
-			}
-		}
-		rpc, err := dialCodexWS(ctx, addr, token, d.helloVersion(), up, s.Note, s.Answer)
-		s.Mu.Lock()
-		if err == nil && c.cmd == cmd {
-			c.rpc = rpc
-			run.started.Store(true)
-			s.Mu.Unlock()
-			d.Logf("%s.start harness=codex", s.LogPrefix)
-			s.changed()
-			return rpc, nil
-		}
-		if err == nil {
-			// A stop came while the server was dialled.
-			s.Mu.Unlock()
-			rpc.close()
-			return nil, fmt.Errorf("%s server was stopped while it started", s.Label)
-		}
-		var stop ctoStop
-		if c.cmd == cmd {
-			stop = d.detachRoleCodexLocked(s, "start_failed")
-		}
-		s.Mu.Unlock()
-		stop.run()
-		if !errors.Is(err, errCodexExited) {
-			return nil, err
-		}
-	}
-	return nil, fmt.Errorf("%s: %w", s.Label, errCodexExited)
 }
 
 func leaveCodexRequestUnanswered(string, json.RawMessage) any { return codexNoReply{} }

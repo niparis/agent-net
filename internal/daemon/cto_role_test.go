@@ -19,7 +19,7 @@ func TestCTOSettingsCarryTheOrderedModelList(t *testing.T) {
 	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour})
 	cli := cliClient(t, n)
 	models := []protocol.RoleModel{
-		{Harness: "opencode", Provider: "fake", Model: "fake/m1", Effort: "high"},
+		{Harness: "codex", Provider: "openai", Model: "gpt-fake", Effort: "high"},
 		{Harness: "claude", Provider: "anthropic", Model: "opus"},
 	}
 	cli.mustCall(protocol.OpCTOSettings, protocol.CTOSettingsRequest{Models: &models})
@@ -30,8 +30,12 @@ func TestCTOSettingsCarryTheOrderedModelList(t *testing.T) {
 	if len(got.Models) != 2 || protocol.FormatRoleModels(got.Models) != protocol.FormatRoleModels(models) {
 		t.Fatalf("models = %+v, want %+v", got.Models, models)
 	}
-	if got.Harness != "opencode" || got.Model != "fake/m1" {
+	if got.Harness != "codex" || got.Model != "gpt-fake" {
 		t.Fatalf("current choice = %s %s, want the first entry", got.Harness, got.Model)
+	}
+	openCode := []protocol.RoleModel{{Harness: "opencode", Provider: "fake", Model: "fake/m1"}, models[1]}
+	if _, err := cli.call(protocol.OpCTOSettings, protocol.CTOSettingsRequest{Models: &openCode}); err == nil || !strings.Contains(err.Error(), "use claude, codex") {
+		t.Fatalf("a list with an OpenCode entry: %v", err)
 	}
 }
 
@@ -109,7 +113,7 @@ func TestCTOResumeFallsToTheListWithANewConversation(t *testing.T) {
 	}
 }
 
-func TestOpenCodeCTOUsesPickerModel(t *testing.T) {
+func TestCodexCTOUsesPickerModel(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) {
@@ -117,7 +121,7 @@ func TestOpenCodeCTOUsesPickerModel(t *testing.T) {
 			if typ != "worker.role.pick" {
 				return nil, false, nil
 			}
-			raw, err := json.Marshal(protocol.RolePickResult{Harness: "opencode", Provider: "fake", Model: "fake/picked"})
+			raw, err := json.Marshal(protocol.RolePickResult{Harness: "codex", Provider: "openai", Model: "gpt-picked"})
 			return raw, true, err
 		}
 	}})
@@ -125,9 +129,8 @@ func TestOpenCodeCTOUsesPickerModel(t *testing.T) {
 	if _, err := n.d.selectedCTOHarness(ctx); err != nil {
 		t.Fatal(err)
 	}
-	model, err := n.d.ctoModel(ctx)
-	if err != nil || model != "fake/picked" {
-		t.Fatalf("model = %q, error = %v; want picker model fake/picked", model, err)
+	if model := n.d.codexCTOModel(ctx); model != "gpt-picked" {
+		t.Fatalf("model = %q, want the picked gpt-picked", model)
 	}
 }
 

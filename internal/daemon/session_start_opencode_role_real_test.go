@@ -4,13 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/daemon/opencodeapi"
 )
@@ -114,4 +118,136 @@ func TestOpenCodeRolePermissionsRealServer(t *testing.T) {
 	}
 	eventually(t, "adopted role reads a protected file without a prompt", func() bool { return provider.count() > before })
 	t.Log("adopted role: permission rule stored, protected file read returned")
+}
+
+func probeAPI(base, password, method, path string, body any, headers ...string) ([]byte, int, error) {
+	var rd io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, 0, err
+		}
+		rd = strings.NewReader(string(raw))
+	}
+	req, err := http.NewRequest(method, base+path, rd)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.SetBasicAuth("opencode", password)
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	out, err := io.ReadAll(resp.Body)
+	return out, resp.StatusCode, err
+}
+
+// ctoProbeProvider answers the OpenAI Responses API. A prompt "CALL <tool> <json>"
+// makes one function call; the tool's output gets a text answer. count is how many
+// tool outputs the model got back.
+type ctoProbeProvider struct {
+	srv *httptest.Server
+	mu  sync.Mutex
+	got int
+}
+
+func newCTOProbeProvider(t *testing.T) *ctoProbeProvider {
+	t.Helper()
+	p := &ctoProbeProvider{}
+	p.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/responses" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		var body struct {
+			Input []struct {
+				Type    string `json:"type"`
+				Role    string `json:"role"`
+				Content []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"input"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Input) == 0 {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		last := body.Input[len(body.Input)-1]
+		if last.Type == "function_call_output" {
+			p.mu.Lock()
+			p.got++
+			p.mu.Unlock()
+			writeProbeEvents(w, probeTextEvents("probe answer"))
+			return
+		}
+		prompt := ""
+		for _, c := range last.Content {
+			if c.Type == "input_text" {
+				prompt = c.Text
+			}
+		}
+		if rest, ok := strings.CutPrefix(prompt, "CALL "); ok {
+			name, args, _ := strings.Cut(rest, " ")
+			writeProbeEvents(w, probeCallEvents(name, args))
+			return
+		}
+		writeProbeEvents(w, probeTextEvents("probe: send a CALL prompt"))
+	}))
+	t.Cleanup(p.srv.Close)
+	return p
+}
+
+func (p *ctoProbeProvider) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.got
+}
+
+// writeProbeEvents writes server-sent events, one per (name, data) pair.
+func writeProbeEvents(w http.ResponseWriter, events []probeEvent) {
+	for _, e := range events {
+		raw, _ := json.Marshal(e.data)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.name, raw)
+	}
+}
+
+type probeEvent struct {
+	name string
+	data map[string]any
+}
+
+func probeTextEvents(text string) []probeEvent {
+	item := map[string]any{"type": "message", "id": "msg_probe", "role": "assistant", "status": "completed",
+		"content": []map[string]any{{"type": "output_text", "text": text, "annotations": []any{}}}}
+	return []probeEvent{
+		{"response.created", map[string]any{"type": "response.created", "response": map[string]any{"id": "resp_probe", "object": "response", "status": "in_progress", "model": "probe-model", "output": []any{}}}},
+		{"response.output_item.added", map[string]any{"type": "response.output_item.added", "output_index": 0, "item": map[string]any{"type": "message", "id": "msg_probe", "role": "assistant", "status": "in_progress", "content": []any{}}}},
+		{"response.content_part.added", map[string]any{"type": "response.content_part.added", "item_id": "msg_probe", "output_index": 0, "content_index": 0, "part": map[string]any{"type": "output_text", "text": "", "annotations": []any{}}}},
+		{"response.output_text.delta", map[string]any{"type": "response.output_text.delta", "item_id": "msg_probe", "output_index": 0, "content_index": 0, "delta": text}},
+		{"response.output_text.done", map[string]any{"type": "response.output_text.done", "item_id": "msg_probe", "output_index": 0, "content_index": 0, "text": text}},
+		{"response.output_item.done", map[string]any{"type": "response.output_item.done", "output_index": 0, "item": item}},
+		{"response.completed", map[string]any{"type": "response.completed", "response": map[string]any{"id": "resp_probe", "object": "response", "status": "completed", "model": "probe-model", "output": []any{item}, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}}},
+	}
+}
+
+func probeCallEvents(name, args string) []probeEvent {
+	item := map[string]any{"type": "function_call", "id": "fc_probe", "call_id": "call_probe", "name": name, "arguments": args, "status": "completed"}
+	return []probeEvent{
+		{"response.created", map[string]any{"type": "response.created", "response": map[string]any{"id": "resp_probe", "object": "response", "status": "in_progress", "model": "probe-model", "output": []any{}}}},
+		{"response.output_item.added", map[string]any{"type": "response.output_item.added", "output_index": 0, "item": map[string]any{"type": "function_call", "id": "fc_probe", "call_id": "call_probe", "name": name, "arguments": "", "status": "in_progress"}}},
+		{"response.function_call_arguments.delta", map[string]any{"type": "response.function_call_arguments.delta", "item_id": "fc_probe", "output_index": 0, "delta": args}},
+		{"response.function_call_arguments.done", map[string]any{"type": "response.function_call_arguments.done", "item_id": "fc_probe", "output_index": 0, "arguments": args}},
+		{"response.output_item.done", map[string]any{"type": "response.output_item.done", "output_index": 0, "item": item}},
+		{"response.completed", map[string]any{"type": "response.completed", "response": map[string]any{"id": "resp_probe", "object": "response", "status": "completed", "model": "probe-model", "output": []any{item}, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}}},
+	}
 }

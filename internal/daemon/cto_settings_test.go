@@ -33,7 +33,7 @@ func TestCTOHarnessSettings(t *testing.T) {
 	cli := cliClient(t, n)
 	var out protocol.CTOSettings
 	raw := cli.mustCall(protocol.OpCTOSettings, nil)
-	if err := json.Unmarshal(raw, &out); err != nil || out.Harness != "opencode" {
+	if err := json.Unmarshal(raw, &out); err != nil || out.Harness != "claude" {
 		t.Fatalf("default: %+v %v", out, err)
 	}
 	model := "opus"
@@ -49,7 +49,7 @@ func TestCTOHarnessSettings(t *testing.T) {
 	}
 }
 
-// The CTO runs on Codex like on Claude and OpenCode; Pi is refused with the
+// The CTO runs on Codex like on Claude; Pi is refused with the
 // reason. Each harness keeps its own model across a switch.
 func TestCTOSettingsCodexAndPi(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())

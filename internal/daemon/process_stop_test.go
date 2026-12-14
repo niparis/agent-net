@@ -352,23 +352,40 @@ func TestProcessStopRefusesLiveSessionsAndWorkers(t *testing.T) {
 }
 
 // ctoHarnessProcesses starts two throwaway processes and makes them the CTO's
-// OpenCode server and Codex app server. The guard allows no signal yet.
+// Claude job and the Codex app server of its active thread. The guard allows no
+// signal yet.
 func ctoHarnessProcesses(t *testing.T) (*Daemon, *signalGuard, *throwaway, *throwaway) {
 	t.Helper()
-	openCode, codex := startThrowaway(t, false), startThrowaway(t, false)
+	claude, codex := startThrowaway(t, false), startThrowaway(t, false)
 	g := newSignalGuard()
 	d := processStopDaemon(g)
-	d.cto.cmd, d.cto.exited = openCode.cmd, make(chan struct{})
-	d.codexCTO.cmd, d.codexCTO.exited = codex.cmd, make(chan struct{})
-	return d, g, openCode, codex
+	st, err := openState(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.close() })
+	d.st = st
+	if _, err := st.db.Exec(`INSERT INTO cto(id,session_id,active_harness) VALUES(1,'','codex') ON CONFLICT(id) DO UPDATE SET active_harness='codex'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.setCTOConversation("codex", "cto-thread"); err != nil {
+		t.Fatal(err)
+	}
+	d.adapters = map[string]Adapter{"codex": &codexAdapter{rpc: &codexRPC{pid: codex.pid}}}
+	token, ok := procToken(claude.pid)
+	if !ok {
+		t.Fatal("no process token")
+	}
+	d.claudeCTO.root.Store(&claudeRoleRoot{pid: claude.pid, token: token})
+	return d, g, claude, codex
 }
 
-// The CTO's own OpenCode server and Codex app server are its session, so the
-// CTO cannot stop itself with process_stop (decision 0157).
+// The CTO's Claude job and the Codex app server of its thread are its session,
+// so the CTO cannot stop itself with process_stop (decision 0157).
 func TestProcessStopRefusesTheCTOsOwnHarnessProcessToTheCTO(t *testing.T) {
-	d, g, openCode, codex := ctoHarnessProcesses(t)
+	d, g, claude, codex := ctoHarnessProcesses(t)
 	ctx := context.WithValue(context.Background(), ctoActorKey{}, "cto")
-	res, err := d.processStop(ctx, protocol.ProcessStopRequest{NodeID: d.cfg.NodeID, PIDs: []int{openCode.pid, codex.pid}})
+	res, err := d.processStop(ctx, protocol.ProcessStopRequest{NodeID: d.cfg.NodeID, PIDs: []int{claude.pid, codex.pid}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,16 +402,16 @@ func TestProcessStopRefusesTheCTOsOwnHarnessProcessToTheCTO(t *testing.T) {
 
 // The owner's own process_stop carries no actor and may stop the CTO's process.
 func TestProcessStopLetsTheOwnerStopTheCTOsHarnessProcess(t *testing.T) {
-	d, g, openCode, codex := ctoHarnessProcesses(t)
-	g.allow(openCode, codex)
-	got := stopLocal(t, d, openCode.pid, codex.pid)
+	d, g, claude, codex := ctoHarnessProcesses(t)
+	g.allow(claude, codex)
+	got := stopLocal(t, d, claude.pid, codex.pid)
 	g.check(t)
 	for _, outcome := range got {
 		if outcome.Outcome != protocol.ProcessStoppedTerm {
 			t.Errorf("the owner's stop must stop the CTO's process: %+v", outcome)
 		}
 	}
-	waitExited(t, openCode)
+	waitExited(t, claude)
 	waitExited(t, codex)
 }
 

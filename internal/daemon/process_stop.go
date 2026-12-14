@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -386,22 +385,9 @@ func clipText(s string, max int) string {
 }
 
 // isCTOHarnessProcess says whether pid is the live process of the CTO: its
-// private OpenCode server, its Codex app server or its Claude job.
+// Claude job, or the shared Codex app server while a CTO thread is active.
 func (d *Daemon) isCTOHarnessProcess(pid int) bool {
-	d.cto.mu.Lock()
-	defer d.cto.mu.Unlock()
-	alive := func(cmd *exec.Cmd, exited chan struct{}) bool {
-		if cmd == nil || cmd.Process == nil || cmd.Process.Pid != pid {
-			return false
-		}
-		select {
-		case <-exited:
-			return false
-		default:
-			return true
-		}
-	}
-	if alive(d.cto.cmd, d.cto.exited) || alive(d.codexCTO.cmd, d.codexCTO.exited) {
+	if a := d.codexAdapter(); a != nil && a.serverPID() == pid && d.activeCTOCodexThread() != "" {
 		return true
 	}
 	root := d.claudeCTO.root.Load()

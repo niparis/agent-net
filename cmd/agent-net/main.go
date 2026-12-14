@@ -132,10 +132,13 @@ func run(ctx context.Context, argv []string, stderr io.Writer) int {
 	case "daemon":
 		err = cmdDaemon(ctx, args)
 	case "cto-mcp":
-		if len(args) != 0 {
-			err = errors.New("cto-mcp takes no arguments")
-		} else {
+		switch {
+		case len(args) == 0:
 			err = mcpserver.RunCTO(ctx, daemon.SocketPath(), version)
+		case len(args) == 1 && args[0] == "--codex":
+			err = mcpserver.RunCTOCodex(ctx, daemon.SocketPath(), version)
+		default:
+			err = errors.New("usage: agent-net cto-mcp [--codex]")
 		}
 	case "tool-decide": // hidden: the Claude Code PreToolUse hook that allows delegated calls (decision 0165)
 		err = cmdToolDecide(ctx)

@@ -9,17 +9,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/niparis/agent-net/internal/daemon/opencodeapi"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
 type openCodeService struct {
@@ -121,11 +117,6 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 	unattended := r.FullPower || r.Type == "merger"
 	if !resume && unattended {
 		request["permissions"] = openCodeUnattendedPermissions()
-	}
-	if !resume {
-		if agent := openCodeRoleAgentName(toolcatalog.Role(r.MCPProfile), ""); agent != "" {
-			request["agent"] = agent
-		}
 	}
 	if !resume {
 		if extra := roleInstructionsBlock(r.InitialPrompt, r.RoleSkills); extra != "" {
@@ -397,214 +388,10 @@ func endsWithRules(rules, tail []ctoPermission) bool {
 	return len(rules) >= len(tail) && slices.Equal(rules[len(rules)-len(tail):], tail)
 }
 
-// Shared OpenCode role launch helpers (decision 0203). Both the owner's shared
-// OpenCode service (startOwnerOpenCode) and a role's private OpenCode server
-// (launchLocalRoleOpenCode) take their agent name, permissions and CTO MCP
-// server definition from here.
-
-const ctoOpenCodeMCPName = "agent-net-cto"
-
 var openCodeAllowAllRule = ctoPermission{Action: "*", Resource: "*", Effect: "allow"}
 
 // openCodeUnattendedPermissions is the session-level allow-all rule for
 // unattended roles on the owner's shared OpenCode service.
 func openCodeUnattendedPermissions() []ctoPermission {
 	return []ctoPermission{openCodeAllowAllRule}
-}
-
-// openCodeRoleAgentName returns the OpenCode agent name for a role's MCP
-// profile, falling back to roleName for private role servers.
-func openCodeRoleAgentName(profile toolcatalog.Role, roleName string) string {
-	if profile == toolcatalog.RoleCTO {
-		return string(toolcatalog.RoleCTO)
-	}
-	return roleName
-}
-
-// openCodeRoleAgentPermissions returns the agent-level OpenCode permission
-// rules for a private role server. The CTO profile keeps OpenCode's built-in
-// defaults while allowing its private MCP namespace and .env reads (decision
-// 0171); other full-power roles allow all actions.
-func openCodeRoleAgentPermissions(profile toolcatalog.Role, fullPower bool) []ctoPermission {
-	if profile == toolcatalog.RoleCTO {
-		return ctoPermissions()
-	}
-	if fullPower {
-		return openCodeUnattendedPermissions()
-	}
-	return nil
-}
-
-// ctoProfileOpenCodeMCP is the local MCP server definition for the CTO profile
-// in OpenCode.
-func (d *Daemon) ctoProfileOpenCodeMCP() map[string]any {
-	return map[string]any{
-		"type":        "local",
-		"command":     []string{d.cfg.Exe, "cto-mcp"},
-		"environment": map[string]string{"AGENT_NET_SOCKET": d.cfg.SocketPath},
-	}
-}
-
-// applyOpenCodeRoleConfig writes a roleSpec's OpenCode agent definition and
-// MCP server into a private OpenCode server config map.
-func (d *Daemon) applyOpenCodeRoleConfig(spec roleSpec, cfg map[string]any) {
-	if agentName := openCodeRoleAgentName(spec.MCPProfile, spec.Name); agentName != "" {
-		desc := "The owner's " + spec.Name
-		if spec.MCPProfile == toolcatalog.RoleCTO {
-			desc = "The owner's CTO"
-		}
-		agent := map[string]any{
-			"mode":        "primary",
-			"description": desc,
-		}
-		if system := roleInstructionsBlock(spec.InitialPrompt, spec.Skills); system != "" {
-			agent["system"] = system
-		}
-		if perms := openCodeRoleAgentPermissions(spec.MCPProfile, spec.FullPower); len(perms) > 0 {
-			agent["permissions"] = perms
-		}
-		cfg["agents"] = map[string]any{agentName: agent}
-	}
-	if spec.MCPProfile == toolcatalog.RoleCTO {
-		cfg["mcp"] = map[string]any{
-			"servers": map[string]any{
-				ctoOpenCodeMCPName: d.ctoProfileOpenCodeMCP(),
-			},
-		}
-	}
-}
-
-// openCodeRoleConfigData is the project configuration of a role's private
-// OpenCode server: the owner's general settings without plugins, agents, MCP
-// servers, permissions or instructions (ctoOwnerConfig), then the role's own
-// agent and MCP server. It belongs only to that private server.
-func (d *Daemon) openCodeRoleConfigData(spec roleSpec, label, config string) ([]byte, error) {
-	ownerConfig, configErr := ctoOwnerConfig(config)
-	if configErr != nil {
-		if d.log != nil {
-			d.log.Printf("%s config: %v; using private defaults", label, configErr)
-		}
-		ownerConfig = make(map[string]any)
-	}
-	d.applyOpenCodeRoleConfig(spec, ownerConfig)
-	return json.Marshal(ownerConfig)
-}
-
-// launchLocalRoleOpenCode starts the private OpenCode server of a role through
-// serveOpenCodePrivate, the launcher of every private OpenCode server. Only
-// the local daemon's role engine may call it: the server carries the role's
-// MCP profile, full power, skills and prompt, which validateRoleStartOptions
-// keeps from every other caller. The engine publishes the server it returns;
-// a stop that moves the role's generation past startGen ends the launch.
-func (d *Daemon) launchLocalRoleOpenCode(ctx context.Context, s openCodeRoleServer, startGen uint64) (openCodeRoleLaunch, error) {
-	if !isLocalRoleLaunch(ctx) {
-		return openCodeRoleLaunch{}, fmt.Errorf("%s is reserved for local daemon role launches", s.Label)
-	}
-	spec := s.Spec()
-	if err := validateRoleServerOptions(ctx, spec); err != nil {
-		return openCodeRoleLaunch{}, err
-	}
-	if spec.Folder == nil || spec.Folder() == "" {
-		return openCodeRoleLaunch{}, errNoRoleFolder
-	}
-	dir := spec.Folder()
-	bin, err := d.harnessBinary("opencode")
-	if err != nil {
-		return openCodeRoleLaunch{}, err
-	}
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return openCodeRoleLaunch{}, err
-	}
-	// The CTO's own skill is a file in this folder, written as part of the
-	// start so only a start puts it there.
-	if spec.MCPProfile == toolcatalog.RoleCTO {
-		d.prepareCTOSkillForStart("opencode")
-	}
-	data, state := filepath.Join(dir, "data"), filepath.Join(dir, "state")
-	if err = copyOpenCodeAuth(ctx, bin, data, state); err != nil {
-		return openCodeRoleLaunch{}, err
-	}
-	config, cache := filepath.Join(dir, "config"), filepath.Join(dir, "cache")
-	for _, path := range []string{state, config, cache} {
-		if err = os.MkdirAll(path, 0700); err != nil {
-			return openCodeRoleLaunch{}, err
-		}
-	}
-	configData, err := d.openCodeRoleConfigData(spec, s.Label, config)
-	if err != nil {
-		return openCodeRoleLaunch{}, err
-	}
-	if err = os.WriteFile(filepath.Join(dir, "opencode.json"), configData, 0600); err != nil {
-		return openCodeRoleLaunch{}, err
-	}
-	pass := protocol.NewToken()
-	logf, err := os.OpenFile(filepath.Join(dir, "opencode.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
-	if err != nil {
-		return openCodeRoleLaunch{}, err
-	}
-	defer logf.Close()
-	startup, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	env := roleProcessEnv(spec.MCPProfile, map[string]string{"XDG_DATA_HOME": data, "XDG_STATE_HOME": state, "XDG_CONFIG_HOME": config, "OPENCODE_CONFIG": "", "OPENCODE_CONFIG_CONTENT": "", "OPENCODE_CONFIG_DIR": "", "XDG_CACHE_HOME": cache, "OPENCODE_SERVER_PASSWORD": pass, "AGENT_NET_WORKER": "", "AGENT_NET_WORKER_SESSION_FILE": "", "AGENT_NET_SOCKET": ""})
-	env["PATH"] = d.sessionSearchPATH()
-	l := openCodeRoleLaunch{password: pass}
-	l.kill = func() {
-		if l.cmd == nil {
-			return
-		}
-		select {
-		case <-l.exited:
-		default:
-			l.run.expected.Store(true)
-			_ = syscall.Kill(-l.cmd.Process.Pid, syscall.SIGKILL)
-			<-l.exited
-		}
-		l.cmd, l.exited, l.run = nil, nil, nil
-	}
-	_, err = d.serveOpenCodePrivate(startup, openCodeServe{
-		label: s.Label, password: pass,
-		spawn: func(attempt, port int) (string, string, string, error) {
-			cmd := exec.Command(bin, "serve", "--hostname", "127.0.0.1", "--port", strconv.Itoa(port))
-			cmd.Dir = dir
-			cmd.Env = workerEnv(os.Environ(), env)
-			cmd.Stdout, cmd.Stderr = logf, logf
-			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-			if err := cmd.Start(); err != nil {
-				return "", "", "", fmt.Errorf("start %s: %w", s.Label, err)
-			}
-			l.cmd, l.exited, l.run = cmd, make(chan struct{}), &ctoProcess{}
-			l.base, l.version = portURL(port), d.openCodeVersion()
-			l.identity = fmt.Sprintf("%s:%d:%d", s.LogPrefix, cmd.Process.Pid, attempt)
-			go d.waitRoleOpenCode(s, cmd, l.run, l.exited)
-			return l.base, l.version, l.identity, nil
-		},
-		setVersion: func(v string) { l.version = v },
-		gone: func() bool {
-			s.Mu.Lock()
-			stopped := s.State.gen != startGen
-			s.Mu.Unlock()
-			if stopped {
-				cancel()
-				return true
-			}
-			select {
-			case <-l.exited:
-				return true
-			default:
-				return false
-			}
-		},
-		kill: func(string) { l.kill() },
-		ready: func(info []byte) error {
-			if s.Ready == nil {
-				return nil
-			}
-			return s.Ready(startup, l.base, pass, &l.version, l.identity, info)
-		},
-	})
-	if err != nil {
-		l.kill()
-		return openCodeRoleLaunch{}, err
-	}
-	return l, nil
 }

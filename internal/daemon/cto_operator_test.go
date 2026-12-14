@@ -279,8 +279,7 @@ func TestCTOOperatorOwnerReadStaysPrivate(t *testing.T) {
 func TestCTOPrivateOperatorRestoresNetworkIdentity(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
-	n.d.cto.pid.Store(int64(os.Getpid()))
-	defer n.d.cto.pid.Store(0)
+	fakeCTOPeer(t, n.d)
 	cto := &localConn{d: n.d, client: "cto-mcp", peerPID: os.Getpid()}
 	if n.d.ctoSessionID() != "" {
 		t.Fatal("fixture already has a CTO identity")
@@ -301,8 +300,7 @@ func TestCTOPrivateRestoreDoesNotMoveHome(t *testing.T) {
 	if err := home.d.registerCTOSession(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	other.d.cto.pid.Store(int64(os.Getpid()))
-	defer other.d.cto.pid.Store(0)
+	fakeCTOPeer(t, other.d)
 	cto := &localConn{d: other.d, client: "cto-mcp", peerPID: os.Getpid()}
 	_, err := cto.ctoTool(context.Background(), json.RawMessage(`{"name":"settings_change","arguments":{"area":"operator","method":"integrations_get","arguments":{}}}`))
 	if err == nil {
@@ -382,4 +380,16 @@ func TestChiefOperatorMethodsAreUnknown(t *testing.T) {
 			t.Errorf("%s = %v, want the unknown method refusal", method, err)
 		}
 	}
+}
+
+// fakeCTOPeer makes this test process the CTO's Claude job, so a connection
+// that names it passes the CTO peer check.
+func fakeCTOPeer(t *testing.T, d *Daemon) {
+	t.Helper()
+	token, ok := procToken(os.Getpid())
+	if !ok {
+		t.Fatal("no process token")
+	}
+	d.claudeCTO.root.Store(&claudeRoleRoot{pid: os.Getpid(), token: token})
+	t.Cleanup(func() { d.claudeCTO.root.Store(nil) })
 }

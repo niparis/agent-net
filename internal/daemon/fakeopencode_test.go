@@ -154,17 +154,6 @@ func runFakeOpenCode() {
 		}
 		fmt.Fprint(w, `{"version":"2.2.1"}`)
 	})
-	mux.HandleFunc("GET /api/agent", func(w http.ResponseWriter, r *http.Request) {
-		if !auth(r) {
-			http.Error(w, "unauthorized", 401)
-			return
-		}
-		rules := ctoPermissions()
-		if extra := os.Getenv("FAKE_CTO_EXTRA_TOOL"); extra != "" {
-			rules = append(rules, ctoPermission{extra, "*", "allow"})
-		}
-		json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"name": "cto", "permissions": rules}}})
-	})
 	mux.HandleFunc("GET /api/model", func(w http.ResponseWriter, r *http.Request) {
 		if !auth(r) {
 			http.Error(w, `{"_tag":"UnauthorizedError"}`, 401)
@@ -1016,4 +1005,15 @@ func withFakeOpenCodeRouteSets(t *testing.T, test func(*testing.T)) {
 			test(t)
 		})
 	}
+}
+
+// ownerTextOf returns the owner's text of a CTO message, without its start block.
+func ownerTextOf(text string) string {
+	if !strings.HasPrefix(text, ctoCharterHead) {
+		return text
+	}
+	if i := strings.Index(text, "\n\n"); i >= 0 {
+		return text[i+2:]
+	}
+	return text
 }

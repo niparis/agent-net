@@ -348,23 +348,6 @@ func TestRoleSessionMCPProfileIsolation(t *testing.T) {
 			t.Fatalf("agent profile codex thread carries mcp_servers: %v", cfg)
 		}
 	})
-
-	t.Run("opencode", func(t *testing.T) {
-		ctoCfg := map[string]any{}
-		d.applyOpenCodeRoleConfig(cto, ctoCfg)
-		if _, ok := ctoCfg["mcp"]; !ok {
-			t.Fatalf("CTO OpenCode config lost its MCP server: %v", ctoCfg)
-		}
-		otherCfg := map[string]any{}
-		d.applyOpenCodeRoleConfig(other, otherCfg)
-		if _, ok := otherCfg["mcp"]; ok {
-			t.Fatalf("agent profile OpenCode config carries the CTO MCP server: %v", otherCfg)
-		}
-		agents, _ := otherCfg["agents"].(map[string]any)
-		if _, ok := agents[string(toolcatalog.RoleCTO)]; ok || agents[other.Name] == nil {
-			t.Fatalf("agent profile OpenCode agents = %v, want only %q", agents, other.Name)
-		}
-	})
 }
 
 // localOnlyStartOptions are the session_start options that only local daemon
