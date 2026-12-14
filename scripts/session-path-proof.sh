@@ -6,7 +6,8 @@ export LC_ALL=C TZ=UTC COLUMNS=120 LINES=34
 . scripts/gotmpdir.sh
 gotmp_export
 GOPATH=${GOPATH:-$(go env GOPATH)}
-export GOPATH
+GOMODCACHE=${GOMODCACHE:-$(go env GOMODCACHE)}
+export GOPATH GOMODCACHE
 root="$(mktemp -d "${TMPDIR:-/tmp}/agent-net-path-proof.XXXXXX")"
 trap 'rm -rf "$root"' EXIT
 export HOME="$root/home" AGENT_NET_CONFIG_DIR="$root/config" AGENT_NET_STATE_DIR="$root/state"
