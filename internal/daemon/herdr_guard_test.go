@@ -16,6 +16,14 @@ import (
 // guardHerdr refuses every herdr outside the temporary folders. It returns
 // those that a daemon without a test of its own resolved.
 func guardHerdr() func() []string {
+	allow, found := herdrGuard()
+	herdrAllowed = allow
+	return found
+}
+
+// herdrGuard is the check and what it recorded, apart from the hook, so that a
+// test can ask one of its own.
+func herdrGuard() (func(*Daemon, string) bool, func() []string) {
 	var roots []string
 	for _, dir := range []string{os.TempDir(), os.Getenv("GOTMPDIR"), "/tmp"} {
 		if dir == "" {
@@ -28,7 +36,12 @@ func guardHerdr() func() []string {
 	}
 	var mu sync.Mutex
 	var found []string
-	herdrAllowed = func(d *Daemon, bin string) bool {
+	allow := func(d *Daemon, bin string) bool {
+		// With no herdr installed there is nothing to resolve. The daemon
+		// still asks to run "", and fails at that as it does outside tests.
+		if bin == "" {
+			return true
+		}
 		path := filepath.Clean(bin)
 		if real, err := filepath.EvalSymlinks(path); err == nil {
 			path = real
@@ -47,10 +60,21 @@ func guardHerdr() func() []string {
 		found = append(found, bin)
 		return false
 	}
-	return func() []string {
+	return allow, func() []string {
 		mu.Lock()
 		defer mu.Unlock()
-		return found
+		return slices.Clone(found)
+	}
+}
+
+func TestHerdrGuardRecordsOnlyAHerdrThatIsThere(t *testing.T) {
+	allow, found := herdrGuard()
+	d := &Daemon{}
+	if !allow(d, "") || len(found()) != 0 {
+		t.Errorf("no herdr installed: refused or recorded %q", found())
+	}
+	if allow(d, "/bin/sh") || !slices.Equal(found(), []string{"/bin/sh"}) {
+		t.Errorf("a herdr outside the temporary folders: allowed or not recorded %q", found())
 	}
 }
 
