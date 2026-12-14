@@ -89,13 +89,17 @@ func toWorkersErr(err error) error {
 }
 
 // wrapWorkersErr turns the worker store's refusal into the gateway's, and
-// leaves every other error, a protocol.RetryableError included, as it is.
+// leaves every other error as it is.
 func wrapWorkersErr(err error) error {
-	// A retryable answer wraps a refusal too. Keep it whole: the caller must
-	// see that another call may finish the work.
+	// A retryable answer wraps a refusal too. Keep the type so the caller
+	// sees that another call may finish the work, and map the refusal inside
+	// it so the gateway still recognizes it as its own.
 	var retry protocol.RetryableError
 	if errors.As(err, &retry) {
-		return err
+		if retry.Err == nil {
+			return err
+		}
+		return protocol.RetryableError{Err: wrapWorkersErr(retry.Err)}
 	}
 	var r workers.Rejection
 	if errors.As(err, &r) {
@@ -259,7 +263,8 @@ func (s *Store) runningWorkerBriefs(project string) ([]workers.BriefOverlap, err
 }
 
 func (s *Store) fixDefectTx(tx *sql.Tx, fixed string, severity int) (bool, error) {
-	return s.workers().FixDefectTx(tx, fixed, severity)
+	recorded, err := s.workers().FixDefectTx(tx, fixed, severity)
+	return recorded, wrapWorkersErr(err)
 }
 
 func (s *Store) autoDefectFromReport(tx *sql.Tx, c protocol.Change, e protocol.Evidence) (bool, error) {
@@ -463,7 +468,8 @@ func (s *Store) PickerAnalysis() (protocol.PickerAnalysis, error) {
 }
 
 func (s *Store) RecordFixDefect(fixed string, severity int) (bool, error) {
-	return s.workers().RecordFixDefect(fixed, severity)
+	recorded, err := s.workers().RecordFixDefect(fixed, severity)
+	return recorded, wrapWorkersErr(err)
 }
 
 func (s *Store) RecordWorkerAssessment(a protocol.WorkerAssessment) error {

@@ -86,7 +86,7 @@ func (s *Store) EditWorkerProfiles(actor string, edit func([]protocol.WorkerProf
 	if err = tx.Commit(); err != nil {
 		return err
 	}
-	if changed {
+	if changed && s.deps.SettingsNotify != nil {
 		s.deps.SettingsNotify()
 	}
 	return s.RefreshPicker()

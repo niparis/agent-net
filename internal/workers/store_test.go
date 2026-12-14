@@ -294,3 +294,15 @@ func TestAutoDefectAndFixDefectViaDeliverySeam(t *testing.T) {
 		t.Fatalf("defects = %v, want [fix test]", kinds)
 	}
 }
+
+// A store with no settings watcher must still take a profile edit: the notify
+// hook is optional, and a change with nobody to tell is not an error.
+func TestEditWorkerProfilesWithoutNotifyDoesNotPanic(t *testing.T) {
+	t.Parallel()
+	s := openTestStore(t, func(d *StoreDeps) { d.SettingsNotify = nil })
+	if err := s.EditWorkerProfiles("owner", func(profiles []protocol.WorkerProfile) ([]protocol.WorkerProfile, error) {
+		return append(profiles, protocol.WorkerProfile{Name: "fast"}), nil
+	}); err != nil {
+		t.Fatalf("EditWorkerProfiles: %v", err)
+	}
+}
