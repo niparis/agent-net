@@ -28,6 +28,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/ratelimit"
 	"github.com/niparis/agent-net/internal/sessions"
+	"github.com/niparis/agent-net/internal/transfer"
 	"github.com/niparis/agent-net/internal/workers"
 )
 
@@ -170,7 +171,7 @@ type Gateway struct {
 	connVersion atomic.Uint64
 	// wakeClaims is how a wake claim map was kept on the gateway before the
 	// session coordinator moved out. A test builds a gateway literal with it,
-	// and rebindWake seeds the coordinator from it.
+	// and sessions() seeds the coordinator from it once.
 	wakeClaims        map[string]wakeClaim
 	timers            map[string]*offlineTimer
 	closed            bool
@@ -184,8 +185,9 @@ type Gateway struct {
 	bgCtx     context.Context
 	bgCancel  context.CancelFunc
 	bgWG      sync.WaitGroup
-	// transferMu keeps the parts of every xfer.* frame in order.
-	transferMu sync.Mutex
+	// transferOnce makes the upload service once; transferSvc holds it.
+	transferOnce sync.Once
+	transferSvc  atomic.Pointer[transfer.Service]
 
 	enrollLimit      *enrollLimiter
 	exposureWarnings []string
