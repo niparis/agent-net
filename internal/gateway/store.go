@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/niparis/agent-net/internal/dbfile"
+	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/sqlitecache"
 	"github.com/niparis/agent-net/internal/temppath"
@@ -70,6 +71,9 @@ type Store struct {
 	// the return that already cleared the outage.
 	linkMu sync.Mutex
 	db     *storeDB
+	// deliveryOnce makes the delivery store once; deliveryStore holds it.
+	deliveryOnce  sync.Once
+	deliveryStore *delivery.Store
 	// connector opens the database connection. Its write count says when
 	// data read from the database may be out of date.
 	connector *sqlitecache.Connector

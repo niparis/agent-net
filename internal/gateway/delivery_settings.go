@@ -3,7 +3,6 @@ package gateway
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
@@ -69,18 +68,6 @@ func (s *Store) nodeExplicitSettings(node, level string) (map[string]string, err
 		}
 	}
 	return out, nil
-}
-
-func deliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
-	e, err := snap.Resolve(key, settings.Where{Repo: repo})
-	if err != nil {
-		return "", err
-	}
-	var result string
-	if err = json.Unmarshal(e.Value, &result); err != nil {
-		return "", fmt.Errorf("%s: %w", key, err)
-	}
-	return result, nil
 }
 
 // removeRepoSettingsTx removes all repo values in the node-removal transaction,

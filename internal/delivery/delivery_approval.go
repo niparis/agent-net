@@ -1,4 +1,4 @@
-package gateway
+package delivery
 
 import (
 	"fmt"
@@ -8,15 +8,15 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func stepAboutPrefix(changeID string, revision int, ref protocol.StepRef) string {
+func StepAboutPrefix(changeID string, revision int, ref protocol.StepRef) string {
 	return fmt.Sprintf("%s:%d:%s:%s:%d:", changeID, revision, ref.Step, ref.For, boolInt(ref.AfterMerge))
 }
 
-func stepAboutID(changeID string, revision int, ref protocol.StepRef, commit string) string {
-	return stepAboutPrefix(changeID, revision, ref) + commit
+func StepAboutID(changeID string, revision int, ref protocol.StepRef, commit string) string {
+	return StepAboutPrefix(changeID, revision, ref) + commit
 }
 
-func parseStepAboutID(aboutID string) (changeID string, revision int, ref protocol.StepRef, commit string, ok bool) {
+func ParseStepAboutID(aboutID string) (changeID string, revision int, ref protocol.StepRef, commit string, ok bool) {
 	parts := strings.SplitN(aboutID, ":", 6)
 	if len(parts) != 6 || parts[0] == "" {
 		return "", 0, ref, "", false
