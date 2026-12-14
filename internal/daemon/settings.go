@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,12 +69,7 @@ func (d *Daemon) cleanSettingsSnapshot(raw []byte) (settings.Snapshot, error) {
 	seen := map[string]bool{}
 	for _, v := range wire.Values {
 		def, ok := recipe.Definition(v.Key)
-		allowed := false
-		for _, level := range def.Levels {
-			if level == v.Level {
-				allowed = true
-			}
-		}
+		allowed := slices.Contains(def.Levels, v.Level)
 		id := v.Key + "\x00" + v.Level + "\x00" + v.Scope + "\x00" + v.Item
 		if !ok || !allowed || seen[id] || v.Item != "" || (v.Level != "network" && v.Level != "repo" && v.Level != "agent") || (v.Level == "network" && v.Scope != "network") || (v.Level != "network" && v.Scope == "") {
 			if d.log != nil {
@@ -241,12 +237,7 @@ func validateSettingsWrite(q protocol.SettingsWrite) (bool, error) {
 		if def.Kind == "rule" {
 			rule = true
 		}
-		allowed := false
-		for _, level := range def.Levels {
-			if level == c.Level {
-				allowed = true
-			}
-		}
+		allowed := slices.Contains(def.Levels, c.Level)
 		if c.Item != "" || (c.Level != "network" && c.Level != "repo") || !allowed || (c.Level == "network" && c.Scope != "network") || (c.Level == "repo" && c.Scope == "") {
 			return false, fmt.Errorf("invalid setting address")
 		}
