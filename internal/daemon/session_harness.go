@@ -40,6 +40,17 @@ type sessionStopper interface {
 	stop(ctx context.Context, d *Daemon, in sessionStopInput) (protocol.SessionStopResult, error)
 }
 
+// joinBlocks joins two instruction blocks with a blank line. An empty block is dropped.
+func joinBlocks(a, b string) string {
+	if a == "" {
+		return b
+	}
+	if b == "" {
+		return a
+	}
+	return a + "\n\n" + b
+}
+
 type sessionStartInput struct {
 	p                        protocol.SessionStartRequest
 	r                        protocol.StartedSession

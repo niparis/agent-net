@@ -88,13 +88,7 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 	// server instructions.
 	sid := firstNonEmpty(r.Resumes, d.SessionID("codex", r.NativeID))
 	instructions := d.codexStartBlock(ctx, sid, r.Project, r.AgentID)
-	if extra := roleInstructionsBlock(r.InitialPrompt, r.RoleSkills); extra != "" {
-		if instructions != "" {
-			instructions += "\n\n" + extra
-		} else {
-			instructions = extra
-		}
-	}
+	instructions = joinBlocks(instructions, roleInstructionsBlock(r.InitialPrompt, r.RoleSkills))
 	if instructions != "" {
 		params["developerInstructions"] = instructions
 	}

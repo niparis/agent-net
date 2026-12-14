@@ -760,21 +760,9 @@ func (cc *codexConn) notification(m codexMsg) {
 	case "thread/tokenUsage/updated":
 		var u struct {
 			TokenUsage struct {
-				Last struct {
-					Input      float64 `json:"inputTokens"`
-					Cached     float64 `json:"cachedInputTokens"`
-					CacheWrite float64 `json:"cacheWriteInputTokens"`
-					Output     float64 `json:"outputTokens"`
-					Reasoning  float64 `json:"reasoningOutputTokens"`
-				} `json:"last"`
-				Total struct {
-					Input      float64 `json:"inputTokens"`
-					Cached     float64 `json:"cachedInputTokens"`
-					CacheWrite float64 `json:"cacheWriteInputTokens"`
-					Output     float64 `json:"outputTokens"`
-					Reasoning  float64 `json:"reasoningOutputTokens"`
-				} `json:"total"`
-				ModelContextWindow *float64 `json:"modelContextWindow"`
+				Last               codexTokenUsage `json:"last"`
+				Total              codexTokenUsage `json:"total"`
+				ModelContextWindow *float64        `json:"modelContextWindow"`
 			} `json:"tokenUsage"`
 		}
 		if json.Unmarshal(m.Params, &u) != nil {
@@ -979,4 +967,13 @@ func ifText(prefix, s string) string {
 		return ""
 	}
 	return prefix + s
+}
+
+// codexTokenUsage is the token count Codex reports for the last step, or in total.
+type codexTokenUsage struct {
+	Input      float64 `json:"inputTokens"`
+	Cached     float64 `json:"cachedInputTokens"`
+	CacheWrite float64 `json:"cacheWriteInputTokens"`
+	Output     float64 `json:"outputTokens"`
+	Reasoning  float64 `json:"reasoningOutputTokens"`
 }

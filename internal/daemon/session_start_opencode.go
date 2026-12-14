@@ -163,13 +163,7 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 		request["permissions"] = openCodeUnattendedPermissions()
 	}
 	if !resume {
-		if extra := roleInstructionsBlock(r.InitialPrompt, r.RoleSkills); extra != "" {
-			if message != "" {
-				message = extra + "\n\n" + message
-			} else {
-				message = extra
-			}
-		}
+		message = joinBlocks(roleInstructionsBlock(r.InitialPrompt, r.RoleSkills), message)
 	}
 	if r.Model != "" {
 		provider, model, ok := strings.Cut(r.Model, "/")
@@ -362,10 +356,6 @@ func ensureOpenCodePermissions(api opencodeAPI, routes opencodeapi.Routes, id, d
 	_, status, err := api(http.MethodPatch, path, map[string]any{"permissions": append(rules[:len(rules):len(rules)], want...)}, "x-opencode-directory", directory)
 	if err != nil || status/100 != 2 {
 		return fmt.Errorf("OpenCode could not set the session's permissions (HTTP %d)", status)
-	}
-	path, err = routes.Path(opencodeapi.GetSession, id)
-	if err != nil {
-		return err
 	}
 	body, status, err = api(opencodeapi.GetSession.Method(), path, nil, "x-opencode-directory", directory)
 	session.Data.Permissions = nil

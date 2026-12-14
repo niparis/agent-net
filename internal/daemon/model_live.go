@@ -60,30 +60,26 @@ func (d *Daemon) listModelsLive(ctx context.Context, harness, filter string) pro
 }
 
 func (d *Daemon) modelsForHarness(ctx context.Context, name string) ([]string, bool, error) {
-	d.modelMu.Lock()
-	if e, ok := d.modelCache[name]; ok && time.Since(e.fetched) < ModelListTTL {
-		models := append([]string(nil), e.models...)
-		d.modelMu.Unlock()
+	if models, ok := d.cachedHarnessModels(name); ok {
 		return models, true, nil
 	}
-	d.modelMu.Unlock()
-
 	models, err := d.readHarnessModels(ctx, name)
-	if err != nil {
-		return nil, false, err
-	}
-	if len(models) == 0 {
+	if err != nil || len(models) == 0 {
 		// A failed or empty read is never cached: the next call asks the
 		// harness again, so a login or quota that was just fixed is seen.
-		return nil, false, nil
+		return nil, false, err
 	}
-	d.modelMu.Lock()
-	if d.modelCache == nil {
-		d.modelCache = map[string]modelCacheEntry{}
-	}
-	d.modelCache[name] = modelCacheEntry{models: append([]string(nil), models...), fetched: time.Now()}
-	d.modelMu.Unlock()
 	return models, false, nil
+}
+
+// cachedHarnessModels is the cached live list of one harness, without holding modelMu across a read.
+func (d *Daemon) cachedHarnessModels(name string) ([]string, bool) {
+	d.modelMu.Lock()
+	defer d.modelMu.Unlock()
+	if e, ok := d.modelCache[name]; ok && time.Since(e.fetched) < ModelListTTL {
+		return append([]string(nil), e.models...), true
+	}
+	return nil, false
 }
 
 // readHarnessModels is the live model list of one harness, kept for
@@ -91,13 +87,9 @@ func (d *Daemon) modelsForHarness(ctx context.Context, name string) ([]string, b
 // The cache lives here, not only in modelsForHarness, because the settings and
 // role readers call it directly.
 func (d *Daemon) readHarnessModels(ctx context.Context, name string) ([]string, error) {
-	d.modelMu.Lock()
-	if e, ok := d.modelCache[name]; ok && time.Since(e.fetched) < ModelListTTL {
-		models := append([]string(nil), e.models...)
-		d.modelMu.Unlock()
+	if models, ok := d.cachedHarnessModels(name); ok {
 		return models, nil
 	}
-	d.modelMu.Unlock()
 	models, err := d.readHarnessModelsLive(ctx, name)
 	if err != nil || len(models) == 0 {
 		// An empty or failed read is never kept: a login or quota that was

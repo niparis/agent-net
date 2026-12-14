@@ -90,9 +90,7 @@ func (opencodeLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 		}
 		req["model"] = selected
 	}
-	d.wmu.Lock()
-	base, pass, version, identity := w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity
-	d.wmu.Unlock()
+	base, pass, version, identity, _ := d.openCodeWorkerConn(w)
 	createPath, err := d.openCodePath(ctx, base, pass, version, identity, opencodeapi.CreateSession, "")
 	if err != nil {
 		return err
@@ -182,9 +180,7 @@ func (opencodeLauncher) adopt(ctx context.Context, d *Daemon, w *worker) error {
 // they are missing. A worker has no user to answer a prompt, and a session
 // created before the rules existed keeps its old rule set across a resume.
 func (d *Daemon) ensureWorkerOpenCodePermissions(ctx context.Context, w *worker, api opencodeAPI, id string) error {
-	d.wmu.Lock()
-	base, pass, version, identity := w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity
-	d.wmu.Unlock()
+	base, pass, version, identity, _ := d.openCodeWorkerConn(w)
 	routes, err := d.discoverOpenCodeRoutes(ctx, base, pass, version, identity)
 	if err != nil {
 		return err
@@ -208,9 +204,7 @@ func (d *Daemon) ensureWorkerOpenCodePermissions(ctx context.Context, w *worker,
 // loads its plugins. The plugin registers the session named in the worker's
 // session file, and the daemon waits until it has.
 func (d *Daemon) loadOpenCodeProject(ctx context.Context, w *worker, api opencodeAPI) error {
-	d.wmu.Lock()
-	base, pass, version, identity := w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity
-	d.wmu.Unlock()
+	base, pass, version, identity, _ := d.openCodeWorkerConn(w)
 	locPath, err := d.openCodePath(ctx, base, pass, version, identity, opencodeapi.Location, "")
 	if err != nil {
 		return err
@@ -341,7 +335,7 @@ func (d *Daemon) serveOpenCode(ctx context.Context, w *worker) (opencodeAPI, err
 }
 
 func openCodeWorkerAPI(ctx context.Context, base, password string) opencodeAPI {
-	hc := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	hc := openCodeHTTPClient(10 * time.Second)
 	return func(method, path string, body any, headers ...string) ([]byte, int, error) {
 		var rd io.Reader
 		if body != nil {
@@ -446,9 +440,7 @@ func maskOpenCodeCredentials(text string, exported []byte) string {
 // The context is the tokens of the latest assistant message (input plus cache
 // read and cache write), and the model's limit.context from GET /api/model.
 func (opencodeLauncher) stats(ctx context.Context, d *Daemon, w *worker) workerStats {
-	d.wmu.Lock()
-	base, pass, version, identity, nativeID := w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity, w.nativeID
-	d.wmu.Unlock()
+	base, pass, version, identity, nativeID := d.openCodeWorkerConn(w)
 	if base == "" || nativeID == "" {
 		return workerStats{}
 	}
@@ -572,9 +564,7 @@ func (d *Daemon) openCodeSessionContext(ctx context.Context, base, pass, version
 // same error is in the session.execution.failed event. Any failure to read it
 // gives "" (nothing known).
 func (opencodeLauncher) failure(ctx context.Context, d *Daemon, w *worker) (string, bool) {
-	d.wmu.Lock()
-	base, pass, version, identity, nativeID := w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity, w.nativeID
-	d.wmu.Unlock()
+	base, pass, version, identity, nativeID := d.openCodeWorkerConn(w)
 	if base == "" || nativeID == "" {
 		return "", false
 	}
@@ -716,4 +706,11 @@ func (d *Daemon) reconcileOpenCode(ctx context.Context) {
 			go d.pushSession(ls)
 		}
 	}
+}
+
+// openCodeWorkerConn reads the OpenCode connection of a worker under wmu.
+func (d *Daemon) openCodeWorkerConn(w *worker) (base, pass, version, identity, nativeID string) {
+	d.wmu.Lock()
+	defer d.wmu.Unlock()
+	return w.apiBase, w.apiPass, w.apiVersion, w.apiIdentity, w.nativeID
 }
