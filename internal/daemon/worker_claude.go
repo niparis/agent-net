@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -245,7 +246,7 @@ func (d *Daemon) claudeWorkerSettings(w *worker, env map[string]string) map[stri
 		"includeCoAuthoredBy": false,
 		"env":                 env,
 		"permissions":         claudeWorkerPermissions(level, dir),
-		"sandbox":             claudeWorkerSandbox(level, dir, writes, readOnly),
+		"sandbox":             claudeWorkerSandbox(level, dir, writes, readOnly, codexControlPaths(codexHome(d.cfg))),
 	}
 }
 
@@ -323,12 +324,19 @@ func claudeUnique(paths []string) []string {
 // with the file-tool boundary missing.
 //
 // It keeps one rule (decision 0197): writes only in the writes list, except in
-// readOnly. Every unix socket, local ports and, on macOS, every Mach service
-// stay open, so daemon tests, Docker, dev servers and browsers work.
-func claudeWorkerSandbox(level, dir string, writes, readOnly []string) map[string]any {
+// readOnly. Unix sockets (but see closed), local ports and, on macOS, every
+// Mach service stay open, so daemon tests, Docker, dev servers and browsers
+// work.
+func claudeWorkerSandbox(level, dir string, writes, readOnly, closed []string) map[string]any {
 	fs := map[string]any{"allowWrite": writes}
 	if len(readOnly) > 0 {
 		fs["denyWrite"] = readOnly
+	}
+	// Claude Code has no list of refused sockets. On Linux it mounts over a path
+	// it may not read, which takes the socket away. On macOS the socket stays
+	// reachable (docs/security.md). It cannot mount over a missing path.
+	if closed = slices.DeleteFunc(closed, func(p string) bool { return !fileExists(p) }); len(closed) > 0 {
+		fs["denyRead"] = closed
 	}
 	return map[string]any{
 		"enabled":                  true,

@@ -82,3 +82,7 @@ Removed: the hidden folders (`$XDG_RUNTIME_DIR`, the host `/tmp`), the Docker so
 ## Note, 2026-12-12: Claude workers are narrower
 
 The rule above is not the whole story for a Claude worker. Claude Code's Bash sandbox refuses plain TCP at the OS level (so `ssh` fails with `Operation not permitted`), sends HTTP(S) through its proxy, and hides the credential folders such as `~/.ssh` from shell commands. Its Read tool is not sandboxed. Pi, OpenCode and agy workers under the OS wrapper reach ssh. The Claude limits are in [security.md](../security.md#what-a-claude-worker-can-reach). This note does not change the rule or the settings.
+
+## Note, 2026-12-14: one socket is closed
+
+The owner agreed to one exception: a worker must not connect to the shared Codex app server's control socket, which drives the owner's full-access threads. The OS wrapper closes it, and on Linux Claude Code's sandbox hides its folders; Claude workers on macOS and Codex workers still reach it ([security.md](../security.md#what-a-worker-can-do-the-sandbox-level)).

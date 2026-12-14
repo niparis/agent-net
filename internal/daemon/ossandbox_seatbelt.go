@@ -9,7 +9,8 @@ import "strings"
 // Seatbelt has no mount namespace. The host stays visible and the profile says
 // only what may be written: the later of two matching rules wins, so the
 // read-only paths of the policy are denied after the writable ones are
-// allowed. Reads, the network and unix sockets are not limited (decision 0197).
+// allowed. Reads, the network and unix sockets are not limited, except that the
+// policy's closed sockets refuse a connect (decision 0197).
 
 // sbQuote is s as a Seatbelt string literal.
 func sbQuote(s string) string {
@@ -43,6 +44,15 @@ func seatbeltProfile(p osSandboxPolicy) string {
 	}
 	if len(ro) > 0 {
 		b.WriteString("(deny file-write*" + sbSubpaths(ro) + ")\n")
+	}
+	// A connect is matched by the socket's real path, so a link to it is closed
+	// too. "remote" is the end that is connected to.
+	if len(p.Closed) > 0 {
+		b.WriteString("(deny network-outbound")
+		for _, c := range p.Closed {
+			b.WriteString(" (remote unix-socket (subpath " + sbQuote(c) + "))")
+		}
+		b.WriteString(")\n")
 	}
 	return b.String()
 }

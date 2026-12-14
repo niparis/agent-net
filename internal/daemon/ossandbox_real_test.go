@@ -2,7 +2,10 @@ package daemon
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +16,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/testsock"
 )
 
 // The real sandbox check, on Linux (bubblewrap) and macOS (sandbox-exec). It
@@ -193,6 +197,57 @@ func checkWriteFence(t *testing.T) {
 func TestRealSandboxWriteFence(t *testing.T) {
 	requireRealSandbox(t)
 	checkWriteFence(t)
+}
+
+// Inside the real wrapper a connect to the shared Codex app server's socket is
+// refused, by its name in the Codex home, by the path it links to and through a
+// hard link, while the agent-net socket answers.
+func TestRealSandboxClosesTheCodexSocket(t *testing.T) {
+	requireRealSandbox(t)
+	testsock.Skip(t)
+	d, w, _ := sandboxWorker(t, protocol.WorkersSandboxed)
+	listen := func(sock string) {
+		ln, err := net.Listen("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := &http.Server{Handler: http.NotFoundHandler()}
+		go srv.Serve(ln)
+		t.Cleanup(func() { srv.Close() })
+	}
+	d.cfg.CodexHome = resolved(shortDir(t))
+	link := codexSocketPath(d.cfg.CodexHome)
+	target := filepath.Join(resolved(shortDir(t)), "ctl.sock")
+	daemonSock := socketFile(d.cfg.SocketPath)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(link), 0o700), os.MkdirAll(filepath.Dir(daemonSock), 0o700),
+		os.Symlink(target, link), os.Symlink(daemonSock, d.cfg.SocketPath)); err != nil {
+		t.Fatal(err)
+	}
+	listen(target)
+	listen(daemonSock)
+	script := `
+try() { if out=$(/usr/bin/curl -sS --max-time 5 -o /dev/null --unix-socket "$1" http://localhost/ 2>&1); then echo ok; else echo "failed: $out"; fi; }
+{
+echo "link: $(try "$0")"
+echo "target: $(try "$1")"
+echo "hardlink: $(ln "$1" "$TMPDIR/s" 2>/dev/null; try "$TMPDIR/s")"
+echo "agent-net: $(try "$AGENT_NET_SOCKET")"
+} > "$TMPDIR/result" 2>&1
+`
+	if err := d.spawnWorker(w, "/bin/sh", []string{"-c", script, link, target}, os.Environ()); err != nil {
+		t.Fatal(err)
+	}
+	waitExit(t, w)
+	got := probeResults(t, d, w)
+	t.Logf("in the sandbox: %q", got)
+	for _, name := range []string{"link", "target", "hardlink"} {
+		if !strings.HasPrefix(got[name], "failed") {
+			t.Errorf("the Codex socket by its %s: %q, want refused (log: %s)", name, got[name], d.workerLogTail(w))
+		}
+	}
+	if got["agent-net"] != "ok" {
+		t.Errorf("the agent-net socket: %q (log: %s)", got["agent-net"], d.workerLogTail(w))
+	}
 }
 
 // A DNS lookup and an HTTPS connection work inside the wrapper, so a worker can
