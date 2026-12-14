@@ -80,6 +80,12 @@ func (d *Daemon) activeClaudeCTOPID() int {
 	return d.claudeCTOPID
 }
 
+func (d *Daemon) activeClaudeCTOJobID() string {
+	d.cto.mu.Lock()
+	defer d.cto.mu.Unlock()
+	return d.claudeCTOJobID
+}
+
 func (d *Daemon) claudeCTOLive() bool {
 	pid := d.activeClaudeCTOPID()
 	if pid == 0 {
