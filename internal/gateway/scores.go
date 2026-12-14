@@ -9,14 +9,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-const scoresKey = "owner.model_scores"
-
-func (s *Store) scores() ([]protocol.ModelScore, error) {
-	scores := []protocol.ModelScore{}
-	_, err := ownerJSON(s.db, scoresKey, &scores)
-	return scores, err
-}
-
 func (g *Gateway) handleScoresGet(w http.ResponseWriter, r *http.Request) {
 	if _, ok := g.nodeAuthed(r); !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -37,37 +29,13 @@ func (g *Gateway) handleScoresSet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad score", http.StatusBadRequest)
 		return
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	scores, err := g.store.scores()
-	if err != nil {
-		writeJSON(w, nil, err)
-		return
-	}
-	out := make([]protocol.ModelScore, 0, len(scores)+1)
-	for _, s := range scores {
-		if !strings.EqualFold(s.Match, q.Model) {
-			out = append(out, s)
-		}
-	}
-	if q.Score != nil {
-		out = append(out, protocol.ModelScore{Match: q.Model, Score: *q.Score, Source: "owner", SetAt: g.store.now().UnixNano()})
-	}
-	err = g.store.setOwner(scoresKey, out, ownerWriteActor(r))
+	out, err := g.store.setModelScore(q.Model, q.Score, ownerWriteActor(r))
 	if err == nil {
-		err = g.store.refreshPicker()
 		g.store.Event("scores.set", node, "", "", "")
 	}
 	writeJSON(w, out, err)
 }
 
-const difficultyKey = "owner.difficulty_minimums"
-
-func (s *Store) difficultyMinimums() (map[string]float64, error) {
-	out := map[string]float64{}
-	_, err := ownerJSON(s.db, difficultyKey, &out)
-	return out, err
-}
 func (g *Gateway) handleDifficulty(w http.ResponseWriter, r *http.Request) {
 	node, ok := g.nodeAuthed(r)
 	if !ok {
@@ -97,12 +65,6 @@ func (g *Gateway) handleDifficulty(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, in, err)
 }
 
-const workerProvidersKey = "owner.worker_providers"
-
-func (s *Store) workerProviders() (out protocol.WorkerProviders, err error) {
-	_, err = ownerJSON(s.db, workerProvidersKey, &out)
-	return out, err
-}
 func (g *Gateway) handleWorkerProviders(w http.ResponseWriter, r *http.Request) {
 	node, ok := g.nodeAuthed(r)
 	if !ok {
@@ -136,13 +98,6 @@ func (g *Gateway) handleWorkerProviders(w http.ResponseWriter, r *http.Request) 
 		g.store.Event("worker_providers.set", node, "", "", "")
 	}
 	writeJSON(w, in, err)
-}
-
-const protectedProvidersKey = "owner.protected_providers"
-
-func (s *Store) protectedProviders() (out protocol.ProtectedProviders, err error) {
-	out.Configured, err = ownerJSON(s.db, protectedProvidersKey, &out)
-	return out, err
 }
 
 func (g *Gateway) handleProtectedProviders(w http.ResponseWriter, r *http.Request) {
@@ -179,13 +134,6 @@ func (g *Gateway) handleProtectedProviders(w http.ResponseWriter, r *http.Reques
 		g.store.Event("protected_providers.set", node, "", "", "")
 	}
 	writeJSON(w, in, err)
-}
-
-const workerFloorsKey = "owner.worker_floors"
-
-func (s *Store) workerFloors() (out protocol.WorkerFloors, err error) {
-	out.Configured, err = ownerJSON(s.db, workerFloorsKey, &out)
-	return out, err
 }
 
 func (g *Gateway) handleWorkerFloors(w http.ResponseWriter, r *http.Request) {

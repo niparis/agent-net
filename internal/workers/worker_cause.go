@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"database/sql"
@@ -35,7 +35,7 @@ func setWorkerRunCauseTx(tx *sql.Tx, session, cause string) error {
 }
 
 // setWorkerRunCause is setWorkerRunCauseTx outside a transaction.
-func (s *Store) setWorkerRunCause(session, cause string) error {
+func (s *Store) SetWorkerRunCause(session, cause string) error {
 	if session == "" || cause == "" {
 		return nil
 	}
@@ -49,7 +49,7 @@ func (s *Store) setWorkerRunCause(session, cause string) error {
 // failed test step is a test failure in the merger's suite, a failed accept
 // step is a finding by the caller who checked the work. Other steps and passes
 // record nothing.
-func (s *Store) noteReworkCauseTx(tx *sql.Tx, c protocol.Change, e protocol.Evidence) error {
+func (s *Store) NoteReworkCauseTx(tx *sql.Tx, c protocol.Change, e protocol.Evidence) error {
 	if e.Result != protocol.StepResultFail || c.Origin.Kind != protocol.OriginWorker || c.Origin.SessionID == "" {
 		return nil
 	}
@@ -68,7 +68,7 @@ func (s *Store) noteReworkCauseTx(tx *sql.Tx, c protocol.Change, e protocol.Evid
 // on every worker start and end, and declaring it would reload the whole agent
 // list each time. Agents returns a copy, so setting the field here is safe.
 func (s *Store) AgentsWithCauses(f protocol.QueryAgents) ([]protocol.AgentView, error) {
-	agents, err := s.Agents(f)
+	agents, err := s.deps.Agents(f)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,265 @@
+package workers
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
+	_ "modernc.org/sqlite"
+)
+
+// testSchema is the gateway schema the worker tables live in. The worker store
+// reads the same database, so the test opens a temp copy of it.
+func testSchema(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile("../gateway/schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// openTestStore makes a worker store over a temp database with the real schema.
+func openTestStore(t *testing.T, tweak func(*StoreDeps)) *Store {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "workers.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(testSchema(t)); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
+	deps := StoreDeps{
+		Now: func() time.Time { return now },
+		Logf: func(string, ...any) {
+		},
+		Settings:       func() (settings.Snapshot, error) { return settings.Snapshot{}, nil },
+		SetOwnerTx:     testSetOwnerTx,
+		SettingsNotify: func() {},
+		AgentsBase: func(protocol.QueryAgents) ([]protocol.AgentView, error) {
+			return nil, nil
+		},
+		FailedStepsBySession: func() (map[string]map[string]int, error) { return nil, nil },
+		WeeklyReleases:       func(int64, int64) ([]ReleaseTag, error) { return nil, nil },
+	}
+	if tweak != nil {
+		tweak(&deps)
+	}
+	return NewStore(db, deps)
+}
+
+// testSetOwnerTx stores an owner value the way the gateway does, in the
+// caller's transaction.
+func testSetOwnerTx(tx *sql.Tx, key string, v any, actor string) (bool, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return false, err
+	}
+	_, err = tx.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES(?,'network','network','',?,1)
+		ON CONFLICT(key,level,scope,item) DO UPDATE SET value=excluded.value, revision=revision+1`, key, string(raw))
+	return true, err
+}
+
+// A run stores the cost its tokens have at the prices, and rebuilds the picker
+// table.
+func TestRecordWorkerRunRefreshesPickerAndPricesCost(t *testing.T) {
+	t.Parallel()
+	s := openTestStore(t, nil)
+	if err := s.ReplacePrices([]protocol.ModelPrice{{ID: "pi/m", Prompt: 2e-6, Completion: 4e-6}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO sessions(id,node_id,harness,native_id,last_seen,worker)
+		VALUES('s_run','n','pi','n_run',0,'{"usage":{"in":1000000,"out":0}}')`); err != nil {
+		t.Fatal(err)
+	}
+	before := s.PickerTable().Revision
+	if err := s.RecordWorkerRun(protocol.WorkerRun{NodeID: "n", SessionID: "s_run", Harness: "pi", Model: "m",
+		Outcome: protocol.OutcomeComplete, StartedAt: 1, EndedAt: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if after := s.PickerTable().Revision; after <= before {
+		t.Fatalf("picker revision %d did not move past %d", after, before)
+	}
+	var cost sql.NullFloat64
+	if err := s.db.QueryRow(`SELECT cost_usd FROM worker_runs WHERE session_id='s_run'`).Scan(&cost); err != nil {
+		t.Fatal(err)
+	}
+	if !cost.Valid || cost.Float64 != 2 {
+		t.Fatalf("stored cost = %+v, want 2", cost)
+	}
+	if got, known, ok := s.RunCost("pi/m", protocol.RunTokens{In: 1000000}); !ok || !known || got != 2 {
+		t.Fatalf("RunCost = %v %v %v, want 2 true true", got, known, ok)
+	}
+}
+
+// A start another call is relaying comes back as retryable, so the caller
+// retries instead of failing.
+func TestVerifyStartReturnsRetryableRejectionWhileStarting(t *testing.T) {
+	t.Parallel()
+	s := openTestStore(t, nil)
+	if err := s.TrackWorkerStart("ref_1", "n", "s_owner", "shop", "pi", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE worker_starts SET state='starting' WHERE ref='ref_1'`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.VerifyStart("n", "ref_1", "s_owner", "s_worker")
+	var retry protocol.RetryableError
+	if !errors.As(err, &retry) {
+		t.Fatalf("VerifyStart error = %v, want a protocol.RetryableError", err)
+	}
+}
+
+// A model a machine cannot run stays out until its harness inventory clears the
+// marks.
+func TestModelUnavailableLifecycle(t *testing.T) {
+	t.Parallel()
+	s := openTestStore(t, nil)
+	s.MarkModelUnavailable("n", "pi", "m", "no login")
+	if failure, ok := s.ModelUnavailable("n", "pi", "m"); !ok || failure != "no login" {
+		t.Fatalf("model unavailable = %q %v, want the failure", failure, ok)
+	}
+	s.ClearModelsUnavailable("n")
+	if failure, ok := s.ModelUnavailable("n", "pi", "m"); ok || failure != "" {
+		t.Fatalf("after the inventory, model unavailable = %q %v, want no mark", failure, ok)
+	}
+}
+
+// One owner score write replaces the stored score in one transaction, and the
+// profile roster writes through the same owner-value seam.
+func TestSetModelScoreAndProfilesSingleTx(t *testing.T) {
+	t.Parallel()
+	s := openTestStore(t, nil)
+	score := 42.0
+	out, err := s.SetModelScore("pi/m", &score, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 1 || out[0].Match != "pi/m" || out[0].Score != 42 {
+		t.Fatalf("SetModelScore = %+v", out)
+	}
+	stored, err := s.Scores()
+	if err != nil || len(stored) != 1 || stored[0].Score != 42 {
+		t.Fatalf("stored scores = %+v, %v", stored, err)
+	}
+	if out, err := s.SetModelScore("pi/m", nil, "owner"); err != nil || len(out) != 0 {
+		t.Fatalf("clearing the score = %+v, %v", out, err)
+	}
+	profile := protocol.WorkerProfile{Name: "pi m", Harness: "pi", Model: "m"}
+	if err := s.AddWorkerProfile(profile, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := s.WorkerProfiles()
+	if err != nil || len(profiles) != 1 || profiles[0].Name != "pi m" {
+		t.Fatalf("profiles = %+v, %v", profiles, err)
+	}
+	if err := s.RemoveWorkerProfile("pi m", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if profiles, err := s.WorkerProfiles(); err != nil || len(profiles) != 0 {
+		t.Fatalf("after remove, profiles = %+v, %v", profiles, err)
+	}
+}
+
+// The kept worker log hands each caller its own copy, so a caller cannot change
+// what the next caller reads.
+func TestWorkerLogDeepCopyIsolation(t *testing.T) {
+	t.Parallel()
+	cache := map[string]any{}
+	s := openTestStore(t, func(d *StoreDeps) {
+		d.ReadThrough = func(key string, tables []string, timed bool, load func() (any, error)) (any, error) {
+			if v, ok := cache[key]; ok {
+				return v, nil
+			}
+			v, err := load()
+			if err == nil {
+				cache[key] = v
+			}
+			return v, err
+		}
+	})
+	if err := s.RecordWorkerRun(protocol.WorkerRun{NodeID: "n", SessionID: "s_log", Harness: "pi", Model: "m",
+		Outcome: protocol.OutcomeComplete, StartedAt: 1, EndedAt: 2}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.WorkerLog(10)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("WorkerLog = %+v, %v", first, err)
+	}
+	first[0].Title = "changed by the caller"
+	second, err := s.WorkerLog(10)
+	if err != nil || len(second) != 1 {
+		t.Fatalf("second WorkerLog = %+v, %v", second, err)
+	}
+	if second[0].Title == "changed by the caller" {
+		t.Fatal("the kept log shares its entries with the caller")
+	}
+}
+
+// An automatic defect is recorded through the delivery seam and attaches to the
+// worker's run.
+func TestAutoDefectAndFixDefectViaDeliverySeam(t *testing.T) {
+	t.Parallel()
+	change := protocol.Change{ID: "ch_fix", State: protocol.ChangeMerged,
+		Origin: protocol.ChangeOrigin{Kind: protocol.OriginWorker, SessionID: "s_w"}}
+	s := openTestStore(t, func(d *StoreDeps) {
+		d.LookupChangeTx = func(tx *sql.Tx, id string) (protocol.Change, bool, error) {
+			if id != change.ID {
+				return protocol.Change{}, false, nil
+			}
+			return change, true, nil
+		}
+	})
+	if err := s.RecordWorkerRun(protocol.WorkerRun{NodeID: "n", SessionID: "s_w", Harness: "pi", Model: "m",
+		Outcome: protocol.OutcomeComplete, StartedAt: 1, EndedAt: 2, Caller: "s_c"}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := s.FixDefectTx(tx, "ch_fix", 0)
+	if err != nil || !recorded {
+		t.Fatalf("FixDefectTx = %v, %v", recorded, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	report := protocol.Change{ID: "ch_test", Origin: protocol.ChangeOrigin{Kind: protocol.OriginWorker, SessionID: "s_w"}}
+	tx, err = s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded, err = s.AutoDefectFromReport(tx, report, protocol.Evidence{Step: protocol.StepTest, Result: protocol.StepResultFail, Revision: 1})
+	if err != nil || !recorded {
+		t.Fatalf("AutoDefectFromReport = %v, %v", recorded, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.db.Query(`SELECT auto_kind, severity FROM worker_defects WHERE session_id='s_w' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var kinds []string
+	for rows.Next() {
+		var kind string
+		var severity int
+		if err := rows.Scan(&kind, &severity); err != nil {
+			t.Fatal(err)
+		}
+		kinds = append(kinds, kind)
+	}
+	if len(kinds) != 2 || kinds[0] != AutoDefectFix || kinds[1] != AutoDefectTest {
+		t.Fatalf("defects = %v, want [fix test]", kinds)
+	}
+}

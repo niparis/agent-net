@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"database/sql"
@@ -9,7 +9,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// workerStart is a start of a worker that the gateway handed to a machine and
+// WorkerStart is a start of a worker that the gateway handed to a machine and
 // tracks. The reference is the StartRef the gateway chose, which a queued start
 // uses as its queue ID. A machine can only report what it was given: a report
 // names one of its own tracked starts, and the owner, project and harness of
@@ -21,7 +21,7 @@ import (
 //   - not_started: the machine said it never became a worker.
 //   - refused: the brief check refused the start, so no machine ever held it. It
 //     is closed when made, and counts the retries of one task (brief_check.go).
-type workerStart struct {
+type WorkerStart struct {
 	Ref, NodeID, Owner, Project, Harness, Permissions, State string
 }
 
@@ -32,13 +32,13 @@ const closedStartKeep = 30 * 24 * time.Hour
 
 // TrackWorkerStart records a start that the gateway handed to a machine.
 func (s *Store) TrackWorkerStart(ref, nodeID, owner, project, harness, permissions string) error {
-	return s.trackWorkerStart(ref, nodeID, owner, project, harness, permissions)
+	return s.TrackWorkerStartDone(ref, nodeID, owner, project, harness, permissions)
 }
 
 // trackWorkerStart records a start that the gateway handed to a machine. done
 // is the brief's done list, kept so the change the worker delivers can carry
 // it (decision 0146).
-func (s *Store) trackWorkerStart(ref, nodeID, owner, project, harness, permissions string, done ...[]string) error {
+func (s *Store) TrackWorkerStartDone(ref, nodeID, owner, project, harness, permissions string, done ...[]string) error {
 	if ref == "" || nodeID == "" || owner == "" {
 		return nil
 	}
@@ -62,7 +62,7 @@ func (s *Store) trackWorkerStart(ref, nodeID, owner, project, harness, permissio
 // startDoneForSession reads the done list of the start that became a worker
 // session. An older start, or one from a caller that did not use the
 // structured brief, has none.
-func (s *Store) startDoneForSession(sessionID string) []string {
+func (s *Store) StartDoneForSession(sessionID string) []string {
 	if sessionID == "" {
 		return nil
 	}
@@ -79,7 +79,7 @@ func (s *Store) startDoneForSession(sessionID string) []string {
 
 // startSession records the session a start became, when the machine's launch
 // answer names it.
-func (s *Store) startSession(nodeID, ref, sessionID string) error {
+func (s *Store) StartSession(nodeID, ref, sessionID string) error {
 	if ref == "" || sessionID == "" {
 		return nil
 	}
@@ -89,7 +89,7 @@ func (s *Store) startSession(nodeID, ref, sessionID string) error {
 
 // markStartUnknown marks an open start as unknown when its launch call timed out
 // or disconnected. It stays open until a started or not-started report arrives.
-func (s *Store) markStartUnknown(nodeID, ref string) error {
+func (s *Store) MarkStartUnknown(nodeID, ref string) error {
 	if ref == "" {
 		return nil
 	}
@@ -105,7 +105,7 @@ func (s *Store) markStartUnknown(nodeID, ref string) error {
 // that is bound to this worker session. A start whose state is not open is refused,
 // except one that another call is relaying: that answer asks for a retry. If the
 // start is already closed with the same session, it returns alreadyClosed=true.
-func (s *Store) verifyStart(nodeID, ref, owner, sessionID string) (bool, error) {
+func (s *Store) VerifyStart(nodeID, ref, owner, sessionID string) (bool, error) {
 	if ref == "" {
 		return false, reject("start reference required")
 	}
@@ -143,7 +143,7 @@ func (s *Store) verifyStart(nodeID, ref, owner, sessionID string) (bool, error) 
 
 // verifyStartNode refuses a report about a start the gateway did not hand to
 // this machine for this owner.
-func (s *Store) verifyStartNode(nodeID, ref, owner string) error {
+func (s *Store) VerifyStartNode(nodeID, ref, owner string) error {
 	if ref == "" {
 		return reject("a start reference is required")
 	}
@@ -162,7 +162,7 @@ func (s *Store) verifyStartNode(nodeID, ref, owner string) error {
 }
 
 // keepStartRequest keeps what an automatic start asked for.
-func (s *Store) keepStartRequest(ref string, p protocol.WorkerStartFrame) error {
+func (s *Store) KeepStartRequest(ref string, p protocol.WorkerStartFrame) error {
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return err
@@ -172,14 +172,14 @@ func (s *Store) keepStartRequest(ref string, p protocol.WorkerStartFrame) error 
 }
 
 // untrackStart removes an open start the machine did not take.
-func (s *Store) untrackStart(nodeID, ref string) error {
+func (s *Store) UntrackStart(nodeID, ref string) error {
 	_, err := s.db.Exec(`DELETE FROM worker_starts WHERE ref=? AND node_id=? AND state='open'`, ref, nodeID)
 	return err
 }
 
 // claimStart atomically claims an open start before relaying its task.
 // Only the caller that transitions state from 'open' to 'starting' may relay.
-func (s *Store) claimStart(nodeID, ref string) (bool, error) {
+func (s *Store) ClaimStart(nodeID, ref string) (bool, error) {
 	if ref == "" {
 		return true, nil
 	}
@@ -199,7 +199,7 @@ func (s *Store) claimStart(nodeID, ref string) (bool, error) {
 
 // unclaimStart sets a starting start back to 'open' if relaying the task fails,
 // allowing the daemon's subsequent not_started report to declare it not started.
-func (s *Store) unclaimStart(nodeID, ref string) error {
+func (s *Store) UnclaimStart(nodeID, ref string) error {
 	if ref == "" {
 		return nil
 	}
@@ -209,7 +209,7 @@ func (s *Store) unclaimStart(nodeID, ref string) error {
 
 // closeStart closes an open start of this machine: its worker is running and
 // got its task. A start that is not open, or unknown, is left as it is.
-func (s *Store) closeStart(nodeID, ref, sessionID string) error {
+func (s *Store) CloseStart(nodeID, ref, sessionID string) error {
 	if ref == "" {
 		return nil
 	}
@@ -221,7 +221,7 @@ func (s *Store) closeStart(nodeID, ref, sessionID string) error {
 // abandonStart ends an open start that will never be a worker and needs no
 // notice, because the caller already knows: the machine refused the launch, or
 // the owner cancelled the queued start.
-func (s *Store) abandonStart(nodeID, ref string) error {
+func (s *Store) AbandonStart(nodeID, ref string) error {
 	if ref == "" {
 		return nil
 	}
@@ -237,7 +237,7 @@ func (s *Store) abandonStart(nodeID, ref string) error {
 // An unknown reference, or a start of another machine, comes back with an empty
 // rec.Ref and the caller refuses it. A start that is closed cannot be declared
 // not started: the worker is running. A start already declared returns false.
-func (s *Store) declareNotStarted(nodeID, ref, host, reason string) (rec workerStart, notice protocol.Message, noticed, first bool, err error) {
+func (s *Store) DeclareNotStarted(nodeID, ref, host, reason string) (rec WorkerStart, notice protocol.Message, noticed, first bool, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return
@@ -246,10 +246,10 @@ func (s *Store) declareNotStarted(nodeID, ref, host, reason string) (rec workerS
 	err = tx.QueryRow(`SELECT ref,node_id,owner,project,harness,permissions,state FROM worker_starts WHERE ref=? AND node_id=?`, ref, nodeID).
 		Scan(&rec.Ref, &rec.NodeID, &rec.Owner, &rec.Project, &rec.Harness, &rec.Permissions, &rec.State)
 	if errors.Is(err, sql.ErrNoRows) {
-		return workerStart{}, notice, false, false, nil
+		return WorkerStart{}, notice, false, false, nil
 	}
 	if err != nil {
-		return workerStart{}, notice, false, false, err
+		return WorkerStart{}, notice, false, false, err
 	}
 	switch rec.State {
 	case "not_started":
@@ -260,7 +260,7 @@ func (s *Store) declareNotStarted(nodeID, ref, host, reason string) (rec workerS
 	if _, err = tx.Exec(`UPDATE worker_starts SET state='not_started', closed_at=? WHERE ref=? AND state IN ('open', 'starting')`, s.now().UnixNano(), ref); err != nil {
 		return
 	}
-	notice, noticed, err = s.notStartedNotice(tx, rec, host, reason)
+	notice, noticed, err = s.deps.NotStartedNotice(tx, rec, host, reason)
 	if err != nil {
 		return
 	}
@@ -281,7 +281,7 @@ func (s *Store) OpenStarts() (int, error) {
 
 // authorizeWorkerTask accepts a marker from the worker's machine, or from
 // the owner's machine relaying a start the gateway gave that worker's host.
-func (s *Store) authorizeWorkerTask(senderNode string, p protocol.MsgSend) (bool, error) {
+func (s *Store) AuthorizeWorkerTask(senderNode string, p protocol.MsgSend) (bool, error) {
 	var host, owner string
 	err := s.db.QueryRow(`SELECT node_id, CASE WHEN json_valid(worker) THEN COALESCE(json_extract(worker,'$.owner'),'') ELSE '' END FROM sessions WHERE id=? AND worker<>''`, p.Recipient).Scan(&host, &owner)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -331,8 +331,8 @@ func (s *Store) ExpireStarts(unknownTimeout time.Duration) ([]protocol.Message, 
 	rows.Close()
 
 	for _, u := range unknowns {
-		host := s.hostname(u.nodeID)
-		_, n, noticed, first, err := s.declareNotStarted(u.nodeID, u.ref, host, "the machine did not confirm starting the worker")
+		host := s.deps.Hostname(u.nodeID)
+		_, n, noticed, first, err := s.DeclareNotStarted(u.nodeID, u.ref, host, "the machine did not confirm starting the worker")
 		if err == nil && first && noticed {
 			notices = append(notices, n)
 		}
@@ -343,7 +343,7 @@ func (s *Store) ExpireStarts(unknownTimeout time.Duration) ([]protocol.Message, 
 
 // resetStartingStarts resets any starts left in 'starting' state back to 'open'
 // when the gateway restarts.
-func (s *Store) resetStartingStarts() error {
+func (s *Store) ResetStartingStarts() error {
 	_, err := s.db.Exec(`UPDATE worker_starts SET state='open' WHERE state='starting'`)
 	return err
 }

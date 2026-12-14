@@ -1,0 +1,283 @@
+package workers
+
+import (
+	"database/sql"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
+)
+
+// The model track record (decision 0022).
+
+// workerTaskID reads a root recovered from an older continuation.
+func (s *Store) WorkerTaskID(session string) (string, error) {
+	var id string
+	err := s.db.QueryRow(`SELECT task_id FROM worker_runs WHERE session_id=? AND task_id<>'' ORDER BY id DESC LIMIT 1`, session).Scan(&id)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return id, err
+}
+
+// RecordWorkerRun adds one ended worker run. The gateway calls it when a
+// machine reports "worker.stopped".
+func (s *Store) RecordWorkerRun(r protocol.WorkerRun) error {
+	if r.NodeID == "" || r.Harness == "" || r.Outcome == "" {
+		return reject("a worker run needs a node, a harness and an outcome")
+	}
+	switch r.Outcome {
+	case protocol.OutcomeComplete, protocol.OutcomePartial, protocol.OutcomeFailed, protocol.OutcomeTimedOut, protocol.OutcomeStopped, protocol.OutcomeInfra:
+	default:
+		return reject("unknown worker outcome %q", r.Outcome)
+	}
+	if r.EndedAt == 0 {
+		r.EndedAt = s.now().Unix()
+	}
+	if r.RunSeconds < 0 {
+		r.RunSeconds = 0
+	}
+	if r.Continue < 0 {
+		r.Continue = 0
+	}
+	if r.Fix < 0 {
+		r.Fix = 0
+	}
+	if r.Midrun < 0 {
+		r.Midrun = 0
+	}
+	if r.AutoContinue < 0 {
+		r.AutoContinue = 0
+	}
+	var files, lines any
+	var complete any = r.Complete
+	early := false
+	if e := r.Evidence; e != nil {
+		files, lines, early = e.FilesChanged, e.LinesChanged, e.EarlyQuit
+		if r.Complete == nil {
+			complete = e.Complete
+		}
+		r.RunSeconds = e.RunSeconds
+	}
+	// The price book loads through the store's own handle, so it is read before
+	// the transaction starts.
+	book := s.PriceBook()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	tokens, err := runUsageTx(tx, r.SessionID)
+	if err != nil {
+		return err
+	}
+	var cost any
+	if p, _, ok := book.PriceOf(protocol.PickerModelKey(r.Harness, r.Model)); ok && !tokens.Zero() {
+		cost = p.Cost(tokens)
+	}
+	_, err = tx.Exec(`INSERT INTO worker_runs (node_id, session_id, harness, model, outcome, started_at, ended_at, run_seconds, continue_count, fix_count, auto_continue_count, caller, caller_session_id, difficulty, touches, difficulty_used, task_id, midrun_count, counters_known, files_changed, lines_changed, worker_complete, early_quit, caller_agent_id, cause, usage_in, usage_out, usage_reasoning, usage_cache_read, usage_cache_write, cost_usd, run_generation)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1, ?,?,?,?, CASE WHEN EXISTS(SELECT 1 FROM worker_starts WHERE session_id=? AND owner=?) THEN (SELECT caller_agent_id FROM worker_starts WHERE session_id=? AND owner=? ORDER BY created_at DESC,rowid DESC LIMIT 1) ELSE (SELECT agent_id FROM sessions WHERE id=?) END, ?,?,?,?,?,?,?,?)`, r.NodeID, r.SessionID, r.Harness, r.Model, r.Outcome, r.StartedAt, r.EndedAt, r.RunSeconds, r.Continue, r.Fix, r.AutoContinue, r.Caller, r.CallerSessionID, r.Difficulty, strings.Join(r.Touches, ","), r.DifficultyUsed, r.TaskID, r.Midrun, files, lines, complete, early, r.SessionID, r.CallerSessionID, r.SessionID, r.CallerSessionID, r.CallerSessionID, causeOrUnknown(r.Cause),
+		tokens.In, tokens.Out, tokens.Reasoning, tokens.CacheRead, tokens.CacheWrite, cost, r.RunGeneration)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE sessions SET worker_run_active=0 WHERE id=? AND node_id=? AND worker<>'' AND (?=0 OR worker_run_generation=?)`, r.SessionID, r.NodeID, r.RunGeneration, r.RunGeneration); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return s.RefreshPicker()
+}
+
+// TrackRecords counts the worker runs of the last window, per harness and
+// model. A nodeID keeps one machine's runs; empty counts every machine. It
+// counts the rows of the copy of worker_runs that runsSnapshot keeps, so it
+// does not scan the table.
+func (s *Store) TrackRecords(nodeID string, window time.Duration) ([]protocol.TrackRecord, error) {
+	if window <= 0 {
+		window = protocol.TrackRecordDays * 24 * time.Hour
+	}
+	cut := s.now().Add(-window).Unix()
+	snap, err := s.RunsSnapshot()
+	if err != nil {
+		return nil, err
+	}
+	type key struct{ harness, model string }
+	order := []key{}
+	byKey := map[key]*protocol.TrackRecord{}
+	durations := map[key][]int64{}
+	for _, r := range snap.since(cut) {
+		if nodeID != "" && r.nodeID != nodeID {
+			continue
+		}
+		k := key{r.harness, r.model}
+		tr := byKey[k]
+		if tr == nil {
+			tr = &protocol.TrackRecord{Harness: r.harness, Model: r.model, Resumable: protocol.HarnessCanResume(r.harness)}
+			byKey[k] = tr
+			order = append(order, k)
+		}
+		tr.Runs++
+		tr.Continue += r.cont
+		tr.Fix += r.fix
+		tr.AutoContinue += r.auto
+		if r.early {
+			tr.EarlyQuits++
+		}
+		switch r.outcome {
+		case protocol.OutcomeComplete:
+			tr.Complete++
+		case protocol.OutcomePartial:
+			tr.Partial++
+		case protocol.OutcomeFailed:
+			tr.Failed++
+		case protocol.OutcomeTimedOut:
+			tr.TimedOut++
+		case protocol.OutcomeStopped:
+			tr.Stopped++
+		case protocol.OutcomeInfra:
+			tr.Infra++
+		}
+		if r.runSeconds > 0 {
+			durations[k] = append(durations[k], r.runSeconds)
+		}
+	}
+	// The records come out by harness and then model, as the old query sorted
+	// them. The text compare is byte by byte, as SQLite's default one.
+	sort.Slice(order, func(i, j int) bool {
+		if order[i].harness != order[j].harness {
+			return order[i].harness < order[j].harness
+		}
+		return order[i].model < order[j].model
+	})
+	out := make([]protocol.TrackRecord, 0, len(order))
+	for _, k := range order {
+		tr := byKey[k]
+		tr.MedianRunSeconds = median(durations[k])
+		out = append(out, *tr)
+	}
+	return out, nil
+}
+
+// TrackRecord returns the record of one harness and model, or ok false when
+// it has no runs in the window.
+func (s *Store) TrackRecord(nodeID, harness, model string, window time.Duration) (*protocol.TrackRecord, bool, error) {
+	all, err := s.TrackRecords(nodeID, window)
+	if err != nil {
+		return nil, false, err
+	}
+	for i := range all {
+		if all[i].Harness == harness && all[i].Model == model {
+			return &all[i], true, nil
+		}
+	}
+	return nil, false, nil
+}
+
+// median returns the middle run time, or 0 when there is none.
+func median(values []int64) int64 {
+	if len(values) == 0 {
+		return 0
+	}
+	v := append([]int64(nil), values...)
+	sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
+	m := len(v) / 2
+	if len(v)%2 == 1 {
+		return v[m]
+	}
+	return int64(math.Round(float64(v[m-1]+v[m]) / 2))
+}
+
+// WorkerSessionFacts reads the harness, model and start the gateway stored for
+// a worker session. An older machine may send a worker.stopped without them.
+func (s *Store) WorkerSessionFacts(sessionID string) (startedAt int64, harness, model string, ok bool, err error) {
+	var ns int64
+	err = s.db.QueryRow(`SELECT worker_started, harness, model FROM sessions WHERE id = ?`, sessionID).
+		Scan(&ns, &harness, &model)
+	if err == sql.ErrNoRows {
+		return 0, "", "", false, nil
+	}
+	if err != nil {
+		return 0, "", "", false, err
+	}
+	return ns / int64(time.Second), harness, model, true, nil
+}
+
+// workerRunModel is the model of a worker session's last run, which its
+// machine reported from its own record: the model a continue or a resume
+// starts again. The session's own model is what the harness said, and
+// OpenCode says none. With no run, it is fallback.
+func (s *Store) WorkerRunModel(sessionID, fallback string) (string, error) {
+	var m string
+	err := s.db.QueryRow(`SELECT model FROM worker_runs WHERE session_id = ? AND model <> '' ORDER BY id DESC LIMIT 1`, sessionID).Scan(&m)
+	if err == sql.ErrNoRows {
+		return fallback, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return m, nil
+}
+
+// RecentWorkerFailures returns models with a real failed run in the failure window.
+// A stopped run is neutral and does not count as a model failure.
+// FailuresTables are the tables RecentWorkerFailures reads. Keep it equal to the
+// query there (see readThrough).
+var FailuresTables = []string{"worker_runs"}
+
+// RecentWorkerFailures returns the models that failed lately on a node. The read
+// is kept until worker_runs is written, and never past the second it was read in:
+// the failures are those of the last few hours by the clock. Each caller gets a
+// copy.
+func (s *Store) RecentWorkerFailures(nodeID, harness string) (map[string]bool, error) {
+	v, err := s.readThrough("failures|"+nodeID+"|"+harness, FailuresTables, true, func() (any, error) {
+		return s.recentWorkerFailuresRead(nodeID, harness)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return copyOf(v.(map[string]bool)), nil
+}
+
+func (s *Store) recentWorkerFailuresRead(nodeID, harness string) (map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT model FROM worker_runs WHERE node_id = ? AND harness = ? AND outcome = ? AND ended_at >= ?`, nodeID, harness, protocol.OutcomeFailed, s.now().Add(-protocol.ModelFailureHours*time.Hour).Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var model string
+		if err := rows.Scan(&model); err != nil {
+			return nil, err
+		}
+		out[model] = true
+	}
+	return out, rows.Err()
+}
+
+// recentEarlyQuitLevels keeps the ordinary failure window, scoped to the
+// difficulty of each attempt. Existing failure scoring remains unchanged.
+func (s *Store) RecentEarlyQuitLevels(node string) (map[string]map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT harness,model,difficulty FROM worker_runs WHERE node_id=? AND early_quit=1 AND ended_at>=?`, node, s.now().Add(-protocol.ModelFailureHours*time.Hour).Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[string]bool{}
+	for rows.Next() {
+		var h, m, d string
+		if err := rows.Scan(&h, &m, &d); err != nil {
+			return nil, err
+		}
+		key := h + "\x00" + m
+		if out[key] == nil {
+			out[key] = map[string]bool{}
+		}
+		out[key][d] = true
+	}
+	return out, rows.Err()
+}

@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import "sort"
 
@@ -15,7 +15,7 @@ type runRow struct {
 // order. Nothing in it depends on the clock, so a window cut is applied by
 // the reader. It is valid for one version of the table. The rows are shared
 // between callers and must be treated as read only.
-type runsSnapshot struct {
+type RunsSnapshot struct {
 	version int64
 	rows    []runRow
 }
@@ -24,7 +24,7 @@ type runsSnapshot struct {
 // reads one number per call and reloads the table only when SQLite bumped the
 // version (the gateway_state key worker_runs_version), which a trigger does on
 // every insert, update and delete.
-func (s *Store) runsSnapshot() (*runsSnapshot, error) {
+func (s *Store) RunsSnapshot() (*RunsSnapshot, error) {
 	s.runsMu.Lock()
 	defer s.runsMu.Unlock()
 	// The version is read before the rows. A write between the two reads leaves
@@ -44,13 +44,13 @@ func (s *Store) runsSnapshot() (*runsSnapshot, error) {
 	return snap, nil
 }
 
-func (s *Store) loadRunsSnapshot(version int64) (*runsSnapshot, error) {
+func (s *Store) loadRunsSnapshot(version int64) (*RunsSnapshot, error) {
 	rows, err := s.db.Query(`SELECT node_id,session_id,task_id,model,harness,outcome,ended_at,run_seconds,continue_count,fix_count,auto_continue_count,early_quit FROM worker_runs ORDER BY ended_at,id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	snap := &runsSnapshot{version: version}
+	snap := &RunsSnapshot{version: version}
 	for rows.Next() {
 		var r runRow
 		if err := rows.Scan(&r.nodeID, &r.session, &r.task, &r.model, &r.harness, &r.outcome, &r.ended, &r.runSeconds, &r.cont, &r.fix, &r.auto, &r.early); err != nil {
@@ -66,7 +66,7 @@ func (s *Store) loadRunsSnapshot(version int64) (*runsSnapshot, error) {
 
 // since returns the rows that ended at or after cut. The rows are in end time
 // order, so they are a tail of the slice.
-func (snap *runsSnapshot) since(cut int64) []runRow {
+func (snap *RunsSnapshot) since(cut int64) []runRow {
 	i := sort.Search(len(snap.rows), func(i int) bool { return snap.rows[i].ended >= cut })
 	return snap.rows[i:]
 }
