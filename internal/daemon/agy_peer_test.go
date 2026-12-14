@@ -1132,8 +1132,14 @@ func TestAgyPeerDeliveryRecordFailureDoesNotReturnMessage(t *testing.T) {
 	if _, err := n.d.st.db.Exec(`CREATE TRIGGER reject_hook_delivery BEFORE INSERT ON delivered BEGIN SELECT RAISE(FAIL, 'disk failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if out := hook("PreInvocation"); len(out) != 0 {
-		t.Fatalf("hook returned a message without a durable record: %#v", out)
+	// The first turn also carries the session's charter, which is not a queued
+	// message. The rule is about the message: it is not returned without a record.
+	out, err := json.Marshal(hook("PreInvocation"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "keep queued") {
+		t.Fatalf("hook returned a message without a durable record: %s", out)
 	}
 	a.mu.Lock()
 	count := len(a.pending["main"])

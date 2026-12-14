@@ -88,9 +88,14 @@ type agyHookReply struct {
 	// typed are the messages typed into the idle pane whose turn this hook
 	// shows. They reached agy as typed text, not in this reply.
 	typed []string
+	// charter records the charter this reply carries, once it is written.
+	charter func()
 }
 
 func (r *agyHookReply) confirm(writeErr error) {
+	if writeErr == nil && r.charter != nil {
+		r.charter()
+	}
 	r.confirmTyped()
 	if len(r.messages) == 0 {
 		return
@@ -145,9 +150,10 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 		return nil, err
 	}
 	// The charter comes from the gateway, so it is read before the adapter lock.
-	line := ""
+	// Nothing is recorded here: the send is recorded once the reply is written.
+	var plan charterPlan
 	if e.Event == "PreInvocation" && !d.agyWorkerConversation(e.ConversationID) {
-		line = d.sessionWorkModeLine(d.agySessionID(e.ConversationID))
+		plan = d.agyTurnPlan(e.ConversationID)
 	}
 	a, _ := d.adapters["agy"].(*agyAdapter)
 	if a != nil {
@@ -199,7 +205,7 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 		a.noteOwnerInput(e.ConversationID, e.LastUserInput)
 	}
 	a.wake()
-	return a.takeHook(e, pid, line), nil
+	return a.takeHook(e, pid, plan), nil
 }
 
 // agySessionID is the gateway session ID of an interactive agy conversation, or
@@ -213,36 +219,52 @@ func (d *Daemon) agySessionID(conversation string) string {
 	return ""
 }
 
-// agyWorkModeBudget bounds the charter read of an agy turn. The hook runner
-// waits five seconds for the daemon, and a slow gateway must not hold the turn
-// that long. A turn that misses the line gets it on the next turn.
-const agyWorkModeBudget = time.Second
-
-// sessionWorkModeLine is the work mode line of a session's charter, as its
-// charter text holds it. "" when the session has none, or the gateway cannot
-// answer in time. It takes no daemon lock: the gateway call must not run under one.
-func (d *Daemon) sessionWorkModeLine(sid string) string {
+// agyTurnPlan is what an agy turn sends of its session's charter: the full
+// charter on the first turn, then only what changed, as the Claude Code hook
+// sends it. Nothing when the session is unknown or the charter cannot be read.
+func (d *Daemon) agyTurnPlan(conversation string) charterPlan {
+	sid := d.agySessionID(conversation)
 	if sid == "" {
-		return ""
+		return charterPlan{}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), agyWorkModeBudget)
-	defer cancel()
-	got, ok := d.policyOf(ctx, sid)
+	charter, notes, ok := d.agyCharterRead(sid)
 	if !ok {
-		return ""
+		return charterPlan{}
 	}
-	return protocol.WorkModeTextLine(got.Charter)
+	return d.charterSends.planSend(sid, charter, notes)
 }
 
-// withWorkModeStep puts the work mode line in front of a reply's steps. agy
-// reads no charter text except its start instructions, so the line reaches an
-// agy turn as a user message at the turn's start: the place a waiting message
-// goes too.
-func withWorkModeStep(reply *agyHookReply, line string) *agyHookReply {
-	steps := []map[string]string{{"userMessage": "[agent-net] " + line}}
+// withCharterStep puts a session's charter in front of a reply's steps. agy
+// reads no charter text except its start instructions, so the charter reaches an
+// agy turn as a user message at the turn's start, the place a waiting message
+// goes too. The charter is recorded as sent only when the reply is written.
+func withCharterStep(reply *agyHookReply, plan charterPlan, d *Daemon) *agyHookReply {
+	steps := []map[string]string{{"userMessage": plan.text}}
 	if existing, ok := reply.value["injectSteps"].([]map[string]string); ok {
 		steps = append(steps, existing...)
 	}
 	reply.value["injectSteps"] = steps
+	reply.charter = func() {
+		write := d.charterSends.record(plan)
+		write()
+	}
 	return reply
+}
+
+// agyCharterBudget bounds the charter read of an agy turn. The hook runner
+// waits five seconds for the daemon, and a slow gateway must not hold the turn
+// that long. A turn that misses the charter sends it on the next turn.
+const agyCharterBudget = time.Second
+
+// agyCharterRead is the charter and the notes of a session, as a turn reads them
+// through the cached policy answer. ok is false when the gateway cannot answer
+// in time. It takes no daemon lock: the gateway call must not run under one.
+func (d *Daemon) agyCharterRead(sid string) (charter, notes string, ok bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), agyCharterBudget)
+	defer cancel()
+	got, ok := d.policyOf(ctx, sid)
+	if !ok {
+		return "", "", false
+	}
+	return got.Charter, got.Notes, true
 }
