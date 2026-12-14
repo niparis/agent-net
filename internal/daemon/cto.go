@@ -225,7 +225,11 @@ func (d *Daemon) endCTOConversation(harness string, graphAfter int64) error {
 	if _, err = tx.Exec(`DELETE FROM cto_actions WHERE session_id='' AND harness=?`, harness); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`INSERT INTO cto(id,session_id,graph_after) VALUES(1,'',?) ON CONFLICT(id) DO UPDATE SET graph_after=excluded.graph_after`, graphAfter); err != nil {
+	insert := `INSERT INTO cto(id,session_id,graph_after) VALUES(1,'',?) ON CONFLICT(id) DO UPDATE SET graph_after=excluded.graph_after`
+	if harness == "claude" {
+		insert = `INSERT INTO cto(id,session_id,claude_graph_after) VALUES(1,'',?) ON CONFLICT(id) DO UPDATE SET claude_graph_after=excluded.claude_graph_after`
+	}
+	if _, err = tx.Exec(insert, graphAfter); err != nil {
 		return err
 	}
 	if err = setCTOConversationExec(tx, harness, ""); err != nil {
