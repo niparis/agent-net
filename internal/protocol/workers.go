@@ -430,7 +430,8 @@ type (
 		// project is on several.
 		MachineNote string `json:"machine_note,omitempty"`
 		// Phases is how long the gateway spent on each part of the start, for
-		// the daemon's slow log ("picker=12 launch=40", milliseconds).
+		// the daemon's slow log ("picker=12 brief_repo=3 launch=40",
+		// milliseconds).
 		Phases string `json:"phases,omitempty"`
 		// Permissions is the worker permission level of the project.
 		Permissions string `json:"permissions,omitempty"`

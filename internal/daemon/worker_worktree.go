@@ -20,6 +20,8 @@ import (
 // worker then runs in it.
 func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ...string) error {
 	main := w.path
+	// The base lookup and its fetch of origin are the start's git_fetch phase.
+	fetchBegan := time.Now()
 	// A config.lock git left behind blocks `git worktree add` and the branch
 	// upstream write that follows it.
 	d.removeStaleConfigLock(main)
@@ -59,6 +61,7 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 	if !remoteBase {
 		base = d.workerStartBase(ctx, main, requestedName, base)
 	}
+	w.gitFetchMS = time.Since(fetchBegan).Milliseconds()
 	dir := filepath.Join(d.cfg.StateDir, "worktrees", w.id)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return err
@@ -87,6 +90,7 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 	} else {
 		args = append(args, "-b", branch, base)
 	}
+	addBegan := time.Now()
 	if _, err := gitOutWithContext(ctx, main, args...); err != nil {
 		var gitErr *workerGitError
 		if errors.As(err, &gitErr) {
@@ -102,6 +106,7 @@ func (d *Daemon) createWorktree(ctx context.Context, w *worker, requestedBase ..
 		}
 		return fmt.Errorf("cannot make a worktree: %w", err)
 	}
+	w.worktreeMS = time.Since(addBegan).Milliseconds()
 	if err := setWorktreeUpstream(ctx, main, branch); err != nil {
 		d.Logf("worker %s: branch upstream: %v", w.id, err) // the worker can still push with an explicit branch
 	}

@@ -208,6 +208,10 @@ type worker struct {
 	logPath      string
 	// Worktree isolation (W13).
 	mainPath, worktree, branch, base string
+	// The start's node-side phases in milliseconds, for the worker.started
+	// line: the fetch and prep of the base, the worktree add, and the harness
+	// launch. The start's own goroutine writes and reads them, so no lock.
+	gitFetchMS, worktreeMS, spawnMS int64
 	// mcpServers is the start's "approve" or "disable" for a Claude worker. It is
 	// applied at the first launch and not kept: the choice lives in the folder.
 	mcpServers string
@@ -885,7 +889,9 @@ func (d *Daemon) finishWorkerStart(ctx context.Context, l protocol.WorkerLaunch,
 		err2 = d.createWorktree(cctx, w, l.Base)
 	}
 	if err2 == nil {
+		spawnBegan := time.Now()
 		err2 = ln.start(cctx, d, w)
+		w.spawnMS = time.Since(spawnBegan).Milliseconds()
 	}
 	if err := err2; err != nil {
 		tail := d.workerLogTail(w)
@@ -899,10 +905,11 @@ func (d *Daemon) finishWorkerStart(ctx context.Context, l protocol.WorkerLaunch,
 	}
 	d.wmu.Lock()
 	sid, wt, br := w.sessionID, w.worktree, w.branch
+	gitFetchMS, worktreeMS, spawnMS := w.gitFetchMS, w.worktreeMS, w.spawnMS
 	d.wmu.Unlock()
 	d.recordWorkerAssessment(w, l.Assessment)
-	d.Logf("worker.started worker=%s session=%s project=%s path=%s harness=%s model=%s owner=%s pid=%d worktree=%s branch=%s",
-		w.id, sid, w.project, w.path, w.harness, w.model, w.owner, w.pid, wt, br)
+	d.Logf("worker.started worker=%s session=%s project=%s path=%s harness=%s model=%s owner=%s pid=%d worktree=%s branch=%s git_fetch_ms=%d worktree_ms=%d spawn_ms=%d",
+		w.id, sid, w.project, w.path, w.harness, w.model, w.owner, w.pid, wt, br, gitFetchMS, worktreeMS, spawnMS)
 	return protocol.WorkerLaunched{SessionID: sid, WorkerID: w.id, Worktree: wt, Branch: br, ProjectRules: rules, OSSandbox: w.osSandbox}, nil
 }
 

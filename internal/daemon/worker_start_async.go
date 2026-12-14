@@ -72,7 +72,7 @@ func (p *callPhases) note(name, detail string) {
 	p.extra[name] = detail
 }
 
-// String is "validate=1 precheck=5 judge=30123 gateway=80(picker=12 launch=40)".
+// String is "validate=1 precheck=5 judge=30123 gateway=80(picker=12 brief_repo=3 launch=40)".
 func (p *callPhases) String() string {
 	if p == nil {
 		return ""
