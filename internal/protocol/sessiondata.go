@@ -249,6 +249,9 @@ type EnterRequest struct {
 	// own remote client instead of an ssh attach. The TUI and the CLI do not
 	// set it.
 	HerdrClient bool `json:"herdr_client,omitempty"`
+	// HerdrVersion is the herdr version of the asking machine, so the machine
+	// that holds the session can update an older herdr before it answers.
+	HerdrVersion string `json:"herdr_version,omitempty"`
 }
 
 // EnterPlan answers OpSessionEnter. OpenedHerdr means the daemon already opened
@@ -287,6 +290,10 @@ type EnterPlan struct {
 	// OpenedHerdr means the daemon runs the command in a pane of agent-net's
 	// herdr server, so there is nothing to run here (decision 0154).
 	OpenedHerdr bool `json:"opened_herdr,omitempty"`
+	// HerdrVersion is the herdr version the asking machine needs to open
+	// HerdrPane with `herdr --remote`: an older client would put itself over a
+	// newer herdr on the machine that holds the session.
+	HerdrVersion string `json:"herdr_version,omitempty"`
 	// MoveToBackground says the session runs in a terminal the owner started,
 	// so it has nothing to attach to. The front end offers to move it to the
 	// background (SessionResumeRequest.MoveToBackground); the plan has no Argv.

@@ -213,7 +213,7 @@ func (d *Daemon) stopLocalHarness(ctx context.Context, id string) (protocol.Sess
 		if !found {
 			return terminalStop()
 		}
-		bin := d.herdrBinary(h.bin)
+		bin := d.paneHerdr(h)
 		if bin == "" {
 			return terminalStop()
 		}
@@ -379,7 +379,7 @@ func (d *Daemon) stopTerminalSession(ctx context.Context, ls *localSession, info
 	d.markOwnerStop(ls, true)
 	fail := func(err error) (int, error) { d.markOwnerStop(ls, false); return 0, err }
 	if h, found := findHerdrPane(pid); found {
-		if bin := d.herdrBinary(h.bin); bin != "" && d.isAgentNetHerdr(bin, h.socket) {
+		if bin := d.paneHerdr(h); bin != "" && d.isAgentNetHerdr(bin, h.socket) {
 			panes, err := d.herdrPanes(bin, h.socket)
 			if err != nil {
 				return fail(err)

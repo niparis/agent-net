@@ -19,6 +19,10 @@ func (d *Daemon) machineHealth() *protocol.MachineHealth {
 		}
 		h.Helpers[name] = path
 	}
+	// The herdr agent-net runs, which may not be the first one on PATH.
+	if bin := d.herdrBinary(""); bin != "" {
+		h.Helpers["herdr"], h.HerdrVersion = bin, d.herdrVersion(bin)
+	}
 	if runtime.GOOS == "linux" {
 		// Claude Code's sandbox needs these on the worker PATH (claude_sandbox.go).
 		search := d.workerSearchPATH()

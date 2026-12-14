@@ -1294,6 +1294,9 @@ func (d *Daemon) onOperatorFrame(ctx context.Context, l *link, typ, id string, r
 			err = errors.New("bad node.session_enter")
 		} else {
 			var plan protocol.EnterPlan
+			if q.HerdrClient {
+				d.herdrCatchUp(ctx, q.HerdrVersion)
+			}
 			if handled, p, ctoErr := d.ctoEnterQuery(ctx, q, true); handled {
 				plan, err = p, ctoErr
 			} else {
@@ -1301,7 +1304,7 @@ func (d *Daemon) onOperatorFrame(ctx context.Context, l *link, typ, id string, r
 				plan, err = d.localEnter(ctx, q, true)
 			}
 			// The asker logs in over ssh with this machine's user, not its own.
-			data = d.withLoginUser(plan)
+			data = d.stampHerdrVersion(d.withLoginUser(plan))
 		}
 	case "node.session_text":
 		var q protocol.TextQuery

@@ -337,6 +337,10 @@ type Config struct {
 	// login shell's PATH. Tests set it so they never run the harnesses of the
 	// machine.
 	HarnessSearch *harnesses.Options
+	// InstallHerdr runs herdr's installer when herdr here is too old to work
+	// with a newer one (herdr_update.go). Nil never updates herdr, so a test
+	// never runs the installer by accident.
+	InstallHerdr func(context.Context) error
 	// EnterSSH lets the TUI enter a session on another machine through `ssh -t`
 	// (enter_ssh in node.json, on unless false). EnterSSHHosts maps a host name
 	// to its ssh target.
@@ -492,6 +496,11 @@ type Daemon struct {
 	herdrOwnSocket   string // agent-net's herdr server, once herdr named it
 	herdrOwnConfPID  int    // the server process known to run with agent-net's config
 	herdrOwnNotePID  int    // the server process the owner was told about
+	// herdrVersionMu guards the version of each herdr binary and the installer
+	// run in progress (herdr_update.go).
+	herdrVersionMu   sync.Mutex
+	herdrVersions    map[string]herdrVersionEntry
+	herdrInstalling  chan struct{}
 	cto              ctoRuntime
 	claudeCTO        claudeRoleRuntime
 	ownerCodexMu     sync.Mutex
@@ -912,6 +921,12 @@ func (d *Daemon) Start(ctx context.Context) error {
 	}
 	d.startUsage(ctx)
 	d.startAutoCompactionLoop(ctx)
+	// An agent-net herdr server newer than the herdr here refuses every call
+	// to it, so this does not wait for an Enter.
+	if d.cfg.InstallHerdr != nil {
+		d.wg.Add(1)
+		go func() { defer d.wg.Done(); d.herdrCatchUp(ctx, "") }()
+	}
 	if d.cfg.ApplyIntegrations != nil {
 		d.wg.Add(1)
 		go func() { defer d.wg.Done(); d.integrationsLoop(ctx) }()

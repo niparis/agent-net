@@ -378,6 +378,8 @@ On macOS each new agent-net binary is signed on the machine before it is put in 
 
 Herdr is the owner's own tool, not part of an agent-net release. When setup finds no herdr, it downloads herdr's official installer from `https://herdr.dev/install.sh` over HTTPS and runs it with `sh`. Setup trusts that download through TLS; herdr's script then checks the release manifest's SHA-256 before it installs the binary. The installer writes `~/.local/bin/herdr` and needs no sudo. `--no-herdr` skips the download and the install.
 
+The daemon also runs the same installer, the same way, when the herdr it runs is older than agent-net's own herdr server or than the herdr of a machine it opens a session with ([reference](reference.md#herdr-versions), decision [0222](decisions/0222-keep-herdr-current.md)). No one is asked first. The other machine only supplies a version number, which is read as three numbers: it cannot choose what is downloaded.
+
 ## Transport
 
 - The gateway makes its own CA on first start (ECDSA P-256, valid 10 years) and a server certificate signed by it (valid 1 year, re-issued at each start). The CA key `ca.key` and the server key are written with mode 0600.

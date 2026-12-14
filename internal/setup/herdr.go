@@ -1,28 +1,22 @@
 package setup
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
-	"regexp"
-	"strings"
-	"time"
 
 	"github.com/niparis/agent-net/internal/daemon"
 )
 
 const (
-	herdrStepName   = "herdr"
-	herdrInstallURL = "https://herdr.dev/install.sh"
-	herdrDocsURL    = "https://herdr.dev/tui/docs/install/"
+	herdrStepName = "herdr"
+	herdrDocsURL  = "https://herdr.dev/tui/docs/install/"
 )
 
 // These are variables so tests can run setup without a network download.
 var (
 	findHerdr    = daemon.FindHerdr
-	installHerdr = installHerdrOfficial
+	installHerdr = daemon.InstallHerdr
 )
 
 // SetHerdrForTesting replaces herdr's lookup and installer and returns a
@@ -60,7 +54,7 @@ func (r *runner) herdr(ctx context.Context) {
 		r.herdrFailed(errors.New("installed but not found"))
 		return
 	}
-	version := herdrVersionOf(ctx, bin)
+	version := daemon.HerdrVersion(ctx, bin)
 	if version == "" {
 		version = "unknown"
 	}
@@ -71,70 +65,4 @@ func (r *runner) herdr(ctx context.Context) {
 // summary and the other steps.
 func (r *runner) herdrFailed(err error) {
 	fmt.Fprintf(r.Out, "%-21s %s\n", herdrStepName, r.colors.attention("failed ("+err.Error()+"; install it from "+herdrDocsURL+")"))
-}
-
-// installHerdrOfficial runs herdr's documented Linux and macOS installer. It
-// installs a user-level binary in ~/.local/bin and never uses sudo.
-func installHerdrOfficial(ctx context.Context) error {
-	curl, err := exec.LookPath("curl")
-	if err != nil {
-		return errors.New("curl is not installed")
-	}
-	sh, err := exec.LookPath("sh")
-	if err != nil {
-		return errors.New("sh is not installed")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
-	defer cancel()
-	var fetchErr bytes.Buffer
-	fetch := exec.CommandContext(ctx, curl, "-fsSL", herdrInstallURL)
-	fetch.Stderr = &fetchErr
-	script, err := fetch.Output()
-	if err != nil {
-		return fmt.Errorf("download the installer: %s", lastLine(fetchErr.String(), err))
-	}
-	var out bytes.Buffer
-	install := exec.CommandContext(ctx, sh)
-	install.Stdin = bytes.NewReader(script)
-	install.Stdout = &out
-	install.Stderr = &out
-	if err := install.Run(); err != nil {
-		return fmt.Errorf("installer: %s", lastLine(out.String(), err))
-	}
-	return nil
-}
-
-var ansiSGR = regexp.MustCompile(`\x1b\[[0-9;]*m`)
-
-// lastLine returns the last non-empty line of a command's output, without
-// color escapes. Herdr's installer decorates its output, and its reason is the
-// last line.
-func lastLine(out string, err error) string {
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if line := strings.TrimSpace(ansiSGR.ReplaceAllString(lines[i], "")); line != "" {
-			return line
-		}
-	}
-	return err.Error()
-}
-
-// herdrVersionOf asks the binary for its version. Herdr prints "herdr 0.9.5";
-// the line shows only the version.
-func herdrVersionOf(ctx context.Context, path string) string {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "--version").Output()
-	if err != nil {
-		return ""
-	}
-	line := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
-	fields := strings.Fields(line)
-	if len(fields) > 0 && strings.EqualFold(fields[0], "herdr") {
-		fields = fields[1:]
-	}
-	if len(fields) == 0 {
-		return ""
-	}
-	return strings.TrimPrefix(fields[0], "v")
 }

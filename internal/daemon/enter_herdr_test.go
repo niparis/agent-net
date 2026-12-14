@@ -125,7 +125,7 @@ func (f *fakeHerdr) readOnly(t *testing.T) {
 			continue
 		}
 		command := fields[2]
-		if !strings.HasPrefix(command, "pane list") && !strings.HasPrefix(command, "pane process-info") && !strings.HasPrefix(command, "session list") {
+		if !strings.HasPrefix(command, "pane list") && !strings.HasPrefix(command, "pane process-info") && !strings.HasPrefix(command, "session list") && command != "--version" {
 			t.Errorf("the owner's herdr got %q", command)
 		}
 	}

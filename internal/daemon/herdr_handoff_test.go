@@ -26,6 +26,7 @@ type fakeHerdrServer struct {
 	mu          sync.Mutex
 	attached    bool // a client is attached
 	noHandoff   bool // the herdr has no live handoff
+	version     string
 	methods     []string
 	runningWith string // HERDR_CONFIG_PATH of the server process
 	envLog      string // the fake herdr's record of each call's config path
@@ -98,7 +99,7 @@ func (f *fakeHerdrServer) serve(t *testing.T, conn net.Conn) {
 	var result any
 	switch req.Method {
 	case "ping":
-		result = map[string]any{"type": "pong", "capabilities": map[string]bool{"live_handoff": handoff}}
+		result = map[string]any{"type": "pong", "version": f.version, "capabilities": map[string]bool{"live_handoff": handoff}}
 	case "client.window_title.clear":
 		reason := "no_foreground_client"
 		if attached {
