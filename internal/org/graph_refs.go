@@ -154,7 +154,7 @@ func (s *Store) graphForRefRecords(ref *protocol.GraphRef, places bool) (protoco
 				n.Lead = &protocol.GraphRef{Kind: "agent", ID: lead}
 			}
 		}
-		limit, err := s.repAgentLimit(r.ID)
+		limit, err := s.RepoAgentLimit(r.ID)
 		if err != nil {
 			return g, err
 		}
@@ -496,4 +496,41 @@ func TypedHistoryEdge(e *protocol.Edge) {
 	if t == "agent" && e.To == protocol.CTONodeName {
 		e.ToRef.ID = "cto"
 	}
+}
+
+// SetNodeGraphRefs records every hello, including a downgraded daemon's report.
+// The version it reports is stored by SetNodeHello, in nodes.version, from the
+// same hello.
+func (s *Store) SetNodeGraphRefs(node, version string, supported bool) error {
+	supported = supported && s.isReleaseVersion(version)
+	_, err := s.db.Exec(`UPDATE nodes SET graph_refs_supported=? WHERE id=?`, supported, node)
+	return err
+}
+
+// EnableTypedGraph is called once when the gateway process starts. Tests that
+// build a gateway with New leave the Graph as the database has it.
+func (c *Coordinator) EnableTypedGraph() error { return c.store.EnableGraphRefs() }
+
+// GraphFrameAllowed refuses a Graph frame from a daemon that did not report
+// typed Graph support, once the typed Graph is on.
+func (s *Store) GraphFrameAllowed(supported bool, typ string) error {
+	on, err := s.GraphRefsEnabled()
+	if err != nil || !on || typ == "hello" {
+		return err
+	}
+	if !supported {
+		// Legacy and development daemons still need normal traffic, including
+		// upgrades. Do not let them use Graph operations whose identities may
+		// be ambiguous after the typed cutover.
+		for _, prefix := range []string{"graph.", "charter.", "edge.", "cto.graph_"} {
+			if strings.HasPrefix(typ, prefix) {
+				return reject("upgrade required: daemon must report typed Graph support in hello")
+			}
+		}
+		switch typ {
+		case "lead.set", "scope.set", "scope.remove", "query.graph", "node.add", "node.remove", "repo.create", "repo.archive", "agent.create", "agent.tombstone":
+			return reject("upgrade required: daemon must report typed Graph support in hello")
+		}
+	}
+	return nil
 }

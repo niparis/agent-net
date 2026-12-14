@@ -3,7 +3,6 @@
 package gateway
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -14,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +24,7 @@ import (
 	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/funnel"
 	"github.com/niparis/agent-net/internal/linkkeepalive"
+	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/ratelimit"
 	"github.com/niparis/agent-net/internal/workers"
@@ -158,6 +157,9 @@ type Gateway struct {
 	// workersOnce makes the workers coordinator once; workersCoord holds it.
 	workersOnce  sync.Once
 	workersCoord atomic.Pointer[workers.Coordinator]
+	// orgOnce makes the org coordinator once; orgCoord holds it.
+	orgOnce  sync.Once
+	orgCoord atomic.Pointer[org.Coordinator]
 
 	mu                sync.Mutex
 	conns             map[string]*nodeConn
@@ -430,6 +432,9 @@ func (g *Gateway) Close() error {
 	}
 	if wc := g.workersCoord.Load(); wc != nil {
 		wc.Close()
+	}
+	if oc := g.orgCoord.Load(); oc != nil {
+		oc.Close()
 	}
 	conns := make([]*nodeConn, 0, len(g.conns))
 	for _, c := range g.conns {
@@ -1051,142 +1056,6 @@ type sessionUpsertResult struct {
 	relevant  bool
 }
 
-func decode[T any](raw []byte) (T, error) {
-	var v T
-	err := json.Unmarshal(raw, &v)
-	return v, err
-}
-
-// frameEnvelopeFields sit next to the method arguments in every flat frame.
-// The daemon also adds by as attribution; a method whose request struct has a
-// by argument keeps it.
-var frameEnvelopeFields = []string{"id", "type", "via", "by"}
-
-// decodeOperator reads one operator method's arguments into T. Unknown
-// arguments are refused and named: a caller must never believe a field such
-// as dry_run exists when the method would drop it. The frame's own fields and
-// daemon attribution are skipped, so only the method's arguments are checked.
-//
-// Only the owner and CTO actions that reach the gateway through the operator
-// path use it. Every other frame keeps the tolerant decode: a newer daemon
-// may add a field while an older gateway still runs (a rolling upgrade), and
-// the extra map round trip must not run on the hot path.
-func decodeOperator[T any](raw []byte) (T, error) {
-	var v T
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		return v, err
-	}
-	known := frameArgumentNames(reflect.TypeOf(v))
-	hasArgument := map[string]bool{}
-	for _, name := range known {
-		hasArgument[name] = true
-	}
-	for _, key := range frameEnvelopeFields {
-		if key == "by" && hasArgument[key] {
-			continue
-		}
-		delete(fields, key)
-	}
-	args, err := json.Marshal(fields)
-	if err != nil {
-		return v, err
-	}
-	dec := json.NewDecoder(bytes.NewReader(args))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&v); err != nil {
-		if named := namedUnknownArgument(raw, err, reflect.TypeOf(v)); named != "" {
-			return v, reject("%s", named)
-		}
-		return v, err
-	}
-	return v, nil
-}
-
-// namedUnknownArgument turns the decoder's unknown-field error into one that
-// names the operator method and the arguments it does accept. It is empty for
-// every other decode error.
-func namedUnknownArgument(raw []byte, err error, rt reflect.Type) string {
-	const marker = `unknown field "`
-	text := err.Error()
-	start := strings.Index(text, marker)
-	if start < 0 {
-		return ""
-	}
-	rest := text[start+len(marker):]
-	end := strings.IndexByte(rest, '"')
-	if end < 0 {
-		return ""
-	}
-	field := rest[:end]
-	var header struct {
-		Type string `json:"type"`
-	}
-	_ = json.Unmarshal(raw, &header)
-	method := strings.ReplaceAll(header.Type, ".", "_")
-	known := frameArgumentNames(rt)
-	if method == "" {
-		if len(known) == 0 {
-			return fmt.Sprintf("unknown argument %q", field)
-		}
-		return fmt.Sprintf("unknown argument %q; known: %s", field, strings.Join(known, ", "))
-	}
-	if len(known) == 0 {
-		return fmt.Sprintf("unknown argument %q for %s", field, method)
-	}
-	return fmt.Sprintf("unknown argument %q for %s; known: %s", field, method, strings.Join(known, ", "))
-}
-
-// frameArgumentNames lists the JSON names T accepts, including fields promoted
-// from an embedded request struct.
-func frameArgumentNames(rt reflect.Type) []string {
-	if rt == nil {
-		return nil
-	}
-	for rt.Kind() == reflect.Pointer {
-		rt = rt.Elem()
-	}
-	if rt.Kind() != reflect.Struct {
-		return nil
-	}
-	var names []string
-	seen := map[string]bool{}
-	var walk func(reflect.Type)
-	walk = func(rt reflect.Type) {
-		for i := 0; i < rt.NumField(); i++ {
-			f := rt.Field(i)
-			tag := strings.Split(f.Tag.Get("json"), ",")[0]
-			if f.Anonymous && tag == "" {
-				ft := f.Type
-				for ft.Kind() == reflect.Pointer {
-					ft = ft.Elem()
-				}
-				if ft.Kind() == reflect.Struct {
-					walk(ft)
-					continue
-				}
-			}
-			if tag == "-" {
-				continue
-			}
-			if f.PkgPath != "" {
-				continue
-			}
-			name := tag
-			if name == "" {
-				name = f.Name
-			}
-			if name == "" || seen[name] {
-				continue
-			}
-			seen[name] = true
-			names = append(names, name)
-		}
-	}
-	walk(rt)
-	return names
-}
-
 // deliveryMessageOnNode reads the message a delivery report names and checks
 // that its recipient is on the reporting node. A node may not report for
 // another node's session.
@@ -1504,11 +1373,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return info, nil
 
-	case "query.graph":
-		return g.handleGraphView(raw)
-	case "graph.read":
-		return g.handleGraphRead(raw)
-
 	case "query.events":
 		p, err := decode[protocol.QueryEvents](raw)
 		if err != nil {
@@ -1554,13 +1418,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			g.logLine("error", "where", "offline leads", "err", err)
 		}
 		return map[string]any{"sessions": res, "offline_leads": leads}, nil
-
-	case "session.lead_folders":
-		p, err := decode[protocol.LeadFolders](raw)
-		if err != nil {
-			return nil, reject("bad session.lead_folders")
-		}
-		return struct{}{}, st.ReportLeadFolders(nc.id, p.Gone)
 
 	case "session.agent.status":
 		p, err := decode[protocol.SessionAgentReservation](raw)
@@ -1830,24 +1687,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return st.EditBar(p.SessionID, p.BarEditRequest)
 
-	case protocol.FramePermissionTrustAsk:
-		var p protocol.PermissionTrustAsk
-		if json.Unmarshal(raw, &p) != nil || p.Path == "" {
-			return nil, reject("bad permission.trust_ask")
-		}
-		g.raiseTrustAsk(p.Session, nc.id, st.hostname(nc.id), p.Path, p.Project, p.Owner, p.MCPServers)
-		return map[string]bool{"raised": true}, nil
-
-	case protocol.FramePermissionOwnerApply:
-		// The owner's operator path, or the CTO's process-checked one, on the
-		// owner's quoted words. The daemon sends it only from
-		// those paths; the owner session it names is checked here.
-		var p protocol.PermissionOwnerApplyFrame
-		if json.Unmarshal(raw, &p) != nil || !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		return g.ownerApplyPermission(ctx, p)
-
 	case protocol.FrameLoopResume:
 		// The owner's operator path, or the CTO's process-checked one, on the
 		// owner's quoted words.
@@ -1871,17 +1710,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return st.AddRating(p)
 
-	case "cto.graph_latest":
-		id, err := st.CTOLastGraphID()
-		return map[string]int64{"id": id}, err
-	case "cto.graph_history":
-		var p struct {
-			After int64 `json:"after"`
-		}
-		if json.Unmarshal(raw, &p) != nil || p.After < 0 {
-			return nil, reject("bad CTO history")
-		}
-		return st.CTOGraphHistory(p.After)
 	case "held.list":
 		messages, err := st.HeldRequests()
 		return map[string]any{"messages": messages}, err
@@ -1903,15 +1731,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return map[string]any{"message": m}, nil
 
-	case "graph.get":
-		p, err := decodeOperator[protocol.QueryGraph](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.Typed || p.Ref != nil || p.Root != "" {
-			return st.GraphForRoot(p.Ref, p.Root)
-		}
-		return st.visibleGraph(p.All)
 	case "standing.list", "standing.save", "standing.remove":
 		q, err := decode[protocol.StandingOrdersRequest](raw)
 		if err != nil {
@@ -1936,143 +1755,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, err
 		}
 		return res, nil
-	case "charter.validate":
-		p, err := decodeOperator[protocol.CharterSetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]bool{"ok": true}, st.SetLevelCharter(p, "owner", true)
-	case "charter.set":
-		p, err := decodeOperator[protocol.CharterSetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if err := st.SetLevelCharter(p, graphActor(raw), false); err != nil {
-			return nil, err
-		}
-		g.dispatchStepTasks(ctx)
-		result := protocol.CharterSetResult{OK: true}
-		if graph, err := st.Graph(); err == nil {
-			for _, node := range graph.Nodes {
-				if node.Name == p.Node {
-					result.Warnings = protocol.CharterWarnings(node.Charter)
-					break
-				}
-			}
-		}
-		return result, nil
-	case "charter.history":
-		p, err := decodeOperator[protocol.GraphHistoryRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.Node == "" && p.Ref == nil {
-			return nil, reject("bad charter.history")
-		}
-		if p.Ref != nil {
-			return st.RefCharterHistory(*p.Ref, p.Limit)
-		}
-		return st.CharterHistory(p.Node, p.Limit)
-	case "lead.set":
-		p, err := decodeOperator[protocol.LeadSetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		if err = st.SetLead(p, graphActor(raw), false); err != nil {
-			return map[string]bool{"ok": false}, err
-		}
-		return st.StoredLead(p.Ref)
-	case "scope.set", "scope.remove":
-		p, err := decodeOperator[protocol.ScopeSetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		if typ == "scope.set" {
-			return st.SetScope(p, graphActor(raw), false)
-		}
-		return st.RemoveScope(p, graphActor(raw), false)
-	case "repo.create", "repo.archive", "agent.create", "agent.tombstone":
-		if err := st.requireGraphRefs(); err != nil {
-			return nil, err
-		}
-		p, err := decodeOperator[protocol.GraphLifecycleRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		err = st.GraphLifecycle(typ, p, graphActor(raw), false)
-		return map[string]any{"ok": err == nil, "retained": "Charters, settings, offline sessions and run and delivery history remain attached; an archived repo keeps its owner. Active edges and assignments must first be removed."}, err
-	case "node.add", "node.remove":
-		p, err := decodeOperator[protocol.GraphNodeRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.Name == "" {
-			return nil, reject("bad node request")
-		}
-		if typ == "node.add" {
-			err = st.AddArchitect(p.Name, graphActor(raw))
-		} else {
-			err = st.RemoveArchitect(p.Name, graphActor(raw))
-		}
-		return map[string]bool{"ok": true}, err
-	case "edge.validate":
-		p, err := decodeOperator[protocol.Edge](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.FromRef != nil || p.ToRef != nil {
-			if err := st.requireGraphRefs(); err != nil {
-				return nil, err
-			}
-			if err := validateEdgeRefs(p); err != nil {
-				return nil, err
-			}
-		}
-		tx, err := st.db.BeginTx(ctx, nil)
-		if err != nil {
-			return nil, err
-		}
-		defer tx.Rollback()
-		if err := setEdgeTx(tx, p, "owner", st.now().UnixNano()); err != nil {
-			return nil, err
-		}
-		return map[string]bool{"ok": true}, nil
-	case "edge.set", "edge.remove":
-		p, err := decodeOperator[protocol.Edge](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.FromRef != nil || p.ToRef != nil {
-			if err := st.requireGraphRefs(); err != nil {
-				return nil, err
-			}
-			if err := validateEdgeRefs(p); err != nil {
-				return nil, err
-			}
-		}
-		if typ == "edge.set" {
-			err = st.SetEdge(p, graphActor(raw))
-		} else {
-			err = st.RemoveEdge(p, graphActor(raw))
-		}
-		if err != nil {
-			return map[string]bool{"ok": true}, err
-		}
-		g.dispatchStepTasks(ctx)
-		if typ == "edge.remove" {
-			return map[string]bool{"ok": true}, nil
-		}
-		stored, err := st.StoredEdge(p)
-		return protocol.EdgeSetResult{OK: true, Edge: stored}, err
 	case "merger.restore":
 		var p struct {
 			Owner       string                      `json:"owner_session"`
@@ -2136,38 +1818,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			g.dispatchStepTasks(ctx)
 		}
 		return map[string]any{"ok": err == nil, "previous_session": previous}, err
-	case "delivery.owner.set":
-		p, err := decodeOperator[protocol.DeliveryOwnerSetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		err = st.SetDeliveryOwner(p, graphActor(raw))
-		if err == nil {
-			g.dispatchStepTasks(ctx)
-		}
-		return map[string]bool{"ok": true}, err
-	case "edge.history":
-		p, err := decodeOperator[protocol.GraphHistoryRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.Ref != nil {
-			return st.RefEdgeHistory(*p.Ref, p.Limit)
-		}
-		return st.EdgeHistory(p.Node, p.Limit)
-	case "graph.undo":
-		p, err := decodeOperator[protocol.GraphUndoFrame](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.HistoryID < 0 {
-			return nil, reject("bad graph.undo")
-		}
-		err = st.GraphUndo(p.HistoryID, graphActor(raw))
-		if err == nil {
-			g.dispatchStepTasks(ctx)
-		}
-		return map[string]bool{"ok": true}, err
 	case "settings.snapshot":
 		return st.SettingsSnapshot()
 	case "settings.target":
@@ -2230,50 +1880,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, reject("bad settings.history")
 		}
 		return st.SettingsHistory(p.Key, p.Revision, p.Owner)
-	case "node.settings.get":
-		p, err := decodeOperator[protocol.NodeSettingsGetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.Node == "" {
-			return nil, reject("bad node.settings.get")
-		}
-		return st.NodeSettings(p.Node)
-	case "node.settings.set":
-		p, err := decodeOperator[protocol.NodeSettingsSetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if (p.Node == "" && p.Ref == nil) || p.Setting == "" {
-			return nil, reject("bad node.settings.set")
-		}
-		actor := graphActor(raw)
-		if _, moved := deliveryNodeKeys[p.Setting]; moved {
-			var fields map[string]json.RawMessage
-			if err := json.Unmarshal(raw, &fields); err != nil {
-				return nil, reject("bad node.settings.set")
-			}
-			// Old daemons omitted by. If it is present, it must be a known
-			// settings writer, never an implicit owner or the cutover actor.
-			if supplied, ok := fields["by"]; ok {
-				actor = ""
-				if err := json.Unmarshal(supplied, &actor); err != nil || !settingsActor(actor) {
-					return nil, reject("invalid settings actor")
-				}
-			}
-		}
-		if p.Ref != nil {
-			if err := st.SetNodeSettingRef(*p.Ref, p.Setting, p.Value, actor); err != nil {
-				return nil, err
-			}
-			g.dispatchStepTasks(ctx)
-			return st.NodeSettingsRef(*p.Ref)
-		}
-		if err := st.SetNodeSetting(p.Node, p.Setting, p.Value, actor); err != nil {
-			return nil, err
-		}
-		g.dispatchStepTasks(ctx)
-		return st.NodeSettings(p.Node)
 	case "hidden.get":
 		return st.HiddenItems()
 	case "hidden.set":
@@ -2351,15 +1957,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, err
 		}
 		return protocol.PolicyGot{Charter: text, Notes: notes}, nil
-
-	case "charter.global":
-		// The owner's global level, for a connection that has no session yet.
-		// Charters and rules are public, so any node may read it.
-		global, err := st.GlobalCharter()
-		if err != nil {
-			return nil, err
-		}
-		return protocol.GlobalCharterGot{Global: global}, nil
 
 	case "policy.get":
 		p, err := decode[protocol.PolicyGet](raw)
@@ -2515,15 +2112,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 	case protocol.OpRoleNetwork:
 		return st.RoleNetwork()
 
-	case "lead.resolve":
-		var p struct {
-			Address string `json:"address"`
-		}
-		if json.Unmarshal(raw, &p) != nil {
-			return nil, reject("bad lead address")
-		}
-		id, err := st.ResolveLeadAddress(p.Address)
-		return map[string]string{"session_id": id}, err
 	case "msg.send":
 		p, err := decode[protocol.MsgSend](raw)
 		if err != nil {
@@ -2902,6 +2490,9 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 	if data, ok, err := g.handleDelivery(ctx, nc, typ, raw); ok {
 		return data, err
 	}
+	if data, ok, err := g.handleOrg(ctx, nc, typ, raw); ok {
+		return data, err
+	}
 	return nil, reject("unknown frame type %q", typ)
 }
 
@@ -3179,17 +2770,4 @@ func (g *Gateway) dispatchPending(ctx context.Context, nodeID string, includeDis
 	for _, m := range msgs {
 		g.sendDeliver(ctx, nodeID, m)
 	}
-}
-
-// The authenticated daemon supplies the actor after its local owner checks.
-// A missing actor is the owner; any other name is checked by the store, so a
-// name the store does not know is refused instead of accepted as the owner.
-func graphActor(raw json.RawMessage) string {
-	var p struct {
-		By string `json:"by"`
-	}
-	if json.Unmarshal(raw, &p) != nil || p.By == "" {
-		return "owner"
-	}
-	return p.By
 }

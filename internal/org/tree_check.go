@@ -1,6 +1,7 @@
 package org
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -166,4 +167,31 @@ func (s *Store) AgentNetLeadSession() (string, error) {
 		return "", nil
 	}
 	return id, err
+}
+
+// RunTreeCheck runs the self-check once a minute until ctx ends. The first
+// pass waits one interval, so the daemons have reconnected and their sessions
+// are online again.
+func (c *Coordinator) RunTreeCheck(ctx context.Context) {
+	c.runTreeCheckEvery(ctx, TreeCheckEvery)
+}
+
+func (c *Coordinator) runTreeCheckEvery(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.done():
+			return
+		case <-t.C:
+			func() {
+				defer c.startLoop("tree_check")()
+				if _, err := c.store.CheckTree(); err != nil && ctx.Err() == nil {
+					c.logLine("error", "where", "tree check", "err", err)
+				}
+			}()
+		}
+	}
 }

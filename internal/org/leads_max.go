@@ -1,10 +1,9 @@
-package gateway
+package org
 
 import (
 	"database/sql"
 	"encoding/json"
 
-	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -31,10 +30,10 @@ func (s *Store) RepoAgentLimit(repo string) (protocol.RepoAgentLimit, error) {
 // A lead named by its session also stores that session as the Agent's lead
 // session (decision 0160).
 func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) error {
-	if err := s.requireGraphRefs(); err != nil {
+	if err := s.RequireGraphRefs(); err != nil {
 		return err
 	}
-	if !actorAllowed(actor, "rule") {
+	if !ActorAllowed(actor, "rule") {
 		return reject("only the owner may set a lead")
 	}
 	if err := q.Ref.Validate(); err != nil {
@@ -82,10 +81,10 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 		default:
 			return reject("lead must be an Agent or session")
 		}
-		if err = org.LiveAgentTx(tx, lead.(string)); err != nil {
+		if err = LiveAgentTx(tx, lead.(string)); err != nil {
 			return err
 		}
-		if err = org.RefuseBotLead(tx, lead.(string)); err != nil {
+		if err = RefuseBotLead(tx, lead.(string)); err != nil {
 			return err
 		}
 	}
@@ -110,7 +109,7 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 				return reject("lead Agent has no session in this Repo")
 			}
 		}
-		_, err = tx.Exec(`UPDATE repos SET lead_agent_id=? WHERE id=?`, org.StoredLead(lead), q.Ref.ID)
+		_, err = tx.Exec(`UPDATE repos SET lead_agent_id=? WHERE id=?`, StoredLead(lead), q.Ref.ID)
 	case "agent":
 		historyAttr = "lead_session"
 		err = tx.QueryRow(`SELECT lead_session FROM agents WHERE id=? AND tombstone=0`, q.Ref.ID).Scan(&old)
@@ -124,11 +123,11 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 	// A named session is the CTO's override and leads as named. A lead named
 	// as an Agent keeps I1 like any other write: its live session leads.
 	if session != nil {
-		if err = s.setAgentLeadSessionTx(tx, lead.(string), session.(string)); err != nil {
+		if err = s.SetAgentLeadSessionTx(tx, lead.(string), session.(string)); err != nil {
 			return err
 		}
 	} else if lead != nil {
-		if err = s.keepLeadTx(tx, lead.(string)); err != nil {
+		if err = s.KeepLeadTx(tx, lead.(string)); err != nil {
 			return err
 		}
 	}
@@ -146,7 +145,7 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 		if err = tx.QueryRow(`SELECT COALESCE(lead_session,'') FROM agents WHERE id=?`, old.String).Scan(&before); err != nil && err != sql.ErrNoRows {
 			return err
 		}
-		if err = s.keepLeadTx(tx, old.String); err != nil {
+		if err = s.KeepLeadTx(tx, old.String); err != nil {
 			return err
 		}
 		// A lead session that lost its place is stood down for the new
@@ -161,7 +160,7 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 					return err
 				}
 			}
-			if err = standDownTx(tx, before, stoodDownLead, successor); err != nil {
+			if err = StandDownTx(tx, before, StoodDownLead, successor); err != nil {
 				return err
 			}
 		}
@@ -196,7 +195,7 @@ func (s *Store) memberTakesLeadAgentTx(tx *sql.Tx, ref protocol.GraphRef, sessio
 	if err != nil {
 		return agent, err
 	}
-	leads, err := agentLeadsAnythingQ(tx, agent)
+	leads, err := AgentLeadsAnythingQ(tx, agent)
 	if err != nil || leads {
 		return agent, err
 	}

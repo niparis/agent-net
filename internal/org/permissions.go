@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"context"
@@ -19,8 +19,8 @@ import (
 // CTO with a plain message. The gateway tells each target machine to apply,
 // logs what each one did with the owner's words, and stores no grant.
 
-// normalizePermissionKind treats an omitted kind as the permission-rule kind.
-func normalizePermissionKind(kind string) string {
+// NormalizePermissionKind treats an omitted kind as the permission-rule kind.
+func NormalizePermissionKind(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "", protocol.PermissionKindRules:
 		return protocol.PermissionKindRules
@@ -30,9 +30,9 @@ func normalizePermissionKind(kind string) string {
 	return ""
 }
 
-// cleanPermissionRules trims the rules, refuses empty ones and drops exact
+// CleanPermissionRules trims the rules, refuses empty ones and drops exact
 // repeats. It adds no other filtering.
-func cleanPermissionRules(rules []string) ([]string, error) {
+func CleanPermissionRules(rules []string) ([]string, error) {
 	out := make([]string, 0, len(rules))
 	seen := map[string]bool{}
 	for _, rule := range rules {
@@ -57,10 +57,10 @@ func cleanPermissionRules(rules []string) ([]string, error) {
 	return out, nil
 }
 
-// cleanTrustPaths keeps exact absolute folder paths, or paths under ~, and
+// CleanTrustPaths keeps exact absolute folder paths, or paths under ~, and
 // drops exact repeats. The daemon that holds the folder checks that it exists
 // and applies its own home rule, as the owner's folder trust already does.
-func cleanTrustPaths(paths []string) ([]string, error) {
+func CleanTrustPaths(paths []string) ([]string, error) {
 	out := make([]string, 0, len(paths))
 	seen := map[string]bool{}
 	for _, raw := range paths {
@@ -123,15 +123,15 @@ func (s *Store) resolvePermissionTargets(names []string) ([]protocol.PermissionT
 
 // resolveTrustMachine turns the caller's machine name or node ID into one node.
 func (s *Store) resolveTrustMachine(machine string) (nodeID, hostname string, err error) {
-	id, err := s.NodeByHostOrID(strings.TrimSpace(machine))
+	id, err := s.nodeByHostOrID(strings.TrimSpace(machine))
 	if err != nil {
 		return "", "", err
 	}
 	return id, s.hostname(id), nil
 }
 
-// trustTargets makes one target per folder on the chosen machine.
-func trustTargets(nodeID, hostname string, paths []string) []protocol.PermissionTarget {
+// TrustTargets makes one target per folder on the chosen machine.
+func TrustTargets(nodeID, hostname string, paths []string) []protocol.PermissionTarget {
 	out := make([]protocol.PermissionTarget, 0, len(paths))
 	for _, path := range paths {
 		name := filepath.Base(path)
@@ -143,15 +143,15 @@ func trustTargets(nodeID, hostname string, paths []string) []protocol.Permission
 	return out
 }
 
-// permissionRulesAndTargets checks the rules and resolves the targets of one
+// PermissionRulesAndTargets checks the rules and resolves the targets of one
 // grant kind.
-func (s *Store) permissionRulesAndTargets(kind string, rawRules, rawTargets []string, machine string) ([]string, []protocol.PermissionTarget, error) {
+func (s *Store) PermissionRulesAndTargets(kind string, rawRules, rawTargets []string, machine string) ([]string, []protocol.PermissionTarget, error) {
 	switch kind {
 	case protocol.PermissionKindRules:
 		if strings.TrimSpace(machine) != "" {
 			return nil, nil, reject("permission rules take repo names, not a machine")
 		}
-		rules, err := cleanPermissionRules(rawRules)
+		rules, err := CleanPermissionRules(rawRules)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -173,18 +173,21 @@ func (s *Store) permissionRulesAndTargets(kind string, rawRules, rawTargets []st
 		if err != nil {
 			return nil, nil, err
 		}
-		paths, err := cleanTrustPaths(rawTargets)
+		paths, err := CleanTrustPaths(rawTargets)
 		if err != nil {
 			return nil, nil, err
 		}
-		return nil, trustTargets(nodeID, hostname, paths), nil
+		return nil, TrustTargets(nodeID, hostname, paths), nil
 	}
 	return nil, nil, reject("kind must be permissions or trust")
 }
 
-// trustAskPrefix starts the source of a trust request to the CTO. The
+// TrustAskPrefix starts the source of a trust request to the CTO. The
 // machine and the folder follow, so one folder is asked about once.
-const trustAskPrefix = "trust:"
+const TrustAskPrefix = "trust:"
+
+// agentNetSender is the reserved sender of gateway-generated messages.
+const agentNetSender = "agent-net"
 
 // RaiseTrustAsk asks the CTO, with a plain request, to get the
 // owner's yes for one folder's Claude Code trust after a session start,
@@ -209,7 +212,7 @@ func (s *Store) RaiseTrustAsk(session, nodeID, hostname, path, project, reason s
 	}
 	name := "agent-net"
 	if who != agentNetSender {
-		name = sessionLabel(s.db, who)
+		name = SessionLabel(s.db, who)
 	}
 	if strings.TrimSpace(reason) == "" {
 		reason = fmt.Sprintf("%s needs Claude Code folder trust for %s on %s", name, path, hostname)
@@ -222,7 +225,7 @@ func (s *Store) RaiseTrustAsk(session, nodeID, hostname, path, project, reason s
 	}
 	fmt.Fprintf(&b, "Why only the owner: Claude Code folder trust is the owner's to grant. Nothing is trusted before he says yes.\n")
 	fmt.Fprintf(&b, "If the owner agrees, grant it with cto_op permission_apply (kind trust, machine %s, targets [%q]), quoting the owner's words in owner_words. A session already running there may need a restart.", hostname, path)
-	_, sent, err := s.sendToCTO(s.db, who, trustAskPrefix+nodeID+":"+path, b.String())
+	_, sent, err := s.sendToCTO(who, TrustAskPrefix+nodeID+":"+path, b.String())
 	if err != nil {
 		return false, err
 	}
@@ -233,10 +236,10 @@ func (s *Store) RaiseTrustAsk(session, nodeID, hostname, path, project, reason s
 // apply one target.
 const PermissionApplyTimeout = 20 * time.Second
 
-// ownerApplyPermission is the owner operation permission_apply: the owner's
+// OwnerApplyPermission is the owner operation permission_apply: the owner's
 // verified words are the approval. It applies on each target machine, logs
 // the outcome with his words, and returns it. It stores no grant.
-func (g *Gateway) ownerApplyPermission(ctx context.Context, frame protocol.PermissionOwnerApplyFrame) (protocol.PermissionGrant, error) {
+func (c *Coordinator) OwnerApplyPermission(ctx context.Context, frame protocol.PermissionOwnerApplyFrame) (protocol.PermissionGrant, error) {
 	req := frame.Request
 	words := strings.TrimSpace(req.OwnerWords)
 	if words == "" {
@@ -245,11 +248,11 @@ func (g *Gateway) ownerApplyPermission(ctx context.Context, frame protocol.Permi
 	if !frame.WordsVerified {
 		return protocol.PermissionGrant{}, reject("owner_words were not verified: the owner must have typed them")
 	}
-	kind := normalizePermissionKind(req.Kind)
+	kind := NormalizePermissionKind(req.Kind)
 	if kind == "" {
 		return protocol.PermissionGrant{}, reject("kind must be permissions or trust")
 	}
-	rules, targets, err := g.store.permissionRulesAndTargets(kind, req.Rules, req.Targets, req.Machine)
+	rules, targets, err := c.store.PermissionRulesAndTargets(kind, req.Rules, req.Targets, req.Machine)
 	if err != nil {
 		return protocol.PermissionGrant{}, err
 	}
@@ -260,27 +263,22 @@ func (g *Gateway) ownerApplyPermission(ctx context.Context, frame protocol.Permi
 	grant := protocol.PermissionGrant{ID: protocol.NewID("pg"), Kind: kind, Rules: rules, Targets: targets, By: by, OwnerWords: words}
 	grant.Results = make([]protocol.PermissionApplyResult, 0, len(targets))
 	for _, target := range targets {
-		grant.Results = append(grant.Results, g.applyPermissionTarget(ctx, grant, target))
+		grant.Results = append(grant.Results, c.applyPermissionTarget(ctx, grant, target))
 	}
-	grant.Status = permissionGrantStatus(grant.Results)
+	grant.Status = PermissionGrantStatus(grant.Results)
 	for _, r := range grant.Results {
-		g.logLine("permission.apply", "grant", grant.ID, "kind", kind, "by", by, "node", r.Target.NodeID, "target", r.Target.Name,
+		c.logLine("permission.apply", "grant", grant.ID, "kind", kind, "by", by, "node", r.Target.NodeID, "target", r.Target.Name,
 			"path", r.Target.Path, "status", r.Status, "added", strings.Join(r.Added, ","), "trust_added", r.TrustAdded, "error", r.Error)
 	}
-	return grant, g.store.logPermissionGrant(grant)
+	return grant, c.store.LogPermissionGrant(grant)
 }
 
 // applyPermissionTarget tells one target machine to apply the grant.
-func (g *Gateway) applyPermissionTarget(ctx context.Context, grant protocol.PermissionGrant, target protocol.PermissionTarget) protocol.PermissionApplyResult {
+func (c *Coordinator) applyPermissionTarget(ctx context.Context, grant protocol.PermissionGrant, target protocol.PermissionTarget) protocol.PermissionApplyResult {
 	res := protocol.PermissionApplyResult{Target: target, Kind: grant.Kind, Status: "failed"}
-	nc := g.conn(target.NodeID)
-	if nc == nil {
-		res.Error = "machine is offline"
-		return res
-	}
 	cctx, cancel := context.WithTimeout(ctx, PermissionApplyTimeout)
 	defer cancel()
-	raw, err := nc.call(cctx, protocol.FramePermissionApply, protocol.PermissionApplyFrame{
+	raw, err := c.callNode(cctx, target.NodeID, protocol.FramePermissionApply, protocol.PermissionApplyFrame{
 		GrantID: grant.ID, Kind: grant.Kind, Target: target, Rules: grant.Rules,
 	})
 	if err != nil {
@@ -294,9 +292,9 @@ func (g *Gateway) applyPermissionTarget(ctx context.Context, grant protocol.Perm
 	return res
 }
 
-// permissionGrantStatus is applied when every target applied, failed when
+// PermissionGrantStatus is applied when every target applied, failed when
 // none did, and partial in between.
-func permissionGrantStatus(results []protocol.PermissionApplyResult) string {
+func PermissionGrantStatus(results []protocol.PermissionApplyResult) string {
 	failed := 0
 	for _, r := range results {
 		if r.Status == "failed" {
@@ -312,16 +310,16 @@ func permissionGrantStatus(results []protocol.PermissionApplyResult) string {
 	return "partial"
 }
 
-// logPermissionGrant writes the log line of one grant: what each target did
+// LogPermissionGrant writes the log line of one grant: what each target did
 // and the owner's words that approved it.
-func (s *Store) logPermissionGrant(grant protocol.PermissionGrant) error {
-	if s.logf == nil {
+func (s *Store) LogPermissionGrant(grant protocol.PermissionGrant) error {
+	if s.deps.Logf == nil {
 		return nil
 	}
 	var detail strings.Builder
 	var names []string
 	for _, r := range grant.Results {
-		detail.WriteString(permissionResultLine(r))
+		detail.WriteString(PermissionResultLine(r))
 		detail.WriteString("\n")
 		if r.Kind == protocol.PermissionKindTrust {
 			names = append(names, r.Target.Path)
@@ -338,8 +336,8 @@ func (s *Store) logPermissionGrant(grant protocol.PermissionGrant) error {
 	return nil
 }
 
-// permissionResultLine says what happened to one target, in the owner's words.
-func permissionResultLine(r protocol.PermissionApplyResult) string {
+// PermissionResultLine says what happened to one target, in the owner's words.
+func PermissionResultLine(r protocol.PermissionApplyResult) string {
 	host := r.Target.Hostname
 	if host == "" {
 		host = r.Target.NodeID
@@ -374,9 +372,9 @@ func permissionResultLine(r protocol.PermissionApplyResult) string {
 	return head + r.Status
 }
 
-// raiseTrustAsk is the gateway's own ask after a start, resume or wake answered
+// RaiseTrustAsk is the gateway's own ask after a start, resume or wake answered
 // needs_trust. The reason names the session, the folder and the machine.
-func (g *Gateway) raiseTrustAsk(session, nodeID, hostname, path, project, requester string, servers []string) {
+func (c *Coordinator) RaiseTrustAsk(session, nodeID, hostname, path, project, requester string, servers []string) {
 	who := strings.TrimSpace(session)
 	if who == "" {
 		who = strings.TrimSpace(requester)
@@ -386,21 +384,21 @@ func (g *Gateway) raiseTrustAsk(session, nodeID, hostname, path, project, reques
 	}
 	label := "agent-net"
 	if who != agentNetSender {
-		label = sessionLabel(g.store.db, who)
+		label = SessionLabel(c.store.db, who)
 	}
 	if strings.TrimSpace(hostname) == "" {
-		hostname = g.store.hostname(nodeID)
+		hostname = c.store.hostname(nodeID)
 	}
 	reason := fmt.Sprintf("%s needs Claude Code folder trust for %s on %s", label, path, hostname)
 	if strings.TrimSpace(project) != "" {
 		reason += " (project " + project + ")"
 	}
-	created, err := g.store.RaiseTrustAsk(who, nodeID, hostname, path, project, reason, servers)
+	created, err := c.store.RaiseTrustAsk(who, nodeID, hostname, path, project, reason, servers)
 	if err != nil {
-		g.logLine("permission.trust_ask.failed", "node", nodeID, "path", path, "error", err.Error())
+		c.logLine("permission.trust_ask.failed", "node", nodeID, "path", path, "error", err.Error())
 		return
 	}
 	if created {
-		g.logLine("permission.trust_ask", "node", nodeID, "path", path, "session", who)
+		c.logLine("permission.trust_ask", "node", nodeID, "path", path, "session", who)
 	}
 }

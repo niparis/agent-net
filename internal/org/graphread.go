@@ -231,3 +231,44 @@ func (s *Store) SameNameNodes(name string, legacy protocol.Graph) ([]protocol.No
 	}
 	return out, nil
 }
+
+// HandleGraphRead serves "graph.read".
+func (c *Coordinator) HandleGraphRead(raw []byte) (any, error) {
+	p, err := Decode[protocol.GraphRead](raw)
+	if err != nil {
+		return nil, reject("bad graph.read")
+	}
+	var graph protocol.Graph
+	if p.Typed || p.Ref != nil || p.Root != "" {
+		graph, err = c.store.GraphForRoot(p.Ref, p.Root)
+	} else {
+		graph, err = c.store.GraphFor(p.Project)
+		if err == nil && p.NewSession != nil {
+			graph, err = c.store.WithNewSessionCharter(graph, p.Project, p.NewSession.Agent)
+		}
+		if err == nil && p.Also && p.Project != "" {
+			var more []protocol.Node
+			if more, err = c.store.SameNameNodes(p.Project, graph); err == nil {
+				graph.Nodes = append(graph.Nodes, more...)
+			}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return protocol.GraphGot{Graph: graph}, nil
+}
+
+// RelationForDelivery is the relation line the gateway puts on a request. Only
+// a request gets one: a reply is information, and a notification is not a
+// request.
+func (c *Coordinator) RelationForDelivery(m protocol.Message) string {
+	if m.Type != protocol.TypeRequest {
+		return ""
+	}
+	rel, err := c.store.RelationFor(m.From, m.To)
+	if err != nil {
+		return ""
+	}
+	return rel
+}
