@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"database/sql"
@@ -62,7 +62,7 @@ func (s *Store) recordWorkerAssessment(a protocol.WorkerAssessment, startNote bo
 	// A judge result that arrives after its run (the daemon sends it again when
 	// the gateway was unreachable) gives that task its D.
 	if n, _ := res.RowsAffected(); n > 0 && a.D > 0 {
-		s.refreshPickerLogged()
+		s.RefreshPickerLogged()
 	}
 	return nil
 }

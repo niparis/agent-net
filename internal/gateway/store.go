@@ -25,6 +25,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/sqlitecache"
 	"github.com/niparis/agent-net/internal/temppath"
+	"github.com/niparis/agent-net/internal/workers"
 	_ "modernc.org/sqlite"
 )
 
@@ -46,16 +47,10 @@ type Store struct {
 	// stateTopicBumps counts the writes of gateway_state values that a screen
 	// shows, one counter per topic (see bumpStateTopics).
 	stateTopicBumps sync.Map
-	picker          pickerState
-	prices          priceState
-	runsMu          sync.Mutex
-	runs            *runsSnapshot
-	reminderMu      sync.Mutex
-
-	// unavailable holds the models each machine could not run at launch,
-	// until its next harness inventory (model_unavailable.go).
-	unavailableMu sync.Mutex
-	unavailable   map[string]map[string]string
+	// picker is a test hook: a table set here is read before the worker
+	// store's own cache (paused_model_test.go).
+	picker     pickerState
+	reminderMu sync.Mutex
 
 	// leadQuota holds the pinned lead sessions that are out of quota (lead_quota.go).
 	leadQuota       atomic.Pointer[leadQuotaVerdicts]
@@ -74,6 +69,9 @@ type Store struct {
 	// deliveryOnce makes the delivery store once; deliveryStore holds it.
 	deliveryOnce  sync.Once
 	deliveryStore *delivery.Store
+	// workersOnce makes the worker store once; workersStore holds it.
+	workersOnce  sync.Once
+	workersStore *workers.Store
 	// connector opens the database connection. Its write count says when
 	// data read from the database may be out of date.
 	connector *sqlitecache.Connector
