@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // snapshotSchemaVersion reads the version of a database file without opening it
@@ -173,4 +174,72 @@ func tableExistsIn(t *testing.T, db *sql.DB, name string) bool {
 		t.Fatal(err)
 	}
 	return n > 0
+}
+
+func TestUpgradeBackupCopiesCheckpointedWALWithoutRebuilding(t *testing.T) {
+	root := t.TempDir()
+	path := baselineDataDir(t, root)
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE backup_payload (value BLOB); INSERT INTO backup_payload VALUES (randomblob(200000)); DELETE FROM backup_payload; INSERT INTO backup_payload VALUES ('kept in WAL')`); err != nil {
+		t.Fatal(err)
+	}
+	var free int
+	if err := db.QueryRow(`PRAGMA freelist_count`).Scan(&free); err != nil || free == 0 {
+		t.Fatalf("fixture freelist = %d, %v", free, err)
+	}
+	s := &Store{db: &storeDB{w: db}, path: path}
+	dest, err := s.backupBeforeUpgrade("test", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := sql.Open("sqlite", "file:"+filepath.Join(dest, "gateway.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	var got string
+	if err := snapshot.QueryRow(`SELECT value FROM backup_payload`).Scan(&got); err != nil || got != "kept in WAL" {
+		t.Fatalf("snapshot WAL data = %q, %v", got, err)
+	}
+	var snapshotFree int
+	if err := snapshot.QueryRow(`PRAGMA freelist_count`).Scan(&snapshotFree); err != nil || snapshotFree != free {
+		t.Fatalf("snapshot freelist = %d, %v; want %d", snapshotFree, err, free)
+	}
+}
+
+func TestUpgradeBackupStopsWhenCheckpointIsBusy(t *testing.T) {
+	root := t.TempDir()
+	path := baselineDataDir(t, root)
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE backup_busy (value INTEGER); INSERT INTO backup_busy VALUES (1)`); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Rollback()
+	var value int
+	if err := reader.QueryRow(`SELECT value FROM backup_busy`).Scan(&value); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE backup_busy SET value=2`); err != nil {
+		t.Fatal(err)
+	}
+	s := &Store{db: &storeDB{w: db}, path: path}
+	dest, err := s.backupBeforeUpgrade("test", time.Now())
+	if err == nil {
+		t.Fatal("backup succeeded with a busy checkpoint")
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatalf("partial backup remains: %v", err)
+	}
 }
