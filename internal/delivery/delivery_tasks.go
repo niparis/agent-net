@@ -360,7 +360,7 @@ func taskOwners(q Querier, c protocol.Change, p protocol.Pipeline) (protocol.Pip
 		return protocol.Pipeline{}, err
 	}
 	defer rows.Close()
-	p.Steps = append([]protocol.PipelineStep(nil), p.Steps...)
+	var owners []taskOwner
 	for rows.Next() {
 		var ref protocol.StepRef
 		var owner string
@@ -369,6 +369,23 @@ func taskOwners(q Querier, c protocol.Change, p protocol.Pipeline) (protocol.Pip
 			return protocol.Pipeline{}, err
 		}
 		ref.AfterMerge = after != 0
+		owners = append(owners, taskOwner{ref: ref, owner: owner})
+	}
+	return applyTaskOwners(p, owners), rows.Err()
+}
+
+type taskOwner struct {
+	ref             protocol.StepRef
+	owner           string
+	claimed         string
+	delegateOnline  bool
+	delegateInvalid bool
+}
+
+func applyTaskOwners(p protocol.Pipeline, owners []taskOwner) protocol.Pipeline {
+	p.Steps = append([]protocol.PipelineStep(nil), p.Steps...)
+	for _, task := range owners {
+		ref, owner := task.ref, task.owner
 		for i := range p.Steps {
 			if p.Steps[i].StepRef == ref {
 				if ref.Step == protocol.StepApprove && (p.Steps[i].Owner.Kind == protocol.OwnerPerson ||
@@ -390,7 +407,54 @@ func taskOwners(q Querier, c protocol.Change, p protocol.Pipeline) (protocol.Pip
 			}
 		}
 	}
-	return p, rows.Err()
+	return p
+}
+
+func (s *Store) changeListTaskOwners(changes []protocol.Change) (map[string][]taskOwner, error) {
+	out := make(map[string][]taskOwner)
+	if len(changes) == 0 {
+		return out, nil
+	}
+	raw, err := changeListKeys(changes)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT t.change_id,t.step,t.for_step,t.after_merge,t.owner_node,t.claimed_by,
+		CASE WHEN t.step<>'approve' THEN 0 WHEN NOT json_valid(t.delegates) THEN -1 ELSE EXISTS(SELECT 1 FROM json_each(t.delegates) d JOIN sessions s ON s.online=1 AND s.worker=''
+		AND (d.value=`+sessionRepoSQL+` OR d.value='agent:'||COALESCE(s.agent_id,'')) AND s.harness NOT IN ('owner','bot','cto')) END FROM json_each(?) j
+		JOIN delivery_step_tasks t ON t.change_id=json_extract(j.value,'$.id') AND t.revision=json_extract(j.value,'$.revision')`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var owner taskOwner
+		var after int
+		var online int
+		if err := rows.Scan(&id, &owner.ref.Step, &owner.ref.For, &after, &owner.owner, &owner.claimed, &online); err != nil {
+			return nil, err
+		}
+		owner.ref.AfterMerge = after != 0
+		owner.delegateOnline = online > 0
+		owner.delegateInvalid = online < 0
+		out[id] = append(out[id], owner)
+	}
+	return out, rows.Err()
+}
+
+func findTaskOwner(owners []taskOwner, ref protocol.StepRef) (taskOwner, bool) {
+	for _, owner := range owners {
+		if owner.ref == ref {
+			return owner, true
+		}
+	}
+	return taskOwner{}, false
+}
+
+func findClaimedTask(owners []taskOwner, ref protocol.StepRef) string {
+	task, _ := findTaskOwner(owners, ref)
+	return task.claimed
 }
 
 func (s *Store) checkApprovalTaskPolicy(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, ref protocol.StepRef) error {

@@ -147,6 +147,23 @@ func undeclared(declared []string, reads, cols map[string]bool) []string {
 
 func TestCachedReadsDeclareEveryTableTheyRead(t *testing.T) {
 	t.Parallel()
+	t.Run("change list", func(t *testing.T) {
+		s := richReadStore(t)
+		fillListChangesBench(t, s, 2)
+		reads, cols, unknown := observed(t, s, func() {
+			if _, err := s.ListChanges(protocol.ChangeListRequest{Limit: 100}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if len(unknown) != 0 {
+			t.Errorf("unknown statements: %v", unknown)
+		}
+		// json_each reads the bound page IDs, not a stored table.
+		delete(reads, "json_each")
+		if missing := undeclared(changeListTables, reads, cols); len(missing) != 0 {
+			t.Errorf("change list reads undeclared tables or columns: %v", missing)
+		}
+	})
 	check := func(t *testing.T, s *Store) {
 		for _, c := range readCases() {
 			s.rc = readCache{}

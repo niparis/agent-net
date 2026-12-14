@@ -50,6 +50,7 @@ type StoreDeps struct {
 	SettingsTx   func(*sql.Tx) (settings.Snapshot, error)
 	RepoContext  func(project string) (repo string, snap settings.Snapshot, err error)
 	ReadStamp    func() uint64
+	ListCache    func(protocol.ChangeListRequest, func() (protocol.ChangeListResult, error)) (protocol.ChangeListResult, error)
 	BarRules     func(project string) ([]protocol.BarRule, error)
 	MachineFacts func(c protocol.Change, session string) string
 	LiteView     func(*protocol.ChangeView)
@@ -58,7 +59,8 @@ type StoreDeps struct {
 	NudgeLookahead time.Duration
 
 	// MergerLeads resolves the parent session of each merger in the tree.
-	MergerLeads func(q Querier, caller string) (map[string]string, error)
+	MergerLeads           func(q Querier, caller string) (map[string]string, error)
+	MergerLeadsForCallers func(q Querier, callers []string) (map[string]string, error)
 	// TopSession is the network's CTO session, or "" before one is registered.
 	TopSession func() (string, error)
 

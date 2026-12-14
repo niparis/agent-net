@@ -24,6 +24,24 @@ func LoadMergerLeads(q Querier, caller string) (MergerLeads, error) {
 			AND (COALESCE(a.role,'')='merger' OR EXISTS(SELECT 1 FROM repos r WHERE r.merger_session=s.id))`
 		args = append(args, caller)
 	}
+	return loadMergerLeads(q, query, args...)
+}
+
+// LoadMergerLeadsForCallers resolves only the callers on a change-list page.
+func LoadMergerLeadsForCallers(q Querier, callers []string) (MergerLeads, error) {
+	if len(callers) == 0 {
+		return MergerLeads{}, nil
+	}
+	raw, err := json.Marshal(callers)
+	if err != nil {
+		return nil, err
+	}
+	return loadMergerLeads(q, `SELECT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,'') FROM sessions s
+		LEFT JOIN agents a ON a.id=s.agent_id WHERE s.id IN (SELECT value FROM json_each(?))
+		AND (COALESCE(a.role,'')='merger' OR EXISTS(SELECT 1 FROM repos r WHERE r.merger_session=s.id))`, string(raw))
+}
+
+func loadMergerLeads(q Querier, query string, args ...any) (MergerLeads, error) {
 	rows, err := q.Query(query, args...)
 	if err != nil {
 		return nil, err

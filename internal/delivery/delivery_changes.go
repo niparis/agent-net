@@ -829,6 +829,29 @@ func (s *Store) GetChange(id string) (protocol.ChangeView, error) {
 
 // ListChanges answers change.list, newest change first.
 func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListResult, error) {
+	switch q.State {
+	case "", protocol.ChangeListActive, protocol.ChangeListAny, protocol.ChangeOpen, protocol.ChangeMerged, protocol.ChangeDone, protocol.ChangeStopped:
+	default:
+		return protocol.ChangeListResult{}, reject("state must be active, open, merged, done, stopped or any, not %q", q.State)
+	}
+	if q.IfVersion != 0 && q.IfVersion == s.deps.ReadStamp() {
+		return protocol.ChangeListResult{NotModified: true}, nil
+	}
+	q.IfVersion = 0
+	if q.Limit <= 0 {
+		q.Limit = changeListDefault
+	} else if q.Limit > changeListMax {
+		q.Limit = changeListMax
+	}
+	// Only common page sizes are kept, so distinct client limits cannot leave
+	// an unbounded number of large pages in the shared read cache.
+	if s.deps.ListCache != nil && (q.Limit == changeListDefault || q.Limit == changeListMax) {
+		return s.deps.ListCache(q, func() (protocol.ChangeListResult, error) { return s.listChanges(q) })
+	}
+	return s.listChanges(q)
+}
+
+func (s *Store) listChanges(q protocol.ChangeListRequest) (protocol.ChangeListResult, error) {
 	where, args := "1=1", []any{}
 	switch q.State {
 	case "", protocol.ChangeListActive:
@@ -839,9 +862,6 @@ func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListRe
 		args = append(args, q.State)
 	default:
 		return protocol.ChangeListResult{}, reject("state must be active, open, merged, done, stopped or any, not %q", q.State)
-	}
-	if q.IfVersion != 0 && q.IfVersion == s.deps.ReadStamp() {
-		return protocol.ChangeListResult{NotModified: true}, nil
 	}
 	if q.Project != "" {
 		where += ` AND project = ?`
@@ -899,14 +919,46 @@ func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListRe
 	}
 	pipelines := map[string]protocol.Pipeline{}
 	for _, c := range changes {
-		p, ok := pipelines[c.Project]
-		if !ok {
-			if p, err = s.Pipeline(c.Project); err != nil {
+		if _, ok := pipelines[c.Project]; !ok {
+			p, err := s.Pipeline(c.Project)
+			if err != nil {
 				return protocol.ChangeListResult{}, err
 			}
 			pipelines[c.Project] = p
 		}
-		v, err := s.ChangeView(c, p, false)
+	}
+	waiting, err := s.changeListWaiting(changes)
+	if err != nil {
+		return protocol.ChangeListResult{}, err
+	}
+	evidence, err := s.changeListEvidence(changes)
+	if err != nil {
+		return protocol.ChangeListResult{}, err
+	}
+	checks, err := s.changeListHandbackChecks(changes)
+	if err != nil {
+		return protocol.ChangeListResult{}, err
+	}
+	owners, err := s.changeListTaskOwners(changes)
+	if err != nil {
+		return protocol.ChangeListResult{}, err
+	}
+	callers, err := s.changeListCallers(changes, owners)
+	if err != nil {
+		return protocol.ChangeListResult{}, err
+	}
+	mergers, err := s.changeListMergerOnline(changes)
+	if err != nil {
+		return protocol.ChangeListResult{}, err
+	}
+	nodes, err := s.changeListNodeOnline(pipelines, owners)
+	if err != nil {
+		return protocol.ChangeListResult{}, err
+	}
+	data := &changeListData{waiting: waiting, evidence: evidence, checks: checks, owners: owners, callers: callers, mergers: mergers, nodes: nodes}
+	for _, c := range changes {
+		p := pipelines[c.Project]
+		v, err := s.changeView(c, p, false, data)
 		if err != nil {
 			return protocol.ChangeListResult{}, err
 		}
@@ -927,18 +979,47 @@ func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListRe
 // ChangeView is change c with where its steps stand and the steps that may
 // start now. full adds the pipeline, the revisions and all evidence.
 func (s *Store) ChangeView(c protocol.Change, p protocol.Pipeline, full bool) (protocol.ChangeView, error) {
-	p, err := taskOwners(s.db, c, p)
-	if err != nil {
-		return protocol.ChangeView{}, err
+	return s.changeView(c, p, full, nil)
+}
+
+type changeListData struct {
+	waiting  map[waitingKey]string
+	evidence map[string][]protocol.Evidence
+	checks   map[string]*protocol.HandbackCheck
+	owners   map[string][]taskOwner
+	callers  map[waitingKey]callerAvailability
+	mergers  map[string]bool
+	nodes    map[string]bool
+}
+
+func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, data *changeListData) (protocol.ChangeView, error) {
+	var err error
+	if data != nil {
+		p = applyTaskOwners(p, data.owners[c.ID])
+	} else {
+		p, err = taskOwners(s.db, c, p)
+		if err != nil {
+			return protocol.ChangeView{}, err
+		}
 	}
-	evidence, err := ChangeEvidence(s.db, c.ID)
-	if err != nil {
-		return protocol.ChangeView{}, err
+	var evidence []protocol.Evidence
+	if data != nil {
+		evidence = data.evidence[c.ID]
+	} else {
+		evidence, err = ChangeEvidence(s.db, c.ID)
+		if err != nil {
+			return protocol.ChangeView{}, err
+		}
 	}
 	v := protocol.ChangeView{Change: c, Steps: p.Status(c, evidence), Next: p.NextSteps(c, evidence)}
-	check, err := changeHandbackCheck(s.db, c.ID, c.Revision)
-	if err != nil {
-		return protocol.ChangeView{}, err
+	var check *protocol.HandbackCheck
+	if data != nil {
+		check = data.checks[c.ID]
+	} else {
+		check, err = changeHandbackCheck(s.db, c.ID, c.Revision)
+		if err != nil {
+			return protocol.ChangeView{}, err
+		}
 	}
 	v.HandbackCheck = check
 	startedSteps := map[protocol.StepRef]bool{}
@@ -948,8 +1029,14 @@ func (s *Store) ChangeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 		// caller's test task handed out with its accept waits for the accept.
 		if c.State == protocol.ChangeOpen && st.Step == protocol.StepTest && !st.AfterMerge && st.State == protocol.StepStateWaiting {
 			var exists int
-			if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=0 AND owner_node<>?)`, c.ID, c.Revision, st.Step, st.For, callerTaskOwner).Scan(&exists); err != nil {
-				return protocol.ChangeView{}, err
+			if data != nil {
+				if task, ok := findTaskOwner(data.owners[c.ID], st.StepRef); ok && task.owner != callerTaskOwner {
+					exists = 1
+				}
+			} else {
+				if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=0 AND owner_node<>?)`, c.ID, c.Revision, st.Step, st.For, callerTaskOwner).Scan(&exists); err != nil {
+					return protocol.ChangeView{}, err
+				}
 			}
 			if exists != 0 {
 				st.State, st.Note = protocol.StepStateReady, ""
@@ -966,8 +1053,13 @@ func (s *Store) ChangeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 		}
 		if st.Owner.Kind == protocol.OwnerDelegate && st.Step == protocol.StepApprove {
 			var claimed string
-			err := s.db.QueryRow(`SELECT claimed_by FROM delivery_step_tasks WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
-				c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge)).Scan(&claimed)
+			if data != nil {
+				claimed = findClaimedTask(data.owners[c.ID], st.StepRef)
+				err = nil
+			} else {
+				err = s.db.QueryRow(`SELECT claimed_by FROM delivery_step_tasks WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
+					c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge)).Scan(&claimed)
+			}
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return protocol.ChangeView{}, err
 			}
@@ -978,10 +1070,21 @@ func (s *Store) ChangeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 				continue
 			}
 			var online int
-			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t, json_each(t.delegates) d JOIN sessions s ON s.online=1 AND s.worker=''
+			if data != nil {
+				task, _ := findTaskOwner(data.owners[c.ID], st.StepRef)
+				if task.delegateInvalid {
+					return protocol.ChangeView{}, errors.New("malformed JSON in delegates")
+				}
+				if task.delegateOnline {
+					online = 1
+				}
+				err = nil
+			} else {
+				err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t, json_each(t.delegates) d JOIN sessions s ON s.online=1 AND s.worker=''
 				WHERE t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?
 				AND (d.value=`+sessionRepoSQL+` OR d.value='agent:'||COALESCE(s.agent_id,'')) AND s.harness NOT IN ('owner','bot','cto'))`,
-				c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge)).Scan(&online)
+					c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge)).Scan(&online)
+			}
 			if err != nil {
 				return protocol.ChangeView{}, err
 			}
@@ -999,9 +1102,20 @@ func (s *Store) ChangeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 			continue
 		}
 		var claimed string
-		err := s.db.QueryRow(`SELECT claimed_by FROM delivery_step_tasks
-			WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
-			c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge)).Scan(&claimed)
+		if data != nil {
+			var found bool
+			var task taskOwner
+			task, found = findTaskOwner(data.owners[c.ID], st.StepRef)
+			claimed = task.claimed
+			err = nil
+			if !found {
+				err = sql.ErrNoRows
+			}
+		} else {
+			err = s.db.QueryRow(`SELECT claimed_by FROM delivery_step_tasks
+				WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`,
+				c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge)).Scan(&claimed)
+		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return protocol.ChangeView{}, err
 		}
@@ -1010,8 +1124,14 @@ func (s *Store) ChangeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 		}
 		if st.Owner.Kind == protocol.OwnerMerger {
 			var online int
-			if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos pm JOIN sessions s ON s.id=pm.merger_session WHERE pm.id=? AND s.online=1)`, c.Project).Scan(&online); err != nil {
-				return protocol.ChangeView{}, err
+			if data != nil {
+				if data.mergers[c.Project] {
+					online = 1
+				}
+			} else {
+				if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos pm JOIN sessions s ON s.id=pm.merger_session WHERE pm.id=? AND s.online=1)`, c.Project).Scan(&online); err != nil {
+					return protocol.ChangeView{}, err
+				}
 			}
 			if online == 0 {
 				st.State = protocol.StepStateWaiting
@@ -1028,7 +1148,25 @@ func (s *Store) ChangeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 		}
 		var online int
 		var byParent, noLead bool
-		if st.Owner.Kind == protocol.OwnerMerger {
+		if data != nil {
+			switch st.Owner.Kind {
+			case protocol.OwnerMerger:
+				if data.mergers[c.Project] {
+					online = 1
+				}
+			case protocol.OwnerCaller:
+				available := data.callers[waitingKey{c.ID, c.Revision, st.StepRef}]
+				byParent, noLead = available.byParent, available.noLead
+				if available.online {
+					online = 1
+				}
+			case protocol.OwnerNode:
+				if data.nodes[st.Owner.Node] {
+					online = 1
+				}
+			}
+			err = nil
+		} else if st.Owner.Kind == protocol.OwnerMerger {
 			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos pm JOIN sessions s ON s.id=pm.merger_session WHERE pm.id=? AND s.online=1)`, c.Project).Scan(&online)
 		} else if st.Owner.Kind == protocol.OwnerCaller {
 			var holder CallerHolder
@@ -1065,9 +1203,15 @@ func (s *Store) ChangeView(c protocol.Change, p protocol.Pipeline, full bool) (p
 	}
 	for i := range v.Steps {
 		st := &v.Steps[i]
-		active, note, err := s.StepWaiting(TaskTarget{id: c.ID, revision: c.Revision, ref: st.StepRef})
-		if err != nil {
-			return protocol.ChangeView{}, err
+		var active bool
+		var note string
+		if data != nil {
+			note, active = data.waiting[waitingKey{c.ID, c.Revision, st.StepRef}]
+		} else {
+			active, note, err = s.StepWaiting(TaskTarget{id: c.ID, revision: c.Revision, ref: st.StepRef})
+			if err != nil {
+				return protocol.ChangeView{}, err
+			}
 		}
 		if active {
 			st.State, st.Note = protocol.StepStateWaiting, note
@@ -1315,6 +1459,10 @@ func changeHandbackCheck(q Querier, id string, revision int) (*protocol.Handback
 	if err != nil {
 		return nil, err
 	}
+	return parseHandbackCheck(raw)
+}
+
+func parseHandbackCheck(raw string) (*protocol.HandbackCheck, error) {
 	if strings.TrimSpace(raw) == "" || raw == "null" {
 		return nil, nil
 	}
@@ -1323,6 +1471,47 @@ func changeHandbackCheck(q Querier, id string, revision int) (*protocol.Handback
 		return nil, err
 	}
 	return &out, nil
+}
+
+func changeListKeys(changes []protocol.Change) ([]byte, error) {
+	type key struct {
+		ID       string `json:"id"`
+		Revision int    `json:"revision"`
+	}
+	keys := make([]key, len(changes))
+	for i, c := range changes {
+		keys[i] = key{c.ID, c.Revision}
+	}
+	return json.Marshal(keys)
+}
+
+func (s *Store) changeListHandbackChecks(changes []protocol.Change) (map[string]*protocol.HandbackCheck, error) {
+	out := make(map[string]*protocol.HandbackCheck)
+	if len(changes) == 0 {
+		return out, nil
+	}
+	raw, err := changeListKeys(changes)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT r.change_id,r.handback_check FROM json_each(?) j
+		JOIN delivery_revisions r ON r.change_id=json_extract(j.value,'$.id') AND r.number=json_extract(j.value,'$.revision')`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, data string
+		if err := rows.Scan(&id, &data); err != nil {
+			return nil, err
+		}
+		check, err := parseHandbackCheck(data)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = check
+	}
+	return out, rows.Err()
 }
 
 // ChangeEvidence is every piece of evidence of change id, oldest first, so
@@ -1336,20 +1525,57 @@ func ChangeEvidence(q Querier, id string) ([]protocol.Evidence, error) {
 	defer rows.Close()
 	var out []protocol.Evidence
 	for rows.Next() {
-		var e protocol.Evidence
-		var after int
-		var fields string
-		if err := rows.Scan(&e.ChangeID, &e.Revision, &e.Step, &e.For, &after, &e.Result, &e.Commit, &fields, &e.By, &e.ReportedBy, &e.ByModel, &e.ByModelFamily, &e.Note, &e.At); err != nil {
+		e, err := scanEvidence(rows)
+		if err != nil {
 			return nil, err
-		}
-		e.AfterMerge = after != 0
-		if err := json.Unmarshal([]byte(fields), &e.Fields); err != nil {
-			return nil, err
-		}
-		if len(e.Fields) == 0 {
-			e.Fields = nil
 		}
 		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func scanEvidence(rows *sql.Rows) (protocol.Evidence, error) {
+	var e protocol.Evidence
+	var after int
+	var fields string
+	if err := rows.Scan(&e.ChangeID, &e.Revision, &e.Step, &e.For, &after, &e.Result, &e.Commit, &fields, &e.By, &e.ReportedBy, &e.ByModel, &e.ByModelFamily, &e.Note, &e.At); err != nil {
+		return e, err
+	}
+	e.AfterMerge = after != 0
+	if err := json.Unmarshal([]byte(fields), &e.Fields); err != nil {
+		return e, err
+	}
+	if len(e.Fields) == 0 {
+		e.Fields = nil
+	}
+	return e, nil
+}
+
+func (s *Store) changeListEvidence(changes []protocol.Change) (map[string][]protocol.Evidence, error) {
+	out := make(map[string][]protocol.Evidence)
+	if len(changes) == 0 {
+		return out, nil
+	}
+	ids := make([]string, len(changes))
+	for i, c := range changes {
+		ids[i] = c.ID
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT change_id, revision, step, for_step, after_merge, result, commit_hash, fields, by_session, reported_by, by_model, by_model_family, note, at
+		FROM delivery_evidence WHERE change_id IN (SELECT value FROM json_each(?)) ORDER BY seq`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		e, err := scanEvidence(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[e.ChangeID] = append(out[e.ChangeID], e)
 	}
 	return out, rows.Err()
 }

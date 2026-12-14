@@ -7,6 +7,7 @@ package gateway
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -15,6 +16,11 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
+
+var changeListTables = tableUnion(graphTables, []string{
+	"delivery_changes", "delivery_revisions", "delivery_evidence", "delivery_step_tasks",
+	"sessions", "agents", "repos", "gateway_state",
+})
 
 // deliveryValue reads one delivery setting as a string.
 func deliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
@@ -104,10 +110,28 @@ func (s *Store) delivery() *delivery.Store {
 				c, err := s.resolveRepoContext(project)
 				return c.Repo, c.Settings, err
 			},
-			ReadStamp:  func() uint64 { return s.readStamp(topicTables[protocol.TopicChanges]) },
+			ReadStamp: func() uint64 { return s.readStamp(topicTables[protocol.TopicChanges]) },
+			ListCache: func(q protocol.ChangeListRequest, load func() (protocol.ChangeListResult, error)) (protocol.ChangeListResult, error) {
+				// Arbitrary filters and cursors have unbounded cardinality.
+				if q.Branch != "" || q.Project != "" || q.Caller != "" || q.After != "" || q.IfETag != "" {
+					return load()
+				}
+				key, err := json.Marshal(q)
+				if err != nil {
+					return protocol.ChangeListResult{}, err
+				}
+				v, err := s.readThrough("change.list|"+string(key), changeListTables, true, func() (any, error) { return load() })
+				if err != nil {
+					return protocol.ChangeListResult{}, err
+				}
+				return copyOf(v.(protocol.ChangeListResult)), nil
+			},
 			TopSession: func() (string, error) { return ctoSessionQ(s.db) },
 			MergerLeads: func(q delivery.Querier, caller string) (map[string]string, error) {
 				return loadMergerLeads(q, caller)
+			},
+			MergerLeadsForCallers: func(q delivery.Querier, callers []string) (map[string]string, error) {
+				return org.LoadMergerLeadsForCallers(q, callers)
 			},
 			SendToCTO: func(tx *sql.Tx, from, ref, body string) (protocol.Message, bool, error) {
 				return s.sendToCTO(tx, from, ref, body)

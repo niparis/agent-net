@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -9,10 +10,20 @@ import (
 	"github.com/niparis/agent-net/internal/sqlitecache"
 )
 
+func clearListChangesCache(s *Store) {
+	s.rc.mu.Lock()
+	defer s.rc.mu.Unlock()
+	for key := range s.rc.m {
+		if strings.HasPrefix(key, "change.list|") {
+			delete(s.rc.m, key)
+		}
+	}
+}
+
 // fillListChangesBench makes changes active changes in s, each with three
 // revisions, one evidence row per revision and two step tasks, the shape a
 // busier gateway holds. It writes to s's temp file, never to the real one.
-func fillListChangesBench(b *testing.B, s *Store, changes int) {
+func fillListChangesBench(b testing.TB, s *Store, changes int) {
 	b.Helper()
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -77,6 +88,7 @@ func BenchmarkListChanges(b *testing.B) {
 			if _, err := s.ListChanges(q); err != nil {
 				b.Fatal(err)
 			}
+			clearListChangesCache(s)
 			var mu sync.Mutex
 			statements := 0
 			s.connector.SetObserver(func(sqlitecache.Statement) {
@@ -93,6 +105,7 @@ func BenchmarkListChanges(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
+				clearListChangesCache(s)
 				page, err := s.ListChanges(q)
 				if err != nil {
 					b.Fatal(err)
