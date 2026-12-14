@@ -231,7 +231,8 @@ type fakeSource struct {
 	evErr    error
 	messages map[string]protocol.Message
 	msgErr   error
-	msgReqs  []string // message IDs whose body was asked for
+	msgReqs  []string   // message IDs whose body was asked for
+	msgMu    sync.Mutex // a batch of bodies is asked for in parallel
 
 	// What the actions were asked to do, and the error they answer with.
 	sentTo, sentBody string
@@ -443,7 +444,9 @@ func (f *fakeSource) Events(_ context.Context, after int64, _ int) ([]protocol.F
 	return out, f.evErr
 }
 func (f *fakeSource) Message(_ context.Context, id string) (protocol.Message, error) {
+	f.msgMu.Lock()
 	f.msgReqs = append(f.msgReqs, id)
+	f.msgMu.Unlock()
 	if f.msgErr != nil {
 		return protocol.Message{}, f.msgErr
 	}

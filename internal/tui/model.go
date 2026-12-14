@@ -121,6 +121,10 @@ type Model struct {
 	// hiddenAt is when the hidden items were last read. They are read on each
 	// safety refresh, not on every change of the agents.
 	hiddenAt time.Time
+	// profilesAt is when the worker profiles were last read. The sessions
+	// header warns about the quotas of the profiles, so they are read at
+	// startup and on R, and kept from then on.
+	profilesAt time.Time
 	// topicFetchedAt is when the last read that finished began. Changed topics
 	// are read again no sooner than topicRefreshGap after it.
 	topicFetchedAt time.Time
@@ -315,6 +319,8 @@ type fetchedMsg struct {
 	hidden      protocol.HiddenItems
 	hiddenErr   error
 	hiddenAsked bool
+	// profilesAsked is set when this refresh asked for the worker profiles.
+	profilesAsked bool
 	// picker is read only when the Quality subtab opens or on R. It changes
 	// on writes, not on every refresh.
 	pickerAsked bool
@@ -456,7 +462,8 @@ func (m Model) snapshotReads() map[string]bool {
 	// on the settings tab, where it can change.
 	add(!m.haveData || m.tab == settingsTab, protocol.OpTimeZoneGet)
 	add(m.tab == settingsTab, "notification_settings")
-	add(m.tab == quotasTab, protocol.OpWorkerProfiles, protocol.OpWorkerProvidersGet, protocol.OpProtectedProvidersGet,
+	add(m.profilesAt.IsZero() || m.tab == quotasTab, protocol.OpWorkerProfiles)
+	add(m.tab == quotasTab, protocol.OpWorkerProvidersGet, protocol.OpProtectedProvidersGet,
 		protocol.OpWorkerFloorsGet, protocol.OpScoresGet)
 	add(m.tab == quotasTab && m.workersLog, protocol.OpWorkerLog)
 	// The rules of a session (its trust and rule lines) come from the graph.
@@ -479,6 +486,7 @@ func (m Model) screenTopics() map[string]bool {
 func (m Model) readAgainNow() Model {
 	m.topicLastFull = time.Time{}
 	m.hiddenAt = time.Time{}
+	m.profilesAt = time.Time{}
 	m.ctoNameAt = time.Time{}
 	return m
 }
@@ -544,6 +552,7 @@ func (m Model) fetchCmd() tea.Cmd {
 		defer cancel()
 		var res fetchedMsg
 		res.at, res.topicVersions, res.fetchedVersions, res.topicFull, res.topicView = now(), versions, allVersions, full, view
+		res.profilesAsked = reads[protocol.OpWorkerProfiles]
 		if with, ok := src.(interface {
 			SnapshotWith(context.Context, SnapshotOptions) (Snapshot, error)
 		}); ok {
@@ -924,6 +933,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.hiddenAsked && msg.hiddenErr == nil {
 			m.hiddenAt = msg.at
 		}
+		if msg.profilesAsked && msg.err == nil && msg.snap.Connected && !slices.Contains(msg.snap.FailedCalls, protocol.OpWorkerProfiles) {
+			m.profilesAt = msg.at
+		}
 		if msg.convAsked {
 			m.applyConversationPage(conversationPageMsg{page: msg.convPage, err: msg.convErr, first: true})
 		}
@@ -1029,6 +1041,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case snippetMsg:
 		m.applySnippet(msg)
+		return m, nil
+	case snippetsMsg:
+		m.applySnippets(msg.results)
 		return m, nil
 
 	case bodyMsg:

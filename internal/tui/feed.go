@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -222,6 +223,10 @@ func (f *feed) messagesOf(sessionID string, limit int) []*feedItem {
 
 // ---- message bodies ----
 
+// snippetsMsg is the answer to one batch of first-line reads: every body the
+// Messages tab shows that was not read yet.
+type snippetsMsg struct{ results []snippetMsg }
+
 // snippetMsg is the answer to a request for the first line of a body.
 type snippetMsg struct {
 	id  string
@@ -229,21 +234,33 @@ type snippetMsg struct {
 	err error
 }
 
-// snippetCmd asks the daemon for one message body. Owners can also read remote
-// messages through the daemon's participant relay.
-func (m Model) snippetCmd(id string) tea.Cmd {
+// snippetsCmd asks the daemon for the bodies of one batch at once and answers
+// with all of them. Owners can also read remote messages through the daemon's
+// participant relay.
+func (m Model) snippetsCmd(ids []string) tea.Cmd {
 	src := m.src
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), Timeout)
-		defer cancel()
-		msg, err := src.Message(ctx, id)
-		return snippetMsg{id: id, msg: msg, err: err}
+		results := make([]snippetMsg, len(ids))
+		var wg sync.WaitGroup
+		for i, id := range ids {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+				defer cancel()
+				msg, err := src.Message(ctx, id)
+				results[i] = snippetMsg{id: id, msg: msg, err: err}
+			}()
+		}
+		wg.Wait()
+		return snippetsMsg{results: results}
 	}
 }
 
-// wantSnippets starts one background fetch for the newest message whose body
-// this machine may read and which has none yet. One at a time keeps the feed
-// cheap, and the answer never blocks a redraw.
+// wantSnippets starts the read of the bodies the Messages tab shows and that
+// have none yet: the newest messages, as many as the screen is tall, in one
+// batch. The next batch starts when this one has answered, so a tab with many
+// messages settles one batch at a time, and the answer never blocks a redraw.
 func (m *Model) wantSnippets() tea.Cmd {
 	// The first lines show only on the Messages tab.
 	if m.help || m.tab != messagesTab {
@@ -254,20 +271,38 @@ func (m *Model) wantSnippets() tea.Cmd {
 			return nil
 		}
 	}
-	for i := len(m.feed.items) - 1; i >= 0; i-- {
+	limit := max(m.height, 1)
+	var ids []string
+	for i := len(m.feed.items) - 1; i >= 0 && len(ids) < limit; i-- {
 		it := m.feed.items[i]
-		ownerRelay := m.tab == messagesTab && m.snap.OwnerSession != ""
+		ownerRelay := m.snap.OwnerSession != ""
 		if !it.isMessage() || it.Snip != snipNone || (!m.localEnd(it) && !ownerRelay) {
 			continue
 		}
 		it.Snip = snipLoading
-		return m.snippetCmd(it.MsgID)
+		ids = append(ids, it.MsgID)
 	}
-	return nil
+	if len(ids) == 0 {
+		return nil
+	}
+	return m.snippetsCmd(ids)
 }
 
 // applySnippet keeps the first line of a body, or remembers that there is none.
 func (m *Model) applySnippet(r snippetMsg) {
+	m.setSnippet(r)
+	m.rebuildSnippetRows()
+}
+
+// applySnippets keeps the first lines of one batch and builds the rows once.
+func (m *Model) applySnippets(rs []snippetMsg) {
+	for _, r := range rs {
+		m.setSnippet(r)
+	}
+	m.rebuildSnippetRows()
+}
+
+func (m *Model) setSnippet(r snippetMsg) {
 	it := m.feed.byMsg[r.id]
 	if it == nil {
 		return // the line was dropped from the feed
@@ -286,6 +321,9 @@ func (m *Model) applySnippet(r snippetMsg) {
 		it.Snippet = firstLine(r.msg.Body)
 		it.Snip = snipDone
 	}
+}
+
+func (m *Model) rebuildSnippetRows() {
 	if m.convLoaded {
 		// The rows hold the newest line they saw, so a body that arrives
 		// later needs the list built again.

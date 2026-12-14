@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,7 +26,12 @@ func (r *readsSource) SnapshotWith(ctx context.Context, opts SnapshotOptions) (S
 	r.mu.Lock()
 	r.reads = append(r.reads, maps.Clone(opts.Methods))
 	r.mu.Unlock()
-	return r.fetchCountSource.SnapshotWith(ctx, opts)
+	snap, err := r.fetchCountSource.SnapshotWith(ctx, opts)
+	// A part that was not read keeps the copy the screen had, as the operator does.
+	if opts.Methods != nil && !opts.Methods[protocol.OpWorkerProfiles] {
+		snap.WorkerProfiles = opts.Previous.WorkerProfiles
+	}
+	return snap, err
 }
 
 // lastReads returns the reads of the latest snapshot, sorted.
@@ -251,4 +257,74 @@ func sortedStrings(in []string) []string {
 	out := slices.Clone(in)
 	slices.Sort(out)
 	return out
+}
+
+// The sessions header warns about a quota that a worker profile can start,
+// even when no agent runs there. The profiles are read at startup, so the
+// warning shows on the first sessions screen, and the last value is kept.
+func TestSessionsHeaderWarnsForAProfileOnlyProviderFromStartup(t *testing.T) {
+	snap := fakeSnapshot()
+	// Only a claude session runs; the codex quota is known from the profile alone.
+	snap.Agents = snap.Agents[:1]
+	snap.WorkerProfiles = []protocol.WorkerProfile{{Name: "codex worker", Harness: "codex", Model: "gpt-5-codex"}}
+	usage := fakeUsage()
+	usage.Local.Quotas = &protocol.Quotas{GeneratedAt: t0.Unix(), Providers: []protocol.QuotaProvider{
+		{Provider: "codex", Plan: "pro", Windows: []protocol.QuotaWindow{{ID: "week", PercentUsed: 90}}},
+	}}
+	src := &readsSource{fetchCountSource: &fetchCountSource{fakeSource: &fakeSource{snap: snap, events: fakeEvents(), usage: usage, counts: fakeCounts()}}}
+	m := New(src)
+	m.loc, m.now = time.UTC, func() time.Time { return t0 }
+	m = send(m, tea.WindowSizeMsg{Width: 120, Height: 34})
+	m = refresh(m, src)
+	if warning, _ := m.quotaWarning(); !strings.Contains(warning, "codex 90%") {
+		t.Fatalf("startup sessions header warning = %q, want the codex quota", warning)
+	}
+	m = refresh(m, src)
+	if warning, _ := m.quotaWarning(); !strings.Contains(warning, "codex 90%") {
+		t.Fatalf("a later sessions refresh lost the profile: warning = %q", warning)
+	}
+	if slices.Contains(src.lastReads(), protocol.OpWorkerProfiles) {
+		t.Fatal("a later sessions refresh read the profiles again")
+	}
+	m, cmd := press(m, keyRunes("R"))
+	if cmd == nil {
+		t.Fatal("R did not start a refresh")
+	}
+	m = send(m, cmd())
+	if !slices.Contains(src.lastReads(), protocol.OpWorkerProfiles) {
+		t.Fatal("R did not read the profiles")
+	}
+}
+
+// The first lines of the Messages tab come in one batch: one reply carries
+// every visible body, so the tab settles after one round trip, not one body
+// per update.
+func TestMessageBodiesArriveInOneBatch(t *testing.T) {
+	const a, b = "s_0000000000000001", "s_0000000000000002"
+	events := []protocol.FeedEvent{
+		ev(1, -3*time.Minute, "msg.stored", "m_1", a, b, "request", nil),
+		ev(2, -2*time.Minute, "msg.stored", "m_2", b, a, "reply", nil),
+		ev(3, -1*time.Minute, "msg.stored", "m_3", a, b, "request", nil),
+	}
+	m, _ := feedModel(events, map[string]protocol.Message{
+		"m_1": {ID: "m_1", Body: "one"}, "m_2": {ID: "m_2", Body: "two"}, "m_3": {ID: "m_3", Body: "three"},
+	})
+	m.tab = messagesTab
+	cmd := m.wantSnippets()
+	if cmd == nil {
+		t.Fatal("the Messages tab asked for no bodies")
+	}
+	batch, ok := cmd().(snippetsMsg)
+	if !ok || len(batch.results) != 3 {
+		t.Fatalf("the first reply is not one batch of the three bodies: %#v", batch)
+	}
+	m = send(m, batch)
+	for _, id := range []string{"m_1", "m_2", "m_3"} {
+		if it := m.feed.byMsg[id]; it == nil || it.Snip != snipDone {
+			t.Fatalf("%s is not read after the batch", id)
+		}
+	}
+	if m.wantSnippets() != nil {
+		t.Fatal("bodies asked again after the batch")
+	}
 }
