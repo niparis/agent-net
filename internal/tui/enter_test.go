@@ -201,7 +201,7 @@ func TestEnterFailureIsReportedForTheDaemonLog(t *testing.T) {
 		t.Fatalf("reported %d failures, want 1: %+v", len(src.enterFailures), src.enterFailures)
 	}
 	got := src.enterFailures[0]
-	if got.SessionID != workerID || got.Host != "mac-1" || got.Err != "exit status 1" ||
+	if got.SessionID != workerID || got.Host != "mac-1" || got.Err != "exit status 1" || got.ExitCode != 1 || len(got.Argv) == 0 || got.Name == "" || got.Harness == "" ||
 		!strings.Contains(got.Output, "already has an attached client") {
 		t.Fatalf("report %+v", got)
 	}
@@ -336,5 +336,24 @@ func TestEnterFallbackShowsHerdrInstallNoticeOnReturn(t *testing.T) {
 	line, _ := m.noticeLine(80)
 	if !strings.Contains(line, "herdr.dev/tui/docs/install/") {
 		t.Fatalf("installation link is clipped: %q", line)
+	}
+}
+
+func TestEnterFailureRedactsCommandEnvironment(t *testing.T) {
+	testpty.Skip(t)
+	t.Setenv("AGENT_NET_CODEX_TOKEN", "test-codex-secret")
+	m, src := workerModel(120, 30)
+	m = selectID(m, workerID)
+	src.enterPlan = protocol.EnterPlan{Argv: []string{"sh", "-c", `printf 'herdr: %s %s\n' "$AGENT_NET_CODEX_TOKEN" "$OPENCODE_SERVER_PASSWORD" >&2; exit 7`}, Host: "host-1", Env: map[string]string{"OPENCODE_SERVER_PASSWORD": "test-password-secret"}}
+	m.execProcess = runProxy
+	m, cmd := pressE(m)
+	m, cmd = press2(m, cmd())
+	m, _ = press2(m, cmd())
+	if len(src.enterFailures) != 1 {
+		t.Fatalf("reports: %+v", src.enterFailures)
+	}
+	got := src.enterFailures[0]
+	if strings.Contains(got.Output, "test-codex-secret") || strings.Contains(got.Output, "test-password-secret") || !strings.Contains(got.Output, "herdr:") || got.Err != "exit status 7" {
+		t.Fatalf("unsafe or incomplete report: %+v", got)
 	}
 }

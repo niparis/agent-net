@@ -7,7 +7,9 @@
 package redact
 
 import (
+	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -141,6 +143,44 @@ func tokenPatternMayMatch(s string, pattern tokenPattern) bool {
 		}
 	}
 	return false
+}
+
+// SecretsWithEnv masks known token values and plan environment values before
+// applying the usual secret patterns. Values shorter than eight characters are skipped.
+func SecretsWithEnv(text string, env map[string]string) string {
+	values := []string{os.Getenv("AGENT_NET_CODEX_TOKEN"), os.Getenv("OPENCODE_SERVER_PASSWORD")}
+	for _, value := range env {
+		values = append(values, value)
+	}
+	sort.Slice(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
+	for _, value := range values {
+		if utf8.RuneCountInString(value) >= 8 {
+			text = strings.ReplaceAll(text, value, Mask)
+		}
+	}
+	return Secrets(text)
+}
+
+// ArgvWithEnv masks secret flag values before arguments are quoted for a log.
+func ArgvWithEnv(argv []string, env map[string]string) []string {
+	out := make([]string, len(argv))
+	maskNext := false
+	for i, arg := range argv {
+		if maskNext {
+			out[i] = Mask
+			maskNext = false
+			continue
+		}
+		name, _, hasValue := strings.Cut(arg, "=")
+		flag := secretFlag.MatchString(" " + name + " x")
+		if hasValue && (flag || keyValue.MatchString(name+"=x")) {
+			out[i] = SecretsWithEnv(name, env) + "=" + Mask
+			continue
+		}
+		out[i] = SecretsWithEnv(arg, env)
+		maskNext = !hasValue && flag
+	}
+	return out
 }
 
 // SecretValues returns s with the values that look like secrets replaced by

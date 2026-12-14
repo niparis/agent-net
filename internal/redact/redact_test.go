@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -175,5 +176,38 @@ func TestSecretValuesKeepsNamesAndMasksValues(t *testing.T) {
 	}
 	if got := SecretValues("password: Xk9r2fLm8Qz4vBn7"); strings.Contains(got, "Xk9r2fLm8Qz4vBn7") {
 		t.Errorf("a secret password was kept: %q", got)
+	}
+}
+
+func TestSecretsWithEnvMasksValues(t *testing.T) {
+	t.Setenv("AGENT_NET_CODEX_TOKEN", "codex-value")
+	t.Setenv("OPENCODE_SERVER_PASSWORD", "password-value")
+	got := SecretsWithEnv("codex-value password-value private1-long private1 token=recognizable", map[string]string{"ONE": "private1", "TWO": "private1-long"})
+	if strings.Contains(got, "codex-value") || strings.Contains(got, "password-value") || strings.Contains(got, "private") || strings.Contains(got, "recognizable") || strings.Count(got, Mask) != 5 {
+		t.Fatalf("unexpected redaction: %q", got)
+	}
+}
+
+func TestSecretsWithEnvLeavesShortValues(t *testing.T) {
+	t.Setenv("AGENT_NET_CODEX_TOKEN", "")
+	t.Setenv("OPENCODE_SERVER_PASSWORD", "")
+	got := SecretsWithEnv("exit 1 true abcdefg éééé abcdefgh", map[string]string{"A": "1", "B": "true", "C": "abcdefg", "D": "abcdefgh", "E": "éééé"})
+	if want := "exit 1 true abcdefg éééé " + Mask; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestArgvWithEnvMasksWholeFlagValues(t *testing.T) {
+	got := ArgvWithEnv([]string{"--password=two words", "--token", "another secret", "API_KEY=three words", "--verbose"}, nil)
+	want := []string{"--password=" + Mask, "--token", Mask, "API_KEY=" + Mask, "--verbose"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v, want %#v", got, want)
+	}
+}
+
+func TestArgvWithEnvMasksSecretInFlagName(t *testing.T) {
+	got := ArgvWithEnv([]string{"--token-privatevalue=another"}, map[string]string{"VALUE": "privatevalue"})
+	if strings.Contains(got[0], "privatevalue") || strings.Contains(got[0], "another") {
+		t.Fatalf("secret reached argv: %q", got[0])
 	}
 }

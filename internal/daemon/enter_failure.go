@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/redact"
 )
 
 // A session Enter is planned by the daemon and run by the TUI in the owner's
@@ -19,13 +20,30 @@ func (d *Daemon) logEnterFailure(e protocol.EnterFailure) {
 	if d.log == nil {
 		return
 	}
+	safe := func(s string) string { return logText(redact.SecretsWithEnv(s, nil), protocol.EnterFailureMaxText) }
 	line := fmt.Sprintf("event=enter_failed session=%s err=%q",
-		logToken(logText(e.SessionID, protocol.EnterFailureMaxText)), logText(e.Err, protocol.EnterFailureMaxText))
+		logToken(safe(e.SessionID)), safe(e.Err))
 	if e.Host != "" {
-		line += " host=" + logToken(logText(e.Host, protocol.EnterFailureMaxText))
+		line += " host=" + logToken(safe(e.Host))
 	}
 	if e.Output != "" {
-		line += fmt.Sprintf(" output=%q", logText(e.Output, protocol.EnterFailureMaxText))
+		line += fmt.Sprintf(" output=%q", safe(e.Output))
+	}
+	if e.Name != "" {
+		line += fmt.Sprintf(" name=%q", safe(e.Name))
+	}
+	if e.Harness != "" {
+		line += " harness=" + logToken(safe(e.Harness))
+	}
+	if len(e.Argv) > 0 {
+		args := redact.ArgvWithEnv(e.Argv, nil)
+		for i, arg := range args {
+			args[i] = logText(arg, protocol.EnterFailureMaxText)
+		}
+		line += fmt.Sprintf(" argv=%q", args)
+	}
+	if e.ExitCode != 0 {
+		line += fmt.Sprintf(" exit_code=%d", e.ExitCode)
 	}
 	d.log.Printf("%s", line)
 }

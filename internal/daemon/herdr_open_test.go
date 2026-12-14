@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	stdlog "log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1180,5 +1181,18 @@ func TestViewPlanHandsOverOrHostsInAgentNetHerdr(t *testing.T) {
 	requireHerdrRules(t, log)
 	if !hasOwnHerdrCall(t, log, "workspace create --label garden") || !hasOwnHerdrCall(t, log, "pane run w1:p1") {
 		t.Fatalf("calls %v", herdrCalls(t, log))
+	}
+}
+
+func TestHerdrServerFailureIsLogged(t *testing.T) {
+	dir := t.TempDir()
+	cleanupHerdrEnvironment(t, filepath.Join(dir, "calls"))
+	writeExecutable(t, filepath.Join(dir, "herdr"), "#!/bin/sh\nexit 1\n")
+	t.Setenv("PATH", dir)
+	logs := &ctoLogBuffer{}
+	d := &Daemon{log: stdlog.New(logs, "", 0)}
+	d.openInHerdr("session", "garden", protocol.EnterPlan{Argv: []string{"fake-command"}})
+	if got := logs.String(); !strings.Contains(got, `event=herdr_start_failed error="the agent-net herdr server exited: exit status 1"`) {
+		t.Fatalf("missing full herdr failure: %q", got)
 	}
 }
