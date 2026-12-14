@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -146,24 +147,11 @@ func (d *Daemon) ctoSettings(ctx context.Context, in protocol.CTOSettingsRequest
 }
 
 func readRemoteCTOSettings(ctx context.Context, c integrations.Client) (protocol.CTOSettings, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.URL, "/")+"/v1/cto-settings", nil)
-	if err != nil {
-		return protocol.CTOSettings{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	resp, err := hc.Do(req)
+	resp, err := doRemoteCTOSettings(ctx, c, http.MethodGet, nil, "")
 	if err != nil {
 		return protocol.CTOSettings{}, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return protocol.CTOSettings{}, fmt.Errorf("gateway answered %s: %s", resp.Status, strings.TrimSpace(string(msg)))
-	}
 	var out protocol.CTOSettings
 	err = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out)
 	return out, err
@@ -174,27 +162,35 @@ func writeRemoteCTOSettings(ctx context.Context, c integrations.Client, settings
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, strings.TrimRight(c.URL, "/")+"/v1/cto-settings", bytes.NewReader(b))
+	resp, err := doRemoteCTOSettings(ctx, c, http.MethodPut, bytes.NewReader(b), actor)
 	if err != nil {
 		return err
+	}
+	resp.Body.Close()
+	return nil
+}
+
+// doRemoteCTOSettings calls the CTO settings; the caller closes a 2xx body.
+func doRemoteCTOSettings(ctx context.Context, c integrations.Client, method string, body io.Reader, actor string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.URL, "/")+"/v1/cto-settings", body)
+	if err != nil {
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(protocol.OwnerActorHeader, actor)
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(protocol.OwnerActorHeader, actor)
 	}
-	resp, err := hc.Do(req)
+	resp, err := cmp.Or(c.HTTP, http.DefaultClient).Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
+		defer resp.Body.Close()
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("gateway answered %s: %s", resp.Status, strings.TrimSpace(string(msg)))
+		return nil, fmt.Errorf("gateway answered %s: %s", resp.Status, strings.TrimSpace(string(msg)))
 	}
-	return nil
+	return resp, nil
 }
 
 func (d *Daemon) migrateCTOModelSettings(legacy protocol.CTOSettings) error {

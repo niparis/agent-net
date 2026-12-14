@@ -511,28 +511,9 @@ func (claudeCTOHarness) newConversation(ctx context.Context, d *Daemon) (any, er
 	return struct{}{}, nil
 }
 
-// resetClaudeCTO records the graph id that the next conversation starts after
-// and drops the stored conversation. The run is already detached and stopped;
-// ctoDispatchMu keeps a send from storing a conversation in between.
+// resetClaudeCTO ends the Claude conversation; see endCTOConversation.
 func (d *Daemon) resetClaudeCTO(graphAfter int64) error {
-	tx, err := d.st.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec(`DELETE FROM cto_actions WHERE session_id='' AND harness='claude'`); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`INSERT INTO cto(id,session_id,claude_graph_after) VALUES(1,'',?) ON CONFLICT(id) DO UPDATE SET claude_graph_after=excluded.claude_graph_after`, graphAfter); err != nil {
-		return err
-	}
-	if err = setCTOConversationExec(tx, "claude", ""); err != nil {
-		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-	return d.reloadClaudeCTOStored()
+	return d.endCTOConversation("claude", graphAfter)
 }
 
 func (claudeCTOHarness) events(ctx context.Context, d *Daemon, index int) (protocol.CTOEvents, error) {
@@ -555,21 +536,7 @@ func (d *Daemon) claudeCTOEvents(ctx context.Context, settings protocol.CTOSetti
 	if err = d.st.db.QueryRow(`SELECT claude_graph_after FROM cto WHERE id=1`).Scan(&out.GraphAfter); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
-	rows, err := d.st.db.Query(`SELECT id,text,at FROM cto_actions WHERE session_id=? AND harness='claude' ORDER BY id`, id)
-	if err != nil {
-		return out, err
-	}
-	for rows.Next() {
-		var a protocol.CTOAction
-		if err = rows.Scan(&a.ID, &a.Text, &a.At); err != nil {
-			rows.Close()
-			return out, err
-		}
-		out.Actions = append(out.Actions, a)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
+	if out.Actions, err = d.ctoActions(id, "claude"); err != nil {
 		return out, err
 	}
 	if id == "" {

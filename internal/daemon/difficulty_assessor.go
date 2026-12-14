@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -325,29 +326,7 @@ func parseJudgeReply(raw string) (difficulty.Scores, []string, error) {
 // closeJudgeObject repairs only omitted terminal object braces. Validation
 // still rejects missing values, unfinished strings, arrays, and trailing prose.
 func closeJudgeObject(text string) string {
-	depth := 0
-	quoted, escaped := false, false
-	for i := 0; i < len(text); i++ {
-		c := text[i]
-		if quoted {
-			if escaped {
-				escaped = false
-			} else if c == '\\' {
-				escaped = true
-			} else if c == '"' {
-				quoted = false
-			}
-			continue
-		}
-		switch c {
-		case '"':
-			quoted = true
-		case '{':
-			depth++
-		case '}':
-			depth--
-		}
-	}
+	_, depth, quoted := scanJudgeObject(text, false)
 	if quoted || depth <= 0 {
 		return ""
 	}
@@ -361,8 +340,13 @@ func closeJudgeObject(text string) string {
 // judgeObjectEnd finds the boundary even when JSON syntax is invalid, so
 // nested objects cannot become independent candidates after a decode error.
 func judgeObjectEnd(text string) int {
-	depth := 0
-	quoted, escaped := false, false
+	end, _, _ := scanJudgeObject(text, true)
+	return end
+}
+
+// scanJudgeObject counts braces outside strings; stopAtZero ends at the first object.
+func scanJudgeObject(text string, stopAtZero bool) (end, depth int, quoted bool) {
+	escaped := false
 	for i := 0; i < len(text); i++ {
 		c := text[i]
 		if quoted {
@@ -382,12 +366,12 @@ func judgeObjectEnd(text string) int {
 			depth++
 		case '}':
 			depth--
-			if depth == 0 {
-				return i + 1
+			if stopAtZero && depth == 0 {
+				return i + 1, depth, quoted
 			}
 		}
 	}
-	return -1
+	return -1, depth, quoted
 }
 
 // runOpenCode starts a one-shot judge in a fresh empty folder. OpenCode accepts
@@ -404,11 +388,7 @@ func (a *DifficultyAssessor) runOpenCode(ctx context.Context, model, prompt stri
 	// OpenCode files the session under $PWD when it is set, not under the
 	// process folder; an inherited PWD would put the judge's session in the
 	// caller's folder, where the cleanup below does not look.
-	env := workerEnv(os.Environ(), map[string]string{
-		"AGENT_NET_SOCKET": filepath.Join(dir, "no-agent-net", "daemon.sock"),
-		"PWD":              dir,
-		IgnoreEnv:          "1",
-	})
+	env := judgeNoSocketEnv(dir)
 	// Even a standalone run saves its session in OpenCode's shared store, where
 	// it shows as an idle session. Delete it once the judge is done, in the
 	// background: a retry judge must not wait for this cleanup, which runs in
@@ -428,29 +408,19 @@ func (a *DifficultyAssessor) runOpenCode(ctx context.Context, model, prompt stri
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = env
-	stdout, stderr := &capWriter{limit: 1 << 20}, &capWriter{limit: 4096}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 2 * time.Second
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return "", fmt.Errorf("timed out after %s", timeout)
-			}
-			return "", errors.New("was canceled")
-		}
-		detail := redact.Cut(strings.Join(strings.Fields(stderr.String()), " "), 300)
-		if detail == "" {
-			return "", fmt.Errorf("failed: %v", err)
-		}
-		return "", fmt.Errorf("failed: %v: %s", err, detail)
-	}
-	text := strings.TrimSpace(stdout.String())
-	if text == "" {
-		return "", errors.New("returned no message")
-	}
-	return text, nil
+	return runJudgeCommand(ctx, cmd, timeout, true)
+}
+
+// judgeCLISpec is a harness CLI's no-tools judge run; promptFlag goes before the prompt.
+type judgeCLISpec struct {
+	baseArgs   []string
+	promptFlag string
+}
+
+var judgeCLISpecs = map[string]judgeCLISpec{
+	"claude": {baseArgs: []string{"--print", "--output-format", "text", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`}},
+	"pi":     {baseArgs: []string{"--print", "--no-session", "--no-tools", "--no-extensions"}},
+	"agy":    {baseArgs: []string{"--mode", "plan", "--sandbox", "--settings", `{"permissions":{"deny":["*"]}}`}, promptFlag: "-p="},
 }
 
 // runJudgeCLI runs a prompt without tools or a persistent interactive session.
@@ -465,37 +435,37 @@ func (a *DifficultyAssessor) runJudgeCLI(ctx context.Context, harness, model, di
 	if err != nil {
 		return "", err
 	}
-	var args []string
-	switch harness {
-	case "claude":
-		args = []string{"--print", "--output-format", "text", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`}
-		args = append(args, modelArgs...)
-	case "pi":
-		args = []string{"--print", "--no-session", "--no-tools", "--no-extensions"}
-		args = append(args, modelArgs...)
-	case "agy":
-		args = []string{"--mode", "plan", "--sandbox", "--settings", `{"permissions":{"deny":["*"]}}`}
-		args = append(args, modelArgs...)
-	}
-	if harness == "agy" {
-		args = append(args, "-p="+prompt)
-	} else {
-		args = append(args, prompt)
-	}
+	spec := judgeCLISpecs[harness]
+	args := append(slices.Clone(spec.baseArgs), modelArgs...)
+	args = append(args, spec.promptFlag+prompt)
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
-	cmd.Env = workerEnv(os.Environ(), map[string]string{IgnoreEnv: "1", "PWD": dir, "AGENT_NET_SOCKET": filepath.Join(dir, "no-agent-net", "daemon.sock")})
+	cmd.Env = judgeNoSocketEnv(dir)
+	return runJudgeCommand(ctx, cmd, timeout, true)
+}
+
+// judgeNoSocketEnv points the judge at a socket that does not exist.
+func judgeNoSocketEnv(dir string) []string {
+	return workerEnv(os.Environ(), map[string]string{
+		"AGENT_NET_SOCKET": filepath.Join(dir, "no-agent-net", "daemon.sock"),
+		"PWD":              dir,
+		IgnoreEnv:          "1",
+	})
+}
+
+// runJudgeCommand runs a judge in its own process group; stdout is kept only when captureStdout.
+func runJudgeCommand(ctx context.Context, cmd *exec.Cmd, timeout time.Duration, captureStdout bool) (string, error) {
 	stdout, stderr := &capWriter{limit: 1 << 20}, &capWriter{limit: 4096}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if captureStdout {
+		cmd.Stdout = stdout
+	}
+	cmd.Stderr = stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return "", fmt.Errorf("timed out after %s", timeout)
-			}
-			return "", errors.New("was canceled")
+			return "", judgeCtxError(ctx, timeout)
 		}
 		detail := redact.Cut(strings.Join(strings.Fields(stderr.String()), " "), 300)
 		if detail == "" {
@@ -503,11 +473,22 @@ func (a *DifficultyAssessor) runJudgeCLI(ctx context.Context, harness, model, di
 		}
 		return "", fmt.Errorf("failed: %v: %s", err, detail)
 	}
+	if !captureStdout {
+		return "", nil
+	}
 	text := strings.TrimSpace(stdout.String())
 	if text == "" {
 		return "", errors.New("returned no message")
 	}
 	return text, nil
+}
+
+// judgeCtxError says why a judge run stopped when its context ended.
+func judgeCtxError(ctx context.Context, timeout time.Duration) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("timed out after %s", timeout)
+	}
+	return errors.New("was canceled")
 }
 
 // deleteOpenCodeSessions deletes the sessions OpenCode saved for dir. Only
@@ -577,28 +558,14 @@ func (a *DifficultyAssessor) runCodexExec(ctx context.Context, model, dir, promp
 		"PWD":     dir,
 	})
 	cmd.Stdin = strings.NewReader(prompt)
-	stderr := &capWriter{limit: 4096}
-	cmd.Stderr = stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	if _, err = runJudgeCommand(ctx, cmd, timeout, false); err != nil {
+		return "", err
 	}
-	cmd.WaitDelay = 2 * time.Second
-	err = cmd.Run()
-	out, _ := os.ReadFile(last)
+	// A run that ended just as its context did still counts as cut short.
 	if ctx.Err() != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return "", fmt.Errorf("timed out after %s", timeout)
-		}
-		return "", errors.New("was canceled")
+		return "", judgeCtxError(ctx, timeout)
 	}
-	if err != nil {
-		detail := redact.Cut(strings.Join(strings.Fields(stderr.String()), " "), 300)
-		if detail == "" {
-			return "", fmt.Errorf("failed: %v", err)
-		}
-		return "", fmt.Errorf("failed: %v: %s", err, detail)
-	}
+	out, _ := os.ReadFile(last)
 	text := strings.TrimSpace(string(out))
 	if text == "" {
 		return "", errors.New("returned no message")
