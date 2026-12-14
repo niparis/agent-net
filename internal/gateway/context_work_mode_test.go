@@ -20,14 +20,14 @@ func TestContextTextAgentWorkModeReplacesTheGlobalLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, "Work mode: workers write all code (global).") {
+	if !strings.Contains(got, "Work mode (global): prefer workers for code.") {
 		t.Fatalf("global line missing before any Agent override:\n%s", got)
 	}
 	setLevel(t, r.s, protocol.CharterSetRequest{Level: "agent", Node: "demo", Attr: "work_mode", Value: protocol.WorkModeOnRequest})
 	if got, err = r.s.contextText(r.member); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(got, "Work mode:") {
+	if strings.Contains(got, "Work mode") {
 		t.Fatalf("an Agent on_request still shows the global line:\n%s", got)
 	}
 	c, err := r.s.EffectiveCharter("demo", "demo")
@@ -61,7 +61,7 @@ func TestNewSessionCharterOfTheDefaultAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	setLevel(t, r.s, protocol.CharterSetRequest{Level: "agent", Node: "other", Attr: "work_mode", Value: protocol.WorkModeOnRequest})
-	if got := line(); strings.Contains(got, "Work mode:") {
+	if got := line(); protocol.WorkModeTextLine(got) != "" {
 		t.Fatalf("the lead Agent's on_request is not read:\n%s", got)
 	}
 	// With a lead session, the new session is the member Agent "demo".
@@ -71,7 +71,15 @@ func TestNewSessionCharterOfTheDefaultAgent(t *testing.T) {
 	if _, err := r.s.db.Exec(`UPDATE agents SET lead_session=? WHERE id='other'`, r.lead); err != nil {
 		t.Fatal(err)
 	}
-	if got := line(); !strings.Contains(got, "Work mode: workers write all code (global).") {
-		t.Fatalf("the member Agent has no work mode of its own:\n%s", got)
+	c, err := r.s.EffectiveCharter("demo", "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := protocol.WorkModeLine(c)
+	if want == "" {
+		t.Fatalf("the member Agent resolves no work mode line, charter work mode %q", c.WorkMode)
+	}
+	if got := line(); !strings.Contains(got, want) {
+		t.Fatalf("the member Agent has no work mode of its own, want %q:\n%s", want, got)
 	}
 }

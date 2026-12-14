@@ -42,7 +42,7 @@ func TestNodeContextPrintsWorkModeOnlyWhenNotDefault(t *testing.T) {
 	sources := CharterSources{"work_mode": {{Level: "repo", Scope: "forge", Value: WorkModeWorkersCode}}}
 	g.Nodes[0].Charter.Sources = &sources
 	got := NodeContext(g, "cogforge")
-	want := "Work mode: workers write all code (repo forge). Design and review; start agent-net workers for code; no owner ask needed."
+	want := "Work mode (repo forge): prefer workers for code. Write it yourself if your lead or owner asks or it is plainly better."
 	if !strings.Contains(got, want) {
 		t.Fatalf("missing %q in:\n%s", want, got)
 	}
@@ -54,7 +54,7 @@ func TestNodeContextPrintsWorkModeOnlyWhenNotDefault(t *testing.T) {
 func TestNodeContextWorkModeAloneIsACharter(t *testing.T) {
 	g := Graph{Nodes: []Node{{Name: "solo", Kind: "component", Charter: Charter{WorkMode: WorkModeWorkersCode}}}}
 	got := NodeContext(g, "solo")
-	if !strings.Contains(got, "Work mode: workers write all code.") {
+	if !strings.Contains(got, "Work mode: prefer workers for code.") {
 		t.Fatalf("got:\n%s", got)
 	}
 }
@@ -69,5 +69,18 @@ func TestWorkModeSourceText(t *testing.T) {
 		if got := WorkModeSourceText(src); got != want {
 			t.Errorf("%+v: got %q want %q", src, got, want)
 		}
+	}
+}
+
+// The line of a charter text is found by its prefix, so the daemon can hand a
+// session that reads text only (an agy turn) the same line the other harnesses get.
+func TestWorkModeTextLineFindsTheLine(t *testing.T) {
+	line := "Work mode (repo forge): prefer workers for code. Write it yourself if your lead or owner asks or it is plainly better."
+	text := "Charter: purpose: forge\n" + line + "\nSteps: merge rules."
+	if got := WorkModeTextLine(text); got != line {
+		t.Fatalf("got %q want %q", got, line)
+	}
+	if got := WorkModeTextLine("Charter: purpose: forge"); got != "" {
+		t.Fatalf("a text without the line gave %q", got)
 	}
 }

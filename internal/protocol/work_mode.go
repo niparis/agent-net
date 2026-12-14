@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"fmt"
+	"strings"
 )
 
 // Work mode (decision 0098). It says who writes code in a session. It is a
@@ -15,10 +16,15 @@ const (
 	// WorkModeOnRequest is the default: a session hands a task to a worker only
 	// when the owner asks.
 	WorkModeOnRequest = "on_request"
-	// WorkModeWorkersCode means the session designs, architects and reviews, and
-	// agent-net workers write all code, with no per-task owner ask.
+	// WorkModeWorkersCode is a default, not a ban: the session prefers agent-net
+	// workers for code, and writes code itself when its lead or the owner asks,
+	// or when doing it directly is plainly better.
 	WorkModeWorkersCode = "workers_code"
 )
+
+// workModePrefix starts the work mode line of a charter text. The text is the
+// one a session reads, so a reader that gets text only finds the line by it.
+const workModePrefix = "Work mode"
 
 // ValidateWorkMode checks a work mode value. An empty value clears the level.
 func ValidateWorkMode(value string) error {
@@ -39,7 +45,8 @@ func WorkModeSourceText(src CharterSource) string {
 
 // WorkModeLine is the one line a session reads each turn when its effective
 // work mode is not the default. It is empty for on_request and for an unset
-// or invalid value, so a normal prompt costs no extra tokens.
+// or invalid value, so a normal prompt costs no extra tokens. The same line
+// reaches every harness: a turn, a Codex thread and an agy turn all read it.
 func WorkModeLine(c Charter) string {
 	if c.WorkMode != WorkModeWorkersCode {
 		return ""
@@ -50,5 +57,16 @@ func WorkModeLine(c Charter) string {
 			where = " (" + WorkModeSourceText(list[len(list)-1]) + ")"
 		}
 	}
-	return "Work mode: workers write all code" + where + ". Design and review; start agent-net workers for code; no owner ask needed."
+	return workModePrefix + where + ": prefer workers for code. Write it yourself if your lead or owner asks or it is plainly better."
+}
+
+// WorkModeTextLine returns the work mode line inside a charter text, or "" when
+// the text has none.
+func WorkModeTextLine(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, workModePrefix+" ") || strings.HasPrefix(line, workModePrefix+" (") {
+			return line
+		}
+	}
+	return ""
 }

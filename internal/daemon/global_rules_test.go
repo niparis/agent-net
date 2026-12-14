@@ -330,12 +330,16 @@ func TestCodexThreadReadsTheAgentWorkMode(t *testing.T) {
 	}
 	noLine := func(where, text string) {
 		t.Helper()
-		if strings.Contains(text, "Work mode:") {
-			t.Errorf("%s still has the global work mode line:\n%s", where, text)
+		if line := protocol.WorkModeTextLine(text); line != "" {
+			t.Errorf("%s still has the global work mode line %q:\n%s", where, line, text)
 		}
 	}
+	globalLine := protocol.WorkModeLine(protocol.Charter{
+		WorkMode: protocol.WorkModeWorkersCode,
+		Sources:  &protocol.CharterSources{"work_mode": {{Level: "global", Value: protocol.WorkModeWorkersCode}}},
+	})
 
-	wantAll(t, "an Agent with no work mode", instructions(start("plain", "").NativeID), "Work mode: workers write all code (global).")
+	wantAll(t, "an Agent with no work mode", instructions(start("plain", "").NativeID), globalLine)
 	noLine("a start on the repo's default Agent", instructions(start("shop", "").NativeID))
 	r := start("shop", "chosen")
 	noLine("a start on a chosen Agent", instructions(r.NativeID))

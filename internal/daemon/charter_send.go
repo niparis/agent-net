@@ -236,3 +236,58 @@ func (d *Daemon) notesBlockForTurn(sid, index string) string {
 	write()
 	return index
 }
+
+// charterPlan is what an agy turn sends of its session's charter and notes, and
+// the state that records it. The state is recorded only once the hook's reply is
+// written (record), so a reply that never reached agy does not count as sent.
+type charterPlan struct {
+	sid  string
+	text string
+	next charterSent
+}
+
+// planSend works out what a turn sends, with the rules of take and
+// notesBlockForTurn, but records nothing: the full block on the first send, the
+// block after the change notice when it changed, and the notes line when it
+// changed.
+func (c *charterSendState) planSend(sid, charter, notes string) charterPlan {
+	c.mu.Lock()
+	prev := c.sent[sid]
+	c.mu.Unlock()
+	next := prev
+	var parts []string
+	if charter != "" {
+		hash := charterHash(charter)
+		if prev.charter != hash {
+			if prev.charter != "" {
+				parts = append(parts, protocol.CharterChangedNotice)
+			}
+			parts = append(parts, charter)
+			next.charter = hash
+		}
+	}
+	if notes != "" {
+		hash := charterHash(notes)
+		if prev.notes != hash {
+			parts = append(parts, notes)
+			next.notes = hash
+		}
+	}
+	return charterPlan{sid: sid, text: strings.Join(parts, "\n"), next: next}
+}
+
+// record takes the state of a sent plan and returns its row write, which the
+// caller runs without c.mu and without any adapter lock.
+func (c *charterSendState) record(p charterPlan) (write func()) {
+	if p.text == "" {
+		return func() {}
+	}
+	c.mu.Lock()
+	if c.sent == nil {
+		c.sent = map[string]charterSent{}
+	}
+	c.sent[p.sid] = p.next
+	write = c.saveLocked(p.sid, p.next)
+	c.mu.Unlock()
+	return write
+}
