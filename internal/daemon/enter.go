@@ -332,7 +332,7 @@ func (d *Daemon) sessionView(q protocol.EnterRequest, name string, viaGateway bo
 	opened := d.viewPlan(q.SessionID, name, true, hosted)
 	if opened.OpenedHerdr {
 		if private {
-			return protocol.EnterPlan{Argv: herdrSessionAttach(opened.HerdrSession, opened.HerdrPane), Host: base.Host, Name: name, HerdrPane: opened.HerdrPane, HerdrSession: opened.HerdrSession}
+			return protocol.EnterPlan{Argv: d.herdrSessionAttach(opened.HerdrSession, opened.HerdrPane), Host: base.Host, Name: name, HerdrPane: opened.HerdrPane, HerdrSession: opened.HerdrSession}
 		}
 		base.HerdrPane, base.HerdrSession = opened.HerdrPane, opened.HerdrSession
 		return base

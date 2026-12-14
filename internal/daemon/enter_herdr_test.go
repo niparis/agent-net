@@ -82,6 +82,7 @@ echo "sock=$HERDR_SOCKET_PATH session=${HERDR_SESSION:-none} $*" >> ` + f.log + 
 [ -f ` + dir + `/fail ] && { echo "server down" >&2; exit 1; }
 [ ! -f ` + dir + `/socket ] || [ "$HERDR_SOCKET_PATH" = "$(cat ` + dir + `/socket)" ] || { echo "wrong socket" >&2; exit 1; }
 case "$1 $2" in
+  "--default-config ") printf '[ui]\n# sidebar_collapsed_mode = "compact"\n' ;;
   "pane list") cat ` + dir + `/panes ;;
   "pane process-info") cat ` + dir + `/info-$4 2>/dev/null || exit 1 ;;
   "tab create") printf '%s\n' '{"result":{"tab":{"tab_id":"w1:tNew"},"root_pane":{"pane_id":"w1:pNew"}}}' ;;
@@ -423,6 +424,62 @@ func TestEnterHerdrPlainTerminalAndDownServer(t *testing.T) {
 	// Not a herdr session at all.
 	if _, ok := herdrPlanFor(os.Getpid(), protocol.EnterRequest{}); ok {
 		t.Error("the test process is not in herdr")
+	}
+}
+
+// herdr 0.9 draws the sidebar in the client. The local attach into agent-net's
+// own herdr server therefore runs with agent-net's config, which hides it, for
+// an agent pane and a plain terminal. A pane of the owner's herdr keeps the
+// owner's config.
+func TestEnterLocalAttachGivesAgentNetClientItsConfig(t *testing.T) {
+	f := newFakeHerdr(t)
+	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
+	t.Setenv("HERDR_CONFIG_PATH", filepath.Join(t.TempDir(), "owner.toml"))
+	f.panes(t, herdrAgentPane("w1:pA", "term_a")+`,{"pane_id":"w1:pT","terminal_id":"term_t"}`)
+	f.holds(t, "w1:pA", 4242)
+	f.holds(t, "w1:pT", 4343)
+	paneEnv := func(pane string) []string {
+		return []string{"HERDR_ENV=1", "HERDR_PANE_ID=" + pane, "HERDR_SOCKET_PATH=" + f.sock, "HERDR_BIN_PATH=" + f.bin}
+	}
+	old := setProcessEnviron(func(pid int) []string {
+		if pid == 4242 {
+			return paneEnv("w1:pA")
+		}
+		if pid == 4343 {
+			return paneEnv("w1:pT")
+		}
+		return nil
+	})
+	t.Cleanup(func() { setProcessEnviron(old) })
+
+	plan := func(d *Daemon, pid int) []string {
+		p, ok := d.herdrPlan(protocol.SessionInfo{PID: pid}, protocol.EnterRequest{}, protocol.EnterPlan{Host: "h"}, "s")
+		if !ok {
+			t.Fatalf("no plan for pid %d: %+v", pid, p)
+		}
+		return p.Argv
+	}
+	ownOwner := &Daemon{}
+	config := agentNetHerdrConfigPath()
+	for _, c := range []struct {
+		pid  int
+		want string
+	}{{4242, "agent attach w1:pA --takeover"}, {4343, "terminal attach term_t --takeover"}} {
+		// Owner's herdr: no config variable.
+		argv := strings.Join(plan(ownOwner, c.pid), " ")
+		if strings.Contains(argv, "HERDR_CONFIG_PATH") || !strings.HasSuffix(argv, c.want) {
+			t.Errorf("owner pane argv %q", argv)
+		}
+		// agent-net's own herdr: its config, with the sidebar hidden.
+		mine := &Daemon{herdrOwnSocket: f.sock}
+		argv = strings.Join(plan(mine, c.pid), " ")
+		if !strings.Contains(argv, "HERDR_CONFIG_PATH="+config+" ") || !strings.HasSuffix(argv, c.want) || !herdrSidebarHidden(config) {
+			t.Errorf("agent-net pane argv %q, want HERDR_CONFIG_PATH=%s", argv, config)
+		}
+	}
+	// The attach a private view gets for agent-net's session carries it too.
+	if argv := strings.Join((&Daemon{cfg: Config{HarnessPaths: map[string]string{"herdr": f.bin}}}).herdrSessionAttach(agentNetHerdrSession, "w1:pA"), " "); !strings.Contains(argv, "HERDR_CONFIG_PATH="+config+" ") {
+		t.Errorf("session attach argv %q", argv)
 	}
 }
 

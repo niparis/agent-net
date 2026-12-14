@@ -227,10 +227,13 @@ func (d *Daemon) herdrSessionOf(bin string, h herdrPane) string {
 // herdrSessionAttach is the command that attaches to a pane of a named herdr
 // session on the machine that runs it. It names the session, not a socket,
 // because it may run on another machine through ssh.
-func herdrSessionAttach(session, pane string) []string {
+func (d *Daemon) herdrSessionAttach(session, pane string) []string {
 	argv := []string{"env", "-u", "HERDR_SOCKET_PATH"}
 	if session != "" {
 		argv = append(argv, "HERDR_SESSION="+session)
+	}
+	if session == agentNetHerdrSession {
+		argv = append(argv, d.agentNetClientConfigArg(d.herdrBinary(""))...)
 	}
 	return append(argv, "herdr", "agent", "attach", pane)
 }

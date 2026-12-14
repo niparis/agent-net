@@ -131,6 +131,22 @@ func (d *Daemon) agentNetHerdrServerEnv(bin string) []string {
 	return env
 }
 
+// agentNetClientConfigArg is the `env` argument that gives a herdr client of
+// agent-net's own server agent-net's config, or nothing when this herdr cannot
+// use it. The log says why the sidebar then shows.
+func (d *Daemon) agentNetClientConfigArg(bin string) []string {
+	if bin == "" {
+		return nil
+	}
+	owner, err := herdrOwnConfigPath()
+	path, reason := agentNetHerdrConfigFor(bin, owner, err)
+	if reason != "" {
+		d.herdrLogf("agent-net's herdr window opens with its sidebar shown: %s", reason)
+		return nil
+	}
+	return []string{"HERDR_CONFIG_PATH=" + path}
+}
+
 // agentNetHerdrConfigFor writes agent-net's herdr config and returns its path,
 // or a reason when this herdr cannot use it. ownerErr is the error of finding
 // the owner's config.
