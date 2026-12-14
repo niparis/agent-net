@@ -1996,6 +1996,11 @@ func (d *Daemon) noteWorkerProcesses() {
 	d.unadopted = pids
 }
 
+// adoptWorkersMax bounds how many worker rows are taken back at the same
+// moment. Each live row may open a connection to its harness and each dead one
+// runs git, so a burst of workers must not start them all at once.
+const adoptWorkersMax = 8
+
 func (d *Daemon) adoptWorkers() {
 	defer func() {
 		d.wmu.Lock()
@@ -2007,73 +2012,90 @@ func (d *Daemon) adoptWorkers() {
 		d.Logf("workers: %v", err)
 		return
 	}
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, adoptWorkersMax)
 	for _, r := range rows {
 		if r.EndedReason != "" {
 			continue // reported at the next connect
 		}
-		tok, alive := procToken(r.PID)
-		// agy may have written its last result while the daemon was down.
-		_, agyStreamErr := os.Stat(filepath.Join(d.cfg.StateDir, "workers", r.ID, "agy-stream.json"))
-		agyRecoverable := r.Harness == "agy" && r.NativeID != "" && agyStreamErr == nil && (!alive || tok == r.StartToken)
-		if (!alive || tok != r.StartToken) && !agyRecoverable {
-			if err := d.st.deleteWorkerIdleNotice(r.ID); err != nil {
-				d.Logf("worker %s: remove idle notice: %v", r.ID, err)
-			}
-			r.EndedReason = protocol.StopLost
-			if r.DoneStatus == "" {
-				lost := &worker{runGeneration: r.RunGeneration, id: r.ID, worktree: r.Worktree, base: r.Base, project: r.Project, startedAt: r.StartedAt, harness: r.Harness, model: r.Model, sessionID: r.SessionID,
-					owner: r.Owner, ownerName: r.OwnerName, difficultyAsked: r.DifficultyAsked, difficultyUsed: r.DifficultyUsed, title: r.Title, branch: r.Branch}
-				r.Evidence = d.measureWorkerEvidence(context.Background(), lost, nil)
-				d.saveUnfinished(lost, protocol.StopLost)
-			}
-			d.st.saveWorker(r)
-			os.RemoveAll(filepath.Join(d.cfg.StateDir, "workers", r.ID))
-			d.Logf("worker.stopped worker=%s session=%s project=%s harness=%s reason=%s", r.ID, r.SessionID, r.Project, r.Harness, protocol.StopLost)
-			continue
+		wg.Add(1)
+		slots <- struct{}{}
+		go func(r workerRow) {
+			defer wg.Done()
+			defer func() { <-slots }()
+			d.adoptWorkerRow(r)
+		}(r)
+	}
+	wg.Wait()
+}
+
+// adoptWorkerRow takes back one worker of the last run, or cleans up after it
+// when its process is gone. Rows run at the same time, so everything shared
+// here is read or written under its own lock, and no lock is held across a
+// call to a harness, git or the database.
+func (d *Daemon) adoptWorkerRow(r workerRow) {
+	tok, alive := procToken(r.PID)
+	// agy may have written its last result while the daemon was down.
+	_, agyStreamErr := os.Stat(filepath.Join(d.cfg.StateDir, "workers", r.ID, "agy-stream.json"))
+	agyRecoverable := r.Harness == "agy" && r.NativeID != "" && agyStreamErr == nil && (!alive || tok == r.StartToken)
+	if (!alive || tok != r.StartToken) && !agyRecoverable {
+		if err := d.st.deleteWorkerIdleNotice(r.ID); err != nil {
+			d.Logf("worker %s: remove idle notice: %v", r.ID, err)
 		}
-		w := &worker{runGeneration: r.RunGeneration, evidence: r.Evidence, id: r.ID, harness: r.Harness, project: r.Project, path: r.Path, model: r.Model, owner: r.Owner, ownerName: r.OwnerName,
-			nativeID: r.NativeID, sessionID: r.SessionID, pid: r.PID, pgid: r.PGID, token: r.StartToken,
-			startedAt: r.StartedAt, lastActive: time.Now(), ready: make(chan struct{}),
-			dir: filepath.Join(d.cfg.StateDir, "workers", r.ID), mainPath: r.MainPath, worktree: r.Worktree,
-			branch: r.Branch, base: r.Base, taskMsg: r.TaskMsg, taskText: r.TaskText, title: r.Title, doneStatus: r.DoneStatus, donePartial: r.DonePartial, ref: r.Ref,
-			// A complete hand-back recorded a head, so its later saves keep
-			// untracked files out, as they did before the daemon restarted.
-			keepUntracked: r.DoneStatus == protocol.StatusDone && !r.DonePartial,
-			taskFull:      r.TaskFull,
-			permissions:   protocol.WorkerPermissionsOrDefault(r.Permissions), continueCount: r.Continue, fixCount: r.Fix,
-			continueRun: r.ContinueRun, fixRun: r.FixRun, pendingHandback: r.PendingHandback, pendingPartial: r.PendingPartial,
-			taskID: r.TaskID, midrunCount: r.MidrunCount, midrunRun: r.MidrunRun, noticeSinceRequest: r.NoticeSinceRequest, midrunSeen: r.MidrunSeen,
-			autoContinue: r.AutoContinue, autoContinueCount: r.AutoContinueCount, autoContinueRun: r.AutoContinueRun,
-			difficultyAsked: r.DifficultyAsked, difficultyUsed: r.DifficultyUsed, touches: r.Touches, changeID: r.ChangeID, fixes: r.Fixes}
-		w.logPath = filepath.Join(w.dir, "worker.log")
-		w.osSandbox = readOSSandboxMarker(w.dir)
-		if since, key, report, sent, err := d.st.loadWorkerIdleNotice(w.id); err == nil {
-			w.idleNoticeSince, w.idleNoticeKey, w.idleNoticeReport, w.idleNoticeSent = since, key, report, sent
-		} else {
-			d.Logf("worker %s: load idle notice: %v", w.id, err)
+		r.EndedReason = protocol.StopLost
+		if r.DoneStatus == "" {
+			lost := &worker{runGeneration: r.RunGeneration, id: r.ID, worktree: r.Worktree, base: r.Base, project: r.Project, startedAt: r.StartedAt, harness: r.Harness, model: r.Model, sessionID: r.SessionID,
+				owner: r.Owner, ownerName: r.OwnerName, difficultyAsked: r.DifficultyAsked, difficultyUsed: r.DifficultyUsed, title: r.Title, branch: r.Branch}
+			r.Evidence = d.measureWorkerEvidence(context.Background(), lost, nil)
+			d.saveUnfinished(lost, protocol.StopLost)
 		}
-		w.readyOnce.Do(func() { close(w.ready) })
-		d.wmu.Lock()
-		d.workers[w.id] = w
-		d.wmu.Unlock()
-		if ad, ok := d.launchers[w.harness].(adopter); ok {
-			actx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			err := ad.adopt(actx, d, w)
-			cancel()
-			if err != nil {
-				// It runs, but the daemon cannot talk to it any more. End it.
-				d.Logf("worker %s: cannot be taken back: %v", w.id, err)
-				d.goBackground(func() { d.endWorker(w, protocol.StopLost) })
-				continue
-			}
+		d.st.saveWorker(r)
+		os.RemoveAll(filepath.Join(d.cfg.StateDir, "workers", r.ID))
+		d.Logf("worker.stopped worker=%s session=%s project=%s harness=%s reason=%s", r.ID, r.SessionID, r.Project, r.Harness, protocol.StopLost)
+		return
+	}
+	w := &worker{runGeneration: r.RunGeneration, evidence: r.Evidence, id: r.ID, harness: r.Harness, project: r.Project, path: r.Path, model: r.Model, owner: r.Owner, ownerName: r.OwnerName,
+		nativeID: r.NativeID, sessionID: r.SessionID, pid: r.PID, pgid: r.PGID, token: r.StartToken,
+		startedAt: r.StartedAt, lastActive: time.Now(), ready: make(chan struct{}),
+		dir: filepath.Join(d.cfg.StateDir, "workers", r.ID), mainPath: r.MainPath, worktree: r.Worktree,
+		branch: r.Branch, base: r.Base, taskMsg: r.TaskMsg, taskText: r.TaskText, title: r.Title, doneStatus: r.DoneStatus, donePartial: r.DonePartial, ref: r.Ref,
+		// A complete hand-back recorded a head, so its later saves keep
+		// untracked files out, as they did before the daemon restarted.
+		keepUntracked: r.DoneStatus == protocol.StatusDone && !r.DonePartial,
+		taskFull:      r.TaskFull,
+		permissions:   protocol.WorkerPermissionsOrDefault(r.Permissions), continueCount: r.Continue, fixCount: r.Fix,
+		continueRun: r.ContinueRun, fixRun: r.FixRun, pendingHandback: r.PendingHandback, pendingPartial: r.PendingPartial,
+		taskID: r.TaskID, midrunCount: r.MidrunCount, midrunRun: r.MidrunRun, noticeSinceRequest: r.NoticeSinceRequest, midrunSeen: r.MidrunSeen,
+		autoContinue: r.AutoContinue, autoContinueCount: r.AutoContinueCount, autoContinueRun: r.AutoContinueRun,
+		difficultyAsked: r.DifficultyAsked, difficultyUsed: r.DifficultyUsed, touches: r.Touches, changeID: r.ChangeID, fixes: r.Fixes}
+	w.logPath = filepath.Join(w.dir, "worker.log")
+	w.osSandbox = readOSSandboxMarker(w.dir)
+	if since, key, report, sent, err := d.st.loadWorkerIdleNotice(w.id); err == nil {
+		w.idleNoticeSince, w.idleNoticeKey, w.idleNoticeReport, w.idleNoticeSent = since, key, report, sent
+	} else {
+		d.Logf("worker %s: load idle notice: %v", w.id, err)
+	}
+	w.readyOnce.Do(func() { close(w.ready) })
+	d.wmu.Lock()
+	d.workers[w.id] = w
+	d.wmu.Unlock()
+	if ad, ok := d.launchers[w.harness].(adopter); ok {
+		actx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		err := ad.adopt(actx, d, w)
+		cancel()
+		if err != nil {
+			// It runs, but the daemon cannot talk to it any more. End it.
+			d.Logf("worker %s: cannot be taken back: %v", w.id, err)
+			d.goBackground(func() { d.endWorker(w, protocol.StopLost) })
+			return
 		}
-		d.Logf("worker.adopted worker=%s session=%s project=%s pid=%d", w.id, w.sessionID, w.project, w.pid)
-		if w.doneStatus != "" {
-			// It handed back and its notice went out, but the daemon stopped
-			// before its end began. Nothing else ends it: a message from its
-			// owner waited for that end until the gateway gave up.
-			d.goBackground(func() { d.endWorker(w, protocol.StopHandback) })
-		}
+	}
+	d.Logf("worker.adopted worker=%s session=%s project=%s pid=%d", w.id, w.sessionID, w.project, w.pid)
+	if w.doneStatus != "" {
+		// It handed back and its notice went out, but the daemon stopped
+		// before its end began. Nothing else ends it: a message from its
+		// owner waited for that end until the gateway gave up.
+		d.goBackground(func() { d.endWorker(w, protocol.StopHandback) })
 	}
 }
 
