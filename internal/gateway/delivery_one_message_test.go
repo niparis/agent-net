@@ -73,6 +73,7 @@ func TestHandbackStepTaskWaitsForTheDoneNotice(t *testing.T) {
 	r.g.stepTaskQuietWindow = time.Hour // the test fires the timer itself
 	defer r.g.flushStepTaskBatches()
 	older := r.submit(r.a, r.workerSubmit("feature/older", commitA)).Change.Change
+	r.g.dispatchStepTasks(context.Background())
 	r.clk.advance(3 * time.Hour) // the older step is due for a reminder
 	before := len(r.inbox(r.caller))
 
@@ -84,6 +85,7 @@ func TestHandbackStepTaskWaitsForTheDoneNotice(t *testing.T) {
 		t.Fatalf("sent before the done notice: %q", got)
 	}
 	r.doneNotice(c)
+	r.g.dispatchStepTasks(context.Background())
 	got := r.inbox(r.caller)[before:]
 	if len(got) != 1 || !strings.HasPrefix(got[0], "[agent-net worker notice]\n") || !strings.Contains(got[0], c.ID) ||
 		!strings.Contains(got[0], "step:") || strings.Contains(got[0], older.ID) {
@@ -99,11 +101,14 @@ func TestHandbackFlushesOnlyItsOwnChange(t *testing.T) {
 	r.g.stepTaskQuietWindow = time.Hour
 	defer r.g.flushStepTaskBatches()
 	r.submit(r.a, r.workerSubmit("feature/first", commitA)) // sent at once
+	r.g.dispatchStepTasks(context.Background())
 	other := r.submit(r.a, r.workerSubmit("feature/other", commitA)).Change.Change
 	c := r.handback("feature/handback")
+	r.g.dispatchStepTasks(context.Background())
 	before := len(r.inbox(r.caller))
 
 	r.doneNotice(c)
+	r.g.dispatchStepTasks(context.Background())
 	got := r.inbox(r.caller)[before:]
 	if len(got) != 1 || !strings.Contains(got[0], c.ID) || strings.Contains(got[0], other.ID) {
 		t.Fatalf("want one done notice for %s alone, got %q", c.ID, got)

@@ -21,6 +21,9 @@ func TestWorkerNoticesProofScenario(t *testing.T) {
 		t.Skip("run scripts/verify-batch-citations.sh for message fixtures")
 	}
 	for _, name := range []string{"worker-start", "worker-handback", "worker-batch"} {
+		if only := os.Getenv("AGENT_NET_PROOF_MESSAGE"); only != "" && name != only {
+			continue
+		}
 		raw, err := os.ReadFile(filepath.Join(dir, name+".json"))
 		if err != nil {
 			t.Fatal(err)

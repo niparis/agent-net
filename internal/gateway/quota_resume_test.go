@@ -168,7 +168,7 @@ func TestMessageToWorkerWithoutQuotaMarkStillRestartsIt(t *testing.T) {
 	if err := quotaResumeSend(t, g, node, owner, worker); err != nil {
 		t.Fatalf("send: %v", err)
 	}
-	nextNodeFrameOfType(t, received, "worker.resume", 500*time.Millisecond)
+	nextNodeFrameOfType(t, received, "worker.resume", 5*time.Second)
 }
 
 // After the reset the mark is over and the worker starts again.

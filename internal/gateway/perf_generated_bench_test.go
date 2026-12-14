@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -20,6 +22,50 @@ type generatedGateway struct {
 	live    []protocol.SessionInfo
 	liveIDs []string
 	idNode  map[string]string
+}
+
+// BenchmarkSessionUpsertWhileNodeIsSlow measures a relevant report while a
+// previous dispatch is waiting on a node. Run with -benchtime=1x.
+func BenchmarkSessionUpsertWhileNodeIsSlow(b *testing.B) {
+	g := newGeneratedGateway(b, 2, 0, 0, 0)
+	gw := newGeneratedGatewayLink(b, g)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	finished := make(chan struct{})
+	var releaseOnce sync.Once
+	gw.deliveryOnce.Do(func() {
+		gw.deliveryCoord.Store(delivery.NewCoordinator(g.s.delivery(), delivery.CoordDeps{
+			BeginNudgeBatch: func(ctx context.Context, _ protocol.Message) (context.Context, func()) {
+				return ctx, func() {
+					select {
+					case <-entered:
+					default:
+						close(entered)
+						<-release
+					}
+				}
+			},
+		}))
+	})
+	go func() { defer close(finished); gw.dispatchStepTasks(context.Background()) }()
+	<-entered
+	si := g.live[0]
+	si.Status = "busy"
+	raw, err := json.Marshal(protocol.SessionUpsert{Session: si})
+	if err != nil {
+		b.Fatal(err)
+	}
+	timer := time.AfterFunc(250*time.Millisecond, func() { releaseOnce.Do(func() { close(release) }) })
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := gw.handle(context.Background(), &nodeConn{id: g.idNode[si.SessionID]}, "session.upsert", raw); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.StopTimer()
+	timer.Stop()
+	releaseOnce.Do(func() { close(release) })
+	<-finished
 }
 
 // The live gateway keeps a few thousand finished changes and tens of open or
@@ -227,6 +273,11 @@ func newGeneratedGateway(b testing.TB, live, history, changes, done int) *genera
 // that hands out a step reaches the same delivery code it does live.
 func newGeneratedGatewayLink(b testing.TB, g *generatedGateway) *Gateway {
 	gw := &Gateway{store: g.s, conns: map[string]*nodeConn{}}
+	b.Cleanup(func() {
+		if c := gw.deliveryCoord.Load(); c != nil {
+			c.Close()
+		}
+	})
 	for _, node := range g.nodes {
 		setTestConn(b, gw, node, &nodeConn{id: node})
 	}

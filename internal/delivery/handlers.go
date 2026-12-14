@@ -112,7 +112,7 @@ func (c *Coordinator) HandleFrame(ctx context.Context, nodeID, typ string, raw [
 		return nil, true, err
 	}
 	if typ == protocol.FrameChangeSubmit || typ == protocol.FrameStepReport || typ == protocol.FrameDeliveryOwnerAnswer {
-		c.dispatchStepTasks(ctx, protocol.Message{})
+		c.RequestStepTasks()
 	}
 	if typ == protocol.FrameStepReport || typ == protocol.FrameDeliveryOwnerAnswer {
 		result := data.(protocol.StepReportResult)
