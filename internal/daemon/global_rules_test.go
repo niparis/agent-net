@@ -254,8 +254,6 @@ func TestCodexOwnerThreadGetsTheCharterAsDeveloperInstructions(t *testing.T) {
 	n := codexNode(t, g, f)
 	// A session in the repo makes demo a node of the graph.
 	helloPi(t, n, "pi-1", newRepo(t, "demo"), true)
-	frozen := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
-	n.d.graph.now = func() time.Time { return frozen }
 	store := g.gw.Store()
 	if err := store.SetCharter("demo", "maturity", "early", "owner"); err != nil {
 		t.Fatal(err)
@@ -278,12 +276,9 @@ func TestCodexOwnerThreadGetsTheCharterAsDeveloperInstructions(t *testing.T) {
 	wantAll(t, "thread/start", started, "repo house rule: plain English", globalLateDefectRule)
 
 	// Resuming it, as the owner does on every Enter, carries the current text.
-	// The graph cache clock stands still: only charter.changed can refresh it.
-	before := n.d.charterEpoch.Load()
 	if err := store.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "Plain words only."}, "owner", false); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the daemon heard of the charter change", func() bool { return n.d.charterEpoch.Load() != before })
 	r2, err := n.d.prepareOwnerCodexThread(ctx, r, true)
 	if err != nil {
 		t.Fatal(err)
@@ -295,6 +290,75 @@ func TestCodexOwnerThreadGetsTheCharterAsDeveloperInstructions(t *testing.T) {
 	if strings.Contains(resumed, "agent_worker_rate") {
 		t.Errorf("thread/resume still has the old rule:\n%s", resumed)
 	}
+}
+
+// An Agent on_request sits above the global workers_code (decision 0098). A
+// Codex thread that agent-net starts, resumes or repeats the charter to reads
+// the same work mode as the session's turns do.
+func TestCodexThreadReadsTheAgentWorkMode(t *testing.T) {
+	g := startGateway(t, t.TempDir(), "")
+	f := startFakeShared(t)
+	bins := fakeBin(t, "codex")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.CodexHome, c.CodexInterval, c.HarnessPaths = f.home, 20*time.Millisecond, bins
+	})
+	for _, repo := range []string{"shop", "chosen", "plain"} {
+		n.register(t, newRepo(t, repo))
+	}
+	store := g.gw.Store()
+	if err := store.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "work_mode", Value: protocol.WorkModeWorkersCode}, "owner", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetCharter("shop", "purpose", "Sells things", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	for _, agent := range []string{"chosen", "shop"} {
+		if err := store.SetAgentCharter(agent, "work_mode", protocol.WorkModeOnRequest, "owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func(project, agent string) protocol.StartedSession {
+		t.Helper()
+		var r protocol.StartedSession
+		mustJSON(t, n.cli.mustCall("session_start", protocol.SessionStartRequest{Project: project, Harness: "codex", AgentID: agent, FirstMessage: "Inspect this project"}), &r)
+		return r
+	}
+	instructions := func(native string) string {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.threads[native].DeveloperInstructions
+	}
+	noLine := func(where, text string) {
+		t.Helper()
+		if strings.Contains(text, "Work mode:") {
+			t.Errorf("%s still has the global work mode line:\n%s", where, text)
+		}
+	}
+
+	wantAll(t, "an Agent with no work mode", instructions(start("plain", "").NativeID), "Work mode: workers write all code (global).")
+	noLine("a start on the repo's default Agent", instructions(start("shop", "").NativeID))
+	r := start("shop", "chosen")
+	noLine("a start on a chosen Agent", instructions(r.NativeID))
+
+	var turn protocol.PolicyResult
+	mustJSON(t, n.cli.mustCall(protocol.MethodPolicy, protocol.PolicyRequest{Harness: "codex", NativeID: r.NativeID}), &turn)
+	noLine("the per-turn charter", turn.Charter)
+
+	n.d.noteCompacted("codex", r.NativeID, time.Now().Unix(), "codex")
+	m := protocol.Message{ID: "msg-after-compaction", Body: "next", From: "agent-a", FromName: "agent-a"}
+	codexDeliverTo(t, n.node, r.NativeID, "shop", m)
+	noLine("the block after a compaction", queuedText(f, m.ID))
+
+	f.remove(r.NativeID)
+	f.notify("thread/closed")
+	eventually(t, "the thread is closed", func() bool { return n.d.SessionID("codex", r.NativeID) == "" })
+	ctx, cancel := context.WithTimeout(context.Background(), scaled(20*time.Second))
+	defer cancel()
+	if err := n.d.wakeCodex(ctx, protocol.AgentView{SessionID: r.SessionID, NativeID: r.NativeID, Harness: "codex", Cwd: r.Path, NodeID: n.d.NodeID()}); err != nil {
+		t.Fatal(err)
+	}
+	wantAll(t, "a resumed thread", instructions(r.NativeID), "Sells things")
+	noLine("a resumed thread", instructions(r.NativeID))
 }
 
 // A thread with no charter at all starts with no developer instructions.

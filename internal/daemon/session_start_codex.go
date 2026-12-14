@@ -75,7 +75,8 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 	// resumes gets the charter, with the owner's global rules, as developer
 	// instructions, so the rules reach it even when it does not read the MCP
 	// server instructions.
-	instructions := d.codexStartBlock(ctx, r.ID, r.Project)
+	sid := firstNonEmpty(r.Resumes, d.SessionID("codex", r.NativeID))
+	instructions := d.codexStartBlock(ctx, sid, r.Project, r.AgentID)
 	if extra := roleInstructionsBlock(r.InitialPrompt, r.RoleSkills); extra != "" {
 		if instructions != "" {
 			instructions += "\n\n" + extra
@@ -244,11 +245,6 @@ func codexServerArgs(name string, server map[string]any) []string {
 		args = append(args, "-c", "mcp_servers."+name+"."+key+"="+value)
 	}
 	return args
-}
-
-// codexThreadInstructions is the charter text for a Codex thread of a project.
-func (d *Daemon) codexThreadInstructions(ctx context.Context, project string) string {
-	return d.orGlobalCharter(ctx, d.charterContext(ctx, project))
 }
 
 // launchOwnerCodex starts an owner Codex session on the shared app server and

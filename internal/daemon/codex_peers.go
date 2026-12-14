@@ -482,7 +482,7 @@ func (a *codexAdapter) Deliver(ctx context.Context, target protocol.SessionInfo,
 	}
 	text := codexFrame(m)
 	if a.d.takeStartContextDue(target.SessionID) {
-		text = prependStartBlock(a.d.codexStartBlock(ctx, target.SessionID, target.Repo.Project), text)
+		text = prependStartBlock(a.d.codexStartBlock(ctx, target.SessionID, target.Repo.Project, ""), text)
 	}
 	a.expectQueuedNotice(m.ID)
 	if err := a.queueAdd(ctx, rpc, target.NativeID, m.ID, text); err != nil {

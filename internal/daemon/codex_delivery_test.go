@@ -30,10 +30,16 @@ func codexConfirmNode(t *testing.T, g *testGateway, f *fakeShared, confirm bool)
 // daemon does for a session.
 func codexDeliver(t *testing.T, n *node, m protocol.Message) {
 	t.Helper()
+	codexDeliverTo(t, n, "t-open", "api", m)
+}
+
+// codexDeliverTo is codexDeliver for another thread and its repo's project.
+func codexDeliverTo(t *testing.T, n *node, native, project string, m protocol.Message) {
+	t.Helper()
 	a := n.d.adapters["codex"].(*codexAdapter)
 	// The daemon fills the repo of a session from its folder, and the start block
 	// is the charter of that repo's project.
-	info := protocol.SessionInfo{Harness: "codex", NativeID: "t-open", SessionID: n.d.SessionID("codex", "t-open"), Repo: protocol.RepoInfo{Project: "api"}}
+	info := protocol.SessionInfo{Harness: "codex", NativeID: native, SessionID: n.d.SessionID("codex", native), Repo: protocol.RepoInfo{Project: project}}
 	if res := a.Deliver(context.Background(), info, m); !res.Delivered {
 		t.Fatalf("delivery refused: %s", res.Detail)
 	}
@@ -129,7 +135,7 @@ func TestCodexSessionStartBlockAgainAfterCompaction(t *testing.T) {
 	cliClient(t, n).mustCall("charter_set", map[string]any{"node": "api", "attr": "purpose", "value": "The API service that the owner runs"})
 	ctx := context.Background()
 	sid := n.d.SessionID("codex", "t-open")
-	block := n.d.codexStartBlock(ctx, sid, "api")
+	block := n.d.codexStartBlock(ctx, sid, "api", "")
 	if block == "" {
 		t.Fatal("the session has no start block to send")
 	}

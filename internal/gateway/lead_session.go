@@ -247,11 +247,25 @@ func leadHeldQ(q leadDB, agent, excludeSession string) (bool, error) {
 	return held, err
 }
 
-// memberAgentTx returns the member Agent of a Repo (I2): the Agent named
-// like the Repo, or "<repo>-agent", or another Agent already working in the
-// Repo, as long as it leads nothing. A Repo with none gets "<repo>-agent" at
-// once. Its sessions sit in the Repo, so it reports to the Repo's lead Agent.
+// memberAgentTx returns the member Agent of a Repo (I2): the one it has
+// (memberAgentQ), or else "<repo>-agent", created at once. Its sessions sit in
+// the Repo, so it reports to the Repo's lead Agent.
 func (s *Store) memberAgentTx(q askDB, repoID, leadAgentID string) (string, error) {
+	existing, err := memberAgentQ(q, repoID, leadAgentID)
+	if err != nil || existing != "" {
+		return existing, err
+	}
+	member := repoID + "-agent"
+	now := s.now().UnixNano()
+	_, err = q.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES(?,?,'',?,?,0)
+		ON CONFLICT(id) DO UPDATE SET tombstone=0,updated_at=excluded.updated_at`, member, member, now, now)
+	return member, err
+}
+
+// memberAgentQ is the member Agent a Repo already has: the Agent named like
+// the Repo, or "<repo>-agent", or another Agent already working in the Repo, as
+// long as it leads nothing. Empty when it has none.
+func memberAgentQ(q leadDB, repoID, leadAgentID string) (string, error) {
 	isMember := `a.tombstone=0 AND a.role NOT IN ('cto','bot','merger') AND a.id<>? AND a.id NOT IN (` + leadingAgentsSQL + `)`
 	for _, cand := range []string{repoID, repoID + "-agent"} {
 		var ok bool
@@ -265,17 +279,23 @@ func (s *Store) memberAgentTx(q askDB, repoID, leadAgentID string) (string, erro
 	var existing string
 	err := q.QueryRow(`SELECT a.id FROM agents a JOIN sessions s ON s.agent_id=a.id
 		WHERE s.repo_id=? AND s.worker='' AND `+isMember+` ORDER BY a.id LIMIT 1`, repoID, leadAgentID).Scan(&existing)
-	if err == nil {
-		return existing, nil
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
+	return existing, err
+}
+
+// repoLeadQ is the Repo's lead Agent and whether it already has a lead session.
+func repoLeadQ(q leadDB, repoID, excludeSession string) (lead string, held bool, err error) {
+	err = q.QueryRow(`SELECT COALESCE(lead_agent_id,'') FROM repos WHERE id=?`, repoID).Scan(&lead)
+	if errors.Is(err, sql.ErrNoRows) || lead == "" {
+		return "", false, nil
 	}
-	member := repoID + "-agent"
-	now := s.now().UnixNano()
-	_, err = q.Exec(`INSERT INTO agents(id,display_name,role,created_at,updated_at,tombstone) VALUES(?,?,'',?,?,0)
-		ON CONFLICT(id) DO UPDATE SET tombstone=0,updated_at=excluded.updated_at`, member, member, now, now)
-	return member, err
+	if err != nil {
+		return "", false, err
+	}
+	held, err = leadHeldQ(q, lead, excludeSession)
+	return lead, held, err
 }
 
 // defaultSessionAgentQ picks the Agent of a new lasting session in repoID that
@@ -285,19 +305,22 @@ func (s *Store) defaultSessionAgentQ(q askDB, repoID, excludeSession string) (st
 	if repoID == "" {
 		return "", nil
 	}
-	var leadAgent string
-	err := q.QueryRow(`SELECT COALESCE(lead_agent_id,'') FROM repos WHERE id=?`, repoID).Scan(&leadAgent)
-	if errors.Is(err, sql.ErrNoRows) || leadAgent == "" {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	held, err := leadHeldQ(q, leadAgent, excludeSession)
+	lead, held, err := repoLeadQ(q, repoID, excludeSession)
 	if err != nil || !held {
-		return leadAgent, err
+		return lead, err
 	}
-	return s.memberAgentTx(q, repoID, leadAgent)
+	return s.memberAgentTx(q, repoID, lead)
+}
+
+// newSessionAgent is defaultSessionAgentQ for a read before the session exists:
+// it writes nothing. A member Agent that is not created yet has no charter, so
+// it is empty here.
+func (s *Store) newSessionAgent(repoID string) (string, error) {
+	lead, held, err := repoLeadQ(s.db, repoID, "")
+	if err != nil || !held {
+		return lead, err
+	}
+	return memberAgentQ(s.db, repoID, lead)
 }
 
 // assignDefaultSessionAgentsQ gives the matching sessions with no Agent their

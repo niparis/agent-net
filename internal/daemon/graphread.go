@@ -87,6 +87,23 @@ func (d *Daemon) charterContext(ctx context.Context, project string) string {
 	return protocol.NodeContextWithSettings(g, project, d.SettingsSnapshot())
 }
 
+// newSessionCharter is charterContext for a session that does not exist yet.
+// The gateway resolves it for the session's Agent, so it cannot come from the
+// per-project cache.
+func (d *Daemon) newSessionCharter(ctx context.Context, project, agent string) string {
+	if project == "" {
+		return ""
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	raw, err := d.call(cctx, "graph.read", protocol.GraphRead{Project: project, NewSession: &protocol.NewSessionRead{Agent: agent}})
+	var got protocol.GraphGot
+	if err != nil || json.Unmarshal(raw, &got) != nil {
+		return d.charterContext(ctx, project)
+	}
+	return protocol.NodeContextWithSettings(got.Graph, project, d.SettingsSnapshot())
+}
+
 // sessionContext is the charter text of a session and, beside it, the titles
 // of its notes. When the gateway cannot answer, the charter comes from the
 // graph and there are no notes.
