@@ -7,7 +7,6 @@ import (
 	"errors"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/niparis/agent-net/internal/authority"
@@ -56,11 +55,6 @@ const ctoMergerRecipe = `When the owner asks to set up a merger, a tester-merger
 // thread.
 type ctoRuntime struct {
 	mu sync.Mutex
-}
-
-type ctoProcess struct {
-	expected atomic.Bool
-	started  atomic.Bool
 }
 
 // ctoConversationSession is the CTO's key in session_conversations until it
@@ -202,16 +196,6 @@ func (d *Daemon) noteCTOStart() {
 	if err := d.setCTOStoppedByOwner(false); err != nil {
 		d.Logf("cto.start clear owner stop: %v", err)
 	}
-}
-
-func modelRef(providerID, id, modelID string) string {
-	if id == "" {
-		id = modelID
-	}
-	if providerID == "" || id == "" {
-		return ""
-	}
-	return providerID + "/" + id
 }
 
 // endCTOConversation ends one harness's conversation and records the graph id

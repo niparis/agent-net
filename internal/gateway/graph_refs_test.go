@@ -183,8 +183,4 @@ func TestEnableTypedGraphTurnsItOnForANewDatabase(t *testing.T) {
 	if err != nil || !on {
 		t.Fatalf("typed Graph on after New: %v %v", on, err)
 	}
-	persisted, err := graphRefGateOn(g.store.db)
-	if err != nil || !persisted {
-		t.Fatalf("gate persisted: %v %v", persisted, err)
-	}
 }

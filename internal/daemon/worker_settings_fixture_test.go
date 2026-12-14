@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 func TestWorkerSettingsBaseline(t *testing.T) {
@@ -20,7 +21,7 @@ func TestWorkerSettingsBaseline(t *testing.T) {
 		for count := 0; count <= 3; count++ {
 			w := &worker{autoContinue: enabled, autoContinueCount: count, sessionID: "session"}
 			key, _ := json.Marshal([]any{enabled, count})
-			auto[string(key)] = autoContinueEligible(w)
+			auto[string(key)] = autoContinueEligibleWith(w, settings.Snapshot{}, "")
 		}
 	}
 	out := map[string]any{"defaults": (WorkerSettings{}).filled(), "node_json": configured.filled(), "auto_continue": auto, "continue_text": protocol.WorkerAutoContinueText}

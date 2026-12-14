@@ -81,15 +81,3 @@ func WorkerLevel(a *WorkerAssessment) string {
 	}
 	return a.Label
 }
-
-// WorkerAssessmentNotice is a non-final notice, separate from a hand-back.
-func WorkerAssessmentNotice(session string, a WorkerAssessment) string {
-	body := "[agent-net worker notice]\nstatus: difficulty\nworker: " + session + "\ndifficulty: " + a.Summary("picker used")
-	if a.Error == "" && a.Bottleneck != "" {
-		body += "\nbottleneck: " + a.Bottleneck
-	}
-	if a.Error == "" && a.Confidence != "" {
-		body += "\nconfidence: " + a.Confidence
-	}
-	return body
-}

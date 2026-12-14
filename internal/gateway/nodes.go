@@ -90,15 +90,6 @@ func (s *Store) SetNodeLaunch(nodeID string, launch *bool) error {
 	return err
 }
 
-// NodeLaunch returns whether a node accepts workers: nil when it never said.
-func (s *Store) NodeLaunch(nodeID string) (*bool, error) {
-	var v int
-	if err := s.db.QueryRow(`SELECT launch FROM nodes WHERE id = ?`, nodeID).Scan(&v); err != nil {
-		return nil, err
-	}
-	return launchValue(v), nil
-}
-
 func launchValue(v int) *bool {
 	if v < 0 {
 		return nil

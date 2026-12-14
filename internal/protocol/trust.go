@@ -116,11 +116,6 @@ func OwnerInstructionNoteFor(m Message) string {
 	return OwnerInstructionNoteWithRule(m.OwnerInstruction, m.FromName, m.CreatedAt, MessageMergeText(m))
 }
 
-// OwnerInstructionNote is the note with the rule of a receiver's merge authority.
-func OwnerInstructionNote(excerpt, session string, at time.Time, authority ...string) string {
-	return OwnerInstructionNoteWithRule(excerpt, session, at, mergeRule(authority))
-}
-
 func OwnerInstructionNoteWithRule(excerpt, session string, at time.Time, rule string) string {
 	session = NeutralizeMarkers(oneLine(session, 80))
 	if session == "" {

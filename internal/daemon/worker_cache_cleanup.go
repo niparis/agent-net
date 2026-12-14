@@ -280,10 +280,6 @@ func (d *Daemon) diskMaxUsagePct() (float64, bool) {
 	return maxPct, found
 }
 
-// diskIntakeSubject is the disk warning's intake subject. With the machine the
-// gateway adds, it deduplicates one entry per machine.
-const diskIntakeSubject = "disk"
-
 func (d *Daemon) checkDiskWarning(ctx context.Context, now time.Time) error {
 	pct, ok := d.diskMaxUsagePct()
 	if !ok {

@@ -280,11 +280,6 @@ func (d *Daemon) reportMouseNotice(ctx context.Context, key, text string) {
 	d.Logf("claude mouse: %s", text)
 }
 
-// showMouseNotice logs one mouse notice.
-func (d *Daemon) showMouseNotice(ctx context.Context, key, text string) {
-	d.Logf("claude mouse: %s", text)
-}
-
 // mouseNoticeDue says whether key may be reported. The record survives a
 // daemon restart through the state database; a daemon without one keeps it in
 // memory.

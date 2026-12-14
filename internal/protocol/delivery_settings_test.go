@@ -17,9 +17,6 @@ func TestDeliveryUsesLiveRecipe(t *testing.T) {
 	if d.MergeAuthority != "ask" || d.MergeText() != MergeAskText {
 		t.Fatalf("defaults: %+v %q", d, d.MergeText())
 	}
-	if got := MergeApprovalForWithSettings(Graph{}, "missing", snap); got.Authority != "ask" || got.Text != MergeAskText {
-		t.Fatalf("no graph node: %+v", got)
-	}
 	if got := WorkerTaskBodyBriefBar("codex", WorkerBrief{Notes: "task"}, "/tmp/worktree", "branch", "", "", "", "sandboxed", "", snap, "", nil); !strings.Contains(got, "Commit your work there if the task asks for it.") {
 		t.Fatalf("brief: %s", got)
 	}

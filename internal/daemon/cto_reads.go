@@ -158,20 +158,6 @@ func ctoOffsetPage[T any](items []T, limit, offset int) ctoList[T] {
 	return page
 }
 
-func ctoCut(s string, n int) string {
-	s = cleanLine(s)
-	end, size := 0, 0
-	for i, r := range s {
-		encoded, _ := json.Marshal(string(r))
-		size += len(encoded) - 2
-		if size > n {
-			break
-		}
-		end = i + len(string(r))
-	}
-	return s[:end]
-}
-
 func ctoDecode(value any, dst any) error {
 	raw, err := json.Marshal(value)
 	if err != nil {

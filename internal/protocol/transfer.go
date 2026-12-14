@@ -7,11 +7,6 @@ package protocol
 // archive reads a bundle in parts of this size too (decision 0169).
 const TransferPartSize = 1 << 20
 
-// PartCount is how many parts of TransferPartSize a size is cut into.
-func PartCount(size int64) int {
-	return int((size + TransferPartSize - 1) / TransferPartSize)
-}
-
 // TransferBegin starts an upload. The caller names the receiving machine, the
 // whole size and the whole SHA-256. The gateway answers with a TransferState
 // and an upload ID; the same ID is used for every later frame.

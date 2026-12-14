@@ -12,9 +12,8 @@ import (
 // on the gateway and forwards the names gateway code and tests already use.
 
 const (
-	MaxTransferBytes          = transfer.MaxTransferBytes
-	MaxTransferStoragePerNode = transfer.MaxTransferStoragePerNode
-	TransferRetention         = transfer.TransferRetention
+	MaxTransferBytes  = transfer.MaxTransferBytes
+	TransferRetention = transfer.TransferRetention
 )
 
 // transfer returns the service, made once with callbacks that read the

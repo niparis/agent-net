@@ -27,11 +27,10 @@ func deliveryFixture() []byte {
 				}
 				d := NodeDefaults(maturity, overrides)
 				g := Graph{Nodes: []Node{{Name: "repo", Lead: &GraphRef{Kind: "agent", ID: "lead"}, Charter: Charter{Maturity: maturity}, Settings: overrides}}}
-				out[maturity+"/"+key+"/"+value] = map[string]any{"rules": d.RulesText(), "consumer": d.ConsumerText(), "approval": MergeApprovalFor(g, "repo"), "trust": AuthorityNote(true, false, d.MergeAuthority), "owner_note": OwnerInstructionNote("do work", "sender", time.Date(2026, 11, 8, 9, 0, 0, 0, time.UTC), d.MergeAuthority), "brief": WorkerTaskBodyBriefBar("codex", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "autonomy": NodeAutonomy(overrides), "brief-claude": WorkerTaskBodyBriefBar("claude", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "brief-agy": WorkerTaskBodyBriefBar("agy", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "brief-opencode": WorkerTaskBodyBriefBar("opencode", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "worker-deploy": WorkerDeployApprovalRules(Graph{Nodes: g.Nodes, Edges: []Edge{{From: "deployer", To: "repo", Kind: "deploys"}}}, "deployer")}
+				out[maturity+"/"+key+"/"+value] = map[string]any{"rules": d.RulesText(), "consumer": d.ConsumerText(), "trust": AuthorityNote(true, false, d.MergeAuthority), "owner_note": OwnerInstructionNoteWithRule("do work", "sender", time.Date(2026, 11, 8, 9, 0, 0, 0, time.UTC), (MaturityDefaults{MergeAuthority: d.MergeAuthority}).MergeText()), "brief": WorkerTaskBodyBriefBar("codex", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "autonomy": NodeAutonomy(overrides), "brief-claude": WorkerTaskBodyBriefBar("claude", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "brief-agy": WorkerTaskBodyBriefBar("agy", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "brief-opencode": WorkerTaskBodyBriefBar("opencode", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "worker-deploy": WorkerDeployApprovalRulesWithSettings(Graph{Nodes: g.Nodes, Edges: []Edge{{From: "deployer", To: "repo", Kind: "deploys"}}}, "deployer", settings.Snapshot{})}
 			}
 		}
 	}
-	out["no-node"] = MergeApprovalFor(Graph{}, "repo")
 	out["checklist-worktree"] = noticeChecklist("/tmp/worktree")
 	out["checklist-project"] = noticeChecklist("")
 	b, _ := json.MarshalIndent(out, "", "  ")
@@ -49,22 +48,6 @@ func TestDeliveryBaselineFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The owner chose the network answer for an uncharted repo. Keep the
-	// original observation in the baseline while checking the approved change.
-	var actual, baseline map[string]json.RawMessage
-	if err := json.Unmarshal(got, &actual); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(want, &baseline); err != nil {
-		t.Fatal(err)
-	}
-	var uncharted MergeApproval
-	if err := json.Unmarshal(actual["no-node"], &uncharted); err != nil || uncharted.Authority != MergeFull || uncharted.Required {
-		t.Fatalf("uncharted: %+v %v", uncharted, err)
-	}
-	actual["no-node"] = baseline["no-node"]
-	got, _ = json.MarshalIndent(actual, "", "  ")
-	got = append(got, '\n')
 	if !bytes.Equal(got, want) {
 		t.Fatal("delivery output differs from baseline fixture")
 	}

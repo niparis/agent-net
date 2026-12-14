@@ -18,12 +18,7 @@ import (
 type ErrSessionName = sessions.ErrSessionName
 
 const (
-	maxReplaceChain          = sessions.MaxReplaceChain
-	undeliveredStates        = sessions.UndeliveredStates
 	piChildSQL               = sessions.PiChildSQL
-	sessionKeepalive         = sessions.SessionKeepalive
-	sessionWaitsForOthersSQL = sessions.SessionWaitsForOthersSQL
-	staleStallMarkWhere      = sessions.StaleStallMarkWhere
 	sessionAgentStartTimeout = sessions.SessionAgentStartTimeout
 )
 
@@ -322,10 +317,6 @@ func (s *Store) releaseRepoHold(node, harness, native, repo string) bool {
 	return s.sessions().ReleaseRepoHold(node, harness, native, repo)
 }
 
-func (s *Store) requireMachineOwner(node, owner, refusal string) error {
-	return wrapSessionsErr(s.sessions().RequireMachineOwner(node, owner, refusal))
-}
-
 func (s *Store) checkSessionStalls() error {
 	return wrapSessionsErr(s.sessions().CheckSessionStalls())
 }
@@ -366,16 +357,11 @@ type wakeClaim struct{ token, node, native string }
 type wakeRebind = sessions.WakeRebind
 
 const (
-	wakeBackoff         = sessions.WakeBackoff
-	wakeTimeout         = sessions.WakeTimeout
-	onlineWait          = sessions.OnlineWait
-	wakeFailedKeyPrefix = sessions.WakeFailedKeyPrefix
-	sessionRelayWait    = sessions.SessionRelayWait
-	ownerUseSetSQL      = sessions.OwnerUseSetSQL
-	autoArchiveAfter    = sessions.AutoArchiveAfter
-	stoodDownStopped    = sessions.StoodDownStopped
-	stoodDownMerger     = sessions.StoodDownMerger
-	stoodDownLead       = sessions.StoodDownLead
+	wakeBackoff      = sessions.WakeBackoff
+	wakeTimeout      = sessions.WakeTimeout
+	sessionRelayWait = sessions.SessionRelayWait
+	autoArchiveAfter = sessions.AutoArchiveAfter
+	stoodDownMerger  = sessions.StoodDownMerger
 )
 
 // sessions returns the coordinator, made once with callbacks that read the
@@ -440,12 +426,6 @@ func (g *Gateway) handleSessions(ctx context.Context, nc *nodeConn, typ string, 
 
 func wakeHarness(h string) bool { return sessions.WakeHarness(h) }
 
-func stepWakeHarness(h string) bool { return sessions.StepWakeHarness(h) }
-
-func isStepMessage(m protocol.Message) bool { return sessions.IsStepMessage(m) }
-
-func isLoopMessage(m protocol.Message) bool { return sessions.IsLoopMessage(m) }
-
 func isSessionRelay(typ string) bool { return sessions.IsSessionRelay(typ) }
 
 func standDownTx(q execer, session, why, successor string) error {
@@ -464,8 +444,6 @@ func decayOwnerUses(count int, used, now int64) int {
 	return sessions.DecayOwnerUses(count, used, now)
 }
 
-func tempSessionFolder(folder string) bool { return sessions.TempSessionFolder(folder) }
-
 func parseReleaseVersion(v string) ([3]int, bool) {
 	return sessions.ParseReleaseVersion(v)
 }
@@ -475,8 +453,6 @@ func parseReleaseVersion(v string) ([3]int, bool) {
 func (s *Store) claimWake(session string) (bool, error) {
 	return s.sessions().ClaimWake(session)
 }
-
-func (s *Store) roleSession(id string) bool { return s.sessions().RoleSession(id) }
 
 func (s *Store) failWake(session, attempt, reason string) ([]protocol.Message, error) {
 	notices, err := s.sessions().FailWake(session, attempt, reason)
@@ -497,11 +473,6 @@ func (s *Store) MarkSessionStopped(nodeID, session string) error {
 
 func (s *Store) WakeBlocked(session string) bool { return s.sessions().WakeBlocked(session) }
 
-func (s *Store) stoodDownTarget(session string) (target, note string, err error) {
-	target, note, err = s.sessions().StoodDownTarget(session)
-	return target, note, wrapSessionsErr(err)
-}
-
 func (s *Store) redirectReceipt(m protocol.Message) (string, error) {
 	note, err := s.sessions().RedirectReceipt(m)
 	return note, wrapSessionsErr(err)
@@ -517,21 +488,8 @@ func (s *Store) redirectNoteOf(id string) (string, error) {
 	return note, wrapSessionsErr(err)
 }
 
-func (s *Store) pendingFor(session string) ([]protocol.Message, error) {
-	out, err := s.sessions().PendingFor(session)
-	return out, wrapSessionsErr(err)
-}
-
 func (s *Store) RecordOwnerUse(id string) error {
 	return wrapSessionsErr(s.sessions().RecordOwnerUse(id))
-}
-
-func (s *Store) sessionNodeAndHarness(id string) (node, harness string, ok bool, err error) {
-	return s.sessions().SessionNodeAndHarness(id)
-}
-
-func (s *Store) RecordOwnerPromptUse(id string) error {
-	return wrapSessionsErr(s.sessions().RecordOwnerPromptUse(id))
 }
 
 func (s *Store) SetSessionPin(id string, pinned bool) error {
@@ -544,10 +502,6 @@ func (s *Store) AutoArchiveSessions() ([]string, error) {
 }
 
 // Gateway forwarders.
-
-func (g *Gateway) autonomyWake(a protocol.AgentView) bool { return g.sessions().AutonomyWake(a) }
-
-func (g *Gateway) wakeOnMessage(a protocol.AgentView) bool { return g.sessions().WakeOnMessage(a) }
 
 func (g *Gateway) wakeReceiptNote(m protocol.Message, route string, started bool) string {
 	return g.sessions().WakeReceiptNote(m, route, started)
@@ -563,10 +517,6 @@ func (g *Gateway) waitingReason(a protocol.AgentView, m protocol.Message) string
 
 func (g *Gateway) tellWaiting(ctx context.Context, a protocol.AgentView, m protocol.Message) {
 	g.sessions().TellWaiting(ctx, a, m)
-}
-
-func (g *Gateway) awaitOnline(ctx context.Context, session string) error {
-	return g.sessions().AwaitOnline(ctx, session)
 }
 
 func (g *Gateway) resumeGone(ctx context.Context, node, session string) {
@@ -591,24 +541,8 @@ func (g *Gateway) rebindWake(node string, p wakeRebind) error {
 	return wrapSessionsErr(g.sessions().RebindWake(node, p))
 }
 
-func (g *Gateway) wakeAllowed(a protocol.AgentView, autonomy bool) bool {
-	return g.sessions().WakeAllowed(a, autonomy)
-}
-
-func (g *Gateway) wakeStatusLine(a protocol.AgentView, started bool) string {
-	return g.sessions().WakeStatusLine(a, started)
-}
-
 func (g *Gateway) wakeFailed(ctx context.Context, session, attempt string, err error) {
 	g.sessions().WakeFailed(ctx, session, attempt, err)
-}
-
-func (g *Gateway) standDownStopped(ctx context.Context, nodeID, session string) error {
-	return wrapSessionsErr(g.sessions().StandDownStopped(ctx, nodeID, session))
-}
-
-func (g *Gateway) dispatchWaitingFor(ctx context.Context, session string) {
-	g.sessions().DispatchWaitingFor(ctx, session)
 }
 
 func (g *Gateway) handleSessionRelay(ctx context.Context, nc *nodeConn, typ string, raw []byte) (any, error) {
@@ -616,22 +550,7 @@ func (g *Gateway) handleSessionRelay(ctx context.Context, nc *nodeConn, typ stri
 	return data, wrapSessionsErr(err)
 }
 
-func (g *Gateway) handleFolderTrustRelay(ctx context.Context, nc *nodeConn, raw []byte) (any, error) {
-	data, err := g.sessions().HandleFolderTrustRelay(ctx, nc.id, raw)
-	return data, wrapSessionsErr(err)
-}
-
-func (g *Gateway) handleFolderMCPRelay(ctx context.Context, nc *nodeConn, raw []byte) (any, error) {
-	data, err := g.sessions().HandleFolderMCPRelay(ctx, nc.id, raw)
-	return data, wrapSessionsErr(err)
-}
-
 func (g *Gateway) sessionRelayNode(machine string) (string, error) {
 	id, err := g.sessions().SessionRelayNode(machine)
 	return id, wrapSessionsErr(err)
-}
-
-func (g *Gateway) handleProcessStopRelay(ctx context.Context, nc *nodeConn, raw []byte) (any, error) {
-	data, err := g.sessions().HandleProcessStopRelay(ctx, nc.id, raw)
-	return data, wrapSessionsErr(err)
 }

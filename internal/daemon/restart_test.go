@@ -55,7 +55,7 @@ func newRestartHooks(t *testing.T) *restartHooks {
 func (h *restartHooks) run(exe string) <-chan struct{} {
 	h.done = make(chan struct{})
 	go func() {
-		RestartSelf(exe, func() { <-h.stopCh }, h.logf)
+		restartSelf(exe, func() { <-h.stopCh }, h.logf, nil, 0)
 		close(h.done)
 	}()
 	return h.done
@@ -135,7 +135,7 @@ func TestRestartSelfCleanStopExits(t *testing.T) {
 	t.Setenv("INVOCATION_ID", "")
 	h := newRestartHooks(t)
 	h.done = make(chan struct{})
-	RestartSelf("/bin/true", func() {}, h.logf)
+	restartSelf("/bin/true", func() {}, h.logf, nil, 0)
 	close(h.done)
 
 	if got := h.exited(); len(got) != 1 || got[0] != 0 {
@@ -157,10 +157,10 @@ func TestRestartSelfSlowStopIsLogged(t *testing.T) {
 	restartSlowStop = 10 * time.Millisecond
 	h.done = make(chan struct{})
 	var took []any
-	RestartSelf("/bin/true", func() { time.Sleep(20 * time.Millisecond) }, func(format string, args ...any) {
+	restartSelf("/bin/true", func() { time.Sleep(20 * time.Millisecond) }, func(format string, args ...any) {
 		h.logf(format)
 		took = args
-	})
+	}, nil, 0)
 	close(h.done)
 
 	if log := h.logged(); log != "restart: stopping the daemon took %s" {

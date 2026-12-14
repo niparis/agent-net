@@ -24,13 +24,6 @@ func ownerWorktreeRoot(projectPath string) string {
 	return filepath.Join(filepath.Dir(clean), filepath.Base(clean)+".worktrees")
 }
 
-// createOwnerWorktree makes a new worktree next to the project, on a new
-// branch, and returns its folder, its branch and the branch it started from.
-// An empty branch asks for the lowest free agent-net/<project>-<n>.
-func (d *Daemon) createOwnerWorktree(ctx context.Context, projectPath, project, branch string) (dir, branchName, base string, err error) {
-	return d.createOwnerWorktreeChecked(ctx, projectPath, project, branch, false)
-}
-
 func (d *Daemon) createOwnerWorktreeChecked(ctx context.Context, projectPath, project, branch string, proposal bool) (dir, branchName, base string, err error) {
 	if !isGitRepo(ctx, projectPath) {
 		return "", "", "", fmt.Errorf("cannot make a worktree: %s is not a git repository with a commit", projectPath)

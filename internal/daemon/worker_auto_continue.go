@@ -22,11 +22,6 @@ func autoContinueEnabledWith(_ settings.Snapshot, _ string, requested *bool) boo
 	return requested == nil || *requested
 }
 
-// autoContinueEligible uses the defaults for callers without a snapshot.
-func autoContinueEligible(w *worker) bool {
-	return autoContinueEligibleWith(w, settings.Snapshot{}, "")
-}
-
 // autoContinueEligibleWith is called while holding d.wmu.
 func autoContinueEligibleWith(w *worker, snap settings.Snapshot, repo string) bool {
 	var maximum int

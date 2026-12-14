@@ -70,20 +70,6 @@ func (d *Daemon) ctoDefaultModels(ctx context.Context) ([]protocol.RoleModel, er
 	return d.resolveRoleModels(ctx, models), nil
 }
 
-// roleModelsFromSetting reads one role's list from the settings recipe and
-// resolves an entry that names no model.
-func (d *Daemon) roleModelsFromSetting(ctx context.Context, role string) ([]protocol.RoleModel, error) {
-	key := protocol.RoleModelsKey(role)
-	if key == "" {
-		return nil, fmt.Errorf("unknown role %q", role)
-	}
-	models, err := protocol.ParseRoleModels(d.SettingsSnapshot().String(key, settings.Where{}))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", key, err)
-	}
-	return d.resolveRoleModels(ctx, models), nil
-}
-
 // resolveRoleModels fills each entry's model and provider so the gate checks
 // the provider the start will really draw on. An entry that names no model
 // uses the harness's own default, read live, as the CTO did before.

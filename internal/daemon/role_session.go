@@ -108,13 +108,6 @@ func (s roleSpec) claudeStartInput() claudeStartInput {
 	}
 }
 
-func (s roleSpec) errorLabel() string {
-	if s.ErrorLabel != "" {
-		return s.ErrorLabel
-	}
-	return "the " + s.Name
-}
-
 // roleHarnessMove is how a role moves to the harness its pick names. The
 // role starts fresh when the harness changes or the pick asks for a new
 // conversation.

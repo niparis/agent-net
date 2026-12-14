@@ -260,11 +260,6 @@ func (d MaturityDefaults) settingText(key string) string {
 	return (settings.Snapshot{}).String(key, settings.Where{})
 }
 
-// Apply is NodeDefaults for a value that already has its level parsed.
-func (d MaturityDefaults) Apply(settings map[string]string) MaturityDefaults {
-	return NodeDefaults(d.Level, settings)
-}
-
 // NodeSettingNames lists the settings an owner may override.
 func NodeSettingNames() []string {
 	return []string{SettingTestsBeforeMerge, SettingMergeAuthority, SettingWorkerSandbox, SettingJudgeConsumers, SettingDeployRule, SettingAutonomy, SettingWakeOnMessage}
@@ -439,82 +434,4 @@ func (d MaturityDefaults) RulesTextFor(memberOf string) string {
 		text += "; " + d.pipelineReviewText
 	}
 	return text
-}
-
-// MergeApproval is the approval a merge under a node's authority needs.
-type MergeApproval struct {
-	Authority string   `json:"authority"`
-	Required  bool     `json:"required"`
-	Written   bool     `json:"written"`
-	Approvers []string `json:"approvers,omitempty"`
-	Text      string   `json:"text"`
-}
-
-// MergeApprovalFor works out the merge authority of a node from its maturity
-// and overrides. The delegates of a delegated node are the leads above it in
-// the tree and the owner.
-func MergeApprovalFor(g Graph, node string) MergeApproval {
-	return MergeApprovalForWithSettings(g, node, settings.Snapshot{})
-}
-func MergeApprovalForWithSettings(g Graph, node string, snap settings.Snapshot) MergeApproval {
-	var n *Node
-	for i := range g.Nodes {
-		if g.Nodes[i].Name == node {
-			n = &g.Nodes[i]
-			break
-		}
-	}
-	var d MaturityDefaults
-	if n == nil {
-		d = NodeDefaultsWithSettings("", nil, snap, "")
-		d.MergeAuthority = snap.String("delivery.merge_authority", settings.Where{})
-	} else {
-		d = NodeDefaultsWithSettings(n.Charter.Maturity, n.Settings, snap, node)
-	}
-	out := MergeApproval{Authority: d.MergeAuthority}
-	switch d.MergeAuthority {
-	case ShorthandCustom:
-		out.Required = true
-		out.Text = d.MergeText()
-		if p, err := PipelineFromSettings(snap, node); err == nil {
-			if approve, ok := p.Find(StepRef{Step: StepApprove, For: StepMerge}); ok && approve.Owner.Kind == OwnerNode {
-				out.Approvers = []string{approve.Owner.Node}
-				break
-			}
-		}
-		out.Written = true
-		out.Approvers = []string{"the owner"}
-	case MergeDelegated:
-		// Anyone above the node in the tree who holds merge may approve, and so
-		// may the owner (decision 0089). The graph names the repo's lead.
-		out.Required = true
-		out.Approvers = []string{"the owner"}
-		if n != nil && n.Lead != nil && n.Lead.ID != "" {
-			out.Approvers = append(out.Approvers, n.Lead.ID)
-		}
-		out.Text = d.MergeText()
-		if len(out.Approvers) > 1 {
-			out.Text += " (" + strings.Join(out.Approvers[1:], ", ") + " leads this node)"
-		}
-	case MergeAsk:
-		out.Required = true
-		out.Written = true
-		out.Approvers = []string{"the owner"}
-		out.Text = d.MergeText()
-	default:
-		out.Text = d.MergeText()
-	}
-	return out
-}
-
-// ApprovalRequest is an action that needs the owner's written approval.
-type ApprovalRequest struct {
-	Action         string `json:"action"`
-	Recommendation string `json:"recommendation,omitempty"`
-}
-
-// WrittenApprovalNote is the note only agent-net can write for an approved
-// action. It names one action: a different commit needs a new approval.
-func WrittenApprovalNote(owner, action string, at time.Time) string {
-	return fmt.Sprintf("%s approved: %s, %s", owner, action, at.UTC().Format(time.RFC3339))
 }

@@ -124,7 +124,7 @@ func TestDeliveryMergeSquash(t *testing.T) {
 	}
 	gitIn(t, repo, "add", "extra")
 	gitIn(t, repo, "commit", "--amend", "--no-edit")
-	if deliveryMergeContainsHead(context.Background(), repo, head, gitHead(t, repo, "HEAD")) {
+	if kind, _ := deliveryMergeKind(context.Background(), repo, head, gitHead(t, repo, "HEAD")); kind != "" {
 		t.Fatal("extra change accepted")
 	}
 }
@@ -162,7 +162,7 @@ func TestDeliveryMergeCherryPick(t *testing.T) {
 	gitIn(t, repo, "add", "extra")
 	gitIn(t, repo, "commit", "--amend", "--no-edit")
 	commitFile("after2")
-	if deliveryMergeContainsHead(context.Background(), repo, head, gitHead(t, repo, "HEAD")) {
+	if kind, _ := deliveryMergeKind(context.Background(), repo, head, gitHead(t, repo, "HEAD")); kind != "" {
 		t.Fatal("a cherry-pick with a changed patch was accepted")
 	}
 }
@@ -179,7 +179,7 @@ func TestDeliveryMergeRejectsUnrelatedTwoParentCommit(t *testing.T) {
 	gitIn(t, repo, "commit", "-m", "other")
 	gitIn(t, repo, "checkout", "main")
 	gitIn(t, repo, "merge", "--no-ff", "other", "-m", "unrelated")
-	if deliveryMergeContainsHead(context.Background(), repo, head, gitHead(t, repo, "HEAD")) {
+	if kind, _ := deliveryMergeKind(context.Background(), repo, head, gitHead(t, repo, "HEAD")); kind != "" {
 		t.Fatal("unrelated merge accepted")
 	}
 }

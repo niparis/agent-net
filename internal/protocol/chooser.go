@@ -42,8 +42,6 @@ type WorkerModelChoice struct {
 
 // Ranks for WorkerLeftOut, closest to qualifying first.
 const (
-	// LeftOutAllowed is a candidate the rules allowed but did not choose.
-	LeftOutAllowed = 1
 	// LeftOutFit is a candidate too weak or too strong for the task.
 	LeftOutFit = 2
 	// LeftOutQuota is a candidate whose provider is out of quota.
@@ -427,13 +425,6 @@ func quotaWindowDuration(w QuotaWindow) time.Duration {
 		return reset.Sub(start)
 	}
 	return 0
-}
-
-// Only finished outcomes that describe task quality count; stopped and timed-out
-// runs can reflect circumstances unrelated to the model.
-func poorTrack(t TrackRecord) bool {
-	n := t.Complete + t.Partial + t.Failed
-	return n >= 5 && 2*t.Complete < n
 }
 
 // OpWorkerRotationGet reads the gateway's worker rotation state for screens.

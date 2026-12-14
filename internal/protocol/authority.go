@@ -12,14 +12,6 @@ import (
 // AlwaysHeldBack is what the owner never delegates. It applies at every level.
 const AlwaysHeldBack = "deleting data, spending money, and using or sharing secrets that can spend money"
 
-// Message labels. agent-net sets them from the tree and the thread, never from
-// the body.
-const (
-	LabelOrder   = "order"
-	LabelRequest = "request"
-	LabelAdvice  = "advice"
-)
-
 // OrderInfo is what agent-net knows about an order when it delivers it.
 type OrderInfo struct {
 	Lead  string // the sender's name

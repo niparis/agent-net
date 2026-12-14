@@ -167,10 +167,3 @@ func (d *Daemon) waitDeliveryCheck(ctx context.Context) bool {
 		return true
 	}
 }
-
-// countDeliveryRead counts one read of a harness made for a delivery check. A
-// closure that reads the harness calls it; a check that reads nothing does not.
-// The count is what the cost of the confirm is measured by.
-func (d *Daemon) countDeliveryRead() {
-	d.deliveryReads.Add(1)
-}

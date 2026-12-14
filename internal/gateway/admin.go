@@ -332,13 +332,6 @@ const OfflineDetail = "upgrades itself when it reconnects, unless auto-upgrade i
 // online before a gateway restart to connect again.
 const reconnectWait = 30 * time.Second
 
-// UpgradeNodes tells every connected node to upgrade to target and waits up to
-// timeout for each to come back on that version. Nodes that are not connected
-// are listed as offline.
-func (g *Gateway) UpgradeNodes(ctx context.Context, target string, timeout time.Duration) ([]protocol.UpgradeResult, error) {
-	return g.UpgradeNodesExpect(ctx, target, timeout, nil)
-}
-
 // UpgradeNodesExpect is UpgradeNodes for a caller that knows which nodes were
 // online before it restarted the gateway. It first waits (up to 30 s, and not
 // longer than timeout) for those nodes to connect again, so a node that is

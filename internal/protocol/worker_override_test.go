@@ -26,17 +26,6 @@ func TestSelectionFields(t *testing.T) {
 	}
 }
 
-func TestWithoutSelection(t *testing.T) {
-	req := WorkerStartRequest{Project: "shop", Task: "x", Harness: "codex", Model: "m", Provider: "p", Effort: "e", NotFamily: []string{"a"}, Machine: "nas", OwnerWords: "w", Reason: "r"}
-	got := req.WithoutSelection()
-	if got.Harness != "" || got.Model != "" || got.Provider != "" || got.Effort != "" || got.NotFamily != nil || got.Machine != "" || got.OwnerWords != "" || got.Reason != "" {
-		t.Fatalf("WithoutSelection kept a field: %+v", got)
-	}
-	if got.Project != "shop" || got.Task != "x" {
-		t.Fatalf("WithoutSelection dropped a plain field: %+v", got)
-	}
-}
-
 func TestOwnerWordsMatch(t *testing.T) {
 	prompts := []string{"Please use a  Codex\nworker for this task, thanks", "unrelated"}
 	for _, tc := range []struct {

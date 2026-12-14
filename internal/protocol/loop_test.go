@@ -3,7 +3,6 @@ package protocol
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestLoopEverySettingIsValidated(t *testing.T) {
@@ -19,12 +18,6 @@ func TestLoopEverySettingIsValidated(t *testing.T) {
 	}
 	if err := ValidateNodeSetting(SettingLoopPrompt, "Anything, in Any Case."); err != nil {
 		t.Error(err)
-	}
-	if got := LoopEvery(map[string]string{SettingLoopEvery: "4h"}); got != 4*time.Hour {
-		t.Errorf("every = %v", got)
-	}
-	if got := LoopEvery(map[string]string{SettingLoopEvery: "nope"}); got != 0 {
-		t.Errorf("invalid every = %v", got)
 	}
 }
 

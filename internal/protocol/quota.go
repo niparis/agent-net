@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -94,12 +93,6 @@ func (q *Quotas) Provider(name string) (QuotaProvider, bool) {
 // usable tells whether a provider's reading may decide a model choice.
 func (p QuotaProvider) usable() bool {
 	return !p.Stale && p.Error == ""
-}
-
-// ExhaustedWindow returns the window that has no allowance left. A stale
-// reading is ignored.
-func (q *Quotas) ExhaustedWindow(provider string) (QuotaWindow, bool) {
-	return q.ExhaustedWindowFor(provider, "")
 }
 
 // QuotaWindowUsedUp is the one exhaustion test: a window has no allowance
@@ -252,20 +245,6 @@ func QuotaWindowName(w QuotaWindow) string {
 	return "quota"
 }
 
-func (p QuotaProvider) worstWindowFor(model string) (QuotaWindow, bool) {
-	var best QuotaWindow
-	found := false
-	for _, w := range p.Windows {
-		if !QuotaWindowServes(w, model) {
-			continue
-		}
-		if !found || w.PercentUsed > best.PercentUsed {
-			best, found = w, true
-		}
-	}
-	return best, found
-}
-
 // QuotaResetText writes a reset time for a sentence.
 func QuotaResetText(w QuotaWindow) string {
 	if w.ResetsAt <= 0 {
@@ -353,12 +332,6 @@ const quotaAccountKind = "account"
 // accountQuotaMarkers are the phrases of an account-level quota refusal. A
 // rate limit or an overload is short and does not block the account.
 var accountQuotaMarkers = []string{"quota reached", "quota exceeded", "quota exhausted", "quota has been exhausted", "out of quota"}
-
-// AccountQuotaBlock reads a worker's failure text at the current time. See
-// AccountQuotaBlockAt.
-func AccountQuotaBlock(harness, model, failure string) (string, time.Duration, bool) {
-	return AccountQuotaBlockAt(harness, model, failure, time.Now())
-}
 
 // AccountQuotaBlockAt reads a worker's failure text. When the run failed because
 // the provider account is out of quota, and the text says when it resets, it
@@ -602,25 +575,4 @@ func quotaResetGap(w QuotaWindow, until time.Time) int64 {
 		gap = -gap
 	}
 	return gap
-}
-
-// IsNetworkError recognizes bl network failures, whose hint text mentions a
-// login and must not hide the read failure.
-func IsNetworkError(errText string) bool {
-	text := strings.ToLower(errText)
-	for _, marker := range []string{"eai_again", "enotfound", "econnrefused", "etimedout", "network request failed", "dns resolution failed"} {
-		if strings.Contains(text, marker) {
-			return true
-		}
-	}
-	start := strings.Index(errText, "{")
-	if start < 0 {
-		return false
-	}
-	var payload struct {
-		Error struct {
-			Code int `json:"code"`
-		} `json:"error"`
-	}
-	return json.Unmarshal([]byte(errText[start:]), &payload) == nil && payload.Error.Code == 6
 }

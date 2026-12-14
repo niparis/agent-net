@@ -87,9 +87,6 @@ func RoleModelsKey(role string) string {
 	return ""
 }
 
-// OpRolePick is the worker frame that asks the one gate for a role's start.
-const OpRolePick = "role_pick"
-
 // OpRoleSetup probes the local machine and sets role lists that are unset.
 const OpRoleSetup = "role_setup"
 

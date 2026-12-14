@@ -704,9 +704,7 @@ func TestCleanupWorktreeDeliveryRules(t *testing.T) {
 			d := &Daemon{cfg: Config{StateDir: stateDir}, workers: map[string]*worker{}}
 			ctx := context.Background()
 			w.DefaultBranch = cleanupDefaultBranch(ctx, project, w.DefaultBranch)
-			if cleanupNeedsRemoteProof(ctx, &w) {
-				w.RemoteDefaultRef = cleanupFetchDefault(ctx, project, w.DefaultBranch)
-			}
+			w.RemoteDefaultRef = cleanupFetchDefault(ctx, project, w.DefaultBranch)
 			if err := cleanupPrepareProof(ctx, &w); err != nil {
 				t.Fatal(err)
 			}

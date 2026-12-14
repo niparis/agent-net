@@ -77,9 +77,6 @@ func TestAutoContinuePartialHandbackStopsAtTwo(t *testing.T) {
 	if tr.Continue != 0 || tr.Fix != 0 {
 		t.Errorf("automatic continues leaked into the caller counters: %+v", tr)
 	}
-	if line := tr.Line(); !strings.Contains(line, "2 auto-continues") {
-		t.Errorf("track record line: %q", line)
-	}
 }
 
 // auto_continue false keeps the old behavior: the first partial hand-back is

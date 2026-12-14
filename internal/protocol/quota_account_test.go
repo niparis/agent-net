@@ -8,30 +8,6 @@ import (
 
 const agyQuotaFailure = "Antigravity result ERROR error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 160h24m5s."
 
-func TestAccountQuotaBlockFromFailure(t *testing.T) {
-	for _, tc := range []struct {
-		harness, failure string
-		provider         string
-		wait             time.Duration
-	}{
-		{"agy", agyQuotaFailure, "agy", 160*time.Hour + 24*time.Minute + 5*time.Second},
-		{"agy", "Antigravity result ERROR error: Individual quota reached. Resets in 159h25m8s.", "agy", 159*time.Hour + 25*time.Minute + 8*time.Second},
-		{"agy", "quota exceeded for this account; resets in 2d 3h", "agy", 51 * time.Hour},
-		// No reset time: nothing to block until.
-		{"agy", "Individual quota reached. Please upgrade.", "", 0},
-		// A rate limit is short and not an account quota.
-		{"agy", "HTTP 429 rate limit, resets in 30s", "", 0},
-		// Other harnesses read their windows from quota-axi.
-		{"claude", agyQuotaFailure, "", 0},
-		{"agy", "Antigravity exited without a successful result", "", 0},
-	} {
-		provider, wait, ok := AccountQuotaBlock(tc.harness, "", tc.failure)
-		if provider != tc.provider || wait != tc.wait || ok != (tc.provider != "") {
-			t.Errorf("%s %q: got %q %v %v; want %q %v", tc.harness, tc.failure, provider, wait, ok, tc.provider, tc.wait)
-		}
-	}
-}
-
 func TestAccountQuotaBlockFailureCountsAsInfra(t *testing.T) {
 	if got := WorkerOutcomeDetail(StopRunFailed, "", nil, agyQuotaFailure); got != OutcomeInfra {
 		t.Fatalf("outcome %q, want %q", got, OutcomeInfra)
@@ -89,28 +65,6 @@ func TestPerFamilyAgyWindowBlocksOnlyThatFamily(t *testing.T) {
 }
 
 const codexQuotaFailure = "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 3:39 AM."
-
-// A Codex run that reports its usage limit blocks the codex provider until the
-// reset the message names.
-func TestAccountQuotaBlockCodexUsageLimit(t *testing.T) {
-	now := time.Date(2026, 11, 12, 20, 0, 0, 0, time.Local)
-	provider, wait, ok := AccountQuotaBlockAt("codex", "", codexQuotaFailure, now)
-	if !ok || provider != "codex" || wait != 7*time.Hour+39*time.Minute {
-		t.Fatalf("got %q %v %v", provider, wait, ok)
-	}
-	// No reset time: nothing to block until.
-	if _, _, ok := AccountQuotaBlockAt("codex", "", "You've hit your usage limit.", now); ok {
-		t.Fatal("blocked with no reset time")
-	}
-	// A short rate limit is not an account block.
-	if _, _, ok := AccountQuotaBlockAt("codex", "", "HTTP 429 too many requests, try again in 30s", now); ok {
-		t.Fatal("blocked on a rate limit")
-	}
-	// The older entry point keeps reading agy only at the current time.
-	if _, _, ok := AccountQuotaBlock("claude", "", codexQuotaFailure); ok {
-		t.Fatal("claude blocked")
-	}
-}
 
 const alibabaQuotaFailure = "Your token-plan 1-month quota has been exhausted. The quota will reset at 12-11 16:00:00 UTC."
 

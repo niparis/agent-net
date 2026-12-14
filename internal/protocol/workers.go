@@ -13,9 +13,6 @@ import (
 
 // The default admission values are read from the embedded recipe.
 var (
-	WorkerCPUHot           = (settings.Snapshot{}).Float("workers.cpu_hot", settings.Where{})
-	DefaultWorkerRAM       = (settings.Snapshot{}).Int("workers.cost_default_ram", settings.Where{})
-	DefaultWorkerCores     = (settings.Snapshot{}).Float("workers.cost_default_cores", settings.Where{})
 	DefaultMemReserveBytes = (settings.Snapshot{}).Int("workers.memory_reserve_min", settings.Where{})
 	DefaultMemReserveShare = (settings.Snapshot{}).Float("workers.memory_reserve_share", settings.Where{})
 	WorkerCostKeep         = (settings.Snapshot{}).Int("workers.cost_history_limit", settings.Where{})
@@ -709,7 +706,6 @@ func WorkerHarnessSupported(h string) bool {
 var (
 	WorkerPreamble      = workerPreamble("", settings.Snapshot{}, "")
 	WorkerPreambleCodex = workerPreamble("codex", settings.Snapshot{}, "")
-	WorkerClaudeNote    = "\n- " + renderWorkerText(settings.Snapshot{}, "workers.brief_claude", settings.Where{})
 )
 
 func workerPreamble(harness string, snap settings.Snapshot, repo string) string {
@@ -954,13 +950,6 @@ func WorkerEnforcedBy(level string) string {
 		return names[0]
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
-}
-
-// WorkerEnforcedLine is the line of the policy screen that says what enforces
-// a workers level. Pi, OpenCode and agy workers run in the OS sandbox by
-// default on Linux and macOS (decision 0171, phase 4b, and decision 0197).
-func WorkerEnforcedLine(level string) string {
-	return "Enforced for " + WorkerEnforcedBy(level) + ", and for Pi, OpenCode and agy (OS sandbox)."
 }
 
 // WorkerNotSandboxed says that a worker has no sandbox at all and why: in full

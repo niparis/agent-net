@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-
-	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // ctoSessionID is kept in memory: the screens ask on every poll, and the
@@ -65,48 +63,4 @@ func (d *Daemon) saveCTONetwork(ctx context.Context, method string) error {
 	// The conversations made before the CTO had this ID, or under an earlier
 	// one, belong to it now (decision 0171).
 	return d.rekeyCTOConversations(result.SessionID, before)
-}
-
-// Build a plain peer message. Owner attribution is never read from arguments.
-func (d *Daemon) ctoMessage(ctx context.Context, action string, raw json.RawMessage) (protocol.MsgSend, error) {
-	var q struct {
-		To        string `json:"to"`
-		Body      string `json:"body"`
-		MessageID string `json:"message_id"`
-	}
-	var out protocol.MsgSend
-	if json.Unmarshal(raw, &q) != nil || q.Body == "" {
-		return out, errors.New("message needs body")
-	}
-	out = protocol.MsgSend{Sender: d.ctoSessionID(), Body: q.Body, Type: protocol.TypeRequest}
-	if out.Sender == "" {
-		return out, errors.New("CTO network session is not registered; retry after the gateway reconnects")
-	}
-	switch action {
-	case "send":
-		if q.To == "" {
-			return out, errors.New("send needs to and body")
-		}
-		to, err := d.resolveTo(ctx, q.To)
-		out.Recipient = to
-		return out, err
-	case "reply":
-		if q.MessageID == "" {
-			return out, errors.New("reply needs message_id and body")
-		}
-		data, err := d.call(ctx, "query.message", protocol.QueryMessage{MessageID: q.MessageID})
-		if err != nil {
-			return out, err
-		}
-		var parent protocol.MessageResult
-		if err := json.Unmarshal(data, &parent); err != nil {
-			return out, err
-		}
-		if parent.Message.To != out.Sender {
-			return out, errors.New("message was not sent to the CTO")
-		}
-		out.Recipient, out.ParentID, out.Type = parent.Message.From, q.MessageID, protocol.TypeReply
-		return out, nil
-	}
-	return out, errors.New("message needs action send or reply")
 }

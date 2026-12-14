@@ -182,7 +182,7 @@ func TestGatewayUpgradesNodes(t *testing.T) {
 		return false
 	})
 
-	res, err := g.gw.UpgradeNodes(context.Background(), "v2", 10*time.Second)
+	res, err := g.gw.UpgradeNodesExpect(context.Background(), "v2", 10*time.Second, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestUpgradePushRejectsDowngrade(t *testing.T) {
 		installed <- target
 		return "", errors.New("forced install reached")
 	})
-	res, err := g.gw.UpgradeNodes(context.Background(), "v1.0.0", 5*time.Second)
+	res, err := g.gw.UpgradeNodesExpect(context.Background(), "v1.0.0", 5*time.Second, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

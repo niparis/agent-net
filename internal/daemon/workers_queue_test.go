@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
 	"github.com/niparis/agent-net/internal/usage"
 )
 
@@ -23,7 +24,7 @@ func TestAdmitRules(t *testing.T) {
 	set := WorkerSettings{}.filled()
 	now := time.Now()
 	long := now.Add(-time.Hour)
-	cost := defaultWorkerCost()
+	cost := defaultWorkerCostWith(settings.Snapshot{})
 	cases := []struct {
 		name    string
 		mut     func(*MachineLoad)
@@ -68,21 +69,21 @@ func TestAdmitRules(t *testing.T) {
 		if c.set != nil {
 			c.set(&s)
 		}
-		got := admit(s, load, cost, nil, c.running, c.last, now)
+		got := admitWithHot(s, load, cost, nil, c.running, c.last, now, 95)
 		if got.OK != c.ok || got.Room != c.room || !strings.Contains(got.Reason, c.reason) {
 			t.Errorf("%s: got %+v, want ok=%v room=%s reason~%q", c.name, got, c.ok, c.room, c.reason)
 		}
 	}
 	// A bigger expected worker needs more memory.
 	big := WorkerCost{RAM: 7 << 30, Cores: 2, Learned: true}
-	if got := admit(set, roomyLoad(), big, nil, 0, long, now); got.OK || got.Room != protocol.RoomMem {
+	if got := admitWithHot(set, roomyLoad(), big, nil, 0, long, now, 95); got.OK || got.Room != protocol.RoomMem {
 		t.Errorf("a 7 GB worker on 8 GB available: %+v", got)
 	}
 	// Headroom ranks machines: more free memory and CPU means more.
-	a := admit(set, roomyLoad(), cost, nil, 0, long, now)
+	a := admitWithHot(set, roomyLoad(), cost, nil, 0, long, now, 95)
 	busy := roomyLoad()
 	busy.CPU5 = 60
-	b := admit(set, busy, cost, nil, 0, long, now)
+	b := admitWithHot(set, busy, cost, nil, 0, long, now, 95)
 	if !(a.Headroom > b.Headroom && b.Headroom > 0) {
 		t.Errorf("headroom: idle %v, busy %v", a.Headroom, b.Headroom)
 	}
@@ -94,11 +95,11 @@ func TestAdmitCountsPendingWorkers(t *testing.T) {
 	set := WorkerSettings{}.filled()
 	now := time.Now()
 	long := now.Add(-time.Hour)
-	cost := defaultWorkerCost()
+	cost := defaultWorkerCostWith(settings.Snapshot{})
 	// 8 GB available, 16 GB total, reserve 1.6 GB. One more 600 MB worker
 	// needs 2.2 GB; three workers already starting (6 GB) do not fit.
 	pending := []WorkerCost{{RAM: 2 << 30, Cores: 1, Learned: true}, {RAM: 2 << 30, Cores: 1, Learned: true}, {RAM: 2 << 30, Cores: 1, Learned: true}}
-	if got := admit(set, roomyLoad(), cost, pending, 0, long, now); got.OK || got.Room != protocol.RoomMem {
+	if got := admitWithHot(set, roomyLoad(), cost, pending, 0, long, now, 95); got.OK || got.Room != protocol.RoomMem {
 		t.Errorf("three 2 GB workers starting: %+v", got)
 	}
 	// Their CPU counts too: four cores on an eight-core machine is 50 percent,
@@ -106,7 +107,7 @@ func TestAdmitCountsPendingWorkers(t *testing.T) {
 	hot := roomyLoad()
 	hot.CPU5, hot.CPU1 = 70, 70
 	cores := []WorkerCost{{Cores: 4, RAM: 100 << 20, Learned: true}}
-	if got := admit(set, hot, cost, cores, 0, long, now); got.OK || got.Room != protocol.RoomCPU {
+	if got := admitWithHot(set, hot, cost, cores, 0, long, now, 95); got.OK || got.Room != protocol.RoomCPU {
 		t.Errorf("four pending cores on a 70 percent machine: %+v", got)
 	}
 	// Two cores on an eight-core machine is 25 percent: 60 in use plus 25 is 85,
@@ -114,12 +115,12 @@ func TestAdmitCountsPendingWorkers(t *testing.T) {
 	queued := roomyLoad()
 	queued.CPU5 = 60
 	two := []WorkerCost{{Cores: 2, RAM: 100 << 20, Learned: true}}
-	if got := admit(set, queued, cost, two, 0, long, now); got.OK || got.Room != protocol.RoomCPU || !strings.Contains(got.Reason, "from workers that started in the last") {
+	if got := admitWithHot(set, queued, cost, two, 0, long, now, 95); got.OK || got.Room != protocol.RoomCPU || !strings.Contains(got.Reason, "from workers that started in the last") {
 		t.Errorf("two pending cores on a machine at 60 percent: %+v", got)
 	}
 	// The same workers on an idle machine fit.
 	cool := roomyLoad()
-	if got := admit(set, cool, cost, cores, 0, long, now); !got.OK {
+	if got := admitWithHot(set, cool, cost, cores, 0, long, now, 95); !got.OK {
 		t.Errorf("four pending cores on an idle machine: %+v", got)
 	}
 }
@@ -148,7 +149,7 @@ func machineLoadFromSampler(t *testing.T, cpuPct float64, load [3]float64) Machi
 func TestAdmissionIgnoresTheFiveMinuteLoadAverage(t *testing.T) {
 	now := time.Now()
 	load := machineLoadFromSampler(t, 18.8, [3]float64{1.2, 11.83, 18.35})
-	if got := admit(WorkerSettings{}.filled(), load, defaultWorkerCost(), nil, 0, now.Add(-time.Hour), now); !got.OK || got.Room != protocol.RoomOK {
+	if got := admitWithHot(WorkerSettings{}.filled(), load, defaultWorkerCostWith(settings.Snapshot{}), nil, 0, now.Add(-time.Hour), now, 95); !got.OK || got.Room != protocol.RoomOK {
 		t.Errorf("CPU 18.8 percent, load 1.2 in the last minute and 11.8 in the last five: %+v, want room", got)
 	}
 }
@@ -160,7 +161,7 @@ func TestAdmissionIgnoresTheFiveMinuteLoadAverage(t *testing.T) {
 func TestAdmissionAdmitsWhenLoadIsHighButCPUIsIdle(t *testing.T) {
 	now := time.Now()
 	load := machineLoadFromSampler(t, 34, [3]float64{6.11, 6.0, 5.8})
-	if got := admit(WorkerSettings{}.filled(), load, defaultWorkerCost(), nil, 0, now.Add(-time.Hour), now); !got.OK || got.Room != protocol.RoomOK {
+	if got := admitWithHot(WorkerSettings{}.filled(), load, defaultWorkerCostWith(settings.Snapshot{}), nil, 0, now.Add(-time.Hour), now, 95); !got.OK || got.Room != protocol.RoomOK {
 		t.Errorf("CPU 34 percent, load 6.1 in the last minute on 8 cores: %+v, want room", got)
 	}
 }
@@ -170,7 +171,7 @@ func TestDefaultsOfWorkerSettings(t *testing.T) {
 	if f.Max != 12 || f.CPUTarget != 75 || f.StartGap != 6*time.Second {
 		t.Errorf("defaults: %+v", f)
 	}
-	if got := defaultWorkerCost(); got.RAM != 600<<20 || got.Cores != 1 || got.Learned {
+	if got := defaultWorkerCostWith(settings.Snapshot{}); got.RAM != 600<<20 || got.Cores != 1 || got.Learned {
 		t.Errorf("default cost: %+v", got)
 	}
 }
@@ -187,39 +188,6 @@ func TestMedian(t *testing.T) {
 	}
 }
 
-// The real history of a 15 GB machine: one go test -race burst peaked at 9.3 GB.
-func TestLearnedCostIgnoresPeaks(t *testing.T) {
-	const gb = 1 << 30
-
-	avg := []float64{0.27, 1.25, 1.05, 0.95, 1.58, 1.39}
-	peak := []float64{0.28, 3.6, 3.5, 3.5, 9.3, 4.2}
-	var cs []workerCost
-	for i := range avg {
-		cs = append(cs, workerCost{AvgRSS: avg[i] * gb, PeakRSS: peak[i] * gb, AvgCPU: 30})
-	}
-	c := learnedCost(cs, 15*gb)
-	// Median of the six averages: (1.05 + 1.25) / 2 = 1.15 GB.
-	if !c.Learned || float64(c.RAM)/gb < 1.14 || float64(c.RAM)/gb > 1.16 || c.Cores != 0.3 {
-		t.Errorf("cost %+v, want about 1.15 GB and 0.3 cores", c)
-	}
-	// A huge history is capped at 25% of the machine.
-	big := []workerCost{{AvgRSS: 20 * gb}, {AvgRSS: 30 * gb}, {AvgRSS: 40 * gb}}
-	if c := learnedCost(big, 16*gb); c.RAM != 4*gb {
-		t.Errorf("capped cost %v, want 4 GB", c.RAM)
-	}
-	// Unknown total: no cap.
-	if c := learnedCost(big, 0); c.RAM != 30*gb {
-		t.Errorf("uncapped cost %v, want 30 GB", c.RAM)
-	}
-	// Fewer than two samples: the default.
-	if c := learnedCost(cs[:1], 15*gb); c.Learned || c.RAM != 600<<20 {
-		t.Errorf("one sample: %+v", c)
-	}
-	if c := learnedCost(nil, 15*gb); c.Learned {
-		t.Errorf("no sample: %+v", c)
-	}
-}
-
 // ---- cost learning ----
 
 func TestWorkerCostLearning(t *testing.T) {
@@ -228,7 +196,7 @@ func TestWorkerCostLearning(t *testing.T) {
 	w := startWorkerNode(t, g, shortSet, nil)
 	d := w.d
 	// No history: 600 MB and one core.
-	if c := d.expectedCost("opencode", "fake/m1"); c.RAM != 600<<20 || c.Cores != 1 || c.Learned {
+	if c := d.expectedCostWithSnapshot("opencode", "fake/m1", d.load().Total, d.SettingsSnapshot()); c.RAM != 600<<20 || c.Cores != 1 || c.Learned {
 		t.Fatalf("no history: %+v", c)
 	}
 	// 25 workers: only the last 20 are kept, and the expected cost is the median of the averages.
@@ -240,12 +208,12 @@ func TestWorkerCostLearning(t *testing.T) {
 		t.Fatalf("kept %d, want %d", len(cs), protocol.WorkerCostKeep)
 	}
 	// Kept: 6..25. The median of 20 values is the mean of the 10th and 11th: 15.5.
-	c := d.expectedCost("opencode", "fake/m1")
+	c := d.expectedCostWithSnapshot("opencode", "fake/m1", d.load().Total, d.SettingsSnapshot())
 	if !c.Learned || c.RAM != uint64(15.5e8) || c.Cores < 1.549 || c.Cores > 1.551 {
 		t.Errorf("expected cost %+v, want 1.55e9 bytes and 1.55 cores", c)
 	}
 	// Another model has its own history, so it still gets the default.
-	if c := d.expectedCost("opencode", "fake/m2"); c.Learned {
+	if c := d.expectedCostWithSnapshot("opencode", "fake/m2", d.load().Total, d.SettingsSnapshot()); c.Learned {
 		t.Errorf("m2 should have no history: %+v", c)
 	}
 	// A run too short to measure, or with no figure, is not stored.

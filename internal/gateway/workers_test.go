@@ -136,20 +136,17 @@ func TestNodeLaunchIsThreeValued(t *testing.T) {
 	s, _ := newTestStore(t)
 	id, _, _ := s.CreateNode("box", "linux")
 	s.SetNodeHello(id, "box", "v0.4.0")
-	if v, _ := s.NodeLaunch(id); v != nil {
-		t.Fatalf("never reported: %v", *v)
-	}
 	if nodes, _ := s.Nodes(); nodes[0].Launch != nil {
 		t.Fatal("nodes view must say not reported")
 	}
 	yes, no := true, false
 	s.SetNodeLaunch(id, nil) // nil changes nothing
-	if v, _ := s.NodeLaunch(id); v != nil {
+	if nodes, _ := s.Nodes(); nodes[0].Launch != nil {
 		t.Fatal("nil changed the value")
 	}
 	s.SetNodeLaunch(id, &no)
-	if v, _ := s.NodeLaunch(id); v == nil || *v {
-		t.Fatalf("no: %v", v)
+	if nodes, _ := s.Nodes(); nodes[0].Launch == nil || *nodes[0].Launch {
+		t.Fatalf("no: %+v", nodes[0].Launch)
 	}
 	s.SetNodeLaunch(id, &yes)
 	if nodes, _ := s.Nodes(); nodes[0].Launch == nil || !*nodes[0].Launch {

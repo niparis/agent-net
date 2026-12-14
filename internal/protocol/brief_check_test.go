@@ -67,19 +67,6 @@ func TestBriefOverlapAllowed(t *testing.T) {
 	}
 }
 
-func TestBriefTaskKeyUsesTitleThenGoal(t *testing.T) {
-	a := BriefTaskKey("s_caller", "shop", "Fix Parser", "Goal: owner asked\n")
-	b := BriefTaskKey("s_caller", "shop", "  fix   parser ", "another task")
-	if a != b {
-		t.Fatalf("titles did not normalize: %q / %q", a, b)
-	}
-	c := BriefTaskKey("s_caller", "shop", "", "Goal: the owner asked \"fix the parser\"\nmore")
-	d := BriefTaskKey("s_caller", "shop", "", "goal: THE OWNER ASKED \"FIX THE PARSER\"")
-	if c != d {
-		t.Fatalf("goals did not normalize: %q / %q", c, d)
-	}
-}
-
 func TestBriefRepoPathsResolveOnlyBaseFiles(t *testing.T) {
 	repo := WorkerBriefRepo{Root: "/repo/shop", Files: []string{"internal/parser.go", "internal/README.md", "docs/reference.md", "migrations.lock", "README"}}
 	for _, tc := range []struct{ text, want string }{

@@ -1,10 +1,8 @@
 package protocol
 
 import (
-	"fmt"
 	"regexp"
 	"strings"
-	"time"
 )
 
 // The model track record (decision 0022, step 5b). The gateway counts the
@@ -168,77 +166,3 @@ func WorkerOutcome(reason, status string, complete *bool) string {
 // HarnessCanResume tells whether a harness can open an ended session again.
 // Pi cannot: its rpc mode has no resume.
 func HarnessCanResume(harness string) bool { return harness != "pi" }
-
-// Line writes the track record as the design shows it, for example
-// "terra · pi: 4 runs: 1 complete, 3 partial (median 9 min) · cannot resume".
-func (t *TrackRecord) Line() string {
-	if t == nil {
-		return ""
-	}
-	model := strings.TrimSpace(t.Model)
-	if model == "" {
-		model = "default"
-	}
-	var parts []string
-	for _, n := range []struct {
-		count int
-		word  string
-	}{{t.Complete, "complete"}, {t.Partial, "partial"}, {t.Failed, "failed"}, {t.TimedOut, "timed out"}, {t.Stopped, "stopped"}, {t.Infra, "infra"},
-		{t.EarlyQuits, "early quits"}, {t.Continue, "continue"}, {t.Fix, "fix"}, {t.AutoContinue, "auto-continues"}} {
-		if n.count > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n.count, n.word))
-		}
-	}
-	label := model
-	if t.Harness != "" {
-		label += " · " + t.Harness
-	}
-	var b strings.Builder
-	b.WriteString(label + ": ")
-	if t.Runs == 0 {
-		b.WriteString("no runs yet")
-	} else {
-		word := "runs"
-		if t.Runs == 1 {
-			word = "run"
-		}
-		b.WriteString(fmt.Sprintf("%d %s", t.Runs, word))
-		if len(parts) > 0 {
-			b.WriteString(": " + strings.Join(parts, ", "))
-		}
-		if t.MedianRunSeconds > 0 {
-			b.WriteString(" (median " + shortDuration(time.Duration(t.MedianRunSeconds)*time.Second) + ")")
-		}
-	}
-	if t.Resumable {
-		b.WriteString(" · resumes")
-	} else {
-		b.WriteString(" · cannot resume")
-	}
-	return b.String()
-}
-
-// ReworkLine is the compact track record the owner views show: "complete 31 ·
-// continue 12 · fix 4". A record with no runs has no line.
-func (t *TrackRecord) ReworkLine() string {
-	if t == nil || t.Runs == 0 {
-		return ""
-	}
-	line := fmt.Sprintf("complete %d · continue %d · fix %d", t.Complete, t.Continue, t.Fix)
-	if t.AutoContinue > 0 {
-		line += fmt.Sprintf(" · %d auto-continues", t.AutoContinue)
-	}
-	return line
-}
-
-// shortDuration writes a run time as the track record shows it: "45 s",
-// "2 min", "1 h".
-func shortDuration(d time.Duration) string {
-	switch {
-	case d >= time.Hour:
-		return fmt.Sprintf("%d h", int((d+30*time.Minute)/time.Hour))
-	case d >= time.Minute:
-		return fmt.Sprintf("%d min", int((d+30*time.Second)/time.Minute))
-	}
-	return fmt.Sprintf("%d s", int((d+500*time.Millisecond)/time.Second))
-}

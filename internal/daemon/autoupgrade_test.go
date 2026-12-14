@@ -262,7 +262,7 @@ func TestPushJoinsARunningAutoUpgrade(t *testing.T) {
 	}
 	ch := make(chan out, 1)
 	go func() {
-		res, err := g.gw.UpgradeNodes(context.Background(), "v0.2.0", 10*time.Second)
+		res, err := g.gw.UpgradeNodesExpect(context.Background(), "v0.2.0", 10*time.Second, nil)
 		ch <- out{res, err}
 	}()
 	time.Sleep(200 * time.Millisecond) // the request reaches the daemon while the install runs

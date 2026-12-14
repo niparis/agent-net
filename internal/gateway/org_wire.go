@@ -24,13 +24,11 @@ import (
 type RepoRecord = org.RepoRecord
 type AgentRecord = org.AgentRecord
 
-type charterLayout = org.CharterLayout
 type graphIdentity = org.GraphIdentity
 type identityQuerier = org.IdentityQuerier
 
 // The graph table lists are shared with the read cache in this package.
 var (
-	charterTables            = org.CharterTables
 	shortAgentChartersTables = org.ShortAgentChartersTables
 	graphNodesTables         = org.GraphNodesTables
 	graphTables              = org.GraphTables
@@ -367,10 +365,6 @@ func (s *Store) graphContext(g protocol.Graph) (protocol.Graph, error) {
 	return out, wrapOrgErr(err)
 }
 
-func (s *Store) ensureCTONode(g *protocol.Graph) error {
-	return wrapOrgErr(s.org().EnsureCTONode(g))
-}
-
 func (s *Store) RelationFor(fromSession, toSession string) (string, error) {
 	rel, err := s.org().RelationFor(fromSession, toSession)
 	return rel, wrapOrgErr(err)
@@ -394,11 +388,6 @@ func (s *Store) MergeRuleForSession(session string) (string, string, error) {
 func (s *Store) GlobalCharter() (protocol.GlobalCharter, error) {
 	g, err := s.org().GlobalCharter()
 	return g, wrapOrgErr(err)
-}
-
-func (s *Store) withGlobalLevel(shown string) (string, error) {
-	text, err := s.org().WithGlobalLevel(shown)
-	return text, wrapOrgErr(err)
 }
 
 func (s *Store) EffectiveCharter(repo, agent string) (protocol.Charter, error) {
@@ -437,21 +426,12 @@ func (s *Store) EdgeHistory(node string, limit int) ([]protocol.EdgeChange, erro
 	return out, wrapOrgErr(err)
 }
 
-func (s *Store) RefEdgeHistory(ref protocol.GraphRef, limit int) ([]protocol.EdgeChange, error) {
-	out, err := s.org().RefEdgeHistory(ref, limit)
-	return out, wrapOrgErr(err)
-}
-
 func (s *Store) GraphLifecycle(action string, p protocol.GraphLifecycleRequest, actor string, validate bool) error {
 	return wrapOrgErr(s.org().GraphLifecycle(action, p, actor, validate))
 }
 
 func (s *Store) GraphUndo(id int64, actor string, validate ...bool) error {
 	return wrapOrgErr(s.org().GraphUndo(id, actor, validate...))
-}
-
-func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
-	return wrapOrgErr(s.org().GraphUndoQuiet(id, actor, validate...))
 }
 
 func (s *Store) AddArchitect(name, actor string, validate ...bool) error {
@@ -487,11 +467,6 @@ func (s *Store) NodeSettings(node string) (protocol.NodeSettingsResult, error) {
 	return out, wrapOrgErr(err)
 }
 
-func (s *Store) NodeSettingsRef(ref protocol.GraphRef) (protocol.NodeSettingsResult, error) {
-	out, err := s.org().NodeSettingsRef(ref)
-	return out, wrapOrgErr(err)
-}
-
 func (s *Store) RepoAgents() ([]RepoRecord, []AgentRecord, error) {
 	repos, agents, err := s.org().RepoAgents()
 	return repos, agents, wrapOrgErr(err)
@@ -500,11 +475,6 @@ func (s *Store) RepoAgents() ([]RepoRecord, []AgentRecord, error) {
 func (s *Store) CTOGraphHistory(after int64) ([]protocol.CTOGraphChange, error) {
 	out, err := s.org().CTOGraphHistory(after)
 	return out, wrapOrgErr(err)
-}
-
-func (s *Store) CTOLastGraphID() (int64, error) {
-	id, err := s.org().CTOLastGraphID()
-	return id, wrapOrgErr(err)
 }
 
 func (s *Store) applyAgentCharters(agents []protocol.AgentView, short bool) error {
@@ -528,14 +498,6 @@ func graphKind(tx *sql.Tx, name string) (string, error) {
 
 func graphRecord(tx *sql.Tx, typ, node, attr, old, value, actor string, at int64) error {
 	return wrapOrgErr(org.GraphRecord(tx, typ, node, attr, old, value, actor, at))
-}
-
-func legacyRefEdge(e protocol.Edge) protocol.Edge {
-	return org.LegacyRefEdge(e)
-}
-
-func typedHistoryEdge(e *protocol.Edge) {
-	org.TypedHistoryEdge(e)
 }
 
 func setEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
@@ -571,10 +533,7 @@ func requestRuleTx(q identityQuerier, fromSession, toSession string) (string, er
 type leadDB = org.Querier
 type mergerLeads = org.MergerLeads
 type repoSchema = org.RepoSchema
-type leadPin = org.LeadPin
-type leadPick = org.LeadPick
 type leadQuotaReader = org.LeadQuotaReader
-type repoRef = org.RepoRef
 type sessionLeadInfo = org.SessionLeadInfo
 
 // placeGraph and placeSession are the gateway's names for the placement rule's
@@ -620,20 +579,8 @@ func toTreeViolations(in []org.TreeViolation) []treeViolation {
 
 // Vars and constants borrowed from internal/org.
 
-var repoTopAgentExpr = org.RepoTopAgentOfSQL("repos.id")
-var repoTopAgentSQL = `SELECT ` + repoTopAgentExpr + ` FROM repos WHERE id=?`
-var leadCandidateSQL = org.LeadCandidateSQL
 var leadingAgentsSQL = org.LeadingAgentsSQL
 var drawnLeadSQL = org.DrawnLeadSQL
-
-const placePrefix = org.PlacePrefix
-const orgSessionNameSQL = org.OrgSessionNameSQL
-const reportsToRefusal = org.ReportsToRefusal
-const treeCheckEvery = org.TreeCheckEvery
-
-// PermissionApplyTimeout is how long the gateway waits for one machine to
-// apply one target.
-const PermissionApplyTimeout = org.PermissionApplyTimeout
 
 // *Store methods.
 
@@ -652,11 +599,6 @@ func (s *Store) NodeScopes(node string) ([]protocol.Scope, error) {
 	return out, wrapOrgErr(err)
 }
 
-func (s *Store) AllScopes() ([]protocol.Scope, error) {
-	out, err := s.org().AllScopes()
-	return out, wrapOrgErr(err)
-}
-
 func (s *Store) ScopesWithRepos(node string) ([]protocol.Scope, map[string][]string, error) {
 	scopes, repos, err := s.org().ScopesWithRepos(node)
 	return scopes, repos, wrapOrgErr(err)
@@ -664,11 +606,6 @@ func (s *Store) ScopesWithRepos(node string) ([]protocol.Scope, map[string][]str
 
 func (s *Store) StoredEdge(e protocol.Edge) (protocol.Edge, error) {
 	out, err := s.org().StoredEdge(e)
-	return out, wrapOrgErr(err)
-}
-
-func (s *Store) StoredLead(ref protocol.GraphRef) (protocol.LeadSetResult, error) {
-	out, err := s.org().StoredLead(ref)
 	return out, wrapOrgErr(err)
 }
 
@@ -682,10 +619,6 @@ func (s *Store) OfflineLeads(nodeID string) ([]protocol.OfflineLead, error) {
 	return out, wrapOrgErr(err)
 }
 
-func (s *Store) ReportLeadFolders(nodeID string, gone map[string]bool) error {
-	return wrapOrgErr(s.org().ReportLeadFolders(nodeID, gone))
-}
-
 func (s *Store) ArchiveSubagentSession(nodeID, session string) error {
 	return wrapOrgErr(s.org().ArchiveSubagentSession(nodeID, session))
 }
@@ -693,11 +626,6 @@ func (s *Store) ArchiveSubagentSession(nodeID, session string) error {
 func (s *Store) ResolveLeadAddress(address string) (string, error) {
 	id, err := s.org().ResolveLeadAddress(address)
 	return id, wrapOrgErr(err)
-}
-
-func (s *Store) repoLayout() (repoSchema, error) {
-	out, err := s.org().RepoLayout()
-	return out, wrapOrgErr(err)
 }
 
 func (s *Store) sessionOrgLines(a protocol.AgentView) (reportsTo, also string, err error) {
@@ -721,10 +649,6 @@ func (s *Store) withNewSessionCharter(g protocol.Graph, project, agent string) (
 	return s.org().WithNewSessionCharter(g, project, agent)
 }
 
-func (s *Store) isWorkerSession(session string) (bool, error) {
-	return s.org().IsWorkerSession(session)
-}
-
 func (s *Store) checkOrderFlag(tx *sql.Tx, m *protocol.Message) (string, error) {
 	return s.org().CheckOrderFlag(tx, m)
 }
@@ -745,18 +669,6 @@ func (s *Store) keepLeadOfSessionTx(q askDB, session string) error {
 	return wrapOrgErr(s.org().KeepLeadOfSessionTx(q, session))
 }
 
-func (s *Store) memberAgentTx(q askDB, repoID, leadAgentID string) (string, error) {
-	return s.org().MemberAgentTx(q, repoID, leadAgentID)
-}
-
-func (s *Store) defaultSessionAgentQ(q askDB, repoID, excludeSession string) (string, error) {
-	return s.org().DefaultSessionAgentQ(q, repoID, excludeSession)
-}
-
-func (s *Store) newSessionAgent(repoID string) (string, error) {
-	return s.org().NewSessionAgent(repoID)
-}
-
 func (s *Store) assignDefaultSessionAgentsQ(q askDB, where string, args ...any) error {
 	return wrapOrgErr(s.org().AssignDefaultSessionAgentsQ(q, where, args...))
 }
@@ -769,10 +681,6 @@ func (s *Store) treeViolations(now time.Time) ([]treeViolation, error) {
 func (s *Store) checkTree() ([]treeViolation, error) {
 	found, err := s.org().CheckTree()
 	return toTreeViolations(found), err
-}
-
-func (s *Store) agentNetLeadSession() (string, error) {
-	return s.org().AgentNetLeadSession()
 }
 
 func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*org.PlaceIndex, error) {
@@ -794,10 +702,6 @@ func orgPairs(q leadDB, query string, args ...any) (map[string]string, error) {
 	return org.OrgPairs(q, query, args...)
 }
 
-func orgValue(q leadDB, query string, args ...any) (string, error) {
-	return org.OrgValue(q, query, args...)
-}
-
 func repoSchemaOf(q leadDB) (repoSchema, error) {
 	return org.RepoSchemaOf(q)
 }
@@ -814,53 +718,16 @@ func registeredMergerSQL(alias string) string {
 	return org.RegisteredMergerSQL(alias)
 }
 
-func repoTopAgentQ(q leadDB, repo string) (string, error) {
-	return org.RepoTopAgentQ(q, repo)
-}
-
-func agentLeadSessionQ(q leadDB, agent string) (string, error) {
-	return org.AgentLeadSessionQ(q, agent)
-}
-
-func repoNameQ(q leadDB, repo string) (string, error) {
-	return org.RepoNameQ(q, repo)
-}
-
-func sessionIsMergerQ(q leadDB, session string) (bool, error) {
-	return org.SessionIsMergerQ(q, session)
-}
-
 func isLeadSessionQ(q leadDB, lead, session string) (bool, error) {
 	return org.IsLeadSessionQ(q, lead, session)
-}
-
-func liveLeadSessionQ(q leadDB, agent, repo string, now time.Time) (id, name string, err error) {
-	return org.LiveLeadSessionQ(q, agent, repo, now)
-}
-
-func leadPinInfoQ(q leadDB, agent string, now time.Time) (leadPin, error) {
-	return org.LeadPinInfoQ(q, agent, now)
-}
-
-func redirectLeadSessionQ(q leadDB, agent, repo string, now time.Time, quota leadQuotaReader) (leadPick, bool, error) {
-	return org.RedirectLeadSessionQ(q, agent, repo, now, quota)
 }
 
 func resolveLeadSession(q leadDB, agent, repo string, now time.Time) (string, error) {
 	return org.ResolveLeadSession(q, agent, repo, now)
 }
 
-func ledReposQ(q leadDB, agent string) ([]repoRef, error) {
-	return org.LedReposQ(q, agent)
-}
-
 func sessionLeadsNamedRepoQ(q leadDB, name, agent, session string) (bool, error) {
 	return org.SessionLeadsNamedRepoQ(q, name, agent, session)
-}
-
-func leadAddressSessionQ(q leadDB, name string, now time.Time) (string, error) {
-	out, err := org.LeadAddressSessionQ(q, name, now)
-	return out, wrapOrgErr(err)
 }
 
 func agentParentsQ(q leadDB) (map[string]string, error) {
@@ -869,10 +736,6 @@ func agentParentsQ(q leadDB) (map[string]string, error) {
 
 func bindMergerAgentTx(tx *sql.Tx, project, session string, now int64) error {
 	return wrapOrgErr(org.BindMergerAgentTx(tx, project, session, now))
-}
-
-func loadPlaceGraph(q leadDB) (org.PlaceGraph, error) {
-	return org.LoadPlaceGraph(q)
 }
 
 func fillPlacement(q leadDB, rows []protocol.AgentView) error {
@@ -891,36 +754,16 @@ func sessionLabel(q interface{ QueryRow(string, ...any) *sql.Row }, id string) s
 	return org.SessionLabel(q, id)
 }
 
-func withAgentCharter(g protocol.Graph, project string, agent protocol.Charter) protocol.Graph {
-	return org.WithAgentCharter(g, project, agent)
-}
-
 func orderAbove(q leadDB, sender, recipient string, now time.Time) (protocol.OrderInfo, bool, error) {
 	return org.OrderAbove(q, sender, recipient, now)
-}
-
-func authorityNoteFor(q leadDB, m protocol.Message, now time.Time) (string, error) {
-	return org.AuthorityNoteFor(q, m, now)
-}
-
-func leadCandidateOfSQL(agent string) string {
-	return org.LeadCandidateOfSQL(agent)
 }
 
 func agentLeadsAnythingQ(q leadDB, agent string) (bool, error) {
 	return org.AgentLeadsAnythingQ(q, agent)
 }
 
-func leadHeldQ(q leadDB, agent, excludeSession string) (bool, error) {
-	return org.LeadHeldQ(q, agent, excludeSession)
-}
-
 func repoLeadQ(q leadDB, repoID, excludeSession string) (lead string, held bool, err error) {
 	return org.RepoLeadQ(q, repoID, excludeSession)
-}
-
-func agentIDsQ(q askDB, query string, args ...any) ([]string, error) {
-	return org.AgentIDsQ(q, query, args...)
 }
 
 // routeLead is the package path the tests call: the busy reader is the
@@ -941,8 +784,4 @@ func validateLeadAddress(tx *sql.Tx, address, recipient string, now time.Time) e
 
 func limitedNote(tx *sql.Tx, recipient string, now time.Time) (string, error) {
 	return org.LimitedNote(tx, recipient, now)
-}
-
-func leadsTheLeadQ(tx *sql.Tx, session, agent string) (bool, error) {
-	return org.LeadsTheLeadQ(tx, session, agent)
 }

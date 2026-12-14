@@ -802,9 +802,3 @@ func (s *Store) SettingsHistory(key string, revision int64, owner bool) ([]proto
 	}
 	return out, rows.Err()
 }
-
-func hasTable(tx *sql.Tx, name string) (bool, error) {
-	var n int
-	err := tx.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&n)
-	return n > 0, err
-}
