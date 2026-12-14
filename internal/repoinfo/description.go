@@ -234,17 +234,6 @@ func cutDescription(s string) string {
 	return strings.TrimRight(cut, " ,;:-") + "…"
 }
 
-// ReadDescription reads the description of the project in dir from the first
-// of AgentFiles that gives one. It always reads the files; Resolver caches.
-func ReadDescription(dir string) string {
-	for _, name := range AgentFiles {
-		if d := readFileDescription(filepath.Join(dir, name)); d != "" {
-			return d
-		}
-	}
-	return ""
-}
-
 func readFileDescription(path string) string {
 	f, err := os.Open(path)
 	if err != nil {

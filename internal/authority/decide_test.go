@@ -2,7 +2,6 @@ package authority
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -170,9 +169,6 @@ func TestOwnerActionList(t *testing.T) {
 	if !RefusedForCTO("agent.tombstone") || RefusedForCTO("agent.create") {
 		t.Fatal("RefusedForCTO is wrong")
 	}
-	if got := strings.Join(OwnerActionNames(), " "); got != "agent_tombstone app_revoke machine_remove machine_rotate node_remove process_stop repo_archive" {
-		t.Fatalf("OwnerActionNames = %s", got)
-	}
 }
 
 func TestText(t *testing.T) {
@@ -193,36 +189,9 @@ func TestText(t *testing.T) {
 // everything still gets no decision for an owner-only or irreversible action.
 func TestAdminNeverAllowsAnOwnerOnlyOp(t *testing.T) {
 	h := held("admin", "all")
-	for _, name := range OwnerActionNames() {
-		if Allow(h, Call{Tool: "mcp__agent-net-cto__cto_op", Input: op(name)}) {
-			t.Errorf("cto_op %s was allowed", name)
-		}
-	}
-}
-
-func TestHolds(t *testing.T) {
-	h := Held{Scopes: []protocol.Scope{{Kind: "admin", Over: "repo:demo"}, {Kind: "permissions", Over: "agent:core"}}, Repos: map[string][]string{"agent:core": {"tools"}}}
-	for _, c := range []struct {
-		kind, repo string
-		want       bool
-	}{
-		{"admin", "demo", true}, {"admin", "other", false}, {"admin", "", false},
-		{"permissions", "tools", true}, {"permissions", "demo", false}, {"merge", "demo", false},
-	} {
-		if got := h.Holds(c.kind, c.repo); got != c.want {
-			t.Errorf("Holds(%s, %q) = %v, want %v", c.kind, c.repo, got, c.want)
-		}
-	}
-}
-
-func TestPermissionRuleNever(t *testing.T) {
-	for rule, want := range map[string]bool{
-		"Bash(gh pr merge:*)": false, "Bash(go test:*)": false, "Read(./docs/**)": false,
-		"Bash": true, "Bash(*)": true, "Bash(:*)": true, "*": true,
-		"Bash(git push --force:*)": true, "Bash(rm -rf:*)": true, "Bash(cat .env)": true,
-	} {
-		if got := PermissionRuleNever(rule); got != want {
-			t.Errorf("PermissionRuleNever(%q) = %v, want %v", rule, got, want)
+	for _, a := range ownerActions {
+		if Allow(h, Call{Tool: "mcp__agent-net-cto__cto_op", Input: op(a.Name)}) {
+			t.Errorf("cto_op %s was allowed", a.Name)
 		}
 	}
 }

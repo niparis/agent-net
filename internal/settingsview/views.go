@@ -11,12 +11,7 @@ import (
 
 // Views resolves settings and attaches their complete history for a reader.
 func Views(snapshot settings.Snapshot, history []protocol.SettingsHistory, q protocol.SettingsReadRequest, owner bool) ([]protocol.SettingView, error) {
-	return ViewsWithWhere(snapshot, history, q, owner, settings.Where{})
-}
-
-// ViewsWithWhere also resolves host-dependent defaults for the local machine.
-func ViewsWithWhere(snapshot settings.Snapshot, history []protocol.SettingsHistory, q protocol.SettingsReadRequest, owner bool, where settings.Where) ([]protocol.SettingView, error) {
-	return ViewsWithTarget(snapshot, history, q, owner, where, nil)
+	return ViewsWithTarget(snapshot, history, q, owner, settings.Where{}, nil)
 }
 
 // ViewsWithTarget reads at one resolved target. The legacy Repo field keeps its

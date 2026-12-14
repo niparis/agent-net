@@ -204,7 +204,7 @@ func TestSetupLocalOptOutWinsOverNetwork(t *testing.T) {
 		t.Errorf("opt out not applied:\n%s", out)
 	}
 	local := integrations.LoadLocal(filepath.Join(f.home, "cfg"))
-	if on, ok := local.Get(integrations.PolicyHook); !ok || on {
+	if on, ok := local.Items[integrations.PolicyHook]; !ok || on {
 		t.Fatalf("local override: %+v", local)
 	}
 	// A later run without the flag keeps the local opt-out.

@@ -7,7 +7,6 @@ package authority
 
 import (
 	"regexp"
-	"sort"
 	"strings"
 )
 
@@ -104,16 +103,6 @@ func OwnerWordsNames() []string {
 	return out
 }
 
-// OwnerActionNames lists every owner-only action, sorted.
-func OwnerActionNames() []string {
-	out := make([]string, 0, len(ownerActions))
-	for _, a := range ownerActions {
-		out = append(out, a.Name)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // neverCommands are the shell commands an agent never runs on a scope's
 // authority: they delete data, spend money or use secrets. A match makes the
 // answer "no decision" even when a scope row would otherwise allow it, so the
@@ -151,26 +140,4 @@ const compoundMarks = ";&|`$()<>\n\r{}\\"
 // Compound says whether a command joins, nests or expands other commands.
 func Compound(command string) bool {
 	return strings.ContainsAny(command, compoundMarks)
-}
-
-// PermissionRuleNever says whether a Claude Code permission rule is too wide or
-// too dangerous for a scope to grant on its own. A rule that names a whole tool
-// (no parentheses, or a bare "*") is too wide. A Bash rule whose command is on
-// the never list is refused. Both stay with the owner.
-func PermissionRuleNever(rule string) bool {
-	rule = strings.TrimSpace(rule)
-	open := strings.Index(rule, "(")
-	if open < 0 || !strings.HasSuffix(rule, ")") {
-		return true
-	}
-	inner := strings.TrimSuffix(rule[open+1:len(rule)-1], ":*")
-	inner = strings.TrimSuffix(inner, "*")
-	if strings.TrimSpace(inner) == "" {
-		return true
-	}
-	if strings.EqualFold(strings.TrimSpace(rule[:open]), "bash") {
-		_, never := CommandNever(inner)
-		return never
-	}
-	return false
 }

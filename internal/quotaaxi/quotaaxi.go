@@ -16,7 +16,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,8 +29,6 @@ import (
 const (
 	// Version is the quota-axi release agent-net's private copy holds.
 	Version = "0.1.69"
-	// MinNode is the oldest Node that quota-axi supports.
-	MinNode = "22.19"
 	// NeedNodeMessage is the one line shown when Node is missing.
 	NeedNodeMessage = "quota-axi needs Node 22.19 or newer; install Node to read provider quotas."
 
@@ -41,11 +38,8 @@ const (
 // ErrNeedNode means Node 22.19 or newer was not found.
 var ErrNeedNode = errors.New(NeedNodeMessage)
 
-// platform and homeDir are replaced in tests.
-var (
-	platform = runtime.GOOS
-	homeDir  = os.UserHomeDir
-)
+// homeDir is replaced in tests.
+var homeDir = os.UserHomeDir
 
 type cachedVersion struct {
 	mtime   int64

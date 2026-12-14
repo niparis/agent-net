@@ -5,11 +5,6 @@ import "github.com/niparis/agent-net/internal/gateway"
 // InviteOptions configure Invite.
 type InviteOptions = gateway.InviteOptions
 
-// InviteLine is the one-line installer for a host.
-func InviteLine(host, port, code, pin string) string {
-	return gateway.InviteLine(host, port, code, pin)
-}
-
 // TailscaleIP returns this machine's Tailscale address, or "".
 func TailscaleIP() string { return gateway.TailscaleIP() }
 

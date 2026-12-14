@@ -104,32 +104,6 @@ func write(t *testing.T, dir, name, content string) string {
 	return p
 }
 
-func TestReadDescriptionPrefersAgentsThenClaude(t *testing.T) {
-	dir := t.TempDir()
-	if got := ReadDescription(dir); got != "" {
-		t.Fatalf("no files: %q", got)
-	}
-	write(t, dir, "CLAUDE.md", "# Project: C\nFrom CLAUDE.md.\n")
-	if got := ReadDescription(dir); got != "From CLAUDE.md" {
-		t.Fatalf("CLAUDE.md fallback: %q", got)
-	}
-	write(t, dir, "AGENTS.md", "# Project: A\nFrom AGENTS.md.\n")
-	if got := ReadDescription(dir); got != "From AGENTS.md" {
-		t.Fatalf("AGENTS.md first: %q", got)
-	}
-	// An AGENTS.md without a description falls back to CLAUDE.md.
-	write(t, dir, "AGENTS.md", "# AGENTS.md\n\nNotes for coding agents working here.\n")
-	if got := ReadDescription(dir); got != "From CLAUDE.md" {
-		t.Fatalf("empty AGENTS.md: %q", got)
-	}
-	// A directory called AGENTS.md is not a file.
-	dir2 := t.TempDir()
-	os.Mkdir(filepath.Join(dir2, "AGENTS.md"), 0o755)
-	if got := ReadDescription(dir2); got != "" {
-		t.Fatalf("directory: %q", got)
-	}
-}
-
 // This repository's own AGENTS.md starts with a note to agents, so it gives
 // nothing. The test pins that, so a change to the rule or the file shows up.
 func TestThisRepoAgentsMdGivesNothing(t *testing.T) {

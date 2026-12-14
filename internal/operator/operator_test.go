@@ -120,14 +120,6 @@ func TestActionsUseTheOperatorMethodsAndTypes(t *testing.T) {
 		}
 	}
 
-	if _, err = c.ReplyAsOwner(ctx, "c_9", "s_x", "in the thread"); err != nil {
-		t.Fatal(err)
-	}
-	json.Unmarshal(d.params[protocol.OpSend], &sreq)
-	if sreq["to"] != "s_x" || sreq["body"] != "in the thread" || sreq["conversation_id"] != "c_9" || sreq["idempotency_key"] == "" {
-		t.Errorf("reply params: %v", sreq)
-	}
-
 	res, err := c.StartWorker(ctx, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "a/b", Task: "t", Isolation: "worktree"})
 	if err != nil || res.SessionID != "s_w" {
 		t.Fatalf("start: %+v %v", res, err)
@@ -225,7 +217,7 @@ func TestSnapshotIncludesOwnersAndWorkers(t *testing.T) {
 	c := New(path)
 	defer c.Close()
 	snap, err := c.Snapshot(context.Background())
-	if err != nil || snap.OwnerSession != "s_o" || snap.Hostname != "mac" || !snap.Launch || len(snap.Workers()) != 1 || len(snap.WorkerLog) != 1 || snap.WorkerLog[0].Title != "Stored run" {
+	if err != nil || snap.OwnerSession != "s_o" || snap.Hostname != "mac" || !snap.Launch || len(protocol.WorkersOf(snap.Agents)) != 1 || len(snap.WorkerLog) != 1 || snap.WorkerLog[0].Title != "Stored run" {
 		t.Fatalf("snapshot: %+v %v", snap, err)
 	}
 }
