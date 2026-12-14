@@ -119,7 +119,10 @@ func (d *Daemon) stopLocalHarness(ctx context.Context, id string) (protocol.Sess
 	defer cancel()
 	switch info.Harness {
 	case "codex":
-		if a, ok := d.adapters["codex"].(*codexAdapter); ok && a.isThread(info.NativeID) {
+		// A refresh can drop a thread's row while its session is still known.
+		// Discovery also recorded where the thread runs, so that record decides
+		// too, and a shared thread never falls to the terminal lookup.
+		if a, ok := d.adapters["codex"].(*codexAdapter); ok && (a.isThread(info.NativeID) || info.Delivery == codexAppServerDelivery) {
 			d.markOwnerStop(ls, true)
 			if err := a.archive(ctx, info.NativeID); err != nil {
 				d.markOwnerStop(ls, false)
