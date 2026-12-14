@@ -241,16 +241,6 @@ func (s *Sampler) Sample(ctx context.Context) {
 	s.took += time.Since(began)
 }
 
-// Cost returns the average time one sample takes and how many were taken.
-func (s *Sampler) Cost() (perSample time.Duration, n int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.n == 0 {
-		return 0, 0
-	}
-	return s.took / time.Duration(s.n), s.n
-}
-
 // Err returns the error of the last sample, or nil.
 func (s *Sampler) Err() error {
 	s.mu.Lock()

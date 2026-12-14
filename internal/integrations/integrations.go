@@ -55,12 +55,6 @@ type Local struct {
 	Items map[string]bool `json:"items,omitempty"`
 }
 
-// Get returns the local answer for one item.
-func (l Local) Get(id string) (on, ok bool) {
-	on, ok = l.Items[id]
-	return on, ok
-}
-
 // Set records a local answer for one item.
 func (l *Local) Set(id string, on bool) {
 	if l.Items == nil {

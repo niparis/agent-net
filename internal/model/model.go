@@ -81,9 +81,6 @@ type Granted struct {
 // Candidate is the model the gate granted.
 func (g Granted) Candidate() Candidate { return g.candidate }
 
-// Checks are the optional steps the grant was made under.
-func (g Granted) Checks() Checks { return g.checks }
-
 // FloorUnread reports that the floor was on and this provider has no quota
 // reading, so the floor could not be applied. Only the gate can say this.
 func (g Granted) FloorUnread() bool { return g.floorUnread }

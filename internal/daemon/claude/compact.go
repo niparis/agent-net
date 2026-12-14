@@ -306,19 +306,6 @@ func (a *Adapter) compactOnce(ctx context.Context) {
 	}
 }
 
-// ps is available on Linux and macOS. Match argv words, including the complete
-// job ID, rather than a substring in a shell command. Failure skips this scan.
-func attachedJobs(out []byte) map[string]bool {
-	return attachedJobsExcept(out, 0)
-}
-func attachedJobsExcept(out []byte, exceptPID int) map[string]bool {
-	jobs := map[string]bool{}
-	for job := range attachClients(out, exceptPID) {
-		jobs[job] = true
-	}
-	return jobs
-}
-
 // attachClients maps each job ID to the pids of its `claude attach` clients.
 func attachClients(out []byte, exceptPID int) map[string][]int {
 	clients := map[string][]int{}

@@ -2,8 +2,8 @@
 # same-floats-proof.sh checks that the graph and the TUI draw the same on
 # every CPU. Go fuses x*y+z into one instruction (FMA) on arm64 but not on
 # amd64, so a fused product puts a Mac dot or pixel one off from the goldens
-# made on Linux. The fix rounds each product with float64(...) (see package
-# portmath).
+# made on Linux. The fix rounds each product with float64(...) (see blendRGB
+# in internal/tui/view.go).
 #
 # Step 1 builds the drawing packages and their tests for arm64 and lists every
 # fused instruction: there must be none. Step 2 runs the goldens with
@@ -11,7 +11,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-drawing="./internal/portmath ./internal/tui ./internal/tui/palette ./internal/difficulty"
+drawing="./internal/tui ./internal/tui/palette ./internal/difficulty"
 fused='[[:space:]](FMADD[DS]|FMSUB[DS]|FNMADD[DS]|FNMSUB[DS])[[:space:]]'
 found=0
 for pkg in $drawing ./internal/protocol; do

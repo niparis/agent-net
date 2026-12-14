@@ -185,11 +185,6 @@ func daemonEnvironment(home string) []string {
 	return env
 }
 
-// EnsureDaemonServicePath is kept for callers migrating only PATH.
-func EnsureDaemonServicePath(path string, plist bool, value string) (bool, error) {
-	return EnsureDaemonServiceEnvironment(path, plist, []string{"PATH=" + value})
-}
-
 // EnsureDaemonServiceEnvironment adds missing entries without replacing settings.
 func EnsureDaemonServiceEnvironment(path string, plist bool, values []string) (bool, error) {
 	raw, err := os.ReadFile(path)

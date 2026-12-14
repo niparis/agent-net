@@ -88,16 +88,6 @@ const claudeMarketplaceJSON = `{
 }
 `
 
-// ClaudeWorkersFiles lists every file the marketplace and the mod hold, keyed
-// by its path below ClaudeWorkersDir.
-func ClaudeWorkersFiles() map[string][]byte {
-	files, err := claudeWorkersFiles(agentnetworkers.Files())
-	if err != nil {
-		return nil
-	}
-	return files
-}
-
 func claudeWorkersFiles(pluginFiles map[string][]byte) (map[string][]byte, error) {
 	manifest, err := versionedClaudeWorkersManifest(pluginFiles)
 	if err != nil {

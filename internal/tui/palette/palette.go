@@ -36,9 +36,6 @@ func Color(light, dark string) Adaptive {
 	return Adaptive{Light: lipgloss.Color(light), Dark: lipgloss.Color(dark)}
 }
 
-// Fixed returns a non-adaptive color with the same displayed RGB as before.
-func Fixed(hex string) color.Color { return Color(hex, hex) }
-
 // Representatives that Bubble Tea's 16-color output maps to indices 0-15.
 // The terminal still receives the index, so its own ANSI palette is honored.
 var ansiRepresentatives = [16]color.RGBA{

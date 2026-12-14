@@ -513,26 +513,3 @@ func TestIdleCompactTypesFixedInstructions(t *testing.T) {
 		t.Fatalf("host was told %q", h.typed)
 	}
 }
-
-func TestCompactAttachProcess(t *testing.T) {
-	if attachedJobsExcept([]byte("42 claude attach job-test"), 42)["job-test"] {
-		t.Fatal("counted own attach client")
-	}
-	if !attachedJobsExcept([]byte("42 claude attach job-test\n43 claude attach job-test"), 42)["job-test"] {
-		t.Fatal("missed second attach client")
-	}
-	for _, tc := range []struct {
-		line string
-		want bool
-	}{
-		{"42 /usr/bin/claude attach job-test", true},
-		{"42 /opt/claude attach job-test --verbose", true},
-		{"42 claude attach job-test-other", false},
-		{"42 sh -c claude attach job-test", false},
-		{"42 claude --bg job-test", false},
-	} {
-		if got := attachedJobs([]byte(tc.line))["job-test"]; got != tc.want {
-			t.Errorf("%q: %v", tc.line, got)
-		}
-	}
-}

@@ -136,9 +136,6 @@ type Snapshot struct {
 	Projects []protocol.ProjectView
 }
 
-// Workers lists the workers among the agents, with their owners.
-func (s Snapshot) Workers() []protocol.WorkerView { return protocol.WorkersOf(s.Agents) }
-
 // Problem says why the last call failed.
 type Problem int
 

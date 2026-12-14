@@ -93,7 +93,11 @@ func TestWriteClaudeWorkersWritesTheEmbeddedFiles(t *testing.T) {
 	if !changed {
 		t.Error("the first write says unchanged")
 	}
-	for name, want := range ClaudeWorkersFiles() {
+	files, err := claudeWorkersFiles(agentnetworkers.Files())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range files {
 		got, err := os.ReadFile(filepath.Join(ClaudeWorkersDir(), filepath.FromSlash(name)))
 		if err != nil {
 			t.Errorf("%s: %v", name, err)

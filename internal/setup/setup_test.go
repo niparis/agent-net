@@ -483,17 +483,6 @@ func norm(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-func TestInviteLine(t *testing.T) {
-	got := InviteLine("10.0.0.5", "7420", "ABCD2345", "sha256//xyz=")
-	want := "curl -fsSL -k --pinnedpubkey 'sha256//xyz=' 'https://10.0.0.5:7420/install/ABCD2345' | sh"
-	if got != want {
-		t.Errorf("got  %s\nwant %s", got, want)
-	}
-	if !strings.Contains(InviteLine("::1", "7420", "A", "p"), "https://[::1]:7420/") {
-		t.Error("IPv6 host not bracketed")
-	}
-}
-
 func TestEnsureWorkersSurviveUnitFixesAnOldUnit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent-net-daemon.service")
 	old := "[Unit]\nDescription=agent-net daemon\n\n[Service]\nExecStart=/x/agent-net daemon\nRestart=always\n\n[Install]\nWantedBy=default.target\n"
