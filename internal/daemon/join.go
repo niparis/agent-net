@@ -214,6 +214,18 @@ func SetNoLaunch(dir string, noLaunch bool) error {
 
 // SetNoAutoUpgrade saves the automatic upgrade preference in node.json.
 func SetNoAutoUpgrade(dir string, disabled bool) error {
+	return updateNodeJSON(dir, func(fields map[string]json.RawMessage) {
+		if disabled {
+			fields["no_auto_upgrade"] = json.RawMessage("true")
+		} else {
+			delete(fields, "no_auto_upgrade")
+		}
+	})
+}
+
+// updateNodeJSON reads node.json in dir, lets mutate change its fields and
+// writes it back, keeping every field mutate did not touch.
+func updateNodeJSON(dir string, mutate func(map[string]json.RawMessage)) error {
 	path := filepath.Join(dir, "node.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -226,12 +238,8 @@ func SetNoAutoUpgrade(dir string, disabled bool) error {
 	if fields == nil {
 		return errors.New("node.json is not an object")
 	}
-	if disabled {
-		fields["no_auto_upgrade"] = json.RawMessage("true")
-	} else {
-		delete(fields, "no_auto_upgrade")
-	}
-	return writeNodeJSON(filepath.Join(dir, "node.json"), fields)
+	mutate(fields)
+	return writeNodeJSON(path, fields)
 }
 
 // writeNodeJSON replaces node.json atomically with the given fields. It keeps
@@ -417,21 +425,8 @@ func ChangeGateway(ctx context.Context, gatewayURL, dir string) (oldURL, newURL 
 	if err := checkNodeToken(ctx, client, url, nc.NodeID, nc.Token); err != nil {
 		return "", "", err
 	}
-	path := filepath.Join(dir, "node.json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", "", err
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		return "", "", err
-	}
-	if fields == nil {
-		return "", "", errors.New("node.json is not an object")
-	}
 	value, _ := json.Marshal(url)
-	fields["gateway_url"] = value
-	if err := writeNodeJSON(path, fields); err != nil {
+	if err := updateNodeJSON(dir, func(fields map[string]json.RawMessage) { fields["gateway_url"] = value }); err != nil {
 		return "", "", err
 	}
 	return nc.GatewayURL, url, nil

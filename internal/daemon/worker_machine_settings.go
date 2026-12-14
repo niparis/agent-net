@@ -28,7 +28,7 @@ func (d *Daemon) machineWorkerOverrides() map[string]json.RawMessage {
 		value time.Duration
 	}{
 		{"workers.idle_timeout", s.Idle}, {"workers.max_age", s.MaxAge}, {"workers.caller_gone_grace", s.OwnerGrace},
-		{"workers.cache_max_age", s.CacheMaxAge}, {"workers.tmp_max_age", s.TmpMaxAge},
+		{"workers.cache_max_age", s.CacheMaxAge}, {"workers.tmp_max_age", s.TmpMaxAge}, {"workers.start_gap", s.StartGap},
 	} {
 		if f.value != 0 {
 			val := f.value
@@ -37,13 +37,6 @@ func (d *Daemon) machineWorkerOverrides() map[string]json.RawMessage {
 			}
 			put(f.key, val.String())
 		}
-	}
-	if s.StartGap != 0 {
-		gap := s.StartGap
-		if gap < 0 {
-			gap = 0
-		}
-		put("workers.start_gap", gap.String())
 	}
 	return out
 }

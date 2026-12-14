@@ -19,28 +19,41 @@ func gatewayError(resp *http.Response) error {
 	return fmt.Errorf("gateway answered %s: %s", resp.Status, strings.TrimSpace(string(msg)))
 }
 
-func (d *Daemon) scores(ctx context.Context, change *protocol.ScoreSetRequest) ([]protocol.ModelScore, error) {
+// optBody turns an optional change into a request body: a nil change is a read.
+func optBody[T any](p *T) any {
+	if p == nil {
+		return nil
+	}
+	return p
+}
+
+// gatewayJSON reads path from the gateway, or writes putBody when it is not nil.
+// A write carries the owner header, and Content-Type only when setContentType is set.
+func gatewayJSON[T any](ctx context.Context, d *Daemon, path string, putBody any, setContentType bool, maxBytes int64) (T, error) {
+	var out T
 	c, ok := d.integrationsClient()
 	if !ok {
-		return nil, errNotConnected
+		return out, errNotConnected
 	}
 	method := http.MethodGet
 	var body io.Reader
-	if change != nil {
+	if putBody != nil {
 		method = http.MethodPut
-		raw, err := json.Marshal(change)
+		raw, err := json.Marshal(putBody)
 		if err != nil {
-			return nil, err
+			return out, err
 		}
 		body = bytes.NewReader(raw)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.URL, "/")+"/v1/scores", body)
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.URL, "/")+path, body)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		if setContentType {
+			req.Header.Set("Content-Type", "application/json")
+		}
 		ownerWriteHeader(req, ctx)
 	}
 	hc := c.HTTP
@@ -49,260 +62,55 @@ func (d *Daemon) scores(ctx context.Context, change *protocol.ScoreSetRequest) (
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return nil, gatewayError(resp)
+		return out, gatewayError(resp)
 	}
-	var out []protocol.ModelScore
-	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out)
+	err = json.NewDecoder(io.LimitReader(resp.Body, maxBytes)).Decode(&out)
 	return out, err
+}
+
+func (d *Daemon) scores(ctx context.Context, change *protocol.ScoreSetRequest) ([]protocol.ModelScore, error) {
+	return gatewayJSON[[]protocol.ModelScore](ctx, d, "/v1/scores", optBody(change), true, 1<<20)
 }
 
 func (d *Daemon) difficulty(ctx context.Context, change map[string]float64) (map[string]float64, error) {
-	c, ok := d.integrationsClient()
-	if !ok {
-		return nil, errNotConnected
-	}
-	method := http.MethodGet
-	var body io.Reader
+	var body any
 	if change != nil {
-		method = http.MethodPut
-		raw, err := json.Marshal(change)
-		if err != nil {
-			return nil, err
-		}
-		body = bytes.NewReader(raw)
+		body = change
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.URL, "/")+"/v1/difficulty", body)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	if body != nil {
-		ownerWriteHeader(req, ctx)
-	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return nil, gatewayError(resp)
-	}
-	var out map[string]float64
-	err = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out)
-	return out, err
+	return gatewayJSON[map[string]float64](ctx, d, "/v1/difficulty", body, false, 4096)
 }
 
 func (d *Daemon) workerRotation(ctx context.Context) (protocol.WorkerRotation, error) {
-	c, ok := d.integrationsClient()
-	if !ok {
-		return protocol.WorkerRotation{}, errNotConnected
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.URL, "/")+"/v1/worker-rotation", nil)
-	if err != nil {
-		return protocol.WorkerRotation{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return protocol.WorkerRotation{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return protocol.WorkerRotation{}, gatewayError(resp)
-	}
-	var out protocol.WorkerRotation
-	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out)
-	return out, err
+	return gatewayJSON[protocol.WorkerRotation](ctx, d, "/v1/worker-rotation", nil, false, 1<<20)
 }
 
 // pickerAnalysis reads the picker's cell table from the gateway: every model key
 // with every bucket, the bucket means, the settings in use and each profile's
 // benchmark ceiling.
 func (d *Daemon) pickerAnalysis(ctx context.Context) (protocol.PickerAnalysis, error) {
-	c, ok := d.integrationsClient()
-	if !ok {
-		return protocol.PickerAnalysis{}, errNotConnected
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.URL, "/")+"/v1/picker", nil)
-	if err != nil {
-		return protocol.PickerAnalysis{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return protocol.PickerAnalysis{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return protocol.PickerAnalysis{}, gatewayError(resp)
-	}
-	var out protocol.PickerAnalysis
-	err = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&out)
-	return out, err
+	return gatewayJSON[protocol.PickerAnalysis](ctx, d, "/v1/picker", nil, false, 4<<20)
 }
 
 func (d *Daemon) scoresWeekly(ctx context.Context) ([]protocol.ScoresWeeklyRow, error) {
-	c, ok := d.integrationsClient()
-	if !ok {
-		return nil, errNotConnected
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.URL, "/")+"/v1/scores-weekly", nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return nil, gatewayError(resp)
-	}
-	var out []protocol.ScoresWeeklyRow
-	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out)
-	return out, err
+	return gatewayJSON[[]protocol.ScoresWeeklyRow](ctx, d, "/v1/scores-weekly", nil, false, 1<<20)
 }
 
 func (d *Daemon) workerProviders(ctx context.Context, change *protocol.WorkerProviders) (protocol.WorkerProviders, error) {
-	c, ok := d.integrationsClient()
-	if !ok {
-		return protocol.WorkerProviders{}, errNotConnected
-	}
-	method := http.MethodGet
-	var body io.Reader
-	if change != nil {
-		method = http.MethodPut
-		b, err := json.Marshal(change)
-		if err != nil {
-			return protocol.WorkerProviders{}, err
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.URL, "/")+"/v1/worker-providers", body)
-	if err != nil {
-		return protocol.WorkerProviders{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	if body != nil {
-		ownerWriteHeader(req, ctx)
-	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return protocol.WorkerProviders{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return protocol.WorkerProviders{}, gatewayError(resp)
-	}
-	var out protocol.WorkerProviders
-	err = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out)
-	return out, err
+	return gatewayJSON[protocol.WorkerProviders](ctx, d, "/v1/worker-providers", optBody(change), false, 4096)
 }
 
 func (d *Daemon) protectedProviders(ctx context.Context, change *protocol.ProtectedProviders) (protocol.ProtectedProviders, error) {
-	c, ok := d.integrationsClient()
-	if !ok {
-		return protocol.ProtectedProviders{}, errNotConnected
-	}
-	method := http.MethodGet
-	var body io.Reader
-	if change != nil {
-		method = http.MethodPut
-		b, err := json.Marshal(change)
-		if err != nil {
-			return protocol.ProtectedProviders{}, err
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.URL, "/")+"/v1/protected-providers", body)
-	if err != nil {
-		return protocol.ProtectedProviders{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	if body != nil {
-		ownerWriteHeader(req, ctx)
-	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return protocol.ProtectedProviders{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return protocol.ProtectedProviders{}, gatewayError(resp)
-	}
-	var out protocol.ProtectedProviders
-	err = json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&out)
-	if out.Providers == nil {
+	out, err := gatewayJSON[protocol.ProtectedProviders](ctx, d, "/v1/protected-providers", optBody(change), false, 8192)
+	if err == nil && out.Providers == nil {
 		out.Providers = []string{}
 	}
 	return out, err
 }
 
 func (d *Daemon) workerFloors(ctx context.Context, change *protocol.WorkerFloors) (protocol.WorkerFloors, error) {
-	c, ok := d.integrationsClient()
-	if !ok {
-		return protocol.WorkerFloors{}, errNotConnected
-	}
-	method := http.MethodGet
-	var body io.Reader
-	if change != nil {
-		method = http.MethodPut
-		b, err := json.Marshal(change)
-		if err != nil {
-			return protocol.WorkerFloors{}, err
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.URL, "/")+"/v1/worker-floors", body)
-	if err != nil {
-		return protocol.WorkerFloors{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	if body != nil {
-		ownerWriteHeader(req, ctx)
-	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return protocol.WorkerFloors{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return protocol.WorkerFloors{}, gatewayError(resp)
-	}
-	var out protocol.WorkerFloors
-	err = json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&out)
-	return out, err
+	return gatewayJSON[protocol.WorkerFloors](ctx, d, "/v1/worker-floors", optBody(change), false, 8192)
 }
