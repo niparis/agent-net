@@ -1,4 +1,4 @@
-package gateway
+package sessions
 
 import (
 	"database/sql"
@@ -47,7 +47,7 @@ func (s *Store) RenameSession(sessionID, name string, validate ...bool) (protoco
 				return res, ErrSessionName{"a session name has only printable characters"}
 			}
 		}
-		if validSessionID(name) {
+		if ValidSessionID(name) {
 			return res, ErrSessionName{"a session name cannot look like a session ID"}
 		}
 		var live string
@@ -75,7 +75,7 @@ func (s *Store) RenameSession(sessionID, name string, validate ...bool) (protoco
 			worker = &protocol.WorkerInfo{}
 			json.Unmarshal([]byte(workerJSON), worker)
 		}
-		next, err := chooseSessionName(s.db, "", sessionID, auto, false, protocol.SessionInfo{Cwd: cwd,
+		next, err := s.chooseSessionName(s.db, "", sessionID, auto, false, protocol.SessionInfo{Cwd: cwd,
 			Repo: protocol.RepoInfo{Project: project}, Worker: worker})
 		if err != nil {
 			return res, err
@@ -89,6 +89,6 @@ func (s *Store) RenameSession(sessionID, name string, validate ...bool) (protoco
 		res.Name = next
 	}
 	res.SessionID = sessionID
-	s.Event("session.renamed", "", sessionID, "", res.Name)
+	s.event("session.renamed", "", sessionID, "", res.Name)
 	return res, nil
 }

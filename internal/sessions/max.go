@@ -1,4 +1,4 @@
-package gateway
+package sessions
 
 import (
 	"database/sql"
@@ -91,6 +91,12 @@ func (s *Store) ReserveRepoStart(node string, p protocol.RepoStartReservation) (
 	return out, nil
 }
 
+// ReleaseRepoHold ends the hold a registering session used and says whether it
+// had one with its native ID.
+func (s *Store) ReleaseRepoHold(node, harness, native, repo string) bool {
+	return s.holds.releaseRepoHold(node, harness, native, repo)
+}
+
 // releaseRepoHold ends the hold a registering session used and says whether
 // it had one with its native ID. Without one, a repo given here (a new
 // session: Codex can hand a terminal over before it has a native ID) ends the
@@ -115,8 +121,13 @@ func (h *startHolds) releaseRepoHold(node, harness, native, repo string) bool {
 	return false
 }
 
-// requireMachineOwner refuses a start that does not come from the owner
+// RequireMachineOwner refuses a start that does not come from the owner
 // session of the machine.
+func (s *Store) RequireMachineOwner(node, owner, refusal string) error {
+	return s.requireMachineOwner(node, owner, refusal)
+}
+
+// requireMachineOwner is the check every start path runs.
 func (s *Store) requireMachineOwner(node, owner, refusal string) error {
 	var allowed bool
 	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND node_id=? AND harness='owner' AND worker='')`, owner, node).Scan(&allowed); err != nil {

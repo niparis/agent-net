@@ -1,4 +1,4 @@
-package gateway
+package sessions
 
 import (
 	"database/sql"
@@ -8,11 +8,17 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// checkActiveSessionIdentity runs in the same transaction as identity writes.
-func checkActiveSessionIdentity(q interface{ QueryRow(string, ...any) *sql.Row }, session string) error {
+// CheckActiveSessionIdentity runs in the same transaction as identity writes.
+func CheckActiveSessionIdentity(q RowQueryer, session string) error {
+	return checkActiveSessionIdentity(q, session, DefaultGraphRefGateSQL)
+}
+
+// checkActiveSessionIdentity tests the session against the gate and the rows it
+// names.
+func checkActiveSessionIdentity(q RowQueryer, session, gate string) error {
 	var inactive bool
 	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=? AND s.online=1
- AND `+graphRefGateSQL+`='1' AND
+ AND `+gate+`='1' AND
  (EXISTS(SELECT 1 FROM repos WHERE id=s.repo_id AND archived<>0) OR EXISTS(SELECT 1 FROM agents WHERE id=s.agent_id AND tombstone<>0)))`, session).Scan(&inactive)
 	if err != nil {
 		return err
@@ -23,8 +29,8 @@ func checkActiveSessionIdentity(q interface{ QueryRow(string, ...any) *sql.Row }
 	return nil
 }
 
-// sessionAgentOwner checks an authenticated machine's owner pseudo-session.
-func sessionAgentOwner(q interface{ QueryRow(string, ...any) *sql.Row }, node, owner string) error {
+// SessionAgentOwner checks an authenticated machine's owner pseudo-session.
+func SessionAgentOwner(q RowQueryer, node, owner string) error {
 	var valid bool
 	if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND node_id=? AND harness='owner' AND worker='')`, owner, node).Scan(&valid); err != nil {
 		return err
@@ -35,9 +41,10 @@ func sessionAgentOwner(q interface{ QueryRow(string, ...any) *sql.Row }, node, o
 	return nil
 }
 
-func (s *Store) sessionAgentOptions(node, owner string) (protocol.SessionAgentOptions, error) {
+// SessionAgentOptions lists the agents a session may be given.
+func (s *Store) SessionAgentOptions(node, owner string) (protocol.SessionAgentOptions, error) {
 	out := protocol.SessionAgentOptions{Agents: []protocol.SessionAgentOption{}}
-	if err := sessionAgentOwner(s.db, node, owner); err != nil {
+	if err := SessionAgentOwner(s.db, node, owner); err != nil {
 		return out, err
 	}
 	rows, err := s.db.Query(`SELECT id,display_name,role FROM agents WHERE tombstone=0 AND role NOT IN ('cto','bot') ORDER BY display_name,id`)
@@ -55,7 +62,8 @@ func (s *Store) sessionAgentOptions(node, owner string) (protocol.SessionAgentOp
 	return out, rows.Err()
 }
 
-func (s *Store) setSessionAgent(node string, p protocol.SessionAgentSetRequest) (protocol.SessionAgentSetResult, error) {
+// SetSessionAgent gives a lasting session another agent.
+func (s *Store) SetSessionAgent(node string, p protocol.SessionAgentSetRequest) (protocol.SessionAgentSetResult, error) {
 	res := protocol.SessionAgentSetResult{OK: true}
 	p.Agent = strings.TrimSpace(p.Agent)
 	if p.SessionID == "" || p.Agent == "" {
@@ -66,7 +74,7 @@ func (s *Store) setSessionAgent(node string, p protocol.SessionAgentSetRequest) 
 		return res, err
 	}
 	defer tx.Rollback()
-	if err := sessionAgentOwner(tx, node, p.Owner); err != nil {
+	if err := SessionAgentOwner(tx, node, p.Owner); err != nil {
 		return res, err
 	}
 	var harness, worker, old string
@@ -105,13 +113,19 @@ func (s *Store) setSessionAgent(node string, p protocol.SessionAgentSetRequest) 
 	if err = s.keepLeadTx(tx, old); err != nil {
 		return res, err
 	}
-	if err = checkActiveSessionIdentity(tx, p.SessionID); err != nil {
+	if err = s.checkActiveSessionIdentity(tx, p.SessionID); err != nil {
 		return res, err
 	}
 	if p.CopyNotes {
-		if res.CopiedNotes, res.KeptNotes, err = copyAgentNotesQ(tx, old, p.Agent, s.now()); err != nil {
+		if res.CopiedNotes, res.KeptNotes, err = s.copyAgentNotesTx(tx, old, p.Agent, s.now()); err != nil {
 			return res, err
 		}
 	}
 	return res, tx.Commit()
+}
+
+// checkActiveSessionIdentity is the store's own gate, so a test that changes
+// the gateway's subquery is seen here too.
+func (s *Store) checkActiveSessionIdentity(q RowQueryer, session string) error {
+	return checkActiveSessionIdentity(q, session, s.graphRefGateSQL())
 }

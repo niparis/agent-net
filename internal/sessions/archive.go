@@ -1,4 +1,4 @@
-package gateway
+package sessions
 
 import (
 	"path"
@@ -47,17 +47,12 @@ func (s *Store) ArchiveSessions(q protocol.SessionsArchiveRequest) (protocol.Ses
 		where += ` AND CASE WHEN s.no_project<>0 THEN '' ELSE COALESCE(NULLIF(s.repo_project,''),s.announced_project) END=?`
 		args = append(args, *q.Project)
 	}
-	rows, err := tx.Query(agentSelect+` WHERE `+where+` AND (n.id IS NOT NULL OR s.harness='bot') ORDER BY s.id`, args...)
+	agents, err := s.queryAgentsTx(tx, where+` AND (n.id IS NOT NULL OR s.harness='bot')`, args...)
 	if err != nil {
 		return out, err
 	}
 	ids := []string{}
-	for rows.Next() {
-		a, e := scanAgent(rows)
-		if e != nil {
-			rows.Close()
-			return out, e
-		}
+	for _, a := range agents {
 		if len(q.IDs) > 0 && !slices.Contains(q.IDs, a.SessionID) {
 			continue
 		}
@@ -66,7 +61,6 @@ func (s *Store) ArchiveSessions(q protocol.SessionsArchiveRequest) (protocol.Ses
 		}
 		if a.Online {
 			if slices.Contains(q.IDs, a.SessionID) {
-				rows.Close()
 				return out, reject("session %s is online", a.SessionID)
 			}
 			continue
@@ -96,10 +90,6 @@ func (s *Store) ArchiveSessions(q protocol.SessionsArchiveRequest) (protocol.Ses
 		}
 		ids = append(ids, a.SessionID)
 		out.Sessions = append(out.Sessions, protocol.SessionArchiveEntry{SessionID: a.SessionID, Name: a.Profile.Name, Folder: a.Cwd, Harness: a.Harness, Machine: a.Hostname, LastSeen: a.LastSeen})
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return out, err
 	}
 	if q.EndedWorkers {
 		kept := out.Sessions[:0]
@@ -151,7 +141,7 @@ func (s *Store) ArchiveSessions(q protocol.SessionsArchiveRequest) (protocol.Ses
 		if q.Restore {
 			// A deliberate restoration is an owner interaction and gives the
 			// restored record seven days before automatic archiving can recur.
-			if err = recordOwnerUse(tx, id, s.now()); err != nil {
+			if err = s.recordOwnerUseTx(tx, id, s.now()); err != nil {
 				return out, err
 			}
 		} else if err = s.keepLeadOfSessionTx(tx, id); err != nil {

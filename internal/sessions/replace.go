@@ -1,4 +1,4 @@
-package gateway
+package sessions
 
 import (
 	"database/sql"
@@ -16,7 +16,7 @@ import (
 // the session may ask, and not while it is working: a stopped session can
 // still be reported online with an ended status until its harness drops it.
 func (s *Store) RebindResumedSession(nodeID, sessionID, nativeID string) (bool, error) {
-	if !validSessionID(sessionID) || strings.TrimSpace(nativeID) == "" {
+	if !ValidSessionID(sessionID) || strings.TrimSpace(nativeID) == "" {
 		return false, reject("a resumed session needs its ID and the new native ID")
 	}
 	tx, err := s.db.Begin()
@@ -93,10 +93,16 @@ func (s *Store) ReplaceSession(nodeID, sessionID, newSessionID string) (bool, er
 	return moved, err
 }
 
+// ReplaceSessionForRestart is replaceSession with allowBusy, for the owner's
+// repair path.
+func (s *Store) ReplaceSessionForRestart(nodeID, sessionID, newSessionID string, allowBusy bool) (moved bool, why string, err error) {
+	return s.replaceSession(nodeID, sessionID, newSessionID, allowBusy)
+}
+
 // replaceSession moves the work, or says in why what kept it from moving
 // (I3: a replace never answers moved:false without a reason).
 func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy bool) (moved bool, why string, err error) {
-	if !validSessionID(sessionID) || !validSessionID(newSessionID) || sessionID == newSessionID {
+	if !ValidSessionID(sessionID) || !ValidSessionID(newSessionID) || sessionID == newSessionID {
 		return false, "", reject("a replaced session needs its ID and a different new session")
 	}
 	tx, err := s.db.Begin()
@@ -137,7 +143,7 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 		if err != nil {
 			return false, "", err
 		}
-		repaired, err := moveSessionBindingsTx(tx, sessionID, newSessionID, oldAgent, oldRepo)
+		repaired, err := s.moveSessionBindingsTx(tx, sessionID, newSessionID, oldAgent, oldRepo)
 		if err != nil {
 			return false, "", err
 		}
@@ -214,7 +220,7 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 
 	// The lasting binding moves before worker_starts so queued starts inherit
 	// the new session's updated agent_id.
-	if _, err := moveSessionBindingsTx(tx, sessionID, newSessionID, oldAgent, oldRepo); err != nil {
+	if _, err := s.moveSessionBindingsTx(tx, sessionID, newSessionID, oldAgent, oldRepo); err != nil {
 		return false, "", err
 	}
 	steps := []struct {
@@ -243,7 +249,7 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 	}
 	// The inbox: anything the session has not been given yet follows the new
 	// record.
-	if _, err := tx.Exec(`UPDATE messages SET recipient=? WHERE recipient=? AND state IN `+undeliveredStates, newSessionID, sessionID); err != nil {
+	if _, err := tx.Exec(`UPDATE messages SET recipient=? WHERE recipient=? AND state IN `+UndeliveredStates, newSessionID, sessionID); err != nil {
 		return false, "", err
 	}
 	// The name belongs to the conversation, so both records carry it: the live
@@ -279,8 +285,8 @@ func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy
 // (the lead and a member /new left behind), moved in no fixed order, so the
 // Agent of a member never replaces the lead Agent a session already holds the
 // seat of. An old session with no Agent or no Repo leaves the new one's.
-func moveSessionBindingsTx(tx *sql.Tx, oldID, newID, oldAgent, oldRepo string) (int64, error) {
-	keep, err := keepsLeadAgentQ(tx, oldAgent, newID)
+func (s *Store) moveSessionBindingsTx(tx *sql.Tx, oldID, newID, oldAgent, oldRepo string) (int64, error) {
+	keep, err := s.keepsLeadAgentQ(tx, oldAgent, newID)
 	if err != nil {
 		return 0, err
 	}
@@ -334,8 +340,8 @@ func execCounted(tx *sql.Tx, steps []txStep) (int64, error) {
 	return changed, nil
 }
 
-// undeliveredStates are the message states a session has not been given yet.
-const undeliveredStates = `('held','stored','dispatched','failed')`
+// UndeliveredStates are the message states a session has not been given yet.
+const UndeliveredStates = `('held','stored','dispatched','failed')`
 
 // moveStepNotices moves the old session's notices of steps that still have
 // work to the new session, and reports how many rows it changed. Decision 0148
@@ -350,7 +356,7 @@ func moveStepNotices(tx *sql.Tx, oldID, newID string) (int64, error) {
 		live      = `change_id IN (SELECT id FROM delivery_changes WHERE state IN ('open','merged'))`
 		duplicate = live + ` AND ` + oldNotice + ` IS NOT NULL AND ` + newNotice + ` IS NOT NULL`
 	)
-	if _, err := tx.Exec(`UPDATE messages SET state='expired' WHERE state IN `+undeliveredStates+`
+	if _, err := tx.Exec(`UPDATE messages SET state='expired' WHERE state IN `+UndeliveredStates+`
 		AND id IN (SELECT `+oldNotice+` FROM delivery_step_tasks WHERE `+duplicate+`)`, oldID, oldID, newID); err != nil {
 		return 0, err
 	}
@@ -366,7 +372,7 @@ func moveStepNotices(tx *sql.Tx, oldID, newID string) (int64, error) {
 // machine. It logs who moved the work and where.
 func (s *Store) ReplaceSessionForOwner(oldSessionID, newSessionID, actor string) (protocol.SessionReplaceResult, error) {
 	res := protocol.SessionReplaceResult{OldSession: oldSessionID, NewSession: newSessionID}
-	old, ok, err := s.Agent(oldSessionID)
+	old, ok, err := s.agent(oldSessionID)
 	if err != nil {
 		return res, err
 	}
@@ -381,7 +387,7 @@ func (s *Store) ReplaceSessionForOwner(oldSessionID, newSessionID, actor string)
 	if !moved {
 		return res, nil
 	}
-	if fresh, ok, err := s.Agent(newSessionID); err == nil && ok {
+	if fresh, ok, err := s.agent(newSessionID); err == nil && ok {
 		res.NewName = fresh.Profile.Name
 	}
 	source := "owner"
@@ -417,12 +423,10 @@ func replacedSessionName(old, fresh string) string {
 // liveNameHeld says whether a live session other than the two given ones shows
 // name. It uses the same rule as chooseSessionName: a name is taken by an
 // online session, and the owner's name wins over the automatic one.
-func liveNameHeld(q interface {
-	QueryRow(string, ...any) *sql.Row
-}, name, sessionID, newSessionID string) (bool, error) {
+func liveNameHeld(q RowQueryer, name, sessionID, newSessionID string) (bool, error) {
 	var held bool
 	err := q.QueryRow(`SELECT EXISTS (SELECT 1 FROM sessions s
-		WHERE s.id NOT IN (?, ?) AND s.online = 1 AND NOT (`+piChildSQL+`)
+		WHERE s.id NOT IN (?, ?) AND s.online = 1 AND NOT (`+PiChildSQL+`)
 		AND s.name = ?)`, sessionID, newSessionID, name).Scan(&held)
 	return held, err
 }
@@ -442,11 +446,11 @@ func automaticNameParts(name string) (base string, n int) {
 // take the one of the session it replaces: it holds the lead seat of an Agent,
 // and the old session's Agent leads nothing, so taking that Agent would turn
 // the lead into a member and leave the Repo without a live lead.
-func keepsLeadAgentQ(q askDB, oldAgent, newSession string) (bool, error) {
+func (s *Store) keepsLeadAgentQ(q AskDB, oldAgent, newSession string) (bool, error) {
 	if oldAgent == "" {
 		return false, nil
 	}
-	leads, err := agentLeadsAnythingQ(q, oldAgent)
+	leads, err := s.agentLeadsAnythingQ(q, oldAgent)
 	if err != nil || leads {
 		return false, err
 	}
