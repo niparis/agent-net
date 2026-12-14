@@ -35,8 +35,9 @@ export AGENT_NET_PROOF_BUILD
 AGENT_NET_PROOF_BUILD="$(git rev-parse HEAD)"
 printf 'Build: %s\n' "$AGENT_NET_PROOF_BUILD"
 if "$dispatch_only"; then
+	printf 'Step: submit a burst and wait for its last task\n'
 	printf 'Step: submit a change while another dispatch is blocked, then receive its hand-back\n'
-	go test ./internal/gateway -count=1 -run '^TestHandbackNoticeBeforeDispatchKeepsItsStep$' -v
+	go test ./internal/gateway -count=1 -run '^(TestDispatchCoalescesSustainedWritesAndDeliversLastTask|TestHandbackNoticeBeforeDispatchKeepsItsStep)$' -v
 	printf 'Step: open and scroll the hand-back at 80x24 and 120x34\n'
 	AGENT_NET_PROOF_MESSAGE=worker-handback go test ./internal/tui -count=1 -run '^TestWorkerNoticesProofScenario$' -v
 	printf 'Frames: %s\nErrors: none\n' "$AGENT_NET_PROOF_DIR"

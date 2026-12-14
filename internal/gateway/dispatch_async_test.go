@@ -219,6 +219,37 @@ func TestDispatchCoalescesBurstAndDeliversEveryTask(t *testing.T) {
 	}
 }
 
+func TestDispatchCoalescesSustainedWritesAndDeliversLastTask(t *testing.T) {
+	r := newDeliveryRig(t)
+	for _, owner := range []struct{ step, node string }{{"review", "reviewer"}, {"test", "tester"}} {
+		if err := r.s.AddArchitect(owner.node, "owner"); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: owner.step, Node: owner.node}, "owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.g.stepTaskQuietWindow = 20 * time.Millisecond
+	c := r.g.delivery()
+	start := time.Now()
+	const writes = 20
+	var last string
+	for i := range writes {
+		last = r.submit(r.a, r.workerSubmit(fmt.Sprintf("feature/sustained-%d", i), commitA)).Change.Change.ID
+	}
+	eventuallyWithin(t, 5*time.Second, "last submitted task", func() bool {
+		var count int
+		err := r.s.db.QueryRow(`SELECT count(*) FROM `+stepNoticesSQL+` WHERE session_id=? AND change_id=?`, r.caller, last).Scan(&count)
+		return err == nil && count == 1
+	})
+	elapsed := time.Since(start)
+	runs, maxRuns := c.SwapDispatchRuns(), int64(3+elapsed/(250*time.Millisecond))
+	t.Logf("%d writes, %d dispatch passes, elapsed %s", writes, runs, elapsed)
+	if runs > maxRuns {
+		t.Fatalf("%d writes caused %d dispatch passes in %s, want at most %d", writes, runs, elapsed, maxRuns)
+	}
+}
+
 func TestDispatchSeesCommittedSessionUpsert(t *testing.T) {
 	r := newDeliveryRig(t)
 	seen := make(chan string, 1)

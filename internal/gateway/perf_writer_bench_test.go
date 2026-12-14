@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -128,8 +130,23 @@ func benchFillMessages(b *testing.B, s *Store, size int64) []string {
 //
 // AGENT_NET_BENCH_SECONDS sets how long the load runs (default 10).
 func BenchmarkWriterHoldAndWait(b *testing.B) {
+	benchWriterHoldAndWait(b, false)
+}
+
+// BenchmarkWriterHoldAndWaitDispatch includes the handler that requests step
+// dispatch, so its writer and reader costs are part of the measured load.
+func BenchmarkWriterHoldAndWaitDispatch(b *testing.B) {
+	benchWriterHoldAndWait(b, true)
+}
+
+func benchWriterHoldAndWait(b *testing.B, dispatch bool) {
 	f := newBenchFixtureChanges(b, 300)
 	s := f.g.store
+	b.Cleanup(func() {
+		if coordinator := f.g.deliveryCoord.Load(); coordinator != nil {
+			coordinator.Close()
+		}
+	})
 	ids := benchFillMessages(b, s, benchWriterDBBytes)
 	var sessions []benchSession
 	for _, node := range f.nodes {
@@ -196,9 +213,23 @@ func BenchmarkWriterHoldAndWait(b *testing.B) {
 			default:
 			}
 			ss := sessions[n%len(sessions)]
-			ss.info.Status = []string{"idle", "busy"}[n%2]
+			status := n % 2
+			if dispatch {
+				status = (n + n/len(sessions)) % 2
+			}
+			ss.info.Status = []string{"idle", "busy"}[status]
 			start := time.Now()
-			if _, err := s.UpsertSession(ss.node, ss.info); err != nil {
+			var err error
+			if dispatch {
+				var raw []byte
+				raw, err = json.Marshal(protocol.SessionUpsert{Session: ss.info})
+				if err == nil {
+					_, err = f.g.handle(context.Background(), &nodeConn{id: ss.node}, "session.upsert", raw)
+				}
+			} else {
+				_, err = s.UpsertSession(ss.node, ss.info)
+			}
+			if err != nil {
 				b.Errorf("session upsert: %v", err)
 				return
 			}
@@ -239,6 +270,12 @@ func BenchmarkWriterHoldAndWait(b *testing.B) {
 	elapsed := time.Since(start)
 	b.StopTimer()
 	waitAfter := s.db.w.Stats()
+	var dispatches int64
+	if coordinator := f.g.deliveryCoord.Load(); coordinator != nil {
+		dispatches = coordinator.SwapDispatchRuns()
+	}
+	b.ReportMetric(float64(dispatches)/elapsed.Seconds(), "dispatches/s")
+	b.Logf("step dispatch passes: %d (%.2f/s)", dispatches, float64(dispatches)/elapsed.Seconds())
 
 	// The uses do not overlap, and every goroutine has stopped, so the spans
 	// are complete.

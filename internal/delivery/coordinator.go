@@ -20,6 +20,9 @@ const defaultStepTaskQuietWindow = 10 * time.Second
 const defaultStepTaskRecentWindow = 30 * time.Second
 const defaultStepTaskBatchCap = 25
 
+// Let the writer serve other work between passes when reports keep arriving.
+const dispatchCoalesceWindow = 250 * time.Millisecond
+
 // handbackHold is how long a caller's batch waits for the done notice of a
 // hand-back that has submitted its change, so both arrive as one message.
 const handbackHold = 30 * time.Second
@@ -416,19 +419,47 @@ func (c *Coordinator) startDispatcher() {
 
 func (c *Coordinator) runDispatcher() {
 	defer close(c.dispatchDone)
+	timer := time.NewTimer(dispatchCoalesceWindow)
+	if !timer.Stop() {
+		<-timer.C
+	}
+	defer timer.Stop()
+	var cooldown <-chan time.Time
+	pending := false
+	arm := func() {
+		timer.Reset(dispatchCoalesceWindow)
+		cooldown = timer.C
+	}
 	for {
 		select {
 		case <-c.dispatchStop:
 			return
 		case <-c.dispatchWake:
-			c.dispatchPass(c.dispatchCtx, protocol.Message{})
+			pending = true
+		case <-cooldown:
+			cooldown = nil
 		case job := <-c.dispatchJobs:
+			// This pass covers requests already committed before it starts.
+			pending = false
+			select {
+			case <-c.dispatchWake:
+			default:
+			}
 			ctx, cancel := context.WithCancel(job.ctx)
 			stop := context.AfterFunc(c.dispatchCtx, cancel)
 			c.dispatchPass(ctx, job.seed)
 			stop()
 			cancel()
 			close(job.done)
+			if cooldown != nil {
+				timer.Stop()
+			}
+			arm()
+		}
+		if pending && cooldown == nil {
+			pending = false
+			c.dispatchPass(c.dispatchCtx, protocol.Message{})
+			arm()
 		}
 	}
 }
