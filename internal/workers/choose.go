@@ -398,7 +398,7 @@ func (c *Coordinator) protectionNotes(order []protocol.WorkerModelChoice, choice
 	if len(setting.Providers) == 0 {
 		return nil
 	}
-	if c.isProtected(choice.Harness, choice.Model, setting) {
+	if IsProtected(choice.Harness, choice.Model, setting) {
 		reason := setting.Reason
 		if reason == "" {
 			reason = "your orchestrator's provider"
@@ -407,7 +407,7 @@ func (c *Coordinator) protectionNotes(order []protocol.WorkerModelChoice, choice
 	}
 	var notes []string
 	for _, candidate := range order {
-		if !c.isProtected(candidate.Harness, candidate.Model, setting) {
+		if !IsProtected(candidate.Harness, candidate.Model, setting) {
 			continue
 		}
 		if _, _, eligible, _ := protocol.WorkerCandidateFit(candidate.WorkerModelCandidate, level, scores, minimums); eligible {
@@ -425,12 +425,12 @@ func (c *Coordinator) protectedLastOrder(order []protocol.WorkerModelChoice, set
 	}
 	out := make([]protocol.WorkerModelChoice, 0, len(order))
 	for _, candidate := range order {
-		if !c.isProtected(candidate.Harness, candidate.Model, setting) {
+		if !IsProtected(candidate.Harness, candidate.Model, setting) {
 			out = append(out, candidate)
 		}
 	}
 	for _, candidate := range order {
-		if c.isProtected(candidate.Harness, candidate.Model, setting) {
+		if IsProtected(candidate.Harness, candidate.Model, setting) {
 			out = append(out, candidate)
 		}
 	}

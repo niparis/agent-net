@@ -719,10 +719,8 @@ func (g *Gateway) MachineGet(ctx context.Context, p protocol.MachineGetRequest) 
 				harnessErrors = append(harnessErrors, h.Name+": "+h.Error)
 				continue
 			}
+			// The live read already applied the model filter.
 			for _, id := range h.Models {
-				if p.ModelFilter != "" && !containsFold(id, p.ModelFilter) {
-					continue
-				}
 				row := protocol.MachineModelRow{Harness: h.Name, ID: id, Scores: protocol.ModelScoresFor(id, scores)}
 				if inventory[h.Name].LoginMissing(id) {
 					row.Login = protocol.LoginMissingLabel

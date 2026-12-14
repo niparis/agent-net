@@ -116,10 +116,6 @@ type Gateway struct {
 	limiter      *ratelimit.Limiter
 	opts         Options
 	store        *Store
-	// modelMu guards modelCache, the short-lived live model reads that keep a
-	// burst of MachineGet calls from running a harness each time.
-	modelMu    sync.Mutex
-	modelCache map[string]gatewayModelCacheEntry
 	// backupMu runs one gateway backup at a time.
 	backupMu sync.Mutex
 	ca       *authority

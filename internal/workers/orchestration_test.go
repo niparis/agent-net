@@ -134,9 +134,6 @@ func openOrchestration(t *testing.T) *orchestration {
 		SetWorkerSessionEnded:    func(string, string, ...int) error { return nil },
 		WithdrawForStoppedWorker: func(string) ([]protocol.Message, error) { return nil, nil },
 		SkipBriefChecks:          func() bool { return true },
-		IsProtected:              func(string, string, protocol.ProtectedProviders) bool { return false },
-		OwnerSaid:                func(protocol.WorkerStartFrame, protocol.AgentView) bool { return false },
-		ModelNamed:               func(m string) bool { return m != "" },
 		Pairs:                    func(...any) string { return "" },
 	})
 	t.Cleanup(o.c.Close)

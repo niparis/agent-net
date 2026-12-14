@@ -231,8 +231,10 @@ func TestProfileActionValidationAndAvailability(t *testing.T) {
 		ProfileCheckLimit: func() time.Duration {
 			return 5 * time.Second
 		},
-		LiveModels: func(context.Context, protocol.NodeView, string, string) (protocol.ModelListResult, error) {
-			return protocol.ModelListResult{Harnesses: []protocol.HarnessModels{{Name: "codex", Models: []string{"gpt-6.1-terra"}}}}, nil
+		NodeConn: func(string) NodeCall {
+			return func(context.Context, string, any) (json.RawMessage, error) {
+				return json.Marshal(protocol.ModelListResult{Harnesses: []protocol.HarnessModels{{Name: "codex", Models: []string{"gpt-6.1-terra"}}}})
+			}
 		},
 		ModelUsage:      func(string, string, time.Duration) (map[string]int, error) { return nil, nil },
 		FailedModels:    func(string, string) (map[string]time.Time, error) { return nil, nil },

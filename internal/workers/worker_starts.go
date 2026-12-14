@@ -260,7 +260,7 @@ func (s *Store) DeclareNotStarted(nodeID, ref, host, reason string) (rec WorkerS
 	if _, err = tx.Exec(`UPDATE worker_starts SET state='not_started', closed_at=? WHERE ref=? AND state IN ('open', 'starting')`, s.now().UnixNano(), ref); err != nil {
 		return
 	}
-	notice, noticed, err = s.deps.NotStartedNotice(tx, rec, host, reason)
+	notice, noticed, err = s.notStartedNotice(tx, rec, host, reason)
 	if err != nil {
 		return
 	}

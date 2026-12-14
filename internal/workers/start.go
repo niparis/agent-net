@@ -530,7 +530,7 @@ func (c *Coordinator) Start(ctx context.Context, nodeID string, p protocol.Worke
 		}
 		modelNote += fmt.Sprintf("uses pay-per-use provider (%s)", protocol.ProfileProvider(p.Harness, p.Model))
 	}
-	if !automatic && c.isProtected(p.Harness, p.Model, protected) {
+	if !automatic && IsProtected(p.Harness, p.Model, protected) {
 		if modelNote != "" {
 			modelNote += "; "
 		}
@@ -735,7 +735,7 @@ func (c *Coordinator) alternativeChoice(ctx context.Context, nodeID string, p pr
 // his own command line or TUI, or in his words, which the caller's daemon
 // found (owner_selected). A model he paused runs then (decision 0188).
 func (c *Coordinator) ownerNamedModel(p protocol.WorkerStartFrame, owner protocol.AgentView) bool {
-	return c.deps.ModelNamed(p.Model) && c.deps.OwnerSaid(p, owner)
+	return modelNamed(p.Model) && ownerSaid(p, owner)
 }
 
 // sameGrant reports whether a grant is for this harness and model.

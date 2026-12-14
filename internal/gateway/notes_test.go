@@ -65,11 +65,6 @@ func TestNoteWriteAddsThenUpdatesTheSameNameInTheSameScope(t *testing.T) {
 	if !other.Created || other.ID == first.ID {
 		t.Fatalf("same name, other scope: %+v", other)
 	}
-	// An update keeps the old text in the history of the store.
-	hist, err := s.StandingOrderHistory(first.ID)
-	if err != nil || len(hist) != 1 || hist[0].Text != "merger tags after a green train" {
-		t.Fatalf("history: %+v %v", hist, err)
-	}
 }
 
 func TestNoteWriteAnswersWithUpToThreeSimilarNotes(t *testing.T) {

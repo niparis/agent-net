@@ -19,9 +19,6 @@ import (
 // reply. The ordinary notice and the CTO's copy have distinct keys.
 const redirectReminderPrefix = "redirect-reminder"
 
-// redirectReminderKind is the nudge kind, so the CTO can pause it.
-const redirectReminderKind = "redirect_reminder"
-
 // needsRedirectReminderCheck tells whether a queued message is a redirect
 // notice, which is only delivered while its request is still open.
 func needsRedirectReminderCheck(m protocol.Message) bool {

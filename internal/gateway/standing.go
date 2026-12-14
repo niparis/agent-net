@@ -69,22 +69,3 @@ func (s *Store) RemoveStandingOrder(id string) (*protocol.StandingOrder, error) 
 	}
 	return &o, nil
 }
-
-func (s *Store) StandingOrderHistory(id string) ([]protocol.StandingOrder, error) {
-	rows, err := s.db.Query(`SELECT order_id,text,tags,changed_at,kind,area,ref FROM standing_order_history WHERE order_id=? ORDER BY rowid`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []protocol.StandingOrder{}
-	for rows.Next() {
-		var o protocol.StandingOrder
-		var tags string
-		if err := rows.Scan(&o.ID, &o.Text, &tags, &o.UpdatedAt, &o.Kind, &o.Area, &o.Ref); err != nil {
-			return nil, err
-		}
-		json.Unmarshal([]byte(tags), &o.Tags)
-		out = append(out, o)
-	}
-	return out, rows.Err()
-}

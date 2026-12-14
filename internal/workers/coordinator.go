@@ -37,7 +37,6 @@ type CoordDeps struct {
 	PickerTable    func() *protocol.PickerTable
 	OwnerQuotas    func(nodeID string) *protocol.Quotas
 	Hostname       func(nodeID string) string
-	IsProtected    func(harness, model string, setting protocol.ProtectedProviders) bool
 	NodeOnline     func(nodeID string) bool
 	NodesWithState func() ([]protocol.NodeView, error)
 	Nodes          func() ([]protocol.NodeView, error)
@@ -54,8 +53,6 @@ type CoordDeps struct {
 	PreviewMemoPut func(node string, key [32]byte, picks, reasons, models map[string]string)
 
 	ProfileCheckLimit func() time.Duration
-	LiveModels        func(ctx context.Context, node protocol.NodeView, harness, filter string) (protocol.ModelListResult, error)
-	TestModel         func(ctx context.Context, node protocol.NodeView, harness, model, effort string) (protocol.ModelTestResult, error)
 	ModelUsage        func(nodeID, harness string, window time.Duration) (map[string]int, error)
 	FailedModels      func(nodeID, harness string) (map[string]time.Time, error)
 	SucceededModels   func(nodeID, harness string) (map[string]time.Time, error)
@@ -103,15 +100,9 @@ type CoordDeps struct {
 	StoreMessage             func(p protocol.MsgSend) (protocol.Message, bool, error)
 	Withdraw                 func(id, actor string) (protocol.Message, error)
 	WithdrawForStoppedWorker func(sessionID string) ([]protocol.Message, error)
-	StartReportNotice        func(owner, id, body string) (protocol.Message, bool, error)
 
-	// Gateway rules and formats that code outside the worker moves also uses.
-	OwnerSaid            func(p protocol.WorkerStartFrame, owner protocol.AgentView) bool
-	ModelNamed           func(model string) bool
-	OneLine              func(s string, limit int) string
-	NotStartedReasonText func(reason string) string
-	MaxNotStartedReason  int
-	Pairs                func(kv ...any) string
+	// Gateway formats that code outside the worker moves also uses.
+	Pairs func(kv ...any) string
 }
 
 // Coordinator drives the worker decisions of one store. It runs no goroutine
@@ -123,6 +114,12 @@ type Coordinator struct {
 	// rotationMu orders the read and the write of the rotation one start
 	// makes, so two starts cannot take the same step. It is a leaf lock.
 	rotationMu sync.Mutex
+
+	// modelMu guards modelCache, the short-lived live model reads that keep a
+	// burst of calls from running a harness each time. It is a leaf lock: a
+	// machine is never called while it is held.
+	modelMu    sync.Mutex
+	modelCache map[string]modelCacheEntry
 
 	// resumes counts the restarts under way per session. resumesMu is a leaf
 	// lock.
@@ -180,13 +177,6 @@ func (c *Coordinator) hostname(nodeID string) string {
 		return c.deps.Hostname(nodeID)
 	}
 	return ""
-}
-
-func (c *Coordinator) isProtected(harness, model string, setting protocol.ProtectedProviders) bool {
-	if c.deps.IsProtected != nil {
-		return c.deps.IsProtected(harness, model, setting)
-	}
-	return false
 }
 
 func (c *Coordinator) queueCount() *atomic.Int64 {
