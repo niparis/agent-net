@@ -33,9 +33,10 @@ func TestStopWhileMCPReportIsBlocked(t *testing.T) {
 			}
 		}
 	}})
-	spec := stdioSpec("shutdown")
-	spec.NodeID, spec.Enabled = n.d.cfg.NodeID, true
-	n.d.mcp.reconcile([]protocol.MCPServer{spec})
+	// The server is added through the gateway, not by a direct reconcile: the
+	// node's first mcp.sync can still be on its way when startNode returns, and
+	// its empty list would stop a server the gateway does not know.
+	cliClient(t, n).mustCall("mcp_add", protocol.MCPAdd{Server: stdioSpec("shutdown")})
 	// The report follows the helper's start, a test binary under the race
 	// detector, its MCP handshake and its tool list. The daemon gives that up to
 	// probeTimeout per step, so the wait is scaled like the other waits for a
