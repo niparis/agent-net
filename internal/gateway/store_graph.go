@@ -798,7 +798,7 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 		if err = json.Unmarshal([]byte(data), &e); err != nil {
 			return err
 		}
-		if deliveryEdgeStep(e.Kind) != "" && !actorAllowed(actor, "rule") {
+		if protocol.DeliveryEdgeStep(e.Kind) != "" && !actorAllowed(actor, "rule") {
 			return reject("only the owner may change delivery step owners")
 		}
 		var current protocol.Edge
@@ -823,18 +823,18 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 			if e.Kind == protocol.EdgeReportsTo {
 				return reject(reportsToRefusal)
 			}
-			if deliveryEdgeStep(e.Kind) != "" && e.Kind != "deploys" {
+			if protocol.DeliveryEdgeStep(e.Kind) != "" && e.Kind != "deploys" {
 				var count int
 				if err = tx.QueryRow(`SELECT COUNT(*) FROM graph_edges WHERE target=? AND kind=? AND source<>?`, e.To, e.Kind, e.From).Scan(&count); err != nil {
 					return err
 				}
 				if count != 0 {
-					return reject("%s already has an owner for %s", e.To, deliveryEdgeStep(e.Kind))
+					return reject("%s already has an owner for %s", e.To, protocol.DeliveryEdgeStep(e.Kind))
 				}
 			}
 			owner := protocol.DeliveryOwnerFromSource(e.From)
 			if owner.Kind != protocol.OwnerNode {
-				source, ownerErr := protocol.DeliveryOwnerSource("@"+owner.Kind, deliveryEdgeStep(e.Kind))
+				source, ownerErr := protocol.DeliveryOwnerSource("@"+owner.Kind, protocol.DeliveryEdgeStep(e.Kind))
 				if ownerErr != nil || source != e.From {
 					return reject("invalid special delivery owner")
 				}
@@ -898,7 +898,7 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 		return err
 	}
 	maturityChanged := typ == "charter" && attr == "maturity" && old != value
-	ownerChanged := typ == "edge" && deliveryEdgeStep(attr) != ""
+	ownerChanged := typ == "edge" && protocol.DeliveryEdgeStep(attr) != ""
 	if maturityChanged || ownerChanged {
 		if err = bumpSettingsRevision(tx); err != nil {
 			return err
@@ -933,7 +933,7 @@ func (s *Store) SetEdge(e protocol.Edge, actor string, validate ...bool) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if deliveryEdgeStep(e.Kind) != "" {
+	if protocol.DeliveryEdgeStep(e.Kind) != "" {
 		s.refreshDeliveryTasks()
 		s.settingsNotify()
 	}
@@ -1097,11 +1097,11 @@ func setEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 	if e.Kind == protocol.EdgeReportsTo {
 		return reject(reportsToRefusal)
 	}
-	deliveryEdge := deliveryEdgeStep(e.Kind) != "" && e.Kind != "deploys"
+	deliveryEdge := protocol.DeliveryEdgeStep(e.Kind) != "" && e.Kind != "deploys"
 	if e.Kind != "depends" && e.Kind != "deploys" && !deliveryEdge {
 		return reject("invalid edge kind")
 	}
-	if deliveryEdgeStep(e.Kind) != "" && !actorAllowed(actor, "rule") {
+	if protocol.DeliveryEdgeStep(e.Kind) != "" && !actorAllowed(actor, "rule") {
 		return reject("only the owner may change delivery step owners")
 	}
 	if e.Mode != "" {
@@ -1113,7 +1113,7 @@ func setEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 		if !deliveryEdge {
 			return reject("special owner requires a delivery assignment")
 		}
-		resolved, err := protocol.DeliveryOwnerSource("@"+special.Kind, deliveryEdgeStep(e.Kind))
+		resolved, err := protocol.DeliveryOwnerSource("@"+special.Kind, protocol.DeliveryEdgeStep(e.Kind))
 		if err != nil {
 			return reject("%v", err)
 		}
@@ -1148,7 +1148,7 @@ func setEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 			return err
 		}
 		if count != 0 {
-			return reject("%s already has an owner for %s", e.To, deliveryEdgeStep(e.Kind))
+			return reject("%s already has an owner for %s", e.To, protocol.DeliveryEdgeStep(e.Kind))
 		}
 	}
 	return storeEdgeTx(tx, e, actor, now)
@@ -1178,7 +1178,7 @@ func storeEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 	if err = graphRecord(tx, "edge", e.From, e.Kind, previous, string(b), actor, now); err != nil {
 		return err
 	}
-	if deliveryEdgeStep(e.Kind) != "" {
+	if protocol.DeliveryEdgeStep(e.Kind) != "" {
 		if err := bumpSettingsRevision(tx); err != nil {
 			return err
 		}
@@ -1200,7 +1200,7 @@ func (s *Store) RemoveEdge(e protocol.Edge, actor string, validate ...bool) erro
 		}
 	}
 	e = legacyRefEdge(e)
-	if deliveryEdgeStep(e.Kind) != "" && !actorAllowed(actor, "rule") {
+	if protocol.DeliveryEdgeStep(e.Kind) != "" && !actorAllowed(actor, "rule") {
 		return reject("only the owner may change delivery step owners")
 	}
 	tx, err := s.db.Begin()
@@ -1219,7 +1219,7 @@ func (s *Store) RemoveEdge(e protocol.Edge, actor string, validate ...bool) erro
 	if err = graphRecord(tx, "edge", e.From, e.Kind, string(b), "", actor, s.now().UnixNano()); err != nil {
 		return err
 	}
-	if deliveryEdgeStep(e.Kind) != "" {
+	if protocol.DeliveryEdgeStep(e.Kind) != "" {
 		if err := bumpSettingsRevision(tx); err != nil {
 			return err
 		}
@@ -1230,7 +1230,7 @@ func (s *Store) RemoveEdge(e protocol.Edge, actor string, validate ...bool) erro
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if deliveryEdgeStep(e.Kind) != "" {
+	if protocol.DeliveryEdgeStep(e.Kind) != "" {
 		s.refreshDeliveryTasks()
 		s.settingsNotify()
 	}

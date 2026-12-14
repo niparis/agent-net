@@ -897,3 +897,22 @@ func TestChangeSubmitCrossProjectCaller(t *testing.T) {
 		t.Fatal("non-caller accepted")
 	}
 }
+
+// A project with no graph node reads the network approval rule. The unknown
+// node from the graph check must not become the answer.
+func TestApprovalPolicyFallsBackToNetworkRule(t *testing.T) {
+	t.Parallel()
+	r := newDeliveryRig(t)
+	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "network", Scope: "network",
+		Value: json.RawMessage(`"ask"`)}}, "owner", "test"); err != nil {
+		t.Fatal(err)
+	}
+	q := r.workerSubmit("agent-net/w_1", commitA)
+	q.Project = "web"
+	id := r.submit(r.a, q).Change.Change.ID
+	_, err := r.s.ClaimStep(r.a, protocol.StepClaimRequest{SessionID: r.caller, ChangeID: id,
+		StepRef: protocol.StepRef{Step: protocol.StepApprove, For: protocol.StepMerge}, Commit: commitA})
+	if err == nil || !strings.Contains(err.Error(), "requires the owner's written approval") {
+		t.Fatalf("claim merge approval under the network ask rule: %v", err)
+	}
+}

@@ -1,0 +1,423 @@
+package gateway
+
+// The delivery pipeline's store lives in internal/delivery. This file keeps
+// its one store on the gateway and forwards the signatures that gateway code
+// and the package's tests already use.
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/niparis/agent-net/internal/delivery"
+	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
+)
+
+// deliveryValue reads one delivery setting as a string.
+func deliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
+	return delivery.DeliveryValue(snap, key, repo)
+}
+
+// The delivery SQL and key prefixes are shared with gateway statements.
+const (
+	callerEscalationPrefix = delivery.CallerEscalationPrefix
+	sessionNoticeSQL       = delivery.SessionNoticeSQL
+	stepNotWaitingSQL      = delivery.StepNotWaitingSQL
+	unlinkedStepWhere      = delivery.UnlinkedStepWhere
+	emptyNudgeWhere        = delivery.EmptyNudgeWhere
+	stepNodePrefix         = delivery.StepNodePrefix
+	callerHoldersSQL       = delivery.CallerHoldersSQL
+	callerTaskOwner        = "/caller"
+	delegateTaskOwner      = "/delegate"
+	mergerTaskOwner        = "/merger"
+)
+
+var (
+	liveSessionSQL       = delivery.LiveSessionSQL
+	callerHolderLive     = delivery.CallerHolderLive
+	callerOfferedSession = delivery.CallerOfferedSession
+	callerLiveSession    = delivery.CallerLiveSession
+)
+
+func ownsOtherStepSQL(a string) string { return delivery.OwnsOtherStepSQL(a) }
+
+// deliveryQuerier is a *sql.DB or a *sql.Tx.
+type deliveryQuerier = delivery.Querier
+
+// waitingCallerTask is one unclaimed caller step with no live owner.
+type waitingCallerTask struct {
+	changeID, title, project, caller, ownerKey string
+	ref                                        protocol.StepRef
+	createdAt                                  int64
+}
+
+// sqlExecer is anything that runs one statement.
+type sqlExecer interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
+// deliverySession is what the gateway reads of a session for the delivery
+// frames: its machine, harness, model and the session that started it.
+type deliverySession struct {
+	node, harness, model, workerOwner string
+}
+
+func (d deliverySession) family() string {
+	if d.model == "" {
+		return ""
+	}
+	return protocol.ModelFamily(d.harness, d.model)
+}
+
+func callerLeadsFromContext(ctx context.Context) []string {
+	return delivery.CallerLeadsFromContext(ctx)
+}
+
+// callerHolder is the session that holds a caller's step.
+type callerLeadsKey = delivery.CallerLeadsKey
+
+func verifyReminderDue(ready, last time.Time) time.Time {
+	return delivery.VerifyReminderDue(ready, last)
+}
+
+type callerHolder struct {
+	session  string
+	byParent bool
+}
+
+// callerOnlyHolds keeps caller step tasks quiet while a caller does its own.
+type callerOnlyHolds struct{ inner *delivery.CallerOnlyHolds }
+
+func (h *callerOnlyHolds) holds(change, owner string, createdAt int64, session string) bool {
+	return h.inner.Holds(change, owner, createdAt, session)
+}
+
+// toDeliveryTarget converts the dispatch target to the store's target.
+func toDeliveryTarget(t nodeTaskTarget) delivery.TaskTarget {
+	return delivery.NewTaskTarget(t.id, t.owner, t.session, t.revision, t.ref, t.urgent, t.createdAt, t.isReminder, t.wasNotified, t.pullForward, t.noticeDue)
+}
+
+// delivery returns the store, made once with callbacks that read the gateway's
+// live fields, so a test hook set after start is still seen.
+func (s *Store) delivery() *delivery.Store {
+	s.deliveryOnce.Do(func() {
+		s.deliveryStore = delivery.NewStore(s.db, delivery.StoreDeps{
+			Now: func() time.Time { return s.now() },
+			Logf: func(event string, kv ...any) {
+				if s.logf != nil {
+					s.logf(event, kv...)
+				}
+			},
+			Settings:   s.SettingsSnapshot,
+			SettingsTx: func(tx *sql.Tx) (settings.Snapshot, error) { return s.settingsSnapshotTx(tx) },
+			BarRules:   s.BarRules,
+			MachineFacts: func(c protocol.Change, session string) string {
+				if s.machineFacts == nil {
+					return ""
+				}
+				return s.machineFacts(c, session)
+			},
+			LiteView:       liteChangeView,
+			ETagOf:         etagOf,
+			NudgeLookahead: nudgeLookahead,
+			RepoContext: func(project string) (string, settings.Snapshot, error) {
+				c, err := s.resolveRepoContext(project)
+				return c.Repo, c.Settings, err
+			},
+			ReadStamp: func() uint64 { return s.readStamp(topicTables[protocol.TopicChanges]) },
+			MergerLeads: func(q delivery.Querier, caller string) (map[string]string, error) {
+				return loadMergerLeads(q, caller)
+			},
+			SendToCTO: func(tx *sql.Tx, from, ref, body string) (protocol.Message, bool, error) {
+				return s.sendToCTO(tx, from, ref, body)
+			},
+			SendToLeadOrCTOTx: func(tx *sql.Tx, project, excludeSession, ref, body string) (protocol.Message, bool, error) {
+				return s.sendToLeadOrCTO(tx, project, excludeSession, ref, body)
+			},
+			LiveSession: func(q delivery.Querier, id string) (string, bool, error) { return liveSession(q, id) },
+			GraphKind: func(tx *sql.Tx, name string) (string, error) {
+				kind, err := graphKind(tx, name)
+				var r Rejection
+				if errors.As(err, &r) {
+					return kind, delivery.Rejection(r.Error())
+				}
+				return kind, err
+			},
+			StartDone:              s.startDoneForSession,
+			FixDefectTx:            s.fixDefectTx,
+			RefreshAfterAutoDefect: s.refreshAfterAutoDefect,
+			FindOwnerWords:         s.FindOwnerWords,
+			RefreshPickerLogged:    s.refreshPickerLogged,
+			LogMessage:             s.logMessage,
+			PickerStepCounts:       pickerStepCounts,
+			AutoDefectFromReport:   s.autoDefectFromReport,
+			NoteReworkCauseTx:      s.noteReworkCauseTx,
+			InsertFrictionTx:       insertFrictionTx,
+		})
+	})
+	return s.deliveryStore
+}
+
+// wrapDeliveryErr turns the store's refusal into the gateway's, so every
+// caller sees one Rejection type.
+func wrapDeliveryErr(err error) error {
+	var r delivery.Rejection
+	if errors.As(err, &r) {
+		return Rejection(r.Error())
+	}
+	return err
+}
+
+// Store methods used across the gateway.
+
+func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (protocol.ChangeSubmitResult, error) {
+	out, err := s.delivery().SubmitChange(machine, q)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) ReportStep(machine string, q protocol.StepReportRequest) (protocol.StepReportResult, error) {
+	out, err := s.delivery().ReportStep(machine, q)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) ReportOwnerStep(machine string, q protocol.StepReportRequest, ownerWords string) (protocol.StepReportResult, error) {
+	out, err := s.delivery().ReportOwnerStep(machine, q, ownerWords)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) ClaimStep(machine string, q protocol.StepClaimRequest) (protocol.StepClaimResult, error) {
+	out, err := s.delivery().ClaimStep(machine, q)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) GetChange(id string) (protocol.ChangeView, error) {
+	out, err := s.delivery().GetChange(id)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListResult, error) {
+	out, err := s.delivery().ListChanges(q)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) ReconcileChange(machine string, q protocol.ChangeReconcileRequest) (protocol.ChangeView, error) {
+	out, err := s.delivery().ReconcileChange(machine, q)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) DeliveryNeedsPush(project, machine, caller string) (bool, error) {
+	out, err := s.delivery().DeliveryNeedsPush(project, machine, caller)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) RecordTestRun(machine string, rec protocol.TestRun) (protocol.TestRunResult, error) {
+	out, err := s.delivery().RecordTestRun(machine, rec)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) repairExternalDone() error { return wrapDeliveryErr(s.delivery().RepairExternalDone()) }
+
+func (s *Store) backfillDeliveryTasks() error {
+	return wrapDeliveryErr(s.delivery().BackfillDeliveryTasks())
+}
+
+func (s *Store) retireObsoleteStepTasks() error {
+	return wrapDeliveryErr(s.delivery().RetireObsoleteStepTasks())
+}
+
+func (s *Store) stepMessageCurrent(id string) (bool, error) {
+	out, err := s.delivery().StepMessageCurrent(id)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) stepReminderCutoff() int64 { return s.delivery().StepReminderCutoff() }
+
+func (s *Store) sessionHasRecentStepMessage(session string, recentWindow time.Duration) (bool, error) {
+	out, err := s.delivery().SessionHasRecentStepMessage(session, recentWindow)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) stepMessageRecorded(t nodeTaskTarget, cutoff int64) (bool, error) {
+	out, err := s.delivery().StepMessageRecorded(toDeliveryTarget(t), cutoff)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) stepMessageRecordedAt(t nodeTaskTarget, cutoff int64, at time.Time) (bool, error) {
+	out, err := s.delivery().StepMessageRecordedAt(toDeliveryTarget(t), cutoff, at)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) clearTaskUrgent(t nodeTaskTarget) error {
+	return wrapDeliveryErr(s.delivery().ClearTaskUrgent(toDeliveryTarget(t)))
+}
+
+func (s *Store) stepTaskDeliverable(t nodeTaskTarget) (bool, error) {
+	out, err := s.delivery().StepTaskDeliverable(toDeliveryTarget(t))
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) storeStepTaskMessage(t nodeTaskTarget) (protocol.Message, error) {
+	out, err := s.delivery().StoreStepTaskMessage(toDeliveryTarget(t))
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) storeStepTaskMessages(targets []nodeTaskTarget) (protocol.Message, error) {
+	return s.storeStepTaskMessagesInternal(targets, false)
+}
+
+func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBatch bool) (protocol.Message, error) {
+	converted := make([]delivery.TaskTarget, len(targets))
+	for i, t := range targets {
+		converted[i] = toDeliveryTarget(t)
+	}
+	out, err := s.delivery().StoreStepTaskMessagesInternal(converted, forceBatch)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) stepWaiting(t nodeTaskTarget) (bool, string, error) {
+	active, note, err := s.delivery().StepWaiting(toDeliveryTarget(t))
+	return active, note, wrapDeliveryErr(err)
+}
+
+func (s *Store) wasWaiting(targets []nodeTaskTarget) string {
+	converted := make([]delivery.TaskTarget, len(targets))
+	for i, t := range targets {
+		converted[i] = toDeliveryTarget(t)
+	}
+	return s.delivery().WasWaiting(converted)
+}
+
+func (s *Store) stepContract(project, step string) string {
+	return s.delivery().StepContract(project, step)
+}
+
+func (s *Store) stepContracts(project string, refs []protocol.StepRef) string {
+	return s.delivery().StepContracts(project, refs)
+}
+
+func (s *Store) unownedCallerTasks(cutoff int64, snapshot ...string) ([]waitingCallerTask, error) {
+	tasks, err := s.delivery().UnownedCallerTasks(cutoff, snapshot...)
+	if err != nil {
+		return nil, wrapDeliveryErr(err)
+	}
+	out := make([]waitingCallerTask, len(tasks))
+	for i, t := range tasks {
+		out[i] = waitingCallerTask{changeID: t.ChangeID, title: t.Title, project: t.Project, caller: t.Caller, ownerKey: t.OwnerKey, ref: t.Ref, createdAt: t.CreatedAt}
+	}
+	return out, nil
+}
+
+func (s *Store) dropCallerEscalations(keep []string) error {
+	return wrapDeliveryErr(s.delivery().DropCallerEscalations(keep))
+}
+
+func (s *Store) repoLeadLiveness(repo string) (string, error) {
+	out, err := s.delivery().RepoLeadLiveness(repo)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) trainRunNoticeTx(tx *sql.Tx, project string, e protocol.Evidence, now time.Time) error {
+	return wrapDeliveryErr(s.delivery().TrainRunNoticeTx(tx, project, e, now))
+}
+
+func (s *Store) callerOnlyHold(reminderCutoff int64) *callerOnlyHolds {
+	return &callerOnlyHolds{inner: s.delivery().CallerOnlyHold(reminderCutoff)}
+}
+
+// Store methods that tests call through the gateway package.
+
+func (s *Store) deliveryPipeline(project string) (protocol.Pipeline, error) {
+	out, err := s.delivery().Pipeline(project)
+	return out, wrapDeliveryErr(err)
+}
+
+func (s *Store) deliverySession(id string) (deliverySession, bool, error) {
+	d, ok, err := s.delivery().Session(id)
+	return deliverySession{node: d.Node, harness: d.Harness, model: d.Model, workerOwner: d.WorkerOwner}, ok, wrapDeliveryErr(err)
+}
+
+func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool) (protocol.ChangeView, error) {
+	out, err := s.delivery().ChangeView(c, p, full)
+	return out, wrapDeliveryErr(err)
+}
+
+// Package functions the gateway and its tests still call.
+
+func queryChange(q deliveryQuerier, where string, args ...any) (protocol.Change, bool, error) {
+	return delivery.QueryChange(q, where, args...)
+}
+
+func scanChange(row interface{ Scan(...any) error }) (protocol.Change, error) {
+	return delivery.ScanChange(row)
+}
+
+func writeChange(tx *sql.Tx, c protocol.Change, insert bool) error {
+	return wrapDeliveryErr(delivery.WriteChange(tx, c, insert))
+}
+
+func insertEvidence(tx *sql.Tx, e protocol.Evidence) error {
+	return wrapDeliveryErr(delivery.InsertEvidence(tx, e))
+}
+
+func changeEvidence(q deliveryQuerier, id string) ([]protocol.Evidence, error) {
+	return delivery.ChangeEvidence(q, id)
+}
+
+func changeDiffers(a, b protocol.Change) bool { return delivery.ChangeDiffers(a, b) }
+
+func runLines(runs []protocol.TestRun, withHead bool) []string {
+	return delivery.RunLines(runs, withHead)
+}
+
+func (s *Store) queueSteps(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, now int64) error {
+	return wrapDeliveryErr(s.delivery().QueueSteps(tx, c, p, now))
+}
+
+func delegateAgents(tx *sql.Tx, c protocol.Change) ([]string, error) {
+	out, err := delivery.DelegateAgents(tx, c)
+	return out, wrapDeliveryErr(err)
+}
+
+func endStepTasks(tx *sql.Tx, where string, args ...any) error {
+	return wrapDeliveryErr(delivery.EndStepTasks(tx, where, args...))
+}
+
+func retireUnlinkedStepMessages(ex sqlExecer) (int64, error) {
+	return delivery.RetireUnlinkedStepMessages(ex)
+}
+
+func retireEmptyNudgeBatches(ex sqlExecer) (int64, error) {
+	return delivery.RetireEmptyNudgeBatches(ex)
+}
+
+func resolveCallerHolder(q deliveryQuerier, caller, step string) (callerHolder, error) {
+	h, err := delivery.ResolveCallerHolder(q, caller, step, mergerLeadsFunc)
+	return callerHolder{session: h.Session, byParent: h.ByParent}, err
+}
+
+func callerLeadsJSON(q deliveryQuerier, snapshot ...string) (string, error) {
+	return delivery.CallerLeadsJSON(q, mergerLeadsFunc, snapshot...)
+}
+
+func sessionActsForCaller(q deliveryQuerier, c protocol.Change, ref protocol.StepRef, session string) (bool, error) {
+	return delivery.SessionActsForCaller(q, c, ref, session, mergerLeadsFunc)
+}
+
+func sessionStandsForGoneCaller(q deliveryQuerier, c protocol.Change, ref protocol.StepRef, session string) (bool, error) {
+	return delivery.SessionStandsForGoneCaller(q, c, ref, session, mergerLeadsFunc)
+}
+
+func callerStepRefusal(q deliveryQuerier, c protocol.Change, ref protocol.StepRef) error {
+	return wrapDeliveryErr(delivery.CallerStepRefusal(q, c, ref, mergerLeadsFunc))
+}
+
+func claimNodeTask(tx *sql.Tx, c protocol.Change, ref protocol.StepRef, session, machine string, complete bool) (bool, error) {
+	out, err := delivery.ClaimNodeTask(tx, c, ref, session, machine, complete, mergerLeadsFunc)
+	return out, wrapDeliveryErr(err)
+}
+
+func mergerLeadsFunc(q delivery.Querier, caller string) (map[string]string, error) {
+	return loadMergerLeads(q, caller)
+}
