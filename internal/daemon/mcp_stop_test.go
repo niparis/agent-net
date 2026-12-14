@@ -36,9 +36,13 @@ func TestStopWhileMCPReportIsBlocked(t *testing.T) {
 	spec := stdioSpec("shutdown")
 	spec.NodeID, spec.Enabled = n.d.cfg.NodeID, true
 	n.d.mcp.reconcile([]protocol.MCPServer{spec})
+	// The report follows the helper's start, a test binary under the race
+	// detector, its MCP handshake and its tool list. The daemon gives that up to
+	// probeTimeout per step, so the wait is scaled like the other waits for a
+	// server to come up.
 	select {
 	case <-entered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(scaled(20 * time.Second)):
 		close(release)
 		t.Fatal("MCP report did not start")
 	}
