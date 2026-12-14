@@ -16,17 +16,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
 // roleSessionHarness starts a gateway and a Claude node with a temp HOME so
 // roleSession tests exercise the real sessionStart path in isolation.
-func roleSessionHarness(t *testing.T) (*testGateway, *claudeNode) {
+func roleSessionHarness(t *testing.T, cfg ...func(*Config)) (*testGateway, *claudeNode) {
 	t.Helper()
 	g := startGateway(t, t.TempDir(), "")
-	n := chiefStartNode(t, g)
+	n := chiefStartNode(t, g, cfg...)
 	return g, n
 }
 
@@ -269,9 +268,8 @@ func TestRoleSessionCustomComposableRole(t *testing.T) {
 }
 
 func TestRoleClaudeSessionUsesLoginShellPATH(t *testing.T) {
-	_, n := roleSessionHarness(t)
 	login := t.TempDir()
-	n.d.cfg.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+	_, n := roleSessionHarness(t, testLoginPATH(login))
 	daemonPath := os.Getenv("PATH")
 	t.Setenv("FAKE_CLAUDE_SERVICE_PATH", daemonPath)
 	state, err := filepath.EvalSymlinks(n.d.cfg.StateDir)
@@ -573,8 +571,8 @@ func TestRoleSessionChiefFromCTORoleSpec(t *testing.T) {
 	if _, ok := rec.Settings["hooks"]; ok {
 		t.Fatalf("recreated chief carries the CTO hook: %v", rec.Settings)
 	}
-	if _, ok := rec.Settings["env"]; ok {
-		t.Fatalf("recreated chief carries the CTO environment: %v", rec.Settings)
+	if env, _ := rec.Settings["env"].(map[string]any); len(env) != 1 || env["PATH"] != n.d.sessionSearchPATH() {
+		t.Fatalf("recreated chief environment = %v, want only the session PATH", env)
 	}
 }
 

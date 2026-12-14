@@ -139,6 +139,9 @@ func TestAgyStartedSessionRegistersWithoutASavedRow(t *testing.T) {
 }
 
 func TestAgyResumedProcessRegistersWithoutAHook(t *testing.T) {
+	if len(osProcessList()) == 0 {
+		t.Skip("process listing is unavailable in this sandbox")
+	}
 	d, _ := newOfflineDaemon(t)
 	cmd := fakeArgsAgy(t, t.TempDir(), nil, "--conversation", "resumed")
 	a := d.adapters["agy"].(*agyAdapter)
@@ -285,6 +288,9 @@ func TestAgySecondProcessTakesOverWhenItsFolderReadFails(t *testing.T) {
 // knows the prompt is free, so the session must not wait for the screen to say
 // so.
 func TestAgyResumeKeepsItsIdleStateWhenDiscoveryCameFirst(t *testing.T) {
+	if len(osProcessList()) == 0 {
+		t.Skip("process listing is unavailable in this sandbox")
+	}
 	d, _ := newOfflineDaemon(t)
 	cwd := t.TempDir()
 	cmd := fakeResumedAgy(t, cwd, "resumed", nil)

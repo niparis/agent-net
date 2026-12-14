@@ -18,6 +18,13 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
+// testLoginPATH supplies the login shell result before a test daemon starts.
+func testLoginPATH(path string) func(*Config) {
+	return func(c *Config) {
+		c.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return path }}
+	}
+}
+
 // fakeLoginShell is a login shell (named sh, as the lookup requires a known
 // shell) that prints noise as a profile would, counts its runs, and answers the
 // PATH probe with a PATH of its own. It sets $SHELL to it.

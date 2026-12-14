@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -20,10 +19,14 @@ type wakeRig struct {
 	id, repo, listing, calls string
 }
 
-func newWakeRig(t *testing.T, state string) wakeRig {
+func newWakeRig(t *testing.T, state string, cfg ...func(*Config)) wakeRig {
 	t.Helper()
 	g := startGateway(t, t.TempDir(), "")
-	c := startClaudeNode(t, g, shortSet)
+	c := startClaudeNodeWith(t, g, shortSet, func(c *Config) {
+		for _, change := range cfg {
+			change(c)
+		}
+	})
 	repo := newRepo(t, "shop")
 	listing, calls := filepath.Join(t.TempDir(), "agents.json"), filepath.Join(t.TempDir(), "calls")
 	b, _ := json.Marshal([]map[string]string{{"id": wakeNative[:8], "cwd": repo, "state": state}})
@@ -56,8 +59,7 @@ func (r wakeRig) listCalls() int {
 func TestWakeClaudeUsesLoginShellPATH(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	login := t.TempDir()
-	r := newWakeRig(t, "done")
-	r.c.d.cfg.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+	r := newWakeRig(t, "done", testLoginPATH(login))
 	daemonPath := os.Getenv("PATH")
 	t.Setenv("FAKE_CLAUDE_SERVICE_PATH", daemonPath)
 	if err := r.c.d.wakeRetiredClaude(context.Background(), r.id, ""); err != nil {

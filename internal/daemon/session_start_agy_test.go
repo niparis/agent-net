@@ -57,8 +57,7 @@ func TestSessionStartAgyUsesLoginShellPATH(t *testing.T) {
 func TestSessionResumeAgyUsesLoginShellPATH(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	login := t.TempDir()
-	rg := newResumedAgyRig(t, scaled(8*time.Second))
-	rg.n.d.cfg.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+	rg := newResumedAgyRig(t, scaled(8*time.Second), testLoginPATH(login))
 	daemonPath := os.Getenv("PATH")
 	var r sessionStartTestResult
 	mustJSON(t, rg.n.cli.mustCall("session_resume", map[string]string{"session_id": rg.id}), &r)
@@ -1024,7 +1023,7 @@ type resumedAgyRig struct {
 	id     string
 }
 
-func newResumedAgyRig(t *testing.T, timeout time.Duration) *resumedAgyRig {
+func newResumedAgyRig(t *testing.T, timeout time.Duration, cfg ...func(*Config)) *resumedAgyRig {
 	t.Helper()
 	_, log := fakeOpenHerdr(t)
 	g := startGateway(t, t.TempDir(), "")
@@ -1034,6 +1033,9 @@ func newResumedAgyRig(t *testing.T, timeout time.Duration) *resumedAgyRig {
 	n := startWorkerNode(t, g, set, func(c *Config) {
 		c.HarnessPaths = bins
 		c.AgySummaries = fakeAgySummaries(t)
+		for _, change := range cfg {
+			change(c)
+		}
 	})
 	repo := newRepo(t, "shop")
 	n.register(t, repo)
