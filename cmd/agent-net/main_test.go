@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 )
@@ -55,5 +56,17 @@ func TestBareAgentNetNeedsBothTerminals(t *testing.T) {
 	var stderr strings.Builder
 	if code := run(context.Background(), nil, &stderr); code != 2 {
 		t.Fatalf("exit code %d, want 2", code)
+	}
+}
+
+// A character device is not always a terminal.
+func TestDevNullIsNotATerminal(t *testing.T) {
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isTerminal(f) {
+		t.Fatalf("%s is reported as a terminal", os.DevNull)
 	}
 }

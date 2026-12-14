@@ -3,6 +3,8 @@ package ptyproxy
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -17,6 +19,8 @@ import (
 )
 
 type Proxy struct {
+	// Ctx ends the command when it is cancelled. Nil means never.
+	Ctx   context.Context
 	Cmd   *exec.Cmd
 	Title string
 	Name  string
@@ -30,6 +34,24 @@ type Proxy struct {
 // the owner reads the command's own reason and not only its exit status. It is
 // "" when the command printed nothing.
 func (p *Proxy) LastLines(n int) string { return p.tail.lastLines(n) }
+
+// InputGone says whether a read error means the input will never give another
+// byte, as when the terminal is closed.
+func InputGone(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, syscall.EIO) ||
+		errors.Is(err, syscall.EBADF) || errors.Is(err, syscall.ENXIO)
+}
+
+// terminalFile is the file behind one end of the proxy, or nil.
+func terminalFile(end any) *os.File {
+	switch f := end.(type) {
+	case *os.File:
+		return f
+	case interface{ TerminalFile() *os.File }:
+		return f.TerminalFile()
+	}
+	return nil
+}
 
 func New(cmd *exec.Cmd) *Proxy         { return &Proxy{Cmd: cmd} }
 func (p *Proxy) SetStdin(r io.Reader)  { p.in = r }
@@ -47,7 +69,9 @@ func (p *Proxy) Run() error {
 	// A terminal read is unblocked by Cancel, so wait for it before Close.
 	// A pipe reader has no such cancel and is closed by its owner.
 	var readerWG sync.WaitGroup
-	if _, ok := p.in.(*os.File); ok {
+	inFile := terminalFile(p.in)
+	inputIsTerminal := inFile != nil && term.IsTerminal(inFile.Fd())
+	if inFile != nil {
 		defer readerWG.Wait()
 	}
 	defer input.Cancel()
@@ -87,7 +111,7 @@ func (p *Proxy) Run() error {
 			_ = pty.Setsize(pt, ws)
 		}
 	}
-	if f, ok := p.in.(*os.File); ok {
+	if f := inFile; f != nil {
 		if state, e := term.MakeRaw(f.Fd()); e == nil {
 			defer term.Restore(f.Fd(), state)
 		}
@@ -116,6 +140,7 @@ func (p *Proxy) Run() error {
 		close(outputDone)
 	}()
 	escaped := make(chan struct{}, 1)
+	gone := make(chan struct{}, 1)
 	inputDone := make(chan struct{})
 	defer close(inputDone)
 	type readResult struct {
@@ -158,6 +183,9 @@ func (p *Proxy) Run() error {
 				}
 				if result.err != nil {
 					matcher.flush(pt)
+					if inputIsTerminal && InputGone(result.err) {
+						gone <- struct{}{}
+					}
 					return
 				}
 				if timer != nil {
@@ -182,9 +210,12 @@ func (p *Proxy) Run() error {
 	}()
 	wait := make(chan error, 1)
 	go func() { wait <- p.Cmd.Wait() }()
-	select {
-	case err = <-wait:
-	case <-escaped:
+	var cancelled <-chan struct{}
+	if p.Ctx != nil {
+		cancelled = p.Ctx.Done()
+	}
+	// end stops the command when the owner leaves it or the terminal is gone.
+	end := func() {
 		restoreSize()
 		signalGroup(p.Cmd.Process, syscall.SIGHUP)
 		select {
@@ -197,6 +228,15 @@ func (p *Proxy) Run() error {
 		// leaves its terminal client and ssh. End them before the TUI returns.
 		signalGroup(p.Cmd.Process, syscall.SIGKILL)
 		err = nil
+	}
+	select {
+	case err = <-wait:
+	case <-escaped:
+		end()
+	case <-gone:
+		end()
+	case <-cancelled:
+		end()
 	}
 	restoreSize()
 	status.close()
@@ -239,8 +279,8 @@ const outputDrainMax = 2 * time.Second
 // is a terminal.
 func (p *Proxy) terminal() *os.File {
 	for _, end := range []any{p.in, p.out} {
-		f, ok := end.(*os.File)
-		if !ok {
+		f := terminalFile(end)
+		if f == nil {
 			continue
 		}
 		if ws, err := pty.GetsizeFull(f); err == nil && ws.Cols > 0 && ws.Rows > 0 {

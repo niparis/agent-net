@@ -32,6 +32,7 @@ import (
 	"github.com/niparis/agent-net/internal/tui"
 	"github.com/niparis/agent-net/internal/upgrade"
 	sysusage "github.com/niparis/agent-net/internal/usage"
+	"golang.org/x/term"
 )
 
 // version is set at build time: -ldflags "-X main.version=v1.2.3".
@@ -85,9 +86,10 @@ var (
 	runTUI           = cmdTUI
 )
 
+// isTerminal asks the terminal itself: /dev/null and a revoked macOS PTY are
+// character devices but not terminals.
 func isTerminal(f *os.File) bool {
-	fi, err := f.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(int(f.Fd()))
 }
 
 func main() {
@@ -569,7 +571,7 @@ func cmdMessages(ctx context.Context, args []string) error {
 func cmdTUI(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("tui", flag.ExitOnError)
 	fs.Parse(args)
-	if fi, err := os.Stdout.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+	if !isTerminal(os.Stdout) {
 		return errors.New("tui needs a terminal; use `agent-net list --json` in a script")
 	}
 	return tui.Run(ctx, tui.NewDaemonSource(daemon.SocketPath()), version)
