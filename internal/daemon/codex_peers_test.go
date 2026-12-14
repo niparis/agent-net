@@ -24,12 +24,22 @@ import (
 
 const envFakeCodexShim = "FAKE_CODEX_SHIM"
 
-// fakeCodexShim is `agent-net mcp --codex`: the real server code, run by the
-// test binary as a child of the test (which plays the Codex app server).
+// ctoShim is the value of envFakeCodexShim that runs `agent-net cto-mcp --codex`.
+const ctoShim = "cto"
+
+// fakeCodexShim is `agent-net mcp --codex`, or `agent-net cto-mcp --codex`: the
+// real server code, run by the test binary as a child of the test (which plays
+// the Codex app server).
 func fakeCodexShim() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
-	if err := mcpserver.RunCodex(ctx, os.Getenv("AGENT_NET_SOCKET"), mcpserver.Options{Version: "dev", NoAutoUpgrade: true}); err != nil {
+	run := func() error {
+		return mcpserver.RunCodex(ctx, os.Getenv("AGENT_NET_SOCKET"), mcpserver.Options{Version: "dev", NoAutoUpgrade: true})
+	}
+	if os.Getenv(envFakeCodexShim) == ctoShim {
+		run = func() error { return mcpserver.RunCTOCodex(ctx, os.Getenv("AGENT_NET_SOCKET"), "dev") }
+	}
+	if err := run(); err != nil {
 		os.Stderr.WriteString("shim: " + err.Error() + "\n")
 	}
 }
@@ -68,6 +78,8 @@ type fakeShared struct {
 	archived     map[string]*fakeThread
 	archiveError string
 	queued       []fakeQueued
+	// items replaces what thread/read answers for a thread.
+	items map[string][]any
 	// steers holds the turn/steer calls, in order (decision 0180).
 	steers []fakeSteer
 	// turns holds the prompts of turn/start, in order.
@@ -82,6 +94,8 @@ type fakeShared struct {
 	// extraRoots counts skills/extraRoots/set calls. The real method is
 	// server-wide, so any owner-session call would change every thread there.
 	extraRoots int
+	// unsubscribed and resumed hold the thread IDs of those calls, in order.
+	unsubscribed, resumed []string
 }
 
 func startFakeShared(t *testing.T) *fakeShared {
@@ -217,6 +231,7 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			ThreadID            string `json:"threadId"`
 			ClientUserMessageID string `json:"clientUserMessageId"`
 			ExpectedTurnID      string `json:"expectedTurnId"`
+			IncludeTurns        bool   `json:"includeTurns"`
 			Input               []struct {
 				Text string `json:"text"`
 			} `json:"input"`
@@ -244,8 +259,14 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			reply(map[string]any{}, "")
 			f.notifyWith("thread/archived", map[string]any{"threadId": p.ThreadID})
 			continue
+		case "thread/unsubscribe":
+			f.unsubscribed = append(f.unsubscribed, p.ThreadID)
+			f.mu.Unlock()
+			reply(map[string]any{}, "")
+			continue
 		case "thread/resume":
 			id := p.ThreadID
+			f.resumed = append(f.resumed, id)
 			var params map[string]any
 			json.Unmarshal(m.Params, &params)
 			// Policy fields on a subscription do not replace the loaded thread's
@@ -275,7 +296,7 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			json.Unmarshal(m.Params, &params)
 			f.threads[id] = &fakeThread{ID: id, Cwd: p.Cwd, Model: p.Model, Status: "idle", Source: "appServer", DeveloperInstructions: p.DevInstr, Params: params}
 			f.mu.Unlock()
-			reply(map[string]any{"thread": map[string]any{"id": id}}, "")
+			reply(map[string]any{"thread": map[string]any{"id": id}, "model": firstNonEmpty(p.Model, "fake-model")}, "")
 			f.notify("thread/started")
 			continue
 		case "thread/loaded/list":
@@ -309,8 +330,24 @@ func (f *fakeShared) handle(w http.ResponseWriter, r *http.Request) {
 			if th.Status == "active" {
 				status["activeFlags"] = append([]string{}, th.Flags...)
 			}
+			turns := []any{}
+			f.mu.Lock()
+			items, set := f.items[th.ID]
+			f.mu.Unlock()
+			if p.IncludeTurns && set {
+				turns = append(turns, map[string]any{"items": items})
+			} else if p.IncludeTurns {
+				for _, q := range f.queue() {
+					if q.Thread == th.ID {
+						turns = append(turns, map[string]any{"items": []any{
+							map[string]any{"type": "userMessage", "content": []any{map[string]any{"type": "text", "text": q.Text}}},
+							map[string]any{"type": "agentMessage", "text": "codex done"},
+						}})
+					}
+				}
+			}
 			reply(map[string]any{"thread": map[string]any{"id": th.ID, "cwd": th.Cwd, "name": name, "model": th.Model,
-				"ephemeral": th.Ephemeral, "parentThreadId": parent, "source": src, "status": status}}, "")
+				"ephemeral": th.Ephemeral, "parentThreadId": parent, "source": src, "status": status, "turns": turns}}, "")
 			continue
 		case "skills/extraRoots/set":
 			f.extraRoots++
@@ -652,13 +689,18 @@ type codexShim struct {
 
 func startCodexShim(t *testing.T, n *node) *codexShim {
 	t.Helper()
+	return startShim(t, n, "1")
+}
+
+func startShim(t *testing.T, n *node, kind string) *codexShim {
+	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=XXX")
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, helperEnv+"=") { // the shim is not the fake MCP server
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	cmd.Env = append(cmd.Env, envFakeCodexShim+"=1", "AGENT_NET_SOCKET="+n.sock)
+	cmd.Env = append(cmd.Env, envFakeCodexShim+"="+kind, "AGENT_NET_SOCKET="+n.sock)
 	stdin, _ := cmd.StdinPipe()
 	stdout, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {

@@ -40,8 +40,6 @@ func TestOpenCodeCallersDiscoverRoutesViaAdapter(t *testing.T) {
 		case "GET /openapi.json":
 			discoveries.Add(1)
 			fmt.Fprint(w, spec)
-		case "GET /api/agent":
-			json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"name": "cto", "permissions": ctoPermissions()}}})
 		case "GET /api/session/active":
 			fmt.Fprint(w, `{"data":{"ses_1":{"type":"running"}}}`)
 		case "GET /api/session/ses_1":
@@ -56,18 +54,6 @@ func TestOpenCodeCallersDiscoverRoutesViaAdapter(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-
-	t.Run("cto_tools", func(t *testing.T) {
-		discoveries.Store(0)
-		d := &Daemon{log: log.New(io.Discard, "", 0)}
-		d.cto.base = server.URL
-		if err := d.checkOpenCodeCTOAgent(context.Background(), []byte(`{"version":"2.2.6"}`)); err != nil {
-			t.Fatal(err)
-		}
-		if discoveries.Load() == 0 {
-			t.Fatal("checkOpenCodeCTOAgent did not discover routes through adapter")
-		}
-	})
 
 	t.Run("worker_stats_context_and_failure", func(t *testing.T) {
 		discoveries.Store(0)

@@ -60,12 +60,11 @@ const CTOCompactionThreshold = 50
 // Auto-compaction is a normal setting: sessions.compaction_threshold_percent
 // at the CTO agent level.
 type CTOSettings struct {
-	Title         string `json:"title,omitempty"`
-	Model         string `json:"model"`
-	Harness       string `json:"harness"`
-	OpenCodeModel string `json:"opencode_model"`
-	ClaudeModel   string `json:"claude_model"`
-	CodexModel    string `json:"codex_model,omitempty"`
+	Title       string `json:"title,omitempty"`
+	Model       string `json:"model"`
+	Harness     string `json:"harness"`
+	ClaudeModel string `json:"claude_model"`
+	CodexModel  string `json:"codex_model,omitempty"`
 	// Models is the CTO's ordered model list (decision 0162). The first entry
 	// that passes the gate runs the CTO; the harness changes with the entry.
 	Models []RoleModel `json:"models,omitempty"`
@@ -125,7 +124,7 @@ type CTOGraphChange struct {
 
 // CTOHarnesses are the harnesses the CTO runs on, in the order the settings
 // form lists them. Each can be woken by a message and resumed.
-var CTOHarnesses = []string{"claude", "opencode", "codex"}
+var CTOHarnesses = []string{"claude", "codex"}
 
 // PiRoleReason is why no role runs on Pi (decision 0171).
 const PiRoleReason = "Pi cannot be woken by a message yet"

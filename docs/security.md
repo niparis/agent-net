@@ -91,16 +91,7 @@ Brief overlap checks read tracked paths at the selected repository's base commit
 
 Worker profiles are stored at the gateway. The list is public: any session except a worker, the CTO included, may read it. The owner CLI and bound non-worker agent sessions may add or remove them. The private CTO may add or remove profiles at once. The daemon and gateway both reject worker sessions, and the gateway verifies that the requesting session belongs to the sending node. It resolves each added model against the harness's live model list on the chosen machines and records the requester and time. The gateway does not verify that an agent received an owner's instruction, so agents must follow their normal instruction and approval rules. Registered profiles remain subject to the owner-controlled worker provider filter. Automatic choice also requires the task to be at the profile's maximum difficulty or exactly one level below it. The maximum is the highest level whose score minimum it meets. Ineligible profiles have no rotation weight. When none qualify, the start fails with registration guidance; explicit model requests override this eligibility rule and the start note says when they do. Recent failure and success marks apply only to the same node and harness.
 
-The OpenCode CTO server binds only to localhost and requires a random password.
-Its data, state, configuration and cache are private to the daemon. The OpenCode
-agent-net plugin is disabled in that process. The private configuration copies
-the owner's OpenCode provider and other general settings, without plugins.
-It excludes the owner's agents, MCP servers, permissions and instructions to keep
-the CTO's tools private. The CTO's own OpenCode rules allow the agent-net CTO
-tools, and reads of `*.env` and `*.env.*` files without a prompt, because nobody
-answers a prompt for an unwatched CTO. Other reads, shell commands and edits
-follow OpenCode's defaults, which the real-server check in
-`cto_opencode_real_test.go` records (decision 0171). The Claude Code CTO uses the
+The Claude Code CTO uses the
 owner's Claude login and a background session in a private working directory.
 Its session receives `--strict-mcp-config` and a private MCP configuration that
 contains only `agent-net cto-mcp`, not the ordinary agent-net MCP server. The
@@ -113,15 +104,16 @@ as peer input with the body quoted as data.
 The CTO has full power ([decision 0157](decisions/0157-cto-full-power-and-own-folders.md)).
 Claude has its built-in tools and loads the owner's Claude settings, hooks and
 plugins; only its MCP configuration stays strict, with `agent-net cto-mcp` as
-the one agent-net server. OpenCode's `cto` agent has no built-in deny rules and
-allows the private CTO MCP namespace. The Codex CTO runs in its own private app
-server with approval `never` and the `danger-full-access` sandbox, and its one
-agent-net MCP server is `agent-net cto-mcp`, whose tools are approved in its
-config. A request for approval that still reaches the daemon is accepted and
-logged as `cto.codex_request`: nobody watches the thread to answer it. The
-`cto-mcp` channel admits a process only when it descends from the CTO's Claude
-job, its private OpenCode server or its private Codex app server; a Codex
-session in the owner's shared app server is not admitted. The CTO runs as the owner's operating
+the one agent-net server. The Codex CTO is a thread of the owner's shared Codex
+app server with approval `never` and the `danger-full-access` sandbox, and its
+one agent-net MCP server is `agent-net cto-mcp --codex`, whose tools are
+approved in its thread config. Any process of the owner's user that reaches that
+server's control socket can talk to the thread, as to any of the owner's
+threads. The `cto-mcp` channel admits a process of Claude's only when it
+descends from the CTO's Claude job. It admits a Codex one only when its parent
+is the shared app server the daemon is connected to and the thread Codex names
+for the call is the CTO's active thread; every other thread of that server is
+refused, as is a call that names no thread. The CTO runs as the owner's operating
 system user, so it can do what that user can do; the owner's Claude Code
 permission settings decide which built-in calls ask first.
 
@@ -131,7 +123,7 @@ owner-only list: `node_remove`, `repo_archive`, `agent_tombstone`,
 `machine_remove`, `machine_rotate`, `process_stop` and `app_revoke`.
 For those it gives no decision, so Claude Code asks the owner.
 The hook reads only the hook input and never fails open on input it cannot read.
-The OpenCode CTO has no such hook: as before, its `cto_op` calls run without a
+The Codex CTO has no such hook: its `cto_op` calls run without a
 harness prompt. In both harnesses node removal, agent tombstone, repo archive,
 machine removal and token rotation run only on the owner's verified words in
 agent-net (decision [0199](decisions/0199-remove-cto-proposals.md)).
@@ -154,9 +146,6 @@ a plain-text `backgrounded` notice and instructions to attach, read logs and
 stop the session. Standard error said `Starting background service`.
 There was no JSON system init record or effective-tool list. The probe's job
 was stopped afterward. Startup therefore does not depend on such a record.
-
-OpenCode's `GET /api/agent` must list an enabled `cto` agent; otherwise startup
-stops. Fake harnesses test these checks.
 
 The private MCP server classifies calls as public read, talk, immediate change
 or owner-only. Only node removal, agent tombstone, repo archive, machine removal
@@ -188,8 +177,8 @@ and of the resume, for every call from the CTO's tools: `session_change`, the
 operator methods `session_stop` and `session_resume` through `settings_change`
 or `cto_op`, an owner-only action on the owner's words, and the restart. It
 answers "the CTO cannot stop, resume or restart its own session; only the owner
-can". A `process_stop` from the CTO refuses its own OpenCode server, Codex app
-server and Claude job for the same reason. The owner's own `process_stop` may
+can". A `process_stop` from the CTO refuses its own Claude job, and the shared
+Codex app server while the CTO has a thread on it, for the same reason. The owner's own `process_stop` may
 still stop them.
 
 **Connected apps.** The owner manages connected apps in TUI Settings: list
@@ -558,7 +547,7 @@ Every other text takes agent-net's labelled frame (`from-name="agent-net"`, with
 
 When Claude does not start a turn for a delivered message, the daemon sends the same frame once more, with the same label. If it then restarts the CTO's Claude conversation, the message becomes the first prompt, and that prompt is the same frame. So a retry of a peer, bot, CTO or agent-net text keeps `from-name="agent-net"` and its label, and never becomes bare text or the owner's frame. A retry of owner text keeps the owner frame. Every copy carries the message ID, so the check can see the turn the restart took.
 
-The frame starts with `<cross-session-message`, so the prompt hook does not count a retry as the owner's words. The owner's own text was recorded when he sent it. The Codex and OpenCode CTO paths send the labelled text itself on a retry and keep the label the same way.
+The frame starts with `<cross-session-message`, so the prompt hook does not count a retry as the owner's words. The owner's own text was recorded when he sent it. The Codex CTO path sends the labelled text itself on a retry and keeps the label the same way. A text that carries an agent-net label is never kept as the owner's words from the CTO's Codex thread.
 
 ### Accepting peer messages in Claude Code
 
@@ -1120,7 +1109,7 @@ The CTO design lists what its rules leave open ([design section 10](design/cto-a
 - **An action shaped by public data.** The CTO reads only public data, and nothing it reads runs anything. Injected text can still shape an immediate action.
 - **A forged CTO note or flag.** The CTO send path sets the CTO flag, and the gateway accepts it only from the recorded CTO session. As elsewhere, the gateway trusts enrolled daemons to set it honestly.
 - **A wrong process is stopped.** The CTO can stop any process of the owner's user that is not a known session, worker, the daemon or the gateway, and nothing undoes it. The refusals stop the CTO from touching system processes or agent-net itself. They do not tell an orphan from a process the owner still needs. The audit line names every process that was stopped.
-- **The trust boundary.** It stays the owner's operating-system user. A process of that user can type into the CTO box or read the OpenCode password. Rule 1 gives it no owner power beyond what the owner gate already exposes.
+- **The trust boundary.** It stays the owner's operating-system user. A process of that user can type into the CTO box or talk to the shared Codex app server. Rule 1 gives it no owner power beyond what the owner gate already exposes.
 
 ## Reporting a problem
 
@@ -1179,7 +1168,7 @@ An approval is for one exact action. Owner-only actions executed by the CTO (`de
 
 Rejection and escalation outcomes stay in `graph_outcomes` (read via `query.outcome_inbox`, resolved via `outcome.resolve` / operator `outcome_overrule` / CTO `answer` `kind: "outcome"`), gated by the owner operator check. As with other owner operations, a compromised enrolled machine is within the trust boundary. Maturity guidance tells agents to request approval for an exact merge or critical deploy through their lead or the CTO, so a message body claiming approval does not stand in for a verified owner decision.
 
-The full CTO UI attaches as a client of the private OpenCode server or Claude background session. CTO tools still run in the CTO process tree and pass the same private-tool process checks.
+The full CTO UI attaches as a client of the shared Codex app server or the Claude background session. CTO tools still pass the same peer checks.
 
 ### CTO session and project starts
 
@@ -1334,7 +1323,7 @@ What limits it:
 
 - **Only the owner path.** The operator method `process_stop` is refused for agent clients and for a command line inside an agent session's process tree. The gateway accepts the relay frame only from the owner session of the calling machine, and the target machine checks the owner flag again. A forged frame needs a machine token, like every other owner frame.
 - **A named machine.** `node_id` is required. A stop never defaults to the local machine, so a stop cannot land on the wrong machine because a field was left out.
-- **What is refused.** Pid 1 and any number below 1 (so a signal can never reach a process group); the daemon itself; any `agent-net daemon` or `agent-net gateway` process; any session or worker the daemon knows by its registered process ID; for a call from the CTO, its own harness process (its private OpenCode server, its Codex app server or its Claude job), because the CTO does not stop itself (decision 0157), while the owner's own stop goes through; any process that is not owned by the daemon's own user (real and effective user ID both checked), so system processes and other users' processes are never signalled; and the Claude Code background sessions (below). These are the only refusals. A process of the owner's user that the daemon does not know, for example the owner's editor or a shell, is not refused. A parent or child of a live agent-net session is not refused either: only the registered process of the session or worker is.
+- **What is refused.** Pid 1 and any number below 1 (so a signal can never reach a process group); the daemon itself; any `agent-net daemon` or `agent-net gateway` process; any session or worker the daemon knows by its registered process ID; for a call from the CTO, its own harness process (its Claude job, or the shared Codex app server while it has a thread on it), because the CTO does not stop itself (decision 0157), while the owner's own stop goes through; any process that is not owned by the daemon's own user (real and effective user ID both checked), so system processes and other users' processes are never signalled; and the Claude Code background sessions (below). These are the only refusals. A process of the owner's user that the daemon does not know, for example the owner's editor or a shell, is not refused. A parent or child of a live agent-net session is not refused either: only the registered process of the session or worker is.
 - **Claude Code background sessions.** Claude Code runs its background sessions outside agent-net. Its supervisor rewrites `daemon/roster.json` in the Claude folder every few seconds: `$CLAUDE_CONFIG_DIR`, or `~/.claude` when that is not set, on Linux and macOS. A stop refuses the supervisor's `supervisorPid`, the background host (`pid`) and the session process (`replPid`) of each live session, and every process inside a session, meaning any process whose parent chain reaches one of those. The reason names the session by its short ID and working folder, so the owner can see what the CTO nearly stopped. The roster is used only when it was written within 60 seconds of the stop. The daemon never reads `daemon.status.json`, which can be hours old. When the roster is missing, stale or unreadable, the daemon cannot tell which Claude processes are live, so it refuses every process whose command line has `claude bg-` or `claude daemon`, with the reason "Claude roster not fresh; cannot tell live sessions". Known gap: while the roster is not fresh, a child of a Claude session whose command line does not match those words is not refused. A process that is not Claude's, such as an orphan of a dead session, is stopped in both cases.
 - **No reused process number.** The daemon reads the process start time before SIGTERM and checks it again before SIGKILL. If the process ended and the number now belongs to another process, the new process is not signalled.
 

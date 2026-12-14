@@ -119,3 +119,36 @@ func (d *Daemon) reconcileSharedOpenCode(ctx context.Context) {
 		}
 	}
 }
+
+// openCodeSessionBusy says whether a session is in a turn. known is false when
+// the server cannot say.
+func (d *Daemon) openCodeSessionBusy(ctx context.Context, base, password, version, identity, session string) (bool, bool) {
+	path, err := d.openCodePath(ctx, base, password, version, identity, opencodeapi.ActiveSession, "")
+	if err != nil {
+		return false, false
+	}
+	req, err := http.NewRequestWithContext(ctx, opencodeapi.ActiveSession.Method(), strings.TrimRight(base, "/")+path, nil)
+	if err != nil {
+		return false, false
+	}
+	if password != "" {
+		req.SetBasicAuth("opencode", password)
+	}
+	resp, err := openCodeHTTPClient(10 * time.Second).Do(req)
+	if err != nil {
+		return false, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false, false
+	}
+	var page struct {
+		Data map[string]struct {
+			Type string `json:"type"`
+		} `json:"data"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&page) != nil || page.Data == nil {
+		return false, false
+	}
+	return page.Data[session].Type == "running", true
+}

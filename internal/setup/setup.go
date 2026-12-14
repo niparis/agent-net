@@ -15,6 +15,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -255,7 +256,11 @@ func (r *runner) setupRoles(ctx context.Context) {
 		kept[role] = true
 	}
 	for _, role := range []string{protocol.RoleCTO, protocol.RoleMerger} {
-		text := "install or sign in: Codex, OpenCode or Claude Code"
+		text, usable := "install or sign in: Codex, OpenCode or Claude Code", result.Models
+		if role == protocol.RoleCTO {
+			// The CTO runs on fewer harnesses than the merger.
+			text, usable = "install or sign in: Claude Code or Codex", slices.DeleteFunc(slices.Clone(result.Models), func(m protocol.RoleModel) bool { return protocol.CheckCTOHarness(m.Harness) != nil })
+		}
 		switch {
 		case kept[role]:
 			text = "kept existing model list"
@@ -264,8 +269,8 @@ func (r *runner) setupRoles(ctx context.Context) {
 			if def := result.Defaults[role]; def != "" {
 				text = "not set on this network, uses " + def
 			}
-		case len(result.Models) > 0:
-			text = "using " + result.Models[0].Display()
+		case len(usable) > 0:
+			text = "using " + usable[0].Display()
 		}
 		r.step(role+" model", text, nil)
 	}

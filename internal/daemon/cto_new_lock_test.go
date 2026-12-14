@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
 	"testing"
@@ -32,7 +31,7 @@ func newCTOStateTestDaemon(t *testing.T, onLatest func(d *Daemon)) *Daemon {
 
 // The gateway call must not run under the CTO state lock (B12): a state change
 // on another goroutine would otherwise wait for the gateway.
-func TestOpenCodeCTONewDoesNotHoldTheStateLockAcrossTheCall(t *testing.T) {
+func TestCodexCTONewDoesNotHoldTheStateLockAcrossTheCall(t *testing.T) {
 	heldDuringCall := false
 	d := newCTOStateTestDaemon(t, func(dd *Daemon) {
 		if dd.cto.mu.TryLock() {
@@ -41,48 +40,11 @@ func TestOpenCodeCTONewDoesNotHoldTheStateLockAcrossTheCall(t *testing.T) {
 			heldDuringCall = true
 		}
 	})
-	if _, err := d.openCodeCTONew(context.Background()); err != nil {
+	if _, err := d.codexCTONew(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if heldDuringCall {
 		t.Fatal("the CTO state lock was held during the gateway call")
-	}
-}
-
-// A conversation that starts during the call changes the state. The call runs
-// once more, so the reset is recorded against a graph id read after that start.
-func TestOpenCodeCTONewRepeatsCallWhenConversationMoved(t *testing.T) {
-	calls := 0
-	d := newCTOStateTestDaemon(t, func(dd *Daemon) {
-		calls++
-		if calls == 1 {
-			dd.cto.session, dd.cto.model = "ses_started", "fixture-model"
-		}
-	})
-	if _, err := d.openCodeCTONew(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if calls != 2 {
-		t.Fatalf("gateway calls = %d, want 2", calls)
-	}
-	if d.cto.session != "" || d.cto.model != "" {
-		t.Fatalf("state after new conversation: session %q model %q", d.cto.session, d.cto.model)
-	}
-}
-
-// When the state moves again during the repeated call, the new conversation is
-// refused rather than applied to a state it did not read.
-func TestOpenCodeCTONewGivesUpWhenConversationKeepsMoving(t *testing.T) {
-	calls := 0
-	d := newCTOStateTestDaemon(t, func(dd *Daemon) {
-		calls++
-		dd.cto.session = fmt.Sprintf("ses_%d", calls)
-	})
-	if _, err := d.openCodeCTONew(context.Background()); err == nil {
-		t.Fatal("want an error when the conversation moved on both attempts")
-	}
-	if calls != 2 {
-		t.Fatalf("gateway calls = %d, want 2", calls)
 	}
 }
 

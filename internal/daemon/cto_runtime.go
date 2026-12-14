@@ -41,32 +41,13 @@ type ctoHarness interface {
 	events(context.Context, *Daemon, int) (protocol.CTOEvents, error)
 }
 
-type openCodeCTOHarness struct{}
-
-func (openCodeCTOHarness) name() string { return "opencode" }
-func (openCodeCTOHarness) send(ctx context.Context, d *Daemon, text string) (any, error) {
-	return d.openCodeCTOSend(ctx, text)
-}
-func (openCodeCTOHarness) sendSystem(ctx context.Context, d *Daemon, label, text string) (any, error) {
-	return d.openCodeCTOSend(ctx, ctoSystemPromptText(label, text))
-}
-func (openCodeCTOHarness) newConversation(ctx context.Context, d *Daemon) (any, error) {
-	return d.openCodeCTONew(ctx)
-}
-func (openCodeCTOHarness) events(ctx context.Context, d *Daemon, index int) (protocol.CTOEvents, error) {
-	return d.openCodeCTOEvents(ctx, index)
-}
-
-// ctoHarnessFor is the runtime of one CTO harness. An unknown name is OpenCode,
-// the CTO's first harness.
+// ctoHarnessFor is the runtime of one CTO harness. An unknown name is Claude,
+// the default.
 func ctoHarnessFor(name string) ctoHarness {
-	switch name {
-	case "claude":
-		return claudeCTOHarness{}
-	case "codex":
+	if name == "codex" {
 		return codexCTOHarness{}
 	}
-	return openCodeCTOHarness{}
+	return claudeCTOHarness{}
 }
 
 // ctoSystemPromptText is how a harness without a frame labels agent-net's
@@ -78,14 +59,10 @@ func ctoSystemPromptText(label, text string) string {
 // detachCTOHarnessLocked detaches one harness's process. Caller holds cto.mu
 // and runs the returned stop after releasing it.
 func (d *Daemon) detachCTOHarnessLocked(harness, reason string) ctoStop {
-	switch harness {
-	case "claude":
-		return d.detachClaudeCTOLocked(reason)
-	case "codex":
-		return d.detachRoleCodexLocked(d.ctoCodexServer(), reason)
-	default:
-		return d.detachRoleOpenCodeLocked(d.ctoOpenCodeServer(), reason)
+	if harness == "codex" {
+		return d.detachCodexCTOLocked(reason)
 	}
+	return d.detachClaudeCTOLocked(reason)
 }
 
 func (d *Daemon) selectedCTOHarness(ctx context.Context) (ctoHarness, error) {
@@ -110,19 +87,22 @@ func (d *Daemon) selectedCTOHarness(ctx context.Context) (ctoHarness, error) {
 	if err != nil {
 		return nil, err
 	}
-	if pick.Harness != settings.Harness || pick.Model != settings.Model || (pick.Harness == "opencode" && pick.Model != settings.OpenCodeModel) {
+	// The launch reads the harness's saved model, which is empty while the model
+	// comes only from the list.
+	saved := settings.ClaudeModel
+	if pick.Harness == "codex" {
+		saved = settings.CodexModel
+	}
+	if pick.Harness != settings.Harness || pick.Model != settings.Model || pick.Model != saved {
 		if err := d.saveCTORoleModels(models, pick.Harness, pick.Model); err != nil {
 			return nil, err
 		}
 	}
 	settings.Harness, settings.Model = pick.Harness, pick.Model
-	switch pick.Harness {
-	case "claude":
-		settings.ClaudeModel = pick.Model
-	case "codex":
+	if pick.Harness == "codex" {
 		settings.CodexModel = pick.Model
-	default:
-		settings.OpenCodeModel = pick.Model
+	} else {
+		settings.ClaudeModel = pick.Model
 	}
 	return d.prepareCTOHarness(settings)
 }
@@ -281,7 +261,7 @@ func (d *Daemon) ctoEvents(ctx context.Context, index int) (protocol.CTOEvents, 
 		return protocol.CTOEvents{}, err
 	}
 	if stopped {
-		return d.stoppedCTOEvents(ctx, settings.Harness)
+		return d.stoppedCTOEvents(ctx)
 	}
 	h, err := d.prepareStoredCTOHarness(ctx)
 	if err != nil {
@@ -409,33 +389,6 @@ func (d *Daemon) ctoEnterOnce(ctx context.Context, trigger string) (plan protoco
 		if restarted {
 			plan.Note = claudeCTORestartNotice
 		}
-	} else {
-		if err = d.startRoleOpenCode(ctx, d.ctoOpenCodeServer()); err != nil {
-			return plan, err
-		}
-		d.cto.mu.Lock()
-		gen := d.cto.gen
-		base, password, version, identity := d.cto.base, d.cto.password, d.cto.version, d.cto.identity
-		memSession, memModel := d.cto.session, d.cto.model
-		d.cto.mu.Unlock()
-		if base == "" {
-			return plan, errCTONotRunning
-		}
-		id, e := d.ctoSession()
-		if e != nil {
-			return plan, e
-		}
-		if id == "" {
-			id, e = d.createCTO(ctx, gen, base, password, version, identity)
-			if e != nil {
-				return plan, e
-			}
-		}
-		if _, e = d.syncOpenCodeCTOSelectionAt(ctx, gen, base, password, version, identity, memSession, memModel, id); e != nil {
-			return plan, e
-		}
-		plan.Argv = []string{bin, "--server", base, "--session", id}
-		plan.Env = map[string]string{"OPENCODE_SERVER_PASSWORD": password}
 	}
 	return plan, nil
 }

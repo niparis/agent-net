@@ -33,7 +33,7 @@ A stored value may carry an explanation after ` - ` when it is read. `charter_se
 |---|---|---|
 | max_agents | 0 | Maximum live agent sessions in a repo; zero means no limit. |
 | workers.idle_timeout | 60m | Idle time before a worker is stopped. |
-| sessions.compaction_threshold_percent | 80 | Compact a persistent non-worker session when its context fill reaches this percent. Claude, OpenCode (including the CTO), Codex and pi support compaction. A harness with no compaction command is reported on its session row. |
+| sessions.compaction_threshold_percent | 80 | Compact a persistent non-worker session when its context fill reaches this percent. Claude (including the CTO), OpenCode, Codex and pi support compaction. A harness with no compaction command is reported on its session row. |
 
 ## Leads and the tree
 
@@ -183,7 +183,7 @@ Compaction applies to persistent sessions, not workers. The threshold is a perce
 
 | key | levels | default | meaning |
 |---|---|---|---|
-| `sessions.compaction_threshold_percent` | network, repo, agent | 80 | Compact a persistent non-worker session when its context fill reaches this percent. Claude, OpenCode (including the CTO), Codex and pi support compaction. A harness with no compaction command is reported on its session row. |
+| `sessions.compaction_threshold_percent` | network, repo, agent | 80 | Compact a persistent non-worker session when its context fill reaches this percent. Claude (including the CTO), OpenCode, Codex and pi support compaction. A harness with no compaction command is reported on its session row. |
 
 ## Settings by prefix
 
@@ -207,7 +207,7 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 
 | key | levels | default | values or range | tier | description |
 |---|---|---|---|---|---|
-| `cto.models` | network | opencode · claude · anthropic · opus | - | 3 | Ordered model list of the CTO session, one full candidate per line as harness, provider, model and effort. The first candidate that can run now is used (decision 0162). |
+| `cto.models` | network | claude · anthropic · opus | - | 3 | Ordered model list of the CTO session, one full candidate per line as harness, provider, model and effort. The first candidate that can run now is used (decision 0162). |
 
 ### `delivery.*`
 
@@ -247,7 +247,7 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 
 | key | levels | default | values or range | tier | description |
 |---|---|---|---|---|---|
-| `sessions.compaction_threshold_percent` | network, repo, agent | 80 | min 1, max 100 | 3 | Compact a persistent non-worker session when its context fill reaches this percent. Claude, OpenCode (including the CTO), Codex and pi support compaction. A harness with no compaction command is reported on its session row. |
+| `sessions.compaction_threshold_percent` | network, repo, agent | 80 | min 1, max 100 | 3 | Compact a persistent non-worker session when its context fill reaches this percent. Claude (including the CTO), OpenCode, Codex and pi support compaction. A harness with no compaction command is reported on its session row. |
 
 ### `workers.*`
 

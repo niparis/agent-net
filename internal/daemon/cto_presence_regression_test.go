@@ -26,87 +26,24 @@ func (b *ctoLogBuffer) Write(p []byte) (int, error) {
 }
 func (b *ctoLogBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return b.b.String() }
 
-func TestCTOWakeAfterCrashAndRestart(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	logs := &ctoLogBuffer{}
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{cmdline: "pi", detect: fakeInventory, interval: time.Hour, logger: log.New(logs, "", 0), cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
+// The CTO's Codex thread stays on the shared app server over a daemon restart,
+// and the next messages go to the same conversation.
+func TestCTOCodexWakeAfterDaemonRestart(t *testing.T) {
+	n, f, logs := startCodexCTONode(t)
 	cli := cliClient(t, n)
-	peer, peerID := helloPi(t, n, "wake-peer", "/w/peer", true)
-	cli.mustCall("cto_send", map[string]string{"text": "initial"})
-	id := n.d.ctoSessionID()
-	root, _, err := g.gw.Store().StoreMessage(protocol.MsgSend{Sender: id, Recipient: peerID, Body: "question"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	conversation, err := n.d.ctoSession()
-	if err != nil || conversation == "" {
-		t.Fatalf("conversation: %q %v", conversation, err)
-	}
-	rec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	n.d.cto.mu.Lock()
-	process := n.d.cto.cmd.Process
-	n.d.cto.mu.Unlock()
-	if err := process.Kill(); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "CTO crash logged", func() bool { return strings.Contains(logs.String(), "cto.crash harness=opencode") })
-	eventually(t, "CTO dormant and reachable", func() bool { a, _, _ := g.gw.Store().Agent(id); return a.Online && a.Status == "dormant" })
-	peer.mustCall("reply", map[string]string{"message_id": root.ID, "body": "wake from peer"})
-	path := filepath.Join(rec.Env["XDG_DATA_HOME"], "fake-session-"+conversation+".json")
-	eventually(t, "peer message delivered after crash", func() bool {
-		b, e := os.ReadFile(path)
-		return e == nil && strings.Contains(string(b), "wake from peer")
-	})
-	eventually(t, "CTO awake", func() bool { a, _, _ := g.gw.Store().Agent(id); return a.Online && a.Status == "idle" })
-	if err := g.gw.Store().SetNodeOffline(n.cfg.NodeID); err != nil {
-		t.Fatal(err)
-	}
-	peer.mustCall("reply", map[string]string{"message_id": root.ID, "body": "queued while offline"})
-	beforeRestart := len(logs.String())
+	setCTOHarness(t, cli, "codex", "gpt-fake")
+	thread := ctoSendID(t, cli, "initial")
 	n.restart()
-	eventually(t, "CTO reachable after restart", func() bool { a, _, _ := g.gw.Store().Agent(id); return a.Online })
-	eventually(t, "queued message delivered after restart", func() bool {
-		b, e := os.ReadFile(path)
-		return e == nil && strings.Contains(string(b), "queued while offline")
-	})
-	peer, peerID = helloPi(t, n, "wake-peer-again", "/w/peer", true)
-	root, _, err = g.gw.Store().StoreMessage(protocol.MsgSend{Sender: id, Recipient: peerID, Body: "question again"})
-	if err != nil {
-		t.Fatal(err)
+	cli = cliClient(t, n)
+	eventually(t, "the CTO is running after the restart", func() bool { return n.d.ctoRunning() })
+	if again := ctoSendID(t, cli, "after the restart"); again != thread {
+		t.Fatalf("the restart changed the conversation: %s, want %s", again, thread)
 	}
-	peer.mustCall("reply", map[string]string{"message_id": root.ID, "body": "wake after restart"})
-	eventually(t, "message delivered after restart", func() bool {
-		b, e := os.ReadFile(path)
-		return e == nil && strings.Contains(string(b), "wake after restart")
-	})
-	got, err := n.d.ctoSession()
-	if err != nil || got != conversation {
-		t.Fatalf("conversation changed: %q %v", got, err)
+	if q := f.queue(); len(q) != 2 || q[1].Thread != thread {
+		t.Fatalf("queued %v", q)
 	}
-	lines := logs.String()
-	for _, want := range []struct {
-		text  string
-		count int
-	}{
-		{"cto.start harness=opencode", 3}, {"cto.stop harness=opencode reason=daemon_shutdown", 1},
-		{"cto.stop harness=opencode reason=crash", 1},
-		{"cto.wake trigger=owner harness=opencode", 1}, {"cto.crash harness=opencode", 1},
-	} {
-		if count := strings.Count(lines, want.text); count != want.count {
-			t.Errorf("%q occurred %d times, want %d:\n%s", want.text, count, want.count, lines)
-		}
-	}
-	// After the restart the daemon starts the CTO it stopped, and the queued
-	// message may get there first. Either one wakes it, never both.
-	before, after := lines[:beforeRestart], lines[beforeRestart:]
-	if count := strings.Count(before, "cto.wake trigger=agent harness=opencode"); count != 1 {
-		t.Errorf("agent wakes before the restart: %d, want 1:\n%s", count, lines)
-	}
-	agent := strings.Count(after, "cto.wake trigger=agent harness=opencode")
-	restart := strings.Count(after, "cto.wake trigger=daemon_restart harness=opencode")
-	if agent+restart != 1 {
-		t.Errorf("wakes after the restart: agent %d, daemon_restart %d, want one in total:\n%s", agent, restart, lines)
+	if got := strings.Count(logs.String(), "cto.start harness=codex"); got != 2 {
+		t.Fatalf("starts = %d, want 2:\n%s", got, logs.String())
 	}
 }
 
@@ -119,7 +56,7 @@ func TestCTOClaudeWakeAfterHarnessSwitch(t *testing.T) {
 	n := startNode(t, g, nodeOpts{cmdline: "pi", detect: fakeInventory, interval: time.Hour, logger: log.New(logs, "", 0), cfg: func(c *Config) {
 		c.ClaudeSessionsDir = sessions
 		c.Adapters = append(c.Adapters, adapter)
-		c.HarnessPaths = map[string]string{"claude": os.Args[0], "opencode": os.Args[0]}
+		c.HarnessPaths = map[string]string{"claude": os.Args[0], "codex": os.Args[0]}
 	}})
 	cli := cliClient(t, n)
 	peer, peerID := helloPi(t, n, "claude-wake-peer", "/w/peer", true)
@@ -136,7 +73,7 @@ func TestCTOClaudeWakeAfterHarnessSwitch(t *testing.T) {
 	if err != nil || old == "" {
 		t.Fatalf("Claude conversation: %q %v", old, err)
 	}
-	harness = "opencode"
+	harness = "codex"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &harness})
 	harness = "claude"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &harness})
@@ -200,43 +137,51 @@ func TestCTOClaudeWakeAfterHarnessSwitch(t *testing.T) {
 	}
 }
 
+// A CTO whose thread the app server dropped wakes on an owner or a bot
+// message, and a bot's text is framed as peer input.
 func TestCTOWakeForOwnerAndBot(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	logs := &ctoLogBuffer{}
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, logger: log.New(logs, "", 0), cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
+	n, f, logs := startCodexCTONode(t)
 	cli := cliClient(t, n)
-	cli.mustCall("cto_send", map[string]string{"text": "initial"})
+	setCTOHarness(t, cli, "codex", "gpt-fake")
+	thread := ctoSendID(t, cli, "initial")
 	id := n.d.ctoSessionID()
-	session, err := n.d.ctoSession()
-	if err != nil {
-		t.Fatal(err)
+	drop := func() {
+		t.Helper()
+		f.remove(thread)
+		a := n.d.codexAdapter()
+		eventually(t, "the thread is not loaded", func() bool {
+			select {
+			case a.kick <- struct{}{}:
+			default:
+			}
+			return !n.d.ctoRunning()
+		})
 	}
-	rec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	path := filepath.Join(rec.Env["XDG_DATA_HOME"], "fake-session-"+session+".json")
-	stop := func() {
-		n.d.stopRoleOpenCode(n.d.ctoOpenCodeServer(), "test")
-		eventually(t, "stopped CTO reachable", func() bool { a, _, _ := g.gw.Store().Agent(id); return a.Online && a.Status == "dormant" })
+	queued := func(body string) string {
+		var text string
+		eventually(t, body, func() bool {
+			for _, q := range f.queue() {
+				if q.Thread == thread && strings.Contains(q.Text, body) {
+					text = q.Text
+				}
+			}
+			return text != ""
+		})
+		return text
 	}
-	stop()
-	body := "from owner"
-	cli.mustCall("owner_send", protocol.OwnerSendRequest{To: id, Body: body})
-	eventually(t, body, func() bool { b, e := os.ReadFile(path); return e == nil && strings.Contains(string(b), body) })
-	stop()
+	drop()
+	cli.mustCall("owner_send", protocol.OwnerSendRequest{To: id, Body: "from owner"})
+	queued("from owner")
+	drop()
 	m := protocol.Message{ID: "m_test_bot", To: id, From: "s_test_bot", FromHarness: "bot", FromName: "test bot", Body: "from bot"}
-	result := n.d.deliverTo(context.Background(), &localSession{info: protocol.SessionInfo{Harness: "cto"}}, m)
-	if !result.Delivered {
+	if result := n.d.deliverTo(context.Background(), &localSession{info: protocol.SessionInfo{Harness: "cto"}}, m); !result.Delivered {
 		t.Fatalf("bot delivery: %+v", result)
 	}
-	b, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(b), "from bot") || !strings.Contains(string(b), "peer input") {
-		t.Fatalf("bot text missing peer framing: %s %v", b, err)
+	if text := queued("from bot"); !strings.Contains(text, "peer input") {
+		t.Fatalf("bot text missing peer framing: %s", text)
 	}
 	lines := logs.String()
-	if strings.Count(lines, "cto.wake trigger=bot harness=opencode") != 1 {
-		t.Fatalf("bot wake: %s", lines)
-	}
-	if strings.Count(lines, "cto.wake trigger=owner harness=opencode") != 2 {
-		t.Fatalf("owner wakes: %s", lines)
+	if strings.Count(lines, "cto.wake trigger=bot harness=codex") != 1 || strings.Count(lines, "cto.wake trigger=owner harness=codex") != 2 {
+		t.Fatalf("wakes: %s", lines)
 	}
 }

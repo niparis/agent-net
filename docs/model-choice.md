@@ -409,9 +409,6 @@ These are true of the code today. Some differ from decision 0162 or the README.
   start yourself on this path. The code does not yet: a session you start with a
   named model goes straight to its harness. Workers, the judge, the CTO and
   the merger do use the gate.
-- **The CTO's OpenCode conversation still has its own model choice.** When no
-  OpenCode model is saved, `ctoModel` in `internal/daemon/cto.go` picks from a
-  fixed list of three models in code. Decision 0162 says this goes.
 - **The judge has a retry.** Decision 0162 lists the old judge retry as deleted.
   A retry on another provider still exists in `judgeInOrder`.
 - **Rotation is narrower than the policy table suggests.** `PolicyFor` has a

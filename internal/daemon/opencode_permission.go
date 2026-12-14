@@ -61,3 +61,10 @@ func (d *Daemon) replyOpenCodePermission(ctx context.Context, ls *localSession, 
 	}
 	return nil
 }
+
+// ctoPermission is one OpenCode permission rule.
+type ctoPermission struct {
+	Action   string `json:"action"`
+	Resource string `json:"resource"`
+	Effect   string `json:"effect"`
+}

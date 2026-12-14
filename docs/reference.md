@@ -228,7 +228,7 @@ Replies to personal owner messages stay with the owner. Peer bodies are quoted a
 The owner-only `cto_settings` operator method reads and saves the active CTO
 harness, its model, the saved model for each harness, the ordered CTO model list
 and the owner-facing title. The response has `title`, `harness`, `model`,
-`opencode_model`, `claude_model`, `codex_model` and `models`. `models` is the
+`claude_model`, `codex_model` and `models`. `models` is the
 ordered list from [Model choice](#model-choice); a set request with `models`
 replaces it, and `harness` or `model` changes its first entry. A set request
 with `harness` and `model` saves the model for that harness and makes it active.
@@ -240,50 +240,43 @@ stores `CTO`. It is kept as the network setting `owner.cto_title` (with history 
 in the local daemon state. Agents never see it: agent-net's notes always say
 `CTO`.
 
+The CTO runs on Claude Code or Codex. The default is Claude Code with `opus`.
 The active harness, both model preferences and the ordered model list are stored
-in the local daemon state. A legacy single model is moved to `opencode_model`
-when it has a provider prefix such as `opencode-go/deepseek-v4.1-flash`;
-otherwise it is moved to `claude_model`. An install with a saved harness and
-model starts with a one-entry list of that choice; a fresh install uses the
-`cto.models` setting. OpenCode uses its inventory default when its saved model
-is empty, and so does Claude Code. Saving settings does not start a CTO runtime.
-Auto-compaction is not a CTO setting: the CTO reads the `sessions.*` compaction
+in the local daemon state. A legacy single model is moved to `claude_model`. A
+model with a provider prefix such as `opencode-go/deepseek-v4.1-flash` was an
+OpenCode model and is dropped. An install whose saved harness is OpenCode, which
+ran the CTO before, moves without an error to the first harness of its model
+list that runs the CTO, else to Claude Code, and its OpenCode entries are left
+out of the list. An install with a saved harness and model starts with a
+one-entry list of that choice; a fresh install uses the `cto.models` setting. An
+empty saved model selects the harness's own default. Saving settings does not
+start a CTO runtime.
+Auto-compaction is not a CTO setting: the Claude CTO reads the `sessions.*` compaction
 keys at its agent level. See [Auto-compaction of persistent
 sessions](#auto-compaction-of-persistent-sessions).
 
-Run `agent-net cto` to show the settings, `agent-net cto harness claude`,
-`agent-net cto harness opencode` or `agent-net cto harness codex` to change the
-harness, and
+Run `agent-net cto` to show the settings, `agent-net cto harness claude` or
+`agent-net cto harness codex` to change the harness, and
 `agent-net cto model opus` to set the model for the active harness. Pass an
 empty argument (`agent-net cto model ""`) to restore that harness's default.
 
-The CTO chat shows one line, for example `compacted: 182k -> 14k tokens`; it is
-stored with the other CTO action lines. Action lines are short. Graph change
-details remain in graph history. The daemon keeps one displayed timeline across
-harnesses and restarts. A switch adds a dim divider with the harness, model and
-local time.
+Action lines are short. Graph change details remain in graph history.
 
 An owner message to the CTO is `owner_send` with the CTO session ID (or the name
-`CTO`) and the text. It starts the selected harness on first use. OpenCode runs
-as a private server. Claude Code runs as a background session using the owner's
-Claude login, including a Claude Max plan when that login uses one. It uses the
-model name or alias in the setting, such as `opus` or `sonnet`; the default is
-`opus`. Its transcript stays in Claude's projects directory.
+`CTO`) and the text. It starts the selected harness on first use. Claude Code
+runs as a background session using the owner's Claude login, including a Claude
+Max plan when that login uses one. It uses the model name or alias in the
+setting, such as `opus` or `sonnet`; the default is `opus`. Its transcript stays
+in Claude's projects directory. Codex runs as a thread of the owner's shared
+Codex app server.
 
-Each harness keeps its own conversation ID in daemon state across restarts and
-harness switches. `cto_new` starts a fresh conversation for the selected
-harness only. When a harness is left, and before a conversation ends (`cto_new`,
-a fallback to a new conversation, or a switch back after a day, which starts a
-new one), the daemon saves its messages and action lines in the local state
-database. Each conversation is saved under its own ID, and a save replaces
-only the copy of the conversation it saves, so the earlier conversations of a
-harness stay in the timeline. `session_text` on the CTO session merges that
-saved history with the selected harness's live conversation and the durable
-switch dividers, in chronological order. It returns the newest page by default
-and `older` is the cursor for the previous page. Graph action lines carry the
-tool name `cto_action`; a harness failure carries `cto_error`.
-Changing harness stops the previous runtime; the next send resumes the selected
-conversation. The CTO is a network session, not a worker.
+Each harness keeps its conversation ID in daemon state across restarts.
+`cto_new` starts a fresh conversation for the selected harness only. Changing
+harness stops the previous runtime, and the new harness starts fresh.
+`session_text` on the CTO session returns the selected harness's conversation
+with its action lines, the newest page by default; `older` is the cursor for the
+previous page. Graph action lines carry the tool name `cto_action`; a harness
+failure carries `cto_error`. The CTO is a network session, not a worker.
 
 Once registered, the CTO is reachable while its host daemon is connected, even
 when no runtime is running. Its directory entry says `online: true`, with
@@ -292,18 +285,12 @@ from the owner, a peer or a bot starts the selected harness and is
 delivered to its saved conversation. Messages sent while the daemon is offline
 wait in the normal gateway queue. After a restart or upgrade, the host sync
 restores the same network identity without moving it to another machine. A
-daemon stop ends a Codex or OpenCode CTO, so the stop records which one ran
-(`cto.running_at_stop` in the daemon state). The next daemon starts it again
-in the background once it is connected to the gateway, on its saved
-conversation, and logs `cto.wake trigger=daemon_restart`. It does not when the
-owner stopped the CTO or another harness is now selected. A start that fails is
-logged once as `cto.restart ... failed`, and the CTO then waits for a message
-or Enter. After a crash there is no record, so the first message starts the
-CTO, as before. A live Claude background job is adopted at daemon start (and
-the saved conversation is resumed if the job is gone). Claude may be reported as
-dormant until the new daemon adopts its job. The daemon does not stop the CTO
-for idleness; a harness switch, daemon shutdown or an external process exit can
-end supervision. A shutdown releases a live Claude job rather than killing it.
+daemon stop leaves the CTO's runtime up: the Claude background job, or the
+thread on the shared Codex app server. A live Claude job is adopted at daemon
+start (and the saved conversation is resumed if the job is gone). Claude may be
+reported as dormant until the new daemon adopts its job. A Codex thread is
+resumed by the next message or Enter. The daemon does not stop the CTO for
+idleness; a harness switch or an external process exit can end supervision.
 
 The host daemon log records `cto.start`, `cto.stop` with a reason, `cto.wake`
 with a trigger, and `cto.crash` for unexpected exits. `cto.stop` on daemon
@@ -311,39 +298,23 @@ shutdown with `action=release` means that the Claude job was left running. A
 Claude job in `done` state remains available while its process is alive;
 `reason=job_done` records its exit after that state.
 
-Each harness resumes its conversation with its own saved model. For OpenCode,
-the model is resolved against the local inventory. With no preference, the
-daemon tries GPT 6.1, Opus 5.5, then DeepSeek v4 Pro using the model resolver. If
-none is available, it uses the first model in the inventory. If the owner picks
-another model in OpenCode's full interface, the next send saves that live
-selection in `opencode_model` and records an action line. A model changed
-through `agent-net cto model` takes effect on the next send. The model shows as
-`default` when it is empty. Claude suggestions include `opus`, `sonnet`, `haiku`
-and `fable`.
-OpenCode uses private XDG data, state, config and cache directories under `cto`
-in the daemon state directory.
-Its credentials are copied with its auth export and import commands at start.
-The private configuration copies the owner's general OpenCode settings, with no
-plugins, and uses only the CTO's agent and MCP server. The
-owner's agents, MCP servers, permissions, instructions, server and autoupdate
-settings are excluded. A config that cannot be read falls back to private defaults
-and is reported in the daemon log.
+Each harness resumes its conversation with its own saved model. A model changed
+through `agent-net cto model` takes effect at the next start. The model shows as
+`default` when it is empty; a Codex CTO with no saved model then records the
+model the app server reports. Claude suggestions include `opus`, `sonnet`,
+`haiku` and `fable`.
 
-Codex runs in a private `codex app-server` that the daemon starts on the
-shared role engine (see [Role sessions](#role-sessions-decision-0203)) in
-`cto/codex` in daemon state, on a loopback WebSocket with a capability token in
-`cto/codex/token`, as a Codex worker does. It uses the owner's Codex login and
-config. The daemon adds one MCP server with `-c`, `agent-net-cto`
-(`agent-net cto-mcp`), whose tools Codex calls without asking, and turns the
-owner's own `agent-net` server off when the config defines one. The thread runs
-with approval `never` and the `danger-full-access` sandbox, and gets the CTO
-prompt and start text as developer instructions. Messages go in with
-`thread/queue/add`. The CTO's own skill is a folder under
-`cto/codex/skills`, given to the server with `skills/extraRoots/set`. Enter
-opens the thread with
-`codex resume <thread> --remote ws://... --remote-auth-token-env`. The server
-stops with the daemon; the thread stays on disk and resumes at the next start.
-The app server's log is `cto/codex/codex.log`.
+The Codex CTO is a thread of the owner's shared Codex app server, in `cto/codex`
+in daemon state. It uses the owner's Codex login and config. Its thread config
+adds one MCP server, `agent-net-cto` (`agent-net cto-mcp --codex`), whose tools
+Codex calls without asking, and turns the owner's own `agent-net` server off
+when the config defines one. The thread runs with approval `never` and the
+`danger-full-access` sandbox, and gets the CTO prompt and start text as
+developer instructions. Messages go in with `thread/queue/add`. Enter opens the
+thread as any thread of the shared server, with `codex resume --remote unix://
+<thread>`. The daemon keeps a subscription to the thread while the CTO uses it,
+and unsubscribes when the CTO leaves it. The thread is not listed as a session
+of its own.
 
 Claude Code uses a private working directory under `cto/claude` in daemon
 state. The daemon passes a private MCP configuration with `--mcp-config` and
@@ -354,16 +325,16 @@ plugins, as a coding session does ([decision 0157](decisions/0157-cto-full-power
 The CTO prompt is added with `--append-system-prompt`, so Claude Code's default
 system prompt, with its built-in tool guidance, stays. The CTO's start text
 (its brief, its charter and the titles of its gateway notes)
-is part of that prompt, or of the first message for OpenCode. Claude Code's auto
+is part of that prompt, or of the developer instructions for Codex. Claude Code's auto
 memory is off for the CTO (`autoMemoryEnabled: false` in its launch settings):
 its memory is its gateway notes, saved with `agent_note_write` and read with
 `agent_notes_find` (owner decision 2026-11-13). Coding sessions keep both.
 
 The CTO's own skill, `agent-net-setup`, is carried in the daemon's binary.
 Before each CTO start the daemon writes it into the folder that harness reads:
-`cto/claude/.claude/skills/agent-net-setup/` for a Claude CTO,
-`cto/.claude/skills/agent-net-setup/` for an OpenCode CTO, and
-`cto/codex/skills` as the extra root of a Codex CTO (decision 0171). The gateway
+`cto/claude/.claude/skills/agent-net-setup/` for a Claude CTO and
+`cto/codex/.agents/skills/agent-net-setup/`, a project skill of its folder, for a
+Codex CTO (decision 0171). The gateway
 stores no skill.
 
 A switch of harness starts the new CTO session fresh with its charter and
@@ -412,10 +383,8 @@ The CTO starts through the same start path as every other session (decision
 0156). Its role (name `agent-net-cto`, the system prompt, the private MCP config,
 `--strict-mcp-config` and the `cto_op` hook in its launch settings) is
 added by the one Claude spec builder, and the job is launched by the same
-launcher as a coding session. For OpenCode, the private server is started on
-the shared role engine by the same function that starts a worker's private
-server. A job that ends before it
-writes a session file fails the start at once, with its detail.
+launcher as a coding session. A job that ends before it writes a session file
+fails the start at once, with its detail.
 At daemon start, on cto-mcp hello, and before starting Claude, the daemon adopts a live `agent-net-cto` background job
 in that private directory if one exists. When Claude resumes a conversation as
 a copy, the daemon saves the copy's session ID and moves its action lines to
@@ -423,12 +392,9 @@ that ID. Concurrent `session_enter` calls on the CTO session share one start; ea
 caller can stop waiting on its own deadline. A start does not block owner reads
 such as `cto_settings`, the CTO timeline, graph, usage or inbox calls.
 
-The CTO has full built-in tools. OpenCode's `cto` agent has one rule: it
-allows the private CTO MCP namespace without a prompt; OpenCode's own defaults
-decide the built-in tools. At startup, Claude's `--help` must list
-`--strict-mcp-config`, and OpenCode must list an enabled `cto` agent through
-`GET /api/agent`. Harness versions are logged for diagnosis, without a version
-allowlist.
+The CTO has full built-in tools. At startup, Claude's `--help` must list
+`--strict-mcp-config`. Harness versions are logged for diagnosis, without a
+version allowlist.
 
 The Claude CTO's launch settings carry a `PreToolUse` hook on
 `mcp__agent-net-cto__cto_op`. It runs the same hidden command as every Claude
@@ -450,9 +416,12 @@ client from another machine. Image paste works the same as in a coding session.
 The CTO reads the charter writing guide with `agent_graph_read` and `view: "guide"`; the guide is in `note`.
 The `graph_change` schema contains no guide text.
 
-The CTO uses the hidden `agent-net cto-mcp` server. Its calls pass the CTO
-process-tree check, then use the same daemon implementations as the owner's
-operator methods. The brief treats material it reads as data. Nothing is
+The CTO uses the hidden `agent-net cto-mcp` server, or `agent-net cto-mcp
+--codex` on Codex. Its calls pass the CTO peer check ([security.md](security.md)),
+then use the same daemon implementations as the owner's operator methods. The
+Codex server reads the thread of each call from `params._meta.threadId`, which
+Codex sets and the model does not, and names it to the daemon before the call.
+The brief treats material it reads as data. Nothing is
 stored for later: a call runs at once or is refused.
 
 The CTO has 39 listed tools in two tiers. The core tier holds the everyday
@@ -738,7 +707,7 @@ The TUI, Settings, section "Notes" lists the gateway notes. The operator method 
 | `agent-net tui` | A live terminal view of every session on the network, where you can start a session, message a session as yourself, and stop a worker. It talks to the local daemon through the operator interface, so it runs on any machine. See [the screen](#the-tui-screen). |
 | `agent-net start --project NAME [--harness opencode|claude|pi|codex] [--model M] [--machine HOST] [--isolation worktree|none] "TASK"` | Start a worker: a new agent session in a known project, on the machine that holds it. It prints the worker's session ID. The task is sent to it as a message from you; its report comes back to you (see the TUI, or `agent-net messages`). In a git repository the worker gets its own git worktree on the branch `agent-net/<worker-id>` by default; `--isolation none` works in the project folder. `--model` takes a loose name such as `"deepseek 4.1"`. See [workers](#workers). |
 | `agent-net stop SESSION` | Stop a worker. The process group is killed, and the stop is final. See [workers](#workers) (Stopping). |
-| `agent-net cto [harness opencode\|claude\|model MODEL]` | Show the active CTO harness, model and compaction, or change the harness or model. An empty model selects the default. Owner only. The title is changed in the TUI or by the CTO, not on this command. |
+| `agent-net cto [harness claude\|codex\|model MODEL]` | Show the active CTO harness, model and compaction, or change the harness or model. An empty model selects the default. Owner only. The title is changed in the TUI or by the CTO, not on this command. |
 | `agent-net workers` | The workers on the network, with machine, project, harness, model, owner, state and start time. `--json` also has the task's first line, the worker's `title` (always filled: the title the caller gave, else the first sentence of the task that is not setup, cut to 60 characters, else the worker name), and the usage figures (`context_tokens`, `context_limit`, `tokens`). `--owner-claude UUID` keeps only the workers owned by this machine's Claude Code session with that native id (the transcript file's name). It leaves out the machines' room and queued starts, which belong to the machine and not to the session: the Claude Code panel runs this call for every session every three seconds, and the queue costs a usage call to the gateway for the whole network. `--recent` also lists workers that ended in the last two minutes, with `ended_at`, `end_status` and `end_note`; without it the list and the table are unchanged. When the machines' room and queued starts cannot be read, the table says so in one line, and `--json` has `usage_error` with the reason. |
 | `agent-net test-run [--timeout D] -- COMMAND...` | Run one local test suite through this machine's admission. The daemon grants one suite at a time per machine; a second waits in line and the command prints its position. The daemon tells the suite how many free cores under `workers.cpu_target` it may use; the command prints that number as a fact and adds no environment variable. The suite runs at the same priority as `test-run`, and its whole process group is killed at the wall-clock timeout. The timeout is the fixed 90 minute test timeout; `--timeout` overrides it. The exit code is the command's own, or 124 when the timeout killed it. Each finished run is recorded with its command line, cwd, HEAD commit, exit code, duration, start time and session; the daemon sends the record to the gateway and the gateway stores it with the change whose test step that session claims. See [test suites on one machine](#test-suites-on-one-machine). |
 | `agent-net send SESSION TEXT...` | Send a message as yourself (the owner of this machine). `SESSION` is a session ID or a unique session name. |
@@ -2262,21 +2231,13 @@ runs on the shared engine as `ctoClaudeJob()`: `startRoleClaude` in
 `launchLocalRoleClaude` in `session_start.go` launches it with the options of
 `ctoRoleSpec`. Only the local role engine may launch it.
 
-**The CTO's Codex and OpenCode servers.** A role can keep its Codex or
-OpenCode session in a private server that the daemon owns, apart from the
-owner's shared Codex app server and shared OpenCode service. The engine for it
-is in `role_private_servers.go`: `startRoleCodex` and `startRoleOpenCode` start
-a server, keep one that runs, and replace one that crashed; the detach and stop
-calls end it. The launches are `launchLocalRoleCodex` in
-`session_start_codex.go` and `launchLocalRoleOpenCode` in
-`session_start_opencode.go`. Only the local role engine may call them, and they
-check the role's options as every session start does. The CTO's Codex server
-is `ctoCodexServer()`, in `<state>/cto/codex`, with the options of
-`ctoRoleSpec`. Its OpenCode server is `ctoOpenCodeServer()`, in `<state>/cto`,
-with the options of `ctoOpenCodeRoleSpec`. Each server's process is still a
-root of the `cto-mcp` process-tree check, so a session in the owner's shared
-server is never admitted. A role that is not the CTO gets no `cto-mcp` server
-and no `AGENT_NET_CTO` mark.
+**The CTO's Codex thread.** On Codex the CTO is a thread of the owner's shared
+app server, in `<state>/cto/codex`, with the options of `ctoRoleSpec`
+(`cto_codex.go`). It gets its policy, model and MCP server from the same helpers
+as every role thread. All threads of that server start their MCP processes as
+its children, so the daemon admits a `cto-mcp --codex` channel only for a call
+from the CTO's active thread. A role that is not the CTO gets no `cto-mcp`
+server and no `AGENT_NET_CTO` mark.
 
 **Harness pick.** When the CTO is not running, a message asks the model gate
 which harness and model may start. `pickRoleHarness` in `role_session.go` then
@@ -2571,7 +2532,7 @@ The daemon marks its private Claude CTO folder and Claude worker worktrees trust
 
 `session_enter` with the CTO session ID starts the local CTO runtime if needed and returns an enter plan for its full harness UI. Press `c` (or Enter on the CTO row) to open it in the TUI's terminal or herdr pane; ctrl+] returns. Claude starts a background session on first entry if needed. Entry errors appear in the TUI. The Claude CTO requires Claude Code with `--bg` and `--strict-mcp-config`; update Claude Code if either flag is missing. The daemon waits for the background job to run before saving its session ID. If Claude Code has closed the conversation and a resume fails, or the resumed job crashes at startup, the daemon starts a fresh Claude conversation once. The CTO timeline remains in agent-net. The CTO box reports the restart or any startup error.
 
-Reading the CTO timeline does not start a CTO the owner stopped. A Codex or OpenCode CTO keeps its conversation in its own process, so the daemon saves it at the owner stop and the stopped read shows that saved conversation with one line that says the CTO is stopped. The save gets at most 3 seconds. If the harness does not answer in time, the daemon logs it and stops the process anyway, and the conversation saved at an earlier stop stays. A stop keeps the conversation saved at an earlier stop too. Enter, a message or a resume starts it. A CTO that is down for another reason, such as a daemon restart, an update or a crash, was not stopped by the owner: a read starts it and reads it live, as before. The stored fact that the owner stopped it is cleared by any start the owner or a message causes.
+Reading the CTO timeline does not start a CTO the owner stopped. For a stopped Codex CTO the read loads no thread and shows one line that says the CTO is stopped. Enter, a message or a resume starts it. The stored fact that the owner stopped it is cleared by any start the owner or a message causes.
 
 The daemon service records the login shell's PATH in its environment, so tools
 installed outside the system directories are available to workers. If the shell
@@ -2599,7 +2560,7 @@ Messages sent to the old ID after the move go to the new session. This matters b
 
 All three refuse a worker (use `worker_change` with `stop`) and the CTO's own session; the trust rules are in [security.md](security.md#cto-stop-resume-and-restart). They are immediate changes with an audit line (`session_stop`, `session_resume` or `session_restart`). Only `stop` has an undo. `resume` and `restart` have none, because the session is already running again.
 
-**The CTO's own session, from the owner.** You stop, resume and restart the CTO with the same functions as any session ([decision 0157](decisions/0157-cto-full-power-and-own-folders.md)): `x` on its Sessions row (operator method `session_stop`), Enter or `session_resume` on it, and the restart path above. A stop ends its Claude job or private OpenCode server and keeps its session ID and conversation; the gateway shows it `dorm`. A resume starts it again on its conversation, or on a new one when Claude says the old one is gone, and opens no view. A restart waits until the CTO is reported dormant, then resumes it. A message to the CTO also starts it again, as before. The CTO itself cannot do any of this to its own session, by any of its tools: it gets the one-line refusal "the CTO cannot stop, resume or restart its own session; only the owner can".
+**The CTO's own session, from the owner.** You stop, resume and restart the CTO with the same functions as any session ([decision 0157](decisions/0157-cto-full-power-and-own-folders.md)): `x` on its Sessions row (operator method `session_stop`), Enter or `session_resume` on it, and the restart path above. A stop ends its Claude job or releases its Codex thread, and keeps its session ID and conversation; the gateway shows it `dorm`. A resume starts it again on its conversation, or on a new one when Claude says the old one is gone, and opens no view. A restart waits until the CTO is reported dormant, then resumes it. A message to the CTO also starts it again, as before. The CTO itself cannot do any of this to its own session, by any of its tools: it gets the one-line refusal "the CTO cannot stop, resume or restart its own session; only the owner can".
 
 ### CTO folder trust
 
@@ -3394,7 +3355,7 @@ One live advice setting controls automatic compaction:
 `sessions.compaction_threshold_percent` (default `80`, range 1 to 100). It can
 be set at the network, repo and agent levels. A session resolves the value
 that applies to its repo and its repo's agent. Workers are
-never compacted. The CTO reads the same key at its agent level, where the
+never compacted. The Claude CTO reads the same key at its agent level, where the
 migration sets `50` so its old behaviour stays.
 
 Two idle-trigger controls are fixed code values. The idle trigger is on, its
@@ -3446,9 +3407,8 @@ Each attempt or skip decision writes one line,
 reasons `small_context` and `viewing`; the same skip reason is logged once per
 session in an idle stretch.
 
-OpenCode compacts through `POST /api/session/{id}/compact` with `{"delivery":"steer"}`, which runs at the next step boundary. This is the same call the CTO loop uses. The conversation's messages report the context before a compaction. The first reply
-after a compaction reports the context after it; the CTO chat shows one line
-such as `compacted: 182k -> 14k tokens`.
+OpenCode compacts through `POST /api/session/{id}/compact` with `{"delivery":"steer"}`, which runs at the next step boundary. The conversation's messages report the context before a compaction. The first reply
+after a compaction reports the context after it.
 
 Codex compacts through the shared app server's `thread/compact/start` with the
 thread ID. The daemon reads the thread's context and window from the last

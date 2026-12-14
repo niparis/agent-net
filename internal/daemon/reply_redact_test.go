@@ -47,8 +47,7 @@ func TestCTOSessionResumeReplyHidesOpenCodePassword(t *testing.T) {
 	server := fakeOwnerOpenCodeLoad(t, repo, native)
 	defer server.Close()
 	writeOwnerOpenCodeService(t, state, server.URL)
-	n.d.cto.pid.Store(int64(os.Getpid()))
-	defer n.d.cto.pid.Store(0)
+	fakeCTOPeer(t, n.d)
 	cto := &localConn{d: n.d, client: "cto-mcp", peerPID: os.Getpid()}
 	call := json.RawMessage(`{"name":"session_change","arguments":{"action":"resume","session_id":"` + id + `"}}`)
 	result, err := cto.dispatch(context.Background(), "cto_tool", call)
