@@ -917,11 +917,13 @@ func (g *Gateway) applyPendingStops(ctx context.Context, nc *nodeConn) {
 }
 
 func (s *Store) WorkerStopped(sessionID string) (bool, error) {
-	return s.workers().WorkerStopped(sessionID)
+	stopped, err := s.workers().WorkerStopped(sessionID)
+	return stopped, wrapWorkersErr(err)
 }
 
 func (s *Store) pendingWorkerStops(nodeID string) ([]workers.PendingStop, error) {
-	return s.workers().PendingWorkerStops(nodeID)
+	out, err := s.workers().PendingWorkerStops(nodeID)
+	return out, wrapWorkersErr(err)
 }
 
 func (g *Gateway) resumeEndedWorker(ctx context.Context, nc *nodeConn, p protocol.MsgSend) (string, <-chan resumeResult, error) {
@@ -1037,7 +1039,8 @@ func filterWorkerFamilies(candidates []protocol.WorkerModelCandidate, excluded [
 	if roster != nil {
 		inner = roster.NotStartedRoster
 	}
-	return workers.FilterWorkerFamilies(candidates, excluded, inner)
+	out, note, err := workers.FilterWorkerFamilies(candidates, excluded, inner)
+	return out, note, wrapWorkersErr(err)
 }
 
 func workerChoiceNote(level string, choice protocol.WorkerModelChoice, candidates []protocol.WorkerModelCandidate, scores []protocol.ModelScore, minimums map[string]float64) string {
