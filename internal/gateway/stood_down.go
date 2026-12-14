@@ -6,39 +6,25 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
 // Why a session was stood down. The value is stored in sessions.stood_down.
 const (
-	stoodDownStopped = "stopped"
-	stoodDownMerger  = "merger"
-	stoodDownLead    = "lead"
+	stoodDownStopped = org.StoodDownStopped
+	stoodDownMerger  = org.StoodDownMerger
+	stoodDownLead    = org.StoodDownLead
 )
 
-// standDownTx marks a session stood down for why, with the session that took
-// over its work, or none. A session that is stood down already keeps its
-// first reason and successor: the first step down is the one that named who
-// took over. The mark is cleared when the session comes online again
-// (upsertSession), since only the owner or the CTO starts a stopped session.
-func standDownTx(q interface {
-	Exec(string, ...any) (sql.Result, error)
-}, session, why, successor string) error {
-	if session == "" || session == successor {
-		return nil
-	}
-	_, err := q.Exec(`UPDATE sessions SET stood_down=?, stood_down_for=? WHERE id=? AND stood_down='' AND worker=''`, why, successor, session)
-	return err
+// standDownTx marks a session stood down for why. The body lives in internal/org.
+func standDownTx(q execer, session, why, successor string) error {
+	return org.StandDownTx(q, session, why, successor)
 }
 
-// clearStoodDownTx ends the mark of a session the owner or the CTO gives a
-// role again: his newest word is that it works.
+// clearStoodDownTx ends the mark of a session that works again. The body lives in internal/org.
 func clearStoodDownTx(q execer, session string) error {
-	if session == "" {
-		return nil
-	}
-	_, err := q.Exec(`UPDATE sessions SET stood_down='', stood_down_for='' WHERE id=? AND stood_down<>''`, session)
-	return err
+	return org.ClearStoodDownTx(q, session)
 }
 
 // MarkSessionStopped records that the owner or the CTO stopped a session on

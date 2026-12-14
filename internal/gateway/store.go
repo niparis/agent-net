@@ -97,9 +97,6 @@ type Store struct {
 	// from the daemon's usage report. The gateway sets it; nil in a Store
 	// with no gateway.
 	machineFacts func(c protocol.Change, session string) string
-	// treeLog keeps the last tree.violation text per cause, so the minute
-	// self-check logs an unchanged cause once.
-	treeLog seenLog
 
 	// path is the gateway.db file, for the size before and after a vacuum.
 	path string
@@ -2425,7 +2422,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 		}
 	}
 	if route != nil && p.LeadAddress == "" {
-		*route, err = routeLead(tx, &m, s.now(), s.leadQuotaOut)
+		*route, err = s.routeLead(tx, &m, s.now(), s.leadQuotaOut)
 		if err != nil {
 			return msg, false, err
 		}

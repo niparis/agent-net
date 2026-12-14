@@ -1,9 +1,9 @@
 package gateway
 
-// The org graph, charter, lifecycle and agent-scope store lives in internal/org.
-// This file keeps its one store on the gateway, forwards the signatures that
-// gateway code and the package's tests already use, and maps its refusals back
-// to the gateway's Rejection.
+// The org graph, charter, lifecycle, agent-scope, tree and placement store
+// lives in internal/org. This file keeps its one store on the gateway,
+// forwards the signatures that gateway code and the package's tests already
+// use, and maps its refusals back to the gateway's Rejection.
 
 import (
 	"database/sql"
@@ -87,6 +87,7 @@ func (s *Store) org() *org.Store {
 				}
 			},
 			GraphRefsOn:          &s.graphRefsOn,
+			RepoFolded:           &s.repoFolded,
 			SettingsNotify:       s.settingsNotify,
 			RefreshDeliveryTasks: s.refreshDeliveryTasks,
 			DeliverySettingsChanged: func(changes []protocol.SettingsChange) {
@@ -113,9 +114,7 @@ func (s *Store) org() *org.Store {
 			EndStepTasks: func(tx *sql.Tx, where string, args ...any) error {
 				return toOrgErr(endStepTasks(tx, where, args...))
 			},
-			UndoScopeTx: func(tx *sql.Tx, node, attr, old, value, actor string, now int64) error {
-				return toOrgErr(undoScopeTx(tx, node, attr, old, value, actor, now))
-			},
+			TreeI4Age:         autoArchiveAfter + 2*RetentionInterval,
 			AllBarRules:       s.allBarRules,
 			ApplyLoopsToGraph: s.applyLoopsToGraph,
 			RepoAgentLimit:    s.RepoAgentLimit,
@@ -125,21 +124,26 @@ func (s *Store) org() *org.Store {
 			AgentsBase:        s.agentsBase,
 			Agent:             s.Agent,
 			CTOSessionID:      s.CTOSessionID,
-			ResolveSessionContext: func(session string) (string, settings.Snapshot, error) {
+			ResolveSessionContext: func(session string) (org.SessionContext, error) {
 				c, err := s.resolveSessionContext(session)
-				return c.Repo, c.Settings, err
-			},
-			AddBotGraph: s.addBotGraph,
-			AddOrgTree:  s.addOrgTree,
-			BuildPlaceIndex: func(repos []org.RepoRecord, agents []org.AgentRecord) (org.PlaceFunc, error) {
-				idx, err := s.buildPlaceIndex(repos, agents)
 				if err != nil {
-					return nil, err
+					return org.SessionContext{}, err
 				}
-				return func(ref protocol.GraphRef, repo, agent string) (protocol.NodePlace, bool) {
-					return idx.place(ref, repo, agent)
+				return org.SessionContext{
+					Project:      c.Project,
+					Repo:         c.Repo,
+					Agent:        c.Agent,
+					AgentCharter: c.AgentCharter,
+					AgentText:    c.agentText(),
+					Settings:     c.Settings,
 				}, nil
 			},
+			ResolveRoleAddress: func(q org.Querier, recipient string) (string, bool, error) {
+				id, isRole, err := resolveRoleAddress(q, recipient)
+				return id, isRole, toOrgErr(err)
+			},
+			BusyForText:      busyForText,
+			AddBotGraph:      s.addBotGraph,
 			GraphProjectRoot: repoinfo.GraphProjectRoot,
 			TempRoots:        s.tempRoots,
 		})
@@ -429,4 +433,382 @@ func graphIdentityQuery(q identityQuerier, session string) (graphIdentity, bool,
 
 func requestRuleTx(q identityQuerier, fromSession, toSession string) (string, error) {
 	return org.RequestRuleTx(q, fromSession, toSession)
+}
+
+// Types the gateway files and tests still name.
+
+type leadDB = org.Querier
+type mergerLeads = org.MergerLeads
+type repoSchema = org.RepoSchema
+type leadPin = org.LeadPin
+type leadPick = org.LeadPick
+type leadQuotaReader = org.LeadQuotaReader
+type repoRef = org.RepoRef
+type sessionLeadInfo = org.SessionLeadInfo
+
+// placeGraph and placeSession are the gateway's names for the placement rule's
+// input. The package tests build them by their short field names, so the
+// gateway keeps the structs here and converts them at the one call.
+type placeGraph struct {
+	lead     map[string]string
+	leads    map[string]bool
+	repoLead map[string]string
+	cto      string
+	callers  map[string]placeSession
+}
+
+type placeSession struct {
+	id, agent, repo string
+	worker          string
+	root            bool
+}
+
+func sessionParent(s placeSession, g placeGraph) (parent, noParent string) {
+	callers := make(map[string]org.PlaceSession, len(g.callers))
+	for id, c := range g.callers {
+		callers[id] = org.PlaceSession{ID: c.id, Agent: c.agent, Repo: c.repo, Worker: c.worker, Root: c.root}
+	}
+	return org.SessionParent(
+		org.PlaceSession{ID: s.id, Agent: s.agent, Repo: s.repo, Worker: s.worker, Root: s.root},
+		org.PlaceGraph{Lead: g.lead, Leads: g.leads, RepoLead: g.repoLead, CTO: g.cto, Callers: callers},
+	)
+}
+
+// treeViolation is the gateway's short-named view of one self-check cause.
+type treeViolation struct {
+	rule, kind, id, text string
+}
+
+func toTreeViolations(in []org.TreeViolation) []treeViolation {
+	out := make([]treeViolation, 0, len(in))
+	for _, v := range in {
+		out = append(out, treeViolation{rule: v.Rule, kind: v.Kind, id: v.ID, text: v.Text})
+	}
+	return out
+}
+
+// Vars and constants borrowed from internal/org.
+
+var repoTopAgentExpr = org.RepoTopAgentOfSQL("repos.id")
+var repoTopAgentSQL = `SELECT ` + repoTopAgentExpr + ` FROM repos WHERE id=?`
+var leadCandidateSQL = org.LeadCandidateSQL
+var leadingAgentsSQL = org.LeadingAgentsSQL
+var drawnLeadSQL = org.DrawnLeadSQL
+
+const placePrefix = org.PlacePrefix
+const orgSessionNameSQL = org.OrgSessionNameSQL
+const reportsToRefusal = org.ReportsToRefusal
+const treeCheckEvery = org.TreeCheckEvery
+
+// *Store methods.
+
+func (s *Store) SetScope(q protocol.ScopeSetRequest, actor string, validate bool) (protocol.Scope, error) {
+	out, err := s.org().SetScope(q, actor, validate)
+	return out, wrapOrgErr(err)
+}
+
+func (s *Store) RemoveScope(q protocol.ScopeSetRequest, actor string, validate bool) (protocol.Scope, error) {
+	out, err := s.org().RemoveScope(q, actor, validate)
+	return out, wrapOrgErr(err)
+}
+
+func (s *Store) NodeScopes(node string) ([]protocol.Scope, error) {
+	out, err := s.org().NodeScopes(node)
+	return out, wrapOrgErr(err)
+}
+
+func (s *Store) AllScopes() ([]protocol.Scope, error) {
+	out, err := s.org().AllScopes()
+	return out, wrapOrgErr(err)
+}
+
+func (s *Store) ScopesWithRepos(node string) ([]protocol.Scope, map[string][]string, error) {
+	scopes, repos, err := s.org().ScopesWithRepos(node)
+	return scopes, repos, wrapOrgErr(err)
+}
+
+func (s *Store) StoredEdge(e protocol.Edge) (protocol.Edge, error) {
+	out, err := s.org().StoredEdge(e)
+	return out, wrapOrgErr(err)
+}
+
+func (s *Store) StoredLead(ref protocol.GraphRef) (protocol.LeadSetResult, error) {
+	out, err := s.org().StoredLead(ref)
+	return out, wrapOrgErr(err)
+}
+
+func (s *Store) GraphForRoot(ref *protocol.GraphRef, root string) (protocol.Graph, error) {
+	g, err := s.org().GraphForRoot(ref, root)
+	return g, wrapOrgErr(err)
+}
+
+func (s *Store) OfflineLeads(nodeID string) ([]protocol.OfflineLead, error) {
+	out, err := s.org().OfflineLeads(nodeID)
+	return out, wrapOrgErr(err)
+}
+
+func (s *Store) ReportLeadFolders(nodeID string, gone map[string]bool) error {
+	return wrapOrgErr(s.org().ReportLeadFolders(nodeID, gone))
+}
+
+func (s *Store) ArchiveSubagentSession(nodeID, session string) error {
+	return wrapOrgErr(s.org().ArchiveSubagentSession(nodeID, session))
+}
+
+func (s *Store) ResolveLeadAddress(address string) (string, error) {
+	id, err := s.org().ResolveLeadAddress(address)
+	return id, wrapOrgErr(err)
+}
+
+func (s *Store) repoLayout() (repoSchema, error) {
+	out, err := s.org().RepoLayout()
+	return out, wrapOrgErr(err)
+}
+
+func (s *Store) setAgentLeadSessionTx(q askDB, agent, session string) error {
+	return wrapOrgErr(s.org().SetAgentLeadSessionTx(q, agent, session))
+}
+
+func (s *Store) sessionOrgLines(a protocol.AgentView) (reportsTo, also string, err error) {
+	return s.org().SessionOrgLines(a)
+}
+
+func (s *Store) memberLead(session string) (lead, repoName string, err error) {
+	return s.org().MemberLead(session)
+}
+
+func (s *Store) placeText(session string) (string, error) {
+	return s.org().PlaceText(session)
+}
+
+func (s *Store) contextText(session string) (string, error) {
+	return s.org().ContextText(session)
+}
+
+func (s *Store) withNewSessionCharter(g protocol.Graph, project, agent string) (protocol.Graph, error) {
+	return s.org().WithNewSessionCharter(g, project, agent)
+}
+
+func (s *Store) isWorkerSession(session string) (bool, error) {
+	return s.org().IsWorkerSession(session)
+}
+
+func (s *Store) checkOrderFlag(tx *sql.Tx, m *protocol.Message) (string, error) {
+	return s.org().CheckOrderFlag(tx, m)
+}
+
+func (s *Store) authorityNote(m protocol.Message) (string, error) {
+	return s.org().AuthorityNote(m)
+}
+
+func (s *Store) keepLeadTx(q askDB, agent string) error {
+	return wrapOrgErr(s.org().KeepLeadTx(q, agent))
+}
+
+func (s *Store) takeGoneLeadTx(q askDB, session string) error {
+	return wrapOrgErr(s.org().TakeGoneLeadTx(q, session))
+}
+
+func (s *Store) keepLeadOfSessionTx(q askDB, session string) error {
+	return wrapOrgErr(s.org().KeepLeadOfSessionTx(q, session))
+}
+
+func (s *Store) memberAgentTx(q askDB, repoID, leadAgentID string) (string, error) {
+	return s.org().MemberAgentTx(q, repoID, leadAgentID)
+}
+
+func (s *Store) defaultSessionAgentQ(q askDB, repoID, excludeSession string) (string, error) {
+	return s.org().DefaultSessionAgentQ(q, repoID, excludeSession)
+}
+
+func (s *Store) newSessionAgent(repoID string) (string, error) {
+	return s.org().NewSessionAgent(repoID)
+}
+
+func (s *Store) assignDefaultSessionAgentsQ(q askDB, where string, args ...any) error {
+	return wrapOrgErr(s.org().AssignDefaultSessionAgentsQ(q, where, args...))
+}
+
+func (s *Store) treeViolations(now time.Time) ([]treeViolation, error) {
+	found, err := s.org().TreeViolations(now)
+	return toTreeViolations(found), err
+}
+
+func (s *Store) checkTree() ([]treeViolation, error) {
+	found, err := s.org().CheckTree()
+	return toTreeViolations(found), err
+}
+
+func (s *Store) agentNetLeadSession() (string, error) {
+	return s.org().AgentNetLeadSession()
+}
+
+func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*org.PlaceIndex, error) {
+	return s.org().BuildPlaceIndex(repos, agents)
+}
+
+func (s *Store) resolveSessionName(name string) (string, error) {
+	return s.org().ResolveSessionName(name)
+}
+
+// routeLead is the store's path: it reads the store's busy callback.
+func (s *Store) routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaReader) (string, error) {
+	return s.org().RouteLead(tx, m, now, quota)
+}
+
+// Package functions.
+
+func loadMergerLeads(q leadDB, caller string) (mergerLeads, error) {
+	return org.LoadMergerLeads(q, caller)
+}
+
+func orgPairs(q leadDB, query string, args ...any) (map[string]string, error) {
+	return org.OrgPairs(q, query, args...)
+}
+
+func orgValue(q leadDB, query string, args ...any) (string, error) {
+	return org.OrgValue(q, query, args...)
+}
+
+func repoSchemaOf(q leadDB) (repoSchema, error) {
+	return org.RepoSchemaOf(q)
+}
+
+func repoTopAgentOfSQL(repo string) string {
+	return org.RepoTopAgentOfSQL(repo)
+}
+
+func mergerAgentSQL(alias string) string {
+	return org.MergerAgentSQL(alias)
+}
+
+func registeredMergerSQL(alias string) string {
+	return org.RegisteredMergerSQL(alias)
+}
+
+func repoTopAgentQ(q leadDB, repo string) (string, error) {
+	return org.RepoTopAgentQ(q, repo)
+}
+
+func agentLeadSessionQ(q leadDB, agent string) (string, error) {
+	return org.AgentLeadSessionQ(q, agent)
+}
+
+func repoNameQ(q leadDB, repo string) (string, error) {
+	return org.RepoNameQ(q, repo)
+}
+
+func sessionIsMergerQ(q leadDB, session string) (bool, error) {
+	return org.SessionIsMergerQ(q, session)
+}
+
+func isLeadSessionQ(q leadDB, lead, session string) (bool, error) {
+	return org.IsLeadSessionQ(q, lead, session)
+}
+
+func liveLeadSessionQ(q leadDB, agent, repo string, now time.Time) (id, name string, err error) {
+	return org.LiveLeadSessionQ(q, agent, repo, now)
+}
+
+func leadPinInfoQ(q leadDB, agent string, now time.Time) (leadPin, error) {
+	return org.LeadPinInfoQ(q, agent, now)
+}
+
+func redirectLeadSessionQ(q leadDB, agent, repo string, now time.Time, quota leadQuotaReader) (leadPick, bool, error) {
+	return org.RedirectLeadSessionQ(q, agent, repo, now, quota)
+}
+
+func resolveLeadSession(q leadDB, agent, repo string, now time.Time) (string, error) {
+	return org.ResolveLeadSession(q, agent, repo, now)
+}
+
+func ledReposQ(q leadDB, agent string) ([]repoRef, error) {
+	return org.LedReposQ(q, agent)
+}
+
+func sessionLeadsNamedRepoQ(q leadDB, name, agent, session string) (bool, error) {
+	return org.SessionLeadsNamedRepoQ(q, name, agent, session)
+}
+
+func leadAddressSessionQ(q leadDB, name string, now time.Time) (string, error) {
+	out, err := org.LeadAddressSessionQ(q, name, now)
+	return out, wrapOrgErr(err)
+}
+
+func agentParentsQ(q leadDB) (map[string]string, error) {
+	return org.AgentParentsQ(q)
+}
+
+func bindMergerAgentTx(tx *sql.Tx, project, session string, now int64) error {
+	return wrapOrgErr(org.BindMergerAgentTx(tx, project, session, now))
+}
+
+func loadPlaceGraph(q leadDB) (org.PlaceGraph, error) {
+	return org.LoadPlaceGraph(q)
+}
+
+func fillPlacement(q leadDB, rows []protocol.AgentView) error {
+	return wrapOrgErr(org.FillPlacement(q, rows))
+}
+
+func sessionLeadInfoQ(q leadDB, session string) (sessionLeadInfo, bool, error) {
+	return org.SessionLeadInfoQ(q, session)
+}
+
+func sessionLeadQ(q leadDB, session string) (string, error) {
+	return org.SessionLeadQ(q, session)
+}
+
+func sessionLabel(q interface{ QueryRow(string, ...any) *sql.Row }, id string) string {
+	return org.SessionLabel(q, id)
+}
+
+func withAgentCharter(g protocol.Graph, project string, agent protocol.Charter) protocol.Graph {
+	return org.WithAgentCharter(g, project, agent)
+}
+
+func orderAbove(q leadDB, sender, recipient string, now time.Time) (protocol.OrderInfo, bool, error) {
+	return org.OrderAbove(q, sender, recipient, now)
+}
+
+func authorityNoteFor(q leadDB, m protocol.Message, now time.Time) (string, error) {
+	return org.AuthorityNoteFor(q, m, now)
+}
+
+func leadCandidateOfSQL(agent string) string {
+	return org.LeadCandidateOfSQL(agent)
+}
+
+func agentLeadsAnythingQ(q leadDB, agent string) (bool, error) {
+	return org.AgentLeadsAnythingQ(q, agent)
+}
+
+func leadHeldQ(q leadDB, agent, excludeSession string) (bool, error) {
+	return org.LeadHeldQ(q, agent, excludeSession)
+}
+
+func repoLeadQ(q leadDB, repoID, excludeSession string) (lead string, held bool, err error) {
+	return org.RepoLeadQ(q, repoID, excludeSession)
+}
+
+func agentIDsQ(q askDB, query string, args ...any) ([]string, error) {
+	return org.AgentIDsQ(q, query, args...)
+}
+
+// routeLead is the package path the tests call: the busy reader is the
+// gateway's own, so no store is needed.
+func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time, quota leadQuotaReader) (string, error) {
+	return org.RouteLeadWith(tx, m, now, quota, busyForText)
+}
+
+func validateLeadAddress(tx *sql.Tx, address, recipient string, now time.Time) error {
+	return wrapOrgErr(org.ValidateLeadAddress(tx, address, recipient, now))
+}
+
+func limitedNote(tx *sql.Tx, recipient string, now time.Time) (string, error) {
+	return org.LimitedNote(tx, recipient, now)
+}
+
+func leadsTheLeadQ(tx *sql.Tx, session, agent string) (bool, error) {
+	return org.LeadsTheLeadQ(tx, session, agent)
 }

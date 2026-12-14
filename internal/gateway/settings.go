@@ -154,7 +154,7 @@ func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 		if err != nil {
 			return settings.Snapshot{}, err
 		}
-		repoLeadQ = `SELECT id, ` + rs.lead("repos.id") + ` FROM repos WHERE ` + rs.lead("repos.id") + `<>'' ORDER BY id`
+		repoLeadQ = `SELECT id, ` + rs.Lead("repos.id") + ` FROM repos WHERE ` + rs.Lead("repos.id") + `<>'' ORDER BY id`
 	}
 	rows, err = tx.Query(repoLeadQ)
 	if err != nil {

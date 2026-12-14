@@ -44,12 +44,26 @@ type RowQuerier interface {
 	QueryRow(string, ...any) *sql.Row
 }
 
+// ReadWriter is a store or a transaction that reads and writes.
+type ReadWriter interface {
+	Querier
+	Execer
+}
+
 // Rejection is a refusal that the gateway sends back to the caller as is.
 type Rejection string
 
 func (r Rejection) Error() string { return string(r) }
 
 func reject(format string, args ...any) error { return Rejection(fmt.Sprintf(format, args...)) }
+
+// SessionContext is what a session's resolved context tells the org store.
+type SessionContext struct {
+	Project, Repo, Agent string
+	AgentCharter         protocol.Charter
+	AgentText            string
+	Settings             settings.Snapshot
+}
 
 // SettingsChange is one change to the settings store.
 type SettingsChange = protocol.SettingsChange
@@ -60,9 +74,6 @@ type SettingsResult struct {
 	Changed  bool
 }
 
-// PlaceFunc looks up one record's place in the authority tree.
-type PlaceFunc func(ref protocol.GraphRef, repo, agent string) (protocol.NodePlace, bool)
-
 // StoreDeps are the gateway callbacks the store calls back into. Each reads the
 // gateway's live field, so a test hook set after start is still seen.
 type StoreDeps struct {
@@ -71,6 +82,9 @@ type StoreDeps struct {
 	// GraphRefsOn is the gateway's typed Graph flag. The store reads and
 	// writes the same atomic, so a test that sets it is seen at once.
 	GraphRefsOn *atomic.Bool
+	// RepoFolded is the gateway's repo fold flag. The store reads the same
+	// atomic, so a store read after migrate never asks the Repo schema.
+	RepoFolded *atomic.Bool
 
 	SettingsNotify          func()
 	RefreshDeliveryTasks    func()
@@ -78,13 +92,17 @@ type StoreDeps struct {
 	CharterWrote            func(err error) error
 	ReadThrough             func(key string, tables []string, timed bool, load func() (any, error)) (any, error)
 
-	SettingsSnapshot      func() (settings.Snapshot, error)
-	WriteSettingsTx       func(tx *sql.Tx, changes []SettingsChange, actor, reason, cause string, undoOf *int64) (SettingsResult, error)
-	UndoSettings          func(revision int64, actor string) (SettingsResult, error)
-	RemoveRepoSettingsTx  func(tx *sql.Tx, node, actor string) (bool, error)
-	NodeExplicitSettings  func(node, level string) (map[string]string, error)
-	EndStepTasks          func(tx *sql.Tx, where string, args ...any) error
-	UndoScopeTx           func(tx *sql.Tx, node, attr, old, value, actor string, now int64) error
+	SettingsSnapshot     func() (settings.Snapshot, error)
+	WriteSettingsTx      func(tx *sql.Tx, changes []SettingsChange, actor, reason, cause string, undoOf *int64) (SettingsResult, error)
+	UndoSettings         func(revision int64, actor string) (SettingsResult, error)
+	RemoveRepoSettingsTx func(tx *sql.Tx, node, actor string) (bool, error)
+	NodeExplicitSettings func(node, level string) (map[string]string, error)
+	EndStepTasks         func(tx *sql.Tx, where string, args ...any) error
+
+	// TreeI4Age is how late an offline session may be before the tree
+	// self-check calls it late. Zero uses the default wait.
+	TreeI4Age time.Duration
+
 	AllBarRules           func() (map[string][]protocol.BarRule, error)
 	ApplyLoopsToGraph     func(g *protocol.Graph) error
 	RepoAgentLimit        func(repo string) (protocol.RepoAgentLimit, error)
@@ -94,10 +112,10 @@ type StoreDeps struct {
 	AgentsBase            func(f protocol.QueryAgents) ([]protocol.AgentView, error)
 	Agent                 func(sessionID string) (protocol.AgentView, bool, error)
 	CTOSessionID          func() (string, error)
-	ResolveSessionContext func(session string) (repo string, snap settings.Snapshot, err error)
+	ResolveSessionContext func(session string) (SessionContext, error)
+	ResolveRoleAddress    func(q Querier, recipient string) (id string, isRole bool, err error)
+	BusyForText           func(q Querier, session string, now time.Time) (string, error)
 	AddBotGraph           func(g *protocol.Graph, byRef map[protocol.GraphRef]*protocol.Node) error
-	AddOrgTree            func(byRef map[protocol.GraphRef]*protocol.Node) error
-	BuildPlaceIndex       func(repos []RepoRecord, agents []AgentRecord) (PlaceFunc, error)
 	GraphProjectRoot      func(root string) bool
 	TempRoots             func() []string
 }
@@ -110,6 +128,13 @@ type Store struct {
 	// standalone (tests). Moved code reads it the same way either way.
 	graphRefsOn *atomic.Bool
 	ownRefs     atomic.Bool
+	// repoFolded is the deps flag, or a private one when the store runs
+	// standalone (tests).
+	repoFolded    *atomic.Bool
+	ownRepoFolded atomic.Bool
+	// treeLog keeps the last tree.violation text per cause, so the minute
+	// self-check logs an unchanged cause once.
+	treeLog seenLog
 }
 
 // NewStore returns a store over db.
@@ -119,6 +144,11 @@ func NewStore(db DB, deps StoreDeps) *Store {
 		s.graphRefsOn = deps.GraphRefsOn
 	} else {
 		s.graphRefsOn = &s.ownRefs
+	}
+	if deps.RepoFolded != nil {
+		s.repoFolded = deps.RepoFolded
+	} else {
+		s.repoFolded = &s.ownRepoFolded
 	}
 	return s
 }
@@ -210,13 +240,6 @@ func (s *Store) endStepTasks(tx *sql.Tx, where string, args ...any) error {
 	return s.deps.EndStepTasks(tx, where, args...)
 }
 
-func (s *Store) undoScopeTx(tx *sql.Tx, node, attr, old, value, actor string, now int64) error {
-	if s.deps.UndoScopeTx == nil {
-		return nil
-	}
-	return s.deps.UndoScopeTx(tx, node, attr, old, value, actor, now)
-}
-
 // agentViewInputs are the graph and settings snapshot the long agent view
 // already read.
 type agentViewInputs struct {
@@ -297,11 +320,35 @@ func (s *Store) ctoSessionID() (string, error) {
 	return s.deps.CTOSessionID()
 }
 
-func (s *Store) resolveSessionContext(session string) (string, settings.Snapshot, error) {
+func (s *Store) resolveSessionContext(session string) (SessionContext, error) {
 	if s.deps.ResolveSessionContext == nil {
-		return "", settings.Snapshot{}, nil
+		return SessionContext{}, nil
 	}
 	return s.deps.ResolveSessionContext(session)
+}
+
+func (s *Store) resolveRoleAddress(q Querier, recipient string) (string, bool, error) {
+	if s.deps.ResolveRoleAddress == nil {
+		return "", false, nil
+	}
+	return s.deps.ResolveRoleAddress(q, recipient)
+}
+
+func (s *Store) busyForText(q Querier, session string, now time.Time) (string, error) {
+	if s.deps.BusyForText == nil {
+		return "", nil
+	}
+	return s.deps.BusyForText(q, session, now)
+}
+
+// firstNonEmpty returns the first value that is not empty.
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func (s *Store) addBotGraph(g *protocol.Graph, byRef map[protocol.GraphRef]*protocol.Node) error {
@@ -309,20 +356,6 @@ func (s *Store) addBotGraph(g *protocol.Graph, byRef map[protocol.GraphRef]*prot
 		return nil
 	}
 	return s.deps.AddBotGraph(g, byRef)
-}
-
-func (s *Store) addOrgTree(byRef map[protocol.GraphRef]*protocol.Node) error {
-	if s.deps.AddOrgTree == nil {
-		return nil
-	}
-	return s.deps.AddOrgTree(byRef)
-}
-
-func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (PlaceFunc, error) {
-	if s.deps.BuildPlaceIndex == nil {
-		return nil, nil
-	}
-	return s.deps.BuildPlaceIndex(repos, agents)
 }
 
 func (s *Store) graphProjectRoot(root string) bool {
@@ -517,7 +550,7 @@ func RefuseBotLead(tx *sql.Tx, agent string) error {
 // errCallsEdge is the answer to any edit of a "calls" edge.
 var errCallsEdge = reject("a calls edge comes from the bot's grants; change the grant in Connected apps")
 
-const reportsToRefusal = "the org tree follows Repo leads (decision 0205): a Repo's lead reports to the CTO, and every other session of the Repo to its lead. Change who leads a Repo with lead_set."
+const ReportsToRefusal = "the org tree follows Repo leads (decision 0205): a Repo's lead reports to the CTO, and every other session of the Repo to its lead. Change who leads a Repo with lead_set."
 
 func BoolInt(b bool) int {
 	if b {

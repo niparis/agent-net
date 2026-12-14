@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import "github.com/niparis/agent-net/internal/protocol"
 
@@ -7,7 +7,7 @@ import "github.com/niparis/agent-net/internal/protocol"
 // builds the place index once, in a handful of set-based queries, then joins in
 // Go. It never runs a query per node.
 
-type placeIndex struct {
+type PlaceIndex struct {
 	repoName      map[string]string
 	repoLeadAgent map[string]string
 	agentName     map[string]string
@@ -20,8 +20,8 @@ type placeIndex struct {
 
 // buildPlaceIndex loads the tree once. The set-based queries are the same data
 // placeText reads one session at a time.
-func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*placeIndex, error) {
-	idx := &placeIndex{
+func (s *Store) BuildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*PlaceIndex, error) {
+	idx := &PlaceIndex{
 		repoName:      map[string]string{},
 		repoLeadAgent: map[string]string{},
 		agentName:     map[string]string{},
@@ -44,15 +44,15 @@ func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*plac
 		}
 	}
 	var err error
-	if idx.repoLeadAgent, err = orgPairs(s.db, `SELECT r.id,`+repoTopAgentOfSQL("r.id")+` FROM repos r`); err != nil {
+	if idx.repoLeadAgent, err = OrgPairs(s.db, `SELECT r.id,`+RepoTopAgentOfSQL("r.id")+` FROM repos r`); err != nil {
 		return nil, err
 	}
 	// An archived or replaced pin leads nothing, so its label never shows.
-	if idx.agentLead, err = orgPairs(s.db, `SELECT a.id,a.lead_session FROM agents a JOIN sessions s ON s.id=a.lead_session
+	if idx.agentLead, err = OrgPairs(s.db, `SELECT a.id,a.lead_session FROM agents a JOIN sessions s ON s.id=a.lead_session
 		WHERE a.tombstone=0 AND s.archived_at=0 AND s.replaced_by=''`); err != nil {
 		return nil, err
 	}
-	if idx.agentParent, err = agentParentsQ(s.db); err != nil {
+	if idx.agentParent, err = AgentParentsQ(s.db); err != nil {
 		return nil, err
 	}
 
@@ -86,7 +86,7 @@ func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*plac
 // display name, then the agent's project. A lead with no pin has no lead
 // session, so another live session of its Agent is never named as the lead. It
 // never returns an internal ID.
-func (idx *placeIndex) leadName(agent string) string {
+func (idx *PlaceIndex) leadName(agent string) string {
 	if agent == "" {
 		return ""
 	}
@@ -109,7 +109,7 @@ func (idx *placeIndex) leadName(agent string) string {
 // parentLabel names the Agent an Agent reports to in the tree, the way the
 // turn text does (decision 0205): a Repo's lead reports to the CTO, any other
 // Agent of a Repo to its lead.
-func (idx *placeIndex) parentLabel(agent string) string {
+func (idx *PlaceIndex) parentLabel(agent string) string {
 	switch parent := idx.agentParent[agent]; parent {
 	case "", protocol.OrgRoot:
 		return "the owner"
@@ -125,14 +125,14 @@ func (idx *placeIndex) parentLabel(agent string) string {
 
 // repoForAgent is the repo that gives the agent its context: its only owned
 // repo, else the repo of its newest session.
-func (idx *placeIndex) repoForAgent(agent string) string {
+func (idx *PlaceIndex) repoForAgent(agent string) string {
 	if owned := idx.ownedRepos[agent]; len(owned) == 1 {
 		return owned[0]
 	}
 	return idx.sessionRepo[agent]
 }
 
-func (idx *placeIndex) place(ref protocol.GraphRef, repo, agent string) (protocol.NodePlace, bool) {
+func (idx *PlaceIndex) place(ref protocol.GraphRef, repo, agent string) (protocol.NodePlace, bool) {
 	p := protocol.NodePlace{}
 	switch ref.Kind {
 	case "repo":

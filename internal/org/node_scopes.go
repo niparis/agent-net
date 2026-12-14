@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"database/sql"
@@ -21,10 +21,10 @@ func (s *Store) RemoveScope(q protocol.ScopeSetRequest, actor string, validate b
 }
 
 func (s *Store) writeScope(q protocol.ScopeSetRequest, note *string, actor string, validate bool) (protocol.Scope, error) {
-	if err := s.requireGraphRefs(); err != nil {
+	if err := s.RequireGraphRefs(); err != nil {
 		return protocol.Scope{}, err
 	}
-	if !actorAllowed(actor, "rule") {
+	if !ActorAllowed(actor, "rule") {
 		return protocol.Scope{}, reject("only the owner may change scopes")
 	}
 	tx, err := s.db.Begin()
@@ -73,11 +73,11 @@ func validateScopeTx(tx *sql.Tx, node, kind, over string) error {
 	}
 	switch target {
 	case "repo":
-		var rs repoSchema
-		if rs, err = repoSchemaOf(tx); err != nil {
+		var rs RepoSchema
+		if rs, err = RepoSchemaOf(tx); err != nil {
 			return err
 		}
-		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE id=? AND `+rs.live()+`)`, id).Scan(&ok)
+		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE id=? AND `+rs.Live()+`)`, id).Scan(&ok)
 	case "agent":
 		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, id).Scan(&ok)
 	}
@@ -137,7 +137,7 @@ func writeScopeTx(tx *sql.Tx, old, want *protocol.Scope, actor string, now int64
 		}
 	}
 	newValue := scopeValue(want)
-	if err := graphRecord(tx, "scope", ref.Node, ref.Kind+" "+ref.Over, oldValue, newValue, actor, now); err != nil {
+	if err := GraphRecord(tx, "scope", ref.Node, ref.Kind+" "+ref.Over, oldValue, newValue, actor, now); err != nil {
 		return protocol.Scope{}, err
 	}
 	return *ref, nil
@@ -146,7 +146,7 @@ func writeScopeTx(tx *sql.Tx, old, want *protocol.Scope, actor string, now int64
 // undoScopeTx restores the scope a graph_history row changed. It refuses when
 // the scope changed since that row.
 func undoScopeTx(tx *sql.Tx, node, attr, old, value, actor string, now int64) error {
-	if !actorAllowed(actor, "rule") {
+	if !ActorAllowed(actor, "rule") {
 		return reject("only the owner may change scopes")
 	}
 	kind, over, ok := strings.Cut(attr, " ")
@@ -203,15 +203,15 @@ func (s *Store) ScopesWithRepos(node string) ([]protocol.Scope, map[string][]str
 		var args []any
 		switch kind {
 		case "agent":
-			rs, err := s.repoLayout()
+			rs, err := s.RepoLayout()
 			if err != nil {
 				return nil, nil, err
 			}
-			if rs.unified {
+			if rs.Unified {
 				query = `SELECT id FROM repos WHERE lead_agent_id=?`
 				args = []any{id}
 			} else {
-				query = `SELECT id FROM repos WHERE owner_agent_id=? UNION ` + rs.explicitLeads()
+				query = `SELECT id FROM repos WHERE owner_agent_id=? UNION ` + rs.ExplicitLeads()
 				args = []any{id, id}
 			}
 		default:

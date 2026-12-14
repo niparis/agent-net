@@ -669,7 +669,7 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 			_, err = tx.Exec(`INSERT INTO charter_values VALUES(?,?,?,?,?,?) ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by`, level, node, key, old, now, actor)
 		}
 	case "scope":
-		if err := s.undoScopeTx(tx, node, attr, old, value, actor, now); err != nil {
+		if err := undoScopeTx(tx, node, attr, old, value, actor, now); err != nil {
 			return err
 		}
 		if len(validate) > 0 && validate[0] {
@@ -820,7 +820,7 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 				return err
 			}
 			if e.Kind == protocol.EdgeReportsTo {
-				return reject(reportsToRefusal)
+				return reject(ReportsToRefusal)
 			}
 			if protocol.DeliveryEdgeStep(e.Kind) != "" && e.Kind != "deploys" {
 				var count int
@@ -1094,7 +1094,7 @@ func SetEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 		return reject("invalid edge rule")
 	}
 	if e.Kind == protocol.EdgeReportsTo {
-		return reject(reportsToRefusal)
+		return reject(ReportsToRefusal)
 	}
 	deliveryEdge := protocol.DeliveryEdgeStep(e.Kind) != "" && e.Kind != "deploys"
 	if e.Kind != "depends" && e.Kind != "deploys" && !deliveryEdge {

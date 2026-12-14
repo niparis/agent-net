@@ -1,9 +1,7 @@
 package gateway
 
 import (
-	"fmt"
-	"time"
-
+	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -75,10 +73,7 @@ func (g *Gateway) refreshLeadQuota() {
 }
 
 // leadNoQuotaNote is the sender's receipt when the lead has no quota left and
-// the request is delivered as addressed.
+// the request is delivered as addressed. The body lives in internal/org.
 func leadNoQuotaNote(resetsAt int64) string {
-	if resetsAt <= 0 {
-		return "Lead has no quota; delivered as addressed."
-	}
-	return fmt.Sprintf("Lead has no quota until %s; delivered as addressed.", time.Unix(resetsAt, 0).UTC().Format("2006-01-02 15:04 UTC"))
+	return org.LeadNoQuotaNote(resetsAt)
 }
