@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/niparis/agent-net/internal/claudetrust"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/toolcatalog"
 )
+
+var errUnsupportedStartHarness = errors.New("session_start supports only Claude, OpenCode, Codex, Pi and Antigravity sessions")
 
 // sessionStart starts an owner session on this machine, or relays the request
 // to the machine that holds the project. See docs/design/start-sessions.md,
@@ -34,8 +34,8 @@ func (d *Daemon) sessionStart(ctx context.Context, p protocol.SessionStartReques
 	if p.Harness == "" {
 		p.Harness = "claude"
 	}
-	if p.Harness != "claude" && p.Harness != "opencode" && p.Harness != "codex" && p.Harness != "pi" && p.Harness != "agy" {
-		return protocol.StartedSession{}, errors.New("session_start supports only Claude, OpenCode, Codex, Pi and Antigravity sessions")
+	if d.sessionHarness(p.Harness) == nil {
+		return protocol.StartedSession{}, errUnsupportedStartHarness
 	}
 	if len(p.FirstMessage) > protocol.MaxBodyBytes {
 		return protocol.StartedSession{}, errors.New("first_message is too long")
@@ -76,19 +76,21 @@ func (d *Daemon) sessionStart(ctx context.Context, p protocol.SessionStartReques
 	return d.sessionStartLocal(ctx, p)
 }
 
+// decodeReply decodes what d.call answered. The call stays at each caller,
+// where the lock check (B12) can see it.
+func decodeReply[T any](raw json.RawMessage, err error) (out T, _ error) {
+	if err == nil {
+		err = json.Unmarshal(raw, &out)
+	}
+	return out, err
+}
+
 // agentView reads one session from the gateway.
 func (d *Daemon) agentView(ctx context.Context, id string) (protocol.AgentView, error) {
-	raw, err := d.call(ctx, "query.agent", protocol.QueryAgent{SessionID: id})
-	if err != nil {
-		return protocol.AgentView{}, err
-	}
-	var result struct {
+	result, err := decodeReply[struct {
 		Agent protocol.AgentView `json:"agent"`
-	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return protocol.AgentView{}, err
-	}
-	return result.Agent, nil
+	}](d.call(ctx, "query.agent", protocol.QueryAgent{SessionID: id}))
+	return result.Agent, err
 }
 
 // sessionStartMachine picks the machine that runs the start. Empty means this
@@ -172,6 +174,11 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 	bin, err := d.harnessBinary(p.Harness)
 	if err != nil {
 		return protocol.StartedSession{}, err
+	}
+	// A relayed start comes straight here, without the check of sessionStart.
+	h := d.sessionHarness(p.Harness)
+	if h == nil {
+		return protocol.StartedSession{}, errUnsupportedStartHarness
 	}
 	var found *protocol.ProjectView
 	// created says agent-net made the typed folder on this request.
@@ -278,72 +285,24 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 	} else {
 		branch, _ = gitOut(ctx, found.Path, "branch", "--show-current")
 	}
-	// Claude Code refuses an untrusted folder in `claude --bg`, so the answer is
-	// asked here for a project name and a typed path alike.
-	trustMCP := false
-	if p.Harness == "claude" {
-		// A merger's own folder holds the project's code, so the owner's trust
-		// is asked for the project folder, as when the merger ran there.
-		trustPath := sessionPath
-		if p.Merger {
-			trustPath = found.Path
-		}
-		needTrust, err := ownerClaudeTrust(trustPath, created, p.Folder == protocol.FolderWorktree, p.TrustClaude)
+	var prep sessionStartPrepResult
+	if preparer, ok := h.(sessionStartPreparer); ok {
+		prep, err = preparer.prepareStart(ctx, d, sessionStartPrepInput{p: p, project: *found, sessionPath: sessionPath, branch: branch, created: created})
 		if err != nil {
 			return protocol.StartedSession{}, err
 		}
-		// The owner's yes to the folder is also the yes to the servers the
-		// folder's own .mcp.json declares, so one approval starts the session.
-		// An explicit mcp_servers choice still wins over it.
-		trustMCP = p.TrustClaude && !created && p.MCPServers == ""
-		if needTrust {
-			trustServers := mcpServerNames(claudeMCPServersIn(trustPath))
-			// The gateway raises the owner's one-click trust ask, even when the
-			// start runs on this machine and never crosses the gateway relay.
-			go d.reportTrustNeed(context.Background(), trustPath, found.Name, d.ownerSessionID(), trustServers)
-			return protocol.StartedSession{ID: protocol.NewID("start"), Status: "needs_trust",
-				NodeID: d.cfg.NodeID, Hostname: d.hostName(), Harness: p.Harness,
-				Project: found.Name, Path: trustPath, Branch: branch, Model: p.Model,
-				TrustMCPServers: trustServers, StartedAt: time.Now().Unix()}, nil
-		}
-		if p.Merger {
-			if err := claudetrust.Set(sessionPath); err != nil {
-				return protocol.StartedSession{}, fmt.Errorf("cannot trust %s for Claude Code: %w", sessionPath, err)
-			}
-		}
-	}
-	// The choice for the .mcp.json servers is stored in the launch folder before
-	// Claude Code starts, so its first run does not stop on the approval prompt.
-	var mcpChoice *protocol.MCPChoiceResult
-	if p.Harness == "claude" {
-		// A new worktree is a new folder for Claude Code: copy the answers the
-		// owner gave for the project's main checkout, then apply the choice.
-		main := found.Path
-		if sessionPath == found.Path {
-			main = ""
-		}
-		var err error
-		if mcpChoice, err = d.prepareClaudeMCP(main, sessionPath, p.MCPServers); err != nil {
-			return protocol.StartedSession{}, err
-		}
-		if trustMCP {
-			own, err := claudeMCPApproveOwn(sessionPath, nil)
-			if err != nil {
-				return protocol.StartedSession{}, fmt.Errorf("cannot approve the folder's MCP servers: %w", err)
-			}
-			if len(own.Added) > 0 || len(own.Restored) > 0 {
-				mcpChoice = &own
-			}
+		if prep.early != nil {
+			return *prep.early, nil
 		}
 	}
 	requester, _ := ctx.Value(startRequesterKey{}).(string)
 	r := protocol.StartedSession{
-		MCPChoice:     mcpChoice,
+		MCPChoice:     prep.mcpChoice,
 		Requester:     requester,
 		Actor:         ctoActor(ctx),
 		AgentID:       p.AgentID,
 		StartName:     strings.TrimSpace(p.Name),
-		Background:    p.CTOProposal && p.Harness == "claude",
+		Background:    prep.background,
 		ID:            startRef,
 		LimitReserved: reserved,
 		MCPProfile:    p.MCPProfile,
@@ -369,56 +328,10 @@ func (d *Daemon) sessionStartLocal(ctx context.Context, p protocol.SessionStartR
 	if p.Merger {
 		r.Type = "merger"
 	}
-	if r.AgentID != "" && r.Harness != "codex" && r.Harness != "opencode" {
-		if err := d.reserveStartAgent(ctx, r.Harness, "", r.AgentID, r.ID, r.Path, r.Project); err != nil {
-			return protocol.StartedSession{}, err
-		}
-	}
 	launched = true
 	remoteOwner, _ := ctx.Value(ctoRelayedStartKey{}).(bool)
-	notify := p.CTOProposal && !remoteOwner
-	first := firstMessageOf(p)
-	if p.Harness == "codex" {
-		return d.launchOwnerCodex(ctx, r, first, startView{socket: p.HerdrSocket, pane: p.HerdrPaneID, relayed: remoteOwner, background: p.CTOProposal}, notify)
-	}
-	if p.Harness == "opencode" {
-		return d.launchOwnerOpenCode(ctx, r, p.FirstMessage, p.HerdrSocket, p.HerdrPaneID, notify, remoteOwner)
-	}
-	if p.Harness == "pi" {
-		return d.launchOwnerPi(r, first, "", p.HerdrSocket, p.HerdrPaneID, notify)
-	}
-	if p.Harness == "agy" {
-		// A folder agent-net created, or a new worktree, is its own, as for
-		// Claude; any other folder needs the yes in TrustFolder.
-		return d.launchOwnerAgy(r, first, "", p.HerdrSocket, p.HerdrPaneID, notify, p.TrustFolder || created || p.Folder == protocol.FolderWorktree)
-	}
-	name := r.Project
-	if p.Merger {
-		name += " merger"
-	}
-	// The MCP choice for the .mcp.json servers of this folder goes in the
-	// launch settings too, so the start does not depend on the settings file.
-	// Mouse tracking comes from the user's Claude settings, which the daemon
-	// owns (decision 0128); a launch carries no copy of it.
-	in := claudeStartInput{
-		Name:          name,
-		Settings:      claudeSettingsWithMCPAnswers("", r.Path),
-		Model:         p.Model,
-		MCPProfile:    toolcatalog.Role(r.MCPProfile),
-		AutoMemoryOff: r.AutoMemoryOff,
-		FullPower:     r.FullPower,
-		InitialPrompt: r.InitialPrompt,
-		RoleSkills:    r.RoleSkills,
-	}
-	if p.AgentID == "" {
-		// Claude Code records a command-line prompt as typed by a human. Only
-		// a message the owner wrote may count as the owner's words there.
-		in.FirstMessage, first = p.FirstMessage, startFirstMessage{}
-		in.NonOwnerFirstMessage = !p.FirstMessageByOwner
-	}
-	spec := d.claudeStartSpec(in)
-	view := startView{socket: p.HerdrSocket, pane: p.HerdrPaneID, relayed: remoteOwner, background: p.CTOProposal}
-	return d.launchOwnerClaude(r, bin, spec, view, notify, first), nil
+	return h.start(ctx, d, sessionStartInput{p: p, r: r, bin: bin, first: firstMessageOf(p),
+		notify: p.CTOProposal && !remoteOwner, relayed: remoteOwner, created: created})
 }
 
 // relaySessionStart asks the gateway to start the session on another machine.
@@ -451,12 +364,8 @@ func (d *Daemon) relaySessionStart(ctx context.Context, p protocol.SessionStartR
 			typ = protocol.FrameSessionProposalClone
 		}
 	}
-	data, err := d.call(ctx, typ, frame)
+	res, err := decodeReply[protocol.StartedSession](d.call(ctx, typ, frame))
 	if err != nil {
-		return protocol.StartedSession{}, err
-	}
-	var res protocol.StartedSession
-	if err := json.Unmarshal(data, &res); err != nil {
 		return protocol.StartedSession{}, err
 	}
 	d.rememberRelayedStart(res.ID, firstNonEmpty(res.NodeID, target), socket, pane)
@@ -608,7 +517,8 @@ func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, 
 		}
 		return d.resumeCTOSession(ctx, a)
 	}
-	if a.NativeID == "" || (a.Harness != "claude" && a.Harness != "pi" && a.Harness != "opencode" && a.Harness != "codex" && a.Harness != "agy") {
+	h := d.sessionHarness(a.Harness)
+	if a.NativeID == "" || h == nil {
 		return protocol.StartedSession{}, errors.New("Cannot resume this conversation here. Open it in the harness directly.")
 	}
 	// The gateway records a session whose harness reports status exited as
@@ -619,49 +529,16 @@ func (d *Daemon) resumeAgent(ctx context.Context, a protocol.AgentView, socket, 
 	if a.Online {
 		return protocol.StartedSession{}, errors.New("session is already online")
 	}
-	// An OpenCode conversation the daemon still holds live has nothing to
-	// start: the shared service keeps it loaded and its plugin stays connected.
-	// The gateway shows it offline because it was closed (attachLive).
-	if a.Harness == "opencode" && a.Worker == nil {
-		if ls := d.sessionByID(a.SessionID); ls != nil && ls.plugin() {
-			if err := d.attachLive(ctx, a, ls); err != nil {
-				return protocol.StartedSession{}, err
-			}
-			r := d.resumeRecord(a)
-			r.Status, r.SessionID, r.Attached = "started", a.SessionID, true
-			return r, nil
+	if attacher, ok := h.(sessionLiveAttacher); ok {
+		if res, done, err := attacher.attachIfLive(ctx, d, a); done {
+			return res, err
 		}
 	}
 	info, err := os.Stat(a.Cwd)
 	if err != nil || !info.IsDir() {
 		return protocol.StartedSession{}, fmt.Errorf("session folder is gone: %s", a.Cwd)
 	}
-	r := d.resumeRecord(a)
-	if a.Harness == "codex" || a.Harness == "opencode" {
-		r.Type = resumedRole(a)
-	}
-	if a.Harness == "opencode" {
-		return d.resumeOwnerOpenCode(ctx, r, socket, pane)
-	}
-	if a.Harness == "codex" {
-		return d.resumeOwnerCodex(ctx, r, socket, pane)
-	}
-	if a.Harness == "pi" {
-		return d.launchOwnerPi(r, startFirstMessage{}, a.NativeID, socket, pane, false)
-	}
-	if a.Harness == "agy" {
-		if res, done, err := d.agyResumeInPlace(a, r, socket, pane); done {
-			return res, err
-		}
-		return d.launchOwnerAgy(r, startFirstMessage{}, a.NativeID, socket, pane, false, trust || d.agyTrusted(a.NativeID))
-	}
-	bin, err := d.harnessBinary("claude")
-	if err != nil {
-		return protocol.StartedSession{}, err
-	}
-	spec, model := d.claudeResumeSpec(a)
-	r.Model = model
-	return d.launchOwnerClaude(r, bin, spec, startView{socket: socket, pane: pane}, false, startFirstMessage{}), nil
+	return h.resume(ctx, d, sessionResumeInput{a: a, r: d.resumeRecord(a), socket: socket, pane: pane, trust: trust})
 }
 
 func (d *Daemon) resumeRecord(a protocol.AgentView) protocol.StartedSession {
@@ -677,79 +554,14 @@ func resumedRole(a protocol.AgentView) string {
 	return ""
 }
 
-// moveToBackground ends the terminal client of a Claude session the owner
-// started by hand and resumes it as a background job. The agent-net session
-// ID stays (launchOwnerClaude rebinds it, as for any resume), so its workers,
-// changes and messages stay with it. The owner confirmed this in the front
-// end; it is never done on its own.
-func (d *Daemon) moveToBackground(ctx context.Context, a protocol.AgentView, socket, pane string) (protocol.StartedSession, error) {
-	ls := d.sessionByID(a.SessionID)
-	if ls == nil {
-		return protocol.StartedSession{}, errors.New("session is not known on this machine")
-	}
-	info := d.infoOf(ls)
-	kind := ""
-	if p, ok := d.adapters["claude"].(EnterRefProvider); ok {
-		kind, _ = p.EnterRef(info.NativeID)
-	}
-	if info.Harness != "claude" || info.Worker != nil || kind == "bg" || info.Mode == protocol.ModeBackground || info.NativeID == "" {
-		return protocol.StartedSession{}, errors.New("only a Claude session started in a terminal can be moved to the background")
-	}
-	if st, err := os.Stat(a.Cwd); err != nil || !st.IsDir() {
-		return protocol.StartedSession{}, fmt.Errorf("session folder is gone: %s", a.Cwd)
-	}
-	bin, err := d.harnessBinary("claude")
-	if err != nil {
-		return protocol.StartedSession{}, err
-	}
-	pid, err := d.stopTerminalSession(ctx, ls, info)
-	if err != nil {
-		return protocol.StartedSession{}, err
-	}
-	// Claude refuses to resume a conversation while its first client lives.
-	for {
-		if _, live := procToken(pid); !live {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return protocol.StartedSession{}, ctx.Err()
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
-	spec, model := d.claudeResumeSpec(a)
-	r := d.resumeRecord(a)
-	r.Model = model
-	return d.launchOwnerClaude(r, bin, spec, startView{socket: socket, pane: pane}, false, startFirstMessage{}), nil
-}
-
-// claudeResumeSpec is the owner resume. The wake fallback uses the same spec,
-// so a wake and session_change resume open the same way. model is the model
-// the spec names, empty when Claude keeps its own choice.
-func (d *Daemon) claudeResumeSpec(a protocol.AgentView) (spec claudeBackground, model string) {
-	role := a.Type == "merger" || a.Harness == "cto" || (a.SessionID != "" && a.SessionID == d.ctoSessionID())
-	// Claude Code resumes a conversation on its own default model unless told
-	// otherwise. A role session goes back to the model it was asked to run,
-	// or else the one it runs, never to that default.
-	if role {
-		model = firstNonEmpty(a.RequestedModel, a.Model)
-	}
-	spec = d.claudeStartSpec(claudeStartInput{Resume: a.NativeID, Model: model, Settings: claudeSettingsWithMCPAnswers("", a.Cwd)})
-	return spec, model
-}
-
 func (d *Daemon) relaySessionResume(ctx context.Context, a protocol.AgentView, sessionID, socket, pane string, trust bool) (protocol.StartedSession, error) {
 	owner := d.ownerSessionID()
 	if owner == "" {
 		return protocol.StartedSession{}, errors.New("the owner session is not registered yet (is the gateway reachable?)")
 	}
 	frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: sessionID, TrustFolder: trust}
-	data, err := d.call(ctx, protocol.FrameSessionResume, frame)
+	res, err := decodeReply[protocol.StartedSession](d.call(ctx, protocol.FrameSessionResume, frame))
 	if err != nil {
-		return protocol.StartedSession{}, err
-	}
-	var res protocol.StartedSession
-	if err := json.Unmarshal(data, &res); err != nil {
 		return protocol.StartedSession{}, err
 	}
 	d.rememberRelayedStart(res.ID, firstNonEmpty(res.NodeID, a.NodeID), socket, pane)
@@ -785,126 +597,6 @@ func (d *Daemon) showStart(r *protocol.StartedSession, plan protocol.EnterPlan, 
 	}
 }
 
-// launchOwnerClaude starts an owner Claude session through startBackground and
-// tracks it until the daemon has registered it. first is sent to the session
-// once it is registered; it is empty when the launch carried it as its prompt.
-func (d *Daemon) launchOwnerClaude(r protocol.StartedSession, bin string, spec claudeBackground, view startView, notify bool, first startFirstMessage) protocol.StartedSession {
-	path := d.sessionSearchPATH()
-	spec.Settings = claudeSessionPATH(spec.Settings, path)
-	resume := spec.Resume
-	d.mu.Lock()
-	if d.startedSessions == nil {
-		d.startedSessions = make(map[string]protocol.StartedSession)
-	}
-	d.startedSessions[r.ID] = r
-	d.mu.Unlock()
-	// The launch belongs to the daemon, not the requesting socket. Cancelling a
-	// request or closing the TUI must not stop an owner's background session.
-	d.wg.Add(1)
-	go func(r protocol.StartedSession) {
-		defer d.wg.Done()
-		cctx, cancel := context.WithTimeout(d.ctoCtx, d.workerSettings("").StartTimeout)
-		defer cancel()
-		d.claudeStartMu.Lock()
-		sf, err := d.startBackground(cctx, bin, r.Path, spec, "", nil, nil)
-		if err == nil && r.Resumes != "" && sf.SessionID != "" && sf.SessionID != resume {
-			// Claude gives a resumed background conversation a new native ID.
-			// Keep the gateway record, and with it every worker, change and
-			// message that belongs to the session. Discovery takes this lock,
-			// so it cannot register the copy first.
-			if rerr := d.rebindResumedSession(cctx, r.Resumes, sf.SessionID); rerr != nil {
-				d.Logf("session resume: could not keep the session ID of %s: %v", r.Resumes, rerr)
-			}
-		}
-		d.claudeStartMu.Unlock()
-		if err == nil {
-			r.NativeID, r.JobID = sf.SessionID, sf.JobID
-			if r.LimitReserved {
-				err = d.bindRepoStart(cctx, r)
-			}
-			if err == nil && r.AgentID != "" {
-				err = d.reserveStartAgent(cctx, "claude", sf.SessionID, r.AgentID, r.ID, r.Path, r.Project)
-			}
-		}
-		if err == nil {
-			d.mu.Lock()
-			d.startedSessions[r.ID] = r
-			d.mu.Unlock()
-			ticker := time.NewTicker(25 * time.Millisecond)
-			defer ticker.Stop()
-			for {
-				d.mu.Lock()
-				if ls := d.sessions[key("claude", sf.SessionID)]; ls != nil {
-					r.SessionID = ls.sessionID
-				}
-				d.mu.Unlock()
-				if r.SessionID != "" {
-					break
-				}
-				select {
-				case <-cctx.Done():
-					err = fmt.Errorf("the daemon did not register the Claude session: %w", cctx.Err())
-				case <-ticker.C:
-				}
-				if err != nil {
-					break
-				}
-			}
-		}
-		if err == nil {
-			// A new conversation that could not keep the old ID hands its work
-			// over to the record it registered.
-			d.adoptResumedSession(cctx, r.Resumes, r.SessionID)
-			d.noteRequestedModel("claude", sf.SessionID, r.Model)
-			err = d.startRegistered(cctx, &r)
-		}
-		if err == nil {
-			if err = d.sendFirstMessage(cctx, r.SessionID, first); err != nil {
-				keepUnsentFirstMessage(&r, first)
-			}
-		}
-		if err != nil {
-			r.Status = "failed"
-			r.Error = err.Error()
-			var blocked *claudeMCPApprovalError
-			if errors.As(err, &blocked) {
-				r.ErrorCode, r.JobID, r.JobAlive, r.MCPServers = protocol.StartErrorMCPApprovalNeeded, blocked.JobID, blocked.Alive, blocked.Servers
-			}
-			d.releaseRepoStart(r)
-			d.failStartAgent(r)
-		} else if r.Type == "merger" {
-			r.Status = "started"
-		} else {
-			job := r.JobID
-			if job == "" && len(r.NativeID) >= 8 {
-				job = r.NativeID[:8]
-			}
-			// Claude Code ignores the mouse variable on the attach client; the
-			// user's Claude settings carry it (decision 0128).
-			plan := claudePlanEnvAlways(protocol.EnterPlan{Argv: []string{bin, "attach", job}, Dir: r.Path, Host: r.Hostname,
-				Note: "Press ctrl+] to come back here; the session keeps running."})
-			if job == "" {
-				plan.Argv = nil
-				plan.Note = "The session started but has no Claude background ID to attach."
-			}
-			d.showStart(&r, plan, view)
-			r.Status = "started"
-		}
-		// Report a failure before the failed state is visible, so a poller that
-		// sees "failed" also finds the log line and the gateway event.
-		if r.Status == "failed" {
-			d.startFailed(r, notify)
-		}
-		d.mu.Lock()
-		d.startedSessions[r.ID] = r
-		d.mu.Unlock()
-		if r.Status == "started" && notify {
-			d.notifySessionStart(r)
-		}
-	}(r)
-	return r
-}
-
 // noteRequestedModel records on a registered session the model its start or
 // resume asked for, and reports it at once, so a later resume and the session
 // list know what the session should run.
@@ -920,6 +612,57 @@ func (d *Daemon) noteRequestedModel(harness, nativeID, model string) {
 	d.mu.Unlock()
 	if ls != nil {
 		d.goBackground(func() { d.pushSession(ls) })
+	}
+}
+
+// reservePendingStartAgent holds the chosen Agent for a start that has no
+// conversation yet.
+func (d *Daemon) reservePendingStartAgent(ctx context.Context, r protocol.StartedSession) error {
+	if r.AgentID == "" {
+		return nil
+	}
+	return d.reserveStartAgent(ctx, r.Harness, "", r.AgentID, r.ID, r.Path, r.Project)
+}
+
+// recordStartedSession keeps the state of a start for those who ask for it.
+func (d *Daemon) recordStartedSession(r protocol.StartedSession) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.startedSessions == nil {
+		d.startedSessions = make(map[string]protocol.StartedSession)
+	}
+	d.startedSessions[r.ID] = r
+}
+
+// awaitSessionID waits until discovery has registered the conversation and
+// returns its gateway session ID.
+func (d *Daemon) awaitSessionID(ctx context.Context, harness, native string) (string, error) {
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if id := d.SessionID(harness, native); id != "" {
+			return id, nil
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+// finishStartedSession records how a background start ended and tells of it. A
+// failure is reported before the failed state is visible, so a poller that sees
+// "failed" also finds the log line and the gateway event.
+func (d *Daemon) finishStartedSession(r protocol.StartedSession, notify bool) {
+	if r.Status == "failed" {
+		d.releaseRepoStart(r)
+		d.failStartAgent(r)
+		d.startFailed(r, notify)
+	}
+	d.recordStartedSession(r)
+	if r.Status == "started" && notify {
+		d.notifySessionStart(r)
 	}
 }
 
@@ -951,12 +694,8 @@ func (d *Daemon) relayedStartGet(ctx context.Context, id, node string) (protocol
 	if owner == "" {
 		return protocol.StartedSession{}, errors.New("the owner session is not registered yet (is the gateway reachable?)")
 	}
-	data, err := d.call(ctx, protocol.FrameSessionGet, protocol.SessionRelay{Owner: owner, NodeID: node, StartID: id})
+	remote, err := decodeReply[protocol.StartedSession](d.call(ctx, protocol.FrameSessionGet, protocol.SessionRelay{Owner: owner, NodeID: node, StartID: id}))
 	if err != nil {
-		return protocol.StartedSession{}, err
-	}
-	var remote protocol.StartedSession
-	if err := json.Unmarshal(data, &remote); err != nil {
 		return protocol.StartedSession{}, err
 	}
 	if remote.NodeID == "" {
@@ -1005,12 +744,7 @@ func (d *Daemon) reserveStartAgent(ctx context.Context, harness, native, agent s
 }
 
 func (d *Daemon) startAgentStatus(ctx context.Context, ref string) (protocol.StartedSession, error) {
-	raw, err := d.call(ctx, "session.agent.status", protocol.SessionAgentReservation{Owner: d.ownerSessionID(), Ref: ref})
-	var status protocol.StartedSession
-	if err == nil {
-		err = json.Unmarshal(raw, &status)
-	}
-	return status, err
+	return decodeReply[protocol.StartedSession](d.call(ctx, "session.agent.status", protocol.SessionAgentReservation{Owner: d.ownerSessionID(), Ref: ref}))
 }
 
 // applyStartName gives a registered new session the name the start asked for.
@@ -1096,14 +830,9 @@ type startRequesterKey struct{}
 // repoStartReservation returns a structured refusal so the caller can offer a
 // settings change without parsing an error string.
 func (d *Daemon) repoStartReservation(ctx context.Context, p protocol.RepoStartReservation) (protocol.RepoStartResult, error) {
-	var out protocol.RepoStartResult
-	raw, err := d.call(ctx, "session.repo.reserve", p)
-	if err != nil {
-		return out, err
-	}
-	err = json.Unmarshal(raw, &out)
-	return out, err
+	return decodeReply[protocol.RepoStartResult](d.call(ctx, "session.repo.reserve", p))
 }
+
 func (d *Daemon) bindRepoStart(ctx context.Context, r protocol.StartedSession) error {
 	if !r.LimitReserved {
 		return nil

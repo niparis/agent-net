@@ -18,6 +18,50 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
+type opencodeSessionHarness struct{}
+
+func (opencodeSessionHarness) start(ctx context.Context, d *Daemon, in sessionStartInput) (protocol.StartedSession, error) {
+	return d.launchOwnerOpenCode(ctx, in.r, in.p.FirstMessage, in.p.HerdrSocket, in.p.HerdrPaneID, in.notify, in.relayed)
+}
+
+func (opencodeSessionHarness) resume(ctx context.Context, d *Daemon, in sessionResumeInput) (protocol.StartedSession, error) {
+	in.r.Type = resumedRole(in.a)
+	return d.resumeOwnerOpenCode(ctx, in.r, in.socket, in.pane)
+}
+
+// attachIfLive: a conversation the daemon still holds live has nothing to
+// start. The shared service keeps it loaded and its plugin stays connected. The
+// gateway shows it offline because it was closed (attachLive).
+func (opencodeSessionHarness) attachIfLive(ctx context.Context, d *Daemon, a protocol.AgentView) (protocol.StartedSession, bool, error) {
+	ls := d.sessionByID(a.SessionID)
+	if a.Worker != nil || ls == nil || !ls.plugin() {
+		return protocol.StartedSession{}, false, nil
+	}
+	if err := d.attachLive(ctx, a, ls); err != nil {
+		return protocol.StartedSession{}, true, err
+	}
+	r := d.resumeRecord(a)
+	r.Status, r.SessionID, r.Attached = "started", a.SessionID, true
+	return r, true, nil
+}
+
+// beforeAttachLive lifts the close of the conversation. A role session must
+// keep its unattended permission whenever it is brought back, as on every other
+// resume path.
+func (opencodeSessionHarness) beforeAttachLive(ctx context.Context, d *Daemon, a protocol.AgentView, ls *localSession) error {
+	if err := d.ensureLiveOpenCodeRole(ctx, a, ls); err != nil {
+		return err
+	}
+	if err := d.reopenOpenCodeSession(ctx, a.SessionID, ls.info.NativeID); err != nil {
+		return fmt.Errorf("cannot reopen the session at the gateway: %w", err)
+	}
+	return nil
+}
+
+func (opencodeSessionHarness) wake(ctx context.Context, d *Daemon, a protocol.AgentView, _ string, autonomy bool) error {
+	return d.runAutonomyWake(ctx, a, autonomy, d.wakeOpenCode)
+}
+
 type openCodeService struct {
 	URL      string `json:"url"`
 	Password string `json:"password"`
@@ -140,10 +184,8 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 		request["model"] = selected
 	}
 	directory := strings.ReplaceAll(url.QueryEscape(r.Path), "+", "%20")
-	if r.AgentID != "" {
-		if err := d.reserveStartAgent(ctx, "opencode", "", r.AgentID, r.ID, r.Path, r.Project); err != nil {
-			return protocol.StartedSession{}, err
-		}
+	if err := d.reservePendingStartAgent(ctx, r); err != nil {
+		return protocol.StartedSession{}, err
 	}
 	routes, err := d.discoverOpenCodeRoutes(ctx, service.URL, service.Password, "", service.identity)
 	if err != nil {
@@ -218,50 +260,26 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 		opened := d.viewPlan("opencode:"+r.NativeID, r.Project, false, plan)
 		r.Status = "started"
 		r.EnterPlan = &opened
-		d.mu.Lock()
-		if d.startedSessions == nil {
-			d.startedSessions = make(map[string]protocol.StartedSession)
-		}
-		d.startedSessions[r.ID] = r
-		d.mu.Unlock()
+		d.recordStartedSession(r)
 		d.wg.Add(1)
 		go func(r protocol.StartedSession) {
 			defer d.wg.Done()
 			wait, cancel := context.WithTimeout(d.ctoCtx, d.workerSettings("").StartTimeout)
 			defer cancel()
-			ticker := time.NewTicker(25 * time.Millisecond)
-			defer ticker.Stop()
-			for {
-				d.mu.Lock()
-				if ls := d.sessions[key("opencode", r.NativeID)]; ls != nil {
-					r.SessionID = ls.sessionID
-				}
-				if r.SessionID != "" {
-					d.startedSessions[r.ID] = r
-				}
-				d.mu.Unlock()
-				if r.SessionID != "" {
-					// An OpenCode session that could not be opened under the old
-					// native ID is a new conversation: move the old work to it.
-					d.adoptResumedSession(wait, r.Resumes, r.SessionID)
-					return
-				}
-				select {
-				case <-wait.Done():
-					d.Logf("OpenCode resumed viewer opened; session registration is still pending")
-					return
-				case <-ticker.C:
-				}
+			id, err := d.awaitSessionID(wait, "opencode", r.NativeID)
+			if err != nil {
+				d.Logf("OpenCode resumed viewer opened; session registration is still pending")
+				return
 			}
+			r.SessionID = id
+			d.recordStartedSession(r)
+			// An OpenCode session that could not be opened under the old
+			// native ID is a new conversation: move the old work to it.
+			d.adoptResumedSession(wait, r.Resumes, r.SessionID)
 		}(r)
 		return r, nil
 	}
-	d.mu.Lock()
-	if d.startedSessions == nil {
-		d.startedSessions = make(map[string]protocol.StartedSession)
-	}
-	d.startedSessions[r.ID] = r
-	d.mu.Unlock()
+	d.recordStartedSession(r)
 	d.wg.Add(1)
 	go func(r protocol.StartedSession) {
 		defer d.wg.Done()
@@ -289,21 +307,10 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 		if r.AgentID == "" {
 			sendFirst()
 		}
-		ticker := time.NewTicker(25 * time.Millisecond)
-		defer ticker.Stop()
-		for startErr == nil {
-			d.mu.Lock()
-			if ls := d.sessions[key("opencode", r.NativeID)]; ls != nil {
-				r.SessionID = ls.sessionID
-			}
-			d.mu.Unlock()
-			if r.SessionID != "" {
-				break
-			}
-			select {
-			case <-cctx.Done():
+		if startErr == nil {
+			var err error
+			if r.SessionID, err = d.awaitSessionID(cctx, "opencode", r.NativeID); err != nil {
 				startErr = errors.New("the daemon did not register the OpenCode session")
-			case <-ticker.C:
 			}
 		}
 		if startErr == nil {
@@ -314,27 +321,14 @@ func (d *Daemon) startOwnerOpenCode(ctx context.Context, r protocol.StartedSessi
 			sendFirst()
 		}
 		if startErr != nil {
-			d.releaseRepoStart(r)
 			r.Status, r.Error = "failed", startErr.Error()
-			d.failStartAgent(r)
 		} else {
 			if bin, err := d.harnessBinary("opencode"); err == nil {
-				d.showStart(&r, protocol.EnterPlan{Argv: []string{bin, "--server", service.URL, "--session", r.NativeID}, Dir: r.Path, Host: r.Hostname,
-					Env:  map[string]string{"OPENCODE_SERVER_PASSWORD": service.Password},
-					Note: "Press ctrl+] to come back here; the session keeps running."}, startView{socket: socket, pane: pane, relayed: relayed})
+				d.showStart(&r, openCodeAttachPlan(bin, service.URL, r.NativeID, service.Password, r), startView{socket: socket, pane: pane, relayed: relayed})
 			}
 			r.Status = "started"
 		}
-		// Report a failure before the failed state is visible; see launchOwnerClaude.
-		if r.Status == "failed" {
-			d.startFailed(r, notify)
-		}
-		d.mu.Lock()
-		d.startedSessions[r.ID] = r
-		d.mu.Unlock()
-		if r.Status == "started" && notify {
-			d.notifySessionStart(r)
-		}
+		d.finishStartedSession(r, notify)
 	}(r)
 	return r, nil
 }
@@ -394,4 +388,176 @@ var openCodeAllowAllRule = ctoPermission{Action: "*", Resource: "*", Effect: "al
 // unattended roles on the owner's shared OpenCode service.
 func openCodeUnattendedPermissions() []ctoPermission {
 	return []ctoPermission{openCodeAllowAllRule}
+}
+
+// wakeOpenCode loads the saved session in the owner's OpenCode service, in the
+// session's folder, so the plugin registers it again. It never creates a
+// session and never opens a viewer.
+func (d *Daemon) wakeOpenCode(ctx context.Context, a protocol.AgentView) error {
+	read, err := d.loadOpenCodeSession(ctx, a.Cwd, a.NativeID, resumedRole(a))
+	if err != nil {
+		return err
+	}
+	if _, err := read(opencodeapi.Location, ""); err != nil {
+		return err
+	}
+	return d.waitWokenSession(ctx, "opencode", a)
+}
+
+// loadOpenCodeSession loads a saved session in the owner's service, in its
+// folder, and gives a role session its unattended permission. read asks the
+// service for another operation in that folder.
+func (d *Daemon) loadOpenCodeSession(ctx context.Context, cwd, nativeID, role string) (read func(opencodeapi.Operation, string) ([]byte, error), err error) {
+	service, err := d.ownerOpenCodeService()
+	if err != nil {
+		return nil, fmt.Errorf("the OpenCode service is not running on %s", d.cfg.Hostname)
+	}
+	routes, err := d.discoverOpenCodeRoutes(ctx, service.URL, service.Password, "", service.identity)
+	if err != nil {
+		return nil, fmt.Errorf("cannot reach the OpenCode service: %w", err)
+	}
+	api := openCodeWorkerAPI(ctx, service.URL, service.Password)
+	directory := strings.ReplaceAll(url.QueryEscape(cwd), "+", "%20")
+	read = func(op opencodeapi.Operation, id string) ([]byte, error) {
+		path, err := routes.Path(op, id)
+		if err != nil {
+			return nil, err
+		}
+		body, code, err := api(op.Method(), path, nil, "x-opencode-directory", directory)
+		if err != nil {
+			return nil, errors.New("cannot reach the OpenCode service")
+		}
+		if code != http.StatusOK {
+			return nil, fmt.Errorf("OpenCode refused to load the session (HTTP %d)", code)
+		}
+		return body, nil
+	}
+	body, err := read(opencodeapi.GetSession, nativeID)
+	if err == nil && role != "" {
+		err = ensureOpenCodeUnattendedPermissions(api, routes, nativeID, directory, body)
+	}
+	return read, err
+}
+
+// ensureLiveOpenCodeRole runs the same permission read and patch as a wake or
+// resume does, for a role session the shared service already holds. An
+// ordinary session has nothing to check.
+func (d *Daemon) ensureLiveOpenCodeRole(ctx context.Context, a protocol.AgentView, ls *localSession) error {
+	if resumedRole(a) == "" {
+		return nil
+	}
+	_, err := d.loadOpenCodeSession(ctx, firstNonEmpty(a.Cwd, ls.info.Cwd), firstNonEmpty(a.NativeID, ls.info.NativeID), resumedRole(a))
+	return err
+}
+
+// recordOpenCodeStop marks an OpenCode session as stopped by the owner, in
+// memory and in the state database. The time is the clock of the OpenCode
+// plugin (Unix milliseconds), so a later hello can tell a turn after the stop
+// from the last turn before it.
+func (d *Daemon) recordOpenCodeStop(ls *localSession) {
+	d.markOwnerStop(ls, true)
+	at := time.Now().UnixMilli()
+	d.mu.Lock()
+	harness, native := ls.info.Harness, ls.info.NativeID
+	if d.ownerStopped == nil {
+		d.ownerStopped = map[string]int64{}
+	}
+	d.ownerStopped[key(harness, native)] = at
+	d.mu.Unlock()
+	if d.st == nil {
+		return
+	}
+	if err := d.st.saveOwnerStopped(harness, native, at); err != nil {
+		d.Logf("session.stop: could not keep the stop of %s/%s: %v", harness, native, err)
+	}
+}
+
+// ownerStoppedAt is when the owner stopped the session, or false for a session
+// the owner did not stop (or used again since).
+func (d *Daemon) ownerStoppedAt(harness, native string) (int64, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	at, ok := d.ownerStopped[key(harness, native)]
+	return at, ok
+}
+
+// liftOpenCodeStop ends the stop mark of a session: the owner opened it again,
+// or a turn started in it. It does nothing for a session that is not marked.
+func (d *Daemon) liftOpenCodeStop(harness, native string) {
+	d.mu.Lock()
+	if ls := d.sessions[key(harness, native)]; ls != nil {
+		ls.ownerStopped = false
+	}
+	_, marked := d.ownerStopped[key(harness, native)]
+	delete(d.ownerStopped, key(harness, native))
+	d.mu.Unlock()
+	if !marked || d.st == nil {
+		return
+	}
+	if err := d.st.clearOwnerStopped(harness, native); err != nil {
+		d.Logf("session: could not lift the stop of %s/%s: %v", harness, native, err)
+	}
+}
+
+// reopenOpenCodeSession ends a close of an OpenCode session, at the gateway and
+// here.
+func (d *Daemon) reopenOpenCodeSession(ctx context.Context, sessionID, nativeID string) error {
+	if _, err := d.call(ctx, "session.remove", protocol.SessionRemove{SessionID: sessionID, Reopen: true}); err != nil {
+		return err
+	}
+	d.liftOpenCodeStop("opencode", nativeID)
+	return nil
+}
+
+func (opencodeSessionHarness) stop(ctx context.Context, d *Daemon, in sessionStopInput) (protocol.SessionStopResult, error) {
+	no := func(err error) (protocol.SessionStopResult, error) { return protocol.SessionStopResult{}, err }
+	ls, info, name, id := in.ls, in.info, in.name, in.id
+	if info.Mode == protocol.ModeForeground {
+		return d.stopTerminalResult(ctx, in)
+	}
+	service, err := d.ownerOpenCodeService()
+	if err != nil {
+		return no(fmt.Errorf("the OpenCode service is not running on %s", d.hostName()))
+	}
+	if info.Status == "busy" {
+		if info.NativeID == "" {
+			return no(errors.New("OpenCode session ID is missing"))
+		}
+		routes, err := d.discoverOpenCodeRoutes(ctx, service.URL, service.Password, "", service.identity)
+		if err != nil {
+			return no(fmt.Errorf("could not discover OpenCode routes: %w", err))
+		}
+		path, err := routes.Path(opencodeapi.Interrupt, info.NativeID)
+		if err != nil {
+			return no(err)
+		}
+		api := openCodeWorkerAPI(ctx, service.URL, service.Password)
+		directory := strings.ReplaceAll(url.QueryEscape(info.Cwd), "+", "%20")
+		_, status, err := api(opencodeapi.Interrupt.Method(), path, nil, "x-opencode-directory", directory)
+		if err == nil && status == http.StatusNotFound {
+			if fallback, ok := routes.InterruptFallback(info.NativeID); ok {
+				_, status, err = api(opencodeapi.Interrupt.Method(), fallback, nil, "x-opencode-directory", directory)
+			}
+		}
+		if err != nil {
+			return no(fmt.Errorf("could not interrupt the OpenCode turn: %w", err))
+		}
+		if status < 200 || status >= 300 {
+			return no(routes.HTTPError(opencodeapi.Interrupt, status))
+		}
+	}
+	d.mu.Lock()
+	ls.info.OpenCodeActivity = 0
+	ls.info.Status = "idle"
+	d.mu.Unlock()
+	// The conversation stays loaded in the shared service and its plugin
+	// stays connected, so the stop must outlive this connection and this
+	// daemon: the mark is what keeps the daemon from starting a turn here.
+	d.recordOpenCodeStop(ls)
+	if _, err := d.call(ctx, "session.remove", protocol.SessionRemove{SessionID: id, Closed: true}); err != nil {
+		d.liftOpenCodeStop("opencode", info.NativeID)
+		return no(err)
+	}
+	in.result.Note = "Closed " + name + ". The conversation is kept; press v to see ended sessions and Enter to reopen it."
+	return in.result, nil
 }

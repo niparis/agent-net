@@ -5,12 +5,32 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/toolcatalog"
 )
+
+type codexSessionHarness struct{}
+
+func (codexSessionHarness) start(ctx context.Context, d *Daemon, in sessionStartInput) (protocol.StartedSession, error) {
+	return d.launchOwnerCodex(ctx, in.r, in.first, startView{socket: in.p.HerdrSocket, pane: in.p.HerdrPaneID, relayed: in.relayed, background: in.p.CTOProposal}, in.notify)
+}
+
+func (codexSessionHarness) resume(ctx context.Context, d *Daemon, in sessionResumeInput) (protocol.StartedSession, error) {
+	in.r.Type = resumedRole(in.a)
+	return d.resumeOwnerCodex(ctx, in.r, in.socket, in.pane)
+}
+
+func (codexSessionHarness) wake(ctx context.Context, d *Daemon, a protocol.AgentView, _ string, autonomy bool) error {
+	return d.runAutonomyWake(ctx, a, autonomy, d.wakeCodex)
+}
 
 // Keep the background thread subscribed. The discovery client remains
 // read-only, and no turn starts here.
@@ -58,10 +78,8 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 			rpc.close()
 		}
 	}()
-	if r.AgentID != "" {
-		if err = d.reserveStartAgent(ctx, "codex", "", r.AgentID, r.ID, r.Path, r.Project); err != nil {
-			return r, err
-		}
+	if err = d.reservePendingStartAgent(ctx, r); err != nil {
+		return r, err
 	}
 	params := map[string]any{"cwd": r.Path}
 	// The app server takes no text per turn. A thread that agent-net starts or
@@ -124,23 +142,14 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 			return r, err
 		}
 	}
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		r.SessionID = d.SessionID("codex", r.NativeID)
-		if r.SessionID != "" {
-			d.liftOpenCodeStop("codex", r.NativeID)
-			d.retainOwnerCodex(r.NativeID, rpc)
-			retained = true
-			d.noteRequestedModel("codex", r.NativeID, r.Model)
-			return r, nil
-		}
-		select {
-		case <-ctx.Done():
-			return r, ctx.Err()
-		case <-ticker.C:
-		}
+	if r.SessionID, err = d.awaitSessionID(ctx, "codex", r.NativeID); err != nil {
+		return r, err
 	}
+	d.liftOpenCodeStop("codex", r.NativeID)
+	d.retainOwnerCodex(r.NativeID, rpc)
+	retained = true
+	d.noteRequestedModel("codex", r.NativeID, r.Model)
+	return r, nil
 }
 
 func (d *Daemon) codexOwnerRolePolicy(ctx context.Context, r protocol.StartedSession, params map[string]any) map[string]any {
@@ -254,3 +263,99 @@ func (d *Daemon) resumeOwnerCodex(ctx context.Context, r protocol.StartedSession
 }
 
 func leaveCodexRequestUnanswered(string, json.RawMessage) any { return codexNoReply{} }
+
+// wakeCodex reopens the saved thread on the shared app server with
+// thread/resume, in the session's folder. Codex then lists it as loaded, the
+// daemon registers it, and the gateway delivers the queued messages with
+// thread/queue/add. No turn starts here and no window opens.
+func (d *Daemon) wakeCodex(ctx context.Context, a protocol.AgentView) error {
+	r := protocol.StartedSession{Resumes: a.SessionID, ID: protocol.NewID("wake"), Status: "starting", NodeID: d.cfg.NodeID, Hostname: d.hostName(), Harness: "codex", Path: a.Cwd, NativeID: a.NativeID, Type: resumedRole(a)}
+	r, err := d.prepareOwnerCodexThread(ctx, r, true)
+	if err != nil {
+		return fmt.Errorf("cannot resume the Codex thread: %w", err)
+	}
+	if r.NativeID != a.NativeID {
+		return errors.New("Codex resumed a different thread")
+	}
+	return nil
+}
+
+// codexServerDown reports a failed dial of the control socket because the
+// socket is missing or has no listener.
+func codexServerDown(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
+}
+
+// startCodexAppServer starts the shared Codex app server with Codex's own
+// command, `codex app-server daemon start`, which does nothing when the daemon
+// already runs, and then waits for its control socket. It runs in the owner's
+// Codex home and changes no Codex file or setting by itself. The command
+// output goes to a file, not a pipe, because the daemon it starts outlives it.
+func (d *Daemon) startCodexAppServer(ctx context.Context) error {
+	bin, err := d.harnessBinary("codex")
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, d.workerSettings("").StartTimeout)
+	defer cancel()
+	out, err := os.CreateTemp("", "agent-net-codex-start-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(out.Name())
+	defer out.Close()
+	cmd := exec.CommandContext(ctx, bin, "app-server", "daemon", "start")
+	cmd.Stdout, cmd.Stderr = out, out
+	cmd.WaitDelay = 5 * time.Second
+	env := map[string]string{"PATH": d.sessionSearchPATH()}
+	if home, def := d.cfg.CodexHome, defaultCodexHome(); home != "" && home != def {
+		env["CODEX_HOME"] = home
+	}
+	cmd.Env = workerEnv(os.Environ(), env)
+	if err := cmd.Run(); err != nil {
+		text, _ := os.ReadFile(out.Name())
+		if reason := cleanFailure(string(text)); len(text) > 0 {
+			return fmt.Errorf("%s: %w", reason, err)
+		}
+		return err
+	}
+	sock := codexSocketPath(d.cfg.CodexHome)
+	for {
+		if target, err := filepath.EvalSymlinks(sock); err == nil {
+			if fi, err := os.Lstat(target); err == nil && fi.Mode()&os.ModeSocket != 0 {
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the Codex app server started but its control socket %s did not appear", sock)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func (codexSessionHarness) stop(ctx context.Context, d *Daemon, in sessionStopInput) (protocol.SessionStopResult, error) {
+	ls, info, name, result := in.ls, in.info, in.name, in.result
+	// A refresh can drop a thread's row while its session is still known.
+	// Discovery also recorded where the thread runs, so that record decides
+	// too, and a shared thread never falls to the terminal lookup.
+	if a, ok := d.adapters["codex"].(*codexAdapter); ok && (a.isThread(info.NativeID) || info.Delivery == codexAppServerDelivery) {
+		d.markOwnerStop(ls, true)
+		if err := a.archive(ctx, info.NativeID); err != nil {
+			d.markOwnerStop(ls, false)
+			return protocol.SessionStopResult{}, fmt.Errorf("Codex could not stop %s: %w", name, err)
+		}
+		d.releaseOwnerCodex(info.NativeID)
+		result.Note = "Stopped " + name + ". The conversation is archived in Codex."
+		return result, nil
+	}
+	if info.Mode != protocol.ModeForeground && info.Status != "busy" && d.releaseOwnerCodex(info.NativeID) {
+		d.markOwnerStop(ls, true)
+		return result, nil
+	}
+	res, err := d.stopTerminalResult(ctx, in)
+	if err == nil {
+		d.releaseOwnerCodex(info.NativeID)
+	}
+	return res, err
+}
