@@ -129,16 +129,24 @@ func TestSessionStallMarkClearsWhenSessionCannotStall(t *testing.T) {
 }
 
 // A stall marks the session, logs session.stalled, and sends one idempotent
-// notice to the session's repo lead if online, else to the chief of staff
-// (decision 0196).
-func TestSessionStallNotifiesLeadOrChiefOnce(t *testing.T) {
+// notice to the session's repo lead if online, else to the CTO.
+func TestSessionStallNotifiesLeadOrCTOOnce(t *testing.T) {
 	t.Parallel()
-	s, c, chief, asker, _ := chiefRig(t)
-	logs := captureLog(s)
-	if _, _, err := send(s, chief, asker, "stall-notify", ""); err != nil {
+	s, c := newTestStore(t)
+	boss, asker := twoSessions(t, s)
+	if _, err := s.db.Exec(`UPDATE sessions SET online=1 WHERE id IN (?,?)`, boss, asker); err != nil {
 		t.Fatal(err)
 	}
-	beforeChief := len(messagesTo(t, s, chief))
+	ctoNode, _, err := s.CreateNode("cto-box", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cto := ctoSession(t, s, ctoNode)
+	logs := captureLog(s)
+	if _, _, err := send(s, boss, asker, "stall-notify", ""); err != nil {
+		t.Fatal(err)
+	}
+	beforeCTO := len(messagesTo(t, s, cto))
 	c.advance(21 * time.Minute)
 	if err := s.checkSessionStalls(); err != nil {
 		t.Fatal(err)
@@ -147,9 +155,9 @@ func TestSessionStallNotifiesLeadOrChiefOnce(t *testing.T) {
 	if a.StalledSince == 0 {
 		t.Fatal("the stall was not marked on the session")
 	}
-	gotMsgs := messagesTo(t, s, chief)
-	if len(gotMsgs) != beforeChief+1 {
-		t.Fatalf("%d messages to the chief, want %d: %+v", len(gotMsgs), beforeChief+1, gotMsgs)
+	gotMsgs := messagesTo(t, s, cto)
+	if len(gotMsgs) != beforeCTO+1 {
+		t.Fatalf("%d messages to the CTO, want %d: %+v", len(gotMsgs), beforeCTO+1, gotMsgs)
 	}
 	last := gotMsgs[len(gotMsgs)-1]
 	if last.from != agentNetSender || last.typ != protocol.TypeNotification || !strings.Contains(last.body, "stalled since") || !strings.HasPrefix(last.key, ownerItemKeyPrefix+"stall:"+asker+":") {
@@ -174,15 +182,15 @@ func TestSessionStallNotifiesLeadOrChiefOnce(t *testing.T) {
 	if got := countStallLogs(); got != 1 {
 		t.Fatalf("the same stall logged again: %q", *logs)
 	}
-	if got := len(messagesTo(t, s, chief)); got != beforeChief+1 {
-		t.Fatalf("the same stall notified chief again: %d", got)
+	if got := len(messagesTo(t, s, cto)); got != beforeCTO+1 {
+		t.Fatalf("the same stall notified the CTO again: %d", got)
 	}
 	if a, _, _ = s.Agent(asker); a.StalledSince == 0 {
 		t.Fatal("the mark went away while the stall lasted")
 	}
 
 	// When the session's repo has an online lead, the stall notice goes to that
-	// lead instead of the chief.
+	// lead instead of the CTO.
 	node, _, err := s.CreateNode("lead-box", "linux")
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +211,7 @@ func TestSessionStallNotifiesLeadOrChiefOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := send(s, chief, memberSess, "member-stall", ""); err != nil {
+	if _, _, err := send(s, boss, memberSess, "member-stall", ""); err != nil {
 		t.Fatal(err)
 	}
 	c.advance(21 * time.Minute)
@@ -214,8 +222,8 @@ func TestSessionStallNotifiesLeadOrChiefOnce(t *testing.T) {
 	if len(leadMsgs) != 1 || !strings.Contains(leadMsgs[0].body, "demo-repo") || !strings.Contains(leadMsgs[0].body, "stalled since") {
 		t.Fatalf("expected one stall notice to repo lead, got %+v", leadMsgs)
 	}
-	if got := len(messagesTo(t, s, chief)); got != beforeChief+1 {
-		t.Fatalf("stall with online repo lead also notified chief: %d", got)
+	if got := len(messagesTo(t, s, cto)); got != beforeCTO+1 {
+		t.Fatalf("stall with online repo lead also notified the CTO: %d", got)
 	}
 }
 

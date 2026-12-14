@@ -1033,7 +1033,7 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 		return
 	}
 	// A merger's step with no holder goes to the top, never back to the merger.
-	top, err := topSession(g.store.db)
+	top, err := ctoSessionQ(g.store.db)
 	if err != nil {
 		g.logLine("error", "where", "stuck step top session", "err", err)
 		return
@@ -1084,7 +1084,7 @@ func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Durat
 	}
 
 	for _, it := range items {
-		// No chief and no CTO yet: a later pass sends it.
+		// No CTO yet: a later pass sends it.
 		if it.to == "" {
 			continue
 		}
@@ -1980,15 +1980,12 @@ func (s *Store) queueOwnerApproval(tx *sql.Tx, c protocol.Change, ref protocol.S
 	if ref.AfterMerge {
 		args["after_merge"] = true
 	}
-	// An approval is recorded by any session that has the owner's words. Only
-	// the CTO's operation completes another @owner step.
-	how := "The CTO completes it on the owner's words with " + ctoOpCallText(protocol.OpDeliveryOwnerAnswer, args)
-	if ref.Step == protocol.StepApprove {
-		how = "When the owner has typed the approval, in any session, record it with agent_step_report " + callArgsText(args)
-	}
+	// The CTO reads this and has no agent_step_report, so approvals and other
+	// owner steps both name its own operation.
+	how := "Complete it on the owner's words with " + ctoOpCallText(protocol.OpDeliveryOwnerAnswer, args)
 	body := fmt.Sprintf("Approve %s for change %s, project %s, branch %s, commit %s\n%s",
 		strings.TrimPrefix(ref.String(), "approve for "), c.ID, c.Project, c.Branch, commit, how)
-	_, _, err := s.sendToChief(tx, c.Caller, about, body)
+	_, _, err := s.sendToCTO(tx, c.Caller, about, body)
 	return err
 }
 
@@ -2262,7 +2259,7 @@ func (s *Store) ClaimStep(machine string, q protocol.StepClaimRequest) (protocol
 }
 
 // nameStepReviewer lets the caller of a change hand one accept or review step
-// to another session, such as the CTO or the chief of staff, who then reports
+// to another session, such as the CTO, who then reports
 // it as itself. The step task is claimed for the reviewer: the claim is what
 // lets only that session report it, and it ends with the revision, as every
 // task does. The caller and the sessions of its agent cannot be named, so the

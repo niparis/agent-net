@@ -45,9 +45,6 @@ func (s *Store) placeText(session string) (string, error) {
 	if i.worker != "" {
 		return placePrefix + "Your caller: " + sessionLabel(s.db, i.worker) + ". Report to it, not to the owner.", nil
 	}
-	if session == i.chief {
-		return placePrefix + "You are the chief of staff. You report to the owner.", nil
-	}
 	lead, agent := i.lead, i.agent
 	var lines []string
 	// A Repo's lead session sits under the CTO session, or has no parent
@@ -80,7 +77,7 @@ func (s *Store) placeText(session string) (string, error) {
 			}
 			lines = append(lines, line)
 		}
-		lines = append(lines, "Your lead: the CTO. Owner questions go to the chief of staff.")
+		lines = append(lines, "Your lead: the CTO. Owner questions go to the CTO.")
 	} else {
 		// The member's merge line is the charter's steps line
 		// (NodeContextForMember), so it is not repeated here.

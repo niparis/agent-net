@@ -15,8 +15,8 @@ const (
 	PurposeContinueOrResume Purpose = "continue-or-resume"
 	// PurposeDifficultyJudge is the difficulty judge start.
 	PurposeDifficultyJudge Purpose = "difficulty-judge"
-	// PurposeRole is the CTO, the chief of staff and the merger.
-	PurposeRole Purpose = "cto-chief-merger"
+	// PurposeRole is the CTO and the merger.
+	PurposeRole Purpose = "cto-merger"
 	// PurposePreview is a preview or a backtest: decide, do not start.
 	PurposePreview Purpose = "preview-backtest"
 )

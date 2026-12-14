@@ -56,9 +56,6 @@ type Model struct {
 	workerLogRow          int
 	delivery              deliveryState
 	deliverySrc           deliverySource
-	// The chief of staff (decision 0114, part 2): its status.
-	chief       protocol.ChiefStatus
-	chiefLoaded bool
 	// The CTO's name for the owner's screens, read on a fallback (cto_open.go).
 	ctoName        string
 	ctoNameAt      time.Time
@@ -137,8 +134,6 @@ type Model struct {
 	dataVersions   map[string]uint64
 	dataVersionsAt map[string]time.Time
 	topicView      string
-	// chiefAt is when the chief's status was last asked for.
-	chiefAt time.Time
 
 	// Stored conversations for the Messages tab. The gateway answers a page;
 	// View only reads convs, never calls the source.
@@ -293,9 +288,6 @@ type pendingStop struct {
 }
 
 type fetchedMsg struct {
-	chiefAsked      bool // the chief's status was asked for this refresh
-	chief           protocol.ChiefStatus
-	chiefOK         bool
 	snap            Snapshot
 	err             error
 	topicVersions   map[string]uint64
@@ -541,7 +533,6 @@ func (m Model) fetchCmd() tea.Cmd {
 	}
 	wants := func(topic string) bool { return full || topics[topic] }
 	askUsage := (full || topics[protocol.TopicUsage]) && m.usageDue()
-	chiefAt := m.chiefAt
 	wantWorkerLog := m.tab == quotasTab && m.workersLog
 	wantPicker := m.tab == quotasTab && !m.workersLog && m.pickerWanted
 	wantWeekly := m.tab == quotasTab && m.qualityDetail && (m.weeklyWanted || !m.weeklyLoaded)
@@ -643,18 +634,6 @@ func (m Model) fetchCmd() tea.Cmd {
 			group(func(ctx context.Context) {
 				res.usage, res.usageErr = src.Usage(ctx)
 				res.counts, res.countsErr = src.Counts(ctx)
-			})
-		}
-		// The chief's status is asked for now and then.
-		listsWanted := wants(protocol.TopicAgents)
-		c, ok := src.(localCaller)
-		if ok && listsWanted && res.at.Sub(chiefAt) >= chiefRefreshEvery {
-			res.chiefAsked = true
-			group(func(ctx context.Context) {
-				var status protocol.ChiefStatus
-				if raw, err := c.Call(ctx, protocol.OpChiefGet, nil); err == nil && json.Unmarshal(raw, &status) == nil {
-					res.chief, res.chiefOK = status, true
-				}
 			})
 		}
 		if wants(protocol.TopicChanges) {
@@ -847,9 +826,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case fetchedMsg:
-		if msg.chiefOK {
-			m.chief, m.chiefLoaded = msg.chief, true
-		}
 		m.fetching = false
 		if msg.err == nil && msg.snap.Connected {
 			m.topicFetchedAt = msg.at
@@ -926,9 +902,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.friction, m.frictionErr = msg.friction, ""
 				m.frictionLoaded = true
 			}
-		}
-		if msg.chiefAsked {
-			m.chiefAt = msg.at
 		}
 		if msg.hiddenAsked && msg.hiddenErr == nil {
 			m.hiddenAt = msg.at
@@ -1970,9 +1943,6 @@ func (m Model) sessionGroups(collapse bool) []group {
 		treeOrder[root.SessionID] = m.treeOrder(root, children)
 	}
 	less := func(a, b protocol.AgentView) bool {
-		if ca, cb := m.isChief(a), m.isChief(b); ca != cb {
-			return ca
-		}
 		if !m.groupedSessions {
 			if ra, rb := flags[a.SessionID].rank(), flags[b.SessionID].rank(); ra != rb {
 				return ra < rb
@@ -2242,12 +2212,6 @@ func (f sessionFlags) rank() int {
 // busy, its merger holds a step, or it was active within the grace period.
 func (m Model) sessionWorking(a protocol.AgentView) bool {
 	return !sessionEnded(a) && (m.mergerWorking(a) || a.Status == "busy" || m.activeWithin(a, workingGrace))
-}
-
-// isChief tells whether a session is the chief of staff. The chief is a normal
-// row, but it is the first row of its band.
-func (m Model) isChief(a protocol.AgentView) bool {
-	return m.chiefLoaded && m.chief.SessionID != "" && a.SessionID == m.chief.SessionID
 }
 
 // mergerWorking tells whether a merger holds a ready or running step of one of

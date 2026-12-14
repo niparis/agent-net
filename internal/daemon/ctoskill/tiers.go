@@ -43,7 +43,6 @@ var tierPrefixes = []struct {
 	{"picker.", TierDefault},
 	{"guidance.", TierDefault},
 	{"merger.", TierDefault},
-	{"chief.", TierDefault},
 }
 
 // TierFor returns the setup tier of a setting. ok is false when the tiers do

@@ -521,7 +521,7 @@ func (g *Gateway) RunExpiry(ctx context.Context) {
 				for _, node := range nodes {
 					g.dispatchPending(ctx, node, false)
 				}
-				g.dispatchChiefNotices(ctx)
+				g.dispatchOwnerItems(ctx)
 			}()
 		case <-appsCleanup.C:
 			func() {
@@ -2518,18 +2518,8 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 	case protocol.FrameClientError:
 		return g.handleClientError(raw)
 
-	case "chief.get":
-		return st.ChiefStatus()
-
 	case protocol.OpRoleNetwork:
 		return st.RoleNetwork()
-
-	case "chief.set":
-		p, err := decodeOperator[protocol.ChiefSetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]bool{"ok": true}, st.SetChief(p, graphActor(raw))
 
 	case "lead.resolve":
 		var p struct {

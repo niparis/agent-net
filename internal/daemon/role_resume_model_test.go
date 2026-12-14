@@ -16,11 +16,7 @@ import (
 func TestClaudeRoleResumePassesItsModel(t *testing.T) {
 	d := &Daemon{log: log.New(io.Discard, "", 0)}
 	d.cfg.StateDir = t.TempDir()
-	d.cfg.testGatewayCall = func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
-		if typ == "chief.get" {
-			raw, _ := json.Marshal(protocol.ChiefStatus{SessionID: "s-chief"})
-			return raw, true, nil
-		}
+	d.cfg.testGatewayCall = func(context.Context, string, any) (json.RawMessage, bool, error) {
 		return nil, true, errNotConnected
 	}
 	for _, tc := range []struct {
@@ -30,7 +26,6 @@ func TestClaudeRoleResumePassesItsModel(t *testing.T) {
 	}{
 		{"merger asked", protocol.AgentView{SessionID: "s-merger", Type: "merger", NativeID: "n1", RequestedModel: "claude-sonnet-5-5", Model: "claude-fable-5-2"}, "claude-sonnet-5-5"},
 		{"merger running", protocol.AgentView{SessionID: "s-merger", Type: "merger", NativeID: "n1", Model: "claude-opus-5-5"}, "claude-opus-5-5"},
-		{"chief", protocol.AgentView{SessionID: "s-chief", NativeID: "n2", Model: "claude-sonnet-5-5"}, "claude-sonnet-5-5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.a.Cwd = t.TempDir()

@@ -13,36 +13,16 @@ func TestComputedOrgTreeAndStaleLeadBug(t *testing.T) {
 	lead2Session := agentSession(t, s, "demo", "lead2")
 	visitorSession := agentSession(t, s, "demo", "visitor")
 
-	// Set up the chief and a merger to cover the live org shape.
-	if err := s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "chief-agent"}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	node, _, err := s.CreateNode("h2", "linux")
-	if err != nil {
-		t.Fatal(err)
-	}
-	chiefSess, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "chief-nat"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`UPDATE sessions SET agent_id='chief-agent' WHERE id=?`, chiefSess); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('chief_session',?,1)`, chiefSess); err != nil {
-		t.Fatal(err)
-	}
-
 	parents, err := agentParentsQ(s.db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"cto":         protocol.OrgRoot,
-		"chief-agent": protocol.OrgRoot,
-		"other":       "cto",
-		"demo":        "cto",
-		"visitor":     "demo",
-		"lead2":       "demo",
+		"cto":     protocol.OrgRoot,
+		"other":   "cto",
+		"demo":    "cto",
+		"visitor": "demo",
+		"lead2":   "demo",
 	}
 	for k, v := range want {
 		if parents[k] != v {

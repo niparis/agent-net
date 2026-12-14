@@ -109,8 +109,8 @@ func TestCTORoleSpecDrivesTheClaudeLaunch(t *testing.T) {
 	d := &Daemon{cfg: Config{Exe: "/bin/agent-net", SocketPath: "/run/agent-net.sock", StateDir: state}}
 	spec := d.ctoRoleSpec(ctx)
 	prompt := d.ctoSystemPrompt(ctx)
-	if spec.Name != protocol.RoleCTO || spec.errorLabel() != "the CTO" || spec.logPrefix() != "cto" || spec.MCPProfile != toolcatalog.RoleCTO ||
-		!spec.AutoMemoryOff || !spec.FullPower || spec.InitialPrompt != prompt || spec.Pick == nil || spec.Folder == nil || spec.Folder() != filepath.Join(state, "cto") {
+	if spec.Name != protocol.RoleCTO || spec.errorLabel() != "the CTO" || spec.MCPProfile != toolcatalog.RoleCTO ||
+		!spec.AutoMemoryOff || !spec.FullPower || spec.InitialPrompt != prompt || spec.Folder == nil || spec.Folder() != filepath.Join(state, "cto") {
 		t.Fatalf("ctoRoleSpec = %+v", spec)
 	}
 

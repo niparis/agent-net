@@ -149,8 +149,7 @@ func graphModel(w, h int) Model {
 }
 
 // graphOrgFixture is the owner's org as the typed Graph sends it (AutoTyped):
-// the CTO and the chief of staff report to the owner; two repo leads report to
-// the CTO; a connected app's bot is an agent with role bot; three repos have no
+// the CTO reports to the owner; two repo leads report to the CTO; a connected app's bot is an agent with role bot; three repos have no
 // lead. Agent IDs are the keys the gateway uses, so the test runs the same path
 // as the live list.
 func graphOrgFixture() protocol.GraphView {
@@ -163,7 +162,6 @@ func graphOrgFixture() protocol.GraphView {
 		Nodes: []protocol.Node{
 			{Name: "agent-net-lead", Kind: "agent", Ref: agent("agent-net-lead"), ReportsTo: "cto", Sessions: live("s-anl")},
 			{Name: "CTO", Kind: "agent", Role: "cto", Ref: agent("cto"), ReportsTo: protocol.OrgRoot, Sessions: live("s-cto")},
-			{Name: "chief of staff", Kind: "agent", Ref: agent("chief"), ReportsTo: protocol.OrgRoot, Sessions: live("s-chief")},
 			{Name: "aod-video lead", Kind: "agent", Ref: agent("aod-video-lead"), ReportsTo: "cto", Sessions: live("s-aod")},
 			{Name: "agent-net merger", Kind: "agent", Role: "merger", Ref: agent("agent-net-merger"), ReportsTo: "agent-net-lead", Sessions: live("s-merger")},
 			{Name: "aod-video merger", Kind: "agent", Role: "merger", Ref: agent("aod-video-merger"), ReportsTo: "aod-video-lead", Sessions: live("s-aodmerger")},
@@ -184,22 +182,17 @@ func graphOrgFixture() protocol.GraphView {
 	}
 }
 
-// The live Graph lists the org pyramid in order: the CTO and the chief of staff
-// on top, each repo lead with its agents and repos under it, the connected apps,
+// The live Graph lists the org pyramid in order: the CTO on top, each repo lead with its agents and repos under it, the connected apps,
 // then the repos with no lead. Names do not decide the order: a lead whose name
 // sorts before "CTO" still sits under the CTO.
 func TestGraphListOrdersTheTypedOrg(t *testing.T) {
 	m := mapModel(120, 34, graphOrgFixture())
 	m.applyMap(mapMsg{view: graphOrgFixture(), at: t0})
 	m.tab = graphTab
-	// The chief of staff is a top row, listed above the CTO. A row's children
-	// follow it, so the CTO's branch can only come after the CTO: listing the
-	// chief between them would make the leads look like the chief's.
 	want := []struct {
 		label string
 		depth int
 	}{
-		{"chief of staff", 0},
 		{"CTO", 0},
 		{"agent-net-lead", 1},
 		{"agent-net merger", 2},
@@ -228,22 +221,15 @@ func TestGraphListOrdersTheTypedOrg(t *testing.T) {
 	}
 }
 
-func TestGraphChiefSameNameRepoScenario(t *testing.T) {
+func TestGraphSameNameRepoScenario(t *testing.T) {
 	v := graphOrgFixture()
-	chief := &protocol.GraphRef{Kind: "agent", ID: "chief"}
 	lead := &protocol.GraphRef{Kind: "agent", ID: "agent-net-lead"}
 	for i := range v.Nodes {
-		if v.Nodes[i].Ref != nil && v.Nodes[i].Ref.Kind == "agent" {
-			switch v.Nodes[i].Ref.ID {
-			case "chief":
-				v.Nodes[i].Role = "chief_of_staff"
-			case "agent-net-lead":
-				v.Nodes[i].Role = "lead"
-			}
+		if v.Nodes[i].Ref != nil && v.Nodes[i].Ref.Kind == "agent" && v.Nodes[i].Ref.ID == "agent-net-lead" {
+			v.Nodes[i].Role = "lead"
 		}
 	}
 	v.Nodes = append(v.Nodes,
-		protocol.Node{Name: "chief of staff", Kind: "component", Ref: &protocol.GraphRef{Kind: "repo", ID: "chief-of-staff"}, Owner: chief},
 		protocol.Node{Name: "agent-net-lead", Kind: "component", Ref: &protocol.GraphRef{Kind: "repo", ID: "agent-net-lead"}, Lead: lead},
 	)
 
@@ -259,22 +245,15 @@ func TestGraphChiefSameNameRepoScenario(t *testing.T) {
 	}
 	var failures []string
 	logFrame("open: Graph at 120x34")
-	rows := m.graphRows()
-	if len(rows) == 0 || m.graphName(rows[0].key) != "chief of staff" || rows[0].depth != 0 {
-		failures = append(failures, "chief of staff is not the first root row")
-	}
-	if len(rows) > 0 && (rows[0].node.ReportsTo != protocol.OrgRoot || rows[0].node.Role != "chief_of_staff") {
-		failures = append(failures, fmt.Sprintf("folded chief row metadata is reports_to=%q role=%q", rows[0].node.ReportsTo, rows[0].node.Role))
-	}
 
-	// Search for the chief, select it, then move down one row.
-	m = keys(m, "/", "c", "h", "i", "e", "f")
-	logFrame("type: search for chief")
+	// Search for the lead, select it, then move down one row.
+	m = keys(m, "/", "a", "g", "e", "n", "t")
+	logFrame("type: search for agent")
 	m = keys(m, "enter", "down")
 	logFrame("scroll: move down one row")
 
-	if countGraphRows(m, "chief of staff") != 1 || countGraphRows(m, "agent-net-lead") != 1 {
-		failures = append(failures, "same-name agent and repo pairs did not each fold to one row")
+	if countGraphRows(m, "agent-net-lead") != 1 {
+		failures = append(failures, "same-name agent and repo pair did not fold to one row")
 	}
 	for _, row := range m.graphRows() {
 		if m.graphName(row.key) == "agent-net-lead" {
@@ -289,9 +268,8 @@ func TestGraphChiefSameNameRepoScenario(t *testing.T) {
 
 	m = send(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	logFrame("resize: 80x24")
-	rows = m.graphRows()
-	if len(rows) == 0 || m.graphName(rows[0].key) != "chief of staff" || rows[0].depth != 0 {
-		failures = append(failures, "chief of staff is not the first root row after resize")
+	if countGraphRows(m, "agent-net-lead") != 1 {
+		failures = append(failures, "the pair is not one row after resize")
 	}
 	if len(failures) > 0 {
 		t.Fatal(strings.Join(failures, "; "))

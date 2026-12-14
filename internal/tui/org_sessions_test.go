@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/muesli/termenv"
 
@@ -14,7 +13,6 @@ import (
 const (
 	leadSessionID  = "s_0000000000000301"
 	childSessionID = "s_0000000000000302"
-	chiefSessionID = "s_0000000000000303"
 )
 
 // orgFixture adds a lead session of the "strategy" Agent and a session of the
@@ -76,26 +74,6 @@ func TestReportingSessionWithoutShownLeadStaysTopLevel(t *testing.T) {
 	}
 }
 
-// A chief of staff is the first row of its band, whatever its ID or activity.
-func TestChiefOfStaffIsFirstInItsBand(t *testing.T) {
-	snap := fakeSnapshot()
-	snap.Agents = append(snap.Agents, agent("s_0000000000000399", "n_mac", "Mac", "claude", "chief of staff", func(a *protocol.AgentView) {
-		a.AgentID = "chief-of-staff"
-		a.LastActive = t0.Add(-30 * time.Minute).Unix()
-	}))
-	m := treeModel(120, 34, snap)
-	const chief = "s_0000000000000399"
-	m.chief = protocol.ChiefStatus{SessionID: chief, Online: true}
-	m.chiefLoaded = true
-	for _, g := range m.groups() {
-		for i, a := range g.agents {
-			if a.SessionID == chief && i != 0 {
-				t.Fatalf("chief is row %d of its group, want 0: %v", i, agentIDs(g.agents))
-			}
-		}
-	}
-}
-
 func TestOrgTreeGolden(t *testing.T) {
 	for _, size := range []struct{ w, h int }{{80, 24}, {120, 34}, {160, 40}} {
 		snap := orgFixture()
@@ -106,12 +84,7 @@ func TestOrgTreeGolden(t *testing.T) {
 				snap.Agents[i].AgentLeadSession = "s_0000000000000398"
 			}
 		}
-		snap.Agents = append(snap.Agents, agent(chiefSessionID, "n_mac", "Mac", "claude", "chief of staff", func(a *protocol.AgentView) {
-			a.AgentID = "chief-of-staff"
-		}))
 		m := quietFixtures(treeModel(size.w, size.h, snap))
-		m.chief = protocol.ChiefStatus{SessionID: chiefSessionID, Online: true}
-		m.chiefLoaded = true
 		golden(t, fmt.Sprintf("tree_org_%dx%d", size.w, size.h), m.testView())
 	}
 }

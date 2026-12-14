@@ -87,48 +87,6 @@ func refreshTimes(m Model, n int) Model {
 	return m
 }
 
-// The chief's status is asked for often only while the CTO box has focus. The
-// first refresh seeds the change marker. The CTO has no stored proposals, so
-// no refresh asks for them on any tab.
-func TestFetchChiefStatusOnlyWhereNeeded(t *testing.T) {
-	tests := []struct {
-		name          string
-		tab           int
-		focus         focus
-		workersLog    bool
-		wantPerMinute int
-	}{
-		{"Sessions", sessionsTab, focusSessions, false, 6},
-		{"Graph", graphTab, focusSessions, false, 6},
-		{"Messages", messagesTab, focusFeed, false, 6},
-		{"Quotas workers log", quotasTab, focusSessions, true, 6},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			src := &fetchCountSource{fakeSource: &fakeSource{snap: fakeSnapshot(), usage: fakeUsage(), counts: fakeCounts()}}
-			m := New(src)
-			clock := t0
-			m.loc, m.now = time.UTC, func() time.Time { return clock }
-			m.tab, m.focus, m.workersLog = tc.tab, tc.focus, tc.workersLog
-			m = refreshTimes(m, 1) // seed the marker
-			src.resetCalls()
-			for i := 0; i < 60; i++ {
-				clock = clock.Add(time.Second)
-				m = send(m, m.fetchCmd()())
-			}
-			if got := src.count(protocol.OpChiefGet); got != tc.wantPerMinute {
-				t.Errorf("%d chief_get calls per minute, want %d", got, tc.wantPerMinute)
-			}
-			if got := src.count("proposal_list"); got != 0 {
-				t.Errorf("%d proposal_list calls per minute, want none", got)
-			}
-			t.Logf("%s per minute: Snapshot=%d worker_log=%d Events=%d hidden_get=%d usage=%d counts=%d chief_get=%d tools_differences=%d",
-				tc.name, src.count("Snapshot"), src.count("worker_log"), src.count("Events"), src.count("hidden_get"),
-				src.count("usage"), src.count("counts"), src.count(protocol.OpChiefGet), src.count("tools_differences"))
-		})
-	}
-}
-
 // The usage topic moves with session activity every second, but the daemons
 // report usage every ten seconds. A moved topic is the signal to read again
 // only when the five second interval is due.

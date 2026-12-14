@@ -111,11 +111,11 @@ func checkInboxLimit(tx *sql.Tx, p protocol.MsgSend, ownerVoice bool, now int64)
 	return reject("recipient has %d waiting, oldest %s at %s; withdraw one or wait", waiting, who, at)
 }
 
-// topAgentSenderTx says whether a session is the CTO or the chief of staff.
-// An urgent message from either one is never refused by the inbox limit.
+// topAgentSenderTx says whether a session is the CTO. An urgent message from
+// it is never refused by the inbox limit.
 func topAgentSenderTx(tx *sql.Tx, sender string) (bool, error) {
 	var n int
-	err := tx.QueryRow(`SELECT COUNT(*) FROM gateway_state WHERE key IN ('cto_session',?) AND value=?`, chiefSessionKey, sender).Scan(&n)
+	err := tx.QueryRow(`SELECT COUNT(*) FROM gateway_state WHERE key='cto_session' AND value=?`, sender).Scan(&n)
 	return n > 0, err
 }
 

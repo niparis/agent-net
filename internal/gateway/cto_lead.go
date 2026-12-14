@@ -10,8 +10,8 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// A session whose lead is the CTO, and the chief of staff, may start a
-// request with the CTO (decision 0205). Everyone else only replies.
+// A session whose lead is the CTO may start a request with the CTO (decision
+// 0205). Everyone else only replies.
 const (
 	ctoRateHoldKind  = "cto_rate"
 	ctoRateHourKey   = "cto.requests_per_hour"
@@ -20,9 +20,8 @@ const (
 )
 
 // ctoMayAskQ says whether a session may start a request with the CTO
-// (decision 0205): it is the chief of staff session, or its lead in the
-// Sessions tree is the CTO session and it is not a worker. A session in no Repo, with or without an
-// Agent, sits under the CTO and may ask. It returns the key for the rate
+// (decision 0205): its lead in the Sessions tree is the CTO session and it is
+// not a worker. A session in no Repo, with or without an Agent, sits under the CTO and may ask. It returns the key for the rate
 // limit: the session's Agent, or the session itself when it has none.
 func ctoMayAskQ(q leadDB, session string) (string, bool, error) {
 	i, ok, err := sessionLeadInfoQ(q, session)
@@ -38,7 +37,7 @@ func ctoMayAskQ(q leadDB, session string) (string, bool, error) {
 	if key == "" {
 		key = session
 	}
-	return key, session == i.chief || (i.cto != "" && i.lead == i.cto), nil
+	return key, i.cto != "" && i.lead == i.cto, nil
 }
 
 // ctoRequestHold returns when a new request from agent may go out, the limit
@@ -70,15 +69,16 @@ func ctoRequestHold(tx *sql.Tx, agent, cto string, now time.Time, exclude string
 }
 
 // ctoRateWait returns when one more new conversation fits. It counts only new
-// requests from the same Agent to the CTO in the window, never replies.
+// requests from the same Agent to the CTO in the window, never replies and
+// never the owner items agent-net sends in a session's name.
 func ctoRateWait(tx *sql.Tx, agent, cto string, now time.Time, span time.Duration, limit int, exclude string) (time.Time, error) {
 	if limit <= 0 {
 		return time.Time{}, nil
 	}
 	rows, err := tx.Query(`SELECT created_at FROM messages
-		WHERE recipient=? AND parent_id='' AND type=? AND id<>? AND created_at>?
+		WHERE recipient=? AND parent_id='' AND type=? AND id<>? AND created_at>? AND idem_key NOT LIKE ?
 		AND (sender=? OR sender IN (SELECT id FROM sessions WHERE agent_id=?))
-		ORDER BY created_at, rowid`, cto, protocol.TypeRequest, exclude, now.Add(-span).UnixNano(), agent, agent)
+		ORDER BY created_at, rowid`, cto, protocol.TypeRequest, exclude, now.Add(-span).UnixNano(), ownerItemKeyPrefix+"%", agent, agent)
 	if err != nil {
 		return time.Time{}, err
 	}

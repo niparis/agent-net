@@ -10,8 +10,7 @@ import (
 // Lead quota. A lead whose model has no quota left cannot run, so lead routing
 // does not hand it a request. The gateway tick reads the quota the picker reads
 // and stores one verdict per pinned lead session. A transaction never reads
-// quota data, so routing cannot wait on it (the chief's verdict works the same
-// way, chief_health.go).
+// quota data, so routing cannot wait on it.
 
 // leadQuotaVerdicts maps a pinned lead session that is out of quota to the Unix
 // time its window resets, or 0 when unknown. A session with quota is not listed.

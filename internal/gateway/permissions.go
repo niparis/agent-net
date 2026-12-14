@@ -15,7 +15,7 @@ import (
 // Claude Code permission grants (decision 0127, simplified). Only the owner's
 // direct instruction grants a permission rule or a folder trust: the owner at
 // the command line, or the CTO with his quoted words, which the daemon
-// verifies. An agent that needs a permission asks the chief of staff or the
+// verifies. An agent that needs a permission asks the
 // CTO with a plain message. The gateway tells each target machine to apply,
 // logs what each one did with the owner's words, and stores no grant.
 
@@ -182,14 +182,14 @@ func (s *Store) permissionRulesAndTargets(kind string, rawRules, rawTargets []st
 	return nil, nil, reject("kind must be permissions or trust")
 }
 
-// trustAskPrefix starts the source of a trust request to the chief. The
+// trustAskPrefix starts the source of a trust request to the CTO. The
 // machine and the folder follow, so one folder is asked about once.
 const trustAskPrefix = "trust:"
 
-// RaiseTrustAsk asks the chief of staff, with a plain request, to get the
+// RaiseTrustAsk asks the CTO, with a plain request, to get the
 // owner's yes for one folder's Claude Code trust after a session start,
 // resume or wake answered needs_trust. servers names the folder's own
-// .mcp.json servers the trust also approves. The chief is asked once per
+// .mcp.json servers the trust also approves. The CTO is asked once per
 // machine and folder. It writes nothing on the machine.
 func (s *Store) RaiseTrustAsk(session, nodeID, hostname, path, project, reason string, servers []string) (bool, error) {
 	path = strings.TrimSpace(path)
@@ -221,8 +221,8 @@ func (s *Store) RaiseTrustAsk(session, nodeID, hostname, path, project, reason s
 		fmt.Fprintf(&b, "The trust also approves the folder's own MCP servers: %s\n", strings.Join(servers, ", "))
 	}
 	fmt.Fprintf(&b, "Why only the owner: Claude Code folder trust is the owner's to grant. Nothing is trusted before he says yes.\n")
-	fmt.Fprintf(&b, "If the owner agrees, the CTO grants it with cto_op permission_apply (kind trust, machine %s, targets [%q]), quoting the owner's words in owner_words. A session already running there may need a restart.", hostname, path)
-	_, sent, err := s.sendToChief(s.db, who, trustAskPrefix+nodeID+":"+path, b.String())
+	fmt.Fprintf(&b, "If the owner agrees, grant it with cto_op permission_apply (kind trust, machine %s, targets [%q]), quoting the owner's words in owner_words. A session already running there may need a restart.", hostname, path)
+	_, sent, err := s.sendToCTO(s.db, who, trustAskPrefix+nodeID+":"+path, b.String())
 	if err != nil {
 		return false, err
 	}

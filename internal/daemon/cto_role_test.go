@@ -133,7 +133,7 @@ func TestOpenCodeCTOUsesPickerModel(t *testing.T) {
 
 // ctoRoleSpec(ctx).Pick passes the CTO's actual current model and resume flag
 // to the 0162 gate, matching selectedCTOHarness.
-func TestCTORoleSpecPickUsesCurrentModelAndResume(t *testing.T) {
+func TestCTOPickUsesCurrentModelAndResume(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
 	var gotReq protocol.RolePickRequest
@@ -152,10 +152,18 @@ func TestCTORoleSpecPickUsesCurrentModelAndResume(t *testing.T) {
 	cli.mustCall(protocol.OpCTOSettings, protocol.CTOSettingsRequest{Models: &models})
 
 	ctx := context.Background()
-	// Without any stored CTO conversation, resume must be false and current must match settings.
-	if _, err := n.d.ctoRoleSpec(ctx).Pick(ctx); err != nil {
-		t.Fatal(err)
+	pick := func() {
+		t.Helper()
+		current, err := n.d.ctoSettings(ctx, protocol.CTOSettingsRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := n.d.ctoPickForSettings(ctx, current); err != nil {
+			t.Fatal(err)
+		}
 	}
+	// Without any stored CTO conversation, resume must be false and current must match settings.
+	pick()
 	if gotReq.Current.Harness != "claude" || gotReq.Current.Model != "opus" {
 		t.Fatalf("Pick current = %+v, want claude/opus", gotReq.Current)
 	}
@@ -167,9 +175,7 @@ func TestCTORoleSpecPickUsesCurrentModelAndResume(t *testing.T) {
 	if err := n.d.setCTOConversation("claude", "conv-1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.d.ctoRoleSpec(ctx).Pick(ctx); err != nil {
-		t.Fatal(err)
-	}
+	pick()
 	if gotReq.Current.Harness != "claude" || gotReq.Current.Model != "opus" {
 		t.Fatalf("Pick current with conversation = %+v, want claude/opus", gotReq.Current)
 	}

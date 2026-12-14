@@ -13,11 +13,11 @@ import (
 )
 
 // approvalRig is a change that waits for the owner's approval to merge: its
-// caller and the chief of staff are on one machine and a merger is on another.
+// caller and a peer session are on one machine and a merger is on another.
 type approvalRig struct {
 	g             *testGateway
 	n             *node
-	chiefID       string
+	peerID        string
 	local, merger *localClient
 	mergerID      string
 	change, head  string
@@ -39,10 +39,10 @@ func newApprovalRig(t *testing.T) approvalRig {
 	if err := json.Unmarshal(caller.mustCall(protocol.OpChangeSubmit, protocol.ChangeSubmitArgs{Branch: "feat/x", TargetBranch: "main"}), &submitted); err != nil {
 		t.Fatal(err)
 	}
-	_, chiefID := helloDelivery(t, n, "chief", t.TempDir(), "claude-opus-5-5")
+	_, peerID := helloDelivery(t, n, "peer", t.TempDir(), "claude-opus-5-5")
 	local, _ := helloDelivery(t, n, "local-merger", t.TempDir(), "gpt-5.5")
 	merger, mergerID := helloDelivery(t, other, "merger", t.TempDir(), "gpt-5.5")
-	return approvalRig{g: g, n: n, chiefID: chiefID, local: local, merger: merger, mergerID: mergerID,
+	return approvalRig{g: g, n: n, peerID: peerID, local: local, merger: merger, mergerID: mergerID,
 		change: submitted.Change.Change.ID, head: submitted.Change.Change.HeadCommit}
 }
 
@@ -53,13 +53,13 @@ func (r approvalRig) approve(lc *localClient, words string) error {
 	return err
 }
 
-// The owner approves in the chief's chat. A merger on another machine records
+// The owner approves in another session's chat. A merger on another machine records
 // the approval with that quote: the evidence is the owner's, and it names the
 // merger that reported and the chat where the words were typed.
-func TestOwnerApprovalTypedToTheChiefPassesTheApproveStep(t *testing.T) {
+func TestOwnerApprovalTypedToAPeerPassesTheApproveStep(t *testing.T) {
 	r := newApprovalRig(t)
 	words := "yes, merge the login fix now"
-	r.n.d.rememberOwnerPrompt(r.chiefID, words)
+	r.n.d.rememberOwnerPrompt(r.peerID, words)
 	eventually(t, "the gateway has the words", func() bool {
 		found, err := r.g.gw.Store().FindOwnerWords(words)
 		return err == nil && found.Found
@@ -75,7 +75,7 @@ func TestOwnerApprovalTypedToTheChiefPassesTheApproveStep(t *testing.T) {
 		}
 	}
 	if len(evidence) != 1 || evidence[0].By != protocol.EvidenceByOwner || evidence[0].ReportedBy != r.mergerID ||
-		evidence[0].Fields[protocol.FieldOwnerWordsSession] != r.chiefID {
+		evidence[0].Fields[protocol.FieldOwnerWordsSession] != r.peerID {
 		t.Fatalf("approval evidence: %+v", evidence)
 	}
 }
@@ -86,19 +86,19 @@ func TestStepReportSendsTheOwnerWordsAheadOfTheReport(t *testing.T) {
 	r := newApprovalRig(t)
 	words := "yes, merge the login fix now"
 	now := r.n.d.ownerPromptNow()
-	r.n.d.keepOwnerPrompt(r.chiefID, ownerPrompt{at: now, text: words}, now)
+	r.n.d.keepOwnerPrompt(r.peerID, ownerPrompt{at: now, text: words}, now)
 	if err := r.approve(r.local, words); err != nil {
 		t.Fatalf("approval with words only this machine has: %v", err)
 	}
 }
 
-// Words the owner typed to the chief pass the gates that once looked only in
+// Words the owner typed to a peer pass the gates that once looked only in
 // the CTO chat.
-func TestOwnerWordsTypedToTheChiefPassTheCTOGates(t *testing.T) {
+func TestOwnerWordsTypedToAPeerPassTheCTOGates(t *testing.T) {
 	r := newCTOPermissionRig(t)
 	ctx := context.Background()
-	_, chiefID := helloPi(t, r.n, "chief", t.TempDir(), false)
-	r.n.d.rememberOwnerPrompt(chiefID, "ok: let garden merge its PRs, protect the fixture provider and resume the stuck loop")
+	_, peerID := helloPi(t, r.n, "peer", t.TempDir(), false)
+	r.n.d.rememberOwnerPrompt(peerID, "ok: let garden merge its PRs, protect the fixture provider and resume the stuck loop")
 
 	if _, err := r.ctoApply(map[string]any{"rules": []string{"Bash(gh pr merge:*)"}, "targets": []string{r.name}, "owner_words": "let garden merge its PRs"}); err != nil {
 		t.Fatalf("permission_apply: %v", err)

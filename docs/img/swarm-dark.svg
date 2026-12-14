@@ -1,4 +1,4 @@
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" role="img" aria-label="Left: a hive of agents packed around one task with crossing lines and conflicting choices, everything reaching you. Right: a supervised swarm, agents split into projects with leads, a few lines where work meets, one control space, and a funnel to two real decisions for you, through the chief of staff.">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" role="img" aria-label="Left: a hive of agents packed around one task with crossing lines and conflicting choices, everything reaching you. Right: a supervised swarm, agents split into projects with leads, a few lines where work meets, one control space, and a funnel to two real decisions for you, through the CTO.">
 <style>
 .t{fill:#e2e8ec;font:14px system-ui,-apple-system,"Segoe UI",sans-serif}.ts{fill:#94a2ad;font:12px system-ui,-apple-system,"Segoe UI",sans-serif}.tm{fill:#e2e8ec;font:12px ui-monospace,Menlo,monospace}
 .th{fill:#e2e8ec;font:600 16px system-ui,sans-serif}.tg{fill:#94a2ad;font:600 16px system-ui,sans-serif}
@@ -48,11 +48,11 @@
         <text class="ts" x="636" y="74">where work meets</text>
         <path class="ln" d="M527 192 L527 222"/><path class="ln" d="M693 192 L693 222"/><path class="ln" d="M861 192 L861 222"/>
         <rect class="box" x="454" y="222" width="482" height="44" rx="10"/>
-        <text class="t" x="476" y="249">One control space: CTO + chief of staff</text>
+        <text class="t" x="476" y="249">One control space: the CTO</text>
         <path class="yous" d="M560 266 L660 330 L730 330 L830 266"/>
         <text class="ts" x="568" y="300">22 closed · 4 sent on</text>
         <path class="yous" d="M695 330 L695 352"/>
         <rect class="desk" x="600" y="352" width="190" height="40" rx="9"/>
-        <text class="t" x="620" y="377">Chief: 2 real decisions</text>
+        <text class="t" x="620" y="377">CTO: 2 real decisions</text>
         <text class="ts" x="626" y="412">only these reach you</text>
 </svg>

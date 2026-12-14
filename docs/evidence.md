@@ -131,7 +131,7 @@ The picker's score reads defects, failed steps and the judge's difficulty result
 
 ## What the owner sees
 
-Approvals and decisions that the pipeline needs from the owner go to the chief of staff as messages. The chief asks him. His answer, quoted to the CTO, records the owner's evidence. A change's steps and what is waiting are on the Changes screen and in `agent_changes_find`.
+Approvals and decisions that the pipeline needs from the owner go to the CTO as messages. The CTO asks him. His answer, quoted to the CTO, records the owner's evidence. A change's steps and what is waiting are on the Changes screen and in `agent_changes_find`.
 
 The owner can also report a verify step himself, on a merged change. The gateway takes that as a direct owner report.
 

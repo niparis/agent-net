@@ -11,14 +11,14 @@ import (
 )
 
 // orgReadRig is a small org tree: lead leads Repos and reports to the CTO,
-// member works in a Repo lead leads and reports to lead, chief to the owner. lead and member have two sessions each;
-// the first is the Agent's lead session, and lead's is offline. chief holds
+// member works in a Repo lead leads and reports to lead, helper to the CTO. lead and member have two sessions each;
+// the first is the Agent's lead session, and lead's is offline. helper holds
 // asks over all and lead holds merge over member; the store seeds the CTO's
 // admin and permissions over all.
 func orgReadRig(t *testing.T) (*Store, map[string]string) {
 	t.Helper()
 	s := typedStore(t)
-	ids, node := graphSessions(t, s, "lead", "member", "chief")
+	ids, node := graphSessions(t, s, "lead", "member", "helper")
 	for native, project := range map[string]string{"lead-2": "lead", "member-2": "member"} {
 		id, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: native, Repo: protocol.RepoInfo{Root: "/w/" + project, Project: project}})
 		if err != nil {
@@ -36,11 +36,10 @@ func orgReadRig(t *testing.T) (*Store, map[string]string) {
 		{`DELETE FROM agents WHERE id IN ('lead-agent','member-agent')`, nil},
 		{`UPDATE agents SET lead_session=? WHERE id='lead'`, []any{ids["lead"]}},
 		{`UPDATE agents SET lead_session=? WHERE id='member'`, []any{ids["member"]}},
-		{`UPDATE agents SET lead_session=NULL WHERE id='chief'`, nil},
+		{`UPDATE agents SET lead_session=NULL WHERE id='helper'`, nil},
 		{`UPDATE sessions SET online=0 WHERE id=?`, []any{ids["lead"]}},
 		{`UPDATE sessions SET started_by='agent-net' WHERE id=?`, []any{ids["member-2"]}},
 		{`UPDATE sessions SET name=CASE id WHEN ? THEN 'lead-main' ELSE 'member-main' END,name_fixed=1 WHERE id IN (?,?)`, []any{ids["lead"], ids["lead"], ids["member"]}},
-		{`INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('chief_session',?,0)`, []any{ids["chief"]}},
 	} {
 		if _, err := s.db.Exec(q.sql, q.args...); err != nil {
 			t.Fatalf("%s: %v", q.sql, err)
@@ -52,7 +51,7 @@ func orgReadRig(t *testing.T) (*Store, map[string]string) {
 		t.Fatal(err)
 	}
 	for _, q := range []protocol.ScopeSetRequest{
-		scopeSet("chief", protocol.ScopeAsks, protocol.ScopeOverAll, "sort asks"),
+		scopeSet("helper", protocol.ScopeAsks, protocol.ScopeOverAll, "sort asks"),
 		scopeSet("lead", protocol.ScopeMerge, "agent:member", ""),
 	} {
 		if _, err := s.SetScope(q, "owner", false); err != nil {
@@ -83,10 +82,10 @@ func TestGraphReadCarriesTheOrgTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	agents := agentNodes(g)
-	lead, member, chief := agents["lead"], agents["member"], agents["chief"]
+	lead, member, helper := agents["lead"], agents["member"], agents["helper"]
 	// demo leads a Repo, so it reports to the CTO.
-	if lead.ReportsTo != "cto" || member.ReportsTo != "lead" || chief.ReportsTo != protocol.OrgRoot || agents["demo"].ReportsTo != "cto" {
-		t.Fatalf("reports_to: lead=%q member=%q chief=%q demo=%q", lead.ReportsTo, member.ReportsTo, chief.ReportsTo, agents["demo"].ReportsTo)
+	if lead.ReportsTo != "cto" || member.ReportsTo != "lead" || helper.ReportsTo != "cto" || agents["demo"].ReportsTo != "cto" {
+		t.Fatalf("reports_to: lead=%q member=%q helper=%q demo=%q", lead.ReportsTo, member.ReportsTo, helper.ReportsTo, agents["demo"].ReportsTo)
 	}
 	if want := (&protocol.GraphSession{ID: ids["lead"], Name: "lead-main", Online: false, StartedBy: protocol.StartedByOwner}); !reflect.DeepEqual(lead.LeadSession, want) {
 		t.Fatalf("lead's lead session = %+v, want %+v", lead.LeadSession, want)
@@ -94,8 +93,8 @@ func TestGraphReadCarriesTheOrgTree(t *testing.T) {
 	if member.LeadSession == nil || member.LeadSession.ID != ids["member"] || member.LeadSession.Name != "member-main" || !member.LeadSession.Online {
 		t.Fatalf("member's lead session = %+v", member.LeadSession)
 	}
-	if chief.LeadSession != nil {
-		t.Fatalf("chief has no lead session, got %+v", chief.LeadSession)
+	if helper.LeadSession != nil {
+		t.Fatalf("helper has no lead session, got %+v", helper.LeadSession)
 	}
 	started := map[string]string{}
 	for _, session := range member.Sessions {
@@ -115,8 +114,8 @@ func TestGraphReadCarriesTheOrgTree(t *testing.T) {
 		sort.Strings(out)
 		return out
 	}
-	if got := scopes(chief); !reflect.DeepEqual(got, []string{"asks all sort asks"}) {
-		t.Fatalf("chief scopes = %v", got)
+	if got := scopes(helper); !reflect.DeepEqual(got, []string{"asks all sort asks"}) {
+		t.Fatalf("helper scopes = %v", got)
 	}
 	if got := scopes(lead); !reflect.DeepEqual(got, []string{"merge agent:member "}) {
 		t.Fatalf("lead scopes = %v", got)
@@ -143,7 +142,7 @@ func TestAgentListCarriesTheTreeParent(t *testing.T) {
 		ids["lead"]:     "cto",
 		ids["member"]:   "lead",
 		ids["member-2"]: "lead",
-		ids["chief"]:    protocol.OrgRoot,
+		ids["helper"]:   "cto",
 	} {
 		if got[session] != want {
 			t.Fatalf("session %s reports to %q, want %q (all: %v)", session, got[session], want, got)
@@ -194,11 +193,10 @@ func TestSessionGetShowsWhoTheSessionReportsTo(t *testing.T) {
 	t.Parallel()
 	s, ids := orgReadRig(t)
 	for _, c := range []struct{ session, reportsTo, also string }{
-		{ids["member-2"], "lead (lead session lead-main)", "chief (asks), cto (admin, permissions), lead (merge)"},
-		{ids["member"], "lead (lead session lead-main)", "chief (asks), cto (admin, permissions), lead (merge)"},
-		{ids["lead"], "cto", "chief (asks), cto (admin, permissions)"},
-		// The chief of staff reports to the owner (decision 0205).
-		{ids["chief"], "owner", "cto (admin, permissions)"},
+		{ids["member-2"], "lead (lead session lead-main)", "cto (admin, permissions), helper (asks), lead (merge)"},
+		{ids["member"], "lead (lead session lead-main)", "cto (admin, permissions), helper (asks), lead (merge)"},
+		{ids["lead"], "cto", "cto (admin, permissions), helper (asks)"},
+		{ids["helper"], "cto", "cto (admin, permissions)"},
 	} {
 		got, err := s.GetSession(protocol.SessionGetRequest{Session: c.session})
 		if err != nil {

@@ -107,7 +107,7 @@ An agent hands in a change, the delivery steps open one after another, each step
 12. `delivery_step_tasks` (writes): The gateway reads all evidence, finds which steps are now ready, and opens the next task (review, test, approve, merge, release, verify in turn).
 13. `repos` (reads): For a step owned by the merger, the gateway reads the merger session and machine of the repo, and only that session may claim the step.
 14. `delivery_step_tasks` (writes): For an approve step set to delegated, the repo lead is listed in the task as the agents allowed to approve. The caller is never its own approver.
-15. `messages` (writes): For an approve step that needs the owner's written approval, a notice is sent to the chief of staff session.
+15. `messages` (writes): For an approve step that needs the owner's written approval, a notice is sent to the CTO session.
 16. `delivery_changes` (writes): A passing merge report moves the change to merged and stores the merged commit. When every step after merge has passed, the state becomes done (a close report makes it stopped).
 
 ## Journey: The owner changes a charter or a setting
@@ -156,8 +156,8 @@ Agent sessions, with their checks and wake-ups.
 
 ### sessions
 
-- **Holds:** One row per agent session (a coding agent running on a machine, a worker, the CTO or the chief): name, folder, repo, status, online state, model, worker data and archive and pin marks. It also holds the owner's last typed prompt to the session (`owner_prompt`, with its time `owner_prompt_at`), what the session announced (`announced_project`, `capabilities`, `task`, `task_started`, `expertise`, `announced_at`), the idle check state (the `check_` columns), and the automatic wake state (the `wake_` columns: the day's count, the no-progress streak, the last refused wake and the last wake attempt). `name_fixed` is 1 when the owner or the merger set the name, so a new report keeps it. A session's project is its detected repo (`repo_project`), else its announced project. A rate offer made before the session's first run is recorded waits here (`rate_offered_at`, `rate_asked`) and moves to the run.
-- **Written by:** `gateway/apps.go`, `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/busy_hold.go`, `gateway/chief.go`, `gateway/cto_session.go`, `gateway/machine_tokens.go`, `gateway/merger.go`, `gateway/org_tree.go` and others
+- **Holds:** One row per agent session (a coding agent running on a machine, a worker or the CTO): name, folder, repo, status, online state, model, worker data and archive and pin marks. It also holds the owner's last typed prompt to the session (`owner_prompt`, with its time `owner_prompt_at`), what the session announced (`announced_project`, `capabilities`, `task`, `task_started`, `expertise`, `announced_at`), the idle check state (the `check_` columns), and the automatic wake state (the `wake_` columns: the day's count, the no-progress streak, the last refused wake and the last wake attempt). `name_fixed` is 1 when the owner or the merger set the name, so a new report keeps it. A session's project is its detected repo (`repo_project`), else its announced project. A rate offer made before the session's first run is recorded waits here (`rate_offered_at`, `rate_asked`) and moves to the run.
+- **Written by:** `gateway/apps.go`, `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/busy_hold.go`, `gateway/cto_session.go`, `gateway/machine_tokens.go`, `gateway/merger.go`, `gateway/org_tree.go` and others
 - **Read by:** `gateway/ask_lead.go`, `gateway/authority.go`, `gateway/automatic_message.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go` and others
 - **Shown in:** TUI, Sessions; TUI, Graph; tool `agent_announce`; tool `agent_sessions_find`; CTO op `session_change`; CTO op `sessions_archive`
 - **Kept:** Offline sessions are archived after 7 days and kept; an un-archived offline session unused for 30 days is deleted by the hourly prune; cleaned workers are deleted on request. The owner prompt is cleared at the session's first send, and after 10 minutes at most (hourly prune).
@@ -195,7 +195,7 @@ Messages between sessions, their delivery records, and automatic nudges.
 ### messages
 
 - **Holds:** One row per message between sessions, the owner and bots: sender, recipient, type, body, thread, state, expiry, urgency, hold and handoff data and attached file ids. A request that carries the owner's prompt keeps that prompt (`owner_prompt`). `worker_side` holds the id of the worker whose thread the row belongs to, and is empty otherwise. The system sender `agent-net` is never a worker, so it never fills `worker_side`.
-- **Written by:** `gateway/agentnet_reply.go`, `gateway/automatic_message.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go`, `gateway/caller_agent.go`, `gateway/check.go`, `gateway/chief.go`, `gateway/cto_lead.go`, `gateway/delivery_reconcile.go`, `gateway/delivery_tasks.go` and others
+- **Written by:** `gateway/agentnet_reply.go`, `gateway/automatic_message.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go`, `gateway/caller_agent.go`, `gateway/check.go`, `gateway/cto_lead.go`, `gateway/delivery_reconcile.go`, `gateway/delivery_tasks.go` and others
 - **Read by:** `gateway/brief_check.go`, `gateway/busy_hold.go`, `gateway/check.go`, `gateway/cto_lead.go`, `gateway/delivery_tasks.go`, `gateway/held.go` and others
 - **Shown in:** TUI, Messages; TUI; tool `agent_message_send`; tool `agent_message_reply`; tool `agent_messages_find`; tool `agent_message_withdraw`
 - **Kept:** Forever by default (the gateway flag --keep-messages is 0); when set, older rows go on the hourly prune except bot mail not yet read and rows behind open reject or escalate outcomes. The owner prompt on a message is cleared after 90 days (hourly prune).
@@ -250,10 +250,10 @@ Owner settings and their history.
 
 ### gateway_state
 
-- **Holds:** A key-value table of what the gateway remembers about itself: the CTO and chief of staff session ids, the chief's clear and silence marks, worker rotation, onboarding progress, hidden items, graph cutover version and gate, brief last-sent dates, the change counter of `worker_runs`, the network settings token, the marks of one-time cleanups that a running gateway still reads the escalation of waiting caller steps (`caller_escalation:<owner>`, with the time of the wake and whether the repo lead was offered the steps) and the nodes that finished a node step of a live change (`step_node:<change>/<node>`, deleted when the change is done or stopped; it keeps that node's sessions from doing the caller's steps of the change).
-- **Written by:** `gateway/caller_agent.go`, `gateway/chief.go`, `gateway/chief_health.go`, `gateway/chief_stuck.go`, `gateway/cto_session.go`, `gateway/gateway_state.go`, `gateway/hidden.go`, `gateway/settings_targets.go`, `gateway/worker_rotation.go` and others
-- **Read by:** `gateway/check.go`, `gateway/chief.go`, `gateway/cto_lead.go`, `gateway/cto_session.go`, `gateway/gateway_state.go`, `gateway/runs_snapshot.go`, `gateway/store.go` and others
-- **Shown in:** TUI, Settings; TUI, Quotas; tool `agent_worker_profiles_find`; CTO op `chief_set`
+- **Holds:** A key-value table of what the gateway remembers about itself: the CTO session id, worker rotation, onboarding progress, hidden items, graph cutover version and gate, brief last-sent dates, the change counter of `worker_runs`, the network settings token, the marks of one-time cleanups that a running gateway still reads the escalation of waiting caller steps (`caller_escalation:<owner>`, with the time of the wake and whether the repo lead was offered the steps) and the nodes that finished a node step of a live change (`step_node:<change>/<node>`, deleted when the change is done or stopped; it keeps that node's sessions from doing the caller's steps of the change).
+- **Written by:** `gateway/caller_agent.go`, `gateway/cto_session.go`, `gateway/gateway_state.go`, `gateway/hidden.go`, `gateway/settings_targets.go`, `gateway/worker_rotation.go` and others
+- **Read by:** `gateway/check.go`, `gateway/cto_lead.go`, `gateway/cto_session.go`, `gateway/gateway_state.go`, `gateway/runs_snapshot.go`, `gateway/store.go` and others
+- **Shown in:** TUI, Settings; TUI, Quotas; tool `agent_worker_profiles_find`
 - **Kept:** Until overwritten; a key is deleted when a role is cleared. The escalation of an owner is deleted once the owner is live again or has nothing waiting. The `worker_runs_version` key is raised by triggers on `worker_runs`.
 
 ### schema_version
@@ -308,7 +308,7 @@ Owner settings and their history.
 
 - **Holds:** One charter setting (a rule or text) for a level (global, agent or repo), a scope and an attribute, with who set it and when.
 - **Written by:** `gateway/charter_levels.go`, `gateway/charter_store.go`, `gateway/graph_cutover_auto.go`, `gateway/store_graph.go`
-- **Read by:** `gateway/agent_charter.go`, `gateway/charter_levels.go`, `gateway/charter_resolver.go`, `gateway/charter_store.go`, `gateway/chief.go`, `gateway/cto_graph.go`, `gateway/graph_refs.go`, `gateway/graph_view.go` and others
+- **Read by:** `gateway/agent_charter.go`, `gateway/charter_levels.go`, `gateway/charter_resolver.go`, `gateway/charter_store.go`, `gateway/cto_graph.go`, `gateway/graph_refs.go`, `gateway/graph_view.go` and others
 - **Shown in:** TUI, Graph; tool `agent_graph_read`; CTO op `charter_set`; CTO op `charter_history`
 - **Kept:** Until the value is cleared, undone, or its repo is removed.
 
@@ -391,8 +391,8 @@ Notes.
 ### standing_orders
 
 - **Holds:** One lasting text kept by the gateway: a named note written by an agent, or an answer row, with its tags and use count. The owner's standing orders and rules were deleted by migration 273; the table kept its name.
-- **Written by:** `gateway/chief.go`, `gateway/notes.go`, `gateway/notes_copy.go`, `gateway/owner_answers.go`, `gateway/standing.go`, `gateway/store.go`
-- **Read by:** `gateway/brief.go`, `gateway/chief.go`, `gateway/node_scopes.go`, `gateway/notes.go`, `gateway/notes_copy.go`, `gateway/owner_answers.go`, `gateway/standing.go`, `gateway/store.go`
+- **Written by:** `gateway/notes.go`, `gateway/notes_copy.go`, `gateway/owner_answers.go`, `gateway/standing.go`, `gateway/store.go`
+- **Read by:** `gateway/brief.go`, `gateway/node_scopes.go`, `gateway/notes.go`, `gateway/notes_copy.go`, `gateway/owner_answers.go`, `gateway/standing.go`, `gateway/store.go`
 - **Shown in:** TUI, Settings; tool `agent_note_write`; tool `agent_notes_find`
 - **Kept:** Until the owner or the note writer removes it.
 

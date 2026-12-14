@@ -20,7 +20,7 @@ Safety lines:
 - Never use the owner's checkout or another session's worktree.
 - Never commit build outputs, binaries or secrets.
 - Report every step with hashes read from git.
-- If you need the owner's decision, send one request to the chief of staff with agent_message_send, with your recommendation, and keep working on everything that does not depend on it.`
+- If you need the owner's decision, send one request with agent_message_send to your lead, or to the CTO if it is your lead, with your recommendation, and keep working on everything that does not depend on it.`
 
 // Resolve only registered project folders, including projects on another machine.
 func (d *Daemon) mergerProject(ctx context.Context, p protocol.SessionStartRequest) (protocol.ProjectView, string, error) {

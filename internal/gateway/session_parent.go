@@ -23,8 +23,8 @@ type placeGraph struct {
 	leads map[string]bool
 	// repoLead is the lead Agent of each live Repo.
 	repoLead map[string]string
-	// cto and chief are the CTO session and the chief of staff session.
-	cto, chief string
+	// cto is the CTO session.
+	cto string
 	// callers holds the sessions that started the workers being placed, so a
 	// worker's place can follow its caller's level (rule 1).
 	callers map[string]placeSession
@@ -46,7 +46,7 @@ type placeSession struct {
 //     is a member (rule 4 places it): then it sits under the member's lead
 //     session, so workers stay at the bottom, never a fourth level. The
 //     member stays the worker's caller; only the tree position changes.
-//  2. The owner, the CTO, bots and the chief of staff sit at the top.
+//  2. The owner, the CTO and bots sit at the top.
 //  3. The lead session of an Agent that leads a Repo sits under the CTO.
 //  4. Any other session of a Repo sits under the lead session of the Repo's
 //     lead Agent.
@@ -68,7 +68,7 @@ func sessionParent(s placeSession, g placeGraph) (parent, noParent string) {
 			}
 		}
 		return s.worker, ""
-	case s.root || s.id == g.cto || s.id == g.chief:
+	case s.root || s.id == g.cto:
 		return "", ""
 	case s.agent != "" && g.leads[s.agent] && g.lead[s.agent] == s.id:
 		return g.cto, ""
@@ -82,7 +82,7 @@ func sessionParent(s placeSession, g placeGraph) (parent, noParent string) {
 // memberLead is the lead session of a member (rule 4): the live lead session
 // of its Repo's lead Agent. It is empty for any session rules 2, 3 and 5 place.
 func memberLead(s placeSession, g placeGraph) string {
-	if s.root || s.id == g.cto || s.id == g.chief || (s.agent != "" && g.leads[s.agent] && g.lead[s.agent] == s.id) {
+	if s.root || s.id == g.cto || (s.agent != "" && g.leads[s.agent] && g.lead[s.agent] == s.id) {
 		return ""
 	}
 	if lead := g.lead[g.repoLead[s.repo]]; lead != s.id {
@@ -131,8 +131,7 @@ func loadPlaceGraph(q leadDB) (placeGraph, error) {
 		return g, err
 	}
 	err = q.QueryRow(`SELECT COALESCE((SELECT s.id FROM gateway_state st JOIN sessions s ON s.id=st.value
-		WHERE st.key='cto_session' AND s.archived_at=0 AND s.replaced_by=''),''),
-		COALESCE((SELECT value FROM gateway_state WHERE key=?),'')`, chiefSessionKey).Scan(&g.cto, &g.chief)
+		WHERE st.key='cto_session' AND s.archived_at=0 AND s.replaced_by=''),'')`).Scan(&g.cto)
 	if err != nil {
 		return g, err
 	}
@@ -284,8 +283,8 @@ type sessionLeadInfo struct {
 	// has no lead Agent.
 	repoName, repoLeadAgent string
 	repoArchived            bool
-	// cto and chief are the stored CTO and chief of staff sessions.
-	cto, chief string
+	// cto is the stored CTO session.
+	cto string
 	// lead is the session's parent in the Sessions tree (decision 0205). It is
 	// empty for a session at the top or one the tree does not hold.
 	lead string
@@ -301,7 +300,7 @@ const sessionLeadRowSQL = `SELECT COALESCE(s.agent_id,''), COALESCE(s.repo_id,''
 	s.worker<>'', COALESCE(CASE WHEN json_valid(s.worker) THEN json_extract(s.worker,'$.owner') END,''),
 	s.online<>0, s.archived_at<>0, s.replaced_by<>'', n.id IS NULL, COALESCE(a.role,'')='merger',
 	COALESCE(NULLIF(r.display_name,''),s.repo_id,''), COALESCE(CASE WHEN r.archived=0 THEN r.lead_agent_id END,''), COALESCE(r.archived,0)<>0,
-	COALESCE(ct.value,''), c.id IS NULL, COALESCE(ch.value,''), COALESCE(p.id,''), COALESCE(rp.id,'')
+	COALESCE(ct.value,''), c.id IS NULL, COALESCE(p.id,''), COALESCE(rp.id,'')
 	FROM sessions s
 	LEFT JOIN nodes n ON n.id=s.node_id
 	LEFT JOIN agents a ON a.id=s.agent_id
@@ -311,13 +310,12 @@ const sessionLeadRowSQL = `SELECT COALESCE(s.agent_id,''), COALESCE(s.repo_id,''
 	LEFT JOIN sessions rp ON rp.id=ra.lead_session AND rp.archived_at=0 AND rp.replaced_by=''
 	LEFT JOIN gateway_state ct ON ct.key='cto_session'
 	LEFT JOIN sessions c ON c.id=ct.value AND c.archived_at=0 AND c.replaced_by=''
-	LEFT JOIN gateway_state ch ON ch.key=?
 	WHERE s.id=?`
 
 func sessionLeadRowQ(q leadDB, session string) (i sessionLeadInfo, ok bool, err error) {
-	err = q.QueryRow(sessionLeadRowSQL, chiefSessionKey, session).Scan(&i.agent, &i.repo, &i.harness, &i.name,
+	err = q.QueryRow(sessionLeadRowSQL, session).Scan(&i.agent, &i.repo, &i.harness, &i.name,
 		&i.isWorker, &i.worker, &i.online, &i.archived, &i.replaced, &i.noNode, &i.merger,
-		&i.repoName, &i.repoLeadAgent, &i.repoArchived, &i.cto, &i.ctoGone, &i.chief, &i.pin, &i.repoPin)
+		&i.repoName, &i.repoLeadAgent, &i.repoArchived, &i.cto, &i.ctoGone, &i.pin, &i.repoPin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sessionLeadInfo{}, false, nil
 	}
@@ -338,7 +336,7 @@ func sessionLeadInfoQ(q leadDB, session string) (sessionLeadInfo, bool, error) {
 	if err != nil || !ok || i.archived || (i.noNode && i.harness != "bot") {
 		return i, ok, err
 	}
-	g := placeGraph{lead: map[string]string{}, leads: map[string]bool{}, repoLead: map[string]string{}, chief: i.chief}
+	g := placeGraph{lead: map[string]string{}, leads: map[string]bool{}, repoLead: map[string]string{}}
 	if !i.ctoGone {
 		g.cto = i.cto
 	}
@@ -350,7 +348,7 @@ func sessionLeadInfoQ(q leadDB, session string) (sessionLeadInfo, bool, error) {
 			g.callers = map[string]placeSession{c.id: c.placeSession}
 			err = addLeads(q, g, c)
 		}
-	case !i.root && i.id != g.cto && i.id != g.chief:
+	case !i.root && i.id != g.cto:
 		err = addLeads(q, g, i)
 	}
 	if err != nil {

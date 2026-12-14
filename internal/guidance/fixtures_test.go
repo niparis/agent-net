@@ -45,9 +45,9 @@ func TestNetworkGuidance(t *testing.T) {
 	}
 }
 
-// Owner questions go to the chief via agent_message_send (decision 0196). No
+// Owner questions go to the CTO via agent_message_send (decision 0222). No
 // guidance file that agent-net writes, here or in internal/agentfiles, tells an
-// agent to ask its owner directly without going through the chief.
+// agent to ask its owner directly without going through the CTO.
 func TestGoldensHaveNoAskYourOwnerLine(t *testing.T) {
 	paths, err := filepath.Glob("testdata/*.golden")
 	if err != nil {

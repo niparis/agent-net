@@ -30,7 +30,7 @@ func TestCTOBriefBatchesTrustAndMCPApproval(t *testing.T) {
 }
 
 func TestCTOBriefTeachesGraphUse(t *testing.T) {
-	for _, want := range []string{"with view guide", "rule auto", "depends", "diff", "undo", "Act at once", "node_remove", "agent_tombstone", "repo_archive", "machine_remove", "machine_rotate", "owner_words", "Only the owner starts conversations", "workers", "settings", "Write charters as short rules", "1200 characters"} {
+	for _, want := range []string{"with view guide", "rule auto", "depends", "diff", "undo", "Act at once", "node_remove", "agent_tombstone", "repo_archive", "machine_remove", "machine_rotate", "owner_words", "including questions for the owner", "workers", "settings", "Write charters as short rules", "1200 characters"} {
 		if !strings.Contains(ctoBrief, want) {
 			t.Errorf("ctoBrief lacks %q", want)
 		}

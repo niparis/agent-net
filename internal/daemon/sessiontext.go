@@ -46,7 +46,7 @@ var operatorMethods = map[string]bool{
 	"notification_settings": true,
 	"gateway_backup":        true,
 	protocol.OpSessionStop:  true, protocol.OpSessionStart: true, protocol.OpSessionStartGet: true, protocol.OpSessionResume: true,
-	protocol.OpChiefGet: true, protocol.OpChiefSet: true, "outcome_inbox": true, "outcome_overrule": true, "usage": true, "usage_top": true, "session_text": true, "counts": true, "session_enter": true,
+	"outcome_inbox": true, "outcome_overrule": true, "usage": true, "usage_top": true, "session_text": true, "counts": true, "session_enter": true,
 	protocol.OpConversations:        true,
 	protocol.OpConversationMessages: true,
 	protocol.OpProjectDisplayGet:    true, protocol.OpProjectDisplaySet: true,
@@ -346,24 +346,6 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		}{p.ID, p.Code, p.Kind, p.Name, p.Grant}
 		res, err = d.call(ctx, method, frame)
 
-	case protocol.OpChiefGet:
-		res, err = d.call(ctx, "chief.get", struct{}{})
-	case protocol.OpChiefSet:
-		// Strict: a field chief_set does not have is refused by name, never
-		// dropped, so a call can only do what it names. The gateway decides
-		// whether the request names anything.
-		var p protocol.ChiefSetRequest
-		if len(raw) > 0 && string(raw) != "null" {
-			dec := json.NewDecoder(bytes.NewReader(raw))
-			dec.DisallowUnknownFields()
-			if err := dec.Decode(&p); err != nil {
-				return nil, true, fmt.Errorf("bad chief_set request: %v", err)
-			}
-		}
-		res, err = d.call(ctx, "chief.set", struct {
-			protocol.ChiefSetRequest
-			By string `json:"by"`
-		}{p, operatorActor(ctx)})
 	case protocol.OpFrictionFind:
 		var p protocol.FrictionQuery
 		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &p) != nil {

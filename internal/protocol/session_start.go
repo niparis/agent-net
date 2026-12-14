@@ -104,9 +104,6 @@ type SessionStartRequest struct {
 	Name   string `json:"name,omitempty"`
 	Remote string `json:"remote,omitempty"`
 	Merger bool   `json:"merger,omitempty"`
-	// Chief says the start is the chief of staff (decision 0171): the daemon
-	// that starts it keeps no harness memory for it and pins it with chief_set.
-	Chief bool `json:"chief,omitempty"`
 	// MCPProfile selects the MCP server access profile for a managed role
 	// launch ("agent" or "cto"). "cto" is accepted only for local daemon role
 	// launches and refused for untrusted or relayed callers.

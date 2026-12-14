@@ -9,11 +9,11 @@ import (
 
 var stepReview = protocol.StepRef{Step: protocol.StepReview}
 
-// reviewerRig is a caller-agent rig plus a CTO session and a chief session,
+// reviewerRig is a caller-agent rig plus a CTO session and a peer session,
 // which are not of the caller's agent.
 type reviewerRig struct {
 	*callerAgentRig
-	cto, chief, change string
+	cto, peer, change string
 }
 
 func newReviewerRig(t *testing.T) *reviewerRig {
@@ -23,10 +23,10 @@ func newReviewerRig(t *testing.T) *reviewerRig {
 	if r.cto, err = r.s.RegisterCTOSession(r.a); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.s.AddArchitect("chief", "owner"); err != nil {
+	if err := r.s.AddArchitect("peer", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	r.chief = r.sessionOfAgent("claude", "chief", "chief")
+	r.peer = r.sessionOfAgent("claude", "peer", "peer")
 	// A hard change requires a review.
 	q := r.workerSubmit("feature/reviewer", commitA)
 	q.Difficulty = "hard"
@@ -65,17 +65,17 @@ func TestCallerNamesTheCTOAsReviewerAndTheCTOReports(t *testing.T) {
 	}
 }
 
-func TestCallerNamesTheChiefAsReviewerAndTheChiefReports(t *testing.T) {
+func TestCallerNamesAPeerAsReviewerAndThePeerReports(t *testing.T) {
 	r := newReviewerRig(t)
-	if _, err := r.name(r.caller, r.chief, stepReview); err != nil {
-		t.Fatalf("caller names the chief: %v", err)
+	if _, err := r.name(r.caller, r.peer, stepReview); err != nil {
+		t.Fatalf("caller names the peer: %v", err)
 	}
-	res, err := r.review(r.chief)
+	res, err := r.review(r.peer)
 	if err != nil {
-		t.Fatalf("named chief report: %v", err)
+		t.Fatalf("named peer report: %v", err)
 	}
-	if res.Evidence.By != r.chief {
-		t.Fatalf("evidence by %q, want the chief session %q", res.Evidence.By, r.chief)
+	if res.Evidence.By != r.peer {
+		t.Fatalf("evidence by %q, want the peer session %q", res.Evidence.By, r.peer)
 	}
 }
 
@@ -84,8 +84,8 @@ func TestUnnamedSessionCannotReportAfterAnotherWasNamed(t *testing.T) {
 	if _, err := r.name(r.caller, r.cto, stepReview); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.review(r.chief); err == nil || !strings.Contains(err.Error(), "owned by the caller") {
-		t.Fatalf("unnamed chief report = %v, want owned by the caller", err)
+	if _, err := r.review(r.peer); err == nil || !strings.Contains(err.Error(), "owned by the caller") {
+		t.Fatalf("unnamed peer report = %v, want owned by the caller", err)
 	}
 }
 
@@ -110,7 +110,7 @@ func TestCallerCannotNameItselfOrItsOwnAgentAsReviewer(t *testing.T) {
 
 func TestOnlyTheCallerNamesAReviewer(t *testing.T) {
 	r := newReviewerRig(t)
-	if _, err := r.name(r.chief, r.chief, stepReview); err == nil {
+	if _, err := r.name(r.peer, r.peer, stepReview); err == nil {
 		t.Fatal("a session that is not the caller named a reviewer")
 	}
 }

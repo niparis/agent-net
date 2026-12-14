@@ -108,7 +108,7 @@ func (idx *placeIndex) leadName(agent string) string {
 
 // parentLabel names the Agent an Agent reports to in the tree, the way the
 // turn text does (decision 0205): a Repo's lead reports to the CTO, any other
-// Agent of a Repo to its lead, and the chief to the owner.
+// Agent of a Repo to its lead.
 func (idx *placeIndex) parentLabel(agent string) string {
 	switch parent := idx.agentParent[agent]; parent {
 	case "", protocol.OrgRoot:

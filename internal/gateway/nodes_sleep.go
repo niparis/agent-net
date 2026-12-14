@@ -8,8 +8,7 @@ import (
 )
 
 // silentAfter is how long a machine may stay offline without a sleep report
-// before the gateway calls the outage possibly hung. One notice to the chief
-// follows.
+// before the gateway calls the outage possibly hung. One notice follows.
 const silentAfter = 15 * time.Minute
 
 // sleepTolerance is how far a sleep report may sit from the moment the link
@@ -206,8 +205,7 @@ func sleepExplains(dropped int64, from, to time.Time) bool {
 }
 
 // markSilentMachines logs every outage that stayed unexplained for silentAfter.
-// MarkSilentNodes writes the silent mark and one idempotent notice to the
-// chief. The maintenance loop calls this once a minute.
+// MarkSilentNodes writes the silent mark and one idempotent notice. The maintenance loop calls this once a minute.
 func (g *Gateway) markSilentMachines(now time.Time) {
 	marked, err := g.store.MarkSilentNodes(now)
 	if err != nil {
@@ -223,7 +221,7 @@ func (g *Gateway) markSilentMachines(now time.Time) {
 }
 
 // MarkSilentNodes marks every outage older than silentAfter that no sleep
-// report explains, and sends one idempotent notice to the chief for each. It
+// report explains, and sends one idempotent notice to the CTO for each. It
 // returns the rows it marked. Calling it again changes nothing until the
 // machine drops again.
 func (s *Store) MarkSilentNodes(now time.Time) ([]NodeSilence, error) {
@@ -287,7 +285,7 @@ WHERE n.silence_dropped_at>0 AND n.silence_silent_at=0 AND n.silence_dropped_at<
 		c.row.SilentAt = now
 		since := c.row.DroppedAt.UTC().Format(time.RFC3339)
 		body := fmt.Sprintf("Machine %s (%s) has been offline without a sleep report since %s.", c.host, c.row.NodeID, since)
-		if _, _, err := s.sendToLeadOrChief(tx, "", "", "machine_silent:"+c.row.NodeID+":"+strconv.FormatInt(c.row.DroppedAt.Unix(), 10), body); err != nil {
+		if _, _, err := s.sendToLeadOrCTO(tx, "", "", "machine_silent:"+c.row.NodeID+":"+strconv.FormatInt(c.row.DroppedAt.Unix(), 10), body); err != nil {
 			return nil, err
 		}
 		marked = append(marked, c.row)

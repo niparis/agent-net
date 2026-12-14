@@ -69,11 +69,6 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustExec(t, s, `UPDATE sessions SET agent_id=NULL WHERE id=?`, stray)
-	// The chief of staff is matched by session: another session of its
-	// Agent is an ordinary member of its Repo.
-	chief := session("chief", "demo", "helper")
-	chiefOther := session("chief-other", "demo", "helper")
-	mustExec(t, s, `INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES(?,?,0)`, chiefSessionKey, chief)
 	// A sender in a Repo of its own, for routing.
 	stranger := session("stranger", "stranger-repo", "stranger")
 
@@ -90,8 +85,6 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 		idle:         r.cto,
 		loner:        r.cto,
 		stray:        r.cto,
-		chief:        "",
-		chiefOther:   r.lead,
 	}
 	agents, err := s.Agents(protocol.QueryAgents{})
 	if err != nil {
@@ -115,10 +108,6 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 			t.Fatal(err)
 		}
 		switch {
-		case id == chief:
-			if !strings.Contains(text, "You report to the owner.") {
-				t.Errorf("%s: place text %q", name, text)
-			}
 		case id == worker:
 			// The caller stays the member that started it.
 			if !strings.Contains(text, "Your caller: "+sessionLabel(s.db, r.member)+".") {
@@ -133,7 +122,7 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 				t.Errorf("%s: place text %q", name, text)
 			}
 		}
-		if _, ok, err := ctoMayAskQ(s.db, id); err != nil || ok != (lead == r.cto || id == chief) {
+		if _, ok, err := ctoMayAskQ(s.db, id); err != nil || ok != (lead == r.cto) {
 			t.Errorf("%s: CTO send gate ok=%v %v", name, ok, err)
 		}
 		// Owner-question routing reads the same lookup.
@@ -188,9 +177,9 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 	// Routing: a request from outside the Repo goes to the recipient's tree
 	// lead (queued for an offline one); a session whose lead is the CTO keeps
 	// it.
-	// The worker, the merger, the chief and a session with no Agent are
-	// delivered as addressed, with no note.
-	for _, id := range []string{worker, merger, chief, stray} {
+	// The worker, the merger and a session with no Agent are
+	// addressed, with no note.
+	for _, id := range []string{worker, merger, stray} {
 		m, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: stranger, Recipient: id, Body: "hello"})
 		if err != nil {
 			t.Fatal(err)
@@ -199,7 +188,7 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 			t.Errorf("%s: a request from outside went to %s with note %q, want it delivered as addressed", sessionLabel(s.db, id), m.To, note)
 		}
 	}
-	for _, id := range []string{r.member, aod, multiDemo, multiOutside, chiefOther, r.lead, idle, loner} {
+	for _, id := range []string{r.member, aod, multiDemo, multiOutside, r.lead, idle, loner} {
 		m, _, note, err := s.StoreLeadMessage(protocol.MsgSend{Sender: stranger, Recipient: id, Body: "hello"})
 		if err != nil {
 			t.Fatal(err)

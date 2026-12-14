@@ -3,16 +3,14 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
-	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -21,250 +19,35 @@ import (
 )
 
 // roleSessionHarness starts a gateway and a Claude node with a temp HOME so
-// roleSession tests exercise the real sessionStart path in isolation.
+// role launch tests exercise the real sessionStart path in isolation. The state
+// folder sits under HOME, which a session start requires of a folder it creates.
 func roleSessionHarness(t *testing.T, cfg ...func(*Config)) (*testGateway, *claudeNode) {
 	t.Helper()
 	g := startGateway(t, t.TempDir(), "")
-	n := chiefStartNode(t, g, cfg...)
+	n := startClaudeNodeWith(t, g, shortSet, func(c *Config) {
+		state, err := filepath.EvalSymlinks(c.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.StateDir = state
+		for _, change := range cfg {
+			change(c)
+		}
+	})
+	t.Setenv("HOME", filepath.Dir(n.d.cfg.StateDir))
+	t.Setenv("AGENT_NET_CLAUDE_SESSIONS_DIR", n.sessions)
 	return g, n
 }
 
-func TestRoleSessionStartsAndPinsFromSpec(t *testing.T) {
-	g, n := roleSessionHarness(t)
-	setChiefModels(t, g, "claude · anthropic · claude-opus-5-5")
-	dir := filepath.Join(n.d.cfg.StateDir, "role-chief")
-	var pinned string
-	var starting atomic.Bool
-	spec := roleSpec{
-		Name:         protocol.RoleChief,
-		MCPProfile:   toolcatalog.RoleAgent,
-		Folder:       func() string { return dir },
-		FirstMessage: "Role start prompt.",
-		Starting:     &starting,
-		Status: func(context.Context) (roleStatus, error) {
-			return roleStatus{}, nil
-		},
-		Pin: func(_ context.Context, sessionID string) error {
-			pinned = sessionID
-			return nil
-		},
-	}
-	if err := n.d.ensureRoleSession(context.Background(), spec); err != nil {
-		t.Fatal(err)
-	}
-	killRecordedClaude(t, dir)
-	if pinned == "" {
-		t.Fatal("expected started role session to be pinned")
-	}
-	rec := readClaude(t, dir)
-	if argValue(rec.Args, "--model") != "claude-opus-5-5" || rec.Args[len(rec.Args)-1] != spec.FirstMessage {
-		t.Fatalf("args = %v", rec.Args)
-	}
-}
-
-func TestRoleSessionSkipsWhenOnline(t *testing.T) {
-	_, n := roleSessionHarness(t)
-	picked := false
-	spec := roleSpec{
-		Name: "ops",
-		Folder: func() string {
-			return filepath.Join(n.d.cfg.StateDir, "ops")
-		},
-		Status: func(context.Context) (roleStatus, error) {
-			return roleStatus{SessionID: "s_online", Online: true}, nil
-		},
-		Pick: func(context.Context) (protocol.RolePickResult, error) {
-			picked = true
-			return protocol.RolePickResult{}, errors.New("should not pick")
-		},
-	}
-	if err := n.d.ensureRoleSession(context.Background(), spec); err != nil {
-		t.Fatal(err)
-	}
-	if picked {
-		t.Fatal("online role session should not trigger pick or start")
-	}
-}
-
-func TestRoleSessionSkipsWhenCleared(t *testing.T) {
-	_, n := roleSessionHarness(t)
-	picked := false
-	spec := roleSpec{
-		Name: "ops",
-		Folder: func() string {
-			return filepath.Join(n.d.cfg.StateDir, "ops")
-		},
-		Status: func(context.Context) (roleStatus, error) {
-			return roleStatus{Cleared: true}, nil
-		},
-		Pick: func(context.Context) (protocol.RolePickResult, error) {
-			picked = true
-			return protocol.RolePickResult{}, errors.New("should not pick")
-		},
-	}
-	if err := n.d.ensureRoleSession(context.Background(), spec); err != nil {
-		t.Fatal(err)
-	}
-	if picked {
-		t.Fatal("cleared role session should not trigger pick or start")
-	}
-}
-
-func TestRoleSessionSkipsOfflineWakeableHarness(t *testing.T) {
-	g, n := roleSessionHarness(t)
-	session, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{
-		Harness:  "codex",
-		NativeID: "wakeable-role",
-		Cwd:      "/w/role",
-		Name:     "wakeable role",
+func killRecordedClaude(t *testing.T, dir string) {
+	t.Helper()
+	t.Cleanup(func() {
+		raw, _ := os.ReadFile(filepath.Join(dir, "fake-claude.json"))
+		var rec fakeClaudeRecord
+		if json.Unmarshal(raw, &rec) == nil && rec.Pgid > 1 {
+			syscall.Kill(-rec.Pgid, syscall.SIGKILL)
+		}
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := g.gw.Store().SetSessionOffline(n.d.NodeID(), session); err != nil {
-		t.Fatal(err)
-	}
-	picked := false
-	spec := roleSpec{
-		Name: "ops",
-		Folder: func() string {
-			return filepath.Join(n.d.cfg.StateDir, "ops")
-		},
-		Status: func(context.Context) (roleStatus, error) {
-			return roleStatus{SessionID: session, Online: false}, nil
-		},
-		Pick: func(context.Context) (protocol.RolePickResult, error) {
-			picked = true
-			return protocol.RolePickResult{}, errors.New("should not pick")
-		},
-	}
-	if err := n.d.ensureRoleSession(context.Background(), spec); err != nil {
-		t.Fatal(err)
-	}
-	if picked {
-		t.Fatal("offline wakeable role session should be left to wake path")
-	}
-}
-
-func TestRoleLoopFailureRetryBackoffAndGate(t *testing.T) {
-	_, n := roleSessionHarness(t)
-	var attempts int
-	shouldRun := false
-	failErr := errors.New("gateway unavailable")
-	spec := roleSpec{
-		Name:       "ops",
-		RetryAfter: 10 * time.Minute,
-		ShouldRun:  func() bool { return shouldRun },
-		Status: func(context.Context) (roleStatus, error) {
-			attempts++
-			if failErr != nil {
-				return roleStatus{}, failErr
-			}
-			return roleStatus{SessionID: "s_ok", Online: true}, nil
-		},
-	}
-	var state roleLoopState
-	t0 := time.Date(2026, 11, 29, 1, 0, 0, 0, time.UTC)
-
-	// Gate false: nothing runs.
-	state.step(context.Background(), n.d, spec, t0)
-	if attempts != 0 {
-		t.Fatalf("attempts = %d while ShouldRun is false, want 0", attempts)
-	}
-
-	// Gate true, first try fails and arms backoff.
-	shouldRun = true
-	state.step(context.Background(), n.d, spec, t0)
-	if attempts != 1 || !state.failedAt.Equal(t0) {
-		t.Fatalf("after first failure: attempts=%d failedAt=%v, want 1 and %v", attempts, state.failedAt, t0)
-	}
-
-	// Before RetryAfter elapses, loop skips without calling Status again.
-	state.step(context.Background(), n.d, spec, t0.Add(9*time.Minute+59*time.Second))
-	if attempts != 1 {
-		t.Fatalf("attempts = %d during backoff, want 1", attempts)
-	}
-
-	// Once RetryAfter elapses, loop retries and clears failedAt on success.
-	failErr = nil
-	state.step(context.Background(), n.d, spec, t0.Add(10*time.Minute))
-	if attempts != 2 || !state.failedAt.IsZero() {
-		t.Fatalf("after retry success: attempts=%d failedAt=%v, want 2 and zero", attempts, state.failedAt)
-	}
-}
-
-func TestRoleLoopStopsOnContextCancel(t *testing.T) {
-	_, n := roleSessionHarness(t)
-	ticked := make(chan struct{}, 1)
-	spec := roleSpec{
-		Name:      "ops",
-		LoopEvery: 5 * time.Millisecond,
-		Status: func(context.Context) (roleStatus, error) {
-			select {
-			case ticked <- struct{}{}:
-			default:
-			}
-			return roleStatus{SessionID: "s_online", Online: true}, nil
-		},
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		n.d.runRoleLoop(ctx, spec)
-	}()
-	select {
-	case <-ticked:
-	case <-time.After(2 * time.Second):
-		cancel()
-		t.Fatal("role loop did not tick")
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("role loop did not stop after cancel")
-	}
-}
-
-func TestRoleSessionCustomComposableRole(t *testing.T) {
-	_, n := roleSessionHarness(t)
-	dir := filepath.Join(n.d.cfg.StateDir, "custom-architect")
-	var pinned string
-	spec := roleSpec{
-		Name:         "architect",
-		MCPProfile:   toolcatalog.RoleCTO,
-		Folder:       func() string { return dir },
-		FirstMessage: "You are the custom architect role.",
-		Skills:       []string{"agent-net-setup"},
-		Status: func(context.Context) (roleStatus, error) {
-			return roleStatus{}, nil
-		},
-		Pick: func(context.Context) (protocol.RolePickResult, error) {
-			return protocol.RolePickResult{
-				Harness: "claude",
-				Model:   "claude-opus-5-5",
-			}, nil
-		},
-		Pin: func(_ context.Context, sessionID string) error {
-			pinned = sessionID
-			return nil
-		},
-	}
-	if err := n.d.ensureRoleSession(context.Background(), spec); err != nil {
-		t.Fatal(err)
-	}
-	killRecordedClaude(t, dir)
-	if pinned == "" {
-		t.Fatal("custom composable role was not pinned")
-	}
-	rec := readClaude(t, dir)
-	if argValue(rec.Args, "--model") != "claude-opus-5-5" || rec.Args[len(rec.Args)-1] != spec.FirstMessage {
-		t.Fatalf("custom role args = %v", rec.Args)
-	}
-	if _, ok := rec.Settings["autoMemoryEnabled"]; ok {
-		t.Fatalf("custom role unexpectedly inherited chief-only settings: %v", rec.Settings)
-	}
 }
 
 func TestRoleClaudeSessionUsesLoginShellPATH(t *testing.T) {
@@ -272,19 +55,15 @@ func TestRoleClaudeSessionUsesLoginShellPATH(t *testing.T) {
 	_, n := roleSessionHarness(t, testLoginPATH(login))
 	daemonPath := os.Getenv("PATH")
 	t.Setenv("FAKE_CLAUDE_SERVICE_PATH", daemonPath)
-	state, err := filepath.EvalSymlinks(n.d.cfg.StateDir)
+	req := protocol.SessionStartRequest{Path: filepath.Join(n.d.cfg.StateDir, "path-role"), Create: true,
+		Harness: "claude", Model: "claude-opus-5-5", MCPProfile: string(toolcatalog.RoleAgent), FirstMessage: "Check."}
+	started, err := n.d.sessionStart(withLocalRoleLaunch(context.Background()), req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(state, "path-role")
-	spec := roleSpec{Name: "ops", MCPProfile: toolcatalog.RoleAgent, Folder: func() string { return dir }, FirstMessage: "Check.", Status: func(context.Context) (roleStatus, error) { return roleStatus{}, nil }, Pick: func(context.Context) (protocol.RolePickResult, error) {
-		return protocol.RolePickResult{Harness: "claude", Model: "claude-opus-5-5"}, nil
-	}}
-	if err := n.d.ensureRoleSession(context.Background(), spec); err != nil {
-		t.Fatal(err)
-	}
-	killRecordedClaude(t, dir)
-	rec := readClaude(t, dir)
+	waitClaudeStart(t, n.d, started.ID)
+	killRecordedClaude(t, req.Path)
+	rec := readClaude(t, req.Path)
 	if want := workerToolPATH(mergePATH(login, daemonPath)); rec.Env["PATH"] != want {
 		t.Fatalf("PATH = %q, want %q", rec.Env["PATH"], want)
 	}
@@ -292,28 +71,29 @@ func TestRoleClaudeSessionUsesLoginShellPATH(t *testing.T) {
 
 func TestRoleSessionComposableClaudeOptions(t *testing.T) {
 	_, n := roleSessionHarness(t)
-	dir := filepath.Join(n.d.cfg.StateDir, "composable-claude")
-	spec := roleSpec{
-		Name:          "architect",
-		MCPProfile:    toolcatalog.RoleCTO,
-		AutoMemoryOff: true,
-		FullPower:     true,
-		Folder:        func() string { return dir },
-		InitialPrompt: "You manage architecture decisions.",
-		FirstMessage:  "Check the queue.",
-		Skills:        []string{"agent-net-setup"},
-		Status: func(context.Context) (roleStatus, error) {
-			return roleStatus{}, nil
-		},
-		Pick: func(context.Context) (protocol.RolePickResult, error) {
-			return protocol.RolePickResult{Harness: "claude", Model: "claude-opus-5-5"}, nil
-		},
-	}
-	if err := n.d.ensureRoleSession(context.Background(), spec); err != nil {
+	home, err := ownerHome()
+	if err != nil {
 		t.Fatal(err)
 	}
-	killRecordedClaude(t, dir)
-	rec := readClaude(t, dir)
+	req := protocol.SessionStartRequest{
+		Path:          filepath.Join(home, "composable-claude"),
+		Create:        true,
+		Harness:       "claude",
+		Model:         "claude-opus-5-5",
+		MCPProfile:    string(toolcatalog.RoleCTO),
+		AutoMemoryOff: true,
+		FullPower:     true,
+		InitialPrompt: "You manage architecture decisions.",
+		FirstMessage:  "Check the queue.",
+		RoleSkills:    []string{"agent-net-setup"},
+	}
+	started, err := n.d.sessionStart(withLocalRoleLaunch(context.Background()), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitClaudeStart(t, n.d, started.ID)
+	killRecordedClaude(t, req.Path)
+	rec := readClaude(t, req.Path)
 	if off, ok := rec.Settings["autoMemoryEnabled"].(bool); !ok || off {
 		t.Fatalf("autoMemoryEnabled = %v, want false", rec.Settings["autoMemoryEnabled"])
 	}
@@ -325,11 +105,11 @@ func TestRoleSessionComposableClaudeOptions(t *testing.T) {
 		t.Fatalf("expected CTO MCP profile flags, args = %v", rec.Args)
 	}
 	sysPrompt := argValue(rec.Args, "--append-system-prompt")
-	if !strings.Contains(sysPrompt, spec.InitialPrompt) || !strings.Contains(sysPrompt, "agent-net-setup") {
+	if !strings.Contains(sysPrompt, req.InitialPrompt) || !strings.Contains(sysPrompt, "agent-net-setup") {
 		t.Fatalf("--append-system-prompt = %q, want initial prompt and skill", sysPrompt)
 	}
-	if rec.Args[len(rec.Args)-1] != spec.FirstMessage {
-		t.Fatalf("last arg = %q, want %q", rec.Args[len(rec.Args)-1], spec.FirstMessage)
+	if rec.Args[len(rec.Args)-1] != req.FirstMessage {
+		t.Fatalf("last arg = %q, want %q", rec.Args[len(rec.Args)-1], req.FirstMessage)
 	}
 }
 
@@ -503,79 +283,6 @@ func TestRoleSessionRefusesUntrustedCTOMCPProfile(t *testing.T) {
 	}
 }
 
-// chiefFromCTORoleSpec recreates the chief from the CTO's roleSpec (decision
-// 0203, part 2C.5). Only the identity, MCP profile, prompt, first message,
-// skills, folder, model list (no Pick, so the chief's own chief.model list is
-// read), gateway status and pin, and loop timing change. Nothing else differs.
-func chiefFromCTORoleSpec(d *Daemon, cto roleSpec) roleSpec {
-	chief := d.chiefRoleSpec()
-	spec := cto
-	spec.Name = chief.Name
-	spec.ErrorLabel = chief.ErrorLabel
-	spec.LogPrefix = chief.LogPrefix
-	spec.MCPProfile = chief.MCPProfile
-	spec.InitialPrompt = chief.InitialPrompt
-	spec.FirstMessage = chief.FirstMessage
-	spec.Skills = chief.Skills
-	spec.Folder = chief.Folder
-	spec.Pick = chief.Pick
-	spec.ConfigureStart = chief.ConfigureStart
-	spec.Status = chief.Status
-	spec.Pin = chief.Pin
-	spec.LoopEvery = chief.LoopEvery
-	spec.RetryAfter = chief.RetryAfter
-	spec.ShouldRun = chief.ShouldRun
-	spec.Starting = chief.Starting
-	return spec
-}
-
-// The chief started from the CTO's roleSpec launches and pins exactly as the
-// real chief does: same Claude launch input, the chief's model list, the
-// chief's folder, and no CTO MCP server or hook.
-func TestRoleSessionChiefFromCTORoleSpec(t *testing.T) {
-	g, n := roleSessionHarness(t)
-	setChiefModels(t, g, "claude · anthropic · claude-opus-5-5")
-	ctx := context.Background()
-	chief := chiefFromCTORoleSpec(n.d, n.d.ctoRoleSpec(ctx))
-	if got, want := chief.claudeStartInput(), n.d.chiefRoleSpec().claudeStartInput(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("recreated chief launch input = %+v, want the chief's %+v", got, want)
-	}
-	if err := n.d.ensureRoleSession(ctx, chief); err != nil {
-		t.Fatal(err)
-	}
-	dir := n.d.chiefFolder()
-	killRecordedClaude(t, dir)
-	st, err := g.gw.Store().ChiefStatus()
-	if err != nil || st.SessionID == "" {
-		t.Fatalf("chief status = %+v, err = %v, want the recreated chief pinned", st, err)
-	}
-	a, ok, err := g.gw.Store().Agent(st.SessionID)
-	if err != nil || !ok || a.Harness != "claude" || a.NodeID != n.d.NodeID() {
-		t.Fatalf("recreated chief session = %+v ok=%v err=%v", a, ok, err)
-	}
-	rec := readClaude(t, dir)
-	if argValue(rec.Args, "--model") != "claude-opus-5-5" || rec.Args[len(rec.Args)-1] != chiefFirstMessage {
-		t.Fatalf("args = %v", rec.Args)
-	}
-	if contains(rec.Args, "--mcp-config") || contains(rec.Args, "--strict-mcp-config") {
-		t.Fatalf("recreated chief carries the CTO MCP config: %v", rec.Args)
-	}
-	// The agent profile is never admitted to cto-mcp: only the CTO's own
-	// private job or server tree is (isCTOPeer).
-	if rec.ChildPid <= 1 || n.d.isCTOPeer(rec.ChildPid) {
-		t.Fatalf("recreated chief process %d is admitted as a CTO peer", rec.ChildPid)
-	}
-	if off, ok := rec.Settings["autoMemoryEnabled"].(bool); !ok || off {
-		t.Fatalf("autoMemoryEnabled = %v, want false", rec.Settings["autoMemoryEnabled"])
-	}
-	if _, ok := rec.Settings["hooks"]; ok {
-		t.Fatalf("recreated chief carries the CTO hook: %v", rec.Settings)
-	}
-	if env, _ := rec.Settings["env"].(map[string]any); len(env) != 1 || env["PATH"] != n.d.sessionSearchPATH() {
-		t.Fatalf("recreated chief environment = %v, want only the session PATH", env)
-	}
-}
-
 // Swapping only the MCP profile to the agent profile removes the CTO's MCP
 // server on each harness. The CTO keeps its own server, so the profile alone
 // decides it.
@@ -583,14 +290,15 @@ func TestRoleSessionMCPProfileIsolation(t *testing.T) {
 	ctx := context.Background()
 	d := &Daemon{cfg: Config{Exe: "/bin/agent-net", SocketPath: "/run/agent-net.sock", StateDir: t.TempDir()}}
 	cto := d.ctoRoleSpec(ctx)
-	recreated := chiefFromCTORoleSpec(d, cto)
+	other := cto
+	other.Name, other.MCPProfile, other.InitialPrompt = "ops", toolcatalog.RoleAgent, ""
 
 	t.Run("claude", func(t *testing.T) {
 		ctoLaunch := d.claudeStartSpec(cto.claudeStartInput())
 		if !contains(claudeBackgroundArgs(ctoLaunch), "--strict-mcp-config") || !strings.Contains(ctoLaunch.Settings, "tool-decide") {
 			t.Fatalf("CTO launch lost its profile: args=%q settings=%s", claudeBackgroundArgs(ctoLaunch), ctoLaunch.Settings)
 		}
-		launch := d.claudeStartSpec(recreated.claudeStartInput())
+		launch := d.claudeStartSpec(other.claudeStartInput())
 		args := claudeBackgroundArgs(launch)
 		for _, flag := range []string{"--mcp-config", "--strict-mcp-config"} {
 			if contains(args, flag) {
@@ -632,12 +340,12 @@ func TestRoleSessionMCPProfileIsolation(t *testing.T) {
 		if ctoParams["sandbox"] != "danger-full-access" || servers[ctoCodexMCP] == nil {
 			t.Fatalf("CTO codex thread = %v, want danger-full-access with %s", ctoParams, ctoCodexMCP)
 		}
-		// The agent profile takes the chief's unattended policy: the
-		// workspace sandbox with network, and no CTO server.
-		params := start("start_iso_chief", recreated)
+		// The agent profile takes the unattended role policy: the workspace
+		// sandbox with network, and no CTO server.
+		params := start("start_iso_ops", other)
 		cfg = requireCodexRolePolicy(t, params)
 		if _, hasMCP := cfg["mcp_servers"]; hasMCP {
-			t.Fatalf("recreated chief codex thread carries mcp_servers: %v", cfg)
+			t.Fatalf("agent profile codex thread carries mcp_servers: %v", cfg)
 		}
 	})
 
@@ -647,14 +355,14 @@ func TestRoleSessionMCPProfileIsolation(t *testing.T) {
 		if _, ok := ctoCfg["mcp"]; !ok {
 			t.Fatalf("CTO OpenCode config lost its MCP server: %v", ctoCfg)
 		}
-		chiefCfg := map[string]any{}
-		d.applyOpenCodeRoleConfig(recreated, chiefCfg)
-		if _, ok := chiefCfg["mcp"]; ok {
-			t.Fatalf("recreated chief OpenCode config carries the CTO MCP server: %v", chiefCfg)
+		otherCfg := map[string]any{}
+		d.applyOpenCodeRoleConfig(other, otherCfg)
+		if _, ok := otherCfg["mcp"]; ok {
+			t.Fatalf("agent profile OpenCode config carries the CTO MCP server: %v", otherCfg)
 		}
-		agents, _ := chiefCfg["agents"].(map[string]any)
-		if _, ok := agents[string(toolcatalog.RoleCTO)]; ok || agents[protocol.RoleChief] == nil {
-			t.Fatalf("recreated chief OpenCode agents = %v, want only %q", agents, protocol.RoleChief)
+		agents, _ := otherCfg["agents"].(map[string]any)
+		if _, ok := agents[string(toolcatalog.RoleCTO)]; ok || agents[other.Name] == nil {
+			t.Fatalf("agent profile OpenCode agents = %v, want only %q", agents, other.Name)
 		}
 	})
 }

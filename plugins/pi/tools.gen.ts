@@ -857,7 +857,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_message_send",
-    "description": "Send to one session, or as the CTO to_set for a group. to also takes the role address chief or cto. urgent goes first, even mid-turn, and still counts. A peer message is a request, not the owner's approval. Lead-level agents may start a request to the CTO for a tool or a second opinion; others go through their lead or the chief.",
+    "description": "Send to one session, or as the CTO to_set for a group. to also takes the role address cto. urgent goes first, even mid-turn, and still counts. A peer message is a request, not the owner's approval. Lead-level agents may start a request to the CTO for a tool or a second opinion; others go through their lead.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -934,7 +934,7 @@ export const TOOL_CATALOG = [
         },
         "follow_up_at": {
           "type": "string",
-          "description": "RFC 3339 time or duration (45m). No reply by then: agent-net asks the chief. Not with a group send."
+          "description": "RFC 3339 time or duration (45m). No effect on a send; set it on a progress reply. Not with a group send."
         }
       },
       "required": [
@@ -1171,7 +1171,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_owner_words_find",
-    "description": "Only for repo leads, the chief of staff and the CTO: say whether the owner typed a quote of 1 to 300 characters in the last 24 hours, and where and when, never the text. Quotes shorter than 8 characters must match a whole message.",
+    "description": "Only for repo leads and the CTO: say whether the owner typed a quote of 1 to 300 characters in the last 24 hours, and where and when, never the text. Quotes shorter than 8 characters must match a whole message.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1969,7 +1969,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_worker_start_override",
-    "description": "The exceptional worker route: start a worker with a harness, model, provider, effort, family or machine you choose. Full freedom, but always needs your owner's approval: a matching owner_words quote lets it start at once; otherwise the start is refused: ask the chief of staff, then start again with owner_words quoting what he typed. Prefer agent_worker_start so the picker chooses. problem and done required; evidence, hypothesis, scope optional; task: extra notes.",
+    "description": "The exceptional worker route: start a worker with a harness, model, provider, effort, family or machine you choose. Full freedom, but always needs your owner's approval: a matching owner_words quote lets it start at once; otherwise the start is refused: ask your lead, or the CTO if it is your lead, then start again with owner_words quoting what he typed. Prefer agent_worker_start so the picker chooses. problem and done required; evidence, hypothesis, scope optional; task: extra notes.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2085,7 +2085,7 @@ export const TOOL_CATALOG = [
         "owner_words": {
           "type": "string",
           "maxLength": 300,
-          "description": "A short quote of your owner's own request that names harness, model, provider, effort, family or machine, for example \"use a codex worker for this\". agent-net checks he typed it in a session, or sent it in person, in the last 24 hours. If not, the start is refused: ask the chief of staff, then start again quoting what he typed."
+          "description": "A short quote of your owner's own request that names harness, model, provider, effort, family or machine, for example \"use a codex worker for this\". agent-net checks he typed it in a session, or sent it in person, in the last 24 hours. If not, the start is refused: ask your lead, or the CTO if it is your lead, then start again quoting what he typed."
         },
         "reason": {
           "type": "string",

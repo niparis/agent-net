@@ -9,7 +9,6 @@ const (
 	FixedCharterConsumerTextEscalate         = "\"escalate changes requested by consumers to the owner\""
 	FixedCharterConsumerTextFree             = "\"accept requests from consumers freely\""
 	FixedCharterConsumerTextStrict           = "\"judge requests from consumers strictly\""
-	FixedChiefBriefTime                      = "\"09:00\""
 	FixedCtoRequestsPerDay                   = "10"
 	FixedCtoRequestsPerHour                  = "3"
 	FixedDeliveryCallerReviewAndMerge        = "\"Before you tell your user it is done: read {{where}}, follow the accept contract, then report what you checked. The test step owns test suites. Merge only if your user asked.\""
@@ -26,11 +25,11 @@ const (
 	FixedDeliveryDeployRule                  = "\"brief\""
 	FixedDeliveryDeployTextAsk               = "\"ask before deploying\""
 	FixedDeliveryDeployTextBrief             = "\"deploy as the brief says\""
-	FixedDeliveryDeployTextOwner             = "\"ask the owner before deploying (ask the chief of staff for written approval of the exact action with a request through agent_message_send, or put it and your recommendation in a Codex worker report)\""
+	FixedDeliveryDeployTextOwner             = "\"ask the owner before deploying (ask your lead, or the CTO if it is your lead, for written approval of the exact action with a request through agent_message_send, or put it and your recommendation in a Codex worker report)\""
 	FixedDeliveryHandbackCheckTimeout        = "\"30m\""
 	FixedDeliveryMergeAuthority              = "\"full\""
-	FixedDeliveryMergeTextAsk                = "\"merge always needs the owner's written approval for the exact action (ask the chief of staff with a request through agent_message_send, or put the action and your recommendation in a Codex worker report); record an approval the owner typed in any session with agent_step_report and owner_words\""
-	FixedDeliveryMergeTextDelegated          = "\"merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the chief of staff (send it a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words\""
+	FixedDeliveryMergeTextAsk                = "\"merge always needs the owner's written approval for the exact action (ask your lead, or the CTO if it is your lead, with a request through agent_message_send, or put the action and your recommendation in a Codex worker report); record an approval the owner typed in any session with agent_step_report and owner_words\""
+	FixedDeliveryMergeTextDelegated          = "\"merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the CTO (send your lead a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words\""
 	FixedDeliveryMergeTextFull               = "\"merge and push to the default branch\""
 	FixedDeliverySaveUnfinished              = "true"
 	FixedDeliveryStepReminder                = "\"2h\""
@@ -49,7 +48,7 @@ const (
 	FixedDeliveryWorkerBranchPrefix          = "\"agent-net/\""
 	FixedDeliveryWorkerBranchPrep            = "\"Commit your work there if the task asks for it.\""
 	FixedFilesProofRetention                 = "\"720h\""
-	FixedGuidanceAnnounceTask                = "\"- **Announce your task** with `agent_announce` at start and when it changes. Questions only I can answer go to the chief of staff with `agent_message_send` and your recommendation.\""
+	FixedGuidanceAnnounceTask                = "\"- **Announce your task** with `agent_announce` at start and when it changes. Questions only I can answer go to the CTO: ask your lead, or the CTO if it is your lead, with `agent_message_send` and your recommendation.\""
 	FixedGuidanceAskPeerAfterTries           = "\"- **Ask the owning peer early** when an error comes from another session's repo, service or machine, or after two failed tries (`agent_sessions_find`).\""
 	FixedGuidanceCtoNoteTrust                = "\"\""
 	FixedGuidanceDecideNotDefer              = "\"\""
@@ -125,7 +124,6 @@ var fixedValues = map[string]string{
 	"charter.consumer_text_escalate":            FixedCharterConsumerTextEscalate,
 	"charter.consumer_text_free":                FixedCharterConsumerTextFree,
 	"charter.consumer_text_strict":              FixedCharterConsumerTextStrict,
-	"chief.brief_time":                          FixedChiefBriefTime,
 	"cto.requests_per_day":                      FixedCtoRequestsPerDay,
 	"cto.requests_per_hour":                     FixedCtoRequestsPerHour,
 	"delivery.caller_review_and_merge":          FixedDeliveryCallerReviewAndMerge,

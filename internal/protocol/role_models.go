@@ -6,14 +6,14 @@ import (
 	"strings"
 )
 
-// RoleModel is one entry of a role's ordered model list: the CTO, the chief
-// of staff and the merger each have one (decision 0162). An entry is the one
+// RoleModel is one entry of a role's ordered model list: the CTO and the
+// merger each have one (decision 0162). An entry is the one
 // candidate type, harness and model, so an OpenCode or Pi CTO is just another
 // entry. Provider and Effort may be empty. Its wire form is the four fields
 // of Candidate, without the display name or any ranker fact.
 type RoleModel = Candidate
 
-// ParseRoleModelLine reads one entry in the form the chief.model setting uses:
+// ParseRoleModelLine reads one entry in the form the merger.models setting uses:
 // harness · provider · model · effort, where provider, model and effort may be
 // left out.
 func ParseRoleModelLine(line string) (RoleModel, error) {
@@ -67,10 +67,9 @@ func FormatRoleModels(models []RoleModel) string {
 	return strings.Join(lines, "\n")
 }
 
-// The three roles with an ordered model list (decision 0162).
+// The roles with an ordered model list (decision 0162).
 const (
 	RoleCTO    = "cto"
-	RoleChief  = "chief"
 	RoleMerger = "merger"
 )
 
@@ -82,8 +81,6 @@ func RoleModelsKey(role string) string {
 	switch role {
 	case RoleCTO:
 		return "cto.models"
-	case RoleChief:
-		return "chief.model"
 	case RoleMerger:
 		return "merger.models"
 	}
@@ -119,22 +116,21 @@ type RoleSetupResult struct {
 const OpRoleNetwork = "role.network"
 
 // RoleNetwork is what the gateway holds for the roles: the registered CTO
-// session, the pinned chief, and how many project mergers exist. A network
-// with none of the three is new (decision 0171, phase 4a).
+// session and how many project mergers exist. A network with neither is new
+// (decision 0171, phase 4a).
 type RoleNetwork struct {
-	CTOSession   string `json:"cto_session,omitempty"`
-	ChiefSession string `json:"chief_session,omitempty"`
-	Mergers      int    `json:"mergers"`
+	CTOSession string `json:"cto_session,omitempty"`
+	Mergers    int    `json:"mergers"`
 }
 
 // New reports a network no role has run on yet.
 func (n RoleNetwork) New() bool {
-	return n.CTOSession == "" && n.ChiefSession == "" && n.Mergers == 0
+	return n.CTOSession == "" && n.Mergers == 0
 }
 
 // RolePickRequest asks which model a role session may start on. The CTO sends
-// its local ordered list; the chief and merger leave Candidates empty and the
-// gateway reads their setting. Resume keeps Current first: a role resumes on
+// its local ordered list; the merger leaves Candidates empty and the
+// gateway reads its setting. Resume keeps Current first: a role resumes on
 // the model it already runs, and only a locked check moves it to the list.
 type RolePickRequest struct {
 	Role string `json:"role"`
@@ -160,3 +156,9 @@ type RolePickResult struct {
 	Refused         string `json:"refused,omitempty"`
 	NewConversation bool   `json:"new_conversation,omitempty"`
 }
+
+// WakeHarness tells whether a message can wake an offline session of this
+// harness. Pi cannot: its rpc mode does not open an existing session. A role
+// session (a merger) runs only on a harness that can be woken
+// (decision 0171).
+func WakeHarness(h string) bool { return h == "claude" || h == "codex" || h == "opencode" }

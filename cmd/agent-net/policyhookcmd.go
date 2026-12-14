@@ -105,9 +105,8 @@ type hookOutput struct {
 	} `json:"hookSpecificOutput"`
 }
 
-// runStopHook reports the turn's final text, so a question to the owner in it
-// follows the route to the chief (decision 0150). It prints nothing: the turn
-// ends with the question in the chat.
+// runStopHook reports the end of a turn with its final text, so the daemon can
+// keep what the owner typed while the session was busy. It prints nothing.
 func runStopHook(ctx context.Context, in policyHookInput,
 	ask func(ctx context.Context, req protocol.PolicyRequest) (protocol.PolicyResult, error)) {
 	last := in.LastMessage

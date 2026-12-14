@@ -145,7 +145,7 @@ func TestReplyToOwnerSessionCTORootStaysWithOwner(t *testing.T) {
 	}
 }
 
-// A network is new only while no CTO, chief or merger exists. Setup reads it
+// A network is new only while no CTO or merger exists. Setup reads it
 // to decide whether it may write role lists and start roles.
 func TestRoleNetworkIsNewUntilARoleExists(t *testing.T) {
 	t.Parallel()

@@ -9,13 +9,16 @@ import (
 
 // CTOSessionID returns the registered CTO network session, or "" when the
 // owner has not started the CTO yet.
-func (s *Store) CTOSessionID() (string, error) {
+func (s *Store) CTOSessionID() (string, error) { return ctoSessionQ(s.db) }
+
+// ctoSessionQ is CTOSessionID inside db, which may be a transaction.
+func ctoSessionQ(q askDB) (string, error) {
 	var id string
-	err := s.db.QueryRow(`SELECT value FROM gateway_state WHERE key='cto_session'`).Scan(&id)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
+	err := q.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, ctoSessionKey).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	return id, nil
+	return id, err
 }
 
 // RegisterCTOSession moves the one network identity to the owner's current
@@ -58,14 +61,11 @@ func (s *Store) RegisterCTOSession(node string) (string, error) {
 }
 
 // RoleNetwork reads which role sessions exist, for setup to tell a new
-// network from one that already has a CTO, a chief or a merger.
+// network from one that already has a CTO or a merger.
 func (s *Store) RoleNetwork() (protocol.RoleNetwork, error) {
 	var out protocol.RoleNetwork
 	var err error
 	if out.CTOSession, err = s.CTOSessionID(); err != nil {
-		return out, err
-	}
-	if out.ChiefSession, err = chiefSession(s.db); err != nil {
 		return out, err
 	}
 	err = s.db.QueryRow(`SELECT COUNT(*) FROM repos WHERE merger_session<>''`).Scan(&out.Mergers)

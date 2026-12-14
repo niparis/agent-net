@@ -9,7 +9,7 @@ One idea runs through all of it: **you talk to the CTO, and the CTO runs the net
 A session is one AI coding agent at work: Claude Code, Codex, OpenCode, Pi or agy. agent-net works with two kinds:
 
 - **Your own sessions.** You start them in your terminal, the way you always do (`claude`, `codex`, `opencode` and so on). agent-net finds them by itself and gives them its tools, so they can send and receive messages and start workers. They live as long as your terminal. Use them when you want to work hands-on with one agent.
-- **agent-net sessions.** agent-net starts them in the background, on any machine: the CTO, the chief of staff, a lead you ask the CTO to start, and every worker. They need no terminal and keep working while you are away. A message to one that stopped wakes it in the same conversation.
+- **agent-net sessions.** agent-net starts them in the background, on any machine: the CTO, a lead you ask the CTO to start, and every worker. They need no terminal and keep working while you are away. A message to one that stopped wakes it in the same conversation.
 
 Both kinds show up in the Sessions tab and talk to each other the same way. Press Enter on any session to look inside it.
 
@@ -69,7 +69,7 @@ From there the lead works on its own. It splits the plan into tasks and starts *
 
 Real asks from daily use, lightly edited:
 
-- **Status, without starting work:** *"How are we doing on the storage migration? Just give me a status update, don't do more work."* / *"Has our chief of staff done anything yet?"*
+- **Status, without starting work:** *"How are we doing on the storage migration? Just give me a status update, don't do more work."* / *"Has the billing session done anything yet?"*
 - **What runs where:** *"Can you tell me all the agents and sessions we have on the worker VM?"* / *"What's eating my CPU on the worker VM?"* / *"On the worker VM, which sessions can we put to sleep?"*
 - **Machine trouble, handled by the agents:** *"The laptop is running out of space. Message all the live and recent sessions there, ask them to reclaim disk space, and give me a report with each session and its answer."*
 - **Models and workers:** *"Can we change homelab agent 3 to use agy with Gemini Flash?"* / *"Protect Claude so it stops being used for workers. No, protect it at the provider level."* / *"Pause the argon worker: its price is about to go up. Don't delete it."*

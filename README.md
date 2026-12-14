@@ -43,14 +43,14 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/swarm-dark.svg">
-    <img alt="Left: an unsupervised swarm, many agents on one task with crossing lines and conflicting choices, every question reaching you. Right: a supervised swarm, each project with its lead and workers, lines only where work meets, one control space with the CTO and the chief of staff, and a funnel that leaves two real decisions with you, through the chief of staff." src="docs/img/swarm-light.svg" width="900">
+    <img alt="Left: an unsupervised swarm, many agents on one task with crossing lines and conflicting choices, every question reaching you. Right: a supervised swarm, each project with its lead and workers, lines only where work meets, one control space with the CTO, and a funnel that leaves two real decisions with you, through the CTO." src="docs/img/swarm-light.svg" width="900">
   </picture>
 </p>
 
 
 ---
 
-agent-net turns the Claude Code, Codex, OpenCode, Pi and Antigravity sessions on your laptop and your servers into one swarm. Each session owns a project. Leads answer for their projects. Workers take single tasks on the cheapest model that fits. Everyone follows the rules you write, and anything that needs you goes to the chief of staff, which asks you in its own chat.
+agent-net turns the Claude Code, Codex, OpenCode, Pi and Antigravity sessions on your laptop and your servers into one swarm. Each session owns a project. Leads answer for their projects. Workers take single tasks on the cheapest model that fits. Everyone follows the rules you write, and anything that needs you goes to the CTO, which asks you in its own chat.
 
 It pays off when you run agents on many repositories, in more than one harness or on more than one machine. With one or two repositories and one agent, you do not need it.
 
@@ -63,18 +63,17 @@ Ranked by how much they set it apart:
 3. **A session cannot pose as another.** The daemon checks which local process is calling.
 4. **Models are chosen by expected cost per accepted result,** with quota pace, protected subscriptions and a track record per difficulty level. Quota reads never refresh a login. See [how it chooses](docs/model-choice.md).
 5. **Your words to the CTO are checked, then run at once.** The daemon compares the quote with what you typed in the chat. No second approval.
-6. **A chief of staff and a memory of your answers.** The chief sorts what needs you before it reaches you, and a question you already answered is not asked again.
+6. **One place for what needs you.** Leads bring their owner questions to the CTO, and the CTO asks you only what only you can decide.
 7. **Every change has delivery steps, each with an owner,** a merger session, and CI as the single test gate. Each change leaves evidence. See [how changes leave evidence](docs/evidence.md).
 8. **Pi and OpenCode workers run in an OS sandbox by default** on Linux and macOS. If the sandbox cannot run, the worker is refused, not run bare.
 9. **Self-hosted, one binary, SQLite built in.** Releases are signed, and a machine that was offline catches up on its own.
-10. **The CTO and the chief keep their context when you switch their harness,** so the roles also run without Claude Code.
+10. **The CTO keeps its charter and notes when you switch its harness,** so the role also runs without Claude Code.
 
-### Your two supervisors
+### Your supervisor
 
-- **The CTO** runs the swarm on your instructions. Ask it in plain words to add a machine, write a charter, set a rule between two projects or start a worker. Every change it makes is logged, and most can be undone.
-- **The chief of staff** reads every ask meant for you first. It answers what it can, sends the rest to the agent that should answer, and asks you in its own chat only what only you can decide.
+- **The CTO** runs the swarm on your instructions. Ask it in plain words to add a machine, write a charter, set a rule between two projects or start a worker. Every change it makes is logged, and most can be undone. It also takes the questions meant for you: a session asks its lead, the lead asks the CTO, and the CTO asks you in its chat.
 
-Both are yours to shape. You choose their role, harness, model and rules. For example, run the CTO in Claude Code on Opus with the charter rule "never remove a machine without asking me", and the chief of staff in Codex on a small model with the rule "anything that costs money goes to the owner".
+It is yours to shape. You choose its harness, model and rules. For example, run the CTO in Claude Code on Opus with the charter rule "never remove a machine without asking me".
 
 ## In the loop, near the loop, out of the loop
 
@@ -85,7 +84,7 @@ agent-net moves you out of that chair, one piece of work at a time.
 | | You | The agents | In agent-net |
 |---|---|---|---|
 | **In the loop** | prompt, and read every turn | wait for your next prompt | any session you open in a terminal |
-| **Near the loop** | respond to results and real decisions | work on their own and hand back results; only real decisions wait for you, with a recommendation | workers, messages between sessions, delivery steps, the chief of staff |
+| **Near the loop** | respond to results and real decisions | work on their own and hand back results; only real decisions wait for you, with a recommendation | workers, messages between sessions, delivery steps, the CTO |
 | **Out of the loop** | look in when you want | work toward their charter on a schedule | background sessions and standing loops |
 
 In the loop, you prompt. Near the loop, you respond. Out of the loop, the work does not wait for you at all; it works for you, then waits for your review. You choose how far out each project goes. Irreversible actions, money and secrets always stay with you.
@@ -131,16 +130,15 @@ More agents need structure, not more prompting.
 
 Example. The forge lead approves a deploy. A member asks the operator agent to deploy and quotes the approval. agent-net shows the operator the original message, so it deploys without asking again. You see one line in the log.
 
-### Level 4. The chief of staff and your memory
+### Level 4. The CTO and your memory
 
 Now the agents work on their own, and you respond instead of prompting.
 
-- **The chief of staff** takes everything that needs you: irreversible actions, money, secrets, and choices only you can make. The agents send their questions to it as messages. It answers what it can and asks you in its own chat only what is yours to decide. Everything else is handled and logged. *"Buy 2 TB of backup space? Recommended: yes."* Most asks bring a recommendation, so most answers are one line.
+- **The CTO** takes everything that needs you: irreversible actions, money, secrets, and choices only you can make. A session asks its lead, and the lead sends the question to the CTO as a message. The CTO answers what it can and asks you in its chat only what is yours to decide. *"Buy 2 TB of backup space? Recommended: yes."* Most asks bring a recommendation, so most answers are one line.
 - **Your memory** keeps what you decide, so the swarm asks you less next time. Rules such as *"never deploy on Fridays"* live in the charters, and the notes your agents keep stay at the gateway.
 - **Agents can do what you can do.** Almost every control in the TUI has a matching tool for the CTO, so you can run the whole network by asking. Quote your own words and the change runs at once, with the words checked against what you typed ([decision 0165](docs/decisions/0165-cto-owner-words-are-approval.md)). The decisions that stay yours, it prepares but does not make.
-- **Stalls reach you once.** A busy session with no progress, or an idle one with a message stuck in delivery, is logged, and its lead or the chief of staff gets one message, not a stream of alerts. Every harness confirms a delivery when the message lands in the session.
+- **Stalls reach you once.** A busy session with no progress, or an idle one with a message stuck in delivery, is logged, and its lead or the CTO gets one message, not a stream of alerts. Every harness confirms a delivery when the message lands in the session.
 - **Agents say what slowed them.** A worker adds friction notes to its hand-back: tooling, permissions, brief, review, CI, environment or skill. You see them on the Quotas tab.
-- **Sign-in asks.** For providers that quota-axi cannot read, the chief of staff asks you to sign in on the machine that has a browser, and the quota check picks up from there.
 
 Example. On Monday you approve homelab-agent's merge of an image-pin update and add *"approve image-pin merges in truenas-stacks"*. On Wednesday the same kind of merge comes up. homelab-agent finds Monday's answer, merges, and the log shows one line citing it. Nothing reaches you.
 
@@ -165,7 +163,7 @@ curl -fsSL -k --pinnedpubkey 'sha256//...' 'https://192.168.1.10:7420/install/AB
 
 Paste it on the new machine. If the gateway is on Tailscale, the CTO also prints a line for its Tailscale address, so a laptop stays connected away from home. Now a Claude Code session on your MacBook can ask the OpenCode session on the Linux box which port its dev server uses, and a worker for a laptop project can run on the Linux box. Add a third machine the same way. `agent-net upgrade` on the gateway upgrades every machine, and a machine that was offline catches up when it reconnects. Details: [docs/setup.md](docs/setup.md).
 
-Example. Before bed you tell the CTO: *"Start a Codex session in billing on the build box: migrate the invoice job to the new queue, use workers for the code."* The session plans the work, hands the code to two workers, reviews their reports and opens the pull request. At 3 a.m. the shared-auth session, also in the background, asks it whether billing is ready for the v2.3 token change; the billing session wakes, answers and goes back to sleep. In the morning the chief of staff asks you one question: *"Merge PR #212? CI green. Recommended: yes."*
+Example. Before bed you tell the CTO: *"Start a Codex session in billing on the build box: migrate the invoice job to the new queue, use workers for the code."* The session plans the work, hands the code to two workers, reviews their reports and opens the pull request. At 3 a.m. the shared-auth session, also in the background, asks it whether billing is ready for the v2.3 token change; the billing session wakes, answers and goes back to sleep. In the morning the CTO asks you one question: *"Merge PR #212? CI green. Recommended: yes."*
 
 ## What it is, and what it is not
 
@@ -175,12 +173,11 @@ It is not an SDK or framework for building agents, a hive of agents working on o
 
 ## Smart defaults, and you can change almost anything
 
-agent-net works the day you install it. A CTO, a picker, delivery steps and a chief of staff are all set up with defaults that fit one person running a handful of projects. When you want it to work differently, almost everything is a setting, a charter or a rule, and the CTO can change it for you in plain words.
+agent-net works the day you install it. A CTO, a picker and delivery steps are all set up with defaults that fit one person running a handful of projects. When you want it to work differently, almost everything is a setting, a charter or a rule, and the CTO can change it for you in plain words.
 
 | You can change | For example |
 |---|---|
 | The CTO | Its harness and model, and its title |
-| The chief of staff | Which session plays the part, its model, and its charter |
 | Charters | What each project does, accepts and refuses, and when it must ask you |
 | Leads | Which session leads each project |
 | Rules between projects | Who may ask whom, and whether requests run, wait for you or are refused |
@@ -214,7 +211,7 @@ Other tools solve parts of this, and some of them may be all you need.
 
 | Tool | What it does well | Where agent-net differs |
 |---|---|---|
-| **Claude Code messaging and agent teams** | Claude Code sessions message each other, also across machines, and a lead can run a team of Claude teammates. Built in, no install. | Claude Code only. Cross-machine traffic goes through Anthropic's servers with a claude.ai sign-in. agent-net covers five harnesses through your own gateway, and adds charters, steps and a chief of staff that sorts what needs you. |
+| **Claude Code messaging and agent teams** | Claude Code sessions message each other, also across machines, and a lead can run a team of Claude teammates. Built in, no install. | Claude Code only. Cross-machine traffic goes through Anthropic's servers with a claude.ai sign-in. agent-net covers five harnesses through your own gateway, and adds charters, steps and one CTO that brings you what needs you. |
 | **Claude Squad, Conductor** | Run several coding agents in parallel, each in its own git worktree, from one terminal or one Mac app. Simple and fast to start. | They start new agents on one machine. agent-net joins the sessions you already have on every machine, and lets them talk and follow rules. |
 | **OpenHands** | A self-hosted control center that runs coding agents, including Claude Code and Codex, in its own environments. | OpenHands launches and hosts the agents. agent-net connects the interactive sessions you are already working in, on your own machines. |
 | **Devin, Cursor cloud agents, Factory** | Hosted agents that take a task and return a pull request. | Hosted and vendor-run. agent-net is self-hosted and mixes vendors, with you setting the rules. |
@@ -232,7 +229,7 @@ The common criticism of multi-agent systems is right about one shape: many agent
 - **Agents talk where their work meets.** When a change crosses projects, one session tells the other, the way two engineers on two services do. A worker gets a written brief and hands back a checked report, not a shared transcript.
 - **Every change in the pipeline is checked before it merges.** Accept, test, merge, release and verify each have an owner, riskier changes get a review, and a merger session can own the tests and the merge.
 - **Cost is chosen.** Each task goes to the cheapest model that is good enough for it, spread across your subscriptions.
-- **You supervise by exception.** Leads answer their members, the chief of staff sorts the rest, and only real decisions reach you.
+- **You supervise by exception.** Leads answer their members, the CTO takes the rest, and only real decisions reach you.
 
 ## How it works
 
@@ -265,7 +262,7 @@ The short version. The full model, including what is not protected, is in [docs/
 - Built for machines you own, on a LAN or a Tailscale network. Do not expose the gateway port (7420) to the internet.
 - A machine joins with a one-time code (10 minutes, one use) and the SHA-256 of the gateway's CA. Traffic is TLS with the gateway's own CA, and each machine has its own token.
 - The daemon checks which local process is calling, from the kernel's view of the caller's process.
-- A message from another agent is never your approval. Changes you ask for in the CTO chat run at once, with your words checked. Changes the CTO wants without your words do not run. The CTO asks the chief of staff, which asks you.
+- A message from another agent is never your approval. Changes you ask for in the CTO chat run at once, with your words checked. Changes the CTO wants without your words do not run. The CTO asks you in its chat.
 - The CTO's messages are not reviewed by Claude Code's auto-mode check; each receiving agent's charter and permission checks still apply.
 - Connected apps: off by default. Each app is approved by you in the TUI with a one-time code, gets only its own tools, and is rate limited. Revoke it with `x`.
 - The guidance agent-net adds to your instruction files is advice to the model, not enforcement.
@@ -286,7 +283,7 @@ To remove agent-net from a machine: `agent-net uninstall` (add `--purge` to dele
 ## Roadmap
 
 - **Load notices.** The gateway already counts every call by origin and method. When one origin's load rises far above its usual level, tell the agent that can fix it, with the top method, instead of waiting for someone to read the counters.
-- **Typed decision models for bounded choices.** Several of agent-net's decisions pick from a fixed set: which worker model takes a brief, how hard a brief is, what the chief of staff does with an ask, whether an idle session should be compacted. Decision models such as Jev (TypeSafe AI) return such a choice with a calibrated probability, in one pass and without generated text. The plan is to run one beside the current picker first, in shadow, and compare its picks with real outcomes before it decides anything. Notes: [docs/design/decision-models.md](docs/design/decision-models.md).
+- **Typed decision models for bounded choices.** Several of agent-net's decisions pick from a fixed set: which worker model takes a brief, how hard a brief is, whether an idle session should be compacted. Decision models such as Jev (TypeSafe AI) return such a choice with a calibrated probability, in one pass and without generated text. The plan is to run one beside the current picker first, in shadow, and compare its picks with real outcomes before it decides anything. Notes: [docs/design/decision-models.md](docs/design/decision-models.md).
 - **Prompts and agents from one source.** Manage slash-command prompts and subagent definitions the way skills are managed today, and when someone improves a deployed copy, save it as the next version and offer it to every other copy instead of letting it drift.
 - **Tool summaries.** A cheap model turns a worker's tool calls into a few plain sentences as it works, shown in the workers panel, with the raw calls one step away.
 - **Skills chosen per worker.** Sessions already get their node's skills at start ([decision 0169](docs/decisions/0169-skill-archive.md)). Next: choose each worker's skills and MCP servers from its brief and its project, instead of giving every worker the same set.

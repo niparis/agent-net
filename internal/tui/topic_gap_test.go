@@ -1,9 +1,6 @@
 package tui
 
 import (
-	"context"
-	"encoding/json"
-	"sync"
 	"testing"
 	"time"
 
@@ -42,52 +39,5 @@ func TestChangedTopicsAreReadNoSoonerThanTheGap(t *testing.T) {
 	t.Logf("20 simulated seconds of changed topics: reads before=20 after=%d", reads)
 	if !m.topicDirty[protocol.TopicAgents] {
 		t.Fatal("a deferred read dropped the changed topic")
-	}
-}
-
-// chiefCaller counts what a refresh asks the daemon for.
-type chiefCaller struct {
-	*fakeSource
-	mu    sync.Mutex
-	calls map[string]int
-}
-
-func (c *chiefCaller) Call(_ context.Context, method string, _ any) (json.RawMessage, error) {
-	c.mu.Lock()
-	c.calls[method]++
-	c.mu.Unlock()
-	return json.RawMessage(`{}`), nil
-}
-
-// The chief's status is read every 10 seconds and when the CTO box is opened,
-// but not when a topic moves: the Inbox and agents topics move with every
-// session report.
-func TestChiefStatusIsNotReadForEveryTopicChange(t *testing.T) {
-	src := &chiefCaller{fakeSource: &fakeSource{snap: fakeSnapshot()}, calls: map[string]int{}}
-	now := time.Unix(5000, 0)
-	m := New(src)
-	m.now = func() time.Time { return now }
-	m.topicActive = true
-	m.topicLastFull = now
-	m.topicView = m.topicViewKey()
-	m.chiefAt = now.Add(-time.Second)
-	ask := func(dirty ...string) fetchedMsg {
-		t.Helper()
-		m.topicDirty = map[string]bool{}
-		for _, topic := range dirty {
-			m.topicDirty[topic] = true
-		}
-		got, ok := m.fetchCmd()().(fetchedMsg)
-		if !ok {
-			t.Fatal("no fetchedMsg")
-		}
-		return got
-	}
-	if got := ask(protocol.TopicAgents); got.chiefAsked || src.calls[protocol.OpChiefGet] != 0 {
-		t.Fatalf("an agents change asked for the chief's status: %+v", src.calls)
-	}
-	m.chiefAt = now.Add(-chiefRefreshEvery)
-	if got := ask(protocol.TopicAgents); !got.chiefAsked {
-		t.Fatal("the chief's status was not read after the wait")
 	}
 }

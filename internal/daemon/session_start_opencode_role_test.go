@@ -27,7 +27,7 @@ func openCodeRoleFixture(t *testing.T) (*workerNode, string) {
 // not change any other session in the owner's shared service.
 func TestOpenCodeRoleCreationHasUnattendedPermission(t *testing.T) {
 	n, state := openCodeRoleFixture(t)
-	for _, role := range []string{"chief", "merger", ""} {
+	for _, role := range []string{"merger", ""} {
 		t.Run(role, func(t *testing.T) {
 			dir := t.TempDir()
 			var permissions []ctoPermission
@@ -81,7 +81,7 @@ func TestOpenCodeRoleCreationRequiresConfirmedPermissions(t *testing.T) {
 	}))
 	defer server.Close()
 	writeOwnerOpenCodeService(t, state, server.URL)
-	_, err := n.d.startOwnerOpenCode(context.Background(), protocol.StartedSession{ID: "start_chief", Type: "chief", Harness: "opencode", Path: t.TempDir()}, "", "", "", false, false, false)
+	_, err := n.d.startOwnerOpenCode(context.Background(), protocol.StartedSession{ID: "start_merger", Type: "merger", Harness: "opencode", Path: t.TempDir()}, "", "", "", false, false, false)
 	if err == nil || !strings.Contains(err.Error(), "did not confirm") {
 		t.Fatalf("start error = %v, want the missing permission rule", err)
 	}

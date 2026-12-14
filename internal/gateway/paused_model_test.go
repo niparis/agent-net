@@ -239,9 +239,9 @@ func TestRoleSkipsAPausedModel(t *testing.T) {
 	t.Parallel()
 	g, node := roleGateway(t)
 	setOwnerScores(t, g.store, []protocol.ModelScore{pausedScore("claude-opus-5-5")})
-	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleChief),
+	setRoleList(t, g, protocol.RoleModelsKey(protocol.RoleMerger),
 		protocol.RoleModel{Harness: "claude", Model: "claude-opus-5-5"}, protocol.RoleModel{Harness: "codex", Model: "gpt-6.1-sol"})
-	got, err := g.pickRole(node, protocol.RolePickRequest{Role: protocol.RoleChief})
+	got, err := g.pickRole(node, protocol.RolePickRequest{Role: protocol.RoleMerger})
 	if err != nil || got.Harness != "codex" || !strings.Contains(got.Note, "paused by the owner") {
 		t.Fatalf("role pick: %+v %v", got, err)
 	}

@@ -85,7 +85,7 @@ func TestCTOOpsListGroupsAndFilter(t *testing.T) {
 			seen[op.Name] = true
 		}
 	}
-	for _, name := range []string{"gateway_backup", "charter_history", "step_report", "chief_set", "permission_apply"} {
+	for _, name := range []string{"gateway_backup", "charter_history", "step_report", "permission_apply"} {
 		if !seen[name] {
 			t.Errorf("op list misses %s", name)
 		}
@@ -146,7 +146,6 @@ func TestCTOOpIncompleteIrreversibleRunsNothing(t *testing.T) {
 
 func TestCTOOpUnknownArgumentIsRefused(t *testing.T) {
 	for _, raw := range []string{
-		`{"method":"chief_set","args":{"bogus":true}}`,
 		`{"method":"bar_edit","args":{"project":"demo","bogus":true}}`,
 	} {
 		if _, _, _, err := ctoOpCall(json.RawMessage(raw)); err == nil || !strings.Contains(err.Error(), "bogus") {
@@ -173,7 +172,7 @@ func TestCTOOpsListPinsNoAliases(t *testing.T) {
 		}
 	}
 	ops := mcpserver.CTOOps()
-	if len(ops) != 73 {
-		t.Fatalf("expected 73 ops, got %d", len(ops))
+	if len(ops) != 71 {
+		t.Fatalf("expected 71 ops, got %d", len(ops))
 	}
 }

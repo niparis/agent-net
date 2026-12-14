@@ -279,7 +279,7 @@ env = { AGENT_NET_SOCKET = %q, AGENT_NET_NO_AUTO_UPGRADE = "1" }
 		t.Fatal("a typed turn did not show as a userMessage with a null clientId")
 	}
 
-	// Run the actual terminal with the chief's overrides. Without --remote,
+	// Run the actual terminal with the role's overrides. Without --remote,
 	// -c selects an embedded server and reproduces the refused MCP hello.
 	// With --remote, even the first tool call must discover and register the
 	// thread, then announce as that session.

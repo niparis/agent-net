@@ -73,31 +73,39 @@ func TestPermissionApplyLogsTheOwnerWords(t *testing.T) {
 	}
 }
 
-// A folder that needs trust is a plain request to the chief, sent once per
-// machine and folder. It says how the CTO grants it and stores no item.
-func TestTrustAskIsARequestToTheChiefOnce(t *testing.T) {
+// A folder that needs trust is a plain request to the CTO, sent once per
+// machine and folder. It says how to grant it and stores no item.
+func TestTrustAskIsARequestToTheCTOOnce(t *testing.T) {
 	t.Parallel()
 	s, node, session := permissionRig(t)
-	chief, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "nc", Name: "chief"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetChief(protocol.ChiefSetRequest{SessionID: chief}, "owner"); err != nil {
-		t.Fatal(err)
-	}
+	cto := ctoSession(t, s, node)
 	for i, want := range []bool{true, false} {
 		created, err := s.RaiseTrustAsk(session, node, "box", "/tmp/forge", "forge", "", []string{"docs"})
 		if err != nil || created != want {
 			t.Fatalf("ask %d: created=%v err=%v", i, created, err)
 		}
 	}
-	got := messagesTo(t, s, chief)
+	got := messagesTo(t, s, cto)
 	if len(got) != 1 || got[0].from != session || got[0].typ != protocol.TypeRequest {
-		t.Fatalf("messages to the chief: %+v", got)
+		t.Fatalf("messages to the CTO: %+v", got)
 	}
-	for _, want := range []string{"/tmp/forge", "box", "forge-agent", "docs", "permission_apply (kind trust, machine box", "owner_words"} {
+	for _, want := range []string{"/tmp/forge", "box", "forge-agent", "docs", "If the owner agrees, grant it with cto_op permission_apply (kind trust, machine box", "owner_words"} {
 		if !strings.Contains(got[0].body, want) {
 			t.Errorf("request does not name %q:\n%s", want, got[0].body)
 		}
+	}
+}
+
+// A trust the CTO's own session needs still reaches it, as a notice from
+// agent-net: the CTO cannot send itself a request.
+func TestTrustAskOfTheCTOIsANotice(t *testing.T) {
+	t.Parallel()
+	s, node, _ := permissionRig(t)
+	cto := ctoSession(t, s, node)
+	if created, err := s.RaiseTrustAsk(cto, node, "box", "/tmp/forge", "forge", "", nil); err != nil || !created {
+		t.Fatalf("created=%v err=%v", created, err)
+	}
+	if got := messagesTo(t, s, cto); len(got) != 1 || got[0].from != agentNetSender || got[0].typ != protocol.TypeNotification {
+		t.Fatalf("messages to the CTO: %+v", got)
 	}
 }

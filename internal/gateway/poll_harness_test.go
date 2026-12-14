@@ -51,8 +51,8 @@ func (h *pollHarness) count(method string, n int) {
 // frame maps a local operator method to the gateway frame the daemon sends.
 var pollFrames = map[string]string{
 	"list": "query.agents", "nodes": "query.nodes", "projects": "query.projects",
-	"asks_list": "asks.list", "chief_get": "chief.get",
-	"counts": "query.counts", "usage": "query.usage",
+	"asks_list": "asks.list",
+	"counts":    "query.counts", "usage": "query.usage",
 	"events": "query.events",
 }
 
