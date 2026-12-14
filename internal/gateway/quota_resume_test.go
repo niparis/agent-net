@@ -49,6 +49,71 @@ func quotaResumeSend(t *testing.T, g *Gateway, node, owner, worker string) error
 	return err
 }
 
+func nextNodeFrameOfType(t *testing.T, received <-chan []byte, want string, timeout time.Duration) {
+	t.Helper()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		select {
+		case frame := <-received:
+			var h protocol.Header
+			if err := json.Unmarshal(frame, &h); err != nil {
+				t.Fatalf("decode node frame: %v", err)
+			}
+			if h.Type == "charter.changed" {
+				continue
+			}
+			if h.Type != want {
+				t.Fatalf("unexpected frame: %s", frame)
+			}
+			return
+		case <-timer.C:
+			t.Fatalf("expected %s frame, none received", want)
+			return
+		}
+	}
+}
+
+func assertNoNodeFrameOfType(t *testing.T, received <-chan []byte, unexpected string, timeout time.Duration) {
+	t.Helper()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		select {
+		case frame := <-received:
+			var h protocol.Header
+			if err := json.Unmarshal(frame, &h); err != nil {
+				t.Fatalf("decode node frame: %v", err)
+			}
+			if h.Type == unexpected {
+				t.Fatalf("unexpected %s frame: %s", unexpected, frame)
+			}
+		case <-timer.C:
+			return
+		}
+	}
+}
+
+func assertNoUnexpectedNodeFrames(t *testing.T, received <-chan []byte, timeout time.Duration) {
+	t.Helper()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		select {
+		case frame := <-received:
+			var h protocol.Header
+			if err := json.Unmarshal(frame, &h); err != nil {
+				t.Fatalf("decode node frame: %v", err)
+			}
+			if h.Type != "charter.changed" {
+				t.Fatalf("unexpected frame sent to node: %s", frame)
+			}
+		case <-timer.C:
+			return
+		}
+	}
+}
+
 // A message to an ended worker whose provider reported its usage limit does
 // not start the worker. The sender is told, at once, until when and how to
 // continue on another model. The message is not held.
@@ -76,14 +141,7 @@ func TestMessageToQuotaFailedWorkerDoesNotRestartIt(t *testing.T) {
 			t.Errorf("refusal %q lacks %q", err, want)
 		}
 	}
-	select {
-	case frame := <-received:
-		var h protocol.Header
-		if json.Unmarshal(frame, &h) == nil && h.Type == "worker.resume" {
-			t.Fatal("the worker was started again")
-		}
-	case <-time.After(50 * time.Millisecond):
-	}
+	assertNoNodeFrameOfType(t, received, "worker.resume", 50*time.Millisecond)
 	// The sender also gets a notice that carries the refusal and the message.
 	msgs, err := g.store.Messages(node, protocol.QueryMessages{SessionID: owner})
 	if err != nil {
@@ -106,18 +164,11 @@ func TestMessageToWorkerWithoutQuotaMarkStillRestartsIt(t *testing.T) {
 	for len(received) > 0 {
 		<-received
 	}
+	received <- []byte(`{"id":"d_test","type":"charter.changed"}`)
 	if err := quotaResumeSend(t, g, node, owner, worker); err != nil {
 		t.Fatalf("send: %v", err)
 	}
-	select {
-	case frame := <-received:
-		var h protocol.Header
-		if err := json.Unmarshal(frame, &h); err != nil || h.Type != "worker.resume" {
-			t.Fatalf("unexpected frame: %s", frame)
-		}
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("expected worker.resume frame, none received")
-	}
+	nextNodeFrameOfType(t, received, "worker.resume", 500*time.Millisecond)
 }
 
 // After the reset the mark is over and the worker starts again.
