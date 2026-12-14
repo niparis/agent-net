@@ -105,10 +105,10 @@ func TestEnsureColumnsIdempotentAndAfterAdd(t *testing.T) {
 		{table: "probe", name: "n", spec: "n INTEGER NOT NULL DEFAULT 0", afterAdd: `UPDATE probe SET n=-1`},
 		{table: "probe", name: "tag", spec: "tag TEXT NOT NULL DEFAULT ''", afterAdd: `UPDATE probe SET tag='set'`},
 	}
-	if added, err := ensureColumnSpec(db, "probe", "tag", "tag TEXT NOT NULL DEFAULT ''"); err != nil || !added {
+	if added, err := ensureColumnSpec(db, "probe", "extra", "extra INTEGER NOT NULL DEFAULT 0"); err != nil || !added {
 		t.Fatalf("first add: added=%t err=%v; want the column added", added, err)
 	}
-	if added, err := ensureColumnSpec(db, "probe", "tag", "tag TEXT NOT NULL DEFAULT ''"); err != nil || added {
+	if added, err := ensureColumnSpec(db, "probe", "extra", "extra INTEGER NOT NULL DEFAULT 0"); err != nil || added {
 		t.Fatalf("second add: added=%t err=%v; want the column left alone", added, err)
 	}
 
@@ -280,7 +280,7 @@ func TestQueryMapAndQuerySliceRoundTripAndErrors(t *testing.T) {
 	if err != nil || len(workers) != 2 || workers[0].ID != "w_a" || workers[1].ID != "w_b" {
 		t.Fatalf("workers: %+v, %v; want them ordered by started_at", workers, err)
 	}
-	cleanups, err := st.cleanupWorktrees("proj")
+	cleanups, err := st.cleanupWorktrees("/main")
 	if err != nil || len(cleanups) != 1 || cleanups[0].ID != "w_b" || cleanups[0].Harness != "claude" {
 		t.Fatalf("cleanup worktrees: %+v, %v", cleanups, err)
 	}
