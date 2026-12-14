@@ -263,11 +263,13 @@ func TestAgyTypeRealPane(t *testing.T) {
 	if out, err := herdr("pane", "send-text", pane, "owner's half-typed draft"); err != nil {
 		t.Fatalf("owner draft: %v\n%s", err, out)
 	}
+	// agy redraws the box as it reads the text, so the whole draft is what
+	// says the box is ready, not the first letter of it.
 	waitFor(t, "the owner's draft in the box", 10*time.Second, func() bool {
-		return agyInputHasDraft(screen(pane, "ansi"))
+		return agyInputHasDraft(screen(pane, "ansi")) && strings.Contains(plain(screen(pane, "text")), "owner's half-typed draft")
 	})
 	info := agyHerdrPane{bin: herdrBin, socket: socket, pane: pane}
-	sent, uncertain, _ := a.typeInPane(antigravityInfo(pid), info, "agent-net must not join this draft", nil)
+	sent, uncertain, _ := a.typeInPane(antigravityInfo(pid), info, "agent-net must not join this draft", nil, false)
 	if sent || uncertain {
 		t.Fatalf("typed into the owner's draft: sent=%t uncertain=%t", sent, uncertain)
 	}
@@ -287,6 +289,26 @@ func TestAgyTypeRealPane(t *testing.T) {
 		"agent-net types nothing, the draft is unchanged and the idle turn is kept",
 		fmt.Sprintf("typeInPane: sent=%t uncertain=%t\nthe idle turn was kept: %t", sent, uncertain, held),
 		got)
+
+	// The owner clears the draft. No hook says so, so agent-net's scheduled
+	// read of the pane is what finds the message typeable, and the gate it
+	// waits on must open on the real screen: no draft, and an idle prompt.
+	if out, err := herdr("pane", "send-keys", pane, "ctrl+u"); err != nil {
+		t.Fatalf("clear the draft: %v\n%s", err, out)
+	}
+	waitFor(t, "the draft to leave the box", 10*time.Second, func() bool {
+		return !agyInputHasDraft(screen(pane, "ansi"))
+	})
+	cleared := screen(pane, "ansi")
+	if why := agyScreenHold(cleared, true); why != "" {
+		t.Fatalf("the cleared box still holds a message: %s\n%s", why, plain(screen(pane, "text")))
+	}
+	w, h = paneSize(pane)
+	writeAgyProof(t, w, h, "draft-cleared",
+		"clear the owner's draft with ctrl+u and read the screen as the scheduled read does",
+		"the box has no draft and an idle prompt, so the held message is typed next read",
+		fmt.Sprintf("agyInputHasDraft: %t\nagyScreenHold: %q", agyInputHasDraft(cleared), agyScreenHold(cleared, true)),
+		plain(screen(pane, "text")))
 }
 
 // antigravityInfo is the session typeInPane takes for the proof pane.

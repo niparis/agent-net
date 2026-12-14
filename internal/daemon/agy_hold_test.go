@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -60,7 +61,7 @@ func TestAgyHeldMessageDoesNotStartAnotherPass(t *testing.T) {
 	default:
 	}
 	a.pending["main"] = []protocol.Message{{ID: "m_held", Body: "held"}}
-	a.typeQueued(protocol.SessionInfo{Harness: "agy", NativeID: "main", PID: r.cmd.Process.Pid, Status: "idle"})
+	a.typeQueued(protocol.SessionInfo{Harness: "agy", NativeID: "main", PID: r.cmd.Process.Pid, Status: "idle"}, false)
 	if r.screenReads() == 0 || len(a.kick) != 0 {
 		t.Fatalf("screen reads %d, passes asked for %d, want some and none", r.screenReads(), len(a.kick))
 	}
@@ -189,4 +190,73 @@ func TestAgyHeldReasonReachesTheSenderAndTheLogOncePerChange(t *testing.T) {
 		r.adapter().refresh()
 		return detail() == agyTypedDetail && strings.Contains(r.typed(), "step reminder")
 	})
+}
+
+// The owner clears the draft in agy's input box and nothing tells the daemon:
+// no hook fires for a screen. The held message is typed on the adapter's own
+// read of the pane, with no discovery pass to make it happen.
+func TestAgyTypesAfterTheDraftClearsWithNoHook(t *testing.T) {
+	r := idleRig(t)
+	a := r.adapter()
+	// Hold every discovery pass off, so only the scheduled read can type. The
+	// cleanup unlocks before the daemon stop that waits for the pass.
+	a.refreshMu.Lock()
+	t.Cleanup(a.refreshMu.Unlock)
+	r.setScreen(t, agyScreenDraft)
+	if res := r.deliver("m_draft", "held words"); res.Detail != agyHoldDraft {
+		t.Fatalf("delivery while the box has a draft: %+v", res)
+	}
+	r.setScreen(t, agyScreenEmpty)
+	eventually(t, "the message is typed once the draft is gone", func() bool {
+		return strings.Contains(r.typed(), "held words")
+	})
+	eventually(t, "the read stops once nothing waits", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return len(a.rechecks) == 0 && len(a.pending["main"]) == 0
+	})
+}
+
+// An agy process whose Stop hook never came looks busy for ever, and no pass
+// reads its pane again: the owner sees an idle window with an empty box while
+// the message waits. The scheduled read proves the prompt idle from the screen
+// and types.
+func TestAgyTypesWhenTheStopHookNeverCame(t *testing.T) {
+	r := idleRig(t)
+	r.hook(t, "PreInvocation", false)
+	if res := r.deliver("m_lost", "after a lost Stop"); res.Detail != agyWaitingDetail {
+		t.Fatalf("delivery to a busy session: %+v", res)
+	}
+	eventually(t, "the message is typed although no Stop came", func() bool {
+		return strings.Contains(r.typed(), "after a lost Stop")
+	})
+}
+
+// A hold that lasts must not be read in a loop, and a session with nothing
+// waiting must not be read at all. The read doubles its wait each time.
+func TestAgyHeldRecheckBacksOffAndStops(t *testing.T) {
+	r := backgroundRig(t, agyScreenDraft)
+	a := r.adapter()
+	if res := r.deliver("m_draft", "held words"); res.Detail != agyHoldDraft {
+		t.Fatalf("delivery while the box has a draft: %+v", res)
+	}
+	wait := func() time.Duration {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.rechecks["main"] == nil {
+			return 0
+		}
+		return a.rechecks["main"].wait
+	}
+	if got := wait(); got != agyRecheckFirst {
+		t.Fatalf("first read waits %v, want %v", got, agyRecheckFirst)
+	}
+	eventually(t, "the next read waits twice as long", func() bool { return wait() == 2*agyRecheckFirst })
+	r.setScreen(t, agyScreenEmpty)
+	eventually(t, "the message is typed", func() bool { return strings.Contains(r.typed(), "held words") })
+	eventually(t, "no read is scheduled once nothing waits", func() bool { return wait() == 0 })
+	a.recheckLater("main")
+	if got := wait(); got != 0 {
+		t.Fatalf("a read was scheduled with nothing waiting: %v", got)
+	}
 }
