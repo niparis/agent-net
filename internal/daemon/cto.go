@@ -101,7 +101,10 @@ SELECT ?,harness,native_id,updated_at FROM session_conversations WHERE session_i
 			return err
 		}
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	return d.reloadClaudeCTOStored()
 }
 
 // ctoConversation is the native conversation the CTO's harness holds, or ""
@@ -129,6 +132,9 @@ func (d *Daemon) setCTOConversation(harness, native string) error {
 	_, err := d.st.db.Exec(`INSERT INTO session_conversations(session_id,harness,native_id,updated_at) VALUES(?,?,?,?)
 ON CONFLICT(session_id,harness) DO UPDATE SET native_id=excluded.native_id, updated_at=excluded.updated_at`,
 		d.ctoConversationKey(), harness, native, d.ctoNowTime().UnixNano())
+	if err == nil && harness == "claude" {
+		d.claudeCTOStoredID.Store(&native)
+	}
 	return err
 }
 
@@ -225,7 +231,10 @@ func (d *Daemon) endCTOConversation(harness string, graphAfter int64) error {
 	if err = setCTOConversationExec(tx, harness, ""); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	return d.reloadClaudeCTOStored()
 }
 
 // ctoActions are the actions recorded in one conversation of a harness.
@@ -281,9 +290,6 @@ func (d *Daemon) isCurrentClaudeCTO(sf claudeSessionFile) bool {
 			return false
 		}
 	}
-	native := d.claudeCTONative()
-	if native == "" && d.st != nil {
-		native, _ = d.claudeCTOSession()
-	}
+	native := firstNonEmpty(d.claudeCTONative(), d.claudeCTOStored())
 	return native == "" || native == sf.SessionID
 }

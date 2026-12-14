@@ -511,6 +511,9 @@ type Daemon struct {
 	// jobs are guarded by cto.mu. claudeCTOSeen says discovery listed it live,
 	// claudeCTOStarting that a start is in flight.
 	claudeCTONativeID atomic.Pointer[string]
+	// claudeCTOStoredID is the stored Claude conversation of the CTO, kept in
+	// memory because every Claude hook asks for it.
+	claudeCTOStoredID atomic.Pointer[string]
 	claudeCTOJobID    string
 	claudeCTOModel    string
 	claudeCTOPID      int
@@ -831,6 +834,10 @@ func New(cfg Config) (*Daemon, error) {
 		adapters: map[string]Adapter{}, inflight: map[string]chan struct{}{}, lanes: map[string]*lane{}, cmdline: procCmdline, exe: procExe,
 		client: http.DefaultClient}
 	if err := d.loadSettingsSnapshot(); err != nil {
+		st.close()
+		return nil, err
+	}
+	if err := d.reloadClaudeCTOStored(); err != nil {
 		st.close()
 		return nil, err
 	}

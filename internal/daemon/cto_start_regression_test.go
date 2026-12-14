@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -359,4 +360,46 @@ func TestCTOConversationComesFromSessionConversations(t *testing.T) {
 	if got != "from-session-conversations" {
 		t.Fatalf("the Claude CTO resumes %q, want the conversation in session_conversations", got)
 	}
+}
+
+// Every Claude hook asks whether its session is the CTO's conversation, so the
+// answer comes from memory: at start, and after each change of the stored one.
+func TestClaudeCTOHookCheckDoesNotWaitForTheStore(t *testing.T) {
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	stateDir := t.TempDir()
+	st, err := openState(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`INSERT INTO session_conversations(session_id,harness,native_id,updated_at) VALUES(?,'claude','kept',1)`, ctoConversationSession); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	g := startGateway(t, t.TempDir(), "")
+	n := startClaudeNodeWith(t, g, shortSet, func(c *Config) { c.StateDir = stateDir })
+
+	check := func(when, want string) {
+		t.Helper()
+		release := holdStore(t, n.d.st)
+		defer release()
+		answersWhileHeld(t, when, release, func() error {
+			for _, native := range []string{"kept", "next", "another"} {
+				if got := n.d.isClaudeCTONative(native); got != (native == want) {
+					return fmt.Errorf("%s: %q is the CTO's: %v", when, native, got)
+				}
+			}
+			return nil
+		})
+	}
+	check("after a daemon start", "kept")
+	if err := n.d.saveClaudeCTOSession("kept", "next"); err != nil {
+		t.Fatal(err)
+	}
+	check("after a resume changed the conversation", "next")
+	if err := n.d.resetClaudeCTO(0); err != nil {
+		t.Fatal(err)
+	}
+	check("after a new conversation", "")
 }

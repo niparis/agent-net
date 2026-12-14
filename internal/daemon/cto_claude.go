@@ -53,6 +53,27 @@ func (d *Daemon) claudeCTONative() string {
 
 func (d *Daemon) setClaudeCTONative(id string) { d.claudeCTONativeID.Store(&id) }
 
+// claudeCTOStored is the stored conversation of the CTO's Claude, or "". Unlike
+// claudeCTOSession it never waits for the store, so a hook may ask.
+func (d *Daemon) claudeCTOStored() string {
+	if id := d.claudeCTOStoredID.Load(); id != nil {
+		return *id
+	}
+	return ""
+}
+
+// reloadClaudeCTOStored copies the stored conversation to memory. A write that
+// ran during the read keeps its newer value.
+func (d *Daemon) reloadClaudeCTOStored() error {
+	old := d.claudeCTOStoredID.Load()
+	id, err := d.claudeCTOSession()
+	if err != nil {
+		return err
+	}
+	d.claudeCTOStoredID.CompareAndSwap(old, &id)
+	return nil
+}
+
 func (d *Daemon) activeClaudeCTOPID() int {
 	d.cto.mu.Lock()
 	defer d.cto.mu.Unlock()
@@ -493,7 +514,10 @@ func (d *Daemon) resetClaudeCTO(graphAfter int64) error {
 	if err = setCTOConversationExec(tx, "claude", ""); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	return d.reloadClaudeCTOStored()
 }
 
 func (claudeCTOHarness) events(ctx context.Context, d *Daemon, index int) (protocol.CTOEvents, error) {
