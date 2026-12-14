@@ -375,6 +375,13 @@ func startAgyInHerdr(t *testing.T, own bool) *agyHerdrRig {
 // the daemon's goroutines without a lock.
 func startAgyInHerdrCfg(t *testing.T, own bool, mutate func(*Config)) *agyHerdrRig {
 	t.Helper()
+	return startAgyInHerdrAt(t, own, t.TempDir(), mutate)
+}
+
+// startAgyInHerdrAt is startAgyInHerdrCfg with the folder the agy session runs
+// in, so a test can run it in a repo the gateway knows.
+func startAgyInHerdrAt(t *testing.T, own bool, cwd string, mutate func(*Config)) *agyHerdrRig {
+	t.Helper()
 	f := newFakeHerdr(t)
 	ownSocket := filepath.Join(f.dir, "other.sock")
 	if own {
@@ -393,7 +400,6 @@ esac
 	writeExecutable(t, f.bin, script)
 	t.Setenv("FAKE_AGY_HERDR", f.dir)
 	t.Setenv("FAKE_AGY_OWN", ownSocket)
-	cwd := t.TempDir()
 	env := []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1", "HERDR_SOCKET_PATH=" + f.sock, "HERDR_BIN_PATH=" + f.bin}
 	cmd := fakeInteractiveAgy(t, cwd, env)
 	fakeProcessEnviron(t, cmd.Process.Pid, env)

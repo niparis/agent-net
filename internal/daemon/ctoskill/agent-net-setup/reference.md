@@ -163,7 +163,7 @@ The answer from the scope check is allow or no decision, never block: a call out
 | escalate | agent | at most 6 items, short phrases separated by semicolons or newlines. What the agent must bring to the owner or its architect. |
 | maturity_note | repo | one line. Optional one-line explanation of repo maturity. |
 | rules | global, repo, agent | short free text. Taste and house rules, at any level. The code never interprets them. |
-| work_mode | global, repo, agent | one value. Who writes code: workers_code (the session designs and reviews, agent-net workers write all code, no owner ask per task) or on_request (the default: hand a task to a worker only when the owner asks). |
+| work_mode | global, repo, agent | one value. Who writes code: workers_code (the session prefers agent-net workers for code, and writes it itself when its lead or the owner asks or when that is plainly better) or on_request (the default when unset: hand a task to a worker only when the owner asks). |
 
 A value holds at most 2048 bytes. Budget about 1200 characters for the whole charter because the project's agent reads it every turn. Neighbours see only the first 40 characters of `accepts` and `refuses`, so put the main item first. `purpose` is one sentence up to 160 characters. `accepts`, `refuses` and `escalate` hold at most 6 items. A value that looks like an IP address, a token or an absolute path gets a warning; never put secrets in a charter. Put detail in the project's AGENTS.md.
 

@@ -144,6 +144,11 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return nil, err
 	}
+	// The charter comes from the gateway, so it is read before the adapter lock.
+	line := ""
+	if e.Event == "PreInvocation" && !d.agyWorkerConversation(e.ConversationID) {
+		line = d.sessionWorkModeLine(d.agySessionID(e.ConversationID))
+	}
 	a, _ := d.adapters["agy"].(*agyAdapter)
 	if a != nil {
 		a.mu.Lock()
@@ -194,5 +199,50 @@ func (d *Daemon) prepareAntigravityHook(raw json.RawMessage, pid int) (*agyHookR
 		a.noteOwnerInput(e.ConversationID, e.LastUserInput)
 	}
 	a.wake()
-	return a.takeHook(e, pid), nil
+	return a.takeHook(e, pid, line), nil
+}
+
+// agySessionID is the gateway session ID of an interactive agy conversation, or
+// "" when the daemon has not registered it.
+func (d *Daemon) agySessionID(conversation string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if ls := d.sessions[key("agy", conversation)]; ls != nil {
+		return ls.sessionID
+	}
+	return ""
+}
+
+// agyWorkModeBudget bounds the charter read of an agy turn. The hook runner
+// waits five seconds for the daemon, and a slow gateway must not hold the turn
+// that long. A turn that misses the line gets it on the next turn.
+const agyWorkModeBudget = time.Second
+
+// sessionWorkModeLine is the work mode line of a session's charter, as its
+// charter text holds it. "" when the session has none, or the gateway cannot
+// answer in time. It takes no daemon lock: the gateway call must not run under one.
+func (d *Daemon) sessionWorkModeLine(sid string) string {
+	if sid == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), agyWorkModeBudget)
+	defer cancel()
+	got, ok := d.policyOf(ctx, sid)
+	if !ok {
+		return ""
+	}
+	return protocol.WorkModeTextLine(got.Charter)
+}
+
+// withWorkModeStep puts the work mode line in front of a reply's steps. agy
+// reads no charter text except its start instructions, so the line reaches an
+// agy turn as a user message at the turn's start: the place a waiting message
+// goes too.
+func withWorkModeStep(reply *agyHookReply, line string) *agyHookReply {
+	steps := []map[string]string{{"userMessage": "[agent-net] " + line}}
+	if existing, ok := reply.value["injectSteps"].([]map[string]string); ok {
+		steps = append(steps, existing...)
+	}
+	reply.value["injectSteps"] = steps
+	return reply
 }

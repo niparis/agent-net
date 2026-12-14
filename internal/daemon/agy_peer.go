@@ -1645,7 +1645,9 @@ func (a *agyAdapter) unqueue(native, id string) bool {
 }
 
 // takeHook runs under a.mu so delivery cannot be lost between a hook and queueing.
-func (a *agyAdapter) takeHook(e antigravityEvent, pid int) *agyHookReply {
+// line is the session's work mode line, which a PreInvocation of an owned
+// session carries (see withWorkModeStep).
+func (a *agyAdapter) takeHook(e antigravityEvent, pid int, line string) *agyHookReply {
 	if e.Event != "Stop" && e.Event != "PreInvocation" {
 		return &agyHookReply{value: map[string]any{}}
 	}
@@ -1668,6 +1670,9 @@ func (a *agyAdapter) takeHook(e antigravityEvent, pid int) *agyHookReply {
 	}
 	reply := a.takePending(e)
 	reply.daemon, reply.typed = a.d, typed
+	if line != "" && e.Event == "PreInvocation" {
+		reply = withWorkModeStep(reply, line)
+	}
 	return reply
 }
 

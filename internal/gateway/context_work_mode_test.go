@@ -20,14 +20,14 @@ func TestContextTextAgentWorkModeReplacesTheGlobalLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, "Work mode: workers write all code (global).") {
+	if !strings.Contains(got, "Work mode (global): prefer workers for code.") {
 		t.Fatalf("global line missing before any Agent override:\n%s", got)
 	}
 	setLevel(t, r.s, protocol.CharterSetRequest{Level: "agent", Node: "demo", Attr: "work_mode", Value: protocol.WorkModeOnRequest})
 	if got, err = r.s.contextText(r.member); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(got, "Work mode:") {
+	if strings.Contains(got, "Work mode") {
 		t.Fatalf("an Agent on_request still shows the global line:\n%s", got)
 	}
 	c, err := r.s.EffectiveCharter("demo", "demo")

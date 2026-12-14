@@ -1,7 +1,7 @@
 # 0098 - Work mode: a session learns who writes code from agent-net
 
 Date: 2026-11-08
-Status: Built. The owner asked for it in session tenebrae on 2026-11-08.
+Status: Built. The owner asked for it in session tenebrae on 2026-11-08. Amended by 0224: `workers_code` is a preference, not a ban.
 
 ## Context
 
