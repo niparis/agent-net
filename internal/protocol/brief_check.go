@@ -24,7 +24,7 @@ var (
 	// phrase run back to the start of its clause.
 	briefAvoidRE      = regexp.MustCompile(`(?i)\b(?:(?:do\s+not|don'?t|never|must\s+not|not\s+to|please\s+don'?t)\s+(?:touch|edit|change|modify|alter|rewrite|delete|remove|rename|move|use|run)|not\s+(?:touch|touching|edit|editing|change|changing|modify|modifying|use|run|running)|avoid\s+(?:touching|editing|changing|modifying|touch|edit|change|modify)|only\s+(?:runs?|running|to\s+run))\b`)
 	briefAvoidEndRE   = regexp.MustCompile(`(?i)\n|;|\.(?:\s|$)|\s(?:but|however|except|instead|rather)\b|[,\s]+(?:(?:and|or|then)\s+)?(?:change|changes|edit|edits|fix|fixes|add|adds|update|updates|write|writes|implement|make|refactor|rename|move|delete|remove|create|wire|modify|extend)\b`)
-	briefAvoidAfterRE = regexp.MustCompile(`(?i)\b(?:(?:is|are)\s+(?:out\s+of\s+scope|off\s+limits|not\s+in\s+scope)|(?:is|are)\s+not\s+to\s+be\s+(?:touched|edited|changed|modified)|(?:must|should)\s+not\s+be\s+(?:touched|edited|changed|modified)|(?:(?:is|are)\s+)?only\s+runs?|(?::\s*)?(?:do\s+not\s+touch|not\s+touch|only\s+runs?))\b`)
+	briefAvoidAfterRE = regexp.MustCompile(`(?i)\b(?:(?:is|are)\s+(?:out\s+of\s+scope|off\s+limits|not\s+in\s+scope)|(?:is|are)\s+not\s+to\s+be\s+(?:touched|edited|changed|modified)|(?:must|should)\s+not\s+be\s+(?:touched|edited|changed|modified)|(?:(?:is|are)\s+)?only\s+runs?|leave\b[^\n]*?\balone|(?::\s*)?(?:do\s+not\s+touch|not\s+touch|only\s+runs?))\b`)
 	briefAvoidStartRE = regexp.MustCompile(`(?i)[;,\n]|\.\s|\s(?:and|or|but|then)\s`)
 
 	briefChangeScriptRE      = regexp.MustCompile(`(?i)\b(?:change|changes|changing|edit|edits|editing|fix|fixes|fixing|update|updates|updating|modify|modifies|modifying|alter|alters|altering|rewrite|rewrites|rewriting|refactor|refactors|refactoring|patch|patches|patching)\s+(?:(?:to|in|the|of|this|that|script|(?:bug|issue|defect|error|problem|crash|failure|flake)\s+in)\s+)*(?:scripts/)?test-changed\.sh\b|\b(?:scripts/)?test-changed\.sh\b\s*(?:[:\-]\s*(?:(?:to|in|the|of|this|that|script)\s+)*|\s+(?:is|are|was|were|needs?\s+to\s+be|to\s+be)\s+)(?:change|changes|changed|changing|edit|edits|edited|editing|fix|fixes|fixed|fixing|update|updates|updated|updating|modify|modifies|modified|modifying|alter|alters|altered|altering|rewrite|rewrites|rewritten|rewriting|refactor|refactors|refactored|refactoring|patch|patches|patched|patching)\b`)
@@ -159,20 +159,43 @@ func BriefWithoutAvoided(text string) string {
 	return string(b)
 }
 
+// briefPathCandidate is a path a brief names. writtenAsFolder is false for a
+// command argument such as "./internal/daemon": a go vet target is not a file
+// the worker edits, so it must not expand to the files under the folder.
+type briefPathCandidate struct {
+	path            string
+	writtenAsFolder bool
+}
+
 // BriefPaths returns the repository paths a brief names, normalized and
 // deduplicated in the order they appear. A URL is not a repository path.
 func BriefPaths(text string) []string {
+	candidates := briefPathCandidates(text)
+	out := make([]string, len(candidates))
+	for i, candidate := range candidates {
+		out[i] = candidate.path
+	}
+	return out
+}
+
+func briefPathCandidates(text string) []briefPathCandidate {
 	type span struct{ start, end int }
 	var pathSpans []span
-	seen := map[string]bool{}
-	var out []string
-	add := func(raw string) {
-		path := normalizeBriefPath(raw)
-		if path == "" || seen[path] {
+	index := map[string]int{}
+	var out []briefPathCandidate
+	add := func(raw string, writtenAsFolder bool) {
+		name := normalizeBriefPath(raw)
+		if name == "" {
 			return
 		}
-		seen[path] = true
-		out = append(out, path)
+		// Keep the folder spelling when the brief names the same path later as
+		// a folder, even if a command argument came first.
+		if i, ok := index[name]; ok {
+			out[i].writtenAsFolder = out[i].writtenAsFolder || writtenAsFolder
+			return
+		}
+		index[name] = len(out)
+		out = append(out, briefPathCandidate{path: name, writtenAsFolder: writtenAsFolder})
 	}
 	for _, idx := range briefPathRE.FindAllStringIndex(text, -1) {
 		if briefURLContext(text, idx[0]) {
@@ -182,7 +205,7 @@ func BriefPaths(text string) []string {
 		if briefPathStop(raw) {
 			continue
 		}
-		add(raw)
+		add(raw, !strings.HasPrefix(raw, "./"))
 		pathSpans = append(pathSpans, span{idx[0], idx[1]})
 	}
 	for _, idx := range briefFileRE.FindAllStringIndex(text, -1) {
@@ -196,7 +219,7 @@ func BriefPaths(text string) []string {
 		if inside || briefURLContext(text, idx[0]) {
 			continue
 		}
-		add(text[idx[0]:idx[1]])
+		add(text[idx[0]:idx[1]], false)
 	}
 	return out
 }
@@ -346,28 +369,30 @@ func (r WorkerBriefRepo) match(text string, dirs bool) []string {
 		basenameFiles[base] = file
 		basenameCounts[base]++
 	}
-	for _, candidate := range BriefPaths(text) {
-		if strings.HasPrefix(candidate, "$") || strings.HasPrefix(candidate, "~") {
+	for _, candidate := range briefPathCandidates(text) {
+		name := candidate.path
+		if strings.HasPrefix(name, "$") || strings.HasPrefix(name, "~") {
 			continue
 		}
-		if !strings.Contains(candidate, "/") {
-			if basenameCounts[candidate] != 1 {
+		if !strings.Contains(name, "/") {
+			if basenameCounts[name] != 1 {
 				continue
 			}
-			candidate = basenameFiles[candidate]
+			name = basenameFiles[name]
 		}
-		if root != "" && strings.HasPrefix(candidate, root+"/") {
-			candidate = strings.TrimPrefix(candidate, root+"/")
+		if root != "" && strings.HasPrefix(name, root+"/") {
+			name = strings.TrimPrefix(name, root+"/")
 		} else {
-			candidate = strings.TrimPrefix(candidate, "/")
+			name = strings.TrimPrefix(name, "/")
 		}
-		candidate = path.Clean(candidate)
-		if candidate == ".." || strings.HasPrefix(candidate, "../") {
+		name = path.Clean(name)
+		if name == ".." || strings.HasPrefix(name, "../") {
 			continue
 		}
 		for _, file := range r.Files {
 			file = strings.ToLower(file)
-			if (file == candidate || (dirs && strings.HasPrefix(file, candidate+"/"))) && !seen[file] {
+			inFolder := dirs && candidate.writtenAsFolder && strings.HasPrefix(file, name+"/")
+			if (file == name || inFolder) && !seen[file] {
 				seen[file] = true
 				out = append(out, file)
 			}

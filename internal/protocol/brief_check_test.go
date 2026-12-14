@@ -44,6 +44,8 @@ func TestBriefWithoutAvoidedKeepsWhatTheWorkerChanges(t *testing.T) {
 		{"Do not run the full package. Change internal/b/y.go.", "internal/b/y.go"},
 		{"Do not touch internal/a/x.go. Change internal/b/y.go.", "internal/b/y.go"},
 		{"Only runs scripts/test-changed.sh. Change internal/b/y.go.", "internal/b/y.go"},
+		{"Leave internal/a/x.go, internal/b/y.go and cleanup.go alone. Change internal/c/z.go.", "internal/c/z.go"},
+		{"Scope: Leave Daemon.Start, Daemon.Stop, cleanup.go and local.go alone. Change internal/b/y.go.", "internal/b/y.go"},
 	} {
 		t.Run(tc.text, func(t *testing.T) {
 			if got := strings.Join(BriefPaths(BriefWithoutAvoided(tc.text)), ","); got != tc.want {
@@ -114,6 +116,48 @@ func TestBriefRepoFilePathsDoNotExpandDirectories(t *testing.T) {
 	}
 	if got := strings.Join(repo.FilePaths("internal/gateway/brief.go"), ","); got != "internal/gateway/brief.go" {
 		t.Fatalf("FilePaths = %q", got)
+	}
+}
+
+// A line range after a path and the punctuation around it are not part of the
+// file name. The path resolves as the file, not as its folder.
+func TestBriefRepoPathsKeepLineSuffixes(t *testing.T) {
+	repo := WorkerBriefRepo{Root: "/repo/shop", Files: []string{
+		"internal/daemon/workers.go", "internal/daemon/restart_speed_test.go", "internal/daemon/chief_start.go",
+	}}
+	text := "Files: internal/daemon/workers.go:1999-2078, and internal/daemon/restart_speed_test.go."
+	if got := strings.Join(repo.Paths(text), ","); got != "internal/daemon/workers.go,internal/daemon/restart_speed_test.go" {
+		t.Fatalf("paths = %q", got)
+	}
+}
+
+// A folder the brief writes as a folder still expands to the files under it.
+func TestBriefRepoPathsExpandAFolderWrittenAsItself(t *testing.T) {
+	repo := WorkerBriefRepo{Root: "/repo/shop", Files: []string{
+		"internal/daemon/workers.go", "internal/daemon/cleanup.go",
+	}}
+	if got := strings.Join(repo.Paths("Files: internal/daemon/"), ","); got != "internal/daemon/workers.go,internal/daemon/cleanup.go" {
+		t.Fatalf("paths = %q", got)
+	}
+}
+
+// A Go command's package argument is not a file the worker edits. A "./" path
+// names a command target, so it never expands to the files under it. The same
+// path written as a file still resolves.
+func TestBriefRepoPathsDoNotExpandACommandTarget(t *testing.T) {
+	repo := WorkerBriefRepo{Root: "/repo/shop", Files: []string{
+		"internal/daemon/workers.go", "internal/daemon/cleanup.go",
+	}}
+	for _, text := range []string{
+		"Done: go vet ./internal/daemon",
+		"Done: go test ./internal/daemon/...",
+	} {
+		if got := repo.Paths(text); len(got) != 0 {
+			t.Fatalf("%q expanded to %v", text, got)
+		}
+	}
+	if got := strings.Join(repo.Paths("Change ./internal/daemon/workers.go."), ","); got != "internal/daemon/workers.go" {
+		t.Fatalf("a ./ file did not resolve: %q", got)
 	}
 }
 

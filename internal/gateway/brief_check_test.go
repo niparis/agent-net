@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -485,6 +486,50 @@ func TestWorkerBriefAvoidVerbRequired(t *testing.T) {
 				t.Fatalf("unexpected flags: %v", flags)
 			}
 		})
+	}
+}
+
+// Replay of start a_921baf484bf4db12. Its brief names internal/daemon/workers.go
+// with a line range, mentions the folder only as a go vet target, and lists the
+// files to leave alone in a "Leave ... alone" clause. Only the file the brief
+// works on is flagged.
+func TestWorkerBriefReplayAdoptWorkersStart(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(t)
+	repo := briefTestRepo()
+	repo.Files = append(repo.Files,
+		"internal/daemon/workers.go", "internal/daemon/restart_speed_test.go",
+		"internal/daemon/chief_start.go", "internal/daemon/cleanup.go",
+		"internal/daemon/link.go", "internal/daemon/local.go")
+	for i, path := range []string{
+		"internal/daemon/chief_start.go", "internal/daemon/workers.go",
+		"internal/daemon/cleanup.go", "internal/daemon/link.go", "internal/daemon/local.go",
+	} {
+		insertOpenChange(t, s, fmt.Sprintf("ch_open%d", i), fmt.Sprintf("agent-net/w_open%d", i), path)
+	}
+	frame := protocol.WorkerStartFrame{Owner: "s_caller", WorkerStartRequest: protocol.WorkerStartRequest{
+		Project: "shop", Harness: "opencode", Model: "fake/m1",
+		Problem: "adoptWorkers (internal/daemon/workers.go:1999-2078, origin/main 66fc24184) ...",
+		Evidence: []string{
+			"The loop body at workers.go:2010-2077 handles one row: skip ended rows, adopt live ones with ad.adopt(actx, d, w) at L2059-2069, and measure and save dead ones at L2026-2027.",
+			"d.unadopted must stay set until every row is done. close(d.adopted) and linkLoop run only after adoptWorkers returns (TestSocketAnswersWhileWorkersAreAdopted).",
+			"Size: one function split into a per-row helper plus a bounded fan-out, and one new test in internal/daemon/restart_speed_test.go.",
+		},
+		Done: []string{
+			"Failing test first: TestAdoptWorkersRunsConcurrently seeds 3 live workers. All 3 end up in d.workers and d.unadopted is cleared.",
+			"TestSocketAnswersWhileWorkersAreAdopted and the existing adoption tests pass by name. One go test -race run of the new test and the adoption tests by name.",
+			"gofmt -l ., go vet ./internal/daemon, rulecheck (lockcall.baseline may only shrink), then scripts/test-changed.sh once. List what ran. Commit and hand back with status done.",
+		},
+		Scope: "Leave Daemon.Start, Daemon.Stop, d.wg, cleanup.go, link.go and local.go alone (other open changes touch them). No new setting. Tests never touch the real user setup or a real harness.",
+	}}
+	flags, err := s.checkWorkerBrief(frame, "shop", repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(flagReasons(flags), "\n")
+	want := "overlaps open change ch_open1 on internal/daemon/workers.go"
+	if len(flags) != 1 || !strings.Contains(got, want) {
+		t.Fatalf("flags = %q, want only %q", got, want)
 	}
 }
 
