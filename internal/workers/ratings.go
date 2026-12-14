@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"database/sql"
@@ -35,7 +35,7 @@ func (s *Store) workerRatingFacts(sessionID string) (ratingFacts, bool, error) {
 }
 
 // workerRatingFactsOn is workerRatingFacts on a database or a transaction.
-func workerRatingFactsOn(q leadDB, sessionID string) (ratingFacts, bool, error) {
+func workerRatingFactsOn(q Querier, sessionID string) (ratingFacts, bool, error) {
 	var f ratingFacts
 	var model string
 	err := q.QueryRow(`SELECT id, harness, model FROM worker_runs
@@ -150,7 +150,7 @@ func (s *Store) addDefect(f protocol.RateFrame) (protocol.RateResult, error) {
 	if err != nil {
 		return out, err
 	}
-	if err := s.refreshPicker(); err != nil {
+	if err := s.RefreshPicker(); err != nil {
 		return out, err
 	}
 	out.Accepted, out.Defect, out.Model, out.Harness, out.Effort, out.Difficulty, out.At =
@@ -189,7 +189,7 @@ func (s *Store) addBriefDefect(f protocol.RateFrame) (protocol.RateResult, error
 		if !owner {
 			// A lead may file about a member's brief (the briefing session is
 			// the member). Authority uses the same tree check as an order.
-			_, above, err := orderAbove(s.db, rater, facts.caller, s.now())
+			_, above, err := s.deps.OrderAbove(s.db, rater, facts.caller, s.now())
 			if err != nil {
 				return out, err
 			}
@@ -214,7 +214,7 @@ func (s *Store) addBriefDefect(f protocol.RateFrame) (protocol.RateResult, error
 	}
 	// No refreshPicker: the worker's quality and the picker read only rows
 	// with blame 'worker'.
-	if err := s.setWorkerRunCause(worker, protocol.CauseBriefDefect); err != nil {
+	if err := s.SetWorkerRunCause(worker, protocol.CauseBriefDefect); err != nil {
 		return out, err
 	}
 	out.Accepted, out.BriefDefect, out.Model, out.Harness, out.Effort, out.Difficulty, out.At =

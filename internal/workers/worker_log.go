@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"database/sql"
@@ -16,7 +16,7 @@ import (
 // that a run's lookup finds (messages), and the agent rows of the workers
 // (agentListTables, which covers the session, node and caller profile). Keep it
 // equal to those queries (see readThrough).
-var workerLogTables = tableUnion([]string{"worker_runs", "messages", "worker_defects", "model_prices", "graph_edges"}, agentListTables)
+var WorkerLogOwnTables = []string{"worker_runs", "messages", "worker_defects", "model_prices", "graph_edges"}
 
 // WorkerLog combines ended runs and current starts, with a hard owner-view limit.
 //
@@ -27,7 +27,7 @@ func (s *Store) WorkerLog(limit int) ([]protocol.WorkerLogEntry, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 200
 	}
-	v, err := s.readThrough("worker_log|"+strconv.Itoa(limit), workerLogTables, true, func() (any, error) { return s.workerLogRead(limit) })
+	v, err := s.readThrough("worker_log|"+strconv.Itoa(limit), s.deps.WorkerLogTables, true, func() (any, error) { return s.workerLogRead(limit) })
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func (s *Store) workerLogRead(limit int) ([]protocol.WorkerLogEntry, error) {
 		}
 		return name, host, err
 	}
-	book := s.priceBook()
+	book := s.PriceBook()
 	for _, run := range runs {
 		r := run.entry
 		if t := run.tokens; !t.Zero() {
@@ -119,7 +119,7 @@ func (s *Store) workerLogRead(limit int) ([]protocol.WorkerLogEntry, error) {
 		out = append(out, r)
 	}
 	// Only the stored fields of online workers are used below.
-	agents, err := s.agentsBase(protocol.QueryAgents{IncludeOwners: true, OnlineOnly: true})
+	agents, err := s.deps.AgentsBase(protocol.QueryAgents{IncludeOwners: true, OnlineOnly: true})
 	if err != nil {
 		return nil, err
 	}

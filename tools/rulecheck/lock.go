@@ -34,8 +34,8 @@ const maxLoopPasses = 16
 // inLockScope reports a package whose mutexes are checked. A sub-package such as
 // internal/daemon/claude is not in scope.
 func inLockScope(path string) bool {
-	return path == "internal/daemon" || path == "internal/gateway" || path == "internal/delivery" ||
-		strings.HasSuffix(path, "/internal/daemon") || strings.HasSuffix(path, "/internal/gateway") || strings.HasSuffix(path, "/internal/delivery")
+	return path == "internal/daemon" || path == "internal/gateway" || path == "internal/delivery" || path == "internal/workers" ||
+		strings.HasSuffix(path, "/internal/daemon") || strings.HasSuffix(path, "/internal/gateway") || strings.HasSuffix(path, "/internal/delivery") || strings.HasSuffix(path, "/internal/workers")
 }
 
 func runLock(pass *analysis.Pass) (any, error) {

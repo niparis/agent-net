@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"database/sql"
@@ -20,7 +20,7 @@ import (
 // not an overlap: the change's id or the worker's id named in the brief, an
 // open change whose branch is the start's base, or the continue or fixes
 // target. A fix round starts from its own change's branch and names its files.
-func (s *Store) checkWorkerBrief(p protocol.WorkerStartFrame, project string, repo protocol.WorkerBriefRepo) ([]protocol.BriefFlag, error) {
+func (s *Store) CheckWorkerBrief(p protocol.WorkerStartFrame, project string, repo protocol.WorkerBriefRepo) ([]protocol.BriefFlag, error) {
 	text := p.BriefText()
 	if _, ok := protocol.BriefOverlapAllowed(text); ok {
 		return nil, nil
@@ -40,13 +40,17 @@ func (s *Store) checkWorkerBrief(p protocol.WorkerStartFrame, project string, re
 		}
 	}
 	base := strings.TrimSpace(p.Base)
-	running, err := s.runningWorkerBriefs(project)
+	running, err := s.RunningWorkerBriefs(project)
 	if err != nil {
 		return nil, err
 	}
-	changes, err := s.openChangeBriefs(project)
+	diffs, err := s.deps.OpenChangeDiffs(project)
 	if err != nil {
 		return nil, err
+	}
+	changes := make([]briefOverlap, len(diffs))
+	for i, d := range diffs {
+		changes[i] = briefOverlap{kind: d.Kind, id: d.ID, branch: d.Branch, paths: d.Paths}
 	}
 	var flags []protocol.BriefFlag
 	seen := map[string]bool{}
@@ -96,8 +100,8 @@ type briefOverlap struct {
 // runningWorkerBriefs reads the full task text of the running workers in one
 // project. The task message holds the brief as the caller wrote it; the
 // worker record only keeps its first line.
-func (s *Store) runningWorkerBriefs(project string) ([]briefOverlap, error) {
-	agents, err := s.Agents(protocol.QueryAgents{OnlineOnly: true})
+func (s *Store) RunningWorkerBriefs(project string) ([]briefOverlap, error) {
+	agents, err := s.deps.Agents(protocol.QueryAgents{OnlineOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -140,41 +144,10 @@ func (s *Store) workerBriefTask(session string) (string, error) {
 	return body, nil
 }
 
-// openChangeBriefs reads the branch and changed files of the open changes in
-// one project, from the diff stat stored for the current revision.
-func (s *Store) openChangeBriefs(project string) ([]briefOverlap, error) {
-	rows, err := s.db.Query(`SELECT c.id, c.branch, COALESCE(st.diff_stat,'')
-		FROM delivery_changes c
-		LEFT JOIN delivery_revisions st ON st.change_id=c.id AND st.number=c.revision
-		WHERE c.project=? AND c.state='open' ORDER BY c.id`, project)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []briefOverlap
-	for rows.Next() {
-		var id, branch, stat string
-		if err := rows.Scan(&id, &branch, &stat); err != nil {
-			return nil, err
-		}
-		paths := protocol.BriefPaths(stat)
-		// Diff stats name exact repository paths. A root file is not a
-		// caller's ambiguous bare filename, so keep it root-relative.
-		for i, file := range paths {
-			paths[i] = "/" + strings.TrimPrefix(file, "/")
-		}
-		if len(paths) == 0 {
-			continue
-		}
-		out = append(out, briefOverlap{kind: "open change", id: id, branch: branch, paths: paths})
-	}
-	return out, rows.Err()
-}
-
 // osSandboxOf names the OS sandbox a machine's daemon runs its workers in, by
 // the machine's OS (internal/daemon/ossandbox_*.go). It is "" for an OS with
 // none, so the brief lint has no sandbox fact there.
-func osSandboxOf(goos string) string {
+func OSSandboxOf(goos string) string {
 	switch goos {
 	case "linux":
 		return "bubblewrap"
@@ -183,3 +156,7 @@ func osSandboxOf(goos string) string {
 	}
 	return ""
 }
+
+// BriefOverlap is one open change or running worker the brief check compares
+// against.
+type BriefOverlap = briefOverlap

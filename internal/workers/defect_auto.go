@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"database/sql"
@@ -25,113 +25,113 @@ import (
 // A failed accept or review is normal iteration and records nothing.
 
 const (
-	autoDefectVerify = "verify"
-	autoDefectTest   = "test"
-	autoDefectFix    = "fix"
+	AutoDefectVerify = "verify"
+	AutoDefectTest   = "test"
+	AutoDefectFix    = "fix"
 
-	autoDefectVerifySeverity = 3
-	autoDefectTestSeverity   = 1
-	autoDefectFixSeverity    = 2
+	AutoDefectVerifySeverity = 3
+	AutoDefectTestSeverity   = 1
+	AutoDefectFixSeverity    = 2
 
-	// autoDefectManualWindow is how long a defect filed by hand hides an
+	// AutoDefectManualWindow is how long a defect filed by hand hides an
 	// automatic one for the same worker.
-	autoDefectManualWindow = time.Hour
+	AutoDefectManualWindow = time.Hour
 )
 
-var autoDefectWhy = map[string]string{
-	autoDefectVerify: "verify failed",
-	autoDefectTest:   "test failed",
-	autoDefectFix:    "fixed by a later change",
+var AutoDefectWhy = map[string]string{
+	AutoDefectVerify: "verify failed",
+	AutoDefectTest:   "test failed",
+	AutoDefectFix:    "fixed by a later change",
 }
 
 // autoDefect is one defect agent-net found in the delivery steps. Revision is
 // 0 for a fix, which counts once per change.
-type autoDefect struct {
-	changeID string
-	kind     string
-	revision int
-	worker   string
-	severity int
-	note     string
-	cause    string
-	step     string
+type AutoDefect struct {
+	ChangeID string
+	Kind     string
+	Revision int
+	Worker   string
+	Severity int
+	Note     string
+	Cause    string
+	Step     string
 }
 
 // addAutoDefect stores d in tx, unless the same failure is already recorded or
 // the caller filed a defect for this worker by hand in the last hour. It
 // logs what it records and reports whether it did; the caller refreshes the
 // quality data after the commit.
-func (s *Store) addAutoDefect(tx *sql.Tx, d autoDefect) (bool, error) {
-	worker := strings.TrimSpace(d.worker)
-	if worker == "" || !protocol.ValidRateSeverity(d.severity) {
+func (s *Store) AddAutoDefect(tx *sql.Tx, d AutoDefect) (bool, error) {
+	worker := strings.TrimSpace(d.Worker)
+	if worker == "" || !protocol.ValidRateSeverity(d.Severity) {
 		return false, nil
 	}
 	var n int
 	var err error
-	if d.kind == autoDefectFix {
-		err = tx.QueryRow(`SELECT COUNT(*) FROM worker_defects WHERE auto_change_id=?`, d.changeID).Scan(&n)
+	if d.Kind == AutoDefectFix {
+		err = tx.QueryRow(`SELECT COUNT(*) FROM worker_defects WHERE auto_change_id=?`, d.ChangeID).Scan(&n)
 	} else {
-		err = tx.QueryRow(`SELECT COUNT(*) FROM worker_defects WHERE auto_change_id=? AND auto_kind=? AND auto_revision=?`, d.changeID, d.kind, d.revision).Scan(&n)
+		err = tx.QueryRow(`SELECT COUNT(*) FROM worker_defects WHERE auto_change_id=? AND auto_kind=? AND auto_revision=?`, d.ChangeID, d.Kind, d.Revision).Scan(&n)
 	}
 	if err != nil || n > 0 {
 		return false, err
 	}
 	now := s.now()
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM worker_defects WHERE session_id=? AND at>=? AND blame='worker'
-		AND auto_change_id IS NULL`, worker, now.Add(-autoDefectManualWindow).Unix()).Scan(&n); err != nil || n > 0 {
+		AND auto_change_id IS NULL`, worker, now.Add(-AutoDefectManualWindow).Unix()).Scan(&n); err != nil || n > 0 {
 		return false, err
 	}
 	facts, ok, err := workerRatingFactsOn(tx, worker)
 	if err != nil || !ok {
 		return false, err
 	}
-	note := redact.Secrets(protocol.CleanRateNote(d.note))
+	note := redact.Secrets(protocol.CleanRateNote(d.Note))
 	if note == "" {
-		note = autoDefectWhy[d.kind]
+		note = AutoDefectWhy[d.Kind]
 	}
 	_, err = tx.Exec(`INSERT INTO worker_defects
 		(run_id, session_id, caller, rater_model, severity, note, at, cause, escape_phase,
 		 auto_change_id, auto_kind, auto_revision)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, facts.runID, worker, facts.caller, "", d.severity, note, now.Unix(),
-		causeOrUnknown(d.cause), protocol.DefectPhase(d.step, d.severity), d.changeID, d.kind, d.revision)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, facts.runID, worker, facts.caller, "", d.Severity, note, now.Unix(),
+		causeOrUnknown(d.Cause), protocol.DefectPhase(d.Step, d.Severity), d.ChangeID, d.Kind, d.Revision)
 	if err != nil {
 		return false, err
 	}
-	s.logf("defect.recorded", "worker", worker, "severity", d.severity, "change", d.changeID, "kind", d.kind, "note", note)
+	s.logf("defect.recorded", "worker", worker, "severity", d.Severity, "change", d.ChangeID, "kind", d.Kind, "note", note)
 	return true, nil
 }
 
 // autoDefectFromReport is the defect a step report makes, if any. c is the
 // change as it stood when the report was accepted: its origin is the author of
 // the revision the report is about.
-func (s *Store) autoDefectFromReport(tx *sql.Tx, c protocol.Change, e protocol.Evidence) (bool, error) {
+func (s *Store) AutoDefectFromReport(tx *sql.Tx, c protocol.Change, e protocol.Evidence) (bool, error) {
 	if e.Result != protocol.StepResultFail || c.Origin.Kind != protocol.OriginWorker || c.Origin.SessionID == "" {
 		return false, nil
 	}
-	d := autoDefect{changeID: c.ID, revision: e.Revision, worker: c.Origin.SessionID, note: e.Note, step: e.Step}
+	d := AutoDefect{ChangeID: c.ID, Revision: e.Revision, Worker: c.Origin.SessionID, Note: e.Note, Step: e.Step}
 	switch {
 	case e.Step == protocol.StepVerify && e.AfterMerge:
-		d.kind, d.severity = autoDefectVerify, autoDefectVerifySeverity
-		d.cause = protocol.CauseUnknown
+		d.Kind, d.Severity = AutoDefectVerify, AutoDefectVerifySeverity
+		d.Cause = protocol.CauseUnknown
 		if v, err := strconv.Atoi(e.Fields[protocol.FieldSeverity]); err == nil && protocol.ValidRateSeverity(v) {
-			d.severity = v
+			d.Severity = v
 		}
 	case e.Step == protocol.StepTest && !e.AfterMerge:
 		if e.Fields[protocol.FieldFlake] == protocol.FieldYes {
 			return false, nil
 		}
-		d.kind, d.severity, d.cause = autoDefectTest, autoDefectTestSeverity, protocol.CauseTestFailure
+		d.Kind, d.Severity, d.Cause = AutoDefectTest, AutoDefectTestSeverity, protocol.CauseTestFailure
 	default:
 		return false, nil
 	}
-	return s.addAutoDefect(tx, d)
+	return s.AddAutoDefect(tx, d)
 }
 
 // fixDefectTx records the defect for the worker of shipped change fixed. A
 // change that is not merged yet is still being worked on: that is iteration,
 // and it records nothing.
-func (s *Store) fixDefectTx(tx *sql.Tx, fixed string, severity int) (bool, error) {
-	c, ok, err := queryChange(tx, `id = ?`, fixed)
+func (s *Store) FixDefectTx(tx *sql.Tx, fixed string, severity int) (bool, error) {
+	c, ok, err := s.deps.LookupChangeTx(tx, fixed)
 	if err != nil {
 		return false, err
 	}
@@ -142,10 +142,10 @@ func (s *Store) fixDefectTx(tx *sql.Tx, fixed string, severity int) (bool, error
 		return false, nil
 	}
 	if severity == 0 {
-		severity = autoDefectFixSeverity
+		severity = AutoDefectFixSeverity
 	}
-	return s.addAutoDefect(tx, autoDefect{changeID: c.ID, kind: autoDefectFix, worker: c.Origin.SessionID, severity: severity,
-		note: "a later change fixes " + c.ID})
+	return s.AddAutoDefect(tx, AutoDefect{ChangeID: c.ID, Kind: AutoDefectFix, Worker: c.Origin.SessionID, Severity: severity,
+		Note: "a later change fixes " + c.ID})
 }
 
 // RecordFixDefect records the defect of a fix: a new piece of work that says
@@ -164,7 +164,7 @@ func (s *Store) RecordFixDefect(fixed string, severity int) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	recorded, err := s.fixDefectTx(tx, fixed, severity)
+	recorded, err := s.FixDefectTx(tx, fixed, severity)
 	if err != nil {
 		return false, err
 	}
@@ -172,7 +172,7 @@ func (s *Store) RecordFixDefect(fixed string, severity int) (bool, error) {
 		return false, err
 	}
 	if recorded {
-		if err := s.refreshPicker(); err != nil {
+		if err := s.RefreshPicker(); err != nil {
 			return true, fmt.Errorf("refresh quality: %w", err)
 		}
 	}
@@ -182,8 +182,8 @@ func (s *Store) RecordFixDefect(fixed string, severity int) (bool, error) {
 // refreshAfterAutoDefect refreshes the picker table once a transaction that
 // recorded an automatic defect has committed. A failure here is logged: the
 // defect is stored, and the next write refreshes again.
-func (s *Store) refreshAfterAutoDefect() {
-	if err := s.refreshPicker(); err != nil && !errors.Is(err, sql.ErrNoRows) {
+func (s *Store) RefreshAfterAutoDefect() {
+	if err := s.RefreshPicker(); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		s.logf("quality.refresh after an automatic defect: %v", err)
 	}
 }
