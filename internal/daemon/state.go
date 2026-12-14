@@ -267,6 +267,25 @@ func ensureColumns(db *sql.DB, cols []columnMigration) error {
 	return nil
 }
 
+// queryMap reads a whole table into a map. The map is empty, not nil, when
+// the table is empty.
+func queryMap[K comparable, V any](db *sql.DB, query string, scanRow func(func(...any) error) (K, V, error), args ...any) (map[K]V, error) {
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[K]V{}
+	for rows.Next() {
+		k, v, err := scanRow(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
+}
+
 // copyCTOConversations copies the CTO's old conversation columns into
 // session_conversations once (decision 0171). A database last opened after the
 // move keeps the flag, so a conversation cleared since is not brought back.
@@ -321,17 +340,11 @@ func (s *state) setMouseNotice(key string, at time.Time) error {
 // mcpRepairs reads every session the daemon already restarted or reported, so
 // a daemon restart neither restarts nor reports it again.
 func (s *state) mcpRepairs() (map[string]*mcpRepairState, error) {
-	rows, err := s.db.Query(`SELECT native,restarted_at,posted_at FROM mcp_repair`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]*mcpRepairState{}
-	for rows.Next() {
+	return queryMap(s.db, `SELECT native,restarted_at,posted_at FROM mcp_repair`, func(scan func(...any) error) (string, *mcpRepairState, error) {
 		var native string
 		var restarted, posted int64
-		if err := rows.Scan(&native, &restarted, &posted); err != nil {
-			return nil, err
+		if err := scan(&native, &restarted, &posted); err != nil {
+			return "", nil, err
 		}
 		repair := &mcpRepairState{}
 		if restarted > 0 {
@@ -340,9 +353,8 @@ func (s *state) mcpRepairs() (map[string]*mcpRepairState, error) {
 		if posted > 0 {
 			repair.posted = true
 		}
-		out[native] = repair
-	}
-	return out, rows.Err()
+		return native, repair, nil
+	})
 }
 
 // setMCPRestarted records the one restart attempt before it starts, so a
@@ -363,41 +375,27 @@ func (s *state) setMCPRepairPosted(native string, at time.Time) error {
 // harness and native ID. It survives a daemon restart: a restart must not make
 // an idle session look active.
 func (s *state) sessionActivity() (map[string]time.Time, error) {
-	rows, err := s.db.Query(`SELECT harness, native_id, at FROM session_activity`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]time.Time{}
-	for rows.Next() {
+	return queryMap(s.db, `SELECT harness, native_id, at FROM session_activity`, func(scan func(...any) error) (string, time.Time, error) {
 		var harness, native string
 		var at int64
-		if err := rows.Scan(&harness, &native, &at); err != nil {
-			return nil, err
+		if err := scan(&harness, &native, &at); err != nil {
+			return "", time.Time{}, err
 		}
-		out[key(harness, native)] = time.Unix(0, at)
-	}
-	return out, rows.Err()
+		return key(harness, native), time.Unix(0, at), nil
+	})
 }
 
 // sessionAnnounced loads which sessions have announced a task, keyed by
 // harness and native ID. It survives a daemon restart: a session that
 // announced must not get the reminder again.
 func (s *state) sessionAnnounced() (map[string]bool, error) {
-	rows, err := s.db.Query(`SELECT harness, native_id FROM session_announced`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
+	return queryMap(s.db, `SELECT harness, native_id FROM session_announced`, func(scan func(...any) error) (string, bool, error) {
 		var harness, native string
-		if err := rows.Scan(&harness, &native); err != nil {
-			return nil, err
+		if err := scan(&harness, &native); err != nil {
+			return "", false, err
 		}
-		out[key(harness, native)] = true
-	}
-	return out, rows.Err()
+		return key(harness, native), true, nil
+	})
 }
 
 // saveSessionAnnounced records that a session announced a task.
@@ -410,21 +408,14 @@ func (s *state) saveSessionAnnounced(harness, native string, at time.Time) error
 // charterSents loads what each session was last sent: the hash of the charter
 // block and of the notes line in the same row.
 func (s *state) charterSents() (map[string]charterSent, error) {
-	rows, err := s.db.Query(`SELECT session_id, hash, notes_hash FROM charter_sent`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]charterSent{}
-	for rows.Next() {
+	return queryMap(s.db, `SELECT session_id, hash, notes_hash FROM charter_sent`, func(scan func(...any) error) (string, charterSent, error) {
 		var sid string
 		var sent charterSent
-		if err := rows.Scan(&sid, &sent.charter, &sent.notes); err != nil {
-			return nil, err
+		if err := scan(&sid, &sent.charter, &sent.notes); err != nil {
+			return "", charterSent{}, err
 		}
-		out[sid] = sent
-	}
-	return out, rows.Err()
+		return sid, sent, nil
+	})
 }
 
 // saveCharterSent records the block and the notes line last sent to a session.
@@ -462,21 +453,14 @@ func (s *state) saveOwnerStopped(harness, native string, at int64) error {
 // ownerStops is every stop of the owner that nothing lifted yet, by session
 // key, in Unix milliseconds.
 func (s *state) ownerStops() (map[string]int64, error) {
-	rows, err := s.db.Query(`SELECT harness, native_id, at_ms FROM session_owner_stopped`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]int64{}
-	for rows.Next() {
+	return queryMap(s.db, `SELECT harness, native_id, at_ms FROM session_owner_stopped`, func(scan func(...any) error) (string, int64, error) {
 		var harness, native string
 		var at int64
-		if err := rows.Scan(&harness, &native, &at); err != nil {
-			return nil, err
+		if err := scan(&harness, &native, &at); err != nil {
+			return "", 0, err
 		}
-		out[key(harness, native)] = at
-	}
-	return out, rows.Err()
+		return key(harness, native), at, nil
+	})
 }
 
 func (s *state) clearOwnerStopped(harness, native string) error {
