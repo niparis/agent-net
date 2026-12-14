@@ -79,15 +79,7 @@ func (lc *localConn) callerSession(client, method string) (id string, ls *localS
 // editBar sends one bar change for a session. The gateway decides who may
 // edit: the owner and the CTO name the project, a lead edits its own.
 func (d *Daemon) editBar(ctx context.Context, session string, p protocol.BarEditRequest) (protocol.BarEditResult, error) {
-	var out protocol.BarEditResult
-	data, err := d.call(ctx, "bar.edit", protocol.BarEditFrame{BarEditRequest: p, SessionID: session})
-	if err != nil {
-		return out, err
-	}
-	if err := json.Unmarshal(data, &out); err != nil {
-		return out, err
-	}
-	return out, nil
+	return decodeReply[protocol.BarEditResult](d.call(ctx, "bar.edit", protocol.BarEditFrame{BarEditRequest: p, SessionID: session}))
 }
 
 // dispatchActions serves the operator actions. handled is false for other
@@ -211,13 +203,9 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 		if err != nil {
 			return nil, true, err
 		}
-		var data json.RawMessage
-		if data, err = d.call(ctx, "rate.add", protocol.RateFrame{RateRequest: protocol.RateRequest{
-			Worker: p.Worker, Kind: protocol.RateKindDefectLater, Severity: p.Severity, Note: p.Note}, Rater: sid}); err != nil {
-			return nil, true, err
-		}
-		var out protocol.RateResult
-		if err := json.Unmarshal(data, &out); err != nil {
+		out, err := decodeReply[protocol.RateResult](d.call(ctx, "rate.add", protocol.RateFrame{RateRequest: protocol.RateRequest{
+			Worker: p.Worker, Kind: protocol.RateKindDefectLater, Severity: p.Severity, Note: p.Note}, Rater: sid}))
+		if err != nil {
 			return nil, true, err
 		}
 		return out, true, nil
@@ -295,28 +283,27 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 		if err != nil {
 			return nil, true, err
 		}
-		target, err := d.startTarget(p.Session)
-		if err != nil {
-			return nil, true, err
-		}
-		cctx := withCallWait(ctx, 30e9)
-		raw, err := d.call(cctx, "worker.stop", protocol.WorkerStopFrame{Session: target, Requester: sid})
-		if err != nil {
-			return nil, true, err
-		}
-		return workerStopResult(p.Session, raw), true, nil
+		out, err := d.stopWorkerCall(ctx, sid, p.Session)
+		return out, true, err
 
 	case protocol.OpWorkers:
-		var q protocol.WorkersQuery
-		if len(raw) > 0 && string(raw) != "null" {
-			if json.Unmarshal(raw, &q) != nil {
-				return nil, true, errors.New("bad workers params")
-			}
-		}
-		out, err := d.workersView(ctx, q)
+		out, err := withOptionalJSON(ctx, raw, "bad workers params", d.workersView)
 		return out, true, err
 	}
 	return nil, false, nil
+}
+
+// stopWorkerCall stops a worker for requester. The owner and the CTO both use it.
+func (d *Daemon) stopWorkerCall(ctx context.Context, requester, session string) (any, error) {
+	target, err := d.startTarget(session)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := d.call(withCallWait(ctx, 30*time.Second), "worker.stop", protocol.WorkerStopFrame{Session: target, Requester: requester})
+	if err != nil {
+		return nil, err
+	}
+	return workerStopResult(session, raw), nil
 }
 
 // workerStartCall asks the gateway to start a worker, then sends the task as
@@ -563,11 +550,8 @@ func (d *Daemon) workersViewRead(ctx context.Context, q protocol.WorkersQuery, o
 		if owner != "" {
 			query.WorkersOwnedBy = owner
 		}
-		data, err := d.call(ctx, "query.agents", query)
-		if err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(data, &r); err != nil {
+		var err error
+		if r, err = decodeReply[protocol.AgentsResult](d.call(ctx, "query.agents", query)); err != nil {
 			return nil, err
 		}
 		answered()
@@ -627,50 +611,27 @@ func (d *Daemon) onWorkerFrame(ctx context.Context, l *link, h protocol.Header, 
 	case "cto.worker_capabilities":
 		data = map[string]bool{"attribution": true, "read_only_enforced": true, "continue_judge": true}
 	case "worker.brief_repo":
-		var p protocol.WorkerBriefRepoRequest
-		if err = json.Unmarshal(raw, &p); err == nil {
-			data, err = d.workerBriefRepo(ctx, p)
-		}
+		data, err = withJSON(ctx, raw, d.workerBriefRepo)
 	case "worker.launch":
-		var p protocol.WorkerLaunch
-		if err = json.Unmarshal(raw, &p); err == nil {
-			data, err = d.startWorker(ctx, p)
-		}
+		data, err = withJSON(ctx, raw, d.startWorker)
 	case "worker.validate_stop":
-		var p protocol.WorkerKill
-		if err = json.Unmarshal(raw, &p); err == nil {
-			err = d.stopWorkerSession(p, true)
-		}
+		err = withJSONErr(ctx, raw, func(_ context.Context, p protocol.WorkerKill) error { return d.stopWorkerSession(p, true) })
 	case "worker.kill":
-		var p protocol.WorkerKill
-		if err = json.Unmarshal(raw, &p); err == nil {
-			err = d.stopWorkerSession(p)
-		}
+		err = withJSONErr(ctx, raw, func(_ context.Context, p protocol.WorkerKill) error { return d.stopWorkerSession(p) })
 	case "worker.task":
-		var p protocol.WorkerQueuedStart
-		if err = json.Unmarshal(raw, &p); err == nil {
-			err = d.sendQueuedTask(ctx, p)
-		}
+		err = withJSONErr(ctx, raw, d.sendQueuedTask)
 	case "worker.continue":
-		var p protocol.WorkerContinue
-		if err = json.Unmarshal(raw, &p); err == nil {
-			data, err = d.continueWorker(ctx, p)
-		}
+		data, err = withJSON(ctx, raw, d.continueWorker)
 	case "worker.continue_judge":
-		var p protocol.WorkerContinueJudge
-		if err = json.Unmarshal(raw, &p); err == nil {
-			data, err = d.judgeContinueBrief(ctx, p)
-		}
+		data, err = withJSON(ctx, raw, d.judgeContinueBrief)
 	case "worker.resume":
-		var p protocol.WorkerResume
-		if err = json.Unmarshal(raw, &p); err == nil {
-			data, err = d.resumeWorkerSession(ctx, p.Session, p.Requester, true)
-		}
+		data, err = withJSON(ctx, raw, func(ctx context.Context, p protocol.WorkerResume) (*protocol.WorkerResumeResult, error) {
+			return d.resumeWorkerSession(ctx, p.Session, p.Requester, true)
+		})
 	case protocol.FrameModelTest:
-		var p protocol.ModelTestRequest
-		if err = json.Unmarshal(raw, &p); err == nil {
-			data = d.testModel(ctx, p)
-		}
+		data, err = withJSON(ctx, raw, func(ctx context.Context, p protocol.ModelTestRequest) (protocol.ModelTestResult, error) {
+			return d.testModel(ctx, p), nil
+		})
 	}
 	if res, eerr := protocol.EncodeResult(h.ID, data, err); eerr == nil {
 		l.write(ctx, res)

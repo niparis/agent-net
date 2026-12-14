@@ -1043,11 +1043,8 @@ func processPgid(pid int) int {
 	return pgid
 }
 
-// mcpHelloLog keeps the last refusal for each MCP session.
-type mcpHelloLog struct {
-	mu   sync.Mutex
-	last map[string]string
-}
+// mcpHelloLog is the plugin hello log, kept for each MCP session.
+type mcpHelloLog = pluginHelloLog
 
 // logMCPHello suppresses repeated refusals independently for each session.
 func (d *Daemon) logMCPHello(raw json.RawMessage, err error) {
@@ -1055,25 +1052,18 @@ func (d *Daemon) logMCPHello(raw json.RawMessage, err error) {
 	if json.Unmarshal(raw, &p) != nil || p.Client != "mcp" {
 		return
 	}
-	d.mcpHellos.mu.Lock()
-	defer d.mcpHellos.mu.Unlock()
 	who := p.Harness
 	if p.NativeID != "" {
 		who += " " + p.NativeID
 	}
 	if err == nil {
-		delete(d.mcpHellos.last, who)
+		d.mcpHellos.forget(who)
 		return
-	}
-	if d.mcpHellos.last == nil {
-		d.mcpHellos.last = map[string]string{}
 	}
 	line := fmt.Sprintf("mcp hello refused: %s: %v", who, err)
-	if line == d.mcpHellos.last[who] {
-		return
+	if d.mcpHellos.changed(who, line) {
+		d.Logf("%s", line)
 	}
-	d.mcpHellos.last[who] = line
-	d.Logf("%s", line)
 }
 
 // helloCodexMCP is the hello of `agent-net mcp --codex`. Codex starts one such
@@ -1378,21 +1368,17 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		if client != "cli" {
 			return nil, errors.New("test slots are for command-line clients")
 		}
-		var p protocol.TestSlotRequest
-		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &p) != nil {
-			return nil, errors.New("bad test_slot params")
-		}
-		return d.acquireTestSlot(lc, p.Cwd), nil
+		return withOptionalJSON(ctx, raw, "bad test_slot params", func(_ context.Context, p protocol.TestSlotRequest) (protocol.TestSlotResult, error) {
+			return d.acquireTestSlot(lc, p.Cwd), nil
+		})
 
 	case protocol.OpTestRun:
 		if client != "cli" {
 			return nil, errors.New("test runs are recorded for command-line clients")
 		}
-		var p protocol.TestRun
-		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &p) != nil {
-			return nil, errors.New("bad test_run params")
-		}
-		return d.recordTestRun(ctx, lc, p)
+		return withOptionalJSON(ctx, raw, "bad test_run params", func(ctx context.Context, p protocol.TestRun) (protocol.TestRunResult, error) {
+			return d.recordTestRun(ctx, lc, p)
+		})
 
 	case "info":
 		return protocol.OperatorInfo{Connected: d.Connected(), NodeID: d.cfg.NodeID, Hostname: d.hostName(),
@@ -1665,38 +1651,20 @@ func (lc *localConn) dispatch(ctx context.Context, method string, raw json.RawMe
 		return result, err
 
 	case "pick_quota":
-		var p protocol.QueryPickQuota
-		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
-			return nil, errors.New("bad pick_quota params")
-		}
-		return d.call(ctx, "query.pick_quota", p)
+		return callOptionalJSON[protocol.QueryPickQuota](ctx, d, "query.pick_quota", raw, "bad pick_quota params")
 
 	case "projects":
-		var p protocol.QueryProjects
-		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
-			return nil, errors.New("bad projects params")
-		}
-		return d.call(ctx, "query.projects", p)
+		return callOptionalJSON[protocol.QueryProjects](ctx, d, "query.projects", raw, "bad projects params")
 
 	case "settings_read":
-		var q protocol.SettingsReadRequest
-		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &q) != nil {
-			return nil, errors.New("bad settings_read params")
-		}
-		return d.readSettings(ctx, q, false)
+		return withOptionalJSON(ctx, raw, "bad settings_read params", func(ctx context.Context, q protocol.SettingsReadRequest) ([]protocol.SettingView, error) {
+			return d.readSettings(ctx, q, false)
+		})
 	case "agent_graph":
-		var p protocol.PublicGraphQuery
-		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &p) != nil {
-			return nil, errors.New("bad agent_graph params")
-		}
-		return d.agentGraph(ctx, p)
+		return withOptionalJSON(ctx, raw, "bad agent_graph params", d.agentGraph)
 
 	case "events":
-		var p protocol.QueryEvents
-		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
-			return nil, errors.New("bad events params")
-		}
-		return d.call(ctx, "query.events", p)
+		return callOptionalJSON[protocol.QueryEvents](ctx, d, "query.events", raw, "bad events params")
 
 	case "get":
 		var p protocol.QueryAgent
@@ -1818,4 +1786,58 @@ func cacheOperatorRead(method string) bool {
 		return true
 	}
 	return false
+}
+
+// withOptionalJSON decodes params that a call may leave out. Empty params give
+// the zero value. bad is the error for params that do not decode.
+func withOptionalJSON[P, R any](ctx context.Context, raw json.RawMessage, bad string, fn func(context.Context, P) (R, error)) (any, error) {
+	var p P
+	if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
+		return nil, errors.New(bad)
+	}
+	return fn(ctx, p)
+}
+
+// callOptionalJSON sends optional params to the gateway as frame.
+func callOptionalJSON[P any](ctx context.Context, d *Daemon, frame string, raw json.RawMessage, bad string) (any, error) {
+	return withOptionalJSON(ctx, raw, bad, func(ctx context.Context, p P) (json.RawMessage, error) {
+		return d.call(ctx, frame, p)
+	})
+}
+
+// withCTOArgs decodes a CTO action's arguments with decodeCTOArgs, then calls fn.
+func withCTOArgs[P, R any](ctx context.Context, action string, raw json.RawMessage, fn func(context.Context, P) (R, error), required ...string) (any, error) {
+	var p P
+	if err := decodeCTOArgs(action, raw, &p, required...); err != nil {
+		return nil, err
+	}
+	return fn(ctx, p)
+}
+
+// withCTOArgsPtr is withCTOArgs for a handler that takes a pointer.
+func withCTOArgsPtr[P, R any](ctx context.Context, action string, raw json.RawMessage, fn func(context.Context, *P) (R, error), required ...string) (any, error) {
+	var p P
+	if err := decodeCTOArgs(action, raw, &p, required...); err != nil {
+		return nil, err
+	}
+	return fn(ctx, &p)
+}
+
+// withJSON decodes a frame body strictly into a P, then calls fn. A body that
+// does not decode is the error, and fn does not run.
+func withJSON[P, R any](ctx context.Context, raw []byte, fn func(context.Context, P) (R, error)) (any, error) {
+	var p P
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	return fn(ctx, p)
+}
+
+// withJSONErr is withJSON for a handler that returns only an error.
+func withJSONErr[P any](ctx context.Context, raw []byte, fn func(context.Context, P) error) error {
+	var p P
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return err
+	}
+	return fn(ctx, p)
 }

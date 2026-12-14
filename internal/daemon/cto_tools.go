@@ -158,50 +158,27 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 			return nil, errors.New("settings undo requires a CTO actor")
 		}
 		return d.call(ctx, "settings.undo", q)
-	case "agent_message_send":
-		var p map[string]any
-		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
-			return nil, errors.New("bad agent_message_send arguments")
+	case "agent_message_send", "agent_message_reply", "agent_message_withdraw":
+		// The gateway decides whether the CTO may withdraw a message (decision 0130).
+		if name != "agent_message_send" {
+			if message, ok := args["message"]; ok {
+				delete(args, "message")
+				args["message_id"] = message
+			}
 		}
-		if p == nil {
-			p = map[string]any{}
+		if name != "agent_message_withdraw" {
+			args["receipt"] = true
+			if args["idempotency_key"] == nil {
+				args["idempotency_key"] = protocol.NewID("k")
+			}
 		}
-		p["receipt"] = true
-		if p["idempotency_key"] == nil {
-			p["idempotency_key"] = protocol.NewID("k")
+		b, _ := json.Marshal(args)
+		switch name {
+		case "agent_message_send":
+			return d.localSend(ctx, d.ctoReadConn(), b)
+		case "agent_message_reply":
+			return d.localReply(ctx, d.ctoReadConn(), b)
 		}
-		b, _ := json.Marshal(p)
-		return d.localSend(ctx, d.ctoReadConn(), b)
-	case "agent_message_reply":
-		var p map[string]any
-		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
-			return nil, errors.New("bad agent_message_reply arguments")
-		}
-		if p == nil {
-			p = map[string]any{}
-		}
-		if message, ok := p["message"]; ok {
-			delete(p, "message")
-			p["message_id"] = message
-		}
-		p["receipt"] = true
-		if p["idempotency_key"] == nil {
-			p["idempotency_key"] = protocol.NewID("k")
-		}
-		b, _ := json.Marshal(p)
-		return d.localReply(ctx, d.ctoReadConn(), b)
-	case "agent_message_withdraw":
-		// The gateway decides whether the CTO may take the message back: its
-		// own, or any undelivered message to a session (decision 0130).
-		var p map[string]any
-		if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
-			return nil, errors.New("bad agent_message_withdraw arguments")
-		}
-		if message, ok := p["message"]; ok {
-			delete(p, "message")
-			p["message_id"] = message
-		}
-		b, _ := json.Marshal(p)
 		return d.localWithdraw(ctx, d.ctoReadConn(), b)
 	case "agent_step_report":
 		// The CTO reports as itself, never for another session.
@@ -280,15 +257,7 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		if sid == "" {
 			return nil, errNotConnected
 		}
-		target, err := d.startTarget(p.Session)
-		if err != nil {
-			return nil, err
-		}
-		raw, err := d.call(withCallWait(ctx, 30*time.Second), "worker.stop", protocol.WorkerStopFrame{Session: target, Requester: sid})
-		if err != nil {
-			return nil, err
-		}
-		return workerStopResult(p.Session, raw), nil
+		return d.stopWorkerCall(ctx, sid, p.Session)
 	case "lead_set", "scope_set", "scope_remove", "charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "graph_undo", "node_settings_set", "repo_create", "repo_archive", "agent_create", "agent_tombstone":
 		delete(args, "by")
 		if name == "lead_set" || name == "scope_set" || name == "scope_remove" || name == "repo_create" || name == "repo_archive" || name == "agent_create" || name == "agent_tombstone" {
@@ -327,29 +296,13 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		}
 		return d.call(callCtx, action, protocol.WorkerProfileFrame{WorkerProfileRequest: p, Requester: sid, Actor: ownerValuesActor(ctx)})
 	case "protected_providers_set":
-		var p protocol.ProtectedProviders
-		if err := decodeCTOArgs(name, raw, &p, "protected_providers"); err != nil {
-			return nil, err
-		}
-		return d.protectedProviders(ctx, &p)
+		return withCTOArgsPtr(ctx, name, raw, d.protectedProviders, "protected_providers")
 	case "worker_floors_set":
-		var p protocol.WorkerFloors
-		if err := decodeCTOArgs(name, raw, &p, "floors"); err != nil {
-			return nil, err
-		}
-		return d.workerFloors(ctx, &p)
+		return withCTOArgsPtr(ctx, name, raw, d.workerFloors, "floors")
 	case "worker_providers_set":
-		var p protocol.WorkerProviders
-		if err := decodeCTOArgs(name, raw, &p, "providers"); err != nil {
-			return nil, err
-		}
-		return d.workerProviders(ctx, &p)
+		return withCTOArgsPtr(ctx, name, raw, d.workerProviders, "providers")
 	case "score_set":
-		var p protocol.ScoreSetRequest
-		if err := decodeCTOArgs(name, raw, &p, "model"); err != nil {
-			return nil, err
-		}
-		return d.scores(ctx, &p)
+		return withCTOArgsPtr(ctx, name, raw, d.scores, "model")
 	case "worker_start":
 		var p protocol.WorkerStartRequest
 		if err := decodeCTOArgs(name, raw, &p); err != nil {
@@ -369,12 +322,8 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 		if port == "" {
 			port = "443"
 		}
-		data, err := d.call(ctx, "owner.invite", map[string]string{"owner": d.ownerSessionID(), "host": target.Hostname(), "port": port})
+		lines, err := decodeReply[[][2]string](d.call(ctx, "owner.invite", map[string]string{"owner": d.ownerSessionID(), "host": target.Hostname(), "port": port}))
 		if err != nil {
-			return nil, err
-		}
-		var lines [][2]string
-		if err := json.Unmarshal(data, &lines); err != nil {
 			return nil, err
 		}
 		var b strings.Builder
