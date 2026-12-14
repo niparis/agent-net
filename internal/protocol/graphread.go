@@ -13,6 +13,16 @@ type GraphRead struct {
 	Also bool `json:"also,omitempty"`
 	// Root limits the typed read to one subtree of the org tree.
 	Root string `json:"root,omitempty"`
+	// NewSession asks for Project's node with the charter a session that is
+	// not registered yet will read: global, repo and its Agent. An older
+	// gateway ignores it and answers with the repo's charter.
+	NewSession *NewSessionRead `json:"new_session,omitempty"`
+}
+
+// NewSessionRead names the Agent chosen for a session that is being started.
+// Empty means the Repo's default.
+type NewSessionRead struct {
+	Agent string `json:"agent,omitempty"`
 }
 
 // GraphGot answers "graph.read": the node's charter and the nodes and edges

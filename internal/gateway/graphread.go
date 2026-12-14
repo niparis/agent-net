@@ -101,6 +101,9 @@ func (g *Gateway) handleGraphRead(raw []byte) (any, error) {
 		graph, err = g.store.GraphForRoot(p.Ref, p.Root)
 	} else {
 		graph, err = g.store.GraphFor(p.Project)
+		if err == nil && p.NewSession != nil {
+			graph, err = g.store.withNewSessionCharter(graph, p.Project, p.NewSession.Agent)
+		}
 		if err == nil && p.Also && p.Project != "" {
 			var more []protocol.Node
 			if more, err = g.store.sameNameNodes(p.Project, graph); err == nil {

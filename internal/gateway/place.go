@@ -178,6 +178,27 @@ func withAgentCharter(g protocol.Graph, project string, agent protocol.Charter) 
 	return g
 }
 
+// withNewSessionCharter is withAgentCharter for a session that is not
+// registered yet: agent is the one chosen at the start, or else the one the
+// gateway will give it.
+func (s *Store) withNewSessionCharter(g protocol.Graph, project, agent string) (protocol.Graph, error) {
+	repo := chartedProject(g, project)
+	if repo == "" {
+		return g, nil
+	}
+	var err error
+	if agent == "" {
+		if agent, err = s.newSessionAgent(repo); err != nil || agent == "" {
+			return g, err
+		}
+	}
+	c, err := s.EffectiveCharter(repo, agent)
+	if err != nil {
+		return g, err
+	}
+	return withAgentCharter(g, project, c), nil
+}
+
 // sessionLabel is the name a session goes by in text, or its ID.
 func sessionLabel(q interface{ QueryRow(string, ...any) *sql.Row }, id string) string {
 	var name string

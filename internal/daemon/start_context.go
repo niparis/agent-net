@@ -87,12 +87,14 @@ func messageWithText(raw json.RawMessage, text string) (json.RawMessage, bool) {
 }
 
 // codexStartBlock is what a Codex thread gets as developer instructions when it
-// starts, and what it gets again after a compaction: the charter of its project
-// and the titles of its notes. A session with no gateway ID has no notes yet.
-func (d *Daemon) codexStartBlock(ctx context.Context, sid, project string) string {
-	notes := ""
-	if sid != "" {
-		_, notes = d.sessionContext(ctx, sid, project)
+// starts or is resumed, and what it gets again after a compaction. A session
+// (sid) reads the charter its turns read, and the titles of its notes. A new
+// thread has no session yet, so its charter is resolved for the Agent chosen
+// at the start. Either way the Agent level counts, not the repo's alone.
+func (d *Daemon) codexStartBlock(ctx context.Context, sid, project, agent string) string {
+	if sid == "" {
+		return d.orGlobalCharter(ctx, d.newSessionCharter(ctx, project, agent))
 	}
-	return joinCharter(d.codexThreadInstructions(ctx, project), notes)
+	charter, notes := d.sessionContext(ctx, sid, project)
+	return joinCharter(d.orGlobalCharter(ctx, charter), notes)
 }
