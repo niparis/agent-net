@@ -30,21 +30,26 @@ func TestWorkerStartMovesToTheNextModelWhenTheMachineCannotRunIt(t *testing.T) {
 	first := res.Model
 	w.workerStopped(t, g, protocol.StopModelFails)
 
-	var ended, started string
-	eventually(t, "the failure notice and the next worker's start notice", func() bool {
-		for _, n := range w.messagesOf(t, w.ownerID()) {
-			switch {
-			case n.From == res.SessionID && strings.Contains(n.Body, "Model unavailable: "+first):
-				ended = n.Body
-			case n.From != res.SessionID && strings.Contains(n.Body, "\nstatus: started\n"):
-				started = n.Body
+	// The note is part of the failure notice, so wait for a notice that carries
+	// it. A notice without it is not the end of the start.
+	var moved bool
+	var failure, started string
+	eventuallyDetail(t, "the failure notice that says the start moves on, and the next worker's start notice",
+		func() string { return ":\nthe last failure notice:\n" + failure },
+		func() bool {
+			for _, n := range w.messagesOf(t, w.ownerID()) {
+				switch {
+				case n.From == res.SessionID && strings.Contains(n.Body, "Model unavailable: "+first):
+					failure = n.Body
+					if strings.Contains(n.Body, movedToNextModelNote) {
+						moved = true
+					}
+				case n.From != res.SessionID && strings.Contains(n.Body, "\nstatus: started\n"):
+					started = n.Body
+				}
 			}
-		}
-		return ended != "" && started != ""
-	})
-	if !strings.Contains(ended, movedToNextModelNote) {
-		t.Fatalf("the failure notice does not say the start moves on:\n%s", ended)
-	}
+			return moved && started != ""
+		})
 	other := "fake/m1"
 	if first == other {
 		other = "fake/m2"

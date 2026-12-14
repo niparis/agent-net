@@ -1147,10 +1147,11 @@ func TestSessionResumeAgyRegistersAnAgyInAnotherFolder(t *testing.T) {
 
 // A resume that finds no agy says so, instead of only that its wait ran out.
 func TestSessionResumeAgyFailureNamesTheMissingStep(t *testing.T) {
-	rg := newResumedAgyRig(t, scaled(2*time.Second))
+	// Set before the daemon starts: its goroutines read processList unlocked.
 	oldList := processList
 	processList = func() []int { return nil }
 	t.Cleanup(func() { processList = oldList })
+	rg := newResumedAgyRig(t, scaled(2*time.Second))
 	r := rg.resume(t, func() {})
 	if r.Status != "failed" || !strings.Contains(r.Error, "no agy process that runs this conversation was found") {
 		t.Fatalf("the failure does not name the missing step: %+v", r)
@@ -1249,11 +1250,12 @@ func TestAgyByConversationRefusesAgyRunningElsewhere(t *testing.T) {
 // A delivery step wakes an offline agy lead: the daemon resumes the
 // conversation in a pane of agent-net's herdr.
 func TestWakeResumesAnOfflineAgyConversation(t *testing.T) {
-	rg := newResumedAgyRig(t, scaled(8*time.Second))
-	// The only agy is the one in the pane that the wake opens.
+	// The only agy is the one in the pane that the wake opens. Set before the
+	// daemon starts: its goroutines read processList unlocked.
 	old := processList
 	processList = func() []int { return nil }
 	t.Cleanup(func() { processList = old })
+	rg := newResumedAgyRig(t, scaled(8*time.Second))
 	rg.paneRuns(t, rg.runAgy(t, rg.repo))
 	wake := func(autonomy bool) error {
 		return rg.n.d.wakeSession(context.Background(), rg.id, "", autonomy)

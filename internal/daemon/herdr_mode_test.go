@@ -22,7 +22,18 @@ type hostedRig struct {
 	env     []string
 }
 
+// startHostedRig is newHostedRig with the daemon started at once.
 func startHostedRig(t *testing.T, own bool, build func(*testGateway, func(*Config)) *node) *hostedRig {
+	t.Helper()
+	r := newHostedRig(t, own)
+	r.start(build)
+	return r
+}
+
+// newHostedRig makes the fake herdr and the gateway, but no daemon. A test that
+// replaces a process reader calls start after it, because the daemon's
+// goroutines read those package variables without a lock.
+func newHostedRig(t *testing.T, own bool) *hostedRig {
 	t.Helper()
 	f := newFakeHerdr(t)
 	ownSocket := filepath.Join(f.dir, "other.sock")
@@ -38,11 +49,14 @@ esac
 	r := &hostedRig{f: f, clients: &fakeHerdrClients{}}
 	r.env = []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1", "HERDR_SOCKET_PATH=" + f.sock, "HERDR_BIN_PATH=" + f.bin}
 	r.g = startGateway(t, t.TempDir(), "")
+	return r
+}
+
+func (r *hostedRig) start(build func(*testGateway, func(*Config)) *node) {
 	r.n = build(r.g, func(c *Config) {
-		c.HarnessPaths = map[string]string{"herdr": f.bin}
+		c.HarnessPaths = map[string]string{"herdr": r.f.bin}
 		c.testHerdrClientAttached = r.clients.check
 	})
-	return r
 }
 
 func agentMode(t *testing.T, n *node, sessionID string) string {
@@ -157,7 +171,9 @@ func TestAgyHerdrModeProbeSharesPaneAndClientLookups(t *testing.T) {
 }
 
 // fakeCodexWindow is a `codex resume --remote unix:// <thread>` process in the
-// pane. Only its argument vector is faked, as a script cannot show it.
+// pane. Only its argument vector is faked, as a script cannot show it. Call it
+// before the daemon starts: the Codex refresh reads processList and processArgs
+// without a lock, so a write after the start is a data race.
 func fakeCodexWindow(t *testing.T, env []string, thread string) {
 	t.Helper()
 	cmd := exec.Command("sleep", "60")
@@ -194,8 +210,9 @@ func codexHostedNode(t *testing.T, f *fakeShared) func(*testGateway, func(*Confi
 func TestCodexSessionInAgentNetHerdrFollowsTheWindow(t *testing.T) {
 	f := startFakeShared(t)
 	f.set(fakeThread{ID: "t-hosted", Cwd: "/work/hosted", Status: "idle", Source: "cli"})
-	r := startHostedRig(t, true, codexHostedNode(t, f))
+	r := newHostedRig(t, true)
 	fakeCodexWindow(t, r.env, "t-hosted")
+	r.start(codexHostedNode(t, f))
 	r.clients.set(false)
 	cli := cliClient(t, r.n)
 	eventually(t, "background with no window", func() bool {
