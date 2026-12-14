@@ -41,8 +41,10 @@ func (s *slowSteps) String() string {
 }
 
 func (g *Gateway) logStepDispatchCount() {
-	if count := g.stepDispatchRuns.Swap(0); count > 60 {
-		g.logLine("step.dispatch_count", "level", "debug", "count", count)
+	if dc := g.deliveryCoord.Load(); dc != nil {
+		if count := dc.SwapDispatchRuns(); count > 60 {
+			g.logLine("step.dispatch_count", "level", "debug", "count", count)
+		}
 	}
 }
 

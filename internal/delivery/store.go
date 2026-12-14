@@ -1,6 +1,7 @@
-// Package delivery holds the delivery pipeline's store: changes, revisions,
-// evidence, step tasks and the rules that own and settle a step. It runs no
-// goroutine and starts no timer; the gateway's coordinator drives it.
+// Package delivery holds the delivery pipeline's store and coordinator:
+// changes, revisions, evidence, step tasks and the rules that own and settle a
+// step. The store owns the SQL; the coordinator drives it and starts the
+// quiet-window timers.
 package delivery
 
 import (
@@ -59,6 +60,8 @@ type StoreDeps struct {
 
 	// MergerLeads resolves the parent session of each merger in the tree.
 	MergerLeads func(q Querier, caller string) (map[string]string, error)
+	// TopSession is the network's CTO session, or "" before one is registered.
+	TopSession func() (string, error)
 
 	SendToCTO         func(tx *sql.Tx, from, ref, body string) (protocol.Message, bool, error)
 	SendToLeadOrCTOTx func(tx *sql.Tx, project, excludeSession, ref, body string) (protocol.Message, bool, error)
@@ -94,6 +97,14 @@ func (s *Store) now() time.Time {
 		return s.deps.Now()
 	}
 	return time.Now()
+}
+
+// topSession is the network's CTO session, or "" with no TopSession hook.
+func (s *Store) topSession() (string, error) {
+	if s.deps.TopSession == nil {
+		return "", nil
+	}
+	return s.deps.TopSession()
 }
 
 func (s *Store) logf(event string, kv ...any) {

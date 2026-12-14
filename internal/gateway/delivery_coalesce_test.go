@@ -384,14 +384,7 @@ func TestCoalesceStaleQuietTimerDoesNotCutTheBurst(t *testing.T) {
 	r.g.dispatchStepTasks(ctx)
 	r.submit(r.a, r.workerSubmit("feature/stale-1", commitA))
 	r.g.dispatchStepTasks(ctx)
-	armed := func() (gen uint64, waiting int) {
-		r.g.stepBatchesMu.Lock()
-		defer r.g.stepBatchesMu.Unlock()
-		if b := r.g.stepBatches[r.caller]; b != nil {
-			return b.timerGen, len(b.targets)
-		}
-		return 0, 0
-	}
+	armed := func() (gen uint64, waiting int) { return r.g.pendingStepBatch(r.caller) }
 	stale, waiting := armed()
 	if stale == 0 || waiting == 0 {
 		t.Fatalf("after two submits: timer gen %d, %d waiting; want an armed batch", stale, waiting)
