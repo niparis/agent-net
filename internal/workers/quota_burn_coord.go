@@ -1,15 +1,15 @@
-package gateway
+package workers
 
 import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// withQuotaBurn adds the measured burn of each provider to a start's quota
+// WithQuotaBurn adds the measured burn of each provider to a start's quota
 // reading. Only a provider that has a worker running now can be held, so the
 // store is read only when one does. The reading itself is not changed: the
 // result is a copy.
-func (g *Gateway) withQuotaBurn(q *protocol.Quotas, agents []protocol.AgentView) *protocol.Quotas {
-	now := g.store.now()
+func (c *Coordinator) WithQuotaBurn(q *protocol.Quotas, agents []protocol.AgentView) *protocol.Quotas {
+	now := c.store.now()
 	running := map[string][]protocol.BurnRun{}
 	runningSessions := map[string]bool{}
 	for _, a := range agents {
@@ -26,9 +26,9 @@ func (g *Gateway) withQuotaBurn(q *protocol.Quotas, agents []protocol.AgentView)
 	if len(running) == 0 {
 		return q
 	}
-	finished, err := g.store.finishedBurnRuns(now.Add(-protocol.QuotaBurnLookback()))
+	finished, err := c.store.FinishedBurnRuns(now.Add(-protocol.QuotaBurnLookback()))
 	if err != nil {
-		g.logLine("quota.burn_error", "error", err)
+		c.logf("quota.burn_error", "error", err)
 		return q
 	}
 	set := &protocol.QuotaBurnSet{Now: now.Unix(), ByProvider: map[string]protocol.QuotaBurn{}}
@@ -42,8 +42,8 @@ func (g *Gateway) withQuotaBurn(q *protocol.Quotas, agents []protocol.AgentView)
 			}
 		}
 		burn.Runs = append(burn.Runs, runs...)
-		if burn.Budgets, err = g.store.quotaBudgets(provider); err != nil {
-			g.logLine("quota.burn_error", "error", err)
+		if burn.Budgets, err = c.store.QuotaBudgets(provider); err != nil {
+			c.logf("quota.burn_error", "error", err)
 			return q
 		}
 		set.ByProvider[provider] = burn

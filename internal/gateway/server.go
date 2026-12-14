@@ -28,6 +28,7 @@ import (
 	"github.com/niparis/agent-net/internal/linkkeepalive"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/ratelimit"
+	"github.com/niparis/agent-net/internal/workers"
 )
 
 // StartupTimes records boundaries using the monotonic clock.
@@ -154,6 +155,9 @@ type Gateway struct {
 	// deliveryOnce makes the delivery coordinator once; deliveryCoord holds it.
 	deliveryOnce  sync.Once
 	deliveryCoord atomic.Pointer[delivery.Coordinator]
+	// workersOnce makes the workers coordinator once; workersCoord holds it.
+	workersOnce  sync.Once
+	workersCoord atomic.Pointer[workers.Coordinator]
 
 	mu                sync.Mutex
 	conns             map[string]*nodeConn
@@ -164,7 +168,6 @@ type Gateway struct {
 	timers            map[string]*offlineTimer
 	closed            bool
 	appsDone          chan struct{}
-	rotationMu        sync.Mutex
 	machineRotationMu sync.Mutex
 	machineAuthMu     sync.Mutex // authentication, removal and confirmation ordering
 	// bg* hold the short background jobs a write starts (the settings and
@@ -425,6 +428,9 @@ func (g *Gateway) Close() error {
 	}
 	if dc := g.deliveryCoord.Load(); dc != nil {
 		dc.Close()
+	}
+	if wc := g.workersCoord.Load(); wc != nil {
+		wc.Close()
 	}
 	conns := make([]*nodeConn, 0, len(g.conns))
 	for _, c := range g.conns {

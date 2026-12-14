@@ -1,13 +1,37 @@
 package gateway
 
+// The worker HTTP endpoints. The worker store and coordinator do the work;
+// these handlers keep the request shape, the auth check and the event log.
+
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"unicode"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/workers"
 )
+
+// writeWorkerSettings writes a settings answer, and maps a refusal to 400.
+func writeWorkerSettings(w http.ResponseWriter, v any, err error) {
+	if err != nil {
+		var wr workers.Rejection
+		var gr Rejection
+		switch {
+		case errors.As(err, &wr):
+			http.Error(w, wr.Error(), http.StatusBadRequest)
+		case errors.As(err, &gr):
+			http.Error(w, gr.Error(), http.StatusBadRequest)
+		default:
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
 
 func (g *Gateway) handleScoresGet(w http.ResponseWriter, r *http.Request) {
 	if _, ok := g.nodeAuthed(r); !ok {
@@ -33,7 +57,7 @@ func (g *Gateway) handleScoresSet(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		g.store.Event("scores.set", node, "", "", "")
 	}
-	writeJSON(w, out, err)
+	writeWorkerSettings(w, out, err)
 }
 
 func (g *Gateway) handleDifficulty(w http.ResponseWriter, r *http.Request) {
@@ -48,21 +72,15 @@ func (g *Gateway) handleDifficulty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in map[string]float64
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil || in == nil {
-		http.Error(w, "bad difficulty settings", 400)
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil {
+		http.Error(w, "bad difficulty settings", http.StatusBadRequest)
 		return
 	}
-	for k, v := range in {
-		if _, ok := protocol.DifficultyMinimums[k]; !ok || v < 0 || v > 100 {
-			http.Error(w, "bad difficulty settings", 400)
-			return
-		}
-	}
-	err := g.store.setOwner(difficultyKey, in, ownerWriteActor(r))
+	out, err := g.store.workers().SetDifficultyMinimums(in, ownerWriteActor(r))
 	if err == nil {
 		g.store.Event("difficulty.set", node, "", "", "")
 	}
-	writeJSON(w, in, err)
+	writeWorkerSettings(w, out, err)
 }
 
 func (g *Gateway) handleWorkerProviders(w http.ResponseWriter, r *http.Request) {
@@ -77,27 +95,15 @@ func (g *Gateway) handleWorkerProviders(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var in protocol.WorkerProviders
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil || len(in.Providers) > 128 {
-		http.Error(w, "bad providers", 400)
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil {
+		http.Error(w, "bad providers", http.StatusBadRequest)
 		return
 	}
-	seen := map[string]bool{}
-	for i, p := range in.Providers {
-		p = strings.ToLower(strings.TrimSpace(p))
-		if p == "" || len(p) > 64 || strings.IndexFunc(p, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.')
-		}) >= 0 || seen[p] {
-			http.Error(w, "bad provider", 400)
-			return
-		}
-		seen[p] = true
-		in.Providers[i] = p
-	}
-	err := g.store.setOwner(workerProvidersKey, in, ownerWriteActor(r))
+	out, err := g.store.workers().SetWorkerProviders(in, ownerWriteActor(r))
 	if err == nil {
 		g.store.Event("worker_providers.set", node, "", "", "")
 	}
-	writeJSON(w, in, err)
+	writeWorkerSettings(w, out, err)
 }
 
 func (g *Gateway) handleProtectedProviders(w http.ResponseWriter, r *http.Request) {
@@ -112,28 +118,15 @@ func (g *Gateway) handleProtectedProviders(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var in protocol.ProtectedProviders
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&in) != nil || len(in.Providers) > 128 || len(in.Reason) > 4096 {
-		http.Error(w, "bad protected providers", 400)
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&in) != nil {
+		http.Error(w, "bad protected providers", http.StatusBadRequest)
 		return
 	}
-	seen := map[string]bool{}
-	for i, p := range in.Providers {
-		p = strings.ToLower(strings.TrimSpace(p))
-		if p == "" || len(p) > 64 || strings.IndexFunc(p, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.')
-		}) >= 0 || seen[p] {
-			http.Error(w, "bad provider", 400)
-			return
-		}
-		seen[p] = true
-		in.Providers[i] = p
-	}
-	in.Configured = true
-	err := g.store.setOwner(protectedProvidersKey, in, ownerWriteActor(r))
+	out, err := g.store.workers().SetProtectedProviders(in, ownerWriteActor(r))
 	if err == nil {
 		g.store.Event("protected_providers.set", node, "", "", "")
 	}
-	writeJSON(w, in, err)
+	writeWorkerSettings(w, out, err)
 }
 
 func (g *Gateway) handleWorkerFloors(w http.ResponseWriter, r *http.Request) {
@@ -148,32 +141,40 @@ func (g *Gateway) handleWorkerFloors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in protocol.WorkerFloors
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&in) != nil || len(in.Floors) > 128 {
-		http.Error(w, "bad worker floors", 400)
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&in) != nil {
+		http.Error(w, "bad worker floors", http.StatusBadRequest)
 		return
 	}
-	cleaned := make(map[string]int, len(in.Floors))
-	for p, f := range in.Floors {
-		p = strings.ToLower(strings.TrimSpace(p))
-		if p == "" || len(p) > 64 || strings.IndexFunc(p, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.')
-		}) >= 0 {
-			http.Error(w, "bad provider", 400)
-			return
-		}
-		if f < 0 || f > 95 {
-			http.Error(w, "bad floor: must be 0-95", 400)
-			return
-		}
-		if f > 0 {
-			cleaned[p] = f
-		}
-	}
-	in.Floors = cleaned
-	in.Configured = true
-	err := g.store.setOwner(workerFloorsKey, in, ownerWriteActor(r))
+	out, err := g.store.workers().SetWorkerFloors(in, ownerWriteActor(r))
 	if err == nil {
 		g.store.Event("worker_floors.set", node, "", "", "")
 	}
-	writeJSON(w, in, err)
+	writeWorkerSettings(w, out, err)
+}
+
+func (g *Gateway) handlePicker(w http.ResponseWriter, r *http.Request) {
+	if _, ok := g.nodeAuthed(r); !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	out, err := g.store.PickerAnalysis()
+	writeJSON(w, out, err)
+}
+
+func (g *Gateway) handleScoresWeekly(w http.ResponseWriter, r *http.Request) {
+	if _, ok := g.nodeAuthed(r); !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	out, err := g.store.ScoresWeekly()
+	writeJSON(w, out, err)
+}
+
+func (g *Gateway) handleWorkerRotation(w http.ResponseWriter, r *http.Request) {
+	if _, ok := g.nodeAuthed(r); !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	rotation, err := g.store.WorkerRotation()
+	writeJSON(w, rotation, err)
 }

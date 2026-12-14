@@ -5,6 +5,7 @@ package gateway
 // tests already use.
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/niparis/agent-net/internal/model"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 	"github.com/niparis/agent-net/internal/workers"
@@ -536,4 +538,274 @@ func (s *Store) WorkerRotation() (protocol.WorkerRotation, error) {
 
 func (s *Store) WorkerSessionFacts(sessionID string) (startedAt int64, harness, model string, ok bool, err error) {
 	return s.workers().WorkerSessionFacts(sessionID)
+}
+
+// ---- The workers coordinator ----
+
+// workers returns the coordinator, made once with callbacks that read the
+// gateway's live fields, so a test hook set after start is still seen.
+func (g *Gateway) workers() *workers.Coordinator {
+	g.workersOnce.Do(func() {
+		g.workersCoord.Store(workers.NewCoordinator(g.store.workers(), workers.CoordDeps{
+			Now:         func() time.Time { return g.store.now() },
+			Logf:        g.logLine,
+			PickerTable: func() *protocol.PickerTable { return g.store.pickerTable() },
+			OwnerQuotas: g.ownerQuotas,
+			Hostname:    func(nodeID string) string { return g.store.hostname(nodeID) },
+			ModelAuthChecker: func(nodeID, harness string) (func(model string) bool, error) {
+				idx, err := g.store.modelAuthIndex(nodeID, harness)
+				if err != nil {
+					return nil, err
+				}
+				return idx.blocked, nil
+			},
+			IsProtected: isProtected,
+			PreviewMemoGet: func(node string, key [32]byte) (picks, reasons, models map[string]string, ok bool) {
+				return g.previewMemo.get(node, key)
+			},
+			PreviewMemoPut: g.previewMemo.put,
+			NodeOnline:     g.nodeOnline,
+			NodesWithState: g.nodesWithState,
+			Nodes:          g.store.Nodes,
+			AgentStored:    g.store.agentStored,
+			Event:          g.store.Event,
+
+			ProfileCheckLimit: g.profileCheckLimit,
+			LiveModels:        g.liveModels,
+			TestModel:         g.testModel,
+			ModelUsage:        g.store.ModelUsage,
+			FailedModels:      g.store.FailedModels,
+			SucceededModels:   g.store.SucceededModels,
+
+			WorkerStopped: g.store.WorkerStopped,
+			SessionNode:   g.store.SessionNode,
+			EnqueueWorker: func(ctx context.Context, nodeID string, frame protocol.WorkerStartFrame) (protocol.WorkerStartAnswer, error) {
+				ans, err := g.enqueueWorker(ctx, &nodeConn{id: nodeID}, frame)
+				return ans, toWorkersErr(err)
+			},
+		}))
+	})
+	return g.workersCoord.Load()
+}
+
+// previewMemo keeps the last picks of each node with the hash of their inputs.
+type previewMemo struct {
+	mu sync.Mutex
+	m  map[string]previewEntry
+	// hits counts the answers served from the stored picks.
+	hits int
+}
+
+type previewEntry struct {
+	key                    [32]byte
+	picks, reasons, models map[string]string
+}
+
+func copyStrings(m map[string]string) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func (p *previewMemo) get(node string, key [32]byte) (picks, reasons, models map[string]string, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e, found := p.m[node]
+	if !found || e.key != key {
+		return nil, nil, nil, false
+	}
+	p.hits++
+	return copyStrings(e.picks), copyStrings(e.reasons), copyStrings(e.models), true
+}
+
+func (p *previewMemo) put(node string, key [32]byte, picks, reasons, models map[string]string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.m == nil {
+		p.m = map[string]previewEntry{}
+	}
+	p.m[node] = previewEntry{key, copyStrings(picks), copyStrings(reasons), copyStrings(models)}
+}
+
+// ChooseRequest is the gateway's name for the worker coordinator's request.
+// Auth is the gateway's auth index, which the forwarding call turns into the
+// coordinator's checks.
+type ChooseRequest struct {
+	Purpose        model.Purpose
+	Node           *protocol.NodeView
+	Candidates     []protocol.WorkerModelCandidate
+	Difficulty     string
+	D              float64
+	DifficultyNote string
+	Scores         []protocol.ModelScore
+	Minimums       map[string]float64
+	Quotas         *protocol.Quotas
+	Running        map[string]int
+	Protected      protocol.ProtectedProviders
+	Floors         protocol.WorkerFloors
+	Auth           map[string]authIndex
+	Persist        bool
+	Rotation       *protocol.WorkerRotation
+	Facts          *model.Facts
+	Prefer         string
+	OwnerNamed     bool
+}
+
+// ChooseResult is the worker coordinator's answer.
+type ChooseResult = workers.ChooseResult
+
+func (g *Gateway) Choose(req ChooseRequest) (ChooseResult, error) {
+	out := workers.ChooseRequest{
+		Purpose: req.Purpose, Node: req.Node, Candidates: req.Candidates, Difficulty: req.Difficulty,
+		D: req.D, DifficultyNote: req.DifficultyNote, Scores: req.Scores, Minimums: req.Minimums,
+		Quotas: req.Quotas, Running: req.Running, Protected: req.Protected, Floors: req.Floors,
+		Persist: req.Persist, Rotation: req.Rotation, Facts: req.Facts, Prefer: req.Prefer, OwnerNamed: req.OwnerNamed,
+	}
+	if req.Auth != nil {
+		out.Auth = make(map[string]func(model string) bool, len(req.Auth))
+		for harness, idx := range req.Auth {
+			idx := idx
+			out.Auth[harness] = idx.blocked
+		}
+	}
+	result, err := g.workers().Choose(out)
+	return result, wrapWorkersErr(err)
+}
+
+func (g *Gateway) chooseFacts(node *protocol.NodeView, candidates []protocol.WorkerModelCandidate, quotas *protocol.Quotas, floors protocol.WorkerFloors, auth map[string]authIndex) (model.Facts, error) {
+	var checks map[string]func(model string) bool
+	if auth != nil {
+		checks = make(map[string]func(model string) bool, len(auth))
+		for harness, idx := range auth {
+			idx := idx
+			checks[harness] = idx.blocked
+		}
+	}
+	facts, err := g.workers().ChooseFacts(node, candidates, quotas, floors, checks)
+	return facts, wrapWorkersErr(err)
+}
+
+// qualityPreviewInputs is the gateway's name for the coordinator's preview
+// inputs, kept with the field names the package's tests read.
+type qualityPreviewInputs struct {
+	profiles  []protocol.WorkerProfile
+	providers protocol.WorkerProviders
+	protected protocol.ProtectedProviders
+	scores    []protocol.ModelScore
+	minimums  map[string]float64
+	floors    protocol.WorkerFloors
+	agents    []protocol.AgentView
+	running   map[string]map[string]int
+}
+
+func (g *Gateway) qualityPreviewInputs() (qualityPreviewInputs, error) {
+	in, err := g.workers().QualityPreviewInputs()
+	if err != nil {
+		return qualityPreviewInputs{}, wrapWorkersErr(err)
+	}
+	return qualityPreviewInputs{
+		profiles: in.Profiles, providers: in.Providers, protected: in.Protected,
+		scores: in.Scores, minimums: in.Minimums, floors: in.Floors,
+		agents: in.Agents, running: in.Running,
+	}, nil
+}
+
+func (g *Gateway) qualityPreviewWith(in qualityPreviewInputs, node protocol.NodeView, facts *candidateFacts) (map[string]string, map[string]string, map[string]string, error) {
+	win := workers.QualityPreviewInputs{
+		Profiles: in.profiles, Providers: in.providers, Protected: in.protected,
+		Scores: in.scores, Minimums: in.minimums, Floors: in.floors,
+		Agents: in.agents, Running: in.running,
+	}
+	build := func(node *protocol.NodeView, profiles []protocol.WorkerProfile, providers protocol.WorkerProviders, quotas *protocol.Quotas) ([]protocol.WorkerModelCandidate, error) {
+		candidates, _, _, err := g.workerModelCandidatesWith(facts, nil, node, profiles, providers, quotas, "")
+		return candidates, err
+	}
+	picks, reasons, models, err := g.workers().QualityPreview(win, node, build)
+	return picks, reasons, models, wrapWorkersErr(err)
+}
+
+func (s *Store) onlineWorkerCounts() (map[string]map[string]int, error) {
+	out, err := s.workers().OnlineWorkerCounts()
+	return out, wrapWorkersErr(err)
+}
+
+func qualityPaceClause(note string) string   { return workers.QualityPaceClause(note) }
+func qualityModelFamily(model string) string { return workers.QualityModelFamily(model) }
+func qualityModelKey(model string) string    { return workers.QualityModelKey(model) }
+func withWorkerProfileAvailability(profiles []protocol.WorkerProfile, nodes []protocol.NodeView, scores []protocol.ModelScore, history ...map[string]map[string]bool) []protocol.WorkerProfile {
+	return workers.WithWorkerProfileAvailability(profiles, nodes, scores, history...)
+}
+
+func (g *Gateway) workerProfileAction(ctx context.Context, nodeID, action string, p protocol.WorkerProfileFrame, validate ...bool) (any, error) {
+	out, err := g.workers().ProfileAction(ctx, nodeID, action, p, validate...)
+	return out, wrapWorkersErr(err)
+}
+
+func (g *Gateway) withQuotaBurn(q *protocol.Quotas, agents []protocol.AgentView) *protocol.Quotas {
+	return g.workers().WithQuotaBurn(q, agents)
+}
+
+func (g *Gateway) recordPickRunEnd(nodeID string, run protocol.WorkerRun) {
+	g.workers().RecordPickRunEnd(nodeID, run)
+}
+
+func (g *Gateway) trackNotes(nodeID, harness, model string) (*protocol.TrackRecord, error) {
+	track, err := g.workers().TrackNotes(nodeID, harness, model)
+	return track, wrapWorkersErr(err)
+}
+
+func (g *Gateway) refreshPrices(ctx context.Context, url string) error {
+	return wrapWorkersErr(g.workers().RefreshPrices(ctx, url))
+}
+
+// RunPrices keeps the price list fresh until ctx ends.
+func (g *Gateway) RunPrices(ctx context.Context, url string) {
+	g.workers().RunPrices(ctx, url)
+}
+
+func (g *Gateway) workerModelUnavailable(ctx context.Context, p protocol.WorkerModelUnavailable, nodeID string) (protocol.WorkerModelUnavailableAnswer, error) {
+	ans, err := g.workers().ModelUnavailable(ctx, p, nodeID)
+	return ans, wrapWorkersErr(err)
+}
+
+// checkPaused names the skip of a model the owner paused.
+const checkPaused = workers.PausedCheck
+
+// markPickSkips writes the gate's reason on each row of a pick it skipped.
+func markPickSkips(rows []protocol.PickCandidate, skips []model.Skip) []protocol.PickCandidate {
+	return workers.MarkPickSkips(rows, skips)
+}
+
+func sameRowCandidate(r protocol.PickCandidate, c protocol.Candidate) bool {
+	return workers.SameRowCandidate(r, c)
+}
+
+func joinModelNote(lines []string) string { return workers.JoinModelNote(lines) }
+
+func skipNotes(skips []model.Skip) []string { return workers.SkipNotes(skips) }
+
+// rosterRankForSkip orders gate skips in the refusal roster.
+func rosterRankForSkip(check string) int {
+	switch check {
+	case "floor":
+		return rosterFloor
+	case "installed", "signed-in", "auth":
+		return rosterUnavailable
+	}
+	return protocol.LeftOutQuota
+}
+
+func (g *Gateway) feedGateSkips(_ []model.Skip) {}
+
+// appendGateSkips adds the gate's refusals to the roster a start shows when
+// no candidate is left.
+func appendGateSkips(roster *notStartedRoster, skips []model.Skip) {
+	for _, skip := range skips {
+		if skip.Candidate.Name == "" && skip.Candidate.Harness == "" {
+			continue
+		}
+		roster.add(skip.Candidate.Label(), "skipped: "+skip.Reason, rosterRankForSkip(skip.Check))
+	}
 }

@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"fmt"
@@ -28,9 +28,10 @@ type ChooseRequest struct {
 	Running   map[string]int
 	Protected protocol.ProtectedProviders
 	Floors    protocol.WorkerFloors
-	// Auth is the auth index the candidate build already read, so a start
-	// does not read it twice.
-	Auth map[string]authIndex
+	// Auth answers whether one model of a harness is blocked, per harness the
+	// caller already read. A harness left out is read through the coordinator's
+	// checker.
+	Auth map[string]func(model string) bool
 	// Persist saves the rotation state after a real start. A preview passes
 	// false, and DecideOnly forces it false.
 	Persist bool
@@ -131,13 +132,24 @@ func joinModelNote(lines []string) string {
 	return out
 }
 
+// appendModelNote adds one note line to another.
+func appendModelNote(note, more string) string {
+	switch {
+	case more == "":
+		return note
+	case note == "":
+		return more
+	}
+	return note + "; " + more
+}
+
 // Choose is the one path an automatic worker start uses to pick a model
 // (decision 0162): build the facts snapshot, rank the candidates, reorder
 // them, then let the gate return the first that can run now. The ranker removes
 // no candidate; every check that can refuse one is in the gate. The one
 // exception is a model the owner paused: it is left out before the ranker, so
 // no rule, draw or exploration can choose it (decision 0188).
-func (g *Gateway) Choose(req ChooseRequest) (ChooseResult, error) {
+func (c *Coordinator) Choose(req ChooseRequest) (ChooseResult, error) {
 	policy := model.PolicyFor(req.Purpose)
 	candidates, paused, pausedSkips := req.Candidates, []protocol.WorkerModelCandidate(nil), []model.Skip(nil)
 	if !req.OwnerNamed && protocol.PausesAny(req.Scores) {
@@ -164,7 +176,7 @@ func (g *Gateway) Choose(req ChooseRequest) (ChooseResult, error) {
 	if req.Facts != nil {
 		facts = *req.Facts
 	} else {
-		facts, err = g.chooseFacts(req.Node, candidates, req.Quotas, req.Floors, req.Auth)
+		facts, err = c.chooseFacts(req.Node, candidates, req.Quotas, req.Floors, req.Auth)
 		if err != nil {
 			return refuse(err)
 		}
@@ -182,24 +194,24 @@ func (g *Gateway) Choose(req ChooseRequest) (ChooseResult, error) {
 		if req.Rotation != nil {
 			rotation = req.Rotation.Clone()
 		} else {
-			g.rotationMu.Lock()
+			c.rotationMu.Lock()
 			var readErr error
-			rotation, readErr = g.store.WorkerRotation()
-			g.rotationMu.Unlock()
+			rotation, readErr = c.store.WorkerRotation()
+			c.rotationMu.Unlock()
 			if readErr != nil {
 				return refuse(readErr)
 			}
 		}
-		pick := &protocol.PickerInput{D: req.D, DifficultyNote: req.DifficultyNote, Table: g.store.pickerTable(), Prices: g.store.priceBook()}
+		pick := &protocol.PickerInput{D: req.D, DifficultyNote: req.DifficultyNote, Table: c.pickerTable(), Prices: c.store.PriceBook()}
 		var leftOut []protocol.WorkerLeftOut
 		order, leftOut, err = protocol.WorkerPickOrder(candidates, req.Difficulty, req.Scores, req.Minimums, req.Quotas, req.Running, &rotation, pick)
 		if err == nil {
 			resultLeftOut = leftOut
 		}
 		if err == nil && persist {
-			g.rotationMu.Lock()
-			err = g.store.saveWorkerRotation(rotation)
-			g.rotationMu.Unlock()
+			c.rotationMu.Lock()
+			err = c.store.SaveWorkerRotation(rotation)
+			c.rotationMu.Unlock()
 		}
 		if err != nil {
 			return refuse(err)
@@ -225,7 +237,7 @@ func (g *Gateway) Choose(req ChooseRequest) (ChooseResult, error) {
 	rankerNote := order[0].PickNote
 	rankerRows := order[0].PickRows
 	if policy.ProtectedLast {
-		order = protectedLastOrder(order, req.Protected)
+		order = c.protectedLastOrder(order, req.Protected)
 	}
 	if req.Prefer != "" {
 		order = preferFirst(order, req.Prefer)
@@ -260,7 +272,7 @@ func (g *Gateway) Choose(req ChooseRequest) (ChooseResult, error) {
 		}
 	}
 	var notes []string
-	notes = append(notes, protectionNotes(order, result.Choice, level, req.Scores, req.Minimums, req.Protected)...)
+	notes = append(notes, c.protectionNotes(order, result.Choice, level, req.Scores, req.Minimums, req.Protected)...)
 	if result.Granted.FloorUnread() {
 		notes = append(notes, "no quota reading, floor not applied")
 	}
@@ -382,11 +394,11 @@ func orderCandidates(order []protocol.WorkerModelChoice) []model.Candidate {
 // protectionNotes is the protected-provider note: a protected candidate that
 // was skipped for an ordinary one, or the note that only a protected one was
 // left. It is a modifier note, not a check.
-func protectionNotes(order []protocol.WorkerModelChoice, choice protocol.WorkerModelChoice, level string, scores []protocol.ModelScore, minimums map[string]float64, setting protocol.ProtectedProviders) []string {
+func (c *Coordinator) protectionNotes(order []protocol.WorkerModelChoice, choice protocol.WorkerModelChoice, level string, scores []protocol.ModelScore, minimums map[string]float64, setting protocol.ProtectedProviders) []string {
 	if len(setting.Providers) == 0 {
 		return nil
 	}
-	if isProtected(choice.Harness, choice.Model, setting) {
+	if c.isProtected(choice.Harness, choice.Model, setting) {
 		reason := setting.Reason
 		if reason == "" {
 			reason = "your orchestrator's provider"
@@ -394,12 +406,12 @@ func protectionNotes(order []protocol.WorkerModelChoice, choice protocol.WorkerM
 		return []string{fmt.Sprintf("used %s %s (protected: %s) because no other profile meets %s, or the others are out of quota", choice.Harness, choice.Model, reason, level)}
 	}
 	var notes []string
-	for _, c := range order {
-		if !isProtected(c.Harness, c.Model, setting) {
+	for _, candidate := range order {
+		if !c.isProtected(candidate.Harness, candidate.Model, setting) {
 			continue
 		}
-		if _, _, eligible, _ := protocol.WorkerCandidateFit(c.WorkerModelCandidate, level, scores, minimums); eligible {
-			notes = append(notes, fmt.Sprintf("skipped %s: protected provider (%s), saved for your orchestrator", c.Name, protocol.ProfileProvider(c.Harness, c.Model)))
+		if _, _, eligible, _ := protocol.WorkerCandidateFit(candidate.WorkerModelCandidate, level, scores, minimums); eligible {
+			notes = append(notes, fmt.Sprintf("skipped %s: protected provider (%s), saved for your orchestrator", candidate.Name, protocol.ProfileProvider(candidate.Harness, candidate.Model)))
 		}
 	}
 	return notes
@@ -407,19 +419,19 @@ func protectionNotes(order []protocol.WorkerModelChoice, choice protocol.WorkerM
 
 // protectedLastOrder moves protected providers after the others without
 // changing the order inside either group. It reorders, never removes.
-func protectedLastOrder(order []protocol.WorkerModelChoice, setting protocol.ProtectedProviders) []protocol.WorkerModelChoice {
+func (c *Coordinator) protectedLastOrder(order []protocol.WorkerModelChoice, setting protocol.ProtectedProviders) []protocol.WorkerModelChoice {
 	if len(setting.Providers) == 0 {
 		return order
 	}
 	out := make([]protocol.WorkerModelChoice, 0, len(order))
-	for _, c := range order {
-		if !isProtected(c.Harness, c.Model, setting) {
-			out = append(out, c)
+	for _, candidate := range order {
+		if !c.isProtected(candidate.Harness, candidate.Model, setting) {
+			out = append(out, candidate)
 		}
 	}
-	for _, c := range order {
-		if isProtected(c.Harness, c.Model, setting) {
-			out = append(out, c)
+	for _, candidate := range order {
+		if c.isProtected(candidate.Harness, candidate.Model, setting) {
+			out = append(out, candidate)
 		}
 	}
 	return out
@@ -431,9 +443,9 @@ type providerLimit struct {
 	reason string
 }
 
-// providerLimits reads the provider limits that live sessions reported, by
+// ProviderLimits reads the provider limits that live sessions reported, by
 // quota provider. A limit in the past is ignored.
-func (s *Store) providerLimits(now time.Time) (map[string]providerLimit, error) {
+func (s *Store) ProviderLimits(now time.Time) (map[string]providerLimit, error) {
 	rows, err := s.db.Query(`SELECT harness, model, limited_until, limited_reason FROM sessions
  WHERE limited_until > ? AND archived_at = 0`, now.Unix())
 	if err != nil {
@@ -461,8 +473,8 @@ func (s *Store) providerLimits(now time.Time) (map[string]providerLimit, error) 
 // chooseFacts is the one snapshot a start decides on. It reads the machine's
 // harnesses, the auth of each candidate, and the provider limits that live
 // sessions reported.
-func (g *Gateway) chooseFacts(node *protocol.NodeView, candidates []protocol.WorkerModelCandidate, quotas *protocol.Quotas, floors protocol.WorkerFloors, auth map[string]authIndex) (model.Facts, error) {
-	now := g.store.now()
+func (c *Coordinator) chooseFacts(node *protocol.NodeView, candidates []protocol.WorkerModelCandidate, quotas *protocol.Quotas, floors protocol.WorkerFloors, auth map[string]func(model string) bool) (model.Facts, error) {
+	now := c.now()
 	facts := model.Facts{
 		Now:         now,
 		Quotas:      quotas,
@@ -476,7 +488,7 @@ func (g *Gateway) chooseFacts(node *protocol.NodeView, candidates []protocol.Wor
 			facts.Harnesses[h.Name] = model.HarnessFact{Hostname: node.Hostname, Installed: true, SignedIn: h.SignedIn}
 		}
 	}
-	limits, err := g.store.providerLimits(now)
+	limits, err := c.store.ProviderLimits(now)
 	if err != nil {
 		return model.Facts{}, err
 	}
@@ -485,20 +497,22 @@ func (g *Gateway) chooseFacts(node *protocol.NodeView, candidates []protocol.Wor
 		facts.Limits[provider] = model.Limit{Until: limit.until, Reason: limit.reason}
 	}
 	if auth == nil {
-		auth = map[string]authIndex{}
+		auth = map[string]func(string) bool{}
 	}
-	for _, c := range candidates {
-		key := c.Key()
+	for _, cand := range candidates {
+		key := cand.Key()
 		if node != nil {
-			idx, ok := auth[c.Harness]
+			check, ok := auth[cand.Harness]
 			if !ok {
-				idx, err = g.store.modelAuthIndex(node.NodeID, c.Harness)
-				if err != nil {
-					return model.Facts{}, err
+				if c.deps.ModelAuthChecker != nil {
+					check, err = c.deps.ModelAuthChecker(node.NodeID, cand.Harness)
+					if err != nil {
+						return model.Facts{}, err
+					}
 				}
-				auth[c.Harness] = idx
+				auth[cand.Harness] = check
 			}
-			if idx.blocked(c.Model) {
+			if check != nil && check(cand.Model) {
 				facts.AuthBlocked[key] = true
 			}
 		}
@@ -506,29 +520,30 @@ func (g *Gateway) chooseFacts(node *protocol.NodeView, candidates []protocol.Wor
 	return facts, nil
 }
 
+// ChooseFacts is chooseFacts for a caller that already read the auth of some
+// harnesses, such as a start's candidate build.
+func (c *Coordinator) ChooseFacts(node *protocol.NodeView, candidates []protocol.WorkerModelCandidate, quotas *protocol.Quotas, floors protocol.WorkerFloors, auth map[string]func(model string) bool) (model.Facts, error) {
+	return c.chooseFacts(node, candidates, quotas, floors, auth)
+}
+
 // checkPaused names the skip of a model the owner paused (decision 0188).
 const checkPaused = "paused"
 
-// rosterRankForSkip orders gate skips in the refusal roster.
-func rosterRankForSkip(check string) int {
-	switch check {
-	case "floor":
-		return rosterFloor
-	case "installed", "signed-in", "auth":
-		return rosterUnavailable
-	}
-	return protocol.LeftOutQuota
+// PausedCheck is the gate check name of a model the owner paused.
+const PausedCheck = checkPaused
+
+// MarkPickSkips writes the gate's reason on each row of a pick it skipped.
+func MarkPickSkips(rows []protocol.PickCandidate, skips []model.Skip) []protocol.PickCandidate {
+	return markPickSkips(rows, skips)
 }
 
-func (g *Gateway) feedGateSkips(_ []model.Skip) {}
-
-// appendGateSkips adds the gate's refusals to the roster a start shows when
-// no candidate is left.
-func appendGateSkips(roster *notStartedRoster, skips []model.Skip) {
-	for _, skip := range skips {
-		if skip.Candidate.Name == "" && skip.Candidate.Harness == "" {
-			continue
-		}
-		roster.add(skip.Candidate.Label(), "skipped: "+skip.Reason, rosterRankForSkip(skip.Check))
-	}
+// SameRowCandidate tells whether a pick row is the candidate.
+func SameRowCandidate(r protocol.PickCandidate, c protocol.Candidate) bool {
+	return sameRowCandidate(r, c)
 }
+
+// JoinModelNote joins note lines with the separator every model note uses.
+func JoinModelNote(lines []string) string { return joinModelNote(lines) }
+
+// SkipNotes writes one line for each candidate the gate skipped.
+func SkipNotes(skips []model.Skip) []string { return skipNotes(skips) }

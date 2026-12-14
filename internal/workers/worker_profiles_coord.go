@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"context"
@@ -10,10 +10,10 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// profileTargets picks the machines a new profile is checked on: the ones it
+// ProfileTargets picks the machines a new profile is checked on: the ones it
 // is configured for, or every online machine with the harness when it names
 // none.
-func (g *Gateway) profileTargets(nodes []protocol.NodeView, harness string, machines []string) ([]protocol.NodeView, error) {
+func (c *Coordinator) ProfileTargets(nodes []protocol.NodeView, harness string, machines []string) ([]protocol.NodeView, error) {
 	byName := map[string]protocol.NodeView{}
 	for _, node := range nodes {
 		byName[strings.ToLower(node.Hostname)] = node
@@ -40,7 +40,7 @@ func (g *Gateway) profileTargets(nodes []protocol.NodeView, harness string, mach
 			if !has {
 				return nil, reject("%s is not installed on %s", harness, node.Hostname)
 			}
-			if !g.nodeOnline(node.NodeID) {
+			if c.deps.NodeOnline != nil && !c.deps.NodeOnline(node.NodeID) {
 				return nil, reject("machine %s is offline, cannot check the model live", node.Hostname)
 			}
 			targets = append(targets, node)
@@ -48,7 +48,7 @@ func (g *Gateway) profileTargets(nodes []protocol.NodeView, harness string, mach
 		return targets, nil
 	}
 	for _, node := range nodes {
-		if !g.nodeOnline(node.NodeID) {
+		if c.deps.NodeOnline != nil && !c.deps.NodeOnline(node.NodeID) {
 			continue
 		}
 		for _, h := range node.Harnesses {
@@ -64,7 +64,9 @@ func (g *Gateway) profileTargets(nodes []protocol.NodeView, harness string, mach
 	return targets, nil
 }
 
-func withWorkerProfileAvailability(profiles []protocol.WorkerProfile, nodes []protocol.NodeView, scores []protocol.ModelScore, history ...map[string]map[string]bool) []protocol.WorkerProfile {
+// WithWorkerProfileAvailability fills each profile's machines and availability
+// from the live node list.
+func WithWorkerProfileAvailability(profiles []protocol.WorkerProfile, nodes []protocol.NodeView, scores []protocol.ModelScore, history ...map[string]map[string]bool) []protocol.WorkerProfile {
 	histories := map[string]map[string]bool{}
 	if len(history) > 0 && history[0] != nil {
 		histories = history[0]
@@ -159,41 +161,49 @@ func withWorkerProfileAvailability(profiles []protocol.WorkerProfile, nodes []pr
 	return out
 }
 
-// workerProfileAction verifies the requesting session and resolves new models
+// profileCheckLimit is the bound of the live check. The gateway supplies it.
+func (c *Coordinator) profileCheckLimit() time.Duration {
+	if c.deps.ProfileCheckLimit != nil {
+		return c.deps.ProfileCheckLimit()
+	}
+	return 0
+}
+
+// ProfileAction verifies the requesting session and resolves new models
 // against the live lists before changing the network roster. The live check is
-// bounded by ProfileCheckTimeout, so a caller never waits past its own bound.
-func (g *Gateway) workerProfileAction(ctx context.Context, nodeID, action string, p protocol.WorkerProfileFrame, validate ...bool) (any, error) {
+// bounded by ProfileCheckLimit, so a caller never waits past its own bound.
+func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, p protocol.WorkerProfileFrame, validate ...bool) (any, error) {
 	// The roster is public, like charters: any caller but a worker may read
 	// it, the CTO included. Changes also need a session on this machine.
 	if action == "worker.profile.list" {
-		if agent, ok, err := g.store.agentStored(p.Requester); err != nil {
+		if agent, ok, err := c.deps.AgentStored(p.Requester); err != nil {
 			return nil, err
 		} else if ok && agent.Worker != nil {
 			return nil, reject("worker profiles require a non-worker session on this machine")
 		}
-		profiles, err := g.store.WorkerProfiles()
+		profiles, err := c.store.WorkerProfiles()
 		if err != nil {
 			return nil, err
 		}
-		nodes, err := g.nodesWithState()
+		nodes, err := c.deps.NodesWithState()
 		if err != nil {
 			return nil, err
 		}
-		scores, err := g.store.scores()
+		scores, err := c.store.Scores()
 		if err != nil {
 			return nil, err
 		}
 		history := map[string]map[string]bool{}
-		for _, p := range profiles {
-			nodesWithRuns, err := g.store.profileSuccessNodes(p)
+		for _, profile := range profiles {
+			nodesWithRuns, err := c.store.ProfileSuccessNodes(profile)
 			if err != nil {
 				return nil, err
 			}
-			history[p.Name] = nodesWithRuns
+			history[profile.Name] = nodesWithRuns
 		}
-		return withWorkerProfileAvailability(profiles, nodes, scores, history), nil
+		return WithWorkerProfileAvailability(profiles, nodes, scores, history), nil
 	}
-	agent, ok, err := g.store.agentStored(p.Requester)
+	agent, ok, err := c.deps.AgentStored(p.Requester)
 	if err != nil {
 		return nil, err
 	}
@@ -208,10 +218,10 @@ func (g *Gateway) workerProfileAction(ctx context.Context, nodeID, action string
 		if len(validate) > 0 && validate[0] {
 			return nil, nil
 		}
-		if err := g.store.RemoveWorkerProfile(p.Name, workerProfileActor(p.Actor)); err != nil {
+		if err := c.store.RemoveWorkerProfile(p.Name, WorkerProfileActor(p.Actor)); err != nil {
 			return nil, err
 		}
-		g.store.Event("worker_profile.remove", nodeID, p.Requester, "", p.Name)
+		c.event("worker_profile.remove", nodeID, p.Requester, "", p.Name)
 		return map[string]bool{"removed": true}, nil
 	case "worker.profile.add":
 		harness := strings.ToLower(strings.TrimSpace(p.Harness))
@@ -236,12 +246,12 @@ func (g *Gateway) workerProfileAction(ctx context.Context, nodeID, action string
 				return nil, reject("unknown effort %q", effort)
 			}
 		}
-		nodes, err := g.store.Nodes()
+		nodes, err := c.deps.Nodes()
 		if err != nil {
 			return nil, err
 		}
-		machines := cleanMachines(p.Machines)
-		targets, err := g.profileTargets(nodes, harness, machines)
+		machines := CleanMachines(p.Machines)
+		targets, err := c.ProfileTargets(nodes, harness, machines)
 		if err != nil {
 			return nil, err
 		}
@@ -255,16 +265,21 @@ func (g *Gateway) workerProfileAction(ctx context.Context, nodeID, action string
 			models []string
 		}
 		var lists []liveList
-		checkCtx, cancel := context.WithTimeout(ctx, g.profileCheckLimit())
+		checkCtx, cancel := context.WithCancel(ctx)
+		if limit := c.profileCheckLimit(); limit > 0 {
+			cancel()
+			checkCtx, cancel = context.WithTimeout(ctx, limit)
+		}
 		defer cancel()
 		checkErr := func(err error) error {
-			if checkCtx.Err() != nil {
-				return reject("the model check did not finish within %s", g.profileCheckLimit())
+			limit := c.profileCheckLimit()
+			if limit > 0 && checkCtx.Err() != nil {
+				return reject("the model check did not finish within %s", limit)
 			}
 			return reject("%v", err)
 		}
 		for _, node := range targets {
-			live, err := g.liveModels(checkCtx, node, harness, "")
+			live, err := c.deps.LiveModels(checkCtx, node, harness, "")
 			if err != nil {
 				return nil, checkErr(err)
 			}
@@ -276,21 +291,21 @@ func (g *Gateway) workerProfileAction(ctx context.Context, nodeID, action string
 				return nil, reject("machine %s could not list %s models live: %s", node.Hostname, harness, listed.Error)
 			}
 			lists = append(lists, liveList{node: node, models: listed.Models})
-			used, err := g.store.ModelUsage(node.NodeID, harness, protocol.ModelUsageDays*24*time.Hour)
+			used, err := c.deps.ModelUsage(node.NodeID, harness, protocol.ModelUsageDays*24*time.Hour)
 			if err != nil {
 				return nil, err
 			}
 			for id, n := range used {
 				usage[id] += n
 			}
-			failures, err := g.store.FailedModels(node.NodeID, harness)
+			failures, err := c.deps.FailedModels(node.NodeID, harness)
 			if err != nil {
 				return nil, err
 			}
 			for id := range failures {
 				failed[id] = true
 			}
-			successes, err := g.store.SucceededModels(node.NodeID, harness)
+			successes, err := c.deps.SucceededModels(node.NodeID, harness)
 			if err != nil {
 				return nil, err
 			}
@@ -333,7 +348,7 @@ func (g *Gateway) workerProfileAction(ctx context.Context, nodeID, action string
 			}
 		}
 		if p.Test {
-			tested, err := g.testModel(checkCtx, targets[0], harness, resolved, effort)
+			tested, err := c.deps.TestModel(checkCtx, targets[0], harness, resolved, effort)
 			if err != nil {
 				return nil, checkErr(err)
 			}
@@ -351,15 +366,22 @@ func (g *Gateway) workerProfileAction(ctx context.Context, nodeID, action string
 		if len(name) > 300 || strings.ContainsAny(name, "\r\n\x00") {
 			return nil, reject("bad profile name")
 		}
-		profile := protocol.WorkerProfile{Name: name, Harness: harness, Model: resolved, Effort: effort, Machines: machines, AddedBy: p.Requester, AddedAt: g.store.now().Unix()}
+		profile := protocol.WorkerProfile{Name: name, Harness: harness, Model: resolved, Effort: effort, Machines: machines, AddedBy: p.Requester, AddedAt: c.now().Unix()}
 		if len(validate) > 0 && validate[0] {
 			return nil, nil
 		}
-		if err := g.store.AddWorkerProfile(profile, workerProfileActor(p.Actor)); err != nil {
+		if err := c.store.AddWorkerProfile(profile, WorkerProfileActor(p.Actor)); err != nil {
 			return nil, err
 		}
-		g.store.Event("worker_profile.add", nodeID, p.Requester, "", name)
+		c.event("worker_profile.add", nodeID, p.Requester, "", name)
 		return profile, nil
 	}
 	return nil, reject("unknown worker profile action")
+}
+
+// event tells the gateway's event log about a roster change.
+func (c *Coordinator) event(kind, nodeID, sessionID, messageID, detail string) {
+	if c.deps.Event != nil {
+		c.deps.Event(kind, nodeID, sessionID, messageID, detail)
+	}
 }
