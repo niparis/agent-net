@@ -23,6 +23,7 @@ import (
 
 	"github.com/coder/websocket"
 	delegated "github.com/niparis/agent-net/internal/authority"
+	"github.com/niparis/agent-net/internal/delivery"
 	"github.com/niparis/agent-net/internal/funnel"
 	"github.com/niparis/agent-net/internal/linkkeepalive"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -118,13 +119,12 @@ type Gateway struct {
 	modelMu    sync.Mutex
 	modelCache map[string]gatewayModelCacheEntry
 	// backupMu runs one gateway backup at a time.
-	backupMu         sync.Mutex
-	ca               *authority
-	cert             tls.Certificate
-	fp               string
-	pin              string
-	logger           *log.Logger
-	stepDispatchRuns atomic.Int64
+	backupMu sync.Mutex
+	ca       *authority
+	cert     tls.Certificate
+	fp       string
+	pin      string
+	logger   *log.Logger
 	// adminToken guards /v1/admin. It is new on every start and is written
 	// to admin.json in the data dir, which only the local user can read.
 	adminToken string
@@ -142,23 +142,18 @@ type Gateway struct {
 	// (client_errors.go). It is nil in a Gateway not made by New.
 	clientErrs *clientErrorStats
 
-	// Step task batching and coalescing.
+	// Step task batching and coalescing. The windows are read live by the
+	// delivery coordinator, which owns the batch map and its timers.
 	stepTaskQuietWindow  time.Duration
 	stepTaskRecentWindow time.Duration
 	stepTaskBatchCap     int
-	nudgeMu              sync.Mutex
-	stepBatchesMu        sync.Mutex
-	stepBatches          map[string]*stepTaskBatch
-	stepBatchGen         uint64 // under stepBatchesMu
-	lastReportMu         sync.Mutex
-	lastReportBySession  map[string]time.Time
-	// waitingLog keeps the last delivery.waiting_work text per project, so a
-	// pass that finds no change logs nothing.
-	waitingLog seenLog
 	// onStepBatchFlushed is a test hook, called after a batch leaves the map
 	// and before its message is stored, to reproduce a dispatch that overlaps
 	// the quiet-window flush.
 	onStepBatchFlushed func(session string)
+	// deliveryOnce makes the delivery coordinator once; deliveryCoord holds it.
+	deliveryOnce  sync.Once
+	deliveryCoord atomic.Pointer[delivery.Coordinator]
 
 	mu                sync.Mutex
 	conns             map[string]*nodeConn
@@ -379,8 +374,7 @@ func New(opts Options) (*Gateway, error) {
 	}
 	g := &Gateway{limiter: ratelimit.New(ratelimit.Config{}, opts.Now), opts: opts, store: store, ca: ca, cert: cert, fp: fp, pin: pin, logger: logger, reqs: newRequestStats(time.Now()), clientErrs: newClientErrorStats(),
 		appsDone: make(chan struct{}), adminToken: protocol.NewToken(), conns: map[string]*nodeConn{}, timers: map[string]*offlineTimer{},
-		enrollLimit: newEnrollLimiter(opts.Now),
-		stepBatches: make(map[string]*stepTaskBatch), lastReportBySession: make(map[string]time.Time),
+		enrollLimit:         newEnrollLimiter(opts.Now),
 		stepTaskQuietWindow: opts.StepTaskQuietWindow, stepTaskRecentWindow: opts.StepTaskRecentWindow, stepTaskBatchCap: opts.StepTaskBatchCap,
 		freeze: newFreezeTracker(opts), freezeStop: make(chan struct{})}
 	if err := g.initWorkerQueueCount(); err != nil {
@@ -429,14 +423,9 @@ func (g *Gateway) Close() error {
 	for _, t := range g.timers {
 		t.timer.Stop()
 	}
-	g.stepBatchesMu.Lock()
-	for _, b := range g.stepBatches {
-		if b.timer != nil {
-			b.timer.Stop()
-		}
+	if dc := g.deliveryCoord.Load(); dc != nil {
+		dc.Close()
 	}
-	g.stepBatches = nil
-	g.stepBatchesMu.Unlock()
 	conns := make([]*nodeConn, 0, len(g.conns))
 	for _, c := range g.conns {
 		conns = append(conns, c)

@@ -14,18 +14,18 @@ import (
 func TestSlowStepDispatchCount(t *testing.T) {
 	t.Parallel()
 	g, logs := loggedGateway(t)
-	g.stepDispatchRuns.Store(60)
+	g.delivery().SetDispatchRuns(60)
 	g.logStepDispatchCount()
 	if strings.Contains(logs.String(), "step.dispatch_count") {
 		t.Fatal(logs.String())
 	}
 	logs.Reset()
-	g.stepDispatchRuns.Store(61)
+	g.delivery().SetDispatchRuns(61)
 	g.logStepDispatchCount()
 	if !strings.Contains(logs.String(), "event=step.dispatch_count level=debug count=61") {
 		t.Fatal(logs.String())
 	}
-	if g.stepDispatchRuns.Load() != 0 {
+	if g.delivery().SwapDispatchRuns() != 0 {
 		t.Fatal("count not reset")
 	}
 }

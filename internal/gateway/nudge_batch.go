@@ -12,8 +12,6 @@ import (
 const nudgeLookahead = time.Hour
 
 type nudgeCollectionKey struct{}
-type nudgeDueKey struct{}
-type nudgeSeedKey struct{}
 type nudgeCollection struct{ messages []protocol.Message }
 
 // dueNudgeSessions supplies triggers from mechanisms other than step tasks.
@@ -41,38 +39,11 @@ func (s *Store) dueNudgeSessions(stuck time.Duration, snapshot ...string) (map[s
 	if stuck <= 0 {
 		return out, nil
 	}
-	leads, err := callerLeadsJSON(s.db, snapshot...)
+	stuckSessions, err := s.delivery().DueStuckSessions(stuck, snapshot...)
 	if err != nil {
 		return nil, err
 	}
-	top, err := ctoSessionQ(s.db)
-	if err != nil {
-		return nil, err
-	}
-	rows, err = s.db.Query(`WITH `+callerHoldersSQL+` SELECT DISTINCT COALESCE(NULLIF(h.id,''),?) FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision JOIN holders h ON h.task=t.rowid
- WHERE `+stepNotWaitingSQL+` AND t.claimed_by='' AND (t.step<>'verify' OR t.after_merge=0 OR t.stuck_notified=0)
- AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged'))
- AND c.caller<>'' AND t.created_at<=? AND EXISTS(SELECT 1 FROM sessions WHERE id=c.caller)
- AND NOT EXISTS(SELECT 1 FROM messages WHERE sender='agent-net' AND idem_key='delivery:stuck:' || t.change_id || ':' || t.revision || ':' || t.step || ':' || t.for_step || ':' || t.after_merge)`, leads, top, s.now().Unix(), s.now().Add(-stuck).Unix())
-	if err != nil {
-		return nil, err
-	}
-	var stuckSessions []string
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			break
-		}
-		stuckSessions = append(stuckSessions, id)
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range stuckSessions {
+	for id := range stuckSessions {
 		out[id] = true
 	}
 	return out, nil
@@ -84,7 +55,18 @@ func (g *Gateway) dispatchNudge(ctx context.Context, m protocol.Message) {
 		return
 	}
 	// Quiet-window flushes enter the same pass with their already stored message.
-	g.dispatchStepTasks(context.WithValue(ctx, nudgeSeedKey{}, m))
+	g.delivery().DispatchStepTasksWithSeed(ctx, m)
+}
+
+// beginNudgeBatch collects the messages one dispatch pass sends, so they leave
+// in one combined nudge. It starts from seed, a message already stored.
+func (g *Gateway) beginNudgeBatch(ctx context.Context, seed protocol.Message) (context.Context, func()) {
+	batch := &nudgeCollection{}
+	if seed.ID != "" {
+		batch.messages = append(batch.messages, seed)
+	}
+	ctx = context.WithValue(ctx, nudgeCollectionKey{}, batch)
+	return ctx, func() { g.flushNudges(ctx, batch) }
 }
 
 func (g *Gateway) flushNudges(ctx context.Context, batch *nudgeCollection) bool {

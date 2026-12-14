@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"database/sql"
+	"encoding/json"
 	"time"
 )
 
@@ -11,6 +12,68 @@ import (
 type leadDB interface {
 	QueryRow(string, ...any) *sql.Row
 	Query(string, ...any) (*sql.Rows, error)
+}
+
+type mergerLeads map[string]string
+
+// loadMergerLeads uses the same tree as the session view, then checks all
+// candidate parents together so the number of reads does not grow per merger.
+func loadMergerLeads(q leadDB, caller string) (mergerLeads, error) {
+	query := `SELECT DISTINCT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,'')
+		FROM delivery_step_tasks t CROSS JOIN delivery_changes c ON c.id=t.change_id
+		JOIN sessions s ON s.id=c.caller LEFT JOIN agents a ON a.id=s.agent_id
+		WHERE t.step IN ('accept','review') AND (COALESCE(a.role,'')='merger' OR EXISTS(SELECT 1 FROM repos r WHERE r.merger_session=s.id))`
+	var args []any
+	if caller != "" {
+		query = `SELECT s.id,COALESCE(s.agent_id,''),COALESCE(s.repo_id,'') FROM sessions s
+			LEFT JOIN agents a ON a.id=s.agent_id WHERE s.id=?
+			AND (COALESCE(a.role,'')='merger' OR EXISTS(SELECT 1 FROM repos r WHERE r.merger_session=s.id))`
+		args = append(args, caller)
+	}
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	var mergers []placeSession
+	for rows.Next() {
+		var p placeSession
+		if err := rows.Scan(&p.id, &p.agent, &p.repo); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		mergers = append(mergers, p)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	parents := mergerLeads{}
+	if len(mergers) == 0 {
+		return parents, nil
+	}
+	// The rule of sessionLeadQ on one read of the tree, shared by all mergers.
+	tree, err := loadPlaceGraph(q)
+	if err != nil {
+		return nil, err
+	}
+	for _, merger := range mergers {
+		parents[merger.id], _ = sessionParent(merger, tree)
+	}
+	data, err := json.Marshal(parents)
+	if err != nil {
+		return nil, err
+	}
+	var validated string
+	err = q.QueryRow(`SELECT json_group_object(j.key,COALESCE(s.id,'')) FROM json_each(?) j
+		LEFT JOIN sessions s ON s.id=j.value AND s.worker='' AND s.harness NOT IN ('owner','bot','cto')`, string(data)).Scan(&validated)
+	if err != nil {
+		return nil, err
+	}
+	err = json.Unmarshal([]byte(validated), &parents)
+	return parents, err
 }
 
 // repoTopAgentOfSQL is the lead of the Repo named by a SQL expression. A NULL

@@ -134,3 +134,32 @@ func (s *Store) storeRedirectReminder(tx *sql.Tx, conv, request, to, body, key s
 	s.event(tx, "msg.stored", "", m.From, m.ID, "type=notification by=agent-net redirect="+request)
 	return m, true, nil
 }
+
+// formatAge writes a duration in the compact form the notices use.
+func formatAge(d time.Duration) string {
+	d = d.Round(time.Second)
+	if d <= 0 {
+		return "0s"
+	}
+	if d >= time.Hour {
+		h := int(d / time.Hour)
+		m := int((d % time.Hour) / time.Minute)
+		s := int((d % time.Minute) / time.Second)
+		if m == 0 && s == 0 {
+			return fmt.Sprintf("%dh", h)
+		}
+		if s == 0 {
+			return fmt.Sprintf("%dh%dm", h, m)
+		}
+		return fmt.Sprintf("%dh%dm%ds", h, m, s)
+	}
+	if d >= time.Minute {
+		m := int(d / time.Minute)
+		s := int((d % time.Minute) / time.Second)
+		if s == 0 {
+			return fmt.Sprintf("%dm", m)
+		}
+		return fmt.Sprintf("%dm%ds", m, s)
+	}
+	return fmt.Sprintf("%ds", int(d/time.Second))
+}

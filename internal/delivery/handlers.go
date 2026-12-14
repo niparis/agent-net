@@ -1,26 +1,28 @@
-package gateway
+package delivery
 
-// The delivery pipeline (decision 0057, docs/design/delivery-pipeline.md):
-// the gateway stores changes, revisions and evidence, and routes ready steps
-// assigned to graph nodes. A merge pass is refused until its required
-// evidence has passed.
+// The delivery frames a daemon sends: changes, steps, evidence and the one
+// owner answer. The coordinator routes each to the store.
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// Page sizes of change.list.
-const (
-	changeListDefault = 25
-	changeListMax     = 100
-)
+// handbackCallerKey names the caller session whose hand-back carries a worker
+// notice, so its caller task can join that notice in the same quiet window.
+type handbackCallerKey struct{}
 
-const changeColumns = `id, project, machine, branch, target_branch, base_commit, head_commit, uncommitted, revision, origin, caller, title, difficulty, state, merged_commit, created_at, updated_at, risk, sensitive_path, done`
+func decode[T any](raw []byte) (T, error) {
+	var v T
+	err := json.Unmarshal(raw, &v)
+	return v, err
+}
 
-// handleDelivery answers the delivery pipeline frames from a daemon.
-func (g *Gateway) handleDelivery(ctx context.Context, nc *nodeConn, typ string, raw []byte) (any, bool, error) {
+// HandleFrame answers the delivery pipeline frames from a daemon. validOwner
+// says whether an owner id belongs to an online owner session on this node.
+func (c *Coordinator) HandleFrame(ctx context.Context, nodeID, typ string, raw []byte, validOwner func(owner string) bool) (any, bool, error) {
 	var (
 		data any
 		err  error
@@ -31,13 +33,13 @@ func (g *Gateway) handleDelivery(ctx context.Context, nc *nodeConn, typ string, 
 		if derr != nil {
 			return nil, true, reject("bad %s", typ)
 		}
-		data, err = g.store.ReconcileChange(nc.id, q)
+		data, err = c.store.ReconcileChange(nodeID, q)
 	case protocol.FrameChangeSubmit:
 		q, derr := decode[protocol.ChangeSubmitRequest](raw)
 		if derr != nil {
 			return nil, true, reject("bad %s", typ)
 		}
-		data, err = g.store.SubmitChange(nc.id, q)
+		data, err = c.store.SubmitChange(nodeID, q)
 		if q.WithWorkerNotice && q.Origin.Kind == protocol.OriginWorker {
 			ctx = context.WithValue(ctx, handbackCallerKey{}, q.SessionID)
 		}
@@ -46,10 +48,10 @@ func (g *Gateway) handleDelivery(ctx context.Context, nc *nodeConn, typ string, 
 		if derr != nil {
 			return nil, true, reject("bad %s", typ)
 		}
-		data, err = g.store.ReportStep(nc.id, q)
+		data, err = c.store.ReportStep(nodeID, q)
 	case protocol.FrameDeliveryOwnerAnswer:
 		p, derr := decode[protocol.DeliveryOwnerAnswerFrame](raw)
-		if derr != nil || !g.validToolOwner(nc, p.Owner) {
+		if derr != nil || validOwner == nil || !validOwner(p.Owner) {
 			return nil, true, reject("owner authority required")
 		}
 		if !p.WordsVerified {
@@ -57,32 +59,32 @@ func (g *Gateway) handleDelivery(ctx context.Context, nc *nodeConn, typ string, 
 		}
 		q := protocol.StepReportRequest{SessionID: p.Session, ChangeID: p.Request.Change, StepRef: p.Request.StepRef,
 			Result: p.Request.Result, Commit: p.Request.Commit, Fields: p.Request.Fields, DoneBy: protocol.EvidenceByOwner, Note: p.Request.Note}
-		data, err = g.store.ReportOwnerStep(nc.id, q, p.Request.OwnerWords)
+		data, err = c.store.ReportOwnerStep(nodeID, q, p.Request.OwnerWords)
 	case protocol.FrameStepClaim:
 		q, derr := decode[protocol.StepClaimRequest](raw)
 		if derr != nil {
 			return nil, true, reject("bad %s", typ)
 		}
-		data, err = g.store.ClaimStep(nc.id, q)
+		data, err = c.store.ClaimStep(nodeID, q)
 	case protocol.FrameChangeGet:
 		q, derr := decode[protocol.ChangeGetRequest](raw)
 		if derr != nil {
 			return nil, true, reject("bad %s", typ)
 		}
-		data, err = g.store.GetChange(q.ChangeID)
+		data, err = c.store.GetChange(q.ChangeID)
 	case protocol.FrameChangeList:
 		q, derr := decode[protocol.ChangeListRequest](raw)
 		if derr != nil {
 			return nil, true, reject("bad %s", typ)
 		}
-		data, err = g.store.ListChanges(q)
+		data, err = c.store.ListChanges(q)
 	case protocol.FrameDeliveryNeedsPush:
 		q, derr := decode[protocol.DeliveryNeedsPushRequest](raw)
 		if derr != nil || q.Project == "" || len(q.Project) > protocol.ProjectMaxFieldLen {
 			return nil, true, reject("bad %s", typ)
 		}
 		var needed bool
-		needed, err = g.store.DeliveryNeedsPush(q.Project, nc.id, q.CallerSessionID)
+		needed, err = c.store.DeliveryNeedsPush(q.Project, nodeID, q.CallerSessionID)
 		data = protocol.DeliveryNeedsPushResult{NeedsPush: needed}
 	default:
 		return nil, false, nil
@@ -93,23 +95,43 @@ func (g *Gateway) handleDelivery(ctx context.Context, nc *nodeConn, typ string, 
 	if typ == protocol.FrameStepReport {
 		q, derr := decode[protocol.StepReportRequest](raw)
 		if derr == nil && q.SessionID != "" {
-			g.recordSessionReport(q.SessionID)
+			c.recordSessionReport(q.SessionID)
 		}
 	}
 	if typ == protocol.FrameDeliveryOwnerAnswer {
 		p, derr := decode[protocol.DeliveryOwnerAnswerFrame](raw)
 		if derr == nil && p.Session != "" {
-			g.recordSessionReport(p.Session)
+			c.recordSessionReport(p.Session)
 		}
 	}
 	if typ == protocol.FrameChangeSubmit || typ == protocol.FrameStepReport || typ == protocol.FrameDeliveryOwnerAnswer {
-		g.dispatchStepTasks(ctx)
+		c.dispatchStepTasks(ctx, protocol.Message{})
 	}
 	if typ == protocol.FrameStepReport || typ == protocol.FrameDeliveryOwnerAnswer {
 		result := data.(protocol.StepReportResult)
-		if node, err := g.store.SessionNode(result.Change.Change.Caller); err == nil && node != "" {
-			g.dispatchPending(ctx, node, false)
+		if c.deps.SessionNode != nil {
+			if node, err := c.deps.SessionNode(result.Change.Change.Caller); err == nil && node != "" && c.deps.DispatchPending != nil {
+				c.deps.DispatchPending(ctx, node, false)
+			}
 		}
 	}
 	return data, true, nil
+}
+
+// HandleTestRun stores one suite that a machine's test-run finished. A run is
+// kept only for a session of the sending machine that holds a claim on a test
+// step; any other run is dropped because no change can own it.
+func (c *Coordinator) HandleTestRun(nodeID, typ string, raw []byte) (data any, ok bool, err error) {
+	if typ != protocol.FrameNodeTestRun {
+		return nil, false, nil
+	}
+	rec, err := decode[protocol.TestRun](raw)
+	if err != nil || rec.SessionID == "" || rec.Command == "" {
+		return nil, true, reject("bad node.test_run")
+	}
+	result, err := c.store.RecordTestRun(nodeID, rec)
+	if err != nil {
+		return nil, true, err
+	}
+	return result, true, nil
 }

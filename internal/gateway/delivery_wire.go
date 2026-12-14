@@ -1,8 +1,8 @@
 package gateway
 
-// The delivery pipeline's store lives in internal/delivery. This file keeps
-// its one store on the gateway and forwards the signatures that gateway code
-// and the package's tests already use.
+// The delivery pipeline's store and coordinator live in internal/delivery.
+// This file keeps its one of each on the gateway and forwards the signatures
+// that gateway code and the package's tests already use.
 
 import (
 	"context"
@@ -22,26 +22,12 @@ func deliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
 
 // The delivery SQL and key prefixes are shared with gateway statements.
 const (
-	callerEscalationPrefix = delivery.CallerEscalationPrefix
-	sessionNoticeSQL       = delivery.SessionNoticeSQL
-	stepNotWaitingSQL      = delivery.StepNotWaitingSQL
-	unlinkedStepWhere      = delivery.UnlinkedStepWhere
-	emptyNudgeWhere        = delivery.EmptyNudgeWhere
-	stepNodePrefix         = delivery.StepNodePrefix
-	callerHoldersSQL       = delivery.CallerHoldersSQL
-	callerTaskOwner        = "/caller"
-	delegateTaskOwner      = "/delegate"
-	mergerTaskOwner        = "/merger"
+	unlinkedStepWhere = delivery.UnlinkedStepWhere
+	emptyNudgeWhere   = delivery.EmptyNudgeWhere
+	callerTaskOwner   = "/caller"
+	delegateTaskOwner = "/delegate"
+	mergerTaskOwner   = "/merger"
 )
-
-var (
-	liveSessionSQL       = delivery.LiveSessionSQL
-	callerHolderLive     = delivery.CallerHolderLive
-	callerOfferedSession = delivery.CallerOfferedSession
-	callerLiveSession    = delivery.CallerLiveSession
-)
-
-func ownsOtherStepSQL(a string) string { return delivery.OwnsOtherStepSQL(a) }
 
 // deliveryQuerier is a *sql.DB or a *sql.Tx.
 type deliveryQuerier = delivery.Querier
@@ -71,27 +57,23 @@ func (d deliverySession) family() string {
 	return protocol.ModelFamily(d.harness, d.model)
 }
 
-func callerLeadsFromContext(ctx context.Context) []string {
-	return delivery.CallerLeadsFromContext(ctx)
-}
-
 // callerHolder is the session that holds a caller's step.
-type callerLeadsKey = delivery.CallerLeadsKey
-
-func verifyReminderDue(ready, last time.Time) time.Time {
-	return delivery.VerifyReminderDue(ready, last)
-}
-
 type callerHolder struct {
 	session  string
 	byParent bool
 }
 
-// callerOnlyHolds keeps caller step tasks quiet while a caller does its own.
-type callerOnlyHolds struct{ inner *delivery.CallerOnlyHolds }
-
-func (h *callerOnlyHolds) holds(change, owner string, createdAt int64, session string) bool {
-	return h.inner.Holds(change, owner, createdAt, session)
+// nodeTaskTarget is one queued step task that a dispatch may hand out.
+type nodeTaskTarget struct {
+	id, owner, session string
+	revision           int
+	ref                protocol.StepRef
+	urgent             bool
+	createdAt          int64
+	isReminder         bool
+	wasNotified        bool // Includes expired notices; a pause must not reclassify these as first notices.
+	pullForward        bool
+	noticeDue          int64
 }
 
 // toDeliveryTarget converts the dispatch target to the store's target.
@@ -126,7 +108,8 @@ func (s *Store) delivery() *delivery.Store {
 				c, err := s.resolveRepoContext(project)
 				return c.Repo, c.Settings, err
 			},
-			ReadStamp: func() uint64 { return s.readStamp(topicTables[protocol.TopicChanges]) },
+			ReadStamp:  func() uint64 { return s.readStamp(topicTables[protocol.TopicChanges]) },
+			TopSession: func() (string, error) { return ctoSessionQ(s.db) },
 			MergerLeads: func(q delivery.Querier, caller string) (map[string]string, error) {
 				return loadMergerLeads(q, caller)
 			},
@@ -168,6 +151,112 @@ func wrapDeliveryErr(err error) error {
 		return Rejection(r.Error())
 	}
 	return err
+}
+
+// delivery returns the coordinator, made once with callbacks that read the
+// gateway's live fields, so a test hook set after start is still seen.
+func (g *Gateway) delivery() *delivery.Coordinator {
+	g.deliveryOnce.Do(func() {
+		g.deliveryCoord.Store(delivery.NewCoordinator(g.store.delivery(), delivery.CoordDeps{
+			QuietWindow:  g.quietWindow,
+			RecentWindow: g.recentWindow,
+			BatchCap:     g.batchCap,
+			OnBatchFlushed: func(session string) {
+				if g.onStepBatchFlushed != nil {
+					g.onStepBatchFlushed(session)
+				}
+			},
+			WakeTimeout:         wakeTimeout,
+			LogLine:             g.logLine,
+			StartLoop:           func(name string) func() { return g.startLoop(name) },
+			SessionNode:         g.store.SessionNode,
+			AgentStored:         g.store.agentStored,
+			DispatchPending:     g.dispatchPending,
+			Dispatch:            g.dispatch,
+			WakeSession:         g.wakeSession,
+			WakeInFlight:        g.wakeInFlight,
+			DueNudgeSessions:    g.store.dueNudgeSessions,
+			RemindPendingBefore: g.store.remindPendingBefore,
+			BeginNudgeBatch:     g.beginNudgeBatch,
+			DispatchNudge:       g.dispatchNudge,
+		}))
+	})
+	return g.deliveryCoord.Load()
+}
+
+// quietWindow is the configured quiet window, or 0 for the coordinator's
+// default. It is read live, so a test that sets it after start is seen.
+func (g *Gateway) quietWindow() time.Duration {
+	if g.stepTaskQuietWindow > 0 {
+		return g.stepTaskQuietWindow
+	}
+	return g.opts.StepTaskQuietWindow
+}
+
+func (g *Gateway) recentWindow() time.Duration {
+	if g.stepTaskRecentWindow > 0 {
+		return g.stepTaskRecentWindow
+	}
+	return g.opts.StepTaskRecentWindow
+}
+
+func (g *Gateway) batchCap() int {
+	if g.stepTaskBatchCap > 0 {
+		return g.stepTaskBatchCap
+	}
+	return g.opts.StepTaskBatchCap
+}
+
+// Coordinator forwarding.
+
+func (g *Gateway) handleDelivery(ctx context.Context, nc *nodeConn, typ string, raw []byte) (any, bool, error) {
+	data, ok, err := g.delivery().HandleFrame(ctx, nc.id, typ, raw, func(owner string) bool { return g.validToolOwner(nc, owner) })
+	return data, ok, wrapDeliveryErr(err)
+}
+
+func (g *Gateway) handleTestRun(nc *nodeConn, typ string, raw []byte) (any, bool, error) {
+	data, ok, err := g.delivery().HandleTestRun(nc.id, typ, raw)
+	return data, ok, wrapDeliveryErr(err)
+}
+
+func (g *Gateway) dispatchStepTasks(ctx context.Context) {
+	g.delivery().DispatchStepTasks(ctx)
+}
+
+func (g *Gateway) checkStuckStepTasks(ctx context.Context, stuckLimit time.Duration) {
+	g.delivery().CheckStuckStepTasks(ctx, stuckLimit)
+}
+
+func (g *Gateway) wakeOfflineStepOwners(ctx context.Context, reminderCutoff int64, snapshot ...string) {
+	g.delivery().WakeOfflineStepOwners(ctx, reminderCutoff, snapshot...)
+}
+
+func (g *Gateway) escalateCallerSteps(ctx context.Context, stuckLimit time.Duration) {
+	g.delivery().EscalateCallerSteps(ctx, stuckLimit)
+}
+
+func (g *Gateway) syncWaitingWorkAsks(snapshot ...string) {
+	g.delivery().SyncWaitingWorkAsks(snapshot...)
+}
+
+func (g *Gateway) flushStepTasks(session string) {
+	g.delivery().FlushStepTasks(session)
+}
+
+func (g *Gateway) flushStepTasksArmed(session string, gen uint64) {
+	g.delivery().FlushStepTasksArmed(session, gen)
+}
+
+func (g *Gateway) flushStepTasksArmedContext(ctx context.Context, session string, gen uint64) {
+	g.delivery().FlushStepTasksArmedContext(ctx, session, gen)
+}
+
+func (g *Gateway) flushStepTaskBatches() {
+	g.delivery().FlushStepTaskBatches()
+}
+
+func (g *Gateway) pendingStepBatch(session string) (timerGen uint64, waiting int) {
+	return g.delivery().PendingBatch(session)
 }
 
 // Store methods used across the gateway.
@@ -234,23 +323,9 @@ func (s *Store) stepMessageCurrent(id string) (bool, error) {
 
 func (s *Store) stepReminderCutoff() int64 { return s.delivery().StepReminderCutoff() }
 
-func (s *Store) sessionHasRecentStepMessage(session string, recentWindow time.Duration) (bool, error) {
-	out, err := s.delivery().SessionHasRecentStepMessage(session, recentWindow)
-	return out, wrapDeliveryErr(err)
-}
-
 func (s *Store) stepMessageRecorded(t nodeTaskTarget, cutoff int64) (bool, error) {
 	out, err := s.delivery().StepMessageRecorded(toDeliveryTarget(t), cutoff)
 	return out, wrapDeliveryErr(err)
-}
-
-func (s *Store) stepMessageRecordedAt(t nodeTaskTarget, cutoff int64, at time.Time) (bool, error) {
-	out, err := s.delivery().StepMessageRecordedAt(toDeliveryTarget(t), cutoff, at)
-	return out, wrapDeliveryErr(err)
-}
-
-func (s *Store) clearTaskUrgent(t nodeTaskTarget) error {
-	return wrapDeliveryErr(s.delivery().ClearTaskUrgent(toDeliveryTarget(t)))
 }
 
 func (s *Store) stepTaskDeliverable(t nodeTaskTarget) (bool, error) {
@@ -261,10 +336,6 @@ func (s *Store) stepTaskDeliverable(t nodeTaskTarget) (bool, error) {
 func (s *Store) storeStepTaskMessage(t nodeTaskTarget) (protocol.Message, error) {
 	out, err := s.delivery().StoreStepTaskMessage(toDeliveryTarget(t))
 	return out, wrapDeliveryErr(err)
-}
-
-func (s *Store) storeStepTaskMessages(targets []nodeTaskTarget) (protocol.Message, error) {
-	return s.storeStepTaskMessagesInternal(targets, false)
 }
 
 func (s *Store) storeStepTaskMessagesInternal(targets []nodeTaskTarget, forceBatch bool) (protocol.Message, error) {
@@ -281,20 +352,8 @@ func (s *Store) stepWaiting(t nodeTaskTarget) (bool, string, error) {
 	return active, note, wrapDeliveryErr(err)
 }
 
-func (s *Store) wasWaiting(targets []nodeTaskTarget) string {
-	converted := make([]delivery.TaskTarget, len(targets))
-	for i, t := range targets {
-		converted[i] = toDeliveryTarget(t)
-	}
-	return s.delivery().WasWaiting(converted)
-}
-
 func (s *Store) stepContract(project, step string) string {
 	return s.delivery().StepContract(project, step)
-}
-
-func (s *Store) stepContracts(project string, refs []protocol.StepRef) string {
-	return s.delivery().StepContracts(project, refs)
 }
 
 func (s *Store) unownedCallerTasks(cutoff int64, snapshot ...string) ([]waitingCallerTask, error) {
@@ -309,21 +368,8 @@ func (s *Store) unownedCallerTasks(cutoff int64, snapshot ...string) ([]waitingC
 	return out, nil
 }
 
-func (s *Store) dropCallerEscalations(keep []string) error {
-	return wrapDeliveryErr(s.delivery().DropCallerEscalations(keep))
-}
-
-func (s *Store) repoLeadLiveness(repo string) (string, error) {
-	out, err := s.delivery().RepoLeadLiveness(repo)
-	return out, wrapDeliveryErr(err)
-}
-
 func (s *Store) trainRunNoticeTx(tx *sql.Tx, project string, e protocol.Evidence, now time.Time) error {
 	return wrapDeliveryErr(s.delivery().TrainRunNoticeTx(tx, project, e, now))
-}
-
-func (s *Store) callerOnlyHold(reminderCutoff int64) *callerOnlyHolds {
-	return &callerOnlyHolds{inner: s.delivery().CallerOnlyHold(reminderCutoff)}
 }
 
 // Store methods that tests call through the gateway package.
