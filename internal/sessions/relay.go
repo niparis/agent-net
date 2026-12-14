@@ -1,4 +1,4 @@
-package gateway
+package sessions
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -17,12 +18,12 @@ import (
 // checks the owner flag again against this gateway before it acts.
 
 const (
-	// sessionRelayWait is how long the gateway waits for the other machine to
+	// SessionRelayWait is how long the gateway waits for the other machine to
 	// answer a start, resume, stop or status question.
-	sessionRelayWait = 60 * time.Second
+	SessionRelayWait = 60 * time.Second
 )
 
-func isSessionRelay(typ string) bool {
+func IsSessionRelay(typ string) bool {
 	switch typ {
 	case protocol.FrameSessionStart, protocol.FrameSessionProposalStart, protocol.FrameSessionProposalClone, protocol.FrameSessionResume, protocol.FrameSessionStop, protocol.FrameSessionGet:
 		return true
@@ -30,9 +31,9 @@ func isSessionRelay(typ string) bool {
 	return false
 }
 
-// handleSessionRelay serves "session.start", "session.resume", "session.stop"
+// HandleSessionRelay serves "session.start", "session.resume", "session.stop"
 // and "session.get" from the owner's machine.
-func (g *Gateway) handleSessionRelay(ctx context.Context, nc *nodeConn, typ string, raw []byte) (any, error) {
+func (c *Coordinator) HandleSessionRelay(ctx context.Context, nodeID, typ string, raw []byte) (any, error) {
 	var relay struct {
 		protocol.SessionStartRequest
 		Owner     string `json:"owner_session"`
@@ -46,25 +47,25 @@ func (g *Gateway) handleSessionRelay(ctx context.Context, nc *nodeConn, typ stri
 	if relay.Owner == "" {
 		return nil, reject("a session relay needs the owner session")
 	}
-	owner, ok, err := g.store.Agent(relay.Owner)
+	owner, ok, err := c.store.agent(relay.Owner)
 	if err != nil {
 		return nil, err
 	}
-	if !ok || owner.NodeID != nc.id || !protocol.IsOwner(owner.Harness) || owner.Worker != nil {
+	if !ok || owner.NodeID != nodeID || !protocol.IsOwner(owner.Harness) || owner.Worker != nil {
 		return nil, reject("only the owner session of this machine may start, resume or stop a session")
 	}
 
-	nodeID := strings.TrimSpace(relay.NodeID)
-	if nodeID != "" {
-		if nodeID, err = g.sessionRelayNode(nodeID); err != nil {
+	selected := strings.TrimSpace(relay.NodeID)
+	if selected != "" {
+		if selected, err = c.SessionRelayNode(selected); err != nil {
 			return nil, err
 		}
 	}
 	sessionID := strings.TrimSpace(relay.SessionID)
 	switch typ {
 	case protocol.FrameSessionStart, protocol.FrameSessionProposalStart, protocol.FrameSessionProposalClone:
-		if nodeID == "" {
-			if nodeID, err = g.sessionStartNode(relay.SessionStartRequest); err != nil {
+		if selected == "" {
+			if selected, err = c.SessionStartNode(relay.SessionStartRequest); err != nil {
 				return nil, err
 			}
 		}
@@ -72,37 +73,35 @@ func (g *Gateway) handleSessionRelay(ctx context.Context, nc *nodeConn, typ stri
 		if sessionID == "" {
 			return nil, reject("%s needs session_id", typ)
 		}
-		a, ok, err := g.store.Agent(sessionID)
+		a, ok, err := c.store.agent(sessionID)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
 			return nil, reject("unknown session %q", sessionID)
 		}
-		nodeID = a.NodeID
+		selected = a.NodeID
 	case protocol.FrameSessionGet:
 		if relay.StartID == "" {
 			return nil, reject("session.get needs id")
 		}
-		if nodeID == "" {
+		if selected == "" {
 			return nil, reject("session.get needs the machine that holds the start")
 		}
 	}
-	if nodeID == "" {
+	if selected == "" {
 		return nil, reject("cannot tell which machine holds this session")
 	}
 
-	host := g.store.hostname(nodeID)
-	g.mu.Lock()
-	target := g.conns[nodeID]
-	g.mu.Unlock()
-	if target == nil {
-		return nil, reject("machine %s is offline", firstNonEmpty(host, nodeID))
+	host := c.hostname(selected)
+	online, sessionAgents := c.nodeOnline(selected)
+	if !online {
+		return nil, reject("machine %s is offline", org.FirstNonEmpty(host, selected))
 	}
-	if relay.AgentID != "" && !target.sessionAgents.Load() {
+	if relay.AgentID != "" && !sessionAgents {
 		return nil, reject("target daemon does not support Agent selection; upgrade it before starting this session")
 	}
-	frame := protocol.SessionOwnerRequest{Owner: relay.Owner, FromNode: nc.id,
+	frame := protocol.SessionOwnerRequest{Owner: relay.Owner, FromNode: nodeID,
 		SessionStartRequest: relay.SessionStartRequest, SessionID: sessionID, StartID: relay.StartID}
 	frameType := map[string]string{
 		protocol.FrameSessionStart:         protocol.FrameSessionOwnerStart,
@@ -112,13 +111,13 @@ func (g *Gateway) handleSessionRelay(ctx context.Context, nc *nodeConn, typ stri
 		protocol.FrameSessionStop:          protocol.FrameSessionOwnerStop,
 		protocol.FrameSessionGet:           protocol.FrameSessionOwnerGet,
 	}[typ]
-	cctx, cancel := context.WithTimeout(ctx, sessionRelayWait)
+	cctx, cancel := context.WithTimeout(ctx, c.sessionRelayWait())
 	defer cancel()
-	data, err := target.call(cctx, frameType, frame)
+	data, err := c.callNode(cctx, selected, frameType, frame)
 	if err != nil {
-		where := firstNonEmpty(host, nodeID)
+		where := org.FirstNonEmpty(host, selected)
 		switch {
-		case errors.Is(err, errNodeGone), errors.Is(err, context.DeadlineExceeded):
+		case errors.Is(err, ErrNodeGone), errors.Is(err, ErrNodeOffline), errors.Is(err, context.DeadlineExceeded):
 			return nil, reject("machine %s did not answer the session request: %v", where, err)
 		case strings.Contains(err.Error(), "unknown frame type"):
 			return nil, reject("machine %s runs an older agent-net: upgrade it there", where)
@@ -129,46 +128,46 @@ func (g *Gateway) handleSessionRelay(ctx context.Context, nc *nodeConn, typ stri
 	case protocol.FrameSessionStart, protocol.FrameSessionProposalStart, protocol.FrameSessionProposalClone, protocol.FrameSessionResume:
 		var res protocol.StartedSession
 		if err := json.Unmarshal(data, &res); err != nil {
-			return nil, reject("machine %s answered without a start", firstNonEmpty(host, nodeID))
+			return nil, reject("machine %s answered without a start", org.FirstNonEmpty(host, selected))
 		}
-		res.NodeID, res.Hostname = nodeID, firstNonEmpty(host, nodeID)
+		res.NodeID, res.Hostname = selected, org.FirstNonEmpty(host, selected)
 		if res.Status == "needs_trust" && res.Path != "" {
 			// The owner gets one ask, deduped by machine and folder, instead of
 			// an agent granting trust for itself.
-			g.raiseTrustAsk(relay.SessionID, nodeID, res.Hostname, res.Path, res.Project, relay.Owner, res.TrustMCPServers)
+			c.raiseTrustAsk(relay.SessionID, selected, res.Hostname, res.Path, res.Project, relay.Owner, res.TrustMCPServers)
 		}
 		if res.Status == "failed" {
 			return res, nil
 		}
-		g.logLine("session.started", "node", nodeID, "host", res.Hostname, "owner", relay.Owner,
-			"from_node", nc.id, "harness", res.Harness, "project", res.Project)
-		g.store.Event("session.started", nodeID, res.SessionID, "", strings.TrimPrefix(pairs(
-			"owner", relay.Owner, "from_node", nc.id, "harness", res.Harness, "project", res.Project), " "))
+		c.logLine("session.started", "node", selected, "host", res.Hostname, "owner", relay.Owner,
+			"from_node", nodeID, "harness", res.Harness, "project", res.Project)
+		c.store.event("session.started", selected, res.SessionID, "", strings.TrimPrefix(c.store.formatPairs(
+			"owner", relay.Owner, "from_node", nodeID, "harness", res.Harness, "project", res.Project), " "))
 		return res, nil
 	case protocol.FrameSessionStop:
 		var res protocol.SessionStopResult
 		if err := json.Unmarshal(data, &res); err != nil {
-			return nil, reject("machine %s answered without a stop", firstNonEmpty(host, nodeID))
+			return nil, reject("machine %s answered without a stop", org.FirstNonEmpty(host, selected))
 		}
-		g.logLine("session.stopped", "node", nodeID, "host", firstNonEmpty(host, nodeID),
-			"owner", relay.Owner, "from_node", nc.id, "session", sessionID)
-		g.store.Event("session.stopped", nodeID, sessionID, "", strings.TrimPrefix(pairs(
-			"owner", relay.Owner, "from_node", nc.id), " "))
+		c.logLine("session.stopped", "node", selected, "host", org.FirstNonEmpty(host, selected),
+			"owner", relay.Owner, "from_node", nodeID, "session", sessionID)
+		c.store.event("session.stopped", selected, sessionID, "", strings.TrimPrefix(c.store.formatPairs(
+			"owner", relay.Owner, "from_node", nodeID), " "))
 		return res, nil
 	case protocol.FrameSessionGet:
 		var res protocol.StartedSession
 		if err := json.Unmarshal(data, &res); err != nil {
-			return nil, reject("machine %s answered without a start", firstNonEmpty(host, nodeID))
+			return nil, reject("machine %s answered without a start", org.FirstNonEmpty(host, selected))
 		}
-		res.NodeID, res.Hostname = nodeID, firstNonEmpty(host, nodeID)
+		res.NodeID, res.Hostname = selected, org.FirstNonEmpty(host, selected)
 		return res, nil
 	}
 	return nil, reject("unknown session relay %q", typ)
 }
 
-// sessionRelayNode accepts a node ID or a host name for a machine.
-func (g *Gateway) sessionRelayNode(machine string) (string, error) {
-	nodes, err := g.store.Nodes()
+// SessionRelayNode accepts a node ID or a host name for a machine.
+func (c *Coordinator) SessionRelayNode(machine string) (string, error) {
+	nodes, err := c.nodes()
 	if err != nil {
 		return "", err
 	}
@@ -180,13 +179,13 @@ func (g *Gateway) sessionRelayNode(machine string) (string, error) {
 	return "", reject("no machine named %q", machine)
 }
 
-// sessionStartNode finds the one machine that holds a project.
-func (g *Gateway) sessionStartNode(p protocol.SessionStartRequest) (string, error) {
+// SessionStartNode finds the one machine that holds a project.
+func (c *Coordinator) SessionStartNode(p protocol.SessionStartRequest) (string, error) {
 	name := strings.TrimSpace(p.Project)
 	if name == "" {
 		return "", reject("session_start needs project")
 	}
-	projects, err := g.store.Projects("")
+	projects, err := c.projects("")
 	if err != nil {
 		return "", err
 	}
@@ -216,7 +215,7 @@ func (g *Gateway) sessionStartNode(p protocol.SessionStartRequest) (string, erro
 	return "", reject("project %q is on more than one machine: name the machine", name)
 }
 
-func parseReleaseVersion(v string) ([3]int, bool) {
+func ParseReleaseVersion(v string) ([3]int, bool) {
 	var out [3]int
 	if i := strings.IndexAny(v, "-+"); i >= 0 {
 		v = v[:i]
@@ -238,44 +237,41 @@ func parseReleaseVersion(v string) ([3]int, bool) {
 // folderRelayTarget runs the checks both folder relays share: the caller is
 // the owner session of its machine, and the machine that holds the folder is
 // online and new enough to serve relays. what names the action in refusals.
-func (g *Gateway) folderRelayTarget(nc *nodeConn, ownerID, node, what string) (target *nodeConn, nodeID, host string, err error) {
+func (c *Coordinator) folderRelayTarget(nodeID, ownerID, node, what string) (target string, selected, host string, err error) {
 	if ownerID == "" {
-		return nil, "", "", reject("a session relay needs the owner session")
+		return "", "", "", reject("a session relay needs the owner session")
 	}
-	owner, ok, err := g.store.Agent(ownerID)
+	owner, ok, err := c.store.agent(ownerID)
 	if err != nil {
-		return nil, "", "", err
+		return "", "", "", err
 	}
-	if !ok || owner.NodeID != nc.id || !protocol.IsOwner(owner.Harness) || owner.Worker != nil {
-		return nil, "", "", reject("only the owner session of this machine may %s", what)
+	if !ok || owner.NodeID != nodeID || !protocol.IsOwner(owner.Harness) || owner.Worker != nil {
+		return "", "", "", reject("only the owner session of this machine may %s", what)
 	}
-	nodeID = strings.TrimSpace(node)
-	if nodeID == "" {
-		return nil, "", "", reject("%s needs the machine that holds the folder", what)
+	selected = strings.TrimSpace(node)
+	if selected == "" {
+		return "", "", "", reject("%s needs the machine that holds the folder", what)
 	}
-	if nodeID, err = g.sessionRelayNode(nodeID); err != nil {
-		return nil, "", "", err
+	if selected, err = c.SessionRelayNode(selected); err != nil {
+		return "", "", "", err
 	}
-	host = g.store.hostname(nodeID)
-	g.mu.Lock()
-	target = g.conns[nodeID]
-	g.mu.Unlock()
-	if target == nil {
-		return nil, "", "", reject("machine %s is offline", firstNonEmpty(host, nodeID))
+	host = c.hostname(selected)
+	if online, _ := c.nodeOnline(selected); !online {
+		return "", "", "", reject("machine %s is offline", org.FirstNonEmpty(host, selected))
 	}
-	return target, nodeID, host, nil
+	return selected, selected, host, nil
 }
 
 // folderRelayCall asks the machine that holds the folder and turns its failures
 // into refusals the owner can read. An older machine does not know the frame.
-func folderRelayCall(ctx context.Context, target *nodeConn, frameType string, frame any, host, nodeID, what string) (json.RawMessage, error) {
-	cctx, cancel := context.WithTimeout(ctx, sessionRelayWait)
+func (c *Coordinator) folderRelayCall(ctx context.Context, target, frameType string, frame any, host, nodeID, what string) (json.RawMessage, error) {
+	cctx, cancel := context.WithTimeout(ctx, c.sessionRelayWait())
 	defer cancel()
-	data, err := target.call(cctx, frameType, frame)
+	data, err := c.callNode(cctx, target, frameType, frame)
 	if err != nil {
-		where := firstNonEmpty(host, nodeID)
+		where := org.FirstNonEmpty(host, nodeID)
 		switch {
-		case errors.Is(err, errNodeGone), errors.Is(err, context.DeadlineExceeded):
+		case errors.Is(err, ErrNodeGone), errors.Is(err, ErrNodeOffline), errors.Is(err, context.DeadlineExceeded):
 			return nil, reject("machine %s did not answer the %s: %v", where, what, err)
 		case strings.Contains(err.Error(), "unknown frame type"):
 			return nil, reject("machine %s runs an older agent-net: upgrade it there", where)
@@ -285,60 +281,60 @@ func folderRelayCall(ctx context.Context, target *nodeConn, frameType string, fr
 	return data, nil
 }
 
-// handleFolderTrustRelay serves "session.trust_folder": the owner's request to
+// HandleFolderTrustRelay serves "session.trust_folder": the owner's request to
 // trust a folder for Claude Code on another machine. Like a session start, the
 // gateway checks that the caller is the owner session of its machine and asks
 // the machine that holds the folder, which checks the owner flag again.
-func (g *Gateway) handleFolderTrustRelay(ctx context.Context, nc *nodeConn, raw []byte) (any, error) {
+func (c *Coordinator) HandleFolderTrustRelay(ctx context.Context, nodeID string, raw []byte) (any, error) {
 	var relay protocol.SessionFolderTrustRelay
 	if json.Unmarshal(raw, &relay) != nil {
 		return nil, reject("bad %s", protocol.FrameSessionTrustFolder)
 	}
-	target, nodeID, host, err := g.folderRelayTarget(nc, relay.Owner, relay.NodeID, "trust a folder")
+	target, selected, host, err := c.folderRelayTarget(nodeID, relay.Owner, relay.NodeID, "trust a folder")
 	if err != nil {
 		return nil, err
 	}
-	frame := protocol.SessionOwnerFolderTrust{Owner: relay.Owner, FromNode: nc.id, FolderTrustRequest: relay.FolderTrustRequest}
-	frame.NodeID = nodeID
-	data, err := folderRelayCall(ctx, target, protocol.FrameSessionOwnerTrustFolder, frame, host, nodeID, "folder trust")
+	frame := protocol.SessionOwnerFolderTrust{Owner: relay.Owner, FromNode: nodeID, FolderTrustRequest: relay.FolderTrustRequest}
+	frame.NodeID = selected
+	data, err := c.folderRelayCall(ctx, target, protocol.FrameSessionOwnerTrustFolder, frame, host, selected, "folder trust")
 	if err != nil {
 		return nil, err
 	}
 	var res protocol.FolderTrustResult
 	if err := json.Unmarshal(data, &res); err != nil {
-		return nil, reject("machine %s answered without a result", firstNonEmpty(host, nodeID))
+		return nil, reject("machine %s answered without a result", org.FirstNonEmpty(host, selected))
 	}
-	res.NodeID, res.Hostname = nodeID, firstNonEmpty(host, nodeID)
-	g.logLine("session.folder_trust", "node", nodeID, "host", res.Hostname, "owner", relay.Owner, "from_node", nc.id, "remove", relay.Remove)
-	g.store.Event("session.folder_trust", nodeID, "", "", strings.TrimPrefix(pairs("owner", relay.Owner, "from_node", nc.id), " "))
+	res.NodeID, res.Hostname = selected, org.FirstNonEmpty(host, selected)
+	c.logLine("session.folder_trust", "node", selected, "host", res.Hostname, "owner", relay.Owner, "from_node", nodeID, "remove", relay.Remove)
+	c.store.event("session.folder_trust", selected, "", "", strings.TrimPrefix(c.store.formatPairs("owner", relay.Owner, "from_node", nodeID), " "))
 	return res, nil
 }
 
-// handleFolderMCPRelay serves "session.mcp_servers": the owner's choice for the
+// HandleFolderMCPRelay serves "session.mcp_servers": the owner's choice for the
 // .mcp.json servers of a folder on another machine. It has its own frames, so a
 // gateway or machine that does not know them refuses and never runs a plain
 // folder trust instead.
-func (g *Gateway) handleFolderMCPRelay(ctx context.Context, nc *nodeConn, raw []byte) (any, error) {
+func (c *Coordinator) HandleFolderMCPRelay(ctx context.Context, nodeID string, raw []byte) (any, error) {
 	var relay protocol.SessionFolderMCPRelay
 	if json.Unmarshal(raw, &relay) != nil {
 		return nil, reject("bad %s", protocol.FrameSessionMCPServers)
 	}
-	target, nodeID, host, err := g.folderRelayTarget(nc, relay.Owner, relay.NodeID, "choose MCP servers")
+	target, selected, host, err := c.folderRelayTarget(nodeID, relay.Owner, relay.NodeID, "choose MCP servers")
 	if err != nil {
 		return nil, err
 	}
-	frame := protocol.SessionOwnerFolderMCP{Owner: relay.Owner, FromNode: nc.id, FolderMCPRequest: relay.FolderMCPRequest}
-	frame.NodeID = nodeID
-	data, err := folderRelayCall(ctx, target, protocol.FrameSessionOwnerMCPServers, frame, host, nodeID, "MCP server choice")
+	frame := protocol.SessionOwnerFolderMCP{Owner: relay.Owner, FromNode: nodeID, FolderMCPRequest: relay.FolderMCPRequest}
+	frame.NodeID = selected
+	data, err := c.folderRelayCall(ctx, target, protocol.FrameSessionOwnerMCPServers, frame, host, selected, "MCP server choice")
 	if err != nil {
 		return nil, err
 	}
 	var res protocol.FolderMCPResult
 	if err := json.Unmarshal(data, &res); err != nil {
-		return nil, reject("machine %s answered without a result", firstNonEmpty(host, nodeID))
+		return nil, reject("machine %s answered without a result", org.FirstNonEmpty(host, selected))
 	}
-	res.NodeID, res.Hostname = nodeID, firstNonEmpty(host, nodeID)
-	g.logLine("session.folder_mcp", "node", nodeID, "host", res.Hostname, "owner", relay.Owner, "from_node", nc.id, "choice", res.Choice, "undo", relay.Undo != nil)
-	g.store.Event("session.folder_mcp", nodeID, "", "", strings.TrimPrefix(pairs("owner", relay.Owner, "from_node", nc.id, "choice", res.Choice), " "))
+	res.NodeID, res.Hostname = selected, org.FirstNonEmpty(host, selected)
+	c.logLine("session.folder_mcp", "node", selected, "host", res.Hostname, "owner", relay.Owner, "from_node", nodeID, "choice", res.Choice, "undo", relay.Undo != nil)
+	c.store.event("session.folder_mcp", selected, "", "", strings.TrimPrefix(c.store.formatPairs("owner", relay.Owner, "from_node", nodeID, "choice", res.Choice), " "))
 	return res, nil
 }

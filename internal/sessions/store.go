@@ -56,6 +56,10 @@ func reject(format string, args ...any) error { return Rejection(fmt.Sprintf(for
 // gateway passes its own copy of the same subquery.
 const DefaultGraphRefGateSQL = `(SELECT value FROM gateway_state WHERE key='graph_ref_gate')`
 
+// DefaultSessionRepoSQL is the repo a session speaks for, resolved the same way
+// every reader resolves it. The gateway passes its own copy of the subquery.
+const DefaultSessionRepoSQL = `COALESCE(s.repo_id,NULLIF(s.repo_project,''),s.announced_project)`
+
 // StoreDeps are the gateway callbacks the store calls back into. Each reads the
 // gateway's live field, so a test hook set after start is still seen.
 type StoreDeps struct {
@@ -63,6 +67,7 @@ type StoreDeps struct {
 	Logf func(event string, kv ...any)
 
 	Event           func(kind, nodeID, sessionID, messageID, detail string)
+	EventTx         func(q Execer, kind, nodeID, sessionID, messageID, detail string)
 	BumpStateTopics func(topics ...string)
 
 	KeepLeadTx                  func(q AskDB, agent string) error
@@ -70,13 +75,14 @@ type StoreDeps struct {
 	AgentLeadsAnythingQ         func(q Queryer, agent string) (bool, error)
 	AssignDefaultSessionAgentsQ func(q AskDB, where string, args ...any) error
 
-	Agent             func(sessionID string) (protocol.AgentView, bool, error)
-	QueryAgentsTx     func(q Queryer, where string, args ...any) ([]protocol.AgentView, error)
-	RecordOwnerUseTx  func(q Execer, id string, now time.Time) error
-	UpsertSessionTx   func(q AskDB, nodeID string, in protocol.SessionInfo, cto ...bool) (id string, created bool, err error)
-	LogNewSession     func(id, node string, in protocol.SessionInfo)
-	CopyAgentNotesTx  func(q AskDB, from, to string, now time.Time) (copied, kept []string, err error)
-	ChooseSessionName func(q Queryer, nodeID, sessionID, current string, replaced bool, in protocol.SessionInfo) (string, error)
+	Agent              func(sessionID string) (protocol.AgentView, bool, error)
+	QueryAgentsTx      func(q Queryer, where string, args ...any) ([]protocol.AgentView, error)
+	QueryMessages      func(suffix string, args ...any) ([]protocol.Message, error)
+	SessionDisplayName func(id string) (string, error)
+	UpsertSessionTx    func(q AskDB, nodeID string, in protocol.SessionInfo, cto ...bool) (id string, created bool, err error)
+	LogNewSession      func(id, node string, in protocol.SessionInfo)
+	CopyAgentNotesTx   func(q AskDB, from, to string, now time.Time) (copied, kept []string, err error)
+	ChooseSessionName  func(q Queryer, nodeID, sessionID, current string, replaced bool, in protocol.SessionInfo) (string, error)
 
 	RetireObsoleteNotices func() error
 	SettingsSnapshot      func() (settings.Snapshot, error)
@@ -87,6 +93,7 @@ type StoreDeps struct {
 	StoreAutomaticMessage func(p protocol.MsgSend) (protocol.Message, bool, error)
 
 	GraphRefGateSQL string
+	SessionRepoSQL  string
 }
 
 // Store is the session lifecycle's SQLite store.
@@ -101,6 +108,9 @@ type Store struct {
 func NewStore(db DB, deps StoreDeps) *Store {
 	if deps.GraphRefGateSQL == "" {
 		deps.GraphRefGateSQL = DefaultGraphRefGateSQL
+	}
+	if deps.SessionRepoSQL == "" {
+		deps.SessionRepoSQL = DefaultSessionRepoSQL
 	}
 	return &Store{db: db, deps: deps}
 }
@@ -121,6 +131,14 @@ func (s *Store) logf(event string, kv ...any) {
 func (s *Store) event(kind, nodeID, sessionID, messageID, detail string) {
 	if s.deps.Event != nil {
 		s.deps.Event(kind, nodeID, sessionID, messageID, detail)
+	}
+}
+
+// eventTx records an event on q, which is an open transaction or another
+// executor. It never reaches s.db, so it is safe inside a transaction.
+func (s *Store) eventTx(q Execer, kind, nodeID, sessionID, messageID, detail string) {
+	if s.deps.EventTx != nil {
+		s.deps.EventTx(q, kind, nodeID, sessionID, messageID, detail)
 	}
 }
 
@@ -172,11 +190,18 @@ func (s *Store) queryAgentsTx(q Queryer, where string, args ...any) ([]protocol.
 	return s.deps.QueryAgentsTx(q, where, args...)
 }
 
-func (s *Store) recordOwnerUseTx(q Execer, id string, now time.Time) error {
-	if s.deps.RecordOwnerUseTx == nil {
-		return nil
+func (s *Store) queryMessages(suffix string, args ...any) ([]protocol.Message, error) {
+	if s.deps.QueryMessages == nil {
+		return nil, nil
 	}
-	return s.deps.RecordOwnerUseTx(q, id, now)
+	return s.deps.QueryMessages(suffix, args...)
+}
+
+func (s *Store) sessionDisplayName(id string) (string, error) {
+	if s.deps.SessionDisplayName == nil {
+		return "", nil
+	}
+	return s.deps.SessionDisplayName(id)
 }
 
 func (s *Store) upsertSessionTx(q AskDB, nodeID string, in protocol.SessionInfo, cto ...bool) (string, bool, error) {
@@ -264,4 +289,11 @@ func (s *Store) graphRefGateSQL() string {
 		return s.deps.GraphRefGateSQL
 	}
 	return DefaultGraphRefGateSQL
+}
+
+func (s *Store) sessionRepoSQL() string {
+	if s.deps.SessionRepoSQL != "" {
+		return s.deps.SessionRepoSQL
+	}
+	return DefaultSessionRepoSQL
 }
