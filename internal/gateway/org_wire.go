@@ -290,7 +290,7 @@ func (s *Store) RepoAgentLimit(repo string) (protocol.RepoAgentLimit, error) {
 }
 
 func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) error {
-	return wrapOrgErr(s.org().SetLead(q, actor, validate))
+	return s.bindingWrote(true, wrapOrgErr(s.org().SetLead(q, actor, validate)))
 }
 
 func decode[T any](raw []byte) (T, error) { return org.Decode[T](raw) }
@@ -619,7 +619,7 @@ func (s *Store) OfflineLeads(nodeID string) ([]protocol.OfflineLead, error) {
 }
 
 func (s *Store) ArchiveSubagentSession(nodeID, session string) error {
-	return wrapOrgErr(s.org().ArchiveSubagentSession(nodeID, session))
+	return s.bindingWrote(true, wrapOrgErr(s.org().ArchiveSubagentSession(nodeID, session)))
 }
 
 func (s *Store) ResolveLeadAddress(address string) (string, error) {

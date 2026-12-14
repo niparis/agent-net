@@ -220,21 +220,21 @@ func stallCandidates(q sessions.Queryer) ([]stallCandidate, error) {
 
 func (s *Store) RebindResumedSession(nodeID, sessionID, nativeID string) (bool, error) {
 	moved, err := s.sessions().RebindResumedSession(nodeID, sessionID, nativeID)
-	return moved, wrapSessionsErr(err)
+	return moved, s.bindingWrote(true, wrapSessionsErr(err))
 }
 
 func (s *Store) ReplaceSession(nodeID, sessionID, newSessionID string) (bool, error) {
 	moved, err := s.sessions().ReplaceSession(nodeID, sessionID, newSessionID)
-	return moved, wrapSessionsErr(err)
+	return moved, s.bindingWrote(true, wrapSessionsErr(err))
 }
 
 func (s *Store) ReplaceSessionForOwner(oldSessionID, newSessionID, actor string) (protocol.SessionReplaceResult, error) {
 	res, err := s.sessions().ReplaceSessionForOwner(oldSessionID, newSessionID, actor)
-	return res, wrapSessionsErr(err)
+	return res, s.bindingWrote(true, wrapSessionsErr(err))
 }
 
 func (s *Store) ReserveSessionAgent(node string, p protocol.SessionAgentReservation) error {
-	return wrapSessionsErr(s.sessions().ReserveSessionAgent(node, p))
+	return s.bindingWrote(true, wrapSessionsErr(s.sessions().ReserveSessionAgent(node, p)))
 }
 
 func (s *Store) SessionAgentPending(id string) (bool, error) {
@@ -244,7 +244,7 @@ func (s *Store) SessionAgentPending(id string) (bool, error) {
 
 func (s *Store) ExpireSessionAgentStarts() ([]string, error) {
 	nodes, err := s.sessions().ExpireSessionAgentStarts()
-	return nodes, wrapSessionsErr(err)
+	return nodes, s.bindingWrote(true, wrapSessionsErr(err))
 }
 
 func (s *Store) SessionAgentStartStatus(node, owner, ref string) (protocol.StartedSession, error) {
@@ -259,12 +259,13 @@ func (s *Store) ArchivedSessions() (protocol.SessionsArchiveResult, error) {
 
 func (s *Store) ArchiveSessions(q protocol.SessionsArchiveRequest) (protocol.SessionsArchiveResult, error) {
 	res, err := s.sessions().ArchiveSessions(q)
-	return res, wrapSessionsErr(err)
+	return res, s.bindingWrote(true, wrapSessionsErr(err))
 }
 
 func (s *Store) UpsertSessionReport(nodeID string, in protocol.SessionInfo) (id string, relevant bool, err error) {
 	id, relevant, err = s.sessions().UpsertSessionReport(nodeID, in)
-	return id, relevant, wrapSessionsErr(err)
+	// A status, waiting or heartbeat report rebinds nothing, so it tells nobody.
+	return id, relevant, s.bindingWrote(relevant, wrapSessionsErr(err))
 }
 
 func (s *Store) ReserveRepoStart(node string, p protocol.RepoStartReservation) (protocol.RepoStartResult, error) {
@@ -300,7 +301,7 @@ func (s *Store) RecordSessionStartFailure(node string, p protocol.SessionStartFa
 
 func (s *Store) replaceSession(nodeID, sessionID, newSessionID string, allowBusy bool) (moved bool, why string, err error) {
 	moved, why, err = s.sessions().ReplaceSessionForRestart(nodeID, sessionID, newSessionID, allowBusy)
-	return moved, why, wrapSessionsErr(err)
+	return moved, why, s.bindingWrote(true, wrapSessionsErr(err))
 }
 
 func (s *Store) heldSQL(alias string) (string, []any) { return s.sessions().HeldSQL(alias) }
@@ -328,7 +329,41 @@ func (s *Store) sessionAgentOptions(node, owner string) (protocol.SessionAgentOp
 
 func (s *Store) setSessionAgent(node string, p protocol.SessionAgentSetRequest) (protocol.SessionAgentSetResult, error) {
 	res, err := s.sessions().SetSessionAgent(node, p)
-	return res, wrapSessionsErr(err)
+	return res, s.bindingWrote(true, wrapSessionsErr(err))
+}
+
+// bindingTables are the columns a session's cached policy depends on: its
+// node, agent, repo, project and archive state, and the lead of each agent.
+// The store's column stamp moves only when one of these values changes (or a
+// row is added or removed), not on a status, waiting or heartbeat write.
+var bindingTables = []string{"sessions.node_id", "sessions.agent_id", "sessions.repo_id", "sessions.repo_project",
+	"sessions.repo_root", "sessions.announced_project", "sessions.no_project", "sessions.archived_at", "agents.lead_session"}
+
+// bindingWrote tells the daemons to read policy again after a write that moved
+// a session to another agent, node or project. The daemon keeps a session's
+// scopes (its grants) with the cached policy, so a rebound session must not
+// keep the old ones until the TTL ends. It notifies only when the binding
+// stamp moved past the one seen last, so a busy/idle flip or a heartbeat does
+// not wipe every daemon's cache, and a stale read never hides a newer change.
+func (s *Store) bindingWrote(maybe bool, err error) error {
+	if err != nil || !maybe {
+		return err
+	}
+	if s.connector == nil {
+		s.charterNotify() // no stamp to compare: tell, which is safe
+		return err
+	}
+	now := s.readStamp(bindingTables)
+	s.bindingMu.Lock()
+	moved := now > s.bindingLast
+	if moved {
+		s.bindingLast = now
+	}
+	s.bindingMu.Unlock()
+	if moved {
+		s.charterNotify()
+	}
+	return err
 }
 
 func (s *Store) redirectReplaced(m protocol.Message) (protocol.Message, bool, error) {
@@ -498,7 +533,7 @@ func (s *Store) SetSessionPin(id string, pinned bool) error {
 
 func (s *Store) AutoArchiveSessions() ([]string, error) {
 	ids, err := s.sessions().AutoArchiveSessions()
-	return ids, wrapSessionsErr(err)
+	return ids, s.bindingWrote(len(ids) > 0, wrapSessionsErr(err))
 }
 
 // Gateway forwarders.

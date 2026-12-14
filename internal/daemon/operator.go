@@ -168,6 +168,10 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 		if err := json.Unmarshal(data, out); err != nil {
 			return nil, true, err
 		}
+		if method == protocol.OpNoteWrite {
+			// The titles of a session's notes travel with its policy.
+			lc.d.forgetSession(sid)
+		}
 		return out, true, nil
 
 	case protocol.OpBarEdit:

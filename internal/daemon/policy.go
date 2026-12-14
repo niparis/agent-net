@@ -16,10 +16,16 @@ import (
 // The per-turn policy call (decision 0014). A harness adapter asks for the
 // context of its session on every turn (MethodPolicy). The daemon asks the
 // gateway (policy.get) and keeps the answer for policyTTL, so a turn costs one
-// local call, and a change by the owner shows within a few seconds.
+// local call. The gateway pushes every change of the policy's inputs as a
+// charter.changed frame (charterEpoch): charter text, scopes and edges, and a
+// session's agent, project, node or archive state or an agent's lead (only when
+// the value really changed). The daemon also bumps the epoch on a settings
+// sync, and drops one session's entry when its own agent or notes change. So
+// the epoch keeps the answer fresh. The TTL is only a safety net for the one
+// input with no push: a note written by another daemon's session or the owner.
 
 const (
-	policyTTL = 2 * time.Second
+	policyTTL = time.Minute
 	// policyStale is how long the last good answer is used when the gateway
 	// cannot be reached, so a gateway restart does not drop the policy.
 	policyStale = 10 * time.Minute
@@ -51,6 +57,16 @@ func (p *policyState) forget(sid string) {
 	p.mu.Lock()
 	delete(p.cache, sid)
 	p.mu.Unlock()
+}
+
+// forgetSession drops what is kept for one session after this daemon changed
+// an input of its policy (its agent, its notes). The scopes are kept apart from
+// the turn policy, so both go.
+func (d *Daemon) forgetSession(sid string) {
+	d.policy.forget(sid)
+	d.scopes.mu.Lock()
+	delete(d.scopes.cache, sid)
+	d.scopes.mu.Unlock()
 }
 
 // policyOf returns the gateway's answer for a session of this machine.

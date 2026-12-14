@@ -66,6 +66,10 @@ type Store struct {
 	// deliveryOnce makes the delivery store once; deliveryStore holds it.
 	deliveryOnce  sync.Once
 	deliveryStore *delivery.Store
+	// bindingLast is the binding stamp (bindingTables) seen at the last check
+	// (bindingWrote). It only goes up, under bindingMu.
+	bindingMu   sync.Mutex
+	bindingLast uint64
 	// orgOnce makes the org store once; orgStore holds it.
 	orgOnce  sync.Once
 	orgStore *org.Store
@@ -630,6 +634,9 @@ func openStoreWith(path string, o storeOpen) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("checkpointer: %w", err)
 	}
+	// The first binding check compares with the stamp of an opened store, so a
+	// start does not announce a change nobody made.
+	s.bindingLast = s.readStamp(bindingTables)
 	return s, nil
 }
 
@@ -1611,7 +1618,8 @@ func (s *Store) SetNodeOffline(nodeID string) error {
 	_, err := s.db.Exec(`UPDATE sessions SET online = 0,
 		status = CASE WHEN worker<>'' AND worker_run_active=0 THEN 'ended' ELSE status END,
 		last_seen = ? WHERE node_id = ? AND online = 1`, s.now().UnixNano(), nodeID)
-	return err
+	// A machine going offline can leave an agent's lead to another session.
+	return s.bindingWrote(true, err)
 }
 
 // Announce stores what an agent says about itself: its current task, and
