@@ -423,7 +423,7 @@ func (a *codexAdapter) refresh(ctx context.Context, rpc *codexRPC) error {
 	for _, id := range keys {
 		t := threads[id]
 		infos = append(infos, protocol.SessionInfo{Harness: "codex", NativeID: id, Cwd: t.Cwd, Name: t.Name,
-			Status: t.Status, Delivery: "codex-app-server", Mode: t.Mode, Model: t.Model, Waiting: t.Wait, HarnessWaits: t.Wait != nil, HarnessActivity: t.Activity})
+			Status: t.Status, Delivery: codexAppServerDelivery, Mode: t.Mode, Model: t.Model, Waiting: t.Wait, HarnessWaits: t.Wait != nil, HarnessActivity: t.Activity})
 	}
 	a.d.SetSessions("codex", infos)
 	return nil
@@ -439,6 +439,11 @@ func (a *codexAdapter) serverPID() int {
 	}
 	return a.rpc.pid
 }
+
+// codexAppServerDelivery is the delivery discovery gives a thread of the shared
+// app server. Such a thread has no process of its own, so its stop is archive
+// (decision 0223).
+const codexAppServerDelivery = "codex-app-server"
 
 // isThread says whether the adapter has discovered this open thread.
 func (a *codexAdapter) isThread(id string) bool {
