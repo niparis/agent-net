@@ -455,7 +455,7 @@ func (lc *localConn) dispatchOwner(ctx context.Context, method string, raw json.
 		}
 		q.Owner = d.ownerSessionID()
 		if res, err = d.call(ctx, "session.agent.set", q); err == nil {
-			d.policy.forget(q.SessionID)
+			d.forgetSession(q.SessionID)
 		}
 	case protocol.OpNotesCopy:
 		var q protocol.NotesCopyRequest

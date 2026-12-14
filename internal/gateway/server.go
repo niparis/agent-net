@@ -1347,7 +1347,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, reject("bad session.sync")
 		}
 		out, err := st.SyncSessions(nc.id, p.Sessions)
-		if err != nil {
+		if err = st.bindingWrote(true, err); err != nil {
 			return nil, err
 		}
 		for _, s := range out {
@@ -1393,11 +1393,12 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if p.Subagent {
 			return nil, st.ArchiveSubagentSession(nc.id, p.SessionID)
 		}
+		// Going offline can hand the lead of its agent to another session.
 		if p.Lost {
-			if err := st.SetSessionLost(nc.id, p.SessionID); err != nil {
+			if err := st.bindingWrote(true, st.SetSessionLost(nc.id, p.SessionID)); err != nil {
 				return nil, err
 			}
-		} else if err := st.SetSessionOffline(nc.id, p.SessionID); err != nil {
+		} else if err := st.bindingWrote(true, st.SetSessionOffline(nc.id, p.SessionID)); err != nil {
 			return nil, err
 		}
 		// A daemon that did not stop the session says what it saw. Keep it as
@@ -1784,7 +1785,7 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, reject("bad profile.announce")
 		}
 		prof, err := st.Announce(nc.id, p)
-		if err != nil {
+		if err = st.bindingWrote(true, err); err != nil {
 			return nil, err
 		}
 		// An announce can answer an idle check with "more", which stores one

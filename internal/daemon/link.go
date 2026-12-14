@@ -239,6 +239,8 @@ func (l *link) readLoop(ctx context.Context, d *Daemon) {
 			// Later frames must see these settings, so they are taken here.
 			// The store is not: while it waited, no result and no pong was read.
 			store, err := d.useSettingsSnapshot(raw, firstSettings)
+			// Settings feed the charter text, so cached policy is read again.
+			d.charterEpoch.Add(1)
 			if err != nil {
 				d.Logf("settings sync: %v", err)
 				continue

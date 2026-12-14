@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -62,7 +63,9 @@ func (m *liveMix) round(b *testing.B, i, readsPerWrite int) {
 	b.Helper()
 	// Writes: one session reports a new status, one message is acknowledged.
 	si := m.sessions[i%len(m.sessions)]
-	si.Status = []string{"idle", "busy"}[i%2]
+	// Each pass over the sessions flips every one, so each report is a real
+	// status change, not a repeat the store skips.
+	si.Status = []string{"idle", "busy"}[(i/len(m.sessions))%2]
 	m.handle(b, "session.upsert", protocol.SessionUpsert{Session: si})
 	if len(m.msgs) > 0 {
 		state := []string{protocol.StateDispatched, protocol.StateDelivered}[i%2]
@@ -88,8 +91,13 @@ func (m *liveMix) round(b *testing.B, i, readsPerWrite int) {
 func runLiveMix(b *testing.B, m *liveMix) {
 	for _, reads := range []int{1, 4} {
 		b.Run(fmt.Sprintf("reads%d", reads), func(b *testing.B) {
+			// Every charter.changed the store asks for is a frame to every daemon,
+			// which then drops its whole policy cache.
+			var frames atomic.Int64
+			m.g.store.charterHook = func() { frames.Add(1) }
 			// Warm up outside the timer, as the live gateway is warm.
 			m.round(b, 0, reads)
+			frames.Store(0)
 			m.spent = map[string]time.Duration{}
 			b.ResetTimer()
 			cpu := cpuTime()
@@ -99,6 +107,7 @@ func runLiveMix(b *testing.B, m *liveMix) {
 			cpu = cpuTime() - cpu
 			b.StopTimer()
 			b.ReportMetric(float64(cpu.Nanoseconds())/float64(b.N), "cpu-ns/round")
+			b.ReportMetric(float64(frames.Load()), "charter.changed-frames")
 			// Where the time of a round went, for each kind of call.
 			for typ, d := range m.spent {
 				b.ReportMetric(float64(d.Nanoseconds())/float64(b.N), typ+"-ns/round")
