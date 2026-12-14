@@ -151,7 +151,15 @@ func TestHerdrLookupConcurrentCallsShareCache(t *testing.T) {
 		})
 	}
 	callers.Wait()
-	assertHerdrShellLookups(t, calls, 1)
+	// Callers that race each search. Later ones use the cache.
+	searched, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.herdrBinary(""); got != bin {
+		t.Fatalf("binary = %q, want %q", got, bin)
+	}
+	assertHerdrShellLookups(t, calls, strings.Count(string(searched), "lookup\n"))
 	if got := len(logs.lines("herdr binary:")); got != 1 {
 		t.Fatalf("choice logged %d times, want 1", got)
 	}

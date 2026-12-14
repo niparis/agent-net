@@ -69,12 +69,16 @@ var herdrAllowed = func(*Daemon, string) bool { return true }
 
 // lookupHerdrBinary uses the harness search, including the login shell's primary
 // copy. Record the choice and any local fallback in the daemon log.
+//
+// The search runs the login shell and `herdr --version`, so no lock is held for
+// it. Lookups that race each search, and either result will do.
 func (d *Daemon) lookupHerdrBinary() (string, error) {
 	const name = "herdr"
 	d.binaryMu.Lock()
-	defer d.binaryMu.Unlock()
-	if bin := d.binaryPaths[name]; bin != "" && isExecutable(bin) {
-		return bin, nil
+	cached, generation := d.binaryPaths[name], d.binaryGeneration
+	d.binaryMu.Unlock()
+	if cached != "" && isExecutable(cached) {
+		return cached, nil
 	}
 	configured := d.cfg.HarnessPaths[name]
 	var opts harnesses.Options
@@ -94,16 +98,7 @@ func (d *Daemon) lookupHerdrBinary() (string, error) {
 	if bin == "" {
 		return "", fmt.Errorf("%s not found (looked in: %s; login shell PATH)", name, strings.Join(looked, string(os.PathListSeparator)))
 	}
-	if d.binaryPaths == nil {
-		d.binaryPaths = make(map[string]string)
-	}
-	d.binaryPaths[name] = bin
-	if d.binaryLogged == nil {
-		d.binaryLogged = make(map[string]string)
-	}
-	changed := d.binaryLogged[name] != bin
-	d.binaryLogged[name] = bin
-	if changed && d.log != nil {
+	if d.cacheBinary(name, bin, generation) && d.log != nil {
 		d.Logf("%s binary: %s (%s)", name, bin, how)
 		if isExecutable(local) {
 			selected, _ := filepath.EvalSymlinks(bin)
@@ -114,6 +109,27 @@ func (d *Daemon) lookupHerdrBinary() (string, error) {
 		}
 	}
 	return bin, nil
+}
+
+// cacheBinary keeps the choice of a search that began at generation, unless a
+// choice was forgotten since: an install may have changed what there is to
+// find. It reports whether the choice differs from the last one logged.
+func (d *Daemon) cacheBinary(name, bin string, generation int) bool {
+	d.binaryMu.Lock()
+	defer d.binaryMu.Unlock()
+	if generation != d.binaryGeneration {
+		return false
+	}
+	if d.binaryPaths == nil {
+		d.binaryPaths = make(map[string]string)
+	}
+	d.binaryPaths[name] = bin
+	if d.binaryLogged == nil {
+		d.binaryLogged = make(map[string]string)
+	}
+	changed := d.binaryLogged[name] != bin
+	d.binaryLogged[name] = bin
+	return changed
 }
 
 // newestHerdr is the newest herdr in the folders searched, or bin when none is
@@ -153,6 +169,7 @@ func (d *Daemon) newestHerdr(bin string, looked []string) string {
 func (d *Daemon) forgetBinary(name string) {
 	d.binaryMu.Lock()
 	defer d.binaryMu.Unlock()
+	d.binaryGeneration++
 	delete(d.binaryPaths, name)
 }
 

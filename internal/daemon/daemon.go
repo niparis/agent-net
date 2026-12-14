@@ -708,10 +708,14 @@ type Daemon struct {
 
 	repo *repoinfo.Resolver
 
-	// binaryMu serializes executable lookup and protects cached and logged choices.
+	// binaryMu protects the cached and logged executable choices. It is not held
+	// while searching.
 	binaryMu     sync.Mutex
 	binaryPaths  map[string]string
 	binaryLogged map[string]string
+	// binaryGeneration counts the choices forgotten, so that a search that
+	// began before one is not cached.
+	binaryGeneration int
 	// hmu guards the inventory of installed harnesses. hgen grows with each
 	// new inventory, so the link can tell whether hello carried the latest.
 	hmu       sync.Mutex

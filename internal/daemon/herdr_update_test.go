@@ -312,3 +312,50 @@ func TestATestCannotResolveAHerdrOutsideItsTempDir(t *testing.T) {
 		t.Fatal("ran a herdr outside the temp folders")
 	}
 }
+
+// The search runs the login shell and `herdr --version`, so it holds no lock
+// (decision 0224). A choice made while herdr changed is not kept.
+func TestHerdrLookupHoldsNoLockWhileItSearches(t *testing.T) {
+	bin := fakeHarnessScript(t, t.TempDir(), "herdr")
+	var searches atomic.Int32
+	searching, release := make(chan struct{}), make(chan struct{})
+	d := &Daemon{cfg: Config{testOutsideHerdr: failOutsideHerdr(t), HarnessSearch: &harnesses.Options{Home: t.TempDir(), PATH: filepath.Dir(bin), Dirs: []string{},
+		LoginShellPATH: func(context.Context) string {
+			if searches.Add(1) == 1 {
+				close(searching)
+				<-release
+			}
+			return ""
+		}}}}
+	found := make(chan string)
+	go func() { found <- d.herdrBinary("") }()
+	<-searching
+	if !d.binaryMu.TryLock() {
+		close(release)
+		<-found
+		t.Fatal("binaryMu is held while herdr is searched for")
+	}
+	d.binaryMu.Unlock()
+	d.forgetBinary("herdr")
+	close(release)
+	if got := <-found; got != bin {
+		t.Fatalf("binary %q, want %q", got, bin)
+	}
+	if got := d.herdrBinary(""); got != bin || searches.Load() != 2 {
+		t.Fatalf("binary %q after %d searches, want a second search", got, searches.Load())
+	}
+}
+
+func TestNoHerdrInstallStartsOnceTheDaemonStops(t *testing.T) {
+	var runs atomic.Int32
+	d := &Daemon{cfg: Config{HarnessSearch: testHarnessSearch(t), testOutsideHerdr: failOutsideHerdr(t),
+		InstallHerdr: func(context.Context) error { runs.Add(1); return nil }}}
+	d.bgMu.Lock()
+	d.bgClosed = true
+	d.bgMu.Unlock()
+	done := d.installHerdr("0.8.0", "0.9.5")
+	d.bg.Wait()
+	if done != nil || runs.Load() != 0 || d.herdrInstalling != nil {
+		t.Fatalf("installer runs %d, waiting %v, in progress %v", runs.Load(), done != nil, d.herdrInstalling != nil)
+	}
+}
