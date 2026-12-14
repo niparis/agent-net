@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -392,6 +393,11 @@ func TestMergerPruneNotifiesCaller(t *testing.T) {
 	if owner != "/caller" {
 		t.Fatalf("test task owner=%q, want /caller after pruning the merger", owner)
 	}
+	eventuallyWithin(t, 10*time.Second, "caller notice after pruning the merger", func() bool {
+		var notices int
+		err := r.s.db.QueryRow(`SELECT count(*) FROM `+stepNoticesSQL+` WHERE change_id=? AND revision=? AND step='test' AND session_id=?`, c.ID, c.Revision, r.caller).Scan(&notices)
+		return err == nil && notices == 1
+	})
 	var notices int
 	if err := r.s.db.QueryRow(`SELECT count(*) FROM `+stepNoticesSQL+` WHERE change_id=? AND revision=? AND step='test' AND session_id=?`, c.ID, c.Revision, r.caller).Scan(&notices); err != nil {
 		t.Fatal(err)

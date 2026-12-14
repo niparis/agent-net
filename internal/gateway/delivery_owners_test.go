@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
@@ -427,6 +428,10 @@ func TestDeliverySettingsChangeDispatchesDelegateTasks(t *testing.T) {
 	if _, err := deliveryCall[map[string]any](r, r.a, "settings.write", protocol.SettingsWrite{Changes: []SettingsChange{change}, By: "owner"}); err != nil {
 		t.Fatal(err)
 	}
+	eventuallyWithin(t, 10*time.Second, "delegate task after settings change", func() bool {
+		msgs, err := r.s.Messages(r.b, protocol.QueryMessages{SessionID: sid})
+		return err == nil && len(msgs) == 1 && strings.Contains(msgs[0].Body, id)
+	})
 	msgs, err := r.s.Messages(r.b, protocol.QueryMessages{SessionID: sid})
 	if err != nil || len(msgs) != 1 || !strings.Contains(msgs[0].Body, id) {
 		t.Fatalf("delegate task after settings change = %+v, %v", msgs, err)
@@ -524,11 +529,15 @@ func TestDeliveryCallerTaskInSharedPipeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := r.submit(r.a, r.workerSubmit("feature/shared", commitA)).Change.Change.ID
-	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA})
+	eventuallyWithin(t, 10*time.Second, "caller task before reporting accept", func() bool {
+		msgs, err := r.s.Messages(r.a, protocol.QueryMessages{SessionID: r.caller})
+		return err == nil && len(msgs) != 0 && strings.Contains(msgs[0].Body, id) && strings.Contains(msgs[0].Body, "steps: accept, test")
+	})
 	msgs, err := r.s.Messages(r.a, protocol.QueryMessages{SessionID: r.caller})
 	if err != nil || len(msgs) == 0 || !strings.Contains(msgs[0].Body, id) || !strings.Contains(msgs[0].Body, "steps: accept, test") {
 		t.Fatalf("caller task = %+v, %v", msgs, err)
 	}
+	r.mustReport(r.a, protocol.StepReportRequest{SessionID: r.caller, ChangeID: id, StepRef: stepAccept, Result: protocol.StepResultPass, Commit: commitA})
 	ref := protocol.StepRef{Step: protocol.StepTest}
 	if _, err := r.s.ClaimStep(r.a, protocol.StepClaimRequest{SessionID: r.caller, ChangeID: id, StepRef: ref, Commit: commitA}); err != nil {
 		t.Fatal(err)
@@ -768,6 +777,14 @@ func TestDeliveryNodeTaskExplicitClaim(t *testing.T) {
 		sessions = append(sessions, id)
 	}
 	id := r.submit(r.a, r.workerSubmit("feature/claim", commitA)).Change.Change.ID
+	eventuallyWithin(t, 10*time.Second, "task notices for both owner sessions", func() bool {
+		pending, err := r.s.Pending(r.b, false)
+		if err != nil || len(pending) != len(sessions) {
+			return false
+		}
+		return (pending[0].To == sessions[0] && pending[1].To == sessions[1]) ||
+			(pending[0].To == sessions[1] && pending[1].To == sessions[0])
+	})
 	claim := func(machine, session, commit string) error {
 		_, err := deliveryCall[map[string]any](r, machine, "step.claim", map[string]any{"session_id": session, "change_id": id, "step": "accept", "commit": commit})
 		return err
@@ -916,6 +933,10 @@ func TestDeliveryTaskIncludesRevisionDiffStat(t *testing.T) {
 	if _, err := deliveryCall[protocol.ChangeSubmitResult](r, r.a, protocol.FrameChangeSubmit, q); err != nil {
 		t.Fatal(err)
 	}
+	eventuallyWithin(t, 10*time.Second, "step task with revision details", func() bool {
+		msgs, err := r.s.Messages(r.b, protocol.QueryMessages{SessionID: sid})
+		return err == nil && len(msgs) == 1
+	})
 	msgs, err := r.s.Messages(r.b, protocol.QueryMessages{SessionID: sid})
 	if err != nil || len(msgs) != 1 || !strings.Contains(msgs[0].Body, "README.md | 1 +") || !strings.Contains(msgs[0].Body, "uncommitted: true") {
 		t.Fatalf("task lacks diff stat: %+v, %v", msgs, err)
@@ -957,7 +978,15 @@ func TestDeliveryPendingDropsOldRevisionNotifications(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.submit(r.a, r.workerSubmit("feature/pending", commitA))
+	eventuallyWithin(t, 10*time.Second, "pending task for revision 1", func() bool {
+		pending, err := r.s.Pending(r.b, false)
+		return err == nil && len(pending) == 1 && strings.Contains(pending[0].Body, "revision: 1")
+	})
 	r.submit(r.a, r.workerSubmit("feature/pending", commitB))
+	eventuallyWithin(t, 10*time.Second, "pending task for revision 2", func() bool {
+		pending, err := r.s.Pending(r.b, false)
+		return err == nil && len(pending) == 1 && strings.Contains(pending[0].Body, "revision: 2")
+	})
 	pending, err := r.s.Pending(r.b, false)
 	if err != nil || len(pending) != 1 || !strings.Contains(pending[0].Body, "revision: 2") {
 		t.Fatalf("pending stale task: %+v, %v", pending, err)
@@ -1003,6 +1032,10 @@ func TestDeliveryDelegatedApprovalRoutesAndCanBeClaimed(t *testing.T) {
 	leadDemoWith(t, r, "architect")
 	sid := agentSessionOn(t, r, r.b, "architect")
 	id := r.submit(r.a, r.workerSubmit("feature/delegate", commitA)).Change.Change.ID
+	eventuallyWithin(t, 10*time.Second, "delegated approval task", func() bool {
+		msgs, err := r.s.Messages(r.b, protocol.QueryMessages{SessionID: sid})
+		return err == nil && len(msgs) == 1
+	})
 	msgs, err := r.s.Messages(r.b, protocol.QueryMessages{SessionID: sid})
 	if err != nil || len(msgs) != 1 || !strings.Contains(msgs[0].Body, "step: approve for merge") {
 		t.Fatalf("delegate task: %+v, %v", msgs, err)

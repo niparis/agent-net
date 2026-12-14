@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -38,6 +39,11 @@ func TestWorkerBriefDoneReachesTheChangeAndStepTasks(t *testing.T) {
 	if got := r.get(c.ID).Change.Done; !slices.Equal(got, done) {
 		t.Fatalf("stored done = %#v, want %#v", got, done)
 	}
+	eventuallyWithin(t, 10*time.Second, "accept and review task notices", func() bool {
+		var count int
+		err := r.s.db.QueryRow(`SELECT count(*) FROM messages WHERE body LIKE '%definition of done (check each):%'`).Scan(&count)
+		return err == nil && count == 2
+	})
 	rows, err := r.s.db.Query(`SELECT body FROM messages WHERE body LIKE '%definition of done (check each):%'`)
 	if err != nil {
 		t.Fatal(err)
@@ -91,6 +97,11 @@ func TestContinueDoneListReplacesTheFirstOnTheChange(t *testing.T) {
 	q := r.workerSubmit("agent-net/w_1", commitA)
 	q.Difficulty = "hard"
 	c := r.submit(r.a, q).Change.Change
+	eventuallyWithin(t, 10*time.Second, "task notice for the first round", func() bool {
+		var body string
+		err := r.s.db.QueryRow(`SELECT body FROM messages WHERE body LIKE '%definition of done (check each):%' ORDER BY rowid DESC LIMIT 1`).Scan(&body)
+		return err == nil && strings.Contains(body, "- first round outcome")
+	})
 
 	next, err := r.s.UpsertSession(r.a, protocol.SessionInfo{Harness: "claude", NativeID: "worker2", Model: "claude-opus-5-5", Repo: protocol.RepoInfo{Root: "/code/demo", Project: "demo"},
 		Worker: &protocol.WorkerInfo{ID: "w_3", Owner: r.caller}})
@@ -112,6 +123,11 @@ func TestContinueDoneListReplacesTheFirstOnTheChange(t *testing.T) {
 	if got := r.get(c.ID).Change.Done; !slices.Equal(got, second) {
 		t.Fatalf("change done = %#v, want %#v", got, second)
 	}
+	eventuallyWithin(t, 10*time.Second, "task notice for the second round", func() bool {
+		var body string
+		err := r.s.db.QueryRow(`SELECT body FROM messages WHERE body LIKE '%definition of done (check each):%' ORDER BY rowid DESC LIMIT 1`).Scan(&body)
+		return err == nil && strings.Contains(body, "- second round outcome")
+	})
 	var latest string
 	if err := r.s.db.QueryRow(`SELECT body FROM messages WHERE body LIKE '%definition of done (check each):%' ORDER BY rowid DESC LIMIT 1`).Scan(&latest); err != nil {
 		t.Fatal(err)

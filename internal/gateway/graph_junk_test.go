@@ -103,6 +103,7 @@ func TestGraphViewHidesOldEmptyImplicitProjects(t *testing.T) {
 
 func TestGraphCustomTemporaryAndHomeRoots(t *testing.T) {
 	t.Setenv("TMPDIR", "/scratch/custom")
+	t.Setenv("HOME", "/fixture-home")
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)

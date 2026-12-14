@@ -323,6 +323,7 @@ func TestCoalesce25CallerVerifyTasksWithCallerDeliveryEdgeGiveOneBatch(t *testin
 	}
 
 	// Send the prior batches (e.g. release tasks) now.
+	r.g.dispatchStepTasks(context.Background())
 	r.g.flushStepTaskBatches()
 
 	// Now report release for all 25 changes, making verify ready for all of them.
@@ -334,6 +335,7 @@ func TestCoalesce25CallerVerifyTasksWithCallerDeliveryEdgeGiveOneBatch(t *testin
 
 	// The 25th task reaches the batch cap and is sent at once. Flush by hand in
 	// case anything is still waiting, so no wall-clock wait decides the result.
+	r.g.dispatchStepTasks(context.Background())
 	r.g.flushStepTaskBatches()
 
 	var verifyMessages int

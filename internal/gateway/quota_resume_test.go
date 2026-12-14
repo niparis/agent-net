@@ -109,14 +109,25 @@ func TestMessageToWorkerWithoutQuotaMarkStillRestartsIt(t *testing.T) {
 	if err := quotaResumeSend(t, g, node, owner, worker); err != nil {
 		t.Fatalf("send: %v", err)
 	}
-	select {
-	case frame := <-received:
-		var h protocol.Header
-		if err := json.Unmarshal(frame, &h); err != nil || h.Type != "worker.resume" {
-			t.Fatalf("unexpected frame: %s", frame)
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case frame := <-received:
+			var h protocol.Header
+			if err := json.Unmarshal(frame, &h); err != nil {
+				t.Fatalf("invalid frame: %s", frame)
+			}
+			if h.Type == "charter.changed" {
+				continue
+			}
+			if h.Type != "worker.resume" {
+				t.Fatalf("unexpected frame: %s", frame)
+			}
+			return
+		case <-timer.C:
+			t.Fatal("expected worker.resume frame, none received")
 		}
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("expected worker.resume frame, none received")
 	}
 }
 
