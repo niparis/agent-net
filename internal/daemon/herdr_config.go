@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
@@ -74,6 +75,11 @@ func agentNetHerdrConfig(ownerPath string) (string, error) {
 		return "", err
 	}
 	path := agentNetHerdrConfigPath()
+	// Enter asks for this file each time. Leave it alone when it is right, so
+	// a read of a hot path writes nothing.
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, body) {
+		return path, nil
+	}
 	if err := writeHerdrStateFile(path, body, 0o600); err != nil {
 		return "", err
 	}
@@ -104,15 +110,47 @@ func writeHerdrStateFile(path string, body []byte, mode os.FileMode) error {
 
 // herdrHasSidebarSetting says whether bin is a herdr that knows the sidebar
 // setting. `herdr --default-config` prints herdr's defaults and reaches no
-// server.
+// server. Enter asks on every open and the answer only changes with the
+// binary, so it is cached per path and re-asked when the file's size or
+// modification time changes (an upgrade). No lock is held while herdr runs.
 func herdrHasSidebarSetting(bin string) bool {
+	st, statErr := os.Stat(bin)
+	key := herdrProbeKey{size: -1}
+	if statErr == nil {
+		key = herdrProbeKey{size: st.Size(), mtime: st.ModTime().UnixNano()}
+	}
+	herdrProbeMu.Lock()
+	hit, ok := herdrProbes[bin]
+	herdrProbeMu.Unlock()
+	if ok && statErr == nil && hit.key == key {
+		return hit.has
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--default-config")
 	cmd.Env = herdrCleanEnv()
 	out, err := cmd.Output()
-	return err == nil && bytes.Contains(out, []byte(herdrSidebarSetting))
+	has := err == nil && bytes.Contains(out, []byte(herdrSidebarSetting))
+	// A failed run is not cached: it may be a passing fault.
+	if err == nil && statErr == nil {
+		herdrProbeMu.Lock()
+		herdrProbes[bin] = herdrProbe{key: key, has: has}
+		herdrProbeMu.Unlock()
+	}
+	return has
 }
+
+type herdrProbeKey struct{ size, mtime int64 }
+
+type herdrProbe struct {
+	key herdrProbeKey
+	has bool
+}
+
+var (
+	herdrProbeMu sync.Mutex
+	herdrProbes  = map[string]herdrProbe{}
+)
 
 // agentNetHerdrServerEnv is the environment of agent-net's herdr server. It
 // points HERDR_CONFIG_PATH at agent-net's copy of the config when this herdr

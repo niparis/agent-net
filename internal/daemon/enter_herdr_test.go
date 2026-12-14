@@ -483,6 +483,35 @@ func TestEnterLocalAttachGivesAgentNetClientItsConfig(t *testing.T) {
 	}
 }
 
+// Enter asks whether herdr knows the sidebar setting on every open. The answer
+// only changes with the binary, so herdr runs once per binary, and runs again
+// when the binary is replaced.
+func TestSidebarSettingProbeRunsOncePerBinary(t *testing.T) {
+	f := newFakeHerdr(t)
+	t.Setenv("AGENT_NET_STATE_DIR", t.TempDir())
+	t.Setenv("HERDR_CONFIG_PATH", filepath.Join(t.TempDir(), "owner.toml"))
+	probes := func() int { return strings.Count(f.calls(t), "--default-config") }
+	d := &Daemon{}
+	for i := 0; i < 2; i++ {
+		if arg := d.agentNetClientConfigArg(f.bin); len(arg) != 1 {
+			t.Fatalf("enter %d: arg %v", i, arg)
+		}
+	}
+	if n := probes(); n != 1 {
+		t.Fatalf("two opens ran herdr --default-config %d times, want 1", n)
+	}
+	// An upgrade replaces the file: a longer script stands for the new binary.
+	body, err := os.ReadFile(f.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeExecutable(t, f.bin, string(body)+"# upgraded\n")
+	d.agentNetClientConfigArg(f.bin)
+	if n := probes(); n != 2 {
+		t.Fatalf("a changed binary ran herdr --default-config %d times in all, want 2", n)
+	}
+}
+
 func TestParseProcArgs2(t *testing.T) {
 	buf := []byte{2, 0, 0, 0}
 	buf = append(buf, "/usr/local/bin/claude\x00\x00\x00\x00"...)
