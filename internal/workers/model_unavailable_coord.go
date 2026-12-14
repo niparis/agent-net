@@ -38,7 +38,7 @@ func (c *Coordinator) ModelUnavailable(ctx context.Context, p protocol.WorkerMod
 	if json.Unmarshal([]byte(raw), &frame) != nil {
 		return none, reject("start %s kept no request, so it cannot move to another model", p.Ref)
 	}
-	if stopped, err := c.deps.WorkerStopped(session); err != nil || stopped {
+	if stopped, err := c.stopped(session); err != nil || stopped {
 		return none, err
 	}
 	ownerNode, err := c.deps.SessionNode(p.Owner)
@@ -46,7 +46,7 @@ func (c *Coordinator) ModelUnavailable(ctx context.Context, p protocol.WorkerMod
 		return none, err
 	}
 	frame.After = session
-	ans, err := c.deps.EnqueueWorker(ctx, ownerNode, frame)
+	ans, err := c.enqueue(ctx, ownerNode, frame)
 	if err != nil {
 		return none, err
 	}

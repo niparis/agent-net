@@ -167,10 +167,7 @@ func (g *Gateway) waitingReason(a protocol.AgentView, m protocol.Message) string
 	}
 	switch {
 	case a.Worker != nil:
-		g.wakeMu.Lock()
-		resuming := g.workerResumes[a.SessionID] > 0
-		g.wakeMu.Unlock()
-		if resuming {
+		if g.isWorkerResuming(a.SessionID) {
 			return ""
 		}
 		if queued, err := g.resumeIsQueued(a.SessionID); err == nil && queued {

@@ -7,6 +7,7 @@ package gateway
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -81,8 +82,16 @@ func (s *Store) setOwnerTxWorkers(tx *sql.Tx, key string, v any, actor string) (
 	return changed, toWorkersErr(err)
 }
 
-// toWorkersErr turns the gateway's refusal into the worker store's.
+// toWorkersErr turns the gateway's refusal into the worker store's. A
+// retryable answer keeps its type, as in wrapWorkersErr.
 func toWorkersErr(err error) error {
+	var retry protocol.RetryableError
+	if errors.As(err, &retry) {
+		if retry.Err == nil {
+			return err
+		}
+		return protocol.RetryableError{Err: toWorkersErr(retry.Err)}
+	}
 	var r Rejection
 	if errors.As(err, &r) {
 		return workers.Rejection(r.Error())
@@ -102,6 +111,13 @@ func wrapWorkersErr(err error) error {
 			return err
 		}
 		return protocol.RetryableError{Err: wrapWorkersErr(retry.Err)}
+	}
+	// The callers of a start test for these two by identity.
+	if errors.Is(err, workers.ErrMachineOffline) {
+		return machineOfflineRejection{Rejection(err.Error())}
+	}
+	if errors.Is(err, workers.ErrNodeGone) {
+		return errNodeGone
 	}
 	var r workers.Rejection
 	if errors.As(err, &r) {
@@ -226,8 +242,6 @@ type (
 	runsSnapshot     = workers.RunsSnapshot
 )
 
-// The worker store's package functions, under the names gateway code uses.
-func osSandboxOf(goos string) string            { return workers.OSSandboxOf(goos) }
 func pickerStepCounts(step, result string) bool { return workers.PickerStepCounts(step, result) }
 func parseOpenRouterPrices(r io.Reader) ([]protocol.ModelPrice, error) {
 	return workers.ParseOpenRouterPrices(r)
@@ -302,28 +316,15 @@ func (s *Store) verifyStartNode(nodeID, ref, owner string) error {
 	return wrapWorkersErr(s.workers().VerifyStartNode(nodeID, ref, owner))
 }
 
-func (s *Store) keepStartRequest(ref string, p protocol.WorkerStartFrame) error {
-	return s.workers().KeepStartRequest(ref, p)
-}
-
-func (s *Store) untrackStart(nodeID, ref string) error { return s.workers().UntrackStart(nodeID, ref) }
-
 func (s *Store) claimStart(nodeID, ref string) (bool, error) {
 	return s.workers().ClaimStart(nodeID, ref)
 }
-
-func (s *Store) unclaimStart(nodeID, ref string) error { return s.workers().UnclaimStart(nodeID, ref) }
 
 func (s *Store) closeStart(nodeID, ref, sessionID string) error {
 	return s.workers().CloseStart(nodeID, ref, sessionID)
 }
 
 func (s *Store) abandonStart(nodeID, ref string) error { return s.workers().AbandonStart(nodeID, ref) }
-
-func (s *Store) declareNotStarted(nodeID, ref, host, reason string) (rec workerStart, notice protocol.Message, noticed, first bool, err error) {
-	rec, notice, noticed, first, err = s.workers().DeclareNotStarted(nodeID, ref, host, reason)
-	return rec, notice, noticed, first, wrapWorkersErr(err)
-}
 
 func (s *Store) authorizeWorkerTask(senderNode string, p protocol.MsgSend) (bool, error) {
 	return s.workers().AuthorizeWorkerTask(senderNode, p)
@@ -348,10 +349,6 @@ func (s *Store) modelUnavailable(nodeID, harness, model string) (string, bool) {
 }
 
 func (s *Store) clearModelsUnavailable(nodeID string) { s.workers().ClearModelsUnavailable(nodeID) }
-
-func (s *Store) recordPickRunEnd(sessionID string, end protocol.PickRunEnd) error {
-	return s.workers().RecordPickRunEnd(sessionID, end)
-}
 
 // pickerTable reads the test hook first, then the worker store's cache.
 func (s *Store) pickerTable() *protocol.PickerTable {
@@ -387,10 +384,6 @@ func (s *Store) quotaBudgets(provider string) ([]protocol.QuotaBudget, error) {
 	return s.workers().QuotaBudgets(provider)
 }
 
-func (s *Store) learnQuotaBudget(provider string, failedAt, until time.Time) error {
-	return s.workers().LearnQuotaBudget(provider, failedAt, until)
-}
-
 func (s *Store) scores() ([]protocol.ModelScore, error) { return s.workers().Scores() }
 
 func (s *Store) setModelScore(model string, score *float64, actor string) ([]protocol.ModelScore, error) {
@@ -411,14 +404,6 @@ func (s *Store) protectedProviders() (protocol.ProtectedProviders, error) {
 }
 
 func (s *Store) workerFloors() (protocol.WorkerFloors, error) { return s.workers().WorkerFloors() }
-
-func (s *Store) workerTaskID(session string) (string, error) {
-	return s.workers().WorkerTaskID(session)
-}
-
-func (s *Store) workerRunModel(sessionID, fallback string) (string, error) {
-	return s.workers().WorkerRunModel(sessionID, fallback)
-}
 
 func (s *Store) recentEarlyQuitLevels(node string) (map[string]map[string]bool, error) {
 	return s.workers().RecentEarlyQuitLevels(node)
@@ -577,15 +562,134 @@ func (g *Gateway) workers() *workers.Coordinator {
 			FailedModels:      g.store.FailedModels,
 			SucceededModels:   g.store.SucceededModels,
 
-			WorkerStopped: g.store.WorkerStopped,
-			SessionNode:   g.store.SessionNode,
-			EnqueueWorker: func(ctx context.Context, nodeID string, frame protocol.WorkerStartFrame) (protocol.WorkerStartAnswer, error) {
-				ans, err := g.enqueueWorker(ctx, &nodeConn{id: nodeID}, frame)
-				return ans, toWorkersErr(err)
+			SessionNode: g.store.SessionNode,
+
+			QueueCount:   &g.workerQueueCount,
+			QueueRunning: &g.workerQueueRunning,
+			QueueVersion: &g.workerQueueVersion,
+
+			NodeConn: func(nodeID string) workers.NodeCall {
+				if nc := g.conn(nodeID); nc != nil {
+					return workerCall(nc)
+				}
+				return nil
 			},
+			GoBackground:            g.goBackground,
+			Dispatch:                g.dispatch,
+			OnWorktreeGhostsCleaned: g.dispatchStepTasks,
+			NodeLoads:               g.workerNodeLoads,
+			NodeInFlight:            g.usage.inFlight,
+			LaunchSlot:              g.usage.launch,
+			SkipBriefChecks:         func() bool { return g.opts.TestNoBriefChecks },
+			RelayWait:               g.relayDeadline,
+			ResumeAnswerWait:        func() time.Duration { return g.opts.ResumeAnswerWait },
+
+			Agent: func(id string) (protocol.AgentView, bool, error) {
+				a, ok, err := g.store.Agent(id)
+				return a, ok, toWorkersErr(err)
+			},
+			WorkerForContinue: func(ref, owner string) (protocol.AgentView, bool, error) {
+				a, ok, err := g.store.workerForContinue(ref, owner)
+				return a, ok, toWorkersErr(err)
+			},
+			DisplayName: g.store.displayName,
+			NodesInfo: func() (protocol.NodesInfo, error) {
+				info, err := g.NodesInfo()
+				return info, toWorkersErr(err)
+			},
+			Projects: func(name string) ([]protocol.ProjectView, error) {
+				out, err := g.store.Projects(name)
+				return out, toWorkersErr(err)
+			},
+			WorkerPermissions: func(nodeID, project string) (string, error) {
+				perms, err := g.store.WorkerPermissions(nodeID, project)
+				return perms, toWorkersErr(err)
+			},
+			LastQuotas: g.lastQuotas,
+			RecordQuotaBlock: func(nodeID string, b protocol.QuotaBlock, detail string) error {
+				return toWorkersErr(g.store.RecordQuotaBlock(nodeID, b, detail))
+			},
+			RecordModelFailure: func(nodeID, harness, model string, failure ...string) error {
+				return toWorkersErr(g.store.RecordModelFailure(nodeID, harness, model, failure...))
+			},
+			RecordModelAuthFailure: func(nodeID, harness, model string) error {
+				return toWorkersErr(g.store.RecordModelAuthFailure(nodeID, harness, model))
+			},
+			RecordModelSuccess: func(nodeID, harness, model string) error {
+				return toWorkersErr(g.store.RecordModelSuccess(nodeID, harness, model))
+			},
+			ModelAuthBlocked: func(nodeID, harness, model string) (bool, error) {
+				blocked, err := g.store.ModelAuthBlocked(nodeID, harness, model)
+				return blocked, toWorkersErr(err)
+			},
+			SetWorkerSessionEnded: func(nodeID, sessionID string, generation ...int) error {
+				return toWorkersErr(g.store.SetWorkerSessionEnded(nodeID, sessionID, generation...))
+			},
+			SetWorkerRunActive: func(nodeID, sessionID string, generation ...int) error {
+				return toWorkersErr(g.store.SetWorkerRunActive(nodeID, sessionID, generation...))
+			},
+			SetSessionWorkerRework: func(nodeID, sessionID string, cont, fix int, asked, used string, auto ...int) error {
+				return toWorkersErr(g.store.SetSessionWorkerRework(nodeID, sessionID, cont, fix, asked, used, auto...))
+			},
+			CleanWorkers: func(nodeID string, age time.Duration, running []string) (int, error) {
+				n, err := g.store.CleanWorkers(nodeID, age, running)
+				return n, toWorkersErr(err)
+			},
+			CleanWorktreeSessions: func(nodeID, dir string) (int, error) {
+				n, err := g.store.CleanWorktreeSessions(nodeID, dir)
+				return n, toWorkersErr(err)
+			},
+			StoreMessage: func(p protocol.MsgSend) (protocol.Message, bool, error) {
+				m, created, err := g.store.StoreMessage(p)
+				return m, created, toWorkersErr(err)
+			},
+			Withdraw: func(id, actor string) (protocol.Message, error) {
+				m, err := g.store.Withdraw(id, actor)
+				return m, toWorkersErr(err)
+			},
+			WithdrawForStoppedWorker: func(sessionID string) ([]protocol.Message, error) {
+				out, err := g.store.withdrawForStoppedWorker(sessionID)
+				return out, toWorkersErr(err)
+			},
+			StartReportNotice: func(owner, id, body string) (protocol.Message, bool, error) {
+				m, created, err := g.store.startReportNotice(owner, id, body)
+				return m, created, toWorkersErr(err)
+			},
+
+			OwnerSaid:            ownerSaid,
+			ModelNamed:           modelNamed,
+			OneLine:              oneLine,
+			NotStartedReasonText: notStartedReasonText,
+			MaxNotStartedReason:  maxNotStartedReason,
+			Pairs:                pairs,
 		}))
 	})
 	return g.workersCoord.Load()
+}
+
+// workerCall sends the coordinator's frames over one connection.
+func workerCall(nc *nodeConn) workers.NodeCall {
+	return func(ctx context.Context, method string, payload any) (json.RawMessage, error) {
+		raw, err := nc.call(ctx, method, payload)
+		if errors.Is(err, errNodeGone) {
+			err = workers.ErrNodeGone
+		}
+		return raw, err
+	}
+}
+
+// workerNodeLoads is each machine's newest load report, as placement reads it.
+func (g *Gateway) workerNodeLoads(now time.Time) map[string]workers.NodeLoad {
+	have := g.usage.all()
+	out := make(map[string]workers.NodeLoad, len(have))
+	for node, e := range have {
+		load := workers.NodeLoad{RoomKnown: e.roomKnown(now), Handed: e.handed}
+		if e.rep.Workers != nil {
+			load.Load = *e.rep.Workers
+		}
+		out[node] = load
+	}
+	return out
 }
 
 // previewMemo keeps the last picks of each node with the hash of their inputs.
@@ -747,15 +851,6 @@ func (g *Gateway) withQuotaBurn(q *protocol.Quotas, agents []protocol.AgentView)
 	return g.workers().WithQuotaBurn(q, agents)
 }
 
-func (g *Gateway) recordPickRunEnd(nodeID string, run protocol.WorkerRun) {
-	g.workers().RecordPickRunEnd(nodeID, run)
-}
-
-func (g *Gateway) trackNotes(nodeID, harness, model string) (*protocol.TrackRecord, error) {
-	track, err := g.workers().TrackNotes(nodeID, harness, model)
-	return track, wrapWorkersErr(err)
-}
-
 func (g *Gateway) refreshPrices(ctx context.Context, url string) error {
 	return wrapWorkersErr(g.workers().RefreshPrices(ctx, url))
 }
@@ -778,34 +873,173 @@ func markPickSkips(rows []protocol.PickCandidate, skips []model.Skip) []protocol
 	return workers.MarkPickSkips(rows, skips)
 }
 
-func sameRowCandidate(r protocol.PickCandidate, c protocol.Candidate) bool {
-	return workers.SameRowCandidate(r, c)
+// ---- Worker orchestration that gateway code and tests call ----
+
+type (
+	machineOfflineRejection struct{ Rejection }
+	candidateFacts          = workers.CandidateFacts
+	resumeResult            = workers.ResumeResult
+)
+
+func (r machineOfflineRejection) Unwrap() error { return errMachineOffline }
+
+func (r machineOfflineRejection) As(target any) bool {
+	rejection, ok := target.(*Rejection)
+	if ok {
+		*rejection = r.Rejection
+	}
+	return ok
 }
 
-func joinModelNote(lines []string) string { return workers.JoinModelNote(lines) }
+// notStartedRoster is the worker roster under the names the tests use.
+type notStartedRoster struct{ *workers.NotStartedRoster }
 
-func skipNotes(skips []model.Skip) []string { return workers.SkipNotes(skips) }
-
-// rosterRankForSkip orders gate skips in the refusal roster.
-func rosterRankForSkip(check string) int {
-	switch check {
-	case "floor":
-		return rosterFloor
-	case "installed", "signed-in", "auth":
-		return rosterUnavailable
-	}
-	return protocol.LeftOutQuota
+func newNotStartedRoster() *notStartedRoster {
+	return &notStartedRoster{workers.NewNotStartedRoster()}
 }
 
-func (g *Gateway) feedGateSkips(_ []model.Skip) {}
+func (r *notStartedRoster) format() string { return r.Format() }
 
-// appendGateSkips adds the gate's refusals to the roster a start shows when
-// no candidate is left.
-func appendGateSkips(roster *notStartedRoster, skips []model.Skip) {
-	for _, skip := range skips {
-		if skip.Candidate.Name == "" && skip.Candidate.Harness == "" {
-			continue
-		}
-		roster.add(skip.Candidate.Label(), "skipped: "+skip.Reason, rosterRankForSkip(skip.Check))
+func (g *Gateway) workerStart(ctx context.Context, nc *nodeConn, p protocol.WorkerStartFrame, validate ...bool) (protocol.WorkerStartAnswer, error) {
+	ans, err := g.workers().Start(ctx, nc.id, p, validate...)
+	return ans, wrapWorkersErr(err)
+}
+
+func (g *Gateway) workerStop(ctx context.Context, nc *nodeConn, p protocol.WorkerStopFrame, validate ...bool) (map[string]any, error) {
+	out, err := g.workers().Stop(ctx, nc.id, p, validate...)
+	return out, wrapWorkersErr(err)
+}
+
+// applyPendingStops sends the stops kept while a machine was away, over the
+// connection that just synced.
+func (g *Gateway) applyPendingStops(ctx context.Context, nc *nodeConn) {
+	g.workers().ApplyPendingStops(ctx, nc.id, workerCall(nc))
+}
+
+func (s *Store) WorkerStopped(sessionID string) (bool, error) {
+	return s.workers().WorkerStopped(sessionID)
+}
+
+func (s *Store) pendingWorkerStops(nodeID string) ([]workers.PendingStop, error) {
+	return s.workers().PendingWorkerStops(nodeID)
+}
+
+func (g *Gateway) resumeEndedWorker(ctx context.Context, nc *nodeConn, p protocol.MsgSend) (string, <-chan resumeResult, error) {
+	note, done, err := g.workers().ResumeEndedWorker(ctx, nc.id, p)
+	return note, done, wrapWorkersErr(err)
+}
+
+func (g *Gateway) settleResume(ctx context.Context, p protocol.MsgSend, messageID string, done <-chan resumeResult) {
+	g.workers().SettleResume(ctx, p, messageID, done)
+}
+
+func (g *Gateway) notifyResumeRefusal(ctx context.Context, p protocol.MsgSend, reason error) {
+	g.workers().NotifyResumeRefusal(ctx, p, reason)
+}
+
+// isWorkerResuming is read by polls, so it never makes the coordinator.
+func (g *Gateway) isWorkerResuming(sessionID string) bool {
+	wc := g.workersCoord.Load()
+	return wc != nil && wc.IsResuming(sessionID)
+}
+
+// The queue forwarders below check the count first: with nothing waiting they
+// stay off the coordinator and the database.
+
+func (g *Gateway) wakeWorkerQueue() {
+	if g.workerQueueCount.Load() == 0 {
+		return
 	}
+	g.workers().WakeQueue()
+}
+
+func (g *Gateway) queuedStarts() ([]protocol.QueuedWorker, error) {
+	if g.workerQueueCount.Load() == 0 {
+		return nil, nil
+	}
+	out, err := g.workers().QueuedStarts()
+	return out, wrapWorkersErr(err)
+}
+
+func (g *Gateway) resumeIsQueued(session string) (bool, error) {
+	if g.workerQueueCount.Load() == 0 {
+		return false, nil
+	}
+	queued, err := g.workers().ResumeIsQueued(session)
+	return queued, wrapWorkersErr(err)
+}
+
+func (g *Gateway) initWorkerQueueCount() error {
+	return wrapWorkersErr(g.workers().InitQueueCount())
+}
+
+func (g *Gateway) enqueueWorker(ctx context.Context, nc *nodeConn, p protocol.WorkerStartFrame) (protocol.WorkerStartAnswer, error) {
+	ans, err := g.workers().EnqueueWorker(ctx, nc.id, p)
+	return ans, wrapWorkersErr(err)
+}
+
+func (g *Gateway) deleteGatewayQueuedStart(id string) (bool, error) {
+	removed, err := g.workers().DeleteQueuedStart(id)
+	return removed, wrapWorkersErr(err)
+}
+
+func retryQueuedStart(err error) bool { return workers.RetryQueuedStart(err) }
+
+// relayDeadline is the relay wait, overridden in tests.
+func (g *Gateway) relayDeadline() time.Duration {
+	if g.relayWait > 0 {
+		return g.relayWait
+	}
+	return workers.DefaultRelayWait
+}
+
+func (g *Gateway) abandon(nodeID, ref string) { g.workers().Abandon(nodeID, ref) }
+
+func (g *Gateway) pickRole(nodeID string, req protocol.RolePickRequest) (protocol.RolePickResult, error) {
+	out, err := g.workers().PickRole(nodeID, req)
+	return out, wrapWorkersErr(err)
+}
+
+func (g *Gateway) roleModels(req protocol.RolePickRequest) ([]protocol.RoleModel, error) {
+	out, err := g.workers().RoleModels(req)
+	return out, wrapWorkersErr(err)
+}
+
+func (g *Gateway) mostHeadroom(cands []protocol.ProjectView, nodeByID func(string) *protocol.NodeView, harness string) (keep []protocol.ProjectView, note string, missing bool) {
+	return g.workers().MostHeadroom(cands, nodeByID, harness)
+}
+
+func (g *Gateway) resolveWorkerModel(node *protocol.NodeView, hi *protocol.HarnessInfo, harness, model, modelNote string, quotas *protocol.Quotas, effortOverride ...string) (string, string, error) {
+	out, note, err := g.workers().ResolveWorkerModel(node, hi, harness, model, modelNote, quotas, effortOverride...)
+	return out, note, wrapWorkersErr(err)
+}
+
+func (g *Gateway) workerHarnessOrder(node *protocol.NodeView, model string, quotas *protocol.Quotas) ([]protocol.WorkerModelCandidate, map[string]string, error) {
+	out, notes, err := g.workers().WorkerHarnessOrder(node, model, quotas)
+	return out, notes, wrapWorkersErr(err)
+}
+
+func (g *Gateway) workerModelCandidates(node *protocol.NodeView, profiles []protocol.WorkerProfile, providers protocol.WorkerProviders, quotas *protocol.Quotas, harness string) ([]protocol.WorkerModelCandidate, []string, map[string]string, error) {
+	return g.workerModelCandidatesWith(&candidateFacts{}, nil, node, profiles, providers, quotas, harness)
+}
+
+func (g *Gateway) workerModelCandidatesWith(facts *candidateFacts, roster *notStartedRoster, node *protocol.NodeView, profiles []protocol.WorkerProfile, providers protocol.WorkerProviders, quotas *protocol.Quotas, harness string) ([]protocol.WorkerModelCandidate, []string, map[string]string, error) {
+	var inner *workers.NotStartedRoster
+	if roster != nil {
+		inner = roster.NotStartedRoster
+	}
+	out, skipped, notes, err := g.workers().WorkerModelCandidatesWith(facts, inner, node, profiles, providers, quotas, harness)
+	return out, skipped, notes, wrapWorkersErr(err)
+}
+
+func filterWorkerFamilies(candidates []protocol.WorkerModelCandidate, excluded []string, roster *notStartedRoster) ([]protocol.WorkerModelCandidate, string, error) {
+	var inner *workers.NotStartedRoster
+	if roster != nil {
+		inner = roster.NotStartedRoster
+	}
+	return workers.FilterWorkerFamilies(candidates, excluded, inner)
+}
+
+func workerChoiceNote(level string, choice protocol.WorkerModelChoice, candidates []protocol.WorkerModelCandidate, scores []protocol.ModelScore, minimums map[string]float64) string {
+	return workers.WorkerChoiceNote(level, choice, candidates, scores, minimums)
 }

@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"fmt"
@@ -32,17 +32,17 @@ type continueRepick struct {
 // onlyHarness keeps the roster to the harness the owner named at the worker's
 // first start (decision 0191); empty is the whole roster. persist is false for
 // a validation call: it moves no rotation.
-func (g *Gateway) repickContinue(node *protocol.NodeView, a *protocol.WorkerAssessment, oldHarness, oldModel, onlyHarness string, persist bool) (continueRepick, error) {
+func (c *Coordinator) repickContinue(node *protocol.NodeView, a *protocol.WorkerAssessment, oldHarness, oldModel, onlyHarness string, persist bool) (continueRepick, error) {
 	kept := continueRepick{harness: oldHarness, model: oldModel}
-	in, err := g.pickInputs(node, onlyHarness)
+	in, err := c.pickInputs(node, onlyHarness)
 	if err != nil || len(in.profiles) == 0 {
 		// No profiles: automatic starts do not run, so there is no roster to
 		// meet, and the continue keeps its model as before.
 		return kept, err
 	}
 	level := protocol.WorkerLevel(a)
-	reads := &candidateFacts{}
-	candidates, _, _, err := in.candidates(g, reads, nil, node)
+	reads := &CandidateFacts{}
+	candidates, _, _, err := in.candidates(c, reads, nil, node)
 	if err != nil {
 		return kept, err
 	}
@@ -60,7 +60,7 @@ func (g *Gateway) repickContinue(node *protocol.NodeView, a *protocol.WorkerAsse
 		Running:        in.running,
 		Protected:      in.protected,
 		Floors:         in.floors,
-		Auth:           reads.auth,
+		Auth:           reads.authChecks(),
 	}
 	// The check asks the gate for the old model first, without a fresh
 	// rotation step: it passes when the ranker keeps the old model and the gate
@@ -71,9 +71,9 @@ func (g *Gateway) repickContinue(node *protocol.NodeView, a *protocol.WorkerAsse
 	if inRoster {
 		check := request
 		check.Prefer = old.Key()
-		checked, cerr := g.Choose(check)
+		checked, cerr := c.Choose(check)
 		if cerr == nil && checked.Choice.Key() == old.Key() {
-			if !isProtected(old.Harness, old.Model, in.protected) {
+			if !c.isProtected(old.Harness, old.Model, in.protected) {
 				return kept, nil
 			}
 			why = fmt.Sprintf("protected provider (%s), saved for your orchestrator", protocol.ProfileProvider(old.Harness, old.Model))
@@ -91,7 +91,7 @@ func (g *Gateway) repickContinue(node *protocol.NodeView, a *protocol.WorkerAsse
 	}
 	pick := request
 	pick.Persist = persist
-	chosen, perr := g.Choose(pick)
+	chosen, perr := c.Choose(pick)
 	if perr != nil {
 		kept.note = noOther
 		return kept, nil
@@ -102,7 +102,7 @@ func (g *Gateway) repickContinue(node *protocol.NodeView, a *protocol.WorkerAsse
 		// still allows as a last resort.
 		return kept, nil
 	}
-	return continueRepick{moved: true, harness: chosen.Choice.Harness, model: chosen.Choice.Model, rows: chosen.Pick, quota: chosen.QuotaRead(g.store.now()),
+	return continueRepick{moved: true, harness: chosen.Choice.Harness, model: chosen.Choice.Model, rows: chosen.Pick, quota: chosen.QuotaRead(c.now()),
 		note: fmt.Sprintf("continue moved from %s to %s %s at %s (old model: %s)", oldName, chosen.Choice.Harness, chosen.Choice.Model, level, why)}, nil
 }
 

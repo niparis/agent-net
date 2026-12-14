@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"strings"
@@ -8,17 +8,17 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-// pickRole asks the one gate for a role start: the CTO or the
+// PickRole asks the one gate for a role start: the CTO or the
 // merger (decision 0162). A role's ordered list is a setting, except the
 // CTO's, which is local daemon state and arrives in the request. Roles get the
 // locked checks only, so a failing model falls to the next entry
 // and the system roles do not use the worker's quota protections.
-func (g *Gateway) pickRole(nodeID string, req protocol.RolePickRequest) (protocol.RolePickResult, error) {
+func (c *Coordinator) PickRole(nodeID string, req protocol.RolePickRequest) (protocol.RolePickResult, error) {
 	out := protocol.RolePickResult{}
 	if req.NodeID != "" {
 		nodeID = req.NodeID
 	}
-	nodes, err := g.store.Nodes()
+	nodes, err := c.deps.Nodes()
 	if err != nil {
 		return out, err
 	}
@@ -33,7 +33,7 @@ func (g *Gateway) pickRole(nodeID string, req protocol.RolePickRequest) (protoco
 		return out, reject("unknown node")
 	}
 	out.Machine = node.Hostname
-	list, err := g.roleModels(req)
+	list, err := c.RoleModels(req)
 	if err != nil {
 		return out, err
 	}
@@ -72,20 +72,20 @@ func (g *Gateway) pickRole(nodeID string, req protocol.RolePickRequest) (protoco
 		gateList[i].Name = gateList[i].Display()
 		gateList[i].Provider = ""
 	}
-	agents, err := g.store.Agents(protocol.QueryAgents{OnlineOnly: true})
+	agents, err := c.store.deps.Agents(protocol.QueryAgents{OnlineOnly: true})
 	if err != nil {
 		return out, err
 	}
-	quotas := g.withQuotaBurn(g.ownerQuotas(nodeID), agents)
-	floors, err := g.store.workerFloors()
+	quotas := c.WithQuotaBurn(c.ownerQuotas(nodeID), agents)
+	floors, err := c.store.WorkerFloors()
 	if err != nil {
 		return out, err
 	}
-	scores, err := g.store.scores()
+	scores, err := c.store.Scores()
 	if err != nil {
 		return out, err
 	}
-	chosen, err := g.Choose(ChooseRequest{
+	chosen, err := c.Choose(ChooseRequest{
 		Purpose:    model.PurposeRole,
 		Node:       node,
 		Candidates: gateList,
@@ -142,8 +142,8 @@ func dropPiCurrent(m protocol.RoleModel) protocol.RoleModel {
 	return m
 }
 
-// roleModels is the ordered list a role start decides on.
-func (g *Gateway) roleModels(req protocol.RolePickRequest) ([]protocol.RoleModel, error) {
+// RoleModels is the ordered list a role start decides on.
+func (c *Coordinator) RoleModels(req protocol.RolePickRequest) ([]protocol.RoleModel, error) {
 	if len(req.Candidates) > 0 {
 		return req.Candidates, nil
 	}
@@ -151,7 +151,7 @@ func (g *Gateway) roleModels(req protocol.RolePickRequest) ([]protocol.RoleModel
 	if key == "" {
 		return nil, reject("unknown role %q", req.Role)
 	}
-	snap, err := g.store.SettingsSnapshot()
+	snap, err := c.store.deps.Settings()
 	if err != nil {
 		return nil, err
 	}
