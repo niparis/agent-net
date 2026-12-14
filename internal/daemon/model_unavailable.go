@@ -11,7 +11,7 @@ import (
 
 // movedToNextModelNote ends the notice of a worker whose model this machine
 // could not run, when its start goes on with another model.
-const movedToNextModelNote = "This machine cannot run that model, so the start moves to the next model the gate picks. A new notice follows"
+const movedToNextModelNote = "This machine cannot run that model, so the start moves to the next model the gate picks"
 
 // firstUntouchedRunLocked tells whether w is an automatic start that has not
 // done anything yet: no continue, fix or hand-back. Only such a start can move

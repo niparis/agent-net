@@ -866,22 +866,6 @@ func (d *Daemon) runWorkerStart(ctx context.Context, l protocol.WorkerLaunch, se
 				d.notStarted(d.ctoCtx, l, "the worker started, but its task could not be sent: "+err.Error())
 				return
 			}
-			selection := protocol.ParseModelSelection(l.Harness, l.Provider, l.Model, l.Effort)
-			ownerLine := strings.TrimSpace(l.NoticeReceipt + " " + protocol.WorkerOwnerLine(l.Assessment, selection.Display()))
-			body := protocol.WorkerStartedText(out.SessionID, l.Harness, selection.LegacyModel(), l.Project, d.hostName(), time.Since(w.startedAt), l.Why, l.Title)
-			if l.NoticeID != "" {
-				body += "start: " + l.NoticeID + "\n"
-			}
-			if ownerLine != "" {
-				body += ownerLine + "\n"
-			}
-			body += protocol.WorkerPermissionsLine(l.Permissions, l.Harness, out.OSSandbox)
-			if flags := protocol.BriefFlagsNote(l.BriefFlags); flags != "" {
-				body += flags + "\n"
-			}
-			if _, err := d.send(d.ctoCtx, protocol.MsgSend{Sender: out.SessionID, Recipient: l.Owner, Type: protocol.TypeNotification, Body: body}); err != nil {
-				d.Logf("worker %s: started notice: %v", w.id, err)
-			}
 		}()
 		return protocol.WorkerLaunched{Starting: true, SessionID: sid, WorkerID: w.id, Worktree: worktree, Branch: branch, ProjectRules: rules, OSSandbox: w.osSandbox}, nil
 	}

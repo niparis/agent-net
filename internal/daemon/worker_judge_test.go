@@ -192,7 +192,7 @@ func TestQueuedStartKeepsPickerNote(t *testing.T) {
 	w := startWorkerNode(t, g, queueSet, withDifficulty(withLoad(fl)))
 	w.register(t, newRepo(t, "shop"))
 	setJudgeScores(t, w, map[string]float64{"fake/m1": 32.5})
-	pi, _ := helloPi(t, w.node, "caller", "/work/caller", true)
+	pi, piID := helloPi(t, w.node, "caller", "/work/caller", true)
 	req := protocol.WorkerStartRequest{Model: "auto", Project: "shop", Harness: "opencode", Task: "queued"}
 
 	queued := startFrom(t, pi, req)
@@ -200,25 +200,7 @@ func TestQueuedStartKeepsPickerNote(t *testing.T) {
 		t.Fatalf("not queued: %+v", queued)
 	}
 	fl.set(roomyLoad())
-	var notice protocol.Message
-	eventually(t, "the started notice", func() bool {
-		for {
-			select {
-			case m := <-pi.Pushes:
-				if strings.Contains(m.Body, "status: started") {
-					notice = m
-					return true
-				}
-			default:
-				return false
-			}
-		}
-	})
-	_, why, _ := strings.Cut(notice.Body, "\nwhy: ")
-	why, _, _ = strings.Cut(why, "\n")
-	if !strings.Contains(why, "fake/m1") {
-		t.Fatalf("started notice why line does not name the model:\n%s", notice.Body)
-	}
+	queuedWorker := w.waitTask(t, piID, "queued").To
 	direct := startFrom(t, pi, req)
 	if direct.SessionID == "" {
 		t.Fatalf("direct start: %+v", direct)
@@ -238,7 +220,7 @@ func TestQueuedStartKeepsPickerNote(t *testing.T) {
 		})
 		return got
 	}
-	q, d := stored(notice.From), stored(direct.SessionID)
+	q, d := stored(queuedWorker), stored(direct.SessionID)
 	if d.PickerNote != direct.ModelNote {
 		t.Fatalf("direct start note %q, want %q", d.PickerNote, direct.ModelNote)
 	}

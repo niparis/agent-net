@@ -473,11 +473,11 @@ type WorkerStartResult struct {
 	// start has no SessionID yet:
 	// the machine has no room now, QueueID names the start (agent_worker_stop takes
 	// it), Position is its place in that machine's queue, and QueueReason
-	// says why it waits. A worker notice follows when it starts.
+	// says why it waits.
 	//
 	// Status "accepted" means the daemon took the start but the judge or the
 	// launch is still running: StartID names it, and a worker notice follows
-	// when the worker starts, queues or fails. SessionID is empty.
+	// when the worker finishes, blocks or fails to start. SessionID is empty.
 	Status  string `json:"status,omitempty"`
 	StartID string `json:"start_id,omitempty"`
 	// Note is one line about the answer, set for an accepted start.

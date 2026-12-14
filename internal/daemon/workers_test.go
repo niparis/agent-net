@@ -302,6 +302,48 @@ func (w *workerNode) messagesOf(t *testing.T, session string) []protocol.Message
 	return r.Messages
 }
 
+// waitTask waits for the task the owner sends to a worker that started after
+// the start was answered, and returns it. Its recipient is the worker.
+func (w *workerNode) waitTask(t *testing.T, owner, text string) protocol.Message {
+	t.Helper()
+	var got protocol.Message
+	eventually(t, "the worker task "+text, func() bool {
+		for _, m := range w.messagesOf(t, owner) {
+			if m.From == owner && m.Type == protocol.TypeRequest && strings.Contains(m.Body, text) {
+				got = m
+				return true
+			}
+		}
+		return false
+	})
+	return got
+}
+
+// finishStarts waits until the daemon has sent everything its backgrounded
+// starts send.
+func finishStarts(t *testing.T, d *Daemon) {
+	t.Helper()
+	var done []chan struct{}
+	eventually(t, "a backgrounded start", func() bool {
+		d.wmu.Lock()
+		defer d.wmu.Unlock()
+		done = done[:0]
+		for _, w := range d.workers {
+			if w.startDone != nil {
+				done = append(done, w.startDone)
+			}
+		}
+		return len(done) > 0
+	})
+	for _, c := range done {
+		select {
+		case <-c:
+		case <-time.After(scaled(20 * time.Second)):
+			t.Fatal("a backgrounded start did not finish")
+		}
+	}
+}
+
 // replyTo waits for the reply to a message and returns it.
 func (w *workerNode) replyTo(t *testing.T, session, parent string) protocol.Message {
 	t.Helper()

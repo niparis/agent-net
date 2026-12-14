@@ -409,7 +409,7 @@ func (d *Daemon) workerStartCall(ctx context.Context, caller string, p protocol.
 			return nil, err
 		}
 		if strings.HasPrefix(target, protocol.QueueIDPrefix) {
-			return nil, fmt.Errorf("start %s is queued (queue id %s): continue the worker once its notice says it started", p.Continue, target)
+			return nil, fmt.Errorf("start %s is queued (queue id %s): continue the worker once it has started", p.Continue, target)
 		}
 		p.Continue = target
 	}

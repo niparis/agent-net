@@ -182,7 +182,8 @@ func (g *Gateway) drainWorkerQueue(parent context.Context) {
 }
 
 // runQueuedStart passes one waiting start through placement again and tells its
-// owner how it ended. A start that still has no room stays in the queue.
+// owner when it did not start. A start that still has no room stays in the
+// queue.
 func (g *Gateway) runQueuedStart(parent context.Context, a *workerQueueAttempt, nc *nodeConn, p protocol.WorkerStartFrame) {
 	ctx, cancel := context.WithTimeout(context.WithValue(parent, workerQueueKey{}, a), launchWait)
 	defer cancel()
@@ -224,16 +225,11 @@ func (g *Gateway) runQueuedStart(parent context.Context, a *workerQueueAttempt, 
 			_, err = target.call(ctx, "worker.task", protocol.WorkerQueuedStart{Ref: out.StartRef, Owner: p.Owner, SessionID: out.SessionID, Project: out.Project, Harness: out.Harness, Task: task, Title: p.Title, FromCTO: p.FromCTO, Permissions: out.Permissions, Worktree: out.Worktree, Branch: out.Branch, Base: out.Base, ProjectRules: out.ProjectRules, OSSandbox: out.OSSandbox})
 		}
 	}
-	var msg protocol.Message
-	var created bool
-	var nerr error
-	if err != nil {
-		msg, created, nerr = g.store.startReportNotice(p.Owner, "gateway-queue:"+a.id, "[agent-net worker notice]\nstatus: not started\nnote: "+err.Error())
-	} else {
-		body := protocol.WorkerStartedText(out.SessionID, out.Harness, out.Model, out.Project, out.Hostname, time.Duration(g.store.now().UnixNano()-a.at), out.Why, p.Title) +
-			protocol.WorkerPermissionsLine(out.Permissions, out.Harness, out.OSSandbox) + "\n"
-		msg, created, nerr = g.store.StoreMessage(protocol.MsgSend{Sender: out.SessionID, Recipient: p.Owner, Type: protocol.TypeNotification, Body: body, WorkerNotice: true, IdempotencyKey: "gateway-queue:" + a.id})
+	// The owner hears from a worker when it finishes, blocks or fails to start.
+	if err == nil {
+		return
 	}
+	msg, created, nerr := g.store.startReportNotice(p.Owner, "gateway-queue:"+a.id, "[agent-net worker notice]\nstatus: not started\nnote: "+err.Error())
 	if nerr != nil {
 		g.logLine("error", "where", "worker queue notice", "err", nerr)
 	} else if created {

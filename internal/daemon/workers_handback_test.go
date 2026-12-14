@@ -70,7 +70,12 @@ func TestWorkerWorktreeHandbackAndNotice(t *testing.T) {
 		t.Errorf("task body: %q", res.Task.Body)
 	}
 	rec := readFake(t, res.Worktree)
-	if rec.Cwd != res.Worktree {
+	// The process sees the resolved path when the temp dir is behind a symlink.
+	cwd, err := filepath.EvalSymlinks(res.Worktree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Cwd != cwd {
 		t.Errorf("the worker runs in %s, not in its worktree", rec.Cwd)
 	}
 	if gitOutT(t, repo, "branch", "--list", res.Branch) == "" {
@@ -87,7 +92,7 @@ func TestWorkerWorktreeHandbackAndNotice(t *testing.T) {
 	}
 	for _, want := range []string{"status: done", "worker: " + res.SessionID + " (opencode, fake/m1), project shop on " + w.cfg.Hostname,
 		"run time: ", "tokens: 1200 in, 340 out", "cost: 0.0123", "worktree: " + res.Worktree + " (branch " + res.Branch + ")",
-		"changes (git diff --stat):", "work.txt | 2 ++", protocol.ReportMarker, "finished the task in " + res.Worktree} {
+		"changes (git diff --stat):", "work.txt | 2 ++", protocol.ReportMarker, "finished the task in " + cwd} {
 		if !strings.Contains(n.Body, want) {
 			t.Errorf("notice lacks %q:\n%s", want, n.Body)
 		}
@@ -121,7 +126,7 @@ func TestWorkerWorktreeHandbackAndNotice(t *testing.T) {
 		t.Errorf("follow-up: %+v", r)
 	}
 	rec2 := readFake(t, res.Worktree)
-	if rec2.SessionID != rec.SessionID || rec2.Pid == rec.Pid || rec2.Cwd != res.Worktree || rec2.Env["XDG_DATA_HOME"] != rec.Env["XDG_DATA_HOME"] {
+	if rec2.SessionID != rec.SessionID || rec2.Pid == rec.Pid || rec2.Cwd != cwd || rec2.Env["XDG_DATA_HOME"] != rec.Env["XDG_DATA_HOME"] {
 		t.Errorf("the resumed worker: %+v (first run %+v)", rec2, rec)
 	}
 	if len(w.logs.lines("worker.resumed", res.SessionID)) != 1 {

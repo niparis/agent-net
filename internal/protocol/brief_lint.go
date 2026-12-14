@@ -130,19 +130,6 @@ func BriefCheckNames(flags []BriefFlag) string {
 	return strings.Join(names, ",")
 }
 
-// BriefFlagsNote is the text a caller reads for flags on a start that waits
-// for a person, one line per flag.
-func BriefFlagsNote(flags []BriefFlag) string {
-	if len(flags) == 0 {
-		return ""
-	}
-	lines := []string{"brief flags (advisory: they do not refuse the start):"}
-	for _, f := range flags {
-		lines = append(lines, fmt.Sprintf("- %s: %s Line: %q", f.Check, f.Reason, f.Line))
-	}
-	return strings.Join(lines, "\n")
-}
-
 func briefLintLines(text string) []string {
 	var out []string
 	for _, line := range strings.Split(text, "\n") {

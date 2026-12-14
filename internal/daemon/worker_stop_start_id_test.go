@@ -33,6 +33,16 @@ func startNoticeCount(w *workerNode, t *testing.T, owner, status, startID string
 	return n
 }
 
+// awaitStartTarget waits until the start id stands for an id with prefix: the
+// queued start it waits as, or the worker it became.
+func awaitStartTarget(w *workerNode, t *testing.T, startID, prefix string) {
+	t.Helper()
+	eventually(t, "start "+startID+" stands for "+prefix, func() bool {
+		id, err := w.d.startTarget(startID)
+		return err == nil && strings.HasPrefix(id, prefix)
+	})
+}
+
 // An accepted start that waits for room is cancelled with the start id the
 // caller got from worker_start. Until the start is queued, there is nothing to
 // cancel yet, and the stop says so.
@@ -56,7 +66,7 @@ func TestStopByStartIDCancelsAQueuedStart(t *testing.T) {
 	})
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
-	pi, owner := helloPi(t, w.node, "caller", "/work/caller", true)
+	pi, _ := helloPi(t, w.node, "caller", "/work/caller", true)
 	res := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
 	if res.Status != "accepted" || res.StartID == "" {
 		t.Fatalf("start: %+v", res)
@@ -65,9 +75,7 @@ func TestStopByStartIDCancelsAQueuedStart(t *testing.T) {
 		t.Fatalf("a start that is still being judged: stop error %v", err)
 	}
 	close(release)
-	eventually(t, "the queued notice for the start id", func() bool {
-		return startNoticeCount(w, t, owner, "queued", res.StartID) == 1
-	})
+	awaitStartTarget(w, t, res.StartID, protocol.QueueIDPrefix)
 	if _, err := pi.call("worker_stop", protocol.WorkerStopRequest{Session: res.StartID}); err != nil {
 		t.Fatalf("cancel by start id: %v", err)
 	}
@@ -99,26 +107,16 @@ func TestStopByStartIDStopsTheWorkerOfAQueuedStart(t *testing.T) {
 	})
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
-	pi, owner := helloPi(t, w.node, "caller", "/work/caller", true)
+	pi, _ := helloPi(t, w.node, "caller", "/work/caller", true)
 	res := startFrom(t, pi, protocol.WorkerStartRequest{Model: "fake/m1", Project: "shop", Harness: "opencode", Task: "x"})
 	if res.Status != "accepted" || res.StartID == "" {
 		t.Fatalf("start: %+v", res)
 	}
 	close(release)
-	eventually(t, "the queued notice for the start id", func() bool {
-		return startNoticeCount(w, t, owner, "queued", res.StartID) == 1
-	})
+	awaitStartTarget(w, t, res.StartID, protocol.QueueIDPrefix)
 	fl.set(roomyLoad())
-	// The started notice comes after the task went to the worker, which is
-	// when the start id comes to stand for the worker.
-	eventually(t, "the started notice", func() bool {
-		for _, m := range w.messagesOf(t, owner) {
-			if strings.Contains(m.Body, "status: started") {
-				return true
-			}
-		}
-		return false
-	})
+	// The start id stands for the worker once the task went to it.
+	awaitStartTarget(w, t, res.StartID, "s_")
 	if _, err := pi.call("worker_stop", protocol.WorkerStopRequest{Session: res.StartID}); err != nil {
 		t.Fatalf("stop the worker by start id: %v", err)
 	}

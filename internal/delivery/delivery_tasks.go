@@ -1043,6 +1043,38 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 	return m, nil
 }
 
+// noticeSubmitterSteps records that the caller of c was told of its own open
+// steps. The message is stored as delivered, so it wakes nobody, and the usual
+// reminders count from it. It returns no message when the caller holds none.
+func (s *Store) noticeSubmitterSteps(tx *sql.Tx, c protocol.Change) (protocol.Message, error) {
+	var none protocol.Message
+	leads, err := CallerLeadsJSON(tx, s.deps.MergerLeads)
+	if err != nil {
+		return none, err
+	}
+	now := s.now().UTC()
+	m := protocol.Message{ID: protocol.NewID("m"), ConversationID: protocol.NewID("c"), From: "agent-net", FromName: "agent-net", FromHarness: "agent-net",
+		To: c.Caller, Type: protocol.TypeNotification, IdempotencyKey: protocol.NewID("submit"),
+		Body:      "[agent-net step task]\nchange: " + c.ID + "\nYour next steps were in the answer to agent_change_submit.",
+		CreatedAt: now, ExpiresAt: now.Add(protocol.DefaultTTL), State: protocol.StateDelivered}
+	res, err := tx.Exec(`WITH `+CallerHoldersSQL+` UPDATE delivery_step_tasks AS t SET notices=json_patch(notices,json_object(?,?)),last_notice_at=?
+		WHERE t.change_id=? AND t.revision=? AND t.owner_node=? AND t.claimed_by='' AND `+StepNotWaitingSQL+`
+		AND (SELECT h.id FROM holders h WHERE h.task=t.rowid)=?`,
+		leads, m.To, m.ID, now.UnixNano(), c.ID, c.Revision, callerTaskOwner, now.Unix(), m.To)
+	if err != nil {
+		return none, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return none, err
+	}
+	if _, err = tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
+		VALUES(?,?,?,?,?,?,?,0,?,?,?,?)`, m.ID, m.ConversationID, m.ParentID, m.From, m.To, m.Type, m.Body,
+		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State); err != nil {
+		return none, err
+	}
+	return m, nil
+}
+
 // QueueSteps is called in the same transaction as a submit or report.
 func (s *Store) QueueSteps(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, now int64) error {
 	evidence, err := ChangeEvidence(tx, c.ID)

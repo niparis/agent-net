@@ -34,7 +34,7 @@ func TestWorkerStartMovesToTheNextModelWhenTheMachineCannotRunIt(t *testing.T) {
 	// it. A notice without it is not the end of the start.
 	var moved bool
 	var failure, started string
-	eventuallyDetail(t, "the failure notice that says the start moves on, and the next worker's start notice",
+	eventuallyDetail(t, "the failure notice that says the start moves on, and the next worker",
 		func() string { return ":\nthe last failure notice:\n" + failure },
 		func() bool {
 			for _, n := range w.messagesOf(t, w.ownerID()) {
@@ -44,10 +44,15 @@ func TestWorkerStartMovesToTheNextModelWhenTheMachineCannotRunIt(t *testing.T) {
 					if strings.Contains(n.Body, movedToNextModelNote) {
 						moved = true
 					}
-				case n.From != res.SessionID && strings.Contains(n.Body, "\nstatus: started\n"):
-					started = n.Body
 				}
 			}
+			w.d.wmu.Lock()
+			for _, next := range w.d.workers {
+				if next.sessionID != "" && next.sessionID != res.SessionID {
+					started = next.model
+				}
+			}
+			w.d.wmu.Unlock()
 			return moved && started != ""
 		})
 	other := "fake/m1"

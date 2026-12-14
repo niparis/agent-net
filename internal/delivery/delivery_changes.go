@@ -399,8 +399,18 @@ func (s *Store) SubmitChange(machine string, q protocol.ChangeSubmitRequest) (pr
 	if err := retireStepMessages(tx, c.ID); err != nil {
 		return protocol.ChangeSubmitResult{}, err
 	}
+	// A session that submits its own change reads the next steps in the answer.
+	var seen protocol.Message
+	if !q.WithWorkerNotice && q.Origin.Kind != protocol.OriginWorker && q.SessionID == c.Caller {
+		if seen, err = s.noticeSubmitterSteps(tx, c); err != nil {
+			return protocol.ChangeSubmitResult{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return protocol.ChangeSubmitResult{}, err
+	}
+	if seen.ID != "" {
+		s.logMessage(seen)
 	}
 	if defectAdded {
 		s.deps.RefreshAfterAutoDefect()

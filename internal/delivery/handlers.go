@@ -10,10 +10,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// handbackCallerKey names the caller session whose hand-back carries a worker
-// notice, so its caller task can join that notice in the same quiet window.
-type handbackCallerKey struct{}
-
 func decode[T any](raw []byte) (T, error) {
 	var v T
 	err := json.Unmarshal(raw, &v)
@@ -39,9 +35,20 @@ func (c *Coordinator) HandleFrame(ctx context.Context, nodeID, typ string, raw [
 		if derr != nil {
 			return nil, true, reject("bad %s", typ)
 		}
+		// The done notice follows the submit. The wait starts before the
+		// change exists, so no other pass sends its steps first.
+		handback := q.WithWorkerNotice && q.Origin.Kind == protocol.OriginWorker
+		if handback {
+			caller := q.SessionID
+			// A replaced caller's steps go to its replacement.
+			if live, ok, lerr := c.store.deps.LiveSession(c.store.db, caller); lerr == nil && ok {
+				caller = live
+			}
+			c.expectHandback(q.Origin.SessionID, caller)
+		}
 		data, err = c.store.SubmitChange(nodeID, q)
-		if q.WithWorkerNotice && q.Origin.Kind == protocol.OriginWorker {
-			ctx = context.WithValue(ctx, handbackCallerKey{}, q.SessionID)
+		if handback && err != nil {
+			c.dropHandback(q.Origin.SessionID)
 		}
 	case protocol.FrameStepReport:
 		q, derr := decode[protocol.StepReportRequest](raw)
@@ -91,18 +98,6 @@ func (c *Coordinator) HandleFrame(ctx context.Context, nodeID, typ string, raw [
 	}
 	if err != nil {
 		return nil, true, err
-	}
-	if typ == protocol.FrameStepReport {
-		q, derr := decode[protocol.StepReportRequest](raw)
-		if derr == nil && q.SessionID != "" {
-			c.recordSessionReport(q.SessionID)
-		}
-	}
-	if typ == protocol.FrameDeliveryOwnerAnswer {
-		p, derr := decode[protocol.DeliveryOwnerAnswerFrame](raw)
-		if derr == nil && p.Session != "" {
-			c.recordSessionReport(p.Session)
-		}
 	}
 	if typ == protocol.FrameChangeSubmit || typ == protocol.FrameStepReport || typ == protocol.FrameDeliveryOwnerAnswer {
 		c.dispatchStepTasks(ctx, protocol.Message{})

@@ -247,10 +247,6 @@ func (g *Gateway) flushStepTasksArmed(session string, gen uint64) {
 	g.delivery().FlushStepTasksArmed(session, gen)
 }
 
-func (g *Gateway) flushStepTasksArmedContext(ctx context.Context, session string, gen uint64) {
-	g.delivery().FlushStepTasksArmedContext(ctx, session, gen)
-}
-
 func (g *Gateway) flushStepTaskBatches() {
 	g.delivery().FlushStepTaskBatches()
 }

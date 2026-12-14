@@ -312,12 +312,6 @@ func TestContinueIsQueuedWhenTheMachineIsBusy(t *testing.T) {
 		t.Fatalf("%+v", old)
 	}
 	if old.Status == "starting" {
-		for {
-			m := pi.nextPushOrLog("the first worker's started notice", w.logs)
-			if m.From == old.SessionID && strings.Contains(m.Body, "status: started") {
-				break
-			}
-		}
 		eventually(t, "the first worker receives its task", func() bool {
 			for _, m := range w.messagesOf(t, piID) {
 				if m.To == old.SessionID && m.Type == protocol.TypeRequest {
@@ -340,26 +334,15 @@ func TestContinueIsQueuedWhenTheMachineIsBusy(t *testing.T) {
 		t.Fatalf("continue was not queued: %+v", r)
 	}
 	fl.set(roomyLoad())
-	var started protocol.Message
-	for {
-		started = pi.nextPushOrLog("the continued worker's started notice", w.logs)
-		if strings.Contains(started.Body, "status: started") {
-			break
-		}
-	}
-	sid := started.From
+	task := w.waitTask(t, piID, "Also: and tests")
+	sid := task.To
 	if sid == "" || sid == old.SessionID {
-		t.Fatalf("started notice: %+v", started)
+		t.Fatalf("continued task: %+v", task)
 	}
-	eventually(t, "the continued task reached the new worker", func() bool {
-		for _, m := range w.messagesOf(t, sid) {
-			if m.From == piID && strings.Contains(m.Body, "You continue the work of an earlier worker that ended (stopped)") &&
-				strings.Contains(m.Body, "write half.txt") && strings.Contains(m.Body, "Also: and tests") {
-				return true
-			}
-		}
-		return false
-	})
+	if !strings.Contains(task.Body, "You continue the work of an earlier worker that ended (stopped)") ||
+		!strings.Contains(task.Body, "write half.txt") {
+		t.Fatalf("continued task lost the earlier work:\n%s", task.Body)
+	}
 	rows, _ := w.d.st.workers()
 	found := false
 	for _, row := range rows {

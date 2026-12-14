@@ -593,16 +593,6 @@ func TestWorkerResumeQueuedAtCapAndRestartsWhenSlotFrees(t *testing.T) {
 		return len(w.logs.lines("worker.resumed", "session="+res1.SessionID)) == 1
 	})
 
-	// Caller gets the normal "started" notice for worker 1.
-	eventually(t, "started notice for worker 1", func() bool {
-		for _, m := range w.messagesOf(t, owner) {
-			if m.Type == protocol.TypeNotification && strings.Contains(m.Body, "status: started") && strings.Contains(m.Body, res1.SessionID) {
-				return true
-			}
-		}
-		return false
-	})
-
 	// Worker 1 received the message and replies.
 	r := w.replyTo(t, owner, sendResult.Message.ID)
 	if !strings.HasPrefix(r.Body, "ok from worker") {

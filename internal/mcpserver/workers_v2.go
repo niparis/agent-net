@@ -85,7 +85,7 @@ func redesignedCall(ctx context.Context, call Caller, name string, a map[string]
 		}
 		status, _ := m["status"].(string)
 		if status == "accepted" {
-			// The judge and the launch go on in the daemon. A notice follows.
+			// The judge and the launch go on in the daemon.
 			out["accepted"] = map[string]any{"start_id": m["start_id"], "note": m["note"]}
 			return out, nil
 		}

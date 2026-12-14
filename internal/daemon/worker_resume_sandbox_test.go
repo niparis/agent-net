@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"strings"
 	"sync"
 	"testing"
 
@@ -9,9 +8,8 @@ import (
 )
 
 // A message wakes a stopped worker from the gateway queue. The worker starts in
-// the same OS wrapper as at its first start, and the notice to its owner says
-// so.
-func TestQueuedResumeKeepsTheOSSandboxAndSaysSo(t *testing.T) {
+// the same OS wrapper as at its first start.
+func TestQueuedResumeKeepsTheOSSandbox(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	var mu sync.Mutex
@@ -43,19 +41,7 @@ func TestQueuedResumeKeepsTheOSSandboxAndSaysSo(t *testing.T) {
 	w.cli.mustCall("owner_send", protocol.OwnerSendRequest{To: first.SessionID, Body: "one more thing"})
 	w.cli.mustCall("worker_stop", protocol.WorkerStopRequest{Session: blocker.SessionID})
 
-	var notice string
-	eventually(t, "the notice of the queued resume", func() bool {
-		for _, m := range w.messagesOf(t, owner) {
-			if m.From == first.SessionID && strings.Contains(m.Body, "\nstatus: started\n") {
-				notice = m.Body
-				return true
-			}
-		}
-		return false
-	})
-	if want := "(sandboxed by " + osSandboxName + ")"; !strings.Contains(notice, want) {
-		t.Errorf("the notice lacks %q:\n%s", want, notice)
-	}
+	eventually(t, "the queued resume runs", func() bool { return w.d.workerBySession(first.SessionID) != nil })
 	// A restart that finds its worker already running reports the wrapper too.
 	res, err := w.d.resumeWorkerSession(t.Context(), first.SessionID, owner, true)
 	if err != nil || res.OSSandbox != osSandboxName {

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -44,14 +45,30 @@ func queueReport(t *testing.T, f *startsFixture, node, room string) {
 	}
 }
 
+// queuePlaced waits for a queued start to send its task to a worker on host,
+// and checks that the owner got no notice for it.
 func queuePlaced(t *testing.T, f *startsFixture, host string) {
 	t.Helper()
-	var body string
+	node := map[string]string{"h1": f.nodeA, "h2": f.nodeB}[host]
 	eventually(t, "queued start placed", func() bool {
-		_ = f.s.db.QueryRow(`SELECT body FROM messages WHERE recipient=? AND idem_key LIKE 'gateway-queue:%' ORDER BY rowid DESC LIMIT 1`, f.a).Scan(&body)
-		return strings.Contains(body, "status: started") && strings.Contains(body, host)
+		var worker string
+		_ = f.s.db.QueryRow(`SELECT recipient FROM messages WHERE sender=? AND type='request' ORDER BY rowid DESC LIMIT 1`, f.a).Scan(&worker)
+		on, _ := f.s.SessionNode(worker)
+		return on == node
 	})
-	t.Logf("frame: %s", body)
+	f.g.bgWG.Wait()
+	queueNoNotice(t, f)
+}
+
+// queueNoNotice fails when the queue sent the owner a notice, other than the
+// one of a start that did not start.
+func queueNoNotice(t *testing.T, f *startsFixture) {
+	t.Helper()
+	var body string
+	err := f.s.db.QueryRow(`SELECT body FROM messages WHERE recipient=? AND idem_key LIKE '%gateway-queue:%' AND body NOT LIKE '%status: not started%'`, f.a).Scan(&body)
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("queue notice %q: %v", body, err)
+	}
 }
 
 func TestGatewayQueueUsesFirstMachineToFree(t *testing.T) {
@@ -140,9 +157,10 @@ func TestGatewayQueueAdmissionRaceKeepsFIFO(t *testing.T) {
 	queueReport(t, f, f.nodeB, protocol.RoomOK)
 	f.g.bgWG.Wait()
 	var n int
-	if err := f.s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE idem_key LIKE 'gateway-queue:%' AND body LIKE '%status: started%'`).Scan(&n); err != nil || n != 2 {
-		t.Fatalf("started notices=%d want=2 err=%v", n, err)
+	if err := f.s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE sender=? AND type='request'`, f.a).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("tasks sent=%d want=2 err=%v", n, err)
 	}
+	queueNoNotice(t, f)
 }
 
 func TestGatewayQueueChoosesOnlyCapableMachine(t *testing.T) {
@@ -515,8 +533,13 @@ func TestMessageToQueuedWorkerHasNoEndedNotice(t *testing.T) {
 func TestGatewayQueueRestartsAWaitingWorker(t *testing.T) {
 	var full atomic.Bool
 	full.Store(true)
+	var resumed atomic.Int32
 	f := newGatewayQueueFixture(t, func(protocol.WorkerLaunch) protocol.WorkerLaunched {
-		return protocol.WorkerLaunched{NoRoom: full.Load()}
+		busy := full.Load()
+		if !busy {
+			resumed.Add(1)
+		}
+		return protocol.WorkerLaunched{NoRoom: busy}
 	})
 	old, err := f.s.UpsertSession(f.nodeB, protocol.SessionInfo{Harness: "claude", NativeID: "ended", Model: "claude-opus-5-5", Worker: &protocol.WorkerInfo{Owner: f.a, Project: "shop"}})
 	if err != nil {
@@ -531,7 +554,9 @@ func TestGatewayQueueRestartsAWaitingWorker(t *testing.T) {
 	f.g.bgWG.Wait()
 	full.Store(false)
 	queueReport(t, f, f.nodeB, protocol.RoomOK)
-	queuePlaced(t, f, "h2")
+	eventually(t, "the worker is resumed", func() bool { return resumed.Load() == 1 })
+	f.g.bgWG.Wait()
+	queueNoNotice(t, f)
 	if n := queuedRows(t, f); n != 0 {
 		t.Fatalf("%d rows left", n)
 	}

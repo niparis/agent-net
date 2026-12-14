@@ -46,15 +46,7 @@ func TestWorkerStartWorktreeOutlivesRequest(t *testing.T) {
 	if err := ctx.Err(); err != nil {
 		t.Fatalf("start returned after its request deadline: %v", err)
 	}
-	eventually(t, "the started notice", func() bool {
-		count := 0
-		for _, m := range w.messagesOf(t, owner) {
-			if strings.Contains(m.Body, "status: started") && m.From == out.SessionID {
-				count++
-			}
-		}
-		return count == 1
-	})
+	w.waitTask(t, owner, "do work")
 	if ctx.Err() != context.DeadlineExceeded {
 		t.Fatalf("request did not expire while checkout was running: %v", ctx.Err())
 	}
@@ -161,18 +153,9 @@ func TestWorkerStartReturnsStartingThroughGateway(t *testing.T) {
 	if err := os.WriteFile(release, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the worker's started notice and task", func() bool {
-		notice, task := 0, 0
-		for _, m := range w.messagesOf(t, owner) {
-			if m.From == out.SessionID && strings.Contains(m.Body, "status: started") {
-				notice++
-			}
-			if m.To == out.SessionID && m.Type == protocol.TypeRequest && strings.Contains(m.Body, "do work") {
-				task++
-			}
-		}
-		return notice == 1 && task == 1
-	})
+	if task := w.waitTask(t, owner, "do work"); task.To != out.SessionID {
+		t.Fatalf("the task went to %s, want %s", task.To, out.SessionID)
+	}
 }
 
 func TestWorkerContinuedStartRetainsCTOAttribution(t *testing.T) {
