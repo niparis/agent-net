@@ -399,7 +399,7 @@ func TestClaudeCTOAdoptionRestartHello(t *testing.T) {
 			dir := filepath.Join(n.cfg.StateDir, "cto", "claude")
 			marker := filepath.Join(dir, "fake-cto-hello.json")
 			eventually(t, "initial CTO hello", func() bool { _, err := os.Stat(marker); return err == nil })
-			pid, ref := n.d.activeClaudeCTOPID(), n.d.claudeCTOJobID
+			pid, ref := n.d.activeClaudeCTOPID(), n.d.activeClaudeCTOJobID()
 			n.d.cfg.testStopCTOOnExit = false
 			n.d.Stop()
 			os.Remove(marker)
@@ -494,7 +494,7 @@ func TestClaudeCTOStartupAdoptsWithoutGatewayOrHello(t *testing.T) {
 	if _, err := (claudeCTOHarness{}).send(ctx, n.d, "hello"); err != nil {
 		t.Fatal(err)
 	}
-	pid, ref := n.d.activeClaudeCTOPID(), n.d.claudeCTOJobID
+	pid, ref := n.d.activeClaudeCTOPID(), n.d.activeClaudeCTOJobID()
 	n.d.cfg.testStopCTOOnExit = false
 	n.d.Stop()
 	g.stop()
