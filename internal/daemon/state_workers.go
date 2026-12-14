@@ -124,17 +124,11 @@ func (s *state) saveWorker(w workerRow) error {
 }
 
 func (s *state) cleanupWorktrees(project string) ([]cleanupWorktree, error) {
-	rows, err := s.db.Query(`SELECT worker_id,project,path,branch,ended_at,harness,retain_until,dirty_logged_at,retain_head FROM cleanup_worktrees WHERE project=?`, project)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []cleanupWorktree
-	for rows.Next() {
+	return querySlice(s.db, `SELECT worker_id,project,path,branch,ended_at,harness,retain_until,dirty_logged_at,retain_head FROM cleanup_worktrees WHERE project=?`, func(scan func(...any) error) (cleanupWorktree, error) {
 		var w cleanupWorktree
 		var ended, retain, dirty int64
-		if err := rows.Scan(&w.ID, &w.Project, &w.Path, &w.Branch, &ended, &w.Harness, &retain, &dirty, &w.RetainHead); err != nil {
-			return nil, err
+		if err := scan(&w.ID, &w.Project, &w.Path, &w.Branch, &ended, &w.Harness, &retain, &dirty, &w.RetainHead); err != nil {
+			return cleanupWorktree{}, err
 		}
 		w.EndedAt = time.Unix(0, ended)
 		if retain != 0 {
@@ -143,9 +137,8 @@ func (s *state) cleanupWorktrees(project string) ([]cleanupWorktree, error) {
 		if dirty != 0 {
 			w.DirtyLoggedAt = time.Unix(0, dirty)
 		}
-		out = append(out, w)
-	}
-	return out, rows.Err()
+		return w, nil
+	}, project)
 }
 
 func boolInt(b bool) int {
@@ -156,20 +149,7 @@ func boolInt(b bool) int {
 }
 
 func (s *state) workers() ([]workerRow, error) {
-	rows, err := s.db.Query(`SELECT ` + workerColumns + ` FROM workers ORDER BY started_at`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []workerRow
-	for rows.Next() {
-		w, err := scanWorkerRow(rows.Scan)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, w)
-	}
-	return out, rows.Err()
+	return querySlice(s.db, `SELECT `+workerColumns+` FROM workers ORDER BY started_at`, scanWorkerRow)
 }
 
 // scanWorkerRow reads one row in workerColumns order.
@@ -202,20 +182,10 @@ func scanWorkerRow(scan func(...any) error) (workerRow, error) {
 // owner started in project. Only those columns are read: a branch check needs
 // no more.
 func (s *state) workerBranchesOf(owner, project string) ([]workerRow, error) {
-	rows, err := s.db.Query(`SELECT branch, worktree, base FROM workers WHERE owner = ? AND project = ?`, owner, project)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []workerRow
-	for rows.Next() {
+	return querySlice(s.db, `SELECT branch, worktree, base FROM workers WHERE owner = ? AND project = ?`, func(scan func(...any) error) (workerRow, error) {
 		var w workerRow
-		if err := rows.Scan(&w.Branch, &w.Worktree, &w.Base); err != nil {
-			return nil, err
-		}
-		out = append(out, w)
-	}
-	return out, rows.Err()
+		return w, scan(&w.Branch, &w.Worktree, &w.Base)
+	}, owner, project)
 }
 
 // workerBySession returns the worker row of a session, if there is one.

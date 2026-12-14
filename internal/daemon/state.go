@@ -286,6 +286,24 @@ func queryMap[K comparable, V any](db *sql.DB, query string, scanRow func(func(.
 	return out, rows.Err()
 }
 
+// querySlice reads every row of a query into a slice.
+func querySlice[T any](db *sql.DB, query string, scanRow func(func(...any) error) (T, error), args ...any) ([]T, error) {
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []T
+	for rows.Next() {
+		v, err := scanRow(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
 // copyCTOConversations copies the CTO's old conversation columns into
 // session_conversations once (decision 0171). A database last opened after the
 // move keeps the flag, so a conversation cleared since is not brought back.
