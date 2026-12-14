@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"database/sql"
@@ -58,7 +58,7 @@ func (s *Store) setLevelCharter(q protocol.CharterSetRequest, actor string, vali
 	if q.Attr == protocol.AttrWorkMode {
 		kind = "advice"
 	}
-	if !actorAllowed(actor, kind) {
+	if !ActorAllowed(actor, kind) {
 		return reject("only the owner or CTO may change inherited charters")
 	}
 	value, err := protocol.CleanCharterValue(q.Attr, q.Value)
@@ -91,7 +91,7 @@ func (s *Store) setLevelCharter(q protocol.CharterSetRequest, actor string, vali
 	if err != nil {
 		return err
 	}
-	if err = graphRecord(tx, "level_charter", scope, level+":"+q.Attr, old, value, actor, now); err != nil {
+	if err = GraphRecord(tx, "level_charter", scope, level+":"+q.Attr, old, value, actor, now); err != nil {
 		return err
 	}
 	if validate {

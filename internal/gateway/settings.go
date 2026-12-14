@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
+	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
@@ -63,17 +63,7 @@ func (s *Store) refreshDeliveryTasks() {
 // The settings revision is the newest revision in setting_history. A change
 // that is not a setting (a delivery owner, a maturity) bumps it with a marker
 // row at seq 0, which no setting row uses.
-func bumpSettingsRevision(tx *sql.Tx) error {
-	_, err := tx.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,at)
-		SELECT COALESCE(MAX(revision),0)+1,0,'revision','network','network','',NULL,'"bump"','agent-net','settings revision','cutover',? FROM setting_history`, time.Now().UnixNano())
-	return err
-}
-
-// settingsRevision reads the current settings revision.
-func settingsRevision(q rower) (rev int64, err error) {
-	err = q.QueryRow(`SELECT COALESCE(MAX(revision),0) FROM setting_history`).Scan(&rev)
-	return rev, err
-}
+func bumpSettingsRevision(tx *sql.Tx) error { return org.BumpSettingsRevision(tx) }
 
 // settingsTables are the tables settingsSnapshotTx reads. Keep it equal to the
 // queries there (see readThrough).
@@ -106,7 +96,7 @@ func settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 	out := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, WorkerSandboxCutover: true, Recipe: settings.RecipeHash(), Values: []settings.Value{}, Maturity: map[string]string{}}
 	var err error
-	if out.Revision, err = settingsRevision(tx); err != nil {
+	if out.Revision, err = org.SettingsRevision(tx); err != nil {
 		return out, err
 	}
 	rows, err := tx.Query(`SELECT key,level,scope,item,value FROM setting_values ORDER BY key,level,scope,item`)
@@ -234,19 +224,9 @@ func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 	return out, nil
 }
 
-func settingsActor(actor string) bool {
-	switch actor {
-	case "owner", "cto", protocol.CTOOwnerWordsActor:
-		return true
-	}
-	return false
-}
-func actorAllowed(actor, kind string) bool {
-	if !settingsActor(actor) {
-		return false
-	}
-	return actor == "owner" || actor == "cto" || actor == protocol.CTOOwnerWordsActor || kind == "advice"
-}
+func settingsActor(actor string) bool { return org.SettingsActor(actor) }
+
+func actorAllowed(actor, kind string) bool { return org.ActorAllowed(actor, kind) }
 
 // ValidateSettings checks a batch against current state without committing it.
 func (s *Store) ValidateSettings(changes []SettingsChange, actor string) error {

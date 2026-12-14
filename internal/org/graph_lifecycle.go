@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"database/sql"
@@ -12,10 +12,10 @@ import (
 // GraphLifecycle creates a typed identity or deactivates it without deleting data.
 // Validation uses the same transaction as a write, but rolls it back.
 func (s *Store) GraphLifecycle(action string, p protocol.GraphLifecycleRequest, actor string, validate bool) error {
-	if err := s.requireGraphRefs(); err != nil {
+	if err := s.RequireGraphRefs(); err != nil {
 		return err
 	}
-	if !actorAllowed(actor, "rule") {
+	if !ActorAllowed(actor, "rule") {
 		return reject("only the owner may change repo or agent lifecycle")
 	}
 	kind, verb, ok := strings.Cut(action, ".")
@@ -33,7 +33,7 @@ func (s *Store) GraphLifecycle(action string, p protocol.GraphLifecycleRequest, 
 	now := s.now().UnixNano()
 	var id string
 	if verb == "create" {
-		if !validGraphName(p.Name) {
+		if !ValidGraphName(p.Name) {
 			return reject("invalid %s name", kind)
 		}
 		if kind == "repo" && p.Role != "" {
@@ -115,7 +115,7 @@ func recordLifecycle(tx *sql.Tx, kind, id, old, value, actor string, now int64) 
 // setLifecycleTx also powers undo, including undo of a create. The old state
 // must still match, and deactivation always checks today's references.
 func setLifecycleTx(tx *sql.Tx, kind, id, expected, next, actor string, now int64) error {
-	if !actorAllowed(actor, "rule") {
+	if !ActorAllowed(actor, "rule") {
 		return reject("only the owner may change repo or agent lifecycle")
 	}
 	var inactive bool

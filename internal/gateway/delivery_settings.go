@@ -4,8 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 
+	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/settings"
 )
 
 var deliveryNodeKeys = map[string]string{
@@ -22,29 +22,8 @@ var deliveryNodeKeys = map[string]string{
 	protocol.SettingLoopPlan:         "loop.plan",
 }
 
-// nodeEffectiveSettings overlays effective values so legacy graph consumers get
-// the same rules even when the source is now a network setting.
-func nodeEffectiveSettings(snap settings.Snapshot, name, maturity string, existing map[string]string) map[string]string {
-	if existing == nil {
-		existing = map[string]string{}
-	}
-	defaults := protocol.DefaultsForMaturity(maturity)
-	base := map[string]string{protocol.SettingTestsBeforeMerge: defaults.TestsBeforeMerge, protocol.SettingMergeAuthority: defaults.MergeAuthority, protocol.SettingJudgeConsumers: defaults.JudgeConsumers, protocol.SettingDeployRule: defaults.DeployRule, protocol.SettingAutonomy: protocol.AutonomyOff, protocol.SettingWakeOnMessage: protocol.WakeOnMessageOn, protocol.SettingWorkerSandbox: defaults.WorkerSandbox, protocol.SettingLoopEvery: "0s", protocol.SettingLoopPrompt: "", protocol.SettingLoopMode: protocol.LoopModeAlways, protocol.SettingLoopPlan: ""}
-	for old, key := range deliveryNodeKeys {
-		e, err := snap.Resolve(key, settings.Where{Repo: name})
-		if err != nil {
-			continue
-		}
-		var value string
-		if json.Unmarshal(e.Value, &value) != nil {
-			continue
-		}
-		if _, explicit := existing[old]; explicit || value != base[old] {
-			existing[old] = value
-		}
-	}
-	return existing
-}
+// nodeEffectiveSettings lives in internal/org. Gateway callers that still need
+// it read org.NodeEffectiveSettings.
 
 // nodeExplicitSettings returns the overrides a node has at its level. A repo and
 // an agent can share a name, so the level keeps one from showing the other's.
@@ -98,7 +77,7 @@ func (s *Store) removeRepoSettingsTx(tx *sql.Tx, node, actor string) (bool, erro
 	if !actorAllowed(actor, "rule") {
 		return false, reject("%s cannot remove node settings", actor)
 	}
-	rev, err := settingsRevision(tx)
+	rev, err := org.SettingsRevision(tx)
 	if err != nil {
 		return false, err
 	}

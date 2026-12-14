@@ -22,6 +22,7 @@ import (
 
 	"github.com/niparis/agent-net/internal/dbfile"
 	"github.com/niparis/agent-net/internal/delivery"
+	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/sqlitecache"
 	"github.com/niparis/agent-net/internal/temppath"
@@ -69,6 +70,9 @@ type Store struct {
 	// deliveryOnce makes the delivery store once; deliveryStore holds it.
 	deliveryOnce  sync.Once
 	deliveryStore *delivery.Store
+	// orgOnce makes the org store once; orgStore holds it.
+	orgOnce  sync.Once
+	orgStore *org.Store
 	// workersOnce makes the worker store once; workersStore holds it.
 	workersOnce  sync.Once
 	workersStore *workers.Store
@@ -3846,12 +3850,7 @@ func (s *Store) SetAllOffline() error {
 	return err
 }
 
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
+func boolInt(b bool) int { return org.BoolInt(b) }
 
 // Statements the plan test explains. Each must search by key and never scan
 // messages (audit P6).

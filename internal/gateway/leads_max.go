@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 
+	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -81,10 +82,10 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 		default:
 			return reject("lead must be an Agent or session")
 		}
-		if err = liveAgentTx(tx, lead.(string)); err != nil {
+		if err = org.LiveAgentTx(tx, lead.(string)); err != nil {
 			return err
 		}
-		if err = refuseBotLead(tx, lead.(string)); err != nil {
+		if err = org.RefuseBotLead(tx, lead.(string)); err != nil {
 			return err
 		}
 	}
@@ -109,7 +110,7 @@ func (s *Store) SetLead(q protocol.LeadSetRequest, actor string, validate bool) 
 				return reject("lead Agent has no session in this Repo")
 			}
 		}
-		_, err = tx.Exec(`UPDATE repos SET lead_agent_id=? WHERE id=?`, storedLead(lead), q.Ref.ID)
+		_, err = tx.Exec(`UPDATE repos SET lead_agent_id=? WHERE id=?`, org.StoredLead(lead), q.Ref.ID)
 	case "agent":
 		historyAttr = "lead_session"
 		err = tx.QueryRow(`SELECT lead_session FROM agents WHERE id=? AND tombstone=0`, q.Ref.ID).Scan(&old)
@@ -203,20 +204,4 @@ func (s *Store) memberTakesLeadAgentTx(tx *sql.Tx, ref protocol.GraphRef, sessio
 		return agent, err
 	}
 	return place.String, nil
-}
-
-// liveAgentTx says why an Agent cannot be a lead.
-func liveAgentTx(tx *sql.Tx, id string) error {
-	ref := protocol.GraphRef{Kind: "agent", ID: id}
-	if err := ref.Validate(); err != nil {
-		return err
-	}
-	var exists bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, id).Scan(&exists); err != nil {
-		return err
-	}
-	if !exists {
-		return reject("unknown or inactive agent endpoint")
-	}
-	return nil
 }

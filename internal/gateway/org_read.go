@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"time"
+
+	"github.com/niparis/agent-net/internal/org"
 )
 
 // The org tree is how the gateway learns who reports to whom (decision 0160).
@@ -78,12 +80,8 @@ func loadMergerLeads(q leadDB, caller string) (mergerLeads, error) {
 
 // repoTopAgentOfSQL is the lead of the Repo named by a SQL expression. A NULL
 // lead_agent_id follows the owner; an empty string is a cleared lead; any other
-// value is the lead. Every reader of a Repo's lead uses this, so none of them
-// repeats the rule. The alias is not repos: inside the subquery "repos.id" must
-// name the outer Repo, not the inner one.
-func repoTopAgentOfSQL(repo string) string {
-	return `COALESCE((SELECT lead_agent_id FROM repos lr WHERE lr.id=` + repo + `),'')`
-}
+// value is the lead. The body lives in internal/org.
+func repoTopAgentOfSQL(repo string) string { return org.RepoTopAgentOfSQL(repo) }
 
 var (
 	repoTopAgentExpr = repoTopAgentOfSQL("repos.id")
@@ -411,12 +409,4 @@ func leadAddressSessionQ(q leadDB, name string, now time.Time) (string, error) {
 	return session, err
 }
 
-// storedLead is the lead_agent_id value of a lead write. A cleared lead (nil)
-// is stored as NULL.
-func storedLead(lead any) any {
-	s, _ := lead.(string)
-	if s == "" {
-		return nil
-	}
-	return s
-}
+// storedLead lives in internal/org.

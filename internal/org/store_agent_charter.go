@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"database/sql"
@@ -24,23 +24,23 @@ func setAgentCharterTx(tx *sql.Tx, agent, attr, value, actor string, now int64) 
 	return setAgentCharterIn(tx, charterValuesLayout, agent, attr, value, actor, now)
 }
 
-// charterLayout is where agent charter values are stored. A migration step
+// CharterLayout is where agent charter values are stored. A migration step
 // that ran before the tables merged must read the layout the store had at that
 // step, not the current one.
-type charterLayout struct {
+type CharterLayout struct {
 	get func(tx *sql.Tx, agent, attr string) (string, error)
 	put func(tx *sql.Tx, agent, attr, value, actor string, now int64) error
 }
 
 // charterValuesLayout is the layout since the charter tables merged.
-var charterValuesLayout = charterLayout{
+var charterValuesLayout = CharterLayout{
 	get: func(tx *sql.Tx, agent, attr string) (string, error) { return charterValueTx(tx, "agent", agent, attr) },
 	put: func(tx *sql.Tx, agent, attr, value, actor string, now int64) error {
 		return putCharterValueTx(tx, "agent", agent, attr, value, actor, now)
 	},
 }
 
-func setAgentCharterIn(tx *sql.Tx, layout charterLayout, agent, attr, value, actor string, now int64) error {
+func setAgentCharterIn(tx *sql.Tx, layout CharterLayout, agent, attr, value, actor string, now int64) error {
 	value, err := protocol.CleanCharterValue(attr, value)
 	if err != nil {
 		return err
@@ -62,5 +62,5 @@ func setAgentCharterIn(tx *sql.Tx, layout charterLayout, agent, attr, value, act
 	if err = layout.put(tx, agent, attr, value, actor, now); err != nil {
 		return err
 	}
-	return graphRecord(tx, "agent_charter", agent, attr, old, value, actor, now)
+	return GraphRecord(tx, "agent_charter", agent, attr, old, value, actor, now)
 }

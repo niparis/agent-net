@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"database/sql"
@@ -31,9 +31,9 @@ type charterResolver struct {
 	agentValuesReady bool
 }
 
-// charterTables are the tables the resolver reads: the charter values of each
+// CharterTables are the tables the resolver reads: the charter values of each
 // level. Keep it equal to the queries in this file (see readThrough).
-var charterTables = []string{"charter_values"}
+var CharterTables = []string{"charter_values"}
 
 func (s *Store) newCharterResolver() *charterResolver {
 	return &charterResolver{

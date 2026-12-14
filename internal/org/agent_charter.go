@@ -1,19 +1,21 @@
-package gateway
+package org
 
 import (
 	"encoding/json"
+
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
 )
 
-// shortAgentChartersTables are the tables applyAgentChartersWith reads for a
+// ShortAgentChartersTables are the tables ApplyAgentChartersWith reads for a
 // short view, which is the one the agent list uses: the node charters and the
-// charter levels (charterTables). A long view also reads the graph and the
+// charter levels (CharterTables). A long view also reads the graph and the
 // settings snapshot. Keep it equal to the queries there and in the resolver
 // (see readThrough).
-var shortAgentChartersTables = tableUnion(charterTables)
+var ShortAgentChartersTables = TableUnion(CharterTables)
 
-// applyAgentCharters adds only the public charter fields to agent views.
-func (s *Store) applyAgentCharters(agents []protocol.AgentView, short bool) error {
+// ApplyAgentCharters adds only the public charter fields to agent views.
+func (s *Store) ApplyAgentCharters(agents []protocol.AgentView, short bool) error {
 	var in agentViewInputs
 	if !short {
 		var err error
@@ -22,6 +24,12 @@ func (s *Store) applyAgentCharters(agents []protocol.AgentView, short bool) erro
 		}
 	}
 	return s.applyAgentChartersWith(agents, short, in)
+}
+
+// ApplyAgentChartersWith is ApplyAgentCharters with the graph and snapshot the
+// caller already read.
+func (s *Store) ApplyAgentChartersWith(agents []protocol.AgentView, short bool, graph protocol.Graph, snap settings.Snapshot) error {
+	return s.applyAgentChartersWith(agents, short, agentViewInputs{graph: graph, snap: snap})
 }
 
 // applyAgentChartersWith takes the graph and snapshot the caller already read.
@@ -79,12 +87,12 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 			}
 		}
 		for _, a := range agents {
-			project := projectOfSession(a)
-			charted := chartedProject(in.graph, project)
+			project := ProjectOfSession(a)
+			charted := ChartedProject(in.graph, project)
 			if charted == "" {
-				settingsByNode[project] = nodeEffectiveSettings(snap, "", "", nil)
+				settingsByNode[project] = NodeEffectiveSettings(snap, "", "", nil)
 			} else {
-				settingsByNode[project] = nodeEffectiveSettings(snap, charted, byNode[charted].Maturity, settingsByNode[charted])
+				settingsByNode[project] = NodeEffectiveSettings(snap, charted, byNode[charted].Maturity, settingsByNode[charted])
 			}
 		}
 	}
@@ -101,7 +109,7 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 	repos := make([]string, 0, len(agents))
 	ids := make([]string, 0, len(agents))
 	for _, a := range agents {
-		repos = append(repos, projectOfSession(a))
+		repos = append(repos, ProjectOfSession(a))
 		ids = append(ids, a.AgentID)
 	}
 	if err := charters.preloadRepos(repos); err != nil {
@@ -112,7 +120,7 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 	}
 	for i := range agents {
 		a := &agents[i]
-		project := projectOfSession(*a)
+		project := ProjectOfSession(*a)
 		c := byNode[project]
 		effective, err := charters.resolve(project, a.AgentID)
 		if err != nil {

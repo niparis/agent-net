@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"database/sql"
@@ -17,7 +17,7 @@ import (
 const architectAgentSQL = `EXISTS(SELECT 1 FROM agents WHERE id=? AND role='architect' AND tombstone=0)`
 
 // isArchitect reports whether name is a legacy architect.
-func isArchitect(q leadDB, name string) (bool, error) {
+func isArchitect(q Querier, name string) (bool, error) {
 	var architect bool
 	err := q.QueryRow(`SELECT `+architectAgentSQL, name).Scan(&architect)
 	return architect, err
