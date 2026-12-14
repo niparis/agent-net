@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDetectInterruptRoutes(t *testing.T) {
@@ -96,16 +97,90 @@ func TestDiscover(t *testing.T) {
 
 func TestCacheServiceIdentity(t *testing.T) {
 	calls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; fmt.Fprint(w, `{"paths":{}}`) }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		fmt.Fprint(w, `{"paths":{"/api/info":{"get":{}}}}`)
+	}))
 	defer server.Close()
 	var cache Cache
 	for _, identity := range []string{"start-1", "start-1", "start-2"} {
-		if _, err := cache.Discover(context.Background(), server.Client(), server.URL, "", "2.2.6", identity); err != nil {
+		routes, err := cache.Discover(context.Background(), server.Client(), server.URL, "", "2.2.6", identity)
+		if err != nil {
 			t.Fatal(err)
+		}
+		if path, err := routes.Path(Info, ""); err != nil || path != "/api/info" {
+			t.Fatalf("identity %q route = %q, %v; want /api/info", identity, path, err)
 		}
 	}
 	if calls != 2 {
 		t.Fatalf("got %d discoveries, want 2", calls)
+	}
+}
+
+func TestCacheDiscoverDifferentServersDoNotBlockEachOther(t *testing.T) {
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(firstStarted)
+		<-releaseFirst
+		fmt.Fprint(w, `{"paths":{}}`)
+	}))
+	defer first.Close()
+	defer func() {
+		select {
+		case <-releaseFirst:
+		default:
+			close(releaseFirst)
+		}
+	}()
+
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"paths":{"/api/info":{"get":{}}}}`)
+	}))
+	defer second.Close()
+
+	var cache Cache
+	type result struct {
+		routes Routes
+		err    error
+	}
+	firstResult := make(chan result, 1)
+	go func() {
+		routes, err := cache.Discover(context.Background(), first.Client(), first.URL, "", "2.2.6", "first")
+		firstResult <- result{routes: routes, err: err}
+	}()
+	select {
+	case <-firstStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first server did not receive discovery request")
+	}
+
+	secondResult := make(chan result, 1)
+	go func() {
+		routes, err := cache.Discover(context.Background(), second.Client(), second.URL, "", "2.2.6", "second")
+		secondResult <- result{routes: routes, err: err}
+	}()
+	select {
+	case got := <-secondResult:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		if path, err := got.routes.Path(Info, ""); err != nil || path != "/api/info" {
+			t.Fatalf("second server route = %q, %v; want /api/info", path, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("discovery for second server waited for the first server")
+	}
+	select {
+	case <-firstResult:
+		t.Fatal("first discovery completed before its server was released")
+	default:
+	}
+
+	close(releaseFirst)
+	got := <-firstResult
+	if got.err != nil {
+		t.Fatal(got.err)
 	}
 }
 
