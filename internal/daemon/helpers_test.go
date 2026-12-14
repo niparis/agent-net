@@ -423,6 +423,17 @@ func testHarnessSearch(t *testing.T) *harnesses.Options {
 	return &harnesses.Options{PATH: t.TempDir(), Dirs: []string{}, LoginShellPATH: func(context.Context) string { return "" }}
 }
 
+// sealHarnessSearch keeps an override of a node's HarnessSearch out of the
+// install folders. An override that sets only a login PATH has nil Dirs, which
+// means harnesses.DefaultDirs. PATH is left alone: an empty PATH means the
+// process PATH, where a test puts its fake harnesses.
+func sealHarnessSearch(o *harnesses.Options) *harnesses.Options {
+	if o != nil && o.Dirs == nil {
+		o.Dirs = []string{}
+	}
+	return o
+}
+
 func startNode(t *testing.T, g *testGateway, o nodeOpts) *node {
 	t.Helper()
 	// Many tests call this after t.Parallel, where t.Setenv is refused. The
@@ -485,6 +496,7 @@ func startNode(t *testing.T, g *testGateway, o nodeOpts) *node {
 	if o.cfg != nil {
 		o.cfg(&cfg)
 	}
+	cfg.HarnessSearch = sealHarnessSearch(cfg.HarnessSearch)
 	cfg.testOutsideHerdr = failOutsideHerdr(t)
 	d, err := New(cfg)
 	if err != nil {
