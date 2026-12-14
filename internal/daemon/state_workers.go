@@ -76,16 +76,20 @@ type workerRow struct {
 	Fixes string
 }
 
+// workerColumns is the columns of a full worker row, in the order saveWorker
+// writes and scanWorkerRow reads them.
+const workerColumns = `id, harness, project, path, model, owner, owner_name, native_id, session_id, pid, pgid,
+	start_token, started_at, last_active, ended_reason, resumable, reported, main_path, worktree, branch, base,
+	task_msg, task_text, title, done_status, done_partial, harness_ref, task_full, permissions,
+	continue_count, fix_count, continue_run, fix_run, pending_handback, pending_partial, difficulty_asked, difficulty_used, touches,
+	auto_continue, auto_continue_count, auto_continue_run, task_id, midrun_count, midrun_run, notice_since_request, midrun_seen, failure, change_id, fixes, run_generation, run_evidence`
+
 func (s *state) saveWorker(w workerRow) error {
 	evidence, err := json.Marshal(w.Evidence)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO workers (id, harness, project, path, model, owner, owner_name, native_id, session_id, pid, pgid,
-		start_token, started_at, last_active, ended_reason, resumable, reported, main_path, worktree, branch, base,
-		task_msg, task_text, title, done_status, done_partial, harness_ref, task_full, permissions,
-		continue_count, fix_count, continue_run, fix_run, pending_handback, pending_partial, difficulty_asked, difficulty_used, touches,
-		auto_continue, auto_continue_count, auto_continue_run, task_id, midrun_count, midrun_run, notice_since_request, midrun_seen, failure, change_id, fixes, run_generation, run_evidence)
+	_, err = s.db.Exec(`INSERT INTO workers (`+workerColumns+`)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT (id) DO UPDATE SET run_generation=excluded.run_generation, native_id=excluded.native_id, session_id=excluded.session_id,
 		owner_name=excluded.owner_name,
@@ -152,42 +156,46 @@ func boolInt(b bool) int {
 }
 
 func (s *state) workers() ([]workerRow, error) {
-	rows, err := s.db.Query(`SELECT id, harness, project, path, model, owner, owner_name, native_id, session_id, pid, pgid,
-		start_token, started_at, last_active, ended_reason, resumable, reported, main_path, worktree, branch, base,
-		task_msg, task_text, title, done_status, done_partial, harness_ref, task_full, permissions,
-		continue_count, fix_count, continue_run, fix_run, pending_handback, pending_partial, difficulty_asked, difficulty_used, touches,
-		auto_continue, auto_continue_count, auto_continue_run, task_id, midrun_count, midrun_run, notice_since_request, midrun_seen, failure, change_id, fixes, run_generation, run_evidence
-		FROM workers ORDER BY started_at`)
+	rows, err := s.db.Query(`SELECT ` + workerColumns + ` FROM workers ORDER BY started_at`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []workerRow
 	for rows.Next() {
-		var w workerRow
-		var evidence string
-		var started, active int64
-		var resumable, reported, partial, pending, pendingPartial, autoContinue, notice, seen int
-		if err := rows.Scan(&w.ID, &w.Harness, &w.Project, &w.Path, &w.Model, &w.Owner, &w.OwnerName, &w.NativeID, &w.SessionID,
-			&w.PID, &w.PGID, &w.StartToken, &started, &active, &w.EndedReason, &resumable, &reported,
-			&w.MainPath, &w.Worktree, &w.Branch, &w.Base, &w.TaskMsg, &w.TaskText, &w.Title, &w.DoneStatus, &partial, &w.Ref, &w.TaskFull, &w.Permissions,
-			&w.Continue, &w.Fix, &w.ContinueRun, &w.FixRun, &pending, &pendingPartial, &w.DifficultyAsked, &w.DifficultyUsed, &w.Touches,
-			&autoContinue, &w.AutoContinueCount, &w.AutoContinueRun, &w.TaskID, &w.MidrunCount, &w.MidrunRun, &notice, &seen, &w.Failure, &w.ChangeID, &w.Fixes, &w.RunGeneration, &evidence); err != nil {
+		w, err := scanWorkerRow(rows.Scan)
+		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(evidence), &w.Evidence); err != nil {
-			return nil, err
-		}
-		w.StartToken = startToken(w.StartToken) // rows saved before startToken may hold padded text
-		w.StartedAt, w.LastActive = time.Unix(0, started), time.Unix(0, active)
-		w.Resumable, w.Reported, w.DonePartial = resumable == 1, reported == 1, partial == 1
-		w.PendingHandback, w.PendingPartial = pending == 1, pendingPartial == 1
-		w.AutoContinue = autoContinue == 1
-		w.NoticeSinceRequest = notice == 1
-		w.MidrunSeen = seen == 1
 		out = append(out, w)
 	}
 	return out, rows.Err()
+}
+
+// scanWorkerRow reads one row in workerColumns order.
+func scanWorkerRow(scan func(...any) error) (workerRow, error) {
+	var w workerRow
+	var evidence string
+	var started, active int64
+	var resumable, reported, partial, pending, pendingPartial, autoContinue, notice, seen int
+	if err := scan(&w.ID, &w.Harness, &w.Project, &w.Path, &w.Model, &w.Owner, &w.OwnerName, &w.NativeID, &w.SessionID,
+		&w.PID, &w.PGID, &w.StartToken, &started, &active, &w.EndedReason, &resumable, &reported,
+		&w.MainPath, &w.Worktree, &w.Branch, &w.Base, &w.TaskMsg, &w.TaskText, &w.Title, &w.DoneStatus, &partial, &w.Ref, &w.TaskFull, &w.Permissions,
+		&w.Continue, &w.Fix, &w.ContinueRun, &w.FixRun, &pending, &pendingPartial, &w.DifficultyAsked, &w.DifficultyUsed, &w.Touches,
+		&autoContinue, &w.AutoContinueCount, &w.AutoContinueRun, &w.TaskID, &w.MidrunCount, &w.MidrunRun, &notice, &seen, &w.Failure, &w.ChangeID, &w.Fixes, &w.RunGeneration, &evidence); err != nil {
+		return workerRow{}, err
+	}
+	if err := json.Unmarshal([]byte(evidence), &w.Evidence); err != nil {
+		return workerRow{}, err
+	}
+	w.StartToken = startToken(w.StartToken) // rows saved before startToken may hold padded text
+	w.StartedAt, w.LastActive = time.Unix(0, started), time.Unix(0, active)
+	w.Resumable, w.Reported, w.DonePartial = resumable == 1, reported == 1, partial == 1
+	w.PendingHandback, w.PendingPartial = pending == 1, pendingPartial == 1
+	w.AutoContinue = autoContinue == 1
+	w.NoticeSinceRequest = notice == 1
+	w.MidrunSeen = seen == 1
+	return w, nil
 }
 
 // workerBranchesOf returns the branch, worktree and base of each worker that
@@ -212,37 +220,13 @@ func (s *state) workerBranchesOf(owner, project string) ([]workerRow, error) {
 
 // workerBySession returns the worker row of a session, if there is one.
 func (s *state) workerBySession(sessionID string) (workerRow, bool, error) {
-	var w workerRow
-	var evidence string
-	var started, active int64
-	var resumable, reported, partial, pending, pendingPartial, autoContinue, notice, seen int
-	err := s.db.QueryRow(`SELECT id, harness, project, path, model, owner, owner_name, native_id, session_id, pid, pgid,
-		start_token, started_at, last_active, ended_reason, resumable, reported, main_path, worktree, branch, base,
-		task_msg, task_text, title, done_status, done_partial, harness_ref, task_full, permissions,
-		continue_count, fix_count, continue_run, fix_run, pending_handback, pending_partial, difficulty_asked, difficulty_used, touches,
-		auto_continue, auto_continue_count, auto_continue_run, task_id, midrun_count, midrun_run, notice_since_request, midrun_seen, failure, change_id, fixes, run_generation, run_evidence
-		FROM workers WHERE session_id = ?`, sessionID).
-		Scan(&w.ID, &w.Harness, &w.Project, &w.Path, &w.Model, &w.Owner, &w.OwnerName, &w.NativeID, &w.SessionID,
-			&w.PID, &w.PGID, &w.StartToken, &started, &active, &w.EndedReason, &resumable, &reported,
-			&w.MainPath, &w.Worktree, &w.Branch, &w.Base, &w.TaskMsg, &w.TaskText, &w.Title, &w.DoneStatus, &partial, &w.Ref, &w.TaskFull, &w.Permissions,
-			&w.Continue, &w.Fix, &w.ContinueRun, &w.FixRun, &pending, &pendingPartial, &w.DifficultyAsked, &w.DifficultyUsed, &w.Touches,
-			&autoContinue, &w.AutoContinueCount, &w.AutoContinueRun, &w.TaskID, &w.MidrunCount, &w.MidrunRun, &notice, &seen, &w.Failure, &w.ChangeID, &w.Fixes, &w.RunGeneration, &evidence)
+	w, err := scanWorkerRow(s.db.QueryRow(`SELECT `+workerColumns+` FROM workers WHERE session_id = ?`, sessionID).Scan)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return w, false, nil
+			return workerRow{}, false, nil
 		}
-		return w, false, err
+		return workerRow{}, false, err
 	}
-	if err := json.Unmarshal([]byte(evidence), &w.Evidence); err != nil {
-		return w, false, err
-	}
-	w.StartToken = startToken(w.StartToken) // rows saved before startToken may hold padded text
-	w.StartedAt, w.LastActive = time.Unix(0, started), time.Unix(0, active)
-	w.Resumable, w.Reported, w.DonePartial = resumable == 1, reported == 1, partial == 1
-	w.PendingHandback, w.PendingPartial = pending == 1, pendingPartial == 1
-	w.AutoContinue = autoContinue == 1
-	w.NoticeSinceRequest = notice == 1
-	w.MidrunSeen = seen == 1
 	return w, true, nil
 }
 
