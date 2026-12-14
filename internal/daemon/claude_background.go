@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -72,6 +73,29 @@ func claudeBackgroundArgs(s claudeBackground) []string {
 		args = append(args, "--", s.FirstMessage)
 	}
 	return args
+}
+
+// claudeSessionPATH reaches the session even when its background service was
+// started earlier with a different environment.
+func claudeSessionPATH(settings, path string) string {
+	doc := map[string]json.RawMessage{}
+	if strings.TrimSpace(settings) != "" && json.Unmarshal([]byte(settings), &doc) != nil {
+		return settings
+	}
+	if doc == nil {
+		doc = map[string]json.RawMessage{}
+	}
+	env := map[string]json.RawMessage{}
+	if raw := doc["env"]; len(raw) > 0 && json.Unmarshal(raw, &env) != nil {
+		return settings
+	}
+	if env == nil {
+		env = map[string]json.RawMessage{}
+	}
+	env["PATH"], _ = json.Marshal(path)
+	doc["env"], _ = json.Marshal(env)
+	out, _ := json.Marshal(doc)
+	return string(out)
 }
 
 // startBackground starts the Claude background session in dir and returns its

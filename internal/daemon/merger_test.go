@@ -79,8 +79,8 @@ func TestMergerStartStopByCTO(t *testing.T) {
 			if argValue(rec.Args, "--name") != "garden merger" || argValue(rec.Args, "--model") != "claude-opus-5-5" || rec.Args[len(rec.Args)-1] != MergerFirstMessage {
 				t.Fatalf("args=%v", rec.Args)
 			}
-			if env, _ := rec.Settings["env"].(map[string]any); len(env) != 0 {
-				t.Fatalf("merger session environment = %v, want no variable agent-net added", env)
+			if env, _ := rec.Settings["env"].(map[string]any); len(env) != 1 || env["PATH"] != target.d.sessionSearchPATH() {
+				t.Fatalf("merger session environment = %v, want only the session PATH", env)
 			}
 			if started.EnterPlan != nil {
 				t.Fatalf("merger opened a view: %+v", started.EnterPlan)

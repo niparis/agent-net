@@ -42,7 +42,7 @@ func (d *Daemon) launchOwnerPi(r protocol.StartedSession, first startFirstMessag
 	// from the user's Claude settings (decision 0128); Pi has no env var for it.
 	piArgs = append(piArgs, "--tui-mode", "regular")
 	timeout := d.workerSettings("").StartTimeout
-	plan := protocol.EnterPlan{Argv: piArgs, Dir: r.Path, Host: r.Hostname}
+	plan := protocol.EnterPlan{Argv: piArgs, Dir: r.Path, Host: r.Hostname, Env: map[string]string{"PATH": d.sessionSearchPATH()}}
 	opened := d.viewPlan("pi:"+r.NativeID, r.Project, true, plan)
 	if !opened.OpenedHerdr {
 		return protocol.StartedSession{}, fmt.Errorf("cannot start Pi in herdr on %s: %s", d.hostName(), opened.Note)

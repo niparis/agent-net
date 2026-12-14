@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -21,10 +22,10 @@ import (
 
 // roleSessionHarness starts a gateway and a Claude node with a temp HOME so
 // roleSession tests exercise the real sessionStart path in isolation.
-func roleSessionHarness(t *testing.T) (*testGateway, *claudeNode) {
+func roleSessionHarness(t *testing.T, cfg ...func(*Config)) (*testGateway, *claudeNode) {
 	t.Helper()
 	g := startGateway(t, t.TempDir(), "")
-	n := chiefStartNode(t, g)
+	n := chiefStartNode(t, g, cfg...)
 	return g, n
 }
 
@@ -263,6 +264,29 @@ func TestRoleSessionCustomComposableRole(t *testing.T) {
 	}
 	if _, ok := rec.Settings["autoMemoryEnabled"]; ok {
 		t.Fatalf("custom role unexpectedly inherited chief-only settings: %v", rec.Settings)
+	}
+}
+
+func TestRoleClaudeSessionUsesLoginShellPATH(t *testing.T) {
+	login := t.TempDir()
+	_, n := roleSessionHarness(t, testLoginPATH(login))
+	daemonPath := os.Getenv("PATH")
+	t.Setenv("FAKE_CLAUDE_SERVICE_PATH", daemonPath)
+	state, err := filepath.EvalSymlinks(n.d.cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(state, "path-role")
+	spec := roleSpec{Name: "ops", MCPProfile: toolcatalog.RoleAgent, Folder: func() string { return dir }, FirstMessage: "Check.", Status: func(context.Context) (roleStatus, error) { return roleStatus{}, nil }, Pick: func(context.Context) (protocol.RolePickResult, error) {
+		return protocol.RolePickResult{Harness: "claude", Model: "claude-opus-5-5"}, nil
+	}}
+	if err := n.d.ensureRoleSession(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	killRecordedClaude(t, dir)
+	rec := readClaude(t, dir)
+	if want := workerToolPATH(mergePATH(login, daemonPath)); rec.Env["PATH"] != want {
+		t.Fatalf("PATH = %q, want %q", rec.Env["PATH"], want)
 	}
 }
 
@@ -547,8 +571,8 @@ func TestRoleSessionChiefFromCTORoleSpec(t *testing.T) {
 	if _, ok := rec.Settings["hooks"]; ok {
 		t.Fatalf("recreated chief carries the CTO hook: %v", rec.Settings)
 	}
-	if _, ok := rec.Settings["env"]; ok {
-		t.Fatalf("recreated chief carries the CTO environment: %v", rec.Settings)
+	if env, _ := rec.Settings["env"].(map[string]any); len(env) != 1 || env["PATH"] != n.d.sessionSearchPATH() {
+		t.Fatalf("recreated chief environment = %v, want only the session PATH", env)
 	}
 }
 

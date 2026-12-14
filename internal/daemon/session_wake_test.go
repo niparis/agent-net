@@ -19,10 +19,14 @@ type wakeRig struct {
 	id, repo, listing, calls string
 }
 
-func newWakeRig(t *testing.T, state string) wakeRig {
+func newWakeRig(t *testing.T, state string, cfg ...func(*Config)) wakeRig {
 	t.Helper()
 	g := startGateway(t, t.TempDir(), "")
-	c := startClaudeNode(t, g, shortSet)
+	c := startClaudeNodeWith(t, g, shortSet, func(c *Config) {
+		for _, change := range cfg {
+			change(c)
+		}
+	})
 	repo := newRepo(t, "shop")
 	listing, calls := filepath.Join(t.TempDir(), "agents.json"), filepath.Join(t.TempDir(), "calls")
 	b, _ := json.Marshal([]map[string]string{{"id": wakeNative[:8], "cwd": repo, "state": state}})
@@ -50,6 +54,22 @@ func (r wakeRig) send(t *testing.T, body string) {
 func (r wakeRig) listCalls() int {
 	b, _ := os.ReadFile(r.calls)
 	return strings.Count(string(b), "agents --json --all")
+}
+
+func TestWakeClaudeUsesLoginShellPATH(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	login := t.TempDir()
+	r := newWakeRig(t, "done", testLoginPATH(login))
+	daemonPath := os.Getenv("PATH")
+	t.Setenv("FAKE_CLAUDE_SERVICE_PATH", daemonPath)
+	if err := r.c.d.wakeRetiredClaude(context.Background(), r.id, ""); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { killFakeClaude(t, r.repo) })
+	rec := readClaude(t, r.repo)
+	if want := workerToolPATH(mergePATH(login, daemonPath)); rec.Env["PATH"] != want {
+		t.Fatalf("PATH = %q, want %q", rec.Env["PATH"], want)
+	}
 }
 
 func TestMessageWakesRetiredClaude(t *testing.T) {

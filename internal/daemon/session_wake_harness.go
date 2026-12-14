@@ -167,9 +167,11 @@ func (d *Daemon) startCodexAppServer(ctx context.Context) error {
 	cmd := exec.CommandContext(ctx, bin, "app-server", "daemon", "start")
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 5 * time.Second
+	env := map[string]string{"PATH": d.sessionSearchPATH()}
 	if home, def := d.cfg.CodexHome, defaultCodexHome(); home != "" && home != def {
-		cmd.Env = workerEnv(os.Environ(), map[string]string{"CODEX_HOME": home})
+		env["CODEX_HOME"] = home
 	}
+	cmd.Env = workerEnv(os.Environ(), env)
 	if err := cmd.Run(); err != nil {
 		text, _ := os.ReadFile(out.Name())
 		if reason := cleanFailure(string(text)); len(text) > 0 {

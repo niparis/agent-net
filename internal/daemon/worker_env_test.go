@@ -11,11 +11,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
+
+// testLoginPATH supplies the login shell result before a test daemon starts.
+func testLoginPATH(path string) func(*Config) {
+	return func(c *Config) {
+		c.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return path }}
+	}
+}
 
 // fakeLoginShell is a login shell (named sh, as the lookup requires a known
 // shell) that prints noise as a profile would, counts its runs, and answers the
@@ -54,6 +62,26 @@ func TestWorkerPATHHasTheLoginShellPATH(t *testing.T) {
 	if n := strings.Count(string(runs), "run"); n != 1 {
 		t.Fatalf("the login shell ran %d times, want 1", n)
 	}
+}
+
+func TestSessionPATHReadsLoginShellOnce(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	_, counter := fakeLoginShell(t, "/login/bin:/usr/bin")
+	t.Setenv("PATH", "/usr/bin:/bin")
+	d := commitTestDaemon(t)
+	first := time.Now()
+	if got := d.sessionSearchPATH(); got != "/login/bin:/usr/bin:/bin" {
+		t.Fatalf("PATH = %q", got)
+	}
+	firstDuration := time.Since(first)
+	cached := time.Now()
+	_ = d.sessionSearchPATH()
+	cachedDuration := time.Since(cached)
+	runs, _ := os.ReadFile(counter)
+	if n := strings.Count(string(runs), "run"); n != 1 {
+		t.Fatalf("login shell ran %d times", n)
+	}
+	t.Logf("fake login shell first lookup %s; cached lookup %s", firstDuration, cachedDuration)
 }
 
 func TestWorkerPATHKeepsTheDaemonPATHWhenTheLoginShellFails(t *testing.T) {

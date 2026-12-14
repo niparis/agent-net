@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/claudesettings"
+	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -64,6 +65,27 @@ type sessionStartTestResult struct {
 	Path      string `json:"path"`
 	Harness   string `json:"harness"`
 	Error     string `json:"error"`
+}
+
+func TestSessionStartClaudeUsesLoginShellPATH(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	login := t.TempDir()
+	g := startGateway(t, t.TempDir(), "")
+	c := startClaudeNodeWith(t, g, shortSet, func(c *Config) {
+		c.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+	})
+	repo := newRepo(t, "shop")
+	c.register(t, repo)
+	trustClaudeFolder(t, repo)
+	daemonPath := os.Getenv("PATH")
+	t.Setenv("FAKE_CLAUDE_SERVICE_PATH", daemonPath)
+	var r sessionStartTestResult
+	mustJSON(t, c.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "claude"}), &r)
+	t.Cleanup(func() { killFakeClaude(t, repo) })
+	rec := readClaude(t, repo)
+	if want := workerToolPATH(mergePATH(login, daemonPath)); rec.Env["PATH"] != want {
+		t.Fatalf("PATH = %q, want %q", rec.Env["PATH"], want)
+	}
 }
 
 func TestSessionStartClaude(t *testing.T) {

@@ -546,6 +546,7 @@ func (d *Daemon) launchLocalRoleOpenCode(ctx context.Context, s openCodeRoleServ
 	startup, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	env := roleProcessEnv(spec.MCPProfile, map[string]string{"XDG_DATA_HOME": data, "XDG_STATE_HOME": state, "XDG_CONFIG_HOME": config, "OPENCODE_CONFIG": "", "OPENCODE_CONFIG_CONTENT": "", "OPENCODE_CONFIG_DIR": "", "XDG_CACHE_HOME": cache, "OPENCODE_SERVER_PASSWORD": pass, "AGENT_NET_WORKER": "", "AGENT_NET_WORKER_SESSION_FILE": "", "AGENT_NET_SOCKET": ""})
+	env["PATH"] = d.sessionSearchPATH()
 	l := openCodeRoleLaunch{password: pass}
 	l.kill = func() {
 		if l.cmd == nil {

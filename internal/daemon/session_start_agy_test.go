@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -30,6 +32,93 @@ func agyHookFrom(t *testing.T, n *workerNode, pid int, repo, conv, event, startR
 		t.Fatal(err)
 	}
 	return out
+}
+
+func TestSessionStartAgyUsesLoginShellPATH(t *testing.T) {
+	login := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "agy")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	daemonPath := os.Getenv("PATH")
+	var r sessionStartTestResult
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
+	requireHerdrOpened(t, log, "shop", bins["agy"])
+	requirePaneLoginPATH(t, log, login, daemonPath)
+}
+
+func TestSessionResumeAgyUsesLoginShellPATH(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	login := t.TempDir()
+	rg := newResumedAgyRig(t, scaled(8*time.Second), testLoginPATH(login))
+	daemonPath := os.Getenv("PATH")
+	var r sessionStartTestResult
+	mustJSON(t, rg.n.cli.mustCall("session_resume", map[string]string{"session_id": rg.id}), &r)
+	requireHerdrOpened(t, rg.log, "shop", rg.n.d.cfg.HarnessPaths["agy"], "--conversation", rg.native)
+	requirePaneLoginPATH(t, rg.log, login, daemonPath)
+}
+
+// The fake sandbox reports the same failure when PATH chooses the stale shell.
+func TestAgySessionPATHScenario(t *testing.T) {
+	t.Setenv("COLUMNS", "120")
+	t.Setenv("LINES", "34")
+	t.Setenv("LC_ALL", "C")
+	t.Setenv("HOME", t.TempDir())
+	bad, good := t.TempDir(), t.TempDir()
+	writeExecutable(t, filepath.Join(bad, "zsh"), "#!/bin/sh\nprintf 'sandbox-exec: execvp failed: Operation not permitted\\n' >&2\nexit 71\n")
+	writeExecutable(t, filepath.Join(good, "zsh"), "#!/bin/sh\nprintf 'sandboxed command completed\\n'\n")
+	t.Setenv("PATH", bad+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, log := fakeOpenHerdr(t)
+	bin := filepath.Join(t.TempDir(), "agy")
+	writeExecutable(t, bin, "#!/bin/sh\nzsh -c 'command'\n")
+	before := exec.Command(bin)
+	output, err := before.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 71 {
+		t.Fatalf("before: %s %v", output, err)
+	}
+	t.Logf("step 1 - run with daemon PATH, simulated sandbox, frame 120x34, exit 71: %s", strings.TrimSpace(string(output)))
+	g := startGateway(t, t.TempDir(), "")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = map[string]string{"agy": bin}
+		c.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return good }}
+		c.AgySummaries = fakeAgySummaries(t)
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	var r sessionStartTestResult
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
+	requireHerdrOpened(t, log, "shop", bin)
+	cmd := exec.Command("/bin/sh", "-c", paneCommand(t, log))
+	output, err = cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(output), "sandboxed command completed") || strings.Contains(string(output), "Operation not permitted") {
+		t.Fatalf("after: %s %v", output, err)
+	}
+	t.Logf("step 2 - open session and run command, simulated sandbox, frame 120x34, exit 0: %s", strings.TrimSpace(string(output)))
+}
+
+func requirePaneLoginPATH(t *testing.T, log, login, daemonPath string) {
+	t.Helper()
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envFile := regexp.MustCompile(regexp.QuoteMeta(os.TempDir()) + `/agent-net-herdr-env-[0-9]+`).FindString(string(raw))
+	data, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "export PATH=" + shellQuote(mergePATH(login, daemonPath))
+	if !strings.Contains(string(data), want) {
+		t.Fatalf("pane PATH: got %q, want %q", data, want)
+	}
 }
 
 // agy names a conversation itself. A start opens agy in the project folder with
@@ -934,7 +1023,7 @@ type resumedAgyRig struct {
 	id     string
 }
 
-func newResumedAgyRig(t *testing.T, timeout time.Duration) *resumedAgyRig {
+func newResumedAgyRig(t *testing.T, timeout time.Duration, cfg ...func(*Config)) *resumedAgyRig {
 	t.Helper()
 	_, log := fakeOpenHerdr(t)
 	g := startGateway(t, t.TempDir(), "")
@@ -944,6 +1033,9 @@ func newResumedAgyRig(t *testing.T, timeout time.Duration) *resumedAgyRig {
 	n := startWorkerNode(t, g, set, func(c *Config) {
 		c.HarnessPaths = bins
 		c.AgySummaries = fakeAgySummaries(t)
+		for _, change := range cfg {
+			change(c)
+		}
 	})
 	repo := newRepo(t, "shop")
 	n.register(t, repo)
@@ -1033,6 +1125,9 @@ func TestSessionResumeAgyRegistersWithoutAHook(t *testing.T) {
 // herdr lists the processes of the pane's terminal group only. An agy it does
 // not list is still found by its command line.
 func TestSessionResumeAgyFindsAnAgyThatHerdrDoesNotList(t *testing.T) {
+	if len(osProcessList()) == 0 {
+		t.Skip("process listing is unavailable in this sandbox")
+	}
 	rg := newResumedAgyRig(t, scaled(8*time.Second))
 	r := rg.resume(t, func() { rg.runAgy(t, rg.repo) })
 	if r.Status != "started" || r.SessionID != rg.id {

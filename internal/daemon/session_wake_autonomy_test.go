@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -240,6 +241,29 @@ func fakeCodexDaemonStart(t *testing.T, target string, fail bool) (bin, record s
 		t.Fatal(err)
 	}
 	return bin, record
+}
+
+func TestCodexDaemonStartUsesLoginShellPATH(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	login := t.TempDir()
+	g := startGateway(t, t.TempDir(), "")
+	dir := t.TempDir()
+	bin, record := filepath.Join(dir, "codex"), filepath.Join(dir, "path")
+	writeExecutable(t, bin, "#!/bin/sh\nprintf '%s' \"$PATH\" > "+testShellQuote(record)+"\nexit 1\n")
+	n := startNode(t, g, nodeOpts{cmdline: "pi", cfg: func(c *Config) {
+		c.HarnessPaths = map[string]string{"codex": bin}
+		c.CodexHome = t.TempDir()
+		c.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+	}})
+	daemonPath := os.Getenv("PATH")
+	_ = n.d.startCodexAppServer(context.Background())
+	got, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := workerToolPATH(mergePATH(login, daemonPath)); string(got) != want {
+		t.Fatalf("PATH = %q, want %q", got, want)
+	}
 }
 
 // After a reboot nothing has started the shared Codex app server, so its

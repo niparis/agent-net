@@ -24,6 +24,10 @@ import (
 func noClaudeMachine(t *testing.T) (home, binDir string) {
 	t.Helper()
 	home = shortDir(t)
+	home, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
 	binDir = filepath.Join(home, "bin")
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
 		t.Fatal(err)

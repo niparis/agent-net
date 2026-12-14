@@ -77,6 +77,11 @@ func (d *Daemon) workerSearchPATH() string {
 	return workerToolPATH(mergePATH(os.Getenv("PATH"), d.loginPATH()))
 }
 
+// sessionSearchPATH keeps the login shell's program order for owner sessions.
+func (d *Daemon) sessionSearchPATH() string {
+	return workerToolPATH(mergePATH(d.loginPATH(), os.Getenv("PATH")))
+}
+
 // workerToolDirs are the per-user program folders a login profile can miss.
 var workerToolDirs = []string{
 	filepath.Join(".local", "bin"),

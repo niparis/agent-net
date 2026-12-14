@@ -15,9 +15,18 @@ import (
 
 // chiefStartNode is a Claude node whose state folder sits under HOME, which
 // the one session start requires of a folder it creates.
-func chiefStartNode(t *testing.T, g *testGateway) *claudeNode {
+func chiefStartNode(t *testing.T, g *testGateway, cfg ...func(*Config)) *claudeNode {
 	t.Helper()
-	n := startClaudeNode(t, g, shortSet)
+	n := startClaudeNodeWith(t, g, shortSet, func(c *Config) {
+		state, err := filepath.EvalSymlinks(c.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.StateDir = state
+		for _, change := range cfg {
+			change(c)
+		}
+	})
 	t.Setenv("HOME", filepath.Dir(n.d.cfg.StateDir))
 	t.Setenv("AGENT_NET_CLAUDE_SESSIONS_DIR", n.sessions)
 	return n
