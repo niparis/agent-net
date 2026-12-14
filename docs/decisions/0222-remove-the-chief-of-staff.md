@@ -24,7 +24,7 @@ plugin message names the chief.
 - The generic "ensure a role session and pin it" loop of 0203. Only the chief
   used it. The CTO keeps its `roleSpec` and the shared launch engine.
 
-Migration 276 deletes the gateway's chief pin and the two settings. It deletes
+Migration 277 deletes the gateway's chief pin and the two settings. It deletes
 no session and no Agent. The old chief session is an ordinary session.
 
 ## Where messages go now
