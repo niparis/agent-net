@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"crypto/sha256"
@@ -11,53 +11,54 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// qualityPreviewInputs holds what every node's preview reads from the store.
+// QualityPreviewInputs holds what every node's preview reads from the store.
 // NodesInfo reads it once per call instead of once per node.
-type qualityPreviewInputs struct {
-	profiles  []protocol.WorkerProfile
-	providers protocol.WorkerProviders
-	protected protocol.ProtectedProviders
-	scores    []protocol.ModelScore
-	minimums  map[string]float64
-	floors    protocol.WorkerFloors
-	// agents is the online roster the burn of the start is read from.
-	agents []protocol.AgentView
-	// running counts the online workers by quota provider, per node.
-	running map[string]map[string]int
+type QualityPreviewInputs struct {
+	Profiles  []protocol.WorkerProfile
+	Providers protocol.WorkerProviders
+	Protected protocol.ProtectedProviders
+	Scores    []protocol.ModelScore
+	Minimums  map[string]float64
+	Floors    protocol.WorkerFloors
+	// Agents is the online roster the burn of the start is read from.
+	Agents []protocol.AgentView
+	// Running counts the online workers by quota provider, per node.
+	Running map[string]map[string]int
 }
 
-func (g *Gateway) qualityPreviewInputs() (qualityPreviewInputs, error) {
-	in := qualityPreviewInputs{}
+// QualityPreviewInputs reads the store values a preview needs.
+func (c *Coordinator) QualityPreviewInputs() (QualityPreviewInputs, error) {
+	in := QualityPreviewInputs{}
 	var err error
-	if in.profiles, err = g.store.WorkerProfiles(); err != nil {
+	if in.Profiles, err = c.store.WorkerProfiles(); err != nil {
 		return in, err
 	}
-	if in.providers, err = g.store.workerProviders(); err != nil {
+	if in.Providers, err = c.store.WorkerProviders(); err != nil {
 		return in, err
 	}
-	if in.protected, err = g.store.protectedProviders(); err != nil {
+	if in.Protected, err = c.store.ProtectedProviders(); err != nil {
 		return in, err
 	}
-	if in.scores, err = g.store.scores(); err != nil {
+	if in.Scores, err = c.store.Scores(); err != nil {
 		return in, err
 	}
-	if in.minimums, err = g.store.difficultyMinimums(); err != nil {
+	if in.Minimums, err = c.store.DifficultyMinimums(); err != nil {
 		return in, err
 	}
-	if in.running, err = g.store.onlineWorkerCounts(); err != nil {
+	if in.Running, err = c.store.OnlineWorkerCounts(); err != nil {
 		return in, err
 	}
-	if in.floors, err = g.store.workerFloors(); err != nil {
+	if in.Floors, err = c.store.WorkerFloors(); err != nil {
 		return in, err
 	}
-	if in.agents, err = g.store.onlineWorkerAgents(); err != nil {
+	if in.Agents, err = c.store.OnlineWorkerAgents(); err != nil {
 		return in, err
 	}
 	return in, nil
 }
 
-// qualityPreviewWith previews the pick for every difficulty level. The reads
-// that do not depend on the level are made once: the quality settings and the
+// QualityPreview previews the pick for every difficulty level. The reads that
+// do not depend on the level are made once: the quality settings and the
 // rotation for the node.
 //
 // The picks are a function of the roster, the scores, the minimums, the
@@ -66,33 +67,36 @@ func (g *Gateway) qualityPreviewInputs() (qualityPreviewInputs, error) {
 // gets the picks of that call. A changed profile, score, quota, rotation or
 // track record changes the hash on the next call, so a stored answer is never
 // older than its inputs.
-func (g *Gateway) qualityPreviewWith(in qualityPreviewInputs, node protocol.NodeView, facts *candidateFacts) (map[string]string, map[string]string, map[string]string, error) {
+//
+// buildCandidates is the gateway's candidate build; it keeps the gateway's
+// cached reads for this call.
+func (c *Coordinator) QualityPreview(in QualityPreviewInputs, node protocol.NodeView, buildCandidates func(node *protocol.NodeView, profiles []protocol.WorkerProfile, providers protocol.WorkerProviders, quotas *protocol.Quotas) ([]protocol.WorkerModelCandidate, error)) (map[string]string, map[string]string, map[string]string, error) {
 	if !node.Online || node.Launch == nil || !*node.Launch {
 		return nil, nil, nil, nil
 	}
-	running := in.running[node.NodeID]
+	running := in.Running[node.NodeID]
 	if running == nil {
 		running = map[string]int{}
 	}
 	// The start reads the owner's subscriptions once, with the burn of the
 	// workers that run now, so the preview decides on the same reading.
-	quotas := g.withQuotaBurn(g.ownerQuotas(node.NodeID), in.agents)
-	candidates, _, _, err := g.workerModelCandidatesWith(facts, nil, &node, in.profiles, in.providers, quotas, "")
+	quotas := c.WithQuotaBurn(c.ownerQuotas(node.NodeID), in.Agents)
+	candidates, err := buildCandidates(&node, in.Profiles, in.Providers, quotas)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	rotation, rotationErr := g.store.WorkerRotation()
-	snapshot, err := g.chooseFacts(&node, candidates, quotas, in.floors, nil)
+	rotation, rotationErr := c.store.WorkerRotation()
+	snapshot, err := c.chooseFacts(&node, candidates, quotas, in.Floors, nil)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 
 	// The cell table is read once per call. A level previews at the middle of its
 	// D range. The table revision is part of the key below.
-	table := g.store.pickerTable()
-	key, keyed := g.previewKey(node.NodeID, in, quotas, running, candidates, table.Revision, rotation, rotationErr)
+	table := c.pickerTable()
+	key, keyed := PreviewKey(node.NodeID, in, quotas, running, candidates, table.Revision, rotation, rotationErr)
 	if keyed {
-		if out, reasons, models, ok := g.previewMemo.get(node.NodeID, key); ok {
+		if out, reasons, models, ok := c.previewMemoGet(node.NodeID, key); ok {
 			return out, reasons, models, nil
 		}
 	}
@@ -101,39 +105,39 @@ func (g *Gateway) qualityPreviewWith(in qualityPreviewInputs, node protocol.Node
 	reasons := map[string]string{}
 	models := map[string]string{}
 	for _, level := range protocol.DifficultyLevels {
-		chosen, err := g.Choose(ChooseRequest{
+		chosen, err := c.Choose(ChooseRequest{
 			Purpose:    model.PurposePreview,
 			Node:       &node,
 			Candidates: candidates,
 			Difficulty: level,
 			D:          protocol.PickerD(nil, level),
-			Scores:     in.scores,
-			Minimums:   in.minimums,
+			Scores:     in.Scores,
+			Minimums:   in.Minimums,
 			Quotas:     quotas,
 			Running:    running,
-			Protected:  in.protected,
-			Floors:     in.floors,
+			Protected:  in.Protected,
+			Floors:     in.Floors,
 			Facts:      &snapshot,
 			Rotation:   &rotation,
 		})
 		if err == nil {
-			out[level] = qualityModelFamily(chosen.Choice.Model)
-			models[level] = qualityModelKey(chosen.Choice.Model)
-			if reason := qualityPaceClause(chosen.Choice.QuotaNote); reason != "" {
+			out[level] = QualityModelFamily(chosen.Choice.Model)
+			models[level] = QualityModelKey(chosen.Choice.Model)
+			if reason := QualityPaceClause(chosen.Choice.QuotaNote); reason != "" {
 				reasons[level] = reason
 			}
 		}
 	}
 	if keyed {
-		g.previewMemo.put(node.NodeID, key, out, reasons, models)
+		c.previewMemoPut(node.NodeID, key, out, reasons, models)
 	}
 	return out, reasons, models, nil
 }
 
-// previewKey hashes everything the picks of one node are computed from. It
+// PreviewKey hashes everything the picks of one node are computed from. It
 // reports false when an input cannot be hashed, and the caller then computes
 // without the stored answer.
-func (g *Gateway) previewKey(node string, in qualityPreviewInputs, quotas *protocol.Quotas, running map[string]int, candidates []protocol.WorkerModelCandidate, pickerRevision uint64, rotation protocol.WorkerRotation, rotationErr error) ([32]byte, bool) {
+func PreviewKey(node string, in QualityPreviewInputs, quotas *protocol.Quotas, running map[string]int, candidates []protocol.WorkerModelCandidate, pickerRevision uint64, rotation protocol.WorkerRotation, rotationErr error) ([32]byte, bool) {
 	if rotationErr != nil {
 		return [32]byte{}, false
 	}
@@ -148,15 +152,15 @@ func (g *Gateway) previewKey(node string, in qualityPreviewInputs, quotas *proto
 		Running    map[string]int
 		Protected  protocol.ProtectedProviders
 		Rotation   protocol.WorkerRotation
-	}{node, candidates, pickerRevision, in.scores, in.minimums, in.floors, quotas, running, in.protected, rotation})
+	}{node, candidates, pickerRevision, in.Scores, in.Minimums, in.Floors, quotas, running, in.Protected, rotation})
 	if err != nil {
 		return [32]byte{}, false
 	}
 	return sha256.Sum256(raw), true
 }
 
-// previewMemo keeps the last picks of each node with the hash of their inputs.
-type previewMemo struct {
+// PreviewMemo keeps the last picks of each node with the hash of their inputs.
+type PreviewMemo struct {
 	mu sync.Mutex
 	m  map[string]previewEntry
 	// hits counts the answers served from the stored picks.
@@ -176,7 +180,8 @@ func copyStrings(m map[string]string) map[string]string {
 	return out
 }
 
-func (p *previewMemo) get(node string, key [32]byte) (picks, reasons, models map[string]string, ok bool) {
+// Get returns the stored picks of one node for key.
+func (p *PreviewMemo) Get(node string, key [32]byte) (picks, reasons, models map[string]string, ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e, found := p.m[node]
@@ -187,7 +192,8 @@ func (p *previewMemo) get(node string, key [32]byte) (picks, reasons, models map
 	return copyStrings(e.picks), copyStrings(e.reasons), copyStrings(e.models), true
 }
 
-func (p *previewMemo) put(node string, key [32]byte, picks, reasons, models map[string]string) {
+// Put stores the picks of one node with the hash of their inputs.
+func (p *PreviewMemo) Put(node string, key [32]byte, picks, reasons, models map[string]string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.m == nil {
@@ -196,8 +202,30 @@ func (p *previewMemo) put(node string, key [32]byte, picks, reasons, models map[
 	p.m[node] = previewEntry{key, copyStrings(picks), copyStrings(reasons), copyStrings(models)}
 }
 
-// qualityPaceClause preserves the chooser's concise pace description.
-func qualityPaceClause(note string) string {
+// reset drops every stored answer.
+func (p *PreviewMemo) reset() {
+	p.mu.Lock()
+	p.m = nil
+	p.mu.Unlock()
+}
+
+func (c *Coordinator) previewMemoGet(node string, key [32]byte) (picks, reasons, models map[string]string, ok bool) {
+	if c.deps.PreviewMemoGet != nil {
+		return c.deps.PreviewMemoGet(node, key)
+	}
+	return c.memo.Get(node, key)
+}
+
+func (c *Coordinator) previewMemoPut(node string, key [32]byte, picks, reasons, models map[string]string) {
+	if c.deps.PreviewMemoPut != nil {
+		c.deps.PreviewMemoPut(node, key, picks, reasons, models)
+		return
+	}
+	c.memo.Put(node, key, picks, reasons, models)
+}
+
+// QualityPaceClause preserves the chooser's concise pace description.
+func QualityPaceClause(note string) string {
 	clause, _, _ := strings.Cut(note, " (")
 	if strings.Contains(clause, " ahead of pace") || strings.Contains(clause, " behind pace") {
 		return clause
@@ -205,9 +233,9 @@ func qualityPaceClause(note string) string {
 	return ""
 }
 
-// onlineWorkerAgents reads only the worker facts the burn projection needs.
+// OnlineWorkerAgents reads only the worker facts the burn projection needs.
 // It is the light read for a preview, which runs on every NodesInfo call.
-func (s *Store) onlineWorkerAgents() ([]protocol.AgentView, error) {
+func (s *Store) OnlineWorkerAgents() ([]protocol.AgentView, error) {
 	rows, err := s.db.Query(`SELECT id, node_id, harness, model, worker FROM sessions
 		WHERE archived_at=0 AND online=1 AND worker<>'' AND harness NOT IN ('bot','owner')`)
 	if err != nil {
@@ -231,10 +259,10 @@ func (s *Store) onlineWorkerAgents() ([]protocol.AgentView, error) {
 	return out, rows.Err()
 }
 
-// onlineWorkerCounts counts the online workers by node and quota provider. It
+// OnlineWorkerCounts counts the online workers by node and quota provider. It
 // reads the same sessions as Agents(OnlineOnly) with a worker, without the
 // delegation and charter work a full agent view needs.
-func (s *Store) onlineWorkerCounts() (map[string]map[string]int, error) {
+func (s *Store) OnlineWorkerCounts() (map[string]map[string]int, error) {
 	rows, err := s.db.Query(`SELECT s.node_id, s.harness, s.model, s.worker
 		FROM sessions s LEFT JOIN nodes n ON n.id = s.node_id
 		WHERE s.archived_at=0 AND n.id IS NOT NULL AND s.online=1 AND s.worker<>'' AND s.harness NOT IN ('bot','owner')`)
@@ -260,9 +288,9 @@ func (s *Store) onlineWorkerCounts() (map[string]map[string]int, error) {
 	return out, rows.Err()
 }
 
-// qualityModel folds a model name into its lower case base name without the
+// QualityModel folds a model name into its lower case base name without the
 // effort suffix.
-func qualityModel(model string) string {
+func QualityModel(model string) string {
 	model, _ = protocol.SplitModelLevel(model)
 	if i := strings.LastIndexByte(model, '/'); i >= 0 {
 		model = model[i+1:]
@@ -270,10 +298,10 @@ func qualityModel(model string) string {
 	return strings.ToLower(model)
 }
 
-// qualityModelFamily folds a model name into the family the owner reads:
+// QualityModelFamily folds a model name into the family the owner reads:
 // deepseek, luna, sol, terra, sonnet or opus. An unknown name is its own row.
-func qualityModelFamily(model string) string {
-	name := qualityModel(model)
+func QualityModelFamily(model string) string {
+	name := QualityModel(model)
 	if name == "" {
 		return "default"
 	}
@@ -288,10 +316,10 @@ func qualityModelFamily(model string) string {
 	return name
 }
 
-// qualityModelKey is a model's row name in the preview: its family and, when
+// QualityModelKey is a model's row name in the preview: its family and, when
 // the model names one, its effort ("gpt-6.1-terra:high" is "terra high").
-func qualityModelKey(model string) string {
-	family := qualityModelFamily(model)
+func QualityModelKey(model string) string {
+	family := QualityModelFamily(model)
 	if i := strings.LastIndex(model, ":"); i >= 0 && i < len(model)-1 {
 		return family + " " + model[i+1:]
 	}

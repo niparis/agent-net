@@ -1,6 +1,7 @@
-// Package workers holds the worker store: the picker table, prices, run and
-// unavailable caches, worker log, starts, ratings, defects and assessments. It
-// runs no goroutine and starts no timer; the gateway's coordinator drives it.
+// Package workers holds the worker store and its coordinator: the picker
+// table, prices, run and unavailable caches, worker log, starts, ratings,
+// defects and assessments. It runs no goroutine and starts no timer; the
+// gateway drives it.
 package workers
 
 import (

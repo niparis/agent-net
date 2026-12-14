@@ -36,6 +36,11 @@ func openTestStore(t *testing.T, tweak func(*StoreDeps)) *Store {
 	if _, err := db.Exec(testSchema(t)); err != nil {
 		t.Fatal(err)
 	}
+	// The baseline schema predates the kept start request; the gateway's
+	// migrations add it. Mirror that here so the store's start rows match.
+	if _, err := db.Exec(`ALTER TABLE worker_starts ADD COLUMN request TEXT NOT NULL DEFAULT ''`); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
 	deps := StoreDeps{
 		Now: func() time.Time { return now },
