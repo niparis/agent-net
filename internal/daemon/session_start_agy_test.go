@@ -50,6 +50,11 @@ func TestSessionStartAgyUsesLoginShellPATH(t *testing.T) {
 	var r sessionStartTestResult
 	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "agy"}), &r)
 	requireHerdrOpened(t, log, "shop", bins["agy"])
+	requirePaneLoginPATH(t, log, login, daemonPath)
+}
+
+func requirePaneLoginPATH(t *testing.T, log, login, daemonPath string) {
+	t.Helper()
 	raw, err := os.ReadFile(log)
 	if err != nil {
 		t.Fatal(err)

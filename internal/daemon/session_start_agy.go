@@ -295,7 +295,7 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 		// the pane carries.
 		d.registerAgyStart(r.ID, r.Path)
 	}
-	plan := protocol.EnterPlan{Argv: args, Dir: r.Path, Host: r.Hostname, Env: map[string]string{"PATH": workerToolPATH(mergePATH(d.loginPATH(), os.Getenv("PATH")))}}
+	plan := protocol.EnterPlan{Argv: args, Dir: r.Path, Host: r.Hostname, Env: map[string]string{"PATH": d.sessionSearchPATH()}}
 	if resume == "" {
 		// The hook of this pane claims the start by this variable.
 		plan.Env[AgyStartEnv] = r.ID

@@ -11,6 +11,25 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
+func TestSessionStartPiUsesLoginShellPATH(t *testing.T) {
+	login := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "pi")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	daemonPath := os.Getenv("PATH")
+	var r sessionStartTestResult
+	mustJSON(t, n.cli.mustCall("session_start", map[string]any{"project": "shop", "harness": "pi"}), &r)
+	requireHerdrOpened(t, log, "shop", bins["pi"])
+	requirePaneLoginPATH(t, log, login, daemonPath)
+}
+
 func TestSessionStartPiFirstMessageIsAnOwnerMessage(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startWorkerNode(t, g, shortSet, func(c *Config) {
