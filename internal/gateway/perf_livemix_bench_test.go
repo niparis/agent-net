@@ -13,7 +13,7 @@ import (
 
 // liveMix runs a mix like the one the live gateway sees (profile of
 // 2026-11-08): the TUI and the CTO read the agent list, the worker log, the
-// nodes, the graph and the inbox, and every prompt checks who owns a session,
+// nodes, the graph and node messages, and every prompt checks who owns a session,
 // while sessions report activity (session.upsert) and messages are
 // acknowledged (delivery.update).
 //
@@ -78,7 +78,7 @@ func (m *liveMix) round(b *testing.B, i, readsPerWrite int) {
 		m.handle(b, "query.worker_log", protocol.WorkerLogQuery{Limit: 200})
 		m.handle(b, "query.nodes", struct{}{})
 		m.handle(b, "graph.get", protocol.QueryGraph{})
-		m.handle(b, "inbox.list", struct{}{})
+		m.handle(b, "query.messages", protocol.QueryMessages{Limit: 200})
 		start := time.Now()
 		m.g.validToolOwner(m.nc, m.owner)
 		m.spent["validToolOwner"] += time.Since(start)
