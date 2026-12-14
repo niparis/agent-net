@@ -1839,9 +1839,6 @@ func (s *Store) agentRead(sessionID string) (protocol.AgentView, bool, error) {
 	if err := s.applyLoops(one); err != nil {
 		return a, false, err
 	}
-	if err := s.applyEndedWorkerNotes(one); err != nil {
-		return a, false, err
-	}
 	return one[0], true, nil
 }
 
@@ -1923,9 +1920,6 @@ func (s *Store) agentsRead(f protocol.QueryAgents) ([]protocol.AgentView, error)
 		return nil, err
 	}
 	if err := s.applyPending(out); err != nil {
-		return nil, err
-	}
-	if err := s.applyEndedWorkerNotes(out); err != nil {
 		return nil, err
 	}
 	if err := s.applyAgentScopes(out); err != nil {

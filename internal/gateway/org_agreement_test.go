@@ -150,29 +150,7 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 		if _, ok, err := orderAbove(s.db, stranger, id, s.now()); err != nil || ok {
 			t.Errorf("%s: a stranger may give it orders: %v", name, err)
 		}
-		if member(id) && id != merger {
-			view, ok, err := s.Agent(lead)
-			if err != nil || !ok {
-				t.Fatalf("lead view %s: %v", lead, err)
-			}
-			members, err := s.leadMemberSessions(view)
-			if err != nil || !members[id] {
-				t.Errorf("%s: missing from the member loop of %s: %v %v", name, lead, members, err)
-			}
-		}
-		// The member loop of every other lead leaves this session out.
-		for _, other := range []string{r.lead, outsideLead} {
-			if other == lead {
-				continue
-			}
-			view, ok, err := s.Agent(other)
-			if err != nil || !ok {
-				t.Fatalf("lead view %s: %v", other, err)
-			}
-			if members, err := s.leadMemberSessions(view); err != nil || members[id] {
-				t.Errorf("%s: in the member loop of %s, which does not lead it: %v", name, sessionLabel(s.db, other), err)
-			}
-		}
+
 	}
 	// Routing: a request from outside the Repo goes to the recipient's tree
 	// lead (queued for an offline one); a session whose lead is the CTO keeps

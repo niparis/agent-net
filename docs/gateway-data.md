@@ -338,11 +338,7 @@ Owner settings and their history.
 
 ### member_blocked_notices
 
-- **Holds:** A fingerprint of the last 'blocked' or 'waiting' announce that was told to a lead, one per session, so the lead is not told twice.
-- **Written by:** `gateway/member_blocked.go`, `gateway/member_loop.go`
-- **Read by:** `gateway/member_blocked.go`, `gateway/member_loop.go`
-- **Shown in:** Not shown on a screen or in a tool. The gateway uses it itself.
-- **Kept:** Removed when the session announces something that is not blocked.
+Unused. Kept for compatibility; loop ticks no longer read or write it.
 
 ### node_scopes
 
@@ -420,7 +416,7 @@ Changes, steps and merger work, from accept to release.
 
 - **Holds:** One row per report on a delivery step (accept, review, test, merge, release or verify) of a change: the result, who reported it, which model, and a note.
 - **Written by:** `gateway/delivery_changes.go`
-- **Read by:** `gateway/delivery_changes.go`, `gateway/delivery_tasks.go`, `gateway/delivery_waiting.go`, `gateway/member_loop.go`, `gateway/picker.go`, `gateway/scores_weekly.go`
+- **Read by:** `gateway/delivery_changes.go`, `gateway/delivery_tasks.go`, `gateway/delivery_waiting.go`, `gateway/picker.go`, `gateway/scores_weekly.go`
 - **Shown in:** TUI (Evidence panel); tool `agent_step_report`; tool `agent_changes_find`
 - **Kept:** Forever, the database refuses to update or delete these rows.
 
@@ -528,7 +524,7 @@ Worker runs, their quality and cost, and the data the picker reads.
 
 - **Holds:** One row per worker run: which machine, harness and model, how it ended, how long it ran, how much rework it needed. It also holds the tokens the run's session used by kind and their cost at API prices when the run was recorded, a visual proof report when the worker said it could not give one, and whether the caller was offered a rating (that offer is per session and sits on its first run).
 - **Written by:** `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/track.go`, `gateway/worker_cause.go`
-- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/model_health.go`, `gateway/quota_burn.go`, `gateway/runs_snapshot.go` and others
+- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/loop.go`, `gateway/model_health.go`, `gateway/quota_burn.go`, `gateway/runs_snapshot.go` and others
 - **Shown in:** TUI, Quotas (Workers log); tool `agent_workers_find`
 - **Kept:** Forever by default; the gateway flag keep-worker-runs can prune runs older than a set time.
 

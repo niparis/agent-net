@@ -61,15 +61,7 @@ One row per file sent between machines: sender, receiver, file name, size, check
 
 ### `member_blocked_notices`
 
-A fingerprint of the last blocked or waiting member listed in its lead's loop tick, one per session, so a later tick does not repeat it.
-
-- **Columns:** `session_id`, `text_hash`, `at`, `tick_hash`
-- **Rows on 2026-11-22:** 2
-- **Written by:** `gateway/member_loop.go:clearMemberTick`, `gateway/member_loop.go:recordMemberTold`
-- **Read by:** `gateway/member_loop.go:loopMembers`
-- **Shown in:** not shown to the owner
-- **Kept:** removed when the session announces something that is not blocked
-- **Note:** Audit text updated: columns text_hash and tick_hash were folded in from the lead loop tick table.
+Unused. Kept for compatibility; loop ticks no longer read or write it.
 
 ### `session_dues`
 
@@ -462,7 +454,7 @@ One row per worker run: which machine, harness and model, how it ended, how long
 - **Columns:** `id`, `node_id`, `session_id`, `harness`, `model`, `outcome`, `started_at`, `ended_at`, `run_seconds`, `continue_count`, `fix_count`, `caller`, `difficulty`, `counters_known`, `touches`, `difficulty_used`, `auto_continue_count`, `task_id`, `midrun_count`, `caller_session_id`, `caller_agent_id`, `files_changed`, `lines_changed`, `worker_complete`, `early_quit`, `struggle_failed`, `struggle_repeats`, `struggle_retries`, `struggle_exploration`, `struggle_env`, `struggle_top`, `struggle_trace`, `struggle_capped`, `cause`, `usage_in`, `usage_out`, `usage_reasoning`, `usage_cache_read`, `usage_cache_write`, `cost_usd`, `run_generation`, `proof_unavailable`, `offered_at`, `rate_asked`
 - **Rows on 2026-11-22:** 2637
 - **Written by:** `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/track.go`, `gateway/worker_cause.go`
-- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/quota_burn.go`, `gateway/runs_snapshot.go`, `and others`
+- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/loop.go`, `gateway/quota_burn.go`, `gateway/runs_snapshot.go`, `and others`
 - **Shown in:** TUI, Quotas (Workers log), tool `agent_workers_find`
 - **Kept:** Forever by default; the gateway flag keep-worker-runs can prune runs older than a set time.
 
@@ -487,7 +479,7 @@ One row per change (a branch of work) that a worker or session has submitted for
 - **Columns:** `seq`, `id`, `project`, `machine`, `branch`, `target_branch`, `base_commit`, `head_commit`, `uncommitted`, `revision`, `origin`, `caller`, `title`, `difficulty`, `state`, `merged_commit`, `created_at`, `updated_at`, `risk`, `sensitive_path`, `done`
 - **Rows on 2026-11-22:** 1203
 - **Written by:** `gateway/delivery_changes.go:writeChange`, `gateway/session_replace.go:ReplaceSession`
-- **Read by:** `gateway/brief_check.go:openChangeBriefs`, `gateway/caller_agent.go:sessionActsForCaller`, `gateway/caller_agent.go:unownedCallerTasks`, `gateway/caller_agent.go:wakeCallerAgent`, `gateway/delivery_approval.go:answerDeliveryApproval`, `gateway/delivery_changes.go:ListChanges`, `gateway/delivery_changes.go:changeView`, `gateway/delivery_changes.go:queryChange`, `gateway/delivery_reconcile.go:repairExternalDone`, `gateway/delivery_tasks.go:backfillDeliveryTasks`, `gateway/delivery_tasks.go:checkStuckStepTasks`, `gateway/delivery_tasks.go:dispatchStepTasks`, `gateway/delivery_tasks.go:holds`, `gateway/delivery_tasks.go:retireObsoleteStepTasks`, `gateway/delivery_tasks.go:retireStepMessages`, `gateway/delivery_tasks.go:retireUnlinkedStepMessages`, `gateway/delivery_tasks.go:stepMessageCurrent`, `gateway/delivery_tasks.go:stepTaskDeliverable`, `gateway/delivery_tasks.go:storeStepTaskMessagesInternal`, `gateway/delivery_tasks.go:wakeOfflineStepOwners`, `gateway/graph_lifecycle.go:lifecycleReferences`, `gateway/member_loop.go:memberWorkerLines`, `gateway/merger.go:mergerLifecycleMigration`, `gateway/merger.go:resetConfiguredMergerTasks`, `gateway/merger.go:resetStoppedMergerTasks`, `gateway/nudge_batch.go:dueNudgeSessions`, `gateway/owed_replies.go:initOwedRepliesLiveSince`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/session_replace.go:ReplaceSession`, `gateway/session_replace.go:moveStepNotices`, `gateway/session_stall.go:announcedDone`, `gateway/store.go:messagesThreadTriggersSQL`, `gateway/store_graph.go:SetDeliveryOwner`, `gateway/worker_hints.go:RecentWorkerChanges`
+- **Read by:** `gateway/brief_check.go:openChangeBriefs`, `gateway/caller_agent.go:sessionActsForCaller`, `gateway/caller_agent.go:unownedCallerTasks`, `gateway/caller_agent.go:wakeCallerAgent`, `gateway/delivery_approval.go:answerDeliveryApproval`, `gateway/delivery_changes.go:ListChanges`, `gateway/delivery_changes.go:changeView`, `gateway/delivery_changes.go:queryChange`, `gateway/delivery_reconcile.go:repairExternalDone`, `gateway/delivery_tasks.go:backfillDeliveryTasks`, `gateway/delivery_tasks.go:checkStuckStepTasks`, `gateway/delivery_tasks.go:dispatchStepTasks`, `gateway/delivery_tasks.go:holds`, `gateway/delivery_tasks.go:retireObsoleteStepTasks`, `gateway/delivery_tasks.go:retireStepMessages`, `gateway/delivery_tasks.go:retireUnlinkedStepMessages`, `gateway/delivery_tasks.go:stepMessageCurrent`, `gateway/delivery_tasks.go:stepTaskDeliverable`, `gateway/delivery_tasks.go:storeStepTaskMessagesInternal`, `gateway/delivery_tasks.go:wakeOfflineStepOwners`, `gateway/graph_lifecycle.go:lifecycleReferences`, `gateway/merger.go:mergerLifecycleMigration`, `gateway/merger.go:resetConfiguredMergerTasks`, `gateway/merger.go:resetStoppedMergerTasks`, `gateway/nudge_batch.go:dueNudgeSessions`, `gateway/owed_replies.go:initOwedRepliesLiveSince`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/session_replace.go:ReplaceSession`, `gateway/session_replace.go:moveStepNotices`, `gateway/session_stall.go:announcedDone`, `gateway/store.go:messagesThreadTriggersSQL`, `gateway/store_graph.go:SetDeliveryOwner`, `gateway/worker_hints.go:RecentWorkerChanges`
 - **Shown in:** TUI (Delivery and Change panels), tool: agent_changes_find, tool: agent_change_submit
 - **Kept:** for ever
 
@@ -498,7 +490,7 @@ One row per report on a delivery step (accept, review, test, merge, release or v
 - **Columns:** `seq`, `change_id`, `revision`, `step`, `for_step`, `after_merge`, `result`, `commit_hash`, `fields`, `by_session`, `reported_by`, `by_model`, `by_model_family`, `note`, `at`
 - **Rows on 2026-11-22:** 6539
 - **Written by:** `gateway/delivery_changes.go:insertEvidence`
-- **Read by:** `gateway/delivery_changes.go:changeEvidence`, `gateway/delivery_changes.go:reopenOwnReport`, `gateway/delivery_tasks.go:checkNodeTask`, `gateway/delivery_waiting.go:(package level)`, `gateway/member_loop.go:memberWorkerLines`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/scores_weekly.go:ScoresWeeklyAt`
+- **Read by:** `gateway/delivery_changes.go:changeEvidence`, `gateway/delivery_changes.go:reopenOwnReport`, `gateway/delivery_tasks.go:checkNodeTask`, `gateway/delivery_waiting.go:(package level)`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/scores_weekly.go:ScoresWeeklyAt`
 - **Shown in:** TUI (Evidence panel), tool: agent_step_report, tool: agent_changes_find
 - **Kept:** for ever, the database refuses to update or delete these rows
 - **Note:** Append-only: triggers abort UPDATE and DELETE.

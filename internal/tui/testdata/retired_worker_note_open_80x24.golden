@@ -1,0 +1,24 @@
+1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 1 online · 1 busy
+╭─Machines─────────────────────────────────────────────────────────────────────╮
+│  ● Mac (here) v0.4.0 cpu ? mem ? disk ?                                      │
+│  ● build-vm   v0.4.0 cpu ? mem ? disk ?   no claude · no opencode            │
+│  ○ old-box    v0.3.2 cpu ? mem ? disk ?                                      │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  NAME           MACHINE PROJECT   MODEL        STATUS   CPU   RAM TASK
+ 1 sessions · 1 busy                                                  active (v)
+▸ tenebrae-53    Mac     tenebrae  claude · op… busy       ?     ? Review worke…
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+up/down select  enter open  m msg  x stop or remove  G groups  p pin  q quit
