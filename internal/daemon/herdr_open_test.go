@@ -260,8 +260,14 @@ func herdrLaunch(t *testing.T, log string) string {
 // requireNoHerdrCalls checks that a handover left herdr alone.
 func requireNoHerdrCalls(t *testing.T, log string) {
 	t.Helper()
-	// Machine health asks every herdr its version, which reaches no server.
+	// Machine health asks every herdr its version, which reaches no server. A
+	// remote open asks the herdr client once whether it knows the sidebar
+	// setting (cached per binary), a read that reaches no server either.
 	calls := slices.DeleteFunc(herdrCalls(t, log), func(c [2]string) bool { return c[1] == "--version" })
+	if probes := slices.DeleteFunc(slices.Clone(calls), func(c [2]string) bool { return c[1] != "--default-config" }); len(probes) > 1 {
+		t.Fatalf("herdr --default-config ran %d times, want at most one per binary: %v", len(probes), probes)
+	}
+	calls = slices.DeleteFunc(calls, func(c [2]string) bool { return c[1] == "--default-config" })
 	if len(calls) != 0 {
 		t.Fatalf("herdr was called: %v", calls)
 	}
