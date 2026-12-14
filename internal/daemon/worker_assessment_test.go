@@ -163,6 +163,9 @@ func TestWorkerJudgeRetryStoresFirstFailure(t *testing.T) {
 	if a.Error != "" || a.JudgeHarness != "codex" || a.JudgeModel != "gpt-6.1-sol" || !strings.Contains(a.Reasons["judge_note"], "parse") || a.PickerLabel != "hard" {
 		t.Fatalf("assessment: %+v", a)
 	}
+	if a.ElapsedMS <= 0 {
+		t.Fatalf("the judge time is not measured: %+v", a)
+	}
 	raw, err := json.Marshal(a)
 	if err != nil {
 		t.Fatal(err)

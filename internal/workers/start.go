@@ -322,12 +322,15 @@ func (c *Coordinator) Start(ctx context.Context, nodeID string, p protocol.Worke
 	// launch. Validation calls skip them: they start no caller worker.
 	// The brief lint's flags go back with the answer. They never refuse or hold.
 	var briefFlags []protocol.BriefFlag
+	briefRepoMS := int64(0)
 	if !(len(validate) > 0 && validate[0]) && !c.skipBriefChecks() {
 		var repo protocol.WorkerBriefRepo
 		briefTarget := c.conn(pick.NodeID)
 		if briefTarget != nil {
 			briefCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			briefBegan := time.Now()
 			raw, readErr := briefTarget(briefCtx, "worker.brief_repo", protocol.WorkerBriefRepoRequest{Path: pick.Path, Base: p.Base, Commits: protocol.BriefCommitIDs(p.BriefText())})
+			briefRepoMS = time.Since(briefBegan).Milliseconds()
 			cancel()
 			if readErr == nil {
 				repo, _ = decode[protocol.WorkerBriefRepo](raw)
@@ -645,7 +648,7 @@ func (c *Coordinator) Start(ctx context.Context, nodeID string, p protocol.Worke
 		c.Abandon(pick.NodeID, startRef)
 		return none, reject("machine %s refused the worker: %v", pick.Hostname, err)
 	}
-	phases := fmt.Sprintf("picker=%d launch=%d", pickerMS, time.Since(launchBegan).Milliseconds())
+	phases := fmt.Sprintf("picker=%d brief_repo=%d launch=%d", pickerMS, briefRepoMS, time.Since(launchBegan).Milliseconds())
 	launched, err := decode[protocol.WorkerLaunched](raw)
 	if err == nil && launched.NoRoom {
 		c.untrack(pick.NodeID, startRef)
@@ -694,10 +697,14 @@ func (c *Coordinator) Start(ctx context.Context, nodeID string, p protocol.Worke
 	c.event(event, pick.NodeID, launched.SessionID, "",
 		strings.TrimPrefix(c.deps.Pairs("project", pick.Name, "harness", p.Harness, "model", p.Model, "owner", p.Owner,
 			"isolation", p.Isolation, "branch", launched.Branch), " "))
+	judgeMS := int64(0)
+	if p.Assessment != nil {
+		judgeMS = p.Assessment.ElapsedMS
+	}
 	c.logf(event, "node", pick.NodeID, "host", pick.Hostname, "session", launched.SessionID,
 		"worker", launched.WorkerID, "project", pick.Name, "path", pick.Path, "harness", p.Harness, "model", p.Model,
 		"owner", p.Owner, "from_node", nodeID, "isolation", p.Isolation, "permissions", perms, "worktree", launched.Worktree, "branch", launched.Branch,
-		"picker_ms", pickerMS, "launch_ms", time.Since(launchBegan).Milliseconds())
+		"judge_ms", judgeMS, "brief_repo_ms", briefRepoMS, "picker_ms", pickerMS, "launch_ms", time.Since(launchBegan).Milliseconds())
 	return protocol.WorkerStartAnswer{StartRef: startRef, Starting: launched.Starting, SessionID: launched.SessionID, NodeID: pick.NodeID, Hostname: pick.Hostname,
 		Project: pick.Name, Path: pick.Path, Harness: p.Harness, Model: p.Model, Provider: p.Provider, Effort: p.Effort, ModelNote: modelNote, Why: choice.Why, Title: p.Title,
 		Worktree: launched.Worktree, Branch: launched.Branch, Base: p.Base, ProjectRules: launched.ProjectRules, MachineNote: machineNote, Permissions: perms,

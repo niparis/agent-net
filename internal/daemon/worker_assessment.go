@@ -31,6 +31,7 @@ func (d *Daemon) assessWorkerStart(ctx context.Context, project, task string) *p
 	if d.cfg.testNoDifficulty {
 		a.Error = "the difficulty judge is off in this test daemon"
 		a.AssessedAt = time.Now().Unix()
+		a.ElapsedMS = time.Since(started).Milliseconds()
 		return a
 	}
 	cfg := d.cfg
@@ -60,6 +61,7 @@ func (d *Daemon) assessWorkerStart(ctx context.Context, project, task string) *p
 		a.PickerLabel = a.Label
 	}
 	a.AssessedAt = time.Now().Unix()
+	a.ElapsedMS = time.Since(started).Milliseconds()
 	return a
 }
 

@@ -5,25 +5,28 @@ import "fmt"
 // WorkerAssessment is one judge result for a worker run. RunID identifies the
 // start so a retried gateway write cannot create a second row.
 type WorkerAssessment struct {
-	RunID        string            `json:"run_id"`
-	SessionID    string            `json:"session_id"`
-	StartedAt    int64             `json:"started_at"`
-	AssessedAt   int64             `json:"assessed_at"`
-	Reasoning    int               `json:"reasoning"`
-	Scope        int               `json:"scope"`
-	Coupling     int               `json:"coupling"`
-	Uncertainty  int               `json:"uncertainty"`
-	Verification int               `json:"verification"`
-	Risk         int               `json:"risk"`
-	D            float64           `json:"d"`
-	Label        string            `json:"label"`
-	Bottleneck   string            `json:"bottleneck,omitempty"`
-	Confidence   string            `json:"confidence,omitempty"`
-	RulesVersion string            `json:"rules_version"`
-	JudgeHarness string            `json:"judge_harness"`
-	JudgeModel   string            `json:"judge_model"`
-	Reasons      map[string]string `json:"reasons,omitempty"`
-	PickerLabel  string            `json:"picker_label"`
+	RunID        string  `json:"run_id"`
+	SessionID    string  `json:"session_id"`
+	StartedAt    int64   `json:"started_at"`
+	AssessedAt   int64   `json:"assessed_at"`
+	Reasoning    int     `json:"reasoning"`
+	Scope        int     `json:"scope"`
+	Coupling     int     `json:"coupling"`
+	Uncertainty  int     `json:"uncertainty"`
+	Verification int     `json:"verification"`
+	Risk         int     `json:"risk"`
+	D            float64 `json:"d"`
+	Label        string  `json:"label"`
+	Bottleneck   string  `json:"bottleneck,omitempty"`
+	Confidence   string  `json:"confidence,omitempty"`
+	RulesVersion string  `json:"rules_version"`
+	JudgeHarness string  `json:"judge_harness"`
+	JudgeModel   string  `json:"judge_model"`
+	// ElapsedMS is how long the judge took, in milliseconds. The start log
+	// reads it to say where a worker start spent its time.
+	ElapsedMS   int64             `json:"elapsed_ms,omitempty"`
+	Reasons     map[string]string `json:"reasons,omitempty"`
+	PickerLabel string            `json:"picker_label"`
 	// PickerNote is the picker's full explanation for the chosen model, stored
 	// with the start so the owner's worker view can show why it was chosen.
 	// Empty for runs recorded before this field existed.
