@@ -562,21 +562,6 @@ func TestWorkersPanelKeyAndLinesFitResponsiveWidths(t *testing.T) {
 	}
 }
 
-func TestWorkerDisplayModelDropsOnlyUnambiguousProviders(t *testing.T) {
-	cases := []struct{ harness, model, want string }{
-		{"opencode", "opencode-go/deepseek-v4.1-flash", "deepseek-v4.1-flash"},
-		{"codex", "openai-codex/gpt-6.1-terra", "gpt-6.1-terra"},
-		{"codex", "openai/gpt-6-luna", "gpt-6-luna"},
-		{"opencode", "deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash"},
-		{"opencode", "openrouter/anthropic/claude-opus-5.5", "openrouter/anthropic/claude-opus-5.5"},
-	}
-	for _, tc := range cases {
-		if got := workerDisplayModel(tc.harness, tc.model); got != tc.want {
-			t.Errorf("workerDisplayModel(%q, %q) = %q, want %q", tc.harness, tc.model, got, tc.want)
-		}
-	}
-}
-
 func TestWorkersSummaryIsInTitle(t *testing.T) {
 	m := newModel(120, 34)
 	m.tab = 2

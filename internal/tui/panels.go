@@ -35,9 +35,6 @@ const (
 	panelNotifications   = "Notifications"
 	panelStanding        = "Notes"
 	panelWorkingRules    = "Working rules and guidance"
-	panelNeedsYou        = "Needs you"
-	panelInboxDetail     = "Inbox detail"
-	panelLog             = "Log"
 )
 
 // panelSpec is one title in panelTable.

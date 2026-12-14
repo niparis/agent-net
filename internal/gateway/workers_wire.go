@@ -221,12 +221,8 @@ const (
 	workerProvidersKey    = workers.WorkerProvidersKey
 	protectedProvidersKey = workers.ProtectedProvidersKey
 	workerFloorsKey       = workers.WorkerFloorsKey
-	workerProfilesKey     = workers.WorkerProfilesKey
-	workerRotationKey     = workers.WorkerRotationKey
 
 	autoDefectVerify = workers.AutoDefectVerify
-	autoDefectTest   = workers.AutoDefectTest
-	autoDefectFix    = workers.AutoDefectFix
 )
 
 var (
@@ -246,14 +242,6 @@ func isProtected(harness, model string, setting protocol.ProtectedProviders) boo
 func (g *Gateway) liveModels(ctx context.Context, node protocol.NodeView, harness, filter string) (protocol.ModelListResult, error) {
 	return g.workers().LiveModels(ctx, node, harness, filter)
 }
-
-// The worker store's types, under the names gateway code and tests use.
-type (
-	workerStart      = workers.WorkerStart
-	burnRunRow       = workers.BurnRunRow
-	pickerTaskRecord = workers.PickerTaskRecord
-	runsSnapshot     = workers.RunsSnapshot
-)
 
 func pickerStepCounts(step, result string) bool { return workers.PickerStepCounts(step, result) }
 func parseOpenRouterPrices(r io.Reader) ([]protocol.ModelPrice, error) {
@@ -302,8 +290,6 @@ func (s *Store) autoDefectFromReport(tx *sql.Tx, c protocol.Change, e protocol.E
 
 func (s *Store) refreshAfterAutoDefect() { s.workers().RefreshAfterAutoDefect() }
 
-func (s *Store) runsSnapshot() (*runsSnapshot, error) { return s.workers().RunsSnapshot() }
-
 func (s *Store) setWorkerRunCause(session, cause string) error {
 	return s.workers().SetWorkerRunCause(session, cause)
 }
@@ -323,10 +309,6 @@ func (s *Store) trackWorkerStart(ref, nodeID, owner, project, harness, permissio
 func (s *Store) verifyStart(nodeID, ref, owner, sessionID string) (bool, error) {
 	ok, err := s.workers().VerifyStart(nodeID, ref, owner, sessionID)
 	return ok, wrapWorkersErr(err)
-}
-
-func (s *Store) verifyStartNode(nodeID, ref, owner string) error {
-	return wrapWorkersErr(s.workers().VerifyStartNode(nodeID, ref, owner))
 }
 
 func (s *Store) claimStart(nodeID, ref string) (bool, error) {
@@ -389,10 +371,6 @@ func (s *Store) workerUsage(sessions ...string) (map[string]protocol.RunTokens, 
 	return s.workers().WorkerUsage(sessions...)
 }
 
-func (s *Store) finishedBurnRuns(since time.Time) ([]burnRunRow, error) {
-	return s.workers().FinishedBurnRuns(since)
-}
-
 func (s *Store) quotaBudgets(provider string) ([]protocol.QuotaBudget, error) {
 	return s.workers().QuotaBudgets(provider)
 }
@@ -425,14 +403,6 @@ func (s *Store) recentEarlyQuitLevels(node string) (map[string]map[string]bool, 
 func (s *Store) RecentWorkerFailures(nodeID, harness string) (map[string]bool, error) {
 	return s.workers().RecentWorkerFailures(nodeID, harness)
 }
-
-func cleanMachines(in []string) []string { return workers.CleanMachines(in) }
-
-func (s *Store) profileSuccessNodes(p protocol.WorkerProfile) (map[string]bool, error) {
-	return s.workers().ProfileSuccessNodes(p)
-}
-
-func workerProfileActor(actor string) string { return workers.WorkerProfileActor(actor) }
 
 func (s *Store) editWorkerProfiles(actor string, edit func([]protocol.WorkerProfile) ([]protocol.WorkerProfile, error)) error {
 	return wrapWorkersErr(s.workers().EditWorkerProfiles(actor, edit))
@@ -532,10 +502,6 @@ func (s *Store) WorkerProfiles() ([]protocol.WorkerProfile, error) {
 
 func (s *Store) WorkerRotation() (protocol.WorkerRotation, error) {
 	return s.workers().WorkerRotation()
-}
-
-func (s *Store) WorkerSessionFacts(sessionID string) (startedAt int64, harness, model string, ok bool, err error) {
-	return s.workers().WorkerSessionFacts(sessionID)
 }
 
 // ---- The workers coordinator ----
@@ -915,11 +881,6 @@ func (g *Gateway) workerStop(ctx context.Context, nc *nodeConn, p protocol.Worke
 // connection that just synced.
 func (g *Gateway) applyPendingStops(ctx context.Context, nc *nodeConn) {
 	g.workers().ApplyPendingStops(ctx, nc.id, workerCall(nc))
-}
-
-func (s *Store) WorkerStopped(sessionID string) (bool, error) {
-	stopped, err := s.workers().WorkerStopped(sessionID)
-	return stopped, wrapWorkersErr(err)
 }
 
 func (s *Store) pendingWorkerStops(nodeID string) ([]workers.PendingStop, error) {

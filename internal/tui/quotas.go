@@ -717,18 +717,6 @@ func (m Model) quotaModelsView(w int) []string {
 	return panel(title, body, w, roleAccent)
 }
 
-func workerDisplayModel(harness, model string) string {
-	i := strings.IndexByte(model, '/')
-	if i <= 0 || i == len(model)-1 {
-		return model
-	}
-	provider := strings.ToLower(model[:i])
-	if provider == "opencode-go" || provider == "openai-codex" || provider == "openai" || provider == strings.ToLower(harness) {
-		return model[i+1:]
-	}
-	return model
-}
-
 func workerUsage(r quotaModel) string {
 	if r.used <= 0 {
 		return "unused"

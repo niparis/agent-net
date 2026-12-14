@@ -213,30 +213,6 @@ func noticeUsageLine(body string) (session string, tokens protocol.RunTokens, ok
 	return session, tokens, ok
 }
 
-// noticeUsage reads the "tokens:" line of every stored worker notice, by worker
-// session. Runs that ended before the gateway kept usage by kind have only
-// this. A session's notices are cumulative, so the largest count of each kind
-// stands.
-func (s *Store) noticeUsage() (map[string]protocol.RunTokens, error) {
-	rows, err := s.db.Query(`SELECT body FROM messages WHERE body LIKE '%[agent-net worker notice]%' AND body LIKE '%tokens: %'`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]protocol.RunTokens{}
-	for rows.Next() {
-		var body string
-		if err := rows.Scan(&body); err != nil {
-			return nil, err
-		}
-		session, tokens, found := noticeUsageLine(body)
-		if found && strings.HasPrefix(session, "s_") {
-			out[session] = out[session].Max(tokens)
-		}
-	}
-	return out, rows.Err()
-}
-
 // noticeUsageTx keeps the tokens of the session's stored notices as its usage.
 // It stands in when a daemon reported no usage by kind, so a run is priced
 // without waiting for a later read.

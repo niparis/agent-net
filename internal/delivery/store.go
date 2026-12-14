@@ -107,12 +107,6 @@ func (s *Store) topSession() (string, error) {
 	return s.deps.TopSession()
 }
 
-func (s *Store) logf(event string, kv ...any) {
-	if s.deps.Logf != nil {
-		s.deps.Logf(event, kv...)
-	}
-}
-
 func (s *Store) logMessage(m protocol.Message) {
 	if s.deps.LogMessage != nil {
 		s.deps.LogMessage(m)

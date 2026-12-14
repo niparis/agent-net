@@ -536,14 +536,3 @@ const PausedCheck = checkPaused
 func MarkPickSkips(rows []protocol.PickCandidate, skips []model.Skip) []protocol.PickCandidate {
 	return markPickSkips(rows, skips)
 }
-
-// SameRowCandidate tells whether a pick row is the candidate.
-func SameRowCandidate(r protocol.PickCandidate, c protocol.Candidate) bool {
-	return sameRowCandidate(r, c)
-}
-
-// JoinModelNote joins note lines with the separator every model note uses.
-func JoinModelNote(lines []string) string { return joinModelNote(lines) }
-
-// SkipNotes writes one line for each candidate the gate skipped.
-func SkipNotes(skips []model.Skip) []string { return skipNotes(skips) }

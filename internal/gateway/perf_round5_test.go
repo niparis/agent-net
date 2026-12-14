@@ -259,11 +259,11 @@ func TestRunsCopyIsReloadedOnlyAfterAWrite(t *testing.T) {
 	t.Parallel()
 	f := runsFix(t)
 	s := f.s
-	first, err := s.runsSnapshot()
+	first, err := s.workers().RunsSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.runsSnapshot()
+	second, err := s.workers().RunsSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,13 +274,13 @@ func TestRunsCopyIsReloadedOnlyAfterAWrite(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO gateway_state (key, value, updated_at) VALUES ('x', '1', 0) ON CONFLICT (key) DO UPDATE SET value=excluded.value`); err != nil {
 		t.Fatal(err)
 	}
-	if third, _ := s.runsSnapshot(); third != first {
+	if third, _ := s.workers().RunsSnapshot(); third != first {
 		t.Fatal("a write to another table reloaded the copy")
 	}
 	if err := s.RecordWorkerRun(protocol.WorkerRun{NodeID: f.node1, SessionID: "later", Harness: "codex", Model: "m", Outcome: protocol.OutcomeComplete}); err != nil {
 		t.Fatal(err)
 	}
-	if fourth, _ := s.runsSnapshot(); fourth == first {
+	if fourth, _ := s.workers().RunsSnapshot(); fourth == first {
 		t.Fatal("a new run did not reload the copy")
 	}
 }

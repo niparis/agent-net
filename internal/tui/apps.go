@@ -64,11 +64,6 @@ type appsResult struct {
 	err error
 }
 
-func (m Model) startApps() (Model, tea.Cmd) {
-	m.mode = modeApps
-	m.apps = appsForm{loading: true}
-	return m, m.appsCall("apps.list", struct{}{})
-}
 func (m Model) appsCall(op string, params any) tea.Cmd {
 	c, ok := m.src.(localCaller)
 	return func() tea.Msg {

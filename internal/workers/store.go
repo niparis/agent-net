@@ -31,11 +31,6 @@ type Querier interface {
 	Query(query string, args ...any) (*sql.Rows, error)
 }
 
-// Execer is anything that runs one statement.
-type Execer interface {
-	Exec(query string, args ...any) (sql.Result, error)
-}
-
 // Rejection is a refusal that the gateway sends back to the caller as is.
 type Rejection string
 

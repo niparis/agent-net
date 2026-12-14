@@ -1,10 +1,9 @@
 package tui
 
 import (
-	"github.com/charmbracelet/x/ansi"
-	"github.com/niparis/agent-net/internal/protocol"
-	"strings"
 	"testing"
+
+	"github.com/niparis/agent-net/internal/protocol"
 )
 
 func TestClaudeDeliveryWarningViews(t *testing.T) {
@@ -14,10 +13,5 @@ func TestClaudeDeliveryWarningViews(t *testing.T) {
 	row := machineRow{nodeID: "machine", harnesses: h}
 	if got := m.machineHarnessNote(row, []machineRow{row}); got != warning {
 		t.Fatal(got)
-	}
-	m.snap.Nodes = []protocol.NodeView{{NodeID: "machine", Hostname: "box", Harnesses: h}}
-	lines := m.mapDetailLines(protocol.Node{Name: "machine", Kind: "machine"}, true, 120, 50)
-	if !strings.Contains(ansi.Strip(strings.Join(lines, "\n")), warning) {
-		t.Fatal(lines)
 	}
 }
