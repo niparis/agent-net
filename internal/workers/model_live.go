@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"context"
@@ -26,35 +26,33 @@ const ProfileCheckTimeout = liveModelTimeout + modelTestTimeout + 20*time.Second
 // liveModelTTL is how long one live answer is reused for repeat calls.
 const liveModelTTL = 5 * time.Minute
 
-// gatewayModelCacheEntry is one live model answer kept for repeat calls.
-type gatewayModelCacheEntry struct {
+// modelCacheEntry is one live model answer kept for repeat calls.
+type modelCacheEntry struct {
 	result protocol.ModelListResult
 	at     time.Time
 }
 
-// liveModels asks one machine's daemon for its harness model list now. It never
+// LiveModels asks one machine's daemon for its harness model list now. It never
 // reads the last reported inventory: an offline machine has no live answer. A
 // read with models is reused for ModelListTTL, so a profile add followed by a
 // picker does not run the harness twice. A failed or empty read is not reused.
-func (g *Gateway) liveModels(ctx context.Context, node protocol.NodeView, harness, filter string) (protocol.ModelListResult, error) {
+func (c *Coordinator) LiveModels(ctx context.Context, node protocol.NodeView, harness, filter string) (protocol.ModelListResult, error) {
 	key := node.NodeID + "\x00" + strings.ToLower(harness)
-	g.modelMu.Lock()
-	if e, ok := g.modelCache[key]; ok && time.Since(e.at) < liveModelTTL {
+	c.modelMu.Lock()
+	if e, ok := c.modelCache[key]; ok && time.Since(e.at) < liveModelTTL {
 		out := e.result
-		g.modelMu.Unlock()
+		c.modelMu.Unlock()
 		return filterModels(out, filter), nil
 	}
-	g.modelMu.Unlock()
+	c.modelMu.Unlock()
 
-	g.mu.Lock()
-	target := g.conns[node.NodeID]
-	g.mu.Unlock()
-	if target == nil {
+	conn := c.conn(node.NodeID)
+	if conn == nil {
 		return protocol.ModelListResult{}, fmt.Errorf("machine %s is offline, cannot list live", node.Hostname)
 	}
 	cctx, cancel := context.WithTimeout(ctx, liveModelTimeout)
 	defer cancel()
-	raw, err := target.call(cctx, protocol.FrameNodeModels, protocol.ModelListRequest{Harness: harness})
+	raw, err := conn(cctx, protocol.FrameNodeModels, protocol.ModelListRequest{Harness: harness})
 	if err != nil {
 		return protocol.ModelListResult{}, fmt.Errorf("machine %s could not list its models live: %v", node.Hostname, err)
 	}
@@ -65,12 +63,12 @@ func (g *Gateway) liveModels(ctx context.Context, node protocol.NodeView, harnes
 	// A failed or empty read is never cached: the next call asks the machine
 	// again, so a login or quota that was just fixed is seen at once.
 	if cacheableModels(out) {
-		g.modelMu.Lock()
-		if g.modelCache == nil {
-			g.modelCache = map[string]gatewayModelCacheEntry{}
+		c.modelMu.Lock()
+		if c.modelCache == nil {
+			c.modelCache = map[string]modelCacheEntry{}
 		}
-		g.modelCache[key] = gatewayModelCacheEntry{result: out, at: time.Now()}
-		g.modelMu.Unlock()
+		c.modelCache[key] = modelCacheEntry{result: out, at: time.Now()}
+		c.modelMu.Unlock()
 	}
 	return filterModels(out, filter), nil
 }
@@ -112,25 +110,15 @@ func containsFold(s, part string) bool {
 	return strings.Contains(strings.ToLower(s), strings.ToLower(part))
 }
 
-// profileCheckLimit is how long one profile add may spend checking machines.
-func (g *Gateway) profileCheckLimit() time.Duration {
-	if g.profileCheckTimeout > 0 {
-		return g.profileCheckTimeout
-	}
-	return ProfileCheckTimeout
-}
-
 // testModel asks one machine to run a short real turn with a model.
-func (g *Gateway) testModel(ctx context.Context, node protocol.NodeView, harness, model, effort string) (protocol.ModelTestResult, error) {
-	g.mu.Lock()
-	target := g.conns[node.NodeID]
-	g.mu.Unlock()
-	if target == nil {
+func (c *Coordinator) testModel(ctx context.Context, node protocol.NodeView, harness, model, effort string) (protocol.ModelTestResult, error) {
+	conn := c.conn(node.NodeID)
+	if conn == nil {
 		return protocol.ModelTestResult{}, fmt.Errorf("machine %s is offline, cannot test the model", node.Hostname)
 	}
 	cctx, cancel := context.WithTimeout(ctx, modelTestTimeout)
 	defer cancel()
-	raw, err := target.call(cctx, protocol.FrameModelTest, protocol.ModelTestRequest{Harness: harness, Model: model, Effort: effort})
+	raw, err := conn(cctx, protocol.FrameModelTest, protocol.ModelTestRequest{Harness: harness, Model: model, Effort: effort})
 	if err != nil {
 		return protocol.ModelTestResult{}, fmt.Errorf("machine %s could not test the model: %v", node.Hostname, err)
 	}

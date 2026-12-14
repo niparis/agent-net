@@ -230,7 +230,7 @@ func (c *Coordinator) runQueuedStart(parent context.Context, a *workerQueueAttem
 	if err == nil {
 		return
 	}
-	msg, created, nerr := c.deps.StartReportNotice(p.Owner, "gateway-queue:"+a.id, "[agent-net worker notice]\nstatus: not started\nnote: "+err.Error())
+	msg, created, nerr := c.store.startReportNotice(p.Owner, "gateway-queue:"+a.id, "[agent-net worker notice]\nstatus: not started\nnote: "+err.Error())
 	if nerr != nil {
 		c.logf("error", "where", "worker queue notice", "err", nerr)
 	} else if created {
@@ -535,7 +535,7 @@ func (c *Coordinator) dropQueuedStart(ctx context.Context, id, owner, project, h
 	if err != nil {
 		return err
 	}
-	notice, created, err := c.deps.StartReportNotice(owner, "gateway-queue:"+id, protocol.WorkerNotStartedText(project, harness, reason))
+	notice, created, err := c.store.startReportNotice(owner, "gateway-queue:"+id, protocol.WorkerNotStartedText(project, harness, reason))
 	if err != nil {
 		return err
 	}

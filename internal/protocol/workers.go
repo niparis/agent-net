@@ -1498,13 +1498,3 @@ type WorkerRunState struct {
 	RunGeneration int    `json:"run_generation"`
 	Ended         bool   `json:"ended,omitempty"`
 }
-
-// RecentWorkerChange is one merged change a start hint may name.
-type RecentWorkerChange struct {
-	ChangeID      string `json:"change_id"`
-	Title         string `json:"title,omitempty"`
-	WorkerID      string `json:"worker_id,omitempty"`
-	WorkerSession string `json:"worker_session,omitempty"`
-	MergedAt      int64  `json:"merged_at"`
-	MergedCommit  string `json:"merged_commit,omitempty"`
-}

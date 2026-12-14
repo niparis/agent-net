@@ -161,12 +161,15 @@ func WithWorkerProfileAvailability(profiles []protocol.WorkerProfile, nodes []pr
 	return out
 }
 
-// profileCheckLimit is the bound of the live check. The gateway supplies it.
+// profileCheckLimit is the bound of the live check. The gateway supplies it,
+// and the package limit is the fallback when it supplies none.
 func (c *Coordinator) profileCheckLimit() time.Duration {
 	if c.deps.ProfileCheckLimit != nil {
-		return c.deps.ProfileCheckLimit()
+		if limit := c.deps.ProfileCheckLimit(); limit > 0 {
+			return limit
+		}
 	}
-	return 0
+	return ProfileCheckTimeout
 }
 
 // ProfileAction verifies the requesting session and resolves new models
@@ -279,7 +282,7 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 			return reject("%v", err)
 		}
 		for _, node := range targets {
-			live, err := c.deps.LiveModels(checkCtx, node, harness, "")
+			live, err := c.LiveModels(checkCtx, node, harness, "")
 			if err != nil {
 				return nil, checkErr(err)
 			}
@@ -348,7 +351,7 @@ func (c *Coordinator) ProfileAction(ctx context.Context, nodeID, action string, 
 			}
 		}
 		if p.Test {
-			tested, err := c.deps.TestModel(checkCtx, targets[0], harness, resolved, effort)
+			tested, err := c.testModel(checkCtx, targets[0], harness, resolved, effort)
 			if err != nil {
 				return nil, checkErr(err)
 			}

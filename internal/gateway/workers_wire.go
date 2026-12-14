@@ -66,10 +66,10 @@ func (s *Store) workers() *workers.Store {
 			FailedStepsBySession: s.failedStepsBySession,
 			WeeklyReleases:       s.weeklyReleases,
 			Hostname:             func(nodeID string) string { return s.hostname(nodeID) },
-			NotStartedNotice: func(tx *sql.Tx, rec workers.WorkerStart, host, reason string) (protocol.Message, bool, error) {
-				m, noticed, err := s.notStartedNotice(tx, rec, host, reason)
-				return m, noticed, toWorkersErr(err)
+			EventTx: func(tx *sql.Tx, kind, nodeID, sessionID, messageID, detail string) {
+				s.event(tx, kind, nodeID, sessionID, messageID, detail)
 			},
+			Event: s.Event,
 		})
 	})
 	return s.workersStore
@@ -215,6 +215,7 @@ func (s *Store) weeklyReleases(start, end int64) ([]workers.ReleaseTag, error) {
 // The worker SQL and key prefixes are shared with gateway statements.
 const (
 	OpenRouterModelsURL   = workers.OpenRouterModelsURL
+	ProfileCheckTimeout   = workers.ProfileCheckTimeout
 	scoresKey             = workers.ScoresKey
 	difficultyKey         = workers.DifficultyKey
 	workerProvidersKey    = workers.WorkerProvidersKey
@@ -233,6 +234,18 @@ var (
 	failuresTables  = workers.FailuresTables
 	pickerTables    = workers.PickerTables
 )
+
+// isProtected is the gateway name of the worker package's protected check,
+// which a gateway test calls.
+func isProtected(harness, model string, setting protocol.ProtectedProviders) bool {
+	return workers.IsProtected(harness, model, setting)
+}
+
+// liveModels is the gateway name of the coordinator's live read, which
+// toolread and a gateway test call.
+func (g *Gateway) liveModels(ctx context.Context, node protocol.NodeView, harness, filter string) (protocol.ModelListResult, error) {
+	return g.workers().LiveModels(ctx, node, harness, filter)
+}
 
 // The worker store's types, under the names gateway code and tests use.
 type (
@@ -544,7 +557,6 @@ func (g *Gateway) workers() *workers.Coordinator {
 				}
 				return idx.blocked, nil
 			},
-			IsProtected: isProtected,
 			PreviewMemoGet: func(node string, key [32]byte) (picks, reasons, models map[string]string, ok bool) {
 				return g.previewMemo.get(node, key)
 			},
@@ -555,9 +567,7 @@ func (g *Gateway) workers() *workers.Coordinator {
 			AgentStored:    g.store.agentStored,
 			Event:          g.store.Event,
 
-			ProfileCheckLimit: g.profileCheckLimit,
-			LiveModels:        g.liveModels,
-			TestModel:         g.testModel,
+			ProfileCheckLimit: func() time.Duration { return g.profileCheckTimeout },
 			ModelUsage:        g.store.ModelUsage,
 			FailedModels:      g.store.FailedModels,
 			SucceededModels:   g.store.SucceededModels,
@@ -651,17 +661,8 @@ func (g *Gateway) workers() *workers.Coordinator {
 				out, err := g.store.withdrawForStoppedWorker(sessionID)
 				return out, toWorkersErr(err)
 			},
-			StartReportNotice: func(owner, id, body string) (protocol.Message, bool, error) {
-				m, created, err := g.store.startReportNotice(owner, id, body)
-				return m, created, toWorkersErr(err)
-			},
 
-			OwnerSaid:            ownerSaid,
-			ModelNamed:           modelNamed,
-			OneLine:              oneLine,
-			NotStartedReasonText: notStartedReasonText,
-			MaxNotStartedReason:  maxNotStartedReason,
-			Pairs:                pairs,
+			Pairs: pairs,
 		}))
 	})
 	return g.workersCoord.Load()

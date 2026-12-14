@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"database/sql"
@@ -50,7 +50,7 @@ func notStartedReasonText(reason string) string {
 // one short line and marked as the machine's words. No notice is stored for
 // the owner (the TUI feed shows the event), for a bot, or for a session that
 // is gone.
-func (s *Store) notStartedNotice(tx *sql.Tx, w workerStart, host, reason string) (protocol.Message, bool, error) {
+func (s *Store) notStartedNotice(tx *sql.Tx, w WorkerStart, host, reason string) (protocol.Message, bool, error) {
 	var none protocol.Message
 	var harness string
 	err := tx.QueryRow(`SELECT harness FROM sessions WHERE id=?`, w.Owner).Scan(&harness)
@@ -82,7 +82,9 @@ func (s *Store) notStartedNotice(tx *sql.Tx, w workerStart, host, reason string)
 	if c, err := res.RowsAffected(); err != nil || c == 0 {
 		return none, false, err
 	}
-	s.event(tx, "msg.stored", "", n.From, n.ID, "type=notification by=agent-net not_started")
+	if s.deps.EventTx != nil {
+		s.deps.EventTx(tx, "msg.stored", "", n.From, n.ID, "type=notification by=agent-net not_started")
+	}
 	return n, true, nil
 }
 
@@ -103,6 +105,8 @@ func (s *Store) startReportNotice(owner, id, body string) (protocol.Message, boo
 	if c, err := res.RowsAffected(); err != nil || c == 0 {
 		return none, false, err
 	}
-	s.Event("msg.stored", "", n.From, n.ID, "type=notification by=agent-net start_report")
+	if s.deps.Event != nil {
+		s.deps.Event("msg.stored", "", n.From, n.ID, "type=notification by=agent-net start_report")
+	}
 	return n, true, nil
 }

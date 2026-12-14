@@ -85,8 +85,10 @@ type StoreDeps struct {
 	FailedStepsBySession func() (map[string]map[string]int, error)
 	WeeklyReleases       func(start, end int64) ([]ReleaseTag, error)
 
-	Hostname         func(nodeID string) string
-	NotStartedNotice func(tx *sql.Tx, rec WorkerStart, host, reason string) (protocol.Message, bool, error)
+	Hostname func(nodeID string) string
+	// EventTx and Event write a gateway event, inside and outside a transaction.
+	EventTx func(tx *sql.Tx, kind, nodeID, sessionID, messageID, detail string)
+	Event   func(kind, nodeID, sessionID, messageID, detail string)
 }
 
 // Store is the worker SQL store.

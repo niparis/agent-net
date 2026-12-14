@@ -100,16 +100,16 @@ func (c *Coordinator) StartReport(ctx context.Context, nodeID string, p protocol
 		return reject("owner session %q does not belong to this node", p.Owner)
 	}
 	c.event("worker.start_report", nodeID, p.Owner, "",
-		strings.TrimPrefix(c.deps.Pairs("project", p.Project, "harness", p.Harness, "status", p.Status, "note", c.deps.OneLine(p.Note, c.deps.MaxNotStartedReason)), " "))
+		strings.TrimPrefix(c.deps.Pairs("project", p.Project, "harness", p.Harness, "status", p.Status, "note", oneLine(p.Note, maxNotStartedReason)), " "))
 	if owner.Harness == "bot" || protocol.IsOwner(owner.Harness) {
 		return nil
 	}
 	text := p.Body
 	if text == "" {
 		text = protocol.WorkerStartReportText(p.Status,
-			c.deps.OneLine(p.Project, 100), c.deps.OneLine(p.Harness, 40), c.deps.OneLine(p.ID, 40), c.deps.NotStartedReasonText(p.Note))
+			oneLine(p.Project, 100), oneLine(p.Harness, 40), oneLine(p.ID, 40), notStartedReasonText(p.Note))
 	}
-	n, ok, err := c.deps.StartReportNotice(p.Owner, p.ID, text)
+	n, ok, err := c.store.startReportNotice(p.Owner, p.ID, text)
 	if err != nil {
 		return protocol.RetryableError{Err: err}
 	}

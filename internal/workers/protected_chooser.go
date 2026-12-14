@@ -1,4 +1,4 @@
-package gateway
+package workers
 
 import (
 	"strings"
@@ -6,7 +6,9 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func isProtected(harness, model string, setting protocol.ProtectedProviders) bool {
+// IsProtected tells whether a harness and model belong to a provider the owner
+// keeps for his orchestrator.
+func IsProtected(harness, model string, setting protocol.ProtectedProviders) bool {
 	provider := protocol.ProfileProvider(harness, model)
 	for _, p := range setting.Providers {
 		if strings.EqualFold(p, provider) {

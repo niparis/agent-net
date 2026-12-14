@@ -73,7 +73,7 @@ func (c *Coordinator) repickContinue(node *protocol.NodeView, a *protocol.Worker
 		check.Prefer = old.Key()
 		checked, cerr := c.Choose(check)
 		if cerr == nil && checked.Choice.Key() == old.Key() {
-			if !c.isProtected(old.Harness, old.Model, in.protected) {
+			if !IsProtected(old.Harness, old.Model, in.protected) {
 				return kept, nil
 			}
 			why = fmt.Sprintf("protected provider (%s), saved for your orchestrator", protocol.ProfileProvider(old.Harness, old.Model))

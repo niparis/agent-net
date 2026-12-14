@@ -188,7 +188,7 @@ func (c *Coordinator) workerContinue(ctx context.Context, nodeID string, p proto
 	}
 	// A model a caller names now carries the owner's approval, so it is his
 	// choice for the paused-model rule (decision 0188).
-	ownerNamed := c.deps.ModelNamed(p.Model)
+	ownerNamed := modelNamed(p.Model)
 	floors, err := c.store.WorkerFloors()
 	if err != nil {
 		return none, err
