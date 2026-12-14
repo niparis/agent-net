@@ -375,9 +375,11 @@ func taskOwners(q Querier, c protocol.Change, p protocol.Pipeline) (protocol.Pip
 }
 
 type taskOwner struct {
-	ref     protocol.StepRef
-	owner   string
-	claimed string
+	ref             protocol.StepRef
+	owner           string
+	claimed         string
+	delegateOnline  bool
+	delegateInvalid bool
 }
 
 func applyTaskOwners(p protocol.Pipeline, owners []taskOwner) protocol.Pipeline {
@@ -417,7 +419,9 @@ func (s *Store) changeListTaskOwners(changes []protocol.Change) (map[string][]ta
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT t.change_id,t.step,t.for_step,t.after_merge,t.owner_node,t.claimed_by FROM json_each(?) j
+	rows, err := s.db.Query(`SELECT t.change_id,t.step,t.for_step,t.after_merge,t.owner_node,t.claimed_by,
+		CASE WHEN t.step<>'approve' THEN 0 WHEN NOT json_valid(t.delegates) THEN -1 ELSE EXISTS(SELECT 1 FROM json_each(t.delegates) d JOIN sessions s ON s.online=1 AND s.worker=''
+		AND (d.value=`+sessionRepoSQL+` OR d.value='agent:'||COALESCE(s.agent_id,'')) AND s.harness NOT IN ('owner','bot','cto')) END FROM json_each(?) j
 		JOIN delivery_step_tasks t ON t.change_id=json_extract(j.value,'$.id') AND t.revision=json_extract(j.value,'$.revision')`, string(raw))
 	if err != nil {
 		return nil, err
@@ -427,10 +431,13 @@ func (s *Store) changeListTaskOwners(changes []protocol.Change) (map[string][]ta
 		var id string
 		var owner taskOwner
 		var after int
-		if err := rows.Scan(&id, &owner.ref.Step, &owner.ref.For, &after, &owner.owner, &owner.claimed); err != nil {
+		var online int
+		if err := rows.Scan(&id, &owner.ref.Step, &owner.ref.For, &after, &owner.owner, &owner.claimed, &online); err != nil {
 			return nil, err
 		}
 		owner.ref.AfterMerge = after != 0
+		owner.delegateOnline = online > 0
+		owner.delegateInvalid = online < 0
 		out[id] = append(out[id], owner)
 	}
 	return out, rows.Err()

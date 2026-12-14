@@ -829,6 +829,29 @@ func (s *Store) GetChange(id string) (protocol.ChangeView, error) {
 
 // ListChanges answers change.list, newest change first.
 func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListResult, error) {
+	switch q.State {
+	case "", protocol.ChangeListActive, protocol.ChangeListAny, protocol.ChangeOpen, protocol.ChangeMerged, protocol.ChangeDone, protocol.ChangeStopped:
+	default:
+		return protocol.ChangeListResult{}, reject("state must be active, open, merged, done, stopped or any, not %q", q.State)
+	}
+	if q.IfVersion != 0 && q.IfVersion == s.deps.ReadStamp() {
+		return protocol.ChangeListResult{NotModified: true}, nil
+	}
+	q.IfVersion = 0
+	if q.Limit <= 0 {
+		q.Limit = changeListDefault
+	} else if q.Limit > changeListMax {
+		q.Limit = changeListMax
+	}
+	// Only common page sizes are kept, so distinct client limits cannot leave
+	// an unbounded number of large pages in the shared read cache.
+	if s.deps.ListCache != nil && (q.Limit == changeListDefault || q.Limit == changeListMax) {
+		return s.deps.ListCache(q, func() (protocol.ChangeListResult, error) { return s.listChanges(q) })
+	}
+	return s.listChanges(q)
+}
+
+func (s *Store) listChanges(q protocol.ChangeListRequest) (protocol.ChangeListResult, error) {
 	where, args := "1=1", []any{}
 	switch q.State {
 	case "", protocol.ChangeListActive:
@@ -839,9 +862,6 @@ func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListRe
 		args = append(args, q.State)
 	default:
 		return protocol.ChangeListResult{}, reject("state must be active, open, merged, done, stopped or any, not %q", q.State)
-	}
-	if q.IfVersion != 0 && q.IfVersion == s.deps.ReadStamp() {
-		return protocol.ChangeListResult{NotModified: true}, nil
 	}
 	if q.Project != "" {
 		where += ` AND project = ?`
@@ -898,6 +918,15 @@ func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListRe
 		out.Next = changes[limit-1].ID
 	}
 	pipelines := map[string]protocol.Pipeline{}
+	for _, c := range changes {
+		if _, ok := pipelines[c.Project]; !ok {
+			p, err := s.Pipeline(c.Project)
+			if err != nil {
+				return protocol.ChangeListResult{}, err
+			}
+			pipelines[c.Project] = p
+		}
+	}
 	waiting, err := s.changeListWaiting(changes)
 	if err != nil {
 		return protocol.ChangeListResult{}, err
@@ -914,15 +943,21 @@ func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListRe
 	if err != nil {
 		return protocol.ChangeListResult{}, err
 	}
-	data := &changeListData{waiting: waiting, evidence: evidence, checks: checks, owners: owners}
+	callers, err := s.changeListCallers(changes, owners)
+	if err != nil {
+		return protocol.ChangeListResult{}, err
+	}
+	mergers, err := s.changeListMergerOnline(changes)
+	if err != nil {
+		return protocol.ChangeListResult{}, err
+	}
+	nodes, err := s.changeListNodeOnline(pipelines, owners)
+	if err != nil {
+		return protocol.ChangeListResult{}, err
+	}
+	data := &changeListData{waiting: waiting, evidence: evidence, checks: checks, owners: owners, callers: callers, mergers: mergers, nodes: nodes}
 	for _, c := range changes {
-		p, ok := pipelines[c.Project]
-		if !ok {
-			if p, err = s.Pipeline(c.Project); err != nil {
-				return protocol.ChangeListResult{}, err
-			}
-			pipelines[c.Project] = p
-		}
+		p := pipelines[c.Project]
 		v, err := s.changeView(c, p, false, data)
 		if err != nil {
 			return protocol.ChangeListResult{}, err
@@ -952,6 +987,9 @@ type changeListData struct {
 	evidence map[string][]protocol.Evidence
 	checks   map[string]*protocol.HandbackCheck
 	owners   map[string][]taskOwner
+	callers  map[waitingKey]callerAvailability
+	mergers  map[string]bool
+	nodes    map[string]bool
 }
 
 func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, data *changeListData) (protocol.ChangeView, error) {
@@ -1032,10 +1070,21 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, da
 				continue
 			}
 			var online int
-			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t, json_each(t.delegates) d JOIN sessions s ON s.online=1 AND s.worker=''
+			if data != nil {
+				task, _ := findTaskOwner(data.owners[c.ID], st.StepRef)
+				if task.delegateInvalid {
+					return protocol.ChangeView{}, errors.New("malformed JSON in delegates")
+				}
+				if task.delegateOnline {
+					online = 1
+				}
+				err = nil
+			} else {
+				err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t, json_each(t.delegates) d JOIN sessions s ON s.online=1 AND s.worker=''
 				WHERE t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?
 				AND (d.value=`+sessionRepoSQL+` OR d.value='agent:'||COALESCE(s.agent_id,'')) AND s.harness NOT IN ('owner','bot','cto'))`,
-				c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge)).Scan(&online)
+					c.ID, c.Revision, st.Step, st.For, boolInt(st.AfterMerge)).Scan(&online)
+			}
 			if err != nil {
 				return protocol.ChangeView{}, err
 			}
@@ -1075,8 +1124,14 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, da
 		}
 		if st.Owner.Kind == protocol.OwnerMerger {
 			var online int
-			if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos pm JOIN sessions s ON s.id=pm.merger_session WHERE pm.id=? AND s.online=1)`, c.Project).Scan(&online); err != nil {
-				return protocol.ChangeView{}, err
+			if data != nil {
+				if data.mergers[c.Project] {
+					online = 1
+				}
+			} else {
+				if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos pm JOIN sessions s ON s.id=pm.merger_session WHERE pm.id=? AND s.online=1)`, c.Project).Scan(&online); err != nil {
+					return protocol.ChangeView{}, err
+				}
 			}
 			if online == 0 {
 				st.State = protocol.StepStateWaiting
@@ -1093,7 +1148,25 @@ func (s *Store) changeView(c protocol.Change, p protocol.Pipeline, full bool, da
 		}
 		var online int
 		var byParent, noLead bool
-		if st.Owner.Kind == protocol.OwnerMerger {
+		if data != nil {
+			switch st.Owner.Kind {
+			case protocol.OwnerMerger:
+				if data.mergers[c.Project] {
+					online = 1
+				}
+			case protocol.OwnerCaller:
+				available := data.callers[waitingKey{c.ID, c.Revision, st.StepRef}]
+				byParent, noLead = available.byParent, available.noLead
+				if available.online {
+					online = 1
+				}
+			case protocol.OwnerNode:
+				if data.nodes[st.Owner.Node] {
+					online = 1
+				}
+			}
+			err = nil
+		} else if st.Owner.Kind == protocol.OwnerMerger {
 			err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos pm JOIN sessions s ON s.id=pm.merger_session WHERE pm.id=? AND s.online=1)`, c.Project).Scan(&online)
 		} else if st.Owner.Kind == protocol.OwnerCaller {
 			var holder CallerHolder
