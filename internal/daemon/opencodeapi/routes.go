@@ -150,18 +150,26 @@ type Cache struct {
 }
 
 func (c *Cache) Discover(ctx context.Context, client *http.Client, base, password, version, identity string) (Routes, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	key := base + "\x00" + identity + "\x00" + version
+	c.mu.Lock()
 	if r, ok := c.entries[key]; ok {
+		c.mu.Unlock()
 		return r, nil
 	}
+	c.mu.Unlock()
+
 	r, err := Discover(ctx, client, base, password, version)
 	if err != nil {
 		return Routes{}, err
 	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.entries == nil {
 		c.entries = make(map[string]Routes)
+	}
+	if cached, ok := c.entries[key]; ok {
+		return cached, nil
 	}
 	c.entries[key] = r
 	return r, nil
