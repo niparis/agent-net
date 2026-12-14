@@ -60,7 +60,7 @@ func runStart(ctx context.Context, op operator.Operator, out io.Writer, args []s
 	if res.Status == "queued" {
 		fmt.Fprintf(out, "%s\n", res.QueueReason)
 		// The machine, harness and model are chosen when there is room.
-		fmt.Fprintf(out, "start %s waits for a machine with room. A notice comes to you when it starts.\n", res.QueueID)
+		fmt.Fprintf(out, "start %s waits for a machine with room. See `agent-net workers` for when it starts.\n", res.QueueID)
 		if res.MachineNote != "" {
 			fmt.Fprintf(out, "machine: %s\n", res.MachineNote)
 		}
@@ -83,7 +83,7 @@ func runStart(ctx context.Context, op operator.Operator, out io.Writer, args []s
 	}
 	switch {
 	case res.Status == "starting":
-		fmt.Fprintln(out, "checkout and launch are in progress; a notice follows when the worker starts or fails")
+		fmt.Fprintln(out, "checkout and launch are in progress; a notice follows only if the worker does not start")
 	case res.Queued:
 		fmt.Fprintln(out, "the task is queued: the gateway link dropped, and it is sent when the link is back")
 	case res.Task != nil:

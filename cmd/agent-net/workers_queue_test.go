@@ -22,7 +22,7 @@ func TestStartCommandQueued(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("$ agent-net start --project shop \"do it\"\n%s", out.String())
-	for _, s := range []string{"queued #2: waiting for a machine with room", "q_ab12", "waits for a machine with room. A notice comes to you when it starts",
+	for _, s := range []string{"queued #2: waiting for a machine with room", "q_ab12", "waits for a machine with room. See `agent-net workers` for when it starts",
 		"agent-net stop q_ab12"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("output lacks %q:\n%s", s, out.String())

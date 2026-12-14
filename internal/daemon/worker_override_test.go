@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -183,50 +182,27 @@ func TestOverrideAcceptedStartErrorTellsTheCaller(t *testing.T) {
 	}
 }
 
-// Brief flags still reach the caller when the answer preceded the judge.
-func TestAcceptedStartNoticeKeepsBriefFlagsWithoutPickerMatrix(t *testing.T) {
+// An accepted start that began or queued sends no notice, with brief flags or
+// without, and drops the report it held for a daemon restart.
+func TestAcceptedStartReportsNoStartedOrQueuedNotice(t *testing.T) {
 	_, w, _, piID := overrideNode(t)
+	req := protocol.WorkerStartRequest{Project: "shop", Harness: "opencode"}
 	flags := []protocol.BriefFlag{{Check: protocol.BriefCheckPath, Line: "Read /home/owner/PLAN.md",
 		Reason: "names a path outside the worker's own copy of the project."}}
-	res := &protocol.WorkerStartResult{Status: "started", SessionID: "s_notice", Harness: "opencode", Model: "fake/m1", Effort: "high", Permissions: "sandboxed",
-		Project: "shop", Hostname: "box", Worktree: "/tmp/fixture/worktree", Branch: "feature/fixture", Why: "fake/m1 meets the task score", ModelNote: strings.Repeat("fixture/model: score 30; quota available; eligible\n", 64), BriefFlags: flags}
-	req := protocol.WorkerStartRequest{Project: "shop", Harness: "opencode"}
-	w.d.reportAcceptedStart("a_notice", piID, req, res, nil)
-	body := noticeFor(t, w, piID, "a_notice")
-	beforeSetup := protocol.WorkerAcceptedStartText("a_notice", "starting", res.SessionID, res.Harness, res.Model, res.Project, res.Hostname, res.Worktree, res.Branch, res.OwnerLine, res.Why, res.BriefFlags) + "model note: " + res.ModelNote + "\n"
-	beforeStarted := protocol.WorkerStartedText(res.SessionID, res.Harness, res.Model, res.Project, res.Hostname, time.Second, res.Why) + protocol.WorkerPermissionsLine(res.Permissions, res.Harness, res.OSSandbox) + "\n"
-	before := beforeSetup + beforeStarted
-	t.Logf("Start fixture bytes: starting=%d started=%d before=%d after=%d", len(beforeSetup), len(beforeStarted), len(before), len(body))
-	if dir := os.Getenv("AGENT_NET_PROOF_DIR"); dir != "" {
-		raw, err := json.Marshal(protocol.Message{ID: "m_start", From: "s_worker", To: "s_lead", Body: body})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "worker-start.json"), raw, 0600); err != nil {
-			t.Fatal(err)
+	started := &protocol.WorkerStartResult{Status: "started", SessionID: "s_notice", Harness: "opencode", Model: "fake/m1", Project: "shop", BriefFlags: flags}
+	queued := &protocol.WorkerStartResult{Status: "queued", QueueID: "q_notice", Position: 2, Harness: "opencode", Project: "shop", BriefFlags: flags}
+	for id, res := range map[string]*protocol.WorkerStartResult{"a_started": started, "a_queued": queued} {
+		w.d.holdAcceptedStart(id, piID, req)
+		w.d.reportAcceptedStart(id, piID, req, res, nil)
+	}
+	for _, m := range w.messagesOf(t, piID) {
+		if strings.HasPrefix(m.Body, "[agent-net worker notice]") {
+			t.Errorf("notice for an accepted start:\n%s", m.Body)
 		}
 	}
-
-	if strings.Contains(body, "model note:") {
-		t.Error("picker matrix in started notice")
-	}
-	for _, want := range []string{"status: started", "fake/m1:high", "permissions: NOT sandboxed", "brief flags", protocol.BriefCheckPath, "PLAN.md"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("started notice lacks %q:\n%s", want, body)
-		}
-	}
-
-	queued := *res
-	queued.Status, queued.QueueID, queued.Position = "queued", "q_notice", 2
-	w.d.reportAcceptedStart("a_queued_notice", piID, req, &queued, nil)
-	qbody := noticeFor(t, w, piID, "a_queued_notice")
-	if strings.Contains(qbody, "model note:") {
-		t.Error("picker matrix in queued notice")
-	}
-	for _, want := range []string{"status: queued", "brief flags", "PLAN.md"} {
-		if !strings.Contains(qbody, want) {
-			t.Fatalf("queued notice lacks %q:\n%s", want, qbody)
-		}
+	var held int
+	if err := w.d.st.db.QueryRow(`SELECT COUNT(*) FROM start_outcome_outbox`).Scan(&held); err != nil || held != 0 {
+		t.Fatalf("held start reports = %d: %v", held, err)
 	}
 }
 

@@ -19,6 +19,10 @@ const defaultStepTaskQuietWindow = 10 * time.Second
 const defaultStepTaskRecentWindow = 30 * time.Second
 const defaultStepTaskBatchCap = 25
 
+// handbackHold is how long a caller's batch waits for the done notice of a
+// hand-back that has submitted its change, so both arrive as one message.
+const handbackHold = 30 * time.Second
+
 // CoordDeps are the gateway callbacks the coordinator calls back into. Each
 // config or send callback reads the gateway's live field when it runs, so a
 // test hook set after start is still seen.
@@ -63,9 +67,8 @@ type Coordinator struct {
 	stepBatchesMu sync.Mutex
 	stepBatches   map[string]*stepTaskBatch
 	stepBatchGen  uint64 // under stepBatchesMu
-
-	lastReportMu        sync.Mutex
-	lastReportBySession map[string]time.Time
+	// handbacks holds the done notices still to come, by worker session.
+	handbacks map[string]pendingHandback // under stepBatchesMu
 
 	waitingLog waitingLog
 }
@@ -73,8 +76,7 @@ type Coordinator struct {
 // NewCoordinator makes a coordinator over store. Its deps are the gateway
 // callbacks it drives.
 func NewCoordinator(store *Store, deps CoordDeps) *Coordinator {
-	return &Coordinator{store: store, deps: deps,
-		stepBatches: make(map[string]*stepTaskBatch), lastReportBySession: make(map[string]time.Time)}
+	return &Coordinator{store: store, deps: deps, stepBatches: make(map[string]*stepTaskBatch)}
 }
 
 func (c *Coordinator) logLine(event string, kv ...any) {
@@ -110,18 +112,6 @@ func (c *Coordinator) batchCap() int {
 	return defaultStepTaskBatchCap
 }
 
-func (c *Coordinator) recordSessionReport(sessionID string) {
-	if sessionID == "" {
-		return
-	}
-	c.lastReportMu.Lock()
-	if c.lastReportBySession == nil {
-		c.lastReportBySession = make(map[string]time.Time)
-	}
-	c.lastReportBySession[sessionID] = time.Now()
-	c.lastReportMu.Unlock()
-}
-
 func (c *Coordinator) dispatchNudge(ctx context.Context, m protocol.Message) {
 	if c.deps.DispatchNudge != nil {
 		c.deps.DispatchNudge(ctx, m)
@@ -146,6 +136,97 @@ type stepTaskBatch struct {
 	timerGen uint64
 }
 
+type pendingHandback struct {
+	caller string
+	until  time.Time
+}
+
+func (c *Coordinator) expectHandback(worker, caller string) {
+	c.stepBatchesMu.Lock()
+	defer c.stepBatchesMu.Unlock()
+	if c.handbacks == nil {
+		c.handbacks = make(map[string]pendingHandback)
+	}
+	c.handbacks[worker] = pendingHandback{caller: caller, until: time.Now().Add(handbackHold)}
+}
+
+func (c *Coordinator) dropHandback(worker string) {
+	c.stepBatchesMu.Lock()
+	defer c.stepBatchesMu.Unlock()
+	delete(c.handbacks, worker)
+}
+
+// handbackWait is how long the session's batch still waits for a done notice.
+// The caller holds stepBatchesMu.
+func (c *Coordinator) handbackWait(session string) (wait time.Duration) {
+	for worker, h := range c.handbacks {
+		left := time.Until(h.until)
+		if left <= 0 {
+			delete(c.handbacks, worker)
+		} else if h.caller == session {
+			wait = max(wait, left)
+		}
+	}
+	return wait
+}
+
+func (c *Coordinator) awaitsHandback(session string) bool {
+	c.stepBatchesMu.Lock()
+	defer c.stepBatchesMu.Unlock()
+	return c.handbackWait(session) > 0
+}
+
+// armBatch starts or restarts the batch's timer. The caller holds
+// stepBatchesMu.
+func (c *Coordinator) armBatch(b *stepTaskBatch, wait time.Duration) {
+	if b.timer != nil {
+		b.timer.Stop()
+	}
+	c.stepBatchGen++
+	gen, session := c.stepBatchGen, b.session
+	b.timerGen = gen
+	b.timer = time.AfterFunc(wait, func() {
+		c.FlushStepTasksArmed(session, gen)
+	})
+}
+
+// FlushHandback is for the done notice of worker's hand-back, which is about
+// to leave for session: it ends the wait and sends the batched tasks of that
+// change. The tasks of other changes stay batched.
+func (c *Coordinator) FlushHandback(ctx context.Context, session, worker, change string) {
+	c.stepBatchesMu.Lock()
+	delete(c.handbacks, worker)
+	b := c.stepBatches[session]
+	if b == nil {
+		c.stepBatchesMu.Unlock()
+		return
+	}
+	var toSend, kept []TaskTarget
+	for _, t := range b.targets {
+		if t.id == change {
+			toSend = append(toSend, t)
+		} else {
+			kept = append(kept, t)
+		}
+	}
+	b.targets = kept
+	if len(kept) == 0 {
+		if b.timer != nil {
+			b.timer.Stop()
+		}
+		delete(c.stepBatches, session)
+	}
+	c.stepBatchesMu.Unlock()
+
+	if len(toSend) == 0 {
+		return
+	}
+	if c.deps.OnBatchFlushed != nil {
+		c.deps.OnBatchFlushed(session)
+	}
+	c.sendStepTaskBatch(ctx, toSend)
+}
+
 func targetInBatch(list []TaskTarget, t TaskTarget) bool {
 	for _, x := range list {
 		if x.id == t.id && x.revision == t.revision && x.ref == t.ref && x.session == t.session {
@@ -163,7 +244,8 @@ func (c *Coordinator) FlushStepTasks(session string) {
 // FlushStepTasksArmed is FlushStepTasks for a quiet-window timer. It sends
 // the batch only while that timer is the one armed on it (gen 0 sends
 // always). A timer that fired just before a new task re-armed the batch is
-// stale: sending then would cut the burst in two.
+// stale: sending then would cut the burst in two. While a done notice is still
+// to come, the timer waits for it.
 func (c *Coordinator) FlushStepTasksArmed(session string, gen uint64) {
 	c.FlushStepTasksArmedContext(context.Background(), session, gen)
 }
@@ -184,6 +266,13 @@ func (c *Coordinator) FlushStepTasksArmedContext(ctx context.Context, session st
 		delete(c.stepBatches, session)
 		c.stepBatchesMu.Unlock()
 		return
+	}
+	if gen != 0 {
+		if wait := c.handbackWait(session); wait > 0 {
+			c.armBatch(b, wait)
+			c.stepBatchesMu.Unlock()
+			return
+		}
 	}
 	if b.timer != nil {
 		b.timer.Stop()
@@ -456,10 +545,9 @@ func (c *Coordinator) dispatchStepTasks(ctx context.Context, seed protocol.Messa
 		recent := recentBySession[session]
 		b, hasBatch := c.stepBatches[session]
 
-		// A hand-back's caller task can join its done notice in this same
-		// quiet window. The timer still sends the task if no notice follows.
-		deferredCaller, _ := ctx.Value(handbackCallerKey{}).(string)
-		if session != deferredCaller && !recent && (!hasBatch || len(b.targets) == 0) {
+		// A hand-back's caller task waits to join its done notice. The timer
+		// still sends the task if no notice follows.
+		if c.handbackWait(session) == 0 && !recent && (!hasBatch || len(b.targets) == 0) {
 			if len(batchable) == 1 {
 				immediateSingle = append(immediateSingle, batchable[0])
 			} else {
@@ -494,18 +582,8 @@ func (c *Coordinator) dispatchStepTasks(ctx context.Context, seed protocol.Messa
 	}
 
 	for _, session := range timerSchedules {
-		b := c.stepBatches[session]
-		if b != nil {
-			sess := session
-			if b.timer != nil {
-				b.timer.Stop()
-			}
-			c.stepBatchGen++
-			gen := c.stepBatchGen
-			b.timerGen = gen
-			b.timer = time.AfterFunc(quiet, func() {
-				c.FlushStepTasksArmed(sess, gen)
-			})
+		if b := c.stepBatches[session]; b != nil {
+			c.armBatch(b, quiet)
 		}
 	}
 	c.stepBatchesMu.Unlock()
@@ -540,7 +618,8 @@ func (c *Coordinator) dispatchStepTasks(ctx context.Context, seed protocol.Messa
 		// A burst that already has a notice out stays in its quiet window.
 		// Flushing it here would cut the same burst into two step-task
 		// messages just because an unrelated nudge is due.
-		if recentBySession[session] {
+		// A batch that waits for a done notice stays too.
+		if recentBySession[session] || c.awaitsHandback(session) {
 			continue
 		}
 		c.FlushStepTasksArmedContext(ctx, session, 0)
@@ -682,7 +761,7 @@ func (c *Coordinator) checkStuckStepTasks(ctx context.Context, stuckLimit time.D
 	for rows.Next() {
 		var it stuckItem
 		var after int
-		if err := rows.Scan(&it.changeID, &it.revision, &it.ref.Step, &it.ref.For, &after, &it.owner, &it.createdAt, &it.to, &it.noLead, &it.changeTitle); err != nil {
+		if err = rows.Scan(&it.changeID, &it.revision, &it.ref.Step, &it.ref.For, &after, &it.owner, &it.createdAt, &it.to, &it.noLead, &it.changeTitle); err != nil {
 			break
 		}
 		it.ref.AfterMerge = after != 0

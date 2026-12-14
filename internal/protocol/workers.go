@@ -218,43 +218,6 @@ func WorkerStartReportText(status, project, harness, startID, note string) strin
 		"\nworker: " + noWorker(harness) + ", project " + project + "\n"
 }
 
-// WorkerAcceptedStartText is the notice for a start that was accepted without
-// an answer and then became a worker. status is "started" or "starting". The
-// brief flags travel with it because the accepted answer came before the judge.
-// The full picker note stays in agent_workers_find with detail:full.
-func WorkerAcceptedStartText(startID, status, session, harness, model, project, host, worktree, branch, ownerLine, why string, briefFlags []BriefFlag) string {
-	note := "the accepted start has begun; the task has been sent to the worker"
-	if status == "starting" {
-		note = "the accepted start has begun; the worker is being set up and gets its task when it is ready"
-	}
-	b := "[agent-net worker notice]\nstatus: " + status + "\nnote: " + note
-	if startID != "" {
-		b += "\nstart: " + startID
-	}
-	b += "\nworker: " + session + " (" + harness
-	if model != "" {
-		b += ", " + model
-	}
-	b += "), project " + project + " on " + host
-	if worktree != "" {
-		b += "\nworktree: " + worktree
-	}
-	if branch != "" {
-		b += "\nbranch: " + branch
-	}
-	if ownerLine != "" {
-		b += "\n" + ownerLine
-	}
-	if why != "" {
-		b += "\nwhy: " + why
-		b += "\nfull: agent_workers_find {worker, detail:full}"
-	}
-	if note := BriefFlagsNote(briefFlags); note != "" {
-		b += "\n" + note
-	}
-	return b + "\n"
-}
-
 // WorkerNotStartedText is the text of the notice for a queued start that did not
 // become a worker.
 func WorkerNotStartedText(project, harness, why string) string {
@@ -262,6 +225,7 @@ func WorkerNotStartedText(project, harness, why string) string {
 }
 
 // WorkerStartedText is the notice for a queued start that has become a worker.
+// Nothing sends it now. Older daemons did, so stored history holds it.
 func WorkerStartedText(session, harness, model, project, host string, waited time.Duration, why string, title ...string) string {
 	b := "[agent-net worker notice]\nstatus: started\nnote: the queued start has begun; the task is being sent to the worker\nworker: " +
 		session + " (" + harness
@@ -459,8 +423,7 @@ type (
 		// Title is the worker's short title.
 		Title string `json:"title,omitempty"`
 		// Queued is true when the machine has no room now: the start waits
-		// in its queue, SessionID is empty, and QueueID names the start. A
-		// notice follows when it starts.
+		// in its queue, SessionID is empty, and QueueID names the start.
 		Queued   bool   `json:"queued,omitempty"`
 		QueueID  string `json:"queue_id,omitempty"`
 		Position int    `json:"position,omitempty"`

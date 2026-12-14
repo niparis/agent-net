@@ -119,11 +119,12 @@ func (s *Store) combineWorkerHandback(ms []protocol.Message) (protocol.Message, 
 	return stored, true, nil
 }
 
-// The submit already queued the caller's targets. Flush that queue directly
-// instead of scanning every project's tasks again for each worker's notice.
+// The submit already queued the caller's targets. Flush this change's targets
+// from that queue directly instead of scanning every project's tasks again for
+// each worker's notice.
 func (g *Gateway) dispatchWorkerHandback(ctx context.Context, m protocol.Message) bool {
 	batch := &nudgeCollection{messages: []protocol.Message{m}}
 	ctx = context.WithValue(ctx, nudgeCollectionKey{}, batch)
-	g.flushStepTasksArmedContext(ctx, m.To, 0)
+	g.delivery().FlushHandback(ctx, m.To, m.From, noticeField(noticeMetadata(m.Body), "change"))
 	return g.flushNudges(ctx, batch)
 }

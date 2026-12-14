@@ -51,8 +51,7 @@ func TestWorkerStartExhaustedProviderFailsBeforeTheJudge(t *testing.T) {
 }
 
 // A judge that takes 30 s does not hold the caller: the start is accepted
-// within the budget, and the worker starts when the judge is done, with a
-// notice to the caller.
+// within the budget, and the worker starts when the judge is done.
 func TestWorkerStartAcceptedWhileTheJudgeIsSlow(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	var judged atomic.Int32
@@ -85,14 +84,6 @@ func TestWorkerStartAcceptedWhileTheJudgeIsSlow(t *testing.T) {
 		t.Fatalf("answer %+v, judge runs %d", res, judged.Load())
 	}
 	close(release)
-	eventually(t, "the started notice names the accepted start", func() bool {
-		for _, m := range w.messagesOf(t, owner) {
-			if strings.Contains(m.Body, "status: started") && strings.Contains(m.Body, "start: "+res.StartID) {
-				return true
-			}
-		}
-		return false
-	})
 	eventually(t, "the worker got its task", func() bool {
 		for _, m := range w.messagesOf(t, owner) {
 			if m.Type == protocol.TypeRequest && strings.Contains(m.Body, "do work") {

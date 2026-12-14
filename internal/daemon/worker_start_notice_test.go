@@ -40,7 +40,7 @@ func TestWorkerContinueAcceptedWhileTheGatewayIsSlow(t *testing.T) {
 	})
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
-	pi, owner := helloPi(t, w.node, "caller", repo, true)
+	pi, _ := helloPi(t, w.node, "caller", repo, true)
 	// Under -race this first start can take longer than the test budget, and
 	// then the answer is "accepted" with no session id yet. This is the only
 	// worker, so find its session in the daemon's own records.
@@ -66,21 +66,15 @@ func TestWorkerContinueAcceptedWhileTheGatewayIsSlow(t *testing.T) {
 		t.Fatalf("answer %+v", res)
 	}
 	close(release)
-	eventually(t, "the started notice names the accepted continue", func() bool {
-		for _, m := range w.messagesOf(t, owner) {
-			if strings.Contains(m.Body, "start: "+res.StartID) && (strings.Contains(m.Body, "status: started") || strings.Contains(m.Body, "status: starting")) {
-				return true
-			}
-		}
-		return false
+	eventually(t, "the accepted continue has a worker", func() bool {
+		sid, err := w.d.startTarget(res.StartID)
+		return err == nil && strings.HasPrefix(sid, "s_")
 	})
 }
 
-// The notice of an accepted start that is still being set up reaches the
-// caller without a refusal. It used to come from the new worker's session,
-// which the gateway does not know yet, so the gateway logged "sender session
-// not on this node" for every such start.
-func TestAcceptedStartNoticeIsNotRefused(t *testing.T) {
+// A worktree start that finishes after the answer gives the worker its task
+// and sends the caller no notice.
+func TestAcceptedWorktreeStartSendsNoStartedNotice(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	var judged atomic.Int32
 	release := make(chan struct{})
@@ -108,41 +102,12 @@ func TestAcceptedStartNoticeIsNotRefused(t *testing.T) {
 		t.Fatalf("answer %+v", res)
 	}
 	close(release)
-	defer func() {
-		if t.Failed() {
-			t.Log(w.logs.String(), g.logs.String())
-		}
-	}()
-	eventually(t, "the started notice", func() bool {
-		for _, m := range w.messagesOf(t, owner) {
-			if strings.Contains(m.Body, "start: "+res.StartID) && strings.Contains(m.Body, "status: started") {
-				return true
-			}
-		}
-		return false
-	})
-	eventually(t, "the worker got its task", func() bool {
-		for _, m := range w.messagesOf(t, owner) {
-			if m.Type == protocol.TypeRequest && strings.Contains(m.Body, "do work") {
-				return true
-			}
-		}
-		return false
-	})
-	starts := 0
+	w.waitTask(t, owner, "do work")
+	finishStarts(t, w.d)
 	for _, m := range w.messagesOf(t, owner) {
-		if strings.HasPrefix(m.Body, "[agent-net worker notice]") && strings.Contains(m.Body, "status: start") {
-			starts++
-			if strings.Contains(m.Body, "status: starting") || strings.Contains(m.Body, "model note:") {
-				t.Errorf("verbose intermediate notice: %s", m.Body)
-			}
+		if strings.HasPrefix(m.Body, "[agent-net worker notice]") {
+			t.Errorf("notice for a start that began:\n%s", m.Body)
 		}
-	}
-	if starts != 1 {
-		t.Errorf("start notices = %d, want 1", starts)
-	}
-	if strings.Contains(g.logs.String(), "msg.refused") || strings.Contains(w.logs.String(), "accepted start notice") {
-		t.Fatalf("a start notice was refused:\ngateway:\n%s\ndaemon:\n%s", g.logs.String(), w.logs.String())
 	}
 }
 

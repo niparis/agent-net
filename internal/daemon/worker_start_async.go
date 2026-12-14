@@ -107,7 +107,7 @@ type startOutcome struct {
 // startWithinBudget runs a start and answers within the budget. When the
 // start is done in time the caller gets its normal answer. When it is not, the
 // caller gets "accepted" with a start id, and the end of the start reaches the
-// caller as a notice (started, queued or not started).
+// caller as a notice only when the worker did not start.
 func (d *Daemon) startWithinBudget(ctx context.Context, caller string, p protocol.WorkerStartRequest, ph *callPhases, run func(context.Context) (*protocol.WorkerStartResult, error)) (result *protocol.WorkerStartResult, err error) {
 	budget := workerStartAnswerBudget
 	if d.cfg.testStartBudget > 0 {
@@ -115,8 +115,9 @@ func (d *Daemon) startWithinBudget(ctx context.Context, caller string, p protoco
 	}
 	id := protocol.NewID("a")
 	defer func() {
-		// A fast answer may leave the launch running too. Its final notice
-		// carries this reference, so it must resolve just like an accepted one.
+		// A fast answer may leave the launch running too. A notice from an older
+		// launching machine carries this reference, so it must resolve just like
+		// an accepted one.
 		if err == nil && result != nil && result.Status == "starting" {
 			d.noteAccepted(id)
 			d.settleAccepted(id, result, nil)
@@ -171,44 +172,22 @@ func (d *Daemon) startWithinBudget(ctx context.Context, caller string, p protoco
 		return nil, ctxErr
 	}
 	return &protocol.WorkerStartResult{Status: "accepted", StartID: id, Project: p.Project, Harness: p.Harness, Model: p.Model,
-		Note: "the start is accepted: the difficulty judge and the launch go on in the background. A worker notice arrives in your inbox when the worker starts, waits in the queue, or does not start. Do not start it again."}, nil
+		Note: "the start is accepted: the difficulty judge and the launch go on in the background. A worker notice arrives in your inbox when the worker finishes, blocks or fails to start. agent_workers_find shows when it is queued or running. Do not start it again."}, nil
 }
 
-// reportAcceptedStart tells the caller how an accepted start ended.
+// reportAcceptedStart tells the caller when an accepted start did not start. A
+// start that began or waits in the queue sends nothing: the caller hears from
+// the worker when it finishes or blocks.
 func (d *Daemon) reportAcceptedStart(id, caller string, p protocol.WorkerStartRequest, res *protocol.WorkerStartResult, err error) {
-	ctx, cancel := context.WithTimeout(d.ctoCtx, 30*time.Second)
-	defer cancel()
-	switch {
-	case err != nil:
-		d.Logf("worker.not_started start=%s project=%s harness=%s reason=%q", id, p.Project, p.Harness, err.Error())
-		d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: p.Project, Harness: p.Harness, Status: protocol.StartReportNotStarted, Note: err.Error()})
-	case res.Status == "starting":
-		// The launching machine sends the final notice after task delivery.
-		// Retire this daemon's restart fallback rather than waking twice.
+	if err == nil {
+		// Retire this daemon's restart fallback: it says the start was lost.
 		d.st.dropStartOutcome(startReportOutcomeKey(id))
 		return
-	case res.Status == "queued":
-		shortNote := fmt.Sprintf("no machine has room now: the start waits at the gateway (queue id %s, position %d). A notice follows when it starts.", res.QueueID, res.Position)
-		note := shortNote
-		if res.ModelNote != "" {
-			note += "\nmodel note: " + res.ModelNote
-		}
-		if flags := protocol.BriefFlagsNote(res.BriefFlags); flags != "" {
-			note += "\n" + flags
-			shortNote += "\n" + flags
-		}
-		// The note alone is cut to one short line at the gateway, which would
-		// drop the flags. The body keeps the whole notice;
-		// an older gateway falls back to the note.
-		body := protocol.WorkerStartReportText(protocol.StartReportQueued, res.Project, res.Harness, id, shortNote)
-		d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: res.Project, Harness: res.Harness, Status: protocol.StartReportQueued, Note: note, Body: body})
-	default:
-		selection := protocol.ParseModelSelection(res.Harness, res.Provider, res.Model, res.Effort)
-		body := protocol.WorkerAcceptedStartText(id, res.Status, res.SessionID, res.Harness, selection.LegacyModel(), res.Project, res.Hostname, res.Worktree, res.Branch, res.OwnerLine, res.Why, res.BriefFlags) + protocol.WorkerPermissionsLine(res.Permissions, res.Harness, res.OSSandbox) + "\n"
-		// The gateway makes the notice: the worker's own session may not be
-		// registered there yet, and a notice sent as that session is refused.
-		d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: res.Project, Harness: res.Harness, Status: res.Status, Body: body})
 	}
+	ctx, cancel := context.WithTimeout(d.ctoCtx, 30*time.Second)
+	defer cancel()
+	d.Logf("worker.not_started start=%s project=%s harness=%s reason=%q", id, p.Project, p.Harness, err.Error())
+	d.startReport(ctx, protocol.WorkerStartReport{ID: id, Owner: caller, Project: p.Project, Harness: p.Harness, Status: protocol.StartReportNotStarted, Note: err.Error()})
 }
 
 // startReport sends the gateway the end of an accepted start, which makes the
@@ -288,7 +267,7 @@ func (d *Daemon) startTarget(id string) (string, error) {
 	d.acceptedMu.Unlock()
 	switch {
 	case ok && !st.Settled:
-		return "", fmt.Errorf("start %s is still being judged or launched: stop it again when its notice says it is queued or started", id)
+		return "", fmt.Errorf("start %s is still being judged or launched: stop it again once agent_workers_find shows it queued or running", id)
 	case ok && st.Session != "":
 		return st.Session, nil
 	case ok && st.Queue != "":
@@ -296,5 +275,5 @@ func (d *Daemon) startTarget(id string) (string, error) {
 	case ok:
 		return "", fmt.Errorf("start %s did not start, so there is nothing to stop", id)
 	}
-	return "", fmt.Errorf("%s is a start id this daemon does not track: it was given by an earlier run of this daemon, or it never existed. Use the queue id (q_...) from the queued notice, or the worker's session id", id)
+	return "", fmt.Errorf("%s is a start id this daemon does not track: it was given by an earlier run of this daemon, or it never existed. Use the queue id (q_...) or the worker's session id from agent_workers_find", id)
 }
