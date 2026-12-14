@@ -141,7 +141,7 @@ func (s *Store) ArchiveSessions(q protocol.SessionsArchiveRequest) (protocol.Ses
 		if q.Restore {
 			// A deliberate restoration is an owner interaction and gives the
 			// restored record seven days before automatic archiving can recur.
-			if err = s.recordOwnerUseTx(tx, id, s.now()); err != nil {
+			if err = RecordOwnerUse(tx, id, s.now()); err != nil {
 				return out, err
 			}
 		} else if err = s.keepLeadOfSessionTx(tx, id); err != nil {

@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -81,8 +83,12 @@ func wrapSessionsErr(err error) error {
 func (s *Store) sessions() *sessions.Store {
 	s.sessionsOnce.Do(func() {
 		s.sessionsStore = sessions.NewStore(s.db, sessions.StoreDeps{
-			Now:             func() time.Time { return s.now() },
-			Logf:            func(event string, kv ...any) { s.logf(event, kv...) },
+			Now: func() time.Time { return s.now() },
+			Logf: func(event string, kv ...any) {
+				if s.logf != nil {
+					s.logf(event, kv...)
+				}
+			},
 			Event:           s.Event,
 			BumpStateTopics: s.bumpStateTopics,
 			KeepLeadTx: func(q sessions.AskDB, agent string) error {
@@ -117,8 +123,25 @@ func (s *Store) sessions() *sessions.Store {
 				}
 				return out, rows.Err()
 			},
-			RecordOwnerUseTx: func(q sessions.Execer, id string, now time.Time) error {
-				return toSessionsErr(recordOwnerUse(q, id, now))
+			QueryMessages: func(suffix string, args ...any) ([]protocol.Message, error) {
+				rows, err := s.db.Query(msgSelect+" "+suffix, args...)
+				if err != nil {
+					return nil, err
+				}
+				defer rows.Close()
+				var out []protocol.Message
+				for rows.Next() {
+					m, err := scanMessage(rows)
+					if err != nil {
+						return nil, err
+					}
+					out = append(out, m)
+				}
+				return out, rows.Err()
+			},
+			SessionDisplayName: s.sessionDisplayName,
+			EventTx: func(q sessions.Execer, kind, nodeID, sessionID, messageID, detail string) {
+				s.event(q, kind, nodeID, sessionID, messageID, detail)
 			},
 			UpsertSessionTx: func(q sessions.AskDB, nodeID string, in protocol.SessionInfo, cto ...bool) (string, bool, error) {
 				id, created, err := s.upsertSession(q, nodeID, in, cto...)
@@ -150,6 +173,7 @@ func (s *Store) sessions() *sessions.Store {
 				return m, ok, toSessionsErr(err)
 			},
 			GraphRefGateSQL: graphRefGateSQL,
+			SessionRepoSQL:  sessionRepoSQL,
 		})
 	})
 	return s.sessionsStore
@@ -332,3 +356,283 @@ func (s *Store) touchBot(app App) (string, error) {
 }
 
 func (s *Store) botOnline(a *protocol.AgentView) { s.sessions().BotOnline(a) }
+
+// The session coordinator reaches the gateway's live connections, loops and
+// logs. This file keeps its one coordinator on the gateway and forwards the
+// names gateway code and the package's tests already use.
+
+type wakeClaim struct{ token, node, native string }
+
+type wakeRebind = sessions.WakeRebind
+
+const (
+	wakeBackoff         = sessions.WakeBackoff
+	wakeTimeout         = sessions.WakeTimeout
+	onlineWait          = sessions.OnlineWait
+	wakeFailedKeyPrefix = sessions.WakeFailedKeyPrefix
+	sessionRelayWait    = sessions.SessionRelayWait
+	ownerUseSetSQL      = sessions.OwnerUseSetSQL
+	autoArchiveAfter    = sessions.AutoArchiveAfter
+	stoodDownStopped    = sessions.StoodDownStopped
+	stoodDownMerger     = sessions.StoodDownMerger
+	stoodDownLead       = sessions.StoodDownLead
+)
+
+// sessions returns the coordinator, made once with callbacks that read the
+// gateway's live fields, so a test hook set after start is still seen.
+func (g *Gateway) sessions() *sessions.Coordinator {
+	g.sessionsOnce.Do(func() {
+		g.sessionsCoord.Store(sessions.NewCoordinator(g.store.sessions(), sessions.CoordDeps{
+			LogLine: g.logLine,
+			NodeOnline: func(nodeID string) (online, sessionAgents bool) {
+				nc := g.conn(nodeID)
+				if nc == nil {
+					return false, false
+				}
+				return true, nc.sessionAgents.Load()
+			},
+			CallNode: func(ctx context.Context, nodeID, typ string, params any) (json.RawMessage, error) {
+				nc := g.conn(nodeID)
+				if nc == nil {
+					return nil, sessions.ErrNodeOffline
+				}
+				data, err := nc.call(ctx, typ, params)
+				if errors.Is(err, errNodeGone) {
+					return nil, sessions.ErrNodeGone
+				}
+				return data, err
+			},
+			Hostname:           g.store.hostname,
+			Nodes:              g.store.Nodes,
+			Projects:           g.store.Projects,
+			ValidToolOwner:     g.org().ValidToolOwner,
+			Dispatch:           g.dispatch,
+			RaiseTrustAsk:      g.raiseTrustAsk,
+			AgentAutonomy:      g.store.agentAutonomy,
+			AgentWakeOnMessage: g.store.agentWakeOnMessage,
+			StepMessageCurrent: g.store.stepMessageCurrent,
+			IsWorkerResuming:   g.isWorkerResuming,
+			ResumeIsQueued:     g.resumeIsQueued,
+			WaitingNotice:      g.store.WaitingNotice,
+			WakeOnlineWait:     func() time.Duration { return g.wakeOnlineWait },
+			SessionRelayWait:   func() time.Duration { return sessionRelayWait },
+		}))
+	})
+	return g.sessionsCoord.Load()
+}
+
+func (g *Gateway) handleSessions(ctx context.Context, nc *nodeConn, typ string, raw []byte) (any, bool, error) {
+	data, ok, err := g.sessions().Dispatch(ctx, nc.id, typ, raw)
+	return data, ok, wrapSessionsErr(err)
+}
+
+// Package forwarders.
+
+func wakeHarness(h string) bool { return sessions.WakeHarness(h) }
+
+func stepWakeHarness(h string) bool { return sessions.StepWakeHarness(h) }
+
+func isStepMessage(m protocol.Message) bool { return sessions.IsStepMessage(m) }
+
+func isLoopMessage(m protocol.Message) bool { return sessions.IsLoopMessage(m) }
+
+func isSessionRelay(typ string) bool { return sessions.IsSessionRelay(typ) }
+
+func standDownTx(q execer, session, why, successor string) error {
+	return sessions.StandDownTx(q, session, why, successor)
+}
+
+func clearStoodDownTx(q execer, session string) error {
+	return sessions.ClearStoodDownTx(q, session)
+}
+
+func clearStoppedTx(q execer, m protocol.Message, fromOwnerOrCTO bool) error {
+	return sessions.ClearStoppedTx(q, m, fromOwnerOrCTO)
+}
+
+func decayOwnerUses(count int, used, now int64) int {
+	return sessions.DecayOwnerUses(count, used, now)
+}
+
+func recordOwnerUse(q execer, id string, now time.Time) error {
+	return toSessionsErr(sessions.RecordOwnerUse(q, id, now))
+}
+
+func tempSessionFolder(folder string) bool { return sessions.TempSessionFolder(folder) }
+
+func parseReleaseVersion(v string) ([3]int, bool) {
+	return sessions.ParseReleaseVersion(v)
+}
+
+// Store forwarders.
+
+func (s *Store) claimWake(session string) (bool, error) {
+	return s.sessions().ClaimWake(session)
+}
+
+func (s *Store) roleSession(id string) bool { return s.sessions().RoleSession(id) }
+
+func (s *Store) failWake(session, attempt, reason string) ([]protocol.Message, error) {
+	notices, err := s.sessions().FailWake(session, attempt, reason)
+	return notices, wrapSessionsErr(err)
+}
+
+func (s *Store) wakeFailure(session string) (string, bool) {
+	return s.sessions().WakeFailure(session)
+}
+
+func (s *Store) clearWakeFailure(session string) error {
+	return wrapSessionsErr(s.sessions().ClearWakeFailure(session))
+}
+
+func (s *Store) MarkSessionStopped(nodeID, session string) error {
+	return wrapSessionsErr(s.sessions().MarkSessionStopped(nodeID, session))
+}
+
+func (s *Store) WakeBlocked(session string) bool { return s.sessions().WakeBlocked(session) }
+
+func (s *Store) stoodDownTarget(session string) (target, note string, err error) {
+	target, note, err = s.sessions().StoodDownTarget(session)
+	return target, note, wrapSessionsErr(err)
+}
+
+func (s *Store) redirectReceipt(m protocol.Message) (string, error) {
+	note, err := s.sessions().RedirectReceipt(m)
+	return note, wrapSessionsErr(err)
+}
+
+func (s *Store) redirectStoodDown(m protocol.Message) (protocol.Message, bool, error) {
+	m, moved, err := s.sessions().RedirectStoodDown(m)
+	return m, moved, wrapSessionsErr(err)
+}
+
+func (s *Store) redirectNoteOf(id string) (string, error) {
+	note, err := s.sessions().RedirectNoteOf(id)
+	return note, wrapSessionsErr(err)
+}
+
+func (s *Store) pendingFor(session string) ([]protocol.Message, error) {
+	out, err := s.sessions().PendingFor(session)
+	return out, wrapSessionsErr(err)
+}
+
+func (s *Store) RecordOwnerUse(id string) error {
+	return wrapSessionsErr(s.sessions().RecordOwnerUse(id))
+}
+
+func (s *Store) sessionNodeAndHarness(id string) (node, harness string, ok bool, err error) {
+	return s.sessions().SessionNodeAndHarness(id)
+}
+
+func (s *Store) RecordOwnerPromptUse(id string) error {
+	return wrapSessionsErr(s.sessions().RecordOwnerPromptUse(id))
+}
+
+func (s *Store) SetSessionPin(id string, pinned bool) error {
+	return wrapSessionsErr(s.sessions().SetSessionPin(id, pinned))
+}
+
+func (s *Store) AutoArchiveSessions() ([]string, error) {
+	ids, err := s.sessions().AutoArchiveSessions()
+	return ids, wrapSessionsErr(err)
+}
+
+// Gateway forwarders.
+
+func (g *Gateway) autonomyWake(a protocol.AgentView) bool { return g.sessions().AutonomyWake(a) }
+
+func (g *Gateway) wakeOnMessage(a protocol.AgentView) bool { return g.sessions().WakeOnMessage(a) }
+
+func (g *Gateway) wakeReceiptNote(m protocol.Message, route string, started bool) string {
+	return g.sessions().WakeReceiptNote(m, route, started)
+}
+
+func (g *Gateway) wakeForMessage(ctx context.Context, a protocol.AgentView, m protocol.Message) bool {
+	return g.sessions().WakeForMessage(ctx, a, m)
+}
+
+func (g *Gateway) waitingReason(a protocol.AgentView, m protocol.Message) string {
+	return g.sessions().WaitingReason(a, m)
+}
+
+func (g *Gateway) tellWaiting(ctx context.Context, a protocol.AgentView, m protocol.Message) {
+	g.sessions().TellWaiting(ctx, a, m)
+}
+
+func (g *Gateway) awaitOnline(ctx context.Context, session string) error {
+	return g.sessions().AwaitOnline(ctx, session)
+}
+
+func (g *Gateway) resumeGone(ctx context.Context, node, session string) {
+	g.sessions().ResumeGone(ctx, node, session)
+}
+
+func (g *Gateway) wakeSession(ctx context.Context, a protocol.AgentView) {
+	g.sessions().WakeSession(ctx, a)
+}
+
+func (g *Gateway) wakeSessionAs(ctx context.Context, a protocol.AgentView, loop, fromMessage bool) bool {
+	return g.sessions().WakeSessionAs(ctx, a, loop, fromMessage)
+}
+
+func (g *Gateway) wakeInFlight(session string) bool { return g.sessions().WakeInFlight(session) }
+
+func (g *Gateway) wakePending(ctx context.Context, node string) {
+	g.sessions().WakePending(ctx, node)
+}
+
+func (g *Gateway) rebindWake(node string, p wakeRebind) error {
+	if len(g.wakeClaims) > 0 {
+		claims := make(map[string]sessions.WakeClaim, len(g.wakeClaims))
+		for id, claim := range g.wakeClaims {
+			claims[id] = sessions.WakeClaim{Token: claim.token, Node: claim.node, Native: claim.native}
+		}
+		g.sessions().SeedWakeClaims(claims)
+	}
+	return wrapSessionsErr(g.sessions().RebindWake(node, p))
+}
+
+func (g *Gateway) wakeAllowed(a protocol.AgentView, autonomy bool) bool {
+	return g.sessions().WakeAllowed(a, autonomy)
+}
+
+func (g *Gateway) wakeStatusLine(a protocol.AgentView, started bool) string {
+	return g.sessions().WakeStatusLine(a, started)
+}
+
+func (g *Gateway) wakeFailed(ctx context.Context, session, attempt string, err error) {
+	g.sessions().WakeFailed(ctx, session, attempt, err)
+}
+
+func (g *Gateway) standDownStopped(ctx context.Context, nodeID, session string) error {
+	return wrapSessionsErr(g.sessions().StandDownStopped(ctx, nodeID, session))
+}
+
+func (g *Gateway) dispatchWaitingFor(ctx context.Context, session string) {
+	g.sessions().DispatchWaitingFor(ctx, session)
+}
+
+func (g *Gateway) handleSessionRelay(ctx context.Context, nc *nodeConn, typ string, raw []byte) (any, error) {
+	data, err := g.sessions().HandleSessionRelay(ctx, nc.id, typ, raw)
+	return data, wrapSessionsErr(err)
+}
+
+func (g *Gateway) handleFolderTrustRelay(ctx context.Context, nc *nodeConn, raw []byte) (any, error) {
+	data, err := g.sessions().HandleFolderTrustRelay(ctx, nc.id, raw)
+	return data, wrapSessionsErr(err)
+}
+
+func (g *Gateway) handleFolderMCPRelay(ctx context.Context, nc *nodeConn, raw []byte) (any, error) {
+	data, err := g.sessions().HandleFolderMCPRelay(ctx, nc.id, raw)
+	return data, wrapSessionsErr(err)
+}
+
+func (g *Gateway) sessionRelayNode(machine string) (string, error) {
+	id, err := g.sessions().SessionRelayNode(machine)
+	return id, wrapSessionsErr(err)
+}
+
+func (g *Gateway) handleProcessStopRelay(ctx context.Context, nc *nodeConn, raw []byte) (any, error) {
+	data, err := g.sessions().HandleProcessStopRelay(ctx, nc.id, raw)
+	return data, wrapSessionsErr(err)
+}

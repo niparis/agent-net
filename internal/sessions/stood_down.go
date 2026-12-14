@@ -1,4 +1,4 @@
-package gateway
+package sessions
 
 import (
 	"context"
@@ -12,18 +12,18 @@ import (
 
 // Why a session was stood down. The value is stored in sessions.stood_down.
 const (
-	stoodDownStopped = org.StoodDownStopped
-	stoodDownMerger  = org.StoodDownMerger
-	stoodDownLead    = org.StoodDownLead
+	StoodDownStopped = org.StoodDownStopped
+	StoodDownMerger  = org.StoodDownMerger
+	StoodDownLead    = org.StoodDownLead
 )
 
-// standDownTx marks a session stood down for why. The body lives in internal/org.
-func standDownTx(q execer, session, why, successor string) error {
+// StandDownTx marks a session stood down for why. The body lives in internal/org.
+func StandDownTx(q Execer, session, why, successor string) error {
 	return org.StandDownTx(q, session, why, successor)
 }
 
-// clearStoodDownTx ends the mark of a session that works again. The body lives in internal/org.
-func clearStoodDownTx(q execer, session string) error {
+// ClearStoodDownTx ends the mark of a session that works again. The body lives in internal/org.
+func ClearStoodDownTx(q Execer, session string) error {
 	return org.ClearStoodDownTx(q, session)
 }
 
@@ -46,7 +46,7 @@ func (s *Store) MarkSessionStopped(nodeID, session string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err = standDownTx(tx, session, stoodDownStopped, ""); err != nil {
+	if err = StandDownTx(tx, session, StoodDownStopped, ""); err != nil {
 		return err
 	}
 	// A stopped lead hands the lead to a live session of its Agent (I1).
@@ -64,29 +64,29 @@ func (s *Store) WakeBlocked(session string) bool {
 	return err != nil || blocked
 }
 
-// clearStoppedTx lifts a stop when the owner or the CTO sends the session a
+// ClearStoppedTx lifts a stop when the owner or the CTO sends the session a
 // deliberate request. The decision is made at send time: mail queued before
 // the stop leaves the mark, so a reconnect cannot wake the session for it, and
 // a request from anyone else leaves it too. An archived session keeps its
 // mark, since nothing wakes it.
-func clearStoppedTx(q execer, m protocol.Message, fromOwnerOrCTO bool) error {
+func ClearStoppedTx(q Execer, m protocol.Message, fromOwnerOrCTO bool) error {
 	if !fromOwnerOrCTO || m.Type != protocol.TypeRequest {
 		return nil
 	}
-	_, err := q.Exec(`UPDATE sessions SET stood_down='', stood_down_for='' WHERE id=? AND stood_down=? AND archived_at=0`, m.To, stoodDownStopped)
+	_, err := q.Exec(`UPDATE sessions SET stood_down='', stood_down_for='' WHERE id=? AND stood_down=? AND archived_at=0`, m.To, StoodDownStopped)
 	return err
 }
 
-// stoodDown reads why a session was stood down and who took over its work.
+// StoodDown reads why a session was stood down and who took over its work.
 // why is empty when it was not.
-type stoodDown struct {
+type StoodDown struct {
 	why, successor, project, name string
 	online, archived              bool
 }
 
-func readStoodDown(q queryer, session string) (stoodDown, bool, error) {
-	var d stoodDown
-	err := q.QueryRow(`SELECT s.stood_down, s.stood_down_for, `+sessionRepoSQL+`,
+func readStoodDown(q Queryer, repoSQL, session string) (StoodDown, bool, error) {
+	var d StoodDown
+	err := q.QueryRow(`SELECT s.stood_down, s.stood_down_for, `+repoSQL+`,
 		COALESCE(NULLIF(s.name,''),NULLIF(s.title,''),s.id), s.online<>0, s.archived_at<>0
 		FROM sessions s WHERE s.id=?`, session).Scan(&d.why, &d.successor, &d.project, &d.name, &d.online, &d.archived)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -95,28 +95,34 @@ func readStoodDown(q queryer, session string) (stoodDown, bool, error) {
 	return d, err == nil, err
 }
 
-// stoodDownTarget finds where a message for a stood-down offline session goes:
+// ReadStoodDown reads why a session was stood down and who took over its work.
+// why is empty when it was not.
+func (s *Store) ReadStoodDown(session string) (StoodDown, bool, error) {
+	return readStoodDown(s.db, s.sessionRepoSQL(), session)
+}
+
+// StoodDownTarget finds where a message for a stood-down offline session goes:
 // the session that took over its work, followed through replacements, or else
 // the lead session of its project. A successor that is itself stood down and
 // offline passes the message on in the same way. target is empty when the
 // session is not stood down, or when no other session can take the message
 // (the session is its own project's lead, or the chain loops); the message
 // then waits, and nothing wakes the session.
-func (s *Store) stoodDownTarget(session string) (target, note string, err error) {
-	first, ok, err := readStoodDown(s.db, session)
+func (s *Store) StoodDownTarget(session string) (target, note string, err error) {
+	first, ok, err := readStoodDown(s.db, s.sessionRepoSQL(), session)
 	if err != nil || !ok || first.why == "" || first.online {
 		return "", "", err
 	}
 	seen := map[string]bool{session: true}
 	d := first
-	for range maxReplaceChain {
+	for range MaxReplaceChain {
 		next, asLead := "", false
 		if d.successor != "" {
-			if next, _, err = liveSession(s.db, d.successor); err != nil {
+			if next, _, err = LiveSession(s.db, d.successor); err != nil {
 				return "", "", err
 			}
 			// An archived successor took over nothing.
-			if nd, ok, err := readStoodDown(s.db, next); err != nil {
+			if nd, ok, err := readStoodDown(s.db, s.sessionRepoSQL(), next); err != nil {
 				return "", "", err
 			} else if !ok || nd.archived {
 				next = ""
@@ -132,7 +138,7 @@ func (s *Store) stoodDownTarget(session string) (target, note string, err error)
 		if next == "" || seen[next] {
 			return "", "", nil
 		}
-		nd, ok, err := readStoodDown(s.db, next)
+		nd, ok, err := readStoodDown(s.db, s.sessionRepoSQL(), next)
 		if err != nil {
 			return "", "", err
 		}
@@ -154,8 +160,8 @@ func (s *Store) projectLeadAddress(project string) (string, error) {
 	if project == "" {
 		return "", nil
 	}
-	id, err := leadAddressSessionQ(s.db, project, s.now())
-	var rej Rejection
+	id, err := org.LeadAddressSessionQ(s.db, project, s.now())
+	var rej org.Rejection
 	if errors.As(err, &rej) || errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -165,26 +171,26 @@ func (s *Store) projectLeadAddress(project string) (string, error) {
 // redirectNote is agent-net's line on a message that went to another session
 // than the one it was sent to: who it was for, why it moved, and why this
 // session got it.
-func redirectNote(session string, d stoodDown, toName, to string, asLead bool) string {
+func redirectNote(session string, d StoodDown, toName, to string, asLead bool) string {
 	role := "the session that took over its work"
 	if asLead {
 		role = "the lead of its project"
 	}
 	return fmt.Sprintf("This message was sent to %s (%s), which is offline and is not woken because %s. agent-net delivered it to you, %s (%s), as %s. Act on it or pass it on.",
-		d.name, session, d.reason(), toName, to, role)
+		d.name, session, d.Reason(), toName, to, role)
 }
 
 // reason says in words why nothing wakes the session.
-func (d stoodDown) reason() string {
+func (d StoodDown) Reason() string {
 	switch d.why {
-	case stoodDownStopped:
+	case StoodDownStopped:
 		return "the owner or the CTO stopped it"
-	case stoodDownMerger:
+	case StoodDownMerger:
 		if d.successor == "" {
 			return "it is no longer the project's merger"
 		}
 		return "its merger role moved to another session"
-	case stoodDownLead:
+	case StoodDownLead:
 		return "its lead role moved to another session"
 	}
 	if d.archived {
@@ -193,9 +199,9 @@ func (d stoodDown) reason() string {
 	return ""
 }
 
-// redirectReceipt is the sender's line for a message that dispatch moved
+// RedirectReceipt is the sender's line for a message that dispatch moved
 // from a stood-down session, or empty when it did not move.
-func (s *Store) redirectReceipt(m protocol.Message) (string, error) {
+func (s *Store) RedirectReceipt(m protocol.Message) (string, error) {
 	var to string
 	var moved bool
 	err := s.db.QueryRow(`SELECT recipient, redirect_note<>'' FROM messages WHERE id=?`, m.ID).Scan(&to, &moved)
@@ -205,7 +211,7 @@ func (s *Store) redirectReceipt(m protocol.Message) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	d, _, err := readStoodDown(s.db, m.To)
+	d, _, err := readStoodDown(s.db, s.sessionRepoSQL(), m.To)
 	if err != nil {
 		return "", err
 	}
@@ -216,20 +222,20 @@ func (s *Store) redirectReceipt(m protocol.Message) (string, error) {
 	if name == "" {
 		name = to
 	}
-	return fmt.Sprintf("%s is offline and is not woken because %s; agent-net gave the message to %s (%s).", d.name, d.reason(), name, to), nil
+	return fmt.Sprintf("%s is offline and is not woken because %s; agent-net gave the message to %s (%s).", d.name, d.Reason(), name, to), nil
 }
 
-// redirectStoodDown moves a message that waits for a stood-down offline
-// session to the session stoodDownTarget names, and records the note the
+// RedirectStoodDown moves a message that waits for a stood-down offline
+// session to the session StoodDownTarget names, and records the note the
 // recipient sees. moved is false when the message stays where it is.
-func (s *Store) redirectStoodDown(m protocol.Message) (protocol.Message, bool, error) {
-	target, note, err := s.stoodDownTarget(m.To)
+func (s *Store) RedirectStoodDown(m protocol.Message) (protocol.Message, bool, error) {
+	target, note, err := s.StoodDownTarget(m.To)
 	// A message is never handed back to its own sender: a lead's reply to a
 	// stood-down session that falls to that same lead waits instead.
 	if err != nil || target == "" || target == m.To || target == m.From {
 		return m, false, err
 	}
-	res, err := s.db.Exec(`UPDATE messages SET recipient=?, redirect_note=? WHERE id=? AND recipient=? AND state IN `+undeliveredStates,
+	res, err := s.db.Exec(`UPDATE messages SET recipient=?, redirect_note=? WHERE id=? AND recipient=? AND state IN `+UndeliveredStates,
 		target, note, m.ID, m.To)
 	if err != nil {
 		return m, false, err
@@ -241,8 +247,8 @@ func (s *Store) redirectStoodDown(m protocol.Message) (protocol.Message, bool, e
 	return m, true, nil
 }
 
-// redirectNoteOf is the stored redirect note of a message, or empty.
-func (s *Store) redirectNoteOf(id string) (string, error) {
+// RedirectNoteOf is the stored redirect note of a message, or empty.
+func (s *Store) RedirectNoteOf(id string) (string, error) {
 	var note string
 	err := s.db.QueryRow(`SELECT redirect_note FROM messages WHERE id=?`, id).Scan(&note)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -251,46 +257,33 @@ func (s *Store) redirectNoteOf(id string) (string, error) {
 	return note, err
 }
 
-// pendingFor lists the messages that still wait for a session.
-func (s *Store) pendingFor(session string) ([]protocol.Message, error) {
-	rows, err := s.db.Query(msgSelect+` WHERE m.recipient=? AND m.state='stored' AND m.expires_at>? ORDER BY m.created_at,m.rowid`,
+// PendingFor lists the messages that still wait for a session.
+func (s *Store) PendingFor(session string) ([]protocol.Message, error) {
+	return s.queryMessages(`WHERE m.recipient=? AND m.state='stored' AND m.expires_at>? ORDER BY m.created_at,m.rowid`,
 		session, s.now().UnixNano())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []protocol.Message
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
 }
 
-// standDownStopped marks a session stopped for its machine and passes the
+// StandDownStopped marks a session stopped for its machine and passes the
 // messages that already wait for it on, as dispatch does for later ones.
-func (g *Gateway) standDownStopped(ctx context.Context, nodeID, session string) error {
-	if err := g.store.MarkSessionStopped(nodeID, session); err != nil {
+func (c *Coordinator) StandDownStopped(ctx context.Context, nodeID, session string) error {
+	if err := c.store.MarkSessionStopped(nodeID, session); err != nil {
 		return err
 	}
-	g.dispatchWaitingFor(ctx, session)
+	c.DispatchWaitingFor(ctx, session)
 	return nil
 }
 
-// dispatchWaitingFor dispatches the messages that wait for a session, so those
+// DispatchWaitingFor dispatches the messages that wait for a session, so those
 // for a session just stood down move to its successor at once.
-func (g *Gateway) dispatchWaitingFor(ctx context.Context, session string) {
-	pending, err := g.store.pendingFor(session)
+func (c *Coordinator) DispatchWaitingFor(ctx context.Context, session string) {
+	pending, err := c.store.PendingFor(session)
 	if err != nil {
-		g.logLine("error", "where", "dispatch pending", "session", session, "err", err)
+		c.logLine("error", "where", "dispatch pending", "session", session, "err", err)
 		return
 	}
 	for _, m := range pending {
 		// These messages were sent before the stop. The owner stopped the
 		// session knowing they wait, so they move on and do not wake it.
-		g.dispatch(ctx, m)
+		c.dispatch(ctx, m)
 	}
 }

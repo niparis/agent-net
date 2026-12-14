@@ -74,3 +74,10 @@ func (s *Store) RoleNetwork() (protocol.RoleNetwork, error) {
 	err = s.db.QueryRow(`SELECT COUNT(*) FROM repos WHERE merger_session<>''`).Scan(&out.Mergers)
 	return out, err
 }
+
+// SetCTOPresence records the CTO's runtime state. Only the host of the
+// registered CTO can report it.
+func (s *Store) SetCTOPresence(nodeID, sessionID, status string) error {
+	_, err := s.db.Exec(`UPDATE sessions SET status=?, last_seen=? WHERE id=? AND node_id=? AND harness='cto' AND id=(SELECT value FROM gateway_state WHERE key='cto_session')`, status, s.now().UnixNano(), sessionID, nodeID)
+	return err
+}

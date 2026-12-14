@@ -27,6 +27,7 @@ import (
 	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/ratelimit"
+	"github.com/niparis/agent-net/internal/sessions"
 	"github.com/niparis/agent-net/internal/workers"
 )
 
@@ -160,11 +161,16 @@ type Gateway struct {
 	// orgOnce makes the org coordinator once; orgCoord holds it.
 	orgOnce  sync.Once
 	orgCoord atomic.Pointer[org.Coordinator]
+	// sessionsOnce makes the session coordinator once; sessionsCoord holds it.
+	sessionsOnce  sync.Once
+	sessionsCoord atomic.Pointer[sessions.Coordinator]
 
-	mu                sync.Mutex
-	conns             map[string]*nodeConn
-	connVersion       atomic.Uint64
-	wakeMu            sync.Mutex
+	mu          sync.Mutex
+	conns       map[string]*nodeConn
+	connVersion atomic.Uint64
+	// wakeClaims is how a wake claim map was kept on the gateway before the
+	// session coordinator moved out. A test builds a gateway literal with it,
+	// and rebindWake seeds the coordinator from it.
 	wakeClaims        map[string]wakeClaim
 	timers            map[string]*offlineTimer
 	closed            bool
@@ -435,6 +441,9 @@ func (g *Gateway) Close() error {
 	}
 	if oc := g.orgCoord.Load(); oc != nil {
 		oc.Close()
+	}
+	if sc := g.sessionsCoord.Load(); sc != nil {
+		sc.Close()
 	}
 	conns := make([]*nodeConn, 0, len(g.conns))
 	for _, c := range g.conns {
@@ -1120,33 +1129,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, reject("invalid invite address")
 		}
 		return Invite(InviteOptions{Host: p.Host, Port: p.Port, Data: g.opts.DataDir, Version: g.opts.Version})
-	case "cto.session.register", "cto.session.restore":
-		p, err := decode[struct {
-			Owner string `json:"owner"`
-		}](raw)
-		if err != nil || !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		if typ == "cto.session.restore" {
-			id, err := st.CTOSessionID()
-			if err != nil {
-				return nil, err
-			}
-			if id != "" {
-				agent, found, err := st.Agent(id)
-				if err != nil {
-					return nil, err
-				}
-				if found && agent.NodeID != nc.id {
-					return nil, reject("CTO is registered on another machine")
-				}
-				if found {
-					return map[string]string{"session_id": id}, nil
-				}
-			}
-		}
-		id, err := st.RegisterCTOSession(nc.id)
-		return map[string]string{"session_id": id}, err
 	case "hello":
 		p, err := decode[protocol.Hello](raw)
 		if err != nil {
@@ -1302,17 +1284,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return nil, st.SetNodeLaunch(nc.id, p.Launch)
 
-	case protocol.FrameSessionStart, protocol.FrameSessionProposalStart, protocol.FrameSessionProposalClone, protocol.FrameSessionResume, protocol.FrameSessionStop, protocol.FrameSessionGet:
-		return g.handleSessionRelay(ctx, nc, typ, raw)
-
-	case protocol.FrameSessionTrustFolder:
-		return g.handleFolderTrustRelay(ctx, nc, raw)
-
-	case protocol.FrameSessionMCPServers:
-		return g.handleFolderMCPRelay(ctx, nc, raw)
-	case protocol.FrameSessionStopProcess:
-		return g.handleProcessStopRelay(ctx, nc, raw)
-
 	case "query.projects":
 		p, err := decode[protocol.QueryProjects](raw)
 		if err != nil {
@@ -1384,18 +1355,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return map[string]any{"events": evs}, nil
 
-	case "cto.presence":
-		var p struct {
-			SessionID string `json:"session_id"`
-			Status    string `json:"status"`
-		}
-		if json.Unmarshal(raw, &p) != nil || p.SessionID == "" || (p.Status != "idle" && p.Status != "dormant") {
-			return nil, reject("bad CTO presence")
-		}
-		// Only the host of the registered CTO can report its runtime state.
-		_, err := st.db.Exec(`UPDATE sessions SET status=?, last_seen=? WHERE id=? AND node_id=? AND harness='cto' AND id=(SELECT value FROM gateway_state WHERE key='cto_session')`, p.Status, st.now().UnixNano(), p.SessionID, nc.id)
-		return struct{}{}, err
-
 	case "session.sync":
 		p, err := decode[protocol.SessionSync](raw)
 		if err != nil {
@@ -1418,42 +1377,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			g.logLine("error", "where", "offline leads", "err", err)
 		}
 		return map[string]any{"sessions": res, "offline_leads": leads}, nil
-
-	case "session.agent.status":
-		p, err := decode[protocol.SessionAgentReservation](raw)
-		if err != nil {
-			return nil, reject("bad session.agent.status")
-		}
-		return st.SessionAgentStartStatus(nc.id, p.Owner, p.Ref)
-	case "session.repo.reserve":
-		p, err := decode[protocol.RepoStartReservation](raw)
-		if err != nil {
-			return nil, reject("bad repo start reservation")
-		}
-		return st.ReserveRepoStart(nc.id, p)
-	case "session.agent.reserve":
-		p, err := decode[protocol.SessionAgentReservation](raw)
-		if err != nil {
-			return nil, reject("bad session.agent.reserve")
-		}
-		return struct{}{}, st.ReserveSessionAgent(nc.id, p)
-
-	case "session.start.failed":
-		p, err := decode[protocol.SessionStartFailure](raw)
-		if err != nil {
-			return nil, reject("bad session.start.failed")
-		}
-		if err := st.RecordSessionStartFailure(nc.id, p); err != nil {
-			return nil, err
-		}
-		if m, err := st.sessionStartFailureNotice(p); err != nil {
-			g.logLine("error", "where", "session start failure notice", "err", err)
-		} else if m.ID != "" {
-			g.dispatch(ctx, m)
-		}
-		g.logLine("session.start_failed", "node", nc.id, "host", st.hostname(nc.id), "owner", p.Owner,
-			"start", p.StartID, "project", p.Project, "harness", p.Harness, "error", p.Error)
-		return struct{}{}, nil
 
 	case "session.upsert":
 		p, err := decode[protocol.SessionUpsert](raw)
@@ -1503,36 +1426,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return struct{}{}, nil
 
-	case protocol.FrameSessionStopped:
-		p, err := decode[protocol.SessionRemove](raw)
-		if err != nil || p.SessionID == "" {
-			return nil, reject("bad " + protocol.FrameSessionStopped)
-		}
-		return nil, g.standDownStopped(ctx, nc.id, p.SessionID)
-
-	case "session.archive":
-		p, err := decode[protocol.SessionRemove](raw)
-		if err != nil || p.SessionID == "" {
-			return nil, reject("bad session.archive")
-		}
-		return nil, nil
-
-	case "session.agent.list":
-		var p struct {
-			Owner string `json:"owner_session"`
-		}
-		if json.Unmarshal(raw, &p) != nil {
-			return nil, reject("bad session.agent.list")
-		}
-		return st.sessionAgentOptions(nc.id, p.Owner)
-
-	case "session.agent.set":
-		p, err := decodeOperator[protocol.SessionAgentSetRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		return st.setSessionAgent(nc.id, p)
-
 	case "notes.copy":
 		p, err := decodeOperator[protocol.NotesCopyRequest](raw)
 		if err != nil {
@@ -1549,83 +1442,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 			return nil, err
 		}
 		return map[string]bool{"ok": true}, nil
-
-	case "session.pin":
-		var p struct {
-			Owner     string `json:"owner"`
-			SessionID string `json:"session_id"`
-			Pinned    bool   `json:"pinned"`
-		}
-		if json.Unmarshal(raw, &p) != nil || !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		if p.SessionID == "" {
-			return nil, reject("session_id is required")
-		}
-		if err := st.SetSessionPin(p.SessionID, p.Pinned); err != nil {
-			return nil, err
-		}
-		return map[string]bool{"ok": true}, nil
-
-	case "session.owner_use":
-		var p struct {
-			Owner     string `json:"owner"`
-			SessionID string `json:"session_id"`
-			Prompt    bool   `json:"prompt"`
-			Text      string `json:"text"`
-		}
-		if json.Unmarshal(raw, &p) != nil || p.SessionID == "" {
-			return nil, reject("bad session.owner_use")
-		}
-		record := st.RecordOwnerUse
-		if p.Prompt {
-			node, harness, ok, err := st.sessionNodeAndHarness(p.SessionID)
-			if err != nil {
-				return nil, err
-			}
-			if !ok || node != nc.id || !protocol.HarnessKnown(harness) {
-				return nil, reject("session does not belong to this node")
-			}
-			record = st.RecordOwnerPromptUse
-		} else if !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		if err := record(p.SessionID); err != nil {
-			return nil, err
-		}
-		return map[string]bool{"ok": true}, nil
-
-	case "sessions.archive", "sessions.archived":
-		var p struct {
-			protocol.SessionsArchiveRequest
-			Owner string `json:"owner"`
-		}
-		if json.Unmarshal(raw, &p) != nil || !g.validToolOwner(nc, p.Owner) {
-			return nil, reject("owner authority required")
-		}
-		if typ == "sessions.archived" {
-			return st.ArchivedSessions()
-		}
-		return st.ArchiveSessions(p.SessionsArchiveRequest)
-
-	case "session.rename":
-		p, err := decodeOperator[protocol.SessionRenameRequest](raw)
-		if err != nil {
-			return nil, err
-		}
-		if p.SessionID == "" {
-			return nil, reject("bad session.rename")
-		}
-		res, err := st.RenameSession(p.SessionID, p.Name)
-		var bad ErrSessionName
-		if errors.As(err, &bad) {
-			return nil, reject("%s", bad.Reason)
-		}
-		if err != nil {
-			return nil, err
-		}
-		g.logLine("session.renamed", "by", nc.id, "session", p.SessionID, "name", res.Name)
-		return res, nil
 
 	case "session.trust":
 		p, err := decodeOperator[protocol.SessionTrust](raw)
@@ -2109,9 +1925,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 	case protocol.FrameClientError:
 		return g.handleClientError(raw)
 
-	case protocol.OpRoleNetwork:
-		return st.RoleNetwork()
-
 	case "msg.send":
 		p, err := decode[protocol.MsgSend](raw)
 		if err != nil {
@@ -2338,55 +2151,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return res, nil
 
-	case protocol.FrameSessionWakeRebind:
-		var p wakeRebind
-		if json.Unmarshal(raw, &p) != nil {
-			return nil, reject("bad wake rebind")
-		}
-		return nil, g.rebindWake(nc.id, p)
-
-	case protocol.FrameSessionResumeRebind:
-		// A restart that resumed the same conversation under a new native ID
-		// keeps the session ID, so all its work stays where it is.
-		var p protocol.SessionResumeRebind
-		if json.Unmarshal(raw, &p) != nil {
-			return nil, reject("bad resume rebind")
-		}
-		kept, err := st.RebindResumedSession(nc.id, p.SessionID, p.NativeID)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"kept": kept}, nil
-
-	case protocol.FrameSessionReplace:
-		// A new conversation could not keep the session ID, so the old
-		// session's work moves to it in one transaction.
-		var p protocol.SessionReplace
-		if json.Unmarshal(raw, &p) != nil {
-			return nil, reject("bad session replace")
-		}
-		moved, err := st.ReplaceSession(nc.id, p.SessionID, p.NewSessionID)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"moved": moved}, nil
-
-	case protocol.FrameSessionOwnerReplace:
-		// The owner or the CTO repairs a restart that already orphaned a
-		// session. The move uses the old session's own node, so the request
-		// may come from any machine.
-		var p protocol.SessionOwnerReplace
-		if json.Unmarshal(raw, &p) != nil || p.OldSession == "" || p.NewSession == "" {
-			return nil, reject("bad session owner replace")
-		}
-		res, err := st.ReplaceSessionForOwner(p.OldSession, p.NewSession, p.Actor)
-		if err != nil {
-			return nil, err
-		}
-		g.logLine("session.replaced", "by", nc.id, "old", p.OldSession, "new", p.NewSession,
-			"actor", p.Actor, "moved", res.Moved)
-		return res, nil
-
 	case "query.agent":
 		p, err := decode[protocol.QueryAgent](raw)
 		if err != nil {
@@ -2491,6 +2255,9 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		return data, err
 	}
 	if data, ok, err := g.handleOrg(ctx, nc, typ, raw); ok {
+		return data, err
+	}
+	if data, ok, err := g.handleSessions(ctx, nc, typ, raw); ok {
 		return data, err
 	}
 	return nil, reject("unknown frame type %q", typ)
