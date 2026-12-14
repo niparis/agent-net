@@ -152,7 +152,7 @@ func TestHerdrSuspendRealPane(t *testing.T) {
 	start := agyProcessStart(info.PID)
 	d.agyEvents[info.NativeID] = antigravityEvent{Event: "Stop", FullyIdle: true, PID: info.PID, ProcessStart: start}
 	target, _ := a.agentNetPane(info)
-	if sent, uncertain, _ := a.typeInPane(info, target, text, nil); !sent || uncertain {
+	if sent, uncertain, _ := a.typeInPane(info, target, text, nil, false); !sent || uncertain {
 		t.Fatalf("typeInPane: sent=%v uncertain=%v", sent, uncertain)
 	}
 	shows(pane, "RECEIVED")

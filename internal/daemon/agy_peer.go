@@ -56,6 +56,11 @@ type agyAdapter struct {
 	// held is why typing into each conversation is held, so a reason is logged
 	// and reported when it changes, not on every pass. Guarded by mu.
 	held map[string]string
+	// rechecks are the scheduled pane reads of the conversations whose
+	// messages wait for their screen to let them in. Guarded by mu.
+	rechecks map[string]*agyRecheck
+	// ctx is the adapter's run context: a scheduled read stops at daemon stop.
+	ctx context.Context
 	// noRow is when a conversation was first seen without a summary row, so
 	// registering it can wait for the row (agySummaryWait). Guarded by
 	// refreshMu.
@@ -76,6 +81,15 @@ type agyMove struct {
 	busy, done bool
 }
 
+// agyRecheck is one conversation's scheduled pane read, made while its
+// messages wait. wait grows as the wait lasts; waiting says a read is already
+// scheduled. gen makes a read that a later arm replaced do nothing.
+type agyRecheck struct {
+	wait    time.Duration
+	waiting bool
+	gen     int64
+}
+
 // agyMoveTries is how many discovery passes ask the gateway to move a
 // replaced conversation's work. The first can come before the gateway has
 // the old session offline; a later pass then succeeds.
@@ -92,6 +106,16 @@ const agySummaryWait = time.Second
 // the turn it starts before the daemon reads the pane again. agy sends
 // PreInvocation within a second or two of a submitted prompt.
 const agyTurnConfirm = 15 * time.Second
+
+// agyRecheckFirst is how soon a session whose message waits reads its pane
+// again, and agyRecheckMax the longest it waits between reads while the wait
+// lasts. A draft the owner clears, a working screen that finishes and a herdr
+// that comes back send no hook, so without this read the message waits for the
+// owner to type.
+const (
+	agyRecheckFirst = 2 * time.Second
+	agyRecheckMax   = 30 * time.Second
+)
 
 // agyInterruptedSettle is how long the newer conversation of an agy process
 // must rest before an older one that never reported its end is closed. A
@@ -140,7 +164,7 @@ type agyHold struct{ why, note string }
 
 func newAgyAdapter(d *Daemon) *agyAdapter {
 	a := &agyAdapter{d: d, summaries: d.cfg.AgySummaries, kick: make(chan struct{}, 1), peers: map[string]protocol.SessionInfo{}, kept: map[string]protocol.SessionInfo{}, pending: map[string][]protocol.Message{}, saved: map[string]agyMainRow{}, starts: map[string]agyStart{},
-		typed: map[string][]agyTypedMsg{}, held: map[string]string{}, moves: map[string]*agyMove{}, noRow: map[string]time.Time{}, subagents: map[string]*agyMove{}}
+		typed: map[string][]agyTypedMsg{}, held: map[string]string{}, moves: map[string]*agyMove{}, noRow: map[string]time.Time{}, subagents: map[string]*agyMove{}, rechecks: map[string]*agyRecheck{}}
 	// loadAgyMains ran first: every event now is a row of the state database.
 	d.mu.Lock()
 	for id, e := range d.agyEvents {
@@ -157,6 +181,7 @@ func newAgyAdapter(d *Daemon) *agyAdapter {
 }
 func (a *agyAdapter) Harness() string { return "agy" }
 func (a *agyAdapter) Start(ctx context.Context, _ Host) error {
+	a.ctx = ctx
 	a.d.wg.Add(1)
 	go func() {
 		defer a.d.wg.Done()
@@ -444,7 +469,9 @@ func (a *agyAdapter) refresh() {
 		a.checkTurn(peer)
 	}
 	for _, peer := range waiting {
-		a.typeQueued(peer)
+		if typed, hold := a.typeQueued(peer, false); !typed {
+			a.noteHold(peer, hold, "")
+		}
 	}
 }
 
@@ -892,6 +919,9 @@ func (a *agyAdapter) Deliver(ctx context.Context, target protocol.SessionInfo, m
 	if event.Event != "Stop" {
 		a.pending[target.NativeID] = append(a.pending[target.NativeID], m)
 		a.mu.Unlock()
+		// A busy session sends no hook when it goes idle if its Stop was lost,
+		// so the message gets a read of its own.
+		a.recheckLater(target.NativeID)
 		return Result{Queued: true, Detail: agyWaitingDetail}
 	}
 	a.mu.Unlock()
@@ -976,12 +1006,20 @@ func (a *agyAdapter) agentNetPane(info protocol.SessionInfo) (agyHerdrPane, agyH
 // reports itself.
 func (a *agyAdapter) noteHold(info protocol.SessionInfo, hold agyHold, except string) {
 	a.mu.Lock()
-	if hold.why == "" || a.held[info.NativeID] == hold.why {
-		a.mu.Unlock()
+	changed := hold.why != "" && a.held[info.NativeID] != hold.why
+	if changed {
+		a.held[info.NativeID] = hold.why
+	}
+	a.mu.Unlock()
+	// A hold that clears leaves no hook behind, so a message behind it gets a
+	// read of its own. Every observation arms, not only a new reason: a message
+	// that arrived while the reason stayed the same waits all the same.
+	a.recheckLater(info.NativeID)
+	if !changed {
 		return
 	}
-	a.held[info.NativeID] = hold.why
 	var waiting []string
+	a.mu.Lock()
 	for _, q := range a.pending[info.NativeID] {
 		if q.ID != except {
 			waiting = append(waiting, q.ID)
@@ -994,6 +1032,125 @@ func (a *agyAdapter) noteHold(info protocol.SessionInfo, hold agyHold, except st
 	defer cancel()
 	for _, id := range waiting {
 		a.d.sendUpdate(ctx, id, protocol.StateDispatched, a.d.withFileRoute(id, hold.why))
+	}
+}
+
+// recheckLater schedules the next pane read of a conversation whose messages
+// wait, unless one is already scheduled. The read slows down while the wait
+// lasts, so a draft left in place costs a read a minute, not a loop.
+func (a *agyAdapter) recheckLater(conv string) {
+	a.mu.Lock()
+	if !a.recheckAble(conv) {
+		a.mu.Unlock()
+		return
+	}
+	r := a.rechecks[conv]
+	if r == nil {
+		r = &agyRecheck{}
+		a.rechecks[conv] = r
+	}
+	if r.waiting {
+		a.mu.Unlock()
+		return
+	}
+	if r.wait == 0 {
+		r.wait = agyRecheckFirst
+	} else {
+		r.wait = min(2*r.wait, agyRecheckMax)
+	}
+	r.waiting = true
+	r.gen++
+	gen, wait := r.gen, r.wait
+	a.mu.Unlock()
+	a.afterRecheck(conv, gen, wait)
+}
+
+// afterRecheck runs recheckHeld once wait passes, or not at all when the
+// daemon stops first. goBackground makes Stop wait for the read, so no read
+// races the closed database.
+func (a *agyAdapter) afterRecheck(conv string, gen int64, wait time.Duration) {
+	done := a.ctx
+	if done == nil {
+		done = context.Background()
+	}
+	a.d.goBackground(func() {
+		t := time.NewTimer(wait)
+		defer t.Stop()
+		select {
+		case <-t.C:
+		case <-done.Done():
+			return
+		}
+		a.recheckHeld(conv, gen)
+	})
+}
+
+// recheckAble says whether a conversation's messages still wait for a read: it
+// has one that has not expired, and the wait is one a read can end. Messages
+// with control characters never become typeable, so they get no read. The
+// caller holds a.mu.
+func (a *agyAdapter) recheckAble(conv string) bool {
+	if a.held[conv] == agyHoldControlChars {
+		return false
+	}
+	now := time.Now()
+	for _, q := range a.pending[conv] {
+		if q.ExpiresAt.IsZero() || now.Before(q.ExpiresAt) {
+			return true
+		}
+	}
+	return false
+}
+
+// recheckHeld reads a waiting session's pane again and types its message once
+// the screen lets it in. Nothing reports a draft the owner clears, a screen
+// that stops working or a herdr that answers again, so this read is the only
+// thing that ends those waits. It keeps waiting while the hold lasts, and it
+// stops when nothing waits any more.
+func (a *agyAdapter) recheckHeld(conv string, gen int64) {
+	a.mu.Lock()
+	r := a.rechecks[conv]
+	if r == nil || r.gen != gen {
+		a.mu.Unlock()
+		return
+	}
+	r.waiting = false
+	peer, known := a.peers[conv]
+	able := a.recheckAble(conv)
+	a.mu.Unlock()
+	if !able || !known {
+		// Nothing to type, or no session to type into: the next delivery or
+		// discovery pass starts the reads again.
+		a.dropRecheck(conv, gen)
+		return
+	}
+	// A turn agent-net took is checkTurn's: it confirms the turn, finds the
+	// typed text there and gives the turn back when it was lost. This read has
+	// nothing to decide, so it stops.
+	a.d.mu.Lock()
+	event := a.d.agyEvents[conv]
+	a.d.mu.Unlock()
+	if event.Event == agyTurnStarted {
+		a.dropRecheck(conv, gen)
+		return
+	}
+	a.typeQueued(peer, true)
+	a.mu.Lock()
+	able = a.recheckAble(conv)
+	a.mu.Unlock()
+	if able {
+		a.recheckLater(conv)
+		return
+	}
+	a.dropRecheck(conv, gen)
+}
+
+// dropRecheck forgets the scheduled read of conv when gen still names it.
+func (a *agyAdapter) dropRecheck(conv string, gen int64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if r := a.rechecks[conv]; r != nil && r.gen == gen && !r.waiting {
+		delete(a.rechecks, conv)
 	}
 }
 
@@ -1012,7 +1169,7 @@ func (a *agyAdapter) typeInHerdr(info protocol.SessionInfo, m protocol.Message) 
 	if hold.why != "" {
 		return false, false, hold
 	}
-	return a.typeInPane(info, pane, text, &m)
+	return a.typeInPane(info, pane, text, &m, false)
 }
 
 // typeInPane reads the idle session's screen, takes its turn, then types text
@@ -1022,12 +1179,17 @@ func (a *agyAdapter) typeInHerdr(info protocol.SessionInfo, m protocol.Message) 
 // as typed until that turn's hook confirms it. Nothing is claimed or woken for
 // a screen that holds the text back: the next discovery pass reads it again. A
 // hold with no reason means a turn started meanwhile.
-func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, text string, m *protocol.Message) (sent, uncertain bool, hold agyHold) {
+//
+// recheck says this is the scheduled read of a waiting session. A Stop hook can
+// be lost, and then no pass looks at the session again; on a recheck the screen
+// is the proof instead, and a session left busy that shows an idle prompt with
+// no draft can take a turn.
+func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, text string, m *protocol.Message, recheck bool) (sent, uncertain bool, hold agyHold) {
 	start := agyProcessStart(info.PID)
 	a.d.mu.Lock()
 	seen := a.d.agyEvents[info.NativeID]
 	a.d.mu.Unlock()
-	if seen.Event != "Stop" {
+	if seen.Event != "Stop" && !recheck {
 		return false, false, agyHold{}
 	}
 	if seen.PID != info.PID || start == "" || start != seen.ProcessStart {
@@ -1040,13 +1202,15 @@ func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, te
 	if err != nil {
 		return false, false, agyHold{why: agyHoldScreen, note: "cannot read the pane's screen: " + err.Error()}
 	}
-	if why := agyScreenHold(screen, !seen.FullyIdle); why != "" {
+	if why := agyScreenHold(screen, !seen.FullyIdle || seen.Event != "Stop"); why != "" {
 		return false, false, agyHold{why: why}
 	}
 	// Take the turn that screen showed, not one that came after it.
 	a.d.mu.Lock()
 	event := a.d.agyEvents[info.NativeID]
-	idle := event.Event == "Stop" && event.PID == info.PID && event.ProcessStart == start && event.Time.Equal(seen.Time)
+	takeable := event.Event == "Stop" || recheck && event.Event != agyTurnStarted
+	idle := takeable && event.PID == info.PID && event.ProcessStart == start && event.Time.Equal(seen.Time)
+	lostStop := idle && event.Event != "Stop"
 	if idle {
 		event.Event, event.Claimed = agyTurnStarted, a.now()
 		a.d.agyEvents[info.NativeID] = event
@@ -1054,6 +1218,11 @@ func (a *agyAdapter) typeInPane(info protocol.SessionInfo, pane agyHerdrPane, te
 	a.d.mu.Unlock()
 	if !idle {
 		return false, false, agyHold{}
+	}
+	if lostStop {
+		// The session looked busy, so no discovery pass read it again.
+		a.d.Logf("agy: the Stop hook of session %s (conversation %s) never came; the screen shows agy idle, so its waiting message is typed",
+			a.d.SessionID("agy", info.NativeID), info.NativeID)
 	}
 	a.mu.Lock()
 	delete(a.held, info.NativeID)
@@ -1193,7 +1362,7 @@ func (a *agyAdapter) checkTurn(info protocol.SessionInfo) {
 	}
 	a.giveBackTurn(info, start)
 	if ok {
-		a.typeQueued(info)
+		a.typeQueued(info, false)
 	} else {
 		// After the messages are back, so each of them shows the reason.
 		a.noteHold(info, hold, "")
@@ -1549,8 +1718,11 @@ func agySGRDim(params string, on bool) bool {
 // of agent-net's herdr. A message waits there when it came while the session
 // was busy or unknown and no hook took it, as for a resumed agy, which sends
 // no hook until its first prompt. The other messages go with the hooks of the
-// turn it starts.
-func (a *agyAdapter) typeQueued(peer protocol.SessionInfo) {
+// turn it starts. recheck says the caller is the scheduled read of a waiting
+// session: then a session its hooks left busy is taken as idle when the screen
+// proves it, because the Stop that would have said so never came. It returns
+// whether a message was typed, and why not when one was held.
+func (a *agyAdapter) typeQueued(peer protocol.SessionInfo, recheck bool) (typed bool, hold agyHold) {
 	var m protocol.Message
 	var text string
 	found, blocked := false, false
@@ -1569,20 +1741,19 @@ func (a *agyAdapter) typeQueued(peer protocol.SessionInfo) {
 	a.mu.Unlock()
 	if !found {
 		if blocked {
-			a.noteHold(peer, agyHold{why: agyHoldControlChars}, "")
+			return false, agyHold{why: agyHoldControlChars}
 		}
-		return
+		return false, agyHold{}
 	}
 	pane, hold := a.agentNetPane(peer)
 	if hold.why != "" {
-		a.noteHold(peer, hold, "")
-		return
+		return false, hold
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	// A delivery in progress owns the message, and it stays queued.
 	if a.delivering(m.ID) {
-		return
+		return false, agyHold{}
 	}
 	if !a.d.startDelivery(ctx, m) {
 		// startDelivery reported an earlier result of the message. Another
@@ -1590,7 +1761,7 @@ func (a *agyAdapter) typeQueued(peer protocol.SessionInfo) {
 		if !a.delivering(m.ID) {
 			a.unqueue(peer.NativeID, m.ID)
 		}
-		return
+		return false, agyHold{}
 	}
 	defer a.d.releaseDelivery(m.ID)
 	if !a.unqueue(peer.NativeID, m.ID) {
@@ -1598,14 +1769,16 @@ func (a *agyAdapter) typeQueued(peer protocol.SessionInfo) {
 		if err := a.d.st.clearDelivery(m.ID); err != nil {
 			a.d.Logf("agy: cannot clear delivery %s: %v", m.ID, err)
 		}
-		return
+		return false, agyHold{}
 	}
-	sent, uncertain, hold := a.typeInPane(peer, pane, text, &m)
+	sent, uncertain, hold := a.typeInPane(peer, pane, text, &m, recheck)
 	switch {
 	case uncertain:
 		a.d.finishDelivery(ctx, m, Result{Uncertain: true, Detail: "write failed after connecting; the message may have arrived"})
+		return false, agyHold{}
 	case sent:
 		a.d.finishDelivery(ctx, m, Result{Queued: true, Detail: agyTypedDetail})
+		return true, agyHold{}
 	default:
 		// Held, or the session began a turn since the refresh.
 		a.mu.Lock()
@@ -1614,7 +1787,7 @@ func (a *agyAdapter) typeQueued(peer protocol.SessionInfo) {
 		if err := a.d.st.clearDelivery(m.ID); err != nil {
 			a.d.Logf("agy: cannot clear delivery %s: %v", m.ID, err)
 		}
-		a.noteHold(peer, hold, "")
+		return false, hold
 	}
 }
 
