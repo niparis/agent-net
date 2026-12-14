@@ -9,9 +9,11 @@ import (
 	"github.com/niparis/agent-net/internal/claudesettings"
 	"github.com/niparis/agent-net/internal/protocol"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -240,6 +242,33 @@ func TestClaudeCTOStopIgnored(t *testing.T) {
 	eventually(t, "stopped Claude process", func() bool { _, alive := procToken(rec.Pid); return !alive })
 }
 
+// `claude stop` returns before the job's process is gone. A job that is still
+// writing its transcript gets time to end by itself before it is killed.
+func TestClaudeCTOStopLetsASlowJobFinish(t *testing.T) {
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	t.Setenv(envFakeStopIgnored, "1")
+	g := startGateway(t, t.TempDir(), "")
+	n := startClaudeNode(t, g, shortSet)
+	wrote := filepath.Join(t.TempDir(), "wrote")
+	// Its own process group, as a Claude job has.
+	job := exec.Command("sh", "-c", `sleep 0.5; : > "$1"`, "sh", wrote)
+	job.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := job.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- job.Wait() }()
+
+	n.d.stopClaudeCTOJob("slow-job", job.Process.Pid, "requested")
+
+	if err := <-ended; err != nil {
+		t.Errorf("the job was killed: %v", err)
+	}
+	if _, err := os.Stat(wrote); err != nil {
+		t.Errorf("the job did not finish its write: %v", err)
+	}
+}
+
 func TestClaudeCTORequiresItsOwnSessionFile(t *testing.T) {
 	dir := t.TempDir()
 	private := filepath.Join(t.TempDir(), "cto", "claude")
@@ -247,7 +276,7 @@ func TestClaudeCTORequiresItsOwnSessionFile(t *testing.T) {
 	file := filepath.Join(dir, strconv.Itoa(pid)+".json")
 	write := func(cwd, name string) {
 		t.Helper()
-		raw, _ := json.Marshal(map[string]any{"pid": pid, "sessionId": "native", "jobId": "job", "kind": "bg", "cwd": cwd, "name": name})
+		raw, _ := json.Marshal(map[string]any{"pid": pid, "sessionId": "native", "jobId": "job", "kind": "bg", "cwd": cwd, "name": name, "startedAt": time.Now().UnixMilli()})
 		if err := os.WriteFile(file, raw, 0600); err != nil {
 			t.Fatal(err)
 		}

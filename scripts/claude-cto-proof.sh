@@ -21,7 +21,11 @@ T=$(cd "$(mktemp -d /tmp/anet-cto.XXXXXX)" && pwd -P)
 pids=()
 daemon_pid=
 cleanup() {
-  [ -x "$T/bin/claude" ] && "$T/bin/claude" daemon stop --any >/dev/null 2>&1 || true
+  # A failed run may leave the CTO's job. Claude's on-demand service exits by
+  # itself once no job is left.
+  local left
+  left=$(field jobId 2>/dev/null) && "$T/bin/claude" stop "$left" >/dev/null 2>&1 || true
+  [ -x "$T/bin/claude" ] && "$T/bin/claude" daemon stop >/dev/null 2>&1 || true
   for p in "${pids[@]:-}" "$daemon_pid"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
   wait 2>/dev/null || true
   rm -rf "$T"
@@ -244,7 +248,7 @@ waitfor "the CTO session file" field sessionId
 grep -q "cto.start harness=claude mode=started" "$T/daemon.log" || fail "no cto.start mode=started in the daemon log"
 job=$(field jobId)
 pid=$(field pid)
-pass "job $job, pid $pid"
+pass "job $job, pid $pid, procStart '$(field procStart 2>/dev/null || echo none)'"
 
 step="2. cto-mcp passes the peer check"
 tool_call 1

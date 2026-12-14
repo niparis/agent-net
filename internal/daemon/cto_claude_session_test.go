@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,7 +44,7 @@ func ctoPathNode(t *testing.T, adapters ...Adapter) (*node, *testGateway) {
 func writeCTOSessionFile(t *testing.T, d *Daemon, pid int, native, job string, change map[string]any) {
 	t.Helper()
 	sf := map[string]any{"pid": pid, "sessionId": native, "jobId": job, "kind": "bg", "status": "idle",
-		"name": ctoClaudeJobName, "cwd": filepath.Join(d.cfg.StateDir, "cto", "claude")}
+		"startedAt": time.Now().UnixMilli(), "name": ctoClaudeJobName, "cwd": filepath.Join(d.cfg.StateDir, "cto", "claude")}
 	for k, v := range change {
 		sf[k] = v
 	}
@@ -87,6 +88,40 @@ func processChain(t *testing.T, depth int) (int, int) {
 		return err == nil && last > 1
 	})
 	return cmd.Process.Pid, last
+}
+
+// A crashed job can leave its session file behind, and the system then gives
+// its process ID to another process.
+func TestCTOPeerRefusesAStaleSessionFileOnAReusedPID(t *testing.T) {
+	n, _ := ctoPathNode(t)
+	d := n.d
+	child, grandchild := processChain(t, 2)
+	token, ok := procToken(child)
+	if !ok {
+		t.Fatal("the child is not running")
+	}
+	hourAgo := time.Now().Add(-time.Hour).UnixMilli()
+
+	check := func(what string, want bool, change map[string]any) {
+		t.Helper()
+		writeCTOSessionFile(t, d, child, "native", "job", change)
+		if got := d.isCTOPeer(grandchild); got != want {
+			t.Errorf("%s: admitted %v, want %v", what, got, want)
+		}
+	}
+	check("another process's procStart", false, map[string]any{"procStart": "Mon Jan  2 15:04:05 2006"})
+	check("a file written before this process started", false, map[string]any{"startedAt": hourAgo})
+	check("a file that names no start at all", false, map[string]any{"startedAt": 0})
+	check("this process's startedAt", true, nil)
+	check("this process's procStart", true, map[string]any{"procStart": token, "startedAt": hourAgo})
+	if runtime.GOOS == "darwin" {
+		// Claude Code reads lstart with TZ=UTC.
+		local, err := time.ParseInLocation(psStartLayout, token, time.Local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check("this process's procStart in UTC", true, map[string]any{"procStart": local.UTC().Format(psStartLayout)})
+	}
 }
 
 // The CTO's process tree is known from Claude's session file alone, so it

@@ -118,7 +118,7 @@ func newHungClaudeStop(t *testing.T) *hungClaudeStop {
 	if err := os.MkdirAll(d.cfg.ClaudeSessionsDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	sf, _ := json.Marshal(map[string]any{"pid": f.child.Process.Pid, "sessionId": "ses_hung", "jobId": "job_hung", "kind": "bg", "name": "agent-net-cto", "cwd": ctoDir})
+	sf, _ := json.Marshal(map[string]any{"pid": f.child.Process.Pid, "sessionId": "ses_hung", "jobId": "job_hung", "kind": "bg", "name": "agent-net-cto", "cwd": ctoDir, "startedAt": time.Now().UnixMilli()})
 	if err := os.WriteFile(filepath.Join(d.cfg.ClaudeSessionsDir, fmt.Sprintf("%d.json", f.child.Process.Pid)), sf, 0o600); err != nil {
 		t.Fatal(err)
 	}

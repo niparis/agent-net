@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/toolcatalog"
@@ -157,6 +158,27 @@ func sameRoleDir(a, b string) bool {
 	return filepath.Clean(a) == filepath.Clean(b)
 }
 
+// claudeStartSlack allows for a process start time that is read to the second,
+// and on Linux counted from a boot time that is also whole seconds.
+const claudeStartSlack = 2 * time.Second
+
+// sameClaudeProcess says whether the live process pid, with its procToken, is
+// the one that wrote a session file. A crashed job can leave its file behind,
+// and the system then gives its pid to another process.
+//
+// procStart is what Claude Code read for itself: clock ticks on Linux, the text
+// of `ps -o lstart=` on macOS, in UTC or the local zone. Not every session file
+// has it. Then the process must not have started after startedAt, the time the
+// file says the session began. A file with neither proves nothing.
+func sameClaudeProcess(pid int, token, procStart string, startedAt int64) bool {
+	started, known := procStartTime(pid)
+	if procStart != "" {
+		own := startToken(procStart)
+		return own == token || known && own == startToken(started.UTC().Format(psStartLayout))
+	}
+	return known && startedAt > 0 && !started.After(time.UnixMilli(startedAt).Add(claudeStartSlack))
+}
+
 // readRoleClaudeBg reads the session file of pid and says whether it is a live
 // background job named name that runs in the role's private folder dir.
 func readRoleClaudeBg(sessions string, pid int, dir, name string) (claudeSessionFile, bool) {
@@ -166,14 +188,16 @@ func readRoleClaudeBg(sessions string, pid int, dir, name string) (claudeSession
 	}
 	var sf struct {
 		claudeSessionFile
-		Cwd  string `json:"cwd"`
-		Name string `json:"name"`
+		Cwd       string `json:"cwd"`
+		Name      string `json:"name"`
+		ProcStart string `json:"procStart"`
+		StartedAt int64  `json:"startedAt"`
 	}
 	if json.Unmarshal(raw, &sf) != nil || pid <= 1 || sf.PID != pid || sf.SessionID == "" || sf.Kind != "bg" || sf.JobID == "" || sf.Name != name || !sameRoleDir(sf.Cwd, dir) {
 		return claudeSessionFile{}, false
 	}
-	_, alive := procToken(pid)
-	return sf.claudeSessionFile, alive
+	token, alive := procToken(pid)
+	return sf.claudeSessionFile, alive && sameClaudeProcess(pid, token, sf.ProcStart, sf.StartedAt)
 }
 
 // findRoleClaudeBg is readRoleClaudeBg over every session file. An empty ref

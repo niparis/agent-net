@@ -110,7 +110,14 @@ one agent-net MCP server is `agent-net cto-mcp --codex`, whose tools are
 approved in its thread config. Any process of the owner's user that reaches that
 server's control socket can talk to the thread, as to any of the owner's
 threads. The `cto-mcp` channel admits a process of Claude's only when it
-runs at or below the CTO's Claude job (decision 0227). It admits a Codex one only when its parent
+runs at or below the CTO's Claude job (decision 0227). The job is known from
+Claude Code's session file. A file left by a crashed job does not count, even
+when another process now has its process ID: the live process must have the
+start time the file names (`procStart`), or, for a file without it, must not
+have started after the file's `startedAt`. A file with neither is refused.
+While a CTO start is in progress the daemon does not yet know which job is the
+new one, so any live CTO job passes the peer check: any background job named
+`agent-net-cto` in the CTO's private folder. It admits a Codex one only when its parent
 is the shared app server the daemon is connected to and the thread Codex names
 for the call is the CTO's active thread; every other thread of that server is
 refused, as is a call that names no thread. The CTO runs as the owner's operating

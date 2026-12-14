@@ -171,6 +171,10 @@ func (d *Daemon) markClaudeCTOStoppingLocked(job string) {
 	d.claudeCTOStopping[job] = true
 }
 
+// claudeStopGrace is how long the CTO's job gets to end by itself after
+// `claude stop` returns, before it is killed.
+const claudeStopGrace = 3 * time.Second
+
 // stopClaudeCTOJob ends the detached job. An empty job means the daemon tracked
 // none, so one that a restart left running is looked up.
 func (d *Daemon) stopClaudeCTOJob(job string, pid int, reason string) {
@@ -191,11 +195,15 @@ func (d *Daemon) stopClaudeCTOJob(job string, pid int, reason string) {
 	token, alive := procToken(pid)
 	(claudeLauncher{}).stopID(d, job)
 	// A kill of PID 0 or 1 would reach this daemon's own process group, or all.
-	if now, still := procToken(pid); pid > 1 && alive && still && now == token {
-		if pgid, err := syscall.Getpgid(pid); err == nil && pgid == pid {
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
-		} else {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+	if pid > 1 && alive {
+		// `claude stop` returns before the job is gone, and it may still be
+		// writing its transcript.
+		if now, still := procTokenWithin(pid, claudeStopGrace); still && now == token {
+			if pgid, err := syscall.Getpgid(pid); err == nil && pgid == pid {
+				_ = syscall.Kill(-pid, syscall.SIGKILL)
+			} else {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
 		}
 	}
 	d.cto.mu.Lock()

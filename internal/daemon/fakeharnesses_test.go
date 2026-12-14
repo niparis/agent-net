@@ -687,7 +687,8 @@ func fakeClaudeSession() {
 		// 2.1.322, seen on 2026-11-12 right after its daemon started).
 		id = session[:8]
 		writeFakeClaudeSessionFile(dir, map[string]any{"pid": os.Getpid(), "sessionId": randHex(4) + "-0000-4000-8000-" + randHex(6),
-			"jobId": id, "cwd": in.Cwd, "kind": "bg", "status": "idle", "messagingSocketPath": sock})
+			"jobId": id, "cwd": in.Cwd, "kind": "bg", "status": "idle", "messagingSocketPath": sock,
+			"startedAt": time.Now().UnixMilli()})
 		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 			if _, err := os.Stat(gate); err == nil {
 				break
@@ -734,7 +735,8 @@ func fakeClaudeSession() {
 		fakeClaudeTranscriptLine(dir, in.Cwd, session, fakeClaudeNoResponseLine)
 	}
 	sf := map[string]any{"pid": os.Getpid(), "sessionId": session, "jobId": id, "cwd": in.Cwd, "kind": "bg",
-		"name": argValue(in.Args, "--name"), "status": "idle", "messagingSocketPath": sock}
+		"name": argValue(in.Args, "--name"), "status": "idle", "messagingSocketPath": sock,
+		"startedAt": time.Now().UnixMilli()}
 	if os.Getenv("FAKE_CLAUDE_NO_JOB_ID") != "" {
 		sf["jobId"] = ""
 	}
