@@ -118,6 +118,9 @@ type Model struct {
 	topicSubscribing bool
 	topicRetryAt     time.Time
 	topicLastFull    time.Time
+	// hiddenAt is when the hidden items were last read. They are read on each
+	// safety refresh, not on every change of the agents.
+	hiddenAt time.Time
 	// topicFetchedAt is when the last read that finished began. Changed topics
 	// are read again no sooner than topicRefreshGap after it.
 	topicFetchedAt time.Time
@@ -304,13 +307,14 @@ type fetchedMsg struct {
 	convPage  protocol.ConversationPage
 	convErr   error
 	// usage and counts are set when this refresh asked for them.
-	askedUsage bool
-	usage      Usage
-	usageErr   error
-	counts     protocol.SessionCounts
-	countsErr  error
-	hidden     protocol.HiddenItems
-	hiddenErr  error
+	askedUsage  bool
+	usage       Usage
+	usageErr    error
+	counts      protocol.SessionCounts
+	countsErr   error
+	hidden      protocol.HiddenItems
+	hiddenErr   error
+	hiddenAsked bool
 	// picker is read only when the Quality subtab opens or on R. It changes
 	// on writes, not on every refresh.
 	pickerAsked bool
@@ -401,13 +405,82 @@ func (m Model) forgetReadVersions() Model {
 // screen is at most this old. The reads the owner asks for do not wait.
 const topicRefreshGap = 3 * time.Second
 
+// safetyRefreshEvery is how often the screen reads everything it shows, even
+// when no topic moved, and how often the hidden items are read.
+const safetyRefreshEvery = 30 * time.Second
+
 func (m Model) topicRefreshDue() bool {
-	changed := len(m.topicDirty) != 0 && (m.topicFetchedAt.IsZero() || m.now().Sub(m.topicFetchedAt) >= topicRefreshGap)
-	return !m.topicActive || changed || m.topicLastFull.IsZero() || m.now().Sub(m.topicLastFull) >= 30*time.Second || m.topicView != m.topicViewKey()
+	changed := m.screenTopicChanged() && (m.topicFetchedAt.IsZero() || m.now().Sub(m.topicFetchedAt) >= topicRefreshGap)
+	return !m.topicActive || changed || m.topicLastFull.IsZero() || m.now().Sub(m.topicLastFull) >= safetyRefreshEvery || m.topicView != m.topicViewKey()
 }
 
+// screenTopicChanged says whether a topic the screen shows has moved since its
+// last read. A change to a topic that nothing on screen reads does not wake a
+// refresh.
+func (m Model) screenTopicChanged() bool {
+	shown := m.screenTopics()
+	for topic := range m.topicDirty {
+		if shown[topic] {
+			return true
+		}
+	}
+	return false
+}
+
+// topicViewKey names the part of the screen that decides what it reads. A
+// change of it makes the next refresh read everything the screen shows. It
+// does not include the first read of the time zone, which is not a change of
+// view.
 func (m Model) topicViewKey() string {
-	return fmt.Sprintf("%d:%d:%t:%t", m.tab, m.focus, m.workersLog, m.mapOn)
+	return fmt.Sprintf("%d:%d:%t:%t:%t:%t:%t", m.tab, m.focus, m.workersLog, m.mapOn, m.expand, m.sessionCell != 0, m.help)
+}
+
+// snapshotReads is the set of reads of a Snapshot that the screen shows now.
+// A read that no visible part uses is not made, and the snapshot keeps the copy
+// it already has. The change of view that shows a part reads it at once (see
+// topicViewKey).
+func (m Model) snapshotReads() map[string]bool {
+	reads := map[string]bool{protocol.OpAgents: true, protocol.OpNodes: true}
+	add := func(on bool, methods ...string) {
+		if on {
+			for _, method := range methods {
+				reads[method] = true
+			}
+		}
+	}
+	// The feed prints a project's display name (projectName), and the feed is
+	// on every tab but the quotas and settings tabs, so the projects are read
+	// there too.
+	add(m.tab != quotasTab && m.tab != settingsTab, protocol.OpProjects)
+	// The time zone sets the clock on every screen; it is read at startup and
+	// on the settings tab, where it can change.
+	add(!m.haveData || m.tab == settingsTab, protocol.OpTimeZoneGet)
+	add(m.tab == settingsTab, "notification_settings")
+	add(m.tab == quotasTab, protocol.OpWorkerProfiles, protocol.OpWorkerProvidersGet, protocol.OpProtectedProvidersGet,
+		protocol.OpWorkerFloorsGet, protocol.OpScoresGet)
+	add(m.tab == quotasTab && m.workersLog, protocol.OpWorkerLog)
+	// The rules of a session (its trust and rule lines) come from the graph.
+	add(m.tab == sessionsTab && (m.expand || m.sessionCell != 0 || m.help), protocol.OpGraphGet)
+	return reads
+}
+
+// screenTopics is the set of topics that a change must move for the screen to
+// read again: those of the reads it shows, plus the feed and the usage.
+func (m Model) screenTopics() map[string]bool {
+	topics := map[string]bool{protocol.TopicChanges: true, protocol.TopicUsage: true}
+	for method := range m.snapshotReads() {
+		topics[operator.SnapshotTopic(method)] = true
+	}
+	return topics
+}
+
+// readAgainNow makes the next refresh a full one, and reads the hidden items
+// and the CTO's name again. R calls it: the owner asked for the screen as it is.
+func (m Model) readAgainNow() Model {
+	m.topicLastFull = time.Time{}
+	m.hiddenAt = time.Time{}
+	m.ctoNameAt = time.Time{}
+	return m
 }
 
 // tickDelay is RefreshEvery; tests shorten it.
@@ -430,7 +503,9 @@ func (m Model) nextTick() tea.Cmd {
 // fetchCmd reads a snapshot and the new events. One runs at a time.
 func (m Model) fetchCmd() tea.Cmd {
 	src, after := m.src, m.feed.lastID
-	full := !m.topicActive || len(m.topicDirty) == 0 || m.topicLastFull.IsZero() || m.now().Sub(m.topicLastFull) >= 30*time.Second || m.topicView != m.topicViewKey()
+	full := !m.topicActive || len(m.topicDirty) == 0 || m.topicLastFull.IsZero() || m.now().Sub(m.topicLastFull) >= safetyRefreshEvery || m.topicView != m.topicViewKey()
+	hiddenDue := full && (m.hiddenAt.IsZero() || m.now().Sub(m.hiddenAt) >= safetyRefreshEvery)
+	reads := m.snapshotReads()
 	topics := make(map[string]bool, len(m.topicDirty))
 	versions := make(map[string]uint64, len(m.topicDirty))
 	for topic := range m.topicDirty {
@@ -472,7 +547,7 @@ func (m Model) fetchCmd() tea.Cmd {
 		if with, ok := src.(interface {
 			SnapshotWith(context.Context, SnapshotOptions) (Snapshot, error)
 		}); ok {
-			opts := SnapshotOptions{WorkerLog: wantWorkerLog, Previous: previous, IfVersions: ifVersions, Lite: true}
+			opts := SnapshotOptions{WorkerLog: wantWorkerLog, Previous: previous, IfVersions: ifVersions, Lite: true, Methods: reads}
 			if !full {
 				opts.Topics = topics
 			}
@@ -498,7 +573,8 @@ func (m Model) fetchCmd() tea.Cmd {
 				read(ctx)
 			}()
 		}
-		if wants(protocol.TopicAgents) || wants(protocol.TopicWorkers) {
+		if hiddenDue {
+			res.hiddenAsked = true
 			group(func(ctx context.Context) { res.hidden, res.hiddenErr = src.HiddenItems(ctx) })
 		}
 
@@ -716,7 +792,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmds = append(cmds, m.subscribeTopicsCmd())
 			}
 		}
-		mapDue := !m.topicActive || !m.mp.loaded || m.now().Sub(m.topicLastFull) >= 30*time.Second || m.topicView != m.topicViewKey()
+		mapDue := !m.topicActive || !m.mp.loaded || m.now().Sub(m.topicLastFull) >= safetyRefreshEvery || m.topicView != m.topicViewKey()
 		for _, topic := range []string{protocol.TopicGraph, protocol.TopicAgents, protocol.TopicNodes} {
 			if v, ok := m.topicVersions[topic]; ok {
 				if old, seen := m.mp.topicVersions[topic]; !seen || old != v {
@@ -844,6 +920,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.chiefAsked {
 			m.chiefAt = msg.at
+		}
+		if msg.hiddenAsked && msg.hiddenErr == nil {
+			m.hiddenAt = msg.at
 		}
 		if msg.convAsked {
 			m.applyConversationPage(conversationPageMsg{page: msg.convPage, err: msg.convErr, first: true})
@@ -1241,6 +1320,7 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, m.fetchCmd()
 			}
 		case "refresh":
+			m = m.readAgainNow()
 			m.pickerWanted = true
 			m.weeklyWanted = true
 			if !m.fetching {
@@ -1423,6 +1503,7 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "help":
 			m.openHelp()
 		case "refresh":
+			m = m.readAgainNow()
 			if !m.fetching {
 				m.fetching = true
 				return m, m.fetchCmd()
@@ -1614,6 +1695,7 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.startEnter()
 		}
 	case "refresh":
+		m = m.readAgainNow()
 		if !m.fetching {
 			m.fetching = true
 			return m, m.fetchCmd()

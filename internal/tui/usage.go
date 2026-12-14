@@ -124,9 +124,11 @@ func (m Model) usageDue() bool {
 }
 
 // wantTop returns the command that fetches the top processes of the selected
-// session, when they are not cached or are older than topEvery.
+// session, when the detail pane shows them, they are not cached, and they are
+// older than topEvery.
 func (m *Model) wantTop() tea.Cmd {
-	if m.help {
+	// The processes are shown only in the detail pane of the sessions tab.
+	if m.help || m.tab != sessionsTab || !m.expand || m.mode != modeNormal {
 		return nil
 	}
 	a, ok := m.selectedAgent()

@@ -641,8 +641,8 @@ func TestViewGoldenFeedFocusAndBody(t *testing.T) {
 	m.loc, m.now = time.UTC, func() time.Time { return t0 }
 	m = send(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m = refresh(m, src)
-	m = drainSnippets(t, m)
 	m = keys(m, "4")
+	m = drainSnippets(t, m) // the first lines are read on the Messages tab
 	// Move up to the first message (the last items are newer).
 	m = selectFeedMessage(m, "m_1")
 	golden(t, "view_80x24_feed_focus", m.testView())

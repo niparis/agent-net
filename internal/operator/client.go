@@ -272,6 +272,10 @@ type SnapshotOptions struct {
 	// Lite leaves out fields no TUI list screen shows. The screen sets it; the
 	// command line keeps the full rows.
 	Lite bool
+	// Methods nil reads every part. Otherwise only the named reads are made
+	// (the method names of the protocol, such as protocol.OpNodes). A screen
+	// names the parts it shows, so the rest cost no round trip.
+	Methods map[string]bool
 }
 
 func (s *Client) Snapshot(ctx context.Context) (Snapshot, error) {
@@ -329,12 +333,16 @@ func (s *Client) SnapshotWith(ctx context.Context, opts SnapshotOptions) (Snapsh
 	if opts.WorkerLog {
 		calls = append(calls, request{method: protocol.OpWorkerLog, params: protocol.WorkerLogQuery{Limit: 200}})
 	}
-	if opts.Topics != nil {
+	if opts.Topics != nil || opts.Methods != nil {
 		selected := calls[:0]
 		for _, call := range calls {
-			if opts.Topics[SnapshotTopic(call.method)] {
-				selected = append(selected, call)
+			if opts.Methods != nil && !opts.Methods[call.method] {
+				continue
 			}
+			if opts.Topics != nil && !opts.Topics[SnapshotTopic(call.method)] {
+				continue
+			}
+			selected = append(selected, call)
 		}
 		calls = selected
 	}

@@ -14,8 +14,9 @@ import (
 // c or Enter on its row enters it through the same session_enter request.
 
 // ctoNameEvery is how often the screen asks the daemon for the CTO's name. No
-// topic carries a rename, so the name is read on this fallback.
-const ctoNameEvery = 30 * time.Second
+// topic carries a rename, so the name is read on this fallback. A rename is
+// rare, and R reads it at once.
+const ctoNameEvery = 5 * time.Minute
 
 // ctoNameSource is the source that can say the CTO's name.
 type ctoNameSource interface {
