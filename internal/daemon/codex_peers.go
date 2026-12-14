@@ -587,9 +587,6 @@ func codexFrame(m protocol.Message) string {
 	if m.AuthorityNote != "" {
 		foot += "\n[agent-net] " + m.AuthorityNote
 	}
-	if m.OwnerInstruction != "" {
-		foot += "\n" + protocol.OwnerInstructionNoteFor(m)
-	}
 	if m.ApprovalNote != "" {
 		foot += "\n[agent-net] " + m.ApprovalNote
 	}

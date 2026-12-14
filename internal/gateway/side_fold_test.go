@@ -88,36 +88,6 @@ func TestSideFoldWakeBackoffLivesOnTheWakeRow(t *testing.T) {
 
 // One row holds what a lead's tick listed and what the notice told. Clearing
 // one keeps the other, and a row with neither goes.
-func TestSideFoldMemberTickAndNoticeShareARow(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	rows := func() int64 {
-		return sideFoldInt(t, s, `SELECT COUNT(*) FROM member_blocked_notices WHERE session_id='m1'`)
-	}
-	if err := s.recordMemberTold(s.db, []memberTold{{session: "m1", key: "k1"}}); err != nil {
-		t.Fatal(err)
-	}
-	if got := sideFoldString(t, s, `SELECT tick_hash FROM member_blocked_notices WHERE session_id='m1'`); got != "k1" {
-		t.Fatalf("tick %q", got)
-	}
-	// A tick alone is no notice.
-	if got := sideFoldString(t, s, `SELECT text_hash FROM member_blocked_notices WHERE session_id='m1'`); got != "" {
-		t.Fatalf("notice %q", got)
-	}
-	if err := clearMemberTick(s.db, "m1"); err != nil || rows() != 0 {
-		t.Fatalf("a tick-only row after clearing: %d rows, %v", rows(), err)
-	}
-	sideFoldExec(t, s, `INSERT INTO member_blocked_notices(session_id,text_hash,at) VALUES('m1','n',1)`)
-	if err := s.recordMemberTold(s.db, []memberTold{{session: "m1", key: "k2"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := clearMemberTick(s.db, "m1"); err != nil {
-		t.Fatal(err)
-	}
-	if got := sideFoldString(t, s, `SELECT text_hash||'/'||tick_hash FROM member_blocked_notices WHERE session_id='m1'`); got != "n/" {
-		t.Errorf("after clearing the tick: %q, want the notice kept", got)
-	}
-}
 
 // A model that only succeeded is not a failure, a failure after a success
 // keeps the success, and the success window still applies.

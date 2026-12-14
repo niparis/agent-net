@@ -242,9 +242,6 @@ type ConversationView struct {
 	LastMessageID string    `json:"last_message_id,omitempty"`
 	At            time.Time `json:"at"`
 	FromCTO       bool      `json:"from_cto,omitempty"`
-	// OwnerInstruction tells whether the newest message carries the owner's
-	// prompt excerpt. It shows the same you→ marker as the live feed.
-	OwnerInstruction bool `json:"owner_instruction,omitempty"`
 	// WorkerSession groups every conversation that involves a worker session
 	// into one row, with the ID "worker:<session>". It survives the session
 	// record, because the gateway reads the worker's notice and task messages.

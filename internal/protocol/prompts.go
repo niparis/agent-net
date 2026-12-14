@@ -39,8 +39,8 @@ func StartsInjectedClaudeTurn(prompt string) bool {
 
 // InjectedClaudePrompt tells whether a Claude Code prompt is a turn that the
 // harness injected, not text the owner typed. Only the first 512 bytes count.
-// The daemon and the gateway both use it, so the owner's words (owner use and
-// the owner-instruction note) never come from a peer or from model output.
+// The daemon and the gateway both use it, so captured owner words never
+// come from a peer or from model output.
 func InjectedClaudePrompt(prompt string) bool {
 	prompt = strings.TrimSpace(prompt)
 	prompt = prompt[:min(len(prompt), 512)]

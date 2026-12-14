@@ -1697,23 +1697,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		g.logLine("hidden.set", "node", nc.id, "sessions", len(items.Sessions), "nodes", len(items.Nodes))
 		return items, nil
 
-	case "signal.prompt":
-		var p struct {
-			SessionID string `json:"session_id"`
-			Prompt    string `json:"prompt"`
-		}
-		if json.Unmarshal(raw, &p) != nil || p.SessionID == "" {
-			return nil, reject("bad signal.prompt")
-		}
-		a, ok, err := st.Agent(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		if !ok || a.NodeID != nc.id || a.Harness != "claude" {
-			return nil, reject("session does not belong to this node")
-		}
-		return nil, st.RememberOwnerPrompt(p.SessionID, p.Prompt)
-
 	case protocol.FrameOwnerWordsKeep:
 		var p protocol.OwnerWordsKeep
 		if json.Unmarshal(raw, &p) != nil || p.Session == "" {
@@ -1800,14 +1783,9 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		if err != nil {
 			return nil, reject("bad profile.announce")
 		}
-		prof, notice, err := st.AnnounceNotify(nc.id, p)
+		prof, err := st.Announce(nc.id, p)
 		if err != nil {
 			return nil, err
-		}
-		// A blocked or waiting announce tells the lead (decision 0111).
-		// The lead may be on another node.
-		if notice != nil {
-			g.dispatch(ctx, *notice)
 		}
 		// An announce can answer an idle check with "more", which stores one
 		// autonomy wake. Queue it on this node now.

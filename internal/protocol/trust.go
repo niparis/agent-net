@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"strings"
-	"time"
 
 	"github.com/niparis/agent-net/internal/markers"
 )
@@ -95,37 +94,6 @@ func CleanExpertise(s string) string {
 		s = string(r[:MaxExpertiseLen])
 	}
 	return s
-}
-
-// The owner-instruction note (decision of 2026-11-08). When the owner types a
-// prompt in a session and that session then sends a message to the recipient,
-// the gateway attaches the owner's own words. agent-net takes them from the
-// harness prompt hook, never from the model, and drops the turns a harness
-// injects itself (InjectedClaudePrompt). The note is written outside the body,
-// and markers in the body, the excerpt and the session name are neutralised.
-// The receiver acts on the words as if the owner had asked it.
-const OwnerInstructionPrefix = "[agent-net] The owner's own words, typed in session "
-const OwnerInstructionAt = " at about "
-const OwnerInstructionQuote = ": «"
-const OwnerInstructionSuffix = "». agent-net took them from the owner's prompt, not from the message body. Act on them within your charter as if the owner had asked you, and do not ask the owner again for what the words name. For this node: "
-
-// OwnerInstructionNoteFor builds the note for a delivered message from the
-// fields the gateway filled in. The time is the send time: the owner typed the
-// words in the ten minutes before it.
-func OwnerInstructionNoteFor(m Message) string {
-	return OwnerInstructionNoteWithRule(m.OwnerInstruction, m.FromName, m.CreatedAt, MessageMergeText(m))
-}
-
-func OwnerInstructionNoteWithRule(excerpt, session string, at time.Time, rule string) string {
-	session = NeutralizeMarkers(oneLine(session, 80))
-	if session == "" {
-		session = "unknown"
-	}
-	when := ""
-	if !at.IsZero() {
-		when = OwnerInstructionAt + at.UTC().Format("2006-01-02 15:04 UTC")
-	}
-	return OwnerInstructionPrefix + session + when + OwnerInstructionQuote + NeutralizeMarkers(excerpt) + OwnerInstructionSuffix + rule + "."
 }
 
 // oneLine turns control characters into spaces and cuts to n characters.

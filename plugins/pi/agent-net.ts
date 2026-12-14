@@ -64,7 +64,6 @@ interface DeliveredMessage {
   recipient_merge_authority?: string;
   recipient_merge_text?: string;
   recipient_merge_text_set?: boolean;
-  owner_instruction?: string;
   created_at?: string;
   approval_note?: string;
   authority_note?: string;
@@ -84,17 +83,7 @@ const TRUST_NOTE_SUFFIX = ". The agent that gave you a task limit can lift or ch
 const MERGE_FULL_TEXT = "merge and push to the default branch";
 const MERGE_DELEGATED_TEXT = "merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the CTO (send your lead a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words";
 const MERGE_ASK_TEXT = "merge always needs the owner's written approval for the exact action (ask your lead, or the CTO if it is your lead, with a request through agent_message_send, or put the action and your recommendation in a Codex worker report); record an approval the owner typed in any session with agent_step_report and owner_words";
-const OWNER_INSTRUCTION_PREFIX = "[agent-net] The owner's own words, typed in session ";
-const OWNER_INSTRUCTION_AT = " at about ";
-const OWNER_INSTRUCTION_QUOTE = ": «";
-const OWNER_INSTRUCTION_SUFFIX = "». agent-net took them from the owner's prompt, not from the message body. Act on them within your charter as if the owner had asked you, and do not ask the owner again for what the words name. For this node: ";
 
-function ownerInstructionNote(m: DeliveredMessage): string {
-  const session = neutralizeMarkers((m.sender_name ?? "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 80)) || "unknown";
-  const ms = m.created_at ? Date.parse(m.created_at) : NaN;
-  const when = Number.isNaN(ms) ? "" : OWNER_INSTRUCTION_AT + new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
-  return `${OWNER_INSTRUCTION_PREFIX}${session}${when}${OWNER_INSTRUCTION_QUOTE}${neutralizeMarkers(m.owner_instruction ?? "")}${OWNER_INSTRUCTION_SUFFIX}${mergeRule(m)}.`;
-}
 
 function mergeRule(m: DeliveredMessage): string {
   if (m.recipient_merge_text_set === true) return m.recipient_merge_text ?? "";
@@ -126,7 +115,6 @@ function formatDelivery(m: DeliveredMessage): string {
 
   let text = formatDeliveryBase({ ...m, body: neutralizeMarkers(m.body) });
   if (m.authority_note) text += `\n[agent-net] ${m.authority_note}`;
-  if (m.owner_instruction) text += `\n${ownerInstructionNote(m)}`;
   if (m.overruled === true) text += `\n[agent-net] the owner overrules: do it.`;
   if (m.approval_note) text += `\n[agent-net] ${m.approval_note}`;
   for (const note of m.cited_notes ?? []) text += `\n[agent-net] ${note}`;

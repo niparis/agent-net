@@ -18,15 +18,14 @@ import (
 // stored page and the live feed both turn into this, so one renderer owns the
 // look of a message.
 type threadMsg struct {
-	id               string
-	parent           string
-	from             string
-	state            string
-	workerSession    string
-	fromCTO          bool
-	ownerInstruction string
-	at               time.Time
-	body             string
+	id            string
+	parent        string
+	from          string
+	state         string
+	workerSession string
+	fromCTO       bool
+	at            time.Time
+	body          string
 	// bodyMissing marks a body that is a placeholder such as "loading body",
 	// which a reply must not quote.
 	bodyMissing bool
@@ -91,9 +90,6 @@ func (m Model) threadLines(msgs []threadMsg, w int) []string {
 				out = append(out, threadBodyIndent+style.Render(line))
 			}
 		}
-		if msg.ownerInstruction != "" {
-			indented(sDim, "Your instruction: "+msg.ownerInstruction)
-		}
 		if msg.parent != "" {
 			indented(sDim, m.replyMarker(msg.parent, byID, bodyW))
 		}
@@ -123,10 +119,6 @@ func (m Model) messageHeader(msg threadMsg, colours map[string]color.Color) stri
 	if msg.selected {
 		lead = lipglossAccent("▸ ")
 	}
-	marker := ""
-	if msg.ownerInstruction != "" {
-		marker = lipglossAccent("you→ ")
-	}
 	state := ""
 	if msg.state == protocol.StateWithdrawn {
 		state = sDim.Render(" · withdrawn")
@@ -135,7 +127,7 @@ func (m Model) messageHeader(msg threadMsg, colours map[string]color.Color) stri
 	if msg.id != "" {
 		id = sDim.Render(" · " + msg.id)
 	}
-	return lead + sDim.Render(m.messageStamp(msg.at)+"  ") + marker +
+	return lead + sDim.Render(m.messageStamp(msg.at)+"  ") +
 		lipgloss.NewStyle().Foreground(senderColour).Bold(true).Render(sender) + state + id
 }
 
@@ -369,7 +361,7 @@ func (m Model) conversationChat(c messageConversation, w int) []string {
 				state = it.State
 			}
 			msgs = append(msgs, threadMsg{id: msg.ID, parent: msg.ParentID, from: msg.From, state: state, workerSession: c.workerSession,
-				fromCTO: msg.FromCTO, ownerInstruction: msg.OwnerInstruction, at: msg.CreatedAt, body: msg.Body,
+				fromCTO: msg.FromCTO, at: msg.CreatedAt, body: msg.Body,
 				selected: msg.ID == selectedID})
 		}
 	}
@@ -385,7 +377,7 @@ func (m Model) conversationChat(c messageConversation, w int) []string {
 				body = m.missingMessageBody(it)
 			}
 			msgs = append(msgs, threadMsg{id: it.MsgID, parent: it.Parent, from: it.From, state: it.State, workerSession: c.workerSession,
-				fromCTO: it.FromCTO, ownerInstruction: it.OwnerInstruction, at: it.At, body: body,
+				fromCTO: it.FromCTO, at: it.At, body: body,
 				bodyMissing: it.Body == "", selected: i == m.feedCur})
 		}
 	}

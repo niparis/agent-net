@@ -389,9 +389,6 @@ func BuildFrameFor(m protocol.Message, replySock string, toWorker bool) ([]byte,
 	if m.AuthorityNote != "" {
 		details += "\n[agent-net] " + m.AuthorityNote
 	}
-	if m.OwnerInstruction != "" {
-		details += "\n" + protocol.OwnerInstructionNoteFor(m)
-	}
 	if m.ApprovalNote != "" {
 		details += "\n[agent-net] " + m.ApprovalNote
 	}

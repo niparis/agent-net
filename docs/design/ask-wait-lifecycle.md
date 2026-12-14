@@ -24,7 +24,7 @@ has no property here.
 
 Code: `internal/gateway/store_inbox.go` (create, repeat rule, answer, archive),
 `asks.go` (close, reconcile, waits), `check.go` (check answers),
-`store.go` (`AnnounceNotify`, the session report), `chief.go` (sort, withdraw),
+`store.go` (`Announce`, the session report), `chief.go` (sort, withdraw),
 `internal/daemon/waiting.go` and `local.go` (the wait and the busy turn).
 
 ## An ask

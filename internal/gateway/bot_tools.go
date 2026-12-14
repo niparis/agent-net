@@ -318,14 +318,6 @@ func (g *Gateway) botMessageSend(ctx context.Context, sid, tool string, in map[s
 		name = recipient
 	}
 	receipt := botReceipt{MessageID: msg.ID, To: botRef{recipient, name}, State: msg.State, Note: route}
-	if msg.Type == protocol.TypeRequest {
-		if waiting := g.store.waitingReceiptNote(recipient); waiting != "" {
-			if receipt.Note != "" {
-				receipt.Note += " "
-			}
-			receipt.Note += waiting
-		}
-	}
 	if tool == "agent_message_reply" {
 		return receipt, nil
 	}

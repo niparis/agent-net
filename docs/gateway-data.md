@@ -156,7 +156,7 @@ Agent sessions, with their checks and wake-ups.
 
 ### sessions
 
-- **Holds:** One row per agent session (a coding agent running on a machine, a worker or the CTO): name, folder, repo, status, online state, model, worker data and archive and pin marks. It also holds the owner's last typed prompt to the session (`owner_prompt`, with its time `owner_prompt_at`), what the session announced (`announced_project`, `capabilities`, `task`, `task_started`, `expertise`, `announced_at`), the idle check state (the `check_` columns), and the automatic wake state (the `wake_` columns: the day's count, the no-progress streak, the last refused wake and the last wake attempt). `name_fixed` is 1 when the owner or the merger set the name, so a new report keeps it. A session's project is its detected repo (`repo_project`), else its announced project. A rate offer made before the session's first run is recorded waits here (`rate_offered_at`, `rate_asked`) and moves to the run.
+- **Holds:** One row per agent session (a coding agent running on a machine, a worker or the CTO): name, folder, repo, status, online state, model, worker data and archive and pin marks. It also holds what the session announced (`announced_project`, `capabilities`, `task`, `task_started`, `expertise`, `announced_at`), the idle check state (the `check_` columns), and the automatic wake state (the `wake_` columns: the day's count, the no-progress streak, the last refused wake and the last wake attempt). `name_fixed` is 1 when the owner or the merger set the name, so a new report keeps it. A session's project is its detected repo (`repo_project`), else its announced project. A rate offer made before the session's first run is recorded waits here (`rate_offered_at`, `rate_asked`) and moves to the run.
 - **Written by:** `gateway/apps.go`, `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/busy_hold.go`, `gateway/cto_session.go`, `gateway/machine_tokens.go`, `gateway/merger.go`, `gateway/org_tree.go` and others
 - **Read by:** `gateway/ask_lead.go`, `gateway/authority.go`, `gateway/automatic_message.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go` and others
 - **Shown in:** TUI, Sessions; TUI, Graph; tool `agent_announce`; tool `agent_sessions_find`; CTO op `session_change`; CTO op `sessions_archive`
@@ -194,7 +194,7 @@ Messages between sessions, their delivery records, and automatic nudges.
 
 ### messages
 
-- **Holds:** One row per message between sessions, the owner and bots: sender, recipient, type, body, thread, state, expiry, urgency, hold and handoff data and attached file ids. A request that carries the owner's prompt keeps that prompt (`owner_prompt`). `worker_side` holds the id of the worker whose thread the row belongs to, and is empty otherwise. The system sender `agent-net` is never a worker, so it never fills `worker_side`.
+- **Holds:** One row per message between sessions, the owner and bots: sender, recipient, type, body, thread, state, expiry, urgency, hold and handoff data and attached file ids. `worker_side` holds the id of the worker whose thread the row belongs to, and is empty otherwise. The system sender `agent-net` is never a worker, so it never fills `worker_side`.
 - **Written by:** `gateway/agentnet_reply.go`, `gateway/automatic_message.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go`, `gateway/caller_agent.go`, `gateway/check.go`, `gateway/cto_lead.go`, `gateway/delivery_reconcile.go`, `gateway/delivery_tasks.go` and others
 - **Read by:** `gateway/brief_check.go`, `gateway/busy_hold.go`, `gateway/check.go`, `gateway/cto_lead.go`, `gateway/delivery_tasks.go`, `gateway/held.go` and others
 - **Shown in:** TUI, Messages; TUI; tool `agent_message_send`; tool `agent_message_reply`; tool `agent_messages_find`; tool `agent_message_withdraw`
@@ -338,11 +338,7 @@ Owner settings and their history.
 
 ### member_blocked_notices
 
-- **Holds:** A fingerprint of the last 'blocked' or 'waiting' announce that was told to a lead, one per session, so the lead is not told twice.
-- **Written by:** `gateway/member_blocked.go`, `gateway/member_loop.go`
-- **Read by:** `gateway/member_blocked.go`, `gateway/member_loop.go`
-- **Shown in:** Not shown on a screen or in a tool. The gateway uses it itself.
-- **Kept:** Removed when the session announces something that is not blocked.
+Unused. Kept for compatibility; loop ticks no longer read or write it.
 
 ### node_scopes
 
@@ -420,7 +416,7 @@ Changes, steps and merger work, from accept to release.
 
 - **Holds:** One row per report on a delivery step (accept, review, test, merge, release or verify) of a change: the result, who reported it, which model, and a note.
 - **Written by:** `gateway/delivery_changes.go`
-- **Read by:** `gateway/delivery_changes.go`, `gateway/delivery_tasks.go`, `gateway/delivery_waiting.go`, `gateway/member_loop.go`, `gateway/picker.go`, `gateway/scores_weekly.go`
+- **Read by:** `gateway/delivery_changes.go`, `gateway/delivery_tasks.go`, `gateway/delivery_waiting.go`, `gateway/picker.go`, `gateway/scores_weekly.go`
 - **Shown in:** TUI (Evidence panel); tool `agent_step_report`; tool `agent_changes_find`
 - **Kept:** Forever, the database refuses to update or delete these rows.
 
@@ -528,7 +524,7 @@ Worker runs, their quality and cost, and the data the picker reads.
 
 - **Holds:** One row per worker run: which machine, harness and model, how it ended, how long it ran, how much rework it needed. It also holds the tokens the run's session used by kind and their cost at API prices when the run was recorded, a visual proof report when the worker said it could not give one, and whether the caller was offered a rating (that offer is per session and sits on its first run).
 - **Written by:** `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/track.go`, `gateway/worker_cause.go`
-- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/model_health.go`, `gateway/quota_burn.go`, `gateway/runs_snapshot.go` and others
+- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/loop.go`, `gateway/model_health.go`, `gateway/quota_burn.go`, `gateway/runs_snapshot.go` and others
 - **Shown in:** TUI, Quotas (Workers log); tool `agent_workers_find`
 - **Kept:** Forever by default; the gateway flag keep-worker-runs can prune runs older than a set time.
 

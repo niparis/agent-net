@@ -61,15 +61,7 @@ One row per file sent between machines: sender, receiver, file name, size, check
 
 ### `member_blocked_notices`
 
-A fingerprint of the last 'blocked' or 'waiting' announce that was told to a team lead, one per session, so the lead is not told twice.
-
-- **Columns:** `session_id`, `text_hash`, `at`, `tick_hash`
-- **Rows on 2026-11-22:** 2
-- **Written by:** `gateway/member_blocked.go:blockedMemberNotice`, `gateway/member_loop.go:clearMemberTick`, `gateway/member_loop.go:recordMemberTold`
-- **Read by:** `gateway/member_blocked.go:blockedMemberNotice`, `gateway/member_loop.go:loopMembers`
-- **Shown in:** not shown to the owner
-- **Kept:** removed when the session announces something that is not blocked
-- **Note:** Audit text updated: columns text_hash and tick_hash were folded in from the lead loop tick table.
+Unused. Kept for compatibility; loop ticks no longer read or write it.
 
 ### `session_dues`
 
@@ -84,9 +76,9 @@ One row per due step a session set with agent_due: the session, what is due, the
 
 ### `sessions` (core)
 
-One row per agent session (a coding agent running on a machine, a worker, the CTO or the chief): name, folder, repo, status, online state, model, worker data and archive and pin marks. It also holds the owner's last typed prompt to the session (`owner_prompt`, with its time `owner_prompt_at`), what the session announced (`announced_project`, `capabilities`, `task`, `task_started`, `expertise`, `announced_at`), the idle check state (the `check_` columns), and the automatic wake state (the `wake_` columns: the day's count, the no-progress streak, the last refused wake and the last wake attempt). `name_fixed` is 1 when the owner or the merger set the name, so a new report keeps it. A session's project is its detected repo (`repo_project`), else its announced project.
+One row per agent session (a coding agent running on a machine, a worker, the CTO or the chief): name, folder, repo, status, online state, model, worker data and archive and pin marks. It also holds what the session announced (`announced_project`, `capabilities`, `task`, `task_started`, `expertise`, `announced_at`), the idle check state (the `check_` columns), and the automatic wake state (the `wake_` columns: the day's count, the no-progress streak, the last refused wake and the last wake attempt). `name_fixed` is 1 when the owner or the merger set the name, so a new report keeps it. A session's project is its detected repo (`repo_project`), else its announced project.
 
-- **Columns:** `id`, `node_id`, `harness`, `native_id`, `name`, `cwd`, `pid`, `status`, `delivery`, `last_seen`, `online`, `repo_root`, `repo_project`, `repo_remote`, `repo_branch`, `repo_worktree`, `mode`, `model`, `worker`, `repo_description`, `peer_trust`, `worker_started`, `tools_version`, `tools_old`, `created_at`, `waiting`, `title`, `graph_excluded`, `last_active`, `no_project`, `worker_title`, `worker_run_active`, `agent_id`, `repo_id`, `worker_run_generation`, `harness_activity`, `harness_lost`, `archived_at`, `owner_used_at`, `owner_uses`, `pinned_at`, `closed_at`, `idle_compacted_at`, `limited_until`, `limited_reason`, `worker_retained`, `busy_since`, `replaced_by`, `last_compacted_reason`, `owner_typed_at`, `started_by`, `turn_error`, `turn_error_at`, `owner_prompt`, `owner_prompt_at`, `function`, `capabilities`, `task`, `expertise`, `task_started`, `announced_at`, `name_fixed`, `announced_project`, `check_active`, `check_waiting`, `check_more`, `check_open`, `check_msgs`, `check_day`, `check_day_count`, `check_task_hash`, `check_announced_at`, `check_fingerprint`, `wake_day`, `wake_day_count`, `wake_streak`, `wake_open`, `wake_msgs`, `wake_failed_at`, `wake_failed_reason`, `wake_attempted_at`, `rate_offered_at`, `rate_asked`
+- **Columns:** `id`, `node_id`, `harness`, `native_id`, `name`, `cwd`, `pid`, `status`, `delivery`, `last_seen`, `online`, `repo_root`, `repo_project`, `repo_remote`, `repo_branch`, `repo_worktree`, `mode`, `model`, `worker`, `repo_description`, `peer_trust`, `worker_started`, `tools_version`, `tools_old`, `created_at`, `waiting`, `title`, `graph_excluded`, `last_active`, `no_project`, `worker_title`, `worker_run_active`, `agent_id`, `repo_id`, `worker_run_generation`, `harness_activity`, `harness_lost`, `archived_at`, `owner_used_at`, `owner_uses`, `pinned_at`, `closed_at`, `idle_compacted_at`, `limited_until`, `limited_reason`, `worker_retained`, `busy_since`, `replaced_by`, `last_compacted_reason`, `owner_typed_at`, `started_by`, `turn_error`, `turn_error_at`, `function`, `capabilities`, `task`, `expertise`, `task_started`, `announced_at`, `name_fixed`, `announced_project`, `check_active`, `check_waiting`, `check_more`, `check_open`, `check_msgs`, `check_day`, `check_day_count`, `check_task_hash`, `check_announced_at`, `check_fingerprint`, `wake_day`, `wake_day_count`, `wake_streak`, `wake_open`, `wake_msgs`, `wake_failed_at`, `wake_failed_reason`, `wake_attempted_at`, `rate_offered_at`, `rate_asked`
 - **Rows on 2026-11-22:** 789
 - **Written by:** `gateway/apps.go`, `gateway/bot_agent.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/busy_hold.go`, `gateway/chief.go`, `gateway/cto_session.go`, `gateway/machine_tokens.go`, `gateway/merger.go`, `gateway/org_tree.go`, `and others`
 - **Read by:** `gateway/asks_to.go`, `gateway/authority.go`, `gateway/automatic_message.go`, `gateway/bot_names.go`, `gateway/bot_session.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go`, `and others`
@@ -133,9 +125,9 @@ One row per gateway event in the audit log: time, kind, machine, session, messag
 
 ### `messages` (core)
 
-One row per message between sessions, the owner and bots: sender, recipient, type, body, thread, state, expiry, urgency, hold and handoff data and attached file ids. A request that carries the owner's prompt keeps that prompt (`owner_prompt`).
+One row per message between sessions, the owner and bots: sender, recipient, type, body, thread, state, expiry, urgency, hold and handoff data and attached file ids.
 
-- **Columns:** `id`, `conversation_id`, `parent_id`, `sender`, `recipient`, `type`, `body`, `hop`, `idem_key`, `created_at`, `expires_at`, `state`, `sender_cto`, `owner_approved`, `approval_note`, `reminded`, `worker_task`, `handed_off_by`, `is_order`, `urgent`, `held_for_busy`, `held_at`, `batch_id`, `batch_json`, `withdrawn_at`, `pair_gid`, `worker_lifecycle`, `blocked`, `worker_side`, `hold_kind`, `hold_until`, `files`, `progress`, `progress_until`, `owner_prompt`
+- **Columns:** `id`, `conversation_id`, `parent_id`, `sender`, `recipient`, `type`, `body`, `hop`, `idem_key`, `created_at`, `expires_at`, `state`, `sender_cto`, `owner_approved`, `approval_note`, `reminded`, `worker_task`, `handed_off_by`, `is_order`, `urgent`, `held_for_busy`, `held_at`, `batch_id`, `batch_json`, `withdrawn_at`, `pair_gid`, `worker_lifecycle`, `blocked`, `worker_side`, `hold_kind`, `hold_until`, `files`, `progress`, `progress_until`
 - **Rows on 2026-11-22:** 23880
 - **Written by:** `gateway/agentnet_reply.go`, `gateway/automatic_message.go`, `gateway/bot_tools.go`, `gateway/busy_hold.go`, `gateway/caller_agent.go`, `gateway/check.go`, `gateway/chief.go`, `gateway/cto_lead.go`, `gateway/delivery_reconcile.go`, `gateway/delivery_tasks.go`, `and others`
 - **Read by:** `gateway/brief_check.go`, `gateway/busy_hold.go`, `gateway/check.go`, `gateway/cto_lead.go`, `gateway/delivery_tasks.go`, `gateway/held.go`, `and others`
@@ -440,7 +432,7 @@ One row per worker start holding the difficulty judge's verdict on the task: sco
 - **Columns:** `run_id`, `session_id`, `started_at`, `assessed_at`, `reasoning`, `scope`, `coupling`, `uncertainty`, `verification`, `risk`, `d`, `label`, `bottleneck`, `confidence`, `rules_version`, `judge_harness`, `judge_model`, `reasons`, `picker_label`, `error`, `picker_note`
 - **Rows on 2026-11-22:** 2218
 - **Written by:** `gateway/worker_assessment.go:recordWorkerAssessment`
-- **Read by:** `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/store.go:AnnounceNotify`, `gateway/worker_assessment.go:WorkerAssessment`, `gateway/worker_log.go:workerRunLookups`
+- **Read by:** `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/store.go:Announce`, `gateway/worker_assessment.go:WorkerAssessment`, `gateway/worker_log.go:workerRunLookups`
 - **Shown in:** TUI: Quotas (Workers log, Difficulty details), tool: agent_workers_find
 - **Kept:** for ever
 
@@ -462,7 +454,7 @@ One row per worker run: which machine, harness and model, how it ended, how long
 - **Columns:** `id`, `node_id`, `session_id`, `harness`, `model`, `outcome`, `started_at`, `ended_at`, `run_seconds`, `continue_count`, `fix_count`, `caller`, `difficulty`, `counters_known`, `touches`, `difficulty_used`, `auto_continue_count`, `task_id`, `midrun_count`, `caller_session_id`, `caller_agent_id`, `files_changed`, `lines_changed`, `worker_complete`, `early_quit`, `struggle_failed`, `struggle_repeats`, `struggle_retries`, `struggle_exploration`, `struggle_env`, `struggle_top`, `struggle_trace`, `struggle_capped`, `cause`, `usage_in`, `usage_out`, `usage_reasoning`, `usage_cache_read`, `usage_cache_write`, `cost_usd`, `run_generation`, `proof_unavailable`, `offered_at`, `rate_asked`
 - **Rows on 2026-11-22:** 2637
 - **Written by:** `gateway/session_replace.go`, `gateway/store_record.go`, `gateway/track.go`, `gateway/worker_cause.go`
-- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/loop.go`, `gateway/member_loop.go`, `gateway/quota_burn.go`, `gateway/runs_snapshot.go`, `and others`
+- **Read by:** `gateway/context_resolver.go`, `gateway/delivery_tasks.go`, `gateway/loop.go`, `gateway/quota_burn.go`, `gateway/runs_snapshot.go`, `and others`
 - **Shown in:** TUI, Quotas (Workers log), tool `agent_workers_find`
 - **Kept:** Forever by default; the gateway flag keep-worker-runs can prune runs older than a set time.
 
@@ -487,7 +479,7 @@ One row per change (a branch of work) that a worker or session has submitted for
 - **Columns:** `seq`, `id`, `project`, `machine`, `branch`, `target_branch`, `base_commit`, `head_commit`, `uncommitted`, `revision`, `origin`, `caller`, `title`, `difficulty`, `state`, `merged_commit`, `created_at`, `updated_at`, `risk`, `sensitive_path`, `done`
 - **Rows on 2026-11-22:** 1203
 - **Written by:** `gateway/delivery_changes.go:writeChange`, `gateway/session_replace.go:ReplaceSession`
-- **Read by:** `gateway/brief_check.go:openChangeBriefs`, `gateway/caller_agent.go:sessionActsForCaller`, `gateway/caller_agent.go:unownedCallerTasks`, `gateway/caller_agent.go:wakeCallerAgent`, `gateway/delivery_approval.go:answerDeliveryApproval`, `gateway/delivery_changes.go:ListChanges`, `gateway/delivery_changes.go:changeView`, `gateway/delivery_changes.go:queryChange`, `gateway/delivery_reconcile.go:repairExternalDone`, `gateway/delivery_tasks.go:backfillDeliveryTasks`, `gateway/delivery_tasks.go:checkStuckStepTasks`, `gateway/delivery_tasks.go:dispatchStepTasks`, `gateway/delivery_tasks.go:holds`, `gateway/delivery_tasks.go:retireObsoleteStepTasks`, `gateway/delivery_tasks.go:retireStepMessages`, `gateway/delivery_tasks.go:retireUnlinkedStepMessages`, `gateway/delivery_tasks.go:stepMessageCurrent`, `gateway/delivery_tasks.go:stepTaskDeliverable`, `gateway/delivery_tasks.go:storeStepTaskMessagesInternal`, `gateway/delivery_tasks.go:wakeOfflineStepOwners`, `gateway/graph_lifecycle.go:lifecycleReferences`, `gateway/member_loop.go:memberWorkerLines`, `gateway/merger.go:mergerLifecycleMigration`, `gateway/merger.go:resetConfiguredMergerTasks`, `gateway/merger.go:resetStoppedMergerTasks`, `gateway/nudge_batch.go:dueNudgeSessions`, `gateway/owed_replies.go:initOwedRepliesLiveSince`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/session_replace.go:ReplaceSession`, `gateway/session_replace.go:moveStepNotices`, `gateway/session_stall.go:announcedDone`, `gateway/store.go:messagesThreadTriggersSQL`, `gateway/store_graph.go:SetDeliveryOwner`, `gateway/worker_hints.go:RecentWorkerChanges`
+- **Read by:** `gateway/brief_check.go:openChangeBriefs`, `gateway/caller_agent.go:sessionActsForCaller`, `gateway/caller_agent.go:unownedCallerTasks`, `gateway/caller_agent.go:wakeCallerAgent`, `gateway/delivery_approval.go:answerDeliveryApproval`, `gateway/delivery_changes.go:ListChanges`, `gateway/delivery_changes.go:changeView`, `gateway/delivery_changes.go:queryChange`, `gateway/delivery_reconcile.go:repairExternalDone`, `gateway/delivery_tasks.go:backfillDeliveryTasks`, `gateway/delivery_tasks.go:checkStuckStepTasks`, `gateway/delivery_tasks.go:dispatchStepTasks`, `gateway/delivery_tasks.go:holds`, `gateway/delivery_tasks.go:retireObsoleteStepTasks`, `gateway/delivery_tasks.go:retireStepMessages`, `gateway/delivery_tasks.go:retireUnlinkedStepMessages`, `gateway/delivery_tasks.go:stepMessageCurrent`, `gateway/delivery_tasks.go:stepTaskDeliverable`, `gateway/delivery_tasks.go:storeStepTaskMessagesInternal`, `gateway/delivery_tasks.go:wakeOfflineStepOwners`, `gateway/graph_lifecycle.go:lifecycleReferences`, `gateway/merger.go:mergerLifecycleMigration`, `gateway/merger.go:resetConfiguredMergerTasks`, `gateway/merger.go:resetStoppedMergerTasks`, `gateway/nudge_batch.go:dueNudgeSessions`, `gateway/owed_replies.go:initOwedRepliesLiveSince`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/session_replace.go:ReplaceSession`, `gateway/session_replace.go:moveStepNotices`, `gateway/session_stall.go:announcedDone`, `gateway/store.go:messagesThreadTriggersSQL`, `gateway/store_graph.go:SetDeliveryOwner`, `gateway/worker_hints.go:RecentWorkerChanges`
 - **Shown in:** TUI (Delivery and Change panels), tool: agent_changes_find, tool: agent_change_submit
 - **Kept:** for ever
 
@@ -498,7 +490,7 @@ One row per report on a delivery step (accept, review, test, merge, release or v
 - **Columns:** `seq`, `change_id`, `revision`, `step`, `for_step`, `after_merge`, `result`, `commit_hash`, `fields`, `by_session`, `reported_by`, `by_model`, `by_model_family`, `note`, `at`
 - **Rows on 2026-11-22:** 6539
 - **Written by:** `gateway/delivery_changes.go:insertEvidence`
-- **Read by:** `gateway/delivery_changes.go:changeEvidence`, `gateway/delivery_changes.go:reopenOwnReport`, `gateway/delivery_tasks.go:checkNodeTask`, `gateway/delivery_waiting.go:(package level)`, `gateway/member_loop.go:memberWorkerLines`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/scores_weekly.go:ScoresWeeklyAt`
+- **Read by:** `gateway/delivery_changes.go:changeEvidence`, `gateway/delivery_changes.go:reopenOwnReport`, `gateway/delivery_tasks.go:checkNodeTask`, `gateway/delivery_waiting.go:(package level)`, `gateway/picker.go:pickerTaskRecordsUsing`, `gateway/scores_weekly.go:ScoresWeeklyAt`
 - **Shown in:** TUI (Evidence panel), tool: agent_step_report, tool: agent_changes_find
 - **Kept:** for ever, the database refuses to update or delete these rows
 - **Note:** Append-only: triggers abort UPDATE and DELETE.
@@ -558,7 +550,7 @@ One row per connected app (a bot or other OAuth client), and, after the fold, pe
 - **Columns:** `id`, `name`, `kind`, `client_id`, `client_name`, `redirect_uris`, `created_at`, `last_used_at`, `revoked_at`, `grants`, `state`, `grant_types`, `response_types`, `token_endpoint_auth_method`, `source`
 - **Rows on 2026-11-22:** 2
 - **Written by:** `gateway/apps.go:CreateApp`, `gateway/apps.go:RenameApp`, `gateway/apps.go:RevokeApp`, `gateway/apps.go:SetAppGrant`, `gateway/apps.go:appForToken`, `gateway/oauth_store.go:ApprovePending`
-- **Read by:** `gateway/apps.go:ListApps`, `gateway/apps.go:RotateRefresh`, `gateway/apps.go:SetAppGrant`, `gateway/apps.go:appForToken`, `gateway/apps.go:issueFamilyToken`, `gateway/bot_agent.go:(package level)`, `gateway/bot_agent.go:addBotGraph`, `gateway/bot_mcp_grant.go:AppGrants`, `gateway/bot_names.go:botNames`, `gateway/bot_names.go:touchBotNamed`, `gateway/bot_session.go:touchBot`, `gateway/oauth_store.go:CleanupOAuth`, `gateway/oauth_store.go:newOAuthPending`, `gateway/oauth_store.go:oauthStatus`, `gateway/oauth_store.go:refreshOAuth`, `gateway/oauth_store.go:registerOAuthClient`, `gateway/store.go:AnnounceNotify`, `gateway/usage.go:SessionCounts`
+- **Read by:** `gateway/apps.go:ListApps`, `gateway/apps.go:RotateRefresh`, `gateway/apps.go:SetAppGrant`, `gateway/apps.go:appForToken`, `gateway/apps.go:issueFamilyToken`, `gateway/bot_agent.go:(package level)`, `gateway/bot_agent.go:addBotGraph`, `gateway/bot_mcp_grant.go:AppGrants`, `gateway/bot_names.go:botNames`, `gateway/bot_names.go:touchBotNamed`, `gateway/bot_session.go:touchBot`, `gateway/oauth_store.go:CleanupOAuth`, `gateway/oauth_store.go:newOAuthPending`, `gateway/oauth_store.go:oauthStatus`, `gateway/oauth_store.go:refreshOAuth`, `gateway/oauth_store.go:registerOAuthClient`, `gateway/store.go:Announce`, `gateway/usage.go:SessionCounts`
 - **Shown in:** TUI: Settings, CTO: apps_list, CTO: app_grant, CTO: app_ungrant, CTO: app_rename, CTO: app_revoke
 - **Kept:** for ever; a revoked app is only marked revoked
 - **Note:** Planned by the Apps and sign-in rework, which is still being written. Rows in state registered are not connected apps and are never shown as such.

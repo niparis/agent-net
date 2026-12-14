@@ -467,6 +467,11 @@ END;
 	// the CTO. Its session stays, as an ordinary session.
 	`DELETE FROM gateway_state WHERE key IN ('chief_session','chief_cleared');
 DELETE FROM setting_values WHERE key IN ('chief.model','chief.brief_time')`,
+	// Remove the retired request prompt stamp and its pending session text.
+	`DROP INDEX IF EXISTS messages_owner_prompt;
+ALTER TABLE messages DROP COLUMN owner_prompt;
+ALTER TABLE sessions DROP COLUMN owner_prompt;
+ALTER TABLE sessions DROP COLUMN owner_prompt_at`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
@@ -1616,21 +1621,12 @@ func (s *Store) SetNodeOffline(nodeID string) error {
 // not taken from the agent either: it comes from the project's AGENTS.md (see
 // RepoInfo.Description), so a "function" in the request is ignored.
 func (s *Store) Announce(nodeID string, p protocol.ProfileAnnounce) (protocol.Profile, error) {
-	prof, _, err := s.AnnounceNotify(nodeID, p)
-	return prof, err
-}
-
-// AnnounceNotify is Announce for the gateway's request handler. It also
-// returns the message that tells a lead its member is blocked or waiting,
-// when this announce caused one (decision 0111). The message is stored; the
-// caller dispatches it.
-func (s *Store) AnnounceNotify(nodeID string, p protocol.ProfileAnnounce) (protocol.Profile, *protocol.Message, error) {
 	owner, err := s.SessionNode(p.SessionID)
 	if err != nil {
-		return protocol.Profile{}, nil, err
+		return protocol.Profile{}, err
 	}
 	if owner != nodeID {
-		return protocol.Profile{}, nil, reject("unknown session %q", p.SessionID)
+		return protocol.Profile{}, reject("unknown session %q", p.SessionID)
 	}
 	p.Task = strings.TrimSpace(p.Task)
 	p.Expertise = protocol.CleanExpertise(p.Expertise)
@@ -1647,7 +1643,7 @@ func (s *Store) AnnounceNotify(nodeID string, p protocol.ProfileAnnounce) (proto
 	// The time of the session's earlier announce, for the asks it left open.
 	var previousAnnounce int64
 	if err := s.db.QueryRow(`SELECT announced_at FROM sessions WHERE id=?`, p.SessionID).Scan(&previousAnnounce); err != nil && err != sql.ErrNoRows {
-		return protocol.Profile{}, nil, err
+		return protocol.Profile{}, err
 	}
 	_, err = s.db.Exec(`UPDATE sessions SET
 		announced_project=CASE WHEN ?='' THEN announced_project ELSE ? END,
@@ -1658,26 +1654,22 @@ func (s *Store) AnnounceNotify(nodeID string, p protocol.ProfileAnnounce) (proto
 		announced_at=? WHERE id=?`,
 		p.Project, p.Project, p.Capabilities == nil, caps, p.Task, p.Task, taskStarted, p.Task, p.Task, p.Expertise, p.Expertise, now, p.SessionID)
 	if err != nil {
-		return protocol.Profile{}, nil, err
+		return protocol.Profile{}, err
 	}
 	if err := s.answerCheck(p.SessionID, p.Task, p.Waiting); err != nil {
-		return protocol.Profile{}, nil, err
+		return protocol.Profile{}, err
 	}
 	if err := s.recordCheckAnnounce(p.SessionID, p.Waiting); err != nil {
-		return protocol.Profile{}, nil, err
+		return protocol.Profile{}, err
 	}
 	if err := s.loopAnnounce(p.SessionID, p.Task); err != nil {
-		return protocol.Profile{}, nil, err
-	}
-	notice, err := s.blockedMemberNotice(p)
-	if err != nil {
-		return protocol.Profile{}, nil, err
+		return protocol.Profile{}, err
 	}
 	a, ok, err := s.Agent(p.SessionID)
 	if err != nil || !ok {
-		return protocol.Profile{}, nil, err
+		return protocol.Profile{}, err
 	}
-	return a.Profile, notice, nil
+	return a.Profile, nil
 }
 
 // agentSelectTemplate is the select of an agent row. Two of its values count
@@ -1847,9 +1839,6 @@ func (s *Store) agentRead(sessionID string) (protocol.AgentView, bool, error) {
 	if err := s.applyLoops(one); err != nil {
 		return a, false, err
 	}
-	if err := s.applyEndedWorkerNotes(one); err != nil {
-		return a, false, err
-	}
 	return one[0], true, nil
 }
 
@@ -1931,9 +1920,6 @@ func (s *Store) agentsRead(f protocol.QueryAgents) ([]protocol.AgentView, error)
 		return nil, err
 	}
 	if err := s.applyPending(out); err != nil {
-		return nil, err
-	}
-	if err := s.applyEndedWorkerNotes(out); err != nil {
 		return nil, err
 	}
 	if err := s.applyAgentScopes(out); err != nil {
@@ -2057,7 +2043,7 @@ func (s *Store) agentsBaseOwned(selectSQL string, f protocol.QueryAgents, owners
 
 const msgSelect = `SELECT m.id, m.conversation_id, m.parent_id, m.sender, m.recipient, m.type, m.body, m.hop,
 	m.idem_key, m.created_at, m.expires_at, m.state, COALESCE((SELECT d.detail FROM deliveries d WHERE d.message_id=m.id AND d.state=m.state ORDER BY d.rowid DESC LIMIT 1),'') || COALESCE((SELECT ' (retry ' || attempts || ' scheduled)' FROM delivery_retries WHERE message_id=m.id AND m.state='failed'),''),
-	COALESCE(s.name,''), COALESCE(s.harness, ''), COALESCE(s.worker, '') != '', m.sender_cto, m.owner_approved, EXISTS(SELECT 1 FROM graph_outcomes go WHERE go.overrule_message_id=m.id), m.approval_note, substr(m.owner_prompt,1,200),
+	COALESCE(s.name,''), COALESCE(s.harness, ''), COALESCE(s.worker, '') != '', m.sender_cto, m.owner_approved, EXISTS(SELECT 1 FROM graph_outcomes go WHERE go.overrule_message_id=m.id), m.approval_note,
 	m.files, m.worker_task, m.is_order,
 	m.urgent, m.held_for_busy, m.batch_json, m.batch_id
 	FROM messages m LEFT JOIN sessions s ON s.id = m.sender`
@@ -2068,7 +2054,7 @@ func scanMessage(sc interface{ Scan(...any) error }) (protocol.Message, error) {
 	var files, batchJSON string
 	var workerTask sql.NullBool
 	err := sc.Scan(&m.ID, &m.ConversationID, &m.ParentID, &m.From, &m.To, &m.Type, &m.Body, &m.Hop,
-		&m.IdempotencyKey, &created, &expires, &m.State, &m.DeliveryDetail, &m.FromName, &m.FromHarness, &m.FromWorker, &m.FromCTO, &m.OwnerApproved, &m.Overruled, &m.ApprovalNote, &m.OwnerInstruction, &files, &workerTask, &m.IsOrder,
+		&m.IdempotencyKey, &created, &expires, &m.State, &m.DeliveryDetail, &m.FromName, &m.FromHarness, &m.FromWorker, &m.FromCTO, &m.OwnerApproved, &m.Overruled, &m.ApprovalNote, &files, &workerTask, &m.IsOrder,
 		&m.Urgent, &m.HeldForBusy, &batchJSON, &m.BatchCarrier)
 	if workerTask.Valid {
 		m.WorkerTask = &workerTask.Bool
@@ -2548,11 +2534,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string) (msg protocol.Me
 	if len(p.Files) > 0 {
 		m.Files = p.Files
 	}
-	if m.ParentID == "" && !threaded && !m.FromCTO {
-		if err := s.signalRequest(tx, m); err != nil {
-			return msg, false, err
-		}
-	}
 	if p.Outcome != "" {
 		if parent.Type != protocol.TypeRequest {
 			desc := parent.Type
@@ -2936,13 +2917,6 @@ func (s *Store) ApplyDeliveryReport(id, state, detail string) (notice protocol.M
 				return protocol.Message{}, false, err
 			}
 		}
-		// A request delivered to a session that waits for its user: tell the
-		// sender once per wait (decision 0057).
-		if state == protocol.StateDelivered {
-			if notice, noticed, err = s.waitingNotice(tx, id); err != nil {
-				return protocol.Message{}, false, err
-			}
-		}
 	}
 	if err = tx.Commit(); err != nil {
 		return protocol.Message{}, false, err
@@ -3205,11 +3179,6 @@ func conversationsPageSQL(normalWhere, systemWhere, cursor string, limit int) (s
 		WHERE ` + conversationsRowWhere("m") + `
 		GROUP BY m.pair_gid
 	),
-	cited AS MATERIALIZED (
-		SELECT DISTINCT b.pair_gid AS gid
-		FROM messages b
-		WHERE b.owner_prompt <> '' AND b.pair_gid IN (SELECT gid FROM page) AND ` + systemWhere + `
-	),
 	sys AS MATERIALIZED (
 		SELECT p.gid,
 			(SELECT b.body FROM messages b INDEXED BY messages_normal_threads
@@ -3224,15 +3193,13 @@ func conversationsPageSQL(normalWhere, systemWhere, cursor string, limit int) (s
 	SELECT p.gid, p.last_at, m.id, m.sender, m.recipient, m.body, m.state, m.sender_cto, m.type, t.n,
 		COALESCE(fs.name,''),
 		COALESCE(rs.name,''),
-		m.owner_prompt <> '',
 		COALESCE(fs.harness, ''), COALESCE(rs.harness, ''),
-		CASE WHEN t.direct_owner <> 0 OR c.gid IS NOT NULL THEN 1 ELSE 0 END, t.blocked, t.system,
+		CASE WHEN t.direct_owner <> 0 THEN 1 ELSE 0 END, t.blocked, t.system,
 		COALESCE(s.body, ''), COALESCE(s.recipient, ''), p.total
 	FROM page p
 	JOIN latest l ON l.gid = p.gid
 	JOIN messages m ON m.rowid = l.rid
 	JOIN totals t ON t.gid = p.gid
-	LEFT JOIN cited c ON c.gid = p.gid
 	LEFT JOIN sys s ON s.gid = p.gid
 	LEFT JOIN sessions fs ON fs.id = m.sender
 	LEFT JOIN sessions rs ON rs.id = m.recipient
@@ -3282,7 +3249,6 @@ func conversationsWorkerPageSQL(cursor string, limit int) (string, []any) {
 	SELECT p.gid, p.last_at, m.id, m.sender, m.recipient, m.body, m.state, m.sender_cto, m.type, p.n,
 		COALESCE(fs.name,''),
 		COALESCE(rs.name,''),
-		m.owner_prompt <> '',
 		COALESCE(fs.harness, ''), COALESCE(rs.harness, ''), 0,
 		CASE WHEN p.blocked <> 0 THEN 1 ELSE 0 END, 0, '', '', p.total
 	FROM latest p
@@ -3451,10 +3417,10 @@ func (s *Store) scanConversations(sqlText string, args ...any) ([]protocol.Conve
 	for rows.Next() {
 		var v protocol.ConversationView
 		var at int64
-		var senderCTO, ownerInstruction, ownerNamed, blocked, system int
+		var senderCTO, ownerNamed, blocked, system int
 		var typ string
 		if err := rows.Scan(&v.ID, &at, &v.LastMessageID, &v.From, &v.To, &v.LastLine, &v.State,
-			&senderCTO, &typ, &v.Count, &v.FromName, &v.ToName, &ownerInstruction,
+			&senderCTO, &typ, &v.Count, &v.FromName, &v.ToName,
 			&v.FromHarness, &v.ToHarness, &ownerNamed, &blocked, &system, &v.SystemLine, &v.SystemTo,
 			&total); err != nil {
 			return nil, 0, err
@@ -3464,7 +3430,6 @@ func (s *Store) scanConversations(sqlText string, args ...any) ([]protocol.Conve
 		v.LastLine = conversationLine(v.LastLine)
 		v.SystemLine = conversationLine(v.SystemLine)
 		v.FromCTO = senderCTO != 0
-		v.OwnerInstruction = ownerInstruction != 0
 		v.OwnerNamed = ownerNamed != 0
 		v.Blocked = blocked != 0
 		v.System = system != 0

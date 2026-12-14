@@ -160,9 +160,6 @@ func (lc *localConn) policyCall(ctx context.Context, client string, ls *localSes
 		d.whenClaudeOwnerPrompt(ctx, p, func(ctx context.Context, owner bool) {
 			text := ""
 			if owner {
-				if segments := protocol.OwnerTypedSegments(p.Prompt); len(segments) > 0 {
-					_, _ = d.call(ctx, "signal.prompt", map[string]string{"session_id": sid, "prompt": strings.Join(segments, " ")})
-				}
 				text = p.Prompt
 			} else {
 				// The entry was missing or named no origin. Keep the prompt

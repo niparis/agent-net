@@ -1,0 +1,24 @@
+1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy  14:05:00
+[ Agents ]    Workers      System
+you→ owner · ~ waiting · ✓ answered · gw held · ⚡ burst · ! held or blocked
+╭─Threads──────────────────────────────────────────────────────p: all / search─╮
+│   ~ tenebrae-53 ↔ ended session                                   1m · 1 msg │
+│     Review the change and report the result.                                 │
+│ ▸ ! ci-runner ↔ tenebrae-53                                      2m · 2 msgs │
+│     loading body                                                             │
+│   ✓ tenebrae-53 ↔ strategies                                     8m · 2 msgs │
+│ 3 threads · 1 system event                                                   │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─Conversation─────────────────────────────────────────────────────────────────╮
+│ ci-runner ↔ tenebrae-53                                                      │
+│ ▸ 29 Oct 14:01  ci-runner · m_3                                              │
+│     loading body                                                             │
+│                                                                              │
+│   29 Oct 14:02  tenebrae-53 · m_4                                            │
+│     loading body                                                             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+up/down thread  left/right msg  enter body  end latest  c CTO  ? help  q quit

@@ -226,7 +226,7 @@ func sessionRow(a protocol.AgentView, full bool, now time.Time, name func(string
 		ModelDrift:         protocol.ModelDrift(a.RequestedModel, a.Model),
 		Online:             a.Online,
 		Status:             a.Status,
-		Task:               a.Profile.TaskLine(),
+		Task:               a.Profile.Task,
 		LastSeen:           rfc3339(a.LastSeen),
 		Parent:             a.Parent,
 		NoParent:           a.NoParent,

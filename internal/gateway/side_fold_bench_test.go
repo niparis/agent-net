@@ -3,7 +3,6 @@ package gateway
 import (
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -153,27 +152,6 @@ func BenchmarkSideFoldAutoDefect(b *testing.B) {
 			})
 		})
 	}
-}
-
-func BenchmarkSideFoldMemberBlocked(b *testing.B) {
-	s, _ := newTestStore(b)
-	for i := 0; i < 500; i++ {
-		benchExec(b, s, `INSERT INTO member_blocked_notices(session_id,text_hash,at) VALUES(?,?,?)`, fmt.Sprintf("s_%d", i), "h", 1)
-	}
-	b.Run("NoticeUpsert", func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
-			benchExec(b, s, `INSERT INTO member_blocked_notices(session_id,text_hash,at) VALUES(?,?,?)
-				ON CONFLICT(session_id) DO UPDATE SET text_hash=excluded.text_hash,at=excluded.at`,
-				fmt.Sprintf("s_%d", i%500), fmt.Sprintf("h%d", i), time.Now().UnixNano())
-		}
-	})
-	b.Run("RecordTold", func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
-			if err := s.recordMemberTold(s.db, []memberTold{{session: fmt.Sprintf("s_%d", i%500), key: fmt.Sprintf("k%d", i)}}); err != nil {
-				b.Fatal(err)
-			}
-		}
-	})
 }
 
 func BenchmarkSideFoldFriction(b *testing.B) {
