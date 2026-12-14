@@ -22,6 +22,99 @@ type state struct {
 	assessmentMu sync.Mutex
 }
 
+// columnMigration is one column a table gains when a database from an older
+// version opens. afterAdd runs once, right after the column is added, to fill
+// the rows that were there before it.
+type columnMigration struct {
+	table, name, spec, afterAdd string
+}
+
+// stateColumns are the columns the daemon database gained after its tables
+// shipped. The order is the order a table gains them in.
+var stateColumns = []columnMigration{
+	// A Claude message Claude Code holds for review is recorded on its
+	// delivery row, so a daemon restart does not report it again and a later
+	// release can be told from a first delivery. The frame columns describe
+	// what Claude Code sees: its reply socket, the size and first line in a
+	// hold notice, and the exact frame content a release writes back.
+	{"claude_deliveries", "held_at", "held_at INTEGER NOT NULL DEFAULT 0", ""},
+	{"claude_deliveries", "released_at", "released_at INTEGER NOT NULL DEFAULT 0", ""},
+	{"claude_deliveries", "frame", "frame TEXT NOT NULL DEFAULT ''", ""},
+	{"claude_deliveries", "reply_sock", "reply_sock TEXT NOT NULL DEFAULT ''", ""},
+	{"claude_deliveries", "preview", "preview TEXT NOT NULL DEFAULT ''", ""},
+	{"claude_deliveries", "frame_lines", "frame_lines INTEGER NOT NULL DEFAULT 0", ""},
+	{"claude_deliveries", "frame_chars", "frame_chars INTEGER NOT NULL DEFAULT 0", ""},
+	{"claude_deliveries", "frame_chars16", "frame_chars16 INTEGER NOT NULL DEFAULT 0", ""},
+	{"claude_deliveries", "frame_hash", "frame_hash TEXT NOT NULL DEFAULT ''", ""},
+	{"claude_deliveries", "held_entry", "held_entry TEXT NOT NULL DEFAULT ''", ""},
+	{"cleanup_worktrees", "harness", "harness TEXT NOT NULL DEFAULT ''", ""},
+	{"cleanup_worktrees", "retain_until", "retain_until INTEGER NOT NULL DEFAULT 0", ""},
+	{"cleanup_worktrees", "dirty_logged_at", "dirty_logged_at INTEGER NOT NULL DEFAULT 0", ""},
+	{"cleanup_worktrees", "retain_head", "retain_head TEXT NOT NULL DEFAULT ''", ""},
+	{"cleanup_worktrees", "held_until", "held_until INTEGER NOT NULL DEFAULT 0", ""},
+	// A database from before the notes line shared the charter row gains the
+	// column. An older row keeps "" and so has no notes hash yet.
+	{"charter_sent", "notes_hash", "notes_hash TEXT NOT NULL DEFAULT ''", ""},
+	// harness_ref is what a harness needs to find its worker again: the
+	// background session ID of a Claude worker, the address of a Codex one.
+	{"workers", "harness_ref", "harness_ref TEXT NOT NULL DEFAULT ''", ""},
+	// state is the delivery record of a message (decision 0053). A table with
+	// only delivered messages keeps them delivered.
+	{"delivered", "state", "state TEXT NOT NULL DEFAULT 'delivered'", ""},
+	// task_text is the short task line shown for a worker. resumable is 1 for
+	// a worker that ended after its hand-back and whose harness session is
+	// kept, so a message from its owner can start it again. reported says the
+	// gateway has been told that it ended.
+	{"workers", "run_generation", "run_generation INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "task_text", "task_text TEXT NOT NULL DEFAULT ''", ""},
+	{"workers", "failure", "failure TEXT NOT NULL DEFAULT ''", ""},
+	{"workers", "title", "title TEXT NOT NULL DEFAULT ''", ""},
+	{"workers", "resumable", "resumable INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "reported", "reported INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "task_full", "task_full TEXT NOT NULL DEFAULT ''", ""},
+	{"workers", "permissions", "permissions TEXT NOT NULL DEFAULT ''", ""},
+	{"workers", "done_partial", "done_partial INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "continue_count", "continue_count INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "fix_count", "fix_count INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "continue_run", "continue_run INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "fix_run", "fix_run INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "pending_handback", "pending_handback INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "pending_partial", "pending_partial INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "difficulty_asked", "difficulty_asked TEXT NOT NULL DEFAULT ''", ""},
+	{"workers", "difficulty_used", "difficulty_used TEXT NOT NULL DEFAULT ''", ""},
+	{"workers", "touches", "touches TEXT NOT NULL DEFAULT ''", ""},
+	{"workers", "auto_continue", "auto_continue INTEGER NOT NULL DEFAULT 1", ""},
+	{"workers", "auto_continue_count", "auto_continue_count INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "auto_continue_run", "auto_continue_run INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "task_id", "task_id TEXT NOT NULL DEFAULT ''", ""},
+	{"workers", "midrun_count", "midrun_count INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "midrun_run", "midrun_run INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "notice_since_request", "notice_since_request INTEGER NOT NULL DEFAULT 0", ""},
+	{"workers", "change_id", "change_id TEXT NOT NULL DEFAULT ''", ""},
+	{"workers", "fixes", "fixes TEXT NOT NULL DEFAULT ''", ""},
+	{"workers", "run_evidence", "run_evidence TEXT NOT NULL DEFAULT 'null'", ""},
+	// A row from before midrun_seen was kept has a task and so has seen one.
+	{"workers", "midrun_seen", "midrun_seen INTEGER NOT NULL DEFAULT 0", `UPDATE workers SET midrun_seen=1 WHERE task_msg<>''`},
+	{"workers", "owner_name", "owner_name TEXT NOT NULL DEFAULT ''", ""},
+	{"cto", "graph_after", "graph_after INTEGER NOT NULL DEFAULT 0", ""},
+	{"cto", "claude_session_id", "claude_session_id TEXT NOT NULL DEFAULT ''", ""},
+	{"cto", "claude_graph_after", "claude_graph_after INTEGER NOT NULL DEFAULT 0", ""},
+	{"cto", "active_harness", "active_harness TEXT NOT NULL DEFAULT 'opencode'", ""},
+	{"cto", "opencode_model", "opencode_model TEXT NOT NULL DEFAULT ''", ""},
+	{"cto", "claude_model", "claude_model TEXT NOT NULL DEFAULT ''", ""},
+	{"cto", "models_migrated", "models_migrated INTEGER NOT NULL DEFAULT 0", ""},
+	{"cto", "models", "models TEXT NOT NULL DEFAULT ''", ""},
+	{"cto", "active_model", "active_model TEXT NOT NULL DEFAULT ''", ""},
+	{"cto", "conversations_migrated", "conversations_migrated INTEGER NOT NULL DEFAULT 0", ""},
+	{"cto", "codex_model", "codex_model TEXT NOT NULL DEFAULT ''", ""},
+	{"cto", "stopped_by_owner", "stopped_by_owner INTEGER NOT NULL DEFAULT 0", ""},
+	{"cto", "running_at_stop", "running_at_stop TEXT NOT NULL DEFAULT ''", ""},
+	{"cto_actions", "harness", "harness TEXT NOT NULL DEFAULT 'opencode'", ""},
+	// Before per-harness model settings, opencode_model remembered the model
+	// last applied to the live OpenCode conversation.
+	{"cto", "opencode_last_model", "opencode_last_model TEXT NOT NULL DEFAULT ''", `UPDATE cto SET opencode_last_model=opencode_model`},
+}
+
 func openState(dir string) (*state, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -87,31 +180,6 @@ CREATE TABLE IF NOT EXISTS workers (
 	if err == nil {
 		_, err = db.Exec(claudeDeliveriesSchema)
 	}
-	// A Claude message Claude Code holds for review is recorded on its
-	// delivery row, so a daemon restart does not report it again and a later
-	// release can be told from a first delivery. The frame columns describe
-	// what Claude Code sees: its reply socket, the size and first line in a
-	// hold notice, and the exact frame content a release writes back.
-	for _, col := range []struct{ name, def string }{
-		{"held_at", "INTEGER NOT NULL DEFAULT 0"},
-		{"released_at", "INTEGER NOT NULL DEFAULT 0"},
-		{"frame", "TEXT NOT NULL DEFAULT ''"},
-		{"reply_sock", "TEXT NOT NULL DEFAULT ''"},
-		{"preview", "TEXT NOT NULL DEFAULT ''"},
-		{"frame_lines", "INTEGER NOT NULL DEFAULT 0"},
-		{"frame_chars", "INTEGER NOT NULL DEFAULT 0"},
-		{"frame_chars16", "INTEGER NOT NULL DEFAULT 0"},
-		{"frame_hash", "TEXT NOT NULL DEFAULT ''"},
-		{"held_entry", "TEXT NOT NULL DEFAULT ''"},
-	} {
-		var has int
-		if err == nil {
-			err = db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('claude_deliveries') WHERE name=?`, col.name).Scan(&has)
-		}
-		if err == nil && has == 0 {
-			_, err = db.Exec(`ALTER TABLE claude_deliveries ADD COLUMN ` + col.name + ` ` + col.def)
-		}
-	}
 	// A row from a build before frames were described has frame "", so no hold
 	// or release can be tied to it. Filling that column here would run a write
 	// at every start; a notice for such a row is logged and marks nothing.
@@ -128,190 +196,9 @@ CREATE TABLE IF NOT EXISTS workers (
 		db.Close()
 		return nil, err
 	}
-	var hasCleanupHarness int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('cleanup_worktrees') WHERE name='harness'`).Scan(&hasCleanupHarness); err != nil {
+	if err := ensureColumns(db, stateColumns); err != nil {
 		db.Close()
 		return nil, err
-	}
-	if hasCleanupHarness == 0 {
-		if _, err := db.Exec(`ALTER TABLE cleanup_worktrees ADD COLUMN harness TEXT NOT NULL DEFAULT ''`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	for _, col := range []string{"retain_until", "dirty_logged_at", "retain_head", "held_until"} {
-		var has int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('cleanup_worktrees') WHERE name=?`, col).Scan(&has); err != nil {
-			db.Close()
-			return nil, err
-		}
-		if has == 0 {
-			spec := ` INTEGER NOT NULL DEFAULT 0`
-			if col == "retain_head" {
-				spec = ` TEXT NOT NULL DEFAULT ''`
-			}
-			if _, err := db.Exec(`ALTER TABLE cleanup_worktrees ADD COLUMN ` + col + spec); err != nil {
-				db.Close()
-				return nil, err
-			}
-		}
-	}
-	// A database from before the notes line shared the charter row gains the
-	// column. An older row keeps "" and so has no notes hash yet.
-	var hasNotesHash int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('charter_sent') WHERE name='notes_hash'`).Scan(&hasNotesHash); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if hasNotesHash == 0 {
-		if _, err := db.Exec(`ALTER TABLE charter_sent ADD COLUMN notes_hash TEXT NOT NULL DEFAULT ''`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	// harness_ref is what a harness needs to find its worker again: the
-	// background session ID of a Claude worker, the address of a Codex one.
-	// A table from an older version does not have it.
-	var hasRef int
-	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('workers') WHERE name = 'harness_ref'`).Scan(&hasRef)
-	if hasRef == 0 {
-		if _, err := db.Exec(`ALTER TABLE workers ADD COLUMN harness_ref TEXT NOT NULL DEFAULT ''`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	// state is the delivery record of a message (decision 0053). A table
-	// from an older version has only delivered messages in it, so the
-	// default keeps those rows delivered.
-	var hasDeliveryState int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('delivered') WHERE name = 'state'`).Scan(&hasDeliveryState); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if hasDeliveryState == 0 {
-		if _, err := db.Exec(`ALTER TABLE delivered ADD COLUMN state TEXT NOT NULL DEFAULT 'delivered'`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	// task_text is the short task line shown for a worker. resumable is 1 for
-	// a worker that ended after its hand-back and whose harness session is
-	// kept, so a message from its owner can start it again. reported says the
-	// gateway has been told that it ended. A table from an older version does
-	// not have these columns.
-	for _, col := range []struct{ name, spec string }{
-		{"run_generation", `run_generation INTEGER NOT NULL DEFAULT 0`},
-		{"task_text", `task_text TEXT NOT NULL DEFAULT ''`},
-		{"failure", `failure TEXT NOT NULL DEFAULT ''`},
-		{"title", `title TEXT NOT NULL DEFAULT ''`},
-		{"resumable", `resumable INTEGER NOT NULL DEFAULT 0`},
-		{"reported", `reported INTEGER NOT NULL DEFAULT 0`},
-		{"task_full", `task_full TEXT NOT NULL DEFAULT ''`},
-		{"permissions", `permissions TEXT NOT NULL DEFAULT ''`},
-		{"done_partial", `done_partial INTEGER NOT NULL DEFAULT 0`},
-		{"continue_count", `continue_count INTEGER NOT NULL DEFAULT 0`},
-		{"fix_count", `fix_count INTEGER NOT NULL DEFAULT 0`},
-		{"continue_run", `continue_run INTEGER NOT NULL DEFAULT 0`},
-		{"fix_run", `fix_run INTEGER NOT NULL DEFAULT 0`},
-		{"pending_handback", `pending_handback INTEGER NOT NULL DEFAULT 0`},
-		{"pending_partial", `pending_partial INTEGER NOT NULL DEFAULT 0`},
-		{"difficulty_asked", `difficulty_asked TEXT NOT NULL DEFAULT ''`},
-		{"difficulty_used", `difficulty_used TEXT NOT NULL DEFAULT ''`},
-		{"touches", `touches TEXT NOT NULL DEFAULT ''`},
-		{"auto_continue", `auto_continue INTEGER NOT NULL DEFAULT 1`},
-		{"auto_continue_count", `auto_continue_count INTEGER NOT NULL DEFAULT 0`},
-		{"auto_continue_run", `auto_continue_run INTEGER NOT NULL DEFAULT 0`},
-		{"task_id", `task_id TEXT NOT NULL DEFAULT ''`},
-		{"midrun_count", `midrun_count INTEGER NOT NULL DEFAULT 0`},
-		{"midrun_run", `midrun_run INTEGER NOT NULL DEFAULT 0`},
-		{"notice_since_request", `notice_since_request INTEGER NOT NULL DEFAULT 0`},
-		{"change_id", `change_id TEXT NOT NULL DEFAULT ''`},
-		{"fixes", `fixes TEXT NOT NULL DEFAULT ''`},
-		{"run_evidence", `run_evidence TEXT NOT NULL DEFAULT 'null'`},
-	} {
-		var has int
-		db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('workers') WHERE name = ?`, col.name).Scan(&has)
-		if has == 0 {
-			if _, err := db.Exec(`ALTER TABLE workers ADD COLUMN ` + col.spec); err != nil {
-				db.Close()
-				return nil, err
-			}
-		}
-	}
-	var hasMidrunSeen int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('workers') WHERE name='midrun_seen'`).Scan(&hasMidrunSeen); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if hasMidrunSeen == 0 {
-		if _, err := db.Exec(`ALTER TABLE workers ADD COLUMN midrun_seen INTEGER NOT NULL DEFAULT 0`); err != nil {
-			db.Close()
-			return nil, err
-		}
-		if _, err := db.Exec(`UPDATE workers SET midrun_seen=1 WHERE task_msg<>''`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	var hasWorkerOwnerName int
-	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('workers') WHERE name = 'owner_name'`).Scan(&hasWorkerOwnerName)
-	if hasWorkerOwnerName == 0 {
-		if _, err := db.Exec(`ALTER TABLE workers ADD COLUMN owner_name TEXT NOT NULL DEFAULT ''`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	var hasCTOGraphAfter int
-	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('cto') WHERE name = 'graph_after'`).Scan(&hasCTOGraphAfter)
-	if hasCTOGraphAfter == 0 {
-		if _, err := db.Exec(`ALTER TABLE cto ADD COLUMN graph_after INTEGER NOT NULL DEFAULT 0`); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	for _, col := range []struct{ table, name, spec string }{
-		{"cto", "claude_session_id", "claude_session_id TEXT NOT NULL DEFAULT ''"},
-		{"cto", "claude_graph_after", "claude_graph_after INTEGER NOT NULL DEFAULT 0"},
-		{"cto", "active_harness", "active_harness TEXT NOT NULL DEFAULT 'opencode'"},
-		{"cto", "opencode_model", "opencode_model TEXT NOT NULL DEFAULT ''"},
-		{"cto", "claude_model", "claude_model TEXT NOT NULL DEFAULT ''"},
-		{"cto", "models_migrated", "models_migrated INTEGER NOT NULL DEFAULT 0"},
-		{"cto", "models", "models TEXT NOT NULL DEFAULT ''"},
-		{"cto", "active_model", "active_model TEXT NOT NULL DEFAULT ''"},
-		{"cto", "conversations_migrated", "conversations_migrated INTEGER NOT NULL DEFAULT 0"},
-		{"cto", "codex_model", "codex_model TEXT NOT NULL DEFAULT ''"},
-		{"cto", "stopped_by_owner", "stopped_by_owner INTEGER NOT NULL DEFAULT 0"},
-		{"cto", "running_at_stop", "running_at_stop TEXT NOT NULL DEFAULT ''"},
-		{"cto_actions", "harness", "harness TEXT NOT NULL DEFAULT 'opencode'"},
-	} {
-		var has int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, col.table, col.name).Scan(&has); err != nil {
-			db.Close()
-			return nil, err
-		}
-		if has == 0 {
-			if _, err := db.Exec(`ALTER TABLE ` + col.table + ` ADD COLUMN ` + col.spec); err != nil {
-				db.Close()
-				return nil, err
-			}
-		}
-	}
-	var hasOpenCodeLastModel int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('cto') WHERE name = 'opencode_last_model'`).Scan(&hasOpenCodeLastModel); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if hasOpenCodeLastModel == 0 {
-		if _, err := db.Exec(`ALTER TABLE cto ADD COLUMN opencode_last_model TEXT NOT NULL DEFAULT ''`); err != nil {
-			db.Close()
-			return nil, err
-		}
-		// Before per-harness model settings, opencode_model remembered the
-		// model last applied to the live OpenCode conversation.
-		if _, err := db.Exec(`UPDATE cto SET opencode_last_model=opencode_model`); err != nil {
-			db.Close()
-			return nil, err
-		}
 	}
 	if _, err := db.Exec(`INSERT OR IGNORE INTO cto(id,session_id) VALUES(1,'')`); err != nil {
 		db.Close()
@@ -334,16 +221,9 @@ CREATE TABLE IF NOT EXISTS workers (
 		return nil, err
 	}
 	for _, col := range agyMainsColumns {
-		var has int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('agy_main_sessions') WHERE name = ?`, col.name).Scan(&has); err != nil {
+		if _, err := ensureColumnSpec(db, "agy_main_sessions", col.name, col.spec); err != nil {
 			db.Close()
 			return nil, err
-		}
-		if has == 0 {
-			if _, err := db.Exec(`ALTER TABLE agy_main_sessions ADD COLUMN ` + col.spec); err != nil {
-				db.Close()
-				return nil, err
-			}
 		}
 	}
 	// Fix files that an older version made with the default mode.
@@ -352,6 +232,76 @@ CREATE TABLE IF NOT EXISTS workers (
 		return nil, err
 	}
 	return &state{db: db}, nil
+}
+
+// ensureColumnSpec adds a column to a table when the table does not have it
+// yet, and reports whether it added it.
+func ensureColumnSpec(db *sql.DB, table, name, spec string) (bool, error) {
+	var has int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, table, name).Scan(&has); err != nil {
+		return false, err
+	}
+	if has != 0 {
+		return false, nil
+	}
+	if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + spec); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ensureColumns adds every missing column in order, then runs the backfill of
+// each column it added.
+func ensureColumns(db *sql.DB, cols []columnMigration) error {
+	for _, col := range cols {
+		added, err := ensureColumnSpec(db, col.table, col.name, col.spec)
+		if err != nil {
+			return err
+		}
+		if added && col.afterAdd != "" {
+			if _, err := db.Exec(col.afterAdd); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// queryMap reads a whole table into a map. The map is empty, not nil, when
+// the table is empty.
+func queryMap[K comparable, V any](db *sql.DB, query string, scanRow func(func(...any) error) (K, V, error), args ...any) (map[K]V, error) {
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[K]V{}
+	for rows.Next() {
+		k, v, err := scanRow(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
+}
+
+// querySlice reads every row of a query into a slice.
+func querySlice[T any](db *sql.DB, query string, scanRow func(func(...any) error) (T, error), args ...any) ([]T, error) {
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []T
+	for rows.Next() {
+		v, err := scanRow(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 // copyCTOConversations copies the CTO's old conversation columns into
@@ -408,17 +358,11 @@ func (s *state) setMouseNotice(key string, at time.Time) error {
 // mcpRepairs reads every session the daemon already restarted or reported, so
 // a daemon restart neither restarts nor reports it again.
 func (s *state) mcpRepairs() (map[string]*mcpRepairState, error) {
-	rows, err := s.db.Query(`SELECT native,restarted_at,posted_at FROM mcp_repair`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]*mcpRepairState{}
-	for rows.Next() {
+	return queryMap(s.db, `SELECT native,restarted_at,posted_at FROM mcp_repair`, func(scan func(...any) error) (string, *mcpRepairState, error) {
 		var native string
 		var restarted, posted int64
-		if err := rows.Scan(&native, &restarted, &posted); err != nil {
-			return nil, err
+		if err := scan(&native, &restarted, &posted); err != nil {
+			return "", nil, err
 		}
 		repair := &mcpRepairState{}
 		if restarted > 0 {
@@ -427,9 +371,8 @@ func (s *state) mcpRepairs() (map[string]*mcpRepairState, error) {
 		if posted > 0 {
 			repair.posted = true
 		}
-		out[native] = repair
-	}
-	return out, rows.Err()
+		return native, repair, nil
+	})
 }
 
 // setMCPRestarted records the one restart attempt before it starts, so a
@@ -450,41 +393,27 @@ func (s *state) setMCPRepairPosted(native string, at time.Time) error {
 // harness and native ID. It survives a daemon restart: a restart must not make
 // an idle session look active.
 func (s *state) sessionActivity() (map[string]time.Time, error) {
-	rows, err := s.db.Query(`SELECT harness, native_id, at FROM session_activity`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]time.Time{}
-	for rows.Next() {
+	return queryMap(s.db, `SELECT harness, native_id, at FROM session_activity`, func(scan func(...any) error) (string, time.Time, error) {
 		var harness, native string
 		var at int64
-		if err := rows.Scan(&harness, &native, &at); err != nil {
-			return nil, err
+		if err := scan(&harness, &native, &at); err != nil {
+			return "", time.Time{}, err
 		}
-		out[key(harness, native)] = time.Unix(0, at)
-	}
-	return out, rows.Err()
+		return key(harness, native), time.Unix(0, at), nil
+	})
 }
 
 // sessionAnnounced loads which sessions have announced a task, keyed by
 // harness and native ID. It survives a daemon restart: a session that
 // announced must not get the reminder again.
 func (s *state) sessionAnnounced() (map[string]bool, error) {
-	rows, err := s.db.Query(`SELECT harness, native_id FROM session_announced`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
+	return queryMap(s.db, `SELECT harness, native_id FROM session_announced`, func(scan func(...any) error) (string, bool, error) {
 		var harness, native string
-		if err := rows.Scan(&harness, &native); err != nil {
-			return nil, err
+		if err := scan(&harness, &native); err != nil {
+			return "", false, err
 		}
-		out[key(harness, native)] = true
-	}
-	return out, rows.Err()
+		return key(harness, native), true, nil
+	})
 }
 
 // saveSessionAnnounced records that a session announced a task.
@@ -497,21 +426,14 @@ func (s *state) saveSessionAnnounced(harness, native string, at time.Time) error
 // charterSents loads what each session was last sent: the hash of the charter
 // block and of the notes line in the same row.
 func (s *state) charterSents() (map[string]charterSent, error) {
-	rows, err := s.db.Query(`SELECT session_id, hash, notes_hash FROM charter_sent`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]charterSent{}
-	for rows.Next() {
+	return queryMap(s.db, `SELECT session_id, hash, notes_hash FROM charter_sent`, func(scan func(...any) error) (string, charterSent, error) {
 		var sid string
 		var sent charterSent
-		if err := rows.Scan(&sid, &sent.charter, &sent.notes); err != nil {
-			return nil, err
+		if err := scan(&sid, &sent.charter, &sent.notes); err != nil {
+			return "", charterSent{}, err
 		}
-		out[sid] = sent
-	}
-	return out, rows.Err()
+		return sid, sent, nil
+	})
 }
 
 // saveCharterSent records the block and the notes line last sent to a session.
@@ -549,21 +471,14 @@ func (s *state) saveOwnerStopped(harness, native string, at int64) error {
 // ownerStops is every stop of the owner that nothing lifted yet, by session
 // key, in Unix milliseconds.
 func (s *state) ownerStops() (map[string]int64, error) {
-	rows, err := s.db.Query(`SELECT harness, native_id, at_ms FROM session_owner_stopped`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]int64{}
-	for rows.Next() {
+	return queryMap(s.db, `SELECT harness, native_id, at_ms FROM session_owner_stopped`, func(scan func(...any) error) (string, int64, error) {
 		var harness, native string
 		var at int64
-		if err := rows.Scan(&harness, &native, &at); err != nil {
-			return nil, err
+		if err := scan(&harness, &native, &at); err != nil {
+			return "", 0, err
 		}
-		out[key(harness, native)] = at
-	}
-	return out, rows.Err()
+		return key(harness, native), at, nil
+	})
 }
 
 func (s *state) clearOwnerStopped(harness, native string) error {
