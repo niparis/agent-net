@@ -21,9 +21,20 @@ func (g *Gateway) Backup(dest string) (err error) {
 	return backupStore(dest, g.opts.DataDir, g.store.path)
 }
 
-// backupStore writes the snapshot of dbPath and the gateway keys under dataDir. The gateway backup command, the typed Graph cutover and
-// the automatic backup before a migration all call this one function.
-func backupStore(dest, dataDir, dbPath string) (err error) {
+// backupStore keeps manual snapshots compact and safe while writes continue.
+func backupStore(dest, dataDir, dbPath string) error {
+	return backupStoreWithSnapshot(dest, dataDir, func(dst string) error {
+		snapshotDB, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=busy_timeout(5000)")
+		if err != nil {
+			return err
+		}
+		defer snapshotDB.Close()
+		_, err = snapshotDB.Exec(`VACUUM INTO ?`, dst)
+		return err
+	})
+}
+
+func backupStoreWithSnapshot(dest, dataDir string, writeSnapshot func(string) error) (err error) {
 	if !filepath.IsAbs(dest) {
 		return errors.New("backup path must be absolute")
 	}
@@ -59,14 +70,7 @@ func backupStore(dest, dataDir, dbPath string) (err error) {
 			_ = os.RemoveAll(dest)
 		}
 	}()
-	// Use a separate WAL reader so a slow snapshot does not occupy the
-	// store's sole connection and stall node hellos.
-	snapshotDB, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		return err
-	}
-	defer snapshotDB.Close()
-	if _, err = snapshotDB.Exec(`VACUUM INTO ?`, filepath.Join(dest, "gateway.db")); err != nil {
+	if err = writeSnapshot(filepath.Join(dest, "gateway.db")); err != nil {
 		return err
 	}
 	if err = os.Chmod(filepath.Join(dest, "gateway.db"), 0600); err != nil {

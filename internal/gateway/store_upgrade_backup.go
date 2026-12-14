@@ -66,15 +66,24 @@ func (s *Store) storedSchemaVersion() (version int, ok bool, err error) {
 	return version, true, nil
 }
 
-// backupBeforeUpgrade writes the same backup as the manual command before a
-// migration changes the store, and returns its folder.
+// backupBeforeUpgrade snapshots the store before a migration changes it.
 func (s *Store) backupBeforeUpgrade(version string, now time.Time) (string, error) {
 	dataDir := filepath.Dir(s.path)
 	dest := upgradeBackupPath(dataDir, version, now)
 	if err := os.MkdirAll(upgradeBackupDir(dataDir), 0700); err != nil {
 		return dest, err
 	}
-	if err := backupStore(dest, dataDir, s.path); err != nil {
+	if err := backupStoreWithSnapshot(dest, dataDir, func(dst string) error {
+		// At this point startup has not opened the read pool or started writers.
+		var busy, frames, folded int
+		if err := s.db.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &folded); err != nil {
+			return err
+		}
+		if busy != 0 {
+			return fmt.Errorf("checkpoint before upgrade backup is busy")
+		}
+		return copyPrivateFile(s.path, dst)
+	}); err != nil {
 		return dest, err
 	}
 	return dest, nil
