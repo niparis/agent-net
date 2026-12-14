@@ -833,7 +833,8 @@ func New(cfg Config) (*Daemon, error) {
 	d := &Daemon{startedAt: time.Now(), cfg: cfg, log: cfg.Logger, st: st, sessions: map[string]*localSession{}, activity: activity, announcedSessions: announced, ownerStopped: ownerStops, adopted: make(chan struct{}),
 		autoCompact: map[string]*autoCompactState{}, autoCompactEvery: time.Minute,
 		intgWake: make(chan struct{}, 1), outboxWake: make(chan struct{}, 1),
-		mcpHello: map[string]time.Time{}, mcpRepair: repairs, workers: map[string]*worker{}, recent: map[string]recentWorker{}, launchers: defaultLaunchers(), sessionHarnesses: defaultSessionHarnesses(),
+		mcpHello: map[string]time.Time{}, mcpRepair: repairs, workers: map[string]*worker{}, recent: map[string]recentWorker{}, launchers: map[string]launcher{"opencode": opencodeLauncher{}, "claude": claudeLauncher{},
+			"pi": piLauncher{}, "codex": codexLauncher{}, "agy": agyLauncher{}}, sessionHarnesses: defaultSessionHarnesses(),
 		adapters: map[string]Adapter{}, inflight: map[string]chan struct{}{}, lanes: map[string]*lane{}, cmdline: procCmdline, exe: procExe,
 		client: http.DefaultClient}
 	if err := d.loadSettingsSnapshot(); err != nil {

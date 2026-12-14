@@ -39,7 +39,7 @@ func (d *Daemon) autoCompactOnce(ctx context.Context) {
 type autoCompactTarget struct {
 	harness, native, cwd, model, mode, status string
 	lastActive                                int64
-	compacter                                 sessionCompacter
+	worker                                    bool
 	conn                                      *localConn
 	contextTokens, contextLimit               int64
 }
@@ -50,8 +50,9 @@ func (d *Daemon) autoCompactTargets() []autoCompactTarget {
 	var out []autoCompactTarget
 	for _, ls := range d.sessions {
 		info := d.infoLocked(ls)
-		compacter, ok := d.sessionHarness(info.Harness).(sessionCompacter)
-		if !ok {
+		switch info.Harness {
+		case "opencode", "codex", "pi":
+		default:
 			continue
 		}
 		if info.Worker != nil {
@@ -64,7 +65,7 @@ func (d *Daemon) autoCompactTargets() []autoCompactTarget {
 		}
 		out = append(out, autoCompactTarget{
 			harness: info.Harness, native: info.NativeID, cwd: info.Cwd, model: info.Model,
-			mode: info.Mode, status: info.Status, lastActive: info.LastActive, compacter: compacter,
+			mode: info.Mode, status: info.Status, lastActive: info.LastActive, worker: info.Worker != nil,
 			conn: ls.conn, contextTokens: ls.contextTokens, contextLimit: ls.contextLimit,
 		})
 	}
@@ -82,8 +83,9 @@ func (d *Daemon) autoCompactSession(ctx context.Context, snap settings.Snapshot,
 	if t.status != "idle" && t.status != protocol.StatusDormant {
 		return
 	}
-	// A foreground client is attached.
-	if t.mode == protocol.ModeForeground {
+	// A foreground client is attached. Codex cannot say whether the CLI or an IDE
+	// still holds a thread, so only a thread it reports as background is compacted.
+	if t.mode == protocol.ModeForeground || (t.harness == "codex" && t.mode != protocol.ModeBackground) {
 		return
 	}
 	d.autoCompactMu.Lock()
@@ -106,7 +108,7 @@ func (d *Daemon) autoCompactSession(ctx context.Context, snap settings.Snapshot,
 	minTokens := int64(snap.Int("sessions.idle_compaction_min_tokens", where))
 	windows := snap.Map("sessions.cache_window_seconds", where)
 
-	tokens, limit, model, busy, known := t.compacter.compactContext(ctx, d, t)
+	tokens, limit, model, busy, known := d.autoCompactContext(ctx, t)
 	if !known || busy {
 		return
 	}
@@ -127,8 +129,7 @@ func (d *Daemon) autoCompactSession(ctx context.Context, snap settings.Snapshot,
 		}
 		return
 	}
-	record, err := t.compacter.compact(ctx, d, t, reason)
-	if err != nil {
+	if err := d.autoCompactNowDo(ctx, t, reason); err != nil {
 		d.Logf("auto compaction %s %s (%s): %v", t.harness, t.native, reason, err)
 		d.autoCompactMu.Lock()
 		if s := d.autoCompact[key]; s != nil {
@@ -141,15 +142,73 @@ func (d *Daemon) autoCompactSession(ctx context.Context, snap settings.Snapshot,
 	if s := d.autoCompact[key]; s != nil {
 		s.attempted = true
 		s.reason = reason
-		if record {
+		if t.harness != "pi" {
 			s.at = now.Unix()
 		}
 	}
 	d.autoCompactMu.Unlock()
-	if record {
+	if t.harness != "pi" {
 		d.noteCompacted(t.harness, t.native, now.Unix(), reason)
 	}
 	d.Logf("auto compaction %s %s: requested (%s)", t.harness, t.native, reason)
+}
+
+// autoCompactContext returns the context tokens, the model window and whether
+// the session is in a turn. known is false when the harness cannot say.
+func (d *Daemon) autoCompactContext(ctx context.Context, t autoCompactTarget) (tokens, limit int64, model string, busy, known bool) {
+	switch t.harness {
+	case "opencode":
+		service, err := d.ownerOpenCodeService()
+		if err != nil {
+			return 0, 0, "", false, false
+		}
+		state := d.openCodeSessionContext(ctx, service.URL, service.Password, "", service.identity, t.native)
+		busy, known = d.openCodeSessionBusy(ctx, service.URL, service.Password, "", service.identity, t.native)
+		if !known {
+			return 0, 0, "", false, false
+		}
+		return state.Tokens, state.Limit, state.Model, busy, true
+	case "codex":
+		a, ok := d.adapters["codex"].(*codexAdapter)
+		if !ok {
+			return 0, 0, "", false, false
+		}
+		th, ok := a.thread(t.native)
+		if !ok {
+			return 0, 0, "", false, false
+		}
+		tokens, limit = codexRolloutContext(th.Path)
+		return tokens, limit, th.Model, t.status == "busy", true
+	case "pi":
+		if t.contextTokens <= 0 || t.contextLimit <= 0 {
+			return 0, 0, t.model, false, true
+		}
+		return t.contextTokens, t.contextLimit, t.model, t.status == "busy", true
+	}
+	return 0, 0, "", false, false
+}
+
+func (d *Daemon) autoCompactNowDo(ctx context.Context, t autoCompactTarget, reason string) error {
+	switch t.harness {
+	case "opencode":
+		service, err := d.ownerOpenCodeService()
+		if err != nil {
+			return err
+		}
+		return d.compactOpenCodeSession(ctx, service.URL, service.Password, "", service.identity, t.native)
+	case "codex":
+		a, ok := d.adapters["codex"].(*codexAdapter)
+		if !ok {
+			return fmt.Errorf("codex adapter is not running")
+		}
+		return a.compact(ctx, t.native)
+	case "pi":
+		if t.conn == nil {
+			return fmt.Errorf("pi session is not connected")
+		}
+		return t.conn.writeJSON(map[string]any{"method": "compact", "params": map[string]any{"reason": reason}})
+	}
+	return fmt.Errorf("compaction is not supported for %s", t.harness)
 }
 
 func (d *Daemon) autoCompactSkip(key, reason string) {

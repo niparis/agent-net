@@ -50,11 +50,6 @@ import (
 // session file in Pi.
 type piLauncher struct{}
 
-// cannotResumeReason is the refusal a follow-up to a Pi worker gets.
-func (piLauncher) cannotResumeReason() string {
-	return "Pi's rpc mode cannot open an existing session; the daemon starts a new one with --session-id, and Pi has no resume flag. Read the old session with `agent-net show`, or open its session file in Pi."
-}
-
 func (piLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 	bin, err := d.harnessBinary("pi")
 	if err != nil {

@@ -135,19 +135,3 @@ func (piSessionHarness) stop(ctx context.Context, d *Daemon, in sessionStopInput
 	}
 	return d.stopTerminalResult(ctx, in)
 }
-
-func (piSessionHarness) compactContext(_ context.Context, _ *Daemon, t autoCompactTarget) (int64, int64, string, bool, bool) {
-	if t.contextTokens <= 0 || t.contextLimit <= 0 {
-		return 0, 0, t.model, false, true
-	}
-	return t.contextTokens, t.contextLimit, t.model, t.status == "busy", true
-}
-
-// pi compacts over the session's own connection. Its compaction is not kept in
-// the session history here, so the idle guard does not record it.
-func (piSessionHarness) compact(_ context.Context, _ *Daemon, t autoCompactTarget, reason string) (bool, error) {
-	if t.conn == nil {
-		return false, fmt.Errorf("pi session is not connected")
-	}
-	return false, t.conn.writeJSON(map[string]any{"method": "compact", "params": map[string]any{"reason": reason}})
-}

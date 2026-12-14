@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -353,60 +352,4 @@ func (codexSessionHarness) stop(ctx context.Context, d *Daemon, in sessionStopIn
 		d.releaseOwnerCodex(info.NativeID)
 	}
 	return res, err
-}
-
-func (codexSessionHarness) compactContext(_ context.Context, d *Daemon, t autoCompactTarget) (int64, int64, string, bool, bool) {
-	// Codex cannot say whether the CLI or an IDE still holds a thread, so only a
-	// thread it reports as background is compacted.
-	if t.mode != protocol.ModeBackground {
-		return 0, 0, "", false, false
-	}
-	a, ok := d.adapters["codex"].(*codexAdapter)
-	if !ok {
-		return 0, 0, "", false, false
-	}
-	th, ok := a.thread(t.native)
-	if !ok {
-		return 0, 0, "", false, false
-	}
-	tokens, limit := codexRolloutContext(th.Path)
-	return tokens, limit, th.Model, t.status == "busy", true
-}
-
-func (codexSessionHarness) compact(ctx context.Context, d *Daemon, t autoCompactTarget, _ string) (bool, error) {
-	a, ok := d.adapters["codex"].(*codexAdapter)
-	if !ok {
-		return true, fmt.Errorf("codex adapter is not running")
-	}
-	return true, a.compact(ctx, t.native)
-}
-
-func (codexSessionHarness) modelTestArgs(_ context.Context, _ string, sel protocol.ModelSelection) ([]string, error) {
-	modelArgs, err := sel.Arguments(nil)
-	if err != nil {
-		return nil, err
-	}
-	// The launcher splits "model:effort" and sends the effort on
-	// turn/start; `codex exec` takes it as its reasoning-effort config.
-	name, level := splitCodexModel(modelArgs[0])
-	args := []string{"exec", "--model", name, "--skip-git-repo-check"}
-	if level != "" {
-		args = append(args, "-c", "model_reasoning_effort="+strconv.Quote(level))
-	}
-	return args, nil
-}
-
-// roleProbe has Codex write its final answer to a file, which readAnswer reads.
-func (codexSessionHarness) roleProbe() ([]string, func([]byte) string, func(), error) {
-	f, err := os.CreateTemp("", "agent-net-role-answer-*")
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	name := f.Name()
-	f.Close()
-	readAnswer := func([]byte) string {
-		data, _ := os.ReadFile(name)
-		return string(data)
-	}
-	return []string{"--output-last-message", name}, readAnswer, func() { os.Remove(name) }, nil
 }

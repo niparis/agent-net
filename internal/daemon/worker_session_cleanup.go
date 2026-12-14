@@ -1,12 +1,22 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/niparis/agent-net/internal/daemon/opencodeapi"
 )
 
 // deleteWorkerHarnessSession only accepts retained, ended worker records. A
@@ -18,13 +28,118 @@ func (d *Daemon) deleteWorkerHarnessSession(ctx context.Context, r workerRow) er
 	if r.NativeID == "" {
 		return nil
 	} // launch failed before a session existed
-	cleaner, ok := d.launcherFor(r.Harness).(sessionCleaner)
-	if !ok {
-		return nil
-	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return cleaner.deleteSession(ctx, d, r)
+	switch r.Harness {
+	case "codex":
+		// --force only accepts a UUID, so a thread name can never select an owner
+		// session. Let Codex remove its own rollout and database entries.
+		home := d.cfg.CodexHome
+		if home == "" {
+			home = os.Getenv("CODEX_HOME")
+		}
+		if home == "" {
+			home = defaultCodexHome()
+		}
+		before := codexWorkerBytes(home, r.NativeID)
+		bin, err := d.harnessBinary("codex")
+		if err != nil {
+			return &codexWorkerDeleteError{cause: err}
+		}
+		cmd := exec.CommandContext(ctx, bin, "delete", "--force", r.NativeID)
+		cmd.Env = workerEnv(os.Environ(), map[string]string{"CODEX_HOME": home})
+		var output bytes.Buffer
+		captured := &limitedBuffer{b: &output}
+		cmd.Stdout, cmd.Stderr = captured, captured
+		if err := cmd.Run(); err != nil {
+			text := strings.ToLower(output.String())
+			if codexWorkerThreadNotFound(text, r.NativeID) {
+				return nil
+			}
+			return &codexWorkerDeleteError{cause: err}
+		}
+		if d.log != nil {
+			d.Logf("worker.session.deleted worker=%s harness=codex session=%s bytes_freed=%d", r.ID, r.NativeID, before-codexWorkerBytes(home, r.NativeID))
+		}
+	case "opencode":
+		dir := filepath.Join(d.cfg.StateDir, "workers", r.ID)
+		data := filepath.Join(dir, "data")
+		if _, err := os.Stat(data); os.IsNotExist(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		for _, path := range []string{dir, data, filepath.Join(dir, "state")} {
+			info, err := os.Lstat(path)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+				return workerSessionSafetyError("invalid worker data directory: " + path)
+			}
+		}
+		bin, err := d.harnessBinary("opencode")
+		if err != nil {
+			return err
+		}
+		port, err := d.workerFreePort()
+		if err != nil {
+			return err
+		}
+		password := "cleanup-" + uuid.NewString()
+		cmd := exec.CommandContext(ctx, bin, "serve", "--hostname", "127.0.0.1", "--port", strconv.Itoa(port))
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Dir = dir
+		cmd.Env = workerEnv(os.Environ(), map[string]string{"XDG_DATA_HOME": data, "XDG_STATE_HOME": filepath.Join(dir, "state"), "OPENCODE_SERVER_PASSWORD": password, "AGENT_NET_WORKER": "", "AGENT_NET_WORKER_SESSION_FILE": "", "AGENT_NET_SOCKET": filepath.Join(dir, "cleanup-disabled.sock")})
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		defer func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); _ = cmd.Wait() }()
+		base := "http://127.0.0.1:" + strconv.Itoa(port)
+		identity := "cleanup:" + r.ID + ":" + strconv.Itoa(port)
+		version := d.openCodeVersion()
+		api := openCodeWorkerAPI(ctx, base, password)
+		ticker := time.NewTicker(100 * time.Millisecond)
+		defer ticker.Stop()
+		var routes opencodeapi.Routes
+		for {
+			if discovered, routeErr := d.discoverOpenCodeRoutes(ctx, base, password, version, identity); routeErr == nil {
+				infoPath, pathErr := discovered.Path(opencodeapi.Info, "")
+				if pathErr != nil {
+					return pathErr
+				}
+				if info, code, err := api(opencodeapi.Info.Method(), infoPath, nil); err == nil && code == http.StatusOK {
+					routes = discovered
+					if v := parseOpenCodeInfoVersion(info); v != "" && v != version {
+						if updated, uerr := d.discoverOpenCodeRoutes(ctx, base, password, v, identity); uerr == nil {
+							routes = updated
+						}
+					}
+					break
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-ticker.C:
+			}
+		}
+		deletePath, err := routes.Path(opencodeapi.DeleteSession, r.NativeID)
+		if err != nil {
+			return err
+		}
+		_, code, err := api(opencodeapi.DeleteSession.Method(), deletePath, nil)
+		if err != nil {
+			return err
+		}
+		if code != http.StatusOK && code != http.StatusNoContent && code != http.StatusNotFound {
+			return fmt.Errorf("opencode delete HTTP %d", code)
+		}
+	}
+	return nil
 }
 
 // removeWorkerFolder removes one worker's private folder. Go writes its module
@@ -51,15 +166,9 @@ func removeWorkerFolder(dir string) error {
 // folderBytes counts the regular files under dir. Shared harness database free
 // pages cannot be reported as reclaimed filesystem space.
 func folderBytes(dir string) int64 {
-	return matchingFileBytes(dir, func(string) bool { return true })
-}
-
-// matchingFileBytes adds up the size of the regular files under root whose name
-// match accepts.
-func matchingFileBytes(root string, match func(name string) bool) int64 {
 	var size int64
-	_ = filepath.WalkDir(root, func(_ string, e fs.DirEntry, err error) error {
-		if err == nil && e.Type().IsRegular() && match(e.Name()) {
+	_ = filepath.WalkDir(dir, func(_ string, e fs.DirEntry, err error) error {
+		if err == nil && e.Type().IsRegular() {
 			if info, err := e.Info(); err == nil {
 				size += info.Size()
 			}
@@ -67,6 +176,40 @@ func matchingFileBytes(root string, match func(name string) bool) int64 {
 		return nil
 	})
 	return size
+}
+
+// Count matching rollout files only; shared database pages may remain allocated.
+func codexWorkerBytes(home, id string) int64 {
+	var size int64
+	for _, sub := range []string{"sessions", "archived_sessions"} {
+		_ = filepath.WalkDir(filepath.Join(home, sub), func(path string, e fs.DirEntry, err error) error {
+			if err == nil && e.Type().IsRegular() && strings.HasSuffix(e.Name(), "-"+id+".jsonl") {
+				if info, err := e.Info(); err == nil {
+					size += info.Size()
+				}
+			}
+			return nil
+		})
+	}
+	return size
+}
+
+// Do not expose harness stderr, which may contain paths or credentials, in logs.
+// Keep the classification separate from safety errors such as a live worker.
+type codexWorkerDeleteError struct {
+	cause error
+}
+
+func (e *codexWorkerDeleteError) Error() string { return fmt.Sprintf("codex delete: %v", e.cause) }
+func (e *codexWorkerDeleteError) Unwrap() error { return e.cause }
+
+func codexWorkerThreadNotFound(text, id string) bool {
+	for _, subject := range []string{"thread", "session"} {
+		if strings.Contains(text, subject+" not found") || strings.Contains(text, subject+" "+id+" not found") || strings.Contains(text, "no "+subject+" found") {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *Daemon) workerSessionRefusal(r workerRow) error {
@@ -82,8 +225,10 @@ func (d *Daemon) workerSessionRefusal(r workerRow) error {
 	if live {
 		return workerSessionSafetyError("worker is still registered as running")
 	}
-	if cleaner, ok := d.launcherFor(r.Harness).(sessionCleaner); ok {
-		return cleaner.refuseCleanup(r)
+	if r.Harness == "codex" && r.NativeID != "" {
+		if _, err := uuid.Parse(r.NativeID); err != nil {
+			return workerSessionSafetyError("invalid worker thread ID: " + err.Error())
+		}
 	}
 	return nil
 }

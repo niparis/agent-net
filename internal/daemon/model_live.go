@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,8 +72,7 @@ func (d *Daemon) modelsForHarness(ctx context.Context, name string) ([]string, b
 	return models, false, nil
 }
 
-// cachedHarnessModels is the live list of one harness while it is within
-// ModelListTTL. It never holds modelMu across a harness read.
+// cachedHarnessModels is the cached live list of one harness, without holding modelMu across a read.
 func (d *Daemon) cachedHarnessModels(name string) ([]string, bool) {
 	d.modelMu.Lock()
 	defer d.modelMu.Unlock()
@@ -160,19 +160,39 @@ func (d *Daemon) explainStartFailure(ctx context.Context, harness, model string,
 	return fmt.Errorf("%w; %s", err, detail)
 }
 
-// modelTestArgs builds one small test turn. Each harness that can run one
-// builds its own arguments (sessionModelProber), from the same selection the
-// worker launchers use.
+// modelTestArgs builds one small test turn. The effort is built through
+// protocol.ModelSelection.Arguments, the same helper each worker launcher uses
+// (worker_claude.go, worker_opencode.go, worker_codex.go). OpenCode alone has
+// two shapes for the effort, so both it and the judge use openCodeModelFlags.
 func modelTestArgs(ctx context.Context, bin, harness, model, effort string) ([]string, error) {
-	probe, ok := bareSessionHarnesses[harness].(sessionModelProber)
-	if !ok {
-		return nil, fmt.Errorf("a test start is not supported for %s", harness)
+	selection := protocol.ParseModelSelection(harness, "", model, effort)
+	switch harness {
+	case "claude":
+		modelArgs, err := selection.Arguments(nil)
+		if err != nil {
+			return nil, err
+		}
+		return append([]string{"-p"}, append(modelArgs, "Reply with OK.")...), nil
+	case "opencode":
+		// One builder with the judge path, so the effort reaches opencode in
+		// the form this installed build takes (model#variant, or --variant).
+		args := append([]string{"run"}, openCodeModelFlags(ctx, bin, selection)...)
+		return append(args, "Reply with OK."), nil
+	case "codex":
+		modelArgs, err := selection.Arguments(nil)
+		if err != nil {
+			return nil, err
+		}
+		// The launcher splits "model:effort" and sends the effort on
+		// turn/start; `codex exec` takes it as its reasoning-effort config.
+		name, level := splitCodexModel(modelArgs[0])
+		args := []string{"exec", "--model", name, "--skip-git-repo-check"}
+		if level != "" {
+			args = append(args, "-c", "model_reasoning_effort="+strconv.Quote(level))
+		}
+		return append(args, "Reply with OK."), nil
 	}
-	args, err := probe.modelTestArgs(ctx, bin, protocol.ParseModelSelection(harness, "", model, effort))
-	if err != nil {
-		return nil, err
-	}
-	return append(args, "Reply with OK."), nil
+	return nil, fmt.Errorf("a test start is not supported for %s", harness)
 }
 
 // testModel runs one small harness turn with a model. It is the optional real

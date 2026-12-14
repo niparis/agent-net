@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/google/uuid"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -978,76 +976,4 @@ type codexTokenUsage struct {
 	CacheWrite float64 `json:"cacheWriteInputTokens"`
 	Output     float64 `json:"outputTokens"`
 	Reasoning  float64 `json:"reasoningOutputTokens"`
-}
-
-// refuseCleanup keeps the row of a Codex worker whose thread ID is not a UUID.
-// Codex's delete --force only accepts a UUID.
-func (codexLauncher) refuseCleanup(r workerRow) error {
-	if r.NativeID != "" {
-		if _, err := uuid.Parse(r.NativeID); err != nil {
-			return workerSessionSafetyError("invalid worker thread ID: " + err.Error())
-		}
-	}
-	return nil
-}
-
-// Codex keeps the conversation under CODEX_HOME, not in the worker folder, so
-// the folder can go even when session deletion is off.
-func (codexLauncher) preserveFolder() bool { return false }
-
-// deleteSession has Codex remove its own rollout and database entries for the
-// worker's thread. --force only accepts a UUID, so a thread name can never
-// select an owner session.
-func (codexLauncher) deleteSession(ctx context.Context, d *Daemon, r workerRow) error {
-	home := codexHome(d.cfg)
-	before := codexWorkerBytes(home, r.NativeID)
-	bin, err := d.harnessBinary("codex")
-	if err != nil {
-		return &codexWorkerDeleteError{cause: err}
-	}
-	cmd := exec.CommandContext(ctx, bin, "delete", "--force", r.NativeID)
-	cmd.Env = workerEnv(os.Environ(), map[string]string{"CODEX_HOME": home})
-	var output bytes.Buffer
-	captured := &limitedBuffer{b: &output}
-	cmd.Stdout, cmd.Stderr = captured, captured
-	if err := cmd.Run(); err != nil {
-		text := strings.ToLower(output.String())
-		if codexWorkerThreadNotFound(text, r.NativeID) {
-			return nil
-		}
-		return &codexWorkerDeleteError{cause: err}
-	}
-	if d.log != nil {
-		d.Logf("worker.session.deleted worker=%s harness=codex session=%s bytes_freed=%d", r.ID, r.NativeID, before-codexWorkerBytes(home, r.NativeID))
-	}
-	return nil
-}
-
-// Count matching rollout files only; shared database pages may remain allocated.
-func codexWorkerBytes(home, id string) int64 {
-	var size int64
-	for _, sub := range []string{"sessions", "archived_sessions"} {
-		size += matchingFileBytes(filepath.Join(home, sub), func(name string) bool {
-			return strings.HasSuffix(name, "-"+id+".jsonl")
-		})
-	}
-	return size
-}
-
-// Do not expose harness stderr, which may contain paths or credentials, in logs.
-// Keep the classification separate from safety errors such as a live worker.
-type codexWorkerDeleteError struct {
-	cause error
-}
-
-func (e *codexWorkerDeleteError) Error() string { return fmt.Sprintf("codex delete: %v", e.cause) }
-func (e *codexWorkerDeleteError) Unwrap() error { return e.cause }
-
-func codexWorkerThreadNotFound(text, id string) bool {
-	for _, subject := range []string{"thread", "session"} {
-		if strings.Contains(text, subject+" not found") || strings.Contains(text, subject+" "+id+" not found") || strings.Contains(text, "no "+subject+" found") {
-			return true
-		}
-	}
-	return false
 }
