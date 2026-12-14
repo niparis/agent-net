@@ -73,6 +73,18 @@ func (c *Coordinator) HandleFrame(ctx context.Context, nodeID, typ string, raw [
 			return nil, true, reject("bad %s", typ)
 		}
 		data, err = c.store.ClaimStep(nodeID, q)
+		if err == nil && q.Reviewer != "" {
+			// The claim hides the task from the dispatch loop, so the reviewer
+			// is told here, as the loop would have told its owner. A failure to
+			// tell it does not undo the claim.
+			m, nerr := c.store.DeliverReviewerTask(q.ChangeID, q.StepRef, q.Reviewer)
+			if nerr != nil {
+				c.logLine("error", "where", "reviewer step task message", "err", nerr)
+			} else if m.ID != "" {
+				c.dispatchNudge(ctx, m)
+				c.logStepSent([]TaskTarget{{id: q.ChangeID, ref: q.StepRef}})
+			}
+		}
 	case protocol.FrameChangeGet:
 		q, derr := decode[protocol.ChangeGetRequest](raw)
 		if derr != nil {

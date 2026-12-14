@@ -636,16 +636,23 @@ func stepThenNote(run []protocol.StepRef) string {
 
 // StepTaskDeliverable reports whether a task selected before a batch was
 // flushed is still waiting for this session: current revision, unclaimed,
-// unfinished, not waiting, and in the phase the task belongs to.
+// unfinished, not waiting, and in the phase the task belongs to. The one
+// exception is the word a reviewer naming sends: that task is claimed by the
+// reviewer from the start, and this session is the reviewer.
 func (s *Store) StepTaskDeliverable(t TaskTarget) (bool, error) {
+	claimed, args := `t.claimed_by=''`, []any{t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)}
+	if t.reviewerNotice {
+		claimed, args = `(t.claimed_by='' OR t.claimed_by=?)`, append(args, t.session)
+	}
+	args = append(args, t.owner, s.now().Unix())
 	var n int
 	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM delivery_step_tasks t
 		JOIN delivery_changes c ON c.id=t.change_id
 		WHERE t.change_id=? AND t.revision=? AND t.step=? AND t.for_step=? AND t.after_merge=?
-		AND t.revision=c.revision AND t.claimed_by='' AND t.owner_node=?
+		AND t.revision=c.revision AND `+claimed+` AND t.owner_node=?
 		AND `+StepNotWaitingSQL+`
 		AND ((t.after_merge=0 AND c.state='open') OR (t.after_merge=1 AND c.state='merged')))`,
-		t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge), t.owner, s.now().Unix()).Scan(&n)
+		args...).Scan(&n)
 	return n != 0, err
 }
 
@@ -978,12 +985,19 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		for _, t := range item.targets {
 			// A notice can expire while its task remains unclaimed: the new notice
 			// takes the session's place in the map.
+			claimed, claimArgs := `claimed_by=''`, []any{}
+			if t.reviewerNotice {
+				claimed, claimArgs = `(claimed_by='' OR claimed_by=?)`, []any{t.session}
+			}
+			args := []any{t.session, m.ID, s.now().UnixNano(), t.noticeDue, t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)}
+			args = append(args, claimArgs...)
+			args = append(args, t.owner)
 			res, err := tx.Exec(`UPDATE delivery_step_tasks SET notices=json_patch(notices,json_object(?,?)),
 			last_notice_at=?,last_notice_due_at=MAX(last_notice_due_at,?)
-			WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=? AND claimed_by='' AND owner_node=?
+			WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=? AND `+claimed+` AND owner_node=?
 			AND EXISTS(SELECT 1 FROM delivery_changes c WHERE c.id=delivery_step_tasks.change_id AND c.revision=delivery_step_tasks.revision
 			AND ((delivery_step_tasks.after_merge=0 AND c.state='open') OR (delivery_step_tasks.after_merge=1 AND c.state='merged')))`,
-				t.session, m.ID, s.now().UnixNano(), t.noticeDue, t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge), t.owner)
+				args...)
 			if err != nil {
 				return protocol.Message{}, err
 			}
@@ -1653,6 +1667,28 @@ func (s *Store) nameStepReviewer(tx *sql.Tx, c protocol.Change, p protocol.Pipel
 		return reject("no open caller task for %s", q.StepRef)
 	}
 	return retireStepMessages(tx, c.ID)
+}
+
+// DeliverReviewerTask tells a session named as a reviewer about the step it
+// now holds. The dispatch loop hands an unclaimed task to its owner and skips
+// a claimed one, so the claim a reviewer naming writes would otherwise leave
+// the reviewer with no word of the work. A later naming of the same reviewer
+// is refused, as that session now acts for the caller.
+func (s *Store) DeliverReviewerTask(changeID string, ref protocol.StepRef, reviewer string) (protocol.Message, error) {
+	var revision int
+	err := s.db.QueryRow(`SELECT c.revision FROM delivery_step_tasks t
+		JOIN delivery_changes c ON c.id=t.change_id AND c.revision=t.revision
+		WHERE t.change_id=? AND t.step=? AND t.for_step=? AND t.after_merge=? AND t.claimed_by=? AND t.owner_node=?`,
+		changeID, ref.Step, ref.For, boolInt(ref.AfterMerge), reviewer, callerTaskOwner).Scan(&revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.Message{}, nil
+	}
+	if err != nil {
+		return protocol.Message{}, err
+	}
+	return s.StoreStepTaskMessagesInternal([]TaskTarget{{
+		id: changeID, owner: callerTaskOwner, session: reviewer, revision: revision, ref: ref, reviewerNotice: true,
+	}}, false)
 }
 
 func (s *Store) StepContract(project, step string) string {

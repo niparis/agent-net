@@ -125,6 +125,10 @@ type TaskTarget struct {
 	wasNotified        bool // Includes expired notices; a pause must not reclassify these as first notices.
 	pullForward        bool
 	noticeDue          int64
+	// reviewerNotice says this is the word a reviewer naming sends, whose
+	// task is claimed by the reviewer from the start. Every other notice is
+	// only for an unclaimed task.
+	reviewerNotice bool
 }
 
 // NewTaskTarget makes a target from the fields the gateway's dispatch holds.
