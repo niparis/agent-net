@@ -74,9 +74,7 @@ func cleanupRun(t *testing.T, state string, w cleanupWorktree) string {
 	d := &Daemon{cfg: Config{StateDir: state}, log: log.New(&logs, "", 0), workers: map[string]*worker{}}
 	ctx := context.Background()
 	w.DefaultBranch = cleanupDefaultBranch(ctx, w.Project, w.DefaultBranch)
-	if cleanupNeedsRemoteProof(ctx, &w) {
-		w.RemoteDefaultRef = cleanupFetchDefault(ctx, w.Project, w.DefaultBranch)
-	}
+	w.RemoteDefaultRef = cleanupFetchDefault(ctx, w.Project, w.DefaultBranch)
 	if err := cleanupPrepareProof(ctx, &w); err != nil {
 		t.Fatal(err)
 	}

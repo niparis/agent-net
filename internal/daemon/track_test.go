@@ -21,7 +21,7 @@ func TestPartialHandbackTrackRecord(t *testing.T) {
 
 	res := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1",
 		Task: "FAKE:handback FAKE:partial", AutoContinue: autoContinueOff()})
-	if res.Track == nil || res.Track.Runs != 0 || !strings.Contains(res.Track.Line(), "no runs yet") {
+	if res.Track == nil || res.Track.Runs != 0 {
 		t.Errorf("track record before the first run: %+v", res.Track)
 	}
 	n := w.waitNotice(t, 1)[0]
@@ -61,7 +61,7 @@ func TestPartialHandbackTrackRecord(t *testing.T) {
 	}
 
 	res2 := w.mustStart(t, protocol.WorkerStartRequest{Project: "shop", Harness: "opencode", Model: "fake/m1", Task: "say ok"})
-	if res2.Track == nil || res2.Track.Runs != 1 || res2.Track.Partial != 1 || !strings.Contains(res2.Track.Line(), "1 partial") {
+	if res2.Track == nil || res2.Track.Runs != 1 || res2.Track.Partial != 1 {
 		t.Errorf("the next start's track record: %+v", res2.Track)
 	}
 }

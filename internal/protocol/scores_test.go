@@ -18,7 +18,7 @@ func TestModelScore(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.model, func(t *testing.T) {
-			got, ok := LookupModelScore(tt.model, tt.overrides)
+			got, ok := LookupModelScoreWithDefaultEffort(tt.model, "", tt.overrides)
 			if ok != tt.ok || got.Score != tt.score || got.Source != tt.source {
 				t.Fatalf("got %+v, %v", got, ok)
 			}
@@ -53,7 +53,7 @@ func TestScoreNames(t *testing.T) {
 		{"gpt-6.1-sol-fast", 0, false}, {"gpt-6.1-sol-pro", 0, false}, {"gpt-6.1-sol-ultrafast", 0, false}, {"gpt-6.1-sol-flash", 0, false}, {"gpt-6.1-sol-lite", 0, false},
 	} {
 		t.Run(tt.model, func(t *testing.T) {
-			got, ok := LookupModelScore(tt.model, nil)
+			got, ok := LookupModelScoreWithDefaultEffort(tt.model, "", nil)
 			if ok != tt.ok || ok && got.Score != tt.score {
 				t.Fatalf("got %+v, %v", got, ok)
 			}
@@ -67,12 +67,12 @@ func TestLooseScorePatternAndVariants(t *testing.T) {
 		model string
 		want  bool
 	}{{"openai/gpt-6.1-terra:high", true}, {"openai/gpt-6.1-terra:low", false}, {"openai/gpt-6.1-terra-fast:high", false}} {
-		got, ok := LookupModelScore(tt.model, overrides)
+		got, ok := LookupModelScoreWithDefaultEffort(tt.model, "", overrides)
 		if tt.want && (!ok || got.Score != 42) {
 			t.Errorf("%s did not match override", tt.model)
 		}
 		if !tt.want && ok {
-			got, _ := LookupModelScore(tt.model, overrides)
+			got, _ := LookupModelScoreWithDefaultEffort(tt.model, "", overrides)
 			if got.Score == 42 {
 				t.Errorf("%s matched override", tt.model)
 			}
@@ -91,7 +91,7 @@ func TestScoreEffort(t *testing.T) {
 		{"gemini-4-argon-high", 50.4, true}, {"claude-opus-5-5-high", 51.7, true}, {"gemini-3.8-flash-low", 22.3, true},
 	} {
 		t.Run(tt.model, func(t *testing.T) {
-			got, ok := LookupModelScore(tt.model, nil)
+			got, ok := LookupModelScoreWithDefaultEffort(tt.model, "", nil)
 			if ok != tt.ok || ok && got.Score != tt.score {
 				t.Fatalf("got %+v, %v", got, ok)
 			}

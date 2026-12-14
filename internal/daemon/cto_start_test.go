@@ -30,7 +30,7 @@ func TestCTOStartTextCarriesItsAgentCharter(t *testing.T) {
 		t.Fatal(err)
 	}
 	setCTOCharter(t, g, "bug reports from the owner's agents")
-	for name, got := range map[string]string{"system prompt": n.d.ctoSystemPrompt(ctx), "first turn": n.d.ctoFirstTurn(ctx, "hello")} {
+	for name, got := range map[string]string{"system prompt": n.d.ctoSystemPrompt(ctx)} {
 		if !strings.Contains(got, "accepts: bug reports from the owner's agents") {
 			t.Errorf("%s lacks the CTO's agent charter: %q", name, got)
 		}
@@ -51,7 +51,7 @@ func TestCTOStartTextCarriesCharterAndNotes(t *testing.T) {
 	if _, err := g.gw.Store().WriteNote(n.d.ctoSessionID(), protocol.NoteWriteRequest{Name: "release-habits", Description: "how the owner ships", Body: "ship on green", Scope: "agent"}); err != nil {
 		t.Fatal(err)
 	}
-	for name, got := range map[string]string{"system prompt": n.d.ctoSystemPrompt(ctx), "first turn": n.d.ctoFirstTurn(ctx, "hello")} {
+	for name, got := range map[string]string{"system prompt": n.d.ctoSystemPrompt(ctx)} {
 		charter := strings.Index(got, "accepts: bug reports from the owner's agents")
 		notes := strings.Index(got, "release-habits")
 		if charter < 0 || notes < 0 {

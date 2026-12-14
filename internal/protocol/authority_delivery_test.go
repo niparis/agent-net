@@ -18,7 +18,7 @@ func TestDeliveredMergeRulesAgree(t *testing.T) {
 			d := protocol.NodeDefaults("mature", g.Nodes[0].Settings)
 			// Both notes use only the receiver setting supplied by the gateway.
 			note := protocol.AuthorityNote(true, false, authority)
-			owner := protocol.OwnerInstructionNote("ask receiver to merge example/repo#12", "sender", time.Date(2026, 11, 8, 9, 0, 0, 0, time.UTC), authority)
+			owner := protocol.OwnerInstructionNoteWithRule("ask receiver to merge example/repo#12", "sender", time.Date(2026, 11, 8, 9, 0, 0, 0, time.UTC), d.MergeText())
 			delivery := strings.Join([]string{note, protocol.RelationText(g, "sender", "receiver"), protocol.NodeContext(g, "receiver"), owner, guidance.Block(guidance.Other)}, "\n")
 			if !strings.Contains(note, d.MergeText()) {
 				t.Errorf("delivery trust note lacks receiver merge rule %q: %s", d.MergeText(), note)

@@ -45,7 +45,7 @@ func TestQuotaProviderMapping(t *testing.T) {
 func TestQuotaStaleIsNotUsed(t *testing.T) {
 	q := &Quotas{Providers: []QuotaProvider{{Provider: "codex", Stale: true,
 		Windows: []QuotaWindow{window("weekly", "weekly", 100, "")}}}}
-	if _, ok := q.ExhaustedWindow("codex"); ok {
+	if _, ok := q.ExhaustedWindowFor("codex", ""); ok {
 		t.Error("a stale exhaustion stopped a start")
 	}
 }

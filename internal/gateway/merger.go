@@ -145,13 +145,6 @@ func (s *Store) replaceMerger(q protocol.MergerSetRequest, actor string) (previo
 	return previous, nil
 }
 
-// mergerSessionSQL is true when session alias s is the merger registered for
-// change alias c: the repo's one merger session. The change's machine does
-// not matter, since every change branch is pushed to origin.
-func mergerSessionSQL(s string) string {
-	return `EXISTS(SELECT 1 FROM repos pm WHERE pm.id=c.project AND pm.merger_session=` + s + `.id)`
-}
-
 // MergerNeedsDefault detects projects where testing was optional. All projects
 // already have a default pipeline; merger setup makes its test a merge gate.
 func (s *Store) MergerNeedsDefault(project string) (bool, error) {

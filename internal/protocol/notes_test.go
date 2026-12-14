@@ -4,7 +4,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 )
 
 // Every owner sees the same notes. None of them may name the person who owns
@@ -14,7 +13,6 @@ func TestDeliveredNotesDoNotNameTheOwner(t *testing.T) {
 		{"CTONote", CTONote},
 		{"CTOPeerNote", CTOPeerNote},
 		{"OverruleNote", OverruleNote},
-		{"written approval", WrittenApprovalNote("the owner", "merge abc123", time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC))},
 	}
 	for _, n := range notes {
 		if strings.Contains(n.text, "Nicolas") {

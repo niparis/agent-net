@@ -87,7 +87,6 @@ var requestParams = []any{
 	ScoreSetRequest{},
 	RateRequest{},
 	DefectRequest{},
-	ApprovalRequest{},
 	NodeSettingsGetRequest{},
 	NodeSettingsSetRequest{},
 	DifficultyJudgePick{},

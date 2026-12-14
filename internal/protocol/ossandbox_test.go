@@ -62,14 +62,6 @@ func TestWorkerNoticeNamesTheWrapper(t *testing.T) {
 	}
 }
 
-// The policy screen says what enforces a level. Pi, OpenCode and agy are in
-// the OS sandbox by default.
-func TestWorkerEnforcedLine(t *testing.T) {
-	if got := WorkerEnforcedLine(WorkersSandboxed); got != "Enforced for claude and codex, and for Pi, OpenCode and agy (OS sandbox)." {
-		t.Errorf("sandboxed: %q", got)
-	}
-}
-
 // A Claude worker on a Linux machine without socat (or bwrap) runs its shell
 // commands with no OS sandbox. Its notice and its brief must say so, and
 // nothing enforces the level for it.

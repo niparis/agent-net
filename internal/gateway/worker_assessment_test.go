@@ -69,13 +69,3 @@ func TestWorkerAssessmentRequiresWorkerNode(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-func TestWorkerAssessmentNoticeIsNotHandback(t *testing.T) {
-	t.Parallel()
-	body := protocol.WorkerAssessmentNotice("s_test", protocol.WorkerAssessment{Label: "trivial"})
-	s, _ := newTestStore(t)
-	var lifecycle bool
-	if err := s.db.QueryRow(`SELECT `+workerNoticeLifecycleSQL("m")+` FROM (SELECT ? AS body) m`, body).Scan(&lifecycle); err != nil || !lifecycle {
-		t.Fatalf("lifecycle: %v %v", lifecycle, err)
-	}
-}

@@ -156,7 +156,7 @@ func (d *Daemon) restart() {
 }
 
 // restartSelfExit and restartSelfExec are the exit and exec points of
-// RestartSelf. A test replaces them so it never ends the test process.
+// restartSelf. A test replaces them so it never ends the test process.
 var (
 	restartSelfExit = os.Exit
 	restartSelfExec = syscall.Exec
@@ -207,16 +207,6 @@ func stopWithin(stop func(), logf func(string, ...any), updatesDone <-chan struc
 		_ = p.WriteTo(&buf, 2)
 	}
 	logf("restart: goroutine dump:\n%s", buf.String())
-}
-
-// RestartSelf restarts this daemon process. With a service manager it asks the
-// manager: systemd gets `systemctl --user restart` (the unit has Restart=),
-// launchd gets an exit and KeepAlive starts it again. Without one (or with
-// AGENT_NET_NO_SERVICE=1) the process stops and runs exe again in place.
-// stop shuts the daemon down cleanly first, but never longer than
-// restartStopTimeout. logf writes to the daemon log.
-func RestartSelf(exe string, stop func(), logf func(string, ...any)) {
-	restartSelf(exe, stop, logf, nil, 0)
 }
 
 func restartSelf(exe string, stop func(), logf func(string, ...any), updatesDone <-chan struct{}, updateTimeout time.Duration) {

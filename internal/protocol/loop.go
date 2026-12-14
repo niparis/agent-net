@@ -2,15 +2,10 @@ package protocol
 
 import (
 	"strings"
-	"time"
 )
 
 // Standing loops (decision 0094). A node with loop_every set wakes its lead
 // agent on a clock and asks it to keep working toward the node's purpose.
-
-// LoopDailyCap is how many wakes of one session a day the loop and the idle
-// check's autonomy wake share.
-const LoopDailyCap = 6
 
 // LoopNoProgressStop is how many ticks in a row may pass with no progress
 // before the loop pauses.
@@ -31,12 +26,6 @@ const (
 const (
 	LoopModeAlways   = "always"
 	LoopModeOnChange = "on_change"
-)
-
-// Answers that resume or stop a paused loop.
-const (
-	LoopAnswerResume = "resume"
-	LoopAnswerStop   = "stop"
 )
 
 // FrameLoopResume is the gateway frame behind the owner operation loop_resume.
@@ -80,17 +69,6 @@ type LoopView struct {
 	Tokens        int64  `json:"tokens_today,omitempty"`
 	Paused        bool   `json:"paused,omitempty"`
 	LastResult    string `json:"last_result,omitempty"`
-}
-
-// LoopEvery reads a node's loop interval. An empty, invalid or non-positive
-// value is no loop.
-func LoopEvery(settings map[string]string) time.Duration {
-	v := strings.TrimSpace(settings[SettingLoopEvery])
-	if v == "" || ValidateNodeSetting(SettingLoopEvery, v) != nil {
-		return 0
-	}
-	d, _ := time.ParseDuration(v)
-	return d
 }
 
 // LoopPrompt is what a tick's prompt is built from.

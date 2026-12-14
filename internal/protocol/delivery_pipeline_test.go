@@ -451,7 +451,8 @@ func TestModelFamilyIsTheMaker(t *testing.T) {
 }
 
 func TestApproveBeforeMerge(t *testing.T) {
-	p, err := PipelineForMaturity(MaturityMature)
+	d := DefaultsForMaturity(MaturityMature)
+	p, err := PipelineFromShorthand(d.TestsBeforeMerge, d.MergeAuthority, d.DeployRule)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,14 +484,14 @@ func TestApproveBeforeMerge(t *testing.T) {
 // gives today, and so does today's pipeline.
 func TestMaturityPipelinesMatchDefaults(t *testing.T) {
 	for _, level := range []string{"", MaturityEarly, MaturityGrowing, MaturityMature, MaturityCritical} {
-		p, err := PipelineForMaturity(level)
+		d := DefaultsForMaturity(level)
+		p, err := PipelineFromShorthand(d.TestsBeforeMerge, d.MergeAuthority, d.DeployRule)
 		if err != nil {
 			t.Fatalf("%q: %v", level, err)
 		}
 		if err := p.Validate(); err != nil {
 			t.Fatalf("%q: %v", level, err)
 		}
-		d := DefaultsForMaturity(level)
 		tests, merge, deploy := p.Shorthand()
 		if tests != d.TestsBeforeMerge || merge != d.MergeAuthority || deploy != d.DeployRule {
 			t.Errorf("%q reads %s/%s/%s, defaults are %s/%s/%s", level, tests, merge, deploy, d.TestsBeforeMerge, d.MergeAuthority, d.DeployRule)
@@ -634,16 +635,6 @@ func TestReportFields(t *testing.T) {
 		if got := tc.p.ReportFields(tc.ref); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s report fields = %v, want %v", tc.ref, got, tc.want)
 		}
-	}
-}
-
-func TestDeployOwnerFromTheGraph(t *testing.T) {
-	g := Graph{Edges: []Edge{{From: "agent-net", To: "homelab", Kind: "depends"}, {From: "homelab", To: "voicemechs", Kind: "deploys"}}}
-	if got := DefaultDeployOwner(g, "voicemechs"); got != (StepOwner{Kind: OwnerNode, Node: "homelab"}) {
-		t.Errorf("voicemechs deploy owner = %+v", got)
-	}
-	if got := DefaultDeployOwner(g, "agent-net"); got != (StepOwner{Kind: OwnerCaller}) {
-		t.Errorf("agent-net deploy owner = %+v", got)
 	}
 }
 
@@ -813,7 +804,6 @@ func TestDeliveryFrameRequests(t *testing.T) {
 		FrameChangeList:   ChangeListRequest{Project: "demo", State: ChangeListActive, Caller: "s_1", Limit: 10, After: "ch_0"},
 		FrameStepClaim:    claim,
 		FrameStepReport:   report,
-		FrameStepTask:     StepTask{TaskID: "st_1", SessionID: "s_owner", Change: testChange(), StepRef: refTest, Owner: StepOwner{Kind: OwnerCaller}, Commit: commitA, DiffStat: "1 file", Evidence: []Evidence{pass(testChange(), refAccept, 1, nil)}, ReportFields: []string{FieldSuite}},
 	}
 	for name, params := range frames {
 		raw, err := EncodeRequest(name, "7", params)
@@ -840,8 +830,8 @@ var snakeCase = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // top-level parameter named id or type.
 func TestDeliveryJSONNames(t *testing.T) {
 	types := []any{Change{}, ChangeOrigin{}, Revision{}, Evidence{}, StepRef{}, StepOwner{}, Requirement{}, PipelineStep{}, Pipeline{}, StepStatus{}, ChangeView{},
-		ChangeSubmitRequest{}, ChangeSubmitResult{}, ChangeGetRequest{}, ChangeListRequest{}, ChangeListResult{}, StepClaimRequest{}, StepClaimResult{}, StepReportRequest{}, StepReportResult{}, StepTask{}}
-	frames := map[reflect.Type]bool{reflect.TypeOf(ChangeSubmitRequest{}): true, reflect.TypeOf(ChangeGetRequest{}): true, reflect.TypeOf(ChangeListRequest{}): true, reflect.TypeOf(StepClaimRequest{}): true, reflect.TypeOf(StepReportRequest{}): true, reflect.TypeOf(StepTask{}): true}
+		ChangeSubmitRequest{}, ChangeSubmitResult{}, ChangeGetRequest{}, ChangeListRequest{}, ChangeListResult{}, StepClaimRequest{}, StepClaimResult{}, StepReportRequest{}, StepReportResult{}}
+	frames := map[reflect.Type]bool{reflect.TypeOf(ChangeSubmitRequest{}): true, reflect.TypeOf(ChangeGetRequest{}): true, reflect.TypeOf(ChangeListRequest{}): true, reflect.TypeOf(StepClaimRequest{}): true, reflect.TypeOf(StepReportRequest{}): true}
 	var walk func(reflect.Type, bool)
 	walk = func(rt reflect.Type, top bool) {
 		for i := 0; i < rt.NumField(); i++ {

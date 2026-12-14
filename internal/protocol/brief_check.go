@@ -264,40 +264,6 @@ func BriefOverlapAllowed(task string) (string, bool) {
 	return reason, true
 }
 
-// BriefTaskKey identifies retries of one task within a day: the caller, the
-// project, and the title or the first 200 characters of the goal line.
-func BriefTaskKey(caller, project, title, task string) string {
-	base := strings.TrimSpace(title)
-	if base == "" {
-		base = briefGoalLine(task)
-	}
-	base = strings.ToLower(strings.Join(strings.Fields(base), " "))
-	r := []rune(base)
-	if len(r) > 200 {
-		base = string(r[:200])
-	}
-	return caller + "\x1f" + project + "\x1f" + base
-}
-
-// briefGoalLine returns the text after a Goal label, or the first non-empty
-// line when the brief has no Goal line. Markdown decoration is ignored.
-func briefGoalLine(task string) string {
-	var first string
-	for _, line := range strings.Split(task, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		label, rest := briefLineLabel(line)
-		if label == "goal" {
-			return rest
-		}
-		if first == "" {
-			first = strings.TrimSpace(line)
-		}
-	}
-	return first
-}
-
 // briefLineLabel splits a markdown line into its label and the text after it.
 // "## **Goal:** text" gives "goal" and "text".
 func briefLineLabel(line string) (label, rest string) {

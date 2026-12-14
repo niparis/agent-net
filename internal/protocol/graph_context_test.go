@@ -3,6 +3,8 @@ package protocol
 import (
 	"strings"
 	"testing"
+
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 func contextGraph() Graph {
@@ -95,7 +97,7 @@ func TestDeliveryAssignmentContextNamesPhase(t *testing.T) {
 func TestDeliveryAssignedDeployerGetsTargetApprovalRule(t *testing.T) {
 	g := Graph{Nodes: []Node{{Name: "deployer", Kind: "architect"}, {Name: "app", Kind: "component", Charter: Charter{Maturity: "critical"}}},
 		Edges: []Edge{{From: "deployer", To: "app", Kind: "delivery_deploys"}}}
-	for _, text := range []string{NodeContext(g, "deployer"), WorkerDeployApprovalRules(g, "deployer")} {
+	for _, text := range []string{NodeContext(g, "deployer"), WorkerDeployApprovalRulesWithSettings(g, "deployer", settings.Snapshot{})} {
 		if !strings.Contains(text, "app") || !strings.Contains(text, "agent_message_send") {
 			t.Fatalf("assigned deployer does not get target's approval rule: %q", text)
 		}

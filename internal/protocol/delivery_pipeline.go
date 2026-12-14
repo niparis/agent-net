@@ -188,7 +188,6 @@ const (
 	FieldFailingTest  = "failing_test"  // test fail: the suites that failed, separated by semicolons
 	FieldMergedCommit = "merged_commit" // merge: the merged commit on the target branch
 	FieldTag          = "tag"           // release: the tag
-	FieldTarget       = "target"        // deploy: where it was deployed
 	FieldFlake        = "flake"         // test fail: yes when the merger marks the failure as a known flake
 	FieldSeverity     = "severity"      // verify fail: 1 to 4, the severity of the defect agent-net records
 
@@ -376,17 +375,6 @@ func (o StepOwner) validateFor(step string) error {
 		return fmt.Errorf("owner %s takes no node name", o.Kind)
 	}
 	return nil
-}
-
-// DefaultDeployOwner is the default owner of a project's deploy step: the node with a
-// deploys edge to it, else the caller.
-func DefaultDeployOwner(g Graph, project string) StepOwner {
-	for _, e := range g.Edges {
-		if e.Kind == "deploys" && e.To == project && e.From != "" {
-			return StepOwner{Kind: OwnerNode, Node: e.From}
-		}
-	}
-	return StepOwner{Kind: OwnerCaller}
 }
 
 // Requirement is one condition of a step: the named step has passed on the
@@ -1446,13 +1434,6 @@ func PipelineFromShorthand(tests, merge, deploy string) (Pipeline, error) {
 	return p, nil
 }
 
-// PipelineForMaturity is the pipeline a maturity level gives today: the step 6
-// settings of DefaultsForMaturity, through PipelineFromShorthand.
-func PipelineForMaturity(level string) (Pipeline, error) {
-	d := DefaultsForMaturity(level)
-	return PipelineFromShorthand(d.TestsBeforeMerge, d.MergeAuthority, d.DeployRule)
-}
-
 // PipelineToday is the owner's way today, with every step owned by the caller
 // and no approvals: accept; the caller's test (suite is what it ran) and, from
 // difficulty hard, an independent review; merge into the release branch; then
@@ -1561,7 +1542,6 @@ const (
 	FrameChangeList        = "change.list"
 	FrameStepClaim         = "step.claim"
 	FrameStepReport        = "step.report"
-	FrameStepTask          = "step.task"
 	FrameDeliveryNeedsPush = "delivery.needs_push"
 	// FrameDeliveryOwnerAnswer carries the CTO's owner answer for an @owner
 	// step (decision 0196). It is separate from step.report so that only the
@@ -1915,21 +1895,4 @@ func ShortStepReport(res StepReportResult) StepReportShort {
 		}
 	}
 	return out
-}
-
-// StepTask is step.task: the gateway gives one step of one change to a
-// session of the step owner, in the same form as a worker notice. Commit is the
-// commit to work on (the head, or the merged commit after merge). Evidence is
-// the counted evidence so far on this revision. ReportFields are the fields to
-// report.
-type StepTask struct {
-	TaskID    string `json:"task_id"`
-	SessionID string `json:"session_id"`
-	Change    Change `json:"change"`
-	StepRef
-	Owner        StepOwner  `json:"owner"`
-	Commit       string     `json:"commit"`
-	DiffStat     string     `json:"diff_stat,omitempty"`
-	Evidence     []Evidence `json:"evidence,omitempty"`
-	ReportFields []string   `json:"report_fields,omitempty"`
 }

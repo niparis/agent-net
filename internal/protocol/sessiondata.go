@@ -12,8 +12,6 @@ import "fmt"
 // how far back its averages go. UsageReportSeconds is how often it reports to
 // the gateway.
 const (
-	UsageSampleSeconds = 5
-	UsageWindowSeconds = 300
 	UsageReportSeconds = 10
 	// UsageStaleSeconds is the age after which a reader treats a report as
 	// unknown (a few missed reports).

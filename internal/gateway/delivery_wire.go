@@ -268,11 +268,6 @@ func (s *Store) ReportStep(machine string, q protocol.StepReportRequest) (protoc
 	return out, wrapDeliveryErr(err)
 }
 
-func (s *Store) ReportOwnerStep(machine string, q protocol.StepReportRequest, ownerWords string) (protocol.StepReportResult, error) {
-	out, err := s.delivery().ReportOwnerStep(machine, q, ownerWords)
-	return out, wrapDeliveryErr(err)
-}
-
 func (s *Store) ClaimStep(machine string, q protocol.StepClaimRequest) (protocol.StepClaimResult, error) {
 	out, err := s.delivery().ClaimStep(machine, q)
 	return out, wrapDeliveryErr(err)
@@ -285,11 +280,6 @@ func (s *Store) GetChange(id string) (protocol.ChangeView, error) {
 
 func (s *Store) ListChanges(q protocol.ChangeListRequest) (protocol.ChangeListResult, error) {
 	out, err := s.delivery().ListChanges(q)
-	return out, wrapDeliveryErr(err)
-}
-
-func (s *Store) ReconcileChange(machine string, q protocol.ChangeReconcileRequest) (protocol.ChangeView, error) {
-	out, err := s.delivery().ReconcileChange(machine, q)
 	return out, wrapDeliveryErr(err)
 }
 
@@ -392,10 +382,6 @@ func queryChange(q deliveryQuerier, where string, args ...any) (protocol.Change,
 	return delivery.QueryChange(q, where, args...)
 }
 
-func scanChange(row interface{ Scan(...any) error }) (protocol.Change, error) {
-	return delivery.ScanChange(row)
-}
-
 func writeChange(tx *sql.Tx, c protocol.Change, insert bool) error {
 	return wrapDeliveryErr(delivery.WriteChange(tx, c, insert))
 }
@@ -416,11 +402,6 @@ func runLines(runs []protocol.TestRun, withHead bool) []string {
 
 func (s *Store) queueSteps(tx *sql.Tx, c protocol.Change, p protocol.Pipeline, now int64) error {
 	return wrapDeliveryErr(s.delivery().QueueSteps(tx, c, p, now))
-}
-
-func delegateAgents(tx *sql.Tx, c protocol.Change) ([]string, error) {
-	out, err := delivery.DelegateAgents(tx, c)
-	return out, wrapDeliveryErr(err)
 }
 
 func endStepTasks(tx *sql.Tx, where string, args ...any) error {
@@ -446,10 +427,6 @@ func callerLeadsJSON(q deliveryQuerier, snapshot ...string) (string, error) {
 
 func sessionActsForCaller(q deliveryQuerier, c protocol.Change, ref protocol.StepRef, session string) (bool, error) {
 	return delivery.SessionActsForCaller(q, c, ref, session, mergerLeadsFunc)
-}
-
-func sessionStandsForGoneCaller(q deliveryQuerier, c protocol.Change, ref protocol.StepRef, session string) (bool, error) {
-	return delivery.SessionStandsForGoneCaller(q, c, ref, session, mergerLeadsFunc)
 }
 
 func callerStepRefusal(q deliveryQuerier, c protocol.Change, ref protocol.StepRef) error {

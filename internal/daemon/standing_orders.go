@@ -67,12 +67,3 @@ func (d *Daemon) ctoSystemPrompt(ctx context.Context) string {
 	}
 	return ctoBrief
 }
-
-// ctoFirstTurn puts the start block in front of the first message of a
-// conversation, for a harness whose system prompt is fixed at process start.
-func (d *Daemon) ctoFirstTurn(ctx context.Context, text string) string {
-	if block := d.ctoStartBlock(ctx); block != "" {
-		return block + "\n\n" + text
-	}
-	return text
-}

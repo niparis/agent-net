@@ -126,7 +126,7 @@ func TestSessionStartOwnerWorktreeRefusesANonRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &Daemon{}
-	_, _, _, err := d.createOwnerWorktree(context.Background(), folder, "plain", "")
+	_, _, _, err := d.createOwnerWorktreeChecked(context.Background(), folder, "plain", "", false)
 	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
 		t.Fatalf("non-repository worktree start: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestOwnerWorktreeIsNeverRemovedByWorkerCleanup(t *testing.T) {
 	c.register(t, repo)
 
 	d := c.d
-	dir, branch, base, err := d.createOwnerWorktree(context.Background(), repo, "shop", "")
+	dir, branch, base, err := d.createOwnerWorktreeChecked(context.Background(), repo, "shop", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

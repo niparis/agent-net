@@ -57,14 +57,6 @@ func (s *Store) resolveSessionContext(session string) (resolvedContext, error) {
 	return s.resolveContext(session, "", false)
 }
 
-func (s *Store) resolveRunContext(run int64) (resolvedContext, error) {
-	var session, callerAgent string
-	if err := s.db.QueryRow(`SELECT session_id,COALESCE(caller_agent_id,'') FROM worker_runs WHERE id=?`, run).Scan(&session, &callerAgent); err != nil {
-		return resolvedContext{}, err
-	}
-	return s.resolveContext(session, callerAgent, true)
-}
-
 // sessionIdentity is the durable identity and repo context. Project is the
 // legacy adapter for sessions reported by old daemons without repo metadata.
 // sessionRepoSQL is shared with queries that run inside a transaction, where

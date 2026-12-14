@@ -68,17 +68,6 @@ func TestWorkerRunKeepsCallerAgentAtStart(t *testing.T) {
 	if err != nil || c.Agent != "advisor" {
 		t.Fatalf("worker context %+v: %v", c, err)
 	}
-	if err := r.s.RecordWorkerRun(protocol.WorkerRun{NodeID: r.a, SessionID: r.worker, Harness: "claude", Outcome: protocol.OutcomeComplete, CallerSessionID: r.caller}); err != nil {
-		t.Fatal(err)
-	}
-	var id int64
-	if err := r.s.db.QueryRow(`SELECT id FROM worker_runs WHERE session_id=?`, r.worker).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	c, err = r.s.resolveRunContext(id)
-	if err != nil || c.Agent != "advisor" {
-		t.Fatalf("run context %+v: %v", c, err)
-	}
 }
 
 func TestWorkerRunKeepsEmptyCallerAgentAtStart(t *testing.T) {
@@ -99,17 +88,6 @@ func TestWorkerRunKeepsEmptyCallerAgentAtStart(t *testing.T) {
 	c, err := r.s.resolveSessionContext(r.worker)
 	if err != nil || c.Agent != "" {
 		t.Fatalf("worker context %+v: %v", c, err)
-	}
-	if err := r.s.RecordWorkerRun(protocol.WorkerRun{NodeID: r.a, SessionID: r.worker, Harness: "claude", Outcome: protocol.OutcomeComplete, CallerSessionID: r.caller}); err != nil {
-		t.Fatal(err)
-	}
-	var id int64
-	if err := r.s.db.QueryRow(`SELECT id FROM worker_runs WHERE session_id=?`, r.worker).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	c, err = r.s.resolveRunContext(id)
-	if err != nil || c.Agent != "" {
-		t.Fatalf("run context %+v: %v", c, err)
 	}
 }
 

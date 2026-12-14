@@ -86,11 +86,7 @@ type WorkerCost struct {
 	Learned bool
 }
 
-// defaultWorkerCost is the cost of a worker with no history.
-func defaultWorkerCost() WorkerCost {
-	return defaultWorkerCostWith(settings.Snapshot{})
-}
-
+// defaultWorkerCostWith is the cost of a worker with no history.
 func defaultWorkerCostWith(snap settings.Snapshot) WorkerCost {
 	return WorkerCost{RAM: uint64(snap.Int("workers.cost_default_ram", settings.Where{})), Cores: snap.Float("workers.cost_default_cores", settings.Where{})}
 }
@@ -123,9 +119,6 @@ type Decision struct {
 // pendingLoadWindow. Their RAM is subtracted from the free memory and their
 // CPU is added to the machine's averages: the averages lag, so without them a
 // burst of starts would all see the same room and overfill the machine.
-func admit(set WorkerSettings, load MachineLoad, cost WorkerCost, pending []WorkerCost, running int, lastStart, now time.Time) Decision {
-	return admitWithHot(set, load, cost, pending, running, lastStart, now, protocol.WorkerCPUHot)
-}
 func admitWithHot(set WorkerSettings, load MachineLoad, cost WorkerCost, pending []WorkerCost, running int, lastStart, now time.Time, hot float64) Decision {
 	d := Decision{OK: true, Room: protocol.RoomOK, Headroom: -1}
 	var pendingRAM uint64

@@ -51,10 +51,6 @@ func scanMCP(sc interface{ Scan(...any) error }) (protocol.MCPServer, error) {
 // AddMCPServer stores a new server. The name must be free.
 func (s *Store) AddMCPServer(srv protocol.MCPServer) error { return s.addMCPServer(srv, true) }
 
-// AddMCPServerDisabled stores a new server that no session can use until it is
-// enabled. The import path adds it this way, then tests it.
-func (s *Store) AddMCPServerDisabled(srv protocol.MCPServer) error { return s.addMCPServer(srv, false) }
-
 func (s *Store) addMCPServer(srv protocol.MCPServer, enabled bool) error {
 	enabledInt := 0
 	if enabled {

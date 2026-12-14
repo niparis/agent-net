@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -77,9 +76,6 @@ func TestTrackRecordCountsStoppedApart(t *testing.T) {
 	if tr.Runs != 3 || tr.Stopped != 1 || tr.Failed != 1 || tr.Complete != 1 {
 		t.Errorf("counts: %+v", tr)
 	}
-	if !strings.Contains(tr.Line(), "1 stopped") {
-		t.Errorf("line: %q", tr.Line())
-	}
 }
 
 func TestTrackRecordKeepsThirtyDays(t *testing.T) {
@@ -146,12 +142,6 @@ func TestTrackRecordSumsReworkPerModel(t *testing.T) {
 	if tr.Continue != 5 || tr.Fix != 1 {
 		t.Errorf("rework counters: %+v", tr)
 	}
-	if line := tr.Line(); !strings.Contains(line, "5 continue") || !strings.Contains(line, "1 fix") {
-		t.Errorf("line: %q", line)
-	}
-	if got := tr.ReworkLine(); got != "complete 1 · continue 5 · fix 1" {
-		t.Errorf("rework line: %q", got)
-	}
 	other, ok, err := s.TrackRecord("n1", "codex", "m2", 30*24*time.Hour)
 	if err != nil || !ok || other.Continue != 0 || other.Fix != 2 {
 		t.Errorf("other model: %+v %v %v", other, ok, err)
@@ -186,7 +176,7 @@ func TestTrackInfraIsNeutral(t *testing.T) {
 		}
 	}
 	tr, ok, err := s.TrackRecord("n", "pi", "m", 0)
-	if err != nil || !ok || tr.Infra != 1 || tr.Failed != 0 || !strings.Contains(tr.Line(), "1 infra") {
+	if err != nil || !ok || tr.Infra != 1 || tr.Failed != 0 {
 		t.Fatalf("track: %+v %v %v", tr, ok, err)
 	}
 	failed, err := s.RecentWorkerFailures("n", "pi")

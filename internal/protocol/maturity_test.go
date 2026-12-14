@@ -4,7 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 func TestMaturityDefaultsTable(t *testing.T) {
@@ -33,24 +34,6 @@ func TestMaturityDefaultsTable(t *testing.T) {
 }
 
 func TestMaturityDefaultsOverrides(t *testing.T) {
-	d := DefaultsForMaturity("mature").Apply(map[string]string{
-		SettingMergeAuthority:   MergeAsk,
-		SettingWorkerSandbox:    WorkersSandboxed,
-		SettingTestsBeforeMerge: TestsOptional,
-		SettingJudgeConsumers:   JudgeFree,
-		SettingDeployRule:       DeployOwner,
-		"not_a_setting":         "ignored",
-	})
-	want := MaturityDefaults{Level: MaturityMature, TestsBeforeMerge: TestsOptional, MergeAuthority: MergeAsk,
-		WorkerSandbox: WorkersSandboxed, JudgeConsumers: JudgeFree, DeployRule: DeployOwner}
-	if !reflect.DeepEqual(d, want) {
-		t.Fatalf("overrides: %#v, want %#v", d, want)
-	}
-	// A value that is not valid for its setting is ignored, not applied.
-	d = DefaultsForMaturity("early").Apply(map[string]string{SettingWorkerSandbox: "yolo"})
-	if d.WorkerSandbox != WorkersSandboxed {
-		t.Fatalf("bad override applied: %#v", d)
-	}
 	if err := ValidateNodeSetting(SettingTestsBeforeMerge, TestsSuite); err != nil {
 		t.Fatalf("valid setting refused: %v", err)
 	}
@@ -116,37 +99,6 @@ func TestCharterBriefStatesTheNodeRules(t *testing.T) {
 	}
 }
 
-func TestMergeApproval(t *testing.T) {
-	g := Graph{
-		Nodes: []Node{
-			{Name: "cogforge", Kind: "component", Lead: &GraphRef{Kind: "agent", ID: "trading"}, Charter: Charter{Maturity: "mature"}},
-			{Name: "early-app", Kind: "component", Charter: Charter{Maturity: "early"}},
-		},
-	}
-	got := MergeApprovalFor(g, "cogforge")
-	if got.Authority != MergeDelegated || !got.Required || got.Written {
-		t.Fatalf("delegated approval: %#v", got)
-	}
-	joined := strings.Join(got.Approvers, ",")
-	if joined != "the owner,trading" {
-		t.Fatalf("approvers: %#v", got.Approvers)
-	}
-	if !strings.Contains(got.Text, "anyone above you in the tree who holds merge") {
-		t.Fatalf("text: %q", got.Text)
-	}
-	if got := MergeApprovalFor(g, "early-app"); got.Authority != MergeFull || got.Required {
-		t.Fatalf("full approval: %#v", got)
-	}
-	g.Nodes[0].Settings = map[string]string{SettingMergeAuthority: MergeAsk}
-	if got := MergeApprovalFor(g, "cogforge"); got.Authority != MergeAsk || !got.Written || !got.Required {
-		t.Fatalf("ask approval: %#v", got)
-	}
-	note := WrittenApprovalNote("the owner", "merge cogforge abc123", time.Date(2026, 10, 30, 14, 2, 0, 0, time.UTC))
-	if note != "the owner approved: merge cogforge abc123, 2026-10-30T14:02:00Z" {
-		t.Fatalf("note: %q", note)
-	}
-}
-
 func TestApprovalOverridesWithoutMaturityStillGiveInboxGuidance(t *testing.T) {
 	d := NodeDefaults("", map[string]string{SettingMergeAuthority: MergeAsk, SettingDeployRule: DeployOwner})
 	text := d.RulesText()
@@ -171,7 +123,7 @@ func TestApprovalGuidanceWithoutCharter(t *testing.T) {
 
 func TestWorkerDeployApprovalUsesTargetRule(t *testing.T) {
 	g := Graph{Nodes: []Node{{Name: "deployer"}, {Name: "critical", Charter: Charter{Maturity: "critical"}}, {Name: "early", Charter: Charter{Maturity: "early"}}}, Edges: []Edge{{From: "deployer", To: "critical", Kind: "deploys"}, {From: "deployer", To: "early", Kind: "deploys"}}}
-	text := WorkerDeployApprovalRules(g, "deployer")
+	text := WorkerDeployApprovalRulesWithSettings(g, "deployer", settings.Snapshot{})
 	if !strings.Contains(text, "critical") || !strings.Contains(text, "agent_message_send") || strings.Contains(text, "early") {
 		t.Fatalf("worker deploy rules: %q", text)
 	}

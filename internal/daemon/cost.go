@@ -26,18 +26,9 @@ const minCostSamples = 2
 // cost of one worker can be.
 const maxCostShare = 0.25
 
-// expectedCost is the cost to plan for a new worker of this harness and
-// model. Empty harness means every harness (the machine's general cost).
-func (d *Daemon) expectedCost(harness, model string) WorkerCost {
-	return d.expectedCostWith(harness, model, d.load().Total)
-}
-
-// expectedCostWith is expectedCost when the caller already read the machine's
-// total RAM, so a start with several pending workers reads the load once.
-func (d *Daemon) expectedCostWith(harness, model string, total uint64) WorkerCost {
-	return d.expectedCostWithSnapshot(harness, model, total, d.SettingsSnapshot())
-}
-
+// expectedCostWithSnapshot is the cost to plan for a new worker of this harness
+// and model, with the machine's total RAM already read. Empty harness means
+// every harness (the machine's general cost).
 func (d *Daemon) expectedCostWithSnapshot(harness, model string, total uint64, snap settings.Snapshot) WorkerCost {
 	cs, err := d.st.costs(harness, model)
 	if err != nil {
@@ -46,12 +37,6 @@ func (d *Daemon) expectedCostWithSnapshot(harness, model string, total uint64, s
 	return learnedCostWith(cs, total, defaultWorkerCostWith(snap))
 }
 
-// learnedCost is the median of the average RSS and of the average CPU of the
-// ended workers. The RAM is capped at maxCostShare of total (when known). With
-// fewer than minCostSamples workers it is the default.
-func learnedCost(cs []workerCost, total uint64) WorkerCost {
-	return learnedCostWith(cs, total, defaultWorkerCost())
-}
 func learnedCostWith(cs []workerCost, total uint64, fallback WorkerCost) WorkerCost {
 	if len(cs) < minCostSamples {
 		return fallback

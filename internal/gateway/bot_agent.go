@@ -8,10 +8,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// errCallsEdge is the answer to any edit of a "calls" edge. The edge is derived
-// from the bot's grants on read, so only a grant changes it.
-var errCallsEdge = reject("a calls edge comes from the bot's grants; change the grant in Connected apps")
-
 // refuseBotLead lives in internal/org.
 
 // addBotGraph fills the bot details of the bot nodes and adds the derived

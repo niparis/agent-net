@@ -93,7 +93,7 @@ func TestReadQuotaAXIParsesWindowsAndPace(t *testing.T) {
 	dir := t.TempDir()
 	args := filepath.Join(dir, "args")
 	path := fakeQuotaAXI(t, dir, fakeQuotaJSON, args)
-	q, err := readQuotaAXI(context.Background(), path)
+	q, err := readQuotaAXIWith(context.Background(), path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,10 +107,10 @@ func TestReadQuotaAXIParsesWindowsAndPace(t *testing.T) {
 	if w := claude.Windows[1]; w.PercentUsed != 59 || w.Kind != "weekly" || w.Pace != protocol.QuotaPaceAhead || w.ResetsAt == 0 {
 		t.Errorf("week window: %+v", w)
 	}
-	if _, ok := q.ExhaustedWindow("claude"); ok {
+	if _, ok := q.ExhaustedWindowFor("claude", ""); ok {
 		t.Error("ahead claude was called exhausted")
 	}
-	if w, ok := q.ExhaustedWindow("cursor"); !ok || w.ID != "included_usage" {
+	if w, ok := q.ExhaustedWindowFor("cursor", ""); !ok || w.ID != "included_usage" {
 		t.Errorf("cursor exhaustion: %+v %v", w, ok)
 	}
 	if got, _ := os.ReadFile(args); strings.TrimSpace(string(got)) != "--json --max-age 5m --no-credential-refresh" {
@@ -203,7 +203,7 @@ func TestReadQuotaAXIUsesJSONWhenEveryProviderFailed(t *testing.T) {
 		`"state": {"status": "fresh", "stale": false}`,
 		`"state": {"status": "error", "stale": false, "error": "provider unavailable"}`, 1)
 	path := fakeQuotaAXIExit(t, t.TempDir(), "0.1.69", json, 1, "provider failure")
-	q, err := readQuotaAXI(context.Background(), path)
+	q, err := readQuotaAXIWith(context.Background(), path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestReadQuotaAXIUsesJSONWhenEveryProviderFailed(t *testing.T) {
 
 func TestReadQuotaAXIDoesNotChangeCopyOnOptionRejection(t *testing.T) {
 	user := fakeQuotaAXIExit(t, t.TempDir(), "0.1.69", fakeQuotaJSON, 2, "unknown option")
-	q, err := readQuotaAXI(context.Background(), user)
+	q, err := readQuotaAXIWith(context.Background(), user, nil)
 	if err == nil || !strings.Contains(err.Error(), "rejected its options") || q != nil {
 		t.Fatalf("got %+v, %v", q, err)
 	}
@@ -226,7 +226,7 @@ func TestReadQuotaAXIDoesNotChangeCopyOnOptionRejection(t *testing.T) {
 
 func TestReadQuotaAXIIncludesOnlyRedactedFirstStderrLine(t *testing.T) {
 	path := fakeQuotaAXIExit(t, t.TempDir(), "0.1.69", "not json", 3, "  provider failed: token=private-value\nsecond line")
-	_, err := readQuotaAXI(context.Background(), path)
+	_, err := readQuotaAXIWith(context.Background(), path, nil)
 	if err == nil {
 		t.Fatal("failed quota-axi returned no error")
 	}
@@ -263,11 +263,12 @@ func TestRefreshQuotaKeepsTheLastGoodReading(t *testing.T) {
 	if q := d.refreshQuota(context.Background(), path); q != nil {
 		t.Fatalf("a failed run returned %+v", q)
 	}
-	if q := d.quota.snapshot(); q == nil || len(q.Providers) != 4 {
+	q, errText := d.quota.report()
+	if q == nil || len(q.Providers) != 4 {
 		t.Fatalf("last good reading lost: %+v", q)
 	}
-	if !strings.Contains(d.quota.errorText(), "failed") {
-		t.Errorf("error text %q", d.quota.errorText())
+	if !strings.Contains(errText, "failed") {
+		t.Errorf("error text %q", errText)
 	}
 }
 
@@ -281,7 +282,7 @@ func TestReadQuotaAXIStopsAtTheTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := readQuotaAXI(ctx, script); err == nil {
+	if _, err := readQuotaAXIWith(ctx, script, nil); err == nil {
 		t.Fatal("a slow quota-axi was not stopped")
 	}
 	if d := time.Since(start); d > 2*time.Second {
@@ -325,7 +326,7 @@ func TestFindQuotaAXIUsesThePrivateCopy(t *testing.T) {
 	if !ok || got != path {
 		t.Fatalf("private copy: %q %v", got, ok)
 	}
-	q, err := readQuotaAXI(context.Background(), got)
+	q, err := readQuotaAXIWith(context.Background(), got, nil)
 	if err != nil || len(q.Providers) != 4 {
 		t.Fatalf("reading with the private copy: %+v %v", q, err)
 	}
@@ -415,7 +416,7 @@ func TestUsageReportCarriesQuotas(t *testing.T) {
 func TestFakeQuotaAXIDrivesModelChoiceAndAdmission(t *testing.T) {
 	dir := t.TempDir()
 	path := fakeQuotaAXI(t, dir, fakeQuotaJSON, filepath.Join(dir, "args"))
-	q, err := readQuotaAXI(context.Background(), path)
+	q, err := readQuotaAXIWith(context.Background(), path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +452,7 @@ func TestQuotaLoopReadsAgain(t *testing.T) {
 	}
 	cancel()
 	wg.Wait()
-	if d.quota.snapshot() == nil {
+	if q, _ := d.quota.report(); q == nil {
 		t.Fatal("no reading kept")
 	}
 }

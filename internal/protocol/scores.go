@@ -135,11 +135,6 @@ func looseScoreMatch(pattern, model string) bool {
 	return true
 }
 
-// LookupModelScore prefers owner overrides and preserves exact effort matches.
-func LookupModelScore(model string, overrides []ModelScore) (ModelScore, bool) {
-	return LookupModelScoreWithDefaultEffort(model, "", overrides)
-}
-
 // dashScoreLevels are the efforts agy writes after a dash, as in
 // "gemini-4-argon-high". Words that can end a model name, such as "max" or
 // "ultra", are left out.

@@ -6,19 +6,20 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 func TestAdmitUsesFiveMinuteCPUAgainstTarget(t *testing.T) {
 	set := WorkerSettings{}.filled()
 	now := time.Now()
 	long := now.Add(-time.Hour)
-	cost := defaultWorkerCost()
+	cost := defaultWorkerCostWith(settings.Snapshot{})
 
 	t.Run("high CPU5 blocks even when CPU1 has dropped", func(t *testing.T) {
 		load := roomyLoad()
 		load.CPU5 = 82
 		load.CPU1 = 10
-		got := admit(set, load, cost, nil, 0, long, now)
+		got := admitWithHot(set, load, cost, nil, 0, long, now, 95)
 		if got.OK || got.Room != protocol.RoomCPU {
 			t.Fatalf("got %+v, want refused with %s", got, protocol.RoomCPU)
 		}
@@ -34,7 +35,7 @@ func TestAdmitUsesFiveMinuteCPUAgainstTarget(t *testing.T) {
 		load := roomyLoad()
 		load.CPU5 = 40
 		load.CPU1 = 85
-		got := admit(set, load, cost, nil, 0, long, now)
+		got := admitWithHot(set, load, cost, nil, 0, long, now, 95)
 		if !got.OK || got.Room != protocol.RoomOK {
 			t.Fatalf("got %+v, want admitted (CPU5=40 < 75, CPU1=85 < 95)", got)
 		}
@@ -44,7 +45,7 @@ func TestAdmitUsesFiveMinuteCPUAgainstTarget(t *testing.T) {
 		load := roomyLoad()
 		load.CPU5 = 40
 		load.CPU1 = 96
-		got := admit(set, load, cost, nil, 0, long, now)
+		got := admitWithHot(set, load, cost, nil, 0, long, now, 95)
 		if got.OK || got.Room != protocol.RoomCPU {
 			t.Fatalf("got %+v, want refused by hot limit", got)
 		}
@@ -59,7 +60,7 @@ func TestAdmitUsesFiveMinuteCPUAgainstTarget(t *testing.T) {
 		load.CPU5 = 60
 		load.CPU1 = 10
 		two := []WorkerCost{{Cores: 2, RAM: 100 << 20, Learned: true}}
-		got := admit(set, load, cost, two, 0, long, now)
+		got := admitWithHot(set, load, cost, two, 0, long, now, 95)
 		if got.OK || got.Room != protocol.RoomCPU {
 			t.Fatalf("got %+v, want refused by CPU5 + pending", got)
 		}
@@ -75,8 +76,8 @@ func TestAdmitUsesFiveMinuteCPUAgainstTarget(t *testing.T) {
 		highFive := roomyLoad()
 		highFive.CPU5 = 60
 		highFive.CPU1 = 10
-		a := admit(set, lowFive, cost, nil, 0, long, now)
-		b := admit(set, highFive, cost, nil, 0, long, now)
+		a := admitWithHot(set, lowFive, cost, nil, 0, long, now, 95)
+		b := admitWithHot(set, highFive, cost, nil, 0, long, now, 95)
 		if !(a.Headroom > b.Headroom && b.Headroom > 0) {
 			t.Errorf("headroom: lowFive=%v highFive=%v, want lowFive > highFive > 0", a.Headroom, b.Headroom)
 		}

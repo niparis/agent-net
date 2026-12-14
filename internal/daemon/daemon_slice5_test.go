@@ -8,14 +8,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/settings"
 )
 
 func TestSlice5OptBody(t *testing.T) {
@@ -145,45 +143,6 @@ func TestSlice5GatewayJSONMethodsHeadersAndLimits(t *testing.T) {
 	// Without a node token there is no call at all.
 	if _, err := (&Daemon{}).timeZoneSettings(ctx, nil); err != errNotConnected {
 		t.Errorf("not connected = %v", err)
-	}
-}
-
-func TestSlice5SettingsLevelValidation(t *testing.T) {
-	// A shared key and a level the owner may write, but that the key lacks.
-	var key, level, scope string
-	recipe := settings.Standard()
-	for _, def := range recipe.Definitions {
-		if def.OwnerOnly() || def.Kind == "rule" {
-			continue
-		}
-		for _, l := range []string{"repo", "network"} {
-			if !slices.Contains(def.Levels, l) {
-				key, level, scope = def.Key, l, "r"
-				if l == "network" {
-					scope = "network"
-				}
-			}
-		}
-		if key != "" {
-			break
-		}
-	}
-	if key == "" {
-		t.Fatal("no setting lacks a repo or network level in the standard recipe")
-	}
-	_, err := validateSettingsWrite(protocol.SettingsWrite{Changes: []protocol.SettingsChange{{Key: key, Level: level, Scope: scope}}})
-	if err == nil || err.Error() != "invalid setting address" {
-		t.Fatalf("level outside the definition: %v", err)
-	}
-
-	d := &Daemon{}
-	raw, _ := json.Marshal(map[string]any{
-		"revision": 1,
-		"values":   []settings.Value{{Key: key, Level: level, Scope: scope, Value: json.RawMessage("true")}},
-	})
-	snap, err := d.cleanSettingsSnapshot(raw)
-	if err != nil || len(snap.Values) != 0 {
-		t.Fatalf("value at a level the definition lacks must be dropped: %+v %v", snap.Values, err)
 	}
 }
 

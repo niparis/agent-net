@@ -834,29 +834,6 @@ func cleanupWantsProof(w *cleanupWorktree) bool {
 	return false
 }
 
-// cleanupNeedsRemoteProof reports whether a row has no delivery change (or a
-// closed one) and its branch head is not on the local default branch, so cleanup must look at the
-// remote and at cherry or squash proofs. It runs outside the cleanup locks.
-func cleanupNeedsRemoteProof(ctx context.Context, w *cleanupWorktree) bool {
-	if !cleanupWantsProof(w) {
-		return false
-	}
-	branchRef := "refs/heads/" + w.Branch
-	defaultRef := "refs/heads/" + w.DefaultBranch
-	if defaultRef == branchRef {
-		return false
-	}
-	if _, err := gitOut(ctx, w.Project, "show-ref", "--verify", "--quiet", defaultRef); err != nil {
-		return false
-	}
-	head, err := gitOut(ctx, w.Project, "rev-parse", "--verify", branchRef+"^{commit}")
-	if err != nil {
-		return false
-	}
-	unique, err := gitOut(ctx, w.Project, "rev-list", "--max-count=1", head, "--not", defaultRef)
-	return err == nil && unique != ""
-}
-
 // cleanupPrepareProof records, outside the cleanup locks, whether a branch
 // with no delivery change is already on a default ref through a remote merge,
 // a cherry-pick or a squash. MergedHead is set even when no proof is found, so

@@ -21,8 +21,3 @@ func stateSet(q interface {
 }, key, value string, updatedAt int64) error {
 	return org.StateSet(q, key, value, updatedAt)
 }
-
-// graphRefGateOn says whether the typed Graph cutover is on. A missing row is off.
-func graphRefGateOn(q interface{ QueryRow(string, ...any) *sql.Row }) (bool, error) {
-	return org.GraphRefGateOn(q)
-}

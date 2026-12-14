@@ -1089,8 +1089,3 @@ func deliveryMergeIsSquash(ctx context.Context, folder, head, merged string) (bo
 	actual, err := gitOut(ctx, folder, "rev-parse", merged+"^{tree}")
 	return err == nil && tree == actual, nil
 }
-
-func deliveryMergeContainsHead(ctx context.Context, folder, head, merged string) bool {
-	kind, _ := deliveryMergeKind(ctx, folder, head, merged)
-	return kind != ""
-}

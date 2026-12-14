@@ -62,8 +62,6 @@ const loopCols = `COALESCE(l.started_at,0),COALESCE(l.last_at,0),COALESCE(l.sent
 	COALESCE(l.day_ticks,0),COALESCE(l.day_progress,0),COALESCE(l.streak,0),COALESCE(l.last_open,0),COALESCE(l.last_msgs,0),
 	COALESCE(l.announced,0),COALESCE(l.awaiting,0),COALESCE(l.counted,0),COALESCE(l.paused,0),COALESCE(l.last_result,'')`
 
-func loopRef(node string) string { return "loop:" + node }
-
 // loadLoops reads every node with a loop setting, and every stored loop whose
 // setting is gone, in one statement. Both halves read primary keys.
 // loopTables are the tables loadLoops reads. Keep it equal to the query there

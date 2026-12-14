@@ -154,26 +154,3 @@ func TestResolverPolicyDeliveryCompatibility(t *testing.T) {
 		t.Fatalf("context %+v: %v", gotContext, err)
 	}
 }
-
-func TestResolverWorkerRun(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	if _, err := r.s.db.Exec(`INSERT INTO charter_values VALUES('agent','demo','purpose','caller goal',1,'owner')`); err != nil {
-		t.Fatal(err)
-	}
-	res, err := r.s.db.Exec(`INSERT INTO worker_runs(node_id,session_id,harness,outcome,ended_at,caller_session_id,caller_agent_id) VALUES(?,?,'claude','complete',1,?,'demo')`, r.a, r.worker, r.caller)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := r.s.resolveRunContext(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.AgentCharter.Purpose != "caller goal" || !c.CallerContext {
-		t.Fatalf("run context: %+v", c)
-	}
-}

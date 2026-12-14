@@ -91,12 +91,6 @@ func (q *quotaState) setPath(path string) {
 	q.path = path
 }
 
-func (q *quotaState) pathText() string {
-	q.lock()
-	defer q.unlock()
-	return q.path
-}
-
 // fail keeps the last good reading and records why the newest run failed.
 func (q *quotaState) fail(err error) {
 	q.lock()
@@ -104,28 +98,11 @@ func (q *quotaState) fail(err error) {
 	q.err = err.Error()
 }
 
-// snapshot returns the last good reading, or nil.
-func (q *quotaState) snapshot() *protocol.Quotas {
-	q.lock()
-	defer q.unlock()
-	if q.last == nil {
-		return nil
-	}
-	return cloneQuotas(q.last)
-}
-
 // report returns the reading and its most recent command error together.
 func (q *quotaState) report() (*protocol.Quotas, string) {
 	q.lock()
 	defer q.unlock()
 	return cloneQuotas(q.last), q.err
-}
-
-// errorText returns why the newest run failed, or "".
-func (q *quotaState) errorText() string {
-	q.lock()
-	defer q.unlock()
-	return q.err
 }
 
 // setNote records why quota-axi cannot run yet, or "" to clear it.
@@ -232,11 +209,6 @@ func (d *Daemon) refreshQuota(ctx context.Context, path string) *protocol.Quotas
 	d.quota.set(q)
 	d.quota.setPath(path)
 	return q
-}
-
-// readQuotaAXI runs the CLI and parses its JSON.
-func readQuotaAXI(ctx context.Context, path string) (*protocol.Quotas, error) {
-	return readQuotaAXIWith(ctx, path, nil)
 }
 
 func readQuotaAXIWith(ctx context.Context, path string, logf func(format string, args ...any)) (*protocol.Quotas, error) {

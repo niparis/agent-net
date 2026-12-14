@@ -282,11 +282,6 @@ func RelationText(g Graph, from, to string) string {
 	return fmt.Sprintf("[agent-net] Relationship: no graph relation between %s and your node %s.", from, to)
 }
 
-// WorkerDeployApprovalRules carries the target's written deploy rule into a
-// worker brief, including for a deployer with no charter of its own.
-func WorkerDeployApprovalRules(g Graph, name string) string {
-	return WorkerDeployApprovalRulesWithSettings(g, name, settings.Snapshot{})
-}
 func WorkerDeployApprovalRulesWithSettings(g Graph, name string, snap settings.Snapshot) string {
 	var lines []string
 	for _, edge := range g.Edges {

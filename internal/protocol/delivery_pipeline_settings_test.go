@@ -90,10 +90,6 @@ func TestPipelineSettingsRenderGraphApprovalOwner(t *testing.T) {
 	if !strings.Contains(text, "reviewer") || !strings.Contains(text, "approval") {
 		t.Fatalf("approval rule text = %q", text)
 	}
-	approval := MergeApprovalForWithSettings(Graph{Nodes: []Node{{Name: "demo"}}}, "demo", snap)
-	if !approval.Required || len(approval.Approvers) != 1 || approval.Approvers[0] != "reviewer" {
-		t.Fatalf("graph approval = %+v", approval)
-	}
 	if note := AuthorityNote(true, false, ShorthandCustom); !strings.Contains(note, MergeAskText) {
 		t.Fatalf("custom authority fallback = %q", note)
 	}

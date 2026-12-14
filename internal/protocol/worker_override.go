@@ -57,15 +57,6 @@ func (p WorkerStartRequest) SelectionFields() []string {
 	return out
 }
 
-// WithoutSelection is the request with the selection fields, the owner's words
-// and the reason cleared: what the picker decides is then the picker's.
-func (p WorkerStartRequest) WithoutSelection() WorkerStartRequest {
-	p.Harness, p.Model, p.Provider, p.Effort, p.Machine = "", "", "", "", ""
-	p.NotFamily = nil
-	p.OwnerWords, p.Reason = "", ""
-	return p
-}
-
 // NormalizeOwnerWords lower-cases text and folds every run of white space to
 // one space, so a quote matches whatever the line breaks and capitals were.
 func NormalizeOwnerWords(s string) string {
