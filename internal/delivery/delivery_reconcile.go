@@ -1,4 +1,4 @@
-package gateway
+package delivery
 
 import (
 	"database/sql"
@@ -38,13 +38,13 @@ func (s *Store) ReconcileChange(machine string, q protocol.ChangeReconcileReques
 	}
 	// Read the pipeline before the transaction. A PR merge needs it to leave
 	// the after-merge steps (verify among them) for the caller.
-	pre, found, err := queryChange(s.db, `id = ?`, q.ChangeID)
+	pre, found, err := QueryChange(s.db, `id = ?`, q.ChangeID)
 	if err != nil {
 		return protocol.ChangeView{}, err
 	}
 	var p protocol.Pipeline
 	if found {
-		p, err = s.deliveryPipeline(pre.Project)
+		p, err = s.Pipeline(pre.Project)
 		if err != nil {
 			return protocol.ChangeView{}, err
 		}
@@ -54,7 +54,7 @@ func (s *Store) ReconcileChange(machine string, q protocol.ChangeReconcileReques
 		return protocol.ChangeView{}, err
 	}
 	defer tx.Rollback()
-	c, ok, err := queryChange(tx, `id = ?`, q.ChangeID)
+	c, ok, err := QueryChange(tx, `id = ?`, q.ChangeID)
 	if err != nil {
 		return protocol.ChangeView{}, err
 	}
@@ -71,7 +71,7 @@ func (s *Store) ReconcileChange(machine string, q protocol.ChangeReconcileReques
 		if c.HeadCommit == c.BaseCommit {
 			return protocol.ChangeView{}, reject("change has no commits beyond its base")
 		}
-		evidence, err := changeEvidence(tx, c.ID)
+		evidence, err := ChangeEvidence(tx, c.ID)
 		if err != nil {
 			return protocol.ChangeView{}, err
 		}
@@ -101,7 +101,7 @@ func (s *Store) ReconcileChange(machine string, q protocol.ChangeReconcileReques
 		if s.now().Sub(time.Unix(c.CreatedAt, 0)) <= 7*24*time.Hour {
 			return protocol.ChangeView{}, reject("change is not older than seven days")
 		}
-		evidence, err := changeEvidence(tx, c.ID)
+		evidence, err := ChangeEvidence(tx, c.ID)
 		if err != nil {
 			return protocol.ChangeView{}, err
 		}
@@ -112,18 +112,18 @@ func (s *Store) ReconcileChange(machine string, q protocol.ChangeReconcileReques
 		e.Step, e.Result, e.Note = protocol.StepAccept, protocol.StepResultClose, "abandoned: branch gone"
 	}
 	c.UpdatedAt = now
-	if err := insertEvidence(tx, e); err != nil {
+	if err := InsertEvidence(tx, e); err != nil {
 		return protocol.ChangeView{}, err
 	}
 	if externalPR {
-		evidence, err := changeEvidence(tx, c.ID)
+		evidence, err := ChangeEvidence(tx, c.ID)
 		if err != nil {
 			return protocol.ChangeView{}, err
 		}
 		if err := insertExternalPRSteps(tx, c, q, evidence, now); err != nil {
 			return protocol.ChangeView{}, err
 		}
-		evidence, err = changeEvidence(tx, c.ID)
+		evidence, err = ChangeEvidence(tx, c.ID)
 		if err != nil {
 			return protocol.ChangeView{}, err
 		}
@@ -131,7 +131,7 @@ func (s *Store) ReconcileChange(machine string, q protocol.ChangeReconcileReques
 			c.State = protocol.ChangeDone
 		}
 	}
-	if err := writeChange(tx, c, false); err != nil {
+	if err := WriteChange(tx, c, false); err != nil {
 		return protocol.ChangeView{}, err
 	}
 	sessions, err := closeStepTasks(tx, c)
@@ -143,7 +143,7 @@ func (s *Store) ReconcileChange(machine string, q protocol.ChangeReconcileReques
 	}
 	if externalPR && c.State == protocol.ChangeMerged {
 		// The caller still runs the after-merge steps, verify last.
-		if err := s.queueSteps(tx, c, p, now); err != nil {
+		if err := s.QueueSteps(tx, c, p, now); err != nil {
 			return protocol.ChangeView{}, err
 		}
 	}
@@ -278,7 +278,7 @@ func insertExternalPRSteps(tx *sql.Tx, c protocol.Change, q protocol.ChangeRecon
 		}
 		e := protocol.Evidence{ChangeID: c.ID, Revision: c.Revision, StepRef: ref, Result: protocol.StepResultPass,
 			Commit: c.HeadCommit, By: daemonEvidenceBy, At: now, Note: note}
-		if err := insertEvidence(tx, e); err != nil {
+		if err := InsertEvidence(tx, e); err != nil {
 			return err
 		}
 	}
@@ -352,19 +352,19 @@ func racedWithReport(evidence []protocol.Evidence, c protocol.Change, ext protoc
 	return false
 }
 
-// repairExternalDone reopens a done change whose external merge raced a
+// RepairExternalDone reopens a done change whose external merge raced a
 // merger's report (see racedWithReport) and left an after-merge step open: the
 // change goes back to merged and its steps are queued. Only the state and the
 // step tasks change; evidence is kept. Every other done change stays as it is.
 // It runs at start, before the step tasks are backfilled.
-func (s *Store) repairExternalDone() error {
+func (s *Store) RepairExternalDone() error {
 	rows, err := s.db.Query(`SELECT `+changeColumns+` FROM delivery_changes WHERE state=?`, protocol.ChangeDone)
 	if err != nil {
 		return err
 	}
 	var done []protocol.Change
 	for rows.Next() {
-		c, err := scanChange(rows)
+		c, err := ScanChange(rows)
 		if err != nil {
 			rows.Close()
 			return err
@@ -377,7 +377,7 @@ func (s *Store) repairExternalDone() error {
 		return err
 	}
 	for _, c := range done {
-		evidence, err := changeEvidence(s.db, c.ID)
+		evidence, err := ChangeEvidence(s.db, c.ID)
 		if err != nil {
 			return err
 		}
@@ -388,7 +388,7 @@ func (s *Store) repairExternalDone() error {
 		if !racedWithReport(evidence, c, ext) {
 			continue
 		}
-		p, err := s.deliveryPipeline(c.Project)
+		p, err := s.Pipeline(c.Project)
 		if err != nil {
 			return err
 		}
@@ -413,13 +413,13 @@ func (s *Store) reopenMerged(c protocol.Change, p protocol.Pipeline) error {
 	defer tx.Rollback()
 	now := s.now().Unix()
 	c.UpdatedAt = now
-	if err := writeChange(tx, c, false); err != nil {
+	if err := WriteChange(tx, c, false); err != nil {
 		return err
 	}
 	if p, err = taskOwners(tx, c, p); err != nil {
 		return err
 	}
-	if err := s.queueSteps(tx, c, p, now); err != nil {
+	if err := s.QueueSteps(tx, c, p, now); err != nil {
 		return err
 	}
 	if err := retireStepMessages(tx, c.ID); err != nil {

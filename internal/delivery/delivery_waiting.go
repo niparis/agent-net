@@ -1,4 +1,4 @@
-package gateway
+package delivery
 
 import (
 	"database/sql"
@@ -12,15 +12,15 @@ import (
 // All automatic notice paths use the same predicate. Its one parameter is the
 // store clock in Unix seconds, so tests and dispatch agree and the SQL text,
 // and with it the prepared statement, stays the same.
-const stepNotWaitingSQL = `(t.waiting_at=0 OR
+const StepNotWaitingSQL = `(t.waiting_at=0 OR
  EXISTS(SELECT 1 FROM delivery_evidence e WHERE e.change_id=t.change_id AND e.at>t.waiting_at) OR
  (CASE WHEN t.waiting_until<>0 THEN t.waiting_until ELSE t.waiting_at END)+86400<=?)`
 
-func (s *Store) stepWaiting(t nodeTaskTarget) (bool, string, error) {
+func (s *Store) StepWaiting(t TaskTarget) (bool, string, error) {
 	var reason string
 	var at, until int64
 	var active int
-	err := s.db.QueryRow(`SELECT waiting_reason,waiting_at,waiting_until,NOT `+stepNotWaitingSQL+` FROM delivery_step_tasks t WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`, s.now().Unix(), t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)).Scan(&reason, &at, &until, &active)
+	err := s.db.QueryRow(`SELECT waiting_reason,waiting_at,waiting_until,NOT `+StepNotWaitingSQL+` FROM delivery_step_tasks t WHERE change_id=? AND revision=? AND step=? AND for_step=? AND after_merge=?`, s.now().Unix(), t.id, t.revision, t.ref.Step, t.ref.For, boolInt(t.ref.AfterMerge)).Scan(&reason, &at, &until, &active)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, "", nil
 	}
@@ -34,7 +34,7 @@ func (s *Store) stepWaiting(t nodeTaskTarget) (bool, string, error) {
 	return active != 0, note, nil
 }
 
-func (s *Store) wasWaiting(targets []nodeTaskTarget) string {
+func (s *Store) WasWaiting(targets []TaskTarget) string {
 	var lines []string
 	for _, t := range targets {
 		var reason string
@@ -50,14 +50,14 @@ func (s *Store) wasWaiting(targets []nodeTaskTarget) string {
 
 // Waiting checks claim eligibility without taking the claim or writing evidence.
 func (s *Store) reportStepWaiting(machine string, q protocol.StepReportRequest) (protocol.StepReportResult, error) {
-	c, ok, err := queryChange(s.db, `id=?`, q.ChangeID)
+	c, ok, err := QueryChange(s.db, `id=?`, q.ChangeID)
 	if err != nil {
 		return protocol.StepReportResult{}, err
 	}
 	if !ok {
 		return protocol.StepReportResult{}, reject("unknown change %q", q.ChangeID)
 	}
-	p, err := s.deliveryPipeline(c.Project)
+	p, err := s.Pipeline(c.Project)
 	if err != nil {
 		return protocol.StepReportResult{}, err
 	}
@@ -66,7 +66,7 @@ func (s *Store) reportStepWaiting(machine string, q protocol.StepReportRequest) 
 		return protocol.StepReportResult{}, err
 	}
 	defer tx.Rollback()
-	c, _, err = queryChange(tx, `id=?`, q.ChangeID)
+	c, _, err = QueryChange(tx, `id=?`, q.ChangeID)
 	if err != nil {
 		return protocol.StepReportResult{}, err
 	}
@@ -77,13 +77,13 @@ func (s *Store) reportStepWaiting(machine string, q protocol.StepReportRequest) 
 	if (q.AfterMerge && c.State != protocol.ChangeMerged) || (!q.AfterMerge && c.State != protocol.ChangeOpen) || q.Commit != want {
 		return protocol.StepReportResult{}, reject("%s is not open on the requested commit", q.StepRef)
 	}
-	if err := checkApprovalTaskPolicy(tx, c, p, q.StepRef); err != nil {
+	if err := s.checkApprovalTaskPolicy(tx, c, p, q.StepRef); err != nil {
 		return protocol.StepReportResult{}, err
 	}
 	if err := checkStepReady(tx, c, p, q.StepRef); err != nil {
 		return protocol.StepReportResult{}, err
 	}
-	found, err := checkNodeTask(tx, c, q.StepRef, q.SessionID, machine, false, false)
+	found, err := CheckNodeTask(tx, c, q.StepRef, q.SessionID, machine, false, false, s.deps.MergerLeads)
 	if err != nil {
 		return protocol.StepReportResult{}, err
 	}
@@ -105,7 +105,7 @@ func (s *Store) reportStepWaiting(machine string, q protocol.StepReportRequest) 
 	if err := tx.Commit(); err != nil {
 		return protocol.StepReportResult{}, err
 	}
-	v, err := s.changeView(c, p, false)
+	v, err := s.ChangeView(c, p, false)
 	// A wait writes no evidence, but the reply still names the step and the
 	// result: a caller reads "step" and "result" to see what was recorded.
 	ev := protocol.Evidence{ChangeID: c.ID, Revision: c.Revision, StepRef: q.StepRef, Result: protocol.StepResultWaiting, Commit: q.Commit, Note: strings.TrimSpace(q.Note)}

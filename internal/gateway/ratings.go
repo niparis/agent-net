@@ -35,7 +35,7 @@ func (s *Store) workerRatingFacts(sessionID string) (ratingFacts, bool, error) {
 }
 
 // workerRatingFactsOn is workerRatingFacts on a database or a transaction.
-func workerRatingFactsOn(q deliveryQuerier, sessionID string) (ratingFacts, bool, error) {
+func workerRatingFactsOn(q leadDB, sessionID string) (ratingFacts, bool, error) {
 	var f ratingFacts
 	var model string
 	err := q.QueryRow(`SELECT id, harness, model FROM worker_runs

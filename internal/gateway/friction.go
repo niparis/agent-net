@@ -29,6 +29,44 @@ const frictionFrom = " FROM friction f"
 const frictionCols = "f.id,f.project,f.session,f.change_id,f.harness,f.model,f.area,f.text,f.created_at," +
 	"f.status,f.status_by,f.status_at,f.status_link,f.status_note"
 
+// handleFriction answers the friction frames from a daemon.
+func (g *Gateway) handleFriction(nc *nodeConn, typ string, raw []byte) (data any, ok bool, err error) {
+	switch typ {
+	case protocol.FrameFrictionReport:
+		q, derr := decode[protocol.FrictionReportRequest](raw)
+		if derr != nil {
+			return nil, true, reject("bad %s", typ)
+		}
+		if q.SessionID != "" {
+			var node string
+			if nerr := g.store.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, q.SessionID).Scan(&node); nerr == nil && node != nc.id {
+				return nil, true, reject("session %q is not on this machine", q.SessionID)
+			}
+		}
+		data, err = g.store.ReportFriction(q)
+	case protocol.FrameFrictionFind:
+		q, derr := decode[protocol.FrictionQuery](raw)
+		if derr != nil {
+			return nil, true, reject("bad %s", typ)
+		}
+		data, err = g.store.FrictionFind(q)
+	case protocol.FrameFrictionMark:
+		q, derr := decode[protocol.FrictionMarkCall](raw)
+		if derr != nil {
+			return nil, true, reject("bad %s", typ)
+		}
+		if q.SessionID != "" {
+			// An agent's mark: the gateway checks that the session is a lead.
+			data, err = g.store.MarkFrictionAsLead(q.SessionID, q.FrictionMarkRequest)
+		} else {
+			data, err = g.store.MarkFriction(q.Actor, q.FrictionMarkRequest)
+		}
+	default:
+		return nil, false, nil
+	}
+	return data, true, nil
+}
+
 // ReportFriction stores one hand-back's list. It returns how many rows it
 // stored; a report with no entries stores nothing and is fine. A bad entry is
 // dropped or cut here rather than refusing the report, because a hand-back's
