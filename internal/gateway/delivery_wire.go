@@ -11,13 +11,14 @@ import (
 	"time"
 
 	"github.com/niparis/agent-net/internal/delivery"
+	"github.com/niparis/agent-net/internal/org"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
 )
 
 // deliveryValue reads one delivery setting as a string.
 func deliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
-	return delivery.DeliveryValue(snap, key, repo)
+	return org.DeliveryValue(snap, key, repo)
 }
 
 // The delivery SQL and key prefixes are shared with gateway statements.

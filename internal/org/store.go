@@ -349,8 +349,8 @@ const (
 // graphRefGateSQL is a scalar subquery for SQL that tests the gate: '1' when on.
 const graphRefGateSQL = `(SELECT value FROM gateway_state WHERE key='` + graphRefGateKey + `')`
 
-// stateGet returns the value of key, and false when it is not set.
-func stateGet(q interface{ QueryRow(string, ...any) *sql.Row }, key string) (string, bool, error) {
+// StateGet returns the value of key, and false when it is not set.
+func StateGet(q interface{ QueryRow(string, ...any) *sql.Row }, key string) (string, bool, error) {
 	var v string
 	err := q.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, key).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -359,8 +359,8 @@ func stateGet(q interface{ QueryRow(string, ...any) *sql.Row }, key string) (str
 	return v, err == nil, err
 }
 
-// stateSet writes key. updatedAt is a Unix nanosecond stamp.
-func stateSet(q interface {
+// StateSet writes key. updatedAt is a Unix nanosecond stamp.
+func StateSet(q interface {
 	Exec(string, ...any) (sql.Result, error)
 }, key, value string, updatedAt int64) error {
 	_, err := q.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES(?,?,?)
@@ -368,18 +368,18 @@ func stateSet(q interface {
 	return err
 }
 
-// graphRefGateOn says whether the typed Graph cutover is on. A missing row is off.
-func graphRefGateOn(q interface{ QueryRow(string, ...any) *sql.Row }) (bool, error) {
-	v, _, err := stateGet(q, graphRefGateKey)
+// GraphRefGateOn says whether the typed Graph cutover is on. A missing row is off.
+func GraphRefGateOn(q interface{ QueryRow(string, ...any) *sql.Row }) (bool, error) {
+	v, _, err := StateGet(q, graphRefGateKey)
 	return v == "1", err
 }
 
-// legacyNodeSettingKey is the setting_values key of a node setting that the
+// LegacyNodeSettingKey is the setting_values key of a node setting that the
 // node settings door does not write any more.
-func legacyNodeSettingKey(setting string) string { return "node_setting." + setting }
+func LegacyNodeSettingKey(setting string) string { return "node_setting." + setting }
 
-// tableUnion joins lists of table names into one sorted list without repeats.
-func tableUnion(lists ...[]string) []string {
+// TableUnion joins lists of table names into one sorted list without repeats.
+func TableUnion(lists ...[]string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, l := range lists {
@@ -395,20 +395,21 @@ func tableUnion(lists ...[]string) []string {
 	return out
 }
 
-// copyOf returns a copy of v that shares no slice, map or pointer with it.
-func copyOf[T any](v T) T {
+// CopyOf returns a copy of v that shares no slice, map or pointer with it.
+func CopyOf[T any](v T) T {
 	src := reflect.ValueOf(&v).Elem()
-	deepCopyValue(src)
+	DeepCopyValue(src)
 	return v
 }
 
-func deepCopyValue(v reflect.Value) {
+// DeepCopyValue replaces the references inside v with copies, in place.
+func DeepCopyValue(v reflect.Value) {
 	switch v.Kind() {
 	case reflect.Pointer:
 		if !v.IsNil() {
 			n := reflect.New(v.Type().Elem())
 			n.Elem().Set(v.Elem())
-			deepCopyValue(n.Elem())
+			DeepCopyValue(n.Elem())
 			v.Set(n)
 		}
 	case reflect.Slice:
@@ -416,32 +417,32 @@ func deepCopyValue(v reflect.Value) {
 			n := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
 			reflect.Copy(n, v)
 			for i := 0; i < n.Len(); i++ {
-				deepCopyValue(n.Index(i))
+				DeepCopyValue(n.Index(i))
 			}
 			v.Set(n)
 		}
 	case reflect.Map:
 		if !v.IsNil() {
 			n := reflect.MakeMapWithSize(v.Type(), v.Len())
-			for _, k := range v.MapKeys() {
-				val := reflect.New(v.Type().Elem()).Elem()
-				val.Set(v.MapIndex(k))
-				deepCopyValue(val)
-				n.SetMapIndex(k, val)
+			for it := v.MapRange(); it.Next(); {
+				e := reflect.New(v.Type().Elem()).Elem()
+				e.Set(it.Value())
+				DeepCopyValue(e)
+				n.SetMapIndex(it.Key(), e)
 			}
 			v.Set(n)
 		}
 	case reflect.Struct:
 		for i := 0; i < v.NumField(); i++ {
-			if v.Type().Field(i).PkgPath == "" {
-				deepCopyValue(v.Field(i))
+			if f := v.Field(i); f.CanSet() {
+				DeepCopyValue(f)
 			}
 		}
 	case reflect.Interface:
 		if !v.IsNil() {
 			e := reflect.New(v.Elem().Type()).Elem()
 			e.Set(v.Elem())
-			deepCopyValue(e)
+			DeepCopyValue(e)
 			v.Set(e)
 		}
 	}
@@ -465,18 +466,18 @@ func orgPairs(q Querier, query string, args ...any) (map[string]string, error) {
 	return out, rows.Err()
 }
 
-// repoTopAgentOfSQL is the lead of the Repo named by a SQL expression. A NULL
+// RepoTopAgentOfSQL is the lead of the Repo named by a SQL expression. A NULL
 // lead_agent_id follows the owner; an empty string is a cleared lead; any other
 // value is the lead.
-func repoTopAgentOfSQL(repo string) string {
+func RepoTopAgentOfSQL(repo string) string {
 	return `COALESCE((SELECT lead_agent_id FROM repos lr WHERE lr.id=` + repo + `),'')`
 }
 
-var repoTopAgentExpr = repoTopAgentOfSQL("repos.id")
+var repoTopAgentExpr = RepoTopAgentOfSQL("repos.id")
 
-// storedLead is the lead_agent_id value of a lead write. A cleared lead (nil)
+// StoredLead is the lead_agent_id value of a lead write. A cleared lead (nil)
 // is stored as NULL.
-func storedLead(lead any) any {
+func StoredLead(lead any) any {
 	s, _ := lead.(string)
 	if s == "" {
 		return nil
@@ -484,8 +485,8 @@ func storedLead(lead any) any {
 	return s
 }
 
-// liveAgentTx says why an Agent cannot be a lead.
-func liveAgentTx(tx *sql.Tx, id string) error {
+// LiveAgentTx says why an Agent cannot be a lead.
+func LiveAgentTx(tx *sql.Tx, id string) error {
 	ref := protocol.GraphRef{Kind: "agent", ID: id}
 	if err := ref.Validate(); err != nil {
 		return err
@@ -500,9 +501,9 @@ func liveAgentTx(tx *sql.Tx, id string) error {
 	return nil
 }
 
-// refuseBotLead stops a bot or a merger from becoming the owner or lead of a
+// RefuseBotLead stops a bot or a merger from becoming the owner or lead of a
 // Repo.
-func refuseBotLead(tx *sql.Tx, agent string) error {
+func RefuseBotLead(tx *sql.Tx, agent string) error {
 	var role string
 	if err := tx.QueryRow(`SELECT COALESCE((SELECT role FROM agents WHERE id=? AND role IN ('bot','merger')),'')`, agent).Scan(&role); err != nil {
 		return err
@@ -518,15 +519,15 @@ var errCallsEdge = reject("a calls edge comes from the bot's grants; change the 
 
 const reportsToRefusal = "the org tree follows Repo leads (decision 0205): a Repo's lead reports to the CTO, and every other session of the Repo to its lead. Change who leads a Repo with lead_set."
 
-func boolInt(b bool) int {
+func BoolInt(b bool) int {
 	if b {
 		return 1
 	}
 	return 0
 }
 
-// settingsActor says whether the actor may write a setting at all.
-func settingsActor(actor string) bool {
+// SettingsActor says whether the actor may write a setting at all.
+func SettingsActor(actor string) bool {
 	switch actor {
 	case "owner", "cto", protocol.CTOOwnerWordsActor:
 		return true
@@ -534,21 +535,21 @@ func settingsActor(actor string) bool {
 	return false
 }
 
-func actorAllowed(actor, kind string) bool {
-	if !settingsActor(actor) {
+func ActorAllowed(actor, kind string) bool {
+	if !SettingsActor(actor) {
 		return false
 	}
 	return actor == "owner" || actor == "cto" || actor == protocol.CTOOwnerWordsActor || kind == "advice"
 }
 
 // The settings revision is the newest revision in setting_history.
-func bumpSettingsRevision(tx *sql.Tx) error {
+func BumpSettingsRevision(tx *sql.Tx) error {
 	_, err := tx.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,at)
 		SELECT COALESCE(MAX(revision),0)+1,0,'revision','network','network','',NULL,'"bump"','agent-net','settings revision','cutover',? FROM setting_history`, time.Now().UnixNano())
 	return err
 }
 
-func settingsRevision(q RowQuerier) (rev int64, err error) {
+func SettingsRevision(q RowQuerier) (rev int64, err error) {
 	err = q.QueryRow(`SELECT COALESCE(MAX(revision),0) FROM setting_history`).Scan(&rev)
 	return rev, err
 }
@@ -579,8 +580,8 @@ var deliveryNodeKeys = map[string]string{
 	protocol.SettingLoopPlan:         "loop.plan",
 }
 
-// deliveryValue reads one delivery setting as a string.
-func deliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
+// DeliveryValue reads one delivery setting as a string.
+func DeliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
 	e, err := snap.Resolve(key, settings.Where{Repo: repo})
 	if err != nil {
 		return "", err
@@ -592,9 +593,9 @@ func deliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
 	return result, nil
 }
 
-// nodeEffectiveSettings overlays effective values so legacy graph consumers get
+// NodeEffectiveSettings overlays effective values so legacy graph consumers get
 // the same rules even when the source is now a network setting.
-func nodeEffectiveSettings(snap settings.Snapshot, name, maturity string, existing map[string]string) map[string]string {
+func NodeEffectiveSettings(snap settings.Snapshot, name, maturity string, existing map[string]string) map[string]string {
 	if existing == nil {
 		existing = map[string]string{}
 	}

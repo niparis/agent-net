@@ -15,7 +15,7 @@ func (s *Store) GraphLifecycle(action string, p protocol.GraphLifecycleRequest, 
 	if err := s.RequireGraphRefs(); err != nil {
 		return err
 	}
-	if !actorAllowed(actor, "rule") {
+	if !ActorAllowed(actor, "rule") {
 		return reject("only the owner may change repo or agent lifecycle")
 	}
 	kind, verb, ok := strings.Cut(action, ".")
@@ -115,7 +115,7 @@ func recordLifecycle(tx *sql.Tx, kind, id, old, value, actor string, now int64) 
 // setLifecycleTx also powers undo, including undo of a create. The old state
 // must still match, and deactivation always checks today's references.
 func setLifecycleTx(tx *sql.Tx, kind, id, expected, next, actor string, now int64) error {
-	if !actorAllowed(actor, "rule") {
+	if !ActorAllowed(actor, "rule") {
 		return reject("only the owner may change repo or agent lifecycle")
 	}
 	var inactive bool

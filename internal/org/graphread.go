@@ -189,7 +189,7 @@ func (s *Store) MergeRuleForSession(session string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	authority, err := deliveryValue(snap, "delivery.merge_authority", project)
+	authority, err := DeliveryValue(snap, "delivery.merge_authority", project)
 	if err != nil {
 		return "", "", err
 	}

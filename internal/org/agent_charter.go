@@ -12,7 +12,7 @@ import (
 // charter levels (CharterTables). A long view also reads the graph and the
 // settings snapshot. Keep it equal to the queries there and in the resolver
 // (see readThrough).
-var ShortAgentChartersTables = tableUnion(CharterTables)
+var ShortAgentChartersTables = TableUnion(CharterTables)
 
 // ApplyAgentCharters adds only the public charter fields to agent views.
 func (s *Store) ApplyAgentCharters(agents []protocol.AgentView, short bool) error {
@@ -90,9 +90,9 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 			project := ProjectOfSession(a)
 			charted := ChartedProject(in.graph, project)
 			if charted == "" {
-				settingsByNode[project] = nodeEffectiveSettings(snap, "", "", nil)
+				settingsByNode[project] = NodeEffectiveSettings(snap, "", "", nil)
 			} else {
-				settingsByNode[project] = nodeEffectiveSettings(snap, charted, byNode[charted].Maturity, settingsByNode[charted])
+				settingsByNode[project] = NodeEffectiveSettings(snap, charted, byNode[charted].Maturity, settingsByNode[charted])
 			}
 		}
 	}

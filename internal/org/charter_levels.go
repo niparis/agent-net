@@ -58,7 +58,7 @@ func (s *Store) setLevelCharter(q protocol.CharterSetRequest, actor string, vali
 	if q.Attr == protocol.AttrWorkMode {
 		kind = "advice"
 	}
-	if !actorAllowed(actor, kind) {
+	if !ActorAllowed(actor, kind) {
 		return reject("only the owner or CTO may change inherited charters")
 	}
 	value, err := protocol.CleanCharterValue(q.Attr, q.Value)

@@ -12,20 +12,7 @@ import (
 // from the bot's grants on read, so only a grant changes it.
 var errCallsEdge = reject("a calls edge comes from the bot's grants; change the grant in Connected apps")
 
-// refuseBotLead stops a bot or a merger from becoming the owner or lead of a
-// Repo. A bot reads no charter by itself and cannot take orders, so it
-// cannot lead. A merger merges for its Repo's lead; it leads no one (decision
-// 0160).
-func refuseBotLead(tx *sql.Tx, agent string) error {
-	var role string
-	if err := tx.QueryRow(`SELECT COALESCE((SELECT role FROM agents WHERE id=? AND role IN ('bot','merger')),'')`, agent).Scan(&role); err != nil {
-		return err
-	}
-	if role != "" {
-		return reject("a %s can never be a Repo lead", role)
-	}
-	return nil
-}
+// refuseBotLead lives in internal/org.
 
 // addBotGraph fills the bot details of the bot nodes and adds the derived
 // "calls" edges. Both come from the apps table and the shared MCP registry,

@@ -13,7 +13,7 @@ import (
 func (s *Store) GraphRefsEnabled() (bool, error) { return s.graphRefsOn.Load(), nil }
 
 func (s *Store) LoadGraphRefs() error {
-	on, err := graphRefGateOn(s.db)
+	on, err := GraphRefGateOn(s.db)
 	if err != nil {
 		return err
 	}
@@ -38,7 +38,7 @@ func (s *Store) EnableGraphRefs() error {
 	if _, err = tx.Exec(`UPDATE graph_history SET target_kind=CASE WHEN node IN (SELECT id FROM agents WHERE role='architect' AND tombstone=0) THEN 'agent' ELSE 'repo' END WHERE type='charter' AND target_kind=''`); err != nil {
 		return err
 	}
-	if err = stateSet(tx, graphRefGateKey, "1", s.now().UnixNano()); err != nil {
+	if err = StateSet(tx, graphRefGateKey, "1", s.now().UnixNano()); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
@@ -128,7 +128,7 @@ func (s *Store) graphForRefRecords(ref *protocol.GraphRef, places bool) (protoco
 	for _, n := range legacy.Nodes {
 		byLegacy[n.Name] = n
 	}
-	tops, err := orgPairs(s.db, `SELECT r.id,`+repoTopAgentOfSQL("r.id")+` FROM repos r`)
+	tops, err := orgPairs(s.db, `SELECT r.id,`+RepoTopAgentOfSQL("r.id")+` FROM repos r`)
 	if err != nil {
 		return g, err
 	}

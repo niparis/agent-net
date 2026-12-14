@@ -73,7 +73,7 @@ func GraphRecord(tx *sql.Tx, typ, node, attr, old, value, actor string, at int64
 		if err != nil {
 			return err
 		}
-		typed, err := graphRefGateOn(tx)
+		typed, err := GraphRefGateOn(tx)
 		if err != nil {
 			return err
 		}
@@ -186,7 +186,7 @@ func (s *Store) RemoveArchitect(name, actor string, validate ...bool) error {
 		if a[0] == "maturity" {
 			maturityChanged = true
 			if !settingsChanged {
-				if err = bumpSettingsRevision(tx); err != nil {
+				if err = BumpSettingsRevision(tx); err != nil {
 					return err
 				}
 			}
@@ -229,7 +229,7 @@ func (s *Store) setCharter(node, attr, value, actor string) error {
 	defer tx.Rollback()
 	var before int64
 	if attr == "maturity" {
-		if before, err = settingsRevision(tx); err != nil {
+		if before, err = SettingsRevision(tx); err != nil {
 			return err
 		}
 	}
@@ -238,7 +238,7 @@ func (s *Store) setCharter(node, attr, value, actor string) error {
 	}
 	var after int64
 	if attr == "maturity" {
-		if after, err = settingsRevision(tx); err != nil {
+		if after, err = SettingsRevision(tx); err != nil {
 			return err
 		}
 	}
@@ -278,7 +278,7 @@ func setCharterKindTx(tx *sql.Tx, node, attr, value, actor string, now int64) er
 		return err
 	}
 	if attr == "maturity" {
-		return bumpSettingsRevision(tx)
+		return BumpSettingsRevision(tx)
 	}
 	return nil
 }
@@ -645,7 +645,7 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 	now := s.now().UnixNano()
 	switch typ {
 	case "level_charter":
-		if !actorAllowed(actor, "rule") {
+		if !ActorAllowed(actor, "rule") {
 			return reject("only the owner or CTO may undo inherited charters")
 		}
 		level, key, ok := strings.Cut(attr, ":")
@@ -677,7 +677,7 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 		}
 		return tx.Commit()
 	case "lead":
-		if !actorAllowed(actor, "rule") {
+		if !ActorAllowed(actor, "rule") {
 			return reject("only the owner or CTO may set a lead")
 		}
 		if targetKind == "agent" {
@@ -686,10 +686,10 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 		var current sql.NullString
 		var lead any
 		if old != "" {
-			if err = liveAgentTx(tx, old); err != nil {
+			if err = LiveAgentTx(tx, old); err != nil {
 				return err
 			}
-			if err = refuseBotLead(tx, old); err != nil {
+			if err = RefuseBotLead(tx, old); err != nil {
 				return err
 			}
 			lead = old
@@ -703,7 +703,7 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 			if current.String != value {
 				return reject("lead changed since that history entry")
 			}
-			_, err = tx.Exec(`UPDATE repos SET lead_agent_id=? WHERE id=?`, storedLead(lead), node)
+			_, err = tx.Exec(`UPDATE repos SET lead_agent_id=? WHERE id=?`, StoredLead(lead), node)
 		default:
 			return reject("invalid lead history")
 		}
@@ -767,7 +767,7 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 		// A setting of an older version, kept in setting_values under
 		// node_setting.<name> by the gateway state migration of v0.5.
 		var raw, current string
-		err = tx.QueryRow(`SELECT value FROM setting_values WHERE key=? AND level='repo' AND scope=? AND item=''`, legacyNodeSettingKey(attr), node).Scan(&raw)
+		err = tx.QueryRow(`SELECT value FROM setting_values WHERE key=? AND level='repo' AND scope=? AND item=''`, LegacyNodeSettingKey(attr), node).Scan(&raw)
 		if err != nil && err != sql.ErrNoRows {
 			return err
 		}
@@ -783,10 +783,10 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 			return err
 		}
 		if old == "" {
-			_, err = tx.Exec(`DELETE FROM setting_values WHERE key=? AND level='repo' AND scope=? AND item=''`, legacyNodeSettingKey(attr), node)
+			_, err = tx.Exec(`DELETE FROM setting_values WHERE key=? AND level='repo' AND scope=? AND item=''`, LegacyNodeSettingKey(attr), node)
 		} else {
 			b, _ := json.Marshal(old)
-			_, err = tx.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES(?,'repo',?,'',?,0) ON CONFLICT(key,level,scope,item) DO UPDATE SET value=excluded.value`, legacyNodeSettingKey(attr), node, string(b))
+			_, err = tx.Exec(`INSERT INTO setting_values(key,level,scope,item,value,revision) VALUES(?,'repo',?,'',?,0) ON CONFLICT(key,level,scope,item) DO UPDATE SET value=excluded.value`, LegacyNodeSettingKey(attr), node, string(b))
 		}
 	case "edge":
 		var e protocol.Edge
@@ -797,7 +797,7 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 		if err = json.Unmarshal([]byte(data), &e); err != nil {
 			return err
 		}
-		if protocol.DeliveryEdgeStep(e.Kind) != "" && !actorAllowed(actor, "rule") {
+		if protocol.DeliveryEdgeStep(e.Kind) != "" && !ActorAllowed(actor, "rule") {
 			return reject("only the owner may change delivery step owners")
 		}
 		var current protocol.Edge
@@ -899,7 +899,7 @@ func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 	maturityChanged := typ == "charter" && attr == "maturity" && old != value
 	ownerChanged := typ == "edge" && protocol.DeliveryEdgeStep(attr) != ""
 	if maturityChanged || ownerChanged {
-		if err = bumpSettingsRevision(tx); err != nil {
+		if err = BumpSettingsRevision(tx); err != nil {
 			return err
 		}
 	}
@@ -942,7 +942,7 @@ func (s *Store) SetEdge(e protocol.Edge, actor string, validate ...bool) error {
 // SetDeliveryOwner replaces a step's assignment in one transaction. The
 // expected owner prevents an old Settings screen from overwriting a change.
 func (s *Store) SetDeliveryOwner(q protocol.DeliveryOwnerSetRequest, actor string) error {
-	if !actorAllowed(actor, "rule") {
+	if !ActorAllowed(actor, "rule") {
 		return reject("only the owner may change delivery step owners")
 	}
 	kind := protocol.DeliveryRefEdge(q.Step, q.For, q.AfterMerge)
@@ -1013,20 +1013,20 @@ func (s *Store) SetDeliveryOwner(q protocol.DeliveryOwnerSetRequest, actor strin
 		if err := SetEdgeTx(tx, protocol.Edge{From: node, To: q.Project, Kind: kind}, actor, s.now().UnixNano()); err != nil {
 			return err
 		}
-	} else if err := bumpSettingsRevision(tx); err != nil {
+	} else if err := BumpSettingsRevision(tx); err != nil {
 		return err
 	}
 	_, err = tx.Exec(`UPDATE messages SET state='expired' WHERE state IN ('stored','dispatched') AND id IN
         (SELECT d.value FROM delivery_step_tasks t JOIN delivery_changes c ON c.id=t.change_id JOIN json_each(t.notices) d
-        WHERE c.project=? AND t.step=? AND t.for_step=? AND t.after_merge=? AND t.claimed_by='')`, q.Project, q.Step, q.For, boolInt(q.AfterMerge))
+        WHERE c.project=? AND t.step=? AND t.for_step=? AND t.after_merge=? AND t.claimed_by='')`, q.Project, q.Step, q.For, BoolInt(q.AfterMerge))
 	if err != nil {
 		return err
 	}
 	owner := protocol.DeliveryOwnerFromSource(node)
 	if owner.Kind == protocol.OwnerNode && node != "" {
-		_, err = tx.Exec(`UPDATE delivery_step_tasks SET owner_node=?, urgent=1 WHERE claimed_by='' AND step=? AND for_step=? AND after_merge=? AND change_id IN (SELECT id FROM delivery_changes WHERE project=?)`, node, q.Step, q.For, boolInt(q.AfterMerge), q.Project)
+		_, err = tx.Exec(`UPDATE delivery_step_tasks SET owner_node=?, urgent=1 WHERE claimed_by='' AND step=? AND for_step=? AND after_merge=? AND change_id IN (SELECT id FROM delivery_changes WHERE project=?)`, node, q.Step, q.For, BoolInt(q.AfterMerge), q.Project)
 	} else {
-		err = s.endStepTasks(tx, `t.claimed_by='' AND t.step=? AND t.for_step=? AND t.after_merge=? AND t.change_id IN (SELECT id FROM delivery_changes WHERE project=?)`, q.Step, q.For, boolInt(q.AfterMerge), q.Project)
+		err = s.endStepTasks(tx, `t.claimed_by='' AND t.step=? AND t.for_step=? AND t.after_merge=? AND t.change_id IN (SELECT id FROM delivery_changes WHERE project=?)`, q.Step, q.For, BoolInt(q.AfterMerge), q.Project)
 	}
 	if err != nil {
 		return err
@@ -1047,7 +1047,7 @@ func SetEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 		return err
 	}
 	typed := e.FromRef != nil
-	enabled, err := graphRefGateOn(tx)
+	enabled, err := GraphRefGateOn(tx)
 	if err != nil {
 		return err
 	}
@@ -1100,7 +1100,7 @@ func SetEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 	if e.Kind != "depends" && e.Kind != "deploys" && !deliveryEdge {
 		return reject("invalid edge kind")
 	}
-	if protocol.DeliveryEdgeStep(e.Kind) != "" && !actorAllowed(actor, "rule") {
+	if protocol.DeliveryEdgeStep(e.Kind) != "" && !ActorAllowed(actor, "rule") {
 		return reject("only the owner may change delivery step owners")
 	}
 	if e.Mode != "" {
@@ -1178,7 +1178,7 @@ func storeEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 		return err
 	}
 	if protocol.DeliveryEdgeStep(e.Kind) != "" {
-		if err := bumpSettingsRevision(tx); err != nil {
+		if err := BumpSettingsRevision(tx); err != nil {
 			return err
 		}
 	}
@@ -1199,7 +1199,7 @@ func (s *Store) RemoveEdge(e protocol.Edge, actor string, validate ...bool) erro
 		}
 	}
 	e = LegacyRefEdge(e)
-	if protocol.DeliveryEdgeStep(e.Kind) != "" && !actorAllowed(actor, "rule") {
+	if protocol.DeliveryEdgeStep(e.Kind) != "" && !ActorAllowed(actor, "rule") {
 		return reject("only the owner may change delivery step owners")
 	}
 	tx, err := s.db.Begin()
@@ -1219,7 +1219,7 @@ func (s *Store) RemoveEdge(e protocol.Edge, actor string, validate ...bool) erro
 		return err
 	}
 	if protocol.DeliveryEdgeStep(e.Kind) != "" {
-		if err := bumpSettingsRevision(tx); err != nil {
+		if err := BumpSettingsRevision(tx); err != nil {
 			return err
 		}
 	}
@@ -1247,7 +1247,7 @@ var GraphNodesTables = []string{"agents.id", "agents.role", "agents.tombstone", 
 // the nodes, the charters and their levels (CharterTables), the settings
 // snapshot, the loops (loopTables) and the edges.
 // Keep it equal to those queries (see readThrough).
-var GraphTables = tableUnion(GraphNodesTables, CharterTables, settingsTables, loopTables,
+var GraphTables = TableUnion(GraphNodesTables, CharterTables, settingsTables, loopTables,
 	[]string{"graph_edges", "project_bar_rules"})
 
 // Graph returns explicit and implicit nodes and all edges.
@@ -1268,7 +1268,7 @@ func (s *Store) Graph() (protocol.Graph, error) {
 	if err != nil {
 		return protocol.Graph{Nodes: []protocol.Node{}, Edges: []protocol.Edge{}}, err
 	}
-	return copyOf(v.(protocol.Graph)), nil
+	return CopyOf(v.(protocol.Graph)), nil
 }
 
 // GraphNodes lists the explicit and implicit nodes, ordered by name, without
@@ -1412,7 +1412,7 @@ func (s *Store) GraphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 	}
 	for i := range g.Nodes {
 		n := &g.Nodes[i]
-		n.Settings = nodeEffectiveSettings(snap, n.Name, n.Charter.Maturity, n.Settings)
+		n.Settings = NodeEffectiveSettings(snap, n.Name, n.Charter.Maturity, n.Settings)
 		if len(n.Settings) == 0 {
 			n.Settings = nil
 		}

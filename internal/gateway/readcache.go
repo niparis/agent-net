@@ -1,11 +1,10 @@
 package gateway
 
 import (
-	"reflect"
 	"slices"
-	"sort"
-	"strings"
 	"sync"
+
+	"github.com/niparis/agent-net/internal/org"
 )
 
 // readCache keeps the result of a read for as long as the tables it read have
@@ -50,22 +49,8 @@ type cachedRead struct {
 }
 
 // tableUnion joins lists of table names into one sorted list without
-// repeats. Names are lower case.
-func tableUnion(lists ...[]string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, l := range lists {
-		for _, t := range l {
-			t = strings.ToLower(t)
-			if !seen[t] {
-				seen[t] = true
-				out = append(out, t)
-			}
-		}
-	}
-	sort.Strings(out)
-	return out
-}
+// repeats. Names are lower case. The body lives in internal/org.
+func tableUnion(lists ...[]string) []string { return org.TableUnion(lists...) }
 
 // readThrough returns the value kept under key if none of the tables has been
 // written since it was read, and otherwise calls load and keeps its value. The
@@ -166,55 +151,5 @@ func (s *Store) readStamp(tables []string) uint64 {
 }
 
 // copyOf returns a copy of v that shares no slice, map or pointer with it.
-// Unexported fields are copied as they are, so it is for plain data.
-func copyOf[T any](v T) T {
-	src := reflect.ValueOf(&v).Elem()
-	deepCopyValue(src)
-	return v
-}
-
-// deepCopyValue replaces the references inside v with copies, in place.
-func deepCopyValue(v reflect.Value) {
-	switch v.Kind() {
-	case reflect.Pointer:
-		if !v.IsNil() {
-			n := reflect.New(v.Type().Elem())
-			n.Elem().Set(v.Elem())
-			deepCopyValue(n.Elem())
-			v.Set(n)
-		}
-	case reflect.Slice:
-		if !v.IsNil() {
-			n := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
-			reflect.Copy(n, v)
-			for i := 0; i < n.Len(); i++ {
-				deepCopyValue(n.Index(i))
-			}
-			v.Set(n)
-		}
-	case reflect.Map:
-		if !v.IsNil() {
-			n := reflect.MakeMapWithSize(v.Type(), v.Len())
-			for it := v.MapRange(); it.Next(); {
-				e := reflect.New(v.Type().Elem()).Elem()
-				e.Set(it.Value())
-				deepCopyValue(e)
-				n.SetMapIndex(it.Key(), e)
-			}
-			v.Set(n)
-		}
-	case reflect.Struct:
-		for i := 0; i < v.NumField(); i++ {
-			if f := v.Field(i); f.CanSet() {
-				deepCopyValue(f)
-			}
-		}
-	case reflect.Interface:
-		if !v.IsNil() {
-			e := reflect.New(v.Elem().Type()).Elem()
-			e.Set(v.Elem())
-			deepCopyValue(e)
-			v.Set(e)
-		}
-	}
-}
+// The body lives in internal/org.
+func copyOf[T any](v T) T { return org.CopyOf(v) }

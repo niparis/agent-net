@@ -3850,12 +3850,7 @@ func (s *Store) SetAllOffline() error {
 	return err
 }
 
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
+func boolInt(b bool) int { return org.BoolInt(b) }
 
 // Statements the plan test explains. Each must search by key and never scan
 // messages (audit P6).

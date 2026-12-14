@@ -87,7 +87,7 @@ func (s *Store) graphView(project string, historyPerNode int, all bool) (protoco
 // and last_seen are read), the CTO session (gateway_state) and the agent rows
 // that GraphContext adds (agentListTables). Keep it equal to those queries (see
 // readThrough).
-var VisibleTables = tableUnion(GraphTables, agentListTables, []string{"sessions"})
+var VisibleTables = TableUnion(GraphTables, agentListTables, []string{"sessions"})
 
 // VisibleGraph hides inactive implicit nodes from owner-facing graph reads. The
 // read is kept until one of VisibleTables is written, and never past the second
@@ -98,7 +98,7 @@ func (s *Store) VisibleGraph(all bool) (protocol.Graph, error) {
 	if err != nil {
 		return protocol.Graph{}, err
 	}
-	return copyOf(v.(protocol.Graph)), nil
+	return CopyOf(v.(protocol.Graph)), nil
 }
 
 func (s *Store) VisibleGraphRead(all bool) (protocol.Graph, error) {
