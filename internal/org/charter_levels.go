@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"database/sql"
@@ -91,7 +91,7 @@ func (s *Store) setLevelCharter(q protocol.CharterSetRequest, actor string, vali
 	if err != nil {
 		return err
 	}
-	if err = graphRecord(tx, "level_charter", scope, level+":"+q.Attr, old, value, actor, now); err != nil {
+	if err = GraphRecord(tx, "level_charter", scope, level+":"+q.Attr, old, value, actor, now); err != nil {
 		return err
 	}
 	if validate {

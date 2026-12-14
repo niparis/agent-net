@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"github.com/niparis/agent-net/internal/protocol"
@@ -35,9 +35,9 @@ func (s *Store) GlobalCharter() (protocol.GlobalCharter, error) {
 	return s.newCharterResolver().globalLevel()
 }
 
-// withGlobalLevel gives a session that no node covers the global level. A
+// WithGlobalLevel gives a session that no node covers the global level. A
 // session with node text already has it there, so shown is returned as it is.
-func (s *Store) withGlobalLevel(shown string) (string, error) {
+func (s *Store) WithGlobalLevel(shown string) (string, error) {
 	if shown != "" {
 		return shown, nil
 	}

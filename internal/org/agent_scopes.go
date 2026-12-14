@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"strings"
@@ -6,11 +6,11 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// applyAgentScopes puts the scopes and the pinned lead session of each
+// ApplyAgentScopes puts the scopes and the pinned lead session of each
 // session's Agent on the rows of one agents read (decision 0166, decision
 // 0160). It is one query for every Agent in the rows, not one per row: the
 // session list is the hot read, and the scopes table is small.
-func (s *Store) applyAgentScopes(rows []protocol.AgentView) error {
+func (s *Store) ApplyAgentScopes(rows []protocol.AgentView) error {
 	var ids []string
 	seen := map[string]bool{}
 	for _, a := range rows {

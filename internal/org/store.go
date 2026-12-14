@@ -1,0 +1,617 @@
+// Package org holds the org graph, charter, lifecycle and agent-scope SQL
+// store: the records, their charters, the edges between them and the history of
+// each write. The store owns the SQL; the gateway supplies the calls that reach
+// past it, such as the settings store and the graph's read cache.
+package org
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"reflect"
+	"sort"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
+)
+
+// DB is the database a Store reads and writes.
+type DB interface {
+	QueryRow(query string, args ...any) *sql.Row
+	Query(query string, args ...any) (*sql.Rows, error)
+	Exec(query string, args ...any) (sql.Result, error)
+	Begin() (*sql.Tx, error)
+}
+
+// Querier is a *sql.DB or a *sql.Tx.
+type Querier interface {
+	QueryRow(query string, args ...any) *sql.Row
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+// Execer is anything that runs one statement.
+type Execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+// RowQuerier is a store or a transaction.
+type RowQuerier interface {
+	QueryRow(string, ...any) *sql.Row
+}
+
+// Rejection is a refusal that the gateway sends back to the caller as is.
+type Rejection string
+
+func (r Rejection) Error() string { return string(r) }
+
+func reject(format string, args ...any) error { return Rejection(fmt.Sprintf(format, args...)) }
+
+// SettingsChange is one change to the settings store.
+type SettingsChange = protocol.SettingsChange
+
+// SettingsResult is what a settings write changed.
+type SettingsResult struct {
+	Revision int64
+	Changed  bool
+}
+
+// PlaceFunc looks up one record's place in the authority tree.
+type PlaceFunc func(ref protocol.GraphRef, repo, agent string) (protocol.NodePlace, bool)
+
+// StoreDeps are the gateway callbacks the store calls back into. Each reads the
+// gateway's live field, so a test hook set after start is still seen.
+type StoreDeps struct {
+	Now  func() time.Time
+	Logf func(event string, kv ...any)
+	// GraphRefsOn is the gateway's typed Graph flag. The store reads and
+	// writes the same atomic, so a test that sets it is seen at once.
+	GraphRefsOn *atomic.Bool
+
+	SettingsNotify          func()
+	RefreshDeliveryTasks    func()
+	DeliverySettingsChanged func(changes []SettingsChange)
+	CharterWrote            func(err error) error
+	ReadThrough             func(key string, tables []string, timed bool, load func() (any, error)) (any, error)
+
+	SettingsSnapshot      func() (settings.Snapshot, error)
+	WriteSettingsTx       func(tx *sql.Tx, changes []SettingsChange, actor, reason, cause string, undoOf *int64) (SettingsResult, error)
+	UndoSettings          func(revision int64, actor string) (SettingsResult, error)
+	RemoveRepoSettingsTx  func(tx *sql.Tx, node, actor string) (bool, error)
+	NodeExplicitSettings  func(node, level string) (map[string]string, error)
+	EndStepTasks          func(tx *sql.Tx, where string, args ...any) error
+	UndoScopeTx           func(tx *sql.Tx, node, attr, old, value, actor string, now int64) error
+	AllBarRules           func() (map[string][]protocol.BarRule, error)
+	ApplyLoopsToGraph     func(g *protocol.Graph) error
+	RepoAgentLimit        func(repo string) (protocol.RepoAgentLimit, error)
+	Projects              func(name string) ([]protocol.ProjectView, error)
+	ProjectLocations      func(name string) ([]protocol.ProjectView, error)
+	Agents                func(f protocol.QueryAgents) ([]protocol.AgentView, error)
+	AgentsBase            func(f protocol.QueryAgents) ([]protocol.AgentView, error)
+	Agent                 func(sessionID string) (protocol.AgentView, bool, error)
+	CTOSessionID          func() (string, error)
+	ResolveSessionContext func(session string) (repo string, snap settings.Snapshot, err error)
+	AddBotGraph           func(g *protocol.Graph, byRef map[protocol.GraphRef]*protocol.Node) error
+	AddOrgTree            func(byRef map[protocol.GraphRef]*protocol.Node) error
+	BuildPlaceIndex       func(repos []RepoRecord, agents []AgentRecord) (PlaceFunc, error)
+	GraphProjectRoot      func(root string) bool
+	TempRoots             func() []string
+}
+
+// Store is the org graph's SQLite store.
+type Store struct {
+	db   DB
+	deps StoreDeps
+	// graphRefsOn is the deps flag, or a private one when the store runs
+	// standalone (tests). Moved code reads it the same way either way.
+	graphRefsOn *atomic.Bool
+	ownRefs     atomic.Bool
+}
+
+// NewStore returns a store over db.
+func NewStore(db DB, deps StoreDeps) *Store {
+	s := &Store{db: db, deps: deps}
+	if deps.GraphRefsOn != nil {
+		s.graphRefsOn = deps.GraphRefsOn
+	} else {
+		s.graphRefsOn = &s.ownRefs
+	}
+	return s
+}
+
+func (s *Store) now() time.Time {
+	if s.deps.Now != nil {
+		return s.deps.Now()
+	}
+	return time.Now()
+}
+
+func (s *Store) logf(event string, kv ...any) {
+	if s.deps.Logf != nil {
+		s.deps.Logf(event, kv...)
+	}
+}
+
+func (s *Store) settingsNotify() {
+	if s.deps.SettingsNotify != nil {
+		s.deps.SettingsNotify()
+	}
+}
+
+func (s *Store) refreshDeliveryTasks() {
+	if s.deps.RefreshDeliveryTasks != nil {
+		s.deps.RefreshDeliveryTasks()
+	}
+}
+
+func (s *Store) deliverySettingsChanged(changes []SettingsChange) {
+	if s.deps.DeliverySettingsChanged != nil {
+		s.deps.DeliverySettingsChanged(changes)
+	}
+}
+
+func (s *Store) charterWrote(err error) error {
+	if s.deps.CharterWrote != nil {
+		return s.deps.CharterWrote(err)
+	}
+	return err
+}
+
+func (s *Store) readThrough(key string, tables []string, timed bool, load func() (any, error)) (any, error) {
+	if s.deps.ReadThrough == nil {
+		return load()
+	}
+	return s.deps.ReadThrough(key, tables, timed, load)
+}
+
+func (s *Store) settingsSnapshot() (settings.Snapshot, error) {
+	if s.deps.SettingsSnapshot == nil {
+		return settings.Snapshot{}, nil
+	}
+	return s.deps.SettingsSnapshot()
+}
+
+func (s *Store) writeSettings(tx *sql.Tx, changes []SettingsChange, actor, reason, cause string, undoOf *int64) (SettingsResult, error) {
+	if s.deps.WriteSettingsTx == nil {
+		return SettingsResult{}, nil
+	}
+	return s.deps.WriteSettingsTx(tx, changes, actor, reason, cause, undoOf)
+}
+
+func (s *Store) undoSettings(revision int64, actor string) (SettingsResult, error) {
+	if s.deps.UndoSettings == nil {
+		return SettingsResult{}, nil
+	}
+	return s.deps.UndoSettings(revision, actor)
+}
+
+func (s *Store) removeRepoSettingsTx(tx *sql.Tx, node, actor string) (bool, error) {
+	if s.deps.RemoveRepoSettingsTx == nil {
+		return false, nil
+	}
+	return s.deps.RemoveRepoSettingsTx(tx, node, actor)
+}
+
+func (s *Store) nodeExplicitSettings(node, level string) (map[string]string, error) {
+	if s.deps.NodeExplicitSettings == nil {
+		return map[string]string{}, nil
+	}
+	return s.deps.NodeExplicitSettings(node, level)
+}
+
+func (s *Store) endStepTasks(tx *sql.Tx, where string, args ...any) error {
+	if s.deps.EndStepTasks == nil {
+		return nil
+	}
+	return s.deps.EndStepTasks(tx, where, args...)
+}
+
+func (s *Store) undoScopeTx(tx *sql.Tx, node, attr, old, value, actor string, now int64) error {
+	if s.deps.UndoScopeTx == nil {
+		return nil
+	}
+	return s.deps.UndoScopeTx(tx, node, attr, old, value, actor, now)
+}
+
+// agentViewInputs are the graph and settings snapshot the long agent view
+// already read.
+type agentViewInputs struct {
+	graph protocol.Graph
+	snap  settings.Snapshot
+}
+
+func (s *Store) agentViewInputs() (agentViewInputs, error) {
+	var in agentViewInputs
+	var err error
+	if in.snap, err = s.settingsSnapshot(); err != nil {
+		return in, err
+	}
+	in.graph, err = s.Graph()
+	return in, err
+}
+
+func (s *Store) allBarRules() (map[string][]protocol.BarRule, error) {
+	if s.deps.AllBarRules == nil {
+		return nil, nil
+	}
+	return s.deps.AllBarRules()
+}
+
+func (s *Store) applyLoopsToGraph(g *protocol.Graph) error {
+	if s.deps.ApplyLoopsToGraph == nil {
+		return nil
+	}
+	return s.deps.ApplyLoopsToGraph(g)
+}
+
+func (s *Store) repAgentLimit(repo string) (protocol.RepoAgentLimit, error) {
+	if s.deps.RepoAgentLimit == nil {
+		return protocol.RepoAgentLimit{}, nil
+	}
+	return s.deps.RepoAgentLimit(repo)
+}
+
+func (s *Store) projects(name string) ([]protocol.ProjectView, error) {
+	if s.deps.Projects == nil {
+		return nil, nil
+	}
+	return s.deps.Projects(name)
+}
+
+func (s *Store) projectLocations(name string) ([]protocol.ProjectView, error) {
+	if s.deps.ProjectLocations == nil {
+		return nil, nil
+	}
+	return s.deps.ProjectLocations(name)
+}
+
+func (s *Store) agents(f protocol.QueryAgents) ([]protocol.AgentView, error) {
+	if s.deps.Agents == nil {
+		return nil, nil
+	}
+	return s.deps.Agents(f)
+}
+
+func (s *Store) agentsBase(f protocol.QueryAgents) ([]protocol.AgentView, error) {
+	if s.deps.AgentsBase == nil {
+		return nil, nil
+	}
+	return s.deps.AgentsBase(f)
+}
+
+func (s *Store) agent(sessionID string) (protocol.AgentView, bool, error) {
+	if s.deps.Agent == nil {
+		return protocol.AgentView{}, false, nil
+	}
+	return s.deps.Agent(sessionID)
+}
+
+func (s *Store) ctoSessionID() (string, error) {
+	if s.deps.CTOSessionID == nil {
+		return "", nil
+	}
+	return s.deps.CTOSessionID()
+}
+
+func (s *Store) resolveSessionContext(session string) (string, settings.Snapshot, error) {
+	if s.deps.ResolveSessionContext == nil {
+		return "", settings.Snapshot{}, nil
+	}
+	return s.deps.ResolveSessionContext(session)
+}
+
+func (s *Store) addBotGraph(g *protocol.Graph, byRef map[protocol.GraphRef]*protocol.Node) error {
+	if s.deps.AddBotGraph == nil {
+		return nil
+	}
+	return s.deps.AddBotGraph(g, byRef)
+}
+
+func (s *Store) addOrgTree(byRef map[protocol.GraphRef]*protocol.Node) error {
+	if s.deps.AddOrgTree == nil {
+		return nil
+	}
+	return s.deps.AddOrgTree(byRef)
+}
+
+func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (PlaceFunc, error) {
+	if s.deps.BuildPlaceIndex == nil {
+		return nil, nil
+	}
+	return s.deps.BuildPlaceIndex(repos, agents)
+}
+
+func (s *Store) graphProjectRoot(root string) bool {
+	if s.deps.GraphProjectRoot != nil && !s.deps.GraphProjectRoot(root) {
+		return false
+	}
+	parts := strings.Split(strings.Trim(root, "/"), "/")
+	return len(parts) != 2 || (parts[0] != "home" && parts[0] != "Users")
+}
+
+// tempRoots is the list of folders that hold no project.
+func (s *Store) tempRoots() []string {
+	if s.deps.TempRoots != nil {
+		return s.deps.TempRoots()
+	}
+	return []string{os.TempDir()}
+}
+
+const (
+	// graphRefGateKey is "1" once the typed Graph is on.
+	graphRefGateKey = "graph_ref_gate"
+)
+
+// graphRefGateSQL is a scalar subquery for SQL that tests the gate: '1' when on.
+const graphRefGateSQL = `(SELECT value FROM gateway_state WHERE key='` + graphRefGateKey + `')`
+
+// stateGet returns the value of key, and false when it is not set.
+func stateGet(q interface{ QueryRow(string, ...any) *sql.Row }, key string) (string, bool, error) {
+	var v string
+	err := q.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return v, err == nil, err
+}
+
+// stateSet writes key. updatedAt is a Unix nanosecond stamp.
+func stateSet(q interface {
+	Exec(string, ...any) (sql.Result, error)
+}, key, value string, updatedAt int64) error {
+	_, err := q.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES(?,?,?)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, key, value, updatedAt)
+	return err
+}
+
+// graphRefGateOn says whether the typed Graph cutover is on. A missing row is off.
+func graphRefGateOn(q interface{ QueryRow(string, ...any) *sql.Row }) (bool, error) {
+	v, _, err := stateGet(q, graphRefGateKey)
+	return v == "1", err
+}
+
+// legacyNodeSettingKey is the setting_values key of a node setting that the
+// node settings door does not write any more.
+func legacyNodeSettingKey(setting string) string { return "node_setting." + setting }
+
+// tableUnion joins lists of table names into one sorted list without repeats.
+func tableUnion(lists ...[]string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, l := range lists {
+		for _, t := range l {
+			t = strings.ToLower(t)
+			if !seen[t] {
+				seen[t] = true
+				out = append(out, t)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// copyOf returns a copy of v that shares no slice, map or pointer with it.
+func copyOf[T any](v T) T {
+	src := reflect.ValueOf(&v).Elem()
+	deepCopyValue(src)
+	return v
+}
+
+func deepCopyValue(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			n := reflect.New(v.Type().Elem())
+			n.Elem().Set(v.Elem())
+			deepCopyValue(n.Elem())
+			v.Set(n)
+		}
+	case reflect.Slice:
+		if !v.IsNil() {
+			n := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+			reflect.Copy(n, v)
+			for i := 0; i < n.Len(); i++ {
+				deepCopyValue(n.Index(i))
+			}
+			v.Set(n)
+		}
+	case reflect.Map:
+		if !v.IsNil() {
+			n := reflect.MakeMapWithSize(v.Type(), v.Len())
+			for _, k := range v.MapKeys() {
+				val := reflect.New(v.Type().Elem()).Elem()
+				val.Set(v.MapIndex(k))
+				deepCopyValue(val)
+				n.SetMapIndex(k, val)
+			}
+			v.Set(n)
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).PkgPath == "" {
+				deepCopyValue(v.Field(i))
+			}
+		}
+	case reflect.Interface:
+		if !v.IsNil() {
+			e := reflect.New(v.Elem().Type()).Elem()
+			e.Set(v.Elem())
+			deepCopyValue(e)
+			v.Set(e)
+		}
+	}
+}
+
+// orgPairs reads two columns into a map, the same helper the org tree uses.
+func orgPairs(q Querier, query string, args ...any) (map[string]string, error) {
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
+}
+
+// repoTopAgentOfSQL is the lead of the Repo named by a SQL expression. A NULL
+// lead_agent_id follows the owner; an empty string is a cleared lead; any other
+// value is the lead.
+func repoTopAgentOfSQL(repo string) string {
+	return `COALESCE((SELECT lead_agent_id FROM repos lr WHERE lr.id=` + repo + `),'')`
+}
+
+var repoTopAgentExpr = repoTopAgentOfSQL("repos.id")
+
+// storedLead is the lead_agent_id value of a lead write. A cleared lead (nil)
+// is stored as NULL.
+func storedLead(lead any) any {
+	s, _ := lead.(string)
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// liveAgentTx says why an Agent cannot be a lead.
+func liveAgentTx(tx *sql.Tx, id string) error {
+	ref := protocol.GraphRef{Kind: "agent", ID: id}
+	if err := ref.Validate(); err != nil {
+		return err
+	}
+	var exists bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND tombstone=0)`, id).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return reject("unknown or inactive agent endpoint")
+	}
+	return nil
+}
+
+// refuseBotLead stops a bot or a merger from becoming the owner or lead of a
+// Repo.
+func refuseBotLead(tx *sql.Tx, agent string) error {
+	var role string
+	if err := tx.QueryRow(`SELECT COALESCE((SELECT role FROM agents WHERE id=? AND role IN ('bot','merger')),'')`, agent).Scan(&role); err != nil {
+		return err
+	}
+	if role != "" {
+		return reject("a %s can never be a Repo lead", role)
+	}
+	return nil
+}
+
+// errCallsEdge is the answer to any edit of a "calls" edge.
+var errCallsEdge = reject("a calls edge comes from the bot's grants; change the grant in Connected apps")
+
+const reportsToRefusal = "the org tree follows Repo leads (decision 0205): a Repo's lead reports to the CTO, and every other session of the Repo to its lead. Change who leads a Repo with lead_set."
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// settingsActor says whether the actor may write a setting at all.
+func settingsActor(actor string) bool {
+	switch actor {
+	case "owner", "cto", protocol.CTOOwnerWordsActor:
+		return true
+	}
+	return false
+}
+
+func actorAllowed(actor, kind string) bool {
+	if !settingsActor(actor) {
+		return false
+	}
+	return actor == "owner" || actor == "cto" || actor == protocol.CTOOwnerWordsActor || kind == "advice"
+}
+
+// The settings revision is the newest revision in setting_history.
+func bumpSettingsRevision(tx *sql.Tx) error {
+	_, err := tx.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,at)
+		SELECT COALESCE(MAX(revision),0)+1,0,'revision','network','network','',NULL,'"bump"','agent-net','settings revision','cutover',? FROM setting_history`, time.Now().UnixNano())
+	return err
+}
+
+func settingsRevision(q RowQuerier) (rev int64, err error) {
+	err = q.QueryRow(`SELECT COALESCE(MAX(revision),0) FROM setting_history`).Scan(&rev)
+	return rev, err
+}
+
+// settingsTables are the tables the settings snapshot reads.
+var settingsTables = []string{"setting_history", "setting_values", "charter_values", "graph_edges",
+	"repos.id", "repos.lead_agent_id", "agents.id"}
+
+// loopTables are the tables the loop read reads.
+var loopTables = []string{"setting_values", "agent_loops"}
+
+// agentListTables are the tables the agent list reads.
+var agentListTables = []string{"sessions", "nodes.id", "nodes.hostname", "apps",
+	"worker_assessments", "agents", "node_scopes", "repos", "setting_values",
+	"messages", "gateway_state"}
+
+var deliveryNodeKeys = map[string]string{
+	protocol.SettingWorkerSandbox:    "workers.sandbox_level",
+	protocol.SettingTestsBeforeMerge: "delivery.tests_before_merge",
+	protocol.SettingMergeAuthority:   "delivery.merge_authority",
+	protocol.SettingJudgeConsumers:   "charter.judge_consumers",
+	protocol.SettingDeployRule:       "delivery.deploy_rule",
+	protocol.SettingAutonomy:         "charter.autonomy_mode",
+	protocol.SettingWakeOnMessage:    "charter.wake_on_message",
+	protocol.SettingLoopEvery:        "loop.every",
+	protocol.SettingLoopPrompt:       "loop.prompt",
+	protocol.SettingLoopMode:         "loop.mode",
+	protocol.SettingLoopPlan:         "loop.plan",
+}
+
+// deliveryValue reads one delivery setting as a string.
+func deliveryValue(snap settings.Snapshot, key, repo string) (string, error) {
+	e, err := snap.Resolve(key, settings.Where{Repo: repo})
+	if err != nil {
+		return "", err
+	}
+	var result string
+	if err = json.Unmarshal(e.Value, &result); err != nil {
+		return "", fmt.Errorf("%s: %w", key, err)
+	}
+	return result, nil
+}
+
+// nodeEffectiveSettings overlays effective values so legacy graph consumers get
+// the same rules even when the source is now a network setting.
+func nodeEffectiveSettings(snap settings.Snapshot, name, maturity string, existing map[string]string) map[string]string {
+	if existing == nil {
+		existing = map[string]string{}
+	}
+	defaults := protocol.DefaultsForMaturity(maturity)
+	base := map[string]string{protocol.SettingTestsBeforeMerge: defaults.TestsBeforeMerge, protocol.SettingMergeAuthority: defaults.MergeAuthority, protocol.SettingJudgeConsumers: defaults.JudgeConsumers, protocol.SettingDeployRule: defaults.DeployRule, protocol.SettingAutonomy: protocol.AutonomyOff, protocol.SettingWakeOnMessage: protocol.WakeOnMessageOn, protocol.SettingWorkerSandbox: defaults.WorkerSandbox, protocol.SettingLoopEvery: "0s", protocol.SettingLoopPrompt: "", protocol.SettingLoopMode: protocol.LoopModeAlways, protocol.SettingLoopPlan: ""}
+	for old, key := range deliveryNodeKeys {
+		e, err := snap.Resolve(key, settings.Where{Repo: name})
+		if err != nil {
+			continue
+		}
+		var value string
+		if json.Unmarshal(e.Value, &value) != nil {
+			continue
+		}
+		if _, explicit := existing[old]; explicit || value != base[old] {
+			existing[old] = value
+		}
+	}
+	return existing
+}

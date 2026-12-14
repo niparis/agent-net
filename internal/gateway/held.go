@@ -66,17 +66,17 @@ func (s *Store) answerHeld(id, action, actor string, validate ...bool) (protocol
 		var old protocol.Edge
 		err = tx.QueryRow(`SELECT source,target,kind,mode,rule FROM graph_edges WHERE
 			(kind IN ('depends','deploys') AND source=? AND target=? AND source<>'' AND target<>'' AND source<>target)
-			ORDER BY kind LIMIT 1`, from.repo, to.repo).Scan(&old.From, &old.To, &old.Kind, &old.Mode, &old.Rule)
+			ORDER BY kind LIMIT 1`, from.Repo, to.Repo).Scan(&old.From, &old.To, &old.Kind, &old.Mode, &old.Rule)
 		previous := ""
 		e := old
 		if err == nil {
 			b, _ := json.Marshal(old)
 			previous = string(b)
 		} else if err == sql.ErrNoRows {
-			if from.repo == "" || to.repo == "" || from.repo == to.repo {
+			if from.Repo == "" || to.Repo == "" || from.Repo == to.Repo {
 				return empty, reject("request has no distinct graph nodes")
 			}
-			e = protocol.Edge{From: from.repo, To: to.repo, Kind: "depends"}
+			e = protocol.Edge{From: from.Repo, To: to.Repo, Kind: "depends"}
 		} else {
 			return empty, err
 		}

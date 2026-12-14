@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"database/sql"
@@ -10,11 +10,10 @@ import (
 	"unicode"
 
 	"github.com/niparis/agent-net/internal/protocol"
-	"github.com/niparis/agent-net/internal/repoinfo"
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-func validGraphName(name string) bool {
+func ValidGraphName(name string) bool {
 	if name == "" || len(name) > protocol.ProjectMaxFieldLen || strings.TrimSpace(name) != name {
 		return false
 	}
@@ -26,7 +25,7 @@ func validGraphName(name string) bool {
 	return name != "." && name != ".."
 }
 
-func graphKind(tx *sql.Tx, name string) (string, error) {
+func GraphKind(tx *sql.Tx, name string) (string, error) {
 	if name == protocol.CTONodeName {
 		return "cto", nil
 	}
@@ -57,7 +56,7 @@ func graphKind(tx *sql.Tx, name string) (string, error) {
 	}
 	return "component", nil
 }
-func graphRecord(tx *sql.Tx, typ, node, attr, old, value, actor string, at int64) error {
+func GraphRecord(tx *sql.Tx, typ, node, attr, old, value, actor string, at int64) error {
 	switch actor {
 	case "owner", "cto", protocol.CTOOwnerWordsActor:
 	case "":
@@ -91,7 +90,7 @@ func (s *Store) AddArchitect(name, actor string, validate ...bool) error {
 	if s.graphRefsOn.Load() {
 		return s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: name}, actor, len(validate) > 0 && validate[0])
 	}
-	if !validGraphName(name) {
+	if !ValidGraphName(name) {
 		return reject("invalid node name")
 	}
 	tx, err := s.db.Begin()
@@ -99,7 +98,7 @@ func (s *Store) AddArchitect(name, actor string, validate ...bool) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = graphKind(tx, name); err == nil {
+	if _, err = GraphKind(tx, name); err == nil {
 		return reject("node already exists")
 	} else if _, ok := err.(Rejection); !ok {
 		return err
@@ -108,7 +107,7 @@ func (s *Store) AddArchitect(name, actor string, validate ...bool) error {
 	if err = putArchitectTx(tx, name, now); err != nil {
 		return err
 	}
-	if err = graphRecord(tx, "node", name, "", "", "architect", actor, now); err != nil {
+	if err = GraphRecord(tx, "node", name, "", "", "architect", actor, now); err != nil {
 		return err
 	}
 	if len(validate) > 0 && validate[0] {
@@ -130,7 +129,7 @@ func (s *Store) RemoveArchitect(name, actor string, validate ...bool) error {
 		return err
 	}
 	defer tx.Rollback()
-	kind, err := graphKind(tx, name)
+	kind, err := GraphKind(tx, name)
 	if err != nil {
 		return err
 	}
@@ -164,7 +163,7 @@ func (s *Store) RemoveArchitect(name, actor string, validate ...bool) error {
 		return err
 	}
 	for _, a := range attributes {
-		if err = graphRecord(tx, "charter", name, a[0], a[1], "", actor, s.now().UnixNano()); err != nil {
+		if err = GraphRecord(tx, "charter", name, a[0], a[1], "", actor, s.now().UnixNano()); err != nil {
 			return err
 		}
 	}
@@ -179,7 +178,7 @@ func (s *Store) RemoveArchitect(name, actor string, validate ...bool) error {
 	if err = dropArchitectTx(tx, name, s.now().UnixNano()); err != nil {
 		return err
 	}
-	if err = graphRecord(tx, "node", name, "", "architect", "", actor, s.now().UnixNano()); err != nil {
+	if err = GraphRecord(tx, "node", name, "", "architect", "", actor, s.now().UnixNano()); err != nil {
 		return err
 	}
 	maturityChanged := false
@@ -212,7 +211,7 @@ func (s *Store) SetCharter(node, attr, value, actor string) error {
 }
 
 func (s *Store) setCharter(node, attr, value, actor string) error {
-	if on, err := s.graphRefsEnabled(); err != nil {
+	if on, err := s.GraphRefsEnabled(); err != nil {
 		return err
 	} else if on {
 		architect, err := isArchitect(s.db, node)
@@ -262,7 +261,7 @@ func setCharterKindTx(tx *sql.Tx, node, attr, value, actor string, now int64) er
 	if err != nil {
 		return reject("%v", err)
 	}
-	if _, err = graphKind(tx, node); err != nil {
+	if _, err = GraphKind(tx, node); err != nil {
 		return err
 	}
 	old, err := charterValueTx(tx, "repo", node, attr)
@@ -275,7 +274,7 @@ func setCharterKindTx(tx *sql.Tx, node, attr, value, actor string, now int64) er
 	if err = putCharterValueTx(tx, "repo", node, attr, value, actor, now); err != nil {
 		return err
 	}
-	if err := graphRecord(tx, "charter", node, attr, old, value, actor, now); err != nil {
+	if err := GraphRecord(tx, "charter", node, attr, old, value, actor, now); err != nil {
 		return err
 	}
 	if attr == "maturity" {
@@ -365,16 +364,16 @@ func (s *Store) setNodeSetting(node, level, setting, value, actor string, valida
 		} else {
 			change.Value, _ = json.Marshal(value)
 		}
-		result, err := s.writeSettingsTx(tx, []SettingsChange{change}, actor, "node settings adapter", "write", nil)
+		result, err := s.writeSettings(tx, []SettingsChange{change}, actor, "node settings adapter", "write", nil)
 		if err != nil {
 			return err
 		}
-		if result.changed && actor == "cto" {
+		if result.Changed && actor == "cto" {
 			var old, next string
 			if err = tx.QueryRow(`SELECT COALESCE(old_value,''),COALESCE(new_value,'') FROM setting_history WHERE revision=? AND key=? AND level=? AND scope=? ORDER BY seq LIMIT 1`, result.Revision, storedKey, targetLevel, node).Scan(&old, &next); err != nil {
 				return err
 			}
-			if err = graphRecord(tx, "settings_revision", node, fmt.Sprintf("%s@%d", setting, result.Revision), old, next, actor, s.now().UnixNano()); err != nil {
+			if err = GraphRecord(tx, "settings_revision", node, fmt.Sprintf("%s@%d", setting, result.Revision), old, next, actor, s.now().UnixNano()); err != nil {
 				return err
 			}
 		}
@@ -384,7 +383,7 @@ func (s *Store) setNodeSetting(node, level, setting, value, actor string, valida
 		if err = tx.Commit(); err != nil {
 			return err
 		}
-		if result.changed {
+		if result.Changed {
 			s.deliverySettingsChanged([]SettingsChange{change})
 			s.settingsNotify()
 		}
@@ -400,7 +399,7 @@ func (s *Store) setNodeSetting(node, level, setting, value, actor string, valida
 // that name when one exists, else a live agent with that id.
 func settingLevel(tx *sql.Tx, node, level string) (string, error) {
 	if level == "repo" {
-		_, err := graphKind(tx, node)
+		_, err := GraphKind(tx, node)
 		return "repo", err
 	}
 	var agentExists bool
@@ -413,7 +412,7 @@ func settingLevel(tx *sql.Tx, node, level string) (string, error) {
 		}
 		return "agent", nil
 	}
-	if _, err := graphKind(tx, node); err == nil {
+	if _, err := GraphKind(tx, node); err == nil {
 		return "repo", nil
 	} else if !agentExists {
 		return "", err
@@ -497,7 +496,7 @@ func (s *Store) nodeSettingsAt(node, level string) (protocol.NodeSettingsResult,
 
 // CharterHistory lists changes newest first, bounded to 1000 entries.
 func (s *Store) CharterHistory(node string, limit int) ([]protocol.CharterChange, error) {
-	if on, err := s.graphRefsEnabled(); err != nil {
+	if on, err := s.GraphRefsEnabled(); err != nil {
 		return nil, err
 	} else if on {
 		architect, err := isArchitect(s.db, node)
@@ -574,7 +573,7 @@ func (s *Store) edgeHistory(node string, ref *protocol.GraphRef, limit int) ([]p
 				if edge == nil {
 					continue
 				}
-				typedHistoryEdge(edge)
+				TypedHistoryEdge(edge)
 				match = match || protocol.RefMatches(edge.FromRef, ref) || protocol.RefMatches(edge.ToRef, ref)
 			}
 		}
@@ -591,14 +590,14 @@ func (s *Store) edgeHistory(node string, ref *protocol.GraphRef, limit int) ([]p
 // GraphUndo checks and reverses a history row in one transaction. The reversal
 // is itself recorded, so it can be undone. A stale row cannot overwrite changes.
 func (s *Store) GraphUndo(id int64, actor string, validate ...bool) error {
-	err := s.graphUndo(id, actor, validate...)
+	err := s.GraphUndoQuiet(id, actor, validate...)
 	if len(validate) > 0 && validate[0] {
 		return err
 	}
 	return s.charterWrote(err)
 }
 
-func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
+func (s *Store) GraphUndoQuiet(id int64, actor string, validate ...bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -631,11 +630,11 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 		if err := tx.Rollback(); err != nil {
 			return err
 		}
-		result, err := s.UndoSettings(rev, actor)
+		result, err := s.undoSettings(rev, actor)
 		if err != nil {
 			return err
 		}
-		if result.changed {
+		if result.Changed {
 			_, err = s.db.Exec(`INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor,target_kind) VALUES('settings_revision',?,?,?,?,?,?,?)`, node, fmt.Sprintf("%s@%d", attr[:i], result.Revision), value, old, s.now().UnixNano(), actor, targetKind)
 		}
 		return err
@@ -670,7 +669,7 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 			_, err = tx.Exec(`INSERT INTO charter_values VALUES(?,?,?,?,?,?) ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by`, level, node, key, old, now, actor)
 		}
 	case "scope":
-		if err := undoScopeTx(tx, node, attr, old, value, actor, now); err != nil {
+		if err := s.undoScopeTx(tx, node, attr, old, value, actor, now); err != nil {
 			return err
 		}
 		if len(validate) > 0 && validate[0] {
@@ -719,7 +718,7 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 		}
 		return tx.Commit()
 	case "lifecycle":
-		if err = s.requireGraphRefs(); err != nil {
+		if err = s.RequireGraphRefs(); err != nil {
 			return err
 		}
 		if err = setLifecycleTx(tx, targetKind, node, value, old, actor, now); err != nil {
@@ -757,7 +756,7 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 		if current != value {
 			return reject("value changed since that history entry")
 		}
-		if _, err = graphKind(tx, node); err != nil {
+		if _, err = GraphKind(tx, node); err != nil {
 			return err
 		}
 		err = putCharterValueTx(tx, "repo", node, attr, old, actor, now)
@@ -780,7 +779,7 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 		if current != value {
 			return reject("value changed since that history entry")
 		}
-		if _, err = graphKind(tx, node); err != nil {
+		if _, err = GraphKind(tx, node); err != nil {
 			return err
 		}
 		if old == "" {
@@ -846,11 +845,11 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 				}
 			} else {
 				if owner.Kind == protocol.OwnerNode && e.From != "*" {
-					if _, err = graphKind(tx, e.From); err != nil {
+					if _, err = GraphKind(tx, e.From); err != nil {
 						return err
 					}
 				}
-				if _, err = graphKind(tx, e.To); err != nil {
+				if _, err = GraphKind(tx, e.To); err != nil {
 					return err
 				}
 			}
@@ -878,7 +877,7 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 			}
 			err = dropArchitectTx(tx, node, now)
 		} else {
-			if _, e := graphKind(tx, node); e == nil {
+			if _, e := GraphKind(tx, node); e == nil {
 				return reject("node already exists")
 			} else if _, ok := e.(Rejection); !ok {
 				return e
@@ -894,7 +893,7 @@ func (s *Store) graphUndo(id int64, actor string, validate ...bool) error {
 	if err != nil {
 		return err
 	}
-	if err = graphRecord(tx, typ, node, attr, value, old, actor, now); err != nil {
+	if err = GraphRecord(tx, typ, node, attr, value, old, actor, now); err != nil {
 		return err
 	}
 	maturityChanged := typ == "charter" && attr == "maturity" && old != value
@@ -924,7 +923,7 @@ func (s *Store) SetEdge(e protocol.Edge, actor string, validate ...bool) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err = setEdgeTx(tx, e, actor, s.now().UnixNano()); err != nil {
+	if err = SetEdgeTx(tx, e, actor, s.now().UnixNano()); err != nil {
 		return err
 	}
 	if len(validate) > 0 && validate[0] {
@@ -963,7 +962,7 @@ func (s *Store) SetDeliveryOwner(q protocol.DeliveryOwnerSetRequest, actor strin
 		return err
 	}
 	defer tx.Rollback()
-	projectKind, err := graphKind(tx, q.Project)
+	projectKind, err := GraphKind(tx, q.Project)
 	if err != nil {
 		return err
 	}
@@ -1006,12 +1005,12 @@ func (s *Store) SetDeliveryOwner(q protocol.DeliveryOwnerSetRequest, actor strin
 			return err
 		}
 		old, _ := json.Marshal(existing[0])
-		if err := graphRecord(tx, "edge", current, kind, string(old), "", actor, s.now().UnixNano()); err != nil {
+		if err := GraphRecord(tx, "edge", current, kind, string(old), "", actor, s.now().UnixNano()); err != nil {
 			return err
 		}
 	}
 	if node != "" {
-		if err := setEdgeTx(tx, protocol.Edge{From: node, To: q.Project, Kind: kind}, actor, s.now().UnixNano()); err != nil {
+		if err := SetEdgeTx(tx, protocol.Edge{From: node, To: q.Project, Kind: kind}, actor, s.now().UnixNano()); err != nil {
 			return err
 		}
 	} else if err := bumpSettingsRevision(tx); err != nil {
@@ -1027,7 +1026,7 @@ func (s *Store) SetDeliveryOwner(q protocol.DeliveryOwnerSetRequest, actor strin
 	if owner.Kind == protocol.OwnerNode && node != "" {
 		_, err = tx.Exec(`UPDATE delivery_step_tasks SET owner_node=?, urgent=1 WHERE claimed_by='' AND step=? AND for_step=? AND after_merge=? AND change_id IN (SELECT id FROM delivery_changes WHERE project=?)`, node, q.Step, q.For, boolInt(q.AfterMerge), q.Project)
 	} else {
-		err = endStepTasks(tx, `t.claimed_by='' AND t.step=? AND t.for_step=? AND t.after_merge=? AND t.change_id IN (SELECT id FROM delivery_changes WHERE project=?)`, q.Step, q.For, boolInt(q.AfterMerge), q.Project)
+		err = s.endStepTasks(tx, `t.claimed_by='' AND t.step=? AND t.for_step=? AND t.after_merge=? AND t.change_id IN (SELECT id FROM delivery_changes WHERE project=?)`, q.Step, q.For, boolInt(q.AfterMerge), q.Project)
 	}
 	if err != nil {
 		return err
@@ -1040,11 +1039,11 @@ func (s *Store) SetDeliveryOwner(q protocol.DeliveryOwnerSetRequest, actor strin
 	return nil
 }
 
-func setEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
+func SetEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 	if e.Kind == protocol.EdgeCalls {
 		return errCallsEdge
 	}
-	if err := validateEdgeRefs(e); err != nil {
+	if err := ValidateEdgeRefs(e); err != nil {
 		return err
 	}
 	typed := e.FromRef != nil
@@ -1084,7 +1083,7 @@ func setEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 	}
 	same := e.From == e.To && (!typed || *e.FromRef == *e.ToRef)
 	// History retains the old keys; its typed columns supply endpoint kinds.
-	e = legacyRefEdge(e)
+	e = LegacyRefEdge(e)
 	if same {
 		return reject("self edge")
 	}
@@ -1124,7 +1123,7 @@ func setEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 		if typed {
 			from = "component"
 		} else {
-			from, err = graphKind(tx, e.From)
+			from, err = GraphKind(tx, e.From)
 		}
 		if err != nil {
 			return err
@@ -1134,7 +1133,7 @@ func setEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 	}
 	to := "component"
 	if !typed {
-		to, err = graphKind(tx, e.To)
+		to, err = GraphKind(tx, e.To)
 	}
 	if err != nil {
 		return err
@@ -1175,7 +1174,7 @@ func storeEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {
 	if _, err = tx.Exec(`INSERT INTO graph_edges(source,target,kind,mode,rule) VALUES(?,?,?,?,?) ON CONFLICT(source,target,kind) DO UPDATE SET mode=excluded.mode,rule=excluded.rule`, e.From, e.To, e.Kind, e.Mode, e.Rule); err != nil {
 		return err
 	}
-	if err = graphRecord(tx, "edge", e.From, e.Kind, previous, string(b), actor, now); err != nil {
+	if err = GraphRecord(tx, "edge", e.From, e.Kind, previous, string(b), actor, now); err != nil {
 		return err
 	}
 	if protocol.DeliveryEdgeStep(e.Kind) != "" {
@@ -1191,15 +1190,15 @@ func (s *Store) RemoveEdge(e protocol.Edge, actor string, validate ...bool) erro
 	if e.Kind == protocol.EdgeCalls {
 		return errCallsEdge
 	}
-	if err := validateEdgeRefs(e); err != nil {
+	if err := ValidateEdgeRefs(e); err != nil {
 		return err
 	}
 	if e.FromRef != nil {
-		if err := s.requireGraphRefs(); err != nil {
+		if err := s.RequireGraphRefs(); err != nil {
 			return err
 		}
 	}
-	e = legacyRefEdge(e)
+	e = LegacyRefEdge(e)
 	if protocol.DeliveryEdgeStep(e.Kind) != "" && !actorAllowed(actor, "rule") {
 		return reject("only the owner may change delivery step owners")
 	}
@@ -1216,7 +1215,7 @@ func (s *Store) RemoveEdge(e protocol.Edge, actor string, validate ...bool) erro
 	if _, err = tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind); err != nil {
 		return err
 	}
-	if err = graphRecord(tx, "edge", e.From, e.Kind, string(b), "", actor, s.now().UnixNano()); err != nil {
+	if err = GraphRecord(tx, "edge", e.From, e.Kind, string(b), "", actor, s.now().UnixNano()); err != nil {
 		return err
 	}
 	if protocol.DeliveryEdgeStep(e.Kind) != "" {
@@ -1237,23 +1236,23 @@ func (s *Store) RemoveEdge(e protocol.Edge, actor string, validate ...bool) erro
 	return nil
 }
 
-// graphNodesTables are the tables and columns graphNodes reads. The graph reads
+// GraphNodesTables are the tables and columns GraphNodes reads. The graph reads
 // four columns of sessions, and no other: an upsert of a session rewrites its
 // status and last_seen, which the graph does not show, so only a change of these
 // four moves the graph. Keep it equal to the query there (see readThrough).
-var graphNodesTables = []string{"agents.id", "agents.role", "agents.tombstone", "agents.created_at", "repos.created_at", "charter_values",
+var GraphNodesTables = []string{"agents.id", "agents.role", "agents.tombstone", "agents.created_at", "repos.created_at", "charter_values",
 	"projects", "sessions.repo_project", "sessions.repo_root", "sessions.archived_at", "sessions.graph_excluded", "graph_edges"}
 
-// graphTables are the tables graphWith reads, through every function it calls:
-// the nodes, the charters and their levels (charterTables), the settings
+// GraphTables are the tables GraphWith reads, through every function it calls:
+// the nodes, the charters and their levels (CharterTables), the settings
 // snapshot, the loops (loopTables) and the edges.
 // Keep it equal to those queries (see readThrough).
-var graphTables = tableUnion(graphNodesTables, charterTables, settingsTables, loopTables,
+var GraphTables = tableUnion(GraphNodesTables, CharterTables, settingsTables, loopTables,
 	[]string{"graph_edges", "project_bar_rules"})
 
 // Graph returns explicit and implicit nodes and all edges.
 //
-// The read is kept until one of graphTables is written, and each caller gets
+// The read is kept until one of GraphTables is written, and each caller gets
 // a copy. What else decides the result is in the key: the temporary folders
 // (a project under one is no project), the home folder and the Graph cutover.
 func (s *Store) Graph() (protocol.Graph, error) {
@@ -1262,8 +1261,8 @@ func (s *Store) Graph() (protocol.Graph, error) {
 	if s.graphRefsOn.Load() {
 		key += "|refs"
 	}
-	v, err := s.readThrough(key, graphTables, false, func() (any, error) {
-		g, err := s.graphWith(nil)
+	v, err := s.readThrough(key, GraphTables, false, func() (any, error) {
+		g, err := s.GraphWith(nil)
 		return g, err
 	})
 	if err != nil {
@@ -1272,9 +1271,9 @@ func (s *Store) Graph() (protocol.Graph, error) {
 	return copyOf(v.(protocol.Graph)), nil
 }
 
-// graphNodes lists the explicit and implicit nodes, ordered by name, without
+// GraphNodes lists the explicit and implicit nodes, ordered by name, without
 // their charters and edges.
-func (s *Store) graphNodes() ([]protocol.Node, error) {
+func (s *Store) GraphNodes() ([]protocol.Node, error) {
 	// A name can come from several branches. The loop keeps the first row of a
 	// name, and the last column puts the explicit rows first. Sessions are the
 	// long branch, so it leaves out the repos with a charter in SQL. The small
@@ -1297,7 +1296,7 @@ func (s *Store) graphNodes() ([]protocol.Node, error) {
 			rows.Close()
 			return nil, err
 		}
-		if explicit == 0 && (root == "" || (checked == 0 && !graphProjectRoot(root))) {
+		if explicit == 0 && (root == "" || (checked == 0 && !s.graphProjectRoot(root))) {
 			continue
 		}
 		if seen[n.Name] {
@@ -1314,17 +1313,17 @@ func (s *Store) graphNodes() ([]protocol.Node, error) {
 	return out, nil
 }
 
-// graphWith is Graph with the settings snapshot the caller has already read.
+// GraphWith is Graph with the settings snapshot the caller has already read.
 // A nil snapshot is read here.
-func (s *Store) graphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
+func (s *Store) GraphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 	g := protocol.Graph{Nodes: []protocol.Node{}, Edges: []protocol.Edge{}}
-	nodes, err := s.graphNodes()
+	nodes, err := s.GraphNodes()
 	if err != nil {
 		return g, err
 	}
 	g.Nodes = nodes
 	charterQuery := `SELECT scope,attr,value FROM charter_values WHERE level='repo'`
-	if on, err := s.graphRefsEnabled(); err != nil {
+	if on, err := s.GraphRefsEnabled(); err != nil {
 		return g, err
 	} else if on {
 		charterQuery = `SELECT scope,attr,value FROM charter_values WHERE level='repo' AND scope NOT IN (SELECT id FROM agents WHERE role='architect' AND tombstone=0) UNION ALL SELECT a.scope,a.attr,a.value FROM charter_values a JOIN agents n ON n.id=a.scope AND n.role='architect' AND n.tombstone=0 WHERE a.level='agent'`
@@ -1386,7 +1385,7 @@ func (s *Store) graphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 	var snap settings.Snapshot
 	if snapshot != nil {
 		snap = *snapshot
-	} else if snap, err = s.SettingsSnapshot(); err != nil {
+	} else if snap, err = s.settingsSnapshot(); err != nil {
 		return g, err
 	}
 	for _, v := range snap.Values {
@@ -1440,7 +1439,7 @@ func (s *Store) graphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 
 // CTOGraphHistory returns all attributed CTO changes after a history ID.
 func (s *Store) CTOGraphHistory(after int64) ([]protocol.CTOGraphChange, error) {
-	typed, err := s.graphRefsEnabled()
+	typed, err := s.GraphRefsEnabled()
 	if err != nil {
 		return nil, err
 	}
@@ -1470,7 +1469,7 @@ func (s *Store) CTOGraphHistory(after int64) ([]protocol.CTOGraphChange, error) 
 					if err = json.Unmarshal([]byte(*raw), &edge); err != nil {
 						return nil, err
 					}
-					typedHistoryEdge(&edge)
+					TypedHistoryEdge(&edge)
 					v.Ref = edge.FromRef
 					b, _ := json.Marshal(edge)
 					*raw = string(b)
@@ -1497,14 +1496,6 @@ func (s *Store) CTOLastGraphID() (int64, error) {
 	var id int64
 	err := s.db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM graph_history WHERE actor='cto' OR actor IN ('CTO (minor)','CTO (owner window)',?)`, protocol.CTOOwnerWordsActor).Scan(&id)
 	return id, err
-}
-
-func graphProjectRoot(root string) bool {
-	if !repoinfo.GraphProjectRoot(root) {
-		return false
-	}
-	parts := strings.Split(strings.Trim(root, "/"), "/")
-	return len(parts) != 2 || (parts[0] != "home" && parts[0] != "Users")
 }
 
 // snapshotKeys lists the keys of a stored JSON snapshot.

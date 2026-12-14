@@ -1,4 +1,4 @@
-package gateway
+package org
 
 import (
 	"database/sql"
@@ -12,7 +12,7 @@ import (
 // GraphLifecycle creates a typed identity or deactivates it without deleting data.
 // Validation uses the same transaction as a write, but rolls it back.
 func (s *Store) GraphLifecycle(action string, p protocol.GraphLifecycleRequest, actor string, validate bool) error {
-	if err := s.requireGraphRefs(); err != nil {
+	if err := s.RequireGraphRefs(); err != nil {
 		return err
 	}
 	if !actorAllowed(actor, "rule") {
@@ -33,7 +33,7 @@ func (s *Store) GraphLifecycle(action string, p protocol.GraphLifecycleRequest, 
 	now := s.now().UnixNano()
 	var id string
 	if verb == "create" {
-		if !validGraphName(p.Name) {
+		if !ValidGraphName(p.Name) {
 			return reject("invalid %s name", kind)
 		}
 		if kind == "repo" && p.Role != "" {

@@ -1,4 +1,4 @@
-package gateway
+package org
 
 // RepoRecord and AgentRecord expose the additive identities without changing Graph.
 type RepoRecord struct {
