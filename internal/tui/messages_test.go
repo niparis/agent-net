@@ -464,8 +464,8 @@ func TestConversationScreens(t *testing.T) {
 		m.loc, m.now = time.UTC, func() time.Time { return t0 }
 		m = send(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		m = refresh(m, src)
-		m = drainSnippets(t, m)
 		m = keys(m, "4", "tab")
+		m = drainSnippets(t, m) // the first lines are read on the Messages tab
 		for _, row := range m.messageConversations() {
 			if row.worker {
 				m.feedCur = row.items[0]

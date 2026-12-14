@@ -111,3 +111,46 @@ func TestSnapshotSendsVersionsAndKeepsUnchangedParts(t *testing.T) {
 		t.Fatalf("nodes asked with if_version %d, want 8", nodes.IfVersion)
 	}
 }
+
+// A screen that shows only agents and machines asks for those two reads, and
+// nothing else. The other reads of a full snapshot cost a round trip each on
+// every refresh, and the screen does not show them.
+func TestSnapshotWithMethodsAsksOnlyThoseReads(t *testing.T) {
+	d, path := startFake(t, func(method string, _ json.RawMessage) (any, string) {
+		switch method {
+		case "hello":
+			return map[string]any{}, ""
+		case protocol.OpInfo:
+			return protocol.OperatorInfo{Connected: true}, ""
+		case protocol.OpAgents:
+			return protocol.AgentsResult{Agents: []protocol.AgentView{{SessionID: "s_1"}}}, ""
+		case protocol.OpNodes:
+			return protocol.NodesInfo{Nodes: []protocol.NodeView{{NodeID: "n_1"}}}, ""
+		}
+		return nil, "unexpected call " + method
+	})
+	c := New(path)
+	defer c.Close()
+	methods := map[string]bool{protocol.OpAgents: true, protocol.OpNodes: true}
+	snap, err := c.SnapshotWith(context.Background(), SnapshotOptions{Methods: methods, WorkerLog: true, Lite: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Agents) != 1 || len(snap.Nodes) != 1 {
+		t.Fatalf("snapshot %+v", snap)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	asked := map[string]bool{}
+	for _, call := range d.calls {
+		asked[call] = true
+	}
+	for _, call := range d.calls {
+		if call != "hello" && call != protocol.OpInfo && !methods[call] {
+			t.Fatalf("unexpected call %s; calls %v", call, d.calls)
+		}
+	}
+	if !asked[protocol.OpAgents] || !asked[protocol.OpNodes] {
+		t.Fatalf("agents and nodes not asked: %v", d.calls)
+	}
+}

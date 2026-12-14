@@ -132,15 +132,15 @@ func TestCTONameIsReadOnTheFallbackOnly(t *testing.T) {
 	if src.textReads != 0 {
 		t.Fatalf("an idle minute read the CTO's session text %d times", src.textReads)
 	}
-	if src.settingsReads != 2 {
-		t.Fatalf("an idle minute read the CTO's settings %d times, want 2", src.settingsReads)
+	if src.settingsReads != 1 {
+		t.Fatalf("an idle minute read the CTO's settings %d times, want 1 (the first read, then every five minutes)", src.settingsReads)
 	}
 	if got := m.ctoTitle(); got != "Atlas" {
 		t.Fatalf("ctoTitle() = %q, want Atlas", got)
 	}
-	// A rename has no topic, so the fallback is what shows it.
+	// A rename has no topic, so the fallback is what shows it, five minutes on.
 	src.title = "Borg"
-	for i := 0; i < 31; i++ {
+	for i := 0; i < 5*60; i++ {
 		tick()
 	}
 	if got := m.ctoTitle(); got != "Borg" {

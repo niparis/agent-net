@@ -318,6 +318,7 @@ func TestTopProcessesAreFetchedOnDemandAndCached(t *testing.T) {
 	m.loc, m.now = time.UTC, func() time.Time { return now }
 	m = send(m, tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = refresh(m, src)
+	m.expand = true                // the top processes are shown in the detail pane
 	m.top = map[string]*topEntry{} // the test drops the commands, so nothing really ran
 	if len(src.topReqs) != 0 {
 		t.Fatal("top fetched before anyone asked")
@@ -356,6 +357,7 @@ func TestTopProcessesAreFetchedOnDemandAndCached(t *testing.T) {
 func TestSelectingASessionStartsItsTopFetch(t *testing.T) {
 	m := newModel(100, 30)
 	m.activeOnly = false
+	m.expand = true
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if cmd == nil {
 		t.Fatal("moving the selection did not start the top fetch")

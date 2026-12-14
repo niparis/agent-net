@@ -85,6 +85,7 @@ func TestFeedFetchesOnlyMessagesThisMachineHasAnEndOf(t *testing.T) {
 		"m_remote": {ID: "m_remote", Body: "this body belongs to two other machines"},
 		"m_local":  {ID: "m_local", Body: "this one is ours"},
 	})
+	m.tab = messagesTab // the first lines are read on the Messages tab only
 	m = drainSnippets(t, m)
 	for _, id := range src.msgReqs {
 		if id == "m_remote" {
@@ -103,6 +104,7 @@ func TestFeedFetchesEachSnippetOnce(t *testing.T) {
 	m, src := feedModel(fakeEvents(), map[string]protocol.Message{
 		"m_1": {ID: "m_1", Body: "hello"},
 	})
+	m.tab = messagesTab
 	m = drainSnippets(t, m)
 	first := len(src.msgReqs)
 	if first == 0 {
@@ -119,6 +121,7 @@ func TestFeedSnippetCleansControlCharacters(t *testing.T) {
 	m, _ := feedModel(fakeEvents(), map[string]protocol.Message{
 		"m_1": {ID: "m_1", Body: "line one\x1b[31m red?\x07\nsecond"},
 	})
+	m.tab = messagesTab
 	m = drainSnippets(t, m)
 	got := m.feed.byMsg["m_1"].Snippet
 	if strings.ContainsRune(got, '\x1b') || strings.ContainsRune(got, '\x07') {

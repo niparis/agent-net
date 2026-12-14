@@ -21,6 +21,7 @@ func TestSessionTwoAgyProcessesScene(t *testing.T) {
 		}
 		golden(t, "sessions_two_agy_"+itoa(size.w)+"x"+itoa(size.h), list)
 		m.expand = true
+		m = settle(m) // the detail pane reads the session's processes
 		detail := m.testView()
 		if !strings.Contains(detail, "other one.") {
 			t.Fatalf("%dx%d: the detail does not show the whole warning:\n%s", size.w, size.h, detail)
