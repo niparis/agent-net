@@ -1,23 +1,19 @@
 package daemon
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"os"
-	"path/filepath"
-	"regexp"
 	"strings"
-	"sync"
+	"syscall"
 	"time"
 	"unicode"
 
-	"github.com/niparis/agent-net/internal/claudetext"
+	"github.com/niparis/agent-net/internal/claudetrust"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/redact"
 )
@@ -26,36 +22,216 @@ type claudeCTOHarness struct{}
 
 func (claudeCTOHarness) name() string { return "claude" }
 
-// The CTO's Claude job runs on the shared role engine in role_session.go
-// (decision 0203, part 2C.6), as ctoClaudeJob. What stays here is the CTO's
-// own use of it: the conversation it sends to, frames, and the transcript the
-// owner's timeline reads.
+// The CTO's Claude is an ordinary `claude --bg` session in a private folder
+// (decision 0203): the Claude adapter discovers it, delivers to it and reads
+// it. The daemon keeps only its ids, and tells it apart from other sessions by
+// that folder and name, for the cto-mcp channel and the owner gate.
 
-// IsClaudeCTOJob says whether job is the Claude background job bound as the
-// CTO's conversation. The Claude adapter compacts that job at the cto agent
-// level, and the owner's open attach client does not stop it.
+// ctoClaudeSessionFile reads the session file Claude Code keeps for pid and
+// says whether it is a live CTO job that no stop is ending. The caller does not
+// hold cto.mu.
+func (d *Daemon) ctoClaudeSessionFile(pid int) (claudeSessionFile, bool) {
+	sf, ok := readRoleClaudeBg(d.cfg.ClaudeSessionsDir, pid, d.ctoClaudeDir(), ctoClaudeJobName)
+	if !ok || sf.Status == "exited" {
+		return sf, false
+	}
+	d.cto.mu.Lock()
+	stopping := d.claudeCTOStopping[sf.JobID]
+	d.cto.mu.Unlock()
+	state, _ := claudeBgJobState(d.cfg.ClaudeSessionsDir, sf.JobID)
+	return sf, !stopping && !claudeJobEnded(state)
+}
+
+// claudeCTONative is the conversation of the tracked CTO job, or "". Every
+// Claude hook asks, so it needs no lock.
+func (d *Daemon) claudeCTONative() string {
+	if id := d.claudeCTONativeID.Load(); id != nil {
+		return *id
+	}
+	return ""
+}
+
+func (d *Daemon) setClaudeCTONative(id string) { d.claudeCTONativeID.Store(&id) }
+
+// claudeCTOStored is the stored conversation of the CTO's Claude, or "". Unlike
+// claudeCTOSession it never waits for the store, so a hook may ask.
+func (d *Daemon) claudeCTOStored() string {
+	if id := d.claudeCTOStoredID.Load(); id != nil {
+		return *id
+	}
+	return ""
+}
+
+// reloadClaudeCTOStored copies the stored conversation to memory. A write that
+// ran during the read keeps its newer value.
+func (d *Daemon) reloadClaudeCTOStored() error {
+	old := d.claudeCTOStoredID.Load()
+	id, err := d.claudeCTOSession()
+	if err != nil {
+		return err
+	}
+	d.claudeCTOStoredID.CompareAndSwap(old, &id)
+	return nil
+}
+
+func (d *Daemon) activeClaudeCTOPID() int {
+	d.cto.mu.Lock()
+	defer d.cto.mu.Unlock()
+	return d.claudeCTOPID
+}
+
+func (d *Daemon) claudeCTOLive() bool {
+	pid := d.activeClaudeCTOPID()
+	if pid == 0 {
+		return false
+	}
+	_, ok := d.ctoClaudeSessionFile(pid)
+	return ok
+}
+
+// recordClaudeCTOLocked keeps the ids of the CTO's job. It reports whether that
+// is another job than the one tracked before. The caller holds cto.mu.
+func (d *Daemon) recordClaudeCTOLocked(sf claudeSessionFile) bool {
+	other := d.claudeCTOJobID != sf.JobID
+	if other {
+		// Nobody named the model of a job this daemon did not start, so it
+		// counts as any model until a start names one.
+		d.claudeCTOModel = ""
+	}
+	d.claudeCTOJobID, d.claudeCTOPID = sf.JobID, sf.PID
+	d.setClaudeCTONative(sf.SessionID)
+	return other
+}
+
+// syncClaudeCTO follows what discovery saw in the CTO's folder. The tracked job
+// stays while it runs, so a second session file cannot take its place as the
+// root cto-mcp admits.
+func (d *Daemon) syncClaudeCTO(infos []protocol.SessionInfo) {
+	d.cto.mu.Lock()
+	pid, job := d.claudeCTOPID, d.claudeCTOJobID
+	d.cto.mu.Unlock()
+	var sf claudeSessionFile
+	live := false
+	if pid != 0 {
+		sf, live = d.ctoClaudeSessionFile(pid)
+	}
+	for _, in := range infos {
+		if !live {
+			sf, live = d.ctoClaudeSessionFile(in.PID)
+		}
+	}
+	adopted := false
+	if live {
+		d.cto.mu.Lock()
+		// A stop may have detached the job since the file was read.
+		if live = !d.claudeCTOStopping[sf.JobID]; live {
+			adopted = d.recordClaudeCTOLocked(sf)
+		}
+		d.cto.mu.Unlock()
+	}
+	if adopted {
+		d.Logf("cto.start harness=claude mode=adopted")
+	}
+	if d.claudeCTOSeen.Swap(live) == live {
+		return
+	}
+	// A stop of this daemon's own cleared the flag, so this job ended by itself.
+	if !live {
+		state, detail := claudeBgJobState(d.cfg.ClaudeSessionsDir, job)
+		event := "cto.stop harness=claude reason=job_ended"
+		if state == "failed" || state == "crashed" {
+			event = "cto.crash harness=claude reason=job_ended"
+		}
+		d.Logf("%s state=%q detail=%q", event, claudeCTOErrorOutput([]byte(state)), detail)
+	}
+	d.scheduleCTOPresence()
+}
+
+// IsClaudeCTOJob says whether job is the Claude background job of the CTO's
+// conversation. The Claude adapter compacts that job at the cto agent level,
+// and the owner's open attach client does not stop it.
 func (d *Daemon) IsClaudeCTOJob(job string) bool {
-	return d.ctoClaudeJob().isJob(job)
+	if job == "" {
+		return false
+	}
+	d.cto.mu.Lock()
+	tracked := d.claudeCTOJobID
+	d.cto.mu.Unlock()
+	if tracked != "" {
+		return job == tracked
+	}
+	_, ok := findRoleClaudeBg(d.cfg.ClaudeSessionsDir, d.ctoClaudeDir(), ctoClaudeJobName, job)
+	return ok
 }
 
 // releaseClaudeCTOLocked forgets the CTO's Claude job without ending it. The
 // caller holds cto.mu.
 func (d *Daemon) releaseClaudeCTOLocked() {
-	d.ctoClaudeJob().releaseLocked()
+	d.claudeCTOJobID, d.claudeCTOModel, d.claudeCTOPID = "", "", 0
+	d.setClaudeCTONative("")
+	d.claudeCTOSeen.Store(false)
 }
 
 // detachClaudeCTOLocked forgets the CTO's Claude job under cto.mu and returns
 // the rest of its stop, which runs after cto.mu is released (B12).
 func (d *Daemon) detachClaudeCTOLocked(reason string) ctoStop {
-	return d.detachRoleClaudeLocked(d.ctoClaudeJob(), reason)
+	job, pid := d.claudeCTOJobID, d.claudeCTOPID
+	d.releaseClaudeCTOLocked()
+	if job != "" {
+		d.markClaudeCTOStoppingLocked(job)
+	}
+	return ctoStop{func() { d.stopClaudeCTOJob(job, pid, reason) }}
 }
 
-// adoptLiveClaudeCTO restores the process root before reconnecting MCP children.
-func (d *Daemon) adoptLiveClaudeCTO() bool {
-	return d.adoptRoleClaude(d.ctoClaudeJob(), func() (string, bool) {
-		models, _, err := d.localCTOModelSettings()
-		return models.Claude, err == nil
-	})
+// markClaudeCTOStoppingLocked hides job from discovery and the peer check while
+// its stop runs: its process and session file live until `claude stop` returns.
+func (d *Daemon) markClaudeCTOStoppingLocked(job string) {
+	if d.claudeCTOStopping == nil {
+		d.claudeCTOStopping = map[string]bool{}
+	}
+	d.claudeCTOStopping[job] = true
+}
+
+// claudeStopGrace is how long the CTO's job gets to end by itself after
+// `claude stop` returns, before it is killed.
+const claudeStopGrace = 3 * time.Second
+
+// stopClaudeCTOJob ends the detached job. An empty job means the daemon tracked
+// none, so one that a restart left running is looked up.
+func (d *Daemon) stopClaudeCTOJob(job string, pid int, reason string) {
+	if job == "" {
+		sf, ok := findRoleClaudeBg(d.cfg.ClaudeSessionsDir, d.ctoClaudeDir(), ctoClaudeJobName, "")
+		if !ok {
+			return
+		}
+		d.cto.mu.Lock()
+		if d.claudeCTOStopping[sf.JobID] {
+			d.cto.mu.Unlock()
+			return
+		}
+		d.markClaudeCTOStoppingLocked(sf.JobID)
+		d.cto.mu.Unlock()
+		job, pid = sf.JobID, sf.PID
+	}
+	token, alive := procToken(pid)
+	(claudeLauncher{}).stopID(d, job)
+	// A kill of PID 0 or 1 would reach this daemon's own process group, or all.
+	if pid > 1 && alive {
+		// `claude stop` returns before the job is gone, and it may still be
+		// writing its transcript.
+		if now, still := procTokenWithin(pid, claudeStopGrace); still && now == token {
+			if pgid, err := syscall.Getpgid(pid); err == nil && pgid == pid {
+				_ = syscall.Kill(-pid, syscall.SIGKILL)
+			} else {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	}
+	d.cto.mu.Lock()
+	delete(d.claudeCTOStopping, job)
+	d.cto.mu.Unlock()
+	d.Logf("cto.stop harness=claude reason=%s", reason)
+	d.scheduleCTOPresence()
 }
 
 const claudeCTORestartNotice = "The CTO's Claude conversation was closed by Claude Code; started a new one."
@@ -92,29 +268,132 @@ func claudeCTOErrorOutput(output []byte) string {
 	return redact.Cut(redact.Secrets(strings.TrimSpace(strings.Join(lines, " · "))), 500)
 }
 
-// ctoFrameNamePattern keeps a frame attribute to letters, digits, "_", "." and
-// "-", so a value cannot close the frame it is written into.
-var ctoFrameNamePattern = regexp.MustCompile(`[^A-Za-z0-9_.-]`)
-
-// CTOFirstPrompt is the text of one message to the Claude CTO. The owner's
-// frame is used only when label is empty; every other sender gets agent-net's
-// labelled frame. The inbox delivery writes it as a frame, and a restart for
-// delivery gives it as the first prompt, so every copy of a message names the
-// same sender and carries msgID.
-func CTOFirstPrompt(msgID, label, text string) string {
-	id := ctoFrameNamePattern.ReplaceAllString(msgID, "-")
-	if label == "" {
-		return fmt.Sprintf("<cross-session-message from-name=\"owner\" from-mode=\"prompting\" msg-id=\"%s\">\n%s\n\n[agent-net] This is the owner speaking. Please answer in this conversation.\n</cross-session-message>", id, CTOFrameText(text))
+// ensureClaudeCTO returns the CTO's running Claude job when it fits the
+// conversation and model, and otherwise replaces it with one started like any
+// background session. restarted says Claude Code refused the old conversation
+// and a new one began. The caller holds ctoDispatchMu, which keeps starts and
+// stops apart; cto.mu is never held across the start (B12).
+func (d *Daemon) ensureClaudeCTO(ctx context.Context, resume, model string) (sf claudeSessionFile, restarted bool, err error) {
+	sessions, dir := d.cfg.ClaudeSessionsDir, d.ctoClaudeDir()
+	d.cto.mu.Lock()
+	job, running := d.claudeCTOJobID, d.claudeCTOModel
+	d.cto.mu.Unlock()
+	found := false
+	if job != "" {
+		sf, found = findRoleClaudeBg(sessions, dir, ctoClaudeJobName, job)
 	}
-	return fmt.Sprintf("<cross-session-message from-name=\"agent-net\" from-mode=\"prompting\" msg-id=\"%s\">\n[agent-net: %s]\n\n%s\n</cross-session-message>", id, CTOFrameText(label), CTOFrameText(text))
+	if !found {
+		sf, found = findRoleClaudeBg(sessions, dir, ctoClaudeJobName, "")
+	}
+	ended := false
+	if found {
+		state, _ := claudeBgJobState(sessions, sf.JobID)
+		ended = claudeJobEnded(state)
+		if sf.JobID != job {
+			running = ""
+		}
+		if !ended && (running == "" || running == model) && (resume == "" || sf.SessionID == resume) {
+			d.cto.mu.Lock()
+			adopted := d.recordClaudeCTOLocked(sf)
+			d.claudeCTOModel = model
+			d.cto.mu.Unlock()
+			if adopted {
+				d.Logf("cto.start harness=claude mode=adopted")
+			}
+			if !d.claudeCTOSeen.Swap(true) {
+				d.scheduleCTOPresence()
+			}
+			return sf, false, nil
+		}
+	}
+	if found || job != "" {
+		reason := "configuration_change"
+		if !found || ended {
+			reason = "job_ended"
+		}
+		d.cto.mu.Lock()
+		if found {
+			d.recordClaudeCTOLocked(sf)
+		}
+		stop := d.detachClaudeCTOLocked(reason)
+		d.cto.mu.Unlock()
+		// The old job ends before the new one starts, so both never run.
+		stop.run()
+	}
+	// A cto-mcp child may say hello before the new job is recorded below.
+	d.claudeCTOStarting.Store(true)
+	defer d.claudeCTOStarting.Store(false)
+	sf, restarted, err = d.newClaudeCTOJob(ctx, resume, model)
+	if err != nil {
+		return claudeSessionFile{}, false, err
+	}
+	d.cto.mu.Lock()
+	d.recordClaudeCTOLocked(sf)
+	d.claudeCTOModel = model
+	d.cto.mu.Unlock()
+	d.claudeCTOSeen.Store(true)
+	d.Logf("cto.start harness=claude mode=started")
+	d.scheduleCTOPresence()
+	if restarted {
+		d.Logf("%s", claudeCTORestartNotice)
+	} else if resume != "" && resume != sf.SessionID {
+		d.Logf("CTO Claude resumed as a copy: %s -> %s", resume, sf.SessionID)
+	}
+	return sf, restarted, nil
 }
 
-// CTOFrameText stops text from closing or opening a cross-session frame. The
-// Claude adapter uses it for every frame, so a body cannot fake the wrapper.
-func CTOFrameText(text string) string {
-	text = protocol.NeutralizeMarkers(text)
-	text = strings.ReplaceAll(text, "</cross-session-message", "</​cross-session-message")
-	return strings.ReplaceAll(text, "<cross-session-message", "<​cross-session-message")
+// newClaudeCTOJob starts the CTO's job with the CTO's role options. A
+// conversation that Claude Code cannot resume gives way to a new one.
+func (d *Daemon) newClaudeCTOJob(ctx context.Context, resume, model string) (claudeSessionFile, bool, error) {
+	bin, err := d.harnessBinary("claude")
+	if err != nil {
+		return claudeSessionFile{}, false, err
+	}
+	dir := d.ctoClaudeDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return claudeSessionFile{}, false, err
+	}
+	if err := claudetrust.Set(dir); err != nil {
+		return claudeSessionFile{}, false, fmt.Errorf("trust CTO Claude directory: %w", err)
+	}
+	// The prompt may read the gateway, so it is built after the cheap checks.
+	in := d.ctoClaudeStartInput(ctx)
+	in.Model = model
+	// The CTO's own skill is written as part of a start, so only a start puts
+	// it there.
+	d.prepareCTOSkillForStart("claude")
+	start := func(resume string) (claudeSessionFile, error) {
+		in.Resume = resume
+		spec := d.claudeStartSpec(in)
+		spec.Settings = claudeSessionPATH(spec.Settings, d.sessionSearchPATH())
+		launch, cancel := context.WithTimeout(ctx, d.workerSettings("").StartTimeout)
+		defer cancel()
+		d.claudeStartMu.Lock()
+		defer d.claudeStartMu.Unlock()
+		sf, err := d.startBackground(launch, bin, dir, spec, "", nil, nil)
+		var failure *claudeJobFailure
+		if errors.As(err, &failure) && failure.ended {
+			d.Logf("cto.crash harness=claude reason=startup_job_failed detail=%q", failure.detail)
+		}
+		return sf, err
+	}
+	sf, err := start(resume)
+	restarted := false
+	var failure *claudeJobFailure
+	if resume != "" && errors.As(err, &failure) && failure.recoverable {
+		sf, err = start("")
+		restarted = err == nil
+	}
+	if err != nil {
+		if errors.As(err, &failure) || strings.Contains(err.Error(), "does not trust") {
+			return claudeSessionFile{}, false, err
+		}
+		return claudeSessionFile{}, false, fmt.Errorf("start CTO Claude: %w", err)
+	}
+	if _, alive := procToken(sf.PID); !alive {
+		return claudeSessionFile{}, false, errors.New("CTO Claude session did not start: its process is gone")
+	}
+	return sf, restarted, nil
 }
 
 func (claudeCTOHarness) send(ctx context.Context, d *Daemon, text string) (any, error) {
@@ -125,56 +404,58 @@ func (claudeCTOHarness) sendSystem(ctx context.Context, d *Daemon, label, text s
 	return d.claudeCTOSend(ctx, text, label)
 }
 
-// claudeCTOSend delivers text to the CTO's Claude conversation. An empty label
-// is the owner's words; a label marks agent-net's own prompt.
+// claudeCTOSend delivers text to the CTO's Claude conversation through the
+// Claude adapter, as to any session. An empty label is the owner's words; a
+// label marks agent-net's own notice.
 func (d *Daemon) claudeCTOSend(ctx context.Context, text, label string) (any, error) {
 	settings, err := d.ctoSettings(ctx, protocol.CTOSettingsRequest{})
 	if err != nil {
 		return nil, err
 	}
-	model := settings.ClaudeModel
-	id, err := d.claudeCTOSession()
+	old, err := d.claudeCTOSession()
 	if err != nil {
 		return nil, err
 	}
-	if err = d.startRoleClaude(ctx, d.ctoClaudeJob(), id, model, ""); err != nil {
-		return nil, err
-	}
-	d.cto.mu.Lock()
-	oldID := id
-	id = d.claudeCTO.sessionID()
-	d.cto.mu.Unlock()
-	if err = d.saveClaudeCTOSession(oldID, id); err != nil {
-		return nil, err
-	}
-	a, err := d.claudeCTODeliverer()
+	sf, _, err := d.ensureClaudeCTO(ctx, old, settings.ClaudeModel)
 	if err != nil {
 		return nil, err
+	}
+	if err = d.saveClaudeCTOSession(old, sf.SessionID); err != nil {
+		return nil, err
+	}
+	a, ok := d.adapters["claude"]
+	if !ok {
+		return nil, errors.New("Claude adapter is not available")
 	}
 	msgID, _ := ctx.Value(ctoMessageIDKey{}).(string)
 	if msgID == "" {
 		msgID = protocol.NewToken()
 	}
-	watch := &ctoTranscriptWatch{projects: filepath.Join(filepath.Dir(d.cfg.ClaudeSessionsDir), "projects"), session: id, needle: []byte(msgID)}
-	watch.start()
+	m := protocol.Message{ID: msgID, To: d.ctoSessionID(), Type: protocol.TypeRequest, FromName: "owner", FromHarness: protocol.OwnerHarness, Body: text}
+	if label != "" {
+		m.Type, m.From, m.FromName, m.FromHarness = protocol.TypeNotification, "agent-net", "agent-net", "agent-net"
+		// The adapter shows this body as agent-net's own text, so what a peer
+		// wrote in it must not look like agent-net's markers.
+		m.Body = ctoSystemPromptText(label, protocol.NeutralizeMarkers(text))
+	}
+	target := protocol.SessionInfo{Harness: "claude", NativeID: sf.SessionID, SessionID: m.To, Cwd: d.ctoClaudeDir()}
 	deadline, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	for {
-		var res Result
-		if label == "" {
-			res = a.DeliverCTO(deadline, protocol.SessionInfo{Harness: "claude", NativeID: id}, msgID, text)
-		} else {
-			res = a.DeliverCTOSystem(deadline, protocol.SessionInfo{Harness: "claude", NativeID: id}, msgID, label, text)
-		}
+		// The adapter may not have seen a new session yet. A write that may
+		// have arrived is never repeated (decision 0053).
+		res := a.Deliver(deadline, target, m)
 		if res.Delivered {
-			d.confirmClaudeCTODelivery(watch, msgID, label, text)
-			return map[string]string{"session_id": id}, nil
+			return map[string]string{"session_id": sf.SessionID}, nil
 		}
-		select {
-		case <-deadline.Done():
-			return nil, fmt.Errorf("send to CTO Claude: %s", res.Detail)
-		case <-time.After(50 * time.Millisecond):
+		if !res.Uncertain {
+			select {
+			case <-deadline.Done():
+			case <-time.After(50 * time.Millisecond):
+				continue
+			}
 		}
+		return nil, fmt.Errorf("send to CTO Claude: %s", res.Detail)
 	}
 }
 
@@ -188,60 +469,31 @@ func (d *Daemon) saveClaudeCTOSession(oldID, id string) error {
 	return err
 }
 
-type claudeCTODeliverer interface {
-	DeliverCTO(context.Context, protocol.SessionInfo, string, string) Result
-	DeliverCTOSystem(context.Context, protocol.SessionInfo, string, string, string) Result
-}
-
-func (d *Daemon) claudeCTODeliverer() (claudeCTODeliverer, error) {
-	a, ok := d.adapters["claude"].(claudeCTODeliverer)
-	if !ok {
-		return nil, errors.New("Claude adapter is not available")
-	}
-	return a, nil
-}
-
 func (d *Daemon) claudeCTOSession() (string, error) {
 	return d.ctoConversation("claude")
 }
 
-// newConversation ends the Claude conversation. The gateway call runs without
-// d.cto.mu (B12). It follows the retry rule of openCodeCTONew: the Claude run
-// (root, session, model, ref) must be the one read before the call.
+// newConversation ends the Claude conversation. ctoDispatchMu keeps a send from
+// starting one meanwhile, and cto.mu is not held across the gateway call (B12).
 func (claudeCTOHarness) newConversation(ctx context.Context, d *Daemon) (any, error) {
-	c := &d.claudeCTO
-	for attempt := 1; ; attempt++ {
-		d.cto.mu.Lock()
-		session, model, ref, root := c.sessionID(), c.model, c.ref, c.root.Load()
-		d.cto.mu.Unlock()
-
-		data, err := d.call(ctx, "cto.graph_latest", nil)
-		if err != nil {
-			return nil, err
-		}
-		var latest struct {
-			ID int64 `json:"id"`
-		}
-		if err = json.Unmarshal(data, &latest); err != nil {
-			return nil, err
-		}
-
-		d.cto.mu.Lock()
-		if c.sessionID() != session || c.model != model || c.ref != ref || c.root.Load() != root {
-			d.cto.mu.Unlock()
-			if attempt == 1 {
-				continue
-			}
-			return nil, errors.New("the CTO conversation changed while a new one was starting; try again")
-		}
-		stop := d.detachClaudeCTOLocked("new_conversation")
-		d.cto.mu.Unlock()
-		stop.run()
-		if err = d.resetClaudeCTO(latest.ID); err != nil {
-			return nil, err
-		}
-		return struct{}{}, nil
+	data, err := d.call(ctx, "cto.graph_latest", nil)
+	if err != nil {
+		return nil, err
 	}
+	var latest struct {
+		ID int64 `json:"id"`
+	}
+	if err = json.Unmarshal(data, &latest); err != nil {
+		return nil, err
+	}
+	d.cto.mu.Lock()
+	stop := d.detachClaudeCTOLocked("new_conversation")
+	d.cto.mu.Unlock()
+	stop.run()
+	if err = d.resetClaudeCTO(latest.ID); err != nil {
+		return nil, err
+	}
+	return struct{}{}, nil
 }
 
 // resetClaudeCTO records the graph id that the next conversation starts after
@@ -262,7 +514,10 @@ func (d *Daemon) resetClaudeCTO(graphAfter int64) error {
 	if err = setCTOConversationExec(tx, "claude", ""); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	return d.reloadClaudeCTOStored()
 }
 
 func (claudeCTOHarness) events(ctx context.Context, d *Daemon, index int) (protocol.CTOEvents, error) {
@@ -271,12 +526,12 @@ func (claudeCTOHarness) events(ctx context.Context, d *Daemon, index int) (proto
 	if err != nil {
 		return protocol.CTOEvents{Messages: []json.RawMessage{}, Actions: []protocol.CTOAction{}}, err
 	}
-	return d.claudeCTOEvents(settings, index)
+	return d.claudeCTOEvents(ctx, settings, index)
 }
 
 // claudeCTOEvents takes the settings from its caller, so one poll asks the
 // gateway once.
-func (d *Daemon) claudeCTOEvents(settings protocol.CTOSettings, index int) (protocol.CTOEvents, error) {
+func (d *Daemon) claudeCTOEvents(ctx context.Context, settings protocol.CTOSettings, index int) (protocol.CTOEvents, error) {
 	out := protocol.CTOEvents{Messages: []json.RawMessage{}, Actions: []protocol.CTOAction{}, Model: settings.ClaudeModel}
 	id, err := d.claudeCTOSession()
 	if err != nil {
@@ -305,7 +560,7 @@ func (d *Daemon) claudeCTOEvents(settings protocol.CTOSettings, index int) (prot
 	if id == "" {
 		return out, nil
 	}
-	messages, err := d.ctoTranscript.read(filepath.Join(filepath.Dir(d.cfg.ClaudeSessionsDir), "projects"), id)
+	messages, err := d.claudeCTOMessages(ctx, id)
 	if err != nil {
 		return out, err
 	}
@@ -316,192 +571,26 @@ func (d *Daemon) claudeCTOEvents(settings protocol.CTOSettings, index int) (prot
 	return out, nil
 }
 
-// claudeCTOTranscript reads the whole CTO transcript from the start. The daemon
-// uses a ctoTranscriptCache instead, which gives the same answer without
-// parsing the lines it has already seen.
-func claudeCTOTranscript(projects, id string) ([]json.RawMessage, error) {
-	return new(ctoTranscriptCache).read(projects, id)
-}
-
-// ctoTranscriptCache keeps the parsed messages of the CTO transcript. The file
-// is only appended to, so a call parses only the lines added since the last
-// one. It starts over when the file is another file, got shorter, or no longer
-// has the bytes it had at the end of the last complete line. It looks at the
-// file and never at the clock: the answer is what a full parse gives.
-type ctoTranscriptCache struct {
-	mu       sync.Mutex
-	path     string
-	info     os.FileInfo
-	offset   int64  // end of the last complete line that was parsed
-	tail     []byte // the bytes just before offset
-	lastCmd  string // command markup state at offset
-	messages []json.RawMessage
-	parsed   int // lines parsed so far, for tests
-}
-
-// ctoTranscriptTailCheck is how many bytes before the offset are compared to
-// tell an appended file from a rewritten one.
-const ctoTranscriptTailCheck = 256
-
-func (c *ctoTranscriptCache) reset() {
-	c.path, c.info, c.offset, c.tail, c.lastCmd, c.messages = "", nil, 0, nil, "", nil
-}
-
-// sameTail tells whether the file still holds the bytes the cache saw before
-// its offset.
-func (c *ctoTranscriptCache) sameTail(f *os.File) bool {
-	if len(c.tail) == 0 {
-		return c.offset == 0
+// claudeCTOMessages is the newest page of the conversation, as the Claude
+// adapter reads it for any session.
+func (d *Daemon) claudeCTOMessages(ctx context.Context, id string) ([]json.RawMessage, error) {
+	a, ok := d.adapters["claude"].(TextProvider)
+	if !ok {
+		return nil, nil
 	}
-	buf := make([]byte, len(c.tail))
-	_, err := f.ReadAt(buf, c.offset-int64(len(buf)))
-	return err == nil && bytes.Equal(buf, c.tail)
-}
-
-func (c *ctoTranscriptCache) read(projects, id string) ([]json.RawMessage, error) {
-	empty := []json.RawMessage{}
-	if id == "" || filepath.Base(id) != id || strings.ContainsAny(id, "*?[]") {
-		return empty, errors.New("invalid Claude session id")
+	info := protocol.SessionInfo{Harness: "claude", NativeID: id, Cwd: d.ctoClaudeDir()}
+	page, err := a.Text(ctx, info, protocol.TextQuery{Limit: protocol.TextMaxLimit})
+	// A conversation has no transcript until its first turn.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	var f *os.File
-	var err error
-	if c.path != "" && filepath.Dir(filepath.Dir(c.path)) == projects && filepath.Base(c.path) == id+".jsonl" {
-		f, err = os.Open(c.path)
-	}
-	if f == nil || err != nil {
-		matches, gerr := filepath.Glob(filepath.Join(projects, "*", id+".jsonl"))
-		if gerr != nil || len(matches) == 0 {
-			c.reset()
-			return empty, gerr
-		}
-		if f, err = os.Open(matches[0]); err != nil {
-			c.reset()
-			return empty, err
-		}
-	}
-	defer f.Close()
-	info, err := f.Stat()
 	if err != nil {
-		c.reset()
-		return empty, err
+		return nil, err
 	}
-	if c.info == nil || !os.SameFile(c.info, info) || info.Size() < c.offset || !c.sameTail(f) {
-		c.reset()
+	messages := make([]json.RawMessage, 0, len(page.Entries))
+	for _, e := range page.Entries {
+		b, _ := json.Marshal(map[string]any{"type": e.Role, "text": e.Text, "tool": e.Tool, "cursor": e.Cursor, "time": map[string]int64{"created": e.Time}})
+		messages = append(messages, b)
 	}
-	c.path, c.info = f.Name(), info
-	if info.Size() == c.offset {
-		return c.messages[:len(c.messages):len(c.messages)], nil
-	}
-
-	// Lines that end in a newline are kept. A last line without one may still
-	// be written to: it is part of this answer, but not of what is kept.
-	lastCmd := c.lastCmd
-	var fresh []json.RawMessage
-	var consumed int64
-	partial := false
-	sc := bufio.NewScanner(io.NewSectionReader(f, c.offset, info.Size()-c.offset))
-	sc.Buffer(make([]byte, 0, 1<<16), 16<<20)
-	sc.Split(func(data []byte, atEOF bool) (int, []byte, error) {
-		advance, token, err := bufio.ScanLines(data, atEOF)
-		if token != nil {
-			partial = advance == len(data) && data[len(data)-1] != '\n'
-			if !partial {
-				consumed += int64(advance)
-			}
-		}
-		return advance, token, err
-	})
-	keptLen, keptCmd := 0, lastCmd
-	for sc.Scan() {
-		c.parsed++
-		if m, ok := parseCTOTranscriptLine(sc.Bytes(), &lastCmd); ok {
-			fresh = append(fresh, m)
-		}
-		if !partial {
-			keptLen, keptCmd = len(fresh), lastCmd
-		}
-	}
-	if err := sc.Err(); err != nil {
-		// Same as a full parse: what was read, and the error.
-		out := append(c.messages[:len(c.messages):len(c.messages)], fresh...)
-		c.reset()
-		return out, err
-	}
-	out := append(c.messages[:len(c.messages):len(c.messages)], fresh...)
-	c.messages = append(c.messages, fresh[:keptLen]...)
-	c.offset += consumed
-	c.lastCmd = keptCmd
-	c.tail = c.tail[:0]
-	if c.offset > 0 {
-		n := min(int64(ctoTranscriptTailCheck), c.offset)
-		buf := make([]byte, n)
-		if _, err := f.ReadAt(buf, c.offset-n); err != nil {
-			c.reset()
-			return out, nil
-		}
-		c.tail = buf
-	}
-	return out, nil
-}
-
-// parseCTOTranscriptLine turns one transcript line into a timeline message.
-// lastCmd carries the command markup state from line to line.
-func parseCTOTranscriptLine(raw []byte, lastCmd *string) (json.RawMessage, bool) {
-	var line struct {
-		Type      string `json:"type"`
-		Timestamp string `json:"timestamp"`
-		Side      bool   `json:"isSidechain"`
-		Meta      bool   `json:"isMeta"`
-		Message   struct {
-			Content json.RawMessage `json:"content"`
-		} `json:"message"`
-	}
-	if json.Unmarshal(raw, &line) != nil || line.Side || line.Meta || (line.Type != "user" && line.Type != "assistant") {
-		return nil, false
-	}
-	var text string
-	if json.Unmarshal(line.Message.Content, &text) != nil {
-		var parts []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		}
-		if json.Unmarshal(line.Message.Content, &parts) != nil {
-			return nil, false
-		}
-		for _, p := range parts {
-			if p.Type == "text" {
-				text += p.Text
-			}
-		}
-	}
-	if strings.TrimSpace(text) == "" {
-		return nil, false
-	}
-	if line.Type == "user" && strings.HasPrefix(text, "<cross-session-message ") {
-		if _, body, ok := strings.Cut(text, ">\n"); ok {
-			if owner, _, ok := strings.Cut(body, "\n\n[agent-net]"); ok {
-				text = owner
-			} else if prompt, ok := strings.CutSuffix(body, "\n</cross-session-message>"); ok && strings.HasPrefix(prompt, "[agent-net: ") {
-				// agent-net's own labelled prompt reads back as the form the
-				// timeline drops (ctoSystemPromptText).
-				text = prompt
-			}
-		}
-	}
-	clean, newCmd, _ := claudetext.CleanCommandMarkup(text, *lastCmd)
-	if newCmd != "" {
-		*lastCmd = newCmd
-	}
-	text = clean
-	if strings.TrimSpace(text) == "" {
-		return nil, false
-	}
-	var millis int64
-	if at, err := time.Parse(time.RFC3339Nano, line.Timestamp); err == nil {
-		millis = at.UnixMilli()
-	}
-	b, _ := json.Marshal(map[string]any{"type": line.Type, "text": text, "time": map[string]int64{"created": millis}})
-	return b, true
+	return messages, nil
 }

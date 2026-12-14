@@ -43,7 +43,7 @@ func TestCTOOwnerPromptsAreKeptFromTheClaudeHook(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.d.cto.mu.Lock()
-	n.d.claudeCTO.setSession("cto-native")
+	n.d.setClaudeCTONative("cto-native")
 	n.d.cto.mu.Unlock()
 	transcript := writeClaudeTranscript(t, t.TempDir(), "cto-native",
 		claudeUserEntry("p-cto", "yes, trust the garden folder", typedOrigin))
@@ -200,7 +200,7 @@ func TestCTOBriefTellsToQuoteOwnerWords(t *testing.T) {
 
 func TestClaudeCTONativeDoesNotWaitForCTOMutex(t *testing.T) {
 	d := &Daemon{}
-	d.claudeCTO.setSession("cto")
+	d.setClaudeCTONative("cto")
 	d.cto.mu.Lock()
 	done := make(chan bool, 1)
 	go func() { done <- !d.isClaudeCTONative("ordinary") && d.isClaudeCTONative("cto") }()
@@ -219,15 +219,15 @@ func TestClaudeCTONativeDoesNotWaitForCTOMutex(t *testing.T) {
 
 func TestClaudeCTONativeSwitch(t *testing.T) {
 	d := &Daemon{}
-	d.claudeCTO.setSession("first")
+	d.setClaudeCTONative("first")
 	if !d.isClaudeCTONative("first") || d.isClaudeCTONative("second") {
 		t.Fatal("first session not selected")
 	}
-	d.claudeCTO.setSession("second")
+	d.setClaudeCTONative("second")
 	if d.isClaudeCTONative("first") || !d.isClaudeCTONative("second") {
 		t.Fatal("switch not reflected")
 	}
-	d.claudeCTO.setSession("")
+	d.setClaudeCTONative("")
 	if d.isClaudeCTONative("second") || d.isClaudeCTONative("") {
 		t.Fatal("stopped session matched")
 	}
@@ -240,7 +240,7 @@ func TestClaudePromptHookDoesNotWaitForCTOMutex(t *testing.T) {
 	if err := n.d.registerCTOSession(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	n.d.claudeCTO.setSession("cto-native")
+	n.d.setClaudeCTONative("cto-native")
 	transcript := writeClaudeTranscript(t, t.TempDir(), "cto-native", claudeUserEntry("p-cto", "hello", typedOrigin))
 	n.d.cto.mu.Lock()
 	done := make(chan error, 1)
@@ -271,8 +271,8 @@ func TestClaudePromptHookAfterSwitch(t *testing.T) {
 	if err := n.d.registerCTOSession(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	n.d.claudeCTO.setSession("first")
-	n.d.claudeCTO.setSession("second")
+	n.d.setClaudeCTONative("first")
+	n.d.setClaudeCTONative("second")
 	for _, native := range []string{"first", "second"} {
 		word := "word-" + native
 		transcript := writeClaudeTranscript(t, t.TempDir(), native, claudeUserEntry("p-"+native, word, typedOrigin))

@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"log"
 	"time"
@@ -10,69 +9,13 @@ import (
 	"github.com/niparis/agent-net/internal/claudesettings"
 	"github.com/niparis/agent-net/internal/protocol"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
+	"syscall"
 	"testing"
 )
-
-func TestClaudeCTOTranscript(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "project", "session.jsonl")
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	data := "{\"type\":\"user\",\"message\":{\"content\":\"hello\"}}\n" +
-		"{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n" +
-		"{\"type\":\"assistant\",\"isSidechain\":true,\"message\":{\"content\":\"hidden\"}}\n"
-	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
-	messages, err := claudeCTOTranscript(dir, "session")
-	if err != nil || len(messages) != 2 {
-		t.Fatalf("messages: %s %v", messages, err)
-	}
-	var out struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if json.Unmarshal(messages[0], &out) != nil || out.Type != "user" || out.Text != "hello" {
-		t.Fatalf("user: %s", messages[0])
-	}
-	if json.Unmarshal(messages[1], &out) != nil || out.Type != "assistant" || out.Text != "hi" {
-		t.Fatalf("assistant: %s", messages[1])
-	}
-}
-
-func TestClaudeCTOTranscriptCommandMarkup(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "proj")
-	if err := os.Mkdir(p, 0700); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(p, "session.jsonl")
-	data := "{\"type\":\"user\",\"message\":{\"content\":\"<command-name>/mcp</command-name>\\n  <command-message>mcp</command-message>\\n  <command-args></command-args>\"}}\n" +
-		"{\"type\":\"user\",\"message\":{\"content\":\"<local-command-stdout>Failed to reconnect to agent-net-cto: CONNECTION_CLOSED\"}}\n"
-	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
-	messages, err := claudeCTOTranscript(dir, "session")
-	if err != nil || len(messages) != 2 {
-		t.Fatalf("messages: %s %v", messages, err)
-	}
-	var out0, out1 struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if json.Unmarshal(messages[0], &out0) != nil || out0.Type != "user" || out0.Text != "/mcp" {
-		t.Fatalf("user command: %s", messages[0])
-	}
-	wantOut := "/mcp → Failed to reconnect to agent-net-cto: CONNECTION_CLOSED"
-	if json.Unmarshal(messages[1], &out1) != nil || out1.Text != wantOut {
-		t.Fatalf("command stdout: %s", messages[1])
-	}
-}
 
 func TestClaudeCTOBackgroundAndResume(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
@@ -110,7 +53,7 @@ func TestClaudeCTOBackgroundAndResume(t *testing.T) {
 	if err != nil || len(events.Messages) != 1 || !strings.Contains(string(events.Messages[0]), "reply") {
 		t.Fatalf("events: %+v %v", events, err)
 	}
-	n.d.stopRoleClaude(n.d.ctoClaudeJob(), "requested")
+	stopClaudeCTO(n.d)
 	if _, err := h.send(ctx, n.d, "second"); err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +141,14 @@ func TestClaudeCTOPrivateToolsAndSession(t *testing.T) {
 	}
 }
 
+// stopClaudeCTO ends the CTO's Claude job, as the owner's stop does.
+func stopClaudeCTO(d *Daemon) {
+	d.cto.mu.Lock()
+	stop := d.detachClaudeCTOLocked("requested")
+	d.cto.mu.Unlock()
+	stop.run()
+}
+
 // claudeCTOConfig gives a node a fake claude for its CTO, with a transcript so
 // the CTO timeline shows what it was told. It sets the test's environment, so
 // call it before t.Parallel.
@@ -240,10 +191,10 @@ func TestCTOHarnessConversations(t *testing.T) {
 	if second == "" || first == second {
 		t.Fatalf("sessions: %q %q", first, second)
 	}
-	oldRoot := n.d.claudeCTO.root.Load()
+	oldPID := n.d.activeClaudeCTOPID()
 	model, harness = "gpt-fake", "codex"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model, Harness: &harness})
-	eventually(t, "the old Claude stopped after the switch", func() bool { return oldRoot == nil || !n.d.isCTOPeer(oldRoot.pid) })
+	eventually(t, "the old Claude stopped after the switch", func() bool { return !n.d.isCTOPeer(oldPID) })
 	again := ctoSendID(t, cli, "open two")
 	if again == first || again == "" {
 		t.Fatalf("a switch starts the target harness fresh, got %q, want not %q", again, first)
@@ -276,31 +227,6 @@ func TestCTOHarnessConversations(t *testing.T) {
 	}
 }
 
-func TestClaudeCTOTranscriptOwnerMessageAndTime(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "project", "session.jsonl")
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	line := `{"type":"user","timestamp":"2026-01-02T03:04:05Z","message":{"content":"<cross-session-message from-name=\"owner\" from-mode=\"prompting\">\nhello\n\n[agent-net] Answer in the CTO chat.\n</cross-session-message>"}}` + "\n"
-	if err := os.WriteFile(path, []byte(line), 0600); err != nil {
-		t.Fatal(err)
-	}
-	msgs, err := claudeCTOTranscript(dir, "session")
-	if err != nil || len(msgs) != 1 {
-		t.Fatalf("messages: %s %v", msgs, err)
-	}
-	var v struct {
-		Text string `json:"text"`
-		Time struct {
-			Created int64 `json:"created"`
-		} `json:"time"`
-	}
-	if json.Unmarshal(msgs[0], &v) != nil || v.Text != "hello" || v.Time.Created != 1767323045000 {
-		t.Fatalf("message: %s", msgs[0])
-	}
-}
-
 func TestClaudeCTOStopIgnored(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	t.Setenv(envFakeStopIgnored, "1")
@@ -312,8 +238,35 @@ func TestClaudeCTOStopIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := readClaude(t, filepath.Join(n.cfg.StateDir, "cto", "claude"))
-	n.d.stopRoleClaude(n.d.ctoClaudeJob(), "requested")
+	stopClaudeCTO(n.d)
 	eventually(t, "stopped Claude process", func() bool { _, alive := procToken(rec.Pid); return !alive })
+}
+
+// `claude stop` returns before the job's process is gone. A job that is still
+// writing its transcript gets time to end by itself before it is killed.
+func TestClaudeCTOStopLetsASlowJobFinish(t *testing.T) {
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	t.Setenv(envFakeStopIgnored, "1")
+	g := startGateway(t, t.TempDir(), "")
+	n := startClaudeNode(t, g, shortSet)
+	wrote := filepath.Join(t.TempDir(), "wrote")
+	// Its own process group, as a Claude job has.
+	job := exec.Command("sh", "-c", `sleep 0.5; : > "$1"`, "sh", wrote)
+	job.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := job.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- job.Wait() }()
+
+	n.d.stopClaudeCTOJob("slow-job", job.Process.Pid, "requested")
+
+	if err := <-ended; err != nil {
+		t.Errorf("the job was killed: %v", err)
+	}
+	if _, err := os.Stat(wrote); err != nil {
+		t.Errorf("the job did not finish its write: %v", err)
+	}
 }
 
 func TestClaudeCTORequiresItsOwnSessionFile(t *testing.T) {
@@ -323,10 +276,13 @@ func TestClaudeCTORequiresItsOwnSessionFile(t *testing.T) {
 	file := filepath.Join(dir, strconv.Itoa(pid)+".json")
 	write := func(cwd, name string) {
 		t.Helper()
-		raw, _ := json.Marshal(map[string]any{"pid": pid, "sessionId": "native", "jobId": "job", "kind": "bg", "cwd": cwd, "name": name})
+		raw, _ := json.Marshal(map[string]any{"pid": pid, "sessionId": "native", "jobId": "job", "kind": "bg", "cwd": cwd, "name": name, "startedAt": time.Now().UnixMilli()})
 		if err := os.WriteFile(file, raw, 0600); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.MkdirAll(private, 0700); err != nil {
+		t.Fatal(err)
 	}
 	write(t.TempDir(), "agent-net-cto")
 	if _, ok := findRoleClaudeBg(dir, private, ctoClaudeJobName, "job"); ok {
@@ -339,9 +295,6 @@ func TestClaudeCTORequiresItsOwnSessionFile(t *testing.T) {
 	write(private, "agent-net-cto")
 	if _, ok := findRoleClaudeBg(dir, private, ctoClaudeJobName, "job"); !ok {
 		t.Fatal("rejected CTO session")
-	}
-	if err := os.MkdirAll(private, 0700); err != nil {
-		t.Fatal(err)
 	}
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(private, link); err != nil {
@@ -367,7 +320,7 @@ func TestCTOEnterClaude(t *testing.T) {
 	if err := json.Unmarshal(cli.mustCall("cto_enter", nil), &plan); err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Argv) != 3 || plan.Argv[1] != "attach" || plan.Argv[2] != n.d.claudeCTO.ref {
+	if len(plan.Argv) != 3 || plan.Argv[1] != "attach" || plan.Argv[2] != n.d.claudeCTOJobID {
 		t.Fatalf("plan: %+v", plan)
 	}
 	if _, set := plan.Env["CLAUDE_CODE_DISABLE_MOUSE"]; set {
@@ -399,162 +352,18 @@ func TestCTOEnterClaude(t *testing.T) {
 	}
 }
 
-func TestClaudeCTOCompatibilityAndStartupError(t *testing.T) {
+func TestClaudeCTOStartupError(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "claude")
-	write := func(script string) {
-		t.Helper()
-		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+script), 0700); err != nil {
-			t.Fatal(err)
-		}
+	script := "#!/bin/sh\necho 'unknown option --bg' >&2; echo 'token=topsecretvalue' >&2; echo 'third line' >&2; exit 1\n"
+	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
 	}
-	write(`if [ "$1" = --help ]; then echo '--tools'; elif [ "$1" = --version ]; then echo '2.1.289 (Claude Code)'; fi`)
 	d := &Daemon{cfg: Config{StateDir: dir, HarnessPaths: map[string]string{"claude": bin}}}
-	err := d.startRoleClaude(context.Background(), d.ctoClaudeJob(), "", "opus", "")
-	if err == nil || !strings.Contains(err.Error(), "required capability --strict-mcp-config is missing") {
-		t.Fatalf("old Claude: %v", err)
-	}
-	write(`if [ "$1" = --help ]; then echo '--bg --strict-mcp-config --tools'; elif [ "$1" = --version ]; then echo '2.1.316'; else echo 'unknown option --bg' >&2; echo 'token=topsecretvalue' >&2; echo 'third line' >&2; exit 1; fi`)
-	err = d.startRoleClaude(context.Background(), d.ctoClaudeJob(), "", "opus", "")
+	_, _, err := d.ensureClaudeCTO(context.Background(), "", "opus")
 	if err == nil || !strings.Contains(err.Error(), "unknown option --bg") || !strings.Contains(err.Error(), "[REDACTED]") || strings.Contains(err.Error(), "topsecretvalue") || strings.Contains(err.Error(), "third line") {
 		t.Fatalf("startup error: %v", err)
-	}
-}
-
-func TestClaudeCTOCapabilityCache(t *testing.T) {
-	dir := t.TempDir()
-	bin, log := filepath.Join(dir, "claude"), filepath.Join(dir, "calls")
-	script := "#!/bin/sh\necho called >> " + log + "\nif [ \"$1\" = --version ]; then echo 2.1.316; else echo --bg --strict-mcp-config --tools; fi\n"
-	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	d := &Daemon{}
-	for i := 0; i < 2; i++ {
-		if err := d.checkRoleClaudeCapabilities(context.Background(), d.ctoClaudeJob(), bin); err != nil {
-			t.Fatal(err)
-		}
-	}
-	raw, err := os.ReadFile(log)
-	if err != nil || strings.Count(string(raw), "called") != 2 {
-		t.Fatalf("cache: %q %v", raw, err)
-	}
-	other := filepath.Join(dir, "other-claude")
-	if err := os.WriteFile(other, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.checkRoleClaudeCapabilities(context.Background(), d.ctoClaudeJob(), other); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.checkRoleClaudeCapabilities(context.Background(), d.ctoClaudeJob(), bin); err != nil {
-		t.Fatal(err)
-	}
-	raw, err = os.ReadFile(log)
-	if err != nil || strings.Count(string(raw), "called") != 4 {
-		t.Fatalf("path cache: %q %v", raw, err)
-	}
-	stamp := time.Now().Add(3 * time.Second)
-	if err := os.Chtimes(bin, stamp, stamp); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.checkRoleClaudeCapabilities(context.Background(), d.ctoClaudeJob(), bin); err != nil {
-		t.Fatal(err)
-	}
-	raw, err = os.ReadFile(log)
-	if err != nil || strings.Count(string(raw), "called") != 6 {
-		t.Fatalf("mtime: %q %v", raw, err)
-	}
-}
-
-// The owner's start and the delivery of a proposal note can both start the
-// Claude CTO. They must not check Claude's capabilities at the same time: the
-// cache is one map, and every check runs two subprocesses.
-func TestClaudeCTOCapabilityCheckIsSerialized(t *testing.T) {
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-	dir := t.TempDir()
-	bin, logFile := filepath.Join(dir, "claude"), filepath.Join(dir, "calls")
-	script := "#!/bin/sh\n" +
-		"if [ \"$1\" = --help ]; then echo check >> " + logFile + "; echo '--bg --strict-mcp-config --tools'; " +
-		"elif [ \"$1\" = --version ]; then echo check >> " + logFile + "; echo 2.1.316; " +
-		"else echo start >> " + logFile + "; echo 'start failed' >&2; exit 1; fi\n"
-	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	var logs bytes.Buffer
-	d := &Daemon{log: log.New(&logs, "", 0), cfg: Config{StateDir: dir, HarnessPaths: map[string]string{"claude": bin}}}
-
-	var wg sync.WaitGroup
-	start := make(chan struct{})
-	errs := make([]error, 16)
-	for i := range errs {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			<-start
-			errs[i] = d.startRoleClaude(context.Background(), d.ctoClaudeJob(), "", "opus", "")
-		}(i)
-	}
-	close(start)
-	wg.Wait()
-
-	for i, err := range errs {
-		if err == nil || !strings.Contains(err.Error(), "start failed") {
-			t.Fatalf("start %d: %v", i, err)
-		}
-	}
-	raw, err := os.ReadFile(logFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// One help call and one version call fill the cache for all of the starts.
-	if calls := strings.Count(string(raw), "check"); calls != 2 {
-		t.Fatalf("%d capability checks for one binary, want 2: %q", calls, raw)
-	}
-}
-
-// A slow probe of one binary must not hold up the check of another. The probe
-// used to run under the capability lock, so the second check waited for it.
-func TestClaudeCTOCapabilityProbeDoesNotHoldTheLock(t *testing.T) {
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-	dir := t.TempDir()
-	release, started := filepath.Join(dir, "release"), filepath.Join(dir, "started")
-	// The slow probe waits for the test to create the release file.
-	slow := filepath.Join(dir, "slow-claude")
-	slowScript := "#!/bin/sh\n" +
-		"if [ \"$1\" = --help ]; then echo started > " + started + "; while [ ! -f " + release + " ]; do sleep 0.05; done; echo '--strict-mcp-config'; else echo 2.1.316; fi\n"
-	fast := filepath.Join(dir, "fast-claude")
-	fastScript := "#!/bin/sh\nif [ \"$1\" = --help ]; then echo '--strict-mcp-config'; else echo 2.1.316; fi\n"
-	for bin, script := range map[string]string{slow: slowScript, fast: fastScript} {
-		if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Release the slow probe on every exit, so a failing run does not leave it polling.
-	t.Cleanup(func() { os.WriteFile(release, nil, 0600) })
-	d := &Daemon{log: log.New(&bytes.Buffer{}, "", 0)}
-
-	slowDone := make(chan error, 1)
-	go func() { slowDone <- d.checkRoleClaudeCapabilities(context.Background(), d.ctoClaudeJob(), slow) }()
-	eventually(t, "the slow probe to start", func() bool {
-		_, err := os.Stat(started)
-		return err == nil
-	})
-
-	fastDone := make(chan error, 1)
-	go func() { fastDone <- d.checkRoleClaudeCapabilities(context.Background(), d.ctoClaudeJob(), fast) }()
-	select {
-	case err := <-fastDone:
-		if err != nil {
-			t.Fatalf("the fast binary: %v", err)
-		}
-	case <-time.After(scaled(10 * time.Second)):
-		t.Fatal("a check for another binary waited for the slow probe")
-	}
-	if err := os.WriteFile(release, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-slowDone; err != nil {
-		t.Fatalf("the slow binary: %v", err)
 	}
 }
 
@@ -569,82 +378,10 @@ if [ "$1" = --help ]; then echo '--bg --strict-mcp-config --tools'; elif [ "$1" 
 		t.Fatal(err)
 	}
 	d := &Daemon{cfg: Config{StateDir: dir, HarnessPaths: map[string]string{"claude": bin}}}
-	err := d.startRoleClaude(context.Background(), d.ctoClaudeJob(), "", "opus", "")
+	_, _, err := d.ensureClaudeCTO(context.Background(), "", "opus")
 	want := "Claude Code does not trust " + filepath.Join(dir, "cto", "claude")
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("got %v, want %s", err, want)
-	}
-}
-
-func TestClaudeCTORequiresStrictMCPCapability(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	// A small script reports the flags, as a real `claude --help` does. The
-	// fake test binary is large, and a machine under load can fail to fork or
-	// kill such a child; that error says nothing about the flag.
-	bin := filepath.Join(t.TempDir(), "claude")
-	script := "#!/bin/sh\nif [ \"$1\" = --help ]; then echo '--bg --tools'; elif [ \"$1\" = --version ]; then echo 2.1.316; fi\n"
-	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	g := startGateway(t, t.TempDir(), "")
-	n := startClaudeNode(t, g, shortSet)
-	n.d.cfg.HarnessPaths["claude"] = bin
-	err := n.d.startRoleClaude(context.Background(), n.d.ctoClaudeJob(), "", "opus", "")
-	if err == nil || !strings.Contains(err.Error(), "--strict-mcp-config") {
-		t.Fatalf("missing --strict-mcp-config must fail clearly: %v", err)
-	}
-}
-
-func TestClaudeCTOCapabilitiesWithoutVersionGate(t *testing.T) {
-	for _, tc := range []struct {
-		name, help, version, want string
-	}{
-		{"mac version", "--tools --strict-mcp-config", "2.1.289", ""},
-		{"future version", "--tools --strict-mcp-config", "9.0.0", ""},
-		{"unrecognized version", "--tools --strict-mcp-config", "development", ""},
-		{"no tools flag needed", "--strict-mcp-config", "2.1.316", ""},
-		{"missing strict MCP", "--tools", "2.1.316", "--strict-mcp-config"},
-		{"similar flag", "--tools --strict-mcp-config-other", "2.1.316", "--strict-mcp-config"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			bin := filepath.Join(t.TempDir(), "claude")
-			script := "#!/bin/sh\nif [ \"$1\" = --help ]; then echo '" + tc.help + "'; else echo '" + tc.version + "'; fi\n"
-			if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
-			var logs bytes.Buffer
-			d := &Daemon{log: log.New(&logs, "", 0)}
-			err := d.checkRoleClaudeCapabilities(context.Background(), d.ctoClaudeJob(), bin)
-			if tc.want == "" {
-				if err != nil {
-					t.Fatal(err)
-				}
-			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("want %q, got %v", tc.want, err)
-			}
-			if !strings.Contains(logs.String(), "CTO Claude Code version:") {
-				t.Fatalf("version was not logged: %q", logs.String())
-			}
-		})
-	}
-}
-
-func TestClaudeCTOAdoptReleasedJob(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	g := startGateway(t, t.TempDir(), "")
-	n := startClaudeNode(t, g, shortSet)
-	ctx, cancel := context.WithTimeout(context.Background(), scaled(10*time.Second))
-	defer cancel()
-	if _, err := (claudeCTOHarness{}).send(ctx, n.d, "hello"); err != nil {
-		t.Fatal(err)
-	}
-	n.d.cto.mu.Lock()
-	root := n.d.claudeCTO.root.Load()
-	n.d.claudeCTO.root.Store(nil)
-	n.d.claudeCTO.ref = ""
-	n.d.cto.mu.Unlock()
-	if !n.d.adoptLiveClaudeCTO() || !n.d.isCTOPeer(root.pid) {
-		t.Fatal("released job was not adopted")
 	}
 }
 
@@ -662,12 +399,11 @@ func TestClaudeCTOAdoptionRestartHello(t *testing.T) {
 			dir := filepath.Join(n.cfg.StateDir, "cto", "claude")
 			marker := filepath.Join(dir, "fake-cto-hello.json")
 			eventually(t, "initial CTO hello", func() bool { _, err := os.Stat(marker); return err == nil })
-			root := n.d.claudeCTO.root.Load()
-			ref := n.d.claudeCTO.ref
+			pid, ref := n.d.activeClaudeCTOPID(), n.d.claudeCTOJobID
 			n.d.cfg.testStopCTOOnExit = false
 			n.d.Stop()
 			os.Remove(marker)
-			sessionPath := filepath.Join(n.sessions, strconv.Itoa(root.pid)+".json")
+			sessionPath := filepath.Join(n.sessions, strconv.Itoa(pid)+".json")
 			raw, err := os.ReadFile(sessionPath)
 			if err != nil {
 				t.Fatal(err)
@@ -693,13 +429,12 @@ func TestClaudeCTOAdoptionRestartHello(t *testing.T) {
 			t.Cleanup(func() {
 				// End the surviving fake job even in the ended-state case.
 				d.cto.mu.Lock()
-				d.claudeCTO.ref = ref
-				stop := d.detachClaudeCTOLocked("requested")
+				d.claudeCTOJobID = ref
 				d.cto.mu.Unlock()
-				stop.run()
+				stopClaudeCTO(d)
 				d.Stop()
 			})
-			if mode == "startup" && !d.isCTOPeer(root.pid) {
+			if mode == "startup" && !d.isCTOPeer(pid) {
 				t.Fatal("startup did not adopt live job")
 			}
 			if mode == "late" {
@@ -734,15 +469,16 @@ func TestClaudeCTOAdoptionRestartHello(t *testing.T) {
 				return true
 			})
 			if mode == "ended" {
-				if len(reply.Error) == 0 || string(reply.Error) == "null" || d.claudeCTO.root.Load() != nil {
+				if len(reply.Error) == 0 || string(reply.Error) == "null" || d.activeClaudeCTOPID() != 0 {
 					t.Fatalf("ended job adopted: %s", response)
 				}
 			} else {
 				if len(reply.Error) != 0 && string(reply.Error) != "null" {
 					t.Fatalf("hello failed: %s", response)
 				}
-				if !d.ctoRunning() || !d.isCTOPeer(root.pid) || d.claudeCTO.ref != ref {
-					t.Fatal("CTO is not running after reconnect")
+				eventually(t, "discovery to list the CTO", d.ctoRunning)
+				if !d.isCTOPeer(pid) || !d.IsClaudeCTOJob(ref) {
+					t.Fatal("CTO is not the same job after reconnect")
 				}
 			}
 		})
@@ -758,8 +494,7 @@ func TestClaudeCTOStartupAdoptsWithoutGatewayOrHello(t *testing.T) {
 	if _, err := (claudeCTOHarness{}).send(ctx, n.d, "hello"); err != nil {
 		t.Fatal(err)
 	}
-	root := n.d.claudeCTO.root.Load()
-	ref := n.d.claudeCTO.ref
+	pid, ref := n.d.activeClaudeCTOPID(), n.d.claudeCTOJobID
 	n.d.cfg.testStopCTOOnExit = false
 	n.d.Stop()
 	g.stop()
@@ -774,10 +509,9 @@ func TestClaudeCTOStartupAdoptsWithoutGatewayOrHello(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		d.cto.mu.Lock()
-		d.claudeCTO.ref = ref
-		stop := d.detachClaudeCTOLocked("requested")
+		d.claudeCTOJobID = ref
 		d.cto.mu.Unlock()
-		stop.run()
+		stopClaudeCTO(d)
 		d.Stop()
 	})
 	if err := d.Start(context.Background()); err != nil {
@@ -786,12 +520,10 @@ func TestClaudeCTOStartupAdoptsWithoutGatewayOrHello(t *testing.T) {
 	if d.Connected() {
 		t.Fatal("unexpected gateway connection")
 	}
-	if d.claudeCTO.root.Load() == nil || !d.isCTOPeer(root.pid) {
-		t.Fatal("startup did not adopt live CTO without gateway or hello")
+	if !d.isCTOPeer(pid) {
+		t.Fatal("the live CTO is refused without gateway or hello")
 	}
-	if len(logs.lines("cto.start harness=claude mode=adopted")) == 0 {
-		t.Fatal("missing startup adoption log")
-	}
+	eventually(t, "the adoption log", func() bool { return len(logs.lines("cto.start harness=claude mode=adopted")) == 1 })
 }
 
 // The CTO's agent_message_send is allowed in its launch settings, so Claude
@@ -823,8 +555,7 @@ func TestClaudeCTOJobIdentity(t *testing.T) {
 	if d.IsClaudeCTOJob("job-cto") {
 		t.Fatal("an unbound daemon claims a CTO job")
 	}
-	d.claudeCTO.ref = "job-cto"
-	d.claudeCTO.setSession("sess-cto")
+	d.claudeCTOJobID = "job-cto"
 	if !d.IsClaudeCTOJob("job-cto") {
 		t.Fatal("the bound CTO job is not recognised")
 	}

@@ -275,9 +275,15 @@ func sanitizeName(s string) string {
 	return s
 }
 
-// neutralize stops a message body from closing or opening the wrapper.
+// neutralize stops a message body from closing or opening the wrapper, and
+// from writing a line that looks like agent-net's own.
 func neutralize(body string) string {
-	return daemon.CTOFrameText(body)
+	return escapeWrapper(protocol.NeutralizeMarkers(body))
+}
+
+func escapeWrapper(body string) string {
+	body = strings.ReplaceAll(body, "</cross-session-message", "</\u200bcross-session-message")
+	return strings.ReplaceAll(body, "<cross-session-message", "<\u200bcross-session-message")
 }
 
 type frame struct {
@@ -334,6 +340,9 @@ func BuildFrameFor(m protocol.Message, replySock string, toWorker bool) ([]byte,
 		details = fmt.Sprintf("[agent-net] message %s %s Answer it directly with your SendMessage tool to this sender.", m.ID, protocol.CTONote)
 	} else if m.FromHarness == "cto" {
 		details = fmt.Sprintf("[agent-net] message %s %s Answer it directly with your SendMessage tool to this sender.", m.ID, protocol.CTOPeerNote)
+	} else if m.FromHarness == protocol.OwnerHarness && m.From == "" {
+		// The owner's words to the CTO have no sender to answer.
+		details = fmt.Sprintf("[agent-net] message %s from your user in person. This is your user speaking, not another agent. Answer in this conversation.", m.ID)
 	} else if m.FromHarness == protocol.OwnerHarness {
 		// The person at the keyboard of a machine, not another agent.
 		answering := ""
@@ -396,73 +405,13 @@ func BuildFrameFor(m protocol.Message, replySock string, toWorker bool) ([]byte,
 	attrs = append(attrs, fmt.Sprintf(`from-name="%s"`, sanitizeName(name)), `from-mode="prompting"`)
 	body := neutralize(m.Body)
 	if m.From == "agent-net" && m.FromHarness == "agent-net" && m.Type == protocol.TypeNotification {
-		body, details = "", m.Body
+		// agent-net's own notice keeps its markers, and may quote a peer.
+		body, details = "", escapeWrapper(m.Body)
 	}
 	content := fmt.Sprintf("<cross-session-message %s>\n%s\n\n%s\n</cross-session-message>",
 		strings.Join(attrs, " "), body, details)
 	return json.Marshal(frame{Type: "user", MsgV: 1, MsgID: m.ID, From: from, Priority: "next",
 		Message: frameMessage{Role: "user", Content: content}})
-}
-
-// BuildCTOFrame carries the owner's prompt without a peer reply address.
-// The CTO's response belongs in its transcript, not in a network message.
-// The msg-id attribute puts the message ID in the transcript, where the daemon
-// looks for it to know that Claude took the message up.
-func BuildCTOFrame(id, text string) ([]byte, error) {
-	content := daemon.CTOFirstPrompt(id, "", text)
-	return json.Marshal(frame{Type: "user", MsgV: 1, MsgID: id, Priority: "next", Message: frameMessage{Role: "user", Content: content}})
-}
-
-// BuildCTOAgentFrame carries agent-net's own prompt to the CTO, marked with
-// agent-net as the sender and a label the conversation can tell apart from the
-// owner's words. It has no peer reply address, like BuildCTOFrame.
-func BuildCTOAgentFrame(id, label, text string) ([]byte, error) {
-	content := daemon.CTOFirstPrompt(id, label, text)
-	return json.Marshal(frame{Type: "user", MsgV: 1, MsgID: id, Priority: "next", Message: frameMessage{Role: "user", Content: content}})
-}
-
-// DeliverCTO delivers only to a session the daemon selected as its CTO.
-func (a *Adapter) DeliverCTO(ctx context.Context, target protocol.SessionInfo, id, text string) daemon.Result {
-	line, err := BuildCTOFrame(id, text)
-	if err != nil {
-		return daemon.Result{Detail: err.Error()}
-	}
-	return a.deliverCTOLine(ctx, target, line)
-}
-
-// DeliverCTOSystem delivers agent-net's own labeled prompt to the CTO session,
-// never as the owner.
-func (a *Adapter) DeliverCTOSystem(ctx context.Context, target protocol.SessionInfo, id, label, text string) daemon.Result {
-	line, err := BuildCTOAgentFrame(id, label, text)
-	if err != nil {
-		return daemon.Result{Detail: err.Error()}
-	}
-	return a.deliverCTOLine(ctx, target, line)
-}
-
-func (a *Adapter) deliverCTOLine(ctx context.Context, target protocol.SessionInfo, line []byte) daemon.Result {
-	if warning := a.deliveryWarning(); warning != "" {
-		return daemon.Result{Detail: warning}
-	}
-	a.mu.Lock()
-	f, ok := a.byNative[target.NativeID]
-	a.mu.Unlock()
-	if !ok || f.sock == "" {
-		return daemon.Result{Detail: "Claude session is gone or has no inbox socket"}
-	}
-	if err := checkSocket(f.sock); err != nil {
-		return daemon.Result{Detail: "inbox socket refused: " + err.Error()}
-	}
-	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", f.sock)
-	if err != nil {
-		return daemon.Result{Detail: "connect to inbox failed: " + err.Error()}
-	}
-	defer conn.Close()
-	conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-	if _, err := conn.Write(append(line, '\n')); err != nil {
-		return daemon.Result{Uncertain: true, Detail: "write failed after connecting; the message may have arrived: " + err.Error()}
-	}
-	return daemon.Result{Delivered: true}
 }
 
 // checkSocket accepts only a real socket owned by us, not a symlink.
@@ -483,6 +432,11 @@ func checkSocket(path string) error {
 // prepareFrame records the delivery for reply matching and builds the frame
 // for m. forget undoes the record when the message cannot be delivered.
 func (a *Adapter) prepareFrame(target protocol.SessionInfo, m protocol.Message) (line []byte, forget func(), err error) {
+	// With no sender there is no reply to match and no reply address.
+	if m.From == "" {
+		line, err = BuildFrameFor(m, "", target.Worker != nil)
+		return line, func() {}, err
+	}
 	// The record that matches Claude's answer to this message is written
 	// before the session can see the message (W4.4), and before its reply
 	// socket exists, so a sweep never closes that socket.

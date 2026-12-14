@@ -93,9 +93,9 @@ func TestCTOClaudeWakeAfterHarnessSwitch(t *testing.T) {
 	}
 	fresh := got
 	eventually(t, "Claude awake", func() bool { a, _, _ := g.gw.Store().Agent(id); return a.Online && a.Status == "idle" })
-	// The monitor notices a failed background job even if nobody opens the CTO.
+	// Discovery notices a failed background job even if nobody opens the CTO.
 	n.d.cto.mu.Lock()
-	ref := n.d.claudeCTO.ref
+	ref := n.d.claudeCTOJobID
 	n.d.cto.mu.Unlock()
 	job := filepath.Join(filepath.Dir(sessions), "jobs", ref)
 	if err := os.MkdirAll(job, 0700); err != nil {
@@ -129,7 +129,7 @@ func TestCTOClaudeWakeAfterHarnessSwitch(t *testing.T) {
 	}{
 		{"cto.start harness=claude", 3}, {"cto.stop harness=claude reason=harness_switch", 1},
 		{"cto.wake trigger=owner harness=claude", 1}, {"cto.wake trigger=agent harness=claude", 2},
-		{"cto.crash harness=claude", 1}, {"cto.stop harness=claude reason=crash", 1},
+		{"cto.crash harness=claude", 1}, {"cto.stop harness=claude reason=job_ended", 1},
 	} {
 		if count := strings.Count(lines, want.text); count != want.count {
 			t.Errorf("%q occurred %d times, want %d:\n%s", want.text, count, want.count, lines)

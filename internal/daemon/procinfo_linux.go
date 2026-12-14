@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // osProcessName reads the kernel process name without opening its command line.
@@ -47,6 +48,17 @@ func procToken(pid int) (token string, alive bool) {
 		return "", false
 	}
 	return f[19], f[0] != "Z" && f[0] != "X"
+}
+
+// procStartTime is when process pid started, to about a second.
+func procStartTime(pid int) (time.Time, bool) {
+	token, _ := procToken(pid)
+	ticks, err := strconv.ParseUint(token, 10, 64)
+	boot, ok := procBootTime()
+	if err != nil || !ok {
+		return time.Time{}, false
+	}
+	return boot.Add(time.Duration(ticks) * (time.Second / procClockTicks)), true
 }
 
 // processHasTerminal says whether pid has a controlling terminal. A process

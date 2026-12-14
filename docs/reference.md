@@ -286,9 +286,10 @@ delivered to its saved conversation. Messages sent while the daemon is offline
 wait in the normal gateway queue. After a restart or upgrade, the host sync
 restores the same network identity without moving it to another machine. A
 daemon stop leaves the CTO's runtime up: the Claude background job, or the
-thread on the shared Codex app server. A live Claude job is adopted at daemon
-start (and the saved conversation is resumed if the job is gone). Claude may be
-reported as dormant until the new daemon adopts its job. A Codex thread is
+thread on the shared Codex app server. Discovery finds a live Claude job again
+after a daemon start, and the next message or Enter resumes the saved
+conversation if the job is gone. Claude may be reported as dormant until
+discovery lists its job. A Codex thread is
 resumed by the next message or Enter. The daemon does not stop the CTO for
 idleness; a harness switch or an external process exit can end supervision.
 
@@ -296,7 +297,7 @@ The host daemon log records `cto.start`, `cto.stop` with a reason, `cto.wake`
 with a trigger, and `cto.crash` for unexpected exits. `cto.stop` on daemon
 shutdown with `action=release` means that the Claude job was left running. A
 Claude job in `done` state remains available while its process is alive;
-`reason=job_done` records its exit after that state.
+`reason=job_ended` records a job that ended by itself.
 
 Each harness resumes its conversation with its own saved model. A model changed
 through `agent-net cto model` takes effect at the next start. The model shows as
@@ -385,7 +386,7 @@ The CTO starts through the same start path as every other session (decision
 added by the one Claude spec builder, and the job is launched by the same
 launcher as a coding session. A job that ends before it writes a session file
 fails the start at once, with its detail.
-At daemon start, on cto-mcp hello, and before starting Claude, the daemon adopts a live `agent-net-cto` background job
+Before starting Claude, the daemon reuses a live `agent-net-cto` background job
 in that private directory if one exists. When Claude resumes a conversation as
 a copy, the daemon saves the copy's session ID and moves its action lines to
 that ID. Concurrent `session_enter` calls on the CTO session share one start; each
@@ -2224,12 +2225,13 @@ the one role declared today, as `ctoRoleSpec`.
   `danger-full-access`, and a full-power `agent` role runs with
   `workspace-write` and network access.
 
-**The CTO's Claude job.** The CTO's Claude session is a private background
-job, `agent-net-cto` in `<state>/cto/claude`, that the daemon keeps itself. It
-runs on the shared engine as `ctoClaudeJob()`: `startRoleClaude` in
-`role_session.go` starts, keeps, adopts and stops it, and
-`launchLocalRoleClaude` in `session_start.go` launches it with the options of
-`ctoRoleSpec`. Only the local role engine may launch it.
+**The CTO's Claude job.** The CTO's Claude session is an ordinary `claude --bg`
+session, `agent-net-cto` in `<state>/cto/claude`, with the options of
+`ctoRoleSpec` (decision 0227). The Claude adapter discovers it, delivers to it
+and reads its transcript, as for any session. It is not listed as a network
+session: the daemon knows it by that folder and name. A daemon restart leaves
+it running, and discovery finds it again. `cto-mcp` admits only a process at or
+below the process whose Claude session file names that job.
 
 **The CTO's Codex thread.** On Codex the CTO is a thread of the owner's shared
 app server, in `<state>/cto/codex`, with the options of `ctoRoleSpec`

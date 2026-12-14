@@ -341,9 +341,9 @@ func TestEnterClaudeExitedBackgroundRefusesAttach(t *testing.T) {
 	}
 }
 
-// The CTO opens with the same Enter plan as a coding Claude session: the same
-// attach command, host, environment and note. Only the job and the folder
-// it runs in differ.
+// The CTO opens with the same Enter plan as a coding Claude session: the job
+// the adapter names, the same attach command, host, environment and note. Only
+// the folder it runs in differs.
 // Image paste then works the same in both (decisions 0046 and 0157).
 func TestCTOEnterPlanIsACodingClaudePlan(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
@@ -375,13 +375,13 @@ func TestCTOEnterPlanIsACodingClaudePlan(t *testing.T) {
 		return id != ""
 	})
 	coding := enterOf(t, n, id, "")
-	if len(cto.Argv) != 3 || cto.Argv[2] != n.d.claudeCTO.ref || cto.Argv[2] == coding.Argv[2] {
-		t.Fatalf("CTO argv %v, job %s", cto.Argv, n.d.claudeCTO.ref)
+	if len(cto.Argv) != 3 || cto.Argv[2] != ea.job {
+		t.Fatalf("CTO argv %v, job %s", cto.Argv, ea.job)
 	}
-	if cto.Dir != n.d.ctoClaudeJob().Dir || coding.Dir != cwd {
+	if cto.Dir != n.d.ctoClaudeDir() || coding.Dir != cwd {
 		t.Fatalf("folders: CTO %q coding %q", cto.Dir, coding.Dir)
 	}
-	cto.Argv[2], cto.Dir = coding.Argv[2], coding.Dir
+	cto.Dir = coding.Dir
 	if !reflect.DeepEqual(cto, coding) {
 		t.Fatalf("the CTO's plan differs from a coding Claude session's:\nCTO    %+v\ncoding %+v", cto, coding)
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"slices"
 	"sort"
@@ -151,12 +152,22 @@ func (c *pageCache) put(key pageKey, p cachedPage) {
 	c.pages[key] = p
 }
 
+// noTranscript is fs.ErrNotExist, so a reader of a conversation that has no
+// turn yet can tell it from a failed read.
+type noTranscript struct{}
+
+func (noTranscript) Error() string {
+	return "no transcript file was found for this Claude Code session"
+}
+
+func (noTranscript) Is(target error) bool { return target == fs.ErrNotExist }
+
 // Text returns a page of the conversation of the session. It implements
 // daemon.TextProvider.
 func (a *Adapter) Text(ctx context.Context, info protocol.SessionInfo, q protocol.TextQuery) (protocol.TextPage, error) {
 	path := a.models.transcript(info.NativeID, info.Cwd)
 	if path == "" {
-		return protocol.TextPage{}, errors.New("no transcript file was found for this Claude Code session")
+		return protocol.TextPage{}, noTranscript{}
 	}
 	return a.models.pages.read(path, q)
 }

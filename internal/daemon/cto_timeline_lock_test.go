@@ -73,15 +73,10 @@ func TestClaudeJobFileBlockDoesNotBlockOtherHarnessOrStop(t *testing.T) {
 		_ = child.Process.Kill()
 		_ = child.Wait()
 	})
-	tok, alive := procToken(child.Process.Pid)
-	if !alive {
-		t.Fatal("procToken(child) not alive")
-	}
+	writeCTOSessionFile(t, d, child.Process.Pid, "ses_block", "job_block", nil)
 	d.cto.mu.Lock()
-	d.claudeCTO.ref = "job_block"
-	d.claudeCTO.token = tok
-	d.claudeCTO.setSession("ses_block")
-	d.claudeCTO.root.Store(&claudeRoleRoot{pid: child.Process.Pid, token: tok})
+	d.claudeCTOJobID, d.claudeCTOPID = "job_block", child.Process.Pid
+	d.setClaudeCTONative("ses_block")
 	d.cto.mu.Unlock()
 	t.Cleanup(func() {
 		d.cto.mu.Lock()
@@ -108,6 +103,11 @@ func TestClaudeJobFileBlockDoesNotBlockOtherHarnessOrStop(t *testing.T) {
 	waitWithin(t, "codex timeline during claude job read", func() { _, _ = d.codexCTOEvents(ctx, 0) })
 	waitWithin(t, "owner stop during claude job read", func() { _, _ = d.stopCTOSession(ctx) })
 
+	// Removed first, so a later discovery pass does not open a FIFO that no
+	// one writes.
+	if err := os.Remove(statePath); err != nil {
+		t.Fatal(err)
+	}
 	closeWriter()
 	<-done
 }

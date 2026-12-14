@@ -242,7 +242,7 @@ func (d *Daemon) ctoEvents(ctx context.Context, index int) (protocol.CTOEvents, 
 		return protocol.CTOEvents{}, err
 	}
 	if settings.Harness == "claude" {
-		out, err := d.claudeCTOEvents(settings, index)
+		out, err := d.claudeCTOEvents(ctx, settings, index)
 		if err != nil {
 			return out, err
 		}
@@ -358,31 +358,29 @@ func (d *Daemon) ctoEnterOnce(ctx context.Context, trigger string) (plan protoco
 		if e != nil {
 			return plan, e
 		}
-		model := settings.ClaudeModel
-		id, e := d.claudeCTOSession()
+		old, e := d.claudeCTOSession()
 		if e != nil {
 			return plan, e
 		}
-		if e = d.startRoleClaude(ctx, d.ctoClaudeJob(), id, model, ""); e != nil {
+		sf, restarted, e := d.ensureClaudeCTO(ctx, old, settings.ClaudeModel)
+		if e != nil {
 			return plan, e
 		}
-		d.cto.mu.Lock()
-		oldID := id
-		id = d.claudeCTO.sessionID()
-		ref := d.claudeCTO.ref
-		restarted := d.claudeCTO.restarted
-		d.cto.mu.Unlock()
-		if e = d.setCTOConversation("claude", id); e != nil {
+		if e = d.saveClaudeCTOSession(old, sf.SessionID); e != nil {
 			return plan, e
 		}
-		if _, e = d.st.db.Exec(`UPDATE cto_actions SET session_id=? WHERE (session_id='' OR session_id=?) AND harness='claude'`, id, oldID); e != nil {
-			return plan, e
+		ref := ""
+		if p, ok := d.adapters["claude"].(EnterRefProvider); ok {
+			if kind, job := p.EnterRef(sf.SessionID); kind == "bg" {
+				ref = job
+			}
 		}
+		ref = firstNonEmpty(ref, sf.JobID, sf.SessionID[:min(8, len(sf.SessionID))])
 		// The same attach plan as every Claude session (decision 0157). No
 		// mouse variable here: the session's own environment decides mouse
 		// tracking (see applyComposableClaudeRole), and the CTO must keep the wheel.
 		base := protocol.EnterPlan{Host: d.hostName()}
-		if dir := d.ctoClaudeJob().Dir; isDir(dir) {
+		if dir := d.ctoClaudeDir(); isDir(dir) {
 			base.Dir = dir
 		}
 		plan = claudeAttachPlan(base, bin, ref, ctoViewName)

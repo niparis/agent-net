@@ -66,10 +66,9 @@ func (d *Daemon) NoteTypedPrompt(harness, nativeID, text string) {
 
 // Claude Code records a prompt given on its command line (`claude --bg -- <text>`)
 // as typed by a human, so the transcript cannot tell a first message that
-// agent-net, the CTO or a delivery restart wrote from the owner typing it. The
-// daemon knows: it records each such message before the launch and binds it to
-// the conversation once the launch names it. Owner effects skip a prompt that
-// matches a mark.
+// agent-net or the CTO wrote from the owner typing it. The daemon knows: it
+// records each such message before the launch and binds it to the conversation
+// once the launch names it. Owner effects skip a prompt that matches a mark.
 //
 // A mark is kept in daemon.db as well, so a hook that comes after a daemon
 // restart still finds it. It holds a hash of the text, never the text.

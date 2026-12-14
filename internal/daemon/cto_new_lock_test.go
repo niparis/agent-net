@@ -64,19 +64,3 @@ func TestClaudeCTONewDoesNotHoldTheStateLockAcrossTheCall(t *testing.T) {
 		t.Fatal("the CTO state lock was held during the gateway call")
 	}
 }
-
-func TestClaudeCTONewRepeatsCallWhenConversationMoved(t *testing.T) {
-	calls := 0
-	d := newCTOStateTestDaemon(t, func(dd *Daemon) {
-		calls++
-		if calls == 1 {
-			dd.claudeCTO.setSession("claude_started")
-		}
-	})
-	if _, err := (claudeCTOHarness{}).newConversation(context.Background(), d); err != nil {
-		t.Fatal(err)
-	}
-	if calls != 2 {
-		t.Fatalf("gateway calls = %d, want 2", calls)
-	}
-}

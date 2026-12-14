@@ -372,11 +372,7 @@ func ctoHarnessProcesses(t *testing.T) (*Daemon, *signalGuard, *throwaway, *thro
 		t.Fatal(err)
 	}
 	d.adapters = map[string]Adapter{"codex": &codexAdapter{rpc: &codexRPC{pid: codex.pid}}}
-	token, ok := procToken(claude.pid)
-	if !ok {
-		t.Fatal("no process token")
-	}
-	d.claudeCTO.root.Store(&claudeRoleRoot{pid: claude.pid, token: token})
+	d.claudeCTOPID = claude.pid
 	return d, g, claude, codex
 }
 

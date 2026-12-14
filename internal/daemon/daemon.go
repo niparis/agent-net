@@ -502,20 +502,31 @@ type Daemon struct {
 	herdrOwnNotePID  int    // the server process the owner was told about
 	// herdrVersionMu guards the version of each herdr binary and the installer
 	// run in progress (herdr_update.go).
-	herdrVersionMu   sync.Mutex
-	herdrVersions    map[string]herdrVersionEntry
-	herdrInstalling  chan struct{}
-	herdrRetry       herdrRetry // guarded by herdrVersionMu
-	cto              ctoRuntime
-	claudeCTO        claudeRoleRuntime
-	ownerCodexMu     sync.Mutex
-	ownerCodex       map[string]ownerCodexSubscription
-	ownerCodexClosed bool
+	herdrVersionMu  sync.Mutex
+	herdrVersions   map[string]herdrVersionEntry
+	herdrInstalling chan struct{}
+	herdrRetry      herdrRetry // guarded by herdrVersionMu
+	cto             ctoRuntime
+	// The CTO's Claude job (cto_claude.go). The job, model, PID and stopping
+	// jobs are guarded by cto.mu. claudeCTOSeen says discovery listed it live,
+	// claudeCTOStarting that a start is in flight.
+	claudeCTONativeID atomic.Pointer[string]
+	// claudeCTOStoredID is the stored Claude conversation of the CTO, kept in
+	// memory because every Claude hook asks for it.
+	claudeCTOStoredID atomic.Pointer[string]
+	claudeCTOJobID    string
+	claudeCTOModel    string
+	claudeCTOPID      int
+	claudeCTOStopping map[string]bool
+	claudeCTOSeen     atomic.Bool
+	claudeCTOStarting atomic.Bool
+	ownerCodexMu      sync.Mutex
+	ownerCodex        map[string]ownerCodexSubscription
+	ownerCodexClosed  bool
 	// codexCTOThreadID is the shared app server thread this daemon holds for
 	// the CTO, guarded by cto.mu. codexCTOSeen says discovery listed it.
 	codexCTOThreadID string
 	codexCTOSeen     atomic.Bool
-	ctoTranscript    ctoTranscriptCache // the parsed CTO transcript, for the owner timeline
 	layoutMu         sync.Mutex
 	layoutCache      *protocol.MachineLayout
 	layoutTime       time.Time
@@ -826,6 +837,10 @@ func New(cfg Config) (*Daemon, error) {
 		st.close()
 		return nil, err
 	}
+	if err := d.reloadClaudeCTOStored(); err != nil {
+		st.close()
+		return nil, err
+	}
 	if err := d.loadFirstMessages(); err != nil {
 		st.close()
 		return nil, err
@@ -896,7 +911,6 @@ func (d *Daemon) Start(ctx context.Context) error {
 			d.migrateClaudeWorkers(ctx)
 		}()
 	}
-	d.adoptLiveClaudeCTO()
 	d.clearUrgentMarkers()
 	d.mcp.start(ctx)
 	d.noteWorkerProcesses()
@@ -1002,12 +1016,12 @@ func (d *Daemon) Stop() {
 	d.cto.mu.Lock()
 	// The CTO's Claude job outlives the daemon: an upgrade restarts the daemon
 	// often, and killing the job lost the owner's CTO conversation. The next
-	// daemon adopts the running job again (startRoleClaude).
+	// daemon finds the running job again through discovery.
 	var stop ctoStop
 	if d.cfg.testStopCTOOnExit {
 		stop = d.detachClaudeCTOLocked("daemon_shutdown")
 	} else {
-		if d.claudeCTO.ref != "" {
+		if d.claudeCTOJobID != "" {
 			d.Logf("cto.stop harness=claude reason=daemon_shutdown action=release")
 		}
 		d.releaseClaudeCTOLocked()
@@ -1112,10 +1126,14 @@ func (d *Daemon) SetSessions(harness string, infos []protocol.SessionInfo) {
 		// The CTO's own conversation is not a second session.
 		privateDir := filepath.Join(d.cfg.StateDir, "cto", harness)
 		kept, thread := infos[:0], ""
+		var private []protocol.SessionInfo
 		for _, in := range infos {
 			if !sameRoleDir(in.Cwd, privateDir) {
 				kept = append(kept, in)
-			} else if harness == "codex" && thread == "" {
+				continue
+			}
+			private = append(private, in)
+			if harness == "codex" && thread == "" {
 				thread = d.activeCTOCodexThread()
 			}
 		}
@@ -1124,6 +1142,8 @@ func (d *Daemon) SetSessions(harness string, infos []protocol.SessionInfo) {
 			if d.codexCTOSeen.Swap(live) != live {
 				d.scheduleCTOPresence()
 			}
+		} else {
+			d.syncClaudeCTO(private)
 		}
 		infos = kept
 	}

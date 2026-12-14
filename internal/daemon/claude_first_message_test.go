@@ -422,28 +422,3 @@ func TestClaudeRelayedOwnerFirstMessageCountsAsOwnerWords(t *testing.T) {
 	mustJSON(t, a.cli.mustCall("session_start", protocol.SessionStartRequest{Project: "shop", Harness: "claude", NodeID: b.d.NodeID(), FirstMessage: msg}), &r)
 	checkFirstMessage(t, g, b, waitClaudeStart(t, b.d, r.ID), msg, true)
 }
-
-// A delivery to the CTO by a restart passes the message on the command line.
-// Words the owner sent the CTO are kept by cto_send, not by this prompt.
-func TestClaudeCTODeliveryRestartFirstMessageIsNotOwnerWords(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	g := startGateway(t, t.TempDir(), "")
-	c := startClaudeNode(t, g, shortSet)
-	if err := c.d.registerCTOSession(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	const delivered = "use a codex worker for this"
-	if err := c.d.startRoleClaude(context.Background(), c.d.ctoClaudeJob(), "cto-delivery-native", "", delivered); err != nil {
-		t.Fatal(err)
-	}
-	c.d.cto.mu.Lock()
-	native := c.d.claudeCTO.sessionID()
-	c.d.cto.mu.Unlock()
-	if native == "" {
-		t.Fatal("CTO native session ID not recorded")
-	}
-	firstMessagePrompt(t, c.node, c.d, native, delivered)
-	if c.d.ownerWordsMatch(c.d.ctoSessionID(), delivered) {
-		t.Fatal("the delivered message counted as the owner's words to the CTO")
-	}
-}

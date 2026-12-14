@@ -147,9 +147,9 @@ func contains(list []string, s string) bool {
 }
 
 // No code outside the one start path may launch the CTO: it has no launcher
-// of its own for either harness (decision 0156). Its Claude job starts on the
-// shared role engine (decision 0203, part 2C.6), so the CTO's own files never
-// launch Claude.
+// of its own for either harness (decision 0156). Its Claude job starts with
+// startBackground like any background session (decision 0227), so the CTO's
+// own files never go below that.
 func TestNoPrivateCTOLauncher(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -182,8 +182,8 @@ func TestNoPrivateCTOLauncher(t *testing.T) {
 			if strings.Contains(line, `"serve", "--hostname"`) && f != "worker_session_cleanup.go" && !strings.Contains(string(raw), "serveOpenCodePrivate(") {
 				t.Errorf("%s:%d starts opencode serve outside serveOpenCodePrivate", f, i+1)
 			}
-			if (strings.HasPrefix(f, "cto") || f == "delivery_confirm.go") && (strings.Contains(line, ".startBackground(") || strings.Contains(line, ".launchLocalRoleClaude(")) {
-				t.Errorf("%s:%d launches the CTO's Claude outside the role engine", f, i+1)
+			if strings.HasPrefix(f, "cto") && (strings.Contains(line, ".launchClaudeBackground(") || strings.Contains(line, "runClaudeBackground(")) {
+				t.Errorf("%s:%d launches the CTO's Claude below the shared start", f, i+1)
 			}
 			// The CTO has no server of its own: its Codex thread runs on the
 			// shared app server, so its files never start or dial one.

@@ -101,7 +101,10 @@ SELECT ?,harness,native_id,updated_at FROM session_conversations WHERE session_i
 			return err
 		}
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	return d.reloadClaudeCTOStored()
 }
 
 // ctoConversation is the native conversation the CTO's harness holds, or ""
@@ -129,6 +132,9 @@ func (d *Daemon) setCTOConversation(harness, native string) error {
 	_, err := d.st.db.Exec(`INSERT INTO session_conversations(session_id,harness,native_id,updated_at) VALUES(?,?,?,?)
 ON CONFLICT(session_id,harness) DO UPDATE SET native_id=excluded.native_id, updated_at=excluded.updated_at`,
 		d.ctoConversationKey(), harness, native, d.ctoNowTime().UnixNano())
+	if err == nil && harness == "claude" {
+		d.claudeCTOStoredID.Store(&native)
+	}
 	return err
 }
 
@@ -225,7 +231,10 @@ func (d *Daemon) endCTOConversation(harness string, graphAfter int64) error {
 	if err = setCTOConversationExec(tx, harness, ""); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	return d.reloadClaudeCTOStored()
 }
 
 // ctoActions are the actions recorded in one conversation of a harness.
@@ -253,16 +262,12 @@ func (d *Daemon) ctoNowTime() time.Time {
 	return time.Now()
 }
 
-// isCTOPeer admits only a live descendant of the CTO's Claude job.
+// isCTOPeer admits only a process at or below the CTO's Claude job. It reads
+// Claude's session file, so it holds right after a daemon restart.
 func (d *Daemon) isCTOPeer(pid int) bool {
-	if pid <= 1 {
-		return false
-	}
-	claudeRoot := d.claudeCTO.root.Load()
-	for i := 0; i < 64 && pid > 1; i++ {
-		if claudeRoot != nil && pid == claudeRoot.pid {
-			token, alive := procToken(pid)
-			return alive && token == claudeRoot.token && d.claudeCTO.root.Load() == claudeRoot
+	for i := 0; i < claudeAncestorMax && pid > 1; i++ {
+		if sf, ok := d.ctoClaudeSessionFile(pid); ok && d.isCurrentClaudeCTO(sf) {
+			return true
 		}
 		p, err := parentPID(pid)
 		if err != nil || p == pid {
@@ -271,4 +276,20 @@ func (d *Daemon) isCTOPeer(pid int) bool {
 		pid = p
 	}
 	return false
+}
+
+// isCurrentClaudeCTO refuses a job that is not the CTO the daemon runs: one of
+// a superseded conversation, or a second one beside the tracked job. During a
+// start neither is recorded yet.
+func (d *Daemon) isCurrentClaudeCTO(sf claudeSessionFile) bool {
+	if d.claudeCTOStarting.Load() {
+		return true
+	}
+	if pid := d.activeClaudeCTOPID(); pid != 0 && pid != sf.PID {
+		if _, running := d.ctoClaudeSessionFile(pid); running {
+			return false
+		}
+	}
+	native := firstNonEmpty(d.claudeCTONative(), d.claudeCTOStored())
+	return native == "" || native == sf.SessionID
 }

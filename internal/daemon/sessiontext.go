@@ -180,8 +180,8 @@ func (d *Daemon) insideSession(pid int) bool {
 		sess[pid] = true
 	}
 	d.wmu.Unlock()
-	if root := d.claudeCTO.root.Load(); root != nil {
-		sess[root.pid] = true
+	if pid := d.activeClaudeCTOPID(); pid > 0 {
+		sess[pid] = true
 	}
 	// Interactive Codex threads share the control socket's server process.
 	if a, ok := d.adapters["codex"].(*codexAdapter); ok {

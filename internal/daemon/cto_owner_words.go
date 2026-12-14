@@ -30,12 +30,23 @@ func (d *Daemon) rememberCTOOwnerPrompt(text string) {
 }
 
 // isClaudeCTONative tells whether a Claude Code native session id is the
-// CTO's own conversation.
+// CTO's own conversation. Every Claude hook asks, so it reads memory and, at
+// most, the session files, never the store.
 func (d *Daemon) isClaudeCTONative(native string) bool {
 	if native == "" {
 		return false
 	}
-	return d.claudeCTO.sessionID() == native
+	tracked, stored := d.claudeCTONative(), d.claudeCTOStored()
+	if native == tracked || native == stored {
+		return true
+	}
+	// Only a start in flight, or a daemon that knows no conversation at all,
+	// looks through the session files.
+	if tracked != "" || (stored != "" && !d.claudeCTOStarting.Load()) {
+		return false
+	}
+	sf, ok := findRoleClaudeBg(d.cfg.ClaudeSessionsDir, d.ctoClaudeDir(), ctoClaudeJobName, "")
+	return ok && sf.SessionID == native
 }
 
 // claimedOwnerWords returns the quote when the owner typed it in any session

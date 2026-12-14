@@ -109,9 +109,7 @@ func (d *Daemon) checkClaudeMouseSessions(ctx context.Context, now time.Time) {
 	d.mu.Unlock()
 	// The CTO keeps its own deliberate exception in its launch settings, so
 	// its inherited environment does not decide anything for it.
-	d.cto.mu.Lock()
-	ctoSession := d.claudeCTO.sessionID()
-	d.cto.mu.Unlock()
+	ctoSession := d.claudeCTONative()
 	ctoDir := ""
 	if d.cfg.StateDir != "" {
 		ctoDir = filepath.Join(d.cfg.StateDir, "cto", "claude")

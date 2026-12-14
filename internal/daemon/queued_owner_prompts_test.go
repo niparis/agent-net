@@ -77,9 +77,7 @@ func (r *queuedRig) setCTONative(t *testing.T, native string) string {
 	if err := r.d.storeCTOSessionID("s_cto"); err != nil {
 		t.Fatal(err)
 	}
-	r.d.cto.mu.Lock()
-	r.d.claudeCTO.setSession(native)
-	r.d.cto.mu.Unlock()
+	r.d.setClaudeCTONative(native)
 	return "s_cto"
 }
 

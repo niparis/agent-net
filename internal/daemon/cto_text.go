@@ -18,63 +18,44 @@ import (
 // Each entry carries the text the box shows; graph actions carry the
 // cto_action tool name, and a harness failure carries cto_error.
 func (d *Daemon) ctoTextPage(ctx context.Context, q protocol.TextQuery) (protocol.TextPage, error) {
-	index := 0
-	if q.Before != "" {
-		n, err := strconv.Atoi(q.Before)
-		if err != nil || n < 0 {
-			return protocol.TextPage{}, errors.New("bad CTO timeline cursor")
-		}
-		index = -n
-	}
-	events, err := d.ctoEvents(ctx, index)
+	// Every read gives the newest page: the timeline is merged from two
+	// sources, so it takes no cursor back.
+	events, err := d.ctoEvents(ctx, 0)
 	if err != nil {
 		return protocol.TextPage{}, err
 	}
-	type item struct {
-		at         int64
-		role, text string
-		tool       string
-	}
-	var items []item
+	var page protocol.TextPage
 	for _, raw := range events.Messages {
-		role, text, tool, at, ok := ctoTextEntry(raw)
-		if ok {
-			items = append(items, item{at: at, role: role, text: text, tool: tool})
+		if e, ok := ctoTextEntry(raw); ok {
+			page.Entries = append(page.Entries, e)
 		}
 	}
 	for _, a := range events.Actions {
-		items = append(items, item{at: a.At, role: protocol.RoleAssistant, text: a.Text, tool: "cto_action"})
+		page.Entries = append(page.Entries, protocol.TextEntry{Cursor: "action:" + strconv.FormatInt(a.ID, 10), Time: a.At / int64(time.Millisecond),
+			Role: protocol.RoleAssistant, Tool: "cto_action", Text: a.Text})
 	}
-	sort.SliceStable(items, func(i, j int) bool { return items[i].at < items[j].at })
-	limit := clampLimit(q.Limit)
-	drop := max(len(items)-limit, 0)
-	items = items[drop:]
-	page := protocol.TextPage{SessionID: q.SessionID, Harness: "cto"}
-	for i, it := range items {
-		text, cut := cleanText(it.text, false)
-		page.Entries = append(page.Entries, protocol.TextEntry{
-			Cursor: strconv.Itoa(events.Older + drop + i),
-			Time:   it.at / int64(time.Millisecond),
-			Role:   it.role,
-			Tool:   it.tool,
-			Text:   text,
-			Cut:    cut,
-		})
-	}
-	if events.Older+drop > 0 {
-		page.Older = strconv.Itoa(events.Older + drop)
+	sort.SliceStable(page.Entries, func(i, j int) bool { return page.Entries[i].Time < page.Entries[j].Time })
+	// A harness that gives no cursor of its own gets the entry's place.
+	for i := range page.Entries {
+		if page.Entries[i].Cursor == "" {
+			page.Entries[i].Cursor = strconv.Itoa(i)
+		}
 	}
 	if events.Next > 0 {
 		page.Newer = strconv.Itoa(events.Next)
 	}
+	page = sanitizePage(page, q)
+	page.SessionID, page.Harness = q.SessionID, "cto"
 	return page, nil
 }
 
 // ctoTextEntry turns one harness message into a timeline entry.
-func ctoTextEntry(raw json.RawMessage) (role, text, tool string, at int64, ok bool) {
+func ctoTextEntry(raw json.RawMessage) (protocol.TextEntry, bool) {
 	var v struct {
 		Type    string          `json:"type"`
 		Text    string          `json:"text"`
+		Tool    string          `json:"tool"`
+		Cursor  string          `json:"cursor"`
 		Error   json.RawMessage `json:"error"`
 		Content []struct {
 			Type string `json:"type"`
@@ -85,9 +66,9 @@ func ctoTextEntry(raw json.RawMessage) (role, text, tool string, at int64, ok bo
 		} `json:"time"`
 	}
 	if json.Unmarshal(raw, &v) != nil {
-		return "", "", "", 0, false
+		return protocol.TextEntry{}, false
 	}
-	at = v.Time.Created * int64(time.Millisecond)
+	out := protocol.TextEntry{Cursor: v.Cursor, Time: v.Time.Created, Role: v.Type, Tool: v.Tool}
 	if len(v.Error) > 0 && string(v.Error) != "null" {
 		var e struct {
 			Message string `json:"message"`
@@ -96,26 +77,25 @@ func ctoTextEntry(raw json.RawMessage) (role, text, tool string, at int64, ok bo
 				Message string `json:"message"`
 			} `json:"data"`
 		}
+		var text string
 		if json.Unmarshal(v.Error, &e) == nil {
 			text = firstNonEmpty(firstNonEmpty(e.Message, e.Data.Message), firstNonEmpty(e.Name, string(v.Error)))
 		} else {
 			text = string(v.Error)
 		}
-		return protocol.RoleAssistant, text, "cto_error", at, true
+		out.Role, out.Tool, out.Text = protocol.RoleAssistant, "cto_error", text
+		return out, true
 	}
-	if v.Type != protocol.RoleUser && v.Type != protocol.RoleAssistant {
-		return "", "", "", 0, false
+	if !protocol.ValidRole(v.Type) {
+		return protocol.TextEntry{}, false
 	}
-	text = v.Text
+	out.Text = v.Text
 	for _, p := range v.Content {
 		if p.Type == "text" {
-			text += p.Text
+			out.Text += p.Text
 		}
 	}
-	if strings.TrimSpace(text) == "" {
-		return "", "", "", 0, false
-	}
-	return v.Type, text, "", at, true
+	return out, strings.TrimSpace(out.Text) != ""
 }
 
 // ctoOnThisNode tells whether this daemon holds the registered CTO session. A

@@ -114,7 +114,7 @@ func (d *Daemon) claudeNativeOf(session string) string {
 		return ""
 	}
 	if session == d.ctoSessionID() {
-		return d.claudeCTO.sessionID()
+		return d.claudeCTONative()
 	}
 	if ls := d.sessionByID(session); ls != nil {
 		if info := d.infoOf(ls); info.Harness == "claude" {

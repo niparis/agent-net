@@ -13,7 +13,7 @@ import (
 )
 
 // labelCTOClaude records how each text reached the Claude CTO: as the owner's
-// words (DeliverCTO) or as agent-net's own labelled prompt (DeliverCTOSystem).
+// words or as agent-net's own labelled notice.
 type labelCTOClaude struct {
 	*fsClaudeAdapter
 	mu   sync.Mutex
@@ -25,23 +25,19 @@ type ctoDelivery struct {
 	label, text string
 }
 
-func (a *labelCTOClaude) DeliverCTO(ctx context.Context, target protocol.SessionInfo, id, text string) Result {
-	res := a.fsClaudeAdapter.DeliverCTO(ctx, target, id, text)
-	if res.Delivered {
-		a.mu.Lock()
-		a.seen = append(a.seen, ctoDelivery{owner: true, text: text})
-		a.mu.Unlock()
+func (a *labelCTOClaude) Deliver(ctx context.Context, target protocol.SessionInfo, m protocol.Message) Result {
+	res := a.fsClaudeAdapter.Deliver(ctx, target, m)
+	if !res.Delivered {
+		return res
 	}
-	return res
-}
-
-func (a *labelCTOClaude) DeliverCTOSystem(ctx context.Context, target protocol.SessionInfo, id, label, text string) Result {
-	res := a.fsClaudeAdapter.DeliverCTOSystem(ctx, target, id, label, text)
-	if res.Delivered {
-		a.mu.Lock()
-		a.seen = append(a.seen, ctoDelivery{label: label, text: text})
-		a.mu.Unlock()
+	seen := ctoDelivery{owner: m.FromHarness == protocol.OwnerHarness, text: m.Body}
+	// agent-net's own prompt starts with its "[agent-net: <label>]" line.
+	if line, rest, ok := strings.Cut(m.Body, "]\n\n"); !seen.owner && ok {
+		seen.label, seen.text = strings.TrimPrefix(line, "[agent-net: "), rest
 	}
+	a.mu.Lock()
+	a.seen = append(a.seen, seen)
+	a.mu.Unlock()
 	return res
 }
 

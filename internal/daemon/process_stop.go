@@ -390,6 +390,6 @@ func (d *Daemon) isCTOHarnessProcess(pid int) bool {
 	if a := d.codexAdapter(); a != nil && a.serverPID() == pid && d.activeCTOCodexThread() != "" {
 		return true
 	}
-	root := d.claudeCTO.root.Load()
-	return root != nil && root.pid == pid
+	root := d.activeClaudeCTOPID()
+	return root > 0 && root == pid
 }
