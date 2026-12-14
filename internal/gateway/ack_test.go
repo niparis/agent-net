@@ -253,11 +253,7 @@ func TestAckToEndedWorkerLeavesWorkerEndedNoResume(t *testing.T) {
 	}
 
 	// No worker.resume or delivery frame was sent.
-	select {
-	case frame := <-received:
-		t.Fatalf("unexpected frame sent to node: %s", string(frame))
-	case <-time.After(50 * time.Millisecond):
-	}
+	assertNoUnexpectedNodeFrames(t, received, 50*time.Millisecond)
 }
 
 // An ack closes a request from an ended worker.
@@ -411,15 +407,7 @@ func TestRealReplyToEndedWorkerResumesWorker(t *testing.T) {
 	}
 
 	// Worker must have been resumed.
-	select {
-	case frame := <-received:
-		var h protocol.Header
-		if err := json.Unmarshal(frame, &h); err != nil || h.Type != "worker.resume" {
-			t.Fatalf("unexpected frame: %s", string(frame))
-		}
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("expected worker.resume frame, none received")
-	}
+	nextNodeFrameOfType(t, received, "worker.resume", 500*time.Millisecond)
 
 	var active int
 	if err := g.store.db.QueryRow("SELECT worker_run_active FROM sessions WHERE id=?", workerID).Scan(&active); err != nil || active != 1 {
