@@ -2049,7 +2049,7 @@ func (s *Store) agentsBaseOwned(selectSQL string, f protocol.QueryAgents, owners
 
 const msgSelect = `SELECT m.id, m.conversation_id, m.parent_id, m.sender, m.recipient, m.type, m.body, m.hop,
 	m.idem_key, m.created_at, m.expires_at, m.state, COALESCE((SELECT d.detail FROM deliveries d WHERE d.message_id=m.id AND d.state=m.state ORDER BY d.rowid DESC LIMIT 1),'') || COALESCE((SELECT ' (retry ' || attempts || ' scheduled)' FROM delivery_retries WHERE message_id=m.id AND m.state='failed'),''),
-	COALESCE(s.name,''), COALESCE(s.harness, ''), COALESCE(s.worker, '') != '', m.sender_cto, m.owner_approved, EXISTS(SELECT 1 FROM graph_outcomes go WHERE go.overrule_message_id=m.id), m.approval_note, '',
+	COALESCE(s.name,''), COALESCE(s.harness, ''), COALESCE(s.worker, '') != '', m.sender_cto, m.owner_approved, EXISTS(SELECT 1 FROM graph_outcomes go WHERE go.overrule_message_id=m.id), m.approval_note,
 	m.files, m.worker_task, m.is_order,
 	m.urgent, m.held_for_busy, m.batch_json, m.batch_id
 	FROM messages m LEFT JOIN sessions s ON s.id = m.sender`
@@ -2060,7 +2060,7 @@ func scanMessage(sc interface{ Scan(...any) error }) (protocol.Message, error) {
 	var files, batchJSON string
 	var workerTask sql.NullBool
 	err := sc.Scan(&m.ID, &m.ConversationID, &m.ParentID, &m.From, &m.To, &m.Type, &m.Body, &m.Hop,
-		&m.IdempotencyKey, &created, &expires, &m.State, &m.DeliveryDetail, &m.FromName, &m.FromHarness, &m.FromWorker, &m.FromCTO, &m.OwnerApproved, &m.Overruled, &m.ApprovalNote, &m.OwnerInstruction, &files, &workerTask, &m.IsOrder,
+		&m.IdempotencyKey, &created, &expires, &m.State, &m.DeliveryDetail, &m.FromName, &m.FromHarness, &m.FromWorker, &m.FromCTO, &m.OwnerApproved, &m.Overruled, &m.ApprovalNote, &files, &workerTask, &m.IsOrder,
 		&m.Urgent, &m.HeldForBusy, &batchJSON, &m.BatchCarrier)
 	if workerTask.Valid {
 		m.WorkerTask = &workerTask.Bool
@@ -3185,11 +3185,6 @@ func conversationsPageSQL(normalWhere, systemWhere, cursor string, limit int) (s
 		WHERE ` + conversationsRowWhere("m") + `
 		GROUP BY m.pair_gid
 	),
-	cited AS MATERIALIZED (
-		SELECT DISTINCT b.pair_gid AS gid
-		FROM messages b
-		WHERE 0 AND b.pair_gid IN (SELECT gid FROM page) AND ` + systemWhere + `
-	),
 	sys AS MATERIALIZED (
 		SELECT p.gid,
 			(SELECT b.body FROM messages b INDEXED BY messages_normal_threads
@@ -3204,15 +3199,13 @@ func conversationsPageSQL(normalWhere, systemWhere, cursor string, limit int) (s
 	SELECT p.gid, p.last_at, m.id, m.sender, m.recipient, m.body, m.state, m.sender_cto, m.type, t.n,
 		COALESCE(fs.name,''),
 		COALESCE(rs.name,''),
-		0,
 		COALESCE(fs.harness, ''), COALESCE(rs.harness, ''),
-		CASE WHEN t.direct_owner <> 0 OR c.gid IS NOT NULL THEN 1 ELSE 0 END, t.blocked, t.system,
+		CASE WHEN t.direct_owner <> 0 THEN 1 ELSE 0 END, t.blocked, t.system,
 		COALESCE(s.body, ''), COALESCE(s.recipient, ''), p.total
 	FROM page p
 	JOIN latest l ON l.gid = p.gid
 	JOIN messages m ON m.rowid = l.rid
 	JOIN totals t ON t.gid = p.gid
-	LEFT JOIN cited c ON c.gid = p.gid
 	LEFT JOIN sys s ON s.gid = p.gid
 	LEFT JOIN sessions fs ON fs.id = m.sender
 	LEFT JOIN sessions rs ON rs.id = m.recipient
@@ -3262,7 +3255,6 @@ func conversationsWorkerPageSQL(cursor string, limit int) (string, []any) {
 	SELECT p.gid, p.last_at, m.id, m.sender, m.recipient, m.body, m.state, m.sender_cto, m.type, p.n,
 		COALESCE(fs.name,''),
 		COALESCE(rs.name,''),
-		0,
 		COALESCE(fs.harness, ''), COALESCE(rs.harness, ''), 0,
 		CASE WHEN p.blocked <> 0 THEN 1 ELSE 0 END, 0, '', '', p.total
 	FROM latest p
@@ -3431,10 +3423,10 @@ func (s *Store) scanConversations(sqlText string, args ...any) ([]protocol.Conve
 	for rows.Next() {
 		var v protocol.ConversationView
 		var at int64
-		var senderCTO, ownerInstruction, ownerNamed, blocked, system int
+		var senderCTO, ownerNamed, blocked, system int
 		var typ string
 		if err := rows.Scan(&v.ID, &at, &v.LastMessageID, &v.From, &v.To, &v.LastLine, &v.State,
-			&senderCTO, &typ, &v.Count, &v.FromName, &v.ToName, &ownerInstruction,
+			&senderCTO, &typ, &v.Count, &v.FromName, &v.ToName,
 			&v.FromHarness, &v.ToHarness, &ownerNamed, &blocked, &system, &v.SystemLine, &v.SystemTo,
 			&total); err != nil {
 			return nil, 0, err
@@ -3444,7 +3436,6 @@ func (s *Store) scanConversations(sqlText string, args ...any) ([]protocol.Conve
 		v.LastLine = conversationLine(v.LastLine)
 		v.SystemLine = conversationLine(v.SystemLine)
 		v.FromCTO = senderCTO != 0
-		v.OwnerInstruction = ownerInstruction != 0
 		v.OwnerNamed = ownerNamed != 0
 		v.Blocked = blocked != 0
 		v.System = system != 0

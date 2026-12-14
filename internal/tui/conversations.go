@@ -148,7 +148,6 @@ func (m Model) foldFeedItem(b *conversationBuild, idx int, it *feedItem) {
 		r.convID = it.ConversationID
 	}
 	r.items = append(r.items, idx)
-	r.ownerNamed = r.ownerNamed || it.OwnerInstruction != ""
 	r.blocked = r.blocked || reportsBlocked(it.Body)
 	if r.task == "" && protocol.IsWorkerTask(protocol.Message{WorkerTask: it.WorkerTask, Type: it.Type, ParentID: it.Parent, Body: it.Body}) {
 		r.task = sanitize(protocol.WorkerTaskSummary(it.Body))
@@ -277,7 +276,7 @@ func foldStored(r *messageConversation, v protocol.ConversationView, worker, own
 	if kind != systemOther {
 		r.systemKind = kind
 	}
-	r.ownerNamed = r.ownerNamed || v.OwnerNamed || v.OwnerInstruction
+	r.ownerNamed = r.ownerNamed || v.OwnerNamed
 	r.blocked = r.blocked || v.Blocked
 	if r.peakHour == 0 && r.medianHour == 0 {
 		r.peakHour, r.medianHour = v.PeakHour, v.MedianHour
@@ -475,12 +474,10 @@ const (
 	systemChiefBriefWake
 	systemChiefAskBatch
 	systemUndelivered
-	systemWaitingNotice
 	systemWakeFailed
 	systemWorkerNotStarted
 	systemStepResult
 	systemStepClosed
-	systemMemberBlocked
 	systemNativeMCPRemoved
 )
 
@@ -502,12 +499,10 @@ var systemKindLabels = []systemKindLabel{
 	{systemChiefBriefWake, "chief brief wake", "chief brief wakes"},
 	{systemChiefAskBatch, "chief ask batch", "chief ask batches"},
 	{systemUndelivered, "undelivered notice", "undelivered notices"},
-	{systemWaitingNotice, "waiting notice", "waiting notices"},
 	{systemWakeFailed, "wake failed", "wake failures"},
 	{systemWorkerNotStarted, "worker not started", "workers not started"},
 	{systemStepResult, "step result", "step results"},
 	{systemStepClosed, "step closed", "steps closed"},
-	{systemMemberBlocked, "member blocked", "members blocked"},
 	{systemNativeMCPRemoved, "native MCP removed", "native MCP removed"},
 	{systemOther, "other notice", "other notices"},
 }
@@ -564,15 +559,11 @@ func classifySystemMessage(from, body string) (systemKind, bool) {
 		return systemChiefBriefWake, true
 	case strings.HasPrefix(b, "Chief of staff:") || strings.HasPrefix(b, "The chief of staff sent you ask"):
 		return systemChiefAskBatch, true
-	case strings.Contains(lower, "is waiting for its user's"):
-		return systemWaitingNotice, true
 	case strings.Contains(lower, "could not be woken"):
 		return systemWakeFailed, true
 	case strings.Contains(lower, "was not delivered") || strings.Contains(lower, "may not have arrived") ||
 		strings.Contains(lower, "expired after"):
 		return systemUndelivered, true
-	case strings.Contains(lower, "is blocked or waiting"):
-		return systemMemberBlocked, true
 	case strings.Contains(lower, "has waited") && strings.Contains(lower, "nobody claimed it"):
 		return systemStuckStep, true
 	}

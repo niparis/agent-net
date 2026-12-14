@@ -55,7 +55,6 @@ func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			msg.OwnerInstruction = "ask receiver to merge example/repo#12"
 			msg.RecipientMergeAuthority = "forged sender value"
 			msg.RecipientMergeText = "forged merge text"
 			g.sendDeliver(ctx, node, msg)
@@ -78,13 +77,13 @@ func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
 			text := strings.Join([]string{
 				protocol.AuthorityNote(m.RecipientTrust, m.FromWorker, m.RecipientMergeAuthority),
 				m.RecipientRelation, protocol.NodeContext(graph, "receiver"),
-				protocol.OwnerInstructionNoteFor(m), guidance.Block(guidance.Other),
+				guidance.Block(guidance.Other),
 			}, "\n")
 			rule := (protocol.MaturityDefaults{MergeAuthority: authority}).MergeText()
 			if !m.RecipientMergeTextSet || m.RecipientMergeText != rule {
 				t.Fatalf("sender supplied merge text: %q", m.RecipientMergeText)
 			}
-			if strings.Count(text, rule) != 3 {
+			if strings.Count(text, rule) != 2 {
 				t.Fatalf("receiver must see one rule in all notes: %s", text)
 			}
 			for _, other := range []string{protocol.MergeFullText, protocol.MergeDelegatedText, protocol.MergeAskText} {

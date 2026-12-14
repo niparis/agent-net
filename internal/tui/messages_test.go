@@ -290,12 +290,11 @@ func TestMessageOrderingInstructionMarkAndColorLegend(t *testing.T) {
 		ev(3, -time.Minute, "msg.stored", "recent", a, b, "request", func(e *protocol.FeedEvent) { e.ConversationID = "recent" }),
 		ev(4, -time.Second, "msg.stored", "worker-task", owner, worker, "request", func(e *protocol.FeedEvent) { e.ConversationID = "worker-task" }),
 	})
-	m.feed.byMsg["instruction"].OwnerInstruction = "please inspect the failing check"
 	m.feed.byMsg["instruction"].Snippet = "Inspect the failing check"
 	m.feed.byMsg["older"].Snippet = "Older agent note"
 	m.feed.byMsg["recent"].Snippet = "Waiting on test"
 	rows := m.messageConversations()
-	if len(rows) != 3 || rows[0].to != b || rows[1].to != "s_third" || !rows[2].ownerNamed {
+	if len(rows) != 3 || rows[0].to != b || rows[1].to != "s_third" {
 		t.Fatalf("threads are newest first, the owner's instruction included: %+v", rows)
 	}
 	m.messageSubtab = messageWorkers
@@ -306,10 +305,6 @@ func TestMessageOrderingInstructionMarkAndColorLegend(t *testing.T) {
 	old := testColorProfile
 	defer setTestColorProfile(old)
 	setTestColorProfile(termenv.TrueColor)
-	line := m.messageConversationText(rows[2], 110, false)
-	if !strings.Contains(ansi.Strip(line), "you→") {
-		t.Fatalf("owner instruction marker missing: %s", line)
-	}
 	warning := lipgloss.NewStyle().Foreground(roleWarning).Render("a2a-ocs ↔ reviewer")
 	if !strings.Contains(m.messageConversationText(rows[0], 110, false), warning) {
 		t.Fatal("a request without a reply is not orange")

@@ -6,7 +6,6 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 	"os"
 	"testing"
-	"time"
 )
 
 // This fixture records delivery output before the settings cutover. Each node
@@ -27,7 +26,7 @@ func deliveryFixture() []byte {
 				}
 				d := NodeDefaults(maturity, overrides)
 				g := Graph{Nodes: []Node{{Name: "repo", Lead: &GraphRef{Kind: "agent", ID: "lead"}, Charter: Charter{Maturity: maturity}, Settings: overrides}}}
-				out[maturity+"/"+key+"/"+value] = map[string]any{"rules": d.RulesText(), "consumer": d.ConsumerText(), "trust": AuthorityNote(true, false, d.MergeAuthority), "owner_note": OwnerInstructionNoteWithRule("do work", "sender", time.Date(2026, 11, 8, 9, 0, 0, 0, time.UTC), (MaturityDefaults{MergeAuthority: d.MergeAuthority}).MergeText()), "brief": WorkerTaskBodyBriefBar("codex", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "autonomy": NodeAutonomy(overrides), "brief-claude": WorkerTaskBodyBriefBar("claude", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "brief-agy": WorkerTaskBodyBriefBar("agy", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "brief-opencode": WorkerTaskBodyBriefBar("opencode", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "worker-deploy": WorkerDeployApprovalRulesWithSettings(Graph{Nodes: g.Nodes, Edges: []Edge{{From: "deployer", To: "repo", Kind: "deploys"}}}, "deployer", settings.Snapshot{})}
+				out[maturity+"/"+key+"/"+value] = map[string]any{"rules": d.RulesText(), "consumer": d.ConsumerText(), "trust": AuthorityNote(true, false, d.MergeAuthority), "brief": WorkerTaskBodyBriefBar("codex", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "autonomy": NodeAutonomy(overrides), "brief-claude": WorkerTaskBodyBriefBar("claude", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "brief-agy": WorkerTaskBodyBriefBar("agy", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "brief-opencode": WorkerTaskBodyBriefBar("opencode", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", d.RulesText(), "sandboxed", "", settings.Snapshot{}, "", nil), "worker-deploy": WorkerDeployApprovalRulesWithSettings(Graph{Nodes: g.Nodes, Edges: []Edge{{From: "deployer", To: "repo", Kind: "deploys"}}}, "deployer", settings.Snapshot{})}
 			}
 		}
 	}

@@ -104,7 +104,6 @@ type Message struct {
 	// recipient's node (decision 0022). It is agent-net's own text, after the
 	// body, and a sender cannot set it.
 	RecipientRelation string `json:"recipient_relation,omitempty"`
-	OwnerInstruction  string `json:"owner_instruction,omitempty"`
 	// IsOrder is true when the sender flagged the message as an order and the
 	// gateway checked that the sender is above the recipient in the tree.
 	IsOrder bool `json:"is_order,omitempty"`
