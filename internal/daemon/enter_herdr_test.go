@@ -151,7 +151,7 @@ func (f *fakeHerdr) session(t *testing.T, pane string) int {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { stdin.Close(); cmd.Process.Kill(); cmd.Wait() })
-	fakeProcessEnviron(t, cmd.Process.Pid, cmd.Env)
+	waitProcessEnv(t, cmd.Process.Pid, "HERDR_ENV=1")
 	return cmd.Process.Pid
 }
 

@@ -367,7 +367,15 @@ func (a *codexAdapter) refresh(ctx context.Context, rpc *codexRPC) error {
 			continue // unloaded since the list
 		}
 		var tr codexThreadRead
-		if json.Unmarshal(raw, &tr) != nil || !tr.livePeer() {
+		if json.Unmarshal(raw, &tr) != nil {
+			continue
+		}
+		if tr.Thread.Status.Type == "notLoaded" {
+			// Codex keeps the shutdown entry loaded while our subscriber stays.
+			a.d.releaseOwnerCodex(id)
+			continue
+		}
+		if !tr.livePeer() {
 			continue
 		}
 		t := tr.Thread

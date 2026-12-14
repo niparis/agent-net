@@ -904,4 +904,10 @@ func TestCodexShutdownThreadGoesOffline(t *testing.T) {
 	eventually(t, "shutdown thread offline despite its loaded entry", func() bool {
 		return n.d.SessionID("codex", "quit-thread") == "" && len(codexAgents(t, cli)) == 0
 	})
+	n.d.ownerCodexMu.Lock()
+	retained := n.d.ownerCodex["quit-thread"] != nil
+	n.d.ownerCodexMu.Unlock()
+	if retained {
+		t.Fatal("shutdown thread still holds its retained subscription")
+	}
 }
