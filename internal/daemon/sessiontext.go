@@ -183,11 +183,6 @@ func (d *Daemon) insideSession(pid int) bool {
 	if root := d.claudeCTO.root.Load(); root != nil {
 		sess[root.pid] = true
 	}
-	// The private CTO is also an agent process, even though it is not a
-	// registered session or worker. Its children cannot use the owner CLI.
-	if root := int(d.cto.pid.Load()); root > 1 {
-		sess[root] = true
-	}
 	// Interactive Codex threads share the control socket's server process.
 	if a, ok := d.adapters["codex"].(*codexAdapter); ok {
 		if root := a.serverPID(); root > 1 {

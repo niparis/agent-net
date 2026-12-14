@@ -198,21 +198,33 @@ func TestClaudeCTOPrivateToolsAndSession(t *testing.T) {
 	}
 }
 
-func TestCTOHarnessConversations(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOHarnessConversations)
+// claudeCTOConfig gives a node a fake claude for its CTO, with a transcript so
+// the CTO timeline shows what it was told. It sets the test's environment, so
+// call it before t.Parallel.
+func claudeCTOConfig(t *testing.T) func(*Config) {
+	sessions, _ := useFakeClaude(t)
+	t.Setenv(envFakeClaudeTranscribe, "1")
+	return func(c *Config) {
+		c.ClaudeSessionsDir = sessions
+		c.Adapters = append(c.Adapters, &fsClaudeAdapter{dir: sessions})
+		c.HarnessPaths = map[string]string{"claude": os.Args[0]}
+	}
 }
 
-func testCTOHarnessConversations(t *testing.T) {
+func TestCTOHarnessConversations(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	sessions, _ := useFakeClaude(t)
+	f := startFakeShared(t)
+	f.autoTurn = true
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) {
 		c.ClaudeSessionsDir = sessions
 		c.Adapters = append(c.Adapters, &fsClaudeAdapter{dir: sessions})
-		c.HarnessPaths = map[string]string{"claude": os.Args[0], "opencode": os.Args[0]}
+		c.HarnessPaths = map[string]string{"claude": os.Args[0]}
+		codexCTOConfig(f)(c)
 	}})
 	cli := cliClient(t, n)
-	model, harness := "fake/m1", "opencode"
+	model, harness := "gpt-fake", "codex"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model, Harness: &harness})
 	first := ctoSendID(t, cli, "open one")
 	networkID := n.d.ctoSessionID()
@@ -229,17 +241,16 @@ func testCTOHarnessConversations(t *testing.T) {
 		t.Fatalf("sessions: %q %q", first, second)
 	}
 	oldRoot := n.d.claudeCTO.root.Load()
-	model, harness = "fake/m1", "opencode"
+	model, harness = "gpt-fake", "codex"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model, Harness: &harness})
 	eventually(t, "the old Claude stopped after the switch", func() bool { return oldRoot == nil || !n.d.isCTOPeer(oldRoot.pid) })
 	again := ctoSendID(t, cli, "open two")
 	if again == first || again == "" {
 		t.Fatalf("a switch starts the target harness fresh, got %q, want not %q", again, first)
 	}
-	rec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	last := rec.Turns[len(rec.Turns)-1]
-	if !strings.Contains(last, ctoCharterHead) || !strings.HasSuffix(last, "open two") {
-		t.Fatalf("the fresh conversation lacks its charter and gateway notes: %q", last)
+	instructions, _ := sharedThreadParams(f, again)["developerInstructions"].(string)
+	if !strings.Contains(instructions, ctoCharterHead) {
+		t.Fatalf("the fresh conversation lacks its charter and gateway notes: %q", instructions)
 	}
 	if next := ctoSendID(t, cli, "open three"); next != again {
 		t.Fatalf("the same harness lost its conversation: %q, want %q", next, again)
@@ -562,27 +573,6 @@ if [ "$1" = --help ]; then echo '--bg --strict-mcp-config --tools'; elif [ "$1" 
 	want := "Claude Code does not trust " + filepath.Join(dir, "cto", "claude")
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("got %v, want %s", err, want)
-	}
-}
-
-// The CTO has full power (decision 0157): an OpenCode CTO whose agent allows a
-// built-in tool starts.
-func TestCTOOpenCodeBuiltinsStart(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOOpenCodeBuiltinsStart)
-}
-
-func testCTOOpenCodeBuiltinsStart(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	t.Setenv("FAKE_CTO_EXTRA_TOOL", "Bash")
-	g := startGateway(t, t.TempDir(), "")
-	n := startClaudeNode(t, g, shortSet)
-	n.d.cfg.HarnessPaths["opencode"] = os.Args[0]
-	err := n.d.startRoleOpenCode(context.Background(), n.d.ctoOpenCodeServer())
-	t.Cleanup(func() {
-		n.d.stopRoleOpenCode(n.d.ctoOpenCodeServer(), "test")
-	})
-	if err != nil {
-		t.Fatalf("a CTO with a built-in tool must start: %v", err)
 	}
 }
 

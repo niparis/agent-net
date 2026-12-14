@@ -15,7 +15,7 @@ import (
 func TestCTOReadAndTalkNamesReachAHandler(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, WorkerSettings{}, nil)
+	w := startClaudeNode(t, g, WorkerSettings{})
 	w.cli.mustCall("cto_send", map[string]string{"text": "start"})
 	var names []string
 	for name, class := range ctoToolClasses {

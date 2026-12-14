@@ -180,10 +180,14 @@ func (d *Daemon) stopCTOSession(ctx context.Context) (protocol.SessionStopResult
 		return protocol.SessionStopResult{}, err
 	}
 	defer d.ctoDispatchMu.unlock()
+	// After a daemon restart the daemon may not hold the thread it must stop.
+	thread := d.activeCTOCodexThread()
 	d.cto.mu.Lock()
 	stop := d.detachClaudeCTOLocked("owner_stop")
-	stop.add(d.detachRoleOpenCodeLocked(d.ctoOpenCodeServer(), "owner_stop"))
-	stop.add(d.detachRoleCodexLocked(d.ctoCodexServer(), "owner_stop"))
+	if d.codexCTOThreadID == "" {
+		d.codexCTOThreadID = thread
+	}
+	stop.add(d.detachCodexCTOLocked("owner_stop"))
 	d.cto.mu.Unlock()
 	stop.run()
 	if err := d.setCTOStoppedByOwner(true); err != nil {

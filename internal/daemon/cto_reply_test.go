@@ -19,7 +19,7 @@ import (
 func TestCTOReplyReachesConversationAndOwner(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{cmdline: "pi", detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
+	n := startNode(t, g, nodeOpts{cmdline: "pi", detect: fakeInventory, interval: time.Hour, cfg: claudeCTOConfig(t)})
 	cli := cliClient(t, n)
 	peer, peerID := helloPi(t, n, "cto-reply-peer", "/work/peer", true)
 	send := func(sender, body string) protocol.Message {
@@ -56,10 +56,11 @@ func TestCTORelayReplyReachesConversationAndOwner(t *testing.T) {
 	testsock.Skip(t)
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	dir := shortDir(t)
-	sessions, replies := filepath.Join(dir, "sessions"), filepath.Join(dir, "r")
-	if err := os.MkdirAll(sessions, 0700); err != nil {
-		t.Fatal(err)
-	}
+	// The real adapter delivers to the CTO only when it watches the folder
+	// the fake claude writes its session to.
+	sessions, _ := useFakeClaude(t)
+	t.Setenv(envFakeClaudeTranscribe, "1") // the timeline is read from it
+	replies := filepath.Join(dir, "r")
 	inboxPath := filepath.Join(dir, "claude.sock")
 	ln, err := net.Listen("unix", inboxPath)
 	if err != nil {
@@ -67,12 +68,18 @@ func TestCTORelayReplyReachesConversationAndOwner(t *testing.T) {
 	}
 	defer ln.Close()
 	session := fmt.Sprintf(`{"pid":%d,"sessionId":"relay-peer","cwd":"/work/relay","name":"relay peer","status":"idle","messagingSocketPath":%q}`, os.Getpid(), inboxPath)
-	if err := os.WriteFile(filepath.Join(sessions, fmt.Sprintf("%d.json", os.Getpid())), []byte(session), 0600); err != nil {
+	peerFile := filepath.Join(sessions, fmt.Sprintf("%d.json", os.Getpid()))
+	if err := os.WriteFile(peerFile, []byte(session), 0600); err != nil {
 		t.Fatal(err)
 	}
+	// useFakeClaude kills the process group of each session file it finds, and
+	// this one names the test itself. Cleanups run last first, so this one
+	// removes the file before that.
+	t.Cleanup(func() { os.Remove(peerFile) })
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) {
-		c.HarnessPaths = map[string]string{"opencode": os.Args[0]}
+		c.ClaudeSessionsDir = sessions
+		c.HarnessPaths = map[string]string{"claude": os.Args[0]}
 		c.Adapters = []Adapter{TestClaudeAdapterFactory(sessions, replies)}
 	}})
 	cli := cliClient(t, n)

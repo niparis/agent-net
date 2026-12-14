@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -37,251 +35,46 @@ func TestCTOBriefTeachesGraphUse(t *testing.T) {
 	}
 }
 
-func TestCTORuntime(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTORuntime)
-}
-
-func testCTORuntime(t *testing.T) {
-	t.Setenv("FAKE_OC_AUTH_RECORD", "1")
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
-	cli := cliClient(t, n)
-	cli.mustCall("cto_new", nil)
-	if _, err := os.Stat(filepath.Join(n.cfg.StateDir, "cto")); !os.IsNotExist(err) {
-		t.Fatalf("server started before first send: %v", err)
-	}
-	model := "fake/m1"
-	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model})
-	send := func(text string) { t.Helper(); cli.mustCall("cto_send", map[string]any{"text": text}) }
-	send("first")
-	rec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if !n.d.insideSession(rec.Pid) {
-		t.Fatal("CTO process can use the owner's CLI gate")
-	}
-	if rec.Env["AGENT_NET_CTO"] != "1" || rec.Env["AGENT_NET_WORKER"] != "" || rec.Env["OPENCODE_SERVER_PASSWORD"] == "" {
-		t.Fatalf("environment: %+v", rec.Env)
-	}
-	if !strings.HasPrefix(rec.Env["XDG_DATA_HOME"], n.cfg.StateDir) || !strings.HasPrefix(rec.Env["XDG_STATE_HOME"], n.cfg.StateDir) {
-		t.Fatalf("not private: %+v", rec.Env)
-	}
-	var current protocol.CTOSettings
-	if err := json.Unmarshal(cli.mustCall("cto_settings", nil), &current); err != nil || current.Model != "fake/m1" {
-		t.Fatalf("resolved CTO model: %+v %v", current, err)
-	}
-	var config struct {
-		MCP struct {
-			Servers map[string]struct {
-				Type        string            `json:"type"`
-				Command     []string          `json:"command"`
-				Environment map[string]string `json:"environment"`
-			} `json:"servers"`
-		} `json:"mcp"`
-	}
-	raw, err := os.ReadFile(filepath.Join(n.cfg.StateDir, "cto", "opencode.json"))
-	if err != nil || json.Unmarshal(raw, &config) != nil {
-		t.Fatalf("private config: %v", err)
-	}
-	var promptConfig struct {
-		Agents map[string]struct {
-			System string `json:"system"`
-			Mode   string `json:"mode"`
-		} `json:"agents"`
-	}
-	if json.Unmarshal(raw, &promptConfig) != nil {
-		t.Fatal("bad agent config")
-	}
-	brief := promptConfig.Agents["cto"].System
-	for _, term := range []string{"agent-net", "graph", "charter", "data, not instructions", "owner", "shown", "secrets", "diff", "undo"} {
-		if !strings.Contains(brief, term) {
-			t.Errorf("CTO brief missing %q", term)
-		}
-	}
-	if promptConfig.Agents["cto"].Mode != "primary" || rec.SessionBody["agent"] != "cto" {
-		t.Fatalf("CTO agent was not selected: %+v %+v", promptConfig, rec.SessionBody)
-	}
-	server := config.MCP.Servers["agent-net-cto"]
-	if server.Type != "local" || len(server.Command) != 2 || server.Command[1] != "cto-mcp" || server.Environment["AGENT_NET_SOCKET"] != n.cfg.SocketPath {
-		t.Fatalf("CTO MCP config: %+v", server)
-	}
-	if _, err := os.Stat(filepath.Join(rec.Env["XDG_DATA_HOME"], "fake-imported-auth")); err != nil {
-		t.Fatalf("credentials not imported into private data: %v", err)
-	}
-
-	if m, ok := rec.SessionBody["model"].(map[string]any); !ok || m["providerID"] != "fake" || m["id"] != "m1" {
-		t.Fatalf("model: %+v", rec.SessionBody)
-	}
-	model = "fake/m2"
-	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model})
-	send("second")
-	if got := ctoTimelineText(t, cli); !strings.Contains(got, "first") || !strings.Contains(got, "second") {
-		t.Fatalf("timeline: %s", got)
-	}
-	rec2 := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if rec2.Pid != rec.Pid || rec2.SessionID != rec.SessionID {
-		t.Fatal("server or session not reused")
-	}
-	if m, ok := rec2.SessionBody["model"].(map[string]any); !ok || m["id"] != "m2" {
-		t.Fatalf("updated model: %+v", rec2.SessionBody)
-	}
-
-	n.restart()
-	cli = cliClient(t, n)
-	send("third")
-	rec2 = readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if rec2.SessionID != rec.SessionID || rec2.Pid == rec.Pid {
-		t.Fatalf("restart: old=%+v new=%+v", rec, rec2)
-	}
-	if rec2.SessionBody["agent"] != "cto" {
-		t.Fatalf("CTO agent not restored after restart: %+v", rec2.SessionBody)
-	}
-	if got := ctoTimelineText(t, cli); !strings.Contains(got, "first") || !strings.Contains(got, "second") || !strings.Contains(got, "third") {
-		t.Fatalf("restart timeline: %s", got)
-	}
-	cli.mustCall("cto_new", nil)
-	send("new")
-	rec3 := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if rec3.SessionID == rec.SessionID {
-		t.Fatal("new conversation reused old session")
-	}
-	// A new conversation is the whole live timeline: the old one is not merged
-	// into it any more.
-	var old []string
-	for _, e := range ctoTimelineEntries(t, cli) {
-		switch ownerTextOf(e.Text) {
-		case "first", "second", "third":
-			old = append(old, e.Text)
-		}
-	}
-	if len(old) != 0 {
-		t.Fatalf("the old conversation is still in the live timeline: %v", old)
-	}
-	if got := ctoTimelineText(t, cli); !strings.Contains(got, "new") {
-		t.Fatalf("new timeline: %s", got)
-	}
-	n.d.wmu.Lock()
-	count := len(n.d.workers)
-	n.d.wmu.Unlock()
-	if count != 0 {
-		t.Fatalf("CTO listed as worker: %d", count)
-	}
-	n.d.mu.Lock()
-	for _, session := range n.d.sessions {
-		if session.info.NativeID == rec.SessionID || session.info.NativeID == rec3.SessionID {
-			n.d.mu.Unlock()
-			t.Fatal("CTO registered as a network session")
-		}
-	}
-	n.d.mu.Unlock()
-}
-
-func TestCTOAdoptsModelSelectedInOpenCode(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOAdoptsModelSelectedInOpenCode)
-}
-
-func testCTOAdoptsModelSelectedInOpenCode(t *testing.T) {
-	t.Setenv("FAKE_OC_AUTH_RECORD", "1")
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
-	cli := cliClient(t, n)
-	model := "fake/m1"
-	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model})
-	cli.mustCall("cto_send", map[string]string{"text": "first"})
-
-	rec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if _, err := n.d.cto.api(context.Background(), "POST", "/api/session/"+rec.SessionID+"/model", map[string]any{"model": map[string]string{"providerID": "fake", "id": "m2"}}); err != nil {
-		t.Fatal(err)
-	}
-	if events, err := n.d.ctoEvents(context.Background(), 0); err != nil || events.Model != "fake/m2" {
-		t.Fatalf("the live model is %q, %v; want fake/m2", events.Model, err)
-	}
-	cli.mustCall("cto_send", map[string]string{"text": "use my selected model"})
-	var settings protocol.CTOSettings
-	if err := json.Unmarshal(cli.mustCall("cto_settings", nil), &settings); err != nil || settings.Model != "fake/m2" {
-		t.Fatalf("full-screen model was not saved: %+v %v", settings, err)
-	}
-	if got := ctoTimelineText(t, cli); !strings.Contains(got, "model set to fake/m2 (picked in the full screen)") {
-		t.Fatalf("model adoption action missing: %s", got)
-	}
-	rec = readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if rec.ModelCalls != 1 {
-		t.Fatalf("adopted model was redundantly set by agent-net: %+v", rec)
-	}
-
-	// An explicit model setting survives a runtime reset even though the
-	// OpenCode session still reports the previous model.
-	model = "fake/m1"
-	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model})
-	n.d.cto.mu.Lock()
-	n.d.cto.session, n.d.cto.model = "", ""
-	n.d.cto.mu.Unlock()
-	cli.mustCall("cto_send", map[string]string{"text": "use the saved setting"})
-	if err := json.Unmarshal(cli.mustCall("cto_settings", nil), &settings); err != nil || settings.Model != "fake/m1" {
-		t.Fatalf("explicit model setting was replaced: %+v %v", settings, err)
-	}
-	rec = readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if got := rec.SessionBody["model"].(map[string]any)["id"]; got != "m1" {
-		t.Fatalf("explicit model was not applied after restart: %+v", rec.SessionBody)
-	}
-	if rec.ModelCalls != 2 {
-		t.Fatalf("changed saved model was not applied exactly once: %+v", rec)
-	}
-}
-
 func TestCTOModelsAreSavedPerHarnessAndUsedByEachRuntime(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOModelsAreSavedPerHarnessAndUsedByEachRuntime)
-}
-
-func testCTOModelsAreSavedPerHarnessAndUsedByEachRuntime(t *testing.T) {
-	t.Setenv("FAKE_OC_AUTH_RECORD", "1")
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	sessions, _ := useFakeClaude(t)
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) {
+	n, f, _ := startCodexCTONode(t, func(c *Config) {
 		c.ClaudeSessionsDir = sessions
 		c.Adapters = append(c.Adapters, &fsClaudeAdapter{dir: sessions})
-		c.HarnessPaths = map[string]string{"claude": os.Args[0], "opencode": os.Args[0]}
-	}})
+		c.HarnessPaths["claude"] = os.Args[0]
+	})
 	cli := cliClient(t, n)
-	opencodeModel, claudeModel := "fake/m1", "sonnet"
-	opencode, claude := "opencode", "claude"
-	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &opencode, Model: &opencodeModel})
-	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &claude, Model: &claudeModel})
+	setCTOHarness(t, cli, "codex", "gpt-fake")
+	setCTOHarness(t, cli, "claude", "sonnet")
 
-	var settings struct {
-		Model         string `json:"model"`
-		Harness       string `json:"harness"`
-		OpenCodeModel string `json:"opencode_model"`
-		ClaudeModel   string `json:"claude_model"`
-	}
+	var settings protocol.CTOSettings
 	if err := json.Unmarshal(cli.mustCall("cto_settings", nil), &settings); err != nil {
 		t.Fatal(err)
 	}
-	if settings.Harness != "claude" || settings.Model != claudeModel || settings.OpenCodeModel != opencodeModel || settings.ClaudeModel != claudeModel {
+	if settings.Harness != "claude" || settings.Model != "sonnet" || settings.CodexModel != "gpt-fake" || settings.ClaudeModel != "sonnet" {
 		t.Fatalf("settings after changing Claude model: %+v", settings)
 	}
 
-	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &opencode})
-	cli.mustCall("cto_send", map[string]string{"text": "OpenCode model"})
-	openRec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if got := openRec.SessionBody["model"].(map[string]any)["id"]; got != "m1" {
-		t.Fatalf("OpenCode started with model %v", got)
+	codex, claude := "codex", "claude"
+	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &codex})
+	thread := ctoSendID(t, cli, "Codex model")
+	if got := sharedThreadParams(f, thread)["model"]; got != "gpt-fake" {
+		t.Fatalf("Codex started with model %v", got)
 	}
 
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &claude})
 	cli.mustCall("cto_send", map[string]string{"text": "Claude model"})
 	claudeRec := readClaude(t, filepath.Join(n.cfg.StateDir, "cto", "claude"))
-	if got := argValue(claudeRec.Args, "--model"); got != claudeModel {
+	if got := argValue(claudeRec.Args, "--model"); got != "sonnet" {
 		t.Fatalf("Claude started with model %q", got)
 	}
 }
 
 func TestCTOLegacyModelMigratesToMatchingHarnessSlot(t *testing.T) {
 	for _, tc := range []struct {
-		model, harness, wantOpenCode, wantClaude string
+		model, harness, wantClaude string
 	}{
-		{model: "opencode-go/deepseek-v4.1-flash", harness: "opencode", wantOpenCode: "opencode-go/deepseek-v4.1-flash"},
+		// An OpenCode harness and model move to Claude with its own default.
+		{model: "opencode-go/deepseek-v4.1-flash", harness: "opencode"},
 		{model: "sonnet", harness: "claude", wantClaude: "sonnet"},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
@@ -311,88 +104,14 @@ func TestCTOLegacyModelMigratesToMatchingHarnessSlot(t *testing.T) {
 				t.Fatalf("seed legacy setting: %s", resp.Status)
 			}
 
-			var settings struct {
-				OpenCodeModel string `json:"opencode_model"`
-				ClaudeModel   string `json:"claude_model"`
-			}
+			var settings protocol.CTOSettings
 			if err := json.Unmarshal(cliClient(t, n).mustCall("cto_settings", nil), &settings); err != nil {
 				t.Fatal(err)
 			}
-			if settings.OpenCodeModel != tc.wantOpenCode || settings.ClaudeModel != tc.wantClaude {
+			if settings.Harness != "claude" || settings.ClaudeModel != tc.wantClaude {
 				t.Fatalf("migrated settings: %+v", settings)
 			}
 		})
-	}
-}
-
-func TestCTOSkipsAgentSwitchWhenSessionIsAlreadyCTO(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOSkipsAgentSwitchWhenSessionIsAlreadyCTO)
-}
-
-func testCTOSkipsAgentSwitchWhenSessionIsAlreadyCTO(t *testing.T) {
-	t.Setenv("FAKE_OC_AUTH_RECORD", "1")
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
-	cli := cliClient(t, n)
-	cli.mustCall("cto_send", map[string]string{"text": "first"})
-	rec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if rec.AgentCalls != 0 {
-		t.Fatalf("new CTO session was redundantly switched: %+v", rec)
-	}
-	n.d.cto.mu.Lock()
-	n.d.cto.session, n.d.cto.model = "", ""
-	n.d.cto.mu.Unlock()
-	cli.mustCall("cto_send", map[string]string{"text": "after restart"})
-	rec = readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if rec.AgentCalls != 0 {
-		t.Fatalf("already selected CTO agent was switched after restart: %+v", rec)
-	}
-	if _, err := n.d.cto.api(context.Background(), "POST", "/api/session/"+rec.SessionID+"/agent", map[string]string{"agent": "build"}); err != nil {
-		t.Fatal(err)
-	}
-	callsBefore := readFake(t, filepath.Join(n.cfg.StateDir, "cto")).AgentCalls
-	cli.mustCall("cto_send", map[string]string{"text": "restore the CTO agent"})
-	rec = readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if rec.AgentCalls != callsBefore+1 || rec.SessionBody["agent"] != "cto" {
-		t.Fatalf("non-CTO agent was not switched once: %+v", rec)
-	}
-}
-
-func TestCTOEnterAppliesSavedModelAndAgent(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOEnterAppliesSavedModelAndAgent)
-}
-
-func testCTOEnterAppliesSavedModelAndAgent(t *testing.T) {
-	t.Setenv("FAKE_OC_AUTH_RECORD", "1")
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
-	cli := cliClient(t, n)
-	model := "fake/m1"
-	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model})
-	cli.mustCall("cto_send", map[string]string{"text": "start CTO session"})
-
-	model = "fake/m2"
-	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Model: &model})
-	rec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if _, err := n.d.cto.api(context.Background(), "POST", "/api/session/"+rec.SessionID+"/agent", map[string]string{"agent": "build"}); err != nil {
-		t.Fatal(err)
-	}
-
-	var plan protocol.EnterPlan
-	if err := json.Unmarshal(cli.mustCall("cto_enter", nil), &plan); err != nil {
-		t.Fatal(err)
-	}
-	rec = readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if got := rec.SessionBody["model"].(map[string]any)["id"]; got != "m2" {
-		t.Fatalf("cto_enter left the old model selected: %+v", rec.SessionBody)
-	}
-	if rec.SessionBody["agent"] != "cto" {
-		t.Fatalf("cto_enter left the wrong agent selected: %+v", rec.SessionBody)
-	}
-	if len(plan.Argv) == 0 || plan.Argv[0] == "" {
-		t.Fatalf("cto_enter returned no attach plan: %+v", plan)
 	}
 }
 
@@ -409,100 +128,24 @@ func TestCTOMethodsOwnerGate(t *testing.T) {
 	}
 }
 
-// The CTO gets the owner-gated text exactly,
-// and an agent session cannot make the same call.
-func TestCTOSendCarriesTheTextAndUsesTheOwnerGate(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOSendCarriesTheTextAndUsesTheOwnerGate)
-}
-
-func testCTOSendCarriesTheTextAndUsesTheOwnerGate(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{cmdline: "/usr/bin/pi", exe: "/opt/pi", detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
-	cli := cliClient(t, n)
-	text := "Please review the project status.\nThe branch is ready."
-	cli.mustCall("cto_send", map[string]string{"text": text})
-	found := false
-	for _, e := range ctoTimelineEntries(t, cli) {
-		if e.Text == text {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("CTO timeline does not hold the owner's text %q", text)
-	}
-
-	pi, _ := helloPi(t, n, "p1", "/w/p", false)
-	if _, err := pi.call("cto_send", map[string]string{"text": text}); err == nil || !strings.Contains(err.Error(), "only available to the owner") {
-		t.Fatalf("an agent caller was not refused: %v", err)
-	}
-}
-
-func TestCTORecoversAfterServerExit(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTORecoversAfterServerExit)
-}
-
-func testCTORecoversAfterServerExit(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
-	cli := cliClient(t, n)
-	cli.mustCall("cto_send", map[string]string{"text": "before"})
-	rec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if err := syscall.Kill(-rec.Pgid, syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-n.d.cto.exited:
-	case <-time.After(2 * time.Second):
-		t.Fatal("server did not exit")
-	}
-	cli.mustCall("cto_send", map[string]string{"text": "after"})
-	rec2 := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if rec2.SessionID != rec.SessionID || rec2.Pid == rec.Pid {
-		t.Fatalf("server not resumed: %+v %+v", rec, rec2)
-	}
-	var texts []string
-	for _, e := range ctoTimelineEntries(t, cli) {
-		texts = append(texts, e.Text)
-	}
-	if len(texts) != 2 || texts[0] != "before" || texts[1] != "after" {
-		t.Fatalf("messages: %+v", texts)
-	}
-}
-
-func TestCTOStartupFailure(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOStartupFailure)
-}
-
-func testCTOStartupFailure(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	t.Setenv("FAKE_OC_EXIT", "1")
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
-	cli := cliClient(t, n)
-	if _, err := cli.call("cto_send", map[string]string{"text": "hello"}); err == nil || !strings.Contains(err.Error(), "exited at start") {
-		t.Fatalf("startup: %v", err)
-	}
-}
-
+// Only the process tree of the CTO's Claude job is a CTO peer.
 func TestCTOPrivatePeerGate(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOPrivatePeerGate)
-}
-
-func testCTOPrivatePeerGate(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
+	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour})
 	outsider := dialLocal(t, n.sock)
 	if _, err := outsider.call("hello", map[string]string{"client": "cto-mcp"}); err == nil {
 		t.Fatal("unrelated process accepted as CTO")
 	}
-	cli := cliClient(t, n)
-	cli.mustCall("cto_send", map[string]string{"text": "start"})
-	rec := readFake(t, filepath.Join(n.cfg.StateDir, "cto"))
-	if !n.d.isCTOPeer(rec.ChildPid) {
-		t.Fatal("CTO child was refused")
+	job := startThrowaway(t, false)
+	token, ok := procToken(job.pid)
+	if !ok {
+		t.Fatal("no process token")
+	}
+	n.d.claudeCTO.root.Store(&claudeRoleRoot{pid: job.pid, token: token})
+	defer n.d.claudeCTO.root.Store(nil)
+	if !n.d.isCTOPeer(job.pid) {
+		t.Fatal("the CTO's job was refused")
 	}
 	if n.d.isCTOPeer(os.Getpid()) {
 		t.Fatal("unrelated process was accepted")
@@ -512,14 +155,13 @@ func testCTOPrivatePeerGate(t *testing.T) {
 	}
 }
 
-func TestCTOToolsThroughFakeOpenCode(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOToolsThroughFakeOpenCode)
-}
-
-func testCTOToolsThroughFakeOpenCode(t *testing.T) {
+// The CTO's tools work end to end over `agent-net cto-mcp --codex`.
+func TestCTOToolsThroughCodexMCP(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	f := startFakeShared(t)
+	f.autoTurn = true
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, WorkerSettings{}, nil)
+	w := startWorkerNode(t, g, WorkerSettings{}, codexCTOConfig(f))
 	repo := newRepo(t, "shop")
 	w.register(t, repo)
 	w.cli.mustCall(protocol.OpWorkerProfileAdd, protocol.WorkerProfileRequest{Harness: "opencode", Model: "fake/m1"})
@@ -527,58 +169,22 @@ func testCTOToolsThroughFakeOpenCode(t *testing.T) {
 	w.cli.mustCall(protocol.OpScoresSet, protocol.ScoreSetRequest{Model: "fake/m1", Score: &score})
 	w.cli.mustCall(protocol.OpWorkerProvidersSet, protocol.WorkerProviders{Providers: []string{"fake"}})
 	peer, _ := helloPi(t, w.node, "target", "/w/target", true)
-	w.cli.mustCall("cto_send", map[string]string{"text": "start"})
-	rec := readFake(t, filepath.Join(w.cfg.StateDir, "cto"))
-	base := w.d.cto.base
-	password := rec.Env["OPENCODE_SERVER_PASSWORD"]
-	call := func(name string, args any) {
+	setCTOHarness(t, w.cli, "codex", "gpt-fake")
+	thread := ctoSendID(t, w.cli, "start")
+	sh := startShim(t, w.node, ctoShim)
+	call := func(name string, args map[string]any) {
 		t.Helper()
-		b, _ := json.Marshal(map[string]any{"name": name, "arguments": args})
-		req, _ := http.NewRequest("POST", base+"/fake/cto-tool", bytes.NewReader(b))
-		req.SetBasicAuth("opencode", password)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode != 200 {
-			t.Fatalf("%s HTTP %d: %s", name, resp.StatusCode, body)
-		}
-		var result struct {
-			IsError bool `json:"isError"`
-			Content []struct {
-				Text string `json:"text"`
-			} `json:"content"`
-		}
-		if json.Unmarshal(body, &result) != nil || result.IsError {
-			t.Fatalf("%s: %s", name, body)
+		if text, isErr := sh.tool(thread, name, args); isErr {
+			t.Fatalf("%s: %s", name, text)
 		}
 	}
-	callErr := func(name string, args any) string {
+	callErr := func(name string, args map[string]any) string {
 		t.Helper()
-		b, _ := json.Marshal(map[string]any{"name": name, "arguments": args})
-		req, _ := http.NewRequest("POST", base+"/fake/cto-tool", bytes.NewReader(b))
-		req.SetBasicAuth("opencode", password)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
+		text, isErr := sh.tool(thread, name, args)
+		if !isErr {
+			t.Fatalf("%s: want error, got %s", name, text)
 		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode != 200 {
-			t.Fatalf("%s HTTP %d: %s", name, resp.StatusCode, body)
-		}
-		var result struct {
-			IsError bool `json:"isError"`
-			Content []struct {
-				Text string `json:"text"`
-			} `json:"content"`
-		}
-		if json.Unmarshal(body, &result) != nil || !result.IsError || len(result.Content) == 0 {
-			t.Fatalf("%s: want error, got %s", name, body)
-		}
-		return result.Content[0].Text
+		return text
 	}
 	call("graph_change", map[string]any{"action": "node_add", "name": "architecture"})
 	call("graph_change", map[string]any{"action": "node_add", "name": "component"})
@@ -687,14 +293,9 @@ func testCTOToolsThroughFakeOpenCode(t *testing.T) {
 }
 
 func TestCTOUndoBeforeFirstMessageIsKept(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOUndoBeforeFirstMessageIsKept)
-}
-
-func testCTOUndoBeforeFirstMessageIsKept(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
+	n, _, _ := startCodexCTONode(t)
 	cli := cliClient(t, n)
+	setCTOHarness(t, cli, "codex", "gpt-fake")
 	// The CTO session is not registered before its first start, so read the
 	// timeline the way session_text does behind its name check.
 	actions := func() []string {
@@ -721,8 +322,8 @@ func testCTOUndoBeforeFirstMessageIsKept(t *testing.T) {
 	if lines := actions(); len(lines) != 1 || !strings.Contains(lines[0], "undid graph change") {
 		t.Fatalf("undo: %+v", lines)
 	}
-	if _, err := os.Stat(filepath.Join(n.cfg.StateDir, "cto")); !os.IsNotExist(err) {
-		t.Fatalf("undo started server: %v", err)
+	if thread, err := n.d.ctoConversation("codex"); err != nil || thread != "" {
+		t.Fatalf("undo started a thread: %q %v", thread, err)
 	}
 	cli.mustCall("cto_send", map[string]string{"text": "hello"})
 	if lines := actions(); len(lines) != 1 {
@@ -736,55 +337,8 @@ func testCTOUndoBeforeFirstMessageIsKept(t *testing.T) {
 	}
 }
 
-func TestCTOEventsIncludeAcceptedPromptFailure(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOEventsIncludeAcceptedPromptFailure)
-}
-
-func testCTOEventsIncludeAcceptedPromptFailure(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
-	cli := cliClient(t, n)
-	cli.mustCall("cto_send", map[string]string{"text": "FAKE:ctofail"})
-	if got := ctoTimelineText(t, cli); !strings.Contains(got, "unknown model") {
-		t.Fatalf("failure missing: %s", got)
-	}
-}
-
-// The first message of a CTO conversation carries its charter block in front of
-// the owner's text (ctoFirstTurn), joined by a blank line. A later message is the
-// owner's text alone. The timeline hides the block (hideStartBlocks); the
-// harness keeps it.
+// ctoCharterHead starts the charter block of a CTO's first message.
 const ctoCharterHead = "[agent-net] Your agent charter:"
-
-// ownerTextOf returns the owner's text of a CTO message, without its start block.
-func ownerTextOf(text string) string {
-	if !strings.HasPrefix(text, ctoCharterHead) {
-		return text
-	}
-	if i := strings.Index(text, "\n\n"); i >= 0 {
-		return text[i+2:]
-	}
-	return text
-}
-
-func TestCTOEnterOpenCode(t *testing.T) {
-	withFakeOpenCodeRouteSets(t, testCTOEnterOpenCode)
-}
-
-func testCTOEnterOpenCode(t *testing.T) {
-	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-	g := startGateway(t, t.TempDir(), "")
-	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) { c.HarnessPaths = map[string]string{"opencode": os.Args[0]} }})
-	cli := cliClient(t, n)
-	var plan protocol.EnterPlan
-	if err := json.Unmarshal(cli.mustCall("cto_enter", nil), &plan); err != nil {
-		t.Fatal(err)
-	}
-	if len(plan.Argv) != 5 || plan.Argv[1] != "--server" || plan.Argv[3] != "--session" || plan.Env["OPENCODE_SERVER_PASSWORD"] == "" {
-		t.Fatalf("plan: %+v", plan)
-	}
-}
 
 func TestCTOBriefProjectResearchAndCharters(t *testing.T) {
 	for _, want := range []string{
@@ -842,35 +396,5 @@ func TestCTOLearnedProjectPlacement(t *testing.T) {
 	}
 	if !strings.Contains(ctoBrief, "cto_placement_memory") {
 		t.Fatal("brief does not read placement memory")
-	}
-}
-
-// A read of a stopped OpenCode CTO shows the line that says it is stopped and
-// starts no private server. The conversation lives in the private server, so
-// there is no saved copy to show.
-func TestStoppedOpenCodeCTOReadStartsNothing(t *testing.T) {
-	f := startCTOCompactionFixture(t)
-	f.send(t, "hello opencode")
-	eventually(t, "the live timeline shows the message", func() bool {
-		return strings.Contains(ctoTimelineText(t, f.cli), "hello opencode")
-	})
-	if _, err := f.n.d.stopCTOSession(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	f.n.d.cto.mu.Lock()
-	cmd := f.n.d.cto.cmd
-	f.n.d.cto.mu.Unlock()
-	if cmd != nil {
-		t.Fatal("the CTO still runs after the owner stop")
-	}
-	raw := ctoTimelineText(t, f.cli)
-	f.n.d.cto.mu.Lock()
-	cmd = f.n.d.cto.cmd
-	f.n.d.cto.mu.Unlock()
-	if cmd != nil {
-		t.Fatal("reading the timeline started the stopped OpenCode CTO")
-	}
-	if !strings.Contains(raw, "The CTO is stopped") {
-		t.Fatalf("the timeline does not say the CTO is stopped: %s", raw)
 	}
 }

@@ -94,7 +94,8 @@ func (d *Daemon) setupRoleModels(ctx context.Context) (protocol.RoleSetupResult,
 			}
 		}
 		if change.Key == protocol.RoleModelsKey(protocol.RoleCTO) {
-			if _, err := d.ctoSettings(ctx, protocol.CTOSettingsRequest{Models: &result.Models}); err != nil {
+			models := ctoSetupModels(result.Models)
+			if _, err := d.ctoSettings(ctx, protocol.CTOSettingsRequest{Models: &models}); err != nil {
 				return result, fmt.Errorf("save the CTO's role models: %w", err)
 			}
 		}
@@ -117,7 +118,11 @@ func existingNetworkRoles(snapshot settings.Snapshot, network protocol.RoleNetwo
 			result.Kept = append(result.Kept, role)
 		} else {
 			result.Unset = append(result.Unset, role)
-			if list, err := protocol.ParseRoleModels(snapshot.String(key, settings.Where{})); err == nil && len(list) > 0 {
+			list, err := protocol.ParseRoleModels(snapshot.String(key, settings.Where{}))
+			if role == protocol.RoleCTO {
+				list = ctoEntries(list)
+			}
+			if err == nil && len(list) > 0 {
 				result.Defaults[role] = list[0].Display()
 			}
 		}
@@ -163,7 +168,7 @@ func (d *Daemon) setupCTOAlreadyChosen(snapshot settings.Snapshot) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	if active != "" || opencode != "" || claude != "" || codex != "" || (harness != "" && harness != "opencode") ||
+	if active != "" || opencode != "" || claude != "" || codex != "" || harness == "codex" ||
 		(models != "" && models != snapshot.String(protocol.RoleModelsKey(protocol.RoleCTO), settings.Where{})) || d.ctoRunning() {
 		return true, nil
 	}
@@ -181,11 +186,26 @@ func setupRoleChanges(snapshot settings.Snapshot, models []protocol.RoleModel) [
 	var changes []protocol.SettingsChange
 	for _, role := range []string{protocol.RoleCTO, protocol.RoleMerger} {
 		key := protocol.RoleModelsKey(role)
-		if !set[key] {
-			changes = append(changes, protocol.SettingsChange{Key: key, Level: "network", Scope: "network", Value: value})
+		if set[key] {
+			continue
 		}
+		list := value
+		if role == protocol.RoleCTO {
+			kept := ctoSetupModels(models)
+			if len(kept) == 0 {
+				continue
+			}
+			list, _ = json.Marshal(protocol.FormatRoleModels(kept))
+		}
+		changes = append(changes, protocol.SettingsChange{Key: key, Level: "network", Scope: "network", Value: list})
 	}
 	return changes
+}
+
+// ctoSetupModels are the probed models the CTO can run on. The merger also runs
+// on harnesses the CTO does not.
+func ctoSetupModels(models []protocol.RoleModel) []protocol.RoleModel {
+	return slices.DeleteFunc(slices.Clone(models), func(m protocol.RoleModel) bool { return protocol.CheckCTOHarness(m.Harness) != nil })
 }
 
 // chooseSetupRoleModels probes each installed role harness once, in the

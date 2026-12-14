@@ -270,34 +270,26 @@ func requireNoHerdrCalls(t *testing.T, log string) {
 // The CTO opens like any session: the TUI in the owner's herdr hands over
 // its pane.
 func TestEnterCTOInOwnerHerdrHandsOverPane(t *testing.T) {
-	for _, harness := range []string{"claude", "opencode"} {
-		t.Run(harness, func(t *testing.T) {
-			_, log := fakeOpenHerdr(t)
-			t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
-			sessions, _ := useFakeClaude(t)
-			g := startGateway(t, t.TempDir(), "")
-			n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) {
-				c.ClaudeSessionsDir = sessions
-				c.HarnessPaths = map[string]string{harness: os.Args[0]}
-			}})
-			cli := cliClient(t, n)
-			cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &harness})
-			cli.mustCall("cto_enter", nil) // register the CTO; no TUI location, so no view
-			var p protocol.EnterPlan
-			q := inHerdrEnter(protocol.EnterRequest{SessionID: protocol.CTONodeName}, fakeHerdrSocket(log))
-			if err := json.Unmarshal(cli.mustCall("session_enter", q), &p); err != nil {
-				t.Fatal(err)
-			}
-			want := "--server"
-			if harness == "claude" {
-				want = "attach " + n.d.claudeCTO.ref
-			}
-			if p.OpenedHerdr || !strings.Contains(strings.Join(p.Argv, " "), want) {
-				t.Errorf("plan %+v, want %q", p, want)
-			}
-			requireNoHerdrCalls(t, log)
-		})
+	_, log := fakeOpenHerdr(t)
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	sessions, _ := useFakeClaude(t)
+	g := startGateway(t, t.TempDir(), "")
+	n := startNode(t, g, nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) {
+		c.ClaudeSessionsDir = sessions
+		c.HarnessPaths = map[string]string{"claude": os.Args[0]}
+	}})
+	cli := cliClient(t, n)
+	cli.mustCall("cto_enter", nil) // register the CTO; no TUI location, so no view
+	var p protocol.EnterPlan
+	q := inHerdrEnter(protocol.EnterRequest{SessionID: protocol.CTONodeName}, fakeHerdrSocket(log))
+	if err := json.Unmarshal(cli.mustCall("session_enter", q), &p); err != nil {
+		t.Fatal(err)
 	}
+	want := "attach " + n.d.claudeCTO.ref
+	if p.OpenedHerdr || !strings.Contains(strings.Join(p.Argv, " "), want) {
+		t.Errorf("plan %+v, want %q", p, want)
+	}
+	requireNoHerdrCalls(t, log)
 }
 
 // A worker opens no view by itself: a view would take the owner's focus and,

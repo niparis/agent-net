@@ -15,7 +15,7 @@ import (
 func TestCTONetworkMessages(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, WorkerSettings{}, nil)
+	w := startClaudeNode(t, g, WorkerSettings{})
 	peer, _ := helloPi(t, w.node, "peer", "/w/peer", true)
 	w.cli.mustCall("cto_send", map[string]string{"text": "start"})
 	caller := w.d.ctoReadConn()
@@ -95,7 +95,7 @@ func TestCTONetworkMessages(t *testing.T) {
 func TestCTOPeerInputDoesNotRegisterSession(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, WorkerSettings{}, nil)
+	w := startClaudeNode(t, g, WorkerSettings{})
 	w.cli.mustCall("cto_send", map[string]string{"text": "start"})
 	id := w.d.ctoSessionID()
 	other, _, err := g.gw.Store().CreateNode("other", "linux")
@@ -119,8 +119,9 @@ func TestCTOPeerInputDoesNotRegisterSession(t *testing.T) {
 
 func TestCTONetworkReplyDelivered(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	t.Setenv(envFakeClaudeTranscribe, "1") // the timeline is read from it
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, WorkerSettings{}, nil)
+	w := startClaudeNode(t, g, WorkerSettings{})
 	peer, target := helloPi(t, w.node, "reply-peer", "/w/peer", true)
 	w.cli.mustCall("cto_send", map[string]string{"text": "start"})
 	raw, _ := json.Marshal(map[string]string{"to": target, "body": "question"})
@@ -157,17 +158,20 @@ func TestCTOReplyFollowsHarnessSwitch(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	sessions, _ := useFakeClaude(t)
 	adapter := &recordingCTOClaude{fsClaudeAdapter: &fsClaudeAdapter{dir: sessions}, received: make(chan string, 10)}
+	f := startFakeShared(t)
+	f.autoTurn = true
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{cmdline: "pi", detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) {
 		c.ClaudeSessionsDir = sessions
 		c.Adapters = append(c.Adapters, adapter)
-		c.HarnessPaths = map[string]string{"claude": os.Args[0], "opencode": os.Args[0]}
+		c.HarnessPaths = map[string]string{"claude": os.Args[0]}
+		codexCTOConfig(f)(c)
 	}})
 	cli := cliClient(t, n)
 	peer, target := helloPi(t, n, "switch-peer", "/w/peer", true)
-	harness := "opencode"
+	harness := "codex"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &harness})
-	cli.mustCall("cto_send", map[string]string{"text": "start open"})
+	cli.mustCall("cto_send", map[string]string{"text": "start codex"})
 	send := func(body string) protocol.Message {
 		raw, _ := json.Marshal(map[string]string{"to": target, "body": body})
 		if _, err := n.d.runCTOTool(context.Background(), "agent_message_send", raw); err != nil {
@@ -175,7 +179,7 @@ func TestCTOReplyFollowsHarnessSwitch(t *testing.T) {
 		}
 		return peer.nextPush()
 	}
-	first := send("from open")
+	first := send("from codex")
 	harness = "claude"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &harness})
 	peer.mustCall("reply", map[string]string{"message_id": first.ID, "body": "to claude"})
@@ -188,8 +192,8 @@ func TestCTOReplyFollowsHarnessSwitch(t *testing.T) {
 		t.Fatal("reply did not reach Claude")
 	}
 	second := send("from claude")
-	harness = "opencode"
+	harness = "codex"
 	cli.mustCall("cto_settings", protocol.CTOSettingsRequest{Harness: &harness})
-	peer.mustCall("reply", map[string]string{"message_id": second.ID, "body": "to open"})
-	eventually(t, "reply in OpenCode", func() bool { return strings.Contains(ctoTimelineText(t, cli), "to open") })
+	peer.mustCall("reply", map[string]string{"message_id": second.ID, "body": "to codex"})
+	eventually(t, "reply in Codex", func() bool { return strings.Contains(ctoTimelineText(t, cli), "to codex") })
 }

@@ -162,7 +162,7 @@ settings:
     default: ""
     live: true
   - key: sessions.compaction_threshold_percent
-    description: Compact a persistent non-worker session when its context fill reaches this percent. Claude, OpenCode (including the CTO), Codex and pi support compaction. A harness with no compaction command is reported on its session row.
+    description: Compact a persistent non-worker session when its context fill reaches this percent. Claude (including the CTO), OpenCode, Codex and pi support compaction. A harness with no compaction command is reported on its session row.
     kind: advice
     type: int
     min: 1
@@ -229,7 +229,6 @@ settings:
     type: string
     levels: [network]
     default: |-
-      opencode ·
       claude · anthropic · opus
     live: true
   - key: merger.models

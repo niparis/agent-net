@@ -39,7 +39,7 @@ func TestRoleListWireForm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = `{"model":"opus","harness":"claude","opencode_model":"","claude_model":"","models":[{"harness":"codex","provider":"openai","model":"gpt-6.1-sol","effort":"high"}]}`
+	want = `{"model":"opus","harness":"claude","claude_model":"","models":[{"harness":"codex","provider":"openai","model":"gpt-6.1-sol","effort":"high"}]}`
 	if string(got) != want {
 		t.Fatalf("cto settings\n got %s\nwant %s", got, want)
 	}

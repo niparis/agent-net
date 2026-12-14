@@ -26,7 +26,7 @@ func (d *Daemon) ctoSettings(ctx context.Context, in protocol.CTOSettingsRequest
 		return protocol.CTOSettings{}, err
 	}
 	if remote.Harness == "" {
-		remote.Harness = "opencode"
+		remote.Harness = "claude"
 	}
 	remote.Title = protocol.CTOTitleOrDefault(remote.Title)
 	title := remote.Title
@@ -123,7 +123,6 @@ func (d *Daemon) ctoSettings(ctx context.Context, in protocol.CTOSettingsRequest
 	if in.Model != nil || in.Harness != nil || in.Title != nil || in.Models != nil {
 		remote.Model = perHarness.of(harness)
 		remote.Harness = harness
-		remote.OpenCodeModel = perHarness.OpenCode
 		remote.ClaudeModel = perHarness.Claude
 		remote.CodexModel = perHarness.Codex
 		remote.Models = models
@@ -135,7 +134,6 @@ func (d *Daemon) ctoSettings(ctx context.Context, in protocol.CTOSettingsRequest
 
 	out := remote
 	out.Harness = harness
-	out.OpenCodeModel = perHarness.OpenCode
 	out.ClaudeModel = perHarness.Claude
 	out.CodexModel = perHarness.Codex
 	out.Model = perHarness.of(harness)
@@ -219,8 +217,7 @@ func (d *Daemon) migrateCTOModelSettingsOnce(legacy protocol.CTOSettings) error 
 	}
 	defer tx.Rollback()
 	var migrated int
-	var oldOpenCodeModel string
-	err = tx.QueryRow(`SELECT models_migrated, opencode_model FROM cto WHERE id=1`).Scan(&migrated, &oldOpenCodeModel)
+	err = tx.QueryRow(`SELECT models_migrated FROM cto WHERE id=1`).Scan(&migrated)
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
@@ -228,19 +225,12 @@ func (d *Daemon) migrateCTOModelSettingsOnce(legacy protocol.CTOSettings) error 
 		return tx.Commit()
 	}
 	model := legacy.Model
-	if model == "" {
-		model = oldOpenCodeModel
-	}
-	openCodeModel, claudeModel := "", ""
-	provider, id, hasProvider := strings.Cut(model, "/")
-	if hasProvider && provider != "" && id != "" {
-		openCodeModel = model
-	} else {
-		claudeModel = model
+	if strings.Contains(model, "/") {
+		model = "" // a provider/model name was an OpenCode model
 	}
 	harness := legacy.Harness
 	if protocol.CheckCTOHarness(harness) != nil {
-		harness = "opencode"
+		harness = "claude"
 	}
 	// The ordered list migrates in the same step (decision 0162). A saved
 	// model becomes a one-entry list; a fresh install takes the setting's
@@ -252,9 +242,9 @@ func (d *Daemon) migrateCTOModelSettingsOnce(legacy protocol.CTOSettings) error 
 	if models == "" {
 		models = d.SettingsSnapshot().String(protocol.RoleModelsKey(protocol.RoleCTO), settings.Where{})
 	}
-	_, err = tx.Exec(`INSERT INTO cto(id,session_id,active_harness,active_model,opencode_model,claude_model,models,models_migrated)
-VALUES(1,'',?,?,?,?,?,1)
-ON CONFLICT(id) DO UPDATE SET active_harness=excluded.active_harness,active_model=excluded.active_model,opencode_model=excluded.opencode_model,claude_model=excluded.claude_model,models=excluded.models,models_migrated=1`, harness, model, openCodeModel, claudeModel, models)
+	_, err = tx.Exec(`INSERT INTO cto(id,session_id,active_harness,active_model,claude_model,models,models_migrated)
+VALUES(1,'',?,?,?,?,1)
+ON CONFLICT(id) DO UPDATE SET active_harness=excluded.active_harness,active_model=excluded.active_model,claude_model=excluded.claude_model,models=excluded.models,models_migrated=1`, harness, model, model, models)
 	if err != nil {
 		return err
 	}
@@ -263,33 +253,31 @@ ON CONFLICT(id) DO UPDATE SET active_harness=excluded.active_harness,active_mode
 
 // ctoHarnessModels is the model each CTO harness keeps, so a switch back to a
 // harness keeps the model it had.
-type ctoHarnessModels struct{ OpenCode, Claude, Codex string }
+type ctoHarnessModels struct{ Claude, Codex string }
 
 func (m ctoHarnessModels) of(harness string) string {
-	switch harness {
-	case "claude":
-		return m.Claude
-	case "codex":
+	if harness == "codex" {
 		return m.Codex
 	}
-	return m.OpenCode
+	return m.Claude
 }
 
 func (m *ctoHarnessModels) set(harness, model string) {
-	switch harness {
-	case "claude":
-		m.Claude = model
-	case "codex":
+	if harness == "codex" {
 		m.Codex = model
-	default:
-		m.OpenCode = model
+	} else {
+		m.Claude = model
 	}
 }
 
-// checkCTOModelList refuses a list of Pi entries only, with the Pi reason. The
+// checkCTOModelList refuses an OpenCode entry, and a list of Pi entries only,
+// with the Pi reason. The
 // gate drops a Pi entry from a mixed list with the same reason, and refuses
 // other entries this machine cannot run when the CTO starts (decision 0171).
 func checkCTOModelList(models []protocol.RoleModel) error {
+	if len(ctoEntries(models)) != len(models) {
+		return protocol.CheckCTOHarness("opencode")
+	}
 	for _, m := range models {
 		if m.Harness != "pi" {
 			return nil
@@ -302,14 +290,32 @@ func checkCTOModelList(models []protocol.RoleModel) error {
 }
 
 func (d *Daemon) localCTOModelSettings() (models ctoHarnessModels, harness string, err error) {
-	err = d.st.db.QueryRow(`SELECT opencode_model,claude_model,codex_model,active_harness FROM cto WHERE id=1`).Scan(&models.OpenCode, &models.Claude, &models.Codex, &harness)
+	var list string
+	err = d.st.db.QueryRow(`SELECT claude_model,codex_model,active_harness,models FROM cto WHERE id=1`).Scan(&models.Claude, &models.Codex, &harness, &list)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ctoHarnessModels{}, "opencode", nil
+		return ctoHarnessModels{}, "claude", nil
 	}
-	if err == nil && harness == "" {
-		harness = "opencode"
+	if err == nil {
+		harness = ctoStoredHarness(harness, list)
 	}
 	return
+}
+
+// ctoStoredHarness is the harness of a stored CTO row. A row may name none, or
+// OpenCode, which ran the CTO on older installs and is still the column's
+// default: it moves to the first harness of its list that runs the CTO, else to
+// Claude.
+func ctoStoredHarness(stored, list string) string {
+	if protocol.CheckCTOHarness(stored) == nil {
+		return stored
+	}
+	models, _ := protocol.ParseRoleModels(list)
+	for _, m := range models {
+		if protocol.CheckCTOHarness(m.Harness) == nil {
+			return m.Harness
+		}
+	}
+	return "claude"
 }
 
 // roleModelForHarness is the first list entry for one harness, when the saved

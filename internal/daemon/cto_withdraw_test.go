@@ -15,7 +15,7 @@ import (
 func TestCTOWithdrawsItsUndeliveredMessage(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, WorkerSettings{}, nil)
+	w := startClaudeNode(t, g, WorkerSettings{})
 	_, target := helloPi(t, w.node, "withdraw-peer", "/w/peer", false)
 	w.cli.mustCall("cto_send", map[string]string{"text": "start"})
 	ctx := context.Background()
@@ -40,7 +40,7 @@ func TestCTOWithdrawsItsUndeliveredMessage(t *testing.T) {
 func TestCTOWithdrawRefusesDeliveredMessage(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, WorkerSettings{}, nil)
+	w := startClaudeNode(t, g, WorkerSettings{})
 	peer, target := helloPi(t, w.node, "delivered-peer", "/w/peer", true)
 	w.cli.mustCall("cto_send", map[string]string{"text": "start"})
 	ctx := context.Background()
@@ -67,7 +67,7 @@ func TestCTOWithdrawRefusesDeliveredMessage(t *testing.T) {
 func TestCTOWithdrawsOlderBacklog(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	w := startWorkerNode(t, g, WorkerSettings{}, nil)
+	w := startClaudeNode(t, g, WorkerSettings{})
 	_, target := helloPi(t, w.node, "backlog-peer", "/w/peer", false)
 	w.cli.mustCall("cto_send", map[string]string{"text": "start"})
 	ctx := context.Background()

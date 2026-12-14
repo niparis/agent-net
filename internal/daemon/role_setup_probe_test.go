@@ -86,7 +86,6 @@ func TestRoleSetupIsOwnerOnly(t *testing.T) {
 }
 
 func TestRoleSetupStartsCTO(t *testing.T) {
-	t.Setenv(envFakeCodex, "1")
 	g := startGateway(t, t.TempDir(), "")
 	f := startFakeShared(t)
 	detect := func(context.Context) []protocol.HarnessInfo {
@@ -106,9 +105,12 @@ func TestRoleSetupStartsCTO(t *testing.T) {
 	if err := n.d.startSetupRoles(context.Background(), []string{"cto"}); err != nil {
 		t.Fatal(err)
 	}
-	cto := readCodex(t, codexCTODir(n.node), func(r fakeCodexRecord) bool { return len(r.Turns) > 0 })
-	if len(cto.Turns) == 0 {
-		t.Fatal("CTO got no first turn")
+	thread, err := n.d.ctoConversation("codex")
+	if err != nil || thread == "" {
+		t.Fatalf("CTO thread %q %v", thread, err)
+	}
+	if q := f.queue(); len(q) != 1 || q[0].Thread != thread {
+		t.Fatalf("CTO got no first turn: %v", q)
 	}
 }
 

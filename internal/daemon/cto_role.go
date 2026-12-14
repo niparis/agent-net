@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/settings"
@@ -20,12 +21,12 @@ import (
 func (d *Daemon) ctoRoleModels(ctx context.Context) ([]protocol.RoleModel, error) {
 	var raw, harness, activeModel string
 	var perHarness ctoHarnessModels
-	err := d.st.db.QueryRow(`SELECT models, active_harness, active_model, opencode_model, claude_model, codex_model FROM cto WHERE id=1`).
-		Scan(&raw, &harness, &activeModel, &perHarness.OpenCode, &perHarness.Claude, &perHarness.Codex)
+	err := d.st.db.QueryRow(`SELECT models, active_harness, active_model, claude_model, codex_model FROM cto WHERE id=1`).
+		Scan(&raw, &harness, &activeModel, &perHarness.Claude, &perHarness.Codex)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		// A fresh install: the setting is the default list.
-		return d.roleModelsFromSetting(ctx, protocol.RoleCTO)
+		return d.ctoDefaultModels(ctx)
 	case err != nil:
 		return nil, err
 	case raw != "":
@@ -33,18 +34,40 @@ func (d *Daemon) ctoRoleModels(ctx context.Context) ([]protocol.RoleModel, error
 		if perr != nil {
 			return nil, fmt.Errorf("cto models: %w", perr)
 		}
-		return d.resolveRoleModels(ctx, models), nil
+		if kept := ctoEntries(models); len(kept) > 0 {
+			return d.resolveRoleModels(ctx, kept), nil
+		}
+		return d.ctoDefaultModels(ctx)
 	default:
 		// Today's value, as a one-entry list.
-		if harness == "" {
-			harness = "opencode"
+		name, model := ctoStoredHarness(harness, ""), activeModel
+		if name != harness {
+			model = "" // it named a model of the harness the row leaves
 		}
-		model := activeModel
 		if model == "" {
-			model = perHarness.of(harness)
+			model = perHarness.of(name)
 		}
-		return d.resolveRoleModels(ctx, []protocol.RoleModel{{Harness: harness, Model: model}}), nil
+		return d.resolveRoleModels(ctx, []protocol.RoleModel{{Harness: name, Model: model}}), nil
 	}
+}
+
+// ctoEntries is a model list without its OpenCode entries: OpenCode ran the CTO
+// on older installs. A Pi entry stays, so the gate can say why it is skipped.
+func ctoEntries(models []protocol.RoleModel) []protocol.RoleModel {
+	return slices.DeleteFunc(slices.Clone(models), func(m protocol.RoleModel) bool { return m.Harness == "opencode" })
+}
+
+// ctoDefaultModels is the list of the cto.models setting, or Claude when the
+// setting names no harness the CTO runs on.
+func (d *Daemon) ctoDefaultModels(ctx context.Context) ([]protocol.RoleModel, error) {
+	models, err := protocol.ParseRoleModels(d.SettingsSnapshot().String(protocol.RoleModelsKey(protocol.RoleCTO), settings.Where{}))
+	if err != nil {
+		return nil, fmt.Errorf("cto models: %w", err)
+	}
+	if models = ctoEntries(models); len(models) == 0 {
+		models = []protocol.RoleModel{{Harness: "claude"}}
+	}
+	return d.resolveRoleModels(ctx, models), nil
 }
 
 // roleModelsFromSetting reads one role's list from the settings recipe and
@@ -112,8 +135,8 @@ func defaultRoleModel(harness string, live []string) string {
 // per-harness columns keep the model of each harness runtime.
 func (d *Daemon) saveCTORoleModels(models []protocol.RoleModel, harness, model string) error {
 	raw := protocol.FormatRoleModels(models)
-	_, err := d.st.db.Exec(`UPDATE cto SET models=?, active_harness=?, active_model=?, opencode_model=CASE WHEN ?='opencode' THEN ? ELSE opencode_model END, claude_model=CASE WHEN ?='claude' THEN ? ELSE claude_model END, codex_model=CASE WHEN ?='codex' THEN ? ELSE codex_model END WHERE id=1`,
-		raw, harness, model, harness, model, harness, model, harness, model)
+	_, err := d.st.db.Exec(`UPDATE cto SET models=?, active_harness=?, active_model=?, claude_model=CASE WHEN ?='claude' THEN ? ELSE claude_model END, codex_model=CASE WHEN ?='codex' THEN ? ELSE codex_model END WHERE id=1`,
+		raw, harness, model, harness, model, harness, model)
 	return err
 }
 
@@ -172,10 +195,6 @@ func (d *Daemon) ctoPickForSettings(ctx context.Context, settings protocol.CTOSe
 	if err != nil {
 		return nil, protocol.RolePickResult{}, err
 	}
-	opencodeID, err := d.ctoSession()
-	if err != nil {
-		return nil, protocol.RolePickResult{}, err
-	}
 	claudeID, err := d.claudeCTOSession()
 	if err != nil {
 		return nil, protocol.RolePickResult{}, err
@@ -185,23 +204,8 @@ func (d *Daemon) ctoPickForSettings(ctx context.Context, settings protocol.CTOSe
 		return nil, protocol.RolePickResult{}, err
 	}
 	current := protocol.RoleModel{Harness: settings.Harness, Model: settings.Model}
-	pick, err := d.ctoPick(ctx, models, current, opencodeID != "" || claudeID != "" || codexID != "")
+	pick, err := d.ctoPick(ctx, models, current, claudeID != "" || codexID != "")
 	return models, pick, err
-}
-
-// ctoOpenCodeRoleSpec is the static CTO roleSpec used where the system prompt
-// is fixed at process start (OpenCode's opencode.json, which gets its dynamic
-// start block on the first turn via ctoFirstTurn).
-func (d *Daemon) ctoOpenCodeRoleSpec() roleSpec {
-	return roleSpec{
-		Name:          protocol.RoleCTO,
-		ErrorLabel:    "the CTO",
-		MCPProfile:    toolcatalog.RoleCTO,
-		AutoMemoryOff: true,
-		FullPower:     true,
-		InitialPrompt: ctoBrief,
-		Folder:        func() string { return filepath.Join(d.cfg.StateDir, protocol.RoleCTO) },
-	}
 }
 
 // ctoRoleSpec declares the CTO as a composable role (decision 0203): full
@@ -210,9 +214,15 @@ func (d *Daemon) ctoOpenCodeRoleSpec() roleSpec {
 // (owner decision 2026-11-13). The prompt reads the gateway, so build the spec
 // at a launch, not on every check.
 func (d *Daemon) ctoRoleSpec(ctx context.Context) roleSpec {
-	spec := d.ctoOpenCodeRoleSpec()
-	spec.InitialPrompt = d.ctoSystemPrompt(ctx)
-	return spec
+	return roleSpec{
+		Name:          protocol.RoleCTO,
+		ErrorLabel:    "the CTO",
+		MCPProfile:    toolcatalog.RoleCTO,
+		AutoMemoryOff: true,
+		FullPower:     true,
+		InitialPrompt: d.ctoSystemPrompt(ctx),
+		Folder:        func() string { return filepath.Join(d.cfg.StateDir, protocol.RoleCTO) },
+	}
 }
 
 // ctoClaudeStartInput is the CTO's Claude start: the launch options of its
@@ -244,48 +254,5 @@ func (d *Daemon) ctoClaudeJob() claudeRoleJob {
 				d.goBackground(func() { d.monitorClaudeCTO(ctx, ref, pid, token) })
 			}
 		},
-	}
-}
-
-// ctoCodexServer is the CTO's Codex session as a private app server on the
-// shared role engine (decision 0203, part 2C.7). Its launch options are
-// ctoRoleSpec. Its runtime record is d.codexCTO under cto.mu, whose pid
-// isCTOPeer reads to admit the server's process tree to cto-mcp. Its thread
-// is the CTO's stored Codex conversation.
-func (d *Daemon) ctoCodexServer() codexRoleServer {
-	return codexRoleServer{
-		Dir:       d.codexCTODir(),
-		Label:     "CTO Codex",
-		LogPrefix: "cto",
-		Spec:      d.ctoRoleSpec,
-		State:     &d.codexCTO,
-		Mu:        &d.cto.mu,
-		Thread: codexRoleThread{
-			Stored:  func() (string, error) { return d.ctoConversation("codex") },
-			Started: d.recordCodexCTOThread,
-			Loaded:  d.recordCodexCTOModelFromAnswer,
-		},
-		Note:    d.codexCTONote,
-		Answer:  d.codexCTOAnswer,
-		Changed: d.scheduleCTOPresence,
-	}
-}
-
-// ctoOpenCodeServer is the CTO's OpenCode session as a private server on the
-// shared role engine (decision 0203, part 2C.7). Its launch options are
-// ctoOpenCodeRoleSpec, since OpenCode reads them when the server starts. Its
-// runtime record is d.cto under cto.mu, whose pid isCTOPeer reads to admit
-// the server's process tree to cto-mcp.
-func (d *Daemon) ctoOpenCodeServer() openCodeRoleServer {
-	return openCodeRoleServer{
-		Label:     "CTO OpenCode",
-		LogPrefix: "cto",
-		Spec:      d.ctoOpenCodeRoleSpec,
-		State:     &d.cto.openCodeRoleRuntime,
-		Mu:        &d.cto.mu,
-		Ready:     d.checkOpenCodeCTOAgentAt,
-		Cleared:   d.cto.forgetConversationLocked,
-		Started:   d.startCTOCompactionLoop,
-		Changed:   d.scheduleCTOPresence,
 	}
 }

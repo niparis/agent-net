@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -40,9 +39,7 @@ func TestCTOEnterOnFreshInstallRegistersTheSession(t *testing.T) {
 func TestCTOEnterByNameDoesNotMoveAnotherMachinesCTO(t *testing.T) {
 	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
 	g := startGateway(t, t.TempDir(), "")
-	opts := nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: func(c *Config) {
-		c.HarnessPaths = map[string]string{"opencode": os.Args[0]}
-	}}
+	opts := nodeOpts{detect: fakeInventory, interval: time.Hour, cfg: claudeCTOConfig(t)}
 	host := startNode(t, g, opts)
 	cliClient(t, host).mustCall("cto_enter", nil)
 	ctoID := host.d.ctoSessionID()

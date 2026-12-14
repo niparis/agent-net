@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -766,11 +767,15 @@ func fakeClaudeSession() {
 			for sc.Scan() {
 				mu.Lock()
 				mcpIn.Write(append(append([]byte(nil), sc.Bytes()...), '\n'))
+				// Body is the fake adapter's line, Message the real one's.
 				var frame struct {
-					Body string `json:"body"`
+					Body    string `json:"body"`
+					Message struct {
+						Content string `json:"content"`
+					} `json:"message"`
 				}
 				if transcribe && json.Unmarshal(sc.Bytes(), &frame) == nil && !fakeClaudeDropInbox() {
-					userTurn(frame.Body)
+					userTurn(cmp.Or(frame.Body, frame.Message.Content))
 				}
 				mu.Unlock()
 			}
@@ -1088,8 +1093,9 @@ func (a *fsClaudeAdapter) DeliverCTO(ctx context.Context, target protocol.Sessio
 // DeliverCTOSystem frames agent-net's own prompt with its label, as the real
 // adapter's BuildCTOAgentFrame does.
 func (a *fsClaudeAdapter) DeliverCTOSystem(ctx context.Context, target protocol.SessionInfo, id, label, text string) Result {
-	body := fmt.Sprintf("<cross-session-message from-name=\"agent-net\" from-mode=\"prompting\" msg-id=\"%s\">\n[agent-net: %s]\n\n%s\n</cross-session-message>", id, label, text)
-	return a.deliverBody(target, protocol.Message{ID: id, Body: text}, body)
+	// The real adapter's frame: a marker left alone in the body would end the
+	// timeline text early.
+	return a.deliverBody(target, protocol.Message{ID: id, Body: text}, CTOFirstPrompt(id, label, text))
 }
 
 // setFakeClaudeStatus records what the fake Claude session file says about a

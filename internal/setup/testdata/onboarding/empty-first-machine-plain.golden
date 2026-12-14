@@ -1,5 +1,5 @@
 daemon status         connected to https://gateway.example:7420 as node n_laptop
-cto model             install or sign in: Codex, OpenCode or Claude Code
+cto model             install or sign in: Claude Code or Codex
 merger model          install or sign in: Codex, OpenCode or Claude Code
 agent-net is running on laptop.
 

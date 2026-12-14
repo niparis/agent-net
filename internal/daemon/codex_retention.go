@@ -57,6 +57,17 @@ func (d *Daemon) releaseOwnerCodex(thread string) bool {
 	return true
 }
 
+// holdsOwnerCodex says whether the subscription to a thread is still open.
+func (d *Daemon) holdsOwnerCodex(thread string) bool {
+	d.ownerCodexMu.Lock()
+	sub := d.ownerCodex[thread]
+	d.ownerCodexMu.Unlock()
+	if rpc, ok := sub.(*codexRPC); ok {
+		return !rpc.isDead()
+	}
+	return sub != nil
+}
+
 // Adopt live threads without reviving entries whose Core runtime has shut down.
 // A background resume can keep its original CLI or IDE source.
 func (d *Daemon) adoptOwnerCodex(ctx context.Context) {
