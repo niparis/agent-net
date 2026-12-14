@@ -2,18 +2,12 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
-	"net/url"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/niparis/agent-net/internal/daemon/opencodeapi"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -40,15 +34,7 @@ func (d *Daemon) relaySessionStop(ctx context.Context, nodeID, id string) (proto
 	if owner == "" {
 		return protocol.SessionStopResult{}, errors.New("the owner session is not registered yet (is the gateway reachable?)")
 	}
-	data, err := d.call(ctx, protocol.FrameSessionStop, protocol.SessionRelay{Owner: owner, NodeID: nodeID, SessionID: id})
-	if err != nil {
-		return protocol.SessionStopResult{}, err
-	}
-	var res protocol.SessionStopResult
-	if err := json.Unmarshal(data, &res); err != nil {
-		return protocol.SessionStopResult{}, err
-	}
-	return res, nil
+	return decodeReply[protocol.SessionStopResult](d.call(ctx, protocol.FrameSessionStop, protocol.SessionRelay{Owner: owner, NodeID: nodeID, SessionID: id}))
 }
 
 // sessionStopLocal stops a session on this machine. It is also the gateway's
@@ -105,165 +91,22 @@ func (d *Daemon) stopLocalHarness(ctx context.Context, id string) (protocol.Sess
 	if name == "" {
 		name = cleanLine(info.NativeID)
 	}
-	result := protocol.SessionStopResult{Note: "Stopped " + name + ". The conversation is kept."}
-	terminalStop := func() (protocol.SessionStopResult, error) {
-		if _, err := d.stopTerminalSession(ctx, ls, info); err != nil {
-			return no(err)
-		}
-		if info.Harness == "codex" {
-			d.releaseOwnerCodex(info.NativeID)
-		}
-		return result, nil
-	}
+	in := sessionStopInput{ls: ls, info: info, id: id, name: name,
+		result: protocol.SessionStopResult{Note: "Stopped " + name + ". The conversation is kept."}}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	switch info.Harness {
-	case "codex":
-		// A refresh can drop a thread's row while its session is still known.
-		// Discovery also recorded where the thread runs, so that record decides
-		// too, and a shared thread never falls to the terminal lookup.
-		if a, ok := d.adapters["codex"].(*codexAdapter); ok && (a.isThread(info.NativeID) || info.Delivery == codexAppServerDelivery) {
-			d.markOwnerStop(ls, true)
-			if err := a.archive(ctx, info.NativeID); err != nil {
-				d.markOwnerStop(ls, false)
-				return no(fmt.Errorf("Codex could not stop %s: %w", name, err))
-			}
-			d.releaseOwnerCodex(info.NativeID)
-			result.Note = "Stopped " + name + ". The conversation is archived in Codex."
-			return result, nil
-		}
-		if info.Mode == protocol.ModeForeground || info.Status == "busy" {
-			return terminalStop()
-		}
-		if d.releaseOwnerCodex(info.NativeID) {
-			d.markOwnerStop(ls, true)
-			return result, nil
-		}
-		return terminalStop()
-	case "claude":
-		// Serialize an explicit stop with automatic wake validation and launch.
-		d.claudeStartMu.Lock()
-		defer d.claudeStartMu.Unlock()
-		p, ok := d.adapters["claude"].(EnterRefProvider)
-		if !ok {
-			return terminalStop()
-		}
-		kind, job := p.EnterRef(info.NativeID)
-		if kind != "bg" {
-			return terminalStop()
-		}
-		if job == "" && len(info.NativeID) >= 8 {
-			job = info.NativeID[:8]
-		}
-		if job == "" || strings.HasPrefix(job, "-") {
-			return no(errors.New("Claude background job ID is missing or invalid"))
-		}
-		bin, err := d.harnessBinary("claude")
-		if err != nil {
-			return no(err)
-		}
-		d.markOwnerStop(ls, true)
-		d.afterClaudeStop(job)
-		if err := exec.CommandContext(ctx, bin, "stop", job).Run(); err != nil {
-			d.markOwnerStop(ls, false)
-			return no(fmt.Errorf("Claude could not stop %s: %w", name, err))
-		}
-	case "opencode":
-		if info.Mode == protocol.ModeForeground {
-			return terminalStop()
-		}
-		service, err := d.ownerOpenCodeService()
-		if err != nil {
-			return no(fmt.Errorf("the OpenCode service is not running on %s", d.hostName()))
-		}
-		if info.Status == "busy" {
-			if info.NativeID == "" {
-				return no(errors.New("OpenCode session ID is missing"))
-			}
-			routes, err := d.discoverOpenCodeRoutes(ctx, service.URL, service.Password, "", service.identity)
-			if err != nil {
-				return no(fmt.Errorf("could not discover OpenCode routes: %w", err))
-			}
-			path, err := routes.Path(opencodeapi.Interrupt, info.NativeID)
-			if err != nil {
-				return no(err)
-			}
-			api := openCodeWorkerAPI(ctx, service.URL, service.Password)
-			directory := strings.ReplaceAll(url.QueryEscape(info.Cwd), "+", "%20")
-			_, status, err := api(opencodeapi.Interrupt.Method(), path, nil, "x-opencode-directory", directory)
-			if err == nil && status == http.StatusNotFound {
-				if fallback, ok := routes.InterruptFallback(info.NativeID); ok {
-					_, status, err = api(opencodeapi.Interrupt.Method(), fallback, nil, "x-opencode-directory", directory)
-				}
-			}
-			if err != nil {
-				return no(fmt.Errorf("could not interrupt the OpenCode turn: %w", err))
-			}
-			if status < 200 || status >= 300 {
-				return no(routes.HTTPError(opencodeapi.Interrupt, status))
-			}
-		}
-		d.mu.Lock()
-		ls.info.OpenCodeActivity = 0
-		ls.info.Status = "idle"
-		d.mu.Unlock()
-		// The conversation stays loaded in the shared service and its plugin
-		// stays connected, so the stop must outlive this connection and this
-		// daemon: the mark is what keeps the daemon from starting a turn here.
-		d.recordOpenCodeStop(ls)
-		if _, err := d.call(ctx, "session.remove", protocol.SessionRemove{SessionID: id, Closed: true}); err != nil {
-			d.liftOpenCodeStop("opencode", info.NativeID)
-			return no(err)
-		}
-		result.Note = "Closed " + name + ". The conversation is kept; press v to see ended sessions and Enter to reopen it."
-	case "pi":
-		h, found := findHerdrPane(info.PID)
-		fromServer := false
-		if !found {
-			h, found = findHerdrServer(info.PID)
-			fromServer = found
-		}
-		if !found {
-			return terminalStop()
-		}
-		bin := d.paneHerdr(h)
-		if bin == "" {
-			return terminalStop()
-		}
-		var panes []herdrPaneInfo
-		if fromServer {
-			var err error
-			panes, h.socket, err = d.herdrPanesFromServer(bin, h)
-			if err != nil {
-				return terminalStop()
-			}
-		} else {
-			var err error
-			panes, err = d.herdrPanes(bin, h.socket)
-			if err != nil {
-				return terminalStop()
-			}
-		}
-		// A pane of the owner's own herdr is read-only (decision 0154): the
-		// process is signalled instead.
-		if !d.isAgentNetHerdr(bin, h.socket) {
-			return terminalStop()
-		}
-		for _, pane := range panes {
-			if herdrIDRe.MatchString(pane.PaneID) && d.herdrHolds(bin, h.socket, pane.PaneID, pidChain(info.PID)) {
-				d.markOwnerStop(ls, true)
-				if _, err := d.herdrRun(bin, h.socket, "pane", "close", pane.PaneID); err != nil {
-					d.markOwnerStop(ls, false)
-					return no(fmt.Errorf("herdr could not stop %s: %w", name, err))
-				}
-				return result, nil
-			}
-		}
-		return terminalStop()
-	default:
-		return terminalStop()
+	if stopper, ok := d.sessionHarness(info.Harness).(sessionStopper); ok {
+		return stopper.stop(ctx, d, in)
 	}
-	return result, nil
+	return d.stopTerminalResult(ctx, in)
+}
+
+// stopTerminalResult stops a session through the terminal that holds it.
+func (d *Daemon) stopTerminalResult(ctx context.Context, in sessionStopInput) (protocol.SessionStopResult, error) {
+	if _, err := d.stopTerminalSession(ctx, in.ls, in.info); err != nil {
+		return protocol.SessionStopResult{}, err
+	}
+	return in.result, nil
 }
 
 // Mark the request before the harness exits, so discovery does not mistake an
@@ -272,65 +115,6 @@ func (d *Daemon) markOwnerStop(ls *localSession, stopped bool) {
 	d.mu.Lock()
 	ls.ownerStopped = stopped
 	d.mu.Unlock()
-}
-
-// recordOpenCodeStop marks an OpenCode session as stopped by the owner, in
-// memory and in the state database. The time is the clock of the OpenCode
-// plugin (Unix milliseconds), so a later hello can tell a turn after the stop
-// from the last turn before it.
-func (d *Daemon) recordOpenCodeStop(ls *localSession) {
-	d.markOwnerStop(ls, true)
-	at := time.Now().UnixMilli()
-	d.mu.Lock()
-	harness, native := ls.info.Harness, ls.info.NativeID
-	if d.ownerStopped == nil {
-		d.ownerStopped = map[string]int64{}
-	}
-	d.ownerStopped[key(harness, native)] = at
-	d.mu.Unlock()
-	if d.st == nil {
-		return
-	}
-	if err := d.st.saveOwnerStopped(harness, native, at); err != nil {
-		d.Logf("session.stop: could not keep the stop of %s/%s: %v", harness, native, err)
-	}
-}
-
-// ownerStoppedAt is when the owner stopped the session, or false for a session
-// the owner did not stop (or used again since).
-func (d *Daemon) ownerStoppedAt(harness, native string) (int64, bool) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	at, ok := d.ownerStopped[key(harness, native)]
-	return at, ok
-}
-
-// liftOpenCodeStop ends the stop mark of a session: the owner opened it again,
-// or a turn started in it. It does nothing for a session that is not marked.
-func (d *Daemon) liftOpenCodeStop(harness, native string) {
-	d.mu.Lock()
-	if ls := d.sessions[key(harness, native)]; ls != nil {
-		ls.ownerStopped = false
-	}
-	_, marked := d.ownerStopped[key(harness, native)]
-	delete(d.ownerStopped, key(harness, native))
-	d.mu.Unlock()
-	if !marked || d.st == nil {
-		return
-	}
-	if err := d.st.clearOwnerStopped(harness, native); err != nil {
-		d.Logf("session: could not lift the stop of %s/%s: %v", harness, native, err)
-	}
-}
-
-// reopenOpenCodeSession ends a close of an OpenCode session, at the gateway and
-// here.
-func (d *Daemon) reopenOpenCodeSession(ctx context.Context, sessionID, nativeID string) error {
-	if _, err := d.call(ctx, "session.remove", protocol.SessionRemove{SessionID: sessionID, Reopen: true}); err != nil {
-		return err
-	}
-	d.liftOpenCodeStop("opencode", nativeID)
-	return nil
 }
 
 // stopSessionProcess never signals a parent shell or a process that replaced

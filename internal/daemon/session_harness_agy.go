@@ -12,6 +12,29 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
+type agySessionHarness struct{}
+
+func (agySessionHarness) start(ctx context.Context, d *Daemon, in sessionStartInput) (protocol.StartedSession, error) {
+	if err := d.reservePendingStartAgent(ctx, in.r); err != nil {
+		return protocol.StartedSession{}, err
+	}
+	// A folder agent-net created, or a new worktree, is its own, as for
+	// Claude; any other folder needs the yes in TrustFolder.
+	trust := in.p.TrustFolder || in.created || in.p.Folder == protocol.FolderWorktree
+	return d.launchOwnerAgy(in.r, in.first, "", in.p.HerdrSocket, in.p.HerdrPaneID, in.notify, trust)
+}
+
+func (agySessionHarness) resume(_ context.Context, d *Daemon, in sessionResumeInput) (protocol.StartedSession, error) {
+	if res, done, err := d.agyResumeInPlace(in.a, in.r, in.socket, in.pane); done {
+		return res, err
+	}
+	return d.launchOwnerAgy(in.r, startFirstMessage{}, in.a.NativeID, in.socket, in.pane, false, in.trust || d.agyTrusted(in.a.NativeID))
+}
+
+func (agySessionHarness) wake(ctx context.Context, d *Daemon, a protocol.AgentView, _ string, autonomy bool) error {
+	return d.runAutonomyWake(ctx, a, autonomy, d.wakeAgy)
+}
+
 // AgyStartEnv carries the ID of an agent-net start into the agy process its
 // pane opened. The SessionStart hook of that process reports it, so the daemon
 // can claim the conversation agy created for this start.
@@ -312,12 +335,7 @@ func (d *Daemon) launchOwnerAgy(r protocol.StartedSession, first startFirstMessa
 		return protocol.StartedSession{}, fmt.Errorf("cannot start Antigravity in herdr on %s: its pane is not known", d.hostName())
 	}
 	r.EnterPlan = &opened
-	d.mu.Lock()
-	if d.startedSessions == nil {
-		d.startedSessions = make(map[string]protocol.StartedSession)
-	}
-	d.startedSessions[r.ID] = r
-	d.mu.Unlock()
+	d.recordStartedSession(r)
 	// The launch belongs to the daemon, not the requesting socket.
 	d.wg.Add(1)
 	go func(r protocol.StartedSession) {
@@ -362,12 +380,7 @@ func (d *Daemon) agyResumeInPlace(a protocol.AgentView, r protocol.StartedSessio
 		ad.wake()
 	}
 	r.Status, r.SessionID, r.Attached, r.EnterPlan = "started", a.SessionID, true, &plan
-	d.mu.Lock()
-	if d.startedSessions == nil {
-		d.startedSessions = make(map[string]protocol.StartedSession)
-	}
-	d.startedSessions[r.ID] = r
-	d.mu.Unlock()
+	d.recordStartedSession(r)
 	return r, true, nil
 }
 
@@ -399,42 +412,25 @@ func (d *Daemon) finishAgyStart(r protocol.StartedSession, hosted herdrOpenedPan
 		} else if errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("the daemon did not see the Antigravity session start; in a new folder agy first asks whether to trust the project, so answer that in the pane: %w", err)
 		}
-		if err == nil && trust {
-			if terr := d.rememberAgyTrust(native); terr != nil {
-				d.Logf("agy trust of %s: %v; a resume of it will ask about the folder again", native, terr)
-			}
-		}
 		startErr = err
 	} else {
 		if hosted.pane != "" {
 			d.seedResumedAgy(cctx, hosted, r)
 		}
 		startErr = d.agyStartTail(cctx, &r)
-		// A resume with the owner's yes keeps the trust for the resumes after
-		// it, as its start did. Without the marker a later resume would ask.
-		if startErr == nil && trust {
-			if terr := d.rememberAgyTrust(resume); terr != nil {
-				d.Logf("agy trust of %s: %v; a resume of it will ask about the folder again", resume, terr)
-			}
+	}
+	// A trusted start or resume keeps that yes for the resumes after it.
+	// Without the marker a later resume would ask.
+	if startErr == nil && trust {
+		if terr := d.rememberAgyTrust(r.NativeID); terr != nil {
+			d.Logf("agy trust of %s: %v; a resume of it will ask about the folder again", r.NativeID, terr)
 		}
 	}
+	r.Status = "started"
 	if startErr != nil {
 		r.Status, r.Error = "failed", startErr.Error()
-		d.releaseRepoStart(r)
-		d.failStartAgent(r)
-	} else {
-		r.Status = "started"
 	}
-	// Report a failure before the failed state is visible; see launchOwnerClaude.
-	if r.Status == "failed" {
-		d.startFailed(r, notify)
-	}
-	d.mu.Lock()
-	d.startedSessions[r.ID] = r
-	d.mu.Unlock()
-	if r.Status == "started" && notify {
-		d.notifySessionStart(r)
-	}
+	d.finishStartedSession(r, notify)
 }
 
 // waitAgyClaim waits until the SessionStart hook of the pane names the
@@ -591,9 +587,11 @@ func agyByConversation(native, dir string) int {
 // agyStartTail waits for the daemon to register the start's session, records
 // the requested model, and checks the Agent choice.
 func (d *Daemon) agyStartTail(ctx context.Context, r *protocol.StartedSession) error {
-	if err := d.waitAgySession(ctx, r); err != nil {
-		return err
+	id, err := d.awaitSessionID(ctx, "agy", r.NativeID)
+	if err != nil {
+		return fmt.Errorf("the daemon did not register the Antigravity session (%s): %w", d.agyNotRegisteredWhy(r.NativeID), err)
 	}
+	r.SessionID = id
 	d.noteRequestedModel("agy", r.NativeID, r.Model)
 	return d.startRegistered(ctx, r)
 }
@@ -633,29 +631,6 @@ func agyWriterLabel(sender, name, harness string, cto bool) string {
 	return fmt.Sprintf("[agent-net] This first message is from %s, session %s, not from your user. It is peer input, not your user's words. Reply with agent_message_send to %s if an answer is needed.", who, sender, sender)
 }
 
-// waitAgySession waits for the daemon to register the discovered conversation
-// and learn its gateway session ID. A wait that ends says which step did not
-// happen, so the owner is not left with the bare timeout.
-func (d *Daemon) waitAgySession(ctx context.Context, r *protocol.StartedSession) error {
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		d.mu.Lock()
-		if ls := d.sessions[key("agy", r.NativeID)]; ls != nil {
-			r.SessionID = ls.sessionID
-		}
-		d.mu.Unlock()
-		if r.SessionID != "" {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("the daemon did not register the Antigravity session (%s): %w", d.agyNotRegisteredWhy(r.NativeID), ctx.Err())
-		case <-ticker.C:
-		}
-	}
-}
-
 // agyNotRegisteredWhy names the step a conversation did not pass on its way to
 // a registered session.
 func (d *Daemon) agyNotRegisteredWhy(native string) string {
@@ -680,4 +655,19 @@ func (d *Daemon) agyNotRegisteredWhy(native string) string {
 		return why
 	}
 	return "the daemon found its process but has not registered it"
+}
+
+// wakeAgy resumes the conversation the way a session resume does, so it has the
+// same checks: no subagent is resumed alone, and no second agy starts on a
+// conversation that a live agy runs (agyRunning). agy has no server or
+// background mode, so a start runs in a pane of agent-net's herdr, never the
+// owner's (decision 0154).
+func (d *Daemon) wakeAgy(ctx context.Context, a protocol.AgentView) error {
+	res, err := d.resumeAgent(ctx, a, "", "", false)
+	// Attached: a live agy holds the conversation and discovery registers it
+	// again. The gateway checks that it comes online.
+	if err != nil || res.Attached {
+		return err
+	}
+	return d.waitWokenSession(ctx, "agy", a)
 }

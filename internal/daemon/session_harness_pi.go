@@ -3,10 +3,22 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
+
+type piSessionHarness struct{}
+
+func (piSessionHarness) start(ctx context.Context, d *Daemon, in sessionStartInput) (protocol.StartedSession, error) {
+	if err := d.reservePendingStartAgent(ctx, in.r); err != nil {
+		return protocol.StartedSession{}, err
+	}
+	return d.launchOwnerPi(in.r, in.first, "", in.p.HerdrSocket, in.p.HerdrPaneID, in.notify)
+}
+
+func (piSessionHarness) resume(_ context.Context, d *Daemon, in sessionResumeInput) (protocol.StartedSession, error) {
+	return d.launchOwnerPi(in.r, startFirstMessage{}, in.a.NativeID, in.socket, in.pane, false)
+}
 
 func (d *Daemon) launchOwnerPi(r protocol.StartedSession, first startFirstMessage, resume, socket, pane string, notify bool) (protocol.StartedSession, error) {
 	bin, err := d.harnessBinary("pi")
@@ -48,38 +60,16 @@ func (d *Daemon) launchOwnerPi(r protocol.StartedSession, first startFirstMessag
 		return protocol.StartedSession{}, fmt.Errorf("cannot start Pi in herdr on %s: %s", d.hostName(), opened.Note)
 	}
 	r.EnterPlan = &opened
-	d.mu.Lock()
-	if d.startedSessions == nil {
-		d.startedSessions = make(map[string]protocol.StartedSession)
-	}
-	d.startedSessions[r.ID] = r
-	d.mu.Unlock()
+	d.recordStartedSession(r)
 	// The launch belongs to the daemon, not the requesting socket.
 	d.wg.Add(1)
 	go func(r protocol.StartedSession) {
 		defer d.wg.Done()
 		cctx, cancel := context.WithTimeout(d.ctoCtx, timeout)
 		defer cancel()
-		ticker := time.NewTicker(25 * time.Millisecond)
-		defer ticker.Stop()
 		var startErr error
-		for r.SessionID == "" {
-			d.mu.Lock()
-			if ls := d.sessions[key("pi", r.NativeID)]; ls != nil {
-				r.SessionID = ls.sessionID
-			}
-			d.mu.Unlock()
-			if r.SessionID != "" {
-				break
-			}
-			select {
-			case <-cctx.Done():
-				startErr = fmt.Errorf("the daemon did not register the Pi session: %w", cctx.Err())
-			case <-ticker.C:
-			}
-			if startErr != nil {
-				break
-			}
+		if r.SessionID, startErr = d.awaitSessionID(cctx, "pi", r.NativeID); startErr != nil {
+			startErr = fmt.Errorf("the daemon did not register the Pi session: %w", startErr)
 		}
 		if startErr == nil {
 			d.noteRequestedModel("pi", r.NativeID, r.Model)
@@ -90,23 +80,58 @@ func (d *Daemon) launchOwnerPi(r protocol.StartedSession, first startFirstMessag
 				keepUnsentFirstMessage(&r, first)
 			}
 		}
+		r.Status = "started"
 		if startErr != nil {
 			r.Status, r.Error = "failed", startErr.Error()
-			d.releaseRepoStart(r)
-			d.failStartAgent(r)
-		} else {
-			r.Status = "started"
 		}
-		// Report a failure before the failed state is visible; see launchOwnerClaude.
-		if r.Status == "failed" {
-			d.startFailed(r, notify)
-		}
-		d.mu.Lock()
-		d.startedSessions[r.ID] = r
-		d.mu.Unlock()
-		if r.Status == "started" && notify {
-			d.notifySessionStart(r)
-		}
+		d.finishStartedSession(r, notify)
 	}(r)
 	return r, nil
+}
+
+func (piSessionHarness) stop(ctx context.Context, d *Daemon, in sessionStopInput) (protocol.SessionStopResult, error) {
+	ls, info, name := in.ls, in.info, in.name
+	h, found := findHerdrPane(info.PID)
+	fromServer := false
+	if !found {
+		h, found = findHerdrServer(info.PID)
+		fromServer = found
+	}
+	if !found {
+		return d.stopTerminalResult(ctx, in)
+	}
+	bin := d.paneHerdr(h)
+	if bin == "" {
+		return d.stopTerminalResult(ctx, in)
+	}
+	var panes []herdrPaneInfo
+	if fromServer {
+		var err error
+		panes, h.socket, err = d.herdrPanesFromServer(bin, h)
+		if err != nil {
+			return d.stopTerminalResult(ctx, in)
+		}
+	} else {
+		var err error
+		panes, err = d.herdrPanes(bin, h.socket)
+		if err != nil {
+			return d.stopTerminalResult(ctx, in)
+		}
+	}
+	// A pane of the owner's own herdr is read-only (decision 0154): the
+	// process is signalled instead.
+	if !d.isAgentNetHerdr(bin, h.socket) {
+		return d.stopTerminalResult(ctx, in)
+	}
+	for _, pane := range panes {
+		if herdrIDRe.MatchString(pane.PaneID) && d.herdrHolds(bin, h.socket, pane.PaneID, pidChain(info.PID)) {
+			d.markOwnerStop(ls, true)
+			if _, err := d.herdrRun(bin, h.socket, "pane", "close", pane.PaneID); err != nil {
+				d.markOwnerStop(ls, false)
+				return protocol.SessionStopResult{}, fmt.Errorf("herdr could not stop %s: %w", name, err)
+			}
+			return in.result, nil
+		}
+	}
+	return d.stopTerminalResult(ctx, in)
 }
