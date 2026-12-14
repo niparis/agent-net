@@ -81,9 +81,22 @@ func TestRunExitsWhenInputEnds(t *testing.T) {
 
 func TestRunExitsWhenContextIsCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	r := startExitRun(t, ctx, nil)
+	// A killed program sends no quit. It closes its input reader while the read
+	// loop still uses it, a data race on Linux.
+	var quit atomic.Bool
+	r := startExitRun(t, ctx, func(env *runEnv) {
+		env.options = append(env.options, tea.WithFilter(func(_ tea.Model, msg tea.Msg) tea.Msg {
+			if _, ok := msg.(tea.QuitMsg); ok {
+				quit.Store(true)
+			}
+			return msg
+		}))
+	})
 	cancel()
 	r.wantExit(t)
+	if !quit.Load() {
+		t.Fatal("the program was killed, not quit")
+	}
 }
 
 // wedgedOutput stands for a dead PTY: once wedged, a write never returns.

@@ -42,7 +42,19 @@ func startTUIOnPTY(t *testing.T) (*exec.Cmd, *os.File) {
 		"AGENT_NET_SOCKET="+filepath.Join(dir, "none.sock"),
 		"AGENT_NET_GATEWAY_DATA="+filepath.Join(dir, "gateway"),
 		"AGENT_NET_CLAUDE_SESSIONS_DIR="+filepath.Join(dir, "claude"))
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+	// The race detector reports on stderr, which the terminal would swallow.
+	stderr, err := os.Create(filepath.Join(dir, "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		out, err := os.ReadFile(stderr.Name())
+		if t.Failed() && err == nil {
+			t.Logf("tui stderr:\n%s", out)
+		}
+		_ = stderr.Close()
+	})
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

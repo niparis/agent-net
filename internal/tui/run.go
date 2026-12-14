@@ -151,7 +151,7 @@ func run(ctx context.Context, src Source, env runEnv, versions ...string) error 
 	withExecContext(&m, runCtx)
 	// The caller's context is the only handler of SIGINT, SIGTERM and SIGHUP.
 	// Bubble Tea's own handler drops SIGTERM while an entered command runs.
-	opts := []tea.ProgramOption{tea.WithContext(runCtx), tea.WithoutSignalHandler()}
+	opts := []tea.ProgramOption{tea.WithoutSignalHandler()}
 	switch in := env.input.(type) {
 	case nil:
 	case *os.File:
@@ -167,7 +167,11 @@ func run(ctx context.Context, src Source, env runEnv, versions ...string) error 
 		}); ok {
 			receiver.SetUIPush(func(q protocol.UIRequest) { p.Send(q) })
 		}
+		// Quit, never tea.WithContext: Bubble Tea kills a program whose context
+		// ends and closes the input reader while its read loop still uses it.
+		stop := context.AfterFunc(runCtx, p.Quit)
 		final, err := p.Run()
+		stop()
 		if err == nil && runCtx.Err() == nil {
 			m = final.(Model)
 			if m.restart.requested {
