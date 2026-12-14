@@ -113,7 +113,11 @@ func TestWorkerDetailShowsContextAndTokens(t *testing.T) {
 
 func TestModelIsAlwaysAColumn(t *testing.T) {
 	for _, avail := range []int{46, 60, 80, 120} {
-		if !hasColumn(columns(avail, 12), "MODEL") {
+		found := false
+		for _, c := range columns(avail, 12) {
+			found = found || c.name == "MODEL"
+		}
+		if !found {
 			t.Errorf("%d columns: MODEL is gone", avail)
 		}
 	}

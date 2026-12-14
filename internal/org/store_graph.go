@@ -1497,14 +1497,3 @@ func (s *Store) CTOLastGraphID() (int64, error) {
 	err := s.db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM graph_history WHERE actor='cto' OR actor IN ('CTO (minor)','CTO (owner window)',?)`, protocol.CTOOwnerWordsActor).Scan(&id)
 	return id, err
 }
-
-// snapshotKeys lists the keys of a stored JSON snapshot.
-func snapshotKeys(raw string) map[string]bool {
-	var m map[string]json.RawMessage
-	_ = json.Unmarshal([]byte(raw), &m)
-	out := map[string]bool{}
-	for k := range m {
-		out[k] = true
-	}
-	return out
-}

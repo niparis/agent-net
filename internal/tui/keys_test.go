@@ -48,9 +48,6 @@ func TestHelpListsEveryBinding(t *testing.T) {
 			helpText = binding.label
 		}
 		helpText = strings.ReplaceAll(helpText, "CTO", m.ctoTitle())
-		if binding.action == actNotifications {
-			helpText = "desktop notifications"
-		}
 		if strings.Contains(help, helpText) {
 			continue
 		}
@@ -100,7 +97,7 @@ func stringIn(s string, list []string) bool {
 // the table cannot name an action that nothing reads.
 func TestKeyBindingsEveryActionHasAHandler(t *testing.T) {
 	shared := map[actionID]bool{
-		actNotifications: true, actQuit: true,
+		actQuit:  true,
 		actClose: true, actAllScreens: true, actDown: true, actUp: true, actPageDown: true,
 		actPageUp: true, actFirst: true, actLast: true,
 	}

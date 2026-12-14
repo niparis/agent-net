@@ -5,14 +5,6 @@ package tui
 // again (operator.IsSlow tells a slow answer from a refusal).
 const slowText = "slow, retrying"
 
-// deliverySlowText is the line of the changes list after a load timed out.
-func deliverySlowText(haveList bool) string {
-	if haveList {
-		return "Changes: " + slowText + ". Showing the last list."
-	}
-	return "Changes: " + slowText + "."
-}
-
 // screenNames are the names of the tabs in tabNames, as the daemon log and the
 // gateway counters show them.
 var screenNames = []string{"sessions", "graph", "quotas", "messages", "settings"}

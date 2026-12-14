@@ -95,12 +95,6 @@ func readStoodDown(q Queryer, repoSQL, session string) (StoodDown, bool, error) 
 	return d, err == nil, err
 }
 
-// ReadStoodDown reads why a session was stood down and who took over its work.
-// why is empty when it was not.
-func (s *Store) ReadStoodDown(session string) (StoodDown, bool, error) {
-	return readStoodDown(s.db, s.sessionRepoSQL(), session)
-}
-
 // StoodDownTarget finds where a message for a stood-down offline session goes:
 // the session that took over its work, followed through replacements, or else
 // the lead session of its project. A successor that is itself stood down and

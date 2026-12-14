@@ -45,8 +45,8 @@ func TestConnectedAppsFlow(t *testing.T) {
 	f := &connectedAppsFake{result: `{"apps":[]}`}
 	m := newModel(120, 34)
 	m.src = f
-	var cmd tea.Cmd
-	m, cmd = m.startApps()
+	m.mode = modeApps
+	m, cmd := m, m.appsCall("apps.list", struct{}{})
 	m = runAppsCmd(t, m, cmd)
 	m.apps.public.On = true
 	m = keys(m, "a")

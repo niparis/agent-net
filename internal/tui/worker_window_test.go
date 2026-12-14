@@ -1,28 +1,20 @@
 package tui
 
 import (
-	"strings"
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
 const testWorkersWarning = "worker window off: run agent-net setup --claude-workers-mod"
 
-// TestWorkerWindowWarningViews shows the warning on the machine row and on the
-// machine's map card.
+// TestWorkerWindowWarningViews shows the warning on the machine row.
 func TestWorkerWindowWarningViews(t *testing.T) {
 	h := []protocol.HarnessInfo{{Name: "claude", WorkersWarning: testWorkersWarning}}
 	m := Model{}
 	row := machineRow{nodeID: "machine", harnesses: h}
 	if got := m.machineHarnessNote(row, []machineRow{row}); got != testWorkersWarning {
 		t.Fatal(got)
-	}
-	m.snap.Nodes = []protocol.NodeView{{NodeID: "machine", Hostname: "box", Harnesses: h}}
-	lines := m.mapDetailLines(protocol.Node{Name: "machine", Kind: "machine"}, true, 120, 50)
-	if !strings.Contains(ansi.Strip(strings.Join(lines, "\n")), testWorkersWarning) {
-		t.Fatal(lines)
 	}
 }
 

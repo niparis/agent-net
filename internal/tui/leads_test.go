@@ -109,16 +109,6 @@ func TestLeadLimitGoldens(t *testing.T) {
 	}
 }
 
-func TestLeadLiveSession(t *testing.T) {
-	m := Model{snap: Snapshot{Agents: []protocol.AgentView{{AgentID: "a", Online: true}}}}
-	if !m.leadLive(protocol.AgentView{AgentID: "a", RepoLead: true}) {
-		t.Fatal("another live session should keep the lead bright")
-	}
-	if m.leadLive(protocol.AgentView{AgentID: "b", RepoLead: true}) {
-		t.Fatal("lead without a live session should be dim")
-	}
-}
-
 // leadGraphFixture is a typed read with three Repos and one Agent.
 func leadGraphFixture() protocol.GraphView {
 	return protocol.GraphView{

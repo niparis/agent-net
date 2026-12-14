@@ -86,16 +86,15 @@ var globalSameKeys = []string{
 }
 
 const (
-	actNotifications actionID = "notifications"
-	actQuit          actionID = "quit"
-	actClose         actionID = "close"
-	actAllScreens    actionID = "all screens"
-	actDown          actionID = "down"
-	actUp            actionID = "up"
-	actPageDown      actionID = "page down"
-	actPageUp        actionID = "page up"
-	actFirst         actionID = "first"
-	actLast          actionID = "last"
+	actQuit       actionID = "quit"
+	actClose      actionID = "close"
+	actAllScreens actionID = "all screens"
+	actDown       actionID = "down"
+	actUp         actionID = "up"
+	actPageDown   actionID = "page down"
+	actPageUp     actionID = "page up"
+	actFirst      actionID = "first"
+	actLast       actionID = "last"
 )
 
 var keyBindings = []keyBinding{

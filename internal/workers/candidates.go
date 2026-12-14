@@ -104,11 +104,6 @@ func WorkerChoiceNote(level string, choice protocol.WorkerModelChoice, candidate
 	return note
 }
 
-// WorkerModelCandidates builds the roster shared by starts and previews.
-func (c *Coordinator) WorkerModelCandidates(node *protocol.NodeView, profiles []protocol.WorkerProfile, providers protocol.WorkerProviders, quotas *protocol.Quotas, harness string) ([]protocol.WorkerModelCandidate, []string, map[string]string, error) {
-	return c.WorkerModelCandidatesWith(&CandidateFacts{}, nil, node, profiles, providers, quotas, harness)
-}
-
 // CandidateFacts holds what the roster reads about one machine. A caller that
 // has already read some of it fills those fields in, and the roster does not
 // read them again. What is left empty is read from the store when needed.

@@ -969,15 +969,6 @@ func sessionColumns(avail, nameWant, projectWant int, narrow bool) []column {
 	return cols
 }
 
-func hasColumn(cols []column, name string) bool {
-	for _, c := range cols {
-		if c.name == name {
-			return true
-		}
-	}
-	return false
-}
-
 func sumMin(cols []column) int {
 	n := len(cols) - 1 // one space between columns
 	for _, c := range cols {
@@ -1631,20 +1622,6 @@ func (m Model) leadNameColour(a protocol.AgentView, name string) string {
 		return name
 	}
 	return sBad.Render(name)
-}
-
-func (m Model) leadLive(a protocol.AgentView) bool {
-	if a.Online {
-		return true
-	}
-	if a.AgentID != "" {
-		for _, other := range m.snap.Agents {
-			if other.AgentID == a.AgentID && other.Online {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func leadWidth(a protocol.AgentView) int {

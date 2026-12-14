@@ -74,8 +74,6 @@ type CallerHolder struct {
 	ByParent bool
 }
 
-type mergerLeads map[string]string
-
 func ResolveCallerHolder(q Querier, caller, step string, leads func(Querier, string) (map[string]string, error)) (h CallerHolder, err error) {
 	h.Session = caller
 	if step != protocol.StepAccept && step != protocol.StepReview {

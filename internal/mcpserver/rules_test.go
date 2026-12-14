@@ -41,9 +41,6 @@ func TestPluginsCarryTheSameNotesAndRules(t *testing.T) {
 			"CTONote":                protocol.CTONote,
 			"NoAuthorityNote":        protocol.NoAuthorityNote,
 			"PeerCheckNote":          protocol.PeerCheckNote,
-			"AskPeerRule":            AskPeerRule,
-			"RelayRule":              RelayRule,
-			"peer note (tools)":      strings.TrimSpace(peerNote),
 		} {
 			if !strings.Contains(src, want) {
 				t.Errorf("%s does not carry %s:\n%s", path, name, want)

@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"charm.land/lipgloss/v2"
@@ -11,13 +10,6 @@ import (
 )
 
 // Waiting sessions and their names, used by the sessions table.
-
-func appApprovalNoticeText(text string) string {
-	if strings.HasPrefix(text, "New app approved: ") {
-		text = "Connected: " + strings.TrimPrefix(text, "New app approved: ") + ". If this was not you, revoke it in Settings."
-	}
-	return text
-}
 
 // sNeeds is the warning colour of a wait.
 var sNeeds = lipgloss.NewStyle().Foreground(roleWarning)
@@ -37,18 +29,6 @@ func needsAge(now time.Time, since int64) string {
 		return fmt.Sprintf("%dh", int(d.Hours()))
 	}
 	return fmt.Sprintf("%dd", int(d.Hours()/24))
-}
-
-// needsName is the name of the waiting session. A worker without a task shows
-// its harness and short ID, as the main table does.
-func (m Model) needsName(a protocol.AgentView) string {
-	if name := sanitize(a.Profile.Name); name != "" {
-		return name
-	}
-	if a.Worker != nil {
-		return "worker " + sanitize(a.Harness) + " " + shortID(a.SessionID)
-	}
-	return shortID(a.SessionID)
 }
 
 // anySessionWaiting tells whether a table row reports a wait.

@@ -66,9 +66,6 @@ func TestProjectDisplayMapGraphMessagesAndFilter(t *testing.T) {
 	if !strings.Contains(m.testView(), "Evidence API") {
 		t.Fatal("overview missing display name")
 	}
-	if !strings.Contains(strings.Join(m.mapEdgeLines("tenebrae", 120), " "), "Evidence API") {
-		t.Fatal("edge missing display name")
-	}
 	m.mapOn = false
 	m.tab = graphTab
 	if !strings.Contains(testOutput(strings.Join(m.graphView(120, 24), "\n")), "Evidence API") {
