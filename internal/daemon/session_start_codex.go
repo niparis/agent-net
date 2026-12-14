@@ -334,6 +334,7 @@ func (d *Daemon) launchLocalRoleCodex(ctx context.Context, s codexRoleServer) (*
 	}
 	defer logf.Close()
 	env := roleProcessEnv(spec.MCPProfile, map[string]string{"AGENT_NET_SOCKET": d.cfg.SocketPath, "AGENT_NET_WORKER": "", "AGENT_NET_WORKER_SESSION_FILE": ""})
+	env["PATH"] = d.sessionSearchPATH()
 	if d.cfg.CodexHome != "" {
 		env["CODEX_HOME"] = d.cfg.CodexHome
 	}

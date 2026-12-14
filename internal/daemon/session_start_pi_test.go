@@ -30,6 +30,33 @@ func TestSessionStartPiUsesLoginShellPATH(t *testing.T) {
 	requirePaneLoginPATH(t, log, login, daemonPath)
 }
 
+func TestSessionResumePiUsesLoginShellPATH(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	login := t.TempDir()
+	_, log := fakeOpenHerdr(t)
+	g := startGateway(t, t.TempDir(), "")
+	bins := fakeBin(t, "pi")
+	n := startWorkerNode(t, g, shortSet, func(c *Config) {
+		c.HarnessPaths = bins
+		c.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+	})
+	repo := newRepo(t, "shop")
+	n.register(t, repo)
+	native := "11111111-2222-4333-8444-555555555555"
+	id, err := g.gw.Store().UpsertSession(n.d.cfg.NodeID, protocol.SessionInfo{Harness: "pi", NativeID: native, Cwd: repo, Name: "shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.gw.Store().SetSessionOffline(n.d.cfg.NodeID, id); err != nil {
+		t.Fatal(err)
+	}
+	daemonPath := os.Getenv("PATH")
+	var r sessionStartTestResult
+	mustJSON(t, n.cli.mustCall("session_resume", map[string]string{"session_id": id}), &r)
+	requireHerdrOpened(t, log, "shop", bins["pi"], "--session", native)
+	requirePaneLoginPATH(t, log, login, daemonPath)
+}
+
 func TestSessionStartPiFirstMessageIsAnOwnerMessage(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startWorkerNode(t, g, shortSet, func(c *Config) {

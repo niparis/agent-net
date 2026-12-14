@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -50,6 +51,23 @@ func (r wakeRig) send(t *testing.T, body string) {
 func (r wakeRig) listCalls() int {
 	b, _ := os.ReadFile(r.calls)
 	return strings.Count(string(b), "agents --json --all")
+}
+
+func TestWakeClaudeUsesLoginShellPATH(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	login := t.TempDir()
+	r := newWakeRig(t, "done")
+	r.c.d.cfg.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+	daemonPath := os.Getenv("PATH")
+	t.Setenv("FAKE_CLAUDE_SERVICE_PATH", daemonPath)
+	if err := r.c.d.wakeRetiredClaude(context.Background(), r.id, ""); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { killFakeClaude(t, r.repo) })
+	rec := readClaude(t, r.repo)
+	if want := workerToolPATH(mergePATH(login, daemonPath)); rec.Env["PATH"] != want {
+		t.Fatalf("PATH = %q, want %q", rec.Env["PATH"], want)
+	}
 }
 
 func TestMessageWakesRetiredClaude(t *testing.T) {

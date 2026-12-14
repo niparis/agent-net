@@ -63,6 +63,7 @@ func interactiveRecordClear(record claudeAgentRecord, identity bool, mode, cwd s
 // wake the gateway also asks for an interactive session, which is resumed in
 // the background the same way (never a view).
 func (d *Daemon) wakeClaude(ctx context.Context, id, token string, autonomy bool) error {
+	path := d.sessionSearchPATH()
 	ctx, cancel := context.WithTimeout(ctx, 110*time.Second)
 	defer cancel()
 	for !d.claudeStartMu.TryLock() {
@@ -162,6 +163,7 @@ func (d *Daemon) wakeClaude(ctx context.Context, id, token string, autonomy bool
 	// This is the same background launcher as owner resume, without any view.
 	// The MCP choice of the folder goes in the launch settings, as on resume.
 	spec, _ := d.claudeResumeSpec(a)
+	spec.Settings = claudeSessionPATH(spec.Settings, path)
 	sf, err := d.startBackground(ctx, bin, launchDir, spec, "", nil, nil)
 	if err != nil {
 		return err

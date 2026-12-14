@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/toolcatalog"
 )
@@ -68,6 +69,51 @@ func killRoleServer(t *testing.T, mu *sync.Mutex, pid int64, running func() bool
 		defer mu.Unlock()
 		return !running()
 	})
+}
+
+func TestRoleCodexServerUsesLoginShellPATH(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	login := t.TempDir()
+	n, _ := startCodexCTONode(t, func(c *Config) {
+		c.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+	})
+	daemonPath := os.Getenv("PATH")
+	s, _ := opsCodexServer(n.d)
+	ctx, cancel := context.WithTimeout(context.Background(), scaled(20*time.Second))
+	defer cancel()
+	_, _, _, err := n.d.startRoleCodex(ctx, s, "gpt-fake", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.d.stopRoleCodex(s, "test")
+	rec := readCodex(t, s.Dir, func(r fakeCodexRecord) bool { return r.Thread != nil })
+	if want := workerToolPATH(mergePATH(login, daemonPath)); rec.Env["PATH"] != want {
+		t.Fatalf("PATH = %q, want %q", rec.Env["PATH"], want)
+	}
+}
+
+func TestRoleOpenCodeServerUsesLoginShellPATH(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	login := t.TempDir()
+	n, _ := startCodexCTONode(t, func(c *Config) {
+		c.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+	})
+	daemonPath := os.Getenv("PATH")
+	s, _ := opsOpenCodeServer(n.d)
+	ctx, cancel := context.WithTimeout(context.Background(), scaled(20*time.Second))
+	defer cancel()
+	if err := n.d.startRoleOpenCode(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	defer n.d.stopRoleOpenCode(s, "test")
+	var rec fakeOCRecord
+	eventually(t, "the fake opencode record", func() bool {
+		raw, err := os.ReadFile(filepath.Join(s.Spec().Folder(), "fake-opencode.json"))
+		return err == nil && json.Unmarshal(raw, &rec) == nil
+	})
+	if want := workerToolPATH(mergePATH(login, daemonPath)); rec.Env["PATH"] != want {
+		t.Fatalf("PATH = %q, want %q", rec.Env["PATH"], want)
+	}
 }
 
 // The engine starts, keeps, reaps after a crash and stops a role's private

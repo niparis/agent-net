@@ -805,6 +805,8 @@ func (d *Daemon) showStart(r *protocol.StartedSession, plan protocol.EnterPlan, 
 // tracks it until the daemon has registered it. first is sent to the session
 // once it is registered; it is empty when the launch carried it as its prompt.
 func (d *Daemon) launchOwnerClaude(r protocol.StartedSession, bin string, spec claudeBackground, view startView, notify bool, first startFirstMessage) protocol.StartedSession {
+	path := d.sessionSearchPATH()
+	spec.Settings = claudeSessionPATH(spec.Settings, path)
 	resume := spec.Resume
 	d.mu.Lock()
 	if d.startedSessions == nil {
@@ -1187,6 +1189,8 @@ func (d *Daemon) launchLocalRoleClaude(ctx context.Context, j claudeRoleJob, res
 	in := j.startInput(spec)
 	in.Resume, in.Model, in.FirstMessage, in.NonOwnerFirstMessage = resume, model, first, first != ""
 	launchSpec := d.claudeStartSpec(in)
+	path := d.sessionSearchPATH()
+	launchSpec.Settings = claudeSessionPATH(launchSpec.Settings, path)
 	// The CTO's own skill is a file in this folder, written as part of the
 	// start so only a start puts it there.
 	if spec.MCPProfile == toolcatalog.RoleCTO {

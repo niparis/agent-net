@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
 	"github.com/niparis/agent-net/internal/toolcatalog"
 )
@@ -263,6 +265,30 @@ func TestRoleSessionCustomComposableRole(t *testing.T) {
 	}
 	if _, ok := rec.Settings["autoMemoryEnabled"]; ok {
 		t.Fatalf("custom role unexpectedly inherited chief-only settings: %v", rec.Settings)
+	}
+}
+
+func TestRoleClaudeSessionUsesLoginShellPATH(t *testing.T) {
+	_, n := roleSessionHarness(t)
+	login := t.TempDir()
+	n.d.cfg.HarnessSearch = &harnesses.Options{LoginShellPATH: func(context.Context) string { return login }}
+	daemonPath := os.Getenv("PATH")
+	t.Setenv("FAKE_CLAUDE_SERVICE_PATH", daemonPath)
+	state, err := filepath.EvalSymlinks(n.d.cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(state, "path-role")
+	spec := roleSpec{Name: "ops", MCPProfile: toolcatalog.RoleAgent, Folder: func() string { return dir }, FirstMessage: "Check.", Status: func(context.Context) (roleStatus, error) { return roleStatus{}, nil }, Pick: func(context.Context) (protocol.RolePickResult, error) {
+		return protocol.RolePickResult{Harness: "claude", Model: "claude-opus-5-5"}, nil
+	}}
+	if err := n.d.ensureRoleSession(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	killRecordedClaude(t, dir)
+	rec := readClaude(t, dir)
+	if want := workerToolPATH(mergePATH(login, daemonPath)); rec.Env["PATH"] != want {
+		t.Fatalf("PATH = %q, want %q", rec.Env["PATH"], want)
 	}
 }
 
