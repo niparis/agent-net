@@ -182,8 +182,6 @@ type Sampler struct {
 	trees     map[int]*treeState
 	machine   MachineStat
 	lastErr   error
-	took      time.Duration // total time spent sampling, for the cost figure
-	n         int
 }
 
 // New makes a Sampler for this platform. It returns nil on a platform with no
@@ -223,7 +221,6 @@ func (s *Sampler) Run(ctx context.Context) {
 
 // Sample takes one snapshot and updates the window.
 func (s *Sampler) Sample(ctx context.Context) {
-	began := time.Now()
 	snap, err := s.r.Read(ctx)
 	var roots []int
 	if err == nil && s.Watch != nil {
@@ -237,8 +234,6 @@ func (s *Sampler) Sample(ctx context.Context) {
 	}
 	s.prev, s.cur = s.cur, &snap
 	s.update(roots)
-	s.n++
-	s.took += time.Since(began)
 }
 
 // Err returns the error of the last sample, or nil.

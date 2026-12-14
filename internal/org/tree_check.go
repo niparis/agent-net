@@ -2,8 +2,6 @@ package org
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 )
@@ -145,28 +143,6 @@ func (s *Store) CheckTree() ([]TreeViolation, error) {
 	}
 	s.treeLog.keep(seen)
 	return found, nil
-}
-
-// agentNetLeadSession is the session of the agent-net lead that gets the
-// self-check items: the lead session of the agent-net Repo's lead Agent, or
-// its latest session. Empty when there is none.
-func (s *Store) AgentNetLeadSession() (string, error) {
-	var repo string
-	if err := s.db.QueryRow(`SELECT id FROM repos WHERE id='agent-net' OR display_name='agent-net' ORDER BY id='agent-net' DESC LIMIT 1`).Scan(&repo); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil
-		}
-		return "", err
-	}
-	agent, err := RepoTopAgentQ(s.db, repo)
-	if err != nil || agent == "" {
-		return "", err
-	}
-	id, err := ResolveLeadSession(s.db, agent, repo, s.now())
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return id, err
 }
 
 // RunTreeCheck runs the self-check once a minute until ctx ends. The first

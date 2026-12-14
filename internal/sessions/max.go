@@ -121,12 +121,6 @@ func (h *startHolds) releaseRepoHold(node, harness, native, repo string) bool {
 	return false
 }
 
-// RequireMachineOwner refuses a start that does not come from the owner
-// session of the machine.
-func (s *Store) RequireMachineOwner(node, owner, refusal string) error {
-	return s.requireMachineOwner(node, owner, refusal)
-}
-
 // requireMachineOwner is the check every start path runs.
 func (s *Store) requireMachineOwner(node, owner, refusal string) error {
 	var allowed bool

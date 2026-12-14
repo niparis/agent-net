@@ -71,7 +71,6 @@ type Skip struct {
 // checks (decision 0162).
 type Granted struct {
 	candidate   Candidate
-	checks      Checks
 	floorUnread bool
 	// ok is true once Gate has granted a candidate. It is exact even when the
 	// candidate itself is the zero value.
@@ -106,7 +105,7 @@ func Gate(list []Candidate, checks Checks, facts Facts) (Granted, []Skip, error)
 			continue
 		}
 		if granted.IsZero() {
-			granted = Granted{candidate: c, checks: checks, ok: true}
+			granted = Granted{candidate: c, ok: true}
 			if checks.Floor {
 				if under, _, noReading := protocol.CheckWorkerFloor(facts.Quotas, facts.Floors, c.Harness, c.Model); !under && noReading {
 					granted.floorUnread = true
