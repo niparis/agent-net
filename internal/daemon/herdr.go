@@ -464,6 +464,12 @@ func (d *Daemon) herdrPlan(info protocol.SessionInfo, q protocol.EnterRequest, p
 	if h.socket != "" {
 		argv = append(argv, "HERDR_SOCKET_PATH="+h.socket)
 	}
+	// herdr 0.9 draws the sidebar in the client, so the client of agent-net's
+	// own server reads agent-net's config. A pane of the owner's herdr keeps
+	// the owner's config.
+	if d.isAgentNetHerdr(bin, h.socket) {
+		argv = append(argv, d.agentNetClientConfigArg(bin)...)
+	}
 	// The asking machine has a herdr client: focus the pane, so the client
 	// opens on it. The owner's own herdr is read-only (decision 0154), so only
 	// a pane of agent-net's server is focused; the note names the pane.
