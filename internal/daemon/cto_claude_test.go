@@ -526,6 +526,27 @@ func TestClaudeCTOStartupAdoptsWithoutGatewayOrHello(t *testing.T) {
 	eventually(t, "the adoption log", func() bool { return len(logs.lines("cto.start harness=claude mode=adopted")) == 1 })
 }
 
+// Discovery that waited for a start runs as soon as the start lets go. The job
+// it sees is the one the daemon started, so the log names one start.
+func TestClaudeCTOStartIsLoggedOnceWhenDiscoveryRunsAtOnce(t *testing.T) {
+	t.Setenv("AGENT_NET_CONFIG_DIR", t.TempDir())
+	g := startGateway(t, t.TempDir(), "")
+	logs := &logBuf{}
+	n := startClaudeNodeWith(t, g, shortSet, func(c *Config) { c.Logger = log.New(logs, "", 0) })
+	d := n.d
+	d.cfg.testClaudeCTOStarted = func(sf claudeSessionFile) {
+		d.SetSessions("claude", ctoDiscovered(d, sf.PID, sf.SessionID))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), scaled(10*time.Second))
+	defer cancel()
+	if _, _, err := d.ensureClaudeCTO(ctx, "", "opus"); err != nil {
+		t.Fatal(err)
+	}
+	if got := logs.lines("cto.start harness=claude"); len(got) != 1 || !strings.Contains(got[0], "mode=started") {
+		t.Fatalf("start lines = %q, want one started line", got)
+	}
+}
+
 // The CTO's agent_message_send is allowed in its launch settings, so Claude
 // Code's auto-mode check does not block it. That is the only allow entry.
 func TestClaudeCTOAllowsOnlyItsMessageTool(t *testing.T) {
