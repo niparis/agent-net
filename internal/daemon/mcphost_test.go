@@ -185,7 +185,12 @@ func TestMain(m *testing.M) {
 		os.RemoveAll(cacheTemp)
 		os.Exit(1)
 	}
+	outside := guardHerdr()
 	code := m.Run()
+	if found := outside(); len(found) > 0 {
+		fmt.Fprintf(os.Stderr, "FAIL: a test resolved a herdr outside the temporary folders: %v\n", found)
+		code = 1
+	}
 	os.RemoveAll(cacheTemp)
 	if leaked := reapFakes(fakes); len(leaked) > 0 && code == 0 {
 		fmt.Fprintf(os.Stderr, "FAIL: fake harness processes still alive after the tests (killed): %v\n", leaked)

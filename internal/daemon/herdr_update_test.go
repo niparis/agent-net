@@ -2,12 +2,14 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/niparis/agent-net/internal/harnesses"
 	"github.com/niparis/agent-net/internal/protocol"
@@ -237,5 +239,76 @@ func TestMachineHealthShowsTheHerdrVersion(t *testing.T) {
 	d := &Daemon{cfg: Config{HarnessPaths: map[string]string{"herdr": bin}, HarnessSearch: testHarnessSearch(t), StateDir: t.TempDir()}}
 	if h := d.machineHealth(); h.HerdrVersion != "0.9.5" || h.Helpers["herdr"] != bin {
 		t.Fatalf("health %q %q", h.HerdrVersion, h.Helpers["herdr"])
+	}
+}
+
+// The notice stays while the daemon waits, and the installer is not run again.
+func TestEnterAfterAFailedInstallDoesNotRunItAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name, latest, have string
+		install            func() error
+	}{
+		{"the install fails", "0.9.5", "0.8.0", func() error { return errors.New("offline") }},
+		{"the latest release is still older", "0.9.4", "0.9.4", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newHerdrPair(t, "0.9.5", "0.9.5", "0.8.0", tc.latest)
+			if tc.install != nil {
+				p.askInstaller.install = tc.install
+			}
+			for range 2 {
+				plan := p.enter(t)
+				if len(plan.Argv) != 0 || !strings.Contains(plan.Note, tc.have+" would replace 0.9.5") {
+					t.Fatalf("plan %+v", plan)
+				}
+			}
+			if got := p.askInstaller.runs.Load(); got != 1 {
+				t.Fatalf("installer runs %d, want 1", got)
+			}
+		})
+	}
+}
+
+func TestHerdrRetryWaitDoublesUpToSixHours(t *testing.T) {
+	var r herdrRetry
+	now := time.Now()
+	for i, want := range []time.Duration{10 * time.Minute, 20 * time.Minute, 40 * time.Minute, 80 * time.Minute, 160 * time.Minute, 320 * time.Minute, 6 * time.Hour, 6 * time.Hour} {
+		r.failed(now)
+		if r.wait != want || !r.after.Equal(now.Add(want)) {
+			t.Fatalf("failure %d: wait %s until %s, want %s", i+1, r.wait, r.after.Sub(now), want)
+		}
+	}
+}
+
+func TestASuccessfulHerdrInstallResetsTheRetryWait(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "herdr")
+	mustPutHerdr(t, bin, "0.8.0", "0.8.0", "/nonexistent", "/usr/bin/false")
+	d := watchedDaemon(t, Config{HarnessSearch: &harnesses.Options{Home: t.TempDir(), PATH: filepath.Dir(bin), Dirs: []string{}, LoginShellPATH: func(context.Context) string { return "" }},
+		InstallHerdr: func(context.Context) error {
+			return putHerdr(bin, "0.9.5", "0.9.5", "/nonexistent", "/usr/bin/false")
+		}})
+	d.herdrRetry = herdrRetry{wait: time.Hour, after: time.Now().Add(-time.Second)}
+	<-d.installHerdr("0.8.0", "0.9.5")
+	if d.herdrRetry != (herdrRetry{}) {
+		t.Fatalf("retry after a successful install: %+v", d.herdrRetry)
+	}
+}
+
+// The helpers refuse a herdr that is not in a temporary folder, and fail the
+// test that resolved it.
+func TestATestCannotResolveAHerdrOutsideItsTempDir(t *testing.T) {
+	var refused []string
+	d := &Daemon{cfg: Config{HarnessPaths: map[string]string{"herdr": "/bin/sh"}, HarnessSearch: testHarnessSearch(t),
+		testOutsideHerdr: func(bin string) { refused = append(refused, bin) }}}
+	for _, bin := range []string{d.herdrBinary(""), d.herdrBinary("/bin/sh")} {
+		if bin != "" {
+			t.Fatalf("resolved %s", bin)
+		}
+	}
+	if len(refused) == 0 || refused[0] != "/bin/sh" {
+		t.Fatalf("refused %v", refused)
+	}
+	if _, err := d.herdrRun("/bin/sh", "", "--version"); err == nil {
+		t.Fatal("ran a herdr outside the temp folders")
 	}
 }

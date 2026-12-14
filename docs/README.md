@@ -70,7 +70,7 @@ These files record how the project was planned and built. They are kept for cont
 - [0169](decisions/0169-skill-archive.md): skill archive, shipped.
 - [0168](decisions/0168-every-tui-error-is-logged.md): every TUI error logged.
 - [0167](decisions/0167-enter-takes-over-a-stale-herdr-attach.md): Enter takes over a stale herdr attach.
-- [0222](decisions/0222-keep-herdr-current.md): the daemon updates a herdr older than its server or the machine it connects to, and never opens a newer one with an older client.
+- [0224](decisions/0224-keep-herdr-current.md): the daemon updates a herdr older than its server or the machine it connects to, and never opens a newer one with an older client.
 - [0166](decisions/0166-delegated-authority-table.md): the owner delegates authority by scope; one never list, one scope table, a `tool_decide` method that answers allow or no decision, and a Claude hook and charter text built from it.
 - [0165](decisions/0165-cto-owner-words-are-approval.md): what the owner asks the CTO for is already approved; the CTO quotes his words in `owner_words`, the daemon checks them against what he typed, and the change runs at once, with nothing sent to you.
 - [0164](decisions/0164-merge-queue-is-the-single-test-gate.md): the merge queue's CI is the single test gate; the daemon hand-back check is removed, workers run changed tests plus a small contract set, worktrees start from origin's default branch, and the tested train tip records its own post-merge test.

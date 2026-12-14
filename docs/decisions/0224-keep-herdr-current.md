@@ -1,4 +1,4 @@
-# 0222 - Keep herdr current
+# 0224 - Keep herdr current
 
 Date: 2026-12-14
 
@@ -20,6 +20,13 @@ rules now apply.
    Enter request and answer. Among the copies installed, it runs the newest.
 2. It never runs `herdr --remote` with a client older than the other machine's
    herdr. It says which herdr to update instead.
+
+The install runs unattended. The owner approved that, with a retry limit, on
+2026-12-14. A run that fails, or that leaves herdr older than wanted because
+the newest release is not new enough, is not repeated at once: the daemon
+waits 10 minutes, then double each time up to 6 hours. The wait is kept in
+memory and a successful install resets it. Without it, each Enter would
+download the installer and wait for it again.
 
 Versions are compared only when two parts that must work together meet. There
 is no timer, no check of herdr.dev on its own and no network-wide newest

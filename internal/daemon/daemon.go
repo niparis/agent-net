@@ -126,6 +126,9 @@ type Config struct {
 	// testStopCTOOnExit makes Stop end the CTO's Claude job, so tests do not
 	// leave fake processes behind. A real daemon leaves it running.
 	testStopCTOOnExit bool
+	// testOutsideHerdr is told about a herdr outside the temporary folders
+	// that a test daemon resolved, which fails the test.
+	testOutsideHerdr func(bin string)
 	// testNoDeliveryConfirm turns off the check that a message delivered to the
 	// Claude CTO became a turn. Most tests use a fake Claude that never writes
 	// a transcript, so the check would deliver their messages again.
@@ -501,6 +504,7 @@ type Daemon struct {
 	herdrVersionMu   sync.Mutex
 	herdrVersions    map[string]herdrVersionEntry
 	herdrInstalling  chan struct{}
+	herdrRetry       herdrRetry // guarded by herdrVersionMu
 	cto              ctoRuntime
 	claudeCTO        claudeRoleRuntime
 	ownerCodexMu     sync.Mutex

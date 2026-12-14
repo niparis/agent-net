@@ -189,7 +189,7 @@ func (d *Daemon) herdrPanesFromServer(bin string, h herdrPane) ([]herdrPaneInfo,
 
 // herdrBinary honors an explicit pane hint, then uses the harness search.
 func (d *Daemon) herdrBinary(hint string) string {
-	if filepath.IsAbs(hint) && isExecutable(hint) {
+	if filepath.IsAbs(hint) && isExecutable(hint) && herdrAllowed(d, hint) {
 		return hint
 	}
 	bin, _ := d.lookupHerdrBinary()
@@ -241,6 +241,9 @@ func herdrServerIsOlder(err error) bool {
 // A failure keeps herdr's own message, which is what the owner needs to read in
 // an Enter note, instead of only the exit status.
 func (d *Daemon) herdrRun(bin, socket string, args ...string) ([]byte, error) {
+	if !herdrAllowed(d, bin) {
+		return nil, fmt.Errorf("herdr at %s is not allowed here", bin)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)

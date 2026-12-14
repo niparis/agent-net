@@ -485,6 +485,7 @@ func startNode(t *testing.T, g *testGateway, o nodeOpts) *node {
 	if o.cfg != nil {
 		o.cfg(&cfg)
 	}
+	cfg.testOutsideHerdr = failOutsideHerdr(t)
 	d, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)

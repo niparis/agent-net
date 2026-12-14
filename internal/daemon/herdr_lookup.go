@@ -62,6 +62,11 @@ func findHerdrPath(configured string, opts harnesses.Options) (string, []string,
 	return bin, looked, local
 }
 
+// herdrAllowed is asked about every herdr the daemon resolves, before it is
+// run. It allows all of them. The tests of this package replace it, so that no
+// test reaches the machine's own herdr.
+var herdrAllowed = func(*Daemon, string) bool { return true }
+
 // lookupHerdrBinary uses the harness search, including the login shell's primary
 // copy. Record the choice and any local fallback in the daemon log.
 func (d *Daemon) lookupHerdrBinary() (string, error) {
@@ -77,6 +82,9 @@ func (d *Daemon) lookupHerdrBinary() (string, error) {
 		opts = *d.cfg.HarnessSearch
 	}
 	bin, looked, local := findHerdrPath(configured, opts)
+	if bin != "" && !herdrAllowed(d, bin) {
+		bin = ""
+	}
 	how := "harness search, login shell preferred"
 	if bin != "" && bin != configured {
 		if newest := d.newestHerdr(bin, looked); newest != bin {
@@ -129,6 +137,9 @@ func (d *Daemon) newestHerdr(bin string, looked []string) string {
 				if version = d.herdrVersion(bin); version == "" {
 					return bin
 				}
+			}
+			if !herdrAllowed(d, other) {
+				continue
 			}
 			if found := d.herdrVersion(other); herdrOlder(version, found) {
 				bin, version = other, found

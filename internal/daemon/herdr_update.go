@@ -28,6 +28,26 @@ const herdrInstallURL = "https://herdr.dev/install.sh"
 // goes on after it.
 const herdrUpdateWait = 12 * time.Second
 
+// A run that leaves herdr too old is not repeated at once: the next one waits
+// herdrRetryFirst, and each further wait doubles up to herdrRetryMax. The
+// owner approved the unattended install with this limit (decision 0224).
+const (
+	herdrRetryFirst = 10 * time.Minute
+	herdrRetryMax   = 6 * time.Hour
+)
+
+// herdrRetry is that wait. It is kept in memory: a restarted daemon tries at
+// once.
+type herdrRetry struct {
+	wait  time.Duration
+	after time.Time
+}
+
+func (r *herdrRetry) failed(now time.Time) {
+	r.wait = min(max(2*r.wait, herdrRetryFirst), herdrRetryMax)
+	r.after = now.Add(r.wait)
+}
+
 // herdrVersionEntry is what one herdr binary last answered to --version.
 type herdrVersionEntry struct {
 	modified time.Time
@@ -156,8 +176,12 @@ func (d *Daemon) herdrCatchUp(ctx context.Context, peer string) bool {
 	}
 	timer := time.NewTimer(herdrUpdateWait)
 	defer timer.Stop()
+	done := d.installHerdr(have, want)
+	if done == nil {
+		return false
+	}
 	select {
-	case <-d.installHerdr(have, want):
+	case <-done:
 	case <-timer.C:
 		return false
 	case <-ctx.Done():
@@ -167,12 +191,16 @@ func (d *Daemon) herdrCatchUp(ctx context.Context, peer string) bool {
 }
 
 // installHerdr starts the installer unless it already runs, and returns a
-// channel that closes when it ends.
+// channel that closes when it ends. It returns nil during the wait after a run
+// that did not help.
 func (d *Daemon) installHerdr(have, want string) <-chan struct{} {
 	d.herdrVersionMu.Lock()
 	defer d.herdrVersionMu.Unlock()
 	if d.herdrInstalling != nil {
 		return d.herdrInstalling
+	}
+	if time.Now().Before(d.herdrRetry.after) {
+		return nil
 	}
 	done := make(chan struct{})
 	d.herdrInstalling = done
@@ -187,15 +215,27 @@ func (d *Daemon) installHerdr(have, want string) <-chan struct{} {
 		err := d.cfg.InstallHerdr(ctx)
 		// The installer can put a newer copy beside the one in use.
 		d.forgetBinary("herdr")
+		current := false
 		if err != nil {
 			d.herdrLogf("herdr was not updated: %v", err)
 		} else if bin := d.herdrBinary(""); bin != "" {
-			d.herdrLogf("herdr is now %s at %s", d.herdrVersion(bin), bin)
+			now := d.herdrVersion(bin)
+			current = now != "" && !herdrOlder(now, want)
+			d.herdrLogf("herdr is now %s at %s", now, bin)
 			d.moveOlderHerdrServer(bin)
 		}
 		d.herdrVersionMu.Lock()
+		if current {
+			d.herdrRetry = herdrRetry{}
+		} else {
+			d.herdrRetry.failed(time.Now())
+		}
+		wait := d.herdrRetry.wait
 		d.herdrInstalling = nil
 		d.herdrVersionMu.Unlock()
+		if !current {
+			d.herdrLogf("herdr is still older than %s: the installer can run again in %s", want, wait)
+		}
 		close(done)
 	}()
 	return done

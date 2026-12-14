@@ -82,6 +82,7 @@ esac
 func watchedDaemon(t *testing.T, cfg Config) *Daemon {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
+	cfg.testOutsideHerdr = failOutsideHerdr(t)
 	d := &Daemon{cfg: cfg, ctoCtx: ctx}
 	t.Cleanup(func() {
 		cancel()
