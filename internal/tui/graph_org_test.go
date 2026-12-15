@@ -17,7 +17,7 @@ func TestAgentCardShowsPlaceAndCharterSources(t *testing.T) {
 		"accepts": {{Level: "repo", Scope: "ingest-forge", Value: "studies"}},
 	}
 	v := protocol.GraphView{Nodes: []protocol.Node{
-		{Ref: agent, Name: "research", Kind: "architect", Charter: protocol.Charter{Purpose: "Research work", Accepts: "studies", Sources: &sources}, Place: &protocol.NodePlace{
+		{Ref: agent, Name: "research", Kind: "agent", Charter: protocol.Charter{Purpose: "Research work", Accepts: "studies", Sources: &sources}, Place: &protocol.NodePlace{
 			Repo: "ingest-forge", RepoLead: "research", ReportsTo: "the CTO",
 		}},
 	}}

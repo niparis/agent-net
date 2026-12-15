@@ -12,13 +12,13 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// fakeGraph is the map's fixture: two architects with nodes, a component with
-// no architect, an architect with no nodes, and histories for the selected
+// fakeGraph is the map's fixture: two agents with nodes, a component with
+// no agent, an agent with no nodes, and histories for the selected
 // component.
 func fakeGraph() protocol.GraphView {
 	return protocol.GraphView{
 		Nodes: []protocol.Node{
-			{Name: "api-architect", Kind: "architect", Charter: protocol.Charter{Purpose: "API design across projects.", Maturity: "early"}},
+			{Name: "api-architect", Kind: "agent", Charter: protocol.Charter{Purpose: "API design across projects.", Maturity: "early"}},
 			{Name: "cogforge", Kind: "component", Charter: protocol.Charter{
 				Purpose:   "Document and evidence API.",
 				Maturity:  "early - prototype",
@@ -32,8 +32,8 @@ func fakeGraph() protocol.GraphView {
 			{Name: "homelab", Kind: "component", Charter: protocol.Charter{Purpose: "Infrastructure.", Maturity: "growing"}},
 			{Name: "shop", Kind: "component", Charter: protocol.Charter{Purpose: "Storefront.", Maturity: "mature"}},
 			{Name: "tenebrae", Kind: "component", Charter: protocol.Charter{Purpose: "Consumer of cogforge.", Maturity: "growing"}},
-			{Name: "trading-architect", Kind: "architect", Charter: protocol.Charter{Purpose: "Looks after the trading system.", Maturity: "mature - stable"}},
-			{Name: "wbg-architect", Kind: "architect", Charter: protocol.Charter{Purpose: "WBG data platform.", Maturity: "growing"}},
+			{Name: "trading-architect", Kind: "agent", Charter: protocol.Charter{Purpose: "Looks after the trading system.", Maturity: "mature - stable"}},
+			{Name: "wbg-architect", Kind: "agent", Charter: protocol.Charter{Purpose: "WBG data platform.", Maturity: "growing"}},
 		},
 		Edges: []protocol.Edge{
 			{From: "trading-architect", To: "cogforge", Kind: "deploys", Rule: "normal"},
@@ -106,11 +106,11 @@ func TestMapHidesAndUnhidesNodesWithSharedPreference(t *testing.T) {
 	}
 }
 
-func TestMapFocusKeepsArchitectNameAt80(t *testing.T) {
+func TestMapFocusKeepsAgentNameAt80(t *testing.T) {
 	m := openMap(t, mapModel(80, 24, fakeGraph()))
 	m.mp.selected = "cogforge"
 	if !strings.Contains(m.testView(), "trading-architect") {
-		t.Fatal("architect name was cut")
+		t.Fatal("agent name was cut")
 	}
 }
 

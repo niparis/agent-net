@@ -69,7 +69,7 @@ func TestMergerAfterMergeTestRouting(t *testing.T) {
 func TestDeliveryStepTaskBatch(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "review", Node: "reviewer"}, "owner"); err != nil {

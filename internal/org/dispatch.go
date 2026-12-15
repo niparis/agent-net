@@ -327,9 +327,9 @@ func (c *Coordinator) serve(ctx context.Context, nodeID, typ string, raw []byte)
 			return nil, reject("bad node request")
 		}
 		if typ == "node.add" {
-			err = st.AddArchitect(p.Name, GraphActor(raw))
+			err = st.AddNode(p.Name, GraphActor(raw))
 		} else {
-			err = st.RemoveArchitect(p.Name, GraphActor(raw))
+			err = st.RemoveNode(p.Name, GraphActor(raw))
 		}
 		return map[string]bool{"ok": true}, err
 	case "edge.validate":

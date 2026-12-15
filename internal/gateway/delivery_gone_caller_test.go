@@ -194,7 +194,7 @@ func TestGoneCallerRepoLeadCannotAcceptWhileOwningReview(t *testing.T) {
 func TestGoneCallerCloseRefusedForAnotherAgent(t *testing.T) {
 	r, _ := goneCallerRig(t)
 	c := mergedChange(t, r.deliveryRig, "feature/gone-other", false)
-	if err := r.s.AddArchitect("beta", "owner"); err != nil {
+	if err := r.s.AddNode("beta", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	other := r.sessionOfAgent("claude", "other", "beta")

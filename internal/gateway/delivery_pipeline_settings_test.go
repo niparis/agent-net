@@ -106,7 +106,7 @@ func TestDeliveryPipelineNetworkRequirementsCannotBeWeakened(t *testing.T) {
 func TestDeliveryGraphOwnerUpdatesSettingsSnapshot(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	before, err := r.s.SettingsSnapshot()
@@ -140,7 +140,7 @@ func TestDeliveryShorthandReplacesGraphApproverAndUndoRestoresIt(t *testing.T) {
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}}, "owner", "initial"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "approves"}, "owner"); err != nil {
@@ -186,7 +186,7 @@ func TestDeliverySettingsSameApproverKeepsEdge(t *testing.T) {
 			if _, err := r.s.WriteSettings([]SettingsChange{c}, "owner", "initial"); err != nil {
 				t.Fatal(err)
 			}
-			if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+			if err := r.s.AddNode("reviewer", "owner"); err != nil {
 				t.Fatal(err)
 			}
 			if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: tc.kind}, "owner"); err != nil {
@@ -217,7 +217,7 @@ func TestDeliverySettingsImplicitApproverNoChange(t *testing.T) {
 	for _, tc := range []struct{ key, value, kind string }{{"delivery.merge_authority", `"full"`, "approves"}, {"delivery.deploy_rule", `"brief"`, "approves_deploy"}} {
 		t.Run(tc.kind, func(t *testing.T) {
 			r := newDeliveryRig(t)
-			if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+			if err := r.s.AddNode("reviewer", "owner"); err != nil {
 				t.Fatal(err)
 			}
 			if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: tc.kind}, "owner"); err != nil {
@@ -249,7 +249,7 @@ func TestDeliverySettingsRealDeployApproverChangeRemovesEdge(t *testing.T) {
 	if _, err := r.s.WriteSettings([]SettingsChange{c}, "owner", "initial"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "approves_deploy"}, "owner"); err != nil {

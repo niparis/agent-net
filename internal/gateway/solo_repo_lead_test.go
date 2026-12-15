@@ -14,7 +14,7 @@ func TestSoloRepoLeadReportsToTheCTO(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)
 	demoSession := sessionID(t, s, "n-demo")
-	if err := s.AddArchitect("helper", "owner"); err != nil {
+	if err := s.AddNode("helper", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	var node string
@@ -104,7 +104,7 @@ func TestSoloRepoLeadRoutingAndOrderRightsAreUnchanged(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddArchitect("helper", "owner"); err != nil {
+	if err := s.AddNode("helper", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	helper, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "helper", Repo: protocol.RepoInfo{Project: "demo"}})
@@ -164,7 +164,7 @@ func TestCTOAgentsOtherSessionRoutesToTheSoloRepoLead(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddArchitect("helper", "owner"); err != nil {
+	if err := s.AddNode("helper", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	helper, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "helper", Repo: protocol.RepoInfo{Project: "demo"}})

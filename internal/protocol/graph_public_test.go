@@ -35,7 +35,7 @@ func publicGraphFixture() Graph {
 				Locations: []GraphLocation{{Machine: "m1", Path: "/home/owner/PRIVATE_PATH_CANARY"}},
 			},
 			{Name: "billing", Kind: "component", Charter: Charter{Purpose: "Takes money", Maturity: "growing"}},
-			{Name: "architect", Kind: "architect", Charter: Charter{Purpose: "Owns the design", Maturity: "early"}},
+			{Name: "architect", Kind: "agent", Charter: Charter{Purpose: "Owns the design", Maturity: "early"}},
 		},
 		Edges: []Edge{
 			{From: "shop", To: "billing", Kind: "depends", Rule: "ask"},

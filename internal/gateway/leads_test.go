@@ -64,7 +64,7 @@ func TestLeadAndMaxSessionViews(t *testing.T) {
 func TestLeadAgentCannotBeTombstoned(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)
-	if err := s.AddArchitect("helper", "owner"); err != nil {
+	if err := s.AddNode("helper", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec(`UPDATE sessions SET agent_id='helper' WHERE repo_id='demo'`); err != nil {

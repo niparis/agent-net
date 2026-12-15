@@ -785,7 +785,7 @@ Read message status through the owner operation.
 
 ### `cto_op:node_remove`
 
-Remove an edgeless architect; owner approval, or at once with his words in owner_words.
+Remove an edgeless agent identity; owner approval, or at once with his words in owner_words.
 
 - **Reads:** `delivery_changes`, `delivery_evidence`, `delivery_step_tasks`, `gateway_state`, `model_prices`, `setting_values`, `repos`, `projects`, `sessions`, `agents`, `teams`, `worker_assessments`, `worker_defects`, `worker_runs`, `worker_starts`
 - **Writes:** `agents`, `charter_values`, `graph_edges`, `graph_history`, `repos`, `setting_history`, `setting_values`

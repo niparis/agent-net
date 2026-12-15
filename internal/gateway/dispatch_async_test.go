@@ -130,7 +130,7 @@ func TestHandbackNoticeBeforeDispatchKeepsItsStep(t *testing.T) {
 func TestDispatchCoalescesBurstAndDeliversEveryTask(t *testing.T) {
 	r := newDeliveryRig(t)
 	for _, owner := range []struct{ step, node string }{{"review", "reviewer"}, {"test", "tester"}} {
-		if err := r.s.AddArchitect(owner.node, "owner"); err != nil {
+		if err := r.s.AddNode(owner.node, "owner"); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: owner.step, Node: owner.node}, "owner"); err != nil {
@@ -222,7 +222,7 @@ func TestDispatchCoalescesBurstAndDeliversEveryTask(t *testing.T) {
 func TestDispatchCoalescesSustainedWritesAndDeliversLastTask(t *testing.T) {
 	r := newDeliveryRig(t)
 	for _, owner := range []struct{ step, node string }{{"review", "reviewer"}, {"test", "tester"}} {
-		if err := r.s.AddArchitect(owner.node, "owner"); err != nil {
+		if err := r.s.AddNode(owner.node, "owner"); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: owner.step, Node: owner.node}, "owner"); err != nil {

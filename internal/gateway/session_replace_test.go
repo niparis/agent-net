@@ -16,7 +16,7 @@ func TestRestartMovesTheWorkWhenANewConversationGetsANewID(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	// A shared pipeline gives the caller real step tasks it can claim.
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "reviews"}, "owner"); err != nil {
@@ -116,7 +116,7 @@ func TestRestartMovesTheWorkWhenANewConversationGetsANewID(t *testing.T) {
 func TestOwnerReplaceSessionMovesTheWork(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "reviews"}, "owner"); err != nil {
@@ -332,7 +332,7 @@ func TestReplaceOnlineLeadSessionMovesNameAndLeadRole(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&outsider); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddArchitect("helper", "owner"); err != nil {
+	if err := s.AddNode("helper", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	member, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "helper", Repo: protocol.RepoInfo{Root: "/code/demo", Project: "demo"}})
@@ -408,7 +408,7 @@ func TestOwnerReplaceBusyLeadSessionMovesMembersAndWorkers(t *testing.T) {
 	if _, err := s.AddProjects(node, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "homelab-agent", Path: "/srv/homelab"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddArchitect("homelab-lead", "owner"); err != nil {
+	if err := s.AddNode("homelab-lead", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec(`UPDATE repos SET lead_agent_id='homelab-lead' WHERE id='homelab-agent'`); err != nil {

@@ -23,7 +23,7 @@ func newReviewerRig(t *testing.T) *reviewerRig {
 	if r.cto, err = r.s.RegisterCTOSession(r.a); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.s.AddArchitect("peer", "owner"); err != nil {
+	if err := r.s.AddNode("peer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	r.peer = r.sessionOfAgent("claude", "peer", "peer")

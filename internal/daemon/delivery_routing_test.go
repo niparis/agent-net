@@ -114,7 +114,7 @@ func TestDeliveryNodeStepWaitsForSession(t *testing.T) {
 		first, ok, _ := g.gw.Store().Agent(callerID)
 		return ok && first.Online && first.Repo.Project == "demo"
 	})
-	if err := g.gw.Store().AddArchitect("merger", "owner"); err != nil {
+	if err := g.gw.Store().AddNode("merger", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := g.gw.Store().SetEdge(protocol.Edge{From: "merger", To: "demo", Kind: "accepts"}, "owner"); err != nil {

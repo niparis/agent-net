@@ -400,8 +400,6 @@ func graphKindLabel(n protocol.Node) string {
 	switch n.Kind {
 	case "component":
 		return "repo"
-	case "architect":
-		return "agent"
 	}
 	return n.Kind
 }

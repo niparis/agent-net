@@ -17,17 +17,17 @@ func TestRepoAgentRecordsFollowLegacyCreation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.AddArchitect("advisor", "owner"); err != nil {
+	if err = s.AddNode("advisor", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	var owner, role string
 	if err = s.db.QueryRow(`SELECT lead_agent_id FROM repos WHERE id='demo'`).Scan(&owner); err != nil || owner != "demo" {
 		t.Fatalf("repo owner %q: %v", owner, err)
 	}
-	if err = s.db.QueryRow(`SELECT role FROM agents WHERE id='advisor' AND tombstone=0`).Scan(&role); err != nil || role != "architect" {
-		t.Fatalf("architect role %q: %v", role, err)
+	if err = s.db.QueryRow(`SELECT role FROM agents WHERE id='advisor' AND tombstone=0`).Scan(&role); err != nil || role != "" {
+		t.Fatalf("agent role %q: %v", role, err)
 	}
-	if err = s.RemoveArchitect("advisor", "owner"); err != nil {
+	if err = s.RemoveNode("advisor", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	var tombstone int

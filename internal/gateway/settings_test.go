@@ -81,7 +81,7 @@ func TestSettingsWritesUndoAndHistory(t *testing.T) {
 }
 func TestSettingsMaturityRevision(t *testing.T) {
 	s, _ := newTestStore(t)
-	if err := s.AddArchitect("alpha", "owner"); err != nil {
+	if err := s.AddNode("alpha", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := s.SettingsSnapshot()
@@ -152,7 +152,7 @@ func TestSettingsSnapshotSyncLink(t *testing.T) {
 	if next.Revision != 1 || !canonical {
 		t.Fatal(next)
 	}
-	if err = g.store.AddArchitect("alpha", "owner"); err != nil {
+	if err = g.store.AddNode("alpha", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err = g.store.seedLegacyCharter("alpha", "maturity", "critical", "owner"); err != nil {
@@ -216,7 +216,7 @@ func TestSettingsSyncLegacyPeer(t *testing.T) {
 }
 func TestSettingsMaturityUndoRemove(t *testing.T) {
 	s, _ := newTestStore(t)
-	if err := s.AddArchitect("alpha", "owner"); err != nil {
+	if err := s.AddNode("alpha", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.seedLegacyCharter("alpha", "maturity", "critical", "owner"); err != nil {
@@ -236,7 +236,7 @@ func TestSettingsMaturityUndoRemove(t *testing.T) {
 	if err := s.SetCharter("alpha", "maturity", "mature", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RemoveArchitect("alpha", "owner"); err != nil {
+	if err := s.RemoveNode("alpha", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	snap, _ = s.SettingsSnapshot()
@@ -280,7 +280,7 @@ func TestSettingsUndoTightensAndMovesChildren(t *testing.T) {
 func TestSettingsReportsMaturityChanges(t *testing.T) {
 	s, _ := newTestStore(t)
 	for _, node := range []string{"early", "critical"} {
-		if err := s.AddArchitect(node, "owner"); err != nil {
+		if err := s.AddNode(node, "owner"); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.seedLegacyCharter(node, "maturity", node, "owner"); err != nil {
@@ -318,7 +318,7 @@ func TestSettingsTightenIgnoresBrokenChild(t *testing.T) {
 
 func TestSettingsSnapshotConsistentTransaction(t *testing.T) {
 	s, _ := newTestStore(t)
-	if err := s.AddArchitect("alpha", "owner"); err != nil {
+	if err := s.AddNode("alpha", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)

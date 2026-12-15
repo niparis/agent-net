@@ -233,48 +233,30 @@ func TestGraphLifecycleEdgeUndoCannotAttachInactiveIdentity(t *testing.T) {
 	}
 }
 
-func TestGraphLifecycleRepoNamesakeOfLegacyArchitect(t *testing.T) {
-	s, _ := newTestStore(t)
-	if err := s.AddArchitect("advisor", "owner"); err != nil {
+// A bare agent name routes its charter to the agent level, so the legacy
+// architect kind is not needed to charter an agent by name.
+func TestBareAgentNameChartersTheAgent(t *testing.T) {
+	s := typedStore(t)
+	if err := s.AddNode("designer", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetCharter("advisor", "purpose", "actor only", "owner"); err != nil {
+	if err := s.SetCharter("designer", "purpose", "Own the design", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`INSERT INTO charter_values SELECT 'agent',scope,attr,value,updated_at,updated_by FROM charter_values WHERE level='repo' AND scope='advisor'; INSERT OR REPLACE INTO gateway_state(key,value,updated_at) VALUES('graph_ref_gate','1',0)`); err != nil {
+	ref := protocol.GraphRef{Kind: "agent", ID: "designer"}
+	g, err := s.GraphForRef(&ref)
+	if err != nil || len(g.Nodes) != 1 || g.Nodes[0].Charter.Purpose != "Own the design" {
+		t.Fatalf("agent charter: %+v %v", g, err)
+	}
+	history, err := s.CharterHistory("designer", 10)
+	if err != nil || len(history) != 1 || history[0].NewValue != "Own the design" {
+		t.Fatalf("agent history: %+v %v", history, err)
+	}
+	if err := s.RemoveNode("designer", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.loadGraphRefs(); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.GraphLifecycle("repo.create", protocol.GraphLifecycleRequest{Name: "advisor"}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	graph, err := s.GraphForRef(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var repo, agent *protocol.Node
-	for i := range graph.Nodes {
-		n := &graph.Nodes[i]
-		if n.Name == "advisor" {
-			if n.Kind == "repo" {
-				repo = n
-			}
-			if n.Kind == "agent" {
-				agent = n
-			}
-		}
-	}
-	if repo == nil || agent == nil || repo.Charter.Purpose != "" || agent.Charter.Purpose != "actor only" {
-		t.Fatalf("namesakes: %+v", graph.Nodes)
-	}
-	if err = s.SetRefCharter(*repo.Ref, "purpose", "repo only", "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	graph, err = s.GraphForRef(agent.Ref)
-	if err != nil || len(graph.Nodes) != 1 || graph.Nodes[0].Charter.Purpose != "actor only" {
-		t.Fatalf("agent changed: %+v %v", graph, err)
+	if g, err := s.GraphForRef(&ref); err != nil || len(g.Nodes) != 0 {
+		t.Fatalf("agent after removal: %+v %v", g, err)
 	}
 }
 

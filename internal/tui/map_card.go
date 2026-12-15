@@ -437,9 +437,6 @@ func (m Model) mapFocusView(w, h int) []string {
 		title += "  " + sDim.Render("autonomy: "+protocol.NodeAutonomy(node.Settings))
 	}
 	role := node.Role
-	if node.Ref == nil && node.Kind == "architect" {
-		role = "architect"
-	}
 	if role != "" {
 		title += "  " + lipgloss.NewStyle().Foreground(roleCTO).Render(sanitize(role))
 	}

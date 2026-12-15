@@ -19,7 +19,7 @@ func contextGraph() Graph {
 				Rules:    "Deploys go through homelab.",
 			}},
 			{Name: "tenebrae", Kind: "component", Charter: Charter{Maturity: "early - speed over safety."}},
-			{Name: "wbg-architect", Kind: "architect", Charter: Charter{Purpose: "Look after WBG."}},
+			{Name: "wbg-architect", Kind: "agent", Charter: Charter{Purpose: "Look after WBG."}},
 			{Name: "homelab", Kind: "component", Charter: Charter{Maturity: "growing - deploys matter."}},
 		},
 		Edges: []Edge{
@@ -90,7 +90,7 @@ func TestNodeContextIsEmptyWithoutACharter(t *testing.T) {
 }
 
 func TestDeliveryAssignmentsAppearInNodeContext(t *testing.T) {
-	g := Graph{Nodes: []Node{{Name: "demo", Kind: "component"}, {Name: "merger", Kind: "architect"}},
+	g := Graph{Nodes: []Node{{Name: "demo", Kind: "component"}, {Name: "merger", Kind: "agent"}},
 		Edges: []Edge{{From: "merger", To: "demo", Kind: "reviews"}, {From: "merger", To: "demo", Kind: "merges"}}}
 	for name, wants := range map[string][]string{
 		"merger": {"You own review and merge for demo."},
@@ -113,7 +113,7 @@ func TestDeliveryAssignmentContextNamesPhase(t *testing.T) {
 }
 
 func TestDeliveryAssignedDeployerGetsTargetApprovalRule(t *testing.T) {
-	g := Graph{Nodes: []Node{{Name: "deployer", Kind: "architect"}, {Name: "app", Kind: "component", Charter: Charter{Maturity: "critical"}}},
+	g := Graph{Nodes: []Node{{Name: "deployer", Kind: "agent"}, {Name: "app", Kind: "component", Charter: Charter{Maturity: "critical"}}},
 		Edges: []Edge{{From: "deployer", To: "app", Kind: "delivery_deploys"}}}
 	for _, text := range []string{NodeContext(g, "deployer"), WorkerDeployApprovalRulesWithSettings(g, "deployer", settings.Snapshot{})} {
 		if !strings.Contains(text, "app") || !strings.Contains(text, "agent_message_send") {
@@ -169,7 +169,7 @@ func TestRelationText(t *testing.T) {
 // after the grouped sentences.
 func TestDeliveryStepsGroupByOwnerAndTargetInEdgeOrder(t *testing.T) {
 	g := Graph{
-		Nodes: []Node{{Name: "app", Kind: "component"}, {Name: "other", Kind: "component"}, {Name: "merger", Kind: "architect"}, {Name: "runner", Kind: "component"}},
+		Nodes: []Node{{Name: "app", Kind: "component"}, {Name: "other", Kind: "component"}, {Name: "merger", Kind: "agent"}, {Name: "runner", Kind: "component"}},
 		Edges: []Edge{
 			{From: "merger", To: "app", Kind: "reviews"},
 			{From: "merger", To: "other", Kind: "tests"},

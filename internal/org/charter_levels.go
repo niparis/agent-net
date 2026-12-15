@@ -121,8 +121,6 @@ func (s *Store) applyEffectiveCharters(g *protocol.Graph) error {
 			default:
 				continue
 			}
-		} else if n.Kind == "architect" && s.graphRefsOn.Load() {
-			agent = n.Name
 		} else {
 			repo = n.Name
 		}

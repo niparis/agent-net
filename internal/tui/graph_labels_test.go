@@ -11,7 +11,7 @@ import (
 func TestGraphTypedLabels(t *testing.T) {
 	for _, typed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "legacy", true: "typed"}[typed], func(t *testing.T) {
-			v := protocol.GraphView{Nodes: []protocol.Node{{Name: "shop", Kind: "component"}, {Name: "lead", Kind: "architect"}}}
+			v := protocol.GraphView{Nodes: []protocol.Node{{Name: "shop", Kind: "component"}, {Name: "lead", Kind: "agent"}}}
 			if typed {
 				v.Nodes[0].Ref = &protocol.GraphRef{Kind: "repo", ID: "opaque-repo"}
 				v.Nodes[0].Kind = "repo"
@@ -32,7 +32,7 @@ func TestGraphTypedLabels(t *testing.T) {
 				out := ansi.Strip(strings.Join(m.mapFocusView(120, 40), "\n"))
 				label := "shop"
 				n, _ := m.mapNode(key)
-				if n.Kind == "architect" {
+				if n.Kind == "agent" {
 					label = "lead"
 					if typed {
 						label = "shop"
@@ -85,7 +85,7 @@ func TestGraphIdentityGoldens(t *testing.T) {
 	v := protocol.GraphView{
 		Nodes: []protocol.Node{
 			{Name: "shop", Kind: "repo", Ref: repo, Owner: agent, Sessions: []protocol.GraphSession{{ID: "shop-live", Status: "idle"}}, Charter: protocol.Charter{Purpose: "Build and ship the shop."}},
-			{Name: "shop", Kind: "agent", Ref: agent, Role: "architect", Charter: protocol.Charter{Purpose: "Own the shop and review changes."}},
+			{Name: "shop", Kind: "agent", Ref: agent, Role: "lead", Charter: protocol.Charter{Purpose: "Own the shop and review changes."}},
 		},
 		Edges: []protocol.Edge{{FromRef: agent, ToRef: repo, Kind: "accepts", Rule: "normal"}},
 	}

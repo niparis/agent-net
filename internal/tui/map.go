@@ -204,8 +204,8 @@ func (m Model) mapProjectNodes() []protocol.Node {
 	nodes := m.mapVisibleNodes()
 
 	sort.SliceStable(nodes, func(i, j int) bool {
-		ai := nodes[i].Kind == "architect"
-		aj := nodes[j].Kind == "architect"
+		ai := nodes[i].Kind == "agent"
+		aj := nodes[j].Kind == "agent"
 		if ai != aj {
 			return ai
 		}

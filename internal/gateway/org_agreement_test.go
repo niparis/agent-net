@@ -27,7 +27,7 @@ func TestEveryReaderAgreesOnTheLead(t *testing.T) {
 			t.Fatal(err)
 		}
 		if agent != "" {
-			if err := s.AddArchitect(agent, "owner"); err != nil && !strings.Contains(err.Error(), "exists") {
+			if err := s.AddNode(agent, "owner"); err != nil && !strings.Contains(err.Error(), "exists") {
 				t.Fatal(err)
 			}
 			mustExec(t, s, `UPDATE sessions SET agent_id=? WHERE id=?`, agent, id)
@@ -189,7 +189,7 @@ func TestAgentInTwoReposFollowsItsLatestSession(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT node_id FROM sessions WHERE id=?`, r.lead).Scan(&node); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddArchitect("multi", "owner"); err != nil {
+	if err := s.AddNode("multi", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	session := func(native, project string) string {

@@ -80,19 +80,19 @@ func TestRepoLeadChangeMovesRepoAgents(t *testing.T) {
 	}
 }
 
-// A repo lead change, here the architect delete trigger clearing the lead,
+// A repo lead change, here the node delete clearing the lead,
 // moves the Agents that work in the repo.
-func TestRepoLeadClearedByArchitectDeleteMovesRepoAgents(t *testing.T) {
+func TestRepoLeadClearedByNodeDeleteMovesRepoAgents(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	node, _, err := s.CreateNode("shop-node", "linux")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.AddArchitect("advisor", "owner"); err != nil {
+	if err = s.AddNode("advisor", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.AddArchitect("visitor", "owner"); err != nil {
+	if err = s.AddNode("visitor", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.AddProjects(node, protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "shop", Path: "/w/shop"}}}); err != nil {
@@ -112,7 +112,7 @@ func TestRepoLeadClearedByArchitectDeleteMovesRepoAgents(t *testing.T) {
 	if got := reportsTo(t, s, "visitor"); got != "advisor" {
 		t.Fatalf("visitor reports to %q before the lead went, want advisor", got)
 	}
-	if err = s.RemoveArchitect("advisor", "owner"); err != nil {
+	if err = s.RemoveNode("advisor", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	// A Repo with no lead leaves its Agents under the CTO (decision 0205).

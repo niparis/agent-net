@@ -33,7 +33,7 @@ func TestWorkerSitsUnderTheRepoLeadNotTheMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddArchitect("idle-member", "owner"); err != nil {
+	if err := s.AddNode("idle-member", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	mustExec(t, s, `UPDATE sessions SET agent_id='idle-member' WHERE id=?`, headless)

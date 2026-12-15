@@ -22,10 +22,9 @@ func workerProjectNames(tx *sql.Tx, legacy bool) (map[string][]string, error) {
 	if hasArchive {
 		filter = "archived_at=0 AND "
 	}
-	// The explicit nodes: the rows of graph_nodes on an old store, else the
-	// architects and the repos with a charter value. A name that comes from
+	// The explicit nodes: the repos with a charter value. A name that comes from
 	// several branches is kept once by the loop below.
-	explicit := `SELECT id AS name FROM agents WHERE role='architect' AND tombstone=0 UNION SELECT scope FROM charter_values WHERE level='repo'`
+	explicit := `SELECT scope AS name FROM charter_values WHERE level='repo'`
 	if legacy {
 		explicit = `SELECT name FROM graph_nodes`
 	}

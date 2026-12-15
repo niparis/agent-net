@@ -184,7 +184,7 @@ func TestGraphKeepsManagedEdgeEndpointsWithoutEligibleRoots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddArchitect("architect", "owner"); err != nil {
+	if err := s.AddNode("architect", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetEdge(protocol.Edge{From: "architect", To: "scratch", Kind: "deploys"}, "owner"); err != nil {

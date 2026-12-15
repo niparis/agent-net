@@ -14,13 +14,13 @@ import (
 func TestCoalesceSingleIsolatedTask(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "review", Node: "reviewer"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.s.AddArchitect("tester", "owner"); err != nil {
+	if err := r.s.AddNode("tester", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "test", Node: "tester"}, "owner"); err != nil {
@@ -60,7 +60,7 @@ func TestCoalesceSingleIsolatedTask(t *testing.T) {
 func TestCoalesceMixedBurstTwoRecipients(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "review", Node: "reviewer"}, "owner"); err != nil {
@@ -117,7 +117,7 @@ func TestCoalesceMixedBurstTwoRecipients(t *testing.T) {
 func TestCoalesceBatchedTaskClaimAndReport(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "review", Node: "reviewer"}, "owner"); err != nil {
@@ -168,7 +168,7 @@ func TestCoalesceWakeOnDemandOnceForRetiredOwner(t *testing.T) {
 	r := newDeliveryRig(t)
 	// The caller's agent has no other live session, so waking the caller is the way.
 	r.moveToAgent(r.caller, "caller-agent")
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "review", Node: "reviewer"}, "owner"); err != nil {
@@ -468,7 +468,7 @@ func TestCoalesceStaleQuietTimerDoesNotCutTheBurst(t *testing.T) {
 	r.g.stepTaskQuietWindow = time.Hour // no real timer fires in this test
 	r.g.stepTaskBatchCap = 25
 	defer r.g.flushStepTaskBatches()
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "review", Node: "reviewer"}, "owner"); err != nil {

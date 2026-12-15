@@ -15,7 +15,7 @@ import (
 func TestDeliveryOwnerGraphEdges(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("merger", "owner"); err != nil {
+	if err := r.s.AddNode("merger", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	edge := protocol.Edge{From: "merger", To: "demo", Kind: "reviews"}
@@ -47,7 +47,7 @@ func TestDeliveryOwnerAssignmentReplacesEdgeAtomically(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, node := range []string{"first", "second"} {
-		if err := r.s.AddArchitect(node, "owner"); err != nil {
+		if err := r.s.AddNode(node, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -92,7 +92,7 @@ func TestDeliveryOwnerAssignmentReplacesEdgeAtomically(t *testing.T) {
 func TestDeliveryAssignmentQueuesAlreadyReadyStep(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	id := r.submit(r.a, r.workerSubmit("feature/ready", commitA)).Change.Change.ID
@@ -108,13 +108,13 @@ func TestDeliveryAssignmentQueuesAlreadyReadyStep(t *testing.T) {
 func TestDeliveryDeployAssignmentPreservesRequestEdges(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("deployer", "owner"); err != nil {
+	if err := r.s.AddNode("deployer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "deployer", To: "demo", Kind: "deploys", Rule: "ask"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.s.AddArchitect("other", "owner"); err != nil {
+	if err := r.s.AddNode("other", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.s.db.Exec(`UPDATE sessions SET repo_project='other' WHERE id=?`, r.deepseek); err != nil {
@@ -293,7 +293,7 @@ func TestDeliverySpecialOwnerGraphUndo(t *testing.T) {
 func TestDeliveryNodeAssignmentCannotReplaceWrittenApproval(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "approves"}, "owner"); err != nil {
@@ -315,7 +315,7 @@ func TestDeliveryNodeAssignmentCannotReplaceWrittenApproval(t *testing.T) {
 func TestDeliveryTightenedApprovalRejectsQueuedNodeReport(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "approves"}, "owner"); err != nil {
@@ -338,7 +338,7 @@ func TestDeliveryTightenedApprovalRejectsQueuedNodeReport(t *testing.T) {
 func TestDeliveryUndoTightenedApprovalRestoresNodeTask(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "approves"}, "owner"); err != nil {
@@ -382,11 +382,11 @@ func TestDeliveryUndoWrittenApprovalRestoresDelegateTask(t *testing.T) {
 	}
 }
 
-// leadDemoWith makes the architect agent the repo lead of demo, so it sits
+// leadDemoWith makes the agent the repo lead of demo, so it sits
 // above the caller in the tree and may approve a delegated merge.
 func leadDemoWith(t *testing.T, r *deliveryRig, agent string) {
 	t.Helper()
-	if err := r.s.AddArchitect(agent, "owner"); err != nil {
+	if err := r.s.AddNode(agent, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.s.db.Exec(`UPDATE repos SET lead_agent_id=? WHERE id='demo'`, agent); err != nil {
@@ -444,7 +444,7 @@ func TestDeliveryReadyTasksBackfilledAfterUpgrade(t *testing.T) {
 	}
 	s.tempFolders = []string{}
 	r := deliveryRigOn(t, s)
-	if err := s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "reviews"}, "owner"); err != nil {
@@ -474,7 +474,7 @@ func TestDeliveryReadyTasksBackfilledAfterUpgrade(t *testing.T) {
 func TestDeliveryNodeTaskWaitsAndFirstReportClaims(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("merger", "owner"); err != nil {
+	if err := r.s.AddNode("merger", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "merger", To: "demo", Kind: "reviews"}, "owner"); err != nil {
@@ -519,7 +519,7 @@ func TestDeliveryNodeTaskWaitsAndFirstReportClaims(t *testing.T) {
 func TestDeliveryCallerTaskInSharedPipeline(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "reviews"}, "owner"); err != nil {
@@ -575,7 +575,7 @@ func TestDeliveryPushPlanFindsRemoteOwner(t *testing.T) {
 	plan(r.a, r.caller, false) // Remote unrelated project sessions do not own this worker.
 	plan(r.a, remote, true)
 	plan(r.a, "", false) // Older daemons only check node owners.
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "reviews"}, "owner"); err != nil {
@@ -592,7 +592,7 @@ func TestDeliveryPushPlanFindsRemoteOwner(t *testing.T) {
 func TestDeliveryExpiredTaskNoticeCanBeSentAgain(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "accepts"}, "owner"); err != nil {
@@ -619,7 +619,7 @@ func TestDeliveryOwnerEdgesRequireOwnerAndAreUnique(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, node := range []string{"merger", "other"} {
-		if err := r.s.AddArchitect(node, "owner"); err != nil {
+		if err := r.s.AddNode(node, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -670,7 +670,7 @@ func TestDeliveryOwnerEdgeDoesNotChangeRequestPermission(t *testing.T) {
 func TestDeliveryDeployOwnerCannotChangeInCTOWindow(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("deployer", "owner"); err != nil {
+	if err := r.s.AddNode("deployer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	e := protocol.Edge{From: "deployer", To: "demo", Kind: "deploys"}
@@ -688,7 +688,7 @@ func TestDeliveryDeployOwnerCannotChangeInCTOWindow(t *testing.T) {
 func TestDeliveryTaskNeutralizesEvidenceMarkers(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("merger", "owner"); err != nil {
+	if err := r.s.AddNode("merger", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "merger", To: "demo", Kind: "reviews"}, "owner"); err != nil {
@@ -715,7 +715,7 @@ func TestDeliveryTaskNeutralizesEvidenceMarkers(t *testing.T) {
 func TestDeliveryOfflineStateIgnoresWorkers(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("merger", "owner"); err != nil {
+	if err := r.s.AddNode("merger", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "merger", To: "demo", Kind: "accepts"}, "owner"); err != nil {
@@ -746,7 +746,7 @@ func TestDeliveryOfflineStateIgnoresWorkers(t *testing.T) {
 func TestDeliveryNodeTaskExplicitClaim(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("merger", "owner"); err != nil {
+	if err := r.s.AddNode("merger", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "merger", To: "demo", Kind: "accepts"}, "owner"); err != nil {
@@ -820,7 +820,7 @@ func TestDeliveryClaimKeepsOwnerAfterAssignmentChanges(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	for _, name := range []string{"merger", "other"} {
-		if err := r.s.AddArchitect(name, "owner"); err != nil {
+		if err := r.s.AddNode(name, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -858,7 +858,7 @@ func TestDeliveryClaimKeepsOwnerAfterAssignmentChanges(t *testing.T) {
 func TestDeliveryNodeTaskConcurrentClaims(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("merger", "owner"); err != nil {
+	if err := r.s.AddNode("merger", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "merger", To: "demo", Kind: "accepts"}, "owner"); err != nil {
@@ -897,7 +897,7 @@ func TestDeliveryNodeTaskConcurrentClaims(t *testing.T) {
 func TestDeliveryTaskIncludesRevisionDiffStat(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("merger", "owner"); err != nil {
+	if err := r.s.AddNode("merger", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "merger", To: "demo", Kind: "accepts"}, "owner"); err != nil {
@@ -930,7 +930,7 @@ func TestDeliveryTaskIncludesRevisionDiffStat(t *testing.T) {
 func TestDeliveryDoesNotSendATaskForAnOldRevision(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("merger", "owner"); err != nil {
+	if err := r.s.AddNode("merger", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "merger", To: "demo", Kind: "accepts"}, "owner"); err != nil {
@@ -952,7 +952,7 @@ func TestDeliveryDoesNotSendATaskForAnOldRevision(t *testing.T) {
 func TestDeliveryPendingDropsOldRevisionNotifications(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("merger", "owner"); err != nil {
+	if err := r.s.AddNode("merger", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "merger", To: "demo", Kind: "accepts"}, "owner"); err != nil {
@@ -980,7 +980,7 @@ func TestDeliveryPendingDropsOldRevisionNotifications(t *testing.T) {
 func TestDeliveryNodeFailureNotifiesCaller(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
-	if err := r.s.AddArchitect("merger", "owner"); err != nil {
+	if err := r.s.AddNode("merger", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetEdge(protocol.Edge{From: "merger", To: "demo", Kind: "accepts"}, "owner"); err != nil {
@@ -1089,7 +1089,7 @@ func TestDeliveryDelegateIsALeadAboveTheRepo(t *testing.T) {
 			}
 			if lead {
 				leadDemoWith(t, r, "advisor")
-			} else if err := r.s.AddArchitect("advisor", "owner"); err != nil {
+			} else if err := r.s.AddNode("advisor", "owner"); err != nil {
 				t.Fatal(err)
 			}
 			sid := agentSessionOn(t, r, r.b, "advisor")

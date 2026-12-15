@@ -33,7 +33,7 @@ func TestGraphCommands(t *testing.T) {
 		args   []string
 		method string
 	}{
-		{"charter", []string{"show", "p"}, "graph_get"}, {"charter", []string{"set", "p", "purpose", "hello", "world"}, "charter_set"}, {"charter", []string{"set", "p", "purpose"}, "charter_set"}, {"charter", []string{"history", "p"}, "charter_history"}, {"graph", nil, "graph_get"}, {"graph", []string{"undo"}, "graph_undo"}, {"graph", []string{"undo", "12"}, "graph_undo"}, {"node", []string{"add-architect", "a"}, "node_add"}, {"node", []string{"remove", "a"}, "node_remove"}, {"node", []string{"settings", "p"}, "node_settings_get"}, {"node", []string{"settings", "p", "merge_authority", "ask"}, "node_settings_set"}, {"edge", []string{"set", "a", "depends", "p"}, "edge_set"}, {"edge", []string{"remove", "a", "depends", "p"}, "edge_remove"},
+		{"charter", []string{"show", "p"}, "graph_get"}, {"charter", []string{"set", "p", "purpose", "hello", "world"}, "charter_set"}, {"charter", []string{"set", "p", "purpose"}, "charter_set"}, {"charter", []string{"history", "p"}, "charter_history"}, {"graph", nil, "graph_get"}, {"graph", []string{"undo"}, "graph_undo"}, {"graph", []string{"undo", "12"}, "graph_undo"}, {"node", []string{"remove", "a"}, "node_remove"}, {"node", []string{"settings", "p"}, "node_settings_get"}, {"node", []string{"settings", "p", "merge_authority", "ask"}, "node_settings_set"}, {"edge", []string{"set", "a", "depends", "p"}, "edge_set"}, {"edge", []string{"remove", "a", "depends", "p"}, "edge_remove"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.cmd+"/"+tc.method, func(t *testing.T) {
@@ -42,6 +42,19 @@ func TestGraphCommands(t *testing.T) {
 				t.Fatalf("method %s err %v", f.method, err)
 			}
 		})
+	}
+}
+
+func TestGraphNodeAddArchitectIsGone(t *testing.T) {
+	for _, args := range [][]string{{"add-architect", "a"}, {"add", "a"}} {
+		f := &graphFake{}
+		err := runGraphCommand(context.Background(), f, &bytes.Buffer{}, "node", args)
+		if err == nil || !strings.Contains(err.Error(), "node remove") {
+			t.Fatalf("node %v: %v", args, err)
+		}
+		if f.method != "" {
+			t.Fatalf("node %v called %s", args, f.method)
+		}
 	}
 }
 

@@ -10,7 +10,7 @@ import (
 
 // graphNodesFixture is orgReadFixture shaped like the live explicit set: 14
 // repos with a charter (four of them projects with sessions, ten with only a
-// charter) and two architects. The 50 projects of the fixture have no charter,
+// charter) and two agents. The 50 projects of the fixture have no charter,
 // so the session branch of the node read does most of the work, as it does live.
 func graphNodesFixture(tb testing.TB) *Store {
 	tb.Helper()
@@ -41,7 +41,7 @@ func graphNodesFixture(tb testing.TB) *Store {
 		}
 	}
 	for i := 0; i < 2; i++ {
-		if err := s.AddArchitect(fmt.Sprintf("architect%d", i), "owner"); err != nil {
+		if err := s.AddNode(fmt.Sprintf("architect%d", i), "owner"); err != nil {
 			tb.Fatal(err)
 		}
 	}

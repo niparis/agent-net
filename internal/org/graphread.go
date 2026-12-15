@@ -167,11 +167,9 @@ func (s *Store) MergeRuleForSession(session string) (string, string, error) {
 	return authority, protocol.MergeTextWithSettings(authority, snap), nil
 }
 
-// SameNameNodes returns the typed nodes, other than the one an untyped read
-// already returns, that share the node's name: a repo and an agent
-// can. The untyped read finds only the repo node, so an agent node of the same
-// name would be hidden. It is empty before the typed graph is on.
-func (s *Store) SameNameNodes(name string, legacy protocol.Graph) ([]protocol.Node, error) {
+// SameNameNodes returns the typed agent nodes that share a name with the repo
+// the untyped read returns. It is empty before the typed graph is on.
+func (s *Store) SameNameNodes(name string) ([]protocol.Node, error) {
 	if !s.graphRefsOn.Load() {
 		return nil, nil
 	}
@@ -179,19 +177,9 @@ func (s *Store) SameNameNodes(name string, legacy protocol.Graph) ([]protocol.No
 	if err != nil {
 		return nil, err
 	}
-	shown := ""
-	for _, n := range legacy.Nodes {
-		if n.Name == name {
-			shown = n.Kind
-		}
-	}
 	var out []protocol.Node
 	for _, n := range typed.Nodes {
-		if n.Name != name || n.Ref == nil {
-			continue
-		}
-		// The legacy node stands for the repo, or for an architect agent.
-		if n.Kind == "repo" || (n.Kind == "agent" && shown == "architect") {
+		if n.Name != name || n.Ref == nil || n.Kind == "repo" {
 			continue
 		}
 		out = append(out, n)
@@ -215,7 +203,7 @@ func (c *Coordinator) HandleGraphRead(raw []byte) (any, error) {
 		}
 		if err == nil && p.Also && p.Project != "" {
 			var more []protocol.Node
-			if more, err = c.store.SameNameNodes(p.Project, graph); err == nil {
+			if more, err = c.store.SameNameNodes(p.Project); err == nil {
 				graph.Nodes = append(graph.Nodes, more...)
 			}
 		}

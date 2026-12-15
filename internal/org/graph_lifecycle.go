@@ -46,28 +46,6 @@ func (s *Store) GraphLifecycle(action string, p protocol.GraphLifecycleRequest, 
 			return reject("invalid agent role")
 		}
 		id = p.Name
-		// Old architect charters still use this legacy key. Keep a new Repo's
-		// identity separate from that copy when their display names coincide.
-		if kind == "repo" {
-			architect, err := isArchitect(tx, id)
-			if err != nil {
-				return err
-			}
-			if architect {
-				base := id + "~repo"
-				id = base
-				for n := 2; ; n++ {
-					var used bool
-					if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM repos WHERE id=? UNION ALL SELECT 1 FROM agents WHERE id=? AND role='architect' AND tombstone=0)`, id, id).Scan(&used); err != nil {
-						return err
-					}
-					if !used {
-						break
-					}
-					id = fmt.Sprintf("%s%d", base, n)
-				}
-			}
-		}
 		table := "repos"
 		if kind == "agent" {
 			table = "agents"

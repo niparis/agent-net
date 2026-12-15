@@ -249,7 +249,7 @@ func TestMergerRegistrationMachineAuthority(t *testing.T) {
 func TestMergerStartMovesExistingCallerClaim(t *testing.T) {
 	r := newDeliveryRig(t)
 	// A shared pipeline creates a caller test task even before merger setup.
-	if err := r.s.AddArchitect("reviewer", "owner"); err != nil {
+	if err := r.s.AddNode("reviewer", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.SetDeliveryOwner(protocol.DeliveryOwnerSetRequest{Project: "demo", Step: "review", Node: "reviewer"}, "owner"); err != nil {

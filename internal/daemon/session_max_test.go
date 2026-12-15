@@ -20,7 +20,7 @@ func TestLeadMessageDeliveryReceiptEndToEnd(t *testing.T) {
 	if _, err := g.gw.Store().AddProjects(n.d.NodeID(), protocol.ProjectAdd{Projects: []protocol.ProjectEntry{{Name: "demo", Path: "/work/demo"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.gw.Store().AddArchitect("helper", "owner"); err != nil {
+	if err := g.gw.Store().AddNode("helper", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	lead := fakeSession("lead", "lead")
