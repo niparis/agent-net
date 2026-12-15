@@ -389,9 +389,7 @@ type AgentView struct {
 	// root. Workers keep their caller link instead.
 	ReportsTo        string `json:"reports_to,omitempty"`
 	RepoLeadExplicit bool   `json:"repo_lead_explicit,omitempty"`
-	RepoMaxAgents    int    `json:"repo_max_agents,omitempty"`
 	RepoAgentCount   int    `json:"repo_agent_count,omitempty"`
-	RepoOverMax      bool   `json:"repo_over_max,omitempty"`
 	// RepoContext is the gateway resolved repo key; it is not a wire field.
 	RepoContext        string           `json:"-"`
 	Type               string           `json:"type"`

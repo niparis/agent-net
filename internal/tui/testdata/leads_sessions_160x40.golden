@@ -4,7 +4,6 @@
 │  ● build-vm   v0.4.0 cpu ? mem ? disk ?   no claude · no opencode                                                                                            │
 │  ○ old-box    v0.3.2 cpu ? mem ? disk ?                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-agents per repo: tenebrae 4/3 over max · strategies 3/3
   NAME               MACHINE      PROJECT    MODEL                    STATUS    CPU   RAM TASK
  6 sessions · 2 busy                                                                                                                              view: all  (v)
 ▸ ↳ ⚙ tenebrae       Mac          tenebrae   opencode · haiku-4-5     busy        ?     ?
@@ -13,6 +12,7 @@ agents per repo: tenebrae 4/3 over max · strategies 3/3
   web                Mac          shop       opencode · sonnet-5      idle        ?     ?
   ◐ ci-runner        build-vm     agent-net  pi · gpt-6               idle        ?     ?
   scratch            build-vm     -          pi                       bg task     ?     ?
+
 
 
 

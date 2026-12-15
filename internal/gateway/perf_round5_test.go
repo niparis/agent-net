@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"encoding/json"
 	"math"
 	"os"
 	"reflect"
@@ -330,7 +329,7 @@ func TestReadsSameOnDatabaseCopy(t *testing.T) {
 // ---- agentsBase ----
 
 // listFixture has sessions in several Repos, one with no Repo, a Repo with a
-// max_agents setting, a worker, a merger, the CTO, an offline session and
+// worker, a merger, the CTO, an offline session and
 // stall items: open, dismissed, closed, two for one session and two as new as
 // each other.
 func listFixture(t *testing.T) (*Store, map[string]string) {
@@ -369,9 +368,6 @@ func listFixture(t *testing.T) (*Store, map[string]string) {
 	if _, err := s.db.Exec(`INSERT INTO gateway_state(key,value,updated_at) VALUES('cto_session',?,0)`, ids["cto"]); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.WriteSettings([]SettingsChange{{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`2`)}}, "owner", "limit"); err != nil {
-		t.Fatal(err)
-	}
 	stall := func(name string, since int64) {
 		t.Helper()
 		if _, err := s.db.Exec(`UPDATE sessions SET stalled_since=? WHERE id=?`, since, ids[name]); err != nil {
@@ -387,7 +383,7 @@ func listFixture(t *testing.T) (*Store, map[string]string) {
 func TestAgentsBaseSameAsBefore(t *testing.T) {
 	t.Parallel()
 	s, ids := listFixture(t)
-	counts, stalled, maxed := 0, 0, 0
+	counts, stalled := 0, 0
 	for _, f := range []protocol.QueryAgents{
 		{},
 		{IncludeOwners: true},
@@ -416,14 +412,11 @@ func TestAgentsBaseSameAsBefore(t *testing.T) {
 				if a.StalledSince != 0 {
 					stalled++
 				}
-				if a.RepoMaxAgents != 0 {
-					maxed++
-				}
 			}
 		}
 	}
-	if counts == 0 || stalled == 0 || maxed == 0 {
-		t.Fatalf("the fixture is too thin: %d counts, %d stalled, %d with a max", counts, stalled, maxed)
+	if counts == 0 || stalled == 0 {
+		t.Fatalf("the fixture is too thin: %d counts, %d stalled", counts, stalled)
 	}
 	// The values themselves, not only the same as the subqueries gave.
 	all, err := s.agentsBase(protocol.QueryAgents{IncludeOwners: true})
@@ -441,11 +434,11 @@ func TestAgentsBaseSameAsBefore(t *testing.T) {
 	}
 	// demo: the merger, the worker, the CTO and the offline session do not
 	// count; the first session, demo2 and demo3 do.
-	if a := byID[ids["demo2"]]; a.RepoMaxAgents != 2 || a.RepoAgentCount != 3 || !a.RepoOverMax {
-		t.Errorf("demo2: max %d count %d over %v", a.RepoMaxAgents, a.RepoAgentCount, a.RepoOverMax)
+	if a := byID[ids["demo2"]]; a.RepoAgentCount != 3 {
+		t.Errorf("demo2 count %d", a.RepoAgentCount)
 	}
-	if a := byID[ids["other2"]]; a.RepoMaxAgents != 0 || a.RepoAgentCount != 2 {
-		t.Errorf("other2: max %d count %d", a.RepoMaxAgents, a.RepoAgentCount)
+	if a := byID[ids["other2"]]; a.RepoAgentCount != 2 {
+		t.Errorf("other2 count %d", a.RepoAgentCount)
 	}
 }
 
@@ -498,12 +491,6 @@ func TestAgentsBaseFollowsItsInputs(t *testing.T) {
 		return protocol.AgentView{}
 	}
 	before := view("demo2")
-	if _, err := s.WriteSettings([]SettingsChange{{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`5`), Expect: json.RawMessage(`2`)}}, "owner", "raise"); err != nil {
-		t.Fatal(err)
-	}
-	if a := view("demo2"); a.RepoMaxAgents != 5 || a.RepoOverMax {
-		t.Fatalf("max after the setting: %d over %v", a.RepoMaxAgents, a.RepoOverMax)
-	}
 	if _, err := s.db.Exec(`UPDATE sessions SET online=0 WHERE id=?`, ids["demo3"]); err != nil {
 		t.Fatal(err)
 	}

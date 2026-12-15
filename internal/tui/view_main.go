@@ -1099,9 +1099,6 @@ func (m Model) sessionsTable(w, n int) []string {
 		}
 	}
 	var out []string
-	if limits := m.repoLimitsLine(w); limits != "" {
-		out = append(out, limits)
-	}
 	out = append(out, sDim.Render(clip(head, w)))
 	rows := m.tableRows()
 	if !m.haveData {
@@ -1171,51 +1168,6 @@ func (m Model) groupLine(g group, w int) string {
 	head := " " + sBold.Render(label)
 	room := max(0, w-ansi.StringWidth(head))
 	return clip(head+sDim.Render(strings.Repeat(" ", room)), w)
-}
-
-// repoLimitsLine shows network-wide counts once, above the session table.
-func (m Model) repoLimitsLine(w int) string {
-	type limit struct {
-		name       string
-		count, max int
-	}
-	byRepo := map[string]limit{}
-	for _, a := range m.snap.Agents {
-		if a.RepoMaxAgents <= 0 {
-			continue
-		}
-		name := m.agentProjectName(a)
-		key := firstNonEmpty(a.RepoContext, firstNonEmpty(a.Repo.Project, name))
-		byRepo[key] = limit{name: name, count: a.RepoAgentCount, max: a.RepoMaxAgents}
-	}
-	if len(byRepo) == 0 {
-		return ""
-	}
-	limits := make([]limit, 0, len(byRepo))
-	for _, l := range byRepo {
-		limits = append(limits, l)
-	}
-	sort.Slice(limits, func(i, j int) bool {
-		a, b := limits[i], limits[j]
-		if (a.count > a.max) != (b.count > b.max) {
-			return a.count > a.max
-		}
-		return a.name < b.name
-	})
-	line := sDim.Render("agents per repo: ")
-	for i, l := range limits {
-		if i > 0 {
-			line += sDim.Render(" · ")
-		}
-		line += sDim.Render(sanitize(l.name) + " ")
-		count := fmt.Sprintf("%d/%d", l.count, l.max)
-		if l.count > l.max {
-			line += sBad.Render(count + " over max")
-		} else {
-			line += sDim.Render(count)
-		}
-	}
-	return ansi.Truncate(line, w, "…")
 }
 
 // usageCells writes the CPU and RAM cells of a session. They merge into one
@@ -1629,17 +1581,6 @@ func leadWidth(a protocol.AgentView) int {
 		return 2
 	}
 	return 0
-}
-
-func repoLimitCardText(count, maxAgents int) string {
-	if maxAgents <= 0 {
-		return ""
-	}
-	text := fmt.Sprintf("agents %d/%d", count, maxAgents)
-	if count > maxAgents {
-		text += " · over max"
-	}
-	return text
 }
 
 // plural writes a count and a noun: "1 session", "3 sessions".

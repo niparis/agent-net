@@ -1,13 +1,5 @@
 format: 1
 settings:
-  - key: max_agents
-    description: Maximum live agent sessions in a repo; zero means no limit.
-    kind: rule
-    type: int
-    min: 0
-    levels: [repo]
-    default: 0
-    live: true
   - key: delivery.pipeline.review.required_risk
     rows: [127]
     description: The lowest risk score that requires review, in addition to difficulty and sensitive paths.

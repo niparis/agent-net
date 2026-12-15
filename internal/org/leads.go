@@ -2,28 +2,8 @@ package org
 
 import (
 	"database/sql"
-	"encoding/json"
-
 	"github.com/niparis/agent-net/internal/protocol"
 )
-
-// RepoAgentLimit counts sessions, including sessions discovered outside agent-net.
-func (s *Store) RepoAgentLimit(repo string) (protocol.RepoAgentLimit, error) {
-	var out protocol.RepoAgentLimit
-	var raw string
-	err := s.db.QueryRow(`SELECT value FROM setting_values WHERE key='max_agents' AND level='repo' AND scope=? AND item=''`, repo).Scan(&raw)
-	if err != nil && err != sql.ErrNoRows {
-		return out, err
-	}
-	if err == nil {
-		if err = json.Unmarshal([]byte(raw), &out.MaxAgents); err != nil {
-			return out, err
-		}
-	}
-	err = s.db.QueryRow(`SELECT COUNT(*) FROM sessions s WHERE s.repo_id=? AND s.online=1 AND s.worker='' AND s.harness NOT IN ('owner','cto','bot') AND s.id<>COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),'') AND NOT EXISTS(SELECT 1 FROM repos m WHERE m.merger_session=s.id)`, repo).Scan(&out.AgentCount)
-	out.OverMax = out.MaxAgents > 0 && out.AgentCount > out.MaxAgents
-	return out, err
-}
 
 // SetLead changes a typed Repo lead under owner authority. A nil lead
 // explicitly clears it; an unconfigured Repo defaults to its existing owner.

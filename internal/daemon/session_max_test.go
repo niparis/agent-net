@@ -12,43 +12,6 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func TestMaxSessionStartLocalAndRemote(t *testing.T) {
-	for _, remote := range []bool{false, true} {
-		name := "local"
-		if remote {
-			name = "remote"
-		}
-		t.Run(name, func(t *testing.T) {
-			g := startGateway(t, t.TempDir(), "")
-			a := startWorkerNode(t, g, shortSet, func(c *Config) { c.HarnessPaths = map[string]string{"claude": os.Args[0]} })
-			b := a
-			if remote {
-				b = startWorkerNode(t, g, shortSet, func(c *Config) { c.HarnessPaths = map[string]string{"claude": os.Args[0]} })
-			}
-			repo := newRepo(t, "demo")
-			b.register(t, repo)
-			if _, err := g.gw.Store().UpsertSession(b.d.NodeID(), protocol.SessionInfo{Harness: "pi", NativeID: "terminal", Repo: protocol.RepoInfo{Project: "demo", Root: repo}}); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := g.gw.Store().WriteSettings([]protocol.SettingsChange{{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`1`)}}, "owner", "limit"); err != nil {
-				t.Fatal(err)
-			}
-			req := protocol.SessionStartRequest{Project: "demo", Harness: "claude"}
-			if remote {
-				req.NodeID = b.d.NodeID()
-			}
-			var got protocol.StartedSession
-			mustJSON(t, a.cli.mustCall("session_start", req), &got)
-			if got.Status != "failed" || got.Error != "demo already has 1 agents (max 1). Stop one, or raise the max to 2." || got.SuggestedChange == nil || string(got.SuggestedChange.Value) != "2" {
-				t.Fatalf("result: %+v", got)
-			}
-			if remote && len(g.logs.lines("session.started", "project=demo")) != 0 {
-				t.Fatal("refused start logged as started")
-			}
-		})
-	}
-}
-
 func TestLeadMessageDeliveryReceiptEndToEnd(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	fa := &fakeAdapter{harness: "fake"}
@@ -144,45 +107,6 @@ func TestLeadMessageDeliveryReceiptEndToEnd(t *testing.T) {
 	}
 }
 
-func TestMaxCTOStartOffersSettingChange(t *testing.T) {
-	g := startGateway(t, t.TempDir(), "")
-	n := startWorkerNode(t, g, shortSet, func(c *Config) { c.HarnessPaths = map[string]string{"claude": os.Args[0]} })
-	repo := newRepo(t, "demo")
-	n.register(t, repo)
-	if _, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{Harness: "pi", NativeID: "terminal", Repo: protocol.RepoInfo{Project: "demo", Root: repo}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := g.gw.Store().WriteSettings([]protocol.SettingsChange{{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`1`)}}, "owner", "limit"); err != nil {
-		t.Fatal(err)
-	}
-	out, err := n.d.runCTOToolRaw(context.Background(), "session_change", json.RawMessage(`{"action":"session_start","project":"demo"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := json.Marshal(out)
-	var got struct {
-		State  string `json:"state"`
-		Result struct {
-			Data struct {
-				SuggestedChange *protocol.SettingsChange `json:"suggested_change"`
-			} `json:"data"`
-		} `json:"result"`
-	}
-	if json.Unmarshal(raw, &got) != nil || got.State != "failed" || got.Result.Data.SuggestedChange == nil || string(got.Result.Data.SuggestedChange.Value) != "2" {
-		t.Fatalf("result: %s", raw)
-	}
-	proposedRaw, _ := json.Marshal(map[string]any{"area": "values_write", "reason": "increase capacity", "changes": []protocol.SettingsChange{*got.Result.Data.SuggestedChange}})
-	proposal, err := n.d.runCTOToolRaw(context.Background(), "settings_change", proposedRaw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertCTOImmediate(t, proposal)
-	limit, err := g.gw.Store().RepoAgentLimit("demo")
-	if err != nil || limit.MaxAgents != 2 {
-		t.Fatalf("approved limit: %+v %v", limit, err)
-	}
-}
-
 func TestMaxFailedClaudeStartReleasesPlace(t *testing.T) {
 	// The trust answer is written to Claude's config, so keep it in a temp folder.
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
@@ -192,9 +116,6 @@ func TestMaxFailedClaudeStartReleasesPlace(t *testing.T) {
 	n.register(t, repo)
 	trustClaudeFolder(t, repo)
 	if _, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{Harness: "pi", NativeID: "terminal", Repo: protocol.RepoInfo{Project: "demo", Root: repo}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := g.gw.Store().WriteSettings([]protocol.SettingsChange{{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`2`)}}, "owner", "limit"); err != nil {
 		t.Fatal(err)
 	}
 	var first protocol.StartedSession
@@ -223,9 +144,6 @@ func TestMaxSuccessfulClaudeStartConsumesPlace(t *testing.T) {
 	if _, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{Harness: "pi", NativeID: "terminal", Repo: protocol.RepoInfo{Project: "demo", Root: repo}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.gw.Store().WriteSettings([]protocol.SettingsChange{{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`2`)}}, "owner", "limit"); err != nil {
-		t.Fatal(err)
-	}
 	var first protocol.StartedSession
 	mustJSON(t, n.cli.mustCall("session_start", protocol.SessionStartRequest{Project: "demo", Harness: "claude"}), &first)
 	if first.Status != "starting" {
@@ -240,7 +158,7 @@ func TestMaxSuccessfulClaudeStartConsumesPlace(t *testing.T) {
 	})
 	var second protocol.StartedSession
 	mustJSON(t, n.cli.mustCall("session_start", protocol.SessionStartRequest{Project: "demo", Harness: "claude"}), &second)
-	if second.Status != "failed" || !strings.Contains(second.Error, "already has 2 agents") {
+	if second.Status != "starting" {
 		t.Fatalf("second: %+v", second)
 	}
 }
@@ -259,9 +177,6 @@ func TestMaxCodexStartsTheAppServerWhenItIsDown(t *testing.T) {
 	repo := newRepo(t, "demo")
 	n.register(t, repo)
 	if _, err := g.gw.Store().UpsertSession(n.d.NodeID(), protocol.SessionInfo{Harness: "pi", NativeID: "terminal", Repo: protocol.RepoInfo{Project: "demo", Root: repo}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := g.gw.Store().WriteSettings([]protocol.SettingsChange{{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`2`)}}, "owner", "limit"); err != nil {
 		t.Fatal(err)
 	}
 	var result protocol.StartedSession

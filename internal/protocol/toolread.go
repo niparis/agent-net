@@ -78,9 +78,7 @@ type SessionRow struct {
 	AgentID        string `json:"agent_id,omitempty"`
 	AgentName      string `json:"agent_name,omitempty"`
 	RepoLead       bool   `json:"repo_lead,omitempty"`
-	RepoMaxAgents  int    `json:"repo_max_agents,omitempty"`
 	RepoAgentCount int    `json:"repo_agent_count,omitempty"`
-	RepoOverMax    bool   `json:"repo_over_max,omitempty"`
 	Type           string `json:"type,omitempty"`
 	ID             string `json:"id"`
 	Name           string `json:"name"`

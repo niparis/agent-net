@@ -1680,10 +1680,8 @@ func (s *Store) Announce(nodeID string, p protocol.ProfileAnnounce) (protocol.Pr
 	return a.Profile, nil
 }
 
-// agentSelectTemplate is the select of an agent row. Two of its values count
-// rows of another table by the session's repo: the Repo max_agents setting and
-// the number of live sessions in the Repo. They are written two ways, and the
-// values are the same:
+// agentSelectTemplate is the select of an agent row. The live session count
+// is read two ways, with the same value:
 //   - agentSelect has a subquery for each, which runs for that row. It suits
 //     one session or a few.
 //   - agentListSelect reads each from a join on a table that is worked out
@@ -1708,7 +1706,6 @@ var agentSelectTemplate = `SELECT s.id, s.node_id, COALESCE(n.hostname, '-'), s.
   '',
  COALESCE((SELECT a.lead_session FROM agents a WHERE a.id=s.agent_id)=s.id AND s.agent_id=(` + repoTopAgentOfSQL("s.repo_id") + `) AND NOT ` + mergerAgentSQL("s") + ` AND s.replaced_by='' AND s.archived_at=0,0),
 	EXISTS(SELECT 1 FROM repos rp WHERE rp.id=s.repo_id AND rp.lead_agent_id=s.agent_id AND (SELECT a.lead_session FROM agents a WHERE a.id=s.agent_id)=s.id AND s.replaced_by='' AND s.archived_at=0),
- @MAX@
  @COUNT@
  s.owner_used_at, s.owner_uses, s.pinned_at, s.idle_compacted_at, s.last_compacted_reason,
  @STALL@
@@ -1725,24 +1722,21 @@ var agentListTables = []string{"sessions", "nodes.id", "nodes.hostname", "apps",
 
 const (
 	// agentRepoCountWhere is what makes a session count toward its Repo's
-	// agent limit. x is the session.
+	// live session count. x is the session.
 	agentRepoCountWhere = `x.online=1 AND x.archived_at=0 AND x.replaced_by='' AND x.worker='' AND x.harness NOT IN ('owner','cto','bot') AND x.id<>COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),'') AND NOT EXISTS(SELECT 1 FROM repos pm WHERE pm.merger_session=x.id)`
 
 	agentListJoins = `
-	LEFT JOIN setting_values mx ON mx.key='max_agents' AND mx.level='repo' AND mx.scope=s.repo_id AND mx.item=''
 	LEFT JOIN (SELECT x.repo_id AS repo_id, COUNT(*) AS n FROM sessions x WHERE ` + agentRepoCountWhere + ` GROUP BY x.repo_id) rc ON rc.repo_id=s.repo_id`
 )
 
 var (
 	agentSelect = strings.NewReplacer(
-		"@MAX@", `COALESCE((SELECT CAST(value AS INTEGER) FROM setting_values WHERE key='max_agents' AND level='repo' AND scope=s.repo_id AND item=''),0),`,
 		"@COUNT@", `(SELECT COUNT(*) FROM sessions x WHERE x.repo_id=s.repo_id AND `+agentRepoCountWhere+`),`,
 		"@STALL@", `s.stalled_since,`,
 		"@HELD@", `COALESCE((SELECT COUNT(*) FROM messages mw WHERE mw.recipient=s.id AND mw.state='stored' AND mw.batch_id=''),0),`,
 		"@INSESSION@", `COALESCE((SELECT COUNT(*) FROM messages mw WHERE mw.recipient=s.id AND mw.state='dispatched' AND mw.batch_id=''),0),`,
 		"@JOINS@", "").Replace(agentSelectTemplate)
 	agentListSelect = strings.NewReplacer(
-		"@MAX@", `COALESCE(CAST(mx.value AS INTEGER),0),`,
 		"@COUNT@", `COALESCE(rc.n,0),`,
 		"@STALL@", `s.stalled_since,`,
 		"@HELD@", `COALESCE((SELECT COUNT(*) FROM messages mw WHERE mw.recipient=s.id AND mw.state='stored' AND mw.batch_id=''),0),`,
@@ -1762,7 +1756,7 @@ func scanAgent(sc interface{ Scan(...any) error }) (protocol.AgentView, error) {
 		&a.Profile.Name, &a.Profile.Function, &a.Profile.Project, &caps, &a.Profile.Task,
 		&a.Repo.Root, &a.Repo.Project, &a.Repo.Remote, &a.Repo.Branch, &a.Repo.Worktree, &a.Mode, &a.Model, &a.PID, &worker, &a.Repo.Description,
 		&trust, &a.Profile.Expertise, &a.Title, &created, &a.ToolsVersion, &toolsOld, &waiting, &a.ProjectDisplayName,
-		&a.Type, &a.TaskStarted, &assessment, &a.RepoContext, &a.AgentID, &a.AgentName, &a.ReportsTo, &a.RepoLead, &a.RepoLeadExplicit, &a.RepoMaxAgents, &a.RepoAgentCount, &a.OwnerUsedAt, &a.OwnerUses, &a.PinnedAt, &a.LastCompactedAt, &a.LastCompactedReason, &a.StalledSince, &a.GatewayHeld, &a.InSession, &a.LimitedUntil, &a.LimitedReason, &a.TurnError, &a.TurnErrorAt, &a.ReplacedBy, &a.BusySince, &a.RequestedModel, &a.Warning)
+		&a.Type, &a.TaskStarted, &assessment, &a.RepoContext, &a.AgentID, &a.AgentName, &a.ReportsTo, &a.RepoLead, &a.RepoLeadExplicit, &a.RepoAgentCount, &a.OwnerUsedAt, &a.OwnerUses, &a.PinnedAt, &a.LastCompactedAt, &a.LastCompactedReason, &a.StalledSince, &a.GatewayHeld, &a.InSession, &a.LimitedUntil, &a.LimitedReason, &a.TurnError, &a.TurnErrorAt, &a.ReplacedBy, &a.BusySince, &a.RequestedModel, &a.Warning)
 	if err != nil {
 		return a, err
 	}
@@ -1790,7 +1784,6 @@ func scanAgent(sc interface{ Scan(...any) error }) (protocol.AgentView, error) {
 			}
 		}
 	}
-	a.RepoOverMax = a.RepoMaxAgents > 0 && a.RepoAgentCount > a.RepoMaxAgents
 	a.Type = protocol.SessionType(a.Harness, a.Worker, a.Type)
 	a.Online = online == 1
 	a.LastSeen = lastSeen / int64(time.Second)

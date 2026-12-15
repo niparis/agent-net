@@ -15,7 +15,6 @@ const (
 
 // tierKeys names keys whose tier differs from the tier of their prefix.
 var tierKeys = map[string]int{
-	"max_agents": TierApplicable,
 
 	"charter.judge_consumers": TierApplicable,
 

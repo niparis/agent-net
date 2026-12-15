@@ -212,7 +212,7 @@ func sessionKind(a protocol.AgentView) string {
 func sessionRow(a protocol.AgentView, full bool, now time.Time, name func(string) string) protocol.SessionRow {
 	row := protocol.SessionRow{
 		AgentID: a.AgentID, AgentName: a.AgentName, RepoLead: a.RepoLead,
-		RepoMaxAgents: a.RepoMaxAgents, RepoAgentCount: a.RepoAgentCount, RepoOverMax: a.RepoOverMax,
+		RepoAgentCount:     a.RepoAgentCount,
 		ID:                 a.SessionID,
 		Name:               a.Profile.Name,
 		Kind:               sessionKind(a),

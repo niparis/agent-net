@@ -1605,9 +1605,7 @@ owner or CTO can set a lead. The gateway checks request
 rules against the actual redirected recipient. Owner and CTO messages and a
 worker's messages to its caller are not redirected. For an explicit Repo
 address, the gateway verifies that the recipient is still that lead before
-delivering. The gateway admits agent-net session starts against the Repo's `max_agents` setting and reserves
-places for concurrent starts. Terminal sessions and late registrations are
-never refused; they can put a Repo over its configured max.
+delivering.
 
 **Orders (decision 0089).** An order is a message the sender flagged with `order` on `agent_message_send`. The gateway keeps the flag only when it checks the tree and finds the sender above the recipient: a repo's lead is above the other sessions of that repo. From anyone else, from a reply, or from a bot, the flag is dropped, the message is stored as a request, and the sender's receipt says so. The gateway stores the checked result as `is_order` and writes the order note on every delivery from the live tree, outside the body, so a body cannot supply it, and a lead that has since left the tree loses its label. A reply from a session above the recipient carries the advice note, which says it does not bind. The note names the lead and the repo, says that the order is carried out unless the recipient's charter refuses it, and always says that deleting data, spending money, and using or sharing secrets that can spend money stay with the owner. `rules` text never grants or removes authority. Delivery approvals for `delegated` merges go to the repo lead, never to the agent that made the change.
 

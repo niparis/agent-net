@@ -3179,8 +3179,8 @@ non-worker session of the lead when it has no pin, and is queued and woken under
 the usual wake rules, like a send to that session ID. An
 exact agent name works the same way: a live session with that name comes first,
 otherwise the newest session of that agent waits and is woken. A name with no
-session at all is refused. Typed Graph reads expose `lead`, `max_agents`, `agent_count` and
-`over_max`; session views expose corresponding Repo counts and lead flags.
+session at all is refused. Typed Graph reads expose `lead` and `agent_count`; session views expose
+corresponding Repo counts and lead flags.
 
 **Your place.** A session gets a short block from agent-net that says where it sits ([decision 0205](decisions/0205-org-pyramid.md)). The block is one line that starts with `[agent-net]`, and it comes before the charter. A Repo's lead session reads `You lead repo <name>. Members: <names>.` for each Repo it leads, then `Your lead: the CTO. Owner questions go to the CTO.` Any other session of a Repo reads `Your lead: <lead>. Owner questions go to <lead>.`, and its charter's steps line tells it to hand its branch to that lead. A worker reads `Your caller: <session>. Report to it, not to the owner.` The owner and the CTO get no block.
 
@@ -3190,20 +3190,10 @@ A routed request carries the redirect note and then the original text. The sende
 
 `agent_message_send` has an `order` flag. agent-net sets the label from the tree, never from the body: `order` (from above you, and the sender marked it), `request` (from a peer or outside your branch), `advice` (a reply to your own question, even from above, never binding). An order note reads `This is an order from your lead <name> (repo <r>)`. The order is carried out unless the member's charter refuses it. Then the member says no, quotes the charter line, and the order goes up one level, above the lead who gave it. The note ends with what stays with the owner. A reply from above carries the advice note. A flag from a session that is not above the recipient is dropped and the message goes as a request. A repo lead's reporting line goes to the CTO; order rights do not come from that line. Edge request rules (`auto`, `ask`, `never`) are peer trust, not command, and stay. The `governs` edge, its modes `advisor`, `arbiter` and `owner`, and the setting `delivery.delegated_approver_modes` no longer exist; a migration deletes any left.
 
-The repo setting `max_agents` is a non-negative integer; zero or unset means no
-limit. The count excludes workers, mergers, the CTO and bots. Manually started
-terminal sessions are included and are never refused. The gateway reserves a
-place during an agent-net start, so simultaneous starts cannot take the same
-place. The reservation is released on failure or session registration. A
-terminal handoff without a native ID matches a new session of the same harness
-in the Repo. An interrupted launch expires after two minutes. A late registration may put a
-Repo over max and is never killed.
-
-An agent-net start at the max returns `status: failed` and a
-`suggested_change` setting `max_agents` to the current max plus one, with its
-expected old value. A CTO start checks the count and returns the same
-suggestion when the Repo is full. The TUI confirmation to
-raise the max is a later step.
+Session starts have no per-repo session cap. The gateway tracks agent-net
+launches until failure or registration. A terminal handoff without a native ID
+matches a new session of the same harness in the Repo. An interrupted launch
+expires after two minutes. Starts still require the owner of the target machine.
 
 ### Scopes (delegated authority)
 

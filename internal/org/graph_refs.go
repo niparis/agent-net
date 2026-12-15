@@ -158,7 +158,7 @@ func (s *Store) graphForRefRecords(ref *protocol.GraphRef, places bool) (protoco
 		if err != nil {
 			return g, err
 		}
-		n.MaxAgents, n.AgentCount, n.OverMax = limit.MaxAgents, limit.AgentCount, limit.OverMax
+		n.AgentCount = limit.AgentCount
 		g.Nodes = append(g.Nodes, n)
 	}
 	for _, a := range agents {

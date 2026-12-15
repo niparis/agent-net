@@ -1,38 +1,10 @@
 package gateway
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
-
-func TestMaxAgentsSettingAndCount(t *testing.T) {
-	t.Parallel()
-	s := typedStore(t)
-	change := SettingsChange{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`1`)}
-	if _, err := s.WriteSettings([]SettingsChange{change}, "owner", "limit"); err != nil {
-		t.Fatal(err)
-	}
-	info, err := s.RepoAgentLimit("demo")
-	if err != nil || info.MaxAgents != 1 || info.AgentCount != 1 || info.OverMax {
-		t.Fatalf("limit: %+v %v", info, err)
-	}
-	_, node := graphSessions(t, s, "extra")
-	_, err = s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "terminal", Repo: protocol.RepoInfo{Project: "demo"}})
-	if err != nil {
-		t.Fatalf("terminal registration refused: %v", err)
-	}
-	info, err = s.RepoAgentLimit("demo")
-	if err != nil || info.AgentCount != 2 || !info.OverMax {
-		t.Fatalf("over max: %+v %v", info, err)
-	}
-	change.Value = json.RawMessage(`-1`)
-	change.Expect = json.RawMessage(`1`)
-	if _, err = s.WriteSettings([]SettingsChange{change}, "owner", "bad"); err == nil {
-		t.Fatal("negative maximum accepted")
-	}
-}
 
 func TestLeadSetRepo(t *testing.T) {
 	t.Parallel()
@@ -74,14 +46,10 @@ func TestLeadAndMaxSessionViews(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='demo'`).Scan(&sid); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.WriteSettings([]SettingsChange{{Key: "max_agents", Level: "repo", Scope: "demo", Value: json.RawMessage(`3`)}}, "owner", "limit")
-	if err != nil {
-		t.Fatal(err)
-	}
 	lead := protocol.GraphRef{Kind: "agent", ID: "demo"}
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
 	a, ok, err := s.Agent(sid)
-	if err != nil || !ok || !a.RepoLead || !a.RepoLeadExplicit || a.RepoMaxAgents != 3 || a.RepoAgentCount != 1 {
+	if err != nil || !ok || !a.RepoLead || !a.RepoLeadExplicit || a.RepoAgentCount != 1 {
 		t.Fatalf("session: %+v %v", a, err)
 	}
 	if err := s.SetLead(protocol.LeadSetRequest{Ref: repo, Lead: &lead}, "owner", false); err != nil {

@@ -149,24 +149,24 @@ func TestReserveRepoStartAndReleaseHold(t *testing.T) {
 	if !res.Reserved {
 		t.Fatalf("first start = %+v, want a reservation", res)
 	}
-	// The project already holds its one agent, so the second start is refused
-	// with the settings change that would allow it.
 	res, err = s.ReserveRepoStart("n1", protocol.RepoStartReservation{Owner: "s_own", Ref: "r2", Project: "p1", Harness: "claude"})
 	must(t, err)
-	if res.Status != "failed" || !strings.Contains(res.Error, "already has 1 agents") || res.SuggestedChange == nil {
-		t.Fatalf("second start = %+v, want the max refusal with a suggested change", res)
+	if !res.Reserved || res.Status == "failed" || res.SuggestedChange != nil {
+		t.Fatalf("second start = %+v, want an unrestricted launch hold", res)
 	}
 	if _, err := s.ReserveRepoStart("n1", protocol.RepoStartReservation{Owner: "s_other", Ref: "r3", Project: "p1"}); err == nil {
 		t.Fatal("start from a session that is not this machine's owner was admitted")
 	}
-	// Release by repo answers false: it only says whether it matched the native
-	// ID. The reservation after it proves the hold is gone.
-	s.ReleaseRepoHold("n1", "claude", "", "p1")
-	res, err = s.ReserveRepoStart("n1", protocol.RepoStartReservation{Owner: "s_own", Ref: "r4", Project: "p1", Harness: "claude"})
+	q := protocol.RepoStartReservation{Owner: "s_own", Ref: "r1", Project: "p1", Harness: "claude", NativeID: "native1"}
+	_, err = s.ReserveRepoStart("n1", q)
 	must(t, err)
-	if !res.Reserved {
-		t.Fatalf("start after the hold was released = %+v, want a reservation", res)
+	if !s.ReleaseRepoHold("n1", "claude", "native1", "p1") {
+		t.Fatal("agent-net launch lost its provenance")
 	}
+	if s.ReleaseRepoHold("n1", "claude", "native1", "") {
+		t.Fatal("native launch hold was not released")
+	}
+
 }
 
 func TestReserveSessionAgentHoldBindAndExpire(t *testing.T) {

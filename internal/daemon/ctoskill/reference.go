@@ -54,7 +54,6 @@ func Reference() string {
 	w("## Other repo settings\n\n")
 	w("| setting | default | meaning |\n|---|---|---|\n")
 	for _, key := range []string{
-		"max_agents",
 		"workers.idle_timeout",
 		"sessions.compaction_threshold_percent",
 	} {

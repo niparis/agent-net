@@ -17,7 +17,6 @@ func liteAgentViews(agents []protocol.AgentView) {
 		a.NativeID = ""
 		a.PeerTrust = false
 		a.FirstSeen = 0
-		a.RepoOverMax = false
 		a.LimitedReason = ""
 		// The effective charter repeats the flat fields below and adds the
 		// whole source list and rules. The TUI reads the graph for those.

@@ -4,7 +4,6 @@ agent: api-architect
 owner: api-architect
 no purpose set
 ○ no live sessions
-agents 4/3 · over max
 accept, test, review, merge, release, verify: caller
 
 IN 1                                                         OUT 1
@@ -22,6 +21,7 @@ worker_sandbox     sandboxed              default
 judge_consumers    charter                default
 deploy_rule        brief                  default
 autonomy           off                    default
+
 
 
 
