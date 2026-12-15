@@ -449,10 +449,22 @@ func startPiNode(t *testing.T, g *testGateway, set WorkerSettings) *workerNode {
 
 func startPiNodeWith(t *testing.T, g *testGateway, set WorkerSettings, cfg func(*Config)) *workerNode {
 	t.Helper()
+	return startPiNodeEnv(t, g, set, nil, cfg)
+}
+
+// startPiNodeEnv is startPiNodeWith with variables of this node's fake Pi
+// only. They ride on the node's own launcher, so a test that slows the fake
+// does not slow another node's fake in the same run.
+func startPiNodeEnv(t *testing.T, g *testGateway, set WorkerSettings, env map[string]string, cfg func(*Config)) *workerNode {
+	t.Helper()
 	dir := t.TempDir()
 	// Keep the fake's session directory in its own process environment, so
 	// independent Pi nodes can run concurrently without changing this process.
-	bin := fakeHarnessLauncher(t, "pi", map[string]string{envFakePi: "1", "PI_CODING_AGENT_SESSION_DIR": dir})
+	vars := map[string]string{envFakePi: "1", "PI_CODING_AGENT_SESSION_DIR": dir}
+	for k, v := range env {
+		vars[k] = v
+	}
+	bin := fakeHarnessLauncher(t, "pi", vars)
 	return startWorkerNode(t, g, set, func(c *Config) {
 		c.HarnessPaths = map[string]string{"pi": bin}
 		c.PiSessionsDir = dir
@@ -544,6 +556,25 @@ func TestPiWorkerUsageReachesTheWorkersView(t *testing.T) {
 	t.Parallel()
 	g := startGateway(t, t.TempDir(), "")
 	w := startPiNode(t, g, shortSet)
+	w.register(t, newRepo(t, "shop"))
+	res := w.mustStart(t, protocol.WorkerStartRequest{Model: "openai/gpt-4.1-nano", Project: "shop", Harness: "pi", Task: "FAKE:ignore keep working", Isolation: protocol.IsolationWorktree})
+	eventually(t, "the Pi worker's context and tokens", func() bool {
+		ws := w.workers(t)
+		return len(ws) == 1 && ws[0].SessionID == res.SessionID &&
+			ws[0].ContextTokens == 95000 && ws[0].ContextLimit == 200000 && ws[0].Tokens == 60000
+	})
+}
+
+// The model window is the one Pi figure that comes from a process. A loaded
+// machine can take longer than the stats tick's time limit to print the table.
+// The worker still shows its context window: the daemon keeps that read
+// instead of killing it and asking again on every tick, which on such a
+// machine never finishes.
+func TestPiWorkerContextLimitSurvivesASlowModelTable(t *testing.T) {
+	t.Parallel()
+	g := startGateway(t, t.TempDir(), "")
+	// The stats read has 3 s; the table takes 3.5 s every time.
+	w := startPiNodeEnv(t, g, shortSet, map[string]string{envFakePiModelsSlow: "3500ms"}, nil)
 	w.register(t, newRepo(t, "shop"))
 	res := w.mustStart(t, protocol.WorkerStartRequest{Model: "openai/gpt-4.1-nano", Project: "shop", Harness: "pi", Task: "FAKE:ignore keep working", Isolation: protocol.IsolationWorktree})
 	eventually(t, "the Pi worker's context and tokens", func() bool {

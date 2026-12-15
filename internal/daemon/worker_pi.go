@@ -106,7 +106,8 @@ func (piLauncher) start(ctx context.Context, d *Daemon, w *worker) error {
 // stats reads the usage of the Pi worker's session file. Pi writes the session
 // as JSONL under its session folder, named with the session ID the daemon
 // picked, so this works while the worker runs and after a daemon restart. The
-// context window comes from `pi --list-models`, once per worker and model.
+// context window comes from `pi --list-models`, once per worker and model, on
+// a read of its own (see piModelLimit).
 func (piLauncher) stats(ctx context.Context, d *Daemon, w *worker) workerStats {
 	d.wmu.Lock()
 	native := w.nativeID
@@ -116,7 +117,7 @@ func (piLauncher) stats(ctx context.Context, d *Daemon, w *worker) workerStats {
 	}
 	st := piSessionStats(d.cfg.PiSessionsDir, native)
 	if st.ContextTokens > 0 && st.Model != "" {
-		st.ContextLimit = d.piModelLimit(ctx, w, st.Model)
+		st.ContextLimit = d.piModelLimit(w, st.Model)
 	}
 	return st
 }
@@ -206,30 +207,53 @@ func piSessionFile(dir, session string) string {
 	return best
 }
 
-// piModelLimit reads the context window of a model from `pi --list-models`.
-// The table is small, and the worker keeps the answer, so Pi is asked once per
-// worker and model.
-func (d *Daemon) piModelLimit(ctx context.Context, w *worker, model string) int64 {
+// piModelLimit gives the context window of a model from `pi --list-models`, or
+// 0 while the read that fills it (readPiModelLimit) has not finished. The
+// worker keeps the answer, so Pi is asked once per worker and model. That read
+// is deliberately not made in the stats tick: it starts a process, and the
+// tick's short time limit would kill it on a loaded machine and ask again on
+// every tick, so the window would never arrive.
+func (d *Daemon) piModelLimit(w *worker, model string) int64 {
 	d.wmu.Lock()
 	if w.piLimitModel == model {
 		limit := w.piLimit
 		d.wmu.Unlock()
 		return limit
 	}
+	start := w.piLimitReading == ""
+	if start {
+		w.piLimitReading = model
+	}
 	d.wmu.Unlock()
-	bin, err := d.harnessBinary("pi")
-	if err != nil {
-		return 0
+	if start {
+		d.goBackground(func() { d.readPiModelLimit(w, model) })
 	}
-	out, err := exec.CommandContext(ctx, bin, "--list-models").Output()
-	if err != nil {
-		return 0
+	return 0
+}
+
+// readPiModelLimit runs the one `pi --list-models` read of a worker's model and
+// keeps its answer. It is not limited by the stats tick: it ends with the
+// daemon, and a worker that ends first leaves at most that one process, which
+// prints a table and exits. A failed read is tried again by the next tick.
+func (d *Daemon) readPiModelLimit(w *worker, model string) {
+	limit, ok := int64(0), false
+	if bin, err := d.harnessBinary("pi"); err == nil {
+		parent := d.workerStreamCtx
+		if parent == nil {
+			parent = context.Background()
+		}
+		ctx, cancel := context.WithCancel(parent)
+		if out, err := exec.CommandContext(ctx, bin, "--list-models").Output(); err == nil {
+			limit, ok = piModelLimitFromTable(string(out), model), true
+		}
+		cancel()
 	}
-	limit := piModelLimitFromTable(string(out), model)
 	d.wmu.Lock()
-	w.piLimitModel, w.piLimit = model, limit
+	w.piLimitReading = ""
+	if ok {
+		w.piLimitModel, w.piLimit = model, limit
+	}
 	d.wmu.Unlock()
-	return limit
 }
 
 // piModelLimitFromTable picks the context column of the model in the table of
