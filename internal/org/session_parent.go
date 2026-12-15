@@ -298,7 +298,7 @@ type SessionLeadInfo struct {
 // primary key only.
 const sessionLeadRowSQL = `SELECT COALESCE(s.agent_id,''), COALESCE(s.repo_id,''), s.harness, COALESCE(NULLIF(s.name,''),s.id),
 	s.worker<>'', COALESCE(CASE WHEN json_valid(s.worker) THEN json_extract(s.worker,'$.owner') END,''),
-	s.online<>0, s.archived_at<>0, s.replaced_by<>'', n.id IS NULL, COALESCE(a.role,'')='merger',
+	s.online<>0, s.archived_at<>0, s.replaced_by<>'', n.id IS NULL, (COALESCE(a.role,'')='merger' OR EXISTS(SELECT 1 FROM repos m WHERE m.merger_session=s.id AND m.merger_session<>'')),
 	COALESCE(NULLIF(r.display_name,''),s.repo_id,''), COALESCE(CASE WHEN r.archived=0 THEN r.lead_agent_id END,''), COALESCE(r.archived,0)<>0,
 	COALESCE(ct.value,''), c.id IS NULL, COALESCE(p.id,''), COALESCE(rp.id,'')
 	FROM sessions s

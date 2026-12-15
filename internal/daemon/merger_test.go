@@ -161,7 +161,7 @@ func TestMergerFirstMessageOwnsTheSuite(t *testing.T) {
 		"A change's own failing test goes back to that change's author",
 		"never write features to make a test pass",
 	} {
-		if !strings.Contains(MergerFirstMessage, rule) {
+		if !strings.Contains(protocol.MergerBrief, rule) {
 			t.Errorf("missing %q", rule)
 		}
 	}
@@ -179,7 +179,7 @@ func TestMergerFirstMessageIsShortAndSafetyOnly(t *testing.T) {
 		"hashes read from git",
 		"to the CTO if it is your lead",
 	} {
-		if !strings.Contains(MergerFirstMessage, rule) {
+		if !strings.Contains(protocol.MergerBrief, rule) {
 			t.Errorf("missing safety line %q", rule)
 		}
 	}
@@ -198,11 +198,11 @@ func TestMergerFirstMessageIsShortAndSafetyOnly(t *testing.T) {
 		"Ask the caller when a change is unclear",
 		"Keep ordered files the project defines",
 	} {
-		if strings.Contains(MergerFirstMessage, rule) {
+		if strings.Contains(protocol.MergerBrief, rule) {
 			t.Errorf("procedure rule %q stayed", rule)
 		}
 	}
-	if words := len(strings.Fields(MergerFirstMessage)); words > 250 {
+	if words := len(strings.Fields(protocol.MergerBrief)); words > 250 {
 		t.Errorf("merger brief is %d words; keep the rules it can work out out of it", words)
 	}
 }

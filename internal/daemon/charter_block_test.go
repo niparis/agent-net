@@ -173,3 +173,32 @@ INSERT INTO charter_sent VALUES('s_old', 'old-hash')`); err != nil {
 		t.Fatalf("old row after upgrade: %+v %v", sent, err)
 	}
 }
+
+func TestMergerBriefRestoredAfterCompaction(t *testing.T) {
+	g, n, cli, nativeID := claudeCharterSession(t)
+	sid := n.adapter.host.SessionID("claude", nativeID)
+	if err := g.gw.Store().SetMerger(protocol.MergerSetRequest{Project: "demo", NodeID: n.d.cfg.NodeID, SessionID: sid, Configure: true}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	first := claudePrompt(t, cli, nativeID, "first").Charter
+	if !strings.Contains(first, protocol.MergerBrief) {
+		t.Fatalf("missing merger brief: %s", first)
+	}
+	t.Logf("step: open merger turn; frame: %s", first)
+	// Seed the previous release's brief to exercise an upgrade's persisted hash.
+	n.d.charterSends.take(sid, strings.Replace(first, "Choose the narrowest test scope the diff needs.", "Choose tests.", 1))
+	changed := claudePrompt(t, cli, nativeID, "upgrade").Charter
+	if !strings.Contains(changed, protocol.MergerBrief) {
+		t.Fatalf("missing updated brief: %s", changed)
+	}
+	t.Logf("step: upgrade brief; frame: %s", changed)
+	if got := claudePrompt(t, cli, nativeID, "unchanged").Charter; got != "" {
+		t.Fatalf("repeated brief: %s", got)
+	}
+	cli.mustCall(protocol.MethodCompaction, protocol.CompactionRequest{Harness: "claude", NativeID: nativeID})
+	if got := claudePrompt(t, cli, nativeID, "compacted").Charter; !strings.Contains(got, protocol.MergerBrief) {
+		t.Fatalf("missing restored brief: %s", got)
+	} else {
+		t.Logf("step: compact merger; frame: %s", got)
+	}
+}
