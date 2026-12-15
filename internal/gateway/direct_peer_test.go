@@ -18,6 +18,25 @@ func TestPeerRequestReachesAddressedSession(t *testing.T) {
 	}
 }
 
+func TestBotRequestReachesAddressedMember(t *testing.T) {
+	r := newLeadRig(t)
+	app, err := r.s.CreateApp("cursor", "bot", "c1", "Cursor", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot, err := r.s.touchBot(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _, route, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: bot, Recipient: r.member1, Type: protocol.TypeRequest, Body: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.From != bot || m.FromHarness != "bot" || m.To != r.member1 || route != "" {
+		t.Fatalf("message = %+v, route = %q; want direct request from bot to member", m, route)
+	}
+}
+
 func TestPeerRequestIgnoresOldEdgeRule(t *testing.T) {
 	for _, rule := range []string{"ask", "never"} {
 		t.Run(rule, func(t *testing.T) {
