@@ -97,3 +97,26 @@ func TestNamedStartModelHarness(t *testing.T) {
 		}
 	}
 }
+
+func TestNamedModelHarnessCatalogFallback(t *testing.T) {
+	for _, tc := range []struct{ name, harness, model, want, wantError string }{
+		{"effort", "", "gpt-fake:medium", "codex", ""},
+		{"explicit effort", "codex", "gpt-fake:medium", "codex", ""},
+		{"effort mismatch", "claude", "gpt-fake:medium", "", "codex"},
+		{"unlisted explicit", "codex", "unlisted:medium", "codex", ""},
+		{"unlisted default", "", "unlisted", "claude", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var asked []protocol.RolePickRequest
+			d := mergerPickDaemon(t, &asked)
+			got, err := d.namedModelHarness(t.Context(), "node-1", tc.harness, tc.model)
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("got %q, %v; want error naming %s", got, err, tc.wantError)
+				}
+			} else if err != nil || got != tc.want {
+				t.Fatalf("got %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+}

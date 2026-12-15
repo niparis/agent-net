@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/niparis/agent-net/internal/mcpserver"
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
@@ -173,7 +174,10 @@ func TestCodexMergerStartEndsTheClaudeMergerItReplaces(t *testing.T) {
 		t.Fatalf("edge history: %+v %v", before, err)
 	}
 
-	args, _ := json.Marshal(map[string]any{"action": "merger_start", "project": "garden", "node_id": node.d.NodeID(), "model": "gpt-fake"})
+	args, _ := json.Marshal(map[string]any{"action": "merger_start", "project": "garden", "node_id": node.d.NodeID(), "harness": "codex", "model": "gpt-fake"})
+	if err := mcpserver.ValidateCTOActionSchema("session_change", args); err != nil {
+		t.Fatal(err)
+	}
 	next := ctoStartNow(t, node.d, "session_change", args)
 	if next.Status != "started" {
 		t.Fatalf("start=%+v", next)

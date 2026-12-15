@@ -15,7 +15,8 @@ func (d *Daemon) namedModelHarness(ctx context.Context, node, harness, model str
 	if model == "" {
 		return firstNonEmpty(harness, "claude"), nil
 	}
-	q := protocol.MachineGetRequest{Machine: node, Include: []string{"models"}, ModelFilter: model}
+	base, _ := protocol.SplitModelLevel(model)
+	q := protocol.MachineGetRequest{Machine: node, Include: []string{"models"}, ModelFilter: base}
 	offered := map[string]bool{}
 	for {
 		out, err := decodeReply[protocol.MachineGetResult](d.call(ctx, "query.machine_get", q))
@@ -26,7 +27,8 @@ func (d *Daemon) namedModelHarness(ctx context.Context, node, harness, model str
 			break
 		}
 		for _, row := range out.Models.Items {
-			if row.ID == model {
+			id, _ := protocol.SplitModelLevel(row.ID)
+			if id == base {
 				offered[row.Harness] = true
 			}
 		}
@@ -34,6 +36,9 @@ func (d *Daemon) namedModelHarness(ctx context.Context, node, harness, model str
 		if q.Cursor == "" {
 			break
 		}
+	}
+	if len(offered) == 0 {
+		return firstNonEmpty(harness, "claude"), nil
 	}
 	if harness != "" && offered[harness] {
 		return harness, nil
@@ -47,8 +52,5 @@ func (d *Daemon) namedModelHarness(ctx context.Context, node, harness, model str
 		return names[0], nil
 	}
 	available := strings.Join(names, ", ")
-	if available == "" {
-		available = "none"
-	}
 	return "", fmt.Errorf("model %q cannot be selected with harness %q; harnesses offering it on this machine: %s", model, harness, available)
 }
