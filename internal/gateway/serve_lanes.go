@@ -39,9 +39,8 @@ var parallelFrames = map[string]bool{
 	"query.messages": true, "query.message": true,
 	"query.usage": true, "query.counts": true, "query.machine_get": true,
 	"hidden.get": true, "settings.snapshot": true, "node.settings.get": true,
-	"cto.graph_latest": true, "cto.graph_history": true,
-	"charter.history": true, "edge.history": true, "settings.history": true,
-	"change.list": true, "change.get": true,
+	"settings.history": true,
+	"change.list":      true, "change.get": true,
 	protocol.OpRoleNetwork: true,
 	// A failure report is a counter bump: it must not wait behind a write.
 	protocol.FrameClientError: true,

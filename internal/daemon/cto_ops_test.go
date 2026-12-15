@@ -57,9 +57,8 @@ func TestCTOOpsHavePurposeSchemaExampleAndGate(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]string{
-		"gateway_backup":  "direct",
-		"charter_history": "direct",
-		"step_report":     "direct",
+		"gateway_backup": "direct",
+		"step_report":    "direct",
 	} {
 		op, ok := mcpserver.CTOOpByName(name)
 		if !ok {
@@ -85,7 +84,7 @@ func TestCTOOpsListGroupsAndFilter(t *testing.T) {
 			seen[op.Name] = true
 		}
 	}
-	for _, name := range []string{"gateway_backup", "charter_history", "step_report", "permission_apply"} {
+	for _, name := range []string{"gateway_backup", "step_report", "permission_apply"} {
 		if !seen[name] {
 			t.Errorf("op list misses %s", name)
 		}
@@ -169,7 +168,21 @@ func TestCTOOpsListPinsNoAliases(t *testing.T) {
 		}
 	}
 	ops := mcpserver.CTOOps()
-	if len(ops) != 66 {
-		t.Fatalf("expected 66 ops, got %d", len(ops))
+	if len(ops) != 63 {
+		t.Fatalf("expected 63 ops, got %d", len(ops))
+	}
+}
+
+func TestRetiredGraphOperationsAreNotExposed(t *testing.T) {
+	for _, name := range []string{"charter_history", "edge_history", "cto_graph_history", "graph_undo"} {
+		if _, ok := mcpserver.CTOOpByName(name); ok {
+			t.Errorf("retired operation %s is exposed", name)
+		}
+		if _, ok := protocol.CTOOperatorMethods()[name]; ok {
+			t.Errorf("retired owner method %s is exposed", name)
+		}
+	}
+	if _, ok := mcpserver.CTOActionFor("graph_change", "undo"); ok {
+		t.Error("graph undo action is exposed")
 	}
 }

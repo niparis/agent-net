@@ -9,7 +9,7 @@ import (
 )
 
 // The pre-0165 CTO classification frames are gone. The two actors the TUI CTO
-// box used are refused like any unknown actor, and old history rows still show.
+// box used are refused like any unknown actor.
 func TestCTOFramesAndOldActorsAreGone(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
@@ -31,22 +31,7 @@ func TestCTOFramesAndOldActorsAreGone(t *testing.T) {
 			t.Errorf("%s write was allowed", actor)
 		}
 	}
-	if _, err := s.db.Exec(`INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor,target_kind) VALUES('charter','cogforge','purpose','','legacy minor row',0,'CTO (minor)','repo')`); err != nil {
-		t.Fatal(err)
-	}
-	h, err := s.CTOGraphHistory(0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, c := range h {
-		if c.NewValue == "legacy minor row" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("old CTO (minor) row missing from history: %+v", h)
-	}
+
 }
 
 // ctoGraphFixture is a store with two projects and a registered CTO session.
@@ -64,7 +49,7 @@ func ctoGraphFixture(t *testing.T) (*Store, map[string]string, string, string) {
 func TestGraphViewHasTheFixedCTONode(t *testing.T) {
 	t.Parallel()
 	s, _, _, _ := ctoGraphFixture(t)
-	view, err := s.GraphView("", protocol.GraphHistoryPerNode)
+	view, err := s.GraphView("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +79,7 @@ func TestGraphEdgeToCTOCarriesItsRequestRule(t *testing.T) {
 	if err := s.SetEdge(protocol.Edge{From: "cogforge", To: protocol.CTONodeName, Kind: "depends", Rule: "ask"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	view, err := s.GraphView("cogforge", protocol.GraphHistoryPerNode)
+	view, err := s.GraphView("cogforge")
 	if err != nil {
 		t.Fatal(err)
 	}

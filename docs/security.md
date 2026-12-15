@@ -62,8 +62,7 @@ agent-net writes. Agents never receive it: the notes and guidance they match
 always say `CTO`. Like the
 integration settings, the gateway endpoint requires an enrolled node token;
 that token is an owner credential and must not be shared with agents. The owner sends to the CTO with `owner_send` and reads its timeline with
-`session_text`; `session_enter` enters it. `cto_new`, `cto_settings` and
-`cto_graph_history` stay. All use the same gate. The daemon keeps CTO action lines in its private state database;
+`session_text`; `session_enter` enters it. `cto_new` and `cto_settings` stay. All use the same gate. The daemon keeps CTO action lines in its private state database;
 these can include message and task text.
 
 Model score overrides, difficulty minimums, the worker provider allowlist and worker quota floors are owner settings. The daemon's

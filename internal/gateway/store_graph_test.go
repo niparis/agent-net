@@ -29,21 +29,11 @@ func TestCharterStore(t *testing.T) {
 	if err := s.SetCharter("architect", "purpose", "", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	h, err := s.CharterHistory("architect", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(h) != 2 || h[0].OldValue != "hello\nworld" || h[0].NewValue != "" {
-		t.Fatalf("history: %#v", h)
-	}
-	if err := s.GraphUndo(h[0].ID, "owner"); err != nil {
-		t.Fatal(err)
-	}
 	g, err := s.Graph()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(g.Nodes) != 1 || g.Nodes[0].Charter.Purpose != "hello\nworld" {
+	if len(g.Nodes) != 1 || g.Nodes[0].Charter.Purpose != "" {
 		t.Fatalf("graph: %#v", g)
 	}
 }
@@ -101,23 +91,5 @@ func TestGraphEdges(t *testing.T) {
 	}
 	if err := s.RemoveArchitect("a", "owner"); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestCTOGraphHistoryAllKinds(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	if err := s.AddArchitect("architect", "cto"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetCharter("architect", "purpose", "design", "cto"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetCharter("architect", "purpose", "other", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := s.CTOGraphHistory(0)
-	if err != nil || len(rows) != 2 || rows[0].Kind != "node" || rows[1].OldValue != "" || rows[1].NewValue != "design" {
-		t.Fatalf("history: %+v %v", rows, err)
 	}
 }

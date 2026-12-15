@@ -91,7 +91,7 @@ func TestCTOToolDescriptionsAndEnums(t *testing.T) {
 	}
 	wantEnums := map[string]map[string][]string{
 		"graph_change": {
-			"action": {"charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "settings_set", "undo", "repo_create", "repo_archive", "agent_create", "agent_tombstone", "lead_set", "scope_set", "scope_remove"},
+			"action": {"charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "settings_set", "repo_create", "repo_archive", "agent_create", "agent_tombstone", "lead_set", "scope_set", "scope_remove"},
 			"rule":   {"normal", "auto", "ask", "never"},
 		},
 		"session_change": {"action": {"rename", "replace", "trust", "mcp_servers", "session_start", "merger_start", "merger_stop", "stop", "resume", "restart"}, "folder": {"project", "worktree"}, "harness": {"opencode", "claude", "pi", "codex", "agy"}},

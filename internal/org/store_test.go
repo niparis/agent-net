@@ -2,6 +2,7 @@ package org
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -82,7 +83,7 @@ func TestCharterInheritanceAndRefusesUnion(t *testing.T) {
 	}
 }
 
-func TestGraphLifecycleDeactivationReferencesAndUndo(t *testing.T) {
+func TestGraphLifecycleDeactivationReferences(t *testing.T) {
 	s := newTestStore(t, StoreDeps{})
 	must(t, s.EnableGraphRefs())
 	must(t, s.GraphLifecycle("repo.create", protocol.GraphLifecycleRequest{Name: "alpha"}, "owner", false))
@@ -96,14 +97,10 @@ func TestGraphLifecycleDeactivationReferencesAndUndo(t *testing.T) {
 	must(t, s.RemoveEdge(protocol.Edge{From: "alpha", To: "beta", Kind: "depends"}, "owner"))
 	must(t, s.GraphLifecycle("repo.archive", protocol.GraphLifecycleRequest{Ref: &protocol.GraphRef{Kind: "repo", ID: "alpha"}}, "owner", false))
 
-	var id int64
-	must(t, s.db.QueryRow(`SELECT MAX(id) FROM graph_history WHERE type='lifecycle' AND node='alpha'`).Scan(&id))
-	must(t, s.GraphUndo(id, "owner"))
-
 	var archived bool
 	must(t, s.db.QueryRow(`SELECT archived<>0 FROM repos WHERE id='alpha'`).Scan(&archived))
-	if archived {
-		t.Error("undo of the archive left the repo archived")
+	if !archived {
+		t.Error("archive left the repo active")
 	}
 }
 
@@ -227,5 +224,129 @@ func TestGraphReadThroughCopyIsolation(t *testing.T) {
 	must(t, err)
 	if third.Nodes[0].Name != "alpha" {
 		t.Fatalf("kept graph node = %q after a caller changed its copy", third.Nodes[0].Name)
+	}
+}
+
+func assertGraphHistoryUnchanged(t *testing.T, s *Store) func() {
+	t.Helper()
+	var before int
+	must(t, s.db.QueryRow(`SELECT COUNT(*) FROM graph_history`).Scan(&before))
+	return func() {
+		t.Helper()
+		var after int
+		must(t, s.db.QueryRow(`SELECT COUNT(*) FROM graph_history`).Scan(&after))
+		if after != before {
+			t.Fatalf("graph history grew from %d to %d rows", before, after)
+		}
+	}
+}
+
+func TestGraphEditsDoNotWriteHistory(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	insertProject(t, s, "alpha")
+	defer assertGraphHistoryUnchanged(t, s)()
+	must(t, s.SetCharter("alpha", "purpose", "Build things", "owner"))
+}
+
+func TestArchitectEditsDoNotWriteHistory(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	defer assertGraphHistoryUnchanged(t, s)()
+	must(t, s.AddArchitect("alpha", "owner"))
+	must(t, s.RemoveArchitect("alpha", "owner"))
+}
+
+func TestEdgeEditsDoNotWriteHistory(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	insertProject(t, s, "alpha")
+	insertProject(t, s, "beta")
+	defer assertGraphHistoryUnchanged(t, s)()
+	edge := protocol.Edge{From: "alpha", To: "beta", Kind: "depends"}
+	must(t, s.SetEdge(edge, "owner"))
+	must(t, s.RemoveEdge(edge, "owner"))
+}
+
+func TestGraphRejectsUnknownActor(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	insertProject(t, s, "alpha")
+	insertProject(t, s, "beta")
+	if err := s.SetCharter("alpha", "purpose", "bad", "forged"); err == nil {
+		t.Error("charter accepted unknown actor")
+	}
+	if err := s.AddArchitect("gamma", "forged"); err == nil {
+		t.Error("architect accepted unknown actor")
+	}
+	if err := s.SetEdge(protocol.Edge{From: "alpha", To: "beta", Kind: "depends"}, "forged"); err == nil {
+		t.Error("edge accepted unknown actor")
+	}
+}
+
+func TestAgentCharterEditsDoNotWriteHistory(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	insertAgent(t, s, "alpha", "worker")
+	defer assertGraphHistoryUnchanged(t, s)()
+	must(t, s.SetAgentCharter("alpha", "purpose", "Build things", "owner"))
+}
+
+func TestLifecycleEditsDoNotWriteHistory(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	s.graphRefsOn.Store(true)
+	defer assertGraphHistoryUnchanged(t, s)()
+	must(t, s.GraphLifecycle("repo.create", protocol.GraphLifecycleRequest{Name: "alpha"}, "owner", false))
+	must(t, s.GraphLifecycle("repo.archive", protocol.GraphLifecycleRequest{Ref: &protocol.GraphRef{Kind: "repo", ID: "alpha"}}, "owner", false))
+}
+
+func TestScopeEditsDoNotWriteHistory(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	s.graphRefsOn.Store(true)
+	insertAgent(t, s, "alpha", "worker")
+	defer assertGraphHistoryUnchanged(t, s)()
+	q := protocol.ScopeSetRequest{Node: "alpha", Kind: "admin", Over: "all"}
+	_, err := s.SetScope(q, "owner", false)
+	must(t, err)
+	_, err = s.RemoveScope(q, "owner", false)
+	must(t, err)
+}
+
+func TestLevelCharterEditsDoNotWriteHistory(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	defer assertGraphHistoryUnchanged(t, s)()
+	must(t, s.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "Build things"}, "owner", false))
+}
+
+func TestGraphViewDoesNotReadHistory(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	insertProject(t, s, "alpha")
+	_, err := s.db.Exec(`DROP TABLE graph_history`)
+	must(t, err)
+	_, err = s.GraphView("")
+	must(t, err)
+}
+
+func TestLeadEditsDoNotWriteHistory(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	addFolderGoneColumn(t, s)
+	s.graphRefsOn.Store(true)
+	insertAgent(t, s, "alpha", "worker")
+	addRepo(t, s, "beta", "alpha", "")
+	addSession(t, s, "session", "codex", "alpha", "beta", "", true, 1)
+	defer assertGraphHistoryUnchanged(t, s)()
+	must(t, s.SetLead(protocol.LeadSetRequest{Ref: protocol.GraphRef{Kind: "repo", ID: "beta"}, Lead: &protocol.GraphRef{Kind: "agent", ID: "alpha"}}, "owner", false))
+}
+
+func TestEnableGraphRefsDoesNotTouchHistory(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	_, err := s.db.Exec(`DROP TABLE graph_history`)
+	must(t, err)
+	must(t, s.EnableGraphRefs())
+}
+
+func TestGraphViewHasNoHistoryField(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	view, err := s.GraphView("")
+	must(t, err)
+	raw, err := json.Marshal(view)
+	must(t, err)
+	if strings.Contains(string(raw), `"changes"`) {
+		t.Fatalf("graph view includes history: %s", raw)
 	}
 }

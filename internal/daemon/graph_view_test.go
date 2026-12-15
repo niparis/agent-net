@@ -59,7 +59,5 @@ func TestGraphViewReadsTheGatewayGraph(t *testing.T) {
 	if len(all.Nodes) != 3 {
 		t.Fatalf("all graph through the daemon: %#v", all)
 	}
-	if len(view.Changes) == 0 || view.Changes[0].Attr != "maturity" {
-		t.Fatalf("no history: %#v", view.Changes)
-	}
+
 }

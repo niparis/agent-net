@@ -18,7 +18,6 @@ func graphRefKey(ref *protocol.GraphRef) string {
 func (m *Model) prepareGraph(v protocol.GraphView) protocol.GraphView {
 	v.Nodes = append([]protocol.Node(nil), v.Nodes...)
 	v.Edges = append([]protocol.Edge(nil), v.Edges...)
-	v.Changes = append([]protocol.CharterChange(nil), v.Changes...)
 	m.mp.labels = make(map[string]string)
 	for i := range v.Nodes {
 		n := &v.Nodes[i]
@@ -42,12 +41,6 @@ func (m *Model) prepareGraph(v protocol.GraphView) protocol.GraphView {
 		}
 		if e.ToRef != nil {
 			e.To = graphRefKey(e.ToRef)
-		}
-	}
-	for i := range v.Changes {
-		c := &v.Changes[i]
-		if c.Ref != nil {
-			c.Node = graphRefKey(c.Ref)
 		}
 	}
 	return v

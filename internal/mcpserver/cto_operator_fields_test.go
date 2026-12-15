@@ -18,7 +18,6 @@ var ctoOperatorRequests = map[string]func() any{
 	"node_remove":             func() any { return &protocol.GraphNodeRequest{} },
 	"edge_set":                func() any { return &protocol.Edge{} },
 	"edge_remove":             func() any { return &protocol.Edge{} },
-	"graph_undo":              func() any { return &protocol.GraphUndoRequest{} },
 	"node_settings_set":       func() any { return &protocol.NodeSettingsSetRequest{} },
 	"repo_create":             func() any { return &protocol.GraphLifecycleRequest{} },
 	"repo_archive":            func() any { return &protocol.GraphLifecycleRequest{} },

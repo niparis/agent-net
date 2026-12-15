@@ -117,18 +117,6 @@ type Node struct {
 	Scopes      []Scope       `json:"scopes,omitempty"`
 }
 
-// CharterChange is an immutable charter history entry.
-type CharterChange struct {
-	Ref      *GraphRef `json:"ref,omitempty"`
-	ID       int64     `json:"id"`
-	Node     string    `json:"node"`
-	Attr     string    `json:"attr"`
-	OldValue string    `json:"old_value"`
-	NewValue string    `json:"new_value"`
-	At       int64     `json:"at"`
-	By       string    `json:"by"`
-}
-
 // EdgeCalls is the kind of the derived edge from a bot to the project that
 // hosts a shared MCP server the bot is granted. It is never stored or edited.
 const EdgeCalls = "calls"
@@ -299,13 +287,6 @@ type CharterSetResult struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// GraphHistoryRequest selects history by node, newest first.
-type GraphHistoryRequest struct {
-	Ref   *GraphRef `json:"ref,omitempty"`
-	Node  string    `json:"node"`
-	Limit int       `json:"limit,omitempty"`
-}
-
 // GraphLifecycleRequest creates a named identity or deactivates a typed ref.
 type GraphLifecycleRequest struct {
 	Name  string    `json:"name,omitempty"`
@@ -317,26 +298,6 @@ type GraphLifecycleRequest struct {
 // GraphNodeRequest identifies an architect.
 type GraphNodeRequest struct {
 	Name string `json:"name"`
-}
-
-// GraphUndoRequest identifies a history row; zero means the latest row.
-type GraphUndoRequest struct {
-	CTOChat bool  `json:"cto_chat,omitempty"`
-	ID      int64 `json:"id,omitempty"`
-}
-
-// GraphUndoFrame avoids the frame's own id field.
-type GraphUndoFrame struct {
-	HistoryID int64 `json:"history_id,omitempty"`
-}
-
-// EdgeChange records a change to an edge; nil means it did not exist.
-type EdgeChange struct {
-	ID  int64  `json:"id"`
-	Old *Edge  `json:"old,omitempty"`
-	New *Edge  `json:"new,omitempty"`
-	At  int64  `json:"at"`
-	By  string `json:"by"`
 }
 
 // CharterAttributeAtLevel describes new writes. Legacy unscoped calls retain

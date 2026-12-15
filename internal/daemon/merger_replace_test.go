@@ -169,10 +169,6 @@ func TestCodexMergerStartEndsTheClaudeMergerItReplaces(t *testing.T) {
 	node.d.installed = append(node.d.installed, protocol.HarnessInfo{Name: "codex", Path: bins["codex"], SignedIn: "yes"})
 	node.d.hmu.Unlock()
 	old := startMergerByCTO(t, g, node, node)
-	before, err := g.gw.Store().EdgeHistory("garden", 1)
-	if err != nil || len(before) != 1 {
-		t.Fatalf("edge history: %+v %v", before, err)
-	}
 
 	args, _ := json.Marshal(map[string]any{"action": "merger_start", "project": "garden", "node_id": node.d.NodeID(), "harness": "codex", "model": "gpt-fake"})
 	if err := mcpserver.ValidateCTOActionSchema("session_change", args); err != nil {
@@ -186,10 +182,7 @@ func TestCodexMergerStartEndsTheClaudeMergerItReplaces(t *testing.T) {
 	if a, ok, err := g.gw.Store().Agent(next.SessionID); err != nil || !ok || a.Harness != "codex" || a.Type != "merger" {
 		t.Fatalf("the Codex session is not the merger: %+v ok=%v err=%v", a, ok, err)
 	}
-	after, err := g.gw.Store().EdgeHistory("garden", 1)
-	if err != nil || len(after) != 1 || after[0].ID == before[0].ID || after[0].By != "cto" {
-		t.Fatalf("the role change is recorded as %+v %v, want by cto", after, err)
-	}
+
 }
 
 // merger_stop says when it cannot tell whether the old merger still runs. It

@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/niparis/agent-net/internal/protocol"
 )
 
 type leadCharterFixture struct {
@@ -44,24 +42,12 @@ func TestLeadCharterSetDirectReport(t *testing.T) {
 	}
 	t.Logf("single-call timing: operator=%s lead=%s", baseline, time.Since(start))
 	t.Logf("step set: call agent_charter_set; frame: %s; error: none", raw)
-	ref := protocol.GraphRef{Kind: "agent", ID: "charter-member"}
-	history, err := f.g.gw.Store().RefCharterHistory(ref, 10)
-	if err != nil || len(history) < 1 || history[0].By != f.leadID || history[0].NewValue != "Review changes." {
-		t.Fatalf("history: %+v, %v", history, err)
-	}
 	c, err := f.g.gw.Store().EffectiveCharter("", "charter-member")
 	if err != nil || c.Accepts != "Review changes." {
 		t.Fatalf("effective charter: %+v %v", c, err)
 	}
 	t.Logf("step read: read effective charter; frame: accepts=%q; error: none", c.Accepts)
-	if err := f.g.gw.Store().GraphUndo(history[0].ID, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	c, err = f.g.gw.Store().EffectiveCharter("", "charter-member")
-	if err != nil || c.Accepts != "Before." {
-		t.Fatalf("after undo: %+v %v", c, err)
-	}
-	t.Logf("step undo: undo charter change; frame: accepts=%q; error: none", c.Accepts)
+
 }
 
 func TestLeadCharterRefusesNonLead(t *testing.T) {

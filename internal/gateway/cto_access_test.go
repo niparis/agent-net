@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"encoding/json"
 	"github.com/niparis/agent-net/internal/protocol"
 	"strings"
 	"testing"
@@ -97,32 +96,25 @@ func TestCTOOwnerAndWorkerNotice(t *testing.T) {
 	}
 }
 
-func TestCTONodeSettingGraphUndo(t *testing.T) {
+func TestCTONodeSetting(t *testing.T) {
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("alpha", "owner"); err != nil {
 		t.Fatal(err)
 	}
+	_, before := lastHistoryID(t, s)
 	if err := s.SetNodeSetting("alpha", protocol.SettingDeployRule, protocol.DeployOwner, "cto"); err != nil {
 		t.Fatal(err)
 	}
-	history, err := s.CTOGraphHistory(0)
-	if err != nil || len(history) != 1 {
-		t.Fatalf("history %+v %v", history, err)
-	}
-	if err = s.GraphUndo(history[0].ID, "owner"); err != nil {
-		t.Fatal(err)
+	if _, after := lastHistoryID(t, s); after != before {
+		t.Fatalf("node setting added graph history: before=%d after=%d", before, after)
 	}
 	settings, err := s.NodeSettings("alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := json.Marshal(settings)
-	if strings.Contains(string(raw), `"deploy_rule":"owner"`) {
-		t.Fatalf("setting not undone: %s", raw)
+	if err != nil || settings.Overrides[protocol.SettingDeployRule] != protocol.DeployOwner {
+		t.Fatalf("setting: %+v %v", settings, err)
 	}
 }
 
-func TestCTORepoLeadUndoRestoresThePreviousLead(t *testing.T) {
+func TestCTORepoLeadChangesLead(t *testing.T) {
 	s := typedStore(t)
 	repo := protocol.GraphRef{Kind: "repo", ID: "demo"}
 	other := protocol.GraphRef{Kind: "agent", ID: "other"}
@@ -132,16 +124,9 @@ func TestCTORepoLeadUndoRestoresThePreviousLead(t *testing.T) {
 	if err := s.SetLead(protocol.LeadSetRequest{Ref: repo, Lead: &other}, "cto", false); err != nil {
 		t.Fatal(err)
 	}
-	history, err := s.CTOGraphHistory(0)
-	if err != nil || len(history) != 1 {
-		t.Fatalf("history %+v %v", history, err)
-	}
-	if err = s.GraphUndo(history[0].ID, "owner"); err != nil {
-		t.Fatal(err)
-	}
 	var lead string
-	if err = s.db.QueryRow(`SELECT COALESCE(lead_agent_id,'') FROM repos WHERE id='demo'`).Scan(&lead); err != nil || lead != "demo" {
-		t.Fatalf("undo left lead %q, want the previous lead demo: %v", lead, err)
+	if err := s.db.QueryRow(`SELECT COALESCE(lead_agent_id,'') FROM repos WHERE id='demo'`).Scan(&lead); err != nil || lead != "other" {
+		t.Fatalf("lead %q, want other: %v", lead, err)
 	}
 }
 
@@ -155,35 +140,6 @@ func TestCTONodeRemoveStillRequiresApproval(t *testing.T) {
 	}
 	if err := s.RemoveArchitect("alpha", protocol.CTOOwnerWordsActor); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestCTONodeSettingUndoCanBeUndone(t *testing.T) {
-	s, _ := newTestStore(t)
-	if err := s.AddArchitect("alpha", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetNodeSetting("alpha", protocol.SettingDeployRule, protocol.DeployOwner, "cto"); err != nil {
-		t.Fatal(err)
-	}
-	history, err := s.CTOGraphHistory(0)
-	if err != nil || len(history) != 1 {
-		t.Fatal(history, err)
-	}
-	if err = s.GraphUndo(history[0].ID, "cto"); err != nil {
-		t.Fatal(err)
-	}
-	history, err = s.CTOGraphHistory(0)
-	if err != nil || len(history) != 2 {
-		t.Fatalf("undo not recorded: %+v %v", history, err)
-	}
-	if err = s.GraphUndo(history[1].ID, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	settings, err := s.NodeSettings("alpha")
-	raw, _ := json.Marshal(settings)
-	if err != nil || !strings.Contains(string(raw), `"deploy_rule":"owner"`) {
-		t.Fatalf("redo: %s %v", raw, err)
 	}
 }
 

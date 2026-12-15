@@ -194,56 +194,6 @@ func mapCharterBlock(c protocol.Charter, w int) []string {
 	return out
 }
 
-// mapRecentLine lists the newest graph changes of a node on one line.
-func (m Model) mapRecentLine(node string, w int) string {
-	head := sDim.Render("RECENT") + "  "
-	room := w - ansi.StringWidth("RECENT") - 2
-	var parts []string
-	used := 0
-	for _, c := range m.mp.changes {
-		if c.Node != node {
-			continue
-		}
-		text := fmt.Sprintf("%s %s", m.mapAgo(c.At), sanitize(c.Attr))
-		if c.By != "" {
-			text += " by " + sanitize(c.By)
-		}
-		extra := ansi.StringWidth(text)
-		if len(parts) > 0 {
-			extra += 3
-		}
-		if used+extra > room {
-			if len(parts) == 0 {
-				parts = append(parts, clip(text, room))
-			}
-			break
-		}
-		used += extra
-		parts = append(parts, text)
-		if len(parts) == 3 {
-			break
-		}
-	}
-	if len(parts) == 0 {
-		return head + sDim.Render("no changes yet")
-	}
-	return head + strings.Join(parts, sDim.Render(" · "))
-}
-
-// mapAgo says how long ago a change was, in the short form the map uses.
-func (m Model) mapAgo(at int64) string {
-	d := m.now().Sub(time.Unix(0, at))
-	switch {
-	case d < time.Minute:
-		return "now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	}
-	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
-}
-
 // mapPurposeLines wraps the start of a purpose over at most rows lines.
 func mapPurposeLines(purpose string, w, rows int) []string {
 	p := strings.TrimSpace(sanitize(purpose))
@@ -371,7 +321,7 @@ func mapLegendLines(w int) []string {
 }
 
 // mapCardBody is the scrollable part of the card: the charter, the learned
-// changes and the effective rules, each in its own section. The legend lives
+// and the effective rules, each in its own section. The legend lives
 // in the help overlay.
 func (m Model) mapCardBody(node protocol.Node, w int) []string {
 	var out []string
@@ -415,8 +365,7 @@ func (m Model) mapCardBody(node protocol.Node, w int) []string {
 }
 
 // the purpose and the sessions; its edges; and a scrolling body with the
-// charter and the rules. The recent
-// changes stay on the last row.
+// charter and the rules.
 func (m Model) mapFocusView(w, h int) []string {
 	var head []string
 	if m.mp.err != "" {
@@ -491,8 +440,7 @@ func (m Model) mapFocusView(w, h int) []string {
 	// The body gets at least five rows when the pane allows it.
 	room := min(max(h-len(head)-1-1-5, 1), 6)
 	head = append(head, m.mapEdgeColumns(node.Name, w, room)...)
-	recent := m.mapRecentLine(node.Name, w)
-	rows := h - len(head) - 1
+	rows := h - len(head)
 	out := head
 	if rows > 0 {
 		all := m.mapCardBody(node, w)
@@ -526,13 +474,13 @@ func (m Model) mapFocusView(w, h int) []string {
 			out = append(out, line)
 		}
 	}
-	for len(out) < h-1 {
+	for len(out) < h {
 		out = append(out, "")
 	}
-	if len(out) > h-1 {
-		out = out[:h-1]
+	if len(out) > h {
+		out = out[:h]
 	}
-	return append(out, recent)
+	return out
 }
 
 // mapScrollCharter moves the charter window of the selected node.

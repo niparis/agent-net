@@ -86,10 +86,9 @@ type CTOSettingsRequest struct {
 const OpCTOSettings = "cto_settings"
 
 const (
-	OpCTOEnter        = "cto_enter"
-	OpCTOSend         = "cto_send"
-	OpCTONew          = "cto_new"
-	OpCTOGraphHistory = "cto_graph_history"
+	OpCTOEnter = "cto_enter"
+	OpCTOSend  = "cto_send"
+	OpCTONew   = "cto_new"
 )
 
 type CTOSendRequest struct {
@@ -102,24 +101,11 @@ type CTOAction struct {
 }
 
 type CTOEvents struct {
-	Model      string            `json:"model,omitempty"`
-	GraphAfter int64             `json:"graph_after"`
-	Actions    []CTOAction       `json:"actions"`
-	Messages   []json.RawMessage `json:"messages"`
-	Next       int               `json:"next"`
-	Older      int               `json:"older,omitempty"`
-}
-
-// CTOGraphChange is an attributed graph history entry, oldest first.
-type CTOGraphChange struct {
-	Ref      *GraphRef `json:"ref,omitempty"`
-	ID       int64     `json:"id"`
-	Kind     string    `json:"kind"`
-	Node     string    `json:"node"`
-	Attr     string    `json:"attr"`
-	OldValue string    `json:"old_value"`
-	NewValue string    `json:"new_value"`
-	At       int64     `json:"at"`
+	Model    string            `json:"model,omitempty"`
+	Actions  []CTOAction       `json:"actions"`
+	Messages []json.RawMessage `json:"messages"`
+	Next     int               `json:"next"`
+	Older    int               `json:"older,omitempty"`
 }
 
 // CTOHarnesses are the harnesses the CTO runs on, in the order the settings

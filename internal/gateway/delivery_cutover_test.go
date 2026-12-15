@@ -4,27 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func TestDeliveryAdapterUndoAndRemoval(t *testing.T) {
+func TestDeliveryAdapterAndRemoval(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	if err := s.AddArchitect("alpha", "owner"); err != nil {
 		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor) VALUES('setting','alpha','merge_authority','','ask',1,'owner')`); err != nil {
-		t.Fatal(err)
-	}
-	var id int64
-	if err := s.db.QueryRow(`SELECT MAX(id) FROM graph_history`).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.GraphUndo(id, "owner"); err == nil || !strings.Contains(err.Error(), "merge_authority") {
-		t.Fatalf("legacy undo: %v", err)
 	}
 	if err := s.SetNodeSetting("alpha", protocol.SettingMergeAuthority, "delegated", "owner"); err != nil {
 		t.Fatal(err)

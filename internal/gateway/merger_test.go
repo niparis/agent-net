@@ -311,8 +311,8 @@ func TestMergerConfiguredStopWithoutRegistration(t *testing.T) {
 	if err := r.s.db.QueryRow(`SELECT count(*) FROM graph_history WHERE node='/delivery/merger' AND attr='tests'`).Scan(&history); err != nil {
 		t.Fatal(err)
 	}
-	if history == 0 {
-		t.Fatal("stopping without a registration did not record the edge change in graph history")
+	if history != 0 {
+		t.Fatal("stopping without a registration recorded graph history")
 	}
 }
 

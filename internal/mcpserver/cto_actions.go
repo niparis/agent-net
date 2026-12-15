@@ -70,7 +70,6 @@ var ctoActionSpecs = func() []CTOActionSpec {
 	add("graph_change", "edge_remove", "edge_remove", []string{"from", "to", "kind"})
 	add("graph_change", "settings_set", "node_settings_set", []string{"ref", "node", "setting", "value"})
 	out[len(out)-1].Enums = map[string][]string{"setting": ctoNodeSettings}
-	add("graph_change", "undo", "graph_undo", []string{"id"})
 	add("graph_change", "repo_create", "repo_create", []string{"name", "role"}, "name")
 	add("graph_change", "repo_archive", "repo_archive", []string{"ref"}, "ref")
 	add("graph_change", "agent_create", "agent_create", []string{"name", "role"}, "name")

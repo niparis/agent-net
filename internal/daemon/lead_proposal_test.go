@@ -87,9 +87,9 @@ func TestScopeSetThroughCTOAndOwner(t *testing.T) {
 	if rows := stored(); len(rows) != 1 || rows[0].Kind != protocol.ScopeReview || rows[0].SetBy != "cto" {
 		t.Fatalf("CTO scope_set: %+v", rows)
 	}
-	cli.mustCall(protocol.OpGraphUndo, map[string]any{})
+	cli.mustCall(protocol.OpScopeRemove, map[string]any{"node": "demo", "kind": "review", "over": "repo:demo"})
 	if rows := stored(); len(rows) != 0 {
-		t.Fatalf("after undo: %+v", rows)
+		t.Fatalf("after remove: %+v", rows)
 	}
 	var row protocol.Scope
 	raw := cli.mustCall(protocol.OpScopeSet, map[string]any{"node": "demo", "kind": "merge", "over": "repo:demo"})

@@ -21,7 +21,7 @@ func TestSessionsArchivePatternRestore(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE sessions SET graph_excluded=2 WHERE id=?`, id); err != nil {
 		t.Fatal(err)
 	}
-	before, err := s.GraphView("", 10)
+	before, err := s.GraphView("")
 	if err != nil || len(before.Nodes) != 1 || before.Nodes[0].Name != "shop" {
 		t.Fatalf("graph fixture: %+v %v", before, err)
 	}
@@ -47,7 +47,7 @@ func TestSessionsArchivePatternRestore(t *testing.T) {
 	if err != nil || len(agents) != 0 {
 		t.Fatalf("list: %+v %v", agents, err)
 	}
-	graph, err := s.GraphView("", 10)
+	graph, err := s.GraphView("")
 	if err != nil {
 		t.Fatal(err)
 	}

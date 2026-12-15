@@ -101,11 +101,7 @@ func (s *Store) org() *org.Store {
 			SettingsSnapshot: s.SettingsSnapshot,
 			WriteSettingsTx: func(tx *sql.Tx, changes []protocol.SettingsChange, actor, reason, cause string, undoOf *int64) (org.SettingsResult, error) {
 				res, err := s.writeSettingsTx(tx, changes, actor, reason, cause, undoOf)
-				return org.SettingsResult{Revision: res.Revision, Changed: res.changed}, err
-			},
-			UndoSettings: func(revision int64, actor string) (org.SettingsResult, error) {
-				res, err := s.UndoSettings(revision, actor)
-				return org.SettingsResult{Revision: res.Revision, Changed: res.changed}, err
+				return org.SettingsResult{Changed: res.changed}, err
 			},
 			RemoveRepoSettingsTx: func(tx *sql.Tx, node, actor string) (bool, error) {
 				changed, err := s.removeRepoSettingsTx(tx, node, actor)
@@ -336,8 +332,8 @@ func (s *Store) GraphForRefWithPlaces(ref *protocol.GraphRef, places bool) (prot
 	return g, wrapOrgErr(err)
 }
 
-func (s *Store) GraphView(project string, historyPerNode int) (protocol.GraphView, error) {
-	v, err := s.org().GraphView(project, historyPerNode)
+func (s *Store) GraphView(project string) (protocol.GraphView, error) {
+	v, err := s.org().GraphView(project)
 	return v, wrapOrgErr(err)
 }
 
@@ -402,27 +398,8 @@ func (s *Store) SetRefCharter(ref protocol.GraphRef, attr, value, actor string, 
 	return wrapOrgErr(s.org().SetRefCharter(ref, attr, value, actor, validate))
 }
 
-func (s *Store) RefCharterHistory(ref protocol.GraphRef, limit int) ([]protocol.CharterChange, error) {
-	out, err := s.org().RefCharterHistory(ref, limit)
-	return out, wrapOrgErr(err)
-}
-
-func (s *Store) CharterHistory(node string, limit int) ([]protocol.CharterChange, error) {
-	out, err := s.org().CharterHistory(node, limit)
-	return out, wrapOrgErr(err)
-}
-
-func (s *Store) EdgeHistory(node string, limit int) ([]protocol.EdgeChange, error) {
-	out, err := s.org().EdgeHistory(node, limit)
-	return out, wrapOrgErr(err)
-}
-
 func (s *Store) GraphLifecycle(action string, p protocol.GraphLifecycleRequest, actor string, validate bool) error {
 	return wrapOrgErr(s.org().GraphLifecycle(action, p, actor, validate))
-}
-
-func (s *Store) GraphUndo(id int64, actor string, validate ...bool) error {
-	return wrapOrgErr(s.org().GraphUndo(id, actor, validate...))
 }
 
 func (s *Store) AddArchitect(name, actor string, validate ...bool) error {
@@ -463,11 +440,6 @@ func (s *Store) RepoAgents() ([]RepoRecord, []AgentRecord, error) {
 	return repos, agents, wrapOrgErr(err)
 }
 
-func (s *Store) CTOGraphHistory(after int64) ([]protocol.CTOGraphChange, error) {
-	out, err := s.org().CTOGraphHistory(after)
-	return out, wrapOrgErr(err)
-}
-
 func (s *Store) applyAgentCharters(agents []protocol.AgentView, short bool) error {
 	return wrapOrgErr(s.org().ApplyAgentCharters(agents, short))
 }
@@ -485,10 +457,6 @@ func (s *Store) applyAgentScopes(rows []protocol.AgentView) error {
 func graphKind(tx *sql.Tx, name string) (string, error) {
 	kind, err := org.GraphKind(tx, name)
 	return kind, wrapOrgErr(err)
-}
-
-func graphRecord(tx *sql.Tx, typ, node, attr, old, value, actor string, at int64) error {
-	return wrapOrgErr(org.GraphRecord(tx, typ, node, attr, old, value, actor, at))
 }
 
 func setEdgeTx(tx *sql.Tx, e protocol.Edge, actor string, now int64) error {

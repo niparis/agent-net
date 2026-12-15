@@ -87,7 +87,6 @@ func (s *Store) GraphLifecycle(action string, p protocol.GraphLifecycleRequest, 
 		if err != nil {
 			return err
 		}
-		err = recordLifecycle(tx, kind, id, "inactive", "active", actor, now)
 	} else {
 		if (kind == "repo" && verb != "archive") || (kind == "agent" && verb != "tombstone") || p.Ref == nil || p.Ref.Kind != kind {
 			return reject("%s requires a typed %s ref", verb, kind)
@@ -107,13 +106,7 @@ func (s *Store) GraphLifecycle(action string, p protocol.GraphLifecycleRequest, 
 	return tx.Commit()
 }
 
-func recordLifecycle(tx *sql.Tx, kind, id, old, value, actor string, now int64) error {
-	_, err := tx.Exec(`INSERT INTO graph_history(type,node,attr,old_value,new_value,at,actor,target_kind) VALUES('lifecycle',?,'state',?,?,?,?,?)`, id, old, value, now, actor, kind)
-	return err
-}
-
-// setLifecycleTx also powers undo, including undo of a create. The old state
-// must still match, and deactivation always checks today's references.
+// setLifecycleTx checks current references before deactivation.
 func setLifecycleTx(tx *sql.Tx, kind, id, expected, next, actor string, now int64) error {
 	if !ActorAllowed(actor, "rule") {
 		return reject("only the owner may change repo or agent lifecycle")
@@ -139,7 +132,7 @@ func setLifecycleTx(tx *sql.Tx, kind, id, expected, next, actor string, now int6
 		current = "inactive"
 	}
 	if current != expected || (next != "active" && next != "inactive") || next == current {
-		return reject("%s state changed since that history entry", kind)
+		return reject("%s state changed before this operation", kind)
 	}
 	if kind == "agent" && next == "inactive" {
 		var bot bool
@@ -171,7 +164,7 @@ func setLifecycleTx(tx *sql.Tx, kind, id, expected, next, actor string, now int6
 	if err != nil {
 		return err
 	}
-	return recordLifecycle(tx, kind, id, current, next, actor, now)
+	return nil
 }
 
 // Only active references block deactivation. Charters, settings and historical
@@ -226,7 +219,7 @@ func lifecycleReferences(tx *sql.Tx, kind, id string) ([]string, error) {
 	return refs, nil
 }
 
-// Legacy edge writes and edge undo must not reattach an inactive identity.
+// Legacy edge writes must not reattach an inactive identity.
 func liveEdgeEndpoints(tx *sql.Tx, e protocol.Edge) error {
 	from, to := e.EndpointKinds()
 	for _, r := range []struct{ kind, id string }{{from, e.From}, {to, e.To}} {

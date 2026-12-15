@@ -41,11 +41,6 @@ func fakeGraph() protocol.GraphView {
 			{From: "tenebrae", To: "cogforge", Kind: "depends", Rule: "ask"},
 			{From: "cogforge", To: "shop", Kind: "depends", Rule: "auto"},
 		},
-		Changes: []protocol.CharterChange{
-			{ID: 3, Node: "cogforge", Attr: "maturity", OldValue: "growing", NewValue: "early - prototype", At: t0.Add(-2 * time.Hour).UnixNano(), By: "you (on Mac)"},
-			{ID: 2, Node: "cogforge", Attr: "purpose", OldValue: "", NewValue: "Document and evidence API.", At: t0.Add(-26 * time.Hour).UnixNano(), By: "owner"},
-			{ID: 1, Node: "tenebrae", Attr: "maturity", OldValue: "early", NewValue: "growing", At: t0.Add(-3 * time.Hour).UnixNano(), By: "trading-architect"},
-		},
 	}
 }
 
@@ -150,10 +145,9 @@ func TestMatureUsesDistinctBlue(t *testing.T) {
 		t.Fatal("mature should use blue")
 	}
 }
-func TestMapInitialFocusPrefersChangedConnectedNode(t *testing.T) {
+func TestMapInitialFocusPrefersConnectedNode(t *testing.T) {
 	g := fakeGraph()
 	g.Nodes = append(g.Nodes, protocol.Node{Name: "a2a-ocs", Kind: "component"})
-	g.Changes = append(g.Changes, protocol.CharterChange{Node: "a2a-ocs", Attr: "purpose", At: t0.UnixNano()})
 	m := openMap(t, mapModel(120, 34, g))
 	if m.mp.selected != "cogforge" {
 		t.Fatalf("initial selected %q", m.mp.selected)
@@ -164,7 +158,6 @@ func TestMapInitialFocusPrefersChangedConnectedNode(t *testing.T) {
 	if m.mp.selected != "shop" {
 		t.Fatalf("selection lost: %q", m.mp.selected)
 	}
-	g.Changes = nil
 	m = openMap(t, mapModel(120, 34, g))
 	if m.mp.selected != "cogforge" {
 		t.Fatalf("most connected: %q", m.mp.selected)

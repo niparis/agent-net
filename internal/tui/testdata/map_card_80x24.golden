@@ -9,7 +9,7 @@ IN 3                                     OUT 2
 all projects ──▶ depends                 ──▶ cogforge depends
 homelab ──▶ deploys                      ──▶ homelab depends
 wbg-architect ──▶ deploys
-Card 1-10/18  ctrl+u/d scroll ──────────────────────────────────────────────────
+Card 1-11/18  ctrl+u/d scroll ──────────────────────────────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────
 accepts          New document sources, retrieval fixes, and schema changes that
                  keep old ids working.
@@ -19,6 +19,6 @@ feature_requests Open an issue in the repo; the architect triages them every
                  Monday.
 maturity_note    stable since spring
 escalate         Data loss, or a change of the public ids.
-rules            Consumers: cogforge, shop, the nightly report job. ... (ctrl+d)
-RECENT  3h ago maturity by trading-architect
+rules            Consumers: cogforge, shop, the nightly report job. Needs: MCP:
+                 tenebrae-library; a GPU box for embeddings. Notes: ... (ctrl+d)
 enter sessions  esc Graph  ctrl+u/ctrl+d scroll  n new  ? help  q quit

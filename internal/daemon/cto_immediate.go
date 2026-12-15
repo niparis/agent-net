@@ -21,7 +21,7 @@ var ctoDirectSettingsTools = map[string]string{
 }
 
 // executeImmediateCTOTool runs a resolved change at once through the owner's
-// own handlers and records a durable Inbox notice with its undo.
+// own handlers and records the action.
 func (d *Daemon) executeImmediateCTOTool(ctx context.Context, call ctoResolved) (any, error) {
 	words := verifiedWords(ctx)
 	if call.Class == ctoOwnerOnly {
@@ -131,22 +131,12 @@ func (d *Daemon) executeImmediateCTOTool(ctx context.Context, call ctoResolved) 
 	return result, nil
 }
 
-func (d *Daemon) ctoGraphHistory(ctx context.Context, after int64) ([]protocol.CTOGraphChange, error) {
-	raw, err := d.call(ctx, "cto.graph_history", map[string]any{"after": after})
-	if err != nil {
-		return nil, err
-	}
-	var history []protocol.CTOGraphChange
-	err = json.Unmarshal(raw, &history)
-	return history, err
-}
-
 // applyOnOwnerWords runs one of the owner-only actions (node_remove,
 // repo_archive, agent_tombstone, machine_remove, machine_rotate) at once,
 // because the owner typed the words the CTO quotes (decision 0165). It acts
 // as protocol.CTOOwnerWordsActor, which the gateway accepts as the owner's
-// authority. The Inbox gets one line with his words, and the graph undo where
-// there is one. Without his words routeCTOTool refuses the call before this.
+// authority. The Inbox gets one line with his words. Without his words
+// routeCTOTool refuses the call before this.
 func (d *Daemon) applyOnOwnerWords(ctx context.Context, call ctoResolved, words string) (any, error) {
 	concrete, args := call.Concrete, call.Args
 	var fields map[string]json.RawMessage
@@ -168,24 +158,8 @@ func (d *Daemon) applyOnOwnerWords(ctx context.Context, call ctoResolved, words 
 		return nil, err
 	}
 	args = encoded
-	// The newest CTO graph change is read before the lock: the lock makes this
-	// change the newest one when the history is read under it, which is all
-	// the undo needs, and no gateway read waits under the lock.
-	var last int64
-	if call.Tool == "graph_change" {
-		data, e := d.call(ctx, "cto.graph_latest", nil)
-		if e != nil {
-			return nil, e
-		}
-		var latest struct {
-			ID int64 `json:"id"`
-		}
-		if e = json.Unmarshal(data, &latest); e != nil {
-			return nil, e
-		}
-		last = latest.ID
-	}
-	result, history, err := d.ownerWordsGraphChange(ctx, call.Tool, concrete, args, last)
+	ctx = context.WithValue(ctx, ctoActorKey{}, protocol.CTOOwnerWordsActor)
+	result, err := d.executeCTOAction(ctx, concrete, args)
 	if err != nil {
 		return nil, err
 	}
@@ -207,34 +181,9 @@ func (d *Daemon) applyOnOwnerWords(ctx context.Context, call ctoResolved, words 
 	if reason = cleanLine(reason); reason != "" {
 		text += ": " + reason
 	}
-	// The CTO server wraps this as a completed action: applied names the
-	// change, undo is the graph_change call that takes it back.
 	out := map[string]any{"applied": text, "result": result}
-	if len(history) > 0 {
-		h := history[len(history)-1]
-		out["undo"] = map[string]any{"tool": "graph_change", "arguments": map[string]any{"action": "undo", "id": h.ID}}
-	}
 	d.Logf("cto.action %s", text)
 	return out, nil
-}
-
-// ownerWordsGraphChange runs the owner-only action as
-// protocol.CTOOwnerWordsActor. A graph change runs under the CTO graph lock
-// and returns the CTO graph history after last, so its undo is the newest row.
-func (d *Daemon) ownerWordsGraphChange(ctx context.Context, name, concrete string, args json.RawMessage, last int64) (any, []protocol.CTOGraphChange, error) {
-	ctx = context.WithValue(ctx, ctoActorKey{}, protocol.CTOOwnerWordsActor)
-	if name != "graph_change" {
-		result, err := d.executeCTOAction(ctx, concrete, args)
-		return result, nil, err
-	}
-	d.ctoGraphMu.Lock()
-	defer d.ctoGraphMu.Unlock()
-	result, err := d.executeCTOAction(ctx, concrete, args)
-	if err != nil {
-		return nil, nil, err
-	}
-	history, err := d.ctoGraphHistory(ctx, last)
-	return result, history, err
 }
 
 // errOwnerWordsNeeded is the refusal of an owner-only action the CTO called

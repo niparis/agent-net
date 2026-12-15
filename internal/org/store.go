@@ -70,8 +70,7 @@ type SettingsChange = protocol.SettingsChange
 
 // SettingsResult is what a settings write changed.
 type SettingsResult struct {
-	Revision int64
-	Changed  bool
+	Changed bool
 }
 
 // StoreDeps are the gateway callbacks the store calls back into. Each reads the
@@ -94,7 +93,6 @@ type StoreDeps struct {
 
 	SettingsSnapshot     func() (settings.Snapshot, error)
 	WriteSettingsTx      func(tx *sql.Tx, changes []SettingsChange, actor, reason, cause string, undoOf *int64) (SettingsResult, error)
-	UndoSettings         func(revision int64, actor string) (SettingsResult, error)
 	RemoveRepoSettingsTx func(tx *sql.Tx, node, actor string) (bool, error)
 	NodeExplicitSettings func(node, level string) (map[string]string, error)
 	EndStepTasks         func(tx *sql.Tx, where string, args ...any) error
@@ -214,13 +212,6 @@ func (s *Store) writeSettings(tx *sql.Tx, changes []SettingsChange, actor, reaso
 		return SettingsResult{}, nil
 	}
 	return s.deps.WriteSettingsTx(tx, changes, actor, reason, cause, undoOf)
-}
-
-func (s *Store) undoSettings(revision int64, actor string) (SettingsResult, error) {
-	if s.deps.UndoSettings == nil {
-		return SettingsResult{}, nil
-	}
-	return s.deps.UndoSettings(revision, actor)
 }
 
 func (s *Store) removeRepoSettingsTx(tx *sql.Tx, node, actor string) (bool, error) {

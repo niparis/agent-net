@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"github.com/niparis/agent-net/internal/protocol"
 	"strings"
 	"testing"
@@ -38,11 +37,10 @@ func TestCTOGraphLifecycleProposalSchema(t *testing.T) {
 
 // Archive and tombstone need the owner's words even while the CTO drives the
 // graph. With his words they run at once, land in the CTO's history as the
-// owner's words actor, and the last one is undone like any CTO change.
+// owner's words actor.
 func TestCTOGraphLifecycleNeedsOwnerWordsEvenInWindow(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{cfg: func(c *Config) { c.Version = "v0.4.145" }})
-	cli := cliClient(t, n)
 	ctx := context.Background()
 	waitGraphCutover(t, g)
 	words := "archive review-repo and tombstone review-agent"
@@ -70,16 +68,5 @@ func TestCTOGraphLifecycleNeedsOwnerWordsEvenInWindow(t *testing.T) {
 			t.Fatalf("%s still active: %+v %v", ref.ID, graph, err)
 		}
 	}
-	var history []protocol.CTOGraphChange
-	if err := json.Unmarshal(cli.mustCall("cto_graph_history", nil), &history); err != nil || len(history) != 4 {
-		t.Fatalf("history %+v: %v", history, err)
-	}
-	result, err := n.d.runCTOToolRaw(ctx, "graph_change", ctoGraphArgs("undo", fmt.Sprintf(`{"id":%d}`, history[3].ID)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertCTOImmediate(t, result)
-	if graph, err := g.gw.Store().GraphForRef(&protocol.GraphRef{Kind: "agent", ID: "review-agent"}); err != nil || len(graph.Nodes) != 1 {
-		t.Fatalf("undo did not bring the agent back: %+v %v", graph, err)
-	}
+
 }

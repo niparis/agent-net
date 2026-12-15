@@ -77,7 +77,7 @@ func TestGraphViewHidesOldEmptyImplicitProjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, err := s.GraphView("", 5)
+	view, err := s.GraphView("")
 	if err != nil {
 		t.Fatal(err)
 	}

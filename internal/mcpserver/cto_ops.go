@@ -45,7 +45,6 @@ var ctoOpGroupOrder = []string{"Delivery", "Owner reads", "Owner changes"}
 // form arguments object it had inside settings_change area operator; the
 // gateway still refuses an unknown argument where it decodes the request.
 var ctoOwnerOpTypes = map[string]reflect.Type{
-	"charter_history": reflect.TypeOf(protocol.GraphHistoryRequest{}),
 	"gateway_backup": reflect.TypeOf(struct {
 		Path string `json:"path"`
 	}{}),
@@ -58,7 +57,6 @@ var ctoOwnerOpTypes = map[string]reflect.Type{
 }
 
 var ctoOwnerOpExamples = map[string]string{
-	"charter_history":       `{"node":"architect"}`,
 	"gateway_backup":        `{"path":"/tmp/agent-net-backup"}`,
 	"session_agent_set":     `{"session_id":"s_1234","agent":"agent-net-lead"}`,
 	"permission_apply":      `{"rules":["Bash(gh pr merge:*)"],"targets":["demo"],"owner_words":"let demo merge its PRs"}`,

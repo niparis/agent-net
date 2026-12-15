@@ -6,8 +6,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// All four charter levels share charter_values. Repo and Agent history keeps
-// its own types (charter, agent_charter). Empty values mean inherit.
+// Charter levels share charter_values. Empty values mean inherit.
 func (s *Store) SetLevelCharter(q protocol.CharterSetRequest, actor string, validate bool) error {
 	err := s.setLevelCharter(q, actor, validate)
 	if validate {
@@ -84,9 +83,6 @@ func (s *Store) setLevelCharter(q protocol.CharterSetRequest, actor string, vali
 		_, err = tx.Exec(`INSERT INTO charter_values VALUES(?,?,?,?,?,?) ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by`, level, scope, q.Attr, value, now, actor)
 	}
 	if err != nil {
-		return err
-	}
-	if err = GraphRecord(tx, "level_charter", scope, level+":"+q.Attr, old, value, actor, now); err != nil {
 		return err
 	}
 	if validate {

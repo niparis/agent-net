@@ -71,49 +71,8 @@ func TestScopeSetAndRemoveReturnRows(t *testing.T) {
 	if err != nil || len(left) != 0 {
 		t.Fatalf("after remove: %+v %v", left, err)
 	}
-	// Each change is one graph_history row, the history the product reads.
 	var history int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM graph_history WHERE type='scope' AND node='demo'`).Scan(&history); err != nil || history != 2 {
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM graph_history WHERE type='scope' AND node='demo'`).Scan(&history); err != nil || history != 0 {
 		t.Fatalf("graph history rows: %d %v", history, err)
-	}
-}
-
-func TestScopeGraphUndo(t *testing.T) {
-	t.Parallel()
-	s := typedStore(t)
-	scope := scopeSet("demo", protocol.ScopeDeploy, "repo:other", "first")
-	if _, err := s.SetScope(scope, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	scope.Note = "second"
-	if _, err := s.SetScope(scope, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	notes := func() string {
-		rows, err := s.NodeScopes("demo")
-		if err != nil {
-			t.Fatal(err)
-		}
-		out := []string{}
-		for _, r := range rows {
-			out = append(out, r.Note)
-		}
-		return strings.Join(out, ",")
-	}
-	if err := s.GraphUndo(0, "owner"); err != nil || notes() != "first" {
-		t.Fatalf("undo note change: %q %v", notes(), err)
-	}
-	if _, err := s.RemoveScope(scope, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.GraphUndo(0, "owner"); err != nil || notes() != "first" {
-		t.Fatalf("undo remove: %q %v", notes(), err)
-	}
-	var stale int64
-	if err := s.db.QueryRow(`SELECT id FROM graph_history WHERE type='scope' AND node='demo' AND new_value LIKE '%second%'`).Scan(&stale); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.GraphUndo(stale, "owner"); err == nil {
-		t.Fatal("stale undo accepted")
 	}
 }

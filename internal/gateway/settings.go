@@ -602,9 +602,6 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor, rea
 		if _, err := tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind); err != nil {
 			return result, err
 		}
-		if err := graphRecord(tx, "edge", e.From, e.Kind, string(old), "", actor, s.now().UnixNano()); err != nil {
-			return result, err
-		}
 		if _, err := tx.Exec(`INSERT INTO setting_history(revision,seq,key,level,scope,item,old_value,new_value,actor,reason,cause,undo_of,at)
 			VALUES(?,?,?,?,?,'',?,NULL,?,?,?,?,?)`, result.Revision, len(changed)+i+1, deliveryGraphHistoryPrefix+e.Kind,
 			"repo", e.To, string(old), actor, reason, cause, undoOf, s.now().UnixNano()); err != nil {
@@ -726,9 +723,6 @@ func (s *Store) UndoSettings(revision int64, actor string) (SettingsResult, erro
 				return result, err
 			}
 		} else if _, err := tx.Exec(`DELETE FROM graph_edges WHERE source=? AND target=? AND kind=?`, e.From, e.To, e.Kind); err != nil {
-			return result, err
-		}
-		if err := graphRecord(tx, "edge", e.From, e.Kind, undo.next.String, undo.old.String, actor, s.now().UnixNano()); err != nil {
 			return result, err
 		}
 		seq++

@@ -218,7 +218,7 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 			return nil, errNotConnected
 		}
 		return d.stopWorkerCall(ctx, sid, p.Session)
-	case "lead_set", "scope_set", "scope_remove", "charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "graph_undo", "node_settings_set", "repo_create", "repo_archive", "agent_create", "agent_tombstone":
+	case "lead_set", "scope_set", "scope_remove", "charter_set", "node_add", "node_remove", "edge_set", "edge_remove", "node_settings_set", "repo_create", "repo_archive", "agent_create", "agent_tombstone":
 		delete(args, "by")
 		if name == "lead_set" || name == "scope_set" || name == "scope_remove" || name == "repo_create" || name == "repo_archive" || name == "agent_create" || name == "agent_tombstone" {
 			args["owner"] = d.ownerSessionID()
@@ -227,10 +227,6 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 			args["over"], args["note"] = args["to"], args["value"]
 			delete(args, "to")
 			delete(args, "value")
-		}
-		if name == "graph_undo" {
-			args["history_id"] = args["id"]
-			delete(args, "id")
 		}
 		args["by"] = "cto"
 		if actor := ctoActor(ctx); actor != "" {
@@ -300,8 +296,7 @@ func (d *Daemon) executeCTOTool(ctx context.Context, name string, raw json.RawMe
 	return nil, errors.New("unknown CTO tool")
 }
 
-// Every tool call is recorded, including reads, no-ops and failures. Graph
-// history supplies the separate before-and-after diff for a successful change.
+// Every tool call is recorded, including reads, no-ops and failures.
 func (d *Daemon) runCTOTool(ctx context.Context, name string, raw json.RawMessage) (any, error) {
 	// The audit keeps the concrete name, as it did before the action tools.
 	auditName := name
@@ -354,10 +349,6 @@ func (d *Daemon) runCTOTool(ctx context.Context, name string, raw json.RawMessag
 		switch auditName {
 		case "graph_get":
 			text = "read graph"
-		case "charter_history":
-			text = "read charter history: " + a.Node
-		case "edge_history":
-			text = "read edge history: " + a.Node
 		case "agent_sessions_find":
 			text = "read sessions"
 		case "agent_workers_find":
@@ -367,9 +358,9 @@ func (d *Daemon) runCTOTool(ctx context.Context, name string, raw json.RawMessag
 		case "agent_messages_find":
 			text = "read feed"
 		case "charter_set":
-			text = fmt.Sprintf("charter %s: %s updated · u to undo", a.Node, a.Attr)
+			text = fmt.Sprintf("charter %s: %s updated", a.Node, a.Attr)
 		case "edge_set":
-			text = fmt.Sprintf("edge %s → %s set (%s) · u to undo", a.From, a.To, a.Kind)
+			text = fmt.Sprintf("edge %s → %s set (%s)", a.From, a.To, a.Kind)
 		case "send":
 			text = fmt.Sprintf("sent to %s", a.To)
 		case "worker_start":
