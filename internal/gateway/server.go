@@ -1893,10 +1893,13 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 	case protocol.FrameClientError:
 		return g.handleClientError(raw)
 
-	case "msg.send":
+	case "msg.send", protocol.FrameMessageSendOwnerWords:
 		p, err := decode[protocol.MsgSend](raw)
 		if err != nil {
 			return nil, reject("bad msg.send")
+		}
+		if typ == protocol.FrameMessageSendOwnerWords && p.OwnerWords == "" {
+			return nil, reject("owner_words is required")
 		}
 		owner, err := st.SessionNode(p.Sender)
 		if err != nil {

@@ -1816,6 +1816,21 @@ func (d *Daemon) Send(ctx context.Context, p protocol.MsgSend) error {
 	return err
 }
 
+func messageSendFrame(p protocol.MsgSend) string {
+	if p.OwnerWords != "" {
+		return protocol.FrameMessageSendOwnerWords
+	}
+	return "msg.send"
+}
+
+func messageSendError(p protocol.MsgSend, err error) error {
+	var remote RemoteError
+	if p.OwnerWords != "" && errors.As(err, &remote) && strings.Contains(strings.ToLower(err.Error()), "unknown frame") {
+		return fmt.Errorf("gateway does not support owner words on messages: %w", err)
+	}
+	return err
+}
+
 func (d *Daemon) send(ctx context.Context, p protocol.MsgSend) (json.RawMessage, error) {
 	if p.IdempotencyKey == "" {
 		p.IdempotencyKey = protocol.NewID("k")
@@ -1841,7 +1856,8 @@ func (d *Daemon) send(ctx context.Context, p protocol.MsgSend) (json.RawMessage,
 		if !ctoSend {
 			callCtx = withCallWait(ctx, 90*time.Second)
 		}
-		data, err := d.call(callCtx, "msg.send", p)
+		data, err := d.call(callCtx, messageSendFrame(p), p)
+		err = messageSendError(p, err)
 		var re RemoteError
 		if ctoSend || err == nil || errors.As(err, &re) {
 			return data, err
@@ -1880,7 +1896,8 @@ func (d *Daemon) flushOutbox(ctx context.Context) (stalled bool) {
 		return true
 	}
 	for _, q := range items {
-		_, err := d.call(withCallWait(ctx, 90*time.Second), "msg.send", q.msg)
+		_, err := d.call(withCallWait(ctx, 90*time.Second), messageSendFrame(q.msg), q.msg)
+		err = messageSendError(q.msg, err)
 		if errors.Is(err, errGatewayRetry) {
 			return true // a gateway fault of its own: keep it, it may go away
 		}

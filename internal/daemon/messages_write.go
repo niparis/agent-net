@@ -260,7 +260,7 @@ func (d *Daemon) sendSet(ctx context.Context, sid string, set *messageSet, body,
 		data, sendErr := d.send(ctx, protocol.MsgSend{Sender: sid, Recipient: a.SessionID, Type: kind,
 			Body: body, IdempotencyKey: key + ":" + a.SessionID, FromCTO: asOwner, OwnerApproved: asOwner, OwnerWords: ownerWords})
 		if sendErr != nil {
-			if ownerWords != "" && strings.Contains(sendErr.Error(), protocol.MessageOwnerWordsNotFound) {
+			if ownerWords != "" && (strings.Contains(sendErr.Error(), protocol.MessageOwnerWordsNotFound) || strings.Contains(sendErr.Error(), "gateway does not support owner words on messages")) {
 				return nil, sendErr
 			}
 			receipt.State = "failed"

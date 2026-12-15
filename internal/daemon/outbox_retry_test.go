@@ -116,3 +116,26 @@ func TestOutboxKeepsSendOnRetryableGatewayFault(t *testing.T) {
 		t.Fatalf("send attempts %v, want %v: k2 must wait behind k1", attempts, want)
 	}
 }
+
+func TestOutboxOwnerWordsUsesSupportedSendFrame(t *testing.T) {
+	var frame string
+	d, err := New(Config{StateDir: t.TempDir(), HomeDir: t.TempDir(), testGatewayCall: func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
+		frame = typ
+		return nil, true, RemoteError("unknown frame")
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Stop)
+	raw, err := json.Marshal(protocol.MsgSend{Sender: "s_a", Recipient: "s_b", Body: "hello", OwnerWords: "please do this", IdempotencyKey: "k1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.st.enqueue(raw); err != nil {
+		t.Fatal(err)
+	}
+	d.flushOutbox(context.Background())
+	if frame != protocol.FrameMessageSendOwnerWords {
+		t.Fatalf("queued owner words used %q", frame)
+	}
+}

@@ -88,7 +88,8 @@ the quoted words are present in the gateway's owner-word record.
 An agent can include `owner_words` on a message or reply. The gateway checks
 only prompts typed in the sender's session, or in-person owner messages sent to
 that session, within the last 24 hours. Workers, bots and acknowledgements cannot
-carry owner words. The recipient sees an agent-net note with the matching prompt
+carry owner words. These sends use a separate gateway frame so an older gateway
+refuses them instead of ignoring the field. The recipient sees an agent-net note with the matching prompt
 or a short excerpt, the session and time. A short answer such as "yes" names no
 target. The recipient must check that the words cover the action: the check proves
 when the owner typed them, not who they were meant for. As in decision 0012, a
