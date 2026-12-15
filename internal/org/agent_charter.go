@@ -35,7 +35,7 @@ func (s *Store) ApplyAgentChartersWith(agents []protocol.AgentView, short bool, 
 // applyAgentChartersWith takes the graph and snapshot the caller already read.
 // A short view does not use them.
 func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, in agentViewInputs) error {
-	rows, err := s.db.Query(`SELECT scope,attr,value FROM charter_values WHERE level='repo' AND attr IN ('purpose','accepts','refuses','feature_requests')`)
+	rows, err := s.db.Query(`SELECT scope,attr,value FROM charter_values WHERE level='repo' AND attr IN ('purpose','accepts','refuses')`)
 	if err != nil {
 		return err
 	}
@@ -54,8 +54,6 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 			c.Accepts = value
 		case "refuses":
 			c.Refuses = value
-		case "feature_requests":
-			c.FeatureRequests = value
 		}
 		byNode[node] = c
 	}
@@ -124,7 +122,7 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 		if err != nil {
 			return err
 		}
-		c.Purpose, c.Accepts, c.Refuses, c.FeatureRequests = effective.Purpose, effective.Accepts, effective.Refuses, effective.FeatureRequests
+		c.Purpose, c.Accepts, c.Refuses = effective.Purpose, effective.Accepts, effective.Refuses
 		c.Effective = &effective
 		if c.Purpose == "" && a.Repo.Description != "" {
 			c.Purpose = a.Repo.Description
@@ -133,7 +131,6 @@ func (s *Store) applyAgentChartersWith(agents []protocol.AgentView, short bool, 
 		c.Purpose = cut(c.Purpose)
 		c.Accepts = cut(c.Accepts)
 		c.Refuses = cut(c.Refuses)
-		c.FeatureRequests = cut(c.FeatureRequests)
 		if !short {
 			// A single agent's view carries its node's rules, so a session can
 			// check its own rules. A list stays compact.

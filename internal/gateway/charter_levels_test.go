@@ -25,7 +25,7 @@ func TestEffectiveCharterLevels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Purpose != "Repo purpose" || c.Escalate != "" || c.Rules != "" || c.Accepts != "fixes" || c.Refuses != "production; secrets" {
+	if c.Purpose != "Repo purpose" || c.Rules != "" || c.Accepts != "fixes" || c.Refuses != "production; secrets" {
 		t.Fatalf("effective %+v", c)
 	}
 	b, _ := json.Marshal(c)
@@ -33,7 +33,7 @@ func TestEffectiveCharterLevels(t *testing.T) {
 		t.Fatalf("effective charter still carries provenance: %s", b)
 	}
 	empty, err := s.EffectiveCharter("demo", "")
-	if err != nil || empty.Escalate != "" {
+	if err != nil || empty.Rules != "" {
 		t.Fatalf("empty %+v %v", empty, err)
 	}
 }

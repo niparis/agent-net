@@ -823,10 +823,6 @@ func (s *Store) GraphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 			n.Charter.Accepts = value
 		case "refuses":
 			n.Charter.Refuses = value
-		case "feature_requests":
-			n.Charter.FeatureRequests = value
-		case "escalate":
-			n.Charter.Escalate = value
 		}
 	}
 	err = rows.Err()

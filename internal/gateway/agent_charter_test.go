@@ -15,21 +15,21 @@ func TestAgentCharterAndFallback(t *testing.T) {
 	if err != nil || !ok || a.Charter.Purpose != "fallback description" || !a.Charter.PurposeFallback {
 		t.Fatalf("fallback: %+v %v", a, err)
 	}
-	if err := s.SetCharter("p", "feature_requests", "ask first", "owner"); err != nil {
+	if err := s.SetCharter("p", "accepts", "ask first", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	a, _, err = s.Agent(id)
-	if err != nil || a.Charter.FeatureRequests != "ask first" {
-		t.Fatalf("feature_requests: %+v %v", a.Charter, err)
+	if err != nil || a.Charter.Accepts != "ask first" {
+		t.Fatalf("accepts: %+v %v", a.Charter, err)
 	}
 	long := strings.Repeat("é", 310)
-	for attr, value := range map[string]string{"purpose": long, "accepts": long, "refuses": long, "feature_requests": long} {
+	for attr, value := range map[string]string{"purpose": long, "accepts": long, "refuses": long, "rules": long} {
 		if err := s.SetCharter("p", attr, value, "owner"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	a, _, err = s.Agent(id)
-	if err != nil || a.Charter.Purpose != long || a.Charter.PurposeFallback || a.Charter.Accepts != long || a.Charter.Refuses != long || a.Charter.FeatureRequests != long {
+	if err != nil || a.Charter.Purpose != long || a.Charter.PurposeFallback || a.Charter.Accepts != long || a.Charter.Refuses != long {
 		t.Fatalf("get: %+v %v", a.Charter, err)
 	}
 	list, err := s.Agents(protocol.QueryAgents{})
@@ -37,13 +37,13 @@ func TestAgentCharterAndFallback(t *testing.T) {
 		t.Fatalf("list: %+v %v", list, err)
 	}
 	c := list[0].Charter
-	for _, value := range []string{c.Purpose, c.Accepts, c.Refuses, c.FeatureRequests} {
+	for _, value := range []string{c.Purpose, c.Accepts, c.Refuses} {
 		if len([]rune(value)) != 300 {
 			t.Fatalf("list field length: %q", value)
 		}
 	}
 	g, err := s.Graph()
-	if err != nil || len(g.Nodes) != 1 || g.Nodes[0].Charter.FeatureRequests != long {
+	if err != nil || len(g.Nodes) != 1 || g.Nodes[0].Charter.Rules != long {
 		t.Fatalf("graph: %+v %v", g, err)
 	}
 }

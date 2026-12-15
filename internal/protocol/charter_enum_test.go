@@ -5,7 +5,7 @@ import (
 )
 
 func TestCharterValueAttributes(t *testing.T) {
-	for _, attr := range []string{"consumers", "needs", "notes", "maturity", "maturity_note"} {
+	for _, attr := range []string{"feature_requests", "escalate", "consumers", "needs", "notes", "maturity", "maturity_note"} {
 		if _, err := CleanCharterValue(attr, "x"); err == nil {
 			t.Fatalf("accepted %s", attr)
 		}

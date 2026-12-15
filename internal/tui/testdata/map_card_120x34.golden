@@ -13,8 +13,6 @@ Card ─────────────────────────
 Charter ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 accepts          New document sources, retrieval fixes, and schema changes that keep old ids working.
 refuses          Anything that writes to the trading accounts; one-off client reports.
-feature_requests Open an issue in the repo; the architect triages them every Monday.
-escalate         Data loss, or a change of the public ids.
 rules            Consumers: cogforge, shop, the nightly report job. Needs: MCP: tenebrae-library; a GPU box for
                  embeddings. Notes: Deploys go through homelab. Keep the library read only on laptops.
 Rules ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -23,6 +21,8 @@ merge_authority    full                   default
 worker_sandbox     sandboxed              default
 deploy_rule        owner                  owner override
 autonomy           wake                   owner override
+
+
 
 
 

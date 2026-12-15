@@ -363,7 +363,7 @@ await test("agent_sessions_find shows public charter fields for a list and one s
   await until("hello", () => registered("ses_charter"));
   charterReply = { id: "s_x", name: "s_x", kind: "agent", machine: "mac", project: "p", harness: "opencode", model: "m",
     online: true, status: "idle", task: "t", function: "housing work", last_seen: "2026-01-01T12:00:00Z", task_started: null,
-    purpose: "description", charter: { purpose: "description", purpose_fallback: true, accepts: ["bugs"], refuses: ["special cases"], feature_requests: "ask first" } };
+    purpose: "description", charter: { purpose: "description", purpose_fallback: true, accepts: ["bugs"], refuses: ["special cases"], rules: "ask first" } };
   try {
     for (const args of [{ detail: "full" }, { session: "s_x" }]) {
       const out = (await tools.find((t) => t.name === "agent_sessions_find").execute(args, { sessionID: "ses_charter" })).content;

@@ -266,11 +266,9 @@ func sessionRow(a protocol.AgentView, full bool, now time.Time, name func(string
 	row.Charter = &protocol.ReadCharter{
 		Purpose: a.Charter.Purpose, PurposeFallback: a.Charter.PurposeFallback,
 		Accepts: charterList(a.Charter.Accepts), Refuses: charterList(a.Charter.Refuses),
-		FeatureRequests: a.Charter.FeatureRequests,
 	}
 	if c := a.Charter.Effective; c != nil {
 		row.Charter.Rules = c.Rules
-		row.Charter.Escalate = c.Escalate
 	}
 	if len(a.Charter.Rules) > 0 {
 		row.Rules = map[string]string{}

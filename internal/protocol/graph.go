@@ -10,8 +10,7 @@ import (
 const CharterValueMaxBytes = 2048
 
 // CharterAttributes are the charter fields an owner may set, in edit order.
-// Consumers, Needs and Notes are deprecated and stay read-only.
-var CharterAttributes = []string{"purpose", "accepts", "refuses", "feature_requests", "escalate", "rules"}
+var CharterAttributes = []string{"purpose", "accepts", "refuses", "rules"}
 
 // ValidCharterAttribute reports whether name is one of CharterAttributes.
 func ValidCharterAttribute(name string) bool {
@@ -33,17 +32,11 @@ type NodePlace struct {
 }
 
 // Charter contains the fixed, independently versioned attributes of a node.
-// Deprecated Consumers, Needs and Notes stay empty for older readers.
 type Charter struct {
-	Rules           string `json:"rules,omitempty"`
-	Purpose         string `json:"purpose,omitempty"`
-	Accepts         string `json:"accepts,omitempty"`
-	Refuses         string `json:"refuses,omitempty"`
-	FeatureRequests string `json:"feature_requests,omitempty"`
-	Consumers       string `json:"consumers,omitempty"`
-	Escalate        string `json:"escalate,omitempty"`
-	Needs           string `json:"needs,omitempty"`
-	Notes           string `json:"notes,omitempty"`
+	Rules   string `json:"rules,omitempty"`
+	Purpose string `json:"purpose,omitempty"`
+	Accepts string `json:"accepts,omitempty"`
+	Refuses string `json:"refuses,omitempty"`
 }
 
 type GraphLocation struct {
@@ -190,8 +183,8 @@ type Graph struct {
 	Edges    []Edge   `json:"edges"`
 }
 
-// SplitCharterList splits a list-type charter value (accepts, refuses or
-// escalate) into items on semicolons and newlines. It trims each item and drops
+// SplitCharterList splits a list-type charter value (accepts or refuses)
+// into items on semicolons and newlines. It trims each item and drops
 // empty ones, so every reader sees the same items.
 func SplitCharterList(value string) []string {
 	if strings.TrimSpace(value) == "" {
@@ -267,7 +260,7 @@ func CharterAttributeAtLevel(level, attr string) bool {
 	case "repo":
 		return attr == "purpose"
 	case "agent":
-		return attr == "accepts" || attr == "escalate" || attr == "feature_requests"
+		return attr == "accepts"
 	}
 	return false
 }

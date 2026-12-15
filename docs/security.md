@@ -1585,7 +1585,7 @@ Repo and Agent charter writes use the owner/CTO gate. A lead session may also ed
 is public and includes the source of each field. All inherited refuses remain
 visible even when an Agent has its own refusal. Free-text rules grant no tool
 rights. An absent charter adds no limit, deploy approval or charter prompt.
-The removed consumers, needs and notes attributes cannot be written.
+The removed feature_requests, escalate, consumers, needs and notes attributes cannot be written.
 
 ## Standing orders (removed)
 

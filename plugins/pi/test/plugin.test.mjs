@@ -481,7 +481,7 @@ await test("agent_sessions_find shows public charter fields for a list and one s
   extension(p.api);
   const row = { id: "s_x", name: "s_x", kind: "agent", machine: "mac", project: "p", harness: "pi", model: "m",
     online: true, status: "idle", task: "t", function: "housing work", last_seen: "2026-01-01T12:00:00Z", task_started: null,
-    purpose: "description", charter: { purpose: "description", purpose_fallback: true, accepts: ["bugs"], refuses: ["special cases"], feature_requests: "ask first" } };
+    purpose: "description", charter: { purpose: "description", purpose_fallback: true, accepts: ["bugs"], refuses: ["special cases"], rules: "ask first" } };
   replies.sessions_find = { items: [row], total: 1 };
   const n = hellos.length;
   await p.fire("session_start", { type: "session_start", reason: "startup" }, sessionCtx());

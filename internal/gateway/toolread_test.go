@@ -259,7 +259,7 @@ func TestSessionReadCarriesLegacyCharter(t *testing.T) {
 	t.Parallel()
 	s, c := newTestStore(t)
 	ids := findFixture(t, s, c)
-	for attr, value := range map[string]string{"purpose": "Housing tools", "accepts": "bug fixes; new pages", "refuses": "payment changes", "feature_requests": "ask the owner"} {
+	for attr, value := range map[string]string{"purpose": "Housing tools", "accepts": "bug fixes; new pages", "refuses": "payment changes", "rules": "ask the owner"} {
 		if err := s.SetCharter("housing", attr, value, "owner"); err != nil {
 			t.Fatal(err)
 		}

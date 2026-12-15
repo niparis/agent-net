@@ -13,8 +13,7 @@ import (
 
 // charterSet tells whether a node has any charter at all.
 func charterSet(c Charter) bool {
-	return c.Purpose != "" || c.Accepts != "" || c.Refuses != "" ||
-		c.FeatureRequests != "" || c.Escalate != "" || c.Rules != ""
+	return c.Purpose != "" || c.Accepts != "" || c.Refuses != "" || c.Rules != ""
 }
 
 // CharterBrief is the whole charter, for a worker's brief. Empty when the node
@@ -29,8 +28,6 @@ func CharterBrief(n Node) string {
 		{"purpose", n.Charter.Purpose},
 		{"accepts", n.Charter.Accepts},
 		{"refuses", n.Charter.Refuses},
-		{"feature_requests", n.Charter.FeatureRequests},
-		{"escalate", n.Charter.Escalate},
 		{"rules", n.Charter.Rules},
 	} {
 		if a.value != "" {
@@ -64,8 +61,8 @@ func NodeContextWithSettings(g Graph, name string, snap settings.Snapshot) strin
 // the session to hand its branch to that lead, who merges.
 //
 // The text is short on purpose: the charter on one line, the
-// work mode and the steps. Neighbours, feature_requests and escalate stay out
-// of every turn; agent_graph_read gives them when they are needed.
+// work mode and the steps. Neighbours stay out of every turn;
+// agent_graph_read gives them when they are needed.
 func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf string) string {
 	node := nodeNamed(g, name)
 	if node == nil {

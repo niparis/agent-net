@@ -159,7 +159,6 @@ func mapCharterFields(c protocol.Charter) []mapCharterField {
 	var out []mapCharterField
 	for _, f := range []mapCharterField{
 		{"accepts", c.Accepts}, {"refuses", c.Refuses},
-		{"feature_requests", c.FeatureRequests}, {"escalate", c.Escalate},
 		{"rules", c.Rules},
 	} {
 		if strings.TrimSpace(f.value) != "" {
@@ -179,14 +178,10 @@ func mapCharterBlock(c protocol.Charter, w int) []string {
 	}
 	var out []string
 	for _, f := range mapCharterFields(c) {
-		name := f.name
-		if labelW < 16 && name == "feature_requests" {
-			name = "features"
-		}
 		for i, l := range wrap(f.value, max(w-labelW-1, 8)) {
 			label := strings.Repeat(" ", labelW)
 			if i == 0 {
-				label = sDim.Render(cell(name, labelW))
+				label = sDim.Render(cell(f.name, labelW))
 			}
 			out = append(out, label+" "+l)
 		}
@@ -299,10 +294,8 @@ func mapLegendLines(w int) []string {
 	out = append(out, sBold.Render("  Charter fields"))
 	out = append(out, mapLegendEntry("accepts", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	out = append(out, mapLegendEntry("refuses", 16, "same as accepts", sDim, w)...)
-	out = append(out, mapLegendEntry("escalate", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	out = append(out, mapLegendEntry("purpose", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	out = append(out, mapLegendEntry("rules", 16, "free text at every level; read by agents", sDim, w)...)
-	out = append(out, mapLegendEntry("feature_requests", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	return out
 }
 
