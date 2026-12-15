@@ -174,6 +174,31 @@ func (lc *localConn) dispatchActions(ctx context.Context, client, method string,
 		}
 		return out, true, nil
 
+	case "agent_charter_set":
+		if client == "cli" {
+			return nil, true, errors.New("agent_charter_set is for agent sessions")
+		}
+		var p protocol.CharterSetRequest
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, true, err
+		}
+		if p.Level == "" {
+			p.Level = "agent"
+		}
+		sid, _, err := lc.callerSession(client, method)
+		if err != nil {
+			return nil, true, err
+		}
+		returnValue, err := d.call(ctx, "charter.report_set", protocol.ReportCharterFrame{CharterSetRequest: p, SessionID: sid})
+		if err != nil {
+			return nil, true, err
+		}
+		var result protocol.CharterSetResult
+		if err := json.Unmarshal(returnValue, &result); err != nil {
+			return nil, true, err
+		}
+		return result, true, nil
+
 	case protocol.OpBarEdit:
 		// The bar is written by the project's lead, the owner or the CTO. The
 		// gateway checks the caller; a worker or the command line cannot.

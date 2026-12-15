@@ -26,6 +26,7 @@ type PluginTool struct {
 }
 
 var pluginMethods = map[string]string{
+	"agent_charter_set":     "agent_charter_set",
 	"agent_friction_report": protocol.OpFrictionReport,
 	"agent_friction_mark":   protocol.OpFrictionMarkLead,
 	"agent_sessions_find":   "sessions_find", "agent_session_get": "session_get",

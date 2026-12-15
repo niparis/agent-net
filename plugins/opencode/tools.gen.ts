@@ -210,6 +210,38 @@ export const TOOL_CATALOG = [
     "daemon_fields": {}
   },
   {
+    "name": "agent_charter_set",
+    "description": "Set an agent charter attribute for your direct report. Changes apply at once and appear in charter history.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "Agent ID of a direct report."
+        },
+        "attr": {
+          "type": "string",
+          "description": "Charter attribute."
+        },
+        "value": {
+          "type": "string",
+          "description": "New value; empty clears it."
+        }
+      },
+      "required": [
+        "node",
+        "attr",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "roles": [
+      "agent"
+    ],
+    "method": "agent_charter_set",
+    "daemon_fields": {}
+  },
+  {
     "name": "agent_file_send",
     "description": "Send files from this session to one peer with a note. Paths must be absolute and inside the session project, worktree, /tmp or the session's own inbox folder. Workers send files with agent_handback.",
     "inputSchema": {

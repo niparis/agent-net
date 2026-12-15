@@ -30,6 +30,7 @@ func TestRedesignedWorkerAndOwnerTools(t *testing.T) {
 		{"agent_worker_start", "worker_start", map[string]any{"task": "do it", "title": "Parser fix", "not_family": []string{"openai"}, "fixes": "ch_shipped", "fixes_severity": 3}},
 		{"agent_worker_stop", "worker_stop", map[string]any{"worker": "s_w"}},
 		{"agent_announce", "announce", map[string]any{"task": "working", "expertise": "Go"}},
+		{"agent_charter_set", "agent_charter_set", map[string]any{"node": "member", "attr": "accepts", "value": "Review changes."}},
 		{"agent_project_add", "project_add", map[string]any{"paths": []string{"/tmp/demo"}}},
 		{"agent_mcp_test", "mcp_test", map[string]any{"server": "demo"}},
 	}
