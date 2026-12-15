@@ -130,7 +130,6 @@ func (s *Store) org() *org.Store {
 				m, sent, err := s.sendToCTO(s.db, sender, source, body)
 				return m.ID, sent, toOrgErr(err)
 			},
-			AllBarRules:       s.allBarRules,
 			ApplyLoopsToGraph: s.applyLoopsToGraph,
 			Projects:          s.Projects,
 			ProjectLocations:  s.projectLocations,

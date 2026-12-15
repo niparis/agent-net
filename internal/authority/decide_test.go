@@ -55,14 +55,14 @@ func TestAllowEveryRow(t *testing.T) {
 		{"permissions applies one", "permissions", "all", cto, op("permission_apply"), "", true},
 		{"permissions only that", "permissions", "all", cto, op("machine_name"), "", false},
 		{"admin runs an op", "admin", "all", cto, op("charter_history"), "", true},
-		{"admin runs an admin tool", "admin", "all", "mcp__agent-net__agent_bar_edit", nil, "", true},
+		{"admin runs an admin tool", "admin", "all", "mcp__agent-net__agent_project_add", nil, "", true},
 		{"admin never an owner-only op", "admin", "all", cto, op("machine_remove"), "", false},
 		{"admin never an irreversible op", "admin", "all", cto, op("process_stop"), "", false},
 		{"admin needs a method", "admin", "all", cto, nil, "", false},
 		{"all covers any repo", "merge", "all", "Bash", bash("git push origin main"), "demo", true},
 		{"all covers no repo too", "merge", "all", "Bash", bash("git push origin main"), "", true},
 		{"unknown tool", "admin", "all", "Write", nil, "", false},
-		{"another MCP server", "admin", "all", "mcp__other__agent_bar_edit", nil, "", false},
+		{"another MCP server", "admin", "all", "mcp__other__agent_project_add", nil, "", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

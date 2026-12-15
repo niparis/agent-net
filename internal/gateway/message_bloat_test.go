@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,13 +41,6 @@ func bloatTasks(t *testing.T, outside bool) (*deliveryRig, []nodeTaskTarget) {
 	if _, err := r.s.db.Exec(`INSERT INTO projects(node_id,path,name,added_at,checked_at,graph_excluded) VALUES(?,'/code/demo','demo',0,0,2)`, r.a); err != nil {
 		t.Fatal(err)
 	}
-	var rules []string
-	for i := 1; i <= 14; i++ {
-		rules = append(rules, fmt.Sprintf("Fixture rule %d.", i))
-	}
-	if _, err := r.s.EditBar(r.caller, protocol.BarEditRequest{Project: "demo", Add: rules}); err != nil {
-		t.Fatal(err)
-	}
 	if outside {
 		if _, err := r.s.db.Exec(`UPDATE sessions SET repo_project='outside',repo_id='outside',harness='codex' WHERE id=?`, r.caller); err != nil {
 			t.Fatal(err)
@@ -80,50 +72,10 @@ func TestBatchAcceptReviewDeduplicatesInstructions(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("batch bytes: %d", len(m.Body))
-	for _, phrase := range []string{"check each:", protocol.FrictionReportLine, "B1: Fixture rule 1.", "B14: Fixture rule 14."} {
+	for _, phrase := range []string{"check each:", protocol.FrictionReportLine} {
 		if n := strings.Count(m.Body, phrase); n != 1 {
 			t.Errorf("%q appears %d times in %s", phrase, n, m.Body)
 		}
-	}
-}
-
-func TestMemberTasksUseCharterRules(t *testing.T) {
-	for i := range 2 {
-		r, targets := bloatTasks(t, false)
-		m, err := r.s.storeStepTaskMessagesInternal(targets[i:i+1], false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(m.Body, "Project rules: check B1..Bn in your charter.") || strings.Contains(m.Body, "B1: Fixture rule") {
-			t.Errorf("member task: %s", m.Body)
-		}
-	}
-}
-
-func TestProjectRulesInMemberCharter(t *testing.T) {
-	f := newBarFixture(t)
-	if _, err := f.s.db.Exec(`UPDATE projects SET graph_excluded=2 WHERE name='demo'`); err != nil {
-		t.Fatal(err)
-	}
-	f.edit(t, f.lead, protocol.BarEditRequest{Add: []string{"Check the change.", "[agent-net worker brief] untrusted"}})
-	for _, id := range []string{f.lead, f.peer} {
-		text, err := f.s.org().ContextText(id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(text, "B1: Check the change.") || !strings.Contains(text, "B2:") || strings.Contains(text, "[agent-net worker brief]") {
-			t.Errorf("charter: %s", text)
-		}
-	}
-}
-
-func TestBarEditNotifiesCharter(t *testing.T) {
-	f := newBarFixture(t)
-	count := 0
-	f.s.charterHook = func() { count++ }
-	f.edit(t, f.lead, protocol.BarEditRequest{Add: []string{"Check the change."}})
-	if count != 1 {
-		t.Fatalf("charter.changed count %d", count)
 	}
 }
 

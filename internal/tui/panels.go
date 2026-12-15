@@ -11,7 +11,6 @@ const (
 	panelLegend          = "Legend"
 	panelPlace           = "PLACE"
 	panelCharter         = "Charter"
-	panelProjectRules    = "Project rules"
 	panelLoop            = "Loop"
 	panelRules           = "Rules"
 	panelLocations       = "Locations"
@@ -55,7 +54,6 @@ var panelTable = []panelSpec{
 	{tab: graphTab, title: panelLegend},
 	{tab: graphTab, view: contextCard, title: panelPlace},
 	{tab: graphTab, view: contextCard, title: panelCharter},
-	{tab: graphTab, view: contextCard, title: panelProjectRules},
 	{tab: graphTab, view: contextCard, title: panelLoop},
 	{tab: graphTab, view: contextCard, title: panelRules},
 	{tab: graphTab, view: contextCard, title: panelLocations},

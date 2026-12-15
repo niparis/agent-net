@@ -99,9 +99,6 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 	if len(fields) > 0 {
 		lines = append(lines, "Charter: "+strings.Join(fields, " | "))
 	}
-	if bar := BarStepSection(node.Bar); bar != "" {
-		lines = append(lines, bar)
-	}
 	d := NodeDefaultsWithSettings(node.Charter.Maturity, node.Settings, snap, node.Name)
 	// Whether there are rules does not depend on memberOf, so one read serves
 	// both the rules step and the consumer line below.

@@ -45,17 +45,15 @@ func reject(format string, args ...any) error { return Rejection(fmt.Sprintf(for
 // StoreDeps are the gateway callbacks the store calls back into. Each reads
 // the gateway's live field, so a test hook set after start is still seen.
 type StoreDeps struct {
-	Now            func() time.Time
-	Settings       func() (settings.Snapshot, error)
-	SettingsTx     func(*sql.Tx) (settings.Snapshot, error)
-	RepoContext    func(project string) (repo string, snap settings.Snapshot, err error)
-	ReadStamp      func() uint64
-	ListCache      func(protocol.ChangeListRequest, func() (protocol.ChangeListResult, error)) (protocol.ChangeListResult, error)
-	BarRules       func(project string) ([]protocol.BarRule, error)
-	SessionProject func(session string) (string, error)
-	MachineFacts   func(c protocol.Change, session string) string
-	LiteView       func(*protocol.ChangeView)
-	ETagOf         func(any) string
+	Now          func() time.Time
+	Settings     func() (settings.Snapshot, error)
+	SettingsTx   func(*sql.Tx) (settings.Snapshot, error)
+	RepoContext  func(project string) (repo string, snap settings.Snapshot, err error)
+	ReadStamp    func() uint64
+	ListCache    func(protocol.ChangeListRequest, func() (protocol.ChangeListResult, error)) (protocol.ChangeListResult, error)
+	MachineFacts func(c protocol.Change, session string) string
+	LiteView     func(*protocol.ChangeView)
+	ETagOf       func(any) string
 	// NudgeLookahead is how far before its due time a reminder may be sent.
 	NudgeLookahead time.Duration
 

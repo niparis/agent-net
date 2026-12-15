@@ -15,7 +15,7 @@ import (
 // addRedesignedTools registers the agent and worker contracts directly from
 // the shared catalog. The daemon methods remain the existing implementations.
 func addRedesignedTools(s *mcp.Server, call Caller, run func(context.Context, string, any) (any, error)) {
-	for _, name := range []string{"agent_worker_start", "agent_worker_start_override", "agent_worker_stop", "agent_handback", "agent_announce", "agent_bar_edit", "agent_charter_set", "agent_project_add", "agent_mcp_test"} {
+	for _, name := range []string{"agent_worker_start", "agent_worker_start_override", "agent_worker_stop", "agent_handback", "agent_announce", "agent_charter_set", "agent_project_add", "agent_mcp_test"} {
 		entry := redesignedCatalogTool(name)
 		t := &mcp.Tool{Name: entry.Name, Description: entry.Description, InputSchema: json.RawMessage(entry.InputSchema)}
 		s.AddTool(t, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -33,7 +33,7 @@ func addRedesignedTools(s *mcp.Server, call Caller, run func(context.Context, st
 	if os.Getenv("AGENT_NET_WORKER") != "" {
 		// These are agent-only capabilities.
 		s.RemoveTools("agent_worker_start", "agent_worker_start_override", "agent_worker_stop",
-			"agent_project_add", "agent_announce", "agent_bar_edit", "agent_charter_set")
+			"agent_project_add", "agent_announce", "agent_charter_set")
 	}
 }
 
@@ -162,17 +162,6 @@ func redesignedCall(ctx context.Context, call Caller, name string, a map[string]
 		return map[string]any{"profile": profileOutput(m)}, nil
 	case "agent_charter_set":
 		return opResult(run(ctx, "agent_charter_set", protocol.CharterSetRequest{Level: "agent", Node: str("node"), Attr: str("attr"), Value: str("value")}))
-	case "agent_bar_edit":
-		in := protocol.BarEditRequest{Project: str("project"), Add: stringSlice(a["add"]), Remove: stringSlice(a["remove"])}
-		edits, _ := a["edit"].([]any)
-		for _, v := range edits {
-			if e, ok := v.(map[string]any); ok {
-				id, _ := e["id"].(string)
-				text, _ := e["text"].(string)
-				in.Edit = append(in.Edit, protocol.BarEdit{ID: id, Text: text})
-			}
-		}
-		return opResult(run(ctx, protocol.OpBarEdit, in))
 	case "agent_project_add":
 		m, err := projectAddCall(ctx, run, protocol.ProjectAddRequest{Paths: stringSlice(a["paths"]), Dir: str("dir"), Scan: boolValue(a["scan"]), Depth: integer("depth"), DryRun: boolValue(a["dry_run"])})
 		if err != nil {

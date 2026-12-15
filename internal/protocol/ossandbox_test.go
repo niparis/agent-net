@@ -42,11 +42,11 @@ func TestWorkerPermissionsLineNamesTheWrapper(t *testing.T) {
 // The brief of a wrapped worker says so, and says where it may write
 // (decision 0197): not /tmp, which the wrapper keeps read-only.
 func TestWorkerBriefNamesTheWrapper(t *testing.T) {
-	body := WorkerTaskBodyBriefBar("pi", WorkerBrief{Notes: "do it"}, "/wt", "agent-net/w_1", "", "", "", WorkersSandboxed, "bubblewrap", settings.Snapshot{}, "", nil)
+	body := WorkerTaskBodyBrief("pi", WorkerBrief{Notes: "do it"}, "/wt", "agent-net/w_1", "", "", "", WorkersSandboxed, "bubblewrap", settings.Snapshot{}, "")
 	if !strings.Contains(body, "\n- permissions: sandboxed (writes only in its worktree, network on) (sandboxed by bubblewrap): you may write only in your worktree, $TMPDIR, your caches and the repository's git folder, but not its config or hooks; other writes fail (read-only file system)") || strings.Contains(body, "/tmp") {
 		t.Fatalf("brief:\n%s", body)
 	}
-	plain := WorkerTaskBodyBriefBar("pi", WorkerBrief{Notes: "do it"}, "/wt", "agent-net/w_1", "", "", "", WorkersSandboxed, "", settings.Snapshot{}, "", nil)
+	plain := WorkerTaskBodyBrief("pi", WorkerBrief{Notes: "do it"}, "/wt", "agent-net/w_1", "", "", "", WorkersSandboxed, "", settings.Snapshot{}, "")
 	if strings.Contains(plain, "bubblewrap") || strings.Contains(plain, "enforced for claude and codex only") || !strings.Contains(plain, "\n- permissions: NOT sandboxed: the OS sandbox is turned off for this project in node.json") {
 		t.Fatalf("brief without the wrapper:\n%s", plain)
 	}
@@ -83,7 +83,7 @@ func TestWorkerPermissionsLineSaysClaudeIsNotSandboxed(t *testing.T) {
 	if got := OSSandboxWrapper(missing); got != "" {
 		t.Errorf("wrapper of a Claude worker without its sandbox: %q", got)
 	}
-	body := WorkerTaskBodyBriefBar("claude", WorkerBrief{Notes: "say ok"}, "/wt", "agent-net/w_1", "", "", "", WorkersSandboxed, missing, settings.Snapshot{}, "", nil)
+	body := WorkerTaskBodyBrief("claude", WorkerBrief{Notes: "say ok"}, "/wt", "agent-net/w_1", "", "", "", WorkersSandboxed, missing, settings.Snapshot{}, "")
 	if !strings.Contains(body, "\n- permissions: NOT sandboxed: Claude sandbox needs socat, install it on the worker's machine") {
 		t.Fatalf("brief:\n%s", body)
 	}

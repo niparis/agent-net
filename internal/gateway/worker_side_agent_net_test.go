@@ -16,7 +16,7 @@ func TestWorkerBriefToAgentNetIsNotAWorkerThread(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	_, alice, _ := conversationFixture(t, s)
-	brief := protocol.WorkerTaskBodyBriefBar("", protocol.WorkerBrief{Notes: "Task"}, "", "", "", "", "", "", "", settings.Snapshot{}, "", nil)
+	brief := protocol.WorkerTaskBodyBrief("", protocol.WorkerBrief{Notes: "Task"}, "", "", "", "", "", "", "", settings.Snapshot{}, "")
 	insertConversationMessage(t, s, "m_brief", "c_brief", alice, "agent-net", brief, time.Now())
 
 	var side string

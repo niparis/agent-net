@@ -14,7 +14,7 @@ func TestWorkerRecipeTextIsFixed(t *testing.T) {
 		{Key: "workers.continue_prompt_text", Level: "repo", Scope: "shop", Value: json.RawMessage(`"Finish this task with {{complete_yes}}."`)},
 		{Key: "workers.continue_intro_branch", Level: "repo", Scope: "shop", Value: json.RawMessage(`"Inspect the branch carefully."`)},
 	}}
-	body := WorkerTaskBodyBriefBar("codex", WorkerBrief{Notes: "task"}, "", "", "", "", "", "sandboxed", "", snap, "shop", nil)
+	body := WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "task"}, "", "", "", "", "", "sandboxed", "", snap, "shop")
 	if !strings.HasPrefix(body, "[agent-net worker brief] Another agent started you") || strings.Contains(body, "Custom worker introduction.") {
 		t.Fatalf("brief read a cut row: %s", body)
 	}
@@ -48,7 +48,7 @@ func TestWorkerBriefProtocolTokensAreFixed(t *testing.T) {
 			for _, body := range []string{
 				renderWorkerText(settings.Snapshot{}, key, settings.Where{}),
 				WorkerAutoContinueWithSettings(settings.Snapshot{}, "shop"),
-				WorkerTaskBodyBriefBar("claude", WorkerBrief{Notes: "task"}, "", "", "", "", "", "sandboxed", "", settings.Snapshot{}, "shop", nil),
+				WorkerTaskBodyBrief("claude", WorkerBrief{Notes: "task"}, "", "", "", "", "", "sandboxed", "", settings.Snapshot{}, "shop"),
 			} {
 				if strings.Contains(body, "{{") {
 					t.Errorf("unrendered slot in %s: %s", key, body)
@@ -78,7 +78,7 @@ func TestWorkerBriefTestScopeFollowsTestStepOwner(t *testing.T) {
 		snap := settings.Snapshot{DeliveryPipelineCutover: true, DeliveryAssignments: tc.assignments}
 		for _, harness := range []string{"claude", "codex", "opencode", "pi", "agy"} {
 			t.Run(tc.name+"/"+harness, func(t *testing.T) {
-				body := WorkerTaskBodyBriefBar(harness, WorkerBrief{Notes: "do work"}, "", "", "", "", "", "sandboxed", "", snap, tc.project, nil)
+				body := WorkerTaskBodyBrief(harness, WorkerBrief{Notes: "do work"}, "", "", "", "", "", "sandboxed", "", snap, tc.project)
 				if got := strings.Contains(body, line); got != tc.want {
 					t.Fatalf("test scope line present = %t, want %t: %s", got, tc.want, body)
 				}
@@ -94,7 +94,7 @@ func TestWorkerBriefTestScopeTextIsFixed(t *testing.T) {
 	snap := settings.Snapshot{DeliveryPipelineCutover: true,
 		DeliveryAssignments: []settings.DeliveryAssignment{{Project: "shop", Step: StepTest, Node: "/delivery/merger", Kind: "tests"}},
 		Values:              []settings.Value{{Key: "workers.brief_tests", Level: "repo", Scope: "shop", Value: json.RawMessage(`"Run only your own tests."`)}}}
-	body := WorkerTaskBodyBriefBar("claude", WorkerBrief{Notes: "task"}, "", "", "", "", "", "sandboxed", "", snap, "shop", nil)
+	body := WorkerTaskBodyBrief("claude", WorkerBrief{Notes: "task"}, "", "", "", "", "", "sandboxed", "", snap, "shop")
 	if strings.Contains(body, "\n- Run only your own tests.\n") {
 		t.Fatalf("repo text for the test scope line was used: %s", body)
 	}

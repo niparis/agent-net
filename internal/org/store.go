@@ -112,7 +112,6 @@ type StoreDeps struct {
 	// asked before, or there is no CTO.
 	SendToCTO func(sender, source, body string) (id string, sent bool, err error)
 
-	AllBarRules           func() (map[string][]protocol.BarRule, error)
 	ApplyLoopsToGraph     func(g *protocol.Graph) error
 	Projects              func(name string) ([]protocol.ProjectView, error)
 	ProjectLocations      func(name string) ([]protocol.ProjectView, error)
@@ -263,13 +262,6 @@ func (s *Store) agentViewInputs() (agentViewInputs, error) {
 	}
 	in.graph, err = s.Graph()
 	return in, err
-}
-
-func (s *Store) allBarRules() (map[string][]protocol.BarRule, error) {
-	if s.deps.AllBarRules == nil {
-		return nil, nil
-	}
-	return s.deps.AllBarRules()
 }
 
 func (s *Store) applyLoopsToGraph(g *protocol.Graph) error {

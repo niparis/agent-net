@@ -14,7 +14,7 @@ func TestWorkerSettingsBaseline(t *testing.T) {
 	for _, harness := range []string{"", "codex", "claude", "opencode", "pi", "agy"} {
 		for _, level := range []string{"", WorkersSandboxed} {
 			for _, worktree := range []string{"", "/tmp/worktree"} {
-				out[harness+"/"+level+"/"+worktree] = WorkerTaskBodyBriefBar(harness, WorkerBrief{Notes: "do work"}, worktree, "agent-net/w_test", "", "project rules", "charter rules", level, "", settings.Snapshot{}, "", nil)
+				out[harness+"/"+level+"/"+worktree] = WorkerTaskBodyBrief(harness, WorkerBrief{Notes: "do work"}, worktree, "agent-net/w_test", "", "project rules", "charter rules", level, "", settings.Snapshot{}, "")
 			}
 		}
 	}

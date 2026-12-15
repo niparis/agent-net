@@ -76,7 +76,6 @@ func TestCTOOpBadArgumentsReturnSchemaAndRunNothing(t *testing.T) {
 		want       []string
 	}{
 		{"permission_apply without owner words", `{"method":"permission_apply","args":{"rules":["Bash(make:*)"],"targets":["demo"]}}`, []string{"owner_words", "Schema:", "Example:"}},
-		{"bar_edit without a project", `{"method":"bar_edit","args":{"add":["Performance first."]}}`, []string{"project", "Schema:", "Example:"}},
 		{"unknown argument", `{"method":"loop_resume","args":{"bogus":true}}`, []string{"bogus", "Schema:", "Example:"}},
 		{"unknown op", `{"method":"no_such_op","args":{}}`, []string{"no_such_op", "cto_ops_list"}},
 	} {

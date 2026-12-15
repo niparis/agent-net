@@ -8,7 +8,7 @@ import (
 )
 
 func TestClaudeWorkerBriefDoesNotInstructGitPush(t *testing.T) {
-	body := WorkerTaskBodyBriefBar("claude", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", WorkersSandboxed, "", settings.Snapshot{}, "", nil)
+	body := WorkerTaskBodyBrief("claude", WorkerBrief{Notes: "do work"}, "/tmp/worktree", "agent-net/w_test", "", "", "", WorkersSandboxed, "", settings.Snapshot{}, "")
 	if strings.Contains(body, "git push") {
 		t.Errorf("the Claude worker brief contains 'git push':\n%s", body)
 	}

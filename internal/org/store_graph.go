@@ -1233,7 +1233,7 @@ var GraphNodesTables = []string{"agents.id", "agents.role", "agents.tombstone", 
 // snapshot, the loops (loopTables) and the edges.
 // Keep it equal to those queries (see readThrough).
 var GraphTables = TableUnion(GraphNodesTables, CharterTables, settingsTables, loopTables,
-	[]string{"graph_edges", "project_bar_rules"})
+	[]string{"graph_edges"})
 
 // Graph returns explicit and implicit nodes and all edges.
 //
@@ -1357,16 +1357,6 @@ func (s *Store) GraphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 	if err = s.applyEffectiveCharters(&g); err != nil {
 		return g, err
 	}
-	bars, err := s.allBarRules()
-	if err != nil {
-		return g, err
-	}
-	for project, rules := range bars {
-		if n := byName[project]; n != nil {
-			n.Bar = rules
-		}
-	}
-
 	var snap settings.Snapshot
 	if snapshot != nil {
 		snap = *snapshot

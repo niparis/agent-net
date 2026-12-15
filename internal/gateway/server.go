@@ -1479,20 +1479,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return res, nil
 
-	case "bar.edit":
-		p, err := decode[protocol.BarEditFrame](raw)
-		if err != nil || p.SessionID == "" {
-			return nil, reject("bad bar.edit")
-		}
-		owner, err := st.SessionNode(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		if owner != nc.id {
-			return nil, reject("session %q does not belong to this node", p.SessionID)
-		}
-		return st.EditBar(p.SessionID, p.BarEditRequest)
-
 	case protocol.FrameLoopResume:
 		// The owner's operator path, or the CTO's process-checked one, on the
 		// owner's quoted words.
