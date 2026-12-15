@@ -39,7 +39,7 @@ func (d *Daemon) prepareRemoteDiff(ctx context.Context, w *worker, existing *Out
 		}
 	}
 	d.wmu.Lock()
-	dir, base := w.worktree, w.base
+	dir, base, branch := w.worktree, w.base, w.branch
 	d.wmu.Unlock()
 	if dir == "" || !protocol.ValidCommit(base) {
 		return nil, "the diff base is unavailable"
@@ -50,7 +50,9 @@ func (d *Daemon) prepareRemoteDiff(ctx context.Context, w *worker, existing *Out
 	if err != nil {
 		return nil, "the diff head is unavailable"
 	}
-	base = handbackDiffBase(ctx, dir, base, head)
+	if branch != cleanupDefaultBranch(ctx, dir, "") {
+		base = handbackDiffBase(ctx, dir, base, head)
+	}
 	if base == "" {
 		return nil, "the diff base is unavailable"
 	}
