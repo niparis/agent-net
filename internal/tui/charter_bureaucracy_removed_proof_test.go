@@ -14,11 +14,11 @@ func TestCharterBureaucracyRemovedProofScenario(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 34}} {
 		m := openMap(t, mapModel(size[0], size[1], richGraph()))
 		m.mp.selected = "tenebrae"
-		for i := 0; i < 8 && !strings.Contains(ansi.Strip(m.testView()), "worker_sandbox"); i++ {
+		for i := 0; i < 8 && !strings.Contains(ansi.Strip(m.testView()), "autonomy           wake"); i++ {
 			m = keys(m, "ctrl+d")
 		}
 		card := ansi.Strip(m.testView())
-		if !strings.Contains(card, "worker_sandbox") {
+		if !strings.Contains(card, "autonomy           wake") {
 			t.Fatalf("%dx%d: rules did not come into view:\n%s", size[0], size[1], card)
 		}
 		if strings.Contains(card, "judge_consumers") {
