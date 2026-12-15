@@ -18,7 +18,7 @@ func TestCTOGraphHasAPublicReadSource(t *testing.T) {
 				t.Errorf("CTO graph description: %s", tool.Description)
 			}
 			props, _ := ctoToolSchema(t, tool)
-			for _, field := range []string{"node", "limit", "cursor", "view"} {
+			for _, field := range []string{"node", "limit", "cursor"} {
 				if props[field] == nil {
 					t.Errorf("agent_graph_read has no %s field", field)
 				}

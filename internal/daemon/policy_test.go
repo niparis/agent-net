@@ -37,7 +37,6 @@ func TestCharterReachesTheSessionEveryTurnAndNothingWithoutOne(t *testing.T) {
 	n := startNodeCfg(t, g, nodeOpts{cmdline: "/usr/bin/pi"}, nil)
 	p, _ := helloPi(t, n, "p1", "/w/cogforge", true)
 	plain, _ := helloPi(t, n, "p2", "/w/plain", true)
-	helloPi(t, n, "p3", "/w/client", true)
 	st := g.gw.Store()
 	for attr, value := range map[string]string{
 		"maturity": "mature",
@@ -50,10 +49,7 @@ func TestCharterReachesTheSessionEveryTurnAndNothingWithoutOne(t *testing.T) {
 		}
 	}
 
-	// The consumer rule is only printed for a node that something depends on.
-	if err := st.SetEdge(protocol.Edge{From: "client", To: "cogforge", Kind: "depends"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
+	// The per-turn charter names the node's rules, not its neighbours.
 	r := askPolicy(t, p, protocol.PolicyRequest{})
 	for _, want := range []string{"mature", "Generic endpoints.", "Client-specific endpoints.",
 		"maturity mature: run the suite and add tests for new behavior; merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the CTO (send your lead a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words; ask before deploying"} {

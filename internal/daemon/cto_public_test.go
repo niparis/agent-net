@@ -11,8 +11,8 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// This independent allowlist pins every data view to its ordinary tool. Static
-// guide text and the CTO's own timeline are the only non-agent sources.
+// This independent allowlist pins every data view to its ordinary tool. The
+// CTO's own timeline is the only non-agent source.
 var wantCTOReads = map[string]string{
 	"cto_owner_items_find": "held.list",
 	"agent_sessions_find":  "sessions_find",
@@ -103,8 +103,6 @@ func TestCTOReadCanary(t *testing.T) {
 			cases = []map[string]any{{"machine": w.cfg.Hostname, "log": "daemon"}}
 		case "agent_messages_find":
 			cases = append(cases, map[string]any{"conversation": held.ConversationID})
-		case "agent_graph_read":
-			cases = append(cases, map[string]any{"view": "guide"})
 		}
 		for _, args := range cases {
 			encoded, _ := json.Marshal(args)

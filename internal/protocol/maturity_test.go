@@ -15,16 +15,16 @@ func TestMaturityDefaultsTable(t *testing.T) {
 	}{
 		{"early - speed over safety", MaturityDefaults{
 			Level: MaturityEarly, TestsBeforeMerge: TestsOptional, MergeAuthority: MergeFull,
-			WorkerSandbox: WorkersSandboxed, JudgeConsumers: JudgeFree, DeployRule: DeployBrief}},
+			WorkerSandbox: WorkersSandboxed, DeployRule: DeployBrief}},
 		{"growing", MaturityDefaults{
 			Level: MaturityGrowing, TestsBeforeMerge: TestsSuite, MergeAuthority: MergeFull,
-			WorkerSandbox: WorkersSandboxed, JudgeConsumers: JudgeCharter, DeployRule: DeployBrief}},
+			WorkerSandbox: WorkersSandboxed, DeployRule: DeployBrief}},
 		{"mature - careful", MaturityDefaults{
 			Level: MaturityMature, TestsBeforeMerge: TestsSuiteNewTests, MergeAuthority: MergeDelegated,
-			WorkerSandbox: WorkersSandboxed, JudgeConsumers: JudgeStrict, DeployRule: DeployAsk}},
+			WorkerSandbox: WorkersSandboxed, DeployRule: DeployAsk}},
 		{"critical", MaturityDefaults{
 			Level: MaturityCritical, TestsBeforeMerge: TestsSuiteNewTestsReview, MergeAuthority: MergeAsk,
-			WorkerSandbox: WorkersSandboxed, JudgeConsumers: JudgeEscalate, DeployRule: DeployOwner}},
+			WorkerSandbox: WorkersSandboxed, DeployRule: DeployOwner}},
 	}
 	for _, tc := range tests {
 		if got := DefaultsForMaturity(tc.value); !reflect.DeepEqual(got, tc.want) {
@@ -55,9 +55,6 @@ func TestMaturityRulesText(t *testing.T) {
 		if text := d.RulesText(); text == "" || strings.Contains(text, "\u2014") {
 			t.Errorf("%s rules text: %q", d.Level, text)
 		}
-	}
-	if got := DefaultsForMaturity("mature").ConsumerText(); !strings.Contains(got, "strictly") {
-		t.Fatalf("consumer text: %q", got)
 	}
 	if got := DefaultsForMaturity("critical").DeployText(); !strings.Contains(got, "ask the owner") {
 		t.Fatalf("deploy text: %q", got)
@@ -90,7 +87,6 @@ func TestCharterBriefStatesTheNodeRules(t *testing.T) {
 	for _, want := range []string{
 		"maturity: mature - careful.",
 		"maturity mature: run the suite and add tests for new behavior; merge always needs the owner's written approval for the exact action (ask your lead, or the CTO if it is your lead, with a request through agent_message_send, or put the action and your recommendation in a Codex worker report); record an approval the owner typed in any session with agent_step_report and owner_words; ask before deploying",
-		"judge requests from consumers strictly",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("brief lacks %q:\n%s", want, got)

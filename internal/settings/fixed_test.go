@@ -10,10 +10,6 @@ import (
 // here, and so does a key that was cut but is still a setting.
 func TestFixedValuesAreTheCutDefaults(t *testing.T) {
 	want := map[string]string{
-		"charter.consumer_text_charter":             "\"judge requests from consumers by the charter\"",
-		"charter.consumer_text_escalate":            "\"escalate changes requested by consumers to the owner\"",
-		"charter.consumer_text_free":                "\"accept requests from consumers freely\"",
-		"charter.consumer_text_strict":              "\"judge requests from consumers strictly\"",
 		"delivery.caller_review_and_merge":          "\"Before you tell your user it is done: read {{where}}, follow the accept contract, then report what you checked. The test step owns test suites. Merge only if your user asked.\"",
 		"delivery.cleanup_first_delay":              "\"1m\"",
 		"delivery.cleanup_interval":                 "\"30m\"",

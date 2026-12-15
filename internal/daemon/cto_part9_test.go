@@ -52,20 +52,3 @@ func TestCTOListCursorsAndParity(t *testing.T) {
 		t.Fatalf("second: %+v", second)
 	}
 }
-
-func TestCTOGraphGuideExplainsEdges(t *testing.T) {
-	var d Daemon
-	value, err := d.readCTOTool(context.Background(), "agent_graph_read", json.RawMessage(`{"view":"guide"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	guide := value.(map[string]any)["note"].(string)
-	if !strings.HasPrefix(guide, protocol.CharterGuideText()) {
-		t.Errorf("guide does not start with the charter guide")
-	}
-	for _, term := range []string{"depends", "deploys", "owner", "normal", "auto", "ask", "never"} {
-		if !strings.Contains(guide, term) {
-			t.Errorf("guide missing %s", term)
-		}
-	}
-}

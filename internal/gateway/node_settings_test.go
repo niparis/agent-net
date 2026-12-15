@@ -150,7 +150,6 @@ func TestNodeSettingsValuesAreClean(t *testing.T) {
 		{protocol.SettingMergeAuthority, protocol.MergeAsk},
 		{protocol.SettingWorkerSandbox, protocol.WorkersSandboxed},
 		{protocol.SettingTestsBeforeMerge, protocol.TestsSuite},
-		{protocol.SettingJudgeConsumers, protocol.JudgeStrict},
 		{protocol.SettingDeployRule, protocol.DeployOwner},
 	} {
 		if err := protocol.ValidateNodeSetting(tc.setting, tc.value); err != nil {

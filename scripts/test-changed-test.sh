@@ -270,7 +270,7 @@ secs=$(printf '%s\n' "$line" | sed -n 's/.*-timeout \([0-9]*\)s \.\/internal\/fa
 # a branch is behind: the migrations lock, the CTO schemas and the tool text.
 grep -Fq 'test -count=1 -run ^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked|TestDeliveryEvidenceIsAppendOnly)$' "$work/go.log" ||
   fail "the contract set did not run the migrations lock tests: $(cat "$work/go.log")"
-grep -Fq 'test -count=1 -run ^(TestCTOSchemaBudgetAndCharterGuide)$' "$work/go.log" ||
+grep -Fq 'test -count=1 -run ^(TestCTOSchemaBudget)$' "$work/go.log" ||
   fail "the contract set did not run the CTO schema budget test: $(cat "$work/go.log")"
 grep -Fq 'test -count=1 -run ^(TestDescriptions|TestOutputSchemasCoverProtocolTypes)$' "$work/go.log" ||
   fail "the contract set did not run the tool catalog tests: $(cat "$work/go.log")"

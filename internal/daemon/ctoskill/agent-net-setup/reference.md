@@ -13,7 +13,6 @@ Set with `graph_change` action `settings_set`, or `settings_change` area `values
 | tests_before_merge | `optional`, `suite`, `suite-new-tests`, `suite-new-tests-review` | suite | experimental optional; early optional; mature suite-new-tests; critical suite-new-tests-review |
 | merge_authority | `full`, `delegated`, `ask` | full | mature delegated; critical ask |
 | worker_sandbox | sandboxed | sandboxed | same at every maturity |
-| judge_consumers | free, charter, strict, escalate | charter | experimental free; early free; mature strict; critical escalate |
 | deploy_rule | `brief`, `ask`, `owner` | brief | mature ask; critical owner |
 | autonomy | off, wake | off | same at every maturity |
 | wake_on_message | on, off | on | same at every maturity |
@@ -147,18 +146,7 @@ The answer from the scope check is allow or no decision, never block: a call out
 
 ## Charter
 
-| field | levels | size and meaning |
-|---|---|---|
-| purpose | repo | one sentence, up to 160 characters. What the project is. |
-| maturity | repo | one line. Repo enum: experimental, early, growing, mature or critical. |
-| accepts | agent | at most 6 items, short phrases separated by semicolons or newlines. What work this project's agent takes on when other agents ask. |
-| refuses | global, repo, agent | at most 6 items, short phrases separated by semicolons or newlines. What work the agent declines and where to redirect it. |
-| feature_requests | agent | names and pointers. How an agent should raise an idea for new work. |
-| escalate | agent | at most 6 items, short phrases separated by semicolons or newlines. What the agent must bring to the owner or its architect. |
-| maturity_note | repo | one line. Optional one-line explanation of repo maturity. |
-| rules | global, repo, agent | short free text. Taste and house rules, at any level. The code never interprets them. |
-
-A value holds at most 2048 bytes. Budget about 1200 characters for the whole charter because the project's agent reads it every turn. Neighbours see only the first 40 characters of `accepts` and `refuses`, so put the main item first. `purpose` is one sentence up to 160 characters. `accepts`, `refuses` and `escalate` hold at most 6 items. A value that looks like an IP address, a token or an absolute path gets a warning; never put secrets in a charter. Put detail in the project's AGENTS.md.
+Fields: `purpose`, `maturity`, `accepts`, `refuses`, `feature_requests`, `escalate`, `maturity_note`, `rules`. A value holds at most 2048 bytes. Budget about 1200 characters for the whole charter because the project's agent reads it every turn. Neighbours see only the first 40 characters of `accepts` and `refuses`, so put the main item first. `purpose` is one sentence up to 160 characters. `accepts`, `refuses` and `escalate` hold at most 6 items. A value that looks like an IP address, a token or an absolute path gets a warning; never put secrets in a charter. Put detail in the project's AGENTS.md.
 
 ## Permissions, tools and the rest
 
@@ -185,7 +173,6 @@ Every key in standard.yaml, grouped by the part before its first dot. Each row i
 
 | key | levels | default | values or range | tier | description |
 |---|---|---|---|---|---|
-| `charter.judge_consumers` | network, repo | charter | free, charter, strict, escalate | 2 | How the node judges consumer requests. |
 | `charter.autonomy_mode` | network, repo | off | wake, off | 3 | Whether an idle agent may be woken to continue. |
 | `charter.wake_on_message` | network, repo, agent | on | on, off | 3 | Whether an offline session is woken by a message. |
 

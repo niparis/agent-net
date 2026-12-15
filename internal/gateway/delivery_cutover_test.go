@@ -170,7 +170,6 @@ func TestDeliveryAdaptersMatchMaturityFixtures(t *testing.T) {
 		protocol.SettingTestsBeforeMerge: {"optional", "suite", "suite-new-tests", "suite-new-tests-review"},
 		protocol.SettingMergeAuthority:   {"full", "delegated", "ask"},
 		protocol.SettingWorkerSandbox:    {"sandboxed"},
-		protocol.SettingJudgeConsumers:   {"free", "charter", "strict", "escalate"},
 		protocol.SettingDeployRule:       {"brief", "ask", "owner"},
 		protocol.SettingAutonomy:         {"off", "wake"},
 	}
@@ -191,11 +190,11 @@ func TestDeliveryAdaptersMatchMaturityFixtures(t *testing.T) {
 				if !ok {
 					t.Fatal("missing fixture", maturity, key, value)
 				}
-				var want struct{ Rules, Consumer, Autonomy string }
+				var want struct{ Rules, Autonomy string }
 				if err = json.Unmarshal(fixture, &want); err != nil {
 					t.Fatal(err)
 				}
-				if got.Overrides[key] != value || got.Effective.RulesText() != want.Rules || got.Effective.ConsumerText() != want.Consumer || got.Autonomy != want.Autonomy {
+				if got.Overrides[key] != value || got.Effective.RulesText() != want.Rules || got.Autonomy != want.Autonomy {
 					t.Fatalf("%s %s=%s: got %+v; want %+v", maturity, key, value, got, want)
 				}
 				if err = s.SetNodeSetting("repo", key, "", "owner"); err != nil {

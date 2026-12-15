@@ -11,9 +11,8 @@ import (
 
 // Maturity (decision 0022). A node's maturity level sets the defaults of the
 // controls that used to be separate switches: tests before merge, merge
-// authority, the worker sandbox level, how strictly the node judges requests
-// from its consumers, and the deploy rule. A node may override any one default
-// with a node setting stored beside its charter.
+// authority, the worker sandbox level, and the deploy rule. A node may override
+// any one default with a node setting stored beside its charter.
 const (
 	MaturityExperimental = "experimental"
 	MaturityEarly        = "early"
@@ -33,11 +32,6 @@ const (
 	MergeDelegated = "delegated"
 	MergeAsk       = "ask"
 
-	JudgeFree     = "free"
-	JudgeCharter  = "charter"
-	JudgeStrict   = "strict"
-	JudgeEscalate = "escalate"
-
 	DeployBrief = "brief"
 	DeployAsk   = "ask"
 	DeployOwner = "owner"
@@ -49,7 +43,6 @@ const (
 	SettingTestsBeforeMerge = "tests_before_merge"
 	SettingMergeAuthority   = "merge_authority"
 	SettingWorkerSandbox    = "worker_sandbox"
-	SettingJudgeConsumers   = "judge_consumers"
 	SettingDeployRule       = "deploy_rule"
 	// SettingAutonomy is whether agent-net may wake an idle agent that still
 	// has work (decision 0036). Unlike the maturity overrides it is a public
@@ -94,7 +87,6 @@ type MaturityDefaults struct {
 	TestsBeforeMerge   string `json:"tests_before_merge"`
 	MergeAuthority     string `json:"merge_authority"`
 	WorkerSandbox      string `json:"worker_sandbox"`
-	JudgeConsumers     string `json:"judge_consumers"`
 	DeployRule         string `json:"deploy_rule"`
 }
 
@@ -156,7 +148,7 @@ func nodeDefaults(maturity string, overrides map[string]string, snap settings.Sn
 		snap.Maturity = map[string]string{}
 	}
 	snap.Maturity[repo] = level
-	keys := map[string]string{SettingTestsBeforeMerge: "delivery.tests_before_merge", SettingMergeAuthority: "delivery.merge_authority", SettingJudgeConsumers: "charter.judge_consumers", SettingDeployRule: "delivery.deploy_rule"}
+	keys := map[string]string{SettingTestsBeforeMerge: "delivery.tests_before_merge", SettingMergeAuthority: "delivery.merge_authority", SettingDeployRule: "delivery.deploy_rule"}
 	if carry && !snap.DeliveryCutover {
 		// A pre-cutover snapshot may contain shadow values which were not in
 		// force on that gateway. Its graph remains authoritative for them.
@@ -189,7 +181,7 @@ func nodeDefaults(maturity string, overrides map[string]string, snap settings.Sn
 		snap.Values = append(snap.Values, settings.Value{Key: key, Level: "repo", Scope: repo, Value: b})
 	}
 	where := settings.Where{Repo: repo}
-	d := MaturityDefaults{Level: level, TestsBeforeMerge: snap.String("delivery.tests_before_merge", where), MergeAuthority: snap.String("delivery.merge_authority", where), JudgeConsumers: snap.String("charter.judge_consumers", where), DeployRule: snap.String("delivery.deploy_rule", where), WorkerSandbox: WorkersSandboxed}
+	d := MaturityDefaults{Level: level, TestsBeforeMerge: snap.String("delivery.tests_before_merge", where), MergeAuthority: snap.String("delivery.merge_authority", where), DeployRule: snap.String("delivery.deploy_rule", where), WorkerSandbox: WorkersSandboxed}
 	if snap.DeliveryPipelineCutover {
 		from := snap.String("delivery.pipeline.review.required_from", where)
 		independent := snap.String("delivery.pipeline.review.independent", where)
@@ -262,7 +254,7 @@ func (d MaturityDefaults) settingText(key string) string {
 
 // NodeSettingNames lists the settings an owner may override.
 func NodeSettingNames() []string {
-	return []string{SettingTestsBeforeMerge, SettingMergeAuthority, SettingWorkerSandbox, SettingJudgeConsumers, SettingDeployRule, SettingAutonomy, SettingWakeOnMessage}
+	return []string{SettingTestsBeforeMerge, SettingMergeAuthority, SettingWorkerSandbox, SettingDeployRule, SettingAutonomy, SettingWakeOnMessage}
 }
 
 // NodeAutonomy returns the node's effective autonomy rule. The default is off,
@@ -322,7 +314,7 @@ func ValidateNodeSetting(setting, value string) error {
 		return nil
 	}
 	var allowed []string
-	keys := map[string]string{SettingJudgeConsumers: "charter.judge_consumers", SettingAutonomy: "charter.autonomy_mode", SettingWakeOnMessage: "charter.wake_on_message"}
+	keys := map[string]string{SettingAutonomy: "charter.autonomy_mode", SettingWakeOnMessage: "charter.wake_on_message"}
 	if setting == SettingWorkerSandbox {
 		allowed = []string{WorkersSandboxed}
 	} else if setting == SettingTestsBeforeMerge {
@@ -399,13 +391,6 @@ func (d MaturityDefaults) DeployText() string {
 		rule = DeployBrief
 	}
 	return d.settingText("delivery.deploy_text_" + rule)
-}
-func (d MaturityDefaults) ConsumerText() string {
-	rule := d.JudgeConsumers
-	if rule != JudgeFree && rule != JudgeStrict && rule != JudgeEscalate {
-		rule = JudgeCharter
-	}
-	return d.settingText("charter.consumer_text_" + rule)
 }
 
 // RulesText is the short sentence a session of the node gets every turn and a

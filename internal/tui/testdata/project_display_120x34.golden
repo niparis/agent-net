@@ -16,9 +16,9 @@ Rules ────────────────────────�
 tests_before_merge optional               maturity default
 merge_authority    full                   maturity default
 worker_sandbox     sandboxed              maturity default
-judge_consumers    free                   maturity default
 deploy_rule        brief                  maturity default
 autonomy           off                    default
+
 
 
 

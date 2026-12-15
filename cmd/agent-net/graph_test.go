@@ -23,7 +23,7 @@ func (f *graphFake) Call(_ context.Context, method string, params any) (json.Raw
 		return json.RawMessage(`{"nodes":[{"name":"p","kind":"component","charter":{"purpose":"test"}}],"edges":[]}`), nil
 	}
 	if method == "node_settings_get" || method == "node_settings_set" {
-		return json.RawMessage(`{"node":"p","overrides":{},"defaults":{"level":"mature","tests_before_merge":"suite-new-tests","merge_authority":"delegated","worker_sandbox":"sandboxed","judge_consumers":"strict","deploy_rule":"ask"},"effective":{"level":"mature","tests_before_merge":"suite-new-tests","merge_authority":"delegated","worker_sandbox":"sandboxed","judge_consumers":"strict","deploy_rule":"ask"}}`), nil
+		return json.RawMessage(`{"node":"p","overrides":{},"defaults":{"level":"mature","tests_before_merge":"suite-new-tests","merge_authority":"delegated","worker_sandbox":"sandboxed","deploy_rule":"ask"},"effective":{"level":"mature","tests_before_merge":"suite-new-tests","merge_authority":"delegated","worker_sandbox":"sandboxed","deploy_rule":"ask"}}`), nil
 	}
 	return json.RawMessage(`[]`), nil
 }

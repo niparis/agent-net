@@ -75,15 +75,6 @@ settings:
     levels: [network, repo]
     default: sandboxed
     live: true
-  - key: charter.judge_consumers
-    description: How the node judges consumer requests.
-    kind: rule
-    type: enum
-    values: [free, charter, strict, escalate]
-    levels: [network, repo]
-    default: charter
-    by_maturity: {experimental: free, early: free, mature: strict, critical: escalate}
-    live: true
   - key: charter.autonomy_mode
     description: Whether an idle agent may be woken to continue.
     kind: rule

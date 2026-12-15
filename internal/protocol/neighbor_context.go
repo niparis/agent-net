@@ -8,7 +8,7 @@ import (
 
 // NeighborCharters describes the charters of directly connected nodes.
 // NeighborFieldChars is how much of a neighbour's accepts and refuses a
-// connected agent sees. The charter guide quotes it, so the two cannot drift.
+// connected agent sees. The budget warning quotes it, so the two cannot drift.
 const NeighborFieldChars = 40
 
 func NeighborCharters(g Graph, name string) string {

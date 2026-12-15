@@ -9,6 +9,20 @@ import (
 // CharterValueMaxBytes is the maximum UTF-8 byte length of a charter value.
 const CharterValueMaxBytes = 2048
 
+// CharterAttributes are the charter fields an owner may set, in edit order.
+// Consumers, Needs and Notes are deprecated and stay read-only.
+var CharterAttributes = []string{"purpose", "maturity", "accepts", "refuses", "feature_requests", "escalate", "maturity_note", "rules"}
+
+// ValidCharterAttribute reports whether name is one of CharterAttributes.
+func ValidCharterAttribute(name string) bool {
+	for _, attr := range CharterAttributes {
+		if attr == name {
+			return true
+		}
+	}
+	return false
+}
+
 // CharterSource identifies one effective field contribution.
 type CharterSource struct {
 	Level string `json:"level"`
@@ -244,7 +258,7 @@ func SplitCharterList(value string) []string {
 
 // CleanCharterValue removes control characters other than newlines, then validates the value.
 func CleanCharterValue(attr, value string) (string, error) {
-	if _, ok := CharterGuideFor(attr); !ok {
+	if !ValidCharterAttribute(attr) {
 		return "", fmt.Errorf("unknown charter attribute")
 	}
 	value = strings.Map(func(r rune) rune {

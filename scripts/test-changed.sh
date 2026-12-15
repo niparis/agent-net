@@ -362,7 +362,7 @@ store_migration_change() {
 # contract_runs prints the small set every diff runs, whatever it touches.
 contract_runs() {
   printf 'plain %s %s contract\n' "$module/internal/gateway" '^(TestMigrationsAreAppendOnly|TestMigrationsLockAcceptsAppendedMigration|TestBaselineSchemaIsLocked|TestDeliveryEvidenceIsAppendOnly)$'
-  printf 'plain %s %s contract\n' "$module/internal/mcpserver" '^(TestCTOSchemaBudgetAndCharterGuide)$'
+  printf 'plain %s %s contract\n' "$module/internal/mcpserver" '^(TestCTOSchemaBudget)$'
   printf 'plain %s %s contract\n' "$module/internal/daemon" '^(TestCTORegisteredReadSizes)$'
   printf 'plain %s %s contract\n' "$module/internal/toolcatalog" '^(TestDescriptions|TestOutputSchemasCoverProtocolTypes)$'
 }

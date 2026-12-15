@@ -12,7 +12,8 @@ import (
 // 0014). Only changes are owner-gated. What stays hidden is not a rule: a
 // secret or token, a machine path, the learned-change history with its evidence
 // and the owner's hidden-items preferences. The charter itself is public by
-// design; the charter guide forbids secrets, addresses, tokens and paths in it.
+// design; the charter warnings advise against secrets, addresses, tokens and
+// paths in it.
 
 // Page bounds keep one answer small. The list is one line per node.
 const (
@@ -188,7 +189,7 @@ func publicNode(n Node) PublicGraphNode {
 }
 
 // publicRules returns the node's effective rules as name/value pairs. Only the
-// six known setting names are read, and only through NodeDefaults and
+// five known setting names are read, and only through NodeDefaults and
 // NodeAutonomy, which ignore an unknown name or an invalid value. A secret or
 // path stored under any other setting name therefore never reaches an agent.
 func publicRules(n Node) []PublicRule {
@@ -206,7 +207,6 @@ func RulesFor(maturity string, settings map[string]string) []PublicRule {
 		{Name: SettingTestsBeforeMerge, Value: d.TestsBeforeMerge},
 		{Name: SettingMergeAuthority, Value: d.MergeAuthority},
 		{Name: SettingWorkerSandbox, Value: d.WorkerSandbox},
-		{Name: SettingJudgeConsumers, Value: d.JudgeConsumers},
 		{Name: SettingDeployRule, Value: d.DeployRule},
 		{Name: SettingAutonomy, Value: NodeAutonomy(settings)},
 	}

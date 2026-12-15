@@ -28,7 +28,6 @@ func publicGraphFixture() Graph {
 					SettingTestsBeforeMerge: TestsSuiteNewTests,
 					SettingMergeAuthority:   MergeDelegated,
 					SettingWorkerSandbox:    WorkersSandboxed,
-					SettingJudgeConsumers:   JudgeStrict,
 					SettingDeployRule:       DeployOwner,
 					SettingAutonomy:         AutonomyWake,
 					"unknown_setting":       "OWNER_ONLY_NODE_SETTING_CANARY",
@@ -105,7 +104,7 @@ func TestPublicGraphDetailReturnsTheFullCharter(t *testing.T) {
 	}
 }
 
-// Every rule an agent must follow is public, with name and value: the six node
+// Every rule an agent must follow is public, with name and value: the five node
 // settings, resolved against the node's maturity, plus the delegation policy the
 // owner set for the node's project on a machine.
 func TestPublicGraphReturnsNodeRules(t *testing.T) {
@@ -113,7 +112,6 @@ func TestPublicGraphReturnsNodeRules(t *testing.T) {
 		SettingTestsBeforeMerge: TestsSuiteNewTests,
 		SettingMergeAuthority:   MergeDelegated,
 		SettingWorkerSandbox:    WorkersSandboxed,
-		SettingJudgeConsumers:   JudgeStrict,
 		SettingDeployRule:       DeployOwner,
 		SettingAutonomy:         AutonomyWake,
 	}

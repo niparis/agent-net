@@ -28,7 +28,7 @@ func TestCTOBriefBatchesTrustAndMCPApproval(t *testing.T) {
 }
 
 func TestCTOBriefTeachesGraphUse(t *testing.T) {
-	for _, want := range []string{"with view guide", "rule auto", "depends", "diff", "undo", "Act at once", "node_remove", "agent_tombstone", "repo_archive", "machine_remove", "machine_rotate", "owner_words", "including questions for the owner", "workers", "settings", "Write charters as short rules", "1200 characters"} {
+	for _, want := range []string{"rule auto", "depends", "diff", "undo", "Act at once", "node_remove", "agent_tombstone", "repo_archive", "machine_remove", "machine_rotate", "owner_words", "including questions for the owner", "workers", "settings", "Write charters as short rules", "1200 characters"} {
 		if !strings.Contains(ctoBrief, want) {
 			t.Errorf("ctoBrief lacks %q", want)
 		}
@@ -339,7 +339,7 @@ func TestCTOBriefProjectResearchAndCharters(t *testing.T) {
 	for _, want := range []string{
 		"To learn about a project, find it with the `agent_projects_find` and `agent_sessions_find` tools (machine, folder, live sessions).",
 		"You have your harness's built-in tools, as a coding session has. For work inside a project, send its live session a request and use its answer.",
-		"For a charter, ask the project's lead for the text in a message, following the charter guide; apply it with `graph_change` charter_set and show the owner the diff.",
+		"For a charter, ask the project's lead for the text in a message; apply it with `graph_change` charter_set and show the owner the diff.",
 	} {
 		if !strings.Contains(ctoBrief, want) {
 			t.Errorf("CTO brief missing %q", want)
