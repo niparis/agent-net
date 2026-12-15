@@ -14,7 +14,7 @@ import (
 // other string field gets a marker of its own name.
 var daemonFieldSamples = map[string]map[string]any{
 	"agent_message_send":    {"to": "s01", "body": "BODY"},
-	"agent_message_reply":   {"message": "MSG", "body": "BODY", "outcome": "accept"},
+	"agent_message_reply":   {"message": "MSG", "body": "BODY"},
 	"agent_file_send":       {"to": "TO", "paths": []any{"/tmp/a"}, "note": "NOTE"},
 	"agent_worker_start":    {"problem": "PROBLEM", "done": []any{"DONE"}},
 	"agent_step_claim":      {"change": "CHANGE", "step": "test", "commit": sampleCommit},

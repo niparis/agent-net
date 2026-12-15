@@ -280,7 +280,7 @@ func (d *Daemon) call(ctx context.Context, typ string, params any) (json.RawMess
 			return res, err
 		}
 	}
-	if actor := ctoActor(ctx); actor != "" && (typ == "session.trust" || typ == "held.answer" || typ == "node.rename") {
+	if actor := ctoActor(ctx); actor != "" && (typ == "session.trust" || typ == "node.rename") {
 		var err error
 		if params, err = withCallActor(params, actor); err != nil {
 			return nil, err

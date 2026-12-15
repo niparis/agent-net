@@ -509,37 +509,6 @@ func TestFilesSameMachine(t *testing.T) {
 	}
 }
 
-// A message the owner's rule holds for approval keeps its files on the
-// gateway, which deletes them if nobody approves; a Taildrop would leave them
-// in the receiver's Downloads. After the approval the receiver collects them.
-func TestFilesHeldMessageWaitsOnGateway(t *testing.T) {
-	n := startFilesNet(t, filesNetOpts{layout: "darwin", tailnet: true})
-	cli := cliClient(t, n.a)
-	cli.mustCall("edge_set", protocol.Edge{From: "*", To: "bobproject", Kind: "depends", Rule: "ask"})
-	src := writeTestFile(t, filepath.Join(n.project, "plan.md"), []byte("# plan\n"))
-	res, err := n.send(src)
-	if err != nil {
-		t.Fatalf("SendFiles: %v", err)
-	}
-	if res.Message.State != protocol.StateHeld {
-		t.Fatalf("state = %s, want held", res.Message.State)
-	}
-	if res.Files[0].Path != FilePathGateway || !strings.Contains(res.Files[0].Note, "approval") {
-		t.Fatalf("result = %+v, want the gateway while held", res.Files)
-	}
-	if strings.Contains(n.calls(), "file cp") {
-		t.Fatal("a held message's file went over Taildrop")
-	}
-	cli.mustCall("held_answer", protocol.HeldAnswer{MessageID: res.Message.ID, Action: "a"})
-	m := n.waitDelivered(res.Message.ID)
-	if !strings.Contains(m.DeliveryDetail, "gateway") {
-		t.Fatalf("delivery detail %q", m.DeliveryDetail)
-	}
-	if string(mustReadFile(t, filepath.Join(n.inbox(res.Message.ID), "plan.md"))) != "# plan\n" {
-		t.Fatal("plan.md differs")
-	}
-}
-
 // A Mac whose Downloads cannot be read (macOS privacy rules can block a
 // background daemon) still receives its files over the gateway, which does
 // not depend on that folder.

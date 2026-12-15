@@ -33,14 +33,14 @@ Key `1` opens it.
 |---|---|
 | pgup/pgdn | page |
 | home/g, end | first, last row |
-| enter | open the selected session; details show trust and request rule |
+| enter | open the selected session; details show peer trust |
 | m | send a message to the session as yourself |
 | n | start a session in herdr: project, harness, model, folder and first message (a form) |
 | x | stop or remove the selected session |
 | X | remove all offline sessions shown |
 | h | hide or unhide the selected session |
 | left, right | move between session actions |
-| space | cycle the request rule: normal, ask, auto |
+| space | toggle peer trust for the selected session |
 | z | collapse or expand the selected tree; on a child, act on its lead |
 | Z | collapse or expand all session trees |
 | v | cycle the view: active (default) or all, which includes offline sessions |
@@ -317,8 +317,8 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `agent_machines_find` | agent, worker, cto, bot | List machines with online state and versions, or read one machine's details by machine or id. | - |
 | `agent_mcp_servers_find` | agent, worker, cto | List the shared MCP servers, their health and tools, and whether you may use them. Read-only. | - |
 | `agent_mcp_test` | agent | Test that a shared MCP server answers. Does not change it. | - |
-| `agent_message_get` | bot | Read one message's full body, delivery state and outcome. Long bodies come in chunks: follow next_body_cursor until it is absent. Attachments are in files: pass file to read one as text, then follow next_file_cursor. A binary file gives name, size and type only. | - |
-| `agent_message_reply` | agent, worker, cto, bot | Reply to a message you received, with an outcome on requests: accept, reject (reason), redirect (reason, redirect_to), escalate (recommendation). ack: true closes a request with no answer; progress: true leaves it open. Use owner_words to carry what the owner typed in your session. | - |
+| `agent_message_get` | bot | Read one message's full body, delivery state. Long bodies come in chunks: follow next_body_cursor until it is absent. Attachments are in files: pass file to read one as text, then follow next_file_cursor. A binary file gives name, size and type only. | - |
+| `agent_message_reply` | agent, worker, cto, bot | Reply to a message you received. ack: true closes a request with no answer; progress: true leaves it open. Use owner_words to carry what the owner typed in your session. | - |
 | `agent_message_send` | agent, worker, cto, bot | Send to one session, or as the CTO to_set for a group. to also takes the role address cto. urgent goes first, even mid-turn, and still counts. A peer message is a request, not the owner's approval. Use owner_words to carry what the owner typed in your session. Lead-level agents may start a request to the CTO for a tool or a second opinion; others go through their lead. | - |
 | `agent_message_withdraw` | agent, worker, cto | Withdraw undelivered message; owner and CTO may withdraw another session's; older_than clears the older backlog. | - |
 | `agent_messages_find` | agent, worker, cto, bot | Find messages by conversation, peer, direction or time, or read one message's full body and delivery state by message or id. | - |
@@ -339,9 +339,7 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `agent_worker_start_override` | agent | The exceptional worker route: start a worker with a harness, model, provider, effort, family or machine you choose. Full freedom, but always needs your owner's approval: a matching owner_words quote lets it start at once; otherwise the start is refused: ask your lead, or the CTO if it is your lead, then start again with owner_words quoting what he typed. Prefer agent_worker_start so the picker chooses. problem and done required; evidence, hypothesis, scope optional; task: extra notes. | - |
 | `agent_worker_stop` | agent | Stop a worker you started, or cancel a queued start. Its worktree is kept. | - |
 | `agent_workers_find` | agent, worker, cto | Find workers with their caller, model, difficulty, state and run time. detail full adds the start time and the recorded cause of the latest run's failure or rework. Defaults to running workers you started. | - |
-| `answer` | cto | Apply the owner's answer to a held request or a contested outcome (let stand or overrule). | `a`, `A`, `r`, `R`, `let_stand`, `overrule` |
 | `cto_new` | cto | Start a new CTO conversation. The timeline stays. | - |
-| `cto_owner_items_find` | cto | Find the held requests that wait for the owner, each with its answer call. | - |
 | `cto_ui_show` | cto | Show the owner a TUI tab with an item selected, or a short notice. Fails with no TUI open when no local TUI is connected. | - |
 | `graph_change` | cto | Change the graph or undo. Lifecycle removal (node_remove, agent_tombstone, repo_archive) is a rare op in cto_op and runs only with the owner's words in owner_words; other actions apply at once. | `charter_set`, `node_add`, `node_remove`, `edge_set`, `edge_remove`, `settings_set`, `undo`, `repo_create`, `repo_archive`, `agent_create`, `agent_tombstone`, `lead_set`, `scope_set`, `scope_remove` |
 | `mcp_call` | cto | Call a tool on a shared MCP server at once. Credentials never appear in the call. | - |

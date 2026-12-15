@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -61,67 +60,6 @@ func TestIdleCheckSkipsLimitedSession(t *testing.T) {
 	out, err = s.checkIdle()
 	if err != nil || len(out) != 1 {
 		t.Fatalf("no check after the reset: %+v %v", out, err)
-	}
-}
-
-func TestLeadRoutePrefersSessionWithoutLimit(t *testing.T) {
-	t.Parallel()
-	s := typedStore(t)
-	var lead, outsider, node, agent string
-	if err := s.db.QueryRow(`SELECT id,node_id,agent_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node, &agent); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&outsider); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddArchitect("helper", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	target, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "helper", Repo: protocol.RepoInfo{Project: "demo"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`UPDATE sessions SET agent_id='helper',name='Helper' WHERE id=?`, target); err != nil {
-		t.Fatal(err)
-	}
-	second, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "lead2", Name: "Second", Repo: protocol.RepoInfo{Project: "demo"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`UPDATE sessions SET agent_id=?,repo_id='demo' WHERE id=?`, agent, second); err != nil {
-		t.Fatal(err)
-	}
-	until := s.now().Add(time.Hour).Unix()
-	limit := func(id string, on bool) {
-		t.Helper()
-		v := int64(0)
-		if on {
-			v = until
-		}
-		if _, err := s.db.Exec(`UPDATE sessions SET limited_until=?,limited_reason='ChatGPT usage limit' WHERE id=?`, v, id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	send := func() (protocol.Message, string) {
-		t.Helper()
-		m, _, route, e := s.StoreLeadMessage(protocol.MsgSend{Sender: outsider, Recipient: target, Body: "hello"})
-		if e != nil {
-			t.Fatal(e)
-		}
-		return m, route
-	}
-	limit(lead, true)
-	if m, route := send(); m.To != second || !strings.Contains(route, "Redirected") {
-		t.Fatalf("limited lead chosen: to=%s route=%q", m.To, route)
-	}
-	limit(second, true)
-	if m, route := send(); (m.To != lead && m.To != second) || !strings.Contains(route, "hit its usage limit; it can answer after 13:00 UTC") {
-		t.Fatalf("all limited: to=%s route=%q", m.To, route)
-	}
-	limit(lead, false)
-	limit(second, false)
-	if m, route := send(); (m.To != lead && m.To != second) || strings.Contains(route, "usage limit") {
-		t.Fatalf("no limit: to=%s route=%q", m.To, route)
 	}
 }
 

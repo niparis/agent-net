@@ -13,10 +13,10 @@ Selected session ─────────────────────
   branch   -                                                    │
   model    terminal                                             │
   function none: add a `# Project: <one line>` line to AGENTS.… │
-  trust    -                                                    │
-  rule     normal                                               │
+  trust    off                                                  │
   remote   -                                                    │
   messages none seen yet                                        │
+                                                                │
                                                                 │
                                                                 │
                                                                 │

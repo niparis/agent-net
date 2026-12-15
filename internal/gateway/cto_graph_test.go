@@ -90,16 +90,9 @@ func TestGraphViewHasTheFixedCTONode(t *testing.T) {
 
 func TestGraphEdgeToCTOCarriesItsRequestRule(t *testing.T) {
 	t.Parallel()
-	s, ids, _, cto := ctoGraphFixture(t)
+	s, _, _, _ := ctoGraphFixture(t)
 	if err := s.SetEdge(protocol.Edge{From: "cogforge", To: protocol.CTONodeName, Kind: "depends", Rule: "ask"}, "owner"); err != nil {
 		t.Fatal(err)
-	}
-	rule, err := s.RequestRule(ids["cogforge"], cto)
-	if err != nil || rule != "ask" {
-		t.Fatalf("request rule from cogforge to the CTO = %q, %v", rule, err)
-	}
-	if rule, err := s.RequestRule(ids["tenebrae"], cto); err != nil || rule != "normal" {
-		t.Fatalf("request rule from an unconfigured project = %q, %v", rule, err)
 	}
 	view, err := s.GraphView("cogforge", protocol.GraphHistoryPerNode)
 	if err != nil {

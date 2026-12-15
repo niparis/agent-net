@@ -436,13 +436,6 @@ func TestCTOMergedToolsTakeReasonAndOwnerWords(t *testing.T) {
 				t.Fatalf("worker_change: %v", err)
 			}
 		}},
-		// An unknown held message still reaches the gateway's answer, proving
-		// reason was stripped rather than refused as an unknown field.
-		{"answer", map[string]any{"kind": "held", "message_id": "m_not_stored", "action": "a"}, func(t *testing.T, _ any, err error) {
-			if err == nil || strings.Contains(err.Error(), "unknown") {
-				t.Fatalf("answer: %v", err)
-			}
-		}},
 	}
 	for _, tc := range immediate {
 		t.Run(tc.tool, func(t *testing.T) {

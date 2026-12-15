@@ -24,7 +24,7 @@ func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
 	if err := s.SetCharter("receiver", "maturity", "mature", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetEdge(protocol.Edge{From: "sender", To: "receiver", Kind: "depends", Rule: "auto"}, "owner"); err != nil {
+	if err := s.SetEdge(protocol.Edge{From: "sender", To: "receiver", Kind: "depends"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	connections := make(chan *websocket.Conn, 1)
@@ -67,7 +67,7 @@ func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
 				t.Fatal(err)
 			}
 			m := frame.Message
-			if m.RecipientMergeAuthority != authority || !m.RecipientTrust {
+			if m.RecipientMergeAuthority != authority || m.RecipientTrust {
 				t.Fatalf("wrong delivery authority: %+v; frame %s", m, raw)
 			}
 			graph, err := s.Graph()
@@ -83,7 +83,7 @@ func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
 			if !m.RecipientMergeTextSet || m.RecipientMergeText != rule {
 				t.Fatalf("sender supplied merge text: %q", m.RecipientMergeText)
 			}
-			if strings.Count(text, rule) != 2 {
+			if strings.Count(text, rule) != 1 {
 				t.Fatalf("receiver must see one rule in all notes: %s", text)
 			}
 			for _, other := range []string{protocol.MergeFullText, protocol.MergeDelegatedText, protocol.MergeAskText} {

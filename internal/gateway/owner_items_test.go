@@ -43,37 +43,16 @@ func captureLog(s *Store) *[]string {
 
 // A message an 'ask the owner' rule holds reaches the CTO as a request that
 // names the held message and tells how to release it.
-func TestHeldMessageRequestNamesHeldAnswer(t *testing.T) {
-	t.Parallel()
-	s, _ := newTestStore(t)
-	a, b := heldSessions(t, s)
-	node, _, _ := s.CreateNode("cto-box", "linux")
-	cto := ctoSession(t, s, node)
-	m, _, err := send(s, a, b, "k1", "")
-	if err != nil || m.State != protocol.StateHeld {
-		t.Fatalf("message %+v %v", m, err)
-	}
-	got := messagesTo(t, s, cto)
-	if len(got) != 1 || got[0].from != a || got[0].typ != protocol.TypeRequest {
-		t.Fatalf("want one request to the CTO, got %+v", got)
-	}
-	want := "If the owner agrees, answer it with held_answer, message_id " + m.ID + ", action a to deliver or r to refuse."
-	if !strings.HasSuffix(got[0].body, want) {
-		t.Fatalf("request does not end with the held_answer line:\n%s", got[0].body)
-	}
-}
-
-// With no CTO registered an owner item is only logged.
 func TestOwnerItemWithNoCTOIsLogged(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	logs := captureLog(s)
 	a, b := heldSessions(t, s)
-	if m, _, err := send(s, a, b, "k1", ""); err != nil || m.State != protocol.StateHeld {
+	if m, _, err := send(s, a, b, "k1", ""); err != nil || m.State != protocol.StateStored {
 		t.Fatalf("message %+v %v", m, err)
 	}
-	if !slices.ContainsFunc(*logs, func(line string) bool { return strings.HasPrefix(line, "cto.no_cto ") }) {
-		t.Fatalf("no cto.no_cto line: %q", *logs)
+	if slices.ContainsFunc(*logs, func(line string) bool { return strings.HasPrefix(line, "cto.no_cto ") }) {
+		t.Fatalf("unexpected cto.no_cto line: %q", *logs)
 	}
 }
 

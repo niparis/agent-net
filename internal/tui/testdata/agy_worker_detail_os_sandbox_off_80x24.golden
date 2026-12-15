@@ -14,11 +14,11 @@ Selected session ─────────────────────
   branch   main                                      │
   model    gemini-3.8-flash-low · background (worke… │
   function none: add a `# Project: <one line>` line… │
-  trust    -                                         │
-  rule     normal                                    │
+  trust    off                                       │
   sandbox  NOT sandboxed: OS sandbox off (node.json) │
   remote   -                                         │
   source   seen in a session and registered          │
   messages 14:03  -> you (on Mac)  reply  delivered  │
            14:00  <- you (on Mac)  request  replied  │
+                                                     │
 up/down select  enter open  m msg  x stop or remove  G groups  p pin  q quit

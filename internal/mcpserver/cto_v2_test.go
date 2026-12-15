@@ -104,11 +104,10 @@ func TestCTOV2OutputsMatchCatalogSchemas(t *testing.T) {
 	}
 	defer cs.Close()
 	args := map[string]any{
-		"graph_change":         map[string]any{"action": "node_add", "name": "x"},
-		"session_change":       map[string]any{"action": "rename"},
-		"worker_change":        map[string]any{"action": "stop"},
-		"cto_ui_show":          map[string]any{"tab": "graph"},
-		"cto_owner_items_find": map[string]any{},
+		"graph_change":   map[string]any{"action": "node_add", "name": "x"},
+		"session_change": map[string]any{"action": "rename"},
+		"worker_change":  map[string]any{"action": "stop"},
+		"cto_ui_show":    map[string]any{"tab": "graph"},
 	}
 	for name, input := range args {
 		result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: input})
@@ -142,73 +141,6 @@ func TestCTOV2OutputsMatchCatalogSchemas(t *testing.T) {
 		}
 		if len(result.Content) != 1 || result.Content[0].(*mcp.TextContent).Text != string(structured) {
 			t.Errorf("%s text and structured output differ", name)
-		}
-	}
-}
-
-func TestCTOOwnerItemsFindOutput(t *testing.T) {
-	ctx := context.Background()
-	st, ct := mcp.NewInMemoryTransports()
-	srv := NewCTO(func(_ context.Context, method string, _ any) (json.RawMessage, error) {
-		if method != "cto_owner_items_find" {
-			return json.RawMessage(`{}`), nil
-		}
-		return json.RawMessage(`{"items":[{"id":"m_1","tool":"answer","action":"a","status":"open","reason":"Held request from worker","created":"2026-01-01T00:00:00Z","kind":"held","from":"worker","summary":"Held request from worker","options":["approve","refuse"],"answer":"answer {\"kind\":\"held\",\"message_id\":\"m_1\",\"action\":\"a\"}"}],"total":1}`), nil
-	}, "test")
-	ss, err := srv.Connect(ctx, st, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ss.Close()
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cs.Close()
-	result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "cto_owner_items_find", Arguments: map[string]any{"kind": "all"}})
-	if err != nil || result.IsError {
-		t.Fatalf("cto_owner_items_find kind all: %+v %v", result, err)
-	}
-}
-
-// An owner item row may lack fields. One such row must not fail the whole
-// list against the catalog schema.
-func TestCTOOwnerItemsFindFillsMissingFields(t *testing.T) {
-	ctx := context.Background()
-	st, ct := mcp.NewInMemoryTransports()
-	srv := NewCTO(func(_ context.Context, method string, _ any) (json.RawMessage, error) {
-		if method != "cto_owner_items_find" {
-			return json.RawMessage(`{}`), nil
-		}
-		return json.RawMessage(`{"items":[{"id":"m_1","tool":"cto_op","status":"pending"},{"id":"m_2","tool":"cto_op","action":"held_answer","status":"pending","reason":"why","created":"2026-01-01T00:00:00Z"}],"total":2}`), nil
-	}, "test")
-	ss, err := srv.Connect(ctx, st, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ss.Close()
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cs.Close()
-	result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "cto_owner_items_find", Arguments: map[string]any{}})
-	if err != nil || result.IsError {
-		t.Fatalf("cto_owner_items_find: %+v %v", result, err)
-	}
-	items, _ := result.StructuredContent.(map[string]any)["items"].([]any)
-	if len(items) != 2 {
-		t.Fatalf("items: %+v", result.StructuredContent)
-	}
-	for _, raw := range items {
-		item, _ := raw.(map[string]any)
-		for _, field := range []string{"id", "tool", "action", "status", "reason", "created", "kind", "from", "summary", "answer"} {
-			if _, ok := item[field].(string); !ok {
-				t.Errorf("row missing string %s: %+v", field, item)
-			}
-		}
-		if _, ok := item["options"].([]any); !ok {
-			t.Errorf("row missing options: %+v", item)
 		}
 	}
 }
@@ -315,8 +247,6 @@ func TestCTOChangePart2CatalogAndActionValidation(t *testing.T) {
 		}
 	}
 	cases := []struct{ name, raw, want string }{
-		{"answer", `{"kind":"held","message_id":"m1","action":"a","id":"other"}`, `id`},
-		{"answer", `{"kind":"held","message_id":"m1"}`, `action`},
 		{"mcp_change", `{"action":"add"}`, `server`},
 		{"settings_change", `{"area":"notifications"}`, `disabled`},
 		{"project_change", `{"action":"create"}`, `path`},
@@ -356,7 +286,6 @@ func TestCTOChangePart2RoutesAndOutputs(t *testing.T) {
 	}
 	defer cs.Close()
 	cases := []struct{ name, raw string }{
-		{"answer", `{"kind":"held","message_id":"m","action":"a"}`}, {"answer", `{"kind":"outcome","reply_id":"m","action":"overrule"}`},
 		{"mcp_change", `{"action":"add","server":{"name":"s","transport":"stdio","command":"/bin/true"}}`}, {"mcp_change", `{"action":"remove","name":"s"}`}, {"mcp_change", `{"action":"test","name":"s"}`}, {"mcp_change", `{"action":"enable","name":"s","enabled":true}`},
 		{"settings_change", `{"area":"worker_profile_add","name":"p","harness":"anything","model":"m"}`}, {"settings_change", `{"area":"worker_profile_remove","name":"p"}`}, {"settings_change", `{"area":"worker_providers","providers":["p"]}`}, {"settings_change", `{"area":"protected_providers","protected_providers":["p"]}`}, {"settings_change", `{"area":"score","model":"m","score":50}`}, {"settings_change", `{"area":"integrations","peer_messages":true}`}, {"settings_change", `{"area":"notifications","disabled":true}`}, {"settings_change", `{"area":"cto","title":"CTO"}`}, {"settings_change", `{"area":"machine_name","name":"desk"}`}, {"settings_change", `{"area":"invite"}`},
 		{"project_change", `{"action":"add","paths":["/tmp/project"]}`}, {"project_change", `{"action":"remove","name":"p"}`}, {"project_change", `{"action":"display","project":"p","name":"P"}`}, {"project_change", `{"action":"create","path":"~/project"}`},

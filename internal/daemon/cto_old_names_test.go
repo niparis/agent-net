@@ -14,7 +14,7 @@ import (
 // stays an internal proposal tool and cannot be called through the channel.
 func TestCTOChannelRefusesOldNames(t *testing.T) {
 	d := &Daemon{}
-	for _, name := range []string{"overview", "sessions", "session", "proposals", "feed", "messages", "graph", "machines", "projects", "workers", "tools", "settings", "message", "ask_owner", "ui"} {
+	for _, name := range []string{"overview", "sessions", "session", "feed", "messages", "graph", "machines", "projects", "workers", "tools", "settings", "message", "ask_owner", "ui"} {
 		want := toolcatalog.RenamedError(name)
 		if want == nil {
 			t.Fatalf("%s is not an old name", name)

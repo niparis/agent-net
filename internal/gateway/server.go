@@ -1458,27 +1458,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return st.AddRating(p)
 
-	case "held.list":
-		messages, err := st.HeldRequests()
-		return map[string]any{"messages": messages}, err
-	case "held.answer":
-		p, err := decodeOperator[protocol.HeldAnswer](raw)
-		if err != nil {
-			return nil, err
-		}
-		m, err := st.answerHeld(p.MessageID, p.Action, graphActor(raw))
-		if err != nil {
-			return nil, err
-		}
-		if m.OwnerApproved {
-			g.dispatch(ctx, m)
-		} else {
-			if a, ok, err := st.Agent(m.From); err == nil && ok && a.Online {
-				g.dispatchPending(ctx, a.NodeID, false)
-			}
-		}
-		return map[string]any{"message": m}, nil
-
 	case "merger.restore":
 		var p struct {
 			Owner       string                      `json:"owner_session"`
@@ -1996,31 +1975,6 @@ func (g *Gateway) handle(ctx context.Context, nc *nodeConn, typ string, raw []by
 		}
 		return nil, nil
 
-	case "outcome.resolve":
-		p, err := decode[protocol.OutcomeResolution](raw)
-		if err != nil {
-			return nil, reject("bad resolution")
-		}
-		node, err := st.SessionNode(p.Owner)
-		if err != nil || node != nc.id {
-			return nil, reject("owner session not on this node")
-		}
-		m, err := st.ResolveOutcome(p.ReplyID, p.Owner, p.Action)
-		if err != nil {
-			return nil, err
-		}
-		if m.ID != "" {
-			g.dispatch(ctx, m)
-		}
-		return map[string]any{"message": m}, nil
-
-	case "query.outcome_inbox":
-		entries, err := st.OutcomeInbox()
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"entries": entries}, nil
-
 	case "query.agents":
 		p, err := decode[protocol.QueryAgents](raw)
 		if err != nil {
@@ -2270,22 +2224,9 @@ func (g *Gateway) prepareDelivery(ctx context.Context, nodeID string, m protocol
 			return m, nil, false
 		}
 	}
-	// The gateway, and only the gateway, says whether the recipient is trusted.
+	// Trust is a property of the receiving session.
 	m.RecipientTrust = false
-	if m.Type == protocol.TypeRequest {
-		rule, err := g.store.RequestRule(m.From, m.To)
-		if err != nil {
-			g.logLine("error", "where", "request rule", "err", err)
-			return m, nil, false
-		}
-		if rule == "ask" && !m.OwnerApproved {
-			if _, err := g.store.db.Exec(`UPDATE messages SET state='held' WHERE id=? AND state IN ('stored','dispatched')`, m.ID); err != nil {
-				g.logLine("error", "where", "hold message", "err", err)
-			}
-			return m, nil, false
-		}
-		m.RecipientTrust = rule == "auto"
-	} else if a, ok, err := g.store.Agent(m.To); err == nil && ok {
+	if a, ok, err := g.store.Agent(m.To); err == nil && ok {
 		m.RecipientTrust = a.PeerTrust
 	}
 	// The sender identity comes from the stored session, never the message.
@@ -2301,13 +2242,7 @@ func (g *Gateway) prepareDelivery(ctx context.Context, nodeID string, m protocol
 	// The relation from the sender's node to the recipient's node is graph
 	// data, computed here and never set by a sender (decision 0022).
 	m.RecipientRelation = g.relationForDelivery(m)
-	// The order and advice labels come from the tree, never from the body.
 	m.AuthorityNote = ""
-	if note, err := g.store.authorityNote(m); err != nil {
-		g.logLine("error", "where", "authority note", "err", err)
-	} else {
-		m.AuthorityNote = note
-	}
 	// The notes on cited messages are agent-net's own text (decision 0121),
 	// and so is the note on a message moved from a stood-down session.
 	m.CitedNotes = nil

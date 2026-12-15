@@ -27,8 +27,6 @@ func TestCTOChangeParity(t *testing.T) {
 		"session_trust":           {"session_change", `{"action":"trust","session_id":"s_test","on":true}`},
 		"worker_start":            {"worker_change", `{"action":"start","project":"project","task":"test"}`},
 		"worker_stop":             {"worker_change", `{"action":"stop","session":"s_test"}`},
-		"held_answer":             {"answer", `{"kind":"held","message_id":"m_test","action":"a"}`},
-		"outcome_overrule":        {"answer", `{"kind":"outcome","reply_id":"m_test","action":"let_stand"}`},
 		"mcp_add":                 {"mcp_change", `{"action":"add","server":{"name":"test","transport":"stdio","command":"/bin/true"}}`},
 		"mcp_remove":              {"mcp_change", `{"action":"remove","name":"test"}`},
 		"mcp_test":                {"mcp_change", `{"action":"test","name":"test"}`},
@@ -84,7 +82,7 @@ func TestCTOChangeParity(t *testing.T) {
 }
 
 func TestCTOChangeUnknownActionFailsClosed(t *testing.T) {
-	for _, name := range []string{"ui", "graph_change", "session_change", "worker_change", "answer", "mcp_change", "settings_change", "project_change"} {
+	for _, name := range []string{"ui", "graph_change", "session_change", "worker_change", "mcp_change", "settings_change", "project_change"} {
 		field := mcpserver.CTOActionField(name)
 		if _, err := ctoClass(name, json.RawMessage(`{"`+field+`":"unknown"}`)); err == nil {
 			t.Errorf("%s accepted unknown %s", name, field)

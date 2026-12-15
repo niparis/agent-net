@@ -771,7 +771,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_message_reply",
-    "description": "Reply to a message you received, with an outcome on requests: accept, reject (reason), redirect (reason, redirect_to), escalate (recommendation). ack: true closes a request with no answer; progress: true leaves it open. Use owner_words to carry what the owner typed in your session.",
+    "description": "Reply to a message you received. ack: true closes a request with no answer; progress: true leaves it open. Use owner_words to carry what the owner typed in your session.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -794,28 +794,6 @@ export const TOOL_CATALOG = [
         "follow_up_at": {
           "type": "string",
           "description": "With progress: when the work is due, as an RFC 3339 time or a duration such as 45m. No reminder or ask before then."
-        },
-        "outcome": {
-          "type": "string",
-          "enum": [
-            "accept",
-            "reject",
-            "redirect",
-            "escalate"
-          ],
-          "description": "Your decision on the request, from your charter. Applies only to replies to requests. reject, redirect and escalate need reason; redirect needs redirect_to; escalate needs recommendation."
-        },
-        "reason": {
-          "type": "string",
-          "description": "Reason for the action, decision or proposal."
-        },
-        "redirect_to": {
-          "type": "string",
-          "description": "Session ID or exact name to receive a redirected request."
-        },
-        "recommendation": {
-          "type": "string",
-          "description": "Recommended decision or next action."
         },
         "owner_words": {
           "type": "string",
@@ -904,10 +882,6 @@ export const TOOL_CATALOG = [
         "as_owner": {
           "type": "boolean",
           "description": "CTO only: send now on the owner's instructions."
-        },
-        "order": {
-          "type": "boolean",
-          "description": "Mark this as an order; agent-net checks the tree. For anyone else it goes as a request."
         },
         "urgent": {
           "type": "boolean",

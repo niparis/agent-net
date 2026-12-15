@@ -3,7 +3,6 @@ package gateway
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -141,51 +140,16 @@ func TestContextGetCarriesPlace(t *testing.T) {
 	}
 }
 
-func TestRedirectNoteSaysWhatToDo(t *testing.T) {
+func TestDirectDeliveryRetryKeepsRecipient(t *testing.T) {
 	t.Parallel()
 	r := newPlaceRig(t)
-	if _, err := r.s.db.Exec(`UPDATE sessions SET name='ingest-forge' WHERE id=?`, r.member); err != nil {
-		t.Fatal(err)
+	q := protocol.MsgSend{Sender: r.outside, Recipient: r.member, Body: "please ingest", IdempotencyKey: "k1"}
+	first, created, note, err := r.s.StoreLeadMessage(q)
+	if err != nil || !created || first.To != r.member || first.Body != q.Body || note != "" {
+		t.Fatalf("first delivery = %+v, created=%v, note=%q, err=%v", first, created, note, err)
 	}
-	m, _, route, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outside, Recipient: r.member, Body: "please ingest"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantNote := "Redirected to other (lead of demo); originally sent to ingest-forge."
-	if route != wantNote {
-		t.Fatalf("receipt note %q", route)
-	}
-	wantBody := wantNote + "\nYou lead demo: answer this, or forward it with agent_message_send.\nplease ingest"
-	if m.To != r.lead || m.Body != wantBody {
-		t.Fatalf("body:\n%q\nwant:\n%q (to %s)", m.Body, wantBody, m.To)
-	}
-	// An idempotent retry still returns the one-line receipt note.
-	q := protocol.MsgSend{Sender: r.outside, Recipient: r.member, Body: "again", IdempotencyKey: "k1"}
-	if _, _, _, err = r.s.StoreLeadMessage(q); err != nil {
-		t.Fatal(err)
-	}
-	_, created, again, err := r.s.StoreLeadMessage(q)
-	if err != nil || created || again != wantNote {
-		t.Fatalf("retry note %q created=%v %v", again, created, err)
-	}
-}
-
-func TestRedirectNoteNamesBusyLead(t *testing.T) {
-	t.Parallel()
-	r := newPlaceRig(t)
-	if _, err := r.s.db.Exec(`UPDATE sessions SET name='ingest-forge' WHERE id=?`, r.member); err != nil {
-		t.Fatal(err)
-	}
-	since := r.s.now().Add(-23 * time.Minute).UnixNano()
-	if _, err := r.s.db.Exec(`UPDATE sessions SET status='busy', busy_since=? WHERE id=?`, since, r.lead); err != nil {
-		t.Fatal(err)
-	}
-	m, _, route, err := r.s.StoreLeadMessage(protocol.MsgSend{Sender: r.outside, Recipient: r.member, Body: "please ingest"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "Redirected to other (lead of demo, busy 23m); originally sent to ingest-forge."
-	if route != want || m.To != r.lead {
-		t.Fatalf("note %q to %s, want %q to %s", route, m.To, want, r.lead)
+	again, created, note, err := r.s.StoreLeadMessage(q)
+	if err != nil || created || again.ID != first.ID || again.To != r.member || again.Body != q.Body || note != "" {
+		t.Fatalf("retry = %+v, created=%v, note=%q, err=%v", again, created, note, err)
 	}
 }
