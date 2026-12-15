@@ -457,14 +457,6 @@ func (c *Coordinator) serve(ctx context.Context, nodeID, typ string, raw []byte)
 		}
 		c.dispatchStepTasks(ctx)
 		return st.NodeSettings(p.Node)
-	case "charter.global":
-		// The owner's global level, for a connection that has no session yet.
-		// Charters and rules are public, so any node may read it.
-		global, err := st.GlobalCharter()
-		if err != nil {
-			return nil, err
-		}
-		return protocol.GlobalCharterGot{Global: global}, nil
 	case "lead.resolve":
 		var p struct {
 			Address string `json:"address"`

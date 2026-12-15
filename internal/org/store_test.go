@@ -61,8 +61,6 @@ func insertAgent(t *testing.T, s *Store, id, role string) {
 
 func TestCharterInheritanceAndRefusesUnion(t *testing.T) {
 	s := newTestStore(t, StoreDeps{})
-	must(t, s.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "g1"}, "owner", false))
-	must(t, s.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "refuses", Value: "a; b"}, "owner", false))
 	insertProject(t, s, "alpha")
 	must(t, s.SetCharter("alpha", "maturity", protocol.MaturityGrowing, "owner"))
 	must(t, s.SetCharter("alpha", "refuses", "b; c", "owner"))
@@ -71,10 +69,7 @@ func TestCharterInheritanceAndRefusesUnion(t *testing.T) {
 
 	c, err := s.EffectiveCharter("alpha", "worker1")
 	must(t, err)
-	if c.Rules != "g1" {
-		t.Errorf("rules = %q, want the global rule", c.Rules)
-	}
-	if c.Refuses != "a; b; c; d" {
+	if c.Refuses != "b; c; d" {
 		t.Errorf("refuses = %q, want the levels united without repeats", c.Refuses)
 	}
 	if c.Maturity != protocol.MaturityGrowing {
@@ -227,5 +222,30 @@ func TestGraphReadThroughCopyIsolation(t *testing.T) {
 	must(t, err)
 	if third.Nodes[0].Name != "alpha" {
 		t.Fatalf("kept graph node = %q after a caller changed its copy", third.Nodes[0].Name)
+	}
+}
+
+func TestEffectiveCharterIgnoresStoredGlobalValues(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	_, err := s.db.Exec(`INSERT INTO charter_values VALUES('global','','rules','old global rule',0,'owner')`)
+	must(t, err)
+	c, err := s.EffectiveCharter("", "")
+	must(t, err)
+	if c.Rules != "" {
+		t.Fatalf("rules = %q, want no global rule", c.Rules)
+	}
+	var count int
+	must(t, s.db.QueryRow(`SELECT count(*) FROM charter_values WHERE level='global'`).Scan(&count))
+	if count != 1 {
+		t.Fatalf("stored global rows = %d, want 1", count)
+	}
+}
+
+func TestGlobalCharterWritesAreRejected(t *testing.T) {
+	s := newTestStore(t, StoreDeps{})
+	for _, validate := range []bool{true, false} {
+		if err := s.SetLevelCharter(protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "old"}, "owner", validate); err == nil {
+			t.Fatalf("global write accepted with validate=%v", validate)
+		}
 	}
 }

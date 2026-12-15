@@ -12,8 +12,6 @@ func TestEffectiveCharterLevelsAndSources(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)
 	for _, q := range []protocol.CharterSetRequest{
-		{Level: "global", Attr: "rules", Value: "global taste"},
-		{Level: "global", Attr: "refuses", Value: "secrets"},
 		{Level: "repo", Node: "demo", Attr: "purpose", Value: "Repo purpose"},
 		{Level: "repo", Node: "demo", Attr: "refuses", Value: "production"},
 		{Level: "agent", Node: "demo", Attr: "refuses", Value: "secrets"},
@@ -27,14 +25,14 @@ func TestEffectiveCharterLevelsAndSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Purpose != "Repo purpose" || c.Escalate != "" || c.Rules != "global taste" || c.Accepts != "fixes" || c.Refuses != "secrets; production" {
+	if c.Purpose != "Repo purpose" || c.Escalate != "" || c.Rules != "" || c.Accepts != "fixes" || c.Refuses != "production; secrets" {
 		t.Fatalf("effective %+v", c)
 	}
 	b, _ := json.Marshal(c)
-	if !strings.Contains(string(b), `"sources"`) || c.Sources == nil || len((*c.Sources)["refuses"]) != 3 || (*c.Sources)["accepts"][0].Level != "agent" {
+	if !strings.Contains(string(b), `"sources"`) || c.Sources == nil || len((*c.Sources)["refuses"]) != 2 || (*c.Sources)["accepts"][0].Level != "agent" {
 		t.Fatalf("sources %s", b)
 	}
-	empty, err := s.EffectiveCharter("", "")
+	empty, err := s.EffectiveCharter("demo", "")
 	if err != nil || empty.Escalate != "" {
 		t.Fatalf("empty %+v %v", empty, err)
 	}
@@ -43,11 +41,11 @@ func TestEffectiveCharterLevelsAndSources(t *testing.T) {
 func TestCharterLevelUndoAndValidation(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)
-	q := protocol.CharterSetRequest{Level: "global", Attr: "rules", Value: "plain text"}
+	q := protocol.CharterSetRequest{Level: "repo", Node: "demo", Attr: "rules", Value: "plain text"}
 	if err := s.SetLevelCharter(q, "owner", true); err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.EffectiveCharter("", "")
+	c, err := s.EffectiveCharter("demo", "")
 	if err != nil || c.Rules != "" {
 		t.Fatalf("validation wrote %+v %v", c, err)
 	}
@@ -57,7 +55,7 @@ func TestCharterLevelUndoAndValidation(t *testing.T) {
 	if err = s.GraphUndo(0, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	c, err = s.EffectiveCharter("", "")
+	c, err = s.EffectiveCharter("demo", "")
 	if err != nil || c.Rules != "" {
 		t.Fatalf("undo %+v %v", c, err)
 	}
@@ -80,10 +78,17 @@ func TestCharterExplicitLevelFields(t *testing.T) {
 
 func TestSessionReadCharterSources(t *testing.T) {
 	t.Parallel()
-	sources := protocol.CharterSources{"rules": {{Level: "global", Value: "plain text"}}}
+	sources := protocol.CharterSources{"rules": {{Level: "repo", Value: "plain text"}}}
 	a := protocol.AgentView{Charter: protocol.AgentCharter{Effective: &protocol.Charter{Rules: "plain text", Sources: &sources}}}
 	row := sessionRow(a, true, time.Now(), func(s string) string { return s })
 	if row.Charter == nil || row.Charter.Rules != "plain text" || row.Charter.Sources == nil {
 		t.Fatalf("lost inherited charter: %+v", row.Charter)
+	}
+}
+
+func setLevel(t *testing.T, s *Store, q protocol.CharterSetRequest) {
+	t.Helper()
+	if err := s.SetLevelCharter(q, "owner", false); err != nil {
+		t.Fatal(err)
 	}
 }

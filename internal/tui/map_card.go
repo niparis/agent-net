@@ -344,8 +344,7 @@ func mapLegendEntry(label string, labelW int, text string, style lipgloss.Style,
 // mapLegendLines explains the edges and the charter fields. The claims about
 // the charter follow the code: the agent's own turn carries every set field
 // (NodeContextForMember), a worker's brief carries the whole charter
-// (CharterBriefWithSettings), and a worker for a connected node gets only the
-// first NeighborFieldChars of accepts and refuses (NeighborCharters).
+// (CharterBriefWithSettings).
 func mapLegendLines(w int) []string {
 	out := []string{section(panelLegend, w)}
 	out = append(out, sBold.Render("  Edges"))
@@ -359,7 +358,7 @@ func mapLegendLines(w int) []string {
 	}
 	out = append(out, sBold.Render("  Charter fields"))
 	out = append(out, mapLegendEntry("maturity", 16, "sets the default rules; the only charter field with an enforced effect", sDim, w)...)
-	out = append(out, mapLegendEntry("accepts", 16, fmt.Sprintf("your agent reads it every turn, and a worker's brief. A worker for a connected node gets only the first %d characters.", protocol.NeighborFieldChars), sDim, w)...)
+	out = append(out, mapLegendEntry("accepts", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	out = append(out, mapLegendEntry("refuses", 16, "same as accepts", sDim, w)...)
 	out = append(out, mapLegendEntry("escalate", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)
 	out = append(out, mapLegendEntry("purpose", 16, "your agent reads it every turn, and a worker's brief", sDim, w)...)

@@ -14,15 +14,12 @@ type charterValue struct {
 	value string
 }
 
-// charterResolver applies the global -> Repo -> Agent precedence from
+// charterResolver applies the Repo -> Agent precedence from
 // values held in memory. A single read loads only what one row needs; a list
 // preloads the same maps once for every row. Both paths call resolve, so the
 // precedence and the refuses union live in one place.
 type charterResolver struct {
 	store *Store
-
-	global       []charterValue
-	globalLoaded bool
 
 	repoValues      map[string][]charterValue
 	repoValuesReady bool
@@ -41,29 +38,6 @@ func (s *Store) newCharterResolver() *charterResolver {
 		repoValues:  map[string][]charterValue{},
 		agentValues: map[string][]charterValue{},
 	}
-}
-
-func (r *charterResolver) globalCharter() ([]charterValue, error) {
-	if r.globalLoaded {
-		return r.global, nil
-	}
-	rows, err := r.store.db.Query(`SELECT attr,value FROM charter_values WHERE level='global' AND scope='' ORDER BY attr`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var v charterValue
-		if err := rows.Scan(&v.attr, &v.value); err != nil {
-			return nil, err
-		}
-		r.global = append(r.global, v)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	r.globalLoaded = true
-	return r.global, nil
 }
 
 func (r *charterResolver) repoCharter(repo string) ([]charterValue, error) {
@@ -197,7 +171,7 @@ func (r *charterResolver) resolve(repo, agent string) (protocol.Charter, error) 
 	// refuses and rules are united across levels by item, so a rule set at a
 	// higher level still reaches a member whose repo or agent has rules of its own.
 	// Items are split the same way every reader splits them, each shows once,
-	// and the lower level comes after the higher one (global before repo).
+	// and the lower level comes after the higher one (repo before agent).
 	united := map[string]map[string]bool{"refuses": {}, "rules": {}}
 	apply := func(level, scope, attr, value string) error {
 		if value == "" {
@@ -239,13 +213,6 @@ func (r *charterResolver) resolve(repo, agent string) (protocol.Charter, error) 
 			}
 		}
 		return nil
-	}
-	global, err := r.globalCharter()
-	if err != nil {
-		return c, err
-	}
-	if err = applyAll("global", "", global); err != nil {
-		return c, err
 	}
 	if repo != "" {
 		values, err := r.repoCharter(repo)

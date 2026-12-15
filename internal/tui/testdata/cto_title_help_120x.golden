@@ -43,7 +43,6 @@
   n                      start a session in this project
   enter                  open the selected agent card
   e                      charter
-  E                      global charter
 
  Graph find
   enter                  select the first match
@@ -51,7 +50,6 @@
 
  Agent card
   e                      charter
-  E                      global charter
   enter                  open Sessions filtered to this agent's project
   n                      start a new session in this project (the same form, filled from here)
   a                      toggle autonomy off or wake (wakes on messages)
@@ -71,8 +69,7 @@ Legend ────────────────────────�
   ──▶ calls    bot uses a shared MCP server it is granted
   Charter fields
   maturity         sets the default rules; the only charter field with an enforced effect
-  accepts          your agent reads it every turn, and a worker's brief. A worker for a connected node gets only the
-                   first 40 characters.
+  accepts          your agent reads it every turn, and a worker's brief
   refuses          same as accepts
   escalate         your agent reads it every turn, and a worker's brief
   purpose          your agent reads it every turn, and a worker's brief

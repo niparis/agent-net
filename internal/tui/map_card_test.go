@@ -167,7 +167,7 @@ func TestMapCardLegendLivesInHelp(t *testing.T) {
 		"Legend", "consumer uses provider",
 		"deployer runs the app's deploys",
 		"only charter field with an enforced effect", "every turn",
-		"first 40 characters", "your agent reads it every turn, and a worker's brief",
+		"your agent reads it every turn, and a worker's brief",
 	} {
 		if !strings.Contains(shown, want) {
 			t.Errorf("help legend lacks %q:\n%s", want, shown)
@@ -265,18 +265,10 @@ func TestGoldenMapCard(t *testing.T) {
 	}
 }
 
-// A neighbour's charter reaches an agent only through a worker's brief, as its
-// first characters (NeighborCharters). The legend must say so, and must not say
-// that every neighbour reads it.
 func TestMapLegendSaysWhoReadsEachCharterField(t *testing.T) {
 	v := strings.Join(strings.Fields(ansi.Strip(strings.Join(mapLegendLines(120), "\n"))), " ")
-	for _, bad := range []string{"every neighbour reads", "only when another agent looks"} {
-		if strings.Contains(v, bad) {
-			t.Fatalf("legend says %q:\n%s", bad, v)
-		}
-	}
-	if !strings.Contains(v, "A worker for a connected node gets only the first 40 characters.") {
-		t.Fatalf("legend does not say what a connected node's worker gets:\n%s", v)
+	if strings.Contains(v, "connected node") || !strings.Contains(v, "your agent reads it every turn, and a worker's brief") {
+		t.Fatalf("incorrect charter legend: %s", v)
 	}
 }
 
@@ -296,5 +288,27 @@ func TestMapLegendCharterFieldsFrames(t *testing.T) {
 			t.Fatal("the help overlay has no charter fields")
 		}
 		golden(t, fmt.Sprintf("graph_help_charter_fields_%dx%d", size[0], size[1]), m.testView())
+	}
+}
+
+func TestGraphCharterHelpProof(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 34}} {
+		m := keys(graphModel(size[0], size[1]), "?")
+		frame := ansi.Strip(m.testView())
+		if strings.Contains(frame, "global charter") || !strings.Contains(frame, "charter") {
+			t.Fatalf("unexpected Graph help at %dx%d:\n%s", size[0], size[1], frame)
+		}
+		t.Logf("step: open Graph help (?) at %dx%d\n%s", size[0], size[1], frame)
+		for i := 0; i < len(m.helpContent(size[0])); i++ {
+			if strings.Contains(ansi.Strip(m.testView()), "worker's brief") {
+				break
+			}
+			m = keys(m, "down")
+		}
+		frame = ansi.Strip(m.testView())
+		if !strings.Contains(frame, "worker's brief") || strings.Contains(frame, "first 40") {
+			t.Fatalf("unexpected charter legend at %dx%d:\n%s", size[0], size[1], frame)
+		}
+		t.Logf("step: scroll to charter fields at %dx%d\n%s", size[0], size[1], frame)
 	}
 }

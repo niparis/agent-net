@@ -81,7 +81,6 @@ Key `2` opens it.
 | n | start a session in this project |
 | enter | open the selected agent card |
 | e | charter |
-| E | global charter |
 
 #### Graph find
 
@@ -95,7 +94,6 @@ Key `2` opens it.
 | keys | what it does |
 |---|---|
 | e | charter |
-| E | global charter |
 | enter | open Sessions filtered to this agent's project |
 | n | start a new session in this project (the same form, filled from here) |
 | a | toggle autonomy off or wake (wakes on messages) |

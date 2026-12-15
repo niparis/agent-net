@@ -66,9 +66,7 @@ func CharterWarnings(c Charter) []string {
 		if len(nonempty) > 6 {
 			warnings = append(warnings, field.name+" has more than 6 items: use short categories so the agent can scan them")
 		}
-		if (field.name == "accepts" || field.name == "refuses") && len(nonempty) > 0 && utf8.RuneCountInString(nonempty[0]) > NeighborFieldChars {
-			warnings = append(warnings, fmt.Sprintf("neighbors see only the first %d characters of %s: put the main item first", NeighborFieldChars, field.name))
-		}
+
 	}
 	return warnings
 }
