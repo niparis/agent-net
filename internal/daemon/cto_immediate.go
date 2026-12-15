@@ -280,7 +280,11 @@ func (d *Daemon) executeCTOAction(ctx context.Context, name string, raw json.Raw
 		// for the merger.models list.
 		var asked []protocol.RoleModel
 		if p.Model != "" || p.Harness != "" {
-			asked = []protocol.RoleModel{{Harness: firstNonEmpty(p.Harness, "claude"), Model: p.Model}}
+			harness, err := d.namedModelHarness(ctx, node, p.Harness, p.Model)
+			if err != nil {
+				return nil, err
+			}
+			asked = []protocol.RoleModel{{Harness: harness, Model: p.Model}}
 		}
 		pick, err := d.pickRoleOnMachine(ctx, protocol.RoleMerger, node, asked, protocol.RoleModel{}, false)
 		if err != nil {
@@ -297,6 +301,16 @@ func (d *Daemon) executeCTOAction(ctx context.Context, name string, raw json.Raw
 		}
 		if name == "project_create" {
 			p.Create = true
+		}
+		if name == "session_start" && p.Model != "" {
+			target, err := d.sessionStartMachine(ctx, p)
+			if err != nil {
+				return nil, err
+			}
+			p.Harness, err = d.namedModelHarness(ctx, firstNonEmpty(target, d.cfg.NodeID), p.Harness, p.Model)
+			if err != nil {
+				return nil, err
+			}
 		}
 		p.TrustClaude = false
 		p.CTOProposal = true
