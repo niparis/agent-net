@@ -33,10 +33,6 @@ func runOwnerOperation(method string, args json.RawMessage, reason string, call 
 	if e := audit(line); e != nil && err == nil {
 		err = e
 	}
-	var preview protocol.SessionsArchiveRequest
-	if method == "sessions_archive" && json.Unmarshal(args, &preview) == nil && preview.DryRun {
-		read = true
-	}
 	if err != nil || read {
 		return result, err
 	}

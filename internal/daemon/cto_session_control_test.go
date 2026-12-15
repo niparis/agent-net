@@ -318,9 +318,11 @@ func isCTOSelfControlRefusal(err error) bool {
 	return err != nil && strings.Contains(err.Error(), errCTOSelfControl.Error()) && !strings.Contains(err.Error(), "\n")
 }
 
-// The CTO cannot stop or resume its own session through the owner operations,
-// whether it calls them with settings_change or with cto_op (decision 0157).
-// The refusal is one line, and no owner stop is recorded.
+// The CTO cannot control its own session through session_change: stop, resume
+// and restart are each refused on the first check as one line (decision 0157).
+// The operator methods session_stop and session_resume were removed as
+// duplicates of session_change, so settings_change and cto_op refuse them as
+// unknown, and no refused call records an owner stop.
 func TestCTOCannotControlItsOwnSessionThroughTheOperator(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{})
@@ -328,13 +330,19 @@ func TestCTOCannotControlItsOwnSessionThroughTheOperator(t *testing.T) {
 	if err := n.d.registerCTOSession(ctx); err != nil {
 		t.Fatal(err)
 	}
-	session, _ := json.Marshal(map[string]string{"session_id": n.d.ctoSessionID()})
+	id := n.d.ctoSessionID()
+	for _, action := range []string{"stop", "resume", "restart"} {
+		if _, err := ctoControl(n, action, id); !isCTOSelfControlRefusal(err) {
+			t.Errorf("session_change %s on the CTO itself: %v, want %q", action, err, errCTOSelfControl)
+		}
+	}
+	session, _ := json.Marshal(map[string]string{"session_id": id})
 	for _, method := range []string{"session_stop", "session_resume"} {
 		viaSettings, _ := json.Marshal(map[string]any{"area": "operator", "method": method, "arguments": json.RawMessage(session)})
 		viaOp, _ := json.Marshal(map[string]any{"method": method, "args": json.RawMessage(session)})
 		for tool, raw := range map[string]json.RawMessage{"settings_change": viaSettings, "cto_op": viaOp} {
-			if _, err := n.d.runCTOTool(ctx, tool, raw); !isCTOSelfControlRefusal(err) {
-				t.Errorf("%s %s on the CTO itself: %v, want %q", tool, method, err, errCTOSelfControl)
+			if _, err := n.d.runCTOTool(ctx, tool, raw); err == nil {
+				t.Errorf("%s %s is a removed operator method but ran", tool, method)
 			}
 		}
 	}

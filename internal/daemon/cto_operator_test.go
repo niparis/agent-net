@@ -37,7 +37,7 @@ func TestCTOOperatorActionsClassified(t *testing.T) {
 	}
 }
 
-// The org tree follows Repo leads (decision 0205), so the CTO's edge_set
+// The org tree follows Repo leads (decision 0205), so the CTO's edge change
 // refuses a reports_to edge and names lead_set instead.
 func TestCTOOperatorEdgeSetRefusesReportsTo(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
@@ -54,9 +54,9 @@ func TestCTOOperatorEdgeSetRefusesReportsTo(t *testing.T) {
 	for _, name := range []string{"child", "parent1"} {
 		cli.mustCall("agent_create", protocol.GraphLifecycleRequest{Name: name})
 	}
-	raw, _ := json.Marshal(map[string]any{"method": "edge_set", "args": map[string]any{"from": "child", "to": "parent1", "kind": "reports_to"}})
-	if _, err := n.d.runCTOTool(ctx, "cto_op", raw); err == nil || !strings.Contains(err.Error(), "lead_set") {
-		t.Fatalf("cto_op edge_set reports_to: %v, want the refusal that names lead_set", err)
+	raw, _ := json.Marshal(map[string]any{"action": "edge_set", "from": "child", "to": "parent1", "kind": "reports_to"})
+	if _, err := n.d.runCTOTool(ctx, "graph_change", raw); err == nil || !strings.Contains(err.Error(), "lead_set") {
+		t.Fatalf("graph_change edge_set reports_to: %v, want the refusal that names lead_set", err)
 	}
 	if _, err := g.gw.Store().StoredEdge(protocol.Edge{From: "child", To: "parent1", Kind: "reports_to"}); err == nil {
 		t.Fatal("a reports_to edge was stored")
@@ -228,9 +228,16 @@ func TestCTOOperatorAllowlistCoversOwnerMethods(t *testing.T) {
 	for _, method := range strings.Fields("settings_write scores_set tools_mcp_add tools_mcp_remove tools_mcp_test tools_mcp_list standing_orders") {
 		covered[method] = false
 	}
-	// These are physical owner consent or UI transport, not missing backend
-	// operations. The owner approves an app in Settings.
+	// These reads have a first-class CTO tool that covers them (Wave 5C-1):
+	// agent_graph_read, agent_settings_read and agent_protected_providers_get.
 	exceptions := map[string]string{
+		"graph_get":               "the CTO reads the graph with agent_graph_read",
+		"graph_view":              "the CTO reads the graph with agent_graph_read",
+		"node_settings_get":       "the CTO reads settings with agent_settings_read",
+		"settings_owner_read":     "the CTO reads settings with agent_settings_read",
+		"protected_providers_get": "the CTO reads protected providers with agent_protected_providers_get",
+		// These are physical owner consent or UI transport, not missing backend
+		// operations. The owner approves an app in Settings.
 		"apps.list":           "the owner's Settings reads it",
 		"apps.approve":        "the owner approves the app in Settings",
 		"apps.grant":          "the owner's app actions stay in Settings",
@@ -315,22 +322,6 @@ func TestCTOPrivateRestoreDoesNotMoveHome(t *testing.T) {
 	agent, found, err := g.gw.Store().Agent(sid)
 	if err != nil || !found || agent.NodeID != home.cfg.NodeID {
 		t.Fatalf("CTO home changed: %+v %v", agent, err)
-	}
-}
-
-func TestCTOOperatorArchivePreviewHasNoUndo(t *testing.T) {
-	for _, restore := range []bool{false, true} {
-		args, _ := json.Marshal(protocol.SessionsArchiveRequest{DryRun: true, Restore: restore})
-		audits := 0
-		_, err := runOwnerOperation("sessions_archive", args, "preview", func(string, json.RawMessage) (any, error) {
-			return protocol.SessionsArchiveResult{Count: 1}, nil
-		}, func(string) error { audits++; return nil }, func(string) error {
-			t.Fatal("preview created a mutation notice")
-			return nil
-		})
-		if err != nil || audits != 1 {
-			t.Fatalf("preview: audits=%d err=%v", audits, err)
-		}
 	}
 }
 

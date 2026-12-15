@@ -7,6 +7,7 @@ import (
 
 	"github.com/niparis/agent-net/internal/mcpserver"
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/toolcatalog"
 )
 
 func TestCTOOpsHavePurposeSchemaExampleAndGate(t *testing.T) {
@@ -168,8 +169,28 @@ func TestCTOOpsListPinsNoAliases(t *testing.T) {
 		}
 	}
 	ops := mcpserver.CTOOps()
-	if len(ops) != 63 {
-		t.Fatalf("expected 63 ops, got %d", len(ops))
+	if len(ops) != 50 {
+		t.Fatalf("expected 50 ops, got %d", len(ops))
+	}
+}
+
+// Wave 5C-1 removes the owner operations that a first-class CTO tool already
+// covers. The daemon handlers stay for the TUI and CLI; only the CTO op tier
+// and its allowlist drop the duplicates.
+func TestDuplicateOwnerOpsAreNotInTheCTOOpTier(t *testing.T) {
+	duplicates := strings.Fields("nodes list projects workers graph_get graph_view settings_owner_read protected_providers_get node_settings_get edge_set sessions_archive session_stop session_resume")
+	for _, name := range duplicates {
+		if _, ok := mcpserver.CTOOpByName(name); ok {
+			t.Errorf("cto_ops still lists duplicate op %s", name)
+		}
+		if _, ok := protocol.CTOOperatorMethods()[name]; ok {
+			t.Errorf("the CTO allowlist still carries duplicate op %s", name)
+		}
+	}
+	for _, name := range strings.Fields("agent_machines_find agent_sessions_find agent_projects_find agent_workers_find agent_graph_read agent_settings_read agent_protected_providers_get graph_change sessions_archive session_change") {
+		if !toolcatalog.Allows(toolcatalog.RoleCTO, name) {
+			t.Errorf("the CTO lost %s, which covers a removed op", name)
+		}
 	}
 }
 
