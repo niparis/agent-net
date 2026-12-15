@@ -242,19 +242,16 @@ func ctoWorkersFindParity(t *testing.T, g *testGateway, w *workerNode) {
 
 // withoutLastSeenAgo blanks the one field a read derives from the wall clock,
 // so two reads taken at different moments still compare on every other field.
-// It does the session and every item, because a read carries the same row in
-// both places.
+// It does every item returned by agent_sessions_find.
 func withoutLastSeenAgo(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var out map[string]any
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatalf("decode read: %v", err)
 	}
-	session, ok := out["session"].(map[string]any)
-	if !ok {
-		t.Fatalf("read has no session object: %s", raw)
+	if _, ok := out["session"]; ok {
+		t.Fatalf("read has a duplicate session object: %s", raw)
 	}
-	blankLastSeenAgo(t, session, "session", raw)
 	items, ok := out["items"].([]any)
 	if !ok {
 		t.Fatalf("read has no items array: %s", raw)
@@ -290,8 +287,8 @@ func TestWithoutLastSeenAgo(t *testing.T) {
 		for i, ago := range itemAgos {
 			items[i] = fmt.Sprintf(`{"id":"s%d","name":%q,"last_seen_ago":%q}`, i, name, ago)
 		}
-		return []byte(fmt.Sprintf(`{"items":[%s],"total":%d,"session":{"id":"s0","name":%q,"last_seen_ago":%q}}`,
-			strings.Join(items, ","), len(items), name, itemAgos[0]))
+		return []byte(fmt.Sprintf(`{"items":[%s],"total":%d}`,
+			strings.Join(items, ","), len(items)))
 	}
 	first := withoutLastSeenAgo(t, read([]string{"0s ago", "1s ago"}, "parity"))
 	second := withoutLastSeenAgo(t, read([]string{"1s ago", "2s ago"}, "parity"))

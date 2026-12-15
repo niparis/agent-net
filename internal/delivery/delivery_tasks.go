@@ -730,10 +730,11 @@ func (s *Store) StoreStepTaskMessages(targets []TaskTarget) (protocol.Message, e
 
 func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch bool) (protocol.Message, error) {
 	type notice struct {
-		targets    []TaskTarget
-		body, line string
-		order      string
-		isReminder bool
+		targets                []TaskTarget
+		body, line             string
+		project, bar, doneLine string
+		order                  string
+		isReminder             bool
 	}
 	type details struct {
 		change   protocol.Change
@@ -839,6 +840,51 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		return stepIndex(da.pipeline, ta.ref) < stepIndex(db.pipeline, tb.ref)
 	})
 	var notices []notice
+	bars := map[string]string{}
+	sessionProjects := map[string]string{}
+	barFor := func(project, session string, refs []protocol.StepRef) string {
+		if !stepChecksDone(refs) {
+			return ""
+		}
+		bar, ok := bars[project]
+		if !ok {
+			rules, err := s.deps.BarRules(project)
+			if err == nil {
+				bar = protocol.BarStepSection(rules)
+			}
+			bars[project] = bar
+		}
+		if bar == "" {
+			return ""
+		}
+		memberProject, ok := sessionProjects[session]
+		if !ok && s.deps.SessionProject != nil {
+			memberProject, _ = s.deps.SessionProject(session)
+			sessionProjects[session] = memberProject
+		}
+		if memberProject != "" && memberProject == project {
+			return "Project rules: check B1..Bn in your charter."
+		}
+		return bar
+	}
+	contract := func(project, step, bar string) string {
+		text := s.stepContract(project, step, false)
+		if bar != "" {
+			text += "\n  " + strings.ReplaceAll(bar, "\n", "\n  ")
+		}
+		return text
+	}
+	contracts := func(project string, refs []protocol.StepRef, bar string) string {
+		var lines []string
+		for _, ref := range refs {
+			section := ""
+			if stepChecksDone([]protocol.StepRef{ref}) {
+				section, bar = bar, ""
+			}
+			lines = append(lines, "step: "+ref.String()+"\n"+contract(project, ref.Step, section))
+		}
+		return strings.Join(lines, "\n")
+	}
 	seen := map[string]bool{}
 	isBatch := forceBatch || len(targets) > 1
 	for i, t := range queue {
@@ -888,6 +934,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			group = append(group, queue[paired])
 			run = append(run, ref)
 		}
+		bar := barFor(c.Project, t.session, run)
 		displayOwner := taskDisplayOwner(t.owner)
 		readyNote := stepReadyNote(time.Unix(t.createdAt, 0), run)
 		if !firstReady {
@@ -933,7 +980,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 					reminderNote = "\n" + readyNote
 				}
 				body = fmt.Sprintf("%s%s\nchange: %s\nproject: %s\nbranch: %s\nrevision: %d\ncommit: %s\nuncommitted: %t\nstep: %s\nowner: %s\ntitle: %s\ndiff stat:\n%s\nevidence: %s\nreport fields: %s",
-					header, reminderNote, c.ID, protocol.NeutralizeMarkers(c.Project), protocol.NeutralizeMarkers(c.Branch), c.Revision, commit, c.Uncommitted, t.ref.String()+"\n"+s.StepContract(c.Project, t.ref.Step), protocol.NeutralizeMarkers(displayOwner),
+					header, reminderNote, c.ID, protocol.NeutralizeMarkers(c.Project), protocol.NeutralizeMarkers(c.Branch), c.Revision, commit, c.Uncommitted, t.ref.String()+"\n"+contract(c.Project, t.ref.Step, bar), protocol.NeutralizeMarkers(displayOwner),
 					protocol.NeutralizeMarkers(c.Title), protocol.NeutralizeMarkers(stat), protocol.NeutralizeMarkers(string(encoded)), strings.Join(d.pipeline.ReportFields(t.ref), ", "))
 				if doneText := changeDoneText(c, []protocol.StepRef{t.ref}); doneText != "" {
 					body += "\n" + doneText
@@ -949,8 +996,8 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			if !isBatch {
 				body += "\n" + protocol.FrictionReportLine
 			}
-			line += "\n" + s.StepContract(c.Project, t.ref.Step) + "\n" + protocol.FrictionReportLine
-			notices = append(notices, notice{targets: group, body: body, line: line, isReminder: t.isReminder})
+			line += "\n" + contract(c.Project, t.ref.Step, "")
+			notices = append(notices, notice{targets: group, body: body, line: line, project: c.Project, bar: bar, doneLine: changeDoneLine(c, run), isReminder: t.isReminder})
 			continue
 		}
 		isReminder, allReminder := false, true
@@ -1014,7 +1061,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			reminderNote = "\n" + readyNote
 		}
 		body := fmt.Sprintf("%s%s\nchange: %s\nproject: %s\nbranch: %s\nrevision: %d\ncommit: %s\nuncommitted: %t\nsteps: %s\nowner: %s\ntitle: %s\ndiff stat:\n%s\nevidence: %s\nreport fields:\n%s",
-			header, reminderNote, c.ID, protocol.NeutralizeMarkers(c.Project), protocol.NeutralizeMarkers(c.Branch), c.Revision, commit, c.Uncommitted, steps+"\n"+s.StepContracts(c.Project, run), protocol.NeutralizeMarkers(displayOwner),
+			header, reminderNote, c.ID, protocol.NeutralizeMarkers(c.Project), protocol.NeutralizeMarkers(c.Branch), c.Revision, commit, c.Uncommitted, steps+"\n"+contracts(c.Project, run, bar), protocol.NeutralizeMarkers(displayOwner),
 			protocol.NeutralizeMarkers(c.Title), protocol.NeutralizeMarkers(stat), protocol.NeutralizeMarkers(string(encoded)), strings.Join(fields, "\n"))
 		if doneText := changeDoneText(c, run); doneText != "" {
 			body += "\n" + doneText
@@ -1027,8 +1074,8 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			line += doneLine
 		}
 		body += "\n" + protocol.FrictionReportLine
-		line += "\n" + s.StepContracts(c.Project, run) + "\n" + protocol.FrictionReportLine
-		notices = append(notices, notice{targets: group, body: body, line: line, order: order, isReminder: isReminder})
+		line += "\n" + contracts(c.Project, run, "")
+		notices = append(notices, notice{targets: group, body: body, line: line, project: c.Project, bar: bar, doneLine: changeDoneLine(c, run), order: order, isReminder: isReminder})
 	}
 	if len(notices) == 0 {
 		return protocol.Message{}, nil
@@ -1093,8 +1140,21 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			header = "[agent-net step task reminders]"
 		}
 		lines := []string{header}
+		seenDone, seenBar := map[string]bool{}, map[string]bool{}
 		for _, item := range included {
-			lines = append(lines, item.line)
+			line := item.line
+			change := item.targets[0].id
+			if item.doneLine != "" {
+				if seenDone[change] {
+					line = strings.Replace(line, item.doneLine, "", 1)
+				}
+				seenDone[change] = true
+			}
+			lines = append(lines, line)
+			if item.bar != "" && !seenBar[item.project] {
+				lines = append(lines, item.bar)
+				seenBar[item.project] = true
+			}
 		}
 		for _, item := range included {
 			if item.order == "" {
@@ -1106,7 +1166,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 			}
 			lines = append(lines, prefix+"Claim and report each step in order: "+item.order+".")
 		}
-		lines = append(lines, "Claim each task with agent_step_claim before starting, then report the result with agent_step_report from your session. Use agent_changes_find for change details.")
+		lines = append(lines, "Claim each task with agent_step_claim before starting, then report the result with agent_step_report from your session. Use agent_changes_find for change details.", protocol.FrictionReportLine)
 		m.Body = strings.Join(lines, "\n")
 	}
 	if _, err = tx.Exec(`INSERT INTO messages(id,conversation_id,parent_id,sender,recipient,type,body,hop,idem_key,created_at,expires_at,state)
@@ -1756,6 +1816,10 @@ func (s *Store) DeliverReviewerTask(changeID string, ref protocol.StepRef, revie
 }
 
 func (s *Store) StepContract(project, step string) string {
+	return s.stepContract(project, step, true)
+}
+
+func (s *Store) stepContract(project, step string, includeBar bool) string {
 	snap, err := s.deps.Settings()
 	if err != nil {
 		return "contract: unavailable"
@@ -1763,7 +1827,7 @@ func (s *Store) StepContract(project, step string) string {
 	key := "delivery.contract." + step
 	text := protocol.NeutralizeMarkers(snap.String(key, settings.Where{Repo: project}))
 	// The accept and review steps check the diff against the project's bar.
-	if step == protocol.StepAccept || step == protocol.StepReview {
+	if includeBar && (step == protocol.StepAccept || step == protocol.StepReview) {
 		if rules, err := s.deps.BarRules(project); err == nil {
 			if bar := protocol.BarStepSection(rules); bar != "" {
 				text += "\n" + bar
@@ -1771,13 +1835,6 @@ func (s *Store) StepContract(project, step string) string {
 		}
 	}
 	return "contract:\n  " + strings.ReplaceAll(text, "\n", "\n  ")
-}
-func (s *Store) StepContracts(project string, refs []protocol.StepRef) string {
-	var lines []string
-	for _, ref := range refs {
-		lines = append(lines, "step: "+ref.String()+"\n"+s.StepContract(project, ref.Step))
-	}
-	return strings.Join(lines, "\n")
 }
 
 // CallerOnlyHolds tells which caller step tasks are kept from the dispatch.

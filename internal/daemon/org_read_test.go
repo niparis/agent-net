@@ -9,7 +9,7 @@ import (
 )
 
 // The CTO's agent_graph_read with root reads one subtree of the org tree,
-// and each Agent row says whom it reports to; agent_session_get says it for
+// and each Agent row says whom it reports to; agent_sessions_find says it for
 // a session. org-lead leads its Repo, so it reports to the CTO; org-member
 // works in that Repo, so it reports to org-lead (decision 0205).
 // Run with -v to see both answers.
@@ -61,12 +61,12 @@ func TestCTOGraphReadRootIsOneSubtree(t *testing.T) {
 	}
 	raw, _ = json.Marshal(res)
 	var row struct {
-		Session struct {
+		Items []struct {
 			ReportsTo string `json:"reports_to"`
-		} `json:"session"`
+		} `json:"items"`
 	}
-	if err := json.Unmarshal(raw, &row); err != nil || row.Session.ReportsTo != "org-lead (lead session org-lead)" {
-		t.Fatalf("agent_session_get: %s %v", raw, err)
+	if err := json.Unmarshal(raw, &row); err != nil || len(row.Items) != 1 || row.Items[0].ReportsTo != "org-lead (lead session org-lead)" {
+		t.Fatalf("agent_sessions_find: %s %v", raw, err)
 	}
-	t.Logf("agent_session_get org-member: %s", raw)
+	t.Logf("agent_sessions_find org-member: %s", raw)
 }

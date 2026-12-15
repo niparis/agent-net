@@ -97,6 +97,13 @@ func (s *Store) delivery() *delivery.Store {
 			Settings:   s.SettingsSnapshot,
 			SettingsTx: func(tx *sql.Tx) (settings.Snapshot, error) { return s.settingsSnapshotTx(tx) },
 			BarRules:   s.BarRules,
+			SessionProject: func(session string) (string, error) {
+				c, err := s.resolveSessionContext(session)
+				if err != nil || c.CallerContext || c.Repo != c.Project {
+					return "", err
+				}
+				return c.Repo, nil
+			},
 			MachineFacts: func(c protocol.Change, session string) string {
 				if s.machineFacts == nil {
 					return ""

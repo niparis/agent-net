@@ -2,6 +2,11 @@
 # Replay worker notices through temporary gateway fixtures and the TUI renderer.
 set -eu
 cd "$(dirname "$0")/.."
+compact_only=false
+if [ "${1:-}" = "--compact" ]; then
+	compact_only=true
+	shift
+fi
 dispatch_only=false
 if [ "${1:-}" = "--dispatch" ]; then
 	dispatch_only=true
@@ -34,6 +39,16 @@ AGENT_NET_PROOF_DIR="$(cd "$AGENT_NET_PROOF_DIR" && pwd)"
 export AGENT_NET_PROOF_BUILD
 AGENT_NET_PROOF_BUILD="$(git rev-parse HEAD)"
 printf 'Build: %s\n' "$AGENT_NET_PROOF_BUILD"
+if "$compact_only"; then
+	printf 'Step: receive a worker hand-back and its accept task\n'
+	go test ./internal/gateway -count=1 -run '^TestWorkerHandbackCombinesCallerStepTask$' -v
+	printf 'Step: receive an accept and review hand-back with five outcomes and fourteen rules\n'
+	go test ./internal/gateway -count=1 -run '^TestMessageSizeScenario$' -v
+	printf 'Step: open and scroll the hand-back at 80x24 and 120x34\n'
+	AGENT_NET_PROOF_MESSAGE=worker-handback go test ./internal/tui -count=1 -run '^TestWorkerNoticesProofScenario$' -v
+	printf 'Frames: %s\nErrors: none\n' "$AGENT_NET_PROOF_DIR"
+	exit
+fi
 if "$dispatch_only"; then
 	printf 'Step: submit a burst and wait for its last task\n'
 	printf 'Step: submit a change while another dispatch is blocked, then receive its hand-back\n'

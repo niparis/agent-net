@@ -39,13 +39,24 @@ func TestGraphReadKeepsTheOrgTree(t *testing.T) {
 // agent_sessions_find with session keeps the two org lines through the output schema.
 func TestSessionGetKeepsTheOrgLines(t *testing.T) {
 	cs := connect(t, func(_ context.Context, method string, _ any) (json.RawMessage, error) {
-		return json.RawMessage(`{"items":[{"id":"s_1","name":"s01","kind":"agent","machine":"research","project":"housing","harness":"claude","model":"standard","online":true,"status":"idle","task":"","last_seen":"2026-01-01T12:00:00Z","task_started":null,"reports_to":"lead (lead session main)","also_answers_to":"chief (asks)"}],"total":1,"session":{"id":"s_1","name":"s01","kind":"agent","machine":"research","project":"housing","harness":"claude","model":"standard","online":true,"status":"idle","task":"","last_seen":"2026-01-01T12:00:00Z","task_started":null,"reports_to":"lead (lead session main)","also_answers_to":"chief (asks)"}}`), nil
+		return json.RawMessage(`{"items":[{"id":"s_1","name":"s01","kind":"agent","machine":"research","project":"housing","harness":"claude","model":"standard","online":true,"status":"idle","task":"","last_seen":"2026-01-01T12:00:00Z","task_started":null,"reports_to":"lead (lead session main)","also_answers_to":"chief (asks)"}],"total":1}`), nil
 	})
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "agent_sessions_find", Arguments: map[string]any{"session": "s_1"}})
 	if err != nil || res.IsError {
 		t.Fatalf("%+v %v", res, err)
 	}
-	session := res.StructuredContent.(map[string]any)["session"].(map[string]any)
+	out := res.StructuredContent.(map[string]any)
+	if _, ok := out["session"]; ok {
+		t.Fatalf("unexpected duplicate session: %+v", out)
+	}
+	items, ok := out["items"].([]any)
+	if !ok || len(items) != 1 {
+		t.Fatalf("items: %+v", out)
+	}
+	session, ok := items[0].(map[string]any)
+	if !ok {
+		t.Fatalf("session item: %+v", items[0])
+	}
 	if session["reports_to"] != "lead (lead session main)" || session["also_answers_to"] != "chief (asks)" {
 		t.Fatalf("org lines lost: %+v", session)
 	}

@@ -332,7 +332,7 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `agent_protected_providers_get` | cto | Read protected providers. Owner only. | - |
 | `agent_protected_providers_set` | cto | Set protected providers and reason. Owner only; ask the owner before changing this setting. | - |
 | `agent_session_get` | bot | Read one session's profile: folder, branch, charter, rules, delegation, worker facts. Use agent_sessions_find when the ID or name is unknown. | - |
-| `agent_sessions_find` | agent, worker, cto, bot | Find sessions by machine, project, harness, model, kind, online state or text, or read one session in full by id or session. | - |
+| `agent_sessions_find` | agent, worker, cto, bot | Find sessions by machine, project, harness, model, kind, online state or text, or read one session in full by id or session in items. | - |
 | `agent_settings_read` | agent, worker, cto, bot | Read settings, values, sources and history by key, repo or named target. A target names level network, repo or agent; a name is looked up only in that kind. | - |
 | `agent_step_claim` | agent | Claim a ready node-owned delivery step before starting it. The first eligible session to claim or report it takes it. Name the exact commit in the task. The caller may set reviewer to hand an accept or review step to another session. | - |
 | `agent_step_report` | agent | Report a delivery step you own: pass, fail with findings, needs_owner, or close without merge (the caller may close at any step, with a note). Name the exact commit you checked. With owner_words, record the owner's approval of an approve step, quoting what he typed in any session. Send reports for several steps. The reply is short; agent_changes_find has the change. | - |

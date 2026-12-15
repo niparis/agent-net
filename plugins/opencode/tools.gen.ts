@@ -1283,7 +1283,7 @@ export const TOOL_CATALOG = [
   },
   {
     "name": "agent_sessions_find",
-    "description": "Find sessions by machine, project, harness, model, kind, online state or text, or read one session in full by id or session.",
+    "description": "Find sessions by machine, project, harness, model, kind, online state or text, or read one session in full by id or session in items.",
     "inputSchema": {
       "type": "object",
       "properties": {

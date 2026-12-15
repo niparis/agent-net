@@ -76,7 +76,7 @@ const server = createServer((conn) => {
       }
       const result =
         line.method === "hello" && announcedSessions.has(line.params.native_id) ? { announced: true }
-        : charterReply && line.method === "sessions_find" ? { items: [charterReply], total: 1, session: charterReply }
+        : charterReply && line.method === "sessions_find" ? { items: [charterReply], total: 1 }
         : graphReply && line.method === "agent_graph" ? graphReply
         : line.method === "project_add"
           ? { machine: "mac", dry_run: !!line.params.dry_run,

@@ -320,9 +320,8 @@ func (s *Store) FindSessions(p protocol.SessionsFindRequest) (protocol.SessionsP
 			return protocol.SessionsPage{}, err
 		}
 		return protocol.SessionsPage{
-			Items:   []protocol.SessionRow{res.Session},
-			Total:   1,
-			Session: &res.Session,
+			Items: []protocol.SessionRow{res.Session},
+			Total: 1,
 		}, nil
 	}
 	kinds, err := checkKinds(p.Kind)

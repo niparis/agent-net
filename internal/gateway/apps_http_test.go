@@ -516,7 +516,8 @@ func TestBotMessagesAndSessions(t *testing.T) {
 	}
 	profile := botCall(t, s, "agent_session_get", map[string]any{"session": bot})
 	profileBytes, _ := json.Marshal(profile)
-	if !strings.Contains(string(profileBytes), `"kind":"bot"`) {
+	profileSession, ok := profile["session"].(map[string]any)
+	if !ok || profileSession["id"] != bot || profileSession["kind"] != "bot" {
 		t.Fatalf("bot profile: %s", profileBytes)
 	}
 	defaults, err := g.store.FindSessions(protocol.SessionsFindRequest{})
