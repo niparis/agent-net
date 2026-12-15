@@ -735,6 +735,10 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		project, bar, doneLine string
 		order                  string
 		isReminder             bool
+		// first marks a notice that hands the session work it has not been
+		// told of yet. A batch that holds one is a task batch, whatever
+		// reminders travel with it.
+		first bool
 	}
 	type details struct {
 		change   protocol.Change
@@ -997,7 +1001,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 				body += "\n" + protocol.FrictionReportLine
 			}
 			line += "\n" + contract(c.Project, t.ref.Step, "")
-			notices = append(notices, notice{targets: group, body: body, line: line, project: c.Project, bar: bar, doneLine: changeDoneLine(c, run), isReminder: t.isReminder})
+			notices = append(notices, notice{targets: group, body: body, line: line, project: c.Project, bar: bar, doneLine: changeDoneLine(c, run), isReminder: t.isReminder, first: !t.isReminder})
 			continue
 		}
 		isReminder, allReminder := false, true
@@ -1075,7 +1079,7 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 		}
 		body += "\n" + protocol.FrictionReportLine
 		line += "\n" + contracts(c.Project, run, "")
-		notices = append(notices, notice{targets: group, body: body, line: line, project: c.Project, bar: bar, doneLine: changeDoneLine(c, run), order: order, isReminder: isReminder})
+		notices = append(notices, notice{targets: group, body: body, line: line, project: c.Project, bar: bar, doneLine: changeDoneLine(c, run), order: order, isReminder: isReminder, first: !allReminder})
 	}
 	if len(notices) == 0 {
 		return protocol.Message{}, nil
@@ -1128,15 +1132,18 @@ func (s *Store) StoreStepTaskMessagesInternal(targets []TaskTarget, forceBatch b
 	if len(included) == 1 && included[0].body != "" {
 		m.Body = included[0].body
 	} else {
-		hasReminder := false
+		// Only a batch of reminders alone says so. A batch that hands out work
+		// the session has not seen yet is a task batch, even when a reminder
+		// due within the lookahead travels with it.
+		allReminders := true
 		for _, item := range included {
-			if item.isReminder {
-				hasReminder = true
+			if item.first {
+				allReminders = false
 				break
 			}
 		}
 		header := "[agent-net step tasks]"
-		if hasReminder {
+		if allReminders {
 			header = "[agent-net step task reminders]"
 		}
 		lines := []string{header}
