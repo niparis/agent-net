@@ -686,11 +686,6 @@ func (s *Store) buildPlaceIndex(repos []RepoRecord, agents []AgentRecord) (*org.
 	return s.org().BuildPlaceIndex(repos, agents)
 }
 
-// routeLead is the store's path: it reads the store's busy callback.
-func (s *Store) routeLead(tx *sql.Tx, m *protocol.Message, now time.Time) (string, error) {
-	return s.org().RouteLead(tx, m, now)
-}
-
 // Package functions.
 
 func loadMergerLeads(q leadDB, caller string) (mergerLeads, error) {
@@ -763,12 +758,6 @@ func agentLeadsAnythingQ(q leadDB, agent string) (bool, error) {
 
 func repoLeadQ(q leadDB, repoID, excludeSession string) (lead string, held bool, err error) {
 	return org.RepoLeadQ(q, repoID, excludeSession)
-}
-
-// routeLead is the package path the tests call: the busy reader is the
-// gateway's own, so no store is needed.
-func routeLead(tx *sql.Tx, m *protocol.Message, now time.Time) (string, error) {
-	return org.RouteLeadWith(tx, m, now, busyForText)
 }
 
 // firstNonEmpty returns the first value that is not empty. The body lives in

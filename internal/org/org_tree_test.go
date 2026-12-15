@@ -399,7 +399,7 @@ func logLine(event string, kv ...any) string {
 	return line
 }
 
-func TestLeadRouteAndAddressResolution(t *testing.T) {
+func TestLeadAddressResolution(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	s := newTestStore(t, StoreDeps{
 		ResolveRoleAddress: func(q Querier, recipient string) (string, bool, error) {
@@ -418,42 +418,6 @@ func TestLeadRouteAndAddressResolution(t *testing.T) {
 	addSession(t, s, "s_m", "claude", "m", "demo", "", true, 12)
 	addSession(t, s, "s_out", "claude", "x", "other", "", true, 13)
 	pinLead(t, s, "demo", "s_demo")
-
-	routed := func(from, to, typ string) (protocol.Message, string, error) {
-		tx, err := s.db.Begin()
-		must(t, err)
-		defer tx.Rollback()
-		m := protocol.Message{From: from, To: to, Type: typ, Body: "hello"}
-		note, err := s.RouteLead(tx, &m, now)
-		return m, note, err
-	}
-
-	// A request from outside the Repo goes to the Repo's lead session.
-	m, note, err := routed("s_out", "s_m", protocol.TypeRequest)
-	must(t, err)
-	if m.To != "s_demo" || !strings.Contains(note, "Redirected to Demo") {
-		t.Fatalf("outside request routed to %q (%q), want the lead", m.To, note)
-	}
-	// A request from inside the Repo stays with its member.
-	m, note, err = routed("s_demo", "s_m", protocol.TypeRequest)
-	must(t, err)
-	if m.To != "s_m" || note != "" {
-		t.Fatalf("same-Repo request routed to %q (%q), want as addressed", m.To, note)
-	}
-	// A reply always reaches the session it answers.
-	m, _, err = routed("s_out", "s_m", protocol.TypeReply)
-	must(t, err)
-	if m.To != "s_m" {
-		t.Fatalf("reply routed to %q, want the addressed member", m.To)
-	}
-	// A waiting lead gives way to its other live session.
-	execSQL(t, s, `UPDATE sessions SET waiting='user' WHERE id='s_demo'`)
-	m, note, err = routed("s_out", "s_m", protocol.TypeRequest)
-	must(t, err)
-	if m.To != "s_demo2" || !strings.Contains(m.Body, "waiting for its user") {
-		t.Fatalf("waiting lead routed to %q (%q), want the fallback session", m.To, m.Body)
-	}
-	execSQL(t, s, `UPDATE sessions SET waiting='' WHERE id='s_demo'`)
 
 	// Addresses: a repo address picks the lead, a session name picks itself,
 	// and a role address is resolved before either.

@@ -2359,22 +2359,9 @@ func (g *Gateway) prepareDelivery(ctx context.Context, nodeID string, m protocol
 			return m, nil, false
 		}
 	}
-	// The gateway, and only the gateway, says whether the recipient is trusted.
+	// Trust is a property of the receiving session.
 	m.RecipientTrust = false
-	if m.Type == protocol.TypeRequest {
-		rule, err := g.store.RequestRule(m.From, m.To)
-		if err != nil {
-			g.logLine("error", "where", "request rule", "err", err)
-			return m, nil, false
-		}
-		if rule == "ask" && !m.OwnerApproved {
-			if _, err := g.store.db.Exec(`UPDATE messages SET state='held' WHERE id=? AND state IN ('stored','dispatched')`, m.ID); err != nil {
-				g.logLine("error", "where", "hold message", "err", err)
-			}
-			return m, nil, false
-		}
-		m.RecipientTrust = rule == "auto"
-	} else if a, ok, err := g.store.Agent(m.To); err == nil && ok {
+	if a, ok, err := g.store.Agent(m.To); err == nil && ok {
 		m.RecipientTrust = a.PeerTrust
 	}
 	// The sender identity comes from the stored session, never the message.
@@ -2390,13 +2377,7 @@ func (g *Gateway) prepareDelivery(ctx context.Context, nodeID string, m protocol
 	// The relation from the sender's node to the recipient's node is graph
 	// data, computed here and never set by a sender (decision 0022).
 	m.RecipientRelation = g.relationForDelivery(m)
-	// The order and advice labels come from the tree, never from the body.
 	m.AuthorityNote = ""
-	if note, err := g.store.authorityNote(m); err != nil {
-		g.logLine("error", "where", "authority note", "err", err)
-	} else {
-		m.AuthorityNote = note
-	}
 	// The notes on cited messages are agent-net's own text (decision 0121),
 	// and so is the note on a message moved from a stood-down session.
 	m.CitedNotes = nil

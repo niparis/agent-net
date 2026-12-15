@@ -2433,12 +2433,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 			return msg, false, err
 		}
 	}
-	if route != nil && p.LeadAddress == "" {
-		*route, err = s.routeLead(tx, &m, s.now())
-		if err != nil {
-			return msg, false, err
-		}
-	}
 	if route != nil && requested != m.To && live == m.To {
 		if *route != "" {
 			*route += "\n"
@@ -2463,7 +2457,7 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 			*route += note
 		}
 	}
-	// Apply this after lead and legacy routing, against the actual recipient.
+	// Apply this after resolving the recipient.
 	// A reply remains permitted throughout a CTO-started conversation.
 	if m.To == ctoID && ctoID != "" {
 		var harness string
@@ -2509,17 +2503,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 			return msg, false, reject("The CTO only takes replies. Ask your owner, or wait for the CTO to ask you.")
 		}
 	}
-	if m.Type == protocol.TypeRequest && !m.FromCTO && m.To != ctoID {
-		rule, err := requestRuleTx(tx, m.From, m.To)
-		if err != nil {
-			return msg, false, err
-		}
-		if rule == "ask" {
-			m.State = protocol.StateHeld
-		} else if rule == "never" {
-			return msg, false, reject("refused by your user's rule")
-		}
-	}
 	if m.Hop > protocol.MaxHop {
 		return msg, false, reject("hop limit exceeded (%d)", protocol.MaxHop)
 	}
@@ -2529,18 +2512,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 	}
 	if n >= protocol.MaxConvMessages {
 		return msg, false, reject("conversation budget exceeded (%d messages)", protocol.MaxConvMessages)
-	}
-	// The order flag counts only when the sender is above the recipient in the
-	// tree. Otherwise the message goes as a request and the sender is told.
-	if p.Order && route != nil {
-		if note, err := s.checkOrderFlag(tx, &m); err != nil {
-			return msg, false, err
-		} else if note != "" {
-			if *route != "" {
-				*route += "\n"
-			}
-			*route += note
-		}
 	}
 	// The manifest is stored on the message row; most messages have none.
 	filesJSON := ""
@@ -2577,13 +2548,6 @@ func (s *Store) storeMessage(p protocol.MsgSend, route *string, verified *string
 		m.IdempotencyKey, m.CreatedAt.UnixNano(), m.ExpiresAt.UnixNano(), m.State, m.FromCTO, m.OwnerApproved, workerTask, m.IsOrder, m.Urgent, "", int64(0), filesJSON, progress, progressUntil, m.ApprovalNote)
 	if err != nil {
 		return msg, false, err
-	}
-	if m.State == protocol.StateHeld {
-		body := fmt.Sprintf("Held message %s from %s to %s needs owner approval:\n%s\nIf the owner agrees, answer it with held_answer, message_id %s, action a to deliver or r to refuse.",
-			m.ID, sessionLabel(tx, m.From), sessionLabel(tx, m.To), askFirstLine(m.Body, 400), m.ID)
-		if _, _, err := s.sendToCTO(tx, m.From, "held:"+m.ID, body); err != nil {
-			return msg, false, err
-		}
 	}
 
 	if len(p.Files) > 0 {

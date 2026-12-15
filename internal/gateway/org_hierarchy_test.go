@@ -7,8 +7,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// A Repo whose lead is cleared has no Repo lead in the tree, so
-// routing and the graph agree on that instead of the graph naming the owner.
+// Clearing a Repo lead must not make the graph name the owner as lead.
 func TestClearedRepoLeadIsNotTheRepoOwner(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)
@@ -33,7 +32,7 @@ func TestClearedRepoLeadIsNotTheRepoOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.To != helper || !strings.Contains(route, "No lead is set") {
+	if m.To != helper || route != "" {
 		t.Fatalf("request went to %s (%q), want the helper with no lead", m.To, route)
 	}
 	g, err := s.GraphForRefWithPlaces(&protocol.GraphRef{Kind: "repo", ID: "demo"}, true)
@@ -45,7 +44,7 @@ func TestClearedRepoLeadIsNotTheRepoOwner(t *testing.T) {
 		t.Fatal("repo node has no place")
 	}
 	if repo.Place.RepoLead != "" {
-		t.Fatalf("the graph names %q as the repo lead, but routing says no lead", repo.Place.RepoLead)
+		t.Fatalf("the graph names %q as the repo lead, after the lead was cleared", repo.Place.RepoLead)
 	}
 }
 
