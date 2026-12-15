@@ -38,11 +38,6 @@ settings:
     type: set
     levels: [network, repo]
     default: [accept, review, 'test:suite']
-    by_maturity:
-      experimental: [accept, review]
-      early: [accept, review]
-      mature: [accept, review, 'test:suite', 'test:tests_added']
-      critical: [accept, review, 'test:suite', 'test:tests_added', 'review:findings_open=0']
     live: true
   - key: delivery.pipeline.merge.approver
     description: Who approves the merge step.
@@ -51,7 +46,6 @@ settings:
     values: [none, delegate, owner]
     levels: [network, repo]
     default: none
-    by_maturity: {mature: delegate, critical: owner}
     live: true
   - key: delivery.pipeline.deploy.approver
     description: Who approves the deploy step.
@@ -60,7 +54,6 @@ settings:
     values: [none, delegate, owner]
     levels: [network, repo]
     default: none
-    by_maturity: {mature: delegate, critical: owner}
     live: true
   - key: workers.sandbox_level
     description: How far a worker's permissions are limited.
@@ -116,13 +109,6 @@ settings:
     kind: advice
     type: text
     levels: [repo, agent]
-    default: ""
-    live: true
-  - key: delivery.handback_check
-    description: Retired (decision 0164). The daemon no longer runs a hand-back check; the merge queue's CI is the single test gate. The value stays readable for old projects.
-    kind: rule
-    type: text
-    levels: [network, repo]
     default: ""
     live: true
   - key: sessions.compaction_threshold_percent

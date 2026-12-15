@@ -35,7 +35,7 @@ func TestSettingsSnapshotOfflineAndOrder(t *testing.T) {
 	if err != nil || string(e.Value) != `"none"` {
 		t.Fatalf("default %+v %v", e, err)
 	}
-	frame := []byte(`{"revision":5,"recipe":"x","values":[{"key":"delivery.pipeline.review.independent","level":"network","scope":"network","item":"","value":"family"},{"key":"future","level":"network","scope":"network","value":1}],"maturity":{}}`)
+	frame := []byte(`{"revision":5,"recipe":"x","values":[{"key":"delivery.pipeline.review.independent","level":"network","scope":"network","item":"","value":"family"},{"key":"future","level":"network","scope":"network","value":1}]}`)
 	if err = d.acceptSettingsSnapshot(frame, true); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestSettingsSnapshotOfflineAndOrder(t *testing.T) {
 	if string(e.Value) != `"family"` {
 		t.Fatal("accessor was mutable")
 	}
-	if err = d.acceptSettingsSnapshot([]byte(`{"revision":4,"values":[],"maturity":{}}`), false); err != nil {
+	if err = d.acceptSettingsSnapshot([]byte(`{"revision":4,"values":[]}`), false); err != nil {
 		t.Fatal(err)
 	}
 	if d.SettingsSnapshot().Revision != 5 {
@@ -70,14 +70,14 @@ func TestSettingsSnapshotOfflineAndOrder(t *testing.T) {
 	if d.SettingsSnapshot().Revision != 5 {
 		t.Fatal("lost offline snapshot")
 	}
-	if err = d.acceptSettingsSnapshot([]byte(`{"revision":2,"values":[],"maturity":{}}`), true); err != nil || d.SettingsSnapshot().Revision != 2 {
+	if err = d.acceptSettingsSnapshot([]byte(`{"revision":2,"values":[]}`), true); err != nil || d.SettingsSnapshot().Revision != 2 {
 		t.Fatalf("reconnect: %v", err)
 	}
 }
 
 func TestDeliveryPipelineCutoverSurvivesSnapshotValidation(t *testing.T) {
 	d := &Daemon{}
-	snap, err := d.cleanSettingsSnapshot([]byte(`{"revision":1,"delivery_cutover":true,"delivery_pipeline_cutover":true,"values":[{"key":"delivery.pipeline.merge.approver","level":"repo","scope":"demo","item":"","value":"owner"}],"maturity":{}}`))
+	snap, err := d.cleanSettingsSnapshot([]byte(`{"revision":1,"delivery_cutover":true,"delivery_pipeline_cutover":true,"values":[{"key":"delivery.pipeline.merge.approver","level":"repo","scope":"demo","item":"","value":"owner"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestDeliveryPipelineCutoverSurvivesSnapshotValidation(t *testing.T) {
 
 func TestDeliveryAssignmentsSurviveSnapshotValidation(t *testing.T) {
 	d := &Daemon{}
-	snap, err := d.cleanSettingsSnapshot([]byte(`{"revision":1,"delivery_cutover":true,"delivery_pipeline_cutover":true,"delivery_assignments":[{"project":"demo","step":"approve","for":"merge","node":"reviewer","kind":"approves"}],"values":[],"maturity":{}}`))
+	snap, err := d.cleanSettingsSnapshot([]byte(`{"revision":1,"delivery_cutover":true,"delivery_pipeline_cutover":true,"delivery_assignments":[{"project":"demo","step":"approve","for":"merge","node":"reviewer","kind":"approves"}],"values":[]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestSettingsSnapshotLinkIgnoresUnknownFrames(t *testing.T) {
 		defer ws.CloseNow()
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		for _, frame := range []string{`{"type":"settings.sync","revision":9,"values":[{"key":"delivery.pipeline.review.independent","level":"network","scope":"network","value":"family"}],"maturity":{}}`, `{"type":"future.unknown"}`, `{"type":"node.name","hostname":"fixture"}`} {
+		for _, frame := range []string{`{"type":"settings.sync","revision":9,"values":[{"key":"delivery.pipeline.review.independent","level":"network","scope":"network","value":"family"}]}`, `{"type":"future.unknown"}`, `{"type":"node.name","hostname":"fixture"}`} {
 			if err = ws.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
 				sent <- err
 				return
@@ -156,9 +156,9 @@ func TestSettingsDropsCutGuidanceRows(t *testing.T) {
 	defer st.close()
 	d := &Daemon{st: st}
 	frames := []string{
-		`{"revision":1,"values":[],"maturity":{}}`,
-		`{"revision":2,"values":[{"key":"guidance.peer_help_direct","level":"network","scope":"network","value":"Answer {{reply}}."}],"maturity":{}}`,
-		`{"revision":3,"values":[{"key":"guidance.intro_text","level":"network","scope":"network","value":"Answer {{reply}}."}],"maturity":{}}`,
+		`{"revision":1,"values":[]}`,
+		`{"revision":2,"values":[{"key":"guidance.peer_help_direct","level":"network","scope":"network","value":"Answer {{reply}}."}]}`,
+		`{"revision":3,"values":[{"key":"guidance.intro_text","level":"network","scope":"network","value":"Answer {{reply}}."}]}`,
 	}
 	for _, f := range frames {
 		if err := d.acceptSettingsSnapshot([]byte(f), false); err != nil {
@@ -377,24 +377,24 @@ func TestSettingsLegacyGraphOverridesBeforeDeliverySync(t *testing.T) {
 	overrides := map[string]string{protocol.SettingMergeAuthority: protocol.MergeAsk, protocol.SettingDeployRule: protocol.DeployOwner}
 	check := func(name string) {
 		t.Helper()
-		got := protocol.NodeDefaultsWithSettings("growing", overrides, d.SettingsSnapshot(), "repo")
+		got := protocol.NodeRulesWithSettings(overrides, d.SettingsSnapshot(), "repo")
 		if got.MergeAuthority != protocol.MergeAsk || got.DeployRule != protocol.DeployOwner {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
 	check("before sync")
-	old, err := d.cleanSettingsSnapshot([]byte(`{"revision":4,"recipe":"old-recipe","values":[{"key":"delivery.merge_authority","level":"repo","scope":"repo","value":"full"}],"maturity":{}}`))
+	old, err := d.cleanSettingsSnapshot([]byte(`{"revision":4,"recipe":"old-recipe","values":[{"key":"delivery.merge_authority","level":"repo","scope":"repo","value":"full"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	d.settingsSnapshot.Store(&old)
 	check("pre-cutover snapshot")
-	modern, err := d.cleanSettingsSnapshot([]byte(`{"revision":5,"recipe":"current","delivery_cutover":true,"values":[],"maturity":{}}`))
+	modern, err := d.cleanSettingsSnapshot([]byte(`{"revision":5,"recipe":"current","delivery_cutover":true,"values":[]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	d.settingsSnapshot.Store(&modern)
-	got := protocol.NodeDefaultsWithSettings("growing", overrides, d.SettingsSnapshot(), "repo")
+	got := protocol.NodeRulesWithSettings(overrides, d.SettingsSnapshot(), "repo")
 	if got.MergeAuthority != protocol.MergeFull || got.DeployRule != protocol.DeployBrief {
 		t.Fatalf("authoritative snapshot: %+v", got)
 	}
@@ -408,7 +408,7 @@ func TestSettingsDeliveryCutoverSurvivesOfflineRestart(t *testing.T) {
 	}
 	defer st.close()
 	d := &Daemon{st: st}
-	if err = d.acceptSettingsSnapshot([]byte(`{"revision":1,"recipe":"current","delivery_cutover":true,"values":[],"maturity":{}}`), true); err != nil {
+	if err = d.acceptSettingsSnapshot([]byte(`{"revision":1,"recipe":"current","delivery_cutover":true,"values":[]}`), true); err != nil {
 		t.Fatal(err)
 	}
 	restarted := &Daemon{st: st}
@@ -428,7 +428,7 @@ func TestSettingsWorkerSandboxCutoverSurvivesOfflineRestart(t *testing.T) {
 	}
 	defer st.close()
 	d := &Daemon{st: st}
-	raw := []byte(`{"revision":1,"recipe":"current","worker_sandbox_cutover":true,"values":[{"key":"workers.sandbox_level","level":"repo","scope":"repo","value":"sandboxed"}],"maturity":{}}`)
+	raw := []byte(`{"revision":1,"recipe":"current","worker_sandbox_cutover":true,"values":[{"key":"workers.sandbox_level","level":"repo","scope":"repo","value":"sandboxed"}]}`)
 	if err = d.acceptSettingsSnapshot(raw, true); err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +437,7 @@ func TestSettingsWorkerSandboxCutoverSurvivesOfflineRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap := restarted.SettingsSnapshot()
-	if !snap.WorkerSandboxCutover || protocol.NodeDefaultsWithSettings("early", map[string]string{protocol.SettingWorkerSandbox: protocol.WorkersSandboxed}, snap, "repo").WorkerSandbox != protocol.WorkersSandboxed {
+	if !snap.WorkerSandboxCutover || protocol.NodeRulesWithSettings(map[string]string{protocol.SettingWorkerSandbox: protocol.WorkersSandboxed}, snap, "repo").WorkerSandbox != protocol.WorkersSandboxed {
 		t.Fatalf("lost sandbox snapshot: %+v", snap)
 	}
 }

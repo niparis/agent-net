@@ -17,7 +17,7 @@ func loopGraph(loop *protocol.LoopView) protocol.GraphView {
 	g := fakeGraph()
 	for i := range g.Nodes {
 		if g.Nodes[i].Name == "tenebrae" {
-			g.Nodes[i].Charter = protocol.Charter{Purpose: "Research library for the trading desk.", Maturity: "mature"}
+			g.Nodes[i].Charter = protocol.Charter{Purpose: "Research library for the trading desk."}
 			g.Nodes[i].Loop = loop
 		}
 	}

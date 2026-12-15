@@ -85,7 +85,6 @@ func TestSkillNamesRealSettings(t *testing.T) {
 		"## What matters: guide on tier 1, default the rest",
 		"15. **Auto compaction**",
 		"sessions.compaction_threshold_percent",
-		"delivery.handback_check",
 		"delivery.pipeline.merge.requires",
 		"delivery.pipeline.merge.approver",
 		"delivery.pipeline.deploy.approver",
@@ -98,7 +97,6 @@ func TestSkillNamesRealSettings(t *testing.T) {
 	}
 	for _, key := range []string{
 		"sessions.compaction_threshold_percent",
-		"delivery.handback_check",
 		"delivery.pipeline.merge.requires",
 		"delivery.pipeline.merge.approver",
 		"delivery.pipeline.deploy.approver",

@@ -157,7 +157,7 @@ func runGraphCommand(ctx context.Context, op graphCaller, out io.Writer, cmd str
 }
 
 func printCharter(out io.Writer, c protocol.Charter) {
-	for _, a := range []struct{ name, value string }{{"purpose", c.Purpose}, {"maturity", c.Maturity}, {"accepts", c.Accepts}, {"refuses", c.Refuses}, {"feature_requests", c.FeatureRequests}, {"consumers", c.Consumers}, {"escalate", c.Escalate}, {"needs", c.Needs}, {"notes", c.Notes}} {
+	for _, a := range []struct{ name, value string }{{"purpose", c.Purpose}, {"accepts", c.Accepts}, {"refuses", c.Refuses}, {"feature_requests", c.FeatureRequests}, {"consumers", c.Consumers}, {"escalate", c.Escalate}, {"needs", c.Needs}, {"notes", c.Notes}} {
 		if a.value != "" {
 			fmt.Fprintf(out, "  %s: %s\n", a.name, a.value)
 		}
@@ -165,7 +165,7 @@ func printCharter(out io.Writer, c protocol.Charter) {
 }
 
 func printNodeSettings(out io.Writer, res protocol.NodeSettingsResult) {
-	fmt.Fprintf(out, "%s (maturity %s)\n", res.Node, orDash(res.Maturity))
+	fmt.Fprintln(out, res.Node)
 	for _, setting := range protocol.NodeSettingNames() {
 		if value := res.Overrides[setting]; value != "" {
 			fmt.Fprintf(out, "  override %s: %s\n", setting, value)
@@ -180,11 +180,4 @@ func printNodeSettings(out io.Writer, res protocol.NodeSettingsResult) {
 	} {
 		fmt.Fprintf(out, "  effective %s: %s\n", a.name, a.value)
 	}
-}
-
-func orDash(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
 }

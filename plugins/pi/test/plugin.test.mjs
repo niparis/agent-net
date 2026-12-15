@@ -499,7 +499,7 @@ await test("agent_graph_read reads every charter and edge from the public graph"
   extension(p.api);
   replies.agent_graph = {
     nodes: [{
-      name: "shop", kind: "component", maturity: "mature", purpose: "Sells things",
+      name: "shop", kind: "component", purpose: "Sells things",
       charter: { purpose: "Sells things", accepts: ["bugs"] },
       rules: { deploy_rule: "owner", worker_sandbox: "no-network" },
     }],
@@ -807,7 +807,7 @@ const POLICY_TEXT =
 
 const CHARTER =
   "[agent-net] Your node's charter for cogforge, from agent-net:\n" +
-  "maturity: mature - careful with breaking changes.\n" +
+  "purpose: Careful with breaking changes.\n" +
   "Decide, do not defer: judge every request from another agent against this charter and decide.";
 
 async function startedWithModels(registry) {

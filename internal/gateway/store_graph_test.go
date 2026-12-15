@@ -20,8 +20,8 @@ func TestCharterStore(t *testing.T) {
 	if err := s.SetCharter("architect", "purpose", "hello\x00\nworld", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetCharter("architect", "maturity", "bad", "owner"); err == nil {
-		t.Fatal("invalid maturity accepted")
+	if err := s.SetCharter("architect", "maturity", "growing", "owner"); err == nil {
+		t.Fatal("retired maturity attribute accepted")
 	}
 	if err := s.SetCharter("architect", "purpose", strings.Repeat("a", protocol.CharterValueMaxBytes+1), "owner"); err == nil {
 		t.Fatal("oversize accepted")

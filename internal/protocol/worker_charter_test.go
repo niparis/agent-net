@@ -7,7 +7,7 @@ import (
 )
 
 func TestWorkerBriefCarriesTheCharterAfterTheProjectRules(t *testing.T) {
-	charter := "Charter of cogforge\nmaturity: mature - careful.\naccepts: generic endpoints."
+	charter := "Charter of cogforge\npurpose: careful.\naccepts: generic endpoints."
 	body := WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "fix the tests"}, "/state/wt", "agent-net/w1", "", "Use the project rules.", charter, WorkersSandboxed, "", settings.Snapshot{}, "")
 	rules := strings.Index(body, "Project rules for workers\n\nUse the project rules.")
 	got := strings.Index(body, charter)
@@ -25,19 +25,6 @@ func TestWorkerBriefCarriesTheCharterAfterTheProjectRules(t *testing.T) {
 	plain := WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "x"}, "", "", "", "rules", "", "", "", settings.Snapshot{}, "")
 	if strings.Contains(plain, "Charter of") {
 		t.Fatalf("an empty charter added text:\n%s", plain)
-	}
-}
-
-func TestWorkerBriefStatesTheNodesMaturityRules(t *testing.T) {
-	n := Node{Name: "cogforge", Kind: "component", Charter: Charter{Maturity: "mature - careful."}}
-	body := WorkerTaskBodyBrief("opencode", WorkerBrief{Notes: "fix the tests"}, "", "", "", "", CharterBrief(n), WorkersSandboxed, "", settings.Snapshot{}, "")
-	for _, want := range []string{
-		"maturity mature: run the suite and add tests for new behavior; merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the CTO (send your lead a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words; ask before deploying",
-		"permissions: NOT sandboxed",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("brief lacks %q:\n%s", want, body)
-		}
 	}
 }
 

@@ -27,7 +27,7 @@ func TestAutonomyIsOwnerOnlyAndEveryAgentCanReadIt(t *testing.T) {
 		t.Fatalf("agent changed autonomy: %v", err)
 	}
 	cli := cliClient(t, n)
-	cli.mustCall("charter_set", map[string]any{"node": "shop", "attr": "maturity", "value": "growing"})
+	cli.mustCall("charter_set", map[string]any{"node": "shop", "attr": "purpose", "value": "Sells things."})
 	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingAutonomy, "value": protocol.AutonomyWake})
 	if _, err := cli.call("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingAutonomy, "value": "always"}); err == nil {
 		t.Fatal("owner set an invalid autonomy value")
@@ -72,7 +72,7 @@ func TestAutonomyCTOChangeIsAProposal(t *testing.T) {
 	n := startNode(t, g, nodeOpts{cmdline: "/usr/bin/pi"})
 	helloPi(t, n, "proposal-shop", "/w/shop", true)
 	cli := cliClient(t, n)
-	cli.mustCall("charter_set", map[string]any{"node": "shop", "attr": "maturity", "value": "growing"})
+	cli.mustCall("charter_set", map[string]any{"node": "shop", "attr": "purpose", "value": "Sells things."})
 	ctx := context.Background()
 	value, err := n.d.runCTOToolRaw(ctx, "graph_change", json.RawMessage(`{"action":"settings_set","node":"shop","setting":"autonomy","value":"wake"}`))
 	if err != nil {

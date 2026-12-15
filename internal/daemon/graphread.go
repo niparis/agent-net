@@ -131,7 +131,7 @@ func (d *Daemon) charterBrief(ctx context.Context, project string) string {
 	var charter string
 	for _, n := range g.Nodes {
 		if n.Name == project {
-			charter = protocol.CharterBriefWithSettings(n, d.SettingsSnapshot())
+			charter = protocol.CharterBrief(n)
 			break
 		}
 	}

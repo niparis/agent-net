@@ -340,19 +340,15 @@ func (g *Gateway) botGraph(sid string, in map[string]any) (any, error) {
 	start, end, next := paging.page(len(all.Nodes))
 	nodes := make([]map[string]any, 0, end-start)
 	for _, n := range all.Nodes[start:end] {
-		purpose, maturity := "", n.Maturity
 		rules := map[string]string{}
 		for _, r := range n.Rules {
 			rules[r.Name] = r.Value
 		}
-		row := map[string]any{"name": n.Name, "kind": n.Kind, "maturity": maturity, "purpose": purpose, "rules": rules}
+		row := map[string]any{"name": n.Name, "kind": n.Kind, "purpose": "", "rules": rules}
 		if n.Charter != nil {
 			c := n.Charter
 			row["purpose"] = c.Purpose
-			if c.Maturity != "" {
-				row["maturity"] = c.Maturity
-			}
-			row["charter"] = protocol.ReadCharter{Maturity: c.Maturity, MaturityNote: c.MaturityNote, Rules: c.Rules, Escalate: c.Escalate, Sources: c.Sources, Purpose: c.Purpose, Accepts: charterList(c.Accepts), Refuses: charterList(c.Refuses), FeatureRequests: c.FeatureRequests}
+			row["charter"] = protocol.ReadCharter{Rules: c.Rules, Escalate: c.Escalate, Sources: c.Sources, Purpose: c.Purpose, Accepts: charterList(c.Accepts), Refuses: charterList(c.Refuses), FeatureRequests: c.FeatureRequests}
 		}
 		nodes = append(nodes, row)
 	}

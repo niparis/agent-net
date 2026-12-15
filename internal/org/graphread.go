@@ -161,10 +161,7 @@ func (s *Store) MergeRuleForSession(session string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if authority == protocol.ShorthandCustom && project != "" {
-		return authority, protocol.NodeDefaultsWithSettings(snap.Maturity[project], nil, snap, project).MergeText(), nil
-	}
-	return authority, protocol.MergeTextWithSettings(authority, snap), nil
+	return authority, protocol.MergeRuleText(authority, snap, project), nil
 }
 
 // SameNameNodes returns the typed agent nodes that share a name with the repo

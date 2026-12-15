@@ -12,18 +12,13 @@ import (
 	"github.com/coder/websocket"
 	"github.com/niparis/agent-net/internal/guidance"
 	"github.com/niparis/agent-net/internal/protocol"
+	"github.com/niparis/agent-net/internal/settings"
 )
 
 func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
 	ids, node := graphSessions(t, s, "sender", "receiver")
-	if err := s.SetCharter("sender", "maturity", "early", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetCharter("receiver", "maturity", "mature", "owner"); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.SetEdge(protocol.Edge{From: "sender", To: "receiver", Kind: "depends"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -79,15 +74,22 @@ func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
 				m.RecipientRelation, protocol.NodeContext(graph, "receiver"),
 				guidance.Block(guidance.Other),
 			}, "\n")
-			rule := (protocol.MaturityDefaults{MergeAuthority: authority}).MergeText()
+			rule := protocol.MergeRuleText(authority, settings.Snapshot{}, "")
 			if !m.RecipientMergeTextSet || m.RecipientMergeText != rule {
 				t.Fatalf("sender supplied merge text: %q", m.RecipientMergeText)
 			}
-			if strings.Count(text, rule) != 1 {
-				t.Fatalf("receiver must see one rule in all notes: %s", text)
+			// An untrusted sender's note names no merge rule. The receiver's
+			// per-turn text names it when it needs an approval, as a sentence.
+			want := 1
+			if authority == protocol.MergeFull {
+				want = 0
+			}
+			lower := strings.ToLower(text)
+			if got := strings.Count(lower, strings.ToLower(rule)); got != want {
+				t.Fatalf("receiver sees its rule %d times, want %d: %s", got, want, text)
 			}
 			for _, other := range []string{protocol.MergeFullText, protocol.MergeDelegatedText, protocol.MergeAskText} {
-				if other != rule && strings.Contains(text, other) {
+				if other != rule && strings.Contains(lower, strings.ToLower(other)) {
 					t.Fatalf("contradicting merge rule %q: %s", other, text)
 				}
 			}
@@ -114,11 +116,11 @@ func TestDeliveryUsesReceiverMergeAuthority(t *testing.T) {
 	if frame.Message.RecipientMergeText != protocol.MergeAskText {
 		t.Fatalf("fixed merge text: %q", frame.Message.RecipientMergeText)
 	}
-	// Clearing an override restores maturity, rather than the sender's full authority.
+	// Clearing an override restores the network default.
 	if err := s.SetNodeSetting("receiver", protocol.SettingMergeAuthority, "", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.MergeAuthorityForSession(ids["receiver"]); err != nil || got != protocol.MergeDelegated {
-		t.Fatalf("maturity default %q: %v", got, err)
+	if got, err := s.MergeAuthorityForSession(ids["receiver"]); err != nil || got != protocol.MergeFull {
+		t.Fatalf("network default %q: %v", got, err)
 	}
 }

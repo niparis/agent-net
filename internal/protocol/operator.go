@@ -175,7 +175,7 @@ const (
 	OpScopeSet    = "scope_set"
 	OpScopeRemove = "scope_remove"
 	// OpNodeSettingsGet and OpNodeSettingsSet read and change a node's
-	// overrides of its maturity defaults (decision 0022). Owner only, no
+	// overrides of the network rules (decision 0022). Owner only, no
 	// agent tool.
 	OpNodeSettingsGet = "node_settings_get"
 	OpNodeSettingsSet = "node_settings_set"

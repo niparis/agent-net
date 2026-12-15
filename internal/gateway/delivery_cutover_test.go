@@ -130,7 +130,7 @@ func TestDeliveryAdapterRepairsInvalidMigratedValue(t *testing.T) {
 	}
 }
 
-func TestDeliveryAdaptersMatchMaturityFixtures(t *testing.T) {
+func TestDeliveryAdaptersMatchFixtures(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("../protocol/testdata/delivery-baseline.json")
 	if err != nil {
@@ -149,33 +149,28 @@ func TestDeliveryAdaptersMatchMaturityFixtures(t *testing.T) {
 		protocol.SettingDeployRule:       {"brief", "ask", "owner"},
 		protocol.SettingAutonomy:         {"off", "wake"},
 	}
-	for _, maturity := range []string{"", "early", "growing", "mature", "critical"} {
-		if err = s.seedLegacyCharter("repo", "maturity", maturity, "owner"); err != nil {
-			t.Fatal(err)
-		}
-		for key, values := range choices {
-			for _, value := range values {
-				if err = s.SetNodeSetting("repo", key, value, "owner"); err != nil {
-					t.Fatalf("%s %s=%s: %v", maturity, key, value, err)
-				}
-				got, err := s.NodeSettings("repo")
-				if err != nil {
-					t.Fatal(err)
-				}
-				fixture, ok := fixtures[maturity+"/"+key+"/"+value]
-				if !ok {
-					t.Fatal("missing fixture", maturity, key, value)
-				}
-				var want struct{ Rules, Autonomy string }
-				if err = json.Unmarshal(fixture, &want); err != nil {
-					t.Fatal(err)
-				}
-				if got.Overrides[key] != value || got.Effective.RulesText() != want.Rules || got.Autonomy != want.Autonomy {
-					t.Fatalf("%s %s=%s: got %+v; want %+v", maturity, key, value, got, want)
-				}
-				if err = s.SetNodeSetting("repo", key, "", "owner"); err != nil {
-					t.Fatal(err)
-				}
+	for key, values := range choices {
+		for _, value := range values {
+			if err = s.SetNodeSetting("repo", key, value, "owner"); err != nil {
+				t.Fatalf("%s=%s: %v", key, value, err)
+			}
+			got, err := s.NodeSettings("repo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fixture, ok := fixtures[key+"/"+value]
+			if !ok {
+				t.Fatal("missing fixture", key, value)
+			}
+			var want struct{ Trust, Autonomy string }
+			if err = json.Unmarshal(fixture, &want); err != nil {
+				t.Fatal(err)
+			}
+			if got.Overrides[key] != value || protocol.AuthorityNote(true, false, got.Effective.MergeAuthority) != want.Trust || got.Autonomy != want.Autonomy {
+				t.Fatalf("%s=%s: got %+v; want %+v", key, value, got, want)
+			}
+			if err = s.SetNodeSetting("repo", key, "", "owner"); err != nil {
+				t.Fatal(err)
 			}
 		}
 	}
@@ -192,7 +187,7 @@ func TestDeliveryCutoverActorCannotWriteOrUndo(t *testing.T) {
 		}
 	}
 	s, _ := newTestStore(t)
-	change := SettingsChange{Key: "delivery.handback_check", Level: "network", Scope: "network", Value: json.RawMessage(`"test"`)}
+	change := SettingsChange{Key: "delivery.pipeline.review.independent", Level: "network", Scope: "network", Value: json.RawMessage(`"family"`)}
 	if _, err := s.WriteSettings([]SettingsChange{change}, cutoverActor, "spoofed cutover"); err == nil {
 		t.Fatal("cutover actor wrote through settings API")
 	}

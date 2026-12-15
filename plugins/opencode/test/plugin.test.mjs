@@ -381,7 +381,7 @@ await test("agent_graph_read reads every charter and edge from the public graph"
   await until("hello", () => registered("ses_g"));
   graphReply = {
     nodes: [{
-      name: "shop", kind: "component", maturity: "mature", purpose: "Sells things",
+      name: "shop", kind: "component", purpose: "Sells things",
       charter: { purpose: "Sells things", accepts: ["bugs"] },
       rules: { deploy_rule: "owner", worker_sandbox: "no-network" },
     }],
@@ -1690,7 +1690,7 @@ const POLICY_TEXT =
   "You plan, write the brief, review its diff and run the tests. Do not edit code yourself unless the subagent fails twice.";
 const CHARTER =
   "[agent-net] Your node's charter for cogforge, from agent-net:\n" +
-  "maturity: mature - careful with breaking changes.\n" +
+  "purpose: Careful with breaking changes.\n" +
   "Decide, do not defer: judge every request from another agent against this charter and decide.";
 const nativeReply = () => ({ text: POLICY_TEXT, charter: CHARTER, mode: "native", agent_id: "agent-net-coder-deepseek-deepseek-v4-1-flash", coder: "deepseek/deepseek-v4.1-flash" });
 const editorFor = () => {

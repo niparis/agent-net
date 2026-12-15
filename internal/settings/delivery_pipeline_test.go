@@ -8,14 +8,14 @@ import (
 )
 
 func TestDeliveryPipelineShorthandReadsCanonicalRules(t *testing.T) {
-	s := Snapshot{DeliveryPipelineCutover: true, Maturity: map[string]string{"demo": "mature"}, Values: []Value{
+	s := Snapshot{DeliveryPipelineCutover: true, Values: []Value{
 		{Key: "delivery.pipeline.merge.approver", Level: "repo", Scope: "demo", Value: json.RawMessage(`"owner"`)},
 		{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["review:findings_open=0"]`)},
 	}}
 	for _, tc := range []struct{ key, want string }{
 		{"delivery.merge_authority", `"ask"`},
 		{"delivery.tests_before_merge", `"custom"`},
-		{"delivery.deploy_rule", `"ask"`},
+		{"delivery.deploy_rule", `"brief"`},
 	} {
 		got, err := s.Resolve(tc.key, Where{Repo: "demo"})
 		if err != nil || string(got.Value) != tc.want {

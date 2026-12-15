@@ -22,7 +22,7 @@ func TestCTOCharterSetWithLevel(t *testing.T) {
 
 func TestGraphReadPreservesEffectiveCharterSources(t *testing.T) {
 	sources := protocol.CharterSources{"rules": {{Level: "repo", Scope: "alpha", Value: "plain text"}}}
-	nodes := roGraphNodes([]protocol.PublicGraphNode{{Charter: &protocol.Charter{Maturity: "mature", MaturityNote: "daily use", Rules: "plain text", Escalate: "repo lead", Sources: &sources}}})
+	nodes := roGraphNodes([]protocol.PublicGraphNode{{Charter: &protocol.Charter{Rules: "plain text", Escalate: "repo lead", Sources: &sources}}})
 	raw, _ := json.Marshal(nodes)
 	if !strings.Contains(string(raw), `"sources"`) || !strings.Contains(string(raw), `"rules":"plain text"`) {
 		t.Fatalf("lost effective charter: %s", raw)

@@ -21,7 +21,7 @@ import (
 // setWakeAutonomy gives the agent of the session's project the autonomy rule.
 func setWakeAutonomy(t *testing.T, cli *localClient, project, value string) {
 	t.Helper()
-	cli.mustCall("charter_set", map[string]any{"node": project, "attr": "maturity", "value": "growing"})
+	cli.mustCall("charter_set", map[string]any{"node": project, "attr": "purpose", "value": "Sells things."})
 	cli.mustCall("node_settings_set", map[string]any{"node": project, "setting": protocol.SettingAutonomy, "value": value})
 }
 

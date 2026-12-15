@@ -13,11 +13,10 @@ import (
 )
 
 // graphFixtureNode makes the project node visible and gives it a charter.
-func graphFixtureNode(t *testing.T, n *node, cli *localClient, project, purpose, maturity string) {
+func graphFixtureNode(t *testing.T, n *node, cli *localClient, project, purpose string) {
 	t.Helper()
 	helloPi(t, n, "graph-"+project, "/w/"+project, true)
 	cli.mustCall("charter_set", map[string]any{"node": project, "attr": "purpose", "value": purpose})
-	cli.mustCall("charter_set", map[string]any{"node": project, "attr": "maturity", "value": maturity})
 }
 
 // injectNodeSetting writes an owner-only setting the way an older or broken
@@ -43,8 +42,8 @@ func TestAgentGraphReadsEveryCharterAndEdge(t *testing.T) {
 	g := startGateway(t, t.TempDir(), "")
 	n := startNode(t, g, nodeOpts{cmdline: "/usr/bin/pi"})
 	cli := cliClient(t, n)
-	graphFixtureNode(t, n, cli, "shop", "Sells things", "mature")
-	graphFixtureNode(t, n, cli, "billing", "Takes money", "growing")
+	graphFixtureNode(t, n, cli, "shop", "Sells things")
+	graphFixtureNode(t, n, cli, "billing", "Takes money")
 	cli.mustCall("node_add", map[string]any{"name": "architect"})
 	cli.mustCall("charter_set", map[string]any{"node": "architect", "attr": "purpose", "value": "Owns the design"})
 	for _, e := range []map[string]any{
@@ -71,7 +70,7 @@ func TestAgentGraphReadsEveryCharterAndEdge(t *testing.T) {
 			t.Fatalf("node %s missing from %+v", name, page.Nodes)
 		}
 	}
-	if byName["shop"].Maturity != "mature" || !strings.Contains(byName["shop"].Line, "Sells things") {
+	if !strings.Contains(byName["shop"].Line, "Sells things") {
 		t.Fatalf("shop line: %+v", byName["shop"])
 	}
 	rules := map[string]string{}
@@ -81,7 +80,7 @@ func TestAgentGraphReadsEveryCharterAndEdge(t *testing.T) {
 	for name, want := range map[string]string{
 		protocol.SettingDeployRule:     protocol.DeployOwner,
 		protocol.SettingWorkerSandbox:  protocol.WorkersSandboxed,
-		protocol.SettingMergeAuthority: protocol.MergeDelegated,
+		protocol.SettingMergeAuthority: protocol.MergeFull,
 		protocol.SettingAutonomy:       protocol.AutonomyOff,
 	} {
 		if rules[name] != want {
@@ -109,7 +108,7 @@ func TestAgentGraphReadsEveryCharterAndEdge(t *testing.T) {
 	if len(detail.Nodes) != 1 || detail.Nodes[0].Charter == nil {
 		t.Fatalf("detail: %+v", detail)
 	}
-	if detail.Nodes[0].Charter.Purpose != "Sells things" || detail.Nodes[0].Charter.Maturity != "mature" {
+	if detail.Nodes[0].Charter.Purpose != "Sells things" {
 		t.Fatalf("detail charter: %+v", detail.Nodes[0].Charter)
 	}
 	detailRules := map[string]string{}
@@ -130,7 +129,7 @@ func TestAgentGraphPagesWithTotals(t *testing.T) {
 	n := startNode(t, g, nodeOpts{cmdline: "/usr/bin/pi"})
 	cli := cliClient(t, n)
 	for i := 0; i < 3; i++ {
-		graphFixtureNode(t, n, cli, fmt.Sprintf("p%d", i), fmt.Sprintf("Project %d", i), "growing")
+		graphFixtureNode(t, n, cli, fmt.Sprintf("p%d", i), fmt.Sprintf("Project %d", i))
 	}
 	agent, _ := helloPi(t, n, "pager", "/w/pager", true)
 	var first protocol.PublicGraphPage
@@ -161,8 +160,8 @@ func TestAgentGraphAndCTOViewHideSecretsButShowRules(t *testing.T) {
 	if err := w.d.registerCTOSession(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	graphFixtureNode(t, w.node, w.cli, "shop", "Sells things", "mature")
-	graphFixtureNode(t, w.node, w.cli, "billing", "Takes money", "growing")
+	graphFixtureNode(t, w.node, w.cli, "shop", "Sells things")
+	graphFixtureNode(t, w.node, w.cli, "billing", "Takes money")
 	w.cli.mustCall("edge_set", map[string]any{"from": "shop", "to": "billing", "kind": "depends", "rule": "ask"})
 	w.cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingDeployRule, "value": protocol.DeployOwner})
 	w.cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingWorkerSandbox, "value": protocol.WorkersSandboxed})
@@ -249,7 +248,7 @@ func TestAgentGetShowsSessionNodeRules(t *testing.T) {
 	n := startNode(t, g, nodeOpts{cmdline: "/usr/bin/pi"})
 	cli := cliClient(t, n)
 	cli.mustCall("node_add", map[string]any{"name": "shop"})
-	cli.mustCall("charter_set", map[string]any{"node": "shop", "attr": "maturity", "value": "mature"})
+	cli.mustCall("charter_set", map[string]any{"node": "shop", "attr": "purpose", "value": "Sells things."})
 	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingDeployRule, "value": protocol.DeployOwner})
 	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingWorkerSandbox, "value": protocol.WorkersSandboxed})
 	cli.mustCall("node_settings_set", map[string]any{"node": "shop", "setting": protocol.SettingAutonomy, "value": protocol.AutonomyWake})
@@ -273,8 +272,8 @@ func TestAgentGetShowsSessionNodeRules(t *testing.T) {
 	for name, want := range map[string]string{
 		protocol.SettingDeployRule:       protocol.DeployOwner,
 		protocol.SettingWorkerSandbox:    protocol.WorkersSandboxed,
-		protocol.SettingMergeAuthority:   protocol.MergeDelegated,
-		protocol.SettingTestsBeforeMerge: protocol.TestsSuiteNewTests,
+		protocol.SettingMergeAuthority:   protocol.MergeFull,
+		protocol.SettingTestsBeforeMerge: protocol.TestsSuite,
 		protocol.SettingAutonomy:         protocol.AutonomyWake,
 	} {
 		if rules[name] != want {

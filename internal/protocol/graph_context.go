@@ -13,37 +13,29 @@ import (
 
 // charterSet tells whether a node has any charter at all.
 func charterSet(c Charter) bool {
-	return c.Purpose != "" || c.Maturity != "" || c.Accepts != "" || c.Refuses != "" ||
-		c.FeatureRequests != "" || c.Escalate != "" || c.MaturityNote != "" || c.Rules != ""
+	return c.Purpose != "" || c.Accepts != "" || c.Refuses != "" ||
+		c.FeatureRequests != "" || c.Escalate != "" || c.Rules != ""
 }
 
 // CharterBrief is the whole charter, for a worker's brief. Empty when the node
 // has no charter.
-func CharterBrief(n Node) string { return CharterBriefWithSettings(n, settings.Snapshot{}) }
-func CharterBriefWithSettings(n Node, snap settings.Snapshot) string {
-	d := NodeDefaultsWithSettings(n.Charter.Maturity, n.Settings, snap, n.Name)
-	rules := d.RulesText()
-	if !charterSet(n.Charter) && rules == "" {
+func CharterBrief(n Node) string {
+	if !charterSet(n.Charter) {
 		return ""
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Charter of %s\n", n.Name)
 	for _, a := range []struct{ name, value string }{
 		{"purpose", n.Charter.Purpose},
-		{"maturity", n.Charter.Maturity},
 		{"accepts", n.Charter.Accepts},
 		{"refuses", n.Charter.Refuses},
 		{"feature_requests", n.Charter.FeatureRequests},
 		{"escalate", n.Charter.Escalate},
-		{"maturity_note", n.Charter.MaturityNote},
 		{"rules", n.Charter.Rules},
 	} {
 		if a.value != "" {
 			fmt.Fprintf(&b, "%s: %s\n", a.name, a.value)
 		}
-	}
-	if rules != "" {
-		b.WriteString(rules + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -68,8 +60,8 @@ func NodeContextWithSettings(g Graph, name string, snap settings.Snapshot) strin
 }
 
 // NodeContextForMember is NodeContextWithSettings for a session that is a
-// member of a repo with a lead: memberOf names that lead, and the merge rule
-// reads "hand your branch to your lead" instead of the repo's merge line.
+// member of a repo with a lead: memberOf names that lead, and the steps tell
+// the session to hand its branch to that lead, who merges.
 //
 // The text is short on purpose: the charter on one line, the
 // work mode and the steps. Neighbours, feature_requests and escalate stay out
@@ -82,8 +74,6 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 	var fields []string
 	for _, a := range []struct{ name, value string }{
 		{"purpose", node.Charter.Purpose},
-		{"maturity", node.Charter.Maturity},
-		{"maturity_note", node.Charter.MaturityNote},
 		{"rules", node.Charter.Rules},
 		{"accepts", node.Charter.Accepts},
 		{"refuses", node.Charter.Refuses},
@@ -96,11 +86,18 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 	if len(fields) > 0 {
 		lines = append(lines, "Charter: "+strings.Join(fields, " | "))
 	}
-	d := NodeDefaultsWithSettings(node.Charter.Maturity, node.Settings, snap, node.Name)
-	rules := d.RulesTextFor(memberOf)
 	var steps []string
-	if rules != "" {
-		steps = append(steps, rules+".")
+	// Only a rule that needs an approval is named: an agent that merges or
+	// deploys without it goes around the owner's gate. The default rules stay
+	// out of every turn.
+	rules := NodeRulesWithSettings(node.Settings, snap, node.Name)
+	if memberOf != "" {
+		steps = append(steps, "Hand your branch to your lead, "+memberOf+", who merges.")
+	} else if rules.MergeAuthority != MergeFull {
+		steps = append(steps, sentence(MergeRuleText(rules.MergeAuthority, snap, node.Name)))
+	}
+	if rules.DeployRule != DeployBrief {
+		steps = append(steps, sentence(DeployRuleText(rules.DeployRule, snap, node.Name)))
 	}
 	steps = append(steps, DeliveryAssignmentRules(g, name)...)
 	// A deployer applies the target's rule, not its own (0022).
@@ -109,11 +106,8 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 			continue
 		}
 		if target := nodeNamed(g, e.To); target != nil {
-			if rules := NodeDefaultsWithSettings(target.Charter.Maturity, target.Settings, snap, target.Name).RulesText(); rules != "" {
-				steps = append(steps, fmt.Sprintf("You deploy %s; its %s.", target.Name, rules))
-			} else {
-				steps = append(steps, fmt.Sprintf("You deploy %s; its deploys follow the brief.", target.Name))
-			}
+			rule := NodeRulesWithSettings(target.Settings, snap, target.Name).DeployRule
+			steps = append(steps, fmt.Sprintf("You deploy %s: %s.", target.Name, DeployRuleText(rule, snap, target.Name)))
 		}
 	}
 	if len(steps) > 0 {
@@ -123,6 +117,14 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 		return ""
 	}
 	return fmt.Sprintf("[agent-net] Your charter for %s, from agent-net:\n", node.Name) + strings.Join(lines, "\n")
+}
+
+// sentence makes a rule text a sentence of its own.
+func sentence(text string) string {
+	if text == "" {
+		return ""
+	}
+	return strings.ToUpper(text[:1]) + text[1:] + "."
 }
 
 // DeliveryProjectOwners describes the assigned owners of a project's steps.
@@ -255,9 +257,9 @@ func WorkerDeployApprovalRulesWithSettings(g Graph, name string, snap settings.S
 		if target == nil {
 			continue
 		}
-		defaults := NodeDefaultsWithSettings(target.Charter.Maturity, target.Settings, snap, target.Name)
-		if defaults.DeployRule == DeployOwner || defaults.DeployRule == ShorthandCustom {
-			lines = append(lines, fmt.Sprintf("You deploy %s: %s.", target.Name, defaults.DeployText()))
+		rule := NodeRulesWithSettings(target.Settings, snap, target.Name).DeployRule
+		if rule == DeployOwner || rule == ShorthandCustom {
+			lines = append(lines, fmt.Sprintf("You deploy %s: %s.", target.Name, DeployRuleText(rule, snap, target.Name)))
 		}
 	}
 	return strings.Join(lines, "\n")

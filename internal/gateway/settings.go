@@ -87,7 +87,7 @@ func settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 }
 
 func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
-	out := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, WorkerSandboxCutover: true, Recipe: settings.RecipeHash(), Values: []settings.Value{}, Maturity: map[string]string{}}
+	out := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, WorkerSandboxCutover: true, Recipe: settings.RecipeHash(), Values: []settings.Value{}}
 	var err error
 	if out.Revision, err = org.SettingsRevision(tx); err != nil {
 		return out, err
@@ -120,23 +120,6 @@ func (s *Store) settingsSnapshotTx(tx *sql.Tx) (settings.Snapshot, error) {
 				out.Values = append(out.Values, settings.Value{Key: alias, Level: v.Level, Scope: v.Scope, Item: v.Item, Value: value})
 			}
 		}
-	}
-	rows, err = tx.Query(`SELECT scope,value FROM charter_values WHERE level='repo' AND attr='maturity' ORDER BY scope`)
-	if err != nil {
-		return out, err
-	}
-	for rows.Next() {
-		var node, m string
-		if err = rows.Scan(&node, &m); err != nil {
-			rows.Close()
-			return out, err
-		}
-		out.Maturity[node] = m
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return out, err
 	}
 	// A reader on a machine has no graph: carry the repo's agent so the agent
 	// level resolves without a round trip.
@@ -398,7 +381,7 @@ func (s *Store) writeSettingsTx(tx *sql.Tx, changes []SettingsChange, actor stri
 		}
 		// Preserve explicit assignments when the underlying approver rule is unchanged.
 		oldRule, oldErr := before.Resolve(c.Key, settings.Where{Repo: c.Scope})
-		newSnap := settings.Snapshot{Maturity: before.Maturity, DeliveryPipelineCutover: true}
+		newSnap := settings.Snapshot{DeliveryPipelineCutover: true}
 		for a, v := range staged {
 			newSnap.Values = append(newSnap.Values, settings.Value{Key: a.key, Level: a.level, Scope: a.scope, Item: a.item, Value: v})
 		}

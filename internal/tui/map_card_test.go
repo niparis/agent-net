@@ -18,8 +18,6 @@ func richGraph() protocol.GraphView {
 		if g.Nodes[i].Name == "tenebrae" {
 			g.Nodes[i].Charter = protocol.Charter{
 				Purpose:         "Research platform that turns papers, figures and strategies into a searchable library for the trading desk, with citations kept for every claim.",
-				Maturity:        "mature",
-				MaturityNote:    "stable since spring",
 				Accepts:         "New document sources, retrieval fixes, and schema changes that keep old ids working.",
 				Refuses:         "Anything that writes to the trading accounts; one-off client reports.",
 				FeatureRequests: "Open an issue in the repo; the architect triages them every Monday.",
@@ -72,7 +70,7 @@ func TestMapCardCharterShowsBlockFieldsWrappedAndNeverCut(t *testing.T) {
 	m := openMap(t, mapModel(120, 55, richGraph()))
 	m.mp.selected = "tenebrae"
 	v := ansi.Strip(m.testView())
-	for _, want := range []string{"accepts", "refuses", "feature_requests", "maturity_note", "escalate", "rules", "New document sources", "one-off client reports.", "triages them every Monday.", "nightly report job", "public ids.", "tenebrae-library", "read only on laptops."} {
+	for _, want := range []string{"accepts", "refuses", "feature_requests", "escalate", "rules", "New document sources", "one-off client reports.", "triages them every Monday.", "nightly report job", "public ids.", "tenebrae-library", "read only on laptops."} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q:\n%s", want, v)
 		}
@@ -98,12 +96,11 @@ func TestMapCardNeverWiderThanTheScreen(t *testing.T) {
 	}
 }
 
-func TestMapCardShowsPurposeAndMaturityOnce(t *testing.T) {
+func TestMapCardShowsPurposeOnceAndNoMaturity(t *testing.T) {
 	g := fakeGraph()
 	g.Nodes = append(g.Nodes, protocol.Node{Name: "once", Kind: "component", Charter: protocol.Charter{
-		Purpose:  "Serves exactly one purpose.",
-		Maturity: "mature",
-		Accepts:  "Small fixes.",
+		Purpose: "Serves exactly one purpose.",
+		Accepts: "Small fixes.",
 	}})
 	m := openMap(t, mapModel(120, 34, g))
 	m.mp.selected = "once"
@@ -111,8 +108,8 @@ func TestMapCardShowsPurposeAndMaturityOnce(t *testing.T) {
 	if n := strings.Count(v, "Serves exactly one purpose."); n != 1 {
 		t.Fatalf("purpose shown %d times, want 1:\n%s", n, v)
 	}
-	if n := strings.Count(v, "mature"); n != 1 {
-		t.Fatalf("maturity shown %d times, want 1:\n%s", n, v)
+	if strings.Contains(v, "maturity") {
+		t.Fatalf("the card names a maturity:\n%s", v)
 	}
 }
 
@@ -164,7 +161,7 @@ func TestMapCardLegendLivesInHelp(t *testing.T) {
 	for _, want := range []string{
 		"Legend", "consumer uses provider",
 		"deployer runs the app's deploys",
-		"only charter field with an enforced effect", "every turn",
+		"free text at every level; read by agents", "every turn",
 		"your agent reads it every turn, and a worker's brief",
 	} {
 		if !strings.Contains(shown, want) {
@@ -193,9 +190,9 @@ func TestMapCardRulesShowEffectiveValuesAndOverrides(t *testing.T) {
 		t.Fatalf("no Rules section:\n%s", view)
 	}
 	for _, want := range [][3]string{
-		{"tests_before_merge", protocol.TestsSuiteNewTests, "maturity default"},
-		{"merge_authority", protocol.MergeDelegated, "maturity default"},
-		{"worker_sandbox", protocol.WorkersSandboxed, "maturity default"},
+		{"tests_before_merge", protocol.TestsSuite, "default"},
+		{"merge_authority", protocol.MergeFull, "default"},
+		{"worker_sandbox", protocol.WorkersSandboxed, "default"},
 		{"deploy_rule", protocol.DeployOwner, "owner override"},
 		{"autonomy", protocol.AutonomyWake, "owner override"},
 	} {
@@ -210,23 +207,6 @@ func TestMapCardRulesShowEffectiveValuesAndOverrides(t *testing.T) {
 			t.Errorf("no rule line for %s with value %q and source %q:\n%s", want[0], want[1], want[2], view)
 		}
 	}
-}
-
-func TestMapCardRulesWithoutMaturityAreDefaults(t *testing.T) {
-	g := fakeGraph()
-	g.Nodes = append(g.Nodes, protocol.Node{Name: "fresh", Kind: "component", Charter: protocol.Charter{Accepts: "Small fixes."}})
-	m := openMap(t, mapModel(120, 40, g))
-	m.mp.selected = "fresh"
-	view := cardText(m, 120, 60)
-	for _, line := range strings.Split(view, "\n") {
-		if strings.Contains(line, "tests_before_merge") {
-			if !strings.Contains(line, protocol.TestsSuite) || !strings.HasSuffix(strings.TrimSpace(line), "default") {
-				t.Fatalf("line %q, want the growing default with a default mark", line)
-			}
-			return
-		}
-	}
-	t.Fatalf("no tests_before_merge line:\n%s", view)
 }
 
 func TestMapCardEdgesSitInTwoCappedColumns(t *testing.T) {

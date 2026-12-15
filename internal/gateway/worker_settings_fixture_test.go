@@ -12,34 +12,27 @@ import (
 func TestWorkerSandboxBaseline(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(t)
-	if err := s.AddNode("shop", "owner"); err != nil {
-		t.Fatal(err)
-	}
+	projectNode(t, s, "shop")
 	out := map[string]string{}
-	for _, maturity := range []string{"early", "growing", "mature", "critical"} {
-		if err := s.seedLegacyCharter("shop", "maturity", maturity, "owner"); err != nil {
+	for _, override := range []string{"", protocol.WorkersSandboxed} {
+		if err := s.SetNodeSetting("shop", protocol.SettingWorkerSandbox, override, "owner"); err != nil {
 			t.Fatal(err)
 		}
-		for _, override := range []string{"", protocol.WorkersSandboxed} {
-			if err := s.SetNodeSetting("shop", protocol.SettingWorkerSandbox, override, "owner"); err != nil {
+		for _, policy := range []string{"", protocol.WorkersSandboxed} {
+			// Project policy and graph writes now address the same repo
+			// setting; reproduce the old winner for each fixture case.
+			winner := override
+			if policy != "" {
+				winner = policy
+			}
+			if err := s.SetNodeSetting("shop", protocol.SettingWorkerSandbox, winner, "owner"); err != nil {
 				t.Fatal(err)
 			}
-			for _, policy := range []string{"", protocol.WorkersSandboxed} {
-				// Project policy and graph writes now address the same repo
-				// setting; reproduce the old winner for each fixture case.
-				winner := override
-				if policy != "" {
-					winner = policy
-				}
-				if err := s.SetNodeSetting("shop", protocol.SettingWorkerSandbox, winner, "owner"); err != nil {
-					t.Fatal(err)
-				}
-				got, err := s.WorkerPermissions("n_test", "shop")
-				if err != nil {
-					t.Fatal(err)
-				}
-				out[maturity+"/"+override+"/"+policy] = got
+			got, err := s.WorkerPermissions("n_test", "shop")
+			if err != nil {
+				t.Fatal(err)
 			}
+			out[override+"/"+policy] = got
 		}
 	}
 	got, err := json.MarshalIndent(out, "", "  ")

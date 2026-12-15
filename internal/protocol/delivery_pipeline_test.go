@@ -451,14 +451,13 @@ func TestModelFamilyIsTheMaker(t *testing.T) {
 }
 
 func TestApproveBeforeMerge(t *testing.T) {
-	d := DefaultsForMaturity(MaturityMature)
-	p, err := PipelineFromShorthand(d.TestsBeforeMerge, d.MergeAuthority, d.DeployRule)
+	p, err := PipelineFromShorthand(TestsSuiteNewTests, MergeDelegated, DeployAsk)
 	if err != nil {
 		t.Fatal(err)
 	}
 	approve, _ := p.Find(refApproveMerge)
 	if approve.Owner.Kind != OwnerDelegate {
-		t.Fatalf("mature approve owner = %+v", approve.Owner)
+		t.Fatalf("delegated approve owner = %+v", approve.Owner)
 	}
 	c := testChange()
 	ev := []Evidence{pass(c, refAccept, 1, nil), pass(c, refTest, 2, map[string]string{FieldSuite: SuiteChanged, FieldTestsAdded: FieldYes})}
@@ -480,25 +479,29 @@ func TestApproveBeforeMerge(t *testing.T) {
 	}
 }
 
-// Each maturity level's pipeline reads back as the step 6 settings the level
-// gives today, and so does today's pipeline.
-func TestMaturityPipelinesMatchDefaults(t *testing.T) {
-	for _, level := range []string{"", MaturityEarly, MaturityGrowing, MaturityMature, MaturityCritical} {
-		d := DefaultsForMaturity(level)
+// Each shorthand pipeline reads back as the settings it came from, and today's
+// pipeline reads as the network defaults.
+func TestShorthandPipelinesReadBack(t *testing.T) {
+	for _, d := range []NodeRules{
+		{TestsBeforeMerge: TestsOptional, MergeAuthority: MergeFull, DeployRule: DeployBrief},
+		{TestsBeforeMerge: TestsSuite, MergeAuthority: MergeFull, DeployRule: DeployBrief},
+		{TestsBeforeMerge: TestsSuiteNewTests, MergeAuthority: MergeDelegated, DeployRule: DeployAsk},
+		{TestsBeforeMerge: TestsSuiteNewTestsReview, MergeAuthority: MergeAsk, DeployRule: DeployOwner},
+	} {
 		p, err := PipelineFromShorthand(d.TestsBeforeMerge, d.MergeAuthority, d.DeployRule)
 		if err != nil {
-			t.Fatalf("%q: %v", level, err)
+			t.Fatalf("%+v: %v", d, err)
 		}
 		if err := p.Validate(); err != nil {
-			t.Fatalf("%q: %v", level, err)
+			t.Fatalf("%+v: %v", d, err)
 		}
 		tests, merge, deploy := p.Shorthand()
 		if tests != d.TestsBeforeMerge || merge != d.MergeAuthority || deploy != d.DeployRule {
-			t.Errorf("%q reads %s/%s/%s, defaults are %s/%s/%s", level, tests, merge, deploy, d.TestsBeforeMerge, d.MergeAuthority, d.DeployRule)
+			t.Errorf("reads %s/%s/%s, settings are %s/%s/%s", tests, merge, deploy, d.TestsBeforeMerge, d.MergeAuthority, d.DeployRule)
 		}
 	}
 	today := PipelineToday()
-	d := DefaultsForMaturity("")
+	d := DefaultNodeRules()
 	if tests, merge, deploy := today.Shorthand(); tests != d.TestsBeforeMerge || merge != d.MergeAuthority || deploy != d.DeployRule {
 		t.Errorf("today's pipeline reads %s/%s/%s", tests, merge, deploy)
 	}

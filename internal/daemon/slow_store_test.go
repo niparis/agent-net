@@ -166,7 +166,7 @@ func TestReadLoopDeliversResultsDuringSlowSettingsSync(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	release := holdStore(t, d.st)
-	sync := `{"type":"settings.sync","revision":7,"values":[],"maturity":{}}`
+	sync := `{"type":"settings.sync","revision":7,"values":[]}`
 	if err := ws.Write(ctx, websocket.MessageText, []byte(sync)); err != nil {
 		t.Fatal(err)
 	}

@@ -140,10 +140,10 @@ approved a cut that made most settings fixed code values with the values they
 had: reminder intervals (2h and 12h), the step contracts, the worker brief and
 continuation texts, and the branch prefix `agent-net/` are
 code now and a write of one is refused as an unknown key. A resumed worker
-keeps its recorded branch. The hand-back check setting is
-`delivery.handback_check`; it is retired and the daemon no longer runs it
-(decision 0164), and the timeout is code. It stays readable so an old project
-value does not break, and old change records keep their results; see
+keeps its recorded branch. The retired hand-back check setting
+`delivery.handback_check` is gone (decision 0164): a write of it is refused
+as an unknown key, and the daemon runs no check. Old change records keep their
+results; see
 [Hand-back and the test gate](#workers). Rows for a cut key may stay in
 `setting_values` and are never read. The worker sandbox is also a repo setting,
 with the older project policy and node-setting methods as adapters.
@@ -464,7 +464,7 @@ names are `overview`, `sessions`, `session`, `proposals`, `feed`, `messages`,
 | `agent_projects_find` | Public projects and where they live |
 | `agent_workers_find` | Workers; the CTO defaults to `started_by: anyone` |
 | `agent_messages_find` | The CTO's own conversations, and one message body in chunks by id or message. Also reads a received text file with `file` and `file_cursor`. |
-| `agent_graph_read` | The public graph: nodes with their full charters, maturity and rules (name and value), and edges with kind, mode and request rule. `node` reads one node; when a repo and an agent share that name, every match comes back after the repo node, each labelled with its `kind` and `ref` and with its own charter, and `note` says how many. A typed read (`typed: true` with a `ref`) returns one node. |
+| `agent_graph_read` | The public graph: nodes with their full charters and rules (name and value), and edges with kind, mode and request rule. `node` reads one node; when a repo and an agent share that name, every match comes back after the repo node, each labelled with its `kind` and `ref` and with its own charter, and `note` says how many. A typed read (`typed: true` with a `ref`) returns one node. |
 | `agent_mcp_servers_find` | Shared MCP servers |
 | `agent_settings_read`, `agent_worker_profiles_find` | Public settings values and history, and public worker profiles |
 | `projects_layout` | Read-only project layout of online machines (roots, groups, remotes, newest commits). Cached for 10 minutes. |
@@ -609,7 +609,7 @@ The CTO is a fixed node named `CTO` with no charter; it appears once the owner h
 
 The rows follow the org pyramid. The CTO is on top, then each repo lead with the agents that report to it, then each repo under its lead. Each row shows its name, its kind (`repo` or `agent`) and its live state: `needs you`, `busy`, `idle`, `offline` or `dormant`. The selected row starts with `›`. Up and down move the selection one row. The selection stops at the first and last row; it does not wrap. Dormant nodes are hidden until `d` shows them, and a footer line counts them. Enter opens the selected row's card. The card sits beside the list on a terminal 100 columns or wider, and under it on a narrower one. Press `/` to find a node by identity or display name; Enter selects the first match and Esc cancels.
 
-Press `n` on a project node or its card to open the new session form filled from that project and machine, using its most-used harness and model. Harness and Model are switches: left and right change them to what the machine reports. Enter on a node opens its card: name, maturity, purpose and live sessions as
+Press `n` on a project node or its card to open the new session form filled from that project and machine, using its most-used harness and model. Harness and Model are switches: left and right change them to what the machine reports. Enter on a node opens its card: name, purpose and live sessions as
 dots. An agent card starts with `PLACE`: its
 repo lead and who it reports to. Each charter value ends with its level,
 for example `(repo)` or `(agent)`. IN and OUT
@@ -622,9 +622,9 @@ line says `Card A-B/N  ctrl+u/d scroll`. The body has one section each for `Char
 appear under aligned labels. `Rules` lists the five effective settings, read the
 way `agent_graph_read` reads them: `tests_before_merge`, `merge_authority`,
 `worker_sandbox`, `deploy_rule` and `autonomy`. Each line
-ends with `maturity default` when the node's maturity set the value,
-`owner override` when a valid owner setting replaced it, and `default` when
-there is no maturity (autonomy is `owner override` only when it is `wake`).
+ends with `owner override` when a valid owner setting replaced the network
+value, and `default` otherwise (autonomy is `owner override` only when it is
+`wake`).
 The keys are in the key line, not in the card body. The legend lives in the help overlay under Graph, next to the
 Agent card keys: it explains the edge kinds and their arrow colors, the
 `normal`, `auto`, `ask` and `never` request rules, that a specific edge beats
@@ -715,13 +715,13 @@ The nearest set value wins, except `refuses` and `rules`: all levels contribute 
 An effective charter includes `sources`, keyed by field, with each source's
 `level`, `scope` and `value`. No charter is valid and adds no limit or approval prompt.
 
-`purpose` describes the Repo. `maturity` is the Repo enum `experimental`, `early`, `growing`, `mature` or `critical`; `maturity_note` is its optional explanation.
+`purpose` describes the Repo. The old `maturity` and `maturity_note` fields are gone: a write of either is refused, and stored rows are kept but never read.
 `accepts`, `refuses`, `escalate` and `feature_requests` describe Agent work.
 Safety refusals on a Repo always apply to its agents. `rules` holds taste
 and house rules at any level; code never interprets this free text. The upgrade
 moves old `consumers`, `needs` and `notes` into `rules` under matching headings,
-and splits old maturity text into the enum and note. Unknown maturity words map
-to `early`. The removed attributes read empty and are refused on writes.
+and leaves old maturity rows in place unread.
+The removed attributes read empty and are refused on writes.
 
 On a Graph node or card, `e` opens the charter form at that node's level. The form names the level, shows field sources, and saves
 one selected field with Enter. Empty text clears the local override. Inherited
@@ -733,16 +733,16 @@ The gateway stores one repo context and an agent identity for each lasting sessi
 
 A worker session belongs to its run instead; the gateway records the caller's agent when the worker starts and keeps it on the completed run. Owner pseudo-sessions have no agent, and the CTO uses the CTO agent. The legacy project strings remain available to older daemons.
 
-The owner can use `agent-net charter show <node>`, `charter set <node> <attr> <text...>` (omit text to clear), `graph`, `node remove <name>`, `node settings <name> [setting value...]`, `edge set <from> <kind> <to> [rule]` and `edge remove <from> <kind> <to>`. Charter attributes are `purpose`, `maturity`, `maturity_note`, `accepts`, `refuses`, `feature_requests`, `escalate`, and `rules`. Edge kinds are `depends` (consumer to provider) and `deploys` (deployer to each app it deploys). Delivery assignments also use `accepts`, `reviews`, `approves` and `approves_deploy` edges. The owner can assign steps with `delivery_owner_set`.
+The owner can use `agent-net charter show <node>`, `charter set <node> <attr> <text...>` (omit text to clear), `graph`, `node remove <name>`, `node settings <name> [setting value...]`, `edge set <from> <kind> <to> [rule]` and `edge remove <from> <kind> <to>`. Charter attributes are `purpose`, `accepts`, `refuses`, `feature_requests`, `escalate`, and `rules`. Edge kinds are `depends` (consumer to provider) and `deploys` (deployer to each app it deploys). Delivery assignments also use `accepts`, `reviews`, `approves` and `approves_deploy` edges. The owner can assign steps with `delivery_owner_set`.
 
-Agent list and get include the public charter fields purpose, maturity, accepts, refuses and feature_requests. List values are limited to 300 characters each. When purpose is empty, the project's AGENTS.md description is used, marked with `purpose_fallback`. `agent_sessions_find` with `session` set also carries the session's node rules in `charter.rules`, the same name/value pairs `agent_graph_read` returns, so a session can check its own rules directly, including its autonomy (`off` or `wake`). The list stays compact and does not carry them.
+Agent list and get include the public charter fields purpose, accepts, refuses and feature_requests. List values are limited to 300 characters each. When purpose is empty, the project's AGENTS.md description is used, marked with `purpose_fallback`. `agent_sessions_find` with `session` set also carries the session's node rules in `charter.rules`, the same name/value pairs `agent_graph_read` returns, so a session can check its own rules directly, including its autonomy (`off` or `wake`). The list stays compact and does not carry them.
 
 - `graph_get {}` returns `nodes` and `edges`, hiding unregistered empty implicit projects without a live or recently seen session for seven days. Each project node includes registered and observed `locations` (machine and path), up to five live `sessions` (id, name, machine and status), and `session_count`. `graph_get {"all":true}` includes those projects. The Graph uses the same default filter.
 - `charter_set {node, attr, value}` sets an attribute; an empty value clears it.
 - `node_add {name}` and `node_remove {name}` add an agent identity by name or remove it. Removal requires no edges, and clears the node's charters and settings with it.
 - `edge_set {from, to, kind, mode, rule}` and `edge_remove {from, to, kind}` change an edge. `edge_set` answers `ok` and the stored `edge`, with typed endpoints.
 - The kind `reports_to` is refused: the org tree follows Repo leads ([decision 0205](decisions/0205-org-pyramid.md)). Change who leads a Repo with `lead_set`.
-- `node_settings_get {node}` returns the node's maturity, its overrides, the defaults its maturity gives, the effective values and `autonomy`.
+- `node_settings_get {node}` returns the node's overrides, the network defaults, the effective values and `autonomy`.
 - `node_settings_set {node or ref, setting, value}` sets or clears one override; `ref` (`{kind: "repo" or "agent", id}`) names the node exactly and wins over `node`. Settings are `tests_before_merge` (`optional`, `suite`, `suite-new-tests`, `suite-new-tests-review`), `merge_authority` (`full`, `delegated`, `ask`), `worker_sandbox` (`sandboxed`), `deploy_rule` (`brief`, `ask`, `owner`), `autonomy` (`off`, `wake`), `wake_on_message` (`on`, `off`), `loop_every` (a duration above zero, such as `4h`), `loop_prompt` (free text), `loop_mode` (`always`, `on_change`), `loop_plan` (a relative path). An empty value clears the override; autonomy is off when unset, wake_on_message is on when unset, and a loop is off when `loop_every` is unset. The CTO sets `wake_on_message`, `loop_every` and `loop_prompt` without a proposal (minor / advice). The method is behind the owner gate and refuses agent sessions. The effective values, the autonomy and the delegation policies are readable by every agent through `agent_graph_read` and `agent_sessions_find` with `session` set; only the change is owner-gated.
 
 Gateway frames use the same names with dots instead of underscores; `node_settings_get` and `node_settings_set` use `node.settings.get` and `node.settings.set`.
@@ -767,7 +767,7 @@ The daemon and the agents talk over Unix sockets, not network ports.
 
 After `session.sync`, and after a settings revision changes, the gateway sends
 `settings.sync` to connected daemons. The frame carries the revision, recipe
-hash, stored values and repo maturity facts. A daemon saves the last valid
+hash and stored values. A daemon saves the last valid
 snapshot in `daemon.db`. Before the first
 snapshot, the embedded recipe supplies defaults. Guidance and delivery readers use
 this snapshot.
@@ -1504,7 +1504,7 @@ On upgrade, the gateway uses stored origin URLs to move old folder-based project
 
 **Project layout scan (`projects_layout`).** The CTO can query `projects_layout` (with optional `machine`) to inspect how repositories are structured across machines without manual configuration. The daemon on each machine scans disk under the user's home folder up to depth 4 for git repositories (folders with a `.git` directory). It is strictly read-only and never registers, writes, or modifies projects. Results are cached per machine for 10 minutes. Folders that hold 2 or more repositories at depth 1 or 2 become roots, categorized as `flat` (repos directly at depth 1) or `grouped` (repos at depth 2 under group folders, with loose depth-1 repos in `projects`). When the home folder directly holds 2 or more repositories, the home folder itself (`~`) acts as a flat root. Repositories not claimed by any root are listed in a per-machine `loose` list. Repositories and groups report newest commit timestamps, and groups report remote owners with project counts. Noise is dropped: the home folder itself as a repository (`~/.git`), git worktrees (a `.git` file), agent-net worker worktrees (`~/.local/state/agent-net/daemon/worktrees`), `.claude/worktrees`, `~/code/isolated-worktrees`, `node_modules`, `vendor`, caches, hidden folders, and temp folders.
 
-**Agent graph read.** `agent_graph_read` (Claude Code, Pi and OpenCode) returns the graph that every agent may read, read-only: every node's charter fields with its maturity, every node's rules with name and value, and every edge with its kind, mode and request rule. The rules are the five node settings resolved against the node's maturity (`tests_before_merge`, `merge_authority`, `worker_sandbox`, `deploy_rule`, `autonomy` (`off` or `wake`))  `node` returns that node's full charter, its rules and the edges that touch it. A name that a repo node and an agent node share returns each of them, the repo node first, so the agent's charter is not hidden; `note` names the count and the kinds, and a typed read with `ref` reads one alone. A name that only one node has reads as before. Without `node`, `offset` and `limit` page the list (default 20, at most 50), `total` counts the matching nodes, `next` is the next page offset, and `edge_total` counts the edges. Charters and rules are public; only changes are owner-gated. Secrets and tokens, machine paths and locations, learned-change history with evidence, hidden items and sessions stay hidden. The CTO's `graph` view uses this same read with the CTO caller.
+**Agent graph read.** `agent_graph_read` (Claude Code, Pi and OpenCode) returns the graph that every agent may read, read-only: every node's charter fields, every node's rules with name and value, and every edge with its kind, mode and request rule. The rules are the five node settings resolved against the network defaults (`tests_before_merge`, `merge_authority`, `worker_sandbox`, `deploy_rule`, `autonomy` (`off` or `wake`))  `node` returns that node's full charter, its rules and the edges that touch it. A name that a repo node and an agent node share returns each of them, the repo node first, so the agent's charter is not hidden; `note` names the count and the kinds, and a typed read with `ref` reads one alone. A name that only one node has reads as before. Without `node`, `offset` and `limit` page the list (default 20, at most 50), `total` counts the matching nodes, `next` is the next page offset, and `edge_total` counts the edges. Charters and rules are public; only changes are owner-gated. Secrets and tokens, machine paths and locations, learned-change history with evidence, hidden items and sessions stay hidden. The CTO's `graph` view uses this same read with the CTO caller.
 
 ## Workers
 
@@ -2270,7 +2270,7 @@ The Claude Code hook output (one line of JSON on stdout, exit 0), only when the 
 {"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"[agent-net] Your node's charter ..."}}
 ```
 
-**Who is told to merge.** The maturity line in the charter context says how the repo merges, for example `merge and push to the default branch`. Only the Repo lead and the merger get that line. Any other session of a Repo that has a lead gets `hand your branch to your lead, <lead session>, who merges` in its place. A lead pin on a session that is archived or replaced counts as no lead: the member gets neither line. This changes what the session is told, not who may merge.
+**Who is told to merge.** A Repo whose merge needs an approval names that rule in the `Steps:` line of the charter context, for example `Merge always needs the owner's written approval ...`. A Repo on the default rule (`full`) gets no merge line. Any other session of a Repo that has a lead gets `Hand your branch to your lead, <lead session>, who merges.` in its place. A lead pin on a session that is archived or replaced counts as no lead: the member gets no lead line. This changes what the session is told, not who may merge.
 
 The daemon keeps, per session, the hash of the last charter block it sent and a compaction generation. A prompt gets the full block when the hash changes or the generation moved; otherwise the block is left out. `PostCompact` and `SessionStart` with source `compact` start a new generation, because the summary may have dropped the block. The change line before a new text is `[agent-net] The charter changed since it was last sent. The full text follows.` The hook still prints nothing and exits 0 on any problem.
 
@@ -2287,8 +2287,6 @@ details are advisory; the existing 2 KiB limit applies to each written value.
 | Attribute | Set at | Meaning |
 |---|---|---|
 | `purpose` | Repo | A sentence describing the project. |
-| `maturity` | Repo | Enum: experimental, early, growing, mature or critical. |
-| `maturity_note` | Repo | Optional one-line explanation, separate from the enum. |
 | `accepts` | Agent | Work it takes from other agents. |
 | `refuses` | Any level | Work it declines; inherited safety refusals always apply. |
 | `escalate` | Agent | Optional short line. |
@@ -2306,8 +2304,8 @@ when unique; a session view supplies its explicit Repo context.
 A typed ref can select a Repo or Agent. Empty text clears the local override. Legacy unscoped
 repo clients can still edit existing work boundaries; the removed consumers, needs
 and notes attributes are rejected. The upgrade preserves them under matching headings
-in rules. It splits maturity at " - ": the first word is the enum, unknown words become
-early, and the explanation becomes maturity_note. No charter is valid and adds no limit,
+in rules. Old maturity rows stay in the database and are never read. No charter is
+valid and adds no limit,
 deploy approval or charter prompt. The Graph's e key edits the selected level. The form shows sources and never copies inherited text into an override.
 
 **Reading it.** The daemon frame `graph.read` takes `{"project": "cogforge"}` and answers `{"graph": {"nodes": [...], "edges": [...]}}`. A project name returns that node, its charter, the nodes its edges name, and the edges that touch it; an empty name returns the whole graph. An eligible project with no stored charter is still an implicit node, with empty charter attributes. Owner-facing graph reads hide inactive empty implicit nodes after seven days; `graph_get {"all":true}` includes them. Nodes with a charter, an edge or stored owner history are retained. No session or peer identity is needed: this is a read, not a change.
@@ -2316,21 +2314,11 @@ The owner made charters and edges public to every agent. `agent_graph_read` retu
 
 **The `calls` edge.** Each shared MCP server granted to a bot (`g` in Connected apps) shows in the typed Graph as a read-only `calls` edge from the bot node to the Repo that hosts the server. The gateway derives it on every read, with one query for all grants and the registry, and stores nothing. The Repo is the single project of the server's assignment (scope `projects` with one project), or else the Repo named like the server. A server with neither draws no edge, because the Graph has no machine nodes; the bot card still lists it under `can call`. A disabled or removed server draws no edge. The edge has no rule and no mode. `edge_set`, `edge_remove` and undo refuse the kind `calls`: only the grant changes it. In the TUI it is drawn like a `depends` edge, and its label is `calls`.
 
-**Maturity and its defaults.** A node's `maturity` level sets four controls. A node may override any one of them in a node setting; the owner sets it with `node_settings_set`, and the override is stored beside the charter.
+**Node rules.** A node's rules are the network settings: tests before merge (`tests_before_merge`, default `suite`), merge authority (`merge_authority`, default `full`), worker sandbox (`worker_sandbox`, decision 0020, always `sandboxed`) and deploy rule (`deploy_rule`, default `brief`). A node may override any one of them in a node setting; the owner sets it with `node_settings_set`, and the override is stored beside the charter. The merge and deploy approvers (`delivery.pipeline.merge.approver` and `delivery.pipeline.deploy.approver`) and the merge checks (`delivery.pipeline.merge.requires`) are plain repo settings. There is no maturity level: the old one picked these defaults and is gone.
 
-| | `experimental` | `early` | `growing` | `mature` | `critical` |
-|---|---|---|---|---|---|
-| Tests before merge (`tests_before_merge`) | `optional` | `optional` | `suite` | `suite-new-tests` | `suite-new-tests-review` |
-| Merge authority (`merge_authority`) | `full` | `full` | `full` | `delegated` | `ask` |
-| Worker sandbox (`worker_sandbox`, decision 0020) | `sandboxed` | `sandboxed` | `sandboxed` | `sandboxed` | `sandboxed` |
-| Deploy rule (`deploy_rule`) | `brief` | `brief` | `brief` | `ask` | `owner` |
+The session's per-turn text names a rule only when it needs an approval, as a sentence in the `Steps:` line, for example `Merge always needs the owner's written approval ...` or `Ask the owner before deploying ...`. The default rules add no text.
 
-
-`mature` and `critical` also change the merge and deploy approvers (`delivery.pipeline.merge.approver` and `delivery.pipeline.deploy.approver`): `delegate` at `mature` and `owner` at `critical`. `critical` also adds `review:findings_open=0` to the merge checks (`delivery.pipeline.merge.requires`).
-
-An empty or missing maturity uses the `growing` controls. Approval overrides still appear in the node's rules text. The text the session and its workers get is plain words, for example `maturity mature: run the suite and add tests for new behavior; merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the CTO (send your lead a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words; ask before deploying`. A node with no maturity gets rules text when a merge or deploy approval override requires it.
-
-The worker sandbox level from decision 0020 follows the node. The project policy form and `node_settings_set worker_sandbox` both change the repo setting. When it is unset, the node's maturity default applies. A node with no maturity and no override keeps `sandboxed`.
+The worker sandbox level from decision 0020 follows the node. The project policy form and `node_settings_set worker_sandbox` both change the repo setting. When it is unset, the network default `sandboxed` applies.
 
 **Autonomy.** A node's `autonomy` setting is `off` (the default) or `wake`. With `wake`, an idle check's `more` answer wakes the existing online session with one short continue notification instead of leaving an item, and a message queued for an offline session of the agent wakes that session (see message delivery below: Claude interactive, Codex and OpenCode; not Pi). It never starts a new session or a clone: that stays with the owner, or with the CTO as a proposal. `blocked on X` always leaves an item. Wake-ups have their own daily cap of 6 per agent and stop after two in a row with no new message and no change in open work; the second leaves one row, `<name> was woken twice with no progress`, and a later change allows waking again. The gateway stores only the daily count, the no-progress streak and the progress markers it needs, never task content. The owner changes autonomy on the Graph agent card with `a`, or with `node_settings_set`. The CTO sets it at once with `graph_change` action `settings_set`, `setting: "autonomy"` and `value: "off"` or `"wake"`. The owner's answer to the session-start conflict in decision 0036 is that agent-net may wake an existing agent, but creating a new agent or a clone stays with the owner or the CTO.
 
@@ -2338,9 +2326,9 @@ The worker sandbox level from decision 0020 follows the node. The project policy
 
 **Merge authority.** `full` lets the agent merge and push to the default branch. `delegated` needs an approval from the owner or from anyone above the node in the tree who holds merge: its lead. `ask` needs the owner's written approval. `MergeApprovalFor` returns the authority, whether approval is required, whether it must be written, the delegates and the text. For the exact merge, the owner approves directly, or a session records their typed words with `agent_step_report` and `owner_words`; the session's lead approves in a message from them. On `ask`, always request the owner's written approval. The trust notes use `recipient_merge_authority`, computed by the gateway for the receiving node at delivery. A sender cannot supply that field. The guidance block states no merge rule of its own, so the note's rule is the one an agent sees. Uninstall removes the guidance block as a whole.
 
-**Deploys.** On a `deploys` edge the deployer applies the target's deploy rule, not its own. The deployer's per-turn context names each target and its rule, for example `You deploy shop; its maturity critical: ...; ask the owner before deploying`.
+**Deploys.** On a `deploys` edge the deployer applies the target's deploy rule, not its own. The deployer's per-turn context names each target and its rule, for example `You deploy shop: ask the owner before deploying ...`.
 
-**Every turn.** The daemon reads the node of the session's project and puts a short charter text into these places: the Claude Code `UserPromptSubmit` hook (`additionalContext`), the OpenCode `context` hook, and the Pi `before_agent_start` system prompt. Codex has no turn context: its app server takes text only when a thread starts or resumes (see [owner rules](#owner-rules-reach-every-session)). The text is short ([decision 0205](decisions/0205-org-pyramid.md)). It starts with the session's place line, then `[agent-net] Your charter for <node>, from agent-net:` and at most three lines: `Charter:` with the set fields on one line (the session's Agent chain: repo, agent), `Steps:` with the maturity rules, the delivery owners and each deploy target's rule, and `Neighbours:` with the names of what the node depends on and what depends on it. A neighbour's own charter is read with `agent_graph_read`. A worker's turns carry only its caller line: its brief holds the charter. The daemon caches the policy and its charter context for 2 seconds (a charter change clears the cache at once, see [owner rules](#owner-rules-reach-every-session)), and keeps the last answer for 10 minutes when the gateway is gone.
+**Every turn.** The daemon reads the node of the session's project and puts a short charter text into these places: the Claude Code `UserPromptSubmit` hook (`additionalContext`), the OpenCode `context` hook, and the Pi `before_agent_start` system prompt. Codex has no turn context: its app server takes text only when a thread starts or resumes (see [owner rules](#owner-rules-reach-every-session)). The text is short ([decision 0205](decisions/0205-org-pyramid.md)). It starts with the session's place line, then `[agent-net] Your charter for <node>, from agent-net:` and at most three lines: `Charter:` with the set fields on one line (the session's Agent chain: repo, agent), `Steps:` with the rules that need an approval, the delivery owners and each deploy target's rule, and `Neighbours:` with the names of what the node depends on and what depends on it. A neighbour's own charter is read with `agent_graph_read`. A worker's turns carry only its caller line: its brief holds the charter. The daemon caches the policy and its charter context for 2 seconds (a charter change clears the cache at once, see [owner rules](#owner-rules-reach-every-session)), and keeps the last answer for 10 minutes when the gateway is gone.
 
 The [guidance block](#what-setup-changes-on-your-machine) says to judge a peer's request against the charter.
 
@@ -2348,7 +2336,7 @@ The [guidance block](#what-setup-changes-on-your-machine) says to judge a peer's
 
 **Cited message notes.** When a message body names a message ID (`m_` and 16 hex characters, as a whole word), the gateway adds one note per cited message to the delivered message, in `cited_notes`: `[agent-net] cited m_...: from <name> (session s_...) to <name> at 2026-11-09 07:31 UTC, request: "<body>"`. When the cited sender was the owner, the line says `from your user in person (<name>, session s_...)`. Only the first 3 distinct IDs of a body are looked at. A cited body is shown up to 1500 characters, then `(cut, N more characters)`. The note appears only when the sender of the new message was the sender or the recipient of the cited message; for any other ID nothing is added. The Claude Code adapter, the Codex adapter (threads and workers), the Pi extension and the OpenCode plugin write the notes after the body and after the other agent-net notes. `agent_messages_find` returns them in `notes` when it reads one message, next to the body, never inside it. A sender cannot supply `cited_notes`: the gateway overwrites it on every delivery. Names and bodies in the note pass the marker rule, so a cited body cannot forge agent-net framing. See [decision 0121](decisions/0121-cited-message-notes.md).
 
-**Worker briefs.** A worker's task body carries the whole charter of its project's node after the project rules for workers and before the task: `purpose`, `maturity`, `maturity_note`, `accepts`, `refuses`, `feature_requests`, `escalate` and `rules` (only the attributes that are set), then the maturity rules, and the `permissions:` line of the level in force. A node with no charter can still get deploy approval rules. The owner's machine reads the graph when it sends the task, so a queued start and a continued worker get the same section.
+**Worker briefs.** A worker's task body carries the whole charter of its project's node after the project rules for workers and before the task: `purpose`, `accepts`, `refuses`, `feature_requests`, `escalate` and `rules` (only the attributes that are set), and the `permissions:` line of the level in force. A node with no charter can still get deploy approval rules. The owner's machine reads the graph when it sends the task, so a queued start and a continued worker get the same section.
 
 **Test scope in briefs.** When someone other than the caller owns the project's test step (the merger, a node or GitHub), every harness brief adds one line after the "do not gold-plate" and "do it yourself" lines. It tells the worker to run only the tests that cover its change, by name, and not whole packages, race runs, repeat or load runs, or full suites. The text is fixed in the code (it was the rule `workers.brief_tests` before the 2026-12-12 cut). The owner comes from the `tests` edge of the project, with the same pipeline the step tasks use. A caller-owned test step, or no assignment, adds no line. The test step is in the pipeline either way.
 

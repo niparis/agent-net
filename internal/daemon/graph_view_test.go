@@ -24,7 +24,7 @@ func TestGraphViewReadsTheGatewayGraph(t *testing.T) {
 	if err := st.AddNode("trading-architect", "owner"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetCharter("cogforge", "maturity", "early", "owner"); err != nil {
+	if err := st.SetCharter("cogforge", "purpose", "Generic API", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetEdge(protocol.Edge{From: "trading-architect", To: "cogforge", Kind: "deploys"}, "owner"); err != nil {
@@ -45,7 +45,7 @@ func TestGraphViewReadsTheGatewayGraph(t *testing.T) {
 	}
 	found := false
 	for _, node := range view.Nodes {
-		if node.Name == "cogforge" && node.Charter.Maturity == "early" && len(node.Locations) == 1 && node.Locations[0].Path == "/w/cogforge" {
+		if node.Name == "cogforge" && node.Charter.Purpose == "Generic API" && len(node.Locations) == 1 && node.Locations[0].Path == "/w/cogforge" {
 			found = true
 		}
 	}

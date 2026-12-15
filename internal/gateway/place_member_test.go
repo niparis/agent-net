@@ -38,7 +38,11 @@ func newMemberRig(t *testing.T) memberRig {
 			t.Fatal(err)
 		}
 	}
-	if err = s.SetCharter("demo", "maturity", "early", "owner"); err != nil {
+	if err = s.SetCharter("demo", "purpose", "Sells things.", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	// Only a merge rule that needs an approval is named every turn.
+	if err = s.SetNodeSetting("demo", protocol.SettingMergeAuthority, protocol.MergeAsk, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -73,7 +77,7 @@ func TestMemberOfRepoWithLeadNamesTheRepoLead(t *testing.T) {
 func TestMergeLineGoesToTheRepoLeadOnly(t *testing.T) {
 	t.Parallel()
 	r := newMemberRig(t)
-	const merge = "merge and push to the default branch"
+	const merge = "Merge always needs the owner's written approval"
 	lead, err := r.s.contextText(r.lead)
 	if err != nil || !strings.Contains(lead, merge) {
 		t.Fatalf("repo lead context lacks the merge line: %q %v", lead, err)
@@ -82,7 +86,7 @@ func TestMergeLineGoesToTheRepoLeadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(member, merge) || !strings.Contains(member, "hand your branch to your lead, demo-lead") {
+	if strings.Contains(member, merge) || !strings.Contains(member, "Hand your branch to your lead, demo-lead, who merges.") {
 		t.Fatalf("member context:\n%s", member)
 	}
 }
@@ -95,7 +99,7 @@ func TestMergerKeepsTheMergeLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := r.s.contextText(r.member)
-	if err != nil || !strings.Contains(got, "merge and push to the default branch") || strings.Contains(got, "hand your branch") {
+	if err != nil || !strings.Contains(got, "Merge always needs the owner's written approval") || strings.Contains(got, "Hand your branch") {
 		t.Fatalf("merger context: %q %v", got, err)
 	}
 }
@@ -119,7 +123,7 @@ func TestMemberIgnoresAnArchivedOrReplacedLeadPin(t *testing.T) {
 				t.Fatalf("memberLead = %q, %v; want none", lead, err)
 			}
 			got, err := r.s.contextText(r.member)
-			if err != nil || strings.Contains(got, "hand your branch to your lead") {
+			if err != nil || strings.Contains(got, "Hand your branch to your lead") {
 				t.Fatalf("member context still names a gone lead: %q %v", got, err)
 			}
 		})

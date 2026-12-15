@@ -6,7 +6,9 @@ set -eu
 # not see the worker or socket variables of the session that runs this test.
 for v in $(env | sed -n 's/^\(AGENT_NET_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
 here=$(cd "$(dirname "$0")" && pwd)
-tmp=$(mktemp -d)
+# macOS mktemp -d without a template ignores TMPDIR, and a sandbox may block
+# the system temp folder.
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/agent-net-plugin.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 npm init -y >/dev/null

@@ -12,15 +12,14 @@ func contextGraph() Graph {
 		Nodes: []Node{
 			{Name: "cogforge", Kind: "component", Charter: Charter{
 				Purpose:  "Generic document and evidence API.",
-				Maturity: "mature - careful with breaking changes.",
 				Accepts:  "Generic endpoints and bug fixes from any consumer.",
 				Refuses:  "Client-specific endpoints for one consumer.",
 				Escalate: "Breaking API changes: ask the owner.",
 				Rules:    "Deploys go through homelab.",
 			}},
-			{Name: "tenebrae", Kind: "component", Charter: Charter{Maturity: "early - speed over safety."}},
+			{Name: "tenebrae", Kind: "component", Charter: Charter{Purpose: "Speed over safety."}},
 			{Name: "wbg-architect", Kind: "agent", Charter: Charter{Purpose: "Look after WBG."}},
-			{Name: "homelab", Kind: "component", Charter: Charter{Maturity: "growing - deploys matter."}},
+			{Name: "homelab", Kind: "component", Charter: Charter{Purpose: "Deploys matter."}},
 		},
 		Edges: []Edge{
 			{From: "tenebrae", To: "cogforge", Kind: "depends", Rule: "normal"},
@@ -34,7 +33,7 @@ func TestNodeContextIsShortAndSaysTheEdgesThatMatter(t *testing.T) {
 	for _, want := range []string{
 		"[agent-net]",
 		"cogforge",
-		"mature - careful with breaking changes.",
+		"Generic document and evidence API.",
 		"Generic endpoints and bug fixes from any consumer.",
 		"Client-specific endpoints for one consumer.",
 	} {
@@ -47,7 +46,7 @@ func TestNodeContextIsShortAndSaysTheEdgesThatMatter(t *testing.T) {
 	}
 	// The neighbours are names only: their own charters are read with
 	// agent_graph_read when needed (decision 0205).
-	if strings.Contains(got, "early - speed over safety") || strings.Contains(got, "Decide, do not defer") {
+	if strings.Contains(got, "Speed over safety") || strings.Contains(got, "Decide, do not defer") {
 		t.Errorf("context carries text it no longer sends:\n%s", got)
 	}
 	// What only agent_graph_read needs stays out of every turn.
@@ -113,7 +112,7 @@ func TestDeliveryAssignmentContextNamesPhase(t *testing.T) {
 }
 
 func TestDeliveryAssignedDeployerGetsTargetApprovalRule(t *testing.T) {
-	g := Graph{Nodes: []Node{{Name: "deployer", Kind: "agent"}, {Name: "app", Kind: "component", Charter: Charter{Maturity: "critical"}}},
+	g := Graph{Nodes: []Node{{Name: "deployer", Kind: "agent"}, {Name: "app", Kind: "component", Settings: map[string]string{SettingDeployRule: DeployOwner}}},
 		Edges: []Edge{{From: "deployer", To: "app", Kind: "delivery_deploys"}}}
 	for _, text := range []string{NodeContext(g, "deployer"), WorkerDeployApprovalRulesWithSettings(g, "deployer", settings.Snapshot{})} {
 		if !strings.Contains(text, "app") || !strings.Contains(text, "agent_message_send") {
@@ -128,7 +127,6 @@ func TestCharterBriefHasTheWholeCharter(t *testing.T) {
 	for _, want := range []string{
 		"Charter of cogforge",
 		"purpose: Generic document and evidence API.",
-		"maturity: mature - careful with breaking changes.",
 		"accepts: Generic endpoints and bug fixes from any consumer.",
 		"refuses: Client-specific endpoints for one consumer.",
 		"escalate: Breaking API changes: ask the owner.",

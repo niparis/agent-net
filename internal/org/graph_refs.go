@@ -378,14 +378,7 @@ func (s *Store) setRefCharter(ref protocol.GraphRef, attr, value, actor string, 
 		if validate {
 			return nil
 		}
-		if err = tx.Commit(); err != nil {
-			return err
-		}
-		if attr == "maturity" {
-			s.refreshDeliveryTasks()
-			s.settingsNotify()
-		}
-		return nil
+		return tx.Commit()
 	}
 	if ref.Kind != "agent" {
 		return reject("charter requires repo or agent")

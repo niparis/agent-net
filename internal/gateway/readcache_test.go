@@ -114,7 +114,7 @@ func TestReadCacheGivesEachCallerACopy(t *testing.T) {
 		a1[i].Pending = append(a1[i].Pending, protocol.PendingRequest{MessageID: "scribble"})
 	}
 	snap1.Values = append(snap1.Values[:0], snap1.Values...)
-	snap1.Maturity["scribble"] = "x"
+	snap1.RepoAgents["scribble"] = "x"
 	g2, _ := s.Graph()
 	a2, _ := s.Agents(protocol.QueryAgents{})
 	snap2, _ := s.SettingsSnapshot()
@@ -124,7 +124,7 @@ func TestReadCacheGivesEachCallerACopy(t *testing.T) {
 	if !reflect.DeepEqual(a2, want.a) {
 		t.Fatal("the agent list changed with the first caller's copy")
 	}
-	if _, bad := snap2.Maturity["scribble"]; bad {
+	if _, bad := snap2.RepoAgents["scribble"]; bad {
 		t.Fatal("the settings snapshot changed with the first caller's copy")
 	}
 }

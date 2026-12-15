@@ -356,7 +356,6 @@ type AgentCharter struct {
 	Effective       *Charter `json:"effective,omitempty"`
 	Purpose         string   `json:"purpose,omitempty"`
 	PurposeFallback bool     `json:"purpose_fallback,omitempty"`
-	Maturity        string   `json:"maturity,omitempty"`
 	Accepts         string   `json:"accepts,omitempty"`
 	Refuses         string   `json:"refuses,omitempty"`
 	FeatureRequests string   `json:"feature_requests,omitempty"`

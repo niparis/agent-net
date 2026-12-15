@@ -1,40 +1,8 @@
 package gateway
 
-import (
-	"database/sql"
-	"strings"
-)
-
-// seedLegacyCharter installs an old recipe fixture. New writes intentionally
-// reject critical, but its historical recipe remains readable by old clients.
-func (s *Store) seedLegacyCharter(node, attr, value, actor string) error {
-	if !strings.HasPrefix(value, "critical") {
-		return s.SetCharter(node, attr, value, actor)
-	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var old string
-	err = tx.QueryRow(`SELECT value FROM charter_values WHERE level='repo' AND scope=? AND attr=?`, node, attr).Scan(&old)
-	if err != nil && err != sql.ErrNoRows {
-		return err
-	}
-	if old == value {
-		return nil
-	}
-	now := s.now().UnixNano()
-	if _, err = tx.Exec(`INSERT INTO charter_values VALUES('repo',?,?,?,?,?) ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value`, node, attr, value, now, actor); err != nil {
-		return err
-	}
-	if err = bumpSettingsRevision(tx); err != nil {
-		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-	s.refreshDeliveryTasks()
-	s.settingsNotify()
-	return nil
+// seedLegacyMaturity writes a maturity row the way an older gateway stored it.
+// Shipped rows stay in the database (B5), but nothing reads them any more.
+func (s *Store) seedLegacyMaturity(node, value string) error {
+	_, err := s.db.Exec(`INSERT INTO charter_values VALUES('repo',?,'maturity',?,?,'owner') ON CONFLICT(level,scope,attr) DO UPDATE SET value=excluded.value`, node, value, s.now().UnixNano())
+	return err
 }

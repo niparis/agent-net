@@ -4,30 +4,13 @@ import (
 	"testing"
 )
 
-func TestCharterSetAcceptsCriticalMaturity(t *testing.T) {
-	got, err := CleanCharterValue("maturity", MaturityCritical)
-	if err != nil || got != MaturityCritical {
-		t.Fatalf("charter_set maturity critical = %q, %v", got, err)
-	}
-}
-
-func TestCharterMaturityEnum(t *testing.T) {
-	for _, v := range MaturityLevels {
-		if _, err := CleanCharterValue("maturity", v); err != nil {
-			t.Fatal(v, err)
-		}
-	}
-	for _, v := range []string{"unknown", "critcal", "mature - daily use"} {
-		if _, err := CleanCharterValue("maturity", v); err == nil {
-			t.Fatalf("accepted %q", v)
-		}
-	}
-	for _, attr := range []string{"consumers", "needs", "notes"} {
+func TestCharterValueAttributes(t *testing.T) {
+	for _, attr := range []string{"consumers", "needs", "notes", "maturity", "maturity_note"} {
 		if _, err := CleanCharterValue(attr, "x"); err == nil {
 			t.Fatalf("accepted %s", attr)
 		}
 	}
-	for _, attr := range []string{"rules", "maturity_note"} {
+	for _, attr := range []string{"rules", "purpose"} {
 		if _, err := CleanCharterValue(attr, "house style"); err != nil {
 			t.Fatal(err)
 		}

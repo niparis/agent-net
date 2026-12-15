@@ -63,7 +63,7 @@ func insertAgent(t *testing.T, s *Store, id, role string) {
 func TestCharterInheritanceAndRefusesUnion(t *testing.T) {
 	s := newTestStore(t, StoreDeps{})
 	insertProject(t, s, "alpha")
-	must(t, s.SetCharter("alpha", "maturity", protocol.MaturityGrowing, "owner"))
+	must(t, s.SetCharter("alpha", "purpose", "Sells things.", "owner"))
 	must(t, s.SetCharter("alpha", "refuses", "b; c", "owner"))
 	insertAgent(t, s, "worker1", "worker")
 	must(t, s.SetAgentCharter("worker1", "refuses", "c; d", "owner"))
@@ -73,8 +73,8 @@ func TestCharterInheritanceAndRefusesUnion(t *testing.T) {
 	if c.Refuses != "b; c; d" {
 		t.Errorf("refuses = %q, want the levels united without repeats", c.Refuses)
 	}
-	if c.Maturity != protocol.MaturityGrowing {
-		t.Errorf("maturity = %q, want the repo value", c.Maturity)
+	if c.Purpose != "Sells things." {
+		t.Errorf("purpose = %q, want the repo value", c.Purpose)
 	}
 }
 
@@ -114,17 +114,18 @@ func TestSetCharterAndEdgePostCommitSideEffects(t *testing.T) {
 	insertProject(t, s, "alpha")
 	insertProject(t, s, "beta")
 
-	must(t, s.SetCharter("alpha", "maturity", protocol.MaturityGrowing, "owner"))
-	if settings != 1 || refresh != 1 || wrote != 1 {
-		t.Fatalf("after a maturity charter: settings=%d refresh=%d wrote=%d, want 1/1/1", settings, refresh, wrote)
+	// A charter is text: it changes no setting and no delivery task.
+	must(t, s.SetCharter("alpha", "purpose", "Sells things.", "owner"))
+	if settings != 0 || refresh != 0 || wrote != 1 {
+		t.Fatalf("after a charter: settings=%d refresh=%d wrote=%d, want 0/0/1", settings, refresh, wrote)
 	}
 	must(t, s.SetEdge(protocol.Edge{From: "alpha", To: "beta", Kind: "accepts"}, "owner"))
-	if settings != 2 || refresh != 2 {
-		t.Fatalf("after a delivery edge: settings=%d refresh=%d, want 2/2", settings, refresh)
+	if settings != 1 || refresh != 1 {
+		t.Fatalf("after a delivery edge: settings=%d refresh=%d, want 1/1", settings, refresh)
 	}
 	must(t, s.SetEdge(protocol.Edge{From: "beta", To: "alpha", Kind: "accepts"}, "owner", true))
-	if settings != 2 || refresh != 2 {
-		t.Fatalf("a validated edge notified: settings=%d refresh=%d, want 2/2", settings, refresh)
+	if settings != 1 || refresh != 1 {
+		t.Fatalf("a validated edge notified: settings=%d refresh=%d, want 1/1", settings, refresh)
 	}
 }
 

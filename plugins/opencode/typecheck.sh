@@ -5,7 +5,9 @@
 # setup writes them: the plugin in plugins/, the catalog in agent-net/ beside it.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-tmp=$(mktemp -d)
+# macOS mktemp -d without a template ignores TMPDIR, and a sandbox may block
+# the system temp folder.
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/agent-net-plugin.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/opencode/plugins" "$tmp/opencode/agent-net"
 cp "$here/agent-net.ts" "$tmp/opencode/plugins/"

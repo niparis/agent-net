@@ -30,7 +30,7 @@ func TestCTOSettingsSetByRefNamesTheExactNode(t *testing.T) {
 			n := startNodeCfg(t, g, nodeOpts{cmdline: "/usr/bin/pi"}, nil)
 			agent, session := helloPi(t, n, "dup-session", "/w/dup", true)
 			cli := cliClient(t, n)
-			cli.mustCall("charter_set", map[string]any{"node": "dup", "attr": "maturity", "value": "growing"})
+			cli.mustCall("charter_set", map[string]any{"node": "dup", "attr": "purpose", "value": "Sells things."})
 			agentID := agentIDOfSession(t, agent, session)
 
 			refID := "dup"

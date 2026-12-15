@@ -39,7 +39,7 @@ func TestCharterReachesTheSessionEveryTurnAndNothingWithoutOne(t *testing.T) {
 	plain, _ := helloPi(t, n, "p2", "/w/plain", true)
 	st := g.gw.Store()
 	for attr, value := range map[string]string{
-		"maturity": "mature",
+		"purpose":  "Generic document API.",
 		"accepts":  "Generic endpoints.",
 		"refuses":  "Client-specific endpoints.",
 		"escalate": "Breaking API changes: ask the owner.",
@@ -51,8 +51,7 @@ func TestCharterReachesTheSessionEveryTurnAndNothingWithoutOne(t *testing.T) {
 
 	// The per-turn charter names the node's rules, not its neighbours.
 	r := askPolicy(t, p, protocol.PolicyRequest{})
-	for _, want := range []string{"mature", "Generic endpoints.", "Client-specific endpoints.",
-		"maturity mature: run the suite and add tests for new behavior; merge needs an approval for the exact merge from anyone above you in the tree who holds merge: the owner approves directly or through the CTO (send your lead a request with agent_message_send); your lead approves in a message from them; record an approval the owner typed in any session with agent_step_report and owner_words; ask before deploying"} {
+	for _, want := range []string{"Generic document API.", "Generic endpoints.", "Client-specific endpoints."} {
 		if !strings.Contains(r.Charter, want) {
 			t.Errorf("charter lacks %q: %s", want, r.Charter)
 		}

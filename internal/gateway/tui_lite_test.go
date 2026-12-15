@@ -37,13 +37,10 @@ func TestTUIAgentsLiteCutsBytes(t *testing.T) {
 	long := strings.Repeat("x", 600)
 	for i := 0; i < 20; i++ {
 		project := fmt.Sprintf("proj%02d", i)
-		for _, attr := range []string{"purpose", "maturity_note", "accepts", "refuses", "feature_requests"} {
+		for _, attr := range []string{"purpose", "accepts", "refuses", "feature_requests"} {
 			if err := f.g.store.SetCharter(project, attr, long, "owner"); err != nil {
 				t.Fatal(err)
 			}
-		}
-		if err := f.g.store.SetCharter(project, "maturity", "mature", "owner"); err != nil {
-			t.Fatal(err)
 		}
 	}
 	full := handleBytes(t, f.g, f.nodes[0], "query.agents", protocol.QueryAgents{IncludeOwners: true})

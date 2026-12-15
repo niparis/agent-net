@@ -9,7 +9,7 @@ Goal: give the owner a short, complete set of decisions for one repo/session, ea
 
 ## How to advise
 
-1. Ask only what you cannot read: purpose of the repo, how risky it is (maturity), who consumes it. Read the rest yourself: agent_projects_find, agent_sessions_find, agent_graph_read (typed).
+1. Ask only what you cannot read: purpose of the repo, how risky it is, who consumes it. Read the rest yourself: agent_projects_find, agent_sessions_find, agent_graph_read (typed).
 2. Walk the decisions below in order. For each: recommended value, one-line why, the call. Skip decisions whose default fits.
 3. Present as a short table (decision | recommend | why). Offer to apply; apply on his yes. Show graph changes as a diff with undo.
 4. The owner's rules in the charters override defaults (workers_code everywhere, lead naming "<repo> - lead", no special-case sessions, no added approval gates he did not ask for).
@@ -18,24 +18,24 @@ Goal: give the owner a short, complete set of decisions for one repo/session, ea
 
 Never walk the owner through every option. Sort them:
 
-- **Tier 1 - always decide with the owner** (these shape who does what; a wrong value causes real trouble): maturity (2), lead and its role (3), who writes code (4), merge path (6), who releases and deploys (8, 9). Ask in one table, with a recommendation each.
+- **Tier 1 - always decide with the owner** (these shape who does what; a wrong value causes real trouble): approvals (2), lead and its role (3), who writes code (4), merge path (6), who releases and deploys (8, 9). Ask in one table, with a recommendation each.
 - **Tier 2 - raise only when it applies** (one line, recommended value): number of sessions (5), review independence for risky repos (7), edges to repos it calls or serves (10), scopes when a session must act without prompts (11), charter (12, write it yourself with graph_change charter_set), permissions/trust when a start fails or he says so (13).
-- **Tier 3 - set the default silently, mention only if asked**: autonomy and loops (14), compaction (15), worker limits, picker tuning, timers, step contracts, guidance texts, branch names, trailers, cache and inbox sizes. Apply defaults (maturity defaults, network defaults, his standing orders) and list them as "left at default" in one line.
+- **Tier 3 - set the default silently, mention only if asked**: autonomy and loops (14), compaction (15), worker limits, picker tuning, timers, step contracts, guidance texts, branch names, trailers, cache and inbox sizes. Apply defaults (network defaults, his standing orders) and list them as "left at default" in one line.
 
 Order of the answer: tier 1 table, then tier 2 lines that apply, then one line "everything else at defaults". Promote a tier 3 item to tier 2 only when the repo's facts make it matter (for example a long-running lead: compaction; an expensive model: picker).
 
 ## The decisions, in order
 
 1. **Register / place** - project_change add (existing path) or create (new: name, path, node_id, harness, model, remote). Placement: projects_layout. Default harness claude, model claude-opus-5-5 unless a learned default.
-2. **Maturity** - charter_set level repo attr maturity: experimental | early | growing | mature. Maturity sets the defaults for 6 node settings; pick it first, then override only what differs.
+2. **Approvals** - delivery.pipeline.merge.approver and delivery.pipeline.deploy.approver: none (default) | delegate | owner, per repo with settings_change values_write. Raise one only when the owner asks for that gate.
 3. **Lead** - who is first contact and decides. The org is three levels (decision 0205): the CTO, each repo's lead, and the repo's other sessions under that lead. Options: the repo's own agent (default) or a separate lead agent (agent_create + session_agent_set + lead_set ref repo). Name the lead session "<repo> - lead". A supervisory lead needs its own agent node with a rule "coordinate only"; deploy/merge scopes stay on the doing agent. Known trap: routing picks any live session of the lead AGENT; a lead session moved to another agent must also be set as the repo lead.
 4. **Who writes code** - Per-session delegate policy: off | native (harness subagent) | workers (+ coder_model). Workers: picker chooses model unless owner names one (owner_words). Sandbox: sandboxed | no-network | read-only. Worker limit: workers.max_per_machine (11). Picker: picker.ceiling_rule.
 6. **Merge path** - pick one:
-   - caller merges (merge_authority full, default growing)
+   - caller merges (merge_authority full, the default)
    - merge queue: merger_start (Sonnet is enough; it runs test + merge + release-after-merge) - best when several workers land in parallel
    - lead merges members' work: members hand their branch to the repo lead (the default for a repo with a lead)
    - approval gate: merge_authority delegated (someone above holds merge) or ask (owner per merge)
-   Tests: tests_before_merge optional | suite | suite-new-tests | suite-new-tests-review. Evidence: delivery.pipeline.merge.requires (accept, review, test:suite by default). Approvers: delivery.pipeline.merge.approver and delivery.pipeline.deploy.approver (none, delegate or owner; maturity raises them). Before handback: delivery.handback_check (empty: no extra check).
+   Tests: tests_before_merge optional | suite | suite-new-tests | suite-new-tests-review. Evidence: delivery.pipeline.merge.requires (accept, review, test:suite by default). Approvers: see (2).
 7. **Review** - required from difficulty hard by default. Independence: delivery.pipeline.review.independent none | session | family. Deep review = family (another model family). The caller can name a reviewer session.
 8. **Release** - with a merger: merger releases after merge (delivery_owner_set step release, after_merge true, node @merger). Without: caller. Test-only trains do not release.
 9. **Deploy** - deploys edge from deployer (e.g. homelab-agent) to app; deploy_rule brief (deploy as briefed) | ask | owner. Deploy scope follows the edge.
@@ -49,7 +49,7 @@ Order of the answer: tier 1 table, then tier 2 lines that apply, then one line "
 
 ## Common recipes
 
-- **Solo app repo, growing**: own agent as lead, workers_code, caller merges with suite, review from hard, deploy via homelab deploys edge with brief.
+- **Solo app repo**: own agent as lead, workers_code, caller merges with suite, review from hard, deploy via homelab deploys edge with brief.
 - **Busy repo, many workers**: add merger (Sonnet), tests suite-new-tests, release after merge by merger.
 - **Supervisory lead + 2 doers**: lead agent (rule coordinate only, repo lead), doers on the repo agent holding deploy/merge scopes.
 - **Shared service used by several products**: own repo charter (purpose, consumer-review rule), outside any single product, depends edges from each consumer.

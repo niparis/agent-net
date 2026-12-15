@@ -12,7 +12,7 @@ func BenchmarkEffectiveCharter(b *testing.B) {
 	s := typedStore(b)
 	for _, q := range []protocol.CharterSetRequest{
 		{Level: "repo", Node: "demo", Attr: "refuses", Value: "production"},
-		{Level: "repo", Node: "demo", Attr: "maturity", Value: "growing"},
+		{Level: "repo", Node: "demo", Attr: "purpose", Value: "Generic API"},
 		{Level: "agent", Node: "demo", Attr: "refuses", Value: "secrets"},
 		{Level: "agent", Node: "demo", Attr: "accepts", Value: "fixes"},
 	} {

@@ -100,7 +100,7 @@ func TestPolicyHookStopsAfterItsBudget(t *testing.T) {
 
 func TestPolicyHookCarriesTheCharter(t *testing.T) {
 	in := `{"session_id":"abc","hook_event_name":"UserPromptSubmit"}`
-	charter := "[agent-net] Your node's charter for cogforge, from agent-net:\nmaturity: early - speed over safety.\nDecide, do not defer."
+	charter := "[agent-net] Your node's charter for cogforge, from agent-net:\npurpose: Speed over safety.\nDecide, do not defer."
 	out, _ := runPolicyWith(t, in, protocol.PolicyResult{Charter: charter}, nil)
 	if out == "" {
 		t.Fatal("a charter alone printed nothing")

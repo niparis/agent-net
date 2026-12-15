@@ -28,10 +28,9 @@ func graphTestStore(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ node, attr, value string }{
-		{"trading-architect", "maturity", "mature"},
+		{"trading-architect", "purpose", "Trades"},
 		{"cogforge", "purpose", "Generic document API"},
-		{"cogforge", "maturity", "early"},
-		{"tenebrae", "maturity", "growing"},
+		{"tenebrae", "purpose", "Research"},
 	} {
 		if err := s.SetCharter(c.node, c.attr, c.value, "owner"); err != nil {
 			t.Fatal(err)
@@ -68,10 +67,6 @@ func TestGraphViewReturnsNodesChartersAndEdges(t *testing.T) {
 	if got := byName["cogforge"].Charter.Purpose; got != "Generic document API" {
 		t.Fatalf("cogforge purpose %q", got)
 	}
-	if got := byName["cogforge"].Charter.Maturity; got != "early" {
-		t.Fatalf("cogforge maturity %q", got)
-	}
-
 }
 
 func TestGraphViewOfOneProjectIsItsNeighbourhood(t *testing.T) {

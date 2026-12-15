@@ -28,20 +28,19 @@ func StandardYAML() []byte { return bytes.Clone(standardYAML) }
 func RecipeHash() string   { return fmt.Sprintf("%x", sha256.Sum256(standardYAML)) }
 
 type Definition struct {
-	Key         string               `yaml:"key"`
-	Description string               `yaml:"description"`
-	Kind        string               `yaml:"kind"`
-	Type        string               `yaml:"type"`
-	Values      []string             `yaml:"values"`
-	Min         yaml.Node            `yaml:"min"`
-	Max         yaml.Node            `yaml:"max"`
-	Levels      []string             `yaml:"levels"`
-	Default     yaml.Node            `yaml:"default"`
-	ByMaturity  map[string]yaml.Node `yaml:"by_maturity"`
-	DefaultGo   string               `yaml:"default_go"`
-	Slots       []string             `yaml:"slots"`
-	Visibility  string               `yaml:"visibility"`
-	Live        bool                 `yaml:"live"`
+	Key         string    `yaml:"key"`
+	Description string    `yaml:"description"`
+	Kind        string    `yaml:"kind"`
+	Type        string    `yaml:"type"`
+	Values      []string  `yaml:"values"`
+	Min         yaml.Node `yaml:"min"`
+	Max         yaml.Node `yaml:"max"`
+	Levels      []string  `yaml:"levels"`
+	Default     yaml.Node `yaml:"default"`
+	DefaultGo   string    `yaml:"default_go"`
+	Slots       []string  `yaml:"slots"`
+	Visibility  string    `yaml:"visibility"`
+	Live        bool      `yaml:"live"`
 }
 type Recipe struct {
 	Format      int          `yaml:"format"`
@@ -159,14 +158,6 @@ func Load(data []byte) (*Recipe, error) {
 		if d.Default.Kind != 0 {
 			if _, err := d.yamlValue(&d.Default); err != nil {
 				return nil, fmt.Errorf("%s default: %w", d.Key, err)
-			}
-		}
-		for m, v := range d.ByMaturity {
-			if !contains([]string{"experimental", "early", "growing", "mature", "critical"}, m) {
-				return nil, fmt.Errorf("invalid maturity %s", m)
-			}
-			if _, err := d.yamlValue(&v); err != nil {
-				return nil, fmt.Errorf("%s maturity: %w", d.Key, err)
 			}
 		}
 	}
@@ -532,7 +523,6 @@ type Snapshot struct {
 	Revision                int64                `json:"revision"`
 	Recipe                  string               `json:"recipe"`
 	Values                  []Value              `json:"values"`
-	Maturity                map[string]string    `json:"maturity"`
 	// RepoAgents lets a reader find the
 	// agent levels that apply to a repo without asking the gateway.
 	RepoAgents map[string]string `json:"repo_agents,omitempty"`
@@ -550,7 +540,6 @@ type Effective struct {
 	Source      string
 	SourceLevel string
 	SourceID    string
-	SourceNote  string
 	Revision    int64
 }
 
@@ -597,22 +586,6 @@ func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
 				}
 			}
 		}
-		if w.Repo != "" {
-			if m := strings.TrimSpace(s.Maturity[w.Repo]); m != "" {
-				level, explanation, hasExplanation := strings.Cut(m, " - ")
-				m = level
-				if hasExplanation && strings.TrimSpace(explanation) == "" {
-					m = ""
-				}
-				if n, ok := fixedByMaturity[key][m]; ok {
-					e.Value = json.RawMessage(n)
-					e.Source = "repo " + w.Repo + ", maturity " + m
-					e.SourceLevel = "repo"
-					e.SourceID = w.Repo
-					e.SourceNote = "maturity " + m
-				}
-			}
-		}
 		return e, nil
 	}
 	d, ok := standard.Definition(key)
@@ -644,7 +617,7 @@ func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
 		return Effective{}, err
 	}
 	e := Effective{Value: v, Source: "network default", SourceLevel: "recipe", Revision: s.Revision}
-	apply := func(raw json.RawMessage, source, level, id, note string) {
+	apply := func(raw json.RawMessage, source, level, id string) {
 		candidate, err := d.Codec(raw)
 		if err != nil {
 			log.Printf("settings: ignoring invalid %s at %s: %v", key, source, err)
@@ -654,7 +627,6 @@ func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
 		e.Source = source
 		e.SourceLevel = level
 		e.SourceID = id
-		e.SourceNote = note
 	}
 	find := func(level, scope string) json.RawMessage {
 		for _, x := range s.Values {
@@ -682,38 +654,27 @@ func (s Snapshot) Resolve(key string, w Where) (Effective, error) {
 	if w.Repo != "" && contains(d.Levels, "repo") {
 		v := find("repo", w.Repo)
 		if v != nil {
-			apply(v, "repo "+w.Repo, "repo", w.Repo, "")
-		} else if m := strings.TrimSpace(s.Maturity[w.Repo]); m != "" {
-			level, explanation, hasExplanation := strings.Cut(m, " - ")
-			m = level
-			if hasExplanation && strings.TrimSpace(explanation) == "" {
-				m = ""
-			}
-			if n, ok := d.ByMaturity[m]; ok {
-				if v, err := d.yamlValue(&n); err == nil {
-					apply(v, "repo "+w.Repo+", maturity "+m, "repo", w.Repo, "maturity "+m)
-				}
-			}
+			apply(v, "repo "+w.Repo, "repo", w.Repo)
 		}
 	}
 	if agent != "" && contains(d.Levels, "agent") {
 		if v := find("agent", agent); v != nil {
-			apply(v, "agent "+agent, "agent", agent, "")
+			apply(v, "agent "+agent, "agent", agent)
 		}
 	}
 	if w.Machine != "" && contains(d.Levels, "machine") {
 		if v := find("machine", w.Machine); v != nil {
-			apply(v, "machine "+w.Machine, "machine", w.Machine, "")
+			apply(v, "machine "+w.Machine, "machine", w.Machine)
 		}
 	}
 	if contains(d.Levels, "session") {
 		if v := w.Session[key]; v != nil {
-			apply(v, "session", "session", "", "")
+			apply(v, "session", "session", "")
 		}
 	}
 	if contains(d.Levels, "run") {
 		if v := w.Run[key]; v != nil {
-			apply(v, "run", "run", "", "")
+			apply(v, "run", "run", "")
 		}
 	}
 	return e, nil

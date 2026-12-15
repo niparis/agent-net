@@ -12,9 +12,9 @@ func TestDeliveryUsesLiveRecipe(t *testing.T) {
 	snap := settings.Snapshot{DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{
 		{Key: "delivery.pipeline.merge.approver", Level: "network", Scope: "network", Value: json.RawMessage(`"owner"`)},
 	}}
-	d := NodeDefaultsWithSettings("", nil, snap, "repo")
-	if d.MergeAuthority != "ask" || d.MergeText() != MergeAskText {
-		t.Fatalf("defaults: %+v %q", d, d.MergeText())
+	d := NodeRulesWithSettings(nil, snap, "repo")
+	if text := MergeRuleText(d.MergeAuthority, snap, "repo"); d.MergeAuthority != "ask" || text != MergeAskText {
+		t.Fatalf("defaults: %+v %q", d, text)
 	}
 	if got := WorkerTaskBodyBrief("codex", WorkerBrief{Notes: "task"}, "/tmp/worktree", "branch", "", "", "", "sandboxed", "", snap, ""); !strings.Contains(got, "Commit your work there if the task asks for it.") {
 		t.Fatalf("brief: %s", got)
@@ -42,18 +42,15 @@ func TestDeliveryBranchPrefixIsFixed(t *testing.T) {
 }
 
 func TestDeliveryContextUsesSnapshotText(t *testing.T) {
-	snap := settings.Snapshot{Recipe: "current", DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{{Key: "delivery.pipeline.merge.approver", Level: "repo", Scope: "repo", Value: json.RawMessage(`"owner"`)}}}
-	g := Graph{Nodes: []Node{{Name: "repo", Charter: Charter{Maturity: "growing"}}}}
-	if got := NodeContextWithSettings(g, "repo", snap); !strings.Contains(got, MergeAskText) {
+	snap := settings.Snapshot{Recipe: "current", DeliveryCutover: true, DeliveryPipelineCutover: true, Values: []settings.Value{{Key: "delivery.pipeline.deploy.approver", Level: "repo", Scope: "repo", Value: json.RawMessage(`"owner"`)}}}
+	g := Graph{Nodes: []Node{{Name: "deployer"}, {Name: "repo"}}, Edges: []Edge{{From: "deployer", To: "repo", Kind: "deploys"}}}
+	if got := NodeContextWithSettings(g, "deployer", snap); !strings.Contains(got, "You deploy repo: ask the owner before deploying") {
 		t.Fatal(got)
-	}
-	if got := (MaturityDefaults{TestsBeforeMerge: "invalid"}).TestText(); got != "run the suite" {
-		t.Fatalf("invalid test rule: %q", got)
 	}
 }
 
 func TestDeliveryDelegatedTextNamesTheTree(t *testing.T) {
-	got := MergeTextWithSettings(MergeDelegated, settings.Snapshot{})
+	got := MergeRuleText(MergeDelegated, settings.Snapshot{}, "")
 	for _, want := range []string{"anyone above you in the tree who holds merge", "your lead approves"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("delegated text lacks %q: %s", want, got)
@@ -79,11 +76,11 @@ func TestWorkerSandboxCutoverFlag(t *testing.T) {
 	// value comes from the old graph override or the cutover setting.
 	snap := settings.Snapshot{Values: []settings.Value{{Key: "workers.sandbox_level", Level: "repo", Scope: "repo", Value: json.RawMessage(`"read-only"`)}}}
 	overrides := map[string]string{SettingWorkerSandbox: "no-network"}
-	if got := NodeDefaultsWithSettings("early", overrides, snap, "repo").WorkerSandbox; got != WorkersSandboxed {
+	if got := NodeRulesWithSettings(overrides, snap, "repo").WorkerSandbox; got != WorkersSandboxed {
 		t.Fatalf("old gateway = %s", got)
 	}
 	snap.WorkerSandboxCutover = true
-	if got := NodeDefaultsWithSettings("early", overrides, snap, "repo").WorkerSandbox; got != WorkersSandboxed {
+	if got := NodeRulesWithSettings(overrides, snap, "repo").WorkerSandbox; got != WorkersSandboxed {
 		t.Fatalf("cutover = %s", got)
 	}
 }
@@ -103,13 +100,5 @@ func TestDeliveryNoneAssignmentIsNotAnOwner(t *testing.T) {
 	g := Graph{Edges: []Edge{{From: "/delivery/none", To: "app", Kind: "approves"}}}
 	if text := DeliveryProjectOwners(g, "app"); strings.Contains(text, "none") {
 		t.Fatal(text)
-	}
-}
-
-func TestDeliverySuiteNewTestsRuleText(t *testing.T) {
-	snap := settings.Snapshot{DeliveryPipelineCutover: true, Values: []settings.Value{{Key: "delivery.pipeline.merge.requires", Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review","test:suite","test:tests_added"]`)}}}
-	text := NodeDefaultsWithSettings("", nil, snap, "demo").TestText()
-	if !strings.Contains(text, "suite") || !strings.Contains(text, "tests") {
-		t.Fatalf("rule omits a requirement: %q", text)
 	}
 }

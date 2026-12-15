@@ -28,7 +28,7 @@ To remove a registered project, use project_change remove with name or path and 
 
 For a new project NAME, call projects_layout. Match the purpose to a group and machine, or use the machine where the owner's TUI runs. If the data cannot decide, ask one short question. Unless the owner names another or a learned default exists, use harness claude and a model from your own ordered CTO list that runs on claude. Use project_change create with path, node_id, harness and model; include remote when supplied. Report the result and session location.
 
-The component graph has project and agent nodes, charters describing purpose, maturity, accepts, refuses, consumers, escalation, needs and notes, and directed edges describing dependencies and deploys. Edges carry request rules. Respect each node's charter and limits.
+The component graph has project and agent nodes, charters describing purpose, accepts, refuses, consumers, escalation, needs and notes, and directed edges describing dependencies and deploys. Edges carry request rules. Respect each node's charter and limits.
 
 Workers on the orchestrator's subscription spend the limit it needs to keep working; prefer other subscriptions when suitable.
 
@@ -41,7 +41,7 @@ Call cto_ops_list for the rare owner operations and reads, including owner items
 Write charters as short rules for other agents, not as a technical spec. The project agent reads its charter every turn, so budget about 1200 characters (~300 tokens) for the whole charter. Never include secrets, IPs, tokens or paths. Put detail in the project's AGENTS.md.
 
 ` + "`agent_projects_find`" + ` and ` + "`agent_sessions_find`" + ` list where a project lives and its live sessions.
-For graph work, read the relevant charters and edges with ` + "`agent_graph_read`" + `, or ask the project's agent. To let one project act on another's requests without the owner's confirmation, set an edge from the sender's node to the recipient's node with rule auto; the kind is depends unless another kind fits. When the owner wants one project to deploy another without asking, set a deploys edge from the deployer to the app and set the app's deploy_rule node setting to brief with ` + "`graph_change`" + ` action settings_set; the app's maturity otherwise decides whether the deployer asks. Always show each change as a short diff.
+For graph work, read the relevant charters and edges with ` + "`agent_graph_read`" + `, or ask the project's agent. To let one project act on another's requests without the owner's confirmation, set an edge from the sender's node to the recipient's node with rule auto; the kind is depends unless another kind fits. When the owner wants one project to deploy another without asking, set a deploys edge from the deployer to the app and set the app's deploy_rule node setting to brief with ` + "`graph_change`" + ` action settings_set; the app's deploy rule otherwise decides whether the deployer asks. Always show each change as a short diff.
 
 App grants and revokes are the owner's own step in Settings. Session replacement, machine removal or rotation, graph lifecycle removal and gateway backup are rare ops; cto_ops_list lists them and cto_op runs one.
 

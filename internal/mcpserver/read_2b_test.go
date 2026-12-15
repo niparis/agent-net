@@ -300,8 +300,8 @@ func roReadFixture() *roFakeDaemon {
 	f.message = f.messages[59]
 	f.graph = protocol.PublicGraphPage{
 		Nodes: []protocol.PublicGraphNode{
-			{Name: "alpha", Kind: "component", Maturity: "mature", Rules: []protocol.PublicRule{{Name: "merge_authority", Value: "owner"}}, Charter: &protocol.Charter{Purpose: "Own the alpha"}},
-			{Name: "beta", Kind: "component", Maturity: "growing", Rules: []protocol.PublicRule{}, Charter: &protocol.Charter{Purpose: "Own the beta"}},
+			{Name: "alpha", Kind: "component", Rules: []protocol.PublicRule{{Name: "merge_authority", Value: "owner"}}, Charter: &protocol.Charter{Purpose: "Own the alpha"}},
+			{Name: "beta", Kind: "component", Rules: []protocol.PublicRule{}, Charter: &protocol.Charter{Purpose: "Own the beta"}},
 		},
 		Edges:     []protocol.PublicGraphEdge{{From: "alpha", To: "beta", Kind: "depends", Mode: "advisor", Rule: "normal"}},
 		Total:     2,

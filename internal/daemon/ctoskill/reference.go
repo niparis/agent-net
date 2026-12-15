@@ -26,29 +26,27 @@ func Reference() string {
 
 	w("## Node settings\n\n")
 	w("Set with `graph_change` action `settings_set`, or `settings_change` area `values_write`, on a node.\n\n")
-	w("| setting | values | default (growing) | differs by maturity |\n|---|---|---|---|\n")
-	growing := protocol.DefaultsForMaturity(protocol.MaturityGrowing)
+	w("| setting | values | default |\n|---|---|---|\n")
+	defaults := protocol.DefaultNodeRules()
 	for _, row := range []struct {
 		name   string
 		values string
 		def    string
 	}{
-		{protocol.SettingTestsBeforeMerge, codeList([]string{protocol.TestsOptional, protocol.TestsSuite, protocol.TestsSuiteNewTests, protocol.TestsSuiteNewTestsReview}), growing.TestsBeforeMerge},
-		{protocol.SettingMergeAuthority, codeList([]string{protocol.MergeFull, protocol.MergeDelegated, protocol.MergeAsk}), growing.MergeAuthority},
-		{protocol.SettingWorkerSandbox, strings.Join(protocol.WorkersLevels, ", "), growing.WorkerSandbox},
-		{protocol.SettingDeployRule, codeList([]string{protocol.DeployBrief, protocol.DeployAsk, protocol.DeployOwner}), growing.DeployRule},
+		{protocol.SettingTestsBeforeMerge, codeList([]string{protocol.TestsOptional, protocol.TestsSuite, protocol.TestsSuiteNewTests, protocol.TestsSuiteNewTestsReview}), defaults.TestsBeforeMerge},
+		{protocol.SettingMergeAuthority, codeList([]string{protocol.MergeFull, protocol.MergeDelegated, protocol.MergeAsk}), defaults.MergeAuthority},
+		{protocol.SettingWorkerSandbox, strings.Join(protocol.WorkersLevels, ", "), defaults.WorkerSandbox},
+		{protocol.SettingDeployRule, codeList([]string{protocol.DeployBrief, protocol.DeployAsk, protocol.DeployOwner}), defaults.DeployRule},
 		{protocol.SettingAutonomy, strings.Join([]string{protocol.AutonomyOff, protocol.AutonomyWake}, ", "), protocol.NodeAutonomy(nil)},
 		{protocol.SettingWakeOnMessage, strings.Join([]string{protocol.WakeOnMessageOn, protocol.WakeOnMessageOff}, ", "), protocol.NodeWakeOnMessage(nil)},
 	} {
-		w("| %s | %s | %s | %s |\n", row.name, row.values, row.def, maturityDiff(row.name))
+		w("| %s | %s | %s |\n", row.name, row.values, row.def)
 	}
-	w("| loop_every | a duration above zero, such as 4h | empty (no loop) | same at every maturity |\n")
-	w("| loop_prompt | text sent on each tick | empty | same at every maturity |\n")
-	w("| loop_mode | %s, %s | empty (always) | same at every maturity |\n", protocol.LoopModeAlways, protocol.LoopModeOnChange)
-	w("| loop_plan | a path inside the session folder, such as PLAN.md | empty | same at every maturity |\n\n")
-
-	w("Maturity levels: %s.\n\n", strings.Join(protocol.MaturityLevels, ", "))
-	w("A stored value may carry an explanation after ` - ` when it is read. `charter_set` takes the bare level and stores the explanation in `maturity_note`. The maturity defaults above come from the settings recipe, so they change with it.\n\n")
+	w("| loop_every | a duration above zero, such as 4h | empty (no loop) |\n")
+	w("| loop_prompt | text sent on each tick | empty |\n")
+	w("| loop_mode | %s, %s | empty (always) |\n", protocol.LoopModeAlways, protocol.LoopModeOnChange)
+	w("| loop_plan | a path inside the session folder, such as PLAN.md | empty |\n\n")
+	w("The defaults above come from the network settings, so they change with them.\n\n")
 
 	w("## Other repo settings\n\n")
 	w("| setting | default | meaning |\n|---|---|---|\n")
@@ -322,39 +320,6 @@ func codeList(items []string) string {
 		out[i] = "`" + item + "`"
 	}
 	return strings.Join(out, ", ")
-}
-
-// maturityDiff names the levels whose value differs from growing.
-func maturityDiff(name string) string {
-	growing := protocol.DefaultsForMaturity(protocol.MaturityGrowing)
-	var parts []string
-	for _, level := range protocol.MaturityLevels {
-		if level == protocol.MaturityGrowing {
-			continue
-		}
-		value := maturityValue(protocol.DefaultsForMaturity(level), name)
-		if value != maturityValue(growing, name) {
-			parts = append(parts, level+" "+value)
-		}
-	}
-	if len(parts) == 0 {
-		return "same at every maturity"
-	}
-	return strings.Join(parts, "; ")
-}
-
-func maturityValue(d protocol.MaturityDefaults, name string) string {
-	switch name {
-	case protocol.SettingTestsBeforeMerge:
-		return d.TestsBeforeMerge
-	case protocol.SettingMergeAuthority:
-		return d.MergeAuthority
-	case protocol.SettingWorkerSandbox:
-		return d.WorkerSandbox
-	case protocol.SettingDeployRule:
-		return d.DeployRule
-	}
-	return ""
 }
 
 func scopeOvers() string {
