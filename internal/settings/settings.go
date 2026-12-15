@@ -27,15 +27,8 @@ var standardYAML []byte
 func StandardYAML() []byte { return bytes.Clone(standardYAML) }
 func RecipeHash() string   { return fmt.Sprintf("%x", sha256.Sum256(standardYAML)) }
 
-type LedgerEntry struct {
-	Row  int      `yaml:"row"`
-	Keys []string `yaml:"keys"`
-	Step int      `yaml:"step"`
-	Code string   `yaml:"code"`
-}
 type Definition struct {
 	Key         string               `yaml:"key"`
-	Rows        []int                `yaml:"rows"`
 	Description string               `yaml:"description"`
 	Kind        string               `yaml:"kind"`
 	Type        string               `yaml:"type"`
@@ -52,9 +45,8 @@ type Definition struct {
 	Live        bool                 `yaml:"live"`
 }
 type Recipe struct {
-	Format      int           `yaml:"format"`
-	Definitions []Definition  `yaml:"settings"`
-	Ledger      []LedgerEntry `yaml:"ledger"`
+	Format      int          `yaml:"format"`
+	Definitions []Definition `yaml:"settings"`
 	index       map[string]int
 }
 
@@ -202,16 +194,6 @@ func Load(data []byte) (*Recipe, error) {
 			}
 		}
 	}
-	seen := map[int]bool{}
-	for _, l := range r.Ledger {
-		if l.Row < 1 || l.Row > 150 || seen[l.Row] || (len(l.Keys) == 0) == (l.Code == "") {
-			return nil, fmt.Errorf("invalid ledger row %d", l.Row)
-		}
-		seen[l.Row] = true
-	}
-	if len(seen) != 150 {
-		return nil, fmt.Errorf("incomplete ledger")
-	}
 	return &r, nil
 }
 
@@ -256,15 +238,6 @@ func checkYAMLFieldTypes(doc *yaml.Node) error {
 					for _, entry := range v.Content {
 						if entry.Tag != "!!str" {
 							return fmt.Errorf("%s items must be strings", name)
-						}
-					}
-				case "rows":
-					if v.Kind != yaml.SequenceNode {
-						return fmt.Errorf("rows must be a sequence")
-					}
-					for _, entry := range v.Content {
-						if entry.Tag != "!!int" {
-							return fmt.Errorf("row must be an integer")
 						}
 					}
 				}
@@ -459,15 +432,8 @@ func (d Definition) codec(raw json.RawMessage, expected bool) (json.RawMessage, 
 		if d.Type == "enum" && !contains(d.Values, s) {
 			return nil, fmt.Errorf("unknown enum value %q", s)
 		}
-		if !expected && (d.Type == "text" || (strings.HasPrefix(d.Key, "guidance.") && d.Type == "string")) {
-			lower := strings.ToLower(s)
-			// The existing worker-brief marker is quoted in the standard recipe;
-			// it is a reference to a brief, not an agent-net notice.
-			notices := s
-			if d.Key == "guidance.worker_brief_precedence" {
-				notices = strings.ReplaceAll(notices, "[agent-net worker brief]", "")
-			}
-			if strings.Contains(lower, "<!-- agent-net:begin -->") || strings.Contains(lower, "<!-- agent-net:end -->") || markers.Neutralize(notices) != notices {
+		if !expected && d.Type == "text" {
+			if strings.Contains(strings.ToLower(s), "<!-- agent-net:begin -->") || strings.Contains(strings.ToLower(s), "<!-- agent-net:end -->") || markers.Neutralize(s) != s {
 				return nil, fmt.Errorf("text contains an agent-net marker")
 			}
 		}
@@ -483,11 +449,6 @@ func (d Definition) codec(raw json.RawMessage, expected bool) (json.RawMessage, 
 				found[m[1]] = true
 			}
 			for _, slot := range d.Slots {
-				// Existing custom guidance may omit the worker reference;
-				// worker brief text slots themselves remain mandatory.
-				if d.Key == "guidance.worker_brief_precedence" && slot == "handback" {
-					continue
-				}
 				if !found[slot] {
 					return nil, fmt.Errorf("missing slot %s", slot)
 				}

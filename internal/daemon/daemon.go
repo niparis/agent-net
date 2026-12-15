@@ -267,7 +267,7 @@ type Config struct {
 	// the Pi extension, the OpenCode plugin and the guidance blocks in line
 	// with this binary. It logs through the function it gets. Default: none
 	// (tests must not touch the home dir of the machine they run on).
-	RefreshAgentFiles func(logf func(format string, args ...any), snapshot settings.Snapshot)
+	RefreshAgentFiles func(logf func(format string, args ...any))
 	// MigrateClaudeWorkers refreshes an old Claude marketplace copy of the
 	// workers plugin while that copy is the one running. It never moves or
 	// removes the copy: setup and the off switch do that. It runs in the
@@ -910,7 +910,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	d.files.ctx = ctx
 	d.files.mu.Unlock()
 	if d.cfg.RefreshAgentFiles != nil {
-		d.cfg.RefreshAgentFiles(d.Logf, d.SettingsSnapshot())
+		d.cfg.RefreshAgentFiles(d.Logf)
 	}
 	// The Claude commands that move an old worker plugin run off the start
 	// path: a broken claude run must not delay the socket or the other files.

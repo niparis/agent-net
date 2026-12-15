@@ -15,8 +15,8 @@ import (
 func raw(s string) json.RawMessage { return json.RawMessage(s) }
 func TestStandardAndParity(t *testing.T) {
 	r := Standard()
-	if len(r.Ledger) != 150 || len(r.Definitions) < 24 {
-		t.Fatalf("ledger/definitions: %d/%d", len(r.Ledger), len(r.Definitions))
+	if len(r.Definitions) < 24 {
+		t.Fatalf("definitions: %d", len(r.Definitions))
 	}
 	for _, m := range []string{"", "unknown", "early", "growing", "mature", "critical", "critical - "} {
 		s := Snapshot{Maturity: map[string]string{"r": m}}
@@ -74,8 +74,8 @@ func TestLoaderStrict(t *testing.T) {
 		"bad maturity":         strings.Replace(base, "critical: owner", "critical: 12", 1),
 		"duplicate":            strings.Replace(base, "format: 1", "format: 1\nformat: 1", 1),
 		"type":                 strings.Replace(base, "default: sandboxed", "default: true", 1),
-		"missing ledger":       strings.Replace(base, "  - {row: 150,", "  - {row: 151,", 1),
-		"duplicate ledger":     strings.Replace(base, "  - {row: 149,", "  - {row: 148,", 1),
+		"rows field":           strings.Replace(base, "  - key: delivery.handback_check\n", "  - key: delivery.handback_check\n    rows: [1]\n", 1),
+		"ledger field":         base + "\nledger:\n  - {row: 1, code: \"retired guidance\"}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Load([]byte(bad)); err == nil {

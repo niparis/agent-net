@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -116,33 +115,15 @@ func (d *Daemon) useSettingsSnapshot(raw []byte, first bool) (store func() error
 	if old := d.settingsSnapshot.Load(); old != nil && !first && snap.Revision < old.Revision {
 		return func() error { return nil }, nil
 	}
-	old := d.SettingsSnapshot()
 	d.settingsSnapshot.Store(&snap)
 	var failed error
 	write := d.settingsWrites.next(func() {
 		_, failed = d.st.db.Exec(`INSERT INTO settings_snapshot(id,revision,payload,received_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload=excluded.payload,received_at=excluded.received_at`, snap.Revision, string(b), time.Now().UnixNano())
-		if failed == nil && d.cfg.RefreshAgentFiles != nil && guidanceChanged(old, snap) {
-			d.cfg.RefreshAgentFiles(d.Logf, snap.Clone())
-		}
 	})
 	return func() error {
 		write()
 		return failed
 	}, nil
-}
-
-func guidanceChanged(old, next settings.Snapshot) bool {
-	for _, def := range settings.Standard().Definitions {
-		if !strings.HasPrefix(def.Key, "guidance.") || !def.Live {
-			continue
-		}
-		a, errA := old.Resolve(def.Key, settings.Where{})
-		b, errB := next.Resolve(def.Key, settings.Where{})
-		if errA != nil || errB != nil || !bytes.Equal(a.Value, b.Value) {
-			return true
-		}
-	}
-	return false
 }
 
 func (d *Daemon) readSettings(ctx context.Context, q protocol.SettingsReadRequest, owner bool) ([]protocol.SettingView, error) {

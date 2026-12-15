@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/niparis/agent-net/internal/guidance"
-	"github.com/niparis/agent-net/internal/settings"
 )
 
 func AntigravityPluginDir() string {
@@ -43,7 +42,7 @@ Show the user the workers this session started.
 Do not start, stop or message a worker from this skill. It only shows the list.
 `
 
-func antigravityFiles(exe string, snapshot settings.Snapshot) map[string][]byte {
+func antigravityFiles(exe string) map[string][]byte {
 	marshal := func(v any) []byte { b, _ := json.MarshalIndent(v, "", "  "); return append(b, '\n') }
 	quote := "'" + strings.ReplaceAll(exe, "'", "'\\''") + "'"
 	hooks := map[string]any{}
@@ -57,14 +56,14 @@ func antigravityFiles(exe string, snapshot settings.Snapshot) map[string][]byte 
 		"plugin.json":             marshal(map[string]any{"name": "agent-net", "description": "agent-net guidance, tools and hooks"}),
 		"mcp_config.json":         marshal(map[string]any{"mcpServers": map[string]any{"agent-net": map[string]any{"command": exe, "args": []string{"mcp", "--antigravity"}, "env": map[string]string{}}}}),
 		"hooks.json":              marshal(map[string]any{"agent-net": hooks}),
-		"rules/AGENTS.md":         []byte(guidance.BlockWithSnapshot(guidance.Other, snapshot)),
+		"rules/AGENTS.md":         []byte(guidance.Block(guidance.Other)),
 		"skills/workers/SKILL.md": []byte(antigravityWorkersSkill),
 	}
 }
 
 // SyncAntigravity writes the plugin only when Antigravity's home exists.
-func SyncAntigravity(exe string) Result { return syncAntigravity(exe, settings.Snapshot{}) }
-func syncAntigravity(exe string, snapshot settings.Snapshot) Result {
+func SyncAntigravity(exe string) Result { return syncAntigravity(exe) }
+func syncAntigravity(exe string) Result {
 	r := Result{Name: "antigravity plugin", Path: AntigravityPluginDir()}
 	if !exists(filepath.Join(home(), ".gemini")) {
 		r.Text = "skipped (~/.gemini not found)"
@@ -89,7 +88,7 @@ func syncAntigravity(exe string, snapshot settings.Snapshot) Result {
 			return r
 		}
 	}
-	for name := range antigravityFiles(exe, snapshot) {
+	for name := range antigravityFiles(exe) {
 		p := filepath.Join(r.Path, name)
 		if st, err := os.Lstat(p); err == nil && st.Mode()&os.ModeSymlink != 0 {
 			r.Symlink = true
@@ -118,7 +117,7 @@ func syncAntigravity(exe string, snapshot settings.Snapshot) Result {
 		r.Err = err
 		return r
 	}
-	for name, data := range antigravityFiles(exe, snapshot) {
+	for name, data := range antigravityFiles(exe) {
 		p := filepath.Join(r.Path, name)
 		if st, err := os.Lstat(p); err == nil && st.Mode()&os.ModeSymlink != 0 {
 			r.Symlink = true
@@ -134,7 +133,7 @@ func syncAntigravity(exe string, snapshot settings.Snapshot) Result {
 				r.Err = err
 				return r
 			}
-			updated, _ := guidance.ApplyWithSnapshot(string(existing), guidance.Other, snapshot)
+			updated, _ := guidance.Apply(string(existing), guidance.Other)
 			data = []byte(updated)
 		}
 		changed, _, err := WriteIfChanged(p, data, 0644)
@@ -180,7 +179,7 @@ func RemoveAntigravity() error {
 	if exe == "" {
 		return nil
 	}
-	files := antigravityFiles(exe, settings.Snapshot{})
+	files := antigravityFiles(exe)
 
 	for _, name := range []string{"skills/workers/SKILL.md", "rules/AGENTS.md", "mcp_config.json", "hooks.json", "plugin.json"} {
 		p := filepath.Join(dir, name)

@@ -9,7 +9,6 @@ settings:
     default: 0
     live: true
   - key: delivery.pipeline.review.required_risk
-    rows: [127]
     description: The lowest risk score that requires review, in addition to difficulty and sensitive paths.
     kind: rule
     type: int
@@ -20,7 +19,6 @@ settings:
     default: 4
     live: true
   - key: delivery.pipeline.review.required_from
-    rows: [127]
     description: The lowest difficulty that requires review.
     kind: rule
     type: enum
@@ -29,7 +27,6 @@ settings:
     default: hard
     live: true
   - key: delivery.pipeline.review.independent
-    rows: [127]
     description: How independent review evidence must be.
     kind: rule
     type: enum
@@ -38,7 +35,6 @@ settings:
     default: none
     live: true
   - key: delivery.pipeline.review.requires
-    rows: [127]
     description: Steps that must pass before review.
     kind: rule
     type: set
@@ -47,7 +43,6 @@ settings:
     default: []
     live: true
   - key: delivery.pipeline.merge.requires
-    rows: [127]
     description: Evidence required before merge.
     kind: rule
     type: set
@@ -61,7 +56,6 @@ settings:
       critical: [accept, review, 'test:suite', 'test:tests_added', 'review:findings_open=0']
     live: true
   - key: delivery.pipeline.merge.approver
-    rows: [128]
     description: Who approves the merge step.
     kind: rule
     type: enum
@@ -71,7 +65,6 @@ settings:
     by_maturity: {mature: delegate, critical: owner}
     live: true
   - key: delivery.pipeline.deploy.approver
-    rows: [132]
     description: Who approves the deploy step.
     kind: rule
     type: enum
@@ -81,7 +74,6 @@ settings:
     by_maturity: {mature: delegate, critical: owner}
     live: true
   - key: workers.sandbox_level
-    rows: [52]
     description: How far a worker's permissions are limited.
     kind: rule
     type: enum
@@ -92,7 +84,6 @@ settings:
     default: sandboxed
     live: true
   - key: charter.judge_consumers
-    rows: [45]
     description: How the node judges consumer requests.
     kind: rule
     type: enum
@@ -102,7 +93,6 @@ settings:
     by_maturity: {experimental: free, early: free, mature: strict, critical: escalate}
     live: true
   - key: charter.autonomy_mode
-    rows: [46]
     description: Whether an idle agent may be woken to continue.
     kind: rule
     type: enum
@@ -111,7 +101,6 @@ settings:
     default: "off"
     live: true
   - key: charter.wake_on_message
-    rows: [46]
     description: Whether an offline session is woken by a message.
     kind: rule
     type: enum
@@ -120,7 +109,6 @@ settings:
     default: "on"
     live: true
   - key: loop.every
-    rows: [46]
     description: How often agent-net wakes the repo's lead agent to keep working toward its purpose; 0s means no loop.
     kind: advice
     type: duration
@@ -129,7 +117,6 @@ settings:
     default: "0s"
     live: true
   - key: loop.prompt
-    rows: [46]
     description: The text a loop tick sends after "your purpose is ...", instead of the default sentence; empty means the default.
     kind: advice
     type: text
@@ -137,7 +124,6 @@ settings:
     default: ""
     live: true
   - key: loop.mode
-    rows: [46]
     description: Whether every loop tick is sent (always) or a tick with nothing new is skipped (on_change).
     kind: advice
     type: enum
@@ -146,7 +132,6 @@ settings:
     default: always
     live: true
   - key: loop.plan
-    rows: [46]
     description: A plan file, relative to the session's folder, that each loop tick names; empty means none.
     kind: advice
     type: text
@@ -179,7 +164,6 @@ settings:
     visibility: owner
     live: true
   - key: workers.idle_timeout
-    rows: [54]
     description: Idle time before a worker is stopped.
     kind: rule
     type: duration
@@ -189,7 +173,6 @@ settings:
     default: 60m
     live: true
   - key: workers.max_per_machine
-    rows: [57]
     description: Maximum concurrent workers on one machine.
     kind: rule
     type: int
@@ -198,7 +181,6 @@ settings:
     default: 12
     live: true
   - key: workers.cpu_target
-    rows: [58]
     description: CPU target for worker admission, as a percent. A worker waits while the CPU in use, averaged over the last 5 minutes, is at or above it.
     kind: rule
     type: float
@@ -208,7 +190,6 @@ settings:
     default: 75.0
     live: true
   - key: workers.memory_reserve
-    rows: [59]
     description: Bytes kept free when admitting a worker.
     kind: rule
     type: int
@@ -315,155 +296,3 @@ settings:
     levels: [network]
     default: ""
     visibility: internal
-
-ledger:
-  - {row: 1, code: "guidance is always synced at startup"}
-  - {row: 2, keys: [guidance.intro_text], step: 4}
-  - {row: 3, keys: [guidance.peer_help_direct], step: 4}
-  - {row: 4, code: "retired guidance"}
-  - {row: 5, code: "retired guidance"}
-  - {row: 6, code: "retired guidance"}
-  - {row: 7, code: "retired guidance"}
-  - {row: 8, code: "retired guidance"}
-  - {row: 9, code: "retired guidance"}
-  - {row: 10, keys: [guidance.ask_peer_after_tries], step: 4}
-  - {row: 11, keys: [guidance.relay_unedited], step: 4}
-  - {row: 12, keys: [guidance.message_style], step: 4}
-  - {row: 13, keys: [guidance.announce_task], step: 4}
-  - {row: 14, code: "retired guidance"}
-  - {row: 15, code: "retired guidance"}
-  - {row: 16, code: "retired guidance"}
-  - {row: 17, code: "retired guidance"}
-  - {row: 18, keys: [guidance.wait_for_worker_notice], step: 4}
-  - {row: 19, code: "retired guidance"}
-  - {row: 20, keys: [guidance.worker_brief_precedence], step: 4}
-  - {row: 21, keys: [delegation.mode]}
-  - {row: 22, keys: [delegation.native_unsupported_fallback]}
-  - {row: 23, keys: [delegation.max_failures_before_self_edit]}
-  - {row: 24, keys: [delegation.coder_subagent_prompt]}
-  - {row: 25, keys: [cto.brief_text]}
-  - {row: 26, keys: [cto.protected_provider_advice]}
-  - {row: 27, keys: [cto.repoint_unavailable_profile]}
-  - {row: 28, keys: [cto.charter_budget_advice]}
-  - {row: 29, keys: [cto.allowed_harnesses]}
-  - {row: 30, keys: [cto.title]}
-  - {row: 31, keys: [cto.compaction_policy]}
-  - {row: 32, keys: [cto.tool_classes]}
-  - {row: 33, keys: [cto.allowed_actions]}
-  - {row: 34, keys: [cto.graph_minor_rules]}
-  - {row: 35, keys: [cto.restriction_words]}
-  - {row: 36, keys: [cto.owner_window]}
-  - {row: 37, keys: [cto.proposal_expire_hours]}
-  - {row: 38, keys: [cto.proposal_max_open]}
-  - {row: 39, keys: [cto.learned_minor_daily_cap]}
-  - {row: 40, keys: [cto.learned_signal_windows]}
-  - {row: 41, code: "repo and agent split is an entity change"}
-  - {row: 42, keys: [charter.scope_and_escalation]}
-  - {row: 43, code: "maturity stays a charter fact"}
-  - {row: 44, keys: [delivery.tests_before_merge, delivery.merge_authority, workers.sandbox_level, charter.judge_consumers, delivery.deploy_rule], step: 6}
-  - {row: 45, keys: [charter.judge_consumers, charter.consumer_text_free, charter.consumer_text_charter, charter.consumer_text_strict, charter.consumer_text_escalate], step: 6}
-  - {row: 46, keys: [charter.autonomy_mode, charter.wake_on_message, loop.every, loop.prompt, loop.mode, loop.plan], step: 6}
-  - {row: 47, keys: [charter.size_budgets]}
-  - {row: 48, keys: [charter.context_template]}
-  - {row: 49, keys: [charter.neighbor_summary_limits]}
-  - {row: 50, keys: [relationships.edge_semantics]}
-  - {row: 51, keys: [workers.isolation_minimum], step: 7}
-  - {row: 52, keys: [workers.sandbox_level], step: 7}
-  - {row: 53, keys: [workers.max_age, workers.cache_max_age, workers.cache_max_bytes, workers.cache_low_bytes, workers.tmp_max_age], step: 7}
-  - {row: 54, keys: [workers.idle_timeout], step: 7}
-  - {row: 55, keys: [workers.caller_gone_grace], step: 7}
-  - {row: 56, keys: [workers.queue_timeout], step: 7}
-  - {row: 57, keys: [workers.max_per_machine], step: 7}
-  - {row: 58, keys: [workers.cpu_target, workers.cpu_hot], step: 7}
-  - {row: 59, keys: [workers.memory_reserve, workers.memory_reserve_min, workers.memory_reserve_share], step: 7}
-  - {row: 60, keys: [workers.cost_default_ram, workers.cost_default_cores, workers.cost_history_limit], step: 7}
-  - {row: 61, keys: [workers.start_gap], step: 7}
-  - {row: 62, keys: [workers.machine_placement_policy]}
-  - {row: 63, keys: [workers.run_model]}
-  - {row: 64, keys: [workers.auto_continue], step: 7}
-  - {row: 65, keys: [workers.auto_continue_max], step: 7}
-  - {row: 66, keys: [workers.continue_prompt_text, workers.continue_intro, workers.continue_intro_branch, workers.continue_intro_folder, workers.continue_intro_empty], step: 7}
-  - {row: 67, keys: [workers.brief_preamble, workers.brief_task, workers.brief_no_delegation, workers.brief_tests, workers.brief_handback, workers.brief_handback_partial, workers.brief_blocked, workers.brief_approval, workers.brief_codex_tools, workers.brief_codex_final, workers.brief_codex_complete, workers.brief_codex_blocked, workers.brief_claude], step: 7}
-  - {row: 68, keys: [picker.difficulty_minimums]}
-  - {row: 69, keys: [picker.model_scores]}
-  - {row: 70, keys: [picker.bucket_width]}
-  - {row: 71, keys: [picker.k]}
-  - {row: 72, keys: [picker.allowed_fraction]}
-  - {row: 73, keys: [picker.rotation_window]}
-  - {row: 74, keys: [picker.quota_max_percent]}
-  - {row: 75, keys: [picker.running_worker_penalty]}
-  - {row: 76, keys: [picker.quota_pace_curve]}
-  - {row: 77, keys: [picker.track_weights]}
-  - {row: 78, keys: [picker.uncertain_boost, picker.uncertain_n]}
-  - {row: 79, code: "quality weighting is off for good, replaced by the cell picker (decision 0105)"}
-  - {row: 80, keys: [picker.rating_sampling]}
-  - {row: 81, keys: [picker.quality_estimator_priors]}
-  - {row: 82, keys: [picker.playbook_promotion]}
-  - {row: 83, keys: [picker.calibration_thresholds]}
-  - {row: 84, keys: [judge.ignore_caller_difficulty]}
-  - {row: 85, keys: [judge.primary_model]}
-  - {row: 86, keys: [judge.retry_model]}
-  - {row: 87, keys: [judge.timeout]}
-  - {row: 88, keys: [judge.analyzer_enabled]}
-  - {row: 89, keys: [judge.fallback_level]}
-  - {row: 90, keys: [judge.rubric_text]}
-  - {row: 91, keys: [judge.analyzer_prompt]}
-  - {row: 92, keys: [judge.weights_and_cut_points]}
-  - {row: 93, keys: [judge.bottleneck_floor]}
-  - {row: 94, keys: [providers.protected_list, providers.worker_floor]}
-  - {row: 95, keys: [providers.protected_reason_text]}
-  - {row: 96, keys: [providers.pool_mapping]}
-  - {row: 97, keys: [providers.worker_allowlist]}
-  - {row: 98, keys: [providers.loose_match_order]}
-  - {row: 99, keys: [quotas.refuse_when_exhausted]}
-  - {row: 100, keys: [quotas.high_warning_percent]}
-  - {row: 101, keys: [quotas.poll_interval]}
-  - {row: 102, keys: [approvals.owner_only_actions]}
-  - {row: 103, keys: [intake.allowed_sources]}
-  - {row: 104, keys: [approvals.worker_max_nesting_depth]}
-  - {row: 105, keys: [approvals.worker_control_principals]}
-  - {row: 106, keys: [approvals.edge_request_rule]}
-  - {row: 107, keys: [inbox.outcome_escalation_rules]}
-  - {row: 108, keys: [inbox.ideas_backlog_enabled]}
-  - {row: 109, keys: [inbox.allowed_kinds_and_limits]}
-  - {row: 110, code: "approval binds one action"}
-  - {row: 111, keys: [inbox.idle_check_schedule]}
-  - {row: 112, keys: [inbox.autonomy_wake_daily_cap]}
-  - {row: 113, keys: [inbox.request_reminder_grace]}
-  - {row: 114, keys: [approvals.message_loop_and_rate_limits]}
-  - {row: 115, keys: [network.retention_periods]}
-  - {row: 116, keys: [inbox.notification_cooldown]}
-  - {row: 117, keys: [approvals.harness_integrations]}
-  - {row: 118, keys: [network.harness_auto_update]}
-  - {row: 119, keys: [approvals.connected_app_token_ttl]}
-  - {row: 120, keys: [skills.enabled_by_default]}
-  - {row: 121, keys: [skills.placement_strategy]}
-  - {row: 122, keys: [skills.project_roots]}
-  - {row: 123, code: "never overwrite tracked skills"}
-  - {row: 124, keys: [skills.worktree_copy_policy]}
-  - {row: 125, keys: [skills.backup_retention]}
-  - {row: 126, keys: [skills.mcp_server_attachment]}
-  - {row: 127, keys: [delivery.tests_before_merge, delivery.test_text_optional, delivery.test_text_suite, delivery.test_text_suite_new_tests, delivery.test_text_suite_new_tests_review], step: 6}
-  - {row: 128, keys: [delivery.merge_authority, delivery.merge_text_full, delivery.merge_text_delegated, delivery.merge_text_ask], step: 6}
-  - {row: 129, keys: [delivery.merge_authority], step: 6}
-  - {row: 130, code: "delegated approvers are the leads above the node and the owner"}
-  - {row: 131, keys: [delivery.caller_review_and_merge], step: 6}
-  - {row: 132, keys: [delivery.deploy_rule, delivery.deploy_text_brief, delivery.deploy_text_ask, delivery.deploy_text_owner], step: 6}
-  - {row: 133, keys: [delivery.worker_branch_prefix], step: 6}
-  - {row: 134, keys: [delivery.worker_branch_prep, delivery.worker_agy_commit_instruction], step: 6}
-  - {row: 135, keys: [delivery.save_unfinished, delivery.trailer_worker, delivery.trailer_model, delivery.trailer_harness, delivery.trailer_difficulty, delivery.trailer_caller], step: 6}
-  - {row: 136, code: "worker rules stay in the repository"}
-  - {row: 137, keys: [delivery.cleanup_first_delay, delivery.cleanup_interval, delivery.step_reminder, delivery.step_stuck], step: 6}
-  - {row: 138, keys: [notices.untrusted_peer_framing]}
-  - {row: 139, keys: [notices.trusted_request_framing]}
-  - {row: 140, code: "owner prompt stamps were removed"}
-  - {row: 141, keys: [notices.owner_overrule_text]}
-  - {row: 142, keys: [notices.reply_no_ack_text]}
-  - {row: 143, keys: [notices.held_request_replies]}
-  - {row: 144, keys: [notices.worker_start_text]}
-  - {row: 145, keys: [notices.worker_completion_format]}
-  - {row: 146, keys: [notices.worker_rate_prompt_text]}
-  - {row: 147, keys: [notices.worker_idle]}
-  - {row: 148, keys: [notices.idle_check_and_wake_text]}
-  - {row: 149, keys: [notices.error_hint_limits]}
-  - {row: 150, keys: [sessions.stall_timeout]}

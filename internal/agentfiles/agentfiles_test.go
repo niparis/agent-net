@@ -2,10 +2,8 @@ package agentfiles
 
 import (
 	"bytes"
-	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/niparis/agent-net/internal/settings"
 	"os"
 	"path/filepath"
 	"strings"
@@ -516,44 +514,27 @@ func TestPiFolderMigration(t *testing.T) {
 	}
 }
 
-func TestGuidanceNetworkSnapshot(t *testing.T) {
+func TestGuidanceIsStatic(t *testing.T) {
 	h := fakeHome(t)
 	t.Setenv("CODEX_HOME", "")
-	snapshot := settings.Snapshot{Values: []settings.Value{{Key: "guidance.intro_text", Level: "network", Scope: "network", Value: json.RawMessage(`"Network introduction."`)}}}
-	for _, r := range syncGuidanceFiles(snapshot) {
+	if err := os.Mkdir(filepath.Join(h, ".gemini"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range SyncGuidance() {
 		if r.Err != nil {
 			t.Fatal(r.Err)
 		}
 	}
-	for _, f := range GuidanceFiles() {
-		if exists(f.Dir) && !strings.Contains(read(t, f.Path), "Other coding agents run") {
-			t.Fatalf("%s missing fixed guidance", f.Path)
-		}
-		if exists(f.Dir) && strings.Contains(read(t, f.Path), "Network introduction.") {
-			t.Fatalf("%s read a cut guidance row", f.Path)
-		}
-	}
-	if err := os.Mkdir(filepath.Join(h, ".gemini"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if r := syncAntigravity("/tmp/agent-net", snapshot); r.Err != nil {
+	if r := SyncAntigravity("/tmp/agent-net"); r.Err != nil {
 		t.Fatal(r.Err)
 	}
-	if !strings.Contains(read(t, filepath.Join(AntigravityPluginDir(), "rules/AGENTS.md")), "Other coding agents run") {
-		t.Fatal("antigravity missing fixed guidance")
+	for _, f := range GuidanceFiles() {
+		if exists(f.Dir) && read(t, f.Path) != guidance.Block(f.Variant) {
+			t.Errorf("%s is not the static block", f.Path)
+		}
 	}
-}
-
-func TestGuidanceSnapshotRewritesManagedBlocks(t *testing.T) {
-	h := fakeHome(t)
-	path := filepath.Join(h, ".claude", "CLAUDE.md")
-	write(t, path, "before\n")
-	syncGuidanceFiles(settings.Snapshot{})
-	original := read(t, path)
-	snap := settings.Snapshot{Values: []settings.Value{{Key: "guidance.peer_help_direct", Level: "network", Scope: "network", Value: json.RawMessage(`"Always answer {{reply}}."`)}}}
-	syncGuidanceFiles(snap)
-	changed := read(t, path)
-	if strings.Contains(changed, "Always answer") || changed != original || !strings.HasPrefix(changed, "before\n") {
-		t.Fatalf("cut guidance row changed the block: %s", changed)
+	rules, err := os.ReadFile(filepath.Join(AntigravityPluginDir(), "rules/AGENTS.md"))
+	if err != nil || string(rules) != guidance.Block(guidance.Other) {
+		t.Fatalf("antigravity rules are not the static block: %s %v", rules, err)
 	}
 }

@@ -146,15 +146,15 @@ func TestSettingsSnapshotLinkIgnoresUnknownFrames(t *testing.T) {
 	<-l.dead
 }
 
-func TestSettingsGuidanceRefreshOnChange(t *testing.T) {
+// A gateway that still projects the cut guidance keys changes nothing here.
+func TestSettingsDropsCutGuidanceRows(t *testing.T) {
 	t.Parallel()
 	st, err := openState(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.close()
-	calls := 0
-	d := &Daemon{st: st, cfg: Config{RefreshAgentFiles: func(_ func(string, ...any), s settings.Snapshot) { calls++ }}}
+	d := &Daemon{st: st}
 	frames := []string{
 		`{"revision":1,"values":[],"maturity":{}}`,
 		`{"revision":2,"values":[{"key":"guidance.peer_help_direct","level":"network","scope":"network","value":"Answer {{reply}}."}],"maturity":{}}`,
@@ -164,9 +164,6 @@ func TestSettingsGuidanceRefreshOnChange(t *testing.T) {
 		if err := d.acceptSettingsSnapshot([]byte(f), false); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if calls != 0 {
-		t.Fatalf("refresh calls = %d, want 0: cut guidance cannot change the files", calls)
 	}
 	if len(d.SettingsSnapshot().Values) != 0 {
 		t.Fatalf("cut guidance rows were kept: %+v", d.SettingsSnapshot().Values)
@@ -381,7 +378,7 @@ func TestCutGuidanceSettingIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := startGateway(t, t.TempDir(), "")
-	startNode(t, g, nodeOpts{cfg: func(c *Config) { c.RefreshAgentFiles = agentfiles.SyncAndLogWithSnapshot }})
+	startNode(t, g, nodeOpts{cfg: func(c *Config) { c.RefreshAgentFiles = agentfiles.SyncAndLog }})
 	val, _ := json.Marshal("Changed intro.")
 	_, err = g.gw.Store().WriteSettings([]gateway.SettingsChange{{Key: "guidance.intro_text", Level: "network", Scope: "network", Value: val}}, "cto", "test")
 	if err == nil || !strings.Contains(err.Error(), "unknown setting") {
