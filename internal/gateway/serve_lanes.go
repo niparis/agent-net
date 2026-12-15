@@ -41,7 +41,7 @@ var parallelFrames = map[string]bool{
 	"held.list":  true,
 	"hidden.get": true, "settings.snapshot": true, "node.settings.get": true,
 	"cto.graph_latest": true, "cto.graph_history": true,
-	"charter.history": true, "edge.history": true, "settings.history": true,
+	"charter.history": true, "edge.history": true,
 	"change.list": true, "change.get": true,
 	protocol.OpRoleNetwork: true,
 	// A failure report is a counter bump: it must not wait behind a write.

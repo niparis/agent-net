@@ -195,7 +195,7 @@ Key `5` opens it.
 | enter | open the selected setting: integrations or name this machine |
 | space | toggle internet access or desktop notifications |
 | p | switch internet access in Connected apps |
-| u | set the tunnel URL, or undo the selected setting revision |
+| u | set the tunnel URL |
 | a | add a connected app |
 | x | remove the selected machine or revoke the selected app |
 | g | choose the shared MCP servers the selected bot may use |
@@ -329,7 +329,7 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `agent_protected_providers_set` | cto | Set protected providers and reason. Owner only; ask the owner before changing this setting. | - |
 | `agent_session_get` | bot | Read one session's profile: folder, branch, charter, rules, delegation, worker facts. Use agent_sessions_find when the ID or name is unknown. | - |
 | `agent_sessions_find` | agent, worker, cto, bot | Find sessions by machine, project, harness, model, kind, online state or text, or read one session in full by id or session in items. | - |
-| `agent_settings_read` | agent, worker, cto, bot | Read settings, values, sources and history by key, repo or named target. A target names level network, repo or agent; a name is looked up only in that kind. | - |
+| `agent_settings_read` | agent, worker, cto, bot | Read settings, values and sources by key, repo or named target. A target names level network, repo, agent or machine; a name is looked up only in that kind. | - |
 | `agent_step_claim` | agent | Claim a ready node-owned delivery step before starting it. The first eligible session to claim or report it takes it. Name the exact commit in the task. The caller may set reviewer to hand an accept or review step to another session. | - |
 | `agent_step_report` | agent | Report a delivery step you own: pass, fail with findings, needs_owner, or close without merge (the caller may close at any step, with a note). Name the exact commit you checked. With owner_words, record the owner's approval of an approve step, quoting what he typed in any session. Send reports for several steps. The reply is short; agent_changes_find has the change. | - |
 | `agent_worker_profile_add` | agent, cto | Register a worker harness and model when the owner asks. Reusing a profile name replaces its model or effort. The model is checked against the harness's live model list on each chosen machine; workers cannot use this tool. | - |
@@ -350,5 +350,5 @@ Tools are listed by the roles that may call them. Actions are the values of the 
 | `projects_layout` | cto | Read-only project layout of online machines: roots, groups, remotes and newest commits. | - |
 | `session_change` | cto | Change a session: rename, replace, trust, mcp servers, start, stop, resume, restart, or merger start or stop. | `rename`, `replace`, `trust`, `mcp_servers`, `session_start`, `merger_start`, `merger_stop`, `stop`, `resume`, `restart` |
 | `sessions_archive` | cto | Archive offline sessions. Records can be restored by the owner. | - |
-| `settings_change` | cto | Change settings values or undo a revision at once. Machine removal, token rotation, process stop and the owner operations are rare ops in cto_op. | - |
+| `settings_change` | cto | Change settings values at once. Machine removal, token rotation, process stop and the owner operations are rare ops in cto_op. | - |
 | `worker_change` | cto | Start or stop a worker with a complete brief. | `start`, `stop` |

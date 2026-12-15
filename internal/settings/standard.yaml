@@ -4,7 +4,6 @@ settings:
     description: The lowest risk score that requires review, in addition to difficulty and sensitive paths.
     kind: rule
     type: int
-    stricter: lower
     min: 1
     max: 4
     levels: [network, repo]
@@ -30,7 +29,6 @@ settings:
     description: Steps that must pass before review.
     kind: rule
     type: set
-    stricter: more
     levels: [network, repo]
     default: []
     live: true
@@ -38,7 +36,6 @@ settings:
     description: Evidence required before merge.
     kind: rule
     type: set
-    stricter: more
     levels: [network, repo]
     default: [accept, review, 'test:suite']
     by_maturity:
@@ -133,7 +130,6 @@ settings:
   - key: delivery.handback_check
     description: Retired (decision 0164). The daemon no longer runs a hand-back check; the merge queue's CI is the single test gate. The value stays readable for old projects.
     kind: rule
-    stricter: owner
     type: text
     levels: [network, repo]
     default: ""
@@ -160,7 +156,6 @@ settings:
     kind: rule
     type: duration
     min: 1ns
-    stricter: lower
     levels: [network, repo]
     default: 60m
     live: true
@@ -288,3 +283,18 @@ settings:
     levels: [network]
     default: ""
     visibility: internal
+
+  - key: machines.tags
+    description: Capability tags for this machine.
+    kind: advice
+    type: set
+    levels: [machine]
+    default: []
+    live: true
+  - key: machines.reserved
+    description: Whether this machine is reserved.
+    kind: advice
+    type: bool
+    levels: [machine]
+    default: false
+    live: true

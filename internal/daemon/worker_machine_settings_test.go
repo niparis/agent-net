@@ -20,7 +20,7 @@ func TestWorkerMachineSettingsPrecedence(t *testing.T) {
 	if got.Max != 8 || got.Idle != 12*time.Minute || got.MaxAge != 4*time.Hour || got.StartGap >= 0 {
 		t.Fatalf("effective: %+v", got)
 	}
-	rows, err := d.workerSettingsViews(snap, nil, protocol.SettingsReadRequest{Key: "workers.max_per_machine"}, false)
+	rows, err := d.workerSettingsViews(snap, protocol.SettingsReadRequest{Key: "workers.max_per_machine"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

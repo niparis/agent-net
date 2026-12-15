@@ -476,6 +476,16 @@ DELETE FROM setting_values WHERE key IN ('chief.model','chief.brief_time')`,
 ALTER TABLE messages DROP COLUMN owner_prompt;
 ALTER TABLE sessions DROP COLUMN owner_prompt;
 ALTER TABLE sessions DROP COLUMN owner_prompt_at`,
+	// Machine settings share the existing value store.
+	`CREATE TABLE setting_values_new (
+ key TEXT NOT NULL, level TEXT NOT NULL CHECK (level IN ('network', 'team', 'repo', 'agent', 'machine')),
+ scope TEXT NOT NULL, item TEXT NOT NULL DEFAULT '', value TEXT NOT NULL CHECK (json_valid(value)),
+ revision INTEGER NOT NULL, PRIMARY KEY (key, level, scope, item),
+ CHECK (level <> 'network' OR scope = 'network'));
+INSERT INTO setting_values_new(key,level,scope,item,value,revision)
+ SELECT key,level,scope,item,value,revision FROM setting_values;
+DROP TABLE setting_values;
+ALTER TABLE setting_values_new RENAME TO setting_values`,
 }
 
 // stmtCacheSize is how many prepared statements the connection keeps. The
@@ -1603,13 +1613,24 @@ func (s *Store) CleanWorktreeSessions(nodeID, dir string) (int, error) {
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
+	before, err := mergerRegistrations(tx)
+	if err != nil {
+		return 0, err
+	}
 	for _, id := range ids {
 		if _, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {
 			return 0, err
 		}
 	}
+	changed, err := bumpRemovedMerger(tx, before)
+	if err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
+	}
+	if changed {
+		s.settingsNotify()
 	}
 	return len(ids), nil
 }

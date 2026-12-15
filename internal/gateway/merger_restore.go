@@ -2,9 +2,8 @@ package gateway
 
 import "github.com/niparis/agent-net/internal/protocol"
 
-// RestoreMergerRegistrations restores only registrations. Routing edges and
-// pipeline settings have their own guarded undo records; restoring a
-// registration must not overwrite the state those records compare against.
+// RestoreMergerRegistrations restores registrations without changing routing
+// edges or pipeline settings.
 func (s *Store) RestoreMergerRegistrations(project string, saved []protocol.MergerSetRequest) error {
 	if project == "" {
 		return reject("project required")

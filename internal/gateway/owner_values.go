@@ -12,8 +12,8 @@ import (
 
 // The owner's own values (integrations, profiles, scores, floors, the CTO title
 // and so on) are network settings under "owner." (see standard.yaml). A read is
-// one point lookup; a write goes through the settings path, so it has history
-// and undo. The snapshot sent to the machines leaves them out.
+// one point lookup; a write goes through the settings path. The snapshot sent
+// to the machines leaves them out.
 const ownerKeyPrefix = "owner."
 
 type rower interface{ QueryRow(string, ...any) *sql.Row }
@@ -87,7 +87,7 @@ func (s *Store) setOwnerTx(tx *sql.Tx, key string, v any, actor string) (bool, e
 			return false, err
 		}
 	}
-	res, err := s.writeSettingsTx(tx, []SettingsChange{c}, actor, "owner setting", "write", nil)
+	res, err := s.writeSettingsTx(tx, []SettingsChange{c}, actor)
 	if err != nil {
 		return false, err
 	}

@@ -39,7 +39,6 @@ var requestParams = []any{
 	ProjectDisplayRequest{},
 	SessionAgentSetRequest{},
 	SettingsWrite{},
-	SettingsUndo{},
 	GraphRead{},
 	GraphHistoryRequest{},
 	GraphLifecycleRequest{},

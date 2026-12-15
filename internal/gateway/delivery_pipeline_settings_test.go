@@ -9,11 +9,11 @@ import (
 	"github.com/niparis/agent-net/internal/settings"
 )
 
-func TestDeliveryShorthandWritesPipelineRuleAndCanUndo(t *testing.T) {
+func TestDeliveryShorthandWritesPipelineRule(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	change := SettingsChange{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}
-	result, err := r.s.WriteSettings([]SettingsChange{change}, "owner", "test")
+	_, err := r.s.WriteSettings([]SettingsChange{change}, "owner", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,30 +33,7 @@ func TestDeliveryShorthandWritesPipelineRuleAndCanUndo(t *testing.T) {
 	if err != nil || string(e.Value) != `"ask"` {
 		t.Fatalf("shorthand read = %s, %v", e.Value, err)
 	}
-	if _, err := r.s.UndoSettings(result.Revision, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	snap, err = r.s.SettingsSnapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	e, err = snap.Resolve(change.Key, settings.Where{Repo: "demo"})
-	if err != nil || string(e.Value) != `"full"` {
-		t.Fatalf("undo = %s, %v", e.Value, err)
-	}
-}
 
-func TestDeliveryShorthandHistoryShowsPipelineChanges(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	change := SettingsChange{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}
-	if _, err := r.s.WriteSettings([]SettingsChange{change}, "owner", "test"); err != nil {
-		t.Fatal(err)
-	}
-	history, err := r.s.SettingsHistory(change.Key, 0, true)
-	if err != nil || len(history) != 1 || history[0].Key != change.Key || string(history[0].New) != `"ask"` {
-		t.Fatalf("shorthand history = %+v, %v", history, err)
-	}
 }
 
 func TestDeliveryPipelineUsesCustomMergeRequirements(t *testing.T) {
@@ -72,34 +49,6 @@ func TestDeliveryPipelineUsesCustomMergeRequirements(t *testing.T) {
 	}
 	if tests, _, _ := p.Shorthand(); tests != protocol.ShorthandCustom {
 		t.Fatalf("pipeline shorthand = %q", tests)
-	}
-}
-
-func TestDeliveryPipelineNetworkRequirementsCannotBeWeakened(t *testing.T) {
-	t.Parallel()
-	r := newDeliveryRig(t)
-	key := "delivery.pipeline.merge.requires"
-	network := SettingsChange{Key: key, Level: "network", Scope: "network", Value: json.RawMessage(`["accept","review","test:suite"]`)}
-	if _, err := r.s.WriteSettings([]SettingsChange{network}, "owner", "network rule"); err != nil {
-		t.Fatal(err)
-	}
-	repo := SettingsChange{Key: key, Level: "repo", Scope: "demo", Value: json.RawMessage(`["accept","review"]`)}
-	if _, err := r.s.WriteSettings([]SettingsChange{repo}, "owner", "weaken"); err == nil {
-		t.Fatal("repo weakened a network requirement")
-	}
-	repo.Value = json.RawMessage(`["accept","review","test:suite","test:tests_added"]`)
-	if _, err := r.s.WriteSettings([]SettingsChange{repo}, "owner", "tighten"); err != nil {
-		t.Fatal(err)
-	}
-	network.Expect = network.Value
-	network.Value = json.RawMessage(`["accept","review","test:suite","review:findings_open=0"]`)
-	result, err := r.s.WriteSettings([]SettingsChange{network}, "owner", "tighten network")
-	if err != nil || len(result.Moved) == 0 {
-		t.Fatalf("network tightening = %+v, %v", result, err)
-	}
-	snap, err := r.s.SettingsSnapshot()
-	if err != nil || snap.String("delivery.tests_before_merge", settings.Where{Repo: "demo"}) != "suite-new-tests-review" {
-		t.Fatalf("tightened shorthand = %q, %v", snap.String("delivery.tests_before_merge", settings.Where{Repo: "demo"}), err)
 	}
 }
 
@@ -134,7 +83,7 @@ func TestDeliveryGraphOwnerUpdatesSettingsSnapshot(t *testing.T) {
 	}
 }
 
-func TestDeliveryShorthandReplacesGraphApproverAndUndoRestoresIt(t *testing.T) {
+func TestDeliveryShorthandReplacesGraphApprover(t *testing.T) {
 	t.Parallel()
 	r := newDeliveryRig(t)
 	if _, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"ask"`)}}, "owner", "initial"); err != nil {
@@ -146,7 +95,7 @@ func TestDeliveryShorthandReplacesGraphApproverAndUndoRestoresIt(t *testing.T) {
 	if err := r.s.SetEdge(protocol.Edge{From: "reviewer", To: "demo", Kind: "approves"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	result, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"full"`), Expect: json.RawMessage(`"ask"`)}}, "owner", "use full authority")
+	_, err := r.s.WriteSettings([]SettingsChange{{Key: "delivery.merge_authority", Level: "repo", Scope: "demo", Value: json.RawMessage(`"full"`), Expect: json.RawMessage(`"ask"`)}}, "owner", "use full authority")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,24 +106,7 @@ func TestDeliveryShorthandReplacesGraphApproverAndUndoRestoresIt(t *testing.T) {
 	if _, merge, _ := p.Shorthand(); merge != "full" {
 		t.Fatalf("shorthand write left graph override: %q", merge)
 	}
-	undo, err := r.s.UndoSettings(result.Revision, "owner")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var restored int
-	if err := r.s.db.QueryRow(`SELECT count(*) FROM graph_edges WHERE source='reviewer' AND target='demo' AND kind='approves'`).Scan(&restored); err != nil || restored != 1 {
-		t.Fatalf("undo did not restore edge: %d, %v", restored, err)
-	}
-	if _, err := r.s.UndoSettings(undo.Revision, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	p, err = r.s.deliveryPipeline("demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, merge, _ := p.Shorthand(); merge != "full" {
-		t.Fatalf("redo did not remove graph approver: %q", merge)
-	}
+
 }
 
 func TestDeliverySettingsSameApproverKeepsEdge(t *testing.T) {

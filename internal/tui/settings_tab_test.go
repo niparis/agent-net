@@ -223,9 +223,9 @@ func TestSettingsValuesRenderAndSave(t *testing.T) {
 	m.tab = settingsTab
 	m.width = 120
 	m.height = 50
-	m.settingValues = []protocol.SettingView{{Key: "sessions.compaction_threshold_percent", Value: json.RawMessage(`70`), Source: "network", Actor: "owner", History: []protocol.SettingsHistory{{Revision: 1, Actor: "owner", Reason: "test"}}}}
+	m.settingValues = []protocol.SettingView{{Key: "sessions.compaction_threshold_percent", Value: json.RawMessage(`70`), Source: "network"}}
 	view := ansi.Strip(strings.Join(m.settingsView(120, 50), "\n"))
-	for _, want := range []string{"sessions.compaction_threshold_percent", "70", "set by you"} {
+	for _, want := range []string{"sessions.compaction_threshold_percent", "70", "network"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %q: %s", want, view)
 		}
@@ -238,10 +238,6 @@ func TestSettingsValuesRenderAndSave(t *testing.T) {
 	}
 	m2, _ := m.settingsKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = m2.(Model)
-	view = ansi.Strip(strings.Join(m.settingsView(120, 50), "\n"))
-	if !strings.Contains(view, "test") {
-		t.Fatal("history missing")
-	}
 	m.rename.SetValue("65")
 	next, cmd := m.settingValueKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	_ = next
@@ -257,16 +253,11 @@ func TestSettingsValuesRenderAndSave(t *testing.T) {
 type settingsValuesTestSource struct {
 	*fakeSource
 	write      protocol.SettingsWrite
-	undo       protocol.SettingsUndo
 	graph      protocol.Graph
 	ownerWrite protocol.DeliveryOwnerSetRequest
 }
 
 func (s *settingsValuesTestSource) Call(_ context.Context, method string, params any) (json.RawMessage, error) {
-	if method == "settings_undo" {
-		s.undo = params.(protocol.SettingsUndo)
-		return json.RawMessage(`{"revision":8}`), nil
-	}
 	if method == "settings_write" {
 		s.write = params.(protocol.SettingsWrite)
 		return json.RawMessage(`{"revision":2}`), nil
@@ -348,32 +339,6 @@ func TestSettingsRepoEditUsesRepoAddress(t *testing.T) {
 	change := src.write.Changes[0]
 	if change.Level != "repo" || change.Scope != "alpha" || string(change.Expect) != `"owner"` {
 		t.Fatalf("repo write %+v", change)
-	}
-}
-
-func TestSettingsUndoSelectedRevision(t *testing.T) {
-	src := &settingsValuesTestSource{fakeSource: &fakeSource{snap: fakeSnapshot()}}
-	m := New(src)
-	m.tab = settingsTab
-	m.settingValues = []protocol.SettingView{{Key: "charter.wake_on_message", Value: json.RawMessage(`"off"`), History: []protocol.SettingsHistory{{Revision: 7, Actor: "owner"}}}}
-	for i, item := range m.settingsItems() {
-		if item.kind == "setting-value" {
-			m.settingsRow = i
-			break
-		}
-	}
-	next, _ := m.settingsKey(keyRunesForSettings("u"))
-	m = next.(Model)
-	if m.mode != modeSettingUndo {
-		t.Fatal("undo confirmation missing")
-	}
-	_, cmd := m.settingUndoKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if cmd == nil {
-		t.Fatal("undo not sent")
-	}
-	_ = cmd()
-	if src.undo.Revision != 7 {
-		t.Fatalf("undo %+v", src.undo)
 	}
 }
 

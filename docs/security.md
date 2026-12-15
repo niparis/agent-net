@@ -2,19 +2,17 @@
 
 ## Settings layer
 
-Public settings, effective values, sources and history are readable by agents,
+Public settings, effective values and sources are readable by agents,
 workers, bots and the CTO. Only personal owner preferences may be marked
 owner-only. Do not put secrets in settings. Ordinary sessions cannot write
-settings. Owner writes and undo pass the daemon owner gate. The private CTO
-may write and undo settings at once, except owner-only ones. Those include the
+settings. Owner writes pass the daemon owner gate. The private CTO
+may write settings at once, except owner-only ones. Those include the
 internal `owner.*` values. Every owner-value write carries who it acts as: you,
 the CTO, or the CTO on your quoted words. The gateway refuses the write unless
 you do it, or the CTO quotes your words in `owner_words`. That rule covers the
 settings path and the CTO's own actions, such as worker providers, protected
 providers, model scores, integrations, worker profiles, worker floors,
-difficulty minimums, the time zone and internet access. Every change is
-recorded, and per-address
-expectations prevent an old write from silently replacing a newer value. Worker
+difficulty minimums, the time zone and internet access. Per-address expectations prevent an old write from silently replacing a newer value. Worker
 hand-back, delegation and approval wording may be set at network or repo scope;
 text has no automatic strictness order.
 Required hand-back tool names and completion tokens are supplied by code, not
@@ -24,8 +22,8 @@ The gateway trusts the authenticated daemon's actor label, as for graph writes.
 An enrolled machine token can therefore assert owner authority. A compromised
 enrolled machine can change rules; revoke its token if control is lost. The
 gateway requires a known settings actor label for `settings.write`,
-`settings.validate` and `settings.undo`, and checks its class, address, value
-and bound in its transaction. Those frames reject missing and unknown labels.
+and `settings.validate`, and checks its class, address and value
+in its transaction. Those frames reject missing and unknown labels.
 The older `node.settings.set` frame may omit the label for compatibility with
 older daemons and is then treated as owner, as before. If it supplies a label
 for a moved setting, the label must be valid. Current daemons send it explicitly.
@@ -245,7 +243,7 @@ profiles already have private CTO paths. No new approval gate is added.
 
 All calls record a durable CTO audit line, including failures and reads.
 Changes also record audit lines. Supported undo stores the old value,
-uses graph/settings history, or uses an existing inverse action. Merger undo
+uses graph history, or uses an existing inverse action. Merger undo
 restores registrations, routing edges and pipeline settings. Composite undo
 checks every operation before executing any, and cannot include app consent.
 An archive preview has an audit line but no mutation notice or undo. Exports,

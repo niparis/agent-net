@@ -188,16 +188,6 @@ func (m Model) settingsKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "public", "url", "add", "revoke":
 		action := keyAction(contextSettings, k.String())
-		if action == "url" && item.kind == "setting-value" {
-			row := m.settingValues[item.index]
-			if len(row.History) == 0 {
-				m.fail("No settings history to undo.")
-				return m, nil
-			}
-			m.settingUndoRevision = row.History[0].Revision
-			m.mode = modeSettingUndo
-			return m, nil
-		}
 		if action == "revoke" && item.kind == "machine" {
 			n := m.machineRows()[item.index]
 			m.mode = modeConfirm
@@ -465,7 +455,7 @@ func (m Model) settingsView(w, h int) []string {
 		return append(out, m.appsView(w, max(h-1, 1))...)
 	}
 	names := []string{panelConnectedApps, panelIntegrations, panelMachines, panelTimeZone, panelNotifications, panelWorkingRules}
-	descriptions := []string{"Control internet access and the apps connected to your network.", "Choose integrations for every machine in your network.", "The name every machine in your network shows for each machine.", "The clock every time on this screen uses, wherever you run it.", "Choose whether this machine shows desktop notifications.", "Change network values and review their history."}
+	descriptions := []string{"Control internet access and the apps connected to your network.", "Choose integrations for every machine in your network.", "The name every machine in your network shows for each machine.", "The clock every time on this screen uses, wherever you run it.", "Choose whether this machine shows desktop notifications.", "Change network and repo values."}
 	items := m.settingsItems()
 	selected := min(max(m.settingsRow, 0), len(items)-1)
 	if !settingsSelectable(items[selected]) {
@@ -515,12 +505,7 @@ func (m Model) settingsView(w, h int) []string {
 		if item.kind == "setting-value" && i == selected {
 			v := m.settingValues[item.index]
 			body = append(body, sDim.Render(clip("    "+v.Description, w)))
-			if len(v.History) == 0 {
-				body = append(body, sDim.Render("    No changes yet"))
-			}
-			for _, history := range v.History {
-				body = append(body, sDim.Render(clip(fmt.Sprintf("    #%d %s %s %s: %s -> %s (%s)", history.Revision, history.Actor, history.Level, history.Scope, settingHistoryValue(history.Old), settingHistoryValue(history.New), sanitize(history.Reason)), w)))
-			}
+
 		}
 		if item.kind == "app" && item.index < len(m.apps.apps) {
 			if grants := appGrantsLine(m.apps.apps[item.index], w, "  "); grants != "" {
@@ -597,23 +582,7 @@ type settingValuesMsg struct {
 	err    error
 }
 
-func settingHistoryValue(v json.RawMessage) string {
-	if v == nil {
-		return "inherited"
-	}
-	return sanitize(string(v))
-}
-func settingSource(v protocol.SettingView) string {
-	if v.Source == "network" {
-		if strings.HasPrefix(v.Actor, "owner") {
-			return "set by you"
-		}
-		if strings.HasPrefix(strings.ToLower(v.Actor), "cto") {
-			return "CTO"
-		}
-	}
-	return v.Source
-}
+func settingSource(v protocol.SettingView) string { return v.Source }
 
 func (m Model) loadSettingValues() tea.Cmd {
 	src, ok := m.src.(localCaller)
@@ -778,9 +747,6 @@ func (m Model) settingValueKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return settingValuesMsg{err: err}
 			}
 			notice := fmt.Sprintf("Saved %s (revision %d).", row.Key, result.Revision)
-			for _, move := range result.Moved {
-				notice += fmt.Sprintf(" Repo %s: %s -> %s.", move.Scope, move.Old, move.New)
-			}
 			return settingValuesMsg{notice: notice}
 		}
 	}
@@ -803,39 +769,4 @@ func (m Model) settingRepoKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.rename, cmd = m.rename.Update(k)
 	return m, cmd
-}
-
-func (m Model) settingUndoKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	switch keyAction(contextForm, k.String()) {
-	case "cancel":
-		m.mode = modeNormal
-		return m, nil
-	case "submit":
-		src, ok := m.src.(localCaller)
-		if !ok {
-			m.mode = modeNormal
-			m.fail("Settings unavailable.")
-			return m, nil
-		}
-		rev := m.settingUndoRevision
-		m.mode = modeNormal
-		return m, func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), Timeout)
-			defer cancel()
-			raw, err := src.Call(ctx, "settings_undo", protocol.SettingsUndo{Revision: rev})
-			if err != nil {
-				return settingValuesMsg{err: err}
-			}
-			var result protocol.SettingsResult
-			if err = json.Unmarshal(raw, &result); err != nil {
-				return settingValuesMsg{err: err}
-			}
-			notice := fmt.Sprintf("Undid revision %d as revision %d.", rev, result.Revision)
-			for _, move := range result.Moved {
-				notice += fmt.Sprintf(" Repo %s: %s -> %s.", move.Scope, move.Old, move.New)
-			}
-			return settingValuesMsg{notice: notice}
-		}
-	}
-	return m, nil
 }

@@ -14,7 +14,7 @@ import (
 // recipe keys and the resolved pipeline, and none of the keys the 2026-12-12
 // cut made fixed code values.
 func TestSettingsTabKeepsOnlyKeptSettings(t *testing.T) {
-	rows, err := settingsview.Views(settings.Snapshot{Revision: 1}, nil, protocol.SettingsReadRequest{}, true)
+	rows, err := settingsview.Views(settings.Snapshot{Revision: 1}, protocol.SettingsReadRequest{}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

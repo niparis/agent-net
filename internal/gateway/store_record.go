@@ -471,8 +471,33 @@ func (s *Store) Prune(r Retention) (PruneResult, error) {
 	}
 	if r.Sessions > 0 {
 		cut := now.Add(-r.Sessions).UnixNano()
-		if err := del(&res.Sessions, `DELETE FROM sessions WHERE archived_at=0 AND pinned_at=0 AND owner_used_at < ? AND last_active < ? AND harness <> 'bot' AND worker_retained = 0 AND online = 0 AND last_seen < ? AND NOT EXISTS (SELECT 1 FROM graph_outcomes o JOIN messages req ON req.id=o.message_id JOIN sessions src ON src.id=req.sender WHERE o.resolution='' AND o.outcome IN ('reject','escalate') AND src.harness<>'owner' AND (sessions.id=req.sender OR sessions.id=req.recipient))`, cut, cut, cut); err != nil {
+		tx, err := s.db.Begin()
+		if err != nil {
 			return res, err
+		}
+		defer tx.Rollback()
+		before, err := mergerRegistrations(tx)
+		if err != nil {
+			return res, err
+		}
+		result, err := tx.Exec(`DELETE FROM sessions WHERE archived_at=0 AND pinned_at=0 AND owner_used_at < ? AND last_active < ? AND harness <> 'bot' AND worker_retained = 0 AND online = 0 AND last_seen < ? AND NOT EXISTS (SELECT 1 FROM graph_outcomes o JOIN messages req ON req.id=o.message_id JOIN sessions src ON src.id=req.sender WHERE o.resolution='' AND o.outcome IN ('reject','escalate') AND src.harness<>'owner' AND (sessions.id=req.sender OR sessions.id=req.recipient))`, cut, cut, cut)
+		if err != nil {
+			return res, err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return res, err
+		}
+		res.Sessions += int(n)
+		changed, err := bumpRemovedMerger(tx, before)
+		if err != nil {
+			return res, err
+		}
+		if err := tx.Commit(); err != nil {
+			return res, err
+		}
+		if changed {
+			s.settingsNotify()
 		}
 	}
 	if r.Events > 0 {

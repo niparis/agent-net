@@ -115,17 +115,17 @@ to others is not warned about either: it has a worker online that it started, or
 another session has claimed an open step task of a change it submitted.
 
 Agents, workers and the CTO can read public settings with `agent_settings_read`.
-It accepts an optional `key` and `repo` and returns definitions, effective
-values, sources, explicit values and history. Personal preferences marked owner-only are not exposed.
-History records old and new values, actor, reason, revision and undo, and is
-kept indefinitely. Use `settings_change` with `area: values_write`, `changes`
-and `reason`, or `area: values_undo` and a `revision`. Each change gives `key`,
-`level`, `scope`, and either a JSON `value` or `delete: true`. Give `expect` as
-the currently stored value, or omit it if none is stored. A conflict reports the
-current value and leaves the whole batch unchanged. Advice changes and advice
-undo by the CTO apply immediately, and so do its rule changes. The owner uses the TUI or owner-gated `settings_write` and
-`settings_undo` operator calls. A settings change no longer rewrites managed
-agent files: the guidance block is the same static text on every machine.
+It accepts an optional `key`, `repo` or named `target` and returns effective
+values and their sources. A machine target accepts its hostname or ID. Personal
+preferences marked owner-only are not exposed. The CTO uses `settings_change`
+with `area: values_write` and `changes`. Each change gives `key`, `level`,
+`scope`, and a JSON `value` or `delete: true`. Use the machine ID as the scope
+for machine settings. `machines.tags` is a set of capability tags and
+`machines.reserved` is a boolean. They default to an empty set and false.
+Give `expect` as the stored value, or omit it when no value is stored. A
+conflict leaves the whole batch unchanged. More specific values override wider
+ones. The owner can also use Settings or the `settings_write` operator call.
+A settings change does not rewrite managed agent files.
 
 Delivery values live in the embedded recipe and gateway settings tables. The
 kept pipeline rules are `delivery.pipeline.review.independent`,
@@ -500,7 +500,7 @@ machine removal and machine token rotation run only with the owner's words in
 | `answer` | `kind: held` or `outcome` |
 | `mcp_change` | `action: add`, `remove`, `test` or `enable` |
 | `mcp_call` | one call on a shared MCP server |
-| `settings_change` | `area: values_write`, `values_undo`, `worker_profile_add`, `worker_profile_remove`, `worker_providers`, `protected_providers`, `score`, `integrations`, `notifications`, `cto`, `machine_name`, `invite` or `onboarding`. Machine removal, token rotation, `process_stop` and the owner operations are in `cto_op`. See [CTO process stop](#cto-process-stop) |
+| `settings_change` | `area: values_write`, `worker_profile_add`, `worker_profile_remove`, `worker_providers`, `protected_providers`, `score`, `integrations`, `notifications`, `cto`, `machine_name`, `invite` or `onboarding`. Machine removal, token rotation, `process_stop` and the owner operations are in `cto_op`. See [CTO process stop](#cto-process-stop) |
 | `project_change` | `action: add`, `remove`, `display` or `create`; `add`, `remove` and `create` accept optional `node_id` (machine name or node ID); `remove` takes `name` or `path` |
 | `cto_new` | a new conversation for the active harness |
 
@@ -829,7 +829,7 @@ calls wait until the workers are taken back.
 | Temporary files | `.claude.json.lock` (a folder, next to `~/.claude.json`) | Short-lived. `.claude.json.lock` is Claude Code's own lock folder, taken for the length of one edit. A lock folder untouched for 30 seconds was left by a Claude that crashed, and the daemon removes it; trusting a folder that is already trusted takes no lock. |
 | Shared MCP server records | `~/.local/state/agent-net/daemon/mcp-pids/<pid>` | One short file for each stdio server the MCP host started: the pid of the server (also its process group) and its start time. A hosted server runs in its own process group. When the daemon stops, or a server ends or is replaced, the host sends SIGTERM to the group, then SIGKILL after 2 seconds, so programs the server started (uv starts python, npx starts node) end with it. The unit has `KillMode=process`, so systemd would not end them. If the daemon died before it could, the next daemon ends the groups named in these files at start. It checks the start time first and never touches a process it did not start. Uninstall removes the folder with the state folder. |
 | Reply sockets | `<socket directory>/r/<session id>.<conversation id>.sock` and `<socket directory>/r/<session id>.sock` | One per sending session and conversation, used to catch Claude Code's native replies (see [Claude replies](#claude-replies)). The socket of a conversation is closed when its rows leave `daemon.db`. The one per sending session is for messages without a conversation. Mode 0600. |
-| Gateway data | `~/.local/state/agent-net/gateway/` | `funnel.json` records the port and loopback target managed by agent-net so uninstall can safely remove its Funnel route; it is removed when cleanup succeeds or the port is repurposed. `ca.pem`, `ca.key`, `server-key.pem`, `gateway.db` (SQLite, with `-wal` and `-shm` files; it also holds the MCP registry, the `repos` and `agents` identity tables, the `gateway_state` key-value table (the CTO session id, worker rotation, onboarding, hidden items, the network settings token, the typed Graph gate and cutover time, the one-time markers of backfills; no screen refreshes from it), the `setting_values` and append-only `setting_history` tables (the newest history revision is the settings revision, and the owner's own values are network settings under the key prefix `owner.`), and the delivery pipeline's `delivery_changes`, `delivery_revisions`, append-only `delivery_evidence` and `delivery_step_tasks` tables), `admin.json` (mode 0600: the local admin URL and token). Uninstall keeps the gateway data, even with `--purge`, apart from the Funnel route record after cleanup. **Back this folder up** with `agent-net gateway backup --out /absolute/new-directory`; it writes a consistent snapshot while the gateway is running. A backup holds the CA key, so keep it private. Without it every machine has to join again. See [security.md](security.md#what-the-gateway-logs-and-keeps). |
+| Gateway data | `~/.local/state/agent-net/gateway/` | `funnel.json` records the port and loopback target managed by agent-net so uninstall can safely remove its Funnel route; it is removed when cleanup succeeds or the port is repurposed. `ca.pem`, `ca.key`, `server-key.pem`, `gateway.db` (SQLite, with `-wal` and `-shm` files; it also holds the MCP registry, the `repos` and `agents` identity tables, the `gateway_state` key-value table (the CTO session id, worker rotation, onboarding, hidden items, the settings revision, the typed Graph gate and cutover time, the one-time markers of backfills; no screen refreshes from it), the `setting_values` table and the retired `setting_history` table (old history stays in place, and the owner's own values are network settings under the key prefix `owner.`), and the delivery pipeline's `delivery_changes`, `delivery_revisions`, append-only `delivery_evidence` and `delivery_step_tasks` tables), `admin.json` (mode 0600: the local admin URL and token). Uninstall keeps the gateway data, even with `--purge`, apart from the Funnel route record after cleanup. **Back this folder up** with `agent-net gateway backup --out /absolute/new-directory`; it writes a consistent snapshot while the gateway is running. A backup holds the CA key, so keep it private. Without it every machine has to join again. See [security.md](security.md#what-the-gateway-logs-and-keeps). |
 | Gateway upgrade backups | `~/.local/state/agent-net/gateway-backups/pre-v<version>-<UTC time>/` | Written by the gateway before it migrates an older database, with the same parts as a manual `gateway backup`: the database snapshot, `ca.pem`, `ca.key` and `server-key.pem`. Holds the CA key, so keep it private. Never deleted automatically. |
 | Gateway freeze profiles | `~/.local/state/agent-net/gateway/freeze-profiles/freeze-<UTC time>.txt` | Written when any answered gateway frame or loop runs longer than 10 seconds: one `debug=2` goroutine stack dump, at most once per freeze and once per 10 minutes. Folder 0700, files 0600. Keeps the last 5 files. |
 | Gateway transfer parts | `~/.local/state/agent-net/gateway/transfers/<upload id>/` | One file per part of an upload between machines, named by its part number. Folders 0700, files 0600. At most 100 MB per upload and 1 GB staged for each sending machine. A part file is deleted when the receiving machine confirms the whole file, or 7 days after the upload began. A `gateway backup` does not copy parts that are still in flight. Uninstall keeps them with the rest of the gateway data. See [security.md](security.md#files-between-machines). |

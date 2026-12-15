@@ -99,12 +99,8 @@ func (s *Store) org() *org.Store {
 				return s.readThrough(key, tables, timed, load)
 			},
 			SettingsSnapshot: s.SettingsSnapshot,
-			WriteSettingsTx: func(tx *sql.Tx, changes []protocol.SettingsChange, actor, reason, cause string, undoOf *int64) (org.SettingsResult, error) {
-				res, err := s.writeSettingsTx(tx, changes, actor, reason, cause, undoOf)
-				return org.SettingsResult{Revision: res.Revision, Changed: res.changed}, err
-			},
-			UndoSettings: func(revision int64, actor string) (org.SettingsResult, error) {
-				res, err := s.UndoSettings(revision, actor)
+			WriteSettingsTx: func(tx *sql.Tx, changes []protocol.SettingsChange, actor string) (org.SettingsResult, error) {
+				res, err := s.writeSettingsTx(tx, changes, actor)
 				return org.SettingsResult{Revision: res.Revision, Changed: res.changed}, err
 			},
 			RemoveRepoSettingsTx: func(tx *sql.Tx, node, actor string) (bool, error) {

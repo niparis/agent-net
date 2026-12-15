@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"database/sql"
 	"strings"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -19,21 +18,9 @@ func (s *Store) ResolveSettingsTarget(t protocol.SettingsTarget) (protocol.Setti
 		if name != "" {
 			return out, reject("network target takes no name")
 		}
-		tx, err := s.db.Begin()
-		if err != nil {
-			return out, err
-		}
-		defer tx.Rollback()
-		token, err := targetTokenTx(tx, "network", "network")
-		if err != nil {
-			return out, err
-		}
-		if err = tx.Commit(); err != nil {
-			return out, err
-		}
-		out.Target = &protocol.SettingsRef{Kind: "network", ID: "network", Name: "network", Token: token}
+		out.Target = &protocol.SettingsRef{Kind: "network", ID: "network", Name: "network"}
 		return out, nil
-	case "repo", "agent":
+	case "repo", "agent", "machine":
 		if name == "" {
 			return out, reject("%s target needs a name", level)
 		}
@@ -41,8 +28,14 @@ func (s *Store) ResolveSettingsTarget(t protocol.SettingsTarget) (protocol.Setti
 		switch level {
 		case "agent":
 			query = `SELECT id,display_name FROM agents WHERE display_name=? AND tombstone=0 ORDER BY id`
+		case "machine":
+			query = `SELECT id,hostname FROM nodes WHERE (hostname=? OR id=?) AND removed=0 ORDER BY id`
 		}
-		rows, err := s.db.Query(query, name)
+		args := []any{name}
+		if level == "machine" {
+			args = append(args, name)
+		}
+		rows, err := s.db.Query(query, args...)
 		if err != nil {
 			return out, err
 		}
@@ -73,46 +66,10 @@ func (s *Store) ResolveSettingsTarget(t protocol.SettingsTarget) (protocol.Setti
 			}
 			return out, nil
 		}
-		tx, err := s.db.Begin()
-		if err != nil {
-			return out, err
-		}
-		defer tx.Rollback()
-		token, err := targetTokenTx(tx, level, ids[0])
-		if err != nil {
-			return out, err
-		}
-		if err = tx.Commit(); err != nil {
-			return out, err
-		}
-		out.Target = &protocol.SettingsRef{Kind: level, ID: ids[0], Name: names[0], Token: token}
+		out.Target = &protocol.SettingsRef{Kind: level, ID: ids[0], Name: names[0]}
 		return out, nil
 	}
 	return out, reject("unknown settings target level %q", level)
-}
-
-// networkTokenKey is the gateway_state key of the network's token.
-const networkTokenKey = "settings_network_token"
-
-// settingsTokenTables names the table whose settings_token column holds the
-// token of each target kind.
-var settingsTokenTables = map[string]string{"repo": "repos", "agent": "agents"}
-
-// targetTokenTx returns the durable token for one typed target, creating it on
-// first use. A rename keeps the token. A deleted row takes its token with it,
-// and a tombstoned agent loses it (a trigger), so a recreation gets a fresh one.
-func targetTokenTx(tx *sql.Tx, kind, id string) (token string, err error) {
-	table := settingsTokenTables[kind]
-	if table == "" {
-		if _, err = tx.Exec(`INSERT OR IGNORE INTO gateway_state(key,value) VALUES(?,lower(hex(randomblob(16))))`, networkTokenKey); err == nil {
-			err = tx.QueryRow(`SELECT value FROM gateway_state WHERE key=?`, networkTokenKey).Scan(&token)
-		}
-		return token, err
-	}
-	if _, err = tx.Exec(`UPDATE `+table+` SET settings_token=lower(hex(randomblob(16))) WHERE id=? AND settings_token=''`, id); err == nil {
-		err = tx.QueryRow(`SELECT settings_token FROM `+table+` WHERE id=?`, id).Scan(&token)
-	}
-	return token, err
 }
 
 // ambiguousSettingsTargetError names every candidate and never picks one.
