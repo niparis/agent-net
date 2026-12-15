@@ -169,7 +169,7 @@ func TestCTOOpsListPinsNoAliases(t *testing.T) {
 		}
 	}
 	ops := mcpserver.CTOOps()
-	if len(ops) != 71 {
-		t.Fatalf("expected 71 ops, got %d", len(ops))
+	if len(ops) != 70 {
+		t.Fatalf("expected 70 ops, got %d", len(ops))
 	}
 }
