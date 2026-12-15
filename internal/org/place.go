@@ -28,11 +28,21 @@ func namesLine(names []string) string {
 // leads then, so nobody is told to hand work to it).
 func (s *Store) MemberLead(session string) (lead, repoName string, err error) {
 	i, _, err := SessionLeadInfoQ(s.db, session)
-	if err != nil || i.Repo == "" || i.IsWorker || protocol.IsOwner(i.Harness) || i.Harness == "cto" || i.Merger ||
-		i.Lead == "" || i.Lead == i.CTO || i.Lead == session {
+	if err != nil {
 		return "", "", err
 	}
-	return SessionLabel(s.db, i.Lead), i.RepoName, nil
+	lead = s.memberLeadLabel(i, session)
+	if lead == "" {
+		return "", "", nil
+	}
+	return lead, i.RepoName, nil
+}
+
+func (s *Store) memberLeadLabel(i SessionLeadInfo, session string) string {
+	if i.Repo == "" || i.IsWorker || protocol.IsOwner(i.Harness) || i.Harness == "cto" || i.Merger || i.Lead == "" || i.Lead == i.CTO || i.Lead == session {
+		return ""
+	}
+	return SessionLabel(s.db, i.Lead)
 }
 
 // placeText is the "your place" block for one session. It is empty for the
@@ -135,10 +145,11 @@ func (s *Store) ContextText(session string) (string, error) {
 	if c.Agent != "" {
 		graph = WithAgentCharter(graph, c.Project, c.AgentCharter)
 	}
-	lead, _, err := s.MemberLead(session)
+	i, _, err := SessionLeadInfoQ(s.db, session)
 	if err != nil {
 		return "", err
 	}
+	lead := s.memberLeadLabel(i, session)
 	text := protocol.NodeContextForMember(graph, c.Project, c.Settings, lead)
 	// A session with a repo node reads its Agent's charter in the node's charter
 	// line (WithAgentCharter). A session with no node, the CTO, reads its Agent's
@@ -150,6 +161,9 @@ func (s *Store) ContextText(session string) (string, error) {
 	// session no node covers gets the global level alone.
 	if text, err = s.WithGlobalLevel(text); err != nil {
 		return "", err
+	}
+	if i.Merger {
+		text = strings.TrimSpace(text + "\n\n" + protocol.MergerBrief)
 	}
 	if text != "" && place != "" {
 		return place + "\n" + text, nil

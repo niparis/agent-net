@@ -173,3 +173,54 @@ INSERT INTO charter_sent VALUES('s_old', 'old-hash')`); err != nil {
 		t.Fatalf("old row after upgrade: %+v %v", sent, err)
 	}
 }
+
+func TestMergerBriefRestoredAfterCompaction(t *testing.T) {
+	g, n, cli, nativeID := claudeCharterSession(t)
+	assignCharterMerger(t, g, n, nativeID)
+	sid := n.adapter.host.SessionID("claude", nativeID)
+	first := claudePrompt(t, cli, nativeID, "first").Charter
+	if !strings.Contains(first, protocol.MergerBrief) {
+		t.Fatalf("missing merger brief: %s", first)
+	}
+	t.Logf("step: open merger turn; frame: %s", first)
+	// Seed the previous release's brief to exercise an upgrade's persisted hash.
+	n.d.charterSends.take(sid, strings.Replace(first, "Choose the narrowest test scope the diff needs.", "Choose tests.", 1))
+	changed := claudePrompt(t, cli, nativeID, "upgrade").Charter
+	if !strings.Contains(changed, protocol.MergerBrief) {
+		t.Fatalf("missing updated brief: %s", changed)
+	}
+	t.Logf("step: upgrade brief; frame: %s", changed)
+	if got := claudePrompt(t, cli, nativeID, "unchanged").Charter; got != "" {
+		t.Fatalf("repeated brief: %s", got)
+	}
+	cli.mustCall(protocol.MethodCompaction, protocol.CompactionRequest{Harness: "claude", NativeID: nativeID})
+	if got := claudePrompt(t, cli, nativeID, "compacted").Charter; !strings.Contains(got, protocol.MergerBrief) {
+		t.Fatalf("missing restored brief: %s", got)
+	} else {
+		t.Logf("step: compact merger; frame: %s", got)
+	}
+}
+
+func TestExternallyStartedMergerGetsBriefAfterDaemonRestart(t *testing.T) {
+	g, n, cli, nativeID := claudeCharterSession(t)
+	if got := claudePrompt(t, cli, nativeID, "ordinary session").Charter; strings.Contains(got, protocol.MergerBrief) {
+		t.Fatal("ordinary session received merger brief")
+	}
+	// Discovery and assignment bypass merger_start, just as a hand-started session does.
+	assignCharterMerger(t, g, n, nativeID)
+	restartClaude(t, n, nativeID)
+	cli = cliClient(t, n)
+	got := claudePrompt(t, cli, nativeID, "reused merger").Charter
+	if !strings.Contains(got, protocol.MergerBrief) || !strings.Contains(got, protocol.CharterChangedNotice) {
+		t.Fatalf("reused external merger did not get its changed charter: %s", got)
+	}
+	t.Logf("step: reuse hand-started merger after daemon restart; frame: %s", got)
+}
+
+func assignCharterMerger(t *testing.T, g *testGateway, n *node, nativeID string) {
+	t.Helper()
+	sid := n.adapter.host.SessionID("claude", nativeID)
+	if err := g.gw.Store().SetMerger(protocol.MergerSetRequest{Project: "demo", NodeID: n.d.cfg.NodeID, SessionID: sid}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+}
