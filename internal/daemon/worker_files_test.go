@@ -233,11 +233,12 @@ func TestLocalFileOfferCanBeRetried(t *testing.T) {
 	}
 }
 
-func TestWorkerNoticeMissingFilesGatewayDelivery(t *testing.T) {
+func workerNoticeGatewayDelivery(t *testing.T, failAll bool) (protocol.Message, *node, string) {
+	t.Helper()
 	g := startGateway(t, t.TempDir(), "")
 	a := startWorkerNode(t, g, shortSet, func(c *Config) {
-		c.testGatewayCall = func(_ context.Context, typ string, _ any) (json.RawMessage, bool, error) {
-			if typ == "xfer.begin" {
+		c.testGatewayCall = func(_ context.Context, typ string, params any) (json.RawMessage, bool, error) {
+			if typ == "xfer.begin" && (failAll || strings.HasSuffix(params.(protocol.TransferBegin).Name, "-missing.txt")) {
 				return nil, true, errors.New("test transfer unavailable")
 			}
 			return nil, false, nil
@@ -246,6 +247,9 @@ func TestWorkerNoticeMissingFilesGatewayDelivery(t *testing.T) {
 	remote := &fakeAdapter{harness: "fake"}
 	b := startNode(t, g, nodeOpts{adapter: remote, cfg: func(c *Config) {
 		c.Files.Wait = 200 * time.Millisecond
+		if !failAll {
+			c.Files.Wait = 2 * time.Second
+		}
 		c.Files.Poll, c.Files.PollMax = 20*time.Millisecond, 50*time.Millisecond
 	}})
 	remote.setSessions(protocol.SessionInfo{Harness: "fake", NativeID: "caller", PID: 1, Cwd: t.TempDir(), Status: "idle"})
@@ -283,9 +287,6 @@ func TestWorkerNoticeMissingFilesGatewayDelivery(t *testing.T) {
 		}
 		return false
 	})
-	if !strings.Contains(notice.Body, "files missing: missing.txt, transfer did not finish") {
-		t.Fatalf("notice: %s", notice.Body)
-	}
 	eventually(t, "gateway records notice delivery", func() bool {
 		m, ok, err := g.gw.Store().Message(notice.ID)
 		return err == nil && ok && m.State == protocol.StateDelivered
@@ -295,6 +296,25 @@ func TestWorkerNoticeMissingFilesGatewayDelivery(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("handback did not stop after cancellation")
+	}
+	return notice, b, caller
+}
+
+func TestWorkerNoticeMissingFilesGatewayDelivery(t *testing.T) {
+	notice, _, _ := workerNoticeGatewayDelivery(t, true)
+	if !strings.Contains(notice.Body, "files missing: missing.txt, diff.patch, transfer did not finish") {
+		t.Fatalf("notice: %s", notice.Body)
+	}
+}
+
+func TestWorkerNoticeDiffSurvivesOtherFileFailure(t *testing.T) {
+	notice, b, caller := workerNoticeGatewayDelivery(t, false)
+	if !strings.Contains(notice.Body, "files missing: missing.txt, transfer did not finish") {
+		t.Fatalf("notice: %s", notice.Body)
+	}
+	patch, err := os.ReadFile(filepath.Join(b.cfg.StateDir, "inbox", caller, notice.ID, "diff.patch"))
+	if err != nil || !strings.Contains(string(patch), "+file data") {
+		t.Fatalf("diff.patch: %q, %v", patch, err)
 	}
 }
 
