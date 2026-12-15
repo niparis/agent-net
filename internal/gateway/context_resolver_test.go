@@ -38,7 +38,7 @@ func TestResolverAgentCharterAndWorker(t *testing.T) {
 		if tc.worker {
 			wantRepo = "Other repo purpose"
 		}
-		if c.RepoCharter.Purpose != wantRepo || c.AgentCharter.Purpose != "Agent goal" || c.CallerContext != tc.worker {
+		if c.RepoCharter.Purpose != wantRepo || c.AgentCharter.Purpose != wantRepo+"\nAgent goal" || c.CallerContext != tc.worker {
 			t.Fatalf("context %+v", c)
 		}
 		if !strings.Contains(c.agentText(), "Agent goal") {
@@ -61,7 +61,7 @@ func TestResolverAgentCharterAndWorker(t *testing.T) {
 		// the repo's agent; the owner reads none.
 		want := ""
 		if harness == "cto" {
-			want = ctoDefaultCharter[0].attr + ": " + ctoDefaultCharter[0].value
+			want = "Accepts: " + ctoDefaultCharter[0].value
 		}
 		if text := c.agentText(); strings.Contains(text, "Agent goal") || (want == "") != (text == "") || !strings.Contains(text, want) {
 			t.Fatalf("%s: %q", harness, text)
@@ -148,9 +148,9 @@ func TestResolverPolicyDeliveryCompatibility(t *testing.T) {
 	if _, err := r.s.db.Exec(`INSERT INTO charter_values VALUES('agent','demo','purpose','Agent goal',1,'owner')`); err != nil {
 		t.Fatal(err)
 	}
-	// The Agent's value replaces the repo's in the one charter line.
+	// Repo and Agent purpose join with a newline in the charter line.
 	gotContext, err = deliveryCall[protocol.PolicyGot](r, r.a, "context.get", protocol.PolicyGet{SessionID: r.caller})
-	if err != nil || strings.Count(gotContext.Charter, "Agent goal") != 1 || strings.Contains(gotContext.Charter, "Repo purpose") {
+	if err != nil || strings.Count(gotContext.Charter, "Agent goal") != 1 || strings.Count(gotContext.Charter, "Repo purpose") != 1 {
 		t.Fatalf("context %+v: %v", gotContext, err)
 	}
 }

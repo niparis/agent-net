@@ -730,9 +730,7 @@ function formatAgent(a: any): string {
   if (p.task) line += `  [task: ${p.task}]`;
   if (p.expertise) line += `  [expertise: ${p.expertise}]`;
   const c = a.charter ?? {};
-  for (const key of ["purpose", "accepts", "refuses"]) {
-    if (c[key]) line += `  [${key}${key === "purpose" && c.purpose_fallback ? " (project description)" : ""}: ${c[key]}]`;
-  }
+  if (c.purpose) line += `  [purpose${c.purpose_fallback ? " (project description)" : ""}: ${c.purpose}]`;
   return line;
 }
 
@@ -834,10 +832,8 @@ function formatGraph(r: any): string {
     let line: string;
     if (n.charter) {
       const c = n.charter;
-      const attrs = ["purpose", "accepts", "refuses", "rules"]
-        .filter((key) => c[key])
-        .map((key) => `${key}: ${c[key]}`);
-      line = `${n.name} (${n.kind || "node"}) ${attrs.join("; ")}`;
+      const attrs = c.purpose ? [`purpose: ${c.purpose}`] : [];
+      line = attrs.length ? `${n.name} (${n.kind || "node"}) ${attrs.join("; ")}` : `${n.name} (${n.kind || "node"})`;
     } else {
       line = n.line || `${n.name} (${n.kind || "node"})`;
     }
@@ -875,9 +871,7 @@ function formatAgentGet(r: any): string {
   if (p.expertise) lines.push(`Expertise: ${p.expertise}`);
   if (p.capabilities?.length) lines.push(`Capabilities: ${p.capabilities.join(", ")}`);
   const c = a.charter ?? {};
-  for (const key of ["purpose", "accepts", "refuses"]) {
-    if (c[key]) lines.push(`${key}${key === "purpose" && c.purpose_fallback ? " (project description)" : ""}: ${c[key]}`);
-  }
+  if (c.purpose) lines.push(`purpose${c.purpose_fallback ? " (project description)" : ""}: ${c.purpose}`);
   const rules = (c.rules ?? []).map((r: any) => `${r.name}=${r.value}`);
   if (rules.length) lines.push(`Rules: ${rules.join("; ")}`);
   if (a.delegation) {

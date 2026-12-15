@@ -2,7 +2,6 @@ package org
 
 import (
 	"database/sql"
-	"encoding/json"
 	"strings"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -164,56 +163,53 @@ func queryIn(db interface {
 	return db.Query(strings.Replace(format, "%s", placeholders, 1), args...)
 }
 
+// flattenCharterValues joins a scope's stored rows into one plain-text purpose.
+// Legacy accepts, refuses and rules rows stay readable with labeled prefixes
+// until the scope's purpose is rewritten.
+func flattenCharterValues(values []charterValue) string {
+	var purpose, accepts, refuses, rules string
+	for _, v := range values {
+		if v.value == "" {
+			continue
+		}
+		switch v.attr {
+		case "purpose":
+			purpose = v.value
+		case "accepts":
+			accepts = v.value
+		case "refuses":
+			refuses = v.value
+		case "rules":
+			rules = v.value
+		}
+	}
+	var parts []string
+	if purpose != "" {
+		parts = append(parts, purpose)
+	}
+	if accepts != "" {
+		parts = append(parts, "Accepts: "+accepts)
+	}
+	if refuses != "" {
+		parts = append(parts, "Refuses: "+refuses)
+	}
+	if rules != "" {
+		parts = append(parts, "Rules: "+rules)
+	}
+	return strings.Join(parts, "\n")
+}
+
 // resolve applies the stored levels to one Repo and Agent context.
 func (r *charterResolver) resolve(repo, agent string) (protocol.Charter, error) {
 	var c protocol.Charter
-	// refuses and rules are united across levels by item, so a rule set at a
-	// higher level still reaches a member whose repo or agent has rules of its own.
-	// Items are split the same way every reader splits them, each shows once,
-	// and the lower level comes after the higher one (repo before agent).
-	united := map[string]map[string]bool{"refuses": {}, "rules": {}}
-	apply := func(attr, value string) error {
-		if value == "" {
-			return nil
-		}
-		if !protocol.ValidCharterAttribute(attr) {
-			return nil
-		}
-		if seen, ok := united[attr]; ok {
-			field := &c.Refuses
-			if attr == "rules" {
-				field = &c.Rules
-			}
-			for _, item := range protocol.SplitCharterList(value) {
-				if seen[item] {
-					continue
-				}
-				if *field != "" {
-					*field += "; "
-				}
-				*field += item
-				seen[item] = true
-			}
-			return nil
-		}
-		b, _ := json.Marshal(map[string]string{attr: value})
-		return json.Unmarshal(b, &c)
-	}
-	applyAll := func(values []charterValue) error {
-		for _, v := range values {
-			if err := apply(v.attr, v.value); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+	var parts []string
 	if repo != "" {
 		values, err := r.repoCharter(repo)
 		if err != nil {
 			return c, err
 		}
-		if err = applyAll(values); err != nil {
-			return c, err
+		if text := flattenCharterValues(values); text != "" {
+			parts = append(parts, text)
 		}
 	}
 	if agent != "" {
@@ -221,9 +217,10 @@ func (r *charterResolver) resolve(repo, agent string) (protocol.Charter, error) 
 		if err != nil {
 			return c, err
 		}
-		if err = applyAll(values); err != nil {
-			return c, err
+		if text := flattenCharterValues(values); text != "" {
+			parts = append(parts, text)
 		}
 	}
+	c.Purpose = strings.Join(parts, "\n")
 	return c, nil
 }

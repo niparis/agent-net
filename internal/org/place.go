@@ -175,9 +175,7 @@ func WithAgentCharter(g protocol.Graph, project string, agent protocol.Charter) 
 		if g.Nodes[i].Name != project {
 			continue
 		}
-		c := &g.Nodes[i].Charter
-		c.Purpose = agent.Purpose
-		c.Rules, c.Accepts, c.Refuses = agent.Rules, agent.Accepts, agent.Refuses
+		g.Nodes[i].Charter.Purpose = agent.Purpose
 	}
 	return g
 }

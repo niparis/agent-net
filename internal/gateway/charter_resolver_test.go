@@ -15,9 +15,7 @@ func TestAgentListChartersMatchEffectiveCharter(t *testing.T) {
 	s := typedStore(t)
 	for _, q := range []protocol.CharterSetRequest{
 		{Level: "repo", Node: "demo", Attr: "purpose", Value: "Demo purpose"},
-		{Level: "repo", Node: "demo", Attr: "refuses", Value: "production"},
-		{Level: "agent", Node: "demo", Attr: "refuses", Value: "secrets"},
-		{Level: "agent", Node: "demo", Attr: "accepts", Value: "fixes"},
+		{Level: "agent", Node: "demo", Attr: "purpose", Value: "Handles fixes"},
 	} {
 		if err := s.SetLevelCharter(q, "owner", false); err != nil {
 			t.Fatal(err)
@@ -53,29 +51,19 @@ func TestAgentListChartersMatchEffectiveCharter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	items := map[string]bool{}
-	for _, item := range protocol.SplitCharterList(demo.Refuses) {
-		items[item] = true
-	}
-	for _, refusal := range []string{"production", "secrets"} {
-		if !items[refusal] {
-			t.Fatalf("demo refuses missing %q: %q", refusal, demo.Refuses)
-		}
-	}
-	if demo.Purpose != "Demo purpose" || demo.Rules != "" || demo.Accepts != "fixes" {
+	if demo.Purpose != "Demo purpose\nHandles fixes" {
 		t.Fatalf("demo charter: %+v", demo)
 	}
 }
 
-// The repo and agent each list several refusals. Inheriting joins them into one
-// list, so every reader must see the items separately: the resolver, the graph
-// read and the per-turn text.
-func TestInheritedRefusesBecomeSeparateItems(t *testing.T) {
+// Repo and agent purposes join with a newline in EffectiveCharter, while the
+// repo graph node keeps its own repo purpose.
+func TestRepoAndAgentPurposeJoin(t *testing.T) {
 	t.Parallel()
 	s := typedStore(t)
 	for _, q := range []protocol.CharterSetRequest{
-		{Level: "agent", Node: "demo", Attr: "refuses", Value: "a; b"},
-		{Level: "repo", Node: "demo", Attr: "refuses", Value: "c; d"},
+		{Level: "agent", Node: "demo", Attr: "purpose", Value: "Agent text"},
+		{Level: "repo", Node: "demo", Attr: "purpose", Value: "Repo text"},
 	} {
 		if err := s.SetLevelCharter(q, "owner", false); err != nil {
 			t.Fatal(err)
@@ -85,8 +73,8 @@ func TestInheritedRefusesBecomeSeparateItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Refuses != "c; d; a; b" {
-		t.Fatalf("effective refuses = %q, want %q", c.Refuses, "c; d; a; b")
+	if c.Purpose != "Repo text\nAgent text" {
+		t.Fatalf("effective purpose = %q, want %q", c.Purpose, "Repo text\nAgent text")
 	}
 	g, err := s.Graph()
 	if err != nil {
@@ -98,36 +86,15 @@ func TestInheritedRefusesBecomeSeparateItems(t *testing.T) {
 			continue
 		}
 		found = true
-		if n.Charter.Refuses != "c; d" {
-			t.Fatalf("graph refuses = %q", n.Charter.Refuses)
+		if n.Charter.Purpose != "Repo text" {
+			t.Fatalf("graph purpose = %q", n.Charter.Purpose)
 		}
 		text := protocol.NodeContext(g, n.Name)
-		if !strings.Contains(text, "refuses: c; d") || strings.Contains(text, "refuses: c; d;") {
-			t.Fatalf("turn text refuses = %q", text)
+		if !strings.Contains(text, "purpose: Repo text") {
+			t.Fatalf("turn text purpose = %q", text)
 		}
 	}
 	if !found {
 		t.Fatalf("graph has no demo node: %+v", g.Nodes)
-	}
-}
-
-// The same refusal from two levels is one item in the effective charter.
-func TestInheritedRefusesDropDuplicateItems(t *testing.T) {
-	t.Parallel()
-	s := typedStore(t)
-	for _, q := range []protocol.CharterSetRequest{
-		{Level: "agent", Node: "demo", Attr: "refuses", Value: "a; shared"},
-		{Level: "repo", Node: "demo", Attr: "refuses", Value: "shared; d"},
-	} {
-		if err := s.SetLevelCharter(q, "owner", false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	c, err := s.EffectiveCharter("demo", "demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Refuses != "shared; d; a" {
-		t.Fatalf("effective refuses = %q, want %q", c.Refuses, "shared; d; a")
 	}
 }

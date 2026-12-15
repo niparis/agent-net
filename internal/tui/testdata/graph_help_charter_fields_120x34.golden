@@ -1,5 +1,8 @@
 Keys · Graph ───────────────────────────────────────────────────────────────────────────────────────────────────────────
   more above
+  n                      start a new session in this project (the same form, filled from here)
+  a                      toggle autonomy off or wake (wakes on messages)
+  L                      cycle the standing loop: off, 1h, 4h, 12h, 24h (wakes the lead on a clock)
   D                      name this project
   l                      choose or clear the repo lead
   h                      hide or unhide this project
@@ -14,10 +17,7 @@ Legend ────────────────────────�
   ──▶ deploys  deployer runs the app's deploys
   ──▶ calls    bot uses a shared MCP server it is granted
   Charter fields
-  accepts          your agent reads it every turn, and a worker's brief
-  refuses          same as accepts
   purpose          your agent reads it every turn, and a worker's brief
-  rules            free text at every level; read by agents
 
  Global keys
   1-5                    switch tabs: Sessions, Graph, Quotas, Messages, Settings

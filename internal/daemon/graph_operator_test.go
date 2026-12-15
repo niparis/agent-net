@@ -103,8 +103,8 @@ func TestCharterSetResultCarriesNoAdvisories(t *testing.T) {
 	n := startNode(t, g, nodeOpts{})
 	cli := cliClient(t, n)
 	cli.mustCall("node_add", map[string]any{"name": "architect"})
-	cli.mustCall("charter_set", map[string]any{"node": "architect", "attr": "rules", "value": strings.Repeat("n", 700)})
-	raw := cli.mustCall("charter_set", map[string]any{"node": "architect", "attr": "accepts", "value": strings.Repeat("n", 501)})
+	cli.mustCall("charter_set", map[string]any{"node": "architect", "attr": "purpose", "value": strings.Repeat("n", 700)})
+	raw := cli.mustCall("charter_set", map[string]any{"node": "architect", "attr": "purpose", "value": strings.Repeat("n", 501)})
 	var got map[string]any
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)

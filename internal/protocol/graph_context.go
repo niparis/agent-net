@@ -13,7 +13,7 @@ import (
 
 // charterSet tells whether a node has any charter at all.
 func charterSet(c Charter) bool {
-	return c.Purpose != "" || c.Accepts != "" || c.Refuses != "" || c.Rules != ""
+	return c.Purpose != ""
 }
 
 // CharterBrief is the whole charter, for a worker's brief. Empty when the node
@@ -22,19 +22,7 @@ func CharterBrief(n Node) string {
 	if !charterSet(n.Charter) {
 		return ""
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Charter of %s\n", n.Name)
-	for _, a := range []struct{ name, value string }{
-		{"purpose", n.Charter.Purpose},
-		{"accepts", n.Charter.Accepts},
-		{"refuses", n.Charter.Refuses},
-		{"rules", n.Charter.Rules},
-	} {
-		if a.value != "" {
-			fmt.Fprintf(&b, "%s: %s\n", a.name, a.value)
-		}
-	}
-	return strings.TrimRight(b.String(), "\n")
+	return fmt.Sprintf("Charter of %s\npurpose: %s", n.Name, n.Charter.Purpose)
 }
 
 // nodeNamed returns the node with this name from a graph, or nil.
@@ -68,20 +56,9 @@ func NodeContextForMember(g Graph, name string, snap settings.Snapshot, memberOf
 	if node == nil {
 		return ""
 	}
-	var fields []string
-	for _, a := range []struct{ name, value string }{
-		{"purpose", node.Charter.Purpose},
-		{"rules", node.Charter.Rules},
-		{"accepts", node.Charter.Accepts},
-		{"refuses", node.Charter.Refuses},
-	} {
-		if a.value != "" {
-			fields = append(fields, a.name+": "+a.value)
-		}
-	}
 	var lines []string
-	if len(fields) > 0 {
-		lines = append(lines, "Charter: "+strings.Join(fields, " | "))
+	if node.Charter.Purpose != "" {
+		lines = append(lines, "Charter: purpose: "+node.Charter.Purpose)
 	}
 	var steps []string
 	// Only a rule that needs an approval is named: an agent that merges or

@@ -291,7 +291,7 @@ func TestCodexCharterReachesFirstTurnAndLaterEdit(t *testing.T) {
 	if got := queuedText(f, first.ID); !strings.Contains(got, "Serve the API") {
 		t.Fatalf("first turn lacks the charter: %q", got)
 	}
-	if err := store.SetCharter("api", "rules", "Ship only on Mondays", "owner"); err != nil {
+	if err := store.SetCharter("api", "purpose", "Ship only on Mondays", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	n.d.charterEpoch.Add(1)

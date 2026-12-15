@@ -7,18 +7,18 @@
     project-gamma   repo    idle
 
 project-alpha  autonomy: off  repo
-no purpose set
 ○ no live sessions
 accept, test, review, merge, release, verify: caller
 
 IN 0                                     OUT 1
                                          ──▶ project-beta depends
-Card 1-6/11 ────────────────────────────────────────────────────────────────────
+Card 1-7/11 ────────────────────────────────────────────────────────────────────
 PLACE ──────────────────────────────────────────────────────────────────────────
 repo lead  ★ project-alpha (lead)
 
 Charter ────────────────────────────────────────────────────────────────────────
 no charter set
 Rules ──────────────────────────────────────────────────────────────────────────
+tests_before_merge suite                  default
   enter card  e charter  up/down select  d dormant  x/X remove  ? help
 1-5 tabs  c CTO  ? help  q quit

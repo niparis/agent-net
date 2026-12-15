@@ -1,6 +1,5 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 3 nodes, 1 edges     14:05
 Trade  bot  agent
-Places paper trades
 ● 1 session
 
 IN 0                                     OUT 1
@@ -12,9 +11,10 @@ LAST USED  never
 can call: ingest-forge
 
 Charter ────────────────────────────────────────────────────────────────────────
-accepts          trade ideas
+purpose          Places paper trades. Takes trade ideas.
 A bot reads its charter only if its own instructions tell it to; its grants and
 app limits are what bind it.
+
 
 
 

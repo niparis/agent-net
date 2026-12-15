@@ -1,8 +1,7 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy                                updated 14:05:00
   CTO          cto     offline                     project-01  autonomy: off  component
-›   project-01 repo    idle                        no purpose set
-    project-02 repo    idle                        ○ no live sessions
-                                                   accept, test, review, merge, release, verify: caller
+›   project-01 repo    idle                        ○ no live sessions
+    project-02 repo    idle                        accept, test, review, merge, release, verify: caller
 
                                                    IN 0                               OUT 2
                                                                                       ──▶ CTO depends
@@ -16,6 +15,7 @@
                                                    worker_sandbox     sandboxed              default
                                                    deploy_rule        brief                  default
                                                    autonomy           off                    default
+
 
 
 

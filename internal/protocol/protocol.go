@@ -356,8 +356,6 @@ type AgentCharter struct {
 	Effective       *Charter `json:"effective,omitempty"`
 	Purpose         string   `json:"purpose,omitempty"`
 	PurposeFallback bool     `json:"purpose_fallback,omitempty"`
-	Accepts         string   `json:"accepts,omitempty"`
-	Refuses         string   `json:"refuses,omitempty"`
 	// Rules are the node's effective rules, the same read-only name/value
 	// pairs agent_graph_read returns. They are set on a single agent (agent_sessions_find),
 	// not in a list.

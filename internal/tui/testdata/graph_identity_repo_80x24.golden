@@ -3,22 +3,22 @@ shop  autonomy: off  repo
 agent: shop
   Own the shop and review changes.
 owner: shop
-Build and ship the shop.
 ○ no live sessions
 accept: shop (offline)
 test, review, merge, release, verify: caller
 
 IN 1                                     OUT 0
 shop ──▶ accepts
-Card 1-10/11  ctrl+u/d scroll ──────────────────────────────────────────────────
+Card ───────────────────────────────────────────────────────────────────────────
 PLACE ──────────────────────────────────────────────────────────────────────────
 repo lead  ★ shop
 
 Charter ────────────────────────────────────────────────────────────────────────
-no charter set
+purpose          Build and ship the shop.
 Rules ──────────────────────────────────────────────────────────────────────────
 tests_before_merge suite                  default
 merge_authority    full                   default
 worker_sandbox     sandboxed              default
 deploy_rule        brief                  default
+autonomy           off                    default
 enter sessions  l lead  esc Graph  ctrl+u/ctrl+d scroll  n new  ? help  q quit

@@ -13,7 +13,7 @@ import (
 func TestCTOCharterSetWithLevel(t *testing.T) {
 	cs := ctoTestSession(t)
 	for _, level := range []string{"repo", "agent"} {
-		out, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "graph_change", Arguments: map[string]any{"action": "charter_set", "level": level, "node": "demo", "attr": "rules", "value": "plain English"}})
+		out, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "graph_change", Arguments: map[string]any{"action": "charter_set", "level": level, "node": "demo", "attr": "purpose", "value": "plain English"}})
 		if err != nil || out.IsError {
 			t.Fatalf("%s: %+v %v", level, out, err)
 		}
@@ -21,9 +21,9 @@ func TestCTOCharterSetWithLevel(t *testing.T) {
 }
 
 func TestGraphReadCarriesEffectiveCharter(t *testing.T) {
-	nodes := roGraphNodes([]protocol.PublicGraphNode{{Charter: &protocol.Charter{Rules: "plain text", Accepts: "repo lead"}}})
+	nodes := roGraphNodes([]protocol.PublicGraphNode{{Charter: &protocol.Charter{Purpose: "plain text"}}})
 	raw, _ := json.Marshal(nodes)
-	if !strings.Contains(string(raw), `"rules":"plain text"`) || !strings.Contains(string(raw), `"accepts":["repo lead"]`) {
+	if !strings.Contains(string(raw), `"purpose":"plain text"`) {
 		t.Fatalf("lost effective charter: %s", raw)
 	}
 	if strings.Contains(string(raw), `"sources"`) {

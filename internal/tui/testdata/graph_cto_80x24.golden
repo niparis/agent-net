@@ -4,7 +4,6 @@
     project-02 repo    idle
 
 project-01  autonomy: off  component
-no purpose set
 ○ no live sessions
 accept, test, review, merge, release, verify: caller
 
@@ -20,5 +19,6 @@ merge_authority    full                   default
 worker_sandbox     sandboxed              default
 deploy_rule        brief                  default
 autonomy           off                    default
+
   enter card  e charter  up/down select  d dormant  x/X remove  ? help
 1-5 tabs  c CTO  ? help  q quit

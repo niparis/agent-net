@@ -19,7 +19,7 @@ func TestCTOGuardCTOGetsItsToolSetAndAgentsCannotCallIt(t *testing.T) {
 	t.Setenv("AGENT_NET_WORKER", "")
 	ctx := context.Background()
 	const op = "graph_change"
-	args := map[string]any{"action": "charter_set", "level": "repo", "node": "demo", "attr": "rules", "value": "plain English"}
+	args := map[string]any{"action": "charter_set", "level": "repo", "node": "demo", "attr": "purpose", "value": "plain English"}
 
 	var ctoMu sync.Mutex
 	var ctoCalls []map[string]any

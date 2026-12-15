@@ -59,6 +59,9 @@ func setAgentCharterIn(tx *sql.Tx, layout CharterLayout, agent, attr, value, act
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	if err = clearLegacyCharterValuesTx(tx, "agent", agent); err != nil {
+		return err
+	}
 	if old == value {
 		return nil
 	}

@@ -31,7 +31,7 @@ type repoRulesRig struct {
 
 func (r *repoRulesRig) setRepoRule(t *testing.T, rule string) {
 	t.Helper()
-	if err := r.g.gw.Store().SetCharter("demo", "rules", "repo house rule: plain English; "+rule, "owner"); err != nil {
+	if err := r.g.gw.Store().SetCharter("demo", "purpose", "repo house rule: plain English; "+rule, "owner"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -65,10 +65,7 @@ func newRepoRulesRig(t *testing.T) *repoRulesRig {
 	n.d.policy.now = func() time.Time { return frozen }
 	n.d.graph.now = func() time.Time { return frozen }
 	store := g.gw.Store()
-	if err := store.SetCharter("demo", "purpose", "Sells things.", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetCharter("demo", "rules", "repo house rule: plain English", "owner"); err != nil {
+	if err := store.SetCharter("demo", "purpose", "Sells things. repo house rule: plain English", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -103,7 +100,7 @@ func TestRepoRuleReachesTheClaudeHookAndThePluginsEveryTurn(t *testing.T) {
 		}
 	}
 	for who, text := range turn() {
-		wantAll(t, who, text, "rules: ", "repo house rule: plain English", repoLateDefectRule)
+		wantAll(t, who, text, "purpose: ", "repo house rule: plain English", repoLateDefectRule)
 		if strings.Contains(text, "higher charter levels") {
 			t.Errorf("%s has a block apart from the charter:\n%s", who, text)
 		}
@@ -244,13 +241,7 @@ func TestCodexOwnerThreadGetsTheCharterOnItsTurns(t *testing.T) {
 	// A session in the repo makes demo a node of the graph.
 	helloPi(t, n, "pi-1", newRepo(t, "demo"), true)
 	store := g.gw.Store()
-	if err := store.SetCharter("demo", "purpose", "Sells things.", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetCharter("demo", "rules", "repo house rule: plain English", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetCharter("demo", "rules", "repo house rule: plain English; "+repoLateDefectRule, "owner"); err != nil {
+	if err := store.SetCharter("demo", "purpose", "Sells things. repo house rule: plain English; "+repoLateDefectRule, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), scaled(20*time.Second))
@@ -263,7 +254,7 @@ func TestCodexOwnerThreadGetsTheCharterOnItsTurns(t *testing.T) {
 	codexDeliverTo(t, n, r.NativeID, "demo", first)
 	wantAll(t, "first turn", queuedText(f, first.ID), "repo house rule: plain English", repoLateDefectRule)
 
-	if err := store.SetCharter("demo", "rules", "repo house rule: plain English; Plain words only.", "owner"); err != nil {
+	if err := store.SetCharter("demo", "purpose", "Sells things. repo house rule: plain English; Plain words only.", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	n.d.charterEpoch.Add(1)
@@ -305,7 +296,7 @@ func TestWorkerBriefCarriesTheRepoRule(t *testing.T) {
 		t.Fatalf("no repo rule is set yet:\n%s", brief)
 	}
 	r.changeRepoRule(t, repoLateDefectRule)
-	wantAll(t, "brief", r.n.d.charterBrief(ctx, "demo"), "rules: ", repoLateDefectRule, "repo house rule: plain English")
+	wantAll(t, "brief", r.n.d.charterBrief(ctx, "demo"), "purpose: ", repoLateDefectRule, "repo house rule: plain English")
 	// A project the graph does not know does not get another repo's rules.
 	if brief := r.n.d.charterBrief(ctx, "unknown-project"); strings.Contains(brief, repoLateDefectRule) {
 		t.Fatalf("project without a node:\n%s", brief)

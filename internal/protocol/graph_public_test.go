@@ -15,9 +15,6 @@ func publicGraphFixture() Graph {
 				Kind: "component",
 				Charter: Charter{
 					Purpose: "Sells things",
-					Accepts: "bug fixes; new product pages",
-					Refuses: "payment changes",
-					Rules:   "deploys on Fridays",
 				},
 				Settings: map[string]string{
 					SettingTestsBeforeMerge: TestsSuiteNewTests,
@@ -78,8 +75,7 @@ func TestPublicGraphDetailReturnsTheFullCharter(t *testing.T) {
 	if n.Charter == nil {
 		t.Fatal("detail has no charter")
 	}
-	if n.Charter.Purpose != "Sells things" || n.Charter.Accepts != "bug fixes; new product pages" ||
-		n.Charter.Refuses != "payment changes" || n.Charter.Rules != "deploys on Fridays" {
+	if n.Charter.Purpose != "Sells things" {
 		t.Fatalf("full charter: %+v", n.Charter)
 	}
 	if len(page.Edges) != 2 {

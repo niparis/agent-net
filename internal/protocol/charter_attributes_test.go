@@ -8,7 +8,7 @@ import (
 // The charter has one canonical attribute list. It is what the form edits and
 // what a value is checked against.
 func TestCharterAttributesAreTheEditableFields(t *testing.T) {
-	want := []string{"purpose", "accepts", "refuses", "rules"}
+	want := []string{"purpose"}
 	if !reflect.DeepEqual(CharterAttributes, want) {
 		t.Fatalf("attributes = %v, want %v", CharterAttributes, want)
 	}
@@ -17,7 +17,7 @@ func TestCharterAttributesAreTheEditableFields(t *testing.T) {
 			t.Errorf("%s is not valid", attr)
 		}
 	}
-	for _, gone := range []string{"feature_requests", "escalate", "consumers", "needs", "notes", "judge_consumers", "maturity", "maturity_note", ""} {
+	for _, gone := range []string{"accepts", "refuses", "rules", "feature_requests", "escalate", "consumers", "needs", "notes", "judge_consumers", "maturity", "maturity_note", ""} {
 		if ValidCharterAttribute(gone) {
 			t.Errorf("%q is valid, want it refused", gone)
 		}

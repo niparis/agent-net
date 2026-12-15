@@ -29,7 +29,7 @@ func TestCTOGraphAuthority(t *testing.T) {
 	}
 	for _, tc := range []struct{ action, args string }{
 		{"charter_set", `{"node":"first","attr":"purpose","value":"Sells things."}`},
-		{"charter_set", `{"node":"first","attr":"refuses","value":"deployments"}`},
+		{"charter_set", `{"node":"first","attr":"purpose","value":"deployments"}`},
 		{"edge_set", `{"from":"first","to":"second","kind":"depends","rule":"auto"}`},
 	} {
 		got, err := n.d.runCTOToolRaw(ctx, "graph_change", ctoGraphArgs(tc.action, tc.args))

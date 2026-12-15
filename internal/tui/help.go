@@ -165,7 +165,7 @@ func (m Model) helpLine(w int) string {
 	case modeLeadPicker:
 		return sDim.Render(clip("up/down select · enter save · esc cancel", w))
 	case modeCharterForm:
-		return sDim.Render(clip("tab/up/down field · enter saves field · empty inherits · esc returns", w))
+		return sDim.Render(clip("enter saves · empty clears · esc returns", w))
 	case modeQuotaConfirm:
 		target := sanitize(m.quotaConfirm)
 		if m.quotaConfirmDisplay != "" && !strings.EqualFold(m.quotaConfirmDisplay, m.quotaConfirm) {

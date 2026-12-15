@@ -20,10 +20,7 @@ func fakeGraph() protocol.GraphView {
 		Nodes: []protocol.Node{
 			{Name: "api-architect", Kind: "agent", Charter: protocol.Charter{Purpose: "API design across projects."}},
 			{Name: "cogforge", Kind: "component", Charter: protocol.Charter{
-				Purpose: "Document and evidence API.",
-				Accepts: "Generic endpoints and bug fixes.",
-				Refuses: "Client-specific endpoints.",
-				Rules:   "Deploy through homelab.",
+				Purpose: "Document and evidence API. Generic endpoints and bug fixes. Deploy through homelab.",
 			}},
 			{Name: "homelab", Kind: "component", Charter: protocol.Charter{Purpose: "Infrastructure."}},
 			{Name: "shop", Kind: "component", Charter: protocol.Charter{Purpose: "Storefront."}},

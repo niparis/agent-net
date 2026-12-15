@@ -13,7 +13,7 @@ import (
 func setCTOCharter(t *testing.T, g *testGateway, value string) {
 	t.Helper()
 	waitGraphCutover(t, g)
-	q := protocol.CharterSetRequest{Level: "agent", Node: "cto", Attr: "accepts", Value: value}
+	q := protocol.CharterSetRequest{Level: "agent", Node: "cto", Attr: "purpose", Value: value}
 	if err := g.gw.Store().SetLevelCharter(q, "owner", false); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestCTOStartTextCarriesItsAgentCharter(t *testing.T) {
 	}
 	setCTOCharter(t, g, "bug reports from the owner's agents")
 	for name, got := range map[string]string{"system prompt": n.d.ctoSystemPrompt(ctx)} {
-		if !strings.Contains(got, "accepts: bug reports from the owner's agents") {
+		if !strings.Contains(got, "purpose: bug reports from the owner's agents") {
 			t.Errorf("%s lacks the CTO's agent charter: %q", name, got)
 		}
 	}

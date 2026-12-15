@@ -68,10 +68,7 @@ Legend ────────────────────────�
   ──▶ deploys  deployer runs the app's deploys
   ──▶ calls    bot uses a shared MCP server it is granted
   Charter fields
-  accepts          your agent reads it every turn, and a worker's brief
-  refuses          same as accepts
   purpose          your agent reads it every turn, and a worker's brief
-  rules            free text at every level; read by agents
 
  Quotas
   tab, shift+tab         Quotas / Workers log / Quality

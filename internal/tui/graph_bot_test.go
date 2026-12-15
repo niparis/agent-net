@@ -19,7 +19,7 @@ func botModel(w, h int) Model {
 	v := protocol.GraphView{Nodes: []protocol.Node{
 		{Name: "strategist", Ref: ref("agent", "strategist"), Charter: protocol.Charter{Purpose: "Strategy research"}},
 		{Name: "ingest-forge", Ref: ref("repo", "ingest-forge")},
-		{Name: "Trade", Ref: bot, Role: "bot", Charter: protocol.Charter{Purpose: "Places paper trades", Accepts: "trade ideas"},
+		{Name: "Trade", Ref: bot, Role: "bot", Charter: protocol.Charter{Purpose: "Places paper trades. Takes trade ideas."},
 			SessionCount: 1, Sessions: []protocol.GraphSession{{ID: "s_bot", Name: "Trade", Status: "idle"}},
 			Bot: &protocol.NodeBot{Client: "Cursor", ConnectedAt: t0.Add(-48 * time.Hour).UnixNano(), CanCall: []string{"ingest-forge"}}},
 	}}

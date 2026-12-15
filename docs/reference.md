@@ -717,19 +717,12 @@ The daemon shares concurrent identical owner reads for `workers`, `usage`, `usag
 
 ## Graph operator methods (foundation)
 
-Charters resolve Repo and Agent values, in that order.
-The nearest set value wins, except `refuses` and `rules`: all levels contribute to their union. Each item shows once, split on semicolons and newlines, in level order (repo, agent) ([decision 0100](decisions/0100-team-questions-go-to-the-lead.md)).
+Charters resolve Repo and Agent `purpose` values, in that order, joining non-empty text with a newline ([decision 0100](decisions/0100-team-questions-go-to-the-lead.md)).
 No charter is valid and adds no limit or approval prompt.
 
-`purpose` describes the Repo. The old `maturity` and `maturity_note` fields are gone: a write of either is refused, and stored rows are kept but never read.
-`accepts`, `refuses` and `rules` describe Agent work.
-Safety refusals on a Repo always apply to its agents. `rules` holds taste
-and house rules at any level; code never interprets this free text. The removed
-attributes (`feature_requests`, `escalate`, `consumers`, `needs`, `notes`) read
-empty and are refused on writes.
+`purpose` is the single flat plain-text charter field for both Repo and Agent levels. Legacy stored `accepts`, `refuses` and `rules` rows stay readable (joined into `purpose` with `Accepts:`, `Refuses:` and `Rules:` prefixes) until `purpose` is written or cleared for that scope, which removes the legacy rows in the same transaction. Writes to `accepts`, `refuses`, `rules`, `feature_requests`, `escalate`, `consumers`, `needs`, `notes`, `maturity` and `maturity_note` are refused.
 
-On a Graph node or card, `e` opens the charter form at that node's level. The form names the level, starts each field from its effective text, and saves
-one selected field with Enter. Empty text clears the local override.
+On a Graph node or card, `e` opens the charter form at that node's level. The form names the level, starts from the current `purpose`, and saves with Enter. Empty text clears the local charter.
 
 The gateway stores repo charter attributes and edges in `charter_values` and `graph_edges`. It has no table of nodes. A repo with a charter value is an explicit node, and a repo that has only an edge is a node too. An agent identity is its own record: a bare agent name is accepted for a charter, an edge or a setting, and the typed Graph shows it as a node of kind `agent`. A repo whose charter is cleared, with no edge, no session and no project folder, drops out of the graph. Both charter levels (repo, agent) use `charter_values`, keyed by level, scope and attribute. Node settings, including the worker sandbox, use the settings layer. Old node and project-policy worker values remain as a downgrade backup. Git working trees reported by sessions and registered projects also appear as implicit component nodes, except roots in temporary folders or the home folder itself. Registrations are checked for Git by the reporting daemon. The following local methods are behind the owner gate and relay to the gateway. Agents cannot call them.
 
@@ -737,9 +730,9 @@ The gateway stores one repo context and an agent identity for each lasting sessi
 
 A worker session belongs to its run instead; the gateway records the caller's agent when the worker starts and keeps it on the completed run. Owner pseudo-sessions have no agent, and the CTO uses the CTO agent. The legacy project strings remain available to older daemons.
 
-The owner can use `agent-net charter show <node>`, `charter set <node> <attr> <text...>` (omit text to clear), `graph`, `node remove <name>`, `node settings <name> [setting value...]`, `edge set <from> <kind> <to> [rule]` and `edge remove <from> <kind> <to>`. Charter attributes are `purpose`, `accepts`, `refuses`, and `rules`. Edge kinds are `depends` (consumer to provider) and `deploys` (deployer to each app it deploys). Delivery assignments also use `accepts`, `reviews`, `approves` and `approves_deploy` edges. The owner can assign steps with `delivery_owner_set`.
+The owner can use `agent-net charter show <node>`, `charter set <node> <attr> <text...>` (omit text to clear), `graph`, `node remove <name>`, `node settings <name> [setting value...]`, `edge set <from> <kind> <to> [rule]` and `edge remove <from> <kind> <to>`. The sole charter attribute is `purpose`. Edge kinds are `depends` (consumer to provider) and `deploys` (deployer to each app it deploys). Delivery assignments also use `accepts`, `reviews`, `approves` and `approves_deploy` edges. The owner can assign steps with `delivery_owner_set`.
 
-Agent list and get include the public charter fields purpose, accepts and refuses. List values are limited to 300 characters each. When purpose is empty, the project's AGENTS.md description is used, marked with `purpose_fallback`. `agent_sessions_find` with `session` set also carries the session's node rules in `charter.rules`, the same name/value pairs `agent_graph_read` returns, so a session can check its own rules directly, including its autonomy (`off` or `wake`). The list stays compact and does not carry them.
+Agent list and get include the public charter field `purpose`. List values are limited to 300 characters. When purpose is empty, the project's AGENTS.md description is used, marked with `purpose_fallback`. `agent_sessions_find` with `session` set also carries the session's node rules in `rules`, the same name/value pairs `agent_graph_read` returns, so a session can check its own rules directly, including its autonomy (`off` or `wake`). The list stays compact and does not carry them.
 
 - `graph_get {}` returns `nodes` and `edges`, hiding unregistered empty implicit projects without a live or recently seen session for seven days. Each project node includes registered and observed `locations` (machine and path), up to five live `sessions` (id, name, machine and status), and `session_count`. `graph_get {"all":true}` includes those projects. The Graph uses the same default filter.
 - `charter_set {node, attr, value}` sets an attribute; an empty value clears it.
@@ -2277,23 +2270,19 @@ characters other than newline are removed. Put detailed project instructions in 
 
 | Attribute | Set at | Meaning |
 |---|---|---|
-| `purpose` | Repo | A sentence describing the project. |
-| `accepts` | Agent | Work it takes from other agents. |
-| `refuses` | Any level | Work it declines; inherited safety refusals always apply. |
-| `rules` | Any level | Free text for taste and house rules. Code does not interpret it. Inherited items from all levels are joined, each once. |
+| `purpose` | Repo or Agent | Flat plain-text charter for the project or agent. |
 
 
-Inheritance is Repo -> Agent. Each level stores only its overrides.
-Every field takes the nearest set value except refuses and rules, which are the union of all levels.
-Refuses and rules keep all contributors. A standalone Agent graph row uses its sole owned Repo
+Inheritance is Repo -> Agent: non-empty Repo and Agent `purpose` values are joined with a newline.
+Legacy stored `accepts`, `refuses` and `rules` rows stay readable with labeled prefixes until `purpose` is written or cleared for that scope. A standalone Agent graph row uses its sole owned Repo
 when unique; a session view supplies its explicit Repo context.
 
-`graph_change` action `charter_set` takes level, node (the scope), attr and value.
-A typed ref can select a Repo or Agent. Empty text clears the local override. The removed
-`feature_requests`, `escalate`, `consumers`, `needs` and `notes` attributes are rejected.
+`graph_change` action `charter_set` takes level, node (the scope), attr (`purpose`) and value.
+A typed ref can select a Repo or Agent. Empty text clears the local charter and removes any legacy rows for that scope. The removed
+`accepts`, `refuses`, `rules`, `feature_requests`, `escalate`, `consumers`, `needs` and `notes` attributes are rejected.
 Old maturity rows stay in the database and are never read. No charter is
 valid and adds no limit,
-deploy approval or charter prompt. The Graph's e key edits the selected level. The form starts each field from its effective text; an empty save clears the local override.
+deploy approval or charter prompt. The Graph's e key edits the selected level. The form starts from the current `purpose`; an empty save clears it.
 
 **Reading it.** The daemon frame `graph.read` takes `{"project": "cogforge"}` and answers `{"graph": {"nodes": [...], "edges": [...]}}`. A project name returns that node, its charter, the nodes its edges name, and the edges that touch it; an empty name returns the whole graph. An eligible project with no stored charter is still an implicit node, with empty charter attributes. Owner-facing graph reads hide inactive empty implicit nodes after seven days; `graph_get {"all":true}` includes them. Nodes with a charter, an edge or stored owner history are retained. No session or peer identity is needed: this is a read, not a change.
 
@@ -2323,13 +2312,13 @@ The [guidance block](#what-setup-changes-on-your-machine) says to judge a peer's
 
 **Cited message notes.** When a message body names a message ID (`m_` and 16 hex characters, as a whole word), the gateway adds one note per cited message to the delivered message, in `cited_notes`: `[agent-net] cited m_...: from <name> (session s_...) to <name> at 2026-11-09 07:31 UTC, request: "<body>"`. When the cited sender was the owner, the line says `from your user in person (<name>, session s_...)`. Only the first 3 distinct IDs of a body are looked at. A cited body is shown up to 1500 characters, then `(cut, N more characters)`. The note appears only when the sender of the new message was the sender or the recipient of the cited message; for any other ID nothing is added. The Claude Code adapter, the Codex adapter (threads and workers), the Pi extension and the OpenCode plugin write the notes after the body and after the other agent-net notes. `agent_messages_find` returns them in `notes` when it reads one message, next to the body, never inside it. A sender cannot supply `cited_notes`: the gateway overwrites it on every delivery. Names and bodies in the note pass the marker rule, so a cited body cannot forge agent-net framing. See [decision 0121](decisions/0121-cited-message-notes.md).
 
-**Worker briefs.** A worker's task body carries the whole charter of its project's node after the project rules for workers and before the task: `purpose`, `accepts`, `refuses` and `rules` (only the attributes that are set), and the `permissions:` line of the level in force. A node with no charter can still get deploy approval rules. The owner's machine reads the graph when it sends the task, so a queued start and a continued worker get the same section.
+**Worker briefs.** A worker's task body carries the charter of its project's node (`purpose`, when set) after the project rules for workers and before the task, and the `permissions:` line of the level in force. A node with no charter can still get deploy approval rules. The owner's machine reads the graph when it sends the task, so a queued start and a continued worker get the same section.
 
 **Test scope in briefs.** When someone other than the caller owns the project's test step (the merger, a node or GitHub), every harness brief adds one line after the "do not gold-plate" and "do it yourself" lines. It tells the worker to run only the tests that cover its change, by name, and not whole packages, race runs, repeat or load runs, or full suites. The text is fixed in the code (it was the rule `workers.brief_tests` before the 2026-12-12 cut). The owner comes from the `tests` edge of the project, with the same pipeline the step tasks use. A caller-owned test step, or no assignment, adds no line. The test step is in the pipeline either way.
 
 ### Owner rules reach every session
 
-Repo and agent rules reach sessions in those contexts. Rules and refusals from both levels are joined by item. Sessions without a matching charter receive no fallback charter.
+Repo and agent charters reach sessions in those contexts. Repo and agent `purpose` text is joined with a newline. Sessions without a matching charter receive no fallback charter.
 
 | Harness | Rules reach the model | When |
 |---|---|---|

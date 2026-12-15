@@ -198,6 +198,9 @@ func setCharterKindTx(tx *sql.Tx, node, attr, value, actor string, now int64) er
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
+	if err = clearLegacyCharterValuesTx(tx, "repo", node); err != nil {
+		return err
+	}
 	if old == value {
 		return nil
 	}
@@ -805,25 +808,21 @@ func (s *Store) GraphWith(snapshot *settings.Snapshot) (protocol.Graph, error) {
 		byName[g.Nodes[i].Name] = &g.Nodes[i]
 		byLower[strings.ToLower(g.Nodes[i].Name)] = &g.Nodes[i]
 	}
+	byNodeValues := map[string][]charterValue{}
 	for rows.Next() {
 		var name, attr, value string
 		if err = rows.Scan(&name, &attr, &value); err != nil {
 			rows.Close()
 			return g, err
 		}
-		n := byName[name]
-		if n == nil {
+		if byName[name] == nil {
 			rows.Close()
 			return g, fmt.Errorf("orphan charter: %s", name)
 		}
-		switch attr {
-		case "purpose":
-			n.Charter.Purpose = value
-		case "accepts":
-			n.Charter.Accepts = value
-		case "refuses":
-			n.Charter.Refuses = value
-		}
+		byNodeValues[name] = append(byNodeValues[name], charterValue{attr: attr, value: value})
+	}
+	for name, vals := range byNodeValues {
+		byName[name].Charter.Purpose = flattenCharterValues(vals)
 	}
 	err = rows.Err()
 	rows.Close()

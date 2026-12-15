@@ -156,10 +156,7 @@ func roGraphNodes(nodes []protocol.PublicGraphNode) []roGraphNode {
 		if node.Charter != nil {
 			purpose = node.Charter.Purpose
 			charter = &protocol.ReadCharter{
-				Rules:   node.Charter.Rules,
 				Purpose: node.Charter.Purpose,
-				Accepts: roCharterList(node.Charter.Accepts),
-				Refuses: roCharterList(node.Charter.Refuses),
 			}
 		}
 		rules := map[string]string{}
@@ -170,10 +167,6 @@ func roGraphNodes(nodes []protocol.PublicGraphNode) []roGraphNode {
 			ReportsTo: node.ReportsTo, LeadSession: node.LeadSession, Sessions: node.Sessions, Scopes: node.Scopes})
 	}
 	return out
-}
-
-func roCharterList(value string) []string {
-	return protocol.SplitCharterList(value)
 }
 
 func roGraphEdges(edges []protocol.PublicGraphEdge) []roGraphEdge {

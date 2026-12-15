@@ -1,22 +1,22 @@
 1 Sessions 2 Graph 3 Quotas 4 Messages 5 Settings │ 12 online · 1 busy                                updated 14:05:00
   architect  agent   idle                          project-03  autonomy: off  component
-  project-01 repo    busy                          no purpose set
-  project-02 repo    idle                          ● 1 session
-› project-03 repo    idle                          accept, review, release, verify: caller
-  project-04 repo    idle                          test, merge: project-03 merger (online)
-  project-05 repo    idle
-  project-06 repo    offline                       IN 2                               OUT 1
-  project-07 repo    offline                       all projects ──▶ depends           ──▶ project-04 depends
-  project-08 repo    offline                       project-02 ──▶ deploys
-  project-09 repo    offline                       Card ────────────────────────────────────────────────────────────────
-  project-10 repo    offline                       Charter ─────────────────────────────────────────────────────────────
-  project-11 repo    offline                       no charter set
-  project-12 repo    offline                       Rules ───────────────────────────────────────────────────────────────
-  project-13 repo    offline                       tests_before_merge suite                  default
-  project-14 repo    offline                       merge_authority    full                   default
-                                                   worker_sandbox     sandboxed              default
+  project-01 repo    busy                          ● 1 session
+  project-02 repo    idle                          accept, review, release, verify: caller
+› project-03 repo    idle                          test, merge: project-03 merger (online)
+  project-04 repo    idle
+  project-05 repo    idle                          IN 2                               OUT 1
+  project-06 repo    offline                       all projects ──▶ depends           ──▶ project-04 depends
+  project-07 repo    offline                       project-02 ──▶ deploys
+  project-08 repo    offline                       Card ────────────────────────────────────────────────────────────────
+  project-09 repo    offline                       Charter ─────────────────────────────────────────────────────────────
+  project-10 repo    offline                       no charter set
+  project-11 repo    offline                       Rules ───────────────────────────────────────────────────────────────
+  project-12 repo    offline                       tests_before_merge suite                  default
+  project-13 repo    offline                       merge_authority    full                   default
+  project-14 repo    offline                       worker_sandbox     sandboxed              default
                                                    deploy_rule        brief                  default
                                                    autonomy           off                    default
+
 
 
 

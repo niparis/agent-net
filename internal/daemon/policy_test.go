@@ -38,18 +38,11 @@ func TestCharterReachesTheSessionEveryTurnAndNothingWithoutOne(t *testing.T) {
 	p, _ := helloPi(t, n, "p1", "/w/cogforge", true)
 	plain, _ := helloPi(t, n, "p2", "/w/plain", true)
 	st := g.gw.Store()
-	for attr, value := range map[string]string{
-		"purpose": "Generic document API.",
-		"accepts": "Generic endpoints.",
-		"refuses": "Client-specific endpoints.",
-		"rules":   "Deploys go through homelab.",
-	} {
-		if err := st.SetCharter("cogforge", attr, value, "owner"); err != nil {
-			t.Fatal(err)
-		}
+	if err := st.SetCharter("cogforge", "purpose", "Generic document API. Generic endpoints. Client-specific endpoints. Deploys go through homelab.", "owner"); err != nil {
+		t.Fatal(err)
 	}
 
-	// The per-turn charter names the node's rules, not its neighbours.
+	// The per-turn charter names the node's own purpose, not its neighbours.
 	r := askPolicy(t, p, protocol.PolicyRequest{})
 	for _, want := range []string{"Generic document API.", "Generic endpoints.", "Client-specific endpoints."} {
 		if !strings.Contains(r.Charter, want) {
@@ -72,14 +65,14 @@ func TestPolicyAgentCharterInTheOneCharterLine(t *testing.T) {
 		a, ok, err := g.gw.Store().Agent(id)
 		return err == nil && ok && a.Repo.Project == "demo"
 	})
-	if err := g.gw.Store().SetCharter("demo", "accepts", "repo boundary", "owner"); err != nil {
+	if err := g.gw.Store().SetCharter("demo", "purpose", "repo boundary", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if err := g.gw.Store().SetAgentCharter("demo", "purpose", "agent goal", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	got := askPolicy(t, client, protocol.PolicyRequest{})
-	if !strings.Contains(got.Charter, "Charter: purpose: agent goal | accepts: repo boundary") || strings.Count(got.Charter, "agent goal") != 1 || strings.Contains(got.Charter, "Your agent charter") {
+	if !strings.Contains(got.Charter, "Charter: purpose: repo boundary\nagent goal") || strings.Count(got.Charter, "agent goal") != 1 || strings.Contains(got.Charter, "Your agent charter") {
 		t.Fatalf("charter: %q", got.Charter)
 	}
 }

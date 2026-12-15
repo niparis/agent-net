@@ -98,10 +98,7 @@ func TestCodexStartAndResumeInstructionsCarryNoCharter(t *testing.T) {
 	n, g, f := codexRoleFixture(t)
 	repo := newRepo(t, "shop")
 	cliClient(t, n.node).mustCall("node_add", map[string]string{"name": "shop"})
-	if err := g.gw.Store().SetCharter("shop", "purpose", "Sell shoes to the owner", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := g.gw.Store().SetCharter("shop", "rules", "Never ship on Fridays", "owner"); err != nil {
+	if err := g.gw.Store().SetCharter("shop", "purpose", "Sell shoes to the owner. Never ship on Fridays.", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()

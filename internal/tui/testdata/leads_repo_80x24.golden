@@ -2,7 +2,6 @@
 cogforge  autonomy: off  repo
 agent: api-architect
 owner: api-architect
-no purpose set
 ○ no live sessions
 accept, test, review, merge, release, verify: caller
 
@@ -20,5 +19,6 @@ merge_authority    full                   default
 worker_sandbox     sandboxed              default
 deploy_rule        brief                  default
 autonomy           off                    default
+
 
 enter sessions  l lead  esc Graph  ctrl+u/ctrl+d scroll  n new  ? help  q quit

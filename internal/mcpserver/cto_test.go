@@ -141,7 +141,7 @@ func TestCTOCharterSetSucceedsWithoutAdvisories(t *testing.T) {
 	}
 
 	out, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "graph_change", Arguments: map[string]any{
-		"action": "charter_set", "node": "cogforge", "attr": "rules", "value": "Read /home/project/private/config",
+		"action": "charter_set", "node": "cogforge", "attr": "purpose", "value": "Read /home/project/private/config",
 	}})
 	if err != nil || out.IsError {
 		t.Fatalf("detailed value was refused: result=%+v err=%v", out, err)

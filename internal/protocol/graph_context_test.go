@@ -11,10 +11,7 @@ func contextGraph() Graph {
 	return Graph{
 		Nodes: []Node{
 			{Name: "cogforge", Kind: "component", Charter: Charter{
-				Purpose: "Generic document and evidence API.",
-				Accepts: "Generic endpoints and bug fixes from any consumer.",
-				Refuses: "Client-specific endpoints for one consumer.",
-				Rules:   "Deploys go through homelab.",
+				Purpose: "Generic document and evidence API. Deploys go through homelab.",
 			}},
 			{Name: "tenebrae", Kind: "component", Charter: Charter{Purpose: "Speed over safety."}},
 			{Name: "wbg-architect", Kind: "agent", Charter: Charter{Purpose: "Look after WBG."}},
@@ -32,16 +29,11 @@ func TestNodeContextIsShortAndSaysTheEdgesThatMatter(t *testing.T) {
 	for _, want := range []string{
 		"[agent-net]",
 		"cogforge",
-		"Generic document and evidence API.",
-		"Generic endpoints and bug fixes from any consumer.",
-		"Client-specific endpoints for one consumer.",
+		"Generic document and evidence API. Deploys go through homelab.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("context lacks %q:\n%s", want, got)
 		}
-	}
-	if !strings.Contains(got, "rules: Deploys go through homelab.") {
-		t.Fatalf("missing house rules: %s", got)
 	}
 	// The neighbours are names only: their own charters are read with
 	// agent_graph_read when needed (decision 0205).
@@ -66,7 +58,7 @@ func TestNodeContextIsShortAndSaysTheEdgesThatMatter(t *testing.T) {
 // one effective charter. The size is logged so the saving shows in the run.
 func TestNodeContextSizeWithGlobalRepoAndAgentRules(t *testing.T) {
 	g := contextGraph()
-	g.Nodes[0].Charter.Rules = "Global: keep replies short; never touch secrets. Repo: deploys go through homelab. Agent: write the test first."
+	g.Nodes[0].Charter.Purpose = "Generic document and evidence API. Keep replies short; never touch secrets. Deploys go through homelab. Write the test first."
 	got := NodeContext(g, "cogforge")
 	t.Logf("per-turn context: %d chars", len(got))
 	if len(got) > 900 {
@@ -123,10 +115,7 @@ func TestCharterBriefHasTheWholeCharter(t *testing.T) {
 	got := CharterBrief(node)
 	for _, want := range []string{
 		"Charter of cogforge",
-		"purpose: Generic document and evidence API.",
-		"accepts: Generic endpoints and bug fixes from any consumer.",
-		"refuses: Client-specific endpoints for one consumer.",
-		"rules: Deploys go through homelab.",
+		"purpose: Generic document and evidence API. Deploys go through homelab.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("brief lacks %q:\n%s", want, got)

@@ -64,7 +64,7 @@ func TestLeadCharterMCPScenario(t *testing.T) {
 	t.Run("set_and_read", func(t *testing.T) {
 		f := newLeadCharterFixture(t)
 		lead := leadCharterMCP(t, f, "charter-lead", "/w/charter-lead")
-		args := map[string]any{"node": "charter-member", "attr": "accepts", "value": "Review changes."}
+		args := map[string]any{"node": "charter-member", "attr": "purpose", "value": "Review changes."}
 		if frame := leadCharterCall(t, lead, "set", "agent_charter_set", args, false); !strings.Contains(frame, "ok") {
 			t.Fatalf("set frame: %s", frame)
 		}
@@ -76,7 +76,7 @@ func TestLeadCharterMCPScenario(t *testing.T) {
 	t.Run("non_lead_refused", func(t *testing.T) {
 		f := newLeadCharterFixture(t)
 		other := leadCharterMCP(t, f, "charter-other", "/w/charter-other")
-		frame := leadCharterCall(t, other, "refuse", "agent_charter_set", map[string]any{"node": "charter-member", "attr": "accepts", "value": "Review changes."}, true)
+		frame := leadCharterCall(t, other, "refuse", "agent_charter_set", map[string]any{"node": "charter-member", "attr": "purpose", "value": "Review changes."}, true)
 		if !strings.Contains(frame, "direct lead") {
 			t.Fatalf("refusal frame: %s", frame)
 		}

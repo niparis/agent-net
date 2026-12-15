@@ -3,7 +3,6 @@ package gateway
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/niparis/agent-net/internal/protocol"
@@ -109,20 +108,14 @@ func (s *Store) resolveContext(session, callerOverride string, isRun bool) (reso
 }
 
 func (c resolvedContext) agentText() string {
-	var b strings.Builder
-	for _, a := range []struct{ key, value string }{{"purpose", c.AgentCharter.Purpose}, {"accepts", c.AgentCharter.Accepts}, {"refuses", c.AgentCharter.Refuses}, {"rules", c.AgentCharter.Rules}} {
-		if a.value != "" {
-			fmt.Fprintf(&b, "%s: %s\n", a.key, a.value)
-		}
-	}
-	if b.Len() == 0 {
+	if c.AgentCharter.Purpose == "" {
 		return ""
 	}
 	heading := protocol.AgentCharterHeading
 	if c.CallerContext {
 		heading = protocol.CallerCharterHeading
 	}
-	return heading + "\n" + strings.TrimRight(b.String(), "\n")
+	return heading + "\npurpose: " + c.AgentCharter.Purpose
 }
 
 // joinDelegated adds the "Delegated authority" line after the agent charter.
