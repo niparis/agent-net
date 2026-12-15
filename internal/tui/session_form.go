@@ -762,13 +762,6 @@ func (m Model) onSessionStarted(r sessionStartedMsg) (Model, tea.Cmd) {
 		m.notice = notice{}
 		return m, nil
 	}
-	if r.res.Status == "failed" && r.res.SuggestedChange != nil && r.res.SuggestedChange.Key == "max_agents" {
-		message, _, _ := strings.Cut(r.res.Error, " Stop one,")
-		m.mode = modeNormal
-		m.sessionPending = &sessionAsk{kind: askRaiseMax, req: r.req, display: message, change: r.res.SuggestedChange}
-		m.notice = notice{}
-		return m, nil
-	}
 	if r.res.Status == "failed" {
 		m.fail(firstNonEmpty(sanitize(r.res.Error), "The session did not start."))
 		return m, refresh()
@@ -978,7 +971,6 @@ type sessionAskKind int
 const (
 	askCreateFolder sessionAskKind = iota
 	askTrustClaude
-	askRaiseMax
 )
 
 // sessionAsk is the one extra question of a start: create a missing folder, or
@@ -988,7 +980,6 @@ type sessionAsk struct {
 	req     protocol.SessionStartRequest
 	display string // the folder as the owner typed or sees it
 	host    string
-	change  *protocol.SettingsChange
 }
 
 // parts splits the question into the text before the name, the name, and the
@@ -1138,35 +1129,6 @@ func (m Model) sessionProjectParent(node *protocol.NodeView) string {
 
 // sessionPendingKey answers the one question a start is waiting on.
 func (m Model) sessionPendingKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if m.sessionPending.kind == askRaiseMax {
-		switch k.String() {
-		case "esc":
-			m.sessionPending = nil
-			m.say("Start cancelled.")
-			return m, nil
-		case "y":
-			ask := *m.sessionPending
-			m.sessionPending = nil
-			m.mode = modeNormal
-			src, ok := m.src.(localCaller)
-			if !ok {
-				m.fail("Settings unavailable.")
-				return m, nil
-			}
-			start := m.sessionStartCmd(ask.req)
-			return m, func() tea.Msg {
-				ctx, cancel := context.WithTimeout(context.Background(), Timeout)
-				defer cancel()
-				_, err := src.Call(ctx, "settings_write", protocol.SettingsWrite{Changes: []protocol.SettingsChange{*ask.change}, Reason: "Raise max agents and start"})
-				if err != nil {
-					return sessionStartedMsg{req: ask.req, err: err}
-				}
-				return start()
-			}
-		default:
-			return m, nil
-		}
-	}
 	yes, no := confirmAnswer(k)
 	if !yes && !no {
 		return m, nil

@@ -30,7 +30,6 @@ Order of the answer: tier 1 table, then tier 2 lines that apply, then one line "
 2. **Maturity** - charter_set level repo attr maturity: experimental | early | growing | mature. Maturity sets the defaults for 6 node settings; pick it first, then override only what differs.
 3. **Lead** - who is first contact and decides. The org is three levels (decision 0205): the CTO, each repo's lead, and the repo's other sessions under that lead. Options: the repo's own agent (default) or a separate lead agent (agent_create + session_agent_set + lead_set ref repo). Name the lead session "<repo> - lead". A supervisory lead needs its own agent node with a rule "coordinate only"; deploy/merge scopes stay on the doing agent. Known trap: routing picks any live session of the lead AGENT; a lead session moved to another agent must also be set as the repo lead.
 4. **Who writes code** - Per-session delegate policy: off | native (harness subagent) | workers (+ coder_model). Workers: picker chooses model unless owner names one (owner_words). Sandbox: sandboxed | no-network | read-only. Worker limit: workers.max_per_machine (11). Picker: picker.ceiling_rule.
-5. **How many sessions** - max_agents (0 = no limit). Lead + N members. Members share the agent's charter; give a session its own agent node only when its rules or authority must differ.
 6. **Merge path** - pick one:
    - caller merges (merge_authority full, default growing)
    - merge queue: merger_start (Sonnet is enough; it runs test + merge + release-after-merge) - best when several workers land in parallel

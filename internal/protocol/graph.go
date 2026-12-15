@@ -76,9 +76,7 @@ type Node struct {
 	Ref        *GraphRef `json:"ref,omitempty"`
 	Owner      *GraphRef `json:"owner,omitempty"`
 	Lead       *GraphRef `json:"lead,omitempty"`
-	MaxAgents  int       `json:"max_agents,omitempty"`
 	AgentCount int       `json:"agent_count,omitempty"`
-	OverMax    bool      `json:"over_max,omitempty"`
 	Role       string    `json:"role,omitempty"`
 	// Bot is set on the agent node of a connected bot app (role "bot").
 	Bot *NodeBot `json:"bot,omitempty"`

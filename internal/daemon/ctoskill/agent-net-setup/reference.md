@@ -30,7 +30,6 @@ A stored value may carry an explanation after ` - ` when it is read. `charter_se
 
 | setting | default | meaning |
 |---|---|---|
-| max_agents | 0 | Maximum live agent sessions in a repo; zero means no limit. |
 | workers.idle_timeout | 60m | Idle time before a worker is stopped. |
 | sessions.compaction_threshold_percent | 80 | Compact a persistent non-worker session when its context fill reaches this percent. Claude (including the CTO), OpenCode, Codex and pi support compaction. A harness with no compaction command is reported on its session row. |
 
@@ -181,12 +180,6 @@ Compaction applies to persistent sessions, not workers. The threshold is a perce
 ## Settings by prefix
 
 Every key in standard.yaml, grouped by the part before its first dot. Each row is read from the recipe. Tier 1 means decide with the owner, tier 2 means raise it when it applies, and tier 3 means leave the default.
-
-### Bare keys
-
-| key | levels | default | values or range | tier | description |
-|---|---|---|---|---|---|
-| `max_agents` | repo | 0 | min 0 | 2 | Maximum live agent sessions in a repo; zero means no limit. |
 
 ### `charter.*`
 

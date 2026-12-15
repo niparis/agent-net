@@ -9,7 +9,5 @@ type LeadSetRequest struct {
 
 // RepoAgentLimit is a snapshot of the live non-worker agent count.
 type RepoAgentLimit struct {
-	MaxAgents  int  `json:"max_agents"`
-	AgentCount int  `json:"agent_count"`
-	OverMax    bool `json:"over_max"`
+	AgentCount int `json:"agent_count"`
 }

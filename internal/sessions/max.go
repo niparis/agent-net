@@ -2,15 +2,13 @@ package sessions
 
 import (
 	"database/sql"
-	"encoding/json"
-	"fmt"
 	"sync"
 	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-// startHolds are the short holds of sessions being started: a repo slot
+// startHolds track sessions being started: launch provenance
 // (ReserveRepoStart) and the owner's Agent choice (ReserveSessionAgent), with
 // the choices that failed. No session row exists before the harness registers,
 // so they live in memory, and a gateway restart drops them. mu guards only the
@@ -28,7 +26,7 @@ type repoHold struct {
 	expires               time.Time
 }
 
-// ReserveRepoStart serializes admission with the live count and other launches.
+// ReserveRepoStart records launch provenance until the harness registers.
 // Registration itself remains unrestricted, including terminal sessions.
 func (s *Store) ReserveRepoStart(node string, p protocol.RepoStartReservation) (protocol.RepoStartResult, error) {
 	var out protocol.RepoStartResult
@@ -38,13 +36,8 @@ func (s *Store) ReserveRepoStart(node string, p protocol.RepoStartReservation) (
 	if p.Ref == "" {
 		return out, reject("session start needs a reference")
 	}
-	var max, live int
 	var online bool
-	var name string
-	err := s.db.QueryRow(`SELECT COALESCE((SELECT CAST(value AS INTEGER) FROM setting_values WHERE key='max_agents' AND level='repo' AND scope=? AND item=''),0),
-		(SELECT COUNT(*) FROM sessions s WHERE s.repo_id=? AND s.online=1 AND s.worker='' AND s.harness NOT IN ('owner','cto','bot') AND s.id<>COALESCE((SELECT value FROM gateway_state WHERE key='cto_session'),'') AND NOT EXISTS(SELECT 1 FROM repos m WHERE m.merger_session=s.id)),
-		EXISTS(SELECT 1 FROM sessions WHERE node_id=? AND harness=? AND native_id=? AND native_id<>'' AND online=1),
-		COALESCE((SELECT display_name FROM repos WHERE id=?),?)`, p.Project, p.Project, node, p.Harness, p.NativeID, p.Project, p.Project).Scan(&max, &live, &online, &name)
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sessions WHERE node_id=? AND harness=? AND native_id=? AND native_id<>'' AND online=1)`, node, p.Harness, p.NativeID).Scan(&online)
 	if err != nil && err != sql.ErrNoRows {
 		return out, err
 	}
@@ -59,26 +52,12 @@ func (s *Store) ReserveRepoStart(node string, p protocol.RepoStartReservation) (
 		}
 		return out, nil
 	}
-	if max == 0 {
-		return out, nil
-	}
-	count := live
 	for k, hold := range h.repo {
 		if !now.Before(hold.expires) {
 			delete(h.repo, k)
-		} else if hold.repo == p.Project {
-			count++
 		}
 	}
 	if out.Reserved = h.repo[key] != nil; out.Reserved {
-		return out, nil
-	}
-	if count >= max {
-		value, _ := json.Marshal(max + 1)
-		expect, _ := json.Marshal(max)
-		out.Status = "failed"
-		out.Error = fmt.Sprintf("%s already has %d agents (max %d). Stop one, or raise the max to %d.", name, count, max, max+1)
-		out.SuggestedChange = &protocol.SettingsChange{Key: "max_agents", Level: "repo", Scope: p.Project, Value: value, Expect: expect}
 		return out, nil
 	}
 	if !p.Check {

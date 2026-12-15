@@ -26,9 +26,7 @@ type roGraphNode struct {
 	Ref        *protocol.GraphRef    `json:"ref,omitempty"`
 	Owner      *protocol.GraphRef    `json:"owner,omitempty"`
 	Lead       *protocol.GraphRef    `json:"lead,omitempty"`
-	MaxAgents  int                   `json:"max_agents,omitempty"`
 	AgentCount int                   `json:"agent_count,omitempty"`
-	OverMax    bool                  `json:"over_max,omitempty"`
 	Role       string                `json:"role,omitempty"`
 	Name       string                `json:"name"`
 	Kind       string                `json:"kind"`
@@ -174,7 +172,7 @@ func roGraphNodes(nodes []protocol.PublicGraphNode) []roGraphNode {
 		for _, rule := range node.Rules {
 			rules[rule.Name] = rule.Value
 		}
-		out = append(out, roGraphNode{Active: node.Active, Ref: node.Ref, Owner: node.Owner, Lead: node.Lead, MaxAgents: node.MaxAgents, AgentCount: node.AgentCount, OverMax: node.OverMax, Role: node.Role, Name: node.Name, Kind: node.Kind, Maturity: maturity, Purpose: purpose, Charter: charter, Rules: rules,
+		out = append(out, roGraphNode{Active: node.Active, Ref: node.Ref, Owner: node.Owner, Lead: node.Lead, AgentCount: node.AgentCount, Role: node.Role, Name: node.Name, Kind: node.Kind, Maturity: maturity, Purpose: purpose, Charter: charter, Rules: rules,
 			ReportsTo: node.ReportsTo, LeadSession: node.LeadSession, Sessions: node.Sessions, Scopes: node.Scopes})
 	}
 	return out

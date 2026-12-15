@@ -18,13 +18,8 @@ func (m Model) noticeLine(w int) (string, bool) {
 	}
 	prefix := "  "
 	if a := m.sessionPending; a != nil {
-		var line string
-		if a.kind == askRaiseMax {
-			line = confirmLineWithHint(sanitize(a.display), "y raise the max to "+string(a.change.Value)+" and start · esc cancel", w)
-		} else {
-			prefix, name, suffix := a.parts()
-			line = confirmName(prefix, name, suffix, w)
-		}
+		prefix, name, suffix := a.parts()
+		line := confirmName(prefix, name, suffix, w)
 		return m.noticeStyle(n).Render(line), true
 	}
 	if a := m.moveConfirm; a != nil {

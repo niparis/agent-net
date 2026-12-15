@@ -65,41 +65,6 @@ func (d *Daemon) runCTOToolRaw(ctx context.Context, name string, raw json.RawMes
 			return nil, fmt.Errorf("restore CTO network identity: %w", err)
 		}
 	}
-	if name == "session_change" {
-		if _, err := ctoClass(name, raw); err != nil {
-			return nil, err
-		}
-		var p struct {
-			Action string `json:"action"`
-			protocol.SessionStartRequest
-		}
-		if json.Unmarshal(raw, &p) == nil && p.Action == "session_start" {
-			project := strings.TrimSpace(p.Project)
-			if p.Path != "" {
-				project = p.Path
-			}
-			if project != "" {
-				if rawProjects, err := d.call(ctx, "query.projects", protocol.QueryProjects{}); err == nil {
-					var list protocol.ProjectsResult
-					if json.Unmarshal(rawProjects, &list) == nil {
-						for _, item := range list.Projects {
-							if item.Name == project || item.Path == project {
-								project = item.Name
-								break
-							}
-						}
-					}
-				}
-				admission, err := d.repoStartReservation(ctx, protocol.RepoStartReservation{Owner: d.ownerSessionID(), Ref: protocol.NewID("preview"), Project: project, Check: true})
-				if err != nil {
-					return nil, err
-				}
-				if admission.Status == "failed" {
-					return map[string]any{"state": "failed", "result": map[string]any{"summary": admission.Error, "data": admission}}, nil
-				}
-			}
-		}
-	}
 	return routeCTOTool(ctx, name, raw, d.executeImmediateCTOTool)
 }
 
