@@ -44,3 +44,17 @@ func CTOOperatorMethods() map[string]bool {
 	}
 	return out
 }
+
+// OrderInfo is what agent-net knows about an order when it delivers it.
+type OrderInfo struct {
+	Lead  string // the sender's name
+	Name  string // repo name
+	Above string // who decides one level above the lead, for example "the owner"
+}
+
+// CTOOwnerWordsActor is the actor of an owner-only CTO action (node_remove,
+// repo_archive, agent_tombstone, machine_remove, machine_rotate) that the
+// owner's verified words approved (decision 0165). The daemon sends it after
+// it checked the quote; the gateway accepts it as the owner's authority and
+// keeps it in the history, so the change is known to be the CTO's.
+const CTOOwnerWordsActor = "owner (CTO on the owner's words)"

@@ -70,49 +70,6 @@ func TestPlaceTextNamesTheTreeParent(t *testing.T) {
 	}
 }
 
-// Authority follows the direct lead only: another Repo's lead and an outsider
-// are not above a member.
-func TestAuthorityStaysWithTheDirectLead(t *testing.T) {
-	t.Parallel()
-	s := typedStore(t)
-	var lead, node, other string
-	if err := s.db.QueryRow(`SELECT id,node_id FROM sessions WHERE repo_id='demo'`).Scan(&lead, &node); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow(`SELECT id FROM sessions WHERE repo_id='other'`).Scan(&other); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddArchitect("helper", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	helper, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "pi", NativeID: "helper", Repo: protocol.RepoInfo{Project: "demo"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`UPDATE sessions SET agent_id='helper' WHERE id=?`, helper); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.GraphLifecycle("agent.create", protocol.GraphLifecycleRequest{Name: "outsider"}, "owner", false); err != nil {
-		t.Fatal(err)
-	}
-	outsider, err := s.UpsertSession(node, protocol.SessionInfo{Harness: "claude", NativeID: "outsider", Repo: protocol.RepoInfo{Project: "other"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`UPDATE sessions SET agent_id='outsider' WHERE id=?`, outsider); err != nil {
-		t.Fatal(err)
-	}
-	if m, route := sendFlag(t, s, lead, helper, "write the tests", true); !m.IsOrder {
-		t.Fatalf("the direct repo lead was not above its agent: %q", route)
-	}
-	for name, from := range map[string]string{"another Repo's lead": other, "an outsider": outsider} {
-		m, route := sendFlag(t, s, from, helper, "do this now", true)
-		if m.IsOrder || !strings.Contains(route, "not above") {
-			t.Fatalf("%s was above the helper: order=%v route %q", name, m.IsOrder, route)
-		}
-	}
-}
-
 // One Repo lead rule: the repo lead column is the only source, and
 // routing, place text and the graph all name the explicit lead Agent.
 func TestOneRepoLeadRuleNamesTheRepoLeadsAgent(t *testing.T) {

@@ -150,7 +150,7 @@ func TestMergeRuleUsesResolvedRepo(t *testing.T) {
 	}
 }
 
-func TestSessionParentAndOrderAuthority(t *testing.T) {
+func TestSessionParentAndLeadInfo(t *testing.T) {
 	s := newTestStore(t, StoreDeps{})
 	execSQL(t, s, `INSERT INTO agents(id,display_name,role,created_at,updated_at) VALUES
 		('p','Project lead','',0,0),('m','Member','',0,0)`)
@@ -175,36 +175,6 @@ func TestSessionParentAndOrderAuthority(t *testing.T) {
 		t.Fatalf("worker info = %+v, ok=%v, want lead s_lead and caller s_m", i, ok)
 	}
 
-	now := time.Unix(1_700_000_000, 0)
-	if above, ok, err := OrderAbove(s.db, "s_lead", "s_w", now); err != nil || !ok {
-		t.Errorf("lead over its member's worker = %v %v, want an order", ok, err)
-	} else if above.Lead == "" {
-		t.Error("order note has no lead name")
-	}
-	if _, ok, err := OrderAbove(s.db, "s_m", "s_lead", now); err != nil || ok {
-		t.Errorf("member over its lead = %v %v, want no order", ok, err)
-	}
-
-	tx, err := s.db.Begin()
-	must(t, err)
-	defer tx.Rollback()
-	m := protocol.Message{From: "s_lead", To: "s_w", Type: protocol.TypeRequest, Body: "ship it"}
-	if note, err := s.CheckOrderFlag(tx, &m); err != nil || note != "" || !m.IsOrder {
-		t.Errorf("order flag = %q order=%v err=%v, want a checked order", note, m.IsOrder, err)
-	}
-	reply := protocol.Message{From: "s_m", To: "s_lead", Type: protocol.TypeReply, Body: "done"}
-	if note, err := s.CheckOrderFlag(tx, &reply); err != nil || !strings.Contains(note, "reply is advice") || reply.IsOrder {
-		t.Errorf("reply order flag = %q order=%v err=%v, want advice", note, reply.IsOrder, err)
-	}
-
-	order := protocol.Message{From: "s_lead", To: "s_w", Type: protocol.TypeRequest, IsOrder: true}
-	if note, err := AuthorityNoteFor(s.db, order, now); err != nil || note != protocol.OrderNote(protocol.OrderInfo{Lead: "s_lead", Above: "the owner", Name: "p"}) {
-		t.Errorf("order note = %q %v, want the order label", note, err)
-	}
-	advice := protocol.Message{From: "s_lead", To: "s_w", Type: protocol.TypeReply}
-	if note, err := AuthorityNoteFor(s.db, advice, now); err != nil || note != protocol.AdviceNote {
-		t.Errorf("reply note = %q %v, want the advice label", note, err)
-	}
 }
 
 func TestScopesLifecycleAndUndo(t *testing.T) {

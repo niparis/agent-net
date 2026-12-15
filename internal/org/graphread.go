@@ -3,6 +3,7 @@ package org
 import (
 	"database/sql"
 	"strings"
+	"time"
 
 	"github.com/niparis/agent-net/internal/protocol"
 )
@@ -271,4 +272,20 @@ func (c *Coordinator) RelationForDelivery(m protocol.Message) string {
 		return ""
 	}
 	return rel
+}
+
+// OrderAbove says whether the sender is the recipient's lead in the Sessions
+// tree (decision 0205) and, if so, fills in what the order note needs.
+func OrderAbove(q Querier, sender, recipient string, now time.Time) (protocol.OrderInfo, bool, error) {
+	var none protocol.OrderInfo
+	i, _, err := SessionLeadInfoQ(q, recipient)
+	if err != nil || i.Lead == "" {
+		return none, false, err
+	}
+	// A member's worker sits under the repo lead, but the member that started
+	// it still gives it orders.
+	if i.Lead != sender && (i.Worker == "" || i.Worker != sender) {
+		return none, false, nil
+	}
+	return protocol.OrderInfo{Lead: SessionLabel(q, sender), Above: "the owner", Name: i.RepoName}, true, nil
 }

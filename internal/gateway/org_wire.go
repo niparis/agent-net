@@ -524,10 +524,6 @@ func graphIdentityQuery(q identityQuerier, session string) (graphIdentity, bool,
 	return org.GraphIdentityQuery(q, session)
 }
 
-func requestRuleTx(q identityQuerier, fromSession, toSession string) (string, error) {
-	return org.RequestRuleTx(q, fromSession, toSession)
-}
-
 // Types the gateway files and tests still name.
 
 type leadDB = org.Querier
@@ -646,14 +642,6 @@ func (s *Store) contextText(session string) (string, error) {
 
 func (s *Store) withNewSessionCharter(g protocol.Graph, project, agent string) (protocol.Graph, error) {
 	return s.org().WithNewSessionCharter(g, project, agent)
-}
-
-func (s *Store) checkOrderFlag(tx *sql.Tx, m *protocol.Message) (string, error) {
-	return s.org().CheckOrderFlag(tx, m)
-}
-
-func (s *Store) authorityNote(m protocol.Message) (string, error) {
-	return s.org().AuthorityNote(m)
 }
 
 func (s *Store) keepLeadTx(q askDB, agent string) error {
