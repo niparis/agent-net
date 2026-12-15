@@ -184,10 +184,12 @@ type SessionStartRelay struct {
 // SessionRelay is "session.resume", "session.stop" or "session.get" from the
 // owner's machine.
 type SessionRelay struct {
-	Owner     string `json:"owner_session"`
-	NodeID    string `json:"node_id,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-	StartID   string `json:"start_id,omitempty"`
+	Owner         string `json:"owner_session"`
+	NodeID        string `json:"node_id,omitempty"`
+	SessionID     string `json:"session_id,omitempty"`
+	StartID       string `json:"start_id,omitempty"`
+	Restart       bool   `json:"restart,omitempty"`
+	ResumeOffline bool   `json:"resume_offline,omitempty"`
 	// TrustFolder is the yes to trusting an agy session's folder on this
 	// resume (see SessionResumeRequest.TrustFolder).
 	TrustFolder bool `json:"trust_folder,omitempty"`
@@ -200,8 +202,10 @@ type SessionOwnerRequest struct {
 	Owner    string `json:"owner_session"`
 	FromNode string `json:"from_node"`
 	SessionStartRequest
-	SessionID string `json:"session_id,omitempty"`
-	StartID   string `json:"start_id,omitempty"`
+	SessionID     string `json:"session_id,omitempty"`
+	StartID       string `json:"start_id,omitempty"`
+	Restart       bool   `json:"restart,omitempty"`
+	ResumeOffline bool   `json:"resume_offline,omitempty"`
 }
 
 type SessionStartQuery struct {

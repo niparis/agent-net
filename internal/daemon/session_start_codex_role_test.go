@@ -8,7 +8,7 @@ import (
 	"github.com/niparis/agent-net/internal/protocol"
 )
 
-func codexRoleFixture(t *testing.T) (*workerNode, *testGateway, *fakeShared) {
+func codexRoleFixture(t *testing.T, configure ...func(*Config)) (*workerNode, *testGateway, *fakeShared) {
 	t.Helper()
 	g := startGateway(t, t.TempDir(), "")
 	f := startFakeShared(t)
@@ -17,6 +17,9 @@ func codexRoleFixture(t *testing.T) (*workerNode, *testGateway, *fakeShared) {
 		c.HarnessPaths = bins
 		c.CodexHome = f.home
 		c.CodexInterval = 20 * time.Millisecond
+		for _, apply := range configure {
+			apply(c)
+		}
 	})
 	return n, g, f
 }

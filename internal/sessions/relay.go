@@ -36,10 +36,12 @@ func IsSessionRelay(typ string) bool {
 func (c *Coordinator) HandleSessionRelay(ctx context.Context, nodeID, typ string, raw []byte) (any, error) {
 	var relay struct {
 		protocol.SessionStartRequest
-		Owner     string `json:"owner_session"`
-		NodeID    string `json:"node_id,omitempty"`
-		SessionID string `json:"session_id,omitempty"`
-		StartID   string `json:"start_id,omitempty"`
+		Owner         string `json:"owner_session"`
+		NodeID        string `json:"node_id,omitempty"`
+		SessionID     string `json:"session_id,omitempty"`
+		StartID       string `json:"start_id,omitempty"`
+		Restart       bool   `json:"restart,omitempty"`
+		ResumeOffline bool   `json:"resume_offline,omitempty"`
 	}
 	if json.Unmarshal(raw, &relay) != nil {
 		return nil, reject("bad %s", typ)
@@ -102,7 +104,7 @@ func (c *Coordinator) HandleSessionRelay(ctx context.Context, nodeID, typ string
 		return nil, reject("target daemon does not support Agent selection; upgrade it before starting this session")
 	}
 	frame := protocol.SessionOwnerRequest{Owner: relay.Owner, FromNode: nodeID,
-		SessionStartRequest: relay.SessionStartRequest, SessionID: sessionID, StartID: relay.StartID}
+		SessionStartRequest: relay.SessionStartRequest, SessionID: sessionID, StartID: relay.StartID, Restart: relay.Restart, ResumeOffline: relay.ResumeOffline}
 	frameType := map[string]string{
 		protocol.FrameSessionStart:         protocol.FrameSessionOwnerStart,
 		protocol.FrameSessionProposalStart: protocol.FrameSessionOwnerProposalStart,

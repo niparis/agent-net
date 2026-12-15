@@ -87,7 +87,7 @@ func (d *Daemon) ctoSessionControl(ctx context.Context, concrete string, raw jso
 		out.Start = &start
 		out.Note = resumeNote("Resumed", out.Name, start)
 	case "restart":
-		start, err := d.restartSession(ctx, id, view.Online, q.TrustFolder)
+		start, err := d.restartSessionView(ctx, view, view.Online, q.TrustFolder)
 		if err != nil {
 			return nil, err
 		}
@@ -113,6 +113,35 @@ func resumeNote(verb, name string, start protocol.StartedSession) string {
 // resumes it in the background. The CTO restart action and the MCP repair share
 // this one path. trust is the yes to an agy folder (see resumeAgent).
 func (d *Daemon) restartSession(ctx context.Context, id string, online, trust bool) (protocol.StartedSession, error) {
+	a, err := d.agentView(ctx, id)
+	if err != nil {
+		return protocol.StartedSession{}, err
+	}
+	return d.restartSessionView(ctx, a, online, trust)
+}
+
+func (d *Daemon) restartSessionView(ctx context.Context, a protocol.AgentView, online, trust bool) (protocol.StartedSession, error) {
+	id := a.SessionID
+	if a.Harness == "codex" && a.Type != "cto" {
+		if a.NodeID != d.cfg.NodeID {
+			owner := d.ownerSessionID()
+			if owner == "" {
+				return protocol.StartedSession{}, errors.New("the owner session is not registered yet (is the gateway reachable?)")
+			}
+			frame := protocol.SessionRelay{Owner: owner, NodeID: a.NodeID, SessionID: id, TrustFolder: trust, Restart: true}
+			res, err := decodeReply[protocol.StartedSession](d.call(ctx, protocol.FrameSessionResume, frame))
+			if err != nil {
+				return res, err
+			}
+			return d.remoteStartResult(ctx, res, "", ""), nil
+		}
+		if adapter, ok := d.adapters["codex"].(*codexAdapter); ok && adapter.isThread(a.NativeID) {
+			d.Logf("codex.restart session=%s thread=%s", id, a.NativeID)
+			r := d.resumeRecord(a)
+			r.Type = resumedRole(a)
+			return d.resumeOwnerCodexWithRefresh(ctx, r, "", "", true)
+		}
+	}
 	if online {
 		if _, err := d.sessionStop(ctx, id); err != nil {
 			return protocol.StartedSession{}, err

@@ -71,6 +71,10 @@ type ownerCodexRPC interface {
 }
 
 func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSession, resume bool, rpc ownerCodexRPC) (protocol.StartedSession, error) {
+	return d.prepareOwnerCodexOnWithRefresh(ctx, r, resume, false, rpc)
+}
+
+func (d *Daemon) prepareOwnerCodexOnWithRefresh(ctx context.Context, r protocol.StartedSession, resume, refresh bool, rpc ownerCodexRPC) (protocol.StartedSession, error) {
 	var err error
 	retained := false
 	defer func() {
@@ -101,6 +105,7 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 	if resume {
 		method = "thread/resume"
 		params["threadId"] = r.NativeID
+		d.Logf("codex.resume session=%s thread=%s", sid, r.NativeID)
 	}
 	raw, err := rpc.call(ctx, method, params)
 	// Shared-server stop archives history. Restore it only when Codex says
@@ -122,6 +127,17 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 	if json.Unmarshal(raw, &out) != nil || out.Thread.ID == "" {
 		return r, errors.New("Codex answered without a thread ID")
 	}
+	if refresh && out.Thread.ID != r.NativeID {
+		return r, errors.New("Codex resumed a different thread")
+	}
+	if refresh && instructions != "" {
+		// Resume on an already loaded thread ignores instruction overrides.
+		// Append the fresh block to the conversation without ending its viewer.
+		items := []any{map[string]any{"type": "message", "role": "developer", "content": []any{map[string]any{"type": "input_text", "text": instructions}}}}
+		if _, err := rpc.call(ctx, "thread/inject_items", map[string]any{"threadId": r.NativeID, "items": items}); err != nil {
+			return r, fmt.Errorf("Codex could not refresh instructions: %w", err)
+		}
+	}
 	r.NativeID = out.Thread.ID
 	// No skill roots here. The owner's app server is shared by every thread on
 	// the machine and skills/extraRoots/set has no thread argument, so one
@@ -136,12 +152,22 @@ func (d *Daemon) prepareOwnerCodexOn(ctx context.Context, r protocol.StartedSess
 			return r, err
 		}
 	}
+	if resume {
+		d.liftOpenCodeStop("codex", r.NativeID)
+	}
 	if r.SessionID, err = d.awaitSessionID(ctx, "codex", r.NativeID); err != nil {
 		return r, err
 	}
-	d.liftOpenCodeStop("codex", r.NativeID)
+	if !resume {
+		d.liftOpenCodeStop("codex", r.NativeID)
+	}
 	d.retainOwnerCodex(r.NativeID, rpc)
 	retained = true
+	if resume {
+		if ls := d.sessionByID(r.SessionID); ls != nil {
+			d.pushSession(ls)
+		}
+	}
 	d.noteRequestedModel("codex", r.NativeID, r.Model)
 	return r, nil
 }
@@ -239,11 +265,25 @@ func (d *Daemon) codexViewPlan(bin string, r protocol.StartedSession) protocol.E
 }
 
 func (d *Daemon) resumeOwnerCodex(ctx context.Context, r protocol.StartedSession, socket, pane string) (protocol.StartedSession, error) {
+	return d.resumeOwnerCodexWithRefresh(ctx, r, socket, pane, false)
+}
+
+func (d *Daemon) resumeOwnerCodexWithRefresh(ctx context.Context, r protocol.StartedSession, socket, pane string, refresh bool) (protocol.StartedSession, error) {
 	bin, err := d.harnessBinary("codex")
 	if err != nil {
 		return r, err
 	}
-	r, err = d.prepareOwnerCodexThread(ctx, r, true)
+	if refresh {
+		ctx, cancel := context.WithTimeout(ctx, d.workerSettings("").StartTimeout)
+		defer cancel()
+		rpc, dialErr := d.dialOwnerCodex(ctx)
+		if dialErr != nil {
+			return r, dialErr
+		}
+		r, err = d.prepareOwnerCodexOnWithRefresh(ctx, r, true, true, rpc)
+	} else {
+		r, err = d.prepareOwnerCodexThread(ctx, r, true)
+	}
 	if err != nil {
 		return r, err
 	}
@@ -334,6 +374,7 @@ func (codexSessionHarness) stop(ctx context.Context, d *Daemon, in sessionStopIn
 	// Discovery also recorded where the thread runs, so that record decides
 	// too, and a shared thread never falls to the terminal lookup.
 	if a, ok := d.adapters["codex"].(*codexAdapter); ok && (a.isThread(info.NativeID) || info.Delivery == codexAppServerDelivery) {
+		d.Logf("codex.stop session=%s thread=%s", in.id, info.NativeID)
 		d.markOwnerStop(ls, true)
 		if err := a.archive(ctx, info.NativeID); err != nil {
 			d.markOwnerStop(ls, false)
